@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-11-30T06:29:15.573Z",
+  "exported_at": "2026-11-30T06:29:24.095Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -5849,12 +5849,14 @@
       "sample_id": "",
       "description": "",
       "in_weekly_report": 1,
-      "visibility": "Specific",
-      "allowed_users": [
-        "linh@gmail.com"
-      ],
+      "visibility": "Private",
+      "allowed_users": [],
       "allowed_groups": [],
-      "id": 1794805779333
+      "id": 1794805779333,
+      "end_date": "2026-11-16",
+      "participants": [],
+      "participant_emails": [],
+      "participant_groups": []
     },
     {
       "title": "Dormitory for Winter vacation 2026",
