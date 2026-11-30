@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-11-30T06:27:06.886Z",
+  "exported_at": "2026-11-30T06:27:36.556Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -5881,7 +5881,8 @@
   "event_categories": [
     "Group Meeting / PI Meeting",
     "Electrochemical Testing",
-    "Data Analysis / Manuscript Writing"
+    "Data Analysis / Manuscript Writing",
+    "Vacation/Trips"
   ],
   "users_registry": {
     "tlamvux@gmail.com": {
