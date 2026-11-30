@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-11-30T06:27:36.556Z",
+  "exported_at": "2026-11-30T06:28:22.941Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -5876,6 +5876,26 @@
       "participants": [],
       "participant_emails": [],
       "participant_groups": []
+    },
+    {
+      "title": "Vietnam Trip",
+      "event_type": "Vacation/Trips",
+      "instrument_or_location": "Hanoi",
+      "start_date": "2027-01-26",
+      "end_date": "2027-02-15",
+      "start_time": "10:00",
+      "end_time": "12:00",
+      "priority": "High",
+      "status": "Scheduled",
+      "participants": [],
+      "participant_emails": [],
+      "participant_groups": [],
+      "description": "",
+      "in_weekly_report": 1,
+      "visibility": "Private",
+      "allowed_users": [],
+      "allowed_groups": [],
+      "id": 1796020100949
     }
   ],
   "event_categories": [
