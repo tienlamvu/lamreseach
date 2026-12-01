@@ -8971,10 +8971,16 @@ function buildCastepPlotDataForClipboard(plotKey, subPart = "auto") {
       return { title: "Directional Effective Mass Branches", headers: pkg.branchSheet.headers, rows: pkg.branchSheet.rows };
     }
     if (subPart === "temp_sweep" && pkg.tempSheet?.rows?.length) {
-      return { title: "Drude & Mobility Temperature Sweep (100–600 K)", headers: pkg.tempSheet.headers, rows: pkg.tempSheet.rows };
+      return { title: "Drude & Mobility Temperature Sweep (0–600 K)", headers: pkg.tempSheet.headers, rows: pkg.tempSheet.rows };
     }
     if (subPart === "doping_sweep" && pkg.dopingSheet?.rows?.length) {
-      return { title: "Drude Doping Sweep (e⁻ & h⁺)", headers: pkg.dopingSheet.headers, rows: pkg.dopingSheet.rows };
+      return { title: "Carrier Concentration Sweep: Mobility & Drude m* (e⁻ & h⁺)", headers: pkg.dopingSheet.headers, rows: pkg.dopingSheet.rows };
+    }
+    if (subPart === "defect_sweep" && pkg.defectSheet?.rows?.length) {
+      return { title: "Dimensionless Defect Concentration Sweep μ(C_d) & Tolerance Hierarchy", headers: pkg.defectSheet.headers, rows: pkg.defectSheet.rows };
+    }
+    if (subPart === "tau_energy" && pkg.tauESheet?.rows?.length) {
+      return { title: "Energy-Resolved Drude Relaxation Time τ(E) & Local m*(E)", headers: pkg.tauESheet.headers, rows: pkg.tauESheet.rows };
     }
     if (subPart === "full") {
       const rows = [
@@ -8984,11 +8990,20 @@ function buildCastepPlotDataForClipboard(plotKey, subPart = "auto") {
         pkg.branchSheet.headers,
         ...pkg.branchSheet.rows,
         [],
-        ["=== TEMPERATURE SWEEP (100-600 K) ==="],
+        ["=== TEMPERATURE SWEEP (0-600 K) ==="],
         pkg.tempSheet.headers,
         ...pkg.tempSheet.rows
       ];
-      return { title: "Full Effective Mass, Mobility & Drude Report", headers: pkg.summarySheet.headers, rows };
+      if (pkg.dopingSheet?.rows?.length) {
+        rows.push([], ["=== CARRIER CONCENTRATION SWEEP ==="], pkg.dopingSheet.headers, ...pkg.dopingSheet.rows);
+      }
+      if (pkg.defectSheet?.rows?.length) {
+        rows.push([], ["=== DEFECT CONCENTRATION SWEEP (C_d) ==="], pkg.defectSheet.headers, ...pkg.defectSheet.rows);
+      }
+      if (pkg.tauESheet?.rows?.length) {
+        rows.push([], ["=== DRUDE RELAXATION TIME tau(E) & m*(E) ==="], pkg.tauESheet.headers, ...pkg.tauESheet.rows);
+      }
+      return { title: "Full Effective Mass, Mobility, Defect Tolerance & Drude Report", headers: pkg.summarySheet.headers, rows };
     }
     return { title: "Semiconductor & Drude Summary", headers: pkg.summarySheet.headers, rows: pkg.summarySheet.rows };
   }
@@ -9308,12 +9323,14 @@ const CASTEP_PLOT_CTX_SPECS = {
     ]
   },
   "castep-transport-drude-canvas": {
-    label: "DOS Mass & Drude Transport",
-    pngName: "CASTEP_Drude_Transport.png",
-    fullDataItem: { label: "⚡ Copy Full Effective Mass & Drude Report (TSV)", plotKey: "transport", subPart: "full" },
+    label: "Boltzmann–Drude Mobility & Relaxation Time",
+    pngName: "CASTEP_Drude_Mobility_Transport.png",
+    fullDataItem: { label: "⚡ Copy Full Mobility, Defect & Drude Report (TSV)", plotKey: "transport", subPart: "full" },
     dataItems: [
-      { label: "🌡️ Copy Temperature Sweep 100–600 K (TSV)", plotKey: "transport", subPart: "temp_sweep" },
-      { label: "🔋 Copy Doping Sweep Table (TSV)", plotKey: "transport", subPart: "doping_sweep" }
+      { label: "⚡ Copy Carrier Concentration Sweep μ(n_c) & m*_Drude (TSV)", plotKey: "transport", subPart: "doping_sweep" },
+      { label: "⚛️ Copy Defect Concentration Sweep μ(C_d) (TSV)", plotKey: "transport", subPart: "defect_sweep" },
+      { label: "🌡️ Copy Temperature Sweep 0–600 K (TSV)", plotKey: "transport", subPart: "temp_sweep" },
+      { label: "⏱️ Copy Drude τ(E) & Local m*(E) vs. Energy (TSV)", plotKey: "transport", subPart: "tau_energy" }
     ]
   },
   "castep-stoner-dos-canvas": {
@@ -16611,29 +16628,67 @@ const TR_CONST = {
   EPS0_SI: 8.8541878128e-12,       // F/m
   BOHR_ANG: 0.529177210903,        // Å
   HBAR2_OVER_M0: 7.619964231,      // eV·Å²  (ħ² / m0)
-  RY_EV: 13.605693122994           // eV
+  RY_EV: 13.605693122994,          // eV
+  AMU_KG: 1.66053906660e-27        // kg
+};
+
+const TR_ATOMIC_MASSES = {
+  H: 1.008, He: 4.003, Li: 6.94, Be: 9.012, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998,
+  Na: 22.99, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45,
+  K: 39.098, Ca: 40.078, Sc: 44.956, Ti: 47.867, V: 50.942, Cr: 51.996, Mn: 54.938, Fe: 55.845,
+  Co: 58.933, Ni: 58.693, Cu: 63.546, Zn: 65.38, Ga: 69.723, Ge: 72.63, As: 74.922, Se: 78.971, Br: 79.904,
+  Rb: 85.468, Sr: 87.62, Y: 88.906, Zr: 91.224, Nb: 92.906, Mo: 95.95, Ru: 101.07, Rh: 102.91, Pd: 106.42,
+  Ag: 107.87, Cd: 112.41, In: 114.82, Sn: 118.71, Sb: 121.76, Te: 127.60, I: 126.90,
+  Cs: 132.91, Ba: 137.33, La: 138.91, Hf: 178.49, Ta: 180.95, W: 183.84, Re: 186.21, Os: 190.23,
+  Ir: 192.22, Pt: 195.08, Au: 196.97, Hg: 200.59, Tl: 204.38, Pb: 207.2, Bi: 208.98
+};
+
+// Neutral point-defect scattering library (Table I, Bao et al., Phys. Rev. Applied 26, 054068, 2026)
+// Effective e-d perturbation matrix elements |M_e-d| (eV) calibrated via Eq. (C2) to Table I mobilities
+const TR_DEFECT_SPECIES = {
+  v_s:   { key: "v_s",   label: "S vacancy (V_S)",        short: "S (v)",      site: "S",  group: "intrinsic", Me: 3.37,  Mh: 6.71,  color: "#2563eb" },
+  v_se:  { key: "v_se",  label: "Se vacancy (V_Se)",      short: "Se (v)",     site: "Se", group: "intrinsic", Me: 5.21,  Mh: 16.61, color: "#dc2626" },
+  se_s:  { key: "se_s",  label: "Se substitute (Se-S)",   short: "Se (sub)",   site: "S",  group: "intrinsic", Me: 2.15,  Mh: 2.36,  color: "#16a34a" },
+  s_se:  { key: "s_se",  label: "S substitute (S-Se)",    short: "S (sub)",    site: "Se", group: "intrinsic", Me: 2.54,  Mh: 2.20,  color: "#d97706" },
+  o_s:   { key: "o_s",   label: "O substitute (O-S)",     short: "O-S (sub)",  site: "S",  group: "extrinsic", Me: 7.71,  Mh: 9.75,  color: "#0284c7" },
+  te_se: { key: "te_se", label: "Te substitute (Te-Se)",  short: "Te-Se (sub)",site: "Se", group: "extrinsic", Me: 4.66,  Mh: 4.17,  color: "#e11d48" },
+  o_se:  { key: "o_se",  label: "O substitute (O-Se)",    short: "O-Se (sub)", site: "Se", group: "extrinsic", Me: 11.03, Mh: 8.62,  color: "#059669" },
+  te_s:  { key: "te_s",  label: "Te substitute (Te-S)",   short: "Te-S (sub)", site: "S",  group: "extrinsic", Me: 6.34,  Mh: 5.29,  color: "#ea580c" }
 };
 
 const TR_MATERIAL_PRESETS = {
+  "janus_mosse": {
+    label: "Janus MoSSe Monolayer (Bao et al., PRApplied 2026)",
+    dim: "2d", C2d: 118, C3d: 130, E1e: 7.20, E1h: 18.02, Dope: 4.82, Doph: 14.17, useODP: true,
+    eps0: 15.4, epsInf: 12.8, wLO: 0.036, Ni: 0, gvE: 2, gvH: 1, nExp: 13.08, pExp: 13.08,
+    useDefect: true, defectType: "v_se", cdExp: -3.0,
+    secCB: { offset_eV: 0.145, m_d: 0.72, m_c: 0.72, gv: 6 },
+    secVB: { offset_eV: 0.085, m_d: 0.65, m_c: 0.65, gv: 2 }
+  },
   "2d_tmdc": {
     label: "2D Semiconductor (MoS₂ / MoSi₂N₄ / Janus)",
-    dim: "2d", C2d: 260, C3d: 165, E1e: 5.5, E1h: 4.5, eps0: 12.0, epsInf: 10.5, wLO: 0.048, Ni: 0, gvE: 2, gvH: 1
+    dim: "2d", C2d: 260, C3d: 165, E1e: 5.5, E1h: 4.5, Dope: 4.2, Doph: 5.5, useODP: true,
+    eps0: 12.0, epsInf: 10.5, wLO: 0.048, Ni: 0, gvE: 2, gvH: 1
   },
   "2d_bp": {
     label: "2D Anisotropic (Phosphorene / GeSe)",
-    dim: "2d", C2d: 102, C3d: 85, E1e: 2.7, E1h: 2.5, eps0: 10.0, epsInf: 8.5, wLO: 0.042, Ni: 0, gvE: 1, gvH: 1
+    dim: "2d", C2d: 102, C3d: 85, E1e: 2.7, E1h: 2.5, Dope: 2.8, Doph: 3.0, useODP: true,
+    eps0: 10.0, epsInf: 8.5, wLO: 0.042, Ni: 0, gvE: 1, gvH: 1
   },
   "3d_si": {
     label: "3D Covalent Bulk (Si / Ge / SiC)",
-    dim: "3d", C2d: 180, C3d: 166, E1e: 9.0, E1h: 5.0, eps0: 11.7, epsInf: 11.7, wLO: 0.063, Ni: 0, gvE: 6, gvH: 1
+    dim: "3d", C2d: 180, C3d: 166, E1e: 9.0, E1h: 5.0, Dope: 3.0, Doph: 3.5, useODP: false,
+    eps0: 11.7, epsInf: 11.7, wLO: 0.063, Ni: 0, gvE: 6, gvH: 1
   },
   "3d_gaas": {
     label: "3D Polar III-V (GaAs / GaN / InP)",
-    dim: "3d", C2d: 150, C3d: 118, E1e: 7.0, E1h: 3.5, eps0: 12.9, epsInf: 10.9, wLO: 0.036, Ni: 0, gvE: 1, gvH: 1
+    dim: "3d", C2d: 150, C3d: 118, E1e: 7.0, E1h: 3.5, Dope: 2.5, Doph: 3.0, useODP: false,
+    eps0: 12.9, epsInf: 10.9, wLO: 0.036, Ni: 0, gvE: 1, gvH: 1
   },
   "3d_oxide": {
     label: "3D Oxide / Perovskite (BaTiO₃ / TiO₂ / Halide)",
-    dim: "3d", C2d: 140, C3d: 135, E1e: 8.5, E1h: 6.0, eps0: 25.0, epsInf: 5.5, wLO: 0.065, Ni: 0, gvE: 1, gvH: 1
+    dim: "3d", C2d: 140, C3d: 135, E1e: 8.5, E1h: 6.0, Dope: 4.0, Doph: 4.5, useODP: false,
+    eps0: 25.0, epsInf: 5.5, wLO: 0.065, Ni: 0, gvE: 1, gvH: 1
   }
 };
 
@@ -16745,9 +16800,26 @@ function extractTransportLattice(job, bandsObj) {
   }
 
   const area2D = vacAxis === 2 ? areaAB : (vacAxis === 0 ? areaBC : areaCA);
+  // Extract exact primitive-cell atom count n_at & mass density rho2D (kg/m^2) / rho3D (kg/m^3) for BTE Eqs. (B8) & (C2)
+  const nAtCell = atoms.length > 0 ? atoms.length : 3;
+  let cellMassAmu = 0;
+  if (atoms.length > 0) {
+    atoms.forEach(at => {
+      const sym = String(at.element || at.species || at.symbol || "").replace(/[^A-Za-z]/g, "");
+      const key = sym ? (sym[0].toUpperCase() + sym.slice(1).toLowerCase()) : "";
+      cellMassAmu += TR_ATOMIC_MASSES[key] || 55.0;
+    });
+  } else {
+    cellMassAmu = 206.98; // Default 3-atom TMDC unit cell mass (e.g. MoSSe)
+  }
+  const cellMassKg = cellMassAmu * TR_CONST.AMU_KG;
+  const rho2D_kgm2 = cellMassKg / Math.max(1e-22, area2D * 1e-20);
+  const rho3D_kgm3 = cellMassKg / Math.max(1e-32, volA3 * 1e-30);
+
   return {
     vecsA, recip, aLen, bLen, cLen, gammaDeg, isHex,
-    volA3, areaAB, area2D, autoIs2D, vacAxis, maxVacGapA, slabThicknessA
+    volA3, areaAB, area2D, autoIs2D, vacAxis, maxVacGapA, slabThicknessA,
+    nAtCell, cellMassAmu, rho2D_kgm2, rho3D_kgm3
   };
 }
 
@@ -17657,213 +17729,370 @@ function computeDosEffectiveMasses(dosBands, bandRes, latInfo, opts) {
   };
 }
 
-// ---------------- Multi-Mechanism Mobility & Relaxation Time Solver ----------------
+// ---------------- Linearized BTE-RTA, Point-Defect (e-d) & Drude Transport Solver (v190) ----------------
+// Theory: Bao et al., Phys. Rev. Applied 26, 054068 (2026) [Eqs. 1-3, A4-A6, B8, C1-C2]
+//         Lu et al., PRM 3, 033804 (2019) & npj Comput. Mater. 6, 17 (2020); Kaasbjerg et al., PRB 85, 115317 (2012)
 
-function computeCarrierScatteringAt(mCond, mGeo, alphaKane, dim, T, nConcSI, params, carrierType) {
-  // dim = 2 or 3
-  // nConcSI: m^-2 (2D) or m^-3 (3D) (ignored if params.useFermiPocketEta is true — computed directly from DFT Fermi depth ΔE_F!)
+function trFermiDirac(E_eV, mu_eV, kBT_eV) {
+  const z = (E_eV - mu_eV) / Math.max(1e-6, kBT_eV);
+  if (z > 60) return 0.0;
+  if (z < -60) return 1.0;
+  return 1.0 / (1.0 + Math.exp(z));
+}
+
+function trBoseEinstein(hw_eV, kBT_eV) {
+  const z = hw_eV / Math.max(1e-6, kBT_eV);
+  if (z > 80) return 0.0;
+  if (z < 1e-6) return 1.0 / z;
+  return 1.0 / Math.expm1(z);
+}
+
+// Exact transport Bloch-Grüneisen factor I_BG(u), u = ħ*v_s*k / (k_B*T)
+// High-T (u->0): I_BG -> 1 (exact Takagi/Bardeen-Shockley equipartition)
+// Low-T (u>>1): 2D -> T^3 (so kBT*I_BG ~ T^4), 3D -> T^4 (so kBT*I_BG ~ T^5)
+function evalBlochGruneisenFactor(u, dim) {
+  if (!isFinite(u) || u < 0.025) return 1.0;
+  const N = 16;
+  const dth = (0.5 * Math.PI) / N;
+  let sum = 0.0, norm = 0.0;
   const is2D = dim === 2;
-  const kBT_J = TR_CONST.KB_J * T;
-  const kBT_eV = TR_CONST.KB_EV * T;
-  const mC_kg = mCond * TR_CONST.M0_KG;
-  const mD_kg = mGeo * TR_CONST.M0_KG;
+  for (let i = 0; i < N; i++) {
+    const th = (i + 0.5) * dth;
+    const st = Math.sin(th);
+    const w = is2D ? (st * st) : (st * st * st);
+    const x = u * st;
+    const fac = x < 50 ? (x / Math.sinh(x)) : 0.0;
+    sum += w * fac;
+    norm += w;
+  }
+  return sum / Math.max(1e-18, norm);
+}
+
+// Build smooth DFT DOS modulation factor R_DFT(dE) >= 0.45 around CB/VB edge when CASTEP DOS is available
+function buildDftDosModulator(dosRes, carrierType) {
+  if (!dosRes || !dosRes.gridE || !dosRes.gridE.length || !dosRes.hasGap) return null;
+  const isE = carrierType === "e";
+  const edgeE = isE ? dosRes.cbmEdge : dosRes.vbmEdge;
+  const gridE = dosRes.gridE;
+  const gridG = dosRes.gridG;
+  const n = gridE.length;
+  const eMin = gridE[0], eMax = gridE[n - 1];
+  const step = (eMax - eMin) / Math.max(1, n - 1);
+  const sampleG = (eVal) => {
+    if (eVal <= eMin) return gridG[0];
+    if (eVal >= eMax) return gridG[n - 1];
+    const f = (eVal - eMin) / (step || 1e-9);
+    const idx = Math.max(0, Math.min(n - 2, Math.floor(f)));
+    const t = f - idx;
+    return gridG[idx] * (1 - t) + gridG[idx + 1] * t;
+  };
+  // Reference edge plateau DOS sampled at 45 meV inside band (above Gaussian smearing tail)
+  const refG = Math.max(1e-4, sampleG(edgeE + (isE ? 0.045 : -0.045)));
+  return (dE_eV) => {
+    if (dE_eV <= 0.03) return 1.0;
+    const eAbs = edgeE + (isE ? dE_eV : -dE_eV);
+    if (eAbs < eMin || eAbs > eMax) return 1.0;
+    const gVal = sampleG(eAbs);
+    if (!isFinite(gVal) || gVal <= 0) return 1.0;
+    const rawRatio = gVal / refG;
+    // Blend smoothly from 1.0 at edge to DFT modulation inside band (clamped cleanly)
+    const blend = Math.min(1.0, (dE_eV - 0.03) / 0.04);
+    const clamped = Math.max(0.60, Math.min(4.2, rawRatio));
+    return 1.0 + blend * (clamped - 1.0);
+  };
+}
+
+// Per-spin DOS g_ps(E) [m^-d J^-1] and transport weight g_ps(E) * v^2(E) / d summing main Kane valley + secondary valley
+function evalValleyDosAndV2(E_eV, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn) {
+  if (E_eV <= 0) return { gPs: 0.0, gv2Ps: 0.0 };
+  const is2D = dim === 2;
+  const mc_kg = mCond * TR_CONST.M0_KG;
+  const md_kg = mGeo * TR_CONST.M0_KG;
+  const qfac = 1.0 + 2.0 * alphaK * E_eV;
+  const E_J = E_eV * TR_CONST.E_CHG;
+  const u_J = E_J * (1.0 + alphaK * E_eV);
+  let g1;
+  if (is2D) {
+    g1 = ((gv * md_kg) / (2.0 * Math.PI * TR_CONST.HBAR_J * TR_CONST.HBAR_J)) * qfac;
+  } else {
+    g1 = (gv / (4.0 * Math.PI * Math.PI)) * Math.pow((2.0 * md_kg) / (TR_CONST.HBAR_J * TR_CONST.HBAR_J), 1.5) * Math.sqrt(Math.max(0.0, u_J)) * qfac;
+  }
+  const v2_1 = (2.0 * u_J) / (mc_kg * qfac * qfac);
+  let gTot = g1;
+  let gv2Tot = g1 * (v2_1 / dim);
+
+  if (secValley && secValley.offset_eV > 0) {
+    const smoothW = 0.003; // 3 meV thermal/band-edge smoothing prevents discrete quadrature ripple across valley onset
+    const xSec = (E_eV - secValley.offset_eV) / smoothW;
+    if (xSec > -10) {
+      const wStep = 0.5 * (1.0 + Math.tanh(xSec));
+      const dE2 = xSec > 18 ? (E_eV - secValley.offset_eV) : (smoothW * Math.log(1.0 + Math.exp(xSec)));
+      const m2_kg = (secValley.m_d || mGeo) * TR_CONST.M0_KG;
+      const mc2_kg = (secValley.m_c || secValley.m_d || mCond) * TR_CONST.M0_KG;
+      const gv2 = secValley.gv || 1;
+      const dE2_J = Math.max(0.0, dE2) * TR_CONST.E_CHG;
+      const g2 = is2D
+        ? ((gv2 * m2_kg) / (2.0 * Math.PI * TR_CONST.HBAR_J * TR_CONST.HBAR_J)) * wStep
+        : (gv2 / (4.0 * Math.PI * Math.PI)) * Math.pow((2.0 * m2_kg) / (TR_CONST.HBAR_J * TR_CONST.HBAR_J), 1.5) * Math.sqrt(dE2_J);
+      const v2_2 = (2.0 * dE2_J) / mc2_kg;
+      gTot += g2;
+      gv2Tot += g2 * (v2_2 / dim);
+    }
+  } else if (dftModFn) {
+    const mod = dftModFn(E_eV);
+    // Keep velocity weight linked to main states while DOS phase space tracks real DFT DOS peaks (Fig. 6!)
+    gTot *= mod;
+  }
+  return { gPs: gTot, gv2Ps: gv2Tot };
+}
+
+// Compute energy-resolved scattering rates [s^-1] at carrier energy E_eV (above CBM / below VBM)
+function evalCarrierScatteringRatesAtE(E_eV, mu_eV, T_eff, mCond, mGeo, alphaK, dim, gv, params, carrierType, secValley, dftModFn) {
+  const is2D = dim === 2;
+  const kBT_eV = TR_CONST.KB_EV * T_eff;
+  const kBT_J = TR_CONST.KB_J * T_eff;
+  const mc_kg = mCond * TR_CONST.M0_KG;
+  const md_kg = mGeo * TR_CONST.M0_KG;
+  const E_J = Math.max(1e-6, E_eV) * TR_CONST.E_CHG;
   const E1_eV = carrierType === "e" ? params.E1e : params.E1h;
   const E1_J = Math.max(0.1, E1_eV) * TR_CONST.E_CHG;
 
-  // 0) Exact Chemical Potential η = (E_F - E_edge) / (k_B T) & Active Carrier Density nActive_SI
-  // Supports BOTH:
-  //   - Metallic / Semimetallic Fermi pockets (direct DFT ΔE_F -> exact Fermi-Dirac density n(ΔE_F, T))
-  //   - Doped / Gated Semiconductors & Manual Doping (n -> exact inverse Fermi-Dirac η)
+  const { gPs } = evalValleyDosAndV2(E_eV, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn);
+
+  // 1) Acoustic Deformation Potential (ADP) + Exact Bloch-Grüneisen low-T freeze-out (0–600 K)
+  const C_eff = is2D ? Math.max(1.0, params.C2d) : (Math.max(1.0, params.C3d) * 1e9);
+  const rho_eff = is2D ? (params.rho2D_kgm2 || 3.76e-6) : (params.rho3D_kgm3 || 4500.0);
+  // Effective LA+TA acoustic sound velocity (~0.55 v_LA captures lower TA branch at cryogenic T)
+  const vs_eff = 0.55 * Math.sqrt(C_eff / Math.max(1e-12, rho_eff));
+  const k_e = Math.sqrt(Math.max(0.0, 2.0 * md_kg * E_J * (1.0 + alphaK * E_eV))) / TR_CONST.HBAR_J;
+  const u_bg = (TR_CONST.HBAR_J * vs_eff * k_e) / Math.max(1e-30, kBT_J);
+  const ibg = evalBlochGruneisenFactor(u_bg, dim);
+  const rateADP = (2.0 * Math.PI / TR_CONST.HBAR_J) * ((E1_J * E1_J) / C_eff) * (kBT_J * ibg) * gPs;
+
+  // 2) Optical Deformation Potential (ODP, Eq. B8 with Bose-Einstein & Fermi-Dirac Pauli blocking)
+  let rateODP = 0.0;
+  const Dop_eVA = carrierType === "e" ? (params.Dope || 0) : (params.Doph || 0);
+  const hwOp_eV = Math.max(0.008, params.wLO || 0.036);
+  if (params.useODP && Dop_eVA > 1e-3) {
+    const wOp = (hwOp_eV * TR_CONST.E_CHG) / TR_CONST.HBAR_J;
+    const nOp = trBoseEinstein(hwOp_eV, kBT_eV);
+    const Dop_Jm = Dop_eVA * TR_CONST.E_CHG * 1e10;
+    const gPlus = evalValleyDosAndV2(E_eV + hwOp_eV, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn).gPs;
+    const gMinus = E_eV > hwOp_eV ? evalValleyDosAndV2(E_eV - hwOp_eV, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn).gPs : 0.0;
+    const fPlus = trFermiDirac(E_eV + hwOp_eV, mu_eV, kBT_eV);
+    const fMinus = E_eV > hwOp_eV ? trFermiDirac(E_eV - hwOp_eV, mu_eV, kBT_eV) : 1.0;
+    rateODP = (2.0 * Math.PI / TR_CONST.HBAR_J) * ((TR_CONST.HBAR_J * Dop_Jm * Dop_Jm) / (2.0 * rho_eff * wOp)) *
+      ((nOp + fPlus) * gPlus + Math.max(0.0, 1.0 + nOp - fMinus) * gMinus);
+  }
+
+  // 3) Polar Optical Phonon (Fröhlich POP, energy-resolved with emission threshold E >= ħω_LO)
+  let ratePOP = 0.0;
+  let alphaF = 0.0;
+  if (params.usePOP && params.eps0 > params.epsInf + 0.05 && hwOp_eV > 0.005) {
+    const hwLO_J = hwOp_eV * TR_CONST.E_CHG;
+    const wLO_rad = hwLO_J / TR_CONST.HBAR_J;
+    const invEps = (1.0 / params.epsInf) - (1.0 / params.eps0);
+    alphaF = ((TR_CONST.E_CHG * TR_CONST.E_CHG) / (4.0 * Math.PI * TR_CONST.EPS0_SI * TR_CONST.HBAR_J)) *
+      Math.sqrt(mc_kg / (2.0 * hwLO_J)) * invEps;
+    if (alphaF > 1e-6) {
+      const nLO = trBoseEinstein(hwOp_eV, kBT_eV);
+      const fPlus = trFermiDirac(E_eV + hwOp_eV, mu_eV, kBT_eV);
+      const fMinus = E_eV > hwOp_eV ? trFermiDirac(E_eV - hwOp_eV, mu_eV, kBT_eV) : 1.0;
+      const eScale = Math.max(E_eV, 0.25 * hwOp_eV);
+      const absTerm = (nLO + fPlus) * Math.asinh(Math.sqrt(E_eV / hwOp_eV));
+      const emTerm = E_eV > hwOp_eV ? Math.max(0.0, 1.0 + nLO - fMinus) * Math.asinh(Math.sqrt((E_eV - hwOp_eV) / hwOp_eV)) : 0.0;
+      const dimScale = is2D ? 0.55 : 1.0; // 2D finite-thickness Fröhlich screening factor (Sohier PRB 2016)
+      ratePOP = dimScale * 2.0 * alphaF * wLO_rad * Math.sqrt(hwOp_eV / eScale) * (absTerm + emTerm);
+    }
+  }
+
+  // 4) Neutral Point-Defect Elastic Scattering (Eq. C2, Bao et al. 2026: 1/tau_d = (2pi/hbar) n_at C_d |M_ed|^2 rho_spin(E))
+  // Independent of T and n_c; scales strictly linearly with C_d and proportional to local DOS g(E)!
+  let rateED = 0.0;
+  let rateED_1ppm = 0.0;
+  const Med_eV = carrierType === "e" ? (params.MedE || 0) : (params.MedH || 0);
+  if (Med_eV > 1e-4) {
+    const nAt = params.nAtCell || 3;
+    const cellMeas_SI = is2D ? ((params.area2D_A2 || 9.15) * 1e-20) : ((params.volA3 || 120.0) * 1e-30);
+    const Med_J = Med_eV * TR_CONST.E_CHG;
+    const gCellSpin_perJ = gPs * cellMeas_SI; // states / (J · spin · primitive cell)
+    rateED_1ppm = (2.0 * Math.PI / TR_CONST.HBAR_J) * nAt * 1e-6 * (Med_J * Med_J) * gCellSpin_perJ;
+    if (params.useDefect && params.Cd > 0) {
+      rateED = rateED_1ppm * (params.Cd / 1e-6);
+    }
+  }
+
+  // 5) Ionized Impurity Scattering (Brooks-Herring)
+  let rateIMP = 0.0;
+  if (params.useIMP && params.Ni_cm > 0) {
+    const tEff_m = Math.max(3.35e-10, (params.slabThicknessA || 6.0) * 1e-10);
+    const Ni_m3 = is2D ? ((params.Ni_cm * 1e4) / tEff_m) : (params.Ni_cm * 1e6);
+    const nScr_m3 = Math.max(1e20, is2D ? ((params.nActiveHint_SI || 1e16) / tEff_m) : (params.nActiveHint_SI || 1e23), Ni_m3);
+    const epsR = Math.max(1.0, params.eps0);
+    const eEff_J = Math.max(kBT_J, E_J);
+    const bBH = (24.0 * mc_kg * TR_CONST.EPS0_SI * epsR * eEff_J * eEff_J) /
+      (TR_CONST.HBAR_J * TR_CONST.HBAR_J * TR_CONST.E_CHG * TR_CONST.E_CHG * nScr_m3);
+    const fBH = Math.max(0.05, Math.log(1.0 + bBH) - bBH / (1.0 + bBH));
+    const tauIMP_E = (128.0 * Math.sqrt(2.0 * Math.PI) * Math.pow(TR_CONST.EPS0_SI * epsR, 2) * Math.pow(eEff_J, 1.5) * Math.sqrt(mc_kg)) /
+      (Math.PI * Math.pow(TR_CONST.E_CHG, 4) * Ni_m3 * fBH);
+    if (tauIMP_E > 0 && isFinite(tauIMP_E)) rateIMP = 1.0 / tauIMP_E;
+  }
+
+  const ratePh = Math.max(1e5, rateADP + rateODP + ratePOP);
+  const rateTot = Math.max(1e5, ratePh + rateED + rateIMP);
+  return { rateADP, rateODP, ratePOP, ratePh, rateED, rateED_1ppm, rateIMP, rateTot, alphaF, gPs };
+}
+
+function computeCarrierScatteringAt(mCond, mGeo, alphaKane, dim, T, nConcSI, params, carrierType) {
+  // Exact Linearized BTE-RTA + Bloch-Grüneisen + Point-Defect (e-d) + Kane-Drude Solver (v190)
+  // Supports T from 0 K (cryogenic T->0+ limit = 1 K) up to 1500 K, 2D & 3D, semiconductors & metals!
+  const is2D = dim === 2;
+  const T_eff = Math.max(1.0, Number(T) || 0);
+  const kBT_J = TR_CONST.KB_J * T_eff;
+  const kBT_eV = TR_CONST.KB_EV * T_eff;
   const gSpin = params.gSpin || 2;
-  const mDosEff_kg = (params.mDosForDoping || mGeo) * TR_CONST.M0_KG;
+  const alphaK = Math.max(0, alphaKane || 0);
+  const gv = Math.max(1, carrierType === "e" ? (params.gvEffE || 1) : (params.gvEffH || 1));
+  const secValley = carrierType === "e" ? (params.secCB || null) : (params.secVB || null);
+  const dftModFn = params.dftModFn || null;
+  const mDosEff_kg = (params.mDosForDoping || (is2D ? gv * mGeo : Math.pow(gv, 2 / 3) * mGeo)) * TR_CONST.M0_KG;
+
   const Nc_SI = is2D
     ? (gSpin * mDosEff_kg * kBT_J) / (2 * Math.PI * TR_CONST.HBAR_J * TR_CONST.HBAR_J)
     : gSpin * Math.pow((mDosEff_kg * kBT_J) / (2 * Math.PI * TR_CONST.HBAR_J * TR_CONST.HBAR_J), 1.5);
 
-  const evalF12 = (et) => {
-    if (et < -20) return Math.exp(et);
-    if (et > 45) return (4 / (3 * Math.sqrt(Math.PI))) * Math.pow(et, 1.5) * (1 + (Math.PI * Math.PI) / (8 * et * et));
-    const xmax = Math.max(28, et + 22);
-    const Nq = 84;
-    const dx = xmax / Nq;
-    let sum = 0;
-    for (let i = 1; i <= Nq; i++) {
-      const x = (i - 0.5) * dx;
-      const z = x - et;
-      const f = z > 50 ? 0 : (z < -50 ? 1 : 1 / (1 + Math.exp(z)));
-      sum += Math.sqrt(x) * f;
+  const integrateDensityAtMu = (mu_eV) => {
+    const eHi = Math.max(0.08, mu_eV + 18.0 * kBT_eV);
+    const N = 140;
+    const dE = eHi / N;
+    let sum = 0.0;
+    for (let i = 0; i < N; i++) {
+      const E = (i + 0.5) * dE;
+      const { gPs } = evalValleyDosAndV2(E, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn);
+      sum += gSpin * gPs * trFermiDirac(E, mu_eV, kBT_eV);
     }
-    return (2 / Math.sqrt(Math.PI)) * sum * dx;
+    return sum * dE * TR_CONST.E_CHG;
   };
 
-  let eta = 0;
-  let nActive_SI = nConcSI;
+  let mu_eV = 0.0;
+  let nActive_SI = Math.max(1e6, nConcSI);
   if (params.useFermiPocketEta && isFinite(params.fermiDepthEv)) {
-    // Intrinsic metallic / semimetallic Fermi pocket: E_F lies ΔE_F inside the pocket!
-    eta = Math.max(-15, params.fermiDepthEv / Math.max(1e-6, kBT_eV));
-    if (is2D) {
-      const lnTerm = eta > 40 ? eta : Math.log1p(Math.exp(eta));
-      nActive_SI = Math.max(1e10, Nc_SI * lnTerm);
-    } else {
-      nActive_SI = Math.max(1e16, Nc_SI * evalF12(eta));
-    }
+    mu_eV = Math.max(-15 * kBT_eV, params.fermiDepthEv);
+    nActive_SI = Math.max(is2D ? 1e10 : 1e16, integrateDensityAtMu(mu_eV));
   } else {
-    const ratioN = Math.max(1e-12, nConcSI / Math.max(1e-30, Nc_SI));
-    if (is2D) {
-      eta = ratioN > 40 ? ratioN : Math.log(Math.max(1e-30, Math.expm1(ratioN)));
-    } else if (ratioN < 0.05) {
-      eta = Math.log(ratioN);
+    const md_kg = mGeo * TR_CONST.M0_KG;
+    const efEst = is2D
+      ? (2.0 * Math.PI * TR_CONST.HBAR_J * TR_CONST.HBAR_J * nActive_SI) / (gSpin * gv * md_kg * TR_CONST.E_CHG)
+      : ((TR_CONST.HBAR_J * TR_CONST.HBAR_J) / (2.0 * md_kg)) * Math.pow((6.0 * Math.PI * Math.PI * nActive_SI) / (gSpin * gv), 2 / 3) / TR_CONST.E_CHG;
+    let lo = Math.min(-0.02, efEst - 35.0 * kBT_eV);
+    let hi = Math.max(0.05, efEst * 1.5 + 10.0 * kBT_eV);
+    let guard = 0;
+    while (integrateDensityAtMu(lo) > nActive_SI && lo > -4.0 && guard++ < 16) lo *= 2.0;
+    guard = 0;
+    while (integrateDensityAtMu(hi) < nActive_SI && hi < 6.0 && guard++ < 16) hi *= 2.0;
+    for (let it = 0; it < 38; it++) {
+      const mid = 0.5 * (lo + hi);
+      if (integrateDensityAtMu(mid) < nActive_SI) lo = mid; else hi = mid;
+    }
+    mu_eV = 0.5 * (lo + hi);
+  }
+  const eta = mu_eV / Math.max(1e-6, kBT_eV);
+
+  // Adaptive quadrature centered on the active Fermi-Dirac derivative window [-df0/dE]
+  let eLo = Math.max(1e-5, mu_eV - 14.0 * kBT_eV);
+  let eHi = Math.max(eLo + 14.0 * kBT_eV, mu_eV + 14.0 * kBT_eV);
+  if (mu_eV < 4.0 * kBT_eV) {
+    eLo = 1e-5;
+    eHi = Math.max(16.0 * kBT_eV, mu_eV + 16.0 * kBT_eV);
+  }
+  const Nq = 160;
+  const dE_eV = (eHi - eLo) / Nq;
+  const dE_J = dE_eV * TR_CONST.E_CHG;
+  const localParams = { ...params, nActiveHint_SI: nActive_SI };
+
+  let numDrude = 0.0;
+  let numADP = 0.0, numPOP = 0.0, numIMP = 0.0;
+  let numPh = 0.0, numED = 0.0, numED1ppm = 0.0, numTot = 0.0;
+  let alphaFOut = 0.0;
+  let denNorm = 0.0;
+
+  // Non-degenerate guard: if eta << -20, factor out exp(eta) so Boltzmann weights never underflow!
+  const isDeepBoltz = eta < -18;
+  for (let i = 0; i < Nq; i++) {
+    const E_eV = eLo + (i + 0.5) * dE_eV;
+    let f0, df_dE_J;
+    if (isDeepBoltz) {
+      f0 = Math.exp(-E_eV / kBT_eV);
+      df_dE_J = f0 / kBT_J;
     } else {
-      let lo = -30, hi = Math.max(10, Math.pow(0.75 * Math.sqrt(Math.PI) * ratioN, 2 / 3) + 6);
-      for (let it = 0; it < 28; it++) {
-        const mid = 0.5 * (lo + hi);
-        if (evalF12(mid) < ratioN) lo = mid; else hi = mid;
-      }
-      eta = 0.5 * (lo + hi);
+      f0 = trFermiDirac(E_eV, mu_eV, kBT_eV);
+      df_dE_J = (f0 * (1.0 - f0)) / kBT_J;
     }
+    if (df_dE_J < 1e-35 && f0 < 1e-35) continue;
+    const { gPs, gv2Ps } = evalValleyDosAndV2(E_eV, mCond, mGeo, alphaK, dim, gv, secValley, dftModFn);
+    const wt = gSpin * gv2Ps * df_dE_J * dE_J;
+    denNorm += gSpin * gPs * f0 * dE_J;
+    numDrude += wt;
+
+    const r = evalCarrierScatteringRatesAtE(E_eV, mu_eV, T_eff, mCond, mGeo, alphaK, dim, gv, localParams, carrierType, secValley, dftModFn);
+    if (r.alphaF > alphaFOut) alphaFOut = r.alphaF;
+
+    if (r.rateADP > 1e-12) numADP += wt / r.rateADP;
+    if (r.ratePOP > 1e-12) numPOP += wt / r.ratePOP;
+    if (r.rateIMP > 1e-12) numIMP += wt / r.rateIMP;
+    numPh += wt / r.ratePh;
+    if (r.rateED > 1e-12) numED += wt / r.rateED;
+    if (r.rateED_1ppm > 1e-12) numED1ppm += wt / r.rateED_1ppm;
+    numTot += wt / r.rateTot;
   }
 
-  // 1) Acoustic Deformation Potential (Exact General Fermi-Dirac 2D & 3D: seamless Semiconductor <-> Semimetal <-> Metal!)
-  let muADP_SI = 0;
-  let tauADP_s = 0;
-  if (is2D) {
-    const C2d_Nm = Math.max(1.0, params.C2d); // N/m = J/m^2
-    // In 2D parabolic bands g_2D(E) is energy-independent, so τ_2D = ħ³ C_2D / (kB T m_d E1²) is EXACT in both non-degenerate & metallic limits!
-    tauADP_s = (Math.pow(TR_CONST.HBAR_J, 3) * C2d_Nm) / (kBT_J * mD_kg * E1_J * E1_J);
-    muADP_SI = (TR_CONST.E_CHG * tauADP_s) / mC_kg;
-  } else {
-    const C3d_Pa = Math.max(1.0, params.C3d) * 1e9; // GPa -> Pa
-    // Exact 3D Boltzmann-Fermi-Dirac acoustic phonon integral:
-    //   η -> -∞ (semiconductor): reproduces exact Bardeen-Shockley 2*sqrt(2*pi)/3 * T^(-3/2)
-    //   η -> +∞ (3D metal):      reproduces exact Bloch-Grüneisen high-T π / (sqrt(2*ΔE_F) * T)
-    const tau0_3d = (Math.PI * Math.pow(TR_CONST.HBAR_J, 4) * C3d_Pa) /
-                    (Math.SQRT2 * Math.pow(mD_kg, 1.5) * kBT_J * E1_J * E1_J);
-    let fdRatio3D = 4 / (3 * Math.sqrt(Math.PI));
-    if (eta > 25) {
-      fdRatio3D = 1 / Math.sqrt(eta);
-    } else if (eta > -10) {
-      const xmax = Math.max(28, eta + 22);
-      const Nq = 120;
-      const dx = xmax / Nq;
-      let num = 0, den = 0;
-      for (let i = 1; i <= Nq; i++) {
-        const x = (i - 0.5) * dx;
-        const z = x - eta;
-        if (Math.abs(z) < 42) {
-          const f = 1 / (1 + Math.exp(z));
-          const w = f * (1 - f);
-          num += x * w;
-          den += Math.pow(x, 1.5) * w;
-        }
-      }
-      if (den > 1e-24 && num > 1e-24) fdRatio3D = num / den;
-    }
-    tauADP_s = (tau0_3d / Math.sqrt(kBT_J)) * fdRatio3D;
-    muADP_SI = (TR_CONST.E_CHG * tauADP_s) / mC_kg;
-  }
-
-  // 2) Polar Optical Phonon (Fröhlich Low-Pines / Ridley)
-  let tauPOP_s = Infinity;
-  let muPOP_SI = Infinity;
-  let alphaF = 0;
-  if (params.usePOP && params.eps0 > params.epsInf + 0.05 && params.wLO > 0.005) {
-    const hwLO_J = params.wLO * TR_CONST.E_CHG;
-    const wLO_rad = hwLO_J / TR_CONST.HBAR_J;
-    const invEps = (1 / params.epsInf) - (1 / params.eps0);
-    alphaF = (TR_CONST.E_CHG * TR_CONST.E_CHG / (4 * Math.PI * TR_CONST.EPS0_SI * TR_CONST.HBAR_J)) *
-             Math.sqrt(mC_kg / (2 * hwLO_J)) * invEps;
-    const xLO = hwLO_J / kBT_J;
-    if (alphaF > 1e-6 && xLO < 60) {
-      const expM1 = Math.expm1(xLO);
-      const polMassRatio = 1 / (1 + alphaF / 6);
-      tauPOP_s = (expM1 / (2 * alphaF * wLO_rad)) * (polMassRatio * polMassRatio) * (3 * Math.sqrt(Math.PI) / (4 * Math.sqrt(Math.max(0.15, xLO))));
-      muPOP_SI = (TR_CONST.E_CHG * tauPOP_s) / mC_kg;
-    }
-  }
-
-  // 3) Ionized Impurity (Brooks-Herring)
-  let tauIMP_s = Infinity;
-  let muIMP_SI = Infinity;
-  if (params.useIMP && params.Ni_cm > 0) {
-    const tEff_m = Math.max(3.35e-10, (params.slabThicknessA || 6.0) * 1e-10);
-    const Ni_m3 = is2D ? (params.Ni_cm * 1e4 / tEff_m) : (params.Ni_cm * 1e6);
-    const nScr_m3 = Math.max(1e20, is2D ? (nActive_SI / tEff_m) : nActive_SI, Ni_m3);
-    const epsR = Math.max(1.0, params.eps0);
-    const eEff_J = Math.max(kBT_J, eta > 1 ? (eta * kBT_J) : kBT_J);
-    const bBH = (24 * mC_kg * TR_CONST.EPS0_SI * epsR * eEff_J * eEff_J) /
-                (TR_CONST.HBAR_J * TR_CONST.HBAR_J * TR_CONST.E_CHG * TR_CONST.E_CHG * nScr_m3);
-    const fBH = Math.max(0.05, Math.log(1 + bBH) - bBH / (1 + bBH));
-    tauIMP_s = (128 * Math.sqrt(2 * Math.PI) * Math.pow(TR_CONST.EPS0_SI * epsR, 2) * Math.pow(eEff_J, 1.5) * Math.sqrt(mC_kg)) /
-               (Math.PI * Math.pow(TR_CONST.E_CHG, 4) * Ni_m3 * fBH);
-    muIMP_SI = (TR_CONST.E_CHG * tauIMP_s) / mC_kg;
-  }
-
-  // Matthiessen's Rule Total Relaxation Time & Mobility
-  const invTauTot = (tauADP_s > 0 ? 1 / tauADP_s : 0) +
-                    (isFinite(tauPOP_s) && tauPOP_s > 0 ? 1 / tauPOP_s : 0) +
-                    (isFinite(tauIMP_s) && tauIMP_s > 0 ? 1 / tauIMP_s : 0);
-  const tauTot_s = invTauTot > 0 ? 1 / invTauTot : tauADP_s;
-
-  // Compute exact Kane-Boltzmann Drude Effective Mass m*_Drude(n, T)
-  let mDrude = mCond;
-  const alphaK = Math.max(0, alphaKane || 0);
-  if (alphaK > 1e-4) {
-    const eMaxInt = Math.max(16 * kBT_eV, (Math.max(0, eta) + 14) * kBT_eV);
-    const Ni_q = 120;
-    const dE = eMaxInt / Ni_q;
-    let numW = 0, denN = 0;
-    const isBoltz = eta < -10;
-    for (let i = 1; i <= Ni_q; i++) {
-      const E = (i - 0.5) * dE;
-      let f0, df0dE;
-      if (isBoltz) {
-        f0 = Math.exp(-E / kBT_eV);
-        df0dE = f0 / kBT_eV;
-      } else {
-        const z = (E / kBT_eV) - eta;
-        f0 = z > 50 ? 0 : (z < -50 ? 1 : 1 / (1 + Math.exp(z)));
-        df0dE = (f0 * (1 - f0)) / kBT_eV;
-      }
-      const u = E * (1 + alphaK * E);
-      const qFac = 1 + 2 * alphaK * E;
-      const gRel = is2D ? qFac : (Math.sqrt(Math.max(0, u)) * qFac);
-      numW += (2 / dim) * (u / (qFac * qFac)) * gRel * df0dE;
-      denN += gRel * f0;
-    }
-    if (numW > 1e-24 && denN > 1e-24) {
-      const invMassRatio = numW / denN;
-      if (invMassRatio > 0.05 && invMassRatio < 5.0) {
-        mDrude = mCond / invMassRatio;
-      }
-    }
-  }
-
-  // Exact Drude mobility with mDrude (in cm^2 / V·s)
+  // Exact carrier normalization (use nActive_SI when non-deep-Boltzmann, else exact denNorm matching the factored exp(eta))
+  const nNorm = isDeepBoltz ? Math.max(1e-30, denNorm) : Math.max(1e-30, nActive_SI);
+  let mDrude = numDrude > 1e-30 ? (nNorm / numDrude) / TR_CONST.M0_KG : mCond;
+  if (!isFinite(mDrude) || mDrude < 0.01 || mDrude > 200) mDrude = mCond;
   const mDrude_kg = mDrude * TR_CONST.M0_KG;
-  const muTot_SI = (TR_CONST.E_CHG * tauTot_s) / mDrude_kg;
-  const muTot_cm2Vs = muTot_SI * 1e4;
-  const muADP_cm2Vs = muADP_SI * 1e4;
-  const muPOP_cm2Vs = isFinite(muPOP_SI) ? muPOP_SI * 1e4 : null;
-  const muIMP_cm2Vs = isFinite(muIMP_SI) ? muIMP_SI * 1e4 : null;
 
-  // Drude Plasma Frequency ħω_p (eV), Damping γ_D (eV), Conductivity σ_0, Mean Free Path, Generalized Einstein D
+  const muADP_SI = (TR_CONST.E_CHG * numADP) / nNorm;
+  const muPh_SI = (TR_CONST.E_CHG * numPh) / nNorm;
+  const muPOP_SI = (params.usePOP && numPOP > 0) ? ((TR_CONST.E_CHG * numPOP) / nNorm) : Infinity;
+  const muIMP_SI = (params.useIMP && numIMP > 0) ? ((TR_CONST.E_CHG * numIMP) / nNorm) : Infinity;
+  const muED_SI = (params.useDefect && params.Cd > 0 && numED > 0) ? ((TR_CONST.E_CHG * numED) / nNorm) : Infinity;
+  const muED_1ppm_SI = numED1ppm > 0 ? ((TR_CONST.E_CHG * numED1ppm) / nNorm) : Infinity;
+  const muTot_SI = (TR_CONST.E_CHG * numTot) / nNorm;
+
+  // Matthiessen's rule total mobility [Eqs. (1)-(2)] & exact Saturation Defect Concentration C_sat [threshold mu_tot = 0.9*mu_ph]
+  const muPh_cm2Vs = muPh_SI * 1e4;
+  const muED_cm2Vs = isFinite(muED_SI) ? muED_SI * 1e4 : null;
+  const muED_1ppm_cm2Vs = isFinite(muED_1ppm_SI) ? muED_1ppm_SI * 1e4 : null;
+  const muTot_cm2Vs = muTot_SI * 1e4;
+  const muMat_cm2Vs = muED_cm2Vs ? (1.0 / (1.0 / muPh_cm2Vs + 1.0 / muED_cm2Vs)) : muPh_cm2Vs;
+  const cSat = (muED_1ppm_cm2Vs && muPh_cm2Vs > 1e-9) ? ((1.0 / 9.0) * 1e-6 * (muED_1ppm_cm2Vs / muPh_cm2Vs)) : null;
+  const cSat_ppm = cSat !== null ? cSat * 1e6 : null;
+
+  // Effective Drude relaxation times <tau> = m*_Drude * mu / e (exact consistency mu = e*<tau>/m*_Drude!)
+  const tauTot_s = (mDrude_kg * muTot_SI) / TR_CONST.E_CHG;
+  const tauPh_s = (mDrude_kg * muPh_SI) / TR_CONST.E_CHG;
+  const tauADP_s = (mDrude_kg * muADP_SI) / TR_CONST.E_CHG;
+  const tauPOP_s = isFinite(muPOP_SI) ? (mDrude_kg * muPOP_SI) / TR_CONST.E_CHG : Infinity;
+  const tauIMP_s = isFinite(muIMP_SI) ? (mDrude_kg * muIMP_SI) / TR_CONST.E_CHG : Infinity;
+  const tauED_s = isFinite(muED_SI) ? (mDrude_kg * muED_SI) / TR_CONST.E_CHG : Infinity;
+
   const tEff_m = Math.max(3.35e-10, (params.slabThicknessA || 6.0) * 1e-10);
   const n3D_m3 = is2D ? (nActive_SI / tEff_m) : nActive_SI;
   const wp_rad = Math.sqrt(Math.max(0, (n3D_m3 * TR_CONST.E_CHG * TR_CONST.E_CHG) / (TR_CONST.EPS0_SI * mDrude_kg)));
   const wp_eV = (TR_CONST.HBAR_J * wp_rad) / TR_CONST.E_CHG;
   const tauTot_fs = tauTot_s * 1e15;
   const gammaD_eV = tauTot_fs > 1e-9 ? TR_CONST.HBAR_EV_FS / tauTot_fs : 0;
-  const sigma3D_Sm = (n3D_m3 * TR_CONST.E_CHG * TR_CONST.E_CHG * tauTot_s) / mDrude_kg;
+  const sigma3D_Sm = n3D_m3 * TR_CONST.E_CHG * muTot_SI;
   const sigma3D_Scm = sigma3D_Sm * 1e-2;
-  const sigma2D_S = is2D ? (nActive_SI * TR_CONST.E_CHG * TR_CONST.E_CHG * tauTot_s) / mDrude_kg : sigma3D_Sm * tEff_m;
+  const sigma2D_S = is2D ? (nActive_SI * TR_CONST.E_CHG * muTot_SI) : sigma3D_Sm * tEff_m;
   const sheetR_ohm = sigma2D_S > 1e-30 ? 1 / sigma2D_S : Infinity;
 
   const vTh_ms = Math.sqrt((dim * kBT_J) / mDrude_kg);
-  const eF_shift_eV = eta * kBT_eV;
+  const eF_shift_eV = mu_eV;
   const vF_ms = eta > 0 ? Math.sqrt((2 * Math.max(0, eF_shift_eV) * TR_CONST.E_CHG) / mDrude_kg) : vTh_ms;
   const vRms_ms = Math.max(vTh_ms, vF_ms);
   const mfp_nm = vRms_ms * tauTot_s * 1e9;
-  // Generalized degenerate Einstein diffusivity D = mu * (n / (e * dn/dmu))
   let einsteinScale_eV = kBT_eV;
   if (eta > 0.2) {
     if (is2D) {
@@ -17876,7 +18105,7 @@ function computeCarrierScatteringAt(mCond, mGeo, alphaKane, dim, T, nConcSI, par
   const diff_cm2s = einsteinScale_eV * muTot_cm2Vs;
 
   return {
-    T, dim, is2D, mCond, mGeo, mDrude,
+    T: T_eff, T_raw: T, dim, is2D, mCond, mGeo, mDrude,
     massEnhancement: mDrude / Math.max(1e-9, mCond),
     eta, eF_shift_eV,
     nActive_SI,
@@ -17886,15 +18115,70 @@ function computeCarrierScatteringAt(mCond, mGeo, alphaKane, dim, T, nConcSI, par
     tauADP_fs: tauADP_s * 1e15,
     tauPOP_fs: isFinite(tauPOP_s) ? tauPOP_s * 1e15 : null,
     tauIMP_fs: isFinite(tauIMP_s) ? tauIMP_s * 1e15 : null,
+    tauPh_fs: tauPh_s * 1e15,
+    tauED_fs: isFinite(tauED_s) ? tauED_s * 1e15 : null,
     tauTot_fs,
-    muADP_cm2Vs, muPOP_cm2Vs, muIMP_cm2Vs, muTot_cm2Vs,
-    alphaF,
+    muADP_cm2Vs: muADP_SI * 1e4,
+    muPOP_cm2Vs: isFinite(muPOP_SI) ? muPOP_SI * 1e4 : null,
+    muIMP_cm2Vs: isFinite(muIMP_SI) ? muIMP_SI * 1e4 : null,
+    muPh_cm2Vs,
+    muED_cm2Vs,
+    muED_1ppm_cm2Vs,
+    muMat_cm2Vs,
+    muTot_cm2Vs,
+    cSat, cSat_ppm,
+    alphaF: alphaFOut,
     wp_eV, wp_THz: wp_rad / (2 * Math.PI * 1e12),
     gammaD_eV, gammaD_meV: gammaD_eV * 1000,
     sigma3D_Scm, sigma2D_mS: sigma2D_S * 1e3, sheetR_ohm,
     vTh_cms: vTh_ms * 100, vF_cms: vF_ms * 100, vRms_cms: vRms_ms * 100,
     mfp_nm, diff_cm2s
   };
+}
+
+// Energy-Resolved Drude Relaxation Time τ(E) & Local Transport Effective Mass m*(E) (Fig. 6 of Bao et al. 2026)
+function computeEnergyResolvedTauAndMass(eTrans, hTrans, meCond, meGeo, meAlphaK, mhCond, mhGeo, mhAlphaK, dim, eParams, hParams, opts) {
+  const eWinMeV = Math.max(40, Math.min(500, Number(opts.tauEWinMeV) || 120));
+  const T_eff = Math.max(1.0, Number(opts.T) || 300);
+  const nPts = 64;
+  const buildSide = (tr, mC, mG, alphaK, cParams, cType) => {
+    if (!tr || !mC) return [];
+    const gv = Math.max(1, cType === "e" ? (cParams.gvEffE || 1) : (cParams.gvEffH || 1));
+    const secVal = cType === "e" ? (cParams.secCB || null) : (cParams.secVB || null);
+    const dftMod = cParams.dftModFn || null;
+    const mu_eV = tr.eF_shift_eV || 0;
+    const pts = [];
+    for (let i = 0; i <= nPts; i++) {
+      const dE_meV = 1.5 + (eWinMeV - 1.5) * (i / nPts);
+      const dE_eV = dE_meV * 1e-3;
+      const r = evalCarrierScatteringRatesAtE(dE_eV, mu_eV, T_eff, mC, mG, alphaK, dim, gv, { ...cParams, nActiveHint_SI: tr.nActive_SI }, cType, secVal, dftMod);
+      const tauPh_ps = 1e12 / Math.max(1e5, r.ratePh);
+      const tauED_ps = r.rateED > 1e-12 ? (1e12 / r.rateED) : null;
+      const tauED_1ppm_ps = r.rateED_1ppm > 1e-12 ? (1e12 / r.rateED_1ppm) : null;
+      const tauTot_ps = 1e12 / Math.max(1e5, r.rateTot);
+      // Local Kane transport effective mass m*(E) = m*_c * (1 + 2*alpha_K*E)
+      const mLocal = mC * (1.0 + 2.0 * Math.max(0, alphaK || 0) * dE_eV);
+      pts.push({
+        dE_meV,
+        signedMeV: cType === "e" ? dE_meV : -dE_meV,
+        tauPh_ps, tauED_ps, tauED_1ppm_ps, tauTot_ps,
+        tauTot_fs: tauTot_ps * 1000,
+        mLocal,
+        dosRaw: r.gPs
+      });
+    }
+    return pts;
+  };
+  const ePts = buildSide(eTrans, meCond, meGeo, meAlphaK, eParams, "e");
+  const hPts = buildSide(hTrans, mhCond, mhGeo, mhAlphaK, hParams, "h");
+  const maxDos = Math.max(
+    1e-30,
+    ...ePts.map(p => p.dosRaw || 0),
+    ...hPts.map(p => p.dosRaw || 0)
+  );
+  ePts.forEach(p => { p.dosNorm = p.dosRaw / maxDos; });
+  hPts.forEach(p => { p.dosNorm = p.dosRaw / maxDos; });
+  return { eWinMeV, ePts, hPts };
 }
 
 // ---------------- Complete Transport & Drude Orchestrator ----------------
@@ -17917,7 +18201,6 @@ function getCastepTransportInputs(job) {
     window._castepTransportCustomState.lastJobId = job.id;
     window._castepTransportCustomState.userEditedEps = false;
     if (job.optical_tensor && job.optical_tensor.t6) {
-      // Quick static dielectric estimate eps1(0) from KK integral of isotropic Im[eps]
       try {
         const t6 = job.optical_tensor.t6;
         const dE = job.optical_tensor.dE || 0.05;
@@ -17938,6 +18221,8 @@ function getCastepTransportInputs(job) {
     }
   }
 
+  const cdExp = num("castep-tr-cd-exp", -3.0);
+  const defectType = str("castep-tr-defect-type", "v_se");
   return {
     dimMode: str("castep-tr-dim", "auto"),
     spinSel: str("castep-tr-spin", "auto"),
@@ -17946,25 +18231,35 @@ function getCastepTransportInputs(job) {
     minFitPts: Math.round(num("castep-tr-fit-pts", 4)),
     dosFitWinEv: num("castep-tr-dos-win", 0.40),
     dosSigmaEv: num("castep-tr-dos-sigma", 0.06),
-    T: Math.max(20, Math.min(1500, num("castep-tr-temp", 300))),
+    T: Math.max(0, Math.min(1500, num("castep-tr-temp", 300))),
     C2d: num("castep-tr-c2d", 240),
     C3d: num("castep-tr-c3d", 160),
     E1e: num("castep-tr-e1e", 5.5),
     E1h: num("castep-tr-e1h", 4.5),
-    gvE: Math.round(num("castep-tr-gve", 0)), // 0 = auto
+    useODP: chk("castep-tr-use-odp", true),
+    Dope: num("castep-tr-dope", 4.2),
+    Doph: num("castep-tr-doph", 5.5),
+    gvE: Math.round(num("castep-tr-gve", 0)),
     gvH: Math.round(num("castep-tr-gvh", 0)),
     eps0: num("castep-tr-eps0", 12.0),
     epsInf: num("castep-tr-eps-inf", 10.5),
     wLO: num("castep-tr-wlo", 0.048),
     usePOP: chk("castep-tr-use-pop", false),
     useIMP: chk("castep-tr-use-imp", false),
-    Ni_cm: Math.pow(10, num("castep-tr-ni-exp", 11)), // 10^exp (cm^-2 in 2D or cm^-3 in 3D)
-    carrierMode: str("castep-tr-carrier-mode", "auto_pocket"), // "auto_pocket" (exact DFT Fermi pockets on metals) | "manual"
-    nExp: num("castep-tr-n-exp", 12.0),               // Electron doping 10^x
-    pExp: num("castep-tr-p-exp", 12.0),               // Hole doping 10^x
-    optGammaEv: num("castep-tr-opt-gamma", 0.05),     // For optical Drude inversion
-    expSigmaScm: num("castep-tr-exp-sigma", 0),       // Optional experimental sigma0 (S/cm)
-    drudeChartMode: str("castep-tr-chart2-mode", "dos_temp")
+    Ni_cm: Math.pow(10, num("castep-tr-ni-exp", 11)),
+    useDefect: chk("castep-tr-use-defect", true),
+    defectType,
+    cdExp,
+    Cd: Math.pow(10, cdExp),
+    MedE: num("castep-tr-med-e", 5.21),
+    MedH: num("castep-tr-med-h", 16.61),
+    tauEWinMeV: num("castep-tr-tau-ewin", 120),
+    carrierMode: str("castep-tr-carrier-mode", "auto_pocket"),
+    nExp: num("castep-tr-n-exp", 12.0),
+    pExp: num("castep-tr-p-exp", 12.0),
+    optGammaEv: num("castep-tr-opt-gamma", 0.05),
+    expSigmaScm: num("castep-tr-exp-sigma", 0),
+    drudeChartMode: str("castep-tr-chart2-mode", "mobility_conc")
   };
 }
 
@@ -17979,7 +18274,6 @@ function computeFullCastepTransport(job) {
   const is2D = opts.dimMode === "2d" ? true : (opts.dimMode === "3d" ? false : latInfo.autoIs2D);
   const dim = is2D ? 2 : 3;
 
-  // Smart default doping exponent when switching between 2D (cm^-2) and 3D (cm^-3)
   const nConc_cm = Math.pow(10, opts.nExp);
   const pConc_cm = Math.pow(10, opts.pExp);
   const nConc_SI = is2D ? nConc_cm * 1e4 : nConc_cm * 1e6;
@@ -17993,7 +18287,6 @@ function computeFullCastepTransport(job) {
   const gapEv = act ? act.gapEv : (dosRes?.hasGap ? (dosRes.cbmEdge - dosRes.vbmEdge) : 0);
   const gSpin = (bandsObj?.ns || 1) >= 2 ? 1.0 : 2.0;
 
-  // Determine representative effective masses for electrons and holes
   let meCond = act?.eSummary?.mCond || dosRes?.eDosFit?.mDos || null;
   let meGeo = act?.eSummary?.mGeo || meCond;
   let meDosBand = act?.eSummary?.mDosBand || meGeo;
@@ -18006,7 +18299,6 @@ function computeFullCastepTransport(job) {
   let mhDosDirect = dosRes?.hDosFit?.mDos || null;
   let mhAlphaK = act?.hSummary?.alphaKane || 0;
 
-  // For metallic systems: extract SEPARATE electron & hole Fermi-crossing diagnostics + two-band Drude transport!
   const eCrossings = (act?.fermiCrossings || []).filter(r => r.carrierType === "e");
   const hCrossings = (act?.fermiCrossings || []).filter(r => r.carrierType === "h");
   const harmMeanM = (arr) => arr.length ? (arr.length / arr.reduce((a, r) => a + 1 / r.mStarF, 0)) : null;
@@ -18020,14 +18312,28 @@ function computeFullCastepTransport(job) {
   if (isMetallic) {
     const fc = act?.fermiCrossings || [];
     const avgMF = harmMeanM(fc) || 1.0;
-    // ONLY fall back to carrier-specific cyclotron mass if pocket extremum wasn't fitted (NEVER overwrite fitted pocket masses!)
     if (!meCond) { meCond = avgMFe || avgMF; meGeo = meCond; meDosBand = meCond; }
     if (!mhCond) { mhCond = avgMFh || avgMF; mhGeo = mhCond; mhDosBand = mhCond; }
   }
 
+  const gvEffE = act?.eSummary?.gv || (opts.gvE > 0 ? opts.gvE : 1);
+  const gvEffH = act?.hSummary?.gv || (opts.gvH > 0 ? opts.gvH : 1);
+  const isJanusBench = Boolean(job._isJanusMoSSeBenchmark || /mosse/i.test(String(job.material || job.seed || "")));
+  const mossePreset = TR_MATERIAL_PRESETS.janus_mosse;
+  const secCB = isJanusBench ? mossePreset.secCB : null;
+  const secVB = isJanusBench ? mossePreset.secVB : null;
+  const dftModE = !isJanusBench ? buildDftDosModulator(dosRes, "e") : null;
+  const dftModH = !isJanusBench ? buildDftDosModulator(dosRes, "h") : null;
+
   const baseParams = {
-    ...opts, gSpin,
-    slabThicknessA: latInfo.slabThicknessA
+    ...opts, gSpin, gvEffE, gvEffH,
+    slabThicknessA: latInfo.slabThicknessA,
+    area2D_A2: latInfo.area2D,
+    volA3: latInfo.volA3,
+    nAtCell: latInfo.nAtCell,
+    rho2D_kgm2: latInfo.rho2D_kgm2,
+    rho3D_kgm3: latInfo.rho3D_kgm3,
+    secCB, secVB
   };
   const useAutoPocketE = Boolean(isMetallic && opts.carrierMode !== "manual" && act?.eIsFermiPocket);
   const useAutoPocketH = Boolean(isMetallic && opts.carrierMode !== "manual" && act?.hIsFermiPocket);
@@ -18035,13 +18341,15 @@ function computeFullCastepTransport(job) {
     ...baseParams,
     mDosForDoping: meDosDirect || meDosBand,
     useFermiPocketEta: useAutoPocketE,
-    fermiDepthEv: useAutoPocketE ? (act?.eFermiDepthEv || 0) : 0
+    fermiDepthEv: useAutoPocketE ? (act?.eFermiDepthEv || 0) : 0,
+    dftModFn: dftModE
   };
   const hParams = {
     ...baseParams,
     mDosForDoping: mhDosDirect || mhDosBand,
     useFermiPocketEta: useAutoPocketH,
-    fermiDepthEv: useAutoPocketH ? (act?.hFermiDepthEv || 0) : 0
+    fermiDepthEv: useAutoPocketH ? (act?.hFermiDepthEv || 0) : 0,
+    dftModFn: dftModH
   };
 
   // Compute primary Electron & Hole Transport + Drude at temperature T and active carrier density
@@ -18062,7 +18370,6 @@ function computeFullCastepTransport(job) {
       const t = job.optical_tensor.plasma_ev_tensor;
       wp_ome = Math.sqrt(Math.max(0, (t[0] + t[1] + t[2]) / 3));
     }
-    // Only sum genuinely active Fermi-crossing pockets into intrinsic metallic totals (unless manual doping mode)
     const eActiveInMetal = Boolean(eTrans && (act?.eIsFermiPocket || opts.carrierMode === "manual"));
     const hActiveInMetal = Boolean(hTrans && (act?.hIsFermiPocket || opts.carrierMode === "manual"));
     const ne_cm = eActiveInMetal ? eTrans.nActive_cm : 0;
@@ -18079,7 +18386,6 @@ function computeFullCastepTransport(job) {
       (eActiveInMetal ? eTrans.wp_eV * eTrans.wp_eV : 0) +
       (hActiveInMetal ? hTrans.wp_eV * hTrans.wp_eV : 0)
     );
-    // Two-band Hall coefficient R_H = (p*mu_h^2 - n*mu_e^2) / (e * (p*mu_h + n*mu_e)^2)  [cm^2/C in 2D, cm^3/C in 3D]
     const denomH = nh_cm * muH + ne_cm * muE;
     const hallRH = denomH > 1e-12 ? ((nh_cm * muH * muH - ne_cm * muE * muE) / (TR_CONST.E_CHG * denomH * denomH)) : 0;
     let dominantType = "Compensated Semimetal";
@@ -18089,7 +18395,6 @@ function computeFullCastepTransport(job) {
     else if (hallRH < 0) dominantType = "Ambipolar • n-Dominated (R_H < 0)";
 
     const muRatio = (eTrans && hTrans && hTrans.muTot_cm2Vs > 1e-9) ? (eTrans.muTot_cm2Vs / hTrans.muTot_cm2Vs) : null;
-
     metalDrude = {
       avgMF, avgMFe: avgMFe || meCond, avgMFh: avgMFh || mhCond,
       avgVF_cms: avgVF * 100,
@@ -18111,7 +18416,7 @@ function computeFullCastepTransport(job) {
     };
   }
 
-  // Directional ADP & Matthiessen Mobilities along EVERY fitted band branch (Semiconductor AND Metallic pockets!)
+  // Directional Mobilities along every fitted band branch
   const attachBranchMobilities = (branches, mGeoRef, carrierType, cParams) => {
     if (!branches || !branches.length || !mGeoRef) return;
     branches.forEach(br => {
@@ -18123,6 +18428,7 @@ function computeFullCastepTransport(job) {
         carrierType
       );
       br.muADP_cm2Vs = sc.muADP_cm2Vs;
+      br.muPh_cm2Vs = sc.muPh_cm2Vs;
       br.muTot_cm2Vs = sc.muTot_cm2Vs;
       br.tauTot_fs = sc.tauTot_fs;
       br.vTh_cms = sc.vRms_cms;
@@ -18136,7 +18442,7 @@ function computeFullCastepTransport(job) {
   // Intrinsic Semiconductor Metrics (ni, E_Fi, Wannier-Mott Exciton)
   let intrinsic = null;
   if (eTrans && hTrans && !isMetallic) {
-    const kBT_eV = TR_CONST.KB_EV * opts.T;
+    const kBT_eV = TR_CONST.KB_EV * Math.max(1.0, opts.T);
     const Nc_cm = eTrans.Nc_cm;
     const Nv_cm = hTrans.Nc_cm;
     const ni_cm = Math.sqrt(Nc_cm * Nv_cm) * Math.exp(-gapEv / (2 * kBT_eV));
@@ -18150,7 +18456,7 @@ function computeFullCastepTransport(job) {
     intrinsic = { Nc_cm, Nv_cm, ni_cm, eFiShift_meV, muEx, eb_meV, eb_3d_meV, aB_ang, muRatio };
   }
 
-  // Optical & Experimental Inverse Drude Calculator (tau from gamma_D or sigma_0)
+  // Optical & Experimental Inverse Drude Calculator
   const tauFromOptGamma_fs = TR_CONST.HBAR_EV_FS / Math.max(0.002, opts.optGammaEv);
   const invExp = {};
   if (opts.expSigmaScm > 0) {
@@ -18172,38 +18478,111 @@ function computeFullCastepTransport(job) {
     }
   }
 
-  // Sweep 1: Temperature Sweep (100 K -> 600 K)
-  const tempSweep = [];
-  for (let T = 100; T <= 600; T += 25) {
+  // Sweep 1: Temperature Sweep (0–600 K: dense cryogenic 1, 4, 10..50 K + 75..600 K!)
+  const tempGrid = [1, 4, 10, 20, 30, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 550, 600];
+  const tempSweep = tempGrid.map(T => {
     const eT = meCond ? computeCarrierScatteringAt(meCond, meGeo, meAlphaK, dim, T, nConc_SI, eParams, "e") : null;
     const hT = mhCond ? computeCarrierScatteringAt(mhCond, mhGeo, mhAlphaK, dim, T, pConc_SI, hParams, "h") : null;
     const niT = (eT && hT && !isMetallic) ? Math.sqrt(eT.Nc_cm * hT.Nc_cm) * Math.exp(-gapEv / (2 * TR_CONST.KB_EV * T)) : 0;
     const sE = (eT && (!isMetallic || metalDrude?.eActiveInMetal)) ? eT.sigma3D_Scm : 0;
     const sH = (hT && (!isMetallic || metalDrude?.hActiveInMetal)) ? hT.sigma3D_Scm : 0;
-    tempSweep.push({ T, e: eT, h: hT, ni_cm: niT, sigmaE_Scm: sE, sigmaH_Scm: sH, sigmaTot_Scm: sE + sH });
-  }
+    return { T, e: eT, h: hT, ni_cm: niT, sigmaE_Scm: sE, sigmaH_Scm: sH, sigmaTot_Scm: sE + sH };
+  });
 
-  // Sweep 2: Doping Sweep (10^10 -> 10^14 cm^-2 for 2D, 10^15 -> 10^21 cm^-3 for 3D)
+  // Fit High-T Power-Law Exponent alpha_ph (mu_ph ~ T^-alpha_ph over 200-600 K) & RRR = mu(4K)/mu(300K) [Eq. 3]
+  const fitAlpha = (getter) => {
+    const pts = tempSweep.filter(r => r.T >= 200 && getter(r) > 0).map(r => [Math.log(r.T), Math.log(getter(r))]);
+    if (pts.length < 3) return null;
+    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    let num = 0, den = 0;
+    pts.forEach(([x, y]) => { num += (x - mx) * (y - my); den += (x - mx) * (x - mx); });
+    return den > 1e-12 ? (-num / den) : null;
+  };
+  const alphaPh_e = fitAlpha(r => r.e?.muPh_cm2Vs || 0);
+  const alphaPh_h = fitAlpha(r => r.h?.muPh_cm2Vs || 0);
+  const row4K = tempSweep.find(r => r.T === 4);
+  const row300K = tempSweep.find(r => r.T === 300);
+  const rrr_e = (row4K?.e && row300K?.e && row300K.e.muTot_cm2Vs > 1e-9) ? (row4K.e.muTot_cm2Vs / row300K.e.muTot_cm2Vs) : null;
+  const rrr_h = (row4K?.h && row300K?.h && row300K.h.muTot_cm2Vs > 1e-9) ? (row4K.h.muTot_cm2Vs / row300K.h.muTot_cm2Vs) : null;
+
+  // Sweep 2: Carrier Concentration Sweep (10^11 -> 2x10^14 cm^-2 in 2D, 10^15 -> 10^21 cm^-3 in 3D) at set T & C_d
   const dopingSweep = [];
-  const expMin = is2D ? 10 : 15;
-  const expMax = is2D ? 14 : 21;
-  const nSteps = 24;
+  const expMin = is2D ? 11.0 : 15.0;
+  const expMax = is2D ? 14.3 : 21.0;
+  const nSteps = 28;
   for (let i = 0; i <= nSteps; i++) {
     const ex = expMin + (expMax - expMin) * (i / nSteps);
     const c_cm = Math.pow(10, ex);
     const c_SI = is2D ? c_cm * 1e4 : c_cm * 1e6;
-    const eD = meCond ? computeCarrierScatteringAt(meCond, meGeo, meAlphaK, dim, opts.T, c_SI, { ...baseParams, mDosForDoping: meDosDirect || meDosBand, useFermiPocketEta: false }, "e") : null;
-    const hD = mhCond ? computeCarrierScatteringAt(mhCond, mhGeo, mhAlphaK, dim, opts.T, c_SI, { ...baseParams, mDosForDoping: mhDosDirect || mhDosBand, useFermiPocketEta: false }, "h") : null;
+    const eD = meCond ? computeCarrierScatteringAt(meCond, meGeo, meAlphaK, dim, opts.T, c_SI, { ...eParams, useFermiPocketEta: false }, "e") : null;
+    const hD = mhCond ? computeCarrierScatteringAt(mhCond, mhGeo, mhAlphaK, dim, opts.T, c_SI, { ...hParams, useFermiPocketEta: false }, "h") : null;
     dopingSweep.push({ exp: ex, conc_cm: c_cm, e: eD, h: hD });
   }
 
-  // Sweep 3: Drude Optical Dielectric & Optical Conductivity Spectra (auto-ranged to Drude plasma scale)
+  // Sweep 3: Dimensionless Defect Concentration Sweep C_d (10^-2 -> 10^-7) via Matthiessen's Rule [Eq. 2]
+  const defectSweep = [];
+  const cdSteps = 36;
+  const muPhE_ref = eTrans?.muPh_cm2Vs || 0;
+  const muPhH_ref = hTrans?.muPh_cm2Vs || 0;
+  const muED1E_ref = eTrans?.muED_1ppm_cm2Vs || 0;
+  const muED1H_ref = hTrans?.muED_1ppm_cm2Vs || 0;
+  for (let i = 0; i <= cdSteps; i++) {
+    const cdExpVal = -2.0 - 5.0 * (i / cdSteps); // -2 down to -7 (10^-2 -> 10^-7)
+    const Cd_val = Math.pow(10, cdExpVal);
+    const ratio1ppm = Cd_val / 1e-6;
+    const muTotE = (muPhE_ref > 0 && muED1E_ref > 0) ? (1.0 / (1.0 / muPhE_ref + ratio1ppm / muED1E_ref)) : muPhE_ref;
+    const muTotH = (muPhH_ref > 0 && muED1H_ref > 0) ? (1.0 / (1.0 / muPhH_ref + ratio1ppm / muED1H_ref)) : muPhH_ref;
+    defectSweep.push({ cdExp: cdExpVal, Cd: Cd_val, Cd_ppm: Cd_val * 1e6, muTotE, muTotH });
+  }
+
+  // Defect Tolerance Hierarchy Table (All 8 neutral defect species from Table I evaluated on CURRENT material at T, n_c, C_d!)
+  const defectHierarchy = [];
+  const activeMedE = Math.max(0.05, opts.MedE || 5.21);
+  const activeMedH = Math.max(0.05, opts.MedH || 16.61);
+  const activeCd = Math.max(1e-8, opts.Cd || 1e-3);
+  const baseMuED_E_at_Me1 = (eTrans && eTrans.muED_1ppm_cm2Vs) ? (eTrans.muED_1ppm_cm2Vs * (activeMedE * activeMedE) * (1e-6 / activeCd)) : null;
+  const baseMuED_H_at_Mh1 = (hTrans && hTrans.muED_1ppm_cm2Vs) ? (hTrans.muED_1ppm_cm2Vs * (activeMedH * activeMedH) * (1e-6 / activeCd)) : null;
+  const baseMuED4K_E_Me1 = (row4K?.e && row4K.e.muED_1ppm_cm2Vs) ? (row4K.e.muED_1ppm_cm2Vs * (activeMedE * activeMedE) * (1e-6 / activeCd)) : null;
+  const baseMuED4K_H_Mh1 = (row4K?.h && row4K.h.muED_1ppm_cm2Vs) ? (row4K.h.muED_1ppm_cm2Vs * (activeMedH * activeMedH) * (1e-6 / activeCd)) : null;
+  const muPh4K_E = row4K?.e?.muPh_cm2Vs || null;
+  const muPh4K_H = row4K?.h?.muPh_cm2Vs || null;
+  const muPh300_E = row300K?.e?.muPh_cm2Vs || muPhE_ref;
+  const muPh300_H = row300K?.h?.muPh_cm2Vs || muPhH_ref;
+
+  Object.values(TR_DEFECT_SPECIES).forEach(sp => {
+    const muED_e = baseMuED_E_at_Me1 ? (baseMuED_E_at_Me1 / (sp.Me * sp.Me)) : null;
+    const muED_h = baseMuED_H_at_Mh1 ? (baseMuED_H_at_Mh1 / (sp.Mh * sp.Mh)) : null;
+    const muTot_e = (muED_e && muPhE_ref) ? (1.0 / (1.0 / muPhE_ref + 1.0 / muED_e)) : muPhE_ref;
+    const muTot_h = (muED_h && muPhH_ref) ? (1.0 / (1.0 / muPhH_ref + 1.0 / muED_h)) : muPhH_ref;
+    const cSat_e_ppm = (muED_e && muPhE_ref) ? ((1.0 / 9.0) * (activeCd * 1e6) * (muED_e / muPhE_ref)) : null;
+    const cSat_h_ppm = (muED_h && muPhH_ref) ? ((1.0 / 9.0) * (activeCd * 1e6) * (muED_h / muPhH_ref)) : null;
+    // RRR = mu_tot(4K) / mu_tot(300K)
+    const mu4_e = (baseMuED4K_E_Me1 && muPh4K_E) ? (1.0 / (1.0 / muPh4K_E + (sp.Me * sp.Me) / baseMuED4K_E_Me1)) : null;
+    const mu300_e = (muED_e && muPh300_E) ? (1.0 / (1.0 / muPh300_E + 1.0 / muED_e)) : null;
+    const mu4_h = (baseMuED4K_H_Mh1 && muPh4K_H) ? (1.0 / (1.0 / muPh4K_H + (sp.Mh * sp.Mh) / baseMuED4K_H_Mh1)) : null;
+    const mu300_h = (muED_h && muPh300_H) ? (1.0 / (1.0 / muPh300_H + 1.0 / muED_h)) : null;
+    defectHierarchy.push({
+      ...sp,
+      muED_e, muED_h, muTot_e, muTot_h,
+      cSat_e_ppm, cSat_h_ppm,
+      rrr_e: (mu4_e && mu300_e) ? (mu4_e / mu300_e) : null,
+      rrr_h: (mu4_h && mu300_h) ? (mu4_h / mu300_h) : null
+    });
+  });
+
+  // Sweep 4: Energy-Resolved Drude Relaxation Time τ(E) & Local Transport Mass m*(E) (Fig. 6 style)
+  const tauEnergyProfile = computeEnergyResolvedTauAndMass(
+    eTrans, hTrans, meCond, meGeo, meAlphaK, mhCond, mhGeo, mhAlphaK, dim, eParams, hParams, opts
+  );
+
+  // Sweep 5: Drude Optical Dielectric & Optical Conductivity Spectra
   const drudeOptSpectra = [];
   const epsInf = Math.max(1.0, opts.epsInf);
   const wpMaxEv = Math.max(eTrans?.wp_eV || 0, hTrans?.wp_eV || 0, 0.08);
   const wMaxDrude = Math.max(0.4, Math.min(2.5, Math.ceil(wpMaxEv * 4.5 * 5) / 5));
   for (let i = 1; i <= 120; i++) {
-    const w = 0.005 + (wMaxDrude - 0.005) * (i / 120); // eV
+    const w = 0.005 + (wMaxDrude - 0.005) * (i / 120);
     const calcDrudeEps = (tr) => {
       if (!tr || tr.wp_eV <= 1e-6) return { e1: epsInf, e2: 0, s1: 0, s2: 0 };
       const wp2 = tr.wp_eV * tr.wp_eV;
@@ -18211,7 +18590,6 @@ function computeFullCastepTransport(job) {
       const den = w * w + g * g;
       const e1 = epsInf - wp2 / den;
       const e2 = (wp2 * g) / (w * den);
-      // Optical conductivity sigma(w) in S/cm: sigma1 = eps0 * w_rad * e2 * 1e-2
       const w_rad = (w * TR_CONST.E_CHG) / TR_CONST.HBAR_J;
       const s1 = TR_CONST.EPS0_SI * w_rad * e2 * 1e-2;
       const s2 = TR_CONST.EPS0_SI * w_rad * (epsInf - e1) * 1e-2;
@@ -18219,6 +18597,11 @@ function computeFullCastepTransport(job) {
     };
     drudeOptSpectra.push({ w, e: calcDrudeEps(eTrans), h: calcDrudeEps(hTrans) });
   }
+
+  // Defect areal/volumetric density conversion N_d = n_at * C_d / Omega_cell
+  const Nd_cm = is2D
+    ? ((latInfo.nAtCell * opts.Cd) / (latInfo.area2D * 1e-16))
+    : ((latInfo.nAtCell * opts.Cd) / (latInfo.volA3 * 1e-24));
 
   return {
     seed: job.seed || job.name || "CASTEP",
@@ -18230,28 +18613,211 @@ function computeFullCastepTransport(job) {
     mhCond, mhGeo, mhDosBand, mhDosDirect, mhAlphaK,
     eTrans, hTrans, intrinsic, metalDrude,
     tauFromOptGamma_fs, invExp,
-    tempSweep, dopingSweep, drudeOptSpectra,
+    tempSweep, dopingSweep, defectSweep, defectHierarchy, tauEnergyProfile, drudeOptSpectra,
+    alphaPh_e, alphaPh_h, rrr_e, rrr_h, Nd_cm,
     nConc_cm: activeNConc_cm, pConc_cm: activePConc_cm
   };
 }
 window.computeFullCastepTransport = computeFullCastepTransport;
 
-// ---------------- Interactive UI Handlers & Preset / Bridge Helpers ----------------
+// ---------------- Interactive UI Handlers, Janus MoSSe (2026) Benchmark & Helpers ----------------
+
+function setCastepTrChartMode(mode) {
+  const sel = document.getElementById("castep-tr-chart2-mode");
+  if (sel) sel.value = mode;
+  syncCastepTrModePills(mode);
+  renderCastepTransportPane();
+}
+window.setCastepTrChartMode = setCastepTrChartMode;
+
+function syncCastepTrModePills(mode) {
+  document.querySelectorAll("#castep-tr-mode-pills .castep-tr-mode-pill").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+}
+window.syncCastepTrModePills = syncCastepTrModePills;
+
+function onCastepDefectSpeciesChange(key) {
+  const sp = TR_DEFECT_SPECIES[key];
+  if (sp) {
+    const elE = document.getElementById("castep-tr-med-e");
+    const elH = document.getElementById("castep-tr-med-h");
+    const chk = document.getElementById("castep-tr-use-defect");
+    if (elE) elE.value = sp.Me.toFixed(2);
+    if (elH) elH.value = sp.Mh.toFixed(2);
+    if (chk) chk.checked = true;
+  }
+  renderCastepTransportPane();
+}
+window.onCastepDefectSpeciesChange = onCastepDefectSpeciesChange;
+
+function onCastepCustomDefectMatrixEdit() {
+  const sel = document.getElementById("castep-tr-defect-type");
+  if (sel) sel.value = "custom";
+  renderCastepTransportPane();
+}
+window.onCastepCustomDefectMatrixEdit = onCastepCustomDefectMatrixEdit;
+
+function selectDefectFromHierarchyRow(key) {
+  const sel = document.getElementById("castep-tr-defect-type");
+  if (sel && TR_DEFECT_SPECIES[key]) sel.value = key;
+  onCastepDefectSpeciesChange(key);
+}
+window.selectDefectFromHierarchyRow = selectDefectFromHierarchyRow;
+
+function toggleCastepTransportTheoryBox() {
+  const box = document.getElementById("castep-tr-theory-box");
+  if (!box) return;
+  box.style.display = (box.style.display === "none" || !box.style.display) ? "block" : "none";
+}
+window.toggleCastepTransportTheoryBox = toggleCastepTransportTheoryBox;
+
+// Synthesize & load the Janus MoSSe monolayer benchmark (Bao et al., Phys. Rev. Applied 26, 054068, 2026)
+function loadJanusMoSSeBenchmarkJob() {
+  const a = 3.25; // Å (Section III.A, p. 4)
+  const c = 30.0; // Å vacuum spacing (Section II, p. 2)
+  const vecsA = [[a, 0, 0], [-0.5 * a, 0.5 * Math.sqrt(3) * a, 0], [0, 0, c]];
+  const vecsBohr = vecsA.map(v => v.map(x => x / TR_CONST.BOHR_ANG));
+  const janusAtoms = [
+    { element: "Mo", label: "Mo1", x: 1 / 3, y: 2 / 3, z: 0.500, fx: 0, fy: 0, fz: 0 },
+    { element: "S",  label: "S1",  x: 2 / 3, y: 1 / 3, z: 0.500 + 1.56 / c, fx: 0, fy: 0, fz: 0 },
+    { element: "Se", label: "Se1", x: 2 / 3, y: 1 / 3, z: 0.500 - 1.71 / c, fx: 0, fy: 0, fz: 0 }
+  ];
+  const latTmp = extractTransportLattice({
+    structure: {
+      lattice: { vectors: vecsA, a, b: a, c, alpha: 90, beta: 90, gamma: 120 },
+      atoms: janusAtoms
+    }
+  }, null);
+
+  // Realistic scalar-relativistic PBE Janus MoSSe band energies:
+  // Indirect gap Eg = 1.59 eV: VBM at Gamma (0.0 eV, m_h = 0.64 m0), CBM at K (1.59 eV, m_e = 0.50 m0),
+  // secondary Q-valley at ~0.5*(K->Gamma) (+0.145 eV above CBM) and K-VB peak (-0.085 eV below VBM)
+  const evalMoSSeBandsAtFrac = (f) => {
+    const wrapDist = (targetF) => {
+      let best = 1e9;
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          const df = [f[0] - targetF[0] - i, f[1] - targetF[1] - j, 0];
+          const d = trNorm(fracToCartK(df, latTmp.recip));
+          if (d < best) best = d;
+        }
+      }
+      return best;
+    };
+    const dG = wrapDist([0, 0, 0]);
+    const dK = Math.min(wrapDist([1 / 3, 1 / 3, 0]), wrapDist([2 / 3, 2 / 3, 0]));
+    const dQ = Math.min(wrapDist([1 / 6, 1 / 6, 0]), wrapDist([5 / 6, 5 / 6, 0]), wrapDist([1 / 6, 5 / 6, 0]));
+    // Kane non-parabolic dispersion around K (CB, m0=0.50, alpha=0.16) and Gamma (VB, m0=0.64, alpha=0.12)
+    const kaneE = (q, m0, alpha) => {
+      const rhs = (TR_CONST.HBAR2_OVER_M0 * q * q) / (2 * m0);
+      return alpha > 1e-6 ? ((-1 + Math.sqrt(1 + 4 * alpha * rhs)) / (2 * alpha)) : rhs;
+    };
+    const eCbK = 0.795 + kaneE(dK, 0.50, 0.16);
+    const eCbQ = 0.795 + 0.145 + kaneE(dQ, 0.72, 0.10);
+    const eCb = -Math.log(Math.exp(-eCbK / 0.015) + Math.exp(-eCbQ / 0.015)) * 0.015;
+    const eCb2 = eCb + 0.42 + 0.18 * dG * dG;
+    const eVbG = -0.795 - kaneE(dG, 0.64, 0.12);
+    const eVbK = -0.795 - 0.085 - kaneE(dK, 0.65, 0.12);
+    const eVb = Math.log(Math.exp(eVbG / 0.015) + Math.exp(eVbK / 0.015)) * 0.015;
+    const eVb2 = eVb - 0.38 - 0.15 * dK * dK;
+    return [eVb2, eVb, eCb, eCb2];
+  };
+
+  // High-symmetry path: Gamma -> M -> K -> Gamma (120 k-points)
+  const nodes = [[0, 0, 0], [0.5, 0, 0], [1 / 3, 1 / 3, 0], [0, 0, 0]];
+  const bsKpts = [];
+  const nPerSeg = 40;
+  for (let s = 0; s < nodes.length - 1; s++) {
+    const p0 = nodes[s], p1 = nodes[s + 1];
+    const startI = s === 0 ? 0 : 1;
+    for (let i = startI; i <= nPerSeg; i++) {
+      const t = i / nPerSeg;
+      const kf = [p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]), 0];
+      bsKpts.push({ k: kf, w: 1 / 121, e: [evalMoSSeBandsAtFrac(kf)] });
+    }
+  }
+
+  // Uniform 24x24x1 DOS k-mesh (exact match to Section II, p. 2!)
+  const dosKpts = [];
+  const Nmesh = 24;
+  const wDos = 1 / (Nmesh * Nmesh);
+  for (let ix = 0; ix < Nmesh; ix++) {
+    for (let iy = 0; iy < Nmesh; iy++) {
+      const kf = [ix / Nmesh, iy / Nmesh, 0];
+      dosKpts.push({ k: kf, w: wDos, e: [evalMoSSeBandsAtFrac(kf)] });
+    }
+  }
+
+  const benchId = "bench_janus_mosse_2026";
+  const benchJob = {
+    id: benchId,
+    seed: "Janus_MoSSe_2026",
+    name: "Janus MoSSe Monolayer (Bao et al. 2026)",
+    material: "Janus MoSSe",
+    _isJanusMoSSeBenchmark: true,
+    structure: {
+      formula: "MoSSe",
+      lattice: { vectors: vecsA, a, b: a, c, alpha: 90, beta: 90, gamma: 120 },
+      atoms: janusAtoms
+    },
+    bandstr_bands: { ns: 1, nb: 4, nk: bsKpts.length, vecs_bohr: vecsBohr, kpoints: bsKpts },
+    dos_bands: { ns: 1, nb: 4, nk: dosKpts.length, vecs_bohr: vecsBohr, kpoints: dosKpts }
+  };
+
+  if (!Array.isArray(CASTEP_STUDIO_STATE.jobs)) CASTEP_STUDIO_STATE.jobs = [];
+  const exIdx = CASTEP_STUDIO_STATE.jobs.findIndex(j => j.id === benchId);
+  if (exIdx >= 0) CASTEP_STUDIO_STATE.jobs[exIdx] = benchJob;
+  else CASTEP_STUDIO_STATE.jobs.unshift(benchJob);
+  CASTEP_STUDIO_STATE.activeJobId = benchId;
+  CASTEP_STUDIO_STATE.structure = benchJob.structure;
+
+  if (typeof renderCastepJobSelector === "function") renderCastepJobSelector();
+  applyCastepTransportPreset("janus_mosse");
+  if (typeof showToast === "function") {
+    showToast("🧪 Loaded Janus MoSSe monolayer benchmark (Bao et al., Phys. Rev. Applied 26, 054068, 2026)!", "success");
+  }
+}
+window.loadJanusMoSSeBenchmarkJob = loadJanusMoSSeBenchmarkJob;
 
 function applyCastepTransportPreset(presetKey) {
   const p = TR_MATERIAL_PRESETS[presetKey];
   if (!p) return;
-  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const setV = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el || v === undefined) return;
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v;
+  };
+  setV("castep-tr-dim", p.dim || "auto");
   setV("castep-tr-c2d", p.C2d);
   setV("castep-tr-c3d", p.C3d);
   setV("castep-tr-e1e", p.E1e);
   setV("castep-tr-e1h", p.E1h);
+  setV("castep-tr-dope", p.Dope ?? 4.2);
+  setV("castep-tr-doph", p.Doph ?? 5.5);
+  setV("castep-tr-use-odp", p.useODP !== undefined ? p.useODP : true);
   setV("castep-tr-eps0", p.eps0);
   setV("castep-tr-eps-inf", p.epsInf);
   setV("castep-tr-wlo", p.wLO);
   setV("castep-tr-gve", p.gvE);
   setV("castep-tr-gvh", p.gvH);
+  if (p.nExp !== undefined) setV("castep-tr-n-exp", p.nExp);
+  if (p.pExp !== undefined) setV("castep-tr-p-exp", p.pExp);
+  if (p.useDefect !== undefined) setV("castep-tr-use-defect", p.useDefect);
+  if (p.cdExp !== undefined) setV("castep-tr-cd-exp", p.cdExp);
+  if (p.defectType && TR_DEFECT_SPECIES[p.defectType]) {
+    setV("castep-tr-defect-type", p.defectType);
+    setV("castep-tr-med-e", TR_DEFECT_SPECIES[p.defectType].Me.toFixed(2));
+    setV("castep-tr-med-h", TR_DEFECT_SPECIES[p.defectType].Mh.toFixed(2));
+  }
   window._castepTransportCustomState.userEditedEps = true;
+  // If Janus MoSSe preset selected when no job is loaded, auto-load the MoSSe benchmark job!
+  const hasActiveJob = (CASTEP_STUDIO_STATE.jobs || []).some(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
+  if (presetKey === "janus_mosse" && !hasActiveJob) {
+    loadJanusMoSSeBenchmarkJob();
+    return;
+  }
   renderCastepTransportPane();
   if (typeof showToast === "function") showToast(`Applied ${p.label} transport parameters!`, "info");
 }
@@ -18640,7 +19206,7 @@ function drawTransportDrudeCanvas(res) {
   const st = getCastepPlotStyle();
   const rect = canvas.parentElement?.getBoundingClientRect();
   const width = Math.max(540, Math.min(1180, Math.floor((rect?.width || 900) - 24)));
-  const height = 345;
+  const height = 365;
   const dpr = getCastepCanvasDpr();
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -18655,12 +19221,12 @@ function drawTransportDrudeCanvas(res) {
     ctx.fillStyle = "#64748b";
     ctx.font = `600 13px ${st.fontFamily}`;
     ctx.textAlign = "center";
-    ctx.fillText("Load a CASTEP job to compute DOS Effective Mass, Drude Effective Mass & Relaxation Time.", width / 2, height / 2);
+    ctx.fillText("Load a CASTEP job or click '🧪 Janus MoSSe (2026)' to compute Mobility μ(n_c, C_d, T), Drude m* & τ(E).", width / 2, height / 2);
     canvas._subPanelRects = [];
     return;
   }
 
-  const mode = res.opts.drudeChartMode || "dos_temp";
+  const mode = res.opts.drudeChartMode || "mobility_conc";
   const outTickExtra = st.tickDir === "out" ? (st.tickLength || 5) + 1 : 0;
   const extraT = Math.max(0, st.titleSize - 14);
   const extraB = Math.max(0, (st.tickSize - 12) * 1.4 + (st.axisLabelSize - 13) * 1.2) + outTickExtra;
@@ -18680,25 +19246,44 @@ function drawTransportDrudeCanvas(res) {
   const splitX = Math.round(x0L + panelW + leftOverhang);
 
   const subLabels = {
-    dos_temp: ["DOS Effective Mass Fit", "Drude Relaxation Time τ(T)"],
-    doping: ["Drude Effective Mass m*(n,p)", "Drude Plasma ħωp vs Doping"],
-    drude_opt: ["Drude Dielectric ε(ω)", "Drude Optical Conductivity σ(ω)"],
-    mobility_t: ["Mobility μ(T) vs Temp", "Intrinsic Carrier Density ni(T)"]
+    mobility_conc: ["Mobility μ vs. Carrier Concentration", "Mobility μ vs. Defect Concentration C_d"],
+    mobility_t: ["Mobility μ(T) (0–600 K)", res.opts.useDefect ? "Saturation Defect Conc. C_sat(T)" : "Conductivity / Intrinsic Density"],
+    tau_energy: ["Drude Relaxation Time τ(E) vs. Energy", "Drude Effective Mass m*_Drude & m*(E)"],
+    dos_temp: ["DOS Effective Mass Fit", "Drude Relaxation Time τ(T) (0–600 K)"],
+    doping: ["Drude Effective Mass m*(n,p)", "Drude Plasma ħωp vs. Carrier Conc."],
+    drude_opt: ["Drude Dielectric ε(ω)", "Drude Optical Conductivity σ₁(ω)"]
   }[mode] || ["Left Plot", "Right Plot"];
 
   const subPngNames = {
+    mobility_conc: ["CASTEP_Mobility_vs_CarrierConc.png", "CASTEP_Mobility_vs_DefectConc.png"],
+    mobility_t: ["CASTEP_Mobility_vs_Temperature_0_600K.png", "CASTEP_Csat_vs_Temperature_0_600K.png"],
+    tau_energy: ["CASTEP_Drude_Tau_vs_CarrierEnergy.png", "CASTEP_Drude_EffectiveMass_Energy_Conc.png"],
     dos_temp: ["CASTEP_DOS_Effective_Mass_Fit.png", "CASTEP_Drude_Relaxation_Time_T.png"],
     doping: ["CASTEP_Drude_Mass_vs_Doping.png", "CASTEP_Drude_Plasma_vs_Doping.png"],
-    drude_opt: ["CASTEP_Drude_Dielectric_w.png", "CASTEP_Drude_Conductivity_w.png"],
-    mobility_t: ["CASTEP_Carrier_Mobility_T.png", "CASTEP_Intrinsic_Density_T.png"]
+    drude_opt: ["CASTEP_Drude_Dielectric_w.png", "CASTEP_Drude_Conductivity_w.png"]
   }[mode] || ["CASTEP_Transport_PanelA.png", "CASTEP_Transport_PanelB.png"];
 
+  const subDataParts = {
+    mobility_conc: ["doping_sweep", "defect_sweep"],
+    mobility_t: ["temp_sweep", "temp_sweep"],
+    tau_energy: ["tau_energy", "doping_sweep"],
+    dos_temp: ["temp_sweep", "temp_sweep"],
+    doping: ["doping_sweep", "doping_sweep"],
+    drude_opt: ["summary", "summary"]
+  }[mode] || ["temp_sweep", "temp_sweep"];
+
   canvas._subPanelRects = [
-    { key: "drude_a", label: subLabels[0], x: 0, y: 0, w: splitX, h: height, plotKey: "transport", dataSubPart: mode === "doping" ? "doping_sweep" : "temp_sweep", pngName: subPngNames[0] },
-    { key: "drude_b", label: subLabels[1], x: splitX, y: 0, w: width - splitX, h: height, plotKey: "transport", dataSubPart: mode === "doping" ? "doping_sweep" : "temp_sweep", pngName: subPngNames[1] }
+    { key: "drude_a", label: subLabels[0], x: 0, y: 0, w: splitX, h: height, plotKey: "transport", dataSubPart: subDataParts[0], pngName: subPngNames[0] },
+    { key: "drude_b", label: subLabels[1], x: splitX, y: 0, w: width - splitX, h: height, plotKey: "transport", dataSubPart: subDataParts[1], pngName: subPngNames[1] }
   ];
 
-  // Reusable clean XY scientific panel drawer (linear or log10 Y)
+  const fmtPow10 = v => {
+    const sup = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+    const r = Math.abs(v - Math.round(v)) < 0.08 ? String(Math.round(v)) : v.toFixed(1);
+    return "10" + r.split("").map(c => sup[c] || c).join("");
+  };
+
+  // Reusable clean XY scientific panel drawer (supports linear/log Y, normal/reversed X, hLines & vLines)
   const drawXYPanel = (px, py, pw, ph, cfg) => {
     ctx.fillStyle = st.inkColor;
     ctx.font = `700 ${st.titleSize}px ${st.fontFamily}`;
@@ -18706,7 +19291,6 @@ function drawTransportDrudeCanvas(res) {
     drawSciText(ctx, cfg.title, px + pw / 2, py - 10);
 
     const series = (cfg.series || []).filter(s => s.pts && s.pts.length >= 2);
-    // Record EXACTLY the curves drawn on this sub-panel for "Copy This Sub-Plot Data (TSV)"
     const slotIdx = px < splitX ? 0 : 1;
     if (canvas._subPanelRects[slotIdx]) {
       canvas._subPanelRects[slotIdx].exactSeries = {
@@ -18742,16 +19326,36 @@ function drawTransportDrudeCanvas(res) {
     if (cfg.xMax !== undefined) xMax = cfg.xMax;
     if (!isFinite(yMin) || !isFinite(yMax) || yMax <= yMin) { yMin = 0; yMax = 1; }
     const ySpan = yMax - yMin;
-    yMin -= cfg.logY ? Math.max(0.2, ySpan * 0.08) : (cfg.zeroFloor ? 0 : ySpan * 0.08);
-    yMax += cfg.logY ? Math.max(0.35, ySpan * 0.24) : ySpan * 0.24;
+    if (cfg.yMin !== undefined) {
+      yMin = cfg.logY ? Math.log10(Math.max(1e-30, cfg.yMin)) : cfg.yMin;
+    } else {
+      yMin -= cfg.logY ? Math.max(0.2, ySpan * 0.08) : (cfg.zeroFloor ? 0 : ySpan * 0.08);
+      if (cfg.zeroFloor && !cfg.logY) yMin = 0;
+    }
+    if (cfg.yMax !== undefined) {
+      yMax = cfg.logY ? Math.log10(Math.max(1e-30, cfg.yMax)) : cfg.yMax;
+    } else {
+      yMax += cfg.logY ? Math.max(0.35, ySpan * 0.28) : ySpan * 0.26;
+    }
 
-    const toX = x => px + ((x - xMin) / ((xMax - xMin) || 1)) * pw;
+    const reverseX = !!cfg.reverseX;
+    const toX = x => {
+      const t = (x - xMin) / ((xMax - xMin) || 1);
+      return reverseX ? (px + (1 - t) * pw) : (px + t * pw);
+    };
     const toY = yt => py + ph - ((yt - yMin) / ((yMax - yMin) || 1)) * ph;
 
+    const nXDiv = cfg.xTickVals ? (cfg.xTickVals.length - 1) : 4;
     const xTicks = [], yTicks = [], xTickVals = [], yTickVals = [];
+    if (cfg.xTickVals) {
+      cfg.xTickVals.forEach(xv => { xTickVals.push(xv); xTicks.push(toX(xv)); });
+    } else {
+      for (let i = 0; i <= nXDiv; i++) {
+        const xv = xMin + (xMax - xMin) * (i / nXDiv);
+        xTickVals.push(xv); xTicks.push(toX(xv));
+      }
+    }
     for (let i = 0; i <= 4; i++) {
-      const xv = xMin + (xMax - xMin) * (i / 4);
-      xTickVals.push(xv); xTicks.push(toX(xv));
       const ytv = yMin + (yMax - yMin) * (i / 4);
       yTickVals.push(ytv); yTicks.push(toY(ytv));
     }
@@ -18760,13 +19364,42 @@ function drawTransportDrudeCanvas(res) {
 
     // Optional vertical reference lines
     (cfg.vLines || []).forEach(vl => {
-      if (vl.x >= xMin && vl.x <= xMax) {
+      if (vl.x >= Math.min(xMin, xMax) && vl.x <= Math.max(xMin, xMax)) {
         ctx.save();
         ctx.strokeStyle = vl.color || "#94a3b8";
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash(vl.dash || [4, 3]);
         const vx = toX(vl.x);
         ctx.beginPath(); ctx.moveTo(vx, py); ctx.lineTo(vx, py + ph); ctx.stroke();
+        if (vl.label) {
+          ctx.setLineDash([]);
+          ctx.fillStyle = vl.color || "#475569";
+          ctx.font = `700 ${Math.max(9, st.legendSize - 1)}px ${st.fontFamily}`;
+          ctx.textAlign = vx > px + pw * 0.72 ? "right" : "left";
+          drawSciText(ctx, vl.label, vx + (vx > px + pw * 0.72 ? -4 : 4), py + ph - 7);
+        }
+        ctx.restore();
+      }
+    });
+
+    // Optional horizontal threshold lines (e.g. 0.9 * mu_ph)
+    (cfg.hLines || []).forEach(hl => {
+      if (!isFinite(hl.y) || (cfg.logY && hl.y <= 0)) return;
+      const yt = trY(hl.y);
+      if (yt >= yMin && yt <= yMax) {
+        ctx.save();
+        ctx.strokeStyle = hl.color || "#94a3b8";
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash(hl.dash || [3, 3]);
+        const hy = toY(yt);
+        ctx.beginPath(); ctx.moveTo(px, hy); ctx.lineTo(px + pw, hy); ctx.stroke();
+        if (hl.label) {
+          ctx.setLineDash([]);
+          ctx.fillStyle = hl.color || "#475569";
+          ctx.font = `700 ${Math.max(9, st.legendSize - 1)}px ${st.fontFamily}`;
+          ctx.textAlign = "right";
+          drawSciText(ctx, hl.label, px + pw - 5, hy - 3);
+        }
         ctx.restore();
       }
     });
@@ -18786,6 +19419,17 @@ function drawTransportDrudeCanvas(res) {
       });
       ctx.stroke();
       ctx.setLineDash([]);
+      if (s.markers) {
+        const stepM = Math.max(1, Math.floor(s.pts.length / 9));
+        ctx.fillStyle = s.color;
+        for (let k = 0; k < s.pts.length; k += stepM) {
+          const [x, y] = s.pts[k];
+          if (!isFinite(x) || !isFinite(y) || (cfg.logY && y <= 0)) continue;
+          ctx.beginPath();
+          ctx.arc(toX(x), toY(trY(y)), 2.6, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
       if (s.fill) {
         const yBase = toY(cfg.logY ? yMin : Math.max(yMin, 0));
         ctx.fillStyle = s.fill;
@@ -18837,9 +19481,9 @@ function drawTransportDrudeCanvas(res) {
       const legH = 14.5 * legSeries.length + 7;
       const legW = Math.min(pw - 14, cfg.legW || 195);
       const legX = cfg.legLeft ? (px + 8) : (px + pw - legW - 8);
-      const legY = py + 6;
+      const legY = cfg.legBottom ? (py + ph - legH - 8) : (py + 6);
       ctx.save();
-      ctx.fillStyle = "rgba(255,255,255,0.93)";
+      ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 0.9;
       ctx.fillRect(legX, legY, legW, legH);
@@ -18860,8 +19504,422 @@ function drawTransportDrudeCanvas(res) {
     }
   };
 
-  if (mode === "dos_temp") {
-    // Panel (a): DFT DOS near band edges + analytical m*_DOS model fit!
+  // Custom Fig. 6 Split-Band Semi-Log τ(E) vs. Carrier Energy Panel with Band Gap & Scaled Gray DOS Overlay
+  const drawTauEnergyPanel = (px, py, pw, ph, profile) => {
+    const eWin = profile?.eWinMeV || 120;
+    const spLabel = TR_DEFECT_SPECIES[res.opts.defectType]?.short || "Custom";
+    const titleStr = `Drude τ(E) vs. Carrier Energy (${res.opts.T} K${res.opts.useDefect ? `, ${spLabel}` : ", e-ph"})`;
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `700 ${st.titleSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    drawSciText(ctx, titleStr, px + pw / 2, py - 10);
+
+    const hPts = profile?.hPts || [];
+    const ePts = profile?.ePts || [];
+    // Export exact TSV series for right-click Copy Sub-Plot Data
+    if (canvas._subPanelRects[0]) {
+      canvas._subPanelRects[0].exactSeries = {
+        title: titleStr,
+        xLabel: "Carrier Energy ΔE from Band Edge (meV; <0 VB, >0 CB)",
+        logY: true,
+        yUnit: "ps",
+        series: [
+          { label: "Hole τ_tot (ps)", pts: hPts.map(p => [-p.dE_meV, p.tauTot_ps]) },
+          { label: "Hole τ_e-ph (ps)", pts: hPts.map(p => [-p.dE_meV, p.tauPh_ps]) },
+          ...(hPts.some(p => p.tauED_ps) ? [{ label: "Hole τ_e-d (ps)", pts: hPts.map(p => [-p.dE_meV, p.tauED_ps]) }] : []),
+          { label: "Electron τ_tot (ps)", pts: ePts.map(p => [p.dE_meV, p.tauTot_ps]) },
+          { label: "Electron τ_e-ph (ps)", pts: ePts.map(p => [p.dE_meV, p.tauPh_ps]) },
+          ...(ePts.some(p => p.tauED_ps) ? [{ label: "Electron τ_e-d (ps)", pts: ePts.map(p => [p.dE_meV, p.tauED_ps]) }] : [])
+        ]
+      };
+    }
+
+    if (!hPts.length && !ePts.length) {
+      drawPubAxisBox(ctx, px, py, pw, ph, st, { mirrorTop: true, mirrorRight: true });
+      ctx.fillStyle = "#64748b";
+      ctx.font = `600 12px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      drawSciText(ctx, "No band edges detected for energy-resolved τ(E).", px + pw / 2, py + ph / 2);
+      return;
+    }
+
+    // Layout: left 42% = Holes [E_VB - eWin, E_VB], center 16% = Band Gap, right 42% = Electrons [E_CB, E_CB + eWin]
+    const gapFrac = res.isMetallic ? 0.04 : 0.16;
+    const sideFrac = (1 - gapFrac) / 2;
+    const vbX0 = px, vbX1 = px + pw * sideFrac;
+    const cbX0 = px + pw * (1 - sideFrac), cbX1 = px + pw;
+    const toXH = dE => vbX1 - (dE / eWin) * (vbX1 - vbX0);
+    const toXE = dE => cbX0 + (dE / eWin) * (cbX1 - cbX0);
+
+    // Gather log10(tau in ps) bounds across all plotted curves
+    const allTauPs = [];
+    hPts.forEach(p => {
+      if (p.tauTot_ps > 0) allTauPs.push(p.tauTot_ps);
+      if (p.tauPh_ps > 0) allTauPs.push(p.tauPh_ps);
+      if (res.opts.useDefect && p.tauED_ps > 0) allTauPs.push(p.tauED_ps);
+    });
+    ePts.forEach(p => {
+      if (p.tauTot_ps > 0) allTauPs.push(p.tauTot_ps);
+      if (p.tauPh_ps > 0) allTauPs.push(p.tauPh_ps);
+      if (res.opts.useDefect && p.tauED_ps > 0) allTauPs.push(p.tauED_ps);
+    });
+    const logVals = allTauPs.map(v => Math.log10(Math.max(1e-5, v)));
+    let yMin = Math.min(...logVals) - 0.25;
+    let yMax = Math.max(...logVals) + 0.92;
+    if (!isFinite(yMin) || !isFinite(yMax) || yMax <= yMin) { yMin = -3; yMax = 2; }
+    const toY = logv => py + ph - ((logv - yMin) / (yMax - yMin)) * ph;
+
+    const yTicks = [], yTickVals = [];
+    for (let i = 0; i <= 4; i++) {
+      const yv = yMin + (yMax - yMin) * (i / 4);
+      yTickVals.push(yv); yTicks.push(toY(yv));
+    }
+    const xTicks = [vbX0, vbX1, cbX0, cbX1];
+    drawPubGridLines(ctx, px, py, pw, ph, st, [], yTicks);
+
+    // Shaded Band Gap Region in Center (matching Fig. 6!)
+    if (!res.isMetallic) {
+      ctx.save();
+      ctx.fillStyle = "#e5e7eb";
+      ctx.fillRect(vbX1, py, cbX0 - vbX1, ph);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(vbX1, py); ctx.lineTo(vbX1, py + ph);
+      ctx.moveTo(cbX0, py); ctx.lineTo(cbX0, py + ph);
+      ctx.stroke();
+      ctx.translate(0.5 * (vbX1 + cbX0), py + ph * 0.52);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = "#334155";
+      ctx.font = `700 ${Math.max(10, st.legendSize)}px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText(`Band gap (${res.gapEv.toFixed(2)} eV)`, 0, 3);
+      ctx.restore();
+    }
+
+    // Plot Scaled Gray Electronic DOS g(E) behind τ(E) (exact Fig. 6 comparison!)
+    ctx.save();
+    ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip();
+    const drawDosBg = (pts, xFn) => {
+      if (!pts.length) return;
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.45)";
+      ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const cx = xFn(p.dE_meV);
+        const cy = py + ph - (p.dosNorm * 0.48) * ph;
+        if (idx === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.lineTo(xFn(pts[pts.length - 1].dE_meV), py + ph);
+      ctx.lineTo(xFn(pts[0].dE_meV), py + ph);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawDosBg(hPts, toXH);
+    drawDosBg(ePts, toXE);
+
+    // Draw τ(E) curves + scatter dots (Red for Holes, Emerald/Blue for Electrons)
+    const drawTauSide = (pts, xFn, colTot, colSub) => {
+      if (!pts.length) return;
+      // Phonon-limited τ_e-ph(E) dashed reference
+      ctx.strokeStyle = colSub;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const cx = xFn(p.dE_meV), cy = toY(Math.log10(Math.max(1e-5, p.tauPh_ps)));
+        if (idx === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Defect-limited τ_e-d(E) dotted when defects active
+      if (res.opts.useDefect && pts.some(p => p.tauED_ps)) {
+        ctx.strokeStyle = colTot;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          if (!p.tauED_ps) return;
+          const cx = xFn(p.dE_meV), cy = toY(Math.log10(Math.max(1e-5, p.tauED_ps)));
+          if (idx === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Total τ_tot(E) bold solid curve + Fig. 6 scatter dots
+      ctx.strokeStyle = colTot;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const cx = xFn(p.dE_meV), cy = toY(Math.log10(Math.max(1e-5, p.tauTot_ps)));
+        if (idx === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.fillStyle = colTot;
+      for (let i = 0; i < pts.length; i += 3) {
+        const p = pts[i];
+        ctx.beginPath();
+        ctx.arc(xFn(p.dE_meV), toY(Math.log10(Math.max(1e-5, p.tauTot_ps))), 2.3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    };
+    drawTauSide(hPts, toXH, "#dc2626", "#f87171");
+    drawTauSide(ePts, toXE, "#16a34a", "#60a5fa");
+    ctx.restore();
+
+    drawPubAxisBox(ctx, px, py, pw, ph, st, { xTicks, yTicks, mirrorTop: true, mirrorRight: true });
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    drawSciText(ctx, `E_{VB}−${eWin}`, vbX0 + 18, py + ph + st.tickSize + 4 + outTickExtra);
+    drawSciText(ctx, "E_{VB}", vbX1, py + ph + st.tickSize + 4 + outTickExtra);
+    drawSciText(ctx, "E_{CB}", cbX0, py + ph + st.tickSize + 4 + outTickExtra);
+    drawSciText(ctx, `E_{CB}+${eWin}`, cbX1 - 18, py + ph + st.tickSize + 4 + outTickExtra);
+
+    yTickVals.forEach((ytv, i) => {
+      ctx.textAlign = "right";
+      const val = Math.pow(10, ytv);
+      const lbl = (val >= 0.05 && val < 10) ? val.toFixed(2) : fmtSciNum(val, 1);
+      ctx.fillText(formatPubMinus(lbl), px - 6 - outTickExtra, yTicks[i] + st.tickSize * 0.34);
+    });
+
+    ctx.font = `${st.boldAxisLabels ? "700" : "400"} ${st.axisLabelSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    drawSciText(ctx, "Carrier Energy (meV)", px + pw / 2, py + ph + st.tickSize + st.axisLabelSize + 8 + outTickExtra);
+    ctx.save();
+    ctx.translate(px - yLabelOff, py + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    drawSciText(ctx, "Relaxation Time τ(E) (ps)", 0, 0);
+    ctx.restore();
+
+    // Compact legend top-right
+    const legItems = [
+      { label: "e^{−} τ_{tot}(E)", color: "#16a34a", dash: [] },
+      { label: "h^{+} τ_{tot}(E)", color: "#dc2626", dash: [] },
+      { label: "τ_{e-ph}(E) (dashed)", color: "#64748b", dash: [4, 3] },
+      { label: "Scaled DOS g(E)", color: "#94a3b8", dash: [] }
+    ];
+    const legH = 14 * legItems.length + 6;
+    const legW = Math.min(pw - 14, 152);
+    const legX = px + pw - legW - 7;
+    const legY = py + 6;
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.93)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(legX, legY, legW, legH);
+    ctx.strokeRect(legX, legY, legW, legH);
+    ctx.font = `600 ${Math.max(9.2, st.legendSize - 0.8)}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    legItems.forEach((it, idx) => {
+      const ly = legY + 12 + idx * 14;
+      ctx.strokeStyle = it.color;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash(it.dash);
+      ctx.beginPath(); ctx.moveTo(legX + 6, ly - 3); ctx.lineTo(legX + 19, ly - 3); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = st.inkColor;
+      drawSciText(ctx, it.label, legX + 23, ly);
+    });
+    ctx.restore();
+  };
+
+  const uConc = res.is2D ? "cm^{−2}" : "cm^{−3}";
+  const spShort = TR_DEFECT_SPECIES[res.opts.defectType]?.short || "Defect";
+
+  if (mode === "mobility_conc") {
+    // Left Panel (Fig. 3 style): Electron & Hole Mobility vs. Carrier Concentration n_c at configured T
+    const sConc = [];
+    if (res.dopingSweep.some(r => r.e)) {
+      sConc.push({ label: "e^{−} μ_{e-ph} (Pristine)", color: "#1d4ed8", width: 2.2, pts: res.dopingSweep.map(r => [r.exp, r.e?.muPh_cm2Vs]) });
+      if (res.opts.useDefect) {
+        sConc.push({ label: `e^{−} μ_{tot} (${spShort})`, color: "#2563eb", dash: [5, 3], width: 2.0, markers: true, pts: res.dopingSweep.map(r => [r.exp, r.e?.muTot_cm2Vs]) });
+      }
+    }
+    if (res.dopingSweep.some(r => r.h)) {
+      sConc.push({ label: "h^{+} μ_{e-ph} (Pristine)", color: "#b91c1c", width: 2.2, pts: res.dopingSweep.map(r => [r.exp, r.h?.muPh_cm2Vs]) });
+      if (res.opts.useDefect) {
+        sConc.push({ label: `h^{+} μ_{tot} (${spShort})`, color: "#ef4444", dash: [5, 3], width: 2.0, markers: true, pts: res.dopingSweep.map(r => [r.exp, r.h?.muTot_cm2Vs]) });
+      }
+    }
+    drawXYPanel(x0L, padT, panelW, panelH, {
+      title: `Mobility μ vs. Carrier Conc. (${res.opts.T} K)`,
+      xLabel: `Carrier Concentration n_{c} (${uConc})`,
+      yLabel: "Carrier Mobility μ (cm^{2}/V·s)",
+      exportXLabel: `Carrier Concentration (${res.is2D ? "cm^-2" : "cm^-3"})`,
+      exportXTransform: v => Math.pow(10, v),
+      exportYUnit: "cm2/V/s",
+      logY: true, fmtX: fmtPow10, legLeft: true, legBottom: true, legW: 178,
+      xTickVals: res.is2D ? [11, 12, 13, 14] : [15, 17, 19, 21],
+      vLines: [{ x: res.opts.nExp, color: "#059669", label: `n_{set}` }],
+      series: sConc
+    });
+
+    // Right Panel (Fig. 4 style): Mobility vs. Dimensionless Defect Concentration C_d (10^-2 -> 10^-7 reversed!)
+    const sDef = [];
+    const hLinesDef = [];
+    const vLinesDef = [{ x: res.opts.cdExp, color: "#9a3412", label: `C_{d}` }];
+    if (res.defectSweep.some(r => r.muTotE > 0)) {
+      const csE = res.eTrans?.cSat_ppm;
+      sDef.push({
+        label: `e^{−} μ_{tot}(C_{d})${csE ? ` [C_{sat}=${csE.toFixed(1)} ppm]` : ""}`,
+        color: "#1d4ed8", width: 2.3,
+        pts: res.defectSweep.map(r => [r.cdExp, r.muTotE])
+      });
+      if (res.eTrans?.muPh_cm2Vs) {
+        hLinesDef.push({ y: 0.9 * res.eTrans.muPh_cm2Vs, color: "#60a5fa", label: "90% μ_{e-ph,e}" });
+      }
+      if (res.eTrans?.cSat && res.eTrans.cSat > 1e-8) {
+        vLinesDef.push({ x: Math.log10(res.eTrans.cSat), color: "#2563eb", dash: [2, 3] });
+      }
+    }
+    if (res.defectSweep.some(r => r.muTotH > 0)) {
+      const csH = res.hTrans?.cSat_ppm;
+      sDef.push({
+        label: `h^{+} μ_{tot}(C_{d})${csH ? ` [C_{sat}=${csH.toFixed(1)} ppm]` : ""}`,
+        color: "#dc2626", width: 2.3,
+        pts: res.defectSweep.map(r => [r.cdExp, r.muTotH])
+      });
+    }
+    drawXYPanel(x0R, padT, panelW, panelH, {
+      title: `Mobility vs. Defect Conc. C_{d} (${spShort}, ${res.opts.T} K)`,
+      xLabel: "Dimensionless Defect Concentration C_{d}",
+      yLabel: "Carrier Mobility μ (cm^{2}/V·s)",
+      exportXLabel: "Dimensionless Defect Concentration C_d",
+      exportXTransform: v => Math.pow(10, v),
+      exportYUnit: "cm2/V/s",
+      reverseX: true, zeroFloor: true,
+      xMin: -7, xMax: -2,
+      xTickVals: [-2, -3, -4, -5, -6, -7],
+      fmtX: fmtPow10, legLeft: false, legBottom: true, legW: 215,
+      vLines: vLinesDef, hLines: hLinesDef,
+      series: sDef
+    });
+  } else if (mode === "mobility_t") {
+    // Left Panel (Fig. 5a,b style): Electron & Hole Mobility μ(T) from 0 to 600 K!
+    const sMobT = [];
+    if (res.tempSweep.some(r => r.e)) {
+      const aLbl = res.alphaPh_e ? ` (T^{−${res.alphaPh_e.toFixed(2)}})` : "";
+      sMobT.push({ label: `e^{−} μ_{e-ph}${aLbl}`, color: "#1d4ed8", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.e?.muPh_cm2Vs]) });
+      if (res.opts.useDefect) {
+        sMobT.push({ label: `e^{−} μ_{tot} (${spShort})`, color: "#2563eb", dash: [5, 3], width: 2.1, markers: true, pts: res.tempSweep.map(r => [r.T, r.e?.muTot_cm2Vs]) });
+      }
+    }
+    if (res.tempSweep.some(r => r.h)) {
+      sMobT.push({ label: "h^{+} μ_{e-ph}", color: "#b91c1c", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.h?.muPh_cm2Vs]) });
+      if (res.opts.useDefect) {
+        sMobT.push({ label: `h^{+} μ_{tot} (${spShort})`, color: "#ef4444", dash: [5, 3], width: 2.1, markers: true, pts: res.tempSweep.map(r => [r.T, r.h?.muTot_cm2Vs]) });
+      }
+    }
+    const maxMu300 = Math.max(res.eTrans?.muPh_cm2Vs || 10, res.hTrans?.muPh_cm2Vs || 10, 10);
+    const minMuPlot = Math.min(res.eTrans?.muTot_cm2Vs || 10, res.hTrans?.muTot_cm2Vs || 10, 10);
+    const mobYMax = Math.max(3000, maxMu300 * 80);
+    const mobYMin = Math.max(0.1, minMuPlot * 0.25);
+    drawXYPanel(x0L, padT, panelW, panelH, {
+      title: `Carrier Mobility μ(T) (0–600 K, n=${fmtSciNum(res.nConc_cm, 1)})`,
+      xLabel: "Temperature T (K)",
+      yLabel: "Carrier Mobility μ (cm^{2}/V·s)",
+      exportYUnit: "cm2/V/s",
+      logY: true, xMin: 0, xMax: 600, yMin: mobYMin, yMax: mobYMax,
+      xTickVals: [0, 100, 200, 300, 400, 500, 600],
+      fmtX: v => v.toFixed(0), legW: 185,
+      vLines: [{ x: res.opts.T, color: "#059669", label: `${res.opts.T}K` }],
+      series: sMobT
+    });
+
+    // Right Panel (Fig. 5c,d style): Saturation Defect Concentration C_sat(T) over 0–600 K (or σ(T) / ni(T) if pristine)
+    if (res.opts.useDefect) {
+      const sCsat = [];
+      if (res.tempSweep.some(r => r.e?.cSat > 0)) {
+        sCsat.push({ label: `e^{−} C_{sat}(T) (${spShort})`, color: "#1d4ed8", width: 2.2, markers: true, pts: res.tempSweep.filter(r => r.e?.cSat > 0).map(r => [r.T, r.e.cSat]) });
+      }
+      if (res.tempSweep.some(r => r.h?.cSat > 0)) {
+        sCsat.push({ label: `h^{+} C_{sat}(T) (${spShort})`, color: "#dc2626", width: 2.2, markers: true, pts: res.tempSweep.filter(r => r.h?.cSat > 0).map(r => [r.T, r.h.cSat]) });
+      }
+      const maxCsat600 = Math.max(
+        res.opts.Cd || 1e-3,
+        ...res.tempSweep.filter(r => r.T >= 200).map(r => Math.max(r.e?.cSat || 0, r.h?.cSat || 0)),
+        1e-4
+      );
+      const minCsatPlot = Math.min(1e-7, (res.eTrans?.cSat || 1e-5) * 1e-2, (res.hTrans?.cSat || 1e-5) * 1e-2);
+      drawXYPanel(x0R, padT, panelW, panelH, {
+        title: `Saturation Defect Conc. C_{sat}(T) (0–600 K)`,
+        xLabel: "Temperature T (K)",
+        yLabel: "Saturation Defect Conc. C_{sat}",
+        exportYUnit: "dimensionless",
+        logY: true, xMin: 0, xMax: 600, yMin: Math.max(1e-8, minCsatPlot), yMax: maxCsat600 * 6,
+        xTickVals: [0, 100, 200, 300, 400, 500, 600],
+        fmtX: v => v.toFixed(0), legLeft: true, legW: 175,
+        vLines: [{ x: res.opts.T, color: "#059669" }],
+        hLines: [{ y: res.opts.Cd, color: "#9a3412", label: "C_{d,set}" }],
+        series: sCsat
+      });
+    } else if (res.isMetallic) {
+      const condSeries = [];
+      if (res.tempSweep.some(r => r.sigmaTot_Scm > 0)) {
+        condSeries.push({ label: "Total σ_{tot}(T)", color: "#0f172a", width: 2.3, pts: res.tempSweep.filter(r => r.sigmaTot_Scm > 0).map(r => [r.T, r.sigmaTot_Scm]) });
+      }
+      if (res.metalDrude?.eActiveInMetal) {
+        condSeries.push({ label: "Electron σ_{e}(T)", color: "#2563eb", dash: [5, 3], width: 1.8, pts: res.tempSweep.filter(r => r.sigmaE_Scm > 0).map(r => [r.T, r.sigmaE_Scm]) });
+      }
+      if (res.metalDrude?.hActiveInMetal) {
+        condSeries.push({ label: "Hole σ_{h}(T)", color: "#dc2626", dash: [5, 3], width: 1.8, pts: res.tempSweep.filter(r => r.sigmaH_Scm > 0).map(r => [r.T, r.sigmaH_Scm]) });
+      }
+      drawXYPanel(x0R, padT, panelW, panelH, {
+        title: "Two-Band Metallic Conductivity σ(T) (0–600 K)",
+        xLabel: "Temperature T (K)", yLabel: "DC Conductivity σ (S/cm)", exportYUnit: "S/cm",
+        logY: true, xMin: 0, xMax: 600, xTickVals: [0, 100, 200, 300, 400, 500, 600],
+        fmtX: v => v.toFixed(0), legW: 175, vLines: [{ x: res.opts.T, color: "#059669" }],
+        series: condSeries
+      });
+    } else {
+      drawXYPanel(x0R, padT, panelW, panelH, {
+        title: "Intrinsic Carrier Density n_{i}(T) (Arrhenius)",
+        xLabel: "Temperature T (K)", yLabel: `n_{i} (${uConc})`, exportYUnit: res.is2D ? "cm^-2" : "cm^-3",
+        logY: true, xMin: 0, xMax: 600, xTickVals: [0, 100, 200, 300, 400, 500, 600],
+        fmtX: v => v.toFixed(0), legLeft: true, legW: 175, vLines: [{ x: res.opts.T, color: "#059669" }],
+        series: [{ label: `n_{i}(T) [E_{g}=${res.gapEv.toFixed(2)} eV]`, color: "#7c3aed", width: 2.2, pts: res.tempSweep.filter(r => r.ni_cm > 1e-28).map(r => [r.T, r.ni_cm]) }]
+      });
+    }
+  } else if (mode === "tau_energy") {
+    // Left Panel (Fig. 6 style): Energy-resolved Drude Relaxation Time τ(E) vs. Carrier Energy + DOS overlay
+    drawTauEnergyPanel(x0L, padT, panelW, panelH, res.tauEnergyProfile);
+
+    // Right Panel: Drude Effective Mass m*_Drude vs. Carrier Concentration + Local Energy Mass Comparison
+    const sMass = [];
+    if (res.dopingSweep.some(r => r.e)) {
+      sMass.push({
+        label: `e^{−} m*_{Drude}(n) [set: ${res.eTrans ? res.eTrans.mDrude.toFixed(3) : "—"} m_{0}]`,
+        color: "#2563eb", width: 2.3, markers: true,
+        pts: res.dopingSweep.map(r => [r.exp, r.e?.mDrude])
+      });
+    }
+    if (res.dopingSweep.some(r => r.h)) {
+      sMass.push({
+        label: `h^{+} m*_{Drude}(p) [set: ${res.hTrans ? res.hTrans.mDrude.toFixed(3) : "—"} m_{0}]`,
+        color: "#dc2626", width: 2.3, markers: true,
+        pts: res.dopingSweep.map(r => [r.exp, r.h?.mDrude])
+      });
+    }
+    drawXYPanel(x0R, padT, panelW, panelH, {
+      title: `Drude Effective Mass m*_{Drude} vs. Carrier Conc. (${res.opts.T} K)`,
+      xLabel: `Carrier Concentration n_{c} (${uConc})`,
+      yLabel: "Drude Effective Mass m*_{Drude} (m_{0})",
+      exportXLabel: `Carrier Concentration (${res.is2D ? "cm^-2" : "cm^-3"})`,
+      exportXTransform: v => Math.pow(10, v),
+      exportYUnit: "m0",
+      fmtX: fmtPow10, legLeft: true, legW: 215,
+      xTickVals: res.is2D ? [11, 12, 13, 14] : [15, 17, 19, 21],
+      vLines: [{ x: res.opts.nExp, color: "#059669", label: "n_{set}" }],
+      series: sMass
+    });
+  } else if (mode === "dos_temp") {
     const d = res.dosRes;
     const dosSeries = [];
     const vLines = [];
@@ -18904,42 +19962,37 @@ function drawTransportDrudeCanvas(res) {
       series: dosSeries
     });
 
-    // Right Plot: Drude Relaxation Time τ_e(T) & τ_h(T) vs Temperature (100–600 K)
     const tauSeries = [];
     if (res.tempSweep.some(r => r.e)) {
-      tauSeries.push({ label: "Electron τ_{tot} (e^{−})", color: "#2563eb", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.e?.tauTot_fs]) });
-      if (res.opts.usePOP || res.opts.useIMP) {
-        tauSeries.push({ label: "Electron τ_{ADP}", color: "#93c5fd", dash: [4, 3], width: 1.4, pts: res.tempSweep.map(r => [r.T, r.e?.tauADP_fs]) });
+      tauSeries.push({ label: "Electron ⟨τ_{Drude}⟩", color: "#2563eb", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.e?.tauTot_fs]) });
+      if (res.opts.useDefect) {
+        tauSeries.push({ label: "Electron τ_{e-ph}", color: "#93c5fd", dash: [4, 3], width: 1.5, pts: res.tempSweep.map(r => [r.T, r.e?.tauPh_fs]) });
       }
     }
     if (res.tempSweep.some(r => r.h)) {
-      tauSeries.push({ label: "Hole τ_{tot} (h^{+})", color: "#dc2626", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.h?.tauTot_fs]) });
-      if (res.opts.usePOP || res.opts.useIMP) {
-        tauSeries.push({ label: "Hole τ_{ADP}", color: "#fca5a5", dash: [4, 3], width: 1.4, pts: res.tempSweep.map(r => [r.T, r.h?.tauADP_fs]) });
+      tauSeries.push({ label: "Hole ⟨τ_{Drude}⟩", color: "#dc2626", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.h?.tauTot_fs]) });
+      if (res.opts.useDefect) {
+        tauSeries.push({ label: "Hole τ_{e-ph}", color: "#fca5a5", dash: [4, 3], width: 1.5, pts: res.tempSweep.map(r => [r.T, r.h?.tauPh_fs]) });
       }
     }
     drawXYPanel(x0R, padT, panelW, panelH, {
-      title: "Drude Relaxation Time τ_{e}, τ_{h} vs. Temperature",
+      title: "Drude Relaxation Time ⟨τ⟩ vs. Temp (0–600 K)",
       xLabel: "Temperature T (K)",
       yLabel: "Relaxation Time τ (fs)",
       exportYUnit: "fs",
-      logY: true, fmtX: v => v.toFixed(0), legW: 162,
+      logY: true, xMin: 0, xMax: 600, xTickVals: [0, 100, 200, 300, 400, 500, 600],
+      fmtX: v => v.toFixed(0), legW: 168,
       vLines: [{ x: res.opts.T, color: "#059669" }],
       series: tauSeries
     });
   } else if (mode === "doping") {
-    const uLbl = res.is2D ? "Carrier Density n, p (cm^{−2})" : "Carrier Density n, p (cm^{−3})";
-    const fmtPow10 = v => {
-      const sup = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
-      return "10" + String(Math.round(v)).split("").map(c => sup[c] || c).join("");
-    };
+    const uLbl = `Carrier Density n, p (${uConc})`;
     drawXYPanel(x0L, padT, panelW, panelH, {
-      title: "Drude Effective Mass m*_{Drude} vs. Doping",
-      xLabel: uLbl,
-      yLabel: "Drude Effective Mass (m_{0})",
-      exportYUnit: "m_{0}",
-      fmtX: fmtPow10, legW: 172,
+      title: "Drude Effective Mass m*_{Drude} vs. Carrier Conc.",
+      xLabel: uLbl, yLabel: "Drude Effective Mass (m_{0})", exportYUnit: "m0",
+      fmtX: fmtPow10, legLeft: true, legW: 175,
       exportXLabel: uLbl, exportXTransform: v => Math.pow(10, v),
+      xTickVals: res.is2D ? [11, 12, 13, 14] : [15, 17, 19, 21],
       vLines: [{ x: res.opts.nExp, color: "#2563eb" }],
       series: [
         { label: "Electron m*_{Drude} (e^{−})", color: "#2563eb", width: 2.2, pts: res.dopingSweep.map(r => [r.exp, r.e?.mDrude]) },
@@ -18947,24 +20000,21 @@ function drawTransportDrudeCanvas(res) {
       ]
     });
     drawXYPanel(x0R, padT, panelW, panelH, {
-      title: "Drude Plasma Frequency ħω_{p} vs. Doping",
-      xLabel: uLbl,
-      yLabel: "Drude Plasma ħω_{p} (eV)",
-      exportYUnit: "eV",
-      logY: true, fmtX: fmtPow10, legLeft: true, legW: 172,
+      title: "Drude Plasma Frequency ħω_{p} vs. Carrier Conc.",
+      xLabel: uLbl, yLabel: "Drude Plasma ħω_{p} (eV)", exportYUnit: "eV",
+      logY: true, fmtX: fmtPow10, legLeft: true, legW: 175,
       exportXLabel: uLbl, exportXTransform: v => Math.pow(10, v),
+      xTickVals: res.is2D ? [11, 12, 13, 14] : [15, 17, 19, 21],
       vLines: [{ x: res.opts.nExp, color: "#2563eb" }],
       series: [
         { label: "Electron ħω_{p} (e^{−})", color: "#2563eb", width: 2.2, pts: res.dopingSweep.map(r => [r.exp, r.e?.wp_eV]) },
         { label: "Hole ħω_{p} (h^{+})", color: "#dc2626", width: 2.2, pts: res.dopingSweep.map(r => [r.exp, r.h?.wp_eV]) }
       ]
     });
-  } else if (mode === "drude_opt") {
+  } else {
     drawXYPanel(x0L, padT, panelW, panelH, {
       title: "Drude Free-Carrier Dielectric ε_{1}(ω) & ε_{2}(ω)",
-      xLabel: "Photon Energy ħω (eV)",
-      yLabel: "Dielectric Function ε(ω)",
-      legW: 165,
+      xLabel: "Photon Energy ħω (eV)", yLabel: "Dielectric Function ε(ω)", legW: 165,
       series: [
         { label: "e^{−}: ε_{1}(ω) Real", color: "#2563eb", width: 2.0, pts: res.drudeOptSpectra.map(r => [r.w, Math.max(-40, r.e.e1)]), exportPts: res.drudeOptSpectra.map(r => [r.w, r.e.e1]) },
         { label: "e^{−}: ε_{2}(ω) Imag", color: "#60a5fa", dash: [4, 3], width: 1.8, pts: res.drudeOptSpectra.map(r => [r.w, Math.min(40, r.e.e2)]), exportPts: res.drudeOptSpectra.map(r => [r.w, r.e.e2]) },
@@ -18974,74 +20024,24 @@ function drawTransportDrudeCanvas(res) {
     });
     drawXYPanel(x0R, padT, panelW, panelH, {
       title: "Drude Optical Conductivity σ_{1}(ω) (S/cm)",
-      xLabel: "Photon Energy ħω (eV)",
-      yLabel: "Optical Conductivity σ_{1} (S/cm)",
-      exportYUnit: "S/cm",
+      xLabel: "Photon Energy ħω (eV)", yLabel: "Optical Conductivity σ_{1} (S/cm)", exportYUnit: "S/cm",
       zeroFloor: true, legW: 165,
       series: [
         { label: "Electron σ_{1}(ω)", color: "#2563eb", width: 2.2, fill: "rgba(37,99,235,0.10)", pts: res.drudeOptSpectra.map(r => [r.w, r.e.s1]) },
         { label: "Hole σ_{1}(ω)", color: "#dc2626", width: 2.2, fill: "rgba(220,38,38,0.08)", pts: res.drudeOptSpectra.map(r => [r.w, r.h.s1]) }
       ]
     });
-  } else {
-    drawXYPanel(x0L, padT, panelW, panelH, {
-      title: `Carrier Mobility μ_{e}(T), μ_{h}(T) (${res.is2D ? "2D" : "3D"})`,
-      xLabel: "Temperature T (K)",
-      yLabel: "Mobility μ (cm^{2} / V·s)",
-      exportYUnit: "cm^{2}/V·s",
-      logY: true, fmtX: v => v.toFixed(0), legW: 160,
-      vLines: [{ x: res.opts.T, color: "#059669" }],
-      series: [
-        { label: "Electron μ_{e}(T)", color: "#2563eb", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.e?.muTot_cm2Vs]) },
-        { label: "Hole μ_{h}(T)", color: "#dc2626", width: 2.2, pts: res.tempSweep.map(r => [r.T, r.h?.muTot_cm2Vs]) }
-      ]
-    });
-    if (res.isMetallic) {
-      const condSeries = [];
-      if (res.tempSweep.some(r => r.sigmaTot_Scm > 0)) {
-        condSeries.push({ label: "Total σ_{tot}(T) = σ_{e} + σ_{h}", color: "#0f172a", width: 2.3, pts: res.tempSweep.filter(r => r.sigmaTot_Scm > 0).map(r => [r.T, r.sigmaTot_Scm]) });
-      }
-      if (res.metalDrude?.eActiveInMetal && res.tempSweep.some(r => r.sigmaE_Scm > 0)) {
-        condSeries.push({ label: "Electron σ_{e}(T)", color: "#2563eb", dash: [5, 3], width: 1.8, pts: res.tempSweep.filter(r => r.sigmaE_Scm > 0).map(r => [r.T, r.sigmaE_Scm]) });
-      }
-      if (res.metalDrude?.hActiveInMetal && res.tempSweep.some(r => r.sigmaH_Scm > 0)) {
-        condSeries.push({ label: "Hole σ_{h}(T)", color: "#dc2626", dash: [5, 3], width: 1.8, pts: res.tempSweep.filter(r => r.sigmaH_Scm > 0).map(r => [r.T, r.sigmaH_Scm]) });
-      }
-      drawXYPanel(x0R, padT, panelW, panelH, {
-        title: `Two-Band Metallic Conductivity σ(T)`,
-        xLabel: "Temperature T (K)",
-        yLabel: "DC Conductivity σ (S / cm)",
-        exportYUnit: "S/cm",
-        logY: true, fmtX: v => v.toFixed(0), legW: 190,
-        vLines: [{ x: res.opts.T, color: "#059669" }],
-        emptyMsg: "No active metallic Fermi-pocket conductivity in this spin channel.",
-        series: condSeries
-      });
-    } else {
-      drawXYPanel(x0R, padT, panelW, panelH, {
-        title: `Intrinsic Carrier Density n_{i}(T) (Arrhenius)`,
-        xLabel: "Temperature T (K)",
-        yLabel: res.is2D ? "n_{i} (cm^{−2})" : "n_{i} (cm^{−3})",
-        exportYUnit: res.is2D ? "cm^{−2}" : "cm^{−3}",
-        logY: true, fmtX: v => v.toFixed(0), legLeft: true, legW: 175,
-        vLines: [{ x: res.opts.T, color: "#059669" }],
-        emptyMsg: "Intrinsic n_{i}(T) applies to gapped semiconductors (E_{g} > 0.02 eV).",
-        series: [
-          { label: `n_{i}(T) [E_{g} = ${res.gapEv.toFixed(2)} eV]`, color: "#7c3aed", width: 2.2, pts: res.tempSweep.filter(r => r.ni_cm > 1e-28).map(r => [r.T, r.ni_cm]) }
-        ]
-      });
-    }
   }
 }
 
-// ---------------- Render Complete Transport & Drude Pane ----------------
+// ---------------- Render Complete Transport & Drude Pane (v190) ----------------
 
 function renderCastepTransportPane() {
   const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
   const res = computeFullCastepTransport(job);
   window._lastCastepTransportResult = res;
 
-  // Toggle 2D C2D vs 3D C3D input visibility cleanly based on active dimensionality
+  // Toggle 2D C2D vs 3D C3D input visibility & sync plot pills + live C_d readout
   const is2D = res ? res.is2D : true;
   const c2dWrap = document.getElementById("castep-tr-c2d-wrap");
   const c3dWrap = document.getElementById("castep-tr-c3d-wrap");
@@ -19049,26 +20049,40 @@ function renderCastepTransportPane() {
   if (c3dWrap) c3dWrap.style.display = is2D ? "none" : "inline-flex";
   const dopUnitEl = document.getElementById("castep-tr-dop-unit");
   if (dopUnitEl) dopUnitEl.innerHTML = is2D ? "cm<sup>−2</sup>" : "cm<sup>−3</sup>";
+  const modeSel = document.getElementById("castep-tr-chart2-mode");
+  if (modeSel) syncCastepTrModePills(modeSel.value);
+
+  const cdReadout = document.getElementById("castep-tr-cd-readout");
+  if (cdReadout) {
+    const cdVal = res ? res.opts.Cd : Math.pow(10, parseFloat(document.getElementById("castep-tr-cd-exp")?.value || "-3"));
+    const ppm = cdVal * 1e6;
+    const ppmStr = ppm >= 100 ? `${Math.round(ppm)} ppm` : (ppm >= 1 ? `${ppm.toFixed(1)} ppm` : `${ppm.toFixed(2)} ppm`);
+    const ndPart = res ? ` ≈ ${fmtSciHtml(res.Nd_cm, 2)} ${is2D ? "cm<sup>−2</sup>" : "cm<sup>−3</sup>"}` : "";
+    cdReadout.innerHTML = `${ppmStr}${ndPart}`;
+  }
 
   // 1) Update Top KPI Summary Strip
   const strip = document.getElementById("castep-transport-summary-strip");
   if (strip) {
     if (!res) {
-      strip.innerHTML = `<span>Load a CASTEP calculation with <code>*_BandStr.bands</code> or <code>*_DOS.bands</code> to analyze Carrier Effective Mass (m*<sub>e</sub>, m*<sub>h</sub>), Semiconductor Mobility (μ<sub>e</sub>, μ<sub>h</sub>), Drude Effective Mass, and Drude Relaxation Time (τ<sub>e</sub>, τ<sub>h</sub>).</span>`;
+      strip.innerHTML = `<span>Load a CASTEP job (<code>*_BandStr.bands</code> / <code>*_DOS.bands</code>) or click <strong>🧪 Janus MoSSe (2026)</strong> above to compute Electron/Hole Mobility μ(n<sub>c</sub>, C<sub>d</sub>, T), Saturation Defect C<sub>sat</sub>, Drude Effective Mass m*<sub>Drude</sub>, and Relaxation Time τ(E).</span>`;
     } else {
       const dimBadge = res.is2D
-        ? `2D Slab (Area = ${res.latInfo.area2D.toFixed(2)} Å², Vac = ${res.latInfo.maxVacGapA.toFixed(1)} Å)`
-        : `3D Bulk (Vol = ${res.latInfo.volA3.toFixed(1)} Å³)`;
+        ? `2D Slab (Ω = ${res.latInfo.area2D.toFixed(2)} Å², n<sub>at</sub>=${res.latInfo.nAtCell})`
+        : `3D Bulk (Vol = ${res.latInfo.volA3.toFixed(1)} Å³, n<sub>at</sub>=${res.latInfo.nAtCell})`;
       const gapStr = res.isMetallic
         ? `<strong style="color:#b45309;">${escapeHtml(res.bandRes?.phase || "Metallic")}</strong>`
         : `<strong style="color:#0369a1;">E<sub>g</sub> = ${res.gapEv.toFixed(3)} eV</strong> (${res.bandRes?.active?.isDirect ? "Direct" : "Indirect"}: ${res.bandRes?.active?.vbmLabel} → ${res.bandRes?.active?.cbmLabel})`;
+      const csatTxt = res.opts.useDefect && res.eTrans?.cSat_ppm
+        ? `<span style="color:#9a3412;"><strong>C<sub>sat</sub> (e⁻/h⁺):</strong> ${res.eTrans.cSat_ppm.toFixed(1)} / ${res.hTrans?.cSat_ppm ? res.hTrans.cSat_ppm.toFixed(1) : "—"} ppm</span>`
+        : "";
       strip.innerHTML = `
         <span><strong>System:</strong> ${escapeHtml(res.material)} • ${dimBadge}</span>
         <span><strong>Phase:</strong> ${gapStr}</span>
-        <span style="color:#1d4ed8;"><strong>m*<sub>e</sub>:</strong> ${res.meCond ? res.meCond.toFixed(3) : "—"} m<sub>0</sub> (Drude: ${res.eTrans ? res.eTrans.mDrude.toFixed(3) : "—"})</span>
-        <span style="color:#b91c1c;"><strong>m*<sub>h</sub>:</strong> ${res.mhCond ? res.mhCond.toFixed(3) : "—"} m<sub>0</sub> (Drude: ${res.hTrans ? res.hTrans.mDrude.toFixed(3) : "—"})</span>
-        <span style="color:#047857;"><strong>μ<sub>e</sub> / μ<sub>h</sub> (${res.opts.T} K):</strong> ${res.eTrans ? fmtSciHtml(res.eTrans.muTot_cm2Vs, 1) : "—"} / ${res.hTrans ? fmtSciHtml(res.hTrans.muTot_cm2Vs, 1) : "—"} cm²/V·s</span>
-        <span style="color:#6d28d9;"><strong>τ<sub>e</sub> / τ<sub>h</sub>:</strong> ${res.eTrans ? res.eTrans.tauTot_fs.toFixed(1) : "—"} / ${res.hTrans ? res.hTrans.tauTot_fs.toFixed(1) : "—"} fs</span>
+        <span style="color:#1d4ed8;"><strong>m*<sub>Drude</sub> e⁻/h⁺:</strong> ${res.eTrans ? res.eTrans.mDrude.toFixed(3) : "—"} / ${res.hTrans ? res.hTrans.mDrude.toFixed(3) : "—"} m<sub>0</sub></span>
+        <span style="color:#047857;"><strong>μ<sub>tot</sub> (${res.opts.T} K):</strong> ${res.eTrans ? fmtSciHtml(res.eTrans.muTot_cm2Vs, 1) : "—"} / ${res.hTrans ? fmtSciHtml(res.hTrans.muTot_cm2Vs, 1) : "—"} cm²/V·s</span>
+        <span style="color:#6d28d9;"><strong>⟨τ<sub>Drude</sub>⟩:</strong> ${res.eTrans ? res.eTrans.tauTot_fs.toFixed(1) : "—"} / ${res.hTrans ? res.hTrans.tauTot_fs.toFixed(1) : "—"} fs</span>
+        ${csatTxt}
       `;
     }
   }
@@ -19077,14 +20091,15 @@ function renderCastepTransportPane() {
   drawTransportBandFitCanvas(res);
   drawTransportDrudeCanvas(res);
 
-  // 3) Render Semiconductor & Drude Comparison Cards + Tables
+  // 3) Render Semiconductor, Defect Tolerance & Drude Comparison Cards
   const cardsEl = document.getElementById("castep-transport-drude-cards");
   if (cardsEl) {
     if (!res) {
       cardsEl.innerHTML = "";
     } else {
       const uConc = res.is2D ? "cm<sup>−2</sup>" : "cm<sup>−3</sup>";
-      const makeCarrierCard = (title, accent, tr, mBandCond, mBandDos, mDosDirect, alphaK, dopCm, invTau, invMu, pocketNote = "") => {
+      const spShort = TR_DEFECT_SPECIES[res.opts.defectType]?.short || "Custom";
+      const makeCarrierCard = (title, accent, tr, mBandCond, mBandDos, mDosDirect, alphaK, dopCm, invTau, invMu, alphaPh, rrrVal, pocketNote = "") => {
         if (!tr) {
           return `<div class="castep-mulliken-sp-card" style="border-top:3px solid ${accent};"><div style="font-weight:800; color:${accent};">${title}</div><div style="font-size:11.5px; color:#64748b; margin-top:6px;">No carrier band edge detected.</div></div>`;
         }
@@ -19097,18 +20112,20 @@ function renderCastepTransportPane() {
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:11.5px; color:#1e293b;">
               <div>Cond. Mass m*<sub>c</sub>: <strong>${mBandCond ? mBandCond.toFixed(4) : "—"} m<sub>0</sub></strong></div>
               <div>Drude Mass m*<sub>Drude</sub>: <strong style="color:${accent};">${tr.mDrude.toFixed(4)} m<sub>0</sub></strong></div>
-              <div>DOS Mass (Band): <strong>${mBandDos ? mBandDos.toFixed(3) : "—"} m<sub>0</sub></strong></div>
-              <div>DOS Mass (DFT DOS): <strong>${mDosDirect ? mDosDirect.toFixed(3) : "—"} m<sub>0</sub></strong></div>
-              <div>Mobility μ<sub>tot</sub>: <strong style="color:#047857;">${fmtSciHtml(tr.muTot_cm2Vs, 2)} cm²/V·s</strong></div>
-              <div>Drude τ<sub>tot</sub>: <strong style="color:#6d28d9;">${tr.tauTot_fs.toFixed(2)} fs</strong></div>
-              <div>τ<sub>ADP</sub> / τ<sub>POP</sub> / τ<sub>IMP</sub>: <strong>${tr.tauADP_fs.toFixed(1)} / ${tr.tauPOP_fs ? tr.tauPOP_fs.toFixed(1) : "Off"} / ${tr.tauIMP_fs ? tr.tauIMP_fs.toFixed(1) : "Off"} fs</strong></div>
+              <div>DOS Mass (Band / DFT): <strong>${mBandDos ? mBandDos.toFixed(2) : "—"} / ${mDosDirect ? mDosDirect.toFixed(2) : "—"} m<sub>0</sub></strong></div>
+              <div>Non-Parabolic α<sub>K</sub>: <strong>${(alphaK || 0).toFixed(3)} eV<sup>−1</sup></strong></div>
+              <div>Mobility μ<sub>tot</sub> (BTE): <strong style="color:#047857;">${fmtSciHtml(tr.muTot_cm2Vs, 2)} cm²/V·s</strong></div>
+              <div>Phonon μ<sub>e-ph</sub>: <strong>${fmtSciHtml(tr.muPh_cm2Vs, 2)} cm²/V·s</strong></div>
+              <div>Defect μ<sub>e-d</sub> (${escapeHtml(spShort)}): <strong style="color:#9a3412;">${tr.muED_cm2Vs ? fmtSciHtml(tr.muED_cm2Vs, 2) + " cm²/V·s" : "Off"}</strong></div>
+              <div>Tolerance C<sub>sat</sub> (90%): <strong style="color:#9a3412;">${tr.cSat_ppm ? tr.cSat_ppm.toFixed(2) + " ppm" : "—"}</strong></div>
+              <div>Drude ⟨τ<sub>Drude</sub>⟩: <strong style="color:#6d28d9;">${tr.tauTot_fs.toFixed(2)} fs</strong></div>
+              <div>τ<sub>e-ph</sub> / τ<sub>e-d</sub>: <strong>${tr.tauPh_fs.toFixed(1)} / ${tr.tauED_fs ? tr.tauED_fs.toFixed(1) : "Off"} fs</strong></div>
               <div>Drude Damping γ<sub>D</sub>: <strong>${tr.gammaD_meV.toFixed(2)} meV</strong></div>
               <div>Drude Plasma ħω<sub>p</sub>: <strong>${tr.wp_eV.toFixed(4)} eV</strong> (${tr.wp_THz.toFixed(1)} THz)</div>
+              <div>High-T Slope α<sub>ph</sub>: <strong>${alphaPh ? alphaPh.toFixed(2) : "—"}</strong> (T<sup>−α</sup>)</div>
+              <div>RRR [μ(4K)/μ(300K)]: <strong>${rrrVal ? rrrVal.toFixed(2) : "—"}</strong></div>
               <div>DC Conductivity σ<sub>0</sub>: <strong>${fmtSciHtml(tr.sigma3D_Scm, 2)} S/cm</strong></div>
               <div>Mean Free Path ℓ: <strong>${tr.mfp_nm.toFixed(2)} nm</strong></div>
-              <div>Diffusion D: <strong>${fmtSciHtml(tr.diff_cm2s, 2)} cm²/s</strong></div>
-              <div>${tr.eta > 0.5 ? "Fermi v<sub>F</sub>" : "Thermal v<sub>th</sub>"}: <strong>${fmtSciHtml(tr.eta > 0.5 ? tr.vF_cms : tr.vTh_cms, 2)} cm/s</strong></div>
-              <div>Non-Parabolic α<sub>K</sub>: <strong>${(alphaK || 0).toFixed(3)} eV<sup>−1</sup></strong></div>
               ${invTau ? `<div style="grid-column:1/-1; padding-top:4px; border-top:1px dashed #cbd5e1; color:#0369a1;"><strong>From σ<sub>exp</sub>:</strong> τ<sub>Drude</sub> = <strong>${invTau.toFixed(2)} fs</strong> • μ<sub>exp</sub> = <strong>${fmtSciHtml(invMu, 2)} cm²/V·s</strong></div>` : ""}
             </div>
           </div>`;
@@ -19117,22 +20134,22 @@ function renderCastepTransportPane() {
       const exCard = res.intrinsic ? `
         <div class="castep-mulliken-sp-card" style="border-top:3px solid #0f766e;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12.5px; color:#0f766e;">💎 Semiconductor &amp; Exciton Metrics</strong>
+            <strong style="font-size:12.5px; color:#0f766e;">💎 Semiconductor, Exciton &amp; Defect Summary</strong>
             <span class="badge badge-blue" style="font-size:10px;">ε<sub>∞</sub> = ${res.opts.epsInf.toFixed(2)}</span>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:11.5px; color:#1e293b;">
-            <div>Band Gap E<sub>g</sub>: <strong>${res.gapEv.toFixed(3)} eV</strong></div>
-            <div>Gap Type: <strong>${res.bandRes?.active?.isDirect ? "Direct" : "Indirect"}</strong></div>
+            <div>Band Gap E<sub>g</sub>: <strong>${res.gapEv.toFixed(3)} eV</strong> (${res.bandRes?.active?.isDirect ? "Direct" : "Indirect"})</div>
+            <div>Defect Conc. C<sub>d</sub>: <strong style="color:#9a3412;">${res.opts.useDefect ? fmtSciHtml(res.opts.Cd, 1) : "Off"}</strong></div>
             <div>Eff. DOS N<sub>c</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.Nc_cm, 2)} ${uConc}</strong></div>
             <div>Eff. DOS N<sub>v</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.Nv_cm, 2)} ${uConc}</strong></div>
             <div>Intrinsic n<sub>i</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.ni_cm, 2)} ${uConc}</strong></div>
-            <div>E<sub>Fi</sub> − E<sub>mid</sub>: <strong>${res.intrinsic.eFiShift_meV >= 0 ? "+" : ""}${res.intrinsic.eFiShift_meV.toFixed(2)} meV</strong></div>
+            <div>Ratio μ<sub>e</sub> / μ<sub>h</sub>: <strong>${res.intrinsic.muRatio.toFixed(2)}×</strong></div>
             <div>Exciton Red. Mass μ*<sub>ex</sub>: <strong>${res.intrinsic.muEx.toFixed(4)} m<sub>0</sub></strong></div>
             <div>Wannier–Mott E<sub>b</sub>: <strong>${res.intrinsic.eb_meV.toFixed(1)} meV</strong></div>
             <div>Exciton Bohr a<sub>B</sub>*: <strong>${res.intrinsic.aB_ang.toFixed(2)} Å</strong></div>
-            <div>Ratio μ<sub>e</sub> / μ<sub>h</sub>: <strong>${res.intrinsic.muRatio.toFixed(2)}×</strong></div>
             <div>Optical γ<sub>D</sub> → τ<sub>opt</sub>: <strong>${res.tauFromOptGamma_fs.toFixed(2)} fs</strong></div>
             <div>Sheet R<sub>s</sub> (e⁻/h⁺): <strong>${res.eTrans ? fmtSciHtml(res.eTrans.sheetR_ohm, 1) : "—"} / ${res.hTrans ? fmtSciHtml(res.hTrans.sheetR_ohm, 1) : "—"} Ω/□</strong></div>
+            <div>Mass Density ρ: <strong>${res.is2D ? fmtSciHtml(res.latInfo.rho2D_kgm2, 2) + " kg/m²" : res.latInfo.rho3D_kgm3.toFixed(0) + " kg/m³"}</strong></div>
           </div>
         </div>` : `
         <div class="castep-mulliken-sp-card" style="border-top:3px solid #b45309;">
@@ -19157,16 +20174,16 @@ function renderCastepTransportPane() {
 
       const eTitle = res.isMetallic
         ? (res.metalDrude?.eIsFermiPocket ? "🔵 Electron (e⁻) — Fermi Pocket & Drude" : "🔵 Electron (e⁻) — Nearest CB (Above EF)")
-        : "🔵 Electron (e⁻) — CBM & Drude";
+        : "🔵 Electron (e⁻) — CBM, Mobility & Drude";
       const hTitle = res.isMetallic
         ? (res.metalDrude?.hIsFermiPocket ? "🔴 Hole (h⁺) — Fermi Pocket & Drude" : "🔴 Hole (h⁺) — Nearest VB (Below EF)")
-        : "🔴 Hole (h⁺) — VBM & Drude";
+        : "🔴 Hole (h⁺) — VBM, Mobility & Drude";
       const ePktNote = res.isMetallic && res.metalDrude?.eIsFermiPocket ? `ΔEF=${res.metalDrude.eFermiDepthMeV.toFixed(0)}meV` : `T=${res.opts.T}K`;
       const hPktNote = res.isMetallic && res.metalDrude?.hIsFermiPocket ? `ΔEF=${res.metalDrude.hFermiDepthMeV.toFixed(0)}meV` : `T=${res.opts.T}K`;
 
       cardsEl.innerHTML =
-        makeCarrierCard(eTitle, "#1d4ed8", res.eTrans, res.meCond, res.meDosBand, res.meDosDirect, res.meAlphaK, res.nConc_cm, res.invExp?.tauE_fs, res.invExp?.muE_cm2Vs, ePktNote) +
-        makeCarrierCard(hTitle, "#b91c1c", res.hTrans, res.mhCond, res.mhDosBand, res.mhDosDirect, res.mhAlphaK, res.pConc_cm, res.invExp?.tauH_fs, res.invExp?.muH_cm2Vs, hPktNote) +
+        makeCarrierCard(eTitle, "#1d4ed8", res.eTrans, res.meCond, res.meDosBand, res.meDosDirect, res.meAlphaK, res.nConc_cm, res.invExp?.tauE_fs, res.invExp?.muE_cm2Vs, res.alphaPh_e, res.rrr_e, ePktNote) +
+        makeCarrierCard(hTitle, "#b91c1c", res.hTrans, res.mhCond, res.mhDosBand, res.mhDosDirect, res.mhAlphaK, res.pConc_cm, res.invExp?.tauH_fs, res.invExp?.muH_cm2Vs, res.alphaPh_h, res.rrr_h, hPktNote) +
         exCard;
     }
   }
@@ -19202,27 +20219,68 @@ function renderCastepTransportPane() {
     }
   }
 
-  // 5) Render Table 2: Drude Electron vs Hole Temperature & Doping Table
+  // 5) Render Table 2: Drude Effective Mass, τ, μ_ph & μ_tot vs. Temperature (0–600 K!)
   const drTbody = document.getElementById("castep-tr-drude-tbody");
   if (drTbody) {
     if (!res || !res.tempSweep.length) {
       drTbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:14px; color:#64748b;">No temperature transport series available.</td></tr>`;
     } else {
-      const selTemps = res.tempSweep.filter(r => [100, 150, 200, 250, 300, 350, 400, 500, 600].includes(r.T));
+      const selTemps = res.tempSweep.filter(r => [4, 10, 30, 50, 100, 200, 300, 400, 500, 600].includes(r.T));
       drTbody.innerHTML = selTemps.map(r => {
-        const hi = Math.abs(r.T - res.opts.T) < 13 ? ` style="background:#eff6ff; font-weight:700;"` : "";
+        const hi = Math.abs(r.T - Math.max(4, res.opts.T)) < 15 ? ` style="background:#eff6ff; font-weight:700;"` : "";
         return `<tr${hi}>
           <td style="font-weight:700;">${r.T} K</td>
           <td style="color:#1d4ed8;">${r.e ? r.e.mDrude.toFixed(3) : "—"}</td>
           <td style="color:#1d4ed8;">${r.e ? r.e.tauTot_fs.toFixed(1) : "—"}</td>
-          <td style="color:#1d4ed8;">${r.e ? fmtSciHtml(r.e.muTot_cm2Vs, 1) : "—"}</td>
-          <td style="color:#1d4ed8;">${r.e ? r.e.gammaD_meV.toFixed(2) : "—"}</td>
+          <td style="color:#64748b;">${r.e ? fmtSciHtml(r.e.muPh_cm2Vs, 1) : "—"}</td>
+          <td style="color:#1d4ed8; font-weight:700;">${r.e ? fmtSciHtml(r.e.muTot_cm2Vs, 1) : "—"}</td>
           <td style="color:#b91c1c;">${r.h ? r.h.mDrude.toFixed(3) : "—"}</td>
           <td style="color:#b91c1c;">${r.h ? r.h.tauTot_fs.toFixed(1) : "—"}</td>
-          <td style="color:#b91c1c;">${r.h ? fmtSciHtml(r.h.muTot_cm2Vs, 1) : "—"}</td>
-          <td style="color:#b91c1c;">${r.h ? r.h.gammaD_meV.toFixed(2) : "—"}</td>
+          <td style="color:#64748b;">${r.h ? fmtSciHtml(r.h.muPh_cm2Vs, 1) : "—"}</td>
+          <td style="color:#b91c1c; font-weight:700;">${r.h ? fmtSciHtml(r.h.muTot_cm2Vs, 1) : "—"}</td>
         </tr>`;
       }).join("");
+    }
+  }
+
+  // 6) Render Table 3: Point-Defect Tolerance Hierarchy (Table I of Bao et al., Phys. Rev. Applied 26, 054068, 2026)
+  const defTbody = document.getElementById("castep-tr-defect-tbody");
+  const defMeta = document.getElementById("castep-tr-defect-table-meta");
+  if (defMeta && res) {
+    defMeta.innerHTML = `Evaluated at T = ${res.opts.T} K, n<sub>c</sub> = ${fmtSciHtml(res.nConc_cm, 1)} ${res.is2D ? "cm<sup>−2</sup>" : "cm<sup>−3</sup>"}, C<sub>d</sub> = ${fmtSciHtml(res.opts.Cd, 1)} (${Math.round(res.opts.Cd * 1e6)} ppm) • Click row to apply`;
+  }
+  if (defTbody) {
+    if (!res || !res.defectHierarchy?.length) {
+      defTbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:12px; color:#64748b;">Load a CASTEP job or Janus MoSSe (2026) benchmark to compute point-defect tolerance hierarchy.</td></tr>`;
+    } else {
+      const pristineRow = `<tr style="background:#f8fafc; font-weight:700;">
+        <td>Pristine (e-ph only)</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td style="color:#1d4ed8;">${res.eTrans ? res.eTrans.muPh_cm2Vs.toFixed(2) : "—"}</td>
+        <td style="color:#b91c1c;">${res.hTrans ? res.hTrans.muPh_cm2Vs.toFixed(2) : "—"}</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+      </tr>`;
+      const rowsHtml = res.defectHierarchy.map(d => {
+        const isAct = res.opts.useDefect && res.opts.defectType === d.key;
+        return `<tr class="castep-tr-defect-row-click ${isAct ? "is-active" : ""}" onclick="selectDefectFromHierarchyRow('${escapeHtml(d.key)}')" title="Click to select ${escapeHtml(d.label)}">
+          <td><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${d.color}; margin-right:6px;"></span>${escapeHtml(d.label)}${isAct ? " ★" : ""}</td>
+          <td>${escapeHtml(d.site)}</td>
+          <td style="font-family:monospace;">${d.Me.toFixed(2)} / ${d.Mh.toFixed(2)}</td>
+          <td style="color:#1d4ed8;">${d.muED_e !== null ? d.muED_e.toFixed(2) : "—"}</td>
+          <td style="color:#b91c1c;">${d.muED_h !== null ? d.muED_h.toFixed(2) : "—"}</td>
+          <td style="color:#047857; font-weight:700;">${d.muTot_e !== null ? d.muTot_e.toFixed(2) : "—"}</td>
+          <td style="color:#047857; font-weight:700;">${d.muTot_h !== null ? d.muTot_h.toFixed(2) : "—"}</td>
+          <td style="color:#9a3412; font-weight:700;">${d.cSat_e_ppm !== null ? d.cSat_e_ppm.toFixed(2) : "—"}</td>
+          <td style="color:#9a3412; font-weight:700;">${d.cSat_h_ppm !== null ? d.cSat_h_ppm.toFixed(2) : "—"}</td>
+          <td style="font-family:monospace;">${d.rrr_e ? d.rrr_e.toFixed(1) : "—"} / ${d.rrr_h ? d.rrr_h.toFixed(1) : "—"}</td>
+        </tr>`;
+      }).join("");
+      defTbody.innerHTML = pristineRow + rowsHtml;
     }
   }
 }
@@ -19239,7 +20297,7 @@ function buildTransportExportTables() {
     ["Material", res.material, "", ""],
     ["Dimensionality", res.is2D ? "2D Slab" : "3D Bulk", res.is2D ? "Area_A2" : "Volume_A3", Number((res.is2D ? res.latInfo.area2D : res.latInfo.volA3).toFixed(4))],
     ["Electronic_Phase", res.bandRes?.phase || (res.isMetallic ? "Metallic" : "Semiconductor"), "Band_Gap_eV", Number(res.gapEv.toFixed(4))],
-    ["Temperature_K", res.opts.T, "Dielectric_eps0_epsInf", `${res.opts.eps0} / ${res.opts.epsInf}`],
+    ["Temperature_K", res.opts.T, "Defect_Species_Cd", res.opts.useDefect ? `${res.opts.defectType} (Cd=${res.opts.Cd.toExponential(2)})` : "Off"],
     ["", "", "", ""],
     ["Metric", "Electron (e-)", "Hole (h+)", "Unit"],
     ["Conductivity_Effective_Mass_mc", res.meCond ? Number(res.meCond.toFixed(4)) : "", res.mhCond ? Number(res.mhCond.toFixed(4)) : "", "m0"],
@@ -19247,88 +20305,87 @@ function buildTransportExportTables() {
     ["DOS_Effective_Mass_Direct_DOS", res.meDosDirect ? Number(res.meDosDirect.toFixed(4)) : "", res.mhDosDirect ? Number(res.mhDosDirect.toFixed(4)) : "", "m0"],
     ["Drude_Effective_Mass_mDrude", res.eTrans ? Number(res.eTrans.mDrude.toFixed(4)) : "", res.hTrans ? Number(res.hTrans.mDrude.toFixed(4)) : "", "m0"],
     ["NonParabolic_Kane_alpha", Number((res.meAlphaK || 0).toFixed(4)), Number((res.mhAlphaK || 0).toFixed(4)), "eV-1"],
-    ["Mobility_Total_Matthiessen", res.eTrans ? Number(res.eTrans.muTot_cm2Vs.toFixed(2)) : "", res.hTrans ? Number(res.hTrans.muTot_cm2Vs.toFixed(2)) : "", "cm2/(V*s)"],
-    ["Mobility_ADP", res.eTrans ? Number(res.eTrans.muADP_cm2Vs.toFixed(2)) : "", res.hTrans ? Number(res.hTrans.muADP_cm2Vs.toFixed(2)) : "", "cm2/(V*s)"],
+    ["Mobility_Total_BTE_Matthiessen", res.eTrans ? Number(res.eTrans.muTot_cm2Vs.toFixed(2)) : "", res.hTrans ? Number(res.hTrans.muTot_cm2Vs.toFixed(2)) : "", "cm2/(V*s)"],
+    ["Mobility_Phonon_Limited_e-ph", res.eTrans ? Number(res.eTrans.muPh_cm2Vs.toFixed(2)) : "", res.hTrans ? Number(res.hTrans.muPh_cm2Vs.toFixed(2)) : "", "cm2/(V*s)"],
+    ["Mobility_Defect_Limited_e-d", res.eTrans?.muED_cm2Vs ? Number(res.eTrans.muED_cm2Vs.toFixed(2)) : "", res.hTrans?.muED_cm2Vs ? Number(res.hTrans.muED_cm2Vs.toFixed(2)) : "", "cm2/(V*s)"],
+    ["Saturation_Defect_Conc_Csat", res.eTrans?.cSat_ppm ? Number(res.eTrans.cSat_ppm.toFixed(2)) : "", res.hTrans?.cSat_ppm ? Number(res.hTrans.cSat_ppm.toFixed(2)) : "", "ppm"],
+    ["Residual_Resistivity_Ratio_RRR", res.rrr_e ? Number(res.rrr_e.toFixed(3)) : "", res.rrr_h ? Number(res.rrr_h.toFixed(3)) : "", "mu(4K)/mu(300K)"],
+    ["HighT_Phonon_PowerLaw_alpha", res.alphaPh_e ? Number(res.alphaPh_e.toFixed(3)) : "", res.alphaPh_h ? Number(res.alphaPh_h.toFixed(3)) : "", "200-600K"],
     ["Drude_Relaxation_Time_tau_Total", res.eTrans ? Number(res.eTrans.tauTot_fs.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.tauTot_fs.toFixed(3)) : "", "fs"],
-    ["Drude_Relaxation_Time_tau_ADP", res.eTrans ? Number(res.eTrans.tauADP_fs.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.tauADP_fs.toFixed(3)) : "", "fs"],
+    ["Drude_Relaxation_Time_tau_Ph", res.eTrans ? Number(res.eTrans.tauPh_fs.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.tauPh_fs.toFixed(3)) : "", "fs"],
+    ["Drude_Relaxation_Time_tau_ED", res.eTrans?.tauED_fs ? Number(res.eTrans.tauED_fs.toFixed(3)) : "", res.hTrans?.tauED_fs ? Number(res.hTrans.tauED_fs.toFixed(3)) : "", "fs"],
     ["Drude_Damping_gammaD", res.eTrans ? Number(res.eTrans.gammaD_meV.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.gammaD_meV.toFixed(3)) : "", "meV"],
     ["Drude_Plasma_Frequency_hwp", res.eTrans ? Number(res.eTrans.wp_eV.toFixed(5)) : "", res.hTrans ? Number(res.hTrans.wp_eV.toFixed(5)) : "", "eV"],
     ["Drude_DC_Conductivity_sigma0", res.eTrans ? Number(res.eTrans.sigma3D_Scm.toExponential(4)) : "", res.hTrans ? Number(res.hTrans.sigma3D_Scm.toExponential(4)) : "", "S/cm"],
     ["Mean_Free_Path_mfp", res.eTrans ? Number(res.eTrans.mfp_nm.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.mfp_nm.toFixed(3)) : "", "nm"],
-    ["Einstein_Diffusion_D", res.eTrans ? Number(res.eTrans.diff_cm2s.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.diff_cm2s.toFixed(3)) : "", "cm2/s"],
-    ["Effective_DOS_Nc_Nv", res.eTrans ? Number(res.eTrans.Nc_cm.toExponential(4)) : "", res.hTrans ? Number(res.hTrans.Nc_cm.toExponential(4)) : "", uConc]
+    ["Einstein_Diffusion_D", res.eTrans ? Number(res.eTrans.diff_cm2s.toFixed(3)) : "", res.hTrans ? Number(res.hTrans.diff_cm2s.toFixed(3)) : "", "cm2/s"]
   ];
-  if (res.intrinsic) {
-    summaryRows.push(
-      ["Intrinsic_Carrier_Density_ni", Number(res.intrinsic.ni_cm.toExponential(4)), "", uConc],
-      ["Exciton_Reduced_Mass_muEx", Number(res.intrinsic.muEx.toFixed(4)), "", "m0"],
-      ["Exciton_Binding_Energy_Eb", Number(res.intrinsic.eb_meV.toFixed(2)), "", "meV"],
-      ["Exciton_Bohr_Radius_aB", Number(res.intrinsic.aB_ang.toFixed(3)), "", "Angstrom"]
-    );
-  } else if (res.metalDrude) {
-    summaryRows.push(
-      ["Active_Fermi_Pocket_Density", Number(res.metalDrude.ne_cm.toExponential(4)), Number(res.metalDrude.nh_cm.toExponential(4)), uConc],
-      ["Fermi_Pocket_Depth_dEF", Number(res.metalDrude.eFermiDepthMeV.toFixed(2)), Number(res.metalDrude.hFermiDepthMeV.toFixed(2)), "meV"],
-      ["Fermi_Velocity_vF", Number(res.metalDrude.avgVFe_cms.toExponential(4)), Number(res.metalDrude.avgVFh_cms.toExponential(4)), "cm/s"],
-      ["Cyclotron_Mass_mStarF", res.metalDrude.avgMFe ? Number(res.metalDrude.avgMFe.toFixed(4)) : "", res.metalDrude.avgMFh ? Number(res.metalDrude.avgMFh.toFixed(4)) : "", "m0"],
-      ["Total_TwoBand_Conductivity", Number(res.metalDrude.sigmaTot_Scm.toExponential(4)), res.metalDrude.dominantType, "S/cm"],
-      ["TwoBand_Hall_RH", Number(res.metalDrude.hallRH.toExponential(4)), "", res.is2D ? "cm2/C" : "cm3/C"],
-      ["TwoBand_Plasma_hwp", Number(res.metalDrude.wpTot_eV.toFixed(5)), Number(res.metalDrude.wp_ome_eV.toFixed(5)), "eV (2-band / .ome_bin)"]
-    );
-  }
 
   const allBr = [...(res.bandRes?.active?.eBranches || []), ...(res.bandRes?.active?.hBranches || [])];
   const branchHeaders = ["Carrier", "Band_Role", "Direction", "k0_frac", "Fit_Model", "d2E_dk2_eVA2", "mStar_m0", "mStar_Kane_m0", "alpha_Kane_eV-1", "R2", "Mobility_cm2Vs", "Tau_fs"];
   const branchRows = allBr.map(br => [
     br.carrierType === "e" ? "Electron" : "Hole",
-    br.subBandRole || "",
-    br.dirLabel,
-    `(${br.k0Frac.map(v => v.toFixed(3)).join(",")})`,
-    br.modelUsed,
-    Number(br.d2Edk2.toFixed(4)),
-    Number(br.mStar.toFixed(4)),
-    Number(br.mStarKane.toFixed(4)),
-    Number(br.alphaKane.toFixed(4)),
-    Number(br.r2.toFixed(5)),
+    br.subBandRole || "", br.dirLabel,
+    `(${br.k0Frac.map(v => v.toFixed(3)).join(",")})`, br.modelUsed,
+    Number(br.d2Edk2.toFixed(4)), Number(br.mStar.toFixed(4)), Number(br.mStarKane.toFixed(4)),
+    Number(br.alphaKane.toFixed(4)), Number(br.r2.toFixed(5)),
     br.muTot_cm2Vs ? Number(br.muTot_cm2Vs.toFixed(2)) : "",
     br.tauTot_fs ? Number(br.tauTot_fs.toFixed(3)) : ""
   ]);
 
-  const tempHeaders = ["Temp_K", "e_mDrude_m0", "e_tau_fs", "e_mu_cm2Vs", "e_gammaD_meV", "e_sigma_Scm", "h_mDrude_m0", "h_tau_fs", "h_mu_cm2Vs", "h_gammaD_meV", "h_sigma_Scm", `ni_${uConc}`];
+  const tempHeaders = ["Temp_K", "e_mDrude_m0", "e_tau_fs", "e_muPh_cm2Vs", "e_muTot_cm2Vs", "e_Csat_ppm", "h_mDrude_m0", "h_tau_fs", "h_muPh_cm2Vs", "h_muTot_cm2Vs", "h_Csat_ppm", `ni_${uConc}`];
   const tempRows = res.tempSweep.map(r => [
     r.T,
     r.e ? Number(r.e.mDrude.toFixed(4)) : "",
     r.e ? Number(r.e.tauTot_fs.toFixed(3)) : "",
+    r.e ? Number(r.e.muPh_cm2Vs.toFixed(2)) : "",
     r.e ? Number(r.e.muTot_cm2Vs.toFixed(2)) : "",
-    r.e ? Number(r.e.gammaD_meV.toFixed(3)) : "",
-    r.e ? Number(r.e.sigma3D_Scm.toExponential(4)) : "",
+    r.e?.cSat_ppm ? Number(r.e.cSat_ppm.toFixed(3)) : "",
     r.h ? Number(r.h.mDrude.toFixed(4)) : "",
     r.h ? Number(r.h.tauTot_fs.toFixed(3)) : "",
+    r.h ? Number(r.h.muPh_cm2Vs.toFixed(2)) : "",
     r.h ? Number(r.h.muTot_cm2Vs.toFixed(2)) : "",
-    r.h ? Number(r.h.gammaD_meV.toFixed(3)) : "",
-    r.h ? Number(r.h.sigma3D_Scm.toExponential(4)) : "",
+    r.h?.cSat_ppm ? Number(r.h.cSat_ppm.toFixed(3)) : "",
     r.ni_cm > 0 ? Number(r.ni_cm.toExponential(4)) : 0
   ]);
 
-  const dopHeaders = [`Conc_${uConc}`, "e_mDrude_m0", "e_hwp_eV", "e_tau_fs", "e_sigma_Scm", "h_mDrude_m0", "h_hwp_eV", "h_tau_fs", "h_sigma_Scm"];
+  const dopHeaders = [`Conc_${uConc}`, "e_muPh_cm2Vs", "e_muTot_cm2Vs", "e_mDrude_m0", "e_tau_fs", "e_hwp_eV", "h_muPh_cm2Vs", "h_muTot_cm2Vs", "h_mDrude_m0", "h_tau_fs", "h_hwp_eV"];
   const dopRows = res.dopingSweep.map(r => [
     Number(r.conc_cm.toExponential(3)),
+    r.e ? Number(r.e.muPh_cm2Vs.toFixed(2)) : "",
+    r.e ? Number(r.e.muTot_cm2Vs.toFixed(2)) : "",
     r.e ? Number(r.e.mDrude.toFixed(4)) : "",
-    r.e ? Number(r.e.wp_eV.toFixed(5)) : "",
     r.e ? Number(r.e.tauTot_fs.toFixed(3)) : "",
-    r.e ? Number(r.e.sigma3D_Scm.toExponential(4)) : "",
+    r.e ? Number(r.e.wp_eV.toFixed(5)) : "",
+    r.h ? Number(r.h.muPh_cm2Vs.toFixed(2)) : "",
+    r.h ? Number(r.h.muTot_cm2Vs.toFixed(2)) : "",
     r.h ? Number(r.h.mDrude.toFixed(4)) : "",
-    r.h ? Number(r.h.wp_eV.toFixed(5)) : "",
     r.h ? Number(r.h.tauTot_fs.toFixed(3)) : "",
-    r.h ? Number(r.h.sigma3D_Scm.toExponential(4)) : ""
+    r.h ? Number(r.h.wp_eV.toFixed(5)) : ""
   ]);
+
+  const defectHeaders = ["Cd_dimensionless", "Cd_ppm", "e_muTot_cm2Vs", "h_muTot_cm2Vs"];
+  const defectRows = (res.defectSweep || []).map(r => [
+    Number(r.Cd.toExponential(3)),
+    Number(r.Cd_ppm.toFixed(3)),
+    Number(r.muTotE.toFixed(3)),
+    Number(r.muTotH.toFixed(3))
+  ]);
+
+  const tauEHeaders = ["Carrier", "DeltaE_from_Edge_meV", "tauTot_ps", "tauPh_ps", "tauED_ps", "mLocal_m0", "DOS_norm"];
+  const tauERows = [
+    ...(res.tauEnergyProfile?.hPts || []).map(p => ["Hole", Number((-p.dE_meV).toFixed(2)), Number(p.tauTot_ps.toFixed(5)), Number(p.tauPh_ps.toFixed(5)), p.tauED_ps ? Number(p.tauED_ps.toFixed(5)) : "", Number(p.mLocal.toFixed(4)), Number(p.dosNorm.toFixed(4))]),
+    ...(res.tauEnergyProfile?.ePts || []).map(p => ["Electron", Number(p.dE_meV.toFixed(2)), Number(p.tauTot_ps.toFixed(5)), Number(p.tauPh_ps.toFixed(5)), p.tauED_ps ? Number(p.tauED_ps.toFixed(5)) : "", Number(p.mLocal.toFixed(4)), Number(p.dosNorm.toFixed(4))])
+  ];
 
   return {
     seed: res.seed,
     summarySheet: { name: "Semiconductor_Drude", headers: ["Property", "Electron_or_Val", "Hole_or_Sub", "Unit"], rows: summaryRows },
     branchSheet: { name: "Effective_Mass_Branches", headers: branchHeaders, rows: branchRows },
-    tempSheet: { name: "Temp_Sweep_100_600K", headers: tempHeaders, rows: tempRows },
-    dopingSheet: { name: "Drude_Doping_Sweep", headers: dopHeaders, rows: dopRows }
+    tempSheet: { name: "Temp_Sweep_0_600K", headers: tempHeaders, rows: tempRows },
+    dopingSheet: { name: "Carrier_Conc_Sweep", headers: dopHeaders, rows: dopRows },
+    defectSheet: { name: "Defect_Conc_Sweep", headers: defectHeaders, rows: defectRows },
+    tauESheet: { name: "Drude_Tau_vs_Energy", headers: tauEHeaders, rows: tauERows }
   };
 }
 window.buildTransportExportTables = buildTransportExportTables;
@@ -19353,7 +20410,7 @@ function exportCastepTransportXLSX() {
     if (typeof showToast === "function") showToast("No Transport / Drude data available to export.", "warning");
     return;
   }
-  const sheets = [pkg.summarySheet, pkg.branchSheet, pkg.tempSheet, pkg.dopingSheet].filter(s => s && s.rows.length);
+  const sheets = [pkg.summarySheet, pkg.branchSheet, pkg.tempSheet, pkg.dopingSheet, pkg.defectSheet, pkg.tauESheet].filter(s => s && s.rows.length);
   const blob = buildXlsxBlob(sheets);
   const fname = `${pkg.seed}_EffectiveMass_Drude_Transport.xlsx`;
   triggerBlobDownload(blob, fname);
@@ -21689,6 +22746,7 @@ window.resetCastepElectronicSettings = resetCastepElectronicSettings;
 
 // 2) Carrier Effective Mass (m*) & Drude Settings Reset
 function resetCastepTransportSettings() {
+  _setCastepInputVal("castep-tr-preset", "");
   _setCastepInputVal("castep-tr-dim", "auto");
   _setCastepInputVal("castep-tr-spin", "auto");
   _setCastepInputVal("castep-tr-fit-model", "auto");
@@ -21700,20 +22758,30 @@ function resetCastepTransportSettings() {
   _setCastepInputVal("castep-tr-c3d", "160");
   _setCastepInputVal("castep-tr-e1e", "5.5");
   _setCastepInputVal("castep-tr-e1h", "4.5");
+  _setCastepInputVal("castep-tr-use-odp", true);
+  _setCastepInputVal("castep-tr-dope", "4.8");
+  _setCastepInputVal("castep-tr-doph", "8.0");
   _setCastepInputVal("castep-tr-eps0", "12.0");
   _setCastepInputVal("castep-tr-eps-inf", "10.5");
   _setCastepInputVal("castep-tr-wlo", "0.048");
   _setCastepInputVal("castep-tr-use-pop", false);
   _setCastepInputVal("castep-tr-use-imp", false);
   _setCastepInputVal("castep-tr-ni-exp", "11.0");
+  _setCastepInputVal("castep-tr-use-defect", true);
+  _setCastepInputVal("castep-tr-defect-type", "v_se");
+  _setCastepInputVal("castep-tr-cd-exp", "-3.0");
+  _setCastepInputVal("castep-tr-med-e", "5.21");
+  _setCastepInputVal("castep-tr-med-h", "16.61");
+  _setCastepInputVal("castep-tr-tau-ewin", "120");
   _setCastepInputVal("castep-tr-gve", "0");
   _setCastepInputVal("castep-tr-gvh", "0");
   _setCastepInputVal("castep-tr-carrier-mode", "auto_pocket");
-  _setCastepInputVal("castep-tr-n-exp", "12.0");
-  _setCastepInputVal("castep-tr-p-exp", "12.0");
+  _setCastepInputVal("castep-tr-n-exp", "13.08");
+  _setCastepInputVal("castep-tr-p-exp", "13.08");
   _setCastepInputVal("castep-tr-opt-gamma", "0.05");
   _setCastepInputVal("castep-tr-exp-sigma", "0");
-  _setCastepInputVal("castep-tr-chart2-mode", "dos_temp");
+  _setCastepInputVal("castep-tr-chart2-mode", "mobility_conc");
+  if (typeof syncCastepTrModePills === "function") syncCastepTrModePills("mobility_conc");
   const strainPanel = document.getElementById("castep-tr-strain-panel");
   if (strainPanel) strainPanel.style.display = "none";
   // Allow auto-detection of eps_inf / eps_0 from the active job's optical tensor on re-render

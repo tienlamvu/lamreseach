@@ -17703,3 +17703,82 @@ textarea.dft-ed-code-surface::placeholder {
     padding: 16px;
   }
 }
+
+/* ============================================================================
+   V190: BOLTZMANN-DRUDE MOBILITY, DEFECT TOLERANCE & TAU(E) CONTROLS
+   ============================================================================ */
+.castep-tr-defect-row {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #e2d5c5;
+}
+
+.castep-tr-cd-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.castep-tr-mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.castep-tr-mode-pill {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.castep-tr-mode-pill:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.castep-tr-mode-pill.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.castep-tr-theory-box {
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #1d4ed8;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: #1e293b;
+}
+
+.castep-tr-defect-row-click {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.castep-tr-defect-row-click:hover {
+  background: #eff6ff !important;
+}
+
+.castep-tr-defect-row-click.is-active {
+  background: #fff7ed !important;
+  font-weight: 700;
+}
