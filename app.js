@@ -31316,6 +31316,8 @@ let NEWS_STATE = {
   activeVolume: null,
   activeIssueKey: "all",
   activeSpecialIssueFilter: null,
+  archivePage: 1,
+  archivePageSize: 10,
   currentJournalArticleId: null,
   coverBase64: null,
   figBase64: null,
@@ -32093,11 +32095,13 @@ function selectNewsVolume(volumeName) {
   NEWS_STATE.activeVolume = volumeName;
   NEWS_STATE.activeIssueKey = "all";
   NEWS_STATE.activeSpecialIssueFilter = null;
+  NEWS_STATE.archivePage = 1;
   renderNewsTab();
 }
 
 function selectNewsIssue(issueKey) {
   NEWS_STATE.activeIssueKey = issueKey || "all";
+  NEWS_STATE.archivePage = 1;
   if (String(issueKey || "").startsWith("SI:")) {
     NEWS_STATE.activeSpecialIssueFilter = String(issueKey).slice(3);
   } else {
@@ -32105,6 +32109,17 @@ function selectNewsIssue(issueKey) {
   }
   renderNewsTab();
 }
+
+function setNewsArchivePage(pageNum) {
+  const next = Math.max(1, parseInt(pageNum, 10) || 1);
+  NEWS_STATE.archivePage = next;
+  renderNewsTab();
+  const archiveEl = document.getElementById("mag-archive-section");
+  if (archiveEl) {
+    archiveEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+window.setNewsArchivePage = setNewsArchivePage;
 
 // --- News Tombstone & Persistence Helpers ---
 function getDeletedNewsArticlesMap() {
@@ -32468,11 +32483,13 @@ function setNewsViewMode(mode) {
 
 function handleNewsStatusFilter(val) {
   NEWS_STATE.statusFilter = val || "all";
+  NEWS_STATE.archivePage = 1;
   renderNewsTab();
 }
 
 function handleNewsSortChange(val) {
   NEWS_STATE.sortBy = val || "newest";
+  NEWS_STATE.archivePage = 1;
   renderNewsTab();
 }
 
@@ -32485,6 +32502,7 @@ function selectNewsSpecialIssue(siId) {
   const volInfo = computeVolumeForYear(si.year || 2026);
   NEWS_STATE.activeVolume = volInfo.volumeLabel;
   NEWS_STATE.activeIssueKey = `SI:${si.id}`;
+  NEWS_STATE.archivePage = 1;
   renderNewsTab();
   const archiveEl = document.getElementById("mag-archive-section");
   if (archiveEl) {
@@ -32495,6 +32513,7 @@ function selectNewsSpecialIssue(siId) {
 function clearNewsSpecialIssueFilter() {
   NEWS_STATE.activeSpecialIssueFilter = null;
   NEWS_STATE.activeIssueKey = "all";
+  NEWS_STATE.archivePage = 1;
   renderNewsTab();
 }
 
@@ -32583,7 +32602,8 @@ function renderNewsTab() {
     if (topTicker.length > 0) {
       const renderTickerItems = () => topTicker.map((art) => {
         const tm = pubIndex.get(String(art.id));
-        return `<span class="mag-ticker-link" onclick="openNewsJournalModal('${escapeHtml(art.id)}')" title="${escapeHtml(art.title)}">${tm ? `<strong>[${escapeHtml(tm.shortIssueBadge)}]</strong>` : ""}<span>${escapeHtml(art.title)}</span></span><span class="mag-ticker-sep">&bull;</span>`;
+        const plainT = stripScientificTitleToPlainText(art.title);
+        return `<span class="mag-ticker-link" onclick="openNewsJournalModal('${escapeHtml(art.id)}')" title="${escapeHtml(plainT)}">${tm ? `<strong>[${escapeHtml(tm.shortIssueBadge)}]</strong>` : ""}<span>${renderScientificTitleHtml(art.title)}</span></span><span class="mag-ticker-sep">&bull;</span>`;
       }).join("");
       const itemsMarkup = renderTickerItems();
       const totalChars = topTicker.reduce((acc, a) => acc + String(a.title || "").length + 18, 0);
@@ -32732,7 +32752,7 @@ function renderNewsTab() {
     const bCls = getCategoryBadgeClass(art.category);
     const isDr = String(art.status || "").toLowerCase() === "draft";
     const thumb = art.cover_image
-      ? `<img src="${escapeHtml(art.cover_image)}" alt="${escapeHtml(art.title)}" class="mag-brief-thumb" onerror="this.onerror=null; this.style.display='none';">`
+      ? `<img src="${escapeHtml(art.cover_image)}" alt="${escapeHtml(stripScientificTitleToPlainText(art.title))}" class="mag-brief-thumb" onerror="this.onerror=null; this.style.display='none';">`
       : `<div class="mag-brief-thumb-placeholder">📰</div>`;
     return `
       <div class="mag-brief-item" onclick="openNewsJournalModal('${escapeHtml(art.id)}')">
@@ -32744,10 +32764,9 @@ function renderNewsTab() {
             ${m ? `<span class="mag-edition-badge ${m.isSpecialIssue ? "is-special" : ""}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(m.shortIssueBadge)}</span>` : ""}
             ${isDr ? `<span class="news-card-status-badge status-badge-draft">Draft</span>` : ""}
           </div>
-          <h4 class="mag-brief-title">${escapeHtml(art.title)}</h4>
+          <h4 class="mag-brief-title">${renderScientificTitleHtml(art.title)}</h4>
           <div class="mag-brief-foot">
             <span>📅 ${escapeHtml(art.published_date || "")}</span>
-            ${m ? `<span>⏱ ${m.readMin} min</span>` : ""}
             ${art.source_name ? `<span style="color:#1d4ed8; font-weight:700;">${escapeHtml(art.source_name)}</span>` : ""}
           </div>
         </div>
@@ -32935,7 +32954,41 @@ function renderNewsTab() {
     </div>
   ` : "";
 
-  const volumeArticlesHtml = renderVolumeArticlesHtml(displayedVolArticles, isAdmin, pubIndex);
+  // Paginate active Volume/Issue archive list (10 stories per page - V187)
+  const pageSize = NEWS_STATE.archivePageSize || 10;
+  const totalVolItems = displayedVolArticles.length;
+  const totalVolPages = Math.max(1, Math.ceil(totalVolItems / pageSize));
+  if (!NEWS_STATE.archivePage || NEWS_STATE.archivePage < 1) NEWS_STATE.archivePage = 1;
+  if (NEWS_STATE.archivePage > totalVolPages) NEWS_STATE.archivePage = totalVolPages;
+  const curVolPage = NEWS_STATE.archivePage;
+  const pageStartIdx = (curVolPage - 1) * pageSize;
+  const pagedVolArticles = displayedVolArticles.slice(pageStartIdx, pageStartIdx + pageSize);
+
+  const volumeArticlesHtml = renderVolumeArticlesHtml(pagedVolArticles, isAdmin, pubIndex);
+
+  let volumePaginationHtml = "";
+  if (totalVolPages > 1) {
+    const showFrom = pageStartIdx + 1;
+    const showTo = Math.min(totalVolItems, pageStartIdx + pageSize);
+    const pageButtons = [];
+    for (let p = 1; p <= totalVolPages; p++) {
+      if (p === 1 || p === totalVolPages || Math.abs(p - curVolPage) <= 1) {
+        pageButtons.push(`<button type="button" class="mag-page-btn ${p === curVolPage ? "active" : ""}" onclick="setNewsArchivePage(${p})" aria-current="${p === curVolPage ? "page" : "false"}">${p}</button>`);
+      } else if (pageButtons[pageButtons.length - 1] !== `<span class="mag-page-ellipsis">…</span>`) {
+        pageButtons.push(`<span class="mag-page-ellipsis">…</span>`);
+      }
+    }
+    volumePaginationHtml = `
+      <nav class="mag-pagination-bar" aria-label="Volume Archive Pagination">
+        <span class="mag-pagination-info">Showing <strong>${showFrom}–${showTo}</strong> of <strong>${totalVolItems}</strong> stories (Page ${curVolPage} of ${totalVolPages})</span>
+        <div class="mag-pagination-controls">
+          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curVolPage - 1})" ${curVolPage <= 1 ? "disabled" : ""}>← Prev</button>
+          ${pageButtons.join("")}
+          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curVolPage + 1})" ${curVolPage >= totalVolPages ? "disabled" : ""}>Next →</button>
+        </div>
+      </nav>
+    `;
+  }
 
   container.innerHTML = `
     <!-- Section 1: Magazine Front Page Hero -->
@@ -32956,13 +33009,12 @@ function renderNewsTab() {
               <span class="news-category-badge ${leadBadgeClass}">${escapeHtml(featuredLead.category || "Science News")}</span>
               ${leadIsDraft ? `<span class="news-card-status-badge status-badge-draft">Draft</span>` : ""}
               <span class="news-card-date">📅 ${escapeHtml(featuredLead.published_date || "")}</span>
-              ${leadMeta ? `<span class="mag-read-time">⏱ ${leadMeta.readMin} min read</span>` : ""}
               ${featuredLead.source_name ? (featuredLead.source_url
                 ? `<a href="${escapeHtml(featuredLead.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill" onclick="event.stopPropagation()">📰 ${escapeHtml(featuredLead.source_name)} ↗</a>`
                 : `<span class="mag-source-pill">📰 ${escapeHtml(featuredLead.source_name)}</span>`) : ""}
             </div>
             <h3 class="mag-lead-title" onclick="openNewsJournalModal('${escapeHtml(featuredLead.id)}')">
-              ${escapeHtml(featuredLead.title)}
+              ${renderScientificTitleHtml(featuredLead.title)}
             </h3>
             ${featuredLead.subtitle ? `<p class="mag-lead-subtitle">${escapeHtml(featuredLead.subtitle)}</p>` : ""}
             <div class="mag-lead-summary">
@@ -33047,6 +33099,7 @@ function renderNewsTab() {
         <div class="news-volume-articles-container">
           ${volumeArticlesHtml}
         </div>
+        ${volumePaginationHtml}
       </div>
     </section>
   `;
@@ -33071,7 +33124,6 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
       : `<span class="news-vol-number-pill">No. 01</span>`;
 
     const cleanId = meta ? meta.cleanDoi : (article.doi || "");
-    const readMin = meta ? meta.readMin : 1;
 
     const adminActionsHtml = isAdmin ? `
       <div class="news-card-admin-actions" style="margin-left:auto;">
@@ -33083,7 +33135,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
 
     const thumbnailHtml = article.cover_image ? `
       <div class="news-vol-thumb-wrap" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
-        <img src="${escapeHtml(article.cover_image)}" alt="${escapeHtml(article.title)}" class="news-vol-thumb" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80';">
+        <img src="${escapeHtml(article.cover_image)}" alt="${escapeHtml(stripScientificTitleToPlainText(article.title))}" class="news-vol-thumb" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80';">
       </div>
     ` : "";
 
@@ -33096,14 +33148,13 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
             ${article.is_featured ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; padding:1px 6px; border-radius:4px;">★ COVER</span>` : ""}
             ${isAdmin || isDraft ? statusBadge : ""}
             <span class="news-vol-art-date">📅 ${escapeHtml(article.published_date || article.received_date || "")}</span>
-            <span class="mag-read-time">⏱ ${readMin} min read</span>
             ${cleanId ? `<span class="news-vol-art-doi">ID: ${escapeHtml(cleanId)}</span>` : ""}
             ${article.source_name ? (article.source_url
               ? `<a href="${escapeHtml(article.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill">📰 ${escapeHtml(article.source_name)} ↗</a>`
               : `<span class="mag-source-pill">📰 ${escapeHtml(article.source_name)}</span>`) : ""}
           </div>
           <h4 class="news-vol-art-title" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
-            ${escapeHtml(article.title)}
+            ${renderScientificTitleHtml(article.title)}
           </h4>
           ${article.subtitle ? `<div style="font-size:12.8px; color:#6b4e38; font-weight:600; margin-bottom:5px;">${escapeHtml(article.subtitle)}</div>` : ""}
           <div class="news-vol-art-authors">
@@ -33174,10 +33225,10 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
           <div style="font-size:10.5px; color:#64748b; font-family:monospace; margin-top:3px;">${escapeHtml(m ? m.cleanDoi : "")}</div>
         </td>
         <td style="min-width:250px;">
-          <div class="mag-desk-headline" onclick="openNewsJournalModal('${escapeHtml(a.id)}')">${escapeHtml(a.title)}</div>
+          <div class="mag-desk-headline" onclick="openNewsJournalModal('${escapeHtml(a.id)}')">${renderScientificTitleHtml(a.title)}</div>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
             <span class="news-category-badge ${getCategoryBadgeClass(a.category)}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(a.category || "News")}</span>
-            <span style="font-size:11px; color:#786354;">${(a.story_format === "journal" || (!a.story_format && /research article|computational|methodology/i.test(String(a.category || "")))) ? "📄 Paper" : "📰 Magazine"} · ⏱ ${m ? m.readMin : 1}m</span>
+            <span style="font-size:11px; color:#786354;">${(a.story_format === "journal" || (!a.story_format && /research article|computational|methodology/i.test(String(a.category || "")))) ? "📄 Paper" : "📰 Magazine"}</span>
             ${a.source_name ? `<span style="font-size:11px; color:#1d4ed8; font-weight:600;">${escapeHtml(a.source_name)}</span>` : ""}
           </div>
         </td>
@@ -33820,6 +33871,7 @@ function saveNewsMagazineSettings() {
 // --- Category Filtering & Real-Time Search Handlers ---
 function filterNewsCategory(category, btnEl) {
   NEWS_STATE.currentCategory = category;
+  NEWS_STATE.archivePage = 1;
   document.querySelectorAll(".news-filter-pill").forEach(p => p.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
   renderNewsTab();
@@ -33827,6 +33879,7 @@ function filterNewsCategory(category, btnEl) {
 
 function handleNewsSearch(query) {
   NEWS_STATE.searchQuery = (query || "").trim().toLowerCase();
+  NEWS_STATE.archivePage = 1;
   const clearBtn = document.getElementById("news-search-clear-btn");
   if (clearBtn) {
     clearBtn.style.display = NEWS_STATE.searchQuery ? "block" : "none";
@@ -33838,63 +33891,184 @@ function clearNewsSearch() {
   const input = document.getElementById("news-search-input");
   if (input) input.value = "";
   NEWS_STATE.searchQuery = "";
+  NEWS_STATE.archivePage = 1;
   const clearBtn = document.getElementById("news-search-clear-btn");
   if (clearBtn) clearBtn.style.display = "none";
   renderNewsTab();
 }
 
 // ============================================================================
-// V106: SCIENTIFIC RICH TEXT & MATHEMATICAL FORMULA PARSER
+// V187: SCIENTIFIC RICH TEXT, CHEMICAL FORMULA & MATHEMATICAL TITLE PARSER
 // ============================================================================
 
-function renderScientificRichText(raw) {
+const CHEM_ELEMENTS_SET = new Set([
+  "H","He","Li","Be","B","C","N","O","F","Ne","Na","Mg","Al","Si","P","S","Cl","Ar",
+  "K","Ca","Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Zn","Ga","Ge","As","Se","Br","Kr",
+  "Rb","Sr","Y","Zr","Nb","Mo","Tc","Ru","Rh","Pd","Ag","Cd","In","Sn","Sb","Te","I","Xe",
+  "Cs","Ba","La","Ce","Pr","Nd","Pm","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu",
+  "Hf","Ta","W","Re","Os","Ir","Pt","Au","Hg","Tl","Pb","Bi","Po","At","Rn","Fr","Ra",
+  "Ac","Th","Pa","U","Np","Pu","Am","Cm"
+]);
+
+function autoSubscriptChemicalFormulaToken(token) {
+  // Only format genuine chemical formulas (e.g. Bi0.5Na0.5TiO3, MoSi2N4, Li7La3Zr2O12, TiO2, H2O, CO2)
+  // Never touch normal words/numbers/tech terms (2D, 3D, 5G, 1.5kV, 8-inch, 24th, (110), 2026, VASP6, H200)
+  if (!token || token.length < 3 || !/[A-Z]/.test(token) || !/\d/.test(token)) return token;
+  if (/^[0-9]/.test(token) || /[_^$\\<>]/.test(token)) return token;
+  const parts = [];
+  let pos = 0;
+  let elemCount = 0;
+  let numCount = 0;
+  while (pos < token.length) {
+    const m = token.slice(pos).match(/^([A-Z][a-z]?)(\d+(?:\.\d+)?)?/);
+    if (!m) return token; // Contains non-element chars (e.g. "kV", "inch", "th", "Core")
+    const el = m[1];
+    const num = m[2] || "";
+    if (!CHEM_ELEMENTS_SET.has(el)) return token;
+    if (num) {
+      const nVal = parseFloat(num);
+      if (isNaN(nVal) || nVal > 40) return token; // Guard against model numbers like H200, B2026
+      numCount++;
+    }
+    elemCount++;
+    parts.push({ el, num });
+    pos += m[0].length;
+  }
+  // Require at least 2 elements (e.g. H2O, MoS2, Bi0.5Na0.5TiO3) OR common diatomic (O2, N2, H2, Cl2, F2)
+  const isDiatomic = elemCount === 1 && numCount === 1 && ["H","N","O","F","Cl","Br","I","S"].includes(parts[0].el) && parts[0].num === "2";
+  if ((elemCount >= 2 && numCount >= 1) || isDiatomic) {
+    return parts.map(p => p.num ? `${p.el}<sub>${p.num}</sub>` : p.el).join("");
+  }
+  return token;
+}
+
+function renderScientificRichText(raw, options = {}) {
   if (!raw) return "";
   let s = String(raw);
 
-  // Check if text already contains HTML tags (e.g. <sub>, <sup>, <i>, <b>)
-  const hasHtml = /<\/?(b|i|u|sub|sup|span|em|strong|code|math|p|br)\b/i.test(s);
-  if (!hasHtml) {
-    s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+  // Preserve ONLY safe inline scientific tags (sub, sup, i, em, b, strong, u, code, span) while escaping anything unsafe
+  const placeholders = [];
+  const stash = (html) => {
+    const key = `\u0000tok${placeholders.length}\u0000`;
+    placeholders.push(html);
+    return key;
+  };
+
+  s = s.replace(/<(\/?)(sub|sup|em|i|strong|b|u|code)\b[^>]*>/gi, (_, slash, tag) => {
+    return stash(`<${slash}${tag.toLowerCase()}>`);
+  });
+
+  // Escape remaining HTML special chars
+  s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
   // 1. Parse inline LaTeX math expressions: $...$
   s = s.replace(/\$([^$]+)\$/g, (match, formula) => {
+    const rawF = formula.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    const needsKatex = /\\(frac|sqrt|sum|int|prod|overline|bar|hat|vec|tilde|mathbf|mathrm|mathbb|mathcal|left|right|cdot|nabla|hbar|mathcal)\b/.test(rawF);
+    if (needsKatex && typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function") {
+      try {
+        return stash(window.katex.renderToString(rawF, { throwOnError: false, displayMode: false }));
+      } catch (e) {}
+    }
     let f = formula;
     const greekMap = {
       "\\Delta": "Δ", "\\mu": "μ", "\\alpha": "α", "\\beta": "β",
       "\\gamma": "γ", "\\lambda": "λ", "\\sigma": "σ", "\\pi": "π",
       "\\theta": "θ", "\\Omega": "Ω", "\\phi": "φ", "\\omega": "ω",
+      "\\epsilon": "ε", "\\varepsilon": "ε", "\\tau": "τ", "\\chi": "χ",
+      "\\psi": "ψ", "\\Psi": "Ψ", "\\Gamma": "Γ", "\\Sigma": "Σ",
       "\\approx": "≈", "\\le": "≤", "\\ge": "≥", "\\pm": "±",
-      "\\times": "×", "\\rightarrow": "→", "\\to": "→", "\\partial": "∂",
-      "\\infty": "∞", "\\int": "∫", "\\sum": "∑", "\\neq": "≠"
+      "\\times": "×", "\\cdot": "·", "\\rightarrow": "→", "\\to": "→",
+      "\\partial": "∂", "\\infty": "∞", "\\int": "∫", "\\sum": "∑",
+      "\\neq": "≠", "\\AA": "Å", "\\circ": "°"
     };
     for (const [code, sym] of Object.entries(greekMap)) {
       f = f.split(code).join(sym);
     }
+    f = f.replace(/\\(?:text|mathrm|rm)\{([^}]+)\}/g, "$1");
     f = f.replace(/_\{([^}]+)\}/g, "<sub>$1</sub>");
     f = f.replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
-    f = f.replace(/_([A-Za-z0-9*+-]+)/g, "<sub>$1</sub>");
-    f = f.replace(/\^([A-Za-z0-9*+-]+)/g, "<sup>$1</sup>");
-    f = f.replace(/\\text\{([^}]+)\}/g, "$1");
-    return `<span class="inline-math-formula">${f}</span>`;
+    f = f.replace(/_([0-9]+(?:\.[0-9]+)?|[A-Za-z*+-]+)/g, "<sub>$1</sub>");
+    f = f.replace(/\^([0-9]+(?:\.[0-9]+)?|[A-Za-z*+-]+)/g, "<sup>$1</sup>");
+    return stash(`<span class="inline-math-formula">${f}</span>`);
   });
 
   // 2. Parse standalone LaTeX Greek/math symbols
-  s = s.replace(/\\Delta/g, "Δ")
-       .replace(/\\mu/g, "μ")
-       .replace(/\\alpha/g, "α")
-       .replace(/\\beta/g, "β")
-       .replace(/\\pm/g, "±")
-       .replace(/\\times/g, "×");
+  const standaloneMap = {
+    "\\Delta": "Δ", "\\mu": "μ", "\\alpha": "α", "\\beta": "β", "\\gamma": "γ",
+    "\\lambda": "λ", "\\sigma": "σ", "\\theta": "θ", "\\Omega": "Ω", "\\omega": "ω",
+    "\\pm": "±", "\\times": "×", "\\approx": "≈", "\\le": "≤", "\\ge": "≥", "\\rightarrow": "→"
+  };
+  for (const [code, sym] of Object.entries(standaloneMap)) {
+    s = s.split(code).join(sym);
+  }
 
-  // 3. Parse chemical/physical notation: e.g. MoS_2 -> MoS<sub>2</sub>, Li^+ -> Li<sup>+</sup>, ΔG_H* -> ΔG<sub>H*</sub>
-  s = s.replace(/\b([A-Z][a-z]?)_([0-9]+)\b/g, "$1<sub>$2</sub>");
-  s = s.replace(/([A-Za-z0-9]+)_([A-Za-z0-9*]+)/g, "$1<sub>$2</sub>");
-  s = s.replace(/([A-Za-z0-9]+)\^([0-9*+-]+)/g, "$1<sup>$2</sup>");
+  // 3. Parse braced & unbraced chemical/physical notation outside $...$:
+  // e.g. Bi_{0.5}Na_{0.5}TiO_3, Li^{2+}, MoS_2, ΔG_H*
+  s = s.replace(/_\{([^}]+)\}/g, "<sub>$1</sub>");
+  s = s.replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
+  s = s.replace(/([A-Za-z0-9ΔαβγμλσθΩω])_([0-9]+(?:\.[0-9]+)?|[A-Za-z0-9*+-]+)/g, "$1<sub>$2</sub>");
+  s = s.replace(/([A-Za-z0-9ΔαβγμλσθΩω])\^([0-9*+-]+)/g, "$1<sup>$2</sup>");
 
+  // 4. Optional auto-subscript for plain chemical formulas (e.g. Bi0.5Na0.5TiO3, MoSi2N4)
+  if (options.autoChem !== false) {
+    s = s.replace(/\b[A-Z][A-Za-z0-9.]*\d[A-Za-z0-9.]*\b/g, (tok) => autoSubscriptChemicalFormulaToken(tok));
+  }
+
+  // Restore stashed tags/KaTeX
+  s = s.replace(/\u0000tok(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] || "");
   return s;
 }
 window.renderScientificRichText = renderScientificRichText;
+
+function renderScientificTitleHtml(rawTitle) {
+  return renderScientificRichText(rawTitle || "", { autoChem: true });
+}
+window.renderScientificTitleHtml = renderScientificTitleHtml;
+
+function stripScientificTitleToPlainText(rawTitle) {
+  if (!rawTitle) return "";
+  return String(rawTitle)
+    .replace(/<\/?(sub|sup|em|i|strong|b|u|code|span)[^>]*>/gi, "")
+    .replace(/\$([^$]+)\$/g, "$1")
+    .replace(/\\(?:text|mathrm|rm)\{([^}]+)\}/g, "$1")
+    .replace(/[_^]\{([^}]+)\}/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+window.stripScientificTitleToPlainText = stripScientificTitleToPlainText;
+
+// --- Title Formula Quick Tools & Live Preview (V187) ---
+function updateTitleLivePreview() {
+  const input = document.getElementById("news-edit-title");
+  const preview = document.getElementById("news-edit-title-preview");
+  if (!input || !preview) return;
+  const val = (input.value || "").trim();
+  const hasFormulaSyntax = /<\/?(sub|sup|i|em|b|strong)\b|[$_^\\]|\b[A-Z][a-z]?\d/.test(val);
+  if (!val || !hasFormulaSyntax) {
+    preview.style.display = "none";
+    preview.innerHTML = "";
+    return;
+  }
+  preview.style.display = "block";
+  preview.innerHTML = `<span style="font-family:var(--mag-font-ui); font-size:10.5px; font-weight:700; color:#8b3a1a; text-transform:uppercase; letter-spacing:0.06em; margin-right:6px;">Preview:</span>${renderScientificTitleHtml(val)}`;
+}
+window.updateTitleLivePreview = updateTitleLivePreview;
+
+function insertTitleSymbol(before, after = "") {
+  const input = document.getElementById("news-edit-title");
+  if (!input) return;
+  input.focus();
+  const start = input.selectionStart || 0;
+  const end = input.selectionEnd || 0;
+  const selectedText = input.value.substring(start, end);
+  const replacement = before + (selectedText || "") + after;
+  input.value = input.value.substring(0, start) + replacement + input.value.substring(end);
+  const cursorPos = selectedText ? (start + replacement.length) : (start + before.length);
+  try { input.setSelectionRange(cursorPos, cursorPos); } catch (_) {}
+  updateTitleLivePreview();
+}
+window.insertTitleSymbol = insertTitleSymbol;
 
 // --- Abstract Quick Tools & Live Preview ---
 function updateAbstractLivePreview() {
@@ -34432,7 +34606,7 @@ function deSquashAffiliations(raw) {
       result.push({ id: idx + 1, text: t });
     }
   });
-  return result.length > 0 ? result : [{ id: 1, text: clean }];
+  return result.length > 0 ? result : (clean ? [{ id: 1, text: clean }] : []);
 }
 
 function parseLegacyAuthors(rawAuthors, correspondingEmail = "") {
@@ -34480,16 +34654,19 @@ function parseLegacyAuthors(rawAuthors, correspondingEmail = "") {
 
 function getArticleStructuredAffiliations(article) {
   if (!article) return [];
-  if (Array.isArray(article.affiliations_data) && article.affiliations_data.length > 0) {
-    return article.affiliations_data;
+  if (Array.isArray(article.affiliations_data)) {
+    const clean = article.affiliations_data.filter(a => a && String(a.text || "").trim());
+    if (clean.length > 0) return clean;
+    if (article.affiliations_data.length === 0 && !String(article.affiliations || "").trim()) return [];
   }
   return deSquashAffiliations(article.affiliations || "");
 }
 
 function getArticleStructuredAuthors(article) {
   if (!article) return [];
-  if (Array.isArray(article.authors_data) && article.authors_data.length > 0) {
-    return article.authors_data;
+  if (Array.isArray(article.authors_data)) {
+    const clean = article.authors_data.filter(a => a && String(a.name || "").trim());
+    if (clean.length > 0) return clean;
   }
   return parseLegacyAuthors(article.authors || "", article.corresponding_email || "");
 }
@@ -34571,27 +34748,28 @@ function openNewsJournalModal(articleId) {
     </div>
   ` : "";
 
-  // Structured authors & affiliations (V110 / V186 visibility toggles)
+  // Structured authors & affiliations (V187: Affiliations always active on full article; superscript numbers ¹, ² hidden when <= 1 affiliation!)
   const isMagazineFormat = (article.story_format === "magazine") || (!article.story_format && /news|breaking|highlight|announcement|feature|perspective|communication/i.test(String(article.category || "")));
-  const showAffs = article.show_affiliations !== undefined ? Boolean(article.show_affiliations) : !isMagazineFormat;
   const showCorr = article.show_corresponding !== undefined ? Boolean(article.show_corresponding) : !isMagazineFormat;
   const showContribs = article.show_contributions !== undefined ? Boolean(article.show_contributions) : !isMagazineFormat;
 
   const structuredAuthors = getArticleStructuredAuthors(article);
   const structuredAffs = getArticleStructuredAffiliations(article);
+  const hasAffs = structuredAffs.length > 0;
+  const showAffNumbers = structuredAffs.length > 1;
 
-  // V186: Respect showAffs & showCorr toggles cleanly (News/Blog stories hide ¹, ², ✉ & email unless enabled!)
+  // V187: Hide affiliation superscript numbers when there is only 1 affiliation, while keeping author clickable to open Affiliation popover!
   const coFirstAuthors = structuredAuthors.filter(a => a.is_co_first);
 
   const authorsListHtml = structuredAuthors.map((auth, idx) => {
-    const affNums = showAffs
-      ? ((auth.affiliations && auth.affiliations.length > 0) ? auth.affiliations.join(",") : (structuredAffs.length > 0 ? "1" : ""))
+    const affNums = showAffNumbers
+      ? ((auth.affiliations && auth.affiliations.length > 0) ? auth.affiliations.join(",") : "1")
       : "";
     const isLast = idx === structuredAuthors.length - 1;
     const coFirstMark = auth.is_co_first ? (affNums ? ",†" : "†") : "";
     const fullSup = `${affNums}${coFirstMark}`;
     const showMailIcon = Boolean(showCorr && auth.is_corresponding);
-    const hasPopoverInfo = Boolean((showAffs && structuredAffs.length > 0) || showMailIcon || auth.is_co_first);
+    const hasPopoverInfo = Boolean(hasAffs || showMailIcon || auth.is_co_first);
     const innerContent = `<span class="nature-author-name-text">${escapeHtml(auth.name)}</span>${fullSup ? `<sup class="nature-author-sup">${escapeHtml(fullSup)}</sup>` : ""}${showMailIcon ? `<span class="nature-author-email-icon" title="Corresponding Author">&#9993;</span>` : ""}`;
     if (hasPopoverInfo) {
       return `<span class="nature-author-item" data-author-index="${idx}"><a class="nature-author-link" href="javascript:void(0)" onclick="toggleNatureAuthorPopover(event, '${escapeHtml(article.id)}', ${idx})">${innerContent}</a>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
@@ -34600,7 +34778,7 @@ function openNewsJournalModal(articleId) {
   }).join("");
 
   const affsTerminalHtml = structuredAffs.map(a => `
-    <p class="nature-aff-item"><span class="nature-aff-num">${a.id}.</span> ${escapeHtml(a.text)}</p>
+    <p class="nature-aff-item">${structuredAffs.length > 1 ? `<span class="nature-aff-num">${a.id}.</span> ` : ""}${escapeHtml(a.text)}</p>
   `).join("");
 
   const corrAuthors = structuredAuthors.filter(a => a.is_corresponding);
@@ -34657,8 +34835,8 @@ function openNewsJournalModal(articleId) {
     processedBodyHtml = article.content_html || "<p>Article text in preparation.</p>";
   }
 
-  // Add standard Nature terminal sections to TOC (V186: honor showAffs, showContribs, showCorr)
-  const hasAuthorDecls = (showAffs && structuredAffs.length > 0) || showContribs || showCorr || coFirstAuthors.length > 1;
+  // Add standard Nature terminal sections to TOC (V187: Affiliations default on when present, Contribs/Corr controlled by toggles)
+  const hasAuthorDecls = hasAffs || showContribs || showCorr || coFirstAuthors.length > 1;
   if (hasAuthorDecls) {
     tocList.push({ id: "nature-sec-declarations", label: "Author information" });
   }
@@ -34789,7 +34967,7 @@ function openNewsJournalModal(articleId) {
                 ${rm ? `<span class="mag-edition-badge ${rm.isSpecialIssue ? "is-special" : ""}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(rm.shortIssueBadge)}</span>` : ""}
                 <span style="font-size:11px; color:#786354;">${escapeHtml(rel.published_date || "")}</span>
               </div>
-              <div style="font-family:'Merriweather',Georgia,serif; font-size:13.5px; font-weight:700; color:#1e1b18; line-height:1.38;">${escapeHtml(rel.title)}</div>
+              <div style="font-family:'Merriweather',Georgia,serif; font-size:13.5px; font-weight:700; color:#1e1b18; line-height:1.38;">${renderScientificTitleHtml(rel.title)}</div>
             </div>
           `;
         }).join("")}
@@ -34829,12 +35007,10 @@ function openNewsJournalModal(articleId) {
           <span class="mag-edition-badge ${pubMeta?.isSpecialIssue ? "is-special" : ""}">${escapeHtml(pubMeta ? pubMeta.editionBadge : `${volumeName} · No. ${articleNum}`)}</span>
           <span class="nature-meta-dot">&bull;</span>
           <span class="nature-meta-pub">Published: ${escapeHtml(formatNatureDate(publishedDateVal))}</span>
-          <span class="nature-meta-dot">&bull;</span>
-          <span class="mag-read-time">⏱ ${readMin} min read</span>
         </div>
 
-        <h1 class="nature-article-title">${escapeHtml(article.title)}</h1>
-        ${article.subtitle ? `<p style="font-size:17px; color:#5b4738; line-height:1.48; margin:-4px 0 14px 0; font-weight:500;">${escapeHtml(article.subtitle)}</p>` : ""}
+        <h1 class="nature-article-title">${renderScientificTitleHtml(article.title)}</h1>
+        ${article.subtitle ? `<p style="font-size:17px; color:#5b4738; line-height:1.48; margin:-4px 0 14px 0; font-weight:500;">${renderScientificRichText(article.subtitle)}</p>` : ""}
 
         <!-- Authors Block -->
         <div class="nature-authors-block" style="position:relative;">
@@ -34846,7 +35022,7 @@ function openNewsJournalModal(articleId) {
 
           <!-- Comprehensive Print & PDF Affiliations List -->
           <div class="nature-print-affiliations-block">
-            ${showAffs ? structuredAffs.map(a => `<div class="nature-print-aff-item"><span class="nature-print-aff-num">${a.id}.</span> ${escapeHtml(a.text)}</div>`).join("") : ""}
+            ${hasAffs ? structuredAffs.map(a => `<div class="nature-print-aff-item">${structuredAffs.length > 1 ? `<span class="nature-print-aff-num">${a.id}.</span> ` : ""}${escapeHtml(a.text)}</div>`).join("") : ""}
             ${coFirstAuthors.length > 1 ? `<div class="nature-print-meta-item"><strong>* Equal contribution:</strong> ${coFirstAuthors.map(a => escapeHtml(a.name)).join(", ")} contributed equally to this work.</div>` : ""}
             ${showCorr ? `<div class="nature-print-meta-item"><strong>✉ Correspondence:</strong> ${escapeHtml(corrAuthors.map(a => `${a.name}${a.email ? ` (${a.email})` : ''}`).join('; ') || article.corresponding_email || 'Vu Tien Lam (lamvt.skku@gmail.com)')}</div>` : ""}
           </div>
@@ -34886,10 +35062,10 @@ function openNewsJournalModal(articleId) {
             ${processedBodyHtml}
           </div>
 
-          <!-- Author Information Declarations (Customizable Visibility - V186) -->
+          <!-- Author Information Declarations (Customizable Visibility - V187) -->
           ${(() => {
             const customContribs = article.contributions_text ? article.contributions_text.trim() : "";
-            const hasDecls = (showAffs && structuredAffs.length > 0) || showContribs || showCorr || coFirstAuthors.length > 1;
+            const hasDecls = hasAffs || showContribs || showCorr || coFirstAuthors.length > 1;
             if (!hasDecls) return "";
 
             function genDefaultContribs(auths) {
@@ -34906,7 +35082,7 @@ function openNewsJournalModal(articleId) {
             return `
               <section class="nature-section nature-declarations" id="nature-sec-declarations">
                 <h2 class="nature-section-title">Author information</h2>
-                ${(showAffs && structuredAffs.length > 0) ? `
+                ${hasAffs ? `
                   <div class="nature-decl-block">
                     <h3 class="nature-decl-heading">Authors and Affiliations</h3>
                     <div class="nature-decl-affs">
@@ -35070,7 +35246,7 @@ function openNewsJournalModal(articleId) {
 
   // 1. Populate primary full-page container
   if (fullPaperBody) fullPaperBody.innerHTML = fullPaperHtml;
-  if (breadcrumb) breadcrumb.textContent = `${volumeName} > ${pubMeta ? (pubMeta.isSpecialIssue ? pubMeta.issueCode : pubMeta.issueShort) : "Issue"} > No. ${articleNum} — ${article.title}`;
+  if (breadcrumb) breadcrumb.textContent = `${volumeName} > ${pubMeta ? (pubMeta.isSpecialIssue ? pubMeta.issueCode : pubMeta.issueShort) : "Issue"} > No. ${articleNum} — ${stripScientificTitleToPlainText(article.title)}`;
   if (fullEditBtn) fullEditBtn.style.display = isAdmin ? "inline-flex" : "none";
 
   if (catalogView) catalogView.style.display = "none";
@@ -35144,11 +35320,10 @@ function toggleNatureAuthorPopover(event, articleId, authorIdx) {
   if (!author) return;
 
   const isMagFmt = (article.story_format === "magazine") || (!article.story_format && /news|breaking|highlight|announcement|feature|perspective|communication/i.test(String(article.category || "")));
-  const showAffs = article.show_affiliations !== undefined ? Boolean(article.show_affiliations) : !isMagFmt;
   const showCorr = article.show_corresponding !== undefined ? Boolean(article.show_corresponding) : !isMagFmt;
   const authorAffIds = (author.affiliations && author.affiliations.length > 0) ? author.affiliations : [1];
   const matchedAffs = affs.filter(a => authorAffIds.includes(a.id));
-  const displayAffs = showAffs ? (matchedAffs.length > 0 ? matchedAffs : affs.slice(0, 1)) : [];
+  const displayAffs = matchedAffs.length > 0 ? matchedAffs : affs.slice(0, 1);
 
   popover.dataset.activeAuthor = String(authorIdx);
   popover.innerHTML = `
@@ -35166,7 +35341,7 @@ function toggleNatureAuthorPopover(event, articleId, authorIdx) {
       <div class="nature-popover-aff-list">
         ${displayAffs.map(a => `
           <div class="nature-popover-aff-item">
-            <strong>${a.id}.</strong> ${escapeHtml(a.text)}
+            ${affs.length > 1 ? `<strong>${a.id}.</strong> ` : ""}${escapeHtml(a.text)}
           </div>
         `).join("")}
       </div>
@@ -35258,7 +35433,7 @@ function copyNewsCitation() {
   const citePart = meta ? meta.citationLine : `${getArticleVolume(a)}, No. 01`;
   const newsSlug = (typeof TAB_URL_SLUGS !== "undefined" && TAB_URL_SLUGS.news) ? TAB_URL_SLUGS.news : "updates/news";
   const canonicalUrl = `${window.location.origin}${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(a.id)}`;
-  const citation = `${formatCleanBylineNames(a, "Vu Tien Lam")} (${year}). ${a.title}. ${settings.magazine_name || "Lam's Blog"}, ${citePart}. ${canonicalUrl}`;
+  const citation = `${formatCleanBylineNames(a, "Vu Tien Lam")} (${year}). ${stripScientificTitleToPlainText(a.title)}. ${settings.magazine_name || "Lam's Blog"}, ${citePart}. ${canonicalUrl}`;
 
   navigator.clipboard.writeText(citation).then(() => {
     showToast("📋 Citation copied to clipboard!", "success");
@@ -35450,10 +35625,10 @@ function renderAuthorsEditor() {
 
 function addAuthorRow() {
   if (!NEWS_STATE.editorAuthorsData) NEWS_STATE.editorAuthorsData = [];
-  const defaultAffs = (NEWS_STATE.editorAffiliationsData && NEWS_STATE.editorAffiliationsData.length > 0) ? [NEWS_STATE.editorAffiliationsData[0].id] : [1];
+  const defaultAffs = (NEWS_STATE.editorAffiliationsData && NEWS_STATE.editorAffiliationsData.length > 0) ? [NEWS_STATE.editorAffiliationsData[0].id] : [];
   NEWS_STATE.editorAuthorsData.push({
     name: "",
-    is_corresponding: NEWS_STATE.editorAuthorsData.length === 0,
+    is_corresponding: false,
     email: "",
     affiliations: defaultAffs
   });
@@ -35515,15 +35690,19 @@ function syncAuthorAffiliationsBuilder() {
   const authors = NEWS_STATE.editorAuthorsData || [];
   const affs = NEWS_STATE.editorAffiliationsData || [];
 
-  const authorParts = authors.map(auth => {
-    const name = (auth.name || "Author").trim();
-    const affStr = (auth.affiliations && auth.affiliations.length > 0) ? `<sup>${auth.affiliations.join(",")}</sup>` : "";
-    const coFirstStr = auth.is_co_first ? "†" : "";
-    const corrStr = auth.is_corresponding ? "*" : "";
-    return `${name}${affStr}${coFirstStr}${corrStr}`;
-  });
+  const authorParts = authors
+    .filter(auth => auth && String(auth.name || "").trim())
+    .map(auth => {
+      const name = String(auth.name || "").trim();
+      const affStr = (auth.affiliations && auth.affiliations.length > 0 && affs.filter(a => a && String(a.text || "").trim()).length > 1)
+        ? `<sup>${auth.affiliations.join(",")}</sup>`
+        : "";
+      const coFirstStr = auth.is_co_first ? "†" : "";
+      const corrStr = auth.is_corresponding ? "*" : "";
+      return `${name}${affStr}${coFirstStr}${corrStr}`;
+    });
   const legacyAuthorsStr = authorParts.join(", ");
-  const legacyAffsStr = affs.map(a => `${a.id}. ${a.text}`).join("\n");
+  const legacyAffsStr = affs.filter(a => a && String(a.text || "").trim()).map(a => `${a.id}. ${a.text.trim()}`).join("\n");
   const corrAuthor = authors.find(a => a.is_corresponding && a.email && a.email.trim());
   const legacyEmailStr = corrAuthor ? corrAuthor.email.trim() : (authors.map(a => a.email).filter(Boolean)[0] || "");
 
@@ -35634,17 +35813,14 @@ function toggleEditorManualNumbering(enabled) {
 }
 
 function onEditorStoryFormatChange(fmt) {
-  const showAffsCb = document.getElementById("news-edit-show-affiliations");
   const showContribsCb = document.getElementById("news-edit-show-contributions");
   const showCorrCb = document.getElementById("news-edit-show-corresponding");
   const contribsWrap = document.getElementById("news-edit-contributions-wrap");
   if (fmt === "magazine") {
-    if (showAffsCb) showAffsCb.checked = false;
     if (showContribsCb) showContribsCb.checked = false;
     if (showCorrCb) showCorrCb.checked = false;
     if (contribsWrap) contribsWrap.style.display = "none";
   } else {
-    if (showAffsCb) showAffsCb.checked = true;
     if (showContribsCb) showContribsCb.checked = true;
     if (showCorrCb) showCorrCb.checked = true;
     if (contribsWrap) contribsWrap.style.display = "block";
@@ -35696,7 +35872,7 @@ function updateEditorWordStats() {
     abstract: document.getElementById("news-edit-abstract")?.value || "",
     content_html: document.getElementById("news-editor-body")?.innerHTML || ""
   });
-  el.textContent = `${stats.words} words · ~${stats.readMin} min read`;
+  el.textContent = `${stats.words} words`;
 }
 
 function applyNewsStoryTemplate(tplKey) {
@@ -35923,14 +36099,13 @@ function openNewsEditorModal(articleId = null) {
     if (featuredCb) featuredCb.checked = false;
     if (sourceNameInput) sourceNameInput.value = "";
     if (sourceUrlInput) sourceUrlInput.value = "";
-    if (showAffsCb) showAffsCb.checked = false;
     if (showContribsCb) showContribsCb.checked = false;
     if (contribsWrap) contribsWrap.style.display = "none";
     if (contribsTextInput) contribsTextInput.value = "";
     if (showCorrCb) showCorrCb.checked = false;
-    if (authorsInput) authorsInput.value = "Vu Tien Lam¹*";
-    if (emailInput) emailInput.value = "lamvt.skku@gmail.com";
-    if (affsInput) affsInput.value = "¹ School of Advanced Materials Science and Engineering, Sungkyunkwan University (SKKU), Suwon 16419, Republic of Korea";
+    if (authorsInput) authorsInput.value = "";
+    if (emailInput) emailInput.value = "";
+    if (affsInput) affsInput.value = "";
     if (recInput) recInput.value = "";
     if (revInput) revInput.value = "";
     if (pubInput) pubInput.value = todayStr;
@@ -35940,15 +36115,9 @@ function openNewsEditorModal(articleId = null) {
     if (issueCustomInput) issueCustomInput.value = "";
     if (artNumInput) artNumInput.value = "";
     if (coverUrlInput) coverUrlInput.value = "";
-    if (kwInput) kwInput.value = "Materials Science, Semiconductors, 2D Materials, DFT";
+    if (kwInput) kwInput.value = "";
     if (abstractInput) abstractInput.value = "";
-    if (editorBody) {
-      editorBody.innerHTML = `<p><strong>SUWON, KOREA —</strong> Lead with the key discovery, technological milestone, or research announcement...</p>
-<h2>Key Highlights</h2>
-<p>Explain the breakthrough, experimental or DFT methodology, and performance impact...</p>
-<h2>Why It Matters</h2>
-<p>Discuss implications for materials engineering, electronics, and future research directions...</p>`;
-    }
+    if (editorBody) editorBody.innerHTML = "";
     const initSel = NEWS_STATE.activeSpecialIssueFilter
       ? `SI:${NEWS_STATE.activeSpecialIssueFilter}`
       : (String(NEWS_STATE.activeIssueKey || "").startsWith("REG:") ? NEWS_STATE.activeIssueKey : "");
@@ -35957,15 +36126,14 @@ function openNewsEditorModal(articleId = null) {
     updateNewsCoverPreview("");
     if (typeof updateAbstractLivePreview === "function") updateAbstractLivePreview();
 
-    NEWS_STATE.editorAffiliationsData = [
-      { id: 1, text: "School of Advanced Materials Science and Engineering, Sungkyunkwan University (SKKU), Suwon 16419, Republic of Korea" }
-    ];
+    NEWS_STATE.editorAffiliationsData = [];
     NEWS_STATE.editorAuthorsData = [
-      { name: "Vu Tien Lam", is_corresponding: true, email: "lamvt.skku@gmail.com", affiliations: [1] }
+      { name: "", is_corresponding: false, email: "", affiliations: [] }
     ];
     renderAffiliationsEditor();
   }
 
+  if (typeof updateTitleLivePreview === "function") updateTitleLivePreview();
   if (typeof bindNewsEditorAutoFormatPaste === "function") {
     bindNewsEditorAutoFormatPaste();
   }
@@ -36045,11 +36213,11 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     source_name: (sourceNameInput && sourceNameInput.value || "").trim(),
     source_url: (sourceUrlInput && sourceUrlInput.value || "").trim(),
     manual_numbering: manualOn,
-    authors: (authorsInput && authorsInput.value || "").trim() || "Vu Tien Lam",
+    authors: (authorsInput && authorsInput.value || "").trim(),
     corresponding_email: (emailInput && emailInput.value || "").trim(),
     affiliations: (affsInput && affsInput.value || "").trim(),
-    authors_data: NEWS_STATE.editorAuthorsData || [],
-    affiliations_data: NEWS_STATE.editorAffiliationsData || [],
+    authors_data: (NEWS_STATE.editorAuthorsData || []).filter(a => a && String(a.name || "").trim()),
+    affiliations_data: (NEWS_STATE.editorAffiliationsData || []).filter(a => a && String(a.text || "").trim()),
     received_date: recInput && recInput.value ? recInput.value.trim() : "",
     revised_date: revInput && revInput.value ? revInput.value.trim() : "",
     published_date: pubInput && pubInput.value ? pubInput.value.trim() : new Date().toISOString().split("T")[0],
@@ -36744,7 +36912,7 @@ function bindNewsEditorAutoFormatPaste() {
     editor.dataset.magPasteBound = "1";
     editor.addEventListener("paste", handleNewsEditorPaste);
   }
-  // Clean single-line pasted noise in Headline & Subtitle inputs
+  // Clean pasted noise in Headline & Subtitle inputs — preserve <sub>/<sup>/<i> when pasting scientific paper titles!
   ["news-edit-title", "news-edit-subtitle"].forEach(id => {
     const inp = document.getElementById(id);
     if (inp && inp.dataset.magPasteBound !== "1") {
@@ -36752,10 +36920,35 @@ function bindNewsEditorAutoFormatPaste() {
       inp.addEventListener("paste", (ev) => {
         const cb = ev.clipboardData || window.clipboardData;
         if (!cb) return;
-        const txt = cb.getData("text/plain");
-        if (!txt) return;
+        const htmlData = cb.getData("text/html") || "";
+        const txt = cb.getData("text/plain") || "";
+        if (!htmlData && !txt) return;
         ev.preventDefault();
-        const cleanLine = txt.replace(/\u200B|\u200C|\u200D|\uFEFF/g, "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+        let cleanLine = "";
+        if (htmlData && /<(sub|sup|i|em)\b|vertical-align\s*:\s*(sub|super)/i.test(htmlData)) {
+          const parser = new DOMParser();
+          const pDoc = parser.parseFromString(`<div>${htmlData}</div>`, "text/html");
+          const walkTitle = (node) => {
+            if (node.nodeType === 3) return node.nodeValue;
+            if (node.nodeType !== 1) return "";
+            const t = node.tagName.toLowerCase();
+            if (["script","style","meta","link","title"].includes(t)) return "";
+            const st = (node.getAttribute("style") || "").toLowerCase();
+            const inner = Array.from(node.childNodes).map(walkTitle).join("");
+            if (t === "sub" || (t === "span" && /vertical-align\s*:\s*sub\b/.test(st))) return inner ? `<sub>${inner}</sub>` : "";
+            if (t === "sup" || (t === "span" && /vertical-align\s*:\s*super\b/.test(st))) return inner ? `<sup>${inner}</sup>` : "";
+            if (t === "i" || t === "em" || (t === "span" && /font-style\s*:\s*italic\b/.test(st))) return inner ? `<i>${inner}</i>` : "";
+            return inner;
+          };
+          cleanLine = walkTitle(pDoc.body.firstElementChild)
+            .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
+            .replace(/[\r\n\t]+/g, " ")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+        }
+        if (!cleanLine) {
+          cleanLine = txt.replace(/\u200B|\u200C|\u200D|\uFEFF/g, "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+        }
         const start = inp.selectionStart ?? inp.value.length;
         const end = inp.selectionEnd ?? inp.value.length;
         inp.value = inp.value.slice(0, start) + cleanLine + inp.value.slice(end);
