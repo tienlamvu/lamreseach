@@ -17778,6 +17778,164 @@ textarea.dft-ed-code-surface::placeholder {
   background: #eff6ff !important;
 }
 
+/* ============================================================================
+   v191 Compact, Plot-Adjacent Control Decks & Tidy Pill Toolbars (All Tabs)
+   ============================================================================ */
+.castep-plot-toolbar {
+  padding: 6px 9px;
+  margin-bottom: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.castep-plot-dock {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 0 !important;
+  background: linear-gradient(180deg, #fcfdff 0%, #f8fafc 100%);
+}
+.castep-plot-dock + .castep-plot-canvas-card {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top: none;
+  margin-top: 0 !important;
+}
+.castep-top-cmdbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  padding: 5px 9px;
+  margin-bottom: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.castep-tb-row {
+  gap: 4px 7px;
+}
+.castep-tb-row + .castep-tb-row {
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.castep-ctrl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.castep-ctrl-pill-accent {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.castep-plot-toolbar .castep-field-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+}
+.castep-plot-toolbar select.castep-input {
+  height: 24px;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+.castep-plot-toolbar input.castep-input-sm,
+.castep-plot-toolbar input.castep-input {
+  height: 24px;
+  padding: 1px 5px;
+  font-size: 11px;
+  border-radius: 5px;
+  -moz-appearance: textfield;
+}
+.castep-plot-toolbar input[type="number"]::-webkit-outer-spin-button,
+.castep-plot-toolbar input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.castep-plot-toolbar .btn-sm,
+.castep-top-cmdbar .btn-sm {
+  height: 24px;
+  padding: 1px 7px !important;
+  font-size: 10.8px !important;
+  border-radius: 5px;
+}
+.castep-plot-toolbar .castep-preset-chip {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10.2px;
+  border-radius: 5px;
+}
+.castep-adv-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 1px 8px;
+  font-size: 10.8px;
+  font-weight: 700;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.castep-adv-toggle-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+.castep-adv-toggle-btn.open {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+.castep-adv-drawer {
+  margin-top: 5px;
+  padding: 6px 8px;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.castep-dock-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #0f172a;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.castep-tr-mode-pills {
+  gap: 3px;
+}
+.castep-tr-mode-pill {
+  padding: 1px 6px;
+  font-size: 10.3px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.castep-tr-cd-pill {
+  padding: 1px 6px;
+  font-size: 10px;
+}
+.castep-elec-summary-strip {
+  margin-bottom: 6px;
+}
+
 .castep-tr-defect-row-click.is-active {
   background: #fff7ed !important;
   font-weight: 700;

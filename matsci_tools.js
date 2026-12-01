@@ -18672,6 +18672,19 @@ function toggleCastepTransportTheoryBox() {
 }
 window.toggleCastepTransportTheoryBox = toggleCastepTransportTheoryBox;
 
+function toggleCastepTrAdvancedPanel() {
+  const drawer = document.getElementById("castep-tr-adv-drawer");
+  const btn = document.getElementById("castep-tr-adv-btn");
+  if (!drawer) return;
+  const isOpen = drawer.style.display !== "none";
+  drawer.style.display = isOpen ? "none" : "flex";
+  if (btn) {
+    btn.classList.toggle("open", !isOpen);
+    btn.innerHTML = !isOpen ? "⚙️ Phonon &amp; Drude ▴" : "⚙️ Phonon &amp; Drude ▾";
+  }
+}
+window.toggleCastepTrAdvancedPanel = toggleCastepTrAdvancedPanel;
+
 // Synthesize & load the Janus MoSSe monolayer benchmark (Bao et al., Phys. Rev. Applied 26, 054068, 2026)
 function loadJanusMoSSeBenchmarkJob() {
   const a = 3.25; // Å (Section III.A, p. 4)
