@@ -31309,6 +31309,8 @@ window.renderStructureAuditHistory = renderStructureAuditHistory;
 
 let NEWS_STATE = {
   currentCategory: "all",
+  exploreCategory: "all",
+  exploreYear: "all",
   searchQuery: "",
   statusFilter: "all",
   sortBy: "newest",
@@ -31326,6 +31328,21 @@ let NEWS_STATE = {
   editorAffiliationsData: [],
   returnToEditorAfterSi: false
 };
+
+// Preserve all existing Lam's Blog categories verbatim (V189)
+const BLOG_CANONICAL_CATEGORIES = [
+  "News",
+  "Science & Tech News",
+  "Breaking News",
+  "Research Highlight",
+  "Lab Highlight",
+  "Feature & Perspective",
+  "Research Article",
+  "Communication",
+  "Computational",
+  "Announcement",
+  "Methodology"
+];
 
 // --- V186: Lam's Blog Settings, Admin-Cut Regular Issues, Special Issues & Contiguous Auto-Numbering Engine ---
 const DEFAULT_NEWS_SETTINGS = {
@@ -31694,38 +31711,24 @@ function getArticleMonth(article) {
   return new Date().getMonth() + 1;
 }
 
-// Contiguous Volume Map: Active years >= founding_year are numbered 1, 2, 3... with ZERO gaps!
-// Deleting all stories/issues in a year automatically shifts subsequent Volumes down (e.g. Vol 3 -> Vol 2).
+// Annual Volume Map (V189 npj-style — No Issues):
+// Founding year (default 2026) -> Volume 1, 2027 -> Volume 2, 2028 -> Volume 3, etc.
 function computeActiveVolumeMap(articles = null, regularIssues = null, specialIssues = null, settings = null) {
   const cfg = settings || loadNewsSettings();
   const baseYear = parseInt(cfg.founding_year, 10) || 2026;
   const arts = Array.isArray(articles) ? articles : (STATE.newsArticles || []);
-  const riList = Array.isArray(regularIssues) ? regularIssues : loadNewsRegularIssues();
-  const siList = Array.isArray(specialIssues) ? specialIssues : loadNewsSpecialIssues();
-  const siById = new Map(siList.map(si => [String(si.id), si]));
-  const riById = new Map(riList.map(ri => [String(ri.id), ri]));
 
   const yearSet = new Set();
   arts.forEach(a => {
     if (!a || !a.id) return;
-    const si = a.special_issue_id ? siById.get(String(a.special_issue_id)) : null;
-    const ri = (!si && a.regular_issue_id) ? riById.get(String(a.regular_issue_id)) : null;
-    const y = si && si.year ? parseInt(si.year, 10) : (ri && ri.year ? parseInt(ri.year, 10) : getArticleYear(a));
-    if (y >= baseYear) yearSet.add(y);
-  });
-  siList.forEach(si => {
-    const y = parseInt(si.year, 10);
-    if (y >= baseYear) yearSet.add(y);
-  });
-  riList.forEach(ri => {
-    const y = parseInt(ri.year, 10);
+    const y = getArticleYear(a);
     if (y >= baseYear) yearSet.add(y);
   });
 
   const sortedYears = Array.from(yearSet).sort((a, b) => a - b);
   const map = new Map();
-  sortedYears.forEach((y, idx) => {
-    const num = idx + 1;
+  sortedYears.forEach((y) => {
+    const num = Math.max(1, (y - baseYear) + 1);
     map.set(y, {
       year: y,
       volumeNum: num,
@@ -31752,14 +31755,12 @@ function computeVolumeForYear(year, settings = null, activeVolMap = null) {
   }
   const map = activeVolMap || computeActiveVolumeMap(null, null, null, cfg);
   if (map.has(y)) return map.get(y);
-  // If previewing a brand-new year not yet in activeVolMap, compute its contiguous slot
-  const mergedYears = Array.from(new Set([...map.keys(), y])).sort((a, b) => a - b);
-  const num = mergedYears.indexOf(y) + 1;
+  const num = Math.max(1, (y - baseYear) + 1);
   return {
     year: y,
-    volumeNum: Math.max(1, num),
-    volumeLabel: `Volume ${Math.max(1, num)} (${y})`,
-    volumeShort: `Vol. ${Math.max(1, num)}`,
+    volumeNum: num,
+    volumeLabel: `Volume ${num} (${y})`,
+    volumeShort: `Vol. ${num}`,
     isArchive: false
   };
 }
@@ -31789,118 +31790,16 @@ function getArticleChronoTieBreak(a) {
 
 function buildNewsPublicationIndex(allArticles = null, specialIssues = null, settings = null, regularIssues = null) {
   const articles = Array.isArray(allArticles) ? allArticles : (STATE.newsArticles || []);
-  const siList = Array.isArray(specialIssues) ? specialIssues : loadNewsSpecialIssues();
-  const riList = Array.isArray(regularIssues) ? regularIssues : loadNewsRegularIssues();
   const cfg = settings || loadNewsSettings();
-  const siById = new Map(siList.map(si => [String(si.id), si]));
-  const riById = new Map(riList.map(ri => [String(ri.id), ri]));
-  const activeVolMap = computeActiveVolumeMap(articles, riList, siList, cfg);
+  const blogName = (cfg.magazine_name || DEFAULT_NEWS_SETTINGS.magazine_name || "Lam's Blog").trim();
+  const activeVolMap = computeActiveVolumeMap(articles, null, null, cfg);
 
-  // Cache contiguous numbered regular issues per year
-  const regByYearCache = new Map();
-  const getYearRegs = (yr) => {
-    if (!regByYearCache.has(yr)) {
-      regByYearCache.set(yr, getRegularIssuesForYear(yr, riList));
-    }
-    return regByYearCache.get(yr);
-  };
-
-  // Pass 1: Resolve Contiguous Volume & Regular/Special Issue for every article
-  const prelim = new Map();
-  const issueBuckets = new Map();
-
-  articles.forEach(a => {
-    if (!a || !a.id) return;
-    const isManual = a.manual_numbering === true;
-    const rawYear = getArticleYear(a);
-    const month = getArticleMonth(a);
-    const si = a.special_issue_id ? siById.get(String(a.special_issue_id)) : null;
-    const savedRi = (!si && a.regular_issue_id) ? riById.get(String(a.regular_issue_id)) : null;
-
-    // Effective year follows assigned Special Issue or assigned Regular Issue, else Published Date year
-    const effectiveYear = si && si.year
-      ? (parseInt(si.year, 10) || rawYear)
-      : (savedRi && savedRi.year ? (parseInt(savedRi.year, 10) || rawYear) : rawYear);
-
-    const volInfo = computeVolumeForYear(effectiveYear, cfg, activeVolMap);
-    const volumeLabel = (isManual && a.volume && String(a.volume).trim()) ? String(a.volume).trim() : volInfo.volumeLabel;
-    const volNumMatch = volumeLabel.match(/Volume\s+(\d+)/i);
-    const volumeNum = volNumMatch ? parseInt(volNumMatch[1], 10) : volInfo.volumeNum;
-    const volumeShort = volumeNum > 0 ? `Vol. ${volumeNum}` : volInfo.volumeShort;
-
-    let issueInfo;
-    if (si) {
-      const code = (si.code || "SI-01").trim();
-      issueInfo = {
-        isSpecialIssue: true,
-        specialIssue: si,
-        regularIssue: null,
-        issueNum: 0,
-        issueKey: `SI:${si.id}`,
-        issueCode: code,
-        issueShort: `${code}: ${si.title}`,
-        issueLabel: `Special Issue ${code}`,
-        issueFullTitle: `Special Issue ${code}: ${si.title}`,
-        sortOrder: 1000
-      };
-    } else if (isManual && a.issue_custom && String(a.issue_custom).trim()) {
-      const customLbl = String(a.issue_custom).trim();
-      issueInfo = {
-        isSpecialIssue: false,
-        specialIssue: null,
-        regularIssue: null,
-        issueNum: 1,
-        issueKey: `CUSTOM:${effectiveYear}:${customLbl.toLowerCase()}`,
-        issueCode: customLbl,
-        issueShort: customLbl,
-        issueLabel: customLbl,
-        issueFullTitle: `${customLbl} (${effectiveYear})`,
-        sortOrder: 500
-      };
-    } else {
-      // Admin-cut sequential Regular Issues: defaults to Issue 1 (first issue in this Volume)!
-      const yearRegs = getYearRegs(effectiveYear);
-      const matchedReg = savedRi
-        ? (yearRegs.find(r => String(r.id) === String(savedRi.id)) || yearRegs[0])
-        : yearRegs[0];
-      const num = matchedReg.issueNum || 1;
-      const customTheme = (matchedReg.title || "").trim();
-      issueInfo = {
-        isSpecialIssue: false,
-        specialIssue: null,
-        regularIssue: matchedReg,
-        issueNum: num,
-        issueKey: `REG:${matchedReg.id}`,
-        issueCode: `Iss. ${num}`,
-        issueShort: customTheme ? `Issue ${num} — ${customTheme}` : `Issue ${num}`,
-        issueLabel: customTheme ? `Issue ${num} (${customTheme})` : `Issue ${num} (${effectiveYear})`,
-        issueFullTitle: customTheme ? `Issue ${num}: ${customTheme}` : `Issue ${num} (${effectiveYear})`,
-        sortOrder: num
-      };
-    }
-
-    const bucketKey = `${volumeLabel}||${issueInfo.issueKey}`;
-    if (!issueBuckets.has(bucketKey)) issueBuckets.set(bucketKey, []);
-    issueBuckets.get(bucketKey).push(a);
-
-    prelim.set(String(a.id), {
-      article: a,
-      year: effectiveYear,
-      month,
-      volumeNum,
-      volumeLabel,
-      volumeShort,
-      isArchive: volInfo.isArchive && !(isManual && a.volume),
-      ...issueInfo,
-      bucketKey,
-      isManualOverride: isManual
-    });
-  });
-
-  // Pass 2: Assign contiguous chronological Paper/Story Number (01, 02, 03...) within each (Volume, Issue) bucket
-  const finalIndex = new Map();
-  issueBuckets.forEach((bucketArts) => {
-    const sorted = [...bucketArts].sort((a, b) => {
+  // V189 (npj Computational Materials style — No Issues):
+  // Sort ALL posts chronologically across ALL years (oldest -> newest) so Blog Number (x)
+  // increments continuously across years (1, 2, ..., 13, 14...) without resetting to 1 in a new year!
+  const validSorted = articles
+    .filter(a => a && a.id)
+    .sort((a, b) => {
       const da = new Date(a.published_date || a.received_date || "2026-01-01").getTime();
       const db = new Date(b.published_date || b.received_date || "2026-01-01").getTime();
       if (da !== db) return da - db;
@@ -31910,43 +31809,72 @@ function buildNewsPublicationIndex(allArticles = null, specialIssues = null, set
       return String(a.id).localeCompare(String(b.id));
     });
 
-    sorted.forEach((a, idx) => {
-      const p = prelim.get(String(a.id));
-      const autoNum = idx + 1;
-      const manualNum = (p.isManualOverride && a.article_number && String(a.article_number).trim())
-        ? String(a.article_number).trim()
-        : null;
-      const paperNumStr = manualNum || String(autoNum);
-      const paperNumPadded = /^\d+$/.test(paperNumStr) ? paperNumStr.padStart(2, "0") : paperNumStr;
+  const finalIndex = new Map();
+  validSorted.forEach((a, idx) => {
+    const isManual = a.manual_numbering === true;
+    const effectiveYear = getArticleYear(a);
+    const month = getArticleMonth(a);
+    const volInfo = computeVolumeForYear(effectiveYear, cfg, activeVolMap);
+    const volumeLabel = (isManual && a.volume && String(a.volume).trim()) ? String(a.volume).trim() : volInfo.volumeLabel;
+    const volNumMatch = volumeLabel.match(/Volume\s+(\d+)/i);
+    const volumeNum = volNumMatch ? parseInt(volNumMatch[1], 10) : volInfo.volumeNum;
+    const volumeShort = volumeNum > 0 ? `Vol. ${volumeNum}` : volInfo.volumeShort;
 
-      const editionBadge = `${p.volumeShort} · ${p.issueCode} · No. ${paperNumPadded}`;
-      const shortIssueBadge = `${p.issueCode} · No. ${paperNumPadded}`;
+    const autoNum = idx + 1;
+    const manualNum = (isManual && a.article_number && String(a.article_number).trim())
+      ? String(a.article_number).trim()
+      : null;
+    const blogNumStr = manualNum || String(autoNum);
+    const paperNumPadded = /^\d+$/.test(blogNumStr) ? blogNumStr.padStart(2, "0") : blogNumStr;
 
-      const citationLine = p.isSpecialIssue
-        ? `${p.volumeLabel}, Special Issue ${p.issueCode} (${p.specialIssue.title}), No. ${paperNumPadded}`
-        : `${p.volumeLabel}, ${p.issueShort}, No. ${paperNumPadded}`;
+    // Exact citation note format: "Lam's Blog n, Blog number: x (YYYY)"
+    const blogCitationLine = volumeNum > 0
+      ? `${blogName} ${volumeNum}, Blog number: ${blogNumStr} (${effectiveYear})`
+      : `${blogName} Archive, Blog number: ${blogNumStr} (${effectiveYear})`;
 
-      const slugIss = p.isSpecialIssue
-        ? String(p.issueCode || "si").toLowerCase().replace(/[^a-z0-9]+/g, "")
-        : `i${String(p.issueNum || 1).padStart(2, "0")}`;
-      const volSlug = p.volumeNum > 0 ? `v${p.volumeNum}` : `arc`;
-      const autoDoi = `10.skku.matsci/lam.${p.year}.${volSlug}.${slugIss}.${paperNumPadded}`;
-      const cleanDoi = (!isLegacyAutoDoi(a.doi)) ? String(a.doi).trim() : autoDoi;
-      const stats = estimateArticleWordStats(a);
+    const editionBadge = volumeNum > 0
+      ? `${blogName} ${volumeNum} · Blog number: ${blogNumStr}`
+      : `${blogName} · Blog number: ${blogNumStr}`;
+    const shortIssueBadge = `No. ${blogNumStr}`;
 
-      finalIndex.set(String(a.id), {
-        ...p,
-        paperNum: autoNum,
-        paperNumDisplay: paperNumStr,
-        paperNumPadded,
-        editionBadge,
-        shortIssueBadge,
-        citationLine,
-        autoDoi,
-        cleanDoi,
-        words: stats.words,
-        readMin: stats.readMin
-      });
+    const volSlug = volumeNum > 0 ? `v${volumeNum}` : `arc`;
+    const autoDoi = `10.skku.matsci/lam.${effectiveYear}.${volSlug}.${blogNumStr}`;
+    const cleanDoi = (!isLegacyAutoDoi(a.doi)) ? String(a.doi).trim() : autoDoi;
+    const stats = estimateArticleWordStats(a);
+
+    finalIndex.set(String(a.id), {
+      article: a,
+      year: effectiveYear,
+      month,
+      blogName,
+      volumeNum,
+      volumeLabel,
+      volumeShort,
+      isArchive: volInfo.isArchive && !(isManual && a.volume),
+      isSpecialIssue: false,
+      specialIssue: null,
+      regularIssue: null,
+      issueNum: 0,
+      issueKey: `YEAR:${effectiveYear}`,
+      issueCode: `Vol. ${volumeNum || effectiveYear}`,
+      issueShort: "",
+      issueLabel: volumeLabel,
+      issueFullTitle: volumeLabel,
+      sortOrder: effectiveYear,
+      isManualOverride: isManual,
+      paperNum: autoNum,
+      blogNum: autoNum,
+      blogNumDisplay: blogNumStr,
+      paperNumDisplay: blogNumStr,
+      paperNumPadded,
+      blogCitationLine,
+      editionBadge,
+      shortIssueBadge,
+      citationLine: blogCitationLine,
+      autoDoi,
+      cleanDoi,
+      words: stats.words,
+      readMin: stats.readMin
     });
   });
 
@@ -32091,8 +32019,39 @@ function cutNewRegularIssueForYear(year, title = "", subtitle = "", silentToast 
   return { newIssue: createdEntry || newIssue, issueNumber };
 }
 
+function selectNewsYear(yearVal) {
+  NEWS_STATE.exploreYear = yearVal ? String(yearVal) : "all";
+  NEWS_STATE.archivePage = 1;
+  renderNewsTab();
+  const archiveEl = document.getElementById("mag-archive-section");
+  if (archiveEl) {
+    setTimeout(() => archiveEl.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+}
+
+function handleExploreCategoryChange(catVal) {
+  NEWS_STATE.exploreCategory = catVal || "all";
+  NEWS_STATE.archivePage = 1;
+  renderNewsTab();
+}
+
+function handleExploreYearChange(yearVal) {
+  NEWS_STATE.exploreYear = yearVal || "all";
+  NEWS_STATE.archivePage = 1;
+  renderNewsTab();
+}
+
+function resetExploreFilters() {
+  NEWS_STATE.exploreCategory = "all";
+  NEWS_STATE.exploreYear = "all";
+  NEWS_STATE.archivePage = 1;
+  renderNewsTab();
+}
+
 function selectNewsVolume(volumeName) {
+  const m = String(volumeName || "").match(/\((\d{4})\)/);
   NEWS_STATE.activeVolume = volumeName;
+  NEWS_STATE.exploreYear = m ? m[1] : "all";
   NEWS_STATE.activeIssueKey = "all";
   NEWS_STATE.activeSpecialIssueFilter = null;
   NEWS_STATE.archivePage = 1;
@@ -32588,14 +32547,14 @@ function renderNewsTab() {
   const editionPillEl = document.getElementById("news-masthead-edition-pill");
   if (editionPillEl) {
     if (latestMeta) {
-      editionPillEl.textContent = `${latestMeta.volumeShort} · ${latestMeta.issueLabel}`;
+      editionPillEl.textContent = latestMeta.volumeLabel;
     } else {
       const vNow = computeVolumeForYear(settings.founding_year || 2026, settings, activeVolMap);
-      editionPillEl.textContent = `${vNow.volumeShort} · Issue 1 (${vNow.year})`;
+      editionPillEl.textContent = vNow.volumeLabel;
     }
   }
 
-  // Update Live Auto-Scrolling Right-to-Left News Ticker Bar right under Masthead (V186)
+  // Update Live Auto-Scrolling Right-to-Left News Ticker Bar right under Masthead (V186/V189)
   const tickerEl = document.getElementById("news-latest-ticker");
   if (tickerEl) {
     const topTicker = sortedByDateAll.slice(0, 8);
@@ -32628,9 +32587,8 @@ function renderNewsTab() {
   const statsEl = document.getElementById("news-masthead-stats");
   if (statsEl) {
     statsEl.innerHTML = `
-      <span class="mag-stat-chip"><strong>${visiblePool.length}</strong> ${visiblePool.length === 1 ? "Story" : "Stories"}</span>
+      <span class="mag-stat-chip"><strong>${visiblePool.length}</strong> ${visiblePool.length === 1 ? "Post" : "Posts"}</span>
       <span class="mag-stat-chip"><strong>${Object.keys(allVolGroups).length}</strong> ${Object.keys(allVolGroups).length === 1 ? "Volume" : "Volumes"}</span>
-      ${specialIssues.length > 0 ? `<span class="mag-stat-chip"><strong>${specialIssues.length}</strong> Special ${specialIssues.length === 1 ? "Issue" : "Issues"}</span>` : ""}
       ${isAdmin && draftCount > 0 ? `<span class="mag-stat-chip" style="border-color:#fca5a5; color:#991b1b;"><strong>${draftCount}</strong> ${draftCount === 1 ? "Draft" : "Drafts"}</span>` : ""}
     `;
   }
@@ -32667,7 +32625,7 @@ function renderNewsTab() {
       const m = pubIndex.get(String(a.id));
       const haystack = [
         a.title, a.subtitle, a.abstract, a.authors, a.keywords, a.source_name, a.category,
-        m?.volumeLabel, m?.issueFullTitle, m?.editionBadge, m?.cleanDoi, a.content_html
+        m?.volumeLabel, m?.blogCitationLine, m?.editionBadge, m?.cleanDoi, String(m?.year || ""), a.content_html
       ].join(" ").toLowerCase();
       return haystack.includes(q);
     });
@@ -32682,8 +32640,6 @@ function renderNewsTab() {
       const ma = pubIndex.get(String(a.id));
       const mb = pubIndex.get(String(b.id));
       if (ma && mb) {
-        if (mb.year !== ma.year) return mb.year - ma.year;
-        if (mb.sortOrder !== ma.sortOrder) return mb.sortOrder - ma.sortOrder;
         return ma.paperNum - mb.paperNum;
       }
     }
@@ -32693,26 +32649,10 @@ function renderNewsTab() {
     return getArticleChronoTieBreak(b) - getArticleChronoTieBreak(a);
   });
 
-  // Active Special Issue filter banner
+  // Hide legacy Special Issue filter banner (no Issues in V189)
   if (activeFilterBar) {
-    const activeSiObj = NEWS_STATE.activeSpecialIssueFilter
-      ? specialIssues.find(s => String(s.id) === String(NEWS_STATE.activeSpecialIssueFilter))
-      : null;
-    if (activeSiObj) {
-      activeFilterBar.style.display = "flex";
-      activeFilterBar.innerHTML = `
-        <div>
-          <strong>★ Special Issue Filter Active:</strong> ${escapeHtml(activeSiObj.code)} — ${escapeHtml(activeSiObj.title)} (${escapeHtml(computeVolumeForYear(activeSiObj.year, settings, activeVolMap).volumeLabel)})
-        </div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <button type="button" class="btn btn-outline btn-xs" onclick="copySpecialIssueShareLink('${escapeHtml(activeSiObj.id)}')">🔗 Share Issue</button>
-          <button type="button" class="btn btn-outline btn-xs" onclick="clearNewsSpecialIssueFilter()">✕ Clear Filter</button>
-        </div>
-      `;
-    } else {
-      activeFilterBar.style.display = "none";
-      activeFilterBar.innerHTML = "";
-    }
+    activeFilterBar.style.display = "none";
+    activeFilterBar.innerHTML = "";
   }
 
   // Admin Editorial Desk Mode
@@ -32761,7 +32701,7 @@ function renderNewsTab() {
         <div class="mag-brief-body">
           <div class="mag-brief-meta">
             <span class="news-category-badge ${bCls}" style="font-size:9.5px; padding:2px 6px;">${escapeHtml(art.category || "News")}</span>
-            ${m ? `<span class="mag-edition-badge ${m.isSpecialIssue ? "is-special" : ""}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(m.shortIssueBadge)}</span>` : ""}
+            ${m ? `<span class="mag-edition-badge" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(m.shortIssueBadge)}</span>` : ""}
             ${isDr ? `<span class="news-card-status-badge status-badge-draft">Draft</span>` : ""}
           </div>
           <h4 class="mag-brief-title">${renderScientificTitleHtml(art.title)}</h4>
@@ -32774,224 +32714,120 @@ function renderNewsTab() {
     `;
   }).join("") : `
     <div style="padding:28px 12px; text-align:center; color:#8c786a; font-size:13px;">
-      More stories will appear here as new articles are published.
+      More posts will appear here as new articles are published.
     </div>
   `;
 
-  // 2. SPECIAL ISSUES SHOWCASE SHELF
-  let specialIssuesHtml = "";
-  if (specialIssues.length > 0) {
-    const cardsHtml = specialIssues.map(si => {
-      const siCount = visiblePool.filter(a => String(a.special_issue_id || "") === String(si.id)).length;
-      const volInfo = computeVolumeForYear(si.year || 2026, settings, activeVolMap);
-      const statusCls = String(si.status || "Open").toLowerCase() === "featured" ? "status-featured" : (String(si.status || "Open").toLowerCase() === "open" ? "status-open" : "");
-      return `
-        <div class="mag-si-card" style="--si-accent:${escapeHtml(si.accent_color || "#8b3a1a")};">
-          <div class="mag-si-card-top">
-            <span class="mag-si-code-badge">★ ${escapeHtml(si.code || "SI")}</span>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <span style="font-size:11px; font-weight:700; color:#6b5849;">${escapeHtml(volInfo.volumeLabel)}</span>
-              <span class="mag-si-status-pill ${statusCls}">${escapeHtml(si.status || "Open")}</span>
-            </div>
-          </div>
-          <h4 class="mag-si-card-title" onclick="selectNewsSpecialIssue('${escapeHtml(si.id)}')">${escapeHtml(si.title)}</h4>
-          ${si.subtitle ? `<p class="mag-si-card-desc">${escapeHtml(si.subtitle)}</p>` : ""}
-          <div class="mag-si-card-meta">
-            <span>${si.guest_editor ? `👤 ${escapeHtml(si.guest_editor)} · ` : ""}<strong>${siCount}</strong> ${siCount === 1 ? "story" : "stories"}</span>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <button type="button" class="news-read-more-btn" style="font-size:12px;" onclick="selectNewsSpecialIssue('${escapeHtml(si.id)}')">Browse →</button>
-              ${isAdmin ? `<button type="button" class="news-action-icon-btn" style="padding:2px 6px; font-size:11px;" onclick="openSpecialIssuesModal(false, '${escapeHtml(si.id)}', 'issues')" title="Edit Special Issue">✏️</button>` : ""}
-            </div>
-          </div>
-        </div>
-      `;
-    }).join("");
+  // 2. EXPLORE CONTENT (npj Computational Materials style — Category & Year filters, NO Issues, 10/page pagination)
+  const selectedExploreCat = NEWS_STATE.exploreCategory || "all";
+  const selectedExploreYear = NEWS_STATE.exploreYear || "all";
 
-    specialIssuesHtml = `
-      <section class="mag-special-issues-section" aria-label="Special Issues">
-        <div class="news-section-header" style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:10px;">
-          <div>
-            <div class="news-section-title-wrap">
-              <h3 class="news-section-heading">✨ Special Issues &amp; Focus Collections</h3>
-              <span class="news-section-badge-volumes">${specialIssues.length} ${specialIssues.length === 1 ? "Collection" : "Collections"}</span>
-            </div>
-            <p class="news-section-sub">Curated thematic editions independent from regular sequential issues.</p>
-          </div>
-          ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" onclick="openSpecialIssuesModal(false, null, 'issues')">+ Manage Special Issues</button>` : ""}
-        </div>
-        <div class="mag-si-shelf-grid">${cardsHtml}</div>
-      </section>
-    `;
-  } else if (isAdmin) {
-    specialIssuesHtml = `
-      <div class="mag-si-admin-callout">
-        <div>
-          <div style="font-weight:800; font-size:13.5px; color:#2b1f17;">📑 Cut Regular Issues anytime or launch a Special Issue</div>
-          <div style="font-size:12px; color:#786354; margin-top:2px;">Initial stories automatically belong to Issue 1. Cut Issue 2, 3… whenever you want, or create Special Issues (SI-01…) — deleted regular issues auto-shift contiguously.</div>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="openSpecialIssuesModal(false, null, 'regular')">📑 Manage Regular Issues</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="openSpecialIssuesModal(false, null, 'issues')">✨ + Special Issue</button>
-        </div>
-      </div>
-    `;
-  }
+  // Collect all preserved blog categories (canonical + any custom categories present on articles)
+  const categorySet = new Set(BLOG_CANONICAL_CATEGORIES);
+  visiblePool.forEach(a => {
+    const c = String(a.category || "").trim();
+    if (c) categorySet.add(c);
+  });
+  const allCategoriesOrdered = Array.from(categorySet);
 
-  // 3. MAGAZINE VOLUMES, REGULAR ISSUES & SPECIAL ISSUES ARCHIVE
-  const volumeGroups = groupArticlesByVolume(filtered, pubIndex);
-  const volumeNames = Object.keys(volumeGroups);
+  // Faceted counts for Category dropdown (constrained by selected Year)
+  const poolForCategoryCounts = selectedExploreYear === "all"
+    ? filtered
+    : filtered.filter(a => String(pubIndex.get(String(a.id))?.year || getArticleYear(a)) === String(selectedExploreYear));
+  const categoryCountsMap = new Map();
+  allCategoriesOrdered.forEach(cat => categoryCountsMap.set(cat, 0));
+  poolForCategoryCounts.forEach(a => {
+    const c = String(a.category || "News").trim() || "News";
+    categoryCountsMap.set(c, (categoryCountsMap.get(c) || 0) + 1);
+  });
 
-  if (!NEWS_STATE.activeVolume || !volumeGroups[NEWS_STATE.activeVolume]) {
-    NEWS_STATE.activeVolume = volumeNames[0] || null;
-    NEWS_STATE.activeIssueKey = "all";
-  }
-  const activeVol = NEWS_STATE.activeVolume || volumeNames[0] || computeVolumeForYear(settings.founding_year, settings, activeVolMap).volumeLabel;
-  const activeVolArticles = volumeGroups[activeVol] || [];
+  // Order populated categories first (preserving canonical order), then remaining canonical categories
+  const populatedCats = allCategoriesOrdered.filter(c => (categoryCountsMap.get(c) || 0) > 0);
+  const emptyCats = allCategoriesOrdered.filter(c => (categoryCountsMap.get(c) || 0) === 0);
+  const orderedCategoryOptions = [...populatedCats, ...emptyCats];
 
-  // Build Issue sub-buckets inside Active Volume
-  const issueMap = new Map();
-  activeVolArticles.forEach(a => {
-    const m = pubIndex.get(String(a.id));
-    if (!m) return;
-    if (!issueMap.has(m.issueKey)) {
-      issueMap.set(m.issueKey, {
-        key: m.issueKey,
-        label: m.isSpecialIssue ? `★ ${m.issueCode}: ${m.specialIssue.title}` : m.issueShort,
-        fullTitle: m.issueFullTitle,
-        isSpecialIssue: m.isSpecialIssue,
-        specialIssue: m.specialIssue,
-        regularIssue: m.regularIssue,
-        sortOrder: m.sortOrder,
-        articles: []
-      });
+  const categoryOptionsHtml = `
+    <option value="all" ${selectedExploreCat === "all" ? "selected" : ""}>All (${poolForCategoryCounts.length})</option>
+    ${orderedCategoryOptions.map(cat => {
+      const cnt = categoryCountsMap.get(cat) || 0;
+      return `<option value="${escapeHtml(cat)}" ${selectedExploreCat === cat ? "selected" : ""}>${escapeHtml(cat)} (${cnt})</option>`;
+    }).join("")}
+  `;
+
+  // Faceted counts for Year dropdown (constrained by selected Category)
+  const poolForYearCounts = selectedExploreCat === "all"
+    ? filtered
+    : filtered.filter(a => String(a.category || "").trim() === selectedExploreCat);
+  const yearCountsMap = new Map();
+  filtered.forEach(a => {
+    const yr = String(pubIndex.get(String(a.id))?.year || getArticleYear(a));
+    if (!yearCountsMap.has(yr)) yearCountsMap.set(yr, 0);
+  });
+  poolForYearCounts.forEach(a => {
+    const yr = String(pubIndex.get(String(a.id))?.year || getArticleYear(a));
+    yearCountsMap.set(yr, (yearCountsMap.get(yr) || 0) + 1);
+  });
+  const sortedYearsDesc = Array.from(yearCountsMap.keys()).sort((a, b) => Number(b) - Number(a));
+
+  const yearOptionsHtml = `
+    <option value="all" ${selectedExploreYear === "all" ? "selected" : ""}>All (${poolForYearCounts.length})</option>
+    ${sortedYearsDesc.map(yr => {
+      const cnt = yearCountsMap.get(yr) || 0;
+      return `<option value="${escapeHtml(yr)}" ${String(selectedExploreYear) === String(yr) ? "selected" : ""}>${escapeHtml(yr)} (${cnt})</option>`;
+    }).join("")}
+  `;
+
+  // Apply Explore content Category & Year filters
+  const exploreArticles = filtered.filter(a => {
+    if (selectedExploreCat !== "all" && String(a.category || "").trim() !== selectedExploreCat) return false;
+    if (selectedExploreYear !== "all") {
+      const yr = String(pubIndex.get(String(a.id))?.year || getArticleYear(a));
+      if (yr !== String(selectedExploreYear)) return false;
     }
-    issueMap.get(m.issueKey).articles.push(a);
+    return true;
   });
 
-  // Also show empty Admin-created Regular Issues and Special Issues belonging to this Volume when Admin is viewing
-  const activeVolYearMatch = activeVol.match(/\((\d{4})\)/);
-  const activeVolYear = activeVolYearMatch ? parseInt(activeVolYearMatch[1], 10) : null;
-  if (isAdmin && activeVolYear) {
-    getRegularIssuesForYear(activeVolYear, regularIssues).forEach(ri => {
-      if (ri._virtual) return;
-      const k = `REG:${ri.id}`;
-      if (!issueMap.has(k)) {
-        const customTheme = (ri.title || "").trim();
-        issueMap.set(k, {
-          key: k,
-          label: customTheme ? `Issue ${ri.issueNum} — ${customTheme}` : `Issue ${ri.issueNum}`,
-          fullTitle: customTheme ? `Issue ${ri.issueNum}: ${customTheme}` : `Issue ${ri.issueNum} (${activeVolYear})`,
-          isSpecialIssue: false,
-          specialIssue: null,
-          regularIssue: ri,
-          sortOrder: ri.issueNum,
-          articles: []
-        });
-      }
-    });
-    specialIssues.filter(si => parseInt(si.year, 10) === activeVolYear).forEach(si => {
-      const k = `SI:${si.id}`;
-      if (!issueMap.has(k)) {
-        issueMap.set(k, {
-          key: k,
-          label: `★ ${si.code}: ${si.title}`,
-          fullTitle: `Special Issue ${si.code}: ${si.title}`,
-          isSpecialIssue: true,
-          specialIssue: si,
-          regularIssue: null,
-          sortOrder: 1000,
-          articles: []
-        });
-      }
-    });
-  }
-
-  const issueBucketsList = Array.from(issueMap.values()).sort((a, b) => {
-    if (a.isSpecialIssue !== b.isSpecialIssue) return a.isSpecialIssue ? 1 : -1;
-    return a.sortOrder - b.sortOrder;
-  });
-
-  if (NEWS_STATE.activeIssueKey !== "all" && !issueMap.has(NEWS_STATE.activeIssueKey)) {
-    NEWS_STATE.activeIssueKey = "all";
-  }
-
-  const activeIssueObj = NEWS_STATE.activeIssueKey !== "all" ? issueMap.get(NEWS_STATE.activeIssueKey) : null;
-  const displayedVolArticles = activeIssueObj ? activeIssueObj.articles : activeVolArticles;
-
-  const volumeTabsHtml = volumeNames.map(vName => {
-    const isActive = vName === activeVol;
-    const count = volumeGroups[vName].length;
-    return `
-      <button type="button" class="btn-volume-tab ${isActive ? "active" : ""}" onclick="selectNewsVolume('${escapeHtml(vName)}')" role="tab" aria-selected="${isActive}">
-        <span class="btn-vol-icon">📖</span>
-        <span class="btn-vol-name">${escapeHtml(vName)}</span>
-        <span class="btn-vol-count">${count} ${count === 1 ? "Story" : "Stories"}</span>
-      </button>
-    `;
-  }).join("");
-
-  const issuePillsHtml = `
-    <button type="button" class="mag-issue-pill ${NEWS_STATE.activeIssueKey === "all" ? "active" : ""}" onclick="selectNewsIssue('all')">
-      All Issues <span class="mag-issue-pill-count">${activeVolArticles.length}</span>
-    </button>
-    ${issueBucketsList.map(ib => `
-      <button type="button" class="mag-issue-pill ${ib.isSpecialIssue ? "is-special" : ""} ${NEWS_STATE.activeIssueKey === ib.key ? "active" : ""}" onclick="selectNewsIssue('${escapeHtml(ib.key)}')">
-        ${escapeHtml(ib.label)} <span class="mag-issue-pill-count">${ib.articles.length}</span>
-      </button>
-    `).join("")}
-  `;
-
-  const activeIssueBannerHtml = activeIssueObj ? `
-    <div class="mag-active-issue-banner" style="${activeIssueObj.isSpecialIssue ? `border-left:4px solid ${escapeHtml(activeIssueObj.specialIssue?.accent_color || "#8b3a1a")};` : ""}">
-      <div>
-        <div style="font-weight:800; font-size:14px; color:#2b1f17;">${escapeHtml(activeVol)} — ${escapeHtml(activeIssueObj.fullTitle)}</div>
-        ${activeIssueObj.specialIssue?.subtitle ? `<div style="font-size:12px; color:#6b5849; margin-top:2px;">${escapeHtml(activeIssueObj.specialIssue.subtitle)}${activeIssueObj.specialIssue.guest_editor ? ` · Guest Editor: <strong>${escapeHtml(activeIssueObj.specialIssue.guest_editor)}</strong>` : ""}</div>` : ""}
-        ${activeIssueObj.regularIssue?.subtitle ? `<div style="font-size:12px; color:#6b5849; margin-top:2px;">${escapeHtml(activeIssueObj.regularIssue.subtitle)}</div>` : ""}
-      </div>
-      ${activeIssueObj.isSpecialIssue && activeIssueObj.specialIssue ? `
-        <button type="button" class="btn btn-outline btn-xs" onclick="copySpecialIssueShareLink('${escapeHtml(activeIssueObj.specialIssue.id)}')">🔗 Share Special Issue</button>
-      ` : ""}
-    </div>
-  ` : "";
-
-  // Paginate active Volume/Issue archive list (10 stories per page - V187)
+  // Paginate Explore content list (10 posts per page)
   const pageSize = NEWS_STATE.archivePageSize || 10;
-  const totalVolItems = displayedVolArticles.length;
-  const totalVolPages = Math.max(1, Math.ceil(totalVolItems / pageSize));
+  const totalExploreItems = exploreArticles.length;
+  const totalExplorePages = Math.max(1, Math.ceil(totalExploreItems / pageSize));
   if (!NEWS_STATE.archivePage || NEWS_STATE.archivePage < 1) NEWS_STATE.archivePage = 1;
-  if (NEWS_STATE.archivePage > totalVolPages) NEWS_STATE.archivePage = totalVolPages;
-  const curVolPage = NEWS_STATE.archivePage;
-  const pageStartIdx = (curVolPage - 1) * pageSize;
-  const pagedVolArticles = displayedVolArticles.slice(pageStartIdx, pageStartIdx + pageSize);
+  if (NEWS_STATE.archivePage > totalExplorePages) NEWS_STATE.archivePage = totalExplorePages;
+  const curExplorePage = NEWS_STATE.archivePage;
+  const pageStartIdx = (curExplorePage - 1) * pageSize;
+  const pagedExploreArticles = exploreArticles.slice(pageStartIdx, pageStartIdx + pageSize);
 
-  const volumeArticlesHtml = renderVolumeArticlesHtml(pagedVolArticles, isAdmin, pubIndex);
+  const exploreArticlesHtml = renderVolumeArticlesHtml(pagedExploreArticles, isAdmin, pubIndex);
 
-  let volumePaginationHtml = "";
-  if (totalVolPages > 1) {
+  let explorePaginationHtml = "";
+  if (totalExplorePages > 1) {
     const showFrom = pageStartIdx + 1;
-    const showTo = Math.min(totalVolItems, pageStartIdx + pageSize);
+    const showTo = Math.min(totalExploreItems, pageStartIdx + pageSize);
     const pageButtons = [];
-    for (let p = 1; p <= totalVolPages; p++) {
-      if (p === 1 || p === totalVolPages || Math.abs(p - curVolPage) <= 1) {
-        pageButtons.push(`<button type="button" class="mag-page-btn ${p === curVolPage ? "active" : ""}" onclick="setNewsArchivePage(${p})" aria-current="${p === curVolPage ? "page" : "false"}">${p}</button>`);
+    for (let p = 1; p <= totalExplorePages; p++) {
+      if (p === 1 || p === totalExplorePages || Math.abs(p - curExplorePage) <= 1) {
+        pageButtons.push(`<button type="button" class="mag-page-btn ${p === curExplorePage ? "active" : ""}" onclick="setNewsArchivePage(${p})" aria-current="${p === curExplorePage ? "page" : "false"}">${p}</button>`);
       } else if (pageButtons[pageButtons.length - 1] !== `<span class="mag-page-ellipsis">…</span>`) {
         pageButtons.push(`<span class="mag-page-ellipsis">…</span>`);
       }
     }
-    volumePaginationHtml = `
-      <nav class="mag-pagination-bar" aria-label="Volume Archive Pagination">
-        <span class="mag-pagination-info">Showing <strong>${showFrom}–${showTo}</strong> of <strong>${totalVolItems}</strong> stories (Page ${curVolPage} of ${totalVolPages})</span>
+    explorePaginationHtml = `
+      <nav class="mag-pagination-bar" aria-label="Explore Content Pagination">
+        <span class="mag-pagination-info">Showing <strong>${showFrom}–${showTo}</strong> of <strong>${totalExploreItems}</strong> posts (Page ${curExplorePage} of ${totalExplorePages})</span>
         <div class="mag-pagination-controls">
-          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curVolPage - 1})" ${curVolPage <= 1 ? "disabled" : ""}>← Prev</button>
+          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curExplorePage - 1})" ${curExplorePage <= 1 ? "disabled" : ""}>← Prev</button>
           ${pageButtons.join("")}
-          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curVolPage + 1})" ${curVolPage >= totalVolPages ? "disabled" : ""}>Next →</button>
+          <button type="button" class="mag-page-btn" onclick="setNewsArchivePage(${curExplorePage + 1})" ${curExplorePage >= totalExplorePages ? "disabled" : ""}>Next →</button>
         </div>
       </nav>
     `;
   }
 
+  const hasExploreFilter = selectedExploreCat !== "all" || selectedExploreYear !== "all";
+  const volumeCountAll = Object.keys(allVolGroups).length;
+
   container.innerHTML = `
-    <!-- Section 1: Magazine Front Page Hero -->
+    <!-- Section 1: Blog Front Page Hero -->
     <section class="mag-hero-section" aria-label="Featured Cover Story and Latest Stories">
       <div class="mag-hero-grid">
         <!-- Lead Cover Story -->
@@ -33001,7 +32837,7 @@ function renderNewsTab() {
             <div class="mag-lead-media-overlay"></div>
             <div class="mag-lead-badges-top">
               <span class="mag-cover-kicker">${featuredLead.is_featured ? "★ COVER STORY" : "🔥 FEATURED STORY"}</span>
-              ${leadMeta ? `<span class="mag-edition-badge ${leadMeta.isSpecialIssue ? "is-special" : ""}">${escapeHtml(leadMeta.editionBadge)}</span>` : ""}
+              ${leadMeta ? `<span class="mag-edition-badge">${escapeHtml(leadMeta.editionBadge)}</span>` : ""}
             </div>
           </div>
           <div class="mag-lead-body">
@@ -33013,6 +32849,7 @@ function renderNewsTab() {
                 ? `<a href="${escapeHtml(featuredLead.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill" onclick="event.stopPropagation()">📰 ${escapeHtml(featuredLead.source_name)} ↗</a>`
                 : `<span class="mag-source-pill">📰 ${escapeHtml(featuredLead.source_name)}</span>`) : ""}
             </div>
+            ${leadMeta ? `<div style="margin-bottom:6px;"><span class="mag-blog-citation-note mag-blog-citation-note--lead">${escapeHtml(leadMeta.blogCitationLine)}</span></div>` : ""}
             <h3 class="mag-lead-title" onclick="openNewsJournalModal('${escapeHtml(featuredLead.id)}')">
               ${renderScientificTitleHtml(featuredLead.title)}
             </h3>
@@ -33056,50 +32893,39 @@ function renderNewsTab() {
       </div>
     </section>
 
-    <!-- Section 2: Special Issues Showcase -->
-    ${specialIssuesHtml}
-
-    <!-- Section 3: Magazine Volumes, Issues & Archives -->
-    <section id="mag-archive-section" class="news-volumes-archive-section" aria-label="Magazine Volumes and Issue Archive">
-      <div class="news-section-header">
-        <div class="news-section-title-wrap">
-          <h3 class="news-section-heading">📚 Volumes, Issues &amp; Story Archive</h3>
-          <span class="news-section-badge-volumes">${volumeNames.length} ${volumeNames.length === 1 ? "Volume" : "Volumes"} · Contiguous Auto-Numbering</span>
-        </div>
-        <p class="news-section-sub">Volumes, Regular Issues (Issue 1, 2, 3…), and Story Numbers automatically stay contiguous without gaps, alongside independent Special Issues.</p>
+    <!-- Section 2: Explore content (npj-style Category & Year Directory, Continuous Numbering) -->
+    <section id="mag-archive-section" class="mag-explore-section" aria-label="Explore content">
+      <div class="mag-explore-header">
+        <h3 class="mag-explore-title">Explore content</h3>
+        <span class="mag-explore-summary-pill">${totalExploreItems} ${totalExploreItems === 1 ? "Post" : "Posts"} · ${volumeCountAll} ${volumeCountAll === 1 ? "Volume" : "Volumes"}</span>
       </div>
 
-      <!-- Horizontal Volume Tabs Bar -->
-      <div class="news-volume-tabs-bar" role="tablist">
-        ${volumeTabsHtml}
-      </div>
-
-      <!-- Active Volume Box with Issue Sub-Tabs & Full Directory -->
-      <div class="news-volume-box">
-        <div class="news-volume-box-header">
-          <div class="news-volume-box-title">
-            <span class="news-vol-box-volname">📖 ${escapeHtml(activeVol)}</span>
-            <span class="news-vol-box-countbadge">${activeVolArticles.length} ${activeVolArticles.length === 1 ? "Story" : "Stories"} · ${issueBucketsList.length} ${issueBucketsList.length === 1 ? "Issue" : "Issues"}</span>
-          </div>
-          ${isAdmin ? `
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              ${activeVolYear ? `<button type="button" class="btn btn-outline btn-xs" onclick="cutNewRegularIssueAndRefresh(${activeVolYear})">✂️ + Cut New Issue</button>` : ""}
-              <button type="button" class="btn btn-outline btn-xs" onclick="openSpecialIssuesModal(false, null, 'issues')">✨ + Special Issue</button>
+      <div class="mag-explore-shell">
+        <div class="mag-explore-filter-bar" role="region" aria-label="Filter content by category and year">
+          <div class="mag-explore-controls">
+            <div class="mag-explore-field">
+              <label class="mag-explore-label" for="news-explore-category">Category</label>
+              <select id="news-explore-category" class="mag-explore-select" onchange="handleExploreCategoryChange(this.value)">
+                ${categoryOptionsHtml}
+              </select>
             </div>
-          ` : ""}
+            <div class="mag-explore-field mag-explore-field--year">
+              <label class="mag-explore-label" for="news-explore-year">Year</label>
+              <select id="news-explore-year" class="mag-explore-select" onchange="handleExploreYearChange(this.value)">
+                ${yearOptionsHtml}
+              </select>
+            </div>
+          </div>
+          <div class="mag-explore-filter-status">
+            <span>${totalExploreItems} ${totalExploreItems === 1 ? "result" : "results"}</span>
+            ${hasExploreFilter ? `<button type="button" class="mag-explore-reset-btn" onclick="resetExploreFilters()">✕ Reset</button>` : ""}
+          </div>
         </div>
 
-        <!-- Issue Sub-Tabs inside Volume -->
-        <div class="mag-issue-pills-bar" role="tablist" aria-label="Issues in Volume">
-          ${issuePillsHtml}
+        <div class="news-volume-articles-container mag-explore-list">
+          ${exploreArticlesHtml}
         </div>
-
-        ${activeIssueBannerHtml}
-
-        <div class="news-volume-articles-container">
-          ${volumeArticlesHtml}
-        </div>
-        ${volumePaginationHtml}
+        ${explorePaginationHtml}
       </div>
     </section>
   `;
@@ -33107,7 +32933,7 @@ function renderNewsTab() {
 
 function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
   if (!articles || articles.length === 0) {
-    return `<div class="news-volume-empty">No stories published in this issue yet.</div>`;
+    return `<div class="news-volume-empty">No posts match the selected category and year.</div>`;
   }
   const idx = pubIndex || buildNewsPublicationIndex(loadNewsArticles());
 
@@ -33119,17 +32945,15 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
       ? `<span class="news-card-status-badge status-badge-draft">Draft</span>`
       : `<span class="news-card-status-badge status-badge-published">Published</span>`;
 
-    const editionPill = meta
-      ? `<span class="mag-edition-badge ${meta.isSpecialIssue ? "is-special" : ""}">${escapeHtml(meta.editionBadge)}</span>`
-      : `<span class="news-vol-number-pill">No. 01</span>`;
-
-    const cleanId = meta ? meta.cleanDoi : (article.doi || "");
+    const citationPill = meta
+      ? `<span class="mag-blog-citation-note">${escapeHtml(meta.blogCitationLine)}</span>`
+      : `<span class="mag-blog-citation-note">Lam's Blog 1, Blog number: 1</span>`;
 
     const adminActionsHtml = isAdmin ? `
       <div class="news-card-admin-actions" style="margin-left:auto;">
         <button type="button" class="news-action-icon-btn" onclick="toggleNewsArticleFeatured('${escapeHtml(article.id)}')" title="Pin/Unpin as Cover Story">${article.is_featured ? "★" : "☆"}</button>
-        <button type="button" class="news-action-icon-btn" onclick="openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit story">✏️ Edit</button>
-        <button type="button" class="news-action-icon-btn btn-delete-article" onclick="deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete story">🗑️ Delete</button>
+        <button type="button" class="news-action-icon-btn" onclick="openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit post">✏️ Edit</button>
+        <button type="button" class="news-action-icon-btn btn-delete-article" onclick="deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete post">🗑️ Delete</button>
       </div>
     ` : "";
 
@@ -33143,12 +32967,11 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
       <div class="news-volume-article-item" id="vol-art-${escapeHtml(article.id)}">
         <div class="news-vol-art-main">
           <div class="news-vol-art-top-row">
-            ${editionPill}
-            <span class="news-category-badge ${badgeClass}">${escapeHtml(article.category || "Science News")}</span>
+            <span class="news-category-badge ${badgeClass}">${escapeHtml(article.category || "News")}</span>
+            ${citationPill}
             ${article.is_featured ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; padding:1px 6px; border-radius:4px;">★ COVER</span>` : ""}
             ${isAdmin || isDraft ? statusBadge : ""}
             <span class="news-vol-art-date">📅 ${escapeHtml(article.published_date || article.received_date || "")}</span>
-            ${cleanId ? `<span class="news-vol-art-doi">ID: ${escapeHtml(cleanId)}</span>` : ""}
             ${article.source_name ? (article.source_url
               ? `<a href="${escapeHtml(article.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill">📰 ${escapeHtml(article.source_name)} ↗</a>`
               : `<span class="mag-source-pill">📰 ${escapeHtml(article.source_name)}</span>`) : ""}
@@ -33167,7 +32990,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
             <button type="button" class="news-read-more-btn" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
               Read Full Story ➔
             </button>
-            <button type="button" class="news-card-share-btn" onclick="copyNewsShareLink('${escapeHtml(article.id)}')" title="Copy direct link to this story">
+            <button type="button" class="news-card-share-btn" onclick="copyNewsShareLink('${escapeHtml(article.id)}')" title="Copy direct link to this post">
               🔗 Share Link
             </button>
             ${adminActionsHtml}
@@ -33179,7 +33002,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
   }).join("");
 }
 
-// --- Admin Editorial Desk Dashboard (V182) ---
+// --- Admin Editorial Desk Dashboard (V189 — npj Continuous Numbering, No Issues) ---
 function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues, regularIssues, settings) {
   const desk = document.getElementById("news-editorial-desk-container");
   if (!desk) return;
@@ -33189,52 +33012,34 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
   const draftCount = allArticles.filter(a => String(a.status || "").toLowerCase() === "draft").length;
   const featCount = allArticles.filter(a => Boolean(a.is_featured)).length;
   const volCount = Object.keys(groupArticlesByVolume(allArticles, pubIndex)).length;
-  const riList = Array.isArray(regularIssues) ? regularIssues : loadNewsRegularIssues();
-  const activeVolMap = computeActiveVolumeMap(allArticles, riList, specialIssues, settings);
+  const usedCats = new Set(allArticles.map(a => String(a.category || "").trim()).filter(Boolean));
+  const allDeskCats = Array.from(new Set([...BLOG_CANONICAL_CATEGORIES, ...usedCats]));
 
   const rowsHtml = filtered.length > 0 ? filtered.map(a => {
     const m = pubIndex.get(String(a.id));
     const isPub = String(a.status || "").toLowerCase() === "published";
-    const yr = m ? m.year : getArticleYear(a);
-    const yearRegs = getRegularIssuesForYear(yr, riList);
-    const curVal = m && m.isSpecialIssue
-      ? `SI:${m.specialIssue.id}`
-      : (m && m.regularIssue ? `REG:${m.regularIssue.id}` : `REG:${yearRegs[0].id}`);
+    const curCat = String(a.category || "News").trim();
 
-    const issueOptions = `
-      <optgroup label="📑 Regular Issues (${yr})">
-        ${yearRegs.map(r => {
-          const val = `REG:${r.id}`;
-          const lbl = r.title ? `Issue ${r.issueNum} — ${r.title.slice(0, 22)}` : `Issue ${r.issueNum}`;
-          return `<option value="${escapeHtml(val)}" ${curVal === val ? "selected" : ""}>${escapeHtml(lbl)}</option>`;
-        }).join("")}
-      </optgroup>
-      ${specialIssues.length > 0 ? `
-        <optgroup label="✨ Special Issues">
-          ${specialIssues.map(si => {
-            const val = `SI:${si.id}`;
-            return `<option value="${escapeHtml(val)}" ${curVal === val ? "selected" : ""}>★ ${escapeHtml(si.code)}: ${escapeHtml(si.title.slice(0, 26))}</option>`;
-          }).join("")}
-        </optgroup>
-      ` : ""}
-    `;
+    const catOptions = allDeskCats.map(cat =>
+      `<option value="${escapeHtml(cat)}" ${curCat === cat ? "selected" : ""}>${escapeHtml(cat)}</option>`
+    ).join("");
+
     return `
       <tr>
         <td style="white-space:nowrap;">
-          <span class="mag-edition-badge ${m?.isSpecialIssue ? "is-special" : ""}">${escapeHtml(m ? m.editionBadge : "Vol. 1")}</span>
+          <span class="mag-blog-citation-note">${escapeHtml(m ? m.blogCitationLine : "Lam's Blog 1, Blog number: 1")}</span>
           <div style="font-size:10.5px; color:#64748b; font-family:monospace; margin-top:3px;">${escapeHtml(m ? m.cleanDoi : "")}</div>
         </td>
         <td style="min-width:250px;">
           <div class="mag-desk-headline" onclick="openNewsJournalModal('${escapeHtml(a.id)}')">${renderScientificTitleHtml(a.title)}</div>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
-            <span class="news-category-badge ${getCategoryBadgeClass(a.category)}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(a.category || "News")}</span>
-            <span style="font-size:11px; color:#786354;">${(a.story_format === "journal" || (!a.story_format && /research article|computational|methodology/i.test(String(a.category || "")))) ? "📄 Paper" : "📰 Magazine"}</span>
+            <span style="font-size:11px; color:#786354;">${(a.story_format === "journal" || (!a.story_format && /research article|computational|methodology/i.test(String(a.category || "")))) ? "📄 Article" : "📰 Blog"}</span>
             ${a.source_name ? `<span style="font-size:11px; color:#1d4ed8; font-weight:600;">${escapeHtml(a.source_name)}</span>` : ""}
           </div>
         </td>
         <td>
-          <select class="mag-desk-issue-select" onchange="quickAssignArticleIssue('${escapeHtml(a.id)}', this.value)" title="Move story between Regular Issues or Special Issues">
-            ${issueOptions}
+          <select class="mag-desk-issue-select" onchange="quickAssignArticleCategory('${escapeHtml(a.id)}', this.value)" title="Change post category">
+            ${catOptions}
           </select>
         </td>
         <td style="white-space:nowrap;">
@@ -33258,27 +33063,22 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
         </td>
       </tr>
     `;
-  }).join("") : `<tr><td colspan="7" style="text-align:center; padding:30px; color:#8c786a;">No stories match the current filter.</td></tr>`;
-
-  const latestActiveYear = activeVolMap.size > 0 ? Math.max(...activeVolMap.keys()) : (settings.founding_year || 2026);
-  const totalRegCount = Array.from(activeVolMap.keys()).reduce((acc, y) => acc + getRegularIssuesForYear(y, riList).length, 0) || 1;
+  }).join("") : `<tr><td colspan="7" style="text-align:center; padding:30px; color:#8c786a;">No posts match the current filter.</td></tr>`;
 
   desk.innerHTML = `
     <div class="mag-desk-kpis">
-      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val">${total}</div><div class="mag-desk-kpi-lbl">Total Stories</div></div>
+      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val">${total}</div><div class="mag-desk-kpi-lbl">Total Posts</div></div>
       <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#166534;">${pubCount}</div><div class="mag-desk-kpi-lbl">Published Live</div></div>
       <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#991b1b;">${draftCount}</div><div class="mag-desk-kpi-lbl">In Draft</div></div>
       <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#b45309;">${featCount}</div><div class="mag-desk-kpi-lbl">Pinned Cover ★</div></div>
-      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val">${volCount}</div><div class="mag-desk-kpi-lbl">Volumes (${totalRegCount} Reg. Issues)</div></div>
-      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#8b3a1a;">${specialIssues.length}</div><div class="mag-desk-kpi-lbl">Special Issues</div></div>
+      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val">${volCount}</div><div class="mag-desk-kpi-lbl">Volumes (Years)</div></div>
+      <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#8b3a1a;">${usedCats.size}</div><div class="mag-desk-kpi-lbl">Active Categories</div></div>
     </div>
 
     <div class="mag-desk-toolbar">
       <div style="font-weight:800; font-size:14px; color:#2b1f17;">🗂️ Editorial Management Desk <span style="font-weight:500; font-size:12px; color:#786354;">(${filtered.length} shown)</span></div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-outline btn-xs" onclick="cutNewRegularIssueAndRefresh(${latestActiveYear})">✂️ + Cut New Issue (${latestActiveYear})</button>
-        <button type="button" class="btn btn-outline btn-xs" onclick="openSpecialIssuesModal(false, null, 'regular')">📑 Manage Issues</button>
-        <button type="button" class="btn btn-outline btn-xs" onclick="openSpecialIssuesModal(false, null, 'issues')">✨ Special Issues (${specialIssues.length})</button>
+        <button type="button" class="btn btn-outline btn-xs" onclick="openSpecialIssuesModal(false, null, 'settings')">⚙️ Blog Settings</button>
         <button type="button" class="btn btn-primary btn-xs" onclick="openNewsEditorModal()">✍️ + New Story</button>
       </div>
     </div>
@@ -33287,9 +33087,9 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
       <table class="mag-desk-table">
         <thead>
           <tr>
-            <th>Auto Vol / Issue / No.</th>
-            <th>Headline &amp; Section</th>
-            <th>Issue Assignment</th>
+            <th>Citation / Blog Number</th>
+            <th>Headline &amp; Format</th>
+            <th>Category</th>
             <th>Status</th>
             <th style="text-align:center;">Cover ★</th>
             <th>Published</th>
@@ -33300,6 +33100,23 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
       </table>
     </div>
   `;
+}
+
+function quickAssignArticleCategory(articleId, nextCategory) {
+  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  const articles = loadNewsArticles();
+  const item = articles.find(a => String(a.id) === String(articleId));
+  if (!item) return;
+  item.category = String(nextCategory || "News").trim();
+  STATE.newsArticles = articles;
+  if (!STATE.masterData) STATE.masterData = {};
+  STATE.masterData.news_articles = articles;
+  persistNewsArticles();
+  if (typeof syncDatabaseToCloudInstant === "function") {
+    syncDatabaseToCloudInstant(`Update Category (${item.category})`, true);
+  }
+  showToast(`Category updated to "${item.category}".`, "success");
+  renderNewsTab();
 }
 
 // --- Editorial Desk 1-Click Actions ---
@@ -33406,28 +33223,17 @@ function duplicateNewsArticle(articleId) {
   openNewsEditorModal(clone.id);
 }
 
-// --- 3-Tab Volumes, Regular Issues, Special Issues & Magazine Settings Modal Controller (V182) ---
-function openSpecialIssuesModal(returnToEditor = false, editSiId = null, defaultTab = "issues") {
+// --- Blog & Auto-Numbering Settings Modal Controller (V189) ---
+function openSpecialIssuesModal(returnToEditor = false, editSiId = null, defaultTab = "settings") {
   if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) {
-    showToast("Admin session required to manage issues and settings.", "warn");
+    showToast("Admin session required to configure blog settings.", "warn");
     return;
   }
   NEWS_STATE.returnToEditorAfterSi = Boolean(returnToEditor);
   const modal = document.getElementById("news-special-issues-modal");
   if (!modal) return;
 
-  const tabName = (defaultTab === "settings" || defaultTab === "regular" || defaultTab === "issues") ? defaultTab : "issues";
-  switchSpecialIssuesModalTab(tabName);
-  renderRegularIssuesManagerList();
-  renderSpecialIssuesManagerList();
   loadNewsSettingsIntoModal();
-  resetRegularIssueForm();
-
-  if (editSiId) {
-    editSpecialIssueInModal(editSiId);
-  } else {
-    resetSpecialIssueForm();
-  }
   modal.classList.add("open");
 }
 
@@ -33436,7 +33242,6 @@ function closeSpecialIssuesModal() {
   if (modal) modal.classList.remove("open");
   if (NEWS_STATE.returnToEditorAfterSi) {
     NEWS_STATE.returnToEditorAfterSi = false;
-    populateEditorSpecialIssueSelect(document.getElementById("news-edit-special-issue")?.value || "");
     updateEditorAutoNumberingPreview();
   }
 }
@@ -33840,11 +33645,12 @@ function updateSettingsFormulaPreview() {
   const preview = document.getElementById("news-settings-formula-preview");
   if (!preview) return;
   const fy = parseInt(document.getElementById("news-set-founding-year")?.value, 10) || 2026;
+  const name = (document.getElementById("news-set-mag-name")?.value || DEFAULT_NEWS_SETTINGS.magazine_name || "Lam's Blog").trim();
   preview.innerHTML = `
-    <strong>Contiguous Automatic Numbering Rules:</strong><br>
-    • <strong>Volumes:</strong> Active publication years from <code>${fy}</code> onward are numbered contiguously (<code>Volume 1 (${fy})</code>, <code>Volume 2 (${fy + 1})</code>…). If a Volume becomes empty, later Volumes automatically shift back with zero gaps.<br>
-    • <strong>Regular Issues:</strong> Every Volume starts at <strong>Issue 1</strong> (not tied to calendar months). Admin cuts <code>Issue 2, 3…</code> anytime; deleting a Regular Issue shifts subsequent Regular Issues back automatically while leaving Special Issues untouched.<br>
-    • <strong>Story Numbers:</strong> Always contiguous (<code>No. 01, 02, 03…</code>) within each Issue — deleting or moving a story immediately shifts later numbers down.
+    <strong>Continuous Automatic Numbering Rules (No Issues):</strong><br>
+    • <strong>Annual Volume (n):</strong> Automatically corresponds to the publication year starting at <code>${fy}</code> (<code>${fy} → 1</code>, <code>${fy + 1} → 2</code>, <code>${fy + 2} → 3</code>…).<br>
+    • <strong>Continuous Blog Number (x):</strong> Posts are numbered sequentially across all years (<code>1, 2, 3…</code>) — entering a new year continues the sequence rather than resetting to 1.<br>
+    • <strong>Standard Post Note:</strong> <code>${escapeHtml(name)} 1, Blog number: 1 (${fy})</code> &rarr; <code>${escapeHtml(name)} 2, Blog number: 14 (${fy + 1})</code>.
   `;
 }
 
@@ -33871,6 +33677,7 @@ function saveNewsMagazineSettings() {
 // --- Category Filtering & Real-Time Search Handlers ---
 function filterNewsCategory(category, btnEl) {
   NEWS_STATE.currentCategory = category;
+  NEWS_STATE.exploreCategory = "all";
   NEWS_STATE.archivePage = 1;
   document.querySelectorAll(".news-filter-pill").forEach(p => p.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
@@ -34880,21 +34687,23 @@ function openNewsJournalModal(articleId) {
     </div>
   `;
 
-  // Article volume, issue, paper number & clean magazine metadata (V181)
+  // Article volume, continuous blog number & clean citation metadata (V189 — npj style, No Issues)
   const settings = loadNewsSettings();
-  const specialIssues = loadNewsSpecialIssues();
   const allArticlesForVolume = loadNewsArticles();
   const poolForIndex = allArticlesForVolume.some(a => String(a.id) === String(article.id))
     ? allArticlesForVolume
     : [article, ...allArticlesForVolume];
-  const pubIndex = buildNewsPublicationIndex(poolForIndex, specialIssues, settings);
+  const pubIndex = buildNewsPublicationIndex(poolForIndex, null, settings);
   const pubMeta = pubIndex.get(String(article.id));
+  const blogName = pubMeta ? pubMeta.blogName : (settings.magazine_name || "Lam's Blog");
   const volumeName = pubMeta ? pubMeta.volumeLabel : getArticleVolume(article);
-  const issueShort = pubMeta ? pubMeta.issueShort : "";
-  const articleNum = pubMeta ? pubMeta.paperNumPadded : "01";
+  const volumeNumDisplay = pubMeta ? pubMeta.volumeNum : 1;
+  const blogNumDisplay = pubMeta ? pubMeta.blogNumDisplay : "1";
   const pubYear = pubMeta ? pubMeta.year : getArticleYear(article);
+  const blogCitationLine = pubMeta
+    ? pubMeta.blogCitationLine
+    : `${blogName} ${volumeNumDisplay}, Blog number: ${blogNumDisplay} (${pubYear})`;
   const cleanDoiStr = pubMeta ? pubMeta.cleanDoi : doiStr;
-  const readMin = pubMeta ? pubMeta.readMin : 1;
   const summaryHeading = isMagazineFormat ? "Summary" : "Abstract";
 
   // Update TOC for Magazine vs Scientific Journal format
@@ -34914,21 +34723,6 @@ function openNewsJournalModal(articleId) {
     </li>
   `).join("");
 
-  const specialIssueRibbonHtml = (pubMeta && pubMeta.isSpecialIssue && pubMeta.specialIssue) ? `
-    <div class="mag-reader-si-ribbon" style="--si-accent:${escapeHtml(pubMeta.specialIssue.accent_color || "#8b3a1a")};">
-      <div>
-        <div style="font-size:11px; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:${escapeHtml(pubMeta.specialIssue.accent_color || "#8b3a1a")};">
-          ★ Special Issue · ${escapeHtml(pubMeta.specialIssue.code)}
-        </div>
-        <div style="font-weight:800; font-size:14.5px; color:#1e1b18; margin-top:2px;">${escapeHtml(pubMeta.specialIssue.title)}</div>
-        ${pubMeta.specialIssue.guest_editor ? `<div style="font-size:12px; color:#6b5849; margin-top:2px;">Guest Editor: ${escapeHtml(pubMeta.specialIssue.guest_editor)}</div>` : ""}
-      </div>
-      <button type="button" class="btn btn-outline btn-xs" onclick="closeNewsFullArticleView(); selectNewsSpecialIssue('${escapeHtml(pubMeta.specialIssue.id)}');">
-        Browse Special Issue →
-      </button>
-    </div>
-  ` : "";
-
   const sourceBarHtml = (article.source_name || article.source_url) ? `
     <div class="mag-reader-source-bar">
       <span>📰 Source / Credit:</span>
@@ -34938,32 +34732,30 @@ function openNewsJournalModal(articleId) {
     </div>
   ` : "";
 
-  // Related stories from the same Issue or Volume
+  // Related posts prioritizing same category & publication year
   const visiblePoolForRelated = isAdmin
     ? allArticlesForVolume
     : allArticlesForVolume.filter(a => String(a.status || "").toLowerCase() === "published");
   const relatedStories = visiblePoolForRelated
     .filter(a => String(a.id) !== String(article.id))
     .sort((a, b) => {
-      const ma = pubIndex.get(String(a.id));
-      const mb = pubIndex.get(String(b.id));
-      const sameIssA = (ma && pubMeta && ma.issueKey === pubMeta.issueKey) ? 1 : 0;
-      const sameIssB = (mb && pubMeta && mb.issueKey === pubMeta.issueKey) ? 1 : 0;
-      if (sameIssB !== sameIssA) return sameIssB - sameIssA;
+      const sameCatA = String(a.category || "").trim() === String(article.category || "").trim() ? 1 : 0;
+      const sameCatB = String(b.category || "").trim() === String(article.category || "").trim() ? 1 : 0;
+      if (sameCatB !== sameCatA) return sameCatB - sameCatA;
       return new Date(b.published_date || 0).getTime() - new Date(a.published_date || 0).getTime();
     })
     .slice(0, 3);
 
   const relatedStoriesHtml = relatedStories.length > 0 ? `
     <section class="nature-section" id="nature-sec-related">
-      <h2 class="nature-section-title">More in ${escapeHtml(settings.magazine_name || "Lam's Blog")}</h2>
+      <h2 class="nature-section-title">More in ${escapeHtml(blogName)}</h2>
       <div class="mag-reader-related-grid">
         ${relatedStories.map(rel => {
           const rm = pubIndex.get(String(rel.id));
           return `
             <div class="mag-reader-related-card" onclick="openNewsJournalModal('${escapeHtml(rel.id)}')">
               <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
-                ${rm ? `<span class="mag-edition-badge ${rm.isSpecialIssue ? "is-special" : ""}" style="font-size:9.5px; padding:1px 6px;">${escapeHtml(rm.shortIssueBadge)}</span>` : ""}
+                ${rm ? `<span class="mag-blog-citation-note" style="font-size:10.5px; padding:1px 6px;">${escapeHtml(rm.blogCitationLine)}</span>` : ""}
                 <span style="font-size:11px; color:#786354;">${escapeHtml(rel.published_date || "")}</span>
               </div>
               <div style="font-family:'Merriweather',Georgia,serif; font-size:13.5px; font-weight:700; color:#1e1b18; line-height:1.38;">${renderScientificTitleHtml(rel.title)}</div>
@@ -34976,34 +34768,28 @@ function openNewsJournalModal(articleId) {
 
   const fullPaperHtml = `
     <div class="nature-article-wrapper">
-      <!-- 1. Magazine Header & Academic Breadcrumbs -->
+      <!-- 1. Blog Header & Academic Breadcrumbs -->
       <header class="nature-masthead">
         <div class="nature-masthead-inner">
           <nav class="nature-breadcrumbs" aria-label="Breadcrumb">
-            <span class="nature-crumb-link" onclick="closeNewsFullArticleView()">${escapeHtml(settings.magazine_name || "Magazine")}</span>
+            <span class="nature-crumb-link" onclick="closeNewsFullArticleView()">${escapeHtml(blogName)}</span>
             <span class="nature-crumb-sep">&gt;</span>
-            <span class="nature-crumb-link" onclick="closeNewsFullArticleView(); selectNewsVolume('${escapeHtml(volumeName)}');">${escapeHtml(volumeName)}</span>
-            ${pubMeta ? `
-              <span class="nature-crumb-sep">&gt;</span>
-              <span class="nature-crumb-link" onclick="closeNewsFullArticleView(); selectNewsVolume('${escapeHtml(volumeName)}'); selectNewsIssue('${escapeHtml(pubMeta.issueKey)}');">${escapeHtml(pubMeta.isSpecialIssue ? `Special Issue ${pubMeta.issueCode}` : pubMeta.issueShort)}</span>
-            ` : ""}
+            <span class="nature-crumb-link" onclick="closeNewsFullArticleView(); selectNewsYear('${escapeHtml(String(pubYear))}');">${escapeHtml(volumeName)}</span>
             <span class="nature-crumb-sep">&gt;</span>
-            <span class="nature-crumb-active">No. ${escapeHtml(articleNum)}</span>
+            <span class="nature-crumb-active">Blog number: ${escapeHtml(blogNumDisplay)}</span>
           </nav>
           <button type="button" class="btn-nature-nav-back" onclick="closeNewsFullArticleView()">
-            ← Back to Magazine
+            ← Back to Blog
           </button>
         </div>
       </header>
-
-      ${specialIssueRibbonHtml}
 
       <!-- 2. Story / Article Header Area -->
       <section class="nature-article-header">
         <div class="nature-article-meta-ribbon">
           <span class="nature-meta-type">${escapeHtml(categoryName)}</span>
           <span class="nature-meta-dot">&bull;</span>
-          <span class="mag-edition-badge ${pubMeta?.isSpecialIssue ? "is-special" : ""}">${escapeHtml(pubMeta ? pubMeta.editionBadge : `${volumeName} · No. ${articleNum}`)}</span>
+          <span class="mag-blog-citation-note">${escapeHtml(blogCitationLine)}</span>
           <span class="nature-meta-dot">&bull;</span>
           <span class="nature-meta-pub">Published: ${escapeHtml(formatNatureDate(publishedDateVal))}</span>
         </div>
@@ -35030,7 +34816,7 @@ function openNewsJournalModal(articleId) {
         <!-- Citation & Permanent Link Bar -->
         <div class="nature-citation-bar">
           <div class="nature-citation-info">
-            <span class="nature-citation-text"><em>${escapeHtml(settings.magazine_name || "Lam's Blog")}</em>, ${escapeHtml(pubMeta ? pubMeta.citationLine : `${volumeName}, No. ${articleNum}`)} (${escapeHtml(String(pubYear))})</span>
+            <span class="nature-citation-text">${volumeNumDisplay > 0 ? `<em>${escapeHtml(blogName)}</em> ${escapeHtml(String(volumeNumDisplay))}, Blog number: ${escapeHtml(blogNumDisplay)} (${escapeHtml(String(pubYear))})` : `<em>${escapeHtml(blogName)}</em> Archive, Blog number: ${escapeHtml(blogNumDisplay)} (${escapeHtml(String(pubYear))})`}</span>
             <button type="button" class="nature-citation-cite-btn" onclick="copyNewsCitation()">📋 Cite</button>
           </div>
           <div class="nature-doi-row">
@@ -35136,27 +34922,29 @@ function openNewsJournalModal(articleId) {
           </section>
           ` : ""}
 
-          <!-- About this edition Footer Section -->
+          <!-- About this post Footer Section -->
           <section class="nature-section nature-about-footer" id="nature-sec-about">
-            <h2 class="nature-section-title">About this ${isMagazineFormat ? "story" : "article"}</h2>
+            <h2 class="nature-section-title">About this ${isMagazineFormat ? "post" : "article"}</h2>
             <div class="nature-about-history-box">
               <div class="nature-history-group">
-                <span class="nature-history-group-title">Publication Edition &amp; History</span>
+                <span class="nature-history-group-title">Publication Details &amp; History</span>
                 <div class="nature-history-table">
                   ${historyItemsHtml}
+                  <div class="nature-history-row">
+                    <span class="nature-history-key">Category</span>
+                    <span class="nature-history-val">${escapeHtml(categoryName)}</span>
+                  </div>
                   <div class="nature-history-row">
                     <span class="nature-history-key">Volume</span>
                     <span class="nature-history-val">${escapeHtml(volumeName)}</span>
                   </div>
-                  ${issueShort ? `
                   <div class="nature-history-row">
-                    <span class="nature-history-key">${pubMeta?.isSpecialIssue ? "Special Issue" : "Issue"}</span>
-                    <span class="nature-history-val">${escapeHtml(pubMeta?.isSpecialIssue ? pubMeta.issueFullTitle : issueShort)}</span>
+                    <span class="nature-history-key">Blog number</span>
+                    <span class="nature-history-val">${escapeHtml(blogNumDisplay)}</span>
                   </div>
-                  ` : ""}
                   <div class="nature-history-row">
-                    <span class="nature-history-key">Paper / Story No.</span>
-                    <span class="nature-history-val">No. ${escapeHtml(articleNum)}</span>
+                    <span class="nature-history-key">Citation</span>
+                    <span class="nature-history-val">${escapeHtml(blogCitationLine)}</span>
                   </div>
                 </div>
               </div>
@@ -35180,18 +34968,18 @@ function openNewsJournalModal(articleId) {
                   📥 Print / Save PDF
                 </button>
                 <button type="button" class="btn-nature-action" onclick="copyNewsCitation()" title="Copy Formatted Citation">
-                  📋 Cite Story
+                  📋 Cite Post
                 </button>
                 <button type="button" class="btn-nature-action" onclick="copyNewsShareLink('${escapeHtml(article.id)}')" title="Copy Direct Link">
                   🔗 Copy Link
                 </button>
                 ${isAdmin ? `
                   <button type="button" class="btn-nature-action btn-nature-admin-edit" onclick="editCurrentJournalArticle()" title="Edit in Composer">
-                    ✏️ Edit Story
+                    ✏️ Edit Post
                   </button>
                 ` : ""}
                 <button type="button" class="btn-nature-action btn-nature-all-articles" onclick="closeNewsFullArticleView()">
-                  ← Back to Magazine
+                  ← Back to Blog
                 </button>
               </div>
             </div>
@@ -35204,36 +34992,34 @@ function openNewsJournalModal(articleId) {
               </ul>
             </nav>
 
-            <!-- Edition Info Sidebar Card -->
+            <!-- Publication Details Sidebar Card -->
             <div class="nature-sidebar-card nature-about-card">
-              <div class="nature-sidebar-card-title">Edition Details</div>
+              <div class="nature-sidebar-card-title">Publication Details</div>
               <div class="nature-about-card-section">
-                <div class="nature-about-label">Publication Info</div>
+                <div class="nature-about-label">Citation &amp; Numbering</div>
                 <div class="nature-about-history-items">
                   ${historyItemsHtml}
                   <div class="nature-history-row" style="margin-top:6px; padding-top:6px; border-top:1px dashed #e5e7eb;">
+                    <span class="nature-history-key" style="font-weight:700;">Category</span>
+                    <span class="nature-history-val">${escapeHtml(categoryName)}</span>
+                  </div>
+                  <div class="nature-history-row">
                     <span class="nature-history-key" style="font-weight:700;">Volume</span>
                     <span class="nature-history-val">${escapeHtml(volumeName)}</span>
                   </div>
-                  ${pubMeta ? `
                   <div class="nature-history-row">
-                    <span class="nature-history-key" style="font-weight:700;">${pubMeta.isSpecialIssue ? "Special" : "Issue"}</span>
-                    <span class="nature-history-val">${escapeHtml(pubMeta.isSpecialIssue ? pubMeta.issueCode : pubMeta.issueShort)}</span>
-                  </div>
-                  ` : ""}
-                  <div class="nature-history-row">
-                    <span class="nature-history-key" style="font-weight:700;">Number</span>
-                    <span class="nature-history-val">No. ${escapeHtml(articleNum)}</span>
+                    <span class="nature-history-key" style="font-weight:700;">Blog number</span>
+                    <span class="nature-history-val">${escapeHtml(blogNumDisplay)}</span>
                   </div>
                 </div>
               </div>
               <div class="nature-about-card-section">
-                <div class="nature-about-label">Magazine ID / DOI</div>
+                <div class="nature-about-label">Blog ID / DOI</div>
                 <div class="nature-about-doi-val">${escapeHtml(cleanDoiStr)}</div>
               </div>
               <div class="nature-about-card-section" style="margin-top:12px;">
                 <button type="button" class="btn-nature-share-card" onclick="copyNewsShareLink('${escapeHtml(article.id)}')">
-                  🔗 Share Story
+                  🔗 Share Post
                 </button>
               </div>
             </div>
@@ -35245,7 +35031,7 @@ function openNewsJournalModal(articleId) {
 
   // 1. Populate primary full-page container
   if (fullPaperBody) fullPaperBody.innerHTML = fullPaperHtml;
-  if (breadcrumb) breadcrumb.textContent = `${volumeName} > ${pubMeta ? (pubMeta.isSpecialIssue ? pubMeta.issueCode : pubMeta.issueShort) : "Issue"} > No. ${articleNum} — ${stripScientificTitleToPlainText(article.title)}`;
+  if (breadcrumb) breadcrumb.textContent = `${blogCitationLine} — ${stripScientificTitleToPlainText(article.title)}`;
   if (fullEditBtn) fullEditBtn.style.display = isAdmin ? "inline-flex" : "none";
 
   if (catalogView) catalogView.style.display = "none";
@@ -35429,10 +35215,13 @@ function copyNewsCitation() {
   const settings = loadNewsSettings();
   const meta = getArticlePublicationMeta(a);
   const year = meta ? meta.year : getArticleYear(a);
-  const citePart = meta ? meta.citationLine : `${getArticleVolume(a)}, No. 01`;
+  const blogName = settings.magazine_name || "Lam's Blog";
+  const citeLine = meta
+    ? meta.blogCitationLine
+    : `${blogName} 1, Blog number: 1 (${year})`;
   const newsSlug = (typeof TAB_URL_SLUGS !== "undefined" && TAB_URL_SLUGS.news) ? TAB_URL_SLUGS.news : "updates/news";
   const canonicalUrl = `${window.location.origin}${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(a.id)}`;
-  const citation = `${formatCleanBylineNames(a, "Vu Tien Lam")} (${year}). ${stripScientificTitleToPlainText(a.title)}. ${settings.magazine_name || "Lam's Blog"}, ${citePart}. ${canonicalUrl}`;
+  const citation = `${formatCleanBylineNames(a, "Vu Tien Lam")}. ${stripScientificTitleToPlainText(a.title)}. ${citeLine}. ${canonicalUrl}`;
 
   navigator.clipboard.writeText(citation).then(() => {
     showToast("📋 Citation copied to clipboard!", "success");
@@ -35786,9 +35575,6 @@ function populateEditorSpecialIssueSelect(selectedValue = "", targetYear = null)
 }
 
 function onEditorPublishedDateChange() {
-  const curVal = document.getElementById("news-edit-special-issue")?.value || "";
-  // Keep Special Issue selected if user explicitly chose one; otherwise refresh Regular Issues for the new Year!
-  populateEditorSpecialIssueSelect(curVal.startsWith("SI:") ? curVal : "");
   updateEditorAutoNumberingPreview();
 }
 
@@ -35831,35 +35617,27 @@ function updateEditorAutoNumberingPreview() {
   if (!banner) return;
   const idVal = (document.getElementById("news-edit-article-id")?.value || "").trim() || "__draft_preview__";
   const pubDate = (document.getElementById("news-edit-published")?.value || "").trim() || new Date().toISOString().split("T")[0];
-  const issueSel = parseEditorIssueSelection(document.getElementById("news-edit-special-issue")?.value || "");
   const manualOn = Boolean(document.getElementById("news-edit-manual-override-toggle")?.checked);
   const customVol = manualOn ? (document.getElementById("news-edit-volume")?.value || "").trim() : "";
-  const customIss = manualOn ? (document.getElementById("news-edit-issue-custom")?.value || "").trim() : "";
   const customNum = manualOn ? (document.getElementById("news-edit-article-number")?.value || "").trim() : "";
   const customDoi = manualOn ? (document.getElementById("news-edit-doi")?.value || "").trim() : "";
 
   const probe = {
     id: idVal,
     published_date: pubDate,
-    special_issue_id: issueSel.special_issue_id,
-    regular_issue_id: issueSel.regular_issue_id,
     manual_numbering: manualOn,
     volume: customVol || undefined,
-    issue_custom: customIss || undefined,
     article_number: customNum || undefined,
     doi: customDoi || ""
   };
 
   const existing = loadNewsArticles().filter(a => String(a.id) !== String(idVal));
   const pool = [...existing, probe];
-  const idx = buildNewsPublicationIndex(pool, loadNewsSpecialIssues(), loadNewsSettings(), loadNewsRegularIssues());
+  const idx = buildNewsPublicationIndex(pool, null, loadNewsSettings());
   const meta = idx.get(String(idVal));
   if (!meta) return;
 
-  const issuePart = meta.isSpecialIssue
-    ? `★ Special Issue ${meta.issueCode} (${meta.specialIssue.title})`
-    : meta.issueShort;
-  banner.textContent = `${meta.volumeLabel}  •  ${issuePart}  •  No. ${meta.paperNumPadded}  •  ID: ${meta.cleanDoi}`;
+  banner.textContent = `${meta.blogCitationLine}  •  ID: ${meta.cleanDoi}`;
 }
 
 function updateEditorWordStats() {
@@ -36271,14 +36049,17 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   confirmCloseNewsEditor();
 
   NEWS_STATE.currentCategory = "all";
+  NEWS_STATE.exploreCategory = "all";
+  NEWS_STATE.exploreYear = "all";
   NEWS_STATE.searchQuery = "";
+  NEWS_STATE.archivePage = 1;
   NEWS_STATE.activeVolume = savedMeta ? savedMeta.volumeLabel : getArticleVolume(articleObj);
-  NEWS_STATE.activeIssueKey = savedMeta && savedMeta.isSpecialIssue ? savedMeta.issueKey : "all";
+  NEWS_STATE.activeIssueKey = "all";
 
   renderNewsTab();
 
   if (desiredStatus === "Published") {
-    const badgeTxt = savedMeta ? ` (${savedMeta.editionBadge})` : "";
+    const badgeTxt = savedMeta ? ` (${savedMeta.blogCitationLine})` : "";
     showToast(`🚀 Published "${title.slice(0, 32)}..."${badgeTxt}!`, "success");
     if (typeof openNewsJournalModal === "function") {
       openNewsJournalModal(articleId);
@@ -37231,6 +37012,11 @@ function confirmInsertFormula() {
 
 // Export functions to global window
 window.renderNewsTab = renderNewsTab;
+window.selectNewsYear = selectNewsYear;
+window.handleExploreCategoryChange = handleExploreCategoryChange;
+window.handleExploreYearChange = handleExploreYearChange;
+window.resetExploreFilters = resetExploreFilters;
+window.quickAssignArticleCategory = quickAssignArticleCategory;
 window.selectNewsVolume = selectNewsVolume;
 window.selectNewsIssue = selectNewsIssue;
 window.selectNewsSpecialIssue = selectNewsSpecialIssue;
