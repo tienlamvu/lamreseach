@@ -34786,14 +34786,13 @@ function openNewsJournalModal(articleId) {
     corrAuthors.map(a => `Correspondence to <strong>${escapeHtml(a.name)}</strong>${a.email ? ` (<a href="mailto:${escapeHtml(a.email)}" class="nature-corr-email">${escapeHtml(a.email)}</a>)` : ""}`).join("; ")
   ) : `Correspondence to ${escapeHtml(article.corresponding_email || "Vu Tien Lam")}.`;
 
+  const coverCaptionClean = (article.cover_caption || "").trim();
   const coverHeroHtml = article.cover_image ? `
     <figure class="nature-figure-hero" id="nature-sec-figure-hero">
       <div class="nature-hero-img-wrap">
-        <img src="${escapeHtml(article.cover_image)}" alt="Graphical Abstract / Fig. 1" class="nature-hero-img">
+        <img src="${escapeHtml(article.cover_image)}" alt="${escapeHtml(stripScientificTitleToPlainText(coverCaptionClean || article.title || "Cover photo"))}" class="nature-hero-img">
       </div>
-      <figcaption class="nature-figcaption">
-        <strong class="nature-fig-num">Fig. 1: Graphical abstract and overview.</strong> Atomic structure, electronic energy landscape, and functional performance summary.
-      </figcaption>
+      ${coverCaptionClean ? `<figcaption class="nature-figcaption">${renderScientificRichText(coverCaptionClean)}</figcaption>` : ""}
     </figure>
   ` : "";
 
@@ -36006,6 +36005,7 @@ function openNewsEditorModal(articleId = null) {
   const issueCustomInput = document.getElementById("news-edit-issue-custom");
   const artNumInput = document.getElementById("news-edit-article-number");
   const coverUrlInput = document.getElementById("news-edit-cover-url");
+  const coverCaptionInput = document.getElementById("news-edit-cover-caption");
   const kwInput = document.getElementById("news-edit-keywords");
   const abstractInput = document.getElementById("news-edit-abstract");
   const editorBody = document.getElementById("news-editor-body");
@@ -36067,6 +36067,7 @@ function openNewsEditorModal(articleId = null) {
     if (issueCustomInput) issueCustomInput.value = isManual ? (existing.issue_custom || "") : "";
     if (artNumInput) artNumInput.value = isManual ? (existing.article_number || "") : "";
     if (coverUrlInput) coverUrlInput.value = existing.cover_image || "";
+    if (coverCaptionInput) coverCaptionInput.value = existing.cover_caption || "";
     if (kwInput) kwInput.value = existing.keywords || "";
     if (abstractInput) abstractInput.value = existing.abstract || "";
     if (editorBody) {
@@ -36115,6 +36116,7 @@ function openNewsEditorModal(articleId = null) {
     if (issueCustomInput) issueCustomInput.value = "";
     if (artNumInput) artNumInput.value = "";
     if (coverUrlInput) coverUrlInput.value = "";
+    if (coverCaptionInput) coverCaptionInput.value = "";
     if (kwInput) kwInput.value = "";
     if (abstractInput) abstractInput.value = "";
     if (editorBody) editorBody.innerHTML = "";
@@ -36175,6 +36177,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   const issueCustomInput = document.getElementById("news-edit-issue-custom");
   const artNumInput = document.getElementById("news-edit-article-number");
   const coverUrlInput = document.getElementById("news-edit-cover-url");
+  const coverCaptionInput = document.getElementById("news-edit-cover-caption");
   const kwInput = document.getElementById("news-edit-keywords");
   const abstractInput = document.getElementById("news-edit-abstract");
   const editorBody = document.getElementById("news-editor-body");
@@ -36226,6 +36229,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     issue_custom: manualOn ? ((issueCustomInput && issueCustomInput.value || "").trim() || undefined) : undefined,
     article_number: manualOn ? ((artNumInput && artNumInput.value || "").trim() || undefined) : undefined,
     cover_image: finalCover,
+    cover_caption: (coverCaptionInput && coverCaptionInput.value || "").trim(),
     keywords: (kwInput && kwInput.value || "").trim(),
     abstract: (abstractInput && abstractInput.value || "").trim(),
     show_affiliations: showAffsCb ? Boolean(showAffsCb.checked) : false,
@@ -36334,6 +36338,7 @@ function previewCurrentEditorArticle() {
   const published = document.getElementById("news-edit-published")?.value || "";
   const doi = document.getElementById("news-edit-doi")?.value || "";
   const cover = NEWS_STATE.coverBase64 || document.getElementById("news-edit-cover-url")?.value || "";
+  const coverCaption = (document.getElementById("news-edit-cover-caption")?.value || "").trim();
   const keywords = document.getElementById("news-edit-keywords")?.value || "";
   const abstract = document.getElementById("news-edit-abstract")?.value || "";
   const content = document.getElementById("news-editor-body")?.innerHTML || "";
@@ -36361,7 +36366,7 @@ function previewCurrentEditorArticle() {
     authors_data: NEWS_STATE.editorAuthorsData || [],
     affiliations_data: NEWS_STATE.editorAffiliationsData || [],
     received_date: received, revised_date: revised, published_date: published,
-    doi, cover_image: cover, keywords, abstract,
+    doi, cover_image: cover, cover_caption: coverCaption, keywords, abstract,
     content_html: typeof sanitizeEditorialHtml === "function"
       ? sanitizeEditorialHtml(content, { preserveAlignment: true })
       : content,
@@ -36390,7 +36395,9 @@ function handleNewsCoverFileUpload(event) {
   reader.onload = (e) => {
     NEWS_STATE.coverBase64 = e.target.result;
     const coverUrlInput = document.getElementById("news-edit-cover-url");
+  const coverCaptionInput = document.getElementById("news-edit-cover-caption");
     if (coverUrlInput) coverUrlInput.value = "";
+    if (coverCaptionInput) coverCaptionInput.value = "";
     updateNewsCoverPreview(NEWS_STATE.coverBase64);
   };
   reader.readAsDataURL(file);
@@ -36413,6 +36420,7 @@ function updateNewsCoverPreview(urlOrData) {
 function removeNewsCoverImage() {
   NEWS_STATE.coverBase64 = null;
   const coverUrlInput = document.getElementById("news-edit-cover-url");
+  const coverCaptionInput = document.getElementById("news-edit-cover-caption");
   const fileInput = document.getElementById("news-edit-cover-file");
   if (coverUrlInput) coverUrlInput.value = "";
   if (fileInput) fileInput.value = "";
