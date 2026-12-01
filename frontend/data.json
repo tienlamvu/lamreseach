@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-01T06:33:32.650Z",
+  "exported_at": "2026-12-01T06:34:00.772Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -7603,6 +7603,7 @@
       "cover_image": "https://static-images.vnncdn.net/vps_images_publish/000001/00000Q/2026/11/19/vietnam-urges-tech-giants-to-lead-digital-innovation-ecosystem-709faac17d6846819cc89fa64eaf6e84-1279.jpg?width=0&s=ZkeFFYLcBsUQYADOkP648Q",
       "keywords": "Materials Science, Semiconductors, 2D Materials, DFT",
       "abstract": "Vietnam's leading digital technology companies should master strategic technologies, share their expertise and build collaborative ecosystems to drive innovation and strengthen the country's digital economy, a senior official said.",
+      "show_affiliations": true,
       "show_contributions": false,
       "contributions_text": "",
       "show_corresponding": false,
@@ -7687,7 +7688,7 @@
     "ri_2026_1795851986937": 1795855225160
   },
   "news_settings": {
-    "magazine_name": "Lam's Story",
+    "magazine_name": "Lam's Blog",
     "eyebrow": "SCIENCE • MATERIALS • TECHNOLOGY • CHRONICLES",
     "tagline": "Stories of scientific discovery, 2D materials, semiconductor breakthroughs, and research reflections.",
     "founding_year": 2026,
