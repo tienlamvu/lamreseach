@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-01T07:27:19.475Z",
+  "exported_at": "2026-12-01T07:28:48.810Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -7689,10 +7689,9 @@
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
-    "eyebrow": "SCIENCE • MATERIALS • TECHNOLOGY • CHRONICLES",
+    "eyebrow": "LIFE • AND • MATERIALS",
     "tagline": "Stories of scientific discovery, 2D materials, semiconductor breakthroughs, and research reflections.",
-    "founding_year": 2026,
-    "issue_cadence": "monthly"
+    "founding_year": 2026
   },
   "dft_lectures": [
     {
