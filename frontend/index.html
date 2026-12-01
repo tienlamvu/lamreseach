@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=191_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=191_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=192_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=192_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3380,22 +3380,20 @@
                 <canvas id="castep-transport-fit-canvas" width="900" height="335"></canvas>
               </div>
 
-              <!-- PLOT 2 DOCK: Mobility μ(n_c, C_d, T) & Drude τ(E), m*_Drude (3 Clean Non-Wrapping Lines Directly Above Plot 2!) -->
+              <!-- PLOT 2 DOCK: Mobility μ(n_c), μ(T) 0–600K & Drude τ(E), m*_Drude (2 Ultra-Clean Lines Directly Above Plot 2!) -->
               <div class="castep-plot-toolbar castep-plot-dock">
                 <!-- Row 1: Quick Plot Mode Tabs + Export Actions (1 clean single line) -->
                 <div class="castep-tb-row">
                   <select id="castep-tr-chart2-mode" class="castep-input" style="display:none;"
                     onchange="syncCastepTrModePills(this.value); renderCastepTransportPane()">
-                    <option value="mobility_conc" selected>⚡ Mobility μ(n_c) &amp; Defect μ(C_d)</option>
-                    <option value="mobility_t">🌡️ Mobility μ(T) &amp; C_sat(T) (0–600 K)</option>
+                    <option value="mobility_conc" selected>⚡ Mobility μ(n_c) &amp; μ(T) (0–600 K)</option>
                     <option value="tau_energy">⏱️ Drude τ(E) vs. Energy &amp; m*_Drude</option>
                     <option value="dos_temp">📊 DOS Mass &amp; Drude τ(T) (0–600 K)</option>
                     <option value="doping">🔋 Drude m*(n,p) &amp; Plasma ħω_p</option>
                     <option value="drude_opt">🌈 Drude ε(ω) &amp; σ₁(ω)</option>
                   </select>
                   <div class="castep-tr-mode-pills" id="castep-tr-mode-pills" role="tablist" aria-label="Transport Plot Modes">
-                    <button type="button" class="castep-tr-mode-pill active" data-mode="mobility_conc" onclick="setCastepTrChartMode('mobility_conc')">μ(n<sub>c</sub>) &amp; μ(C<sub>d</sub>)</button>
-                    <button type="button" class="castep-tr-mode-pill" data-mode="mobility_t" onclick="setCastepTrChartMode('mobility_t')">μ(T) 0–600K</button>
+                    <button type="button" class="castep-tr-mode-pill active" data-mode="mobility_conc" onclick="setCastepTrChartMode('mobility_conc')">μ(n<sub>c</sub>) &amp; μ(T) 0–600K</button>
                     <button type="button" class="castep-tr-mode-pill" data-mode="tau_energy" onclick="setCastepTrChartMode('tau_energy')">τ(E) &amp; m*<sub>Drude</sub></button>
                     <button type="button" class="castep-tr-mode-pill" data-mode="dos_temp" onclick="setCastepTrChartMode('dos_temp')">DOS &amp; τ(T)</button>
                     <button type="button" class="castep-tr-mode-pill" data-mode="doping" onclick="setCastepTrChartMode('doping')">m*(n) &amp; ω<sub>p</sub></button>
@@ -3407,18 +3405,18 @@
                       title="Copy FULL Transport &amp; Drude Figure (400–600 DPI)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
                       onclick="copyCastepPlotData('transport', 'full')"
-                      title="Copy FULL Effective Mass, Mobility, Defect Tolerance &amp; Drude Report (TSV → Excel / OriginPro)">📋 Data</button>
+                      title="Copy FULL Effective Mass, Mobility &amp; Drude Report (TSV → Excel / OriginPro)">📋 Data</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="exportCastepCanvasPNG('castep-transport-drude-canvas', 'CASTEP_Drude_Mobility_Transport.png')">📷 PNG</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="exportCastepTransportCSV('summary')">📊 CSV</button>
                     <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
                       onclick="exportCastepTransportXLSX()"
-                      title="Export multi-tab Excel workbook (Summary, Branches, Temp 0-600K, Carrier Conc., Defect C_d, Drude τ(E))">📗 Excel</button>
+                      title="Export multi-tab Excel workbook (Summary, Branches, Temp 0-600K, Carrier Conc., Drude τ(E))">📗 Excel</button>
                   </div>
                 </div>
 
-                <!-- Row 2: Live Temperature, Carrier Density, Energy Window & Phonon Drawer Toggle -->
+                <!-- Row 2: Live Temperature, Carrier Density, Energy Window, Theory & Phonon/Drude Drawer Toggle -->
                 <div class="castep-tb-row">
                   <span class="castep-ctrl-pill">
                     <label class="castep-field-lbl" title="Lattice temperature T (0–600 K, up to 1200 K; 0 K evaluates cryogenic T→0⁺ limit)">T (K):</label>
@@ -3433,57 +3431,22 @@
                       style="font-size:10px; color:#475569; font-weight:700;">cm<sup>−2</sup></span>
                   </span>
 
-                  <span class="castep-ctrl-pill" title="Carrier energy window ±ΔE (meV) around VBM/CBM for Drude relaxation time τ(E) &amp; m*(E)">
+                  <span class="castep-ctrl-pill" title="Carrier energy window ±ΔE (meV) around VBM/CBM for state-resolved Drude relaxation time τ(E)">
                     <label class="castep-field-lbl">τ(E) ±ΔE (meV):</label>
-                    <input type="number" id="castep-tr-tau-ewin" class="castep-input-sm" value="120" step="20" min="40"
+                    <input type="number" id="castep-tr-tau-ewin" class="castep-input-sm" value="100" step="20" min="40"
                       max="500" style="width:50px;" onchange="renderCastepTransportPane()" />
                   </span>
 
-                  <button type="button" id="castep-tr-adv-btn" class="castep-adv-toggle-btn" style="margin-left:auto;"
-                    onclick="toggleCastepTrAdvancedPanel()"
-                    title="Expand/collapse Phonon (C_2D, E1, ODP, POP, IMP), Dielectric, Valley g_v &amp; Optical Drude Bridge">
-                    ⚙️ Phonon &amp; Drude ▾
-                  </button>
-                </div>
-
-                <!-- Row 3: Point-Defect Scattering Strip (e-d, Defect Species, C_d, |M_e-d|) -->
-                <div class="castep-tb-row">
-                  <span class="castep-ctrl-pill castep-ctrl-pill-accent">
-                    <label class="castep-chk-lbl"
-                      title="Include Neutral Point-Defect elastic scattering (e-d, Lowest-Order Born Eq. C2 + Matthiessen Eqs. 1–2)">
-                      <input type="checkbox" id="castep-tr-use-defect" checked onchange="renderCastepTransportPane()" />
-                      <strong style="color:#9a3412;">e-d Defects:</strong>
-                    </label>
-                    <select id="castep-tr-defect-type" class="castep-input" style="font-weight:700; max-width:142px;"
-                      onchange="onCastepDefectSpeciesChange(this.value)"
-                      title="Point-defect configuration (Table I, Bao et al., Phys. Rev. Applied 26, 054068, 2026)">
-                      <option value="v_se" selected>Se Vac. (V_Se)</option>
-                      <option value="v_s">S Vac. (V_S)</option>
-                      <option value="se_s">Se Subst. (Se-S)</option>
-                      <option value="s_se">S Subst. (S-Se)</option>
-                      <option value="o_s">O Subst. (O-S)</option>
-                      <option value="te_se">Te Subst. (Te-Se)</option>
-                      <option value="o_se">O Subst. (O-Se)</option>
-                      <option value="te_s">Te Subst. (Te-S)</option>
-                      <option value="custom">Custom Defect</option>
-                    </select>
-                    <label class="castep-field-lbl"
-                      title="log10 Dimensionless Atomic Defect Concentration C_d (-6 = 1 ppm, -4 = 100 ppm, -3 = 1000 ppm)">log<sub>10</sub>(C<sub>d</sub>):</label>
-                    <input type="number" id="castep-tr-cd-exp" class="castep-input-sm" value="-3.0" step="0.5" min="-7"
-                      max="-1" style="width:50px;" onchange="renderCastepTransportPane()" />
-                    <span id="castep-tr-cd-readout" class="castep-tr-cd-pill"
-                      title="Converted defect concentration in ppm and 2D areal density N_d = n_at·C_d / Ω_2D">1000 ppm</span>
-                  </span>
-
-                  <span class="castep-ctrl-pill" style="margin-left:auto;" title="Effective electron-defect perturbation matrix element |M_e-d| (eV, Eq. C3)">
-                    <label class="castep-field-lbl">|M<sub>e-d</sub>| e/h (eV):</label>
-                    <input type="number" id="castep-tr-med-e" class="castep-input-sm" value="5.21" step="0.25" min="0.1"
-                      max="60" style="width:54px;" title="Electron defect matrix element |M_e-d,e| (eV)"
-                      onchange="onCastepCustomDefectMatrixEdit()" />
-                    <input type="number" id="castep-tr-med-h" class="castep-input-sm" value="16.61" step="0.25" min="0.1"
-                      max="60" style="width:54px;" title="Hole defect matrix element |M_e-d,h| (eV)"
-                      onchange="onCastepCustomDefectMatrixEdit()" />
-                  </span>
+                  <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
+                      onclick="toggleCastepTransportTheoryBox()"
+                      title="Show/hide Boltzmann–Drude transport equations &amp; theoretical references">📖 Equations</button>
+                    <button type="button" id="castep-tr-adv-btn" class="castep-adv-toggle-btn"
+                      onclick="toggleCastepTrAdvancedPanel()"
+                      title="Expand/collapse Phonon (C_2D/C_3D, E1, ODP, POP, IMP), Dielectric, Valley g_v &amp; Optical Drude Bridge">
+                      ⚙️ Phonon &amp; Drude ▾
+                    </button>
+                  </div>
                 </div>
 
                 <!-- Collapsible Compact Drawer: Phonon Deformation Potentials, Dielectric, Valley & Optical Drude Bridge (Directly Above Plot 2!) -->
@@ -3627,12 +3590,11 @@
                           <th>T (K)</th>
                           <th>e<sup>−</sup> m*<sub>D</sub></th>
                           <th>e<sup>−</sup> τ (fs)</th>
-                          <th>e<sup>−</sup> μ<sub>ph</sub></th>
-                          <th>e<sup>−</sup> μ<sub>tot</sub></th>
+                          <th>e<sup>−</sup> μ (cm²/V·s)</th>
                           <th>h<sup>+</sup> m*<sub>D</sub></th>
                           <th>h<sup>+</sup> τ (fs)</th>
-                          <th>h<sup>+</sup> μ<sub>ph</sub></th>
-                          <th>h<sup>+</sup> μ<sub>tot</sub></th>
+                          <th>h<sup>+</sup> μ (cm²/V·s)</th>
+                          <th>σ<sub>tot</sub> (S/cm)</th>
                         </tr>
                       </thead>
                       <tbody id="castep-tr-drude-tbody"></tbody>
@@ -3641,46 +3603,15 @@
                 </div>
               </div>
 
-              <!-- Section 5: Point-Defect Tolerance Table (Bao et al., Phys. Rev. Applied 26, 054068, 2026) & Theory Box -->
-              <div class="castep-atoms-table-card" style="margin-top:10px;">
-                <div
-                  style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
-                  <span style="font-weight:800; font-size:12.5px; color:#0f172a;">🧪 Point-Defect Tolerance Hierarchy (μ<sub>e-d</sub>, μ<sub>e-d+e-ph</sub>, C<sub>sat</sub> &amp; RRR)</span>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <span id="castep-tr-defect-table-meta" class="badge badge-blue" style="font-size:10.5px;">Click any row to apply defect</span>
-                    <button type="button" class="btn btn-outline btn-xs" style="font-weight:700;"
-                      onclick="toggleCastepTransportTheoryBox()">📖 Equations &amp; Theory</button>
-                  </div>
-                </div>
-                <div id="castep-tr-theory-box" class="castep-tr-theory-box" style="display:none;">
-                  <div style="font-weight:800; color:#1e3a8a; margin-bottom:5px;">Theoretical Framework — Linearized BTE-RTA, Matthiessen's Rule &amp; Drude Transport (Bao et al., <em>Phys. Rev. Applied</em> <strong>26</strong>, 054068, 2026; Lu et al., <em>npj Comput. Mater.</em> <strong>6</strong>, 17, 2020)</div>
-                  <ul style="margin:0; padding-left:18px; line-height:1.58;">
-                    <li><strong>Linearized BTE Mobility [Eqs. (A4)–(A6)]:</strong> μ(n<sub>c</sub>, T, C<sub>d</sub>) = (q / n<sub>c</sub>) ∫ dE · g(E) · (v²(E)/d) · τ<sub>tot</sub>(E) · (−∂f⁰/∂E), with exact Fermi–Dirac chemical potential μ<sub>F</sub>(n<sub>c</sub>, T).</li>
-                    <li><strong>Drude Effective Mass &amp; Relaxation Time:</strong> m*<sub>Drude</sub><sup>−1</sup> = (1/n<sub>c</sub>) ∫ dE · g(E) · (v²(E)/d) · (−∂f⁰/∂E), and ⟨τ<sub>Drude</sub>⟩ = m*<sub>Drude</sub> · μ<sub>tot</sub> / e, linking directly to Drude optics ħω<sub>p</sub> and γ<sub>D</sub> = ħ / ⟨τ<sub>Drude</sub>⟩.</li>
-                    <li><strong>Electron–Phonon Scattering [Eq. (B8)]:</strong> 1/τ<sup>ph</sup>(E, T) = 1/τ<sub>ADP</sub>(E, T) [Bloch–Grüneisen 0–600 K] + 1/τ<sub>ODP</sub>(E, T) + 1/τ<sub>POP</sub>(E, T), yielding μ<sub>ph</sub>(T) ∝ T<sup>−α<sub>ph</sub></sup> at high T and acoustic freeze-out as T → 0 K.</li>
-                    <li><strong>Neutral Point-Defect Scattering [Eqs. (C1)–(C2)]:</strong> 1/τ<sup>d</sup>(E, C<sub>d</sub>) = (2π/ħ) · n<sub>at</sub> · C<sub>d</sub> · |M<sub>e-d</sub>|² · ρ<sub>spin</sub>(E) ∝ C<sub>d</sub> · g(E) (independent of T and n<sub>c</sub>; τ<sup>d</sup>(E) drops at DOS peaks).</li>
-                    <li><strong>Matthiessen's Rule, Saturation Defect Concentration &amp; RRR [Eqs. (1)–(3)]:</strong> μ<sub>tot</sub><sup>−1</sup> = μ<sub>e-ph</sub><sup>−1</sup> + (C<sub>d</sub>/10<sup>−6</sup>)·μ<sub>e-d@1ppm</sub><sup>−1</sup>; C<sub>sat</sub> = (1/9)·C<sub>d</sub>·(μ<sub>e-d</sub>/μ<sub>e-ph</sub>) [threshold μ<sub>tot</sub> = 0.9 μ<sub>e-ph</sub>]; RRR ≈ μ(4 K) / μ(300 K).</li>
-                  </ul>
-                </div>
-                <div class="castep-atoms-table-scroll" style="max-height:260px;">
-                  <table class="castep-atoms-table">
-                    <thead>
-                      <tr>
-                        <th>Defect Species</th>
-                        <th>Site</th>
-                        <th>|M<sub>e-d</sub>| e / h (eV)</th>
-                        <th>e<sup>−</sup> μ<sub>e-d</sub> (cm²/V·s)</th>
-                        <th>h<sup>+</sup> μ<sub>e-d</sub> (cm²/V·s)</th>
-                        <th>e<sup>−</sup> μ<sub>tot</sub> (cm²/V·s)</th>
-                        <th>h<sup>+</sup> μ<sub>tot</sub> (cm²/V·s)</th>
-                        <th>e<sup>−</sup> C<sub>sat</sub> (ppm)</th>
-                        <th>h<sup>+</sup> C<sub>sat</sub> (ppm)</th>
-                        <th>RRR (e<sup>−</sup>/h<sup>+</sup>)</th>
-                      </tr>
-                    </thead>
-                    <tbody id="castep-tr-defect-tbody"></tbody>
-                  </table>
-                </div>
+              <!-- Collapsible Boltzmann–Drude Equations & Theory Reference Box -->
+              <div id="castep-tr-theory-box" class="castep-tr-theory-box" style="display:none; margin-top:8px;">
+                <div style="font-weight:800; color:#1e3a8a; margin-bottom:5px;">Theoretical Framework — Linearized BTE-RTA &amp; Drude Carrier Transport (Bao et al., <em>Phys. Rev. Applied</em> <strong>26</strong>, 054068, 2026; Lu et al., <em>npj Comput. Mater.</em> <strong>6</strong>, 17, 2020)</div>
+                <ul style="margin:0; padding-left:18px; line-height:1.58;">
+                  <li><strong>Linearized BTE Mobility:</strong> μ(n<sub>c</sub>, T) = (q / n<sub>c</sub>) ∫ dE · g(E) · (v²(E)/d) · τ<sub>tot</sub>(E) · (−∂f⁰/∂E), with exact Fermi–Dirac chemical potential μ<sub>F</sub>(n<sub>c</sub>, T) computed directly from your uploaded CASTEP band structure &amp; DOS.</li>
+                  <li><strong>Drude Effective Mass &amp; Relaxation Time:</strong> m*<sub>Drude</sub><sup>−1</sup> = (1/n<sub>c</sub>) ∫ dE · g(E) · (v²(E)/d) · (−∂f⁰/∂E), and ⟨τ<sub>Drude</sub>⟩ = m*<sub>Drude</sub> · μ<sub>tot</sub> / e, directly linking to Drude optical plasma frequency ħω<sub>p</sub> and damping γ<sub>D</sub> = ħ / ⟨τ<sub>Drude</sub>⟩.</li>
+                  <li><strong>Scattering Channels (Matthiessen's Rule):</strong> 1/τ<sub>tot</sub>(E, T) = 1/τ<sub>ADP</sub>(E, T) [Bloch–Grüneisen 0–600 K] + 1/τ<sub>ODP</sub>(E, T) + 1/τ<sub>POP</sub>(E, T) + 1/τ<sub>IMP</sub>(E, T), giving μ(T) ∝ T<sup>−α</sup> at high T and acoustic freeze-out as T → 0 K.</li>
+                  <li><strong>State-Resolved τ<sub>n<b>k</b></sub>(E) &amp; DOS:</strong> Each Bloch state (n, <b>k</b>) near VBM/CBM is plotted with its energy- &amp; momentum-resolved relaxation time τ<sub>n<b>k</b></sub> (ps) overlaid with the electronic density of states g(E).</li>
+                </ul>
               </div>
             </div>
 
@@ -9059,8 +8990,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=191_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=191_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=192_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=192_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9069,7 +9000,7 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=191_v116_vesta_viewer" onerror="this.src='/static/app.js?v=191_v116_vesta_viewer'"></script>
+  <script src="app.js?v=192_v116_vesta_viewer" onerror="this.src='/static/app.js?v=192_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
