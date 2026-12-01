@@ -761,6 +761,17 @@ function handleNavTabClick(evt, tabId, el) {
   if (navWrap && navWrap.classList.contains("mobile-expanded")) {
     toggleMobileHorizontalStrip();
   }
+  // If user is currently reading a full News/Blog article and clicks [News & Articles] in menu, return to News homepage!
+  if (tabId === "news") {
+    const fullView = document.getElementById("news-full-article-view");
+    const isReadingFull = Boolean(
+      (fullView && fullView.style.display !== "none") ||
+      (typeof NEWS_STATE !== "undefined" && NEWS_STATE.currentJournalArticleId)
+    );
+    if (isReadingFull && typeof closeNewsFullArticleView === "function") {
+      closeNewsFullArticleView();
+    }
+  }
   switchTab(tabId, el);
   return false;
 }
@@ -31314,9 +31325,9 @@ let NEWS_STATE = {
   returnToEditorAfterSi: false
 };
 
-// --- V182: Lam's Story Magazine Settings, Admin-Cut Regular Issues, Special Issues & Contiguous Auto-Numbering Engine ---
+// --- V186: Lam's Blog Settings, Admin-Cut Regular Issues, Special Issues & Contiguous Auto-Numbering Engine ---
 const DEFAULT_NEWS_SETTINGS = {
-  magazine_name: "Lam's Story",
+  magazine_name: "Lam's Blog",
   eyebrow: "SCIENCE • MATERIALS • TECHNOLOGY • CHRONICLES",
   tagline: "Stories of scientific discovery, 2D materials, semiconductor breakthroughs, and research reflections.",
   founding_year: 2026
@@ -31354,8 +31365,8 @@ function loadNewsSettings() {
     applyLocal();
     applyRemote();
   }
-  // Auto-migrate legacy default branding from v181 -> "Lam's Story"
-  if (!merged.magazine_name || merged.magazine_name === "SKKU Materials Dispatch") {
+  // Auto-migrate legacy default branding from v181/v182 -> "Lam's Blog"
+  if (!merged.magazine_name || merged.magazine_name === "SKKU Materials Dispatch" || merged.magazine_name === "Lam's Story") {
     merged.magazine_name = DEFAULT_NEWS_SETTINGS.magazine_name;
   }
   if (!merged.tagline || merged.tagline === "Scientific news, semiconductor & materials breakthroughs, research highlights, and lab dispatches.") {
@@ -32382,6 +32393,34 @@ function persistNewsArticles() {
   touchLocalNewsMasterTimestamp();
 }
 
+// Clean author byline for Homepage & Archive cards (strips ¹, ², 1, 2, *, †, ✉ indices)
+function formatCleanBylineNames(article, fallback = "Vu Tien Lam") {
+  if (!article) return fallback;
+  if (Array.isArray(article.authors_data) && article.authors_data.length > 0) {
+    const names = article.authors_data
+      .map(a => String(a && a.name || "")
+        .replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹*†✉]+/g, "")
+        .replace(/\s*\d+(?:\s*[,;]\s*\d+)*\s*$/g, "")
+        .trim())
+      .filter(Boolean);
+    if (names.length > 0) return names.join(", ");
+  }
+  const raw = String(article.authors || "").trim();
+  if (!raw) return fallback;
+  const cleaned = raw
+    .replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹*†✉]+/g, "")
+    .split(",")
+    .map(part => part.replace(/\s*\d+(?:\s*[,;]\s*\d+)*\s*$/g, "").trim())
+    .filter(Boolean)
+    .join(", ");
+  return cleaned || fallback;
+}
+window.formatCleanBylineNames = formatCleanBylineNames;
+
 // --- Category Badge & Topic Bucket Matching Helpers (V181) ---
 function getCategoryBadgeClass(category) {
   const c = String(category || "").toLowerCase();
@@ -32537,19 +32576,26 @@ function renderNewsTab() {
     }
   }
 
-  // Update Live Latest Stories Ticker Bar right under Masthead
+  // Update Live Auto-Scrolling Right-to-Left News Ticker Bar right under Masthead (V186)
   const tickerEl = document.getElementById("news-latest-ticker");
   if (tickerEl) {
-    const topTicker = sortedByDateAll.slice(0, 3);
+    const topTicker = sortedByDateAll.slice(0, 8);
     if (topTicker.length > 0) {
+      const renderTickerItems = () => topTicker.map((art) => {
+        const tm = pubIndex.get(String(art.id));
+        return `<span class="mag-ticker-link" onclick="openNewsJournalModal('${escapeHtml(art.id)}')" title="${escapeHtml(art.title)}">${tm ? `<strong>[${escapeHtml(tm.shortIssueBadge)}]</strong>` : ""}<span>${escapeHtml(art.title)}</span></span><span class="mag-ticker-sep">&bull;</span>`;
+      }).join("");
+      const itemsMarkup = renderTickerItems();
+      const totalChars = topTicker.reduce((acc, a) => acc + String(a.title || "").length + 18, 0);
+      const durationSec = Math.max(18, Math.min(72, Math.round(totalChars * 0.16)));
       tickerEl.style.display = "flex";
       tickerEl.innerHTML = `
         <span class="mag-ticker-label"><span class="mag-ticker-dot"></span> LATEST</span>
-        <div class="mag-ticker-items">
-          ${topTicker.map((art, i) => {
-            const tm = pubIndex.get(String(art.id));
-            return `${i > 0 ? `<span class="mag-ticker-sep">&bull;</span>` : ""}<span class="mag-ticker-link" onclick="openNewsJournalModal('${escapeHtml(art.id)}')" title="${escapeHtml(art.title)}">${tm ? `<strong>[${escapeHtml(tm.shortIssueBadge)}]</strong> ` : ""}${escapeHtml(art.title)}</span>`;
-          }).join("")}
+        <div class="mag-ticker-viewport" aria-label="Latest News Ticker">
+          <div class="mag-ticker-track" style="--ticker-duration:${durationSec}s;">
+            <div class="mag-ticker-items">${itemsMarkup}</div>
+            <div class="mag-ticker-items" aria-hidden="true">${itemsMarkup}</div>
+          </div>
         </div>
       `;
     } else {
@@ -32923,7 +32969,7 @@ function renderNewsTab() {
               ${renderScientificRichText(featuredLead.abstract || "")}
             </div>
             <div class="news-card-authors" style="margin-bottom:12px;">
-              <strong>By:</strong> ${renderScientificRichText(featuredLead.authors || "Vu Tien Lam")}
+              <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(featuredLead, "Vu Tien Lam"))}
             </div>
             <div class="mag-lead-footer">
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -33061,7 +33107,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
           </h4>
           ${article.subtitle ? `<div style="font-size:12.8px; color:#6b4e38; font-weight:600; margin-bottom:5px;">${escapeHtml(article.subtitle)}</div>` : ""}
           <div class="news-vol-art-authors">
-            <strong>By:</strong> ${renderScientificRichText(article.authors || "SKKU Editorial Desk")}
+            <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(article, "SKKU Editorial Desk"))}
           </div>
           <div class="news-vol-art-abstract">
             ${renderScientificRichText(article.abstract || "")}
@@ -34525,19 +34571,32 @@ function openNewsJournalModal(articleId) {
     </div>
   ` : "";
 
-  // Structured authors & affiliations (V110)
+  // Structured authors & affiliations (V110 / V186 visibility toggles)
+  const isMagazineFormat = (article.story_format === "magazine") || (!article.story_format && /news|breaking|highlight|announcement|feature|perspective|communication/i.test(String(article.category || "")));
+  const showAffs = article.show_affiliations !== undefined ? Boolean(article.show_affiliations) : !isMagazineFormat;
+  const showCorr = article.show_corresponding !== undefined ? Boolean(article.show_corresponding) : !isMagazineFormat;
+  const showContribs = article.show_contributions !== undefined ? Boolean(article.show_contributions) : !isMagazineFormat;
+
   const structuredAuthors = getArticleStructuredAuthors(article);
   const structuredAffs = getArticleStructuredAffiliations(article);
 
-  // V113: Formatted authors inline row with Co-first (†) support and true upperscript indices
+  // V186: Respect showAffs & showCorr toggles cleanly (News/Blog stories hide ¹, ², ✉ & email unless enabled!)
   const coFirstAuthors = structuredAuthors.filter(a => a.is_co_first);
 
   const authorsListHtml = structuredAuthors.map((auth, idx) => {
-    const affNums = (auth.affiliations && auth.affiliations.length > 0) ? auth.affiliations.join(",") : "1";
+    const affNums = showAffs
+      ? ((auth.affiliations && auth.affiliations.length > 0) ? auth.affiliations.join(",") : (structuredAffs.length > 0 ? "1" : ""))
+      : "";
     const isLast = idx === structuredAuthors.length - 1;
-    const coFirstMark = auth.is_co_first ? ",†" : "";
-    const fullSup = affNums ? `${affNums}${coFirstMark}` : (auth.is_co_first ? "†" : "");
-    return `<span class="nature-author-item" data-author-index="${idx}"><a class="nature-author-link" href="javascript:void(0)" onclick="toggleNatureAuthorPopover(event, '${escapeHtml(article.id)}', ${idx})"><span class="nature-author-name-text">${escapeHtml(auth.name)}</span><sup class="nature-author-sup">${escapeHtml(fullSup)}</sup>${auth.is_corresponding ? `<span class="nature-author-email-icon" title="Corresponding Author">&#9993;</span>` : ""}</a>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
+    const coFirstMark = auth.is_co_first ? (affNums ? ",†" : "†") : "";
+    const fullSup = `${affNums}${coFirstMark}`;
+    const showMailIcon = Boolean(showCorr && auth.is_corresponding);
+    const hasPopoverInfo = Boolean((showAffs && structuredAffs.length > 0) || showMailIcon || auth.is_co_first);
+    const innerContent = `<span class="nature-author-name-text">${escapeHtml(auth.name)}</span>${fullSup ? `<sup class="nature-author-sup">${escapeHtml(fullSup)}</sup>` : ""}${showMailIcon ? `<span class="nature-author-email-icon" title="Corresponding Author">&#9993;</span>` : ""}`;
+    if (hasPopoverInfo) {
+      return `<span class="nature-author-item" data-author-index="${idx}"><a class="nature-author-link" href="javascript:void(0)" onclick="toggleNatureAuthorPopover(event, '${escapeHtml(article.id)}', ${idx})">${innerContent}</a>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
+    }
+    return `<span class="nature-author-item" data-author-index="${idx}"><span class="nature-author-plain">${innerContent}</span>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
   }).join("");
 
   const affsTerminalHtml = structuredAffs.map(a => `
@@ -34598,8 +34657,8 @@ function openNewsJournalModal(articleId) {
     processedBodyHtml = article.content_html || "<p>Article text in preparation.</p>";
   }
 
-  // Add standard Nature terminal sections to TOC (V113: conditional Author information)
-  const hasAuthorDecls = structuredAffs.length > 0 || (article.show_contributions !== false) || (article.show_corresponding !== false) || coFirstAuthors.length > 1;
+  // Add standard Nature terminal sections to TOC (V186: honor showAffs, showContribs, showCorr)
+  const hasAuthorDecls = (showAffs && structuredAffs.length > 0) || showContribs || showCorr || coFirstAuthors.length > 1;
   if (hasAuthorDecls) {
     tocList.push({ id: "nature-sec-declarations", label: "Author information" });
   }
@@ -34659,7 +34718,6 @@ function openNewsJournalModal(articleId) {
   const pubYear = pubMeta ? pubMeta.year : getArticleYear(article);
   const cleanDoiStr = pubMeta ? pubMeta.cleanDoi : doiStr;
   const readMin = pubMeta ? pubMeta.readMin : 1;
-  const isMagazineFormat = (article.story_format === "magazine") || (!article.story_format && /news|breaking|highlight|announcement|feature|perspective|communication/i.test(String(article.category || "")));
   const summaryHeading = isMagazineFormat ? "Summary" : "Abstract";
 
   // Update TOC for Magazine vs Scientific Journal format
@@ -34721,7 +34779,7 @@ function openNewsJournalModal(articleId) {
 
   const relatedStoriesHtml = relatedStories.length > 0 ? `
     <section class="nature-section" id="nature-sec-related">
-      <h2 class="nature-section-title">More in ${escapeHtml(settings.magazine_name || "Lam's Story")}</h2>
+      <h2 class="nature-section-title">More in ${escapeHtml(settings.magazine_name || "Lam's Blog")}</h2>
       <div class="mag-reader-related-grid">
         ${relatedStories.map(rel => {
           const rm = pubIndex.get(String(rel.id));
@@ -34788,16 +34846,16 @@ function openNewsJournalModal(articleId) {
 
           <!-- Comprehensive Print & PDF Affiliations List -->
           <div class="nature-print-affiliations-block">
-            ${structuredAffs.map(a => `<div class="nature-print-aff-item"><span class="nature-print-aff-num">${a.id}.</span> ${escapeHtml(a.text)}</div>`).join("")}
+            ${showAffs ? structuredAffs.map(a => `<div class="nature-print-aff-item"><span class="nature-print-aff-num">${a.id}.</span> ${escapeHtml(a.text)}</div>`).join("") : ""}
             ${coFirstAuthors.length > 1 ? `<div class="nature-print-meta-item"><strong>* Equal contribution:</strong> ${coFirstAuthors.map(a => escapeHtml(a.name)).join(", ")} contributed equally to this work.</div>` : ""}
-            ${(article.show_corresponding !== false) ? `<div class="nature-print-meta-item"><strong>✉ Correspondence:</strong> ${escapeHtml(corrAuthors.map(a => `${a.name}${a.email ? ` (${a.email})` : ''}`).join('; ') || article.corresponding_email || 'Vu Tien Lam (lamvt.skku@gmail.com)')}</div>` : ""}
+            ${showCorr ? `<div class="nature-print-meta-item"><strong>✉ Correspondence:</strong> ${escapeHtml(corrAuthors.map(a => `${a.name}${a.email ? ` (${a.email})` : ''}`).join('; ') || article.corresponding_email || 'Vu Tien Lam (lamvt.skku@gmail.com)')}</div>` : ""}
           </div>
         </div>
 
         <!-- Citation & Permanent Link Bar -->
         <div class="nature-citation-bar">
           <div class="nature-citation-info">
-            <span class="nature-citation-text"><em>${escapeHtml(settings.magazine_name || "Lam's Story")}</em>, ${escapeHtml(pubMeta ? pubMeta.citationLine : `${volumeName}, No. ${articleNum}`)} (${escapeHtml(String(pubYear))})</span>
+            <span class="nature-citation-text"><em>${escapeHtml(settings.magazine_name || "Lam's Blog")}</em>, ${escapeHtml(pubMeta ? pubMeta.citationLine : `${volumeName}, No. ${articleNum}`)} (${escapeHtml(String(pubYear))})</span>
             <button type="button" class="nature-citation-cite-btn" onclick="copyNewsCitation()">📋 Cite</button>
           </div>
           <div class="nature-doi-row">
@@ -34828,12 +34886,10 @@ function openNewsJournalModal(articleId) {
             ${processedBodyHtml}
           </div>
 
-          <!-- Author Information Declarations (Customizable Visibility) -->
+          <!-- Author Information Declarations (Customizable Visibility - V186) -->
           ${(() => {
-            const showContribs = article.show_contributions !== false;
-            const showCorr = article.show_corresponding !== false;
             const customContribs = article.contributions_text ? article.contributions_text.trim() : "";
-            const hasDecls = structuredAffs.length > 0 || showContribs || showCorr || coFirstAuthors.length > 1;
+            const hasDecls = (showAffs && structuredAffs.length > 0) || showContribs || showCorr || coFirstAuthors.length > 1;
             if (!hasDecls) return "";
 
             function genDefaultContribs(auths) {
@@ -34850,7 +34906,7 @@ function openNewsJournalModal(articleId) {
             return `
               <section class="nature-section nature-declarations" id="nature-sec-declarations">
                 <h2 class="nature-section-title">Author information</h2>
-                ${structuredAffs.length > 0 ? `
+                ${(showAffs && structuredAffs.length > 0) ? `
                   <div class="nature-decl-block">
                     <h3 class="nature-decl-heading">Authors and Affiliations</h3>
                     <div class="nature-decl-affs">
@@ -35077,10 +35133,9 @@ function toggleNatureAuthorPopover(event, articleId, authorIdx) {
   }
 
   const articles = loadNewsArticles();
-  let article = articles.find(a => String(a.id) === String(articleId));
-  if (!article && articleId === "preview_temp") {
-    article = STATE.newsArticles?.find(a => a.id === "preview_temp");
-  }
+  let article = (String(articleId) === "preview_temp" && NEWS_STATE.previewTempArticle)
+    ? NEWS_STATE.previewTempArticle
+    : articles.find(a => String(a.id) === String(articleId));
   if (!article) return;
 
   const authors = getArticleStructuredAuthors(article);
@@ -35088,30 +35143,35 @@ function toggleNatureAuthorPopover(event, articleId, authorIdx) {
   const author = authors[authorIdx];
   if (!author) return;
 
+  const isMagFmt = (article.story_format === "magazine") || (!article.story_format && /news|breaking|highlight|announcement|feature|perspective|communication/i.test(String(article.category || "")));
+  const showAffs = article.show_affiliations !== undefined ? Boolean(article.show_affiliations) : !isMagFmt;
+  const showCorr = article.show_corresponding !== undefined ? Boolean(article.show_corresponding) : !isMagFmt;
   const authorAffIds = (author.affiliations && author.affiliations.length > 0) ? author.affiliations : [1];
   const matchedAffs = affs.filter(a => authorAffIds.includes(a.id));
-  const displayAffs = matchedAffs.length > 0 ? matchedAffs : affs.slice(0, 1);
+  const displayAffs = showAffs ? (matchedAffs.length > 0 ? matchedAffs : affs.slice(0, 1)) : [];
 
   popover.dataset.activeAuthor = String(authorIdx);
   popover.innerHTML = `
     <div class="nature-popover-caret"></div>
     <div class="nature-popover-header">
       <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-        ${author.is_corresponding ? `<span class="nature-popover-tag">&#9993; Corresponding author</span>` : ""}
+        ${showCorr && author.is_corresponding ? `<span class="nature-popover-tag">&#9993; Corresponding author</span>` : ""}
         ${author.is_co_first ? `<span class="nature-popover-tag nature-popover-tag-cofirst">👥 Co-first author (&dagger;)</span>` : ""}
-        ${!author.is_corresponding && !author.is_co_first ? `<span class="nature-popover-tag">Author</span>` : ""}
+        ${!(showCorr && author.is_corresponding) && !author.is_co_first ? `<span class="nature-popover-tag">Author</span>` : ""}
       </div>
       <button type="button" class="nature-popover-close-btn" onclick="closeNatureAuthorPopover()" aria-label="Close author info">&times;</button>
     </div>
     <h4 class="nature-popover-name">${escapeHtml(author.name)}</h4>
-    <div class="nature-popover-aff-list">
-      ${displayAffs.map(a => `
-        <div class="nature-popover-aff-item">
-          <strong>${a.id}.</strong> ${escapeHtml(a.text)}
-        </div>
-      `).join("")}
-    </div>
-    ${author.is_corresponding && author.email ? `
+    ${displayAffs.length > 0 ? `
+      <div class="nature-popover-aff-list">
+        ${displayAffs.map(a => `
+          <div class="nature-popover-aff-item">
+            <strong>${a.id}.</strong> ${escapeHtml(a.text)}
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+    ${showCorr && author.is_corresponding && author.email ? `
       <div class="nature-popover-email">
         <span class="nature-popover-email-label">&#9993; Contact:</span>
         <a href="mailto:${escapeHtml(author.email)}" class="nature-popover-email-link">${escapeHtml(author.email)}</a>
@@ -35198,7 +35258,7 @@ function copyNewsCitation() {
   const citePart = meta ? meta.citationLine : `${getArticleVolume(a)}, No. 01`;
   const newsSlug = (typeof TAB_URL_SLUGS !== "undefined" && TAB_URL_SLUGS.news) ? TAB_URL_SLUGS.news : "updates/news";
   const canonicalUrl = `${window.location.origin}${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(a.id)}`;
-  const citation = `${a.authors || "Vu Tien Lam"} (${year}). ${a.title}. ${settings.magazine_name || "Lam's Story"}, ${citePart}. ${canonicalUrl}`;
+  const citation = `${formatCleanBylineNames(a, "Vu Tien Lam")} (${year}). ${a.title}. ${settings.magazine_name || "Lam's Blog"}, ${citePart}. ${canonicalUrl}`;
 
   navigator.clipboard.writeText(citation).then(() => {
     showToast("📋 Citation copied to clipboard!", "success");
@@ -35574,14 +35634,20 @@ function toggleEditorManualNumbering(enabled) {
 }
 
 function onEditorStoryFormatChange(fmt) {
+  const showAffsCb = document.getElementById("news-edit-show-affiliations");
   const showContribsCb = document.getElementById("news-edit-show-contributions");
   const showCorrCb = document.getElementById("news-edit-show-corresponding");
+  const contribsWrap = document.getElementById("news-edit-contributions-wrap");
   if (fmt === "magazine") {
+    if (showAffsCb) showAffsCb.checked = false;
     if (showContribsCb) showContribsCb.checked = false;
     if (showCorrCb) showCorrCb.checked = false;
+    if (contribsWrap) contribsWrap.style.display = "none";
   } else {
+    if (showAffsCb) showAffsCb.checked = true;
     if (showContribsCb) showContribsCb.checked = true;
     if (showCorrCb) showCorrCb.checked = true;
+    if (contribsWrap) contribsWrap.style.display = "block";
   }
 }
 
@@ -35637,12 +35703,15 @@ function applyNewsStoryTemplate(tplKey) {
   const catInput = document.getElementById("news-edit-category");
   const fmtInput = document.getElementById("news-edit-format");
   const editorBody = document.getElementById("news-editor-body");
+  const showAffsCb = document.getElementById("news-edit-show-affiliations");
   const showContribsCb = document.getElementById("news-edit-show-contributions");
   const showCorrCb = document.getElementById("news-edit-show-corresponding");
+  const contribsWrap = document.getElementById("news-edit-contributions-wrap");
   const templates = {
     news: {
-      category: "Science & Tech News",
+      category: "News",
       format: "magazine",
+      affs: false,
       contribs: false,
       corr: false,
       html: `<p><strong>SEOUL / SUWON —</strong> Open with the most important scientific or industry development in 2–3 crisp sentences answering who, what, when, and why it matters.</p>
@@ -35658,6 +35727,7 @@ function applyNewsStoryTemplate(tplKey) {
     highlight: {
       category: "Research Highlight",
       format: "magazine",
+      affs: false,
       contribs: false,
       corr: false,
       html: `<h2>Why This Discovery Matters</h2>
@@ -35670,8 +35740,9 @@ function applyNewsStoryTemplate(tplKey) {
     feature: {
       category: "Feature & Perspective",
       format: "magazine",
+      affs: false,
       contribs: false,
-      corr: true,
+      corr: false,
       html: `<h2>The Big Picture</h2>
 <p>Introduce the broader trend shaping 2D materials, spintronics, AI-driven discovery, or next-generation semiconductor manufacturing.</p>
 <blockquote>“Insert a concise editorial pull quote or researcher perspective here.”</blockquote>
@@ -35681,8 +35752,9 @@ function applyNewsStoryTemplate(tplKey) {
     announcement: {
       category: "Announcement",
       format: "magazine",
+      affs: false,
       contribs: false,
-      corr: true,
+      corr: false,
       html: `<h2>Overview</h2>
 <p>Share the key announcement details (date, milestone, new infrastructure, collaboration, or upcoming seminar).</p>
 <ul>
@@ -35696,6 +35768,7 @@ function applyNewsStoryTemplate(tplKey) {
     paper: {
       category: "Research Article",
       format: "journal",
+      affs: true,
       contribs: true,
       corr: true,
       html: `<h2>1. Introduction</h2>
@@ -35713,8 +35786,10 @@ function applyNewsStoryTemplate(tplKey) {
   const t = templates[tplKey] || templates.news;
   if (catInput) catInput.value = t.category;
   if (fmtInput) fmtInput.value = t.format;
-  if (showContribsCb) showContribsCb.checked = t.contribs;
-  if (showCorrCb) showCorrCb.checked = t.corr;
+  if (showAffsCb) showAffsCb.checked = Boolean(t.affs);
+  if (showContribsCb) showContribsCb.checked = Boolean(t.contribs);
+  if (showCorrCb) showCorrCb.checked = Boolean(t.corr);
+  if (contribsWrap) contribsWrap.style.display = t.contribs ? "block" : "none";
   if (editorBody) editorBody.innerHTML = t.html;
   updateEditorWordStats();
   showToast(`⚡ Applied "${t.category}" editorial template.`, "info");
@@ -35759,8 +35834,10 @@ function openNewsEditorModal(articleId = null) {
   const abstractInput = document.getElementById("news-edit-abstract");
   const editorBody = document.getElementById("news-editor-body");
   const modalTitle = document.getElementById("news-editor-modal-title");
+  const showAffsCb = document.getElementById("news-edit-show-affiliations");
   const showContribsCb = document.getElementById("news-edit-show-contributions");
   const contribsTextInput = document.getElementById("news-edit-contributions-text");
+  const contribsWrap = document.getElementById("news-edit-contributions-wrap");
   const showCorrCb = document.getElementById("news-edit-show-corresponding");
 
   const todayStr = new Date().toISOString().split("T")[0];
@@ -35792,9 +35869,15 @@ function openNewsEditorModal(articleId = null) {
     if (featuredCb) featuredCb.checked = Boolean(existing.is_featured);
     if (sourceNameInput) sourceNameInput.value = existing.source_name || "";
     if (sourceUrlInput) sourceUrlInput.value = existing.source_url || "";
-    if (showContribsCb) showContribsCb.checked = existing.show_contributions !== false;
+    const isExistingMag = inferredFmt === "magazine";
+    const initShowAffs = existing.show_affiliations !== undefined ? Boolean(existing.show_affiliations) : !isExistingMag;
+    const initShowContribs = existing.show_contributions !== undefined ? Boolean(existing.show_contributions) : !isExistingMag;
+    const initShowCorr = existing.show_corresponding !== undefined ? Boolean(existing.show_corresponding) : !isExistingMag;
+    if (showAffsCb) showAffsCb.checked = initShowAffs;
+    if (showContribsCb) showContribsCb.checked = initShowContribs;
+    if (contribsWrap) contribsWrap.style.display = initShowContribs ? "block" : "none";
     if (contribsTextInput) contribsTextInput.value = existing.contributions_text || "";
-    if (showCorrCb) showCorrCb.checked = existing.show_corresponding !== false;
+    if (showCorrCb) showCorrCb.checked = initShowCorr;
     if (authorsInput) authorsInput.value = existing.authors || "";
     if (emailInput) emailInput.value = existing.corresponding_email || "";
     if (affsInput) affsInput.value = existing.affiliations || "";
@@ -35834,13 +35917,15 @@ function openNewsEditorModal(articleId = null) {
     if (idInput) idInput.value = "";
     if (titleInput) titleInput.value = "";
     if (subtitleInput) subtitleInput.value = "";
-    if (catInput) catInput.value = "Science & Tech News";
+    if (catInput) catInput.value = "News";
     if (statusInput) statusInput.value = "Published";
     if (fmtInput) fmtInput.value = "magazine";
     if (featuredCb) featuredCb.checked = false;
     if (sourceNameInput) sourceNameInput.value = "";
     if (sourceUrlInput) sourceUrlInput.value = "";
+    if (showAffsCb) showAffsCb.checked = false;
     if (showContribsCb) showContribsCb.checked = false;
+    if (contribsWrap) contribsWrap.style.display = "none";
     if (contribsTextInput) contribsTextInput.value = "";
     if (showCorrCb) showCorrCb.checked = false;
     if (authorsInput) authorsInput.value = "Vu Tien Lam¹*";
@@ -35925,8 +36010,10 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   const kwInput = document.getElementById("news-edit-keywords");
   const abstractInput = document.getElementById("news-edit-abstract");
   const editorBody = document.getElementById("news-editor-body");
+  const showAffsCb = document.getElementById("news-edit-show-affiliations");
   const showContribsCb = document.getElementById("news-edit-show-contributions");
   const contribsTextInput = document.getElementById("news-edit-contributions-text");
+  const contribsWrap = document.getElementById("news-edit-contributions-wrap");
   const showCorrCb = document.getElementById("news-edit-show-corresponding");
 
   syncAuthorAffiliationsBuilder();
@@ -35973,6 +36060,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     cover_image: finalCover,
     keywords: (kwInput && kwInput.value || "").trim(),
     abstract: (abstractInput && abstractInput.value || "").trim(),
+    show_affiliations: showAffsCb ? Boolean(showAffsCb.checked) : false,
     show_contributions: showContribsCb ? Boolean(showContribsCb.checked) : false,
     contributions_text: (contribsTextInput && contribsTextInput.value || "").trim(),
     show_corresponding: showCorrCb ? Boolean(showCorrCb.checked) : false,
@@ -36081,6 +36169,7 @@ function previewCurrentEditorArticle() {
   const keywords = document.getElementById("news-edit-keywords")?.value || "";
   const abstract = document.getElementById("news-edit-abstract")?.value || "";
   const content = document.getElementById("news-editor-body")?.innerHTML || "";
+  const showAffs = Boolean(document.getElementById("news-edit-show-affiliations")?.checked);
   const showContribs = Boolean(document.getElementById("news-edit-show-contributions")?.checked);
   const showCorr = Boolean(document.getElementById("news-edit-show-corresponding")?.checked);
   const contribsText = (document.getElementById("news-edit-contributions-text")?.value || "").trim();
@@ -36108,6 +36197,7 @@ function previewCurrentEditorArticle() {
     content_html: typeof sanitizeEditorialHtml === "function"
       ? sanitizeEditorialHtml(content, { preserveAlignment: true })
       : content,
+    show_affiliations: showAffs,
     show_contributions: showContribs,
     show_corresponding: showCorr,
     contributions_text: contribsText,
