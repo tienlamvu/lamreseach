@@ -15870,7 +15870,7 @@ textarea.dft-ed-code-surface::placeholder {
   border: 1px solid #e3ceb6;
   border-top: 4px solid #2b1f17;
   border-radius: 12px;
-  padding: 16px 24px 16px 24px;
+  padding: 8px 24px 14px 24px;
   margin-bottom: 18px;
   box-shadow: 0 6px 22px rgba(43, 31, 23, 0.06);
   position: relative;
@@ -16071,9 +16071,9 @@ textarea.dft-ed-code-surface::placeholder {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
   border-bottom: 1px solid #ead8c4;
 }
 .mag-masthead-eyebrow-group {
@@ -16110,12 +16110,12 @@ textarea.dft-ed-code-surface::placeholder {
   color: #6a5849;
   font-weight: 600;
 }
-/* News Masthead Date, Weather & City Picker Widget (v200) */
+/* News Masthead Date, Weather & City Picker Widget (v201 compact slim) */
 .news-wx-widget {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 13px;
+  gap: 10px;
   user-select: none;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
 }
@@ -16125,24 +16125,24 @@ textarea.dft-ed-code-surface::placeholder {
   align-items: flex-end;
   justify-content: center;
   text-align: right;
-  line-height: 1.3;
-  gap: 1px;
+  line-height: 1.15;
+  gap: 0;
 }
 .news-wx-city-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: transparent;
   border: 1px solid transparent;
-  padding: 1px 6px;
-  margin-right: -6px;
-  border-radius: 6px;
-  font-size: 14px;
+  padding: 0 5px;
+  margin-right: -5px;
+  border-radius: 5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: #4f463e;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 .news-wx-city-btn:hover,
 .news-wx-city-btn.open {
@@ -16151,7 +16151,7 @@ textarea.dft-ed-code-surface::placeholder {
   color: #8b3a1a;
 }
 .news-wx-caret {
-  font-size: 11px;
+  font-size: 10px;
   opacity: 0.7;
   transition: transform 0.18s ease;
 }
@@ -16159,27 +16159,28 @@ textarea.dft-ed-code-surface::placeholder {
   transform: rotate(180deg);
 }
 .news-wx-date {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 400;
   color: #6b6158;
   letter-spacing: 0.005em;
+  line-height: 1.2;
   white-space: nowrap;
 }
 .news-wx-divider {
   width: 1px;
-  height: 34px;
+  height: 24px;
   background: #d8cdc2;
   flex-shrink: 0;
 }
 .news-wx-right {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: transparent;
   border: 1px solid transparent;
-  padding: 2px 6px;
-  margin-right: -6px;
-  border-radius: 8px;
+  padding: 0 5px;
+  margin-right: -5px;
+  border-radius: 7px;
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease;
 }
@@ -16191,17 +16192,17 @@ textarea.dft-ed-code-surface::placeholder {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 28px;
+  width: 28px;
+  height: 22px;
   flex-shrink: 0;
 }
 .news-wx-icon svg {
-  width: 36px;
-  height: 28px;
+  width: 28px;
+  height: 22px;
   display: block;
 }
 .news-wx-temp {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 400;
   color: #3b3530;
   letter-spacing: -0.02em;
