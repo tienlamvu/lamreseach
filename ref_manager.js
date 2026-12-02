@@ -117,7 +117,7 @@
 
   function _getUserMendeleyCreds(accountKeyOverride = null) {
     const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
-    if (!key) return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "" };
+    if (!key) return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "", two_way_sync: true, folder_id_map: {} };
     if (key === "admin") _migrateLegacyMendeleyIntoAccount(key);
     try {
       const raw = localStorage.getItem(`${LS_MEND_ACCT_PREFIX}::${key}`);
@@ -128,11 +128,15 @@
           client_secret: String(parsed.client_secret || ""),
           access_token: String(parsed.access_token || ""),
           refresh_token: String(parsed.refresh_token || ""),
-          last_sync: String(parsed.last_sync || "")
+          last_sync: String(parsed.last_sync || ""),
+          two_way_sync: parsed.two_way_sync !== false,
+          folder_id_map: (parsed.folder_id_map && typeof parsed.folder_id_map === "object" && !Array.isArray(parsed.folder_id_map))
+            ? { ...parsed.folder_id_map }
+            : {}
         };
       }
     } catch (e) {}
-    return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "" };
+    return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "", two_way_sync: true, folder_id_map: {} };
   }
 
   function _saveUserMendeleyCreds(patch, accountKeyOverride = null) {
@@ -359,9 +363,14 @@
     STATE.refGroups = Array.from(grpSet).sort((a, b) => a.localeCompare(b));
   }
 
-  function rmPersistFolderLists(saveCloud = true) {
+  function rmPersistFolderLists(saveCloud = true, overwriteStorage = false) {
     if (!_isLoggedInAny()) return;
-    rmEnsureFolderLists();
+    if (!overwriteStorage) {
+      rmEnsureFolderLists();
+    } else {
+      STATE.refCollections = Array.from(new Set((STATE.refCollections || []).map(x => String(x || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      STATE.refGroups = Array.from(new Set((STATE.refGroups || []).map(x => String(x || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    }
     const colLs = _scopedLsKey(LS_COLLECTIONS_PREFIX);
     const grpLs = _scopedLsKey(LS_GROUPS_PREFIX);
     try {
@@ -501,7 +510,19 @@
     master.notes = noteParts.join("\n---\n");
 
     rmPersistPaperChanges("Merged Duplicates", `Merged ${papers.length} copies of "${_cleanText(master.title).slice(0, 60)}"`);
-    showToast(`✅ Merged ${papers.length} duplicate entries into 1 clean record (extras moved to Trash).`, "success");
+    if (_isMendeleyTwoWayActive()) {
+      (async () => {
+        if (_isOwnEditablePaper(master)) await rmPushUpdateToMendeley(master, { silent: true });
+        for (const ex of extras) {
+          if (_isOwnEditablePaper(ex) && ex.mendeley_id) {
+            await rmPushTrashToMendeley(ex, { silent: true });
+          }
+        }
+      })();
+      showToast(`✅ Merged ${papers.length} duplicate entries & synced to Mendeley (extras moved to Trash).`, "success");
+    } else {
+      showToast(`✅ Merged ${papers.length} duplicate entries into 1 clean record (extras moved to Trash).`, "success");
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1023,7 +1044,12 @@ ${itemsXml}
     }
     rmPersistFolderLists(true);
     rmSelectFolder(kind, clean);
-    showToast(`✅ Created ${kind} "${clean}"`, "success");
+    if (kind === "collection" && _isMendeleyTwoWayActive()) {
+      rmPushFolderCreateToMendeley(clean);
+      showToast(`✅ Created collection "${clean}" & syncing to Mendeley...`, "success");
+    } else {
+      showToast(`✅ Created ${kind} "${clean}"`, "success");
+    }
   };
 
   window.rmRenameFolder = function (kind, oldName) {
@@ -1042,13 +1068,23 @@ ${itemsXml}
       p[field] = p[field].map(x => (x === oldName ? clean : x));
     });
     if (RM_STATE.activeFolderName === oldName) RM_STATE.activeFolderName = clean;
+    rmPersistFolderLists(false, true);
     rmPersistPaperChanges(`Renamed ${kind}`, `${oldName} → ${clean}`);
-    showToast(`✅ Renamed ${kind} to "${clean}"`, "success");
+    if (kind === "collection" && _isMendeleyTwoWayActive()) {
+      rmPushFolderRenameToMendeley(oldName, clean);
+      showToast(`✅ Renamed collection to "${clean}" & synced to Mendeley!`, "success");
+    } else {
+      showToast(`✅ Renamed ${kind} to "${clean}"`, "success");
+    }
   };
 
   window.rmDeleteFolder = async function (kind, name) {
     if (!requireAdminAuth()) return;
-    const ok = await confirmAction(`Remove ${kind} "${name}"?`, "References inside will remain safely in All References.");
+    const syncMendeleyCol = kind === "collection" && _isMendeleyTwoWayActive();
+    const desc = syncMendeleyCol
+      ? "References inside remain in All References. Two-Way Sync is ON — this Collection folder will also be removed in Mendeley."
+      : "References inside will remain safely in All References.";
+    const ok = await confirmAction(`Remove ${kind} "${name}"?`, desc);
     if (!ok) return;
     rmEnsureFolderLists();
     if (kind === "group") STATE.refGroups = STATE.refGroups.filter(x => x !== name);
@@ -1062,8 +1098,14 @@ ${itemsXml}
       RM_STATE.view = "all";
       RM_STATE.activeFolderName = "";
     }
+    rmPersistFolderLists(false, true);
     rmPersistPaperChanges(`Removed ${kind}`, name);
-    showToast(`Removed ${kind} "${name}". References remain in your library.`, "info");
+    if (syncMendeleyCol) {
+      rmPushFolderDeleteToMendeley(name);
+      showToast(`Removed collection "${name}" on website & Mendeley. References remain in your library.`, "info");
+    } else {
+      showToast(`Removed ${kind} "${name}". References remain in your library.`, "info");
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1809,6 +1851,9 @@ ${itemsXml}
     }
     p.favorite = !p.favorite;
     rmPersistPaperChanges(p.favorite ? "Starred Reference" : "Unstarred Reference", _cleanText(p.title).slice(0, 65));
+    if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushUpdateToMendeley(p, { silent: true });
+    }
   };
 
   window.rmToggleMyPub = function (paperId) {
@@ -1817,6 +1862,9 @@ ${itemsXml}
     if (!p || !_canEditPaper(p)) return;
     p.is_my_pub = !_isMyPublication(p);
     rmPersistPaperChanges("Updated My Publication", _cleanText(p.title).slice(0, 65));
+    if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushUpdateToMendeley(p, { silent: true });
+    }
   };
 
   window.rmQuickSetStatus = function (paperId, newStatus) {
@@ -1825,6 +1873,9 @@ ${itemsXml}
     if (!p || !_canEditPaper(p)) return;
     p.status = newStatus;
     rmPersistPaperChanges("Updated Reading Status", `${newStatus} — ${_cleanText(p.title).slice(0, 50)}`);
+    if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushUpdateToMendeley(p, { silent: true });
+    }
     showToast(`Updated status to "${newStatus}"`, "success");
   };
 
@@ -1836,6 +1887,9 @@ ${itemsXml}
     if (url === null) return;
     p.pdf_url = url.trim();
     rmPersistPaperChanges("Updated PDF Link", _cleanText(p.title).slice(0, 55));
+    if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushUpdateToMendeley(p, { silent: true });
+    }
     showToast(p.pdf_url ? "✅ Attached PDF link." : "Removed PDF link.", "success");
   };
 
@@ -1851,6 +1905,9 @@ ${itemsXml}
       p[field] = p[field].filter(x => x !== folderName);
     }
     rmPersistPaperChanges(shouldAdd ? `Added to ${kind}` : `Removed from ${kind}`, `${folderName} — ${_cleanText(p.title).slice(0, 50)}`);
+    if (kind === "collection" && _isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushFolderDocLinkToMendeley(p, folderName, Boolean(shouldAdd));
+    }
   };
 
   window.rmSaveInspectorNotes = function (paperId) {
@@ -1883,7 +1940,12 @@ ${itemsXml}
         p.authors = msg.author.map(a => `${a.given || ""} ${a.family || ""}`.trim()).filter(Boolean).join(", ");
       }
       rmPersistPaperChanges("Refreshed Crossref Metadata", `${p.doi} (Citations: ${p.citation_count})`);
-      showToast(`✅ Refreshed! Citations: ${p.citation_count || 0}`, "success");
+      if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+        rmPushUpdateToMendeley(p, { silent: true });
+        showToast(`✅ Refreshed & synced to Mendeley! Citations: ${p.citation_count || 0}`, "success");
+      } else {
+        showToast(`✅ Refreshed! Citations: ${p.citation_count || 0}`, "success");
+      }
     } catch (err) {
       showToast(`Could not refresh Crossref metadata: ${err.message}`, "error");
     }
@@ -1899,12 +1961,17 @@ ${itemsXml}
     _unmarkMendeleyDismissed(p);
     if (typeof clearDeletedPaperTombstone === "function") clearDeletedPaperTombstone(p.id, p.doi || "");
     rmPersistPaperChanges("Restored Reference", _cleanText(p.title).slice(0, 65));
-    showToast("♻️ Restored reference from Trash.", "success");
+    if (_isMendeleyTwoWayActive() && _isOwnEditablePaper(p)) {
+      rmPushRestoreToMendeley(p, { silent: true });
+      showToast("♻️ Restored reference on website & Mendeley.", "success");
+    } else {
+      showToast("♻️ Restored reference from Trash.", "success");
+    }
   };
 
   window.rmRestoreAllTrash = function () {
     if (!requireAdminAuth()) return;
-    let cnt = 0;
+    const restoredList = [];
     (STATE.papers || []).forEach(p => {
       if (p.in_trash && _canEditPaper(p)) {
         p.in_trash = false;
@@ -1912,12 +1979,21 @@ ${itemsXml}
         delete p.removed_from_mendeley;
         _unmarkMendeleyDismissed(p);
         if (typeof clearDeletedPaperTombstone === "function") clearDeletedPaperTombstone(p.id, p.doi || "");
-        cnt++;
+        restoredList.push(p);
       }
     });
-    if (cnt === 0) return;
-    rmPersistPaperChanges("Restored All Trash", `Restored ${cnt} references`);
-    showToast(`♻️ Restored ${cnt} reference(s) from Trash.`, "success");
+    if (restoredList.length === 0) return;
+    rmPersistPaperChanges("Restored All Trash", `Restored ${restoredList.length} references`);
+    if (_isMendeleyTwoWayActive()) {
+      (async () => {
+        for (const p of restoredList) {
+          if (_isOwnEditablePaper(p)) await rmPushRestoreToMendeley(p, { silent: true });
+        }
+      })();
+      showToast(`♻️ Restored ${restoredList.length} reference(s) on website & Mendeley.`, "success");
+    } else {
+      showToast(`♻️ Restored ${restoredList.length} reference(s) from Trash.`, "success");
+    }
   };
 
   window.rmEmptyTrashPermanently = async function () {
@@ -1927,7 +2003,11 @@ ${itemsXml}
       showToast("Trash is already empty.", "info");
       return;
     }
-    const ok = await confirmAction(`Permanently delete ${trashed.length} item(s) in Trash?`, "Website only — your Mendeley app will NOT be affected.");
+    const twoWay = _isMendeleyTwoWayActive();
+    const desc = twoWay
+      ? "Two-Way Sync is ON — these references will ALSO be permanently deleted from your connected Mendeley account!"
+      : "Website only — your Mendeley app will NOT be affected.";
+    const ok = await confirmAction(`Permanently delete ${trashed.length} item(s) in Trash?`, desc);
     if (!ok) return;
     const ids = new Set(trashed.map(p => Number(p.id)));
     trashed.forEach(p => {
@@ -1940,7 +2020,16 @@ ${itemsXml}
     }
     if (RM_STATE.inspPaperId && ids.has(Number(RM_STATE.inspPaperId))) rmCloseInspector();
     rmPersistPaperChanges("Emptied Trash", `Permanently removed ${trashed.length} reference(s)`);
-    showToast(`🔥 Permanently deleted ${trashed.length} reference(s) on website (Mendeley untouched).`, "success");
+    if (twoWay) {
+      (async () => {
+        for (const p of trashed) {
+          if (_isOwnEditablePaper(p) && p.mendeley_id) await rmPushPermanentDeleteToMendeley(p, { silent: true });
+        }
+      })();
+      showToast(`🔥 Permanently deleted ${trashed.length} reference(s) on website & Mendeley.`, "success");
+    } else {
+      showToast(`🔥 Permanently deleted ${trashed.length} reference(s) on website (Mendeley untouched).`, "success");
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -2053,30 +2142,48 @@ ${itemsXml}
     const [kind, name] = val.split("::");
     const field = kind === "group" ? "groups" : "collections";
     const ids = new Set(Array.from(STATE.selectedPaperIds || []).map(Number));
-    let cnt = 0;
+    const modified = [];
     (STATE.papers || []).forEach(p => {
       if (ids.has(Number(p.id)) && _canEditPaper(p)) {
         _ensurePaperArrays(p);
         if (!p[field].includes(name)) p[field].push(name);
-        cnt++;
+        modified.push(p);
       }
     });
-    rmPersistPaperChanges(`Organized ${kind}`, `Added ${cnt} reference(s) to "${name}"`);
-    showToast(`✅ Added ${cnt} selected reference(s) to ${kind} "${name}"!`, "success");
+    rmPersistPaperChanges(`Organized ${kind}`, `Added ${modified.length} reference(s) to "${name}"`);
+    if (kind === "collection" && _isMendeleyTwoWayActive() && modified.length > 0) {
+      (async () => {
+        for (const p of modified) {
+          if (_isOwnEditablePaper(p)) await rmPushFolderDocLinkToMendeley(p, name, true);
+        }
+      })();
+      showToast(`✅ Added ${modified.length} reference(s) to collection "${name}" & synced to Mendeley!`, "success");
+    } else {
+      showToast(`✅ Added ${modified.length} selected reference(s) to ${kind} "${name}"!`, "success");
+    }
   };
 
   window.rmBatchToggleFavorite = function (flag) {
     if (!requireAdminAuth()) return;
     const ids = new Set(Array.from(STATE.selectedPaperIds || []).map(Number));
-    let cnt = 0;
+    const modified = [];
     (STATE.papers || []).forEach(p => {
       if (ids.has(Number(p.id)) && _canEditPaper(p)) {
         p.favorite = Boolean(flag);
-        cnt++;
+        modified.push(p);
       }
     });
-    rmPersistPaperChanges("Batch Starred References", `Marked ${cnt} reference(s) as Favorite`);
-    showToast(`⭐ Marked ${cnt} reference(s) as Favorite!`, "success");
+    rmPersistPaperChanges("Batch Starred References", `Marked ${modified.length} reference(s) as Favorite`);
+    if (_isMendeleyTwoWayActive() && modified.length > 0) {
+      (async () => {
+        for (const p of modified) {
+          if (_isOwnEditablePaper(p)) await rmPushUpdateToMendeley(p, { silent: true });
+        }
+      })();
+      showToast(`⭐ Marked ${modified.length} reference(s) as Favorite & synced to Mendeley!`, "success");
+    } else {
+      showToast(`⭐ Marked ${modified.length} reference(s) as Favorite!`, "success");
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -2231,17 +2338,32 @@ ${itemsXml}
       ...visMeta
     };
 
+    let savedPaper = null;
+    const prevCollections = id && existing && Array.isArray(existing.collections) ? [...existing.collections] : [];
     if (id) {
       const idx = STATE.papers.findIndex(x => Number(x.id) === Number(id));
-      if (idx >= 0) STATE.papers[idx] = { ...STATE.papers[idx], ...payload };
+      if (idx >= 0) {
+        STATE.papers[idx] = { ...STATE.papers[idx], ...payload };
+        savedPaper = STATE.papers[idx];
+      }
     } else {
       payload.id = Date.now() + Math.floor(Math.random() * 100);
       STATE.papers.unshift(payload);
+      savedPaper = payload;
     }
 
     closeModal("paper-modal");
     rmPersistPaperChanges(id ? "Updated Reference" : "Added Reference", payload.title.slice(0, 70));
-    showToast(id ? "✅ Updated reference." : "✅ Added reference to library.", "success");
+    if (savedPaper && _isMendeleyTwoWayActive() && _isOwnEditablePaper(savedPaper)) {
+      showToast(id ? "✅ Updated reference — syncing to Mendeley..." : "✅ Added reference — syncing to Mendeley...", "success");
+      if (id) {
+        rmPushUpdateToMendeley(savedPaper, { prevCollections });
+      } else {
+        rmPushCreateToMendeley(savedPaper);
+      }
+    } else {
+      showToast(id ? "✅ Updated reference." : "✅ Added reference to library.", "success");
+    }
   }
 
   async function rmDeletePaperItem(id) {
@@ -2252,7 +2374,9 @@ ${itemsXml}
       showToast("This is a shared Administrator reference paper (Read-Only).", "info");
       return;
     }
-    // Soft-delete into Trash unless already in Trash (never touches Mendeley app!)
+    const twoWay = _isMendeleyTwoWayActive() && _isOwnEditablePaper(p);
+
+    // Soft-delete into Trash unless already in Trash
     if (!p.in_trash) {
       p.in_trash = true;
       p.trashed_at = Date.now();
@@ -2260,11 +2384,22 @@ ${itemsXml}
       if (STATE.selectedPaperIds) STATE.selectedPaperIds.delete(Number(id));
       if (Number(RM_STATE.inspPaperId) === Number(id)) rmCloseInspector();
       rmPersistPaperChanges("Moved Reference to Trash", _cleanText(p.title).slice(0, 65));
-      showToast("🗑️ Moved to website Trash (your Mendeley app is unaffected).", "info");
+      if (twoWay && p.mendeley_id) {
+        rmPushTrashToMendeley(p, { silent: true });
+        showToast("🗑️ Moved to Trash (synced to Mendeley Trash).", "info");
+      } else {
+        showToast("🗑️ Moved to website Trash (your Mendeley app is unaffected).", "info");
+      }
       return;
     }
 
-    const ok = await confirmAction("Permanently delete this reference on website?", `${_cleanText(p.title)} (Will NOT be deleted in Mendeley app)`);
+    const confirmTitle = twoWay && p.mendeley_id
+      ? "Permanently delete this reference on website & Mendeley?"
+      : "Permanently delete this reference on website?";
+    const confirmDesc = twoWay && p.mendeley_id
+      ? `${_cleanText(p.title)} (Two-Way Sync is ON — will also be permanently deleted from Mendeley)`
+      : `${_cleanText(p.title)} (Will NOT be deleted in Mendeley app)`;
+    const ok = await confirmAction(confirmTitle, confirmDesc);
     if (!ok) return;
     _markMendeleyDismissed(p);
     if (typeof addDeletedPaperTombstone === "function") addDeletedPaperTombstone(Number(id), p.doi || "");
@@ -2275,47 +2410,74 @@ ${itemsXml}
     if (STATE.selectedPaperIds) STATE.selectedPaperIds.delete(Number(id));
     if (Number(RM_STATE.inspPaperId) === Number(id)) rmCloseInspector();
     rmPersistPaperChanges("Deleted Reference Permanently", _cleanText(p.title).slice(0, 65));
-    showToast("🔥 Permanently removed on website (Mendeley app untouched).", "success");
+    if (twoWay && p.mendeley_id) {
+      rmPushPermanentDeleteToMendeley(p, { silent: true });
+      showToast("🔥 Permanently deleted on website & Mendeley.", "success");
+    } else {
+      showToast("🔥 Permanently removed on website (Mendeley app untouched).", "success");
+    }
   }
 
   async function rmDeleteSelectedPapers() {
     if (!requireAdminAuth()) return;
     if (!STATE.selectedPaperIds || STATE.selectedPaperIds.size === 0) return;
     const ids = new Set(Array.from(STATE.selectedPaperIds).map(Number));
+    const twoWay = _isMendeleyTwoWayActive();
 
     if (RM_STATE.view !== "trash") {
-      let moved = 0;
+      const movedList = [];
       (STATE.papers || []).forEach(p => {
         if (ids.has(Number(p.id)) && _canEditPaper(p)) {
           p.in_trash = true;
           p.trashed_at = Date.now();
           _markMendeleyDismissed(p);
-          moved++;
+          movedList.push(p);
         }
       });
       STATE.selectedPaperIds.clear();
       if (RM_STATE.inspPaperId && ids.has(Number(RM_STATE.inspPaperId))) rmCloseInspector();
-      rmPersistPaperChanges("Moved References to Trash", `Moved ${moved} reference(s) to Trash`);
-      showToast(`🗑️ Moved ${moved} reference(s) to website Trash (Mendeley app untouched).`, "info");
+      rmPersistPaperChanges("Moved References to Trash", `Moved ${movedList.length} reference(s) to Trash`);
+      if (twoWay) {
+        (async () => {
+          for (const p of movedList) {
+            if (_isOwnEditablePaper(p) && p.mendeley_id) await rmPushTrashToMendeley(p, { silent: true });
+          }
+        })();
+        showToast(`🗑️ Moved ${movedList.length} reference(s) to Trash (synced to Mendeley Trash).`, "info");
+      } else {
+        showToast(`🗑️ Moved ${movedList.length} reference(s) to website Trash (Mendeley app untouched).`, "info");
+      }
       return;
     }
 
-    const ok = await confirmAction(`Permanently delete ${ids.size} reference(s) on website?`, "Website only — your Mendeley app will NOT be affected.");
+    const toDelete = (STATE.papers || []).filter(p => ids.has(Number(p.id)) && _canEditPaper(p));
+    const confirmDesc = twoWay
+      ? "Two-Way Sync is ON — these references will ALSO be permanently deleted from your connected Mendeley account!"
+      : "Website only — your Mendeley app will NOT be affected.";
+    const ok = await confirmAction(`Permanently delete ${toDelete.length} reference(s)?`, confirmDesc);
     if (!ok) return;
-    (STATE.papers || []).forEach(p => {
-      if (ids.has(Number(p.id))) {
-        _markMendeleyDismissed(p);
-        if (typeof addDeletedPaperTombstone === "function") addDeletedPaperTombstone(Number(p.id), p.doi || "");
-      }
+    toDelete.forEach(p => {
+      _markMendeleyDismissed(p);
+      if (typeof addDeletedPaperTombstone === "function") addDeletedPaperTombstone(Number(p.id), p.doi || "");
     });
-    STATE.papers = (STATE.papers || []).filter(p => !ids.has(Number(p.id)));
+    const delIds = new Set(toDelete.map(p => Number(p.id)));
+    STATE.papers = (STATE.papers || []).filter(p => !delIds.has(Number(p.id)));
     if (STATE.masterData && Array.isArray(STATE.masterData.papers)) {
-      STATE.masterData.papers = STATE.masterData.papers.filter(p => !ids.has(Number(p.id)));
+      STATE.masterData.papers = STATE.masterData.papers.filter(p => !delIds.has(Number(p.id)));
     }
     STATE.selectedPaperIds.clear();
-    if (RM_STATE.inspPaperId && ids.has(Number(RM_STATE.inspPaperId))) rmCloseInspector();
-    rmPersistPaperChanges("Permanently Deleted References", `Removed ${ids.size} reference(s)`);
-    showToast(`🔥 Permanently deleted ${ids.size} reference(s).`, "success");
+    if (RM_STATE.inspPaperId && delIds.has(Number(RM_STATE.inspPaperId))) rmCloseInspector();
+    rmPersistPaperChanges("Permanently Deleted References", `Removed ${toDelete.length} reference(s)`);
+    if (twoWay) {
+      (async () => {
+        for (const p of toDelete) {
+          if (_isOwnEditablePaper(p) && p.mendeley_id) await rmPushPermanentDeleteToMendeley(p, { silent: true });
+        }
+      })();
+      showToast(`🔥 Permanently deleted ${toDelete.length} reference(s) on website & Mendeley.`, "success");
+    } else {
+      showToast(`🔥 Permanently deleted ${toDelete.length} reference(s) on website.`, "success");
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -2371,6 +2533,7 @@ ${itemsXml}
     let added = 0;
     let skipped = 0;
     let newFolders = 0;
+    const newlyAddedPapers = [];
     const baseTs = Date.now();
 
     (records || []).forEach((rec, i) => {
@@ -2387,7 +2550,7 @@ ${itemsXml}
         return k1.length >= 16 && k1 === k2 && String(p.year || "") === String(rec.year || "");
       });
       if (dup) {
-        // Even if duplicate, merge any new groups/collections from Mendeley sync!
+        // Even if duplicate, merge any new groups/collections
         _ensurePaperArrays(dup);
         (rec.groups || []).forEach(g => { if (g && !dup.groups.includes(g)) dup.groups.push(g); });
         (rec.collections || []).forEach(c => { if (c && !dup.collections.includes(c)) dup.collections.push(c); });
@@ -2405,7 +2568,7 @@ ${itemsXml}
         if (!STATE.refGroups.includes(g)) { STATE.refGroups.push(g); newFolders++; }
       });
 
-      STATE.papers.unshift({
+      const newPaper = {
         id: baseTs + i * 7 + Math.floor(Math.random() * 5),
         doi: cleanDoi,
         title: cleanTitle,
@@ -2432,11 +2595,27 @@ ${itemsXml}
         added_at: baseTs - i,
         in_trash: false,
         ...visMeta
-      });
+      };
+      STATE.papers.unshift(newPaper);
+      newlyAddedPapers.push(newPaper);
       added++;
     });
 
     rmPersistPaperChanges(sourceLabel, `Added ${added}, skipped ${skipped} duplicate(s)`);
+    if (newlyAddedPapers.length > 0 && _isMendeleyTwoWayActive()) {
+      (async () => {
+        let pushed = 0;
+        for (const np of newlyAddedPapers) {
+          if (_isOwnEditablePaper(np)) {
+            const r = await rmPushCreateToMendeley(np, { silent: true });
+            if (r && r.ok) pushed++;
+          }
+        }
+        if (pushed > 0) {
+          showToast(`☁️ Synced ${pushed} new reference(s) to your connected Mendeley account!`, "success");
+        }
+      })();
+    }
     return { added, skipped, newFolders };
   }
 
@@ -3335,6 +3514,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const dot = document.getElementById("rm-mendeley-dot");
     const lbl = document.getElementById("rm-mendeley-btn-lbl");
     const quickBtn = document.getElementById("rm-quick-mendeley-sync-btn");
+    const modalSyncBtn = document.getElementById("rm-mend-sync-btn");
 
     if (!_isLoggedInAny()) {
       if (dot) dot.classList.remove("connected");
@@ -3347,10 +3527,37 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const hasRealToken = Boolean(creds.access_token && creds.access_token.length > 24);
     const hasRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
     const isConnected = hasRealToken || hasRefresh;
+    const isTwoWay = isConnected && creds.two_way_sync !== false;
     if (dot) dot.classList.toggle("connected", isConnected || Boolean(creds.last_sync));
-    if (lbl) lbl.textContent = isConnected ? "Mendeley Connected" : creds.last_sync ? "Mendeley Synced" : "Mendeley Connect";
-    if (quickBtn) quickBtn.style.display = isConnected ? "inline-flex" : "none";
+    if (lbl) lbl.textContent = isTwoWay ? "Mendeley 2-Way" : isConnected ? "Mendeley Connected" : creds.last_sync ? "Mendeley Synced" : "Mendeley Connect";
+    if (quickBtn) {
+      quickBtn.style.display = isConnected ? "inline-flex" : "none";
+      if (!quickBtn.disabled) {
+        quickBtn.textContent = isTwoWay ? "⇄ Sync Mendeley" : "🔄 Sync Mendeley";
+      }
+      quickBtn.title = isTwoWay
+        ? "Two-Way Sync with your connected Mendeley account (pushes website changes & pulls Mendeley changes)"
+        : "One-Way Sync from your connected Mendeley account (Read-Only)";
+    }
+    if (modalSyncBtn && !modalSyncBtn.disabled) {
+      modalSyncBtn.textContent = creds.two_way_sync !== false ? "⇄ Sync Now (Two-Way)" : "🔄 Sync (One-Way)";
+    }
   }
+
+  window.rmToggleMendeleyTwoWay = function (enabled) {
+    if (!requireAdminAuth()) return;
+    const on = Boolean(enabled);
+    _saveUserMendeleyCreds({ two_way_sync: on });
+    const cb = document.getElementById("rm-mend-twoway-cb");
+    if (cb) cb.checked = on;
+    rmUpdateMendeleyStatusBadge();
+    showToast(
+      on
+        ? "⇄ Live Two-Way Sync ON — Add, Edit, Star, Collections, Trash & Delete on this website will automatically sync to Mendeley!"
+        : "🛡️ One-Way Read-Only Mode — website edits & deletes will NOT modify Mendeley.",
+      "info"
+    );
+  };
 
   window.rmCopyMendeleyRedirectUri = async function () {
     const uri = _getMendeleyRedirectUri();
@@ -3417,13 +3624,20 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     if (secEl) secEl.value = creds.client_secret || "";
     const tokEl = document.getElementById("rm-mend-token");
     if (tokEl) tokEl.value = creds.access_token || "";
+    const twCb = document.getElementById("rm-mend-twoway-cb");
+    if (twCb) twCb.checked = creds.two_way_sync !== false;
+    const syncBtn = document.getElementById("rm-mend-sync-btn");
+    if (syncBtn && !syncBtn.disabled) {
+      syncBtn.textContent = creds.two_way_sync !== false ? "⇄ Sync Now (Two-Way)" : "🔄 Sync (One-Way)";
+    }
     const st = document.getElementById("rm-mend-sync-status");
     if (st) {
       const hasTok = Boolean(creds.access_token && creds.access_token.length > 24);
+      const modeLabel = creds.two_way_sync !== false ? "Two-Way Sync is ON" : "One-Way Read-Only";
       st.textContent = creds.last_sync
-        ? `Last synced: ${new Date(creds.last_sync).toLocaleString()} — click 'Sync Changes from Mendeley' anytime after editing your Mendeley app.`
+        ? `Last synced: ${new Date(creds.last_sync).toLocaleString()} (${modeLabel}) — website Add/Edit/Delete syncs automatically; click Sync Now anytime to pull Mendeley app changes.`
         : hasTok
-          ? "✅ Mendeley connected for your account — click 'Sync Changes from Mendeley'."
+          ? `✅ Mendeley connected for your account (${modeLabel}) — click 'Sync Now' to synchronize.`
           : "Enter your numeric Mendeley App ID & App Secret from dev.mendeley.com, then click Sign In with Mendeley Account.";
     }
     rmValidateMendeleyInputs();
@@ -3526,6 +3740,447 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     }
   }
 
+  // --------------------------------------------------------------------------
+  // Live Two-Way Mendeley Sync Engine (Website <-> api.mendeley.com)
+  // --------------------------------------------------------------------------
+  const _mendeleyPendingCreate = new Map();
+
+  function _isMendeleyTwoWayActive() {
+    if (!_isLoggedInAny()) return false;
+    const creds = _getUserMendeleyCreds();
+    if (creds.two_way_sync === false) return false;
+    const hasTok = Boolean(creds.access_token && creds.access_token.length > 24);
+    const hasRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
+    return hasTok || hasRefresh;
+  }
+  window._isMendeleyTwoWayActive = _isMendeleyTwoWayActive;
+
+  function _isOwnEditablePaper(p) {
+    return Boolean(p && !p._fromUserEmail && !p._sharedFromAdmin && _canEditPaper(p));
+  }
+
+  function _findLivePaperById(paperId) {
+    return (STATE.papers || []).find(x => Number(x.id) === Number(paperId)) || null;
+  }
+
+  function _stampPaperMendeleyId(paperObj, mendeleyId) {
+    if (!mendeleyId) return;
+    const now = Date.now();
+    const applyStamp = (obj) => {
+      if (!obj) return;
+      obj.mendeley_id = mendeleyId;
+      obj.source_origin = "mendeley";
+      obj.mendeley_synced_at = now;
+    };
+    applyStamp(paperObj);
+    if (paperObj && paperObj.id != null) {
+      const pid = Number(paperObj.id);
+      applyStamp((STATE.papers || []).find(x => Number(x.id) === pid));
+      if (STATE.masterData && Array.isArray(STATE.masterData.papers)) {
+        applyStamp(STATE.masterData.papers.find(x => Number(x.id) === pid));
+      }
+    }
+    if (typeof saveStaticDb === "function") {
+      try { saveStaticDb(); } catch (e) {}
+    }
+  }
+
+  async function _mendeleyApiWrite(method, pathOrUrl, bodyObj = null, contentType = "application/vnd.mendeley-document.1+json", acceptType = "") {
+    if (!_isMendeleyTwoWayActive()) return { ok: false, skipped: true, status: 0, data: null, error: "two_way_disabled" };
+    const creds = _getUserMendeleyCreds();
+    let tok = (creds.access_token || "").trim();
+    if (!tok && creds.refresh_token && creds.client_id && creds.client_secret) {
+      tok = (await _tryRefreshMendeleyAccessToken()) || "";
+    }
+    if (!tok) return { ok: false, skipped: true, status: 0, data: null, error: "no_token" };
+
+    const url = /^https?:\/\//i.test(pathOrUrl)
+      ? pathOrUrl
+      : `https://api.mendeley.com${pathOrUrl.startsWith("/") ? pathOrUrl : "/" + pathOrUrl}`;
+
+    const execOnce = async (accessToken) => {
+      const headers = { Authorization: `Bearer ${accessToken}` };
+      if (acceptType) headers.Accept = acceptType;
+      const init = { method, headers };
+      if (bodyObj !== null && bodyObj !== undefined) {
+        if (contentType) headers["Content-Type"] = contentType;
+        init.body = typeof bodyObj === "string" ? bodyObj : JSON.stringify(bodyObj);
+      }
+      return fetch(url, init);
+    };
+
+    try {
+      let res = await execOnce(tok);
+      if (res.status === 401) {
+        const refreshed = await _tryRefreshMendeleyAccessToken();
+        if (refreshed) {
+          tok = refreshed;
+          res = await execOnce(tok);
+        }
+      }
+      let data = null;
+      let errText = "";
+      if (res.status !== 204) {
+        const txt = await res.text().catch(() => "");
+        if (txt) {
+          try { data = JSON.parse(txt); } catch (e) { errText = txt; }
+        }
+      }
+      if (!res.ok) {
+        const msg = (data && (data.message || data.error_description || data.error)) || errText || `HTTP ${res.status}`;
+        return { ok: false, status: res.status, data, error: msg };
+      }
+      return { ok: true, status: res.status, data, error: "" };
+    } catch (err) {
+      return { ok: false, status: 0, data: null, error: err?.message || "Network error" };
+    }
+  }
+
+  function _buildMendeleyDocPayload(paper) {
+    const typeMap = {
+      "Journal Article": "journal",
+      "Book": "book",
+      "Conference Proceedings": "conference_proceedings",
+      "Thesis": "thesis",
+      "Software / Manual": "computer_program",
+      "Preprint": "working_paper"
+    };
+    const mType = typeMap[paper.ref_type] || "journal";
+    const payload = {
+      type: mType,
+      title: _cleanText(paper.title || "") || "Untitled Reference",
+      starred: Boolean(paper.favorite),
+      authored: Boolean(_isMyPublication(paper)),
+      read: Boolean(paper.status === "Read" || paper.status === "Cited")
+    };
+
+    const parsedAuthors = rmParseAuthors(paper.authors || "")
+      .filter(a => a && a.last && a.last.toLowerCase() !== "unknown")
+      .map(a => {
+        const entry = { last_name: a.last };
+        if (a.first) entry.first_name = a.first;
+        return entry;
+      });
+    if (parsedAuthors.length > 0) payload.authors = parsedAuthors;
+
+    const src = _cleanText(paper.journal || "");
+    if (src) payload.source = src;
+
+    const yr = parseInt(paper.year, 10);
+    if (!Number.isNaN(yr) && yr >= 1800 && yr <= 2100) payload.year = yr;
+
+    const vol = String(paper.volume || "").trim();
+    if (vol) payload.volume = vol;
+
+    const iss = String(paper.issue || "").trim();
+    if (iss) payload.issue = iss;
+
+    const pgs = String(paper.pages || "").trim();
+    if (pgs) payload.pages = pgs;
+
+    const abs = _cleanText(paper.abstract || "");
+    if (abs) payload.abstract = abs;
+
+    const cleanDoi = paper.doi ? _normDoi(paper.doi) : "";
+    if (cleanDoi) payload.identifiers = { doi: cleanDoi };
+
+    const pdfUrl = String(paper.pdf_url || "").trim();
+    if (pdfUrl && /^https?:\/\//i.test(pdfUrl)) payload.websites = [pdfUrl];
+
+    const tags = String(paper.characterization_tags || "")
+      .split(",")
+      .map(t => t.trim())
+      .filter(Boolean);
+    if (tags.length > 0) payload.tags = tags;
+
+    return payload;
+  }
+
+  async function _refreshMendeleyFolderMapFromApi() {
+    const res = await _mendeleyApiWrite("GET", "/folders?limit=500", null, "", "application/vnd.mendeley-folder.1+json");
+    if (!res.ok || !Array.isArray(res.data)) return _getUserMendeleyCreds().folder_id_map || {};
+    const merged = { ...(_getUserMendeleyCreds().folder_id_map || {}) };
+    res.data.forEach(f => {
+      if (f && f.id && f.name) merged[f.name] = f.id;
+    });
+    _saveUserMendeleyCreds({ folder_id_map: merged });
+    return merged;
+  }
+
+  async function _ensureMendeleyFolderId(folderName, createIfMissing = true) {
+    const clean = String(folderName || "").trim();
+    if (!clean || !_isMendeleyTwoWayActive()) return "";
+    let map = _getUserMendeleyCreds().folder_id_map || {};
+    if (map[clean]) return map[clean];
+
+    map = await _refreshMendeleyFolderMapFromApi();
+    if (map[clean]) return map[clean];
+    if (!createIfMissing) return "";
+
+    const res = await _mendeleyApiWrite(
+      "POST",
+      "/folders",
+      { name: clean },
+      "application/vnd.mendeley-folder.1+json",
+      "application/vnd.mendeley-folder.1+json"
+    );
+    if (res.ok && res.data && res.data.id) {
+      const nextMap = { ...(_getUserMendeleyCreds().folder_id_map || {}), [clean]: res.data.id };
+      _saveUserMendeleyCreds({ folder_id_map: nextMap });
+      return res.data.id;
+    }
+    return "";
+  }
+
+  async function rmPushFolderCreateToMendeley(name) {
+    if (!_isMendeleyTwoWayActive()) return { ok: false, skipped: true };
+    const fid = await _ensureMendeleyFolderId(name, true);
+    return { ok: Boolean(fid), id: fid };
+  }
+  window.rmPushFolderCreateToMendeley = rmPushFolderCreateToMendeley;
+
+  async function rmPushFolderRenameToMendeley(oldName, newName) {
+    if (!_isMendeleyTwoWayActive()) return { ok: false, skipped: true };
+    const fid = await _ensureMendeleyFolderId(oldName, false);
+    if (!fid) {
+      return rmPushFolderCreateToMendeley(newName);
+    }
+    const res = await _mendeleyApiWrite(
+      "PATCH",
+      `/folders/${encodeURIComponent(fid)}`,
+      { name: String(newName || "").trim() },
+      "application/vnd.mendeley-folder.1+json",
+      "application/vnd.mendeley-folder.1+json"
+    );
+    if (res.ok) {
+      const map = { ...(_getUserMendeleyCreds().folder_id_map || {}) };
+      delete map[oldName];
+      map[String(newName || "").trim()] = fid;
+      _saveUserMendeleyCreds({ folder_id_map: map });
+    }
+    return res;
+  }
+  window.rmPushFolderRenameToMendeley = rmPushFolderRenameToMendeley;
+
+  async function rmPushFolderDeleteToMendeley(name) {
+    if (!_isMendeleyTwoWayActive()) return { ok: false, skipped: true };
+    const fid = await _ensureMendeleyFolderId(name, false);
+    if (!fid) return { ok: true, skipped: true };
+    const res = await _mendeleyApiWrite("DELETE", `/folders/${encodeURIComponent(fid)}`, null, "", "");
+    if (res.ok || res.status === 404) {
+      const map = { ...(_getUserMendeleyCreds().folder_id_map || {}) };
+      delete map[name];
+      _saveUserMendeleyCreds({ folder_id_map: map });
+    }
+    return res;
+  }
+  window.rmPushFolderDeleteToMendeley = rmPushFolderDeleteToMendeley;
+
+  async function rmPushFolderDocLinkToMendeley(paper, folderName, shouldAdd) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    if (_mendeleyPendingCreate.has(pid)) {
+      await _mendeleyPendingCreate.get(pid);
+    }
+    let live = _findLivePaperById(pid) || paper;
+    let mid = live.mendeley_id || paper.mendeley_id || "";
+    if (!mid) {
+      if (!shouldAdd) return { ok: true, skipped: true };
+      const cr = await rmPushCreateToMendeley(live, { silent: true });
+      mid = (cr && cr.id) || (_findLivePaperById(pid)?.mendeley_id) || "";
+      if (!mid) return { ok: false, error: "Could not create paper on Mendeley first" };
+    }
+    const fid = await _ensureMendeleyFolderId(folderName, Boolean(shouldAdd));
+    if (!fid) return { ok: false, error: "Mendeley folder not found" };
+    if (shouldAdd) {
+      return _mendeleyApiWrite(
+        "POST",
+        `/folders/${encodeURIComponent(fid)}/documents`,
+        { id: mid },
+        "application/vnd.mendeley-document.1+json",
+        ""
+      );
+    }
+    return _mendeleyApiWrite(
+      "DELETE",
+      `/folders/${encodeURIComponent(fid)}/documents/${encodeURIComponent(mid)}`,
+      null,
+      "",
+      ""
+    );
+  }
+  window.rmPushFolderDocLinkToMendeley = rmPushFolderDocLinkToMendeley;
+
+  async function rmPushCreateToMendeley(paper, opts = {}) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    if (_mendeleyPendingCreate.has(pid)) {
+      return _mendeleyPendingCreate.get(pid);
+    }
+    const live = _findLivePaperById(pid) || paper;
+    if (live.mendeley_id) {
+      return rmPushUpdateToMendeley(live, opts);
+    }
+
+    const run = (async () => {
+      const payload = _buildMendeleyDocPayload(live);
+      const res = await _mendeleyApiWrite(
+        "POST",
+        "/documents",
+        payload,
+        "application/vnd.mendeley-document.1+json",
+        "application/vnd.mendeley-document.1+json"
+      );
+      if (res.ok && res.data && res.data.id) {
+        const newMid = res.data.id;
+        _stampPaperMendeleyId(live, newMid);
+        if (paper !== live) _stampPaperMendeleyId(paper, newMid);
+        // Also link any assigned Collections on Mendeley!
+        const cols = Array.isArray(live.collections) ? live.collections : [];
+        for (const cname of cols) {
+          if (!cname) continue;
+          const fid = await _ensureMendeleyFolderId(cname, true);
+          if (fid) {
+            await _mendeleyApiWrite(
+              "POST",
+              `/folders/${encodeURIComponent(fid)}/documents`,
+              { id: newMid },
+              "application/vnd.mendeley-document.1+json",
+              ""
+            );
+          }
+        }
+        if (!opts.silent) showToast("☁️ Synced new reference to Mendeley!", "success");
+        return { ok: true, id: newMid };
+      }
+      if (!res.skipped && !opts.silent) {
+        showToast(`⚠️ Saved on website, but Mendeley sync failed (${res.error}). Click ⇄ Sync Mendeley to retry.`, "warn");
+      }
+      return res;
+    })();
+
+    _mendeleyPendingCreate.set(pid, run);
+    try {
+      return await run;
+    } finally {
+      _mendeleyPendingCreate.delete(pid);
+    }
+  }
+  window.rmPushCreateToMendeley = rmPushCreateToMendeley;
+
+  async function rmPushUpdateToMendeley(paper, opts = {}) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    if (_mendeleyPendingCreate.has(pid)) {
+      await _mendeleyPendingCreate.get(pid);
+    }
+    const live = _findLivePaperById(pid) || paper;
+    const mid = live.mendeley_id || paper.mendeley_id || "";
+    if (!mid) {
+      return rmPushCreateToMendeley(live, opts);
+    }
+
+    const payload = _buildMendeleyDocPayload(live);
+    const res = await _mendeleyApiWrite(
+      "PATCH",
+      `/documents/${encodeURIComponent(mid)}`,
+      payload,
+      "application/vnd.mendeley-document.1+json",
+      "application/vnd.mendeley-document.1+json"
+    );
+    if (res.status === 404) {
+      live.mendeley_id = "";
+      paper.mendeley_id = "";
+      return rmPushCreateToMendeley(live, opts);
+    }
+    if (res.ok) {
+      _stampPaperMendeleyId(live, mid);
+      // Sync Collection additions/removals if prevCollections was provided (e.g. from Edit Modal)
+      if (Array.isArray(opts.prevCollections)) {
+        const prevSet = new Set(opts.prevCollections.filter(Boolean));
+        const nextSet = new Set((live.collections || []).filter(Boolean));
+        for (const c of nextSet) {
+          if (!prevSet.has(c)) await rmPushFolderDocLinkToMendeley(live, c, true);
+        }
+        for (const c of prevSet) {
+          if (!nextSet.has(c)) await rmPushFolderDocLinkToMendeley(live, c, false);
+        }
+      }
+      if (!opts.silent) showToast("☁️ Synced changes to Mendeley!", "success");
+      return { ok: true, id: mid };
+    }
+    if (!res.skipped && !opts.silent) {
+      showToast(`⚠️ Updated on website, but Mendeley sync failed (${res.error}).`, "warn");
+    }
+    return res;
+  }
+  window.rmPushUpdateToMendeley = rmPushUpdateToMendeley;
+
+  async function rmPushTrashToMendeley(paper, opts = {}) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    if (_mendeleyPendingCreate.has(pid)) {
+      await _mendeleyPendingCreate.get(pid);
+    }
+    const live = _findLivePaperById(pid) || paper;
+    const mid = live.mendeley_id || paper.mendeley_id || "";
+    if (!mid) return { ok: true, skipped: true };
+
+    const res = await _mendeleyApiWrite("POST", `/documents/${encodeURIComponent(mid)}/trash`, null, "", "");
+    if (res.ok || res.status === 404) {
+      return { ok: true, id: mid };
+    }
+    if (!res.skipped && !opts.silent) {
+      showToast(`⚠️ Moved to website Trash, but Mendeley Trash sync failed (${res.error}).`, "warn");
+    }
+    return res;
+  }
+  window.rmPushTrashToMendeley = rmPushTrashToMendeley;
+
+  async function rmPushRestoreToMendeley(paper, opts = {}) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    const live = _findLivePaperById(pid) || paper;
+    const mid = live.mendeley_id || paper.mendeley_id || "";
+    if (!mid) {
+      return rmPushCreateToMendeley(live, opts);
+    }
+    const res = await _mendeleyApiWrite("POST", `/trash/${encodeURIComponent(mid)}/restore`, null, "", "");
+    if (res.status === 404) {
+      live.mendeley_id = "";
+      paper.mendeley_id = "";
+      return rmPushCreateToMendeley(live, opts);
+    }
+    if (res.ok) return { ok: true, id: mid };
+    if (!res.skipped && !opts.silent) {
+      showToast(`⚠️ Restored on website, but Mendeley restore failed (${res.error}).`, "warn");
+    }
+    return res;
+  }
+  window.rmPushRestoreToMendeley = rmPushRestoreToMendeley;
+
+  async function rmPushPermanentDeleteToMendeley(paper, opts = {}) {
+    if (!paper || !_isMendeleyTwoWayActive() || !_isOwnEditablePaper(paper)) return { ok: false, skipped: true };
+    const pid = Number(paper.id);
+    if (_mendeleyPendingCreate.has(pid)) {
+      await _mendeleyPendingCreate.get(pid);
+    }
+    const mid = paper.mendeley_id || "";
+    if (!mid) return { ok: true, skipped: true };
+
+    let res = await _mendeleyApiWrite("DELETE", `/trash/${encodeURIComponent(mid)}`, null, "", "");
+    if (res.status === 404) {
+      // Fallback if the document was still in active library instead of Mendeley Trash
+      res = await _mendeleyApiWrite("DELETE", `/documents/${encodeURIComponent(mid)}`, null, "", "");
+    }
+    if (res.ok || res.status === 404) return { ok: true, id: mid };
+    if (!res.skipped && !opts.silent) {
+      showToast(`⚠️ Deleted on website, but Mendeley delete failed (${res.error}).`, "warn");
+    }
+    return res;
+  }
+  window.rmPushPermanentDeleteToMendeley = rmPushPermanentDeleteToMendeley;
+
   async function _mendeleyFetchAllPages(startUrl, token, acceptHeader, maxPages = 15) {
     const all = [];
     let nextUrl = startUrl;
@@ -3593,9 +4248,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     }
 
     _saveUserMendeleyCreds({ access_token: tok });
+    const isTwoWayMode = _isMendeleyTwoWayActive();
     if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing Mendeley..."; }
     if (quickBtn) { quickBtn.disabled = true; quickBtn.textContent = "⏳ Syncing..."; }
-    if (st) st.textContent = "Connecting to api.mendeley.com (Read-Only GET)...";
+    if (st) st.textContent = isTwoWayMode ? "Connecting to api.mendeley.com (Two-Way Sync)..." : "Connecting to api.mendeley.com (One-Way Read-Only)...";
 
     const runPull = async (accessToken) => {
       const diag = { personalCount: 0, folderCount: 0, folderDocLinks: 0, groupCount: 0, groupDocCount: 0, mendeleyCountHeader: null };
@@ -3617,9 +4273,11 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       }
       diag.folderCount = folders.length;
       const folderNameById = {};
+      const folderIdByName = {};
       for (const f of folders) {
         if (!f || !f.id || !f.name) continue;
         folderNameById[f.id] = f.name;
+        folderIdByName[f.name] = f.id;
         if (!STATE.refCollections.includes(f.name)) STATE.refCollections.push(f.name);
         try {
           const fDocs = await _mendeleyFetchAllPages(`https://api.mendeley.com/folders/${encodeURIComponent(f.id)}/documents?limit=500`, accessToken, "application/vnd.mendeley-document.1+json", 5);
@@ -3748,7 +4406,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         }
       }
 
-      return { records: Array.from(docMap.values()), diag };
+      return { records: Array.from(docMap.values()), diag, folderIdByName };
     };
 
     try {
@@ -3770,9 +4428,38 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         }
       }
 
+      // Cache latest Mendeley folder UUIDs so Collection edits/links sync immediately
+      if (result.folderIdByName && Object.keys(result.folderIdByName).length > 0) {
+        const prevMap = _getUserMendeleyCreds().folder_id_map || {};
+        _saveUserMendeleyCreds({ folder_id_map: { ...prevMap, ...result.folderIdByName } });
+      }
+
       const d = result.diag;
-      // If Mendeley Cloud API returned 0 documents, DO NOT wipe website or close modal — show clear diagnostics!
+      const twoWayActive = _isMendeleyTwoWayActive();
+
+      // If Mendeley Cloud API returned 0 documents:
+      // - In Two-Way mode, if the website has unsynced local papers, push them up to Mendeley!
+      // - Otherwise DO NOT wipe website; show clear diagnostics.
       if (result.records.length === 0) {
+        const unsyncedWhenEmpty = twoWayActive
+          ? (STATE.papers || []).filter(p => p && !p.in_trash && _isOwnEditablePaper(p) && !p.mendeley_id)
+          : [];
+        if (unsyncedWhenEmpty.length > 0) {
+          let pushedCount = 0;
+          if (st) st.textContent = `Uploading ${unsyncedWhenEmpty.length} local reference(s) to Mendeley Cloud...`;
+          for (const lp of unsyncedWhenEmpty) {
+            const r = await rmPushCreateToMendeley(lp, { silent: true });
+            if (r && r.ok) pushedCount++;
+          }
+          _saveUserMendeleyCreds({ last_sync: new Date().toISOString() });
+          rmUpdateMendeleyStatusBadge();
+          const summary = `✅ Two-Way Sync complete: ↑${pushedCount} local reference(s) uploaded to your Mendeley Cloud!`;
+          if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
+          showToast(summary, "success");
+          if (!opts.fromQuickBtn) closeModal("rm-mendeley-modal");
+          return;
+        }
+
         const trashedCount = (STATE.papers || []).filter(p => p.in_trash).length;
         const restoreTrashHtml = trashedCount > 0
           ? `<div style="margin-top:6px; padding:6px 8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; color:#1e3a8a;">💡 Note: You currently have <strong>${trashedCount} paper(s) in Website Trash</strong>. <button type="button" class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:11px; margin-left:6px;" onclick="rmRestoreAllTrash(); closeModal('rm-mendeley-modal');">♻️ Restore All ${trashedCount} from Trash</button></div>`
@@ -3795,13 +4482,27 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       }
 
       const stats = _reconcileMendeleyRecords(result.records, {
-        sourceLabel: includeDismissed ? "Mendeley Full Re-Sync" : "Mendeley Delta Sync",
+        sourceLabel: includeDismissed ? "Mendeley Full Re-Sync" : (twoWayActive ? "Mendeley Two-Way Sync" : "Mendeley Delta Sync"),
         mirrorRemovals: true,
         includeDismissed
       });
+
+      // Two-Way Sync: push any active own-account website papers that STILL have no mendeley_id up to Mendeley!
+      let pushedCount = 0;
+      if (twoWayActive) {
+        const unsyncedLocal = (STATE.papers || []).filter(p => p && !p.in_trash && _isOwnEditablePaper(p) && !p.mendeley_id);
+        if (unsyncedLocal.length > 0) {
+          if (st) st.textContent = `Pushing ${unsyncedLocal.length} local website reference(s) to Mendeley Cloud...`;
+          for (const lp of unsyncedLocal) {
+            const r = await rmPushCreateToMendeley(lp, { silent: true });
+            if (r && r.ok) pushedCount++;
+          }
+        }
+      }
+
       _saveUserMendeleyCreds({ last_sync: new Date().toISOString() });
       rmUpdateMendeleyStatusBadge();
-      const summary = `✅ Mendeley Sync complete (${result.records.length} in cloud, ${d.folderCount} Collections, ${d.groupCount} Groups): +${stats.added} added, ↻${stats.updated} updated${stats.restored ? `, ♻️${stats.restored} restored` : ""}${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}.`;
+      const summary = `✅ Mendeley ${twoWayActive ? "Two-Way " : ""}Sync complete (${result.records.length + pushedCount} in cloud, ${d.folderCount} Collections, ${d.groupCount} Groups): +${stats.added} pulled, ↻${stats.updated} updated${pushedCount ? `, ↑${pushedCount} pushed to Mendeley` : ""}${stats.restored ? `, ♻️${stats.restored} restored` : ""}${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}.`;
       if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
       showToast(summary, "success");
       if (!opts.fromQuickBtn) closeModal("rm-mendeley-modal");
@@ -3815,8 +4516,9 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       if (opts.fromQuickBtn) rmOpenMendeleyModal("oauth");
       showToast(`Mendeley sync failed (${err.message})`, "error");
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "🔄 Sync Changes from Mendeley"; }
-      if (quickBtn) { quickBtn.disabled = false; quickBtn.textContent = "🔄 Sync Mendeley"; }
+      const tw = _isMendeleyTwoWayActive();
+      if (btn) { btn.disabled = false; btn.textContent = tw ? "⇄ Sync Now (Two-Way)" : "🔄 Sync (One-Way)"; }
+      if (quickBtn) { quickBtn.disabled = false; quickBtn.textContent = tw ? "⇄ Sync Mendeley" : "🔄 Sync Mendeley"; }
     }
   };
 
