@@ -3766,6 +3766,9 @@ function applyActiveWorkspaceData() {
     }).map(mev => ({ ...mev, _sharedFromAdmin: true }));
 
     STATE.papers = [...sharedMasterPapers, ...ownPapers];
+    STATE.refCollections = Array.isArray(u.workspace.ref_collections) ? [...u.workspace.ref_collections] : [];
+    STATE.refGroups = Array.isArray(u.workspace.ref_groups) ? [...u.workspace.ref_groups] : [];
+    STATE.mendeleyDismissed = Array.isArray(u.workspace.mendeley_dismissed) ? [...u.workspace.mendeley_dismissed] : [];
     STATE.structures = [...sharedMasterStructures, ...ownStructures];
     STATE.schedule = [...sharedMasterSchedule, ...ownSchedule];
     STATE.expReportRows = Array.isArray(u.workspace.expReportRows) ? u.workspace.expReportRows : [];
@@ -3811,11 +3814,17 @@ function applyActiveWorkspaceData() {
       });
 
       STATE.papers = [...rawPapers, ...userPapersAll];
+      STATE.refCollections = Array.isArray(STATE.masterData.ref_collections) ? [...STATE.masterData.ref_collections] : [];
+      STATE.refGroups = Array.isArray(STATE.masterData.ref_groups) ? [...STATE.masterData.ref_groups] : [];
+      STATE.mendeleyDismissed = Array.isArray(STATE.masterData.mendeley_dismissed) ? [...STATE.masterData.mendeley_dismissed] : [];
       STATE.structures = [...rawStructures, ...userStructuresAll];
       STATE.schedule = [...rawSchedule];
     } else {
-      // Public Visitor: ONLY Admin's Public items (NEVER any user-uploaded files!)
-      STATE.papers = rawPapers.filter(canCurrentViewerSeeItem);
+      // Public Visitor (Not Logged In): References are strictly hidden until signed in!
+      STATE.papers = [];
+      STATE.refCollections = [];
+      STATE.refGroups = [];
+      STATE.mendeleyDismissed = [];
       STATE.structures = rawStructures.filter(canCurrentViewerSeeItem);
       STATE.schedule = rawSchedule.filter(canCurrentViewerSeeItem);
     }
@@ -6118,8 +6127,9 @@ function signOutUser() {
   renderAuthHeader();
 
   applyActiveWorkspaceData();
+  if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
   refreshAllWorkspaceViews();
-  showToast("Logged out. Switched to Public Read-Only Mode.");
+  showToast("Logged out. Your Mendeley connection remains safely saved in your account.");
 }
 
 function signOutAdmin() {
@@ -6127,17 +6137,19 @@ function signOutAdmin() {
 }
 
 function refreshAllWorkspaceViews() {
+  if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
+  const activePapers = (STATE.papers || []).filter(p => !p.in_trash);
   const dashData = {
     stats: {
-      total_papers: STATE.papers.length,
-      papers_read: STATE.papers.filter(p => ["Read", "Key Reference", "Cited in Thesis"].includes(p.status)).length,
+      total_papers: activePapers.length,
+      papers_read: activePapers.filter(p => ["Read", "Key Reference", "Cited in Thesis"].includes(p.status)).length,
       total_structures: STATE.structures.length,
       upcoming_tasks: STATE.schedule.filter(s => s.status !== "Completed").length,
       completed_tasks: STATE.schedule.filter(s => s.status === "Completed").length,
       total_citations: STATE.profile.total_citations || 0,
       h_index: STATE.profile.h_index || 0
     },
-    recent_papers: STATE.papers.slice(0, 4),
+    recent_papers: activePapers.slice(0, 4),
     recent_structures: STATE.structures.slice(0, 4),
     upcoming_schedule: STATE.schedule.slice(0, 6),
     profile: STATE.profile
@@ -17533,6 +17545,9 @@ function saveStaticDb(options = {}) {
         owner_email: activePersonalEmail,
         owner_name: u.name || activePersonalEmail
       })),
+      ref_collections: Array.isArray(STATE.refCollections) ? [...STATE.refCollections] : (u.workspace?.ref_collections || []),
+      ref_groups: Array.isArray(STATE.refGroups) ? [...STATE.refGroups] : (u.workspace?.ref_groups || []),
+      mendeley_dismissed: Array.isArray(STATE.mendeleyDismissed) ? [...STATE.mendeleyDismissed] : (u.workspace?.mendeley_dismissed || []),
       structures: (STATE.structures || []).filter(s => !s._sharedFromAdmin && !s._fromUserEmail).map(s => ({
         ...s,
         project_folder: (s.project_folder && typeof s.project_folder === "string" && s.project_folder.trim() && !isPersonalUserFolderName(s.project_folder))

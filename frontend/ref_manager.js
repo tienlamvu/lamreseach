@@ -8,22 +8,29 @@
 (function () {
   "use strict";
 
-  const LS_COLLECTIONS = "matsci_rm_collections_v1";
-  const LS_GROUPS = "matsci_rm_groups_v1";
-  const LS_READ_MAP = "matsci_rm_read_map_v1";
+  const LS_COLLECTIONS_PREFIX = "matsci_rm_collections_v2";
+  const LS_GROUPS_PREFIX = "matsci_rm_groups_v2";
+  const LS_READ_MAP_PREFIX = "matsci_rm_read_map_v2";
+  const LS_MEND_ACCT_PREFIX = "matsci_rm_mendeley_acct_v2";
+  const LS_MEND_DISMISSED_PREFIX = "matsci_rm_mendeley_dismissed_v2";
   const LS_DISPLAY = "matsci_rm_display_mode_v1";
   const LS_STYLE = "matsci_rm_cite_style_v1";
-  const LS_MEND_CLIENT = "matsci_rm_mendeley_client_id_v1";
-  const LS_MEND_SECRET = "matsci_rm_mendeley_client_secret_v1";
-  const LS_MEND_TOKEN = "matsci_rm_mendeley_token_v1";
-  const LS_MEND_REFRESH = "matsci_rm_mendeley_refresh_v1";
-  const LS_MEND_SYNC = "matsci_rm_mendeley_last_sync_v1";
-  const LS_MEND_DISMISSED = "matsci_rm_mendeley_dismissed_v1";
+  // Legacy v195 global keys (migrated once into signed-in account slot, then deleted so they never leak!)
+  const LEGACY_MEND_CLIENT = "matsci_rm_mendeley_client_id_v1";
+  const LEGACY_MEND_SECRET = "matsci_rm_mendeley_client_secret_v1";
+  const LEGACY_MEND_TOKEN = "matsci_rm_mendeley_token_v1";
+  const LEGACY_MEND_REFRESH = "matsci_rm_mendeley_refresh_v1";
+  const LEGACY_MEND_SYNC = "matsci_rm_mendeley_last_sync_v1";
+  const LEGACY_MEND_DISMISSED = "matsci_rm_mendeley_dismissed_v1";
+  const LEGACY_COLLECTIONS = "matsci_rm_collections_v1";
+  const LEGACY_GROUPS = "matsci_rm_groups_v1";
   const SS_MEND_PENDING = "matsci_rm_mendeley_oauth_pending";
+  const SS_MEND_PENDING_ACCT = "matsci_rm_mendeley_oauth_pending_acct";
 
   // Capture OAuth redirect parameters immediately before any URL normalization runs
   const _CAPTURED_MEND_HASH = window.location.hash || "";
   const _CAPTURED_MEND_SEARCH = window.location.search || "";
+  let _lastRmAccountKey = null;
 
   const RM_STATE = {
     view: "all", // all | recent_added | recent_read | favorites | my_pubs | unsorted | duplicates | trash | collection | group
@@ -42,13 +49,152 @@
     mendeleyTab: "export_sync"
   };
 
-  try {
-    RM_STATE.readMap = JSON.parse(localStorage.getItem(LS_READ_MAP) || "{}") || {};
-  } catch (e) {
-    RM_STATE.readMap = {};
+  window.RM_STATE = RM_STATE;
+
+  // --------------------------------------------------------------------------
+  // Per-User Account Isolation & Persistent Mendeley Credential Store
+  // --------------------------------------------------------------------------
+  function _getCurrentAccountKey() {
+    if (typeof STATE === "undefined" || !STATE || !STATE.auth) return "";
+    if (!STATE.auth.isLoggedIn && !STATE.auth.isAdmin) return "";
+    if (STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) return "admin";
+    const emailRaw = STATE.adminPreviewUserEmail || STATE.auth.email || STATE.auth.userEmail || "";
+    const norm = typeof normalizeEmail === "function" ? normalizeEmail(emailRaw) : String(emailRaw || "").trim().toLowerCase();
+    return norm ? `user::${norm}` : "";
   }
 
-  window.RM_STATE = RM_STATE;
+  function _getCurrentAccountLabel() {
+    if (typeof STATE === "undefined" || !STATE || !STATE.auth) return "";
+    if (!STATE.auth.isLoggedIn && !STATE.auth.isAdmin) return "";
+    if (STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
+      const em = STATE.auth.email || (typeof OWNER_GOOGLE_EMAIL !== "undefined" ? OWNER_GOOGLE_EMAIL : "Administrator");
+      return `Administrator (${em})`;
+    }
+    const em = STATE.adminPreviewUserEmail || STATE.auth.email || STATE.auth.userEmail || "Personal User";
+    const nm = STATE.auth.name ? `${STATE.auth.name} — ` : "";
+    return `${nm}${em}`;
+  }
+
+  function _scopedLsKey(prefix, accountKeyOverride = null) {
+    const k = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
+    return k ? `${prefix}::${k}` : "";
+  }
+
+  function _migrateLegacyMendeleyIntoAccount(accountKey) {
+    if (!accountKey) return;
+    try {
+      const hasLegacy = Boolean(
+        localStorage.getItem(LEGACY_MEND_TOKEN) ||
+        localStorage.getItem(LEGACY_MEND_CLIENT) ||
+        localStorage.getItem(LEGACY_MEND_SECRET)
+      );
+      if (!hasLegacy) return;
+      const targetKey = `${LS_MEND_ACCT_PREFIX}::${accountKey}`;
+      if (!localStorage.getItem(targetKey)) {
+        const migrated = {
+          client_id: localStorage.getItem(LEGACY_MEND_CLIENT) || "",
+          client_secret: localStorage.getItem(LEGACY_MEND_SECRET) || "",
+          access_token: localStorage.getItem(LEGACY_MEND_TOKEN) || "",
+          refresh_token: localStorage.getItem(LEGACY_MEND_REFRESH) || "",
+          last_sync: localStorage.getItem(LEGACY_MEND_SYNC) || ""
+        };
+        localStorage.setItem(targetKey, JSON.stringify(migrated));
+      }
+      // Remove legacy global keys so they can NEVER leak when logged out or to another user
+      localStorage.removeItem(LEGACY_MEND_CLIENT);
+      localStorage.removeItem(LEGACY_MEND_SECRET);
+      localStorage.removeItem(LEGACY_MEND_TOKEN);
+      localStorage.removeItem(LEGACY_MEND_REFRESH);
+      localStorage.removeItem(LEGACY_MEND_SYNC);
+      if (localStorage.getItem(LEGACY_MEND_DISMISSED) && !localStorage.getItem(`${LS_MEND_DISMISSED_PREFIX}::${accountKey}`)) {
+        localStorage.setItem(`${LS_MEND_DISMISSED_PREFIX}::${accountKey}`, localStorage.getItem(LEGACY_MEND_DISMISSED));
+      }
+      localStorage.removeItem(LEGACY_MEND_DISMISSED);
+      localStorage.removeItem(LEGACY_COLLECTIONS);
+      localStorage.removeItem(LEGACY_GROUPS);
+    } catch (e) {}
+  }
+
+  function _getUserMendeleyCreds(accountKeyOverride = null) {
+    const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
+    if (!key) return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "" };
+    if (key === "admin") _migrateLegacyMendeleyIntoAccount(key);
+    try {
+      const raw = localStorage.getItem(`${LS_MEND_ACCT_PREFIX}::${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) || {};
+        return {
+          client_id: String(parsed.client_id || ""),
+          client_secret: String(parsed.client_secret || ""),
+          access_token: String(parsed.access_token || ""),
+          refresh_token: String(parsed.refresh_token || ""),
+          last_sync: String(parsed.last_sync || "")
+        };
+      }
+    } catch (e) {}
+    return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "" };
+  }
+
+  function _saveUserMendeleyCreds(patch, accountKeyOverride = null) {
+    const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
+    if (!key) return null;
+    const next = { ..._getUserMendeleyCreds(key), ...(patch || {}) };
+    try {
+      localStorage.setItem(`${LS_MEND_ACCT_PREFIX}::${key}`, JSON.stringify(next));
+    } catch (e) {}
+    return next;
+  }
+
+  function _clearUserMendeleyCreds(accountKeyOverride = null) {
+    const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
+    if (!key) return;
+    try {
+      localStorage.removeItem(`${LS_MEND_ACCT_PREFIX}::${key}`);
+    } catch (e) {}
+  }
+
+  function _loadAccountReadMap() {
+    const lsKey = _scopedLsKey(LS_READ_MAP_PREFIX);
+    if (!lsKey) {
+      RM_STATE.readMap = {};
+      return;
+    }
+    try {
+      RM_STATE.readMap = JSON.parse(localStorage.getItem(lsKey) || "{}") || {};
+    } catch (e) {
+      RM_STATE.readMap = {};
+    }
+  }
+
+  function rmOnAuthStateChanged() {
+    const curKey = _getCurrentAccountKey();
+    if (curKey === _lastRmAccountKey) {
+      rmUpdateMendeleyStatusBadge();
+      return;
+    }
+    _lastRmAccountKey = curKey;
+    rmCloseInspector();
+    if (typeof STATE !== "undefined" && STATE.selectedPaperIds) STATE.selectedPaperIds.clear();
+    RM_STATE.view = "all";
+    RM_STATE.activeFolderName = "";
+    _loadAccountReadMap();
+
+    if (!curKey) {
+      // Logged out: close any reference/Mendeley modals & clear sensitive inputs from DOM (per-user storage stays safely preserved!)
+      ["rm-mendeley-modal", "rm-import-modal", "rm-word-modal", "paper-modal"].forEach(id => {
+        if (typeof closeModal === "function") closeModal(id);
+      });
+      ["rm-mend-client-id", "rm-mend-client-secret", "rm-mend-token"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+    } else {
+      // Logged in: auto-migrate legacy keys if Admin & refresh Mendeley connected indicator for this specific account!
+      _getUserMendeleyCreds(curKey);
+    }
+    rmUpdateMendeleyStatusBadge();
+  }
+  window.rmOnAuthStateChanged = rmOnAuthStateChanged;
 
   // --------------------------------------------------------------------------
   // Helper Utilities
@@ -165,9 +311,14 @@
   }
 
   // --------------------------------------------------------------------------
-  // Collections & Groups Registry Management
+  // Collections & Groups Registry Management (Scoped Per Account)
   // --------------------------------------------------------------------------
   function rmEnsureFolderLists() {
+    if (!_isLoggedInAny()) {
+      STATE.refCollections = [];
+      STATE.refGroups = [];
+      return;
+    }
     const colSet = new Set();
     const grpSet = new Set();
 
@@ -182,13 +333,15 @@
 
     addFrom(STATE.refCollections, colSet);
     addFrom(STATE.refGroups, grpSet);
-    if (STATE.masterData) {
+    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
       addFrom(STATE.masterData.ref_collections, colSet);
       addFrom(STATE.masterData.ref_groups, grpSet);
     }
+    const colLs = _scopedLsKey(LS_COLLECTIONS_PREFIX);
+    const grpLs = _scopedLsKey(LS_GROUPS_PREFIX);
     try {
-      addFrom(JSON.parse(localStorage.getItem(LS_COLLECTIONS) || "[]"), colSet);
-      addFrom(JSON.parse(localStorage.getItem(LS_GROUPS) || "[]"), grpSet);
+      if (colLs) addFrom(JSON.parse(localStorage.getItem(colLs) || "[]"), colSet);
+      if (grpLs) addFrom(JSON.parse(localStorage.getItem(grpLs) || "[]"), grpSet);
     } catch (e) {}
 
     (STATE.papers || []).forEach(p => {
@@ -202,16 +355,19 @@
   }
 
   function rmPersistFolderLists(saveCloud = true) {
+    if (!_isLoggedInAny()) return;
     rmEnsureFolderLists();
+    const colLs = _scopedLsKey(LS_COLLECTIONS_PREFIX);
+    const grpLs = _scopedLsKey(LS_GROUPS_PREFIX);
     try {
-      localStorage.setItem(LS_COLLECTIONS, JSON.stringify(STATE.refCollections));
-      localStorage.setItem(LS_GROUPS, JSON.stringify(STATE.refGroups));
+      if (colLs) localStorage.setItem(colLs, JSON.stringify(STATE.refCollections));
+      if (grpLs) localStorage.setItem(grpLs, JSON.stringify(STATE.refGroups));
     } catch (e) {}
-    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin) {
+    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
       STATE.masterData.ref_collections = [...STATE.refCollections];
       STATE.masterData.ref_groups = [...STATE.refGroups];
     }
-    if (saveCloud && _isLoggedInAny() && typeof saveStaticDb === "function") {
+    if (saveCloud && typeof saveStaticDb === "function") {
       saveStaticDb();
     }
   }
@@ -709,6 +865,26 @@ ${itemsXml}
   // Sidebar Rendering & Navigation
   // --------------------------------------------------------------------------
   function rmRenderSidebar() {
+    rmOnAuthStateChanged();
+    const loggedIn = _isLoggedInAny();
+    const setCnt = (id, n) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(n);
+    };
+
+    if (!loggedIn) {
+      ["all", "recent_added", "recent_read", "favorites", "my_pubs", "unsorted", "duplicates", "trash"].forEach(k => setCnt(`rm-cnt-${k}`, 0));
+      document.querySelectorAll("#rm-smart-views .rm-nav-item").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.rmView === "all");
+      });
+      const colBox = document.getElementById("rm-collections-list");
+      if (colBox) colBox.innerHTML = `<div style="font-size:11.2px; color:#94a3b8; padding:2px 9px;">Sign in to view</div>`;
+      const grpBox = document.getElementById("rm-groups-list");
+      if (grpBox) grpBox.innerHTML = `<div style="font-size:11.2px; color:#94a3b8; padding:2px 9px;">Sign in to view</div>`;
+      rmUpdateMendeleyStatusBadge();
+      return;
+    }
+
     rmEnsureFolderLists();
     const allPapers = STATE.papers || [];
     const active = allPapers.filter(p => !p.in_trash);
@@ -725,10 +901,6 @@ ${itemsXml}
     const myPubCount = active.filter(p => _isMyPublication(p)).length;
     const unsortedCount = active.filter(p => (!p.collections || p.collections.length === 0) && (!p.groups || p.groups.length === 0)).length;
 
-    const setCnt = (id, n) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = String(n);
-    };
     setCnt("rm-cnt-all", active.length);
     setCnt("rm-cnt-recent_added", recentAddedCount);
     setCnt("rm-cnt-recent_read", recentReadCount);
@@ -1143,11 +1315,40 @@ ${itemsXml}
   // --------------------------------------------------------------------------
   function rmRenderPapersList() {
     rmRenderSidebar();
-    rmPopulateFilterFacets();
 
     const titleEl = document.getElementById("rm-active-view-title");
     const countEl = document.getElementById("rm-active-view-count");
     const searchInp = document.getElementById("paper-search");
+    const container = document.getElementById("papers-list-container");
+    const ctxBanner = document.getElementById("rm-context-banner");
+    if (!container) return;
+
+    // Strict Logged-Out Gate: Show NO reference documents when user is not signed in!
+    if (!_isLoggedInAny()) {
+      RM_STATE.lastFiltered = [];
+      if (titleEl) titleEl.textContent = "References";
+      if (countEl) countEl.textContent = "0";
+      if (searchInp) searchInp.placeholder = "Sign in to search your personal references...";
+      if (ctxBanner) ctxBanner.style.display = "none";
+      if (typeof hideUnifiedPaginationBar === "function") hideUnifiedPaginationBar("papers");
+      rmUpdatePaperBatchBar([]);
+      rmCloseInspector();
+      container.innerHTML = `<div style="padding:64px 24px; text-align:center; max-width:520px; margin:0 auto;">
+        <div style="font-size:40px; margin-bottom:10px;">🔒</div>
+        <div style="font-size:17px; font-weight:800; color:#0f172a; margin-bottom:6px;">Sign In to Access Your Reference Library</div>
+        <div style="font-size:13px; color:#64748b; line-height:1.6; margin-bottom:18px;">
+          References and <strong>Mendeley Reference Manager</strong> sync are private to each user account.
+          Sign in to view your references, organize Collections &amp; Groups, cite in Microsoft Word, and keep your Mendeley account permanently linked to your profile.
+        </div>
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" onclick="openAuthModal('signin')">👤 Sign In</button>
+          <button type="button" class="btn btn-outline" onclick="openAuthModal('register')">✨ Create Account</button>
+        </div>
+      </div>`;
+      return;
+    }
+
+    rmPopulateFilterFacets();
     const viewLabel = _getActiveViewLabel();
     if (titleEl) titleEl.textContent = viewLabel;
     if (searchInp) searchInp.placeholder = `Search in ${viewLabel.replace(/^[📁👥]\s*/, "")} (title, author, journal, DOI, formula e.g. MoS2)...`;
@@ -1156,10 +1357,6 @@ ${itemsXml}
     if (viewToggleBtn) viewToggleBtn.textContent = RM_STATE.displayMode === "table" ? "⊞ Table" : "☰ Cards";
     const styleSel = document.getElementById("rm-style-select");
     if (styleSel) styleSel.value = RM_STATE.citeStyle;
-
-    const container = document.getElementById("papers-list-container");
-    const ctxBanner = document.getElementById("rm-context-banner");
-    if (!container) return;
 
     // Special View: Duplicates Manager
     if (RM_STATE.view === "duplicates") {
@@ -1365,15 +1562,20 @@ ${itemsXml}
   // Right Slide-Over Reference Inspector (Info | Citations | Notes)
   // --------------------------------------------------------------------------
   window.rmOpenInspector = function (paperId) {
+    if (!_isLoggedInAny()) {
+      if (typeof requireAdminAuth === "function") requireAdminAuth();
+      return;
+    }
     const numId = Number(paperId);
     const p = (STATE.papers || []).find(x => Number(x.id) === numId);
     if (!p) return;
     RM_STATE.inspPaperId = numId;
 
-    // Record Recently Read timestamp
+    // Record Recently Read timestamp scoped to current user account
     const now = Date.now();
     RM_STATE.readMap[String(numId)] = now;
-    try { localStorage.setItem(LS_READ_MAP, JSON.stringify(RM_STATE.readMap)); } catch (e) {}
+    const readLsKey = _scopedLsKey(LS_READ_MAP_PREFIX);
+    try { if (readLsKey) localStorage.setItem(readLsKey, JSON.stringify(RM_STATE.readMap)); } catch (e) {}
     if (_canEditPaper(p)) {
       p.last_read_at = now;
     }
@@ -2644,7 +2846,7 @@ ${itemsXml}
               mirrorRemovals,
               includeDismissed: false
             });
-            try { localStorage.setItem(LS_MEND_SYNC, new Date().toISOString()); } catch (e) {}
+            _saveUserMendeleyCreds({ last_sync: new Date().toISOString() });
             rmUpdateMendeleyStatusBadge();
             closeModal("rm-mendeley-modal");
             showToast(`✅ Mendeley Sync: +${stats.added} added, ↻${stats.updated} updated${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}!`, "success");
@@ -2748,6 +2950,7 @@ ${itemsXml}
   // Microsoft Word Integration & Citation Composer Modal
   // --------------------------------------------------------------------------
   window.rmOpenWordModal = function (tab = "builder", scopeOverride = null) {
+    if (!requireAdminAuth()) return;
     const modal = document.getElementById("rm-word-modal");
     if (!modal) return;
     const scopeSel = document.getElementById("rm-word-scope");
@@ -2916,24 +3119,28 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
   function _getMendeleyDismissedSet() {
     const set = new Set();
+    if (!_isLoggedInAny()) return set;
     const addArr = (arr) => {
       if (Array.isArray(arr)) arr.forEach(k => { if (k) set.add(String(k)); });
     };
     addArr(STATE.mendeleyDismissed);
-    if (STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) {
+    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail && Array.isArray(STATE.masterData.mendeley_dismissed)) {
       addArr(STATE.masterData.mendeley_dismissed);
     }
-    try { addArr(JSON.parse(localStorage.getItem(LS_MEND_DISMISSED) || "[]")); } catch (e) {}
+    const disKey = _scopedLsKey(LS_MEND_DISMISSED_PREFIX);
+    try { if (disKey) addArr(JSON.parse(localStorage.getItem(disKey) || "[]")); } catch (e) {}
     return set;
   }
 
   function _saveMendeleyDismissedSet(set) {
+    if (!_isLoggedInAny()) return;
     const arr = Array.from(set);
     STATE.mendeleyDismissed = arr;
-    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin) {
+    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
       STATE.masterData.mendeley_dismissed = [...arr];
     }
-    try { localStorage.setItem(LS_MEND_DISMISSED, JSON.stringify(arr)); } catch (e) {}
+    const disKey = _scopedLsKey(LS_MEND_DISMISSED_PREFIX);
+    try { if (disKey) localStorage.setItem(disKey, JSON.stringify(arr)); } catch (e) {}
   }
 
   function _markMendeleyDismissed(paper) {
@@ -3120,12 +3327,21 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const dot = document.getElementById("rm-mendeley-dot");
     const lbl = document.getElementById("rm-mendeley-btn-lbl");
     const quickBtn = document.getElementById("rm-quick-mendeley-sync-btn");
-    const tok = localStorage.getItem(LS_MEND_TOKEN) || "";
-    const hasRealToken = Boolean(tok && tok.length > 24);
-    const lastSync = localStorage.getItem(LS_MEND_SYNC);
-    if (dot) dot.classList.toggle("connected", hasRealToken || Boolean(lastSync));
-    if (lbl) lbl.textContent = hasRealToken ? "Mendeley Connected" : lastSync ? "Mendeley Synced" : "Mendeley Connect";
-    if (quickBtn) quickBtn.style.display = hasRealToken ? "inline-flex" : "none";
+
+    if (!_isLoggedInAny()) {
+      if (dot) dot.classList.remove("connected");
+      if (lbl) lbl.textContent = "Mendeley Connect";
+      if (quickBtn) quickBtn.style.display = "none";
+      return;
+    }
+
+    const creds = _getUserMendeleyCreds();
+    const hasRealToken = Boolean(creds.access_token && creds.access_token.length > 24);
+    const hasRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
+    const isConnected = hasRealToken || hasRefresh;
+    if (dot) dot.classList.toggle("connected", isConnected || Boolean(creds.last_sync));
+    if (lbl) lbl.textContent = isConnected ? "Mendeley Connected" : creds.last_sync ? "Mendeley Synced" : "Mendeley Connect";
+    if (quickBtn) quickBtn.style.display = isConnected ? "inline-flex" : "none";
   }
 
   window.rmCopyMendeleyRedirectUri = async function () {
@@ -3161,6 +3377,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   };
 
   window.rmSwapMendeleyIdSecret = function () {
+    if (!requireAdminAuth()) return;
     const cidEl = document.getElementById("rm-mend-client-id");
     const secEl = document.getElementById("rm-mend-client-secret");
     if (!cidEl || !secEl) return;
@@ -3168,35 +3385,37 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const oldSec = secEl.value.trim();
     secEl.value = oldCid;
     cidEl.value = /^\d+$/.test(oldSec) ? oldSec : "";
-    try {
-      localStorage.setItem(LS_MEND_SECRET, secEl.value);
-      localStorage.setItem(LS_MEND_CLIENT, cidEl.value);
-    } catch (e) {}
+    _saveUserMendeleyCreds({ client_id: cidEl.value, client_secret: secEl.value });
     rmValidateMendeleyInputs();
     cidEl.focus();
     showToast("Moved Secret into App Secret box. Now enter your numeric App ID from dev.mendeley.com!", "info");
   };
 
   window.rmOpenMendeleyModal = function (tab = "export_sync") {
+    if (!requireAdminAuth()) return;
     const m = document.getElementById("rm-mendeley-modal");
     if (!m) return;
     rmSwitchMendeleyTab(tab);
+    const creds = _getUserMendeleyCreds();
+    const acctPill = document.getElementById("rm-mend-account-pill");
+    if (acctPill) {
+      acctPill.innerHTML = `👤 Account: <strong>${_esc(_getCurrentAccountLabel())}</strong> · saved across Sign Out / Sign In`;
+    }
     const uriEl = document.getElementById("rm-mend-redirect-uri");
     if (uriEl) uriEl.textContent = _getMendeleyRedirectUri();
     const cidEl = document.getElementById("rm-mend-client-id");
-    if (cidEl) cidEl.value = localStorage.getItem(LS_MEND_CLIENT) || "";
+    if (cidEl) cidEl.value = creds.client_id || "";
     const secEl = document.getElementById("rm-mend-client-secret");
-    if (secEl) secEl.value = localStorage.getItem(LS_MEND_SECRET) || "";
+    if (secEl) secEl.value = creds.client_secret || "";
     const tokEl = document.getElementById("rm-mend-token");
-    if (tokEl) tokEl.value = localStorage.getItem(LS_MEND_TOKEN) || "";
+    if (tokEl) tokEl.value = creds.access_token || "";
     const st = document.getElementById("rm-mend-sync-status");
-    const lastSync = localStorage.getItem(LS_MEND_SYNC);
     if (st) {
-      const hasTok = Boolean(tokEl && tokEl.value && tokEl.value.length > 24);
-      st.textContent = lastSync
-        ? `Last synced: ${new Date(lastSync).toLocaleString()} — click 'Sync Changes from Mendeley' anytime after editing your Mendeley app.`
+      const hasTok = Boolean(creds.access_token && creds.access_token.length > 24);
+      st.textContent = creds.last_sync
+        ? `Last synced: ${new Date(creds.last_sync).toLocaleString()} — click 'Sync Changes from Mendeley' anytime after editing your Mendeley app.`
         : hasTok
-          ? "✅ Mendeley Access Token ready — click 'Sync Changes from Mendeley'."
+          ? "✅ Mendeley connected for your account — click 'Sync Changes from Mendeley'."
           : "Enter your numeric Mendeley App ID & App Secret from dev.mendeley.com, then click Sign In with Mendeley Account.";
     }
     rmValidateMendeleyInputs();
@@ -3213,6 +3432,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   };
 
   window.rmStartMendeleyOAuthLogin = function () {
+    if (!requireAdminAuth()) return;
     const cid = (document.getElementById("rm-mend-client-id")?.value || "").trim();
     const sec = (document.getElementById("rm-mend-client-secret")?.value || "").trim();
     if (!cid) {
@@ -3224,11 +3444,11 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       showToast("Mendeley App ID must be numeric digits (e.g. 17482). Click 'Move Secret to Secret Box' if you pasted your Secret.", "error");
       return;
     }
+    const acctKey = _getCurrentAccountKey();
+    _saveUserMendeleyCreds({ client_id: cid, client_secret: sec }, acctKey);
     try {
-      localStorage.setItem(LS_MEND_CLIENT, cid);
-      if (sec) localStorage.setItem(LS_MEND_SECRET, sec);
-      else localStorage.removeItem(LS_MEND_SECRET);
       sessionStorage.setItem(SS_MEND_PENDING, "1");
+      sessionStorage.setItem(SS_MEND_PENDING_ACCT, acctKey);
     } catch (e) {}
 
     const redirectUri = _getMendeleyRedirectUri();
@@ -3238,21 +3458,23 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   };
 
   window.rmDisconnectMendeley = function () {
+    if (!requireAdminAuth()) return;
+    _clearUserMendeleyCreds();
     try {
-      localStorage.removeItem(LS_MEND_TOKEN);
-      localStorage.removeItem(LS_MEND_REFRESH);
-      localStorage.removeItem(LS_MEND_SYNC);
       sessionStorage.removeItem(SS_MEND_PENDING);
+      sessionStorage.removeItem(SS_MEND_PENDING_ACCT);
     } catch (e) {}
-    const tokEl = document.getElementById("rm-mend-token");
-    if (tokEl) tokEl.value = "";
+    ["rm-mend-client-id", "rm-mend-client-secret", "rm-mend-token"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
     const st = document.getElementById("rm-mend-sync-status");
-    if (st) st.textContent = "Disconnected from Mendeley.";
+    if (st) st.textContent = "Disconnected Mendeley from this account.";
     rmUpdateMendeleyStatusBadge();
-    showToast("🔌 Disconnected Mendeley account.", "info");
+    showToast("🔌 Disconnected Mendeley from your account.", "info");
   };
 
-  async function _mendeleyTokenRequest(formParams, cid, sec) {
+  async function _mendeleyTokenRequest(formParams, cid, sec, accountKeyOverride = null) {
     const body = new URLSearchParams(formParams);
     const res = await fetch("https://api.mendeley.com/oauth/token", {
       method: "POST",
@@ -3270,17 +3492,17 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       const detail = data.error_description || data.message || data.error || `HTTP ${res.status}`;
       throw new Error(`Mendeley OAuth token error: ${detail}`);
     }
-    try {
-      localStorage.setItem(LS_MEND_TOKEN, data.access_token);
-      if (data.refresh_token) localStorage.setItem(LS_MEND_REFRESH, data.refresh_token);
-    } catch (e) {}
+    const patch = { access_token: data.access_token };
+    if (data.refresh_token) patch.refresh_token = data.refresh_token;
+    _saveUserMendeleyCreds(patch, accountKeyOverride);
     return data.access_token;
   }
 
   async function _tryRefreshMendeleyAccessToken() {
-    const refTok = localStorage.getItem(LS_MEND_REFRESH) || "";
-    const cid = (document.getElementById("rm-mend-client-id")?.value || localStorage.getItem(LS_MEND_CLIENT) || "").trim();
-    const sec = (document.getElementById("rm-mend-client-secret")?.value || localStorage.getItem(LS_MEND_SECRET) || "").trim();
+    const creds = _getUserMendeleyCreds();
+    const refTok = creds.refresh_token || "";
+    const cid = (document.getElementById("rm-mend-client-id")?.value || creds.client_id || "").trim();
+    const sec = (document.getElementById("rm-mend-client-secret")?.value || creds.client_secret || "").trim();
     if (!refTok || !cid || !sec) return null;
     try {
       const newTok = await _mendeleyTokenRequest({
@@ -3336,11 +3558,18 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   window.rmSyncFromMendeleyApi = async function (opts = {}) {
     if (!requireAdminAuth()) return;
     const includeDismissed = Boolean(opts && opts.includeDismissed);
-    let tok = (document.getElementById("rm-mend-token")?.value || localStorage.getItem(LS_MEND_TOKEN) || "").trim();
-    const savedSec = (document.getElementById("rm-mend-client-secret")?.value || localStorage.getItem(LS_MEND_SECRET) || "").trim();
+    const creds = _getUserMendeleyCreds();
+    let tok = (document.getElementById("rm-mend-token")?.value || creds.access_token || "").trim();
+    const savedSec = (document.getElementById("rm-mend-client-secret")?.value || creds.client_secret || "").trim();
     const st = document.getElementById("rm-mend-sync-status");
     const btn = document.getElementById("rm-mend-sync-btn");
     const quickBtn = document.getElementById("rm-quick-mendeley-sync-btn");
+
+    // If access_token is empty but refresh_token exists for this account, refresh silently first!
+    if (!tok && creds.refresh_token && creds.client_id && creds.client_secret) {
+      const refreshedInit = await _tryRefreshMendeleyAccessToken();
+      if (refreshedInit) tok = refreshedInit;
+    }
 
     if (!tok) {
       rmOpenMendeleyModal("oauth");
@@ -3355,7 +3584,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       return;
     }
 
-    try { localStorage.setItem(LS_MEND_TOKEN, tok); } catch (e) {}
+    _saveUserMendeleyCreds({ access_token: tok });
     if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing Mendeley..."; }
     if (quickBtn) { quickBtn.disabled = true; quickBtn.textContent = "⏳ Syncing..."; }
     if (st) st.textContent = "Connecting to api.mendeley.com (Read-Only GET)...";
@@ -3562,7 +3791,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         mirrorRemovals: true,
         includeDismissed
       });
-      try { localStorage.setItem(LS_MEND_SYNC, new Date().toISOString()); } catch (e) {}
+      _saveUserMendeleyCreds({ last_sync: new Date().toISOString() });
       rmUpdateMendeleyStatusBadge();
       const summary = `✅ Mendeley Sync complete (${result.records.length} in cloud, ${d.folderCount} Collections, ${d.groupCount} Groups): +${stats.added} added, ↻${stats.updated} updated${stats.restored ? `, ♻️${stats.restored} restored` : ""}${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}.`;
       if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
@@ -3594,6 +3823,7 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
   async function _checkMendeleyOAuthHashOnLoad() {
     const isPending = sessionStorage.getItem(SS_MEND_PENDING) === "1";
+    const pendingAcctKey = sessionStorage.getItem(SS_MEND_PENDING_ACCT) || "";
 
     // Case 1: Authorization Code Flow callback (?code=...&state=mendeley_rm)
     const searchParams = new URLSearchParams(_CAPTURED_MEND_SEARCH.replace(/^\?/, ""));
@@ -3601,7 +3831,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const qState = searchParams.get("state") || "";
     const qErr = searchParams.get("error");
     if ((code || qErr) && (qState === "mendeley_rm" || isPending)) {
-      try { sessionStorage.removeItem(SS_MEND_PENDING); } catch (e) {}
+      try {
+        sessionStorage.removeItem(SS_MEND_PENDING);
+        sessionStorage.removeItem(SS_MEND_PENDING_ACCT);
+      } catch (e) {}
       searchParams.delete("code");
       searchParams.delete("state");
       searchParams.delete("error");
@@ -3611,14 +3844,20 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
       await _waitForInitialCloudDbReady(4500);
       if (typeof switchTabByName === "function") switchTabByName("literature");
+      if (!_isLoggedInAny()) {
+        showToast("🔒 Please sign in to your account before connecting Mendeley.", "warn");
+        return;
+      }
+      const acctKey = _getCurrentAccountKey() || pendingAcctKey;
       rmOpenMendeleyModal("oauth");
       const st = document.getElementById("rm-mend-sync-status");
       if (qErr) {
         if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ Mendeley sign-in declined or failed: ${_esc(qErr)}</span>`;
         return;
       }
-      const cid = localStorage.getItem(LS_MEND_CLIENT) || "";
-      const sec = localStorage.getItem(LS_MEND_SECRET) || "";
+      const creds = _getUserMendeleyCreds(acctKey);
+      const cid = creds.client_id || "";
+      const sec = creds.client_secret || "";
       if (!cid || !sec) {
         if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ Missing App ID or App Secret to exchange authorization code. Please re-enter and sign in again.</span>`;
         return;
@@ -3629,17 +3868,13 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
           grant_type: "authorization_code",
           code,
           redirect_uri: _getMendeleyRedirectUri()
-        }, cid, sec);
+        }, cid, sec, acctKey);
         const tokEl = document.getElementById("rm-mend-token");
         if (tokEl) tokEl.value = tok;
         rmUpdateMendeleyStatusBadge();
         if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">✅ Signed in with Mendeley! Pulling your library...</span>`;
         showToast("✅ Signed in with Mendeley! Pulling library...", "success");
-        if (_isLoggedInAny()) {
-          await rmSyncFromMendeleyApi({ includeDismissed: false });
-        } else if (st) {
-          st.innerHTML = `<span style="color:#15803d; font-weight:700;">✅ Mendeley Access Token saved! Sign in to your MatSci Hub account first, then click 'Sync Changes from Mendeley'.</span>`;
-        }
+        await rmSyncFromMendeleyApi({ includeDismissed: false });
       } catch (err) {
         if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ ${_esc(err.message)}. Verify your Redirection URL on dev.mendeley.com matches <code>${_esc(_getMendeleyRedirectUri())}</code> exactly.</span>`;
         showToast(err.message, "error");
@@ -3653,18 +3888,22 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const hState = hashParams.get("state") || "";
     if (token && (hState === "mendeley_rm" || isPending)) {
       try {
-        localStorage.setItem(LS_MEND_TOKEN, token);
         sessionStorage.removeItem(SS_MEND_PENDING);
+        sessionStorage.removeItem(SS_MEND_PENDING_ACCT);
       } catch (e) {}
       try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
       await _waitForInitialCloudDbReady(4500);
       if (typeof switchTabByName === "function") switchTabByName("literature");
+      if (!_isLoggedInAny()) {
+        showToast("🔒 Please sign in to your account before connecting Mendeley.", "warn");
+        return;
+      }
+      const acctKey = _getCurrentAccountKey() || pendingAcctKey;
+      _saveUserMendeleyCreds({ access_token: token }, acctKey);
       rmUpdateMendeleyStatusBadge();
       rmOpenMendeleyModal("oauth");
       showToast("✅ Signed in with Mendeley! Pulling your library...", "success");
-      if (_isLoggedInAny()) {
-        await rmSyncFromMendeleyApi({ includeDismissed: false });
-      }
+      await rmSyncFromMendeleyApi({ includeDismissed: false });
     }
   }
 

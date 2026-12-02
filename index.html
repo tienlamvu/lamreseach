@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=195_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=195_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=196_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=196_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -634,10 +634,10 @@
       <!-- TAB 2: LITERATURE & AUTOMATIC DOI IMPORT                         -->
       <!-- ================================================================ -->
       <section id="tab-literature" class="tab-pane">
-        <!-- Visitor Read-Only Notice -->
+        <!-- Visitor Sign-In Required Notice -->
         <div class="public-mode-banner visitor-only" style="margin-bottom:10px;">
           <div>
-            👁️ <strong>Public Viewer Mode:</strong> Browse, filter, inspect citations, and export references to Microsoft Word / BibTeX / RIS. Sign in to add references, organize Collections &amp; Groups, or sync with Mendeley.
+            🔒 <strong>Sign In Required:</strong> References and Mendeley Reference Manager sync are private to signed-in accounts. Sign in or register to access your reference library and connect Mendeley.
           </div>
           <div style="display:flex; gap:6px;">
             <button class="btn btn-outline btn-sm" onclick="openAuthModal('register')">✨ Register</button>
@@ -649,7 +649,7 @@
         <div id="rm-shell" class="rm-shell">
           <!-- LEFT NAVIGATION SIDEBAR -->
           <aside class="rm-sidebar">
-            <div class="rm-add-wrap">
+            <div class="rm-add-wrap admin-only">
               <button type="button" class="rm-add-btn" id="rm-add-btn" onclick="rmToggleAddMenu(event)">
                 <span>＋ Add references</span>
                 <span style="font-size:10px; opacity:0.85;">▾</span>
@@ -715,7 +715,7 @@
               <span>Collections</span>
             </div>
             <div id="rm-collections-list" class="rm-nav-list"></div>
-            <button type="button" class="rm-create-inline-btn" onclick="rmPromptCreateFolder('collection')">
+            <button type="button" class="rm-create-inline-btn admin-only" onclick="rmPromptCreateFolder('collection')">
               <span>⊕</span><span>Create collection</span>
             </button>
 
@@ -724,17 +724,17 @@
               <span>Groups</span>
             </div>
             <div id="rm-groups-list" class="rm-nav-list"></div>
-            <button type="button" class="rm-create-inline-btn" onclick="rmPromptCreateFolder('group')">
+            <button type="button" class="rm-create-inline-btn admin-only" onclick="rmPromptCreateFolder('group')">
               <span>⊕</span><span>Create group</span>
             </button>
 
-            <!-- Sidebar Integrations Footer -->
-            <div class="rm-sidebar-footer">
+            <!-- Sidebar Integrations Footer (Signed-In Users Only) -->
+            <div class="rm-sidebar-footer admin-only">
               <button type="button" class="rm-side-integ-btn" onclick="rmOpenWordModal('builder')">
                 <span>📘 Word Cite &amp; Export</span>
                 <span style="font-size:10px; color:#2563eb; font-weight:800;">WORD</span>
               </button>
-              <button type="button" class="rm-side-integ-btn" onclick="rmOpenMendeleyModal()">
+              <button type="button" id="rm-side-mendeley-btn" class="rm-side-integ-btn" onclick="rmOpenMendeleyModal()">
                 <span style="display:inline-flex; align-items:center; gap:5px; overflow:hidden;">
                   <span>🔄</span>
                   <span id="rm-mendeley-btn-lbl" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Mendeley Connect</span>
@@ -773,7 +773,7 @@
                     title="One-way sync from Mendeley Cloud (adds/updates/removes to match Mendeley; website deletions never affect Mendeley)">
                     🔄 Sync Mendeley
                   </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="rmOpenWordModal('builder')" title="Cite in Microsoft Word, copy rich-text bibliography, or download native Word Sources.xml">
+                  <button type="button" class="btn btn-outline btn-sm admin-only" onclick="rmOpenWordModal('builder')" title="Cite in Microsoft Word, copy rich-text bibliography, or download native Word Sources.xml">
                     📘 Cite in Word
                   </button>
                   <button type="button" class="btn btn-outline btn-sm" id="rm-filters-toggle-btn" onclick="rmToggleFiltersDrawer()">
@@ -8517,9 +8517,12 @@
   <!-- ==================================================================== -->
   <div id="rm-mendeley-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:660px;">
-      <div class="card-header">
-        <div class="card-title">🔄 Connect &amp; Sync with Mendeley Reference Manager</div>
-        <button class="btn btn-outline btn-sm" onclick="closeModal('rm-mendeley-modal')">✕ Close</button>
+      <div class="card-header" style="flex-wrap:nowrap; align-items:flex-start; gap:10px;">
+        <div style="min-width:0;">
+          <div class="card-title">🔄 Connect &amp; Sync with Mendeley Reference Manager</div>
+          <div id="rm-mend-account-pill" style="font-size:11.5px; color:#475569; margin-top:2px;"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('rm-mendeley-modal')">✕ Close</button>
       </div>
       <div class="rm-modal-tabs">
         <button type="button" class="rm-modal-tab active" data-rm-mend-tab="export_sync" onclick="rmSwitchMendeleyTab('export_sync')">⚡ 1-Click Mendeley Library Sync (Recommended)</button>
@@ -9450,8 +9453,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=195_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=195_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=196_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=196_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9460,8 +9463,8 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=195_v116_vesta_viewer" onerror="this.src='/static/app.js?v=195_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=195_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=195_v116_vesta_viewer'"></script>
+  <script src="app.js?v=196_v116_vesta_viewer" onerror="this.src='/static/app.js?v=196_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=196_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=196_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
