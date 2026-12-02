@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T05:39:40.881Z",
+  "exported_at": "2026-12-02T05:40:18.960Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -458,6 +458,39 @@
     "weekly_report_allowed_users": []
   },
   "papers": [
+    {
+      "id": 1796190016259,
+      "doi": "10.1016/j.comptc.2024.114989",
+      "title": "Role of substitution Zr-site on the electronic structure and magnetic properties of BaTiO3 materials: A first principles calculation",
+      "authors": "Vu Tien Lam, Nguyen Huu Lam, Duong Quoc Van, Nguyen Hoang Thoan, Nguyen Ngoc Trung, Dang Duc Dung",
+      "journal": "Computational and Theoretical Chemistry",
+      "ref_type": "Journal Article",
+      "year": 2025,
+      "volume": "1243",
+      "issue": "",
+      "pages": "114989",
+      "pdf_url": "",
+      "abstract": "",
+      "citation_count": 7,
+      "material_system": "",
+      "synthesis_method": "",
+      "characterization_tags": "",
+      "collections": [],
+      "groups": [],
+      "status": "To Read",
+      "notes": "",
+      "favorite": false,
+      "is_my_pub": false,
+      "in_weekly_report": 1,
+      "added_at": 1796190016256,
+      "in_trash": false,
+      "visibility": "Public",
+      "allowed_users": [],
+      "allowed_groups": [],
+      "mendeley_id": "39719ed3-b6ae-3c84-99ac-9f99d9b41f7c",
+      "source_origin": "mendeley",
+      "mendeley_synced_at": 1796190017507
+    },
     {
       "id": 1796177195475,
       "doi": "10.1063/1.1612904",
