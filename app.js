@@ -514,7 +514,9 @@ function syncUrlWithTab(tabId, opts = {}) {
       urlObj.searchParams.delete("cd");
     }
     if (tabId !== "news") urlObj.searchParams.delete("article");
-    const keepHash = (tabId === "dft-theory" && (window.location.hash || "").startsWith("#dft-sec-")) ? window.location.hash : "";
+    const curHash = window.location.hash || "";
+    const isOAuthHash = curHash.includes("access_token=") || curHash.includes("error=");
+    const keepHash = (isOAuthHash || (tabId === "dft-theory" && curHash.startsWith("#dft-sec-"))) ? curHash : "";
     const qs = formatCleanQueryString(urlObj);
     const nextUrl = `${urlObj.pathname}?${qs}${keepHash}`;
     const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -5731,6 +5733,8 @@ function captureGoogleOAuthRedirectCallback() {
   const returnedState = hashParams.get("state") || "";
 
   if (!accessToken && !oauthError) return false;
+  // Never hijack Mendeley Reference Manager OAuth callbacks!
+  if (returnedState === "mendeley_rm" || sessionStorage.getItem("matsci_rm_mendeley_oauth_pending") === "1") return false;
   if (returnedState && !returnedState.startsWith("matsci_oauth_")) return false;
 
   const expectedState = localStorage.getItem("matsci_google_oauth_state") || sessionStorage.getItem("matsci_google_oauth_state") || "";

@@ -14,8 +14,15 @@
   const LS_DISPLAY = "matsci_rm_display_mode_v1";
   const LS_STYLE = "matsci_rm_cite_style_v1";
   const LS_MEND_CLIENT = "matsci_rm_mendeley_client_id_v1";
+  const LS_MEND_SECRET = "matsci_rm_mendeley_client_secret_v1";
   const LS_MEND_TOKEN = "matsci_rm_mendeley_token_v1";
+  const LS_MEND_REFRESH = "matsci_rm_mendeley_refresh_v1";
   const LS_MEND_SYNC = "matsci_rm_mendeley_last_sync_v1";
+  const SS_MEND_PENDING = "matsci_rm_mendeley_oauth_pending";
+
+  // Capture OAuth redirect parameters immediately before any URL normalization runs
+  const _CAPTURED_MEND_HASH = window.location.hash || "";
+  const _CAPTURED_MEND_SEARCH = window.location.search || "";
 
   const RM_STATE = {
     view: "all", // all | recent_added | recent_read | favorites | my_pubs | unsorted | duplicates | trash | collection | group
@@ -2875,34 +2882,95 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   };
 
   // --------------------------------------------------------------------------
-  // Mendeley Account OAuth 2.0 & Cloud Library Sync
+  // Mendeley Account OAuth 2.0 (Authorization Code + Implicit) & Cloud Sync
   // --------------------------------------------------------------------------
+  function _getMendeleyRedirectUri() {
+    const cleanPath = (window.location.pathname || "/").replace(/\/index\.html$/i, "/");
+    return `${window.location.origin}${cleanPath}`;
+  }
+
   function rmUpdateMendeleyStatusBadge() {
     const dot = document.getElementById("rm-mendeley-dot");
     const lbl = document.getElementById("rm-mendeley-btn-lbl");
-    const hasToken = Boolean(localStorage.getItem(LS_MEND_TOKEN));
+    const tok = localStorage.getItem(LS_MEND_TOKEN) || "";
+    const hasRealToken = Boolean(tok && tok.length > 24);
     const lastSync = localStorage.getItem(LS_MEND_SYNC);
-    if (dot) dot.classList.toggle("connected", hasToken || Boolean(lastSync));
-    if (lbl) lbl.textContent = hasToken ? "Mendeley Connected" : lastSync ? "Mendeley Synced" : "Mendeley Connect";
+    if (dot) dot.classList.toggle("connected", hasRealToken || Boolean(lastSync));
+    if (lbl) lbl.textContent = hasRealToken ? "Mendeley Connected" : lastSync ? "Mendeley Synced" : "Mendeley Connect";
   }
+
+  window.rmCopyMendeleyRedirectUri = async function () {
+    const uri = _getMendeleyRedirectUri();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(uri);
+        showToast(`📋 Copied Redirection URL: ${uri}`, "success");
+        return;
+      }
+    } catch (e) {}
+    prompt("Copy this exact Redirection URL into dev.mendeley.com:", uri);
+  };
+
+  window.rmValidateMendeleyInputs = function () {
+    const cid = (document.getElementById("rm-mend-client-id")?.value || "").trim();
+    const sec = (document.getElementById("rm-mend-client-secret")?.value || "").trim();
+    const swapBtn = document.getElementById("rm-mend-swap-btn");
+    const st = document.getElementById("rm-mend-sync-status");
+
+    if (cid && !/^\d+$/.test(cid)) {
+      if (swapBtn) swapBtn.style.display = "inline-flex";
+      if (st) {
+        st.innerHTML = `<span style="color:#b45309; font-weight:600;">⚠️ "${_esc(cid)}" contains letters — it looks like your 16-char <strong>App Secret</strong>, NOT your numeric App ID! On <code>dev.mendeley.com/myapps.html</code>, copy the <strong>numeric ID</strong> (digits only, e.g. 17482) into App ID, and put "${_esc(cid)}" in App Secret.</span>`;
+      }
+      return false;
+    }
+    if (swapBtn) swapBtn.style.display = "none";
+    if (cid && sec && st && st.textContent.includes("contains letters")) {
+      st.textContent = "Ready — click Sign In with Mendeley Account to authorize.";
+    }
+    return true;
+  };
+
+  window.rmSwapMendeleyIdSecret = function () {
+    const cidEl = document.getElementById("rm-mend-client-id");
+    const secEl = document.getElementById("rm-mend-client-secret");
+    if (!cidEl || !secEl) return;
+    const oldCid = cidEl.value.trim();
+    const oldSec = secEl.value.trim();
+    secEl.value = oldCid;
+    cidEl.value = /^\d+$/.test(oldSec) ? oldSec : "";
+    try {
+      localStorage.setItem(LS_MEND_SECRET, secEl.value);
+      localStorage.setItem(LS_MEND_CLIENT, cidEl.value);
+    } catch (e) {}
+    rmValidateMendeleyInputs();
+    cidEl.focus();
+    showToast("Moved Secret into App Secret box. Now enter your numeric App ID from dev.mendeley.com!", "info");
+  };
 
   window.rmOpenMendeleyModal = function (tab = "export_sync") {
     const m = document.getElementById("rm-mendeley-modal");
     if (!m) return;
     rmSwitchMendeleyTab(tab);
     const uriEl = document.getElementById("rm-mend-redirect-uri");
-    if (uriEl) uriEl.textContent = `${window.location.origin}${window.location.pathname}`;
+    if (uriEl) uriEl.textContent = _getMendeleyRedirectUri();
     const cidEl = document.getElementById("rm-mend-client-id");
     if (cidEl) cidEl.value = localStorage.getItem(LS_MEND_CLIENT) || "";
+    const secEl = document.getElementById("rm-mend-client-secret");
+    if (secEl) secEl.value = localStorage.getItem(LS_MEND_SECRET) || "";
     const tokEl = document.getElementById("rm-mend-token");
     if (tokEl) tokEl.value = localStorage.getItem(LS_MEND_TOKEN) || "";
     const st = document.getElementById("rm-mend-sync-status");
     const lastSync = localStorage.getItem(LS_MEND_SYNC);
     if (st) {
+      const hasTok = Boolean(tokEl && tokEl.value && tokEl.value.length > 24);
       st.textContent = lastSync
         ? `Last synced: ${new Date(lastSync).toLocaleString()}`
-        : "Not connected yet. Use 1-Click Mendeley Export Sync or sign in with your Mendeley OAuth Client ID.";
+        : hasTok
+          ? "✅ Mendeley Access Token ready — click 'Pull Mendeley Cloud Library'."
+          : "Enter your numeric Mendeley App ID & App Secret from dev.mendeley.com, then click Sign In with Mendeley Account.";
     }
+    rmValidateMendeleyInputs();
     m.classList.add("open");
   };
 
@@ -2917,109 +2985,359 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
   window.rmStartMendeleyOAuthLogin = function () {
     const cid = (document.getElementById("rm-mend-client-id")?.value || "").trim();
+    const sec = (document.getElementById("rm-mend-client-secret")?.value || "").trim();
     if (!cid) {
-      showToast("Enter your Mendeley OAuth Client ID from dev.mendeley.com first (or use 1-Click Library Sync).", "warn");
+      showToast("Enter your numeric Mendeley App ID from dev.mendeley.com first.", "warn");
       return;
     }
-    try { localStorage.setItem(LS_MEND_CLIENT, cid); } catch (e) {}
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
-    const url = `https://api.mendeley.com/oauth/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=all&state=mendeley_rm`;
+    if (!/^\d+$/.test(cid)) {
+      rmValidateMendeleyInputs();
+      showToast("Mendeley App ID must be numeric digits (e.g. 17482). Click 'Move Secret to Secret Box' if you pasted your Secret.", "error");
+      return;
+    }
+    try {
+      localStorage.setItem(LS_MEND_CLIENT, cid);
+      if (sec) localStorage.setItem(LS_MEND_SECRET, sec);
+      else localStorage.removeItem(LS_MEND_SECRET);
+      sessionStorage.setItem(SS_MEND_PENDING, "1");
+    } catch (e) {}
+
+    const redirectUri = _getMendeleyRedirectUri();
+    // Use Authorization Code flow (recommended, gives refresh_token) when Secret is present; else Implicit flow
+    const responseType = sec ? "code" : "token";
+    const url = `https://api.mendeley.com/oauth/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=${responseType}&scope=all&state=mendeley_rm`;
     window.location.href = url;
   };
 
   window.rmDisconnectMendeley = function () {
     try {
       localStorage.removeItem(LS_MEND_TOKEN);
+      localStorage.removeItem(LS_MEND_REFRESH);
       localStorage.removeItem(LS_MEND_SYNC);
+      sessionStorage.removeItem(SS_MEND_PENDING);
     } catch (e) {}
     const tokEl = document.getElementById("rm-mend-token");
     if (tokEl) tokEl.value = "";
     const st = document.getElementById("rm-mend-sync-status");
     if (st) st.textContent = "Disconnected from Mendeley.";
     rmUpdateMendeleyStatusBadge();
-    showToast("🔌 Disconnected Mendeley account token.", "info");
+    showToast("🔌 Disconnected Mendeley account.", "info");
   };
+
+  async function _mendeleyTokenRequest(formParams, cid, sec) {
+    const body = new URLSearchParams(formParams);
+    const res = await fetch("https://api.mendeley.com/oauth/token", {
+      method: "POST",
+      headers: {
+        Authorization: "Basic " + btoa(`${cid}:${sec}`),
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json"
+      },
+      body: body.toString()
+    });
+    const text = await res.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch (e) {}
+    if (!res.ok || !data.access_token) {
+      const detail = data.error_description || data.message || data.error || `HTTP ${res.status}`;
+      throw new Error(`Mendeley OAuth token error: ${detail}`);
+    }
+    try {
+      localStorage.setItem(LS_MEND_TOKEN, data.access_token);
+      if (data.refresh_token) localStorage.setItem(LS_MEND_REFRESH, data.refresh_token);
+    } catch (e) {}
+    return data.access_token;
+  }
+
+  async function _tryRefreshMendeleyAccessToken() {
+    const refTok = localStorage.getItem(LS_MEND_REFRESH) || "";
+    const cid = (document.getElementById("rm-mend-client-id")?.value || localStorage.getItem(LS_MEND_CLIENT) || "").trim();
+    const sec = (document.getElementById("rm-mend-client-secret")?.value || localStorage.getItem(LS_MEND_SECRET) || "").trim();
+    if (!refTok || !cid || !sec) return null;
+    try {
+      const newTok = await _mendeleyTokenRequest({
+        grant_type: "refresh_token",
+        refresh_token: refTok,
+        redirect_uri: _getMendeleyRedirectUri()
+      }, cid, sec);
+      const tokEl = document.getElementById("rm-mend-token");
+      if (tokEl) tokEl.value = newTok;
+      return newTok;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function _mendeleyFetchAllPages(startUrl, token, acceptHeader, maxPages = 15) {
+    const all = [];
+    let nextUrl = startUrl;
+    let page = 0;
+    while (nextUrl && page < maxPages) {
+      page++;
+      const res = await fetch(nextUrl, {
+        headers: { Authorization: `Bearer ${token}`, Accept: acceptHeader }
+      });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        let msg = `HTTP ${res.status}`;
+        try {
+          const j = JSON.parse(errBody);
+          if (j.message) msg += ` (${j.message})`;
+        } catch (e) {}
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+      }
+      const chunk = await res.json();
+      if (Array.isArray(chunk)) all.push(...chunk);
+      // Parse RFC5988 Link header for rel="next"
+      const linkHdr = res.headers.get("Link") || res.headers.get("link") || "";
+      const nextMatch = linkHdr.match(/<([^>]+)>\s*;\s*rel="next"/i);
+      nextUrl = nextMatch ? nextMatch[1] : null;
+    }
+    return all;
+  }
 
   window.rmSyncFromMendeleyApi = async function () {
     if (!requireAdminAuth()) return;
-    const tok = (document.getElementById("rm-mend-token")?.value || "").trim();
+    let tok = (document.getElementById("rm-mend-token")?.value || localStorage.getItem(LS_MEND_TOKEN) || "").trim();
+    const savedSec = (document.getElementById("rm-mend-client-secret")?.value || localStorage.getItem(LS_MEND_SECRET) || "").trim();
     const st = document.getElementById("rm-mend-sync-status");
     const btn = document.getElementById("rm-mend-sync-btn");
+
     if (!tok) {
-      showToast("Sign in with Mendeley or paste a valid Mendeley Access Token first.", "warn");
+      showToast("Click 'Sign In with Mendeley Account' first to get an Access Token.", "warn");
       return;
     }
+    // Guard against accidentally pasting a 16-char App Secret into Access Token
+    if ((savedSec && tok === savedSec) || (tok.length <= 24 && !tok.includes("."))) {
+      if (st) {
+        st.innerHTML = `<span style="color:#b91c1c; font-weight:600;">⚠️ That looks like an <strong>App Secret</strong> (${tok.length} chars), NOT an OAuth Access Token! Enter your numeric App ID + App Secret above and click <strong>🔐 Sign In with Mendeley Account</strong> so Mendeley issues a real Access Token automatically.</span>`;
+      }
+      showToast("Do not paste App Secret into Access Token — click 'Sign In with Mendeley Account' first!", "error");
+      return;
+    }
+
     try { localStorage.setItem(LS_MEND_TOKEN, tok); } catch (e) {}
-    if (btn) { btn.disabled = true; btn.textContent = "⏳ Pulling Mendeley..."; }
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing Mendeley..."; }
     if (st) st.textContent = "Connecting to api.mendeley.com...";
 
-    try {
-      const headers = { Authorization: `Bearer ${tok}`, Accept: "application/vnd.mendeley-document.1+json" };
-      // 1. Fetch folders
-      const folderNameById = {};
+    const runPull = async (accessToken) => {
+      // 1. Fetch personal folders (Collections) & map document IDs -> folder names
+      const docToCollections = {};
+      let folderCount = 0;
       try {
-        const fRes = await fetch("https://api.mendeley.com/folders?limit=200", {
-          headers: { Authorization: `Bearer ${tok}`, Accept: "application/vnd.mendeley-folder.1+json" }
-        });
-        if (fRes.ok) {
-          const folders = await fRes.json();
-          (folders || []).forEach(f => { if (f.id && f.name) folderNameById[f.id] = f.name; });
+        if (st) st.textContent = "1/4 Fetching Mendeley Collections (folders)...";
+        const folders = await _mendeleyFetchAllPages("https://api.mendeley.com/folders?limit=500", accessToken, "application/vnd.mendeley-folder.1+json", 5);
+        folderCount = folders.length;
+        for (const f of folders) {
+          if (!f.id || !f.name) continue;
+          if (!STATE.refCollections.includes(f.name)) STATE.refCollections.push(f.name);
+          try {
+            const fDocs = await _mendeleyFetchAllPages(`https://api.mendeley.com/folders/${encodeURIComponent(f.id)}/documents?limit=500`, accessToken, "application/vnd.mendeley-document.1+json", 5);
+            fDocs.forEach(item => {
+              const did = typeof item === "string" ? item : item.id;
+              if (!did) return;
+              if (!docToCollections[did]) docToCollections[did] = [];
+              if (!docToCollections[did].includes(f.name)) docToCollections[did].push(f.name);
+            });
+          } catch (e) {}
         }
-      } catch (e) {}
+      } catch (e) {
+        if (e.status === 401) throw e;
+      }
 
-      // 2. Fetch documents
-      const dRes = await fetch("https://api.mendeley.com/documents?view=all&limit=500", { headers });
-      if (!dRes.ok) throw new Error(`Mendeley API responded ${dRes.status} (${dRes.statusText})`);
-      const docs = await dRes.json();
+      // 2. Fetch Mendeley Groups
+      const groups = [];
+      try {
+        if (st) st.textContent = "2/4 Fetching Mendeley Groups...";
+        const gList = await _mendeleyFetchAllPages("https://api.mendeley.com/groups?limit=200", accessToken, "application/vnd.mendeley-group.1+json", 5);
+        gList.forEach(g => {
+          if (g && g.id && g.name) {
+            groups.push(g);
+            if (!STATE.refGroups.includes(g.name)) STATE.refGroups.push(g.name);
+          }
+        });
+      } catch (e) {
+        if (e.status === 401) throw e;
+      }
 
-      const mapped = (docs || []).map(d => ({
-        title: d.title || "",
-        authors: (d.authors || []).map(a => `${a.first_name || ""} ${a.last_name || ""}`.trim()).filter(Boolean).join(", "),
-        journal: d.source || "",
-        year: parseInt(d.year, 10) || 2026,
-        volume: d.volume || "",
-        issue: d.issue || "",
-        pages: d.pages || "",
-        doi: d.identifiers?.doi || "",
-        pdf_url: (d.websites && d.websites[0]) || "",
-        abstract: d.abstract || "",
-        characterization_tags: (d.tags || []).join(", "),
-        favorite: Boolean(d.starred),
-        is_my_pub: Boolean(d.authored),
-        collections: (d.folder_uuids || []).map(fid => folderNameById[fid]).filter(Boolean)
-      })).filter(x => x.title);
+      // 3. Fetch Personal Library Documents (with Link pagination)
+      if (st) st.textContent = "3/4 Downloading personal library documents...";
+      const personalDocs = await _mendeleyFetchAllPages("https://api.mendeley.com/documents?view=all&limit=500", accessToken, "application/vnd.mendeley-document.1+json", 20);
 
-      const { added, skipped, newFolders } = _addParsedRecordsToLibrary(mapped, "Mendeley API Cloud Sync");
+      // 4. Fetch Documents inside each Private/Shared Group
+      const docMap = new Map();
+      const mapMendeleyDoc = (d, extraGroup = "") => {
+        const cols = Array.from(new Set([
+          ...(docToCollections[d.id] || []),
+          ...((d.folder_uuids || []).map(fid => fid).filter(() => false))
+        ]));
+        const grps = extraGroup ? [extraGroup] : [];
+        return {
+          _mid: d.id,
+          title: d.title || "",
+          authors: (d.authors || []).map(a => `${a.first_name || ""} ${a.last_name || ""}`.trim()).filter(Boolean).join(", "),
+          journal: d.source || "",
+          ref_type: d.type === "book" ? "Book" : d.type === "conference_proceedings" ? "Conference Proceedings" : d.type === "thesis" ? "Thesis" : d.type === "computer_program" ? "Software / Manual" : "Journal Article",
+          year: parseInt(d.year, 10) || 2026,
+          volume: d.volume || "",
+          issue: d.issue || "",
+          pages: d.pages || "",
+          doi: d.identifiers?.doi || "",
+          pdf_url: (d.websites && d.websites[0]) || "",
+          abstract: d.abstract || "",
+          characterization_tags: (d.tags || []).join(", "),
+          favorite: Boolean(d.starred),
+          is_my_pub: Boolean(d.authored),
+          collections: cols,
+          groups: grps
+        };
+      };
+
+      personalDocs.forEach(d => {
+        if (!d || !d.title) return;
+        const key = (d.identifiers?.doi ? _normDoi(d.identifiers.doi) : "") || _normTitleKey(d.title) || d.id;
+        docMap.set(key, mapMendeleyDoc(d, ""));
+      });
+
+      if (groups.length > 0) {
+        if (st) st.textContent = `4/4 Downloading documents from ${groups.length} Mendeley Group(s)...`;
+        for (const g of groups) {
+          try {
+            const gDocs = await _mendeleyFetchAllPages(`https://api.mendeley.com/documents?group_id=${encodeURIComponent(g.id)}&view=all&limit=500`, accessToken, "application/vnd.mendeley-document.1+json", 10);
+            gDocs.forEach(d => {
+              if (!d || !d.title) return;
+              const key = (d.identifiers?.doi ? _normDoi(d.identifiers.doi) : "") || _normTitleKey(d.title) || d.id;
+              if (docMap.has(key)) {
+                const existing = docMap.get(key);
+                if (!existing.groups.includes(g.name)) existing.groups.push(g.name);
+              } else {
+                docMap.set(key, mapMendeleyDoc(d, g.name));
+              }
+            });
+          } catch (e) {}
+        }
+      }
+
+      return { records: Array.from(docMap.values()), folderCount, groupCount: groups.length };
+    };
+
+    try {
+      let result;
+      try {
+        result = await runPull(tok);
+      } catch (err) {
+        if (err.status === 401) {
+          if (st) st.textContent = "Access token expired — attempting automatic refresh...";
+          const refreshed = await _tryRefreshMendeleyAccessToken();
+          if (refreshed) {
+            tok = refreshed;
+            result = await runPull(tok);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
+
+      const { added, skipped } = _addParsedRecordsToLibrary(result.records, "Mendeley API Cloud Sync");
       try { localStorage.setItem(LS_MEND_SYNC, new Date().toISOString()); } catch (e) {}
       rmUpdateMendeleyStatusBadge();
-      if (st) st.textContent = `✅ Synced ${mapped.length} docs from Mendeley (Added ${added}, Skipped ${skipped} duplicates).`;
-      showToast(`✅ Pulled ${added} new paper(s) & ${newFolders} folder(s) from Mendeley Cloud!`, "success");
+      const summary = `✅ Synced ${result.records.length} paper(s), ${result.folderCount} Collection(s), ${result.groupCount} Group(s) — Added ${added}, Merged/Skipped ${skipped}.`;
+      if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
+      showToast(summary, "success");
       closeModal("rm-mendeley-modal");
     } catch (err) {
       if (st) {
-        st.innerHTML = `<span style="color:#b91c1c;">⚠️ Mendeley API error (${_esc(err.message)}). If blocked by browser CORS or expired token, use the <strong>1-Click Mendeley Library Sync (.bib/.ris)</strong> tab instead — zero API setup required!</span>`;
+        const extraHint = err.status === 401
+          ? "Token is invalid or expired — click <strong>🔐 Sign In with Mendeley Account</strong> above to authenticate again."
+          : "Verify your Mendeley App ID, Secret, and Redirection URL, or use the <strong>1-Click Mendeley Library Sync (.bib/.ris)</strong> tab.";
+        st.innerHTML = `<span style="color:#b91c1c;">⚠️ Mendeley API error (${_esc(err.message)}). ${extraHint}</span>`;
       }
-      showToast("Mendeley API call failed — see status note or use 1-Click .bib/.ris sync.", "error");
+      showToast(`Mendeley sync failed (${err.message})`, "error");
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "🔄 Pull Mendeley Cloud Library"; }
     }
   };
 
-  function _checkMendeleyOAuthHashOnLoad() {
-    const hash = window.location.hash || "";
-    if (hash.includes("access_token=") && hash.includes("state=mendeley_rm")) {
-      const params = new URLSearchParams(hash.replace(/^#/, ""));
-      const token = params.get("access_token");
-      if (token) {
-        try { localStorage.setItem(LS_MEND_TOKEN, token); } catch (e) {}
-        history.replaceState(null, "", window.location.pathname + window.location.search);
-        setTimeout(() => {
-          if (typeof switchTabByName === "function") switchTabByName("literature");
+  async function _checkMendeleyOAuthHashOnLoad() {
+    const isPending = sessionStorage.getItem(SS_MEND_PENDING) === "1";
+
+    // Case 1: Authorization Code Flow callback (?code=...&state=mendeley_rm)
+    const searchParams = new URLSearchParams(_CAPTURED_MEND_SEARCH.replace(/^\?/, ""));
+    const code = searchParams.get("code");
+    const qState = searchParams.get("state") || "";
+    const qErr = searchParams.get("error");
+    if ((code || qErr) && (qState === "mendeley_rm" || isPending)) {
+      try { sessionStorage.removeItem(SS_MEND_PENDING); } catch (e) {}
+      // Clean ?code & ?state from address bar while keeping other params
+      searchParams.delete("code");
+      searchParams.delete("state");
+      searchParams.delete("error");
+      searchParams.delete("error_description");
+      const nextQs = searchParams.toString();
+      try { history.replaceState(null, "", window.location.pathname + (nextQs ? "?" + nextQs : "")); } catch (e) {}
+
+      setTimeout(async () => {
+        if (typeof switchTabByName === "function") switchTabByName("literature");
+        rmOpenMendeleyModal("oauth");
+        const st = document.getElementById("rm-mend-sync-status");
+        if (qErr) {
+          if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ Mendeley sign-in declined or failed: ${_esc(qErr)}</span>`;
+          return;
+        }
+        const cid = localStorage.getItem(LS_MEND_CLIENT) || "";
+        const sec = localStorage.getItem(LS_MEND_SECRET) || "";
+        if (!cid || !sec) {
+          if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ Missing App ID or App Secret to exchange authorization code. Please re-enter and sign in again.</span>`;
+          return;
+        }
+        if (st) st.textContent = "🔐 Exchanging Mendeley authorization code for Access Token...";
+        try {
+          const tok = await _mendeleyTokenRequest({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: _getMendeleyRedirectUri()
+          }, cid, sec);
+          const tokEl = document.getElementById("rm-mend-token");
+          if (tokEl) tokEl.value = tok;
           rmUpdateMendeleyStatusBadge();
-          rmOpenMendeleyModal("oauth");
-          showToast("✅ Signed in with Mendeley! Click 'Pull Mendeley Cloud Library' to sync.", "success");
-        }, 450);
-      }
+          if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">✅ Signed in with Mendeley! Pulling your library...</span>`;
+          showToast("✅ Signed in with Mendeley! Pulling library...", "success");
+          if (_isLoggedInAny()) {
+            await rmSyncFromMendeleyApi();
+          } else if (st) {
+            st.innerHTML = `<span style="color:#15803d; font-weight:700;">✅ Mendeley Access Token saved! Sign in to your MatSci Hub account first, then click 'Pull Mendeley Cloud Library'.</span>`;
+          }
+        } catch (err) {
+          if (st) st.innerHTML = `<span style="color:#b91c1c;">⚠️ ${_esc(err.message)}. Verify your Redirection URL on dev.mendeley.com matches <code>${_esc(_getMendeleyRedirectUri())}</code> exactly.</span>`;
+          showToast(err.message, "error");
+        }
+      }, 450);
+      return;
+    }
+
+    // Case 2: Implicit Flow callback (#access_token=...&state=mendeley_rm)
+    const hashParams = new URLSearchParams(_CAPTURED_MEND_HASH.replace(/^#/, ""));
+    const token = hashParams.get("access_token");
+    const hState = hashParams.get("state") || "";
+    if (token && (hState === "mendeley_rm" || isPending)) {
+      try {
+        localStorage.setItem(LS_MEND_TOKEN, token);
+        sessionStorage.removeItem(SS_MEND_PENDING);
+      } catch (e) {}
+      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+      setTimeout(async () => {
+        if (typeof switchTabByName === "function") switchTabByName("literature");
+        rmUpdateMendeleyStatusBadge();
+        rmOpenMendeleyModal("oauth");
+        showToast("✅ Signed in with Mendeley! Pulling your library...", "success");
+        if (_isLoggedInAny()) {
+          await rmSyncFromMendeleyApi();
+        }
+      }, 450);
     }
   }
 
