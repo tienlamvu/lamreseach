@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:52:46.579Z",
+  "exported_at": "2026-12-02T01:52:50.361Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -568,13 +568,13 @@
       "id": 1794966617977,
       "doi": "10.1039/d5cp03138a",
       "title": "A first-principles study on the effects of 3d transition metal dopants on the valleytronic properties of Janus-type 2H-MoSeTe monolayers",
-      "authors": "Kai Cheng, Peng Wu, Haoran Cui, Shijie Guo, Jianpei Xing",
+      "authors": "Kai Cheng, Peng Wu, Haoran Cui, Shijie Guo, Jianpei Xing, Sandong Guo, Yan Su",
       "journal": "Physical Chemistry Chemical Physics",
       "year": 2025,
       "volume": "27",
       "pages": "23127-23138",
       "abstract": "3d transition metal doping significantly modulates valley splitting and Berry curvature in 2H-MoSeTe, promoting the realization of the anomalous valley Hall effect.",
-      "citation_count": 5,
+      "citation_count": 6,
       "material_system": "Perovskite / 2D Material",
       "synthesis_method": "First-principles DFT",
       "characterization_tags": "DFT, VASP, XRD",
@@ -585,7 +585,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "last_read_at": 1796176367032,
+      "issue": "43"
     },
     {
       "id": 1794966590683,
