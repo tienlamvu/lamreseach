@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:52:19.011Z",
+  "exported_at": "2026-12-02T01:52:23.695Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -481,9 +481,10 @@
       "collections": [],
       "groups": [],
       "in_trash": true,
-      "last_read_at": 1796176025219,
+      "last_read_at": 1796176341553,
       "favorite": true,
-      "trashed_at": 1796176053331
+      "trashed_at": 1796176053331,
+      "is_my_pub": true
     },
     {
       "id": 1794980221631,
