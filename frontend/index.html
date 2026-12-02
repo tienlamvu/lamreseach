@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=194_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=194_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=195_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=195_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -767,6 +767,12 @@
                       <option value="bibtex">BibTeX</option>
                     </select>
                   </span>
+                  <button type="button" id="rm-quick-mendeley-sync-btn" class="btn btn-outline btn-sm admin-only"
+                    style="display:none; border-color:#16a34a; color:#15803d; background:#f0fdf4; font-weight:700;"
+                    onclick="rmSyncFromMendeleyApi({ includeDismissed: false, fromQuickBtn: true })"
+                    title="One-way sync from Mendeley Cloud (adds/updates/removes to match Mendeley; website deletions never affect Mendeley)">
+                    🔄 Sync Mendeley
+                  </button>
                   <button type="button" class="btn btn-outline btn-sm" onclick="rmOpenWordModal('builder')" title="Cite in Microsoft Word, copy rich-text bibliography, or download native Word Sources.xml">
                     📘 Cite in Word
                   </button>
@@ -8523,8 +8529,13 @@
       <!-- Tab 1: Zero-Config Instant Mendeley Sync via .bib/.ris/.xml -->
       <div id="rm-mend-pane-export_sync">
         <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 12px; font-size:12.2px; color:#166534; margin-bottom:10px; line-height:1.55;">
-          <strong>Fastest Way (No Elsevier API Key Required):</strong> In <strong>Mendeley Reference Manager</strong>, press <code>Ctrl+A</code> → <strong>Export</strong> → choose <strong>BibTeX (.bib)</strong> or <strong>RIS (.ris)</strong>, then drop the file below. All references, DOIs, abstracts, tags, and <strong>Mendeley Groups</strong> are synced automatically with duplicate protection!
+          <strong>Fastest Way (No Elsevier API Key Required):</strong> In <strong>Mendeley Reference Manager</strong>, press <code>Ctrl+A</code> → <strong>Export</strong> → choose <strong>BibTeX (.bib)</strong> or <strong>RIS (.ris)</strong>, then drop the file below. All references, DOIs, abstracts, tags, and <strong>Mendeley Groups</strong> sync automatically!<br/>
+          <span style="font-size:11.5px; color:#15803d;">🛡️ <strong>One-Way Safe Sync:</strong> Deleting references on this website NEVER deletes them in your Mendeley app.</span>
         </div>
+        <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:#334155; margin-bottom:9px; cursor:pointer;">
+          <input type="checkbox" id="rm-mend-file-mirror-removals" checked />
+          <span>Also remove previously Mendeley-synced items on website if they were removed from this Mendeley export file</span>
+        </label>
         <div class="rm-dropzone"
           onclick="document.getElementById('rm-mend-file-input').click()"
           ondragover="event.preventDefault(); this.classList.add('dragover')"
@@ -8532,22 +8543,25 @@
           ondrop="rmHandleFileDrop(event, true)">
           <div style="font-size:26px; margin-bottom:6px;">🔄</div>
           <div style="font-weight:800; color:#0f172a; font-size:13.5px;">Drop Your Mendeley Export File (.bib / .ris / .xml) Here</div>
-          <div style="font-size:12px; color:#64748b; margin-top:4px;">Automatically merges new papers &amp; preserves <code>mendeley-groups</code> into your sidebar Groups!</div>
+          <div style="font-size:12px; color:#64748b; margin-top:4px;">Automatically adds new papers, updates groups, and preserves <code>mendeley-groups</code> into your sidebar Groups!</div>
           <input type="file" id="rm-mend-file-input" multiple accept=".bib,.ris,.xml,.enw,.json" style="display:none;" onchange="rmHandleFileInputChange(event, true)" />
         </div>
       </div>
 
       <!-- Tab 2: Live Mendeley Account OAuth 2.0 (Authorization Code + Implicit) -->
       <div id="rm-mend-pane-oauth" style="display:none;">
-        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; font-size:12px; color:#334155; margin-bottom:10px; line-height:1.58;">
-          <div style="font-weight:800; color:#0f172a; margin-bottom:4px;">How to connect your live Mendeley / Elsevier Account (3 quick steps):</div>
+        <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:8px 11px; font-size:11.8px; color:#166534; margin-bottom:8px; line-height:1.5;">
+          🛡️ <strong>One-Way Read-Only Sync (Mendeley → Website):</strong> Clicking Sync updates your website with any papers you <strong>added, edited, or removed</strong> in the Mendeley app. Deleting a paper on this website <strong>NEVER deletes it from Mendeley</strong>.
+        </div>
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:9px 12px; font-size:11.8px; color:#334155; margin-bottom:10px; line-height:1.55;">
+          <div style="font-weight:800; color:#0f172a; margin-bottom:3px;">Connect your live Mendeley / Elsevier Account (3 steps):</div>
           <ol style="margin:0; padding-left:18px;">
-            <li>Open <a href="https://dev.mendeley.com/myapps.html" target="_blank" style="color:#1d4ed8; font-weight:700;">dev.mendeley.com/myapps.html</a> → Register / view your app.</li>
-            <li>Set <strong>Redirection URL</strong> to exact URL:
+            <li>Open <a href="https://dev.mendeley.com/myapps.html" target="_blank" style="color:#1d4ed8; font-weight:700;">dev.mendeley.com/myapps.html</a> and sign in with the <strong>same email</strong> used in your Mendeley Reference Manager app.</li>
+            <li>Set <strong>Redirection URL</strong> to:
               <code id="rm-mend-redirect-uri" style="user-select:all; background:#e2e8f0; padding:1px 5px; border-radius:4px;"></code>
               <button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px; font-size:10.5px; margin-left:4px;" onclick="rmCopyMendeleyRedirectUri()">📋 Copy</button>
             </li>
-            <li>Enter your <strong>numeric App ID</strong> (e.g. <code>17482</code>) and <strong>16-char App Secret</strong> below, then click <strong>Sign In with Mendeley</strong>.</li>
+            <li>Enter your <strong>numeric App ID</strong> &amp; <strong>16-char App Secret</strong>, then click <strong>Sign In with Mendeley Account</strong>.</li>
           </ol>
         </div>
         <div class="form-grid">
@@ -8560,20 +8574,20 @@
             <input type="password" id="rm-mend-client-secret" placeholder="e.g. t3A0VsZvKBc5FG6a (enables Auto-Refresh)" oninput="rmValidateMendeleyInputs()" />
           </div>
           <div class="form-group full" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary" style="flex:1; min-width:210px; height:38px; justify-content:center; font-weight:700;" onclick="rmStartMendeleyOAuthLogin()">🔐 Sign In with Mendeley Account</button>
-            <button type="button" id="rm-mend-swap-btn" class="btn btn-outline btn-sm" style="display:none; height:38px; color:#b45309; border-color:#f59e0b; background:#fffbeb;" onclick="rmSwapMendeleyIdSecret()">⇄ Move Secret to Secret Box</button>
+            <button type="button" class="btn btn-primary" style="flex:1; min-width:210px; height:36px; justify-content:center; font-weight:700;" onclick="rmStartMendeleyOAuthLogin()">🔐 Sign In with Mendeley Account</button>
+            <button type="button" id="rm-mend-swap-btn" class="btn btn-outline btn-sm" style="display:none; height:36px; color:#b45309; border-color:#f59e0b; background:#fffbeb;" onclick="rmSwapMendeleyIdSecret()">⇄ Move Secret to Secret Box</button>
           </div>
           <div class="form-group full">
             <label>OAuth Access Token <span style="font-weight:400; color:#64748b;">(Auto-filled after clicking Sign In — do NOT paste App Secret here)</span></label>
             <input type="password" id="rm-mend-token" placeholder="Auto-filled after Sign In with Mendeley (starts with MSw...)" />
           </div>
         </div>
-        <div id="rm-mend-sync-status" style="font-size:12px; color:#475569; margin-top:8px; min-height:22px; line-height:1.45;"></div>
+        <div id="rm-mend-sync-status" style="font-size:12px; color:#475569; margin-top:8px; min-height:22px; line-height:1.48;"></div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm" onclick="rmDisconnectMendeley()">🔌 Disconnect</button>
-          <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-outline" onclick="closeModal('rm-mendeley-modal')">Close</button>
-            <button type="button" id="rm-mend-sync-btn" class="btn btn-teal" style="font-weight:700;" onclick="rmSyncFromMendeleyApi()">🔄 Pull Mendeley Cloud Library</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="rmSyncFromMendeleyApi({ includeDismissed: true })" title="Re-pull ALL references from Mendeley including any previously deleted/trashed on this website">♻️ Full Re-Sync (All)</button>
+            <button type="button" id="rm-mend-sync-btn" class="btn btn-teal" style="font-weight:700;" onclick="rmSyncFromMendeleyApi({ includeDismissed: false })">🔄 Sync Changes from Mendeley</button>
           </div>
         </div>
       </div>
@@ -9436,8 +9450,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=194_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=194_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=195_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=195_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9446,8 +9460,8 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=194_v116_vesta_viewer" onerror="this.src='/static/app.js?v=194_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=194_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=194_v116_vesta_viewer'"></script>
+  <script src="app.js?v=195_v116_vesta_viewer" onerror="this.src='/static/app.js?v=195_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=195_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=195_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">

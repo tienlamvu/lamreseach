@@ -1907,6 +1907,23 @@ function addDeletedPaperTombstone(id, doi = null, timestampMs = null) {
   } catch (e) {}
 }
 
+function clearDeletedPaperTombstone(id = null, doi = null) {
+  const map = getDeletedPapersMap();
+  let changed = false;
+  if (id !== undefined && id !== null && map[String(id)]) {
+    delete map[String(id)];
+    changed = true;
+  }
+  if (doi && typeof doi === "string" && doi.trim()) {
+    const k = doi.trim().toLowerCase();
+    if (map[k]) { delete map[k]; changed = true; }
+  }
+  if (changed) {
+    try { localStorage.setItem("matsci_deleted_papers_map_v1", JSON.stringify(map)); } catch (e) {}
+  }
+}
+window.clearDeletedPaperTombstone = clearDeletedPaperTombstone;
+
 function isPaperTombstoned(id, doi = null) {
   const map = getDeletedPapersMap();
   if (id !== undefined && id !== null && map[String(id)]) return true;
@@ -2274,6 +2291,7 @@ async function pullCloudDatabaseInstant(silent = true) {
       if (Array.isArray(cloudDb.papers)) STATE.masterData.papers = cloudDb.papers.filter(p => !isPaperTombstoned(p.id, p.doi));
       if (Array.isArray(cloudDb.ref_collections)) STATE.masterData.ref_collections = cloudDb.ref_collections;
       if (Array.isArray(cloudDb.ref_groups)) STATE.masterData.ref_groups = cloudDb.ref_groups;
+      if (Array.isArray(cloudDb.mendeley_dismissed)) STATE.masterData.mendeley_dismissed = cloudDb.mendeley_dismissed;
       if (Array.isArray(cloudDb.structures)) STATE.masterData.structures = cloudDb.structures.filter(s => !isStructureTombstoned(s.id, s.structural_id));
       if (Array.isArray(cloudDb.schedule)) STATE.masterData.schedule = cloudDb.schedule.filter(ev => !isScheduleTombstoned(ev.id));
       if (Array.isArray(cloudDb.dft_lectures) && cloudDb.dft_lectures.length > 0) {
@@ -2363,8 +2381,10 @@ async function pullCloudDatabaseInstant(silent = true) {
       const gCount = Object.keys(STATE.userGroups || {}).length;
       showToast(`🔄 Synced live cloud database! (${count} users, ${gCount} groups)`, "success");
     }
+    window._CLOUD_DB_INITIAL_SYNC_DONE = true;
     return true;
   } catch (err) {
+    window._CLOUD_DB_INITIAL_SYNC_DONE = true;
     console.warn("Instant cloud pull notice:", err);
     if (!silent) {
       showToast("Could not reach GitHub Cloud API right now. Using local cache.", "warn");
@@ -2670,6 +2690,9 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) 
       ref_groups: isStrictAdmin
         ? ((STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (STATE.refGroups || []))
         : ((remoteDb && Array.isArray(remoteDb.ref_groups)) ? remoteDb.ref_groups : []),
+      mendeley_dismissed: isStrictAdmin
+        ? ((STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (STATE.mendeleyDismissed || []))
+        : ((remoteDb && Array.isArray(remoteDb.mendeley_dismissed)) ? remoteDb.mendeley_dismissed : []),
       structures: masterStructures,
       schedule: masterSchedule,
       event_categories: isStrictAdmin
@@ -17538,6 +17561,7 @@ function saveStaticDb(options = {}) {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
       ref_groups: Array.isArray(STATE.refGroups) ? STATE.refGroups : ((STATE.masterData && STATE.masterData.ref_groups) || []),
+      mendeley_dismissed: Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : ((STATE.masterData && STATE.masterData.mendeley_dismissed) || []),
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
       profile: STATE.profile || {},
@@ -17607,6 +17631,7 @@ function saveStaticDb(options = {}) {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
       ref_groups: Array.isArray(STATE.refGroups) ? STATE.refGroups : ((STATE.masterData && STATE.masterData.ref_groups) || []),
+      mendeley_dismissed: Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : ((STATE.masterData && STATE.masterData.mendeley_dismissed) || []),
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
       profile: STATE.profile || {}
