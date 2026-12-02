@@ -32651,14 +32651,8 @@ function renderNewsTab() {
   }
 
   const allVolGroups = groupArticlesByVolume(visiblePool, pubIndex);
-  const draftCount = allArticles.filter(a => String(a.status || "").toLowerCase() === "draft").length;
-  const statsEl = document.getElementById("news-masthead-stats");
-  if (statsEl) {
-    statsEl.innerHTML = `
-      <span class="mag-stat-chip"><strong>${visiblePool.length}</strong> ${visiblePool.length === 1 ? "Post" : "Posts"}</span>
-      <span class="mag-stat-chip"><strong>${Object.keys(allVolGroups).length}</strong> ${Object.keys(allVolGroups).length === 1 ? "Volume" : "Volumes"}</span>
-      ${isAdmin && draftCount > 0 ? `<span class="mag-stat-chip" style="border-color:#fca5a5; color:#991b1b;"><strong>${draftCount}</strong> ${draftCount === 1 ? "Draft" : "Drafts"}</span>` : ""}
-    `;
+  if (typeof initNewsMastheadWeather === "function") {
+    initNewsMastheadWeather();
   }
 
   // Update Topic Counters
@@ -37263,3 +37257,478 @@ window.addEventListener("hashchange", () => {
 
 window.extractArticleIdFromUrl = extractArticleIdFromUrl;
 window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
+
+// ============================================================================
+// NEWS MASTHEAD: ENGLISH DATE, LIVE WEATHER & CITY PICKER WIDGET (v200)
+// ============================================================================
+(function () {
+  const LS_CITY_KEY = "matsci_news_weather_city_v1";
+  const LS_CACHE_KEY = "matsci_news_weather_cache_v1";
+  const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+  const PRESET_CITIES = [
+    { name: "Suwon", country: "South Korea", lat: 37.2636, lon: 127.0286, tz: "Asia/Seoul" },
+    { name: "Seoul", country: "South Korea", lat: 37.5665, lon: 126.9780, tz: "Asia/Seoul" },
+    { name: "Busan", country: "South Korea", lat: 35.1796, lon: 129.0756, tz: "Asia/Seoul" },
+    { name: "Ho Chi Minh City", country: "Vietnam", lat: 10.8231, lon: 106.6297, tz: "Asia/Ho_Chi_Minh" },
+    { name: "Hanoi", country: "Vietnam", lat: 21.0285, lon: 105.8542, tz: "Asia/Ho_Chi_Minh" },
+    { name: "Da Nang", country: "Vietnam", lat: 16.0544, lon: 108.2022, tz: "Asia/Ho_Chi_Minh" },
+    { name: "Tokyo", country: "Japan", lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo" },
+    { name: "Singapore", country: "Singapore", lat: 1.3521, lon: 103.8198, tz: "Asia/Singapore" },
+    { name: "London", country: "United Kingdom", lat: 51.5072, lon: -0.1276, tz: "Europe/London" },
+    { name: "Paris", country: "France", lat: 48.8566, lon: 2.3522, tz: "Europe/Paris" },
+    { name: "New York", country: "United States", lat: 40.7128, lon: -74.0060, tz: "America/New_York" },
+    { name: "San Francisco", country: "United States", lat: 37.7749, lon: -122.4194, tz: "America/Los_Angeles" }
+  ];
+
+  let _initialized = false;
+  let _activeCity = null;
+  let _renderedList = [];
+  let _searchTimer = null;
+  let _clockTimer = null;
+
+  function _esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function _loadSavedCity() {
+    try {
+      const raw = localStorage.getItem(LS_CITY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.name && Number.isFinite(Number(parsed.lat)) && Number.isFinite(Number(parsed.lon))) {
+          return {
+            name: String(parsed.name),
+            country: String(parsed.country || ""),
+            lat: Number(parsed.lat),
+            lon: Number(parsed.lon),
+            tz: String(parsed.tz || "Asia/Seoul")
+          };
+        }
+      }
+    } catch (e) {}
+    return { ...PRESET_CITIES[0] };
+  }
+
+  function _saveCity(city) {
+    _activeCity = city;
+    try {
+      localStorage.setItem(LS_CITY_KEY, JSON.stringify(city));
+    } catch (e) {}
+  }
+
+  function _formatEnglishDate(tz) {
+    const now = new Date();
+    try {
+      const fmt = new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: tz || undefined
+      });
+      const parts = {};
+      fmt.formatToParts(now).forEach(p => { parts[p.type] = p.value; });
+      if (parts.weekday && parts.day && parts.month && parts.year) {
+        return `${parts.weekday}, ${parts.day}/${parts.month}/${parts.year}`;
+      }
+    } catch (e) {}
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    return `${days[now.getDay()]}, ${dd}/${mm}/${now.getFullYear()}`;
+  }
+
+  function _getWeatherVisual(code, isDay) {
+    const c = Number(code);
+    const day = isDay !== 0;
+
+    // Clear sky
+    if (c === 0) {
+      if (day) {
+        return {
+          label: "Clear sky",
+          svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="20" cy="16" r="10.5" fill="#FEF3C7"/>
+            <circle cx="20" cy="16" r="7.2" fill="#FBBF24"/>
+          </svg>`
+        };
+      }
+      return {
+        label: "Clear night",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M24.8 20.6A8.2 8.2 0 0 1 15.2 9.4a8.2 8.2 0 1 0 11.4 10.6c-.6.3-1.2.5-1.8.6Z" fill="#94A3B8"/>
+          <circle cx="27.5" cy="10.5" r="1.4" fill="#CBD5E1"/>
+          <circle cx="30.5" cy="15.2" r="1" fill="#CBD5E1"/>
+        </svg>`
+      };
+    }
+
+    // Mainly clear / Partly cloudy (layered soft teal clouds + subtle sun/moon)
+    if (c === 1 || c === 2) {
+      if (day) {
+        return {
+          label: c === 1 ? "Mainly clear" : "Partly cloudy",
+          svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="26.5" cy="10.5" r="5.6" fill="#FBBF24"/>
+            <path d="M10.5 23.5h15.2a5.2 5.2 0 0 0 .4-10.4 7.2 7.2 0 0 0-13.9-1.2A5.8 5.8 0 0 0 10.5 23.5Z" fill="#9EDAE0"/>
+            <path d="M16.5 26h12.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-.8A4.2 4.2 0 0 0 16.5 26Z" fill="#D8F3F5"/>
+          </svg>`
+        };
+      }
+      return {
+        label: "Partly cloudy night",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M29.4 13.8a5.4 5.4 0 0 1-6.2-6.6 5.4 5.4 0 1 0 7.2 6.2c-.3.2-.6.3-1 .4Z" fill="#94A3B8"/>
+          <path d="M9.5 23.5h15.2a5.2 5.2 0 0 0 .4-10.4 7.2 7.2 0 0 0-13.9-1.2A5.8 5.8 0 0 0 9.5 23.5Z" fill="#9EDAE0"/>
+          <path d="M16 26h12a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-9.9-.8A4.2 4.2 0 0 0 16 26Z" fill="#D8F3F5"/>
+        </svg>`
+      };
+    }
+
+    // Overcast / Cloudy / Fog (matches the signature layered mint-teal clouds in reference image)
+    if (c === 3 || c === 45 || c === 48) {
+      return {
+        label: c === 3 ? "Cloudy" : "Foggy",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M9 22.5h17.2a5.5 5.5 0 0 0 .5-11 7.6 7.6 0 0 0-14.7-1.4A6.1 6.1 0 0 0 9 22.5Z" fill="#9EDAE0"/>
+          <path d="M15.8 26.5h13.4a4.1 4.1 0 0 0 .3-8.2 5.6 5.6 0 0 0-10.8-.9 4.5 4.5 0 0 0-2.9 9.1Z" fill="#D7F2F5"/>
+        </svg>`
+      };
+    }
+
+    // Rain / Drizzle / Showers
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) {
+      return {
+        label: c >= 80 ? "Rain showers" : c <= 57 ? "Light drizzle" : "Rain",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M9.5 20h17.2a5.2 5.2 0 0 0 .4-10.4 7.2 7.2 0 0 0-13.9-1.2A5.8 5.8 0 0 0 9.5 20Z" fill="#89CCD4"/>
+          <path d="M16.2 21.8h12.2a3.5 3.5 0 0 0 .3-7 4.8 4.8 0 0 0-9.3-.8 3.9 3.9 0 0 0-3.2 7.8Z" fill="#CDEEF2"/>
+          <path d="M14 23.5l-1.4 4.2M20 23.5l-1.4 4.2M26 23.5l-1.4 4.2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        </svg>`
+      };
+    }
+
+    // Snow
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) {
+      return {
+        label: "Snow",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M9.5 20h17.2a5.2 5.2 0 0 0 .4-10.4 7.2 7.2 0 0 0-13.9-1.2A5.8 5.8 0 0 0 9.5 20Z" fill="#9EDAE0"/>
+          <circle cx="14" cy="25.5" r="1.7" fill="#60A5FA"/>
+          <circle cx="20" cy="27" r="1.7" fill="#93C5FD"/>
+          <circle cx="26" cy="25.5" r="1.7" fill="#60A5FA"/>
+        </svg>`
+      };
+    }
+
+    // Thunderstorm
+    if (c >= 95) {
+      return {
+        label: "Thunderstorm",
+        svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M9.5 19.5h17.2a5.2 5.2 0 0 0 .4-10.4 7.2 7.2 0 0 0-13.9-1.2A5.8 5.8 0 0 0 9.5 19.5Z" fill="#7FB8C2"/>
+          <path d="M21 17l-3.4 6.5h3.1l-1.7 5.5 6-7.6h-3.3L23.2 17H21Z" fill="#F59E0B"/>
+        </svg>`
+      };
+    }
+
+    // Default soft clouds
+    return {
+      label: "Cloudy",
+      svg: `<svg viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M9 22.5h17.2a5.5 5.5 0 0 0 .5-11 7.6 7.6 0 0 0-14.7-1.4A6.1 6.1 0 0 0 9 22.5Z" fill="#9EDAE0"/>
+        <path d="M15.8 26.5h13.4a4.1 4.1 0 0 0 .3-8.2 5.6 5.6 0 0 0-10.8-.9 4.5 4.5 0 0 0-2.9 9.1Z" fill="#D7F2F5"/>
+      </svg>`
+    };
+  }
+
+  function _applyWeatherDom(city, wx) {
+    const cityEl = document.getElementById("news-wx-city-name");
+    const dateEl = document.getElementById("news-wx-date");
+    const iconEl = document.getElementById("news-wx-icon");
+    const tempEl = document.getElementById("news-wx-temp");
+    const btnEl = document.getElementById("news-wx-refresh-btn");
+
+    if (cityEl && city) cityEl.textContent = city.name;
+    const tz = (wx && wx.timezone) || (city && city.tz) || undefined;
+    if (dateEl) dateEl.textContent = _formatEnglishDate(tz);
+
+    if (wx && Number.isFinite(Number(wx.temp))) {
+      const vis = _getWeatherVisual(wx.code, wx.isDay);
+      if (iconEl) iconEl.innerHTML = vis.svg;
+      if (tempEl) tempEl.textContent = `${Math.round(Number(wx.temp))}°C`;
+      if (btnEl) {
+        const extra = [];
+        if (Number.isFinite(Number(wx.feels))) extra.push(`Feels like ${Math.round(Number(wx.feels))}°C`);
+        if (Number.isFinite(Number(wx.humidity))) extra.push(`Humidity ${Math.round(Number(wx.humidity))}%`);
+        if (Number.isFinite(Number(wx.wind))) extra.push(`Wind ${Math.round(Number(wx.wind))} km/h`);
+        btnEl.title = `${city.name}: ${vis.label}${extra.length ? " · " + extra.join(" · ") : ""} (Click to refresh)`;
+      }
+    } else if (iconEl && !iconEl.innerHTML) {
+      iconEl.innerHTML = _getWeatherVisual(3, 1).svg;
+    }
+  }
+
+  function _readCache(key) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}") || {};
+      const item = all[key];
+      if (item && Date.now() - Number(item.ts || 0) < CACHE_TTL_MS) {
+        return item;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function _writeCache(key, entry) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}") || {};
+      all[key] = { ...entry, ts: Date.now() };
+      // Keep cache compact (max 15 cities)
+      const keys = Object.keys(all);
+      if (keys.length > 15) {
+        keys.sort((a, b) => (all[a].ts || 0) - (all[b].ts || 0));
+        keys.slice(0, keys.length - 15).forEach(k => delete all[k]);
+      }
+      localStorage.setItem(LS_CACHE_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  async function _fetchWeather(city, forceRefresh = false) {
+    if (!city) return;
+    const cacheKey = `${Number(city.lat).toFixed(2)},${Number(city.lon).toFixed(2)}`;
+    if (!forceRefresh) {
+      const cached = _readCache(cacheKey);
+      if (cached) {
+        _applyWeatherDom(city, cached);
+        return;
+      }
+    }
+
+    const tempEl = document.getElementById("news-wx-temp");
+    if (forceRefresh && tempEl) tempEl.style.opacity = "0.55";
+
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(city.lat)}&longitude=${encodeURIComponent(city.lon)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day&timezone=auto`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const cur = data && data.current ? data.current : {};
+      const wx = {
+        temp: cur.temperature_2m,
+        feels: cur.apparent_temperature,
+        humidity: cur.relative_humidity_2m,
+        wind: cur.wind_speed_10m,
+        code: cur.weather_code != null ? cur.weather_code : 3,
+        isDay: cur.is_day != null ? cur.is_day : 1,
+        timezone: data.timezone || city.tz || "Asia/Seoul"
+      };
+      if (data.timezone && data.timezone !== city.tz) {
+        city.tz = data.timezone;
+        _saveCity(city);
+      }
+      _writeCache(cacheKey, wx);
+      _applyWeatherDom(city, wx);
+    } catch (err) {
+      _applyWeatherDom(city, null);
+    } finally {
+      if (tempEl) tempEl.style.opacity = "1";
+    }
+  }
+
+  function _renderCityResults(list, emptyMsg = "No matching cities found.") {
+    const box = document.getElementById("news-wx-city-results");
+    if (!box) return;
+    _renderedList = Array.isArray(list) ? list : [];
+    if (_renderedList.length === 0) {
+      box.innerHTML = `<div class="news-wx-city-empty">${_esc(emptyMsg)}</div>`;
+      return;
+    }
+    const activeName = (_activeCity && _activeCity.name || "").toLowerCase();
+    box.innerHTML = _renderedList.map((c, idx) => {
+      const isAct = c.name.toLowerCase() === activeName && (!c.country || !_activeCity?.country || c.country === _activeCity.country);
+      const sub = [c.admin1, c.country].filter(Boolean).join(", ");
+      return `
+        <button type="button" class="news-wx-city-item ${isAct ? "active" : ""}" onclick="pickNewsWeatherCityByIdx(${idx})">
+          <span class="news-wx-city-main">${isAct ? "✓ " : ""}${_esc(c.name)}</span>
+          <span class="news-wx-city-sub">${_esc(sub)}</span>
+        </button>
+      `;
+    }).join("");
+  }
+
+  function _closePopover() {
+    const pop = document.getElementById("news-wx-popover");
+    const btn = document.getElementById("news-wx-city-btn");
+    if (pop) pop.classList.remove("open");
+    if (btn) {
+      btn.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  window.initNewsMastheadWeather = function () {
+    const widget = document.getElementById("news-weather-widget");
+    if (!widget) return;
+    if (!_activeCity) _activeCity = _loadSavedCity();
+    const dateEl = document.getElementById("news-wx-date");
+    const cityEl = document.getElementById("news-wx-city-name");
+    if (cityEl) cityEl.textContent = _activeCity.name;
+    if (dateEl) dateEl.textContent = _formatEnglishDate(_activeCity.tz);
+
+    if (!_initialized) {
+      _initialized = true;
+      _applyWeatherDom(_activeCity, null);
+      _fetchWeather(_activeCity, false);
+      if (_clockTimer) clearInterval(_clockTimer);
+      _clockTimer = setInterval(() => {
+        const dEl = document.getElementById("news-wx-date");
+        if (dEl && _activeCity) dEl.textContent = _formatEnglishDate(_activeCity.tz);
+      }, 60 * 1000);
+    }
+  };
+
+  window.toggleNewsWeatherCityMenu = function (ev) {
+    if (ev) ev.stopPropagation();
+    const pop = document.getElementById("news-wx-popover");
+    const btn = document.getElementById("news-wx-city-btn");
+    if (!pop) return;
+    const willOpen = !pop.classList.contains("open");
+    if (willOpen) {
+      if (!_activeCity) _activeCity = _loadSavedCity();
+      pop.classList.add("open");
+      if (btn) {
+        btn.classList.add("open");
+        btn.setAttribute("aria-expanded", "true");
+      }
+      const inp = document.getElementById("news-wx-city-search");
+      if (inp) {
+        inp.value = "";
+        setTimeout(() => inp.focus(), 30);
+      }
+      _renderCityResults(PRESET_CITIES);
+    } else {
+      _closePopover();
+    }
+  };
+
+  window.handleNewsWeatherCitySearch = function (rawQuery) {
+    const q = String(rawQuery || "").trim();
+    if (_searchTimer) clearTimeout(_searchTimer);
+    if (!q) {
+      _renderCityResults(PRESET_CITIES);
+      return;
+    }
+    const ql = q.toLowerCase();
+    const localMatches = PRESET_CITIES.filter(c =>
+      c.name.toLowerCase().includes(ql) || c.country.toLowerCase().includes(ql)
+    );
+    if (localMatches.length > 0) {
+      _renderCityResults(localMatches);
+    } else {
+      _renderCityResults([], "Searching worldwide cities...");
+    }
+
+    if (q.length < 2) return;
+    _searchTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en&format=json`);
+        if (!res.ok) throw new Error("Search failed");
+        const data = await res.json();
+        const items = (data.results || []).map(r => ({
+          name: r.name,
+          admin1: r.admin1 && r.admin1 !== r.name ? r.admin1 : "",
+          country: r.country || r.country_code || "",
+          lat: Number(r.latitude),
+          lon: Number(r.longitude),
+          tz: r.timezone || "UTC"
+        }));
+        // Check input hasn't been cleared while fetching
+        const curInp = (document.getElementById("news-wx-city-search")?.value || "").trim();
+        if (!curInp) return;
+        _renderCityResults(items.length > 0 ? items : localMatches, `No cities found for "${q}".`);
+      } catch (e) {
+        if (localMatches.length === 0) _renderCityResults([], "Unable to search cities offline.");
+      }
+    }, 260);
+  };
+
+  window.pickNewsWeatherCityByIdx = function (idx) {
+    const chosen = _renderedList[idx];
+    if (!chosen) return;
+    selectNewsWeatherCity(chosen);
+  };
+
+  window.selectNewsWeatherCity = function (city) {
+    if (!city || !city.name) return;
+    const normalized = {
+      name: String(city.name),
+      country: String(city.country || ""),
+      lat: Number(city.lat),
+      lon: Number(city.lon),
+      tz: String(city.tz || "Asia/Seoul")
+    };
+    _saveCity(normalized);
+    _closePopover();
+    _applyWeatherDom(normalized, null);
+    _fetchWeather(normalized, true);
+  };
+
+  window.refreshNewsWeatherNow = function (ev) {
+    if (ev) ev.stopPropagation();
+    if (!_activeCity) _activeCity = _loadSavedCity();
+    _fetchWeather(_activeCity, true);
+  };
+
+  window.detectNewsWeatherLocation = function () {
+    if (!navigator.geolocation) {
+      if (typeof showToast === "function") showToast("Geolocation is not supported in this browser.", "warn");
+      return;
+    }
+    _renderCityResults([], "Detecting your location...");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        let name = "My Location";
+        let country = "";
+        try {
+          const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`);
+          if (r.ok) {
+            const j = await r.json();
+            name = j.city || j.locality || j.principalSubdivision || name;
+            country = j.countryName || "";
+          }
+        } catch (e) {}
+        selectNewsWeatherCity({ name, country, lat, lon, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul" });
+      },
+      () => {
+        _renderCityResults(PRESET_CITIES);
+        if (typeof showToast === "function") showToast("Location permission denied — pick a city from the list.", "info");
+      },
+      { timeout: 8000 }
+    );
+  };
+
+  // Close city selector on outside click or Escape key
+  document.addEventListener("click", (e) => {
+    const widget = document.getElementById("news-weather-widget");
+    if (widget && !widget.contains(e.target)) {
+      _closePopover();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") _closePopover();
+  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => window.initNewsMastheadWeather());
+  } else {
+    window.initNewsMastheadWeather();
+  }
+})();

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=199_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=199_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=200_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=200_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -470,7 +470,35 @@
                 <span class="mag-edition-pill" id="news-masthead-edition-pill">Volume 1 (2026)</span>
               </div>
               <div class="mag-masthead-stats" id="news-masthead-stats">
-                <!-- Populated dynamically by renderNewsTab() -->
+                <div class="news-wx-widget" id="news-weather-widget">
+                  <div class="news-wx-left">
+                    <button type="button" class="news-wx-city-btn" id="news-wx-city-btn"
+                      onclick="toggleNewsWeatherCityMenu(event)" title="Click to choose city" aria-expanded="false">
+                      <span id="news-wx-city-name">Suwon</span>
+                      <span class="news-wx-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="news-wx-date" id="news-wx-date">Wednesday, 02/12/2026</div>
+                  </div>
+                  <span class="news-wx-divider" aria-hidden="true"></span>
+                  <button type="button" class="news-wx-right" id="news-wx-refresh-btn"
+                    onclick="refreshNewsWeatherNow(event)" title="Current weather — click to refresh">
+                    <span class="news-wx-icon" id="news-wx-icon" aria-hidden="true"></span>
+                    <span class="news-wx-temp" id="news-wx-temp">--°C</span>
+                  </button>
+                  <div class="news-wx-popover" id="news-wx-popover" role="dialog" aria-label="Select city for weather">
+                    <div class="news-wx-pop-head">
+                      <span>Select City</span>
+                      <button type="button" class="news-wx-detect-btn" onclick="detectNewsWeatherLocation()"
+                        title="Detect current location">📍 Auto</button>
+                    </div>
+                    <div class="news-wx-search-wrap">
+                      <input type="text" id="news-wx-city-search" class="news-wx-search-input"
+                        placeholder="Search any city worldwide..."
+                        oninput="handleNewsWeatherCitySearch(this.value)" autocomplete="off" />
+                    </div>
+                    <div id="news-wx-city-results" class="news-wx-city-list"></div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -9463,8 +9491,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=199_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=199_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=200_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=200_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9473,8 +9501,8 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=199_v116_vesta_viewer" onerror="this.src='/static/app.js?v=199_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=199_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=199_v116_vesta_viewer'"></script>
+  <script src="app.js?v=200_v116_vesta_viewer" onerror="this.src='/static/app.js?v=200_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=200_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=200_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
