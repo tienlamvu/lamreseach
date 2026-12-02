@@ -2467,7 +2467,9 @@ async function pullCloudDatabaseInstant(silent = true) {
       );
     }
 
-    if (!isStrictAdminNow || (!isNaN(cloudExportedMs) && cloudExportedMs >= localMasterUpdatedMs)) {
+    const localPapersCount = (STATE.masterData && Array.isArray(STATE.masterData.papers)) ? STATE.masterData.papers.length : 0;
+    const cloudPapersCount = Array.isArray(cloudDb.papers) ? cloudDb.papers.length : 0;
+    if (!isStrictAdminNow || (!isNaN(cloudExportedMs) && cloudExportedMs >= localMasterUpdatedMs) || (localPapersCount === 0 && cloudPapersCount > 0)) {
       if (Array.isArray(cloudDb.papers)) STATE.masterData.papers = cloudDb.papers.filter(p => !isPaperTombstoned(p.id, p.doi));
       if (Array.isArray(cloudDb.ref_collections)) STATE.masterData.ref_collections = cloudDb.ref_collections;
       if (Array.isArray(cloudDb.ref_groups)) STATE.masterData.ref_groups = cloudDb.ref_groups;
@@ -2550,9 +2552,6 @@ async function pullCloudDatabaseInstant(silent = true) {
     applyActiveWorkspaceData();
     saveStaticDb({ skipCloudPush: true, preserveMasterTimestamp: !isStrictAdminNow, cloudMasterTimestamp: cloudDb.exported_at || null });
     refreshAllWorkspaceViews();
-    if (typeof rmHydrateMendeleyFromCloudVault === "function") {
-      rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
-    }
 
     const adminModal = document.getElementById("admin-users-modal");
     if (adminModal && adminModal.classList.contains("open")) {
@@ -2565,9 +2564,15 @@ async function pullCloudDatabaseInstant(silent = true) {
       showToast(`🔄 Synced live cloud database! (${count} users, ${gCount} groups)`, "success");
     }
     window._CLOUD_DB_INITIAL_SYNC_DONE = true;
+    if (typeof rmHydrateMendeleyFromCloudVault === "function") {
+      rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+    }
     return true;
   } catch (err) {
     window._CLOUD_DB_INITIAL_SYNC_DONE = true;
+    if (typeof rmHydrateMendeleyFromCloudVault === "function") {
+      rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
+    }
     console.warn("Instant cloud pull notice:", err);
     if (!silent) {
       showToast("Could not reach GitHub Cloud API right now. Using local cache.", "warn");
@@ -2576,14 +2581,23 @@ async function pullCloudDatabaseInstant(silent = true) {
   }
 }
 
-async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) {
+async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, opts = {}) {
   const token = getBuiltInCloudToken();
   if (!token) return false;
+  // HARD SAFETY GATE: Never push empty pre-boot state to GitHub Cloud before loadAllData() finishes!
+  if (!window._DATA_JSON_LOADED) {
+    setTimeout(() => syncDatabaseToCloudInstant(reason, silent, opts), 1000);
+    return false;
+  }
   if (_CLOUD_SYNC_IN_FLIGHT) {
-    setTimeout(() => syncDatabaseToCloudInstant(reason, true), 1200);
+    setTimeout(() => syncDatabaseToCloudInstant(reason, true, opts), 1200);
     return true;
   }
   _CLOUD_SYNC_IN_FLIGHT = true;
+  const isVaultOnlyPush = Boolean(
+    (opts && opts.vaultOnly) ||
+    /^(Mendeley (Vault|OAuth|Two-Way|Disconnect|Credentials|Sync State)|Sync Existing Mendeley)/i.test(String(reason || ""))
+  );
   try {
     const repo = "tienlamvu/lamreseach";
     const path = "frontend/data.json";
@@ -2728,17 +2742,19 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) 
     purgeAllTombstonedEntities();
 
     // 3. Determine master data (Admin's CV, papers, structures, schedule)
+    // For vault-only Mendeley credential syncs, ALWAYS preserve remoteDb papers/structures/schedule intact (ZERO risk of wiping!)
     const isStrictAdmin = STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail;
-    const masterProfile = isStrictAdmin
+    const useLocalMaster = isStrictAdmin && !(isVaultOnlyPush && remoteDb);
+    const masterProfile = useLocalMaster
       ? (STATE.profile || (STATE.masterData && STATE.masterData.profile) || (remoteDb && remoteDb.profile) || {})
       : ((remoteDb && remoteDb.profile) || (STATE.masterData && STATE.masterData.profile) || STATE.profile || {});
-    let masterPapers = isStrictAdmin
+    let masterPapers = useLocalMaster
       ? ((STATE.masterData && STATE.masterData.papers) || STATE.papers || [])
       : ((remoteDb && remoteDb.papers) || (STATE.masterData && STATE.masterData.papers) || []);
-    let masterStructures = isStrictAdmin
+    let masterStructures = useLocalMaster
       ? ((STATE.masterData && STATE.masterData.structures) || STATE.structures || [])
       : ((remoteDb && remoteDb.structures) || (STATE.masterData && STATE.masterData.structures) || []);
-    let masterSchedule = isStrictAdmin
+    let masterSchedule = useLocalMaster
       ? ((STATE.masterData && STATE.masterData.schedule) || STATE.schedule || [])
       : ((remoteDb && remoteDb.schedule) || (STATE.masterData && STATE.masterData.schedule) || []);
 
@@ -2867,15 +2883,15 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) 
       exported_at: new Date().toISOString(),
       profile: masterProfile,
       papers: masterPapers,
-      ref_collections: isStrictAdmin
+      ref_collections: useLocalMaster
         ? ((STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : (STATE.refCollections || []))
-        : ((remoteDb && Array.isArray(remoteDb.ref_collections)) ? remoteDb.ref_collections : []),
-      ref_groups: isStrictAdmin
+        : ((remoteDb && Array.isArray(remoteDb.ref_collections)) ? remoteDb.ref_collections : ((STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : [])),
+      ref_groups: useLocalMaster
         ? ((STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (STATE.refGroups || []))
-        : ((remoteDb && Array.isArray(remoteDb.ref_groups)) ? remoteDb.ref_groups : []),
-      mendeley_dismissed: isStrictAdmin
+        : ((remoteDb && Array.isArray(remoteDb.ref_groups)) ? remoteDb.ref_groups : ((STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : [])),
+      mendeley_dismissed: useLocalMaster
         ? ((STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (STATE.mendeleyDismissed || []))
-        : ((remoteDb && Array.isArray(remoteDb.mendeley_dismissed)) ? remoteDb.mendeley_dismissed : []),
+        : ((remoteDb && Array.isArray(remoteDb.mendeley_dismissed)) ? remoteDb.mendeley_dismissed : ((STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : [])),
       mendeley_cloud_vault: isStrictAdmin
         ? pickNewerMendeleyVault(remoteDb && remoteDb.mendeley_cloud_vault, STATE.masterData && STATE.masterData.mendeley_cloud_vault)
         : ((remoteDb && remoteDb.mendeley_cloud_vault) || (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null),
@@ -16964,16 +16980,17 @@ async function loadAllData() {
     ]);
 
     STATIC_MODE = false;
+    let remoteDataLocal = null;
     try {
       const djResp = await fetch(`data.json?v=${Date.now()}`);
       if (djResp.ok) {
-        const remoteData = await djResp.json();
+        remoteDataLocal = await djResp.json();
         ensureUsersRegistryInitialized(
-          remoteData && remoteData.users_registry ? remoteData.users_registry : null,
-          remoteData && remoteData.deleted_users ? remoteData.deleted_users : [],
-          remoteData && remoteData.user_groups ? remoteData.user_groups : null,
-          remoteData && remoteData.deleted_groups ? remoteData.deleted_groups : [],
-          remoteData && remoteData.deleted_users_map ? remoteData.deleted_users_map : null
+          remoteDataLocal && remoteDataLocal.users_registry ? remoteDataLocal.users_registry : null,
+          remoteDataLocal && remoteDataLocal.deleted_users ? remoteDataLocal.deleted_users : [],
+          remoteDataLocal && remoteDataLocal.user_groups ? remoteDataLocal.user_groups : null,
+          remoteDataLocal && remoteDataLocal.deleted_groups ? remoteDataLocal.deleted_groups : [],
+          remoteDataLocal && remoteDataLocal.deleted_users_map ? remoteDataLocal.deleted_users_map : null
         );
       } else {
         ensureUsersRegistryInitialized();
@@ -16986,6 +17003,10 @@ async function loadAllData() {
 
     STATE.masterData = {
       papers: Array.isArray(papersRes) ? papersRes : [],
+      ref_collections: (remoteDataLocal && Array.isArray(remoteDataLocal.ref_collections)) ? remoteDataLocal.ref_collections : [],
+      ref_groups: (remoteDataLocal && Array.isArray(remoteDataLocal.ref_groups)) ? remoteDataLocal.ref_groups : [],
+      mendeley_dismissed: (remoteDataLocal && Array.isArray(remoteDataLocal.mendeley_dismissed)) ? remoteDataLocal.mendeley_dismissed : [],
+      mendeley_cloud_vault: (remoteDataLocal && remoteDataLocal.mendeley_cloud_vault) ? remoteDataLocal.mendeley_cloud_vault : null,
       structures: Array.isArray(structsRes) ? structsRes : [],
       schedule: Array.isArray(schedRes) ? schedRes : [],
       profile: profRes || {}
@@ -17024,6 +17045,8 @@ async function loadAllData() {
     renderProfile(STATE.profile);
     renderAcademicCvSheet(STATE.profile);
     if (typeof renderNewsTab === "function") renderNewsTab();
+    window._DATA_JSON_LOADED = true;
+    setTimeout(() => { pullCloudDatabaseInstant(true); }, 150);
   } catch (err) {
     STATIC_MODE = true;
     await loadStaticFallbackData();
@@ -17167,6 +17190,9 @@ async function loadStaticFallbackData() {
               STATE.structures = (parsed.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id));
               STATE.schedule = (parsed.schedule || []).filter(ev => !isScheduleTombstoned(ev.id));
               STATE.profile = parsed.profile || {};
+              if (Array.isArray(parsed.ref_collections)) STATE.masterData.ref_collections = parsed.ref_collections;
+              if (Array.isArray(parsed.ref_groups)) STATE.masterData.ref_groups = parsed.ref_groups;
+              if (Array.isArray(parsed.mendeley_dismissed)) STATE.masterData.mendeley_dismissed = parsed.mendeley_dismissed;
               loadedFromDataJson = true;
             }
           } catch (e) {
@@ -17718,7 +17744,7 @@ async function loadStaticFallbackData() {
       ]
     };
 
-    saveStaticDb({ skipCloudPush: true });
+    saveStaticDb({ skipCloudPush: true, allowInitialSeed: true });
   }
 }
 
@@ -17783,9 +17809,6 @@ async function loadStaticFallbackData() {
   renderMonthlyCalendar();
   renderProfile(STATE.profile);
   renderAcademicCvSheet(STATE.profile);
-  if (typeof rmHydrateMendeleyFromCloudVault === "function") {
-    rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
-  }
 
   window._DATA_JSON_LOADED = true;
   const activeTabEl = document.querySelector(".tab-pane.active");
@@ -17806,6 +17829,11 @@ async function loadStaticFallbackData() {
 let _cloudPushTimer = null;
 
 function saveStaticDb(options = {}) {
+  // CRITICAL PRE-BOOT GUARD: Never allow any early hook to overwrite localStorage or cloud DB before initial data loads!
+  if (!window._DATA_JSON_LOADED && !(options && options.allowInitialSeed)) {
+    console.warn("[saveStaticDb] Deferred/skipped call before initial database load completed.");
+    return;
+  }
   const skipCloudPush = Boolean(options && options.skipCloudPush);
   const activePersonalEmail = getActivePersonalWorkspaceEmail();
   if (activePersonalEmail && STATE.usersRegistry && STATE.usersRegistry[activePersonalEmail]) {

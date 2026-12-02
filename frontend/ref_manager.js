@@ -322,14 +322,49 @@
     return false;
   }
 
+  function _patchLocalStaticDbVaultOnly(accountKey, vaultObj) {
+    try {
+      const raw = localStorage.getItem("matsci_static_db_v4");
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return;
+      if (accountKey === "admin") {
+        parsed.mendeley_cloud_vault = vaultObj;
+      } else if (accountKey.startsWith("user::")) {
+        const em = accountKey.slice(6);
+        if (parsed.users_registry && parsed.users_registry[em]) {
+          parsed.users_registry[em].workspace = parsed.users_registry[em].workspace || {};
+          parsed.users_registry[em].workspace.mendeley_cloud_vault = vaultObj;
+        }
+      }
+      localStorage.setItem("matsci_static_db_v4", JSON.stringify(parsed));
+    } catch (e) {}
+  }
+
+  async function _encryptAndAttachVaultToMemory(accountKey, credsObj) {
+    if (!accountKey || !_isMendeleyVaultAllowedForSession() || !_hasLiveMendeleyCreds(credsObj)) return null;
+    try {
+      const vaultObj = await _encryptMendeleyVault(accountKey, credsObj);
+      if (!vaultObj) return null;
+      _setCloudVaultForAccount(accountKey, vaultObj);
+      _patchLocalStaticDbVaultOnly(accountKey, vaultObj);
+      return vaultObj;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function _scheduleMendeleyVaultCloudPush(accountKey, credsObj, opts = {}) {
     if (!accountKey || !_isMendeleyVaultAllowedForSession()) return;
     if (accountKey !== _getCurrentAccountKey()) return;
+    // CRITICAL SAFETY GATE: NEVER push to GitHub Cloud before initial live DB hydration finishes!
+    if (!window._DATA_JSON_LOADED || !window._CLOUD_DB_INITIAL_SYNC_DONE) return;
     const isDisconnect = Boolean(opts.disconnected);
     if (!isDisconnect && !_hasLiveMendeleyCreds(credsObj)) return;
 
     const doPush = async () => {
       try {
+        if (!window._DATA_JSON_LOADED || !window._CLOUD_DB_INITIAL_SYNC_DONE) return;
         let vaultObj;
         if (isDisconnect) {
           vaultObj = {
@@ -346,12 +381,11 @@
           if (!vaultObj) return;
         }
         if (!_setCloudVaultForAccount(accountKey, vaultObj)) return;
-        if (typeof saveStaticDb === "function") {
-          saveStaticDb({ skipCloudPush: true });
-        }
+        // Patch ONLY mendeley_cloud_vault in local cache (NEVER touch papers / structures / master_updated_at!)
+        _patchLocalStaticDbVaultOnly(accountKey, vaultObj);
         rmUpdateMendeleyStatusBadge();
         if (typeof syncDatabaseToCloudInstant === "function") {
-          await syncDatabaseToCloudInstant(opts.reason || "Mendeley Cross-Device Sync", true);
+          await syncDatabaseToCloudInstant(opts.reason || "Mendeley Vault Sync", true, { vaultOnly: true });
         }
       } catch (err) {
         console.warn("Mendeley cloud vault push notice:", err);
@@ -368,7 +402,7 @@
       _mendCloudPushTimer = setTimeout(() => {
         _mendCloudPushTimer = null;
         doPush();
-      }, 350);
+      }, 450);
     }
   }
 
@@ -448,7 +482,8 @@
       }
 
       // Case 3: Local device (Machine #1) already connected before v211 (or has newer local creds) -> auto-upload encrypted vault to cloud!
-      if (localHasLive && (!cloudVault || localTs > cloudTs)) {
+      // STRICT GATE: Only upload AFTER live GitHub Cloud pull has completed so we never push stale/empty pre-boot state!
+      if (localHasLive && window._DATA_JSON_LOADED && window._CLOUD_DB_INITIAL_SYNC_DONE && (!cloudVault || localTs > cloudTs)) {
         const stampedTs = localCreds.updated_at_ms || Date.now();
         if (!localCreds.updated_at_ms) {
           _saveUserMendeleyCreds({ updated_at_ms: stampedTs }, key, { skipCloud: true, updatedAtMs: stampedTs });
@@ -569,7 +604,7 @@
     const curKey = _getCurrentAccountKey();
     if (curKey === _lastRmAccountKey) {
       rmUpdateMendeleyStatusBadge();
-      if (curKey && _isMendeleyVaultAllowedForSession()) {
+      if (curKey && _isMendeleyVaultAllowedForSession() && window._DATA_JSON_LOADED && window._CLOUD_DB_INITIAL_SYNC_DONE) {
         rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
       }
       return;
@@ -612,7 +647,9 @@
       _rmFoldersOwnerKey = curKey;
       if (_isMendeleyVaultAllowedForSession()) {
         _getUserMendeleyCreds(curKey);
-        rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+        if (window._DATA_JSON_LOADED && window._CLOUD_DB_INITIAL_SYNC_DONE) {
+          rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+        }
       }
     }
     rmUpdateMendeleyStatusBadge();
@@ -4748,14 +4785,14 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       return;
     }
 
-    // Persist any manual token or App ID/Secret entered in modal into local + encrypted cloud vault!
+    // Persist any manual token or App ID/Secret entered in modal locally first (bundled atomically into cloud vault at end of sync!)
     const inputCid = (document.getElementById("rm-mend-client-id")?.value || "").trim();
     const inputSec = (document.getElementById("rm-mend-client-secret")?.value || "").trim();
     const savePatch = { access_token: tok };
     if (inputCid && /^\d+$/.test(inputCid)) savePatch.client_id = inputCid;
     if (inputSec) savePatch.client_secret = inputSec;
     if (!quiet || tok !== creds.access_token) {
-      _saveUserMendeleyCreds(savePatch, null, { immediate: false, reason: "Mendeley Credentials Sync" });
+      _saveUserMendeleyCreds(savePatch, null, { skipCloud: true });
     }
     const isTwoWayMode = _isMendeleyTwoWayActive();
     if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing Mendeley..."; }
@@ -4937,10 +4974,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         }
       }
 
-      // Cache latest Mendeley folder UUIDs so Collection edits/links sync immediately
+      // Cache latest Mendeley folder UUIDs locally (encrypted & pushed atomically together with reconciled papers!)
       if (result.folderIdByName && Object.keys(result.folderIdByName).length > 0) {
         const prevMap = _getUserMendeleyCreds().folder_id_map || {};
-        _saveUserMendeleyCreds({ folder_id_map: { ...prevMap, ...result.folderIdByName } });
+        _saveUserMendeleyCreds({ folder_id_map: { ...prevMap, ...result.folderIdByName } }, null, { skipCloud: true });
       }
 
       const d = result.diag;
@@ -4994,6 +5031,11 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         return;
       }
 
+      // Encrypt latest Mendeley credentials into memory BEFORE saving papers so ONE single atomic commit persists BOTH papers AND encrypted vault!
+      const syncNowIso = new Date().toISOString();
+      const updatedCreds = _saveUserMendeleyCreds({ last_sync: syncNowIso }, null, { skipCloud: true });
+      await _encryptAndAttachVaultToMemory(_getCurrentAccountKey(), updatedCreds || _getUserMendeleyCreds());
+
       const stats = _reconcileMendeleyRecords(result.records, {
         sourceLabel: includeDismissed ? "Mendeley Full Re-Sync" : (twoWayActive ? "Mendeley Two-Way Sync" : "Mendeley Delta Sync"),
         mirrorRemovals: true,
@@ -5013,7 +5055,6 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         }
       }
 
-      _saveUserMendeleyCreds({ last_sync: new Date().toISOString() }, null, { immediate: false, reason: "Mendeley Sync State" });
       rmUpdateMendeleyStatusBadge();
       const summary = `✅ Mendeley ${twoWayActive ? "Two-Way " : ""}Sync complete (${result.records.length + pushedCount} in cloud, ${d.folderCount} Collections, ${d.groupCount} Groups): +${stats.added} pulled, ↻${stats.updated} updated${pushedCount ? `, ↑${pushedCount} pushed to Mendeley` : ""}${stats.restored ? `, ♻️${stats.restored} restored` : ""}${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}.`;
       if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
@@ -5188,13 +5229,11 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   });
 
   // Boot check (covers both synchronous GitHub Pages and async local /static/ fallback)
+  // NOTE: Never run rmHydrateMendeleyFromCloudVault() here — loadAllData() + pullCloudDatabaseInstant() have not loaded yet!
   const _onReady = () => {
     _installRmHooks();
     _checkMendeleyOAuthHashOnLoad();
     rmUpdateMendeleyStatusBadge();
-    if (_isMendeleyVaultAllowedForSession()) {
-      rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
-    }
     if (typeof STATE !== "undefined" && Array.isArray(STATE.papers)) {
       rmRenderPapersList();
     }
