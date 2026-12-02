@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=207_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=207_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=208_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=208_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5276,6 +5276,10 @@
                   <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                     style="border-color:#0f766e; color:#0f766e;" onclick="exportPostDataXLSX()"
                     title="Export multi-sheet Excel workbook">📗 Excel</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportPostDataGIF()"
+                    title="Export animated GIF of atomic layer motion across frames">🎞️ GIF</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportPostDataVideo()"
+                    title="Export HD Video (.mp4 / .webm) of atomic structure evolution">🎬 Video</button>
                 </div>
               </div>
             </aside>
@@ -5309,6 +5313,47 @@
                       title="Reset Zoom (100%)">⟲</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pd')"
                       title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
+                  </div>
+                </div>
+                <!-- Interactive Atomic Structure Trajectory Player & Video / GIF Exporter (v208) -->
+                <div id="pd-frame-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" id="pd-play-btn" class="pd-play-btn" onclick="togglePostDataPlay()"
+                      title="Play / Pause atomic structure motion across all loaded frames">▶ Play</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepPostDataFrame(-1)" title="Previous Frame">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepPostDataFrame(1)" title="Next Frame">⏭</button>
+                  </div>
+                  <select id="pd-frame-select" class="pd-anim-select" style="max-width:210px;"
+                    onchange="stopPostDataPlayback(); setPostDataActiveFrame(this.value)"
+                    title="Jump to a specific structure frame"></select>
+                  <input type="range" id="pd-frame-slider" min="0" max="0" step="1" value="0"
+                    style="flex:1; min-width:85px; accent-color:var(--primary);"
+                    oninput="stopPostDataPlayback(); setPostDataActiveFrame(this.value)" />
+                  <span id="pd-frame-delta-badge" class="pd-fmt-pill" style="white-space:nowrap;">D<sub>tot</sub>: —</span>
+                  <div class="pd-anim-grp">
+                    <select id="pd-motion-scale" class="pd-anim-select" onchange="onPostDataAnimOptionChange()"
+                      title="Exaggerate atomic displacements relative to Reference so subtle Å shifts are clearly visible">
+                      <option value="1">Δ×1 (Real)</option>
+                      <option value="5">Δ×5</option>
+                      <option value="15" selected>Δ×15</option>
+                      <option value="30">Δ×30</option>
+                      <option value="50">Δ×50</option>
+                    </select>
+                    <select id="pd-anim-speed" class="pd-anim-select" onchange="onPostDataAnimOptionChange()"
+                      title="Animation playback speed">
+                      <option value="0.5">0.5×</option>
+                      <option value="1" selected>1×</option>
+                      <option value="2">2×</option>
+                      <option value="4">4×</option>
+                    </select>
+                    <label class="pd-anim-chk" title="Smoothly interpolate atomic positions between consecutive frames">
+                      <input type="checkbox" id="pd-anim-smooth" checked onchange="onPostDataAnimOptionChange()" /> Smooth
+                    </label>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportPostDataGIF()"
+                      title="Export animated GIF of atomic layer motion">🎞️ GIF</button>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportPostDataVideo()"
+                      title="Export HD Video (.mp4 / .webm) of atomic structure evolution">🎬 Video</button>
+                    <span id="pd-anim-status" class="pd-anim-status-pill" style="display:none;"></span>
                   </div>
                 </div>
                 <div style="width:100%; overflow-x:auto; text-align:center;">
@@ -6122,6 +6167,10 @@
                   <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                     style="border-color:#0f766e; color:#0f766e;" onclick="exportSpinValleyXLSX()"
                     title="Export Excel workbook">📗 Excel</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportSpinValleyGIF()"
+                    title="Export animated GIF of active view evolution (e.g. Band Structure sweep)">🎞️ GIF</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportSpinValleyVideo()"
+                    title="Export HD Video (.mp4 / .webm) of active view evolution">🎬 Video</button>
                 </div>
               </div>
             </aside>
@@ -6165,14 +6214,37 @@
                     onclick="setSpinValleyView('polarization')">🧲 Polarization (%) &amp; BZ Map</button>
                 </div>
 
-                <!-- Interactive Case Scrubber Bar (shown for sweeps) -->
-                <div id="sv-case-scrub-bar" class="sv-scrub-bar" style="display:none;">
-                  <span style="font-size:11.5px; font-weight:700; color:#334155; white-space:nowrap;">Active Case:</span>
-                  <select id="sv-case-select" class="castep-input" style="max-width:255px; height:28px; font-size:11.5px; padding:2px 8px;"
-                    onchange="setSpinValleyActiveCase(this.value)"></select>
-                  <input type="range" id="sv-case-slider" min="0" max="0" step="1" value="0" style="flex:1; min-width:120px; accent-color:var(--primary);"
-                    oninput="setSpinValleyActiveCase(this.value)" />
+                <!-- Interactive Band Structure & Evolution Sweep Player + Video / GIF Exporter (v208) -->
+                <div id="sv-case-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" id="sv-play-btn" class="pd-play-btn" onclick="toggleSpinValleyPlay()"
+                      title="Play / Pause evolution across all loaded cases (great for Band Structure &amp; Splitting sweeps!)">▶ Play</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepSpinValleyCase(-1)" title="Previous Case">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepSpinValleyCase(1)" title="Next Case">⏭</button>
+                  </div>
+                  <select id="sv-case-select" class="pd-anim-select" style="max-width:215px;"
+                    onchange="stopSpinValleyPlayback(); setSpinValleyActiveCase(this.value)"></select>
+                  <input type="range" id="sv-case-slider" min="0" max="0" step="1" value="0"
+                    style="flex:1; min-width:85px; accent-color:var(--primary);"
+                    oninput="stopSpinValleyPlayback(); setSpinValleyActiveCase(this.value)" />
                   <span id="sv-active-ef-badge" class="pd-fmt-pill" style="white-space:nowrap;">E<sub>F</sub>: —</span>
+                  <div class="pd-anim-grp">
+                    <select id="sv-anim-speed" class="pd-anim-select" onchange="onSpinValleyAnimOptionChange()"
+                      title="Animation playback speed">
+                      <option value="0.5">0.5×</option>
+                      <option value="1" selected>1×</option>
+                      <option value="2">2×</option>
+                      <option value="4">4×</option>
+                    </select>
+                    <label class="pd-anim-chk" title="Smoothly interpolate band dispersions &amp; markers between consecutive cases">
+                      <input type="checkbox" id="sv-anim-smooth" checked onchange="onSpinValleyAnimOptionChange()" /> Smooth
+                    </label>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportSpinValleyGIF()"
+                      title="Export animated GIF of active Band Structure / Splitting evolution">🎞️ GIF</button>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportSpinValleyVideo()"
+                      title="Export HD Video (.mp4 / .webm) of active Band Structure / Splitting evolution">🎬 Video</button>
+                    <span id="sv-anim-status" class="pd-anim-status-pill" style="display:none;"></span>
+                  </div>
                 </div>
 
                 <div style="width:100%; overflow-x:auto; text-align:center;">
@@ -6207,8 +6279,8 @@
                         <th>File / Case</th>
                         <th id="sv-th-param">Electric field (V/Å)</th>
                         <th>E<sub>F</sub> (eV)</th>
-                        <th>VBM ↑/↓ (V₁)</th>
-                        <th>VBM ↑/↓ (V₂)</th>
+                        <th>VBM Up/Lo (V₁)</th>
+                        <th>VBM Up/Lo (V₂)</th>
                         <th id="sv-th-spin-v">|ΔE<sub>spin</sub><sup>V</sup>| (K/K')</th>
                         <th id="sv-th-spin-c">|ΔE<sub>spin</sub><sup>C</sup>| (K/K')</th>
                         <th>ΔE<sub>valley</sub><sup>V</sup></th>
@@ -9996,12 +10068,12 @@
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
   <script src="matsci_tools.js?v=206_v116_vesta_viewer"
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=207_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=207_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=207_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=207_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=207_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=207_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=208_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=208_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=208_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=208_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=208_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=208_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"

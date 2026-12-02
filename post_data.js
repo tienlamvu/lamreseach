@@ -71,6 +71,15 @@ window.POST_DATA_STATE = {
   customPairs: [],      // [{ aIdx, bIdx, label }] — custom 3D bond atom pairs
   lastResult: null,
   hoverInfo: null,
+  activeFrameIdx: -1,   // -1 = Ref structure, 0..rows.length-1 = inspected/animated structure frame
+  animFloatIdx: null,   // Fractional frame index during smooth playback/video export
+  isPlaying: false,
+  animRafId: 0,
+  animLastTs: 0,
+  animSpeed: 1.0,       // 0.5x | 1x | 2x | 4x
+  motionScale: 15,      // Displacement exaggeration relative to Ref (1x, 5x, 15x, 30x, 50x)
+  animSmooth: true,     // Smoothly interpolate atomic coordinates between frames
+  isExportingMedia: false,
   zoom: 1.0,
   wheelZoomEnabled: false,
   dragBound: false
@@ -1173,6 +1182,8 @@ function computePostDataAnalysis() {
       nLayers: useLay ? useLay.layers.length : 0,
       totalThicknessA: dTot,
       deltaThicknessA: isFinite(dTot) ? (dTot - refLayers.totalThicknessA) : NaN,
+      layersObj: useLay,
+      crystal: it.crystal,
       absVals, deltaVals, pctVals
     };
   });
@@ -1279,11 +1290,94 @@ function _pdPackCustomLayerLanes(customSeries) {
   return { placed, nLanes: laneEnds.length };
 }
 
-function drawPostDataCanvas(res) {
-  const canvas = document.getElementById("post-data-main-canvas");
+function _pdComputeAnimatedFrameState(res, floatFrameOverride = null) {
+  if (!res || !res.rows || !res.rows.length || !res.refLayers || !res.refLayers.layers.length) return null;
+  let fIdx = (floatFrameOverride !== null && floatFrameOverride !== undefined)
+    ? Number(floatFrameOverride)
+    : (POST_DATA_STATE.animFloatIdx !== null && POST_DATA_STATE.animFloatIdx !== undefined
+        ? Number(POST_DATA_STATE.animFloatIdx)
+        : Number(POST_DATA_STATE.activeFrameIdx));
+  if (!Number.isFinite(fIdx) || fIdx < 0) return null;
+  const maxI = res.rows.length - 1;
+  fIdx = Math.max(0, Math.min(maxI, fIdx));
+  const i0 = Math.floor(fIdx);
+  const i1 = Math.min(maxI, i0 + 1);
+  const t = fIdx - i0;
+  const r0 = res.rows[i0], r1 = res.rows[i1];
+  const refLay = res.refLayers;
+  const nL = refLay.layers.length;
+
+  const midOf = (layObj) => {
+    if (!layObj || !layObj.layers || !layObj.layers.length) return 0;
+    const hs = layObj.layers.map(l => l.meanH);
+    return 0.5 * (Math.min(...hs) + Math.max(...hs));
+  };
+  const refMid = midOf(refLay);
+  const lay0 = r0.layersObj && r0.layersObj.layers && r0.layersObj.layers.length === nL ? r0.layersObj : refLay;
+  const lay1 = r1.layersObj && r1.layersObj.layers && r1.layersObj.layers.length === nL ? r1.layersObj : lay0;
+  const mid0 = midOf(lay0), mid1 = midOf(lay1);
+
+  const rawAmp = Math.max(1, Number(POST_DATA_STATE.motionScale) || 1);
+  // Compute max raw layer shift across all frames so clamping preserves true relative proportions
+  const refThick = Math.max(1.5, refLay.totalThicknessA || 2.0);
+  const layerMeanH = [];
+  const layerDeltaH = [];
+  for (let k = 0; k < nL; k++) {
+    const hRefC = refLay.layers[k].meanH - refMid;
+    const h0C = lay0.layers[k].meanH - mid0;
+    const h1C = lay1.layers[k].meanH - mid1;
+    const hCurC = h0C + (h1C - h0C) * t;
+    const dH = hCurC - hRefC;
+    layerDeltaH.push(dH);
+    const shiftDraw = Math.max(-refThick * 0.42, Math.min(refThick * 0.42, dH * rawAmp));
+    layerMeanH.push(refLay.layers[k].meanH + shiftDraw);
+  }
+
+  const metric = res.opts.metricMode || "delta";
+  const plotVals = {};
+  const absVals = {};
+  const deltaVals = {};
+  (res.seriesStats || []).forEach(sd => {
+    const a0 = r0.absVals[sd.id], a1 = r1.absVals[sd.id];
+    const d0 = r0.deltaVals[sd.id], d1 = r1.deltaVals[sd.id];
+    const p0 = metric === "abs" ? a0 : (metric === "pct" ? r0.pctVals[sd.id] : d0);
+    const p1 = metric === "abs" ? a1 : (metric === "pct" ? r1.pctVals[sd.id] : d1);
+    absVals[sd.id] = (isFinite(a0) && isFinite(a1)) ? (a0 + (a1 - a0) * t) : a0;
+    deltaVals[sd.id] = (isFinite(d0) && isFinite(d1)) ? (d0 + (d1 - d0) * t) : d0;
+    plotVals[sd.id] = (isFinite(p0) && isFinite(p1)) ? (p0 + (p1 - p0) * t) : p0;
+  });
+
+  const xPlot = r0.xPlot + (r1.xPlot - r0.xPlot) * t;
+  const dTot = (isFinite(r0.totalThicknessA) && isFinite(r1.totalThicknessA))
+    ? (r0.totalThicknessA + (r1.totalThicknessA - r0.totalThicknessA) * t)
+    : refLay.totalThicknessA;
+  const deltaTot = dTot - refLay.totalThicknessA;
+  const nearestIdx = Math.round(fIdx);
+  const nearestRow = res.rows[nearestIdx] || r0;
+
+  return {
+    fIdx,
+    nearestIdx,
+    totalFrames: res.rows.length,
+    filename: nearestRow.filename,
+    xPlot,
+    dTot,
+    deltaTot,
+    amp: rawAmp,
+    layerMeanH,
+    layerDeltaH,
+    plotVals,
+    absVals,
+    deltaVals
+  };
+}
+
+function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatFrameOverride = null) {
+  const canvas = targetCanvas || document.getElementById("post-data-main-canvas");
   if (!canvas) return;
-  const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 24) : 960;
-  const width = Math.max(660, Math.min(1300, Math.floor(parentW)));
+  const isOffscreen = Boolean(targetCanvas);
+  const parentW = !isOffscreen && canvas.parentElement ? (canvas.parentElement.clientWidth - 24) : 980;
+  const width = isOffscreen ? (Number(canvas.dataset.baseW) || 980) : Math.max(660, Math.min(1300, Math.floor(parentW)));
 
   const st = (typeof getCastepPlotStyle === "function") ? getCastepPlotStyle() : {
     fontFamily: "'Times New Roman', Georgia, serif",
@@ -1304,14 +1398,19 @@ function drawPostDataCanvas(res) {
   const rowH = visibleSeries.length > 10 ? 16.5 : 18.0;
   const legH = visibleSeries.length ? (visibleSeries.length * rowH + 12) : 0;
 
-  const height = Math.max(470, Math.min(620, legH + 108));
-  const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(3, window.devicePixelRatio || 2);
+  const height = isOffscreen ? (Number(canvas.dataset.baseH) || Math.max(470, Math.min(620, legH + 108))) : Math.max(470, Math.min(620, legH + 108));
+  const dpr = dprOverride || ((typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(3, window.devicePixelRatio || 2));
   if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   }
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  if (!isOffscreen) {
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    canvas.dataset.baseW = String(width);
+    canvas.dataset.baseH = String(height);
+  }
+  const frameState = _pdComputeAnimatedFrameState(res, floatFrameOverride);
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -1526,8 +1625,33 @@ function drawPostDataCanvas(res) {
     });
   });
 
+  // Active Frame Playback / Scrubber vertical highlight + glowing ring on curves
+  if (frameState && !window._castepExportHideSelection) {
+    const fx = toX(frameState.xPlot);
+    ctx.save();
+    ctx.strokeStyle = "rgba(180, 83, 9, 0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(fx, py); ctx.lineTo(fx, py + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    visibleSeries.forEach(sd => {
+      const fv = frameState.plotVals[sd.id];
+      if (!isFinite(fv)) return;
+      const fy = toY(fv);
+      ctx.beginPath();
+      ctx.arc(fx, fy, markerR + 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(245, 158, 11, 0.24)";
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = "#b45309";
+      ctx.stroke();
+      _pdDrawGlossySphere(ctx, fx, fy, markerR + 0.6, sd.color, _pdDarkenHex(sd.color, 0.52));
+    });
+    ctx.restore();
+  }
+
   // Hover highlight vertical crosshair
-  if (POST_DATA_STATE.hoverInfo && POST_DATA_STATE.hoverInfo.rowIdx >= 0) {
+  if (!isOffscreen && POST_DATA_STATE.hoverInfo && POST_DATA_STATE.hoverInfo.rowIdx >= 0) {
     const hr = res.rows[POST_DATA_STATE.hoverInfo.rowIdx];
     if (hr) {
       const hx = toX(hr.xPlot);
@@ -1641,13 +1765,13 @@ function drawPostDataCanvas(res) {
   // Save plot geometry for hover readout
   canvas._plotMeta = { px, py, pw, ph, xLo, xHi, yLo, yHi, toX, toY };
 
-  // ---------------- RIGHT PANEL: Live Side-View Atomic Layer Schematic ----------------
-  drawPostDataLayerSchematic(ctx, res, splitX + 8, 18, width - splitX - 18, height - 30, st, customPack);
+  // ---------------- RIGHT PANEL: Live Side-View Atomic Layer Schematic (Static Ref or Animated Frame!) ----------------
+  drawPostDataLayerSchematic(ctx, res, splitX + 8, 18, width - splitX - 18, height - 30, st, customPack, frameState);
 
   ctx.restore();
 }
 
-function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg) {
+function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg, frameState = null) {
   const refLay = res.refLayers;
   const crystal = res.refItem.crystal;
   if (!refLay || !refLay.layers.length) return;
@@ -1661,10 +1785,27 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   ctx.textAlign = "center";
   if (typeof drawSciText === "function") drawSciText(ctx, `Atomic Layer Schematic (${fmtFormulaSci(res.refItem.crystal.formula)})`, sx + sw / 2, sy + 14);
   else ctx.fillText(`Atomic Layer Schematic (${res.refItem.crystal.formula || "Ref"})`, sx + sw / 2, sy + 14);
-  ctx.fillStyle = "#64748b";
-  ctx.font = `600 10.5px Inter, sans-serif`;
-  if (typeof drawSciText === "function") drawSciText(ctx, `Ref: X = ${res.refItem.xPlot} • ${refLay.layers.length} layers (${refLay.spacings.length} spacings) • D_{tot} = ${refLay.totalThicknessA.toFixed(3)} Å`, sx + sw / 2, sy + 30);
-  else ctx.fillText(`Ref: X = ${res.refItem.xPlot} • ${refLay.layers.length} layers (${refLay.spacings.length} spacings) • Dtot = ${refLay.totalThicknessA.toFixed(3)} Å`, sx + sw / 2, sy + 30);
+
+  let subTxt;
+  if (frameState) {
+    const xTxt = Number(frameState.xPlot).toFixed(3).replace(/\.?0+$/, "") || "0";
+    const dSign = frameState.deltaTot >= 0 ? "+" : "−";
+    const ampTag = frameState.amp > 1 ? ` • Δ×${frameState.amp}` : "";
+    subTxt = `Frame ${frameState.nearestIdx + 1}/${frameState.totalFrames}: X = ${xTxt} • D_{tot} = ${frameState.dTot.toFixed(3)} Å (${dSign}${Math.abs(frameState.deltaTot).toFixed(3)} Å)${ampTag}`;
+    ctx.fillStyle = "#b45309";
+  } else {
+    subTxt = `Ref: X = ${res.refItem.xPlot} • ${refLay.layers.length} layers (${refLay.spacings.length} spacings) • D_{tot} = ${refLay.totalThicknessA.toFixed(3)} Å`;
+    ctx.fillStyle = "#64748b";
+  }
+  ctx.font = `700 10.5px Inter, sans-serif`;
+  if (typeof drawSciText === "function") drawSciText(ctx, subTxt, sx + sw / 2, sy + 30);
+  else ctx.fillText(subTxt.replace(/[_{}]/g, ""), sx + sw / 2, sy + 30);
+
+  // Resolve active layer heights (animated if frameState active, else static reference)
+  const activeLayerH = refLay.layers.map((L, idx) =>
+    (frameState && Number.isFinite(frameState.layerMeanH[idx])) ? frameState.layerMeanH[idx] : L.meanH
+  );
+  const layerShiftByRefIdx = refLay.layers.map((L, idx) => activeLayerH[idx] - L.meanH);
 
   // Build 2D side-view projection: horizontal = in-plane direction, vertical = stacking height hA
   const vecs = crystal.vectors;
@@ -1685,11 +1826,18 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   const hHat = [hProj[0] / hLen, hProj[1] / hLen, hProj[2] / hLen];
   const depthHat = _pdCross(hHat, nHat);
 
-  // Tile 1 extra periodic image left/right along horizontal axis so bonding looks just like VESTA side-view!
-  const cellSpanH = Math.max(2.4, Math.abs(_pdDot(vA, hHat)) + Math.abs(_pdDot(vB, hHat))) * 0.65;
-  const baseAtoms = refLay.unwrapped;
-  const hMinA = Math.min(...baseAtoms.map(a => a.hA));
-  const hMaxA = Math.max(...baseAtoms.map(a => a.hA));
+  // Map every base atom to its closest reference layer so vertical motion moves atoms & bonds seamlessly
+  const baseAtoms = refLay.unwrapped.map(at => {
+    let bestL = 0, bestD = Infinity;
+    refLay.layers.forEach((L, li) => {
+      const d = Math.abs(at.hA - L.meanH);
+      if (d < bestD) { bestD = d; bestL = li; }
+    });
+    const dShift = layerShiftByRefIdx[bestL] || 0;
+    return { ...at, layerIdx: bestL, hRefA: at.hA, hAnimA: at.hA + dShift };
+  });
+  const hMinA = Math.min(...baseAtoms.map(a => a.hRefA));
+  const hMaxA = Math.max(...baseAtoms.map(a => a.hRefA));
   const thickA = Math.max(1.5, hMaxA - hMinA);
 
   // Generate central unit cell + minimal periodic neighbors (clean single-cell VESTA slice matching reference!)
@@ -1708,7 +1856,7 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
         const zD = _pdDot(c, depthHat);
         const isPrimary = (ia === 0 && ib === 0);
         if (xH >= -0.34 * unitW && xH <= 1.34 * unitW) {
-          tiled.push({ ...at, origIdx: idx, xH, yV: at.hA, zD, isPrimary, cart3: c });
+          tiled.push({ ...at, origIdx: idx, xH, yRefV: at.hRefA, yV: at.hAnimA, zD, isPrimary, cart3: c });
         }
       }
     }
@@ -1717,17 +1865,17 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   const projAtoms = [];
   tiled.sort((a, b) => b.zD - a.zD);
   tiled.forEach(at => {
-    const dup = projAtoms.some(p => Math.abs(p.xH - at.xH) < 0.12 && Math.abs(p.yV - at.yV) < 0.12 && p.element === at.element);
+    const dup = projAtoms.some(p => Math.abs(p.xH - at.xH) < 0.12 && Math.abs(p.yRefV - at.yRefV) < 0.12 && p.element === at.element);
     if (!dup) projAtoms.push(at);
   });
 
-  // Coordinate mapping inside schematic box (exact room for element labels + interval-packed CAD dimension arrows!)
+  // Coordinate mapping inside schematic box (fixed Reference camera bounds so atoms never jitter!)
   const customPack = customPackArg || _pdPackCustomLayerLanes((res.seriesStats || []).filter(s => s.kind === "custom_layer"));
   const nLanes = customPack.nLanes;
   const laneStep = nLanes <= 2 ? 25 : (nLanes <= 4 ? 22 : 19);
   const extraLeft = nLanes === 0 ? 0 : (nLanes === 1 ? 52 : (14 + nLanes * laneStep));
   const boxL = sx + 48 + extraLeft;
-  const boxR = sx + sw - (res.opts.showD0OnSchematic ? 96 : 56);
+  const boxR = sx + sw - ((res.opts.showD0OnSchematic || frameState) ? 98 : 56);
   const boxT = sy + 56;
   const boxB = sy + sh - 26;
   const boxW = Math.max(80, boxR - boxL);
@@ -1736,7 +1884,9 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   const xHmin = Math.min(0, ...projAtoms.map(a => a.xH));
   const xHmax = Math.max(unitW, ...projAtoms.map(a => a.xH));
   const xSpan = Math.max(2.0, xHmax - xHmin);
-  const scale = Math.min(boxW / (xSpan * 1.12), boxH / (thickA * 1.18));
+  // Slight vertical headroom (1.36 vs 1.18) when animating so exaggerated displacements stay cleanly inside the frame!
+  const vMargin = frameState ? 1.36 : 1.18;
+  const scale = Math.min(boxW / (xSpan * 1.12), boxH / (thickA * vMargin));
   const xMidWorld = 0.5 * (xHmin + xHmax);
   const yMidWorld = 0.5 * (hMinA + hMaxA);
   const cxBox = boxL + boxW * 0.5;
@@ -1744,12 +1894,11 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
 
   const isTopDown = res.opts.order !== "bottom_up";
   const toSX = xh => cxBox + (xh - xMidWorld) * scale;
-  // Vertical screen mapping: if top_down, larger hA is at TOP (smaller screen Y); if bottom_up, larger hA at BOTTOM
   const toSY = yv => isTopDown
     ? (cyBox - (yv - yMidWorld) * scale)
     : (cyBox + (yv - yMidWorld) * scale);
 
-  // 1) Draw vertical unit-cell border lines (crisp VESTA unit-cell boundary matching reference figure!)
+  // 1) Draw vertical unit-cell border lines
   ctx.strokeStyle = "#64748b";
   ctx.lineWidth = 1.25;
   const u0X = toSX(0), u1X = toSX(unitW);
@@ -1760,19 +1909,39 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   ctx.moveTo(u1X, yTopBound); ctx.lineTo(u1X, yBotBound);
   ctx.stroke();
 
-  // 2) Draw horizontal dashed layer planes across each atomic layer!
+  // 2) Draw horizontal dashed layer planes across each atomic layer (at LIVE animated heights!)
   const planeX0 = boxL - 6;
   const planeX1 = boxR + 8;
-  ctx.strokeStyle = "#475569";
+  ctx.strokeStyle = frameState ? "#b45309" : "#475569";
   ctx.lineWidth = 1.05;
   ctx.setLineDash([3.5, 3]);
-  refLay.layers.forEach(L => {
-    const ly = Math.round(toSY(L.meanH)) + 0.5;
+  activeLayerH.forEach(hVal => {
+    const ly = Math.round(toSY(hVal)) + 0.5;
     ctx.beginPath(); ctx.moveTo(planeX0, ly); ctx.lineTo(planeX1, ly); ctx.stroke();
   });
   ctx.setLineDash([]);
 
-  // 3) Draw covalent bonds between projected atoms (using true 3D distance cutoffs)
+  // 2B) When animating, draw faint dashed Reference ghost circles at equilibrium positions so motion is unmistakable!
+  const sortedAtoms = [...projAtoms].sort((a, b) => a.zD - b.zD);
+  if (frameState) {
+    ctx.save();
+    ctx.setLineDash([2.5, 2.5]);
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.45)";
+    ctx.lineWidth = 1.1;
+    sortedAtoms.forEach(at => {
+      const yRefPx = toSY(at.yRefV), yCurPx = toSY(at.yV);
+      if (Math.abs(yCurPx - yRefPx) < 1.2) return;
+      const cpk = POST_DATA_CPK[at.element] || { fill: "#64748b", stroke: "#1e293b", r: 1.0 };
+      const rad = Math.max(6.5, Math.min(16, cpk.r * scale * 0.34));
+      ctx.beginPath();
+      ctx.arc(toSX(at.xH), yRefPx, rad * 0.92, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 3) Draw covalent bonds between projected atoms (topology from Reference crystal, endpoints follow animated atoms!)
   for (let i = 0; i < projAtoms.length; i++) {
     for (let j = i + 1; j < projAtoms.length; j++) {
       const a = projAtoms[i], b = projAtoms[j];
@@ -1788,11 +1957,9 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
         const cpkB = POST_DATA_CPK[b.element] || { fill: "#94a3b8", stroke: "#475569" };
         const bw = Math.max(2.6, Math.min(5.2, scale * 0.14));
         ctx.lineCap = "round";
-        // Outer bond border
         ctx.strokeStyle = "#475569";
         ctx.lineWidth = bw + 1.4;
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-        // Two-tone inner bond cylinder
         ctx.strokeStyle = cpkA.fill;
         ctx.lineWidth = bw;
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(xm, ym); ctx.stroke();
@@ -1803,34 +1970,31 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
   }
 
   // 4) Draw 3D-shaded CPK spheres (sorted back-to-front by zD)
-  const sortedAtoms = [...projAtoms].sort((a, b) => a.zD - b.zD);
   sortedAtoms.forEach(at => {
     const cpk = POST_DATA_CPK[at.element] || { fill: "#64748b", stroke: "#1e293b", r: 1.0 };
     const rad = Math.max(6.5, Math.min(16, cpk.r * scale * 0.34));
     _pdDrawGlossySphere(ctx, toSX(at.xH), toSY(at.yV), rad, cpk.fill, cpk.stroke);
   });
 
-  // 5) Draw crisp Element Labels on the left of each layer (avoiding vertical collisions)
+  // 5) Draw crisp Element Labels on the left of each layer (following animated heights!)
   ctx.font = `700 13px ${st.fontFamily}`;
   ctx.textAlign = "right";
   ctx.fillStyle = "#0f172a";
   let lastLblY = -1e9;
-  refLay.layers.forEach(L => {
-    let ly = toSY(L.meanH) + 4;
+  refLay.layers.forEach((L, idx) => {
+    let ly = toSY(activeLayerH[idx]) + 4;
     if (Math.abs(ly - lastLblY) < 15) ly = lastLblY + (ly >= lastLblY ? 15 : -15);
     lastLblY = ly;
     ctx.fillText(L.elLabel, planeX0 - 6, ly);
   });
 
-  // 5B) Draw Left-Side CAD Dimension Arrows for Custom Non-Adjacent Layer Pairs (Interval-Packed, Zero Overlaps!)
+  // 5B) Draw Left-Side CAD Dimension Arrows for Custom Non-Adjacent Layer Pairs
   if (customPack.placed.length) {
     const useVerticalPills = nLanes >= 2;
     customPack.placed.forEach(({ sd: csd, lane }) => {
-      const layA = refLay.layers[csd.idxA];
-      const layB = refLay.layers[csd.idxB];
-      if (!layA || !layB) return;
-      const yA = toSY(layA.meanH);
-      const yB = toSY(layB.meanH);
+      if (csd.idxA >= activeLayerH.length || csd.idxB >= activeLayerH.length) return;
+      const yA = toSY(activeLayerH[csd.idxA]);
+      const yB = toSY(activeLayerH[csd.idxB]);
       const yTop = Math.min(yA, yB), yBot = Math.max(yA, yB);
       const yMid = 0.5 * (yTop + yBot);
       const spanPx = Math.max(4, yBot - yTop);
@@ -1944,11 +2108,11 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
     });
   }
 
-  // 6) Draw crisp Right-Side Interlayer Spacing Labels d₁, d₂, ..., dₙ (color-coded to match the plot!)
+  // 6) Draw crisp Right-Side Interlayer Spacing Labels d₁, d₂, ..., dₙ (animated live brackets + Δd when playing!)
   let lastDY = -1e9;
   refLay.spacings.forEach((sp, idx) => {
-    const yA = toSY(sp.fromLayer.meanH);
-    const yB = toSY(sp.toLayer.meanH);
+    const yA = toSY(activeLayerH[idx]);
+    const yB = toSY(activeLayerH[idx + 1]);
     let yMid = 0.5 * (yA + yB);
     if (Math.abs(yMid - lastDY) < 16) yMid = lastDY + (yMid >= lastDY ? 16 : -16);
     lastDY = yMid;
@@ -1968,14 +2132,19 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg)
 
     ctx.fillStyle = isHidden ? "#94a3b8" : "#0f172a";
     ctx.textAlign = "left";
-    ctx.font = `700 13.5px ${st.fontFamily}`;
-    const dLabel = `d_{${idx + 1}}` + (res.opts.showD0OnSchematic ? ` (${sp.distA.toFixed(2)} Å)` : "");
+    ctx.font = `700 ${frameState ? 12.5 : 13.5}px ${st.fontFamily}`;
+    const liveDist = frameState && isFinite(frameState.absVals[sp.id]) ? frameState.absVals[sp.id] : sp.distA;
+    const liveDel = frameState && isFinite(frameState.deltaVals[sp.id]) ? frameState.deltaVals[sp.id] : 0;
+    const delSign = liveDel >= 0 ? "+" : "−";
+    const dLabel = frameState
+      ? `d_{${idx + 1}} (${delSign}${Math.abs(liveDel).toFixed(3)})`
+      : (`d_{${idx + 1}}` + (res.opts.showD0OnSchematic ? ` (${liveDist.toFixed(2)} Å)` : ""));
     // Small colored dot matching plot curve!
     ctx.fillStyle = isHidden ? "#cbd5e1" : col;
     ctx.beginPath(); ctx.arc(planeX1 + 12, yMid - 1, 3.3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = isHidden ? "#94a3b8" : "#0f172a";
     if (typeof drawSciText === "function") drawSciText(ctx, dLabel, planeX1 + 19, yMid + 4);
-    else ctx.fillText(`d${idx + 1}` + (res.opts.showD0OnSchematic ? ` (${sp.distA.toFixed(2)} Å)` : ""), planeX1 + 19, yMid + 4);
+    else ctx.fillText(`d${idx + 1}` + (frameState ? ` (${delSign}${Math.abs(liveDel).toFixed(3)})` : (res.opts.showD0OnSchematic ? ` (${liveDist.toFixed(2)} Å)` : "")), planeX1 + 19, yMid + 4);
   });
 
   ctx.restore();
@@ -2310,7 +2479,9 @@ window.loadPostDataStructureFiles = loadPostDataStructureFiles;
 window.loadPostDataCifFiles = loadPostDataStructureFiles;
 
 function clearPostDataCifs() {
+  if (typeof stopPostDataPlayback === "function") stopPostDataPlayback();
   POST_DATA_STATE.items = [];
+  POST_DATA_STATE.activeFrameIdx = -1;
   POST_DATA_STATE.hiddenSeries.clear();
   POST_DATA_STATE.customLayerPairs = [];
   POST_DATA_STATE.customPairs = [];
@@ -2646,7 +2817,8 @@ function renderPostDataTab() {
     }
   }
 
-  // 3) Render Publication Dual Canvas
+  // 3) Sync Trajectory Player Bar & Render Publication Dual Canvas
+  syncPostDataPlayerUI(res);
   drawPostDataCanvas(res);
 
   // 4) Render Table 1: Complete Measured Data Table (drag-drop reorderable + auto-sort + inline X editor)
@@ -2693,7 +2865,11 @@ function renderPostDataTab() {
         const fmt = it.format || "CIF";
         const fmtTag = `<span class="pd-fmt-badge" style="${fmtBadgeStyle[fmt] || "background:#f1f5f9; color:#334155;"}">${escapeHtml(fmt)}</span>`;
         const refTag = r?.isRef ? `<span class="badge badge-blue" style="font-size:9px; margin-left:4px;">Ref</span>` : "";
-        const rowBg = r?.isRef ? "background:#eff6ff; font-weight:700;" : (!it.enabled ? "opacity:0.45; background:#f8fafc;" : "");
+        const rowIdxInRes = r ? res.rows.indexOf(r) : -1;
+        const isActFrame = rowIdxInRes >= 0 && rowIdxInRes === POST_DATA_STATE.activeFrameIdx;
+        const rowBg = isActFrame
+          ? "background:#fdf3dc; font-weight:700;"
+          : (r?.isRef ? "background:#eff6ff; font-weight:700;" : (!it.enabled ? "opacity:0.45; background:#f8fafc;" : ""));
         const cells = res.seriesStats.map(sd => {
           if (!r) return `<td style="color:#94a3b8;">—</td>`;
           const v = mMode === "abs" ? r.absVals[sd.id] : (mMode === "pct" ? r.pctVals[sd.id] : r.deltaVals[sd.id]);
@@ -2701,20 +2877,21 @@ function renderPostDataTab() {
           const txt = (mMode !== "abs" && v > 1e-7 ? "+" : "") + v.toFixed(mMode === "pct" ? 3 : 4);
           return `<td style="font-family:monospace; color:${sd.color}; font-weight:600;">${txt}</td>`;
         }).join("");
-        return `<tr draggable="true" data-pd-idx="${idx}" style="${rowBg}"
+        return `<tr draggable="true" data-pd-idx="${idx}" data-pd-row-idx="${rowIdxInRes}" class="${isActFrame ? "sv-row-active" : ""}" style="cursor:pointer; ${rowBg}"
+          onclick="${rowIdxInRes >= 0 ? `setPostDataActiveFrame(${rowIdxInRes})` : ""}"
           ondragstart="_pdRowDragStart(event, ${idx})"
           ondragover="_pdRowDragOver(event, ${idx})"
           ondragleave="_pdRowDragLeave(event)"
           ondrop="_pdRowDrop(event, ${idx})"
           ondragend="_pdRowDragEnd(event)">
-          <td class="pd-drag-handle" title="Drag row up or down to reorder">⋮⋮</td>
-          <td style="text-align:center;"><input type="checkbox" ${it.enabled ? "checked" : ""} onchange="togglePostDataItemEnabled('${escapeHtml(it.id)}', this.checked)" /></td>
+          <td class="pd-drag-handle" onclick="event.stopPropagation()" title="Drag row up or down to reorder">⋮⋮</td>
+          <td style="text-align:center;" onclick="event.stopPropagation()"><input type="checkbox" ${it.enabled ? "checked" : ""} onchange="togglePostDataItemEnabled('${escapeHtml(it.id)}', this.checked)" /></td>
           <td style="font-weight:700; white-space:nowrap;">${fmtTag}${escapeHtml(it.filename)}${refTag}</td>
-          <td><input type="number" step="any" value="${it.xVal}" class="castep-input-sm" style="width:76px; font-family:monospace;" onchange="updatePostDataItemX('${escapeHtml(it.id)}', this.value)" title="Edit parameter X value for this structure" /></td>
+          <td onclick="event.stopPropagation()"><input type="number" step="any" value="${it.xVal}" class="castep-input-sm" style="width:76px; font-family:monospace;" onchange="updatePostDataItemX('${escapeHtml(it.id)}', this.value)" title="Edit parameter X value for this structure" /></td>
           ${cells}
           <td style="font-family:monospace;">${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(4) : "—"}</td>
           <td style="font-family:monospace; font-size:10.5px; color:#475569;">${it.crystal.a.toFixed(3)} / ${it.crystal.c.toFixed(2)}</td>
-          <td><button type="button" class="castep-preset-chip" style="padding:1px 6px; color:#dc2626;" onclick="removePostDataItem('${escapeHtml(it.id)}')" title="Remove structure">×</button></td>
+          <td onclick="event.stopPropagation()"><button type="button" class="castep-preset-chip" style="padding:1px 6px; color:#dc2626;" onclick="removePostDataItem('${escapeHtml(it.id)}')" title="Remove structure">×</button></td>
         </tr>`;
       }).join("");
     }
@@ -3028,3 +3205,552 @@ window.addEventListener("resize", () => {
     drawPostDataCanvas(POST_DATA_STATE.lastResult);
   }
 });
+
+// ============================================================================
+// SHARED ZERO-DEPENDENCY GIF89a & HD VIDEO (.mp4 / .webm) EXPORTER (v208)
+// Used by both Tab 1 (Atomic Structure Trajectory) & Tab 3 (Band Structure Sweep)
+// ============================================================================
+window.PostDataMediaExporter = (function () {
+  "use strict";
+
+  let _cachedPal = null;
+  let _cachedLut = null;
+
+  function _ensurePaletteAndLut() {
+    if (_cachedPal && _cachedLut) return { pal: _cachedPal, lut: _cachedLut };
+    const pal = new Uint8Array(256 * 3);
+    let idx = 0;
+    // 216-color 6x6x6 RGB cube
+    const levels = [0, 51, 102, 153, 204, 255];
+    for (let r = 0; r < 6; r++) {
+      for (let g = 0; g < 6; g++) {
+        for (let b = 0; b < 6; b++) {
+          pal[idx * 3] = levels[r];
+          pal[idx * 3 + 1] = levels[g];
+          pal[idx * 3 + 2] = levels[b];
+          idx++;
+        }
+      }
+    }
+    // 16 fine neutral grays
+    for (let i = 0; i < 16; i++) {
+      const v = Math.round(16 + (i * 224) / 15);
+      pal[idx * 3] = v; pal[idx * 3 + 1] = v; pal[idx * 3 + 2] = v;
+      idx++;
+    }
+    // 24 exact scientific & publication UI accent colors
+    const accents = [
+      [217, 4, 41], [220, 38, 38], [185, 28, 28], [239, 35, 60],
+      [29, 78, 216], [2, 132, 199], [14, 165, 233], [3, 105, 161],
+      [180, 83, 9], [146, 64, 14], [245, 158, 11], [250, 204, 21],
+      [15, 118, 110], [5, 150, 105], [22, 163, 74], [124, 58, 237],
+      [155, 123, 155], [251, 146, 60], [250, 248, 245], [253, 243, 220],
+      [226, 232, 240], [203, 213, 225], [71, 85, 105], [15, 23, 42]
+    ];
+    for (let i = 0; i < accents.length && idx < 256; i++, idx++) {
+      pal[idx * 3] = accents[i][0];
+      pal[idx * 3 + 1] = accents[i][1];
+      pal[idx * 3 + 2] = accents[i][2];
+    }
+
+    // Build fast 32x32x32 nearest-color RGB LUT (32,768 entries)
+    const lut = new Uint8Array(32 * 32 * 32);
+    for (let r5 = 0; r5 < 32; r5++) {
+      const R = (r5 << 3) | (r5 >> 2);
+      for (let g5 = 0; g5 < 32; g5++) {
+        const G = (g5 << 3) | (g5 >> 2);
+        for (let b5 = 0; b5 < 32; b5++) {
+          const B = (b5 << 3) | (b5 >> 2);
+          let bestI = 0, bestD = 1e9;
+          for (let p = 0; p < 256; p++) {
+            const dr = R - pal[p * 3];
+            const dg = G - pal[p * 3 + 1];
+            const db = B - pal[p * 3 + 2];
+            const d = dr * dr * 2 + dg * dg * 4 + db * db;
+            if (d < bestD) { bestD = d; bestI = p; }
+          }
+          lut[(r5 << 10) | (g5 << 5) | b5] = bestI;
+        }
+      }
+    }
+    _cachedPal = pal;
+    _cachedLut = lut;
+    return { pal, lut };
+  }
+
+  function _quantizeRgbaToIndices(rgba, nPixels, lut) {
+    const out = new Uint8Array(nPixels);
+    for (let i = 0, p = 0; i < nPixels; i++, p += 4) {
+      out[i] = lut[((rgba[p] >> 3) << 10) | ((rgba[p + 1] >> 3) << 5) | (rgba[p + 2] >> 3)];
+    }
+    return out;
+  }
+
+  // Exact spec-compliant GIF89a variable-width LZW encoder (minCodeSize = 8)
+  function _lzwEncodeFrame(indices) {
+    const clearCode = 256;
+    const eoiCode = 257;
+    const out = [];
+    const sub = new Uint8Array(256);
+    let subLen = 0;
+    let bitBuf = 0;
+    let bitCnt = 0;
+
+    const flushSub = () => {
+      if (subLen > 0) {
+        out.push(subLen);
+        for (let i = 0; i < subLen; i++) out.push(sub[i]);
+        subLen = 0;
+      }
+    };
+    const emitCode = (code, size) => {
+      bitBuf |= (code << bitCnt);
+      bitCnt += size;
+      while (bitCnt >= 8) {
+        sub[subLen++] = bitBuf & 0xFF;
+        if (subLen === 255) flushSub();
+        bitBuf >>>= 8;
+        bitCnt -= 8;
+      }
+    };
+
+    // Open-addressed hash table (size 8192) for zero-GC O(1) LZW lookup
+    const TABLE_SIZE = 8192;
+    const keys = new Int32Array(TABLE_SIZE).fill(-1);
+    const vals = new Int16Array(TABLE_SIZE);
+    const clearTable = () => { keys.fill(-1); };
+
+    let codeSize = 9;
+    let nextCode = 258;
+    emitCode(clearCode, codeSize);
+
+    let prefix = indices[0];
+    for (let i = 1; i < indices.length; i++) {
+      const k = indices[i];
+      const key = (prefix << 8) | k;
+      let h = ((key * 2654435761) >>> 19) & (TABLE_SIZE - 1);
+      let found = -1;
+      while (keys[h] !== -1) {
+        if (keys[h] === key) { found = vals[h]; break; }
+        h = (h + 1) & (TABLE_SIZE - 1);
+      }
+      if (found !== -1) {
+        prefix = found;
+      } else {
+        emitCode(prefix, codeSize);
+        if (nextCode < 4096) {
+          keys[h] = key;
+          vals[h] = nextCode;
+          nextCode++;
+          if (nextCode > (1 << codeSize) && codeSize < 12) {
+            codeSize++;
+          }
+        } else {
+          emitCode(clearCode, codeSize);
+          clearTable();
+          codeSize = 9;
+          nextCode = 258;
+        }
+        prefix = k;
+      }
+    }
+    emitCode(prefix, codeSize);
+    emitCode(eoiCode, codeSize);
+    if (bitCnt > 0) {
+      sub[subLen++] = bitBuf & 0xFF;
+    }
+    flushSub();
+    out.push(0x00); // Block terminator
+    return new Uint8Array(out);
+  }
+
+  function encodeGif89a(width, height, framesRgba, frameDelaysCs) {
+    const { pal, lut } = _ensurePaletteAndLut();
+    const chunks = [];
+    const pushArr = (a) => chunks.push(a instanceof Uint8Array ? a : new Uint8Array(a));
+
+    // 1) GIF89a Header + Logical Screen Descriptor
+    pushArr([
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
+      width & 0xFF, (width >> 8) & 0xFF,
+      height & 0xFF, (height >> 8) & 0xFF,
+      0xF7, 0x00, 0x00
+    ]);
+    // 2) Global Color Table (256 * 3 bytes)
+    pushArr(pal);
+    // 3) Netscape 2.0 Infinite Loop Application Extension
+    pushArr([
+      0x21, 0xFF, 0x0B,
+      0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+      0x03, 0x01, 0x00, 0x00, 0x00
+    ]);
+
+    const nPixels = width * height;
+    for (let f = 0; f < framesRgba.length; f++) {
+      const delay = Math.max(2, Math.round(Array.isArray(frameDelaysCs) ? frameDelaysCs[f] : (frameDelaysCs || 10)));
+      // Graphic Control Extension
+      pushArr([0x21, 0xF9, 0x04, 0x04, delay & 0xFF, (delay >> 8) & 0xFF, 0x00, 0x00]);
+      // Image Descriptor
+      pushArr([
+        0x2C, 0x00, 0x00, 0x00, 0x00,
+        width & 0xFF, (width >> 8) & 0xFF,
+        height & 0xFF, (height >> 8) & 0xFF,
+        0x00
+      ]);
+      // Minimum LZW Code Size = 8
+      pushArr([0x08]);
+      const idxFrame = _quantizeRgbaToIndices(framesRgba[f], nPixels, lut);
+      pushArr(_lzwEncodeFrame(idxFrame));
+    }
+    // Trailer
+    pushArr([0x3B]);
+    return new Blob(chunks, { type: "image/gif" });
+  }
+
+  function _downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+  }
+
+  async function exportFramesAsGif({ width, height, totalFrames, renderFrame, delayCs = 10, endHoldCs = 45, filename = "animation.gif", onProgress = null }) {
+    const off = document.createElement("canvas");
+    off.width = width;
+    off.height = height;
+    off.dataset.baseW = String(width);
+    off.dataset.baseH = String(height);
+    const ctx = off.getContext("2d", { willReadFrequently: true });
+    const framesRgba = [];
+    const delays = [];
+    for (let i = 0; i < totalFrames; i++) {
+      renderFrame(off, i, totalFrames);
+      const imgData = ctx.getImageData(0, 0, width, height);
+      framesRgba.push(new Uint8Array(imgData.data));
+      delays.push((i === 0 || i === totalFrames - 1) ? Math.max(delayCs, endHoldCs) : delayCs);
+      if (onProgress) onProgress(Math.round(((i + 1) / totalFrames) * 75));
+      if (i % 3 === 2) await new Promise(r => setTimeout(r, 0));
+    }
+    if (onProgress) onProgress(85);
+    await new Promise(r => setTimeout(r, 0));
+    const blob = encodeGif89a(width, height, framesRgba, delays);
+    if (onProgress) onProgress(100);
+    _downloadBlob(blob, filename);
+    return blob;
+  }
+
+  async function recordCanvasVideo({ width, height, scale = 1.5, totalFrames, renderFrame, fps = 24, filenameBase = "animation", onProgress = null }) {
+    if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
+      throw new Error("MediaRecorder video recording is not supported in this browser — use GIF export instead.");
+    }
+    const candidates = [
+      { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+      { mime: "video/mp4", ext: "mp4" },
+      { mime: "video/webm;codecs=vp9", ext: "webm" },
+      { mime: "video/webm;codecs=vp8", ext: "webm" },
+      { mime: "video/webm", ext: "webm" }
+    ];
+    const picked = candidates.find(c => MediaRecorder.isTypeSupported(c.mime)) || { mime: "", ext: "webm" };
+
+    const off = document.createElement("canvas");
+    off.width = Math.round(width * scale);
+    off.height = Math.round(height * scale);
+    off.dataset.baseW = String(width);
+    off.dataset.baseH = String(height);
+
+    const stream = off.captureStream(fps);
+    const recOpts = picked.mime ? { mimeType: picked.mime, videoBitsPerSecond: 6000000 } : { videoBitsPerSecond: 6000000 };
+    const recorder = new MediaRecorder(stream, recOpts);
+    const chunks = [];
+    recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+
+    const stopped = new Promise((resolve, reject) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: picked.mime || "video/webm" }));
+      recorder.onerror = (e) => reject(e.error || new Error("Video recording failed"));
+    });
+
+    const holdFrames = Math.max(4, Math.round(fps * 0.45));
+    const sequence = [];
+    for (let h = 0; h < holdFrames; h++) sequence.push(0);
+    for (let i = 0; i < totalFrames; i++) sequence.push(i);
+    for (let h = 0; h < holdFrames; h++) sequence.push(totalFrames - 1);
+
+    recorder.start(250);
+    const frameMs = Math.max(16, Math.round(1000 / fps));
+    for (let s = 0; s < sequence.length; s++) {
+      renderFrame(off, sequence[s], totalFrames);
+      if (onProgress) onProgress(Math.round(((s + 1) / sequence.length) * 95));
+      await new Promise(r => setTimeout(r, frameMs));
+    }
+    recorder.stop();
+    const blob = await stopped;
+    stream.getTracks().forEach(tr => tr.stop());
+    if (onProgress) onProgress(100);
+    const finalName = `${filenameBase}.${picked.ext}`;
+    _downloadBlob(blob, finalName);
+    return { blob, filename: finalName, ext: picked.ext };
+  }
+
+  return { encodeGif89a, exportFramesAsGif, recordCanvasVideo };
+})();
+
+// ============================================================================
+// TAB 1: ATOMIC STRUCTURE TRAJECTORY PLAYER & VIDEO / GIF EXPORTER (v208)
+// ============================================================================
+function syncPostDataPlayerUI(res) {
+  const bar = document.getElementById("pd-frame-scrub-bar");
+  const sel = document.getElementById("pd-frame-select");
+  const sl = document.getElementById("pd-frame-slider");
+  const playBtn = document.getElementById("pd-play-btn");
+  const badge = document.getElementById("pd-frame-delta-badge");
+  const rows = res && res.rows ? res.rows : [];
+
+  if (!rows.length) {
+    stopPostDataPlayback();
+    POST_DATA_STATE.activeFrameIdx = -1;
+    if (bar) bar.style.display = "none";
+    return;
+  }
+  if (bar) bar.style.display = "flex";
+  if (POST_DATA_STATE.activeFrameIdx >= rows.length) {
+    POST_DATA_STATE.activeFrameIdx = rows.length - 1;
+  }
+  if (POST_DATA_STATE.activeFrameIdx < 0) {
+    const refIdx = rows.findIndex(r => r.isRef);
+    POST_DATA_STATE.activeFrameIdx = refIdx >= 0 ? refIdx : 0;
+  }
+  const curIdx = POST_DATA_STATE.activeFrameIdx;
+  if (sel) {
+    sel.innerHTML = rows.map((r, i) => {
+      const xTxt = Number(r.xPlot).toFixed(3).replace(/\.?0+$/, "") || "0";
+      return `<option value="${i}" ${i === curIdx ? "selected" : ""}>#${i + 1} ${escapeHtml(r.filename)} (X=${xTxt})</option>`;
+    }).join("");
+    sel.value = String(curIdx);
+  }
+  if (sl) {
+    sl.max = String(Math.max(0, rows.length - 1));
+    sl.value = String(curIdx);
+  }
+  if (playBtn) {
+    playBtn.textContent = POST_DATA_STATE.isPlaying ? "⏸ Pause" : "▶ Play";
+    playBtn.classList.toggle("active", POST_DATA_STATE.isPlaying);
+  }
+  if (badge) {
+    const r = rows[curIdx];
+    const dt = r && isFinite(r.deltaThicknessA) ? r.deltaThicknessA : 0;
+    const sign = dt >= 0 ? "+" : "−";
+    badge.innerHTML = `D<sub>tot</sub>: ${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å (${sign}${Math.abs(dt).toFixed(3)})`;
+  }
+  const ampSel = document.getElementById("pd-motion-scale");
+  if (ampSel) ampSel.value = String(POST_DATA_STATE.motionScale || 15);
+  const spdSel = document.getElementById("pd-anim-speed");
+  if (spdSel) spdSel.value = String(POST_DATA_STATE.animSpeed || 1);
+  const smChk = document.getElementById("pd-anim-smooth");
+  if (smChk) smChk.checked = POST_DATA_STATE.animSmooth !== false;
+}
+window.syncPostDataPlayerUI = syncPostDataPlayerUI;
+
+function _pdHighlightActiveTableRow() {
+  const cur = POST_DATA_STATE.activeFrameIdx;
+  document.querySelectorAll("#post-data-table-body tr[data-pd-row-idx]").forEach(tr => {
+    const ri = parseInt(tr.getAttribute("data-pd-row-idx"), 10);
+    tr.classList.toggle("sv-row-active", ri === cur);
+  });
+}
+
+function setPostDataActiveFrame(idx) {
+  const res = POST_DATA_STATE.lastResult;
+  if (!res || !res.rows || !res.rows.length) return;
+  const n = Math.max(0, Math.min(res.rows.length - 1, parseInt(idx, 10) || 0));
+  POST_DATA_STATE.activeFrameIdx = n;
+  POST_DATA_STATE.animFloatIdx = null;
+  syncPostDataPlayerUI(res);
+  _pdHighlightActiveTableRow();
+  drawPostDataCanvas(res);
+}
+window.setPostDataActiveFrame = setPostDataActiveFrame;
+
+function stepPostDataFrame(dir) {
+  const res = POST_DATA_STATE.lastResult;
+  if (!res || !res.rows || res.rows.length < 2) return;
+  stopPostDataPlayback();
+  const next = (POST_DATA_STATE.activeFrameIdx + dir + res.rows.length) % res.rows.length;
+  setPostDataActiveFrame(next);
+}
+window.stepPostDataFrame = stepPostDataFrame;
+
+function onPostDataAnimOptionChange() {
+  const ampEl = document.getElementById("pd-motion-scale");
+  const spdEl = document.getElementById("pd-anim-speed");
+  const smEl = document.getElementById("pd-anim-smooth");
+  if (ampEl) POST_DATA_STATE.motionScale = Math.max(1, parseFloat(ampEl.value) || 15);
+  if (spdEl) POST_DATA_STATE.animSpeed = Math.max(0.25, parseFloat(spdEl.value) || 1.0);
+  if (smEl) POST_DATA_STATE.animSmooth = Boolean(smEl.checked);
+  if (POST_DATA_STATE.lastResult) drawPostDataCanvas(POST_DATA_STATE.lastResult);
+}
+window.onPostDataAnimOptionChange = onPostDataAnimOptionChange;
+
+function stopPostDataPlayback() {
+  POST_DATA_STATE.isPlaying = false;
+  POST_DATA_STATE.animFloatIdx = null;
+  if (POST_DATA_STATE.animRafId) {
+    cancelAnimationFrame(POST_DATA_STATE.animRafId);
+    POST_DATA_STATE.animRafId = 0;
+  }
+  const playBtn = document.getElementById("pd-play-btn");
+  if (playBtn) {
+    playBtn.textContent = "▶ Play";
+    playBtn.classList.remove("active");
+  }
+}
+window.stopPostDataPlayback = stopPostDataPlayback;
+
+function togglePostDataPlay() {
+  const res = POST_DATA_STATE.lastResult;
+  if (!res || !res.rows || res.rows.length < 2) {
+    if (typeof showToast === "function") showToast("Load at least 2 structures to animate atomic structure motion.", "info");
+    return;
+  }
+  if (POST_DATA_STATE.isPlaying) {
+    stopPostDataPlayback();
+    drawPostDataCanvas(res);
+    return;
+  }
+  POST_DATA_STATE.isPlaying = true;
+  if (POST_DATA_STATE.activeFrameIdx < 0) POST_DATA_STATE.activeFrameIdx = 0;
+  POST_DATA_STATE.animFloatIdx = POST_DATA_STATE.activeFrameIdx;
+  POST_DATA_STATE.animLastTs = performance.now();
+  syncPostDataPlayerUI(res);
+
+  const tick = (now) => {
+    if (!POST_DATA_STATE.isPlaying) return;
+    const curRes = POST_DATA_STATE.lastResult;
+    if (!curRes || !curRes.rows || curRes.rows.length < 2) { stopPostDataPlayback(); return; }
+    const dtSec = Math.min(0.12, Math.max(0.001, (now - POST_DATA_STATE.animLastTs) / 1000));
+    POST_DATA_STATE.animLastTs = now;
+    const maxI = curRes.rows.length - 1;
+    // Base rate: 1.8 structure-intervals per second * speed
+    const rate = 1.8 * (POST_DATA_STATE.animSpeed || 1.0);
+    let nextF = (POST_DATA_STATE.animFloatIdx ?? POST_DATA_STATE.activeFrameIdx) + dtSec * rate;
+    if (nextF > maxI + 0.35) nextF = 0;
+    const clampedF = Math.min(maxI, nextF);
+    POST_DATA_STATE.animFloatIdx = POST_DATA_STATE.animSmooth ? clampedF : Math.floor(clampedF);
+    const nearest = Math.round(POST_DATA_STATE.animFloatIdx);
+    if (nearest !== POST_DATA_STATE.activeFrameIdx) {
+      POST_DATA_STATE.activeFrameIdx = nearest;
+      const sel = document.getElementById("pd-frame-select");
+      if (sel) sel.value = String(nearest);
+      const sl = document.getElementById("pd-frame-slider");
+      if (sl) sl.value = String(nearest);
+      const badge = document.getElementById("pd-frame-delta-badge");
+      const r = curRes.rows[nearest];
+      if (badge && r) {
+        const dtV = isFinite(r.deltaThicknessA) ? r.deltaThicknessA : 0;
+        badge.innerHTML = `D<sub>tot</sub>: ${isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å (${dtV >= 0 ? "+" : "−"}${Math.abs(dtV).toFixed(3)})`;
+      }
+      _pdHighlightActiveTableRow();
+    }
+    drawPostDataCanvas(curRes);
+    POST_DATA_STATE.animRafId = requestAnimationFrame(tick);
+  };
+  POST_DATA_STATE.animRafId = requestAnimationFrame(tick);
+}
+window.togglePostDataPlay = togglePostDataPlay;
+
+async function exportPostDataGIF() {
+  const res = POST_DATA_STATE.lastResult;
+  if (!res || !res.rows || res.rows.length < 2) {
+    if (typeof showToast === "function") showToast("Load at least 2 structures to export an animated GIF.", "warning");
+    return;
+  }
+  if (POST_DATA_STATE.isExportingMedia) return;
+  stopPostDataPlayback();
+  POST_DATA_STATE.isExportingMedia = true;
+  const statusEl = document.getElementById("pd-anim-status");
+  try {
+    const mainCv = document.getElementById("post-data-main-canvas");
+    const baseW = Number(mainCv?.dataset.baseW) || 960;
+    const baseH = Number(mainCv?.dataset.baseH) || 500;
+    const nRows = res.rows.length;
+    const subSteps = POST_DATA_STATE.animSmooth ? Math.max(1, Math.min(6, Math.round(36 / Math.max(1, nRows - 1)))) : 1;
+    const totalFrames = (nRows - 1) * subSteps + 1;
+    const spd = POST_DATA_STATE.animSpeed || 1.0;
+    const delayCs = Math.max(4, Math.round((POST_DATA_STATE.animSmooth ? 9 : 36) / spd));
+    const seed = String(res.refItem?.crystal?.formula || "Structure").replace(/[^A-Za-z0-9_-]/g, "_");
+
+    await window.PostDataMediaExporter.exportFramesAsGif({
+      width: baseW,
+      height: baseH,
+      totalFrames,
+      delayCs,
+      endHoldCs: Math.max(40, delayCs * 4),
+      filename: `${seed}_Atomic_Motion.gif`,
+      renderFrame: (offCv, f) => {
+        const floatIdx = (f / Math.max(1, totalFrames - 1)) * (nRows - 1);
+        drawPostDataCanvas(res, offCv, 1.0, floatIdx);
+      },
+      onProgress: (pct) => {
+        if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎞️ GIF ${pct}%`; }
+      }
+    });
+    if (typeof showToast === "function") showToast(`🎞️ Exported animated GIF (${totalFrames} frames) of ${seed} structure motion!`, "success");
+  } catch (err) {
+    console.error("[PostData GIF Export]", err);
+    if (typeof showToast === "function") showToast(`GIF export error: ${err.message}`, "error");
+  } finally {
+    POST_DATA_STATE.isExportingMedia = false;
+    if (statusEl) statusEl.style.display = "none";
+  }
+}
+window.exportPostDataGIF = exportPostDataGIF;
+
+async function exportPostDataVideo() {
+  const res = POST_DATA_STATE.lastResult;
+  if (!res || !res.rows || res.rows.length < 2) {
+    if (typeof showToast === "function") showToast("Load at least 2 structures to export a trajectory video.", "warning");
+    return;
+  }
+  if (POST_DATA_STATE.isExportingMedia) return;
+  stopPostDataPlayback();
+  POST_DATA_STATE.isExportingMedia = true;
+  const statusEl = document.getElementById("pd-anim-status");
+  try {
+    const mainCv = document.getElementById("post-data-main-canvas");
+    const baseW = Number(mainCv?.dataset.baseW) || 960;
+    const baseH = Number(mainCv?.dataset.baseH) || 500;
+    const nRows = res.rows.length;
+    const fps = 24;
+    const spd = POST_DATA_STATE.animSpeed || 1.0;
+    const durSec = Math.max(2.5, Math.min(12, ((nRows - 1) * 0.55) / spd));
+    const totalFrames = Math.max(24, Math.round(durSec * fps));
+    const seed = String(res.refItem?.crystal?.formula || "Structure").replace(/[^A-Za-z0-9_-]/g, "_");
+
+    const out = await window.PostDataMediaExporter.recordCanvasVideo({
+      width: baseW,
+      height: baseH,
+      scale: 1.5,
+      totalFrames,
+      fps,
+      filenameBase: `${seed}_Atomic_Motion`,
+      renderFrame: (offCv, f) => {
+        const rawF = (f / Math.max(1, totalFrames - 1)) * (nRows - 1);
+        const useF = POST_DATA_STATE.animSmooth ? rawF : Math.floor(rawF);
+        drawPostDataCanvas(res, offCv, 1.5, useF);
+      },
+      onProgress: (pct) => {
+        if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎬 Video ${pct}%`; }
+      }
+    });
+    if (typeof showToast === "function") showToast(`🎬 Exported HD Video (${out.filename}) of ${seed} structure motion!`, "success");
+  } catch (err) {
+    console.error("[PostData Video Export]", err);
+    if (typeof showToast === "function") showToast(`Video export error: ${err.message}`, "error");
+  } finally {
+    POST_DATA_STATE.isExportingMedia = false;
+    if (statusEl) statusEl.style.display = "none";
+  }
+}
+window.exportPostDataVideo = exportPostDataVideo;

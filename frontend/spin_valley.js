@@ -207,6 +207,13 @@
     showInsets: true,
     zoom: 1.0,
     wheelZoom: false,
+    animFloatIdx: null,
+    isPlaying: false,
+    animRafId: 0,
+    animLastTs: 0,
+    animSpeed: 1.0,
+    animSmooth: true,
+    isExportingMedia: false,
     hoverInfo: null,
     plotBoxes: [], // Cached layout boxes for interactive hover
     fmt: {
@@ -1621,9 +1628,9 @@
           v2Up = szV2a >= 0 ? mV2a.e : mV2b.e;
           v2Dn = szV2a >= 0 ? mV2b.e : mV2a.e;
         } else {
-          // Canonical valley-spin locking: VBM at K has spin-up on top; VBM at K' (-K) has spin-down on top!
+          // Raw band files do not carry spin projections: ALWAYS sort cleanly as Upper band (higher E) & Lower band (lower E)!
           v1Up = v1Hi; v1Dn = v1Lo;
-          v2Up = v2Lo; v2Dn = v2Hi;
+          v2Up = v2Hi; v2Dn = v2Lo;
         }
         if (szC1a !== null && szC2a !== null) {
           c1Up = szC1a >= 0 ? mC1a.e : mC1b.e;
@@ -1631,8 +1638,7 @@
           c2Up = szC2a >= 0 ? mC2a.e : mC2b.e;
           c2Dn = szC2a >= 0 ? mC2b.e : mC2a.e;
         } else {
-          // CBM at K: spin-up lower (for Mo-based TMDs like MoS2/MoSSe); inverted at K' (-K)
-          c1Up = c1Lo; c1Dn = c1Hi;
+          c1Up = c1Hi; c1Dn = c1Lo;
           c2Up = c2Hi; c2Dn = c2Lo;
         }
         v1Kpos = mV1a.kPos;
@@ -1640,10 +1646,16 @@
         bandIndicesUsed = { vt, vb, cb, ct };
       }
 
-      const vbmK = Math.max(v1Up, v1Dn);
-      const vbmKp = Math.max(v2Up, v2Dn);
-      const cbmK = Math.min(c1Up, c1Dn);
-      const cbmKp = Math.min(c2Up, c2Dn);
+      // Energy-ordered Upper / Lower band edge pairs at both valleys (always Upper >= Lower)
+      const v1HiE = Math.max(v1Up, v1Dn), v1LoE = Math.min(v1Up, v1Dn);
+      const v2HiE = Math.max(v2Up, v2Dn), v2LoE = Math.min(v2Up, v2Dn);
+      const c1HiE = Math.max(c1Up, c1Dn), c1LoE = Math.min(c1Up, c1Dn);
+      const c2HiE = Math.max(c2Up, c2Dn), c2LoE = Math.min(c2Up, c2Dn);
+
+      const vbmK = v1HiE;
+      const vbmKp = v2HiE;
+      const cbmK = c1LoE;
+      const cbmKp = c2LoE;
 
       // Signed Spin Splittings (meV): E_up - E_dn
       const dSpinVK = (v1Up - v1Dn) * 1000;
@@ -1668,11 +1680,11 @@
       const pValleyV = Math.tanh((vbmK - vbmKp) / twoKbT) * 100;
       const pValleyC = Math.tanh((cbmKp - cbmK) / twoKbT) * 100;
 
-      // Spin Polarization metrics (%)
-      const pSpinVK = Math.tanh((v1Up - v1Dn) / twoKbT) * 100;
-      const pSpinVKp = Math.tanh((v2Up - v2Dn) / twoKbT) * 100;
+      // Valley Splitting Asymmetry (%) — exact even without spin projections: (|ΔE_K| - |ΔE_K'|) / (|ΔE_K| + |ΔE_K'|)
+      const pSpinVK = Math.tanh((v1HiE - v1LoE) / twoKbT) * 100;
+      const pSpinVKp = Math.tanh((v2HiE - v2LoE) / twoKbT) * 100;
       const spinSumDenom = absSpinVK + absSpinVKp;
-      const pSpinNetAsym = spinSumDenom > 1e-4 ? ((dSpinVK + dSpinVKp) / spinSumDenom) * 100 : 0;
+      const pSpinNetAsym = spinSumDenom > 1e-4 ? ((absSpinVK - absSpinVKp) / spinSumDenom) * 100 : 0;
 
       return {
         caseIdx: idx,
@@ -1685,6 +1697,8 @@
         v1Kpos, v2Kpos,
         v1Up, v1Dn, c1Up, c1Dn,
         v2Up, v2Dn, c2Up, c2Dn,
+        v1Hi: v1HiE, v1Lo: v1LoE, c1Hi: c1HiE, c1Lo: c1LoE,
+        v2Hi: v2HiE, v2Lo: v2LoE, c2Hi: c2HiE, c2Lo: c2LoE,
         vbmK, vbmKp, cbmK, cbmKp,
         gapK, gapKp,
         dSpinVK, dSpinVKp, dSpinCK, dSpinCKp,
@@ -2180,6 +2194,7 @@
   };
 
   window.clearSpinValleyData = function () {
+    if (typeof window.stopSpinValleyPlayback === "function") window.stopSpinValleyPlayback();
     SV_STATE.cases = [];
     SV_STATE.results = [];
     SV_STATE.activeCaseIdx = 0;
@@ -2392,6 +2407,7 @@
   window.setSpinValleyActiveCase = function (idx) {
     const n = Math.max(0, Math.min(SV_STATE.cases.length - 1, parseInt(idx, 10) || 0));
     SV_STATE.activeCaseIdx = n;
+    SV_STATE.animFloatIdx = null;
     const sel = document.getElementById("sv-case-select");
     if (sel) sel.value = String(n);
     const sl = document.getElementById("sv-case-slider");
@@ -2462,13 +2478,13 @@
     ctx.save();
     const grad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, r * 0.12, x, y, r);
     if (color === "red") {
-      grad.addColorStop(0, "#ffb4b4");
-      grad.addColorStop(0.42, "#ef233c");
-      grad.addColorStop(1, "#9b0a1c");
+      grad.addColorStop(0, "#fecaca");
+      grad.addColorStop(0.42, "#d90429");
+      grad.addColorStop(1, "#7f1d1d");
     } else if (color === "blue") {
-      grad.addColorStop(0, "#bae6fd");
-      grad.addColorStop(0.42, "#0ea5e9");
-      grad.addColorStop(1, "#0369a1");
+      grad.addColorStop(0, "#bfdbfe");
+      grad.addColorStop(0.42, "#1d4ed8");
+      grad.addColorStop(1, "#1e3a8a");
     } else if (color === "purple") {
       grad.addColorStop(0, "#e9d5ff");
       grad.addColorStop(0.45, "#7c3aed");
@@ -2760,18 +2776,122 @@
     ctx.restore();
   }
 
+  // High-contrast publication palette for split doublet edges (never assuming spin orientation from raw bands!)
+  const SV_UPPER_HEX = "#d90429"; // Vivid Crimson Red -> Upper band
+  const SV_LOWER_HEX = "#1d4ed8"; // Vivid Royal Blue  -> Lower band
+
+  // Smart collision-aware inside legend placer (picks least-occluded corner across curves & data points!)
+  function _svPickBestLegendCorner(x0, y0, pw, ph, legW, legH, screenPts) {
+    const pad = 8;
+    const cands = [
+      { x: x0 + pad, y: y0 + pad },
+      { x: x0 + pw - legW - pad, y: y0 + pad },
+      { x: x0 + pad, y: y0 + ph - legH - pad },
+      { x: x0 + pw - legW - pad, y: y0 + ph - legH - pad }
+    ];
+    let best = cands[0], bestHits = Infinity;
+    for (const c of cands) {
+      let hits = 0;
+      for (let i = 0; i < screenPts.length; i++) {
+        const [px, py] = screenPts[i];
+        if (px >= c.x - 6 && px <= c.x + legW + 6 && py >= c.y - 6 && py <= c.y + legH + 6) hits++;
+      }
+      if (hits < bestHits) { bestHits = hits; best = c; }
+    }
+    return best;
+  }
+
+  // Build interpolated Case + Result at any fractional index floatIdx (for silky-smooth Play / GIF / Video!)
+  function _svBuildInterpolatedFrame(floatIdxOverride = null) {
+    if (!SV_STATE.cases.length || !SV_STATE.results.length) return null;
+    const maxI = SV_STATE.cases.length - 1;
+    let fIdx = (floatIdxOverride !== null && floatIdxOverride !== undefined)
+      ? Number(floatIdxOverride)
+      : (SV_STATE.animFloatIdx !== null && SV_STATE.animFloatIdx !== undefined
+          ? Number(SV_STATE.animFloatIdx)
+          : SV_STATE.activeCaseIdx);
+    fIdx = Math.max(0, Math.min(maxI, Number.isFinite(fIdx) ? fIdx : 0));
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(maxI, i0 + 1);
+    const t = fIdx - i0;
+    const c0 = SV_STATE.cases[i0], c1 = SV_STATE.cases[i1];
+    const r0 = SV_STATE.results[i0], r1 = SV_STATE.results[i1];
+    if (t < 1e-4 || i0 === i1) {
+      return { fIdx, c: c0, r: r0, isInterpolated: false };
+    }
+    const lerp = (a, b) => (Number.isFinite(a) && Number.isFinite(b)) ? (a + (b - a) * t) : a;
+    const paramVal = lerp(r0.paramVal, r1.paramVal);
+    const efNativeEv = lerp(r0.efNativeEv, r1.efNativeEv);
+    const v1Hi = lerp(r0.v1Hi, r1.v1Hi), v1Lo = lerp(r0.v1Lo, r1.v1Lo);
+    const v2Hi = lerp(r0.v2Hi, r1.v2Hi), v2Lo = lerp(r0.v2Lo, r1.v2Lo);
+    const c1Hi = lerp(r0.c1Hi, r1.c1Hi), c1Lo = lerp(r0.c1Lo, r1.c1Lo);
+    const c2Hi = lerp(r0.c2Hi, r1.c2Hi), c2Lo = lerp(r0.c2Lo, r1.c2Lo);
+    const absSpinVK = Math.abs(v1Hi - v1Lo) * 1000;
+    const absSpinVKp = Math.abs(v2Hi - v2Lo) * 1000;
+    const absSpinCK = Math.abs(c1Hi - c1Lo) * 1000;
+    const absSpinCKp = Math.abs(c2Hi - c2Lo) * 1000;
+    const dValleyV = (v1Hi - v2Hi) * 1000;
+    const dValleyC = (c1Lo - c2Lo) * 1000;
+
+    // Interpolate full band dispersion curves when k-grid & band counts match
+    let interpUp = c0.bandsUp;
+    let interpDn = c0.bandsDn;
+    if (c0.kNorm.length === c1.kNorm.length && c0.bandsUp.length === c1.bandsUp.length) {
+      interpUp = c0.bandsUp.map((b0, bi) => {
+        const b1 = c1.bandsUp[bi];
+        return b0.map((ev, ki) => lerp(ev, b1[ki]));
+      });
+      if (c0.bandsDn && c1.bandsDn && c0.bandsDn.length === c1.bandsDn.length) {
+        interpDn = c0.bandsDn.map((b0, bi) => {
+          const b1 = c1.bandsDn[bi];
+          return b0.map((ev, ki) => lerp(ev, b1[ki]));
+        });
+      }
+    }
+    const paramDisp = Number(paramVal).toFixed(2).replace(/\.?0+$/, "") || "0";
+    const cInterp = {
+      ...c0,
+      label: `${SV_STATE.paramName}: ${paramDisp}${SV_STATE.paramUnit ? " " + SV_STATE.paramUnit : ""}`,
+      paramVal,
+      efNativeEv,
+      bandsUp: interpUp,
+      bandsDn: interpDn
+    };
+    const rInterp = {
+      ...r0,
+      paramVal,
+      efNativeEv,
+      v1Kpos: lerp(r0.v1Kpos, r1.v1Kpos),
+      v2Kpos: lerp(r0.v2Kpos, r1.v2Kpos),
+      v1Up: lerp(r0.v1Up, r1.v1Up), v1Dn: lerp(r0.v1Dn, r1.v1Dn),
+      v2Up: lerp(r0.v2Up, r1.v2Up), v2Dn: lerp(r0.v2Dn, r1.v2Dn),
+      c1Up: lerp(r0.c1Up, r1.c1Up), c1Dn: lerp(r0.c1Dn, r1.c1Dn),
+      c2Up: lerp(r0.c2Up, r1.c2Up), c2Dn: lerp(r0.c2Dn, r1.c2Dn),
+      v1Hi, v1Lo, v2Hi, v2Lo, c1Hi, c1Lo, c2Hi, c2Lo,
+      vbmK: v1Hi, vbmKp: v2Hi, cbmK: c1Lo, cbmKp: c2Lo,
+      absSpinVK, absSpinVKp, absSpinCK, absSpinCKp,
+      dSpinVK: absSpinVK, dSpinVKp: absSpinVKp, dSpinCK: absSpinCK, dSpinCKp: absSpinCKp,
+      dValleyV, dValleyC,
+      dValleyOpt: lerp(r0.dValleyOpt, r1.dValleyOpt),
+      pValleyV: lerp(r0.pValleyV, r1.pValleyV),
+      pValleyC: lerp(r0.pValleyC, r1.pValleyC),
+      pSpinNetAsym: lerp(r0.pSpinNetAsym, r1.pSpinNetAsym)
+    };
+    return { fIdx, c: cInterp, r: rInterp, isInterpolated: true };
+  }
+
   // --------------------------------------------------------------------------
   // VIEW 1: Band Structure + VBM/CBM Splitting Arrows + K/K' Zoom Insets
   // --------------------------------------------------------------------------
-  function _renderBandView(ctx, W, H, st, subRects) {
-    const c = SV_STATE.cases[SV_STATE.activeCaseIdx];
-    const r = SV_STATE.results[SV_STATE.activeCaseIdx];
+  function _renderBandView(ctx, W, H, st, subRects, animFrame = null) {
+    const c = animFrame ? animFrame.c : SV_STATE.cases[SV_STATE.activeCaseIdx];
+    const r = animFrame ? animFrame.r : SV_STATE.results[SV_STATE.activeCaseIdx];
     if (!c || !r) return;
 
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
     const showInsets = SV_STATE.showInsets;
-    const padL = 74, padT = 38, padB = 56;
+    const padL = 74, padT = 46, padB = 56;
     const insetW = showInsets ? 245 : 0;
     const padR = showInsets ? (insetW + 32) : 26;
     const pw = Math.max(240, W - padL - padR);
@@ -2784,12 +2904,42 @@
 
     SV_STATE.plotBoxes = [{ type: "band", x: padL, y: padT, w: pw, h: ph, eMin, eMax }];
 
-    // Title with true italic subscript E_F
-    const titleSegs = [{ t: `Band Structure & Spin/Valley Splitting — ${c.label}` }];
+    // Title left-aligned cleanly above frame + Upper/Lower band legend right-aligned above frame (ZERO overlap!)
+    const titleSegs = [{ t: `Band Structure — ${c.label}` }];
     if (c.hasExplicitEf) {
       titleSegs.push({ t: "  ·  " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: ` = ${_fmtMinus(c.efNativeEv.toFixed(3))} eV` });
     }
-    _drawRichTextSt(ctx, titleSegs, padL, padT - 14, "left", st.titleSize || 14, st, ink);
+    _drawRichTextSt(ctx, titleSegs, padL, padT - 18, "left", st.titleSize || 14, st, ink);
+
+    // Clean outside-top horizontal legend (Upper band / Lower band) right-aligned above main band plot
+    {
+      const legSz = Math.max(10.5, (st.legendSize || 11));
+      const ly = padT - 18;
+      ctx.save();
+      ctx.font = `bold ${legSz}px ${ff}`;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      const wLo = ctx.measureText("Lower band").width;
+      const wUp = ctx.measureText("Upper band").width;
+      const xLoLbl = padL + pw - wLo;
+      const xLoLine = xLoLbl - 22;
+      const xUpLbl = xLoLine - 16 - wUp;
+      const xUpLine = xUpLbl - 22;
+      if (xUpLine > padL + 220) {
+        ctx.lineWidth = Math.max(2.0, st.lineWidth || 1.8);
+        ctx.strokeStyle = SV_UPPER_HEX;
+        ctx.beginPath(); ctx.moveTo(xUpLine, ly); ctx.lineTo(xUpLine + 16, ly); ctx.stroke();
+        _drawGlossySphere(ctx, xUpLine + 8, ly, 3.5, "red");
+        ctx.fillStyle = ink;
+        ctx.fillText("Upper band", xUpLbl, ly);
+
+        ctx.strokeStyle = SV_LOWER_HEX;
+        ctx.beginPath(); ctx.moveTo(xLoLine, ly); ctx.lineTo(xLoLine + 16, ly); ctx.stroke();
+        _drawGlossySphere(ctx, xLoLine + 8, ly, 3.5, "blue");
+        ctx.fillText("Lower band", xLoLbl, ly);
+      }
+      ctx.restore();
+    }
 
     const ticks = _getActiveTicks(c);
     const yTickVals = _niceTicks(eMin, eMax, 6);
@@ -2806,9 +2956,9 @@
 
     // Subtle highlight bands around Valley 1 (K) and Valley 2 (K')
     const winPx = Math.max(4, SV_STATE.searchWindow * pw);
-    ctx.fillStyle = "rgba(239, 35, 60, 0.06)";
+    ctx.fillStyle = "rgba(217, 4, 41, 0.05)";
     ctx.fillRect(toX(SV_STATE.valley1Pos) - winPx, padT, winPx * 2, ph);
-    ctx.fillStyle = "rgba(14, 165, 233, 0.06)";
+    ctx.fillStyle = "rgba(29, 78, 216, 0.05)";
     ctx.fillRect(toX(SV_STATE.valley2Pos) - winPx, padT, winPx * 2, ph);
 
     // High-symmetry vertical guides
@@ -2828,48 +2978,66 @@
       _drawCommonFermiLine(ctx, padL, padL + pw, toY(efY), st, { color: "#dc2626", tagAlign: "right" });
     }
 
-    // Draw bands using unified lineWidth
+    // Draw bands cleanly: highlight Upper/Lower VBM & CBM bands in Vivid Crimson & Royal Blue!
     const lw = st.lineWidth || 1.8;
-    const drawBands = (bands, strokeColor) => {
+    const drawSingleBand = (b, strokeColor, lineW, alpha = 1.0) => {
+      if (!b) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = lw;
-      bands.forEach(b => {
-        ctx.beginPath();
-        let started = false;
-        for (let i = 0; i < c.kNorm.length; i++) {
-          const ev = b[i];
-          if (!Number.isFinite(ev)) { started = false; continue; }
-          const px = toX(c.kNorm[i]), py = toY(ev);
-          if (!started) { ctx.moveTo(px, py); started = true; }
-          else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-      });
+      ctx.lineWidth = lineW;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < c.kNorm.length; i++) {
+        const ev = b[i];
+        if (!Number.isFinite(ev)) { started = false; continue; }
+        const px = toX(c.kNorm[i]), py = toY(ev);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
     };
 
+    const bi = r.bandIndicesUsed || {};
     if (c.ns >= 2 && c.bandsDn) {
-      drawBands(c.bandsUp, "#dc2626");
-      drawBands(c.bandsDn, "#0284c7");
+      // Draw background bands muted, and active doublet channels bold in Upper Crimson / Lower Royal Blue
+      c.bandsUp.forEach((b, idx) => {
+        const isEdge = (idx === bi.vuIdx || idx === bi.cuIdx);
+        drawSingleBand(b, isEdge ? SV_UPPER_HEX : "#94a3b8", isEdge ? lw : Math.max(1.1, lw * 0.7), isEdge ? 1.0 : 0.7);
+      });
+      c.bandsDn.forEach((b, idx) => {
+        const isEdge = (idx === bi.vdIdx || idx === bi.cdIdx);
+        drawSingleBand(b, isEdge ? SV_LOWER_HEX : "#94a3b8", isEdge ? lw : Math.max(1.1, lw * 0.7), isEdge ? 1.0 : 0.7);
+      });
     } else {
-      drawBands(c.bandsUp, "#0c3468");
+      // Raw SOC / single-channel bands: background bands in clean slate, tracked Upper (vt/ct) in Crimson, Lower (vb/cb) in Royal Blue!
+      c.bandsUp.forEach((b, idx) => {
+        if (idx === bi.vt || idx === bi.ct || idx === bi.vb || idx === bi.cb) return;
+        drawSingleBand(b, "#64748b", Math.max(1.1, lw * 0.72), 0.72);
+      });
+      if (Number.isInteger(bi.vb)) drawSingleBand(c.bandsUp[bi.vb], SV_LOWER_HEX, lw * 1.15, 1.0);
+      if (Number.isInteger(bi.cb)) drawSingleBand(c.bandsUp[bi.cb], SV_LOWER_HEX, lw * 1.15, 1.0);
+      if (Number.isInteger(bi.vt)) drawSingleBand(c.bandsUp[bi.vt], SV_UPPER_HEX, lw * 1.15, 1.0);
+      if (Number.isInteger(bi.ct)) drawSingleBand(c.bandsUp[bi.ct], SV_UPPER_HEX, lw * 1.15, 1.0);
     }
 
-    // Highlight VBM & CBM doublets at Valley 1 (K) & Valley 2 (K')
+    // Highlight VBM & CBM Upper (red) / Lower (blue) points at Valley 1 & Valley 2
     const x1 = toX(r.v1Kpos);
     const x2 = toX(r.v2Kpos);
-    _drawGlossySphere(ctx, x1, toY(r.v1Up), 4.5, "red");
-    _drawGlossySphere(ctx, x1, toY(r.v1Dn), 4.5, "blue");
-    _drawGlossySphere(ctx, x1, toY(r.c1Up), 4.2, "red");
-    _drawGlossySphere(ctx, x1, toY(r.c1Dn), 4.2, "blue");
+    _drawGlossySphere(ctx, x1, toY(r.v1Hi), 4.5, "red");
+    _drawGlossySphere(ctx, x1, toY(r.v1Lo), 4.5, "blue");
+    _drawGlossySphere(ctx, x1, toY(r.c1Hi), 4.2, "red");
+    _drawGlossySphere(ctx, x1, toY(r.c1Lo), 4.2, "blue");
 
-    _drawGlossySphere(ctx, x2, toY(r.v2Up), 4.5, "red");
-    _drawGlossySphere(ctx, x2, toY(r.v2Dn), 4.5, "blue");
-    _drawGlossySphere(ctx, x2, toY(r.c2Up), 4.2, "red");
-    _drawGlossySphere(ctx, x2, toY(r.c2Dn), 4.2, "blue");
+    _drawGlossySphere(ctx, x2, toY(r.v2Hi), 4.5, "red");
+    _drawGlossySphere(ctx, x2, toY(r.v2Lo), 4.5, "blue");
+    _drawGlossySphere(ctx, x2, toY(r.c2Hi), 4.2, "red");
+    _drawGlossySphere(ctx, x2, toY(r.c2Lo), 4.2, "blue");
 
     if (SV_STATE.showArrows) {
-      _drawDoubleArrow(ctx, x1 + 10, toY(r.v1Up), toY(r.v1Dn), `ΔE(${SV_STATE.valley1Label}) = ${r.absSpinVK.toFixed(1)} meV`, "#991b1b", "right");
-      _drawDoubleArrow(ctx, x2 - 10, toY(r.v2Up), toY(r.v2Dn), `ΔE(${SV_STATE.valley2Label}) = ${r.absSpinVKp.toFixed(1)} meV`, "#075985", "left");
+      _drawDoubleArrow(ctx, x1 + 10, toY(r.v1Hi), toY(r.v1Lo), `ΔE(${SV_STATE.valley1Label}) = ${r.absSpinVK.toFixed(1)} meV`, "#991b1b", "right");
+      _drawDoubleArrow(ctx, x2 - 10, toY(r.v2Hi), toY(r.v2Lo), `ΔE(${SV_STATE.valley2Label}) = ${r.absSpinVKp.toFixed(1)} meV`, "#1e3a8a", "left");
     }
 
     ctx.restore();
@@ -2902,25 +3070,6 @@
     ticks.forEach(t => {
       ctx.fillText(t.label, toX(t.pos), padT + ph + (st.tickDir === "out" ? 10 : 7));
     });
-
-    // Legend inside top-left of band plot
-    if (c.ns >= 2 && c.bandsDn) {
-      const lx = padL + 14, ly = padT + 16;
-      const legSz = st.legendSize || 11;
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.fillRect(lx - 6, ly - 10, 178, 22);
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(lx - 6, ly - 10, 178, 22);
-      ctx.lineWidth = Math.max(1.8, lw);
-      ctx.strokeStyle = "#dc2626";
-      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 18, ly); ctx.stroke();
-      ctx.fillStyle = ink; ctx.font = `bold ${legSz}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText("spin-up", lx + 23, ly);
-      ctx.strokeStyle = "#0284c7";
-      ctx.beginPath(); ctx.moveTo(lx + 82, ly); ctx.lineTo(lx + 100, ly); ctx.stroke();
-      ctx.fillText("spin-down", lx + 105, ly);
-    }
 
     // Register sub-panel rect for right-click single-panel Copy HD / TSV!
     subRects.push({
@@ -2971,25 +3120,29 @@
           _drawCommonFermiLine(ctx, bx, bx + bw, toIy(efY), st, { color: "#dc2626", lineWidth: 1.0, showTag: false });
         }
 
-        const drawMini = (bands, col) => {
+        const drawMiniOne = (b, col, widthPx) => {
+          if (!b) return;
           ctx.strokeStyle = col;
-          ctx.lineWidth = Math.max(1.6, lw);
-          bands.forEach(b => {
-            ctx.beginPath();
-            let stDraw = false;
-            for (let i = 0; i < c.kNorm.length; i++) {
-              if (Math.abs(c.kNorm[i] - vPos) > dk * 1.15) { stDraw = false; continue; }
-              const px = toIx(c.kNorm[i]), py = toIy(b[i]);
-              if (!stDraw) { ctx.moveTo(px, py); stDraw = true; } else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-          });
+          ctx.lineWidth = widthPx;
+          ctx.beginPath();
+          let stDraw = false;
+          for (let i = 0; i < c.kNorm.length; i++) {
+            if (Math.abs(c.kNorm[i] - vPos) > dk * 1.15) { stDraw = false; continue; }
+            const px = toIx(c.kNorm[i]), py = toIy(b[i]);
+            if (!stDraw) { ctx.moveTo(px, py); stDraw = true; } else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
         };
         if (c.ns >= 2 && c.bandsDn) {
-          drawMini(c.bandsUp, "#dc2626");
-          drawMini(c.bandsDn, "#0284c7");
+          c.bandsUp.forEach(b => drawMiniOne(b, SV_UPPER_HEX, Math.max(1.6, lw)));
+          c.bandsDn.forEach(b => drawMiniOne(b, SV_LOWER_HEX, Math.max(1.6, lw)));
         } else {
-          drawMini(c.bandsUp, "#0c3468");
+          c.bandsUp.forEach((b, idx) => {
+            if (idx === bi.vt || idx === bi.vb) return;
+            drawMiniOne(b, "#94a3b8", 1.1);
+          });
+          if (Number.isInteger(bi.vb)) drawMiniOne(c.bandsUp[bi.vb], SV_LOWER_HEX, Math.max(1.8, lw));
+          if (Number.isInteger(bi.vt)) drawMiniOne(c.bandsUp[bi.vt], SV_UPPER_HEX, Math.max(1.8, lw));
         }
         _drawDoubleArrow(ctx, toIx(vPos) + 4, toIy(eUpV), toIy(eDnV), `${Math.abs(splitV).toFixed(1)} meV`, accent, "right");
         ctx.restore();
@@ -3004,8 +3157,8 @@
         ctx.fillText(_fmtMinus(iyMin.toFixed(2)), bx - 5, by + bh - 6);
 
         _drawRichTextSt(ctx, [
-          { t: "ΔE", bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${_fmtMinus((splitV >= 0 ? "+" : "") + splitV.toFixed(1))} · ΔE`, bold: true },
-          { t: "C", sub: true, bold: true }, { t: ` = ${_fmtMinus((splitC >= 0 ? "+" : "") + splitC.toFixed(1))} meV`, bold: true }
+          { t: "ΔE", bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${Math.abs(splitV).toFixed(1)} · ΔE`, bold: true },
+          { t: "C", sub: true, bold: true }, { t: ` = ${Math.abs(splitC).toFixed(1)} meV`, bold: true }
         ], ix + 10, iy + ih - 13, "left", 10.5, st, ink);
 
         subRects.push({
@@ -3017,8 +3170,8 @@
         });
       };
 
-      drawInset(padT, "sv_inset_k", `Zoom VBM @ ${SV_STATE.valley1Label}`, r.v1Kpos, r.v1Up, r.v1Dn, r.dSpinVK, r.dSpinCK, "#b91c1c");
-      drawInset(padT + ih + 14, "sv_inset_kp", `Zoom VBM @ ${SV_STATE.valley2Label}`, r.v2Kpos, r.v2Up, r.v2Dn, r.dSpinVKp, r.dSpinCKp, "#0369a1");
+      drawInset(padT, "sv_inset_k", `Zoom VBM @ ${SV_STATE.valley1Label}`, r.v1Kpos, r.v1Hi, r.v1Lo, r.absSpinVK, r.absSpinCK, "#b91c1c");
+      drawInset(padT + ih + 14, "sv_inset_kp", `Zoom VBM @ ${SV_STATE.valley2Label}`, r.v2Kpos, r.v2Hi, r.v2Lo, r.absSpinVKp, r.absSpinCKp, "#1d4ed8");
     }
   }
 
@@ -3352,13 +3505,13 @@
   // --------------------------------------------------------------------------
   // VIEW 2: Dual-Panel K_C / K_V and -K_C / -K_V vs Parameter (Unified Style!)
   // --------------------------------------------------------------------------
-  function _renderDualEdgeView(ctx, W, H, st, subRects) {
+  function _renderDualEdgeView(ctx, W, H, st, subRects, animFrame = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
 
-    const padL = 74, padR = 24, padT = 30, padB = 58, gapX = 56;
+    const padL = 74, padR = 24, padT = 46, padB = 58, gapX = 56;
     const panelW = Math.max(200, (W - padL - padR - gapX) / 2);
     const panelH = Math.max(240, H - padT - padB);
 
@@ -3368,8 +3521,8 @@
     const xPad = (xMax - xMin) * 0.06;
     xMin -= xPad; xMax += xPad;
 
-    const allC = res.flatMap(r => [r.c1Up, r.c1Dn, r.c2Up, r.c2Dn]).filter(Number.isFinite);
-    const allV = res.flatMap(r => [r.v1Up, r.v1Dn, r.v2Up, r.v2Dn]).filter(Number.isFinite);
+    const allC = res.flatMap(r => [r.c1Hi, r.c1Lo, r.c2Hi, r.c2Lo]).filter(Number.isFinite);
+    const allV = res.flatMap(r => [r.v1Hi, r.v1Lo, r.v2Hi, r.v2Lo]).filter(Number.isFinite);
     let cMin = Math.min(...allC), cMax = Math.max(...allC);
     let vMin = Math.min(...allV), vMax = Math.max(...allV);
     const cSpan = Math.max(0.16, cMax - cMin);
@@ -3381,10 +3534,11 @@
     const topFrac = 0.36;
     const breakGap = 14;
     const efY = SV_STATE.commonEfY;
+    const lwGlobal = Math.max(1.2, (st.lineWidth || 1.8) * 0.9);
 
     SV_STATE.plotBoxes = [];
 
-    const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCUp, keyCDn, keyVUp, keyVDn) => {
+    const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCHi, keyCLo, keyVHi, keyVLo) => {
       const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * panelW;
       let toY_C, toY_V;
       const topH = useBreak ? (panelH * topFrac - breakGap * 0.5) : panelH;
@@ -3444,13 +3598,13 @@
         }
       }
 
-      // Active case vertical highlight guide (hidden during HD export!)
-      const actR = res[SV_STATE.activeCaseIdx];
+      // Active case vertical highlight guide (animates smoothly during Play / Video / GIF!)
+      const actR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
       if (actR && !window._castepExportHideSelection) {
         const ax = toX(actR.paramVal);
         ctx.save();
-        ctx.strokeStyle = "rgba(180, 83, 9, 0.28)";
-        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = (SV_STATE.isPlaying || animFrame) ? "rgba(180, 83, 9, 0.55)" : "rgba(180, 83, 9, 0.28)";
+        ctx.lineWidth = (SV_STATE.isPlaying || animFrame) ? 1.6 : 1.3;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(ax, padT);
@@ -3459,8 +3613,7 @@
         ctx.restore();
       }
 
-      // Draw curves (using selected Curve Fit mode + clean zone clipping) + glossy spheres
-      const lw = Math.max(1.2, (st.lineWidth || 1.8) * 0.9);
+      // Draw Upper band (Vivid Crimson #d90429) & Lower band (Vivid Royal Blue #1d4ed8) curves + glossy spheres
       const rawXs = res.map(r => r.paramVal);
       const clipC = { x: x0, y: padT, w: panelW, h: topH };
       const clipV = { x: x0, y: botY, w: panelW, h: botH };
@@ -3468,24 +3621,44 @@
         _svDrawFittedSeries(ctx, rawXs, vals, toX, mapY, {
           strokeHex,
           sphere: colorKey,
-          lw,
+          lw: lwGlobal,
           markerR: SV_STATE.fmt.markerSize,
           clipRect,
           autoDashed: true
         });
       };
 
-      drawSeries(res.map(r => r[keyCUp]), toY_C, "red", "#ef233c", clipC);
-      drawSeries(res.map(r => r[keyCDn]), toY_C, "blue", "#0ea5e9", clipC);
-      drawSeries(res.map(r => r[keyVUp]), toY_V, "red", "#ef233c", clipV);
-      drawSeries(res.map(r => r[keyVDn]), toY_V, "blue", "#0ea5e9", clipV);
+      drawSeries(res.map(r => r[keyCHi]), toY_C, "red", SV_UPPER_HEX, clipC);
+      drawSeries(res.map(r => r[keyCLo]), toY_C, "blue", SV_LOWER_HEX, clipC);
+      drawSeries(res.map(r => r[keyVHi]), toY_V, "red", SV_UPPER_HEX, clipV);
+      drawSeries(res.map(r => r[keyVLo]), toY_V, "blue", SV_LOWER_HEX, clipV);
+
+      // Glowing live tracker rings when playing/recording
+      if (actR && (SV_STATE.isPlaying || SV_STATE.isExportingMedia) && !window._castepExportHideSelection) {
+        const ax = toX(actR.paramVal);
+        [
+          [toY_C(actR[keyCHi]), "red"], [toY_C(actR[keyCLo]), "blue"],
+          [toY_V(actR[keyVHi]), "red"], [toY_V(actR[keyVLo]), "blue"]
+        ].forEach(([pyRing, sph]) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(ax, pyRing, (SV_STATE.fmt.markerSize || 5.5) + 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(245, 158, 11, 0.25)";
+          ctx.fill();
+          ctx.strokeStyle = "#b45309";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.restore();
+          _drawGlossySphere(ctx, ax, pyRing, (SV_STATE.fmt.markerSize || 5.5) + 0.5, sph);
+        });
+      }
 
       // Double-headed ΔE_K / ΔE_K' arrow at active case
       if (SV_STATE.showArrows && actR) {
         const ax = toX(actR.paramVal);
-        const yUp = toY_V(actR[keyVUp]);
-        const yDn = toY_V(actR[keyVDn]);
-        const dMeV = Math.abs(actR[keyVUp] - actR[keyVDn]) * 1000;
+        const yUp = toY_V(actR[keyVHi]);
+        const yDn = toY_V(actR[keyVLo]);
+        const dMeV = Math.abs(actR[keyVHi] - actR[keyVLo]) * 1000;
         const side = ax > x0 + panelW * 0.68 ? "left" : "right";
         _drawDoubleArrow(ctx, ax, yUp, yDn, "", ink, side);
         if (Math.abs(yDn - yUp) >= 10) {
@@ -3500,31 +3673,6 @@
       _drawSubLabel(ctx, vLabel, "C", "", x0 + panelW * 0.5, useBreak ? (padT + topH - 14) : (padT + 22), subSz, st, "center", false, true);
       const kvRefY = useBreak ? (efY >= vMin && efY <= vMax ? toY_V(efY) : botY + botH * 0.5) : padT + panelH - 22;
       _drawSubLabel(ctx, vLabel, "V", "", x0 + panelW * 0.5, useBreak ? (botY + Math.min(botH * 0.45, Math.max(26, kvRefY - botY - 24))) : (padT + panelH - 22), subSz, st, "center", false, true);
-
-      // Legend on Left Panel only
-      if (pIdx === 0) {
-        const lx = x0 + panelW * 0.34;
-        const ly1 = padT + 18;
-        const ly2 = padT + 38;
-        const legSz = Math.max(11, st.legendSize || 11.5);
-        const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
-        ctx.save();
-        if (showLegLine) {
-          ctx.strokeStyle = "#ef233c"; ctx.lineWidth = lw;
-          ctx.beginPath(); ctx.moveTo(lx - 18, ly1); ctx.lineTo(lx + 18, ly1); ctx.stroke();
-        }
-        _drawGlossySphere(ctx, lx, ly1, 5.0, "red");
-        ctx.fillStyle = ink; ctx.font = `bold ${legSz}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        ctx.fillText("spin-up", lx + 24, ly1);
-
-        if (showLegLine) {
-          ctx.strokeStyle = "#0ea5e9"; ctx.lineWidth = lw;
-          ctx.beginPath(); ctx.moveTo(lx - 18, ly2); ctx.lineTo(lx + 18, ly2); ctx.stroke();
-        }
-        _drawGlossySphere(ctx, lx, ly2, 5.0, "blue");
-        ctx.fillText("spin-down", lx + 24, ly2);
-        ctx.restore();
-      }
 
       // Unified axis frame & ticks!
       _drawAxisBoxUnified(ctx, x0, padT, panelW, panelH, st, {
@@ -3576,16 +3724,56 @@
 
     const v1 = SV_STATE.valley1Label || "K";
     const v2 = SV_STATE.valley2Label || "K'";
-    drawSingleValleyPanel(0, padL, v1, "c1Up", "c1Dn", "v1Up", "v1Dn");
-    drawSingleValleyPanel(1, padL + panelW + gapX, v2, "c2Up", "c2Dn", "v2Up", "v2Dn");
+    drawSingleValleyPanel(0, padL, v1, "c1Hi", "c1Lo", "v1Hi", "v1Lo");
+    drawSingleValleyPanel(1, padL + panelW + gapX, v2, "c2Hi", "c2Lo", "v2Hi", "v2Lo");
 
-    // Subtle Common E_F badge top-right above right panel with crisp italic subscript
+    // Clean OUTSIDE-TOP Horizontal Legend above Panel 1 (ZERO overlap with any curve or data point!)
+    {
+      const legSz = Math.max(11, st.legendSize || 11.5);
+      const ly = padT - 19;
+      const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
+      ctx.save();
+      ctx.font = `bold ${legSz}px ${ff}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const wUp = ctx.measureText("Upper band").width;
+      const wLo = ctx.measureText("Lower band").width;
+      const boxW = 36 + wUp + 22 + 36 + wLo + 18;
+      const bx = padL;
+      const by = ly - 12;
+      ctx.fillStyle = "rgba(255,255,255,0.96)";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.0;
+      ctx.fillRect(bx, by, boxW, 24);
+      ctx.strokeRect(bx, by, boxW, 24);
+
+      const x1c = bx + 20;
+      if (showLegLine) {
+        ctx.strokeStyle = SV_UPPER_HEX; ctx.lineWidth = lwGlobal;
+        ctx.beginPath(); ctx.moveTo(x1c - 12, ly); ctx.lineTo(x1c + 12, ly); ctx.stroke();
+      }
+      _drawGlossySphere(ctx, x1c, ly, 4.6, "red");
+      ctx.fillStyle = ink;
+      ctx.fillText("Upper band", x1c + 17, ly);
+
+      const x2c = x1c + 17 + wUp + 26;
+      if (showLegLine) {
+        ctx.strokeStyle = SV_LOWER_HEX; ctx.lineWidth = lwGlobal;
+        ctx.beginPath(); ctx.moveTo(x2c - 12, ly); ctx.lineTo(x2c + 12, ly); ctx.stroke();
+      }
+      _drawGlossySphere(ctx, x2c, ly, 4.6, "blue");
+      ctx.fillStyle = ink;
+      ctx.fillText("Lower band", x2c + 17, ly);
+      ctx.restore();
+    }
+
+    // Subtle Common E_F badge top-right above right panel on exact same header row!
     if (SV_STATE.showFermiLine) {
       const cleanLbl = SV_STATE.commonEfLabel.replace(/^E_F\s*/, "").replace(/-/g, "\u2212");
       _drawRichTextSt(ctx, [
         { t: "Common ", normal: true }, { t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true },
         { t: ` ${cleanLbl}`, normal: true }
-      ], W - padR, padT - 12, "right", 11, st, "#475569");
+      ], W - padR, padT - 19, "right", 11, st, "#475569");
     }
 
     _drawEnergyYAxisLabel(ctx, 20, padT + panelH * 0.5, st, "");
@@ -3594,9 +3782,10 @@
   // --------------------------------------------------------------------------
   // VIEW 3: Spin Splitting & Valley Splitting Curves (meV vs Parameter)
   // --------------------------------------------------------------------------
-  function _renderSplittingView(ctx, W, H, st, subRects) {
+  function _renderSplittingView(ctx, W, H, st, subRects, animFrame = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
+    const actR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
     const padL = 74, padR = 24, padT = 40, padB = 58, gapX = 58;
@@ -3657,6 +3846,7 @@
       const lw = st.lineWidth || 1.9;
       const rawXs = res.map(r => r.paramVal);
       const clipBox = { x: x0, y: padT, w: pw, h: ph };
+      const plottedPts = [];
       seriesList.forEach(s => {
         s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
           strokeHex: s.hex,
@@ -3666,11 +3856,31 @@
           clipRect: clipBox,
           defaultDashed: Boolean(s.dashed)
         });
+        for (let i = 0; i < rawXs.length; i++) {
+          if (Number.isFinite(rawXs[i]) && Number.isFinite(s.vals[i])) plottedPts.push([toX(rawXs[i]), toY(s.vals[i])]);
+        }
+        if (s._fit && s._fit.pts) {
+          for (let i = 0; i < s._fit.pts.length; i += 6) {
+            plottedPts.push([toX(s._fit.pts[i][0]), toY(s._fit.pts[i][1])]);
+          }
+        }
       });
 
-      // Legend box (top-left inside panel)
+      // Active case vertical highlight tracker when playing/recording
+      if (actR && (SV_STATE.isPlaying || SV_STATE.isExportingMedia) && !window._castepExportHideSelection) {
+        const ax = toX(actR.paramVal);
+        ctx.save();
+        ctx.strokeStyle = "rgba(180, 83, 9, 0.55)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(ax, padT); ctx.lineTo(ax, padT + ph); ctx.stroke();
+        ctx.restore();
+      }
+
+      // Smart collision-aware Legend box (auto-picks clearest corner with zero/min curve overlap!)
       const legW = 158, legH = seriesList.length * 19 + 10;
-      const lx = x0 + 10, ly = padT + 10;
+      const bestCorner = _svPickBestLegendCorner(x0, padT, pw, ph, legW, legH, plottedPts);
+      const lx = bestCorner.x, ly = bestCorner.y;
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.fillRect(lx, ly, legW, legH);
       ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
@@ -3760,9 +3970,10 @@
   // --------------------------------------------------------------------------
   // VIEW 4: Spin/Valley Polarization (%) vs Parameter + 2D Brillouin Zone Map
   // --------------------------------------------------------------------------
-  function _renderPolarizationView(ctx, W, H, st, subRects) {
+  function _renderPolarizationView(ctx, W, H, st, subRects, animFrame = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
+    const actAnimR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
     const padL = 72, padR = 24, padT = 40, padB = 58, gapX = 34;
@@ -3812,6 +4023,7 @@
     const lw = st.lineWidth || 1.9;
     const rawXs = res.map(r => r.paramVal);
     const clipBox = { x: padL, y: padT, w: pw, h: ph };
+    const plottedPts = [];
     series.forEach(s => {
       s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
         strokeHex: s.hex,
@@ -3821,11 +4033,30 @@
         clipRect: clipBox,
         defaultDashed: Boolean(s.dashed)
       });
+      for (let i = 0; i < rawXs.length; i++) {
+        if (Number.isFinite(rawXs[i]) && Number.isFinite(s.vals[i])) plottedPts.push([toX(rawXs[i]), toY(s.vals[i])]);
+      }
+      if (s._fit && s._fit.pts) {
+        for (let i = 0; i < s._fit.pts.length; i += 6) {
+          plottedPts.push([toX(s._fit.pts[i][0]), toY(s._fit.pts[i][1])]);
+        }
+      }
     });
 
-    // Legend
+    if (actAnimR && (SV_STATE.isPlaying || SV_STATE.isExportingMedia) && !window._castepExportHideSelection) {
+      const ax = toX(actAnimR.paramVal);
+      ctx.save();
+      ctx.strokeStyle = "rgba(180, 83, 9, 0.55)";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(ax, padT); ctx.lineTo(ax, padT + ph); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Smart collision-aware Legend box
     const legW = 172, legH = series.length * 20 + 10;
-    const lx = padL + 10, ly = padT + 10;
+    const bestCorner = _svPickBestLegendCorner(padL, padT, pw, ph, legW, legH, plottedPts);
+    const lx = bestCorner.x, ly = bestCorner.y;
     ctx.fillStyle = "rgba(255,255,255,0.94)";
     ctx.fillRect(lx, ly, legW, legH);
     ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
@@ -3881,7 +4112,7 @@
 
     // Panel (b): 2D Brillouin Zone Valley Schematic
     const bx0 = padL + pw + gapX;
-    const act = res[SV_STATE.activeCaseIdx] || res[0];
+    const act = actAnimR || res[SV_STATE.activeCaseIdx] || res[0];
     const preset = BZ_PRESETS[SV_STATE.bzPreset] || BZ_PRESETS.hex_mk_g_kp_m;
 
     ctx.fillStyle = ink;
@@ -3959,7 +4190,8 @@
       ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
       ctx.strokeRect(bx0 + 10, boxY, bzW - 20, 88);
       ctx.fillStyle = ink; ctx.font = "bold 11px Inter, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-      ctx.fillText(`Active: ${SV_STATE.paramName} = ${act.paramVal} ${SV_STATE.paramUnit}`, bx0 + 18, boxY + 7);
+      const pDisp = Number(act.paramVal).toFixed(2).replace(/\.?0+$/, "") || "0";
+      ctx.fillText(`Active: ${SV_STATE.paramName} = ${pDisp} ${SV_STATE.paramUnit}`, bx0 + 18, boxY + 7);
       ctx.fillStyle = "#475569"; ctx.font = "600 10.5px Inter, sans-serif";
       ctx.fillText(`Fermi: ${SV_STATE.commonEfLabel}`, bx0 + 18, boxY + 23);
       ctx.fillStyle = "#991b1b"; ctx.font = "600 10.5px Inter, sans-serif";
@@ -3982,7 +4214,7 @@
   // --------------------------------------------------------------------------
   // Master Canvas Render, Summary Strip, KPIs, and Quantitative Table
   // --------------------------------------------------------------------------
-  function renderSpinValleyCanvas(targetCanvas = null, scaleOverride = null) {
+  function renderSpinValleyCanvas(targetCanvas = null, scaleOverride = null, floatIdxOverride = null) {
     const canvas = targetCanvas || document.getElementById("sv-main-canvas");
     if (!canvas) return;
     const st = _getPlotStyle();
@@ -3992,16 +4224,18 @@
     const zoom = effScale ? 1.0 : SV_STATE.zoom;
     const dpr = effScale || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(baseW, baseH) : Math.min(2.5, window.devicePixelRatio || 2));
 
-    const cssW = Math.round(baseW * zoom);
-    const cssH = Math.round(baseH * zoom);
-    if (!effScale && zoom <= 1.001) {
-      canvas.style.width = `${Math.round(zoom * 100)}%`;
-      canvas.style.maxWidth = `${cssW}px`;
-      canvas.style.height = "auto";
-    } else {
-      canvas.style.width = `${cssW}px`;
-      canvas.style.maxWidth = "none";
-      canvas.style.height = `${cssH}px`;
+    if (!targetCanvas) {
+      const cssW = Math.round(baseW * zoom);
+      const cssH = Math.round(baseH * zoom);
+      if (!effScale && zoom <= 1.001) {
+        canvas.style.width = `${Math.round(zoom * 100)}%`;
+        canvas.style.maxWidth = `${cssW}px`;
+        canvas.style.height = "auto";
+      } else {
+        canvas.style.width = `${cssW}px`;
+        canvas.style.maxWidth = "none";
+        canvas.style.height = `${cssH}px`;
+      }
     }
     canvas.dataset.baseW = String(baseW);
     canvas.dataset.baseH = String(baseH);
@@ -4031,10 +4265,14 @@
       return;
     }
 
-    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH, st, subRects);
-    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH, st, subRects);
-    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH, st, subRects);
-    else _renderPolarizationView(ctx, baseW, baseH, st, subRects);
+    const animFrame = (floatIdxOverride !== null && floatIdxOverride !== undefined) || SV_STATE.animFloatIdx !== null
+      ? _svBuildInterpolatedFrame(floatIdxOverride)
+      : null;
+
+    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH, st, subRects, animFrame);
+    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH, st, subRects, animFrame);
+    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH, st, subRects, animFrame);
+    else _renderPolarizationView(ctx, baseW, baseH, st, subRects, animFrame);
 
     canvas._subPanelRects = subRects;
     canvas._singlePanelExactTable = () => _buildExportRows();
@@ -4165,8 +4403,8 @@
             onclick="event.stopPropagation()" onchange="updateSpinValleyCaseParam(${i}, this.value)" />
         </td>
         <td style="font-variant-numeric:tabular-nums; color:#475569;">${r.hasExplicitEf ? _fmtMinus(r.efNativeEv.toFixed(3)) : "—"}</td>
-        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v1Up.toFixed(3))} / ${_fmtMinus(r.v1Dn.toFixed(3))}</td>
-        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v2Up.toFixed(3))} / ${_fmtMinus(r.v2Dn.toFixed(3))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v1Hi.toFixed(3))} / ${_fmtMinus(r.v1Lo.toFixed(3))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v2Hi.toFixed(3))} / ${_fmtMinus(r.v2Lo.toFixed(3))}</td>
         <td style="font-weight:700; color:#b91c1c;">${r.absSpinVK.toFixed(1)} / ${r.absSpinVKp.toFixed(1)} meV</td>
         <td style="font-weight:700; color:#0369a1;">${r.absSpinCK.toFixed(1)} / ${r.absSpinCKp.toFixed(1)} meV</td>
         <td style="font-weight:700; color:#92400e;">${r.dValleyV >= 0 ? "+" : ""}${_fmtMinus(r.dValleyV.toFixed(1))} meV</td>
@@ -4424,6 +4662,174 @@
     a.download = `SpinValley_Summary_${Date.now()}.xlsx`;
     a.click();
     _notify("📗 Exported Excel (.xlsx) Spin & Valley workbook!", "success");
+  };
+
+  // --------------------------------------------------------------------------
+  // Tab 3: Interactive Band Structure & Evolution Sweep Player + GIF/Video Export (v208)
+  // --------------------------------------------------------------------------
+  window.stopSpinValleyPlayback = function () {
+    SV_STATE.isPlaying = false;
+    SV_STATE.animFloatIdx = null;
+    if (SV_STATE.animRafId) {
+      cancelAnimationFrame(SV_STATE.animRafId);
+      SV_STATE.animRafId = 0;
+    }
+    const playBtn = document.getElementById("sv-play-btn");
+    if (playBtn) {
+      playBtn.textContent = "▶ Play";
+      playBtn.classList.remove("active");
+    }
+  };
+
+  window.stepSpinValleyCase = function (dir) {
+    if (SV_STATE.cases.length < 2) return;
+    window.stopSpinValleyPlayback();
+    const next = (SV_STATE.activeCaseIdx + dir + SV_STATE.cases.length) % SV_STATE.cases.length;
+    window.setSpinValleyActiveCase(next);
+  };
+
+  window.onSpinValleyAnimOptionChange = function () {
+    const spdEl = document.getElementById("sv-anim-speed");
+    const smEl = document.getElementById("sv-anim-smooth");
+    if (spdEl) SV_STATE.animSpeed = Math.max(0.25, parseFloat(spdEl.value) || 1.0);
+    if (smEl) SV_STATE.animSmooth = Boolean(smEl.checked);
+  };
+
+  window.toggleSpinValleyPlay = function () {
+    if (SV_STATE.cases.length < 2) {
+      _notify("Load at least 2 band cases to play an animation sweep.", "info");
+      return;
+    }
+    if (SV_STATE.isPlaying) {
+      window.stopSpinValleyPlayback();
+      renderSpinValleyCanvas();
+      return;
+    }
+    SV_STATE.isPlaying = true;
+    SV_STATE.animFloatIdx = SV_STATE.activeCaseIdx;
+    SV_STATE.animLastTs = performance.now();
+    const playBtn = document.getElementById("sv-play-btn");
+    if (playBtn) {
+      playBtn.textContent = "⏸ Pause";
+      playBtn.classList.add("active");
+    }
+    const tick = (now) => {
+      if (!SV_STATE.isPlaying) return;
+      if (SV_STATE.cases.length < 2) { window.stopSpinValleyPlayback(); return; }
+      const dtSec = Math.min(0.12, Math.max(0.001, (now - SV_STATE.animLastTs) / 1000));
+      SV_STATE.animLastTs = now;
+      const maxI = SV_STATE.cases.length - 1;
+      const rate = 2.0 * (SV_STATE.animSpeed || 1.0);
+      let nextF = (SV_STATE.animFloatIdx ?? SV_STATE.activeCaseIdx) + dtSec * rate;
+      if (nextF > maxI + 0.35) nextF = 0;
+      const clampedF = Math.min(maxI, nextF);
+      SV_STATE.animFloatIdx = SV_STATE.animSmooth ? clampedF : Math.floor(clampedF);
+      const nearest = Math.round(SV_STATE.animFloatIdx);
+      if (nearest !== SV_STATE.activeCaseIdx) {
+        SV_STATE.activeCaseIdx = nearest;
+        const sel = document.getElementById("sv-case-select");
+        if (sel) sel.value = String(nearest);
+        const sl = document.getElementById("sv-case-slider");
+        if (sl) sl.value = String(nearest);
+        renderSpinValleySummaryStrip();
+        renderSpinValleyKpis();
+        highlightSpinValleyTableRow();
+      }
+      renderSpinValleyCanvas();
+      SV_STATE.animRafId = requestAnimationFrame(tick);
+    };
+    SV_STATE.animRafId = requestAnimationFrame(tick);
+  };
+
+  window.exportSpinValleyGIF = async function () {
+    if (SV_STATE.cases.length < 2) {
+      _notify("Load at least 2 band cases to export an animated GIF.", "warn");
+      return;
+    }
+    if (SV_STATE.isExportingMedia || !window.PostDataMediaExporter) return;
+    window.stopSpinValleyPlayback();
+    SV_STATE.isExportingMedia = true;
+    const statusEl = document.getElementById("sv-anim-status");
+    try {
+      const baseW = 970;
+      const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
+      const nCases = SV_STATE.cases.length;
+      const subSteps = SV_STATE.animSmooth ? Math.max(1, Math.min(5, Math.round(40 / Math.max(1, nCases - 1)))) : 1;
+      const totalFrames = (nCases - 1) * subSteps + 1;
+      const spd = SV_STATE.animSpeed || 1.0;
+      const delayCs = Math.max(4, Math.round((SV_STATE.animSmooth ? 9 : 34) / spd));
+      const viewTag = SV_STATE.activeView === "band" ? "BandStructure" : SV_STATE.activeView;
+
+      await window.PostDataMediaExporter.exportFramesAsGif({
+        width: baseW,
+        height: baseH,
+        totalFrames,
+        delayCs,
+        endHoldCs: Math.max(40, delayCs * 4),
+        filename: `SpinValley_${viewTag}_Sweep.gif`,
+        renderFrame: (offCv, f) => {
+          const floatIdx = (f / Math.max(1, totalFrames - 1)) * (nCases - 1);
+          renderSpinValleyCanvas(offCv, 1.0, floatIdx);
+        },
+        onProgress: (pct) => {
+          if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎞️ GIF ${pct}%`; }
+        }
+      });
+      _notify(`🎞️ Exported animated GIF (${totalFrames} frames) of ${viewTag} evolution!`, "success");
+    } catch (err) {
+      console.error("[SpinValley GIF Export]", err);
+      _notify(`GIF export error: ${err.message}`, "error");
+    } finally {
+      SV_STATE.isExportingMedia = false;
+      if (statusEl) statusEl.style.display = "none";
+      renderSpinValleyCanvas();
+    }
+  };
+
+  window.exportSpinValleyVideo = async function () {
+    if (SV_STATE.cases.length < 2) {
+      _notify("Load at least 2 band cases to export a sweep video.", "warn");
+      return;
+    }
+    if (SV_STATE.isExportingMedia || !window.PostDataMediaExporter) return;
+    window.stopSpinValleyPlayback();
+    SV_STATE.isExportingMedia = true;
+    const statusEl = document.getElementById("sv-anim-status");
+    try {
+      const baseW = 970;
+      const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
+      const nCases = SV_STATE.cases.length;
+      const fps = 24;
+      const spd = SV_STATE.animSpeed || 1.0;
+      const durSec = Math.max(2.5, Math.min(14, ((nCases - 1) * 0.45) / spd));
+      const totalFrames = Math.max(24, Math.round(durSec * fps));
+      const viewTag = SV_STATE.activeView === "band" ? "BandStructure" : SV_STATE.activeView;
+
+      const out = await window.PostDataMediaExporter.recordCanvasVideo({
+        width: baseW,
+        height: baseH,
+        scale: 1.5,
+        totalFrames,
+        fps,
+        filenameBase: `SpinValley_${viewTag}_Sweep`,
+        renderFrame: (offCv, f) => {
+          const rawF = (f / Math.max(1, totalFrames - 1)) * (nCases - 1);
+          const useF = SV_STATE.animSmooth ? rawF : Math.floor(rawF);
+          renderSpinValleyCanvas(offCv, 1.5, useF);
+        },
+        onProgress: (pct) => {
+          if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎬 Video ${pct}%`; }
+        }
+      });
+      _notify(`🎬 Exported HD Video (${out.filename}) of ${viewTag} evolution!`, "success");
+    } catch (err) {
+      console.error("[SpinValley Video Export]", err);
+      _notify(`Video export error: ${err.message}`, "error");
+    } finally {
+      SV_STATE.isExportingMedia = false;
+      if (statusEl) statusEl.style.display = "none";
+      renderSpinValleyCanvas();
+    }
   };
 
   // Expose parsers & curve fit engine for automated verification

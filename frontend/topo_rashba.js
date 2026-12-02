@@ -27,6 +27,8 @@ window.TOPO_RASHBA_STATE = {
 
 function switchPostDataSubTab(subKey, opts = {}) {
   const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
+  if (key !== "distances" && typeof stopPostDataPlayback === "function") stopPostDataPlayback();
+  if (key !== "valley" && typeof stopSpinValleyPlayback === "function") stopSpinValleyPlayback();
   TOPO_RASHBA_STATE.activeSubTab = key;
   const pDist = document.getElementById("pd-subpane-distances");
   const pRash = document.getElementById("pd-subpane-rashba");
