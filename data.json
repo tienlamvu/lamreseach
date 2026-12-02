@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T06:22:56.378Z",
+  "exported_at": "2026-12-02T06:23:12.167Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8303,9 +8303,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "26f6141aafea1c9f3ede369a3918e9e82bc3cd7f1fe3d118b99ea8e23ede2150",
       "registeredAt": "2026-11-27 19:40:59",
-      "lastLoginAt": "2026-12-02 14:40:45",
-      "lastUpdatedAt": "2026-12-02 14:40:47",
-      "updatedAtMs": 1796190047578,
+      "lastLoginAt": "2026-12-02 15:23:09",
+      "lastUpdatedAt": "2026-12-02 15:23:10",
+      "updatedAtMs": 1796192590028,
       "workspace": {
         "schedule": [
           {
@@ -9232,6 +9232,12 @@
         "mendeley_dismissed": []
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-02 15:23:09",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
         {
           "timestamp": "2026-12-02 14:40:45",
           "category": "Session",
