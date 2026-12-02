@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T02:53:13.062Z",
+  "exported_at": "2026-12-02T03:02:18.945Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -2941,6 +2941,7 @@
   ],
   "ref_collections": [],
   "ref_groups": [],
+  "mendeley_dismissed": [],
   "structures": [
     {
       "id": 1795409665404,
