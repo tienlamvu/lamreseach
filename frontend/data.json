@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:52:28.894Z",
+  "exported_at": "2026-12-02T01:52:34.335Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -495,9 +495,9 @@
       "journal": "Physical Review B",
       "year": 2021,
       "volume": "104",
-      "pages": "",
+      "pages": "035409",
       "abstract": "",
-      "citation_count": 30,
+      "citation_count": 31,
       "material_system": "Perovskite / 2D Material",
       "synthesis_method": "First-principles DFT",
       "characterization_tags": "DFT, VASP, XRD",
@@ -510,7 +510,9 @@
       "collections": [],
       "groups": [],
       "in_trash": true,
-      "trashed_at": 1796175935636
+      "trashed_at": 1796175935636,
+      "last_read_at": 1796176350160,
+      "issue": "3"
     },
     {
       "id": 1794966757448,
