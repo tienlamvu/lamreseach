@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:45:19.154Z",
+  "exported_at": "2026-12-02T01:45:37.702Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -479,7 +479,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796175934724
     },
     {
       "id": 1794980221631,
@@ -502,7 +504,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796175935636
     },
     {
       "id": 1794966757448,
