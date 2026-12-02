@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=192_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=192_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=193_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=193_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -635,11 +635,9 @@
       <!-- ================================================================ -->
       <section id="tab-literature" class="tab-pane">
         <!-- Visitor Read-Only Notice -->
-        <div class="public-mode-banner visitor-only">
+        <div class="public-mode-banner visitor-only" style="margin-bottom:10px;">
           <div>
-            👁️ <strong>Public Viewer Mode:</strong> You are viewing the verified computational materials literature
-            library. Sign in or register a personal account (or link with Google) to import and manage your own
-            reference papers by DOI.
+            👁️ <strong>Public Viewer Mode:</strong> Browse, filter, inspect citations, and export references to Microsoft Word / BibTeX / RIS. Sign in to add references, organize Collections &amp; Groups, or sync with Mendeley.
           </div>
           <div style="display:flex; gap:6px;">
             <button class="btn btn-outline btn-sm" onclick="openAuthModal('register')">✨ Register</button>
@@ -647,137 +645,266 @@
           </div>
         </div>
 
-        <div class="card admin-only"
-          style="background: linear-gradient(135deg, #2d1e15, #4d3322); color: #fffdf9; border: none;">
-          <div class="card-header" style="margin-bottom:10px;">
-            <div>
-              <div class="card-title" style="color:#fff; font-size:17px;">🔗 Automatic Paper Import via DOI Link (with
-                Duplicate Protection)</div>
-              <div style="font-size:12.5px; color:#cbd5e1; margin-top:2px;">
-                Paste any DOI or publisher URL. If the DOI has already been added previously, the system will alert you
-                and prevent duplicate insertion.
+        <!-- Mendeley-Style 3-Pane Smart Reference Manager Shell -->
+        <div id="rm-shell" class="rm-shell">
+          <!-- LEFT NAVIGATION SIDEBAR -->
+          <aside class="rm-sidebar">
+            <div class="rm-add-wrap">
+              <button type="button" class="rm-add-btn" id="rm-add-btn" onclick="rmToggleAddMenu(event)">
+                <span>＋ Add references</span>
+                <span style="font-size:10px; opacity:0.85;">▾</span>
+              </button>
+              <div id="rm-add-menu" class="rm-add-menu">
+                <button type="button" class="rm-add-menu-item" onclick="rmOpenImportModal('doi')">
+                  <span>🔗</span><span>Add by DOI / arXiv / PMID</span>
+                </button>
+                <button type="button" class="rm-add-menu-item" onclick="rmOpenImportModal('file')">
+                  <span>📥</span><span>Import .bib / .ris / .xml / .enw</span>
+                </button>
+                <button type="button" class="rm-add-menu-item" onclick="rmOpenImportModal('pdf')">
+                  <span>📄</span><span>Extract metadata from PDF</span>
+                </button>
+                <button type="button" class="rm-add-menu-item" onclick="rmCloseAddMenu(); openPaperModal()">
+                  <span>✏️</span><span>Add entry manually</span>
+                </button>
+                <div style="height:1px; background:#e2e8f0; margin:3px 4px;"></div>
+                <button type="button" class="rm-add-menu-item" onclick="rmCloseAddMenu(); rmOpenMendeleyModal()">
+                  <span>🔄</span><span>Connect / Sync Mendeley</span>
+                </button>
               </div>
             </div>
-          </div>
-          <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <input type="text" id="lit-doi-input"
-              placeholder="Paste DOI or URL, e.g. https://doi.org/10.1038/s41560-020-00748-8 or 10.1038/s41563-019-0431-3"
-              style="flex:1; min-width:240px; padding:11px 14px; border-radius:8px; border:1px solid #334155; font-size:13.5px;"
-              onkeydown="if(event.key==='Enter') handleLitDoiFetch()" />
-            <button class="btn btn-primary owner-only-btn" id="lit-doi-btn" onclick="handleLitDoiFetch()">
-              ⚡ Auto-Fetch &amp; Add Paper
-            </button>
-            <button class="btn btn-outline owner-only-btn"
-              style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569;" onclick="openPaperModal()">
-              + Manual Entry
-            </button>
-          </div>
-          <!-- Admin Visibility / Audience Control for DOI Auto-Import -->
-          <div class="strict-admin-only"
-            style="margin-top:10px; background:rgba(15,23,42,0.65); border:1px solid #334155; border-radius:8px; padding:9px 12px;">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; font-weight:700; color:#93c5fd;">🛡️ Admin Visibility for Imported
-                Paper:</span>
-              <select id="lit-doi-visibility" onchange="handleVisibilitySelectChange('lit-doi')"
-                style="padding:5px 10px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#f8fafc; font-size:12.5px; font-weight:600;">
-                <option value="Public">🌍 Public — Visible to Everyone</option>
-                <option value="Users">👥 All Logged-In Users — Registered Accounts Only</option>
-                <option value="Groups">🏷️ User Group(s) — Selected User Groups</option>
-                <option value="Specific">🎯 Specific User(s) / Group(s) — Custom Selection</option>
-                <option value="Private">🔒 Private — Administrator Only</option>
-              </select>
-              <button type="button" class="btn btn-outline btn-sm"
-                style="background:rgba(255,255,255,0.08); color:#bfdbfe; border-color:#475569; padding:3px 9px; font-size:11.5px;"
-                onclick="openAdminGroupsModal()">🏷️ Manage Groups</button>
-              <span style="font-size:11.5px; color:#94a3b8;">(You can also change visibility anytime via ✏️ Edit)</span>
-            </div>
-            <div id="lit-doi-specific-box" class="specific-users-picker-wrap" style="display:none; margin-top:8px;">
-            </div>
-          </div>
-          <div
-            style="margin-top:10px; font-size:12px; color:#94a3b8; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span>Test DOIs:</span>
-            <button class="btn btn-sm" style="background:#7f1d1d; color:#fecdd3;"
-              onclick="fillSampleDoi('10.1038/s41563-019-0431-3')">⚠️ Test Duplicate DOI
-              (10.1038/s41563-019-0431-3)</button>
-            <button class="btn btn-sm" style="background:#334155; color:#e2e8f0;"
-              onclick="fillSampleDoi('10.1038/s41560-020-00748-8')">Nature Energy (Solid-State Battery)</button>
-            <button class="btn btn-sm" style="background:#334155; color:#e2e8f0;"
-              onclick="fillSampleDoi('10.1126/science.1249625')">Science (Perovskite Solar Cells)</button>
-          </div>
-        </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div style="display:flex; gap:10px; flex:1; flex-wrap:wrap;">
-              <input type="text" id="paper-search"
-                placeholder="Search by title, author, DOI, material formula (e.g. LLZO, MXene), or tag (XRD, XPS)..."
-                style="flex:1; min-width:220px; padding:8px 12px; border:1px solid var(--border-color); border-radius:8px; font-size:13px;"
-                oninput="renderPapersList()" />
-              <select id="paper-status-filter" onchange="renderPapersList()"
-                style="padding:8px 12px; border:1px solid var(--border-color); border-radius:8px; font-size:13px;">
-                <option value="ALL">All Reading Statuses</option>
-                <option value="To Read">To Read</option>
-                <option value="Reading">Reading</option>
-                <option value="Read">Read</option>
-                <option value="Key Reference">Key Reference</option>
-                <option value="Cited in Thesis">Cited in Thesis</option>
-              </select>
+            <!-- Smart Library Views -->
+            <nav class="rm-nav-list" id="rm-smart-views" aria-label="Reference Library Views">
+              <button type="button" class="rm-nav-item active" data-rm-view="all" onclick="rmSelectView('all')">
+                <span class="rm-nav-left"><span>📚</span><span class="rm-nav-label">All References</span></span>
+                <span class="rm-nav-count" id="rm-cnt-all">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="recent_added" onclick="rmSelectView('recent_added')">
+                <span class="rm-nav-left"><span>🕒</span><span class="rm-nav-label">Recently Added</span></span>
+                <span class="rm-nav-count" id="rm-cnt-recent_added">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="recent_read" onclick="rmSelectView('recent_read')">
+                <span class="rm-nav-left"><span>📖</span><span class="rm-nav-label">Recently Read</span></span>
+                <span class="rm-nav-count" id="rm-cnt-recent_read">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="favorites" onclick="rmSelectView('favorites')">
+                <span class="rm-nav-left"><span>⭐</span><span class="rm-nav-label">Favorites</span></span>
+                <span class="rm-nav-count" id="rm-cnt-favorites">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="my_pubs" onclick="rmSelectView('my_pubs')">
+                <span class="rm-nav-left"><span>🎓</span><span class="rm-nav-label">My Publications</span></span>
+                <span class="rm-nav-count" id="rm-cnt-my_pubs">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="unsorted" onclick="rmSelectView('unsorted')">
+                <span class="rm-nav-left"><span>📥</span><span class="rm-nav-label">Unsorted</span></span>
+                <span class="rm-nav-count" id="rm-cnt-unsorted">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="duplicates" onclick="rmSelectView('duplicates')">
+                <span class="rm-nav-left"><span>📑</span><span class="rm-nav-label">Duplicates</span></span>
+                <span class="rm-nav-count" id="rm-cnt-duplicates">0</span>
+              </button>
+              <button type="button" class="rm-nav-item" data-rm-view="trash" onclick="rmSelectView('trash')">
+                <span class="rm-nav-left"><span>🗑️</span><span class="rm-nav-label">Trash</span></span>
+                <span class="rm-nav-count" id="rm-cnt-trash">0</span>
+              </button>
+            </nav>
+
+            <!-- Collections Section -->
+            <div class="rm-nav-section-hd">
+              <span>Collections</span>
+            </div>
+            <div id="rm-collections-list" class="rm-nav-list"></div>
+            <button type="button" class="rm-create-inline-btn" onclick="rmPromptCreateFolder('collection')">
+              <span>⊕</span><span>Create collection</span>
+            </button>
+
+            <!-- Groups Section -->
+            <div class="rm-nav-section-hd">
+              <span>Groups</span>
+            </div>
+            <div id="rm-groups-list" class="rm-nav-list"></div>
+            <button type="button" class="rm-create-inline-btn" onclick="rmPromptCreateFolder('group')">
+              <span>⊕</span><span>Create group</span>
+            </button>
+
+            <!-- Sidebar Integrations Footer -->
+            <div class="rm-sidebar-footer">
+              <button type="button" class="rm-side-integ-btn" onclick="rmOpenWordModal('builder')">
+                <span>📘 Word Cite &amp; Export</span>
+                <span style="font-size:10px; color:#2563eb; font-weight:800;">WORD</span>
+              </button>
+              <button type="button" class="rm-side-integ-btn" onclick="rmOpenMendeleyModal()">
+                <span style="display:inline-flex; align-items:center; gap:5px; overflow:hidden;">
+                  <span>🔄</span>
+                  <span id="rm-mendeley-btn-lbl" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Mendeley Connect</span>
+                </span>
+                <span id="rm-mendeley-dot" class="rm-status-dot" title="Mendeley Connection Status"></span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- CENTER MAIN WORKSPACE -->
+          <div class="rm-main">
+            <div class="rm-topbar">
+              <div class="rm-topbar-row1">
+                <div class="rm-view-title">
+                  <span id="rm-active-view-title">All References</span>
+                  <span id="rm-active-view-count" class="rm-view-subbadge">0</span>
+                </div>
+                <div class="rm-topbar-controls">
+                  <span class="rm-filter-chip-grp" title="Citation Style for Inspector & Word Copy">
+                    <label for="rm-style-select">Style:</label>
+                    <select id="rm-style-select" onchange="rmChangeCiteStyle(this.value)" style="font-weight:700;">
+                      <option value="aps">APS / Phys. Rev.</option>
+                      <option value="nature">Nature / npj</option>
+                      <option value="science">Science</option>
+                      <option value="acs">ACS / Nano Lett.</option>
+                      <option value="ieee">IEEE</option>
+                      <option value="apa">APA 7th</option>
+                      <option value="rsc">RSC</option>
+                      <option value="elsevier">Elsevier</option>
+                      <option value="bibtex">BibTeX</option>
+                    </select>
+                  </span>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="rmOpenWordModal('builder')" title="Cite in Microsoft Word, copy rich-text bibliography, or download native Word Sources.xml">
+                    📘 Cite in Word
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="rm-filters-toggle-btn" onclick="rmToggleFiltersDrawer()">
+                    ⧩ Filters <span id="rm-active-filters-badge" style="display:none; background:#1d4ed8; color:#fff; border-radius:999px; padding:0 5px; font-size:10px; margin-left:3px;">0</span>
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" id="rm-view-toggle-btn" onclick="rmToggleDisplayMode()" title="Switch between Mendeley Table and Detailed Cards">
+                    ⊞ Table
+                  </button>
+                </div>
+              </div>
+
+              <div class="rm-search-row">
+                <div class="rm-search-box">
+                  <span class="rm-search-icon">🔍</span>
+                  <input type="text" id="paper-search"
+                    placeholder="Search in All References (title, author, journal, DOI, formula e.g. MoS2, tag)..."
+                    oninput="renderPapersList()" />
+                  <button type="button" id="rm-search-clear-btn" onclick="rmClearSearch()"
+                    style="display:none; position:absolute; right:7px; top:50%; transform:translateY(-50%); border:none; background:transparent; color:#64748b; cursor:pointer; font-size:12px; font-weight:700;"
+                    title="Clear search">✕</button>
+                </div>
+                <div class="admin-only" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                  <input type="text" id="lit-doi-input"
+                    placeholder="Quick paste DOI / arXiv..."
+                    style="width:205px; height:34px; padding:4px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:12.2px; box-sizing:border-box;"
+                    onkeydown="if(event.key==='Enter') handleLitDoiFetch()" />
+                  <button type="button" class="btn btn-primary btn-sm owner-only-btn" id="lit-doi-btn"
+                    style="height:34px; padding:0 11px; white-space:nowrap;"
+                    onclick="handleLitDoiFetch()">⚡ Add DOI</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Multi-Facet Filter Bar -->
+            <div id="rm-filters-drawer" class="rm-filters-drawer">
+              <span class="rm-filter-chip-grp">
+                <label for="paper-status-filter">Status:</label>
+                <select id="paper-status-filter" onchange="renderPapersList()">
+                  <option value="ALL">All Statuses</option>
+                  <option value="To Read">To Read</option>
+                  <option value="Reading">Reading</option>
+                  <option value="Read">Read</option>
+                  <option value="Key Reference">Key Reference</option>
+                  <option value="Cited in Thesis">Cited in Thesis</option>
+                </select>
+              </span>
+              <span class="rm-filter-chip-grp">
+                <label for="rm-filter-author">Author:</label>
+                <select id="rm-filter-author" onchange="renderPapersList()" style="max-width:145px;">
+                  <option value="ALL">All Authors</option>
+                </select>
+              </span>
+              <span class="rm-filter-chip-grp">
+                <label for="rm-filter-journal">Source:</label>
+                <select id="rm-filter-journal" onchange="renderPapersList()" style="max-width:165px;">
+                  <option value="ALL">All Journals</option>
+                </select>
+              </span>
+              <span class="rm-filter-chip-grp">
+                <label for="rm-filter-year-from">Year:</label>
+                <input type="number" id="rm-filter-year-from" placeholder="From" style="width:52px;" oninput="renderPapersList()" />
+                <span style="color:#94a3b8;">–</span>
+                <input type="number" id="rm-filter-year-to" placeholder="To" style="width:52px;" oninput="renderPapersList()" />
+              </span>
+              <span class="rm-filter-chip-grp">
+                <label for="rm-filter-tag">Tag:</label>
+                <select id="rm-filter-tag" onchange="renderPapersList()" style="max-width:130px;">
+                  <option value="ALL">All Tags</option>
+                </select>
+              </span>
+              <span class="rm-filter-chip-grp">
+                <label for="rm-filter-type">Type:</label>
+                <select id="rm-filter-type" onchange="renderPapersList()" style="max-width:125px;">
+                  <option value="ALL">All Types</option>
+                  <option value="Journal Article">Journal Article</option>
+                  <option value="Book">Book</option>
+                  <option value="Conference Proceedings">Conference</option>
+                  <option value="Preprint">Preprint / arXiv</option>
+                  <option value="Thesis">Thesis</option>
+                  <option value="Software / Manual">Software / Manual</option>
+                </select>
+              </span>
               <select id="paper-audience-filter" class="strict-admin-only audience-group-filter-select"
                 onchange="renderPapersList()"
-                style="padding:8px 12px; border:1px solid #93c5fd; background:#eff6ff; color:#1e3a8a; font-weight:600; border-radius:8px; font-size:13px;"
-                title="Filter displayed papers by Visibility Mode or Target User Group">
-                <option value="ALL">🛡️ All Audiences &amp; Groups</option>
+                style="height:28px; padding:2px 8px; border:1px solid #93c5fd; background:#eff6ff; color:#1e3a8a; font-weight:600; border-radius:6px; font-size:11.8px;"
+                title="Filter by Visibility Mode or Target User Group">
+                <option value="ALL">🛡️ All Audiences</option>
               </select>
               <select id="paper-folder-filter" class="strict-admin-only" onchange="renderPapersList()"
-                style="padding:8px 12px; border:1px solid #d9bf9f; background:#faf4ea; color:#7c2d12; font-weight:600; border-radius:8px; font-size:13px;"
-                title="Filter displayed papers by Admin Library or User Private Folder (Admin Only)">
-                <option value="ALL">All Folders</option>
+                style="height:28px; padding:2px 8px; border:1px solid #d9bf9f; background:#faf4ea; color:#7c2d12; font-weight:600; border-radius:6px; font-size:11.8px;"
+                title="Filter by Admin Library or User Private Folder">
+                <option value="ALL">All User Folders</option>
               </select>
+              <button type="button" class="btn btn-outline btn-sm" style="height:28px; padding:2px 8px; font-size:11.5px; margin-left:auto;" onclick="rmResetFilters()">✕ Reset</button>
             </div>
-            <button class="btn btn-outline btn-sm" onclick="exportAllBibtex()">📋 Copy All BibTeX</button>
-          </div>
 
-          <!-- References Batch Action Toolbar (Admin & Personal Users) -->
-          <div class="batch-action-bar admin-only" id="paper-batch-bar"
-            style="display:flex; flex-direction:column; gap:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:13px;">
-            <div
-              style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; width:100%;">
-              <div style="display:flex; align-items:center; gap:10px;">
-                <label
-                  style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:700; color:#1e293b; margin:0;">
+            <!-- Context Banner (Duplicates / Trash Actions) -->
+            <div id="rm-context-banner" style="display:none; padding:8px 16px; background:#fffbeb; border-bottom:1px solid #fde68a; font-size:12.2px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;"></div>
+
+            <!-- Reference Table / Detailed Cards Area -->
+            <div class="rm-table-wrap">
+              <div id="papers-list-container"></div>
+            </div>
+
+            <!-- Unified Pagination Bar -->
+            <div id="papers-pagination-bar" class="mp-pagination-bar standalone" style="display:none; margin:0; border-radius:0; border-left:none; border-right:none; border-bottom:none;"></div>
+
+            <!-- Bottom Floating Dark Batch Action Bar (Mendeley-Style) -->
+            <div class="rm-batch-bar" id="paper-batch-bar">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:700; color:#f8fafc; margin:0;">
                   <input type="checkbox" id="paper-select-all-cb" onchange="toggleSelectAllPapers(this.checked)"
-                    style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer;" />
-                  Select All
+                    style="width:15px; height:15px; accent-color:#3b82f6; cursor:pointer;" />
+                  <span id="paper-batch-count-text">0 selected</span>
                 </label>
-                <span id="paper-batch-count-text" style="color:#64748b; font-size:12.5px; font-weight:600;">• 0
-                  selected</span>
+                <button type="button" class="btn btn-outline btn-sm" id="paper-batch-clear-btn"
+                  style="background:rgba(255,255,255,0.08); color:#cbd5e1; border-color:#475569;"
+                  onclick="clearSelectedPapers()">Clear</button>
               </div>
 
-              <!-- Rich Batch Customization Controls (Visible when >=1 selected) -->
-              <div id="paper-batch-custom-controls" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
-                <!-- 1. Batch Visibility (Strict Admin Only) -->
-                <div class="strict-admin-only"
-                  style="display:inline-flex; align-items:center; gap:5px; background:#eff6ff; border:1px solid #bfdbfe; padding:4px 8px; border-radius:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:#1e3a8a;">🛡️ Visibility:</span>
-                  <select id="batch-lit-visibility" onchange="handleVisibilitySelectChange('batch-lit')"
-                    style="padding:4px 8px; border-radius:5px; border:1px solid #93c5fd; font-size:12px; background:#fff; color:#0f172a; font-weight:600;">
-                    <option value="Public">🌍 Public</option>
-                    <option value="Users">👥 All Users</option>
-                    <option value="Groups">🏷️ User Group(s)...</option>
-                    <option value="Specific">🎯 Specific User(s) / Group(s)...</option>
-                    <option value="Private">🔒 Private</option>
+              <div id="paper-batch-custom-controls" style="display:none; align-items:center; gap:6px; flex-wrap:wrap;">
+                <!-- Organize into Collection / Group -->
+                <div class="admin-only" style="display:inline-flex; align-items:center; gap:4px; background:rgba(255,255,255,0.08); border:1px solid #334155; padding:2px 6px; border-radius:6px;">
+                  <select id="rm-batch-folder-select" style="height:22px; background:#1e293b; color:#f8fafc; border:none; font-size:11.5px; max-width:155px; border-radius:4px;">
+                    <option value="">Organize into...</option>
                   </select>
-                  <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11.5px;"
-                    onclick="applyBatchPapersVisibility()">Apply</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="rmBatchAssignFolder()">+ Add</button>
                 </div>
 
-                <!-- 2. Batch Reading Status -->
-                <div
-                  style="display:inline-flex; align-items:center; gap:5px; background:#f1f5f9; border:1px solid #cbd5e1; padding:4px 8px; border-radius:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:#334155;">📖 Status:</span>
-                  <select id="batch-lit-status"
-                    style="padding:4px 8px; border-radius:5px; border:1px solid #cbd5e1; font-size:12px; background:#fff; color:#0f172a;">
+                <!-- Batch Favorite -->
+                <button type="button" class="btn btn-outline btn-sm admin-only"
+                  style="background:rgba(255,255,255,0.08); color:#fde68a; border-color:#475569;"
+                  onclick="rmBatchToggleFavorite(true)">⭐ Favorite</button>
+
+                <!-- Batch Status -->
+                <div class="admin-only" style="display:inline-flex; align-items:center; gap:4px; background:rgba(255,255,255,0.08); border:1px solid #334155; padding:2px 6px; border-radius:6px;">
+                  <select id="batch-lit-status" style="height:22px; background:#1e293b; color:#f8fafc; border:none; font-size:11.5px; border-radius:4px;">
                     <option value="To Read">To Read</option>
                     <option value="Reading">Reading</option>
                     <option value="Read">Read</option>
@@ -785,42 +912,66 @@
                     <option value="Cited in Thesis">Cited in Thesis</option>
                   </select>
                   <button type="button" class="btn btn-outline btn-sm"
-                    style="padding:4px 9px; font-size:11.5px; background:#fff;"
-                    onclick="applyBatchPapersField('status')">Apply</button>
+                    style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569;"
+                    onclick="applyBatchPapersField('status')">Set</button>
                 </div>
 
-                <!-- 3. Batch Weekly Report Toggle -->
-                <div
-                  style="display:inline-flex; align-items:center; gap:5px; background:#f1f5f9; border:1px solid #cbd5e1; padding:4px 8px; border-radius:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:#334155;">📽️ Report:</span>
-                  <select id="batch-lit-report"
-                    style="padding:4px 8px; border-radius:5px; border:1px solid #cbd5e1; font-size:12px; background:#fff; color:#0f172a;">
-                    <option value="1">Include in Report</option>
-                    <option value="0">Remove from Report</option>
+                <!-- Batch Weekly Report -->
+                <div class="admin-only" style="display:inline-flex; align-items:center; gap:4px; background:rgba(255,255,255,0.08); border:1px solid #334155; padding:2px 6px; border-radius:6px;">
+                  <select id="batch-lit-report" style="height:22px; background:#1e293b; color:#f8fafc; border:none; font-size:11.5px; border-radius:4px;">
+                    <option value="1">📽️ +Report</option>
+                    <option value="0">📽️ -Report</option>
                   </select>
                   <button type="button" class="btn btn-outline btn-sm"
-                    style="padding:4px 9px; font-size:11.5px; background:#fff;"
-                    onclick="applyBatchPapersField('report')">Apply</button>
+                    style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569;"
+                    onclick="applyBatchPapersField('report')">Set</button>
                 </div>
 
-                <button type="button" class="btn btn-outline btn-sm" style="padding:5px 10px; font-size:12px;"
-                  onclick="copySelectedPapersBibtex()">📋 Copy BibTeX</button>
-                <button type="button" class="btn btn-outline btn-sm" id="paper-batch-clear-btn"
-                  style="padding:5px 10px; font-size:12px;" onclick="clearSelectedPapers()">Clear Selection</button>
-                <button type="button" class="btn btn-danger btn-sm" id="paper-batch-delete-btn"
-                  style="font-weight:700; background:#dc2626; color:#ffffff; border:none; display:inline-flex; align-items:center; gap:4px; padding:5px 11px; font-size:12px;"
+                <!-- Admin Batch Visibility -->
+                <div class="strict-admin-only" style="display:inline-flex; align-items:center; gap:4px; background:rgba(37,99,235,0.22); border:1px solid #3b82f6; padding:2px 6px; border-radius:6px;">
+                  <select id="batch-lit-visibility" onchange="handleVisibilitySelectChange('batch-lit')"
+                    style="height:22px; background:#1e293b; color:#f8fafc; border:none; font-size:11.5px; border-radius:4px;">
+                    <option value="Public">🌍 Public</option>
+                    <option value="Users">👥 Users</option>
+                    <option value="Groups">🏷️ Group(s)</option>
+                    <option value="Specific">🎯 Specific</option>
+                    <option value="Private">🔒 Private</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="applyBatchPapersVisibility()">Set</button>
+                </div>
+
+                <!-- Cite in Word & BibTeX (Available to everyone including visitors!) -->
+                <button type="button" class="btn btn-primary btn-sm" onclick="rmOpenWordModal('builder', 'selected')">
+                  📘 Cite in Word
+                </button>
+                <button type="button" class="btn btn-outline btn-sm"
+                  style="background:rgba(255,255,255,0.1); color:#f8fafc; border-color:#475569;"
+                  onclick="copySelectedPapersBibtex()">📋 BibTeX</button>
+
+                <!-- Trash / Delete Selected -->
+                <button type="button" class="btn btn-danger btn-sm admin-only" id="paper-batch-delete-btn"
+                  style="font-weight:700; background:#dc2626; color:#ffffff; border:none;"
                   onclick="deleteSelectedPapers()">
-                  🗑️ Delete Selected (<span id="paper-batch-delete-count">0</span>)
+                  🗑️ <span id="paper-batch-delete-label">Trash</span> (<span id="paper-batch-delete-count">0</span>)
                 </button>
               </div>
+              <div id="batch-lit-specific-box" class="specific-users-picker-wrap strict-admin-only"
+                style="display:none; width:100%; margin-top:4px;"></div>
             </div>
-            <!-- Compact Searchable Specific User Picker for Batch Visibility -->
-            <div id="batch-lit-specific-box" class="specific-users-picker-wrap strict-admin-only"
-              style="display:none; width:100%;"></div>
           </div>
 
-          <div id="papers-list-container"></div>
-          <div id="papers-pagination-bar" class="mp-pagination-bar standalone" style="display:none;"></div>
+          <!-- RIGHT SLIDE-OVER REFERENCE INSPECTOR PANEL -->
+          <aside id="rm-inspector" class="rm-inspector" aria-label="Reference Inspector">
+            <div class="rm-insp-hd">
+              <div class="rm-insp-tabs">
+                <button type="button" class="rm-insp-tab active" data-rm-insp-tab="info" onclick="rmSwitchInspectorTab('info')">Info</button>
+                <button type="button" class="rm-insp-tab" data-rm-insp-tab="citations" onclick="rmSwitchInspectorTab('citations')">Citations</button>
+                <button type="button" class="rm-insp-tab" data-rm-insp-tab="notes" onclick="rmSwitchInspectorTab('notes')">Notes</button>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px;" onclick="rmCloseInspector()" title="Close Inspector">✕</button>
+            </div>
+            <div id="rm-inspector-body" class="rm-insp-body"></div>
+          </aside>
         </div>
       </section>
 
@@ -8050,44 +8201,55 @@
   <!-- MODAL: ADD / EDIT PAPER                                              -->
   <!-- ==================================================================== -->
   <div id="paper-modal" class="modal-backdrop">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width:680px;">
       <div class="card-header">
-        <div class="card-title" id="paper-modal-title">Add / Edit Paper</div>
+        <div class="card-title" id="paper-modal-title">Add / Edit Reference</div>
         <button class="btn btn-outline btn-sm" onclick="closeModal('paper-modal')">✕ Close</button>
       </div>
       <input type="hidden" id="pm-id" />
       <div class="form-grid">
         <div class="form-group full">
-          <label>Paper Title *</label>
+          <label>Paper Title * <span style="font-weight:400; color:#64748b;">(supports MoS_2 or &lt;sub&gt;/&lt;sup&gt;)</span></label>
           <input type="text" id="pm-title" />
         </div>
         <div class="form-group">
-          <label>Authors</label>
-          <input type="text" id="pm-authors" />
+          <label>Authors (comma or semicolon separated)</label>
+          <input type="text" id="pm-authors" placeholder="e.g. Ming-Yang Liu, Long Gong, Chao Cao" />
         </div>
         <div class="form-group">
-          <label>Journal / Venue</label>
-          <input type="text" id="pm-journal" />
+          <label>Journal / Source</label>
+          <input type="text" id="pm-journal" placeholder="e.g. Physical Review B, Nature Materials" />
+        </div>
+        <div class="form-group">
+          <label>Reference Type</label>
+          <select id="pm-type">
+            <option value="Journal Article">Journal Article</option>
+            <option value="Book">Book</option>
+            <option value="Conference Proceedings">Conference Proceedings</option>
+            <option value="Preprint">Preprint / arXiv</option>
+            <option value="Thesis">Thesis / Dissertation</option>
+            <option value="Software / Manual">Software / Manual</option>
+          </select>
         </div>
         <div class="form-group">
           <label>Year</label>
           <input type="number" id="pm-year" value="2026" />
         </div>
         <div class="form-group">
+          <label>Volume / Issue / Pages</label>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1.2fr; gap:6px;">
+            <input type="text" id="pm-volume" placeholder="Vol." />
+            <input type="text" id="pm-issue" placeholder="Iss." />
+            <input type="text" id="pm-pages" placeholder="Pages / Art." />
+          </div>
+        </div>
+        <div class="form-group">
           <label>DOI (Duplicate Checked)</label>
-          <input type="text" id="pm-doi" />
+          <input type="text" id="pm-doi" placeholder="10.1103/..." />
         </div>
         <div class="form-group">
-          <label>Material System / Chemical Formula</label>
-          <input type="text" id="pm-material" placeholder="e.g. Li7La3Zr2O12, Ti3C2Tx MXene" />
-        </div>
-        <div class="form-group">
-          <label>Synthesis Method</label>
-          <input type="text" id="pm-synthesis" placeholder="e.g. Solid-State Sintering, Hydrothermal, ALD" />
-        </div>
-        <div class="form-group">
-          <label>Characterization Techniques (comma-separated)</label>
-          <input type="text" id="pm-char" placeholder="XRD, SEM, TEM, XPS, EIS, DFT" />
+          <label>PDF / Paper URL (Optional)</label>
+          <input type="url" id="pm-pdf-url" placeholder="https://arxiv.org/pdf/... or Drive/Publisher link" />
         </div>
         <div class="form-group">
           <label>Reading Status</label>
@@ -8099,10 +8261,28 @@
             <option value="Cited in Thesis">Cited in Thesis</option>
           </select>
         </div>
+        <div class="form-group">
+          <label>Collections (comma-separated)</label>
+          <input type="text" id="pm-collections" placeholder="e.g. 2D Materials, Spintronics" />
+        </div>
+        <div class="form-group">
+          <label>Groups / Manuscript (comma-separated)</label>
+          <input type="text" id="pm-groups" placeholder="e.g. MoSSe Stoner paper, Supplementary" />
+        </div>
+        <div class="form-group">
+          <label>Material System / Chemical Formula</label>
+          <input type="text" id="pm-material" placeholder="e.g. Janus MoSSe, Ti3C2Tx MXene" />
+        </div>
+        <div class="form-group">
+          <label>Tags / Keywords (comma-separated)</label>
+          <input type="text" id="pm-char" placeholder="DFT, Mobility, Rashba, Stoner" />
+        </div>
+        <div class="form-group" style="display:none;">
+          <input type="text" id="pm-synthesis" value="First-principles DFT" />
+        </div>
         <!-- Administrator Visibility / Audience Access Control -->
         <div class="form-group full strict-admin-only visibility-control-box">
-          <label style="color:#1e3a8a; font-weight:700;">🛡️ Administrator Visibility / Audience Access Control
-            *</label>
+          <label style="color:#1e3a8a; font-weight:700;">🛡️ Administrator Visibility / Audience Access Control *</label>
           <select id="pm-visibility" onchange="handleVisibilitySelectChange('pm')">
             <option value="Public">🌍 Public — Visible to Everyone</option>
             <option value="Users">👥 All Logged-In Users — Registered Accounts Only</option>
@@ -8113,23 +8293,277 @@
           <div id="pm-specific-box" class="specific-users-picker-wrap" style="display:none; margin-top:8px;"></div>
         </div>
         <div class="form-group full">
-          <label>Personal Research Notes &amp; Key Takeaway (Used in Weekly Report)</label>
-          <textarea id="pm-notes" rows="3"></textarea>
+          <label>Personal Research Notes &amp; Key Takeaway</label>
+          <textarea id="pm-notes" rows="2"></textarea>
         </div>
         <div class="form-group full">
           <label>Abstract</label>
           <textarea id="pm-abstract" rows="3"></textarea>
         </div>
-        <div class="form-group full">
-          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+        <div class="form-group full" style="display:flex; gap:18px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
             <input type="checkbox" id="pm-weekly" checked />
-            Include this paper in the next Group Meeting Weekly Report
+            Include in Weekly Report
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="pm-favorite" />
+            ⭐ Favorite
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="pm-mypub" />
+            🎓 My Publication
           </label>
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:14px;">
         <button class="btn btn-outline" onclick="closeModal('paper-modal')">Cancel</button>
-        <button class="btn btn-primary" onclick="savePaperFromModal()">Save Paper</button>
+        <button class="btn btn-primary" onclick="savePaperFromModal()">Save Reference</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: SMART ADD REFERENCES (BULK DOI/arXiv, .bib/.ris/.xml, PDF)    -->
+  <!-- ==================================================================== -->
+  <div id="rm-import-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:650px;">
+      <div class="card-header">
+        <div class="card-title">＋ Add References to Library</div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('rm-import-modal')">✕ Close</button>
+      </div>
+      <div class="rm-modal-tabs">
+        <button type="button" class="rm-modal-tab active" data-rm-imp-tab="doi" onclick="rmSwitchImportTab('doi')">🔗 DOI / arXiv / PMID</button>
+        <button type="button" class="rm-modal-tab" data-rm-imp-tab="file" onclick="rmSwitchImportTab('file')">📥 Import .bib / .ris / .xml / .enw</button>
+        <button type="button" class="rm-modal-tab" data-rm-imp-tab="pdf" onclick="rmSwitchImportTab('pdf')">📄 Extract from PDF</button>
+      </div>
+
+      <!-- Common target folder & admin visibility -->
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center; font-size:12px;">
+        <span class="rm-filter-chip-grp">
+          <label for="rm-imp-target-folder">Add into:</label>
+          <select id="rm-imp-target-folder" style="max-width:190px;">
+            <option value="">All References (Unassigned)</option>
+          </select>
+        </span>
+        <span class="rm-filter-chip-grp strict-admin-only">
+          <label for="lit-doi-visibility">Visibility:</label>
+          <select id="lit-doi-visibility" onchange="handleVisibilitySelectChange('lit-doi')">
+            <option value="Public">🌍 Public</option>
+            <option value="Users">👥 All Users</option>
+            <option value="Groups">🏷️ Group(s)</option>
+            <option value="Specific">🎯 Specific</option>
+            <option value="Private">🔒 Private</option>
+          </select>
+        </span>
+      </div>
+      <div id="lit-doi-specific-box" class="specific-users-picker-wrap strict-admin-only" style="display:none; margin-bottom:10px;"></div>
+
+      <!-- Tab 1: Bulk DOI / arXiv / PMID -->
+      <div id="rm-imp-pane-doi">
+        <div style="font-size:12.5px; color:#475569; margin-bottom:6px;">
+          Paste one or multiple <strong>DOIs</strong>, <strong>publisher URLs</strong>, or <strong>arXiv IDs</strong> (one per line). Full metadata is auto-fetched from Crossref / arXiv with duplicate protection.
+        </div>
+        <textarea id="rm-bulk-doi-input" rows="5"
+          placeholder="10.1103/tn2t-dws6&#10;https://doi.org/10.1038/s41524-022-00916-2&#10;arXiv:2401.12345"
+          style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-family:monospace; font-size:12.5px; box-sizing:border-box;"></textarea>
+        <div id="rm-bulk-doi-status" style="font-size:12px; color:#1d4ed8; margin-top:6px; min-height:18px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('rm-import-modal')">Cancel</button>
+          <button type="button" id="rm-bulk-doi-btn" class="btn btn-primary" onclick="rmRunBulkIdentifierImport()">⚡ Fetch &amp; Add All</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Import Files (.bib, .ris, .xml, .enw, .json) -->
+      <div id="rm-imp-pane-file" style="display:none;">
+        <div id="rm-file-dropzone" class="rm-dropzone"
+          onclick="document.getElementById('rm-file-input').click()"
+          ondragover="event.preventDefault(); this.classList.add('dragover')"
+          ondragleave="this.classList.remove('dragover')"
+          ondrop="rmHandleFileDrop(event)">
+          <div style="font-size:26px; margin-bottom:6px;">📂</div>
+          <div style="font-weight:800; color:#0f172a; font-size:13.5px;">Drop BibTeX (.bib), RIS (.ris), Word XML (.xml), EndNote (.enw), or CSL-JSON here</div>
+          <div style="font-size:12px; color:#64748b; margin-top:4px;">Supports direct export files from <strong>Mendeley Reference Manager</strong> (auto-recreates <code>mendeley-groups</code>!), Zotero, EndNote &amp; MS Word.</div>
+          <input type="file" id="rm-file-input" multiple accept=".bib,.ris,.xml,.enw,.json,.txt" style="display:none;" onchange="rmHandleFileInputChange(event)" />
+        </div>
+        <div style="margin-top:10px;">
+          <label style="font-size:12px; font-weight:700; color:#334155;">Or paste raw BibTeX / RIS text directly:</label>
+          <textarea id="rm-raw-bib-input" rows="4" placeholder="@article{Bao2026, title={...}, author={...}, journal={...}, year={2026}, doi={...}}"
+            style="width:100%; margin-top:4px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-family:monospace; font-size:12px; box-sizing:border-box;"></textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('rm-import-modal')">Cancel</button>
+          <button type="button" class="btn btn-primary" onclick="rmImportPastedBibOrRis()">📥 Parse &amp; Import</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: PDF Auto DOI Extractor -->
+      <div id="rm-imp-pane-pdf" style="display:none;">
+        <div class="rm-dropzone"
+          onclick="document.getElementById('rm-pdf-input').click()"
+          ondragover="event.preventDefault(); this.classList.add('dragover')"
+          ondragleave="this.classList.remove('dragover')"
+          ondrop="rmHandlePdfDrop(event)">
+          <div style="font-size:26px; margin-bottom:6px;">📄</div>
+          <div style="font-weight:800; color:#0f172a; font-size:13.5px;">Drop Scientific Paper PDF(s) to Extract DOI &amp; Metadata</div>
+          <div style="font-size:12px; color:#64748b; margin-top:4px;">Scans PDF header/text locally in your browser for DOI / arXiv ID and automatically resolves full publication details from Crossref.</div>
+          <input type="file" id="rm-pdf-input" multiple accept=".pdf,application/pdf" style="display:none;" onchange="rmHandlePdfInputChange(event)" />
+        </div>
+        <div id="rm-pdf-status" style="font-size:12px; color:#1d4ed8; margin-top:8px; min-height:18px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: MICROSOFT WORD INTEGRATION & CITATION COMPOSER                -->
+  <!-- ==================================================================== -->
+  <div id="rm-word-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:760px;">
+      <div class="card-header">
+        <div class="card-title">📘 Microsoft Word Integration &amp; Citation Builder</div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('rm-word-modal')">✕ Close</button>
+      </div>
+      <div class="rm-modal-tabs">
+        <button type="button" class="rm-modal-tab active" data-rm-word-tab="builder" onclick="rmSwitchWordTab('builder')">✍️ Cite &amp; Copy to Word</button>
+        <button type="button" class="rm-modal-tab" data-rm-word-tab="sourcesxml" onclick="rmSwitchWordTab('sourcesxml')">📘 Native Word Sources.xml</button>
+        <button type="button" class="rm-modal-tab" data-rm-word-tab="export" onclick="rmSwitchWordTab('export')">📦 Export (.bib / .ris / .json)</button>
+      </div>
+
+      <!-- Shared Scope & Style Bar -->
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+        <span class="rm-filter-chip-grp">
+          <label for="rm-word-scope">References:</label>
+          <select id="rm-word-scope" onchange="rmRefreshWordPreview()" style="font-weight:700; max-width:220px;">
+            <option value="active">Current View / Filter</option>
+            <option value="selected">Selected Only</option>
+            <option value="all">Entire Library</option>
+          </select>
+        </span>
+        <span class="rm-filter-chip-grp">
+          <label for="rm-word-style">Journal Style:</label>
+          <select id="rm-word-style" onchange="rmRefreshWordPreview()" style="font-weight:700;">
+            <option value="aps">APS / Physical Review (PRB, PRL, PRApplied)</option>
+            <option value="nature">Nature / npj Computational Materials</option>
+            <option value="science">Science</option>
+            <option value="acs">ACS / Nano Letters / JACS</option>
+            <option value="ieee">IEEE</option>
+            <option value="apa">APA 7th Edition</option>
+            <option value="rsc">RSC (Royal Society of Chemistry)</option>
+            <option value="elsevier">Elsevier / Comput. Mater. Sci.</option>
+          </select>
+        </span>
+        <span id="rm-word-count-badge" class="badge badge-blue" style="margin-left:auto;">0 refs</span>
+      </div>
+
+      <!-- Tab 1: Rich-Text Citation & Bibliography Builder for Word -->
+      <div id="rm-word-pane-builder">
+        <div style="font-size:12px; color:#475569; margin-bottom:6px;">
+          Live preview with authentic <em>italic journals</em>, <strong>bold volumes</strong>, and chemical subscripts (MoS<sub>2</sub>). Paste directly into Microsoft Word with <strong>Ctrl+V</strong>!
+        </div>
+        <div id="rm-word-intext-box" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:7px 10px; font-size:12px; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span><strong>In-Text Citation:</strong> <code id="rm-word-intext-preview">[1]</code></span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="rmCopyWordInText()">📋 Copy In-Text</button>
+        </div>
+        <div id="rm-word-bib-preview" class="rm-cite-preview" style="max-height:290px; overflow-y:auto;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="rmDownloadWordDoc()">📄 Download Word (.doc)</button>
+          <button type="button" class="btn btn-primary" onclick="rmCopyWordRichBib()">📋 Copy Rich Bibliography for Word</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Native Microsoft Word OOXML Sources.xml -->
+      <div id="rm-word-pane-sourcesxml" style="display:none;">
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px 14px; font-size:12.5px; color:#1e3a8a; line-height:1.6;">
+          <div style="font-weight:800; margin-bottom:6px;">Connect Directly into Microsoft Word's Built-In Reference Engine (Windows &amp; macOS):</div>
+          <ol style="margin:0; padding-left:18px;">
+            <li>Click <strong>Download Word Sources.xml</strong> below (generates 100% standard OOXML <code>b:Sources</code>).</li>
+            <li>Open Microsoft Word → go to the <strong>References</strong> tab → click <strong>Manage Sources</strong>.</li>
+            <li>Click <strong>Browse...</strong> → select the downloaded <code>MatSci_Word_Sources.xml</code> file → copy items into your Current List and use Word's native <strong>Insert Citation</strong> &amp; <strong>Bibliography</strong> buttons!</li>
+          </ol>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('rm-word-modal')">Close</button>
+          <button type="button" class="btn btn-primary" onclick="rmExportWordXml(document.getElementById('rm-word-scope')?.value || 'active')">📘 Download Word Sources.xml</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: Universal Exports for Mendeley Cite / Zotero / EndNote / LaTeX -->
+      <div id="rm-word-pane-export" style="display:none;">
+        <div style="font-size:12.5px; color:#475569; margin-bottom:10px;">
+          Export your selected references, active Group, or entire library for <strong>Mendeley Cite (Word Add-in)</strong>, <strong>Zotero</strong>, <strong>EndNote</strong>, or <strong>Overleaf / LaTeX</strong>:
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadBibtex(document.getElementById('rm-word-scope')?.value || 'active')">
+            📄 Download BibTeX (.bib)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">LaTeX / Overleaf / Mendeley</span>
+          </button>
+          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadRis(document.getElementById('rm-word-scope')?.value || 'active')">
+            📚 Download RIS (.ris)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">Mendeley Cite / EndNote / Zotero</span>
+          </button>
+          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadCslJson(document.getElementById('rm-word-scope')?.value || 'active')">
+            🧾 Download CSL-JSON (.json)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">Pandoc / Zotero / Web Tools</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: MENDELEY ACCOUNT CONNECT & LIBRARY SYNC                       -->
+  <!-- ==================================================================== -->
+  <div id="rm-mendeley-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:660px;">
+      <div class="card-header">
+        <div class="card-title">🔄 Connect &amp; Sync with Mendeley Reference Manager</div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('rm-mendeley-modal')">✕ Close</button>
+      </div>
+      <div class="rm-modal-tabs">
+        <button type="button" class="rm-modal-tab active" data-rm-mend-tab="export_sync" onclick="rmSwitchMendeleyTab('export_sync')">⚡ 1-Click Mendeley Library Sync (Recommended)</button>
+        <button type="button" class="rm-modal-tab" data-rm-mend-tab="oauth" onclick="rmSwitchMendeleyTab('oauth')">🔐 Mendeley Account OAuth / API</button>
+      </div>
+
+      <!-- Tab 1: Zero-Config Instant Mendeley Sync via .bib/.ris/.xml -->
+      <div id="rm-mend-pane-export_sync">
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 12px; font-size:12.2px; color:#166534; margin-bottom:10px; line-height:1.55;">
+          <strong>Fastest Way (No Elsevier API Key Required):</strong> In <strong>Mendeley Reference Manager</strong>, press <code>Ctrl+A</code> → <strong>Export</strong> → choose <strong>BibTeX (.bib)</strong> or <strong>RIS (.ris)</strong>, then drop the file below. All references, DOIs, abstracts, tags, and <strong>Mendeley Groups</strong> are synced automatically with duplicate protection!
+        </div>
+        <div class="rm-dropzone"
+          onclick="document.getElementById('rm-mend-file-input').click()"
+          ondragover="event.preventDefault(); this.classList.add('dragover')"
+          ondragleave="this.classList.remove('dragover')"
+          ondrop="rmHandleFileDrop(event, true)">
+          <div style="font-size:26px; margin-bottom:6px;">🔄</div>
+          <div style="font-weight:800; color:#0f172a; font-size:13.5px;">Drop Your Mendeley Export File (.bib / .ris / .xml) Here</div>
+          <div style="font-size:12px; color:#64748b; margin-top:4px;">Automatically merges new papers &amp; preserves <code>mendeley-groups</code> into your sidebar Groups!</div>
+          <input type="file" id="rm-mend-file-input" multiple accept=".bib,.ris,.xml,.enw,.json" style="display:none;" onchange="rmHandleFileInputChange(event, true)" />
+        </div>
+      </div>
+
+      <!-- Tab 2: Live Mendeley Account OAuth 2.0 / Personal Access Token -->
+      <div id="rm-mend-pane-oauth" style="display:none;">
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; font-size:12px; color:#334155; margin-bottom:10px; line-height:1.55;">
+          Sign in directly with your <strong>Elsevier / Mendeley Account</strong> using a registered OAuth 2.0 App from <a href="https://dev.mendeley.com/myapps.html" target="_blank" style="color:#1d4ed8; font-weight:700;">dev.mendeley.com</a> (Redirect URI: <code id="rm-mend-redirect-uri" style="user-select:all;"></code>), or paste a valid Mendeley Bearer Access Token to pull your live cloud library &amp; folders.
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Mendeley OAuth Client ID</label>
+            <input type="text" id="rm-mend-client-id" placeholder="e.g. 12345 (from dev.mendeley.com)" />
+          </div>
+          <div class="form-group" style="display:flex; flex-direction:column; justify-content:flex-end;">
+            <label style="visibility:hidden;">Action</label>
+            <button type="button" class="btn btn-primary" style="width:100%; height:38px; justify-content:center;" onclick="rmStartMendeleyOAuthLogin()">🔐 Sign In with Mendeley</button>
+          </div>
+          <div class="form-group full">
+            <label>Mendeley Access Token (Auto-filled after OAuth Sign-In, or paste manually)</label>
+            <input type="password" id="rm-mend-token" placeholder="Paste Mendeley OAuth2 Access Token..." />
+          </div>
+        </div>
+        <div id="rm-mend-sync-status" style="font-size:12px; color:#475569; margin-top:8px; min-height:20px;"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="rmDisconnectMendeley()">🔌 Disconnect</button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-outline" onclick="closeModal('rm-mendeley-modal')">Close</button>
+            <button type="button" id="rm-mend-sync-btn" class="btn btn-teal" style="font-weight:700;" onclick="rmSyncFromMendeleyApi()">🔄 Pull Mendeley Cloud Library</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -8990,8 +9424,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=192_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=192_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=193_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=193_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9000,7 +9434,8 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=192_v116_vesta_viewer" onerror="this.src='/static/app.js?v=192_v116_vesta_viewer'"></script>
+  <script src="app.js?v=193_v116_vesta_viewer" onerror="this.src='/static/app.js?v=193_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=193_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=193_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">

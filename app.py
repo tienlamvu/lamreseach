@@ -5010,6 +5010,11 @@ def serve_js():
     return FileResponse(str(FRONTEND_DIR / "app.js"))
 
 
+@app.get("/ref_manager.js")
+def serve_ref_manager_js():
+    return FileResponse(str(FRONTEND_DIR / "ref_manager.js"))
+
+
 @app.get("/cif_engine.js")
 def serve_cif_engine_js():
     return FileResponse(str(FRONTEND_DIR / "cif_engine.js"))

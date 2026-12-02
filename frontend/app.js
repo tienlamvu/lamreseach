@@ -2270,6 +2270,8 @@ async function pullCloudDatabaseInstant(silent = true) {
 
     if (!isStrictAdminNow || (!isNaN(cloudExportedMs) && cloudExportedMs >= localMasterUpdatedMs)) {
       if (Array.isArray(cloudDb.papers)) STATE.masterData.papers = cloudDb.papers.filter(p => !isPaperTombstoned(p.id, p.doi));
+      if (Array.isArray(cloudDb.ref_collections)) STATE.masterData.ref_collections = cloudDb.ref_collections;
+      if (Array.isArray(cloudDb.ref_groups)) STATE.masterData.ref_groups = cloudDb.ref_groups;
       if (Array.isArray(cloudDb.structures)) STATE.masterData.structures = cloudDb.structures.filter(s => !isStructureTombstoned(s.id, s.structural_id));
       if (Array.isArray(cloudDb.schedule)) STATE.masterData.schedule = cloudDb.schedule.filter(ev => !isScheduleTombstoned(ev.id));
       if (Array.isArray(cloudDb.dft_lectures) && cloudDb.dft_lectures.length > 0) {
@@ -2660,6 +2662,12 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) 
       exported_at: new Date().toISOString(),
       profile: masterProfile,
       papers: masterPapers,
+      ref_collections: isStrictAdmin
+        ? ((STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : (STATE.refCollections || []))
+        : ((remoteDb && Array.isArray(remoteDb.ref_collections)) ? remoteDb.ref_collections : []),
+      ref_groups: isStrictAdmin
+        ? ((STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (STATE.refGroups || []))
+        : ((remoteDb && Array.isArray(remoteDb.ref_groups)) ? remoteDb.ref_groups : []),
       structures: masterStructures,
       schedule: masterSchedule,
       event_categories: isStrictAdmin
@@ -9728,6 +9736,7 @@ async function handleQuickDoiAdd() {
 }
 
 async function handleLitDoiFetch() {
+  if (typeof window.rmHandleLitDoiFetch === "function") return window.rmHandleLitDoiFetch();
   if (!requireAdminAuth()) return;
   const input = document.getElementById("lit-doi-input");
   const val = input.value.trim();
@@ -9862,6 +9871,7 @@ function populatePaperFolderFilterDropdown() {
 window.populatePaperFolderFilterDropdown = populatePaperFolderFilterDropdown;
 
 function renderPapersList() {
+  if (typeof window.rmRenderPapersList === "function") return window.rmRenderPapersList();
   const query = _normalizeSubSupForSearch((document.getElementById("paper-search")?.value || "").toLowerCase());
   const statusFilter = document.getElementById("paper-status-filter")?.value || "ALL";
   const audienceFilter = document.getElementById("paper-audience-filter")?.value || "ALL";
@@ -9945,6 +9955,7 @@ function renderPapersList() {
 }
 
 function updatePaperBatchBar(filtered = null) {
+  if (typeof window.rmUpdatePaperBatchBar === "function") return window.rmUpdatePaperBatchBar(filtered);
   if (!STATE.selectedPaperIds) STATE.selectedPaperIds = new Set();
   const countTextEl = document.getElementById("paper-batch-count-text");
   const customControls = document.getElementById("paper-batch-custom-controls");
@@ -10060,6 +10071,7 @@ async function applyBatchPapersField(fieldType) {
 }
 
 function copySelectedPapersBibtex() {
+  if (typeof window.rmCopySelectedPapersBibtex === "function") return window.rmCopySelectedPapersBibtex();
   if (!STATE.selectedPaperIds || STATE.selectedPaperIds.size === 0) {
     showToast("No papers selected.", "warn");
     return;
@@ -10084,6 +10096,7 @@ function copySelectedPapersBibtex() {
 }
 
 function toggleSelectPaper(id, isChecked) {
+  if (typeof window.rmToggleSelectPaper === "function") return window.rmToggleSelectPaper(id, isChecked);
   if (!STATE.selectedPaperIds) STATE.selectedPaperIds = new Set();
   const numId = Number(id);
   if (isChecked) {
@@ -10105,6 +10118,7 @@ function toggleSelectPaper(id, isChecked) {
 }
 
 function toggleSelectAllPapers(isChecked) {
+  if (typeof window.rmToggleSelectAllPapers === "function") return window.rmToggleSelectAllPapers(isChecked);
   if (!STATE.selectedPaperIds) STATE.selectedPaperIds = new Set();
   const query = _normalizeSubSupForSearch((document.getElementById("paper-search")?.value || "").toLowerCase());
   const statusFilter = document.getElementById("paper-status-filter")?.value || "ALL";
@@ -10139,6 +10153,7 @@ function clearSelectedPapers() {
 }
 
 async function deleteSelectedPapers() {
+  if (typeof window.rmDeleteSelectedPapers === "function") return window.rmDeleteSelectedPapers();
   if (!requireAdminAuth()) return;
   if (!STATE.selectedPaperIds || STATE.selectedPaperIds.size === 0) {
     showToast("No papers selected to delete.", "warn");
@@ -10177,6 +10192,7 @@ async function deleteSelectedPapers() {
 }
 
 function openPaperModal(paperId = null) {
+  if (typeof window.rmOpenPaperModal === "function") return window.rmOpenPaperModal(paperId);
   if (!requireAdminAuth()) return;
   const modal = document.getElementById("paper-modal");
   if (paperId) {
@@ -10222,6 +10238,7 @@ function openPaperModal(paperId = null) {
 }
 
 async function savePaperFromModal() {
+  if (typeof window.rmSavePaperFromModal === "function") return window.rmSavePaperFromModal();
   if (!requireAdminAuth()) return;
   const id = document.getElementById("pm-id").value;
   const existing = id ? STATE.papers.find(x => x.id === Number(id)) : {};
@@ -10320,6 +10337,7 @@ async function savePaperFromModal() {
 }
 
 async function deletePaperItem(id) {
+  if (typeof window.rmDeletePaperItem === "function") return window.rmDeletePaperItem(id);
   if (!requireAdminAuth()) return;
   const p = STATE.papers.find(x => x.id === id);
   if (p && p._sharedFromAdmin && !(STATE.auth && STATE.auth.isAdmin)) {
@@ -17514,6 +17532,8 @@ function saveStaticDb(options = {}) {
     const prevDft2 = (STATE.masterData && STATE.masterData.dft_lectures) || STATE.dftLectures || window._SEED_DFT_LECTURES || [];
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
+      ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
+      ref_groups: Array.isArray(STATE.refGroups) ? STATE.refGroups : ((STATE.masterData && STATE.masterData.ref_groups) || []),
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
       profile: STATE.profile || {},
@@ -17581,6 +17601,8 @@ function saveStaticDb(options = {}) {
   } else if (!STATE.masterData) {
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
+      ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
+      ref_groups: Array.isArray(STATE.refGroups) ? STATE.refGroups : ((STATE.masterData && STATE.masterData.ref_groups) || []),
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
       profile: STATE.profile || {}
