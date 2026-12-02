@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=202_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=202_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=203_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=203_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9491,18 +9491,18 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=202_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=202_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=203_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=203_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/topo_rashba.js?v=180_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
-  <script src="dft_theory.js?v=180_v116_vesta_viewer"
-    onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=202_v116_vesta_viewer" onerror="this.src='/static/app.js?v=202_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=202_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=202_v116_vesta_viewer'"></script>
+  <script src="dft_theory.js?v=203_v116_vesta_viewer"
+    onerror="this.src='/static/dft_theory.js?v=203_v116_vesta_viewer'"></script>
+  <script src="app.js?v=203_v116_vesta_viewer" onerror="this.src='/static/app.js?v=203_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=203_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=203_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
@@ -9597,7 +9597,7 @@
   <!-- ================================================================ -->
   <!-- ADMIN NEWS MAGAZINE & ARTICLE WYSIWYG COMPOSER MODAL (v181)      -->
   <!-- ================================================================ -->
-  <div id="news-editor-modal" class="modal-backdrop" onclick="if(event.target===this) confirmCloseNewsEditor()">
+  <div id="news-editor-modal" class="modal-backdrop">
     <div class="modal-box news-editor-modal-box">
       <div class="card-header" style="margin-bottom:12px; border-bottom:1px solid #ebd8c1; padding-bottom:10px;">
         <div>
@@ -10052,7 +10052,6 @@
         <div id="news-editor-word-stats" style="font-size:12px; color:#786354; font-weight:600;">0 words · ~1 min read
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline" onclick="confirmCloseNewsEditor()">Cancel</button>
           <button type="button" class="btn btn-outline" onclick="previewCurrentEditorArticle()">👁️ Preview
             Layout</button>
           <button type="button" class="btn btn-outline" onclick="saveNewsArticleFromEditor('Draft')">💾 Save
@@ -10117,10 +10116,13 @@
   </div>
 
   <!-- Table Inserter Subdialog -->
-  <div id="news-table-dialog" class="news-subdialog-overlay" style="display:none;"
-    onclick="if(event.target===this) closeSubdialog('news-table-dialog')">
+  <div id="news-table-dialog" class="news-subdialog-overlay" style="display:none;">
     <div class="news-subdialog-card">
-      <h4 style="margin:0 0 12px 0; color:#2b1f17; font-size:16px;">📊 Insert Academic Booktabs Table</h4>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h4 style="margin:0; color:#2b1f17; font-size:16px;">📊 Insert Academic Booktabs Table</h4>
+        <button type="button" class="news-subdialog-close" onclick="closeSubdialog('news-table-dialog')"
+          style="background:none; border:none; font-size:20px; cursor:pointer; color:#78350f;" aria-label="Close">&times;</button>
+      </div>
       <div class="form-group" style="margin-bottom:10px;">
         <label class="form-label">Table Caption</label>
         <input type="text" id="news-table-caption-input" class="form-input"
@@ -10145,10 +10147,13 @@
   </div>
 
   <!-- Figure / Image Inserter Subdialog -->
-  <div id="news-image-dialog" class="news-subdialog-overlay" style="display:none;"
-    onclick="if(event.target===this) closeSubdialog('news-image-dialog')">
+  <div id="news-image-dialog" class="news-subdialog-overlay" style="display:none;">
     <div class="news-subdialog-card">
-      <h4 style="margin:0 0 12px 0; color:#2b1f17; font-size:16px;">🖼️ Insert Scientific Figure &amp; Caption</h4>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h4 style="margin:0; color:#2b1f17; font-size:16px;">🖼️ Insert Scientific Figure &amp; Caption</h4>
+        <button type="button" class="news-subdialog-close" onclick="closeSubdialog('news-image-dialog')"
+          style="background:none; border:none; font-size:20px; cursor:pointer; color:#78350f;" aria-label="Close">&times;</button>
+      </div>
       <div class="form-group" style="margin-bottom:10px;">
         <label class="form-label">Image URL or Local Upload</label>
         <div style="display:flex; gap:8px;">
@@ -10174,8 +10179,7 @@
   </div>
 
   <!-- Math Formula Inserter Subdialog -->
-  <div id="news-formula-dialog" class="news-subdialog-overlay" style="display:none;"
-    onclick="if(event.target===this) closeSubdialog('news-formula-dialog')">
+  <div id="news-formula-dialog" class="news-subdialog-overlay" style="display:none;">
     <div class="news-subdialog-card" style="max-width:580px; width:92%;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h4 style="margin:0; color:#2b1f17; font-size:16px; font-weight:700;">∑ Insert Scientific Equation &amp; Math
@@ -10319,8 +10323,7 @@
   <!-- ====================================================================== -->
   <!-- ADMIN MODAL: DFT THEORY LECTURE CMS (DUAL VISUAL + SPLIT + CODE STUDIO)-->
   <!-- ====================================================================== -->
-  <div id="dft-lecture-editor-modal" class="dft-ed-overlay" style="display:none;"
-    onclick="if(event.target===this) closeDftLectureEditorModal()">
+  <div id="dft-lecture-editor-modal" class="dft-ed-overlay" style="display:none;">
     <div class="dft-ed-card dft-ed-card-wide" role="dialog" aria-modal="true" aria-labelledby="dft-ed-modal-title">
       <div class="dft-ed-header">
         <div>
@@ -10534,7 +10537,6 @@
         <span class="dft-ed-foot-note">Changes save locally and automatically sync to GitHub Cloud
           <code>data.json</code> for all visitors.</span>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="closeDftLectureEditorModal()">Cancel</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="saveDftLectureFromModal()">&#128190; Save
             Lecture</button>
         </div>
@@ -10545,8 +10547,7 @@
   <!-- ====================================================================== -->
   <!-- SUB-DIALOG: MATHTYPE / WORD / LATEX VISUAL EQUATION BUILDER            -->
   <!-- ====================================================================== -->
-  <div id="dft-eq-builder-modal" class="dft-ed-overlay dft-eqb-overlay" style="display:none;"
-    onclick="if(event.target===this) closeDftEquationBuilder()">
+  <div id="dft-eq-builder-modal" class="dft-ed-overlay dft-eqb-overlay" style="display:none;">
     <div class="dft-ed-card dft-eqb-card" role="dialog" aria-modal="true" aria-labelledby="dft-eqb-title">
       <div class="dft-ed-header">
         <div>

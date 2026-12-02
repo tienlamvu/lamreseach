@@ -1847,13 +1847,14 @@
   function openDftTheoryLecture(lecId) {
     const lectures = getDftTheoryLectures();
     const fallbackId = lectures[0] ? lectures[0].id : "lec1";
-    _activeLectureId = lecId || fallbackId;
+    const chosenId = lecId || fallbackId;
+    _activeLectureId = chosenId;
     if (typeof switchTabByName === "function") {
       switchTabByName("dft-theory");
     } else if (typeof switchTab === "function") {
       switchTab("dft-theory");
     }
-    renderDftTheoryTab(_activeLectureId, true);
+    renderDftTheoryTab(chosenId, true);
   }
   window.openDftTheoryLecture = openDftTheoryLecture;
 
@@ -1884,23 +1885,26 @@
     const found = lectures.find(l => l.id === lecId) || lectures[0];
     if (!found) return;
     _activeLectureId = found.id;
-    try { localStorage.setItem(ACTIVE_KEY, found.id); } catch (_) {}
 
+    const idxNow = lectures.findIndex(l => l.id === found.id);
     document.querySelectorAll(".dft-lec-tab").forEach(btn => {
       const isAct = btn.dataset.lec === found.id;
       btn.classList.toggle("active", isAct);
       if (isAct) {
         const rail = document.getElementById("dft-lec-rail");
         if (rail && rail.scrollWidth > rail.clientWidth + 4) {
-          const leftTarget = btn.offsetLeft - (rail.clientWidth - btn.offsetWidth) / 2;
-          rail.scrollLeft = Math.max(0, leftTarget);
+          if (idxNow <= 0) {
+            rail.scrollLeft = 0;
+          } else {
+            const leftTarget = btn.offsetLeft - (rail.clientWidth - btn.offsetWidth) / 2;
+            rail.scrollLeft = Math.max(0, leftTarget);
+          }
         }
       }
     });
     document.querySelectorAll(".dft-syl-item").forEach(item => {
       item.classList.toggle("active", item.dataset.lec === found.id);
     });
-    const idxNow = lectures.findIndex(l => l.id === found.id);
     const stepCnt = document.getElementById("dft-lec-stepper-count");
     if (stepCnt) stepCnt.textContent = `${found.num} / ${lectures.length}`;
     const prevBtn = document.getElementById("dft-lec-step-prev");
@@ -2205,15 +2209,16 @@
       statusEl.textContent = "";
       statusEl.style.display = "none";
     }
-    let target = lecIdOverride || _activeLectureId;
-    if (!lecIdOverride) {
-      try {
-        const saved = localStorage.getItem(ACTIVE_KEY);
-        if (saved && lectures.some(l => l.id === saved)) target = saved;
-      } catch (_) {}
-    }
-    if (!lectures.some(l => l.id === target) && lectures[0]) {
-      target = lectures[0].id;
+    const firstId = lectures[0] ? lectures[0].id : "lec1";
+    let target;
+    if (lecIdOverride) {
+      target = lectures.some(l => l.id === lecIdOverride) ? lecIdOverride : firstId;
+    } else if (forceRebuild) {
+      // Background data refresh while user is already reading: preserve active lecture if valid
+      target = lectures.some(l => l.id === _activeLectureId) ? _activeLectureId : firstId;
+    } else {
+      // Entering DFT Theory home page: always default to Lecture 1!
+      target = firstId;
     }
     switchDftLecture(target, false);
     if (searchInput && searchInput.value.trim()) {
@@ -3173,6 +3178,7 @@
   window.resetDftLecturesToDefault = resetDftLecturesToDefault;
 
   function initDftTheoryModule() {
+    try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
     initDashboardDftCard();
     // Auto-open specific lecture if direct URL (?lecture=lec6) was visited
     setTimeout(() => {
