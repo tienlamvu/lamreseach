@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T15:16:57.166Z",
+  "exported_at": "2026-12-02T15:17:12.080Z",
   "profile": {
     "publications": [
       {
@@ -366,7 +366,7 @@
       "groups": [],
       "status": "To Read",
       "notes": "",
-      "favorite": true,
+      "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796223605496,
@@ -566,7 +566,7 @@
       "groups": [],
       "status": "To Read",
       "notes": "",
-      "favorite": true,
+      "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796223605502,
@@ -3027,7 +3027,7 @@
       ],
       "status": "To Read",
       "notes": "",
-      "favorite": true,
+      "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796223605576,
