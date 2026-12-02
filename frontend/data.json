@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T05:54:55.336Z",
+  "exported_at": "2026-12-02T05:55:04.720Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -723,9 +723,7 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [
-        "Ha"
-      ],
+      "groups": [],
       "status": "To Read",
       "notes": "",
       "favorite": true,
@@ -738,7 +736,8 @@
       "allowed_groups": [],
       "mendeley_id": "9acb2d9d-d47a-32ef-a342-90a6c7eb5e8f",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796190892919
+      "mendeley_synced_at": 1796190892919,
+      "last_read_at": 1796190897595
     },
     {
       "id": 1796177195431,
