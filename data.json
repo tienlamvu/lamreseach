@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:52:23.695Z",
+  "exported_at": "2026-12-02T01:52:28.894Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -468,7 +468,7 @@
       "volume": "18",
       "pages": "8511-8516",
       "abstract": "",
-      "citation_count": 39,
+      "citation_count": 40,
       "material_system": "Perovskite / 2D Material",
       "synthesis_method": "First-principles DFT",
       "characterization_tags": "DFT, VASP, XRD",
@@ -484,7 +484,8 @@
       "last_read_at": 1796176341553,
       "favorite": true,
       "trashed_at": 1796176053331,
-      "is_my_pub": true
+      "is_my_pub": false,
+      "issue": "11"
     },
     {
       "id": 1794980221631,
