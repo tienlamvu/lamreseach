@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:44:15.960Z",
+  "exported_at": "2026-12-02T01:44:34.363Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -477,7 +477,9 @@
       "in_weekly_report": 1,
       "visibility": "Public",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794980221631,
@@ -498,7 +500,9 @@
       "in_weekly_report": 1,
       "visibility": "Public",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794966757448,
@@ -519,7 +523,9 @@
       "in_weekly_report": 1,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794966735670,
@@ -540,7 +546,9 @@
       "in_weekly_report": 1,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794966617977,
@@ -561,7 +569,9 @@
       "in_weekly_report": 1,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794966590683,
@@ -582,7 +592,9 @@
       "in_weekly_report": 1,
       "visibility": "Public",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794791207173,
@@ -603,7 +615,9 @@
       "in_weekly_report": 0,
       "visibility": "Public",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572247854,
@@ -628,7 +642,9 @@
       ],
       "allowed_groups": [
         "grp_dft_team_gun1"
-      ]
+      ],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572106086,
@@ -649,7 +665,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572091315,
@@ -670,7 +688,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572081666,
@@ -691,7 +711,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572073248,
@@ -712,7 +734,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572062022,
@@ -733,7 +757,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 1794572009312,
@@ -754,7 +780,9 @@
       "in_weekly_report": 0,
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 16,
@@ -781,7 +809,9 @@
       "created_at": "2026-11-11 12:10:56",
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 15,
@@ -808,7 +838,9 @@
       "created_at": "2026-11-11 05:42:55",
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 14,
@@ -835,7 +867,9 @@
       "created_at": "2026-11-11 02:08:26",
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 13,
@@ -862,7 +896,9 @@
       "created_at": "2026-11-10 12:32:34",
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     },
     {
       "id": 4,
@@ -889,7 +925,9 @@
       "created_at": "2026-11-10 12:09:04",
       "visibility": "Private",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "collections": [],
+      "groups": []
     }
   ],
   "ref_collections": [],
@@ -5926,8 +5964,8 @@
       "passwordHash": "26f6141aafea1c9f3ede369a3918e9e82bc3cd7f1fe3d118b99ea8e23ede2150",
       "registeredAt": "2026-11-27 19:40:59",
       "lastLoginAt": "2026-11-27 19:40:59",
-      "lastUpdatedAt": "2026-12-01 15:30:26",
-      "updatedAtMs": 1796106626170,
+      "lastUpdatedAt": "2026-12-02 10:44:31",
+      "updatedAtMs": 1796175871126,
       "workspace": {
         "schedule": [
           {
@@ -5970,7 +6008,9 @@
             "allowed_groups": [],
             "project_folder": "User: Vu Tien Lam",
             "owner_email": "tlamvux@gmail.com",
-            "owner_name": "Vu Tien Lam"
+            "owner_name": "Vu Tien Lam",
+            "collections": [],
+            "groups": []
           },
           {
             "id": 1794980221631,
@@ -5994,7 +6034,9 @@
             "allowed_groups": [],
             "project_folder": "User: Vu Tien Lam",
             "owner_email": "tlamvux@gmail.com",
-            "owner_name": "Vu Tien Lam"
+            "owner_name": "Vu Tien Lam",
+            "collections": [],
+            "groups": []
           }
         ],
         "structures": [
