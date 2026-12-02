@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=208_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=208_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=209_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=209_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5315,7 +5315,7 @@
                       title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
                   </div>
                 </div>
-                <!-- Interactive Atomic Structure Trajectory Player & Video / GIF Exporter (v208) -->
+                <!-- Interactive Atomic Structure Trajectory Player & Video / GIF Exporter (v209 Single-Row) -->
                 <div id="pd-frame-scrub-bar" class="pd-anim-bar" style="display:none;">
                   <div class="pd-anim-grp">
                     <button type="button" id="pd-play-btn" class="pd-play-btn" onclick="togglePostDataPlay()"
@@ -5323,17 +5323,16 @@
                     <button type="button" class="pd-anim-step-btn" onclick="stepPostDataFrame(-1)" title="Previous Frame">⏮</button>
                     <button type="button" class="pd-anim-step-btn" onclick="stepPostDataFrame(1)" title="Next Frame">⏭</button>
                   </div>
-                  <select id="pd-frame-select" class="pd-anim-select" style="max-width:210px;"
+                  <select id="pd-frame-select" class="pd-anim-select pd-anim-case-select"
                     onchange="stopPostDataPlayback(); setPostDataActiveFrame(this.value)"
                     title="Jump to a specific structure frame"></select>
-                  <input type="range" id="pd-frame-slider" min="0" max="0" step="1" value="0"
-                    style="flex:1; min-width:85px; accent-color:var(--primary);"
+                  <input type="range" id="pd-frame-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
                     oninput="stopPostDataPlayback(); setPostDataActiveFrame(this.value)" />
-                  <span id="pd-frame-delta-badge" class="pd-fmt-pill" style="white-space:nowrap;">D<sub>tot</sub>: —</span>
+                  <span id="pd-frame-delta-badge" class="pd-fmt-pill pd-anim-metric-pill">D<sub>tot</sub>: —</span>
                   <div class="pd-anim-grp">
                     <select id="pd-motion-scale" class="pd-anim-select" onchange="onPostDataAnimOptionChange()"
                       title="Exaggerate atomic displacements relative to Reference so subtle Å shifts are clearly visible">
-                      <option value="1">Δ×1 (Real)</option>
+                      <option value="1">Δ×1</option>
                       <option value="5">Δ×5</option>
                       <option value="15" selected>Δ×15</option>
                       <option value="30">Δ×30</option>
@@ -6214,7 +6213,7 @@
                     onclick="setSpinValleyView('polarization')">🧲 Polarization (%) &amp; BZ Map</button>
                 </div>
 
-                <!-- Interactive Band Structure & Evolution Sweep Player + Video / GIF Exporter (v208) -->
+                <!-- Interactive Band Structure & Evolution Sweep Player + Video / GIF Exporter (v209 Single-Row) -->
                 <div id="sv-case-scrub-bar" class="pd-anim-bar" style="display:none;">
                   <div class="pd-anim-grp">
                     <button type="button" id="sv-play-btn" class="pd-play-btn" onclick="toggleSpinValleyPlay()"
@@ -6222,12 +6221,11 @@
                     <button type="button" class="pd-anim-step-btn" onclick="stepSpinValleyCase(-1)" title="Previous Case">⏮</button>
                     <button type="button" class="pd-anim-step-btn" onclick="stepSpinValleyCase(1)" title="Next Case">⏭</button>
                   </div>
-                  <select id="sv-case-select" class="pd-anim-select" style="max-width:215px;"
+                  <select id="sv-case-select" class="pd-anim-select pd-anim-case-select"
                     onchange="stopSpinValleyPlayback(); setSpinValleyActiveCase(this.value)"></select>
-                  <input type="range" id="sv-case-slider" min="0" max="0" step="1" value="0"
-                    style="flex:1; min-width:85px; accent-color:var(--primary);"
+                  <input type="range" id="sv-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
                     oninput="stopSpinValleyPlayback(); setSpinValleyActiveCase(this.value)" />
-                  <span id="sv-active-ef-badge" class="pd-fmt-pill" style="white-space:nowrap;">E<sub>F</sub>: —</span>
+                  <span id="sv-active-ef-badge" class="pd-fmt-pill pd-anim-metric-pill">E<sub>F</sub>: —</span>
                   <div class="pd-anim-grp">
                     <select id="sv-anim-speed" class="pd-anim-select" onchange="onSpinValleyAnimOptionChange()"
                       title="Animation playback speed">
@@ -10068,12 +10066,12 @@
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
   <script src="matsci_tools.js?v=206_v116_vesta_viewer"
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=208_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=208_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=209_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=209_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=208_v116_vesta_viewer"
     onerror="this.src='/static/topo_rashba.js?v=208_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=208_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=208_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=209_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=209_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"

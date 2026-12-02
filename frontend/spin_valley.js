@@ -4320,8 +4320,11 @@
     }
     if (efBadge) {
       efBadge.innerHTML = c.hasExplicitEf
-        ? `E<sub>F</sub>: ${_fmtMinus(c.efNativeEv.toFixed(3))} eV (${_esc(c.efSource)})`
+        ? `E<sub>F</sub>: ${_fmtMinus(c.efNativeEv.toFixed(3))} eV`
         : `E<sub>F</sub>: ${_fmtMinus(SV_STATE.commonEfY.toFixed(2))} eV`;
+      efBadge.title = c.hasExplicitEf
+        ? `CASTEP Fermi Level (${c.efSource || ".bands"}): ${c.efNativeEv.toFixed(4)} eV`
+        : `Common Fermi Level: ${SV_STATE.commonEfY.toFixed(3)} eV`;
     }
   }
 

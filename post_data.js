@@ -3542,7 +3542,8 @@ function syncPostDataPlayerUI(res) {
     const r = rows[curIdx];
     const dt = r && isFinite(r.deltaThicknessA) ? r.deltaThicknessA : 0;
     const sign = dt >= 0 ? "+" : "−";
-    badge.innerHTML = `D<sub>tot</sub>: ${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å (${sign}${Math.abs(dt).toFixed(3)})`;
+    badge.innerHTML = `D<sub>tot</sub>: ${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å`;
+    badge.title = `Total slab thickness: ${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(4) : "—"} Å (${sign}${Math.abs(dt).toFixed(4)} Å vs Ref)`;
   }
   const ampSel = document.getElementById("pd-motion-scale");
   if (ampSel) ampSel.value = String(POST_DATA_STATE.motionScale || 15);
@@ -3649,7 +3650,8 @@ function togglePostDataPlay() {
       const r = curRes.rows[nearest];
       if (badge && r) {
         const dtV = isFinite(r.deltaThicknessA) ? r.deltaThicknessA : 0;
-        badge.innerHTML = `D<sub>tot</sub>: ${isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å (${dtV >= 0 ? "+" : "−"}${Math.abs(dtV).toFixed(3)})`;
+        badge.innerHTML = `D<sub>tot</sub>: ${isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(3) : "—"} Å`;
+        badge.title = `Total slab thickness: ${isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(4) : "—"} Å (${dtV >= 0 ? "+" : "−"}${Math.abs(dtV).toFixed(4)} Å vs Ref)`;
       }
       _pdHighlightActiveTableRow();
     }
