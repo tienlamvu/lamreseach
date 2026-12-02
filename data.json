@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T14:55:52.381Z",
+  "exported_at": "2026-12-02T14:56:01.475Z",
   "profile": {
     "publications": [
       {
@@ -343,7 +343,10 @@
   },
   "papers": [],
   "ref_collections": [],
-  "ref_groups": [],
+  "ref_groups": [
+    "MoSSe 2026 paper",
+    "Supllementary"
+  ],
   "mendeley_dismissed": [],
   "mendeley_cloud_vault": {
     "v": 2,
