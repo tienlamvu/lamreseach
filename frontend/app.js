@@ -3765,7 +3765,8 @@ function applyActiveWorkspaceData() {
       return !ownSchedule.some(oev => Number(oev.id) === Number(mev.id) || (oev._syncedEventId && Number(oev._syncedEventId) === Number(mev.id)));
     }).map(mev => ({ ...mev, _sharedFromAdmin: true }));
 
-    STATE.papers = [...sharedMasterPapers, ...ownPapers];
+    // References are strictly private per user account — each Personal User has their own isolated Reference Library & Mendeley sync!
+    STATE.papers = [...ownPapers];
     STATE.refCollections = Array.isArray(u.workspace.ref_collections) ? [...u.workspace.ref_collections] : [];
     STATE.refGroups = Array.isArray(u.workspace.ref_groups) ? [...u.workspace.ref_groups] : [];
     STATE.mendeleyDismissed = Array.isArray(u.workspace.mendeley_dismissed) ? [...u.workspace.mendeley_dismissed] : [];
@@ -3813,6 +3814,7 @@ function applyActiveWorkspaceData() {
         });
       });
 
+      // Admin's default References view contains Admin's own library (user private folders are accessible only via Admin User Folder filter)
       STATE.papers = [...rawPapers, ...userPapersAll];
       STATE.refCollections = Array.isArray(STATE.masterData.ref_collections) ? [...STATE.masterData.ref_collections] : [];
       STATE.refGroups = Array.isArray(STATE.masterData.ref_groups) ? [...STATE.masterData.ref_groups] : [];
@@ -6138,7 +6140,7 @@ function signOutAdmin() {
 
 function refreshAllWorkspaceViews() {
   if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
-  const activePapers = (STATE.papers || []).filter(p => !p.in_trash);
+  const activePapers = (STATE.papers || []).filter(p => !p.in_trash && !p._fromUserEmail);
   const dashData = {
     stats: {
       total_papers: activePapers.length,

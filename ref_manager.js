@@ -310,6 +310,11 @@
     }
   }
 
+  function _getOwnAccountPapers() {
+    if (!_isLoggedInAny()) return [];
+    return (STATE.papers || []).filter(p => p && !p._fromUserEmail && !p._sharedFromAdmin);
+  }
+
   // --------------------------------------------------------------------------
   // Collections & Groups Registry Management (Scoped Per Account)
   // --------------------------------------------------------------------------
@@ -344,7 +349,7 @@
       if (grpLs) addFrom(JSON.parse(localStorage.getItem(grpLs) || "[]"), grpSet);
     } catch (e) {}
 
-    (STATE.papers || []).forEach(p => {
+    _getOwnAccountPapers().forEach(p => {
       _ensurePaperArrays(p);
       addFrom(p.collections, colSet);
       addFrom(p.groups, grpSet);
@@ -886,7 +891,7 @@ ${itemsXml}
     }
 
     rmEnsureFolderLists();
-    const allPapers = STATE.papers || [];
+    const allPapers = _getOwnAccountPapers();
     const active = allPapers.filter(p => !p.in_trash);
     const trash = allPapers.filter(p => p.in_trash);
     const dupClusters = rmFindDuplicateGroups(allPapers);
@@ -1137,7 +1142,7 @@ ${itemsXml}
   };
 
   function rmPopulateFilterFacets() {
-    const papers = (STATE.papers || []).filter(p => !p.in_trash);
+    const papers = _getOwnAccountPapers().filter(p => !p.in_trash);
     const authorSet = new Set();
     const journalSet = new Set();
     const tagSet = new Set();
@@ -1262,9 +1267,9 @@ ${itemsXml}
     const filtered = base.filter(p => {
       if (statusFilter !== "ALL" && p.status !== statusFilter) return false;
       if (typeof doesItemMatchAudienceFilter === "function" && !doesItemMatchAudienceFilter(p, audienceFilter)) return false;
-      if (folderFilter === "__ADMIN__") {
-        if (p._fromUserEmail || (typeof isPersonalUserFolderName === "function" && isPersonalUserFolderName(p.project_folder))) return false;
-      } else if (folderFilter !== "ALL") {
+      if (folderFilter === "ALL" || folderFilter === "__ADMIN__") {
+        if (p._fromUserEmail || p._sharedFromAdmin) return false;
+      } else {
         if ((p.project_folder || "") !== folderFilter) return false;
       }
       if (authorFilter !== "ALL") {
@@ -1360,7 +1365,7 @@ ${itemsXml}
 
     // Special View: Duplicates Manager
     if (RM_STATE.view === "duplicates") {
-      const clusters = rmFindDuplicateGroups(STATE.papers || []);
+      const clusters = rmFindDuplicateGroups(_getOwnAccountPapers());
       const totalDupItems = clusters.reduce((s, g) => s + g.length, 0);
       RM_STATE.lastFiltered = clusters.flat();
       if (countEl) countEl.textContent = `${clusters.length} group${clusters.length === 1 ? "" : "s"}`;
@@ -3175,7 +3180,9 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       _clearMendeleyDismissed();
     }
     const dismissedSet = includeDismissed ? new Set() : _getMendeleyDismissedSet();
-    const { cols: defaultCols, grps: defaultGrps, visMeta } = _getDefaultImportMeta();
+    const { cols: defaultCols, grps: defaultGrps, visMeta: baseVisMeta } = _getDefaultImportMeta();
+    // Mendeley-synced references are ALWAYS Private to the signed-in account (never leaked to other users!)
+    const visMeta = { ...baseVisMeta, visibility: "Private", allowed_users: [], allowed_groups: [] };
     const now = Date.now();
 
     let added = 0;
@@ -3208,8 +3215,9 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         clearDeletedPaperTombstone(null, cleanDoi);
       }
 
-      // Find matching existing paper on website (active OR in Trash)
+      // Find matching existing paper belonging strictly to the CURRENT account (active OR in Trash)
       const match = (STATE.papers || []).find(p => {
+        if (!p || p._fromUserEmail || p._sharedFromAdmin) return false;
         if (mendeleyId && p.mendeley_id && String(p.mendeley_id) === String(mendeleyId)) return true;
         if (cleanDoi && p.doi && _normDoi(p.doi) === cleanDoi) return true;
         const k1 = _normTitleKey(p.title);
@@ -3293,10 +3301,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       }
     });
 
-    // Mirror removals made inside the Mendeley app (ONLY affects papers previously synced from Mendeley; NEVER removes manual/DOI website papers!)
+    // Mirror removals made inside the Mendeley app (ONLY affects current account's Mendeley-synced papers!)
     if (mirrorRemovals) {
       (STATE.papers || []).forEach(p => {
-        if (!p || p.in_trash) return;
+        if (!p || p.in_trash || p._fromUserEmail || p._sharedFromAdmin) return;
         const isFromMendeley = p.source_origin === "mendeley" || Boolean(p.mendeley_id);
         if (!isFromMendeley || !_canEditPaper(p)) return;
         const pKeys = _mendeleyIdentityKeys(p);
