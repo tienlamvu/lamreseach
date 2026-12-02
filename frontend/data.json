@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:51:54.146Z",
+  "exported_at": "2026-12-02T01:52:19.011Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -846,7 +846,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "last_read_at": 1796176327857,
+      "is_my_pub": true
     },
     {
       "id": 14,
