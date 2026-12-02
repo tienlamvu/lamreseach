@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T15:12:34.834461Z",
+  "exported_at": "2026-12-02T15:16:42.982Z",
   "profile": {
     "publications": [
       {
@@ -339,7 +339,8 @@
       }
     ],
     "weekly_report_visibility": "Public",
-    "weekly_report_allowed_users": []
+    "weekly_report_allowed_users": [],
+    "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com"
   },
   "papers": [
     {
