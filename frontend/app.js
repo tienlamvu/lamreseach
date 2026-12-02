@@ -2210,6 +2210,11 @@ function ensureUsersRegistryInitialized(remoteRegistry = null, remoteDeleted = n
     localStorage.setItem("matsci_deleted_users_v1", JSON.stringify(Object.keys(deletedMap)));
   } catch (e) {}
 
+  Object.values(merged).forEach(u => {
+    if (typeof sanitizePersonalUserLeakedRefFolders === "function") {
+      sanitizePersonalUserLeakedRefFolders(u);
+    }
+  });
   STATE.usersRegistry = merged;
   ensureUserGroupsInitialized(remoteGroups, remoteDeletedGroups);
   persistUsersRegistryLocal();
@@ -3695,6 +3700,58 @@ function getCurrentPersonalUserRecord() {
   return null;
 }
 
+function sanitizePersonalUserLeakedRefFolders(u) {
+  if (!u || !u.workspace || u.workspace._folderSanitizedV202) return false;
+  const ws = u.workspace;
+  const ownPapers = Array.isArray(ws.papers) ? ws.papers : [];
+  const usedGrps = new Set();
+  const usedCols = new Set();
+  ownPapers.forEach(p => {
+    if (!p || p._sharedFromAdmin) return;
+    if (Array.isArray(p.groups)) p.groups.forEach(g => { if (g) usedGrps.add(String(g).trim()); });
+    if (Array.isArray(p.collections)) p.collections.forEach(c => { if (c) usedCols.add(String(c).trim()); });
+  });
+
+  const knownAdminGrps = new Set(["MoSSe Stoner paper", "Supllementary", "MoSSe 2026 paper"]);
+  const knownAdminCols = new Set();
+  if (STATE.masterData) {
+    (STATE.masterData.ref_groups || []).forEach(g => { if (g) knownAdminGrps.add(String(g).trim()); });
+    (STATE.masterData.ref_collections || []).forEach(c => { if (c) knownAdminCols.add(String(c).trim()); });
+  }
+
+  let changed = false;
+  if (Array.isArray(ws.ref_groups)) {
+    const cleanedGrps = ws.ref_groups.filter(g => {
+      const name = String(g || "").trim();
+      if (!name) return false;
+      if (knownAdminGrps.has(name) && !usedGrps.has(name)) return false;
+      return true;
+    });
+    if (cleanedGrps.length !== ws.ref_groups.length) {
+      ws.ref_groups = cleanedGrps;
+      changed = true;
+    }
+  }
+  if (Array.isArray(ws.ref_collections)) {
+    const cleanedCols = ws.ref_collections.filter(c => {
+      const name = String(c || "").trim();
+      if (!name) return false;
+      if (knownAdminCols.has(name) && !usedCols.has(name)) return false;
+      return true;
+    });
+    if (cleanedCols.length !== ws.ref_collections.length) {
+      ws.ref_collections = cleanedCols;
+      changed = true;
+    }
+  }
+  ws._folderSanitizedV202 = true;
+  if (changed) {
+    u.updatedAtMs = Date.now();
+    u.lastUpdatedAt = getGmt9NowStr();
+  }
+  return changed;
+}
+
 function applyActiveWorkspaceData() {
   // Academic CV & Profile ALWAYS belong exclusively to Administrator Vu Tien Lam
   if (STATE.masterData && STATE.masterData.profile && Object.keys(STATE.masterData.profile).length > 0) {
@@ -3766,6 +3823,9 @@ function applyActiveWorkspaceData() {
     }).map(mev => ({ ...mev, _sharedFromAdmin: true }));
 
     // References are strictly private per user account — each Personal User has their own isolated Reference Library & Mendeley sync!
+    if (sanitizePersonalUserLeakedRefFolders(u)) {
+      persistUsersRegistryLocal();
+    }
     STATE.papers = [...ownPapers];
     STATE.refCollections = Array.isArray(u.workspace.ref_collections) ? [...u.workspace.ref_collections] : [];
     STATE.refGroups = Array.isArray(u.workspace.ref_groups) ? [...u.workspace.ref_groups] : [];
@@ -6097,6 +6157,7 @@ function completePersonalUserLogin(userObj, loginMethod = "Account") {
   closeModal("login-modal");
 
   applyActiveWorkspaceData();
+  if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
   saveStaticDb();
   refreshAllWorkspaceViews();
   autofillReportFromDatabase(true);

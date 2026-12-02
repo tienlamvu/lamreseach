@@ -6490,8 +6490,8 @@
         {
           "element": "Mo",
           "label": "Mo1",
-          "x": -0.00001,
-          "y": -0.00002,
+          "x": -1e-05,
+          "y": -2e-05,
           "z": 0.5,
           "occupancy": 1
         },
@@ -8305,7 +8305,7 @@
       "registeredAt": "2026-11-27 19:40:59",
       "lastLoginAt": "2026-12-02 15:23:09",
       "lastUpdatedAt": "2026-12-02 15:23:12",
-      "updatedAtMs": 1796192592529,
+      "updatedAtMs": 1796193099143,
       "workspace": {
         "schedule": [
           {
@@ -9225,11 +9225,9 @@
           "Data Analysis / Manuscript Writing"
         ],
         "ref_collections": [],
-        "ref_groups": [
-          "MoSSe Stoner paper",
-          "Supllementary"
-        ],
-        "mendeley_dismissed": []
+        "ref_groups": [],
+        "mendeley_dismissed": [],
+        "_folderSanitizedV202": true
       },
       "activityLog": [
         {
@@ -9303,7 +9301,7 @@
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-02 15:23:50",
       "lastUpdatedAt": "2026-12-02 15:26:25",
-      "updatedAtMs": 1796192785719,
+      "updatedAtMs": 1796193099143,
       "workspace": {
         "schedule": [
           {
@@ -10749,7 +10747,6 @@
         ],
         "ref_collections": [],
         "ref_groups": [
-          "MoSSe Stoner paper",
           "Supllementary"
         ],
         "mendeley_dismissed": [],
@@ -10760,7 +10757,8 @@
           "Group Meeting / PI Meeting",
           "Electrochemical Testing",
           "Data Analysis / Manuscript Writing"
-        ]
+        ],
+        "_folderSanitizedV202": true
       },
       "activityLog": [
         {

@@ -170,6 +170,45 @@
     }
   }
 
+  function _purgeStaleFolderLocalStorage() {
+    try {
+      localStorage.removeItem(LEGACY_COLLECTIONS);
+      localStorage.removeItem(LEGACY_GROUPS);
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith(LS_COLLECTIONS_PREFIX + "::") || k.startsWith(LS_GROUPS_PREFIX + "::"))) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
+  }
+  _purgeStaleFolderLocalStorage();
+
+  let _rmFoldersOwnerKey = "";
+
+  function _getAuthoritativeWorkspaceFolders(accountKey) {
+    if (!accountKey || typeof STATE === "undefined" || !STATE) {
+      return { cols: [], grps: [] };
+    }
+    if (accountKey === "admin") {
+      const cols = (STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : [];
+      const grps = (STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : [];
+      return { cols: [...cols], grps: [...grps] };
+    }
+    if (accountKey.startsWith("user::")) {
+      const email = accountKey.slice(6);
+      const u = STATE.usersRegistry && STATE.usersRegistry[email];
+      const ws = (u && u.workspace) || {};
+      return {
+        cols: Array.isArray(ws.ref_collections) ? [...ws.ref_collections] : [],
+        grps: Array.isArray(ws.ref_groups) ? [...ws.ref_groups] : []
+      };
+    }
+    return { cols: [], grps: [] };
+  }
+
   function rmOnAuthStateChanged() {
     const curKey = _getCurrentAccountKey();
     if (curKey === _lastRmAccountKey) {
@@ -177,13 +216,24 @@
       return;
     }
     _lastRmAccountKey = curKey;
+    _rmFoldersOwnerKey = "";
     rmCloseInspector();
     if (typeof STATE !== "undefined" && STATE.selectedPaperIds) STATE.selectedPaperIds.clear();
     RM_STATE.view = "all";
     RM_STATE.activeFolderName = "";
+    RM_STATE.search = "";
+    RM_STATE.filterAuthor = "";
+    RM_STATE.filterTag = "";
+    RM_STATE.filterJournal = "";
+    RM_STATE.filterYear = "";
     _loadAccountReadMap();
 
     if (!curKey) {
+      if (typeof STATE !== "undefined" && STATE) {
+        STATE.refCollections = [];
+        STATE.refGroups = [];
+        STATE.mendeleyDismissed = [];
+      }
       // Logged out: close any reference/Mendeley modals & clear sensitive inputs from DOM (per-user storage stays safely preserved!)
       ["rm-mendeley-modal", "rm-import-modal", "rm-word-modal", "paper-modal"].forEach(id => {
         if (typeof closeModal === "function") closeModal(id);
@@ -193,7 +243,13 @@
         if (el) el.value = "";
       });
     } else {
-      // Logged in: auto-migrate legacy keys if Admin & refresh Mendeley connected indicator for this specific account!
+      // Logged in: hydrate strictly from this account's own authoritative workspace (never leaking previous account's folders!)
+      const authFolders = _getAuthoritativeWorkspaceFolders(curKey);
+      if (typeof STATE !== "undefined" && STATE) {
+        STATE.refCollections = authFolders.cols;
+        STATE.refGroups = authFolders.grps;
+      }
+      _rmFoldersOwnerKey = curKey;
       _getUserMendeleyCreds(curKey);
     }
     rmUpdateMendeleyStatusBadge();
@@ -320,12 +376,14 @@
   }
 
   // --------------------------------------------------------------------------
-  // Collections & Groups Registry Management (Scoped Per Account)
+  // Collections & Groups Registry Management (Strictly Scoped Per Account)
   // --------------------------------------------------------------------------
   function rmEnsureFolderLists() {
-    if (!_isLoggedInAny()) {
+    const curKey = _getCurrentAccountKey();
+    if (!_isLoggedInAny() || !curKey) {
       STATE.refCollections = [];
       STATE.refGroups = [];
+      _rmFoldersOwnerKey = "";
       return;
     }
     const colSet = new Set();
@@ -340,19 +398,18 @@
       }
     };
 
-    addFrom(STATE.refCollections, colSet);
-    addFrom(STATE.refGroups, grpSet);
-    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
-      addFrom(STATE.masterData.ref_collections, colSet);
-      addFrom(STATE.masterData.ref_groups, grpSet);
+    // Only keep in-memory STATE.refCollections / STATE.refGroups if they actually belong to THIS account!
+    if (_rmFoldersOwnerKey === curKey) {
+      addFrom(STATE.refCollections, colSet);
+      addFrom(STATE.refGroups, grpSet);
     }
-    const colLs = _scopedLsKey(LS_COLLECTIONS_PREFIX);
-    const grpLs = _scopedLsKey(LS_GROUPS_PREFIX);
-    try {
-      if (colLs) addFrom(JSON.parse(localStorage.getItem(colLs) || "[]"), colSet);
-      if (grpLs) addFrom(JSON.parse(localStorage.getItem(grpLs) || "[]"), grpSet);
-    } catch (e) {}
 
+    // Authoritative workspace folders strictly for THIS account (never cross-contaminate Admin <-> User!)
+    const authFolders = _getAuthoritativeWorkspaceFolders(curKey);
+    addFrom(authFolders.cols, colSet);
+    addFrom(authFolders.grps, grpSet);
+
+    // Folders referenced by THIS account's own papers
     _getOwnAccountPapers().forEach(p => {
       _ensurePaperArrays(p);
       addFrom(p.collections, colSet);
@@ -361,26 +418,35 @@
 
     STATE.refCollections = Array.from(colSet).sort((a, b) => a.localeCompare(b));
     STATE.refGroups = Array.from(grpSet).sort((a, b) => a.localeCompare(b));
+    _rmFoldersOwnerKey = curKey;
   }
 
   function rmPersistFolderLists(saveCloud = true, overwriteStorage = false) {
-    if (!_isLoggedInAny()) return;
+    const curKey = _getCurrentAccountKey();
+    if (!_isLoggedInAny() || !curKey) return;
     if (!overwriteStorage) {
       rmEnsureFolderLists();
     } else {
       STATE.refCollections = Array.from(new Set((STATE.refCollections || []).map(x => String(x || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
       STATE.refGroups = Array.from(new Set((STATE.refGroups || []).map(x => String(x || "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      _rmFoldersOwnerKey = curKey;
     }
-    const colLs = _scopedLsKey(LS_COLLECTIONS_PREFIX);
-    const grpLs = _scopedLsKey(LS_GROUPS_PREFIX);
-    try {
-      if (colLs) localStorage.setItem(colLs, JSON.stringify(STATE.refCollections));
-      if (grpLs) localStorage.setItem(grpLs, JSON.stringify(STATE.refGroups));
-    } catch (e) {}
-    if (STATE.masterData && STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail) {
+
+    if (curKey === "admin" && STATE.masterData) {
       STATE.masterData.ref_collections = [...STATE.refCollections];
       STATE.masterData.ref_groups = [...STATE.refGroups];
+    } else if (curKey.startsWith("user::") && STATE.usersRegistry) {
+      const email = curKey.slice(6);
+      const u = STATE.usersRegistry[email];
+      if (u) {
+        u.workspace = u.workspace || {};
+        u.workspace.ref_collections = [...STATE.refCollections];
+        u.workspace.ref_groups = [...STATE.refGroups];
+        u.workspace._folderSanitizedV202 = true;
+        if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
+      }
     }
+
     if (saveCloud && typeof saveStaticDb === "function") {
       saveStaticDb();
     }
