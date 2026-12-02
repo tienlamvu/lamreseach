@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=205_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=205_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=206_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=206_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5009,24 +5009,17 @@
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Select multiple *.cif, *.cell, *.xsd, *.castep, *.msi, *.car, POSCAR, or *.xyz files">
-                    📂 Select Files
+                    title="Add one or more *.cif, *.cell, *.xsd, *.castep, *.msi, *.car, POSCAR, or *.xyz files (appends to existing table; click Clear to start fresh)">
+                    📂 Add Files
                     <input type="file" id="pd-cif-files-input"
                       accept=".cif,.cell,.xsd,.castep,.msi,.car,.vasp,.xyz,.extxyz" multiple style="display:none;"
-                      onchange="handlePostDataCifUpload(event, false, false)" />
+                      onchange="handlePostDataCifUpload(event, true, false)" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Load a folder or Materials Studio / CASTEP project directory">
-                    📁 Folder
+                    title="Add a folder or Materials Studio / CASTEP project directory (appends to existing table)">
+                    📁 Add Folder
                     <input type="file" id="pd-cif-folder-input" webkitdirectory directory multiple style="display:none;"
-                      onchange="handlePostDataCifUpload(event, false, true)" />
-                  </label>
-                  <label class="btn btn-outline btn-sm pd-action-btn" style="grid-column:1 / -1;"
-                    title="Append additional crystal structure files to the current dataset">
-                    ➕ Append More Structures
-                    <input type="file" id="pd-cif-append-input"
-                      accept=".cif,.cell,.xsd,.castep,.msi,.car,.vasp,.xyz,.extxyz" multiple style="display:none;"
-                      onchange="handlePostDataCifUpload(event, true, false)" />
+                      onchange="handlePostDataCifUpload(event, true, true)" />
                   </label>
                 </div>
                 <div id="pd-fmt-hints" class="pd-fmt-strip" style="margin-top:6px;">
@@ -5334,11 +5327,17 @@
                   <div>
                     <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Measured Interlayer / Bond Distance
                       Table</span>
-                    <span id="post-data-rows-count" class="badge badge-blue" style="margin-left:8px;">0 CIFs</span>
+                    <span id="post-data-rows-count" class="badge badge-blue" style="margin-left:8px;">0 structures</span>
                   </div>
-                  <div style="font-size:11.5px; color:#64748b;">Edit any <strong>X Value</strong> inline or uncheck a
-                    row to exclude it from the plot &amp; linear fit.</div>
+                  <div class="pd-table-sort-bar">
+                    <button type="button" id="pd-sort-param-btn" class="pd-sort-btn"
+                      onclick="sortPostDataItems('param')" title="Auto-sort rows by X / Case value (ascending / descending)">⇅ Sort by X</button>
+                    <button type="button" id="pd-sort-name-btn" class="pd-sort-btn"
+                      onclick="sortPostDataItems('name')" title="Auto-sort rows naturally by filename (A→Z / Z→A)">🔤 Sort by Name</button>
+                    <span id="pd-sort-badge" class="pd-sort-pill">⋮⋮ Manual Order</span>
+                  </div>
                 </div>
+                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">Drag rows via <strong>⋮⋮</strong> to reorder up/down, click <strong>Sort</strong> to auto-order by X or Name, or edit any <strong>X Value</strong> inline.</div>
                 <div style="overflow-x:auto; max-height:380px; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead id="post-data-table-head" style="position:sticky; top:0; z-index:2; background:#f8fafc;">
@@ -5787,24 +5786,17 @@
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Select CASTEP *_BandStr.bands (+ companion *.castep / *.cell containing Fermi level & E-field), VASP EIGENVAL, QE .gnu, or OriginPro files">
-                    📂 Select Files
+                    title="Add one or more CASTEP *_BandStr.bands (+ companion *.castep / *.cell), VASP EIGENVAL, QE .gnu, or OriginPro files (appends sequentially; click Clear to start fresh)">
+                    📂 Add Files
                     <input type="file" id="sv-files-input" multiple
                       accept=".bands,.castep,.cell,.opju,.opj,.xlsx,.csv,.tsv,.txt,.dat,.gnu,.out"
-                      style="display:none;" onchange="handleSpinValleyUpload(event, false)" />
-                  </label>
-                  <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Load recursive CASTEP / VASP calculation folders (auto-matches .bands + .castep Fermi level + .cell EXTERNAL_EFIELD)">
-                    📁 Folder
-                    <input type="file" id="sv-folder-input" webkitdirectory directory multiple style="display:none;"
-                      onchange="handleSpinValleyUpload(event, false)" />
-                  </label>
-                  <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Append additional .bands / .castep files or OriginPro sheets to the current sweep">
-                    ➕ Append
-                    <input type="file" id="sv-append-input" multiple
-                      accept=".bands,.castep,.cell,.opju,.opj,.xlsx,.csv,.tsv,.txt,.dat,.gnu,.out"
                       style="display:none;" onchange="handleSpinValleyUpload(event, true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Add recursive CASTEP / VASP calculation folders (appends cleanly and auto-matches .bands + .castep E_F + .cell E-field)">
+                    📁 Add Folder
+                    <input type="file" id="sv-folder-input" webkitdirectory directory multiple style="display:none;"
+                      onchange="handleSpinValleyUpload(event, true)" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="openSpinValleyPasteModal()"
@@ -5812,16 +5804,15 @@
                     📋 Paste Origin
                   </button>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="grid-column:1 / -1; border-color:#0f766e; color:#0f766e;"
-                    onclick="importActiveCastepJobToSpinValley()"
-                    title="Import currently loaded CASTEP .bands + .castep Fermi level from the Data Analysis tab">
-                    🔗 Import Active Job from Data Analysis
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="grid-column:1 / -1;"
                     onclick="loadSpinValleyDemo()"
                     title="Load 25-point CASTEP Janus MoSSe Electric Field sweep (−2.0 to +2.0 V/Å) demo with Stoner & valley transition">
-                    ✨ Load Demo: Janus MoSSe (−2 to +2 V/Å)
+                    ✨ Load Demo
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="grid-column:1 / -1; border-color:#0f766e; color:#0f766e;"
+                    onclick="importActiveCastepJobToSpinValley()"
+                    title="Append currently loaded CASTEP .bands + .castep Fermi level from the Data Analysis tab">
+                    🔗 Import Active Job from Data Analysis
                   </button>
                 </div>
                 <div class="pd-fmt-strip" style="margin-top:6px;">
@@ -6172,12 +6163,21 @@
                     <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Quantitative Spin Splitting, Valley Splitting &amp; Polarization Table</span>
                     <span id="sv-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
                   </div>
-                  <div style="font-size:11.5px; color:#64748b;">Click any row to inspect its Band Structure &amp; ΔE arrows · Edit X values inline.</div>
+                  <div class="pd-table-sort-bar">
+                    <button type="button" id="sv-sort-param-btn" class="pd-sort-btn"
+                      onclick="sortSpinValleyCases('param')" title="Auto-sort rows by X / Electric field value (ascending / descending)">⇅ Sort by X</button>
+                    <button type="button" id="sv-sort-name-btn" class="pd-sort-btn"
+                      onclick="sortSpinValleyCases('name')" title="Auto-sort rows naturally by filename (A→Z / Z→A)">🔤 Sort by Name</button>
+                    <span id="sv-sort-badge" class="pd-sort-pill">⋮⋮ Manual Order</span>
+                  </div>
                 </div>
+                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">Drag rows via <strong>⋮⋮</strong> to reorder up/down, click <strong>Sort</strong> to auto-order by X or Name, click any row to inspect its Band Structure, or edit X inline.</div>
                 <div style="overflow-x:auto; max-height:380px; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
                       <tr>
+                        <th style="width:26px; text-align:center;" title="Drag rows vertically to reorder">⋮⋮</th>
+                        <th>File / Case</th>
                         <th id="sv-th-param">Electric field (V/Å)</th>
                         <th>E<sub>F</sub> (eV)</th>
                         <th>VBM ↑/↓ (V₁)</th>
@@ -6193,8 +6193,8 @@
                     </thead>
                     <tbody id="sv-results-tbody">
                       <tr>
-                        <td colspan="11" style="text-align:center; padding:18px; color:#64748b;">
-                          No band structures loaded yet. Upload CASTEP <code>.bands</code> / <code>.castep</code> files, a folder, OriginPro data, or click <strong>✨ Load Demo</strong>.
+                        <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
+                          No band structures loaded yet. Add CASTEP <code>.bands</code> / <code>.castep</code> files one by one or as a folder, paste OriginPro data, or click <strong>✨ Load Demo</strong>.
                         </td>
                       </tr>
                     </tbody>
@@ -9934,20 +9934,20 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=205_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=205_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=180_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=205_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=205_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=205_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=205_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=206_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=206_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=206_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=206_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=206_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=206_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=206_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
-  <script src="dft_theory.js?v=205_v116_vesta_viewer"
-    onerror="this.src='/static/dft_theory.js?v=205_v116_vesta_viewer'"></script>
-  <script src="app.js?v=205_v116_vesta_viewer" onerror="this.src='/static/app.js?v=205_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=205_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=205_v116_vesta_viewer'"></script>
+  <script src="dft_theory.js?v=206_v116_vesta_viewer"
+    onerror="this.src='/static/dft_theory.js?v=206_v116_vesta_viewer'"></script>
+  <script src="app.js?v=206_v116_vesta_viewer" onerror="this.src='/static/app.js?v=206_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=206_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=206_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
   <div id="sv-paste-modal" class="modal-backdrop">

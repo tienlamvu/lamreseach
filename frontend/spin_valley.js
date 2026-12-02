@@ -173,6 +173,8 @@
     // }
     results: [], // Computed per-case Spin/Valley metrics
     activeCaseIdx: 0,
+    sortMode: "manual", // "manual" | "param_asc" | "param_desc" | "name_asc" | "name_desc"
+    dragSrcIdx: -1,
     activeView: "dual_edge", // "band" | "dual_edge" | "splitting" | "polarization"
     bzPreset: "hex_mk_g_kp_m",
     spacingMode: "auto", // "auto" | "geo" | "equal"
@@ -1793,6 +1795,7 @@
 
       return {
         id: `demo_ez_${idx}`,
+        isDemo: true,
         label: `${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`,
         sourceFile: `Demo_Janus_MoSSe_Ez_${Ez.toFixed(1)}.bands`,
         format: "Demo (CASTEP Janus MoSSe)",
@@ -1832,6 +1835,7 @@
     SV_STATE.valley2Label = "K'";
     SV_STATE.paramName = "Electric field";
     SV_STATE.paramUnit = "V/Å";
+    SV_STATE.sortMode = "param_asc";
     SV_STATE.activeCaseIdx = SV_STATE.cases.findIndex(c => Math.abs(c.paramVal) < 1e-6);
     if (SV_STATE.activeCaseIdx < 0) SV_STATE.activeCaseIdx = 0;
 
@@ -1844,7 +1848,130 @@
   // --------------------------------------------------------------------------
   // File, Folder, OriginPro, & Quick-Paste Ingestion Handlers
   // --------------------------------------------------------------------------
-  async function loadSpinValleyFiles(fileList, append = false) {
+  function _svCaseNameForSort(c) {
+    return String(c?.sourceFile || c?.label || "").replace(/^.*[\\/]/, "");
+  }
+
+  function _svApplySortCases(mode) {
+    const m = mode || SV_STATE.sortMode || "manual";
+    SV_STATE.sortMode = m;
+    const activeCase = SV_STATE.cases[SV_STATE.activeCaseIdx] || null;
+    if (m === "param_asc") {
+      SV_STATE.cases.sort((a, b) => (a.paramVal - b.paramVal) || _svCaseNameForSort(a).localeCompare(_svCaseNameForSort(b), undefined, { numeric: true, sensitivity: "base" }));
+    } else if (m === "param_desc") {
+      SV_STATE.cases.sort((a, b) => (b.paramVal - a.paramVal) || _svCaseNameForSort(b).localeCompare(_svCaseNameForSort(a), undefined, { numeric: true, sensitivity: "base" }));
+    } else if (m === "name_asc") {
+      SV_STATE.cases.sort((a, b) => _svCaseNameForSort(a).localeCompare(_svCaseNameForSort(b), undefined, { numeric: true, sensitivity: "base" }));
+    } else if (m === "name_desc") {
+      SV_STATE.cases.sort((a, b) => _svCaseNameForSort(b).localeCompare(_svCaseNameForSort(a), undefined, { numeric: true, sensitivity: "base" }));
+    }
+    if (activeCase) {
+      const ni = SV_STATE.cases.indexOf(activeCase);
+      if (ni >= 0) SV_STATE.activeCaseIdx = ni;
+    }
+  }
+
+  function _svSyncSortButtonsUI() {
+    const m = SV_STATE.sortMode || "manual";
+    const bParam = document.getElementById("sv-sort-param-btn");
+    const bName = document.getElementById("sv-sort-name-btn");
+    const badge = document.getElementById("sv-sort-badge");
+    if (bParam) {
+      const isP = m === "param_asc" || m === "param_desc";
+      bParam.classList.toggle("active", isP);
+      bParam.innerHTML = m === "param_desc" ? "⇅ X / Case ↓" : (m === "param_asc" ? "⇅ X / Case ↑" : "⇅ Sort by X");
+    }
+    if (bName) {
+      const isN = m === "name_asc" || m === "name_desc";
+      bName.classList.toggle("active", isN);
+      bName.innerHTML = m === "name_desc" ? "🔤 Name Z→A" : (m === "name_asc" ? "🔤 Name A→Z" : "🔤 Sort by Name");
+    }
+    if (badge) {
+      const labels = {
+        manual: "⋮⋮ Manual Order",
+        param_asc: "Sorted: X ↑",
+        param_desc: "Sorted: X ↓",
+        name_asc: "Sorted: Name A→Z",
+        name_desc: "Sorted: Name Z→A"
+      };
+      badge.textContent = labels[m] || "⋮⋮ Manual Order";
+    }
+  }
+
+  window.sortSpinValleyCases = function (kindOrMode) {
+    const cur = SV_STATE.sortMode || "manual";
+    let next = kindOrMode;
+    if (kindOrMode === "param") next = (cur === "param_asc") ? "param_desc" : "param_asc";
+    else if (kindOrMode === "name") next = (cur === "name_asc") ? "name_desc" : "name_asc";
+    _svApplySortCases(next);
+    _syncControlsFromState();
+    recomputeAllSpinValleyMetrics();
+    renderSpinValleyAll();
+  };
+
+  window.reorderSpinValleyCase = function (fromIdx, toIdx) {
+    const arr = SV_STATE.cases;
+    if (!arr || fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length || fromIdx === toIdx) return;
+    const activeCase = arr[SV_STATE.activeCaseIdx] || null;
+    const [moved] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, moved);
+    SV_STATE.sortMode = "manual";
+    if (activeCase) {
+      const ni = arr.indexOf(activeCase);
+      if (ni >= 0) SV_STATE.activeCaseIdx = ni;
+    }
+    _syncControlsFromState();
+    recomputeAllSpinValleyMetrics();
+    renderSpinValleyAll();
+  };
+
+  window._svRowDragStart = function (ev, idx) {
+    if (ev.target && ev.target.closest("input, button, select, a")) {
+      ev.preventDefault();
+      return;
+    }
+    SV_STATE.dragSrcIdx = idx;
+    if (ev.dataTransfer) {
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", String(idx));
+    }
+    if (ev.currentTarget) ev.currentTarget.classList.add("pd-row-dragging");
+  };
+  window._svRowDragOver = function (ev, idx) {
+    if (SV_STATE.dragSrcIdx < 0 || SV_STATE.dragSrcIdx === idx) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+    const tr = ev.currentTarget;
+    if (!tr) return;
+    const rect = tr.getBoundingClientRect();
+    const above = (ev.clientY - rect.top) < rect.height * 0.5;
+    tr.classList.toggle("pd-drop-above", above);
+    tr.classList.toggle("pd-drop-below", !above);
+  };
+  window._svRowDragLeave = function (ev) {
+    if (ev.currentTarget) ev.currentTarget.classList.remove("pd-drop-above", "pd-drop-below");
+  };
+  window._svRowDrop = function (ev, targetIdx) {
+    ev.preventDefault();
+    const tr = ev.currentTarget;
+    const fromIdx = SV_STATE.dragSrcIdx;
+    SV_STATE.dragSrcIdx = -1;
+    let dropBelow = false;
+    if (tr) {
+      dropBelow = tr.classList.contains("pd-drop-below");
+      tr.classList.remove("pd-drop-above", "pd-drop-below");
+    }
+    if (fromIdx < 0 || fromIdx === targetIdx) return;
+    let dest = dropBelow ? (fromIdx < targetIdx ? targetIdx : targetIdx + 1) : (fromIdx < targetIdx ? targetIdx - 1 : targetIdx);
+    dest = Math.max(0, Math.min(SV_STATE.cases.length - 1, dest));
+    window.reorderSpinValleyCase(fromIdx, dest);
+  };
+  window._svRowDragEnd = function () {
+    SV_STATE.dragSrcIdx = -1;
+    document.querySelectorAll("#sv-results-tbody tr").forEach(r => r.classList.remove("pd-row-dragging", "pd-drop-above", "pd-drop-below"));
+  };
+
+  async function loadSpinValleyFiles(fileList, append = true) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
 
@@ -1920,22 +2047,83 @@
     }
 
     if (!loaded.length) {
+      // Check if user added companion .castep/.cell files for already-loaded .bands cases!
+      if ((seedMeta.size || folderMeta.size) && SV_STATE.cases.length) {
+        let enriched = 0;
+        SV_STATE.cases.forEach(c => {
+          const sk = _seedKey("", _svCaseNameForSort(c));
+          const cm = seedMeta.get(sk) || (SV_STATE.cases.length === 1 ? [...folderMeta.values()][0] : null);
+          if (cm) {
+            if (Number.isFinite(cm.efCastepEv)) {
+              c.efNativeEv = cm.efCastepEv;
+              c.efUpEv = Number.isFinite(cm.efUpCastepEv) ? cm.efUpCastepEv : cm.efCastepEv;
+              c.efDnEv = Number.isFinite(cm.efDnCastepEv) ? cm.efDnCastepEv : cm.efCastepEv;
+              c.efEv = cm.efCastepEv;
+              c.efSource = ".bands + .castep";
+              c.hasExplicitEf = true;
+              enriched++;
+            }
+            if (cm.efield && Array.isArray(cm.efield) && Number.isFinite(cm.efield[2])) {
+              c.paramVal = Math.round(cm.efield[2] * 1e5) / 1e5;
+              c.paramLabel = String(c.paramVal);
+              enriched++;
+            }
+          }
+        });
+        if (enriched) {
+          _syncControlsFromState();
+          recomputeAllSpinValleyMetrics();
+          renderSpinValleyAll();
+          _notify(`✅ Linked companion CASTEP metadata (E_F / E-field) to loaded band structure(s)!`, "success");
+          return;
+        }
+      }
       if (unsupportedOpju.length) {
-        _notify(`⚠️ "${unsupportedOpju[0]}" uses compressed OriginPro 2024+ internal XML blocks. Quick 2-second tip: in OriginPro press Ctrl+A → Ctrl+C on the AData sheet and paste directly into "📋 Paste Origin Table", or File → Export ASCII (.csv/.txt)!`, "warn");
+        _notify(`⚠️ "${unsupportedOpju[0]}" uses compressed OriginPro 2024+ internal XML blocks. Quick 2-second tip: in OriginPro press Ctrl+A → Ctrl+C on the AData sheet and paste directly into "📋 Paste Origin", or File → Export ASCII (.csv/.txt)!`, "warn");
       } else {
-        _notify("No recognizable band structure data found. Supported: CASTEP .bands, VASP EIGENVAL, QE bands.dat.gnu, Origin .opju/.opj/.csv/.tsv/.xlsx.", "warn");
+        _notify("No recognizable band structure data found. Supported: CASTEP .bands (+ .castep/.cell), VASP EIGENVAL, QE bands.dat.gnu, Origin .opju/.opj/.csv/.tsv/.xlsx.", "warn");
       }
       return;
     }
 
-    if (append && SV_STATE.cases.length) {
-      SV_STATE.cases = [...SV_STATE.cases, ...loaded];
-    } else {
-      SV_STATE.cases = loaded;
+    // Smart Append-by-Default: if only the built-in Demo is currently loaded, replace Demo cleanly with user's real files!
+    const onlyDemoLoaded = SV_STATE.cases.length > 0 && SV_STATE.cases.every(c => c.isDemo);
+    const existingReal = (append && !onlyDemoLoaded) ? SV_STATE.cases : [];
+    const wasEmpty = existingReal.length === 0;
+
+    // If a single newly added file has no explicit number in its filename (defaulted to 0),
+    // assign sequential next index so adding Colinear_A.bands -> Colinear_B.bands never piles on X=0!
+    loaded.forEach((c, idx) => {
+      const base = _svCaseNameForSort(c).replace(/\.(bands|castep|cell|csv|tsv|txt|dat|gnu|opju|opj|xlsx)$/i, "");
+      const hasNumericOrZeroHint = /\d|zero|pristine|ref/i.test(base) || (c.meta && Array.isArray(c.meta.efield));
+      if (!hasNumericOrZeroHint && c.paramVal === 0 && (existingReal.length > 0 || idx > 0)) {
+        const nextVal = existingReal.length + idx;
+        c.paramVal = nextVal;
+        c.paramLabel = String(nextVal);
+      }
+    });
+
+    SV_STATE.cases = [...existingReal, ...loaded];
+
+    // Preserve user's exact addition / drag order on single-file append;
+    // auto-sort ascending by X only when loading a fresh multi-file/folder batch into an empty table, or when user chose an active sort!
+    if (wasEmpty && loaded.length > 1) {
+      _svApplySortCases("param_asc");
+    } else if (SV_STATE.sortMode && SV_STATE.sortMode !== "manual" && !wasEmpty) {
+      _svApplySortCases(SV_STATE.sortMode);
+    } else if (wasEmpty) {
+      SV_STATE.sortMode = "manual";
     }
-    SV_STATE.cases.sort((a, b) => a.paramVal - b.paramVal);
-    SV_STATE.activeCaseIdx = SV_STATE.cases.findIndex(c => Math.abs(c.paramVal) < 1e-5);
-    if (SV_STATE.activeCaseIdx < 0) SV_STATE.activeCaseIdx = 0;
+
+    if (wasEmpty) {
+      const zeroIdx = SV_STATE.cases.findIndex(c => Math.abs(c.paramVal) < 1e-5);
+      SV_STATE.activeCaseIdx = zeroIdx >= 0 ? zeroIdx : 0;
+    } else {
+      // Focus the newly added case so user immediately sees it highlighted!
+      const lastNew = loaded[loaded.length - 1];
+      const li = SV_STATE.cases.indexOf(lastNew);
+      SV_STATE.activeCaseIdx = li >= 0 ? li : SV_STATE.cases.length - 1;
+    }
 
     // Auto-align valley positions if loaded data has fractional k-points with detected K & K' ticks!
     const refTicks = _getActiveTicks(SV_STATE.cases[SV_STATE.activeCaseIdx]);
@@ -1948,10 +2136,10 @@
     _syncControlsFromState();
     recomputeAllSpinValleyMetrics();
     renderSpinValleyAll();
-    _notify(`✅ Loaded ${loaded.length} band case(s) (${SV_STATE.cases.length} total)!`, "success");
+    _notify(`✅ Added ${loaded.length} band case(s) (${SV_STATE.cases.length} total) — drag rows ⋮⋮ or click Sort anytime!`, "success");
   }
 
-  window.handleSpinValleyUpload = async function (ev, append = false) {
+  window.handleSpinValleyUpload = async function (ev, append = true) {
     const files = ev?.target?.files;
     if (files && files.length) await loadSpinValleyFiles(files, append);
     if (ev && ev.target) ev.target.value = "";
@@ -2014,13 +2202,14 @@
         }
         const parsed = parseCastepBands(job.rawBandsText, job.seed || job.title || "Active_CASTEP.bands", extraMeta);
         if (parsed) {
+          if (SV_STATE.cases.length && SV_STATE.cases.every(c => c.isDemo)) SV_STATE.cases = [];
           SV_STATE.cases.push(parsed);
-          SV_STATE.cases.sort((a, b) => a.paramVal - b.paramVal);
+          if (SV_STATE.sortMode && SV_STATE.sortMode !== "manual") _svApplySortCases(SV_STATE.sortMode);
           SV_STATE.activeCaseIdx = Math.max(0, SV_STATE.cases.indexOf(parsed));
           _syncControlsFromState();
           recomputeAllSpinValleyMetrics();
           renderSpinValleyAll();
-          _notify(`🔗 Imported active CASTEP band structure (${parsed.sourceFile})!`, "success");
+          _notify(`🔗 Appended active CASTEP band structure (${parsed.sourceFile})!`, "success");
           return;
         }
       }
@@ -2211,7 +2400,9 @@
     if (!c || !Number.isFinite(v)) return;
     c.paramVal = v;
     c.paramLabel = String(v);
-    SV_STATE.cases.sort((a, b) => a.paramVal - b.paramVal);
+    if (SV_STATE.sortMode === "param_asc" || SV_STATE.sortMode === "param_desc") {
+      _svApplySortCases(SV_STATE.sortMode);
+    }
     SV_STATE.activeCaseIdx = Math.max(0, SV_STATE.cases.indexOf(c));
     _syncControlsFromState();
     recomputeAllSpinValleyMetrics();
@@ -2528,15 +2719,16 @@
     ctx.beginPath();
     ctx.rect(x0, padT, pw, ph);
     ctx.clip();
+    const sortedRes = [...res].sort((a, b) => a.paramVal - b.paramVal);
     const transitions = [];
-    for (let i = 0; i < res.length; i++) {
-      if (!res[i].crossesFermi) continue;
-      const xL = i > 0 ? 0.5 * (toX(res[i - 1].paramVal) + toX(res[i].paramVal)) : x0;
-      const xR = i < res.length - 1 ? 0.5 * (toX(res[i].paramVal) + toX(res[i + 1].paramVal)) : (x0 + pw);
+    for (let i = 0; i < sortedRes.length; i++) {
+      if (!sortedRes[i].crossesFermi) continue;
+      const xL = i > 0 ? 0.5 * (toX(sortedRes[i - 1].paramVal) + toX(sortedRes[i].paramVal)) : x0;
+      const xR = i < sortedRes.length - 1 ? 0.5 * (toX(sortedRes[i].paramVal) + toX(sortedRes[i + 1].paramVal)) : (x0 + pw);
       ctx.fillStyle = "rgba(220, 38, 38, 0.055)";
-      ctx.fillRect(xL, padT, Math.max(1, xR - xL), ph);
-      if (i > 0 && !res[i - 1].crossesFermi) transitions.push(xL);
-      if (i < res.length - 1 && !res[i + 1].crossesFermi) transitions.push(xR);
+      ctx.fillRect(Math.min(xL, xR), padT, Math.max(1, Math.abs(xR - xL)), ph);
+      if (i > 0 && !sortedRes[i - 1].crossesFermi) transitions.push(xL);
+      if (i < sortedRes.length - 1 && !sortedRes[i + 1].crossesFermi) transitions.push(xR);
     }
     if (transitions.length) {
       ctx.strokeStyle = "rgba(185, 28, 28, 0.52)";
@@ -3599,6 +3791,7 @@
   }
 
   function renderSpinValleyTable() {
+    _svSyncSortButtonsUI();
     const tbody = document.getElementById("sv-results-tbody");
     const countBadge = document.getElementById("sv-cases-badge");
     if (countBadge) countBadge.textContent = `${SV_STATE.cases.length} case${SV_STATE.cases.length === 1 ? "" : "s"}`;
@@ -3612,11 +3805,21 @@
 
     if (!tbody) return;
     if (!SV_STATE.results.length) {
-      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet. Upload CASTEP <code>.bands</code> / <code>.castep</code> files, a folder, OriginPro data, or click <strong>✨ Load Demo</strong>.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet. Add CASTEP <code>.bands</code> / <code>.castep</code> files one by one or as a folder, paste OriginPro data, or click <strong>✨ Load Demo</strong>.</td></tr>`;
       return;
     }
-    tbody.innerHTML = SV_STATE.results.map((r, i) => `
-      <tr class="${i === SV_STATE.activeCaseIdx ? "sv-row-active" : ""}" onclick="setSpinValleyActiveCase(${i})" style="cursor:pointer;">
+    tbody.innerHTML = SV_STATE.results.map((r, i) => {
+      const baseFile = String(r.sourceFile || r.paramLabel || `Case ${i + 1}`).replace(/^.*[\\/]/, "");
+      return `
+      <tr draggable="true" data-sv-idx="${i}" class="${i === SV_STATE.activeCaseIdx ? "sv-row-active" : ""}"
+        onclick="setSpinValleyActiveCase(${i})" style="cursor:pointer;"
+        ondragstart="_svRowDragStart(event, ${i})"
+        ondragover="_svRowDragOver(event, ${i})"
+        ondragleave="_svRowDragLeave(event)"
+        ondrop="_svRowDrop(event, ${i})"
+        ondragend="_svRowDragEnd(event)">
+        <td class="pd-drag-handle" onclick="event.stopPropagation()" title="Drag row up or down to reorder">⋮⋮</td>
+        <td style="font-weight:700; white-space:nowrap; max-width:170px; overflow:hidden; text-overflow:ellipsis;" title="${_esc(r.sourceFile || baseFile)}">${_esc(baseFile)}</td>
         <td>
           <input type="number" step="any" class="sv-inline-param" value="${r.paramVal}"
             onclick="event.stopPropagation()" onchange="updateSpinValleyCaseParam(${i}, this.value)" />
@@ -3634,7 +3837,8 @@
           <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="event.stopPropagation(); removeSpinValleyCase(${i})" title="Remove case">✕</button>
         </td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
   }
 
   function renderSpinValleyAll() {
@@ -3810,7 +4014,7 @@
           e.preventDefault();
           dz.classList.remove("drag-over");
           const files = Array.from(e.dataTransfer?.files || []);
-          if (files.length) await loadSpinValleyFiles(files, false);
+          if (files.length) await loadSpinValleyFiles(files, true);
         });
       }
     }

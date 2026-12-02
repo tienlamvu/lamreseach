@@ -19058,3 +19058,75 @@ textarea.dft-ed-code-surface::placeholder {
   color: var(--text-secondary, #5c493c);
   white-space: nowrap;
 }
+
+/* Table Drag-and-Drop Row Reordering & Auto-Sort Controls (Tabs 1 & 3 — v206) */
+.pd-table-sort-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pd-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #e4d8c8);
+  background: #ffffff;
+  color: var(--text-secondary, #5c493c);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.pd-sort-btn:hover {
+  background: var(--primary-soft, #fdf3dc);
+  border-color: var(--primary, #b45309);
+  color: var(--primary-hover, #92400e);
+}
+.pd-sort-btn.active {
+  background: var(--primary, #b45309);
+  border-color: var(--primary-hover, #92400e);
+  color: #ffffff;
+}
+.pd-sort-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #f5efe6;
+  border: 1px solid var(--border-color, #e4d8c8);
+  color: var(--text-secondary, #5c493c);
+  white-space: nowrap;
+}
+.pd-drag-handle {
+  text-align: center;
+  cursor: grab;
+  color: #94a3b8;
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: -1px;
+  user-select: none;
+  padding: 4px 5px !important;
+  transition: color 0.14s ease;
+}
+.pd-drag-handle:hover {
+  color: var(--primary, #b45309);
+}
+tr.pd-row-dragging {
+  opacity: 0.42;
+  background: #fdf3dc !important;
+}
+tr.pd-row-dragging .pd-drag-handle {
+  cursor: grabbing;
+}
+tr.pd-drop-above td {
+  box-shadow: inset 0 2.5px 0 0 var(--primary, #b45309);
+}
+tr.pd-drop-below td {
+  box-shadow: inset 0 -2.5px 0 0 var(--primary, #b45309);
+}

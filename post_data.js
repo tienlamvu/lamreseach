@@ -64,6 +64,8 @@ const POST_DATA_COV_RAD = {
 
 window.POST_DATA_STATE = {
   items: [],            // [{ id, filename, xRaw, xVal, enabled, crystal, rawText }]
+  sortMode: "manual",   // "manual" | "param_asc" | "param_desc" | "name_asc" | "name_desc"
+  dragSrcIdx: -1,
   hiddenSeries: new Set(),
   customLayerPairs: [], // [{ idxA, idxB }] — any two atomic layers (e.g. L1-L3 Se-S)
   customPairs: [],      // [{ aIdx, bIdx, label }] — custom 3D bond atom pairs
@@ -1025,10 +1027,10 @@ function _pdComputeSeriesCurveFit(xs, ys, fitMode) {
 
 function computePostDataAnalysis() {
   const opts = readPostDataOptions();
+  // Preserve exact table / user-dragged order in POST_DATA_STATE.items!
   const activeItems = (POST_DATA_STATE.items || [])
     .filter(it => it.enabled && it.crystal)
-    .map(it => ({ ...it, xPlot: it.xVal * opts.xScale }))
-    .sort((a, b) => a.xPlot - b.xPlot);
+    .map(it => ({ ...it, xPlot: it.xVal * opts.xScale }));
 
   if (!activeItems.length) return null;
 
@@ -1185,7 +1187,15 @@ function computePostDataAnalysis() {
       opts.metricMode === "abs" ? r.absVals[sd.id] : (opts.metricMode === "pct" ? r.pctVals[sd.id] : r.deltaVals[sd.id])
     );
     const linFit = _pdLinearFit(xs, ysDel);
-    const curveFit = _pdComputeSeriesCurveFit(xs, ysPlot, opts.fitMode);
+    // For mathematical curve fits (spline/poly/LOESS), sort a local copy by X so regression is monotonic;
+    // for point-to-point "connect", keep the user's exact table / dragged order!
+    let fitXs = xs, fitYs = ysPlot;
+    if (opts.fitMode && opts.fitMode !== "connect" && opts.fitMode !== "scatter") {
+      const pairs = xs.map((x, i) => [x, ysPlot[i]]).sort((a, b) => a[0] - b[0]);
+      fitXs = pairs.map(p => p[0]);
+      fitYs = pairs.map(p => p[1]);
+    }
+    const curveFit = _pdComputeSeriesCurveFit(fitXs, fitYs, opts.fitMode);
     const minDel = ysDel.length ? Math.min(...ysDel) : 0;
     const maxDel = ysDel.length ? Math.max(...ysDel) : 0;
     const maxAbsDel = ysDel.length ? Math.max(...ysDel.map(Math.abs)) : 0;
@@ -1991,7 +2001,7 @@ function initPostDataTab() {
     });
     dropZone.addEventListener("drop", async e => {
       const files = Array.from(e.dataTransfer?.files || []).filter(f => _pdIsSupportedStructureFile(f.name));
-      if (files.length) await loadPostDataStructureFiles(files, false, false);
+      if (files.length) await loadPostDataStructureFiles(files, true, false);
       else if (typeof showToast === "function") showToast("Please drop supported structure files (*.cif, *.cell, *.xsd, *.castep, *.msi, *.car, POSCAR, *.xyz).", "warning");
     });
   }
@@ -2070,7 +2080,7 @@ function initPostDataTab() {
 }
 window.initPostDataTab = initPostDataTab;
 
-async function handlePostDataCifUpload(event, append = false, isFolder = false) {
+async function handlePostDataCifUpload(event, append = true, isFolder = false) {
   const allFiles = Array.from(event?.target?.files || []);
   const files = allFiles.filter(f => _pdIsSupportedStructureFile(f.name));
   if (event?.target) event.target.value = "";
@@ -2113,7 +2123,121 @@ function _pdFilterFolderFiles(files) {
   return Array.from(byDirStem.values());
 }
 
-async function loadPostDataStructureFiles(files, append = false, isFolder = false) {
+function _pdApplySortItems(mode) {
+  const m = mode || POST_DATA_STATE.sortMode || "manual";
+  POST_DATA_STATE.sortMode = m;
+  if (m === "param_asc") {
+    POST_DATA_STATE.items.sort((a, b) => (a.xVal - b.xVal) || String(a.filename).localeCompare(String(b.filename), undefined, { numeric: true, sensitivity: "base" }));
+  } else if (m === "param_desc") {
+    POST_DATA_STATE.items.sort((a, b) => (b.xVal - a.xVal) || String(b.filename).localeCompare(String(a.filename), undefined, { numeric: true, sensitivity: "base" }));
+  } else if (m === "name_asc") {
+    POST_DATA_STATE.items.sort((a, b) => String(a.filename).localeCompare(String(b.filename), undefined, { numeric: true, sensitivity: "base" }));
+  } else if (m === "name_desc") {
+    POST_DATA_STATE.items.sort((a, b) => String(b.filename).localeCompare(String(a.filename), undefined, { numeric: true, sensitivity: "base" }));
+  }
+}
+
+function _pdSyncSortButtonsUI() {
+  const m = POST_DATA_STATE.sortMode || "manual";
+  const bParam = document.getElementById("pd-sort-param-btn");
+  const bName = document.getElementById("pd-sort-name-btn");
+  const badge = document.getElementById("pd-sort-badge");
+  if (bParam) {
+    const isP = m === "param_asc" || m === "param_desc";
+    bParam.classList.toggle("active", isP);
+    bParam.innerHTML = m === "param_desc" ? "⇅ X Value ↓" : (m === "param_asc" ? "⇅ X Value ↑" : "⇅ Sort by X");
+  }
+  if (bName) {
+    const isN = m === "name_asc" || m === "name_desc";
+    bName.classList.toggle("active", isN);
+    bName.innerHTML = m === "name_desc" ? "🔤 Name Z→A" : (m === "name_asc" ? "🔤 Name A→Z" : "🔤 Sort by Name");
+  }
+  if (badge) {
+    const labels = {
+      manual: "⋮⋮ Manual Order",
+      param_asc: "Sorted: X ↑",
+      param_desc: "Sorted: X ↓",
+      name_asc: "Sorted: Name A→Z",
+      name_desc: "Sorted: Name Z→A"
+    };
+    badge.textContent = labels[m] || "⋮⋮ Manual Order";
+  }
+}
+
+function sortPostDataItems(kindOrMode) {
+  const cur = POST_DATA_STATE.sortMode || "manual";
+  let next = kindOrMode;
+  if (kindOrMode === "param") next = (cur === "param_asc") ? "param_desc" : "param_asc";
+  else if (kindOrMode === "name") next = (cur === "name_asc") ? "name_desc" : "name_asc";
+  _pdApplySortItems(next);
+  renderPostDataTab();
+}
+window.sortPostDataItems = sortPostDataItems;
+
+function reorderPostDataItem(fromIdx, toIdx) {
+  const arr = POST_DATA_STATE.items;
+  if (!arr || fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length || fromIdx === toIdx) return;
+  const [moved] = arr.splice(fromIdx, 1);
+  arr.splice(toIdx, 0, moved);
+  POST_DATA_STATE.sortMode = "manual";
+  renderPostDataTab();
+}
+window.reorderPostDataItem = reorderPostDataItem;
+
+function _pdRowDragStart(ev, idx) {
+  if (ev.target && ev.target.closest("input, button, select, a")) {
+    ev.preventDefault();
+    return;
+  }
+  POST_DATA_STATE.dragSrcIdx = idx;
+  if (ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", String(idx));
+  }
+  const tr = ev.currentTarget;
+  if (tr) tr.classList.add("pd-row-dragging");
+}
+function _pdRowDragOver(ev, idx) {
+  if (POST_DATA_STATE.dragSrcIdx < 0 || POST_DATA_STATE.dragSrcIdx === idx) return;
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+  const tr = ev.currentTarget;
+  if (!tr) return;
+  const rect = tr.getBoundingClientRect();
+  const above = (ev.clientY - rect.top) < rect.height * 0.5;
+  tr.classList.toggle("pd-drop-above", above);
+  tr.classList.toggle("pd-drop-below", !above);
+}
+function _pdRowDragLeave(ev) {
+  const tr = ev.currentTarget;
+  if (tr) tr.classList.remove("pd-drop-above", "pd-drop-below");
+}
+function _pdRowDrop(ev, targetIdx) {
+  ev.preventDefault();
+  const tr = ev.currentTarget;
+  const fromIdx = POST_DATA_STATE.dragSrcIdx;
+  POST_DATA_STATE.dragSrcIdx = -1;
+  let dropBelow = false;
+  if (tr) {
+    dropBelow = tr.classList.contains("pd-drop-below");
+    tr.classList.remove("pd-drop-above", "pd-drop-below");
+  }
+  if (fromIdx < 0 || fromIdx === targetIdx) return;
+  let dest = dropBelow ? (fromIdx < targetIdx ? targetIdx : targetIdx + 1) : (fromIdx < targetIdx ? targetIdx - 1 : targetIdx);
+  dest = Math.max(0, Math.min(POST_DATA_STATE.items.length - 1, dest));
+  reorderPostDataItem(fromIdx, dest);
+}
+function _pdRowDragEnd(ev) {
+  POST_DATA_STATE.dragSrcIdx = -1;
+  document.querySelectorAll("#post-data-table-body tr").forEach(r => r.classList.remove("pd-row-dragging", "pd-drop-above", "pd-drop-below"));
+}
+window._pdRowDragStart = _pdRowDragStart;
+window._pdRowDragOver = _pdRowDragOver;
+window._pdRowDragLeave = _pdRowDragLeave;
+window._pdRowDrop = _pdRowDrop;
+window._pdRowDragEnd = _pdRowDragEnd;
+
+async function loadPostDataStructureFiles(files, append = true, isFolder = false) {
   if (!files || !files.length) return;
   const candidateFiles = isFolder ? _pdFilterFolderFiles(files) : files;
 
@@ -2140,6 +2264,7 @@ async function loadPostDataStructureFiles(files, append = false, isFolder = fals
     return;
   }
 
+  const wasEmpty = POST_DATA_STATE.items.length === 0;
   const baseList = append ? [...POST_DATA_STATE.items] : [];
   const allNames = [...baseList.map(it => it.filename), ...parsedBatch.map(p => p.filename)];
   const allRelPaths = [...baseList.map(it => it.relPath || it.filename), ...parsedBatch.map(p => p.relPath)];
@@ -2168,11 +2293,17 @@ async function loadPostDataStructureFiles(files, append = false, isFolder = fals
     });
   });
 
-  POST_DATA_STATE.items.sort((a, b) => a.xVal - b.xVal);
+  // Auto-sort ONLY when importing a fresh multi-file/folder batch into an empty workspace,
+  // or when the user explicitly activated an auto-sort mode; single-file additions preserve order cleanly!
+  if (wasEmpty && parsedBatch.length > 1) {
+    _pdApplySortItems("param_asc");
+  } else if (POST_DATA_STATE.sortMode && POST_DATA_STATE.sortMode !== "manual") {
+    _pdApplySortItems(POST_DATA_STATE.sortMode);
+  }
   renderPostDataTab();
   if (typeof showToast === "function") {
     const fmts = [...new Set(parsedBatch.map(p => p.format))].join("/");
-    showToast(`Loaded ${parsedBatch.length} structure(s) [${fmts}] — auto-detected X values & atomic layers!`, "success");
+    showToast(`Added ${parsedBatch.length} structure(s) [${fmts}] (${POST_DATA_STATE.items.length} total) — drag rows ⋮⋮ or click Sort anytime!`, "success");
   }
 }
 window.loadPostDataStructureFiles = loadPostDataStructureFiles;
@@ -2286,6 +2417,9 @@ function updatePostDataItemX(itemId, rawVal) {
   const it = POST_DATA_STATE.items.find(x => x.id === itemId);
   if (it && isFinite(v)) {
     it.xVal = v;
+    if (POST_DATA_STATE.sortMode === "param_asc" || POST_DATA_STATE.sortMode === "param_desc") {
+      _pdApplySortItems(POST_DATA_STATE.sortMode);
+    }
     renderPostDataTab();
   }
 }
@@ -2515,23 +2649,25 @@ function renderPostDataTab() {
   // 3) Render Publication Dual Canvas
   drawPostDataCanvas(res);
 
-  // 4) Render Table 1: Complete Measured Data Table (X vs d1..dN + inline X editor)
+  // 4) Render Table 1: Complete Measured Data Table (drag-drop reorderable + auto-sort + inline X editor)
+  _pdSyncSortButtonsUI();
   const thead = document.getElementById("post-data-table-head");
   const tbody = document.getElementById("post-data-table-body");
   const cntBadge = document.getElementById("post-data-rows-count");
   if (cntBadge) cntBadge.textContent = `${POST_DATA_STATE.items.length} structures`;
   if (thead && tbody) {
     if (!res) {
-      thead.innerHTML = `<tr><th>On</th><th>Structure File</th><th>X Value</th><th>Interlayer Distances (Å)</th></tr>`;
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:18px; color:#64748b;">No structure files loaded yet. Drop or select <code>*.cif</code>, <code>*.cell</code>, <code>*.xsd</code>, <code>*.castep</code>, <code>*.msi</code>, <code>*.car</code>, or <code>POSCAR</code> files above.</td></tr>`;
+      thead.innerHTML = `<tr><th style="width:26px;"></th><th>On</th><th>Structure File</th><th>X Value</th><th>Interlayer Distances (Å)</th></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:18px; color:#64748b;">No structure files loaded yet. Drop or add <code>*.cif</code>, <code>*.cell</code>, <code>*.xsd</code>, <code>*.castep</code>, <code>*.msi</code>, <code>*.car</code>, or <code>POSCAR</code> files from the left panel.</td></tr>`;
     } else {
       const mMode = res.opts.metricMode;
       const unitLbl = mMode === "pct" ? "%" : "Å";
       const prefix = mMode === "abs" ? "" : (mMode === "pct" ? "Δ% " : "Δ");
-      const allItemsSorted = [...POST_DATA_STATE.items].sort((a, b) => a.xVal - b.xVal);
+      const orderedItems = POST_DATA_STATE.items;
       const rowById = new Map(res.rows.map(r => [r.id, r]));
 
       thead.innerHTML = `<tr>
+        <th style="width:26px; text-align:center;" title="Drag rows vertically to reorder">⋮⋮</th>
         <th style="width:32px; text-align:center;">On</th>
         <th>Structure File</th>
         <th style="width:94px;">X Value</th>
@@ -2552,7 +2688,7 @@ function renderPostDataTab() {
         XYZ: "background:#f1f5f9; color:#475569;"
       };
 
-      tbody.innerHTML = allItemsSorted.map(it => {
+      tbody.innerHTML = orderedItems.map((it, idx) => {
         const r = rowById.get(it.id);
         const fmt = it.format || "CIF";
         const fmtTag = `<span class="pd-fmt-badge" style="${fmtBadgeStyle[fmt] || "background:#f1f5f9; color:#334155;"}">${escapeHtml(fmt)}</span>`;
@@ -2565,10 +2701,16 @@ function renderPostDataTab() {
           const txt = (mMode !== "abs" && v > 1e-7 ? "+" : "") + v.toFixed(mMode === "pct" ? 3 : 4);
           return `<td style="font-family:monospace; color:${sd.color}; font-weight:600;">${txt}</td>`;
         }).join("");
-        return `<tr style="${rowBg}">
+        return `<tr draggable="true" data-pd-idx="${idx}" style="${rowBg}"
+          ondragstart="_pdRowDragStart(event, ${idx})"
+          ondragover="_pdRowDragOver(event, ${idx})"
+          ondragleave="_pdRowDragLeave(event)"
+          ondrop="_pdRowDrop(event, ${idx})"
+          ondragend="_pdRowDragEnd(event)">
+          <td class="pd-drag-handle" title="Drag row up or down to reorder">⋮⋮</td>
           <td style="text-align:center;"><input type="checkbox" ${it.enabled ? "checked" : ""} onchange="togglePostDataItemEnabled('${escapeHtml(it.id)}', this.checked)" /></td>
           <td style="font-weight:700; white-space:nowrap;">${fmtTag}${escapeHtml(it.filename)}${refTag}</td>
-          <td><input type="number" step="0.1" value="${it.xVal}" class="castep-input-sm" style="width:76px; font-family:monospace;" onchange="updatePostDataItemX('${escapeHtml(it.id)}', this.value)" title="Edit parameter X value for this structure" /></td>
+          <td><input type="number" step="any" value="${it.xVal}" class="castep-input-sm" style="width:76px; font-family:monospace;" onchange="updatePostDataItemX('${escapeHtml(it.id)}', this.value)" title="Edit parameter X value for this structure" /></td>
           ${cells}
           <td style="font-family:monospace;">${r && isFinite(r.totalThicknessA) ? r.totalThicknessA.toFixed(4) : "—"}</td>
           <td style="font-family:monospace; font-size:10.5px; color:#475569;">${it.crystal.a.toFixed(3)} / ${it.crystal.c.toFixed(2)}</td>
