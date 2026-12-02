@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T04:46:36.590Z",
+  "exported_at": "2026-12-02T04:46:49.188Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -485,14 +485,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194825,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "70f1fbd3-140d-36c9-ba14-4af901a9aff4",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195469,
@@ -512,21 +511,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194826,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "30e3da7d-7a6a-3c29-98e6-9a8bf8a2435e",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195462,
@@ -546,21 +546,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194827,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "2561b223-9912-3846-b97b-a084ea44abca",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195456,
@@ -580,21 +581,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194828,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "5893edd2-20af-36d8-b0f6-f6af225de8b6",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195446,
@@ -614,21 +616,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194829,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "1cf4848c-97a1-35a0-980a-8db3adb3fa83",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195441,
@@ -648,21 +651,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194830,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "9acb2d9d-d47a-32ef-a342-90a6c7eb5e8f",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195431,
@@ -682,21 +686,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194831,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "b3652294-1011-3a3d-a1e1-de540245ec67",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195428,
@@ -716,21 +721,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194832,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "08e688af-60af-36b4-a21d-895a253b0fad",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195421,
@@ -750,21 +756,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194833,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "12db199e-9a7e-3ab8-86b9-bfe977e88473",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195412,
@@ -784,21 +791,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194834,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "720af5ef-5c64-3e2f-b1f0-75548153deeb",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195404,
@@ -818,21 +826,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194835,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "3459542d-c3af-3108-8923-fd63db8b7d1b",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195400,
@@ -852,21 +861,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194836,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "06ead8e2-2602-3738-917a-e90131c06a93",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781755
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195393,
@@ -886,21 +896,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194837,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "e4fb4946-9f9f-3fc6-83c5-edf0a0c27f07",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195382,
@@ -929,14 +940,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194838,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "fd7b6ebe-0502-3c80-aacf-5dd8dcff61a5",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195376,
@@ -965,14 +975,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194839,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "e4dae6e4-edca-3775-90b3-43bbda05ed49",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195372,
@@ -1001,14 +1010,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194840,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "81ccab19-810e-36de-9ec8-556be8f5e8c5",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195363,
@@ -1037,14 +1045,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194841,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "296a8815-ba01-33f2-969e-c1683ce520c5",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195356,
@@ -1064,21 +1071,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194842,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "dda8ead7-d280-3313-a81c-cc6eb18f07dc",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195349,
@@ -1107,14 +1115,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194843,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "50c49d55-6dc8-3caf-b735-f6d62e7e3c32",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195344,
@@ -1134,21 +1141,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194844,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "eebf9f17-d4ad-3771-9dd6-a16075f23e56",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195337,
@@ -1168,21 +1176,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194845,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "3476ed1f-9376-3173-9229-b7216da2a6cc",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195326,
@@ -1202,21 +1211,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194846,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "62a73117-ad8c-3349-9ba1-c6a6d03b4549",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195320,
@@ -1236,21 +1246,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194847,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "a5109490-83be-33ca-a5eb-cc91f689f0f8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195314,
@@ -1270,21 +1281,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194848,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "c23f2293-08ef-3d6a-9268-3b2bf525f74d",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195307,
@@ -1304,21 +1316,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194849,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "fedbd8cb-3917-3d33-bbd9-a4a5ab019c8c",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195302,
@@ -1339,7 +1352,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -1347,14 +1361,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194850,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "2bca0823-3020-3f36-9a2b-7f121ec131f8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195291,
@@ -1374,21 +1387,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194851,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "7e251b90-b22d-30bb-9cb7-22c6ebb0fd36",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195288,
@@ -1408,21 +1422,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194852,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "55e5928f-b673-3cbd-9a4c-3fc9c252c4cb",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195280,
@@ -1442,21 +1457,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194853,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "1c3e90d4-1a99-3217-938d-8ebb0d1056d2",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195265,
@@ -1476,21 +1492,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194855,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "fe4ca4f2-04f3-37ff-b4a2-9deb59a35d0a",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195256,
@@ -1510,21 +1527,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194856,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "718e03d9-bf86-3387-98cf-8b77957c2482",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781756
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195251,
@@ -1544,21 +1562,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194857,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "9030a6a0-95a7-37da-9470-ff27b67f1757",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195246,
@@ -1578,21 +1597,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194858,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "d19477d7-fdd7-38e5-8a0b-8de77b6a5aa0",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195239,
@@ -1612,21 +1632,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194859,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "a1c5be05-8b31-313c-ad9f-c3aad95b336a",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195230,
@@ -1646,21 +1667,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194860,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "271eaaec-197f-35df-a27b-94ab6364d848",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195224,
@@ -1680,21 +1702,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194861,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "61d8df74-0123-3dbf-8ccf-8952d6d709ef",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195216,
@@ -1714,21 +1737,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194862,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "66b5e25a-6057-328d-9f8c-5ef05d264d95",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195207,
@@ -1748,21 +1772,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194863,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "ff0b4201-3e75-38f2-b5d7-1733b876824c",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195203,
@@ -1782,21 +1807,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194864,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "92058259-d27b-3586-a8f6-f5d657fe3d77",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195195,
@@ -1816,21 +1842,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194865,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "1b742523-1fd3-35f2-994c-6ffb29fbcaa1",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195186,
@@ -1850,21 +1877,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194866,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "6c6e54cf-bc71-3feb-a6d9-ed65806e0ce7",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195181,
@@ -1884,21 +1912,22 @@
       "synthesis_method": "",
       "characterization_tags": "",
       "collections": [],
-      "groups": [],
+      "groups": [
+        "Supllementary"
+      ],
       "status": "To Read",
       "notes": "",
       "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194867,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "4c9ec409-28bd-3621-9a8b-c9df3e9d04e8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195172,
@@ -1919,7 +1948,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -1927,14 +1957,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194868,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "a1d0529b-9852-3a58-baea-4521790b997c",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195168,
@@ -1955,7 +1984,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -1963,14 +1993,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194869,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "5ea05556-b978-3e76-91fc-159e5ac84782",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195161,
@@ -1991,7 +2020,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -1999,14 +2029,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194870,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "df40d7a8-9916-38f0-8490-173e549cdcd8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781757
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195152,
@@ -2027,7 +2056,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2035,14 +2065,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194871,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "e20c8017-2907-32fb-8ea4-4d53f28fe8ce",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195148,
@@ -2063,7 +2092,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2071,14 +2101,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194872,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "d45337eb-7df5-3170-b78d-04cbd9011c2d",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195140,
@@ -2099,7 +2128,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2107,14 +2137,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194873,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "5745d84e-2980-3a74-b950-7646b6b39899",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195132,
@@ -2135,7 +2164,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2143,14 +2173,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194874,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "84b3f679-4a5f-3eb9-a592-303a0bf57302",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195123,
@@ -2171,7 +2200,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2179,14 +2209,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194875,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "10ad7cd1-d931-311d-91d2-a9a40ade71fe",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195119,
@@ -2207,7 +2236,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2215,14 +2245,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194876,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "d3ef932a-2773-3c62-966c-41601dae24fc",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781758
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195111,
@@ -2243,7 +2272,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2251,14 +2281,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194877,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "3228e1a4-bd75-3731-891c-60817eb7844c",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195103,
@@ -2279,7 +2308,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2287,14 +2317,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194878,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "53e0d71f-6e3e-30ed-b0bb-e0a264204edb",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195097,
@@ -2315,7 +2344,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2323,14 +2353,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194879,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "0d806d30-646e-300c-aeb2-8ae83720c848",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195090,
@@ -2360,14 +2389,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194880,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "5924b819-5719-33e2-8c75-14a09b964126",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195083,
@@ -2388,7 +2416,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2396,14 +2425,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194881,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "a5900d61-c8ec-35c3-822b-b26d50208fbc",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195074,
@@ -2424,7 +2452,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2432,14 +2461,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194882,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "8b746d51-d5eb-332f-b8ee-fa26e5ce60c9",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781759
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195067,
@@ -2460,7 +2488,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2468,14 +2497,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194883,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "70367403-9ffc-34ba-9af2-458109ca1875",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781760
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195063,
@@ -2496,7 +2524,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2504,14 +2533,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194884,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "b5d32835-8ccb-398e-9080-684e56c51d93",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781761
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195057,
@@ -2532,7 +2560,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2540,14 +2569,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194885,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "8448cc45-ccf7-34f6-ac23-a925f5631209",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195049,
@@ -2568,7 +2596,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2576,14 +2605,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194886,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "523f1c00-8cf0-3b27-be16-003b185227a2",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195043,
@@ -2604,7 +2632,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2612,14 +2641,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194887,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "ea9f71c6-4b40-36d3-bb00-4e11afccb349",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195033,
@@ -2640,7 +2668,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2648,14 +2677,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194888,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "e40ff633-7219-39f8-b3ce-2796e47bc6a0",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195028,
@@ -2676,7 +2704,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2684,14 +2713,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194889,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "ad980fda-c196-33b8-9814-44210355c689",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195022,
@@ -2712,7 +2740,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2720,14 +2749,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194890,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "7b866da3-bf8f-3e81-9ce2-6fe4633117a4",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781762
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177195014,
@@ -2748,7 +2776,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2756,14 +2785,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194891,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "4b0e4af0-560b-350e-9dfe-8109151f35c1",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781763
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194997,
@@ -2784,7 +2812,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2792,14 +2821,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194893,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "5a5cf7a0-7ced-3782-bc7b-2b831ea5148e",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781763
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194991,
@@ -2820,7 +2848,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2828,14 +2857,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194894,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "84611eaa-528a-3d1c-a26d-cbb6a6a4b2e0",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781763
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194983,
@@ -2856,7 +2884,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2864,14 +2893,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194895,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "206704e4-f4ec-3d3e-bce0-729f107e5fd8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194976,
@@ -2892,7 +2920,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2900,14 +2929,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194896,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "44ec27ac-d20f-3ae2-9425-be8022da26db",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194969,
@@ -2928,7 +2956,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2936,14 +2965,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194897,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "4a1a2913-f4df-3c5a-8784-4bcab6483bcf",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194965,
@@ -2964,7 +2992,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -2972,14 +3001,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194898,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "21a5262f-fefe-3e1e-abd0-19ac97757849",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194959,
@@ -3000,7 +3028,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3008,14 +3037,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194899,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "34fe92b6-a391-3247-84b7-574dcf5a7c3f",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194952,
@@ -3036,7 +3064,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3044,14 +3073,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194900,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "fc499e7f-3b4e-314d-b699-34e895c86e73",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781764
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194945,
@@ -3072,7 +3100,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3080,14 +3109,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194901,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "757f5354-b5f9-34c2-badb-566c03620d52",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194938,
@@ -3108,7 +3136,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3116,14 +3145,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194902,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "658a8296-3679-35bf-860c-d1c827d0363c",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194930,
@@ -3144,7 +3172,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3152,14 +3181,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194903,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "e89aaf14-68b3-3549-905f-047723649ae8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194924,
@@ -3180,7 +3208,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3188,14 +3217,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194904,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "7ba9c838-1bc8-3438-af55-532087ab2462",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671
     },
     {
       "id": 1796177194914,
@@ -3216,7 +3244,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3224,15 +3253,14 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194905,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "9aaf553d-acdd-3402-800f-721a86365cd3",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "last_read_at": 1796186753212,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671,
+      "last_read_at": 1796186753212
     },
     {
       "id": 1796177194908,
@@ -3253,7 +3281,8 @@
       "characterization_tags": "",
       "collections": [],
       "groups": [
-        "MoSSe Stoner paper"
+        "MoSSe Stoner paper",
+        "Supllementary"
       ],
       "status": "To Read",
       "notes": "",
@@ -3261,14 +3290,13 @@
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194906,
-      "in_trash": true,
+      "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
       "allowed_groups": [],
       "mendeley_id": "815ab929-1170-3616-8ddc-82a57a795567",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796186618162,
-      "trashed_at": 1796186781765
+      "mendeley_synced_at": 1796186806671
     }
   ],
   "ref_collections": [],
@@ -3276,247 +3304,7 @@
     "MoSSe Stoner paper",
     "Supllementary"
   ],
-  "mendeley_dismissed": [
-    "mid:70f1fbd3-140d-36c9-ba14-4af901a9aff4",
-    "doi:10.1063/1.1612904",
-    "ttl:lowtemperatureatomiclayerdepositionliftoffmethodformicroelectronicandnanoelectronicapplications__2003",
-    "mid:30e3da7d-7a6a-3c29-98e6-9a8bf8a2435e",
-    "doi:10.1021/acsanm.5c05088",
-    "ttl:sensingtheartificiallyexpandedgeneticinformationsystemdnausingjanusmossemonolayersadensityfunctionaltheoryinvestigation__2026",
-    "mid:2561b223-9912-3846-b97b-a084ea44abca",
-    "doi:10.1039/d5ra00561b",
-    "ttl:dopingjanusmossemonolayerwithalgaandpasatomsandtheirclusterseffectivemethodsforthebandstructureandmagnetismengineering__2025",
-    "mid:5893edd2-20af-36d8-b0f6-f6af225de8b6",
-    "doi:10.1103/physrevb.97.235404",
-    "ttl:intrinsicandanisotropicrashbaspinsplittinginjanustransitionmetaldichalcogenidemonolayers__2018",
-    "mid:1cf4848c-97a1-35a0-980a-8db3adb3fa83",
-    "doi:10.1103/physrevb.106.235414",
-    "ttl:structuraldefectsinajanusmossemonolayeradensityfunctionaltheorystudy__2022",
-    "mid:9acb2d9d-d47a-32ef-a342-90a6c7eb5e8f",
-    "doi:10.1103/revmodphys.82.1539",
-    "ttl:anomaloushalleffect__2010",
-    "mid:b3652294-1011-3a3d-a1e1-de540245ec67",
-    "doi:10.1103/revmodphys.82.1959",
-    "ttl:berryphaseeffectsonelectronicproperties__2010",
-    "mid:08e688af-60af-36b4-a21d-895a253b0fad",
-    "doi:10.1088/1361-648x/abed1c",
-    "ttl:electriccontrolofnearlyfreeelectronstatesandferromagnetisminthetransitionmetaldichalcogenidesmonolayers__2021",
-    "mid:12db199e-9a7e-3ab8-86b9-bfe977e88473",
-    "doi:10.1038/s41535-017-0051-6",
-    "ttl:electricalcontroloftheanomalousvalleyhalleffectinantiferrovalleybilayers__2017",
-    "mid:720af5ef-5c64-3e2f-b1f0-75548153deeb",
-    "doi:10.1088/1361-648x/aa6e6e",
-    "ttl:intrinsicvalleypolarizationofmagneticvsemonolayers__2017",
-    "mid:3459542d-c3af-3108-8923-fd63db8b7d1b",
-    "doi:10.1126/sciadv.adu4696",
-    "ttl:valleyspinpolarizationatzeromagneticfieldinducedbystrongholeholeinteractionsinmonolayerwse__2025",
-    "mid:06ead8e2-2602-3738-917a-e90131c06a93",
-    "doi:10.1103/physrevb.98.161406",
-    "ttl:valleypolarizedmagneticstateinholedopedmonolayersoftransitionmetaldichalcogenides__2018",
-    "mid:e4fb4946-9f9f-3fc6-83c5-edf0a0c27f07",
-    "doi:10.1039/c9tc06837f",
-    "ttl:modulationofnearlyfreeelectronstatesinhydroxylfunctionalizedmxenesafirstprinciplesstudy__2020",
-    "mid:fd7b6ebe-0502-3c80-aacf-5dd8dcff61a5",
-    "doi:10.1038/nnano.2014.25",
-    "ttl:optoelectronicdevicesbasedonelectricallytunablepndiodesinamonolayerdichalcogenide__2014",
-    "mid:e4dae6e4-edca-3775-90b3-43bbda05ed49",
-    "doi:10.1038/nature08105",
-    "ttl:directobservationofawidelytunablebandgapinbilayergraphene__2009",
-    "mid:81ccab19-810e-36de-9ec8-556be8f5e8c5",
-    "doi:10.1002/0470068329",
-    "ttl:physicsofsemiconductordevices__2006",
-    "mid:296a8815-ba01-33f2-969e-c1683ce520c5",
-    "ttl:acdcmoduleusersguide__2025",
-    "mid:dda8ead7-d280-3313-a81c-cc6eb18f07dc",
-    "doi:10.1107/s0021889811038970",
-    "ttl:vesta3forthreedimensionalvisualizationofcrystalvolumetricandmorphologydata__2011",
-    "mid:50c49d55-6dc8-3caf-b735-f6d62e7e3c32",
-    "doi:10.1021/acs.nanolett.5b03218",
-    "ttl:electricallytunablebandgapsinbilayermos__2015",
-    "mid:eebf9f17-d4ad-3771-9dd6-a16075f23e56",
-    "doi:10.1126/science.1250140",
-    "ttl:thevalleyhalleffectinmostransistors__2014",
-    "mid:3476ed1f-9376-3173-9229-b7216da2a6cc",
-    "doi:10.1007/978-981-16-0069-2_2",
-    "ttl:basicelementsofspintronics__2021",
-    "mid:62a73117-ad8c-3349-9ba1-c6a6d03b4549",
-    "doi:10.1021/acs.jpclett.3c00883",
-    "ttl:electricfieldcontrolofspinpolarizationaboveroomtemperatureinsinglelayeratypeantiferromagneticsemiconductor__2023",
-    "mid:a5109490-83be-33ca-a5eb-cc91f689f0f8",
-    "doi:10.1021/acs.nanolett.6c00252",
-    "ttl:electricfieldinducedtwodimensionalfullycompensatedferrimagnetismandemergenttransportphenomena__2026",
-    "mid:c23f2293-08ef-3d6a-9268-3b2bf525f74d",
-    "doi:10.1103/physrevb.21.3207",
-    "ttl:experimentalenergybanddispersionsandmagneticexchangesplittingforcobalt__1980",
-    "mid:fedbd8cb-3917-3d33-bbd9-a4a5ab019c8c",
-    "doi:10.1038/s41586-021-03449-8",
-    "ttl:rashbavalleysandquantumhallstatesinfewlayerblackarsenic__2021",
-    "mid:2bca0823-3020-3f36-9a2b-7f121ec131f8",
-    "doi:10.1021/acs.nanolett.8b02300",
-    "ttl:dynamicsandspinvalleylockingeffectsinmonolayertransitionmetaldichalcogenides__2018",
-    "mid:7e251b90-b22d-30bb-9cb7-22c6ebb0fd36",
-    "doi:10.1038/s41524-021-00498-5",
-    "ttl:highperformancewannierinterpolationofberrycurvatureandrelatedquantitieswithwannierberricode__2021",
-    "mid:55e5928f-b673-3cbd-9a4c-3fc9c252c4cb",
-    "doi:10.1103/physrevb.46.16067",
-    "ttl:adsorbatesubstrateandadsorbateadsorbateinteractionsofnaandkadlayersonal111__1992",
-    "mid:1c3e90d4-1a99-3217-938d-8ebb0d1056d2",
-    "doi:10.1103/physrevb.59.12301",
-    "ttl:dipolecorrectionforsurfacesupercellcalculations__1999",
-    "mid:fe4ca4f2-04f3-37ff-b4a2-9deb59a35d0a",
-    "doi:10.1103/physrevlett.108.196802",
-    "ttl:coupledspinandvalleyphysicsinmonolayersofmosandothergroupvidichalcogenides__2012",
-    "mid:718e03d9-bf86-3387-98cf-8b77957c2482",
-    "doi:10.1021/acsami.1c00403",
-    "ttl:stonerferromagnetisminholedopedcumiiiaowithmiiiaalgaandin__2021",
-    "mid:9030a6a0-95a7-37da-9470-ff27b67f1757",
-    "doi:10.1103/physrevb.111.125152",
-    "ttl:electricfieldcontrolledmagnetismandholedopinginmonolayerfeseonapolarnaclsubstrate__2025",
-    "mid:d19477d7-fdd7-38e5-8a0b-8de77b6a5aa0",
-    "doi:10.1103/physrevb.105.104416",
-    "ttl:substantialelectroniccorrelationeffectsontheelectronicpropertiesinajanusfeclfmonolayer__2022",
-    "mid:a1c5be05-8b31-313c-ad9f-c3aad95b336a",
-    "doi:10.1103/physrevb.106.035125",
-    "ttl:electricfieldandstraininducedbandgapengineeringandmanipulationoftherashbaspinsplittinginjanusvanderwaalsheterostructures__2022",
-    "mid:271eaaec-197f-35df-a27b-94ab6364d848",
-    "doi:10.1021/acs.jpclett.7b02841",
-    "ttl:electronicandopticalpropertiesofpristineandverticalandlateralheterostructuresofjanusmosseandwsse__2017",
-    "mid:61d8df74-0123-3dbf-8ccf-8952d6d709ef",
-    "doi:10.1021/acs.jpcc.8b05792",
-    "ttl:efficientchargeseparationin2djanusvanderwaalsstructureswithbuiltinelectricfieldsandintrinsicpndoping__2018",
-    "mid:66b5e25a-6057-328d-9f8c-5ef05d264d95",
-    "doi:10.1103/physrevapplied.16.024001",
-    "ttl:bandalignmentinmonolayerboronphosphidewithjanusmosseheterobilayersunderstrainandelectricfield__2021",
-    "mid:ff0b4201-3e75-38f2-b5d7-1733b876824c",
-    "doi:10.1021/acs.jpclett.8b03463",
-    "ttl:intrinsicelectricfieldinducedpropertiesinjanusmossevanderwaalsstructures__2019",
-    "mid:92058259-d27b-3586-a8f6-f5d657fe3d77",
-    "doi:10.1038/s41699-021-00253-w",
-    "ttl:dipoleinducedohmiccontactsbetweenmonolayerjanusmosseandbulkmetals__2021",
-    "mid:1b742523-1fd3-35f2-994c-6ffb29fbcaa1",
-    "doi:10.1021/acs.nanolett.0c03412",
-    "ttl:excitonicdynamicsinjanusmosseandwssemonolayers__2021",
-    "mid:6c6e54cf-bc71-3feb-a6d9-ed65806e0ce7",
-    "doi:10.1021/acsnano.7b03186",
-    "ttl:janusmonolayertransitionmetaldichalcogenides__2017",
-    "mid:4c9ec409-28bd-3621-9a8b-c9df3e9d04e8",
-    "doi:10.1038/nnano.2017.100",
-    "ttl:janusmonolayersoftransitionmetaldichalcogenides__2017",
-    "mid:a1d0529b-9852-3a58-baea-4521790b997c",
-    "doi:10.1038/natrevmats.2017.33",
-    "ttl:2dtransitionmetaldichalcogenides__2017",
-    "mid:5ea05556-b978-3e76-91fc-159e5ac84782",
-    "doi:10.1088/2053-1583/ae2b82",
-    "ttl:the2dmaterialsroadmap__2026",
-    "mid:df40d7a8-9916-38f0-8490-173e549cdcd8",
-    "doi:10.1038/nature26154",
-    "ttl:correlatedinsulatorbehaviourathalffillinginmagicanglegraphenesuperlattices__2018",
-    "mid:e20c8017-2907-32fb-8ea4-4d53f28fe8ce",
-    "doi:10.1103/kqy8-myz1",
-    "ttl:altermagneticproximityeffect__2026",
-    "mid:d45337eb-7df5-3170-b78d-04cbd9011c2d",
-    "doi:10.1038/s41565-019-0438-6",
-    "ttl:magnetic2dmaterialsandheterostructures__2019",
-    "mid:5745d84e-2980-3a74-b950-7646b6b39899",
-    "doi:10.1080/14786443309462241",
-    "ttl:lxxxatomicmomentsinferromagneticmetalsandalloyswithnonferromagneticelements__1933",
-    "mid:84b3f679-4a5f-3eb9-a592-303a0bf57302",
-    "doi:10.1103/physrevapplied.9.044029",
-    "ttl:tuningtheelectronicopticalandmagneticpropertiesofmonolayergasewithaverticalelectricfield__2018",
-    "mid:10ad7cd1-d931-311d-91d2-a9a40ade71fe",
-    "doi:10.1039/d2ra02030k",
-    "ttl:adsorptionofgasmoleculesonbuckledgaasmonolayerafirstprinciplesstudy__2022",
-    "mid:d3ef932a-2773-3c62-966c-41601dae24fc",
-    "doi:10.1021/acs.jpcc.5b00353",
-    "ttl:phasetransitionmechanismandelectrochemicalpropertiesofnanocrystallinemoseasanodematerialsforthehighperformancelithiumionbattery__2015",
-    "mid:3228e1a4-bd75-3731-891c-60817eb7844c",
-    "doi:10.1103/physrevlett.95.226801",
-    "ttl:quantumspinhalleffectingraphene__2005",
-    "mid:53e0d71f-6e3e-30ed-b0bb-e0a264204edb",
-    "doi:10.1103/physrevb.89.155429",
-    "ttl:valleypolarizationinmagneticallydopedsinglelayertransitionmetaldichalcogenides__2014",
-    "mid:0d806d30-646e-300c-aeb2-8ae83720c848",
-    "doi:10.1103/physrevb.92.121403",
-    "ttl:giantandtunablevalleydegeneracysplittinginmote__2015",
-    "mid:5924b819-5719-33e2-8c75-14a09b964126",
-    "doi:10.1103/physrevlett.133.136401",
-    "ttl:electronlocalizationfunctionfornoncollinearspins__2024",
-    "mid:a5900d61-c8ec-35c3-822b-b26d50208fbc",
-    "doi:10.1103/physrev.140.a1133",
-    "ttl:selfconsistentequationsincludingexchangeandcorrelationeffects__1965",
-    "mid:8b746d51-d5eb-332f-b8ee-fa26e5ce60c9",
-    "doi:10.1103/physrev.136.b864",
-    "ttl:inhomogeneouselectrongas__1964",
-    "mid:70367403-9ffc-34ba-9af2-458109ca1875",
-    "doi:10.1103/physrevlett.51.686",
-    "ttl:externalfieldsintheselfconsistenttheoryofelectronicstatesanewmethodfordirectevaluationofmacroscopicandmicroscopicdielectricresponse__1983",
-    "mid:b5d32835-8ccb-398e-9080-684e56c51d93",
-    "doi:10.1103/physrevb.65.035109",
-    "ttl:maximallylocalizedwannierfunctionsforentangledenergybands__2001",
-    "mid:8448cc45-ccf7-34f6-ac23-a925f5631209",
-    "doi:10.1103/physrevb.56.12847",
-    "ttl:maximallylocalizedgeneralizedwannierfunctionsforcompositeenergybands__1997",
-    "mid:523f1c00-8cf0-3b27-be16-003b185227a2",
-    "doi:10.1103/physrevb.13.5188",
-    "ttl:specialpointsforbrillouinzoneintegrations__1976",
-    "mid:ea9f71c6-4b40-36d3-bb00-4e11afccb349",
-    "doi:10.1063/1.1564060",
-    "ttl:hybridfunctionalsbasedonascreenedcoulombpotential__2003",
-    "mid:e40ff633-7219-39f8-b3ce-2796e47bc6a0",
-    "doi:10.1103/physrevlett.77.3865",
-    "ttl:generalizedgradientapproximationmadesimple__1996",
-    "mid:ad980fda-c196-33b8-9814-44210355c689",
-    "doi:10.1063/5.0005082",
-    "ttl:quantumespressotowardtheexascale__2020",
-    "mid:7b866da3-bf8f-3e81-9ce2-6fe4633117a4",
-    "doi:10.1524/zkri.220.5.567.65075",
-    "ttl:firstprinciplesmethodsusingcastep__2005",
-    "mid:4b0e4af0-560b-350e-9dfe-8109151f35c1",
-    "doi:10.1126/sciadv.abb7721",
-    "ttl:voltageinducedferromagnetisminadiamagnet__2020",
-    "mid:5a5cf7a0-7ced-3782-bc7b-2b831ea5148e",
-    "doi:10.1021/nn301505x",
-    "ttl:electricfieldeffectsonarmchairmosnanoribbons__2012",
-    "mid:84611eaa-528a-3d1c-a26d-cbb6a6a4b2e0",
-    "doi:10.1103/physrevmaterials.5.064007",
-    "ttl:multiplecontroloffewlayerjanusmossesystems__2021",
-    "mid:206704e4-f4ec-3d3e-bce0-729f107e5fd8",
-    "doi:10.1021/nn403738b",
-    "ttl:electricallydriventuningofthedielectricconstantinmoslayers__2013",
-    "mid:44ec27ac-d20f-3ae2-9425-be8022da26db",
-    "doi:10.1038/s41467-019-13501-x",
-    "ttl:resonantopticalstarkeffectinmonolayerws__2019",
-    "mid:4a1a2913-f4df-3c5a-8784-4bcab6483bcf",
-    "doi:10.1103/physrevb.84.205325",
-    "ttl:tunablebandgapsinbilayertransitionmetaldichalcogenides__2011",
-    "mid:21a5262f-fefe-3e1e-abd0-19ac97757849",
-    "doi:10.1038/s41524-022-00944-y",
-    "ttl:electriccontrolledtunablethermalswitchbasedonjanusmonolayermosse__2022",
-    "mid:34fe92b6-a391-3247-84b7-574dcf5a7c3f",
-    "doi:10.1021/jp307124d",
-    "ttl:tuningelectronicstructureofbilayermosbyverticalelectricfieldafirstprinciplesinvestigation__2012",
-    "mid:fc499e7f-3b4e-314d-b699-34e895c86e73",
-    "doi:10.1103/physrevb.104.075435",
-    "ttl:spinhalleffectinthemonolayerjanuscompoundmosseenhancedbyrashbaspinorbitcoupling__2021",
-    "mid:757f5354-b5f9-34c2-badb-566c03620d52",
-    "doi:10.1038/s41467-018-03888-4",
-    "ttl:tuningisingsuperconductivitywithlayerandspinorbitcouplingintwodimensionaltransitionmetaldichalcogenides__2018",
-    "mid:658a8296-3679-35bf-860c-d1c827d0363c",
-    "doi:10.1103/physrevb.104.195134",
-    "ttl:spinvalleylockedinstabilitiesinmoirtransitionmetaldichalcogenideswithconventionalandhigherordervanhovesingularities__2021",
-    "mid:e89aaf14-68b3-3549-905f-047723649ae8",
-    "doi:10.1021/acs.jpclett.7b02507",
-    "ttl:giantvalleysplittingandvalleypolarizedplasmonicsingroupvtransitionmetaldichalcogenidemonolayers__2017",
-    "mid:7ba9c838-1bc8-3438-af55-532087ab2462",
-    "doi:10.1038/s41467-026-73279-7",
-    "ttl:ultrafastswitchingandhighendurancenonvolatilememoryenabledbyintrinsicswitchablepolarizationinsemiconductingjanusmonolayers__2026",
-    "mid:9aaf553d-acdd-3402-800f-721a86365cd3",
-    "doi:10.1038/s41928-019-0338-7",
-    "ttl:aferroelectricsemiconductorfieldeffecttransistor__2019",
-    "mid:815ab929-1170-3616-8ddc-82a57a795567",
-    "doi:10.1038/s41467-020-20257-2",
-    "ttl:twodimensionalferroelectricchanneltransistorsintegratingultrafastmemoryandneuralcomputing__2021"
-  ],
+  "mendeley_dismissed": [],
   "structures": [
     {
       "id": 1795409665404,
