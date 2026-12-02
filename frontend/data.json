@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T02:00:25.795Z",
+  "exported_at": "2026-12-02T02:06:19.835Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -483,7 +483,7 @@
       "in_trash": true,
       "last_read_at": 1796176412928,
       "favorite": true,
-      "trashed_at": 1796176053331,
+      "trashed_at": 1796177177914,
       "is_my_pub": false,
       "issue": "11"
     },
@@ -510,7 +510,7 @@
       "collections": [],
       "groups": [],
       "in_trash": true,
-      "trashed_at": 1796175935636,
+      "trashed_at": 1796177177914,
       "last_read_at": 1796176411149,
       "issue": "3"
     },
@@ -537,7 +537,9 @@
       "collections": [],
       "groups": [],
       "last_read_at": 1796176411952,
-      "issue": "1"
+      "issue": "1",
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794966735670,
@@ -562,7 +564,9 @@
       "collections": [],
       "groups": [],
       "last_read_at": 1796176360712,
-      "issue": "5"
+      "issue": "5",
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794966617977,
@@ -587,7 +591,9 @@
       "collections": [],
       "groups": [],
       "last_read_at": 1796176367032,
-      "issue": "43"
+      "issue": "43",
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794966590683,
@@ -610,7 +616,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794791207173,
@@ -633,7 +641,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572247854,
@@ -660,7 +670,9 @@
         "grp_dft_team_gun1"
       ],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572106086,
@@ -683,7 +695,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572091315,
@@ -706,7 +720,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572081666,
@@ -729,7 +745,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572073248,
@@ -752,7 +770,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572062022,
@@ -775,7 +795,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 1794572009312,
@@ -798,7 +820,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 16,
@@ -827,7 +851,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 15,
@@ -858,7 +884,9 @@
       "collections": [],
       "groups": [],
       "last_read_at": 1796176327857,
-      "is_my_pub": true
+      "is_my_pub": true,
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 14,
@@ -887,7 +915,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 13,
@@ -916,7 +946,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     },
     {
       "id": 4,
@@ -945,7 +977,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "in_trash": true,
+      "trashed_at": 1796177177914
     }
   ],
   "ref_collections": [],
@@ -5982,8 +6016,8 @@
       "passwordHash": "26f6141aafea1c9f3ede369a3918e9e82bc3cd7f1fe3d118b99ea8e23ede2150",
       "registeredAt": "2026-11-27 19:40:59",
       "lastLoginAt": "2026-11-27 19:40:59",
-      "lastUpdatedAt": "2026-12-02 10:44:31",
-      "updatedAtMs": 1796175871126,
+      "lastUpdatedAt": "2026-12-02 11:06:17",
+      "updatedAtMs": 1796177177915,
       "workspace": {
         "schedule": [
           {
@@ -6028,7 +6062,9 @@
             "owner_email": "tlamvux@gmail.com",
             "owner_name": "Vu Tien Lam",
             "collections": [],
-            "groups": []
+            "groups": [],
+            "in_trash": true,
+            "trashed_at": 1796177177914
           },
           {
             "id": 1794980221631,
@@ -6054,7 +6090,9 @@
             "owner_email": "tlamvux@gmail.com",
             "owner_name": "Vu Tien Lam",
             "collections": [],
-            "groups": []
+            "groups": [],
+            "in_trash": true,
+            "trashed_at": 1796177177914
           }
         ],
         "structures": [
