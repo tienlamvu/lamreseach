@@ -25,7 +25,7 @@ window.TOPO_RASHBA_STATE = {
 
 // ---------------- Sub-Tab Switcher inside Post-Data Processing ----------------
 
-function switchPostDataSubTab(subKey) {
+function switchPostDataSubTab(subKey, opts = {}) {
   const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
   TOPO_RASHBA_STATE.activeSubTab = key;
   const pDist = document.getElementById("pd-subpane-distances");
@@ -40,14 +40,19 @@ function switchPostDataSubTab(subKey) {
   if (bDist) bDist.classList.toggle("active", key === "distances");
   if (bRash) bRash.classList.toggle("active", key === "rashba");
   if (bVal) bVal.classList.toggle("active", key === "valley");
+  if (!opts.skipUrlSync && typeof syncUrlWithPostDataSubTab === "function") {
+    syncUrlWithPostDataSubTab(key, { replace: Boolean(opts.replaceUrl) });
+  }
   if (key === "rashba") {
     initTopoRashbaTab();
     renderTopoRashbaAll();
   } else if (key === "valley") {
     if (typeof initSpinValleyTab === "function") initSpinValleyTab();
+    if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
   } else if (typeof renderPostDataTab === "function") {
     renderPostDataTab();
   }
+  syncPostPlotFormatUI();
 }
 window.switchPostDataSubTab = switchPostDataSubTab;
 
@@ -837,7 +842,7 @@ function syncPostPlotFormatUI() {
     titleSize: 14, axisLabelSize: 13, tickSize: 11.5, legendSize: 11,
     borderWidth: 1.5, lineWidth: 2.0, tickDir: "in", gridMode: "subtle", inkColor: "#000000", boldAxes: true, exportScale: 4
   };
-  ["tr", "pd"].forEach(pfx => {
+  ["tr", "pd", "sv"].forEach(pfx => {
     const setV = (sfx, v) => {
       const el = document.getElementById(`${pfx}-fmt-${sfx}`);
       if (!el) return;
@@ -866,6 +871,7 @@ function applyPostPlotStylePreset(presetKey) {
   syncPostPlotFormatUI();
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   renderTopoRashbaAll();
+  if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
 }
 window.applyPostPlotStylePreset = applyPostPlotStylePreset;
 
@@ -900,7 +906,10 @@ function updatePostPlotFormatFromUI(prefix = "tr") {
 window.updatePostPlotFormatFromUI = updatePostPlotFormatFromUI;
 
 function focusPostPlotFormatCard(prefix = null) {
-  const pfx = prefix || (TOPO_RASHBA_STATE.activeSubTab === "rashba" ? "tr" : "pd");
+  const pfx = prefix || (
+    TOPO_RASHBA_STATE.activeSubTab === "rashba" ? "tr"
+      : (TOPO_RASHBA_STATE.activeSubTab === "valley" ? "sv" : "pd")
+  );
   const det = document.getElementById(`${pfx}-format-details`);
   if (det) det.open = true;
   const card = document.getElementById(`${pfx}-format-card`);

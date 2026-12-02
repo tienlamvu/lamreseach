@@ -353,6 +353,38 @@ const TAB_URL_SLUGS = {
 };
 window.TAB_URL_SLUGS = TAB_URL_SLUGS;
 
+const POST_DATA_SUBTAB_SLUGS = {
+  "distances": "computation/post-data-processing/interlayer-distances",
+  "rashba": "computation/post-data-processing/rashba-topology",
+  "valley": "computation/post-data-processing/spin-valley-splitting"
+};
+const POST_DATA_SUBTAB_TITLES = {
+  "distances": "Interlayer & Bond Distances",
+  "rashba": "Rashba, Spin Texture & Topology",
+  "valley": "Spin & Valley Splitting"
+};
+const POST_DATA_SUBTAB_ALIASES = {
+  "distances": "distances",
+  "interlayer": "distances",
+  "interlayer-distances": "distances",
+  "bonds": "distances",
+  "computation/post-data-processing/interlayer-distances": "distances",
+  "computation/post-data-processing/distances": "distances",
+  "rashba": "rashba",
+  "topology": "rashba",
+  "rashba-topology": "rashba",
+  "spin-texture": "rashba",
+  "computation/post-data-processing/rashba-topology": "rashba",
+  "computation/post-data-processing/rashba": "rashba",
+  "valley": "valley",
+  "spin-valley": "valley",
+  "spin-valley-splitting": "valley",
+  "valley-splitting": "valley",
+  "computation/post-data-processing/spin-valley-splitting": "valley",
+  "computation/post-data-processing/valley": "valley"
+};
+window.POST_DATA_SUBTAB_SLUGS = POST_DATA_SUBTAB_SLUGS;
+
 const TAB_SLUG_TO_ID = (() => {
   const map = {};
   Object.entries(TAB_URL_SLUGS).forEach(([tabId, slug]) => {
@@ -384,6 +416,16 @@ const TAB_SLUG_TO_ID = (() => {
     "post-processing": "post-data",
     "computation/post-processing": "post-data",
     "cif-batch": "post-data",
+    "interlayer-distances": "post-data",
+    "distances": "post-data",
+    "rashba-topology": "post-data",
+    "rashba": "post-data",
+    "spin-valley-splitting": "post-data",
+    "spin-valley": "post-data",
+    "valley": "post-data",
+    "computation/post-data-processing/interlayer-distances": "post-data",
+    "computation/post-data-processing/rashba-topology": "post-data",
+    "computation/post-data-processing/spin-valley-splitting": "post-data",
     "report": "weekly-report",
     "journal": "manuscript",
     "plagiarism": "manuscript",
@@ -502,11 +544,109 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
   document.title = itemLabel ? `${itemLabel} — ${tabShort} | ${baseTitle}` : `${tabShort} | ${baseTitle}`;
 }
 
+function resolvePostDataSubTabFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const subQ = (params.get("sub") || params.get("tool") || "").trim().toLowerCase();
+    if (subQ && POST_DATA_SUBTAB_ALIASES[subQ]) return POST_DATA_SUBTAB_ALIASES[subQ];
+    const qTab = (params.get("tab") || "").trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+    if (qTab && POST_DATA_SUBTAB_ALIASES[qTab]) return POST_DATA_SUBTAB_ALIASES[qTab];
+    if (qTab.includes("/")) {
+      const leaf = qTab.split("/").pop();
+      if (POST_DATA_SUBTAB_ALIASES[leaf]) return POST_DATA_SUBTAB_ALIASES[leaf];
+    }
+    const rawHash = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase().split("?")[0];
+    if (rawHash && POST_DATA_SUBTAB_ALIASES[rawHash]) return POST_DATA_SUBTAB_ALIASES[rawHash];
+    if (rawHash.includes("/")) {
+      const leaf = rawHash.split("/").pop();
+      if (POST_DATA_SUBTAB_ALIASES[leaf]) return POST_DATA_SUBTAB_ALIASES[leaf];
+    }
+  } catch (_) {}
+  return null;
+}
+window.resolvePostDataSubTabFromUrl = resolvePostDataSubTabFromUrl;
+
+function getPostDataSubTabShareUrl(subKey) {
+  const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
+  const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const cleanSlug = encodeURIComponent(slug).replace(/%2F/gi, "/");
+  return `${base}?tab=${cleanSlug}`;
+}
+window.getPostDataSubTabShareUrl = getPostDataSubTabShareUrl;
+
+function syncUrlWithPostDataSubTab(subKey, opts = {}) {
+  try {
+    const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
+    const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
+    const urlObj = new URL(window.location.href);
+    urlObj.searchParams.set("tab", slug);
+    urlObj.searchParams.delete("sub");
+    urlObj.searchParams.delete("tool");
+    urlObj.searchParams.delete("lecture");
+    urlObj.searchParams.delete("structure");
+    urlObj.searchParams.delete("struct");
+    urlObj.searchParams.delete("cd");
+    urlObj.searchParams.delete("article");
+    const qs = formatCleanQueryString(urlObj);
+    const nextUrl = `${urlObj.pathname}?${qs}`;
+    const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== curUrl) {
+      if (opts.replace) {
+        window.history.replaceState({ tabId: "post-data", postDataSub: key }, "", nextUrl);
+      } else {
+        window.history.pushState({ tabId: "post-data", postDataSub: key }, "", nextUrl);
+      }
+    }
+    updatePageDocumentTitle("post-data", POST_DATA_SUBTAB_TITLES[key] || "");
+  } catch (_) {}
+}
+window.syncUrlWithPostDataSubTab = syncUrlWithPostDataSubTab;
+
+async function copyActivePostDataSubTabUrl(btnEl = null) {
+  const activeKey = (typeof TOPO_RASHBA_STATE !== "undefined" && TOPO_RASHBA_STATE.activeSubTab)
+    ? TOPO_RASHBA_STATE.activeSubTab
+    : "distances";
+  const url = getPostDataSubTabShareUrl(activeKey);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    if (btnEl) {
+      const prev = btnEl.innerHTML;
+      btnEl.innerHTML = "✅ Copied URL";
+      setTimeout(() => { btnEl.innerHTML = prev; }, 1600);
+    }
+    if (typeof showToast === "function") {
+      showToast(`🔗 Copied direct tool URL: ${url}`, "success");
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+window.copyActivePostDataSubTabUrl = copyActivePostDataSubTabUrl;
+
 function syncUrlWithTab(tabId, opts = {}) {
   try {
+    if (tabId === "post-data") {
+      const subKey = opts.postDataSub || resolvePostDataSubTabFromUrl() ||
+        ((typeof TOPO_RASHBA_STATE !== "undefined" && TOPO_RASHBA_STATE.activeSubTab) || "distances");
+      syncUrlWithPostDataSubTab(subKey, opts);
+      return;
+    }
     const slug = TAB_URL_SLUGS[tabId] || tabId || "dashboard";
     const urlObj = new URL(window.location.href);
     urlObj.searchParams.set("tab", slug);
+    urlObj.searchParams.delete("sub");
+    urlObj.searchParams.delete("tool");
     if (tabId !== "dft-theory") urlObj.searchParams.delete("lecture");
     if (tabId !== "structures") {
       urlObj.searchParams.delete("structure");
@@ -695,10 +835,14 @@ function handleAppRouteFromUrl(opts = {}) {
     }
   }
 
-  // 4) Menu Tab deep-link (?tab=data-analysis, ?tab=references, ?tab=structures, #calendar, ...)
+  // 4) Menu Tab deep-link (?tab=data-analysis, ?tab=references, ?tab=structures, ?tab=computation/post-data-processing/spin-valley-splitting, ...)
   const targetTab = resolveInitialTabFromUrl();
   if (targetTab) {
-    switchTab(targetTab, null, { skipUrlSync: isPop, replaceUrl: isInit });
+    const pdSub = targetTab === "post-data" ? resolvePostDataSubTabFromUrl() : null;
+    switchTab(targetTab, null, { skipUrlSync: isPop, replaceUrl: isInit, postDataSub: pdSub });
+    if (targetTab === "post-data" && pdSub && typeof switchPostDataSubTab === "function") {
+      switchPostDataSubTab(pdSub, { skipUrlSync: true });
+    }
     return true;
   }
 
@@ -819,7 +963,7 @@ function switchTab(tabId, btnEl, opts = {}) {
 
   // Sync dedicated tab URL (?tab=<slug>) cleanly
   if (!opts.skipUrlSync) {
-    syncUrlWithTab(tabId, { replace: Boolean(opts.replaceUrl) });
+    syncUrlWithTab(tabId, { replace: Boolean(opts.replaceUrl), postDataSub: opts.postDataSub });
   }
 
   if (tabId === "calendar") {
@@ -833,6 +977,10 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof initPostDataTab === "function") initPostDataTab();
     if (typeof initTopoRashbaTab === "function") initTopoRashbaTab();
     if (typeof initSpinValleyTab === "function") initSpinValleyTab();
+    const targetSub = opts.postDataSub || (typeof TOPO_RASHBA_STATE !== "undefined" ? TOPO_RASHBA_STATE.activeSubTab : null);
+    if (targetSub && typeof switchPostDataSubTab === "function") {
+      switchPostDataSubTab(targetSub, { skipUrlSync: true });
+    }
   } else if (tabId === "toolkit") {
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
   } else if (tabId === "dft-theory") {

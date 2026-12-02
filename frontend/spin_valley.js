@@ -188,6 +188,14 @@
     paramName: "Electric field",
     paramUnit: "V/Å",
     temperatureK: 300,
+    fermiAlignMode: "native", // "native" | "ref_case" | "vbm_ref" | "raw"
+    fermiLinePos: "zero", // "zero" | "ref_ef" | "mean_ef" | "vbm" | "midgap" | "custom"
+    customFermiEv: 0.0,
+    showFermiLine: true,
+    showEfZone: true,
+    commonEfY: 0.0,
+    commonEfLabel: "E_F = 0.00 eV",
+    energyAxisMode: "rel_ef", // "rel_ef" | "rel_vbm" | "raw"
     yBreak: true,
     bandEmin: -1.6,
     bandEmax: 2.2,
@@ -200,7 +208,7 @@
     fmt: {
       fontFamily: "Times New Roman",
       fontSize: 13,
-      dpi: 300,
+      dpi: 400,
       lineWidth: 2.0,
       markerSize: 5.5
     },
@@ -380,9 +388,56 @@
   //   5. Origin Exported Tables (.csv / .tsv / .txt / .dat / .xlsx) & Paste
   // --------------------------------------------------------------------------
 
+  function parseCastepOutputMeta(text) {
+    // Parse companion *.castep output for authoritative SCF Fermi energy (eV/Ha),
+    // applied external electric field, and integrated spin moment (Stoner magnetism)!
+    const s = String(text || "");
+    const meta = {};
+    // 1) Fermi energy (pick last SCF value in file)
+    const efSingleMatches = [...s.matchAll(/Fermi energy\s*(?:for\s+spin\s+up\s+electrons\s+is)?\s*[:=]\s*([+-]?[\d.eE+-]+)\s*(eV|Ha|Hartree|a\.u\.)?/gi)];
+    if (efSingleMatches.length) {
+      const m = efSingleMatches[efSingleMatches.length - 1];
+      let v = parseFloat(m[1]);
+      if (Number.isFinite(v)) {
+        const unit = (m[2] || "eV").toLowerCase();
+        if (unit.startsWith("ha") || unit.startsWith("a.u")) v *= HA_TO_EV;
+        meta.efCastepEv = v;
+      }
+    }
+    const efUpM = [...s.matchAll(/Fermi energy for spin up electrons is\s*[:=]?\s*([+-]?[\d.eE+-]+)\s*(eV|Ha)?/gi)];
+    const efDnM = [...s.matchAll(/Fermi energy for spin down electrons is\s*[:=]?\s*([+-]?[\d.eE+-]+)\s*(eV|Ha)?/gi)];
+    if (efUpM.length) {
+      const m = efUpM[efUpM.length - 1];
+      let v = parseFloat(m[1]);
+      if (Number.isFinite(v)) meta.efUpCastepEv = (m[2] && /ha/i.test(m[2])) ? v * HA_TO_EV : v;
+    }
+    if (efDnM.length) {
+      const m = efDnM[efDnM.length - 1];
+      let v = parseFloat(m[1]);
+      if (Number.isFinite(v)) meta.efDnCastepEv = (m[2] && /ha/i.test(m[2])) ? v * HA_TO_EV : v;
+    }
+    if (!Number.isFinite(meta.efCastepEv) && Number.isFinite(meta.efUpCastepEv)) {
+      meta.efCastepEv = Number.isFinite(meta.efDnCastepEv)
+        ? 0.5 * (meta.efUpCastepEv + meta.efDnCastepEv)
+        : meta.efUpCastepEv;
+    }
+    // 2) External electric field (if echoed in *.castep)
+    const efFieldM = s.match(/(?:External\s+E-?field|Applied\s+electric\s+field)\s*[:=]?\s*\(?\s*([+-]?[\d.eE+-]+)[,\s]+([+-]?[\d.eE+-]+)[,\s]+([+-]?[\d.eE+-]+)/i);
+    if (efFieldM) {
+      meta.efield = [parseFloat(efFieldM[1]), parseFloat(efFieldM[2]), parseFloat(efFieldM[3])];
+    }
+    // 3) Integrated Spin Density (total magnetic moment in mu_B)
+    const magM = [...s.matchAll(/Integrated\s+Spin\s+Density\s*[:=]\s*([+-]?[\d.eE+-]+)/gi)];
+    if (magM.length) {
+      const mv = parseFloat(magM[magM.length - 1][1]);
+      if (Number.isFinite(mv)) meta.netSpinMag = mv;
+    }
+    return meta;
+  }
+
   function parseCastepBands(text, filename, extraMeta = {}) {
     const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
-    let ns = 1, nelec = null, nb = 0, efHa = 0, efHa2 = null;
+    let ns = 1, nelec = null, nb = 0, efHa = null, efHa2 = null;
     let vecsBohr = [];
     const kpts = [];
 
@@ -426,8 +481,8 @@
           if (curS >= 0 && curS < ns) {
             const val = parseFloat(lj);
             if (Number.isFinite(val)) {
-              const efRef = (curS === 1 && efHa2 !== null) ? efHa2 : efHa;
-              eBySpin[curS].push((val - efRef) * HA_TO_EV);
+              // Store RAW absolute eigenvalue in eV so user can switch Fermi alignment dynamically!
+              eBySpin[curS].push(val * HA_TO_EV);
             }
           }
           j++;
@@ -444,8 +499,23 @@
     const kFrac = kpts.map(kp => kp.k);
     const kNorm = _computeCumulativeK(kFrac, vecsA);
     const nBands = nb || kpts[0].e[0].length;
-    const bandsUp = Array.from({ length: nBands }, (_, b) => kpts.map(kp => kp.e[0][b]));
-    const bandsDn = ns >= 2 ? Array.from({ length: nBands }, (_, b) => kpts.map(kp => kp.e[1][b])) : null;
+    const rawBandsUp = Array.from({ length: nBands }, (_, b) => kpts.map(kp => kp.e[0][b]));
+    const rawBandsDn = ns >= 2 ? Array.from({ length: nBands }, (_, b) => kpts.map(kp => kp.e[1][b])) : null;
+
+    // Resolve authoritative Fermi energy: prefer explicit .bands Fermi header, enriched/fallback by companion .castep!
+    const hasBandsEf = Number.isFinite(efHa);
+    const hasCastepEf = Number.isFinite(extraMeta.efCastepEv);
+    const efUpEv = hasBandsEf ? (efHa * HA_TO_EV) : (Number.isFinite(extraMeta.efUpCastepEv) ? extraMeta.efUpCastepEv : (hasCastepEf ? extraMeta.efCastepEv : 0));
+    const efDnEv = (hasBandsEf && Number.isFinite(efHa2))
+      ? (efHa2 * HA_TO_EV)
+      : (Number.isFinite(extraMeta.efDnCastepEv) ? extraMeta.efDnCastepEv : efUpEv);
+    const efNativeEv = (ns >= 2 && Number.isFinite(efDnEv)) ? 0.5 * (efUpEv + efDnEv) : efUpEv;
+    const efSource = hasBandsEf
+      ? (hasCastepEf ? ".bands + .castep" : "CASTEP .bands")
+      : (hasCastepEf ? "CASTEP .castep" : "None (0 eV)");
+
+    const bandsUp = rawBandsUp.map(b => b.map(v => v - efUpEv));
+    const bandsDn = rawBandsDn ? rawBandsDn.map(b => b.map(v => v - efDnEv)) : null;
     const pInfo = _extractParamFromName(filename, 0, extraMeta.efield || null);
 
     return {
@@ -458,9 +528,16 @@
       hasFracK: true,
       ns,
       nelec,
-      efEv: efHa * HA_TO_EV,
+      efEv: efNativeEv,
+      efNativeEv,
+      efUpEv,
+      efDnEv,
+      efSource,
+      hasExplicitEf: hasBandsEf || hasCastepEf,
       kNorm,
       kFrac,
+      rawBandsUp,
+      rawBandsDn,
       bandsUp,
       bandsDn,
       szProj: null,
@@ -1139,6 +1216,9 @@
 
     const v1Pos = SV_STATE.valley1Pos;
     const k1 = _nearestKIndex(refCase.kNorm, v1Pos);
+    // Fermi threshold in the CURRENT plotted energy frame (handles both E-E_F=0 and Raw Absolute Energy!)
+    const efPlotted = refCase.hasExplicitEf ? (refCase.efEv - (refCase._appliedShiftEv || 0)) : 0;
+    const efTol = efPlotted + 0.05;
 
     if (refCase.ns >= 2 && refCase.bandsDn) {
       // Collinear spin-polarized: find highest occupied & lowest unoccupied in EACH spin channel at refCase
@@ -1147,8 +1227,8 @@
         bands.forEach((b, bi) => {
           const e = b[k1];
           if (!Number.isFinite(e)) return;
-          if (e <= 0.05 && e > vMax) { vMax = e; vIdx = bi; }
-          if (e > 0.05 && e < cMin) { cMin = e; cIdx = bi; }
+          if (e <= efTol && e > vMax) { vMax = e; vIdx = bi; }
+          if (e > efTol && e < cMin) { cMin = e; cIdx = bi; }
         });
         if (vIdx < 0) vIdx = Math.max(0, Math.floor(bands.length / 2) - 1);
         if (cIdx < 0) cIdx = Math.min(bands.length - 1, vIdx + 1);
@@ -1182,17 +1262,15 @@
       };
     }
 
-    // Otherwise infer from energy gap closest to 0 eV (or largest gap if energies are unshifted raw eV like -60 eV!)
+    // Otherwise infer from energy gap closest to plotted Fermi level (or largest gap if unshifted without E_F)
     const eAtK1 = refCase.bandsUp.map((b, bi) => ({ bi, e: b[k1] })).filter(x => Number.isFinite(x.e));
     eAtK1.sort((a, b) => a.e - b.e);
-    // Check if energies straddle 0 eV
-    const hasNeg = eAtK1.some(x => x.e <= 0.05);
-    const hasPos = eAtK1.some(x => x.e > 0.05);
+    const hasNeg = eAtK1.some(x => x.e <= efTol);
+    const hasPos = eAtK1.some(x => x.e > efTol);
     let splitPos = -1;
     if (hasNeg && hasPos) {
-      // Highest index with e <= 0.05
       for (let i = 0; i < eAtK1.length; i++) {
-        if (eAtK1[i].e <= 0.05) splitPos = i;
+        if (eAtK1[i].e <= efTol) splitPos = i;
       }
     } else {
       // Unshifted raw eigenvalues (e.g. OriginPro AData around -60 eV):
@@ -1220,65 +1298,180 @@
     return { ns: 1, vTopIdx, vBotIdx, cBotIdx, cTopIdx };
   }
 
-  function _autoShiftUnshiftedRawCases() {
-    // If all bands in the reference case are raw unshifted DFT eigenvalues (e.g. -60.76 eV from OriginPro),
-    // subtract a single shared reference VBM energy so the entire field series sits cleanly at E - E_VBM = 0 eV
-    // while preserving every relative energy shift across electric fields/strains!
-    if (!SV_STATE.cases.length) return;
+  function _ensureRawBandsBackup() {
+    // Guarantee every loaded case keeps lossless raw eV eigenvalues so switching
+    // Fermi alignment modes ("native" | "ref_case" | "vbm_ref" | "raw") never mutates raw data!
+    SV_STATE.cases.forEach(c => {
+      if (!c.rawBandsUp && c.bandsUp) {
+        c.rawBandsUp = c.bandsUp.map(b => b.slice());
+      }
+      if (!c.rawBandsDn && c.bandsDn) {
+        c.rawBandsDn = c.bandsDn.map(b => b.slice());
+      }
+      if (!Number.isFinite(c.efNativeEv)) {
+        c.efNativeEv = Number.isFinite(c.efEv) ? c.efEv : 0;
+      }
+      if (!Number.isFinite(c.efUpEv)) c.efUpEv = c.efNativeEv;
+      if (!Number.isFinite(c.efDnEv)) c.efDnEv = c.efNativeEv;
+      if (!c.efSource) c.efSource = c.hasExplicitEf ? "CASTEP .bands" : "Auto-Ref";
+    });
+  }
+
+  function _getRefCase() {
+    if (!SV_STATE.cases.length) return null;
     let refCase = SV_STATE.cases[0];
     let bestAbs = Math.abs(refCase.paramVal);
     SV_STATE.cases.forEach(c => {
       if (Math.abs(c.paramVal) < bestAbs) { bestAbs = Math.abs(c.paramVal); refCase = c; }
     });
-    if (refCase._autoShifted) return;
-    let eMin = Infinity, eMax = -Infinity;
-    const scanBands = (bs) => {
-      if (!bs) return;
-      for (const b of bs) {
-        for (const v of b) {
-          if (!Number.isFinite(v)) continue;
-          if (v < eMin) eMin = v;
-          if (v > eMax) eMax = v;
+    return refCase;
+  }
+
+  function _applyFermiAlignmentAndResolveCommonEf() {
+    if (!SV_STATE.cases.length) return;
+    _ensureRawBandsBackup();
+    const refCase = _getRefCase();
+    const mode = SV_STATE.fermiAlignMode || "native";
+
+    // Helper: detect if a case's raw bands are unshifted raw eigenvalues without explicit E_F (e.g. OriginPro -60.76 eV)
+    const _detectRefVbmRaw = (cObj) => {
+      const k1 = _nearestKIndex(cObj.kNorm, SV_STATE.valley1Pos);
+      const allPts = [];
+      (cObj.rawBandsUp || []).forEach(b => { if (Number.isFinite(b[k1])) allPts.push(b[k1]); });
+      (cObj.rawBandsDn || []).forEach(b => { if (Number.isFinite(b[k1])) allPts.push(b[k1]); });
+      allPts.sort((a, b) => a - b);
+      if (!allPts.length) return 0;
+      // If nelec known, use exact VBM band index
+      if (cObj.nelec && cObj.nelec >= 2) {
+        if (cObj.ns >= 2 && cObj.rawBandsDn) {
+          const nOcc = Math.max(0, Math.min(cObj.rawBandsUp.length - 1, Math.round(cObj.nelec / 2) - 1));
+          const u = cObj.rawBandsUp[nOcc]?.[k1], d = cObj.rawBandsDn[nOcc]?.[k1];
+          if (Number.isFinite(u) && Number.isFinite(d)) return Math.max(u, d);
+        } else {
+          const nOcc = Math.max(0, Math.min(cObj.rawBandsUp.length - 1, Math.round(cObj.nelec) - 1));
+          const v = cObj.rawBandsUp[nOcc]?.[k1];
+          if (Number.isFinite(v)) return v;
         }
       }
+      // If straddling ref E_F (or 0), pick highest band <= ef + 0.05
+      const efProbe = cObj.hasExplicitEf ? cObj.efNativeEv : 0;
+      const below = allPts.filter(e => e <= efProbe + 0.05);
+      const above = allPts.filter(e => e > efProbe + 0.05);
+      if (below.length && above.length) return below[below.length - 1];
+      // Unshifted raw table (e.g. -60.76 eV): find realistic fundamental gap (0.05..10 eV) in upper manifold
+      let bestGap = -1, splitIdx = -1;
+      const start = Math.floor(allPts.length * 0.35);
+      for (let i = start; i < allPts.length - 1; i++) {
+        const g = allPts[i + 1] - allPts[i];
+        if (g >= 0.05 && g <= 10.0 && g > bestGap) { bestGap = g; splitIdx = i; }
+      }
+      if (splitIdx < 0) {
+        let mg = -1;
+        for (let i = Math.floor(allPts.length * 0.2); i < allPts.length - 1; i++) {
+          const g = allPts[i + 1] - allPts[i];
+          if (g > mg) { mg = g; splitIdx = i; }
+        }
+      }
+      return splitIdx >= 0 ? allPts[splitIdx] : allPts[allPts.length - 1];
     };
-    scanBands(refCase.bandsUp);
-    scanBands(refCase.bandsDn);
-    if (!Number.isFinite(eMin) || !Number.isFinite(eMax)) return;
-    // Already centered near 0 eV? Do not touch!
-    if (eMin < 0.5 && eMax > -0.5) return;
-    if (eMax >= -1.5 && eMin <= 1.5) return;
 
-    // Determine VBM energy at reference case
-    const refIdx = _getReferenceBandIndices();
-    const k1 = _nearestKIndex(refCase.kNorm, SV_STATE.valley1Pos);
-    let refShift = eMax;
-    if (refIdx) {
-      if (refIdx.ns >= 2 && refCase.bandsDn) {
-        const u = refCase.bandsUp[refIdx.vUpIdx]?.[k1];
-        const d = refCase.bandsDn[refIdx.vDnIdx]?.[k1];
-        if (Number.isFinite(u) && Number.isFinite(d)) refShift = Math.max(u, d);
-      } else if (refCase.bandsUp[refIdx.vTopIdx]) {
-        const v = refCase.bandsUp[refIdx.vTopIdx][k1];
-        if (Number.isFinite(v)) refShift = v;
+    const refRawVbm = _detectRefVbmRaw(refCase);
+    const refEf = refCase.hasExplicitEf ? refCase.efNativeEv : refRawVbm;
+
+    // Check if dataset lacks explicit E_F and sits far from 0 (like raw Origin -60.76 eV)
+    const refValsFlat = (refCase.rawBandsUp || []).flat().filter(Number.isFinite);
+    const refMinRaw = refValsFlat.length ? Math.min(...refValsFlat) : -1;
+    const refMaxRaw = refValsFlat.length ? Math.max(...refValsFlat) : 1;
+    const isUnshiftedNoEf = !refCase.hasExplicitEf && (refMaxRaw < -1.5 || refMinRaw > 1.5);
+
+    SV_STATE.cases.forEach(c => {
+      let shiftUp = 0, shiftDn = 0;
+      if (mode === "raw") {
+        shiftUp = 0;
+        shiftDn = 0;
+      } else if (mode === "vbm_ref") {
+        shiftUp = refRawVbm;
+        shiftDn = refRawVbm;
+      } else if (mode === "ref_case") {
+        shiftUp = refEf;
+        shiftDn = refEf;
+      } else {
+        // "native": each case shifted by its own CASTEP .bands / .castep Fermi level!
+        if (c.hasExplicitEf) {
+          shiftUp = c.efUpEv;
+          shiftDn = c.efDnEv;
+        } else if (isUnshiftedNoEf) {
+          shiftUp = refRawVbm;
+          shiftDn = refRawVbm;
+          c._autoShifted = true;
+        } else {
+          shiftUp = 0;
+          shiftDn = 0;
+        }
+      }
+      c._appliedShiftEv = 0.5 * (shiftUp + shiftDn);
+      c.efEv = c.hasExplicitEf ? c.efNativeEv : (isUnshiftedNoEf ? refRawVbm : (c.efNativeEv || 0));
+      c.bandsUp = c.rawBandsUp.map(b => b.map(v => Number.isFinite(v) ? (v - shiftUp) : v));
+      c.bandsDn = c.rawBandsDn ? c.rawBandsDn.map(b => b.map(v => Number.isFinite(v) ? (v - shiftDn) : v)) : null;
+    });
+
+    SV_STATE.energyAxisMode = mode === "raw" ? "raw" : (mode === "vbm_ref" ? "rel_vbm" : "rel_ef");
+  }
+
+  function _resolveCommonFermiLevelOnPlot() {
+    // Computes the exact plotted Y coordinate (commonEfY) & crisp label for the Common Fermi Level indicator!
+    if (!SV_STATE.cases.length) {
+      SV_STATE.commonEfY = 0;
+      SV_STATE.commonEfLabel = "E_F = 0.00 eV";
+      return;
+    }
+    const refCase = _getRefCase();
+    const refRes = SV_STATE.results.find(r => SV_STATE.cases[r.caseIdx] === refCase) || SV_STATE.results[0];
+    const mode = SV_STATE.fermiAlignMode || "native";
+    const linePos = SV_STATE.fermiLinePos || "zero";
+
+    const refEfPlotted = refCase.efEv - (refCase._appliedShiftEv || 0);
+    const meanEfPlotted = SV_STATE.cases.reduce((acc, c) => acc + (c.efEv - (c._appliedShiftEv || 0)), 0) / SV_STATE.cases.length;
+    const meanEfNative = SV_STATE.cases.reduce((acc, c) => acc + (c.efEv || 0), 0) / SV_STATE.cases.length;
+
+    let yVal = 0;
+    let lbl = "E_F = 0.00 eV";
+
+    if (linePos === "custom") {
+      yVal = Number.isFinite(Number(SV_STATE.customFermiEv)) ? Number(SV_STATE.customFermiEv) : 0;
+      lbl = `E_F = ${yVal >= 0 ? "+" : ""}${yVal.toFixed(3)} eV (custom)`;
+    } else if (linePos === "ref_ef") {
+      yVal = refEfPlotted;
+      lbl = mode === "raw"
+        ? `E_F(ref) = ${refCase.efEv.toFixed(3)} eV`
+        : `E_F(ref) = ${yVal.toFixed(3)} eV (raw ${refCase.efEv.toFixed(2)} eV)`;
+    } else if (linePos === "mean_ef") {
+      yVal = meanEfPlotted;
+      lbl = mode === "raw"
+        ? `⟨E_F⟩ = ${meanEfNative.toFixed(3)} eV`
+        : `⟨E_F⟩ = ${yVal.toFixed(3)} eV (raw ${meanEfNative.toFixed(2)} eV)`;
+    } else if (linePos === "vbm" && refRes) {
+      yVal = Math.max(refRes.vbmK, refRes.vbmKp);
+      lbl = `E_F = VBM (${yVal.toFixed(3)} eV)`;
+    } else if (linePos === "midgap" && refRes) {
+      const vTop = Math.max(refRes.vbmK, refRes.vbmKp);
+      const cBot = Math.min(refRes.cbmK, refRes.cbmKp);
+      yVal = 0.5 * (vTop + cBot);
+      lbl = `E_F = Mid-Gap (${yVal.toFixed(3)} eV)`;
+    } else {
+      // "zero": In raw mode, automatically place common E_F at Ref CASTEP E_F instead of off-screen 0!
+      if (mode === "raw" && refCase.hasExplicitEf) {
+        yVal = refCase.efEv;
+        lbl = `E_F = ${yVal.toFixed(3)} eV`;
+      } else {
+        yVal = 0;
+        lbl = refCase.hasExplicitEf
+          ? `E_F = 0.00 eV (CASTEP ${refCase.efEv.toFixed(2)} eV)`
+          : "E_F = 0.00 eV";
       }
     }
-    if (!Number.isFinite(refShift)) return;
-    SV_STATE.cases.forEach(c => {
-      if (c._autoShifted) return;
-      const shiftArr = (bs) => {
-        if (!bs) return;
-        for (let bi = 0; bi < bs.length; bi++) {
-          for (let ki = 0; ki < bs[bi].length; ki++) {
-            if (Number.isFinite(bs[bi][ki])) bs[bi][ki] -= refShift;
-          }
-        }
-      };
-      shiftArr(c.bandsUp);
-      shiftArr(c.bandsDn);
-      c.efEv = (c.efEv || 0) + refShift;
-      c._autoShifted = true;
-    });
+    SV_STATE.commonEfY = yVal;
+    SV_STATE.commonEfLabel = lbl;
   }
 
   function _measureBandAtValley(bandArr, kNorm, centerPos, windowDk, mode, isValence) {
@@ -1307,7 +1500,7 @@
       return;
     }
 
-    _autoShiftUnshiftedRawCases();
+    _applyFermiAlignmentAndResolveCommonEf();
     const refIndices = _getReferenceBandIndices();
     const T = Math.max(1, Number(SV_STATE.temperatureK) || 300);
     const twoKbT = 2 * KB_EV * T;
@@ -1477,19 +1670,14 @@
       const spinSumDenom = absSpinVK + absSpinVKp;
       const pSpinNetAsym = spinSumDenom > 1e-4 ? ((dSpinVK + dSpinVKp) / spinSumDenom) * 100 : 0;
 
-      // Classify physical regime
-      let regime = "TRS Valley-Spin Locked";
-      if (vbmK > 0.015 || vbmKp > 0.015 || cbmK < -0.015 || cbmKp < -0.015) {
-        regime = Math.abs(dValleyV) > 5 ? "Metallic + Valley Polarized" : "Metallic / Stoner Phase";
-      } else if (Math.abs(dValleyV) > 5 || Math.abs(dValleyC) > 5) {
-        regime = "Ferrovalley Polarized";
-      }
-
       return {
         caseIdx: idx,
         paramVal: c.paramVal,
         paramLabel: c.paramLabel,
         sourceFile: c.sourceFile,
+        efNativeEv: Number.isFinite(c.efNativeEv) ? c.efNativeEv : (c.efEv || 0),
+        efSource: c.efSource || "",
+        hasExplicitEf: Boolean(c.hasExplicitEf),
         v1Kpos, v2Kpos,
         v1Up, v1Dn, c1Up, c1Dn,
         v2Up, v2Dn, c2Up, c2Dn,
@@ -1499,9 +1687,25 @@
         absSpinVK, absSpinVKp, absSpinCK, absSpinCKp,
         dValleyV, dValleyC, dValleyOpt,
         pValleyV, pValleyC, pSpinVK, pSpinVKp, pSpinNetAsym,
-        regime,
+        crossesFermi: false,
+        regime: "TRS Valley-Spin Locked",
         bandIndicesUsed
       };
+    });
+
+    // Resolve Common Fermi Level Y-position and classify Fermi-crossing / Stoner regimes against it!
+    _resolveCommonFermiLevelOnPlot();
+    const efY = SV_STATE.commonEfY;
+    SV_STATE.results.forEach(r => {
+      const crosses = (r.vbmK > efY + 0.015 || r.vbmKp > efY + 0.015 || r.cbmK < efY - 0.015 || r.cbmKp < efY - 0.015);
+      r.crossesFermi = crosses;
+      if (crosses) {
+        r.regime = Math.abs(r.dValleyV) > 5 ? "Metallic + Valley Polarized" : "Metallic / Stoner Phase";
+      } else if (Math.abs(r.dValleyV) > 5 || Math.abs(r.dValleyC) > 5) {
+        r.regime = "Ferrovalley Polarized";
+      } else {
+        r.regime = "TRS Valley-Spin Locked";
+      }
     });
   }
 
@@ -1583,19 +1787,30 @@
         makeBand(eCK_dn + 0.74, eCKp_dn + 0.74, 3.38, 2.78, false)
       ];
 
+      const efNativeEv = Number((-2.415 + 0.085 * Ez - stonerOn * 0.04).toFixed(4));
+      const rawBandsUp = bandsUp.map(b => b.map(v => v + efNativeEv));
+      const rawBandsDn = bandsDn.map(b => b.map(v => v + efNativeEv));
+
       return {
         id: `demo_ez_${idx}`,
         label: `${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`,
         sourceFile: `Demo_Janus_MoSSe_Ez_${Ez.toFixed(1)}.bands`,
-        format: "Demo (Janus MoSSe SOC)",
+        format: "Demo (CASTEP Janus MoSSe)",
         paramVal: Ez,
         paramLabel: `${Ez.toFixed(1)}`,
         hasFracK: false,
         ns: 2,
         nelec: 26,
-        efEv: 0,
+        efEv: efNativeEv,
+        efNativeEv,
+        efUpEv: efNativeEv,
+        efDnEv: efNativeEv,
+        efSource: "CASTEP .bands",
+        hasExplicitEf: true,
         kNorm,
         kFrac: null,
+        rawBandsUp,
+        rawBandsDn,
         bandsUp,
         bandsDn,
         szProj: null,
@@ -1633,19 +1848,34 @@
     const files = Array.from(fileList || []);
     if (!files.length) return;
 
-    // Group companion files (.castep / .cell) by folder so CASTEP .bands auto-picks EXTERNAL_EFIELD!
+    // Group companion CASTEP files (.castep Fermi level & magnetism, .cell EXTERNAL_EFIELD) by folder AND seed!
     const folderMeta = new Map();
+    const seedMeta = new Map();
+    const _seedKey = (dir, fname) => {
+      const stem = String(fname || "").replace(/\.(bands|castep|cell|param)$/i, "").replace(/_(bandstr|dos|optics|efield|phonon)$/i, "").toLowerCase();
+      return `${dir.toLowerCase()}::${stem}`;
+    };
     for (const f of files) {
       const rel = (f.webkitRelativePath || f.name).replace(/\\/g, "/");
       const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      const sk = _seedKey(dir, f.name);
       if (/\.cell$/i.test(f.name)) {
         try {
           const txt = await f.text();
           const m = txt.match(/%BLOCK\s+EXTERNAL_EFIELD[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%ENDBLOCK\s+EXTERNAL_EFIELD/i);
           if (m) {
-            const prev = folderMeta.get(dir) || {};
-            prev.efield = [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])];
-            folderMeta.set(dir, prev);
+            const efVec = [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])];
+            folderMeta.set(dir, { ...(folderMeta.get(dir) || {}), efield: efVec });
+            seedMeta.set(sk, { ...(seedMeta.get(sk) || {}), efield: efVec });
+          }
+        } catch (_) {}
+      } else if (/\.castep$/i.test(f.name)) {
+        try {
+          const txt = await f.text();
+          const cm = parseCastepOutputMeta(txt);
+          if (Object.keys(cm).length) {
+            folderMeta.set(dir, { ...(folderMeta.get(dir) || {}), ...cm });
+            seedMeta.set(sk, { ...(seedMeta.get(sk) || {}), ...cm });
           }
         } catch (_) {}
       }
@@ -1657,6 +1887,8 @@
     for (const f of files) {
       const rel = (f.webkitRelativePath || f.name).replace(/\\/g, "/");
       const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      const sk = _seedKey(dir, f.name);
+      const compMeta = { ...(folderMeta.get(dir) || {}), ...(seedMeta.get(sk) || {}) };
       const nameL = f.name.toLowerCase();
 
       if (nameL.endsWith(".opju") || nameL.endsWith(".opj")) {
@@ -1668,7 +1900,7 @@
         if (res.length) loaded.push(...res);
       } else if (nameL.endsWith(".bands")) {
         const txt = await f.text();
-        const c = parseCastepBands(txt, rel, folderMeta.get(dir) || {});
+        const c = parseCastepBands(txt, rel, compMeta);
         if (c) loaded.push(c);
       } else if (nameL === "eigenval" || nameL.endsWith(".eigenval") || nameL.includes("eigenval")) {
         const txt = await f.text();
@@ -1678,7 +1910,7 @@
         const txt = await f.text();
         // Auto-detect CASTEP .bands disguised as .txt or VASP EIGENVAL
         if (/Number of k-points/i.test(txt) && /K-point\s+1\s+/i.test(txt)) {
-          const c = parseCastepBands(txt, rel, folderMeta.get(dir) || {});
+          const c = parseCastepBands(txt, rel, compMeta);
           if (c) loaded.push(c);
         } else {
           const res = parseTabularOriginOrText(txt, rel);
@@ -1770,6 +2002,12 @@
       const job = CASTEP_STUDIO_STATE.jobs.find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
       if (job && job.rawBandsText) {
         let extraMeta = {};
+        if (job.rawCastepText) {
+          Object.assign(extraMeta, parseCastepOutputMeta(job.rawCastepText));
+        }
+        if (Number.isFinite(job.fermiEv) && !Number.isFinite(extraMeta.efCastepEv)) {
+          extraMeta.efCastepEv = job.fermiEv;
+        }
         if (job.rawCellText) {
           const m = job.rawCellText.match(/%BLOCK\s+EXTERNAL_EFIELD[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%ENDBLOCK\s+EXTERNAL_EFIELD/i);
           if (m) extraMeta.efield = [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])];
@@ -1808,11 +2046,18 @@
     setVal("sv-param-name", SV_STATE.paramName);
     setVal("sv-param-unit", SV_STATE.paramUnit);
     setVal("sv-temp-k", SV_STATE.temperatureK);
+    setVal("sv-fermi-align", SV_STATE.fermiAlignMode);
+    setVal("sv-fermi-line-pos", SV_STATE.fermiLinePos);
+    setVal("sv-fermi-custom-ev", Number(SV_STATE.customFermiEv || 0).toFixed(2));
     setVal("sv-band-emin", SV_STATE.bandEmin);
     setVal("sv-band-emax", SV_STATE.bandEmax);
+    setChk("sv-show-fermi", SV_STATE.showFermiLine);
+    setChk("sv-show-ef-zone", SV_STATE.showEfZone);
     setChk("sv-y-break", SV_STATE.yBreak);
     setChk("sv-show-arrows", SV_STATE.showArrows);
     setChk("sv-show-insets", SV_STATE.showInsets);
+    const customIn = document.getElementById("sv-fermi-custom-ev");
+    if (customIn) customIn.disabled = SV_STATE.fermiLinePos !== "custom";
 
     // Populate case selector dropdown for View 1
     const sel = document.getElementById("sv-case-select");
@@ -1874,14 +2119,67 @@
     SV_STATE.paramName = getVal("sv-param-name", SV_STATE.paramName).trim() || "Parameter";
     SV_STATE.paramUnit = getVal("sv-param-unit", SV_STATE.paramUnit).trim();
     SV_STATE.temperatureK = Math.max(1, getNum("sv-temp-k", SV_STATE.temperatureK));
+    const prevAlign = SV_STATE.fermiAlignMode;
+    SV_STATE.fermiAlignMode = getVal("sv-fermi-align", SV_STATE.fermiAlignMode);
+    SV_STATE.fermiLinePos = getVal("sv-fermi-line-pos", SV_STATE.fermiLinePos);
+    SV_STATE.customFermiEv = getNum("sv-fermi-custom-ev", SV_STATE.customFermiEv);
+    SV_STATE.showFermiLine = getChk("sv-show-fermi", SV_STATE.showFermiLine);
+    SV_STATE.showEfZone = getChk("sv-show-ef-zone", SV_STATE.showEfZone);
     SV_STATE.bandEmin = getNum("sv-band-emin", SV_STATE.bandEmin);
     SV_STATE.bandEmax = getNum("sv-band-emax", SV_STATE.bandEmax);
     SV_STATE.yBreak = getChk("sv-y-break", SV_STATE.yBreak);
     SV_STATE.showArrows = getChk("sv-show-arrows", SV_STATE.showArrows);
     SV_STATE.showInsets = getChk("sv-show-insets", SV_STATE.showInsets);
 
+    const customIn = document.getElementById("sv-fermi-custom-ev");
+    if (customIn) customIn.disabled = SV_STATE.fermiLinePos !== "custom";
+
+    recomputeAllSpinValleyMetrics();
+    // Auto-frame band energy window when switching to/from Raw Absolute Energy mode
+    if (prevAlign !== SV_STATE.fermiAlignMode && SV_STATE.results.length) {
+      const act = SV_STATE.results[SV_STATE.activeCaseIdx] || SV_STATE.results[0];
+      if (act) {
+        const vRef = Math.min(act.v1Dn, act.v2Up, act.vbmK, act.vbmKp);
+        const cRef = Math.max(act.c1Dn, act.c2Up, act.cbmK, act.cbmKp);
+        SV_STATE.bandEmin = Math.round((vRef - 1.4) * 10) / 10;
+        SV_STATE.bandEmax = Math.round((cRef + 0.8) * 10) / 10;
+        const eminEl = document.getElementById("sv-band-emin");
+        const emaxEl = document.getElementById("sv-band-emax");
+        if (eminEl) eminEl.value = SV_STATE.bandEmin;
+        if (emaxEl) emaxEl.value = SV_STATE.bandEmax;
+      }
+    }
+    renderSpinValleyAll();
+  };
+
+  window.resetSpinValleySettings = function () {
+    SV_STATE.bzPreset = "hex_mk_g_kp_m";
+    SV_STATE.spacingMode = "auto";
+    SV_STATE.valley1Label = "K";
+    SV_STATE.valley2Label = "K'";
+    SV_STATE.valley1Pos = 1 / 6;
+    SV_STATE.valley2Pos = 5 / 6;
+    SV_STATE.searchMode = "extremum";
+    SV_STATE.searchWindow = 0.03;
+    SV_STATE.edgeTrackMode = "continuous";
+    SV_STATE.fermiAlignMode = "native";
+    SV_STATE.fermiLinePos = "zero";
+    SV_STATE.customFermiEv = 0.0;
+    SV_STATE.showFermiLine = true;
+    SV_STATE.showEfZone = true;
+    SV_STATE.temperatureK = 300;
+    SV_STATE.bandEmin = -1.6;
+    SV_STATE.bandEmax = 2.2;
+    SV_STATE.yBreak = true;
+    SV_STATE.showArrows = true;
+    SV_STATE.showInsets = true;
+    SV_STATE.zoom = 1.0;
+    const b = document.getElementById("sv-zoom-badge");
+    if (b) b.textContent = "100%";
+    _syncControlsFromState();
     recomputeAllSpinValleyMetrics();
     renderSpinValleyAll();
+    _notify("↺ Restored default Spin & Valley and Fermi settings.", "info");
   };
 
   window.setSpinValleyView = function (viewKey) {
@@ -1901,6 +2199,7 @@
     if (sel) sel.value = String(n);
     const sl = document.getElementById("sv-case-slider");
     if (sl) sl.value = String(n);
+    renderSpinValleySummaryStrip();
     renderSpinValleyKpis();
     renderSpinValleyCanvas();
     highlightSpinValleyTableRow();
@@ -2068,95 +2367,213 @@
     ctx.restore();
   }
 
-  function _drawAxisBreakMarks(ctx, xLeft, xRight, yMid) {
+  function _getPlotStyle() {
+    if (typeof getCastepPlotStyle === "function") return getCastepPlotStyle();
+    return {
+      preset: "journal_tnr",
+      fontFamily: "'Times New Roman', Times, Georgia, serif",
+      titleSize: 14,
+      axisLabelSize: 13,
+      tickSize: 12,
+      legendSize: 11,
+      borderWidth: 1.8,
+      lineWidth: 1.8,
+      tickDir: "in",
+      tickLength: 5,
+      gridMode: "subtle",
+      inkColor: "#000000",
+      boldAxes: true,
+      exportScale: 4
+    };
+  }
+
+  function _fmtMinus(v) {
+    if (typeof formatPubMinus === "function") return formatPubMinus(v);
+    return String(v).replace(/^-/, "\u2212");
+  }
+
+  function _drawAxisBoxUnified(ctx, x, y, w, h, st, opts = {}) {
+    if (typeof drawPubAxisBox === "function") {
+      drawPubAxisBox(ctx, x, y, w, h, st, opts);
+      return;
+    }
     ctx.save();
-    ctx.strokeStyle = "#0f172a";
+    ctx.strokeStyle = st.inkColor || "#000000";
+    ctx.lineWidth = st.borderWidth || 1.6;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+    ctx.restore();
+  }
+
+  function _drawGridUnified(ctx, x, y, w, h, st, xTicks = [], yTicks = []) {
+    if (typeof drawPubGridLines === "function") {
+      drawPubGridLines(ctx, x, y, w, h, st, xTicks, yTicks);
+    }
+  }
+
+  function _drawAxisBreakMarks(ctx, xLeft, xRight, yMid, st) {
+    const ink = (st && st.inkColor) || "#000000";
+    const bw = (st && st.borderWidth) || 1.6;
+    ctx.save();
+    ctx.strokeStyle = ink;
     ctx.fillStyle = "#ffffff";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = Math.max(1.2, bw * 0.88);
     [xLeft, xRight].forEach(xb => {
-      ctx.fillRect(xb - 5, yMid - 5, 10, 10);
+      const rx = Math.round(xb) + 0.5;
+      ctx.fillRect(rx - 5, yMid - 5, 10, 10);
       ctx.beginPath();
-      ctx.moveTo(xb - 5, yMid + 1);
-      ctx.lineTo(xb + 5, yMid - 5);
-      ctx.moveTo(xb - 5, yMid + 6);
-      ctx.lineTo(xb + 5, yMid);
+      ctx.moveTo(rx - 5, yMid + 1);
+      ctx.lineTo(rx + 5, yMid - 5);
+      ctx.moveTo(rx - 5, yMid + 6);
+      ctx.lineTo(rx + 5, yMid);
       ctx.stroke();
     });
     ctx.restore();
   }
 
-  // Publication-grade subscript text renderer (e.g. K_C, -K_V, ΔE_K, ΔE_-K)
-  function _drawSubLabel(ctx, base, sub, suffix, x, y, sizePx, ff, align = "center", italicBase = false) {
+  // Unified rich math label helper respecting global Plot Format fontFamily & boldAxes!
+  function _drawRichTextSt(ctx, segs, x, y, align, baseSize, st, colorOverride = null, halo = false) {
+    const ff = (st && st.fontFamily) || "'Times New Roman', Times, Georgia, serif";
+    const col = colorOverride || (st && st.inkColor) || "#000000";
+    const wtDef = (st && st.boldAxes === false) ? "" : "bold ";
     ctx.save();
-    const baseFont = `${italicBase ? "italic " : ""}bold ${sizePx}px "${ff}", Georgia, serif`;
-    const subSize = Math.round(sizePx * 0.72);
-    const subFont = `bold ${subSize}px "${ff}", Georgia, serif`;
-    const sufFont = `bold ${Math.round(sizePx * 0.88)}px "${ff}", Georgia, serif`;
-    ctx.font = baseFont; const w1 = ctx.measureText(base).width;
-    ctx.font = subFont; const w2 = sub ? ctx.measureText(sub).width : 0;
-    ctx.font = sufFont; const w3 = suffix ? ctx.measureText(suffix).width : 0;
-    const total = w1 + w2 + w3;
-    let cx = x;
-    if (align === "center") cx = x - total * 0.5;
-    else if (align === "right") cx = x - total;
-    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = baseFont;
-    ctx.fillText(base, cx, y);
-    if (sub) {
-      ctx.font = subFont;
-      ctx.fillText(sub, cx + w1 + 0.5, y + sizePx * 0.28);
+    ctx.textAlign = "left";
+    const mkFont = (seg) => {
+      const sz = seg.sub || seg.sup ? Math.round(baseSize * 0.72) : baseSize;
+      const it = seg.it ? "italic " : "";
+      const wt = seg.normal ? "" : (seg.bold ? "bold " : wtDef);
+      return `${it}${wt}${sz}px ${ff}`;
+    };
+    const widths = segs.map(seg => { ctx.font = mkFont(seg); return ctx.measureText(seg.t).width; });
+    const totalW = widths.reduce((a, b) => a + b, 0);
+    let curX = align === "center" ? x - totalW * 0.5 : (align === "right" ? x - totalW : x);
+    segs.forEach((seg, idx) => {
+      ctx.font = mkFont(seg);
+      const dy = seg.sub ? baseSize * 0.28 : (seg.sup ? -baseSize * 0.28 : 0);
+      if (halo) {
+        ctx.save();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "rgba(255,255,255,0.92)";
+        ctx.strokeText(seg.t, curX, y + dy);
+        ctx.restore();
+      }
+      ctx.fillStyle = col;
+      ctx.fillText(seg.t, curX, y + dy);
+      curX += widths[idx];
+    });
+    ctx.restore();
+  }
+
+  function _drawSubLabel(ctx, base, sub, suffix, x, y, sizePx, st, align = "center", italicBase = false, halo = false) {
+    const segs = [{ t: base, it: italicBase }];
+    if (sub) segs.push({ t: sub, sub: true });
+    if (suffix) segs.push({ t: suffix });
+    _drawRichTextSt(ctx, segs, x, y, align, sizePx, st, null, halo);
+  }
+
+  // Rotated Y-axis Energy label adapting to Fermi alignment mode (E - E_F, E - E_VBM, or Raw E)
+  function _drawEnergyYAxisLabel(ctx, x, y, st, prefix = "") {
+    const sz = st.axisLabelSize || 13;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-Math.PI / 2);
+    let segs;
+    if (SV_STATE.energyAxisMode === "raw") {
+      segs = [
+        ...(prefix ? [{ t: prefix }] : []),
+        { t: "E", it: true }, { t: " (eV)" }
+      ];
+    } else if (SV_STATE.energyAxisMode === "rel_vbm") {
+      segs = [
+        ...(prefix ? [{ t: prefix }] : []),
+        { t: "E", it: true }, { t: " − " }, { t: "E", it: true }, { t: "VBM", sub: true }, { t: " (eV)" }
+      ];
+    } else {
+      segs = [
+        ...(prefix ? [{ t: prefix }] : []),
+        { t: "E", it: true }, { t: " − " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: " (eV)" }
+      ];
     }
-    if (suffix) {
-      ctx.font = sufFont;
-      ctx.fillText(suffix, cx + w1 + w2 + 2, y);
+    _drawRichTextSt(ctx, segs, 0, 0, "center", sz, st, st.inkColor || "#000000", false);
+    ctx.restore();
+  }
+
+  // Draws horizontal Common Fermi Level reference line + crisp non-overlapping E_F tag
+  function _drawCommonFermiLine(ctx, x0, x1, yPx, st, opts = {}) {
+    if (!SV_STATE.showFermiLine) return;
+    ctx.save();
+    ctx.strokeStyle = opts.color || "#dc2626";
+    ctx.lineWidth = opts.lineWidth || 1.25;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x0, Math.round(yPx) + 0.5);
+    ctx.lineTo(x1, Math.round(yPx) + 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (opts.showTag !== false) {
+      const tagX = opts.tagAlign === "left" ? (x0 + 8) : (x1 - 7);
+      const tagY = yPx - 9;
+      const segs = opts.shortTag
+        ? [{ t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true }]
+        : [{ t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true }, { t: ` = ${_fmtMinus(SV_STATE.commonEfY.toFixed(2))} eV`, bold: true }];
+      _drawRichTextSt(ctx, segs, tagX, tagY, opts.tagAlign === "left" ? "left" : "right", Math.max(10, (st.tickSize || 12) - 1.5), st, opts.color || "#b91c1c", true);
     }
     ctx.restore();
   }
 
-  // Publication-grade rotated Y-axis "E − E_F (eV)" with italic E and subscript F
-  function _drawEFYAxisLabel(ctx, x, y, sizePx, ff, prefix = "") {
+  // Draws subtle Fermi-crossing onset shading on Splitting & Polarization plots
+  function _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st) {
+    if (!SV_STATE.showFermiLine || !SV_STATE.showEfZone || res.length < 2) return;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = "#0f172a";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const regFont = `bold ${sizePx}px "${ff}", Georgia, serif`;
-    const itFont = `italic bold ${sizePx}px "${ff}", Georgia, serif`;
-    const subFont = `italic bold ${Math.round(sizePx * 0.7)}px "${ff}", Georgia, serif`;
-    const parts = [
-      ...(prefix ? [{ t: prefix, f: regFont, dy: 0 }] : []),
-      { t: "E", f: itFont, dy: 0 },
-      { t: " − ", f: regFont, dy: 0 },
-      { t: "E", f: itFont, dy: 0 },
-      { t: "F", f: subFont, dy: sizePx * 0.26 },
-      { t: " (eV)", f: regFont, dy: 0 }
-    ];
-    let totalW = 0;
-    parts.forEach(p => { ctx.font = p.f; p.w = ctx.measureText(p.t).width; totalW += p.w; });
-    let cx = -totalW * 0.5;
-    parts.forEach(p => {
-      ctx.font = p.f;
-      ctx.fillText(p.t, cx, p.dy);
-      cx += p.w;
-    });
+    ctx.beginPath();
+    ctx.rect(x0, padT, pw, ph);
+    ctx.clip();
+    const transitions = [];
+    for (let i = 0; i < res.length; i++) {
+      if (!res[i].crossesFermi) continue;
+      const xL = i > 0 ? 0.5 * (toX(res[i - 1].paramVal) + toX(res[i].paramVal)) : x0;
+      const xR = i < res.length - 1 ? 0.5 * (toX(res[i].paramVal) + toX(res[i + 1].paramVal)) : (x0 + pw);
+      ctx.fillStyle = "rgba(220, 38, 38, 0.055)";
+      ctx.fillRect(xL, padT, Math.max(1, xR - xL), ph);
+      if (i > 0 && !res[i - 1].crossesFermi) transitions.push(xL);
+      if (i < res.length - 1 && !res[i + 1].crossesFermi) transitions.push(xR);
+    }
+    if (transitions.length) {
+      ctx.strokeStyle = "rgba(185, 28, 28, 0.52)";
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([4, 3]);
+      transitions.forEach(tx => {
+        ctx.beginPath();
+        ctx.moveTo(Math.round(tx) + 0.5, padT);
+        ctx.lineTo(Math.round(tx) + 0.5, padT + ph);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      // Label rightmost transition unobtrusively at bottom-inside of plot
+      const lblX = transitions[transitions.length - 1];
+      const align = lblX > x0 + pw * 0.72 ? "right" : "left";
+      const offset = align === "right" ? -5 : 5;
+      _drawRichTextSt(ctx, [
+        { t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true }, { t: " cross", bold: true }
+      ], lblX + offset, padT + ph - 12, align, Math.max(9.5, (st.tickSize || 12) - 2), st, "#b91c1c", true);
+    }
     ctx.restore();
   }
 
   // --------------------------------------------------------------------------
   // VIEW 1: Band Structure + VBM/CBM Splitting Arrows + K/K' Zoom Insets
   // --------------------------------------------------------------------------
-  function _renderBandView(ctx, W, H) {
+  function _renderBandView(ctx, W, H, st, subRects) {
     const c = SV_STATE.cases[SV_STATE.activeCaseIdx];
     const r = SV_STATE.results[SV_STATE.activeCaseIdx];
     if (!c || !r) return;
 
-    const ff = SV_STATE.fmt.fontFamily;
+    const ff = st.fontFamily;
+    const ink = st.inkColor || "#000000";
     const showInsets = SV_STATE.showInsets;
     const padL = 74, padT = 38, padB = 56;
     const insetW = showInsets ? 245 : 0;
-    const padR = showInsets ? (insetW + 36) : 28;
+    const padR = showInsets ? (insetW + 32) : 26;
     const pw = Math.max(240, W - padL - padR);
     const ph = Math.max(200, H - padT - padB);
 
@@ -2167,14 +2584,21 @@
 
     SV_STATE.plotBoxes = [{ type: "band", x: padL, y: padT, w: pw, h: ph, eMin, eMax }];
 
-    // Title
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold 15px "${ff}", Georgia, serif`;
-    ctx.textAlign = "left";
-    ctx.fillText(`Band Structure & Spin/Valley Splitting — ${c.label}`, padL, 22);
+    // Title with true italic subscript E_F
+    const titleSegs = [{ t: `Band Structure & Spin/Valley Splitting — ${c.label}` }];
+    if (c.hasExplicitEf) {
+      titleSegs.push({ t: "  ·  " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: ` = ${_fmtMinus(c.efNativeEv.toFixed(3))} eV` });
+    }
+    _drawRichTextSt(ctx, titleSegs, padL, padT - 14, "left", st.titleSize || 14, st, ink);
 
-    // High-symmetry vertical lines & ticks
     const ticks = _getActiveTicks(c);
+    const yTickVals = _niceTicks(eMin, eMax, 6);
+    const yTickPx = yTickVals.map(toY);
+    const xTickPx = ticks.map(t => toX(t.pos));
+
+    // Unified subtle/solid grid
+    _drawGridUnified(ctx, padL, padT, pw, ph, st, [], yTickPx);
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(padL, padT, pw, ph);
@@ -2191,29 +2615,22 @@
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 1;
     ticks.forEach(t => {
-      const tx = toX(t.pos);
+      const tx = Math.round(toX(t.pos)) + 0.5;
       ctx.beginPath();
       ctx.moveTo(tx, padT);
       ctx.lineTo(tx, padT + ph);
       ctx.stroke();
     });
 
-    // Fermi Level dashed red line (E - E_F = 0)
-    if (0 >= eMin && 0 <= eMax) {
-      const y0 = toY(0);
-      ctx.save();
-      ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 1.25;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(padL, y0);
-      ctx.lineTo(padL + pw, y0);
-      ctx.stroke();
-      ctx.restore();
+    // Common Fermi Level dashed line
+    const efY = SV_STATE.commonEfY;
+    if (SV_STATE.showFermiLine && efY >= eMin && efY <= eMax) {
+      _drawCommonFermiLine(ctx, padL, padL + pw, toY(efY), st, { color: "#dc2626", tagAlign: "right" });
     }
 
-    // Draw bands
-    const drawBands = (bands, strokeColor, lw) => {
+    // Draw bands using unified lineWidth
+    const lw = st.lineWidth || 1.8;
+    const drawBands = (bands, strokeColor) => {
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = lw;
       bands.forEach(b => {
@@ -2231,13 +2648,13 @@
     };
 
     if (c.ns >= 2 && c.bandsDn) {
-      drawBands(c.bandsUp, "#dc2626", SV_STATE.fmt.lineWidth);
-      drawBands(c.bandsDn, "#0284c7", SV_STATE.fmt.lineWidth);
+      drawBands(c.bandsUp, "#dc2626");
+      drawBands(c.bandsDn, "#0284c7");
     } else {
-      drawBands(c.bandsUp, "#0c3468", SV_STATE.fmt.lineWidth);
+      drawBands(c.bandsUp, "#0c3468");
     }
 
-    // Highlight VBM & CBM doublets at Valley 1 (K) & Valley 2 (K') with splitting arrows!
+    // Highlight VBM & CBM doublets at Valley 1 (K) & Valley 2 (K')
     const x1 = toX(r.v1Kpos);
     const x2 = toX(r.v2Kpos);
     _drawGlossySphere(ctx, x1, toY(r.v1Up), 4.5, "red");
@@ -2257,72 +2674,81 @@
 
     ctx.restore();
 
-    // Outer frame border
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(padL, padT, pw, ph);
+    // Unified publication border & inward/outward ticks matching Tabs 1, 2 & Data Analysis!
+    _drawAxisBoxUnified(ctx, padL, padT, pw, ph, st, {
+      xTicks: xTickPx,
+      yTicks: yTickPx,
+      mirrorTop: true,
+      mirrorRight: true
+    });
 
-    // Y-axis ticks & label
-    const yTicks = _niceTicks(eMin, eMax, 6);
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold 13px "${ff}", Georgia, serif`;
+    // Y-axis tick labels
+    ctx.fillStyle = ink;
+    ctx.font = `${st.tickSize || 12}px ${ff}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    yTicks.forEach(yv => {
+    const tickPad = st.tickDir === "out" ? 11 : 7;
+    yTickVals.forEach(yv => {
       const py = toY(yv);
-      ctx.beginPath();
-      ctx.moveTo(padL, py);
-      ctx.lineTo(padL + 6, py);
-      ctx.stroke();
-      ctx.fillText(Math.abs(yv) < 1e-6 ? "0" : yv.toFixed(1), padL - 8, py);
+      if (py < padT + 2 || py > padT + ph - 2) return;
+      ctx.fillText(Math.abs(yv) < 1e-6 ? "0" : _fmtMinus(yv.toFixed(1)), padL - tickPad, py);
     });
-    _drawEFYAxisLabel(ctx, 22, padT + ph / 2, 15, ff, "Energy  ");
+    _drawEnergyYAxisLabel(ctx, 20, padT + ph / 2, st, "Energy  ");
 
     // X-axis high-symmetry labels
-    ctx.font = `bold 15px "${ff}", Georgia, serif`;
+    ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ticks.forEach(t => {
-      ctx.fillText(t.label, toX(t.pos), padT + ph + 10);
+      ctx.fillText(t.label, toX(t.pos), padT + ph + (st.tickDir === "out" ? 10 : 7));
     });
 
-    // Legend inside top-right of band plot
+    // Legend inside top-left of band plot
     if (c.ns >= 2 && c.bandsDn) {
       const lx = padL + 14, ly = padT + 16;
-      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      const legSz = st.legendSize || 11;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
       ctx.fillRect(lx - 6, ly - 10, 178, 22);
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 1;
       ctx.strokeRect(lx - 6, ly - 10, 178, 22);
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = Math.max(1.8, lw);
       ctx.strokeStyle = "#dc2626";
       ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 18, ly); ctx.stroke();
-      ctx.fillStyle = "#0f172a"; ctx.font = `bold 11.5px "${ff}", serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillStyle = ink; ctx.font = `bold ${legSz}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.fillText("spin-up", lx + 23, ly);
       ctx.strokeStyle = "#0284c7";
       ctx.beginPath(); ctx.moveTo(lx + 82, ly); ctx.lineTo(lx + 100, ly); ctx.stroke();
       ctx.fillText("spin-down", lx + 105, ly);
     }
 
-    // Optional Right-Side Magnified Insets around Valley 1 (K) and Valley 2 (K')!
+    // Register sub-panel rect for right-click single-panel Copy HD / TSV!
+    subRects.push({
+      key: "sv_band_main",
+      label: `Band Structure (${c.label})`,
+      x: 0, y: 0, w: showInsets ? (padL + pw + 14) : W, h: H,
+      pngName: `SpinValley_BandStructure_${c.paramVal}.png`,
+      buildExactTable: () => _buildActiveBandTable(c)
+    });
+
+    // Optional Right-Side Magnified Insets around Valley 1 (K) and Valley 2 (K')
     if (showInsets) {
-      const ix = padL + pw + 22;
-      const ih = (ph - 16) / 2;
-      const drawInset = (iy, title, vPos, eUpV, eDnV, eUpC, eDnC, splitV, splitC, accent) => {
-        ctx.fillStyle = "#f8fafc";
+      const ix = padL + pw + 20;
+      const ih = (ph - 14) / 2;
+      const drawInset = (iy, key, title, vPos, eUpV, eDnV, splitV, splitC, accent) => {
+        ctx.fillStyle = "#faf8f5";
         ctx.fillRect(ix, iy, insetW, ih);
         ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.1;
         ctx.strokeRect(ix, iy, insetW, ih);
 
         ctx.fillStyle = accent;
-        ctx.font = `bold 12px "${ff}", sans-serif`;
+        ctx.font = `bold 11.5px ${ff}`;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(title, ix + 10, iy + 8);
+        ctx.fillText(title, ix + 10, iy + 7);
 
-        // Mini zoomed band plot around VBM doublet at vPos ± 0.08
-        const bx = ix + 40, by = iy + 28, bw = insetW - 50, bh = ih - 62;
+        const bx = ix + 44, by = iy + 26, bw = insetW - 54, bh = ih - 58;
         const vMid = (eUpV + eDnV) / 2;
         const vSpan = Math.max(0.28, Math.abs(eUpV - eDnV) * 2.2);
         const iyMin = vMid - vSpan * 0.55, iyMax = vMid + vSpan * 0.45;
@@ -2337,21 +2763,24 @@
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(bx, by, bw, bh);
 
-        // Center k-line
         ctx.strokeStyle = "#e2e8f0";
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(toIx(vPos), by); ctx.lineTo(toIx(vPos), by + bh); ctx.stroke();
 
+        if (SV_STATE.showFermiLine && efY >= iyMin && efY <= iyMax) {
+          _drawCommonFermiLine(ctx, bx, bx + bw, toIy(efY), st, { color: "#dc2626", lineWidth: 1.0, showTag: false });
+        }
+
         const drawMini = (bands, col) => {
           ctx.strokeStyle = col;
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = Math.max(1.6, lw);
           bands.forEach(b => {
             ctx.beginPath();
-            let st = false;
+            let stDraw = false;
             for (let i = 0; i < c.kNorm.length; i++) {
-              if (Math.abs(c.kNorm[i] - vPos) > dk * 1.15) { st = false; continue; }
+              if (Math.abs(c.kNorm[i] - vPos) > dk * 1.15) { stDraw = false; continue; }
               const px = toIx(c.kNorm[i]), py = toIy(b[i]);
-              if (!st) { ctx.moveTo(px, py); st = true; } else ctx.lineTo(px, py);
+              if (!stDraw) { ctx.moveTo(px, py); stDraw = true; } else ctx.lineTo(px, py);
             }
             ctx.stroke();
           });
@@ -2365,41 +2794,44 @@
         _drawDoubleArrow(ctx, toIx(vPos) + 4, toIy(eUpV), toIy(eDnV), `${Math.abs(splitV).toFixed(1)} meV`, accent, "right");
         ctx.restore();
 
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx, by, bw, bh);
+        _drawAxisBoxUnified(ctx, bx, by, bw, bh, st, { compact: true, yTicks: [by + 6, by + bh - 6], mirrorRight: true });
 
-        // Y-axis mini ticks
-        ctx.fillStyle = "#475569";
-        ctx.font = "10px Inter, sans-serif";
+        ctx.fillStyle = ink;
+        ctx.font = `${Math.max(9.5, (st.tickSize || 12) - 2)}px ${ff}`;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(iyMax.toFixed(2), bx - 4, by + 6);
-        ctx.fillText(iyMin.toFixed(2), bx - 4, by + bh - 6);
+        ctx.fillText(_fmtMinus(iyMax.toFixed(2)), bx - 5, by + 6);
+        ctx.fillText(_fmtMinus(iyMin.toFixed(2)), bx - 5, by + bh - 6);
 
-        // Bottom summary strip inside inset (true subscripts!)
-        const _z0 = (v) => (Math.abs(v) < 0.05 ? 0 : v);
-        const sV = _z0(splitV), sC = _z0(splitC);
-        _drawRichText(ctx, [
-          { t: "ΔE" }, { t: "V", sub: true }, { t: ` = ${sV > 0 ? "+" : ""}${sV.toFixed(1)} meV  ·  ΔE` },
-          { t: "C", sub: true }, { t: ` = ${sC > 0 ? "+" : ""}${sC.toFixed(1)} meV` }
-        ], ix + 10, iy + ih - 14, "left", 11, "Inter", "#1e293b");
+        _drawRichTextSt(ctx, [
+          { t: "ΔE", bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${_fmtMinus((splitV >= 0 ? "+" : "") + splitV.toFixed(1))} · ΔE`, bold: true },
+          { t: "C", sub: true, bold: true }, { t: ` = ${_fmtMinus((splitC >= 0 ? "+" : "") + splitC.toFixed(1))} meV`, bold: true }
+        ], ix + 10, iy + ih - 13, "left", 10.5, st, ink);
+
+        subRects.push({
+          key,
+          label: title,
+          x: ix - 4, y: iy - 4, w: insetW + 8, h: ih + 8,
+          pngName: `SpinValley_${key}_${c.paramVal}.png`,
+          buildExactTable: () => _buildExportRows()
+        });
       };
 
-      drawInset(padT, `Zoom VBM @ ${SV_STATE.valley1Label}`, r.v1Kpos, r.v1Up, r.v1Dn, r.c1Up, r.c1Dn, r.dSpinVK, r.dSpinCK, "#b91c1c");
-      drawInset(padT + ih + 16, `Zoom VBM @ ${SV_STATE.valley2Label}`, r.v2Kpos, r.v2Up, r.v2Dn, r.c2Up, r.c2Dn, r.dSpinVKp, r.dSpinCKp, "#0369a1");
+      drawInset(padT, "sv_inset_k", `Zoom VBM @ ${SV_STATE.valley1Label}`, r.v1Kpos, r.v1Up, r.v1Dn, r.dSpinVK, r.dSpinCK, "#b91c1c");
+      drawInset(padT + ih + 14, "sv_inset_kp", `Zoom VBM @ ${SV_STATE.valley2Label}`, r.v2Kpos, r.v2Up, r.v2Dn, r.dSpinVKp, r.dSpinCKp, "#0369a1");
     }
   }
 
   // --------------------------------------------------------------------------
-  // VIEW 2: Dual-Panel K_C / K_V and -K_C / -K_V vs Parameter (Image 3 Style!)
+  // VIEW 2: Dual-Panel K_C / K_V and -K_C / -K_V vs Parameter (Unified Style!)
   // --------------------------------------------------------------------------
-  function _renderDualEdgeView(ctx, W, H) {
+  function _renderDualEdgeView(ctx, W, H, st, subRects) {
     const res = SV_STATE.results;
     if (!res.length) return;
-    const ff = SV_STATE.fmt.fontFamily;
+    const ff = st.fontFamily;
+    const ink = st.inkColor || "#000000";
 
-    const padL = 74, padR = 26, padT = 26, padB = 58, gapX = 56;
+    const padL = 74, padR = 24, padT = 30, padB = 58, gapX = 56;
     const panelW = Math.max(200, (W - padL - padR - gapX) / 2);
     const panelH = Math.max(240, H - padT - padB);
 
@@ -2409,7 +2841,6 @@
     const xPad = (xMax - xMin) * 0.06;
     xMin -= xPad; xMax += xPad;
 
-    // Determine Y ranges for Conduction (upper) and Valence (lower) panels
     const allC = res.flatMap(r => [r.c1Up, r.c1Dn, r.c2Up, r.c2Dn]).filter(Number.isFinite);
     const allV = res.flatMap(r => [r.v1Up, r.v1Dn, r.v2Up, r.v2Dn]).filter(Number.isFinite);
     let cMin = Math.min(...allC), cMax = Math.max(...allC);
@@ -2420,12 +2851,13 @@
     vMin -= vSpan * 0.18; vMax += vSpan * 0.16;
 
     const useBreak = SV_STATE.yBreak && (cMin > vMax + 0.12);
-    const topFrac = 0.36; // Top 36% = CBM (K_C), Bottom 64% = VBM (K_V) just like Image 3!
+    const topFrac = 0.36;
     const breakGap = 14;
+    const efY = SV_STATE.commonEfY;
 
     SV_STATE.plotBoxes = [];
 
-    const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCUp, keyCDn, keyVUp, keyVDn, arrowLbl) => {
+    const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCUp, keyCDn, keyVUp, keyVDn) => {
       const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * panelW;
       let toY_C, toY_V;
       const topH = useBreak ? (panelH * topFrac - breakGap * 0.5) : panelH;
@@ -2449,31 +2881,49 @@
         xMin, xMax
       });
 
-      // White background
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x0, padT, panelW, panelH);
 
-      // Dashed E - E_F = 0 reference line in valence zone
-      if (0 >= vMin && 0 <= vMax) {
-        const y0 = toY_V(0);
-        ctx.save();
-        ctx.strokeStyle = "#475569";
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x0 + panelW, y0);
-        ctx.stroke();
-        ctx.restore();
+      const xTickVals = _niceTicks(xMin, xMax, 5);
+      const xTickPx = xTickVals.map(toX);
+      let yTickPxAll = [];
+      let yTicksC = [], yTicksV = [], yTicksG = [];
+      if (useBreak) {
+        yTicksC = _niceTicks(cMin, cMax, 3).filter(yv => { const py = toY_C(yv); return py >= padT + 6 && py <= padT + topH - 6; });
+        yTicksV = _niceTicks(vMin, vMax, 4).filter(yv => { const py = toY_V(yv); return py >= botY + 6 && py <= padT + panelH - 6; });
+        yTickPxAll = [...yTicksC.map(toY_C), ...yTicksV.map(toY_V)];
+      } else {
+        const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
+        yTicksG = _niceTicks(gMin, gMax, 6).filter(yv => { const py = toY_V(yv); return py >= padT + 6 && py <= padT + panelH - 6; });
+        yTickPxAll = yTicksG.map(toY_V);
       }
 
-      // Active case vertical highlight guide
+      // Unified background gridlines
+      _drawGridUnified(ctx, x0, padT, panelW, panelH, st, xTickPx, yTickPxAll);
+
+      // Common Fermi Level dashed guide line (drawn cleanly in VBM or CBM zone, or continuous!)
+      if (SV_STATE.showFermiLine) {
+        if (!useBreak) {
+          const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
+          if (efY >= gMin && efY <= gMax) {
+            _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_V(efY), st, { color: "#475569", shortTag: pIdx === 0, tagAlign: "right" });
+          }
+        } else {
+          if (efY >= vMin && efY <= vMax) {
+            _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_V(efY), st, { color: "#475569", shortTag: true, tagAlign: "right" });
+          } else if (efY >= cMin && efY <= cMax) {
+            _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_C(efY), st, { color: "#475569", shortTag: true, tagAlign: "right" });
+          }
+        }
+      }
+
+      // Active case vertical highlight guide (hidden during HD export!)
       const actR = res[SV_STATE.activeCaseIdx];
-      if (actR) {
+      if (actR && !window._castepExportHideSelection) {
         const ax = toX(actR.paramVal);
         ctx.save();
-        ctx.strokeStyle = "rgba(180, 83, 9, 0.25)";
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "rgba(180, 83, 9, 0.28)";
+        ctx.lineWidth = 1.3;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(ax, padT);
@@ -2482,147 +2932,145 @@
         ctx.restore();
       }
 
-      // Draw dashed connecting curves + glossy spheres!
+      // Draw dashed curves + glossy spheres
+      const lw = Math.max(1.2, (st.lineWidth || 1.8) * 0.9);
       const drawSeries = (vals, mapY, colorKey, strokeHex) => {
         ctx.save();
         ctx.strokeStyle = strokeHex;
-        ctx.lineWidth = 1.65;
+        ctx.lineWidth = lw;
         ctx.setLineDash([5, 3]);
         ctx.beginPath();
         vals.forEach((v, i) => {
           const px = toX(res[i].paramVal), py = mapY(v);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         });
         ctx.stroke();
         ctx.restore();
         vals.forEach((v, i) => {
-          const px = toX(res[i].paramVal), py = mapY(v);
-          _drawGlossySphere(ctx, px, py, SV_STATE.fmt.markerSize, colorKey);
+          _drawGlossySphere(ctx, toX(res[i].paramVal), mapY(v), SV_STATE.fmt.markerSize, colorKey);
         });
       };
 
-      // Conduction band series
       drawSeries(res.map(r => r[keyCUp]), toY_C, "red", "#ef233c");
       drawSeries(res.map(r => r[keyCDn]), toY_C, "blue", "#0ea5e9");
-      // Valence band series
       drawSeries(res.map(r => r[keyVUp]), toY_V, "red", "#ef233c");
       drawSeries(res.map(r => r[keyVDn]), toY_V, "blue", "#0ea5e9");
 
-      // Double-headed ΔE_K / ΔE_-K arrow at reference case (x ≈ 0 or active case)
+      // Double-headed ΔE_K / ΔE_K' arrow at active case
       if (SV_STATE.showArrows && actR) {
         const ax = toX(actR.paramVal);
         const yUp = toY_V(actR[keyVUp]);
         const yDn = toY_V(actR[keyVDn]);
         const dMeV = Math.abs(actR[keyVUp] - actR[keyVDn]) * 1000;
         const side = ax > x0 + panelW * 0.68 ? "left" : "right";
-        _drawDoubleArrow(ctx, ax, yUp, yDn, "", "#0f172a", side);
+        _drawDoubleArrow(ctx, ax, yUp, yDn, "", ink, side);
         if (Math.abs(yDn - yUp) >= 10) {
           const midY = (yUp + yDn) * 0.5;
           const tx = side === "left" ? ax - 8 : ax + 8;
-          ctx.fillStyle = "#0f172a";
-          _drawSubLabel(ctx, "ΔE", vLabel, ` (${dMeV.toFixed(0)} meV)`, tx, midY, 13, ff, side === "left" ? "right" : "left", false);
+          _drawSubLabel(ctx, "ΔE", vLabel, ` (${dMeV.toFixed(0)} meV)`, tx, midY, Math.max(11, (st.tickSize || 12)), st, side === "left" ? "right" : "left", false, true);
         }
       }
 
-      // Panel Sub-Labels (K_C / K_V and -K_C / -K_V) with real subscripts just like Image 3!
-      ctx.fillStyle = "#0f172a";
-      _drawSubLabel(ctx, vLabel, "C", "", x0 + panelW * 0.5, useBreak ? (padT + topH - 14) : (padT + 22), 16, ff, "center", false);
-      _drawSubLabel(ctx, vLabel, "V", "", x0 + panelW * 0.5, useBreak ? (botY + Math.min(botH * 0.45, Math.max(30, toY_V(0) - botY - 24))) : (padT + panelH - 22), 16, ff, "center", false);
+      // Panel Sub-Labels (K_C / K_V and K'_C / K'_V)
+      const subSz = Math.max(14, (st.titleSize || 14) + 1);
+      _drawSubLabel(ctx, vLabel, "C", "", x0 + panelW * 0.5, useBreak ? (padT + topH - 14) : (padT + 22), subSz, st, "center", false, true);
+      const kvRefY = useBreak ? (efY >= vMin && efY <= vMax ? toY_V(efY) : botY + botH * 0.5) : padT + panelH - 22;
+      _drawSubLabel(ctx, vLabel, "V", "", x0 + panelW * 0.5, useBreak ? (botY + Math.min(botH * 0.45, Math.max(26, kvRefY - botY - 24))) : (padT + panelH - 22), subSz, st, "center", false, true);
 
-      // Legend on Left Panel only (top-center like Image 3!)
+      // Legend on Left Panel only
       if (pIdx === 0) {
         const lx = x0 + panelW * 0.34;
         const ly1 = padT + 18;
         const ly2 = padT + 38;
+        const legSz = Math.max(11, st.legendSize || 11.5);
         ctx.save();
-        ctx.strokeStyle = "#ef233c"; ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "#ef233c"; ctx.lineWidth = lw;
         ctx.beginPath(); ctx.moveTo(lx - 18, ly1); ctx.lineTo(lx + 18, ly1); ctx.stroke();
-        _drawGlossySphere(ctx, lx, ly1, 5.2, "red");
-        ctx.fillStyle = "#0f172a"; ctx.font = `bold 13px "${ff}", serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        _drawGlossySphere(ctx, lx, ly1, 5.0, "red");
+        ctx.fillStyle = ink; ctx.font = `bold ${legSz}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
         ctx.fillText("spin-up", lx + 24, ly1);
 
-        ctx.strokeStyle = "#0ea5e9"; ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "#0ea5e9"; ctx.lineWidth = lw;
         ctx.beginPath(); ctx.moveTo(lx - 18, ly2); ctx.lineTo(lx + 18, ly2); ctx.stroke();
-        _drawGlossySphere(ctx, lx, ly2, 5.2, "blue");
+        _drawGlossySphere(ctx, lx, ly2, 5.0, "blue");
         ctx.fillText("spin-down", lx + 24, ly2);
         ctx.restore();
       }
 
-      // Frame border
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(x0, padT, panelW, panelH);
-
-      // Axis break slashes (//)
+      // Unified axis frame & ticks!
+      _drawAxisBoxUnified(ctx, x0, padT, panelW, panelH, st, {
+        xTicks: xTickPx,
+        yTicks: yTickPxAll,
+        mirrorTop: true,
+        mirrorRight: true
+      });
       if (useBreak) {
-        _drawAxisBreakMarks(ctx, x0, x0 + panelW, padT + topH + breakGap * 0.5);
+        _drawAxisBreakMarks(ctx, x0, x0 + panelW, padT + topH + breakGap * 0.5, st);
       }
 
-      // Y ticks
-      ctx.fillStyle = "#0f172a";
-      ctx.font = `bold 13px "${ff}", Georgia, serif`;
+      // Y tick labels
+      const tickPad = st.tickDir === "out" ? 10 : 6;
+      ctx.fillStyle = ink;
+      ctx.font = `${st.tickSize || 12}px ${ff}`;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
       if (useBreak) {
-        _niceTicks(cMin, cMax, 3).forEach(yv => {
-          const py = toY_C(yv);
-          if (py < padT + 6 || py > padT + topH - 6) return;
-          ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x0 + 5, py); ctx.stroke();
-          ctx.fillText(yv.toFixed(1), x0 - 6, py);
-        });
-        _niceTicks(vMin, vMax, 4).forEach(yv => {
-          const py = toY_V(yv);
-          if (py < botY + 6 || py > padT + panelH - 6) return;
-          ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x0 + 5, py); ctx.stroke();
-          ctx.fillText(Math.abs(yv) < 1e-6 ? "0.0" : yv.toFixed(1), x0 - 6, py);
-        });
+        yTicksC.forEach(yv => ctx.fillText(_fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_C(yv)));
+        yTicksV.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? "0.0" : _fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_V(yv)));
       } else {
-        const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
-        _niceTicks(gMin, gMax, 6).forEach(yv => {
-          const py = toY_V(yv);
-          ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x0 + 5, py); ctx.stroke();
-          ctx.fillText(yv.toFixed(1), x0 - 6, py);
-        });
+        yTicksG.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? "0.0" : _fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_V(yv)));
       }
 
-      // X ticks & axis title
+      // X tick labels & axis title
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      _niceTicks(xMin, xMax, 5).forEach(xv => {
+      xTickVals.forEach(xv => {
         const px = toX(xv);
         if (px < x0 + 6 || px > x0 + panelW - 6) return;
-        ctx.beginPath(); ctx.moveTo(px, padT + panelH); ctx.lineTo(px, padT + panelH - 5); ctx.stroke();
-        ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : String(xv), px, padT + panelH + 7);
+        ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : _fmtMinus(String(xv)), px, padT + panelH + (st.tickDir === "out" ? 10 : 6));
       });
-      ctx.font = `bold 14.5px "${ff}", Georgia, serif`;
+      ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
       const xTitle = SV_STATE.paramUnit ? `${SV_STATE.paramName} (${SV_STATE.paramUnit})` : SV_STATE.paramName;
       ctx.fillText(xTitle, x0 + panelW * 0.5, padT + panelH + 28);
+
+      subRects.push({
+        key: pIdx === 0 ? "sv_valley_k" : "sv_valley_kp",
+        label: `Valley ${vLabel} Band Edges (${vLabel}_C / ${vLabel}_V)`,
+        x: pIdx === 0 ? 0 : (x0 - 44),
+        y: 0,
+        w: pIdx === 0 ? (x0 + panelW + 12) : (W - (x0 - 44)),
+        h: H,
+        pngName: `SpinValley_Valley_${vLabel.replace(/[^a-zA-Z0-9_-]/g, "")}_Edges.png`,
+        buildExactTable: () => _buildExportRows()
+      });
     };
 
     const v1 = SV_STATE.valley1Label || "K";
     const v2 = SV_STATE.valley2Label || "K'";
-    drawSingleValleyPanel(0, padL, v1, "c1Up", "c1Dn", "v1Up", "v1Dn", `ΔE_${v1}`);
-    drawSingleValleyPanel(1, padL + panelW + gapX, v2, "c2Up", "c2Dn", "v2Up", "v2Dn", `ΔE_${v2}`);
+    drawSingleValleyPanel(0, padL, v1, "c1Up", "c1Dn", "v1Up", "v1Dn");
+    drawSingleValleyPanel(1, padL + panelW + gapX, v2, "c2Up", "c2Dn", "v2Up", "v2Dn");
 
-    // Shared Y-axis label on far left
-    ctx.save();
-    ctx.translate(22, padT + panelH * 0.5);
-    ctx.rotate(-Math.PI / 2);
-    _drawRichText(ctx, [
-      { t: "E", it: true }, { t: " − " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: " (eV)" }
-    ], 0, 0, "center", 16, ff, "#0f172a");
-    ctx.restore();
+    // Subtle Common E_F badge top-right above right panel with crisp italic subscript
+    if (SV_STATE.showFermiLine) {
+      const cleanLbl = SV_STATE.commonEfLabel.replace(/^E_F\s*/, "").replace(/-/g, "\u2212");
+      _drawRichTextSt(ctx, [
+        { t: "Common ", normal: true }, { t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true },
+        { t: ` ${cleanLbl}`, normal: true }
+      ], W - padR, padT - 12, "right", 11, st, "#475569");
+    }
+
+    _drawEnergyYAxisLabel(ctx, 20, padT + panelH * 0.5, st, "");
   }
 
   // --------------------------------------------------------------------------
   // VIEW 3: Spin Splitting & Valley Splitting Curves (meV vs Parameter)
   // --------------------------------------------------------------------------
-  function _renderSplittingView(ctx, W, H) {
+  function _renderSplittingView(ctx, W, H, st, subRects) {
     const res = SV_STATE.results;
     if (!res.length) return;
-    const ff = SV_STATE.fmt.fontFamily;
-    const padL = 74, padR = 26, padT = 40, padB = 58, gapX = 58;
+    const ff = st.fontFamily;
+    const ink = st.inkColor || "#000000";
+    const padL = 74, padR = 24, padT = 40, padB = 58, gapX = 58;
     const pw = Math.max(200, (W - padL - padR - gapX) / 2);
     const ph = Math.max(220, H - padT - padB);
 
@@ -2634,7 +3082,7 @@
 
     SV_STATE.plotBoxes = [];
 
-    const drawMultiSeriesPanel = (pIdx, x0, title, yLabel, seriesList) => {
+    const drawMultiSeriesPanel = (pIdx, key, x0, title, yLabel, seriesList) => {
       const allY = seriesList.flatMap(s => s.vals).filter(Number.isFinite);
       let yMin = Math.min(0, ...allY), yMax = Math.max(0, ...allY);
       const span = Math.max(20, yMax - yMin);
@@ -2646,10 +3094,10 @@
       SV_STATE.plotBoxes.push({ type: "splitting", panelIdx: pIdx, x: x0, y: padT, w: pw, h: ph, xMin, xMax, yMin, yMax });
 
       if (Array.isArray(title)) {
-        _drawRichText(ctx, title, x0, padT - 18, "left", 14, ff, "#0f172a");
+        _drawRichTextSt(ctx, title, x0, padT - 15, "left", st.titleSize || 14, st, ink);
       } else {
-        ctx.fillStyle = "#0f172a";
-        ctx.font = `bold 14px "${ff}", Georgia, serif`;
+        ctx.fillStyle = ink;
+        ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
         ctx.fillText(title, x0, padT - 10);
@@ -2658,6 +3106,14 @@
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x0, padT, pw, ph);
 
+      const xTickVals = _niceTicks(xMin, xMax, 5);
+      const yTickVals = _niceTicks(yMin, yMax, 5);
+      const xTickPx = xTickVals.map(toX);
+      const yTickPx = yTickVals.map(toY);
+
+      _drawGridUnified(ctx, x0, padT, pw, ph, st, xTickPx, yTickPx);
+      _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st);
+
       // Zero line
       const y0 = toY(0);
       if (y0 >= padT && y0 <= padT + ph) {
@@ -2665,15 +3121,15 @@
         ctx.strokeStyle = "#94a3b8";
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 3]);
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + pw, y0); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x0, Math.round(y0) + 0.5); ctx.lineTo(x0 + pw, Math.round(y0) + 0.5); ctx.stroke();
         ctx.restore();
       }
 
-      // Series
+      const lw = st.lineWidth || 1.9;
       seriesList.forEach(s => {
         ctx.save();
         ctx.strokeStyle = s.hex;
-        ctx.lineWidth = s.lw || 2.0;
+        ctx.lineWidth = s.lw || lw;
         if (s.dashed) ctx.setLineDash([5, 3]);
         ctx.beginPath();
         s.vals.forEach((v, i) => {
@@ -2682,13 +3138,11 @@
         });
         ctx.stroke();
         ctx.restore();
-        s.vals.forEach((v, i) => {
-          _drawGlossySphere(ctx, toX(res[i].paramVal), toY(v), 4.4, s.sphere);
-        });
+        s.vals.forEach((v, i) => _drawGlossySphere(ctx, toX(res[i].paramVal), toY(v), 4.4, s.sphere));
       });
 
-      // Legend box (top-left inside panel — open whitespace above negative-field branch!)
-      const legW = 156, legH = seriesList.length * 19 + 10;
+      // Legend box (top-left inside panel)
+      const legW = 158, legH = seriesList.length * 19 + 10;
       const lx = x0 + 10, ly = padT + 10;
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.fillRect(lx, ly, legW, legH);
@@ -2700,49 +3154,62 @@
         ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
         _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
         if (Array.isArray(s.richLabel)) {
-          _drawRichText(ctx, s.richLabel, lx + 30, cy, "left", 11.5, ff, "#0f172a");
+          _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
         } else {
-          ctx.fillStyle = "#0f172a"; ctx.font = `bold 11.5px "${ff}", sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+          ctx.fillStyle = ink; ctx.font = `bold ${st.legendSize || 11}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
           ctx.fillText(s.label, lx + 30, cy);
         }
       });
 
-      // Border & ticks
-      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6;
-      ctx.strokeRect(x0, padT, pw, ph);
+      _drawAxisBoxUnified(ctx, x0, padT, pw, ph, st, {
+        xTicks: xTickPx,
+        yTicks: yTickPx,
+        mirrorTop: true,
+        mirrorRight: true
+      });
 
-      ctx.fillStyle = "#0f172a"; ctx.font = `bold 12px "${ff}", serif`;
+      const tickPad = st.tickDir === "out" ? 10 : 6;
+      ctx.fillStyle = ink; ctx.font = `${st.tickSize || 12}px ${ff}`;
       ctx.textAlign = "right"; ctx.textBaseline = "middle";
-      _niceTicks(yMin, yMax, 5).forEach(yv => {
+      yTickVals.forEach(yv => {
         const py = toY(yv);
         if (py < padT + 4 || py > padT + ph - 4) return;
-        ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x0 + 5, py); ctx.stroke();
-        ctx.fillText(String(Math.round(yv * 10) / 10), x0 - 6, py);
+        ctx.fillText(_fmtMinus(String(Math.round(yv * 10) / 10)), x0 - tickPad, py);
       });
 
       ctx.save();
       ctx.translate(x0 - 48, padT + ph * 0.5);
       ctx.rotate(-Math.PI / 2);
       ctx.textAlign = "center";
-      ctx.font = `bold 13.5px "${ff}", serif`;
+      ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
       ctx.fillText(yLabel, 0, 0);
       ctx.restore();
 
       ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.font = `bold 12px "${ff}", serif`;
-      _niceTicks(xMin, xMax, 5).forEach(xv => {
+      ctx.font = `${st.tickSize || 12}px ${ff}`;
+      xTickVals.forEach(xv => {
         const px = toX(xv);
         if (px < x0 + 6 || px > x0 + pw - 6) return;
-        ctx.beginPath(); ctx.moveTo(px, padT + ph); ctx.lineTo(px, padT + ph - 5); ctx.stroke();
-        ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : String(xv), px, padT + ph + 7);
+        ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : _fmtMinus(String(xv)), px, padT + ph + (st.tickDir === "out" ? 10 : 6));
       });
-      ctx.font = `bold 13.5px "${ff}", serif`;
+      ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
       const xTitle = SV_STATE.paramUnit ? `${SV_STATE.paramName} (${SV_STATE.paramUnit})` : SV_STATE.paramName;
       ctx.fillText(xTitle, x0 + pw * 0.5, padT + ph + 28);
+
+      subRects.push({
+        key,
+        label: pIdx === 0 ? "Spin Splitting Magnitude |ΔE_spin|" : "Valley Splitting ΔE_v",
+        x: pIdx === 0 ? 0 : (x0 - 54),
+        y: 0,
+        w: pIdx === 0 ? (x0 + pw + 10) : (W - (x0 - 54)),
+        h: H,
+        pngName: `SpinValley_${key}.png`,
+        buildExactTable: () => _buildExportRows()
+      });
     };
 
     const v1 = SV_STATE.valley1Label, v2 = SV_STATE.valley2Label;
-    drawMultiSeriesPanel(0, padL, [
+    drawMultiSeriesPanel(0, "sv_spin_split", padL, [
       { t: "(a) Spin Splitting Magnitude |Δ" }, { t: "E", it: true }, { t: "spin", sub: true }, { t: "|" }
     ], "Spin Splitting (meV)", [
       { label: `VBM @ ${v1}`, vals: res.map(r => r.absSpinVK), hex: "#ef233c", sphere: "red" },
@@ -2751,7 +3218,7 @@
       { label: `CBM @ ${v2}`, vals: res.map(r => r.absSpinCKp), hex: "#059669", sphere: "green", dashed: true }
     ]);
 
-    drawMultiSeriesPanel(1, padL + pw + gapX, [
+    drawMultiSeriesPanel(1, "sv_valley_split", padL + pw + gapX, [
       { t: "(b) Valley Splitting Δ" }, { t: "E", it: true }, { t: "v", sub: true }, { t: ` = E(${v1}) − E(${v2})` }
     ], "Valley Splitting (meV)", [
       { richLabel: [{ t: "VBM Valley Δ" }, { t: "E", it: true }, { t: "V", sub: true }], vals: res.map(r => r.dValleyV), hex: "#ef233c", sphere: "red" },
@@ -2763,12 +3230,13 @@
   // --------------------------------------------------------------------------
   // VIEW 4: Spin/Valley Polarization (%) vs Parameter + 2D Brillouin Zone Map
   // --------------------------------------------------------------------------
-  function _renderPolarizationView(ctx, W, H) {
+  function _renderPolarizationView(ctx, W, H, st, subRects) {
     const res = SV_STATE.results;
     if (!res.length) return;
-    const ff = SV_STATE.fmt.fontFamily;
-    const padL = 72, padR = 26, padT = 40, padB = 58, gapX = 36;
-    const bzW = 300;
+    const ff = st.fontFamily;
+    const ink = st.inkColor || "#000000";
+    const padL = 72, padR = 24, padT = 40, padB = 58, gapX = 34;
+    const bzW = 296;
     const pw = Math.max(240, W - padL - padR - bzW - gapX);
     const ph = Math.max(220, H - padT - padB);
 
@@ -2783,18 +3251,26 @@
 
     SV_STATE.plotBoxes = [{ type: "polarization", x: padL, y: padT, w: pw, h: ph, xMin, xMax }];
 
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold 14px "${ff}", Georgia, serif`;
+    ctx.fillStyle = ink;
+    ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
     ctx.textAlign = "left"; ctx.textBaseline = "bottom";
     ctx.fillText(`(a) Valley & Spin Polarization (%) at T = ${SV_STATE.temperatureK} K`, padL, padT - 10);
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(padL, padT, pw, ph);
 
+    const xTickVals = _niceTicks(xMin, xMax, 5);
+    const yTickVals = [-100, -50, 0, 50, 100];
+    const xTickPx = xTickVals.map(toX);
+    const yTickPx = yTickVals.map(toY);
+
+    _drawGridUnified(ctx, padL, padT, pw, ph, st, xTickPx, yTickPx);
+    _drawFermiCrossingZones(ctx, padL, padT, pw, ph, toX, res, st);
+
     // Zero line
     ctx.save();
     ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(padL, toY(0)); ctx.lineTo(padL + pw, toY(0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, Math.round(toY(0)) + 0.5); ctx.lineTo(padL + pw, Math.round(toY(0)) + 0.5); ctx.stroke();
     ctx.restore();
 
     const series = [
@@ -2803,9 +3279,10 @@
       { richLabel: [{ t: "Net Spin Asym. " }, { t: "P", it: true }, { t: "s", sub: true }], vals: res.map(r => r.pSpinNetAsym), hex: "#7c3aed", sphere: "purple", dashed: true }
     ];
 
+    const lw = st.lineWidth || 1.9;
     series.forEach(s => {
       ctx.save();
-      ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
+      ctx.strokeStyle = s.hex; ctx.lineWidth = lw;
       if (s.dashed) ctx.setLineDash([5, 3]);
       ctx.beginPath();
       s.vals.forEach((v, i) => {
@@ -2829,60 +3306,66 @@
       ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
       _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
-      _drawRichText(ctx, s.richLabel, lx + 30, cy, "left", 11.5, ff, "#0f172a");
+      _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
     });
 
-    ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6;
-    ctx.strokeRect(padL, padT, pw, ph);
+    _drawAxisBoxUnified(ctx, padL, padT, pw, ph, st, {
+      xTicks: xTickPx,
+      yTicks: yTickPx,
+      mirrorTop: true,
+      mirrorRight: true
+    });
 
-    ctx.fillStyle = "#0f172a"; ctx.font = `bold 12px "${ff}", serif`;
+    const tickPad = st.tickDir === "out" ? 10 : 6;
+    ctx.fillStyle = ink; ctx.font = `${st.tickSize || 12}px ${ff}`;
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    [-100, -50, 0, 50, 100].forEach(pv => {
-      const py = toY(pv);
-      ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + 5, py); ctx.stroke();
-      ctx.fillText(`${pv}%`, padL - 6, py);
-    });
+    yTickVals.forEach(pv => ctx.fillText(`${_fmtMinus(pv)}%`, padL - tickPad, toY(pv)));
     ctx.save();
     ctx.translate(20, padT + ph * 0.5);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = "center";
-    ctx.font = `bold 13.5px "${ff}", serif`;
+    ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
     ctx.fillText("Polarization (%)", 0, 0);
     ctx.restore();
 
     ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.font = `bold 12px "${ff}", serif`;
-    _niceTicks(xMin, xMax, 5).forEach(xv => {
+    ctx.font = `${st.tickSize || 12}px ${ff}`;
+    xTickVals.forEach(xv => {
       const px = toX(xv);
       if (px < padL + 6 || px > padL + pw - 6) return;
-      ctx.beginPath(); ctx.moveTo(px, padT + ph); ctx.lineTo(px, padT + ph - 5); ctx.stroke();
-      ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : String(xv), px, padT + ph + 7);
+      ctx.fillText(Math.abs(xv) < 1e-6 ? "0" : _fmtMinus(String(xv)), px, padT + ph + (st.tickDir === "out" ? 10 : 6));
     });
-    ctx.font = `bold 13.5px "${ff}", serif`;
+    ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
     const xTitle = SV_STATE.paramUnit ? `${SV_STATE.paramName} (${SV_STATE.paramUnit})` : SV_STATE.paramName;
     ctx.fillText(xTitle, padL + pw * 0.5, padT + ph + 28);
 
-    // Panel (b): 2D Brillouin Zone Valley Schematic!
+    subRects.push({
+      key: "sv_pol_curve",
+      label: "Valley & Spin Polarization (%)",
+      x: 0, y: 0, w: padL + pw + 14, h: H,
+      pngName: "SpinValley_Polarization.png",
+      buildExactTable: () => _buildExportRows()
+    });
+
+    // Panel (b): 2D Brillouin Zone Valley Schematic
     const bx0 = padL + pw + gapX;
     const act = res[SV_STATE.activeCaseIdx] || res[0];
     const preset = BZ_PRESETS[SV_STATE.bzPreset] || BZ_PRESETS.hex_mk_g_kp_m;
 
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold 14px "${ff}", Georgia, serif`;
+    ctx.fillStyle = ink;
+    ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
     ctx.textAlign = "left"; ctx.textBaseline = "bottom";
     ctx.fillText(`(b) ${preset.bzType.toUpperCase()} Brillouin Zone`, bx0, padT - 10);
 
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = "#faf8f5";
     ctx.fillRect(bx0, padT, bzW, ph);
-    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.4;
-    ctx.strokeRect(bx0, padT, bzW, ph);
+    _drawAxisBoxUnified(ctx, bx0, padT, bzW, ph, st, { compact: true });
 
     const cx = bx0 + bzW * 0.5;
-    const cy = padT + (ph - 98) * 0.48;
-    const R = Math.min(bzW * 0.30, (ph - 110) * 0.36);
+    const cy = padT + (ph - 102) * 0.48;
+    const R = Math.min(bzW * 0.30, (ph - 114) * 0.36);
 
     if (preset.bzType === "hexagonal") {
-      // Draw regular hexagon BZ
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const ang = (Math.PI / 3) * i;
@@ -2890,12 +3373,11 @@
         if (i === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy);
       }
       ctx.closePath();
-      ctx.fillStyle = "rgba(14, 165, 233, 0.08)";
+      ctx.fillStyle = "rgba(180, 83, 9, 0.06)";
       ctx.fill();
-      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2;
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, st.borderWidth || 1.8);
       ctx.stroke();
 
-      // Path M -> K -> Γ -> K' -> M
       const kPt = [cx + R, cy];
       const kpPt = [cx - R, cy];
       const mPt = [cx + R * Math.cos(Math.PI / 6) * Math.cos(Math.PI / 6), cy - R * Math.cos(Math.PI / 6) * Math.sin(Math.PI / 6)];
@@ -2905,78 +3387,82 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Alternating K (red) and K' (blue) corners
       for (let i = 0; i < 6; i++) {
         const ang = (Math.PI / 3) * i;
         const vx = cx + R * Math.cos(ang), vy = cy + R * Math.sin(ang);
         const isK = i % 2 === 0;
         _drawGlossySphere(ctx, vx, vy, 7, isK ? "red" : "blue");
         ctx.fillStyle = isK ? "#991b1b" : "#075985";
-        ctx.font = `bold 12px "${ff}", serif`;
+        ctx.font = `bold 12px ${ff}`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const lx = cx + (R + 18) * Math.cos(ang), ly = cy + (R + 18) * Math.sin(ang);
         ctx.fillText(isK ? "K" : "K'", lx, ly);
       }
       _drawGlossySphere(ctx, cx, cy, 5, "purple");
-      ctx.fillStyle = "#0f172a"; ctx.font = `bold 12px "${ff}", serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText("Γ", cx, cy + 16);
-      // Label M midpoint on top-right edge
       _drawGlossySphere(ctx, mPt[0], mPt[1], 4.5, "green");
       ctx.fillStyle = "#b45309";
       ctx.fillText("M", mPt[0] + 15, mPt[1] - 8);
     } else {
-      // Square / Rectangular / Cubic slice BZ
       const rw = R * 1.65, rh = preset.bzType === "rectangular" ? R * 1.15 : R * 1.65;
-      ctx.fillStyle = "rgba(124, 58, 237, 0.08)";
+      ctx.fillStyle = "rgba(180, 83, 9, 0.06)";
       ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh);
-      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2;
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, st.borderWidth || 1.8);
       ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
       _drawGlossySphere(ctx, cx, cy, 5.5, "purple");
       _drawGlossySphere(ctx, cx + rw / 2, cy, 7, "red");
       _drawGlossySphere(ctx, cx, cy - rh / 2, 7, "blue");
-      ctx.fillStyle = "#0f172a"; ctx.font = `bold 12px "${ff}", serif`; ctx.textAlign = "center";
+      ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center";
       ctx.fillText("Γ", cx, cy + 15);
       ctx.fillStyle = "#991b1b"; ctx.fillText(SV_STATE.valley1Label, cx + rw / 2 + 14, cy);
       ctx.fillStyle = "#075985"; ctx.fillText(SV_STATE.valley2Label, cx, cy - rh / 2 - 14);
     }
 
-    // Active Case Callout Card inside bottom of BZ panel (real subscripts, zero-cleaned)
     if (act) {
       const _z0 = (v) => (Math.abs(v) < 0.05 ? 0 : v);
-      const boxY = padT + ph - 94;
+      const boxY = padT + ph - 98;
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(bx0 + 12, boxY, bzW - 24, 82);
+      ctx.fillRect(bx0 + 10, boxY, bzW - 20, 88);
       ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
-      ctx.strokeRect(bx0 + 12, boxY, bzW - 24, 82);
-      ctx.fillStyle = "#0f172a"; ctx.font = "bold 11.5px Inter, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-      ctx.fillText(`Active: ${SV_STATE.paramName} = ${act.paramVal} ${SV_STATE.paramUnit}`, bx0 + 20, boxY + 8);
-      _drawRichText(ctx, [
-        { t: "ΔE" }, { t: "spin", sub: true },
-        { t: `(${SV_STATE.valley1Label} / ${SV_STATE.valley2Label}): ${_z0(act.absSpinVK).toFixed(1)} / ${_z0(act.absSpinVKp).toFixed(1)} meV` }
-      ], bx0 + 20, boxY + 32, "left", 11, "Inter", "#991b1b");
-      _drawRichText(ctx, [
-        { t: "ΔE" }, { t: "valley", sub: true },
-        { t: ` (VBM / CBM): ${_z0(act.dValleyV).toFixed(1)} / ${_z0(act.dValleyC).toFixed(1)} meV` }
-      ], bx0 + 20, boxY + 50, "left", 11, "Inter", "#0369a1");
-      ctx.fillStyle = "#6d28d9"; ctx.font = "bold 11px Inter, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-      ctx.fillText(`Regime: ${act.regime}`, bx0 + 20, boxY + 63);
+      ctx.strokeRect(bx0 + 10, boxY, bzW - 20, 88);
+      ctx.fillStyle = ink; ctx.font = "bold 11px Inter, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+      ctx.fillText(`Active: ${SV_STATE.paramName} = ${act.paramVal} ${SV_STATE.paramUnit}`, bx0 + 18, boxY + 7);
+      ctx.fillStyle = "#475569"; ctx.font = "600 10.5px Inter, sans-serif";
+      ctx.fillText(`Fermi: ${SV_STATE.commonEfLabel}`, bx0 + 18, boxY + 23);
+      ctx.fillStyle = "#991b1b"; ctx.font = "600 10.5px Inter, sans-serif";
+      ctx.fillText(`ΔE_spin(${SV_STATE.valley1Label}/${SV_STATE.valley2Label}): ${_z0(act.absSpinVK).toFixed(1)} / ${_z0(act.absSpinVKp).toFixed(1)} meV`, bx0 + 18, boxY + 39);
+      ctx.fillStyle = "#0369a1";
+      ctx.fillText(`ΔE_valley (V/C): ${_z0(act.dValleyV).toFixed(1)} / ${_z0(act.dValleyC).toFixed(1)} meV`, bx0 + 18, boxY + 55);
+      ctx.fillStyle = "#92400e"; ctx.font = "bold 10.5px Inter, sans-serif";
+      ctx.fillText(`Regime: ${act.regime}`, bx0 + 18, boxY + 71);
     }
+
+    subRects.push({
+      key: "sv_bz_map",
+      label: `${preset.bzType.toUpperCase()} Brillouin Zone Map`,
+      x: bx0 - 8, y: 0, w: W - (bx0 - 8), h: H,
+      pngName: `SpinValley_BZ_${preset.bzType}.png`,
+      buildExactTable: () => _buildExportRows()
+    });
   }
 
   // --------------------------------------------------------------------------
-  // Master Canvas Render, KPIs, and Quantitative Table
+  // Master Canvas Render, Summary Strip, KPIs, and Quantitative Table
   // --------------------------------------------------------------------------
   function renderSpinValleyCanvas(targetCanvas = null, scaleOverride = null) {
     const canvas = targetCanvas || document.getElementById("sv-main-canvas");
     if (!canvas) return;
+    const st = _getPlotStyle();
     const baseW = 970;
     const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
-    const zoom = scaleOverride ? 1.0 : SV_STATE.zoom;
-    const dpr = scaleOverride || Math.min(2, window.devicePixelRatio || 1);
+    const effScale = scaleOverride || window._castepRenderDprOverride || null;
+    const zoom = effScale ? 1.0 : SV_STATE.zoom;
+    const dpr = effScale || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(baseW, baseH) : Math.min(2.5, window.devicePixelRatio || 2));
 
     const cssW = Math.round(baseW * zoom);
     const cssH = Math.round(baseH * zoom);
-    if (!scaleOverride && zoom <= 1.001) {
+    if (!effScale && zoom <= 1.001) {
       canvas.style.width = `${Math.round(zoom * 100)}%`;
       canvas.style.maxWidth = `${cssW}px`;
       canvas.style.height = "auto";
@@ -2993,28 +3479,80 @@
     const ctx = canvas.getContext("2d");
     ctx.save();
     ctx.scale(dpr, dpr);
+    if (typeof applyCrispCanvasQuality === "function") applyCrispCanvasQuality(ctx);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, baseW, baseH);
 
+    const subRects = [];
+
     if (!SV_STATE.cases.length || !SV_STATE.results.length) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "600 15px Inter, -apple-system, sans-serif";
+      ctx.fillStyle = "#334155";
+      ctx.font = "700 15px Inter, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Upload band files (.bands / EIGENVAL / Origin .opju / .csv / folder) or click '✨ Load Demo (Janus MoSSe)'", baseW / 2, baseH / 2 - 12);
+      ctx.fillText("Load CASTEP Band Structures (*.bands + *.castep) or Click '✨ Load Demo'", baseW / 2, baseH / 2 - 14);
       ctx.font = "12.5px Inter, -apple-system, sans-serif";
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillText("Measures Spin Splitting ΔE_spin, Valley Splitting ΔE_valley, Spin/Valley Polarization at VBM & CBM across K, K' (-K)", baseW / 2, baseH / 2 + 16);
+      ctx.fillStyle = "#64748b";
+      ctx.fillText("Extracts Fermi Level E_F, Spin Splitting ΔE_spin, Valley Splitting ΔE_valley & Polarization across K / K' (−K)", baseW / 2, baseH / 2 + 14);
+      canvas._subPanelRects = [];
       ctx.restore();
       return;
     }
 
-    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH);
-    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH);
-    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH);
-    else _renderPolarizationView(ctx, baseW, baseH);
+    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH, st, subRects);
+    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH, st, subRects);
+    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH, st, subRects);
+    else _renderPolarizationView(ctx, baseW, baseH, st, subRects);
 
+    canvas._subPanelRects = subRects;
+    canvas._singlePanelExactTable = () => _buildExportRows();
     ctx.restore();
+  }
+  window.renderSpinValleyCanvas = renderSpinValleyCanvas;
+
+  function renderSpinValleySummaryStrip() {
+    const strip = document.getElementById("sv-summary-strip");
+    const wsBox = document.getElementById("sv-active-workspace");
+    const efBadge = document.getElementById("sv-active-ef-badge");
+    const r = SV_STATE.results[SV_STATE.activeCaseIdx];
+    const c = SV_STATE.cases[SV_STATE.activeCaseIdx];
+    if (!SV_STATE.cases.length || !r || !c) {
+      if (strip) {
+        strip.innerHTML = `<span>Upload CASTEP band files (<code>*_BandStr.bands</code> + companion <code>*.castep</code> / <code>*.cell</code> containing exact Fermi levels <strong>E<sub>F</sub></strong>), calculation folders, VASP <code>EIGENVAL</code>, or OriginPro tables — or click <strong>✨ Load Demo</strong>.</span>`;
+      }
+      if (wsBox) wsBox.style.display = "none";
+      if (efBadge) efBadge.innerHTML = `E<sub>F</sub>: —`;
+      return;
+    }
+    const preset = BZ_PRESETS[SV_STATE.bzPreset] || BZ_PRESETS.hex_mk_g_kp_m;
+    const alignMap = {
+      native: "Per-Case CASTEP E_F = 0",
+      ref_case: "Shared Ref-Case E_F = 0",
+      vbm_ref: "Shared Ref-Case VBM = 0",
+      raw: "Raw Absolute Energy (eV)"
+    };
+    const efVals = SV_STATE.cases.map(x => x.efNativeEv).filter(Number.isFinite);
+    const efRangeStr = efVals.length
+      ? `${Math.min(...efVals).toFixed(3)} … ${Math.max(...efVals).toFixed(3)} eV`
+      : "—";
+    if (strip) {
+      strip.innerHTML = `
+        <span><strong>Dataset:</strong> ${SV_STATE.cases.length} case(s) (${_esc(c.format)})</span>
+        <span><strong>BZ:</strong> ${_esc(preset.bzType.toUpperCase())} (${_esc(SV_STATE.valley1Label)} / ${_esc(SV_STATE.valley2Label)})</span>
+        <span><strong>Alignment:</strong> ${_esc(alignMap[SV_STATE.fermiAlignMode] || SV_STATE.fermiAlignMode)}</span>
+        <span><strong>Common E<sub>F</sub>:</strong> <strong style="color:#b45309;">${_esc(SV_STATE.commonEfLabel)}</strong></span>
+        ${c.hasExplicitEf ? `<span><strong>CASTEP E<sub>F</sub> Range:</strong> ${efRangeStr}</span>` : ""}
+      `;
+    }
+    if (wsBox) {
+      wsBox.style.display = "block";
+      wsBox.innerHTML = `<strong>${SV_STATE.cases.length} case(s)</strong> · ${_esc(c.efSource || c.format)} · E<sub>F</sub>=${c.efNativeEv.toFixed(2)} eV`;
+    }
+    if (efBadge) {
+      efBadge.innerHTML = c.hasExplicitEf
+        ? `E<sub>F</sub>: ${_fmtMinus(c.efNativeEv.toFixed(3))} eV (${_esc(c.efSource)})`
+        : `E<sub>F</sub>: ${_fmtMinus(SV_STATE.commonEfY.toFixed(2))} eV`;
+    }
   }
 
   function renderSpinValleyKpis() {
@@ -3031,24 +3569,24 @@
     const dVV = _z0(r.dValleyV), dVC = _z0(r.dValleyC), pVV = _z0(r.pValleyV), pSN = _z0(r.pSpinNetAsym);
     const maxValSplit = Math.max(...SV_STATE.results.map(x => Math.abs(x.dValleyV)));
     grid.innerHTML = `
-      <div class="sv-kpi-card" style="border-left:4px solid #dc2626;">
+      <div class="sv-kpi-card" style="border-top-color:#b91c1c;">
         <div class="sv-kpi-lbl">VBM Spin Splitting (${_esc(v1)} / ${_esc(v2)})</div>
-        <div class="sv-kpi-val">${r.absSpinVK.toFixed(1)} <span style="font-size:13px; color:#64748b;">/ ${r.absSpinVKp.toFixed(1)} meV</span></div>
+        <div class="sv-kpi-val">${r.absSpinVK.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">/ ${r.absSpinVKp.toFixed(1)} meV</span></div>
         <div class="sv-kpi-sub">Signed: ${_z0(r.dSpinVK) > 0 ? "+" : ""}${_z0(r.dSpinVK).toFixed(1)} / ${_z0(r.dSpinVKp) > 0 ? "+" : ""}${_z0(r.dSpinVKp).toFixed(1)} meV</div>
       </div>
-      <div class="sv-kpi-card" style="border-left:4px solid #0284c7;">
+      <div class="sv-kpi-card" style="border-top-color:#0369a1;">
         <div class="sv-kpi-lbl">CBM Spin Splitting (${_esc(v1)} / ${_esc(v2)})</div>
-        <div class="sv-kpi-val">${r.absSpinCK.toFixed(1)} <span style="font-size:13px; color:#64748b;">/ ${r.absSpinCKp.toFixed(1)} meV</span></div>
+        <div class="sv-kpi-val">${r.absSpinCK.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">/ ${r.absSpinCKp.toFixed(1)} meV</span></div>
         <div class="sv-kpi-sub">Direct Gap: ${r.gapK.toFixed(3)} / ${r.gapKp.toFixed(3)} eV</div>
       </div>
-      <div class="sv-kpi-card" style="border-left:4px solid #7c3aed;">
+      <div class="sv-kpi-card" style="border-top-color:#b45309;">
         <div class="sv-kpi-lbl">Valley Splitting ΔE<sub>v</sub> (${_esc(v1)} − ${_esc(v2)})</div>
-        <div class="sv-kpi-val">${dVV > 0 ? "+" : ""}${dVV.toFixed(1)} <span style="font-size:13px; color:#64748b;">meV (VBM)</span></div>
-        <div class="sv-kpi-sub">CBM: ${dVC > 0 ? "+" : ""}${dVC.toFixed(1)} meV · Sweep Peak: ${maxValSplit.toFixed(1)} meV</div>
+        <div class="sv-kpi-val">${dVV > 0 ? "+" : ""}${dVV.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">meV (VBM)</span></div>
+        <div class="sv-kpi-sub">CBM: ${dVC > 0 ? "+" : ""}${dVC.toFixed(1)} meV · Peak: ${maxValSplit.toFixed(1)} meV</div>
       </div>
-      <div class="sv-kpi-card" style="border-left:4px solid #059669;">
-        <div class="sv-kpi-lbl">Valley &amp; Spin Polarization (${SV_STATE.temperatureK} K)</div>
-        <div class="sv-kpi-val">${pVV > 0 ? "+" : ""}${pVV.toFixed(1)}% <span style="font-size:12px; color:#64748b;">P<sub>v</sub></span></div>
+      <div class="sv-kpi-card" style="border-top-color:#0f766e;">
+        <div class="sv-kpi-lbl">Polarization (${SV_STATE.temperatureK} K) &amp; E<sub>F</sub></div>
+        <div class="sv-kpi-val">${pVV > 0 ? "+" : ""}${pVV.toFixed(1)}% <span style="font-size:12px; font-weight:700; color:#64748b;">P<sub>v</sub></span></div>
         <div class="sv-kpi-sub">${_esc(r.regime)} · P<sub>s,net</sub>: ${pSN.toFixed(1)}%</div>
       </div>
     `;
@@ -3074,7 +3612,7 @@
 
     if (!tbody) return;
     if (!SV_STATE.results.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet. Upload files, a calculation folder, an Origin table, or click <strong>✨ Load Demo</strong>.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet. Upload CASTEP <code>.bands</code> / <code>.castep</code> files, a folder, OriginPro data, or click <strong>✨ Load Demo</strong>.</td></tr>`;
       return;
     }
     tbody.innerHTML = SV_STATE.results.map((r, i) => `
@@ -3083,13 +3621,14 @@
           <input type="number" step="any" class="sv-inline-param" value="${r.paramVal}"
             onclick="event.stopPropagation()" onchange="updateSpinValleyCaseParam(${i}, this.value)" />
         </td>
-        <td style="font-family:monospace;">${r.v1Up.toFixed(3)} / ${r.v1Dn.toFixed(3)}</td>
-        <td style="font-family:monospace;">${r.v2Up.toFixed(3)} / ${r.v2Dn.toFixed(3)}</td>
+        <td style="font-variant-numeric:tabular-nums; color:#475569;">${r.hasExplicitEf ? _fmtMinus(r.efNativeEv.toFixed(3)) : "—"}</td>
+        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v1Up.toFixed(3))} / ${_fmtMinus(r.v1Dn.toFixed(3))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${_fmtMinus(r.v2Up.toFixed(3))} / ${_fmtMinus(r.v2Dn.toFixed(3))}</td>
         <td style="font-weight:700; color:#b91c1c;">${r.absSpinVK.toFixed(1)} / ${r.absSpinVKp.toFixed(1)} meV</td>
         <td style="font-weight:700; color:#0369a1;">${r.absSpinCK.toFixed(1)} / ${r.absSpinCKp.toFixed(1)} meV</td>
-        <td style="font-weight:700; color:#6d28d9;">${r.dValleyV >= 0 ? "+" : ""}${r.dValleyV.toFixed(1)} meV</td>
-        <td>${r.dValleyC >= 0 ? "+" : ""}${r.dValleyC.toFixed(1)} meV</td>
-        <td style="font-weight:700; color:#047857;">${r.pValleyV >= 0 ? "+" : ""}${r.pValleyV.toFixed(1)}%</td>
+        <td style="font-weight:700; color:#92400e;">${r.dValleyV >= 0 ? "+" : ""}${_fmtMinus(r.dValleyV.toFixed(1))} meV</td>
+        <td>${r.dValleyC >= 0 ? "+" : ""}${_fmtMinus(r.dValleyC.toFixed(1))} meV</td>
+        <td style="font-weight:700; color:#0f766e;">${r.pValleyV >= 0 ? "+" : ""}${_fmtMinus(r.pValleyV.toFixed(1))}%</td>
         <td><span class="sv-regime-pill">${_esc(r.regime)}</span></td>
         <td style="text-align:center;">
           <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="event.stopPropagation(); removeSpinValleyCase(${i})" title="Remove case">✕</button>
@@ -3101,6 +3640,7 @@
   function renderSpinValleyAll() {
     const caseBar = document.getElementById("sv-case-scrub-bar");
     if (caseBar) caseBar.style.display = SV_STATE.cases.length ? "flex" : "none";
+    renderSpinValleySummaryStrip();
     renderSpinValleyKpis();
     renderSpinValleyCanvas();
     renderSpinValleyTable();
@@ -3108,13 +3648,28 @@
   window.renderSpinValleyAll = renderSpinValleyAll;
 
   // --------------------------------------------------------------------------
-  // Exports: HD PNG, Copy HD Image, CSV, TSV, Excel (.xlsx)
+  // Exports: HD PNG, Copy HD Image (Unified 400-600 DPI), CSV, TSV, Excel (.xlsx)
   // --------------------------------------------------------------------------
+  function _buildActiveBandTable(c) {
+    if (!c) return _buildExportRows();
+    const headers = ["k_norm"];
+    c.bandsUp.forEach((_, bi) => headers.push(c.ns >= 2 ? `E_up_B${bi + 1} (eV)` : `E_B${bi + 1} (eV)`));
+    if (c.ns >= 2 && c.bandsDn) c.bandsDn.forEach((_, bi) => headers.push(`E_dn_B${bi + 1} (eV)`));
+    const rows = c.kNorm.map((kn, ki) => {
+      const row = [kn.toFixed(6)];
+      c.bandsUp.forEach(b => row.push(Number.isFinite(b[ki]) ? b[ki].toFixed(6) : ""));
+      if (c.ns >= 2 && c.bandsDn) c.bandsDn.forEach(b => row.push(Number.isFinite(b[ki]) ? b[ki].toFixed(6) : ""));
+      return row;
+    });
+    return { title: `Band Structure (${c.label})`, headers, rows };
+  }
+
   function _buildExportRows() {
     const v1 = SV_STATE.valley1Label, v2 = SV_STATE.valley2Label;
     const headers = [
       `${SV_STATE.paramName} (${SV_STATE.paramUnit})`,
       "Source",
+      "Fermi_E_F [eV]",
       `VBM_up(${v1}) [eV]`, `VBM_dn(${v1}) [eV]`, `CBM_up(${v1}) [eV]`, `CBM_dn(${v1}) [eV]`,
       `VBM_up(${v2}) [eV]`, `VBM_dn(${v2}) [eV]`, `CBM_up(${v2}) [eV]`, `CBM_dn(${v2}) [eV]`,
       `SpinSplit_V(${v1}) [meV]`, `SpinSplit_V(${v2}) [meV]`,
@@ -3125,6 +3680,7 @@
     ];
     const rows = SV_STATE.results.map(r => [
       r.paramVal, r.sourceFile,
+      r.hasExplicitEf ? r.efNativeEv.toFixed(5) : "",
       r.v1Up.toFixed(6), r.v1Dn.toFixed(6), r.c1Up.toFixed(6), r.c1Dn.toFixed(6),
       r.v2Up.toFixed(6), r.v2Dn.toFixed(6), r.c2Up.toFixed(6), r.c2Dn.toFixed(6),
       r.dSpinVK.toFixed(3), r.dSpinVKp.toFixed(3),
@@ -3133,13 +3689,17 @@
       r.pValleyV.toFixed(2), r.pValleyC.toFixed(2),
       r.pSpinNetAsym.toFixed(2), r.gapK.toFixed(5), r.gapKp.toFixed(5), r.regime
     ]);
-    return { headers, rows };
+    return { title: "Spin & Valley Splitting Summary", headers, rows };
   }
 
-  window.exportSpinValleyPNG = function () {
+  window.exportSpinValleyPNG = async function () {
     if (!SV_STATE.results.length) { _notify("Load band data first.", "warn"); return; }
+    if (typeof exportCastepCanvasPNG === "function") {
+      await exportCastepCanvasPNG("sv-main-canvas", `SpinValley_${SV_STATE.activeView}.png`);
+      return;
+    }
     const off = document.createElement("canvas");
-    renderSpinValleyCanvas(off, 3.0); // 3x Hi-DPI (~300+ DPI)
+    renderSpinValleyCanvas(off, 4.0);
     const a = document.createElement("a");
     a.href = off.toDataURL("image/png");
     a.download = `SpinValley_${SV_STATE.activeView}_${Date.now()}.png`;
@@ -3149,13 +3709,17 @@
 
   window.copySpinValleyHD = async function () {
     if (!SV_STATE.results.length) { _notify("Load band data first.", "warn"); return; }
+    if (typeof copyCastepCanvasHD === "function") {
+      await copyCastepCanvasHD("sv-main-canvas", "Spin & Valley Splitting Plot");
+      return;
+    }
     try {
       const off = document.createElement("canvas");
-      renderSpinValleyCanvas(off, 3.0);
+      renderSpinValleyCanvas(off, 4.0);
       const blob = await new Promise(res => off.toBlob(res, "image/png"));
       if (navigator.clipboard && window.ClipboardItem) {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        _notify("📋 Copied High-DPI figure to clipboard (paste into Word / Origin / PowerPoint)!", "success");
+        _notify("📋 Copied High-DPI figure to clipboard!", "success");
         return;
       }
     } catch (_) {}
@@ -3230,10 +3794,10 @@
   };
 
   // Expose parsers for automated verification
-  window._svParsers = { parseCastepBands, parseVaspEigenval, parseTabularOriginOrText, parseOriginProjectFile };
+  window._svParsers = { parseCastepBands, parseCastepOutputMeta, parseVaspEigenval, parseTabularOriginOrText, parseOriginProjectFile };
 
   // --------------------------------------------------------------------------
-  // Initialization (Drag & Drop + Hover Crosshair Readout)
+  // Initialization (Drag & Drop + Hover Crosshair + Right-Click HD Copy Menu)
   // --------------------------------------------------------------------------
   window.initSpinValleyTab = function () {
     if (!SV_STATE.dragBound) {
@@ -3255,11 +3819,34 @@
       const readout = document.getElementById("sv-plot-readout");
       if (canvas) {
         SV_STATE.hoverBound = true;
+        if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["sv-main-canvas"]) {
+          CASTEP_PLOT_CTX_SPECS["sv-main-canvas"] = {
+            label: "Spin & Valley Splitting Analysis",
+            pngName: "Spin_Valley_Splitting_Full.png",
+            dataItems: []
+          };
+        }
+        canvas.title = "Hover for exact values • Ctrl+Scroll to zoom • Double-click to reset zoom • Right-click any sub-panel to Copy HD Image or TSV";
+        canvas.addEventListener("contextmenu", (ev) => {
+          if (typeof showCastepPlotContextMenu === "function") {
+            ev.preventDefault();
+            showCastepPlotContextMenu("sv-main-canvas", ev.clientX, ev.clientY);
+          }
+        });
+        canvas.addEventListener("wheel", (ev) => {
+          if (!SV_STATE.results.length || !ev.ctrlKey) return;
+          ev.preventDefault();
+          window.stepSpinValleyZoom(ev.deltaY < 0 ? 1 : -1);
+        }, { passive: false });
+        canvas.addEventListener("dblclick", () => {
+          if (!SV_STATE.results.length) return;
+          window.resetSpinValleyZoom();
+        });
         canvas.addEventListener("mousemove", (ev) => {
           if (!SV_STATE.results.length || !readout) return;
           const rect = canvas.getBoundingClientRect();
-          const baseW = Number(canvas.dataset.baseW) || 1040;
-          const baseH = Number(canvas.dataset.baseH) || 480;
+          const baseW = Number(canvas.dataset.baseW) || 970;
+          const baseH = Number(canvas.dataset.baseH) || 470;
           const mx = (ev.clientX - rect.left) * (baseW / (rect.width || baseW));
           const my = (ev.clientY - rect.top) * (baseH / (rect.height || baseH));
           for (const b of SV_STATE.plotBoxes) {
@@ -3267,11 +3854,10 @@
               if (b.type === "band") {
                 const kn = (mx - b.x) / b.w;
                 const evVal = b.eMax - ((my - b.y) / b.h) * (b.eMax - b.eMin);
-                readout.innerHTML = `Cursor: <strong>k_norm = ${kn.toFixed(4)}</strong> · <strong>E − E<sub>F</sub> = ${evVal.toFixed(3)} eV</strong> (click Valley K/K' controls in sidebar to fine-tune positions)`;
+                readout.innerHTML = `Cursor: <strong>k<sub>norm</sub> = ${kn.toFixed(4)}</strong> · <strong>E = ${_fmtMinus(evVal.toFixed(3))} eV</strong> · Common <strong>${_esc(SV_STATE.commonEfLabel)}</strong>`;
                 return;
               }
               const xVal = b.xMin + ((mx - b.x) / b.w) * (b.xMax - b.xMin);
-              // Snap to nearest parameter case
               let bestR = SV_STATE.results[0], bestD = Infinity;
               SV_STATE.results.forEach(r => {
                 const d = Math.abs(r.paramVal - xVal);
@@ -3279,7 +3865,8 @@
               });
               if (bestR) {
                 const v1 = SV_STATE.valley1Label, v2 = SV_STATE.valley2Label;
-                readout.innerHTML = `<strong>${_esc(SV_STATE.paramName)} = ${bestR.paramVal} ${_esc(SV_STATE.paramUnit)}</strong> &nbsp;|&nbsp; VBM ΔE<sub>spin</sub>(${_esc(v1)}/${_esc(v2)}): <strong>${bestR.absSpinVK.toFixed(1)} / ${bestR.absSpinVKp.toFixed(1)} meV</strong> &nbsp;|&nbsp; Valley ΔE<sub>v</sub>: <strong>${bestR.dValleyV >= 0 ? "+" : ""}${bestR.dValleyV.toFixed(1)} meV</strong> &nbsp;|&nbsp; P<sub>v</sub>: <strong>${bestR.pValleyV.toFixed(1)}%</strong> (${_esc(bestR.regime)})`;
+                const efTxt = bestR.hasExplicitEf ? ` · E<sub>F</sub>: ${_fmtMinus(bestR.efNativeEv.toFixed(3))} eV` : "";
+                readout.innerHTML = `<strong>${_esc(SV_STATE.paramName)} = ${bestR.paramVal} ${_esc(SV_STATE.paramUnit)}</strong>${efTxt} &nbsp;|&nbsp; VBM ΔE<sub>spin</sub>(${_esc(v1)}/${_esc(v2)}): <strong>${bestR.absSpinVK.toFixed(1)} / ${bestR.absSpinVKp.toFixed(1)} meV</strong> &nbsp;|&nbsp; Valley ΔE<sub>v</sub>: <strong>${bestR.dValleyV >= 0 ? "+" : ""}${bestR.dValleyV.toFixed(1)} meV</strong> &nbsp;|&nbsp; P<sub>v</sub>: <strong>${bestR.pValleyV.toFixed(1)}%</strong> (${_esc(bestR.regime)})`;
                 return;
               }
             }
@@ -3287,6 +3874,7 @@
         });
       }
     }
+    if (typeof syncPostPlotFormatUI === "function") syncPostPlotFormatUI();
     if (!SV_STATE.initialized) {
       SV_STATE.initialized = true;
       _syncControlsFromState();

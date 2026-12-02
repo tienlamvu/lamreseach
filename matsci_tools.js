@@ -881,6 +881,7 @@ function rerenderAllActiveCastepPlots() {
   if (typeof renderCastepPotentialPane === "function") renderCastepPotentialPane();
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   if (typeof renderTopoRashbaAll === "function") renderTopoRashbaAll();
+  if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
   if (typeof syncPostPlotFormatUI === "function") syncPostPlotFormatUI();
 }
 window.rerenderAllActiveCastepPlots = rerenderAllActiveCastepPlots;
@@ -8610,6 +8611,7 @@ function getPlotRendererForCanvas(canvasId) {
     case "castep-potential-canvas": return typeof renderCastepPotentialPane === "function" ? renderCastepPotentialPane : null;
     case "post-data-main-canvas": return typeof renderPostDataTab === "function" ? renderPostDataTab : null;
     case "tr-main-canvas": return typeof renderTopoRashbaAll === "function" ? renderTopoRashbaAll : null;
+    case "sv-main-canvas": return typeof renderSpinValleyCanvas === "function" ? () => renderSpinValleyCanvas() : null;
     default: return null;
   }
 }
@@ -9352,6 +9354,11 @@ const CASTEP_PLOT_CTX_SPECS = {
   "tr-main-canvas": {
     label: "Rashba, Spin Texture & Brillouin Zone",
     pngName: "Rashba_Spin_Topology_Full.png",
+    dataItems: []
+  },
+  "sv-main-canvas": {
+    label: "Spin & Valley Splitting Analysis",
+    pngName: "Spin_Valley_Splitting_Full.png",
     dataItems: []
   }
 };

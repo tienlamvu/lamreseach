@@ -14896,24 +14896,33 @@ textarea.dft-ed-code-surface::placeholder {
 /* ============================================================================
    v171 Post-Data Processing Sub-Tab Bar & Rashba / Spin Texture / Topology UI
    ============================================================================ */
+.pd-subtab-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
 .pd-subtab-bar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px;
-  margin-bottom: 12px;
-  background: #f1f5f9;
-  border: 1px solid #dbe4f0;
+  background: var(--bg-card, #fffdf9);
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 10px;
   flex-wrap: wrap;
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(42, 31, 24, 0.06));
 }
 .pd-subtab-btn {
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: var(--text-secondary, #5c493c);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 12.5px;
   font-weight: 700;
-  padding: 7px 14px;
+  padding: 7px 13px;
   border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
@@ -14922,27 +14931,53 @@ textarea.dft-ed-code-surface::placeholder {
   transition: all 0.15s ease;
 }
 .pd-subtab-btn:hover {
-  color: #0f172a;
-  background: rgba(255, 255, 255, 0.7);
+  color: var(--text-main, #2a1f18);
+  background: var(--primary-soft, #fdf3dc);
 }
 .pd-subtab-btn.active {
-  background: #ffffff;
-  color: #0f172a;
-  border-color: #cbd5e1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  background: var(--primary, #b45309);
+  color: #ffffff;
+  border-color: var(--primary-hover, #92400e);
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.24);
 }
 .pd-subtab-pill {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #ede9fe;
-  color: #6d28d9;
-  border: 1px solid #c4b5fd;
+  background: #f5efe6;
+  color: var(--text-secondary, #5c493c);
+  border: 1px solid var(--border-color, #e4d8c8);
+}
+.pd-subtab-btn.active .pd-subtab-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fffdf9;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.pd-subtab-url-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e4d8c8);
+  background: var(--bg-card, #fffdf9);
+  color: var(--text-secondary, #5c493c);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.pd-subtab-url-btn:hover {
+  border-color: var(--primary, #b45309);
+  color: var(--primary, #b45309);
+  background: var(--primary-soft, #fdf3dc);
 }
 .tr-dropzone {
-  border-color: #c4b5fd !important;
-  background: linear-gradient(135deg, #faf5ff 0%, #f8fafc 100%) !important;
+  border-color: var(--border-color, #e4d8c8) !important;
+  background: #ffffff !important;
 }
 .tr-kpi-grid {
   display: grid;
@@ -18897,102 +18932,42 @@ textarea.dft-ed-code-surface::placeholder {
 }
 
 /* ============================================================================
-   POST-DATA PROCESSING TOOL 3: SPIN & VALLEY SPLITTING ANALYZER (v204)
+   POST-DATA PROCESSING TOOL 3: SPIN & VALLEY SPLITTING ANALYZER (v205 Unified)
    ============================================================================ */
 .sv-view-tab-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  margin-bottom: 10px;
+  gap: 5px;
+  padding: 4px;
+  background: #faf6f0;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 9px;
+  margin-bottom: 9px;
 }
 .sv-view-tab-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 12px;
-  border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
-  font-size: 12px;
+  padding: 5.5px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, #5c493c);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 11.8px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.14s ease;
 }
 .sv-view-tab-btn:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--text-main, #2a1f18);
 }
 .sv-view-tab-btn.active {
-  background: linear-gradient(135deg, #1d4ed8 0%, #0f766e 100%);
-  color: #ffffff;
-  border-color: transparent;
-  box-shadow: 0 3px 10px rgba(29, 78, 216, 0.22);
-}
-.sv-case-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 210px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-.sv-case-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
   background: #ffffff;
-  font-size: 11.5px;
-}
-.sv-case-row.active {
-  background: #eff6ff;
-  border-color: #60a5fa;
-}
-.sv-case-lbl-btn {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
-  border: none;
-  text-align: left;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #1e293b;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  padding: 0;
-}
-.sv-case-lbl-btn:hover {
-  color: #1d4ed8;
-}
-.sv-case-param-inp {
-  width: 58px;
-  padding: 2px 4px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  text-align: right;
-  color: #0f172a;
-}
-.sv-case-del-btn {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 0 3px;
-}
-.sv-case-del-btn:hover {
-  color: #dc2626;
+  color: var(--primary-hover, #92400e);
+  border-color: var(--border-color, #e4d8c8);
+  box-shadow: 0 1px 4px rgba(42, 31, 24, 0.09);
 }
 .sv-kpi-grid {
   display: grid;
@@ -19000,36 +18975,51 @@ textarea.dft-ed-code-surface::placeholder {
   gap: 10px;
   margin-bottom: 12px;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .sv-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (max-width: 640px) {
+  .sv-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .sv-kpi-card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-top: 3px solid var(--primary, #b45309);
   border-radius: 10px;
   padding: 10px 12px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 4px rgba(42, 31, 24, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 .sv-kpi-lbl {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #64748b;
-  margin-bottom: 4px;
+  letter-spacing: 0.025em;
+  color: var(--text-secondary, #5c493c);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sv-kpi-val {
-  font-size: 18px;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.2;
+  font-size: 16.5px;
+  font-weight: 900;
+  color: var(--text-main, #2a1f18);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sv-kpi-sub {
   font-size: 11px;
-  color: #64748b;
-  margin-top: 3px;
+  color: var(--text-muted, #847062);
+  line-height: 1.35;
 }
 .sv-case-scrub-bar,
 .sv-scrub-bar {
@@ -19037,34 +19027,25 @@ textarea.dft-ed-code-surface::placeholder {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
+  background: #fdfaf5;
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 8px;
-  padding: 7px 12px;
-  margin-bottom: 10px;
-}
-.sv-plot-readout {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #475569;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
   padding: 6px 10px;
+  margin-bottom: 9px;
 }
 .sv-inline-param {
-  width: 68px;
+  width: 66px;
   padding: 2px 5px;
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   font-weight: 700;
-  font-size: 12px;
+  font-size: 11.5px;
   text-align: right;
   color: #0f172a;
   background: #ffffff;
 }
 .sv-row-active {
-  background: #eff6ff !important;
+  background: #fdf3dc !important;
 }
 .sv-regime-pill {
   display: inline-block;
@@ -19072,8 +19053,8 @@ textarea.dft-ed-code-surface::placeholder {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 700;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  color: #334155;
+  background: #f5efe6;
+  border: 1px solid var(--border-color, #e4d8c8);
+  color: var(--text-secondary, #5c493c);
   white-space: nowrap;
 }
