@@ -26,19 +26,25 @@ window.TOPO_RASHBA_STATE = {
 // ---------------- Sub-Tab Switcher inside Post-Data Processing ----------------
 
 function switchPostDataSubTab(subKey) {
-  const key = (subKey === "rashba") ? "rashba" : "distances";
+  const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
   TOPO_RASHBA_STATE.activeSubTab = key;
   const pDist = document.getElementById("pd-subpane-distances");
   const pRash = document.getElementById("pd-subpane-rashba");
+  const pVal = document.getElementById("pd-subpane-valley");
   const bDist = document.getElementById("pd-subtab-btn-distances");
   const bRash = document.getElementById("pd-subtab-btn-rashba");
+  const bVal = document.getElementById("pd-subtab-btn-valley");
   if (pDist) pDist.style.display = key === "distances" ? "block" : "none";
   if (pRash) pRash.style.display = key === "rashba" ? "block" : "none";
+  if (pVal) pVal.style.display = key === "valley" ? "block" : "none";
   if (bDist) bDist.classList.toggle("active", key === "distances");
   if (bRash) bRash.classList.toggle("active", key === "rashba");
+  if (bVal) bVal.classList.toggle("active", key === "valley");
   if (key === "rashba") {
     initTopoRashbaTab();
     renderTopoRashbaAll();
+  } else if (key === "valley") {
+    if (typeof initSpinValleyTab === "function") initSpinValleyTab();
   } else if (typeof renderPostDataTab === "function") {
     renderPostDataTab();
   }

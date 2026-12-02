@@ -832,6 +832,7 @@ function switchTab(tabId, btnEl, opts = {}) {
   } else if (tabId === "post-data") {
     if (typeof initPostDataTab === "function") initPostDataTab();
     if (typeof initTopoRashbaTab === "function") initTopoRashbaTab();
+    if (typeof initSpinValleyTab === "function") initSpinValleyTab();
   } else if (tabId === "toolkit") {
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
   } else if (tabId === "dft-theory") {

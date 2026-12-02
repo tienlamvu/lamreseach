@@ -5040,6 +5040,11 @@ def serve_topo_rashba_js():
     return FileResponse(str(FRONTEND_DIR / "topo_rashba.js"))
 
 
+@app.get("/spin_valley.js")
+def serve_spin_valley_js():
+    return FileResponse(str(FRONTEND_DIR / "spin_valley.js"))
+
+
 @app.get("/potential_polar.js")
 def serve_potential_polar_js():
     return FileResponse(str(FRONTEND_DIR / "potential_polar.js"))

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=203_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=203_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=204_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=204_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -4972,7 +4972,7 @@
       <!-- TAB: POST-DATA PROCESSING (MULTI-STRUCTURE INTERLAYER & BONDS)   -->
       <!-- ================================================================ -->
       <section id="tab-post-data" class="tab-pane">
-        <!-- Post-Data Processing Sub-Tab Navigation Bar (Tool 1: Interlayer Distances | Tool 2: Rashba, Spin Texture & Topology) -->
+        <!-- Post-Data Processing Sub-Tab Navigation Bar (Tool 1: Interlayer Distances | Tool 2: Rashba & Topology | Tool 3: Spin & Valley Splitting) -->
         <div class="pd-subtab-bar">
           <button type="button" id="pd-subtab-btn-distances" class="pd-subtab-btn active"
             onclick="switchPostDataSubTab('distances')">
@@ -4981,6 +4981,10 @@
           <button type="button" id="pd-subtab-btn-rashba" class="pd-subtab-btn"
             onclick="switchPostDataSubTab('rashba')">
             🌀 2. Rashba, Spin Texture &amp; Topology <span class="pd-subtab-pill">SOC / Collinear</span>
+          </button>
+          <button type="button" id="pd-subtab-btn-valley" class="pd-subtab-btn"
+            onclick="switchPostDataSubTab('valley')">
+            ⚡ 3. Spin &amp; Valley Splitting <span class="pd-subtab-pill">K / K' · Polarization</span>
           </button>
         </div>
 
@@ -5761,6 +5765,277 @@
             </div><!-- /.pd-main-stage -->
           </div><!-- /.pd-workspace-grid -->
         </div><!-- /#pd-subpane-rashba -->
+
+        <!-- ========== SUB-TAB 3: SPIN SPLITTING, SPIN POLARIZATION & VALLEY SPLITTING / POLARIZATION ========== -->
+        <div id="pd-subpane-valley" style="display:none;">
+          <div class="pd-workspace-grid">
+            <!-- LEFT CONTROL SIDEBAR -->
+            <aside class="pd-left-sidebar">
+              <!-- Card 1: Load Band Structures / Folders / OriginPro -->
+              <div class="pd-side-card" id="sv-dropzone">
+                <div class="pd-side-card-head">
+                  <span class="pd-side-card-title">1. Load Bands / Folders / Origin</span>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearSpinValleyData()"
+                    title="Clear all loaded band cases">🗑️ Clear</button>
+                </div>
+                <div class="pd-side-btn-grid">
+                  <label class="btn btn-teal btn-sm pd-action-btn"
+                    title="Select single or multiple .bands, EIGENVAL, .gnu, .opju/.opj, .xlsx, .csv/.tsv/.txt files">
+                    📂 Band / Origin Files
+                    <input type="file" multiple accept=".bands,.opju,.opj,.xlsx,.csv,.tsv,.txt,.dat,.gnu,.out,.cell,.castep"
+                      style="display:none;" onchange="handleSpinValleyUpload(event, false)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Load recursive calculation folders (e.g. E_-0.4/, E_0.0/, E_+0.4/ containing .bands or EIGENVAL)">
+                    📁 Calc Folders
+                    <input type="file" webkitdirectory directory multiple style="display:none;"
+                      onchange="handleSpinValleyUpload(event, false)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Append additional band files or OriginPro sheets (e.g. add Band Negative after Band Positive)">
+                    ➕ Append Files
+                    <input type="file" multiple accept=".bands,.opju,.opj,.xlsx,.csv,.tsv,.txt,.dat,.gnu,.out,.cell,.castep"
+                      style="display:none;" onchange="handleSpinValleyUpload(event, true)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    onclick="openSpinValleyPasteModal()"
+                    title="Copy worksheet directly in OriginPro (Ctrl+A → Ctrl+C) including Long Name / Units / Comments and paste here!">
+                    📋 Paste Origin Table
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn" style="grid-column:1 / -1;"
+                    onclick="importActiveCastepJobToSpinValley()"
+                    title="Import currently loaded CASTEP .bands from the Data Analysis tab">
+                    🔗 Import Active CASTEP Band Job
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="grid-column:1 / -1; border-color:#0f766e; color:#0f766e; font-weight:700;"
+                    onclick="loadSpinValleyDemo()"
+                    title="Load 25-point Janus MoSSe Electric Field sweep (-2 to +2 V/Å) demo with Stoner & valley transition">
+                    ✨ Load Demo: Janus MoSSe (−2 to +2 V/Å)
+                  </button>
+                </div>
+                <div class="pd-fmt-strip" style="margin-top:6px;">
+                  <span><code>.bands</code></span>
+                  <span><code>EIGENVAL</code></span>
+                  <span><code>.gnu</code></span>
+                  <span><code>.opju/.opj</code></span>
+                  <span><code>.xlsx</code></span>
+                  <span><code>Origin TSV/CSV</code></span>
+                </div>
+              </div>
+
+              <!-- Card 2: Brillouin Zone & Valley Detection -->
+              <div class="pd-side-card">
+                <div class="pd-side-card-head">
+                  <span class="pd-side-card-title">2. Brillouin Zone &amp; Valleys</span>
+                  <span id="sv-cases-badge" class="pd-zoom-pill" style="font-size:10.5px;">0 cases</span>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="sv-bz-preset">Brillouin Zone (BZ) &amp; k-Path</label>
+                  <select id="sv-bz-preset" class="castep-input" onchange="onSpinValleyBzPresetChange(this.value)">
+                    <option value="hex_mk_g_kp_m" selected>Hexagonal 2D: M → K → Γ → K' → M (TMDs/Janus)</option>
+                    <option value="hex_g_m_k_g">Hexagonal 2D: Γ → M → K → Γ</option>
+                    <option value="hex_k_g_kp">Hexagonal 2D: K → Γ → K' (−K)</option>
+                    <option value="hex_g_k_m_kp_g">Hexagonal 2D: Γ → K → M → K' → Γ</option>
+                    <option value="sq_x_g_xp">Square / Tetragonal: M → X → Γ → Y → M</option>
+                    <option value="rect_g_x_s_y_g">Rectangular / Orthorhombic: Γ → X → S → Y → Γ</option>
+                    <option value="cubic_g_x_m_g_r">3D Cubic: Γ → X → M → Γ → R</option>
+                    <option value="custom">Custom BZ / Manual Valley Positions</option>
+                  </select>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-spacing-mode">1D Path Spacing</label>
+                    <select id="sv-spacing-mode" class="castep-input" onchange="onSpinValleyControlChange()">
+                      <option value="auto" selected>Auto-Detect</option>
+                      <option value="geo">Reciprocal (1:2:2:1)</option>
+                      <option value="equal">Equal Segments</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-track-mode">VBM/CBM Track</label>
+                    <select id="sv-track-mode" class="castep-input" onchange="onSpinValleyControlChange()">
+                      <option value="continuous" selected>Continuous Band Idx</option>
+                      <option value="strict_ef">Strict E_F = 0</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-v1-label">Valley 1 Label</label>
+                    <input type="text" id="sv-v1-label" class="castep-input" value="K" onchange="onSpinValleyControlChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Normalized k-path coordinate of Valley 1 (e.g. 0.1667 for K in M-K-G-K'-M)">
+                    <label class="castep-field-lbl" for="sv-v1-pos">Valley 1 k_norm</label>
+                    <input type="number" id="sv-v1-pos" class="castep-input" value="0.1667" min="0" max="1" step="0.005"
+                      onchange="onSpinValleyControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-v2-label">Valley 2 Label</label>
+                    <input type="text" id="sv-v2-label" class="castep-input" value="K'" onchange="onSpinValleyControlChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Normalized k-path coordinate of Valley 2 (e.g. 0.8333 for K' in M-K-G-K'-M)">
+                    <label class="castep-field-lbl" for="sv-v2-pos">Valley 2 k_norm</label>
+                    <input type="number" id="sv-v2-pos" class="castep-input" value="0.8333" min="0" max="1" step="0.005"
+                      onchange="onSpinValleyControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-search-mode">Sampling Mode</label>
+                    <select id="sv-search-mode" class="castep-input" onchange="onSpinValleyControlChange()">
+                      <option value="extremum" selected>Near Valley (±Δk)</option>
+                      <option value="exact">Exact Point Only</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field" title="Neighborhood radius ±Δk around K & K' for local extremum (e.g. Rashba-shifted pockets)">
+                    <label class="castep-field-lbl" for="sv-search-window">Window ±Δk</label>
+                    <input type="number" id="sv-search-window" class="castep-input" value="0.030" min="0" max="0.25"
+                      step="0.005" onchange="onSpinValleyControlChange()" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 3: Control Parameter & Plot Styling -->
+              <div class="pd-side-card">
+                <div class="pd-side-card-head">
+                  <span class="pd-side-card-title">3. Parameter Series &amp; Style</span>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-param-name">X-Axis Parameter</label>
+                    <input type="text" id="sv-param-name" class="castep-input" value="Electric field"
+                      oninput="onSpinValleyControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-param-unit">Unit</label>
+                    <input type="text" id="sv-param-unit" class="castep-input" value="V/Å"
+                      oninput="onSpinValleyControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Temperature T (K) for thermal polarization P = tanh(ΔE / 2kBT)">
+                    <label class="castep-field-lbl" for="sv-temp-k">Temp T (K)</label>
+                    <input type="number" id="sv-temp-k" class="castep-input" value="300" min="1" max="1500" step="10"
+                      onchange="onSpinValleyControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="sv-band-emin">Band E min (eV)</label>
+                    <input type="number" id="sv-band-emin" class="castep-input" value="-1.6" step="0.1"
+                      onchange="onSpinValleyControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="sv-band-emax">Band E max (eV)</label>
+                  <input type="number" id="sv-band-emax" class="castep-input" value="2.2" step="0.1"
+                    onchange="onSpinValleyControlChange()" />
+                </div>
+                <div class="pd-side-checks">
+                  <label class="pd-chk-lbl"><input type="checkbox" id="sv-y-break" checked
+                      onchange="onSpinValleyControlChange()" /> Broken Y-Axis (//)</label>
+                  <label class="pd-chk-lbl"><input type="checkbox" id="sv-show-arrows" checked
+                      onchange="onSpinValleyControlChange()" /> ΔE Arrows</label>
+                  <label class="pd-chk-lbl"><input type="checkbox" id="sv-show-insets" checked
+                      onchange="onSpinValleyControlChange()" /> K / K' Zoom Insets</label>
+                </div>
+              </div>
+
+              <!-- Card 4: Publication Export -->
+              <div class="pd-side-card">
+                <div class="pd-side-card-head">
+                  <span class="pd-side-card-title">4. Export Publication Data</span>
+                </div>
+                <button type="button" class="btn btn-teal btn-sm" style="width:100%; justify-content:center; margin-bottom:6px;"
+                  onclick="copySpinValleyHD()">📋 Copy HD Figure (300+ DPI)</button>
+                <div class="pd-side-btn-grid">
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportSpinValleyPNG()">📷 PNG</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportSpinValleyCSV()">📊 CSV</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="copySpinValleyTSV()">📋 Origin TSV</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                    style="border-color:#0f766e; color:#0f766e;" onclick="exportSpinValleyXLSX()">📗 Excel</button>
+                </div>
+              </div>
+            </aside>
+
+            <!-- RIGHT MAIN VISUALIZATION STAGE -->
+            <div class="pd-main-stage">
+              <!-- Live Spin & Valley KPI Cards -->
+              <div id="sv-kpi-grid" class="sv-kpi-grid" style="display:none; margin-bottom:10px;"></div>
+
+              <!-- Plot View Mode Switcher + Zoom Controls -->
+              <div class="sv-view-tab-bar" style="justify-content:space-between; align-items:center;">
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                  <button type="button" class="sv-view-tab-btn active" data-sv-view="dual_edge"
+                    onclick="setSpinValleyView('dual_edge')">⚡ K &amp; −K Band Edges (Broken-Y)</button>
+                  <button type="button" class="sv-view-tab-btn" data-sv-view="band"
+                    onclick="setSpinValleyView('band')">📊 Band Structure &amp; Insets</button>
+                  <button type="button" class="sv-view-tab-btn" data-sv-view="splitting"
+                    onclick="setSpinValleyView('splitting')">📈 Spin &amp; Valley Splitting (meV)</button>
+                  <button type="button" class="sv-view-tab-btn" data-sv-view="polarization"
+                    onclick="setSpinValleyView('polarization')">🧲 Polarization (%) &amp; BZ Map</button>
+                </div>
+                <div class="pd-zoom-ctrl">
+                  <button type="button" class="pd-zoom-btn" onclick="stepSpinValleyZoom(-1)" title="Zoom Out">🔍−</button>
+                  <span id="sv-zoom-badge" class="pd-zoom-pill">100%</span>
+                  <button type="button" class="pd-zoom-btn" onclick="stepSpinValleyZoom(1)" title="Zoom In">🔍+</button>
+                  <button type="button" class="pd-zoom-btn" onclick="resetSpinValleyZoom()" title="Reset Zoom">⟲</button>
+                </div>
+              </div>
+
+              <!-- Interactive Case Scrubber Bar (Sweep Across E-fields / Cases) -->
+              <div id="sv-case-scrub-bar" class="sv-scrub-bar" style="display:none;">
+                <span style="font-size:11.5px; font-weight:700; color:#334155; white-space:nowrap;">Active Case:</span>
+                <select id="sv-case-select" class="castep-input" style="max-width:250px; font-size:11.5px; padding:4px 8px;"
+                  onchange="setSpinValleyActiveCase(this.value)"></select>
+                <input type="range" id="sv-case-slider" min="0" max="0" step="1" value="0" style="flex:1; min-width:120px;"
+                  oninput="setSpinValleyActiveCase(this.value)" />
+              </div>
+
+              <!-- Interactive Publication Canvas -->
+              <div class="pd-canvas-shell" style="overflow:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:10px; text-align:center;">
+                <canvas id="sv-main-canvas" style="display:inline-block; max-width:none; cursor:crosshair;"></canvas>
+              </div>
+              <div id="sv-plot-readout" class="sv-plot-readout">
+                Hover over the plot to inspect exact valley energies, spin splitting ΔE<sub>spin</sub>, valley splitting ΔE<sub>valley</sub>, and polarization P<sub>v</sub>.
+              </div>
+
+              <!-- Quantitative Multi-Case Summary Table -->
+              <div class="pd-table-card" style="margin-top:12px;">
+                <div class="pd-table-card-head">
+                  <span style="font-weight:800; font-size:13px; color:#0f172a;">📋 Quantitative Spin Splitting, Valley Splitting &amp; Polarization Summary</span>
+                  <span style="font-size:11.5px; color:#64748b;">Click any row to inspect its Band Structure &amp; ΔE arrows · Edit X values inline</span>
+                </div>
+                <div style="overflow-x:auto;">
+                  <table class="pd-data-table" style="width:100%; font-size:12px;">
+                    <thead>
+                      <tr>
+                        <th id="sv-th-param">Electric field (V/Å)</th>
+                        <th>VBM ↑/↓ (V₁, eV)</th>
+                        <th>VBM ↑/↓ (V₂, eV)</th>
+                        <th id="sv-th-spin-v">|ΔE<sub>spin</sub><sup>V</sup>| (K/K')</th>
+                        <th id="sv-th-spin-c">|ΔE<sub>spin</sub><sup>C</sup>| (K/K')</th>
+                        <th>ΔE<sub>valley</sub><sup>V</sup></th>
+                        <th>ΔE<sub>valley</sub><sup>C</sup></th>
+                        <th>P<sub>v</sub><sup>V</sup> (%)</th>
+                        <th>Regime</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="sv-results-tbody">
+                      <tr>
+                        <td colspan="10" style="text-align:center; padding:18px; color:#64748b;">
+                          No band structures loaded yet. Upload files, a calculation folder, an Origin table, or click <strong>✨ Load Demo</strong>.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div><!-- /.pd-main-stage -->
+          </div><!-- /.pd-workspace-grid -->
+        </div><!-- /#pd-subpane-valley -->
       </section>
 
       <!-- ================================================================ -->
@@ -9491,18 +9766,46 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=203_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=203_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=204_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=204_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=180_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=180_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=204_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=204_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=204_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=204_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
-  <script src="dft_theory.js?v=203_v116_vesta_viewer"
-    onerror="this.src='/static/dft_theory.js?v=203_v116_vesta_viewer'"></script>
-  <script src="app.js?v=203_v116_vesta_viewer" onerror="this.src='/static/app.js?v=203_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=203_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=203_v116_vesta_viewer'"></script>
+  <script src="dft_theory.js?v=204_v116_vesta_viewer"
+    onerror="this.src='/static/dft_theory.js?v=204_v116_vesta_viewer'"></script>
+  <script src="app.js?v=204_v116_vesta_viewer" onerror="this.src='/static/app.js?v=204_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=204_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=204_v116_vesta_viewer'"></script>
+
+  <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
+  <div id="sv-paste-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="card-header" style="margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid #e2e8f0;">
+        <div>
+          <div class="card-title" style="font-size:16px; font-weight:800; color:#0f172a;">📋 Paste OriginPro Band Worksheet (AData / X,Y Columns)</div>
+          <div style="font-size:11.8px; color:#64748b; margin-top:2px;">In OriginPro, select your sheet (<code>Ctrl+A</code> → <code>Ctrl+C</code> including <strong>Long Name</strong>, <strong>Units</strong> &amp; <strong>Comments</strong> rows like <code>0, 0.1, 0.2...</code>) and paste below.</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('sv-paste-modal')">✕ Close</button>
+      </div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label class="form-label">Dataset Series Name (include "Negative" if values should be negative)</label>
+        <input type="text" id="sv-paste-name" class="form-input" value="Band Positive" placeholder="e.g. Band Positive or Band Negative" />
+      </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label class="form-label">Tab / Comma-Separated Band Data</label>
+        <textarea id="sv-paste-textarea" rows="10" class="form-input" style="font-family:Consolas, monospace; font-size:11.5px;"
+          placeholder="Long Name&#9;Energy&#9;&#9;Energy&#10;Units&#9;eV&#9;&#9;eV&#10;Comments&#9;0&#9;&#9;0.1&#10;0&#9;-60.76536&#9;0&#9;-60.76714&#10;0.00833&#9;-60.76536&#9;0.00833&#9;-60.76713..."></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="applySpinValleyPaste(true)">➕ Append to Existing Cases</button>
+        <button type="button" class="btn btn-teal btn-sm" onclick="applySpinValleyPaste(false)">⚡ Replace &amp; Analyze</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
