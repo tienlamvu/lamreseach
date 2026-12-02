@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=197_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=197_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=198_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=198_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8497,15 +8497,18 @@
         <div style="font-size:12.5px; color:#475569; margin-bottom:10px;">
           Export your selected references, active Group, or entire library for <strong>Mendeley Cite (Word Add-in)</strong>, <strong>Zotero</strong>, <strong>EndNote</strong>, or <strong>Overleaf / LaTeX</strong>:
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
-          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadBibtex(document.getElementById('rm-word-scope')?.value || 'active')">
-            📄 Download BibTeX (.bib)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">LaTeX / Overleaf / Mendeley</span>
+        <div class="rm-export-grid">
+          <button type="button" class="rm-export-card-btn" onclick="rmDownloadBibtex(document.getElementById('rm-word-scope')?.value || 'active')">
+            <span class="rm-export-card-title">📄 Download BibTeX (.bib)</span>
+            <span class="rm-export-card-sub">LaTeX / Overleaf / Mendeley</span>
           </button>
-          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadRis(document.getElementById('rm-word-scope')?.value || 'active')">
-            📚 Download RIS (.ris)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">Mendeley Cite / EndNote / Zotero</span>
+          <button type="button" class="rm-export-card-btn" onclick="rmDownloadRis(document.getElementById('rm-word-scope')?.value || 'active')">
+            <span class="rm-export-card-title">📚 Download RIS (.ris)</span>
+            <span class="rm-export-card-sub">Mendeley Cite / EndNote / Zotero</span>
           </button>
-          <button type="button" class="btn btn-outline" style="padding:12px; font-weight:700;" onclick="rmDownloadCslJson(document.getElementById('rm-word-scope')?.value || 'active')">
-            🧾 Download CSL-JSON (.json)<br/><span style="font-size:11px; font-weight:400; color:#64748b;">Pandoc / Zotero / Web Tools</span>
+          <button type="button" class="rm-export-card-btn" onclick="rmDownloadCslJson(document.getElementById('rm-word-scope')?.value || 'active')">
+            <span class="rm-export-card-title">🧾 Download CSL-JSON (.json)</span>
+            <span class="rm-export-card-sub">Pandoc / Zotero / Web Tools</span>
           </button>
         </div>
       </div>
@@ -9456,8 +9459,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=197_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=197_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=198_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=198_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=180_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=180_v116_vesta_viewer"
@@ -9466,8 +9469,8 @@
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=180_v116_vesta_viewer'"></script>
-  <script src="app.js?v=197_v116_vesta_viewer" onerror="this.src='/static/app.js?v=197_v116_vesta_viewer'"></script>
-  <script src="ref_manager.js?v=197_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=197_v116_vesta_viewer'"></script>
+  <script src="app.js?v=198_v116_vesta_viewer" onerror="this.src='/static/app.js?v=198_v116_vesta_viewer'"></script>
+  <script src="ref_manager.js?v=198_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=198_v116_vesta_viewer'"></script>
 
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
