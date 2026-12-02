@@ -901,6 +901,7 @@ function updatePostPlotFormatFromUI(prefix = "tr") {
   else {
     if (typeof renderPostDataTab === "function") renderPostDataTab();
     renderTopoRashbaAll();
+    if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
   }
 }
 window.updatePostPlotFormatFromUI = updatePostPlotFormatFromUI;
@@ -1757,17 +1758,17 @@ function _trGetPlotStyle() {
   const figH = Math.max(600, Math.min(1080, parseInt(document.getElementById("tr-fmt-height")?.value || "780", 10) || 780));
   const cmap = document.getElementById("tr-fmt-cmap")?.value || "rdbu";
   return {
-    fontFamily: base.fontFamily || "'Times New Roman', Times, serif",
-    titleSize: Math.max(10, Math.min(20, (base.titleSize || 14) - 0.5)),
-    axisLabelSize: Math.max(9.5, Math.min(18, (base.axisLabelSize || 13) - 1.0)),
-    tickSize: Math.max(8.5, Math.min(16, (base.tickSize || 11.5) - 0.5)),
-    legendSize: Math.max(8.5, Math.min(15, (base.legendSize || 11) - 0.5)),
-    borderWidth: Math.max(0.8, Math.min(3.2, base.borderWidth || 1.4)),
-    lineWidth: Math.max(0.9, Math.min(3.8, base.lineWidth || 2.0)),
+    fontFamily: base.fontFamily || '"Times New Roman", Times, Georgia, serif',
+    titleSize: Math.max(10, Math.min(22, base.titleSize || 14)),
+    axisLabelSize: Math.max(9, Math.min(20, base.axisLabelSize || 13)),
+    tickSize: Math.max(8, Math.min(18, base.tickSize || 12)),
+    legendSize: Math.max(8.5, Math.min(16, base.legendSize || 11)),
+    borderWidth: Math.max(0.8, Math.min(3.5, base.borderWidth || 1.8)),
+    lineWidth: Math.max(0.8, Math.min(4.0, base.lineWidth || 1.8)),
     tickDir: base.tickDir || "in",
     tickLength: base.tickLength || 5,
     gridMode: base.gridMode || "subtle",
-    inkColor: base.inkColor || "#0f172a",
+    inkColor: base.inkColor || "#000000",
     boldAxes: base.boldAxes !== false,
     cmap,
     figHeight: figH,
@@ -2030,30 +2031,20 @@ function _trDrawMainCanvas(canvas, an) {
 
 function _trDrawAxesBox(ctx, x0, y0, w, h, xTicks, yTicks, st) {
   const s = st || _trGetPlotStyle();
-  ctx.save();
-  ctx.strokeStyle = s.inkColor || "#0f172a";
-  ctx.lineWidth = s.borderWidth || 1.35;
-  ctx.setLineDash([]);
-  ctx.strokeRect(x0, y0, w, h);
-  if (s.tickDir !== "none") {
-    const tl = s.tickLength || 5;
-    const sgn = s.tickDir === "out" ? -1 : 1;
-    ctx.lineWidth = Math.max(0.9, (s.borderWidth || 1.35) * 0.8);
-    (xTicks || []).forEach(px => {
-      if (px < x0 - 1 || px > x0 + w + 1) return;
-      ctx.beginPath();
-      ctx.moveTo(px, y0 + h); ctx.lineTo(px, y0 + h - sgn * tl);
-      ctx.moveTo(px, y0); ctx.lineTo(px, y0 + sgn * tl);
-      ctx.stroke();
+  if (typeof drawPubAxisBox === "function") {
+    drawPubAxisBox(ctx, x0, y0, w, h, s, {
+      xTicks: xTicks || [],
+      yTicks: yTicks || [],
+      mirrorTop: true,
+      mirrorRight: true
     });
-    (yTicks || []).forEach(py => {
-      if (py < y0 - 1 || py > y0 + h + 1) return;
-      ctx.beginPath();
-      ctx.moveTo(x0, py); ctx.lineTo(x0 + sgn * tl, py);
-      ctx.moveTo(x0 + w, py); ctx.lineTo(x0 + w - sgn * tl, py);
-      ctx.stroke();
-    });
+    return;
   }
+  ctx.save();
+  ctx.strokeStyle = s.inkColor || "#000000";
+  ctx.lineWidth = s.borderWidth || 1.8;
+  ctx.setLineDash([]);
+  ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(w), Math.round(h));
   ctx.restore();
 }
 
@@ -2428,7 +2419,7 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.titleSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
   ctx.fillText(`${pfxC}2D Spin Texture @ ΔE = ${(an.eCutUser * 1000).toFixed(0)} meV (${an.k0Label})`, rx + rw / 2, ry + 22);
   if (s.showLegends) {
-    ctx.font = "700 9.5px Inter, sans-serif"; ctx.fillStyle = stex.isDirect ? "#15803d" : "#6d28d9";
+    ctx.font = `700 ${Math.max(9, s.legendSize - 1)}px ${ff}`; ctx.fillStyle = stex.isDirect ? "#15803d" : "#b45309";
     ctx.textAlign = "left";
     ctx.fillText(stex.sourceTag, x0 + 6, y0 + 13);
   }

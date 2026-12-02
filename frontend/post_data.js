@@ -1449,9 +1449,10 @@ function drawPostDataCanvas(res) {
   const fmtFormulaSci = (f) => String(f || "Crystal").replace(/([A-Za-z\)])(\d+)/g, "$1_{$2}");
   const formulaSci = fmtFormulaSci(res.refItem.crystal.formula);
 
-  // Title
-  ctx.fillStyle = st.inkColor;
-  ctx.font = `700 ${st.titleSize}px ${st.fontFamily}`;
+  // Title (honors shared Plot Format & DPI boldAxes + inkColor + fontFamily)
+  const axWeight = st.boldAxes === false ? "" : "700 ";
+  ctx.fillStyle = st.inkColor || "#000000";
+  ctx.font = `${axWeight}${st.titleSize}px ${st.fontFamily}`;
   ctx.textAlign = "center";
   const plotTitle = metric === "abs"
     ? `${formulaSci}: ${isBond ? "Bond Distances" : "Interlayer Spacings"} ${sym}_{i}`
@@ -1540,21 +1541,20 @@ function drawPostDataCanvas(res) {
 
   ctx.restore();
 
-  // Crisp OriginPro outer axis frame + outward ticks
-  const tickLen = 5;
-  ctx.strokeStyle = "#111827";
-  ctx.lineWidth = 1.25;
-  ctx.strokeRect(px + 0.5, py + 0.5, pw, ph);
-  ctx.beginPath();
-  xTicks.forEach(tx => {
-    ctx.moveTo(tx, py + ph); ctx.lineTo(tx, py + ph + tickLen);
-    ctx.moveTo(tx, py); ctx.lineTo(tx, py + 3);
-  });
-  yTicks.forEach(ty => {
-    ctx.moveTo(px, ty); ctx.lineTo(px - tickLen, ty);
-    ctx.moveTo(px + pw, ty); ctx.lineTo(px + pw - 3, ty);
-  });
-  ctx.stroke();
+  // Unified Publication Axis Frame + Configurable Inward/Outward Ticks (100% synced with Tabs 2 & 3!)
+  const tickPad = st.tickDir === "out" ? ((st.tickLength || 5) + 4) : 6;
+  if (typeof drawPubAxisBox === "function") {
+    drawPubAxisBox(ctx, px, py, pw, ph, st, {
+      xTicks,
+      yTicks,
+      mirrorTop: true,
+      mirrorRight: true
+    });
+  } else {
+    ctx.strokeStyle = st.inkColor || "#000000";
+    ctx.lineWidth = st.borderWidth || 1.6;
+    ctx.strokeRect(Math.round(px) + 0.5, Math.round(py) + 0.5, Math.round(pw), Math.round(ph));
+  }
 
   // Tick labels (exact decimal places derived from tick step — zero duplicate rounded labels!)
   const fmtTick = (v, step) => {
@@ -1564,22 +1564,22 @@ function drawPostDataCanvas(res) {
     const s = v.toFixed(dec);
     return (typeof formatPubMinus === "function") ? formatPubMinus(s) : s.replace("-", "−");
   };
-  ctx.fillStyle = st.inkColor;
+  ctx.fillStyle = st.inkColor || "#000000";
   ctx.font = `${st.tickSize}px ${st.fontFamily}`;
   xTickObj.vals.forEach((xv, i) => {
     ctx.textAlign = "center";
-    ctx.fillText(fmtTick(xv, xTickObj.step), xTicks[i], py + ph + tickLen + st.tickSize + 2);
+    ctx.fillText(fmtTick(xv, xTickObj.step), xTicks[i], py + ph + tickPad + st.tickSize);
   });
   yTickObj.vals.forEach((yv, i) => {
     ctx.textAlign = "right";
-    ctx.fillText(fmtTick(yv, yTickObj.step), px - tickLen - 4, yTicks[i] + st.tickSize * 0.34);
+    ctx.fillText(fmtTick(yv, yTickObj.step), px - tickPad, yTicks[i] + st.tickSize * 0.34);
   });
 
   // Axis Labels
-  ctx.font = `700 ${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.font = `${axWeight}${st.axisLabelSize}px ${st.fontFamily}`;
   ctx.textAlign = "center";
-  if (typeof drawSciText === "function") drawSciText(ctx, res.opts.xAxisLabel, px + pw / 2, py + ph + tickLen + st.tickSize + st.axisLabelSize + 8);
-  else ctx.fillText(res.opts.xAxisLabel, px + pw / 2, py + ph + tickLen + st.tickSize + st.axisLabelSize + 8);
+  if (typeof drawSciText === "function") drawSciText(ctx, res.opts.xAxisLabel, px + pw / 2, py + ph + tickPad + st.tickSize + st.axisLabelSize + 6);
+  else ctx.fillText(res.opts.xAxisLabel, px + pw / 2, py + ph + tickPad + st.tickSize + st.axisLabelSize + 6);
 
   ctx.save();
   ctx.translate(px - 54, py + ph / 2);

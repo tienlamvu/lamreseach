@@ -14809,14 +14809,14 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .pd-fmt-pill {
   display: inline-block;
-  padding: 1px 6px;
+  padding: 1.5px 7px;
   font-size: 10.5px;
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   border-radius: 999px;
-  background: #eef2ff;
-  color: #3730a3;
-  border: 1px solid #c7d2fe;
+  background: #faf6f0;
+  color: var(--text-secondary, #5c493c);
+  border: 1px solid var(--border-color, #e4d8c8);
 }
 .pd-upload-btn-group {
   display: inline-flex;
@@ -14867,12 +14867,12 @@ textarea.dft-ed-code-surface::placeholder {
   margin-top: 8px;
   padding: 7px 12px;
   min-height: 32px;
-  border-radius: 7px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fdfaf5;
+  border: 1px solid var(--border-color, #e4d8c8);
   font-size: 11.5px;
   line-height: 1.55;
-  color: #334155;
+  color: var(--text-secondary, #4b3b30);
   text-align: left;
   word-break: break-word;
   box-sizing: border-box;
@@ -15013,10 +15013,10 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .pd-side-card {
   background: #ffffff;
-  border: 1px solid #dbe4f0;
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 10px;
   padding: 10px 11px;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 4px rgba(42, 31, 24, 0.04);
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -15028,24 +15028,27 @@ textarea.dft-ed-code-surface::placeholder {
   gap: 6px;
   font-size: 11.5px;
   font-weight: 800;
-  color: #1e293b;
+  color: var(--text-main, #2a1f18);
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.025em;
   padding-bottom: 5px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid #f0e8dc;
 }
 .pd-side-mini-btn {
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #334155;
+  border: 1px solid var(--border-color, #e4d8c8);
+  background: #fdfaf5;
+  color: var(--text-secondary, #5c493c);
   font-size: 10.5px;
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 6px;
   cursor: pointer;
+  transition: all 0.14s ease;
 }
 .pd-side-mini-btn:hover {
-  background: #e2e8f0;
+  background: var(--primary-soft, #fdf3dc);
+  border-color: var(--primary, #b45309);
+  color: var(--primary-hover, #92400e);
 }
 .pd-side-mini-danger {
   color: #dc2626;
@@ -15140,23 +15143,23 @@ textarea.dft-ed-code-surface::placeholder {
 .pd-stage-summary-strip {
   display: flex;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px 14px;
   flex-wrap: wrap;
   margin-bottom: 10px;
-  padding: 8px 12px;
-  border-radius: 9px;
-  background: #f8fafc;
-  border: 1px solid #dbe4f0;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: #fdfaf5;
+  border: 1px solid var(--border-color, #e4d8c8);
   font-size: 12px;
-  color: #334155;
+  color: var(--text-secondary, #4b3b30);
 }
 .tr-kpi-card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-top: 3px solid #6d28d9;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-top: 3px solid var(--primary, #b45309);
   border-radius: 10px;
   padding: 10px 12px;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 4px rgba(42, 31, 24, 0.04);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -15207,24 +15210,40 @@ textarea.dft-ed-code-surface::placeholder {
 @media (max-width: 960px) {
   .tr-tables-grid { grid-template-columns: 1fr; }
 }
-/* Post-Data Processing Canvas Zoom & Live Plot Format Controls (v173) */
+/* Post-Data Processing Canvas Toolbar, Zoom & Live Plot Format Controls (v207 Unified) */
 .pd-canvas-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 9px;
+}
+.pd-canvas-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-main, #2a1f18);
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.pd-canvas-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted, #847062);
 }
 .pd-zoom-ctrl {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #fdfaf5;
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 8px;
-  padding: 2px 5px;
+  padding: 2.5px 5px;
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -15233,16 +15252,16 @@ textarea.dft-ed-code-surface::placeholder {
   max-width: 112px;
   font-size: 11px;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--text-main, #2a1f18);
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 6px;
   padding: 0 5px;
   cursor: pointer;
 }
 .pd-zoom-slider {
   width: 56px;
-  accent-color: #6d28d9;
+  accent-color: var(--primary, #b45309);
   cursor: pointer;
 }
 .pd-zoom-pill {
@@ -15250,9 +15269,9 @@ textarea.dft-ed-code-surface::placeholder {
   text-align: center;
   font-size: 11px;
   font-weight: 800;
-  color: #4c1d95;
-  background: #f5f3ff;
-  border: 1px solid #ddd6fe;
+  color: var(--primary-hover, #92400e);
+  background: var(--primary-soft, #fdf3dc);
+  border: 1px solid #f0d7a7;
   border-radius: 5px;
   padding: 1px 5px;
 }
@@ -15261,26 +15280,27 @@ textarea.dft-ed-code-surface::placeholder {
   padding: 0 7px;
   font-size: 11px;
   font-weight: 700;
-  color: #334155;
+  color: var(--text-secondary, #5c493c);
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 6px;
   cursor: pointer;
-  transition: background 0.14s, border-color 0.14s;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 .pd-zoom-btn:hover {
-  background: #eef2ff;
-  border-color: #818cf8;
-  color: #1e1b4b;
+  background: var(--primary-soft, #fdf3dc);
+  border-color: var(--primary, #b45309);
+  color: var(--primary-hover, #92400e);
 }
 .pd-zoom-fmt-btn {
   background: #f0fdfa;
-  border-color: #5eead4;
+  border-color: #99f6e4;
   color: #0f766e;
 }
 .pd-zoom-fmt-btn:hover {
   background: #ccfbf1;
   border-color: #14b8a6;
+  color: #0f766e;
 }
 .pd-zoom-wheel-lbl {
   display: inline-flex;
@@ -15288,10 +15308,44 @@ textarea.dft-ed-code-surface::placeholder {
   gap: 3px;
   font-size: 10.5px;
   font-weight: 700;
-  color: #475569;
+  color: var(--text-secondary, #5c493c);
   cursor: pointer;
   margin: 0 2px;
   user-select: none;
+}
+.pd-adv-details {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color, #e4d8c8);
+}
+.pd-adv-details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.pd-adv-details > summary::-webkit-details-marker {
+  display: none;
+}
+.pd-adv-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary, #5c493c);
+  padding: 2px 0;
+}
+.pd-adv-summary:hover {
+  color: var(--primary-hover, #92400e);
+}
+.pd-adv-details:not([open]) .pd-fmt-chevron {
+  transform: rotate(-90deg);
+}
+.pd-adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
 }
 .pd-fmt-details > summary {
   list-style: none;
@@ -15320,14 +15374,14 @@ textarea.dft-ed-code-surface::placeholder {
   padding-top: 6px;
 }
 @keyframes pdCardPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(109, 40, 217, 0.55); border-color: #7c3aed; }
-  60%  { box-shadow: 0 0 0 7px rgba(109, 40, 217, 0); border-color: #7c3aed; }
-  100% { box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04); border-color: #e2e8f0; }
+  0%   { box-shadow: 0 0 0 0 rgba(180, 83, 9, 0.45); border-color: var(--primary, #b45309); }
+  60%  { box-shadow: 0 0 0 7px rgba(180, 83, 9, 0); border-color: var(--primary, #b45309); }
+  100% { box-shadow: 0 1px 4px rgba(42, 31, 24, 0.04); border-color: var(--border-color, #e4d8c8); }
 }
 .pd-card-flash {
   animation: pdCardPulse 1.3s ease-out;
 }
-/* Left Sidebar Active Structure & Folder Path Workspace Card (v175) */
+/* Left Sidebar Active Structure & Folder Path Workspace Card (v207 Unified) */
 .pd-ws-box {
   display: flex;
   flex-direction: column;
@@ -15335,8 +15389,8 @@ textarea.dft-ed-code-surface::placeholder {
   margin-top: 6px;
   padding: 8px 9px;
   border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
+  background: #fdfaf5;
+  border: 1px solid var(--border-color, #e4d8c8);
   box-sizing: border-box;
   min-width: 0;
 }

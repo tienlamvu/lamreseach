@@ -198,6 +198,8 @@
     commonEfY: 0.0,
     commonEfLabel: "E_F = 0.00 eV",
     energyAxisMode: "rel_ef", // "rel_ef" | "rel_vbm" | "raw"
+    fitMode: "connect", // "connect" | "spline" | "poly1" | "poly2" | "poly3" | "poly4" | "smooth" | "scatter"
+    lineStyle: "auto", // "auto" | "solid" | "dashed"
     yBreak: true,
     bandEmin: -1.6,
     bandEmax: 2.2,
@@ -2240,6 +2242,8 @@
     setVal("sv-fermi-custom-ev", Number(SV_STATE.customFermiEv || 0).toFixed(2));
     setVal("sv-band-emin", SV_STATE.bandEmin);
     setVal("sv-band-emax", SV_STATE.bandEmax);
+    setVal("sv-fit-mode", SV_STATE.fitMode || "connect");
+    setVal("sv-line-style", SV_STATE.lineStyle || "auto");
     setChk("sv-show-fermi", SV_STATE.showFermiLine);
     setChk("sv-show-ef-zone", SV_STATE.showEfZone);
     setChk("sv-y-break", SV_STATE.yBreak);
@@ -2316,6 +2320,8 @@
     SV_STATE.showEfZone = getChk("sv-show-ef-zone", SV_STATE.showEfZone);
     SV_STATE.bandEmin = getNum("sv-band-emin", SV_STATE.bandEmin);
     SV_STATE.bandEmax = getNum("sv-band-emax", SV_STATE.bandEmax);
+    SV_STATE.fitMode = getVal("sv-fit-mode", SV_STATE.fitMode || "connect");
+    SV_STATE.lineStyle = getVal("sv-line-style", SV_STATE.lineStyle || "auto");
     SV_STATE.yBreak = getChk("sv-y-break", SV_STATE.yBreak);
     SV_STATE.showArrows = getChk("sv-show-arrows", SV_STATE.showArrows);
     SV_STATE.showInsets = getChk("sv-show-insets", SV_STATE.showInsets);
@@ -2359,6 +2365,8 @@
     SV_STATE.temperatureK = 300;
     SV_STATE.bandEmin = -1.6;
     SV_STATE.bandEmax = 2.2;
+    SV_STATE.fitMode = "connect";
+    SV_STATE.lineStyle = "auto";
     SV_STATE.yBreak = true;
     SV_STATE.showArrows = true;
     SV_STATE.showInsets = true;
@@ -3015,6 +3023,333 @@
   }
 
   // --------------------------------------------------------------------------
+  // Curve Fitting & Smooth Interpolation Engine (100% Parity with Tab 1!)
+  // Supports: Connect Points, Monotone Cubic Spline (PCHIP), Polynomial OLS (Deg 1..4),
+  //           Adaptive Gaussian LOESS Smooth, and Scatter Only
+  // --------------------------------------------------------------------------
+  function _svLinearFit(xs, ys) {
+    const n = xs.length;
+    if (n < 2) return { slope: 0, intercept: ys[0] || 0, r2: 1 };
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; }
+    mx /= n; my /= n;
+    let num = 0, denX = 0, denY = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i] - mx, dy = ys[i] - my;
+      num += dx * dy; denX += dx * dx; denY += dy * dy;
+    }
+    const slope = denX > 1e-18 ? num / denX : 0;
+    const intercept = my - slope * mx;
+    const r2 = (denX > 1e-18 && denY > 1e-18) ? Math.min(1, (num * num) / (denX * denY)) : 1;
+    return { slope, intercept, r2 };
+  }
+
+  function _svSolveLinearSystem(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => [...row, b[i]]);
+    for (let col = 0; col < n; col++) {
+      let piv = col;
+      for (let r = col + 1; r < n; r++) {
+        if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+      }
+      if (Math.abs(M[piv][col]) < 1e-14) return null;
+      if (piv !== col) { const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; }
+      const diag = M[col][col];
+      for (let c = col; c <= n; c++) M[col][c] /= diag;
+      for (let r = 0; r < n; r++) {
+        if (r === col) continue;
+        const f = M[r][col];
+        for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+      }
+    }
+    return M.map(row => row[n]);
+  }
+
+  function _svFormatPolyEquation(coeffs) {
+    if (!coeffs || !coeffs.length) return "—";
+    const sup = ["", "", "²", "³", "⁴"];
+    const fmtNum = (v) => {
+      const av = Math.abs(v);
+      if (av >= 10) return av.toFixed(2);
+      if (av >= 0.1) return av.toFixed(3);
+      if (av >= 0.001) return av.toFixed(4);
+      return av.toExponential(2);
+    };
+    const terms = [];
+    for (let k = coeffs.length - 1; k >= 0; k--) {
+      const c = coeffs[k];
+      if (!Number.isFinite(c) || (Math.abs(c) < 1e-9 && coeffs.length > 1)) continue;
+      const sign = c < 0 ? "−" : (terms.length ? "+" : "");
+      const xPart = k === 0 ? "" : (k === 1 ? "x" : `x${sup[k] || "^" + k}`);
+      terms.push(`${terms.length ? " " : ""}${sign}${terms.length ? " " : ""}${fmtNum(c)}${xPart}`);
+    }
+    return terms.length ? `y = ${terms.join("")}` : "y = 0";
+  }
+
+  function _svPolyFit(xs, ys, deg) {
+    const n = xs.length;
+    const d = Math.max(1, Math.min(deg, n - 1));
+    if (n < 2) return { degree: 0, coeffs: [ys[0] || 0], r2: 1, evalAt: () => ys[0] || 0, eqText: "const" };
+    let mx = 0;
+    for (let i = 0; i < n; i++) mx += xs[i];
+    mx /= n;
+    let sx = 0;
+    for (let i = 0; i < n; i++) sx += (xs[i] - mx) * (xs[i] - mx);
+    sx = Math.sqrt(sx / n) || 1.0;
+
+    const us = xs.map(x => (x - mx) / sx);
+    const m = d + 1;
+    const A = Array.from({ length: m }, () => new Array(m).fill(0));
+    const b = new Array(m).fill(0);
+    for (let i = 0; i < n; i++) {
+      const p = [1];
+      for (let k = 1; k <= 2 * d; k++) p.push(p[k - 1] * us[i]);
+      for (let r = 0; r < m; r++) {
+        b[r] += p[r] * ys[i];
+        for (let c = 0; c < m; c++) A[r][c] += p[r + c];
+      }
+    }
+    for (let r = 0; r < m; r++) A[r][r] += 1e-12;
+    const uCoeffs = _svSolveLinearSystem(A, b);
+    if (!uCoeffs) {
+      const lf = _svLinearFit(xs, ys);
+      return {
+        degree: 1,
+        coeffs: [lf.intercept, lf.slope],
+        r2: lf.r2,
+        evalAt: x => lf.intercept + lf.slope * x,
+        eqText: _svFormatPolyEquation([lf.intercept, lf.slope])
+      };
+    }
+
+    const xCoeffs = new Array(m).fill(0);
+    const binom = (nn, kk) => {
+      let res = 1;
+      for (let j = 1; j <= kk; j++) res = res * (nn - j + 1) / j;
+      return res;
+    };
+    for (let k = 0; k <= d; k++) {
+      const ck = uCoeffs[k] / Math.pow(sx, k);
+      for (let j = 0; j <= k; j++) {
+        xCoeffs[j] += ck * binom(k, j) * Math.pow(-mx, k - j);
+      }
+    }
+    const evalAt = (x) => {
+      let val = 0;
+      for (let k = d; k >= 0; k--) val = val * x + xCoeffs[k];
+      return val;
+    };
+    let my = 0;
+    for (let i = 0; i < n; i++) my += ys[i];
+    my /= n;
+    let ssRes = 0, ssTot = 0;
+    for (let i = 0; i < n; i++) {
+      const e = ys[i] - evalAt(xs[i]);
+      ssRes += e * e;
+      ssTot += (ys[i] - my) * (ys[i] - my);
+    }
+    const r2 = ssTot > 1e-18 ? Math.max(0, Math.min(1, 1 - ssRes / ssTot)) : 1;
+    return { degree: d, coeffs: xCoeffs, r2, evalAt, eqText: _svFormatPolyEquation(xCoeffs) };
+  }
+
+  function _svBuildPchipCurve(xs, ys, nSamples = 220) {
+    const n = xs.length;
+    if (n < 2) return xs.map((x, i) => [x, ys[i]]);
+    if (n === 2) return [[xs[0], ys[0]], [xs[1], ys[1]]];
+    const ux = [], uy = [];
+    for (let i = 0; i < n; i++) {
+      if (ux.length && Math.abs(xs[i] - ux[ux.length - 1]) < 1e-9) {
+        uy[uy.length - 1] = 0.5 * (uy[uy.length - 1] + ys[i]);
+      } else {
+        ux.push(xs[i]); uy.push(ys[i]);
+      }
+    }
+    const m = ux.length;
+    if (m < 2) return ux.map((x, i) => [x, uy[i]]);
+    if (m === 2) return [[ux[0], uy[0]], [ux[1], uy[1]]];
+    const h = [], delta = [];
+    for (let i = 0; i < m - 1; i++) {
+      h.push(ux[i + 1] - ux[i]);
+      delta.push((uy[i + 1] - uy[i]) / h[i]);
+    }
+    const d = new Array(m).fill(0);
+    for (let i = 1; i < m - 1; i++) {
+      if (delta[i - 1] * delta[i] > 0) {
+        const w1 = 2 * h[i] + h[i - 1];
+        const w2 = h[i] + 2 * h[i - 1];
+        d[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+      } else {
+        d[i] = 0;
+      }
+    }
+    const endSlope = (h0, h1, del0, del1) => {
+      let s = ((2 * h0 + h1) * del0 - h0 * del1) / (h0 + h1);
+      if (s * del0 <= 0) return 0;
+      if (del0 * del1 <= 0 && Math.abs(s) > Math.abs(3 * del0)) return 3 * del0;
+      return s;
+    };
+    d[0] = endSlope(h[0], h[1], delta[0], delta[1]);
+    d[m - 1] = endSlope(h[m - 2], h[m - 3], delta[m - 2], delta[m - 3]);
+
+    const pts = [];
+    const x0 = ux[0], x1 = ux[m - 1];
+    const steps = Math.max(80, nSamples);
+    let seg = 0;
+    for (let s = 0; s <= steps; s++) {
+      const x = x0 + (x1 - x0) * (s / steps);
+      while (seg < m - 2 && x > ux[seg + 1]) seg++;
+      const hi = h[seg];
+      const t = Math.max(0, Math.min(1, (x - ux[seg]) / hi));
+      const t2 = t * t, t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      const y = h00 * uy[seg] + h10 * hi * d[seg] + h01 * uy[seg + 1] + h11 * hi * d[seg + 1];
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+
+  function _svBuildKernelSmoothCurve(xs, ys, nSamples = 200) {
+    const n = xs.length;
+    if (n < 2) return { pts: xs.map((x, i) => [x, ys[i]]), r2: 1 };
+    const x0 = xs[0], x1 = xs[n - 1];
+    const span = Math.max(1e-9, x1 - x0);
+    const bw = Math.max(span * 0.16, span / Math.max(2, n - 1) * 1.35);
+    const evalAt = (xq) => {
+      let sw = 0, swx = 0, swy = 0, swxx = 0, swxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i] - xq;
+        const u = dx / bw;
+        const w = Math.exp(-0.5 * u * u);
+        sw += w; swx += w * dx; swy += w * ys[i];
+        swxx += w * dx * dx; swxy += w * dx * ys[i];
+      }
+      const det = sw * swxx - swx * swx;
+      if (Math.abs(det) > 1e-14) return (swxx * swy - swx * swxy) / det;
+      return sw > 1e-14 ? swy / sw : 0;
+    };
+    let my = 0;
+    for (let i = 0; i < n; i++) my += ys[i];
+    my /= n;
+    let ssRes = 0, ssTot = 0;
+    for (let i = 0; i < n; i++) {
+      const e = ys[i] - evalAt(xs[i]);
+      ssRes += e * e; ssTot += (ys[i] - my) * (ys[i] - my);
+    }
+    const r2 = ssTot > 1e-18 ? Math.max(0, Math.min(1, 1 - ssRes / ssTot)) : 1;
+    const pts = [];
+    for (let s = 0; s <= nSamples; s++) {
+      const x = x0 + span * (s / nSamples);
+      pts.push([x, evalAt(x)]);
+    }
+    return { pts, r2 };
+  }
+
+  function _svComputeCurveFit(rawXs, rawYs, fitMode) {
+    const pairs = [];
+    for (let i = 0; i < rawXs.length; i++) {
+      if (Number.isFinite(rawXs[i]) && Number.isFinite(rawYs[i])) pairs.push([rawXs[i], rawYs[i]]);
+    }
+    if (!pairs.length) return { mode: fitMode, pts: [], r2: NaN, eqText: "—", label: "—" };
+    if (fitMode === "scatter") {
+      return { mode: "scatter", pts: [], r2: NaN, eqText: "Scatter only", label: "Scatter" };
+    }
+    if (fitMode === "connect" || pairs.length < 2) {
+      // Preserve exact user-table / dragged order for point-to-point connections!
+      return { mode: "connect", pts: pairs, r2: NaN, eqText: "Point-to-point", label: "Connect" };
+    }
+    // Mathematical interpolation & regression fits require sorted X coordinates
+    const sorted = [...pairs].sort((a, b) => a[0] - b[0]);
+    const xs = sorted.map(p => p[0]);
+    const ys = sorted.map(p => p[1]);
+    if (fitMode === "spline") {
+      return { mode: "spline", pts: _svBuildPchipCurve(xs, ys, 220), r2: 1.0, eqText: "Monotone Cubic Spline (PCHIP)", label: "Spline" };
+    }
+    if (fitMode === "smooth") {
+      const sm = _svBuildKernelSmoothCurve(xs, ys, 200);
+      return { mode: "smooth", pts: sm.pts, r2: sm.r2, eqText: `LOESS Local Linear (R² = ${sm.r2.toFixed(4)})`, label: "LOESS" };
+    }
+    const degMap = { poly1: 1, poly2: 2, poly3: 3, poly4: 4 };
+    const deg = degMap[fitMode] || 1;
+    const pf = _svPolyFit(xs, ys, deg);
+    const x0 = xs[0], x1 = xs[xs.length - 1];
+    const pts = [];
+    const N = 220;
+    for (let s = 0; s <= N; s++) {
+      const x = x0 + (x1 - x0) * (s / N);
+      pts.push([x, pf.evalAt(x)]);
+    }
+    return {
+      mode: fitMode,
+      degree: pf.degree,
+      coeffs: pf.coeffs,
+      pts,
+      r2: pf.r2,
+      eqText: pf.eqText,
+      label: `Poly ${pf.degree}`
+    };
+  }
+
+  function _svFitModeDisplayLabel(fitMode) {
+    const map = {
+      connect: "Connect Points",
+      spline: "Smooth Spline (PCHIP)",
+      poly1: "Linear Fit (Deg 1)",
+      poly2: "Quadratic Fit (Deg 2)",
+      poly3: "Cubic Fit (Deg 3)",
+      poly4: "Quartic Fit (Deg 4)",
+      smooth: "LOESS Smooth",
+      scatter: "Scatter Only"
+    };
+    return map[fitMode] || "Connect Points";
+  }
+
+  function _svDrawFittedSeries(ctx, rawXs, rawYs, toX, toY, opts = {}) {
+    const fitMode = SV_STATE.fitMode || "connect";
+    const lineStyle = SV_STATE.lineStyle || "auto";
+    const isParamFit = fitMode === "poly1" || fitMode === "poly2" || fitMode === "poly3" || fitMode === "poly4" || fitMode === "smooth";
+    const fit = _svComputeCurveFit(rawXs, rawYs, fitMode);
+
+    if (fitMode !== "scatter" && fit.pts.length >= 2) {
+      ctx.save();
+      if (opts.clipRect) {
+        const cr = opts.clipRect;
+        ctx.beginPath();
+        ctx.rect(cr.x, cr.y, cr.w, cr.h);
+        ctx.clip();
+      }
+      ctx.strokeStyle = opts.strokeHex || "#ef233c";
+      ctx.lineWidth = isParamFit ? Math.max(2.0, (opts.lw || 1.8) + 0.35) : (opts.lw || 1.8);
+      const useDash = lineStyle === "dashed"
+        ? true
+        : (lineStyle === "solid"
+            ? false
+            : (opts.autoDashed ? (fitMode === "connect") : Boolean(opts.defaultDashed)));
+      if (useDash) ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < fit.pts.length; i++) {
+        const [xv, yv] = fit.pts[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) { started = false; continue; }
+        const px = toX(xv), py = toY(yv);
+        if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Always draw crisp glossy 3D circular spheres at exact DFT data points
+    const rMarker = opts.markerR || SV_STATE.fmt.markerSize || 4.8;
+    for (let i = 0; i < rawXs.length; i++) {
+      if (!Number.isFinite(rawXs[i]) || !Number.isFinite(rawYs[i])) continue;
+      _drawGlossySphere(ctx, toX(rawXs[i]), toY(rawYs[i]), rMarker, opts.sphere || "red");
+    }
+    return fit;
+  }
+
+  // --------------------------------------------------------------------------
   // VIEW 2: Dual-Panel K_C / K_V and -K_C / -K_V vs Parameter (Unified Style!)
   // --------------------------------------------------------------------------
   function _renderDualEdgeView(ctx, W, H, st, subRects) {
@@ -3124,29 +3459,26 @@
         ctx.restore();
       }
 
-      // Draw dashed curves + glossy spheres
+      // Draw curves (using selected Curve Fit mode + clean zone clipping) + glossy spheres
       const lw = Math.max(1.2, (st.lineWidth || 1.8) * 0.9);
-      const drawSeries = (vals, mapY, colorKey, strokeHex) => {
-        ctx.save();
-        ctx.strokeStyle = strokeHex;
-        ctx.lineWidth = lw;
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath();
-        vals.forEach((v, i) => {
-          const px = toX(res[i].paramVal), py = mapY(v);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-        ctx.restore();
-        vals.forEach((v, i) => {
-          _drawGlossySphere(ctx, toX(res[i].paramVal), mapY(v), SV_STATE.fmt.markerSize, colorKey);
+      const rawXs = res.map(r => r.paramVal);
+      const clipC = { x: x0, y: padT, w: panelW, h: topH };
+      const clipV = { x: x0, y: botY, w: panelW, h: botH };
+      const drawSeries = (vals, mapY, colorKey, strokeHex, clipRect) => {
+        _svDrawFittedSeries(ctx, rawXs, vals, toX, mapY, {
+          strokeHex,
+          sphere: colorKey,
+          lw,
+          markerR: SV_STATE.fmt.markerSize,
+          clipRect,
+          autoDashed: true
         });
       };
 
-      drawSeries(res.map(r => r[keyCUp]), toY_C, "red", "#ef233c");
-      drawSeries(res.map(r => r[keyCDn]), toY_C, "blue", "#0ea5e9");
-      drawSeries(res.map(r => r[keyVUp]), toY_V, "red", "#ef233c");
-      drawSeries(res.map(r => r[keyVDn]), toY_V, "blue", "#0ea5e9");
+      drawSeries(res.map(r => r[keyCUp]), toY_C, "red", "#ef233c", clipC);
+      drawSeries(res.map(r => r[keyCDn]), toY_C, "blue", "#0ea5e9", clipC);
+      drawSeries(res.map(r => r[keyVUp]), toY_V, "red", "#ef233c", clipV);
+      drawSeries(res.map(r => r[keyVDn]), toY_V, "blue", "#0ea5e9", clipV);
 
       // Double-headed ΔE_K / ΔE_K' arrow at active case
       if (SV_STATE.showArrows && actR) {
@@ -3175,15 +3507,20 @@
         const ly1 = padT + 18;
         const ly2 = padT + 38;
         const legSz = Math.max(11, st.legendSize || 11.5);
+        const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
         ctx.save();
-        ctx.strokeStyle = "#ef233c"; ctx.lineWidth = lw;
-        ctx.beginPath(); ctx.moveTo(lx - 18, ly1); ctx.lineTo(lx + 18, ly1); ctx.stroke();
+        if (showLegLine) {
+          ctx.strokeStyle = "#ef233c"; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.moveTo(lx - 18, ly1); ctx.lineTo(lx + 18, ly1); ctx.stroke();
+        }
         _drawGlossySphere(ctx, lx, ly1, 5.0, "red");
         ctx.fillStyle = ink; ctx.font = `bold ${legSz}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
         ctx.fillText("spin-up", lx + 24, ly1);
 
-        ctx.strokeStyle = "#0ea5e9"; ctx.lineWidth = lw;
-        ctx.beginPath(); ctx.moveTo(lx - 18, ly2); ctx.lineTo(lx + 18, ly2); ctx.stroke();
+        if (showLegLine) {
+          ctx.strokeStyle = "#0ea5e9"; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.moveTo(lx - 18, ly2); ctx.lineTo(lx + 18, ly2); ctx.stroke();
+        }
         _drawGlossySphere(ctx, lx, ly2, 5.0, "blue");
         ctx.fillText("spin-down", lx + 24, ly2);
         ctx.restore();
@@ -3318,19 +3655,17 @@
       }
 
       const lw = st.lineWidth || 1.9;
+      const rawXs = res.map(r => r.paramVal);
+      const clipBox = { x: x0, y: padT, w: pw, h: ph };
       seriesList.forEach(s => {
-        ctx.save();
-        ctx.strokeStyle = s.hex;
-        ctx.lineWidth = s.lw || lw;
-        if (s.dashed) ctx.setLineDash([5, 3]);
-        ctx.beginPath();
-        s.vals.forEach((v, i) => {
-          const px = toX(res[i].paramVal), py = toY(v);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
+          strokeHex: s.hex,
+          sphere: s.sphere,
+          lw: s.lw || lw,
+          markerR: 4.4,
+          clipRect: clipBox,
+          defaultDashed: Boolean(s.dashed)
         });
-        ctx.stroke();
-        ctx.restore();
-        s.vals.forEach((v, i) => _drawGlossySphere(ctx, toX(res[i].paramVal), toY(v), 4.4, s.sphere));
       });
 
       // Legend box (top-left inside panel)
@@ -3340,10 +3675,13 @@
       ctx.fillRect(lx, ly, legW, legH);
       ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
       ctx.strokeRect(lx, ly, legW, legH);
+      const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
       seriesList.forEach((s, si) => {
         const cy = ly + 14 + si * 19;
-        ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+        if (showLegLine) {
+          ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+        }
         _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
         if (Array.isArray(s.richLabel)) {
           _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
@@ -3472,18 +3810,17 @@
     ];
 
     const lw = st.lineWidth || 1.9;
+    const rawXs = res.map(r => r.paramVal);
+    const clipBox = { x: padL, y: padT, w: pw, h: ph };
     series.forEach(s => {
-      ctx.save();
-      ctx.strokeStyle = s.hex; ctx.lineWidth = lw;
-      if (s.dashed) ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      s.vals.forEach((v, i) => {
-        const px = toX(res[i].paramVal), py = toY(v);
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
+        strokeHex: s.hex,
+        sphere: s.sphere,
+        lw,
+        markerR: 4.4,
+        clipRect: clipBox,
+        defaultDashed: Boolean(s.dashed)
       });
-      ctx.stroke();
-      ctx.restore();
-      s.vals.forEach((v, i) => _drawGlossySphere(ctx, toX(res[i].paramVal), toY(v), 4.4, s.sphere));
     });
 
     // Legend
@@ -3493,10 +3830,13 @@
     ctx.fillRect(lx, ly, legW, legH);
     ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
     ctx.strokeRect(lx, ly, legW, legH);
+    const showLegLinePol = (SV_STATE.fitMode || "connect") !== "scatter";
     series.forEach((s, si) => {
       const cy = ly + 15 + si * 20;
-      ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+      if (showLegLinePol) {
+        ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+      }
       _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
       _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
     });
@@ -3841,6 +4181,94 @@
     }).join("");
   }
 
+  function _buildSpinValleyFitSummaryData() {
+    const res = SV_STATE.results || [];
+    if (!res.length) return [];
+    const fitMode = SV_STATE.fitMode || "connect";
+    const v1 = SV_STATE.valley1Label || "K";
+    const v2 = SV_STATE.valley2Label || "K'";
+    const rawXs = res.map(r => r.paramVal);
+    // Find ref case closest to X = 0
+    let refR = res[0];
+    res.forEach(r => { if (Math.abs(r.paramVal) < Math.abs(refR.paramVal)) refR = r; });
+
+    const v1Esc = _esc(v1), v2Esc = _esc(v2);
+    const specs = [
+      { id: "vbm_spin_v1", color: "#ef233c", short: `|ΔE_spin^V(${v1})|`, shortHtml: `|ΔE<sub>spin</sub><sup>V</sup>(${v1Esc})|`, desc: `VBM Spin Splitting at ${v1}`, unit: "meV", dec: 2, vals: res.map(r => r.absSpinVK), refVal: refR.absSpinVK },
+      { id: "vbm_spin_v2", color: "#0ea5e9", short: `|ΔE_spin^V(${v2})|`, shortHtml: `|ΔE<sub>spin</sub><sup>V</sup>(${v2Esc})|`, desc: `VBM Spin Splitting at ${v2}`, unit: "meV", dec: 2, vals: res.map(r => r.absSpinVKp), refVal: refR.absSpinVKp },
+      { id: "cbm_spin_v1", color: "#7c3aed", short: `|ΔE_spin^C(${v1})|`, shortHtml: `|ΔE<sub>spin</sub><sup>C</sup>(${v1Esc})|`, desc: `CBM Spin Splitting at ${v1}`, unit: "meV", dec: 2, vals: res.map(r => r.absSpinCK), refVal: refR.absSpinCK },
+      { id: "cbm_spin_v2", color: "#059669", short: `|ΔE_spin^C(${v2})|`, shortHtml: `|ΔE<sub>spin</sub><sup>C</sup>(${v2Esc})|`, desc: `CBM Spin Splitting at ${v2}`, unit: "meV", dec: 2, vals: res.map(r => r.absSpinCKp), refVal: refR.absSpinCKp },
+      { id: "valley_v", color: "#b45309", short: `ΔE_valley^V`, shortHtml: `ΔE<sub>valley</sub><sup>V</sup>`, desc: `VBM Valley Splitting E(${v1}) − E(${v2})`, unit: "meV", dec: 2, vals: res.map(r => r.dValleyV), refVal: refR.dValleyV },
+      { id: "valley_c", color: "#0284c7", short: `ΔE_valley^C`, shortHtml: `ΔE<sub>valley</sub><sup>C</sup>`, desc: `CBM Valley Splitting E(${v1}) − E(${v2})`, unit: "meV", dec: 2, vals: res.map(r => r.dValleyC), refVal: refR.dValleyC },
+      { id: "pol_v", color: "#0f766e", short: `P_v^V (${SV_STATE.temperatureK} K)`, shortHtml: `P<sub>v</sub><sup>V</sup> (${SV_STATE.temperatureK} K)`, desc: `Thermal VBM Valley Polarization`, unit: "%", dec: 2, vals: res.map(r => r.pValleyV), refVal: refR.pValleyV }
+    ];
+
+    return specs.map(sp => {
+      const finitePairs = [];
+      for (let i = 0; i < rawXs.length; i++) {
+        if (Number.isFinite(rawXs[i]) && Number.isFinite(sp.vals[i])) finitePairs.push([rawXs[i], sp.vals[i]]);
+      }
+      const ys = finitePairs.map(p => p[1]);
+      const xs = finitePairs.map(p => p[0]);
+      const minV = ys.length ? Math.min(...ys) : NaN;
+      const maxV = ys.length ? Math.max(...ys) : NaN;
+      const lin = _svLinearFit(xs, ys);
+      const fit = _svComputeCurveFit(rawXs, sp.vals, fitMode);
+      return {
+        ...sp,
+        minV,
+        maxV,
+        linSlope: lin.slope,
+        linR2: lin.r2,
+        fit
+      };
+    });
+  }
+
+  function renderSpinValleyFitSummaryTable() {
+    const tbody = document.getElementById("sv-fit-summary-tbody");
+    const modeBadge = document.getElementById("sv-fit-mode-badge");
+    const fitMode = SV_STATE.fitMode || "connect";
+    if (modeBadge) modeBadge.textContent = _svFitModeDisplayLabel(fitMode);
+    if (!tbody) return;
+
+    const rows = _buildSpinValleyFitSummaryData();
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:14px; color:#64748b;">Load multiple band structures to inspect splitting sensitivity, linear slopes, and curve fits.</td></tr>`;
+      return;
+    }
+
+    const fmtVal = (v, dec, unit) => {
+      if (!Number.isFinite(v)) return "—";
+      const clean = Math.abs(v) < 0.005 ? 0 : v;
+      return `${_fmtMinus(clean.toFixed(dec))} ${unit}`;
+    };
+    const xUnitStr = SV_STATE.paramUnit ? `/${SV_STATE.paramUnit}` : "/unit";
+    tbody.innerHTML = rows.map(r => {
+      const r2Show = Number.isFinite(r.fit.r2) ? r.fit.r2 : r.linR2;
+      const r2Str = Number.isFinite(r2Show) ? r2Show.toFixed(4) : "—";
+      const r2Col = !Number.isFinite(r2Show) ? "#64748b" : (r2Show >= 0.98 ? "#15803d" : (r2Show >= 0.90 ? "#b45309" : "#dc2626"));
+      const slopeCol = r.linSlope >= 0 ? "#0369a1" : "#b91c1c";
+      const slopeStr = Number.isFinite(r.linSlope)
+        ? `${r.linSlope >= 0 ? "+" : ""}${_fmtMinus(r.linSlope.toFixed(2))} ${r.unit}${xUnitStr}`
+        : "—";
+      return `
+        <tr>
+          <td style="font-weight:800; white-space:nowrap;">
+            <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${r.color}; margin-right:6px;"></span>${r.shortHtml || _esc(r.short)}
+          </td>
+          <td>${_esc(r.desc)}</td>
+          <td style="font-variant-numeric:tabular-nums;">${fmtVal(r.refVal, r.dec, r.unit)}</td>
+          <td style="font-variant-numeric:tabular-nums;">${fmtVal(r.minV, r.dec, r.unit)}</td>
+          <td style="font-variant-numeric:tabular-nums;">${fmtVal(r.maxV, r.dec, r.unit)}</td>
+          <td style="font-weight:700; color:${slopeCol}; font-variant-numeric:tabular-nums; white-space:nowrap;">${slopeStr}</td>
+          <td style="font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; color:#334155;">${_esc(r.fit.eqText)}</td>
+          <td style="font-weight:800; color:${r2Col}; font-variant-numeric:tabular-nums;">${r2Str}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
   function renderSpinValleyAll() {
     const caseBar = document.getElementById("sv-case-scrub-bar");
     if (caseBar) caseBar.style.display = SV_STATE.cases.length ? "flex" : "none";
@@ -3848,6 +4276,7 @@
     renderSpinValleyKpis();
     renderSpinValleyCanvas();
     renderSpinValleyTable();
+    renderSpinValleyFitSummaryTable();
   }
   window.renderSpinValleyAll = renderSpinValleyAll;
 
@@ -3997,8 +4426,9 @@
     _notify("📗 Exported Excel (.xlsx) Spin & Valley workbook!", "success");
   };
 
-  // Expose parsers for automated verification
+  // Expose parsers & curve fit engine for automated verification
   window._svParsers = { parseCastepBands, parseCastepOutputMeta, parseVaspEigenval, parseTabularOriginOrText, parseOriginProjectFile };
+  window._svFitEngine = { computeCurveFit: _svComputeCurveFit, buildFitSummary: _buildSpinValleyFitSummaryData };
 
   // --------------------------------------------------------------------------
   // Initialization (Drag & Drop + Hover Crosshair + Right-Click HD Copy Menu)
