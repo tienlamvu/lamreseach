@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T05:46:59.870Z",
+  "exported_at": "2026-12-02T05:48:03.593Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -489,7 +489,8 @@
       "allowed_groups": [],
       "mendeley_id": "c37f8dbb-492a-3618-9e5a-1a0e24fa5a63",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796190417208
+      "mendeley_synced_at": 1796190482818,
+      "last_read_at": 1796190477566
     },
     {
       "id": 1796190016259,
