@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T14:59:14.867Z",
+  "exported_at": "2026-12-02T14:59:20.843Z",
   "profile": {
     "publications": [
       {
@@ -352,9 +352,9 @@
   "mendeley_cloud_vault": {
     "v": 2,
     "alg": "AES-256-GCM",
-    "salt": "I+rcNehQBvWWwZodRxXcBQ==",
-    "iv": "g2gEUa1ytQpSvX6u",
-    "ct": "TtsfkU2dFeEVXxiYSUavvY24KfPvQcUI4uhFzCiheedeUMMKKnHe/QMlIrahMOH4+U7iYCA7DOqiJ3iHhPjax5/0cN7fdZKZ5mEgO4uucG6Uv/kfwW7gzYcuaqO9dIQvI/rVaIPtqRA0u3GbNkQtV6WzL+qp/0AWU3xhfnAPkqyD1Fvjtk7Kv7/4RfjnHuNMyLB4tDLH3NxP5IdFhn/F7tOOPmO0mP3i2XYylNRQPHKMjKrkpgrG+Kb/kbza4aWvm7ZGdYiAd826CZWDkw3fMOwxtq9qGaDg6x2Vg09hzDlYX5qkwyWl2Th2hOnw1Jjw01F9pcjM+WHNuXg87hO4zFeyE9l8XbDMFZ8MhQgoi/hyIItWY+5UKbaZvMUPkfNsG6OPUhugo/tZK7rEH0YCMqSoJZD7vwOsZT+/IE7pfyyhTFp+kjSyg9wllbcKSAWQK9k5F8uyeWY7xbYTEluyDYg5jKsKWOsvYJQWEwzQWcT5az6wOHDNhk2WO7+QRUbtGNCS79mjeFkEP2XIbYVeOQliBJNJj4HExfvQ4g+A9O1zjUwbCe9Uxz4ZAfQnnSqvHODYXvye/86+Mw58z4jc5U4e4xQzKxh+VnxuSE7uVSK4tR6/FadCtlq0FhxldhCSJ4cIrvEqBaW6fJJCFESrrzROyod5s2ZLwDszmmF5lpItbhCpZwoUBXPi4doS2hEKiZdj3d9tCi4MqDxFilNMJcpenBE2AM5zxs5d6Nk+am52fTyEocP/eB6PWFeUOVGFaYb4b77UyOSFh4W1ojpTTWpIQeWzCSMj3mjucatwIMdxA0oQW/A+2L7Kd5nGe+X8Fr6VblmMk5XVwPt+f8EXJCgVhpfKOxErnmPrUFAhHrzhKbA8yD5t1uDxgLYcmKeeJ9RTosD5MNscKA==",
+    "salt": "eKKK+2l0IfEx1oZIIh5ZVQ==",
+    "iv": "X9bLnxQGZtFDUB9f",
+    "ct": "TOrI7F2vA1dd/3Rkc9+78uUSYKiKONXf1bpu6UwbvWjMw+wHjikCKrBqdiPMbEjEuHyeVPJp7fohBG3JHmHyGk+jRylPBK4Bo2HJ2hqLMFuzKgGsZnv7drSusG3SrYWH9qMTyvlbhdY62y7H3GPa1Nsg6ylEUq9oTkiRz60u1o8cKn1Nan2aT63I/7YAboDNE1INsglKl04IbDZjs+bWzDJJgwiYgOKnLavvDSswpnnJlfKi38JH5iUXUMJszAEojqniaFSLxPWTlp019lCxARtsLq6mFuQgnlsJvna1RJ/uQPSLWxgM2luzOZVF1tMyU/eFIpb+sce/EhOx5nxy49uJ1GTYNbWZJ9N6h2YsNBVxE4tsPwqtpVh7ttCFH8eKfID0r2ZN5cKewr5/LfxAQb0FjS8bSUhxKKc0Zf354G35KNIwx31YVYjOze2NwzGGtMs3EWEpPirmvbYrcPDoKfhL8kdlihscAEqzAoQPcMqFBX5xkNesDNthXRHqx3PoeKTeoo1fmraupLq0hK8RXHO+H6lgEuwdhEFgJYuDCW0wYbF2GeFfr9qU/QbZbo/KaaSSFFbb2x2SQV2WlUVSBV/xUU2IwEDT9hiU7KGblYgr10x3rBdZqk14xyl6jSpwhwb+m8P+gBXLisIkX7jWqUUska+NDYnvuNYVe4irON1DFMf90rq+U4ppB7aYMScbsmxNAq6Q/oU8Yp/HnQ1CgwT9c+CUZtLjgF/++5Y8roq+0tYJ+++zY3gsAekKr6IBVjVIW5bqCGODiXVpAC2UXs26C3M9EYexfsfYqcfnIYSmqH3DimDBooexuMft7cSeBJ09sp5KeT/YckULzqL7DbX6/upX3JW2dS7/fuX9LhJh0kKYLi4rLciXtvinWp4gmlvZm4GQEk+rxQ==",
     "connected": true,
     "disconnected": false,
     "two_way_sync": true,
