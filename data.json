@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T04:58:39.616Z",
+  "exported_at": "2026-12-02T04:58:46.789Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8231,9 +8231,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "26f6141aafea1c9f3ede369a3918e9e82bc3cd7f1fe3d118b99ea8e23ede2150",
       "registeredAt": "2026-11-27 19:40:59",
-      "lastLoginAt": "2026-11-27 19:40:59",
-      "lastUpdatedAt": "2026-12-02 11:10:19",
-      "updatedAtMs": 1796177419794,
+      "lastLoginAt": "2026-12-02 13:58:44",
+      "lastUpdatedAt": "2026-12-02 13:58:46",
+      "updatedAtMs": 1796187526069,
       "workspace": {
         "schedule": [
           {
@@ -9151,9 +9151,21 @@
           "Group Meeting / PI Meeting",
           "Electrochemical Testing",
           "Data Analysis / Manuscript Writing"
-        ]
+        ],
+        "ref_collections": [],
+        "ref_groups": [
+          "MoSSe Stoner paper",
+          "Supllementary"
+        ],
+        "mendeley_dismissed": []
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-02 13:58:44",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
         {
           "timestamp": "2026-11-27 19:40:59",
           "category": "Session",
