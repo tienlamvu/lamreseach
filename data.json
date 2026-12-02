@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T14:35:26.228Z",
+  "exported_at": "2026-12-02T14:36:13.096Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -3252,7 +3252,7 @@
       ],
       "status": "To Read",
       "notes": "",
-      "favorite": false,
+      "favorite": true,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796177194906,
