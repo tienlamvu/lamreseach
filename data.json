@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-02T01:52:39.552Z",
+  "exported_at": "2026-12-02T01:52:46.579Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -543,11 +543,11 @@
       "id": 1794966735670,
       "doi": "10.1103/physrevmaterials.9.054003",
       "title": "Emergence of half-metallic ferromagnetism and valley polarization in transition metal substituted WSTe monolayer",
-      "authors": "Shivani Kumawat, Chandan Kumar Vishwakarma, Mohd Zeeshan, Indranil Mal, Sunil Kumar",
+      "authors": "Shivani Kumawat, Chandan Kumar Vishwakarma, Mohd Zeeshan, Indranil Mal, Sunil Kumar, B. K. Mani",
       "journal": "Physical Review Materials",
       "year": 2025,
       "volume": "9",
-      "pages": "",
+      "pages": "054003",
       "abstract": "",
       "citation_count": 2,
       "material_system": "Perovskite / 2D Material",
@@ -560,7 +560,9 @@
       "allowed_users": [],
       "allowed_groups": [],
       "collections": [],
-      "groups": []
+      "groups": [],
+      "last_read_at": 1796176360712,
+      "issue": "5"
     },
     {
       "id": 1794966617977,
