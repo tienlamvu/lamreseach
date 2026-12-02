@@ -4,20 +4,165 @@
 //  Live Side-View Crystal Schematic & Multi-Tab Excel/CSV/TSV Export — v162)
 // ============================================================================
 
-const POST_DATA_PALETTE = [
-  "#333333", // d1: charcoal/black (matches reference)
-  "#e53935", // d2: crimson red
-  "#1e88e5", // d3: royal blue
-  "#26a65b", // d4: emerald green
-  "#9c64e8", // d5: violet purple
-  "#d49b00", // d6: warm gold
-  "#00897b", // d7: teal
-  "#d81b60", // d8: magenta
-  "#5e35b1", // d9: deep indigo
-  "#f4511e", // d10: coral orange
-  "#546e7a", // d11: blue-grey
-  "#7cb342"  // d12: olive green
-];
+// Harmonious Publication-Grade Scientific Color Palettes (v210 — Zero Harsh Black Curves!)
+window.POST_DATA_COLOR_PALETTES = {
+  nature_vivid: {
+    name: "Nature / PRL Vivid",
+    upper: "#dc2626",
+    lower: "#1d4ed8",
+    colors: [
+      "#1d4ed8", // d1: royal blue
+      "#dc2626", // d2: crimson red
+      "#059669", // d3: emerald green
+      "#d97706", // d4: warm amber
+      "#7c3aed", // d5: royal violet
+      "#0891b2", // d6: deep teal cyan
+      "#db2777", // d7: rose magenta
+      "#65a30d", // d8: olive green
+      "#4f46e5", // d9: indigo
+      "#ea580c", // d10: burnt orange
+      "#0284c7", // d11: sky cobalt
+      "#9333ea"  // d12: plum violet
+    ]
+  },
+  okabe_ito: {
+    name: "Okabe–Ito (Colorblind-Safe)",
+    upper: "#d55e00",
+    lower: "#0072b2",
+    colors: [
+      "#0072b2", // ocean blue
+      "#d55e00", // vermilion
+      "#009e73", // bluish green
+      "#cc79a7", // reddish purple
+      "#e69f00", // warm gold-orange
+      "#56b4e9", // sky blue
+      "#882255", // wine
+      "#44aa99", // turquoise
+      "#332288", // deep indigo
+      "#aa4499", // orchid
+      "#117733", // forest green
+      "#999933"  // muted olive
+    ]
+  },
+  editorial_warm: {
+    name: "ACS / Editorial Warm",
+    upper: "#c2410c",
+    lower: "#0369a1",
+    colors: [
+      "#0369a1", // ocean blue
+      "#c2410c", // terracotta
+      "#0f766e", // forest teal
+      "#9333ea", // royal plum
+      "#ca8a04", // ochre gold
+      "#be123c", // berry crimson
+      "#15803d", // botanical green
+      "#4338ca", // deep cobalt
+      "#b45309", // warm amber
+      "#0e7490", // slate cyan
+      "#a21caf", // magenta plum
+      "#4d7c0f"  // moss green
+    ]
+  },
+  cool_scientific: {
+    name: "Modern Cool Scientific",
+    upper: "#e11d48",
+    lower: "#2563eb",
+    colors: [
+      "#2563eb", // cobalt blue
+      "#e11d48", // vivid rose-crimson
+      "#0d9488", // seafoam teal
+      "#f97316", // bright tangerine
+      "#6366f1", // periwinkle indigo
+      "#16a34a", // vivid emerald
+      "#a855f7", // amethyst
+      "#06b6d4", // bright cyan
+      "#ec4899", // pink rose
+      "#eab308", // sunflower gold
+      "#3b82f6", // azure
+      "#10b981"  // mint emerald
+    ]
+  },
+  pastel_journal: {
+    name: "Soft Muted Journal",
+    upper: "#ef4444",
+    lower: "#3b82f6",
+    colors: [
+      "#3b82f6", // soft royal blue
+      "#ef4444", // soft coral red
+      "#10b981", // soft emerald
+      "#f59e0b", // soft amber
+      "#8b5cf6", // soft lavender
+      "#06b6d4", // soft cyan
+      "#ec4899", // soft rose
+      "#84cc16", // soft lime
+      "#6366f1", // soft indigo
+      "#f97316", // soft peach-orange
+      "#14b8a6", // soft teal
+      "#a855f7"  // soft orchid
+    ]
+  }
+};
+
+function getPostDataPaletteKey() {
+  try {
+    const k = localStorage.getItem("post_data_color_palette_v1");
+    if (k && window.POST_DATA_COLOR_PALETTES[k]) return k;
+  } catch (_) {}
+  return "nature_vivid";
+}
+window.getPostDataPaletteKey = getPostDataPaletteKey;
+
+function getPostDataPaletteObj(key = null) {
+  const k = (key && window.POST_DATA_COLOR_PALETTES[key]) ? key : getPostDataPaletteKey();
+  return window.POST_DATA_COLOR_PALETTES[k] || window.POST_DATA_COLOR_PALETTES.nature_vivid;
+}
+window.getPostDataPaletteObj = getPostDataPaletteObj;
+
+function getPostDataColorPalette(key = null) {
+  return getPostDataPaletteObj(key).colors;
+}
+window.getPostDataColorPalette = getPostDataColorPalette;
+
+function setPostDataColorPalette(key) {
+  if (!window.POST_DATA_COLOR_PALETTES[key]) return;
+  try { localStorage.setItem("post_data_color_palette_v1", key); } catch (_) {}
+  syncPostDataPaletteAndMediaUI();
+  if (typeof renderPostDataTab === "function") renderPostDataTab();
+  if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
+}
+window.setPostDataColorPalette = setPostDataColorPalette;
+
+function getPostDataMediaScale() {
+  try {
+    const v = parseFloat(localStorage.getItem("post_data_media_scale_v1"));
+    if (Number.isFinite(v) && v >= 1.0 && v <= 3.0) return v;
+  } catch (_) {}
+  return 2.0; // Default: Crisp Full HD 2.0× (~1920px wide!)
+}
+window.getPostDataMediaScale = getPostDataMediaScale;
+
+function setPostDataMediaScale(val) {
+  const v = Math.max(1.0, Math.min(3.0, parseFloat(val) || 2.0));
+  try { localStorage.setItem("post_data_media_scale_v1", String(v)); } catch (_) {}
+  syncPostDataPaletteAndMediaUI();
+}
+window.setPostDataMediaScale = setPostDataMediaScale;
+
+function syncPostDataPaletteAndMediaUI() {
+  const palKey = getPostDataPaletteKey();
+  const scaleStr = String(getPostDataMediaScale());
+  ["pd-palette-select", "pd-fmt-palette", "sv-palette-select", "sv-fmt-palette"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = palKey;
+  });
+  ["pd-fmt-media-res", "sv-fmt-media-res"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = scaleStr;
+  });
+}
+window.syncPostDataPaletteAndMediaUI = syncPostDataPaletteAndMediaUI;
+
+const POST_DATA_PALETTE = window.POST_DATA_COLOR_PALETTES.nature_vivid.colors;
 
 const POST_DATA_CPK = {
   H:  { fill: "#f8fafc", stroke: "#64748b", r: 0.55 },
@@ -1054,7 +1199,8 @@ function computePostDataAnalysis() {
   const refLayers = unwrapAndClusterCrystalLayers(refItem.crystal, opts.axis, opts.layerTolA, reverseOrder);
   if (!refLayers) return null;
 
-  // Define tracked series descriptors
+  // Define tracked series descriptors using the active harmonious scientific palette!
+  const activePal = getPostDataColorPalette();
   let seriesDefs = [];
   if (opts.measureMode === "interlayer") {
     seriesDefs = refLayers.spacings.map((sp, idx) => ({
@@ -1063,7 +1209,7 @@ function computePostDataAnalysis() {
       sciLabel: `d_{${idx + 1}}`,
       pairName: sp.pairName,
       fullLabel: `d${idx + 1} (${sp.pairName})`,
-      color: POST_DATA_PALETTE[idx % POST_DATA_PALETTE.length],
+      color: activePal[idx % activePal.length],
       refVal: sp.distA,
       kind: "interlayer",
       isCustom: false,
@@ -1093,7 +1239,7 @@ function computePostDataAnalysis() {
         sciLabel: `d_{${a + 1}-${b + 1}}`,
         pairName,
         fullLabel: `d${a + 1}-${b + 1} (${pairName})`,
-        color: POST_DATA_PALETTE[cIdx % POST_DATA_PALETTE.length],
+        color: activePal[cIdx % activePal.length],
         refVal: Math.abs(layA.meanH - layB.meanH),
         kind: "custom_layer",
         isCustom: true,
@@ -1125,7 +1271,7 @@ function computePostDataAnalysis() {
       sciLabel: `r_{${idx + 1}}`,
       pairName: p.label,
       fullLabel: `r${idx + 1} (${p.label})`,
-      color: POST_DATA_PALETTE[idx % POST_DATA_PALETTE.length],
+      color: activePal[idx % activePal.length],
       refVal: p.refDistA,
       kind: "bond",
       isCustom: idx >= autoPairs.length,
@@ -2109,6 +2255,7 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg,
   }
 
   // 6) Draw crisp Right-Side Interlayer Spacing Labels d₁, d₂, ..., dₙ (animated live brackets + Δd when playing!)
+  const activePalSch = getPostDataColorPalette();
   let lastDY = -1e9;
   refLay.spacings.forEach((sp, idx) => {
     const yA = toSY(activeLayerH[idx]);
@@ -2116,7 +2263,7 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg,
     let yMid = 0.5 * (yA + yB);
     if (Math.abs(yMid - lastDY) < 16) yMid = lastDY + (yMid >= lastDY ? 16 : -16);
     lastDY = yMid;
-    const col = POST_DATA_PALETTE[idx % POST_DATA_PALETTE.length];
+    const col = activePalSch[idx % activePalSch.length];
     const isHidden = POST_DATA_STATE.hiddenSeries.has(sp.id);
 
     // Small vertical bracket ticks between layer planes
@@ -2245,6 +2392,7 @@ function initPostDataTab() {
 
   syncPostDataZoomUI();
   if (typeof syncPostPlotFormatUI === "function") syncPostPlotFormatUI();
+  if (typeof syncPostDataPaletteAndMediaUI === "function") syncPostDataPaletteAndMediaUI();
   renderPostDataTab();
 }
 window.initPostDataTab = initPostDataTab;
@@ -3207,90 +3355,166 @@ window.addEventListener("resize", () => {
 });
 
 // ============================================================================
-// SHARED ZERO-DEPENDENCY GIF89a & HD VIDEO (.mp4 / .webm) EXPORTER (v208)
+// SHARED ZERO-DEPENDENCY FULL HD ADAPTIVE GIF89a & VIDEO (.mp4/.webm) EXPORTER (v210)
 // Used by both Tab 1 (Atomic Structure Trajectory) & Tab 3 (Band Structure Sweep)
+// Features:
+//  - Per-animation 256-color Adaptive Palette (preserves crisp anti-aliased serif
+//    typography + exact vibrant scientific curve/sphere RGB shades — zero 216-cube shift!)
+//  - 6-bit (64x64x64) lazy RGB LUT + pure-white/black fast path
+//  - Streaming single-frame LZW encoding (low RAM even at 2.0x Full HD / 3.0x 3K!)
 // ============================================================================
 window.PostDataMediaExporter = (function () {
   "use strict";
 
-  let _cachedPal = null;
-  let _cachedLut = null;
+  function _accumulateHistogram(rgba, cnt, sumR, sumG, sumB) {
+    for (let p = 0, len = rgba.length; p < len; p += 4) {
+      const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+      const k = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      cnt[k]++;
+      sumR[k] += r;
+      sumG[k] += g;
+      sumB[k] += b;
+    }
+  }
 
-  function _ensurePaletteAndLut() {
-    if (_cachedPal && _cachedLut) return { pal: _cachedPal, lut: _cachedLut };
+  function _buildAdaptivePaletteFromHistogram(cnt, sumR, sumG, sumB) {
+    const buckets = [];
+    for (let k = 0; k < 32768; k++) {
+      const c = cnt[k];
+      if (!c) continue;
+      const r = Math.round(sumR[k] / c);
+      const g = Math.round(sumG[k] / c);
+      const b = Math.round(sumB[k] / c);
+      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+      buckets.push({ r, g, b, c, sat });
+    }
+
     const pal = new Uint8Array(256 * 3);
-    let idx = 0;
-    // 216-color 6x6x6 RGB cube
-    const levels = [0, 51, 102, 153, 204, 255];
-    for (let r = 0; r < 6; r++) {
-      for (let g = 0; g < 6; g++) {
-        for (let b = 0; b < 6; b++) {
-          pal[idx * 3] = levels[r];
-          pal[idx * 3 + 1] = levels[g];
-          pal[idx * 3 + 2] = levels[b];
-          idx++;
+    let palLen = 0;
+    const addColor = (r, g, b, minSqDist = 0) => {
+      if (palLen >= 256) return false;
+      if (minSqDist > 0) {
+        for (let i = 0; i < palLen; i++) {
+          const dr = r - pal[i * 3];
+          const dg = g - pal[i * 3 + 1];
+          const db = b - pal[i * 3 + 2];
+          if (dr * dr + dg * dg + db * db < minSqDist) return false;
         }
       }
-    }
-    // 16 fine neutral grays
-    for (let i = 0; i < 16; i++) {
-      const v = Math.round(16 + (i * 224) / 15);
-      pal[idx * 3] = v; pal[idx * 3 + 1] = v; pal[idx * 3 + 2] = v;
-      idx++;
-    }
-    // 24 exact scientific & publication UI accent colors
-    const accents = [
-      [217, 4, 41], [220, 38, 38], [185, 28, 28], [239, 35, 60],
-      [29, 78, 216], [2, 132, 199], [14, 165, 233], [3, 105, 161],
-      [180, 83, 9], [146, 64, 14], [245, 158, 11], [250, 204, 21],
-      [15, 118, 110], [5, 150, 105], [22, 163, 74], [124, 58, 237],
-      [155, 123, 155], [251, 146, 60], [250, 248, 245], [253, 243, 220],
-      [226, 232, 240], [203, 213, 225], [71, 85, 105], [15, 23, 42]
-    ];
-    for (let i = 0; i < accents.length && idx < 256; i++, idx++) {
-      pal[idx * 3] = accents[i][0];
-      pal[idx * 3 + 1] = accents[i][1];
-      pal[idx * 3 + 2] = accents[i][2];
+      pal[palLen * 3] = r;
+      pal[palLen * 3 + 1] = g;
+      pal[palLen * 3 + 2] = b;
+      palLen++;
+      return true;
+    };
+
+    // Pin pure white (slot 0), pure black (slot 1), and 12 crisp serif AA neutral grays
+    addColor(255, 255, 255, 0);
+    addColor(0, 0, 0, 0);
+    const aaGrays = [22, 44, 66, 88, 110, 132, 154, 176, 198, 218, 234, 246];
+    for (let i = 0; i < aaGrays.length; i++) addColor(aaGrays[i], aaGrays[i], aaGrays[i], 0);
+
+    // Phase A: Top most frequent distinct RGB centroids (panels, gridlines, muted tones, major series)
+    const byFreq = [...buckets].sort((a, b) => b.c - a.c);
+    for (let i = 0; i < byFreq.length && palLen < 120; i++) {
+      const bk = byFreq[i];
+      addColor(bk.r, bk.g, bk.b, 64);
     }
 
-    // Build fast 32x32x32 nearest-color RGB LUT (32,768 entries)
-    const lut = new Uint8Array(32 * 32 * 32);
-    for (let r5 = 0; r5 < 32; r5++) {
-      const R = (r5 << 3) | (r5 >> 2);
-      for (let g5 = 0; g5 < 32; g5++) {
-        const G = (g5 << 3) | (g5 >> 2);
-        for (let b5 = 0; b5 < 32; b5++) {
-          const B = (b5 << 3) | (b5 >> 2);
+    // Phase B: Chromatic & vibrant shades weighted by saturation so thin curves & 3D glossy spheres get exact RGBs
+    const byChroma = [...buckets].sort((a, b) => {
+      const sa = Math.sqrt(a.c) * (1 + (a.sat > 0.10 ? 6.5 * a.sat : 0));
+      const sb = Math.sqrt(b.c) * (1 + (b.sat > 0.10 ? 6.5 * b.sat : 0));
+      return sb - sa;
+    });
+    for (let i = 0; i < byChroma.length && palLen < 224; i++) {
+      const bk = byChroma[i];
+      addColor(bk.r, bk.g, bk.b, 72);
+    }
+    for (let i = 0; i < byChroma.length && palLen < 252; i++) {
+      const bk = byChroma[i];
+      addColor(bk.r, bk.g, bk.b, 24);
+    }
+
+    // Phase C: Fill any remaining slots with highest-count remaining colors
+    for (let i = 0; i < byFreq.length && palLen < 256; i++) {
+      const bk = byFreq[i];
+      addColor(bk.r, bk.g, bk.b, 10);
+    }
+    for (let i = 0; i < byFreq.length && palLen < 256; i++) {
+      const bk = byFreq[i];
+      addColor(bk.r, bk.g, bk.b, 1);
+    }
+    while (palLen < 256) {
+      const v = Math.min(255, Math.round((palLen * 255) / 256));
+      addColor(v, v, v, 0);
+    }
+    return pal;
+  }
+
+  function _createLazyQuantizer(pal) {
+    // 6-bit per channel (64x64x64 = 262,144 entries, 512 KB) lazy nearest-color cache
+    const cache = new Int16Array(262144);
+    cache.fill(-1);
+    return function quantize(rgba, nPixels) {
+      const out = new Uint8Array(nPixels);
+      for (let i = 0, p = 0; i < nPixels; i++, p += 4) {
+        const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+        if (r === 255 && g === 255 && b === 255) { out[i] = 0; continue; }
+        if (r === 0 && g === 0 && b === 0) { out[i] = 1; continue; }
+        const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
+        let idx = cache[key];
+        if (idx === -1) {
           let bestI = 0, bestD = 1e9;
-          for (let p = 0; p < 256; p++) {
-            const dr = R - pal[p * 3];
-            const dg = G - pal[p * 3 + 1];
-            const db = B - pal[p * 3 + 2];
+          for (let q = 0; q < 256; q++) {
+            const dr = r - pal[q * 3];
+            const dg = g - pal[q * 3 + 1];
+            const db = b - pal[q * 3 + 2];
             const d = dr * dr * 2 + dg * dg * 4 + db * db;
-            if (d < bestD) { bestD = d; bestI = p; }
+            if (d < bestD) { bestD = d; bestI = q; if (d === 0) break; }
           }
-          lut[(r5 << 10) | (g5 << 5) | b5] = bestI;
+          cache[key] = bestI;
+          idx = bestI;
         }
+        out[i] = idx;
       }
-    }
-    _cachedPal = pal;
-    _cachedLut = lut;
-    return { pal, lut };
+      return out;
+    };
   }
 
-  function _quantizeRgbaToIndices(rgba, nPixels, lut) {
-    const out = new Uint8Array(nPixels);
-    for (let i = 0, p = 0; i < nPixels; i++, p += 4) {
-      out[i] = lut[((rgba[p] >> 3) << 10) | ((rgba[p + 1] >> 3) << 5) | (rgba[p + 2] >> 3)];
+  function _buildAdaptivePalette(framesRgba) {
+    const cnt = new Uint32Array(32768);
+    const sumR = new Float64Array(32768);
+    const sumG = new Float64Array(32768);
+    const sumB = new Float64Array(32768);
+    const n = framesRgba.length;
+    const sampleStep = Math.max(1, Math.floor(n / 5));
+    for (let i = 0; i < n; i += sampleStep) {
+      _accumulateHistogram(framesRgba[i], cnt, sumR, sumG, sumB);
     }
-    return out;
+    if (n > 1 && (n - 1) % sampleStep !== 0) {
+      _accumulateHistogram(framesRgba[n - 1], cnt, sumR, sumG, sumB);
+    }
+    return _buildAdaptivePaletteFromHistogram(cnt, sumR, sumG, sumB);
   }
 
-  // Exact spec-compliant GIF89a variable-width LZW encoder (minCodeSize = 8)
+  // Exact spec-compliant GIF89a variable-width LZW encoder (minCodeSize = 8) with growable Uint8Array output
   function _lzwEncodeFrame(indices) {
     const clearCode = 256;
     const eoiCode = 257;
-    const out = [];
+    let outBuf = new Uint8Array(65536);
+    let outLen = 0;
+    const ensureCap = (extra) => {
+      if (outLen + extra <= outBuf.length) return;
+      let nextCap = outBuf.length * 2;
+      while (nextCap < outLen + extra) nextCap *= 2;
+      const grown = new Uint8Array(nextCap);
+      grown.set(outBuf.subarray(0, outLen));
+      outBuf = grown;
+    };
+
     const sub = new Uint8Array(256);
     let subLen = 0;
     let bitBuf = 0;
@@ -3298,8 +3522,10 @@ window.PostDataMediaExporter = (function () {
 
     const flushSub = () => {
       if (subLen > 0) {
-        out.push(subLen);
-        for (let i = 0; i < subLen; i++) out.push(sub[i]);
+        ensureCap(subLen + 1);
+        outBuf[outLen++] = subLen;
+        outBuf.set(sub.subarray(0, subLen), outLen);
+        outLen += subLen;
         subLen = 0;
       }
     };
@@ -3360,50 +3586,48 @@ window.PostDataMediaExporter = (function () {
       sub[subLen++] = bitBuf & 0xFF;
     }
     flushSub();
-    out.push(0x00); // Block terminator
-    return new Uint8Array(out);
+    ensureCap(1);
+    outBuf[outLen++] = 0x00; // Block terminator
+    return outBuf.slice(0, outLen);
+  }
+
+  function _buildGifHeaderChunks(width, height, pal) {
+    return [
+      // 1) GIF89a Header + Logical Screen Descriptor
+      new Uint8Array([
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
+        width & 0xFF, (width >> 8) & 0xFF,
+        height & 0xFF, (height >> 8) & 0xFF,
+        0xF7, 0x00, 0x00
+      ]),
+      // 2) Adaptive Global Color Table (256 * 3 bytes)
+      pal,
+      // 3) Netscape 2.0 Infinite Loop Application Extension
+      new Uint8Array([
+        0x21, 0xFF, 0x0B,
+        0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+        0x03, 0x01, 0x00, 0x00, 0x00
+      ])
+    ];
   }
 
   function encodeGif89a(width, height, framesRgba, frameDelaysCs) {
-    const { pal, lut } = _ensurePaletteAndLut();
-    const chunks = [];
-    const pushArr = (a) => chunks.push(a instanceof Uint8Array ? a : new Uint8Array(a));
-
-    // 1) GIF89a Header + Logical Screen Descriptor
-    pushArr([
-      0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
-      width & 0xFF, (width >> 8) & 0xFF,
-      height & 0xFF, (height >> 8) & 0xFF,
-      0xF7, 0x00, 0x00
-    ]);
-    // 2) Global Color Table (256 * 3 bytes)
-    pushArr(pal);
-    // 3) Netscape 2.0 Infinite Loop Application Extension
-    pushArr([
-      0x21, 0xFF, 0x0B,
-      0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
-      0x03, 0x01, 0x00, 0x00, 0x00
-    ]);
-
+    const pal = _buildAdaptivePalette(framesRgba);
+    const quantize = _createLazyQuantizer(pal);
+    const chunks = _buildGifHeaderChunks(width, height, pal);
     const nPixels = width * height;
     for (let f = 0; f < framesRgba.length; f++) {
       const delay = Math.max(2, Math.round(Array.isArray(frameDelaysCs) ? frameDelaysCs[f] : (frameDelaysCs || 10)));
-      // Graphic Control Extension
-      pushArr([0x21, 0xF9, 0x04, 0x04, delay & 0xFF, (delay >> 8) & 0xFF, 0x00, 0x00]);
-      // Image Descriptor
-      pushArr([
+      chunks.push(new Uint8Array([0x21, 0xF9, 0x04, 0x04, delay & 0xFF, (delay >> 8) & 0xFF, 0x00, 0x00]));
+      chunks.push(new Uint8Array([
         0x2C, 0x00, 0x00, 0x00, 0x00,
         width & 0xFF, (width >> 8) & 0xFF,
         height & 0xFF, (height >> 8) & 0xFF,
-        0x00
-      ]);
-      // Minimum LZW Code Size = 8
-      pushArr([0x08]);
-      const idxFrame = _quantizeRgbaToIndices(framesRgba[f], nPixels, lut);
-      pushArr(_lzwEncodeFrame(idxFrame));
+        0x00, 0x08
+      ]));
+      chunks.push(_lzwEncodeFrame(quantize(framesRgba[f], nPixels)));
     }
-    // Trailer
-    pushArr([0x3B]);
+    chunks.push(new Uint8Array([0x3B]));
     return new Blob(chunks, { type: "image/gif" });
   }
 
@@ -3417,32 +3641,64 @@ window.PostDataMediaExporter = (function () {
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
   }
 
-  async function exportFramesAsGif({ width, height, totalFrames, renderFrame, delayCs = 10, endHoldCs = 45, filename = "animation.gif", onProgress = null }) {
+  async function exportFramesAsGif({ width, height, scale = 2.0, totalFrames, renderFrame, delayCs = 10, endHoldCs = 45, filename = "animation.gif", onProgress = null }) {
+    const effScale = Math.max(1.0, Math.min(3.0, Number(scale) || 2.0));
+    const outW = Math.round(width * effScale);
+    const outH = Math.round(height * effScale);
     const off = document.createElement("canvas");
-    off.width = width;
-    off.height = height;
+    off.width = outW;
+    off.height = outH;
     off.dataset.baseW = String(width);
     off.dataset.baseH = String(height);
     const ctx = off.getContext("2d", { willReadFrequently: true });
-    const framesRgba = [];
-    const delays = [];
-    for (let i = 0; i < totalFrames; i++) {
-      renderFrame(off, i, totalFrames);
-      const imgData = ctx.getImageData(0, 0, width, height);
-      framesRgba.push(new Uint8Array(imgData.data));
-      delays.push((i === 0 || i === totalFrames - 1) ? Math.max(delayCs, endHoldCs) : delayCs);
-      if (onProgress) onProgress(Math.round(((i + 1) / totalFrames) * 75));
-      if (i % 3 === 2) await new Promise(r => setTimeout(r, 0));
+
+    // Pass 1: Sample up to 5 representative keyframes to build an exact 256-color Adaptive Palette
+    const cnt = new Uint32Array(32768);
+    const sumR = new Float64Array(32768);
+    const sumG = new Float64Array(32768);
+    const sumB = new Float64Array(32768);
+    const sampleSet = new Set([0, Math.max(0, totalFrames - 1)]);
+    const nSamples = Math.min(5, totalFrames);
+    for (let s = 0; s < nSamples; s++) {
+      sampleSet.add(Math.round((s / Math.max(1, nSamples - 1)) * (totalFrames - 1)));
     }
-    if (onProgress) onProgress(85);
-    await new Promise(r => setTimeout(r, 0));
-    const blob = encodeGif89a(width, height, framesRgba, delays);
+    const sampleIndices = [...sampleSet].sort((a, b) => a - b);
+    for (let s = 0; s < sampleIndices.length; s++) {
+      renderFrame(off, sampleIndices[s], totalFrames, effScale);
+      const img = ctx.getImageData(0, 0, outW, outH);
+      _accumulateHistogram(img.data, cnt, sumR, sumG, sumB);
+      if (onProgress) onProgress(Math.round(((s + 1) / sampleIndices.length) * 12));
+      await new Promise(r => setTimeout(r, 0));
+    }
+    const pal = _buildAdaptivePaletteFromHistogram(cnt, sumR, sumG, sumB);
+    const quantize = _createLazyQuantizer(pal);
+
+    // Pass 2: Stream-render, quantize & LZW-encode every Full HD frame (only 1 RGBA frame in RAM!)
+    const chunks = _buildGifHeaderChunks(outW, outH, pal);
+    const nPixels = outW * outH;
+    for (let i = 0; i < totalFrames; i++) {
+      renderFrame(off, i, totalFrames, effScale);
+      const imgData = ctx.getImageData(0, 0, outW, outH);
+      const delay = Math.max(2, Math.round((i === 0 || i === totalFrames - 1) ? Math.max(delayCs, endHoldCs) : delayCs));
+      chunks.push(new Uint8Array([0x21, 0xF9, 0x04, 0x04, delay & 0xFF, (delay >> 8) & 0xFF, 0x00, 0x00]));
+      chunks.push(new Uint8Array([
+        0x2C, 0x00, 0x00, 0x00, 0x00,
+        outW & 0xFF, (outW >> 8) & 0xFF,
+        outH & 0xFF, (outH >> 8) & 0xFF,
+        0x00, 0x08
+      ]));
+      chunks.push(_lzwEncodeFrame(quantize(imgData.data, nPixels)));
+      if (onProgress) onProgress(14 + Math.round(((i + 1) / totalFrames) * 84));
+      await new Promise(r => setTimeout(r, 0));
+    }
+    chunks.push(new Uint8Array([0x3B]));
+    const blob = new Blob(chunks, { type: "image/gif" });
     if (onProgress) onProgress(100);
     _downloadBlob(blob, filename);
     return blob;
   }
 
-  async function recordCanvasVideo({ width, height, scale = 1.5, totalFrames, renderFrame, fps = 24, filenameBase = "animation", onProgress = null }) {
+  async function recordCanvasVideo({ width, height, scale = 2.0, totalFrames, renderFrame, fps = 24, filenameBase = "animation", onProgress = null }) {
     if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
       throw new Error("MediaRecorder video recording is not supported in this browser — use GIF export instead.");
     }
@@ -3455,14 +3711,16 @@ window.PostDataMediaExporter = (function () {
     ];
     const picked = candidates.find(c => MediaRecorder.isTypeSupported(c.mime)) || { mime: "", ext: "webm" };
 
+    const effScale = Math.max(1.0, Math.min(3.0, Number(scale) || 2.0));
     const off = document.createElement("canvas");
-    off.width = Math.round(width * scale);
-    off.height = Math.round(height * scale);
+    off.width = Math.round(width * effScale);
+    off.height = Math.round(height * effScale);
     off.dataset.baseW = String(width);
     off.dataset.baseH = String(height);
 
     const stream = off.captureStream(fps);
-    const recOpts = picked.mime ? { mimeType: picked.mime, videoBitsPerSecond: 6000000 } : { videoBitsPerSecond: 6000000 };
+    const bps = effScale >= 2.4 ? 18000000 : (effScale >= 1.9 ? 12000000 : 8000000);
+    const recOpts = picked.mime ? { mimeType: picked.mime, videoBitsPerSecond: bps } : { videoBitsPerSecond: bps };
     const recorder = new MediaRecorder(stream, recOpts);
     const chunks = [];
     recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
@@ -3481,7 +3739,7 @@ window.PostDataMediaExporter = (function () {
     recorder.start(250);
     const frameMs = Math.max(16, Math.round(1000 / fps));
     for (let s = 0; s < sequence.length; s++) {
-      renderFrame(off, sequence[s], totalFrames);
+      renderFrame(off, sequence[s], totalFrames, effScale);
       if (onProgress) onProgress(Math.round(((s + 1) / sequence.length) * 95));
       await new Promise(r => setTimeout(r, frameMs));
     }
@@ -3494,7 +3752,7 @@ window.PostDataMediaExporter = (function () {
     return { blob, filename: finalName, ext: picked.ext };
   }
 
-  return { encodeGif89a, exportFramesAsGif, recordCanvasVideo };
+  return { encodeGif89a, exportFramesAsGif, recordCanvasVideo, _buildAdaptivePalette };
 })();
 
 // ============================================================================
@@ -3568,6 +3826,7 @@ function setPostDataActiveFrame(idx) {
   const n = Math.max(0, Math.min(res.rows.length - 1, parseInt(idx, 10) || 0));
   POST_DATA_STATE.activeFrameIdx = n;
   POST_DATA_STATE.animFloatIdx = null;
+  POST_DATA_STATE.animClockIdx = POST_DATA_STATE.isPlaying ? n : null;
   syncPostDataPlayerUI(res);
   _pdHighlightActiveTableRow();
   drawPostDataCanvas(res);
@@ -3597,6 +3856,7 @@ window.onPostDataAnimOptionChange = onPostDataAnimOptionChange;
 function stopPostDataPlayback() {
   POST_DATA_STATE.isPlaying = false;
   POST_DATA_STATE.animFloatIdx = null;
+  POST_DATA_STATE.animClockIdx = null;
   if (POST_DATA_STATE.animRafId) {
     cancelAnimationFrame(POST_DATA_STATE.animRafId);
     POST_DATA_STATE.animRafId = 0;
@@ -3622,9 +3882,11 @@ function togglePostDataPlay() {
   }
   POST_DATA_STATE.isPlaying = true;
   if (POST_DATA_STATE.activeFrameIdx < 0) POST_DATA_STATE.activeFrameIdx = 0;
+  POST_DATA_STATE.animClockIdx = POST_DATA_STATE.activeFrameIdx;
   POST_DATA_STATE.animFloatIdx = POST_DATA_STATE.activeFrameIdx;
   POST_DATA_STATE.animLastTs = performance.now();
   syncPostDataPlayerUI(res);
+  drawPostDataCanvas(res);
 
   const tick = (now) => {
     if (!POST_DATA_STATE.isPlaying) return;
@@ -3635,12 +3897,22 @@ function togglePostDataPlay() {
     const maxI = curRes.rows.length - 1;
     // Base rate: 1.8 structure-intervals per second * speed
     const rate = 1.8 * (POST_DATA_STATE.animSpeed || 1.0);
-    let nextF = (POST_DATA_STATE.animFloatIdx ?? POST_DATA_STATE.activeFrameIdx) + dtSec * rate;
-    if (nextF > maxI + 0.35) nextF = 0;
-    const clampedF = Math.min(maxI, nextF);
-    POST_DATA_STATE.animFloatIdx = POST_DATA_STATE.animSmooth ? clampedF : Math.floor(clampedF);
+    let clk = (POST_DATA_STATE.animClockIdx ?? POST_DATA_STATE.activeFrameIdx) + dtSec * rate;
+    const isSmooth = POST_DATA_STATE.animSmooth !== false;
+    if (isSmooth) {
+      if (clk > maxI + 0.35) clk = 0;
+      POST_DATA_STATE.animClockIdx = clk;
+      POST_DATA_STATE.animFloatIdx = Math.min(maxI, clk);
+    } else {
+      // Discrete frame stepping: advance continuously on clock and snap strictly to exact data frames 0..maxI
+      const totalN = maxI + 1;
+      if (clk >= totalN) clk = clk % totalN;
+      POST_DATA_STATE.animClockIdx = clk;
+      POST_DATA_STATE.animFloatIdx = Math.max(0, Math.min(maxI, Math.floor(clk)));
+    }
     const nearest = Math.round(POST_DATA_STATE.animFloatIdx);
-    if (nearest !== POST_DATA_STATE.activeFrameIdx) {
+    const frameChanged = nearest !== POST_DATA_STATE.activeFrameIdx;
+    if (frameChanged) {
       POST_DATA_STATE.activeFrameIdx = nearest;
       const sel = document.getElementById("pd-frame-select");
       if (sel) sel.value = String(nearest);
@@ -3655,7 +3927,9 @@ function togglePostDataPlay() {
       }
       _pdHighlightActiveTableRow();
     }
-    drawPostDataCanvas(curRes);
+    if (isSmooth || frameChanged) {
+      drawPostDataCanvas(curRes);
+    }
     POST_DATA_STATE.animRafId = requestAnimationFrame(tick);
   };
   POST_DATA_STATE.animRafId = requestAnimationFrame(tick);
@@ -3674,8 +3948,8 @@ async function exportPostDataGIF() {
   const statusEl = document.getElementById("pd-anim-status");
   try {
     const mainCv = document.getElementById("post-data-main-canvas");
-    const baseW = Number(mainCv?.dataset.baseW) || 960;
-    const baseH = Number(mainCv?.dataset.baseH) || 500;
+    const baseW = Math.max(980, Number(mainCv?.dataset.baseW) || 980);
+    const baseH = Math.max(500, Number(mainCv?.dataset.baseH) || 500);
     const nRows = res.rows.length;
     const subSteps = POST_DATA_STATE.animSmooth ? Math.max(1, Math.min(6, Math.round(36 / Math.max(1, nRows - 1)))) : 1;
     const totalFrames = (nRows - 1) * subSteps + 1;
@@ -3683,22 +3957,27 @@ async function exportPostDataGIF() {
     const delayCs = Math.max(4, Math.round((POST_DATA_STATE.animSmooth ? 9 : 36) / spd));
     const seed = String(res.refItem?.crystal?.formula || "Structure").replace(/[^A-Za-z0-9_-]/g, "_");
 
+    const scale = typeof getPostDataMediaScale === "function" ? getPostDataMediaScale() : 2.0;
+    const outW = Math.round(baseW * scale);
+    const outH = Math.round(baseH * scale);
+
     await window.PostDataMediaExporter.exportFramesAsGif({
       width: baseW,
       height: baseH,
+      scale,
       totalFrames,
       delayCs,
       endHoldCs: Math.max(40, delayCs * 4),
-      filename: `${seed}_Atomic_Motion.gif`,
-      renderFrame: (offCv, f) => {
+      filename: `${seed}_Atomic_Motion_${outW}px.gif`,
+      renderFrame: (offCv, f, _tot, sc) => {
         const floatIdx = (f / Math.max(1, totalFrames - 1)) * (nRows - 1);
-        drawPostDataCanvas(res, offCv, 1.0, floatIdx);
+        drawPostDataCanvas(res, offCv, sc || scale, floatIdx);
       },
       onProgress: (pct) => {
         if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎞️ GIF ${pct}%`; }
       }
     });
-    if (typeof showToast === "function") showToast(`🎞️ Exported animated GIF (${totalFrames} frames) of ${seed} structure motion!`, "success");
+    if (typeof showToast === "function") showToast(`🎞️ Exported Ultra-Sharp HD GIF (${outW}×${outH}px, ${totalFrames} frames) of ${seed}!`, "success");
   } catch (err) {
     console.error("[PostData GIF Export]", err);
     if (typeof showToast === "function") showToast(`GIF export error: ${err.message}`, "error");
@@ -3721,8 +4000,8 @@ async function exportPostDataVideo() {
   const statusEl = document.getElementById("pd-anim-status");
   try {
     const mainCv = document.getElementById("post-data-main-canvas");
-    const baseW = Number(mainCv?.dataset.baseW) || 960;
-    const baseH = Number(mainCv?.dataset.baseH) || 500;
+    const baseW = Math.max(980, Number(mainCv?.dataset.baseW) || 980);
+    const baseH = Math.max(500, Number(mainCv?.dataset.baseH) || 500);
     const nRows = res.rows.length;
     const fps = 24;
     const spd = POST_DATA_STATE.animSpeed || 1.0;
@@ -3730,23 +4009,25 @@ async function exportPostDataVideo() {
     const totalFrames = Math.max(24, Math.round(durSec * fps));
     const seed = String(res.refItem?.crystal?.formula || "Structure").replace(/[^A-Za-z0-9_-]/g, "_");
 
+    const scale = typeof getPostDataMediaScale === "function" ? getPostDataMediaScale() : 2.0;
     const out = await window.PostDataMediaExporter.recordCanvasVideo({
       width: baseW,
       height: baseH,
-      scale: 1.5,
+      scale,
       totalFrames,
       fps,
-      filenameBase: `${seed}_Atomic_Motion`,
-      renderFrame: (offCv, f) => {
-        const rawF = (f / Math.max(1, totalFrames - 1)) * (nRows - 1);
-        const useF = POST_DATA_STATE.animSmooth ? rawF : Math.floor(rawF);
-        drawPostDataCanvas(res, offCv, 1.5, useF);
+      filenameBase: `${seed}_Atomic_Motion_${Math.round(baseW * scale)}px`,
+      renderFrame: (offCv, f, _tot, sc) => {
+        const useF = POST_DATA_STATE.animSmooth
+          ? (f / Math.max(1, totalFrames - 1)) * (nRows - 1)
+          : Math.min(nRows - 1, Math.floor((f / Math.max(1, totalFrames)) * nRows));
+        drawPostDataCanvas(res, offCv, sc || scale, useF);
       },
       onProgress: (pct) => {
         if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎬 Video ${pct}%`; }
       }
     });
-    if (typeof showToast === "function") showToast(`🎬 Exported HD Video (${out.filename}) of ${seed} structure motion!`, "success");
+    if (typeof showToast === "function") showToast(`🎬 Exported Full HD Video (${out.filename}) of ${seed} structure motion!`, "success");
   } catch (err) {
     console.error("[PostData Video Export]", err);
     if (typeof showToast === "function") showToast(`Video export error: ${err.message}`, "error");

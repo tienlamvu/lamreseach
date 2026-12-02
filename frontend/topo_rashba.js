@@ -863,6 +863,7 @@ function syncPostPlotFormatUI() {
     setV("dpi", st.exportScale || 4);
     setV("bold-axes", !!st.boldAxes);
   });
+  if (typeof syncPostDataPaletteAndMediaUI === "function") syncPostDataPaletteAndMediaUI();
 }
 window.syncPostPlotFormatUI = syncPostPlotFormatUI;
 

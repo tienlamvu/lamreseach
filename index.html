@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=209_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=209_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=210_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=210_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5135,6 +5135,17 @@
                     <option value="scatter">Scatter Only</option>
                   </select>
                 </div>
+                <div class="pd-side-field"
+                  title="Choose a harmonious, publication-grade color palette with zero harsh black curves">
+                  <label class="castep-field-lbl" for="pd-palette-select">Color Palette</label>
+                  <select id="pd-palette-select" class="castep-input" onchange="setPostDataColorPalette(this.value)">
+                    <option value="nature_vivid" selected>Nature / PRL Vivid</option>
+                    <option value="okabe_ito">Okabe–Ito (Colorblind-Safe)</option>
+                    <option value="editorial_warm">ACS / Editorial Warm</option>
+                    <option value="cool_scientific">Modern Cool Scientific</option>
+                    <option value="pastel_journal">Soft Muted Journal</option>
+                  </select>
+                </div>
                 <div class="pd-side-field">
                   <label class="castep-field-lbl" for="pd-xlabel-input">X-Axis Label</label>
                   <input type="text" id="pd-xlabel-input" class="castep-input" value="Electric Field E (V/Å)"
@@ -5251,6 +5262,27 @@
                           <option value="4" selected>400 DPI</option>
                           <option value="5">500 DPI</option>
                           <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field" title="Harmonious scientific curve palette synced across Tabs 1 &amp; 3">
+                        <label class="castep-field-lbl" for="pd-fmt-palette">Curve Palette</label>
+                        <select id="pd-fmt-palette" class="castep-input" onchange="setPostDataColorPalette(this.value)">
+                          <option value="nature_vivid" selected>Nature Vivid</option>
+                          <option value="okabe_ito">Okabe–Ito</option>
+                          <option value="editorial_warm">ACS Warm</option>
+                          <option value="cool_scientific">Cool Sci</option>
+                          <option value="pastel_journal">Soft Muted</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field" title="Pixel resolution multiplier for ultra-sharp Adaptive GIF &amp; HD Video exports">
+                        <label class="castep-field-lbl" for="pd-fmt-media-res">GIF / Video</label>
+                        <select id="pd-fmt-media-res" class="castep-input" onchange="setPostDataMediaScale(this.value)">
+                          <option value="1.5">1.5× HD</option>
+                          <option value="2" selected>2.0× Full HD</option>
+                          <option value="2.5">2.5× Ultra HD</option>
+                          <option value="3">3.0× 3K Print</option>
                         </select>
                       </div>
                     </div>
@@ -6000,6 +6032,17 @@
                     <option value="scatter">Scatter Only</option>
                   </select>
                 </div>
+                <div class="pd-side-field"
+                  title="Choose a harmonious, publication-grade color palette synced across Post-Data tabs">
+                  <label class="castep-field-lbl" for="sv-palette-select">Color Palette</label>
+                  <select id="sv-palette-select" class="castep-input" onchange="setPostDataColorPalette(this.value)">
+                    <option value="nature_vivid" selected>Nature / PRL Vivid</option>
+                    <option value="okabe_ito">Okabe–Ito (Colorblind-Safe)</option>
+                    <option value="editorial_warm">ACS / Editorial Warm</option>
+                    <option value="cool_scientific">Modern Cool Scientific</option>
+                    <option value="pastel_journal">Soft Muted Journal</option>
+                  </select>
+                </div>
                 <div class="pd-side-grid-2">
                   <div class="pd-side-field" title="Line stroke style for fitted or connected curves">
                     <label class="castep-field-lbl" for="sv-line-style">Line Style</label>
@@ -6141,6 +6184,27 @@
                           <option value="4" selected>400 DPI</option>
                           <option value="5">500 DPI</option>
                           <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field" title="Harmonious scientific curve palette synced across Tabs 1 &amp; 3">
+                        <label class="castep-field-lbl" for="sv-fmt-palette">Curve Palette</label>
+                        <select id="sv-fmt-palette" class="castep-input" onchange="setPostDataColorPalette(this.value)">
+                          <option value="nature_vivid" selected>Nature Vivid</option>
+                          <option value="okabe_ito">Okabe–Ito</option>
+                          <option value="editorial_warm">ACS Warm</option>
+                          <option value="cool_scientific">Cool Sci</option>
+                          <option value="pastel_journal">Soft Muted</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field" title="Pixel resolution multiplier for ultra-sharp Adaptive GIF &amp; HD Video exports">
+                        <label class="castep-field-lbl" for="sv-fmt-media-res">GIF / Video</label>
+                        <select id="sv-fmt-media-res" class="castep-input" onchange="setPostDataMediaScale(this.value)">
+                          <option value="1.5">1.5× HD</option>
+                          <option value="2" selected>2.0× Full HD</option>
+                          <option value="2.5">2.5× Ultra HD</option>
+                          <option value="3">3.0× 3K Print</option>
                         </select>
                       </div>
                     </div>
@@ -10066,12 +10130,12 @@
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
   <script src="matsci_tools.js?v=206_v116_vesta_viewer"
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=209_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=209_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=208_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=208_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=209_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=209_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=210_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=210_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=210_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=210_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=210_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=210_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"
