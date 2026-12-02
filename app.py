@@ -660,6 +660,10 @@ def dump_all_to_data_json():
 
         existing_users = {}
         existing_groups = {}
+        existing_ref_cols = []
+        existing_ref_grps = []
+        existing_mend_dis = []
+        existing_mend_vault = None
         target_path = Path(__file__).parent / "data.json"
         if target_path.exists():
             try:
@@ -667,6 +671,10 @@ def dump_all_to_data_json():
                     prior = json.load(rf)
                     existing_users = prior.get("users_registry") or {}
                     existing_groups = prior.get("user_groups") or {}
+                    existing_ref_cols = prior.get("ref_collections") or []
+                    existing_ref_grps = prior.get("ref_groups") or []
+                    existing_mend_dis = prior.get("mendeley_dismissed") or []
+                    existing_mend_vault = prior.get("mendeley_cloud_vault")
             except Exception:
                 pass
 
@@ -686,6 +694,10 @@ def dump_all_to_data_json():
             "exported_at": datetime.now().isoformat(),
             "profile": profile,
             "papers": papers,
+            "ref_collections": existing_ref_cols,
+            "ref_groups": existing_ref_grps,
+            "mendeley_dismissed": existing_mend_dis,
+            "mendeley_cloud_vault": existing_mend_vault,
             "structures": structures,
             "schedule": schedule,
             "users_registry": sanitized_users,

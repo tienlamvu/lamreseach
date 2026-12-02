@@ -115,9 +115,40 @@
     } catch (e) {}
   }
 
+  function _isMendeleyVaultAllowedForSession() {
+    if (typeof STATE === "undefined" || !STATE || !STATE.auth) return false;
+    if (!STATE.auth.isLoggedIn && !STATE.auth.isAdmin) return false;
+    // Admin inspecting another user's workspace (Preview Mode) MUST NOT access or overwrite that user's Mendeley OAuth vault!
+    if (STATE.auth.isAdmin && STATE.adminPreviewUserEmail) return false;
+    return true;
+  }
+
+  function _hasLiveMendeleyCreds(creds) {
+    if (!creds || typeof creds !== "object") return false;
+    const hasTok = Boolean(creds.access_token && String(creds.access_token).trim().length > 24);
+    const hasRef = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
+    return hasTok || hasRef;
+  }
+
+  function _emptyMendeleyCreds() {
+    return {
+      client_id: "",
+      client_secret: "",
+      access_token: "",
+      refresh_token: "",
+      last_sync: "",
+      two_way_sync: true,
+      folder_id_map: {},
+      redirect_uri: "",
+      token_obtained_at: 0,
+      updated_at_ms: 0
+    };
+  }
+
   function _getUserMendeleyCreds(accountKeyOverride = null) {
+    if (accountKeyOverride === null && !_isMendeleyVaultAllowedForSession()) return _emptyMendeleyCreds();
     const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
-    if (!key) return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "", two_way_sync: true, folder_id_map: {} };
+    if (!key) return _emptyMendeleyCreds();
     if (key === "admin") _migrateLegacyMendeleyIntoAccount(key);
     try {
       const raw = localStorage.getItem(`${LS_MEND_ACCT_PREFIX}::${key}`);
@@ -132,29 +163,354 @@
           two_way_sync: parsed.two_way_sync !== false,
           folder_id_map: (parsed.folder_id_map && typeof parsed.folder_id_map === "object" && !Array.isArray(parsed.folder_id_map))
             ? { ...parsed.folder_id_map }
-            : {}
+            : {},
+          redirect_uri: String(parsed.redirect_uri || ""),
+          token_obtained_at: Number(parsed.token_obtained_at) || 0,
+          updated_at_ms: Number(parsed.updated_at_ms) || 0
         };
       }
     } catch (e) {}
-    return { client_id: "", client_secret: "", access_token: "", refresh_token: "", last_sync: "", two_way_sync: true, folder_id_map: {} };
+    return _emptyMendeleyCreds();
   }
 
-  function _saveUserMendeleyCreds(patch, accountKeyOverride = null) {
+  // --------------------------------------------------------------------------
+  // Cross-Device Encrypted Mendeley Cloud Vault (AES-256-GCM + PBKDF2-SHA256)
+  // Allows signing in on ANY other computer with the same account to inherit
+  // the live Mendeley connection & Two-Way Sync — ZERO plaintext secrets in cloud!
+  // --------------------------------------------------------------------------
+  let _mendCloudPushTimer = null;
+  let _mendHydrateInFlight = null;
+  let _lastAutoSyncedVaultKey = "";
+
+  function _u8ToB64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function _b64ToU8(b64) {
+    const bin = atob(String(b64 || "").replace(/\s+/g, ""));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function _getMendeleyVaultPassphrase(accountKey) {
+    const seed = (typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "") || "matsci-hub-cloud-seed-v211";
+    return `MatSciHub::MendeleyCloudVault::v2::${String(accountKey || "").toLowerCase()}::${seed}`;
+  }
+
+  async function _deriveMendeleyAesKey(accountKey, saltBytes, usage) {
+    const enc = new TextEncoder();
+    const baseKey = await window.crypto.subtle.importKey(
+      "raw",
+      enc.encode(_getMendeleyVaultPassphrase(accountKey)),
+      { name: "PBKDF2" },
+      false,
+      ["deriveKey"]
+    );
+    return window.crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      [usage]
+    );
+  }
+
+  async function _encryptMendeleyVault(accountKey, credsObj) {
+    if (!accountKey || !credsObj || !window.crypto || !window.crypto.subtle) return null;
+    const payload = {
+      client_id: String(credsObj.client_id || ""),
+      client_secret: String(credsObj.client_secret || ""),
+      access_token: String(credsObj.access_token || ""),
+      refresh_token: String(credsObj.refresh_token || ""),
+      last_sync: String(credsObj.last_sync || ""),
+      two_way_sync: credsObj.two_way_sync !== false,
+      folder_id_map: (credsObj.folder_id_map && typeof credsObj.folder_id_map === "object") ? credsObj.folder_id_map : {},
+      redirect_uri: String(credsObj.redirect_uri || ""),
+      token_obtained_at: Number(credsObj.token_obtained_at) || 0,
+      updated_at_ms: Number(credsObj.updated_at_ms) || Date.now()
+    };
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await _deriveMendeleyAesKey(accountKey, salt, "encrypt");
+    const plainBytes = new TextEncoder().encode(JSON.stringify(payload));
+    const ctBuf = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plainBytes);
+    return {
+      v: 2,
+      alg: "AES-256-GCM",
+      salt: _u8ToB64(salt),
+      iv: _u8ToB64(iv),
+      ct: _u8ToB64(new Uint8Array(ctBuf)),
+      connected: _hasLiveMendeleyCreds(payload),
+      disconnected: false,
+      two_way_sync: payload.two_way_sync,
+      last_sync: payload.last_sync,
+      updated_at_ms: payload.updated_at_ms
+    };
+  }
+
+  async function _decryptMendeleyVault(accountKey, vaultObj) {
+    if (!accountKey || !vaultObj || typeof vaultObj !== "object") return null;
+    if (vaultObj.disconnected || !vaultObj.ct || !vaultObj.iv || !vaultObj.salt) return null;
+    if (!window.crypto || !window.crypto.subtle) return null;
+    try {
+      const salt = _b64ToU8(vaultObj.salt);
+      const iv = _b64ToU8(vaultObj.iv);
+      const ct = _b64ToU8(vaultObj.ct);
+      const key = await _deriveMendeleyAesKey(accountKey, salt, "decrypt");
+      const plainBuf = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+      const parsed = JSON.parse(new TextDecoder("utf-8").decode(new Uint8Array(plainBuf)));
+      if (!parsed || typeof parsed !== "object") return null;
+      return {
+        client_id: String(parsed.client_id || ""),
+        client_secret: String(parsed.client_secret || ""),
+        access_token: String(parsed.access_token || ""),
+        refresh_token: String(parsed.refresh_token || ""),
+        last_sync: String(parsed.last_sync || vaultObj.last_sync || ""),
+        two_way_sync: parsed.two_way_sync !== false,
+        folder_id_map: (parsed.folder_id_map && typeof parsed.folder_id_map === "object" && !Array.isArray(parsed.folder_id_map))
+          ? { ...parsed.folder_id_map }
+          : {},
+        redirect_uri: String(parsed.redirect_uri || ""),
+        token_obtained_at: Number(parsed.token_obtained_at) || 0,
+        updated_at_ms: Number(parsed.updated_at_ms || vaultObj.updated_at_ms) || Date.now()
+      };
+    } catch (e) {
+      console.warn("Mendeley cloud vault decrypt notice:", e?.message || e);
+      return null;
+    }
+  }
+
+  function _getCloudVaultForAccount(accountKey) {
+    if (!accountKey || typeof STATE === "undefined" || !STATE) return null;
+    if (accountKey === "admin") {
+      return (STATE.masterData && STATE.masterData.mendeley_cloud_vault && typeof STATE.masterData.mendeley_cloud_vault === "object")
+        ? STATE.masterData.mendeley_cloud_vault
+        : null;
+    }
+    if (accountKey.startsWith("user::")) {
+      const email = accountKey.slice(6);
+      const u = STATE.usersRegistry && STATE.usersRegistry[email];
+      const ws = u && u.workspace;
+      return (ws && ws.mendeley_cloud_vault && typeof ws.mendeley_cloud_vault === "object")
+        ? ws.mendeley_cloud_vault
+        : null;
+    }
+    return null;
+  }
+
+  function _setCloudVaultForAccount(accountKey, vaultObj) {
+    if (!accountKey || typeof STATE === "undefined" || !STATE) return false;
+    if (accountKey === "admin") {
+      if (!STATE.masterData) STATE.masterData = {};
+      STATE.masterData.mendeley_cloud_vault = vaultObj;
+      return true;
+    }
+    if (accountKey.startsWith("user::")) {
+      const email = accountKey.slice(6);
+      const u = STATE.usersRegistry && STATE.usersRegistry[email];
+      if (!u) return false;
+      u.workspace = u.workspace || { schedule: [], papers: [], structures: [], expReportRows: [], litReportRows: [] };
+      u.workspace.mendeley_cloud_vault = vaultObj;
+      u.updatedAtMs = Date.now();
+      if (typeof getGmt9NowStr === "function") u.lastUpdatedAt = getGmt9NowStr();
+      if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
+      return true;
+    }
+    return false;
+  }
+
+  function _scheduleMendeleyVaultCloudPush(accountKey, credsObj, opts = {}) {
+    if (!accountKey || !_isMendeleyVaultAllowedForSession()) return;
+    if (accountKey !== _getCurrentAccountKey()) return;
+    const isDisconnect = Boolean(opts.disconnected);
+    if (!isDisconnect && !_hasLiveMendeleyCreds(credsObj)) return;
+
+    const doPush = async () => {
+      try {
+        let vaultObj;
+        if (isDisconnect) {
+          vaultObj = {
+            v: 2,
+            alg: "AES-256-GCM",
+            connected: false,
+            disconnected: true,
+            two_way_sync: false,
+            last_sync: "",
+            updated_at_ms: Number(opts.updatedAtMs) || Date.now()
+          };
+        } else {
+          vaultObj = await _encryptMendeleyVault(accountKey, credsObj);
+          if (!vaultObj) return;
+        }
+        if (!_setCloudVaultForAccount(accountKey, vaultObj)) return;
+        if (typeof saveStaticDb === "function") {
+          saveStaticDb({ skipCloudPush: true });
+        }
+        rmUpdateMendeleyStatusBadge();
+        if (typeof syncDatabaseToCloudInstant === "function") {
+          await syncDatabaseToCloudInstant(opts.reason || "Mendeley Cross-Device Sync", true);
+        }
+      } catch (err) {
+        console.warn("Mendeley cloud vault push notice:", err);
+      }
+    };
+
+    if (_mendCloudPushTimer) {
+      clearTimeout(_mendCloudPushTimer);
+      _mendCloudPushTimer = null;
+    }
+    if (opts.immediate) {
+      doPush();
+    } else {
+      _mendCloudPushTimer = setTimeout(() => {
+        _mendCloudPushTimer = null;
+        doPush();
+      }, 350);
+    }
+  }
+
+  async function rmHydrateMendeleyFromCloudVault(opts = {}) {
+    if (!_isMendeleyVaultAllowedForSession()) {
+      rmUpdateMendeleyStatusBadge();
+      return { status: "blocked" };
+    }
+    const key = _getCurrentAccountKey();
+    if (!key) {
+      rmUpdateMendeleyStatusBadge();
+      return { status: "logged_out" };
+    }
+    if (_mendHydrateInFlight) return _mendHydrateInFlight;
+
+    const run = (async () => {
+      const localCreds = _getUserMendeleyCreds(key);
+      const localHasLive = _hasLiveMendeleyCreds(localCreds);
+      const localTs = Number(localCreds.updated_at_ms) || (localHasLive ? 1 : 0);
+      const cloudVault = _getCloudVaultForAccount(key);
+      const cloudTs = Number(cloudVault && cloudVault.updated_at_ms) || 0;
+
+      // Case 1: Remote explicit Disconnect Tombstone newer than local credentials
+      if (cloudVault && cloudVault.disconnected && cloudTs > localTs) {
+        _clearUserMendeleyCreds(key, { skipCloud: true });
+        rmUpdateMendeleyStatusBadge();
+        const modal = document.getElementById("rm-mendeley-modal");
+        if (modal && modal.classList.contains("open")) {
+          ["rm-mend-client-id", "rm-mend-client-secret", "rm-mend-token"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = "";
+          });
+        }
+        return { status: "disconnected_from_cloud" };
+      }
+
+      // Case 2: Cloud vault has live encrypted credentials newer than local (e.g., Machine #2 login or Machine #1 token refresh!)
+      if (cloudVault && !cloudVault.disconnected && cloudVault.ct && (!localHasLive || cloudTs > localTs)) {
+        const decrypted = await _decryptMendeleyVault(key, cloudVault);
+        if (decrypted && _hasLiveMendeleyCreds(decrypted)) {
+          const wasDisconnectedLocally = !localHasLive;
+          _saveUserMendeleyCreds(decrypted, key, { skipCloud: true, updatedAtMs: decrypted.updated_at_ms || cloudTs });
+          rmUpdateMendeleyStatusBadge();
+
+          // Live-update modal fields if Mendeley modal is already open
+          const modal = document.getElementById("rm-mendeley-modal");
+          if (modal && modal.classList.contains("open")) {
+            const cidEl = document.getElementById("rm-mend-client-id");
+            if (cidEl) cidEl.value = decrypted.client_id || "";
+            const secEl = document.getElementById("rm-mend-client-secret");
+            if (secEl) secEl.value = decrypted.client_secret || "";
+            const tokEl = document.getElementById("rm-mend-token");
+            if (tokEl) tokEl.value = decrypted.access_token || "";
+            const twCb = document.getElementById("rm-mend-twoway-cb");
+            if (twCb) twCb.checked = decrypted.two_way_sync !== false;
+          }
+
+          if (wasDisconnectedLocally) {
+            const sessionTag = `${key}::${cloudTs}`;
+            if (_lastAutoSyncedVaultKey !== sessionTag) {
+              _lastAutoSyncedVaultKey = sessionTag;
+              const modeTxt = decrypted.two_way_sync !== false ? "Two-Way Sync" : "One-Way Sync";
+              if (typeof showToast === "function" && !opts.silentToast) {
+                showToast(`☁️ Restored your Mendeley ${modeTxt} connection from cloud!`, "success");
+              }
+              if (opts.allowAutoSync !== false && typeof window.rmSyncFromMendeleyApi === "function") {
+                setTimeout(() => {
+                  if (_getCurrentAccountKey() === key && _isMendeleyVaultAllowedForSession()) {
+                    window.rmSyncFromMendeleyApi({ includeDismissed: false, quiet: true });
+                  }
+                }, 400);
+              }
+            }
+          }
+          return { status: "hydrated_from_cloud", wasDisconnectedLocally };
+        }
+      }
+
+      // Case 3: Local device (Machine #1) already connected before v211 (or has newer local creds) -> auto-upload encrypted vault to cloud!
+      if (localHasLive && (!cloudVault || localTs > cloudTs)) {
+        const stampedTs = localCreds.updated_at_ms || Date.now();
+        if (!localCreds.updated_at_ms) {
+          _saveUserMendeleyCreds({ updated_at_ms: stampedTs }, key, { skipCloud: true, updatedAtMs: stampedTs });
+        }
+        _scheduleMendeleyVaultCloudPush(key, { ...localCreds, updated_at_ms: stampedTs }, {
+          immediate: Boolean(opts.immediateUpload),
+          reason: "Sync Existing Mendeley Connection to Cloud"
+        });
+        return { status: "uploaded_local_to_cloud" };
+      }
+
+      rmUpdateMendeleyStatusBadge();
+      return { status: "in_sync" };
+    })();
+
+    _mendHydrateInFlight = run;
+    try {
+      return await run;
+    } finally {
+      _mendHydrateInFlight = null;
+    }
+  }
+  window.rmHydrateMendeleyFromCloudVault = rmHydrateMendeleyFromCloudVault;
+  window._rmEncryptMendeleyVault = _encryptMendeleyVault;
+  window._rmDecryptMendeleyVault = _decryptMendeleyVault;
+
+  function _saveUserMendeleyCreds(patch, accountKeyOverride = null, opts = {}) {
+    if (accountKeyOverride === null && !_isMendeleyVaultAllowedForSession()) return null;
     const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
     if (!key) return null;
-    const next = { ..._getUserMendeleyCreds(key), ...(patch || {}) };
+    const prev = _getUserMendeleyCreds(key);
+    const ts = Number(opts.updatedAtMs) || Date.now();
+    const next = { ...prev, ...(patch || {}), updated_at_ms: ts };
+    if (patch && patch.access_token && patch.access_token !== prev.access_token && !patch.token_obtained_at) {
+      next.token_obtained_at = Date.now();
+    }
     try {
       localStorage.setItem(`${LS_MEND_ACCT_PREFIX}::${key}`, JSON.stringify(next));
     } catch (e) {}
+    if (!opts.skipCloud && _hasLiveMendeleyCreds(next)) {
+      _scheduleMendeleyVaultCloudPush(key, next, {
+        immediate: Boolean(opts.immediate),
+        reason: opts.reason || "Mendeley Cross-Device Sync"
+      });
+    }
     return next;
   }
 
-  function _clearUserMendeleyCreds(accountKeyOverride = null) {
+  function _clearUserMendeleyCreds(accountKeyOverride = null, opts = {}) {
     const key = accountKeyOverride !== null ? accountKeyOverride : _getCurrentAccountKey();
     if (!key) return;
     try {
       localStorage.removeItem(`${LS_MEND_ACCT_PREFIX}::${key}`);
     } catch (e) {}
+    if (!opts.skipCloud) {
+      _scheduleMendeleyVaultCloudPush(key, null, {
+        disconnected: true,
+        immediate: true,
+        updatedAtMs: Date.now(),
+        reason: "Mendeley Disconnect"
+      });
+    }
   }
 
   function _loadAccountReadMap() {
@@ -213,9 +569,13 @@
     const curKey = _getCurrentAccountKey();
     if (curKey === _lastRmAccountKey) {
       rmUpdateMendeleyStatusBadge();
+      if (curKey && _isMendeleyVaultAllowedForSession()) {
+        rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+      }
       return;
     }
     _lastRmAccountKey = curKey;
+    _lastAutoSyncedVaultKey = "";
     _rmFoldersOwnerKey = "";
     rmCloseInspector();
     if (typeof STATE !== "undefined" && STATE.selectedPaperIds) STATE.selectedPaperIds.clear();
@@ -250,7 +610,10 @@
         STATE.refGroups = authFolders.grps;
       }
       _rmFoldersOwnerKey = curKey;
-      _getUserMendeleyCreds(curKey);
+      if (_isMendeleyVaultAllowedForSession()) {
+        _getUserMendeleyCreds(curKey);
+        rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+      }
     }
     rmUpdateMendeleyStatusBadge();
   }
@@ -3581,18 +3944,26 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const lbl = document.getElementById("rm-mendeley-btn-lbl");
     const quickBtn = document.getElementById("rm-quick-mendeley-sync-btn");
     const modalSyncBtn = document.getElementById("rm-mend-sync-btn");
+    const cloudBadge = document.getElementById("rm-mend-cloud-sync-badge");
 
-    if (!_isLoggedInAny()) {
+    if (!_isMendeleyVaultAllowedForSession()) {
       if (dot) dot.classList.remove("connected");
       if (lbl) lbl.textContent = "Mendeley Connect";
       if (quickBtn) quickBtn.style.display = "none";
+      if (cloudBadge) {
+        cloudBadge.style.background = "#f8fafc";
+        cloudBadge.style.borderColor = "#cbd5e1";
+        cloudBadge.style.color = "#475569";
+        cloudBadge.innerHTML = "🔒 Sign in to your own account to enable cross-device encrypted Mendeley sync.";
+      }
       return;
     }
 
     const creds = _getUserMendeleyCreds();
-    const hasRealToken = Boolean(creds.access_token && creds.access_token.length > 24);
-    const hasRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
-    const isConnected = hasRealToken || hasRefresh;
+    const key = _getCurrentAccountKey();
+    const cloudVault = _getCloudVaultForAccount(key);
+    const isConnected = _hasLiveMendeleyCreds(creds);
+    const hasCloudVault = Boolean(cloudVault && cloudVault.connected && !cloudVault.disconnected && cloudVault.ct);
     const isTwoWay = isConnected && creds.two_way_sync !== false;
     if (dot) dot.classList.toggle("connected", isConnected || Boolean(creds.last_sync));
     if (lbl) lbl.textContent = isTwoWay ? "Mendeley 2-Way" : isConnected ? "Mendeley Connected" : creds.last_sync ? "Mendeley Synced" : "Mendeley Connect";
@@ -3602,25 +3973,47 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         quickBtn.textContent = isTwoWay ? "⇄ Sync Mendeley" : "🔄 Sync Mendeley";
       }
       quickBtn.title = isTwoWay
-        ? "Two-Way Sync with your connected Mendeley account (pushes website changes & pulls Mendeley changes)"
+        ? "Two-Way Sync with your connected Mendeley account (auto-synced across all computers you sign into!)"
         : "One-Way Sync from your connected Mendeley account (Read-Only)";
     }
     if (modalSyncBtn && !modalSyncBtn.disabled) {
       modalSyncBtn.textContent = creds.two_way_sync !== false ? "⇄ Sync Now (Two-Way)" : "🔄 Sync (One-Way)";
     }
+    if (cloudBadge) {
+      if (isConnected) {
+        cloudBadge.style.background = "#f0fdf4";
+        cloudBadge.style.borderColor = "#86efac";
+        cloudBadge.style.color = "#166534";
+        const autoRefreshNote = (creds.refresh_token && creds.client_id && creds.client_secret)
+          ? " · Auto-refresh enabled"
+          : " · Add App ID & Secret for auto-refresh";
+        cloudBadge.innerHTML = hasCloudVault
+          ? `☁️ <strong>Cross-Device Sync Active (AES-256-GCM Encrypted):</strong> Sign into this same account on any other computer to automatically continue ${isTwoWay ? "Two-Way" : "One-Way"} Mendeley sync!${autoRefreshNote}`
+          : `☁️ <strong>Cross-Device Sync Ready:</strong> Encrypting & syncing your Mendeley link to your account cloud so other computers stay connected automatically.${autoRefreshNote}`;
+      } else {
+        cloudBadge.style.background = "#f8fafc";
+        cloudBadge.style.borderColor = "#cbd5e1";
+        cloudBadge.style.color = "#475569";
+        cloudBadge.innerHTML = "☁️ <strong>Cross-Device Sync:</strong> Connect Mendeley once here — your encrypted connection will automatically follow your account on every computer you sign into.";
+      }
+    }
   }
 
   window.rmToggleMendeleyTwoWay = function (enabled) {
     if (!requireAdminAuth()) return;
+    if (!_isMendeleyVaultAllowedForSession()) {
+      showToast("Exit Admin User Preview to modify your own Mendeley sync settings.", "warn");
+      return;
+    }
     const on = Boolean(enabled);
-    _saveUserMendeleyCreds({ two_way_sync: on });
+    _saveUserMendeleyCreds({ two_way_sync: on }, null, { immediate: true, reason: "Mendeley Two-Way Mode Toggle" });
     const cb = document.getElementById("rm-mend-twoway-cb");
     if (cb) cb.checked = on;
     rmUpdateMendeleyStatusBadge();
     showToast(
       on
-        ? "⇄ Live Two-Way Sync ON — Add, Edit, Star, Collections, Trash & Delete on this website will automatically sync to Mendeley!"
-        : "🛡️ One-Way Read-Only Mode — website edits & deletes will NOT modify Mendeley.",
+        ? "⇄ Live Two-Way Sync ON (synced across all devices) — Add, Edit, Star, Collections, Trash & Delete sync automatically to Mendeley!"
+        : "🛡️ One-Way Read-Only Mode (synced across all devices) — website edits & deletes will NOT modify Mendeley.",
       "info"
     );
   };
@@ -3674,13 +4067,17 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
   window.rmOpenMendeleyModal = function (tab = "export_sync") {
     if (!requireAdminAuth()) return;
+    if (!_isMendeleyVaultAllowedForSession()) {
+      showToast("Mendeley connection is private to each user's own login — exit Admin Preview Mode to manage your Mendeley link.", "info");
+      return;
+    }
     const m = document.getElementById("rm-mendeley-modal");
     if (!m) return;
     rmSwitchMendeleyTab(tab);
     const creds = _getUserMendeleyCreds();
     const acctPill = document.getElementById("rm-mend-account-pill");
     if (acctPill) {
-      acctPill.innerHTML = `👤 Account: <strong>${_esc(_getCurrentAccountLabel())}</strong> · saved across Sign Out / Sign In`;
+      acctPill.innerHTML = `👤 Account: <strong>${_esc(_getCurrentAccountLabel())}</strong> · encrypted &amp; auto-synced across all computers you sign into`;
     }
     const uriEl = document.getElementById("rm-mend-redirect-uri");
     if (uriEl) uriEl.textContent = _getMendeleyRedirectUri();
@@ -3698,16 +4095,19 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     }
     const st = document.getElementById("rm-mend-sync-status");
     if (st) {
-      const hasTok = Boolean(creds.access_token && creds.access_token.length > 24);
+      const hasLive = _hasLiveMendeleyCreds(creds);
       const modeLabel = creds.two_way_sync !== false ? "Two-Way Sync is ON" : "One-Way Read-Only";
       st.textContent = creds.last_sync
-        ? `Last synced: ${new Date(creds.last_sync).toLocaleString()} (${modeLabel}) — website Add/Edit/Delete syncs automatically; click Sync Now anytime to pull Mendeley app changes.`
-        : hasTok
+        ? `Last synced: ${new Date(creds.last_sync).toLocaleString()} (${modeLabel}) — website Add/Edit/Delete syncs automatically on every computer; click Sync Now anytime to pull Mendeley app changes.`
+        : hasLive
           ? `✅ Mendeley connected for your account (${modeLabel}) — click 'Sync Now' to synchronize.`
           : "Enter your numeric Mendeley App ID & App Secret from dev.mendeley.com, then click Sign In with Mendeley Account.";
     }
+    rmUpdateMendeleyStatusBadge();
     rmValidateMendeleyInputs();
     m.classList.add("open");
+    // Ensure latest cloud vault state is hydrated when opening modal
+    rmHydrateMendeleyFromCloudVault({ allowAutoSync: false, silentToast: true });
   };
 
   window.rmSwitchMendeleyTab = function (tab) {
@@ -3733,13 +4133,13 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       return;
     }
     const acctKey = _getCurrentAccountKey();
-    _saveUserMendeleyCreds({ client_id: cid, client_secret: sec }, acctKey);
+    const redirectUri = _getMendeleyRedirectUri();
+    _saveUserMendeleyCreds({ client_id: cid, client_secret: sec, redirect_uri: redirectUri }, acctKey, { skipCloud: true });
     try {
       sessionStorage.setItem(SS_MEND_PENDING, "1");
       sessionStorage.setItem(SS_MEND_PENDING_ACCT, acctKey);
     } catch (e) {}
 
-    const redirectUri = _getMendeleyRedirectUri();
     const responseType = sec ? "code" : "token";
     const url = `https://api.mendeley.com/oauth/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=${responseType}&scope=all&state=mendeley_rm`;
     window.location.href = url;
@@ -3747,7 +4147,9 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
 
   window.rmDisconnectMendeley = function () {
     if (!requireAdminAuth()) return;
-    _clearUserMendeleyCreds();
+    if (!_isMendeleyVaultAllowedForSession()) return;
+    _clearUserMendeleyCreds(null, { skipCloud: false });
+    _lastAutoSyncedVaultKey = "";
     try {
       sessionStorage.removeItem(SS_MEND_PENDING);
       sessionStorage.removeItem(SS_MEND_PENDING_ACCT);
@@ -3757,10 +4159,12 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       if (el) el.value = "";
     });
     const st = document.getElementById("rm-mend-sync-status");
-    if (st) st.textContent = "Disconnected Mendeley from this account.";
+    if (st) st.textContent = "Disconnected Mendeley from this account (synced across all devices).";
     rmUpdateMendeleyStatusBadge();
-    showToast("🔌 Disconnected Mendeley from your account.", "info");
+    showToast("🔌 Disconnected Mendeley from your account across all devices.", "info");
   };
+
+  let _mendeleyRefreshInFlight = null;
 
   async function _mendeleyTokenRequest(formParams, cid, sec, accountKeyOverride = null) {
     const body = new URLSearchParams(formParams);
@@ -3780,29 +4184,45 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
       const detail = data.error_description || data.message || data.error || `HTTP ${res.status}`;
       throw new Error(`Mendeley OAuth token error: ${detail}`);
     }
-    const patch = { access_token: data.access_token };
+    const patch = {
+      client_id: cid,
+      client_secret: sec,
+      access_token: data.access_token,
+      token_obtained_at: Date.now()
+    };
     if (data.refresh_token) patch.refresh_token = data.refresh_token;
-    _saveUserMendeleyCreds(patch, accountKeyOverride);
+    if (formParams.redirect_uri) patch.redirect_uri = formParams.redirect_uri;
+    _saveUserMendeleyCreds(patch, accountKeyOverride, { immediate: true, reason: "Mendeley OAuth Token Sync" });
     return data.access_token;
   }
 
   async function _tryRefreshMendeleyAccessToken() {
+    if (_mendeleyRefreshInFlight) return _mendeleyRefreshInFlight;
     const creds = _getUserMendeleyCreds();
     const refTok = creds.refresh_token || "";
     const cid = (document.getElementById("rm-mend-client-id")?.value || creds.client_id || "").trim();
     const sec = (document.getElementById("rm-mend-client-secret")?.value || creds.client_secret || "").trim();
     if (!refTok || !cid || !sec) return null;
+    const redirectUri = creds.redirect_uri || _getMendeleyRedirectUri();
+    const run = (async () => {
+      try {
+        const newTok = await _mendeleyTokenRequest({
+          grant_type: "refresh_token",
+          refresh_token: refTok,
+          redirect_uri: redirectUri
+        }, cid, sec);
+        const tokEl = document.getElementById("rm-mend-token");
+        if (tokEl) tokEl.value = newTok;
+        return newTok;
+      } catch (e) {
+        return null;
+      }
+    })();
+    _mendeleyRefreshInFlight = run;
     try {
-      const newTok = await _mendeleyTokenRequest({
-        grant_type: "refresh_token",
-        refresh_token: refTok,
-        redirect_uri: _getMendeleyRedirectUri()
-      }, cid, sec);
-      const tokEl = document.getElementById("rm-mend-token");
-      if (tokEl) tokEl.value = newTok;
-      return newTok;
-    } catch (e) {
-      return null;
+      return await run;
+    } finally {
+      _mendeleyRefreshInFlight = null;
     }
   }
 
@@ -3812,12 +4232,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   const _mendeleyPendingCreate = new Map();
 
   function _isMendeleyTwoWayActive() {
-    if (!_isLoggedInAny()) return false;
+    if (!_isMendeleyVaultAllowedForSession()) return false;
     const creds = _getUserMendeleyCreds();
     if (creds.two_way_sync === false) return false;
-    const hasTok = Boolean(creds.access_token && creds.access_token.length > 24);
-    const hasRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
-    return hasTok || hasRefresh;
+    return _hasLiveMendeleyCreds(creds);
   }
   window._isMendeleyTwoWayActive = _isMendeleyTwoWayActive;
 
@@ -3855,8 +4273,11 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     if (!_isMendeleyTwoWayActive()) return { ok: false, skipped: true, status: 0, data: null, error: "two_way_disabled" };
     const creds = _getUserMendeleyCreds();
     let tok = (creds.access_token || "").trim();
-    if (!tok && creds.refresh_token && creds.client_id && creds.client_secret) {
-      tok = (await _tryRefreshMendeleyAccessToken()) || "";
+    const tokenAgeMs = creds.token_obtained_at ? (Date.now() - creds.token_obtained_at) : 0;
+    const canRefresh = Boolean(creds.refresh_token && creds.client_id && creds.client_secret);
+    if ((!tok || tokenAgeMs > 50 * 60 * 1000) && canRefresh) {
+      const fresh = await _tryRefreshMendeleyAccessToken();
+      if (fresh) tok = fresh;
     }
     if (!tok) return { ok: false, skipped: true, status: 0, data: null, error: "no_token" };
 
@@ -4285,7 +4706,16 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
   }
 
   window.rmSyncFromMendeleyApi = async function (opts = {}) {
-    if (!requireAdminAuth()) return;
+    const quiet = Boolean(opts && opts.quiet);
+    if (quiet) {
+      if (!_isMendeleyVaultAllowedForSession()) return;
+    } else {
+      if (!requireAdminAuth()) return;
+      if (!_isMendeleyVaultAllowedForSession()) {
+        showToast("Exit Admin Preview Mode to sync your own Mendeley account.", "info");
+        return;
+      }
+    }
     const includeDismissed = Boolean(opts && opts.includeDismissed);
     const creds = _getUserMendeleyCreds();
     let tok = (document.getElementById("rm-mend-token")?.value || creds.access_token || "").trim();
@@ -4294,26 +4724,39 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     const btn = document.getElementById("rm-mend-sync-btn");
     const quickBtn = document.getElementById("rm-quick-mendeley-sync-btn");
 
-    // If access_token is empty but refresh_token exists for this account, refresh silently first!
-    if (!tok && creds.refresh_token && creds.client_id && creds.client_secret) {
+    // Proactively refresh if access_token is missing or older than 50 minutes and refresh_token exists!
+    const tokenAgeMs = creds.token_obtained_at ? (Date.now() - creds.token_obtained_at) : 0;
+    if ((!tok || tokenAgeMs > 50 * 60 * 1000) && creds.refresh_token && creds.client_id && creds.client_secret) {
       const refreshedInit = await _tryRefreshMendeleyAccessToken();
       if (refreshedInit) tok = refreshedInit;
     }
 
     if (!tok) {
-      rmOpenMendeleyModal("oauth");
-      showToast("Click 'Sign In with Mendeley Account' first to get an Access Token.", "warn");
+      if (!quiet) {
+        rmOpenMendeleyModal("oauth");
+        showToast("Click 'Sign In with Mendeley Account' first to get an Access Token.", "warn");
+      }
       return;
     }
     if ((savedSec && tok === savedSec) || (tok.length <= 24 && !tok.includes("."))) {
-      if (st) {
-        st.innerHTML = `<span style="color:#b91c1c; font-weight:600;">⚠️ That looks like an <strong>App Secret</strong> (${tok.length} chars), NOT an OAuth Access Token! Enter your numeric App ID + App Secret above and click <strong>🔐 Sign In with Mendeley Account</strong> so Mendeley issues a real Access Token automatically.</span>`;
+      if (!quiet) {
+        if (st) {
+          st.innerHTML = `<span style="color:#b91c1c; font-weight:600;">⚠️ That looks like an <strong>App Secret</strong> (${tok.length} chars), NOT an OAuth Access Token! Enter your numeric App ID + App Secret above and click <strong>🔐 Sign In with Mendeley Account</strong> so Mendeley issues a real Access Token automatically.</span>`;
+        }
+        showToast("Do not paste App Secret into Access Token — click 'Sign In with Mendeley Account' first!", "error");
       }
-      showToast("Do not paste App Secret into Access Token — click 'Sign In with Mendeley Account' first!", "error");
       return;
     }
 
-    _saveUserMendeleyCreds({ access_token: tok });
+    // Persist any manual token or App ID/Secret entered in modal into local + encrypted cloud vault!
+    const inputCid = (document.getElementById("rm-mend-client-id")?.value || "").trim();
+    const inputSec = (document.getElementById("rm-mend-client-secret")?.value || "").trim();
+    const savePatch = { access_token: tok };
+    if (inputCid && /^\d+$/.test(inputCid)) savePatch.client_id = inputCid;
+    if (inputSec) savePatch.client_secret = inputSec;
+    if (!quiet || tok !== creds.access_token) {
+      _saveUserMendeleyCreds(savePatch, null, { immediate: false, reason: "Mendeley Credentials Sync" });
+    }
     const isTwoWayMode = _isMendeleyTwoWayActive();
     if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing Mendeley..."; }
     if (quickBtn) { quickBtn.disabled = true; quickBtn.textContent = "⏳ Syncing..."; }
@@ -4521,11 +4964,15 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
           rmUpdateMendeleyStatusBadge();
           const summary = `✅ Two-Way Sync complete: ↑${pushedCount} local reference(s) uploaded to your Mendeley Cloud!`;
           if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
-          showToast(summary, "success");
-          if (!opts.fromQuickBtn) closeModal("rm-mendeley-modal");
+          if (!quiet || pushedCount > 0) showToast(summary, "success");
+          if (!opts.fromQuickBtn && !quiet) closeModal("rm-mendeley-modal");
           return;
         }
 
+        if (quiet) {
+          console.log("[Mendeley Quiet Sync] Cloud API returned 0 documents; skipping modal prompt.");
+          return;
+        }
         const trashedCount = (STATE.papers || []).filter(p => p.in_trash).length;
         const restoreTrashHtml = trashedCount > 0
           ? `<div style="margin-top:6px; padding:6px 8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; color:#1e3a8a;">💡 Note: You currently have <strong>${trashedCount} paper(s) in Website Trash</strong>. <button type="button" class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:11px; margin-left:6px;" onclick="rmRestoreAllTrash(); closeModal('rm-mendeley-modal');">♻️ Restore All ${trashedCount} from Trash</button></div>`
@@ -4566,12 +5013,13 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         }
       }
 
-      _saveUserMendeleyCreds({ last_sync: new Date().toISOString() });
+      _saveUserMendeleyCreds({ last_sync: new Date().toISOString() }, null, { immediate: false, reason: "Mendeley Sync State" });
       rmUpdateMendeleyStatusBadge();
       const summary = `✅ Mendeley ${twoWayActive ? "Two-Way " : ""}Sync complete (${result.records.length + pushedCount} in cloud, ${d.folderCount} Collections, ${d.groupCount} Groups): +${stats.added} pulled, ↻${stats.updated} updated${pushedCount ? `, ↑${pushedCount} pushed to Mendeley` : ""}${stats.restored ? `, ♻️${stats.restored} restored` : ""}${stats.removed ? `, −${stats.removed} removed (deleted in Mendeley)` : ""}${stats.dismissedSkipped ? `, ⊘${stats.dismissedSkipped} kept deleted on website` : ""}.`;
       if (st) st.innerHTML = `<span style="color:#15803d; font-weight:700;">${summary}</span>`;
-      showToast(summary, "success");
-      if (!opts.fromQuickBtn) closeModal("rm-mendeley-modal");
+      const anyDelta = (stats.added + stats.restored + stats.removed + pushedCount) > 0;
+      if (!quiet || anyDelta) showToast(summary, "success");
+      if (!opts.fromQuickBtn && !quiet) closeModal("rm-mendeley-modal");
     } catch (err) {
       if (st) {
         const extraHint = err.status === 401
@@ -4579,8 +5027,12 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
           : "Verify your Mendeley App ID, Secret, and Redirection URL, or use the <strong>1-Click Mendeley Library Sync (.bib/.ris)</strong> tab.";
         st.innerHTML = `<span style="color:#b91c1c;">⚠️ Mendeley API error (${_esc(err.message)}). ${extraHint}</span>`;
       }
-      if (opts.fromQuickBtn) rmOpenMendeleyModal("oauth");
-      showToast(`Mendeley sync failed (${err.message})`, "error");
+      if (!quiet) {
+        if (opts.fromQuickBtn) rmOpenMendeleyModal("oauth");
+        showToast(`Mendeley sync failed (${err.message})`, "error");
+      } else {
+        console.warn("[Mendeley Quiet Cross-Device Sync]", err?.message || err);
+      }
     } finally {
       const tw = _isMendeleyTwoWayActive();
       if (btn) { btn.disabled = false; btn.textContent = tw ? "⇄ Sync Now (Two-Way)" : "🔄 Sync (One-Way)"; }
@@ -4675,10 +5127,10 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
         return;
       }
       const acctKey = _getCurrentAccountKey() || pendingAcctKey;
-      _saveUserMendeleyCreds({ access_token: token }, acctKey);
+      _saveUserMendeleyCreds({ access_token: token, redirect_uri: _getMendeleyRedirectUri() }, acctKey, { immediate: true, reason: "Mendeley OAuth Connect" });
       rmUpdateMendeleyStatusBadge();
       rmOpenMendeleyModal("oauth");
-      showToast("✅ Signed in with Mendeley! Pulling your library...", "success");
+      showToast("✅ Signed in with Mendeley! Syncing across devices & pulling your library...", "success");
       await rmSyncFromMendeleyApi({ includeDismissed: false });
     }
   }
@@ -4740,6 +5192,9 @@ ${items.map(f => `<p>${f.html}</p>`).join("\n")}
     _installRmHooks();
     _checkMendeleyOAuthHashOnLoad();
     rmUpdateMendeleyStatusBadge();
+    if (_isMendeleyVaultAllowedForSession()) {
+      rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
+    }
     if (typeof STATE !== "undefined" && Array.isArray(STATE.papers)) {
       rmRenderPapersList();
     }

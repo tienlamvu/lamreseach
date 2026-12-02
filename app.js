@@ -2234,15 +2234,32 @@ window.STATE = STATE;
 window.loadAllData = loadAllData;
 
 
+function pickNewerMendeleyVault(vA, vB) {
+  const aOk = Boolean(vA && typeof vA === "object" && (vA.ct || vA.disconnected));
+  const bOk = Boolean(vB && typeof vB === "object" && (vB.ct || vB.disconnected));
+  if (aOk && !bOk) return vA;
+  if (bOk && !aOk) return vB;
+  if (!aOk && !bOk) return null;
+  const ta = Number(vA.updated_at_ms) || 0;
+  const tb = Number(vB.updated_at_ms) || 0;
+  return tb >= ta ? vB : vA;
+}
+window.pickNewerMendeleyVault = pickNewerMendeleyVault;
+
 function mergeTwoUserRecords(existingU, incomingU) {
   if (!existingU) return incomingU;
   if (!incomingU) return existingU;
   const t1 = existingU.updatedAtMs || (existingU.lastUpdatedAt ? new Date(existingU.lastUpdatedAt.replace(" ", "T")).getTime() : 0) || 0;
   const t2 = incomingU.updatedAtMs || (incomingU.lastUpdatedAt ? new Date(incomingU.lastUpdatedAt.replace(" ", "T")).getTime() : 0) || 0;
-  if (t2 >= t1) {
-    return { ...existingU, ...incomingU };
+  const merged = t2 >= t1 ? { ...existingU, ...incomingU } : { ...incomingU, ...existingU };
+  const newerVault = pickNewerMendeleyVault(
+    existingU.workspace && existingU.workspace.mendeley_cloud_vault,
+    incomingU.workspace && incomingU.workspace.mendeley_cloud_vault
+  );
+  if (newerVault) {
+    merged.workspace = { ...(merged.workspace || {}), mendeley_cloud_vault: newerVault };
   }
-  return { ...incomingU, ...existingU };
+  return merged;
 }
 
 function ensureUsersRegistryInitialized(remoteRegistry = null, remoteDeleted = null, remoteGroups = null, remoteDeletedGroups = null, remoteDeletedMap = null) {
@@ -2441,6 +2458,15 @@ async function pullCloudDatabaseInstant(silent = true) {
     }
     const cloudExportedMs = cloudDb.exported_at ? new Date(cloudDb.exported_at).getTime() : 0;
 
+    // Always merge Admin's encrypted cross-device Mendeley Cloud Vault by timestamp (even when local masterData has newer unrelated edits)
+    if (cloudDb.mendeley_cloud_vault && typeof cloudDb.mendeley_cloud_vault === "object") {
+      if (!STATE.masterData) STATE.masterData = {};
+      STATE.masterData.mendeley_cloud_vault = pickNewerMendeleyVault(
+        STATE.masterData.mendeley_cloud_vault,
+        cloudDb.mendeley_cloud_vault
+      );
+    }
+
     if (!isStrictAdminNow || (!isNaN(cloudExportedMs) && cloudExportedMs >= localMasterUpdatedMs)) {
       if (Array.isArray(cloudDb.papers)) STATE.masterData.papers = cloudDb.papers.filter(p => !isPaperTombstoned(p.id, p.doi));
       if (Array.isArray(cloudDb.ref_collections)) STATE.masterData.ref_collections = cloudDb.ref_collections;
@@ -2524,6 +2550,9 @@ async function pullCloudDatabaseInstant(silent = true) {
     applyActiveWorkspaceData();
     saveStaticDb({ skipCloudPush: true, preserveMasterTimestamp: !isStrictAdminNow, cloudMasterTimestamp: cloudDb.exported_at || null });
     refreshAllWorkspaceViews();
+    if (typeof rmHydrateMendeleyFromCloudVault === "function") {
+      rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
+    }
 
     const adminModal = document.getElementById("admin-users-modal");
     if (adminModal && adminModal.classList.contains("open")) {
@@ -2847,6 +2876,9 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true) 
       mendeley_dismissed: isStrictAdmin
         ? ((STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (STATE.mendeleyDismissed || []))
         : ((remoteDb && Array.isArray(remoteDb.mendeley_dismissed)) ? remoteDb.mendeley_dismissed : []),
+      mendeley_cloud_vault: isStrictAdmin
+        ? pickNewerMendeleyVault(remoteDb && remoteDb.mendeley_cloud_vault, STATE.masterData && STATE.masterData.mendeley_cloud_vault)
+        : ((remoteDb && remoteDb.mendeley_cloud_vault) || (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null),
       structures: masterStructures,
       schedule: masterSchedule,
       event_categories: isStrictAdmin
@@ -6307,9 +6339,12 @@ function completePersonalUserLogin(userObj, loginMethod = "Account") {
 
   applyActiveWorkspaceData();
   if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
-  saveStaticDb();
+  saveStaticDb({ skipCloudPush: true });
   refreshAllWorkspaceViews();
   autofillReportFromDatabase(true);
+  pullCloudDatabaseInstant(true).then(() => {
+    syncDatabaseToCloudInstant("Personal User Login", true);
+  });
 
   showToast(`🎉 Welcome, ${userObj.name}! Your personal research workspace is now active.`, "success");
 }
@@ -17110,6 +17145,17 @@ async function loadStaticFallbackData() {
             }
             purgeAllTombstonedEntities();
 
+            // Preserve encrypted Mendeley cloud vault & reference folders across local/remote hydration
+            if (!STATE.masterData) STATE.masterData = {};
+            const bootVault = pickNewerMendeleyVault(
+              parsed && parsed.mendeley_cloud_vault,
+              remoteData && remoteData.mendeley_cloud_vault
+            );
+            if (bootVault) STATE.masterData.mendeley_cloud_vault = bootVault;
+            if (Array.isArray(remoteData.ref_collections) && !STATE.masterData.ref_collections) STATE.masterData.ref_collections = remoteData.ref_collections;
+            if (Array.isArray(remoteData.ref_groups) && !STATE.masterData.ref_groups) STATE.masterData.ref_groups = remoteData.ref_groups;
+            if (Array.isArray(remoteData.mendeley_dismissed) && !STATE.masterData.mendeley_dismissed) STATE.masterData.mendeley_dismissed = remoteData.mendeley_dismissed;
+
             const isStrictAdminBoot = Boolean(STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail);
             const localMasterTsStr = (parsed && (parsed.master_updated_at || parsed.updated_at)) || "";
             const localTime = localMasterTsStr ? new Date(localMasterTsStr).getTime() : 0;
@@ -17133,6 +17179,13 @@ async function loadStaticFallbackData() {
           STATE.structures = (remoteData.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id));
           STATE.schedule = (remoteData.schedule || []).filter(ev => !isScheduleTombstoned(ev.id));
           STATE.profile = remoteData.profile || {};
+          if (!STATE.masterData) STATE.masterData = {};
+          if (remoteData.mendeley_cloud_vault) {
+            STATE.masterData.mendeley_cloud_vault = pickNewerMendeleyVault(STATE.masterData.mendeley_cloud_vault, remoteData.mendeley_cloud_vault);
+          }
+          if (Array.isArray(remoteData.ref_collections)) STATE.masterData.ref_collections = remoteData.ref_collections;
+          if (Array.isArray(remoteData.ref_groups)) STATE.masterData.ref_groups = remoteData.ref_groups;
+          if (Array.isArray(remoteData.mendeley_dismissed)) STATE.masterData.mendeley_dismissed = remoteData.mendeley_dismissed;
           loadedFromDataJson = true;
         }
         if (remoteData && remoteData.profile && Array.isArray(remoteData.profile.publications)) {
@@ -17676,8 +17729,16 @@ async function loadStaticFallbackData() {
     const prevNewsRegularIssues = (STATE.masterData && STATE.masterData.news_regular_issues) || window._SEED_NEWS_REGULAR_ISSUES || [];
     const prevNewsSettings = (STATE.masterData && STATE.masterData.news_settings) || null;
     const prevDftLectures = (STATE.masterData && STATE.masterData.dft_lectures) || STATE.dftLectures || window._SEED_DFT_LECTURES || [];
+    const prevMendVault = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
+    const prevRefCols = (STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : (Array.isArray(STATE.refCollections) ? STATE.refCollections : []);
+    const prevRefGrps = (STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (Array.isArray(STATE.refGroups) ? STATE.refGroups : []);
+    const prevMendDis = (STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : []);
     STATE.masterData = {
       papers: JSON.parse(JSON.stringify(STATE.papers || [])),
+      ref_collections: prevRefCols,
+      ref_groups: prevRefGrps,
+      mendeley_dismissed: prevMendDis,
+      mendeley_cloud_vault: prevMendVault,
       structures: JSON.parse(JSON.stringify(STATE.structures || [])),
       schedule: JSON.parse(JSON.stringify(STATE.schedule || [])),
       profile: STATE.profile || {},
@@ -17722,6 +17783,9 @@ async function loadStaticFallbackData() {
   renderMonthlyCalendar();
   renderProfile(STATE.profile);
   renderAcademicCvSheet(STATE.profile);
+  if (typeof rmHydrateMendeleyFromCloudVault === "function") {
+    rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
+  }
 
   window._DATA_JSON_LOADED = true;
   const activeTabEl = document.querySelector(".tab-pane.active");
@@ -17784,11 +17848,13 @@ function saveStaticDb(options = {}) {
     const prevNewsRi2 = (STATE.masterData && STATE.masterData.news_regular_issues) || STATE.newsRegularIssues || window._SEED_NEWS_REGULAR_ISSUES || [];
     const prevNewsSet2 = (STATE.masterData && STATE.masterData.news_settings) || null;
     const prevDft2 = (STATE.masterData && STATE.masterData.dft_lectures) || STATE.dftLectures || window._SEED_DFT_LECTURES || [];
+    const prevMendVault2 = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
       ref_groups: Array.isArray(STATE.refGroups) ? STATE.refGroups : ((STATE.masterData && STATE.masterData.ref_groups) || []),
       mendeley_dismissed: Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : ((STATE.masterData && STATE.masterData.mendeley_dismissed) || []),
+      mendeley_cloud_vault: prevMendVault2,
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
       profile: STATE.profile || {},
@@ -17893,6 +17959,10 @@ function saveStaticDb(options = {}) {
 
   localStorage.setItem("matsci_static_db_v4", JSON.stringify({
     papers: (STATE.masterData && STATE.masterData.papers) || STATE.papers,
+    ref_collections: (STATE.masterData && STATE.masterData.ref_collections) || [],
+    ref_groups: (STATE.masterData && STATE.masterData.ref_groups) || [],
+    mendeley_dismissed: (STATE.masterData && STATE.masterData.mendeley_dismissed) || [],
+    mendeley_cloud_vault: (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null,
     structures: (STATE.masterData && STATE.masterData.structures) || STATE.structures,
     schedule: (STATE.masterData && STATE.masterData.schedule) || STATE.schedule,
     profile: (STATE.masterData && STATE.masterData.profile) || STATE.profile,
@@ -17937,6 +18007,10 @@ function exportDataJson() {
     exported_at: new Date().toISOString(),
     profile: (STATE.masterData && STATE.masterData.profile) || STATE.profile,
     papers: ((STATE.masterData && STATE.masterData.papers) || STATE.papers || []).filter(p => !isPaperTombstoned(p.id, p.doi)),
+    ref_collections: (STATE.masterData && STATE.masterData.ref_collections) || [],
+    ref_groups: (STATE.masterData && STATE.masterData.ref_groups) || [],
+    mendeley_dismissed: (STATE.masterData && STATE.masterData.mendeley_dismissed) || [],
+    mendeley_cloud_vault: (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null,
     structures: ((STATE.masterData && STATE.masterData.structures) || STATE.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id)),
     schedule: ((STATE.masterData && STATE.masterData.schedule) || STATE.schedule || []).filter(ev => !isScheduleTombstoned(ev.id)),
     event_categories: ensureEventCategoriesInitialized(),
@@ -18021,6 +18095,10 @@ async function commitDataJsonToGitHub(options = {}) {
       exported_at: new Date().toISOString(),
       profile: (STATE.masterData && STATE.masterData.profile) || STATE.profile,
       papers: ((STATE.masterData && STATE.masterData.papers) || STATE.papers || []).filter(p => !isPaperTombstoned(p.id, p.doi)),
+      ref_collections: (STATE.masterData && STATE.masterData.ref_collections) || [],
+      ref_groups: (STATE.masterData && STATE.masterData.ref_groups) || [],
+      mendeley_dismissed: (STATE.masterData && STATE.masterData.mendeley_dismissed) || [],
+      mendeley_cloud_vault: (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null,
       structures: ((STATE.masterData && STATE.masterData.structures) || STATE.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id)),
       schedule: ((STATE.masterData && STATE.masterData.schedule) || STATE.schedule || []).filter(ev => !isScheduleTombstoned(ev.id)),
       event_categories: ensureEventCategoriesInitialized(),
