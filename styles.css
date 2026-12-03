@@ -19718,3 +19718,39 @@ tr.pd-drop-below td {
 .tr-mag-afm { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
 .tr-mag-nm { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
 .tr-mag-unv { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+
+.tr-topo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.tr-topo-pill:hover { transform: translateY(-0.5px); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12); }
+.tr-topo-pill-qah { background: #f3e8ff; color: #6d28d9; border: 1px solid #c4b5fd; }
+.tr-topo-pill-triv { background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; }
+
+.tr-ov-preset-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.tr-ov-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tr-ov-chip:hover { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
