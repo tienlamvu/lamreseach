@@ -6083,9 +6083,9 @@
                   </div>
                 </div>
                 <div class="sv-side-inset-row"
-                  title="Toggle magnified Band Structure zoom panels for VBM and/or CBM around K and K'">
-                  <span class="castep-field-lbl" style="margin:0; white-space:nowrap;">Zoom Insets</span>
-                  <span style="display:inline-flex; align-items:center; gap:9px; flex-shrink:0;">
+                  title="Toggle magnified VBM / CBM zoom panels and align Y-axis &amp; Fermi level horizontally across K and K'">
+                  <span class="castep-field-lbl" style="margin:0; white-space:nowrap;">Zoom</span>
+                  <span style="display:inline-flex; align-items:center; gap:7px; flex-shrink:0;">
                     <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#991b1b;">
                       <input type="checkbox" id="sv-show-vbm-insets" checked
                         onchange="onSpinValleyInsetToggle('vbm', this.checked)" /> VBM
@@ -6093,6 +6093,11 @@
                     <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#0369a1;">
                       <input type="checkbox" id="sv-show-cbm-insets" checked
                         onchange="onSpinValleyInsetToggle('cbm', this.checked)" /> CBM
+                    </label>
+                    <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#475569;"
+                      title="Share identical energy scale &amp; horizontally align Fermi level E_F across K and K' zoom panels">
+                      <input type="checkbox" id="sv-sync-inset-y" checked
+                        onchange="onSpinValleyInsetToggle('sync_y', this.checked)" /> Align E<sub>F</sub>
                     </label>
                   </span>
                 </div>
@@ -10166,8 +10171,8 @@
     onerror="this.src='/static/post_data.js?v=210_v116_vesta_viewer'"></script>
   <script src="topo_rashba.js?v=213_v116_vesta_viewer"
     onerror="this.src='/static/topo_rashba.js?v=213_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=215_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=215_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=216_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"

@@ -207,6 +207,7 @@
     showCbmArrows: false,
     showVbmInsets: true,
     showCbmInsets: true,
+    syncInsetY: true,
     showInsets: true,
     legendOutside: true,
     zoom: 1.0,
@@ -2349,6 +2350,7 @@
     setChk("sv-show-cbm-arrows", Boolean(SV_STATE.showCbmArrows));
     setChk("sv-show-vbm-insets", SV_STATE.showVbmInsets !== false);
     setChk("sv-show-cbm-insets", SV_STATE.showCbmInsets !== false);
+    setChk("sv-sync-inset-y", SV_STATE.syncInsetY !== false);
     setChk("sv-inline-vbm-insets", SV_STATE.showVbmInsets !== false);
     setChk("sv-inline-cbm-insets", SV_STATE.showCbmInsets !== false);
     const inlineBar = document.getElementById("sv-band-inset-inline");
@@ -2432,6 +2434,7 @@
     SV_STATE.showCbmArrows = getChk("sv-show-cbm-arrows", Boolean(SV_STATE.showCbmArrows));
     SV_STATE.showVbmInsets = getChk("sv-show-vbm-insets", SV_STATE.showVbmInsets !== false);
     SV_STATE.showCbmInsets = getChk("sv-show-cbm-insets", SV_STATE.showCbmInsets !== false);
+    SV_STATE.syncInsetY = getChk("sv-sync-inset-y", SV_STATE.syncInsetY !== false);
     SV_STATE.showInsets = Boolean(SV_STATE.showVbmInsets || SV_STATE.showCbmInsets);
     const inV = document.getElementById("sv-inline-vbm-insets");
     const inC = document.getElementById("sv-inline-cbm-insets");
@@ -2484,6 +2487,7 @@
     SV_STATE.showCbmArrows = false;
     SV_STATE.showVbmInsets = true;
     SV_STATE.showCbmInsets = true;
+    SV_STATE.syncInsetY = true;
     SV_STATE.showInsets = true;
     SV_STATE.legendOutside = true;
     SV_STATE.zoom = 1.0;
@@ -2495,17 +2499,19 @@
     _notify("↺ Restored default Spin & Valley and Fermi settings.", "info");
   };
 
-  // Synced VBM / CBM Zoom Inset Toggle (instant redraw, synced between sidebar & Band toolbar!)
+  // Synced VBM / CBM / Shared-E_F Zoom Inset Toggle (instant redraw, synced between sidebar & Band toolbar!)
   window.onSpinValleyInsetToggle = function (which, checked) {
     const val = Boolean(checked);
     if (which === "vbm") SV_STATE.showVbmInsets = val;
     else if (which === "cbm") SV_STATE.showCbmInsets = val;
+    else if (which === "sync_y") SV_STATE.syncInsetY = val;
     SV_STATE.showInsets = Boolean(SV_STATE.showVbmInsets || SV_STATE.showCbmInsets);
     const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
     setChk("sv-show-vbm-insets", SV_STATE.showVbmInsets);
     setChk("sv-inline-vbm-insets", SV_STATE.showVbmInsets);
     setChk("sv-show-cbm-insets", SV_STATE.showCbmInsets);
     setChk("sv-inline-cbm-insets", SV_STATE.showCbmInsets);
+    setChk("sv-sync-inset-y", SV_STATE.syncInsetY);
     renderSpinValleyCanvas();
   };
 
@@ -3458,9 +3464,63 @@
     if (showAnyInset) {
       const gridX0 = padL + pw + 16;
       const cellH = (ph - insetGapY) / 2;
+      const syncY = SV_STATE.syncInsetY !== false;
+
+      // Helper to measure CBM horizontal k-reach for adaptive U-curve framing
+      const measureCbmReach = (vPos, yCeiling) => {
+        const refBand = (isColSpin && Number.isInteger(bi.cdIdx) && c.bandsDn[bi.cdIdx])
+          ? c.bandsDn[bi.cdIdx]
+          : (Number.isInteger(bi.cb) ? c.bandsUp[bi.cb] : null);
+        if (!refBand || c.kNorm.length < 6) return 0;
+        let kIdxCenter = 0, bestD = Infinity;
+        for (let i = 0; i < c.kNorm.length; i++) {
+          const d = Math.abs(c.kNorm[i] - vPos);
+          if (d < bestD) { bestD = d; kIdxCenter = i; }
+        }
+        let reachL = 0, reachR = 0;
+        for (let i = kIdxCenter; i >= 0; i--) {
+          if (refBand[i] >= yCeiling || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachL = Math.abs(c.kNorm[i] - vPos); break; }
+        }
+        for (let i = kIdxCenter; i < c.kNorm.length; i++) {
+          if (refBand[i] >= yCeiling || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachR = Math.abs(c.kNorm[i] - vPos); break; }
+        }
+        return Math.max(reachL, reachR);
+      };
+
+      // Precompute shared K/K' Y-ranges & k-widths so Fermi level E_F aligns 100% horizontally across K and K'!
+      let sharedVbm = null;
+      let sharedCbm = null;
+      if (syncY) {
+        const vAll = [r.v1Hi, r.v1Lo, r.v2Hi, r.v2Lo].filter(Number.isFinite);
+        if (vAll.length) {
+          const vTop = Math.max(...vAll), vBot = Math.min(...vAll);
+          const vSpanBase = Math.max(0.10, (vTop - vBot) * 1.85);
+          let vMin = vBot - vSpanBase * 0.34;
+          let vMax = Math.max(vTop + vSpanBase * 0.28, vMin + vSpanBase);
+          if (SV_STATE.showFermiLine && Number.isFinite(efY) && efY >= vBot - 0.18 && efY <= vTop + 0.18) {
+            vMin = Math.min(vMin, efY - vSpanBase * 0.14);
+            vMax = Math.max(vMax, efY + vSpanBase * 0.14);
+          }
+          sharedVbm = { yMin: vMin, yMax: vMax, dk: 0.085 };
+        }
+        const cAll = [r.c1Hi, r.c1Lo, r.c2Hi, r.c2Lo].filter(Number.isFinite);
+        if (cAll.length) {
+          const cTop = Math.max(...cAll), cBot = Math.min(...cAll);
+          const cSpanBase = Math.max(0.036, (cTop - cBot) * 2.2);
+          let cMin = cBot - cSpanBase * 0.26;
+          let cMax = Math.max(cTop + cSpanBase * 0.50, cMin + cSpanBase);
+          if (SV_STATE.showFermiLine && Number.isFinite(efY) && efY >= cBot - 0.15 && efY <= cTop + 0.15) {
+            cMin = Math.min(cMin, efY - cSpanBase * 0.14);
+            cMax = Math.max(cMax, efY + cSpanBase * 0.14);
+          }
+          const reachBoth = Math.max(measureCbmReach(r.v1Kpos, cMax), measureCbmReach(r.v2Kpos, cMax));
+          const cDk = reachBoth > 0.004 ? Math.max(0.022, Math.min(0.082, reachBoth * 1.28)) : 0.038;
+          sharedCbm = { yMin: cMin, yMax: cMax, dk: cDk };
+        }
+      }
 
       const drawEdgeInset = (ix, iy, iw, ih, opts) => {
-        const { key, edgeType, valleyLbl, title, vPos, eUp, eDn, eColUp, eColDn, splitMeV, altSplitMeV, accent } = opts;
+        const { key, edgeType, valleyLbl, title, vPos, eUp, eDn, eColUp, eColDn, splitMeV, altSplitMeV, accent, sharedWin } = opts;
         const isCbm = edgeType === "cbm";
         const isCompact = iw < 210;
 
@@ -3478,15 +3538,19 @@
         ctx.textBaseline = "top";
         ctx.fillText(title, ix + 8, iy + 6);
 
-        // Physically tailored vertical framing:
-        //   VBM curves downward (extra space below), CBM curves upward (extra space above)
-        const dE = Math.abs(eUp - eDn);
-        const vMid = (eUp + eDn) * 0.5;
-        const vSpan = isCbm
-          ? Math.max(0.036, dE * 3.4)
-          : Math.max(0.10, dE * 2.25);
-        const iyMin = isCbm ? (vMid - vSpan * 0.38) : (vMid - vSpan * 0.56);
-        const iyMax = isCbm ? (vMid + vSpan * 0.62) : (vMid + vSpan * 0.44);
+        // Physically tailored vertical framing (shared across K & K' when syncInsetY is ON so E_F aligns horizontally!)
+        let iyMin, iyMax, vSpan;
+        if (sharedWin) {
+          iyMin = sharedWin.yMin;
+          iyMax = sharedWin.yMax;
+          vSpan = Math.max(1e-4, iyMax - iyMin);
+        } else {
+          const dE = Math.abs(eUp - eDn);
+          const vMid = (eUp + eDn) * 0.5;
+          vSpan = isCbm ? Math.max(0.036, dE * 3.4) : Math.max(0.10, dE * 2.25);
+          iyMin = isCbm ? (vMid - vSpan * 0.38) : (vMid - vSpan * 0.56);
+          iyMax = isCbm ? (vMid + vSpan * 0.62) : (vMid + vSpan * 0.44);
+        }
         const tickDec = vSpan < 0.14 ? 3 : 2;
         const innerPadL = isCompact ? (tickDec === 3 ? 43 : 39) : (tickDec === 3 ? 48 : 44);
         const innerPadR = isCompact ? 7 : 10;
@@ -3495,35 +3559,15 @@
         const bw = Math.max(70, iw - innerPadL - innerPadR);
         const bh = Math.max(60, ih - 48);
 
-        // Adaptive horizontal k-window so steep CBM valleys open cleanly across the inset instead of looking cramped!
+        // Adaptive horizontal k-window (shared across K & K' when syncY is ON for 1:1 curvature comparison!)
         const hiSoc = isCbm ? bi.ct : bi.vt;
         const loSoc = isCbm ? bi.cb : bi.vb;
         const upCol = isCbm ? bi.cuIdx : bi.vuIdx;
         const dnCol = isCbm ? bi.cdIdx : bi.vdIdx;
-        let dk = isCbm ? 0.038 : 0.085;
-        if (isCbm) {
-          const refBand = (isColSpin && Number.isInteger(dnCol) && c.bandsDn[dnCol])
-            ? c.bandsDn[dnCol]
-            : (Number.isInteger(loSoc) ? c.bandsUp[loSoc] : null);
-          if (refBand && c.kNorm.length >= 6) {
-            let kIdxCenter = 0, bestD = Infinity;
-            for (let i = 0; i < c.kNorm.length; i++) {
-              const d = Math.abs(c.kNorm[i] - vPos);
-              if (d < bestD) { bestD = d; kIdxCenter = i; }
-            }
-            let reachL = 0, reachR = 0;
-            for (let i = kIdxCenter; i >= 0; i--) {
-              if (refBand[i] >= iyMax || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachL = Math.abs(c.kNorm[i] - vPos); break; }
-            }
-            for (let i = kIdxCenter; i < c.kNorm.length; i++) {
-              if (refBand[i] >= iyMax || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachR = Math.abs(c.kNorm[i] - vPos); break; }
-            }
-            const reach = Math.max(reachL, reachR);
-            if (reach > 0.004) {
-              // Aim for the U-curve to span ~72% of inset width with at least ~5 k-samples on each side
-              dk = Math.max(0.022, Math.min(0.082, reach * 1.28));
-            }
-          }
+        let dk = sharedWin ? sharedWin.dk : (isCbm ? 0.038 : 0.085);
+        if (!sharedWin && isCbm) {
+          const reach = measureCbmReach(vPos, iyMax);
+          if (reach > 0.004) dk = Math.max(0.022, Math.min(0.082, reach * 1.28));
         }
         const toIx = (kn) => bx + ((kn - (vPos - dk)) / (2 * dk)) * bw;
         const toIy = (ev) => by + ((iyMax - ev) / (iyMax - iyMin)) * bh;
@@ -3540,9 +3584,11 @@
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(toIx(vPos), by); ctx.lineTo(toIx(vPos), by + bh); ctx.stroke();
 
-        // Common Fermi level inside inset if visible
-        if (SV_STATE.showFermiLine && efY >= iyMin && efY <= iyMax) {
-          _drawCommonFermiLine(ctx, bx, bx + bw, toIy(efY), st, { color: "#dc2626", lineWidth: 1.0, showTag: false });
+        // Common Fermi level inside inset if visible (horizontally aligned across K & K'!)
+        const hasEfInBox = SV_STATE.showFermiLine && Number.isFinite(efY) && efY >= iyMin && efY <= iyMax;
+        const efPx = hasEfInBox ? toIy(efY) : NaN;
+        if (hasEfInBox) {
+          _drawCommonFermiLine(ctx, bx, bx + bw, efPx, st, { color: "#dc2626", lineWidth: 1.05, showTag: false });
         }
 
         const drawMiniOne = (b, col, widthPx, alpha = 1.0) => {
@@ -3636,16 +3682,25 @@
         }
         ctx.restore();
 
-        // Crisp mini plot border & ticks
-        _drawAxisBoxUnified(ctx, bx, by, bw, bh, st, { compact: true, yTicks: [by + 6, by + bh - 6], mirrorRight: true });
+        // Crisp mini plot border & ticks (include E_F tick mark when clearly separated from top/bottom!)
+        const showEfTick = hasEfInBox && (efPx > by + 18) && (efPx < by + bh - 18);
+        const miniYTicks = showEfTick ? [by + 6, efPx, by + bh - 6] : [by + 6, by + bh - 6];
+        _drawAxisBoxUnified(ctx, bx, by, bw, bh, st, { compact: true, yTicks: miniYTicks, mirrorRight: true });
 
-        // Left Y-axis ticks
+        // Left Y-axis ticks (plus crisp E_F = 0 tick label aligned with red dashed line!)
+        const tickFs = Math.max(9.0, (st.tickSize || 12) - (isCompact ? 2.5 : 2));
         ctx.fillStyle = ink;
-        ctx.font = `${Math.max(9.0, (st.tickSize || 12) - (isCompact ? 2.5 : 2))}px ${ff}`;
+        ctx.font = `${tickFs}px ${ff}`;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
         ctx.fillText(_fmtMinus(iyMax.toFixed(tickDec)), bx - 4, by + 6);
         ctx.fillText(_fmtMinus(iyMin.toFixed(tickDec)), bx - 4, by + bh - 6);
+        if (showEfTick) {
+          ctx.fillStyle = "#b91c1c";
+          ctx.font = `bold ${tickFs}px ${ff}`;
+          const efLbl = Math.abs(efY) < 1e-4 ? "0" : _fmtMinus(efY.toFixed(tickDec));
+          ctx.fillText(efLbl, bx - 4, efPx);
+        }
 
         // Clean single-line footer inside card (never overflows!)
         if (isCompact) {
@@ -3664,6 +3719,8 @@
           key,
           label: title,
           x: ix - 3, y: iy - 3, w: iw + 6, h: ih + 6,
+          efLineY: hasEfInBox ? efPx : null,
+          yRange: [iyMin, iyMax],
           pngName: `SpinValley_${key}_${c.paramVal}.png`,
           buildExactTable: () => _buildExportRows()
         });
@@ -3673,7 +3730,7 @@
       const v2 = SV_STATE.valley2Label || "K'";
 
       if (showBothInsets) {
-        // Balanced 2×2 Grid: Top Row = CBM (High E), Bottom Row = VBM (Low E); Left Col = K, Right Col = K'
+        // Balanced 2×2 Grid: Top Row = CBM (shared Y), Bottom Row = VBM (shared Y & aligned E_F!)
         const col1X = gridX0;
         const col2X = gridX0 + insetCellW + insetGapX;
         const row1Y = padT;
@@ -3681,39 +3738,39 @@
 
         drawEdgeInset(col1X, row1Y, insetCellW, cellH, {
           key: "sv_inset_cbm_k", edgeType: "cbm", valleyLbl: v1, title: `Zoom CBM @ ${v1}`,
-          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c"
+          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c", sharedWin: sharedCbm
         });
         drawEdgeInset(col2X, row1Y, insetCellW, cellH, {
           key: "sv_inset_cbm_kp", edgeType: "cbm", valleyLbl: v2, title: `Zoom CBM @ ${v2}`,
-          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8"
+          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8", sharedWin: sharedCbm
         });
         drawEdgeInset(col1X, row2Y, insetCellW, cellH, {
           key: "sv_inset_vbm_k", edgeType: "vbm", valleyLbl: v1, title: `Zoom VBM @ ${v1}`,
-          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c"
+          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c", sharedWin: sharedVbm
         });
         drawEdgeInset(col2X, row2Y, insetCellW, cellH, {
           key: "sv_inset_vbm_kp", edgeType: "vbm", valleyLbl: v2, title: `Zoom VBM @ ${v2}`,
-          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8"
+          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8", sharedWin: sharedVbm
         });
       } else if (showV) {
-        // 1×2 Column: VBM @ K and VBM @ K'
+        // 1×2 Column: VBM @ K and VBM @ K' (shared Y-scale!)
         drawEdgeInset(gridX0, padT, insetCellW, cellH, {
           key: "sv_inset_vbm_k", edgeType: "vbm", valleyLbl: v1, title: `Zoom VBM @ ${v1}`,
-          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c"
+          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c", sharedWin: sharedVbm
         });
         drawEdgeInset(gridX0, padT + cellH + insetGapY, insetCellW, cellH, {
           key: "sv_inset_vbm_kp", edgeType: "vbm", valleyLbl: v2, title: `Zoom VBM @ ${v2}`,
-          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8"
+          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8", sharedWin: sharedVbm
         });
       } else if (showC) {
-        // 1×2 Column: CBM @ K and CBM @ K'
+        // 1×2 Column: CBM @ K and CBM @ K' (shared Y-scale!)
         drawEdgeInset(gridX0, padT, insetCellW, cellH, {
           key: "sv_inset_cbm_k", edgeType: "cbm", valleyLbl: v1, title: `Zoom CBM @ ${v1}`,
-          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c"
+          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c", sharedWin: sharedCbm
         });
         drawEdgeInset(gridX0, padT + cellH + insetGapY, insetCellW, cellH, {
           key: "sv_inset_cbm_kp", edgeType: "cbm", valleyLbl: v2, title: `Zoom CBM @ ${v2}`,
-          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8"
+          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8", sharedWin: sharedCbm
         });
       }
     }
