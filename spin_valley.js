@@ -4846,22 +4846,28 @@
       <div class="sv-kpi-card" style="border-top-color:#b91c1c;">
         <div class="sv-kpi-lbl">VBM Spin Splitting (${_esc(v1)} / ${_esc(v2)})</div>
         <div class="sv-kpi-val">${r.absSpinVK.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">/ ${r.absSpinVKp.toFixed(1)} meV</span></div>
-        <div class="sv-kpi-sub">Signed: ${_z0(r.dSpinVK) > 0 ? "+" : ""}${_z0(r.dSpinVK).toFixed(1)} / ${_z0(r.dSpinVKp) > 0 ? "+" : ""}${_z0(r.dSpinVKp).toFixed(1)} meV</div>
+        <div class="sv-kpi-sub"><div class="sv-kpi-sub-line">Signed: ${_z0(r.dSpinVK) > 0 ? "+" : ""}${_z0(r.dSpinVK).toFixed(1)} / ${_z0(r.dSpinVKp) > 0 ? "+" : ""}${_z0(r.dSpinVKp).toFixed(1)} meV</div></div>
       </div>
       <div class="sv-kpi-card" style="border-top-color:#0369a1;">
         <div class="sv-kpi-lbl">CBM Spin Splitting (${_esc(v1)} / ${_esc(v2)})</div>
         <div class="sv-kpi-val">${r.absSpinCK.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">/ ${r.absSpinCKp.toFixed(1)} meV</span></div>
-        <div class="sv-kpi-sub">Direct Gap: ${r.gapK.toFixed(3)} / ${r.gapKp.toFixed(3)} eV</div>
+        <div class="sv-kpi-sub"><div class="sv-kpi-sub-line">Direct Gap: ${r.gapK.toFixed(3)} / ${r.gapKp.toFixed(3)} eV</div></div>
       </div>
       <div class="sv-kpi-card" style="border-top-color:#b45309;">
         <div class="sv-kpi-lbl">Valley Splitting ΔE<sub>v</sub> (${_esc(v1)} − ${_esc(v2)})</div>
         <div class="sv-kpi-val">${dVV > 0 ? "+" : ""}${dVV.toFixed(1)} <span style="font-size:12px; font-weight:700; color:#64748b;">meV (VBM)</span></div>
-        <div class="sv-kpi-sub">CBM: ${dVC > 0 ? "+" : ""}${dVC.toFixed(1)} meV · Peak: ${maxValSplit.toFixed(1)} meV</div>
+        <div class="sv-kpi-sub sv-kpi-sub-2line">
+          <div class="sv-kpi-sub-line">CBM: ${dVC > 0 ? "+" : ""}${dVC.toFixed(1)} meV</div>
+          <div class="sv-kpi-sub-line">Peak: ${maxValSplit.toFixed(1)} meV</div>
+        </div>
       </div>
       <div class="sv-kpi-card" style="border-top-color:#0f766e;">
         <div class="sv-kpi-lbl">Polarization (${SV_STATE.temperatureK} K) &amp; E<sub>F</sub></div>
         <div class="sv-kpi-val">${pVV > 0 ? "+" : ""}${pVV.toFixed(1)}% <span style="font-size:12px; font-weight:700; color:#64748b;">P<sub>v</sub></span></div>
-        <div class="sv-kpi-sub">${_esc(r.regime)} · P<sub>s,net</sub>: ${pSN.toFixed(1)}%</div>
+        <div class="sv-kpi-sub sv-kpi-sub-2line">
+          <div class="sv-kpi-sub-line" title="${_esc(r.regime)}">${_esc(r.regime)}</div>
+          <div class="sv-kpi-sub-line">P<sub>s,net</sub>: ${pSN.toFixed(1)}%</div>
+        </div>
       </div>
     `;
   }

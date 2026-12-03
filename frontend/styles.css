@@ -19133,7 +19133,19 @@ textarea.dft-ed-code-surface::placeholder {
 .sv-kpi-sub {
   font-size: 11px;
   color: var(--text-muted, #847062);
-  line-height: 1.35;
+  line-height: 1.38;
+  min-height: 31px;
+}
+.sv-kpi-sub-2line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sv-kpi-sub-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.38;
 }
 .sv-case-scrub-bar,
 .sv-scrub-bar {
