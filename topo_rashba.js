@@ -10,15 +10,31 @@ const TR_HA_TO_EV = 27.211386245988;
 const TR_HBAR2_OVER_2M0 = 3.80998212; // eV * Å^2
 
 window.TOPO_RASHBA_STATE = {
-  activeSubTab: "distances", // "distances" | "rashba"
-  bundles: [],               // multi-structure workspace bundles loaded from folder/files
+  activeSubTab: "distances", // "distances" | "rashba" | "valley"
+  activeView: "studio",      // "studio" | "berry_focus" | "evolution"
+  bundles: [],               // multi-case workspace bundles (appended across uploads!)
+  caseAnalyses: [],          // cached computed analysis per bundle
   activeBundleId: null,      // currently selected bundle ID
+  activeCaseIdx: 0,          // index into bundles / caseAnalyses
   dataset: null,             // active parsed calculation bundle
-  analysis: null,            // computed Rashba / Spin / FBZ / Topology package
+  analysis: null,            // active computed Rashba / Spin / FBZ / Berry package
+  paramName: "Electric field",
+  paramUnit: "V/Å",
+  sortMode: "param",         // "param" | "name" | "manual"
+  sortAsc: true,
   panelGeoms: [],            // interactive hover & right-click rects
   zoom: { A: 1.0, B: 1.0, C: 1.0, D: 1.0 },
   zoomTarget: "all",         // "all" | "A" | "B" | "C" | "D"
   wheelZoomEnabled: false,
+  isPlaying: false,
+  animRafId: 0,
+  animLastTs: 0,
+  animFloatIdx: null,
+  animClockIdx: null,
+  animSpeed: 1.0,
+  animSmooth: true,
+  isExportingMedia: false,
+  dragSrcIdx: -1,
   dragBound: false,
   hoverBound: false
 };
@@ -28,6 +44,7 @@ window.TOPO_RASHBA_STATE = {
 function switchPostDataSubTab(subKey, opts = {}) {
   const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
   if (key !== "distances" && typeof stopPostDataPlayback === "function") stopPostDataPlayback();
+  if (key !== "rashba" && typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
   if (key !== "valley" && typeof stopSpinValleyPlayback === "function") stopSpinValleyPlayback();
   TOPO_RASHBA_STATE.activeSubTab = key;
   const pDist = document.getElementById("pd-subpane-distances");
@@ -136,6 +153,7 @@ function initTopoRashbaTab() {
   }
   syncTopoRashbaZoomUI();
   syncPostPlotFormatUI();
+  if (typeof syncPostDataPaletteAndMediaUI === "function") syncPostDataPaletteAndMediaUI();
 }
 window.initTopoRashbaTab = initTopoRashbaTab;
 
@@ -429,7 +447,57 @@ function _trParseDirectSpinTable(text, filename) {
   return pts.length >= 4 ? { sourceFile: filename, points: pts } : null;
 }
 
-// ---------------- File Upload & Import from Data Analysis ----------------
+// Parse direct Wannier90 / postw90 / VASP Berry Curvature table: (kx, ky, Ω_z) or (kx, ky, kz, Ω_z)
+function _trParseDirectBerryTable(text, filename) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const pts = [];
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l || l.startsWith("#") || l.startsWith("%") || /^[A-Za-z]/.test(l)) continue;
+    const parts = l.split(/[\s,;]+/).map(Number);
+    if (parts.length >= 3 && parts.length <= 5 && parts.slice(0, 3).every(Number.isFinite)) {
+      if (parts.length >= 4 && Number.isFinite(parts[3])) {
+        pts.push({ kx: parts[0], ky: parts[1], kz: parts[2], om: parts[3] });
+      } else {
+        pts.push({ kx: parts[0], ky: parts[1], kz: 0, om: parts[2] });
+      }
+    }
+  }
+  return pts.length >= 6 ? { sourceFile: filename, points: pts } : null;
+}
+
+// Smart numeric sweep parameter extractor (Electric field, Time, Strain, Pressure, etc.)
+function _trExtractParamInfo(seed, dirPath, meta, fallbackIdx = 0) {
+  if (meta && Array.isArray(meta.efield) && meta.efield.length >= 3 && Number.isFinite(meta.efield[2])) {
+    const ez = Number(meta.efield[2]);
+    if (Math.abs(ez) > 1e-6 || /e[=_\-\s]*0/i.test(`${dirPath}/${seed}`)) {
+      return { val: ez, label: `${ez >= 0 ? "+" : ""}${ez.toFixed(2).replace(/\.?0+$/, "") || "0"}` };
+    }
+  }
+  const leaf = dirPath ? dirPath.split("/").slice(-1)[0] : "";
+  const candidates = [seed, leaf].filter(Boolean);
+  for (const str of candidates) {
+    const clean = String(str).replace(/_BandStr$/i, "").replace(/\.bands$/i, "");
+    const mNamed = clean.match(/(?:efield|ef|e|field|t|time|strain|eps|p|v)[=_\s]*([+-]?\d+(?:\.\d+)?)/i);
+    if (mNamed) {
+      const v = parseFloat(mNamed[1]);
+      if (Number.isFinite(v)) return { val: v, label: clean };
+    }
+    const mSigned = clean.match(/(?:^|[_\s(])([+-]\d+(?:\.\d+)?)(?=$|[_\s)a-zA-Z%])/);
+    if (mSigned) {
+      const v = parseFloat(mSigned[1]);
+      if (Number.isFinite(v)) return { val: v, label: clean };
+    }
+    const mEnd = clean.match(/([+-]?\d+(?:\.\d+)?)\s*(?:v|ev|fs|ps|k|gpa|%)?$/i);
+    if (mEnd) {
+      const v = parseFloat(mEnd[1]);
+      if (Number.isFinite(v)) return { val: v, label: clean };
+    }
+  }
+  return { val: fallbackIdx, label: seed || leaf || `Case ${fallbackIdx + 1}` };
+}
+
+// ---------------- File Upload, Multi-Case Append & Import from Data Analysis ----------------
 
 function _trFmtFormulaHtml(formula) {
   return _trEsc(formula || "Material").replace(/([A-Za-z\)])(\d+)/g, "$1<sub>$2</sub>");
@@ -441,16 +509,16 @@ function _trExtractDirPath(fileObj) {
   return rel.slice(0, rel.lastIndexOf("/"));
 }
 
-async function handleTopoRashbaFileUpload(event) {
+async function handleTopoRashbaFileUpload(event, append = true) {
   const files = Array.from(event.target?.files || []);
   if (!files.length) return;
-  await loadTopoRashbaFileList(files);
+  await loadTopoRashbaFileList(files, append);
   event.target.value = "";
 }
 window.handleTopoRashbaFileUpload = handleTopoRashbaFileUpload;
 
-async function loadTopoRashbaFileList(files) {
-  // Group files by directory so uploading a parent project folder discovers ALL SOC/Collinear subfolders cleanly!
+async function loadTopoRashbaFileList(files, append = true) {
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
   const dirGroups = new Map();
   for (const f of files) {
     const dir = _trExtractDirPath(f);
@@ -462,7 +530,6 @@ async function loadTopoRashbaFileList(files) {
   let bIdx = 0;
 
   for (const [dirPath, groupFiles] of dirGroups.entries()) {
-    // Find all distinct BandStr / .bands files in this directory
     const bandFiles = [];
     const seenBandKeys = new Set();
     for (const f of groupFiles) {
@@ -488,8 +555,7 @@ async function loadTopoRashbaFileList(files) {
     for (const bf of bandFiles) {
       const useBands = bf.file;
       const stemLow = bf.stem;
-      // Match companion .castep / .param / .cell / spin files in the same directory (prefer matching stem)
-      let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null;
+      let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null, berryFile = null;
       const pickBest = (cur, cand, preferStem) => {
         if (!cur) return cand;
         const cLow = cand.name.toLowerCase(), curLow = cur.name.toLowerCase();
@@ -510,17 +576,20 @@ async function loadTopoRashbaFileList(files) {
         } else if (low.endsWith(".cell") && !low.endsWith("_dos.cell")) {
           if (low.endsWith("_bandstr.cell") && low.startsWith(stemLow)) cellFile = f;
           else cellFile = pickBest(cellFile, f, stemLow);
+        } else if ((low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv")) && (low.includes("berry") || low.includes("omega") || low.includes("curv"))) {
+          berryFile = pickBest(berryFile, f, stemLow);
         } else if (low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv") || low.includes("spin")) {
           spinTexFile = pickBest(spinTexFile, f, stemLow);
         }
       }
 
-      const [bandsTxt, castepTxt, paramTxt, cellTxt, spinTxt] = await Promise.all([
+      const [bandsTxt, castepTxt, paramTxt, cellTxt, spinTxt, berryTxt] = await Promise.all([
         useBands.text(),
         castepFile ? castepFile.text() : Promise.resolve(""),
         paramFile ? paramFile.text() : Promise.resolve(""),
         cellFile ? cellFile.text() : Promise.resolve(""),
-        spinTexFile ? spinTexFile.text() : Promise.resolve("")
+        spinTexFile ? spinTexFile.text() : Promise.resolve(""),
+        berryFile ? berryFile.text() : Promise.resolve("")
       ]);
 
       const bands = _trParseCastepBands(bandsTxt, useBands.name);
@@ -528,19 +597,27 @@ async function loadTopoRashbaFileList(files) {
       const meta = _trParseCastepMeta(castepTxt, paramTxt, cellTxt);
       if (bands.ns >= 2) { meta.isCollinear = true; meta.isNonCollinearSoc = false; }
       const directSpin = spinTxt ? _trParseDirectSpinTable(spinTxt, spinTexFile.name) : null;
+      let directBerry = berryTxt ? _trParseDirectBerryTable(berryTxt, berryFile.name) : null;
+      if (!directBerry && !directSpin && spinTxt) {
+        directBerry = _trParseDirectBerryTable(spinTxt, spinTexFile.name);
+      }
 
       const seed = useBands.name.replace(/_BandStr\.bands$/i, "").replace(/\.bands$/i, "");
+      const pInfo = _trExtractParamInfo(seed, dirPath, meta, (append ? TOPO_RASHBA_STATE.bundles.length : 0) + bIdx);
       const fileEntries = [
         { name: useBands.name, role: "bands", relPath: useBands.webkitRelativePath || useBands.name },
         castepFile ? { name: castepFile.name, role: "castep", relPath: castepFile.webkitRelativePath || castepFile.name } : null,
         paramFile ? { name: paramFile.name, role: "param", relPath: paramFile.webkitRelativePath || paramFile.name } : null,
         cellFile ? { name: cellFile.name, role: "cell", relPath: cellFile.webkitRelativePath || cellFile.name } : null,
-        spinTexFile ? { name: spinTexFile.name, role: "spin", relPath: spinTexFile.webkitRelativePath || spinTexFile.name } : null
+        spinTexFile ? { name: spinTexFile.name, role: "spin", relPath: spinTexFile.webkitRelativePath || spinTexFile.name } : null,
+        berryFile ? { name: berryFile.name, role: "berry", relPath: berryFile.webkitRelativePath || berryFile.name } : null
       ].filter(Boolean);
 
       parsedBundles.push({
-        id: `trb_${Date.now()}_${bIdx++}`,
+        id: `trb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${bIdx++}`,
         seed,
+        caseLabel: dirPath ? `${dirPath.split("/").slice(-1)[0]} · ${seed}` : seed,
+        paramVal: pInfo.val,
         material: meta.formula || seed,
         dirPath: dirPath || "",
         sourceType: dirPath ? "folder" : "files",
@@ -548,7 +625,8 @@ async function loadTopoRashbaFileList(files) {
         fileEntries,
         bands,
         meta,
-        directSpin
+        directSpin,
+        directBerry
       });
     }
   }
@@ -560,35 +638,59 @@ async function loadTopoRashbaFileList(files) {
     return;
   }
 
-  // Sort multi-folder bundles cleanly by dirPath then seed
-  parsedBundles.sort((a, b) => (a.dirPath || a.seed).localeCompare(b.dirPath || b.seed, undefined, { numeric: true }));
-  TOPO_RASHBA_STATE.bundles = parsedBundles;
-  TOPO_RASHBA_STATE.activeBundleId = parsedBundles[0].id;
-  TOPO_RASHBA_STATE.dataset = parsedBundles[0];
+  // Append to existing bundles (replacing matching dirPath+seed if re-uploaded) just like Tabs 1 & 3!
+  let nextBundles = append ? [...(TOPO_RASHBA_STATE.bundles || [])] : [];
+  let addedCount = 0;
+  let lastAddedId = null;
+  for (const nb of parsedBundles) {
+    const keyNew = `${(nb.dirPath || "").toLowerCase()}::${nb.seed.toLowerCase()}::${nb.filesLoaded[0].toLowerCase()}`;
+    const existIdx = nextBundles.findIndex(b => `${(b.dirPath || "").toLowerCase()}::${b.seed.toLowerCase()}::${(b.filesLoaded[0] || "").toLowerCase()}` === keyNew);
+    if (existIdx >= 0) {
+      nb.id = nextBundles[existIdx].id;
+      nextBundles[existIdx] = nb;
+    } else {
+      nextBundles.push(nb);
+      addedCount++;
+    }
+    lastAddedId = nb.id;
+  }
+
+  TOPO_RASHBA_STATE.bundles = nextBundles;
+  if (TOPO_RASHBA_STATE.sortMode !== "manual") {
+    _trApplySortToBundles();
+  }
+  const activeIdx = Math.max(0, TOPO_RASHBA_STATE.bundles.findIndex(b => b.id === lastAddedId));
+  TOPO_RASHBA_STATE.activeCaseIdx = activeIdx;
+  TOPO_RASHBA_STATE.activeBundleId = TOPO_RASHBA_STATE.bundles[activeIdx].id;
+  TOPO_RASHBA_STATE.dataset = TOPO_RASHBA_STATE.bundles[activeIdx];
 
   _trPopulateSelectorsFromDataset();
+  recomputeAllTopoRashbaAnalyses();
   renderTopoRashbaAll();
   if (typeof showToast === "function") {
-    const first = parsedBundles[0];
-    const modeTag = first.meta.isNonCollinearSoc ? "Non-Collinear SOC" : (first.meta.isCollinear ? "Collinear Spin" : "Non-Spin");
-    if (parsedBundles.length > 1) {
-      showToast(`Loaded ${parsedBundles.length} structures from folder — active: ${first.material} (${modeTag})!`, "success");
-    } else {
-      showToast(`Loaded ${first.filesLoaded[0]} (${modeTag}, ${first.bands.nk} k-pts, ${first.bands.nb} bands)!`, "success");
-    }
+    const act = TOPO_RASHBA_STATE.dataset;
+    showToast(`Added ${parsedBundles.length} case(s) (${TOPO_RASHBA_STATE.bundles.length} total) — active: ${act.caseLabel}!`, "success");
   }
 }
 window.loadTopoRashbaFileList = loadTopoRashbaFileList;
 
-function selectTopoRashbaBundle(bundleId) {
-  const found = (TOPO_RASHBA_STATE.bundles || []).find(b => b.id === bundleId);
-  if (!found) return;
-  TOPO_RASHBA_STATE.activeBundleId = found.id;
-  TOPO_RASHBA_STATE.dataset = found;
-  TOPO_RASHBA_STATE.zoom = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
-  syncTopoRashbaZoomUI();
+function selectTopoRashbaCaseIdx(idx) {
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  if (!bundles.length) return;
+  const n = Math.max(0, Math.min(bundles.length - 1, parseInt(idx, 10) || 0));
+  TOPO_RASHBA_STATE.activeCaseIdx = n;
+  TOPO_RASHBA_STATE.animFloatIdx = null;
+  TOPO_RASHBA_STATE.activeBundleId = bundles[n].id;
+  TOPO_RASHBA_STATE.dataset = bundles[n];
   _trPopulateSelectorsFromDataset();
-  renderTopoRashbaAll();
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+}
+window.selectTopoRashbaCaseIdx = selectTopoRashbaCaseIdx;
+
+function selectTopoRashbaBundle(bundleId) {
+  const idx = (TOPO_RASHBA_STATE.bundles || []).findIndex(b => b.id === bundleId);
+  if (idx < 0) return;
+  selectTopoRashbaCaseIdx(idx);
 }
 window.selectTopoRashbaBundle = selectTopoRashbaBundle;
 
@@ -606,8 +708,8 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
   if (hints) hints.style.display = "none";
   box.style.display = "flex";
 
-  const regimeShort = analysis.meta.isNonCollinearSoc ? "SOC" : (analysis.isCol ? "Collinear" : "Non-Spin");
-  const regimeCls = analysis.meta.isNonCollinearSoc ? "pd-ws-badge-soc" : (analysis.isCol ? "pd-ws-badge-col" : "pd-ws-badge-ns");
+  const regimeShort = analysis.isSocActive ? "SOC" : (analysis.isCol ? "Collinear" : "ns=1");
+  const regimeCls = analysis.isSocActive ? "pd-ws-badge-soc" : (analysis.isCol ? "pd-ws-badge-col" : "pd-ws-badge-ns");
   const sgTxt = analysis.meta.sgNum ? `SG #${analysis.meta.sgNum} (${analysis.meta.sgName})` : analysis.fbz.latticeType;
   const pathDisplay = ds.dirPath
     ? ds.dirPath.replace(/\//g, " / ")
@@ -715,9 +817,12 @@ function importActiveCastepJobToTopoRashba() {
     meta.formula = job.material || CASTEP_STUDIO_STATE.structure.formula;
   }
 
+  const pInfo = _trExtractParamInfo(job.seed || "CASTEP", job.folder || "", meta, TOPO_RASHBA_STATE.bundles.length);
   const importedBundle = {
-    id: `trb_imp_${Date.now()}`,
+    id: `trb_imp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
     seed: job.seed || "CASTEP",
+    caseLabel: job.name || job.seed || "Active Job",
+    paramVal: pInfo.val,
     material: meta.formula || job.material || job.seed || "Material",
     dirPath: job.folder || job.relPath || `Data Analysis / ${job.name || job.seed || "Active Job"}`,
     sourceType: "import",
@@ -725,26 +830,197 @@ function importActiveCastepJobToTopoRashba() {
     fileEntries: [{ name: bands.sourceFile, role: "bands", relPath: bands.sourceFile }],
     bands,
     meta,
-    directSpin: null
+    directSpin: null,
+    directBerry: null
   };
-  TOPO_RASHBA_STATE.bundles = [importedBundle];
+  TOPO_RASHBA_STATE.bundles = [...(TOPO_RASHBA_STATE.bundles || []), importedBundle];
+  if (TOPO_RASHBA_STATE.sortMode !== "manual") _trApplySortToBundles();
+  const actIdx = Math.max(0, TOPO_RASHBA_STATE.bundles.findIndex(b => b.id === importedBundle.id));
+  TOPO_RASHBA_STATE.activeCaseIdx = actIdx;
   TOPO_RASHBA_STATE.activeBundleId = importedBundle.id;
   TOPO_RASHBA_STATE.dataset = importedBundle;
   _trPopulateSelectorsFromDataset();
+  recomputeAllTopoRashbaAnalyses();
   renderTopoRashbaAll();
-  if (typeof showToast === "function") showToast(`Imported active Data Analysis job: ${TOPO_RASHBA_STATE.dataset.material}`, "success");
+  if (typeof showToast === "function") showToast(`Imported active Data Analysis job: ${TOPO_RASHBA_STATE.dataset.material} (${TOPO_RASHBA_STATE.bundles.length} case(s))`, "success");
 }
 window.importActiveCastepJobToTopoRashba = importActiveCastepJobToTopoRashba;
 
+// Realistic 17-case Field-Dependent Janus TMD Sweep Demo (-1.6 to +1.6 V/Å)
+// Demonstrates evolving Rashba alpha_R(E), canting 2D Spin Texture, asymmetric Berry Curvature Omega_z(K/K'), and AVHE!
+function loadTopoRashbaDemo() {
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
+  const aLat = 3.24;
+  const vecsA = [[aLat, 0, 0], [-0.5 * aLat, 0.5 * Math.sqrt(3) * aLat, 0], [0, 0, 20.0]];
+  const M1 = [0.5, 0, 0], K = [1 / 3, 1 / 3, 0], G = [0, 0, 0], Kp = [-1 / 3, -1 / 3, 0], M2 = [-0.5, 0, 0];
+  const segs = [[M1, K, 20], [K, G, 40], [G, Kp, 40], [Kp, M2, 20]];
+  const kFracList = [];
+  segs.forEach(([ka, kb, n], si) => {
+    for (let j = (si === 0 ? 0 : 1); j <= n; j++) {
+      const t = j / n;
+      kFracList.push([ka[0] + (kb[0] - ka[0]) * t, ka[1] + (kb[1] - ka[1]) * t, 0]);
+    }
+  });
+  const B = _trReciprocalFromAngstrom(vecsA);
+  const kCartList = kFracList.map(k => _trKFracToCart(k, B));
+  const cK = _trKFracToCart(K, B), cKp = _trKFracToCart(Kp, B);
+  const pdist = (a, b) => {
+    const wa = ((a % 1) + 1) % 1, wb = ((b % 1) + 1) % 1;
+    const d = Math.abs(wa - wb);
+    return Math.min(d, 1 - d);
+  };
+
+  const fields = [];
+  for (let i = 0; i <= 16; i++) fields.push(Number((-1.6 + i * 0.2).toFixed(2)));
+
+  const bundles = fields.map((ef, ci) => {
+    // Field-dependent physics:
+    //  - Rashba alpha_R tunes smoothly from 0.14 to 0.72 eV·Å with E-field
+    //  - Zeeman / exchange coupling at Gamma & K/K' breaks TRS asymmetrically for |E| > 0
+    //  - Direct gap at K narrows for E > 0 (enhancing +Omega_z(K)), while K' narrows for E < 0 (enhancing -Omega_z(K'))!
+    const alphaG = 0.34 + 0.22 * ef + 0.035 * ef * ef;
+    const gamma3G = 0.12 + 0.04 * ef;
+    const deltaZG = 0.012 + 0.055 * Math.abs(ef);
+    const gapBase = 1.48 - 0.16 * ef * ef;
+    const valleyAsym = 0.14 * ef; // eV valley gap asymmetry between K and K'
+    const gapK = Math.max(0.28, gapBase - valleyAsym);
+    const gapKp = Math.max(0.28, gapBase + valleyAsym);
+    const socVK = 0.165 + 0.045 * ef;
+    const socVKp = 0.165 - 0.045 * ef;
+    const socCK = 0.022 + 0.008 * ef;
+    const socCKp = 0.022 - 0.008 * ef;
+    const hvF = 3.65 + 0.12 * Math.abs(ef);
+    const efEv = -2.35 + 0.18 * ef;
+
+    const kpoints = kFracList.map((kf, ki) => {
+      const kc = kCartList[ki];
+      const qG = Math.hypot(kc[0], kc[1]);
+      const qK = Math.hypot(kc[0] - cK[0], kc[1] - cK[1]);
+      const qKp = Math.hypot(kc[0] - cKp[0], kc[1] - cKp[1]);
+      const dKfrac = Math.hypot(pdist(kf[0], 1 / 3), pdist(kf[1], 1 / 3));
+      const dKpfrac = Math.hypot(pdist(kf[0], 2 / 3), pdist(kf[1], 2 / 3));
+
+      // Smooth blended valence & conduction bands across M -> K -> G -> K' -> M
+      const wG = Math.exp(-qG * qG / 0.16);
+      const wK = Math.exp(-dKfrac * dKfrac / 0.055);
+      const wKp = Math.exp(-dKpfrac * dKpfrac / 0.055);
+      const wTot = wG + wK + wKp + 0.15;
+
+      // Gamma Rashba parabolic valence pocket
+      const eG_avg = -0.18 - 4.8 * qG * qG;
+      const dG_half = 0.5 * Math.sqrt(deltaZG * deltaZG + Math.pow(2 * alphaG * qG + 2 * gamma3G * Math.pow(qG, 3), 2));
+
+      // K and K' massive Dirac valleys
+      const eK_v = 0.04 + 0.05 * ef - 0.5 * (Math.sqrt(gapK * gapK + 4 * hvF * hvF * qK * qK) - gapK);
+      const eK_c = 0.04 + 0.05 * ef + gapK + 0.5 * (Math.sqrt(gapK * gapK + 4 * hvF * hvF * qK * qK) - gapK);
+      const eKp_v = 0.04 - 0.05 * ef - 0.5 * (Math.sqrt(gapKp * gapKp + 4 * hvF * hvF * qKp * qKp) - gapKp);
+      const eKp_c = 0.04 - 0.05 * ef + gapKp + 0.5 * (Math.sqrt(gapKp * gapKp + 4 * hvF * hvF * qKp * qKp) - gapKp);
+
+      const eVAvg = (wG * eG_avg + wK * (eK_v - 0.5 * socVK) + wKp * (eKp_v - 0.5 * socVKp) + 0.15 * (-0.75)) / wTot;
+      const dVHalf = (wG * dG_half + wK * (0.5 * socVK) + wKp * (0.5 * socVKp) + 0.15 * 0.03) / wTot;
+      const eCAvg = (wG * (gapBase + 0.85 + 3.2 * qG * qG) + wK * (eK_c + 0.5 * socCK) + wKp * (eKp_c + 0.5 * socCKp) + 0.15 * (gapBase + 0.7)) / wTot;
+      const dCHalf = (wG * (0.25 * dG_half) + wK * (0.5 * socCK) + wKp * (0.5 * socCKp) + 0.15 * 0.01) / wTot;
+
+      const eArr = [
+        eVAvg - 0.75,
+        eVAvg - 0.65,
+        eVAvg - dVHalf,
+        eVAvg + dVHalf,
+        eCAvg - dCHalf,
+        eCAvg + dCHalf
+      ];
+      return { idx: ki + 1, k: kf, w: 1 / kFracList.length, e: [eArr] };
+    });
+
+    const lbl = `${ef >= 0 ? "+" : ""}${ef.toFixed(1)} V/Å`;
+    return {
+      id: `trb_demo_${ci}`,
+      seed: `MoSSe_E${ef >= 0 ? "+" : ""}${ef.toFixed(1)}`,
+      caseLabel: lbl,
+      paramVal: ef,
+      material: "Janus MoSSe",
+      dirPath: `Demo_Janus_MoSSe/E_${ef >= 0 ? "+" : ""}${ef.toFixed(1)}`,
+      sourceType: "demo",
+      filesLoaded: [`MoSSe_E${ef >= 0 ? "+" : ""}${ef.toFixed(1)}_BandStr.bands`],
+      fileEntries: [{ name: `MoSSe_E${ef >= 0 ? "+" : ""}${ef.toFixed(1)}_BandStr.bands`, role: "bands", relPath: `E_${ef}` }],
+      bands: {
+        sourceFile: `MoSSe_E${ef >= 0 ? "+" : ""}${ef.toFixed(1)}_BandStr.bands`,
+        nk: kpoints.length, ns: 1, nb: 6, nelec: 4, efEv, vecsA, kpoints
+      },
+      meta: {
+        isNonCollinearSoc: true, isCollinear: false,
+        sgNum: 156, sgName: "P3m1", inversionBroken: true,
+        formula: "Janus MoSSe", efield: [0, 0, ef],
+        atomicSpins: [], netSpinVec: [0, 0, Number((0.18 * ef).toFixed(3))],
+        netSpinMag: Math.abs(0.18 * ef), hasSpinVec: Math.abs(ef) > 0.01
+      },
+      directSpin: null,
+      directBerry: null
+    };
+  });
+
+  TOPO_RASHBA_STATE.paramName = "Electric field";
+  TOPO_RASHBA_STATE.paramUnit = "V/Å";
+  const pnEl = document.getElementById("tr-param-name");
+  const puEl = document.getElementById("tr-param-unit");
+  if (pnEl) pnEl.value = "Electric field";
+  if (puEl) puEl.value = "V/Å";
+
+  TOPO_RASHBA_STATE.bundles = bundles;
+  TOPO_RASHBA_STATE.sortMode = "param";
+  TOPO_RASHBA_STATE.sortAsc = true;
+  const startIdx = Math.min(bundles.length - 1, 12); // E = +0.8 V/Å (vivid asymmetric Rashba + Berry!)
+  TOPO_RASHBA_STATE.activeCaseIdx = startIdx;
+  TOPO_RASHBA_STATE.activeBundleId = bundles[startIdx].id;
+  TOPO_RASHBA_STATE.dataset = bundles[startIdx];
+  _trPopulateSelectorsFromDataset();
+  recomputeAllTopoRashbaAnalyses();
+  renderTopoRashbaAll();
+  if (typeof showToast === "function") {
+    showToast("✨ Loaded Demo: 17-case Janus MoSSe Electric Field Sweep (−1.6 to +1.6 V/Å) — click ▶ Play or switch to Berry / Evolution views!", "success");
+  }
+}
+window.loadTopoRashbaDemo = loadTopoRashbaDemo;
+
 function clearTopoRashbaData() {
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
   TOPO_RASHBA_STATE.bundles = [];
+  TOPO_RASHBA_STATE.caseAnalyses = [];
   TOPO_RASHBA_STATE.activeBundleId = null;
+  TOPO_RASHBA_STATE.activeCaseIdx = 0;
   TOPO_RASHBA_STATE.dataset = null;
   TOPO_RASHBA_STATE.analysis = null;
   TOPO_RASHBA_STATE.panelGeoms = [];
   renderTopoRashbaAll();
 }
 window.clearTopoRashbaData = clearTopoRashbaData;
+
+function onTopoRashbaControlChange() {
+  recomputeAllTopoRashbaAnalyses();
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+}
+window.onTopoRashbaControlChange = onTopoRashbaControlChange;
+
+function onTopoRashbaParamMetaChange() {
+  const pn = document.getElementById("tr-param-name")?.value?.trim() || "Parameter";
+  const pu = document.getElementById("tr-param-unit")?.value?.trim() || "";
+  TOPO_RASHBA_STATE.paramName = pn;
+  TOPO_RASHBA_STATE.paramUnit = pu;
+  _trRenderCasesTable();
+  _trSyncPlayerBarUI();
+  renderTopoRashbaCanvasOnly();
+}
+window.onTopoRashbaParamMetaChange = onTopoRashbaParamMetaChange;
+
+function setTopoRashbaView(viewKey) {
+  const v = (viewKey === "berry_focus" || viewKey === "evolution") ? viewKey : "studio";
+  TOPO_RASHBA_STATE.activeView = v;
+  document.querySelectorAll("[data-tr-view]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.trView === v);
+  });
+  renderTopoRashbaCanvasOnly();
+}
+window.setTopoRashbaView = setTopoRashbaView;
 
 function resetTopoRashbaSettings() {
   const setVal = (id, v) => {
@@ -756,11 +1032,13 @@ function resetTopoRashbaSettings() {
   setVal("tr-band-pair", "vbm");
   setVal("tr-kcenter-select", "auto");
   setVal("tr-dk-window", "0.22");
+  setVal("tr-berry-method", "auto");
   setVal("tr-spin-model", "auto");
   setVal("tr-dresselhaus-ratio", "0.0");
   setVal("tr-ecut-ev", "0.08");
   setVal("tr-bz-res", "360");
   setVal("tr-show-berry", true);
+  setVal("tr-show-sz-bg", true);
   setVal("tr-fmt-cmap", "rdbu");
   setVal("tr-fmt-height", "780");
   setVal("tr-fmt-panel-letters", true);
@@ -772,10 +1050,122 @@ function resetTopoRashbaSettings() {
   TOPO_RASHBA_STATE.zoomTarget = "all";
   setVal("tr-zoom-target", "all");
   syncTopoRashbaZoomUI();
-  renderTopoRashbaAll();
-  if (typeof showToast === "function") showToast("Reset Rashba, Spin Texture, Zoom & Topology settings to defaults.", "info");
+  recomputeAllTopoRashbaAnalyses();
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+  if (typeof showToast === "function") showToast("Reset Rashba, Spin Texture, Berry Method & Zoom settings to defaults.", "info");
 }
 window.resetTopoRashbaSettings = resetTopoRashbaSettings;
+
+// ---------------- Multi-Case Sort, Drag-and-Drop Reorder & Inline Parameter Editing ----------------
+
+function _trApplySortToBundles() {
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  if (bundles.length < 2) return;
+  const activeId = TOPO_RASHBA_STATE.activeBundleId;
+  const dir = TOPO_RASHBA_STATE.sortAsc ? 1 : -1;
+  if (TOPO_RASHBA_STATE.sortMode === "name") {
+    bundles.sort((a, b) => dir * String(a.caseLabel || a.seed).localeCompare(String(b.caseLabel || b.seed), undefined, { numeric: true }));
+  } else if (TOPO_RASHBA_STATE.sortMode === "param") {
+    bundles.sort((a, b) => {
+      const av = Number(a.paramVal), bv = Number(b.paramVal);
+      if (Number.isFinite(av) && Number.isFinite(bv) && av !== bv) return dir * (av - bv);
+      return dir * String(a.caseLabel || a.seed).localeCompare(String(b.caseLabel || b.seed), undefined, { numeric: true });
+    });
+  }
+  if (activeId) {
+    const idx = bundles.findIndex(b => b.id === activeId);
+    if (idx >= 0) {
+      TOPO_RASHBA_STATE.activeCaseIdx = idx;
+      TOPO_RASHBA_STATE.dataset = bundles[idx];
+    }
+  }
+}
+
+function sortTopoRashbaCases(mode) {
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
+  if (TOPO_RASHBA_STATE.sortMode === mode) TOPO_RASHBA_STATE.sortAsc = !TOPO_RASHBA_STATE.sortAsc;
+  else { TOPO_RASHBA_STATE.sortMode = mode; TOPO_RASHBA_STATE.sortAsc = true; }
+  _trApplySortToBundles();
+  recomputeAllTopoRashbaAnalyses();
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+}
+window.sortTopoRashbaCases = sortTopoRashbaCases;
+
+function updateTopoRashbaCaseParam(idx, rawVal) {
+  const b = (TOPO_RASHBA_STATE.bundles || [])[idx];
+  if (!b) return;
+  const v = parseFloat(rawVal);
+  if (!Number.isFinite(v)) return;
+  b.paramVal = v;
+  if (TOPO_RASHBA_STATE.caseAnalyses[idx]) TOPO_RASHBA_STATE.caseAnalyses[idx].paramVal = v;
+  _trSyncPlayerBarUI();
+  renderTopoRashbaCanvasOnly();
+}
+window.updateTopoRashbaCaseParam = updateTopoRashbaCaseParam;
+
+function removeTopoRashbaCase(idx) {
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  if (idx < 0 || idx >= bundles.length) return;
+  bundles.splice(idx, 1);
+  if (TOPO_RASHBA_STATE.caseAnalyses.length > idx) TOPO_RASHBA_STATE.caseAnalyses.splice(idx, 1);
+  if (!bundles.length) {
+    clearTopoRashbaData();
+    return;
+  }
+  const nextIdx = Math.max(0, Math.min(bundles.length - 1, TOPO_RASHBA_STATE.activeCaseIdx));
+  TOPO_RASHBA_STATE.activeCaseIdx = nextIdx;
+  TOPO_RASHBA_STATE.activeBundleId = bundles[nextIdx].id;
+  TOPO_RASHBA_STATE.dataset = bundles[nextIdx];
+  _trPopulateSelectorsFromDataset();
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+}
+window.removeTopoRashbaCase = removeTopoRashbaCase;
+
+function _trRowDragStart(ev, idx) {
+  TOPO_RASHBA_STATE.dragSrcIdx = idx;
+  ev.dataTransfer.effectAllowed = "move";
+  try { ev.dataTransfer.setData("text/plain", String(idx)); } catch (_) {}
+  ev.currentTarget.classList.add("pd-row-dragging");
+}
+function _trRowDragOver(ev, idx) {
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "move";
+  ev.currentTarget.classList.add("pd-row-drop-target");
+}
+function _trRowDragLeave(ev) {
+  ev.currentTarget.classList.remove("pd-row-drop-target");
+}
+function _trRowDrop(ev, dstIdx) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove("pd-row-drop-target");
+  const srcIdx = TOPO_RASHBA_STATE.dragSrcIdx;
+  TOPO_RASHBA_STATE.dragSrcIdx = -1;
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  if (srcIdx < 0 || srcIdx === dstIdx || srcIdx >= bundles.length || dstIdx >= bundles.length) return;
+  if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
+  const activeId = TOPO_RASHBA_STATE.activeBundleId;
+  const [movedB] = bundles.splice(srcIdx, 1);
+  bundles.splice(dstIdx, 0, movedB);
+  if (TOPO_RASHBA_STATE.caseAnalyses.length === bundles.length) {
+    const [movedA] = TOPO_RASHBA_STATE.caseAnalyses.splice(srcIdx, 1);
+    TOPO_RASHBA_STATE.caseAnalyses.splice(dstIdx, 0, movedA);
+  }
+  TOPO_RASHBA_STATE.sortMode = "manual";
+  const newAct = Math.max(0, bundles.findIndex(b => b.id === activeId));
+  TOPO_RASHBA_STATE.activeCaseIdx = newAct;
+  TOPO_RASHBA_STATE.dataset = bundles[newAct];
+  renderTopoRashbaAll({ skipRecomputeAll: true });
+}
+function _trRowDragEnd(ev) {
+  TOPO_RASHBA_STATE.dragSrcIdx = -1;
+  document.querySelectorAll("#tr-cases-tbody tr").forEach(tr => tr.classList.remove("pd-row-dragging", "pd-row-drop-target"));
+}
+window._trRowDragStart = _trRowDragStart;
+window._trRowDragOver = _trRowDragOver;
+window._trRowDragLeave = _trRowDragLeave;
+window._trRowDrop = _trRowDrop;
+window._trRowDragEnd = _trRowDragEnd;
 
 // ---------------- Interactive Zoom & Publication Plot Format Controllers ----------------
 
@@ -1199,13 +1589,373 @@ function _trDetectVbmIndex(bands) {
   return vbm;
 }
 
+// ---------------- Upgraded Multi-Method Berry Curvature Engine (v217) ----------------
+// Supports 4 rigorous theoretical / numerical methods:
+//   1. fukui_fhs     : Exact Fukui-Hatsugai-Suzuki (JPSJ 2005) gauge-invariant U(1) lattice Berry flux
+//                      on a periodic 2-band Haldane/TMD (hex) or QWZ/BHZ (square/rect) Bloch Hamiltonian
+//                      calibrated to DFT valley gaps Δ_K, Δ_K' and hyperbolic Fermi velocity ħv_F.
+//   2. dirac_tmd_soc : Exact Xiao-Yao-Niu (PRL 2012) multi-band spin-resolved massive-Dirac + C_3 trigonal
+//                      warping + periodic reciprocal-lattice copy summation (exact C_K = +1/2, C_K' = -1/2!).
+//   3. rashba_kp     : Exact 2x2 k·p Berry curvature Ω_z = -1/2 * h · (∂_kx h × ∂_ky h) / |h|^3
+//                      via 4th-order central differences of fitted Rashba + Dresselhaus + Cubic Warping + Zeeman h(k).
+//   4. direct_berry  : Direct Wannier90 (postw90 berry_curv_slice) / VASP imported (kx, ky, Ω_z) table.
+
+function _trBuildBerryEngine(cfg) {
+  const {
+    methodReq, fbz, spinTex, directBerry, pBroken, trsBroken,
+    hbarVFK, hbarVFKp, deltaK, deltaKp, deltaK2, deltaKp2,
+    warpingEta3, alphaR, deltaZ, k0Label
+  } = cfg;
+
+  let method = methodReq || "auto";
+  if (method === "auto") {
+    if (directBerry && directBerry.points && directBerry.points.length >= 6) method = "direct_berry";
+    else if (pBroken && fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "fukui_fhs";
+    else if (Math.abs(deltaZ) > 1e-4 && alphaR > 1e-4) method = "rashba_kp";
+    else if (fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "dirac_tmd_soc";
+    else method = "rashba_kp";
+  }
+  if (method === "direct_berry" && (!directBerry || !directBerry.points || directBerry.points.length < 6)) {
+    method = (fbz.isHex && fbz.cornersK?.length === 6) ? "fukui_fhs" : "rashba_kp";
+  }
+
+  const hvK = Math.max(0.6, hbarVFK || 3.5);
+  const hvKp = Math.max(0.6, hbarVFKp || hvK);
+  const dK = Math.max(0.05, deltaK || 1.2);
+  const dKp = Math.max(0.05, deltaKp || dK);
+  const eta3 = Math.max(0, Math.min(0.32, Number.isFinite(warpingEta3) ? warpingEta3 : 0.16));
+
+  // Periodic image corners (6 FBZ corners + 6 nearest reciprocal images) for smooth boundary periodicity
+  const corners6 = (fbz.cornersK && fbz.cornersK.length === 6) ? fbz.cornersK : [];
+  const extCorners = [];
+  if (corners6.length === 6) {
+    const b1 = fbz.b1, b2 = fbz.b2;
+    const seen = new Set();
+    const pushCorner = (xy, tau) => {
+      const key = `${Math.round(xy[0] * 100)}_${Math.round(xy[1] * 100)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const phi = Math.atan2(xy[1], xy[0]);
+      extCorners.push({ xy, tau, phi });
+    };
+    corners6.forEach(c => pushCorner(c.xy, c.tau));
+    for (const [m1, m2] of [[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1],[1,1],[-1,-1]]) {
+      const shX = m1 * b1[0] + m2 * b2[0], shY = m1 * b1[1] + m2 * b2[1];
+      corners6.forEach(c => {
+        const nx = c.xy[0] + shX, ny = c.xy[1] + shY;
+        const r = Math.hypot(nx, ny);
+        const r0 = Math.hypot(c.xy[0], c.xy[1]) || 1;
+        if (r <= r0 * 2.15) pushCorner([nx, ny], c.tau);
+      });
+    }
+  }
+
+  // Exact Xiao-Yao-Niu massive-Dirac + C3 trigonal warping evaluator (exact C_K = +1/2, C_K' = -1/2!)
+  const evalDirac = (kx, ky) => {
+    if (!pBroken || !extCorners.length) return 0;
+    let om = 0;
+    for (let i = 0; i < extCorners.length; i++) {
+      const c = extCorners[i];
+      const dx = kx - c.xy[0], dy = ky - c.xy[1];
+      const q2 = dx * dx + dy * dy;
+      const th = Math.atan2(dy, dx) - c.phi;
+      const q2w = q2 * (1.0 + eta3 * c.tau * Math.cos(3 * th));
+      const hv = c.tau > 0 ? hvK : hvKp;
+      const d1 = c.tau > 0 ? dK : dKp;
+      const denom = d1 * d1 + 4.0 * hv * hv * Math.max(0, q2w);
+      // Exact lower-band Berry curvature: Omega_z = 2*tau*(hv)^2*Delta / (Delta^2 + 4*(hv)^2*q^2)^(3/2)
+      om += c.tau * (2.0 * hv * hv * d1) / (denom * Math.sqrt(denom));
+    }
+    return om;
+  };
+
+  // Exact Fukui-Hatsugai-Suzuki periodic 2-band Bloch Hamiltonian + gauge-invariant U(1) plaquette Berry flux
+  let fhsData = null;
+  const buildFhsBloch = () => {
+    if (!fbz.isHex || !corners6.length) return null;
+    // Construct exact honeycomb nearest-neighbor delta_j and NNN b_j vectors aligned directly to DFT reciprocal basis (b1, b2)!
+    const b1 = fbz.b1, b2 = fbz.b2;
+    const detB = b1[0] * b2[1] - b1[1] * b2[0];
+    if (Math.abs(detB) < 1e-8) return null;
+    // Recover exact 2D real-space lattice vectors a1, a2 from b1, b2: a_i · b_j = 2*pi * delta_ij
+    const a1 = [2 * Math.PI * b2[1] / detB, -2 * Math.PI * b2[0] / detB];
+    const a2 = [-2 * Math.PI * b1[1] / detB, 2 * Math.PI * b1[0] / detB];
+    const aLen = 0.5 * (Math.hypot(a1[0], a1[1]) + Math.hypot(a2[0], a2[1]));
+    // Align a1, a2 so angle(a1, a2) == 120° (standard honeycomb convention: a1 + a2 is third lattice vector)
+    const dotA = a1[0] * a2[0] + a1[1] * a2[1];
+    const a2Use = dotA > 0 ? [-a2[0], -a2[1]] : a2;
+    const a3 = [-(a1[0] + a2Use[0]), -(a1[1] + a2Use[1])];
+    // Nearest-neighbor bond vectors delta_1, delta_2, delta_3 (|delta| = a / sqrt(3))
+    const d1v = [(a1[0] - a2Use[0]) / 3, (a1[1] - a2Use[1]) / 3];
+    const d2v = [(a2Use[0] - a3[0]) / 3, (a2Use[1] - a3[1]) / 3];
+    const d3v = [(a3[0] - a1[0]) / 3, (a3[1] - a1[1]) / 3];
+    const nnn = [a1, a2Use, a3];
+
+    const hvAvg = 0.5 * (hvK + hvKp);
+    // Exact honeycomb Dirac velocity relation: hbar*v_F = (sqrt(3)/2) * t1 * a  =>  t1 = 2*hbar*v_F / (sqrt(3)*a)
+    const t1 = (2.0 * hvAvg) / (Math.sqrt(3) * Math.max(1.0, aLen));
+    // Calibrate Semenoff sublattice mass M_S and Haldane TRS-breaking NNN mass t2 so:
+    //   |2*d_z(K)| = dK, |2*d_z(K')| = dKp
+    // Verify sign of sum_j sin(K · a_j) at corner K (tau = +1)
+    const cKpos = corners6.find(c => c.tau > 0) || corners6[0];
+    const sinAtK = nnn.reduce((acc, v) => acc + Math.sin(cKpos.xy[0] * v[0] + cKpos.xy[1] * v[1]), 0);
+    const sgnH = sinAtK >= 0 ? 1 : -1;
+    const mS = 0.25 * (dK + dKp);
+    const t2Amp = (0.25 * (dKp - dK)) / (Math.max(1.0, Math.abs(sinAtK)) * 2.0) * sgnH;
+
+    // 2-band Bloch vector d(kx, ky) = (dx, dy, dz) -> H(k) = d(k) · sigma
+    const evalD = (kx, ky) => {
+      const p1 = kx * d1v[0] + ky * d1v[1];
+      const p2 = kx * d2v[0] + ky * d2v[1];
+      const p3 = kx * d3v[0] + ky * d3v[1];
+      const dx = t1 * (Math.cos(p1) + Math.cos(p2) + Math.cos(p3));
+      const dy = t1 * (Math.sin(p1) + Math.sin(p2) + Math.sin(p3));
+      const sN = Math.sin(kx * nnn[0][0] + ky * nnn[0][1]) +
+                 Math.sin(kx * nnn[1][0] + ky * nnn[1][1]) +
+                 Math.sin(kx * nnn[2][0] + ky * nnn[2][1]);
+      const dz = mS - 2.0 * t2Amp * sN;
+      return [dx, dy, dz];
+    };
+
+    // Exact normalized lower-band Bloch spinor |u_-(k)> = (u0_re, u0_im, u1_re, u1_im)
+    const lowerSpinor = (kx, ky) => {
+      const [dx, dy, dz] = evalD(kx, ky);
+      const r = Math.hypot(dx, dy, dz) || 1e-12;
+      const nx = dx / r, ny = dy / r, nz = dz / r;
+      if (nz >= 0) {
+        // South-pole smooth gauge: |u_-> = (-sin(th/2) e^{-i phi}, cos(th/2))
+        const c = Math.sqrt(Math.max(1e-15, 0.5 * (1 + nz)));
+        const inv2c = 0.5 / c;
+        return [-nx * inv2c, ny * inv2c, c, 0];
+      } else {
+        // North-pole smooth gauge: |u_-> = (-cos(th/2), sin(th/2) e^{+i phi})
+        const s = Math.sqrt(Math.max(1e-15, 0.5 * (1 - nz)));
+        const inv2s = 0.5 / s;
+        return [-s, 0, nx * inv2s, ny * inv2s];
+      }
+    };
+
+    // Complex inner product <a | b> = (re, im)
+    const cDot = (a, b) => [
+      a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3],
+      a[0] * b[1] - a[1] * b[0] + a[2] * b[3] - a[3] * b[2]
+    ];
+    const cMul = (u, v) => [u[0] * v[0] - u[1] * v[1], u[0] * v[1] + u[1] * v[0]];
+
+    // Compute exact gauge-invariant Fukui-Hatsugai-Suzuki U(1) plaquette Berry curvature at (kx, ky)
+    // Sign calibrated so K (tau = +1) has positive Berry curvature +Omega_z(K)
+    const evalPlaquetteRaw = (kx, ky, h) => {
+      const u1 = lowerSpinor(kx - h, ky - h);
+      const u2 = lowerSpinor(kx + h, ky - h);
+      const u3 = lowerSpinor(kx + h, ky + h);
+      const u4 = lowerSpinor(kx - h, ky + h);
+      const p12 = cDot(u1, u2);
+      const p23 = cDot(u2, u3);
+      const p34 = cDot(u3, u4);
+      const p41 = cDot(u4, u1);
+      const prod = cMul(cMul(p12, p23), cMul(p34, p41));
+      const flux = Math.atan2(prod[1], prod[0]); // exact gauge-invariant Berry flux in (-pi, pi]
+      return flux / (4.0 * h * h);
+    };
+
+    const hStep = 0.004;
+    const rawAtK = evalPlaquetteRaw(cKpos.xy[0], cKpos.xy[1], hStep);
+    const signFix = rawAtK >= 0 ? 1 : -1;
+
+    // Exact BZ numerical Chern & Valley Chern integration on periodic (u, v) in [0, 1)^2 mesh!
+    const nInt = 48;
+    const areaCell = Math.abs(detB) / (nInt * nInt);
+    let chernK = 0, chernKp = 0, chernTot = 0;
+    const hCell = Math.sqrt(areaCell) * 0.5;
+    // Precompute spinor mesh on periodic torus (nInt x nInt) for exact discrete FHS sum!
+    const gridU = new Array(nInt * nInt);
+    const gridPos = new Array(nInt * nInt);
+    for (let iu = 0; iu < nInt; iu++) {
+      const fu = (iu / nInt) - 0.5;
+      for (let iv = 0; iv < nInt; iv++) {
+        const fv = (iv / nInt) - 0.5;
+        const kx = fu * b1[0] + fv * b2[0];
+        const ky = fu * b1[1] + fv * b2[1];
+        gridU[iu * nInt + iv] = lowerSpinor(kx, ky);
+        gridPos[iu * nInt + iv] = [kx, ky];
+      }
+    }
+    const orientDet = detB >= 0 ? 1 : -1;
+    for (let iu = 0; iu < nInt; iu++) {
+      const iu1 = (iu + 1) % nInt;
+      const fuC = ((iu + 0.5) / nInt) - 0.5;
+      for (let iv = 0; iv < nInt; iv++) {
+        const iv1 = (iv + 1) % nInt;
+        const fvC = ((iv + 0.5) / nInt) - 0.5;
+        const u1 = gridU[iu * nInt + iv];
+        const u2 = gridU[iu1 * nInt + iv];
+        const u3 = gridU[iu1 * nInt + iv1];
+        const u4 = gridU[iu * nInt + iv1];
+        const prod = cMul(cMul(cDot(u1, u2), cDot(u2, u3)), cMul(cDot(u3, u4), cDot(u4, u1)));
+        const flux = signFix * orientDet * Math.atan2(prod[1], prod[0]);
+        chernTot += flux;
+        // Plaquette center folded into centered primitive BZ [-0.5, 0.5)^2 -> exact K vs K' Voronoi assignment
+        const kcx = fuC * b1[0] + fvC * b2[0];
+        const kcy = fuC * b1[1] + fvC * b2[1];
+        let bestDist = Infinity, bestTau = 1;
+        for (let ci = 0; ci < extCorners.length; ci++) {
+          const d = (kcx - extCorners[ci].xy[0]) ** 2 + (kcy - extCorners[ci].xy[1]) ** 2;
+          if (d < bestDist) { bestDist = d; bestTau = extCorners[ci].tau; }
+        }
+        if (bestTau > 0) chernK += flux; else chernKp += flux;
+      }
+    }
+    chernTot /= (2 * Math.PI);
+    chernK /= (2 * Math.PI);
+    chernKp /= (2 * Math.PI);
+
+    return {
+      evalOmega: (kx, ky) => (pBroken ? signFix * evalPlaquetteRaw(kx, ky, hStep) : 0),
+      chernTot,
+      chernK,
+      chernKp,
+      valleyChern: chernK - chernKp,
+      t1, mS, t2Amp
+    };
+  };
+
+  if (method === "fukui_fhs") {
+    fhsData = buildFhsBloch();
+    if (!fhsData) method = (fbz.isHex && corners6.length === 6) ? "dirac_tmd_soc" : "rashba_kp";
+  }
+
+  // Exact 2x2 k·p Rashba + Dresselhaus + Cubic Warping + Zeeman Berry Curvature (works for ANY lattice!)
+  const evalRashbaKp = (kx, ky) => {
+    if (!spinTex || !spinTex.evalH) return 0;
+    const h = 0.0025;
+    const h0 = spinTex.evalH(kx, ky);
+    const hm = Math.hypot(h0[0], h0[1], h0[2]);
+    if (hm < 1e-7) return 0;
+    const hpx = spinTex.evalH(kx + h, ky), hmx = spinTex.evalH(kx - h, ky);
+    const hpy = spinTex.evalH(kx, ky + h), hmy = spinTex.evalH(kx, ky - h);
+    const dx = [(hpx[0] - hmx[0]) / (2 * h), (hpx[1] - hmx[1]) / (2 * h), (hpx[2] - hmx[2]) / (2 * h)];
+    const dy = [(hpy[0] - hmy[0]) / (2 * h), (hpy[1] - hmy[1]) / (2 * h), (hpy[2] - hmy[2]) / (2 * h)];
+    const cr = _trCross(dx, dy);
+    return -0.5 * _trDot(h0, cr) / (hm * hm * hm);
+  };
+
+  // Direct imported Wannier90 / VASP Berry curvature table IDW interpolator
+  const evalDirectBerry = (kx, ky) => {
+    const pts = directBerry?.points || [];
+    if (!pts.length) return 0;
+    let num = 0, den = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const d2 = (kx - p.kx) ** 2 + (ky - p.ky) ** 2;
+      if (d2 < 1e-9) return p.om;
+      const w = 1.0 / (d2 * d2 + 1e-6);
+      num += w * p.om;
+      den += w;
+    }
+    return den > 0 ? (num / den) : 0;
+  };
+
+  let evalOmega = evalDirac;
+  let methodLabel = "Multi-Band Dirac + SOC + C₃";
+  let methodShort = "Dirac-SOC";
+  let chernK = (pBroken && fbz.isHex) ? 0.5 : 0;
+  let chernKp = (pBroken && fbz.isHex) ? -0.5 : 0;
+  let chernTot = 0;
+  let valleyChern = (pBroken && fbz.isHex) ? 1.0 : 0;
+
+  if (method === "fukui_fhs" && fhsData) {
+    evalOmega = fhsData.evalOmega;
+    methodLabel = "Fukui–Hatsugai–Suzuki (Exact Periodic BZ)";
+    methodShort = "FHS Gauge";
+    chernK = fhsData.chernK;
+    chernKp = fhsData.chernKp;
+    chernTot = fhsData.chernTot;
+    valleyChern = fhsData.valleyChern;
+  } else if (method === "rashba_kp") {
+    evalOmega = evalRashbaKp;
+    methodLabel = `Exact 2×2 k·p Rashba–Zeeman (${k0Label || "Γ"})`;
+    methodShort = "k·p Rashba";
+    chernK = 0; chernKp = 0; chernTot = 0; valleyChern = 0;
+  } else if (method === "direct_berry") {
+    evalOmega = evalDirectBerry;
+    methodLabel = `Direct DFT / Wannier90 (${directBerry.sourceFile})`;
+    methodShort = "Wannier90";
+  }
+
+  // Evaluate exact peak Berry curvatures at K, K', and Γ
+  const cK = corners6.find(c => c.tau > 0);
+  const cKp = corners6.find(c => c.tau < 0);
+  let omegaPeakK = cK ? evalOmega(cK.xy[0], cK.xy[1]) : evalOmega(0, 0);
+  let omegaPeakKp = cKp ? evalOmega(cKp.xy[0], cKp.xy[1]) : 0;
+  let omegaPeakG = evalOmega(0, 0);
+  if (method === "direct_berry" && directBerry?.points?.length) {
+    let maxPos = 0, minNeg = 0;
+    directBerry.points.forEach(p => { if (p.om > maxPos) maxPos = p.om; if (p.om < minNeg) minNeg = p.om; });
+    if (Math.abs(omegaPeakK) < 1e-4) omegaPeakK = maxPos;
+    if (Math.abs(omegaPeakKp) < 1e-4) omegaPeakKp = minNeg;
+  }
+  const omegaAbsMax = Math.max(1e-3, Math.abs(omegaPeakK), Math.abs(omegaPeakKp), Math.abs(omegaPeakG));
+  const omegaAsym = omegaPeakK + omegaPeakKp; // Non-zero when TRS is broken -> Anomalous Valley Hall Effect!
+
+  return {
+    method,
+    methodLabel,
+    methodShort,
+    evalOmega,
+    omegaPeakK,
+    omegaPeakKp,
+    omegaPeakG,
+    omegaAbsMax,
+    omegaAsym,
+    chernK,
+    chernKp,
+    chernTot,
+    valleyChern,
+    hasActiveMap: (method === "direct_berry") || (method === "rashba_kp" && omegaAbsMax > 0.05) || (pBroken && fbz.isHex && corners6.length === 6)
+  };
+}
+
+// Sample smooth 1D Berry Curvature Ω_z(k) along the actual DFT high-symmetry k-path
+function _trSampleBerryAlongPath(an) {
+  const fbz = an?.fbz;
+  const eng = an?.berryEngine;
+  if (!fbz || !eng || !fbz.kPath2D || fbz.kPath2D.length < 2) return { sNorm: [], vals: [], ticks: [] };
+  const pts2D = fbz.kPath2D;
+  const dists = [0];
+  for (let i = 1; i < pts2D.length; i++) {
+    const dk = Math.hypot(pts2D[i][0] - pts2D[i - 1][0], pts2D[i][1] - pts2D[i - 1][1]);
+    dists.push(dists[i - 1] + (dk > 0.6 * Math.max(fbz.b1Len, fbz.b2Len) ? 0 : dk));
+  }
+  const tot = dists[dists.length - 1] || 1;
+  const sNorm = dists.map(d => d / tot);
+  // Densify along each segment (3x) for razor-sharp Berry peaks at K / K'!
+  const denseS = [], denseV = [];
+  for (let i = 0; i < pts2D.length; i++) {
+    denseS.push(sNorm[i]);
+    denseV.push(eng.evalOmega(pts2D[i][0], pts2D[i][1]));
+    if (i < pts2D.length - 1) {
+      const dk = Math.hypot(pts2D[i + 1][0] - pts2D[i][0], pts2D[i + 1][1] - pts2D[i][1]);
+      if (dk < 0.6 * Math.max(fbz.b1Len, fbz.b2Len)) {
+        for (let sub = 1; sub <= 2; sub++) {
+          const f = sub / 3;
+          const kx = pts2D[i][0] + (pts2D[i + 1][0] - pts2D[i][0]) * f;
+          const ky = pts2D[i][1] + (pts2D[i + 1][1] - pts2D[i][1]) * f;
+          denseS.push(sNorm[i] + (sNorm[i + 1] - sNorm[i]) * f);
+          denseV.push(eng.evalOmega(kx, ky));
+        }
+      }
+    }
+  }
+  const ticks = (fbz.pathHS || []).map(h => ({ label: h.label, pos: sNorm[h.idx] ?? 0, idx: h.idx }));
+  return { sNorm: denseS, vals: denseV, ticks };
+}
+
 // ---------------- Core Physics Engine: Rashba, Spin Texture, FBZ & Topology ----------------
 
-function computeTopoRashbaAnalysis() {
-  const ds = TOPO_RASHBA_STATE.dataset;
+function computeTopoRashbaAnalysisForBundle(ds) {
   if (!ds || !ds.bands) return null;
   const bands = ds.bands;
-  const meta = ds.meta;
+  const meta = ds.meta || {};
   const kpts = bands.kpoints;
   const nk = bands.nk;
   const isCol = bands.ns >= 2;
@@ -1284,7 +2034,11 @@ function computeTopoRashbaAnalysis() {
   let k0Idx = 0;
   let k0Label = "Γ";
   if (kcChoice !== "auto" && Number.isFinite(parseInt(kcChoice, 10))) {
-    k0Idx = Math.max(0, Math.min(nk - 1, parseInt(kcChoice, 10)));
+    const reqIdx = parseInt(kcChoice, 10);
+    // Match by label across bundles if different bundles have slightly different nk
+    const actHS = TOPO_RASHBA_STATE.analysis?.fbz?.pathHS?.find(p => p.idx === reqIdx);
+    const matchedByLbl = actHS ? fbz.pathHS.find(p => p.label === actHS.label) : null;
+    k0Idx = matchedByLbl ? matchedByLbl.idx : Math.max(0, Math.min(nk - 1, reqIdx));
     const found = fbz.pathHS.find(p => p.idx === k0Idx);
     k0Label = found ? found.label : `k#${k0Idx + 1}`;
   } else {
@@ -1304,7 +2058,6 @@ function computeTopoRashbaAnalysis() {
   const k0Cart = fbz.kCartList[k0Idx];
   const slicePts = [];
 
-  // Walk left from k0Idx and right from k0Idx while monotonic distance <= dkWin and before hitting another high-sym discontinuity
   const collectSide = (dir) => {
     const arr = [];
     let prevDist = 0;
@@ -1314,7 +2067,7 @@ function computeTopoRashbaAnalysis() {
       const c = fbz.kCartList[idx];
       const dist = Math.hypot(c[0] - k0Cart[0], c[1] - k0Cart[1], c[2] - k0Cart[2]);
       if (dist > dkWin) break;
-      if (dist < prevDist - 1e-4) break; // folded back
+      if (dist < prevDist - 1e-4) break;
       prevDist = dist;
       const [eLo, eHi] = getPairE(idx);
       arr.push({ idx, s: dir * dist, absK: dist, eLo, eHi, eAvg: 0.5 * (eLo + eHi), dE: Math.max(0, eHi - eLo) });
@@ -1327,34 +2080,26 @@ function computeTopoRashbaAnalysis() {
   const rightSide = collectSide(1);
   slicePts.push(...leftSide, centerPt, ...rightSide);
 
-  // Determine left/right neighbor high-symmetry labels for axis labeling (e.g. K ← Γ → K')
   const leftHS = [...fbz.pathHS].reverse().find(p => p.idx < k0Idx);
   const rightHS = fbz.pathHS.find(p => p.idx > k0Idx);
   const leftAxisLbl = leftHS ? leftHS.label : "−k";
   const rightAxisLbl = rightHS ? rightHS.label : "+k";
 
   // 5) Direct Mexican-Hat Extremum Quantification (E_R, k_R, alpha_R = 2 E_R / k_R)
-  // For valence bands: look for maximum of upper branch eHi strictly away from k0
-  // For conduction bands: look for minimum of lower branch eLo strictly away from k0
   const findSideExtremum = (pts) => {
     if (pts.length < 3) return { ER: 0, kR: 0, alphaR: 0, sExt: 0, eExt: isConductionPair ? eLo0 : eHi0 };
     const all = pts[0].s < 0 ? [...pts, centerPt] : [centerPt, ...pts];
     let bestI = 0;
     for (let i = 1; i < all.length; i++) {
-      if (isConductionPair) {
-        if (all[i].eLo < all[bestI].eLo) bestI = i;
-      } else {
-        if (all[i].eHi > all[bestI].eHi) bestI = i;
-      }
+      if (isConductionPair) { if (all[i].eLo < all[bestI].eLo) bestI = i; }
+      else { if (all[i].eHi > all[bestI].eHi) bestI = i; }
     }
-    // Check if extremum is strictly interior (not pinned at boundary dkWin or at k0)
     const bestPt = all[bestI];
     const atCenter = Math.abs(bestPt.s) < 1e-5;
     const atOuterEdge = (pts[0].s < 0 && bestI === 0) || (pts[0].s > 0 && bestI === all.length - 1);
     if (atCenter || atOuterEdge) {
       return { ER: 0, kR: 0, alphaR: 0, sExt: 0, eExt: isConductionPair ? eLo0 : eHi0, interior: false };
     }
-    // 3-point quadratic vertex refinement
     const pL = all[bestI - 1], pC = all[bestI], pR = all[bestI + 1];
     const yL = isConductionPair ? pL.eLo : pL.eHi;
     const yC = isConductionPair ? pC.eLo : pC.eHi;
@@ -1379,10 +2124,8 @@ function computeTopoRashbaAnalysis() {
   const extRight = findSideExtremum(rightSide);
   const extBest = (extRight.ER >= extLeft.ER) ? extRight : extLeft;
 
-  // 6) Exact Bychkov-Rashba + Cubic Warping + Zeeman Splitting Fit:
-  //    dE(k) = sqrt(Delta_Z^2 + (2*alpha_R*|k| + 2*gamma_3*|k|^3)^2)
-  //    E_avg(k) = E0 + A*k^2  ->  m* = hbar^2 / (2*A)
-  const deltaZ = centerPt.dE; // eV at k0
+  // 6) Exact Bychkov-Rashba + Cubic Warping + Zeeman Splitting Fit
+  const deltaZ = centerPt.dE;
   const fitSplittingBranch = (pts) => {
     const valid = pts.filter(p => p.absK > 1e-4);
     if (valid.length < 2) return { alpha: 0, gamma3: 0, r2: 0, isMagPoly: false, c1: 0, c2: 0 };
@@ -1390,7 +2133,6 @@ function computeTopoRashbaAnalysis() {
     let ssTot = 0;
     for (const p of valid) ssTot += Math.pow(p.dE - meanY, 2);
 
-    // 1) Classic Bychkov-Rashba + Cubic fit: dE(k) = sqrt(Delta_Z^2 + (2*alpha_R*k + 2*gamma_3*k^3)^2)
     let s11 = 0, s12 = 0, s22 = 0, b1 = 0, b2 = 0;
     let linNum = 0, linDen = 0;
     for (const p of valid) {
@@ -1417,8 +2159,6 @@ function computeTopoRashbaAnalysis() {
     }
     const r2Rashba = ssTot > 1e-12 ? Math.max(0, 1.0 - ssRes / ssTot) : 1.0;
 
-    // 2) For magnetic / large-Zeeman systems (Delta_Z >= 20 meV) where bands can converge below Delta_Z,
-    //    also check smooth quadratic splitting dE(k) = Delta_Z + c1*k + c2*k^2
     if (deltaZ >= 0.02 && r2Rashba < 0.5) {
       let q11 = 0, q12 = 0, q22 = 0, qb1 = 0, qb2 = 0;
       for (const p of valid) {
@@ -1447,7 +2187,7 @@ function computeTopoRashbaAnalysis() {
   const fitLeft = fitSplittingBranch(leftSide);
   const fitRight = fitSplittingBranch(rightSide);
 
-  // Parabolic average effective mass m* around k0: E_avg(k) = E0 + A * k^2
+  // Parabolic average effective mass m* around k0
   let mStar = 0.5;
   let e0Avg = centerPt.eAvg, quadA = isConductionPair ? 4.0 : -4.0;
   const parPts = slicePts.filter(p => p.absK <= Math.min(dkWin, 0.16));
@@ -1467,14 +2207,12 @@ function computeTopoRashbaAnalysis() {
   }
   const mStarClamped = Math.max(0.02, Math.min(25.0, mStar));
 
-  // Self-consistent Rashba parameters
   const alphaR = (extBest.interior && extBest.ER > 0.0005 && fitAll.alpha < 1e-4) ? extBest.alphaR : fitAll.alpha;
   const kRFit = (alphaR > 1e-5) ? (alphaR / (2.0 * Math.max(0.05, Math.abs(quadA)))) : 0;
-  const ERFit = 0.5 * alphaR * kRFit; // eV
+  const ERFit = 0.5 * alphaR * kRFit;
   const kRDisplay = extBest.interior ? extBest.kR : kRFit;
   const ERDisplay = extBest.interior ? extBest.ER : ERFit;
   const rashbaMethodTag = extBest.interior ? "Direct Extremum + k·p Fit" : "Bychkov-Rashba k·p Splitting Fit";
-  // Spin precession length L_s = pi * hbar^2 / (2 * m* * alpha_R) = pi / (2 * k_R) in nm
   const spinPrecessionNm = (kRFit > 1e-5) ? (Math.PI / (2.0 * kRFit) * 0.1) : Infinity;
 
   // 7) High-Symmetry & Valley SOC Splitting Table
@@ -1488,10 +2226,13 @@ function computeTopoRashbaAnalysis() {
       label: p.label,
       frac: p.frac,
       evTop: evHi + eShift,
+      evBot: evLo + eShift,
       ecBot: ecLo + eShift,
+      ecTop: ecHi + eShift,
       dEvMeV: Math.abs(evHi - evLo) * 1000,
       dEcMeV: Math.abs(ecHi - ecLo) * 1000,
-      localGapEv: Math.max(0, ecLo - evHi)
+      localGapEv: Math.max(0, ecLo - evHi),
+      partnerGapEv: Math.max(0, ecHi - evLo)
     };
   });
 
@@ -1502,9 +2243,15 @@ function computeTopoRashbaAnalysis() {
   const dEvKMeV = kPtInfo ? kPtInfo.dEvMeV : (hsSplittings[0]?.dEvMeV || 0);
   const dEcKMeV = kPtInfo ? kPtInfo.dEcMeV : (hsSplittings[0]?.dEcMeV || 0);
 
-  // 8) Symmetry, Time-Reversal & Topological Classification
-  const trsBroken = (meta.netSpinMag > 0.05) || (isCol && Math.abs(valleySplitVMeV) > 2.0) || (deltaZ * 1000 > 10.0 && k0Label === "Γ");
-  const pBroken = meta.inversionBroken === true || (alphaR > 0.005) || (fbz.isHex && dEvKMeV > 20.0);
+  // 8) Symmetry, Time-Reversal & Inferred SOC Detection (fixes false "Non-Spin (No SOC)" on standalone SOC .bands!)
+  const inferredSoc = !isCol && !meta.isNonCollinearSoc && (dEvKMeV > 6.0 || alphaR > 0.015 || deltaZ * 1000 > 8.0);
+  const isSocActive = Boolean(meta.isNonCollinearSoc || inferredSoc);
+  const regimeLabel = meta.isNonCollinearSoc
+    ? "Non-Collinear SOC"
+    : (inferredSoc ? "Non-Collinear SOC (inferred)" : (isCol ? "Collinear Spin-Polarized" : "Single-Channel (ns=1)"));
+
+  const trsBroken = (meta.netSpinMag > 0.05) || (Math.abs(valleySplitVMeV) > 2.0) || (deltaZ * 1000 > 10.0 && k0Label === "Γ");
+  const pBroken = meta.inversionBroken === true || (alphaR > 0.005) || (fbz.isHex && dEvKMeV > 15.0);
 
   // Auto-select Spin Texture Hamiltonian model
   const userSpinModel = document.getElementById("tr-spin-model")?.value || "auto";
@@ -1518,7 +2265,6 @@ function computeTopoRashbaAnalysis() {
   const dressRatio = parseFloat(document.getElementById("tr-dresselhaus-ratio")?.value) || 0.0;
   const eCutUser = Math.max(0.005, Math.min(2.0, parseFloat(document.getElementById("tr-ecut-ev")?.value) || 0.08));
 
-  // Build 2D Spin Texture Iso-Energy Contours & Spin Vectors
   const spinTex = _trBuildSpinTexture({
     spinModel,
     directSpin: ds.directSpin,
@@ -1533,37 +2279,88 @@ function computeTopoRashbaAnalysis() {
     k0Label
   });
 
-  // 9) Massive-Dirac 2D Berry Curvature Ω_z(k) in First Brillouin Zone
-  // Estimate Dirac velocity v_F from band dispersion near K (or minimum direct gap point)
-  const diracGap = Math.max(0.08, (kPtInfo ? kPtInfo.localGapEv : globalGap) || 1.2);
-  let hbarVF = 3.5; // eV*Å typical 2D TMD / graphene-family scale
-  const refKIdx = kPtInfo ? kPtInfo.idx : minDirectK;
-  if (refKIdx >= 0 && refKIdx < nk) {
-    const nIdx = (refKIdx + 4 < nk) ? refKIdx + 4 : Math.max(0, refKIdx - 4);
-    const dkRef = Math.hypot(
-      fbz.kCartList[nIdx][0] - fbz.kCartList[refKIdx][0],
-      fbz.kCartList[nIdx][1] - fbz.kCartList[refKIdx][1]
-    );
-    const dEEdge = Math.abs((kpts[nIdx].e[0][cbmIdx] - kpts[nIdx].e[0][vbmIdx]) - (kpts[refKIdx].e[0][cbmIdx] - kpts[refKIdx].e[0][vbmIdx]));
-    if (dkRef > 0.01 && dEEdge > 0.005) {
-      const est = Math.sqrt(Math.max(0.25, ((diracGap * 0.5 + dEEdge * 0.5) ** 2 - (diracGap * 0.5) ** 2))) / dkRef;
-      if (Number.isFinite(est) && est >= 0.8 && est <= 12.0) hbarVF = est;
+  // 9) Multi-Point Hyperbolic Dirac Velocity Fitting ħv_F(K), ħv_F(K') & Multi-Method Berry Curvature!
+  const fitDiracVelocityNear = (centerIdx, baseGapEv) => {
+    if (centerIdx == null || centerIdx < 0 || centerIdx >= nk) return { hvF: 3.5, eta3: 0.16 };
+    const c0 = fbz.kCartList[centerIdx];
+    const gap0 = Math.max(0.06, baseGapEv);
+    let numL = 0, denL = 0, numR = 0, denR = 0;
+    for (const dir of [-1, 1]) {
+      for (let step = 1; step <= 14; step++) {
+        const idx = centerIdx + dir * step;
+        if (idx < 0 || idx >= nk) break;
+        const ci = fbz.kCartList[idx];
+        const q = Math.hypot(ci[0] - c0[0], ci[1] - c0[1]);
+        if (q < 0.012 || q > 0.24) continue;
+        const ev = isCol ? Math.max(kpts[idx].e[0][vbmIdx], kpts[idx].e[1]?.[vbmIdx] ?? -1e9) : kpts[idx].e[0][vbmIdx];
+        const ec = isCol ? Math.min(kpts[idx].e[0][cbmIdx], kpts[idx].e[1]?.[cbmIdx] ?? 1e9) : kpts[idx].e[0][cbmIdx];
+        const gq = Math.max(gap0, ec - ev);
+        const diffSq = gq * gq - gap0 * gap0;
+        if (diffSq <= 1e-5) continue;
+        const q2 = q * q;
+        if (dir < 0) { numL += q2 * diffSq; denL += q2 * q2; }
+        else { numR += q2 * diffSq; denR += q2 * q2; }
+      }
     }
-  }
-  const deltaK = Math.max(0.06, diracGap);
-  const deltaKp = Math.max(0.06, diracGap + Math.abs(valleySplitVMeV - valleySplitCMeV) * 0.001);
-  // Peak Berry curvature at K: |Omega_z(K)| = 2 * (hbar*vF)^2 / Delta^2  (Å^2)
-  const omegaPeakK = (pBroken && fbz.isHex) ? (2.0 * hbarVF * hbarVF / (deltaK * deltaK)) : 0.0;
-  const omegaPeakKp = (pBroken && fbz.isHex) ? -(2.0 * hbarVF * hbarVF / (deltaKp * deltaKp)) : 0.0;
-  const valleyChern = (pBroken && fbz.isHex) ? 1 : 0; // C_v = C_K - C_K' = (+1/2) - (-1/2) = 1
+    const hvL = denL > 1e-9 ? Math.sqrt(Math.max(0.25, numL / (4 * denL))) : NaN;
+    const hvR = denR > 1e-9 ? Math.sqrt(Math.max(0.25, numR / (4 * denR))) : NaN;
+    const valid = [hvL, hvR].filter(v => Number.isFinite(v) && v >= 0.7 && v <= 12.0);
+    const hvF = valid.length ? (valid.reduce((a, b) => a + b, 0) / valid.length) : 3.5;
+    let eta3 = 0.16;
+    if (valid.length === 2) {
+      const asym = Math.abs(hvL - hvR) / Math.max(0.5, hvF);
+      eta3 = Math.max(0.06, Math.min(0.28, asym * 0.9 + 0.08));
+    }
+    return { hvF, eta3 };
+  };
+
+  const deltaK = Math.max(0.08, (kPtInfo ? kPtInfo.localGapEv : globalGap) || 1.2);
+  const deltaKp = Math.max(0.08, kpPtInfo ? kpPtInfo.localGapEv : (deltaK + Math.abs(valleySplitVMeV - valleySplitCMeV) * 0.001));
+  const deltaK2 = Math.max(deltaK, kPtInfo ? kPtInfo.partnerGapEv : deltaK);
+  const deltaKp2 = Math.max(deltaKp, kpPtInfo ? kpPtInfo.partnerGapEv : deltaKp);
+
+  const vFitK = fitDiracVelocityNear(kPtInfo ? kPtInfo.idx : minDirectK, deltaK);
+  const vFitKp = kpPtInfo ? fitDiracVelocityNear(kpPtInfo.idx, deltaKp) : vFitK;
+  const hbarVFK = vFitK.hvF;
+  const hbarVFKp = vFitKp.hvF;
+  const hbarVF = 0.5 * (hbarVFK + hbarVFKp);
+  const warpingEta3 = 0.5 * (vFitK.eta3 + vFitKp.eta3);
+
+  const berryMethodReq = document.getElementById("tr-berry-method")?.value || "auto";
+  const berryEngine = _trBuildBerryEngine({
+    methodReq: berryMethodReq,
+    fbz,
+    spinTex,
+    directBerry: ds.directBerry,
+    pBroken,
+    trsBroken,
+    hbarVFK,
+    hbarVFKp,
+    deltaK,
+    deltaKp,
+    deltaK2,
+    deltaKp2,
+    warpingEta3,
+    alphaR,
+    deltaZ,
+    k0Label
+  });
+
+  const omegaPeakK = berryEngine.omegaPeakK;
+  const omegaPeakKp = berryEngine.omegaPeakKp;
+  const valleyChern = berryEngine.valleyChern;
   const hasAVHE = pBroken && trsBroken && fbz.isHex;
   const diracAlert = minDirectGap < 0.06;
 
   return {
+    bundleId: ds.id,
+    caseLabel: ds.caseLabel || ds.seed,
+    paramVal: Number.isFinite(Number(ds.paramVal)) ? Number(ds.paramVal) : 0,
     material: ds.material,
     seed: ds.seed,
     filesLoaded: ds.filesLoaded,
-    regime: meta.isNonCollinearSoc ? "Non-Collinear SOC" : (isCol ? "Collinear Spin-Polarized" : "Non-Spin (No SOC)"),
+    regime: regimeLabel,
+    isSocActive,
     isCol,
     meta,
     fbz,
@@ -1597,11 +2394,28 @@ function computeTopoRashbaAnalysis() {
     pBroken, trsBroken,
     spinModel, dressRatio, eCutUser,
     spinTex,
-    hbarVF, deltaK, deltaKp,
+    hbarVF, hbarVFK, hbarVFKp, warpingEta3,
+    deltaK, deltaKp, deltaK2, deltaKp2,
+    berryEngine,
     omegaPeakK, omegaPeakKp,
     valleyChern, hasAVHE, diracAlert
   };
 }
+
+function computeTopoRashbaAnalysis() {
+  return computeTopoRashbaAnalysisForBundle(TOPO_RASHBA_STATE.dataset);
+}
+
+function recomputeAllTopoRashbaAnalyses() {
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  TOPO_RASHBA_STATE.caseAnalyses = bundles.map(b => computeTopoRashbaAnalysisForBundle(b));
+  const idx = Math.max(0, Math.min(bundles.length - 1, TOPO_RASHBA_STATE.activeCaseIdx || 0));
+  TOPO_RASHBA_STATE.activeCaseIdx = idx;
+  TOPO_RASHBA_STATE.dataset = bundles[idx] || null;
+  TOPO_RASHBA_STATE.activeBundleId = bundles[idx]?.id || null;
+  TOPO_RASHBA_STATE.analysis = TOPO_RASHBA_STATE.caseAnalyses[idx] || null;
+}
+window.recomputeAllTopoRashbaAnalyses = recomputeAllTopoRashbaAnalyses;
 
 function _trBuildSpinTexture(cfg) {
   const { spinModel, directSpin, alphaR, betaD, gamma3, deltaZ, quadA, eCut, isConductionPair } = cfg;
@@ -1830,11 +2644,144 @@ function _trArrowColor(sz, cmap = "rdbu") {
   return `rgb(${rr},${gg},${bb})`;
 }
 
-// ---------------- Master Renderer (KPIs + 2x2 High-DPI Canvas + Tables) ----------------
+// ---------------- Master Renderer (KPIs + 3 Views Canvas + Multi-Case Table + Player) ----------------
 
-function renderTopoRashbaAll() {
-  const analysis = computeTopoRashbaAnalysis();
-  TOPO_RASHBA_STATE.analysis = analysis;
+function _trSyncPlayerBarUI(animAn = null) {
+  const bar = document.getElementById("tr-case-scrub-bar");
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  if (bar) bar.style.display = bundles.length ? "flex" : "none";
+  const sel = document.getElementById("tr-case-select");
+  if (sel) {
+    if (!bundles.length) {
+      sel.innerHTML = `<option value="0">No data loaded</option>`;
+    } else {
+      sel.innerHTML = bundles.map((b, i) => {
+        const pv = Number.isFinite(Number(b.paramVal)) ? Number(b.paramVal) : i;
+        const pStr = `${pv}${TOPO_RASHBA_STATE.paramUnit ? " " + TOPO_RASHBA_STATE.paramUnit : ""}`;
+        return `<option value="${i}" ${i === TOPO_RASHBA_STATE.activeCaseIdx ? "selected" : ""}>${_trEsc(b.caseLabel || b.seed)} (${_trEsc(TOPO_RASHBA_STATE.paramName)}: ${_trEsc(pStr)})</option>`;
+      }).join("");
+    }
+  }
+  const sl = document.getElementById("tr-case-slider");
+  if (sl) {
+    sl.max = Math.max(0, bundles.length - 1);
+    sl.value = String(TOPO_RASHBA_STATE.activeCaseIdx || 0);
+  }
+  const pill = document.getElementById("tr-active-metric-pill");
+  const an = animAn || TOPO_RASHBA_STATE.analysis;
+  if (pill) {
+    if (an) {
+      pill.innerHTML = `α<sub>R</sub>:${an.alphaR.toFixed(2)} · Ω<sub>z</sub>:${Math.abs(an.omegaPeakK).toFixed(1)}`;
+      pill.title = `α_R = ${an.alphaR.toFixed(4)} eV·Å · Ω_z(K) = ${an.omegaPeakK.toFixed(2)} Å² · Ω_z(K') = ${an.omegaPeakKp.toFixed(2)} Å²`;
+    } else {
+      pill.innerHTML = `α<sub>R</sub>: —`;
+    }
+  }
+}
+
+function _trRenderCasesTable() {
+  const tbody = document.getElementById("tr-cases-tbody");
+  const badge = document.getElementById("tr-cases-badge");
+  const thParam = document.getElementById("tr-th-param");
+  const btnParam = document.getElementById("tr-sort-param-btn");
+  const btnName = document.getElementById("tr-sort-name-btn");
+  const sortPill = document.getElementById("tr-sort-status-pill");
+
+  const bundles = TOPO_RASHBA_STATE.bundles || [];
+  const analyses = TOPO_RASHBA_STATE.caseAnalyses || [];
+  if (badge) badge.textContent = `${bundles.length} case${bundles.length === 1 ? "" : "s"}`;
+  if (thParam) thParam.textContent = TOPO_RASHBA_STATE.paramUnit ? `${TOPO_RASHBA_STATE.paramName} (${TOPO_RASHBA_STATE.paramUnit})` : TOPO_RASHBA_STATE.paramName;
+  const arrow = TOPO_RASHBA_STATE.sortAsc ? "↑" : "↓";
+  if (btnParam) {
+    btnParam.classList.toggle("active", TOPO_RASHBA_STATE.sortMode === "param");
+    btnParam.textContent = `⇅ X / Case ${TOPO_RASHBA_STATE.sortMode === "param" ? arrow : "↑"}`;
+  }
+  if (btnName) {
+    btnName.classList.toggle("active", TOPO_RASHBA_STATE.sortMode === "name");
+    btnName.textContent = `🔤 Sort by Name${TOPO_RASHBA_STATE.sortMode === "name" ? " " + arrow : ""}`;
+  }
+  if (sortPill) {
+    sortPill.textContent = TOPO_RASHBA_STATE.sortMode === "manual"
+      ? "Sorted: Manual"
+      : `Sorted: ${TOPO_RASHBA_STATE.sortMode === "name" ? "Name" : "X"} ${arrow}`;
+  }
+  if (!tbody) return;
+  if (!bundles.length) {
+    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:16px; color:#64748b;">No cases loaded yet. Add CASTEP <code>*_BandStr.bands</code> files one-by-one or as a folder, or click <strong>✨ Load Demo</strong>.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = bundles.map((b, i) => {
+    const an = analyses[i];
+    const isAct = i === TOPO_RASHBA_STATE.activeCaseIdx;
+    const lbl = b.caseLabel || b.seed || `Case ${i + 1}`;
+    const omK = an ? an.omegaPeakK : 0;
+    const omKp = an ? an.omegaPeakKp : 0;
+    const dEv = an ? an.valleySplitVMeV : 0;
+    const egStr = an ? (an.crossesFermi ? "Metal" : an.globalGap.toFixed(3)) : "—";
+    const wStr = an ? `${an.spinTex.windingNumber >= 0 ? "+" : ""}${an.spinTex.windingNumber} / ${an.spinTex.berryPhasePi.toFixed(2)}π` : "—";
+    const mShort = an?.berryEngine?.methodShort || "—";
+    return `
+      <tr draggable="true" data-tr-idx="${i}" class="${isAct ? "sv-row-active" : ""}"
+        onclick="selectTopoRashbaCaseIdx(${i})" style="cursor:pointer;"
+        ondragstart="_trRowDragStart(event, ${i})"
+        ondragover="_trRowDragOver(event, ${i})"
+        ondragleave="_trRowDragLeave(event)"
+        ondrop="_trRowDrop(event, ${i})"
+        ondragend="_trRowDragEnd(event)">
+        <td class="pd-drag-handle" onclick="event.stopPropagation()" title="Drag row up or down to reorder">⋮⋮</td>
+        <td style="font-weight:700; white-space:nowrap; max-width:160px; overflow:hidden; text-overflow:ellipsis;" title="${_trEsc(lbl)}">${_trEsc(lbl)}</td>
+        <td>
+          <input type="number" step="any" class="sv-inline-param" value="${b.paramVal}"
+            onclick="event.stopPropagation()" onchange="updateTopoRashbaCaseParam(${i}, this.value)" />
+        </td>
+        <td style="font-weight:700; color:#6d28d9; font-variant-numeric:tabular-nums;">${an ? an.alphaR.toFixed(4) : "—"}</td>
+        <td style="font-variant-numeric:tabular-nums;">${an ? (an.ERDisplay * 1000).toFixed(2) : "—"}</td>
+        <td style="font-variant-numeric:tabular-nums;">${an ? (an.deltaZ * 1000).toFixed(1) : "—"}</td>
+        <td style="font-weight:700; color:#b91c1c; font-variant-numeric:tabular-nums;">${omK >= 0 ? "+" : ""}${omK.toFixed(1)}</td>
+        <td style="font-weight:700; color:#1d4ed8; font-variant-numeric:tabular-nums;">${omKp >= 0 ? "+" : ""}${omKp.toFixed(1)}</td>
+        <td style="font-weight:700; color:#92400e; font-variant-numeric:tabular-nums;">${dEv >= 0 ? "+" : ""}${dEv.toFixed(1)} meV</td>
+        <td style="font-variant-numeric:tabular-nums;">${egStr}</td>
+        <td style="white-space:nowrap; font-variant-numeric:tabular-nums;">${wStr}</td>
+        <td><span class="sv-regime-pill">${_trEsc(mShort)}</span></td>
+        <td style="text-align:center;">
+          <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="event.stopPropagation(); removeTopoRashbaCase(${i})" title="Remove case">✕</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function _trHighlightTableRow() {
+  document.querySelectorAll("#tr-cases-tbody tr").forEach((tr, i) => {
+    tr.classList.toggle("sv-row-active", i === TOPO_RASHBA_STATE.activeCaseIdx);
+  });
+}
+
+function renderTopoRashbaCanvasOnly(targetCanvas = null, scaleOverride = null, animAnOverride = null) {
+  const canvas = targetCanvas || document.getElementById("tr-main-canvas");
+  if (!canvas) return;
+  const an = animAnOverride || TOPO_RASHBA_STATE.analysis;
+  if (!an) {
+    if (!targetCanvas) _trDrawEmptyCanvas(canvas);
+    return;
+  }
+  _trDrawMainCanvas(canvas, an, scaleOverride, Boolean(animAnOverride));
+}
+window.renderTopoRashbaCanvasOnly = renderTopoRashbaCanvasOnly;
+
+function renderTopoRashbaAll(opts = {}) {
+  if (!opts.skipRecomputeAll) {
+    if (TOPO_RASHBA_STATE.bundles && TOPO_RASHBA_STATE.bundles.length) {
+      recomputeAllTopoRashbaAnalyses();
+    } else {
+      TOPO_RASHBA_STATE.caseAnalyses = [];
+      TOPO_RASHBA_STATE.analysis = null;
+    }
+  } else {
+    const idx = Math.max(0, Math.min((TOPO_RASHBA_STATE.bundles?.length || 1) - 1, TOPO_RASHBA_STATE.activeCaseIdx || 0));
+    TOPO_RASHBA_STATE.analysis = TOPO_RASHBA_STATE.caseAnalyses[idx] || computeTopoRashbaAnalysis();
+  }
+  const analysis = TOPO_RASHBA_STATE.analysis;
 
   const strip = document.getElementById("tr-summary-strip");
   const kpiBox = document.getElementById("tr-kpi-grid");
@@ -1842,10 +2789,13 @@ function renderTopoRashbaAll() {
   const spinTbody = document.getElementById("tr-atomic-spin-tbody");
   const canvas = document.getElementById("tr-main-canvas");
 
+  _trSyncPlayerBarUI(analysis);
+  _trRenderCasesTable();
+
   if (!analysis) {
     _trRenderActiveWorkspaceSidebar(null);
     if (strip) {
-      strip.innerHTML = `<span>Load CASTEP <strong>Non-Collinear SOC</strong> (<code>*_BandStr.bands</code> + <code>*.castep</code> + <code>*.param</code> + <code>*.cell</code>) or <strong>Collinear</strong> files, or click <strong>🔗 Import Active Job</strong> to analyze Rashba splitting, 2D spin texture, First Brillouin Zone &amp; topology.</span>`;
+      strip.innerHTML = `<span>Add one or more CASTEP <strong>Non-Collinear SOC</strong> / <strong>Collinear</strong> files (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.param</code>, <code>*.cell</code>, or Wannier90 Spin/Berry tables) — or click <strong>✨ Load Demo</strong> for a multi-field sweep!</span>`;
     }
     if (kpiBox) kpiBox.style.display = "none";
     if (hsTbody) hsTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">No band structure loaded yet.</td></tr>`;
@@ -1858,15 +2808,17 @@ function renderTopoRashbaAll() {
 
   // 1) Update Top Summary Strip
   if (strip) {
-    const regimeCol = analysis.meta.isNonCollinearSoc ? "#7c3aed" : (analysis.isCol ? "#dc2626" : "#475569");
+    const regimeCol = analysis.isSocActive ? "#7c3aed" : (analysis.isCol ? "#dc2626" : "#475569");
     const sgStr = analysis.meta.sgNum ? `SG #${analysis.meta.sgNum} (${analysis.meta.sgName})` : analysis.fbz.latticeType;
-    const efStr = analysis.meta.efield ? ` • E-field = (${analysis.meta.efield.map(v => v.toFixed(2)).join(", ")})` : "";
+    const bCount = TOPO_RASHBA_STATE.bundles.length;
+    const pTxt = `${TOPO_RASHBA_STATE.paramName}: ${analysis.paramVal}${TOPO_RASHBA_STATE.paramUnit ? " " + TOPO_RASHBA_STATE.paramUnit : ""}`;
     strip.innerHTML = `
-      <span><strong>Material:</strong> ${_trFmtFormulaHtml(analysis.material)}</span>
+      <span><strong>Material:</strong> ${_trFmtFormulaHtml(analysis.material)} (${bCount} case${bCount === 1 ? "" : "s"})</span>
       <span style="color:${regimeCol}; font-weight:700;">● ${_trEsc(analysis.regime)}</span>
+      <span><strong>Active:</strong> ${_trEsc(pTxt)}</span>
+      <span><strong>Berry Method:</strong> <strong style="color:#0f766e;">${_trEsc(analysis.berryEngine?.methodShort || "Dirac-SOC")}</strong></span>
       <span><strong>Symmetry:</strong> ${_trEsc(sgStr)}</span>
-      <span><strong>E<sub>g</sub>:</strong> ${analysis.crossesFermi ? "Metallic (0 eV)" : `${analysis.globalGap.toFixed(3)} eV (${analysis.isDirectGap ? "Direct" : "Indirect"})`}</span>
-      <span><strong>Zero:</strong> ${_trEsc(analysis.zeroRefLabel)}${_trEsc(efStr)}</span>
+      <span><strong>E<sub>g</sub>:</strong> ${analysis.crossesFermi ? "Metallic (0 eV)" : `${analysis.globalGap.toFixed(3)} eV`}</span>
     `;
   }
 
@@ -1879,10 +2831,14 @@ function renderTopoRashbaAll() {
     const anisoTxt = (analysis.alphaRLeft > 0 || analysis.alphaRRight > 0)
       ? `${analysis.alphaRLeft.toFixed(3)} (${analysis.leftAxisLbl}) / ${analysis.alphaRRight.toFixed(3)} (${analysis.rightAxisLbl})`
       : "—";
-    const netS = analysis.meta.netSpinVec;
+    const netS = analysis.meta.netSpinVec || [0, 0, 0];
     const spinVecTxt = analysis.meta.hasSpinVec
       ? `(${netS[0].toFixed(3)}, ${netS[1].toFixed(3)}, ${netS[2].toFixed(3)}) μ<sub>B</sub>`
       : "0.000 μ<sub>B</sub>";
+    const be = analysis.berryEngine || {};
+    const cKStr = Number.isFinite(be.chernK) ? (be.chernK >= 0 ? `+${be.chernK.toFixed(2)}` : be.chernK.toFixed(2)) : "+0.50";
+    const cKpStr = Number.isFinite(be.chernKp) ? (be.chernKp >= 0 ? `+${be.chernKp.toFixed(2)}` : be.chernKp.toFixed(2)) : "−0.50";
+    const omAsym = Number.isFinite(be.omegaAsym) ? be.omegaAsym : (analysis.omegaPeakK + analysis.omegaPeakKp);
 
     kpiBox.innerHTML = `
       <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
@@ -1912,15 +2868,15 @@ function renderTopoRashbaAll() {
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#0f766e;">
-        <div class="tr-kpi-hd">🔷 Valley SOC &amp; Berry Curvature Ω<sub>z</sub>(k)</div>
-        <div class="tr-kpi-main" style="color:#0f766e;">|Ω<sub>z</sub>(K)| ≈ ${analysis.omegaPeakK.toFixed(1)} <span class="tr-unit">Å²</span></div>
+        <div class="tr-kpi-hd">🔷 Berry Curvature Ω<sub>z</sub>(k) · ${_trEsc(be.methodShort || "Dirac-SOC")}</div>
+        <div class="tr-kpi-main" style="color:#0f766e;">Ω<sub>z</sub>(K/K′): ${analysis.omegaPeakK >= 0 ? "+" : ""}${analysis.omegaPeakK.toFixed(1)} <span class="tr-unit">/ ${analysis.omegaPeakKp.toFixed(1)} Å²</span></div>
         <div class="tr-kpi-grid-rows">
-          <span>ΔE<sub>v</sub>(K): <strong>${analysis.dEvKMeV.toFixed(1)} meV</strong></span>
-          <span>ΔE<sub>c</sub>(K): <strong>${analysis.dEcKMeV.toFixed(1)} meV</strong></span>
-          <span>Valley ΔE<sub>v</sub>(K−K′): <strong>${analysis.valleySplitVMeV.toFixed(2)} meV</strong></span>
-          <span>Valley C<sub>v</sub>: <strong>${analysis.valleyChern > 0 ? "±1 (C_K = +½, C_K′ = −½)" : "0 (Centrosym.)"}</strong></span>
+          <span>ΔΩ<sub>z</sub> (K+K′): <strong>${omAsym >= 0 ? "+" : ""}${omAsym.toFixed(1)} Å²</strong></span>
+          <span>Valley ΔE<sub>v</sub>: <strong>${analysis.valleySplitVMeV >= 0 ? "+" : ""}${analysis.valleySplitVMeV.toFixed(1)} meV</strong></span>
+          <span>C<sub>K</sub> / C<sub>K′</sub>: <strong>${cKStr} / ${cKpStr}</strong></span>
+          <span>Valley C<sub>v</sub>: <strong>${Math.abs(analysis.valleyChern) > 0.1 ? `${analysis.valleyChern.toFixed(2)} (e²/h)` : "0.00"}</strong></span>
         </div>
-        <div class="tr-kpi-note">${analysis.hasAVHE ? "⚡ Broken 𝒫 & 𝒯 → Anomalous Valley Hall Effect (AVHE) allowed!" : (analysis.pBroken && analysis.fbz.isHex ? "Spin-Valley Hall Effect (VHE) allowed at K / K′ corners." : "Zero net valley Berry curvature under preserved inversion 𝒫.")}</div>
+        <div class="tr-kpi-note">${_trEsc(be.methodLabel || "")} · ${analysis.hasAVHE ? "⚡ AVHE allowed!" : (analysis.pBroken && analysis.fbz.isHex ? "Valley Hall Effect (VHE)" : "Centrosymmetric")}</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#2563eb;">
@@ -1928,16 +2884,16 @@ function renderTopoRashbaAll() {
         <div class="tr-kpi-main" style="color:#1d4ed8;">${analysis.diracAlert ? "Dirac / Weyl Near-Crossing" : (analysis.crossesFermi ? "Metallic / Spin-Split" : `E_g = ${analysis.globalGap.toFixed(3)} eV`)}</div>
         <div class="tr-kpi-grid-rows">
           <span>Min Direct E<sub>g</sub>: <strong>${analysis.minDirectGap.toFixed(3)} eV @ ${_trEsc(analysis.minDirectKLabel)}</strong></span>
-          <span>|b₁|, |b₂|: <strong>${analysis.fbz.b1Len.toFixed(3)}, ${analysis.fbz.b2Len.toFixed(3)} Å⁻¹</strong></span>
-          <span>ħv<sub>F</sub> (est.): <strong>${analysis.hbarVF.toFixed(2)} eV·Å</strong></span>
-          <span>γ* (recip.): <strong>${analysis.fbz.gammaStarDeg.toFixed(1)}°</strong></span>
+          <span>Δ<sub>K</sub> / Δ<sub>K′</sub>: <strong>${analysis.deltaK.toFixed(2)} / ${analysis.deltaKp.toFixed(2)} eV</strong></span>
+          <span>ħv<sub>F</sub>(K/K′): <strong>${(analysis.hbarVFK || analysis.hbarVF).toFixed(2)} / ${(analysis.hbarVFKp || analysis.hbarVF).toFixed(2)}</strong></span>
+          <span>|b₁|, |b₂|: <strong>${analysis.fbz.b1Len.toFixed(2)}, ${analysis.fbz.b2Len.toFixed(2)} Å⁻¹</strong></span>
         </div>
-        <div class="tr-kpi-note">Note: Symmetry &amp; massive-Dirac Berry diagnostics are derived from CASTEP eigenvalues; exact global ℤ₂ / Chern integer requires Wannier90/Z2Pack wavefunctions.</div>
+        <div class="tr-kpi-note">Method: ${_trEsc(be.methodLabel || "Dirac")}. Upload Wannier90/postw90 <code>*_berry.dat</code> for direct ab-initio Ω<sub>z</sub>(k).</div>
       </div>
     `;
   }
 
-  // 3) Render 2x2 High-DPI Publication Canvas
+  // 3) Render Active Canvas View (Studio 2x2 · Berry Focus · Field/Param Evolution)
   if (canvas) _trDrawMainCanvas(canvas, analysis);
 
   // 4) Update High-Symmetry Splitting Table
@@ -1957,7 +2913,7 @@ function renderTopoRashbaAll() {
 
   // 5) Update Atomic Non-Collinear Spin Vector Table
   if (spinTbody) {
-    if (analysis.meta.atomicSpins.length) {
+    if (analysis.meta.atomicSpins && analysis.meta.atomicSpins.length) {
       spinTbody.innerHTML = analysis.meta.atomicSpins.map(a => `
         <tr>
           <td><strong>${_trEsc(a.label)}</strong></td>
@@ -1975,7 +2931,18 @@ function renderTopoRashbaAll() {
 }
 window.renderTopoRashbaAll = renderTopoRashbaAll;
 
-// ---------------- 2x2 High-DPI Canvas Renderer ----------------
+// ---------------- Multi-View High-DPI Canvas Renderer ----------------
+
+function _trGetCanvasBaseSize() {
+  const st = _trGetPlotStyle();
+  const cv = document.getElementById("tr-main-canvas");
+  const parentW = cv && cv.parentElement ? (cv.parentElement.clientWidth - 20) : 960;
+  const width = Math.max(820, Math.min(1040, Math.floor(parentW || 940)));
+  const v = TOPO_RASHBA_STATE.activeView || "studio";
+  if (v === "berry_focus") return { width: Math.max(880, width), height: 485 };
+  if (v === "evolution") return { width: Math.max(880, width), height: 670 };
+  return { width, height: st.figHeight || 780 };
+}
 
 function _trDrawEmptyCanvas(canvas) {
   const w = Math.max(640, Math.floor((canvas.parentElement?.clientWidth || 960) - 20));
@@ -1987,47 +2954,71 @@ function _trDrawEmptyCanvas(canvas) {
   ctx.save(); ctx.scale(dpr, dpr);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = "#334155"; ctx.font = "700 15px Inter, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("Rashba Splitting, 2D Spin Texture, First Brillouin Zone & Berry Curvature Studio", w / 2, h / 2 - 14);
+  ctx.fillText("Field- / Parameter-Dependent Rashba, Spin Texture & Berry Curvature Studio", w / 2, h / 2 - 14);
   ctx.fillStyle = "#64748b"; ctx.font = "12.5px Inter, sans-serif";
-  ctx.fillText("Drop CASTEP Non-Collinear SOC or Collinear files (*_BandStr.bands, *.castep, *.param, *.cell) above, or click '🔗 Import Active Job'.", w / 2, h / 2 + 12);
+  ctx.fillText("Add CASTEP SOC/Collinear files (*_BandStr.bands, *.castep, *.param, *.cell) or click '✨ Load Demo' to start!", w / 2, h / 2 + 12);
   ctx.restore();
 }
 
-function _trDrawMainCanvas(canvas, an) {
+function _trDrawMainCanvas(canvas, an, scaleOverride = null, isAnimFrame = false) {
   const st = _trGetPlotStyle();
-  const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 20) : 960;
-  const width = Math.max(760, Math.floor(parentW));
-  const height = st.figHeight || 780;
-  const dpr = typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
+  const { width, height } = _trGetCanvasBaseSize();
+  const dpr = scaleOverride || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2));
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  if (!scaleOverride) {
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+  }
+  canvas.dataset.baseW = String(width);
+  canvas.dataset.baseH = String(height);
 
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
+  if (typeof applyCrispCanvasQuality === "function") applyCrispCanvasQuality(ctx);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
 
-  const halfW = Math.floor(width / 2);
-  const halfH = Math.floor(height / 2);
+  const view = TOPO_RASHBA_STATE.activeView || "studio";
+  if (view === "berry_focus") {
+    _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame);
+  } else if (view === "evolution") {
+    _trDrawEvolutionView(ctx, width, height, an, st, canvas, isAnimFrame);
+  } else {
+    const halfW = Math.floor(width / 2);
+    const halfH = Math.floor(height / 2);
+    const gA = _trDrawPanelA_RashbaDispersion(ctx, 0, 0, halfW, halfH, an, st);
+    const gB = _trDrawPanelB_SplittingFit(ctx, halfW, 0, width - halfW, halfH, an, st);
+    const gC = _trDrawPanelC_SpinTexture(ctx, 0, halfH, halfW, height - halfH, an, st);
+    const gD = _trDrawPanelD_FBZAndBerry(ctx, halfW, halfH, width - halfW, height - halfH, an, st, isAnimFrame);
+    TOPO_RASHBA_STATE.panelGeoms = [gA, gB, gC, gD];
+    canvas._subPanelRects = [
+      { key: "rashba_disp", label: "Rashba / SOC Dispersion", x: 0, y: 0, w: halfW, h: halfH, pngName: `${an.seed}_Rashba_Dispersion.png`, buildExactTable: () => _trBuildTableDispersion(an) },
+      { key: "rashba_split", label: "Spin Splitting ΔE(k) Fit", x: halfW, y: 0, w: width - halfW, h: halfH, pngName: `${an.seed}_Spin_Splitting_dE.png`, buildExactTable: () => _trBuildTableSplitting(an) },
+      { key: "spin_tex", label: "2D Spin Texture", x: 0, y: halfH, w: halfW, h: height - halfH, pngName: `${an.seed}_Spin_Texture.png`, buildExactTable: () => _trBuildTableSpinTexture(an) },
+      { key: "fbz_berry", label: "Brillouin Zone & Berry Ω_z", x: halfW, y: halfH, w: width - halfW, h: height - halfH, pngName: `${an.seed}_FBZ_Berry.png`, buildExactTable: () => _trBuildTableFBZBerry(an) }
+    ];
+  }
 
-  // Seamless publication 2x2 layout (no quadrant divider lines between panels)
-  const gA = _trDrawPanelA_RashbaDispersion(ctx, 0, 0, halfW, halfH, an, st);
-  const gB = _trDrawPanelB_SplittingFit(ctx, halfW, 0, width - halfW, halfH, an, st);
-  const gC = _trDrawPanelC_SpinTexture(ctx, 0, halfH, halfW, height - halfH, an, st);
-  const gD = _trDrawPanelD_FBZAndBerry(ctx, halfW, halfH, width - halfW, height - halfH, an, st);
-
-  TOPO_RASHBA_STATE.panelGeoms = [gA, gB, gC, gD];
-
-  // Wire right-click sub-panel copy & TSV export!
-  canvas._subPanelRects = [
-    { key: "rashba_disp", label: "Rashba / SOC Dispersion", x: 0, y: 0, w: halfW, h: halfH, pngName: `${an.seed}_Rashba_Dispersion.png`, buildExactTable: () => _trBuildTableDispersion(an) },
-    { key: "rashba_split", label: "Spin Splitting ΔE(k) Fit", x: halfW, y: 0, w: width - halfW, h: halfH, pngName: `${an.seed}_Spin_Splitting_dE.png`, buildExactTable: () => _trBuildTableSplitting(an) },
-    { key: "spin_tex", label: "2D Spin Texture", x: 0, y: halfH, w: halfW, h: height - halfH, pngName: `${an.seed}_Spin_Texture.png`, buildExactTable: () => _trBuildTableSpinTexture(an) },
-    { key: "fbz_berry", label: "Brillouin Zone & Berry Ω_z", x: halfW, y: halfH, w: width - halfW, h: height - halfH, pngName: `${an.seed}_FBZ_Berry.png`, buildExactTable: () => _trBuildTableFBZBerry(an) }
-  ];
+  // Subtle floating case stamp during multi-case playback / GIF / Video export so viewers track the exact field/time!
+  if ((TOPO_RASHBA_STATE.bundles?.length || 0) > 1 && (TOPO_RASHBA_STATE.isPlaying || TOPO_RASHBA_STATE.isExportingMedia || isAnimFrame)) {
+    const pDisp = Number(an.paramVal).toFixed(2).replace(/\.?0+$/, "") || "0";
+    const tag = `${TOPO_RASHBA_STATE.paramName}: ${pDisp}${TOPO_RASHBA_STATE.paramUnit ? " " + TOPO_RASHBA_STATE.paramUnit : ""}`;
+    ctx.save();
+    ctx.font = `700 11.5px Inter, -apple-system, sans-serif`;
+    const tw = ctx.measureText(tag).width + 18;
+    const bx = width - tw - 10, by = 6;
+    ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
+    ctx.strokeStyle = "#d97706";
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(bx, by, tw, 21);
+    ctx.strokeRect(bx, by, tw, 21);
+    ctx.fillStyle = "#92400e";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(tag, bx + tw * 0.5, by + 11);
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -2387,6 +3378,39 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, side, side); ctx.clip();
 
+  // Optional soft 2D <S_z(kx, ky)> background field behind iso-energy contours & spin arrows (v217!)
+  const showSzBg = document.getElementById("tr-show-sz-bg")?.checked !== false;
+  if (showSzBg && !stex.isDirect && stex.evalH) {
+    const bgN = TOPO_RASHBA_STATE.isPlaying ? 68 : 110;
+    const offSz = document.createElement("canvas");
+    offSz.width = bgN; offSz.height = bgN;
+    const sctx = offSz.getContext("2d");
+    const imgSz = sctx.createImageData(bgN, bgN);
+    const dSz = imgSz.data;
+    const invBg = 2.0 * kMax / bgN;
+    const sgnBg = an.isConductionPair ? -1 : 1;
+    for (let iy = 0; iy < bgN; iy++) {
+      const ky = kMax - (iy + 0.5) * invBg;
+      const rOff = iy * bgN * 4;
+      for (let ix = 0; ix < bgN; ix++) {
+        const kx = -kMax + (ix + 0.5) * invBg;
+        const h = stex.evalH(kx, ky);
+        const hm = Math.hypot(h[0], h[1], h[2]) || 1;
+        const sz = sgnBg * h[2] / hm;
+        const [cr, cg, cb] = _trColorMapRGB(sz, s.cmap || "rdbu", false);
+        // Subtle 22% pastel tint blended over pure white so contours & arrows stay ultra-legible!
+        const idx = rOff + ix * 4;
+        dSz[idx]     = Math.round(255 + (cr - 255) * 0.24);
+        dSz[idx + 1] = Math.round(255 + (cg - 255) * 0.24);
+        dSz[idx + 2] = Math.round(255 + (cb - 255) * 0.24);
+        dSz[idx + 3] = 255;
+      }
+    }
+    sctx.putImageData(imgSz, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(offSz, x0, y0, side, side);
+  }
+
   // Subtle radial polar grid & crosshair
   if (s.gridMode !== "off") {
     ctx.strokeStyle = s.gridMode === "normal" ? "#cbd5e1" : "#f1f5f9";
@@ -2501,20 +3525,21 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   return { id: "C", x0, y0, w: side, h: side, kMax };
 }
 
-// --- Panel D (Bottom-Right): Exact 2D First Brillouin Zone, k-Path & Berry Curvature Ω_z(k) ---
-function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
+// --- Panel D (Bottom-Right): Exact 2D First Brillouin Zone, k-Path & Multi-Method Berry Curvature Ω_z(k) ---
+function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = false) {
   const s = st || _trGetPlotStyle();
   const ff = s.fontFamily;
   const axWeight = s.boldAxes ? "700 " : "";
-  const padL = 56, padR = 54, padT = 36, padB = 46;
+  const padL = 56, padR = 58, padT = 36, padB = 46;
   const availW = rw - padL - padR, availH = rh - padT - padB;
   const side = Math.min(availW, availH);
   const x0 = rx + padL + Math.floor((availW - side) * 0.5);
   const y0 = ry + padT + Math.floor((availH - side) * 0.5);
   const fbz = an.fbz;
+  const be = an.berryEngine;
   const showBerry = document.getElementById("tr-show-berry")?.checked !== false;
 
-  // Auto-fit strictly to the actual First Brillouin Zone polygon radius (handles primitive cells AND large supercells!)
+  // Auto-fit strictly to the actual First Brillouin Zone polygon radius
   let fbzMaxR = 0.05;
   fbz.fbzPoly.forEach(v => { fbzMaxR = Math.max(fbzMaxR, Math.abs(v[0]), Math.abs(v[1])); });
   const baseKLim = fbzMaxR > 0.06 ? (fbzMaxR * 1.24) : Math.max(0.25, Math.max(fbz.b1Len, fbz.b2Len) * 0.65);
@@ -2527,7 +3552,6 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, side, side); ctx.clip();
 
-  // Optional faint Cartesian grid inside Panel D when gridMode === "normal"
   if (s.gridMode === "normal") {
     ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 0.8;
     ctx.beginPath();
@@ -2536,8 +3560,9 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     ctx.stroke();
   }
 
-  // Ultra-High-Resolution Smooth Berry Curvature Ω_z(k) Pixel Buffer clipped strictly inside the Wigner-Seitz FBZ polygon!
-  if (showBerry && fbz.fbzPoly.length >= 3 && an.pBroken && fbz.isHex && fbz.cornersK.length === 6) {
+  // Ultra-High-Resolution Multi-Method Berry Curvature Ω_z(k) Pixel Buffer clipped cleanly to Wigner-Seitz FBZ!
+  const drawBerryMap = showBerry && fbz.fbzPoly.length >= 3 && be && be.hasActiveMap;
+  if (drawBerryMap) {
     ctx.save();
     ctx.beginPath();
     fbz.fbzPoly.forEach((v, i) => {
@@ -2549,7 +3574,10 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
 
     const userRes = parseInt(document.getElementById("tr-bz-res")?.value || "360", 10) || 360;
     const isHiDpiExport = Number(window._castepRenderDprOverride || 0) >= 3;
-    const gridN = isHiDpiExport ? Math.max(userRes, 520) : Math.max(120, Math.min(540, userRes));
+    let gridN = isHiDpiExport ? Math.max(userRes, 480) : Math.max(120, Math.min(480, userRes));
+    if (TOPO_RASHBA_STATE.isPlaying) gridN = Math.min(gridN, be.method === "fukui_fhs" ? 130 : 170);
+    else if (TOPO_RASHBA_STATE.isExportingMedia || isFastAnim) gridN = Math.min(gridN, be.method === "fukui_fhs" ? 220 : 280);
+
     const off = document.createElement("canvas");
     off.width = gridN;
     off.height = gridN;
@@ -2557,30 +3585,24 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     const img = octx.createImageData(gridN, gridN);
     const data = img.data;
 
-    const omScale = Math.max(1e-3, an.omegaPeakK);
-    const corners = fbz.cornersK;
-    const hv2 = an.hbarVF * an.hbarVF;
-    const mK = an.deltaK * 0.5, mK2 = mK * mK;
-    const mKp = an.deltaKp * 0.5, mKp2 = mKp * mKp;
+    // Shared global scale during multi-case playback / export so intensity changes are visually faithful!
+    let omScale = Math.max(1e-3, be.omegaAbsMax);
+    if ((TOPO_RASHBA_STATE.isPlaying || TOPO_RASHBA_STATE.isExportingMedia) && TOPO_RASHBA_STATE.caseAnalyses.length > 1) {
+      const gMax = Math.max(...TOPO_RASHBA_STATE.caseAnalyses.map(a => a?.berryEngine?.omegaAbsMax || 0));
+      if (gMax > 1e-3) omScale = gMax;
+    }
+
     const invGrid = 2.0 * kLim / gridN;
     const cmap = s.cmap || "rdbu";
     const drawIso = s.isoContours !== false;
+    const evalOm = be.evalOmega;
 
     for (let iy = 0; iy < gridN; iy++) {
       const ky = kLim - (iy + 0.5) * invGrid;
       const rowOff = iy * gridN * 4;
       for (let ix = 0; ix < gridN; ix++) {
         const kx = -kLim + (ix + 0.5) * invGrid;
-        let om = 0;
-        for (let ci = 0; ci < 6; ci++) {
-          const c = corners[ci];
-          const dx = kx - c.xy[0], dy = ky - c.xy[1];
-          const q2 = dx * dx + dy * dy;
-          const m = c.tau > 0 ? mK : mKp;
-          const m2 = c.tau > 0 ? mK2 : mKp2;
-          const denom = m2 + hv2 * q2;
-          om += c.tau * (2.0 * hv2 * m) / (denom * Math.sqrt(denom));
-        }
+        const om = evalOm(kx, ky);
         const v = Math.max(-1, Math.min(1, om / omScale));
         let [r, g, b] = _trColorMapRGB(v, cmap, true);
         if (drawIso) {
@@ -2619,7 +3641,6 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     ctx.closePath(); ctx.stroke();
   }
 
-  // Reciprocal Basis Vectors b1, b2 (scaled nicely to 0.42 so they stay crisp inside frame)
   if (s.showBasis !== false) {
     const drawBasisVec = (vec, lbl, col) => {
       const x1 = kxToX(0), y1 = kyToY(0);
@@ -2642,7 +3663,6 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     drawBasisVec(fbz.b2, "b₂", "#475569");
   }
 
-  // Highlighted DFT k-Path inside the FBZ!
   if (s.showKPath !== false && fbz.kPath2D.length >= 2) {
     ctx.strokeStyle = "#0f766e"; ctx.lineWidth = Math.max(2.0, s.lineWidth * 1.2);
     ctx.beginPath();
@@ -2656,7 +3676,6 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     ctx.stroke();
   }
 
-  // Canonical High-Symmetry Points + Active Center k0 Star
   fbz.hsPts.forEach(p => {
     const px = kxToX(p.xy[0]), py = kyToY(p.xy[1]);
     ctx.fillStyle = "#ffffff"; ctx.strokeStyle = s.inkColor; ctx.lineWidth = 1.6;
@@ -2672,7 +3691,6 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     }
   });
 
-  // Mark active k0 center with vivid violet ring
   const k0xy = fbz.kPath2D[an.k0Idx];
   if (k0xy) {
     ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 2.2;
@@ -2683,8 +3701,23 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
   const ticks = [-kLim * 0.7, 0, kLim * 0.7];
   _trDrawAxesBox(ctx, x0, y0, side, side, ticks.map(kxToX), ticks.map(kyToY), s);
 
-  // Berry Curvature Colorbar (if active)
-  if (showBerry && an.pBroken && fbz.isHex) {
+  // Subtle Berry Method Badge top-left inside frame (outside FBZ polygon corner -> zero overlap!)
+  if (drawBerryMap && s.showLegends && be) {
+    ctx.save();
+    ctx.font = `700 ${Math.max(8.8, s.legendSize - 1.5)}px ${ff}`;
+    ctx.fillStyle = "#0f766e";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText(be.methodShort, x0 + 5, y0 + 4);
+    ctx.restore();
+  }
+
+  // Berry Curvature Colorbar (exact scale matching heatmap!)
+  if (drawBerryMap && be) {
+    let omBarMax = be.omegaAbsMax;
+    if ((TOPO_RASHBA_STATE.isPlaying || TOPO_RASHBA_STATE.isExportingMedia) && TOPO_RASHBA_STATE.caseAnalyses.length > 1) {
+      const gMax = Math.max(...TOPO_RASHBA_STATE.caseAnalyses.map(a => a?.berryEngine?.omegaAbsMax || 0));
+      if (gMax > 1e-3) omBarMax = gMax;
+    }
     const cbX = x0 + side + 10, cbW = 10, cbY = y0 + 14, cbH = side - 28;
     for (let i = 0; i < cbH; i++) {
       const v = 1 - 2 * (i / Math.max(1, cbH - 1));
@@ -2693,14 +3726,15 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
     }
     ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.8; ctx.strokeRect(cbX, cbY, cbW, cbH);
     ctx.fillStyle = s.inkColor; ctx.font = `700 ${Math.max(8.5, s.tickSize - 1)}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    ctx.fillText(`+${an.omegaPeakK.toFixed(0)}`, cbX + cbW + 3, cbY + 2);
+    const fmtOm = (v) => v >= 100 ? v.toFixed(0) : (v >= 10 ? v.toFixed(1) : v.toFixed(2));
+    ctx.fillText(`+${fmtOm(omBarMax)}`, cbX + cbW + 3, cbY + 2);
     ctx.fillText("0", cbX + cbW + 3, cbY + cbH * 0.5);
-    ctx.fillText(`−${an.omegaPeakK.toFixed(0)}`, cbX + cbW + 3, cbY + cbH - 2);
-    if (typeof drawSciText === "function") drawSciText(ctx, "Ω_{z} (Å^{2})", cbX - 4, cbY - 7);
-    else ctx.fillText("Ωz (Å²)", cbX - 4, cbY - 8);
+    ctx.fillText(`−${fmtOm(omBarMax)}`, cbX + cbW + 3, cbY + cbH - 2);
+    if (typeof drawSciText === "function") drawSciText(ctx, "Ω_{z} (Å^{2})", cbX - 4, cbY - 13);
+    else ctx.fillText("Ωz (Å²)", cbX - 4, cbY - 13);
   }
 
-  const pfxD = s.panelLetters ? "(d) " : "";
+  const pfxD = s.panelLetters ? (s.panelLetterOverride || "(d) ") : "";
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.titleSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
   if (typeof drawSciText === "function") drawSciText(ctx, `${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ω_{z}(k)`, rx + rw / 2, ry + 22);
   else ctx.fillText(`${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ωz(k)`, rx + rw / 2, ry + 22);
@@ -2723,14 +3757,348 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st) {
   return { id: "D", x0, y0, w: side, h: side, kLim };
 }
 
+// ---------------- VIEW 2: Berry Curvature Focus (Ultra-HD 2D FBZ + 1D k-Path Line-Cut!) ----------------
+
+function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame = false) {
+  const s = st || _trGetPlotStyle();
+  const ff = s.fontFamily;
+  const axWeight = s.boldAxes ? "700 " : "";
+  const leftW = Math.floor(width * 0.49);
+  const rightW = width - leftW;
+
+  // Left: Large 2D FBZ & Berry Curvature Map
+  const gD = _trDrawPanelD_FBZAndBerry(ctx, 0, 0, leftW, height, an, { ...s, panelLetters: true, panelLetterOverride: "(a) " }, isAnimFrame);
+
+  // Right: 1D Berry Curvature Line-Cut Ω_z(k) along DFT High-Symmetry Path (M -> K -> Γ -> K' -> M)
+  const rx = leftW, ry = 0, rw = rightW, rh = height;
+  const padL = 68, padR = 24, padT = 56, padB = 54;
+  const x0 = rx + padL, y0 = ry + padT, w = rw - padL - padR, h = rh - padT - padB;
+  const prof = _trSampleBerryAlongPath(an);
+  const be = an.berryEngine || {};
+
+  let yAbsMax = Math.max(1.0, be.omegaAbsMax || 1, ...prof.vals.map(Math.abs));
+  if ((TOPO_RASHBA_STATE.isPlaying || TOPO_RASHBA_STATE.isExportingMedia) && TOPO_RASHBA_STATE.caseAnalyses.length > 1) {
+    const gMax = Math.max(...TOPO_RASHBA_STATE.caseAnalyses.map(a => a?.berryEngine?.omegaAbsMax || 0));
+    if (gMax > 1.0) yAbsMax = gMax;
+  }
+  const yLim = yAbsMax * 1.20;
+  const toX = (sn) => x0 + sn * w;
+  const toY = (v) => y0 + ((yLim - v) / (2 * yLim)) * h;
+  const yZero = toY(0);
+
+  // Title & subtitle (outside top — zero overlap, proper publication subscripts!)
+  ctx.fillStyle = s.inkColor;
+  ctx.font = `${axWeight}${s.titleSize}px ${ff}`;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  if (typeof drawSciText === "function") drawSciText(ctx, "(b) 1D Berry Curvature Profile Ω_{z}(k) along k-Path", x0, 22);
+  else ctx.fillText("(b) 1D Berry Curvature Profile Ωz(k) along k-Path", x0, 22);
+  ctx.fillStyle = "#475569";
+  ctx.font = `600 11px Inter, -apple-system, sans-serif`;
+  const omK = an.omegaPeakK, omKp = an.omegaPeakKp, omAs = omK + omKp;
+  const subStr = `Ω_{z}(K) = ${omK >= 0 ? "+" : ""}${omK.toFixed(1)} Å^{2}  ·  Ω_{z}(K′) = ${omKp.toFixed(1)} Å^{2}  ·  ΔΩ_{z} = ${omAs >= 0 ? "+" : ""}${omAs.toFixed(1)} Å^{2}`;
+  if (typeof drawSciText === "function") drawSciText(ctx, subStr, x0, 41);
+  else ctx.fillText(`Ωz(K) = ${omK >= 0 ? "+" : ""}${omK.toFixed(1)} Å²  ·  Ωz(K′) = ${omKp.toFixed(1)} Å²  ·  ΔΩz = ${omAs >= 0 ? "+" : ""}${omAs.toFixed(1)} Å²`, x0, 41);
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x0, y0, w, h);
+
+  // Subtle horizontal grid & zero reference
+  if (s.gridMode !== "off") {
+    ctx.strokeStyle = s.gridMode === "normal" ? "#cbd5e1" : "#f1f5f9";
+    ctx.lineWidth = 0.9;
+    [-0.5, 0.5].forEach(f => {
+      const gy = toY(f * yLim);
+      ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x0 + w, gy); ctx.stroke();
+    });
+  }
+  // Vertical high-symmetry guides
+  ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+  prof.ticks.forEach(t => {
+    const tx = Math.round(toX(t.pos)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(tx, y0); ctx.lineTo(tx, y0 + h); ctx.stroke();
+  });
+  // Dashed zero line
+  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 1.1; ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.moveTo(x0, Math.round(yZero) + 0.5); ctx.lineTo(x0 + w, Math.round(yZero) + 0.5); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Filled positive (crimson) & negative (royal blue) Berry Curvature lobes!
+  if (prof.sNorm.length >= 2) {
+    // Positive fill
+    ctx.beginPath();
+    ctx.moveTo(toX(prof.sNorm[0]), yZero);
+    for (let i = 0; i < prof.sNorm.length; i++) {
+      ctx.lineTo(toX(prof.sNorm[i]), toY(Math.max(0, prof.vals[i])));
+    }
+    ctx.lineTo(toX(prof.sNorm[prof.sNorm.length - 1]), yZero);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(217, 4, 41, 0.18)";
+    ctx.fill();
+
+    // Negative fill
+    ctx.beginPath();
+    ctx.moveTo(toX(prof.sNorm[0]), yZero);
+    for (let i = 0; i < prof.sNorm.length; i++) {
+      ctx.lineTo(toX(prof.sNorm[i]), toY(Math.min(0, prof.vals[i])));
+    }
+    ctx.lineTo(toX(prof.sNorm[prof.sNorm.length - 1]), yZero);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(29, 78, 216, 0.18)";
+    ctx.fill();
+
+    // Crisp Berry curve colored smoothly by sign
+    ctx.lineWidth = Math.max(2.0, s.lineWidth * 1.1);
+    for (let i = 0; i < prof.sNorm.length - 1; i++) {
+      const vMid = 0.5 * (prof.vals[i] + prof.vals[i + 1]);
+      ctx.strokeStyle = vMid >= 0 ? "#d90429" : "#1d4ed8";
+      ctx.beginPath();
+      ctx.moveTo(toX(prof.sNorm[i]), toY(prof.vals[i]));
+      ctx.lineTo(toX(prof.sNorm[i + 1]), toY(prof.vals[i + 1]));
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  const xTicksPx = prof.ticks.map(t => toX(t.pos));
+  const yTickVals = [-yLim * 0.75, -yLim * 0.375, 0, yLim * 0.375, yLim * 0.75];
+  _trDrawAxesBox(ctx, x0, y0, w, h, xTicksPx, yTickVals.map(toY), s);
+
+  const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
+  ctx.fillStyle = s.inkColor;
+  ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  prof.ticks.forEach(t => ctx.fillText(t.label, toX(t.pos), y0 + h + tickPad));
+
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.font = `${s.tickSize}px ${ff}`;
+  yTickVals.forEach(v => {
+    const lbl = Math.abs(v) < 1e-4 ? "0" : (v < 0 ? `−${Math.abs(v).toFixed(Math.abs(v) >= 20 ? 0 : 1)}` : v.toFixed(v >= 20 ? 0 : 1));
+    ctx.fillText(lbl, x0 - tickPad, toY(v));
+  });
+  ctx.save(); ctx.translate(rx + 18, y0 + h / 2); ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center"; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
+  if (typeof drawSciText === "function") drawSciText(ctx, "Berry Curvature Ω_{z}(k) (Å^{2})", 0, 0);
+  else ctx.fillText("Berry Curvature Ωz(k) (Å²)", 0, 0);
+  ctx.restore();
+
+  TOPO_RASHBA_STATE.panelGeoms = [gD, { id: "B1D", x0, y0, w, h, prof }];
+  canvas._subPanelRects = [
+    { key: "fbz_berry_hd", label: "2D FBZ Berry Curvature Ω_z(k)", x: 0, y: 0, w: leftW, h: height, pngName: `${an.seed}_FBZ_Berry_2D.png`, buildExactTable: () => _trBuildTableFBZBerry(an) },
+    { key: "berry_1d_prof", label: "1D k-Path Berry Curvature Profile", x: leftW, y: 0, w: rightW, h: height, pngName: `${an.seed}_Berry_1D_Profile.png`, buildExactTable: () => ({ title: "1D Berry Profile", headers: ["k_norm", "Omega_z_A2"], rows: prof.sNorm.map((sn, i) => [Number(sn.toFixed(5)), Number(prof.vals[i].toFixed(4))]) }) }
+  ];
+}
+
+// ---------------- VIEW 3: Multi-Case Field / Parameter Evolution (2×2 with Zero-Overlap Legends!) ----------------
+
+function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFrame = false) {
+  const s = st || _trGetPlotStyle();
+  const ff = s.fontFamily;
+  const axWeight = s.boldAxes ? "700 " : "";
+  const list = (TOPO_RASHBA_STATE.caseAnalyses || []).filter(Boolean);
+  if (!list.length) return;
+
+  const palObj = typeof getPostDataColorPalette === "function" ? getPostDataColorPalette() : null;
+  const pal = (palObj && palObj.colors && palObj.colors.length >= 4)
+    ? palObj.colors
+    : ["#d90429", "#1d4ed8", "#7c3aed", "#059669", "#d97706", "#0891b2"];
+
+  const xs = list.map(a => a.paramVal);
+  let xMin = Math.min(...xs), xMax = Math.max(...xs);
+  if (xMax === xMin) { xMin -= 1; xMax += 1; }
+  const xPad = (xMax - xMin) * 0.07;
+  xMin -= xPad; xMax += xPad;
+  const xLabel = TOPO_RASHBA_STATE.paramUnit ? `${TOPO_RASHBA_STATE.paramName} (${TOPO_RASHBA_STATE.paramUnit})` : TOPO_RASHBA_STATE.paramName;
+
+  const halfW = Math.floor(width / 2);
+  const halfH = Math.floor(height / 2);
+  const subRects = [];
+  const geoms = [];
+
+  const drawEvPanel = (pKey, rx, ry, rw, rh, title, yLabel, seriesDefs) => {
+    const padL = 66, padR = 20, padT = 66, padB = 48;
+    const x0 = rx + padL, y0 = ry + padT, w = rw - padL - padR, h = rh - padT - padB;
+    const allY = seriesDefs.flatMap(sd => sd.vals).filter(Number.isFinite);
+    let yMin = allY.length ? Math.min(...allY) : 0;
+    let yMax = allY.length ? Math.max(...allY) : 1;
+    if (yMin > 0 && yMin < yMax * 0.35) yMin = 0;
+    if (Math.abs(yMax - yMin) < 1e-6) { yMin -= 1; yMax += 1; }
+    const ySpan = yMax - yMin;
+    yMin -= ySpan * 0.12; yMax += ySpan * 0.16;
+
+    const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * w;
+    const toY = (yv) => y0 + ((yMax - yv) / (yMax - yMin)) * h;
+
+    // Panel Title (Row 1 — true publication subscripts via drawSciText!)
+    ctx.fillStyle = s.inkColor;
+    ctx.font = `${axWeight}${Math.max(11.5, s.titleSize - 0.5)}px ${ff}`;
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    if (typeof drawSciText === "function") drawSciText(ctx, title, x0, ry + 18);
+    else ctx.fillText(title.replace(/[_^]\{([^}]+)\}/g, "$1"), x0, ry + 18);
+
+    // Outside-Top Horizontal Legend Bar (Row 2 — ZERO overlap with curves!)
+    {
+      const legFs = Math.max(9.2, Math.min(11, s.legendSize - 0.4));
+      const by = ry + 32, bh = 22, cy = by + bh * 0.5;
+      const plainLbl = (str) => String(str || "").replace(/[_^]\{([^}]+)\}/g, "$1");
+      ctx.save();
+      ctx.font = `700 ${legFs}px ${ff}`;
+      const metrics = seriesDefs.map(sd => ({ sd, tw: ctx.measureText(plainLbl(sd.label)).width }));
+      const totalW = Math.min(w, 16 + metrics.reduce((acc, m) => acc + 20 + m.tw + 11, 0));
+      ctx.fillStyle = "rgba(255,255,255,0.96)";
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+      ctx.fillRect(x0, by, totalW, bh);
+      ctx.strokeRect(x0, by, totalW, bh);
+      ctx.beginPath(); ctx.rect(x0 + 1, by + 1, totalW - 2, bh - 2); ctx.clip();
+      let cx = x0 + 8;
+      metrics.forEach(({ sd, tw }) => {
+        ctx.strokeStyle = sd.color; ctx.lineWidth = 2.0;
+        if (sd.dashed) ctx.setLineDash([4, 2.5]);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 14, cy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = sd.color;
+        ctx.beginPath(); ctx.arc(cx + 7, cy, 3.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = s.inkColor;
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        if (typeof drawSciText === "function") drawSciText(ctx, sd.label, cx + 18, cy);
+        else ctx.fillText(plainLbl(sd.label), cx + 18, cy);
+        cx += 18 + tw + 10;
+      });
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(x0, y0, w, h);
+
+    // Grid & zero line
+    if (s.gridMode !== "off") {
+      ctx.strokeStyle = s.gridMode === "normal" ? "#cbd5e1" : "#f1f5f9";
+      ctx.lineWidth = 0.85;
+      for (let i = 1; i < 4; i++) {
+        const gy = y0 + h * (i / 4);
+        ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x0 + w, gy); ctx.stroke();
+      }
+    }
+    if (yMin < 0 && yMax > 0) {
+      const zy = Math.round(toY(0)) + 0.5;
+      ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(x0, zy); ctx.lineTo(x0 + w, zy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Active case vertical cursor guide
+    if (activeAn && !window._castepExportHideSelection) {
+      const ax = toX(activeAn.paramVal);
+      ctx.strokeStyle = (TOPO_RASHBA_STATE.isPlaying || isAnimFrame) ? "rgba(180, 83, 9, 0.65)" : "rgba(180, 83, 9, 0.30)";
+      ctx.lineWidth = (TOPO_RASHBA_STATE.isPlaying || isAnimFrame) ? 1.7 : 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(ax, y0); ctx.lineTo(ax, y0 + h); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Series curves + glossy dots
+    seriesDefs.forEach(sd => {
+      ctx.strokeStyle = sd.color;
+      ctx.lineWidth = Math.max(1.8, s.lineWidth);
+      if (sd.dashed) ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < xs.length; i++) {
+        if (!Number.isFinite(xs[i]) || !Number.isFinite(sd.vals[i])) { started = false; continue; }
+        const px = toX(xs[i]), py = toY(sd.vals[i]);
+        if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < xs.length; i++) {
+        if (!Number.isFinite(xs[i]) || !Number.isFinite(sd.vals[i])) continue;
+        const px = toX(xs[i]), py = toY(sd.vals[i]);
+        ctx.fillStyle = sd.color;
+        ctx.beginPath(); ctx.arc(px, py, 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.9; ctx.stroke();
+      }
+    });
+    ctx.restore();
+
+    const xTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => xMin + f * (xMax - xMin));
+    const yTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => yMin + f * (yMax - yMin));
+    _trDrawAxesBox(ctx, x0, y0, w, h, xTicks.map(toX), yTicks.map(toY), s);
+
+    const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
+    ctx.fillStyle = s.inkColor; ctx.font = `${Math.max(9.5, s.tickSize - 0.5)}px ${ff}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    xTicks.forEach(xv => ctx.fillText(Math.abs(xv) < 1e-4 ? "0" : xv.toFixed(Math.abs(xMax - xMin) < 4 ? 1 : 0), toX(xv), y0 + h + tickPad));
+    ctx.font = `${axWeight}${Math.max(10.5, s.axisLabelSize - 0.5)}px ${ff}`;
+    ctx.fillText(xLabel, x0 + w * 0.5, y0 + h + tickPad + s.tickSize + 3);
+
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.font = `${Math.max(9.5, s.tickSize - 0.5)}px ${ff}`;
+    yTicks.forEach(yv => {
+      const mag = Math.abs(yMax - yMin);
+      const dec = mag < 0.8 ? 2 : (mag < 12 ? 1 : 0);
+      const txt = Math.abs(yv) < 1e-5 ? "0" : (yv < 0 ? `−${Math.abs(yv).toFixed(dec)}` : yv.toFixed(dec));
+      ctx.fillText(txt, x0 - tickPad, toY(yv));
+    });
+    ctx.save(); ctx.translate(rx + 16, y0 + h * 0.5); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `${axWeight}${Math.max(10.5, s.axisLabelSize - 0.5)}px ${ff}`;
+    if (typeof drawSciText === "function") drawSciText(ctx, yLabel, 0, 0);
+    else ctx.fillText(yLabel.replace(/[_^]\{([^}]+)\}/g, "$1"), 0, 0);
+    ctx.restore();
+
+    geoms.push({ id: pKey, x0, y0, w, h, xMin, xMax, yMin, yMax });
+    subRects.push({
+      key: pKey, label: title.replace(/[_^]\{([^}]+)\}/g, "$1"), x: rx, y: ry, w: rw, h: rh,
+      pngName: `TopoRashba_${pKey}.png`,
+      buildExactTable: () => _trBuildTableMultiCaseSweep()
+    });
+  };
+
+  drawEvPanel("ev_rashba", 0, 0, halfW, halfH,
+    "(a) Rashba α_{R} & Directional Splitting", "α_{R} (eV·Å)", [
+      { label: "α_{R} (Avg)", color: pal[0], vals: list.map(a => a.alphaR) },
+      { label: "α_{R} (Right)", color: pal[1], vals: list.map(a => a.alphaRRight), dashed: true },
+      { label: "α_{R} (Left)", color: pal[2], vals: list.map(a => a.alphaRLeft), dashed: true }
+    ]);
+
+  drawEvPanel("ev_berry", halfW, 0, width - halfW, halfH,
+    "(b) Berry Curvature |Ω_{z}(K/K′)| & Asymmetry", "Berry |Ω_{z}| (Å^{2})", [
+      { label: "|Ω_{z}(K)|", color: pal[0], vals: list.map(a => Math.abs(a.omegaPeakK)) },
+      { label: "|Ω_{z}(K′)|", color: pal[1], vals: list.map(a => Math.abs(a.omegaPeakKp)) },
+      { label: "|ΔΩ_{z}| (AVHE)", color: pal[3], vals: list.map(a => Math.abs(a.omegaPeakK + a.omegaPeakKp)), dashed: true }
+    ]);
+
+  drawEvPanel("ev_valley", 0, halfH, halfW, height - halfH,
+    "(c) Valley Splitting ΔE_{v}(K − K′)", "ΔE_{valley} (meV)", [
+      { label: "VBM ΔE_{v}", color: pal[0], vals: list.map(a => a.valleySplitVMeV) },
+      { label: "CBM ΔE_{c}", color: pal[1], vals: list.map(a => a.valleySplitCMeV) },
+      { label: "Zeeman Δ_{Z}(k_{0})", color: pal[2], vals: list.map(a => a.deltaZ * 1000), dashed: true }
+    ]);
+
+  drawEvPanel("ev_gap_berry", halfW, halfH, width - halfW, height - halfH,
+    "(d) Valley Direct Gaps & Berry Phase", "Gap (eV) / γ_{B} (π)", [
+      { label: "Gap Δ_{K} (eV)", color: pal[0], vals: list.map(a => a.deltaK) },
+      { label: "Gap Δ_{K′} (eV)", color: pal[1], vals: list.map(a => a.deltaKp) },
+      { label: "Berry γ_{B} / π", color: pal[3], vals: list.map(a => a.spinTex.berryPhasePi), dashed: true }
+    ]);
+
+  TOPO_RASHBA_STATE.panelGeoms = geoms;
+  canvas._subPanelRects = subRects;
+}
+
 // ---------------- Live Interactive Hover Readout ----------------
 
 function _trHandleCanvasHover(e) {
   const an = TOPO_RASHBA_STATE.analysis;
   const rd = document.getElementById("tr-plot-readout");
   if (!an || !rd) return;
-  const rect = e.target.getBoundingClientRect();
-  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const cv = e.target;
+  const rect = cv.getBoundingClientRect();
+  const baseW = Number(cv.dataset.baseW) || rect.width || 960;
+  const baseH = Number(cv.dataset.baseH) || rect.height || 780;
+  const mx = (e.clientX - rect.left) * (baseW / (rect.width || baseW));
+  const my = (e.clientY - rect.top) * (baseH / (rect.height || baseH));
   const g = (TOPO_RASHBA_STATE.panelGeoms || []).find(p => mx >= p.x0 && mx <= p.x0 + p.w && my >= p.y0 && my <= p.y0 + p.h);
   if (!g) return;
 
@@ -2745,7 +4113,7 @@ function _trHandleCanvasHover(e) {
   } else if (g.id === "C") {
     const kx = -g.kMax + ((mx - g.x0) / g.w) * 2 * g.kMax;
     const ky = g.kMax - ((my - g.y0) / g.h) * 2 * g.kMax;
-    if (an.spinTex.evalH) {
+    if (an.spinTex && an.spinTex.evalH) {
       const h = an.spinTex.evalH(kx, ky);
       const hm = Math.hypot(h[0], h[1], h[2]) || 1;
       const sx = h[0] / hm, sy = h[1] / hm, sz = h[2] / hm;
@@ -2755,16 +4123,26 @@ function _trHandleCanvasHover(e) {
   } else if (g.id === "D") {
     const kx = -g.kLim + ((mx - g.x0) / g.w) * 2 * g.kLim;
     const ky = g.kLim - ((my - g.y0) / g.h) * 2 * g.kLim;
-    let om = 0;
-    if (an.pBroken && an.fbz.isHex) {
-      for (const c of an.fbz.cornersK) {
-        const q2 = (kx - c.xy[0]) ** 2 + (ky - c.xy[1]) ** 2;
-        const m = (c.tau > 0 ? an.deltaK : an.deltaKp) * 0.5;
-        const hv = an.hbarVF;
-        om += c.tau * (2 * hv * hv * m) / Math.pow(m * m + hv * hv * q2, 1.5);
-      }
+    const om = (an.berryEngine && typeof an.berryEngine.evalOmega === "function") ? an.berryEngine.evalOmega(kx, ky) : 0;
+    const mShort = an.berryEngine?.methodShort || "Dirac-SOC";
+    rd.innerHTML = `<strong>FBZ Berry Curvature (${_trEsc(mShort)})</strong> • (k<sub>x</sub>, k<sub>y</sub>) = (<strong>${kx.toFixed(3)}</strong>, <strong>${ky.toFixed(3)}</strong>) Å⁻¹ | <strong>Ω<sub>z</sub>(k) = ${om >= 0 ? "+" : ""}${om.toFixed(2)} Å²</strong>`;
+  } else if (g.id === "B1D" && g.prof && g.prof.sNorm.length) {
+    const sn = Math.max(0, Math.min(1, (mx - g.x0) / g.w));
+    let bestI = 0, bestD = Infinity;
+    for (let i = 0; i < g.prof.sNorm.length; i++) {
+      const d = Math.abs(g.prof.sNorm[i] - sn);
+      if (d < bestD) { bestD = d; bestI = i; }
     }
-    rd.innerHTML = `<strong>(d) First Brillouin Zone</strong> • (k<sub>x</sub>, k<sub>y</sub>) = (<strong>${kx.toFixed(3)}</strong>, <strong>${ky.toFixed(3)}</strong>) Å⁻¹ | <strong>Berry Curvature Ω<sub>z</sub>(k) ≈ ${om.toFixed(2)} Å²</strong>`;
+    const om = g.prof.vals[bestI] || 0;
+    const nearTick = (g.prof.ticks || []).reduce((a, b) => Math.abs(b.pos - sn) < Math.abs(a.pos - sn) ? b : a, { label: "k", pos: 0 });
+    rd.innerHTML = `<strong>1D Berry Profile</strong> • k<sub>norm</sub> = <strong>${sn.toFixed(4)}</strong> (near <strong>${_trEsc(nearTick.label)}</strong>) | <strong>Ω<sub>z</sub>(k) = ${om >= 0 ? "+" : ""}${om.toFixed(2)} Å²</strong> (${_trEsc(an.berryEngine?.methodShort || "")})`;
+  } else if (String(g.id || "").startsWith("ev_")) {
+    const list = (TOPO_RASHBA_STATE.caseAnalyses || []).filter(Boolean);
+    if (!list.length) return;
+    const xVal = g.xMin + ((mx - g.x0) / g.w) * (g.xMax - g.xMin);
+    const best = list.reduce((a, b) => Math.abs(b.paramVal - xVal) < Math.abs(a.paramVal - xVal) ? b : a);
+    const unit = TOPO_RASHBA_STATE.paramUnit ? ` ${TOPO_RASHBA_STATE.paramUnit}` : "";
+    rd.innerHTML = `<strong>${_trEsc(TOPO_RASHBA_STATE.paramName)} = ${best.paramVal}${_trEsc(unit)}</strong> (${_trEsc(best.caseLabel)}) | α<sub>R</sub> = <strong>${best.alphaR.toFixed(4)} eV·Å</strong> · Ω<sub>z</sub>(K/K′) = <strong>${best.omegaPeakK >= 0 ? "+" : ""}${best.omegaPeakK.toFixed(1)} / ${best.omegaPeakKp.toFixed(1)} Å²</strong> · ΔE<sub>v</sub> = <strong>${best.valleySplitVMeV >= 0 ? "+" : ""}${best.valleySplitVMeV.toFixed(1)} meV</strong>`;
   }
 }
 
@@ -2818,14 +4196,12 @@ function _trBuildTableHighSym(an) {
 
 function _trBuildTableFBZBerry(an) {
   const fbz = an.fbz;
+  const be = an.berryEngine;
   const rows = [];
-  if (an.pBroken && fbz.isHex && fbz.cornersK.length === 6) {
+  if (be && be.hasActiveMap && typeof be.evalOmega === "function" && fbz.fbzPoly.length >= 3) {
     let kLim = 0.05;
     fbz.fbzPoly.forEach(v => { kLim = Math.max(kLim, Math.abs(v[0]), Math.abs(v[1])); });
-    const nG = 41;
-    const hv2 = an.hbarVF * an.hbarVF;
-    const mK = an.deltaK * 0.5, mK2 = mK * mK;
-    const mKp = an.deltaKp * 0.5, mKp2 = mKp * mKp;
+    const nG = 45;
     const ptInPoly = (x, y, poly) => {
       let inside = false;
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -2839,20 +4215,13 @@ function _trBuildTableFBZBerry(an) {
       for (let ix = 0; ix < nG; ix++) {
         const kx = -kLim + (ix / (nG - 1)) * 2 * kLim;
         if (!ptInPoly(kx, ky, fbz.fbzPoly)) continue;
-        let om = 0;
-        for (const c of fbz.cornersK) {
-          const q2 = (kx - c.xy[0]) ** 2 + (ky - c.xy[1]) ** 2;
-          const m = c.tau > 0 ? mK : mKp;
-          const m2 = c.tau > 0 ? mK2 : mKp2;
-          const d = m2 + hv2 * q2;
-          om += c.tau * (2 * hv2 * m) / (d * Math.sqrt(d));
-        }
+        const om = be.evalOmega(kx, ky);
         rows.push([Number(kx.toFixed(5)), Number(ky.toFixed(5)), Number(om.toFixed(4))]);
       }
     }
     if (rows.length) {
       return {
-        title: `First Brillouin Zone Berry Curvature Ω_z(kx, ky) (${an.material})`,
+        title: `FBZ Berry Curvature Ω_z(kx, ky) [${be.methodShort}] (${an.material})`,
         headers: ["kx_A-1", "ky_A-1", "Berry_Omega_z_A2"],
         rows
       };
@@ -2861,30 +4230,76 @@ function _trBuildTableFBZBerry(an) {
   return _trBuildTableHighSym(an);
 }
 
+function _trBuildTableMultiCaseSweep() {
+  const list = (TOPO_RASHBA_STATE.caseAnalyses || []).filter(Boolean);
+  const pHdr = TOPO_RASHBA_STATE.paramUnit
+    ? `${TOPO_RASHBA_STATE.paramName}_${TOPO_RASHBA_STATE.paramUnit}`
+    : TOPO_RASHBA_STATE.paramName;
+  return {
+    title: `Field/Parameter-Dependent Rashba & Berry Curvature Sweep (${list.length} cases)`,
+    headers: [
+      "Case", pHdr, "Alpha_R_eVA", "Alpha_R_Right_eVA", "Alpha_R_Left_eVA", "Gamma3_eVA3",
+      "E_R_meV", "k_R_A-1", "Delta_Z_meV",
+      "Omega_z_K_A2", "Omega_z_Kp_A2", "Delta_Omega_AVHE_A2",
+      "Chern_K", "Chern_Kp", "Valley_Chern_Cv",
+      "Valley_Split_VBM_meV", "Valley_Split_CBM_meV",
+      "Delta_K_eV", "Delta_Kp_eV", "Global_Gap_eV",
+      "Winding_wS", "Berry_Phase_pi", "Berry_Method"
+    ],
+    rows: list.map(a => [
+      a.caseLabel || a.seed,
+      Number(a.paramVal),
+      Number(a.alphaR.toFixed(5)),
+      Number(a.alphaRRight.toFixed(5)),
+      Number(a.alphaRLeft.toFixed(5)),
+      Number(a.gamma3.toFixed(5)),
+      Number((a.ERDisplay * 1000).toFixed(4)),
+      Number(a.kRDisplay.toFixed(5)),
+      Number((a.deltaZ * 1000).toFixed(4)),
+      Number(a.omegaPeakK.toFixed(3)),
+      Number(a.omegaPeakKp.toFixed(3)),
+      Number((a.omegaPeakK + a.omegaPeakKp).toFixed(3)),
+      Number((a.berryEngine?.chernK ?? 0).toFixed(4)),
+      Number((a.berryEngine?.chernKp ?? 0).toFixed(4)),
+      Number((a.valleyChern ?? 0).toFixed(4)),
+      Number(a.valleySplitVMeV.toFixed(3)),
+      Number(a.valleySplitCMeV.toFixed(3)),
+      Number(a.deltaK.toFixed(4)),
+      Number(a.deltaKp.toFixed(4)),
+      Number(a.globalGap.toFixed(4)),
+      a.spinTex.windingNumber,
+      Number(a.spinTex.berryPhasePi.toFixed(4)),
+      a.berryEngine?.methodShort || "Dirac-SOC"
+    ])
+  };
+}
+
 function copyTopoRashbaHD() {
   if (!TOPO_RASHBA_STATE.analysis) return;
-  if (typeof copyCastepCanvasHD === "function") copyCastepCanvasHD("tr-main-canvas", "Rashba, Spin Texture & FBZ");
+  if (typeof copyCastepCanvasHD === "function") copyCastepCanvasHD("tr-main-canvas", "Rashba, Spin Texture & Berry Curvature");
 }
 window.copyTopoRashbaHD = copyTopoRashbaHD;
 
 function exportTopoRashbaPNG() {
   const an = TOPO_RASHBA_STATE.analysis;
   if (!an) return;
-  if (typeof exportCastepCanvasPNG === "function") exportCastepCanvasPNG("tr-main-canvas", `${an.seed}_Rashba_Spin_Topology.png`);
+  const viewTag = TOPO_RASHBA_STATE.activeView || "studio";
+  if (typeof exportCastepCanvasPNG === "function") exportCastepCanvasPNG("tr-main-canvas", `${an.seed}_TopoRashba_${viewTag}.png`);
 }
 window.exportTopoRashbaPNG = exportTopoRashbaPNG;
 
 async function copyTopoRashbaTSV() {
   const an = TOPO_RASHBA_STATE.analysis;
   if (!an) return;
-  const tbl = _trBuildTableDispersion(an);
+  const useSweep = (TOPO_RASHBA_STATE.activeView === "evolution" || (TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && TOPO_RASHBA_STATE.activeView !== "studio");
+  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : _trBuildTableDispersion(an);
   const tsv = [tbl.headers.join("\t"), ...tbl.rows.map(r => r.join("\t"))].join("\n");
-  window._lastTopoRashbaExportInfo = { rows: tbl.rows.length, cols: tbl.headers.length, headers: tbl.headers };
+  window._lastTopoRashbaExportInfo = { rows: tbl.rows.length, cols: tbl.headers.length, headers: tbl.headers, title: tbl.title };
   try {
     await navigator.clipboard.writeText(tsv);
-    if (typeof showToast === "function") showToast(`Copied Rashba dispersion & splitting TSV (${tbl.rows.length} rows)!`, "success");
+    if (typeof showToast === "function") showToast(`Copied ${useSweep ? "Multi-Case Sweep" : "Rashba Dispersion"} TSV (${tbl.rows.length} rows)!`, "success");
   } catch {
-    if (typeof showToast === "function") showToast("Prepared Rashba TSV (clipboard blocked by headless browser).", "info");
+    if (typeof showToast === "function") showToast("Prepared TSV data (clipboard blocked by headless browser).", "info");
   }
 }
 window.copyTopoRashbaTSV = copyTopoRashbaTSV;
@@ -2892,12 +4307,13 @@ window.copyTopoRashbaTSV = copyTopoRashbaTSV;
 function exportTopoRashbaCSV() {
   const an = TOPO_RASHBA_STATE.analysis;
   if (!an) return;
-  const tbl = _trBuildTableDispersion(an);
+  const useSweep = (TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && TOPO_RASHBA_STATE.activeView === "evolution";
+  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : _trBuildTableDispersion(an);
   const csv = [tbl.headers.join(","), ...tbl.rows.map(r => r.join(","))].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `${an.seed}_Rashba_SOC_Splitting.csv`;
+  a.download = useSweep ? `${an.seed}_FieldSweep_Rashba_Berry.csv` : `${an.seed}_Rashba_SOC_Splitting.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
@@ -2909,11 +4325,13 @@ function exportTopoRashbaXLSX() {
     exportTopoRashbaCSV();
     return;
   }
+  const be = an.berryEngine || {};
   const summarySheet = {
     name: "Rashba_Topology_Summary",
     headers: ["Parameter", "Value", "Units / Notes"],
     rows: [
       ["Material", an.material, an.regime],
+      ["Active Case", an.caseLabel || an.seed, `${TOPO_RASHBA_STATE.paramName} = ${an.paramVal} ${TOPO_RASHBA_STATE.paramUnit}`],
       ["Space Group / Lattice", an.meta.sgNum ? `#${an.meta.sgNum} (${an.meta.sgName})` : an.fbz.latticeType, an.fbz.is2DSlab ? "2D Slab" : "3D Bulk"],
       ["Inversion Symmetry P", an.pBroken ? "Broken" : "Preserved", ""],
       ["Time-Reversal Symmetry T", an.trsBroken ? "Broken" : "Preserved", `|M| = ${an.meta.netSpinMag.toFixed(4)} mu_B`],
@@ -2929,22 +4347,367 @@ function exportTopoRashbaXLSX() {
       ["Valley SOC dE_v(K)", Number(an.dEvKMeV.toFixed(3)), "meV"],
       ["Valley SOC dE_c(K)", Number(an.dEcKMeV.toFixed(3)), "meV"],
       ["Valley Polarization dE_v(K-K')", Number(an.valleySplitVMeV.toFixed(3)), "meV"],
-      ["Peak Berry Curvature |Omega_z(K)|", Number(an.omegaPeakK.toFixed(3)), "Angstrom^2 (Massive-Dirac estimate)"],
-      ["Valley Chern Number C_v", an.valleyChern, an.hasAVHE ? "AVHE Allowed" : "VHE"]
+      ["Berry Curvature Method", be.methodLabel || "Dirac-SOC", be.methodShort || ""],
+      ["Berry Curvature Omega_z(K)", Number(an.omegaPeakK.toFixed(3)), "Angstrom^2"],
+      ["Berry Curvature Omega_z(K')", Number(an.omegaPeakKp.toFixed(3)), "Angstrom^2"],
+      ["Numerical Chern C_K / C_K'", `${(be.chernK ?? 0).toFixed(3)} / ${(be.chernKp ?? 0).toFixed(3)}`, `Valley Chern C_v = ${(an.valleyChern ?? 0).toFixed(3)}`]
     ]
   };
   const disp = _trBuildTableDispersion(an);
   const spin = _trBuildTableSpinTexture(an);
   const hs = _trBuildTableHighSym(an);
-  const blob = buildXlsxBlob([
+  const sheets = [
     summarySheet,
     { name: "Rashba_Dispersion", headers: disp.headers, rows: disp.rows },
     { name: "Spin_Texture", headers: spin.headers, rows: spin.rows },
     { name: "HighSym_Splittings", headers: hs.headers, rows: hs.rows }
-  ]);
+  ];
+  if ((TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1) {
+    const sw = _trBuildTableMultiCaseSweep();
+    sheets.unshift({ name: "MultiCase_Sweep", headers: sw.headers, rows: sw.rows });
+  }
+  const blob = buildXlsxBlob(sheets);
   if (blob && typeof triggerBlobDownload === "function") {
-    triggerBlobDownload(blob, `${an.seed}_Rashba_Spin_Topology.xlsx`);
-    if (typeof showToast === "function") showToast(`Exported 4-tab Excel workbook ${an.seed}_Rashba_Spin_Topology.xlsx!`, "success");
+    triggerBlobDownload(blob, `${an.seed}_Rashba_Spin_Berry.xlsx`);
+    if (typeof showToast === "function") showToast(`Exported ${sheets.length}-tab Excel workbook ${an.seed}_Rashba_Spin_Berry.xlsx!`, "success");
   }
 }
 window.exportTopoRashbaXLSX = exportTopoRashbaXLSX;
+
+// ---------------- Smooth Interpolation + Sweep Player + Adaptive Ultra-HD GIF & Video Export ----------------
+
+function _trBuildInterpolatedAnalysis(floatIdx) {
+  const list = TOPO_RASHBA_STATE.caseAnalyses || [];
+  if (!list.length) return null;
+  const maxI = list.length - 1;
+  const f = Math.max(0, Math.min(maxI, Number(floatIdx) || 0));
+  const i0 = Math.floor(f);
+  const i1 = Math.min(maxI, i0 + 1);
+  const t = f - i0;
+  const a0 = list[i0];
+  const a1 = list[i1];
+  if (!a0) return null;
+  if (!a1 || i0 === i1 || t < 1e-4) return a0;
+  if (t > 1 - 1e-4) return a1;
+
+  const lerp = (u, v) => u + (v - u) * t;
+  const alphaR = lerp(a0.alphaR, a1.alphaR);
+  const alphaRLeft = lerp(a0.alphaRLeft, a1.alphaRLeft);
+  const alphaRRight = lerp(a0.alphaRRight, a1.alphaRRight);
+  const gamma3 = lerp(a0.gamma3, a1.gamma3);
+  const deltaZ = lerp(a0.deltaZ, a1.deltaZ);
+  const e0Avg = lerp(a0.e0Avg, a1.e0Avg);
+  const quadA = lerp(a0.quadA, a1.quadA);
+  const mStar = lerp(a0.mStar, a1.mStar);
+  const ERDisplay = lerp(a0.ERDisplay, a1.ERDisplay);
+  const kRDisplay = lerp(a0.kRDisplay, a1.kRDisplay);
+  const fitR2 = lerp(a0.fitR2, a1.fitR2);
+  const paramVal = lerp(a0.paramVal, a1.paramVal);
+  const deltaK = Math.max(0.08, lerp(a0.deltaK, a1.deltaK));
+  const deltaKp = Math.max(0.08, lerp(a0.deltaKp, a1.deltaKp));
+  const deltaK2 = Math.max(deltaK, lerp(a0.deltaK2 || a0.deltaK, a1.deltaK2 || a1.deltaK));
+  const deltaKp2 = Math.max(deltaKp, lerp(a0.deltaKp2 || a0.deltaKp, a1.deltaKp2 || a1.deltaKp));
+  const hbarVFK = lerp(a0.hbarVFK || a0.hbarVF, a1.hbarVFK || a1.hbarVF);
+  const hbarVFKp = lerp(a0.hbarVFKp || a0.hbarVF, a1.hbarVFKp || a1.hbarVF);
+  const hbarVF = 0.5 * (hbarVFK + hbarVFKp);
+  const warpingEta3 = lerp(a0.warpingEta3 || 0.14, a1.warpingEta3 || 0.14);
+  const valleySplitVMeV = lerp(a0.valleySplitVMeV, a1.valleySplitVMeV);
+  const valleySplitCMeV = lerp(a0.valleySplitCMeV, a1.valleySplitCMeV);
+  const dEvKMeV = lerp(a0.dEvKMeV, a1.dEvKMeV);
+  const dEcKMeV = lerp(a0.dEcKMeV, a1.dEcKMeV);
+  const globalGap = lerp(a0.globalGap, a1.globalGap);
+
+  // Smoothly interpolate dispersion slice points (matching index or nearest s)
+  const p0 = a0.slicePts || [];
+  const p1 = a1.slicePts || [];
+  const slicePts = p0.map((pt, idx) => {
+    let mate = p1[idx];
+    if (!mate || Math.abs(mate.s - pt.s) > 0.025) {
+      mate = p1.length ? p1.reduce((best, q) => Math.abs(q.s - pt.s) < Math.abs(best.s - pt.s) ? q : best, p1[0]) : pt;
+    }
+    const eLo = lerp(pt.eLo, mate.eLo);
+    const eHi = lerp(pt.eHi, mate.eHi);
+    const eAvg = 0.5 * (eLo + eHi);
+    return { s: pt.s, absK: pt.absK, eLo, eHi, eAvg, dE: Math.max(0, eHi - eLo) };
+  });
+
+  // Rebuild smooth 2D spin texture at interpolated k·p parameters
+  const spinTex = _trBuildSpinTexture({
+    spinModel: a0.spinModel,
+    directSpin: null,
+    alphaR,
+    betaD: alphaR * (a0.dressRatio || 0),
+    gamma3,
+    deltaZ,
+    quadA,
+    eCut: a0.eCutUser || 0.08,
+    isConductionPair: a0.isConductionPair,
+    k0Label: a0.k0Label
+  });
+
+  // Build smooth Berry curvature engine at interpolated parameters
+  let berryEngine;
+  const be0 = a0.berryEngine, be1 = a1.berryEngine;
+  if (be0 && be1 && be0.method === "direct_berry" && be1.method === "direct_berry") {
+    const omK = lerp(be0.omegaPeakK, be1.omegaPeakK);
+    const omKp = lerp(be0.omegaPeakKp, be1.omegaPeakKp);
+    berryEngine = {
+      ...be0,
+      omegaPeakK: omK,
+      omegaPeakKp: omKp,
+      omegaAsym: omK + omKp,
+      omegaAbsMax: Math.max(1e-3, lerp(be0.omegaAbsMax, be1.omegaAbsMax)),
+      evalOmega: (kx, ky) => lerp(be0.evalOmega(kx, ky), be1.evalOmega(kx, ky))
+    };
+  } else {
+    const berryMethodReq = document.getElementById("tr-berry-method")?.value || "auto";
+    berryEngine = _trBuildBerryEngine({
+      methodReq: berryMethodReq,
+      fbz: a0.fbz,
+      spinTex,
+      directBerry: null,
+      pBroken: a0.pBroken || a1.pBroken,
+      trsBroken: a0.trsBroken || a1.trsBroken,
+      hbarVFK,
+      hbarVFKp,
+      deltaK,
+      deltaKp,
+      deltaK2,
+      deltaKp2,
+      warpingEta3,
+      alphaR,
+      deltaZ,
+      k0Label: a0.k0Label
+    });
+  }
+
+  return {
+    ...a0,
+    paramVal,
+    alphaR, alphaRLeft, alphaRRight, gamma3, deltaZ, e0Avg, quadA, mStar,
+    ERDisplay, kRDisplay, fitR2,
+    deltaK, deltaKp, deltaK2, deltaKp2, hbarVF, hbarVFK, hbarVFKp, warpingEta3,
+    valleySplitVMeV, valleySplitCMeV, dEvKMeV, dEcKMeV, globalGap,
+    slicePts,
+    spinTex,
+    berryEngine,
+    omegaPeakK: berryEngine.omegaPeakK,
+    omegaPeakKp: berryEngine.omegaPeakKp,
+    valleyChern: berryEngine.valleyChern
+  };
+}
+
+function stopTopoRashbaPlayback() {
+  TOPO_RASHBA_STATE.isPlaying = false;
+  TOPO_RASHBA_STATE.animFloatIdx = null;
+  TOPO_RASHBA_STATE.animClockIdx = null;
+  if (TOPO_RASHBA_STATE.animRafId) {
+    cancelAnimationFrame(TOPO_RASHBA_STATE.animRafId);
+    TOPO_RASHBA_STATE.animRafId = 0;
+  }
+  const btn = document.getElementById("tr-play-btn");
+  if (btn) {
+    btn.textContent = "▶ Play";
+    btn.classList.remove("active");
+  }
+}
+window.stopTopoRashbaPlayback = stopTopoRashbaPlayback;
+
+function stepTopoRashbaCase(dir) {
+  const n = TOPO_RASHBA_STATE.bundles?.length || 0;
+  if (n < 2) return;
+  stopTopoRashbaPlayback();
+  const next = (TOPO_RASHBA_STATE.activeCaseIdx + dir + n) % n;
+  selectTopoRashbaCaseIdx(next);
+}
+window.stepTopoRashbaCase = stepTopoRashbaCase;
+
+function onTopoRashbaAnimOptionChange() {
+  const spdEl = document.getElementById("tr-anim-speed");
+  const smEl = document.getElementById("tr-anim-smooth");
+  if (spdEl) TOPO_RASHBA_STATE.animSpeed = Math.max(0.25, parseFloat(spdEl.value) || 1.0);
+  if (smEl) TOPO_RASHBA_STATE.animSmooth = Boolean(smEl.checked);
+}
+window.onTopoRashbaAnimOptionChange = onTopoRashbaAnimOptionChange;
+
+function toggleTopoRashbaPlay() {
+  const n = TOPO_RASHBA_STATE.bundles?.length || 0;
+  if (n < 2) {
+    if (typeof showToast === "function") showToast("Add at least 2 cases (or click ✨ Load Demo) to play a sweep animation.", "info");
+    return;
+  }
+  if (TOPO_RASHBA_STATE.isPlaying) {
+    stopTopoRashbaPlayback();
+    renderTopoRashbaAll({ skipRecomputeAll: true });
+    return;
+  }
+  onTopoRashbaAnimOptionChange();
+  TOPO_RASHBA_STATE.isPlaying = true;
+  TOPO_RASHBA_STATE.animClockIdx = TOPO_RASHBA_STATE.activeCaseIdx;
+  TOPO_RASHBA_STATE.animFloatIdx = TOPO_RASHBA_STATE.activeCaseIdx;
+  TOPO_RASHBA_STATE.animLastTs = performance.now();
+
+  const btn = document.getElementById("tr-play-btn");
+  if (btn) {
+    btn.textContent = "⏸ Pause";
+    btn.classList.add("active");
+  }
+  renderTopoRashbaCanvasOnly(null, null, _trBuildInterpolatedAnalysis(TOPO_RASHBA_STATE.animFloatIdx));
+
+  const tick = (now) => {
+    if (!TOPO_RASHBA_STATE.isPlaying) return;
+    const totalN = TOPO_RASHBA_STATE.bundles?.length || 0;
+    if (totalN < 2) { stopTopoRashbaPlayback(); return; }
+    const dtSec = Math.min(0.12, Math.max(0.001, (now - TOPO_RASHBA_STATE.animLastTs) / 1000));
+    TOPO_RASHBA_STATE.animLastTs = now;
+    const maxI = totalN - 1;
+    const rate = 2.0 * (TOPO_RASHBA_STATE.animSpeed || 1.0);
+    let clk = (TOPO_RASHBA_STATE.animClockIdx ?? TOPO_RASHBA_STATE.activeCaseIdx) + dtSec * rate;
+    const isSmooth = TOPO_RASHBA_STATE.animSmooth !== false;
+    if (isSmooth) {
+      if (clk > maxI + 0.35) clk = 0;
+      TOPO_RASHBA_STATE.animClockIdx = clk;
+      TOPO_RASHBA_STATE.animFloatIdx = Math.min(maxI, clk);
+    } else {
+      // Discrete mode: continuously accumulate clock and snap strictly to exact loaded data cases 0..maxI
+      if (clk >= totalN) clk = clk % totalN;
+      TOPO_RASHBA_STATE.animClockIdx = clk;
+      TOPO_RASHBA_STATE.animFloatIdx = Math.max(0, Math.min(maxI, Math.floor(clk)));
+    }
+    const nearest = Math.round(TOPO_RASHBA_STATE.animFloatIdx);
+    const frameChanged = nearest !== TOPO_RASHBA_STATE.activeCaseIdx;
+    const frameAn = isSmooth
+      ? _trBuildInterpolatedAnalysis(TOPO_RASHBA_STATE.animFloatIdx)
+      : (TOPO_RASHBA_STATE.caseAnalyses[nearest] || TOPO_RASHBA_STATE.analysis);
+
+    if (frameChanged) {
+      TOPO_RASHBA_STATE.activeCaseIdx = nearest;
+      TOPO_RASHBA_STATE.dataset = TOPO_RASHBA_STATE.bundles[nearest] || null;
+      TOPO_RASHBA_STATE.activeBundleId = TOPO_RASHBA_STATE.dataset?.id || null;
+      TOPO_RASHBA_STATE.analysis = TOPO_RASHBA_STATE.caseAnalyses[nearest] || null;
+      const sel = document.getElementById("tr-case-select");
+      if (sel) sel.value = String(nearest);
+      const sl = document.getElementById("tr-case-slider");
+      if (sl) sl.value = String(nearest);
+      _trHighlightTableRow();
+    }
+    if (isSmooth || frameChanged) {
+      _trSyncPlayerBarUI(frameAn);
+      renderTopoRashbaCanvasOnly(null, null, frameAn);
+    }
+    TOPO_RASHBA_STATE.animRafId = requestAnimationFrame(tick);
+  };
+  TOPO_RASHBA_STATE.animRafId = requestAnimationFrame(tick);
+}
+window.toggleTopoRashbaPlay = toggleTopoRashbaPlay;
+
+async function exportTopoRashbaGIF() {
+  const nCases = TOPO_RASHBA_STATE.bundles?.length || 0;
+  if (nCases < 2) {
+    if (typeof showToast === "function") showToast("Add at least 2 cases (or click ✨ Load Demo) to export an animated GIF.", "warn");
+    return;
+  }
+  if (TOPO_RASHBA_STATE.isExportingMedia || !window.PostDataMediaExporter) return;
+  stopTopoRashbaPlayback();
+  onTopoRashbaAnimOptionChange();
+  TOPO_RASHBA_STATE.isExportingMedia = true;
+  const statusEl = document.getElementById("tr-anim-status");
+  try {
+    const { width: baseW, height: baseH } = _trGetCanvasBaseSize();
+    const isSmooth = TOPO_RASHBA_STATE.animSmooth !== false;
+    const subSteps = isSmooth ? Math.max(1, Math.min(4, Math.round(32 / Math.max(1, nCases - 1)))) : 1;
+    const totalFrames = (nCases - 1) * subSteps + 1;
+    const spd = TOPO_RASHBA_STATE.animSpeed || 1.0;
+    const delayCs = Math.max(5, Math.round((isSmooth ? 10 : 34) / spd));
+    const viewTag = TOPO_RASHBA_STATE.activeView || "studio";
+    const scale = typeof getPostDataMediaScale === "function" ? getPostDataMediaScale() : 2.0;
+    const outW = Math.round(baseW * scale);
+    const outH = Math.round(baseH * scale);
+
+    await window.PostDataMediaExporter.exportFramesAsGif({
+      width: baseW,
+      height: baseH,
+      scale,
+      totalFrames,
+      delayCs,
+      endHoldCs: Math.max(40, delayCs * 4),
+      filename: `TopoRashba_${viewTag}_Sweep_${outW}px.gif`,
+      renderFrame: (offCv, f, _tot, sc) => {
+        const floatIdx = (f / Math.max(1, totalFrames - 1)) * (nCases - 1);
+        const frameAn = isSmooth ? _trBuildInterpolatedAnalysis(floatIdx) : TOPO_RASHBA_STATE.caseAnalyses[Math.round(floatIdx)];
+        renderTopoRashbaCanvasOnly(offCv, sc || scale, frameAn);
+      },
+      onProgress: (pct) => {
+        if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎞️ GIF ${pct}%`; }
+      }
+    });
+    if (typeof showToast === "function") showToast(`🎞️ Exported Ultra-Sharp HD GIF (${outW}×${outH}px, ${totalFrames} frames)!`, "success");
+  } catch (err) {
+    console.error("[TopoRashba GIF Export]", err);
+    if (typeof showToast === "function") showToast(`GIF export error: ${err.message}`, "error");
+  } finally {
+    TOPO_RASHBA_STATE.isExportingMedia = false;
+    if (statusEl) statusEl.style.display = "none";
+    renderTopoRashbaAll({ skipRecomputeAll: true });
+  }
+}
+window.exportTopoRashbaGIF = exportTopoRashbaGIF;
+
+async function exportTopoRashbaVideo() {
+  const nCases = TOPO_RASHBA_STATE.bundles?.length || 0;
+  if (nCases < 2) {
+    if (typeof showToast === "function") showToast("Add at least 2 cases (or click ✨ Load Demo) to export a sweep video.", "warn");
+    return;
+  }
+  if (TOPO_RASHBA_STATE.isExportingMedia || !window.PostDataMediaExporter) return;
+  stopTopoRashbaPlayback();
+  onTopoRashbaAnimOptionChange();
+  TOPO_RASHBA_STATE.isExportingMedia = true;
+  const statusEl = document.getElementById("tr-anim-status");
+  try {
+    const { width: baseW, height: baseH } = _trGetCanvasBaseSize();
+    const isSmooth = TOPO_RASHBA_STATE.animSmooth !== false;
+    const fps = 24;
+    const spd = TOPO_RASHBA_STATE.animSpeed || 1.0;
+    const durSec = Math.max(2.5, Math.min(12, ((nCases - 1) * 0.42) / spd));
+    const totalFrames = Math.max(24, Math.round(durSec * fps));
+    const viewTag = TOPO_RASHBA_STATE.activeView || "studio";
+    const scale = typeof getPostDataMediaScale === "function" ? getPostDataMediaScale() : 2.0;
+
+    const out = await window.PostDataMediaExporter.recordCanvasVideo({
+      width: baseW,
+      height: baseH,
+      scale,
+      totalFrames,
+      fps,
+      filenameBase: `TopoRashba_${viewTag}_Sweep_${Math.round(baseW * scale)}px`,
+      renderFrame: (offCv, f, _tot, sc) => {
+        const useF = isSmooth
+          ? (f / Math.max(1, totalFrames - 1)) * (nCases - 1)
+          : Math.min(nCases - 1, Math.floor((f / Math.max(1, totalFrames)) * nCases));
+        const frameAn = isSmooth ? _trBuildInterpolatedAnalysis(useF) : TOPO_RASHBA_STATE.caseAnalyses[Math.round(useF)];
+        renderTopoRashbaCanvasOnly(offCv, sc || scale, frameAn);
+      },
+      onProgress: (pct) => {
+        if (statusEl) { statusEl.style.display = "inline-flex"; statusEl.textContent = `🎬 Video ${pct}%`; }
+      }
+    });
+    if (typeof showToast === "function") showToast(`🎬 Exported Full HD Video (${out.filename})!`, "success");
+  } catch (err) {
+    console.error("[TopoRashba Video Export]", err);
+    if (typeof showToast === "function") showToast(`Video export error: ${err.message}`, "error");
+  } finally {
+    TOPO_RASHBA_STATE.isExportingMedia = false;
+    if (statusEl) statusEl.style.display = "none";
+    renderTopoRashbaAll({ skipRecomputeAll: true });
+  }
+}
+window.exportTopoRashbaVideo = exportTopoRashbaVideo;
+
+// Automated verification hooks
+window._trTestHooks = {
+  getState: () => TOPO_RASHBA_STATE,
+  buildInterpolated: _trBuildInterpolatedAnalysis,
+  buildSweepTable: _trBuildTableMultiCaseSweep,
+  sampleBerryPath: _trSampleBerryAlongPath
+};

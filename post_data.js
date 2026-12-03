@@ -129,6 +129,7 @@ function setPostDataColorPalette(key) {
   syncPostDataPaletteAndMediaUI();
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
+  if (typeof renderTopoRashbaCanvasOnly === "function") renderTopoRashbaCanvasOnly();
 }
 window.setPostDataColorPalette = setPostDataColorPalette;
 
@@ -151,11 +152,11 @@ window.setPostDataMediaScale = setPostDataMediaScale;
 function syncPostDataPaletteAndMediaUI() {
   const palKey = getPostDataPaletteKey();
   const scaleStr = String(getPostDataMediaScale());
-  ["pd-palette-select", "pd-fmt-palette", "sv-palette-select", "sv-fmt-palette"].forEach(id => {
+  ["pd-palette-select", "pd-fmt-palette", "sv-palette-select", "sv-fmt-palette", "tr-fmt-palette"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = palKey;
   });
-  ["pd-fmt-media-res", "sv-fmt-media-res"].forEach(id => {
+  ["pd-fmt-media-res", "sv-fmt-media-res", "tr-fmt-media-res"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = scaleStr;
   });

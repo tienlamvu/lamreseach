@@ -82,7 +82,7 @@
           <optgroup label="🔬 Computation">
             <option value="structures">💎 Crystal Structures (*.cif)</option>
             <option value="castep">📊 CastAn</option>
-            <option value="post-data">📐 Post-Data Processing</option>
+            <option value="post-data">📐 Field &amp; Param Post-Processing</option>
           </optgroup>
           <optgroup label="🎓 Theory &amp; Tools">
             <option value="dft-theory">🎓 DFT Theory</option>
@@ -146,8 +146,8 @@
               onclick="return handleNavTabClick(event, 'post-data', this)">
               <span class="nav-drop-icon">📐</span>
               <span class="nav-drop-text">
-                <span class="nav-drop-title">Post-Data Processing</span>
-                <span class="nav-drop-desc">Interlayer Distances, Rashba &amp; Spin Texture</span>
+                <span class="nav-drop-title">Field / Param Post-Processing</span>
+                <span class="nav-drop-desc">Field- &amp; Time-Dependent Structure, Rashba, Berry &amp; Spin-Valley</span>
               </span>
             </a>
           </div>
@@ -5470,38 +5470,40 @@
           <div class="pd-workspace-grid">
             <!-- LEFT CONTROL SIDEBAR -->
             <aside class="pd-left-sidebar">
-              <!-- Card 1: SOC / Collinear Loader -->
+              <!-- Card 1: Multi-Case SOC / Collinear Loader (Appends cases just like Tabs 1 & 3!) -->
               <div id="tr-dropzone" class="pd-side-card pd-dropzone tr-dropzone">
                 <div class="pd-side-hd">
                   <span>🌀 SOC / Band Files</span>
                   <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearTopoRashbaData()"
-                    title="Clear loaded Rashba/SOC dataset">🗑️ Clear</button>
+                    title="Clear all loaded Rashba / Berry cases">🗑️ Clear</button>
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add CASTEP *_BandStr.bands, *.castep, *.param, *.cell (and optional spin-texture table)">
+                    title="Add one or more CASTEP *_BandStr.bands, *.castep, *.param, *.cell (and optional spin/Berry tables) — appends to existing cases">
                     📂 Add Files
                     <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.dat,.csv,.tsv" multiple
-                      style="display:none;" onchange="handleTopoRashbaFileUpload(event)" />
+                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true)" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Add a CASTEP Non-Collinear SOC or Collinear Energy folder">
+                    title="Add a parent folder containing multiple field/strain/time subfolders (auto-discovers &amp; appends all cases)">
                     📁 Add Folder
                     <input type="file" id="tr-folder-input" webkitdirectory directory multiple style="display:none;"
-                      onchange="handleTopoRashbaFileUpload(event)" />
+                      onchange="handleTopoRashbaFileUpload(event, true)" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="grid-column:1 / -1; border-color:#0f766e; color:#0f766e;"
+                    onclick="loadTopoRashbaDemo()"
+                    title="Load 17-case Field-Dependent Janus TMD Sweep (−1.6 to +1.6 V/Å) showing evolving Rashba, Spin Texture &amp; Berry Curvature">✨ Load Demo</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#0f766e; color:#0f766e;"
                     onclick="importActiveCastepJobToTopoRashba()"
-                    title="Pull the currently open CASTEP job from the Data Analysis tab">🔗 Import Active Job from Data
-                    Analysis</button>
+                    title="Append the currently open CASTEP job from the Data Analysis tab">🔗 Import Job</button>
                 </div>
                 <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:6px;">
                   <span class="pd-fmt-pill">*_BandStr.bands</span>
                   <span class="pd-fmt-pill">.castep</span>
                   <span class="pd-fmt-pill">.param</span>
                   <span class="pd-fmt-pill">.cell</span>
-                  <span class="pd-fmt-pill">.dat/.csv</span>
+                  <span class="pd-fmt-pill">Spin/Berry .dat</span>
                 </div>
                 <div id="tr-active-workspace" class="pd-ws-box" style="display:none;"></div>
               </div>
@@ -5516,7 +5518,7 @@
                 <div class="pd-side-field">
                   <label class="castep-field-lbl" for="tr-band-pair">Band Pair</label>
                   <select id="tr-band-pair" class="castep-input" style="font-weight:700;"
-                    onchange="renderTopoRashbaAll()">
+                    onchange="onTopoRashbaControlChange()">
                     <option value="vbm" selected>VBM Doublet (Top Valence)</option>
                     <option value="cbm">CBM Doublet (Bottom Conduction)</option>
                     <option value="vbm2">VBM−1 Doublet</option>
@@ -5526,7 +5528,7 @@
                 <div class="pd-side-field">
                   <label class="castep-field-lbl" for="tr-kcenter-select">High-Symmetry Center k₀</label>
                   <select id="tr-kcenter-select" class="castep-input" style="font-weight:700;"
-                    onchange="renderTopoRashbaAll()">
+                    onchange="onTopoRashbaControlChange()">
                     <option value="auto" selected>Auto (Γ / Band Extremum)</option>
                   </select>
                 </div>
@@ -5534,28 +5536,52 @@
                   <div class="pd-side-field" title="Momentum fitting half-window |k − k₀| around k₀ (Å⁻¹)">
                     <label class="castep-field-lbl" for="tr-dk-window">Δk Win (Å⁻¹)</label>
                     <input type="number" id="tr-dk-window" class="castep-input-sm" value="0.22" min="0.04" max="1.0"
-                      step="0.02" onchange="renderTopoRashbaAll()" />
+                      step="0.02" onchange="onTopoRashbaControlChange()" />
                   </div>
                   <div class="pd-side-field"
                     title="Iso-energy contour slice ΔE relative to E(k₀) for 2D Spin Texture (eV)">
                     <label class="castep-field-lbl" for="tr-ecut-ev">ΔE Cut (eV)</label>
                     <input type="number" id="tr-ecut-ev" class="castep-input-sm" value="0.08" min="0.01" max="1.5"
-                      step="0.02" onchange="renderTopoRashbaAll()" />
+                      step="0.02" onchange="onTopoRashbaControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Sweep variable label (e.g. Electric field, Time, Strain, Stacking)">
+                    <label class="castep-field-lbl" for="tr-param-name">Sweep Param</label>
+                    <input type="text" id="tr-param-name" class="castep-input" value="Electric field"
+                      oninput="onTopoRashbaParamMetaChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Sweep variable unit (e.g. V/Å, fs, %, GPa)">
+                    <label class="castep-field-lbl" for="tr-param-unit">Unit</label>
+                    <input type="text" id="tr-param-unit" class="castep-input" value="V/Å"
+                      oninput="onTopoRashbaParamMetaChange()" />
                   </div>
                 </div>
               </div>
 
-              <!-- Card 3: Spin Texture & First Brillouin Zone -->
+              <!-- Card 3: Spin Texture & First Brillouin Zone Berry Curvature Methods -->
               <div class="pd-side-card">
-                <div class="pd-side-hd"><span>🧭 Spin Texture &amp; BZ</span></div>
+                <div class="pd-side-hd"><span>🧭 Spin Texture &amp; Berry Ω<sub>z</sub></span></div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="tr-berry-method">Berry Curvature Method</label>
+                  <select id="tr-berry-method" class="castep-input" style="font-weight:700;"
+                    onchange="onTopoRashbaControlChange()"
+                    title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k)">
+                    <option value="auto" selected>Auto (Best Available)</option>
+                    <option value="fukui_fhs">Fukui–Hatsugai–Suzuki (Exact Lattice Gauge)</option>
+                    <option value="dirac_tmd_soc">Multi-Band Massive-Dirac + SOC + C₃ Warp</option>
+                    <option value="rashba_kp">Exact 2×2 k·p Rashba–Zeeman–Warping</option>
+                    <option value="direct_berry">Direct Imported Ω_z(k) Table</option>
+                  </select>
+                </div>
                 <div class="pd-side-field">
                   <label class="castep-field-lbl" for="tr-spin-model">Spin Texture Model</label>
-                  <select id="tr-spin-model" class="castep-input" onchange="renderTopoRashbaAll()">
+                  <select id="tr-spin-model" class="castep-input" onchange="onTopoRashbaControlChange()">
                     <option value="auto" selected>Auto (From Symmetry)</option>
-                    <option value="rashba">Bychkov-Rashba (C₃ᵥ / Cₙᵥ)</option>
+                    <option value="rashba">Bychkov-Rashba + C₃ᵥ Warping</option>
                     <option value="rashba_dresselhaus">Rashba + Dresselhaus (C₂ᵥ)</option>
                     <option value="weyl_radial">Chiral Radial / Weyl</option>
-                    <option value="zeeman_valley">Valley Zeeman-Ising (K / K′)</option>
+                    <option value="zeeman_valley">Valley Zeeman-Ising + Rashba (K/K′)</option>
                   </select>
                 </div>
                 <div class="pd-side-grid-2">
@@ -5563,12 +5589,12 @@
                     title="Dresselhaus-to-Rashba ratio β_D / α_R (set 1.0 for Persistent Spin Helix)">
                     <label class="castep-field-lbl" for="tr-dresselhaus-ratio">β<sub>D</sub> / α<sub>R</sub></label>
                     <input type="number" id="tr-dresselhaus-ratio" class="castep-input-sm" value="0.0" min="-2.0"
-                      max="2.0" step="0.2" onchange="renderTopoRashbaAll()" />
+                      max="2.0" step="0.2" onchange="onTopoRashbaControlChange()" />
                   </div>
                   <div class="pd-side-field"
                     title="Pixel resolution of the Berry Curvature heatmap inside the First Brillouin Zone">
                     <label class="castep-field-lbl" for="tr-bz-res">BZ Heatmap Res</label>
-                    <select id="tr-bz-res" class="castep-input" onchange="renderTopoRashbaAll()">
+                    <select id="tr-bz-res" class="castep-input" onchange="renderTopoRashbaCanvasOnly()">
                       <option value="360" selected>Ultra HD (360px)</option>
                       <option value="480">Extreme (480px)</option>
                       <option value="240">High (240px)</option>
@@ -5576,11 +5602,16 @@
                     </select>
                   </div>
                 </div>
-                <label class="castep-chk-lbl" style="margin-top:4px;"
-                  title="Overlay massive-Dirac Berry Curvature Ω_z(k) inside the First Brillouin Zone">
-                  <input type="checkbox" id="tr-show-berry" checked onchange="renderTopoRashbaAll()" /> Berry Curvature
-                  Ω<sub>z</sub>(k) Heatmap
-                </label>
+                <div class="pd-side-chk-grid">
+                  <label class="castep-chk-lbl"
+                    title="Overlay Berry Curvature Ω_z(k) inside the First Brillouin Zone">
+                    <input type="checkbox" id="tr-show-berry" checked onchange="renderTopoRashbaCanvasOnly()" /> Berry Ω<sub>z</sub> Map
+                  </label>
+                  <label class="castep-chk-lbl"
+                    title="Overlay subtle 2D ⟨S_z(k)⟩ out-of-plane spin heatmap behind spin texture arrows">
+                    <input type="checkbox" id="tr-show-sz-bg" checked onchange="renderTopoRashbaCanvasOnly()" /> ⟨S<sub>z</sub>⟩ 2D Bg
+                  </label>
+                </div>
               </div>
 
               <!-- Card 4: Plot Format, Colormap & DPI (Collapsible) -->
@@ -5691,6 +5722,27 @@
                         </select>
                       </div>
                     </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field" title="Harmonious scientific curve palette synced across all 3 Post-Processing tabs">
+                        <label class="castep-field-lbl" for="tr-fmt-palette">Curve Palette</label>
+                        <select id="tr-fmt-palette" class="castep-input" onchange="setPostDataColorPalette(this.value)">
+                          <option value="nature_vivid" selected>Nature Vivid</option>
+                          <option value="okabe_ito">Okabe–Ito</option>
+                          <option value="editorial_warm">ACS Warm</option>
+                          <option value="cool_scientific">Cool Sci</option>
+                          <option value="pastel_journal">Soft Muted</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field" title="Pixel resolution multiplier for ultra-sharp Adaptive GIF &amp; HD Video exports">
+                        <label class="castep-field-lbl" for="tr-fmt-media-res">GIF / Video</label>
+                        <select id="tr-fmt-media-res" class="castep-input" onchange="setPostDataMediaScale(this.value)">
+                          <option value="1.5">1.5× HD</option>
+                          <option value="2" selected>2.0× Full HD</option>
+                          <option value="2.5">2.5× Ultra HD</option>
+                          <option value="3">3.0× 3K Print</option>
+                        </select>
+                      </div>
+                    </div>
                     <div class="pd-side-chk-grid">
                       <label class="castep-chk-lbl" title="Show (a), (b), (c), (d) subfigure labels"><input
                           type="checkbox" id="tr-fmt-panel-letters" checked onchange="renderTopoRashbaAll()" /> (a)–(d)
@@ -5729,7 +5781,11 @@
                     title="Export Rashba dispersion CSV">📊 CSV</button>
                   <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                     style="border-color:#0f766e; color:#0f766e;" onclick="exportTopoRashbaXLSX()"
-                    title="Export 4-tab Excel workbook">📗 Excel</button>
+                    title="Export multi-tab Excel workbook (incl. Multi-Case Sweep)">📗 Excel</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportTopoRashbaGIF()"
+                    title="Export Ultra-Sharp HD animated GIF across all loaded cases">🎞️ GIF</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportTopoRashbaVideo()"
+                    title="Export Full HD Video (.mp4 / .webm) across all loaded cases">🎬 Video</button>
                 </div>
               </div>
             </aside>
@@ -5738,19 +5794,20 @@
             <div class="pd-main-stage">
               <!-- Calculation Regime & Symmetry Summary Strip -->
               <div id="tr-summary-strip" class="pd-stage-summary-strip">
-                <span>Load CASTEP <strong>Non-Collinear SOC</strong> (<code>*_BandStr.bands</code> +
-                  <code>*.castep</code> + <code>*.param</code> + <code>*.cell</code>) or <strong>Collinear</strong>
-                  files from the left panel, or click <strong>🔗 Import Active Job</strong>.</span>
+                <span>Add one or more CASTEP <strong>Non-Collinear SOC</strong> / <strong>Collinear</strong> files
+                  (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.param</code>, <code>*.cell</code>,
+                  or Wannier90/DFT Spin &amp; Berry tables) — or click <strong>✨ Load Demo</strong> for a multi-field
+                  sweep!</span>
               </div>
 
               <!-- 4-Card Rashba, Spin Texture, Valley & Topology KPI Grid -->
               <div id="tr-kpi-grid" class="tr-kpi-grid" style="display:none;"></div>
 
-              <!-- 2x2 Publication Canvas Card -->
+              <!-- Publication Canvas Card (Studio 2x2 · Berry Focus · Field/Param Evolution) -->
               <div class="card" style="padding:12px 14px; margin-bottom:14px;">
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
-                    🌀 Rashba, Spin Texture &amp; Brillouin Zone
+                    🌀 Rashba, Spin &amp; Berry Studio
                     <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll to zoom</span>
                   </div>
                   <div class="pd-zoom-ctrl">
@@ -5780,12 +5837,103 @@
                       title="Customize Plot Format, Colormap, Fonts &amp; DPI">🎨 Format</button>
                   </div>
                 </div>
+
+                <!-- Sub-View Switcher Strip (Strictly Single-Row, matching Tab 3!) -->
+                <div class="sv-view-tab-bar" id="tr-view-tab-bar">
+                  <button type="button" class="sv-view-tab-btn active" data-tr-view="studio"
+                    onclick="setTopoRashbaView('studio')">🌀 4-Panel Studio</button>
+                  <button type="button" class="sv-view-tab-btn" data-tr-view="berry_focus"
+                    onclick="setTopoRashbaView('berry_focus')">🔷 Berry Ω<sub>z</sub>(k) &amp; Line-Cut</button>
+                  <button type="button" class="sv-view-tab-btn" data-tr-view="evolution"
+                    onclick="setTopoRashbaView('evolution')">📈 Field / Param Evolution</button>
+                </div>
+
+                <!-- Interactive Evolution Sweep Player + HD GIF / Video Exporter (Single-Row, matching Tabs 1 & 3!) -->
+                <div id="tr-case-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" id="tr-play-btn" class="pd-play-btn" onclick="toggleTopoRashbaPlay()"
+                      title="Play / Pause Rashba, Spin Texture &amp; Berry Curvature evolution across all loaded cases">▶ Play</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepTopoRashbaCase(-1)" title="Previous Case">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepTopoRashbaCase(1)" title="Next Case">⏭</button>
+                  </div>
+                  <select id="tr-case-select" class="pd-anim-select pd-anim-case-select"
+                    onchange="stopTopoRashbaPlayback(); selectTopoRashbaCaseIdx(this.value)"></select>
+                  <input type="range" id="tr-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
+                    oninput="stopTopoRashbaPlayback(); selectTopoRashbaCaseIdx(this.value)" />
+                  <span id="tr-active-metric-pill" class="pd-fmt-pill pd-anim-metric-pill">α<sub>R</sub>: —</span>
+                  <div class="pd-anim-grp">
+                    <select id="tr-anim-speed" class="pd-anim-select" onchange="onTopoRashbaAnimOptionChange()"
+                      title="Animation playback speed">
+                      <option value="0.5">0.5×</option>
+                      <option value="1" selected>1×</option>
+                      <option value="2">2×</option>
+                      <option value="4">4×</option>
+                    </select>
+                    <label class="pd-anim-chk" title="Smoothly interpolate dispersion, Spin Texture &amp; Berry Curvature between consecutive cases">
+                      <input type="checkbox" id="tr-anim-smooth" checked onchange="onTopoRashbaAnimOptionChange()" /> Smooth
+                    </label>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportTopoRashbaGIF()"
+                      title="Export Ultra-Sharp HD animated GIF of active view evolution">🎞️ GIF</button>
+                    <button type="button" class="pd-anim-media-btn" onclick="exportTopoRashbaVideo()"
+                      title="Export Full HD Video (.mp4 / .webm) of active view evolution">🎬 Video</button>
+                    <span id="tr-anim-status" class="pd-anim-status-pill" style="display:none;"></span>
+                  </div>
+                </div>
+
                 <div style="width:100%; overflow-x:auto; text-align:center;">
                   <canvas id="tr-main-canvas"
                     style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
                 </div>
-                <div id="tr-plot-readout" class="pd-plot-readout-bar">Hover over any of the 4 panels to inspect exact
+                <div id="tr-plot-readout" class="pd-plot-readout-bar">Hover over any of the panels to inspect exact
                   Rashba energy, spin expectation ⟨S⟩, or Berry curvature Ω<sub>z</sub>(k).</div>
+              </div>
+
+              <!-- Multi-Case Field / Parameter Sweep Quantitative Table (Drag-to-Reorder + Sort, 100% Parity with Tabs 1 & 3!) -->
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+                <div class="pd-table-toolbar">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:13.5px; font-weight:800; color:#0f172a;">📋 Multi-Case Rashba, Spin Texture &amp; Berry Curvature Table</span>
+                    <span id="tr-cases-badge" class="pd-fmt-pill">0 cases</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <button type="button" id="tr-sort-param-btn" class="pd-sort-btn active"
+                      onclick="sortTopoRashbaCases('param')" title="Sort cases by X / Parameter value">⇅ X / Case ↑</button>
+                    <button type="button" id="tr-sort-name-btn" class="pd-sort-btn"
+                      onclick="sortTopoRashbaCases('name')" title="Sort cases alphabetically by file/case name">🔤 Sort by Name</button>
+                    <span id="tr-sort-status-pill" class="pd-fmt-pill">Sorted: X ↑</span>
+                  </div>
+                </div>
+                <div style="font-size:11.5px; color:#64748b; margin-bottom:7px;">
+                  Drag rows via <strong>⋮⋮</strong> to reorder · Click any row to inspect its 2D Spin Texture &amp; Berry Curvature Ω<sub>z</sub>(k) · Edit X values inline.
+                </div>
+                <div style="overflow-x:auto; max-height:310px; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="position:sticky; top:0; background:#f8fafc; z-index:2;">
+                      <tr>
+                        <th style="width:26px;"></th>
+                        <th style="text-transform:none;">File / Case</th>
+                        <th id="tr-th-param" style="text-transform:none;">Electric field (V/Å)</th>
+                        <th style="text-transform:none;">α<sub>R</sub> (eV·Å)</th>
+                        <th style="text-transform:none;">E<sub>R</sub> (meV)</th>
+                        <th style="text-transform:none;">Δ<sub>Z</sub> (meV)</th>
+                        <th style="text-transform:none;">Ω<sub>z</sub>(K) (Å²)</th>
+                        <th style="text-transform:none;">Ω<sub>z</sub>(K′) (Å²)</th>
+                        <th style="text-transform:none;">ΔE<sub>v</sub>(K−K′)</th>
+                        <th style="text-transform:none;">E<sub>g</sub> (eV)</th>
+                        <th style="text-transform:none;">w<sub>S</sub> / γ<sub>B</sub></th>
+                        <th style="text-transform:none;">Method</th>
+                        <th style="width:34px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="tr-cases-tbody">
+                      <tr>
+                        <td colspan="13" style="text-align:center; padding:16px; color:#64748b;">
+                          No cases loaded yet. Add CASTEP <code>*_BandStr.bands</code> files one-by-one or as a folder, or click <strong>✨ Load Demo</strong>.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <!-- Bottom 2-Column Quantitative Tables -->
@@ -10167,10 +10315,10 @@
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
   <script src="matsci_tools.js?v=206_v116_vesta_viewer"
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=210_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=210_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=213_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=213_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=217_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=217_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=217_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
