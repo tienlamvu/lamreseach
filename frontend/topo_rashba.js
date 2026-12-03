@@ -6395,7 +6395,9 @@ function _trGetOrComputeWannierAhcData(an, isFast = false) {
     component: comp
   });
 
-  // Project CASTEP DFT eigenvalue overlay points onto the canonical k-path segments (with C_3 symmetry folding for hexagonal cells!)
+  // Project CASTEP DFT eigenvalue overlay points onto the canonical k-path segments
+  // using 1st-BZ Wigner-Seitz folding + full C_3v symmetry (3 rotations + 3 mirrors across Γ-K)!
+  // Also preserves exact M->K, K->Γ, Γ->K', K'->M coverage regardless of which equivalent K/K'/M edge CASTEP chose!
   const dftProjDots = [];
   if (wm.dftOverlayPts && wm.dftOverlayPts.length) {
     let segAcc = 0;
@@ -6404,30 +6406,59 @@ function _trGetOrComputeWannierAhcData(an, isFast = false) {
     const isHexCell = Boolean(fbz && fbz.isHex);
     const rotAngles = isHexCell ? [0, 2 * Math.PI / 3, 4 * Math.PI / 3] : [0];
     const cosR = rotAngles.map(Math.cos), sinR = rotAngles.map(Math.sin);
+    // Exact mirror axis angle along Γ -> K for C_3v mirror reflections (maps both M edges onto canonical M-K & K'-M!)
+    const mirAng = isHexCell ? Math.atan2(nodes[1].xy[1], nodes[1].xy[0]) : 0;
+    const cos2M = Math.cos(2 * mirAng), sin2M = Math.sin(2 * mirAng);
+    const b1v = wm.vecsB[0], b2v = wm.vecsB[1];
+    const gShifts = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+    const seenBins = new Set();
+
+    const foldTo1stBZ = (kx, ky) => {
+      let bestX = kx, bestY = ky, bestR2 = kx * kx + ky * ky;
+      for (let gi = 1; gi < gShifts.length; gi++) {
+        const nx = kx + gShifts[gi][0] * b1v[0] + gShifts[gi][1] * b2v[0];
+        const ny = ky + gShifts[gi][0] * b1v[1] + gShifts[gi][1] * b2v[1];
+        const r2 = nx * nx + ny * ny;
+        if (r2 < bestR2 - 1e-6) { bestR2 = r2; bestX = nx; bestY = ny; }
+      }
+      return [bestX, bestY];
+    };
+
     for (const dp of wm.dftOverlayPts) {
       if (!dp.kCart || !dp.eBands || !dp.eBands.length) continue;
-      let bestDist = Infinity, bestSN = -1;
-      for (let ri = 0; ri < rotAngles.length; ri++) {
-        const kxR = dp.kCart[0] * cosR[ri] - dp.kCart[1] * sinR[ri];
-        const kyR = dp.kCart[0] * sinR[ri] + dp.kCart[1] * cosR[ri];
-        for (let si = 0; si < nodes.length - 1; si++) {
-          const ax = nodes[si].xy[0], ay = nodes[si].xy[1];
-          const bx = nodes[si + 1].xy[0], by = nodes[si + 1].xy[1];
-          const dx = bx - ax, dy = by - ay;
-          const L2 = dx * dx + dy * dy || 1;
-          const tProj = Math.max(0, Math.min(1, ((kxR - ax) * dx + (kyR - ay) * dy) / L2));
-          const px = ax + tProj * dx, py = ay + tProj * dy;
-          const dist = Math.hypot(kxR - px, kyR - py);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestSN = (segStarts[si] + tProj * segLens[si]) / totLen;
+      const [kx0, ky0] = foldTo1stBZ(dp.kCart[0], dp.kCart[1]);
+      // Candidate symmetry images: original + mirror across Γ-K (both preserve K and K' while mapping opposite M edges!)
+      const baseImgs = isHexCell
+        ? [[kx0, ky0], [kx0 * cos2M + ky0 * sin2M, kx0 * sin2M - ky0 * cos2M]]
+        : [[kx0, ky0]];
+      const matchedSNs = [];
+      for (const [bx0, by0] of baseImgs) {
+        for (let ri = 0; ri < rotAngles.length; ri++) {
+          const kxR = bx0 * cosR[ri] - by0 * sinR[ri];
+          const kyR = bx0 * sinR[ri] + by0 * cosR[ri];
+          for (let si = 0; si < nodes.length - 1; si++) {
+            const ax = nodes[si].xy[0], ay = nodes[si].xy[1];
+            const bx = nodes[si + 1].xy[0], by = nodes[si + 1].xy[1];
+            const dx = bx - ax, dy = by - ay;
+            const L2 = dx * dx + dy * dy || 1;
+            const tProj = Math.max(0, Math.min(1, ((kxR - ax) * dx + (kyR - ay) * dy) / L2));
+            const px = ax + tProj * dx, py = ay + tProj * dy;
+            const dist = Math.hypot(kxR - px, kyR - py);
+            if (dist < 0.065) {
+              const sn = (segStarts[si] + tProj * segLens[si]) / totLen;
+              matchedSNs.push(sn);
+            }
           }
         }
       }
-      if (bestDist < 0.085 && bestSN >= 0) {
-        dftProjDots.push({ sNorm: bestSN, eBands: dp.eBands });
+      for (const sn of matchedSNs) {
+        const binKey = Math.round(sn * 56);
+        if (seenBins.has(binKey)) continue;
+        seenBins.add(binKey);
+        dftProjDots.push({ sNorm: sn, eBands: dp.eBands });
       }
     }
+    dftProjDots.sort((a, b) => a.sNorm - b.sNorm);
   }
 
   const packed = {

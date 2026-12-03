@@ -1551,37 +1551,60 @@
       const R120 = rot3(2 * Math.PI / 3);
       const R240 = rot3(4 * Math.PI / 3);
 
-      // Calibrate velocity scale & conduction bandwidth from CASTEP DFT
+      // Calibrate exact Liu et al. (PRB 88, 085433) hopping parameters directly from CASTEP high-symmetry energies!
+      // Analytical identities for the 3-orbital d-band manifold:
+      //   1) E_{d_z2}(K) - E_{d_z2}(Γ) = E_CBM(K) - E_VBM(Γ) = -9 * t0  => exact t0!
+      //   2) E_{d_xy,x2-y2}(Γ) - E_VBM,avg(K) = 4.5*(t11+t22) + 2*|t12|*|sinK| => exact (t11+t22)!
+      //   3) ħv_F(K) scales linearly with a * sqrt(t1^2 + t2^2) => exact vScale!
       let vScale = Math.max(0.45, Math.min(2.1, (hvF || 3.45) / (3.45 * (aLen / 3.228))));
-      let t0 = -0.184;
-      if (hsG && hsK) {
-        const dEcGK = hsG.ecBot - hsK.ecBot;
-        if (Number.isFinite(dEcGK) && dEcGK > -2.5 && dEcGK < 2.5) {
-          t0 = Math.max(-0.34, Math.min(-0.07, -Math.abs(dEcGK) / 9.0 - 0.08));
-        }
-      }
-      let t11 = 0.218, t22 = 0.057;
       const lamSoc = Math.max(0.0, Math.min(0.26, Math.abs(lamV || 0.084)));
-      const tRashba = (pBroken && alphaR && alphaR > 0.008) ? Math.max(0.0, Math.min(0.11, alphaR * 0.075)) : 0.0;
+      const tRashba = (pBroken && alphaR && alphaR > 0.008) ? Math.max(0.0, Math.min(0.085, alphaR * 0.065)) : 0.0;
       const useChiralP = hasBerrySym && (pBroken || trsBroken);
 
-      // Exact spin-resolved Semenoff Δ_{0,s} and symmetric traceless Haldane chiral hopping tHald_s:
-      // Hi[0,0] = +tHald_s, Hi[1,1] = Hi[2,2] = -tHald_s -> shifts gap by -4*tHald_s*sinAtK with ZERO midgap tilt!
+      let t12Mag = 0.338;
+      let t0 = -0.184;
+      let t11 = 0.218, t22 = 0.057;
+      if (hsG && hsK) {
+        // Exact analytical t0 from E_CBM(K) - E_VBM(Γ) = -9*t0 (ensures VBM(Γ) matches CASTEP DFT!)
+        const spanZ2 = hsK.ecBot - hsG.evTop;
+        if (Number.isFinite(spanZ2) && spanZ2 > 0.5 && spanZ2 < 3.8) {
+          t0 = Math.max(-0.38, Math.min(-0.08, -spanZ2 / 9.0));
+        }
+        // Exact analytical t11 + t22 from E_CBM(Γ) - E_VBM,avg(K) = 4.5*(t11+t22) + 2*|t12|*|sinK|!
+        const evAvgK = 0.5 * (hsK.evTop + hsK.evBot);
+        const spanXY = hsG.ecBot - evAvgK;
+        if (Number.isFinite(spanXY) && spanXY > 1.2 && spanXY < 5.5) {
+          const rem = spanXY - 2.0 * t12Mag * absSinK;
+          const sum1122 = Math.max(0.08, Math.min(0.68, (2.0 / 9.0) * rem));
+          t11 = sum1122 * 0.78;
+          t22 = sum1122 * 0.22;
+        }
+      }
+
+      // Remove intrinsic atomic SOC τ*s*(λ_c - λ_v) BEFORE computing spin-resolved bare gaps & Haldane hopping
+      // so atomic SOC (Hi[1,2] = ∓λ_SOC) is NEVER double-counted or cancelled!
+      // Guarantees: for verified NM (M_z = 0, TRS preserved), tHaldUp === tHaldDn === 0 strictly!
       const dKU = Number.isFinite(dKUp) ? dKUp : 1.2;
       const dKD = Number.isFinite(dKDn) ? dKDn : dKU;
       const dKpU = Number.isFinite(dKpUp) ? dKpUp : dKU;
       const dKpD = Number.isFinite(dKpDn) ? dKpDn : dKD;
-      const del0Up = 0.5 * (dKU + dKpU);
-      const del0Dn = 0.5 * (dKD + dKpD);
-      const tHaldUp = useChiralP ? (dKpU - dKU) / (8.0 * sinAtK) : 0.0;
-      const tHaldDn = useChiralP ? (dKpD - dKD) / (8.0 * sinAtK) : 0.0;
+      const socDiff = (lamV || 0) - (lamC || 0);
+      const stripSoc = (g, tau, spin) => g + (g >= 0 ? 1 : -1) * (tau * spin * socDiff);
+      const gBareKUp = stripSoc(dKU, +1, +1);
+      const gBareKDn = stripSoc(dKD, +1, -1);
+      const gBareKpUp = stripSoc(dKpU, -1, +1);
+      const gBareKpDn = stripSoc(dKpD, -1, -1);
 
-      // Helper to assemble the exact 6-band Hermitian WannierModel for candidate (vScale, t0, t11)
-      const assemble6Band = (vs, t0v, t11v, eShiftGlob = 0.0) => {
+      const del0Up = 0.5 * (gBareKUp + gBareKpUp);
+      const del0Dn = 0.5 * (gBareKDn + gBareKpDn);
+      const tHaldUp = (useChiralP && trsBroken) ? (gBareKpUp - gBareKUp) / (8.0 * sinAtK) : 0.0;
+      const tHaldDn = (useChiralP && trsBroken) ? (gBareKpDn - gBareKDn) / (8.0 * sinAtK) : 0.0;
+
+      // Helper to assemble the exact 6-band Hermitian WannierModel for candidate (vScale, t0, t11, t22, t12Mag)
+      const assemble6Band = (vs, t0v, t11v, t22v, t12m, eShiftGlob = 0.0) => {
         const t1 = 0.401 * vs;
         const t2 = useChiralP ? (+0.507 * vs * sgnSin) : 0.0;
-        const t12 = useChiralP ? (+0.338 * sgnSin) : 0.0;
-        const t22v = t22;
+        const t12 = useChiralP ? (+t12m * sgnSin) : 0.0;
 
         // Exact K-point baseline gap without eps1-eps2:
         // E_c(K) = eps1 - 3*t0; E_v(K) = eps2 - 1.5*(t11+t22) - 2*|t12|*absSinK
@@ -1607,8 +1630,9 @@
           const rzR = new Float64Array(nn), rzI = new Float64Array(nn);
           Hr[0 * n + 0] = eps1Up; Hr[1 * n + 1] = eps2Up; Hr[2 * n + 2] = eps2Up;
           Hr[3 * n + 3] = eps1Dn; Hr[4 * n + 4] = eps2Dn; Hr[5 * n + 5] = eps2Dn;
-          // Atomic SOC λ L_z S_z
-          const sSoc = (lamV >= 0 ? 1 : -1) * (-sgnSin);
+          // Atomic SOC λ L_z S_z: since t12 = +|t12|*sgnSin makes 2*t12*sinAtK > 0 for ALL cell angles (60°/120°/rotated),
+          // sSoc = +1 puts Spin-↑ at higher VBM energy at K (smaller gap -> larger Ω_z,↑) and Spin-↓ at K'!
+          const sSoc = (lamV >= 0 ? 1 : -1);
           Hi[1 * n + 2] = -lamSoc * sSoc; Hi[2 * n + 1] = +lamSoc * sSoc;
           Hi[4 * n + 5] = +lamSoc * sSoc; Hi[5 * n + 4] = -lamSoc * sSoc;
           // Realistic orbital position dipole (broken z-mirror / d-orbital spread when P broken)
@@ -1715,32 +1739,48 @@
         return cnt ? Math.sqrt(sq / cnt) : 0;
       };
 
-      // Build mid-gap-referenced target CASTEP points for fast polish + visual overlay
+      // Build mid-gap-referenced target CASTEP points using the EXACT SAME global VBM/CBM midgap definition as m.fermiEv!
       let dftMidGap = 0;
-      if (hsK) dftMidGap = 0.5 * (hsK.evTop + hsK.ecBot);
+      if (hsK) {
+        const vMaxDft = Math.max(hsK.evTop, hsKp ? hsKp.evTop : -1e9, hsG ? hsG.evTop : -1e9);
+        const cMinDft = Math.min(hsK.ecBot, hsKp ? hsKp.ecBot : 1e9, hsG ? hsG.ecBot : 1e9);
+        dftMidGap = 0.5 * (vMaxDft + cMinDft);
+      }
       const normOverlayPts = dftOverlayPts.map(p => ({
         sNorm: p.sNorm,
         kCart: p.kCart,
         eBands: p.eBands.map(e => e - dftMidGap)
       }));
-      const subStep = Math.max(1, Math.floor(normOverlayPts.length / 9));
+      const subStep = Math.max(1, Math.floor(normOverlayPts.length / 11));
       const fitSample = normOverlayPts.filter((_, idx) => idx % subStep === 0);
 
-      let bestModel = assemble6Band(vScale, t0, t11);
+      let bestModel = assemble6Band(vScale, t0, t11, t22, t12Mag);
       let bestErr = evalFitRmse(bestModel, fitSample);
       if (fitSample.length >= 4) {
-        // Gentle bounded coordinate polish on t0 and t11 (preserves exact signed valley gaps & hvF!)
-        for (const dT0 of [-0.06, +0.06, -0.03, +0.03]) {
-          const candT0 = Math.max(-0.34, Math.min(-0.06, t0 + dT0));
-          const m = assemble6Band(vScale, candT0, t11);
+        // Gentle bounded coordinate polish on (t0, t11, t22, t12Mag) — strictly preserves exact signed valley gaps & ħv_F!
+        for (const dT0 of [-0.04, +0.04, -0.02, +0.02]) {
+          const candT0 = Math.max(-0.38, Math.min(-0.08, t0 + dT0));
+          const m = assemble6Band(vScale, candT0, t11, t22, t12Mag);
           const err = evalFitRmse(m, fitSample);
           if (err < bestErr - 1e-4) { bestErr = err; t0 = candT0; bestModel = m; }
         }
-        for (const dT11 of [-0.09, +0.09, -0.04, +0.04]) {
-          const candT11 = Math.max(0.06, Math.min(0.42, t11 + dT11));
-          const m = assemble6Band(vScale, t0, candT11);
+        for (const dT11 of [-0.07, +0.07, -0.03, +0.03]) {
+          const candT11 = Math.max(0.04, Math.min(0.48, t11 + dT11));
+          const m = assemble6Band(vScale, t0, candT11, t22, t12Mag);
           const err = evalFitRmse(m, fitSample);
           if (err < bestErr - 1e-4) { bestErr = err; t11 = candT11; bestModel = m; }
+        }
+        for (const dT22 of [-0.06, +0.06, -0.03, +0.03]) {
+          const candT22 = Math.max(-0.05, Math.min(0.28, t22 + dT22));
+          const m = assemble6Band(vScale, t0, t11, candT22, t12Mag);
+          const err = evalFitRmse(m, fitSample);
+          if (err < bestErr - 1e-4) { bestErr = err; t22 = candT22; bestModel = m; }
+        }
+        for (const dT12 of [-0.05, +0.05, -0.025, +0.025]) {
+          const candT12 = Math.max(0.18, Math.min(0.50, t12Mag + dT12));
+          const m = assemble6Band(vScale, t0, t11, t22, candT12);
+          const err = evalFitRmse(m, fitSample);
+          if (err < bestErr - 1e-4) { bestErr = err; t12Mag = candT12; bestModel = m; }
         }
       }
       bestModel.fitRmseMeV = bestErr * 1000;
