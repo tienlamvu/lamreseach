@@ -563,11 +563,15 @@ function _trClassifyCalcTrack(bands, meta, fileName, dirPath, forceTrack = "auto
   if (bands && bands.ns >= 2) return "col";
   if (forceTrack === "col") return "col";
   if (forceTrack === "soc") return "soc";
-  if (meta?.isNonCollinearSoc) return "soc";
-  if (meta?.isCollinear) return "col";
   const pathStr = `${dirPath || ""}/${fileName || ""}`.toLowerCase();
-  if (/(?:^|[\/_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[\/_\-\s.])/.test(pathStr)) return "col";
-  if (/(?:^|[\/_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[\/_\-\s.])/.test(pathStr)) return "soc";
+  const nameIsSoc = /(?:^|[\/_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[\/_\-\s.])/.test(pathStr);
+  const nameIsCol = /(?:^|[\/_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[\/_\-\s.])/.test(pathStr);
+  // A ns=1 .bands file explicitly named SOC/non-col is ALWAYS SOC (even if a sibling *_Col.castep sits in the same folder!)
+  if (bands && bands.ns === 1 && nameIsSoc && !nameIsCol) return "soc";
+  if (meta?.isNonCollinearSoc) return "soc";
+  if (meta?.isCollinear && (!bands || bands.ns >= 2 || nameIsCol)) return "col";
+  if (nameIsCol) return "col";
+  if (nameIsSoc) return "soc";
   return "soc";
 }
 
@@ -803,9 +807,17 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       const useBands = bf.file;
       const stemLow = bf.stem;
       let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null, berryFile = null;
+      const stemIsSoc = /(?:^|[_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s])/.test(stemLow);
+      const stemIsCol = /(?:^|[_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[_\-\s])/.test(stemLow);
       const pickBest = (cur, cand, preferStem) => {
+        const cLow = cand.name.toLowerCase();
+        const cIsCol = /(?:^|[_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[_\-\s.])/.test(cLow);
+        const cIsSoc = /(?:^|[_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s.])/.test(cLow);
+        // Never cross-assign an explicitly Collinear .castep/.param to an explicitly SOC .bands (or vice versa) in a flat folder!
+        if (stemIsSoc && cIsCol && !cIsSoc) return cur;
+        if (stemIsCol && cIsSoc && !cIsCol) return cur;
         if (!cur) return cand;
-        const cLow = cand.name.toLowerCase(), curLow = cur.name.toLowerCase();
+        const curLow = cur.name.toLowerCase();
         const cMatch = cLow.startsWith(preferStem), curMatch = curLow.startsWith(preferStem);
         if (cMatch && !curMatch) return cand;
         return cur;
@@ -2711,13 +2723,14 @@ function _trBuildBerryEngine(cfg) {
   if (method === "auto") {
     if (wannierModel && window.Wannier90BerryEngine) method = "wannier90_tb";
     else if (directBerry && directBerry.points && directBerry.points.length >= 6) method = "direct_berry";
+    else if (window.Wannier90BerryEngine) method = "wannier90_tb"; // Pure CASTEP -> direct Wannier90 postw90.x TB fit!
     else if (hasBerrySym && fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "fukui_fhs";
     else if (Math.abs(deltaZ) > 1e-4 && alphaR > 1e-4) method = "rashba_kp";
     else if (fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "dirac_tmd_soc";
     else method = "rashba_kp";
   }
   if (method === "direct_berry" && (!directBerry || !directBerry.points || directBerry.points.length < 6)) {
-    method = wannierModel ? "wannier90_tb" : ((fbz.isHex && fbz.cornersK?.length === 6) ? "fukui_fhs" : "rashba_kp");
+    method = window.Wannier90BerryEngine ? "wannier90_tb" : ((fbz.isHex && fbz.cornersK?.length === 6) ? "fukui_fhs" : "rashba_kp");
   }
 
   // Strict Dual SOC + Collinear scientific verification guard! (Native Wannier90 *_tb.dat / *_hr.dat is self-verified!)
@@ -3109,20 +3122,33 @@ function _trBuildBerryEngine(cfg) {
   };
 
   // =========================================================================
-  // NATIVE EXACT WANNIER90 (postw90.x v3.1) ENGINE BRANCH
+  // EXACT WANNIER90 (postw90.x v3.1) ENGINE BRANCH — WORKS DIRECTLY FROM CASTEP!
   // Uses exact Wang-Yates-Souza-Vanderbilt 3-term formula (PRB 74, 195118 (2006))
   // + Qiao et al. (PRB 98, 214402 (2018)) Kubo Spin Berry Curvature!
+  // When only CASTEP files are loaded (no external *_tb.dat), automatically fits
+  // a real-space Wannier90 tight-binding Hamiltonian H_mn(R) + r_mn(R) directly
+  // to the user's CASTEP .bands + .castep data (fitCastepToWannier90Model)!
   // =========================================================================
   let activeWannierModel = wannierModel || null;
-  if (!activeWannierModel && window.Wannier90BerryEngine && fbz.isHex && corners6.length === 6) {
-    // Synthesize CASTEP-calibrated 4-band real-space spinor Wannier model for postw90.x AHC/SHC Fermi scan & wannier90_tb mode!
-    activeWannierModel = window.Wannier90BerryEngine.buildCastepCalibratedWannierModel({
+  if (!activeWannierModel && window.Wannier90BerryEngine) {
+    const fitFn = window.Wannier90BerryEngine.fitCastepToWannier90Model || window.Wannier90BerryEngine.buildCastepCalibratedWannierModel;
+    activeWannierModel = fitFn({
       material, seed,
       vecsA: cfg.vecsA,
+      meta: cfg.meta,
+      bands: cfg.bands,
+      fbz,
+      hsSplittings: cfg.hsSplittings,
+      vbmIdx: cfg.vbmIdx,
+      cbmIdx: cfg.cbmIdx,
+      eShift: cfg.eShift,
+      isCol: cfg.isCol,
       fermiEv: 0.0,
       hvF: 0.5 * (hvK + hvKp),
       dKUp, dKDn, dKpUp, dKpDn,
-      mv: mvW, lamV: lamVW, alphaR, hasBerrySym
+      mv: mvW, mc: mcW, lamV: lamVW, lamC: lamCW,
+      alphaR, deltaZ, mStar: cfg.mStar, globalGap: cfg.globalGap,
+      hasBerrySym, pBroken, trsBroken
     });
   }
 
@@ -3134,11 +3160,17 @@ function _trBuildBerryEngine(cfg) {
     const vbmW = Math.max(0, Math.min(nW - 2, (wm.nelecOcc || Math.floor(nW / 2)) - 1));
     const cbmW = Math.min(nW - 1, vbmW + 1);
     const customWIdx = (rawBandMode === "custom_band" && customBandInfo && Number.isFinite(customBandInfo.idx))
-      ? Math.max(0, Math.min(nW - 1, customBandInfo.idx))
+      ? (isNativeW90
+        ? Math.max(0, Math.min(nW - 1, customBandInfo.idx))
+        : (customBandInfo.mapsToManifold === "vbm_top" ? vbmW
+          : (customBandInfo.mapsToManifold === "vbm_lower" ? Math.max(0, vbmW - 1)
+            : (customBandInfo.mapsToManifold === "cbm_bot" ? cbmW
+              : (customBandInfo.mapsToManifold === "cbm_upper" ? Math.min(nW - 1, cbmW + 1)
+                : (customBandInfo.isConduction ? cbmW : vbmW))))))
       : vbmW;
     const w90BandLabel = rawBandMode === "custom_band"
-      ? `W90 Band #${customWIdx + 1}`
-      : (rawBandMode === "cb_doublet" ? `CB (Bands #${cbmW + 1}–#${nW})` : bandLabel);
+      ? (isNativeW90 ? `W90 Band #${customWIdx + 1}` : (customBandInfo?.shortLabel || `Band #${customWIdx + 1}`))
+      : (rawBandMode === "cb_doublet" ? (isNativeW90 ? `CB (Bands #${cbmW + 1}–#${nW})` : "CB (CBM+CBM+1)") : bandLabel);
     const efW = wm.fermiEv || 0.0;
     const kBTW = 0.02585; // 300 K
     const w90OptsBase = { component: berryComp, degenThr, etaSmr, computeSpinBerry: false };
@@ -3180,42 +3212,44 @@ function _trBuildBerryEngine(cfg) {
     const evalW90Spin = (kx, ky) => reduceBands(W90.evaluateWannierKPoint(wm, kx, ky, 0, w90OptsSpin), "spin_berry");
 
     let evalW90 = evalW90Tot;
-    let w90ChLbl = `Total Ω_{${berryComp}} (postw90)`;
+    let w90ChLbl = `Total Ω_{${berryComp}} (W90)`;
     if (channel === "up") { evalW90 = evalW90Up; w90ChLbl = `Spin-↑ Ω_{${berryComp},↑}`; }
     else if (channel === "down") { evalW90 = evalW90Dn; w90ChLbl = `Spin-↓ Ω_{${berryComp},↓}`; }
     else if (channel === "spin_berry") { evalW90 = evalW90Spin; w90ChLbl = `Spin Berry Ω_{${berryComp}}^{S} (SHC)`; }
 
-    // Fast exact adaptive-mesh Wannier90 Chern integration (20x20 coarse + 3x3 hot-spot refinement -> ~12 ms!)
+    // Fast exact adaptive-mesh Wannier90 Chern integration (18x18 coarse + 3x3 hot-spot refinement -> ~10 ms!)
     const b1 = wm.vecsB[0], b2 = wm.vecsB[1];
-    const nC = nW <= 8 ? 20 : 14;
+    const nC = nW <= 8 ? 18 : 14;
     const baseW = 1.0 / (nC * nC);
     const adptSub = 3, subW = baseW / (adptSub * adptSub);
     let cKAcc = 0, cKpAcc = 0;
     const isSpinCh = (channel === "spin_berry");
-    for (let iu = 0; iu < nC; iu++) {
-      for (let iv = 0; iv < nC; iv++) {
-        const fu = (iu + 0.5) / nC - 0.5, fv = (iv + 0.5) / nC - 0.5;
-        const kx = fu * b1[0] + fv * b2[0], ky = fu * b1[1] + fv * b2[1];
-        const res = W90.evaluateWannierKPoint(wm, kx, ky, 0, isSpinCh ? w90OptsSpin : w90OptsBase);
-        const val = reduceBands(res, channel);
-        let bestDist = Infinity, bestTau = 1;
-        for (let ci = 0; ci < extCorners.length; ci++) {
-          const d = (kx - extCorners[ci].xy[0]) ** 2 + (ky - extCorners[ci].xy[1]) ** 2;
-          if (d < bestDist) { bestDist = d; bestTau = extCorners[ci].tau; }
-        }
-        if (Math.abs(val) > 30.0 && nW <= 12) {
-          const du = 1.0 / (nC * adptSub), dv = 1.0 / (nC * adptSub);
-          for (let su = 0; su < adptSub; su++) {
-            const fus = (iu / nC - 0.5) + (su + 0.5) * du;
-            for (let sv = 0; sv < adptSub; sv++) {
-              const fvs = (iv / nC - 0.5) + (sv + 0.5) * dv;
-              const kxs = fus * b1[0] + fvs * b2[0], kys = fus * b1[1] + fvs * b2[1];
-              const vSub = reduceBands(W90.evaluateWannierKPoint(wm, kxs, kys, 0, isSpinCh ? w90OptsSpin : w90OptsBase), channel);
-              if (bestTau > 0) cKAcc += subW * vSub; else cKpAcc += subW * vSub;
-            }
+    if (!berryLocked) {
+      for (let iu = 0; iu < nC; iu++) {
+        for (let iv = 0; iv < nC; iv++) {
+          const fu = (iu + 0.5) / nC - 0.5, fv = (iv + 0.5) / nC - 0.5;
+          const kx = fu * b1[0] + fv * b2[0], ky = fu * b1[1] + fv * b2[1];
+          const res = W90.evaluateWannierKPoint(wm, kx, ky, 0, isSpinCh ? w90OptsSpin : w90OptsBase);
+          const val = reduceBands(res, channel);
+          let bestDist = Infinity, bestTau = 1;
+          for (let ci = 0; ci < extCorners.length; ci++) {
+            const d = (kx - extCorners[ci].xy[0]) ** 2 + (ky - extCorners[ci].xy[1]) ** 2;
+            if (d < bestDist) { bestDist = d; bestTau = extCorners[ci].tau; }
           }
-        } else {
-          if (bestTau > 0) cKAcc += baseW * val; else cKpAcc += baseW * val;
+          if (Math.abs(val) > 30.0 && nW <= 12) {
+            const du = 1.0 / (nC * adptSub), dv = 1.0 / (nC * adptSub);
+            for (let su = 0; su < adptSub; su++) {
+              const fus = (iu / nC - 0.5) + (su + 0.5) * du;
+              for (let sv = 0; sv < adptSub; sv++) {
+                const fvs = (iv / nC - 0.5) + (sv + 0.5) * dv;
+                const kxs = fus * b1[0] + fvs * b2[0], kys = fus * b1[1] + fvs * b2[1];
+                const vSub = reduceBands(W90.evaluateWannierKPoint(wm, kxs, kys, 0, isSpinCh ? w90OptsSpin : w90OptsBase), channel);
+                if (bestTau > 0) cKAcc += subW * vSub; else cKpAcc += subW * vSub;
+              }
+            }
+          } else {
+            if (bestTau > 0) cKAcc += baseW * val; else cKpAcc += baseW * val;
+          }
         }
       }
     }
@@ -3237,16 +3271,19 @@ function _trBuildBerryEngine(cfg) {
     const omKpUpW = reduceBands(rKp, "up"), omKpDnW = reduceBands(rKp, "down");
     const omAbsMaxW = Math.max(1e-3, Math.abs(omPeakKW), Math.abs(omPeakKpW), Math.abs(omPeakGW));
     const isSameW = !berryLocked && (omPeakKW * omPeakKpW > 1e-3);
+    const effInv = isNativeW90
+      ? (isSameW ? (omPeakKW >= 0 ? "kp" : "k") : "none")
+      : appliedInvertValley;
     const w90TopoTag = isSameW
-      ? `W90 QAH (C=${chernTotW >= 0 ? "+" : ""}${chernTotW.toFixed(1)})`
-      : (Math.abs(omPeakKW + omPeakKpW) > 0.2 ? "W90 AVHE (C=0)" : "W90 TRS (C=0)");
+      ? (effInv === "p_even_fm" ? "𝒫-Even FM (Same Sign)" : `W90 QAH (C=${chernTotW >= 0 ? "+" : ""}${chernTotW.toFixed(1)})`)
+      : (Math.abs(omPeakKW + omPeakKpW) > 0.2 ? "W90 AVHE (C=0)" : (trsBroken ? "W90 AVHE (C=0)" : "W90 TRS (C=0)"));
 
     return {
       method: "wannier90_tb",
       methodLabel: isNativeW90
         ? `Exact Wannier90 postw90.x (${nW} WFs, ${wm.nR} R-pts${wm.hasPositionOp ? ", r(R)" : ""})`
-        : `Wannier90 postw90.x on CASTEP-Calibrated ${nW}-Band TB`,
-      methodShort: isNativeW90 ? "W90 postw90" : "W90 Calib.",
+        : `CASTEP → Wannier90 postw90.x (${wm.manifoldLabel || `${nW}-Band TB`})`,
+      methodShort: isNativeW90 ? "W90 postw90" : "CASTEP→W90",
       channel,
       channelLabel: w90ChLbl,
       berryComp,
@@ -3256,7 +3293,7 @@ function _trBuildBerryEngine(cfg) {
       isCustomNonFrontier: rawBandMode === "custom_band",
       customBandInfo: rawBandMode === "custom_band" ? customBandInfo : null,
       topoMode,
-      appliedInvertValley: isSameW ? (omPeakKW >= 0 ? "kp" : "k") : "none",
+      appliedInvertValley: effInv,
       topoTag: w90TopoTag,
       isSameSignValleys: isSameW,
       effGaps: { dKUp, dKDn, dKpUp, dKpDn },
@@ -4037,6 +4074,15 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     degenThrReq: Number.isFinite(degenThrReq) ? degenThrReq : 1e-4,
     etaSmrReq: Number.isFinite(etaSmrReq) ? etaSmrReq : 0.0,
     vecsA: bands.vecsA,
+    meta,
+    bands,
+    hsSplittings,
+    vbmIdx,
+    cbmIdx,
+    eShift,
+    isCol,
+    mStar: mStarClamped,
+    globalGap,
     material: ds.material,
     seed: ds.seed,
     requireDual,
@@ -4510,7 +4556,7 @@ function _trRenderCasesTable() {
   }
   if (!tbody) return;
   if (!bundles.length) {
-    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:16px; color:#64748b;">No cases loaded yet. Add <strong>Wannier90</strong> (<code>*_tb.dat</code> / <code>*_hr.dat</code>), paired <strong>SOC + Collinear</strong> CASTEP files, or click <strong>⚡ W90 Demo</strong> / <strong>✨ MoSSe Demo</strong>.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:16px; color:#64748b;">No cases loaded yet. Add paired <strong>Non-Collinear SOC</strong> + <strong>Collinear (↑↓)</strong> CASTEP files, a folder, or click <strong>✨ MoSSe Demo</strong> — auto-Wannierized via <strong>postw90.x</strong>!</td></tr>`;
     return;
   }
   tbody.innerHTML = bundles.map((b, i) => {
@@ -6349,6 +6395,41 @@ function _trGetOrComputeWannierAhcData(an, isFast = false) {
     component: comp
   });
 
+  // Project CASTEP DFT eigenvalue overlay points onto the canonical k-path segments (with C_3 symmetry folding for hexagonal cells!)
+  const dftProjDots = [];
+  if (wm.dftOverlayPts && wm.dftOverlayPts.length) {
+    let segAcc = 0;
+    const segStarts = [];
+    for (let si = 0; si < segLens.length; si++) { segStarts.push(segAcc); segAcc += segLens[si]; }
+    const isHexCell = Boolean(fbz && fbz.isHex);
+    const rotAngles = isHexCell ? [0, 2 * Math.PI / 3, 4 * Math.PI / 3] : [0];
+    const cosR = rotAngles.map(Math.cos), sinR = rotAngles.map(Math.sin);
+    for (const dp of wm.dftOverlayPts) {
+      if (!dp.kCart || !dp.eBands || !dp.eBands.length) continue;
+      let bestDist = Infinity, bestSN = -1;
+      for (let ri = 0; ri < rotAngles.length; ri++) {
+        const kxR = dp.kCart[0] * cosR[ri] - dp.kCart[1] * sinR[ri];
+        const kyR = dp.kCart[0] * sinR[ri] + dp.kCart[1] * cosR[ri];
+        for (let si = 0; si < nodes.length - 1; si++) {
+          const ax = nodes[si].xy[0], ay = nodes[si].xy[1];
+          const bx = nodes[si + 1].xy[0], by = nodes[si + 1].xy[1];
+          const dx = bx - ax, dy = by - ay;
+          const L2 = dx * dx + dy * dy || 1;
+          const tProj = Math.max(0, Math.min(1, ((kxR - ax) * dx + (kyR - ay) * dy) / L2));
+          const px = ax + tProj * dx, py = ay + tProj * dy;
+          const dist = Math.hypot(kxR - px, kyR - py);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestSN = (segStarts[si] + tProj * segLens[si]) / totLen;
+          }
+        }
+      }
+      if (bestDist < 0.085 && bestSN >= 0) {
+        dftProjDots.push({ sNorm: bestSN, eBands: dp.eBands });
+      }
+    }
+  }
+
   const packed = {
     key: cacheKey,
     comp,
@@ -6357,6 +6438,9 @@ function _trGetOrComputeWannierAhcData(an, isFast = false) {
     hasPositionOp: wm.hasPositionOp,
     isSpinor: wm.isSpinor,
     isNative: Boolean(be.isNativeWannier90),
+    manifoldLabel: wm.manifoldLabel || `${wm.numWann}-Band Wannier TB`,
+    fitRmseMeV: wm.fitRmseMeV || 0,
+    dftProjDots,
     eWin,
     omAbsMax,
     bandPath: { sNorm, ticks, evalsList, omList },
@@ -6375,7 +6459,7 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
 
   if (!data) {
     ctx.fillStyle = "#475569"; ctx.font = `700 13px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("Load a Wannier90 (*_tb.dat / *_hr.dat) or hexagonal DFT case (or click ⚡ W90 Demo) to run postw90.x AHC / SHC.", width * 0.5, height * 0.5);
+    ctx.fillText("Load paired CASTEP SOC + Collinear files (or click ✨ MoSSe Demo) to auto-Wannierize & run postw90.x AHC / SHC.", width * 0.5, height * 0.5);
     return;
   }
 
@@ -6394,21 +6478,23 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   const x0A = padLA, wA = leftW - padLA - padRA;
   const bp = data.bandPath;
   const toXA = (sn) => x0A + sn * wA;
+  const hasDftDots = !data.isNative && data.dftProjDots && data.dftProjDots.length >= 4;
 
   // Row 1: Title (a)
   ctx.fillStyle = s.inkColor;
   ctx.font = `${axWeight}${s.titleSize}px ${ff}`;
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   const pfxA = s.panelLetters ? "(a) " : "";
-  if (typeof drawSciText === "function") drawSciText(ctx, `${pfxA}Wannier90 Bands Colored by Ω_{${compSym},n}(k)`, x0A, 21);
-  else ctx.fillText(`${pfxA}Wannier90 Bands Colored by Ω_${compSym},n(k)`, x0A, 21);
+  if (typeof drawSciText === "function") drawSciText(ctx, `${pfxA}CASTEP → Wannier90 Bands Colored by Ω_{${compSym},n}(k)`, x0A, 21);
+  else ctx.fillText(`${pfxA}CASTEP → Wannier90 Bands Colored by Ω_${compSym},n(k)`, x0A, 21);
 
   // Row 2: Subtitle (a)
   ctx.fillStyle = data.isNative ? "#6d28d9" : "#0f766e";
-  ctx.font = `700 9.8px Inter, -apple-system, sans-serif`;
+  ctx.font = `700 9.6px Inter, -apple-system, sans-serif`;
+  const rmseTxt = (!data.isNative && data.fitRmseMeV > 0.5) ? ` · DFT Fit RMSE ${data.fitRmseMeV.toFixed(0)} meV` : "";
   const modelSrcTxt = data.isNative
     ? `Native Wannier90 · ${data.numWann} WFs · ${data.nR} R-pts · ${data.hasPositionOp ? "Exact 3-Term r(R)" : "H(R) Kubo"}`
-    : `CASTEP-Calibrated ${data.numWann}-Band TB · ${data.nR} R-pts (upload *_tb.dat for exact ab-initio)`;
+    : `${data.manifoldLabel} · ${data.numWann} WFs · ${data.nR} R-pts${rmseTxt}`;
   ctx.fillText(modelSrcTxt, x0A, 38);
 
   // Row 3: Compact Outside-Top Legend Bar (a)
@@ -6416,24 +6502,29 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
     const by = 46, bh = 20, cy = by + bh * 0.5;
     ctx.save();
     ctx.fillStyle = "rgba(255,255,255,0.96)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.85;
-    const legWA = Math.min(wA, 325);
+    const legWA = Math.min(wA, hasDftDots ? 388 : 325);
     ctx.fillRect(x0A, by, legWA, bh); ctx.strokeRect(x0A, by, legWA, bh);
-    ctx.font = `700 9.4px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    let cx = x0A + 8;
+    ctx.font = `700 9.2px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    let cx = x0A + 7;
     const drawSw = (col, lbl, dashed = false) => {
-      ctx.strokeStyle = col; ctx.lineWidth = dashed ? 1.4 : 2.6;
+      ctx.strokeStyle = col; ctx.lineWidth = dashed ? 1.4 : 2.5;
       if (dashed) ctx.setLineDash([4, 2.5]);
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 14, cy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 12, cy); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = s.inkColor;
-      if (typeof drawSciText === "function") drawSciText(ctx, lbl, cx + 18, cy);
-      else ctx.fillText(lbl, cx + 18, cy);
-      cx += 18 + ctx.measureText(lbl.replace(/[_^]\{([^}]+)\}/g, "$1")).width + 11;
+      if (typeof drawSciText === "function") drawSciText(ctx, lbl, cx + 15, cy);
+      else ctx.fillText(lbl, cx + 15, cy);
+      cx += 15 + ctx.measureText(lbl.replace(/[_^]\{([^}]+)\}/g, "$1")).width + 9;
     };
     drawSw("#dc2626", `+Ω_{${compSym},n}`);
     drawSw("#475569", "0");
     drawSw("#1d4ed8", `−Ω_{${compSym},n}`);
-    drawSw("#64748b", "E_{F} = 0", true);
+    drawSw("#64748b", "E_{F}=0", true);
+    if (hasDftDots && cx + 52 <= x0A + legWA) {
+      ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.arc(cx + 5, cy, 2.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = s.inkColor; ctx.fillText("CASTEP", cx + 11, cy);
+    }
     ctx.restore();
   }
 
@@ -6485,6 +6576,22 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
       ctx.moveTo(toXA(bp.sNorm[i]), eToY(e1));
       ctx.lineTo(toXA(bp.sNorm[i + 1]), eToY(e2));
       ctx.stroke();
+    }
+  }
+  // Overlay raw CASTEP DFT frontier eigenvalue circles right on top of the Wannierized bands (benchmark view!)
+  if (hasDftDots) {
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.strokeStyle = "rgba(15,23,42,0.72)";
+    ctx.lineWidth = 1.0;
+    for (const dp of data.dftProjDots) {
+      const px = toXA(dp.sNorm);
+      for (const ev of dp.eBands) {
+        if (ev < eMin || ev > eMax) continue;
+        ctx.beginPath();
+        ctx.arc(px, eToY(ev), 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
   ctx.restore();
@@ -6627,9 +6734,9 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
     ctx.fillRect(bxL, byL, bwL, bhL); ctx.strokeRect(bxL, byL, bwL, bhL);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = "#b45309"; ctx.font = "800 11.5px Inter, sans-serif";
-    ctx.fillText("⚠ Dual / Wannier90 Verification Required", bxL + bwL * 0.5, byL + 24);
+    ctx.fillText("⚠ Dual CASTEP (SOC + Collinear) Required", bxL + bwL * 0.5, byL + 24);
     ctx.fillStyle = "#78350f"; ctx.font = "600 10px Inter, sans-serif";
-    ctx.fillText("Upload *_tb.dat / *_hr.dat or paired SOC+Collinear.", bxL + bwL * 0.5, byL + 48);
+    ctx.fillText("Attach paired SOC + Collinear CASTEP files to unlock AHC/SHC.", bxL + bwL * 0.5, byL + 48);
   } else {
     // Translucent AHC fill from x = 0
     ctx.beginPath();

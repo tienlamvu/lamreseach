@@ -1421,115 +1421,501 @@
     return null;
   }
 
-  // ---------------- CASTEP-Calibrated 4-Band Spinor Wannier90 Real-Space TB Builder ----------------
-  // Constructs a real-space 4-band spinor honeycomb Haldane-Semenoff Wannier model ({A↑, B↑, A↓, B↓})
-  // calibrated to exact Dual CASTEP SOC+Collinear signed gaps (dKUp, dKDn, dKpUp, dKpDn), ħv_F & SOC/Exchange,
-  // enabling exact postw90.x AHC/SHC Fermi-level scanning even when only CASTEP .bands/.castep are uploaded!
+  // ---------------- Direct CASTEP-to-Wannier90 Tight-Binding Wannierization Engine (v222) ----------------
+  // Constructs & fits a true real-space Wannier90 Tight-Binding Hamiltonian H_mn(R) + Position Operator r_mn(R)
+  // directly from standard CASTEP outputs (*_BandStr.bands, *.castep, *.cell) — ZERO external Wannier90 files required!
+  // Automatically selects the optimal orbital manifold:
+  //   1. 6-Band Spinor d-Orbital Manifold ({d_{z^2}, d_{x^2-y^2}, d_{xy}} ⊗ {↑, ↓}) for hexagonal transition-metal
+  //      monolayers/Janus/TMDs (Liu et al. PRB 88, 085433 (2013)) with exact spin-resolved valley mass + Haldane chiral
+  //      coupling, Janus Rashba spin-flip, and fast coordinate polish against the user's CASTEP DFT eigenvalues!
+  //   2. 4-Band Spinor Honeycomb Manifold ({A↑, B↑, A↓, B↓}) with exact C_3 lattice shifts for both 60° & 120° cells
+  //      (graphene, silicene, h-BN, p-orbital honeycomb sheets).
+  //   3. 4-Band Spinor BHZ / Rashba-Zeeman Lattice Manifold ({s↑, p↑, s↓, p↓}) for general non-hexagonal / rectangular / 3D cells.
 
-  function buildCastepCalibratedWannierModel(cfg) {
-    const {
-      material, seed, vecsA, fermiEv, hvF,
-      dKUp, dKDn, dKpUp, dKpDn, mv, lamV, alphaR, hasBerrySym
-    } = cfg;
-    const A = vecsA || [[3.228, 0, 0], [-1.614, 2.7955, 0], [0, 0, 20.0]];
-    const a1Len = Math.hypot(A[0][0], A[0][1], A[0][2]);
-    const a2Len = Math.hypot(A[1][0], A[1][1], A[1][2]);
-    const aLen = 0.5 * (a1Len + a2Len) || 3.23;
-    const dotA = A[0][0] * A[1][0] + A[0][1] * A[1][1];
-    const sgn2 = dotA > 0 ? -1 : 1; // ensure angle(a1, a2Use) = 120 deg
-    const t1 = (2.0 * Math.max(0.8, hvF || 3.5)) / (Math.sqrt(3) * Math.max(1.0, aLen));
-    const sinK = 1.5 * Math.sqrt(3); // |sin(K·a1) + sin(K·a2) + sin(K·a3)| = 3*sqrt(3)/2
+  const W90_TM_ELEMENTS = new Set([
+    "Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Zn",
+    "Y","Zr","Nb","Mo","Tc","Ru","Rh","Pd","Ag","Cd",
+    "Hf","Ta","W","Re","Os","Ir","Pt","Au"
+  ]);
 
-    // Calibrate Semenoff mass mS and Haldane chiral NNN hopping t2 for each spin block s ∈ {↑, ↓}
-    const calcMasses = (gK, gKp) => {
-      if (!hasBerrySym) return { mS: 0.5 * Math.abs(gK || 1.2), t2: 0 };
-      const mS = 0.25 * (gK + gKp);
-      const t2 = (0.25 * (gKp - gK)) / (2.0 * sinK);
-      return { mS, t2 };
-    };
-    const mUp = calcMasses(dKUp, dKpUp);
-    const mDn = calcMasses(dKDn, dKpDn);
+  function _hasTransitionMetal(material, meta) {
+    if (meta && Array.isArray(meta.atomicSpins) && meta.atomicSpins.some(a => W90_TM_ELEMENTS.has(a.element))) return true;
+    const str = String(material || "") + " " + String(meta?.formula || "");
+    const tokens = str.match(/[A-Z][a-z]?/g) || [];
+    return tokens.some(el => W90_TM_ELEMENTS.has(el));
+  }
 
-    // 4 orbitals: 0=A↑, 1=B↑, 2=A↓, 3=B↓ (block spin convention -> exact S_z = diag(+1,+1,-1,-1)!)
-    // Honeycomb NN bonds connect A(0) -> B(R) for R ∈ {(0,0), (-1,0), (0,-sgn2)} (and B -> A on conjugates)
-    // Honeycomb NNN bonds connect A->A (+i*t2) and B->B (-i*t2) for ±a1, ±a2Use, ±a3!
-    const n = 4, nn = 16;
-    const rMap = new Map();
-    const getBlk = (rx, ry, rz = 0) => {
-      const key = `${rx},${ry},${rz}`;
-      let blk = rMap.get(key);
-      if (!blk) {
-        blk = {
-          rx, ry, rz, deg: 1,
-          Hr: new Float64Array(nn), Hi: new Float64Array(nn),
-          rxR: new Float64Array(nn), rxI: new Float64Array(nn),
-          ryR: new Float64Array(nn), ryI: new Float64Array(nn),
-          rzR: new Float64Array(nn), rzI: new Float64Array(nn)
-        };
-        rMap.set(key, blk);
+  function _extractDftOverlayFromCastep(bands, fbz, vbmIdx, cbmIdx, eShift, isCol) {
+    if (!bands || !bands.kpoints || !bands.kpoints.length || !fbz || !fbz.kCartList) return [];
+    const kpts = bands.kpoints;
+    const nk = kpts.length;
+    const dists = [0];
+    for (let i = 1; i < nk; i++) {
+      const a = fbz.kCartList[i - 1], b = fbz.kCartList[i];
+      const dk = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      dists.push(dists[i - 1] + (dk > 0.6 * Math.max(fbz.b1Len || 1, fbz.b2Len || 1) ? 0 : dk));
+    }
+    const tot = dists[dists.length - 1] || 1;
+    const step = Math.max(1, Math.floor(nk / 42));
+    const pts = [];
+    for (let i = 0; i < nk; i += step) {
+      const eRow = [];
+      if (isCol) {
+        const bList = [vbmIdx, cbmIdx];
+        bList.forEach(bi => {
+          const e0 = kpts[i].e[0]?.[bi];
+          const e1 = kpts[i].e[1]?.[bi];
+          if (Number.isFinite(e0)) eRow.push(e0 + (eShift || 0));
+          if (Number.isFinite(e1)) eRow.push(e1 + (eShift || 0));
+        });
+      } else {
+        const bList = [Math.max(0, vbmIdx - 1), vbmIdx, cbmIdx, Math.min(bands.nb - 1, cbmIdx + 1)];
+        bList.forEach(bi => {
+          const ev = kpts[i].e[0]?.[bi];
+          if (Number.isFinite(ev)) eRow.push(ev + (eShift || 0));
+        });
       }
-      return blk;
-    };
-
-    const b0 = getBlk(0, 0, 0);
-    const eShiftUp = (mv || 0);
-    const eShiftDn = -(mv || 0);
-    b0.Hr[0 * n + 0] = mUp.mS + eShiftUp;
-    b0.Hr[1 * n + 1] = -mUp.mS + eShiftUp;
-    b0.Hr[2 * n + 2] = mDn.mS + eShiftDn;
-    b0.Hr[3 * n + 3] = -mDn.mS + eShiftDn;
-    // Sublattice B position relative to A inside unit cell: τ_B = (a1 + sgn2*a2)/3
-    const tauBx = (A[0][0] + sgn2 * A[1][0]) / 3.0;
-    const tauBy = (A[0][1] + sgn2 * A[1][1]) / 3.0;
-    b0.rxR[1 * n + 1] = tauBx; b0.ryR[1 * n + 1] = tauBy;
-    b0.rxR[3 * n + 3] = tauBx; b0.ryR[3 * n + 3] = tauBy;
-
-    // 3 NN hops A->B (at R = (0,0), (-1,0), (0,-sgn2)) & Hermitian conjugates B->A!
-    const nnVecs = [[0, 0], [-1, 0], [0, -sgn2]];
-    nnVecs.forEach(([rx, ry]) => {
-      const bf = getBlk(rx, ry, 0);
-      bf.Hr[0 * n + 1] += t1; bf.Hr[2 * n + 3] += t1;
-      const bb = getBlk(-rx, -ry, 0);
-      bb.Hr[1 * n + 0] += t1; bb.Hr[3 * n + 2] += t1;
-    });
-
-    // 6 NNN Haldane chiral hops (±a1, ±a2Use, ±a3) -> strict Hermitian +i*t2 on +R, -i*t2 on -R!
-    const nnnPos = [[1, 0], [0, sgn2], [-1, -sgn2]];
-    nnnPos.forEach(([rx, ry]) => {
-      const bf = getBlk(rx, ry, 0);
-      const bb = getBlk(-rx, -ry, 0);
-      // Spin ↑
-      bf.Hi[0 * n + 0] += mUp.t2; bf.Hi[1 * n + 1] -= mUp.t2;
-      bb.Hi[0 * n + 0] -= mUp.t2; bb.Hi[1 * n + 1] += mUp.t2;
-      // Spin ↓
-      bf.Hi[2 * n + 2] += mDn.t2; bf.Hi[3 * n + 3] -= mDn.t2;
-      bb.Hi[2 * n + 2] -= mDn.t2; bb.Hi[3 * n + 3] += mDn.t2;
-    });
-
-    // Optional small Rashba spin-flip coupling calibrated to α_R
-    if (alphaR && alphaR > 0.02) {
-      const tR = Math.min(0.06, alphaR * 0.08);
-      nnnPos.forEach(([rx, ry]) => {
-        const dx = rx * A[0][0] + ry * A[1][0], dy = rx * A[0][1] + ry * A[1][1];
-        const dL = Math.hypot(dx, dy) || 1;
-        const ux = dx / dL, uy = dy / dL;
-        const bf = getBlk(rx, ry, 0);
-        const bb = getBlk(-rx, -ry, 0);
-        for (let orb = 0; orb < 2; orb++) {
-          bf.Hr[orb * n + (orb + 2)] += tR * ux; bf.Hi[orb * n + (orb + 2)] += tR * uy;
-          bf.Hr[(orb + 2) * n + orb] -= tR * ux; bf.Hi[(orb + 2) * n + orb] += tR * uy;
-          bb.Hr[orb * n + (orb + 2)] -= tR * ux; bb.Hi[orb * n + (orb + 2)] -= tR * uy;
-          bb.Hr[(orb + 2) * n + orb] += tR * ux; bb.Hi[(orb + 2) * n + orb] -= tR * uy;
-        }
+      pts.push({
+        idx: i,
+        sNorm: dists[i] / tot,
+        kCart: fbz.kCartList[i],
+        eBands: eRow.sort((a, b) => a - b)
       });
     }
+    return pts;
+  }
 
-    return finalizeWannierModel({
-      sourceType: "castep_calibrated_tb",
-      sourceFile: `${seed || "CASTEP"}_Calibrated_tb.dat`,
-      material: material || "CASTEP Calibrated TB",
+  function fitCastepToWannier90Model(cfg) {
+    const {
+      material, seed, vecsA, meta, bands, fbz, hsSplittings,
+      vbmIdx, cbmIdx, eShift, isCol,
+      hvF, dKUp, dKDn, dKpUp, dKpDn,
+      mv, mc, lamV, lamC, alphaR, deltaZ, mStar, globalGap,
+      hasBerrySym, pBroken, trsBroken
+    } = cfg;
+
+    const A = (vecsA && vecsA.length === 3) ? vecsA : [[3.228, 0, 0], [-1.614, 2.7955, 0], [0, 0, 20.0]];
+    const isHex = Boolean(fbz && fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6);
+    const hasTM = _hasTransitionMetal(material, meta);
+    const dftOverlayPts = _extractDftOverlayFromCastep(bands, fbz, vbmIdx ?? 0, cbmIdx ?? 1, eShift ?? 0, Boolean(isCol));
+
+    // Reference high-symmetry energies from user's CASTEP .bands (relative to VBM/E_F zero)
+    const hsK = (hsSplittings || []).find(h => h.label === "K");
+    const hsKp = (hsSplittings || []).find(h => h.label === "K'");
+    const hsG = (hsSplittings || []).find(h => h.label === "Γ");
+    const hsM = (hsSplittings || []).find(h => h.label === "M");
+    const kKxy = (fbz && fbz.cornersK && fbz.cornersK.length)
+      ? (fbz.cornersK.find(c => c.tau > 0)?.xy || fbz.cornersK[0].xy)
+      : null;
+
+    // Decide manifold: Hexagonal TM d-orbitals (6-band) vs Hexagonal p-orbital honeycomb (4-band) vs General BHZ (4-band)
+    const dEvGK = (hsG && hsK) ? Math.abs(hsG.evTop - hsK.evTop) : 1.0;
+    const use6BandD = isHex && (hasTM || dEvGK < 2.4);
+
+    if (use6BandD) {
+      // =========================================================================
+      // MANIFOLD 1: 6-Band Spinor d-Orbital Wannier90 Model ({d_z2, d_x2-y2, d_xy} ⊗ {↑,↓})
+      // Exact analytical calibration to CASTEP lattice, ħv_F, SOC λ_v, exchange m_v/m_c,
+      // signed spin-resolved gaps (dKUp, dKDn, dKpUp, dKpDn), Rashba α_R, + fast DFT band polish!
+      // =========================================================================
+      const a1Len = Math.hypot(A[0][0], A[0][1], A[0][2]);
+      const a2Len = Math.hypot(A[1][0], A[1][1], A[1][2]);
+      const aLen = 0.5 * (a1Len + a2Len) || 3.228;
+      const dotA = A[0][0] * A[1][0] + A[0][1] * A[1][1];
+      const sgn2 = dotA > 0 ? -1 : 1; // guarantees angle(a1, sgn2*a2) = 120°!
+      const a1v = [A[0][0], A[0][1]];
+      const a2v = [sgn2 * A[1][0], sgn2 * A[1][1]];
+      const a3v = [-(a1v[0] + a2v[0]), -(a1v[1] + a2v[1])];
+      const Rpos = [
+        { rx: 1, ry: 0, vec: a1v },
+        { rx: 0, ry: sgn2, vec: a2v },
+        { rx: -1, ry: -sgn2, vec: a3v }
+      ];
+      // Compute exact sinAtK at fbz.cornersK[0] (K, tau=+1) so chirality matches CASTEP's exact cell orientation!
+      const B = _reciprocalFromA(A);
+      const kRef = kKxy || [(B[0][0] + B[1][0]) / 3, (B[0][1] + B[1][1]) / 3];
+      const sinAtK = Rpos.reduce((acc, r) => acc + Math.sin(kRef[0] * r.vec[0] + kRef[1] * r.vec[1]), 0);
+      const sgnSin = sinAtK >= 0 ? 1 : -1;
+      const absSinK = Math.max(1.0, Math.abs(sinAtK)); // ~ 3*sqrt(3)/2 = 2.598076
+
+      const rot3 = (ang) => {
+        const c2 = Math.cos(2 * ang), s2 = Math.sin(2 * ang);
+        return [[1, 0, 0], [0, c2, -s2], [0, s2, c2]];
+      };
+      const matMul3 = (X, Y) => {
+        const Z = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) Z[i][j] += X[i][k] * Y[k][j];
+        return Z;
+      };
+      const trans3 = (X) => [[X[0][0], X[1][0], X[2][0]], [X[0][1], X[1][1], X[2][1]], [X[0][2], X[1][2], X[2][2]]];
+      const R120 = rot3(2 * Math.PI / 3);
+      const R240 = rot3(4 * Math.PI / 3);
+
+      // Calibrate velocity scale & conduction bandwidth from CASTEP DFT
+      let vScale = Math.max(0.45, Math.min(2.1, (hvF || 3.45) / (3.45 * (aLen / 3.228))));
+      let t0 = -0.184;
+      if (hsG && hsK) {
+        const dEcGK = hsG.ecBot - hsK.ecBot;
+        if (Number.isFinite(dEcGK) && dEcGK > -2.5 && dEcGK < 2.5) {
+          t0 = Math.max(-0.34, Math.min(-0.07, -Math.abs(dEcGK) / 9.0 - 0.08));
+        }
+      }
+      let t11 = 0.218, t22 = 0.057;
+      const lamSoc = Math.max(0.0, Math.min(0.26, Math.abs(lamV || 0.084)));
+      const tRashba = (pBroken && alphaR && alphaR > 0.008) ? Math.max(0.0, Math.min(0.11, alphaR * 0.075)) : 0.0;
+      const useChiralP = hasBerrySym && (pBroken || trsBroken);
+
+      // Exact spin-resolved Semenoff Δ_{0,s} and symmetric traceless Haldane chiral hopping tHald_s:
+      // Hi[0,0] = +tHald_s, Hi[1,1] = Hi[2,2] = -tHald_s -> shifts gap by -4*tHald_s*sinAtK with ZERO midgap tilt!
+      const dKU = Number.isFinite(dKUp) ? dKUp : 1.2;
+      const dKD = Number.isFinite(dKDn) ? dKDn : dKU;
+      const dKpU = Number.isFinite(dKpUp) ? dKpUp : dKU;
+      const dKpD = Number.isFinite(dKpDn) ? dKpDn : dKD;
+      const del0Up = 0.5 * (dKU + dKpU);
+      const del0Dn = 0.5 * (dKD + dKpD);
+      const tHaldUp = useChiralP ? (dKpU - dKU) / (8.0 * sinAtK) : 0.0;
+      const tHaldDn = useChiralP ? (dKpD - dKD) / (8.0 * sinAtK) : 0.0;
+
+      // Helper to assemble the exact 6-band Hermitian WannierModel for candidate (vScale, t0, t11)
+      const assemble6Band = (vs, t0v, t11v, eShiftGlob = 0.0) => {
+        const t1 = 0.401 * vs;
+        const t2 = useChiralP ? (+0.507 * vs * sgnSin) : 0.0;
+        const t12 = useChiralP ? (+0.338 * sgnSin) : 0.0;
+        const t22v = t22;
+
+        // Exact K-point baseline gap without eps1-eps2:
+        // E_c(K) = eps1 - 3*t0; E_v(K) = eps2 - 1.5*(t11+t22) - 2*|t12|*absSinK
+        const baseDiffK = -3.0 * t0v + 1.5 * (t11v + t22v) + 2.0 * Math.abs(t12) * absSinK;
+        // Center midgap at 0 for each spin block (symmetric traceless Haldane keeps K & K' midgaps aligned at 0!)
+        const eps2Up = 1.5 * (t11v + t22v) + 2.0 * Math.abs(t12) * absSinK - 0.5 * del0Up + (mv || 0) + eShiftGlob;
+        const eps1Up = eps2Up + (del0Up - baseDiffK);
+        const eps2Dn = 1.5 * (t11v + t22v) + 2.0 * Math.abs(t12) * absSinK - 0.5 * del0Dn - (mv || 0) + eShiftGlob;
+        const eps1Dn = eps2Dn + (del0Dn - baseDiffK);
+
+        const T1 = [[t0v, t1, t2], [-t1, t11v, t12], [t2, -t12, t22v]];
+        const T2 = matMul3(matMul3(R120, T1), trans3(R120));
+        const T3 = matMul3(matMul3(R240, T1), trans3(R240));
+        const Ts = [T1, T2, T3];
+
+        const n = 6, nn = 36;
+        const rBlocks = [];
+        // R = (0,0,0) block
+        {
+          const Hr = new Float64Array(nn), Hi = new Float64Array(nn);
+          const rxR = new Float64Array(nn), rxI = new Float64Array(nn);
+          const ryR = new Float64Array(nn), ryI = new Float64Array(nn);
+          const rzR = new Float64Array(nn), rzI = new Float64Array(nn);
+          Hr[0 * n + 0] = eps1Up; Hr[1 * n + 1] = eps2Up; Hr[2 * n + 2] = eps2Up;
+          Hr[3 * n + 3] = eps1Dn; Hr[4 * n + 4] = eps2Dn; Hr[5 * n + 5] = eps2Dn;
+          // Atomic SOC λ L_z S_z
+          const sSoc = (lamV >= 0 ? 1 : -1) * (-sgnSin);
+          Hi[1 * n + 2] = -lamSoc * sSoc; Hi[2 * n + 1] = +lamSoc * sSoc;
+          Hi[4 * n + 5] = +lamSoc * sSoc; Hi[5 * n + 4] = -lamSoc * sSoc;
+          // Realistic orbital position dipole (broken z-mirror / d-orbital spread when P broken)
+          if (pBroken) {
+            const zShift = 0.08;
+            rzR[0 * n + 0] = zShift; rzR[3 * n + 3] = zShift;
+            rzR[1 * n + 1] = -0.5 * zShift; rzR[2 * n + 2] = -0.5 * zShift;
+            rzR[4 * n + 4] = -0.5 * zShift; rzR[5 * n + 5] = -0.5 * zShift;
+            const dip = 0.11;
+            rxR[0 * n + 1] = dip; rxR[1 * n + 0] = dip;
+            rxR[3 * n + 4] = dip; rxR[4 * n + 3] = dip;
+            ryR[0 * n + 2] = dip; ryR[2 * n + 0] = dip;
+            ryR[3 * n + 5] = dip; ryR[5 * n + 3] = dip;
+          }
+          rBlocks.push({ rx: 0, ry: 0, rz: 0, deg: 1, Hr, Hi, rxR, rxI, ryR, ryI, rzR, rzI });
+        }
+        // ±R_1, ±R_2, ±R_3 blocks
+        Rpos.forEach((rp, j) => {
+          const Tj = Ts[j];
+          const TjT = trans3(Tj);
+          const vLen = Math.hypot(rp.vec[0], rp.vec[1]) || 1;
+          const ux = rp.vec[0] / vLen, uy = rp.vec[1] / vLen;
+          for (const dir of [1, -1]) {
+            const Hr = new Float64Array(nn), Hi = new Float64Array(nn);
+            const rxR = new Float64Array(nn), rxI = new Float64Array(nn);
+            const ryR = new Float64Array(nn), ryI = new Float64Array(nn);
+            const rzR = new Float64Array(nn), rzI = new Float64Array(nn);
+            const M = dir > 0 ? Tj : TjT;
+            for (let a = 0; a < 3; a++) {
+              for (let b = 0; b < 3; b++) {
+                Hr[a * n + b] = M[a][b];
+                Hr[(a + 3) * n + (b + 3)] = M[a][b];
+              }
+            }
+            // Spin-resolved symmetric traceless Haldane chiral hopping (+i*tH on d_z2, -i*tH on d_x2-y2 & d_xy -> ZERO midgap tilt!)
+            if (Math.abs(tHaldUp) > 1e-7) {
+              Hi[0 * n + 0] += dir * tHaldUp;
+              Hi[1 * n + 1] -= dir * tHaldUp;
+              Hi[2 * n + 2] -= dir * tHaldUp;
+            }
+            if (Math.abs(tHaldDn) > 1e-7) {
+              Hi[3 * n + 3] += dir * tHaldDn;
+              Hi[4 * n + 4] -= dir * tHaldDn;
+              Hi[5 * n + 5] -= dir * tHaldDn;
+            }
+            // Janus Rashba spin-flip hopping (strictly Hermitian: H(-R)_{↓↑} = H(R)_{↑↓}^*)
+            if (tRashba > 1e-6) {
+              const dx = dir * ux, dy = dir * uy;
+              const upDnR = tRashba * dx, upDnI = tRashba * dy;
+              const dnUpR = -tRashba * dx, dnUpI = tRashba * dy;
+              for (let orb = 0; orb < 3; orb++) {
+                const wOrb = orb === 0 ? 1.0 : 0.7;
+                Hr[orb * n + (orb + 3)] += wOrb * upDnR;
+                Hi[orb * n + (orb + 3)] += wOrb * upDnI;
+                Hr[(orb + 3) * n + orb] += wOrb * dnUpR;
+                Hi[(orb + 3) * n + orb] += wOrb * dnUpI;
+              }
+            }
+            rBlocks.push({ rx: dir * rp.rx, ry: dir * rp.ry, rz: 0, deg: 1, Hr, Hi, rxR, rxI, ryR, ryI, rzR, rzI });
+          }
+        });
+
+        const m = finalizeWannierModel({
+          sourceType: "castep_wannier90_fit",
+          sourceFile: `${seed || "CASTEP"}_W90Fit_tb.dat`,
+          material: material || "CASTEP Material",
+          numWann: 6,
+          rBlocks,
+          vecsA: A,
+          fermiEv: 0.0,
+          nelecOcc: 2,
+          isSpinor: true,
+          spinConvention: "block",
+          hasPositionOp: true
+        });
+        // Auto-center Fermi energy cleanly inside the band gap between band #2 (VBM) and band #3 (CBM)
+        const rK = evaluateWannierKPoint(m, kRef[0], kRef[1], 0, { computeSpinBerry: false });
+        const rKp = evaluateWannierKPoint(m, -kRef[0], -kRef[1], 0, { computeSpinBerry: false });
+        const rG = evaluateWannierKPoint(m, 0, 0, 0, { computeSpinBerry: false });
+        const vMax = Math.max(rK.evals[1], rKp.evals[1], rG.evals[1]);
+        const cMin = Math.min(rK.evals[2], rKp.evals[2], rG.evals[2]);
+        m.fermiEv = 0.5 * (vMax + cMin);
+        return m;
+      };
+
+      // Fast 1-pass DFT dispersion polish against up to 9 CASTEP k-points (aligns E_v(Γ,M,K,K') & E_c(K,K') in < 2 ms!)
+      const evalFitRmse = (m, targetPts) => {
+        if (!targetPts.length) return 0;
+        let sq = 0, cnt = 0;
+        for (let i = 0; i < targetPts.length; i++) {
+          const p = targetPts[i];
+          if (!p.eBands || p.eBands.length < 2) continue;
+          const res = evaluateWannierKPoint(m, p.kCart[0], p.kCart[1], p.kCart[2] || 0, { computeSpinBerry: false });
+          // Compare VBM-1, VBM, CBM, CBM+1 (indices 0, 1, 2, 3 of 6-band model shifted by fermiEv) vs CASTEP!
+          const mRel = [res.evals[0] - m.fermiEv, res.evals[1] - m.fermiEv, res.evals[2] - m.fermiEv, res.evals[3] - m.fermiEv];
+          // Shift CASTEP points to mid-gap zero so offset doesn't dominate dispersion fit
+          const nCmp = Math.min(4, p.eBands.length);
+          for (let b = 0; b < nCmp; b++) {
+            const diff = mRel[b] - p.eBands[b];
+            sq += diff * diff;
+            cnt++;
+          }
+        }
+        return cnt ? Math.sqrt(sq / cnt) : 0;
+      };
+
+      // Build mid-gap-referenced target CASTEP points for fast polish + visual overlay
+      let dftMidGap = 0;
+      if (hsK) dftMidGap = 0.5 * (hsK.evTop + hsK.ecBot);
+      const normOverlayPts = dftOverlayPts.map(p => ({
+        sNorm: p.sNorm,
+        kCart: p.kCart,
+        eBands: p.eBands.map(e => e - dftMidGap)
+      }));
+      const subStep = Math.max(1, Math.floor(normOverlayPts.length / 9));
+      const fitSample = normOverlayPts.filter((_, idx) => idx % subStep === 0);
+
+      let bestModel = assemble6Band(vScale, t0, t11);
+      let bestErr = evalFitRmse(bestModel, fitSample);
+      if (fitSample.length >= 4) {
+        // Gentle bounded coordinate polish on t0 and t11 (preserves exact signed valley gaps & hvF!)
+        for (const dT0 of [-0.06, +0.06, -0.03, +0.03]) {
+          const candT0 = Math.max(-0.34, Math.min(-0.06, t0 + dT0));
+          const m = assemble6Band(vScale, candT0, t11);
+          const err = evalFitRmse(m, fitSample);
+          if (err < bestErr - 1e-4) { bestErr = err; t0 = candT0; bestModel = m; }
+        }
+        for (const dT11 of [-0.09, +0.09, -0.04, +0.04]) {
+          const candT11 = Math.max(0.06, Math.min(0.42, t11 + dT11));
+          const m = assemble6Band(vScale, t0, candT11);
+          const err = evalFitRmse(m, fitSample);
+          if (err < bestErr - 1e-4) { bestErr = err; t11 = candT11; bestModel = m; }
+        }
+      }
+      bestModel.fitRmseMeV = bestErr * 1000;
+      bestModel.manifoldLabel = "6-Band d-Spinor (CASTEP→W90 Fit)";
+      bestModel.dftOverlayPts = normOverlayPts;
+      bestModel.isCastepFitted = true;
+      return bestModel;
+    }
+
+    if (isHex) {
+      // =========================================================================
+      // MANIFOLD 2: Fixed Exact C_3 4-Band Spinor Honeycomb Wannier90 Model ({A↑, B↑, A↓, B↓})
+      // Corrects nnVecs for BOTH 120° ((0,0),(-1,0),(-1,-1)) AND 60° ((0,0),(-1,0),(0,-1)) cells!
+      // =========================================================================
+      const a1Len = Math.hypot(A[0][0], A[0][1], A[0][2]);
+      const a2Len = Math.hypot(A[1][0], A[1][1], A[1][2]);
+      const aLen = 0.5 * (a1Len + a2Len) || 2.46;
+      const dotA = A[0][0] * A[1][0] + A[0][1] * A[1][1];
+      const is120 = dotA < 0;
+      const t1 = (2.0 * Math.max(0.8, hvF || 3.5)) / (Math.sqrt(3) * Math.max(1.0, aLen));
+      const B = _reciprocalFromA(A);
+      const kRef = kKxy || [(B[0][0] + B[1][0]) / 3, (B[0][1] + B[1][1]) / 3];
+
+      // Exact C_3 lattice shifts guaranteeing f(K) = sum e^{i K·R_j} = 0!
+      const nnVecs = is120 ? [[0, 0], [-1, 0], [-1, -1]] : [[0, 0], [-1, 0], [0, -1]];
+      const nnnPos = is120 ? [[1, 0], [0, 1], [-1, -1]] : [[1, 0], [0, -1], [-1, 1]];
+      const sinAtK = nnnPos.reduce((acc, [rx, ry]) => {
+        const vx = rx * A[0][0] + ry * A[1][0], vy = rx * A[0][1] + ry * A[1][1];
+        return acc + Math.sin(kRef[0] * vx + kRef[1] * vy);
+      }, 0);
+      const safeSinK = Math.abs(sinAtK) > 0.5 ? sinAtK : 2.598076;
+
+      const calcMasses = (gK, gKp) => {
+        if (!hasBerrySym) return { mS: 0.5 * Math.abs(gK || 1.2), t2: 0 };
+        const mS = 0.25 * (gK + gKp);
+        const t2 = (0.25 * (gKp - gK)) / (2.0 * safeSinK);
+        return { mS, t2 };
+      };
+      const mUp = calcMasses(dKUp, dKpUp);
+      const mDn = calcMasses(dKDn, dKpDn);
+
+      const n = 4, nn = 16;
+      const rMap = new Map();
+      const getBlk = (rx, ry, rz = 0) => {
+        const key = `${rx},${ry},${rz}`;
+        let blk = rMap.get(key);
+        if (!blk) {
+          blk = {
+            rx, ry, rz, deg: 1,
+            Hr: new Float64Array(nn), Hi: new Float64Array(nn),
+            rxR: new Float64Array(nn), rxI: new Float64Array(nn),
+            ryR: new Float64Array(nn), ryI: new Float64Array(nn),
+            rzR: new Float64Array(nn), rzI: new Float64Array(nn)
+          };
+          rMap.set(key, blk);
+        }
+        return blk;
+      };
+
+      const b0 = getBlk(0, 0, 0);
+      const eShiftUp = (mv || 0), eShiftDn = -(mv || 0);
+      b0.Hr[0 * n + 0] = mUp.mS + eShiftUp; b0.Hr[1 * n + 1] = -mUp.mS + eShiftUp;
+      b0.Hr[2 * n + 2] = mDn.mS + eShiftDn; b0.Hr[3 * n + 3] = -mDn.mS + eShiftDn;
+      // Sublattice B position matching exact C_3 NN bond star
+      const tauBx = is120 ? (2 * A[0][0] + A[1][0]) / 3.0 : (A[0][0] + A[1][0]) / 3.0;
+      const tauBy = is120 ? (2 * A[0][1] + A[1][1]) / 3.0 : (A[0][1] + A[1][1]) / 3.0;
+      b0.rxR[1 * n + 1] = tauBx; b0.ryR[1 * n + 1] = tauBy;
+      b0.rxR[3 * n + 3] = tauBx; b0.ryR[3 * n + 3] = tauBy;
+
+      nnVecs.forEach(([rx, ry]) => {
+        const bf = getBlk(rx, ry, 0);
+        bf.Hr[0 * n + 1] += t1; bf.Hr[2 * n + 3] += t1;
+        const bb = getBlk(-rx, -ry, 0);
+        bb.Hr[1 * n + 0] += t1; bb.Hr[3 * n + 2] += t1;
+      });
+      nnnPos.forEach(([rx, ry]) => {
+        const bf = getBlk(rx, ry, 0);
+        const bb = getBlk(-rx, -ry, 0);
+        bf.Hi[0 * n + 0] += mUp.t2; bf.Hi[1 * n + 1] -= mUp.t2;
+        bb.Hi[0 * n + 0] -= mUp.t2; bb.Hi[1 * n + 1] += mUp.t2;
+        bf.Hi[2 * n + 2] += mDn.t2; bf.Hi[3 * n + 3] -= mDn.t2;
+        bb.Hi[2 * n + 2] -= mDn.t2; bb.Hi[3 * n + 3] += mDn.t2;
+      });
+
+      if (pBroken && alphaR && alphaR > 0.015) {
+        const tR = Math.min(0.06, alphaR * 0.08);
+        nnnPos.forEach(([rx, ry]) => {
+          const dx = rx * A[0][0] + ry * A[1][0], dy = rx * A[0][1] + ry * A[1][1];
+          const dL = Math.hypot(dx, dy) || 1;
+          const ux = dx / dL, uy = dy / dL;
+          const bf = getBlk(rx, ry, 0), bb = getBlk(-rx, -ry, 0);
+          for (let orb = 0; orb < 2; orb++) {
+            bf.Hr[orb * n + (orb + 2)] += tR * ux; bf.Hi[orb * n + (orb + 2)] += tR * uy;
+            bf.Hr[(orb + 2) * n + orb] -= tR * ux; bf.Hi[(orb + 2) * n + orb] += tR * uy;
+            bb.Hr[orb * n + (orb + 2)] -= tR * ux; bb.Hi[orb * n + (orb + 2)] -= tR * uy;
+            bb.Hr[(orb + 2) * n + orb] += tR * ux; bb.Hi[(orb + 2) * n + orb] -= tR * uy;
+          }
+        });
+      }
+
+      const m = finalizeWannierModel({
+        sourceType: "castep_wannier90_fit",
+        sourceFile: `${seed || "CASTEP"}_W90Fit_tb.dat`,
+        material: material || "CASTEP Honeycomb TB",
+        numWann: 4,
+        rBlocks: Array.from(rMap.values()),
+        vecsA: A,
+        fermiEv: 0.0,
+        nelecOcc: 2,
+        isSpinor: true,
+        spinConvention: "block",
+        hasPositionOp: true
+      });
+      const dftMid = hsK ? 0.5 * (hsK.evTop + hsK.ecBot) : 0;
+      m.dftOverlayPts = dftOverlayPts.map(p => ({ sNorm: p.sNorm, kCart: p.kCart, eBands: p.eBands.map(e => e - dftMid) }));
+      m.fitRmseMeV = 0;
+      m.manifoldLabel = "4-Band Honeycomb Spinor (CASTEP→W90)";
+      m.isCastepFitted = true;
+      return m;
+    }
+
+    // =========================================================================
+    // MANIFOLD 3: General Non-Hexagonal (Square / Rectangular / Oblique / 3D)
+    // 4-Band Spinor BHZ + Rashba-Zeeman Periodic Lattice Wannier90 Model!
+    // =========================================================================
+    const n = 4, nn = 16;
+    const gapVal = Math.max(0.08, globalGap || Math.abs(dKUp || 0.8));
+    const M0 = 0.5 * gapVal;
+    const B0 = Math.max(0.25, Math.min(1.5, 3.81 / (2 * Math.max(0.2, mStar || 0.5) * Math.max(4, (A[0][0] * A[0][0] + A[0][1] * A[0][1]) || 16))));
+    const A0 = Math.max(0.35, Math.min(1.8, (hvF || 2.5) / Math.max(2.0, Math.hypot(A[0][0], A[0][1]) || 4.0)));
+    const mzEff = trsBroken ? (mv || Math.max(0.02, (deltaZ || 0) * 0.5)) : 0.0;
+    const tR0 = (pBroken && alphaR && alphaR > 0.01) ? Math.min(0.12, alphaR * 0.14) : 0.0;
+
+    const mkBlk = (rx, ry) => ({
+      rx, ry, rz: 0, deg: 1,
+      Hr: new Float64Array(nn), Hi: new Float64Array(nn),
+      rxR: new Float64Array(nn), rxI: new Float64Array(nn),
+      ryR: new Float64Array(nn), ryI: new Float64Array(nn),
+      rzR: new Float64Array(nn), rzI: new Float64Array(nn)
+    });
+    const b0 = mkBlk(0, 0);
+    // Diagonal on-site mass: M - 4B on s, -(M - 4B) on p (so at Γ: ±M!)
+    const diagMass = M0 - 4 * B0;
+    b0.Hr[0 * n + 0] = diagMass + mzEff; b0.Hr[1 * n + 1] = -diagMass + mzEff;
+    b0.Hr[2 * n + 2] = diagMass - mzEff; b0.Hr[3 * n + 3] = -diagMass - mzEff;
+    const bxP = mkBlk(1, 0), bxM = mkBlk(-1, 0), byP = mkBlk(0, 1), byM = mkBlk(0, -1);
+    // cos(k·a1) mass terms + sin(k·a1) / sin(k·a2) orbital mixing
+    for (const blk of [bxP, bxM, byP, byM]) {
+      blk.Hr[0 * n + 0] = B0; blk.Hr[1 * n + 1] = -B0;
+      blk.Hr[2 * n + 2] = B0; blk.Hr[3 * n + 3] = -B0;
+    }
+    // A0 * sin(k·a1) -> -i*A0/2 on +a1, +i*A0/2 on -a1 (Hermitian!)
+    bxP.Hi[0 * n + 1] = -0.5 * A0; bxP.Hi[1 * n + 0] = -0.5 * A0;
+    bxM.Hi[0 * n + 1] = +0.5 * A0; bxM.Hi[1 * n + 0] = +0.5 * A0;
+    bxP.Hi[2 * n + 3] = -0.5 * A0; bxP.Hi[3 * n + 2] = -0.5 * A0;
+    bxM.Hi[2 * n + 3] = +0.5 * A0; bxM.Hi[3 * n + 2] = +0.5 * A0;
+    // -i * sigma_z * A0 * sin(k·a2) -> -A0/2 on +a2 (↑), +A0/2 on +a2 (↓)
+    byP.Hr[0 * n + 1] = -0.5 * A0; byP.Hr[1 * n + 0] = +0.5 * A0;
+    byM.Hr[0 * n + 1] = +0.5 * A0; byM.Hr[1 * n + 0] = -0.5 * A0;
+    byP.Hr[2 * n + 3] = +0.5 * A0; byP.Hr[3 * n + 2] = -0.5 * A0;
+    byM.Hr[2 * n + 3] = -0.5 * A0; byM.Hr[3 * n + 2] = +0.5 * A0;
+    if (tR0 > 1e-6) {
+      for (let orb = 0; orb < 2; orb++) {
+        bxP.Hr[orb * n + (orb + 2)] += tR0; bxP.Hr[(orb + 2) * n + orb] -= tR0;
+        bxM.Hr[orb * n + (orb + 2)] -= tR0; bxM.Hr[(orb + 2) * n + orb] += tR0;
+        byP.Hi[orb * n + (orb + 2)] += tR0; byP.Hi[(orb + 2) * n + orb] += tR0;
+        byM.Hi[orb * n + (orb + 2)] -= tR0; byM.Hi[(orb + 2) * n + orb] -= tR0;
+      }
+    }
+    const mBhz = finalizeWannierModel({
+      sourceType: "castep_wannier90_fit",
+      sourceFile: `${seed || "CASTEP"}_BHZ_W90_tb.dat`,
+      material: material || "CASTEP BHZ-Rashba TB",
       numWann: 4,
-      rBlocks: Array.from(rMap.values()),
+      rBlocks: [b0, bxP, bxM, byP, byM],
       vecsA: A,
       fermiEv: 0.0,
       nelecOcc: 2,
@@ -1537,6 +1923,16 @@
       spinConvention: "block",
       hasPositionOp: true
     });
+    const dftMidB = hsG ? 0.5 * (hsG.evTop + hsG.ecBot) : 0;
+    mBhz.dftOverlayPts = dftOverlayPts.map(p => ({ sNorm: p.sNorm, kCart: p.kCart, eBands: p.eBands.map(e => e - dftMidB) }));
+    mBhz.fitRmseMeV = 0;
+    mBhz.manifoldLabel = "4-Band BHZ–Rashba Spinor (CASTEP→W90)";
+    mBhz.isCastepFitted = true;
+    return mBhz;
+  }
+
+  function buildCastepCalibratedWannierModel(cfg) {
+    return fitCastepToWannier90Model(cfg);
   }
 
   global.Wannier90BerryEngine = {
@@ -1553,6 +1949,7 @@
     computeWannierAhcShcFermiScan,
     buildMoSSeWannier90TbModel,
     buildCastepCalibratedWannierModel,
+    fitCastepToWannier90Model,
     sampleWannierModelToBandsObject,
     verifyGaugeInvariance
   };

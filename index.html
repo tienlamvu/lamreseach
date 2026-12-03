@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=221_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=221_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=222_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=222_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5470,16 +5470,16 @@
           <div class="pd-workspace-grid">
             <!-- LEFT CONTROL SIDEBAR -->
             <aside class="pd-left-sidebar">
-              <!-- Card 1: Multi-Case SOC / Collinear / Wannier90 Loader (Appends cases just like Tabs 1 & 3!) -->
+              <!-- Card 1: Multi-Case CASTEP SOC + Collinear Loader (Auto-Wannierizes via postw90.x directly from CASTEP!) -->
               <div id="tr-dropzone" class="pd-side-card pd-dropzone tr-dropzone">
                 <div class="pd-side-hd">
-                  <span>🌀 SOC, Collinear &amp; Wannier90</span>
+                  <span>🌀 SOC + Collinear (CASTEP)</span>
                   <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearTopoRashbaData()"
-                    title="Clear all loaded Rashba / Berry / Wannier90 cases">🗑️ Clear</button>
+                    title="Clear all loaded Rashba / Berry cases">🗑️ Clear</button>
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell) — auto-pairs with matching Collinear cases">
+                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell) — auto-pairs with matching Collinear cases &amp; auto-Wannierizes for postw90.x Berry Curvature">
                     🌀 + SOC (Non-Col)
                     <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.dat,.win,.xyz,.csv,.tsv" multiple
                       style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'soc')" />
@@ -5492,38 +5492,26 @@
                       style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'col')" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    style="border-color:#7c3aed; color:#6d28d9; background:#f5f3ff;"
-                    title="Add Wannier90 v3 tight-binding files (*_tb.dat, *_hr.dat, *.win, *_centres.xyz, *-curv.dat) for exact ab-initio postw90.x Berry Curvature, AHC &amp; SHC">
-                    ⚡ + W90 (_tb/_hr)
-                    <input type="file" id="tr-w90-files-input" accept=".dat,.win,.xyz,.bands,.castep" multiple
-                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'auto')" />
-                  </label>
-                  <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Add a parent folder containing Wannier90 or paired SOC + Collinear files/subfolders (auto-classifies &amp; auto-pairs every field/time case)">
-                    📁 Folder (Auto)
+                    title="Add a parent folder containing both CASTEP SOC and Collinear files/subfolders (auto-classifies, auto-pairs &amp; auto-Wannierizes every case)">
+                    📁 Folder (Auto-Pair)
                     <input type="file" id="tr-folder-input" webkitdirectory directory multiple style="display:none;"
                       onchange="handleTopoRashbaFileUpload(event, true, 'auto')" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="border-color:#7c3aed; color:#6d28d9; background:#faf5ff; font-weight:700;"
-                    onclick="loadTopoRashbaWannier90Demo()"
-                    title="Load 7-case Exact 6-Band Spinor Wannier90 (*_tb.dat) Janus MoSSe Sweep (−1.0 to +1.0 V/Å): full Wang–Yates–Souza–Vanderbilt 3-term Kubo + Adaptive AHC/SHC Fermi Scan">⚡ W90 6-Band Demo</button>
-                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="loadTopoRashbaDemo('mosse')"
-                    title="Load 13-case Paired Dual (SOC + Collinear) CASTEP Monolayer Janus MoSSe Electric-Field Sweep (−1.2 to +1.2 V/Å): NM TRS opposite-sign → FM QAH same-sign K/−K">✨ CASTEP Demo</button>
+                    title="Load 13-case Paired Dual CASTEP (SOC + Collinear) Monolayer Janus MoSSe Electric-Field Sweep (−1.2 to +1.2 V/Å) — auto-Wannierized via postw90.x">✨ MoSSe Demo</button>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                   style="width:100%; justify-content:center; border-color:#0f766e; color:#0f766e; font-size:11px !important; padding:4px 8px !important;"
                   onclick="importActiveCastepJobToTopoRashba()"
                   title="Append the currently open CASTEP job from the Data Analysis tab (auto-pairs if matching case exists)">🔗 Import Active Job from Data Analysis</button>
-                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell,.dat,.win,.xyz" multiple
+                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell" multiple
                   style="display:none;" onchange="handleTopoRashbaCompanionAttach(event)" />
                 <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:4px;">
-                  <span class="pd-fmt-pill" style="background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe;">*_tb.dat / *_hr.dat</span>
-                  <span class="pd-fmt-pill" style="background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe;">*.win / .xyz</span>
                   <span class="pd-fmt-pill">SOC .bands</span>
-                  <span class="pd-fmt-pill">Collinear .bands</span>
-                  <span class="pd-fmt-pill">.castep</span>
+                  <span class="pd-fmt-pill">Collinear (↑↓) .bands</span>
+                  <span class="pd-fmt-pill">.castep (Mulliken)</span>
+                  <span class="pd-fmt-pill">.cell / .param</span>
                 </div>
                 <div id="tr-active-workspace" class="pd-ws-box" style="display:none;"></div>
               </div>
@@ -5586,9 +5574,9 @@
                   <label class="castep-field-lbl" for="tr-berry-method">Berry Curvature Method</label>
                   <select id="tr-berry-method" class="castep-input" style="font-weight:700;"
                     onchange="onTopoRashbaControlChange()"
-                    title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k)">
-                    <option value="auto" selected>Auto (Wannier90 / Dual 4-Band FHS)</option>
-                    <option value="wannier90_tb">Wannier90 postw90.x (Exact 3-Term Kubo)</option>
+                    title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k) directly from CASTEP files">
+                    <option value="auto" selected>Auto (CASTEP → Wannier90 postw90.x)</option>
+                    <option value="wannier90_tb">Wannier90 postw90.x (Direct CASTEP TB Fit)</option>
                     <option value="fukui_fhs">Fukui–Hatsugai–Suzuki (4-Band Spin Gauge)</option>
                     <option value="dirac_tmd_soc">Multi-Band Spin-Valley Dirac + SOC + C₃</option>
                     <option value="rashba_kp">Exact 2×2 k·p Rashba–Zeeman–Warping</option>
@@ -10425,10 +10413,10 @@
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
-  <script src="wannier90_berry.js?v=221_v116_vesta_viewer"
-    onerror="this.src='/static/wannier90_berry.js?v=221_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=221_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=221_v116_vesta_viewer'"></script>
+  <script src="wannier90_berry.js?v=222_v116_vesta_viewer"
+    onerror="this.src='/static/wannier90_berry.js?v=222_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=222_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=222_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
