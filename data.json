@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-03T10:52:00.064Z",
+  "exported_at": "2026-12-03T10:52:34.804Z",
   "profile": {
     "publications": [
       {
@@ -3110,7 +3110,6 @@
   ],
   "ref_collections": [],
   "ref_groups": [
-    "Ha",
     "MoSSe 2026 paper",
     "Supllementary"
   ],
@@ -3118,14 +3117,14 @@
   "mendeley_cloud_vault": {
     "v": 2,
     "alg": "AES-256-GCM",
-    "salt": "t1oXKd/3mzmXaywZF2lydg==",
-    "iv": "atzf9E8P4VRs6otV",
-    "ct": "WCSq144/4SuheG++gWn5KZ7mrRMz3Zp39+o/jveJiX8BOBUJjqkX0hypNX6+GiNBpN3wu7GYJojLEpx6XSOXuC7AiQPBSTV2O0h0DlP8oCNcUogjhyZQPEH2ZUBqS5q+G6nas6PChpyPvk48OhGUM0aURIbMZtPvKy8Tg/yZfGdqGprbyfFn8Jzsk3GGrTojS0CbtNxNNsNa6TLc7yRj6Q/mxLsEUJdYJEElYpLmQJu0cyNtYYubsCu/iSFN1qBr6QAHj7uioV5yk4J/FfoOBJjeSIDFte4JWnse/Q4RzfQq3FHfQ0JyyHO2LisLL3hs9Pi+VgGNUkWeWbrv7RKuT57xtriI/eM1CU7G2Ww1a+HzLZCQJe6Z/NZBHQZ29JtvXg/r1orhdqVgu2dD+2ET7R/Gr/m2F70Hax+/OwkevcDl/Eq2qXvDvEYx32Yx4TIjSFjeGRJhYZJg7RgdDXR6h3iv9gQEFMaSp0eaLT7v3XOqCWzD2jsKD+Kl+6bhHbdA2xPJuwk6dSucJzO/A0UXGdIZBONyTPKVfVqiXrDb/V/FGJkuDmzeNX9VnTJKfo3Na8Py8CtbX1XndLAmWsTLH1B+EVV5OtQegllCtZ87WC1P2crSwQuwRkO49oF1Q4QW09DIf4QfpNZC5mpEXHDu8pwB5yBx6Jjp2p3x50Hx6Fk6/gvr0IP1gWSOoVng+EUPbtQ3w2AS/IQBcw/f7SzGebr9CyJEqcqrI5Y6/l2sFU2pxoBKS48N7kLH6WKf3MDToj9kxLvzEIEum4Y9U9nDvRnfbz8cZ6Zem2LIK5Z8UxSe1niMAgBG//hfE7wC1C4rjoepSOLzaUi+ofrgwd/5wpGyliMbQMwe3oDTE86chsM49+0hXxKgrFlIKKtCkWbh7vxtdf1GQ93RueJJLFLyV2tYbNh1J252ex7Iin7yYzyp8Khj0ETIZMcrolyMbA==",
+    "salt": "i1fp2VkFrUFeYj/4r36kXg==",
+    "iv": "WQ+VNdyN/8KSXMJa",
+    "ct": "gTRLlHmNOry8KhVKMysN/00r1jB/0gBP116PZYEUF32okU+9PzFa0juG04MSAzjgdSnBVOPtfT0x3G+5fOu4qOaNN/vYnNrT6B9HmL55jzOw5a6gkRtwZ2nxn+aeCmElACn9dnXkwCZRZilPg5hwc4/ACybQUXhpkhY5JPgDnhbQq/3OvIi/HgMoIMO6dirBE4yL08POTwarNPc5G/sa+z5UzG9NtxYGcGpEWLOLFaVs+Dz2YV//RSVQwNnsIzhvGhwXUAH9kqGzl/zFdJ5QaRKTWK611C2e8HP+gTTm9P0EOwPFLQQo8ClpqZ5S5Tg6iP9ChrOoXOUlW0t0YVgsnnRKO2KdGe34cpUKA4vj6ABdX6e5RCdgYSD2UFwJPu9MLeiy577d2Zq9UTKvknU89RB546vwv0JYMmqtP3eLjPdLftm05OQO8j16SNI0B3xkrxOl7qYAHoGL1v0lBgMw31I9Bz1tfm8SISy4+3SvgEPZfH4pVwOMMjjBZKxsYiKUFhYE2ZkZKCajtl2MoKIo8rr8ThWpPJKD+4u67X+fqRFmiLDhecCwOHRML40SelTrG3QJAiyon131WuiWxQ8Z3XDK1AqyNzqRFaO0gRInSWoo1B2E+sTwLdDS57obUW/DddD0B9DhzvzwnmwL3w+MLrIETTzsegMU3ldWgc2C8WoXRdY0Xc5Nu/9amhn6GOzyIzFga98j0IgGx9A3MZ3N9QH+ielNlTDl6m74D3cHIDpJ90qI9z0h0WPXhWm3Bvxr9+unUDsVVb8e/yfuADo+WqYj98AvKHXiWezrArPD9BrTvvVBPv+1YN/2pUnBlqcX4s0Xay+qGH6ymx8dDefmi48W62FWDGkBQEors6KUO/QBSTRBx/rsW+p/uGt5wtvACt2Hz4S7o7qGyQU5gTq5SnHbPWuMChkji0SDFg3WHM0VexE7yzFJgUWp9bQVlg==",
     "connected": true,
     "disconnected": false,
     "two_way_sync": true,
     "last_sync": "2026-12-03T00:13:09.915Z",
-    "updated_at_ms": 1796256789915
+    "updated_at_ms": 1796295145027
   },
   "structures": [
     {
@@ -7557,12 +7556,14 @@
     }
   ],
   "deleted_news_articles": [
-    "news_1795065759528",
+    "news_20261119_001",
     "news_1795065626633",
     "news_1795064184580",
-    "news_20261119_001",
     "news_1795071397513",
     "news_1795072095532",
+    "news_20240905_001",
+    "news_1795850357516",
+    "news_1795065759528",
     "news_1795135260574",
     "news_1795135298222",
     "news_1795135330461",
@@ -7570,21 +7571,21 @@
     "news_1795135680362",
     "news_1795077188150",
     "news_1795149607560",
-    "news_20240905_001",
     "news_20251015_001",
-    "news_1795850357516",
     "news_1795184933021",
     "news_20261118_003",
     "news_20261115_002",
     "news_1795918510173"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1796256648912,
+    "news_20261119_001": 1796177418001,
     "news_1795065626633": 1796177418001,
     "news_1795064184580": 1796177418001,
-    "news_20261119_001": 1796177418001,
     "news_1795071397513": 1796177418001,
     "news_1795072095532": 1796177418001,
+    "news_20240905_001": 1796256648912,
+    "news_1795850357516": 1796256648912,
+    "news_1795065759528": 1796256648912,
     "news_1795135260574": 1796256648912,
     "news_1795135298222": 1796256648912,
     "news_1795135330461": 1796256648912,
@@ -7592,9 +7593,7 @@
     "news_1795135680362": 1796256648912,
     "news_1795077188150": 1796177418001,
     "news_1795149607560": 1796256648912,
-    "news_20240905_001": 1796256648912,
     "news_20251015_001": 1796256648912,
-    "news_1795850357516": 1796256648912,
     "news_1795184933021": 1796256648912,
     "news_20261118_003": 1796256648912,
     "news_20261115_002": 1796256648912,
