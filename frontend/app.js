@@ -1044,10 +1044,9 @@ function syncIndependentSplitHeights() {
   } else if (activeId === "tab-structures") {
     const h = calcVisibleH(document.querySelector("#tab-structures .mp-explorer-shell"), 14, 480);
     if (h) rootStyle.setProperty("--mp-split-h", `${h}px`);
-  } else if (activeId === "tab-castep") {
-    const h = Math.max(540, Math.floor(vh - hdrH - 22));
-    rootStyle.setProperty("--castep-split-h", `${h}px`);
   }
+  // v224: CastAn (#tab-castep) uses natural full-page scrolling (no inner split-pane height clamp)
+  rootStyle.removeProperty("--castep-split-h");
 }
 window.syncIndependentSplitHeights = syncIndependentSplitHeights;
 
@@ -31136,7 +31135,7 @@ function clientSideWordDiff(textA, textB, nameA = "Document A", nameB = "Documen
 function _getActiveSplitMainScroller() {
   const activeTab = document.querySelector(".tab-pane.active");
   if (!activeTab) return null;
-  const cands = activeTab.querySelectorAll(".pd-main-stage, .castep-main-stage, .rm-table-wrap, .mp-grid-main");
+  const cands = activeTab.querySelectorAll(".pd-main-stage, .rm-table-wrap, .mp-grid-main");
   for (const el of cands) {
     if (el.offsetParent !== null && el.scrollHeight > el.clientHeight + 8) return el;
   }
@@ -31162,7 +31161,7 @@ window.scrollToTop = scrollToTop;
 window.addEventListener("scroll", _updateScrollTopBtnVisibility, { passive: true });
 document.addEventListener("scroll", (ev) => {
   const t = ev.target;
-  if (t && t.matches && t.matches(".pd-main-stage, .castep-main-stage, .rm-table-wrap, .mp-grid-main")) {
+  if (t && t.matches && t.matches(".pd-main-stage, .rm-table-wrap, .mp-grid-main")) {
     _updateScrollTopBtnVisibility();
   }
 }, true);

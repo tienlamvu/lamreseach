@@ -19466,38 +19466,33 @@ tr.pd-drop-below td {
     scrollbar-gutter: stable;
   }
 
-  /* 2) CASTEP Data Analysis Workbench */
+  /* 2) CASTEP Data Analysis Workbench (v224: full-page natural scroll, no inner scrollbar on main stage) */
   .castep-studio-workbench {
-    align-items: stretch;
-    height: var(--castep-split-h, calc(100vh - var(--app-header-h, 112px) - 24px));
-    min-height: 560px;
-    overflow: hidden;
+    align-items: start;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
   }
   .castep-jobs-sidebar {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    max-height: 100%;
+    position: sticky;
+    top: calc(var(--app-header-h, 112px) + 12px);
+    height: auto;
+    max-height: calc(100vh - var(--app-header-h, 112px) - 24px);
     overflow: hidden;
   }
   .castep-jobs-list {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-height: 0;
-    max-height: none;
+    max-height: calc(100vh - var(--app-header-h, 112px) - 280px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
   .castep-main-stage {
-    height: 100%;
-    max-height: 100%;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    overscroll-behavior: contain;
-  }
-  .castep-main-stage > .castep-stage-tabs {
-    position: sticky;
-    top: 0;
-    z-index: 12;
+    height: auto !important;
+    max-height: none !important;
+    overflow: hidden !important;
   }
 
   /* 3) Smart Reference Manager (Mendeley-style 3-Pane) */
@@ -19581,7 +19576,6 @@ tr.pd-drop-below td {
   .pd-left-sidebar,
   .pd-main-stage,
   .castep-jobs-list,
-  .castep-main-stage,
   .rm-sidebar,
   .rm-table-wrap,
   .rm-inspector,
@@ -19596,7 +19590,6 @@ tr.pd-drop-below td {
   .pd-left-sidebar::-webkit-scrollbar,
   .pd-main-stage::-webkit-scrollbar,
   .castep-jobs-list::-webkit-scrollbar,
-  .castep-main-stage::-webkit-scrollbar,
   .rm-sidebar::-webkit-scrollbar,
   .rm-table-wrap::-webkit-scrollbar,
   .rm-inspector::-webkit-scrollbar,
@@ -19611,7 +19604,6 @@ tr.pd-drop-below td {
   .pd-left-sidebar::-webkit-scrollbar-track,
   .pd-main-stage::-webkit-scrollbar-track,
   .castep-jobs-list::-webkit-scrollbar-track,
-  .castep-main-stage::-webkit-scrollbar-track,
   .rm-sidebar::-webkit-scrollbar-track,
   .rm-table-wrap::-webkit-scrollbar-track,
   .rm-inspector::-webkit-scrollbar-track,
@@ -19625,7 +19617,6 @@ tr.pd-drop-below td {
   .pd-left-sidebar::-webkit-scrollbar-thumb,
   .pd-main-stage::-webkit-scrollbar-thumb,
   .castep-jobs-list::-webkit-scrollbar-thumb,
-  .castep-main-stage::-webkit-scrollbar-thumb,
   .rm-sidebar::-webkit-scrollbar-thumb,
   .rm-table-wrap::-webkit-scrollbar-thumb,
   .rm-inspector::-webkit-scrollbar-thumb,
@@ -19640,7 +19631,6 @@ tr.pd-drop-below td {
   .pd-left-sidebar::-webkit-scrollbar-thumb:hover,
   .pd-main-stage::-webkit-scrollbar-thumb:hover,
   .castep-jobs-list::-webkit-scrollbar-thumb:hover,
-  .castep-main-stage::-webkit-scrollbar-thumb:hover,
   .rm-sidebar::-webkit-scrollbar-thumb:hover,
   .rm-table-wrap::-webkit-scrollbar-thumb:hover,
   .rm-inspector::-webkit-scrollbar-thumb:hover,
