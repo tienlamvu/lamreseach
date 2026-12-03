@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-03T00:10:27.931Z",
+  "exported_at": "2026-12-03T00:10:51.440Z",
   "profile": {
     "publications": [
       {
@@ -6161,7 +6161,9 @@
           "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for lamvt@g.skku.edu."
         }
       ],
-      "groups": []
+      "groups": [
+        "grp_dft_team_gun1"
+      ]
     }
   },
   "user_groups": {
@@ -6171,7 +6173,8 @@
       "color": "blue",
       "description": "User group created by Administrator",
       "members": [
-        "tlamvux@gmail.com"
+        "tlamvux@gmail.com",
+        "lamvt@g.skku.edu"
       ],
       "updatedAtMs": 1794998976113
     }
