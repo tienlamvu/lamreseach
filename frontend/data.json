@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-03T10:48:12.776Z",
+  "exported_at": "2026-12-03T10:48:42.418Z",
   "profile": {
     "publications": [
       {
@@ -4568,15 +4568,15 @@
       "emailVerified": true,
       "verifiedAt": "2026-11-17 00:09",
       "passwordlessGoogle": true,
-      "authProvider": "Email + Google Linked",
+      "authProvider": "Google OAuth 2.0",
       "googleLinked": true,
       "googleEmail": "tlamvux@gmail.com",
       "passwordPlainHint": "••••••••",
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
-      "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-03 19:44:01",
-      "updatedAtMs": 1796294641803,
+      "lastLoginAt": "2026-12-03 19:48:40",
+      "lastUpdatedAt": "2026-12-03 19:48:40",
+      "updatedAtMs": 1796294920663,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4616,7 +4616,8 @@
             "_syncedEventId": 1795002220516,
             "_isParticipantSync": true,
             "_syncedFromEmail": "lamvt.skku@gmail.com",
-            "_syncedFromName": "Vu Tien Lam"
+            "_syncedFromName": "Vu Tien Lam",
+            "owner_email": "tlamvux@gmail.com"
           },
           {
             "id": 1794874163483,
@@ -4630,7 +4631,9 @@
             "status": "Scheduled",
             "sample_id": "GCAL-01",
             "description": "Initialized via Google OAuth 2.0 Sign-In (tlamvux@gmail.com).",
-            "in_weekly_report": 1
+            "in_weekly_report": 1,
+            "visibility": "Private",
+            "owner_email": "tlamvux@gmail.com"
           }
         ],
         "expReportRows": [
@@ -4715,9 +4718,26 @@
             "takeaway": "Good reference for antisite defects in TMDs."
           }
         ],
-        "_folderSanitizedV202": true
+        "_folderSanitizedV202": true,
+        "ref_collections": [],
+        "ref_groups": [],
+        "mendeley_dismissed": [],
+        "customFolders": [],
+        "eventCategories": [
+          "Synthesis / Furnace",
+          "Characterization (XRD/SEM/TEM/XPS)",
+          "Group Meeting / PI Meeting",
+          "Electrochemical Testing",
+          "Data Analysis / Manuscript Writing"
+        ]
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-03 19:48:40",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
         {
           "timestamp": "2026-11-18 20:43",
           "category": "Calendar",
