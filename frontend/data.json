@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-03T10:48:42.418Z",
+  "exported_at": "2026-12-03T10:48:47.292Z",
   "profile": {
     "publications": [
       {
@@ -4575,8 +4575,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-12-03 19:48:40",
-      "lastUpdatedAt": "2026-12-03 19:48:40",
-      "updatedAtMs": 1796294920663,
+      "lastUpdatedAt": "2026-12-03 19:48:42",
+      "updatedAtMs": 1796294922959,
       "workspace": {
         "papers": [],
         "structures": [],
