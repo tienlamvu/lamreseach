@@ -333,47 +333,103 @@
     const nk = kFrac.length;
     const preset = BZ_PRESETS[presetId] || BZ_PRESETS.hex_mk_g_kp_m;
 
-    // Identify fractional coordinates matching canonical high-symmetry points
-    const labelPoint = (kf) => {
+    // Wrap fractional coordinate into [0, 1) and compute exact periodic distance to a target fraction
+    const wrap1 = (v) => {
+      let w = ((v % 1) + 1) % 1;
+      if (w >= 1 - 1e-9) w = 0;
+      return w;
+    };
+    const pdist = (a, b) => {
+      const d = Math.abs(wrap1(a) - wrap1(b));
+      return Math.min(d, 1 - d);
+    };
+
+    // Match canonical high-symmetry points and return { label, err } using exact L2 fractional error.
+    // Tight default tol (0.0045) prevents dense neighbor k-points (e.g. ±0.015 from Γ or K) from
+    // false-triggering duplicate "Γ Γ" ticks or shifting K/K' lines off-center!
+    const matchPoint = (kf, tol = 0.0045) => {
       const x = kf[0], y = kf[1], z = kf[2] || 0;
-      const near = (a, b, tol = 0.018) => Math.abs(a - b) < tol;
-      if (near(x, 0) && near(y, 0) && near(z, 0)) return "Γ";
+      const tryMatch = (lbl, tx, ty, tz) => {
+        const dx = pdist(x, tx), dy = pdist(y, ty), dz = pdist(z, tz);
+        if (dx < tol && dy < tol && dz < tol) {
+          return { label: lbl, err: Math.hypot(dx, dy, dz) };
+        }
+        return null;
+      };
+
+      const candidates = [];
+      const add = (m) => { if (m) candidates.push(m); };
+
+      add(tryMatch("Γ", 0, 0, 0));
       if (preset.bzType === "hexagonal") {
-        // Distinguish K (+1/3, +1/3) vs K' (-1/3, -1/3) — keep sign!
-        if ((near(x, 1 / 3) && near(y, 1 / 3)) || (near(x, 1 / 3) && near(y, -2 / 3)) || (near(x, -2 / 3) && near(y, 1 / 3))) {
-          return near(z, 0.5) ? "H" : "K";
-        }
-        if ((near(x, -1 / 3) && near(y, -1 / 3)) || (near(x, -1 / 3) && near(y, 2 / 3)) || (near(x, 2 / 3) && near(y, -1 / 3))) {
-          return near(z, 0.5) ? "H'" : "K'";
-        }
-        if ((near(Math.abs(x), 0.5) && near(y, 0)) || (near(x, 0) && near(Math.abs(y), 0.5)) || (near(Math.abs(x), 0.5) && near(Math.abs(y), 0.5))) {
-          return near(z, 0.5) ? "L" : "M";
-        }
-        if (near(x, 0) && near(y, 0) && near(Math.abs(z), 0.5)) return "A";
+        // K-class (all equivalent mod reciprocal lattice): (1/3,1/3), (1/3,-2/3), (-2/3,1/3) -> wrap (1/3,1/3)
+        // K'-class: (-1/3,-1/3), (-1/3,2/3), (2/3,-1/3) -> wrap (2/3,2/3)
+        // Also support 60°-cell hexagonal convention: (1/3,2/3) = K, (2/3,1/3) = K'
+        add(tryMatch("K", 1 / 3, 1 / 3, 0));
+        add(tryMatch("K'", 2 / 3, 2 / 3, 0));
+        add(tryMatch("K", 1 / 3, 2 / 3, 0));
+        add(tryMatch("K'", 2 / 3, 1 / 3, 0));
+        add(tryMatch("H", 1 / 3, 1 / 3, 0.5));
+        add(tryMatch("H'", 2 / 3, 2 / 3, 0.5));
+        add(tryMatch("H", 1 / 3, 2 / 3, 0.5));
+        add(tryMatch("H'", 2 / 3, 1 / 3, 0.5));
+        add(tryMatch("M", 0.5, 0, 0));
+        add(tryMatch("M", 0, 0.5, 0));
+        add(tryMatch("M", 0.5, 0.5, 0));
+        add(tryMatch("L", 0.5, 0, 0.5));
+        add(tryMatch("L", 0, 0.5, 0.5));
+        add(tryMatch("L", 0.5, 0.5, 0.5));
+        add(tryMatch("A", 0, 0, 0.5));
       } else {
-        if (near(x, 0.5) && near(y, 0) && near(z, 0)) return "X";
-        if (near(x, -0.5) && near(y, 0) && near(z, 0)) return "X'";
-        if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "Y";
-        if (near(x, 0) && near(y, -0.5) && near(z, 0)) return "Y'";
-        if (near(Math.abs(x), 0.5) && near(Math.abs(y), 0.5) && near(z, 0)) return preset.bzType === "rectangular" ? "S" : "M";
-        if (near(Math.abs(x), 0.5) && near(Math.abs(y), 0.5) && near(Math.abs(z), 0.5)) return "R";
+        // Keep ±0.5 distinct for X/X' and Y/Y' using raw signed checks where applicable
+        const rawNear = (a, b) => Math.abs(a - b) < tol;
+        if (rawNear(x, 0.5) && pdist(y, 0) < tol && pdist(z, 0) < tol) add({ label: "X", err: Math.hypot(x - 0.5, pdist(y, 0), pdist(z, 0)) });
+        if (rawNear(x, -0.5) && pdist(y, 0) < tol && pdist(z, 0) < tol) add({ label: "X'", err: Math.hypot(x + 0.5, pdist(y, 0), pdist(z, 0)) });
+        if (pdist(x, 0) < tol && rawNear(y, 0.5) && pdist(z, 0) < tol) add({ label: "Y", err: Math.hypot(pdist(x, 0), y - 0.5, pdist(z, 0)) });
+        if (pdist(x, 0) < tol && rawNear(y, -0.5) && pdist(z, 0) < tol) add({ label: "Y'", err: Math.hypot(pdist(x, 0), y + 0.5, pdist(z, 0)) });
+        add(tryMatch(preset.bzType === "rectangular" ? "S" : "M", 0.5, 0.5, 0));
+        add(tryMatch("R", 0.5, 0.5, 0.5));
+        add(tryMatch("Z", 0, 0, 0.5));
       }
-      return "";
+
+      if (!candidates.length) return null;
+      candidates.sort((a, b) => a.err - b.err);
+      return candidates[0];
     };
 
     const ticks = [];
-    const seenIdx = new Set();
-    const pushTick = (idx, lbl) => {
-      if (seenIdx.has(idx)) return;
-      // Avoid duplicate adjacent ticks within 2%
-      if (ticks.length && Math.abs(kNorm[idx] - ticks[ticks.length - 1].pos) < 0.015) return;
-      seenIdx.add(idx);
-      ticks.push({ label: lbl, pos: kNorm[idx], kIdx: idx, kFrac: kFrac[idx] });
+    const mergeOrPush = (cand) => {
+      if (!ticks.length) {
+        ticks.push(cand);
+        return;
+      }
+      const prev = ticks[ticks.length - 1];
+      const dkPos = Math.abs(cand.pos - prev.pos);
+      const dkIdx = Math.abs(cand.kIdx - prev.kIdx);
+
+      // 1) Same high-symmetry label clustered closely (e.g. dense mesh around Γ or duplicated segment endpoint Γ|Γ):
+      //    NEVER emit duplicate adjacent Γ Γ — always keep the single exact minimum-error point!
+      if (cand.isNamed && prev.isNamed && cand.label === prev.label && (dkPos < 0.06 || dkIdx <= 5)) {
+        if (cand.err < prev.err - 1e-6 || (Math.abs(cand.err - prev.err) <= 1e-6 && cand.isCorner && !prev.isCorner)) {
+          ticks[ticks.length - 1] = cand;
+        }
+        return;
+      }
+
+      // 2) Two ticks nearly on top of each other (< 1.5% of path): prefer exact named high-symmetry point over unnamed k-turn
+      if (dkPos < 0.015) {
+        if (cand.isNamed && !prev.isNamed) {
+          ticks[ticks.length - 1] = cand;
+        } else if (cand.isNamed === prev.isNamed && cand.err < prev.err - 1e-6) {
+          ticks[ticks.length - 1] = cand;
+        }
+        return;
+      }
+
+      ticks.push(cand);
     };
 
-    // Always check endpoints & direction-turn corners + exact high-symmetry hits
     for (let i = 0; i < nk; i++) {
-      const lbl = labelPoint(kFrac[i]);
       const isEnd = i === 0 || i === nk - 1;
       let isCorner = false;
       if (i > 0 && i < nk - 1) {
@@ -385,13 +441,35 @@
           if (cosA < 0.985) isCorner = true;
         }
       }
-      if (lbl && (isEnd || isCorner || ticks.every(t => Math.abs(t.pos - kNorm[i]) > 0.05))) {
-        pushTick(i, lbl);
+
+      // Tight tolerance (0.0045) for interior straight-line points; slightly relaxed (0.012) ONLY at true path corners/endpoints
+      const hit = matchPoint(kFrac[i], (isEnd || isCorner) ? 0.012 : 0.0045);
+      if (hit) {
+        mergeOrPush({
+          label: hit.label,
+          pos: kNorm[i],
+          kIdx: i,
+          kFrac: kFrac[i],
+          err: hit.err,
+          isNamed: true,
+          isCorner: isCorner || isEnd
+        });
       } else if (isEnd || isCorner) {
-        pushTick(i, `k${i + 1}`);
+        mergeOrPush({
+          label: `k${i + 1}`,
+          pos: kNorm[i],
+          kIdx: i,
+          kFrac: kFrac[i],
+          err: 99,
+          isNamed: false,
+          isCorner: true
+        });
       }
     }
-    return ticks.length >= 2 ? ticks : null;
+
+    return ticks.length >= 2
+      ? ticks.map(({ label, pos, kIdx, kFrac: kf }) => ({ label, pos, kIdx, kFrac: kf }))
+      : null;
   }
 
   // --------------------------------------------------------------------------
