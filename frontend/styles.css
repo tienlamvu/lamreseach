@@ -19669,10 +19669,26 @@ tr.pd-drop-below td {
   color: #047857;
   border: 1px solid #6ee7b7;
 }
+.tr-pair-badge-w90 {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #c4b5fd;
+}
 .tr-pair-badge-warn {
   background: #fffbeb;
   color: #b45309;
   border: 1px solid #fcd34d;
+}
+.tr-w90-param-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr 0.95fr;
+  gap: 5px;
+  margin-top: 2px;
+}
+.tr-w90-param-grid .castep-input,
+.tr-w90-param-grid .castep-input-sm {
+  font-size: 10.5px;
+  padding: 3px 5px;
 }
 .tr-pair-attach-btn {
   display: inline-flex;
