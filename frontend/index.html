@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=218_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=218_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=219_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=219_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5473,37 +5473,45 @@
               <!-- Card 1: Multi-Case SOC / Collinear Loader (Appends cases just like Tabs 1 & 3!) -->
               <div id="tr-dropzone" class="pd-side-card pd-dropzone tr-dropzone">
                 <div class="pd-side-hd">
-                  <span>🌀 SOC / Band Files</span>
+                  <span>🌀 SOC + Collinear Files</span>
                   <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearTopoRashbaData()"
                     title="Clear all loaded Rashba / Berry cases">🗑️ Clear</button>
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add one or more CASTEP *_BandStr.bands, *.castep, *.param, *.cell (and optional spin/Berry tables) — appends to existing cases">
-                    📂 Add Files
+                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell) — auto-pairs with matching Collinear cases">
+                    🌀 + SOC (Non-Col)
                     <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.dat,.csv,.tsv" multiple
-                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true)" />
+                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'soc')" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Add a parent folder containing multiple field/strain/time subfolders (auto-discovers &amp; appends all cases)">
-                    📁 Add Folder
+                    style="border-color:#2563eb; color:#1d4ed8; background:#eff6ff;"
+                    title="Add Collinear Spin-Polarized CASTEP files (ns=2 *_BandStr.bands &amp; *.castep with Mulliken spins / magnetic moment) — auto-pairs with matching SOC cases to verify TRS breaking &amp; K/K′ spin flip">
+                    🧲 + Collinear (↑↓)
+                    <input type="file" id="tr-col-files-input" accept=".bands,.castep,.param,.cell" multiple
+                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'col')" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Add a parent folder containing both SOC and Collinear files/subfolders (auto-classifies &amp; auto-pairs every field/time case)">
+                    📁 Folder (Auto-Pair)
                     <input type="file" id="tr-folder-input" webkitdirectory directory multiple style="display:none;"
-                      onchange="handleTopoRashbaFileUpload(event, true)" />
+                      onchange="handleTopoRashbaFileUpload(event, true, 'auto')" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="loadTopoRashbaDemo()"
-                    title="Load 17-case Field-Dependent Janus TMD Sweep (−1.6 to +1.6 V/Å) showing evolving Rashba, Spin Texture &amp; Berry Curvature">✨ Load Demo</button>
-                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="border-color:#0f766e; color:#0f766e;"
-                    onclick="importActiveCastepJobToTopoRashba()"
-                    title="Append the currently open CASTEP job from the Data Analysis tab">🔗 Import Job</button>
+                    title="Load 17-case Paired Dual (SOC + Collinear) Ferrovalley Field Sweep (−1.6 to +1.6 V/Å) with magnetic moment reversal &amp; K/K′ spin flip">✨ Dual Demo</button>
                 </div>
-                <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:6px;">
-                  <span class="pd-fmt-pill">*_BandStr.bands</span>
-                  <span class="pd-fmt-pill">.castep</span>
-                  <span class="pd-fmt-pill">.param</span>
-                  <span class="pd-fmt-pill">.cell</span>
-                  <span class="pd-fmt-pill">Spin/Berry .dat</span>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                  style="width:100%; justify-content:center; border-color:#0f766e; color:#0f766e; font-size:11px !important; padding:4px 8px !important;"
+                  onclick="importActiveCastepJobToTopoRashba()"
+                  title="Append the currently open CASTEP job from the Data Analysis tab (auto-pairs if matching case exists)">🔗 Import Active Job from Data Analysis</button>
+                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell" multiple
+                  style="display:none;" onchange="handleTopoRashbaCompanionAttach(event)" />
+                <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:4px;">
+                  <span class="pd-fmt-pill">SOC .bands</span>
+                  <span class="pd-fmt-pill">Collinear (↑↓) .bands</span>
+                  <span class="pd-fmt-pill">.castep (Mulliken)</span>
+                  <span class="pd-fmt-pill">Berry .dat</span>
                 </div>
                 <div id="tr-active-workspace" class="pd-ws-box" style="display:none;"></div>
               </div>
@@ -5567,11 +5575,22 @@
                   <select id="tr-berry-method" class="castep-input" style="font-weight:700;"
                     onchange="onTopoRashbaControlChange()"
                     title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k)">
-                    <option value="auto" selected>Auto (Best Available)</option>
-                    <option value="fukui_fhs">Fukui–Hatsugai–Suzuki (Exact Lattice Gauge)</option>
-                    <option value="dirac_tmd_soc">Multi-Band Massive-Dirac + SOC + C₃ Warp</option>
+                    <option value="auto" selected>Auto (Dual 4-Band FHS Gauge)</option>
+                    <option value="fukui_fhs">Fukui–Hatsugai–Suzuki (4-Band Spin Gauge)</option>
+                    <option value="dirac_tmd_soc">Multi-Band Spin-Valley Dirac + SOC + C₃</option>
                     <option value="rashba_kp">Exact 2×2 k·p Rashba–Zeeman–Warping</option>
                     <option value="direct_berry">Direct Imported Ω_z(k) Table</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="tr-berry-channel">Berry Spin Channel (SOC + Collinear)</label>
+                  <select id="tr-berry-channel" class="castep-input" style="font-weight:700;"
+                    onchange="onTopoRashbaControlChange()"
+                    title="Select which spin-resolved Berry Curvature channel to display (requires paired Collinear + SOC data)">
+                    <option value="total" selected>Total Occupied Ω_z = Ω_↑ + Ω_↓</option>
+                    <option value="up">Spin-Up Channel Ω_z,↑ Only</option>
+                    <option value="down">Spin-Down Channel Ω_z,↓ Only</option>
+                    <option value="spin_berry">Spin Berry Ω_z^S = Ω_↑ − Ω_↓ (SHE)</option>
                   </select>
                 </div>
                 <div class="pd-side-field">
@@ -5612,6 +5631,10 @@
                     <input type="checkbox" id="tr-show-sz-bg" checked onchange="renderTopoRashbaCanvasOnly()" /> ⟨S<sub>z</sub>⟩ 2D Bg
                   </label>
                 </div>
+                <label class="castep-chk-lbl" style="margin-top:2px; font-size:10.8px; color:#0f766e;"
+                  title="Enforce strict physics check: requires BOTH Non-Collinear SOC and Collinear Spin-Polarized CASTEP files (to verify magnetic moment M_z, TRS breaking, and K/K′ spin state) before plotting Berry Curvature">
+                  <input type="checkbox" id="tr-require-dual" checked onchange="onTopoRashbaControlChange()" /> Require Dual (SOC + Collinear) for Berry
+                </label>
               </div>
 
               <!-- Card 4: Plot Format, Colormap & DPI (Collapsible) -->
@@ -5914,22 +5937,23 @@
                         <th style="width:26px;"></th>
                         <th style="text-transform:none;">File / Case</th>
                         <th id="tr-th-param" style="text-transform:none;">Electric field (V/Å)</th>
+                        <th style="text-transform:none;">Pairing</th>
+                        <th style="text-transform:none;">M<sub>z</sub> (μ<sub>B</sub>)</th>
+                        <th style="text-transform:none;">Spin K / K′</th>
                         <th style="text-transform:none;">α<sub>R</sub> (eV·Å)</th>
-                        <th style="text-transform:none;">E<sub>R</sub> (meV)</th>
-                        <th style="text-transform:none;">Δ<sub>Z</sub> (meV)</th>
+                        <th style="text-transform:none;">Δ<sub>ex</sub> / 2λ</th>
                         <th style="text-transform:none;">Ω<sub>z</sub>(K) (Å²)</th>
                         <th style="text-transform:none;">Ω<sub>z</sub>(K′) (Å²)</th>
                         <th style="text-transform:none;">ΔE<sub>v</sub>(K−K′)</th>
                         <th style="text-transform:none;">E<sub>g</sub> (eV)</th>
-                        <th style="text-transform:none;">w<sub>S</sub> / γ<sub>B</sub></th>
                         <th style="text-transform:none;">Method</th>
                         <th style="width:34px;"></th>
                       </tr>
                     </thead>
                     <tbody id="tr-cases-tbody">
                       <tr>
-                        <td colspan="13" style="text-align:center; padding:16px; color:#64748b;">
-                          No cases loaded yet. Add CASTEP <code>*_BandStr.bands</code> files one-by-one or as a folder, or click <strong>✨ Load Demo</strong>.
+                        <td colspan="14" style="text-align:center; padding:16px; color:#64748b;">
+                          No cases loaded yet. Add paired <strong>Non-Collinear SOC</strong> + <strong>Collinear (↑↓)</strong> CASTEP files, a folder, or click <strong>✨ Dual Demo</strong>.
                         </td>
                       </tr>
                     </tbody>
@@ -10318,8 +10342,8 @@
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=218_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=218_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=219_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=219_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
