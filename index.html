@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=214_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=214_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=218_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=218_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5890,17 +5890,18 @@
 
               <!-- Multi-Case Field / Parameter Sweep Quantitative Table (Drag-to-Reorder + Sort, 100% Parity with Tabs 1 & 3!) -->
               <div class="card" style="padding:14px 16px; margin-bottom:14px;">
-                <div class="pd-table-toolbar">
-                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span style="font-size:13.5px; font-weight:800; color:#0f172a;">📋 Multi-Case Rashba, Spin Texture &amp; Berry Curvature Table</span>
-                    <span id="tr-cases-badge" class="pd-fmt-pill">0 cases</span>
+                <div
+                  style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+                    <span style="font-size:13.5px; font-weight:800; color:#0f172a;">📋 Multi-Case Rashba, Spin &amp; Berry Table</span>
+                    <span id="tr-cases-badge" class="badge badge-blue">0 cases</span>
                   </div>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <div class="pd-table-sort-bar">
                     <button type="button" id="tr-sort-param-btn" class="pd-sort-btn active"
-                      onclick="sortTopoRashbaCases('param')" title="Sort cases by X / Parameter value">⇅ X / Case ↑</button>
+                      onclick="sortTopoRashbaCases('param')" title="Auto-sort rows by X / Parameter value (ascending / descending)">⇅ Sort by X ↑</button>
                     <button type="button" id="tr-sort-name-btn" class="pd-sort-btn"
-                      onclick="sortTopoRashbaCases('name')" title="Sort cases alphabetically by file/case name">🔤 Sort by Name</button>
-                    <span id="tr-sort-status-pill" class="pd-fmt-pill">Sorted: X ↑</span>
+                      onclick="sortTopoRashbaCases('name')" title="Auto-sort rows naturally by filename (A→Z / Z→A)">🔤 Sort by Name</button>
+                    <span id="tr-sort-status-pill" class="pd-sort-pill">Sorted: X ↑</span>
                   </div>
                 </div>
                 <div style="font-size:11.5px; color:#64748b; margin-bottom:7px;">
@@ -10317,15 +10318,15 @@
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=217_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=217_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=218_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=218_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=206_v116_vesta_viewer'"></script>
-  <script src="app.js?v=212_v116_vesta_viewer" onerror="this.src='/static/app.js?v=212_v116_vesta_viewer'"></script>
+  <script src="app.js?v=218_v116_vesta_viewer" onerror="this.src='/static/app.js?v=218_v116_vesta_viewer'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

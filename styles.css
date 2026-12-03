@@ -19412,3 +19412,243 @@ tr.pd-drop-below td {
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* ============================================================================
+   v218 INDEPENDENT LEFT-SIDEBAR & RIGHT-MAIN SPLIT-PANE SCROLLING (Desktop)
+   Hovering and scrolling the left menu scrolls ONLY the left menu; hovering
+   and scrolling the main stage scrolls ONLY the main stage (overscroll isolated).
+   ============================================================================ */
+:root {
+  --app-header-h: 112px;
+}
+
+.pd-table-sort-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+@media (min-width: 1025px) {
+  body.split-scroll-mode .content-container {
+    padding-top: 12px !important;
+    padding-bottom: 10px !important;
+  }
+
+  /* 1) Field / Param Post-Processing (Tabs 1, 2, 3) */
+  .pd-workspace-grid {
+    height: var(--pd-split-h, calc(100vh - var(--app-header-h, 112px) - 70px));
+    min-height: 520px;
+    align-items: stretch;
+    overflow: hidden;
+  }
+  .pd-left-sidebar {
+    position: static !important;
+    top: auto !important;
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: 5px;
+    padding-bottom: 18px;
+    scrollbar-gutter: stable;
+  }
+  .pd-main-stage {
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: 6px;
+    padding-bottom: 24px;
+    scrollbar-gutter: stable;
+  }
+
+  /* 2) CASTEP Data Analysis Workbench */
+  .castep-studio-workbench {
+    align-items: stretch;
+    height: var(--castep-split-h, calc(100vh - var(--app-header-h, 112px) - 24px));
+    min-height: 560px;
+    overflow: hidden;
+  }
+  .castep-jobs-sidebar {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .castep-jobs-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .castep-main-stage {
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+  }
+  .castep-main-stage > .castep-stage-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+  }
+
+  /* 3) Smart Reference Manager (Mendeley-style 3-Pane) */
+  .rm-shell {
+    height: var(--rm-split-h, calc(100vh - var(--app-header-h, 112px) - 34px));
+    max-height: var(--rm-split-h, calc(100vh - var(--app-header-h, 112px) - 34px));
+    min-height: 540px;
+    overflow: hidden;
+  }
+  .rm-sidebar,
+  .rm-inspector {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .rm-main {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .rm-table-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* 4) Crystal Structures Explorer (Drawer + Table/Cards Main) */
+  .mp-explorer-shell {
+    height: var(--mp-split-h, calc(100vh - var(--app-header-h, 112px) - 96px));
+    min-height: 500px;
+    overflow: hidden;
+  }
+  .mp-drawer {
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+  .mp-grid-main {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+    justify-content: flex-start;
+  }
+  .mp-table-wrap {
+    flex: 1 0 auto;
+    overflow-x: auto;
+  }
+
+  /* 5) Article / Lecture / Turnitin Sticky Sidebars (isolated scroll) */
+  .dft-sections-aside {
+    top: calc(var(--app-header-h, 112px) + 12px);
+  }
+  .dft-sections-nav {
+    max-height: calc(100vh - var(--app-header-h, 112px) - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .nature-sticky-sidebar {
+    top: calc(var(--app-header-h, 112px) + 12px);
+    max-height: calc(100vh - var(--app-header-h, 112px) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .turnitin-sidebar {
+    top: calc(var(--app-header-h, 112px) + 12px);
+    max-height: calc(100vh - var(--app-header-h, 112px) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Sleek subtle thin scrollbars across all independent workspace panes */
+  .pd-left-sidebar,
+  .pd-main-stage,
+  .castep-jobs-list,
+  .castep-main-stage,
+  .rm-sidebar,
+  .rm-table-wrap,
+  .rm-inspector,
+  .mp-drawer,
+  .mp-grid-main,
+  .dft-sections-nav,
+  .nature-sticky-sidebar,
+  .turnitin-sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(168, 139, 110, 0.45) transparent;
+  }
+  .pd-left-sidebar::-webkit-scrollbar,
+  .pd-main-stage::-webkit-scrollbar,
+  .castep-jobs-list::-webkit-scrollbar,
+  .castep-main-stage::-webkit-scrollbar,
+  .rm-sidebar::-webkit-scrollbar,
+  .rm-table-wrap::-webkit-scrollbar,
+  .rm-inspector::-webkit-scrollbar,
+  .mp-drawer::-webkit-scrollbar,
+  .mp-grid-main::-webkit-scrollbar,
+  .dft-sections-nav::-webkit-scrollbar,
+  .nature-sticky-sidebar::-webkit-scrollbar,
+  .turnitin-sidebar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .pd-left-sidebar::-webkit-scrollbar-track,
+  .pd-main-stage::-webkit-scrollbar-track,
+  .castep-jobs-list::-webkit-scrollbar-track,
+  .castep-main-stage::-webkit-scrollbar-track,
+  .rm-sidebar::-webkit-scrollbar-track,
+  .rm-table-wrap::-webkit-scrollbar-track,
+  .rm-inspector::-webkit-scrollbar-track,
+  .mp-drawer::-webkit-scrollbar-track,
+  .mp-grid-main::-webkit-scrollbar-track,
+  .dft-sections-nav::-webkit-scrollbar-track,
+  .nature-sticky-sidebar::-webkit-scrollbar-track,
+  .turnitin-sidebar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .pd-left-sidebar::-webkit-scrollbar-thumb,
+  .pd-main-stage::-webkit-scrollbar-thumb,
+  .castep-jobs-list::-webkit-scrollbar-thumb,
+  .castep-main-stage::-webkit-scrollbar-thumb,
+  .rm-sidebar::-webkit-scrollbar-thumb,
+  .rm-table-wrap::-webkit-scrollbar-thumb,
+  .rm-inspector::-webkit-scrollbar-thumb,
+  .mp-drawer::-webkit-scrollbar-thumb,
+  .mp-grid-main::-webkit-scrollbar-thumb,
+  .dft-sections-nav::-webkit-scrollbar-thumb,
+  .nature-sticky-sidebar::-webkit-scrollbar-thumb,
+  .turnitin-sidebar::-webkit-scrollbar-thumb {
+    background: rgba(168, 139, 110, 0.42);
+    border-radius: 999px;
+  }
+  .pd-left-sidebar::-webkit-scrollbar-thumb:hover,
+  .pd-main-stage::-webkit-scrollbar-thumb:hover,
+  .castep-jobs-list::-webkit-scrollbar-thumb:hover,
+  .castep-main-stage::-webkit-scrollbar-thumb:hover,
+  .rm-sidebar::-webkit-scrollbar-thumb:hover,
+  .rm-table-wrap::-webkit-scrollbar-thumb:hover,
+  .rm-inspector::-webkit-scrollbar-thumb:hover,
+  .mp-drawer::-webkit-scrollbar-thumb:hover,
+  .mp-grid-main::-webkit-scrollbar-thumb:hover,
+  .dft-sections-nav::-webkit-scrollbar-thumb:hover,
+  .nature-sticky-sidebar::-webkit-scrollbar-thumb:hover,
+  .turnitin-sidebar::-webkit-scrollbar-thumb:hover {
+    background: rgba(180, 83, 9, 0.65);
+  }
+}

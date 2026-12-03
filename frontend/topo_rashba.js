@@ -72,6 +72,9 @@ function switchPostDataSubTab(subKey, opts = {}) {
     renderPostDataTab();
   }
   syncPostPlotFormatUI();
+  if (typeof syncIndependentSplitHeights === "function") {
+    requestAnimationFrame(syncIndependentSplitHeights);
+  }
 }
 window.switchPostDataSubTab = switchPostDataSubTab;
 
@@ -2694,7 +2697,7 @@ function _trRenderCasesTable() {
   const arrow = TOPO_RASHBA_STATE.sortAsc ? "↑" : "↓";
   if (btnParam) {
     btnParam.classList.toggle("active", TOPO_RASHBA_STATE.sortMode === "param");
-    btnParam.textContent = `⇅ X / Case ${TOPO_RASHBA_STATE.sortMode === "param" ? arrow : "↑"}`;
+    btnParam.textContent = `⇅ Sort by X${TOPO_RASHBA_STATE.sortMode === "param" ? " " + arrow : ""}`;
   }
   if (btnName) {
     btnName.classList.toggle("active", TOPO_RASHBA_STATE.sortMode === "name");
@@ -2702,7 +2705,7 @@ function _trRenderCasesTable() {
   }
   if (sortPill) {
     sortPill.textContent = TOPO_RASHBA_STATE.sortMode === "manual"
-      ? "Sorted: Manual"
+      ? "⋮⋮ Manual Order"
       : `Sorted: ${TOPO_RASHBA_STATE.sortMode === "name" ? "Name" : "X"} ${arrow}`;
   }
   if (!tbody) return;

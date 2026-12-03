@@ -994,7 +994,82 @@ function switchTab(tabId, btnEl, opts = {}) {
   if (tabId !== "dft-theory" && typeof clearDftLectureUrlParam === "function") {
     clearDftLectureUrlParam();
   }
+  if (typeof syncIndependentSplitHeights === "function") {
+    const isSplitTab = (tabId === "post-data" || tabId === "literature" || tabId === "structures");
+    document.body.classList.toggle("split-scroll-mode", isSplitTab);
+    if (isSplitTab && window.innerWidth >= 1025 && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    requestAnimationFrame(syncIndependentSplitHeights);
+  }
 }
+
+function syncIndependentSplitHeights() {
+  const rootStyle = document.documentElement.style;
+  const header = document.querySelector(".top-app-header");
+  const hdrH = header ? Math.ceil(header.getBoundingClientRect().height) : 112;
+  rootStyle.setProperty("--app-header-h", `${Math.max(56, hdrH)}px`);
+
+  const activePane = document.querySelector(".tab-pane.active");
+  const activeId = activePane ? activePane.id : "";
+  const isSplitTab = (activeId === "tab-post-data" || activeId === "tab-literature" || activeId === "tab-structures");
+  document.body.classList.toggle("split-scroll-mode", isSplitTab);
+
+  if (window.innerWidth < 1025) {
+    rootStyle.removeProperty("--pd-split-h");
+    rootStyle.removeProperty("--rm-split-h");
+    rootStyle.removeProperty("--mp-split-h");
+    rootStyle.removeProperty("--castep-split-h");
+    return;
+  }
+
+  const vh = window.innerHeight || 900;
+  // Measure visible workspace containers relative to viewport top (ignoring any scrolled offset via scrollY)
+  const calcVisibleH = (el, bottomGap, minH) => {
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    const docTop = rect.top + window.scrollY;
+    const avail = Math.floor(vh - Math.max(hdrH + 8, docTop) - bottomGap);
+    return Math.max(minH, avail);
+  };
+
+  if (activeId === "tab-post-data") {
+    const visGrid = Array.from(document.querySelectorAll("#tab-post-data .pd-workspace-grid")).find(g => g.offsetParent !== null);
+    const h = calcVisibleH(visGrid, 12, 480);
+    if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
+  } else if (activeId === "tab-literature") {
+    const h = calcVisibleH(document.querySelector("#tab-literature .rm-shell"), 14, 500);
+    if (h) rootStyle.setProperty("--rm-split-h", `${h}px`);
+  } else if (activeId === "tab-structures") {
+    const h = calcVisibleH(document.querySelector("#tab-structures .mp-explorer-shell"), 14, 480);
+    if (h) rootStyle.setProperty("--mp-split-h", `${h}px`);
+  } else if (activeId === "tab-castep") {
+    const h = Math.max(540, Math.floor(vh - hdrH - 22));
+    rootStyle.setProperty("--castep-split-h", `${h}px`);
+  }
+}
+window.syncIndependentSplitHeights = syncIndependentSplitHeights;
+
+(function _initIndependentSplitScrollObserver() {
+  const schedule = () => requestAnimationFrame(syncIndependentSplitHeights);
+  window.addEventListener("resize", schedule, { passive: true });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      schedule();
+      const hdr = document.querySelector(".top-app-header");
+      if (hdr && typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(schedule).observe(hdr);
+      }
+    });
+  } else {
+    schedule();
+    const hdr = document.querySelector(".top-app-header");
+    if (hdr && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(schedule).observe(hdr);
+    }
+  }
+})();
 
 window.stepMobileTab = stepMobileTab;
 window.toggleMobileHorizontalStrip = toggleMobileHorizontalStrip;
@@ -31058,21 +31133,39 @@ function clientSideWordDiff(textA, textB, nameA = "Document A", nameB = "Documen
 // ============================================================================
 // Smooth Scroll to Top
 // ============================================================================
+function _getActiveSplitMainScroller() {
+  const activeTab = document.querySelector(".tab-pane.active");
+  if (!activeTab) return null;
+  const cands = activeTab.querySelectorAll(".pd-main-stage, .castep-main-stage, .rm-table-wrap, .mp-grid-main");
+  for (const el of cands) {
+    if (el.offsetParent !== null && el.scrollHeight > el.clientHeight + 8) return el;
+  }
+  return null;
+}
+
+function _updateScrollTopBtnVisibility() {
+  const btn = document.getElementById("btn-scroll-top");
+  if (!btn) return;
+  const sc = _getActiveSplitMainScroller();
+  const topY = Math.max(window.scrollY || window.pageYOffset || 0, sc ? sc.scrollTop : 0);
+  btn.classList.toggle("visible", topY > 260);
+}
+
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: "smooth" });
+  const sc = _getActiveSplitMainScroller();
+  if (sc && sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: "smooth" });
 }
 window.scrollToTop = scrollToTop;
 
-// Window scroll listener for scroll-to-top floating button
-window.addEventListener("scroll", () => {
-  const btn = document.getElementById("btn-scroll-top");
-  if (!btn) return;
-  if ((window.scrollY || window.pageYOffset || 0) > 260) {
-    btn.classList.add("visible");
-  } else {
-    btn.classList.remove("visible");
+// Window + independent main-pane scroll listener for scroll-to-top floating button
+window.addEventListener("scroll", _updateScrollTopBtnVisibility, { passive: true });
+document.addEventListener("scroll", (ev) => {
+  const t = ev.target;
+  if (t && t.matches && t.matches(".pd-main-stage, .castep-main-stage, .rm-table-wrap, .mp-grid-main")) {
+    _updateScrollTopBtnVisibility();
   }
-}, { passive: true });
+}, true);
 
 // Handle Email Verification & Password Reset Links (OAuth 2.0 hash tokens handled by captureGoogleOAuthRedirectCallback)
 document.addEventListener("DOMContentLoaded", () => {
