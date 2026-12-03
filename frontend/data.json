@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-03T00:12:06.830Z",
+  "exported_at": "2026-12-03T00:12:12.505Z",
   "profile": {
     "publications": [
       {
@@ -547,7 +547,7 @@
       "id": 1796223606111,
       "mendeley_id": "9acb2d9d-d47a-32ef-a342-90a6c7eb5e8f",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1796256673556,
+      "mendeley_synced_at": 1796256727770,
       "doi": "10.1103/revmodphys.82.1539",
       "title": "Anomalous Hall effect",
       "authors": "Naoto Nagaosa, Jairo Sinova, Shigeki Onoda, A. H. MacDonald, N. P. Ong",
@@ -567,7 +567,7 @@
       "groups": [],
       "status": "To Read",
       "notes": "",
-      "favorite": true,
+      "favorite": false,
       "is_my_pub": false,
       "in_weekly_report": 1,
       "added_at": 1796223605502,
