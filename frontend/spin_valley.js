@@ -204,7 +204,11 @@
     bandEmin: -1.6,
     bandEmax: 2.2,
     showArrows: true,
+    showCbmArrows: false,
+    showVbmInsets: true,
+    showCbmInsets: true,
     showInsets: true,
+    legendOutside: true,
     zoom: 1.0,
     wheelZoom: false,
     animFloatIdx: null,
@@ -2261,9 +2265,16 @@
     setVal("sv-line-style", SV_STATE.lineStyle || "auto");
     setChk("sv-show-fermi", SV_STATE.showFermiLine);
     setChk("sv-show-ef-zone", SV_STATE.showEfZone);
+    setChk("sv-legend-outside", SV_STATE.legendOutside !== false);
     setChk("sv-y-break", SV_STATE.yBreak);
     setChk("sv-show-arrows", SV_STATE.showArrows);
-    setChk("sv-show-insets", SV_STATE.showInsets);
+    setChk("sv-show-cbm-arrows", Boolean(SV_STATE.showCbmArrows));
+    setChk("sv-show-vbm-insets", SV_STATE.showVbmInsets !== false);
+    setChk("sv-show-cbm-insets", SV_STATE.showCbmInsets !== false);
+    setChk("sv-inline-vbm-insets", SV_STATE.showVbmInsets !== false);
+    setChk("sv-inline-cbm-insets", SV_STATE.showCbmInsets !== false);
+    const inlineBar = document.getElementById("sv-band-inset-inline");
+    if (inlineBar) inlineBar.style.display = SV_STATE.activeView === "band" ? "inline-flex" : "none";
     const customIn = document.getElementById("sv-fermi-custom-ev");
     if (customIn) customIn.disabled = SV_STATE.fermiLinePos !== "custom";
 
@@ -2333,13 +2344,21 @@
     SV_STATE.customFermiEv = getNum("sv-fermi-custom-ev", SV_STATE.customFermiEv);
     SV_STATE.showFermiLine = getChk("sv-show-fermi", SV_STATE.showFermiLine);
     SV_STATE.showEfZone = getChk("sv-show-ef-zone", SV_STATE.showEfZone);
+    SV_STATE.legendOutside = getChk("sv-legend-outside", SV_STATE.legendOutside !== false);
     SV_STATE.bandEmin = getNum("sv-band-emin", SV_STATE.bandEmin);
     SV_STATE.bandEmax = getNum("sv-band-emax", SV_STATE.bandEmax);
     SV_STATE.fitMode = getVal("sv-fit-mode", SV_STATE.fitMode || "connect");
     SV_STATE.lineStyle = getVal("sv-line-style", SV_STATE.lineStyle || "auto");
     SV_STATE.yBreak = getChk("sv-y-break", SV_STATE.yBreak);
     SV_STATE.showArrows = getChk("sv-show-arrows", SV_STATE.showArrows);
-    SV_STATE.showInsets = getChk("sv-show-insets", SV_STATE.showInsets);
+    SV_STATE.showCbmArrows = getChk("sv-show-cbm-arrows", Boolean(SV_STATE.showCbmArrows));
+    SV_STATE.showVbmInsets = getChk("sv-show-vbm-insets", SV_STATE.showVbmInsets !== false);
+    SV_STATE.showCbmInsets = getChk("sv-show-cbm-insets", SV_STATE.showCbmInsets !== false);
+    SV_STATE.showInsets = Boolean(SV_STATE.showVbmInsets || SV_STATE.showCbmInsets);
+    const inV = document.getElementById("sv-inline-vbm-insets");
+    const inC = document.getElementById("sv-inline-cbm-insets");
+    if (inV) inV.checked = SV_STATE.showVbmInsets;
+    if (inC) inC.checked = SV_STATE.showCbmInsets;
 
     const customIn = document.getElementById("sv-fermi-custom-ev");
     if (customIn) customIn.disabled = SV_STATE.fermiLinePos !== "custom";
@@ -2384,7 +2403,11 @@
     SV_STATE.lineStyle = "auto";
     SV_STATE.yBreak = true;
     SV_STATE.showArrows = true;
+    SV_STATE.showCbmArrows = false;
+    SV_STATE.showVbmInsets = true;
+    SV_STATE.showCbmInsets = true;
     SV_STATE.showInsets = true;
+    SV_STATE.legendOutside = true;
     SV_STATE.zoom = 1.0;
     const b = document.getElementById("sv-zoom-badge");
     if (b) b.textContent = "100%";
@@ -2394,11 +2417,27 @@
     _notify("↺ Restored default Spin & Valley and Fermi settings.", "info");
   };
 
+  // Synced VBM / CBM Zoom Inset Toggle (instant redraw, synced between sidebar & Band toolbar!)
+  window.onSpinValleyInsetToggle = function (which, checked) {
+    const val = Boolean(checked);
+    if (which === "vbm") SV_STATE.showVbmInsets = val;
+    else if (which === "cbm") SV_STATE.showCbmInsets = val;
+    SV_STATE.showInsets = Boolean(SV_STATE.showVbmInsets || SV_STATE.showCbmInsets);
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+    setChk("sv-show-vbm-insets", SV_STATE.showVbmInsets);
+    setChk("sv-inline-vbm-insets", SV_STATE.showVbmInsets);
+    setChk("sv-show-cbm-insets", SV_STATE.showCbmInsets);
+    setChk("sv-inline-cbm-insets", SV_STATE.showCbmInsets);
+    renderSpinValleyCanvas();
+  };
+
   window.setSpinValleyView = function (viewKey) {
     SV_STATE.activeView = viewKey || "dual_edge";
     document.querySelectorAll("[data-sv-view]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.svView === SV_STATE.activeView);
     });
+    const inlineBar = document.getElementById("sv-band-inset-inline");
+    if (inlineBar) inlineBar.style.display = SV_STATE.activeView === "band" ? "inline-flex" : "none";
     const caseBar = document.getElementById("sv-case-scrub-bar");
     if (caseBar) caseBar.style.display = SV_STATE.cases.length ? "flex" : "none";
     renderSpinValleyCanvas();
@@ -2710,6 +2749,23 @@
     ctx.restore();
   }
 
+  function _measureRichTextW(ctx, segs, baseSize, st) {
+    const ff = (st && st.fontFamily) || "'Times New Roman', Times, Georgia, serif";
+    const wtDef = (st && st.boldAxes === false) ? "" : "bold ";
+    ctx.save();
+    let totalW = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const sz = (seg.sub || seg.sup) ? baseSize * 0.72 : baseSize;
+      const it = seg.it ? "italic " : "";
+      const wt = seg.normal ? "" : (seg.bold ? "bold " : wtDef);
+      ctx.font = `${it}${wt}${sz}px ${ff}`;
+      totalW += ctx.measureText(seg.t).width;
+    }
+    ctx.restore();
+    return totalW;
+  }
+
   function _drawSubLabel(ctx, base, sub, suffix, x, y, sizePx, st, align = "center", italicBase = false, halo = false) {
     const segs = [{ t: base, it: italicBase }];
     if (sub) segs.push({ t: sub, sub: true });
@@ -2767,9 +2823,10 @@
     ctx.restore();
   }
 
-  // Draws subtle Fermi-crossing onset shading on Splitting & Polarization plots
+  // Draws subtle Fermi-crossing onset shading on Splitting & Polarization plots (returns label obstacle rects)
   function _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st) {
-    if (!SV_STATE.showFermiLine || !SV_STATE.showEfZone || res.length < 2) return;
+    const obstacles = [];
+    if (!SV_STATE.showFermiLine || !SV_STATE.showEfZone || res.length < 2) return obstacles;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0, padT, pw, ph);
@@ -2803,33 +2860,202 @@
       _drawRichTextSt(ctx, [
         { t: "E", it: true, bold: true }, { t: "F", sub: true, it: true, bold: true }, { t: " cross", bold: true }
       ], lblX + offset, padT + ph - 12, align, Math.max(9.5, (st.tickSize || 12) - 2), st, "#b91c1c", true);
+      obstacles.push({
+        x: align === "right" ? (lblX - 58) : (lblX + 2),
+        y: padT + ph - 24,
+        w: 56,
+        h: 20
+      });
     }
     ctx.restore();
+    return obstacles;
   }
 
   // High-contrast publication palette for split doublet edges (never assuming spin orientation from raw bands!)
   const SV_UPPER_HEX = "#d90429"; // Vivid Crimson Red -> Upper band
   const SV_LOWER_HEX = "#1d4ed8"; // Vivid Royal Blue  -> Lower band
 
-  // Smart collision-aware inside legend placer (picks least-occluded corner across curves & data points!)
-  function _svPickBestLegendCorner(x0, y0, pw, ph, legW, legH, screenPts) {
-    const pad = 8;
-    const cands = [
-      { x: x0 + pad, y: y0 + pad },
-      { x: x0 + pw - legW - pad, y: y0 + pad },
-      { x: x0 + pad, y: y0 + ph - legH - pad },
-      { x: x0 + pw - legW - pad, y: y0 + ph - legH - pad }
-    ];
-    let best = cands[0], bestHits = Infinity;
-    for (const c of cands) {
-      let hits = 0;
-      for (let i = 0; i < screenPts.length; i++) {
-        const [px, py] = screenPts[i];
-        if (px >= c.x - 6 && px <= c.x + legW + 6 && py >= c.y - 6 && py <= c.y + legH + 6) hits++;
+  // Dense segment + marker sampler for collision-free interior legend placement
+  function _svCollectSeriesScreenSamples(rawXs, seriesList, toX, toY) {
+    const pts = [];
+    const sampleSeg = (x1, y1, x2, y2) => {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.max(1, Math.min(48, Math.ceil(dist / 4)));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]);
       }
-      if (hits < bestHits) { bestHits = hits; best = c; }
+    };
+    seriesList.forEach(s => {
+      const rawScreen = [];
+      for (let i = 0; i < rawXs.length; i++) {
+        if (Number.isFinite(rawXs[i]) && Number.isFinite(s.vals[i])) {
+          const pt = [toX(rawXs[i]), toY(s.vals[i])];
+          rawScreen.push(pt);
+          pts.push(pt);
+        }
+      }
+      if (s._fit && s._fit.pts && s._fit.pts.length >= 2) {
+        const fp = s._fit.pts;
+        const step = Math.max(1, Math.floor(fp.length / 70));
+        for (let i = 0; i < fp.length - 1; i += step) {
+          const nxt = Math.min(fp.length - 1, i + step);
+          sampleSeg(toX(fp[i][0]), toY(fp[i][1]), toX(fp[nxt][0]), toY(fp[nxt][1]));
+        }
+      } else if ((SV_STATE.fitMode || "connect") !== "scatter" && rawScreen.length >= 2) {
+        for (let i = 0; i < rawScreen.length - 1; i++) {
+          sampleSeg(rawScreen[i][0], rawScreen[i][1], rawScreen[i + 1][0], rawScreen[i + 1][1]);
+        }
+      }
+    });
+    return pts;
+  }
+
+  // 25-point dense collision-aware interior legend placer (checks all 4 corners, edges & open middle bands!)
+  function _svPickBestLegendPosition(x0, y0, pw, ph, legW, legH, screenPts, obstacles = []) {
+    const pad = 8;
+    const availW = Math.max(0, pw - legW - pad * 2);
+    const availH = Math.max(0, ph - legH - pad * 2);
+    const fracs = [0, 0.25, 0.5, 0.75, 1.0];
+    const margin = 8; // clearance halo around curves & markers
+
+    let best = { x: x0 + pad, y: y0 + pad, hits: Infinity, clearance: -1 };
+    let bestScore = Infinity;
+
+    for (let xi = 0; xi < fracs.length; xi++) {
+      for (let yi = 0; yi < fracs.length; yi++) {
+        const cx = x0 + pad + availW * fracs[xi];
+        const cy = y0 + pad + availH * fracs[yi];
+        let hits = 0;
+        let minDist = 999;
+
+        for (let i = 0; i < screenPts.length; i++) {
+          const px = screenPts[i][0], py = screenPts[i][1];
+          const dx = Math.max(cx - px, 0, px - (cx + legW));
+          const dy = Math.max(cy - py, 0, py - (cy + legH));
+          const d = Math.hypot(dx, dy);
+          if (d < minDist) minDist = d;
+          if (d < margin) {
+            hits += (d === 0 ? 4 : 1.5);
+          }
+        }
+        // Avoid overlapping E_F cross label & other annotations
+        for (let o = 0; o < obstacles.length; o++) {
+          const ob = obstacles[o];
+          const ovX = Math.min(cx + legW + 4, ob.x + ob.w) - Math.max(cx - 4, ob.x);
+          const ovY = Math.min(cy + legH + 4, ob.y + ob.h) - Math.max(cy - 4, ob.y);
+          if (ovX > 0 && ovY > 0) hits += 20;
+        }
+
+        // Subtle aesthetic tie-breaker ONLY when equally collision-free (prefers clean corners & edges)
+        const isCorner = (xi === 0 || xi === 4) && (yi === 0 || yi === 4);
+        const isEdge = (xi === 0 || xi === 4 || yi === 0 || yi === 4);
+        const posBias = isCorner ? 0.0 : (isEdge ? 0.35 : 0.7);
+        // Reward greater clearance from curves when hits === 0
+        const score = hits * 100 - Math.min(40, minDist) * 0.25 + posBias;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: cx, y: cy, hits, clearance: minDist };
+        }
+      }
     }
     return best;
+  }
+
+  // Backward-compatible alias
+  function _svPickBestLegendCorner(x0, y0, pw, ph, legW, legH, screenPts, obstacles = []) {
+    return _svPickBestLegendPosition(x0, y0, pw, ph, legW, legH, screenPts, obstacles);
+  }
+
+  // Crisp Outside-Top Horizontal Legend Bar (placed cleanly between Panel Title and Top Axis Frame -> ZERO overlap!)
+  function _svDrawOutsideLegendBar(ctx, x0, topY, maxW, seriesList, st, ink) {
+    if (!seriesList || !seriesList.length) return;
+    const ff = st.fontFamily;
+    const showLine = (SV_STATE.fitMode || "connect") !== "scatter";
+    const lineStyle = SV_STATE.lineStyle || "auto";
+
+    // Auto-scale legend font gracefully down only if needed so ALL items stay cleanly on 1 horizontal row within maxW
+    let legSz = Math.min(11.5, Math.max(9.8, (st.legendSize || 11) - 0.3));
+    const swatchW = showLine ? 18 : 10;
+    let itemGap = 11;
+    let padX = 9;
+    let itemMetrics = [];
+    let totalW = 0;
+
+    const measureAll = (sz, gap, px) => {
+      const m = seriesList.map(s => {
+        let lblW = 0;
+        if (Array.isArray(s.richLabel)) {
+          lblW = _measureRichTextW(ctx, s.richLabel, sz, st);
+        } else {
+          ctx.save();
+          ctx.font = `bold ${sz}px ${ff}`;
+          lblW = ctx.measureText(s.label || "").width;
+          ctx.restore();
+        }
+        return { s, lblW, w: swatchW + 4 + lblW };
+      });
+      const tw = px * 2 + m.reduce((a, b) => a + b.w, 0) + Math.max(0, m.length - 1) * gap;
+      return { m, tw };
+    };
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const resM = measureAll(legSz, itemGap, padX);
+      itemMetrics = resM.m;
+      totalW = resM.tw;
+      if (totalW <= maxW) break;
+      legSz = Math.max(8.6, legSz - 0.6);
+      itemGap = Math.max(6, itemGap - 1.2);
+      padX = Math.max(6, padX - 0.8);
+    }
+
+    const boxH = 23;
+    const boxW = Math.min(maxW, Math.ceil(totalW));
+    const bx = x0;
+    const by = topY;
+    const cy = by + boxH * 0.5;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.97)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    // Clip safely inside box so even extreme custom labels never bleed outside panel width
+    ctx.beginPath();
+    ctx.rect(bx + 1, by + 1, Math.max(10, boxW - 2), boxH - 2);
+    ctx.clip();
+
+    let curX = bx + padX;
+    itemMetrics.forEach(({ s, lblW }) => {
+      const cxSw = curX + swatchW * 0.5;
+      if (showLine) {
+        ctx.save();
+        ctx.strokeStyle = s.hex;
+        ctx.lineWidth = 1.9;
+        const isDashed = lineStyle === "dashed" || (lineStyle === "auto" && Boolean(s.dashed));
+        if (isDashed) ctx.setLineDash([4, 2.5]);
+        ctx.beginPath();
+        ctx.moveTo(curX, cy);
+        ctx.lineTo(curX + swatchW, cy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      _drawGlossySphere(ctx, cxSw, cy, 3.4, s.sphere);
+      const tx = curX + swatchW + 4;
+      if (Array.isArray(s.richLabel)) {
+        _drawRichTextSt(ctx, s.richLabel, tx, cy, "left", legSz, st, ink);
+      } else {
+        ctx.fillStyle = ink;
+        ctx.font = `bold ${legSz}px ${ff}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(s.label || "", tx, cy);
+      }
+      curX = tx + lblW + itemGap;
+    });
+    ctx.restore();
   }
 
   // Build interpolated Case + Result at any fractional index floatIdx (for silky-smooth Play / GIF / Video!)
@@ -2912,7 +3138,12 @@
   }
 
   // --------------------------------------------------------------------------
-  // VIEW 1: Band Structure + VBM/CBM Splitting Arrows + K/K' Zoom Insets
+  // VIEW 1: Band Structure + VBM/CBM Splitting Arrows + Toggleable VBM & CBM Zoom Insets
+  // Supports 4 balanced publication layouts:
+  //   (1) VBM + CBM ON -> Main Band Plot + 2×2 Right Grid (Top: CBM @ K/K', Bottom: VBM @ K/K')
+  //   (2) VBM Only ON  -> Main Band Plot + 1×2 Right Column (VBM @ K / K')
+  //   (3) CBM Only ON  -> Main Band Plot + 1×2 Right Column (CBM @ K / K')
+  //   (4) Both OFF     -> Clean Full-Width Band Structure
   // --------------------------------------------------------------------------
   function _renderBandView(ctx, W, H, st, subRects, animFrame = null) {
     const c = animFrame ? animFrame.c : SV_STATE.cases[SV_STATE.activeCaseIdx];
@@ -2922,11 +3153,35 @@
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
     const svPal = _getSvPalette();
-    const showInsets = SV_STATE.showInsets;
-    const padL = 74, padT = 46, padB = 56;
-    const insetW = showInsets ? 245 : 0;
-    const padR = showInsets ? (insetW + 32) : 26;
-    const pw = Math.max(240, W - padL - padR);
+    const showV = SV_STATE.showVbmInsets !== false;
+    const showC = SV_STATE.showCbmInsets !== false;
+    const showAnyInset = showV || showC;
+    const showBothInsets = showV && showC;
+
+    const padL = 70, padB = 54;
+    const insetGapX = 10, insetGapY = showBothInsets ? 12 : 14;
+    const insetCellW = showBothInsets ? 186 : 245;
+    const insetTotalW = showBothInsets ? (insetCellW * 2 + insetGapX) : (showAnyInset ? insetCellW : 0);
+    const padR = showAnyInset ? (insetTotalW + 28) : 26;
+    const pw = Math.max(260, W - padL - padR);
+
+    // Measure Title + Outside Upper/Lower Legend upfront so they NEVER collide even with long E_F labels!
+    const titleSegs = [{ t: `Band Structure — ${c.label}` }];
+    if (c.hasExplicitEf) {
+      titleSegs.push({ t: "  ·  " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: ` = ${_fmtMinus(c.efNativeEv.toFixed(3))} eV` });
+    }
+    const titleSz = st.titleSize || 14;
+    const titleW = _measureRichTextW(ctx, titleSegs, titleSz, st);
+    const legSz = Math.max(10.2, Math.min(11.5, st.legendSize || 11));
+    ctx.save();
+    ctx.font = `bold ${legSz}px ${ff}`;
+    const wUp = ctx.measureText("Upper band").width;
+    const wLo = ctx.measureText("Lower band").width;
+    ctx.restore();
+    const legTotalW = 22 + wUp + 16 + 22 + wLo;
+    const stackTitleAndLeg = (titleW + 16 + legTotalW) > pw;
+
+    const padT = stackTitleAndLeg ? 66 : 46;
     const ph = Math.max(200, H - padT - padB);
 
     const eMin = SV_STATE.bandEmin;
@@ -2936,40 +3191,32 @@
 
     SV_STATE.plotBoxes = [{ type: "band", x: padL, y: padT, w: pw, h: ph, eMin, eMax }];
 
-    // Title left-aligned cleanly above frame + Upper/Lower band legend right-aligned above frame (ZERO overlap!)
-    const titleSegs = [{ t: `Band Structure — ${c.label}` }];
-    if (c.hasExplicitEf) {
-      titleSegs.push({ t: "  ·  " }, { t: "E", it: true }, { t: "F", sub: true, it: true }, { t: ` = ${_fmtMinus(c.efNativeEv.toFixed(3))} eV` });
-    }
-    _drawRichTextSt(ctx, titleSegs, padL, padT - 18, "left", st.titleSize || 14, st, ink);
+    // Draw Title cleanly above plot frame
+    _drawRichTextSt(ctx, titleSegs, padL, stackTitleAndLeg ? 20 : (padT - 18), "left", titleSz, st, ink);
 
-    // Clean outside-top horizontal legend (Upper band / Lower band) right-aligned above main band plot
+    // Clean outside-top horizontal legend (Upper band / Lower band) — ZERO overlap with title or curves!
     {
-      const legSz = Math.max(10.5, (st.legendSize || 11));
-      const ly = padT - 18;
+      const ly = stackTitleAndLeg ? 45 : (padT - 18);
       ctx.save();
       ctx.font = `bold ${legSz}px ${ff}`;
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
-      const wLo = ctx.measureText("Lower band").width;
-      const wUp = ctx.measureText("Upper band").width;
-      const xLoLbl = padL + pw - wLo;
-      const xLoLine = xLoLbl - 22;
-      const xUpLbl = xLoLine - 16 - wUp;
-      const xUpLine = xUpLbl - 22;
-      if (xUpLine > padL + 220) {
-        ctx.lineWidth = Math.max(2.0, st.lineWidth || 1.8);
-        ctx.strokeStyle = svPal.upper;
-        ctx.beginPath(); ctx.moveTo(xUpLine, ly); ctx.lineTo(xUpLine + 16, ly); ctx.stroke();
-        _drawGlossySphere(ctx, xUpLine + 8, ly, 3.5, svPal.upper);
-        ctx.fillStyle = ink;
-        ctx.fillText("Upper band", xUpLbl, ly);
+      const xUpLine = stackTitleAndLeg ? (padL + 2) : (padL + pw - legTotalW);
+      const xUpLbl = xUpLine + 22;
+      const xLoLine = xUpLbl + wUp + 16;
+      const xLoLbl = xLoLine + 22;
 
-        ctx.strokeStyle = svPal.lower;
-        ctx.beginPath(); ctx.moveTo(xLoLine, ly); ctx.lineTo(xLoLine + 16, ly); ctx.stroke();
-        _drawGlossySphere(ctx, xLoLine + 8, ly, 3.5, svPal.lower);
-        ctx.fillText("Lower band", xLoLbl, ly);
-      }
+      ctx.lineWidth = Math.max(2.0, st.lineWidth || 1.8);
+      ctx.strokeStyle = svPal.upper;
+      ctx.beginPath(); ctx.moveTo(xUpLine, ly); ctx.lineTo(xUpLine + 16, ly); ctx.stroke();
+      _drawGlossySphere(ctx, xUpLine + 8, ly, 3.5, svPal.upper);
+      ctx.fillStyle = ink;
+      ctx.fillText("Upper band", xUpLbl, ly);
+
+      ctx.strokeStyle = svPal.lower;
+      ctx.beginPath(); ctx.moveTo(xLoLine, ly); ctx.lineTo(xLoLine + 16, ly); ctx.stroke();
+      _drawGlossySphere(ctx, xLoLine + 8, ly, 3.5, svPal.lower);
+      ctx.fillText("Lower band", xLoLbl, ly);
       ctx.restore();
     }
 
@@ -3010,7 +3257,7 @@
       _drawCommonFermiLine(ctx, padL, padL + pw, toY(efY), st, { color: "#dc2626", tagAlign: "right" });
     }
 
-    // Draw bands cleanly: highlight Upper/Lower VBM & CBM bands in Vivid Crimson & Royal Blue!
+    // Draw bands cleanly: highlight Upper/Lower VBM & CBM bands in active palette colors
     const lw = st.lineWidth || 1.8;
     const drawSingleBand = (b, strokeColor, lineW, alpha = 1.0) => {
       if (!b) return;
@@ -3033,7 +3280,6 @@
 
     const bi = r.bandIndicesUsed || {};
     if (c.ns >= 2 && c.bandsDn) {
-      // Draw background bands muted, and active doublet channels bold in Upper / Lower active palette colors
       c.bandsUp.forEach((b, idx) => {
         const isEdge = (idx === bi.vuIdx || idx === bi.cuIdx);
         drawSingleBand(b, isEdge ? svPal.upper : "#94a3b8", isEdge ? lw : Math.max(1.1, lw * 0.7), isEdge ? 1.0 : 0.7);
@@ -3043,7 +3289,6 @@
         drawSingleBand(b, isEdge ? svPal.lower : "#94a3b8", isEdge ? lw : Math.max(1.1, lw * 0.7), isEdge ? 1.0 : 0.7);
       });
     } else {
-      // Raw SOC / single-channel bands: background bands in clean slate, tracked Upper (vt/ct) & Lower (vb/cb) in active palette
       c.bandsUp.forEach((b, idx) => {
         if (idx === bi.vt || idx === bi.ct || idx === bi.vb || idx === bi.cb) return;
         drawSingleBand(b, "#64748b", Math.max(1.1, lw * 0.72), 0.72);
@@ -3054,22 +3299,41 @@
       if (Number.isInteger(bi.ct)) drawSingleBand(c.bandsUp[bi.ct], svPal.upper, lw * 1.15, 1.0);
     }
 
-    // Highlight VBM & CBM Upper (red) / Lower (blue) points at Valley 1 & Valley 2
+    // Highlight VBM & CBM Upper / Lower points at Valley 1 & Valley 2 (matching exact curve color!)
     const x1 = toX(r.v1Kpos);
     const x2 = toX(r.v2Kpos);
-    _drawGlossySphere(ctx, x1, toY(r.v1Hi), 4.5, "red");
-    _drawGlossySphere(ctx, x1, toY(r.v1Lo), 4.5, "blue");
-    _drawGlossySphere(ctx, x1, toY(r.c1Hi), 4.2, "red");
-    _drawGlossySphere(ctx, x1, toY(r.c1Lo), 4.2, "blue");
+    const isColSpin = (c.ns >= 2 && Boolean(c.bandsDn));
+    _drawGlossySphere(ctx, x1, toY(isColSpin ? r.v1Up : r.v1Hi), 4.4, svPal.upper);
+    _drawGlossySphere(ctx, x1, toY(isColSpin ? r.v1Dn : r.v1Lo), 4.4, svPal.lower);
+    _drawGlossySphere(ctx, x1, toY(isColSpin ? r.c1Up : r.c1Hi), 4.0, svPal.upper);
+    _drawGlossySphere(ctx, x1, toY(isColSpin ? r.c1Dn : r.c1Lo), 4.0, svPal.lower);
 
-    _drawGlossySphere(ctx, x2, toY(r.v2Hi), 4.5, "red");
-    _drawGlossySphere(ctx, x2, toY(r.v2Lo), 4.5, "blue");
-    _drawGlossySphere(ctx, x2, toY(r.c2Hi), 4.2, "red");
-    _drawGlossySphere(ctx, x2, toY(r.c2Lo), 4.2, "blue");
+    _drawGlossySphere(ctx, x2, toY(isColSpin ? r.v2Up : r.v2Hi), 4.4, svPal.upper);
+    _drawGlossySphere(ctx, x2, toY(isColSpin ? r.v2Dn : r.v2Lo), 4.4, svPal.lower);
+    _drawGlossySphere(ctx, x2, toY(isColSpin ? r.c2Up : r.c2Hi), 4.0, svPal.upper);
+    _drawGlossySphere(ctx, x2, toY(isColSpin ? r.c2Dn : r.c2Lo), 4.0, svPal.lower);
 
     if (SV_STATE.showArrows) {
       _drawDoubleArrow(ctx, x1 + 10, toY(r.v1Hi), toY(r.v1Lo), `ΔE(${SV_STATE.valley1Label}) = ${r.absSpinVK.toFixed(1)} meV`, "#991b1b", "right");
       _drawDoubleArrow(ctx, x2 - 10, toY(r.v2Hi), toY(r.v2Lo), `ΔE(${SV_STATE.valley2Label}) = ${r.absSpinVKp.toFixed(1)} meV`, "#1e3a8a", "left");
+    }
+    if (SV_STATE.showCbmArrows) {
+      const yC1Mid = (toY(r.c1Hi) + toY(r.c1Lo)) * 0.5;
+      const yC2Mid = (toY(r.c2Hi) + toY(r.c2Lo)) * 0.5;
+      if (Math.abs(toY(r.c1Lo) - toY(r.c1Hi)) >= 8) {
+        _drawDoubleArrow(ctx, x1 + 10, toY(r.c1Hi), toY(r.c1Lo), `ΔE_C(${SV_STATE.valley1Label}) = ${r.absSpinCK.toFixed(1)} meV`, "#991b1b", "right");
+      } else {
+        _drawRichTextSt(ctx, [
+          { t: "ΔE", bold: true }, { t: "C", sub: true, bold: true }, { t: `(${SV_STATE.valley1Label}) = ${r.absSpinCK.toFixed(1)} meV`, bold: true }
+        ], x1 + 10, yC1Mid + 14, "left", 10.5, st, "#991b1b", true);
+      }
+      if (Math.abs(toY(r.c2Lo) - toY(r.c2Hi)) >= 8) {
+        _drawDoubleArrow(ctx, x2 - 10, toY(r.c2Hi), toY(r.c2Lo), `ΔE_C(${SV_STATE.valley2Label}) = ${r.absSpinCKp.toFixed(1)} meV`, "#1e3a8a", "left");
+      } else {
+        _drawRichTextSt(ctx, [
+          { t: "ΔE", bold: true }, { t: "C", sub: true, bold: true }, { t: `(${SV_STATE.valley2Label}) = ${r.absSpinCKp.toFixed(1)} meV`, bold: true }
+        ], x2 - 10, yC2Mid + 14, "right", 10.5, st, "#1e3a8a", true);
+      }
     }
 
     ctx.restore();
@@ -3093,7 +3357,7 @@
       if (py < padT + 2 || py > padT + ph - 2) return;
       ctx.fillText(Math.abs(yv) < 1e-6 ? "0" : _fmtMinus(yv.toFixed(1)), padL - tickPad, py);
     });
-    _drawEnergyYAxisLabel(ctx, 20, padT + ph / 2, st, "Energy  ");
+    _drawEnergyYAxisLabel(ctx, 19, padT + ph / 2, st, "Energy  ");
 
     // X-axis high-symmetry labels
     ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
@@ -3103,37 +3367,86 @@
       ctx.fillText(t.label, toX(t.pos), padT + ph + (st.tickDir === "out" ? 10 : 7));
     });
 
-    // Register sub-panel rect for right-click single-panel Copy HD / TSV!
+    // Register main panel rect for right-click single-panel Copy HD / TSV!
     subRects.push({
       key: "sv_band_main",
       label: `Band Structure (${c.label})`,
-      x: 0, y: 0, w: showInsets ? (padL + pw + 14) : W, h: H,
+      x: 0, y: 0, w: showAnyInset ? (padL + pw + 12) : W, h: H,
       pngName: `SpinValley_BandStructure_${c.paramVal}.png`,
       buildExactTable: () => _buildActiveBandTable(c)
     });
 
-    // Optional Right-Side Magnified Insets around Valley 1 (K) and Valley 2 (K')
-    if (showInsets) {
-      const ix = padL + pw + 20;
-      const ih = (ph - 14) / 2;
-      const drawInset = (iy, key, title, vPos, eUpV, eDnV, splitV, splitC, accent) => {
-        ctx.fillStyle = "#faf8f5";
-        ctx.fillRect(ix, iy, insetW, ih);
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(ix, iy, insetW, ih);
+    // Optional Right-Side Magnified Zoom Insets (VBM and/or CBM around K and K'!)
+    if (showAnyInset) {
+      const gridX0 = padL + pw + 16;
+      const cellH = (ph - insetGapY) / 2;
 
+      const drawEdgeInset = (ix, iy, iw, ih, opts) => {
+        const { key, edgeType, valleyLbl, title, vPos, eUp, eDn, eColUp, eColDn, splitMeV, altSplitMeV, accent } = opts;
+        const isCbm = edgeType === "cbm";
+        const isCompact = iw < 210;
+
+        // Clean card background & subtle header tint
+        ctx.fillStyle = isCbm ? "#f8fbff" : "#faf8f5";
+        ctx.fillRect(ix, iy, iw, ih);
+        ctx.strokeStyle = isCbm ? "#bfdbfe" : "#cbd5e1";
+        ctx.lineWidth = 1.05;
+        ctx.strokeRect(ix, iy, iw, ih);
+
+        // Inset Title
         ctx.fillStyle = accent;
-        ctx.font = `bold 11.5px ${ff}`;
+        ctx.font = `bold ${isCompact ? 11 : 11.5}px ${ff}`;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(title, ix + 10, iy + 7);
+        ctx.fillText(title, ix + 8, iy + 6);
 
-        const bx = ix + 44, by = iy + 26, bw = insetW - 54, bh = ih - 58;
-        const vMid = (eUpV + eDnV) / 2;
-        const vSpan = Math.max(0.28, Math.abs(eUpV - eDnV) * 2.2);
-        const iyMin = vMid - vSpan * 0.55, iyMax = vMid + vSpan * 0.45;
-        const dk = 0.085;
+        // Physically tailored vertical framing:
+        //   VBM curves downward (extra space below), CBM curves upward (extra space above)
+        const dE = Math.abs(eUp - eDn);
+        const vMid = (eUp + eDn) * 0.5;
+        const vSpan = isCbm
+          ? Math.max(0.036, dE * 3.4)
+          : Math.max(0.10, dE * 2.25);
+        const iyMin = isCbm ? (vMid - vSpan * 0.38) : (vMid - vSpan * 0.56);
+        const iyMax = isCbm ? (vMid + vSpan * 0.62) : (vMid + vSpan * 0.44);
+        const tickDec = vSpan < 0.14 ? 3 : 2;
+        const innerPadL = isCompact ? (tickDec === 3 ? 43 : 39) : (tickDec === 3 ? 48 : 44);
+        const innerPadR = isCompact ? 7 : 10;
+        const bx = ix + innerPadL;
+        const by = iy + 23;
+        const bw = Math.max(70, iw - innerPadL - innerPadR);
+        const bh = Math.max(60, ih - 48);
+
+        // Adaptive horizontal k-window so steep CBM valleys open cleanly across the inset instead of looking cramped!
+        const hiSoc = isCbm ? bi.ct : bi.vt;
+        const loSoc = isCbm ? bi.cb : bi.vb;
+        const upCol = isCbm ? bi.cuIdx : bi.vuIdx;
+        const dnCol = isCbm ? bi.cdIdx : bi.vdIdx;
+        let dk = isCbm ? 0.038 : 0.085;
+        if (isCbm) {
+          const refBand = (isColSpin && Number.isInteger(dnCol) && c.bandsDn[dnCol])
+            ? c.bandsDn[dnCol]
+            : (Number.isInteger(loSoc) ? c.bandsUp[loSoc] : null);
+          if (refBand && c.kNorm.length >= 6) {
+            let kIdxCenter = 0, bestD = Infinity;
+            for (let i = 0; i < c.kNorm.length; i++) {
+              const d = Math.abs(c.kNorm[i] - vPos);
+              if (d < bestD) { bestD = d; kIdxCenter = i; }
+            }
+            let reachL = 0, reachR = 0;
+            for (let i = kIdxCenter; i >= 0; i--) {
+              if (refBand[i] >= iyMax || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachL = Math.abs(c.kNorm[i] - vPos); break; }
+            }
+            for (let i = kIdxCenter; i < c.kNorm.length; i++) {
+              if (refBand[i] >= iyMax || Math.abs(c.kNorm[i] - vPos) >= 0.085) { reachR = Math.abs(c.kNorm[i] - vPos); break; }
+            }
+            const reach = Math.max(reachL, reachR);
+            if (reach > 0.004) {
+              // Aim for the U-curve to span ~72% of inset width with at least ~5 k-samples on each side
+              dk = Math.max(0.022, Math.min(0.082, reach * 1.28));
+            }
+          }
+        }
         const toIx = (kn) => bx + ((kn - (vPos - dk)) / (2 * dk)) * bw;
         const toIy = (ev) => by + ((iyMax - ev) / (iyMax - iyMin)) * bh;
 
@@ -3144,66 +3457,187 @@
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(bx, by, bw, bh);
 
+        // Vertical valley symmetry line
         ctx.strokeStyle = "#e2e8f0";
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(toIx(vPos), by); ctx.lineTo(toIx(vPos), by + bh); ctx.stroke();
 
+        // Common Fermi level inside inset if visible
         if (SV_STATE.showFermiLine && efY >= iyMin && efY <= iyMax) {
           _drawCommonFermiLine(ctx, bx, bx + bw, toIy(efY), st, { color: "#dc2626", lineWidth: 1.0, showTag: false });
         }
 
-        const drawMiniOne = (b, col, widthPx) => {
+        const drawMiniOne = (b, col, widthPx, alpha = 1.0) => {
           if (!b) return;
+          ctx.save();
+          ctx.globalAlpha = alpha;
           ctx.strokeStyle = col;
           ctx.lineWidth = widthPx;
           ctx.beginPath();
           let stDraw = false;
           for (let i = 0; i < c.kNorm.length; i++) {
-            if (Math.abs(c.kNorm[i] - vPos) > dk * 1.15) { stDraw = false; continue; }
+            if (Math.abs(c.kNorm[i] - vPos) > dk * 1.25) { stDraw = false; continue; }
             const px = toIx(c.kNorm[i]), py = toIy(b[i]);
             if (!stDraw) { ctx.moveTo(px, py); stDraw = true; } else ctx.lineTo(px, py);
           }
           ctx.stroke();
+          ctx.restore();
         };
-        if (c.ns >= 2 && c.bandsDn) {
-          c.bandsUp.forEach(b => drawMiniOne(b, svPal.upper, Math.max(1.6, lw)));
-          c.bandsDn.forEach(b => drawMiniOne(b, svPal.lower, Math.max(1.6, lw)));
+
+        if (isColSpin) {
+          c.bandsUp.forEach((b, idx) => {
+            if (idx === upCol) return;
+            drawMiniOne(b, "#94a3b8", 1.0, 0.55);
+          });
+          c.bandsDn.forEach((b, idx) => {
+            if (idx === dnCol) return;
+            drawMiniOne(b, "#94a3b8", 1.0, 0.55);
+          });
+          if (Number.isInteger(dnCol)) drawMiniOne(c.bandsDn[dnCol], svPal.lower, Math.max(1.75, lw));
+          if (Number.isInteger(upCol)) drawMiniOne(c.bandsUp[upCol], svPal.upper, Math.max(1.75, lw));
         } else {
           c.bandsUp.forEach((b, idx) => {
-            if (idx === bi.vt || idx === bi.vb) return;
-            drawMiniOne(b, "#94a3b8", 1.1);
+            if (idx === hiSoc || idx === loSoc) return;
+            drawMiniOne(b, "#94a3b8", 1.0, 0.55);
           });
-          if (Number.isInteger(bi.vb)) drawMiniOne(c.bandsUp[bi.vb], svPal.lower, Math.max(1.8, lw));
-          if (Number.isInteger(bi.vt)) drawMiniOne(c.bandsUp[bi.vt], svPal.upper, Math.max(1.8, lw));
+          if (Number.isInteger(loSoc)) drawMiniOne(c.bandsUp[loSoc], svPal.lower, Math.max(1.8, lw));
+          if (Number.isInteger(hiSoc)) drawMiniOne(c.bandsUp[hiSoc], svPal.upper, Math.max(1.8, lw));
         }
-        _drawDoubleArrow(ctx, toIx(vPos) + 4, toIy(eUpV), toIy(eDnV), `${Math.abs(splitV).toFixed(1)} meV`, accent, "right");
+
+        // Glossy markers on the exact split band edges (color-matched to their exact curve!)
+        const vx = toIx(vPos);
+        const yHiPx = toIy(eUp);
+        const yLoPx = toIy(eDn);
+        const yRedPx = isColSpin && Number.isFinite(eColUp) ? toIy(eColUp) : yHiPx;
+        const yBluPx = isColSpin && Number.isFinite(eColDn) ? toIy(eColDn) : yLoPx;
+        _drawGlossySphere(ctx, vx, yRedPx, 3.0, svPal.upper);
+        _drawGlossySphere(ctx, vx, yBluPx, 3.0, svPal.lower);
+
+        // Non-clipping splitting arrow + numeric callout
+        const pxGap = Math.abs(yLoPx - yHiPx);
+        const valText = `${Math.abs(splitMeV).toFixed(1)} meV`;
+        const arrowX = vx + (isCompact ? 3 : 4);
+        const lblFs = isCompact ? 9.6 : 10.5;
+        ctx.font = `bold ${lblFs}px ${ff}`;
+        const lblW = ctx.measureText(valText).width;
+        const fitsRight = (arrowX + 6 + lblW) <= (bx + bw - 2);
+
+        if (pxGap >= 11) {
+          _drawDoubleArrow(ctx, arrowX, yHiPx, yLoPx, "", accent, "right");
+        }
+        if (pxGap >= 14 && fitsRight) {
+          const midY = (yHiPx + yLoPx) * 0.5;
+          ctx.save();
+          ctx.font = `bold ${lblFs}px ${ff}`;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = "rgba(255,255,255,0.92)";
+          ctx.strokeText(valText, arrowX + 5, midY);
+          ctx.fillStyle = accent;
+          ctx.fillText(valText, arrowX + 5, midY);
+          ctx.restore();
+        } else {
+          // Place crisp non-overlapping badge in guaranteed empty corner (top-right for VBM, bottom-right for CBM)
+          const badgeW = Math.min(bw - 8, lblW + 10);
+          const badgeH = 15;
+          const badgeX = bx + bw - badgeW - 3;
+          const badgeY = isCbm ? (by + bh - badgeH - 3) : (by + 3);
+          ctx.save();
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 0.8;
+          ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+          ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
+          ctx.fillStyle = accent;
+          ctx.font = `bold ${lblFs}px ${ff}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(valText, badgeX + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5);
+          ctx.restore();
+        }
         ctx.restore();
 
+        // Crisp mini plot border & ticks
         _drawAxisBoxUnified(ctx, bx, by, bw, bh, st, { compact: true, yTicks: [by + 6, by + bh - 6], mirrorRight: true });
 
+        // Left Y-axis ticks
         ctx.fillStyle = ink;
-        ctx.font = `${Math.max(9.5, (st.tickSize || 12) - 2)}px ${ff}`;
+        ctx.font = `${Math.max(9.0, (st.tickSize || 12) - (isCompact ? 2.5 : 2))}px ${ff}`;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillText(_fmtMinus(iyMax.toFixed(2)), bx - 5, by + 6);
-        ctx.fillText(_fmtMinus(iyMin.toFixed(2)), bx - 5, by + bh - 6);
+        ctx.fillText(_fmtMinus(iyMax.toFixed(tickDec)), bx - 4, by + 6);
+        ctx.fillText(_fmtMinus(iyMin.toFixed(tickDec)), bx - 4, by + bh - 6);
 
-        _drawRichTextSt(ctx, [
-          { t: "ΔE", bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${Math.abs(splitV).toFixed(1)} · ΔE`, bold: true },
-          { t: "C", sub: true, bold: true }, { t: ` = ${Math.abs(splitC).toFixed(1)} meV`, bold: true }
-        ], ix + 10, iy + ih - 13, "left", 10.5, st, ink);
+        // Clean single-line footer inside card (never overflows!)
+        if (isCompact) {
+          _drawRichTextSt(ctx, [
+            { t: "ΔE", bold: true }, { t: isCbm ? "C" : "V", sub: true, bold: true },
+            { t: `(${valleyLbl}) = ${Math.abs(splitMeV).toFixed(1)} meV`, bold: true }
+          ], ix + iw * 0.5, iy + ih - 11, "center", 10.0, st, ink);
+        } else {
+          const segsFoot = isCbm
+            ? [{ t: "ΔE", bold: true }, { t: "C", sub: true, bold: true }, { t: ` = ${Math.abs(splitMeV).toFixed(1)} · ΔE`, bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${Math.abs(altSplitMeV).toFixed(1)} meV`, bold: true }]
+            : [{ t: "ΔE", bold: true }, { t: "V", sub: true, bold: true }, { t: ` = ${Math.abs(splitMeV).toFixed(1)} · ΔE`, bold: true }, { t: "C", sub: true, bold: true }, { t: ` = ${Math.abs(altSplitMeV).toFixed(1)} meV`, bold: true }];
+          _drawRichTextSt(ctx, segsFoot, ix + 9, iy + ih - 11, "left", 10.4, st, ink);
+        }
 
         subRects.push({
           key,
           label: title,
-          x: ix - 4, y: iy - 4, w: insetW + 8, h: ih + 8,
+          x: ix - 3, y: iy - 3, w: iw + 6, h: ih + 6,
           pngName: `SpinValley_${key}_${c.paramVal}.png`,
           buildExactTable: () => _buildExportRows()
         });
       };
 
-      drawInset(padT, "sv_inset_k", `Zoom VBM @ ${SV_STATE.valley1Label}`, r.v1Kpos, r.v1Hi, r.v1Lo, r.absSpinVK, r.absSpinCK, "#b91c1c");
-      drawInset(padT + ih + 14, "sv_inset_kp", `Zoom VBM @ ${SV_STATE.valley2Label}`, r.v2Kpos, r.v2Hi, r.v2Lo, r.absSpinVKp, r.absSpinCKp, "#1d4ed8");
+      const v1 = SV_STATE.valley1Label || "K";
+      const v2 = SV_STATE.valley2Label || "K'";
+
+      if (showBothInsets) {
+        // Balanced 2×2 Grid: Top Row = CBM (High E), Bottom Row = VBM (Low E); Left Col = K, Right Col = K'
+        const col1X = gridX0;
+        const col2X = gridX0 + insetCellW + insetGapX;
+        const row1Y = padT;
+        const row2Y = padT + cellH + insetGapY;
+
+        drawEdgeInset(col1X, row1Y, insetCellW, cellH, {
+          key: "sv_inset_cbm_k", edgeType: "cbm", valleyLbl: v1, title: `Zoom CBM @ ${v1}`,
+          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c"
+        });
+        drawEdgeInset(col2X, row1Y, insetCellW, cellH, {
+          key: "sv_inset_cbm_kp", edgeType: "cbm", valleyLbl: v2, title: `Zoom CBM @ ${v2}`,
+          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8"
+        });
+        drawEdgeInset(col1X, row2Y, insetCellW, cellH, {
+          key: "sv_inset_vbm_k", edgeType: "vbm", valleyLbl: v1, title: `Zoom VBM @ ${v1}`,
+          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c"
+        });
+        drawEdgeInset(col2X, row2Y, insetCellW, cellH, {
+          key: "sv_inset_vbm_kp", edgeType: "vbm", valleyLbl: v2, title: `Zoom VBM @ ${v2}`,
+          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8"
+        });
+      } else if (showV) {
+        // 1×2 Column: VBM @ K and VBM @ K'
+        drawEdgeInset(gridX0, padT, insetCellW, cellH, {
+          key: "sv_inset_vbm_k", edgeType: "vbm", valleyLbl: v1, title: `Zoom VBM @ ${v1}`,
+          vPos: r.v1Kpos, eUp: r.v1Hi, eDn: r.v1Lo, eColUp: r.v1Up, eColDn: r.v1Dn, splitMeV: r.absSpinVK, altSplitMeV: r.absSpinCK, accent: "#b91c1c"
+        });
+        drawEdgeInset(gridX0, padT + cellH + insetGapY, insetCellW, cellH, {
+          key: "sv_inset_vbm_kp", edgeType: "vbm", valleyLbl: v2, title: `Zoom VBM @ ${v2}`,
+          vPos: r.v2Kpos, eUp: r.v2Hi, eDn: r.v2Lo, eColUp: r.v2Up, eColDn: r.v2Dn, splitMeV: r.absSpinVKp, altSplitMeV: r.absSpinCKp, accent: "#1d4ed8"
+        });
+      } else if (showC) {
+        // 1×2 Column: CBM @ K and CBM @ K'
+        drawEdgeInset(gridX0, padT, insetCellW, cellH, {
+          key: "sv_inset_cbm_k", edgeType: "cbm", valleyLbl: v1, title: `Zoom CBM @ ${v1}`,
+          vPos: r.v1Kpos, eUp: r.c1Hi, eDn: r.c1Lo, eColUp: r.c1Up, eColDn: r.c1Dn, splitMeV: r.absSpinCK, altSplitMeV: r.absSpinVK, accent: "#b91c1c"
+        });
+        drawEdgeInset(gridX0, padT + cellH + insetGapY, insetCellW, cellH, {
+          key: "sv_inset_cbm_kp", edgeType: "cbm", valleyLbl: v2, title: `Zoom CBM @ ${v2}`,
+          vPos: r.v2Kpos, eUp: r.c2Hi, eDn: r.c2Lo, eColUp: r.c2Up, eColDn: r.c2Dn, splitMeV: r.absSpinCKp, altSplitMeV: r.absSpinVKp, accent: "#1d4ed8"
+        });
+      }
     }
   }
 
@@ -3821,7 +4255,8 @@
     const actR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
-    const padL = 74, padR = 24, padT = 40, padB = 58, gapX = 58;
+    const legOutside = SV_STATE.legendOutside !== false;
+    const padL = 74, padR = 24, padT = legOutside ? 72 : 40, padB = 58, gapX = 58;
     const pw = Math.max(200, (W - padL - padR - gapX) / 2);
     const ph = Math.max(220, H - padT - padB);
 
@@ -3844,14 +4279,19 @@
 
       SV_STATE.plotBoxes.push({ type: "splitting", panelIdx: pIdx, x: x0, y: padT, w: pw, h: ph, xMin, xMax, yMin, yMax });
 
+      const titleY = legOutside ? 21 : (padT - 15);
       if (Array.isArray(title)) {
-        _drawRichTextSt(ctx, title, x0, padT - 15, "left", st.titleSize || 14, st, ink);
+        _drawRichTextSt(ctx, title, x0, titleY, "left", st.titleSize || 14, st, ink);
       } else {
         ctx.fillStyle = ink;
         ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
         ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(title, x0, padT - 10);
+        ctx.textBaseline = "middle";
+        ctx.fillText(title, x0, titleY);
+      }
+
+      if (legOutside) {
+        _svDrawOutsideLegendBar(ctx, x0, 35, pw, seriesList, st, ink);
       }
 
       ctx.fillStyle = "#ffffff";
@@ -3863,7 +4303,7 @@
       const yTickPx = yTickVals.map(toY);
 
       _drawGridUnified(ctx, x0, padT, pw, ph, st, xTickPx, yTickPx);
-      _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st);
+      const efObstacles = _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st) || [];
 
       // Zero line
       const y0 = toY(0);
@@ -3879,7 +4319,6 @@
       const lw = st.lineWidth || 1.9;
       const rawXs = res.map(r => r.paramVal);
       const clipBox = { x: x0, y: padT, w: pw, h: ph };
-      const plottedPts = [];
       seriesList.forEach(s => {
         s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
           strokeHex: s.hex,
@@ -3889,14 +4328,6 @@
           clipRect: clipBox,
           defaultDashed: Boolean(s.dashed)
         });
-        for (let i = 0; i < rawXs.length; i++) {
-          if (Number.isFinite(rawXs[i]) && Number.isFinite(s.vals[i])) plottedPts.push([toX(rawXs[i]), toY(s.vals[i])]);
-        }
-        if (s._fit && s._fit.pts) {
-          for (let i = 0; i < s._fit.pts.length; i += 6) {
-            plottedPts.push([toX(s._fit.pts[i][0]), toY(s._fit.pts[i][1])]);
-          }
-        }
       });
 
       // Active case vertical highlight tracker when playing/recording
@@ -3910,29 +4341,45 @@
         ctx.restore();
       }
 
-      // Smart collision-aware Legend box (auto-picks clearest corner with zero/min curve overlap!)
-      const legW = 158, legH = seriesList.length * 19 + 10;
-      const bestCorner = _svPickBestLegendCorner(x0, padT, pw, ph, legW, legH, plottedPts);
-      const lx = bestCorner.x, ly = bestCorner.y;
-      ctx.fillStyle = "rgba(255,255,255,0.94)";
-      ctx.fillRect(lx, ly, legW, legH);
-      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
-      ctx.strokeRect(lx, ly, legW, legH);
-      const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
-      seriesList.forEach((s, si) => {
-        const cy = ly + 14 + si * 19;
-        if (showLegLine) {
-          ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
-        }
-        _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
-        if (Array.isArray(s.richLabel)) {
-          _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
-        } else {
-          ctx.fillStyle = ink; ctx.font = `bold ${st.legendSize || 11}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-          ctx.fillText(s.label, lx + 30, cy);
-        }
-      });
+      // When Outside Legend is unchecked, use 25-point dense collision-aware interior scanner!
+      if (!legOutside) {
+        const plottedPts = _svCollectSeriesScreenSamples(rawXs, seriesList, toX, toY);
+        const legFs = st.legendSize || 11;
+        let maxLblW = 90;
+        seriesList.forEach(s => {
+          const w = Array.isArray(s.richLabel)
+            ? _measureRichTextW(ctx, s.richLabel, legFs, st)
+            : (() => { ctx.save(); ctx.font = `bold ${legFs}px ${ff}`; const tw = ctx.measureText(s.label || "").width; ctx.restore(); return tw; })();
+          if (w > maxLblW) maxLblW = w;
+        });
+        const legW = Math.min(pw * 0.58, Math.ceil(maxLblW + 40));
+        const legH = seriesList.length * 19 + 10;
+        const bestPos = _svPickBestLegendPosition(x0, padT, pw, ph, legW, legH, plottedPts, efObstacles);
+        const lx = bestPos.x, ly = bestPos.y;
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
+        ctx.fillRect(lx, ly, legW, legH);
+        ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+        ctx.strokeRect(lx, ly, legW, legH);
+        const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
+        const lStyle = SV_STATE.lineStyle || "auto";
+        seriesList.forEach((s, si) => {
+          const cy = ly + 14 + si * 19;
+          if (showLegLine) {
+            ctx.save();
+            ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
+            if (lStyle === "dashed" || (lStyle === "auto" && Boolean(s.dashed))) ctx.setLineDash([4, 2.5]);
+            ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+            ctx.restore();
+          }
+          _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
+          if (Array.isArray(s.richLabel)) {
+            _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", legFs, st, ink);
+          } else {
+            ctx.fillStyle = ink; ctx.font = `bold ${legFs}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+            ctx.fillText(s.label, lx + 30, cy);
+          }
+        });
+      }
 
       _drawAxisBoxUnified(ctx, x0, padT, pw, ph, st, {
         xTicks: xTickPx,
@@ -4010,7 +4457,8 @@
     const actAnimR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
     const ff = st.fontFamily;
     const ink = st.inkColor || "#000000";
-    const padL = 72, padR = 24, padT = 40, padB = 58, gapX = 34;
+    const legOutside = SV_STATE.legendOutside !== false;
+    const padL = 72, padR = 24, padT = legOutside ? 72 : 40, padB = 58, gapX = 34;
     const bzW = 296;
     const pw = Math.max(240, W - padL - padR - bzW - gapX);
     const ph = Math.max(220, H - padT - padB);
@@ -4026,10 +4474,20 @@
 
     SV_STATE.plotBoxes = [{ type: "polarization", x: padL, y: padT, w: pw, h: ph, xMin, xMax }];
 
+    const svPal = _getSvPalette();
+    const series = [
+      { richLabel: [{ t: "VBM Valley Pol. " }, { t: "P", it: true }, { t: "v", sub: true }, { t: "V", sup: true }], vals: res.map(r => r.pValleyV), hex: svPal.c1, sphere: svPal.c1 },
+      { richLabel: [{ t: "CBM Valley Pol. " }, { t: "P", it: true }, { t: "v", sub: true }, { t: "C", sup: true }], vals: res.map(r => r.pValleyC), hex: svPal.c2, sphere: svPal.c2 },
+      { richLabel: [{ t: "Net Spin Asym. " }, { t: "P", it: true }, { t: "s", sub: true }], vals: res.map(r => r.pSpinNetAsym), hex: svPal.c3, sphere: svPal.c3, dashed: true }
+    ];
+
     ctx.fillStyle = ink;
     ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
-    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-    ctx.fillText(`(a) Valley & Spin Polarization (%) at T = ${SV_STATE.temperatureK} K`, padL, padT - 10);
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(`(a) Valley & Spin Polarization (%) at T = ${SV_STATE.temperatureK} K`, padL, legOutside ? 21 : (padT - 15));
+    if (legOutside) {
+      _svDrawOutsideLegendBar(ctx, padL, 35, pw, series, st, ink);
+    }
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(padL, padT, pw, ph);
@@ -4040,7 +4498,7 @@
     const yTickPx = yTickVals.map(toY);
 
     _drawGridUnified(ctx, padL, padT, pw, ph, st, xTickPx, yTickPx);
-    _drawFermiCrossingZones(ctx, padL, padT, pw, ph, toX, res, st);
+    const efObstacles = _drawFermiCrossingZones(ctx, padL, padT, pw, ph, toX, res, st) || [];
 
     // Zero line
     ctx.save();
@@ -4048,17 +4506,9 @@
     ctx.beginPath(); ctx.moveTo(padL, Math.round(toY(0)) + 0.5); ctx.lineTo(padL + pw, Math.round(toY(0)) + 0.5); ctx.stroke();
     ctx.restore();
 
-    const svPal = _getSvPalette();
-    const series = [
-      { richLabel: [{ t: "VBM Valley Pol. " }, { t: "P", it: true }, { t: "v", sub: true }, { t: "V", sup: true }], vals: res.map(r => r.pValleyV), hex: svPal.c1, sphere: svPal.c1 },
-      { richLabel: [{ t: "CBM Valley Pol. " }, { t: "P", it: true }, { t: "v", sub: true }, { t: "C", sup: true }], vals: res.map(r => r.pValleyC), hex: svPal.c2, sphere: svPal.c2 },
-      { richLabel: [{ t: "Net Spin Asym. " }, { t: "P", it: true }, { t: "s", sub: true }], vals: res.map(r => r.pSpinNetAsym), hex: svPal.c3, sphere: svPal.c3, dashed: true }
-    ];
-
     const lw = st.lineWidth || 1.9;
     const rawXs = res.map(r => r.paramVal);
     const clipBox = { x: padL, y: padT, w: pw, h: ph };
-    const plottedPts = [];
     series.forEach(s => {
       s._fit = _svDrawFittedSeries(ctx, rawXs, s.vals, toX, toY, {
         strokeHex: s.hex,
@@ -4068,14 +4518,6 @@
         clipRect: clipBox,
         defaultDashed: Boolean(s.dashed)
       });
-      for (let i = 0; i < rawXs.length; i++) {
-        if (Number.isFinite(rawXs[i]) && Number.isFinite(s.vals[i])) plottedPts.push([toX(rawXs[i]), toY(s.vals[i])]);
-      }
-      if (s._fit && s._fit.pts) {
-        for (let i = 0; i < s._fit.pts.length; i += 6) {
-          plottedPts.push([toX(s._fit.pts[i][0]), toY(s._fit.pts[i][1])]);
-        }
-      }
     });
 
     if (actAnimR && (SV_STATE.isPlaying || SV_STATE.isExportingMedia) && !window._castepExportHideSelection) {
@@ -4088,24 +4530,32 @@
       ctx.restore();
     }
 
-    // Smart collision-aware Legend box
-    const legW = 172, legH = series.length * 20 + 10;
-    const bestCorner = _svPickBestLegendCorner(padL, padT, pw, ph, legW, legH, plottedPts);
-    const lx = bestCorner.x, ly = bestCorner.y;
-    ctx.fillStyle = "rgba(255,255,255,0.94)";
-    ctx.fillRect(lx, ly, legW, legH);
-    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
-    ctx.strokeRect(lx, ly, legW, legH);
-    const showLegLinePol = (SV_STATE.fitMode || "connect") !== "scatter";
-    series.forEach((s, si) => {
-      const cy = ly + 15 + si * 20;
-      if (showLegLinePol) {
-        ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
-      }
-      _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
-      _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", st.legendSize || 11, st, ink);
-    });
+    // When Outside Legend is unchecked, use 25-point dense collision-aware interior scanner!
+    if (!legOutside) {
+      const plottedPts = _svCollectSeriesScreenSamples(rawXs, series, toX, toY);
+      const legFs = st.legendSize || 11;
+      const legW = 174, legH = series.length * 20 + 10;
+      const bestPos = _svPickBestLegendPosition(padL, padT, pw, ph, legW, legH, plottedPts, efObstacles);
+      const lx = bestPos.x, ly = bestPos.y;
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      ctx.fillRect(lx, ly, legW, legH);
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+      ctx.strokeRect(lx, ly, legW, legH);
+      const showLegLinePol = (SV_STATE.fitMode || "connect") !== "scatter";
+      const lStyle = SV_STATE.lineStyle || "auto";
+      series.forEach((s, si) => {
+        const cy = ly + 15 + si * 20;
+        if (showLegLinePol) {
+          ctx.save();
+          ctx.strokeStyle = s.hex; ctx.lineWidth = 2;
+          if (lStyle === "dashed" || (lStyle === "auto" && Boolean(s.dashed))) ctx.setLineDash([4, 2.5]);
+          ctx.beginPath(); ctx.moveTo(lx + 8, cy); ctx.lineTo(lx + 24, cy); ctx.stroke();
+          ctx.restore();
+        }
+        _drawGlossySphere(ctx, lx + 16, cy, 3.6, s.sphere);
+        _drawRichTextSt(ctx, s.richLabel, lx + 30, cy, "left", legFs, st, ink);
+      });
+    }
 
     _drawAxisBoxUnified(ctx, padL, padT, pw, ph, st, {
       xTicks: xTickPx,
@@ -4152,8 +4602,14 @@
 
     ctx.fillStyle = ink;
     ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.titleSize || 14}px ${ff}`;
-    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
-    ctx.fillText(`(b) ${preset.bzType.toUpperCase()} Brillouin Zone`, bx0, padT - 10);
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(`(b) ${preset.bzType.toUpperCase()} Brillouin Zone`, bx0, legOutside ? 21 : (padT - 15));
+    if (legOutside) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = `600 10.8px Inter, -apple-system, sans-serif`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(`High-symmetry valleys: ${SV_STATE.valley1Label} (red) & ${SV_STATE.valley2Label} (blue)`, bx0, 46);
+    }
 
     ctx.fillStyle = "#faf8f5";
     ctx.fillRect(bx0, padT, bzW, ph);
@@ -4249,12 +4705,22 @@
   // --------------------------------------------------------------------------
   // Master Canvas Render, Summary Strip, KPIs, and Quantitative Table
   // --------------------------------------------------------------------------
+  function _getSvCanvasBaseSize() {
+    const v = SV_STATE.activeView;
+    if (v === "dual_edge") return { baseW: 970, baseH: 545 };
+    if (v === "band") {
+      const both = SV_STATE.showVbmInsets !== false && SV_STATE.showCbmInsets !== false;
+      return both ? { baseW: 1040, baseH: 492 } : { baseW: 970, baseH: 472 };
+    }
+    const outLeg = SV_STATE.legendOutside !== false;
+    return { baseW: 970, baseH: outLeg ? 506 : 472 };
+  }
+
   function renderSpinValleyCanvas(targetCanvas = null, scaleOverride = null, floatIdxOverride = null) {
     const canvas = targetCanvas || document.getElementById("sv-main-canvas");
     if (!canvas) return;
     const st = _getPlotStyle();
-    const baseW = 970;
-    const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
+    const { baseW, baseH } = _getSvCanvasBaseSize();
     const effScale = scaleOverride || window._castepRenderDprOverride || null;
     const zoom = effScale ? 1.0 : SV_STATE.zoom;
     const dpr = effScale || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(baseW, baseH) : Math.min(2.5, window.devicePixelRatio || 2));
@@ -4805,8 +5271,7 @@
     SV_STATE.isExportingMedia = true;
     const statusEl = document.getElementById("sv-anim-status");
     try {
-      const baseW = 970;
-      const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
+      const { baseW, baseH } = _getSvCanvasBaseSize();
       const nCases = SV_STATE.cases.length;
       const subSteps = SV_STATE.animSmooth ? Math.max(1, Math.min(5, Math.round(40 / Math.max(1, nCases - 1)))) : 1;
       const totalFrames = (nCases - 1) * subSteps + 1;
@@ -4855,8 +5320,7 @@
     SV_STATE.isExportingMedia = true;
     const statusEl = document.getElementById("sv-anim-status");
     try {
-      const baseW = 970;
-      const baseH = SV_STATE.activeView === "dual_edge" ? 545 : 470;
+      const { baseW, baseH } = _getSvCanvasBaseSize();
       const nCases = SV_STATE.cases.length;
       const fps = 24;
       const spd = SV_STATE.animSpeed || 1.0;
@@ -4893,9 +5357,10 @@
     }
   };
 
-  // Expose parsers & curve fit engine for automated verification
+  // Expose parsers, curve fit engine & legend helper for automated verification
   window._svParsers = { parseCastepBands, parseCastepOutputMeta, parseVaspEigenval, parseTabularOriginOrText, parseOriginProjectFile };
   window._svFitEngine = { computeCurveFit: _svComputeCurveFit, buildFitSummary: _buildSpinValleyFitSummaryData };
+  window._svLegendEngine = { pickBestLegendPosition: _svPickBestLegendPosition, getCanvasBaseSize: _getSvCanvasBaseSize };
 
   // --------------------------------------------------------------------------
   // Initialization (Drag & Drop + Hover Crosshair + Right-Click HD Copy Menu)

@@ -18990,26 +18990,34 @@ textarea.dft-ed-code-surface::placeholder {
    ============================================================================ */
 .sv-view-tab-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 5px;
-  padding: 4px;
+  padding: 4px 5px;
   background: #faf6f0;
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 9px;
   margin-bottom: 9px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sv-view-tab-bar::-webkit-scrollbar {
+  display: none;
 }
 .sv-view-tab-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5.5px 11px;
+  padding: 5px 9.5px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 11.8px;
+  font-size: 11.4px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -19022,6 +19030,58 @@ textarea.dft-ed-code-surface::placeholder {
   color: var(--primary-hover, #92400e);
   border-color: var(--border-color, #e4d8c8);
   box-shadow: 0 1px 4px rgba(42, 31, 24, 0.09);
+}
+.sv-inset-inline-bar {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid var(--border-color, #e4d8c8);
+  flex-shrink: 0;
+  white-space: nowrap;
+  height: 28px;
+  box-sizing: border-box;
+}
+.sv-inset-inline-lbl {
+  font-size: 10.8px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.sv-inset-pill-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+  margin: 0;
+}
+.sv-inset-pill-chk input[type="checkbox"] {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
+}
+.sv-side-inset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 4px 7px;
+  margin: 4px 0 3px;
+  background: #faf6f0;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 6px;
+  white-space: nowrap;
 }
 .sv-kpi-grid {
   display: grid;

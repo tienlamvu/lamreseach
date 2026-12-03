@@ -2172,12 +2172,28 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
 
   if (s.showLegends) {
     ctx.save();
-    const lx = x0 + 8, ly = y0 + 8;
     const legFs = Math.max(9, s.legendSize);
     const rowStep = Math.round(legFs + 3.5);
     const boxH = rowStep * 3 + 8;
     const boxW = Math.round(Math.max(116, legFs * 11.4));
-    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.8;
+    const screenPtsA = [];
+    for (let i = 0; i < pts.length; i++) {
+      screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eLo)]);
+      screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eHi)]);
+      if (i < pts.length - 1) {
+        const x1 = sToX(pts[i].s), x2 = sToX(pts[i + 1].s);
+        const yLo1 = eToY(pts[i].eLo), yLo2 = eToY(pts[i + 1].eLo);
+        const yHi1 = eToY(pts[i].eHi), yHi2 = eToY(pts[i + 1].eHi);
+        for (let k = 1; k <= 3; k++) {
+          const f = k / 4;
+          screenPtsA.push([x1 + (x2 - x1) * f, yLo1 + (yLo2 - yLo1) * f]);
+          screenPtsA.push([x1 + (x2 - x1) * f, yHi1 + (yHi2 - yHi1) * f]);
+        }
+      }
+    }
+    const posA = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsA);
+    const lx = posA.x, ly = posA.y;
+    ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.85;
     ctx.fillRect(lx, ly, boxW, boxH); ctx.strokeRect(lx, ly, boxW, boxH);
     ctx.font = `700 ${legFs}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.strokeStyle = "#dc2626"; ctx.lineWidth = s.lineWidth; ctx.beginPath(); ctx.moveTo(lx + 6, ly + 8); ctx.lineTo(lx + 20, ly + 8); ctx.stroke();
@@ -2207,6 +2223,36 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
   ctx.restore();
 
   return { id: "A", x0, y0, w, h, sMin, sMax, eMin, eMax };
+}
+
+// Smart collision-aware interior legend placer for Panels A & B (v213 — zero overlap with curves/points!)
+function _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPts) {
+  const pad = 7;
+  const aw = Math.max(0, w - boxW - pad * 2);
+  const ah = Math.max(0, h - boxH - pad * 2);
+  const fracs = [0, 0.25, 0.5, 0.75, 1.0];
+  let best = { x: x0 + pad, y: y0 + pad };
+  let bestScore = Infinity;
+  for (let xi = 0; xi < fracs.length; xi++) {
+    for (let yi = 0; yi < fracs.length; yi++) {
+      const cx = x0 + pad + aw * fracs[xi];
+      const cy = y0 + pad + ah * fracs[yi];
+      let hits = 0, minDist = 999;
+      for (let i = 0; i < screenPts.length; i++) {
+        const px = screenPts[i][0], py = screenPts[i][1];
+        const dx = Math.max(cx - px, 0, px - (cx + boxW));
+        const dy = Math.max(cy - py, 0, py - (cy + boxH));
+        const d = Math.hypot(dx, dy);
+        if (d < minDist) minDist = d;
+        if (d < 7) hits += (d === 0 ? 4 : 1.5);
+      }
+      const isCorner = (xi === 0 || xi === 4) && (yi === 0 || yi === 4);
+      const posBias = isCorner ? 0 : ((xi === 0 || xi === 4 || yi === 0 || yi === 4) ? 0.3 : 0.65);
+      const score = hits * 100 - Math.min(35, minDist) * 0.25 + posBias;
+      if (score < bestScore) { bestScore = score; best = { x: cx, y: cy }; }
+    }
+  }
+  return best;
 }
 
 // --- Panel B (Top-Right): Momentum-Dependent Spin Splitting ΔE(k) vs |k - k0| ---
@@ -2278,14 +2324,23 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.titleSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
   ctx.fillText(`${pfxB}Spin Splitting ΔE(k) & Rashba Fit around ${an.k0Label}`, x0 + w / 2, ry + 22);
 
-  // Annotation box with exact fit metrics
+  // Collision-aware Annotation box with exact fit metrics (auto-picks clearest zone!)
   if (s.showLegends) {
     ctx.save();
-    const bx = x0 + 8, by = y0 + 8;
     const legFs = Math.max(9, s.legendSize);
     const boxW = Math.round(Math.max(176, legFs * 17.4));
     const boxH = Math.round(legFs * 6.3 + 4);
-    ctx.fillStyle = "rgba(255,255,255,0.93)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.8;
+    const screenPtsB = [];
+    pts.forEach(p => screenPtsB.push([kToX(p.absK), dToY(p.dE * 1000)]));
+    for (let i = 0; i <= 60; i++) {
+      const kv = kMax * (i / 60);
+      const predMeV = Math.sqrt(an.deltaZ * an.deltaZ + Math.pow(2 * an.alphaR * kv + 2 * an.gamma3 * kv * kv * kv, 2)) * 1000;
+      screenPtsB.push([kToX(kv), dToY(predMeV)]);
+      if (an.alphaR > 1e-4) screenPtsB.push([kToX(kv), dToY(2 * an.alphaR * kv * 1000)]);
+    }
+    const posB = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsB);
+    const bx = posB.x, by = posB.y;
+    ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.85;
     ctx.fillRect(bx, by, boxW, boxH); ctx.strokeRect(bx, by, boxW, boxH);
     ctx.font = `700 ${legFs}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#6d28d9"; ctx.fillText(`α_R = ${an.alphaR.toFixed(4)} eV·Å  (R² = ${an.fitR2.toFixed(3)})`, bx + 7, by + legFs + 4);

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=210_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=210_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=213_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=213_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -6082,21 +6082,38 @@
                       onchange="onSpinValleyControlChange()" />
                   </div>
                 </div>
+                <div class="sv-side-inset-row"
+                  title="Toggle magnified Band Structure zoom panels for VBM and/or CBM around K and K'">
+                  <span class="castep-field-lbl" style="margin:0; white-space:nowrap;">Zoom Insets</span>
+                  <span style="display:inline-flex; align-items:center; gap:9px; flex-shrink:0;">
+                    <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#991b1b;">
+                      <input type="checkbox" id="sv-show-vbm-insets" checked
+                        onchange="onSpinValleyInsetToggle('vbm', this.checked)" /> VBM
+                    </label>
+                    <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#0369a1;">
+                      <input type="checkbox" id="sv-show-cbm-insets" checked
+                        onchange="onSpinValleyInsetToggle('cbm', this.checked)" /> CBM
+                    </label>
+                  </span>
+                </div>
                 <div class="pd-side-chk-grid">
                   <label class="castep-chk-lbl" title="Show or hide the Common Fermi Level dashed guide line &amp; crossing threshold">
                     <input type="checkbox" id="sv-show-fermi" checked onchange="onSpinValleyControlChange()" /> Show E<sub>F</sub> Line
                   </label>
+                  <label class="castep-chk-lbl" title="Place plot legends cleanly outside above the axes frame (zero overlap with curves)">
+                    <input type="checkbox" id="sv-legend-outside" checked onchange="onSpinValleyControlChange()" /> Outside Leg
+                  </label>
                   <label class="castep-chk-lbl" title="Break Y-axis between valence and conduction manifolds">
                     <input type="checkbox" id="sv-y-break" checked onchange="onSpinValleyControlChange()" /> Broken Y (//)
                   </label>
-                  <label class="castep-chk-lbl" title="Show ΔE_K / ΔE_K' double-headed splitting arrows">
-                    <input type="checkbox" id="sv-show-arrows" checked onchange="onSpinValleyControlChange()" /> ΔE Arrows
-                  </label>
-                  <label class="castep-chk-lbl" title="Show magnified VBM zoom insets around K and K'">
-                    <input type="checkbox" id="sv-show-insets" checked onchange="onSpinValleyControlChange()" /> K / K' Insets
-                  </label>
                   <label class="castep-chk-lbl" title="Shade metallic Fermi-crossing zones on Splitting &amp; Polarization plots">
                     <input type="checkbox" id="sv-show-ef-zone" checked onchange="onSpinValleyControlChange()" /> E<sub>F</sub> Crossing
+                  </label>
+                  <label class="castep-chk-lbl" title="Show VBM ΔE(K) / ΔE(K') double-headed splitting arrows">
+                    <input type="checkbox" id="sv-show-arrows" checked onchange="onSpinValleyControlChange()" /> ΔE Arrows
+                  </label>
+                  <label class="castep-chk-lbl" title="Also show CBM splitting callout arrows on the main Band Structure plot">
+                    <input type="checkbox" id="sv-show-cbm-arrows" onchange="onSpinValleyControlChange()" /> CBM Arrows
                   </label>
                 </div>
               </div>
@@ -6265,16 +6282,28 @@
                   </div>
                 </div>
 
-                <!-- Sub-View Switcher Strip -->
+                <!-- Sub-View Switcher Strip (v213 Strictly Single-Row + Inline Band Zoom Toggle) -->
                 <div class="sv-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-sv-view="dual_edge"
-                    onclick="setSpinValleyView('dual_edge')">⚡ K &amp; −K Band Edges (Broken-Y)</button>
+                    onclick="setSpinValleyView('dual_edge')">⚡ K &amp; −K Band Edges</button>
                   <button type="button" class="sv-view-tab-btn" data-sv-view="band"
-                    onclick="setSpinValleyView('band')">📊 Band Structure &amp; Insets</button>
+                    onclick="setSpinValleyView('band')">📊 Band &amp; Zoom Insets</button>
                   <button type="button" class="sv-view-tab-btn" data-sv-view="splitting"
-                    onclick="setSpinValleyView('splitting')">📈 Spin &amp; Valley Splitting (meV)</button>
+                    onclick="setSpinValleyView('splitting')">📈 Spin &amp; Valley (meV)</button>
                   <button type="button" class="sv-view-tab-btn" data-sv-view="polarization"
-                    onclick="setSpinValleyView('polarization')">🧲 Polarization (%) &amp; BZ Map</button>
+                    onclick="setSpinValleyView('polarization')">🧲 Polarization &amp; BZ</button>
+                  <div id="sv-band-inset-inline" class="sv-inset-inline-bar" style="display:none;"
+                    title="Toggle magnified VBM and/or CBM zoom insets on the Band Structure plot">
+                    <span class="sv-inset-inline-lbl">Zoom:</span>
+                    <label class="sv-inset-pill-chk" style="color:#991b1b;">
+                      <input type="checkbox" id="sv-inline-vbm-insets" checked
+                        onchange="onSpinValleyInsetToggle('vbm', this.checked)" /> VBM
+                    </label>
+                    <label class="sv-inset-pill-chk" style="color:#0369a1;">
+                      <input type="checkbox" id="sv-inline-cbm-insets" checked
+                        onchange="onSpinValleyInsetToggle('cbm', this.checked)" /> CBM
+                    </label>
+                  </div>
                 </div>
 
                 <!-- Interactive Band Structure & Evolution Sweep Player + Video / GIF Exporter (v209 Single-Row) -->
@@ -10135,10 +10164,10 @@
     onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=210_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=210_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=210_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=210_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=210_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=210_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=213_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=213_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=213_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=213_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=206_v116_vesta_viewer"
