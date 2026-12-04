@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:14:56.077Z",
+  "exported_at": "2026-12-04T11:15:37.497Z",
   "profile": {
     "publications": [
       {
@@ -8004,14 +8004,14 @@
       "shortTab": "L6: m*, μ & Drude",
       "level": "Interm. → Adv.",
       "levelClass": "adv",
-      "readTime": "22 min",
+      "readTime": "25 min",
       "toolPane": "transport",
       "toolName": "m* & Drude",
       "title": "Lecture 6: Carrier Effective Mass (Band &amp; DOS), Semiconductor Mobility &amp; Drude Transport",
       "subtitle": "Connecting band curvature, direct DFT DOS, acoustic/polar/impurity scattering, and Boltzmann–Drude effective mass &amp; relaxation time for electrons and holes.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "effective mass parabolic kane non-parabolic dos effective mass conductivity mass mobility bardeen shockley takagi deformation potential frohlich polar optical brooks herring impurity matthiessen drude effective mass relaxation time plasma frequency exciton einstein diffusion",
       "objectives": [
         "Extract directional electron and hole effective masses <i>m</i>*<sub>e</sub>, <i>m</i>*<sub>h</sub> using Parabolic and Kane Non-Parabolic band-edge fits.",
