@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:15:56.887Z",
+  "exported_at": "2026-12-04T11:16:15.735Z",
   "profile": {
     "publications": [
       {
@@ -8265,14 +8265,14 @@
       "shortTab": "L10: Stoner & Spin",
       "level": "Advanced",
       "levelClass": "adv",
-      "readTime": "18 min",
+      "readTime": "25 min",
       "toolPane": "electronic",
       "toolName": "Band & PDOS",
       "title": "Lecture 10: Exchange Splitting, Spin Polarization, Half-Metallicity &amp; Stoner Itinerant Magnetism",
       "subtitle": "Quantifying spin-resolved DOS asymmetry, Fermi-level spin polarization <i>P</i>(<i>E</i><sub>F</sub>), exchange splitting &Delta;<sub>ex</sub>, the Stoner criterion <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>) &gt; 1, and electric-field / doping-induced spontaneous ferromagnetism.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 27, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "exchange splitting delta_ex spin polarization P(EF) half metal half-metallicity stoner model stoner criterion stoner parameter I itinerant ferromagnetism paramagnetic susceptibility enhancement rigid band van hove singularity doping electric field induced magnetism pdos",
       "objectives": [
         "Compute the spin-resolved total density of states <i>D</i>(<i>E</i>), Fermi-level spin asymmetry &Delta;<i>D</i>(<i>E</i><sub>F</sub>), spin polarization <i>P</i>(<i>E</i><sub>F</sub>), and integrated total magnetic moment <i>M</i><sub>tot</sub> from first-principles DOS/PDOS.",
