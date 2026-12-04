@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:13:48.355Z",
+  "exported_at": "2026-12-04T11:14:01.353Z",
   "profile": {
     "publications": [
       {
@@ -7736,14 +7736,14 @@
       "shortTab": "L2: XC, DFT-D & +U",
       "level": "Basic → Interm.",
       "levelClass": "basic",
-      "readTime": "18 min",
+      "readTime": "20 min",
       "toolPane": "files",
       "toolName": "Param Builder & Files",
       "title": "Lecture 2: Exchange–Correlation Functionals (Jacob's Ladder), Dispersion (DFT-D) &amp; DFT+U",
       "subtitle": "How approximations to <i>E</i><sub>xc</sub>[<i>n</i>] govern fundamental band gaps, derivative discontinuity &Delta;<sub>xc</sub>, lattice constants, van der Waals binding, and strongly correlated 3d/4f magnetism.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "exchange correlation lda gga pbe pbesol meta-gga scan r2scan hybrid hse06 b3lyp jacob ladder self-interaction derivative discontinuity bandgap dispersion vdw grimme dft-d2 dft-d3 ts hubbard dft+u dudarev",
       "objectives": [
         "Explain the physical decomposition of <i>E</i><sub>xc</sub>[<i>n</i>] into Fermi exchange, dynamical Coulomb correlation, and self-interaction cancellation.",
