@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:14:09.462Z",
+  "exported_at": "2026-12-04T11:14:37.807Z",
   "profile": {
     "publications": [
       {
@@ -7944,14 +7944,14 @@
       "shortTab": "L5: Bands & PDOS",
       "level": "Intermediate",
       "levelClass": "interm",
-      "readTime": "16 min",
+      "readTime": "15 min",
       "toolPane": "electronic",
       "toolName": "Band & PDOS",
       "title": "Lecture 5: Electronic Band Structure, Density of States (DOS / PDOS) &amp; Orbital Hybridization",
       "subtitle": "Reading <i>E<sub>n</sub></i>(<b>k</b>) dispersion relations along standard Brillouin-zone paths, spin polarization <i>P</i>(<i>E</i><sub>F</sub>), and decoding orbital bonding via projected DOS.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "December 2, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "band structure dispersion vbm cbm direct indirect bandgap semiconductor metal half-metal spin polarization dos density of states pdos projected orbital hybridization d-band center brillouin path",
       "objectives": [
         "Interpret <i>E<sub>n</sub></i>(<b>k</b>) dispersion curves along standard high-symmetry BZ paths (&Gamma;&ndash;M&ndash;K&ndash;&Gamma;, &Gamma;&ndash;X&ndash;M&ndash;&Gamma;&ndash;R).",
