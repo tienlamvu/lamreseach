@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:15:48.898Z",
+  "exported_at": "2026-12-04T11:15:56.887Z",
   "profile": {
     "publications": [
       {
@@ -8138,14 +8138,14 @@
       "shortTab": "L8: Δρ & ELF",
       "level": "Interm. → Adv.",
       "levelClass": "adv",
-      "readTime": "16 min",
+      "readTime": "15 min",
       "toolPane": "chdiff",
       "toolName": "Charge Diff (Δρ)",
       "title": "Lecture 8: Charge Density Difference (&Delta;&rho;), Planar Charge Transfer, Work Function &amp; ELF",
       "subtitle": "Visualizing real-space bond formation, interfacial electron accumulation/depletion, integrated charge transfer &Delta;Q(z), dipole-corrected work functions, Bader QTAIM, and ELF bonding topology.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "charge density difference chdiff charg_frm deformation density planar average integrated charge transfer deltaQ work function dipole correction elf electron localization function bader qtaim isosurface",
       "objectives": [
         "Distinguish deformation density (*.chdiff) from interfacial/adsorption differential density (&rho;<sub>AB</sub> &minus; &rho;<sub>A</sub> &minus; &rho;<sub>B</sub>).",
