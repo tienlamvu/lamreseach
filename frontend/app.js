@@ -38140,3 +38140,428 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     window.initNewsMastheadWeather();
   }
 })();
+
+
+// ============================================================================
+// v225 UNIVERSAL TABLE FIT-TO-WIDTH & DRAG-TO-RESIZE COLUMNS (site-wide)
+// - Every data table (current & future, incl. dynamically rendered ones) is
+//   auto-fitted to its container on desktop (no horizontal scrollbar).
+// - Drag any header column border to resize; neighbour column compensates so
+//   the table always stays exactly within the margins.
+// - Double-click a column border to reset that table to its default widths.
+// - Widths persist per table (localStorage) across re-renders & reloads.
+// - Opt-out: add data-no-colresize to a table or any ancestor.
+// ============================================================================
+(function _initUniversalTableColumnResizer() {
+  if (window.__crInit) return;
+  window.__crInit = true;
+
+  const LS_KEY = "cd_table_colw_v1";
+  const MIN_COL = 26;          // px minimum column width while dragging
+  const FIT_MIN_COL = 38;      // px minimum column width for auto-fit
+  const FIT_MIN_VW = 900;      // auto-fit only on desktop-sized viewports
+  const EXCLUDE_SEL = '[contenteditable="true"], [contenteditable=""], .katex, .katex-display, [data-no-colresize]';
+
+  let store = {};
+  try { store = JSON.parse(localStorage.getItem(LS_KEY) || "{}") || {}; } catch (e) { store = {}; }
+  const saveStore = () => {
+    try {
+      const keys = Object.keys(store);
+      if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete store[k]);
+      localStorage.setItem(LS_KEY, JSON.stringify(store));
+    } catch (e) { /* quota / private mode */ }
+  };
+
+  // ---------- Table structure helpers ----------
+  function isEligible(table) {
+    if (!table || table.tagName !== "TABLE" || !table.isConnected) return false;
+    if (table.closest(EXCLUDE_SEL)) return false;
+    const disp = getComputedStyle(table).display;
+    if (disp !== "table" && disp !== "inline-table") return false;
+    return true;
+  }
+
+  function getResizeRow(table) {
+    const thead = table.tHead;
+    let cands = [];
+    if (thead && thead.rows.length) cands = Array.from(thead.rows).reverse();
+    else if (table.rows.length) cands = [table.rows[0]];
+    for (const r of cands) {
+      const cells = r.cells;
+      if (!cells || cells.length < 2) continue;
+      let ok = true;
+      for (const c of cells) { if (c.colSpan > 1) { ok = false; break; } }
+      if (!ok) continue;
+      // Validate against first body row column count (if any)
+      const tb = table.tBodies && table.tBodies[0];
+      const br = tb && tb.rows[0];
+      if (br && br !== r) {
+        let cnt = 0;
+        for (const c of br.cells) cnt += c.colSpan || 1;
+        if (cnt && cnt !== cells.length) return null;
+      }
+      return r;
+    }
+    return null;
+  }
+
+  function cellText(c) {
+    return (c.textContent || "").replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 24);
+  }
+
+  function tableSignature(table, row) {
+    let anchor = "";
+    let p = table.parentElement;
+    for (let i = 0; p && i < 12; i++, p = p.parentElement) {
+      if (p.id) { anchor = p.id; break; }
+    }
+    const cls = Array.from(table.classList).filter(c => !c.startsWith("cr-")).join(".");
+    return `${anchor}|${table.id || ""}|${cls}|${Array.from(row.cells).map(cellText).join("|")}`;
+  }
+
+  function contentWidth(el) {
+    const cs = getComputedStyle(el);
+    return el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  }
+
+  // Available width = parent content box, clipped by the nearest horizontal scroll/clip container
+  function availableWidth(table) {
+    const parent = table.parentElement;
+    if (!parent) return 0;
+    let avail = contentWidth(parent);
+    let p = parent;
+    for (let i = 0; p && p !== document.body && i < 10; i++, p = p.parentElement) {
+      const ox = getComputedStyle(p).overflowX;
+      if (ox === "auto" || ox === "scroll" || ox === "hidden" || ox === "clip") {
+        avail = Math.min(avail, contentWidth(p));
+        break;
+      }
+    }
+    return Math.max(0, Math.floor(avail));
+  }
+
+  function getCols(table, n) {
+    let cg = null;
+    for (const ch of table.children) { if (ch.tagName === "COLGROUP") { cg = ch; break; } }
+    if (cg && !cg.dataset.crOwn) {
+      const cols = Array.from(cg.querySelectorAll("col"));
+      if (cols.length !== n || cols.some(c => (c.span || 1) > 1)) return null;
+      cols.forEach(c => { if (c.dataset.crOrig === undefined) c.dataset.crOrig = c.getAttribute("style") || ""; });
+      return cols;
+    }
+    if (cg && cg.dataset.crOwn && cg.children.length !== n) { cg.remove(); cg = null; }
+    if (!cg) {
+      cg = document.createElement("colgroup");
+      cg.dataset.crOwn = "1";
+      for (let i = 0; i < n; i++) cg.appendChild(document.createElement("col"));
+      const ref = table.caption ? table.caption.nextSibling : table.firstChild;
+      table.insertBefore(cg, ref);
+    }
+    return Array.from(cg.children);
+  }
+
+  function applyWidths(table, row, pcts, widthSpec, mode) {
+    const n = row.cells.length;
+    const cols = getCols(table, n);
+    if (!cols) return false;
+    if (table.dataset.crOrigStyle === undefined) table.dataset.crOrigStyle = table.getAttribute("style") || "";
+    table.style.tableLayout = "fixed";
+    table.style.width = widthSpec || "100%";
+    cols.forEach((c, i) => { c.style.width = `${pcts[i].toFixed(3)}%`; });
+    table.classList.add("cr-fixed");
+    table.__crSig = tableSignature(table, row);
+    table.__crN = n;
+    table.__crMode = mode;
+    Array.from(row.cells).forEach(c => {
+      if (!c.hasAttribute("title")) {
+        const t = (c.textContent || "").trim();
+        if (t) c.setAttribute("title", t);
+      }
+    });
+    return true;
+  }
+
+  function unfreeze(table) {
+    if (!table.classList.contains("cr-fixed")) return;
+    for (const ch of Array.from(table.children)) {
+      if (ch.tagName !== "COLGROUP") continue;
+      if (ch.dataset.crOwn) ch.remove();
+      else ch.querySelectorAll("col").forEach(c => {
+        if (c.dataset.crOrig !== undefined) {
+          if (c.dataset.crOrig) c.setAttribute("style", c.dataset.crOrig); else c.removeAttribute("style");
+          delete c.dataset.crOrig;
+        }
+      });
+    }
+    if (table.dataset.crOrigStyle !== undefined) {
+      if (table.dataset.crOrigStyle) table.setAttribute("style", table.dataset.crOrigStyle); else table.removeAttribute("style");
+      delete table.dataset.crOrigStyle;
+    }
+    table.classList.remove("cr-fixed");
+    table.__crSig = null; table.__crN = 0; table.__crMode = null;
+  }
+
+  // Current rendered widths -> percentages of their sum
+  function measurePcts(row) {
+    const ws = Array.from(row.cells).map(c => c.getBoundingClientRect().width);
+    const sum = ws.reduce((a, b) => a + b, 0) || 1;
+    return { ws, sum, pcts: ws.map(w => (w / sum) * 100) };
+  }
+
+  // Proportional shrink-to-fit; columns with empty headers (checkbox / icon actions) keep the width
+  // their content actually needs (so icon toolbars are never clipped)
+  function computeFit(row, avail) {
+    const cells = Array.from(row.cells);
+    const ws = cells.map(c => c.getBoundingClientRect().width);
+    const fixed = cells.map((c, i) => !(c.textContent || "").trim() && ws[i] <= 160);
+    const table = row.closest("table");
+    const bodyRows = [];
+    if (table) for (const tb of table.tBodies) for (const r of tb.rows) { if (bodyRows.length < 40) bodyRows.push(r); }
+    fixed.forEach((isFixed, i) => {
+      if (!isFixed) return;
+      let need = ws[i];
+      bodyRows.forEach(r => {
+        const c = r.cells[i];
+        if (!c || c.colSpan > 1) return;
+        const cs = getComputedStyle(c);
+        const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        let inner = 0;
+        for (const ch of c.children) inner = Math.max(inner, ch.scrollWidth);
+        need = Math.max(need, c.scrollWidth, inner + pad + 2);
+      });
+      ws[i] = Math.min(need, 220);
+    });
+    let fixedSum = 0;
+    ws.forEach((w, i) => { if (fixed[i]) fixedSum += w; });
+    const flexAvail = Math.max(avail - fixedSum, avail * 0.5);
+    const out = ws.slice();
+    let flexIdx = ws.map((_, i) => i).filter(i => !fixed[i]);
+    let remaining = flexAvail;
+    // iterative proportional scaling honouring a minimum width
+    for (let iter = 0; iter < 6 && flexIdx.length; iter++) {
+      const sumFlex = flexIdx.reduce((a, i) => a + ws[i], 0) || 1;
+      const f = remaining / sumFlex;
+      const below = flexIdx.filter(i => ws[i] * f < Math.min(FIT_MIN_COL, ws[i]));
+      if (!below.length) { flexIdx.forEach(i => { out[i] = ws[i] * f; }); break; }
+      below.forEach(i => { out[i] = Math.min(FIT_MIN_COL, ws[i]); remaining -= out[i]; });
+      flexIdx = flexIdx.filter(i => !below.includes(i));
+    }
+    const total = out.reduce((a, b) => a + b, 0) || 1;
+    return out.map(w => (w / total) * 100);
+  }
+
+  // ---------- Core evaluation (idempotent) ----------
+  function evaluate(table) {
+    if (!isEligible(table)) return;
+    const row = getResizeRow(table);
+    if (!row) { if (table.classList.contains("cr-fixed")) unfreeze(table); return; }
+    table.classList.add("cr-ready");
+    const rect = table.getBoundingClientRect();
+    if (rect.width <= 0 || !table.parentElement) return; // hidden: ResizeObserver will retry when shown
+    const sig = tableSignature(table, row);
+    const n = row.cells.length;
+
+    if (table.classList.contains("cr-fixed") && (table.__crSig !== sig || table.__crN !== n)) {
+      unfreeze(table);
+    }
+
+    const desktop = window.innerWidth >= FIT_MIN_VW;
+    const saved = store[sig];
+    if (saved && Array.isArray(saved.p) && saved.p.length === n) {
+      if (table.__crMode !== "user" || table.__crSig !== sig) applyWidths(table, row, saved.p, saved.w || "100%", "user");
+      clampToAvail(table);
+      return;
+    }
+    if (!desktop) {
+      if (table.__crMode === "auto") unfreeze(table);
+      return;
+    }
+    if (table.__crMode) { clampToAvail(table); return; }
+    const avail = availableWidth(table);
+    const par = table.parentElement;
+    const parOx = getComputedStyle(par).overflowX;
+    const contentOverflow = (parOx === "auto" || parOx === "scroll" || parOx === "hidden") &&
+      par.scrollWidth > par.clientWidth + 2 && rect.width >= contentWidth(par) - 2;
+    if (avail > 0 && (rect.width > avail + 2 || contentOverflow)) {
+      const pcts = computeFit(row, avail);
+      applyWidths(table, row, pcts, "100%", "auto");
+      clampToAvail(table);
+    }
+  }
+
+  // If the parent itself is wider than the visible container, pin table to the visible px width
+  function clampToAvail(table) {
+    if (!table.classList.contains("cr-fixed")) return;
+    const avail = availableWidth(table);
+    const w = table.getBoundingClientRect().width;
+    if (avail > 0 && w > avail + 2) table.style.width = `${avail}px`;
+    else if (table.style.width.endsWith("px")) {
+      table.style.width = "100%";
+      if (table.getBoundingClientRect().width > avail + 2 && avail > 0) table.style.width = `${avail}px`;
+    }
+  }
+
+  // ---------- Observers ----------
+  const ro = (typeof ResizeObserver !== "undefined") ? new ResizeObserver(entries => {
+    for (const en of entries) {
+      const el = en.target;
+      for (const t of el.querySelectorAll(":scope > table")) evaluate(t);
+    }
+  }) : null;
+  const observedParents = new WeakSet();
+
+  function track(table) {
+    const p = table.parentElement;
+    if (ro && p && !observedParents.has(p)) { observedParents.add(p); ro.observe(p); }
+    evaluate(table);
+  }
+
+  let pending = new Set();
+  let scheduled = false;
+  function flush() {
+    scheduled = false;
+    const list = Array.from(pending);
+    pending.clear();
+    list.forEach(t => { try { track(t); } catch (e) { /* never break the page */ } });
+  }
+  function queue(t) {
+    if (!t) return;
+    pending.add(t);
+    if (!scheduled) { scheduled = true; Promise.resolve().then(flush); }
+  }
+  function scanAll() { document.querySelectorAll("table").forEach(queue); }
+
+  const mo = new MutationObserver(records => {
+    for (const r of records) {
+      const tgt = r.target;
+      if (tgt.nodeType === 1) {
+        if (tgt.tagName === "TABLE") queue(tgt);
+        else if (tgt.closest) { const t = tgt.closest("table"); if (t) queue(t); }
+      }
+      for (const nd of r.addedNodes) {
+        if (nd.nodeType !== 1) continue;
+        if (nd.tagName === "TABLE") queue(nd);
+        else if (nd.getElementsByTagName) { for (const t of nd.getElementsByTagName("table")) queue(t); }
+      }
+    }
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(scanAll, 140);
+  }, { passive: true });
+
+  // ---------- Pointer interaction: hover cursor, drag, double-click reset ----------
+  function hitBoundary(target, x, coarse) {
+    if (!target || !target.closest) return null;
+    const cell = target.closest("th, td");
+    if (!cell) return null;
+    const table = cell.closest("table");
+    if (!table || !table.classList.contains("cr-ready") || table.closest(EXCLUDE_SEL)) return null;
+    const row = getResizeRow(table);
+    if (!row || cell.parentElement !== row) return null;
+    const n = row.cells.length;
+    const idx = cell.cellIndex;
+    const rect = cell.getBoundingClientRect();
+    const tol = coarse ? 12 : 5;
+    if (x >= rect.right - tol && idx < n - 1) return { table, row, i: idx };
+    if (x <= rect.left + tol && idx > 0) return { table, row, i: idx - 1 };
+    return null;
+  }
+
+  const rootEl = document.documentElement;
+  let drag = null;
+  let suppressClickUntil = 0;
+
+  document.addEventListener("pointermove", e => {
+    if (drag) return;
+    if (e.buttons) { rootEl.classList.remove("cr-col-hover"); return; }
+    const hit = hitBoundary(e.target, e.clientX, e.pointerType !== "mouse");
+    rootEl.classList.toggle("cr-col-hover", !!hit);
+  }, { passive: true });
+
+  document.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const hit = hitBoundary(e.target, e.clientX, e.pointerType !== "mouse");
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { table, row, i } = hit;
+    const m = measurePcts(row);
+    const avail = availableWidth(table);
+    const tw = table.getBoundingClientRect().width;
+    const widthSpec = (avail > 0 && tw < avail - 2) ? `${((tw / avail) * 100).toFixed(3)}%` : "100%";
+    if (!applyWidths(table, row, m.pcts, widthSpec, "user")) return;
+    const cols = getCols(table, row.cells.length);
+    drag = {
+      table, row, i, cols, widthSpec,
+      startX: e.clientX,
+      wL: m.ws[i], wR: m.ws[i + 1], sum: m.sum,
+      pcts: m.pcts.slice(), moved: false
+    };
+    rootEl.classList.add("cr-col-dragging");
+    rootEl.classList.remove("cr-col-hover");
+  }, true);
+
+  document.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 1) drag.moved = true;
+    const pair = drag.wL + drag.wR;
+    const newL = Math.min(Math.max(drag.wL + dx, MIN_COL), pair - MIN_COL);
+    const newR = pair - newL;
+    drag.pcts[drag.i] = (newL / drag.sum) * 100;
+    drag.pcts[drag.i + 1] = (newR / drag.sum) * 100;
+    drag.cols[drag.i].style.width = `${drag.pcts[drag.i].toFixed(3)}%`;
+    drag.cols[drag.i + 1].style.width = `${drag.pcts[drag.i + 1].toFixed(3)}%`;
+  }, { passive: true });
+
+  function endDrag() {
+    if (!drag) return;
+    const { table, row, pcts, widthSpec } = drag;
+    const sig = tableSignature(table, row);
+    delete store[sig]; // re-insert as most-recent entry
+    store[sig] = { p: pcts.map(v => +v.toFixed(3)), w: widthSpec };
+    saveStore();
+    table.__crSig = sig;
+    suppressClickUntil = Date.now() + 400;
+    drag = null;
+    rootEl.classList.remove("cr-col-dragging");
+  }
+  document.addEventListener("pointerup", endDrag, true);
+  document.addEventListener("pointercancel", endDrag, true);
+
+  // Prevent header sort clicks firing after a resize gesture
+  document.addEventListener("click", e => {
+    if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; }
+  }, true);
+
+  // Double-click border => reset table to default widths
+  document.addEventListener("dblclick", e => {
+    const hit = hitBoundary(e.target, e.clientX, false);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sig = tableSignature(hit.table, hit.row);
+    delete store[sig];
+    saveStore();
+    unfreeze(hit.table);
+    evaluate(hit.table);
+    if (typeof showToast === "function") showToast("Column widths reset to default.", "info");
+  }, true);
+
+  window.resetAllTableColumnWidths = function () {
+    store = {};
+    saveStore();
+    document.querySelectorAll("table.cr-fixed").forEach(t => { unfreeze(t); evaluate(t); });
+  };
+  window.refitAllTables = scanAll;
+
+  function start() {
+    mo.observe(document.body, { childList: true, subtree: true });
+    scanAll();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

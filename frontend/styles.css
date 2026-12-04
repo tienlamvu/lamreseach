@@ -19760,3 +19760,60 @@ tr.pd-drop-below td {
   cursor: pointer;
 }
 .tr-ov-chip:hover { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+
+/* ============================================================================
+   v225 UNIVERSAL TABLE FIT-TO-WIDTH & DRAG-TO-RESIZE COLUMNS (site-wide)
+   ============================================================================ */
+html.cr-col-hover,
+html.cr-col-hover * {
+  cursor: col-resize !important;
+}
+html.cr-col-dragging,
+html.cr-col-dragging * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+table.cr-fixed {
+  table-layout: fixed !important;
+  min-width: 0 !important;
+}
+table.cr-fixed > thead > tr > th,
+table.cr-fixed > thead > tr > td,
+table.cr-fixed > tbody > tr > th,
+table.cr-fixed > tbody > tr > td,
+table.cr-fixed > tfoot > tr > th,
+table.cr-fixed > tfoot > tr > td,
+table.cr-fixed > tr > th,
+table.cr-fixed > tr > td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0 !important;
+  overflow-wrap: anywhere;
+}
+/* Column widths are owned by <colgroup> in managed tables (cell widths would fight them) */
+table.cr-fixed > thead > tr > th,
+table.cr-fixed > thead > tr > td,
+table.cr-fixed > tbody > tr > th,
+table.cr-fixed > tbody > tr > td,
+table.cr-fixed > tfoot > tr > th,
+table.cr-fixed > tfoot > tr > td,
+table.cr-fixed > tr > th,
+table.cr-fixed > tr > td {
+  width: auto !important;
+  max-width: none !important;
+}
+table.cr-fixed td input:not([type="checkbox"]):not([type="radio"]),
+table.cr-fixed td select,
+table.cr-fixed td textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* Subtle column-border hint when hovering a resizable header row */
+table.cr-ready > thead > tr:last-child:hover > th:not(:last-child),
+table.cr-ready > thead > tr:last-child:hover > td:not(:last-child) {
+  box-shadow: inset -2px 0 0 rgba(180, 83, 9, 0.28);
+}
+html.cr-col-dragging table.cr-fixed > thead > tr > th:not(:last-child) {
+  box-shadow: inset -2px 0 0 rgba(180, 83, 9, 0.55);
+}
