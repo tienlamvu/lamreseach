@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:15:37.497Z",
+  "exported_at": "2026-12-04T11:15:48.898Z",
   "profile": {
     "publications": [
       {
@@ -8071,14 +8071,14 @@
       "shortTab": "L7: Optical & KK",
       "level": "Advanced",
       "levelClass": "adv",
-      "readTime": "18 min",
+      "readTime": "20 min",
       "toolPane": "optics",
       "toolName": "Optical Tab",
       "title": "Lecture 7: Linear-Response Optical Properties, Dielectric Tensor &amp; Kramers–Kronig Relations",
       "subtitle": "From dipole momentum matrix elements in CASTEP <code>*.ome_bin</code> to complex dielectric tensor &varepsilon;(&omega;), f-sum rule, polarization anisotropy, absorption &alpha;(&omega;), EELS, and Tauc gaps.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "optical properties dielectric function epsilon1 epsilon2 kramers kronig f-sum rule ome_bin momentum matrix dipole polarized unpolarized polycrystalline scissors levine allan absorption refractive index reflectivity eels loss function tauc plot gw bse exciton",
       "objectives": [
         "Derive the interband imaginary dielectric tensor &varepsilon;<sub>2</sub>(&omega;) from Fermi's Golden Rule and CASTEP <code>*.ome_bin</code> momentum matrix elements.",
