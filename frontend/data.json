@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:14:37.807Z",
+  "exported_at": "2026-12-04T11:14:56.077Z",
   "profile": {
     "publications": [
       {
@@ -7877,14 +7877,14 @@
       "shortTab": "L4: Forces & Opt.",
       "level": "Intermediate",
       "levelClass": "interm",
-      "readTime": "18 min",
+      "readTime": "20 min",
       "toolPane": "convergence",
       "toolName": "Conv. & Forces",
       "title": "Lecture 4: Hellmann–Feynman Forces, Stress Tensor, Geometry Optimization, Phonons &amp; Catalysis",
       "subtitle": "How DFT relaxes atomic positions and lattice parameters to mechanical equilibrium, verifies dynamical phonon stability, and predicts electrocatalytic Gibbs free energy pathways.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "hellmann feynman force stress tensor pulay geometry optimization bfgs lbfgs tpsd formation energy cohesive surface energy adsorption gibbs free energy zpe phonon dynamical matrix neb activation barrier che",
       "objectives": [
         "Derive atomic forces from the Hellmann–Feynman theorem and understand why plane waves eliminate Pulay force artifacts.",
