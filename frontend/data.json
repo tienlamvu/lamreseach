@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T11:14:01.353Z",
+  "exported_at": "2026-12-04T11:14:09.462Z",
   "profile": {
     "publications": [
       {
@@ -7810,14 +7810,14 @@
       "shortTab": "L3: Bloch & PW/PP",
       "level": "Basic → Interm.",
       "levelClass": "basic",
-      "readTime": "18 min",
+      "readTime": "20 min",
       "toolPane": "builder",
       "toolName": "3D View & Slab",
       "title": "Lecture 3: Periodic Crystals, Bloch's Theorem, Plane Waves, Pseudopotentials &amp; k-Sampling",
       "subtitle": "How periodic boundary conditions reduce an infinite Avogadro-scale crystal to one unit cell, a plane-wave cutoff <i>E</i><sub>cut</sub>, PAW/USPP pseudopotentials, and an irreducible k-point grid.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "crystal lattice bravais reciprocal brillouin zone bloch theorem plane wave cutoff ecut pseudopotential ncpp uspp paw otfg monkhorst pack kpoint smearing methfessel paxton slab vacuum miller index",
       "objectives": [
         "Relate real-space Bravais lattice vectors A to reciprocal-space vectors B and the First Brillouin Zone.",
