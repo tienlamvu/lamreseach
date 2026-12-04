@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T10:25:44.618Z",
+  "exported_at": "2026-12-04T11:13:48.355Z",
   "profile": {
     "publications": [
       {
@@ -7669,14 +7669,14 @@
       "shortTab": "L1: Quantum & HK/KS",
       "level": "Foundation",
       "levelClass": "basic",
-      "readTime": "18 min",
+      "readTime": "20 min",
       "toolPane": "convergence",
       "toolName": "Conv. & Forces",
       "title": "Lecture 1: Quantum Many-Body Problem, Hohenberg–Kohn Theorems & Kohn–Sham DFT",
       "subtitle": "From the exact 3N-dimensional Schrödinger equation and Levy–Lieb constrained search to the self-consistent Kohn–Sham orbital formalism and Pulay/Kerker SCF mixing.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "November 24, 2026",
+      "updatedAt": "December 4, 2026",
       "keywords": "schrodinger born oppenheimer many-body hohenberg kohn levy lieb variational kohn-sham janak scf self-consistent field pulay kerker hartree density functional convergence",
       "objectives": [
         "Explain why solving the interacting many-electron Schrödinger equation directly is exponentially intractable and derive the Born–Oppenheimer separation.",
