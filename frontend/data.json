@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-04T00:49:13.064Z",
+  "exported_at": "2026-12-04T01:31:45.995Z",
   "profile": {
     "publications": [
       {
@@ -6858,7 +6858,6 @@
     "1795140936916",
     "10.1021/acsnano.4c01033",
     "1794980221631",
-    "10.1103/physrevb.104.035409",
     "1794966757448",
     "10.1038/s41524-022-00916-2",
     "1794966735670",
@@ -6882,12 +6881,13 @@
     "1794572062022",
     "10.1038/s41467-026-69635-2",
     "1794572009312",
-    "10.1103/physrevb.105.195410",
     "10.1038/s41467-026-78372-5",
     "10.1016/j.mtcomm.2024.110641",
     "10.1126/science.1249625",
     "10.1038/s41563-019-0431-3",
-    "10.1021/acs.nanolett.5c00628"
+    "10.1021/acs.nanolett.5c00628",
+    "10.1103/physrevb.104.035409",
+    "10.1103/physrevb.105.195410"
   ],
   "deleted_papers_map": {
     "4": 1796177186611,
@@ -6898,7 +6898,6 @@
     "1795140936916": 1796177186611,
     "10.1021/acsnano.4c01033": 1796177186611,
     "1794980221631": 1796177186611,
-    "10.1103/physrevb.104.035409": 1796177186611,
     "1794966757448": 1796177186610,
     "10.1038/s41524-022-00916-2": 1796177186610,
     "1794966735670": 1796177186610,
@@ -6922,12 +6921,13 @@
     "1794572062022": 1796177186610,
     "10.1038/s41467-026-69635-2": 1796177186610,
     "1794572009312": 1796177186610,
-    "10.1103/physrevb.105.195410": 1796177186610,
     "10.1038/s41467-026-78372-5": 1796177186610,
     "10.1016/j.mtcomm.2024.110641": 1796177186611,
     "10.1126/science.1249625": 1796177186611,
     "10.1038/s41563-019-0431-3": 1796177186611,
-    "10.1021/acs.nanolett.5c00628": 1796177186611
+    "10.1021/acs.nanolett.5c00628": 1796177186611,
+    "10.1103/physrevb.104.035409": 1796177186611,
+    "10.1103/physrevb.105.195410": 1796177186610
   },
   "deleted_schedule": [],
   "deleted_schedule_map": {},
@@ -7533,6 +7533,50 @@
       "contributions_text": "",
       "show_corresponding": false,
       "content_html": "<p>Deputy Minister of Science and Technology Pham Duc Long made the call at a ceremony announcing the Vietnam Digital Technology Enterprise Map 2026 and honouring the Top 10 Vietnam Digital Technology Enterprises 2026 on November 18.</p><p>The event was organised by the Vietnam Software and IT Services Association (VINASA) under the sponsorship of the Ministry of Science and Technology.</p><p><strong>83 enterprises featured on Vietnam's 2026 technology map</strong></p><p>Following three rounds of evaluation involving 230 participating enterprises, 83 companies were selected for inclusion in the Vietnam Digital Technology Enterprise Map 2026.</p><p>The map features 108 positions across 11 sectors, while 51 Top 10 titles were awarded to outstanding enterprises.</p><p>The evaluation process used VINASA's TechMap methodology, developed from the Gartner Magic Quadrant model.</p><p>Companies were assessed against 10 criteria organised along two dimensions: vision and execution.</p><p>A single enterprise may appear in multiple positions on the map, reflecting both the technologies it has mastered and the markets in which those technologies are applied.</p><p>The results indicate that Vietnamese technology companies are moving beyond traditional software outsourcing and electronics assembly towards higher-value activities, including semiconductor design and the development and operation of complex systems for international customers.</p><p>Some enterprises are also making progress in mastering strategic technologies.</p><p>Viettel, for example, has trained a Vietnamese-language artificial intelligence model with 120 billion parameters, while FPT has begun trial operations at a semiconductor testing facility.</p><p>Artificial intelligence attracted the highest number of applications in this year's programme.</p><p>Numerous Vietnamese enterprises have integrated AI directly into software development processes and are providing specialised solutions to hundreds of customers in more than 30 countries.</p><p><strong>Leading companies urged to build collaborative ecosystems</strong></p><p>Speaking at the ceremony, VINASA Chairman Nguyen Van Khoa said this year's programme introduced a new approach to evaluating technology enterprises.</p><p>Rather than simply assessing what companies claim they can do, the programme increasingly requires them to demonstrate measurable results.</p><p>\"The Top 10 title is not merely recognition but a public commitment to responsibilities towards customers, the industry and the country,\" Khoa said.</p><p>He stressed that Vietnam's ambition to develop 10 internationally competitive AI brands by 2030 would depend on the efforts of companies investing in innovation and technological capabilities today.</p><p>Deputy Minister Long praised the digital technology enterprise map for providing a clearer picture of the industry's actual capabilities and supporting evidence-based policymaking.</p><p>He said digital technology enterprises must become central players in Vietnam's innovation ecosystem and progressively master strategic technologies to help implement the Politburo's Resolution 57 on breakthroughs in science, technology, innovation and national digital transformation.</p><p>To promote substantive development in the digital technology sector, Long outlined four priorities.</p><p>First, the enterprise map should function as a dynamic database supporting policymaking and connecting technological capabilities with the practical needs of ministries, sectors and local authorities.</p><p>VINASA should continuously update and verify enterprise information to ensure that the database accurately reflects technological developments.</p><p>Second, ministries, government agencies and local administrations should actively identify and commission solutions to real socioeconomic challenges, creating market opportunities for Vietnamese technology companies.</p><p>Third, enterprises should change their approach to market development and core technological capabilities.</p><p>Rather than focusing primarily on applying existing technologies, companies should increasingly master the technologies themselves.</p><p>They should also move beyond selling ready-made products and work directly with government agencies and local authorities to address specific problems, avoiding superficial digital transformation.</p><p>Fourth, leading enterprises recognised by the programme should publicly identify the technologies and fields in which they have established expertise.</p><p>They should then create opportunities for collaboration, helping establish interconnected ecosystems in which businesses can share capabilities, support one another and grow together.</p><p>Long expressed hope that VINASA would be able to announce such a collaborative ecosystem in 2027.</p><p><strong>Digital technology map to connect Vietnam with global partners</strong></p><p>The Ministry of Science and Technology pledged to continue working with VINASA and the business community to create a favourable environment for technological innovation.</p><p>The ministry also aims to strengthen connections between domestic technological capabilities and the country's socioeconomic development priorities.</p><p>Following the awards ceremony, the online enterprise map at top10ict.com will continue to receive regular data updates.</p><p>The platform is designed to provide reliable information about Vietnamese technology companies and their capabilities.</p><p>It is also expected to facilitate connections between Vietnamese enterprises and approximately 4,000 agencies, organisations and investors across nearly 100 economies.</p><p>By improving transparency and enabling more effective partnerships, the initiative aims to help Vietnamese technology enterprises expand their international presence while strengthening cooperation within the domestic digital industry.</p>"
+    },
+    {
+      "id": "news_1796347903959",
+      "title": "Dasomi Celebrates 30th Anniversary",
+      "subtitle": "30 Years of “Sharing Love with Those Around Us, and Wisdom with Society”",
+      "category": "News",
+      "story_format": "magazine",
+      "status": "Published",
+      "is_featured": false,
+      "special_issue_id": "",
+      "regular_issue_id": "",
+      "source_name": "S-PRESS",
+      "source_url": "https://www.spressnews.com/news/articleView.html?idxno=139695",
+      "manual_numbering": false,
+      "authors": "S-PRESS",
+      "corresponding_email": "",
+      "affiliations": "1. Office of Public Relations, SKKU",
+      "authors_data": [
+        {
+          "name": "S-PRESS",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": []
+        }
+      ],
+      "affiliations_data": [
+        {
+          "id": 1,
+          "text": "Office of Public Relations, SKKU"
+        }
+      ],
+      "received_date": "",
+      "revised_date": "",
+      "published_date": "2026-12-04",
+      "doi": "",
+      "cover_image": "https://cdn.spressnews.com/news/photo/202612/139695_73066_2254.jpg",
+      "cover_caption": "",
+      "keywords": "",
+      "abstract": "Dasomi, the SKKU Social Responsibility Organization, founded in 1996, celebrated its 30th anniversary this year with a special event reflecting on three decades of service and bringing together generations of current and former members.",
+      "show_affiliations": false,
+      "show_contributions": false,
+      "contributions_text": "",
+      "show_corresponding": false,
+      "content_html": "<p>Dasomi, the SKKU Social Responsibility Organization, founded in 1996, celebrated its 30th anniversary this year with a special event reflecting on three decades of service and bringing together generations of current and former members.</p><p>The Dasomi 30th Anniversary Ceremony was held at SKKU’s Natural Sciences Campus at 6 p.m. on Friday, November 27. Around 100 alumni and current members who have contributed to Dasomi’s history gathered to commemorate its 30-year journey.</p><p>▲ Congratulatory remarks by President Yoo Ji-Beom<br>The first part of the ceremony, held at the auditorium of Samsung Library, opened with welcoming and congratulatory remarks. President Yoo Ji-Beom said, “Research and education are not the only ways a university can contribute to society,” adding, “SKKU will continue to support students so that their social contribution activities can grow and continue.”</p><p>Jun-Sang Lee, Vice President of Student Affairs, also congratulated the organization, saying, “The initiatives that Dasomi has led with a strong sense of responsibility have helped make social contribution an important part of SKKU’s student culture.”</p><p>▲ Presentation on Dasomi’s 30-year history<br>A central part of the event looked back on Dasomi’s 30-year history while highlighting its activities today. During the 30th Anniversary History Report and 2026 Activity Report, Dasomi leader Dong-wan Yoo introduced major milestones since the organization’s founding in 1996 and shared the achievements of this year’s programs, including the SKKU Blood Donation Campaign and the Learn and Give Project.</p><p>A promotional video shown afterward captured Dasomi members taking part in various community service activities, highlighting the dedication behind their work.</p><p>▲ Presentation of plaques of appreciation<br>The ceremony also included the presentation of plaques of appreciation to those who contributed to Dasomi’s growth and the establishment of a culture of social responsibility at SKKU. Plaques were presented to Myung-jun Cho, a member of Dasomi’s first cohort and one of its founding members; Vice President of Student Affairs Jun-Sang Lee; and the Office of Student Affairs at SKKU.</p><p>The first part of the event concluded with a prize drawing and group photo.</p><p>▲ Part 2, “Dasomi 30th Anniversary Night”<br>The celebration continued with the second part, “Dasomi 30th Anniversary Night,” held at The S Lounge on the seventh floor of the CNS Center. From 7 to 8:30 p.m., alumni and current students gathered over dinner to share their experiences with Dasomi, talk about life after graduation, and connect across generations, strengthening their shared sense of community and belonging.</p><p>Reflecting on the event, Dong-wan Yoo said, “2026 has been an especially active year for Dasomi as we celebrate the 30th anniversary of its founding. Building on the 30 years of history that Dasomi has created, I hope the organization will continue to grow and develop over the next 30 years.”</p><p>For the past three decades, Dasomi has helped foster a culture of social responsibility at SKKU under the motto “Sharing Love with Those Around Us, and Wisdom with Society.” Building on the momentum of its 30th anniversary, the organization plans to continue creating sustainable social value through a wide range of community engagement and social contribution activities.</p>"
     }
   ],
   "deleted_news_articles": [
