@@ -9169,7 +9169,7 @@ body.is-admin #cv-exclusive-owner-notice {
   line-height: 1.65;
   background: #ffffff;
   border-radius: 8px;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* 1. Academic Header & Breadcrumb Bar (Cleaned up: No fake journal branding) */
@@ -9948,22 +9948,25 @@ sup.nature-author-sup {
   word-break: break-all;
 }
 
-/* 4. Sticky Sidebar Column Styles */
+/* 4. Sticky Sidebar Column Styles (v227: full height, zero inner scroll, true right-flank sticky) */
 .nature-sidebar-col {
   min-width: 0;
+  align-self: stretch;
 }
 .nature-sticky-sidebar {
   position: sticky;
-  top: 76px;
+  top: calc(var(--app-header-h, 112px) + 12px);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
+  max-height: none !important;
+  overflow: visible !important;
 }
 .nature-sidebar-card {
   background: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
-  padding: 16px 18px;
+  padding: 14px 16px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 .nature-sidebar-card-title {
@@ -10024,16 +10027,16 @@ sup.nature-author-sup {
   border-color: #b91c1c;
 }
 
-/* TOC in Sidebar */
+/* TOC in Sidebar (v227: show full list without inner vertical scrollbar) */
 .nature-toc-list {
   list-style: none;
   padding: 0;
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 380px;
-  overflow-y: auto;
+  gap: 4px;
+  max-height: none !important;
+  overflow: visible !important;
 }
 .nature-toc-item a {
   display: block;
@@ -10113,6 +10116,7 @@ sup.nature-author-sup {
   border-radius: 8px !important;
   padding: 0 !important;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04) !important;
+  overflow: visible !important;
 }
 
 /* ==========================================================================
@@ -11170,8 +11174,9 @@ sup {
   background: #ffffff;
 }
 .castep-atoms-table-scroll {
-  max-height: 310px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
+  overflow-x: auto;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
 }
@@ -12036,8 +12041,9 @@ sup {
   text-decoration: underline;
 }
 .ms-gw-table-scroll {
-  max-height: 620px;
-  overflow: auto;
+  max-height: none;
+  overflow-y: visible;
+  overflow-x: auto;
   border: 1px solid #0284c7;
   background: #ffffff;
 }
@@ -14278,8 +14284,8 @@ sup {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: calc(100vh - 235px);
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
 }
 .dft-sec-link {
   display: block;
@@ -19559,20 +19565,24 @@ tr.pd-drop-below td {
     overflow-x: auto;
   }
 
-  /* 5) Article / Lecture / Turnitin Sticky Sidebars (isolated scroll) */
+  /* 5) Article / Lecture / Turnitin Sticky Sidebars (v227: Article & Lecture right sidebars full-height sticky, no inner scroll) */
   .dft-sections-aside {
+    position: sticky;
     top: calc(var(--app-header-h, 112px) + 12px);
+    align-self: start;
   }
   .dft-sections-nav {
-    max-height: calc(100vh - var(--app-header-h, 112px) - 96px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .nature-sidebar-col {
+    align-self: stretch;
   }
   .nature-sticky-sidebar {
+    position: sticky;
     top: calc(var(--app-header-h, 112px) + 12px);
-    max-height: calc(100vh - var(--app-header-h, 112px) - 24px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: none !important;
+    overflow: visible !important;
   }
   .turnitin-sidebar {
     top: calc(var(--app-header-h, 112px) + 12px);
@@ -19590,8 +19600,6 @@ tr.pd-drop-below td {
   .rm-inspector,
   .mp-drawer,
   .mp-grid-main,
-  .dft-sections-nav,
-  .nature-sticky-sidebar,
   .turnitin-sidebar {
     scrollbar-width: thin;
     scrollbar-color: rgba(168, 139, 110, 0.45) transparent;
@@ -19604,8 +19612,6 @@ tr.pd-drop-below td {
   .rm-inspector::-webkit-scrollbar,
   .mp-drawer::-webkit-scrollbar,
   .mp-grid-main::-webkit-scrollbar,
-  .dft-sections-nav::-webkit-scrollbar,
-  .nature-sticky-sidebar::-webkit-scrollbar,
   .turnitin-sidebar::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -19618,8 +19624,6 @@ tr.pd-drop-below td {
   .rm-inspector::-webkit-scrollbar-track,
   .mp-drawer::-webkit-scrollbar-track,
   .mp-grid-main::-webkit-scrollbar-track,
-  .dft-sections-nav::-webkit-scrollbar-track,
-  .nature-sticky-sidebar::-webkit-scrollbar-track,
   .turnitin-sidebar::-webkit-scrollbar-track {
     background: transparent;
   }
@@ -19631,8 +19635,6 @@ tr.pd-drop-below td {
   .rm-inspector::-webkit-scrollbar-thumb,
   .mp-drawer::-webkit-scrollbar-thumb,
   .mp-grid-main::-webkit-scrollbar-thumb,
-  .dft-sections-nav::-webkit-scrollbar-thumb,
-  .nature-sticky-sidebar::-webkit-scrollbar-thumb,
   .turnitin-sidebar::-webkit-scrollbar-thumb {
     background: rgba(168, 139, 110, 0.42);
     border-radius: 999px;
@@ -19645,8 +19647,6 @@ tr.pd-drop-below td {
   .rm-inspector::-webkit-scrollbar-thumb:hover,
   .mp-drawer::-webkit-scrollbar-thumb:hover,
   .mp-grid-main::-webkit-scrollbar-thumb:hover,
-  .dft-sections-nav::-webkit-scrollbar-thumb:hover,
-  .nature-sticky-sidebar::-webkit-scrollbar-thumb:hover,
   .turnitin-sidebar::-webkit-scrollbar-thumb:hover {
     background: rgba(180, 83, 9, 0.65);
   }
@@ -19876,4 +19876,18 @@ table.cr-ready > thead > tr:last-child:hover > td:not(:last-child) {
 }
 html.cr-col-dragging table.cr-fixed > thead > tr > th:not(:last-child) {
   box-shadow: inset -2px 0 0 rgba(180, 83, 9, 0.55);
+}
+
+/* ============================================================================
+   v227 FULL VERTICAL TABLE DISPLAY (site-wide, current & future tables)
+   Eliminates inner vertical scrollbars on data tables while preserving the
+   fixed 3-pane Reference Manager (.rm-table-wrap) and explicit opt-outs.
+   ============================================================================ */
+.castep-atoms-table-scroll,
+.ms-gw-table-scroll,
+div:has(> table.cr-ready):not(.rm-table-wrap):not(.modal-box):not([data-keep-table-vscroll]),
+div:has(> table.pd-data-table):not([data-keep-table-vscroll]),
+div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
+  max-height: none !important;
+  overflow-y: visible !important;
 }
