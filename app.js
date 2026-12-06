@@ -35049,10 +35049,10 @@ function openNewsJournalModal(articleId) {
     const hasPopoverInfo = Boolean(hasAffs || showMailIcon || auth.is_co_first);
     const innerContent = `<span class="nature-author-name-text">${escapeHtml(auth.name)}</span>${fullSup ? `<sup class="nature-author-sup">${escapeHtml(fullSup)}</sup>` : ""}${showMailIcon ? `<span class="nature-author-email-icon" title="Corresponding Author">&#9993;</span>` : ""}`;
     if (hasPopoverInfo) {
-      return `<span class="nature-author-item" data-author-index="${idx}"><a class="nature-author-link" href="javascript:void(0)" onclick="toggleNatureAuthorPopover(event, '${escapeHtml(article.id)}', ${idx})">${innerContent}</a>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
+      return `<span class="nature-author-item" data-author-index="${idx}"><a class="nature-author-link" href="javascript:void(0)" onclick="toggleNatureAuthorPopover(event, '${escapeHtml(article.id)}', ${idx})">${innerContent}</a>${!isLast ? `<span class="nature-author-sep">,</span>` : ""}</span>`;
     }
-    return `<span class="nature-author-item" data-author-index="${idx}"><span class="nature-author-plain">${innerContent}</span>${!isLast ? `<span class="nature-author-sep">, </span>` : ""}</span>`;
-  }).join("");
+    return `<span class="nature-author-item" data-author-index="${idx}"><span class="nature-author-plain">${innerContent}</span>${!isLast ? `<span class="nature-author-sep">,</span>` : ""}</span>`;
+  }).join(" ");
 
   const affsTerminalHtml = structuredAffs.map(a => `
     <p class="nature-aff-item">${structuredAffs.length > 1 ? `<span class="nature-aff-num">${a.id}.</span> ` : ""}${escapeHtml(a.text)}</p>
