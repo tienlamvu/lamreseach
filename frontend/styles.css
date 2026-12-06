@@ -15214,7 +15214,13 @@ textarea.dft-ed-code-surface::placeholder {
   gap: 12px;
 }
 #castep-pane-potential .tr-tables-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tr-tables-grid > *,
+.castep-conv-tables-grid > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .tr-tables-grid .pd-data-table th,
 .tr-tables-grid .pd-data-table td {
@@ -20383,5 +20389,81 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 @media (max-width: 375px) {
   .castep-kpi-grid {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* ============================================================================
+   v229 DESKTOP, LAPTOP, TABLET & MOBILE MICRO-GLITCH ZERO-TOLERANCE POLISH
+   ============================================================================ */
+/* 1) Desktop & Laptop: prevent 3D View fieldset <legend> clipping & allow Potential toolbar wrapping on 1280px laptops */
+.vesta-left-props fieldset legend,
+.vesta-fieldset legend,
+#tab-castep fieldset legend {
+  white-space: normal !important;
+  max-width: 100% !important;
+  line-height: 1.25 !important;
+}
+@media (max-width: 1360px) {
+  .pot-toolbar .pot-tb-row,
+  .pot-toolbar .pot-tb-actions,
+  .castep-tb-row {
+    flex-wrap: wrap !important;
+  }
+}
+#castep-potential-canvas {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+/* 2) Calendar today date badge always a crisp 24x24 circle (never oval on touch screens) */
+.cal-m-day-btn {
+  width: 24px !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+/* 3) Tablet & Mobile (<= 900px): CastAn toolbars wrap cleanly without horizontal clipping, Calendar filters balanced */
+@media (max-width: 900px) {
+  .castep-plot-toolbar,
+  .castep-tb-row,
+  .pot-tb-row,
+  .castep-ctrl-grp,
+  .castep-ctrl-pill,
+  .castep-tb-actions,
+  .pot-tb-actions,
+  .pot-chk-grp {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    box-sizing: border-box !important;
+  }
+  .castep-dock-title {
+    white-space: normal !important;
+    max-width: 100% !important;
+    line-height: 1.3 !important;
+  }
+  .castep-ctrl-pill select,
+  .castep-ctrl-grp select {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .finder-filter-grid-3 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .cal-pro-filters {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+  }
+  .cal-pro-search {
+    flex: 1 1 200px !important;
+    max-width: 100% !important;
+  }
+  .cal-pro-select {
+    flex: 1 1 130px !important;
   }
 }

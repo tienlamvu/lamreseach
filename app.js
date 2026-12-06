@@ -18470,7 +18470,7 @@ function renderAcademicCvSheet(prof) {
       <div style="flex:1; min-width:260px;">
         <div class="cv-name">${escapeHtml(prof.full_name || "Vu Tien Lam")}</div>
         <div class="cv-role">${escapeHtml(prof.title_role || "Ph.D. Candidate in Computational Materials Science")}</div>
-        <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")} • Advisor: <strong>${escapeHtml(prof.advisor || "")}</strong></div>
+        <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")}${prof.advisor ? ` • Advisor: <strong>${escapeHtml(prof.advisor)}</strong>` : ""}</div>
         <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
           <span class="badge badge-blue">📊 Citations: ${prof.total_citations || 0}</span>
           <span class="badge badge-purple">📈 h-index: ${prof.h_index || 0}</span>
