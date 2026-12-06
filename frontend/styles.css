@@ -11248,9 +11248,15 @@ sup {
   font-family: monospace;
   color: #0f172a;
 }
-.castep-conv-charts-grid, .castep-conv-tables-grid {
+.castep-conv-charts-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+/* v226: Stack multi-column CASTEP analysis tables (Mulliken, m*/Drude, Stoner, Convergence) vertically for full-width legibility */
+.castep-conv-tables-grid {
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 .castep-files-grid {
@@ -15198,8 +15204,11 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .tr-tables-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
   gap: 12px;
+}
+#castep-pane-potential .tr-tables-grid {
+  grid-template-columns: 1fr;
 }
 .tr-tables-grid .pd-data-table th,
 .tr-tables-grid .pd-data-table td {
@@ -15207,7 +15216,7 @@ textarea.dft-ed-code-surface::placeholder {
   font-size: 11px;
   white-space: nowrap;
 }
-@media (max-width: 960px) {
+@media (max-width: 1240px) {
   .tr-tables-grid { grid-template-columns: 1fr; }
 }
 /* Post-Data Processing Canvas Toolbar, Zoom & Live Plot Format Controls (v207 Unified) */
@@ -19762,7 +19771,7 @@ tr.pd-drop-below td {
 .tr-ov-chip:hover { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
 
 /* ============================================================================
-   v225 UNIVERSAL TABLE FIT-TO-WIDTH & DRAG-TO-RESIZE COLUMNS (site-wide)
+   v226 UNIVERSAL TABLE FIT-TO-WIDTH & DRAG-TO-RESIZE COLUMNS (site-wide)
    ============================================================================ */
 html.cr-col-hover,
 html.cr-col-hover * {
@@ -19774,24 +19783,49 @@ html.cr-col-dragging * {
   user-select: none !important;
   -webkit-user-select: none !important;
 }
+/* Hidden measurement clone (never alters visual layout) */
+table.cr-measure {
+  position: fixed !important;
+  left: -99999px !important;
+  top: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  table-layout: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+table.cr-measure > thead > tr > th,
+table.cr-measure > thead > tr > td,
+table.cr-measure > tbody > tr > th,
+table.cr-measure > tbody > tr > td,
+table.cr-measure > tr > th,
+table.cr-measure > tr > td {
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+table.cr-measure.cr-measure-nat > thead > tr > th,
+table.cr-measure.cr-measure-nat > thead > tr > td,
+table.cr-measure.cr-measure-nat > tbody > tr > th,
+table.cr-measure.cr-measure-nat > tbody > tr > td,
+table.cr-measure.cr-measure-nat > tr > th,
+table.cr-measure.cr-measure-nat > tr > td {
+  white-space: nowrap !important;
+}
+table.cr-measure.cr-measure-min > thead > tr > th,
+table.cr-measure.cr-measure-min > thead > tr > td {
+  white-space: normal !important;
+}
 table.cr-fixed {
   table-layout: fixed !important;
   min-width: 0 !important;
 }
-table.cr-fixed > thead > tr > th,
-table.cr-fixed > thead > tr > td,
-table.cr-fixed > tbody > tr > th,
-table.cr-fixed > tbody > tr > td,
-table.cr-fixed > tfoot > tr > th,
-table.cr-fixed > tfoot > tr > td,
-table.cr-fixed > tr > th,
-table.cr-fixed > tr > td {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0 !important;
-  overflow-wrap: anywhere;
-}
-/* Column widths are owned by <colgroup> in managed tables (cell widths would fight them) */
+/* Column widths are owned by <colgroup>; never split words/numbers mid-character */
 table.cr-fixed > thead > tr > th,
 table.cr-fixed > thead > tr > td,
 table.cr-fixed > tbody > tr > th,
@@ -19802,6 +19836,32 @@ table.cr-fixed > tr > th,
 table.cr-fixed > tr > td {
   width: auto !important;
   max-width: none !important;
+  min-width: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* When space is tight, wrap multi-word headers cleanly at word boundaries */
+table.cr-fixed.cr-wrap-th > thead > tr > th,
+table.cr-fixed.cr-wrap-th > thead > tr > td {
+  white-space: normal !important;
+  line-height: 1.25;
+}
+/* Gentle compact mode before any text truncation is allowed */
+table.cr-measure.cr-compact > thead > tr > th,
+table.cr-measure.cr-compact > thead > tr > td,
+table.cr-fixed.cr-compact > thead > tr > th,
+table.cr-fixed.cr-compact > thead > tr > td {
+  padding: 5px 5px !important;
+  font-size: 10.8px !important;
+}
+table.cr-measure.cr-compact > tbody > tr > td,
+table.cr-measure.cr-compact > tbody > tr > th,
+table.cr-fixed.cr-compact > tbody > tr > td,
+table.cr-fixed.cr-compact > tbody > tr > th {
+  padding: 4px 5px !important;
+  font-size: 11px !important;
 }
 table.cr-fixed td input:not([type="checkbox"]):not([type="radio"]),
 table.cr-fixed td select,
