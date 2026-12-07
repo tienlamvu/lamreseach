@@ -1607,15 +1607,23 @@
   function checkAndHandleDftLectureDeepLink() {
     const info = extractDftLectureFromUrl();
     if (!info || !info.lecId) return false;
+    const dftPane = document.getElementById("tab-dft-theory");
+    const alreadySame = Boolean(
+      dftPane && dftPane.classList.contains("active") &&
+      _activeLectureId === info.lecId &&
+      document.getElementById("dft-theory-root")?.children.length > 0
+    );
     _activeLectureId = info.lecId;
-    if (typeof switchTabByName === "function") {
-      switchTabByName("dft-theory", { skipUrlSync: true });
-    } else if (typeof switchTab === "function") {
-      switchTab("dft-theory", null, { skipUrlSync: true });
+    if (!alreadySame) {
+      if (typeof switchTabByName === "function") {
+        switchTabByName("dft-theory", { skipUrlSync: true });
+      } else if (typeof switchTab === "function") {
+        switchTab("dft-theory", null, { skipUrlSync: true });
+      }
+      renderDftTheoryTab(info.lecId, true);
     }
-    renderDftTheoryTab(info.lecId, true);
     if (info.sectionId) {
-      setTimeout(() => scrollToDftSection(info.sectionId, info.lecId, false), 220);
+      setTimeout(() => scrollToDftSection(info.sectionId, info.lecId, false), alreadySame ? 40 : 220);
     }
     return true;
   }

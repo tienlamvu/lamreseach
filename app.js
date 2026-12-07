@@ -798,6 +798,15 @@ function handleAppRouteFromUrl(opts = {}) {
   if (typeof extractArticleIdFromUrl === "function") {
     const artId = extractArticleIdFromUrl();
     if (artId) {
+      const newsPane = document.getElementById("tab-news");
+      const fullView = document.getElementById("news-full-article-view");
+      const alreadyViewingSame = Boolean(
+        newsPane && newsPane.classList.contains("active") &&
+        fullView && fullView.style.display !== "none" &&
+        typeof NEWS_STATE !== "undefined" &&
+        String(NEWS_STATE.currentJournalArticleId || "") === String(artId)
+      );
+      if (alreadyViewingSame) return true;
       switchTab("news", null, { skipUrlSync: true });
       if (typeof openNewsJournalModal === "function") openNewsJournalModal(artId);
       return true;
@@ -990,6 +999,20 @@ function switchTab(tabId, btnEl, opts = {}) {
     }
   } else if (tabId === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
+  }
+  if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
+    // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
+    if (NEWS_STATE._retryTimer) {
+      clearInterval(NEWS_STATE._retryTimer);
+      NEWS_STATE._retryTimer = null;
+    }
+    NEWS_STATE._openSeq = (NEWS_STATE._openSeq || 0) + 1;
+    NEWS_STATE.currentJournalArticleId = null;
+    if (typeof closeNatureAuthorPopover === "function") closeNatureAuthorPopover();
+    const _fv = document.getElementById("news-full-article-view");
+    const _cv = document.getElementById("news-catalog-view");
+    if (_fv) _fv.style.display = "none";
+    if (_cv) _cv.style.display = "block";
   }
   if (tabId !== "dft-theory" && typeof clearDftLectureUrlParam === "function") {
     clearDftLectureUrlParam();
@@ -6502,9 +6525,11 @@ function refreshAllWorkspaceViews() {
   if (typeof renderAcademicCvSheet === "function") renderAcademicCvSheet(STATE.profile);
   if (typeof renderNewsTab === "function") renderNewsTab();
   if (typeof NEWS_STATE !== "undefined" && NEWS_STATE.currentJournalArticleId && typeof openNewsJournalModal === "function") {
+    const newsPane = document.getElementById("tab-news");
     const fullView = document.getElementById("news-full-article-view");
-    if (fullView && fullView.style.display !== "none") {
-      openNewsJournalModal(NEWS_STATE.currentJournalArticleId);
+    // v230: ONLY silently refresh an open article if #tab-news is ACTUALLY active & visible; preserve scroll position!
+    if (newsPane && newsPane.classList.contains("active") && fullView && fullView.style.display !== "none") {
+      openNewsJournalModal(NEWS_STATE.currentJournalArticleId, { preserveScroll: true, skipUrlSync: true });
     }
   }
 }
@@ -34953,8 +34978,33 @@ window.parseLegacyAuthors = parseLegacyAuthors;
 window.getArticleStructuredAffiliations = getArticleStructuredAffiliations;
 window.getArticleStructuredAuthors = getArticleStructuredAuthors;
 
+// --- Smooth Header-Aware In-Article Section Scroller (v230: never mutates hash or jumps back to top) ---
+function scrollToNatureSection(sectionId) {
+  if (!sectionId) return;
+  if (typeof closeNatureAuthorPopover === "function") closeNatureAuthorPopover();
+  const fullPaper = document.getElementById("news-full-paper-body");
+  const el = (fullPaper && fullPaper.querySelector(`[id="${sectionId}"]`)) || document.getElementById(sectionId);
+  if (!el) return;
+  const header = document.querySelector(".top-app-header");
+  const isStickyHdr = header && getComputedStyle(header).position === "sticky";
+  const hdrOffset = isStickyHdr ? Math.ceil(header.getBoundingClientRect().height) + 18 : 16;
+  const targetY = Math.max(0, window.scrollY + el.getBoundingClientRect().top - hdrOffset);
+  window.scrollTo({ top: targetY, behavior: "smooth" });
+}
+window.scrollToNatureSection = scrollToNatureSection;
+
 // --- Professional Scientific Journal Reader (Nature Index / npj Computational Materials Aesthetic) ---
-function openNewsJournalModal(articleId) {
+function openNewsJournalModal(articleId, opts = {}) {
+  const preserveScroll = Boolean(opts && opts.preserveScroll);
+  const skipUrlSync = Boolean(opts && opts.skipUrlSync);
+  const savedScrollY = preserveScroll ? (window.scrollY || window.pageYOffset || 0) : 0;
+
+  if (NEWS_STATE._retryTimer) {
+    clearInterval(NEWS_STATE._retryTimer);
+    NEWS_STATE._retryTimer = null;
+  }
+  const reqSeq = (NEWS_STATE._openSeq = (NEWS_STATE._openSeq || 0) + 1);
+
   const articles = loadNewsArticles();
   let article = (String(articleId) === "preview_temp" && NEWS_STATE.previewTempArticle)
     ? NEWS_STATE.previewTempArticle
@@ -34969,7 +35019,10 @@ function openNewsJournalModal(articleId) {
   // Always show full view container and hide catalog
   if (catalogView) catalogView.style.display = "none";
   if (fullArticleView) fullArticleView.style.display = "block";
-  if (typeof switchTab === "function") switchTab("news");
+  const newsPaneNow = document.getElementById("tab-news");
+  if (!newsPaneNow || !newsPaneNow.classList.contains("active")) {
+    if (typeof switchTab === "function") switchTab("news", null, { skipUrlSync: true });
+  }
 
   if (!article) {
     if (!window._DATA_JSON_LOADED) {
@@ -34983,14 +35036,22 @@ function openNewsJournalModal(articleId) {
         `;
       }
       let retryCount = 0;
-      const retryTimer = setInterval(() => {
+      NEWS_STATE._retryTimer = setInterval(() => {
+        // Abort cleanly if user navigated to another tab or opened a different article while loading
+        const stillOnNews = document.getElementById("tab-news")?.classList.contains("active");
+        if (reqSeq !== NEWS_STATE._openSeq || !stillOnNews) {
+          clearInterval(NEWS_STATE._retryTimer);
+          NEWS_STATE._retryTimer = null;
+          return;
+        }
         retryCount += 1;
         const freshArticles = loadNewsArticles();
         const found = freshArticles.find(a => String(a.id) === String(articleId));
         if (found || retryCount >= 25) {
-          clearInterval(retryTimer);
+          clearInterval(NEWS_STATE._retryTimer);
+          NEWS_STATE._retryTimer = null;
           if (found) {
-            openNewsJournalModal(articleId);
+            openNewsJournalModal(articleId, opts);
           } else {
             renderNotFoundArticle(articleId, fullPaperBody, breadcrumb);
           }
@@ -35006,12 +35067,14 @@ function openNewsJournalModal(articleId) {
   const newsSlug = (typeof TAB_URL_SLUGS !== "undefined" && TAB_URL_SLUGS.news) ? TAB_URL_SLUGS.news : "updates/news";
   const canonicalUrl = `${window.location.origin}${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(article.id)}`;
 
-  try {
-    const nextPath = `${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(article.id)}`;
-    if (`${window.location.pathname}${window.location.search}` !== nextPath) {
-      history.replaceState({ tabId: "news", articleId: article.id }, "", nextPath);
-    }
-  } catch (e) {}
+  if (!skipUrlSync) {
+    try {
+      const nextPath = `${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(article.id)}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextPath) {
+        history.replaceState({ tabId: "news", articleId: article.id }, "", nextPath);
+      }
+    } catch (e) {}
+  }
 
   const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
   const categoryName = (article.category || "Research Article");
@@ -35124,7 +35187,7 @@ function openNewsJournalModal(articleId) {
 
   const tocListHtml = tocList.map(item => `
     <li class="nature-toc-item ${item.isSub ? 'nature-toc-sub' : ''}">
-      <a href="#${item.id}" onclick="event.preventDefault(); document.getElementById('${item.id}')?.scrollIntoView({ behavior: 'smooth', block: 'start' });">
+      <a href="#${item.id}" onclick="event.preventDefault(); scrollToNatureSection('${item.id}');">
         ${escapeHtml(item.label)}
       </a>
     </li>
@@ -35187,7 +35250,7 @@ function openNewsJournalModal(articleId) {
   }
   const tocListHtmlFinal = tocList.map(item => `
     <li class="nature-toc-item ${item.isSub ? 'nature-toc-sub' : ''}">
-      <a href="#${item.id}" onclick="event.preventDefault(); document.getElementById('${item.id}')?.scrollIntoView({ behavior: 'smooth', block: 'start' });">
+      <a href="#${item.id}" onclick="event.preventDefault(); scrollToNatureSection('${item.id}');">
         ${escapeHtml(item.label)}
       </a>
     </li>
@@ -35507,11 +35570,12 @@ function openNewsJournalModal(articleId) {
   if (catalogView) catalogView.style.display = "none";
   if (fullArticleView) fullArticleView.style.display = "block";
 
-  // Ensure news tab is active
-  if (typeof switchTab === "function") switchTab("news");
-
-  // Smooth scroll to top of article page
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  // v230: Only scroll to top on explicit user open; preserve scroll during background cloud refresh!
+  if (preserveScroll) {
+    window.scrollTo({ top: savedScrollY, behavior: "instant" });
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   // 2. Also populate legacy modal body for print or fallback
   const modalBody = document.getElementById("journal-paper-body");
@@ -35608,7 +35672,7 @@ function toggleNatureAuthorPopover(event, articleId, authorIdx) {
       </div>
     ` : ""}
     <div class="nature-popover-actions" style="margin-top:12px; padding-top:8px; border-top:1px solid #f3f4f6;">
-      <a href="#nature-sec-declarations" class="nature-popover-link-more" style="font-size:12px; color:#6b7280; text-decoration:underline;" onclick="closeNatureAuthorPopover(); document.getElementById('nature-sec-declarations')?.scrollIntoView({ behavior:'smooth' });">
+      <a href="#nature-sec-declarations" class="nature-popover-link-more" style="font-size:12px; color:#6b7280; text-decoration:underline;" onclick="event.preventDefault(); scrollToNatureSection('nature-sec-declarations');">
         View all author declarations &darr;
       </a>
     </div>
@@ -37629,7 +37693,22 @@ window.renderNotFoundArticle = renderNotFoundArticle;
 function checkAndHandleArticleDeepLink() {
   const artId = extractArticleIdFromUrl();
   if (artId) {
-    if (typeof switchTab === "function") switchTab("news");
+    const newsPane = document.getElementById("tab-news");
+    const fullView = document.getElementById("news-full-article-view");
+    const alreadyViewingSame = Boolean(
+      newsPane && newsPane.classList.contains("active") &&
+      fullView && fullView.style.display !== "none" &&
+      typeof NEWS_STATE !== "undefined" &&
+      String(NEWS_STATE.currentJournalArticleId || "") === String(artId)
+    );
+    if (alreadyViewingSame) {
+      // Silently refresh content in-place if data.json just arrived, without jumping scroll to top
+      if (typeof openNewsJournalModal === "function") {
+        openNewsJournalModal(artId, { preserveScroll: true, skipUrlSync: true });
+      }
+      return;
+    }
+    if (typeof switchTab === "function") switchTab("news", null, { skipUrlSync: true });
     if (typeof openNewsJournalModal === "function") {
       openNewsJournalModal(artId);
     }
@@ -37638,7 +37717,7 @@ function checkAndHandleArticleDeepLink() {
   try {
     const issueParam = new URLSearchParams(window.location.search || "").get("issue");
     if (issueParam && issueParam.trim()) {
-      if (typeof switchTab === "function") switchTab("news");
+      if (typeof switchTab === "function") switchTab("news", null, { skipUrlSync: true });
       if (typeof selectNewsSpecialIssue === "function") {
         selectNewsSpecialIssue(issueParam.trim());
       }
@@ -37651,11 +37730,40 @@ function checkAndHandleArticleDeepLink() {
 }
 
 window.addEventListener("hashchange", () => {
-  const artId = extractArticleIdFromUrl();
-  if (artId) {
-    if (typeof switchTab === "function") switchTab("news");
-    if (typeof openNewsJournalModal === "function") openNewsJournalModal(artId);
-  } else if (window.location.hash === "#news" || window.location.hash === "") {
+  // v230: Only inspect window.location.hash (NEVER re-read ?article= from location.search when an in-page anchor hash changes!)
+  const rawHash = (window.location.hash || "").replace(/^#/, "").trim();
+  if (!rawHash) {
+    const modal = document.getElementById("news-journal-modal");
+    if (modal && modal.classList.contains("open")) {
+      closeNewsJournalModal();
+    }
+    return;
+  }
+  // Ignore in-page section anchors (#nature-sec-*, #dft-sec-*, etc.) so clicking any section link NEVER reloads or scrolls to top
+  if (/^(nature-sec-|dft-sec-|sec-)/.test(rawHash)) return;
+
+  let hashArtId = null;
+  if (rawHash.includes("article=")) {
+    hashArtId = decodeURIComponent(rawHash.split("article=")[1].split("&")[0]).trim();
+  } else if (rawHash.includes("id=") && (rawHash.startsWith("news") || rawHash.startsWith("article"))) {
+    hashArtId = decodeURIComponent(rawHash.split("id=")[1].split("&")[0]).trim();
+  } else if (rawHash.startsWith("news/") || rawHash.startsWith("article/")) {
+    hashArtId = decodeURIComponent(rawHash.split("/")[1].split("?")[0]).trim();
+  }
+
+  if (hashArtId) {
+    const newsPane = document.getElementById("tab-news");
+    const fullView = document.getElementById("news-full-article-view");
+    const alreadyViewingSame = Boolean(
+      newsPane && newsPane.classList.contains("active") &&
+      fullView && fullView.style.display !== "none" &&
+      typeof NEWS_STATE !== "undefined" &&
+      String(NEWS_STATE.currentJournalArticleId || "") === String(hashArtId)
+    );
+    if (!alreadyViewingSame && typeof openNewsJournalModal === "function") {
+      openNewsJournalModal(hashArtId);
+    }
+  } else if (rawHash === "news") {
     const modal = document.getElementById("news-journal-modal");
     if (modal && modal.classList.contains("open")) {
       closeNewsJournalModal();

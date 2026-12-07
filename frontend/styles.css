@@ -20467,3 +20467,11 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
     flex: 1 1 130px !important;
   }
 }
+
+/* v230: Header-safe scroll margin for in-article section anchors */
+.nature-section,
+.nature-body-content h2,
+.nature-body-content h3,
+.dft-lec-sec {
+  scroll-margin-top: calc(var(--app-header-h, 112px) + 18px);
+}
