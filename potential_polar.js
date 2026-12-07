@@ -2551,11 +2551,12 @@ function _polAxisQuantumCm2(polar, crys, axis) {
 
 function _polMetricMeta(unit, axis) {
   const axLbl = axis === "mag" ? "|P|" : axis;
-  if (unit === "p2d")       return { short: `P_2D,${axLbl}`, html: `P<sub>2D,${axLbl}</sub>`, unit: "pC/m",    dec: 3 };
-  if (unit === "dipole_d")  return { short: `μ_${axLbl}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "D",       dec: 4 };
-  if (unit === "dipole_ea") return { short: `μ_${axLbl}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "e·Å",     dec: 5 };
-  if (unit === "p3d")       return { short: `P_${axLbl}`,    html: `P<sub>${axLbl}</sub>`,    unit: "C/m²",    dec: 6 };
-  return                           { short: `P_eff,${axLbl}`,html: `P<sub>eff,${axLbl}</sub>`,unit: "μC/cm²",  dec: 3 };
+  const axSci = axis === "mag" ? "|P|" : axis;
+  if (unit === "p2d")       return { short: `P_2D,${axLbl}`, sci: `P_{2D,${axSci}}`, html: `P<sub>2D,${axLbl}</sub>`, unit: "pC/m",    dec: 3 };
+  if (unit === "dipole_d")  return { short: `μ_${axLbl}`,    sci: `μ_{${axSci}}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "D",       dec: 4 };
+  if (unit === "dipole_ea") return { short: `μ_${axLbl}`,    sci: `μ_{${axSci}}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "e·Å",     dec: 5 };
+  if (unit === "p3d")       return { short: `P_${axLbl}`,    sci: `P_{${axSci}}`,    html: `P<sub>${axLbl}</sub>`,    unit: "C/m²",    dec: 6 };
+  return                           { short: `P_eff,${axLbl}`,sci: `P_{eff,${axSci}}`,html: `P<sub>eff,${axLbl}</sub>`,unit: "μC/cm²",  dec: 3 };
 }
 
 function _polConvertFromP3d(p3dCm2, crys, dEffA, unit) {
@@ -3512,19 +3513,87 @@ window._polRowDragEnd = _polRowDragEnd;
 function _polGetPlotStyle() {
   const st = (typeof getCastepPlotStyle === "function") ? getCastepPlotStyle() : {};
   return {
-    fontFamily: st.fontFamily || "'Times New Roman', Times, serif",
+    fontFamily: st.fontFamily || '"Times New Roman", Times, Georgia, serif',
     titleSize: st.titleSize || 14,
     axisLabelSize: st.axisLabelSize || 13,
-    tickSize: st.tickSize || 11.5,
-    legendSize: st.legendSize || 10.8,
-    borderWidth: st.borderWidth || 1.5,
-    lineWidth: st.lineWidth || 2.1,
+    tickSize: st.tickSize || 12,
+    legendSize: st.legendSize || 11,
+    borderWidth: st.borderWidth || 1.8,
+    lineWidth: st.lineWidth || 1.8,
     tickDir: st.tickDir || "in",
-    gridMode: st.gridMode || "subtle",
+    tickLength: st.tickLength || 5,
+    gridMode: st.gridMode || "off",
     boldAxes: st.boldAxes !== false,
-    inkColor: st.inkColor || "#0f172a",
+    inkColor: st.inkColor || "#000000",
     exportScale: st.exportScale || 4
   };
+}
+
+function _polPubMinus(str) {
+  const s = String(str ?? "");
+  return (typeof formatPubMinus === "function") ? formatPubMinus(s) : s.replace(/^-/, "\u2212");
+}
+
+function _polFmtSciSigned(v, dec = 3) {
+  if (!Number.isFinite(v)) return "—";
+  const c = _polCleanZero(v, dec);
+  return _polPubMinus((c >= 0 ? "+" : "") + c.toFixed(dec));
+}
+
+function _polDrawSci(ctx, text, x, y) {
+  if (typeof drawSciText === "function") drawSciText(ctx, text, x, y);
+  else ctx.fillText(String(text || "").replace(/[_{}]/g, ""), x, y);
+}
+
+function _polMeasureSci(ctx, text) {
+  if (typeof measureSciText === "function") return measureSciText(ctx, text);
+  return ctx.measureText(String(text || "").replace(/[_{}]/g, "")).width;
+}
+
+function _polDrawPillLabel(ctx, text, x, y, opts = {}) {
+  const padX = opts.padX ?? 5;
+  const padY = opts.padY ?? 2.5;
+  const fontPx = opts.fontPx ?? 11.5;
+  const align = opts.align || "center";
+  const valign = opts.valign || "middle";
+  ctx.save();
+  if (opts.font) ctx.font = opts.font;
+  const tw = _polMeasureSci(ctx, text);
+  const bw = tw + padX * 2;
+  const bh = fontPx + padY * 2;
+
+  let bx = x - bw * 0.5;
+  if (align === "left") bx = x;
+  else if (align === "right") bx = x - bw;
+
+  let by = y - bh * 0.5;
+  if (valign === "top") by = y;
+  else if (valign === "bottom") by = y - bh;
+
+  // Optional horizontal clamp inside plot frame
+  if (Number.isFinite(opts.minX) && bx < opts.minX) bx = opts.minX;
+  if (Number.isFinite(opts.maxX) && bx + bw > opts.maxX) bx = opts.maxX - bw;
+  if (Number.isFinite(opts.minY) && by < opts.minY) by = opts.minY;
+  if (Number.isFinite(opts.maxY) && by + bh > opts.maxY) by = opts.maxY - bh;
+
+  const r = opts.radius ?? 4;
+  ctx.fillStyle = opts.bg || "rgba(255, 255, 255, 0.94)";
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, bw, bh, r);
+  else ctx.rect(bx, by, bw, bh);
+  ctx.fill();
+  if (opts.border) {
+    ctx.strokeStyle = opts.border;
+    ctx.lineWidth = opts.borderWidth ?? 0.9;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = opts.color || "#0f172a";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  _polDrawSci(ctx, text, bx + bw * 0.5, by + bh * 0.5 + 0.5);
+  ctx.restore();
+  return { x: bx, y: by, w: bw, h: bh };
 }
 
 function _polNiceTicks(lo, hi, targetCount = 5) {
@@ -3551,7 +3620,7 @@ function _polFmtTick(v, step) {
   const c = _polCleanZero(v, 7);
   if (Math.abs(c) < 1e-12) return "0";
   const dec = step >= 1 ? 0 : Math.min(4, Math.max(1, Math.ceil(-Math.log10(Math.max(1e-8, step)))));
-  return c.toFixed(dec);
+  return _polPubMinus(c.toFixed(dec));
 }
 
 function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel, title, st, opts = {}) {
@@ -3559,23 +3628,26 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel
   const yTk = _polNiceTicks(yLo, yHi, opts.yTicks || 5);
   const toX = (x) => px + ((x - xLo) / Math.max(1e-12, xHi - xLo)) * pw;
   const toY = (y) => py + ph - ((y - yLo) / Math.max(1e-12, yHi - yLo)) * ph;
+  const axW = st.boldAxes ? "700 " : "";
 
   ctx.save();
-  // Grid lines
+  // Grid lines (honors shared Plot Format gridMode)
   if (st.gridMode !== "off") {
-    ctx.strokeStyle = st.gridMode === "normal" ? "#e2e8f0" : "rgba(148, 163, 184, 0.34)";
-    ctx.lineWidth = 0.85;
-    if (st.gridMode === "subtle") ctx.setLineDash([4, 4]);
-    for (const xv of xTk.ticks) {
-      const gx = toX(xv);
-      if (gx > px + 2 && gx < px + pw - 2) {
-        ctx.beginPath(); ctx.moveTo(gx, py); ctx.lineTo(gx, py + ph); ctx.stroke();
+    ctx.strokeStyle = st.gridMode === "normal" ? "#cbd5e1" : "#e5e7eb";
+    ctx.lineWidth = st.gridMode === "normal" ? 0.9 : 0.75;
+    if (st.gridMode === "subtle") ctx.setLineDash([3, 3]);
+    if (!opts.hideXTicks) {
+      for (const xv of xTk.ticks) {
+        const gx = toX(xv);
+        if (gx > px + 2 && gx < px + pw - 2) {
+          ctx.beginPath(); ctx.moveTo(Math.round(gx) + 0.5, py); ctx.lineTo(Math.round(gx) + 0.5, py + ph); ctx.stroke();
+        }
       }
     }
     for (const yv of yTk.ticks) {
       const gy = toY(yv);
       if (gy > py + 2 && gy < py + ph - 2) {
-        ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px, Math.round(gy) + 0.5); ctx.lineTo(px + pw, Math.round(gy) + 0.5); ctx.stroke();
       }
     }
     ctx.setLineDash([]);
@@ -3584,9 +3656,9 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel
   // Zero reference lines
   if (yLo < 0 && yHi > 0) {
     const zy = toY(0);
-    ctx.strokeStyle = "rgba(71, 85, 105, 0.45)";
+    ctx.strokeStyle = "rgba(71, 85, 105, 0.48)";
     ctx.lineWidth = 1.0;
-    ctx.setLineDash([5, 4]);
+    ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(px, zy); ctx.lineTo(px + pw, zy); ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -3604,22 +3676,28 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel
   ctx.lineWidth = st.borderWidth;
   ctx.strokeRect(px, py, pw, ph);
 
-  // Ticks & Tick Labels
-  const tLen = 5;
+  // Ticks & Tick Labels (honors shared tickDir: in / out / none)
+  const tLen = st.tickLength || 5;
+  const drawTicks = st.tickDir !== "none";
   const dirIn = st.tickDir !== "out";
+  const tickPad = st.tickDir === "out" ? (tLen + 4) : 6;
   ctx.fillStyle = st.inkColor;
   ctx.font = `${st.tickSize}px ${st.fontFamily}`;
 
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const xv of xTk.ticks) {
-    const gx = toX(xv);
-    if (gx < px - 1 || gx > px + pw + 1) continue;
-    ctx.beginPath();
-    ctx.moveTo(gx, py + ph); ctx.lineTo(gx, py + ph + (dirIn ? -tLen : tLen));
-    ctx.moveTo(gx, py); ctx.lineTo(gx, py + (dirIn ? tLen : -tLen));
-    ctx.stroke();
-    ctx.fillText(_polFmtTick(xv, xTk.step), gx, py + ph + (dirIn ? 5 : 9));
+  if (!opts.hideXTicks) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const xv of xTk.ticks) {
+      const gx = toX(xv);
+      if (gx < px - 1 || gx > px + pw + 1) continue;
+      if (drawTicks) {
+        ctx.beginPath();
+        ctx.moveTo(gx, py + ph); ctx.lineTo(gx, py + ph + (dirIn ? -tLen : tLen));
+        ctx.moveTo(gx, py); ctx.lineTo(gx, py + (dirIn ? tLen : -tLen));
+        ctx.stroke();
+      }
+      ctx.fillText(_polFmtTick(xv, xTk.step), gx, py + ph + tickPad);
+    }
   }
 
   ctx.textAlign = "right";
@@ -3627,36 +3705,37 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel
   for (const yv of yTk.ticks) {
     const gy = toY(yv);
     if (gy < py - 1 || gy > py + ph + 1) continue;
-    ctx.beginPath();
-    ctx.moveTo(px, gy); ctx.lineTo(px + (dirIn ? tLen : -tLen), gy);
-    if (!opts.rightAxis) {
-      ctx.moveTo(px + pw, gy); ctx.lineTo(px + pw + (dirIn ? -tLen : tLen), gy);
+    if (drawTicks) {
+      ctx.beginPath();
+      ctx.moveTo(px, gy); ctx.lineTo(px + (dirIn ? tLen : -tLen), gy);
+      if (!opts.rightAxis) {
+        ctx.moveTo(px + pw, gy); ctx.lineTo(px + pw + (dirIn ? -tLen : tLen), gy);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
-    ctx.fillText(_polFmtTick(yv, yTk.step), px - (dirIn ? 6 : 10), gy);
+    ctx.fillText(_polFmtTick(yv, yTk.step), px - tickPad, gy);
   }
 
-  // Axis labels & Title
-  const wFont = st.boldAxes ? "bold " : "";
+  // Axis labels & Title (using drawSciText for crisp scientific subscripts/superscripts!)
   ctx.fillStyle = st.inkColor;
-  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.font = `${axW}${st.axisLabelSize}px ${st.fontFamily}`;
   ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  ctx.fillText(xLabel, px + pw * 0.5, py + ph + 24);
+  ctx.textBaseline = "alphabetic";
+  _polDrawSci(ctx, xLabel, px + pw * 0.5, py + ph + tickPad + st.tickSize + 19);
 
   ctx.save();
   ctx.translate(px - 52, py + ph * 0.5);
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText(yLabel, 0, 0);
+  _polDrawSci(ctx, yLabel, 0, 0);
   ctx.restore();
 
   if (title) {
-    ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(title, px, py - 9);
+    ctx.font = `${axW}${st.titleSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    _polDrawSci(ctx, title, px + pw * 0.5, py - 11);
   }
 
   ctx.restore();
@@ -3670,127 +3749,189 @@ function _polShortName(s, maxLen = 22) {
 
 function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)") {
   const m = c.metrics;
-  const padL = 74, padR = 24, padT = 44, padB = 54;
+  const padL = 74, padR = 22, padT = 44, padB = 56;
   const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
+  const axW = st.boldAxes ? "700 " : "";
   const cart = m.cart;
   const axes = [
-    { key: "x", label: "P_x", el: cart ? cart.elec[0] : 0, ion: cart ? cart.ionic[0] : 0, tot: cart ? cart.total[0] : 0 },
-    { key: "y", label: "P_y", el: cart ? cart.elec[1] : 0, ion: cart ? cart.ionic[1] : 0, tot: cart ? cart.total[1] : 0 },
-    { key: "z", label: "P_z", el: cart ? cart.elec[2] : 0, ion: cart ? cart.ionic[2] : 0, tot: cart ? cart.total[2] : 0 }
+    { key: "x", label: "P_{x}", el: cart ? cart.elec[0] : 0, ion: cart ? cart.ionic[0] : 0, tot: cart ? cart.total[0] : 0 },
+    { key: "y", label: "P_{y}", el: cart ? cart.elec[1] : 0, ion: cart ? cart.ionic[1] : 0, tot: cart ? cart.total[1] : 0 },
+    { key: "z", label: "P_{z}", el: cart ? cart.elec[2] : 0, ion: cart ? cart.ionic[2] : 0, tot: cart ? cart.total[2] : 0 }
   ];
   const allVals = axes.flatMap(a => [a.el, a.ion, a.tot, 0]);
   const vMin = Math.min(...allVals), vMax = Math.max(...allVals);
-  const pad = Math.max(0.05, (vMax - vMin) * 0.22);
+  const pad = Math.max(0.08, (vMax - vMin) * 0.24);
   const yLo = vMin - pad, yHi = vMax + pad;
   const toY = (v) => py + ph - ((v - yLo) / Math.max(1e-9, yHi - yLo)) * ph;
   const yZero = toY(0);
 
   ctx.save();
-  // Frame & Y ticks
+  // Grid & Zero line
   const yTk = _polNiceTicks(yLo, yHi, 5);
   if (st.gridMode !== "off") {
-    ctx.strokeStyle = "rgba(148,163,184,0.32)";
-    ctx.lineWidth = 0.85;
-    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = st.gridMode === "normal" ? "#cbd5e1" : "#e5e7eb";
+    ctx.lineWidth = 0.8;
+    if (st.gridMode === "subtle") ctx.setLineDash([3, 3]);
     for (const yv of yTk.ticks) {
       const gy = toY(yv);
-      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+      if (gy > py + 2 && gy < py + ph - 2) {
+        ctx.beginPath(); ctx.moveTo(px, Math.round(gy) + 0.5); ctx.lineTo(px + pw, Math.round(gy) + 0.5); ctx.stroke();
+      }
     }
     ctx.setLineDash([]);
   }
-  ctx.strokeStyle = "rgba(15,23,42,0.5)";
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
   ctx.lineWidth = 1.0;
   ctx.beginPath(); ctx.moveTo(px, yZero); ctx.lineTo(px + pw, yZero); ctx.stroke();
 
   const grpW = pw / 3;
-  const barW = Math.min(28, grpW * 0.21);
+  const barW = Math.min(26, grpW * 0.20);
+  const barGap = 4;
   const colors = [
-    { key: "el",  name: "Electronic", fill: "#2563eb", stroke: "#1d4ed8" },
-    { key: "ion", name: "Ionic",      fill: "#f59e0b", stroke: "#b45309" },
-    { key: "tot", name: "Total",      fill: "#059669", stroke: "#065f46" }
+    { key: "el",  name: "Electronic", fill: "#2563eb", stroke: "#1e3a8a" },
+    { key: "ion", name: "Ionic",      fill: "#f59e0b", stroke: "#92400e" },
+    { key: "tot", name: "Total",      fill: "#059669", stroke: "#064e3b" }
   ];
 
+  // Pass 1: Draw ALL bars strictly in their true sign direction (positive UP, negative DOWN)
+  const totalCallouts = [];
   axes.forEach((ax, i) => {
     const cx = px + (i + 0.5) * grpW;
+    let ionTopY = yZero, ionBotY = yZero, ionRightX = cx;
+    let totBarCx = cx, totBarTopY = yZero, totBarBotY = yZero;
+
     colors.forEach((col, j) => {
       const val = ax[col.key];
-      const bx = cx + (j - 1) * (barW + 4) - barW * 0.5;
+      const bx = cx + (j - 1) * (barW + barGap) - barW * 0.5;
       const by = toY(val);
-      const top = Math.min(by, yZero);
-      const bh = Math.max(2, Math.abs(by - yZero));
+      const bh = Math.max(2.5, Math.abs(by - yZero));
+      // Strictly upward for val >= 0, strictly downward for val < 0!
+      const top = val >= 0 ? (yZero - bh) : yZero;
       ctx.fillStyle = col.fill;
-      ctx.globalAlpha = col.key === "tot" ? 0.92 : 0.78;
+      ctx.globalAlpha = col.key === "tot" ? 0.94 : 0.84;
       ctx.fillRect(bx, top, barW, bh);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = col.stroke;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.0;
       ctx.strokeRect(bx, top, barW, bh);
-    });
-    // Value callout for Total
-    ctx.fillStyle = "#065f46";
-    ctx.font = `bold ${Math.max(9.5, st.tickSize - 1)}px ${st.fontFamily}`;
-    ctx.textAlign = "center";
-    const tY = toY(ax.tot);
-    ctx.textBaseline = ax.tot >= 0 ? "bottom" : "top";
-    ctx.fillText(_polFmtSigned(ax.tot, 4), cx + barW + 4, tY + (ax.tot >= 0 ? -4 : 4));
 
-    // X category label
+      if (col.key === "ion") {
+        ionTopY = top; ionBotY = top + bh; ionRightX = bx + barW;
+      }
+      if (col.key === "tot") {
+        totBarCx = bx + barW * 0.5;
+        totBarTopY = top;
+        totBarBotY = top + bh;
+      }
+    });
+
+    totalCallouts.push({ ax, cx, totBarCx, totBarTopY, totBarBotY, ionTopY, ionBotY, ionRightX });
+
+    // Crisp scientific X category label (P_x, P_y, P_z via drawSciText)
     ctx.fillStyle = st.inkColor;
-    ctx.font = `bold ${st.tickSize}px ${st.fontFamily}`;
-    ctx.textBaseline = "top";
-    ctx.fillText(ax.label, cx, py + ph + 8);
+    ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    _polDrawSci(ctx, ax.label, cx, py + ph + 18);
   });
 
-  // Border + Y ticks
+  // Pass 2: Draw ALL Total value pill labels ON TOP of bars with zero bar-overlap!
+  const lblPx = Math.max(11, st.legendSize);
+  const lblFont = `700 ${lblPx}px ${st.fontFamily}`;
+  totalCallouts.forEach(({ ax, totBarCx, totBarTopY, totBarBotY, ionTopY, ionBotY, ionRightX }) => {
+    const valTxt = _polFmtSciSigned(ax.tot, 4);
+    const isPos = ax.tot >= 0;
+    const anchorY = isPos ? (totBarTopY - 5) : (totBarBotY + 5);
+    const valign = isPos ? "bottom" : "top";
+    // Check if centering on totBarCx would touch the adjacent tall Ionic bar!
+    ctx.font = lblFont;
+    const estW = _polMeasureSci(ctx, valTxt) + 10;
+    const hitsIonHoriz = (totBarCx - estW * 0.5) < (ionRightX + 3);
+    const hitsIonVert = isPos ? (ionTopY < totBarTopY - 2) : (ionBotY > totBarBotY + 2);
+    const align = (hitsIonHoriz && hitsIonVert) ? "left" : "center";
+    const anchorX = (align === "left") ? (ionRightX + 4) : totBarCx;
+
+    _polDrawPillLabel(ctx, valTxt, anchorX, anchorY, {
+      font: lblFont,
+      fontPx: lblPx,
+      color: "#065f46",
+      bg: "rgba(255, 255, 255, 0.95)",
+      border: "rgba(5, 150, 105, 0.40)",
+      align,
+      valign,
+      padX: 4.5,
+      padY: 2,
+      minX: px + 4,
+      maxX: px + pw - 4,
+      minY: py + 26,
+      maxY: py + ph - 4
+    });
+  });
+
+  // Outer Frame + Y Ticks
   ctx.strokeStyle = st.inkColor;
   ctx.lineWidth = st.borderWidth;
   ctx.strokeRect(px, py, pw, ph);
+
+  const tLen = st.tickLength || 5;
+  const drawTicks = st.tickDir !== "none";
+  const dirIn = st.tickDir !== "out";
+  const tickPad = st.tickDir === "out" ? (tLen + 4) : 6;
   ctx.fillStyle = st.inkColor;
   ctx.font = `${st.tickSize}px ${st.fontFamily}`;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const yv of yTk.ticks) {
     const gy = toY(yv);
-    if (gy < py || gy > py + ph) continue;
-    ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + 5, gy); ctx.stroke();
-    ctx.fillText(_polFmtTick(yv, yTk.step), px - 6, gy);
+    if (gy < py - 1 || gy > py + ph + 1) continue;
+    if (drawTicks) {
+      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + (dirIn ? tLen : -tLen), gy); ctx.stroke();
+    }
+    ctx.fillText(_polFmtTick(yv, yTk.step), px - tickPad, gy);
   }
 
-  const wFont = st.boldAxes ? "bold " : "";
-  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  // Y-axis Label
   ctx.save();
-  ctx.translate(px - 50, py + ph * 0.5);
+  ctx.translate(px - 52, py + ph * 0.5);
   ctx.rotate(-Math.PI / 2);
+  ctx.font = `${axW}${st.axisLabelSize}px ${st.fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText("Berry Polarization P (C/m²)", 0, 0);
+  _polDrawSci(ctx, "Berry Polarization P (C/m^{2})", 0, 0);
   ctx.restore();
 
-  ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(`${titlePrefix} Cartesian Berry-Phase Breakdown (${c.crys.formula})`, px, py - 9);
+  // Centered Publication Title
+  ctx.font = `${axW}${st.titleSize}px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  _polDrawSci(ctx, `${titlePrefix} Cartesian Berry-Phase Breakdown (${_ppFmtFormulaSci(c.crys.formula)})`, px + pw * 0.5, py - 11);
 
-  // Legend
-  let lx = px + 8, ly = py + 12;
+  // Legend (clean white pill strip in top-left)
+  let lx = px + 10, ly = py + 14;
   ctx.font = `${st.legendSize}px ${st.fontFamily}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
+  const legTotalW = colors.reduce((acc, col) => acc + ctx.measureText(col.name).width + 26, 4);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+  ctx.fillRect(px + 5, py + 4, legTotalW, 20);
   colors.forEach(col => {
     ctx.fillStyle = col.fill;
     ctx.fillRect(lx, ly - 5, 11, 10);
+    ctx.strokeStyle = col.stroke;
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(lx, ly - 5, 11, 10);
     ctx.fillStyle = st.inkColor;
     ctx.fillText(col.name, lx + 15, ly);
-    lx += ctx.measureText(col.name).width + 28;
+    lx += ctx.measureText(col.name).width + 26;
   });
 
-  // Out-of-plane callout pill
-  const callTxt = `P_2D,z = ${_polFmtSigned(m.p2dZ, 3)} pC/m  •  μ_z = ${_polFmtSigned(m.muDZ, 4)} D  •  ΔΦ = ${_polFmtSigned(m.dPhiBerryEv, 3)} eV`;
-  ctx.font = `bold ${Math.max(10, st.legendSize - 0.3)}px ${st.fontFamily}`;
-  ctx.fillStyle = "#334155";
+  // Out-of-plane physical summary caption (with crisp drawSciText subscripts!)
+  const callTxt = `P_{2D,z} = ${_polFmtSciSigned(m.p2dZ, 3)} pC/m  •  μ_{z} = ${_polFmtSciSigned(m.muDZ, 4)} D  •  ΔΦ = ${_polFmtSciSigned(m.dPhiBerryEv, 3)} eV`;
+  ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
+  ctx.fillStyle = "#1e293b";
   ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  ctx.fillText(callTxt, px + pw * 0.5, py + ph + 28);
+  ctx.textBaseline = "alphabetic";
+  _polDrawSci(ctx, callTxt, px + pw * 0.5, py + ph + 40);
   ctx.restore();
   return { id: "BERRY_BARS", px, py, pw, ph, axes };
 }
@@ -3798,26 +3939,26 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
 function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)") {
   const m = c.metrics;
   const atoms = m.atomRows || [];
-  const padL = 68, padR = 24, padT = 44, padB = 54;
+  const padL = 68, padR = 22, padT = 44, padB = 56;
   const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
+  const axW = st.boldAxes ? "700 " : "";
 
   ctx.save();
-  ctx.fillStyle = "#fcfdff";
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(px, py, pw, ph);
-  ctx.strokeStyle = st.inkColor;
-  ctx.lineWidth = st.borderWidth;
-  ctx.strokeRect(px, py, pw, ph);
 
-  const wFont = st.boldAxes ? "bold " : "";
   ctx.fillStyle = st.inkColor;
-  ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(`${titlePrefix} Slab Dipole, Charges & Bonds (${_polShortName(c.name, 20)})`, px, py - 9);
+  ctx.font = `${axW}${st.titleSize}px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  _polDrawSci(ctx, `${titlePrefix} Slab Dipole, Charges & Bonds (${_polShortName(c.name, 18)})`, px + pw * 0.5, py - 11);
 
   if (!atoms.length) {
+    ctx.strokeStyle = st.inkColor;
+    ctx.lineWidth = st.borderWidth;
+    ctx.strokeRect(px, py, pw, ph);
     ctx.fillStyle = "#64748b";
-    ctx.font = `13px ${st.fontFamily}`;
+    ctx.font = `${st.axisLabelSize}px ${st.fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("No atomic coordinates parsed in *.castep", px + pw * 0.5, py + ph * 0.5);
@@ -3825,62 +3966,76 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
     return { id: "SLAB_VIEW", px, py, pw, ph };
   }
 
-  // Draw vertical z-axis slab schematic (left 46%) + horizontal Hirshfeld/Mulliken charge bars (right 50%)
+  // Vertical z-axis slab schematic (left 40%) + Horizontal Hirshfeld/Mulliken charge bars (right 58%)
   const zVals = atoms.map(a => a.zSlabA);
   const zMin = Math.min(...zVals), zMax = Math.max(...zVals);
   const zSpan = Math.max(2.0, zMax - zMin);
-  const zLo = zMin - zSpan * 0.28, zHi = zMax + zSpan * 0.28;
+  const zLo = zMin - zSpan * 0.28, zHi = zMax + zSpan * 0.34;
   const toY = (z) => py + ph - ((z - zLo) / (zHi - zLo)) * ph;
 
   // Y ticks (z in Å)
   const yTk = _polNiceTicks(zLo, zHi, 5);
+  const tLen = st.tickLength || 5;
+  const drawTicks = st.tickDir !== "none";
+  const dirIn = st.tickDir !== "out";
+  const tickPad = st.tickDir === "out" ? (tLen + 4) : 6;
   ctx.font = `${st.tickSize}px ${st.fontFamily}`;
   ctx.fillStyle = st.inkColor;
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = st.borderWidth;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const zv of yTk.ticks) {
     const gy = toY(zv);
-    if (gy < py || gy > py + ph) continue;
-    ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + 5, gy); ctx.stroke();
-    ctx.fillText(_polFmtTick(zv, yTk.step), px - 6, gy);
+    if (gy < py + 1 || gy > py + ph - 1) continue;
+    if (drawTicks) {
+      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + (dirIn ? tLen : -tLen), gy); ctx.stroke();
+    }
+    ctx.fillText(_polFmtTick(zv, yTk.step), px - tickPad, gy);
   }
   ctx.save();
-  ctx.translate(px - 44, py + ph * 0.5);
+  ctx.translate(px - 48, py + ph * 0.5);
   ctx.rotate(-Math.PI / 2);
-  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.font = `${axW}${st.axisLabelSize}px ${st.fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText("Slab Coordinate z (Å)", 0, 0);
+  _polDrawSci(ctx, "Slab Coordinate z (Å)", 0, 0);
   ctx.restore();
 
-  const xSlab = px + pw * 0.25;
+  const xSlab = px + pw * 0.23;
   // Draw bonds between atoms listed in polar.bonds
+  const bondPx = Math.max(10.5, st.legendSize - 0.5);
   for (const b of (c.polar.bonds || [])) {
     const a1 = atoms.find(a => a.label === b.a);
     const a2 = atoms.find(a => a.label === b.b);
     if (!a1 || !a2) continue;
-    const x1 = xSlab + (a1.u > 0.5 ? 16 : -14);
-    const x2 = xSlab + (a2.u > 0.5 ? 16 : -14);
+    const x1 = xSlab + (a1.u > 0.5 ? 14 : -12);
+    const x2 = xSlab + (a2.u > 0.5 ? 14 : -12);
     const y1 = toY(a1.zSlabA), y2 = toY(a2.zSlabA);
     const c1 = (PP_CPK[a1.el] || { fill: "#64748b" }).fill;
     const c2 = (PP_CPK[a2.el] || { fill: "#64748b" }).fill;
     _ppDrawVestaBond(ctx, x1, y1, x2, y2, c1, c2, 5.0);
-    ctx.fillStyle = "#475569";
-    ctx.font = `bold 10px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(`${b.lengthA.toFixed(3)} Å`, Math.max(x1, x2) + 10, 0.5 * (y1 + y2));
+    _polDrawPillLabel(ctx, `${b.lengthA.toFixed(3)} Å`, Math.max(x1, x2) + 8, 0.5 * (y1 + y2), {
+      font: `700 ${bondPx}px ${st.fontFamily}`,
+      fontPx: bondPx,
+      color: "#334155",
+      bg: "rgba(255, 255, 255, 0.90)",
+      align: "left",
+      valign: "middle",
+      padX: 3.5,
+      padY: 1.5
+    });
   }
 
-  // Draw atoms + dipole arrow
+  // Draw atoms with clean non-overlapping labels
   atoms.forEach(a => {
-    const ax = xSlab + (a.u > 0.5 ? 16 : -14);
+    const ax = xSlab + (a.u > 0.5 ? 14 : -12);
     const ay = toY(a.zSlabA);
     const sty = PP_CPK[a.el] || { fill: "#94a3b8", stroke: "#334155", r: 1.0 };
-    const rad = Math.max(9, Math.min(14, sty.r * 11.5));
+    const rad = Math.max(9.5, Math.min(13.5, sty.r * 11.5));
     _ppDrawGlossyAtom(ctx, ax, ay, rad, sty.fill, sty.stroke);
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold 11px ${st.fontFamily}`;
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     ctx.fillText(a.label, ax - rad - 5, ay);
@@ -3888,7 +4043,7 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
 
   // Dipole vector μ_z arrow along left margin of slab
   if (Number.isFinite(m.muDZ) && Math.abs(m.muDZ) > 1e-5) {
-    const xArr = px + 14;
+    const xArr = px + 16;
     const yBot = toY(zMin), yTop = toY(zMax);
     const up = m.muDZ >= 0;
     const yFrom = up ? yBot : yTop;
@@ -3904,61 +4059,125 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
     ctx.lineTo(xArr + 5, yTo + sgn * 10);
     ctx.closePath();
     ctx.fill();
-    ctx.font = `bold 10.5px ${st.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = up ? "bottom" : "top";
-    ctx.fillText(`μ_z`, xArr + 2, yTo + (up ? -4 : 4));
+    _polDrawPillLabel(ctx, "μ_{z}", xArr + 2, yTo + (up ? -6 : 6), {
+      font: `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`,
+      fontPx: Math.max(11, st.legendSize),
+      color: "#dc2626",
+      bg: "rgba(255, 255, 255, 0.92)",
+      align: "center",
+      valign: up ? "bottom" : "top",
+      padX: 3.5,
+      padY: 1.5,
+      minX: px + 4
+    });
   }
 
-  // Right side: Hirshfeld (solid) vs Mulliken (light) charge bars aligned with each atom's z!
+  // Right side: Hirshfeld & Mulliken charge bars with generous spacing & high-contrast pill labels!
   const xBarMid = px + pw * 0.67;
-  const barHalfMax = pw * 0.16;
+  const barHalfMax = pw * 0.125; // Leaves ample room on BOTH sides for crisp 11px value pills!
   const maxQ = Math.max(0.2, ...atoms.flatMap(a => [Math.abs(a.hirshfeldQ || 0), Math.abs(a.mullikenQ || 0)]));
+
+  // Subtle vertical zero line (starts cleanly below the header legend)
   ctx.strokeStyle = "#94a3b8";
   ctx.lineWidth = 1.0;
   ctx.setLineDash([3, 3]);
-  ctx.beginPath(); ctx.moveTo(xBarMid, py + 24); ctx.lineTo(xBarMid, py + ph - 12); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(xBarMid, py + 40); ctx.lineTo(xBarMid, py + ph - 10); ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.fillStyle = "#334155";
-  ctx.font = `bold 10.5px ${st.fontFamily}`;
+  // Clean 2-line header + swatch legend for Hirshfeld vs Mulliken
+  ctx.fillStyle = st.inkColor;
+  ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  ctx.fillText("Atomic Charge q (e): Hirshfeld / Mulliken", xBarMid, py + 6);
+  ctx.fillText("Atomic Charge q (e)", xBarMid, py + 6);
 
+  const legY = py + 25;
+  ctx.font = `${Math.max(10.5, st.legendSize - 0.5)}px ${st.fontFamily}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const legStart = xBarMid - 86;
+  ctx.fillStyle = "#dc2626"; ctx.fillRect(legStart, legY - 4, 8, 8);
+  ctx.fillStyle = "#2563eb"; ctx.fillRect(legStart + 8, legY - 4, 8, 8);
+  ctx.fillStyle = "#1e293b"; ctx.fillText("Hirshfeld (H)", legStart + 20, legY);
+  const leg2 = legStart + 96;
+  ctx.fillStyle = "#f97316"; ctx.fillRect(leg2, legY - 4, 8, 8);
+  ctx.fillStyle = "#0ea5e9"; ctx.fillRect(leg2 + 8, legY - 4, 8, 8);
+  ctx.fillStyle = "#475569"; ctx.fillText("Mulliken (M)", leg2 + 20, legY);
+
+  // Pass 1: Draw all horizontal bars FIRST
+  const qPills = [];
+  const qLblPx = Math.max(11, st.legendSize);
   atoms.forEach(a => {
     const ay = toY(a.zSlabA);
     if (a.hirshfeldQ !== null) {
-      const bw = (a.hirshfeldQ / maxQ) * barHalfMax;
-      ctx.fillStyle = a.hirshfeldQ >= 0 ? "#dc2626" : "#2563eb";
-      ctx.fillRect(Math.min(xBarMid, xBarMid + bw), ay - 9, Math.max(2, Math.abs(bw)), 8);
-      ctx.fillStyle = "#0f172a";
-      ctx.font = `bold 9.8px ${st.fontFamily}`;
-      const tx = xBarMid + bw + (a.hirshfeldQ >= 0 ? 4 : -4);
-      ctx.textAlign = a.hirshfeldQ >= 0 ? "left" : "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText(`H:${_polFmtSigned(a.hirshfeldQ, 2)}`, Math.min(px + pw - 36, Math.max(px + pw * 0.44, tx)), ay - 5);
+      const q = a.hirshfeldQ;
+      const bw = Math.max(3, (Math.abs(q) / maxQ) * barHalfMax);
+      const bx = q >= 0 ? xBarMid : (xBarMid - bw);
+      ctx.fillStyle = q >= 0 ? "#dc2626" : "#2563eb";
+      ctx.fillRect(bx, ay - 13, bw, 10);
+      ctx.strokeStyle = q >= 0 ? "#991b1b" : "#1e3a8a";
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(bx, ay - 13, bw, 10);
+      qPills.push({
+        text: `H: ${_polFmtSciSigned(q, 2)}`,
+        x: q >= 0 ? (xBarMid + bw + 5) : (xBarMid - bw - 5),
+        y: ay - 8,
+        align: q >= 0 ? "left" : "right",
+        color: q >= 0 ? "#991b1b" : "#1e3a8a",
+        border: q >= 0 ? "rgba(220, 38, 38, 0.30)" : "rgba(37, 99, 235, 0.30)",
+        font: `700 ${qLblPx}px ${st.fontFamily}`
+      });
     }
     if (a.mullikenQ !== null) {
-      const bw = (a.mullikenQ / maxQ) * barHalfMax;
-      ctx.fillStyle = a.mullikenQ >= 0 ? "rgba(249,115,22,0.72)" : "rgba(14,165,233,0.72)";
-      ctx.fillRect(Math.min(xBarMid, xBarMid + bw), ay + 1, Math.max(2, Math.abs(bw)), 7);
-      ctx.fillStyle = "#475569";
-      ctx.font = `9.3px ${st.fontFamily}`;
-      const tx = xBarMid + bw + (a.mullikenQ >= 0 ? 4 : -4);
-      ctx.textAlign = a.mullikenQ >= 0 ? "left" : "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText(`M:${_polFmtSigned(a.mullikenQ, 3)}`, Math.min(px + pw - 38, Math.max(px + pw * 0.44, tx)), ay + 5);
+      const q = a.mullikenQ;
+      const bw = Math.max(3, (Math.abs(q) / maxQ) * barHalfMax);
+      const bx = q >= 0 ? xBarMid : (xBarMid - bw);
+      ctx.fillStyle = q >= 0 ? "#f97316" : "#0ea5e9";
+      ctx.fillRect(bx, ay + 2, bw, 9);
+      ctx.strokeStyle = q >= 0 ? "#9a3412" : "#0369a1";
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(bx, ay + 2, bw, 9);
+      qPills.push({
+        text: `M: ${_polFmtSciSigned(q, 3)}`,
+        x: q >= 0 ? (xBarMid + bw + 5) : (xBarMid - bw - 5),
+        y: ay + 7,
+        align: q >= 0 ? "left" : "right",
+        color: "#334155",
+        border: "rgba(148, 163, 184, 0.40)",
+        font: `600 ${Math.max(10.5, qLblPx - 0.5)}px ${st.fontFamily}`
+      });
     }
   });
 
-  // Footer summary
-  ctx.fillStyle = "#475569";
-  ctx.font = `${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+  // Pass 2: Draw ALL charge value pills cleanly ON TOP of bars & zero-line!
+  qPills.forEach(p => {
+    _polDrawPillLabel(ctx, p.text, p.x, p.y, {
+      font: p.font,
+      fontPx: qLblPx,
+      color: p.color,
+      bg: "rgba(255, 255, 255, 0.95)",
+      border: p.border,
+      align: p.align,
+      valign: "middle",
+      padX: 4,
+      padY: 1.5,
+      minX: px + pw * 0.42,
+      maxX: px + pw - 4
+    });
+  });
+
+  // Crisp outer frame drawn last
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = st.borderWidth;
+  ctx.strokeRect(px, py, pw, ph);
+
+  // Footer summary with proper scientific subscripts!
+  ctx.fillStyle = "#1e293b";
+  ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
   ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  const dStr = `d_slab = ${c.crys.dOuterA.toFixed(3)} Å  •  c = ${c.crys.cLen.toFixed(3)} Å  •  max|F_z| = ${m.maxFz.toFixed(4)} eV/Å`;
-  ctx.fillText(dStr, px + pw * 0.5, py + ph + 26);
+  ctx.textBaseline = "alphabetic";
+  const dStr = `d_{slab} = ${c.crys.dOuterA.toFixed(3)} Å  •  c = ${c.crys.cLen.toFixed(3)} Å  •  max|F_{z}| = ${m.maxFz.toFixed(4)} eV/Å`;
+  _polDrawSci(ctx, dStr, px + pw * 0.5, py + ph + 40);
   ctx.restore();
   return { id: "SLAB_VIEW", px, py, pw, ph };
 }
@@ -3971,7 +4190,7 @@ function _polDrawMainCanvas() {
   const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 20) : 940;
   const baseW = Math.max(760, Math.floor(parentW));
   const width = Math.round(baseW * (S.zoom || 1.0));
-  const height = Math.round(445 * Math.sqrt(S.zoom || 1.0));
+  const height = Math.round(455 * Math.sqrt(S.zoom || 1.0));
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
 
   canvas.width = Math.round(width * dpr);
@@ -3990,14 +4209,14 @@ function _polDrawMainCanvas() {
   const subRects = [];
 
   if (!S.cases.length) {
-    ctx.fillStyle = "#64748b";
-    ctx.font = `bold 15px ${st.fontFamily}`;
+    ctx.fillStyle = "#5c493c";
+    ctx.font = `700 15px ${st.fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("Upload CASTEP Polarization folders (*.castep, *.cell, *.param, *.cst_esp) or click ✨ MoSSe Demo", width * 0.5, height * 0.46);
     ctx.font = `12.5px ${st.fontFamily}`;
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("Supports Berry-Phase Polarization, ±n·P_Q Branch Unwrapping, Dielectric Polarizability α / ε_r, Hirshfeld/Mulliken Charges, Forces & V(z)", width * 0.5, height * 0.54);
+    ctx.fillStyle = "#847062";
+    _polDrawSci(ctx, "Supports Berry-Phase Polarization, ±n·P_{Q} Branch Unwrapping, Polarizability α / ε_{r}, Hirshfeld/Mulliken Charges, Forces & V(z)", width * 0.5, height * 0.54);
     ctx.restore();
     return;
   }
@@ -4022,7 +4241,6 @@ function _polDrawMainCanvas() {
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
-      // Compute Y range (include ΔP_el/ΔP_ion relative shifts if toggled)
       const p0Case = enabledSorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), enabledSorted[0]);
       const yPool = [...ys];
       if (S.showDecomp) {
@@ -4036,18 +4254,17 @@ function _polDrawMainCanvas() {
       const yMin = Math.min(...yPool), yMax = Math.max(...yPool);
       const yPad = Math.max(1e-4, (yMax - yMin) * 0.16);
       const gA = _polDrawBoxAxes(
-        ctx, 76, 44, halfW - 100, height - 98,
+        ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
-        xUnitLbl, `${meta.short} (${meta.unit})`,
-        `(a) ${meta.short} vs ${S.paramName}`, st, { zeroXLine: true }
+        xUnitLbl, `${meta.sci} (${meta.unit})`,
+        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true }
       );
 
-      // Optional Electronic & Ionic relative shift overlay
       if (S.showDecomp) {
         const drawShift = (vals, col, dash) => {
           ctx.save();
           ctx.strokeStyle = col;
-          ctx.lineWidth = Math.max(1.4, st.lineWidth * 0.8);
+          ctx.lineWidth = Math.max(1.4, st.lineWidth * 0.85);
           ctx.setLineDash(dash);
           ctx.beginPath();
           enabledSorted.forEach((c, idx) => {
@@ -4062,7 +4279,6 @@ function _polDrawMainCanvas() {
         drawShift(enabledSorted.map(c => c.metrics.ionVal - p0Case.metrics.ionVal), "#d97706", [2, 3]);
       }
 
-      // Fitted Curve (smooth line) or piecewise connect
       ctx.save();
       if (sum.primaryFit && S.fitMode !== "none") {
         ctx.strokeStyle = "#4f46e5";
@@ -4086,56 +4302,62 @@ function _polDrawMainCanvas() {
         ctx.stroke();
       }
 
-      // Data points + active highlight
       enabledSorted.forEach(c => {
         const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
         const isAct = (c === activeCase);
         if (isAct) {
-          ctx.fillStyle = "rgba(234, 88, 12, 0.22)";
+          ctx.fillStyle = "rgba(180, 83, 9, 0.22)";
           ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.fillStyle = isAct ? "#ea580c" : "#ffffff";
-        ctx.strokeStyle = isAct ? "#9a3412" : "#3730a3";
+        ctx.fillStyle = isAct ? "#b45309" : "#ffffff";
+        ctx.strokeStyle = isAct ? "#78350f" : "#3730a3";
         ctx.lineWidth = isAct ? 2.4 : 2.0;
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : 4.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
         if (S.showLabels) {
-          ctx.fillStyle = "#1e293b";
-          ctx.font = `bold 10px ${st.fontFamily}`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "bottom";
-          ctx.fillText(_polFmtSigned(c.metrics.primaryVal, Math.min(2, meta.dec)), sx, sy - 8);
+          _polDrawPillLabel(ctx, _polFmtSciSigned(c.metrics.primaryVal, Math.min(2, meta.dec)), sx, sy - 8, {
+            font: `700 ${Math.max(10.5, st.legendSize - 0.5)}px ${st.fontFamily}`,
+            fontPx: Math.max(10.5, st.legendSize - 0.5),
+            color: "#1e293b",
+            align: "center",
+            valign: "bottom",
+            padX: 3.5,
+            padY: 1.5
+          });
         }
       });
 
-      // Fit & Dielectric Response Callout Box
+      // Fit & Dielectric Response Callout Box (with crisp drawSciText subscripts!)
       if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
         const lines = [];
         if (sum.primaryFit) {
-          lines.push(`P₀ = ${_polFmtSigned(sum.p0Primary, Math.min(3, meta.dec))} ${meta.unit}  (R² = ${sum.r2Primary.toFixed(4)})`);
-          lines.push(`d(${meta.short})/dX = ${_polFmtSigned(sum.primaryFit.coeffs[1], 3)}`);
+          lines.push(`P_{0} = ${_polFmtSciSigned(sum.p0Primary, Math.min(3, meta.dec))} ${meta.unit}  (R^{2} = ${sum.r2Primary.toFixed(4)})`);
+          lines.push(`d(${meta.sci})/dX = ${_polFmtSciSigned(sum.primaryFit.coeffs[1], 3)}`);
         }
         if (sum.alphaD_VA !== null) {
-          lines.push(`α = ${sum.alphaD_VA.toFixed(3)} D/(V/Å) (${sum.alphaVolA3.toFixed(2)} Å³)`);
+          lines.push(`α = ${sum.alphaD_VA.toFixed(3)} D/(V/Å) (${sum.alphaVolA3.toFixed(2)} Å^{3})`);
         }
         if (sum.chi2dA !== null) {
-          const epsStr = sum.epsEff !== null ? `  •  ${sum.epsLabel} = ${sum.epsEff.toFixed(2)}` : "";
-          lines.push(`χ_2D = ${sum.chi2dA.toFixed(2)} Å${epsStr}`);
+          const epsSci = sum.epsLabel === "ε_⊥" ? "ε_{⊥}" : "ε_{∥}";
+          const epsStr = sum.epsEff !== null ? `  •  ${epsSci} = ${sum.epsEff.toFixed(2)}` : "";
+          lines.push(`χ_{2D} = ${sum.chi2dA.toFixed(2)} Å${epsStr}`);
         }
-        if (S.showDecomp) lines.push("Blue dashed: ΔP_el • Amber dotted: ΔP_ion");
-        ctx.font = `${Math.max(10, st.legendSize - 0.4)}px ${st.fontFamily}`;
-        const boxW = Math.min(gA.pw - 18, Math.max(...lines.map(l => ctx.measureText(l).width)) + 16);
-        const boxH = lines.length * 15 + 10;
+        if (S.showDecomp) lines.push("Blue dashed: ΔP_{el} • Amber dotted: ΔP_{ion}");
+        const boxFontPx = Math.max(10.5, st.legendSize);
+        ctx.font = `${boxFontPx}px ${st.fontFamily}`;
+        const boxW = Math.min(gA.pw - 18, Math.max(...lines.map(l => _polMeasureSci(ctx, l))) + 18);
+        const lineH = boxFontPx + 6;
+        const boxH = lines.length * lineH + 10;
         const bx = gA.px + 10, by = gA.py + 10;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
         ctx.strokeStyle = "#cbd5e1";
         ctx.lineWidth = 1.0;
         ctx.fillRect(bx, by, boxW, boxH);
         ctx.strokeRect(bx, by, boxW, boxH);
-        ctx.fillStyle = "#1e293b";
+        ctx.fillStyle = st.inkColor;
         ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        lines.forEach((l, li) => ctx.fillText(l, bx + 8, by + 6 + li * 15));
+        ctx.textBaseline = "middle";
+        lines.forEach((l, li) => _polDrawSci(ctx, l, bx + 9, by + 6 + (li + 0.5) * lineH));
       }
       ctx.restore();
       S.panelGeoms.push({ id: "SWEEP_P", ...gA, cases: enabledSorted });
@@ -4149,14 +4371,13 @@ function _polDrawMainCanvas() {
       const yBMin = Math.min(...yB_vals), yBMax = Math.max(...yB_vals);
       const yBPad = Math.max(0.5, (yBMax - yBMin) * 0.18);
       const gB = _polDrawBoxAxes(
-        ctx, halfW + 70, 44, width - halfW - 138, height - 98,
+        ctx, halfW + 70, 44, width - halfW - 138, height - 100,
         xMin - xPad, xMax + xPad, yBMin - yBPad, yBMax + yBPad,
-        xUnitLbl, hasE ? "Relative Energy ΔE_cor (meV)" : "Helmholtz Step ΔΦ (eV)",
-        hasE ? "(b) Stark Energy ΔE_cor & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
+        xUnitLbl, hasE ? "Relative Energy ΔE_{cor} (meV)" : "Helmholtz Step ΔΦ (eV)",
+        hasE ? "(b) Stark Energy ΔE_{cor} & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
         st, { zeroXLine: true, rightAxis: hasE }
       );
 
-      // Primary series on Panel (b)
       ctx.save();
       const bCases = hasE ? eCases : enabledSorted;
       ctx.strokeStyle = "#0f766e";
@@ -4172,11 +4393,10 @@ function _polDrawMainCanvas() {
         const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
         const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
         const isAct = c === activeCase;
-        ctx.fillStyle = isAct ? "#ea580c" : "#0f766e";
+        ctx.fillStyle = isAct ? "#b45309" : "#0f766e";
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.4 : 4.2, 0, Math.PI * 2); ctx.fill();
       });
 
-      // Right Y-axis: Helmholtz ΔΦ(X) in eV (amber dashed) when ΔE is on left axis
       if (hasE) {
         const phiVals = enabledSorted.map(c => c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv).filter(Number.isFinite);
         if (phiVals.length >= 2) {
@@ -4184,8 +4404,8 @@ function _polDrawMainCanvas() {
           const pPad = Math.max(0.05, (pHi - pLo) * 0.18);
           const rLo = pLo - pPad, rHi = pHi + pPad;
           const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
-          ctx.strokeStyle = "#d97706";
-          ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.9);
+          ctx.strokeStyle = "#b45309";
+          ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95);
           ctx.setLineDash([6, 3]);
           ctx.beginPath();
           enabledSorted.forEach((c, idx) => {
@@ -4202,7 +4422,6 @@ function _polDrawMainCanvas() {
             ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
           });
 
-          // Right axis ticks & label
           const rTk = _polNiceTicks(rLo, rHi, 5);
           ctx.fillStyle = "#b45309";
           ctx.strokeStyle = "#b45309";
@@ -4212,16 +4431,18 @@ function _polDrawMainCanvas() {
           for (const rv of rTk.ticks) {
             const gy = toYR(rv);
             if (gy < gB.py || gy > gB.py + gB.ph) continue;
-            ctx.beginPath(); ctx.moveTo(gB.px + gB.pw, gy); ctx.lineTo(gB.px + gB.pw - 5, gy); ctx.stroke();
-            ctx.fillText(_polFmtTick(rv, rTk.step), gB.px + gB.pw + 5, gy);
+            if (st.tickDir !== "none") {
+              ctx.beginPath(); ctx.moveTo(gB.px + gB.pw, gy); ctx.lineTo(gB.px + gB.pw - 5, gy); ctx.stroke();
+            }
+            ctx.fillText(_polFmtTick(rv, rTk.step), gB.px + gB.pw + 6, gy);
           }
           ctx.save();
-          ctx.translate(gB.px + gB.pw + 48, gB.py + gB.ph * 0.5);
+          ctx.translate(gB.px + gB.pw + 50, gB.py + gB.ph * 0.5);
           ctx.rotate(Math.PI / 2);
-          ctx.font = `${st.boldAxes ? "bold " : ""}${st.axisLabelSize}px ${st.fontFamily}`;
+          ctx.font = `${st.boldAxes ? "700 " : ""}${st.axisLabelSize}px ${st.fontFamily}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("Helmholtz ΔΦ (eV)", 0, 0);
+          _polDrawSci(ctx, "Helmholtz ΔΦ (eV)", 0, 0);
           ctx.restore();
         }
       }
@@ -4233,19 +4454,43 @@ function _polDrawMainCanvas() {
     const palette = ["#2563eb", "#7c3aed", "#d97706", "#059669", "#dc2626", "#0891b2", "#db2777", "#4f46e5"];
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
       const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
-      // Panel (b): Forces bar chart for single case
       const fVals = activeCase.metrics.atomRows.map(a => a.fz || 0);
-      const fMax = Math.max(0.01, ...fVals.map(Math.abs)) * 1.3;
-      const gB = _polDrawBoxAxes(ctx, halfW + 68, 44, width - halfW - 92, height - 98, -0.6, Math.max(0.6, atomLabels.length - 0.4), -fMax, fMax, "Atom Index", "Force F_z (eV/Å)", `(b) Atomic Out-of-Plane Forces F_z (${activeCase.name})`, st, { xTicks: atomLabels.length });
+      const fMax = Math.max(0.01, ...fVals.map(Math.abs)) * 1.38;
+      const gB = _polDrawBoxAxes(
+        ctx, halfW + 72, 44, width - halfW - 96, height - 100,
+        -0.6, Math.max(0.6, atomLabels.length - 0.4), -fMax, fMax,
+        "Atomic Site", "Force F_{z} (eV/Å)",
+        `(b) Out-of-Plane Forces F_{z} (${_polShortName(activeCase.name, 18)})`, st, { hideXTicks: true }
+      );
+      const y0F = gB.toY(0);
+      const fPills = [];
       activeCase.metrics.atomRows.forEach((a, i) => {
-        const cx = gB.toX(i), y0 = gB.toY(0), yv = gB.toY(a.fz || 0);
-        ctx.fillStyle = (a.fz || 0) >= 0 ? "#dc2626" : "#2563eb";
-        ctx.fillRect(cx - 16, Math.min(y0, yv), 32, Math.max(2, Math.abs(yv - y0)));
-        ctx.fillStyle = "#0f172a";
-        ctx.font = `bold 10.5px ${st.fontFamily}`;
+        const cx = gB.toX(i), fv = a.fz || 0, yv = gB.toY(fv);
+        const bh = Math.max(3, Math.abs(yv - y0F));
+        const top = fv >= 0 ? (y0F - bh) : y0F;
+        ctx.fillStyle = fv >= 0 ? "#dc2626" : "#2563eb";
+        ctx.fillRect(cx - 18, top, 36, bh);
+        ctx.strokeStyle = fv >= 0 ? "#991b1b" : "#1e3a8a";
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(cx - 18, top, 36, bh);
+        fPills.push({ text: _polFmtSciSigned(fv, 4), x: cx, y: fv >= 0 ? (top - 5) : (top + bh + 5), valign: fv >= 0 ? "bottom" : "top", color: fv >= 0 ? "#991b1b" : "#1e3a8a" });
+        ctx.fillStyle = st.inkColor;
+        ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
         ctx.textAlign = "center";
-        ctx.textBaseline = (a.fz || 0) >= 0 ? "bottom" : "top";
-        ctx.fillText(`${a.label}: ${_polFmtSigned(a.fz || 0, 4)}`, cx, yv + ((a.fz || 0) >= 0 ? -4 : 4));
+        ctx.textBaseline = "top";
+        ctx.fillText(a.label, cx, gB.py + gB.ph + 7);
+      });
+      fPills.forEach(p => {
+        _polDrawPillLabel(ctx, p.text, p.x, p.y, {
+          font: `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`,
+          fontPx: Math.max(11, st.legendSize),
+          color: p.color,
+          border: "rgba(148, 163, 184, 0.4)",
+          align: "center",
+          valign: p.valign,
+          minX: gB.px + 4,
+          maxX: gB.px + gB.pw - 4
+        });
       });
       S.panelGeoms.push(gA, gB);
     } else {
@@ -4253,7 +4498,6 @@ function _polDrawMainCanvas() {
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
-      // Panel (a): Hirshfeld Charges vs X
       const qAll = [];
       enabledSorted.forEach(c => c.metrics.atomRows.forEach(a => {
         if (a.hirshfeldQ !== null) qAll.push(a.hirshfeldQ);
@@ -4263,7 +4507,7 @@ function _polDrawMainCanvas() {
       const qPad = Math.max(0.05, (qHi - qLo) * 0.18);
       const useHirsh = enabledSorted.some(c => c.metrics.atomRows.some(a => a.hirshfeldQ !== null));
       const gA = _polDrawBoxAxes(
-        ctx, 76, 44, halfW - 100, height - 98,
+        ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, qLo - qPad, qHi + qPad,
         xUnitLbl, `${useHirsh ? "Hirshfeld" : "Mulliken"} Charge q (e)`,
         `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true }
@@ -4288,29 +4532,27 @@ function _polDrawMainCanvas() {
           ctx.beginPath(); ctx.arc(gA.toX(c.paramVal), gA.toY(q), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
-      // Legend for Panel (a)
-      let lx = gA.px + 8;
-      ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      let lx = gA.px + 10;
+      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       atomLabels.slice(0, 8).forEach((lbl, idx) => {
         ctx.fillStyle = palette[idx % palette.length];
-        ctx.fillRect(lx, gA.py + 10, 10, 4);
-        ctx.fillStyle = "#0f172a";
-        ctx.fillText(lbl, lx + 13, gA.py + 12);
-        lx += ctx.measureText(lbl).width + 22;
+        ctx.fillRect(lx, gA.py + 11, 11, 4);
+        ctx.fillStyle = st.inkColor;
+        ctx.fillText(lbl, lx + 14, gA.py + 13);
+        lx += ctx.measureText(lbl).width + 24;
       });
       S.panelGeoms.push({ id: "SWEEP_Q", ...gA, cases: enabledSorted });
 
-      // Panel (b): Forces F_z(X) & Dynamic Born Z*
       const fAll = [];
       enabledSorted.forEach(c => c.metrics.atomRows.forEach(a => { if (a.fz !== null) fAll.push(a.fz); }));
       const fLo = fAll.length ? Math.min(...fAll) : -0.5, fHi = fAll.length ? Math.max(...fAll) : 0.5;
       const fPad = Math.max(0.02, (fHi - fLo) * 0.18);
       const gB = _polDrawBoxAxes(
-        ctx, halfW + 68, 44, width - halfW - 92, height - 98,
+        ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xMin - xPad, xMax + xPad, fLo - fPad, fHi + fPad,
-        xUnitLbl, "Atomic Force F_z (eV/Å)",
-        `(b) Forces F_z(X) & Dynamic Born Z*_zz = dF_z/dE_z`, st, { zeroXLine: true }
+        xUnitLbl, "Atomic Force F_{z} (eV/Å)",
+        `(b) Forces F_{z}(X) & Dynamic Born Z*_{zz} = dF_{z}/dE_{z}`, st, { zeroXLine: true }
       );
       atomLabels.slice(0, 8).forEach((lbl, idx) => {
         const col = palette[idx % palette.length];
@@ -4330,20 +4572,21 @@ function _polDrawMainCanvas() {
           ctx.beginPath(); ctx.arc(gB.toX(c.paramVal), gB.toY(at.fz), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
-      // Dynamic Z* callout box
       if (sum.bornZStarEst?.length) {
-        const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_zz = ${_polFmtSigned(z.zStarZZ, 2)} e`);
-        ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
-        const bw = Math.max(...zLines.map(l => ctx.measureText(l).width)) + 16;
-        const bh = zLines.length * 14 + 10;
-        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_{zz} = ${_polFmtSciSigned(z.zStarZZ, 2)} e`);
+        const zPx = Math.max(10.5, st.legendSize);
+        ctx.font = `700 ${zPx}px ${st.fontFamily}`;
+        const bw = Math.max(...zLines.map(l => _polMeasureSci(ctx, l))) + 18;
+        const lineH = zPx + 5;
+        const bh = zLines.length * lineH + 10;
+        ctx.fillStyle = "rgba(255,255,255,0.94)";
         ctx.strokeStyle = "#cbd5e1";
         ctx.fillRect(gB.px + 10, gB.py + 10, bw, bh);
         ctx.strokeRect(gB.px + 10, gB.py + 10, bw, bh);
-        ctx.textAlign = "left"; ctx.textBaseline = "top";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
         zLines.forEach((l, i) => {
           ctx.fillStyle = palette[i % palette.length];
-          ctx.fillText(l, gB.px + 18, gB.py + 15 + i * 14);
+          _polDrawSci(ctx, l, gB.px + 19, gB.py + 15 + (i + 0.5) * lineH - 4);
         });
       }
       S.panelGeoms.push({ id: "SWEEP_F", ...gB, cases: enabledSorted });
@@ -4352,7 +4595,6 @@ function _polDrawMainCanvas() {
     const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
     S.panelGeoms.push(gA);
     if (activeCase.pot && typeof _ppDrawPotentialPanel === "function") {
-      // Reuse the exact publication-grade V(z) electrostatic potential renderer!
       const fakeAn = {
         crys: activeCase.crys,
         pot: activeCase.pot,
@@ -4368,10 +4610,10 @@ function _polDrawMainCanvas() {
   } else {
     // View 4: Multi-Method Quantitative Comparison (Berry vs ESP Helmholtz vs Hirshfeld vs Mulliken)
     const methods = [
-      { key: "berry", name: "Berry Phase (Exact)", color: "#4f46e5", get: c => c.metrics.muDZ },
-      { key: "esp",   name: "Helmholtz V(z) ESP",  color: "#059669", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
-      { key: "hirsh", name: "Hirshfeld Ionic",     color: "#d97706", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
-      { key: "mull",  name: "Mulliken Ionic",      color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
+      { key: "berry", name: "Berry Phase (Exact)", short: "Berry", color: "#4f46e5", get: c => c.metrics.muDZ },
+      { key: "esp",   name: "Helmholtz V(z) ESP",  short: "Helmholtz", color: "#059669", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
+      { key: "hirsh", name: "Hirshfeld Ionic",     short: "Hirshfeld", color: "#d97706", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
+      { key: "mull",  name: "Mulliken Ionic",      short: "Mulliken",  color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
     ];
     if (enabledSorted.length >= 2 && sum.distinctX >= 2) {
       const xs = enabledSorted.map(c => c.paramVal);
@@ -4381,7 +4623,11 @@ function _polDrawMainCanvas() {
       methods.forEach(mt => enabledSorted.forEach(c => { const v = mt.get(c); if (Number.isFinite(v)) allMu.push(v); }));
       const yMin = allMu.length ? Math.min(...allMu) : -0.5, yMax = allMu.length ? Math.max(...allMu) : 0.5;
       const yPad = Math.max(0.05, (yMax - yMin) * 0.18);
-      const gA = _polDrawBoxAxes(ctx, 68, 44, halfW - 92, height - 98, xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad, xUnitLbl, "Dipole Moment μ_z (Debye)", "(a) Cross-Method Dipole μ_z(X) Comparison", st, { zeroXLine: true });
+      const gA = _polDrawBoxAxes(
+        ctx, 74, 44, halfW - 98, height - 100,
+        xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
+        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true }
+      );
       methods.forEach((mt, mi) => {
         const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
         if (!pts.length) return;
@@ -4393,15 +4639,14 @@ function _polDrawMainCanvas() {
         ctx.setLineDash([]);
         pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 4.4 : 3.4, 0, Math.PI * 2); ctx.fill(); });
       });
-      // Legend
       let ly = gA.py + 14;
-      ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       methods.forEach(mt => {
         if (!enabledSorted.some(c => Number.isFinite(mt.get(c)))) return;
         ctx.fillStyle = mt.color; ctx.fillRect(gA.px + 10, ly - 3, 12, 5);
-        ctx.fillStyle = "#0f172a"; ctx.fillText(mt.name, gA.px + 26, ly);
-        ly += 15;
+        ctx.fillStyle = st.inkColor; ctx.fillText(mt.name, gA.px + 26, ly);
+        ly += 16;
       });
       S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
     } else {
@@ -4409,32 +4654,53 @@ function _polDrawMainCanvas() {
       S.panelGeoms.push(gA);
     }
 
-    // Panel (b): Active Case Cross-Method Bar Comparison (μ_z in Debye)
     const activeBars = methods.map(mt => ({ ...mt, val: mt.get(activeCase) })).filter(b => Number.isFinite(b.val));
     const bVals = activeBars.map(b => b.val).concat([0]);
     const bMin = Math.min(...bVals), bMax = Math.max(...bVals);
-    const bPad = Math.max(0.05, (bMax - bMin) * 0.28);
+    const bPad = Math.max(0.05, (bMax - bMin) * 0.30);
     const gB = _polDrawBoxAxes(
-      ctx, halfW + 68, 44, width - halfW - 92, height - 98,
+      ctx, halfW + 70, 44, width - halfW - 94, height - 100,
       -0.6, Math.max(0.6, activeBars.length - 0.4), bMin - bPad, bMax + bPad,
-      `Active Case: ${activeCase.name}`, "Dipole Moment μ_z (Debye)",
-      "(b) Active Case Cross-Method Dipole Comparison", st, { xTicks: Math.max(2, activeBars.length) }
+      `Active Case: ${_polShortName(activeCase.name, 22)}`, "Dipole Moment μ_{z} (Debye)",
+      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true }
     );
     const y0B = gB.toY(0);
+    const cPills = [];
     activeBars.forEach((b, i) => {
       const cx = gB.toX(i), yv = gB.toY(b.val);
+      const bh = Math.max(3, Math.abs(yv - y0B));
+      const top = b.val >= 0 ? (y0B - bh) : y0B;
       ctx.fillStyle = b.color;
-      ctx.globalAlpha = 0.85;
-      ctx.fillRect(cx - 22, Math.min(y0B, yv), 44, Math.max(2, Math.abs(yv - y0B)));
+      ctx.globalAlpha = 0.88;
+      ctx.fillRect(cx - 22, top, 44, bh);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = "#0f172a";
-      ctx.font = `bold 10.5px ${st.fontFamily}`;
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(cx - 22, top, 44, bh);
+      cPills.push({
+        text: `${_polFmtSciSigned(b.val, 4)} D`,
+        x: cx,
+        y: b.val >= 0 ? (top - 5) : (top + bh + 5),
+        valign: b.val >= 0 ? "bottom" : "top",
+        color: "#0f172a"
+      });
+      ctx.fillStyle = st.inkColor;
+      ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
       ctx.textAlign = "center";
-      ctx.textBaseline = b.val >= 0 ? "bottom" : "top";
-      ctx.fillText(`${_polFmtSigned(b.val, 4)} D`, cx, yv + (b.val >= 0 ? -4 : 4));
-      ctx.font = `bold 10px ${st.fontFamily}`;
       ctx.textBaseline = "top";
-      ctx.fillText(b.name.split(" ")[0], cx, gB.py + gB.ph + 6);
+      ctx.fillText(b.short, cx, gB.py + gB.ph + 7);
+    });
+    cPills.forEach(p => {
+      _polDrawPillLabel(ctx, p.text, p.x, p.y, {
+        font: `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`,
+        fontPx: Math.max(11, st.legendSize),
+        color: p.color,
+        border: "rgba(148, 163, 184, 0.4)",
+        align: "center",
+        valign: p.valign,
+        minX: gB.px + 4,
+        maxX: gB.px + gB.pw - 4
+      });
     });
     S.panelGeoms.push({ id: "COMPARE_BARS", ...gB });
   }
@@ -4497,19 +4763,19 @@ function _polRenderWorkspaceBox() {
   const filesHtml = (c.filesLoaded || []).map(fn => {
     const low = fn.toLowerCase();
     const tag = low.endsWith(".castep") ? "CASTEP" : (low.endsWith(".cell") ? "CELL" : (low.endsWith(".param") ? "PARAM" : (low.endsWith(".cst_esp") ? "ESP" : (low.endsWith(".xcd") ? "XCD" : "FILE"))));
-    return `<div style="display:flex; align-items:center; gap:5px; padding:2px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:5px; font-size:10.5px;">
-      <span style="font-weight:700; color:#4f46e5; font-size:9.5px;">${tag}</span>
-      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${_ppEsc(fn)}">${_ppEsc(fn)}</span>
+    return `<div style="display:flex; align-items:center; gap:5px; padding:2px 6px; background:#fffdf9; border:1px solid #e4d8c8; border-radius:5px; font-size:10.5px;">
+      <span style="font-weight:700; color:#b45309; font-size:9.5px;">${tag}</span>
+      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#2a1f18;" title="${_ppEsc(fn)}">${_ppEsc(fn)}</span>
     </div>`;
   }).join("");
 
   box.style.display = "block";
   box.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
-      <strong style="font-size:12.5px; color:#0f172a;">${_ppFmtFormulaHtml(c.crys.formula)}</strong>
+      <strong style="font-size:12.5px; color:#2a1f18;">${_ppFmtFormulaHtml(c.crys.formula)}</strong>
       <span class="badge badge-blue" style="font-size:10px;">${S.cases.length} case${S.cases.length > 1 ? "s" : ""}${c.isDemo ? " • Demo" : ""}</span>
     </div>
-    <div style="font-size:10.5px; color:#475569; margin-bottom:5px;">
+    <div style="font-size:10.5px; color:#5c493c; margin-bottom:5px;">
       ${p.spaceGroup ? `SG ${_ppEsc(p.spaceGroup)} • ` : ""}${p.xcFunctional ? `${_ppEsc(p.xcFunctional)} • ` : ""}${p.cutoffEv ? `${p.cutoffEv} eV` : ""}
     </div>
     <div style="display:flex; align-items:center; gap:5px; background:#fefce8; border:1px solid #fde047; border-radius:6px; padding:4px 7px; margin-bottom:5px; font-size:11px; font-weight:700; color:#713f12;" title="${_ppEsc(folderDisplay)}">

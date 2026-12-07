@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=240_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=240_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=241_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=241_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -6864,72 +6864,82 @@
                     <div class="pd-side-field">
                       <label class="castep-field-lbl" for="pol-fmt-preset">Style Preset</label>
                       <select id="pol-fmt-preset" class="castep-input" onchange="applyPostPlotStylePreset(this.value)">
-                        <option value="journal_tnr">Nature / PRB (Times Serif)</option>
-                        <option value="acs_sans">ACS / Science (Arial Sans)</option>
-                        <option value="presentation">Presentation (Large Bold)</option>
+                        <option value="journal_tnr" selected>PRB / Journal (Times)</option>
+                        <option value="acs_arial">ACS / Nature (Arial)</option>
+                        <option value="origin_grid">OriginPro (+ Grid)</option>
+                        <option value="presentation">Presentation (Large)</option>
                         <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="pol-fmt-font">Font Family</label>
+                      <select id="pol-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                        <option value='&quot;Times New Roman&quot;, Times, Georgia, serif'>Times New Roman</option>
+                        <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                        <option value="Georgia, serif">Georgia Serif</option>
+                        <option value="'Inter', system-ui, sans-serif">Inter Clean Sans</option>
+                        <option value="'Calibri', 'Segoe UI', sans-serif">Calibri / Segoe</option>
                       </select>
                     </div>
                     <div class="pd-side-grid-2">
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-font">Font</label>
-                        <select id="pol-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
-                          <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                          <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
-                          <option value="Georgia, serif">Georgia</option>
-                          <option value="Inter, -apple-system, sans-serif">Inter Sans</option>
-                        </select>
-                      </div>
-                      <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-dpi">Export DPI</label>
-                        <select id="pol-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
-                          <option value="2">2× (192 DPI)</option>
-                          <option value="3">3× (288 DPI)</option>
-                          <option value="4" selected>4× (384 DPI)</option>
-                          <option value="6">6× (576 DPI)</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div class="pd-side-grid-2">
-                      <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-title-size">Title (pt)</label>
+                        <label class="castep-field-lbl" for="pol-fmt-title-size">Title (px)</label>
                         <input type="number" id="pol-fmt-title-size" class="castep-input-sm" value="14" min="10" max="22" step="0.5"
                           onchange="updatePostPlotFormatFromUI('pol')" />
                       </div>
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-axis-size">Axis (pt)</label>
+                        <label class="castep-field-lbl" for="pol-fmt-axis-size">Axis (px)</label>
                         <input type="number" id="pol-fmt-axis-size" class="castep-input-sm" value="13" min="9" max="20" step="0.5"
                           onchange="updatePostPlotFormatFromUI('pol')" />
                       </div>
                     </div>
                     <div class="pd-side-grid-2">
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-tick-size">Ticks (pt)</label>
-                        <input type="number" id="pol-fmt-tick-size" class="castep-input-sm" value="11.5" min="8" max="18" step="0.5"
+                        <label class="castep-field-lbl" for="pol-fmt-tick-size">Ticks (px)</label>
+                        <input type="number" id="pol-fmt-tick-size" class="castep-input-sm" value="12" min="8" max="18" step="0.5"
                           onchange="updatePostPlotFormatFromUI('pol')" />
                       </div>
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-line-w">Line Width</label>
-                        <input type="number" id="pol-fmt-line-w" class="castep-input-sm" value="2.0" min="0.8" max="4.0" step="0.2"
+                        <label class="castep-field-lbl" for="pol-fmt-line-w">Line W (px)</label>
+                        <input type="number" id="pol-fmt-line-w" class="castep-input-sm" value="1.8" min="0.8" max="4.0" step="0.2"
                           onchange="updatePostPlotFormatFromUI('pol')" />
                       </div>
                     </div>
                     <div class="pd-side-grid-2">
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-border-w">Border Width</label>
-                        <input type="number" id="pol-fmt-border-w" class="castep-input-sm" value="1.5" min="0.8" max="3.5" step="0.1"
+                        <label class="castep-field-lbl" for="pol-fmt-border-w">Frame W</label>
+                        <input type="number" id="pol-fmt-border-w" class="castep-input-sm" value="1.8" min="0.8" max="3.5" step="0.2"
                           onchange="updatePostPlotFormatFromUI('pol')" />
                       </div>
                       <div class="pd-side-field">
-                        <label class="castep-field-lbl" for="pol-fmt-grid">Grid</label>
-                        <select id="pol-fmt-grid" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
-                          <option value="subtle" selected>Subtle Dashed</option>
-                          <option value="normal">Solid Light</option>
-                          <option value="off">Off (Clean)</option>
+                        <label class="castep-field-lbl" for="pol-fmt-tick-dir">Ticks Dir</label>
+                        <select id="pol-fmt-tick-dir" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="in" selected>Inward</option>
+                          <option value="out">Outward</option>
+                          <option value="none">None</option>
                         </select>
                       </div>
                     </div>
-                    <label class="castep-chk-lbl" style="margin-top:2px;">
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-grid">Grid</label>
+                        <select id="pol-fmt-grid" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="off">Off</option>
+                          <option value="subtle" selected>Subtle</option>
+                          <option value="normal">Solid</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-dpi">Export DPI</label>
+                        <select id="pol-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="3">300 DPI</option>
+                          <option value="4" selected>400 DPI</option>
+                          <option value="5">500 DPI</option>
+                          <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="castep-chk-lbl" style="margin-top:3px;">
                       <input type="checkbox" id="pol-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('pol')" /> Bold Titles &amp; Axis Labels
                     </label>
                   </div>
@@ -10873,15 +10883,15 @@
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=240_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=240_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=241_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=241_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=240_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=240_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=241_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=241_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
-  <script src="app.js?v=240_v116_vesta_viewer" onerror="this.src='/static/app.js?v=240_v116_vesta_viewer'"></script>
+  <script src="app.js?v=241_v116_vesta_viewer" onerror="this.src='/static/app.js?v=241_v116_vesta_viewer'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
