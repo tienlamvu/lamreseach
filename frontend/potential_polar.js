@@ -2471,11 +2471,33 @@ function _polFormatFolderDisplayName(relDir, seed) {
   const last = parts[parts.length - 1];
   const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
   const isGenericLast = /^(polarization\s+castep\s+energy|castep\s+energy|polarization|energy|polar|pol|berry|scf)$/i.test(last.trim());
-  if (isGenericLast && parent) return `${parent} / ${last}`;
+  if (isGenericLast && parent) {
+    // Strip noisy Materials Studio suffixes like "CASTEP GeomOpt" on parent for clean short label
+    const cleanParent = parent.replace(/\s+CASTEP\s+(?:GeomOpt|Energy|Properties)\b/i, "").trim() || parent;
+    return `${cleanParent} / Polarization`;
+  }
+  if (isGenericLast && !parent) {
+    return (seed && !/^polarization$/i.test(seed)) ? seed : "Polarization";
+  }
   if (parts.length >= 2 && last.length < 18 && !parent.toLowerCase().includes(last.toLowerCase())) {
     return `${parent} / ${last}`;
   }
   return last;
+}
+
+function _polDisambiguateCaseName(baseName, existingCases, built) {
+  const cleanBase = String(baseName || "Polarization").trim() || "Polarization";
+  const hasName = (nm) => existingCases.some(c => String(c.name || "").trim().toLowerCase() === nm.toLowerCase());
+  if (!hasName(cleanBase)) return cleanBase;
+  // If EXTERNAL_EFIELD explicitly distinguishes this case, use the E-field label first!
+  if (built && built.paramSource === "EXTERNAL_EFIELD" && Number.isFinite(built.paramVal)) {
+    const eTag = `${cleanBase} (E=${_polFmtSigned(built.paramVal, 3)})`;
+    if (!hasName(eTag)) return eTag;
+  }
+  // Otherwise append sequential #2, #3, #4... so same-name folders (e.g. "Polarization CASTEP Energy") NEVER collide!
+  let n = 2;
+  while (hasName(`${cleanBase} #${n}`)) n++;
+  return `${cleanBase} #${n}`;
 }
 
 function _polSolvePolyFit(xs, ys, degree) {
@@ -2989,7 +3011,7 @@ async function loadPolSweepFileList(fileList, append = true) {
     S.cases = [];
   }
 
-  let added = 0, updated = 0;
+  const parsedBatch = [];
   for (const b of caseBuckets) {
     let castepText = "", cellText = "", paramText = "", potRaw = null, bandsObj = null;
     const loadedNames = [];
@@ -3038,19 +3060,32 @@ async function loadPolSweepFileList(fileList, append = true) {
       filesLoaded: loadedNames,
       castepText, cellText, paramText, potRaw, bandsObj
     });
-
-    const existIdx = S.cases.findIndex(c => c.folderPath && c.folderPath === built.folderPath && c.seed === built.seed);
-    if (existIdx >= 0) {
-      built.id = S.cases[existIdx].id;
-      S.cases[existIdx] = built;
-      updated++;
-    } else {
-      S.cases.push(built);
-      added++;
-    }
+    parsedBatch.push(built);
   }
 
-  if (added + updated === 0) {
+  // If user selected a parent folder containing BOTH GeomOpt-only folders (no Berry/ESP) AND Polarization subfolders,
+  // automatically keep ONLY the Polarization/ESP subfolders so GeomOpt parent .castep files never pollute the sweep!
+  const hasPolarCases = parsedBatch.some(c => c.polar?.hasBerry || c.pot);
+  const filteredBatch = hasPolarCases
+    ? parsedBatch.filter(c => c.polar?.hasBerry || c.pot)
+    : parsedBatch;
+  const skippedNonPolar = parsedBatch.length - filteredBatch.length;
+
+  let added = 0;
+  for (const built of filteredBatch) {
+    // NEVER overwrite an existing case just because two separately uploaded folders share the same name
+    // (e.g. "Polarization CASTEP Energy" uploaded from MoSSe 0.1/, then MoSSe -0.1/, etc.)!
+    built.name = _polDisambiguateCaseName(built.name, S.cases, built);
+    // If no explicit E-field or folder number was detected and cases already exist, assign sequential next X
+    // instead of piling every same-named upload onto X = 0!
+    if (built.paramSource === "default" && S.cases.length > 0) {
+      built.paramVal = S.cases.length;
+    }
+    S.cases.push(built);
+    added++;
+  }
+
+  if (added === 0) {
     if (typeof showToast === "function") {
       showToast("Selected files did not contain readable CASTEP *.castep or electrostatic potential data.", "warning");
     }
@@ -3063,8 +3098,11 @@ async function loadPolSweepFileList(fileList, append = true) {
   renderPolSweepAll();
 
   if (typeof showToast === "function") {
-    const skipTxt = skipped > 0 ? ` (auto-skipped ${skipped} non-essential binary/aux files)` : "";
-    showToast(`Loaded ${added + updated} CASTEP Polarization case(s)${skipTxt}.`, "success");
+    const notes = [];
+    if (skipped > 0) notes.push(`skipped ${skipped} non-essential aux/binary files`);
+    if (skippedNonPolar > 0) notes.push(`ignored ${skippedNonPolar} non-Polarization GeomOpt folder(s)`);
+    const noteTxt = notes.length ? ` (${notes.join("; ")})` : "";
+    showToast(`Added ${added} CASTEP Polarization case(s) (${S.cases.length} total)${noteTxt}.`, "success");
   }
 }
 window.loadPolSweepFileList = loadPolSweepFileList;
@@ -3459,6 +3497,15 @@ function updatePolSweepCaseParam(idx, rawVal) {
   renderPolSweepAll();
 }
 window.updatePolSweepCaseParam = updatePolSweepCaseParam;
+
+function updatePolSweepCaseName(idx, rawName) {
+  const S = window.POL_SWEEP_STATE;
+  const nm = String(rawName || "").trim();
+  if (!S.cases[idx] || !nm) return;
+  S.cases[idx].name = nm;
+  renderPolSweepAll();
+}
+window.updatePolSweepCaseName = updatePolSweepCaseName;
 
 function removePolSweepCase(idx) {
   const S = window.POL_SWEEP_STATE;
@@ -4964,8 +5011,16 @@ function _polRenderTables() {
             <td style="text-align:center;" onclick="event.stopPropagation()">
               <input type="checkbox" ${c.enabled ? "checked" : ""} onchange="togglePolSweepCase(${idx}, this.checked)" />
             </td>
-            <td style="font-weight:700; color:#0f172a; white-space:nowrap;" title="${_ppEsc(c.folderPath || c.name)}">
-              ${isAct ? "▶ " : ""}${_ppEsc(c.name)}
+            <td style="font-weight:700; color:#2a1f18; white-space:nowrap;" title="${_ppEsc(c.folderPath || c.name)}" onclick="event.stopPropagation()">
+              <div style="display:flex; align-items:center; gap:4px;">
+                ${isAct ? '<span style="color:#b45309; font-size:10px;">▶</span>' : ''}
+                <input type="text" value="${_ppEsc(c.name)}"
+                  class="castep-input-sm" style="width:168px; padding:2px 6px; font-weight:700; color:#2a1f18; background:${isAct ? '#fffdf9' : 'transparent'}; border-color:${isAct ? '#d97706' : 'transparent'};"
+                  onfocus="this.style.background='#ffffff'; this.style.borderColor='#b45309'; selectPolSweepCaseIdx(${idx});"
+                  onblur="this.style.background='${isAct ? '#fffdf9' : 'transparent'}'; this.style.borderColor='${isAct ? '#d97706' : 'transparent'}';"
+                  onchange="updatePolSweepCaseName(${idx}, this.value)"
+                  title="Click to rename case (e.g. MoSSe +0.1, MoSSe -0.1)" />
+              </div>
             </td>
             <td onclick="event.stopPropagation()">
               <input type="number" step="0.05" value="${_polCleanZero(c.paramVal, 5)}"

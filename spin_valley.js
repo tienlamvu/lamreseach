@@ -2190,9 +2190,10 @@
     const existingReal = (append && !onlyDemoLoaded) ? SV_STATE.cases : [];
     const wasEmpty = existingReal.length === 0;
 
-    // If a single newly added file has no explicit number in its filename (defaulted to 0),
-    // assign sequential next index so adding Colinear_A.bands -> Colinear_B.bands never piles on X=0!
+    // Disambiguate duplicate folder/case names & assign sequential X when identically named folders are uploaded sequentially!
+    const usedNames = new Set(existingReal.map(c => String(c.sourceFile || c.name || "").trim().toLowerCase()));
     loaded.forEach((c, idx) => {
+      const baseRaw = String(c.sourceFile || c.name || `Case ${existingReal.length + idx + 1}`).trim();
       const base = _svCaseNameForSort(c).replace(/\.(bands|castep|cell|csv|tsv|txt|dat|gnu|opju|opj|xlsx)$/i, "");
       const hasNumericOrZeroHint = /\d|zero|pristine|ref/i.test(base) || (c.meta && Array.isArray(c.meta.efield));
       if (!hasNumericOrZeroHint && c.paramVal === 0 && (existingReal.length > 0 || idx > 0)) {
@@ -2200,6 +2201,19 @@
         c.paramVal = nextVal;
         c.paramLabel = String(nextVal);
       }
+      if (usedNames.has(baseRaw.toLowerCase())) {
+        let cand = (c.meta && Array.isArray(c.meta.efield) && Number.isFinite(c.meta.efield[2]))
+          ? `${baseRaw} (E=${c.meta.efield[2] >= 0 ? "+" : ""}${Number(c.meta.efield[2].toFixed(3))})`
+          : "";
+        if (!cand || usedNames.has(cand.toLowerCase())) {
+          let dupN = 2;
+          while (usedNames.has(`${baseRaw} #${dupN}`.toLowerCase())) dupN++;
+          cand = `${baseRaw} #${dupN}`;
+        }
+        c.sourceFile = cand;
+        if (c.name === baseRaw) c.name = cand;
+      }
+      usedNames.add(String(c.sourceFile || c.name || "").trim().toLowerCase());
     });
 
     SV_STATE.cases = [...existingReal, ...loaded];

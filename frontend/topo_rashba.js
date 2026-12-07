@@ -1382,15 +1382,13 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       if (byParamOpp) return byParamOpp;
     }
     // 3) Single-case folder upload on explicit "+ SOC (Non-Col)" or "+ Collinear (↑↓)" button:
-    //    auto-pair into the active bundle (or upgrade active bundle's Collinear track if .castep was previously missing!)
+    //    auto-pair into the active bundle ONLY if the opposite track is missing (or upgrading missing Collinear .castep).
+    //    NEVER overwrite an already-populated same-track bundle when uploading two identically named folders (e.g. "SOC CASTEP Energy")!
     if (consolidated.length === 1 && (effForceTrack === "col" || effForceTrack === "soc")) {
       const activeB = nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId) || (nextBundles.length === 1 ? nextBundles[0] : null);
       if (activeB && needOppositeMissing(activeB)) return activeB;
       if (activeB && effForceTrack === "col" && (!activeB.colMeta || !activeB.colMeta.hasCastepFile) && item.meta?.hasCastepFile) return activeB;
     }
-    // 4) Replace exact same track + stem + dirPath on re-upload
-    const sameTrack = nextBundles.find(b => b.matchStem === item.matchStem && (b.dirPath || "").toLowerCase() === (item.dirPath || "").toLowerCase());
-    if (sameTrack) return sameTrack;
     return null;
   };
 
@@ -1457,12 +1455,28 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       if (!wasPaired && target.pairingStatus === "dual") pairedCount++;
       lastTouchedId = target.id;
     } else if (item.bands) {
+      // Disambiguate identical folder/case names (e.g. uploading two "SOC CASTEP Energy" folders sequentially!)
+      let uniqueLabel = String(item.caseLabel || item.seed || "Case").trim();
+      const hasLabel = (lbl) => nextBundles.some(b => String(b.caseLabel || "").trim().toLowerCase() === lbl.toLowerCase());
+      if (hasLabel(uniqueLabel)) {
+        if (item.hasExplicitParam && Number.isFinite(Number(item.paramVal))) {
+          const eLbl = `${uniqueLabel} (${Number(item.paramVal) >= 0 ? "+" : ""}${Number(item.paramVal)})`;
+          uniqueLabel = hasLabel(eLbl) ? `${uniqueLabel} #${nextBundles.length + 1}` : eLbl;
+        } else {
+          let dupN = 2;
+          while (hasLabel(`${uniqueLabel} #${dupN}`)) dupN++;
+          uniqueLabel = `${uniqueLabel} #${dupN}`;
+        }
+      }
+      const nextParamVal = (!item.hasExplicitParam && Number(item.paramVal) === 0 && nextBundles.length > 0)
+        ? nextBundles.length
+        : item.paramVal;
       const nb = {
         id: `trb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${createdCount}`,
         seed: item.seed,
         matchStem: item.matchStem,
-        caseLabel: item.caseLabel,
-        paramVal: item.paramVal,
+        caseLabel: uniqueLabel,
+        paramVal: nextParamVal,
         material: item.meta.formula || item.seed,
         dirPath: item.dirPath,
         sourceType: item.dirPath ? "folder" : "files",

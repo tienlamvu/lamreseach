@@ -331,6 +331,7 @@ function _pdInferBatchXValues(filenames, relPaths = null, parsedItems = null) {
     : baseStems;
 
   const lcp = _pdLongestCommonPrefix(stems);
+  const allIdenticalStems = stems.length > 1 && stems.every(s => s === stems[0]);
   const out = [];
   let parsedNumericCount = 0;
 
@@ -339,10 +340,10 @@ function _pdInferBatchXValues(filenames, relPaths = null, parsedItems = null) {
     const suf = lcp ? stem.slice(lcp.length).trim() : stem;
     let val = null;
 
-    if (!suf || /^(pristine|zero|ref|orig|initial|0+|none|no[\s_-]*e|ef0)$/i.test(suf)) {
+    if (!allIdenticalStems && (!suf || /^(pristine|zero|ref|orig|initial|0+|none|no[\s_-]*e|ef0)$/i.test(suf))) {
       val = 0.0;
       parsedNumericCount++;
-    } else {
+    } else if (!allIdenticalStems) {
       const cleaned = suf.replace(/^[_\-\s=:,/]+(?=[+-]?\d)/, (m) => (m.endsWith("-") ? "-" : ""));
       const mAll = cleaned.match(/[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
       if (mAll && mAll.length) {
@@ -362,7 +363,7 @@ function _pdInferBatchXValues(filenames, relPaths = null, parsedItems = null) {
   // Fallback / enrichment: if CASTEP .cell / .castep files have varying embedded EXTERNAL_EFIELD values
   // and filename parsing couldn't distinguish them, use the exact embedded E-field component!
   if (Array.isArray(parsedItems) && parsedItems.length === filenames.length) {
-    const eVals = parsedItems.map(p => (p?.crystal && isFinite(p.crystal.efieldVal)) ? p.crystal.efieldVal : null);
+    const eVals = parsedItems.map(p => (p?.crystal && Number.isFinite(p.crystal.efieldVal)) ? p.crystal.efieldVal : null);
     const nonNullE = eVals.filter(v => v !== null);
     const uniqueOut = new Set(out.filter(v => v !== null).map(v => Number(v).toFixed(6)));
     const uniqueE = new Set(nonNullE.map(v => Number(v).toFixed(6)));
@@ -2598,9 +2599,22 @@ async function loadPostDataStructureFiles(files, append = true, isFolder = false
   const startIdx = baseList.length;
   parsedBatch.forEach((p, idx) => {
     const xAuto = inferredAll[startIdx + idx];
+    // Disambiguate identical filenames when sequentially uploading identically named folders (e.g. Polarization CASTEP Energy)
+    let dispName = p.filename;
+    const hasDup = (nm) => POST_DATA_STATE.items.some(it => String(it.filename || "").toLowerCase() === nm.toLowerCase());
+    if (hasDup(dispName)) {
+      if (p.crystal && Number.isFinite(p.crystal.efieldVal)) {
+        const eNm = `${dispName} (E=${p.crystal.efieldVal >= 0 ? "+" : ""}${Number(p.crystal.efieldVal.toFixed(3))})`;
+        dispName = hasDup(eNm) ? `${dispName} #${POST_DATA_STATE.items.length + 1}` : eNm;
+      } else {
+        let dupN = 2;
+        while (hasDup(`${dispName} #${dupN}`)) dupN++;
+        dispName = `${dispName} #${dupN}`;
+      }
+    }
     POST_DATA_STATE.items.push({
       id: `pd_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-      filename: p.filename,
+      filename: dispName,
       relPath: p.relPath,
       format: p.format,
       xRaw: xAuto,
