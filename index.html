@@ -5511,9 +5511,9 @@
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell) — auto-pairs with matching Collinear cases &amp; auto-Wannierizes for postw90.x Berry Curvature">
+                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell, *.ome_bin, *_Optics.bands) or Wannier90 (*_tb.dat, *_hr.dat, *.win)">
                     🌀 + SOC (Non-Col)
-                    <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.dat,.win,.xyz,.csv,.tsv" multiple
+                    <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.ome_bin,.cst_ome,.dat,.win,.xyz,.csv,.tsv" multiple
                       style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'soc')" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
@@ -5537,15 +5537,26 @@
                   style="width:100%; justify-content:center; border-color:#0f766e; color:#0f766e; font-size:11px !important; padding:4px 8px !important;"
                   onclick="importActiveCastepJobToTopoRashba()"
                   title="Append the currently open CASTEP job from the Data Analysis tab (auto-pairs if matching case exists)">🔗 Import Active Job from Data Analysis</button>
-                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell" multiple
+                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell,.ome_bin,.cst_ome" multiple
                   style="display:none;" onchange="handleTopoRashbaCompanionAttach(event)" />
                 <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:4px;">
                   <span class="pd-fmt-pill">SOC .bands</span>
-                  <span class="pd-fmt-pill">Collinear (↑↓) .bands</span>
-                  <span class="pd-fmt-pill">.castep (Mulliken)</span>
-                  <span class="pd-fmt-pill">.cell / .param</span>
+                  <span class="pd-fmt-pill">Col .castep + .bands</span>
+                  <span class="pd-fmt-pill">.ome_bin (Ab-Initio)</span>
+                  <span class="pd-fmt-pill">W90 _tb.dat</span>
                 </div>
                 <div id="tr-active-workspace" class="pd-ws-box" style="display:none;"></div>
+                <details class="pd-ws-list-det" style="margin-top:5px;">
+                  <summary class="pd-ws-list-sum" style="font-size:10.6px; color:#0f766e;">📋 Recommended CASTEP Files <span>▾</span></summary>
+                  <div style="font-size:10.5px; line-height:1.45; color:#334155; padding:6px 7px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; margin-top:4px;">
+                    <div style="margin-bottom:4px;"><strong>Tier 1 (Exact Ab-Initio Berry Ω<sub>z</sub>):</strong><br/>• CASTEP <code>*.ome_bin</code> + <code>*_Optics.bands</code> + <code>*.cell</code> (SOC Optics Kubo)<br/>• or Wannier90 <code>*_tb.dat</code> / <code>*_hr.dat</code> + <code>*.win</code></div>
+                    <div style="margin-bottom:5px;"><strong>Tier 2 (Dual Symmetry + 6-Band TB Fit):</strong><br/>• SOC: <code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.param</code><br/>• Collinear: <code>*.castep</code> <em>(converged M<sub>z</sub> &amp; Mulliken)</em> + <code>*_BandStr.bands</code></div>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                      <button type="button" class="pd-side-mini-btn" style="color:#0f766e; border-color:#99f6e4; background:#f0fdfa;" onclick="copyCastepOpticsBerrySnippet()" title="Copy CASTEP TASK:Optics SOC keywords to generate *.ome_bin for exact ab-initio Kubo Berry curvature">📋 Copy Optics .param</button>
+                      <button type="button" class="pd-side-mini-btn" style="color:#6d28d9; border-color:#ddd6fe; background:#f5f3ff;" onclick="exportTopoRashbaWannierWin()" title="Download ready-to-run Wannier90 .win template for castep2wannier90">📄 W90 .win</button>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <!-- Card 2: Rashba & SOC Band Setup -->
@@ -5606,9 +5617,10 @@
                   <label class="castep-field-lbl" for="tr-berry-method">Berry Curvature Method</label>
                   <select id="tr-berry-method" class="castep-input" style="font-weight:700;"
                     onchange="onTopoRashbaControlChange()"
-                    title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k) directly from CASTEP files">
-                    <option value="auto" selected>Auto (CASTEP → Wannier90 postw90.x)</option>
-                    <option value="wannier90_tb">Wannier90 postw90.x (Direct CASTEP TB Fit)</option>
+                    title="Choose theoretical/numerical method for 2D Brillouin Zone Berry Curvature Ω_z(k) from CASTEP or Wannier90 files">
+                    <option value="auto" selected>Auto (W90 → CASTEP .ome_bin → TB Fit)</option>
+                    <option value="castep_ome">CASTEP Ab-Initio Kubo (*.ome_bin)</option>
+                    <option value="wannier90_tb">Wannier90 postw90.x / CASTEP 6-Band TB</option>
                     <option value="fukui_fhs">Fukui–Hatsugai–Suzuki (4-Band Spin Gauge)</option>
                     <option value="dirac_tmd_soc">Multi-Band Spin-Valley Dirac + SOC + C₃</option>
                     <option value="rashba_kp">Exact 2×2 k·p Rashba–Zeeman–Warping</option>
@@ -6067,8 +6079,10 @@
               <!-- Bottom 2-Column Quantitative Tables -->
               <div class="tr-tables-grid">
                 <div class="card" style="padding:14px 16px;">
-                  <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">📍 High-Symmetry
-                    k-Point SOC &amp; Valley Splittings</div>
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">📍 High-Symmetry k-Point SOC &amp; Valley Splittings</div>
+                    <div id="tr-hs-sym-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
                   <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                     <table class="data-table pd-data-table"
                       style="width:100%; font-size:12px; border-collapse:collapse;">
@@ -10445,10 +10459,10 @@
     onerror="this.src='/static/matsci_tools.js?v=237_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
-  <script src="wannier90_berry.js?v=223_v116_vesta_viewer"
-    onerror="this.src='/static/wannier90_berry.js?v=223_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=235_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=235_v116_vesta_viewer'"></script>
+  <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
+    onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=238_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=238_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"

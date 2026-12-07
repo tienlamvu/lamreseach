@@ -701,6 +701,39 @@
     return { filename: `${seed}.win`, content: win };
   }
 
+  // Generate ready-to-run CASTEP Optics SOC (.param & .cell) snippet for exact ab-initio Kubo-Greenwood Berry Curvature (*.ome_bin)!
+  function generateCastepOpticsBerryInput(meta, bands) {
+    const seed = (meta?.formula || "material").replace(/\s+/g, "_");
+    const nb = Math.max(24, (bands?.nb || 24) + 16);
+    const content = [
+      `! ==========================================================================`,
+      `! CASTEP Ab-Initio Kubo-Greenwood Berry Curvature Input (*.ome_bin)`,
+      `! Material: ${meta?.formula || seed} (No Wannier90 required!)`,
+      `! Upload: ${seed}.ome_bin + ${seed}_Optics.bands + ${seed}.castep + ${seed}.cell`,
+      `! ==========================================================================`,
+      ``,
+      `! --- Add to ${seed}.param ---`,
+      `task                     : Optics`,
+      `spin_polarized           : true`,
+      `spin_orbit_coupling      : true`,
+      `spin_treatment           : vector`,
+      `relativistic_treatment   : dirac`,
+      `xc_functional            : PBE`,
+      `optics_nextra_bands      : ${nb}`,
+      `optics_calculate_optical : true`,
+      `! Note: For pristine non-magnetic semiconductors (e.g. Janus MoSSe), set:`,
+      `!   spin_fix             : 0   (or spin : 0 in Collinear SCF)`,
+      `! so CASTEP converges to true M_z = 0 without a fixed initial spin header.`,
+      ``,
+      `! --- Add to ${seed}.cell (choose 2D k-mesh for full BZ Ω_z & Chern C) ---`,
+      `optics_kpoints_mp_grid   : 18 18 1`,
+      `! Tip: Add 'symmetry_generate' (or disable symmetry for full unreduced BZ mesh)`,
+      `! Or use %BLOCK OPTICS_KPOINTS_LIST along M -> K -> G -> K' -> M for 1D exact Ω_z(k).`,
+      ``
+    ].join("\n");
+    return { filename: `${seed}_Berry_Optics_CASTEP.txt`, content };
+  }
+
   // ---------------- Core Exact postw90.x Per-k-Point Evaluator ----------------
   // Computes:
   //   - Exact eigenvalues E_n(k) (eV)
@@ -1784,7 +1817,7 @@
         }
       }
       bestModel.fitRmseMeV = bestErr * 1000;
-      bestModel.manifoldLabel = "6-Band d-Spinor (CASTEP→W90 Fit)";
+      bestModel.manifoldLabel = "6-Band d-Spinor (CASTEP-TB Fit)";
       bestModel.dftOverlayPts = normOverlayPts;
       bestModel.isCastepFitted = true;
       return bestModel;
@@ -1897,7 +1930,7 @@
       const dftMid = hsK ? 0.5 * (hsK.evTop + hsK.ecBot) : 0;
       m.dftOverlayPts = dftOverlayPts.map(p => ({ sNorm: p.sNorm, kCart: p.kCart, eBands: p.eBands.map(e => e - dftMid) }));
       m.fitRmseMeV = 0;
-      m.manifoldLabel = "4-Band Honeycomb Spinor (CASTEP→W90)";
+      m.manifoldLabel = "4-Band Honeycomb Spinor (CASTEP-TB)";
       m.isCastepFitted = true;
       return m;
     }
@@ -1966,7 +1999,7 @@
     const dftMidB = hsG ? 0.5 * (hsG.evTop + hsG.ecBot) : 0;
     mBhz.dftOverlayPts = dftOverlayPts.map(p => ({ sNorm: p.sNorm, kCart: p.kCart, eBands: p.eBands.map(e => e - dftMidB) }));
     mBhz.fitRmseMeV = 0;
-    mBhz.manifoldLabel = "4-Band BHZ–Rashba Spinor (CASTEP→W90)";
+    mBhz.manifoldLabel = "4-Band BHZ–Rashba Spinor (CASTEP-TB)";
     mBhz.isCastepFitted = true;
     return mBhz;
   }
@@ -1985,6 +2018,7 @@
     parseWannier90Postw90Dat,
     serializeWannierModelToTbDat,
     generateCastepWannier90Input,
+    generateCastepOpticsBerryInput,
     evaluateWannierKPoint,
     computeWannierAhcShcFermiScan,
     buildMoSSeWannier90TbModel,

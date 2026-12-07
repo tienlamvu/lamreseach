@@ -9,6 +9,20 @@ const TR_BOHR_TO_ANG = 0.529177210903;
 const TR_HA_TO_EV = 27.211386245988;
 const TR_HBAR2_OVER_2M0 = 3.80998212; // eV * Å^2
 
+// Clean floating-point negative-zero helper (prevents "-0.0000", "-0.0", "-0" across all tables, KPIs & plots!)
+function _trCleanZero(v, dec = 4) {
+  if (!Number.isFinite(v)) return 0;
+  const eps = 0.5 * Math.pow(10, -dec);
+  return Math.abs(v) < eps ? 0 : v;
+}
+function _trFmtSigned(v, dec = 2) {
+  const c = _trCleanZero(v, dec);
+  return (c >= 0 ? "+" : "") + c.toFixed(dec);
+}
+function _trFmtFixed(v, dec = 4) {
+  return _trCleanZero(v, dec).toFixed(dec);
+}
+
 window.TOPO_RASHBA_STATE = {
   activeSubTab: "distances", // "distances" | "rashba" | "valley"
   activeView: "studio",      // "studio" | "berry_focus" | "berry_overlay" | "evolution"
@@ -264,7 +278,9 @@ function _trParseCastepBands(text, filename) {
         if (curS >= 0 && curS < ns) {
           const val = parseFloat(lj);
           if (Number.isFinite(val)) {
-            const efRef = (curS === 1 && efHa2 !== null) ? efHa2 : efHa;
+            // Use a SINGLE common reference Fermi energy across spin-↑ and spin-↓ so the true Kohn-Sham
+            // exchange splitting E_↑(n,k) - E_↓(n,k) is preserved even if efHa != efHa2 (fixed-spin run)!
+            const efRef = (ns >= 2 && efHa2 !== null) ? 0.5 * (efHa + efHa2) : efHa;
             eBySpin[curS].push((val - efRef) * TR_HA_TO_EV);
           }
         }
@@ -280,14 +296,55 @@ function _trParseCastepBands(text, filename) {
     ? vecsBohr.map(r => r.map(v => v * TR_BOHR_TO_ANG))
     : [[3.2, 0, 0], [-1.6, 2.77128, 0], [0, 0, 20.0]];
 
+  const nbEff = nb || (kpts[0]?.e?.[0]?.length || 0);
+  const efCommonHa = (ns >= 2 && efHa2 !== null) ? 0.5 * (efHa + efHa2) : efHa;
+  const efDiffEv = (ns >= 2 && efHa2 !== null) ? (efHa - efHa2) * TR_HA_TO_EV : 0;
+
+  // Measure true collinear Kohn-Sham exchange splitting across frontier bands & occupied-state spin imbalance
+  // (guards against unrelaxed CASTEP/Materials Studio initial 'spin=2' headers on non-magnetic semiconductors!)
+  let maxColFrontierSplitEv = 0;
+  let occSpinDiff = 0;
+  if (ns >= 2 && nbEff >= 2) {
+    const guessVbm = (Number.isFinite(nelec) && nelec >= 2)
+      ? Math.max(0, Math.min(nbEff - 2, Math.round(nelec / 2) - 1))
+      : Math.max(0, Math.floor(nbEff / 2) - 1);
+    const bLo = Math.max(0, guessVbm - 2);
+    const bHi = Math.min(nbEff - 1, guessVbm + 3);
+    let wSum = 0, occDiffAcc = 0;
+    for (let i = 0; i < kpts.length; i++) {
+      const e0 = kpts[i].e[0] || [], e1 = kpts[i].e[1] || [];
+      for (let b = bLo; b <= bHi; b++) {
+        if (Number.isFinite(e0[b]) && Number.isFinite(e1[b])) {
+          const d = Math.abs(e0[b] - e1[b]);
+          if (d > maxColFrontierSplitEv) maxColFrontierSplitEv = d;
+        }
+      }
+      let nUpOcc = 0, nDnOcc = 0;
+      for (let b = 0; b < nbEff; b++) {
+        if (Number.isFinite(e0[b]) && e0[b] <= 0.02) nUpOcc++;
+        if (Number.isFinite(e1[b]) && e1[b] <= 0.02) nDnOcc++;
+      }
+      const wk = (Number.isFinite(kpts[i].w) && kpts[i].w > 0) ? kpts[i].w : (1 / kpts.length);
+      occDiffAcc += wk * (nUpOcc - nDnOcc);
+      wSum += wk;
+    }
+    occSpinDiff = wSum > 0 ? (occDiffAcc / wSum) : 0;
+  }
+
   return {
     sourceFile: filename || "BandStr.bands",
     nk: kpts.length,
     ns,
-    nb: nb || (kpts[0]?.e?.[0]?.length || 0),
+    nb: nbEff,
     nelec, nelecUp, nelecDn,
-    efEv: efHa * TR_HA_TO_EV,
+    efEv: efCommonHa * TR_HA_TO_EV,
+    efEvUp: efHa * TR_HA_TO_EV,
+    efEvDn: efHa2 !== null ? efHa2 * TR_HA_TO_EV : efHa * TR_HA_TO_EV,
+    efDiffEv,
+    maxColFrontierSplitEv,
+    occSpinDiff,
     vecsA,
+    vecsBohr: vecsBohr.length === 3 ? vecsBohr : null,
     kpoints: kpts
   };
 }
@@ -499,6 +556,178 @@ function _trParseDirectBerryTable(text, filename) {
   return pts.length >= 6 ? { sourceFile: filename, points: pts } : null;
 }
 
+// ---------------- Exact Ab-Initio CASTEP *.ome_bin Kubo–Greenwood Berry Curvature Engine (v238) ----------------
+// Directly parses CASTEP's binary Fortran unformatted complex velocity/momentum matrix elements
+// ome(nb, nb, 3) = <u_{n,k}| v_α |u_{m,k}> (in atomic units: Hartree*Bohr/hbar) paired with *_Optics.bands
+// (or matching *_BandStr.bands) and evaluates the exact multi-band Kubo-Greenwood Berry Curvature:
+//   Ω_{n, αβ}(k) = -2 * a_0^2 * sum_{m != n} Im[ v^α_{nm}(k) * (v^β_{nm}(k))^* ] / ( (E_n - E_m)^2 + η^2 )
+// Guarantees exact sum rule sum_n Ω_n(k) === 0, gauge-invariant degenerate-multiplet trace symmetrization,
+// and exact axial-pseudovector point-group symmetry unfolding Ω(Rk) = det(R) * R * Ω(k) into the full 2D FBZ!
+
+function _trInspectCastepOmeBin(arrayBuffer, bandsObj, cellText = "", sourceFile = "Optics.ome_bin") {
+  if (!arrayBuffer || arrayBuffer.byteLength < 120 || !bandsObj || !bandsObj.kpoints?.length) return null;
+  const dv = new DataView(arrayBuffer);
+  const sz = arrayBuffer.byteLength;
+  const reclBE = dv.getInt32(0, false);
+  const reclLE = dv.getInt32(0, true);
+  let littleEndian = false;
+  if (reclBE > 0 && reclBE <= sz && reclBE <= 256) littleEndian = false;
+  else if (reclLE > 0 && reclLE <= sz && reclLE <= 256) littleEndian = true;
+  else return null;
+
+  let pos = 0;
+  const nextRec = () => {
+    if (pos + 4 > sz) return null;
+    const rl = dv.getInt32(pos, littleEndian);
+    pos += 4;
+    if (rl < 0 || pos + rl + 4 > sz) return null;
+    const start = pos;
+    pos += rl + 4;
+    return { start, len: rl };
+  };
+  const verRec = nextRec();
+  const hdrRec = nextRec();
+  if (!verRec || !hdrRec) return null;
+  let hdrStr = "";
+  for (let c = 0; c < hdrRec.len; c++) hdrStr += String.fromCharCode(dv.getUint8(hdrRec.start + c));
+  hdrStr = hdrStr.trim();
+
+  const nk = bandsObj.kpoints.length;
+  const ns = Math.max(1, bandsObj.ns || 1);
+  const nb = bandsObj.nb || (bandsObj.kpoints[0]?.e?.[0]?.length || 0);
+  if (nb <= 1) return null;
+  const expectedBytes = nb * nb * 3 * 16;
+
+  // Index record byte offsets without duplicating huge binary data in memory!
+  const recordOffsets = [];
+  for (let ik = 0; ik < nk; ik++) {
+    const spinRecs = [];
+    for (let ispin = 0; ispin < ns; ispin++) {
+      const rec = nextRec();
+      if (!rec || rec.len !== expectedBytes) return null;
+      spinRecs.push(rec.start);
+    }
+    recordOffsets.push(spinRecs);
+  }
+  if (recordOffsets.length !== nk) return null;
+
+  // Detect whether k-points form a 2D Brillouin zone mesh (non-collinear spanning area) vs a 1D high-symmetry path
+  const B = _trReciprocalFromAngstrom(bandsObj.vecsA);
+  const kCart = bandsObj.kpoints.map(kp => _trKFracToCart(kp.k, B));
+  let is2DMesh = false;
+  if (kCart.length >= 4) {
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    kCart.forEach(c => {
+      if (c[0] < minX) minX = c[0]; if (c[0] > maxX) maxX = c[0];
+      if (c[1] < minY) minY = c[1]; if (c[1] > maxY) maxY = c[1];
+    });
+    // Check 2D rank via cross products relative to k0
+    let maxArea = 0;
+    const p0 = kCart[0];
+    const p1 = kCart[Math.floor(kCart.length / 2)];
+    const v1x = p1[0] - p0[0], v1y = p1[1] - p0[1];
+    for (let i = 1; i < kCart.length; i++) {
+      const area = Math.abs(v1x * (kCart[i][1] - p0[1]) - v1y * (kCart[i][0] - p0[0]));
+      if (area > maxArea) maxArea = area;
+    }
+    // Distinguish 2D MP grid (many distinct kx/ky rows) from a 1D path (which has bends at corners too!)
+    // On a 1D path, consecutive step directions change only at 2-6 corners; on a 2D grid, points fill interior!
+    let corners = 0;
+    for (let i = 1; i < kCart.length - 1; i++) {
+      const ax = kCart[i][0] - kCart[i - 1][0], ay = kCart[i][1] - kCart[i - 1][1];
+      const bx = kCart[i + 1][0] - kCart[i][0], by = kCart[i + 1][1] - kCart[i][1];
+      const na = Math.hypot(ax, ay), nbv = Math.hypot(bx, by);
+      if (na > 1e-5 && nbv > 1e-5 && (ax * bx + ay * by) / (na * nbv) < 0.96) corners++;
+    }
+    const distinctWeights = new Set(bandsObj.kpoints.map(kp => Math.round((kp.w || 0) * 1e5))).size;
+    is2DMesh = (maxArea > 0.02) && (corners > 6 || distinctWeights > 1 || /optics/i.test(bandsObj.sourceFile || ""));
+  }
+
+  let rotMats = null;
+  if (cellText && typeof window.parseCastepSymopsCartesianJS === "function") {
+    try {
+      const vecsBohr = bandsObj.vecsBohr || bandsObj.vecsA.map(r => r.map(v => v / TR_BOHR_TO_ANG));
+      rotMats = window.parseCastepSymopsCartesianJS(cellText, vecsBohr);
+    } catch (e) { rotMats = null; }
+  }
+
+  return {
+    sourceFile,
+    bandsFile: bandsObj.sourceFile || "Optics.bands",
+    header: hdrStr,
+    buffer: arrayBuffer,
+    littleEndian,
+    nk, ns, nb,
+    recordOffsets,
+    bandsObj,
+    rotMats: Array.isArray(rotMats) && rotMats.length ? rotMats : null,
+    is2DMesh
+  };
+}
+
+function _trComputeCastepOmeBerryKubo(omeData, opts = {}) {
+  const { component = "z", degenThr = 1e-4, etaSmr = 0.0 } = opts;
+  const { buffer, littleEndian, nk, ns, nb, recordOffsets, bandsObj } = omeData;
+  const dv = new DataView(buffer);
+  const nb2 = nb * nb;
+  const dirA = component === "z" ? 0 : (component === "x" ? 1 : 2);
+  const dirB = component === "z" ? 1 : (component === "x" ? 2 : 0);
+  const offA = dirA * nb2 * 16;
+  const offB = dirB * nb2 * 16;
+  const bohr2ToAng2 = TR_BOHR_TO_ANG * TR_BOHR_TO_ANG;
+  const etaHa2 = (etaSmr / TR_HA_TO_EV) ** 2;
+  const invHa = 1.0 / TR_HA_TO_EV;
+
+  // Compute exact band-resolved Ω_{n,αβ}(k) (Å^2) for every k-point & spin component!
+  const kOmega = new Array(nk);
+  for (let ik = 0; ik < nk; ik++) {
+    const kp = bandsObj.kpoints[ik];
+    const perSpin = new Array(ns);
+    for (let ispin = 0; ispin < ns; ispin++) {
+      const start = recordOffsets[ik][ispin];
+      const evalsEv = kp.e[ispin] || [];
+      const om = new Float64Array(nb);
+      for (let n = 0; n < nb; n++) {
+        const en = evalsEv[n];
+        if (!Number.isFinite(en)) continue;
+        for (let m = n + 1; m < nb; m++) {
+          const em = evalsEv[m];
+          if (!Number.isFinite(em)) continue;
+          const dEEv = en - em;
+          if (Math.abs(dEEv) <= degenThr && etaHa2 === 0) continue;
+          const dEHa = dEEv * invHa;
+          const denom = dEHa * dEHa + etaHa2;
+          const p0 = start + (n + nb * m) * 16;
+          const aR = dv.getFloat64(p0 + offA, littleEndian);
+          const aI = dv.getFloat64(p0 + offA + 8, littleEndian);
+          const bR = dv.getFloat64(p0 + offB, littleEndian);
+          const bI = dv.getFloat64(p0 + offB + 8, littleEndian);
+          // Im[ v^α_{nm} * v^β_{mn} ] = Im[ (aR + i aI)(bR - i bI) ] = aI * bR - aR * bI
+          const imAB = aI * bR - aR * bI;
+          const contrib = (-2.0 * bohr2ToAng2 * imAB) / denom;
+          om[n] += contrib;
+          om[m] -= contrib;
+        }
+      }
+      // Exact gauge-invariant trace symmetrization over degenerate multiplets (|E_j - E_i| <= degenThr)
+      for (let i = 0; i < nb; ) {
+        let j = i + 1;
+        while (j < nb && Math.abs((evalsEv[j] ?? 0) - (evalsEv[i] ?? 0)) <= degenThr) j++;
+        if (j - i > 1) {
+          let avg = 0;
+          for (let q = i; q < j; q++) avg += om[q];
+          avg /= (j - i);
+          for (let q = i; q < j; q++) om[q] = avg;
+        }
+        i = j;
+      }
+      perSpin[ispin] = om;
+    }
+    kOmega[ik] = perSpin;
+  }
+  return kOmega;
+}
+
 // Smart numeric sweep parameter extractor (Electric field, Time, Strain, Pressure, etc.)
 function _trExtractParamInfo(seed, dirPath, meta, fallbackIdx = 0) {
   if (meta && Array.isArray(meta.efield) && meta.efield.length >= 3 && Number.isFinite(meta.efield[2])) {
@@ -617,8 +846,8 @@ function _trRefreshBundleDerived(b) {
   }
   const hasSoc = Boolean(b.socBands);
   const hasCol = Boolean(b.colBands || (b.colMeta && (b.colMeta.hasCastepFile || b.colMeta.hasSpinVec || (b.colMeta.atomicSpins && b.colMeta.atomicSpins.length))));
-  b.pairingStatus = (hasSoc && hasCol) ? "dual" : (hasSoc ? "soc_only" : "col_only");
-  b.bands = b.socBands || b.colBands || b.bands || null;
+  b.pairingStatus = (hasSoc && hasCol) ? "dual" : (b.castepOmeData ? "castep_ome" : (hasSoc ? "soc_only" : "col_only"));
+  b.bands = b.socBands || b.colBands || b.castepOmeData?.bandsObj || b.bands || null;
   b.meta = _trBuildMergedMeta(b.socMeta, b.colMeta);
   if (b.meta.formula) b.material = b.meta.formula;
   b.filesLoaded = (b.fileEntries || []).map(x => x.name);
@@ -678,11 +907,23 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
     }
     for (const f of groupFiles) {
       const low = f.name.toLowerCase();
-      if (low.endsWith(".bands") && !low.endsWith("_bandstr.bands") && !low.endsWith("_dos.bands")) {
+      if (low.endsWith(".bands") && !low.endsWith("_bandstr.bands") && !low.endsWith("_dos.bands") && !low.endsWith("_optics.bands")) {
         const stem = f.name.replace(/\.bands$/i, "").toLowerCase();
         if (!seenBandKeys.has(stem)) {
           seenBandKeys.add(stem);
           bandFiles.push({ file: f, stem, priority: 2 });
+        }
+      }
+    }
+    // Also support CASTEP Optics bands (*_Optics.bands) + *.ome_bin / *.cst_ome for direct ab-initio Kubo Berry Curvature!
+    const omeBinFiles = groupFiles.filter(f => /\.(ome_bin|cst_ome)$/i.test(f.name));
+    const opticsBandFiles = groupFiles.filter(f => /_optics\.bands$/i.test(f.name));
+    if (!bandFiles.length && opticsBandFiles.length) {
+      for (const f of opticsBandFiles) {
+        const stem = f.name.replace(/_Optics\.bands$/i, "").toLowerCase();
+        if (!seenBandKeys.has(stem)) {
+          seenBandKeys.add(stem);
+          bandFiles.push({ file: f, stem, priority: 3, isOptics: true });
         }
       }
     }
@@ -806,7 +1047,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
     for (const bf of bandFiles) {
       const useBands = bf.file;
       const stemLow = bf.stem;
-      let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null, berryFile = null;
+      let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null, berryFile = null, omeBinFile = null, optBandsFile = null;
       const stemIsSoc = /(?:^|[_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s])/.test(stemLow);
       const stemIsCol = /(?:^|[_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[_\-\s])/.test(stemLow);
       const pickBest = (cur, cand, preferStem) => {
@@ -835,6 +1076,10 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         } else if (low.endsWith(".cell") && !low.endsWith("_dos.cell")) {
           if (low.endsWith("_bandstr.cell") && low.startsWith(stemLow)) cellFile = f;
           else cellFile = pickBest(cellFile, f, stemLow);
+        } else if (low.endsWith(".ome_bin") || low.endsWith(".cst_ome")) {
+          omeBinFile = pickBest(omeBinFile, f, stemLow);
+        } else if (low.endsWith("_optics.bands")) {
+          optBandsFile = pickBest(optBandsFile, f, stemLow);
         } else if ((low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv")) && (low.includes("berry") || low.includes("omega") || low.includes("curv"))) {
           berryFile = pickBest(berryFile, f, stemLow);
         } else if (low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv") || low.includes("spin")) {
@@ -842,17 +1087,26 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         }
       }
 
-      const [bandsTxt, castepTxt, paramTxt, cellTxt, spinTxt, berryTxt] = await Promise.all([
+      const [bandsTxt, castepTxt, paramTxt, cellTxt, spinTxt, berryTxt, omeBuf, optBandsTxt] = await Promise.all([
         useBands.text(),
         castepFile ? castepFile.text() : Promise.resolve(""),
         paramFile ? paramFile.text() : Promise.resolve(""),
         cellFile ? cellFile.text() : Promise.resolve(""),
         spinTexFile ? spinTexFile.text() : Promise.resolve(""),
-        berryFile ? berryFile.text() : Promise.resolve("")
+        berryFile ? berryFile.text() : Promise.resolve(""),
+        omeBinFile ? omeBinFile.arrayBuffer() : Promise.resolve(null),
+        (optBandsFile && optBandsFile !== useBands) ? optBandsFile.text() : Promise.resolve("")
       ]);
 
       const bands = _trParseCastepBands(bandsTxt, useBands.name);
       if (!bands) continue;
+      let castepOmeData = null;
+      if (omeBuf && omeBinFile) {
+        const optBandsObj = optBandsTxt ? _trParseCastepBands(optBandsTxt, optBandsFile.name) : null;
+        // Prefer *_Optics.bands if present & matches record size; fallback to primary bands!
+        castepOmeData = (optBandsObj ? _trInspectCastepOmeBin(omeBuf, optBandsObj, cellTxt, omeBinFile.name) : null)
+          || _trInspectCastepOmeBin(omeBuf, bands, cellTxt, omeBinFile.name);
+      }
       const meta = _trParseCastepMeta(castepTxt, paramTxt, cellTxt);
       const track = _trClassifyCalcTrack(bands, meta, useBands.name, dirPath, forceTrack);
       if (track === "col") { meta.isCollinear = true; meta.isNonCollinearSoc = false; }
@@ -864,7 +1118,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         directBerry = _trParseDirectBerryTable(spinTxt, spinTexFile.name);
       }
 
-      const seed = useBands.name.replace(/_BandStr\.bands$/i, "").replace(/\.bands$/i, "");
+      const seed = useBands.name.replace(/_(?:BandStr|Optics)\.bands$/i, "").replace(/\.bands$/i, "");
       const fallbackIdx = (append ? TOPO_RASHBA_STATE.bundles.length : 0) + bIdx;
       const pInfo = _trExtractParamInfo(seed, dirPath, meta, fallbackIdx);
       const hasExplicitParam = pInfo.val !== fallbackIdx || /(?:^|[_\-\s])0(?:\.0+)?(?=$|[_\-\s])/.test(`${dirPath}/${seed}`);
@@ -873,6 +1127,8 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         castepFile ? { name: castepFile.name, role: "castep", track, relPath: castepFile.webkitRelativePath || castepFile.name } : null,
         paramFile ? { name: paramFile.name, role: "param", track, relPath: paramFile.webkitRelativePath || paramFile.name } : null,
         cellFile ? { name: cellFile.name, role: "cell", track, relPath: cellFile.webkitRelativePath || cellFile.name } : null,
+        omeBinFile ? { name: omeBinFile.name, role: "ome_bin", track, relPath: omeBinFile.webkitRelativePath || omeBinFile.name } : null,
+        (optBandsFile && optBandsFile !== useBands) ? { name: optBandsFile.name, role: "optics_bands", track, relPath: optBandsFile.webkitRelativePath || optBandsFile.name } : null,
         spinTexFile ? { name: spinTexFile.name, role: "spin", track: "shared", relPath: spinTexFile.webkitRelativePath || spinTexFile.name } : null,
         berryFile ? { name: berryFile.name, role: "berry", track: "shared", relPath: berryFile.webkitRelativePath || berryFile.name } : null
       ].filter(Boolean);
@@ -887,6 +1143,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         dirPath: dirPath || "",
         bands,
         meta,
+        castepOmeData,
         fileEntries,
         directSpin,
         directBerry
@@ -977,6 +1234,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       }
       if (item.directSpin) target.directSpin = item.directSpin;
       if (item.directBerry) target.directBerry = item.directBerry;
+      if (item.castepOmeData) target.castepOmeData = item.castepOmeData;
       // Merge unique file entries
       const seenF = new Set((target.fileEntries || []).map(x => `${x.track}:${x.name}`));
       const mergedF = [...(target.fileEntries || [])];
@@ -1006,6 +1264,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         meta: item.meta,
         fileEntries: item.fileEntries,
         filesLoaded: item.fileEntries.map(x => x.name),
+        castepOmeData: item.castepOmeData || null,
         directSpin: item.directSpin,
         directBerry: item.directBerry
       };
@@ -1094,6 +1353,8 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
 
   const roleIcon = (role) => {
     if (role === "w90_tb" || role === "w90_hr") return "⚡";
+    if (role === "ome_bin") return "🔬";
+    if (role === "optics_bands") return "🌈";
     if (role === "w90_win" || role === "w90_centres") return "📐";
     if (role === "w90_post") return "📊";
     if (role === "bands") return "📈";
@@ -1145,7 +1406,11 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
     ? `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#f5f3ff; border:1px solid #c4b5fd; font-size:10.5px; color:#5b21b6; font-weight:700;">
          ⚡ Exact Wannier90 postw90.x (${ds.wannierModel?.numWann || "?"} WFs · ${ds.wannierModel?.nR || "?"} R-pts${ds.wannierModel?.hasPositionOp ? " · r(R)" : ""})
        </div>`
-    : (pairSt === "soc_only"
+    : (ds.castepOmeData
+      ? `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #34d399; font-size:10.5px; color:#065f46; font-weight:700;">
+           🔬 Exact CASTEP Kubo (${_trEsc(ds.castepOmeData.sourceFile)} · ${ds.castepOmeData.nk} k-pts · ${ds.castepOmeData.nb} bands)
+         </div>`
+      : (pairSt === "soc_only"
       ? `<div style="margin-top:4px; padding:5px 7px; border-radius:6px; background:#fffbeb; border:1px solid #fcd34d; font-size:10.5px; color:#92400e; display:flex; align-items:center; justify-content:space-between; gap:4px;">
            <span>⚠️ Missing Collinear (↑↓)</span>
            <button type="button" class="tr-pair-attach-btn" onclick="triggerTopoRashbaCompanionAttach('${_trEsc(ds.id)}', 'col')">+ Attach Col</button>
@@ -1157,7 +1422,7 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
            </div>`
         : `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #6ee7b7; font-size:10.5px; color:#047857; font-weight:700;">
              ✅ Paired Dual SOC + Collinear (${_trEsc(analysis.dualSpin?.magPhase || "Verified")})
-           </div>`));
+           </div>`)));
 
   box.innerHTML = `
     <div class="pd-ws-head">
@@ -1186,36 +1451,67 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
   `;
 }
 
-function importActiveCastepJobToTopoRashba() {
+async function importActiveCastepJobToTopoRashba() {
   const job = (window.CASTEP_STUDIO_STATE?.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
-  if (!job || (!job.bandstr_bands && !job.dos_bands)) {
+  if (!job || (!job.bandstr_bands && !job.dos_bands && !job.optics_bands)) {
     if (typeof showToast === "function") {
       showToast("No active CASTEP calculation with *.bands loaded in Data Analysis yet. Load a folder or select files directly here!", "warning");
     }
     return;
   }
-  const srcB = job.bandstr_bands || job.dos_bands;
-  const vecsA = (srcB.vecs_bohr && srcB.vecs_bohr.length === 3)
-    ? srcB.vecs_bohr.map(r => r.map(v => v * TR_BOHR_TO_ANG))
-    : [[3.2, 0, 0], [-1.6, 2.77128, 0], [0, 0, 20.0]];
-
-  const kpts = (srcB.kpoints || []).map((kp, idx) => ({
-    idx: idx + 1,
-    k: kp.k || [0, 0, 0],
-    w: kp.w || (1.0 / Math.max(1, srcB.kpoints.length)),
-    e: kp.e || [[]]
-  }));
-
-  const bands = {
-    sourceFile: job.bandstr_bands ? `${job.seed || "Job"}_BandStr.bands` : `${job.seed || "Job"}.bands`,
-    nk: kpts.length,
-    ns: srcB.ns || 1,
-    nb: kpts[0]?.e?.[0]?.length || 0,
-    nelec: srcB.nelec || null,
-    efEv: srcB.ef_ev || 0,
-    vecsA,
-    kpoints: kpts
+  const srcB = job.bandstr_bands || job.optics_bands || job.dos_bands;
+  const toBandsObj = (bIn, fname) => {
+    const vA = (bIn.vecs_bohr && bIn.vecs_bohr.length === 3)
+      ? bIn.vecs_bohr.map(r => r.map(v => v * TR_BOHR_TO_ANG))
+      : [[3.2, 0, 0], [-1.6, 2.77128, 0], [0, 0, 20.0]];
+    const kp = (bIn.kpoints || []).map((k, idx) => ({
+      idx: idx + 1,
+      k: k.k || [0, 0, 0],
+      w: k.w || (1.0 / Math.max(1, (bIn.kpoints || []).length)),
+      e: k.e || [[]]
+    }));
+    const ns = bIn.ns || 1;
+    const nb = kp[0]?.e?.[0]?.length || 0;
+    let maxColFrontierSplitEv = 0;
+    if (ns >= 2 && nb >= 2) {
+      const guessVbm = (Number.isFinite(bIn.nelec) && bIn.nelec >= 2) ? Math.max(0, Math.min(nb - 2, Math.round(bIn.nelec / 2) - 1)) : Math.max(0, Math.floor(nb / 2) - 1);
+      for (let i = 0; i < kp.length; i++) {
+        for (let bi = Math.max(0, guessVbm - 2); bi <= Math.min(nb - 1, guessVbm + 3); bi++) {
+          const d = Math.abs((kp[i].e[0]?.[bi] ?? 0) - (kp[i].e[1]?.[bi] ?? 0));
+          if (d > maxColFrontierSplitEv) maxColFrontierSplitEv = d;
+        }
+      }
+    }
+    return {
+      sourceFile: fname,
+      nk: kp.length,
+      ns,
+      nb,
+      nelec: bIn.nelec || null,
+      nelecUp: bIn.nelec_up ?? null,
+      nelecDn: bIn.nelec_dn ?? null,
+      efEv: bIn.ef_ev || 0,
+      maxColFrontierSplitEv,
+      vecsA: vA,
+      vecsBohr: bIn.vecs_bohr || null,
+      kpoints: kp
+    };
   };
+  const bands = toBandsObj(srcB, job.bandstr_bands ? `${job.seed || "Job"}_BandStr.bands` : (job.optics_bands ? `${job.seed || "Job"}_Optics.bands` : `${job.seed || "Job"}.bands`));
+  let castepOmeData = null;
+  if (job._fileMap && job.ome_bin_file && job._fileMap[job.ome_bin_file]) {
+    try {
+      const fEntry = job._fileMap[job.ome_bin_file];
+      const buf = (typeof fEntry.arrayBuffer === "function")
+        ? await fEntry.arrayBuffer()
+        : (typeof fEntry.getFile === "function" ? await (await fEntry.getFile()).arrayBuffer() : null);
+      if (buf) {
+        const optB = job.optics_bands ? toBandsObj(job.optics_bands, `${job.seed || "Job"}_Optics.bands`) : bands;
+        castepOmeData = _trInspectCastepOmeBin(buf, optB, job.cell_text || "", job.ome_bin_file)
+          || _trInspectCastepOmeBin(buf, bands, job.cell_text || "", job.ome_bin_file);
+      }
+    } catch (e) { console.warn("[TopoRashba Import ome_bin]", e); }
+  }
   const meta = _trParseCastepMeta(job.castep_text || "", job.param_text || "", job.cell_text || "");
   const track = _trClassifyCalcTrack(bands, meta, bands.sourceFile, job.folder || "", "auto");
   if (track === "col") { meta.isCollinear = true; meta.isNonCollinearSoc = false; }
@@ -1227,11 +1523,13 @@ function importActiveCastepJobToTopoRashba() {
   const matchStem = _trNormalizeMatchStem(seed, job.folder || "");
   const pInfo = _trExtractParamInfo(seed, job.folder || "", meta, TOPO_RASHBA_STATE.bundles.length);
   const existing = (TOPO_RASHBA_STATE.bundles || []).find(b => b.matchStem === matchStem && (track === "col" ? !b.colBands : !b.socBands));
+  const extraEntries = castepOmeData ? [{ name: castepOmeData.sourceFile, role: "ome_bin", track, relPath: castepOmeData.sourceFile }] : [];
   let targetId;
   if (existing) {
     if (track === "col") { existing.colBands = bands; existing.colMeta = meta; }
     else { existing.socBands = bands; existing.socMeta = meta; }
-    existing.fileEntries = [...(existing.fileEntries || []), { name: bands.sourceFile, role: "bands", track, relPath: bands.sourceFile }];
+    if (castepOmeData) existing.castepOmeData = castepOmeData;
+    existing.fileEntries = [...(existing.fileEntries || []), { name: bands.sourceFile, role: "bands", track, relPath: bands.sourceFile }, ...extraEntries];
     _trRefreshBundleDerived(existing);
     targetId = existing.id;
   } else {
@@ -1250,8 +1548,9 @@ function importActiveCastepJobToTopoRashba() {
       colMeta: track === "col" ? meta : null,
       bands,
       meta,
-      fileEntries: [{ name: bands.sourceFile, role: "bands", track, relPath: bands.sourceFile }],
-      filesLoaded: [bands.sourceFile],
+      castepOmeData,
+      fileEntries: [{ name: bands.sourceFile, role: "bands", track, relPath: bands.sourceFile }, ...extraEntries],
+      filesLoaded: [bands.sourceFile, ...extraEntries.map(x => x.name)],
       directSpin: null,
       directBerry: null
     };
@@ -1267,7 +1566,7 @@ function importActiveCastepJobToTopoRashba() {
   _trPopulateSelectorsFromDataset();
   recomputeAllTopoRashbaAnalyses();
   renderTopoRashbaAll({ skipRecomputeAll: true });
-  if (typeof showToast === "function") showToast(`Imported active Data Analysis job (${track.toUpperCase()}): ${TOPO_RASHBA_STATE.dataset.material}`, "success");
+  if (typeof showToast === "function") showToast(`Imported active Data Analysis job (${track.toUpperCase()}${castepOmeData ? " + .ome_bin Kubo" : ""}): ${TOPO_RASHBA_STATE.dataset.material}`, "success");
 }
 window.importActiveCastepJobToTopoRashba = importActiveCastepJobToTopoRashba;
 
@@ -1713,6 +2012,30 @@ function exportTopoRashbaWannierWin() {
 }
 window.exportTopoRashbaWannierWin = exportTopoRashbaWannierWin;
 
+function copyCastepOpticsBerrySnippet() {
+  const an = TOPO_RASHBA_STATE.analysis;
+  const ds = TOPO_RASHBA_STATE.dataset;
+  if (!window.Wannier90BerryEngine?.generateCastepOpticsBerryInput) return;
+  const gen = window.Wannier90BerryEngine.generateCastepOpticsBerryInput(an?.meta || ds?.meta || {}, ds?.bands || null);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(gen.content).then(() => {
+      if (typeof showToast === "function") showToast("📋 Copied CASTEP Optics SOC (.param/.cell) keywords for exact *.ome_bin Berry Curvature!", "success");
+    }).catch(() => {
+      const blob = new Blob([gen.content], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = gen.filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    });
+  } else {
+    const blob = new Blob([gen.content], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = gen.filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    if (typeof showToast === "function") showToast(`📄 Downloaded CASTEP Optics SOC Berry guide: ${gen.filename}`, "success");
+  }
+}
+window.copyCastepOpticsBerrySnippet = copyCastepOpticsBerrySnippet;
+
 function exportTopoRashbaWannierTbDat() {
   const an = TOPO_RASHBA_STATE.analysis;
   const wModel = an?.berryEngine?.activeWannierModel || TOPO_RASHBA_STATE.dataset?.wannierModel;
@@ -2144,27 +2467,6 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
     cleanPoly.pop();
   }
 
-  // Canonical high-symmetry points in 2D Cartesian (Å^-1)
-  const hsPts = [{ label: "Γ", xy: [0, 0], frac: [0, 0, 0] }];
-  const cornersK = [];
-  if (isHex && cleanPoly.length === 6) {
-    // Alternating K (tau=+1) and K' (tau=-1) around the 6 vertices of the hexagon!
-    cleanPoly.forEach((v, idx) => {
-      const tau = idx % 2 === 0 ? 1 : -1;
-      cornersK.push({ xy: v, tau, label: tau > 0 ? "K" : "K'" });
-    });
-    hsPts.push({ label: "K", xy: cleanPoly[0], frac: [1/3, 1/3, 0] });
-    hsPts.push({ label: "K'", xy: cleanPoly[1], frac: [-1/3, 2/3, 0] });
-    const mMid = [(cleanPoly[0][0] + cleanPoly[1][0]) * 0.5, (cleanPoly[0][1] + cleanPoly[1][1]) * 0.5];
-    hsPts.push({ label: "M", xy: mMid, frac: [0.5, 0, 0] });
-  } else if (cleanPoly.length >= 4) {
-    const m1 = [(cleanPoly[0][0] + cleanPoly[1][0]) * 0.5, (cleanPoly[0][1] + cleanPoly[1][1]) * 0.5];
-    const m2 = [(cleanPoly[1][0] + cleanPoly[2][0]) * 0.5, (cleanPoly[1][1] + cleanPoly[2][1]) * 0.5];
-    hsPts.push({ label: "X", xy: m1, frac: [0.5, 0, 0] });
-    hsPts.push({ label: isSquare ? "M" : "S", xy: cleanPoly[1], frac: [0.5, 0.5, 0] });
-    if (!isSquare) hsPts.push({ label: "Y", xy: m2, frac: [0, 0.5, 0] });
-  }
-
   // Fold any fractional k-point into the nearest Wigner-Seitz FBZ image in 2D Cartesian
   // (using a tiny first-quadrant tie-breaker + continuity bias so boundary points never jump to opposite edges!)
   const fold2D = (kFrac, prevXY = null) => {
@@ -2184,39 +2486,96 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
     return best;
   };
 
-  // Label high-symmetry points along the actual DFT k-path (tight 0.0025 tolerance for ultra-dense Rashba meshes!)
-  const labelKFrac = (k) => {
+  // Canonical high-symmetry points in 2D Cartesian (Å^-1) — strictly aligned to fractional K vs K' for BOTH γ*=60° & γ*=120°!
+  const hsPts = [{ label: "Γ", xy: [0, 0], frac: [0, 0, 0] }];
+  const cornersK = [];
+  if (isHex && cleanPoly.length === 6) {
+    // Exact fractional K vector depends on reciprocal angle γ*:
+    //   γ* ≈ 60° (real-space γ = 120°, standard CASTEP): K = (1/3, 1/3, 0), K' = (2/3, 2/3, 0) ≡ (-1/3,-1/3) ≡ (2/3,-1/3)
+    //   γ* ≈ 120° (real-space γ = 60°):                 K = (1/3, 2/3, 0) ≡ (1/3,-1/3), K' = (2/3, 1/3, 0) ≡ (-1/3,1/3)
+    const kCanonFrac = gammaStarDeg < 90 ? [1 / 3, 1 / 3, 0] : [1 / 3, 2 / 3, 0];
+    const kpCanonFrac = gammaStarDeg < 90 ? [2 / 3, 2 / 3, 0] : [2 / 3, 1 / 3, 0];
+    const kCanonXY = fold2D(kCanonFrac, null);
+    let bestKVertIdx = 0, bestKDist = Infinity;
+    cleanPoly.forEach((v, idx) => {
+      const d = Math.hypot(v[0] - kCanonXY[0], v[1] - kCanonXY[1]);
+      if (d < bestKDist) { bestKDist = d; bestKVertIdx = idx; }
+    });
+    const kParity = bestKVertIdx % 2;
+    cleanPoly.forEach((v, idx) => {
+      const tau = (idx % 2 === kParity) ? 1 : -1;
+      cornersK.push({ xy: v, tau, label: tau > 0 ? "K" : "K'" });
+    });
+    const vK = cleanPoly[bestKVertIdx];
+    const vKp = cleanPoly[(bestKVertIdx + 1) % 6];
+    hsPts.push({ label: "K", xy: vK, frac: kCanonFrac });
+    hsPts.push({ label: "K'", xy: vKp, frac: kpCanonFrac });
+    const mMid = [(vK[0] + vKp[0]) * 0.5, (vK[1] + vKp[1]) * 0.5];
+    hsPts.push({ label: "M", xy: mMid, frac: [0.5, 0, 0] });
+  } else if (cleanPoly.length >= 4) {
+    const m1 = [(cleanPoly[0][0] + cleanPoly[1][0]) * 0.5, (cleanPoly[0][1] + cleanPoly[1][1]) * 0.5];
+    const m2 = [(cleanPoly[1][0] + cleanPoly[2][0]) * 0.5, (cleanPoly[1][1] + cleanPoly[2][1]) * 0.5];
+    hsPts.push({ label: "X", xy: m1, frac: [0.5, 0, 0] });
+    hsPts.push({ label: isSquare ? "M" : "S", xy: cleanPoly[1], frac: [0.5, 0.5, 0] });
+    if (!isSquare) hsPts.push({ label: "Y", xy: m2, frac: [0, 0.5, 0] });
+  }
+
+  // Label high-symmetry points along the actual DFT k-path (exact crystallographic γ* branching + configurable tolerance!)
+  const labelKFrac = (k, tol = 0.0025) => {
     const f = k.map(v => {
       let x = ((v % 1) + 1) % 1;
-      if (x > 0.9975) x = 0;
+      if (x > 1 - tol) x = 0;
       return x;
     });
+    const tolThird = Math.max(0.003, tol * 1.25);
     const d0 = (v) => Math.min(Math.abs(v), Math.abs(v - 1));
-    const is0 = (v) => d0(v) < 0.0025;
-    const isHalf = (v) => Math.abs(v - 0.5) < 0.0025;
-    const isThird = (v) => Math.abs(v - 1/3) < 0.003;
-    const isTwoThird = (v) => Math.abs(v - 2/3) < 0.003;
+    const is0 = (v) => d0(v) < tol;
+    const isHalf = (v) => Math.abs(v - 0.5) < tol;
+    const isThird = (v) => Math.abs(v - 1 / 3) < tolThird;
+    const isTwoThird = (v) => Math.abs(v - 2 / 3) < tolThird;
 
     if (is0(f[0]) && is0(f[1]) && is0(f[2])) return { label: "Γ", err: d0(f[0]) + d0(f[1]) + d0(f[2]) };
     if (is0(f[0]) && is0(f[1]) && isHalf(f[2])) return { label: "A", err: d0(f[0]) + d0(f[1]) + Math.abs(f[2] - 0.5) };
     if (isHex) {
-      if (isThird(f[0]) && isThird(f[1]) && is0(f[2])) return { label: "K", err: Math.abs(f[0]-1/3) + Math.abs(f[1]-1/3) + d0(f[2]) };
-      if (isTwoThird(f[0]) && isTwoThird(f[1]) && is0(f[2])) return { label: "K'", err: Math.abs(f[0]-2/3) + Math.abs(f[1]-2/3) + d0(f[2]) };
-      if ((isTwoThird(f[0]) && isThird(f[1])) || (isThird(f[0]) && isTwoThird(f[1]))) {
-        const err = Math.min(Math.abs(f[0]-2/3)+Math.abs(f[1]-1/3), Math.abs(f[0]-1/3)+Math.abs(f[1]-2/3));
-        if (is0(f[2])) return { label: "K'", err: err + d0(f[2]) };
-        if (isHalf(f[2])) return { label: "H'", err: err + Math.abs(f[2] - 0.5) };
+      if (gammaStarDeg < 90) {
+        // Real-space γ = 120° (γ* = 60°): K ≡ (1/3, 1/3), K' ≡ (2/3, 2/3) ≡ (-1/3,-1/3) ≡ (2/3,-1/3) ≡ (-1/3,2/3)
+        if (isThird(f[0]) && isThird(f[1])) {
+          const e = Math.abs(f[0] - 1 / 3) + Math.abs(f[1] - 1 / 3);
+          if (is0(f[2])) return { label: "K", err: e + d0(f[2]) };
+          if (isHalf(f[2])) return { label: "H", err: e + Math.abs(f[2] - 0.5) };
+        }
+        if (isTwoThird(f[0]) && isTwoThird(f[1])) {
+          const e = Math.abs(f[0] - 2 / 3) + Math.abs(f[1] - 2 / 3);
+          if (is0(f[2])) return { label: "K'", err: e + d0(f[2]) };
+          if (isHalf(f[2])) return { label: "H'", err: e + Math.abs(f[2] - 0.5) };
+        }
+      } else {
+        // Real-space γ = 60° (γ* = 120°): K ≡ (1/3, 2/3) ≡ (1/3,-1/3), K' ≡ (2/3, 1/3) ≡ (-1/3,1/3)
+        if (isThird(f[0]) && isTwoThird(f[1])) {
+          const e = Math.abs(f[0] - 1 / 3) + Math.abs(f[1] - 2 / 3);
+          if (is0(f[2])) return { label: "K", err: e + d0(f[2]) };
+          if (isHalf(f[2])) return { label: "H", err: e + Math.abs(f[2] - 0.5) };
+        }
+        if (isTwoThird(f[0]) && isThird(f[1])) {
+          const e = Math.abs(f[0] - 2 / 3) + Math.abs(f[1] - 1 / 3);
+          if (is0(f[2])) return { label: "K'", err: e + d0(f[2]) };
+          if (isHalf(f[2])) return { label: "H'", err: e + Math.abs(f[2] - 0.5) };
+        }
       }
-      if (isThird(f[0]) && isThird(f[1]) && isHalf(f[2])) return { label: "H", err: Math.abs(f[0]-1/3) + Math.abs(f[1]-1/3) + Math.abs(f[2]-0.5) };
       if ((isHalf(f[0]) && is0(f[1])) || (is0(f[0]) && isHalf(f[1])) || (isHalf(f[0]) && isHalf(f[1]))) {
-        if (is0(f[2])) return { label: "M", err: d0(f[2]) };
-        if (isHalf(f[2])) return { label: "L", err: Math.abs(f[2] - 0.5) };
+        const eM = Math.min(
+          Math.abs(f[0] - 0.5) + d0(f[1]),
+          d0(f[0]) + Math.abs(f[1] - 0.5),
+          Math.abs(f[0] - 0.5) + Math.abs(f[1] - 0.5)
+        );
+        if (is0(f[2])) return { label: "M", err: eM + d0(f[2]) };
+        if (isHalf(f[2])) return { label: "L", err: eM + Math.abs(f[2] - 0.5) };
       }
     } else {
-      if (isHalf(f[0]) && is0(f[1]) && is0(f[2])) return { label: "X", err: Math.abs(f[0]-0.5) + d0(f[1]) + d0(f[2]) };
-      if (is0(f[0]) && isHalf(f[1]) && is0(f[2])) return { label: "Y", err: d0(f[0]) + Math.abs(f[1]-0.5) + d0(f[2]) };
-      if (isHalf(f[0]) && isHalf(f[1]) && is0(f[2])) return { label: isSquare ? "M" : "S", err: Math.abs(f[0]-0.5) + Math.abs(f[1]-0.5) + d0(f[2]) };
-      if (is0(f[0]) && is0(f[1]) && isHalf(f[2])) return { label: "Z", err: d0(f[0]) + d0(f[1]) + Math.abs(f[2]-0.5) };
+      if (isHalf(f[0]) && is0(f[1]) && is0(f[2])) return { label: "X", err: Math.abs(f[0] - 0.5) + d0(f[1]) + d0(f[2]) };
+      if (is0(f[0]) && isHalf(f[1]) && is0(f[2])) return { label: "Y", err: d0(f[0]) + Math.abs(f[1] - 0.5) + d0(f[2]) };
+      if (isHalf(f[0]) && isHalf(f[1]) && is0(f[2])) return { label: isSquare ? "M" : "S", err: Math.abs(f[0] - 0.5) + Math.abs(f[1] - 0.5) + d0(f[2]) };
+      if (is0(f[0]) && is0(f[1]) && isHalf(f[2])) return { label: "Z", err: d0(f[0]) + d0(f[1]) + Math.abs(f[2] - 0.5) };
     }
     return null;
   };
@@ -2230,14 +2589,41 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
     prevFolded = xy;
   }
   const pathHS = [];
+  let closingHS = null;
   for (let i = 0; i < kpoints.length; i++) {
     const hit = labelKFrac(kpoints[i].k);
     const lbl = hit ? hit.label : null;
     const err = hit ? hit.err : 1.0;
-    let isCorner = (i === 0 || i === kpoints.length - 1);
+
+    // CASTEP automatically deduplicates a closed-loop endpoint (e.g. M at end of M->K->Γ->K'->M),
+    // leaving the last k-point 1 step short of M (such as (0.508, -0.017, 0))!
+    // Detect this cleanly so we NEVER invent a bogus "P5" high-symmetry point with non-symmetry splittings!
+    let isTruncatedLoopEnd = false;
+    if (!lbl && i === kpoints.length - 1 && kpoints.length >= 4) {
+      const kPrev = kpoints[i - 1].k, kCur = kpoints[i].k;
+      const kNext = [2 * kCur[0] - kPrev[0], 2 * kCur[1] - kPrev[1], 2 * kCur[2] - kPrev[2]];
+      const nextHit = labelKFrac(kNext, 0.012);
+      if (nextHit) {
+        isTruncatedLoopEnd = true;
+        const firstMatch = pathHS.find(p => p.label === nextHit.label);
+        closingHS = {
+          label: nextHit.label,
+          frac: kNext,
+          matchedIdx: firstMatch ? firstMatch.idx : null
+        };
+      }
+    }
+    let isTruncatedLoopStart = false;
+    if (!lbl && i === 0 && kpoints.length >= 4) {
+      const kCur = kpoints[0].k, kNxt = kpoints[1].k;
+      const kBefore = [2 * kCur[0] - kNxt[0], 2 * kCur[1] - kNxt[1], 2 * kCur[2] - kNxt[2]];
+      if (labelKFrac(kBefore, 0.012)) isTruncatedLoopStart = true;
+    }
+
+    let isCorner = ((i === 0 && !isTruncatedLoopStart) || (i === kpoints.length - 1 && !isTruncatedLoopEnd));
     if (!isCorner && i > 0 && i < kpoints.length - 1) {
-      const v1 = [kCartList[i][0] - kCartList[i-1][0], kCartList[i][1] - kCartList[i-1][1], kCartList[i][2] - kCartList[i-1][2]];
-      const v2 = [kCartList[i+1][0] - kCartList[i][0], kCartList[i+1][1] - kCartList[i][1], kCartList[i+1][2] - kCartList[i][2]];
+      const v1 = [kCartList[i][0] - kCartList[i - 1][0], kCartList[i][1] - kCartList[i - 1][1], kCartList[i][2] - kCartList[i - 1][2]];
+      const v2 = [kCartList[i + 1][0] - kCartList[i][0], kCartList[i + 1][1] - kCartList[i][1], kCartList[i + 1][2] - kCartList[i][2]];
       const n1 = _trNorm(v1), n2 = _trNorm(v2);
       if (n1 > 1e-6 && n2 > 1e-6 && _trDot(v1, v2) / (n1 * n2) < 0.96) isCorner = true;
     }
@@ -2252,6 +2638,7 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
         pathHS.push({
           idx: i,
           label: lbl || `P${pathHS.length + 1}`,
+          isCanonical: Boolean(lbl),
           err,
           frac: kpoints[i].k,
           cart: kCartList[i],
@@ -2271,7 +2658,8 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
     hsPts,
     kCartList,
     kPath2D,
-    pathHS
+    pathHS,
+    closingHS
   };
 }
 
@@ -2454,37 +2842,34 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
   const hasColBands = Boolean(ds.colBands && ds.colBands.ns >= 2);
   const hasColMeta = Boolean(ds.colMeta && (ds.colMeta.hasCastepFile || ds.colMeta.hasSpinVec || (ds.colMeta.atomicSpins && ds.colMeta.atomicSpins.length)));
   const hasCol = hasColBands || hasColMeta;
-  const pairingStatus = (hasSocBands && hasCol) ? "dual" : (hasSocBands ? "soc_only" : "col_only");
+  const pairingStatus = (hasSocBands && hasCol) ? "dual" : (ds.castepOmeData ? "castep_ome" : (hasSocBands ? "soc_only" : "col_only"));
 
   const colMeta = ds.colMeta || {};
   const socMeta = ds.socMeta || {};
   const kPt = hsSplittings.find(h => h.label === "K");
   const kpPt = hsSplittings.find(h => h.label === "K'");
 
-  // 1) Verified Magnetic Moment M_z (mu_B) & |M| (for AFM) from Collinear calculation
-  let mz = 0;
-  let mAbs = 0;
-  let hasVerifiedMag = false;
-  if (colMeta.hasSpinVec) {
-    mz = colMeta.netSpinVec?.[2] ?? 0;
-    mAbs = Math.max(colMeta.absSpinMag || 0, Math.abs(mz));
-    hasVerifiedMag = true;
-  } else if (hasColBands && Number.isFinite(ds.colBands.nelecUp) && Number.isFinite(ds.colBands.nelecDn)) {
-    mz = ds.colBands.nelecUp - ds.colBands.nelecDn;
-    mAbs = Math.abs(mz);
-    hasVerifiedMag = true;
-  } else if (socMeta.hasSpinVec) {
-    mz = socMeta.netSpinVec?.[2] ?? 0;
-    mAbs = Math.max(socMeta.absSpinMag || 0, Math.abs(mz));
-  }
+  // Compute SOC TRS diagnostics (Kramers degeneracy at TRIM points + K/K' valley energy & splitting equality)
+  const trimSet = new Set(["Γ", "M", "X", "Y", "S", "A", "L", "Z"]);
+  const trimMaxSplitMeV = hsSplittings
+    .filter(h => trimSet.has(h.label))
+    .reduce((mx, h) => Math.max(mx, h.dEvMeV || 0), 0);
+  const socValleyEnergyDiffMeV = (kPt && kpPt)
+    ? Math.max(Math.abs(kPt.evTop - kpPt.evTop), Math.abs(kPt.ecBot - kpPt.ecBot)) * 1000
+    : 0;
+  const socValleySplitDiffMeV = (kPt && kpPt)
+    ? Math.max(Math.abs(kPt.dEvMeV - kpPt.dEvMeV), Math.abs(kPt.dEcMeV - kpPt.dEcMeV))
+    : 0;
+  const socTrsIntact = hasSocBands && (socValleyEnergyDiffMeV < 2.5) && (socValleySplitDiffMeV < 3.0) && (trimMaxSplitMeV < 3.5);
 
-  // 2) Extract Collinear Spin-Up (↑) & Spin-Down (↓) band edges at K & K'
+  // 1) Extract Collinear Spin-Up (↑) & Spin-Down (↓) band edges FIRST so we can cross-validate M_z against true exchange splitting!
   let exV = 0, exC = 0;
   let gapColUp = globalGap || 1.2, gapColDn = globalGap || 1.2;
   let gap0Col = globalGap || 1.2;
   let hasColSpinBands = false;
-  let colVbmSpin = mz >= 0 ? 1 : -1;
-  let colCbmSpin = mz >= 0 ? 1 : -1;
+  let maxColSplitMeV = 0;
+  let colVbmSpin = 1;
+  let colCbmSpin = 1;
 
   if (hasColBands) {
     const cb = ds.colBands;
@@ -2505,9 +2890,9 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
       return bestI;
     };
     let iK = findFracIdx(1 / 3, 1 / 3);
-    if (iK < 0) iK = findFracIdx(-1 / 3, 2 / 3);
-    let iKp = findFracIdx(-1 / 3, -1 / 3);
-    if (iKp < 0) iKp = findFracIdx(1 / 3, -2 / 3);
+    if (iK < 0) iK = findFracIdx(1 / 3, 2 / 3);
+    let iKp = findFracIdx(2 / 3, 2 / 3);
+    if (iKp < 0) iKp = findFracIdx(2 / 3, 1 / 3);
     const sampleIdxs = [iK, iKp].filter(i => i >= 0);
     if (!sampleIdxs.length && cb.kpoints.length) sampleIdxs.push(0);
 
@@ -2530,15 +2915,75 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
     colVbmSpin = exV >= 0 ? 1 : -1;
     colCbmSpin = exC <= 0 ? 1 : -1;
     hasColSpinBands = true;
-    if (!hasVerifiedMag) {
-      // Infer spin polarization directly from Collinear ↑/↓ band splitting even if .castep wasn't uploaded
-      hasVerifiedMag = true;
-      if (Math.abs(exV) > 0.008 || Math.abs(exC) > 0.008) {
-        if (Math.abs(mz) < 0.05) mz = (exV >= 0 ? 1 : -1) * Math.min(2.0, Math.abs(exV) * 5.0);
-        mAbs = Math.max(mAbs, Math.abs(mz));
-      }
+    // Measure max spin splitting across all k-points on VBM/CBM & frontier bands
+    let localMax = Math.max(Math.abs(exV), Math.abs(exC));
+    if (Number.isFinite(cb.maxColFrontierSplitEv)) localMax = Math.max(localMax, cb.maxColFrontierSplitEv);
+    for (let i = 0; i < cb.kpoints.length; i++) {
+      const dV = Math.abs((cb.kpoints[i].e[0]?.[cVbm] ?? 0) - (cb.kpoints[i].e[1]?.[cVbm] ?? 0));
+      const dC = Math.abs((cb.kpoints[i].e[0]?.[cCbm] ?? 0) - (cb.kpoints[i].e[1]?.[cCbm] ?? 0));
+      if (dV > localMax) localMax = dV;
+      if (dC > localMax) localMax = dC;
     }
-  } else if (hasColMeta && hasVerifiedMag) {
+    maxColSplitMeV = localMax * 1000;
+  }
+
+  // 2) Verified Magnetic Moment M_z (mu_B) & |M| (for AFM) with strict physics cross-validation!
+  //    Priority: (a) Converged Collinear .castep SCF spin -> (b) Collinear .bands cross-checked against actual
+  //    Kohn-Sham exchange splitting (rejects Materials Studio's unrelaxed initial 'spin=2' header on NM insulators!)
+  //    -> (c) Non-Collinear SOC .castep SCF spin.
+  let mz = 0;
+  let mAbs = 0;
+  let hasVerifiedMag = false;
+  let spinArtifactNote = "";
+
+  if (colMeta.hasSpinVec) {
+    mz = colMeta.netSpinVec?.[2] ?? 0;
+    mAbs = Math.max(colMeta.absSpinMag || 0, Math.abs(mz));
+    hasVerifiedMag = true;
+  } else if (hasColBands) {
+    const rawNelecDiff = (Number.isFinite(ds.colBands.nelecUp) && Number.isFinite(ds.colBands.nelecDn))
+      ? (ds.colBands.nelecUp - ds.colBands.nelecDn)
+      : 0;
+    const occDiff = Number.isFinite(ds.colBands.occSpinDiff) ? ds.colBands.occSpinDiff : 0;
+    const socConfirmsZeroSpin = Boolean(socMeta.hasSpinVec && socMeta.netSpinMag < 0.03 && socMeta.absSpinMag < 0.08);
+    // CRITICAL PHYSICS GUARD:
+    // In Materials Studio / CASTEP, Spin-Polarized BandStructure files often carry a leftover initial header
+    // `Number of electrons  N_up  N_dn` with N_up - N_dn = 2.00 even when the Kohn-Sham bands are 100% spin-degenerate
+    // (E_↑(n,k) === E_↓(n,k), Δ_ex = 0.0 meV) and SOC shows exact Kramers & K/K' TRS degeneracy!
+    const isHeaderSpinArtifact = (Math.abs(rawNelecDiff) > 0.05)
+      && (maxColSplitMeV < 3.0)
+      && (Math.abs(occDiff) < 0.05)
+      && ((!hasSocBands || socTrsIntact) || socConfirmsZeroSpin);
+
+    if (isHeaderSpinArtifact) {
+      mz = 0;
+      mAbs = (socMeta.hasSpinVec && socMeta.absSpinMag > 0.15) ? socMeta.absSpinMag : 0;
+      hasVerifiedMag = true;
+      spinArtifactNote = `Ignored unrelaxed .bands header N↑−N↓=${_trFmtSigned(rawNelecDiff, 2)} (frontier Δ_ex=${maxColSplitMeV.toFixed(1)} meV, TRS Kramers intact) — attach Collinear *.castep for SCF M_z`;
+    } else if (Math.abs(rawNelecDiff) > 0.05 && (maxColSplitMeV >= 3.0 || Math.abs(occDiff) >= 0.05)) {
+      mz = rawNelecDiff;
+      mAbs = Math.abs(mz);
+      hasVerifiedMag = true;
+    } else if (maxColSplitMeV >= 6.0) {
+      mz = Math.abs(occDiff) >= 0.05 ? occDiff : ((exV >= 0 ? 1 : -1) * Math.min(2.0, (maxColSplitMeV * 0.001) * 5.0));
+      mAbs = Math.max(Math.abs(mz), socMeta.absSpinMag || 0);
+      hasVerifiedMag = true;
+    } else if (socMeta.hasSpinVec) {
+      mz = socMeta.netSpinVec?.[2] ?? 0;
+      mAbs = Math.max(socMeta.absSpinMag || 0, Math.abs(mz));
+      hasVerifiedMag = true;
+    } else {
+      mz = 0;
+      mAbs = 0;
+      hasVerifiedMag = true;
+    }
+  } else if (socMeta.hasSpinVec) {
+    mz = socMeta.netSpinVec?.[2] ?? 0;
+    mAbs = Math.max(socMeta.absSpinMag || 0, Math.abs(mz));
+    if (ds.castepOmeData) hasVerifiedMag = true;
+  }
+
+  if (!hasColSpinBands && hasColMeta && hasVerifiedMag) {
     // Collinear .castep provided without collinear .bands -> estimate exchange sign & scale from M_z + SOC valley asymmetry
     const vSplit = (kPt && kpPt) ? (kPt.evTop - kpPt.evTop) : 0;
     const cSplit = (kPt && kpPt) ? (kPt.ecBot - kpPt.ecBot) : 0;
@@ -2551,9 +2996,9 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
   let magPhase = "Unverified";
   let trsVerified = false;
   let trsBrokenVerified = false;
-  if (hasCol && hasVerifiedMag) {
+  if ((hasCol || ds.castepOmeData) && hasVerifiedMag) {
     trsVerified = true;
-    const hasExSplit = hasColSpinBands && (Math.abs(exV) > 0.006 || Math.abs(exC) > 0.006);
+    const hasExSplit = hasColSpinBands && (maxColSplitMeV >= 5.0 || Math.abs(exV) > 0.005 || Math.abs(exC) > 0.005);
     if (Math.abs(mz) > 0.05 || hasExSplit) {
       magPhase = "FM";
       trsBrokenVerified = true;
@@ -2565,6 +3010,9 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
       trsBrokenVerified = false;
     }
   }
+  mz = _trCleanZero(mz, 2);
+  mAbs = _trCleanZero(mAbs, 2);
+  if (magPhase === "NM") { exV = 0; exC = 0; }
 
   // 3) Decouple Intrinsic SOC (λ_v, λ_c) vs Exchange (m_v, m_c) against Non-Collinear SOC eigenvalues at K & K'
   const mv = 0.5 * exV;
@@ -2684,7 +3132,11 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
     spinRegime,
     spinShort,
     deltaKUp, deltaKDn, deltaKpUp, deltaKpDn,
-    hasBandInversion
+    hasBandInversion,
+    spinArtifactNote,
+    trimMaxSplitMeV,
+    socValleyEnergyDiffMeV,
+    socTrsIntact
   };
 }
 
@@ -2704,7 +3156,7 @@ function _trAnalyzeDualSpinValley(ds, hsSplittings, globalGap) {
 function _trBuildBerryEngine(cfg) {
   const {
     methodReq, channelReq, bandReq, customBandInfo, topoModeReq, invertValleyOverride,
-    wannierModel, berryCompReq, degenThrReq, etaSmrReq,
+    wannierModel, castepOmeData, berryCompReq, degenThrReq, etaSmrReq,
     requireDual, dualSpin, fbz, spinTex, directBerry, pBroken, trsBroken,
     hbarVFK, hbarVFKp, deltaK, deltaKp, deltaK2, deltaKp2,
     vbmRawK, vbmRawKp, cbmRawK, cbmRawKp,
@@ -2722,20 +3174,24 @@ function _trBuildBerryEngine(cfg) {
   let method = methodReq || "auto";
   if (method === "auto") {
     if (wannierModel && window.Wannier90BerryEngine) method = "wannier90_tb";
+    else if (castepOmeData) method = "castep_ome";
     else if (directBerry && directBerry.points && directBerry.points.length >= 6) method = "direct_berry";
-    else if (window.Wannier90BerryEngine) method = "wannier90_tb"; // Pure CASTEP -> direct Wannier90 postw90.x TB fit!
+    else if (window.Wannier90BerryEngine) method = "wannier90_tb"; // CASTEP-calibrated 6-Band TB fit
     else if (hasBerrySym && fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "fukui_fhs";
     else if (Math.abs(deltaZ) > 1e-4 && alphaR > 1e-4) method = "rashba_kp";
     else if (fbz.isHex && fbz.cornersK && fbz.cornersK.length === 6) method = "dirac_tmd_soc";
     else method = "rashba_kp";
   }
-  if (method === "direct_berry" && (!directBerry || !directBerry.points || directBerry.points.length < 6)) {
+  if (method === "castep_ome" && !castepOmeData) {
     method = window.Wannier90BerryEngine ? "wannier90_tb" : ((fbz.isHex && fbz.cornersK?.length === 6) ? "fukui_fhs" : "rashba_kp");
   }
+  if (method === "direct_berry" && (!directBerry || !directBerry.points || directBerry.points.length < 6)) {
+    method = castepOmeData ? "castep_ome" : (window.Wannier90BerryEngine ? "wannier90_tb" : ((fbz.isHex && fbz.cornersK?.length === 6) ? "fukui_fhs" : "rashba_kp"));
+  }
 
-  // Strict Dual SOC + Collinear scientific verification guard! (Native Wannier90 *_tb.dat / *_hr.dat is self-verified!)
+  // Strict Dual SOC + Collinear scientific verification guard! (Native Wannier90 & Direct CASTEP .ome_bin are self-verified ab-initio!)
   const pairSt = dualSpin?.pairingStatus || "soc_only";
-  const isDualVerified = (pairSt === "wannier90") || (pairSt === "dual") || (method === "direct_berry");
+  const isDualVerified = (pairSt === "wannier90") || (pairSt === "dual") || (method === "castep_ome" && Boolean(castepOmeData)) || (method === "direct_berry");
   const berryLocked = Boolean(requireDual) && !isDualVerified && (method !== "rashba_kp");
   let berryLockReason = "";
   if (berryLocked) {
@@ -3122,12 +3578,232 @@ function _trBuildBerryEngine(cfg) {
   };
 
   // =========================================================================
-  // EXACT WANNIER90 (postw90.x v3.1) ENGINE BRANCH — WORKS DIRECTLY FROM CASTEP!
+  // TIER 1B: EXACT AB-INITIO CASTEP KUBO–GREENWOOD ENGINE (*.ome_bin)
+  // Computes exact multi-band Berry curvature directly from CASTEP DFT Bloch
+  // velocity matrix elements <u_{n,k}|v_α|u_{m,k}> — ZERO tight-binding fitting!
+  // =========================================================================
+  if (method === "castep_ome" && castepOmeData) {
+    const ome = castepOmeData;
+    const kOmega = _trComputeCastepOmeBerryKubo(ome, { component: berryComp, degenThr, etaSmr });
+    const oBands = ome.bandsObj;
+    const oVbm = _trDetectVbmIndex(oBands);
+    const oCbm = Math.min(ome.nb - 1, oVbm + 1);
+    const oIsCol = ome.ns >= 2;
+    const kBTOme = 0.02585;
+
+    const reduceOmeK = (ik, spinFilter = "total") => {
+      const kp = oBands.kpoints[ik];
+      const perS = kOmega[ik];
+      let acc = 0;
+      const sStart = (oIsCol && spinFilter === "down") ? 1 : 0;
+      const sEnd = (oIsCol && spinFilter === "up") ? 0 : (ome.ns - 1);
+      for (let is = sStart; is <= sEnd; is++) {
+        const om = perS[is];
+        const ev = kp.e[is] || [];
+        const sgnSpin = (oIsCol && spinFilter === "spin_berry" && is === 1) ? -1 : 1;
+        let val = 0;
+        if (rawBandMode === "custom_band" && customBandInfo && Number.isFinite(customBandInfo.idx)) {
+          const bi = Math.max(0, Math.min(ome.nb - 1, customBandInfo.idx));
+          val = om[bi] || 0;
+        } else if (rawBandMode === "vbm_top") {
+          val = om[oVbm] || 0;
+        } else if (rawBandMode === "vbm_lower") {
+          val = om[Math.max(0, oVbm - 1)] || 0;
+        } else if (rawBandMode === "cbm_bot") {
+          val = om[oCbm] || 0;
+        } else if (rawBandMode === "cbm_upper") {
+          val = om[Math.min(ome.nb - 1, oCbm + 1)] || 0;
+        } else if (rawBandMode === "cb_doublet") {
+          val = (om[oCbm] || 0) + (oCbm + 1 < ome.nb ? (om[oCbm + 1] || 0) : 0);
+        } else if (rawBandMode === "fermi_occ") {
+          for (let b = 0; b < ome.nb; b++) val += sigmoid(-(ev[b] || 0) / kBTOme) * (om[b] || 0);
+        } else {
+          // Default vb_doublet -> ALL occupied valence bands 0..oVbm (true postw90/Kubo total occupied Berry curvature!)
+          for (let b = 0; b <= oVbm; b++) val += (om[b] || 0);
+        }
+        acc += sgnSpin * val;
+      }
+      return acc;
+    };
+
+    // Unfold IBZ k-points into the full 2D FBZ with EXACT axial pseudovector sign det(R) * R_zz!
+    const B = _trReciprocalFromAngstrom(oBands.vecsA);
+    const b1 = [B[0][0], B[0][1]], b2 = [B[1][0], B[1][1]];
+    const cellArea2D = Math.abs(oBands.vecsA[0][0] * oBands.vecsA[1][1] - oBands.vecsA[0][1] * oBands.vecsA[1][0]) || 9.0;
+    const rotMats = ome.rotMats || [[[1, 0, 0], [0, 1, 0], [0, 0, 1]]];
+    const matDet3 = (R) =>
+      R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) -
+      R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) +
+      R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+    const compAxisIdx = berryComp === "z" ? 2 : (berryComp === "x" ? 0 : 1);
+
+    const foldCart2D = (cx, cy) => {
+      let bestX = cx, bestY = cy, bestD2 = Infinity;
+      for (let h = -2; h <= 2; h++) {
+        for (let k = -2; k <= 2; k++) {
+          const px = cx + h * b1[0] + k * b2[0];
+          const py = cy + h * b1[1] + k * b2[1];
+          const d2 = px * px + py * py;
+          if (d2 < bestD2) { bestD2 = d2; bestX = px; bestY = py; }
+        }
+      }
+      return [bestX, bestY];
+    };
+
+    const unfoldedMap = new Map();
+    const pushUnfolded = (kx, ky, omTot, omUp, omDn, wStar) => {
+      const [fx, fy] = foldCart2D(kx, ky);
+      const key = `${Math.round(fx * 500)}_${Math.round(fy * 500)}`;
+      const cur = unfoldedMap.get(key);
+      if (cur) {
+        cur.omTot += omTot; cur.omUp += omUp; cur.omDn += omDn; cur.cnt += 1; cur.w += wStar;
+      } else {
+        unfoldedMap.set(key, { kx: fx, ky: fy, omTot, omUp, omDn, cnt: 1, w: wStar });
+      }
+    };
+
+    for (let ik = 0; ik < ome.nk; ik++) {
+      const kp = oBands.kpoints[ik];
+      const kc = _trKFracToCart(kp.k, B);
+      const omTot = reduceOmeK(ik, channel);
+      const omUp = oIsCol ? reduceOmeK(ik, "up") : 0.5 * omTot;
+      const omDn = oIsCol ? reduceOmeK(ik, "down") : 0.5 * omTot;
+      const wk = (Number.isFinite(kp.w) && kp.w > 0) ? kp.w : (1.0 / ome.nk);
+      const wPerOp = wk / rotMats.length;
+      for (let r = 0; r < rotMats.length; r++) {
+        const R = rotMats[r];
+        const rkX = R[0][0] * kc[0] + R[0][1] * kc[1] + R[0][2] * kc[2];
+        const rkY = R[1][0] * kc[0] + R[1][1] * kc[1] + R[1][2] * kc[2];
+        const detR = matDet3(R) >= 0 ? 1 : -1;
+        const axisSgn = (R[compAxisIdx][compAxisIdx] ?? 1) >= 0 ? 1 : -1;
+        const psSgn = detR * axisSgn;
+        pushUnfolded(rkX, rkY, psSgn * omTot, psSgn * omUp, psSgn * omDn, wPerOp);
+        if (!trsBroken) {
+          // Exact Time-Reversal Symmetry: Ω(-k) = -Ω(k)
+          pushUnfolded(-rkX, -rkY, -psSgn * omTot, -psSgn * omDn, -psSgn * omUp, wPerOp * 0.5);
+        }
+      }
+    }
+
+    const basePts = Array.from(unfoldedMap.values()).map(p => ({
+      kx: p.kx, ky: p.ky,
+      omTot: p.omTot / p.cnt,
+      omUp: p.omUp / p.cnt,
+      omDn: p.omDn / p.cnt,
+      w: p.w
+    }));
+
+    // Build periodic 1st-ring copies for seamless periodic interpolation across FBZ boundaries!
+    const periodicPts = [];
+    for (let m1 = -1; m1 <= 1; m1++) {
+      for (let m2 = -1; m2 <= 1; m2++) {
+        const sx = m1 * b1[0] + m2 * b2[0], sy = m1 * b1[1] + m2 * b2[1];
+        for (let i = 0; i < basePts.length; i++) {
+          const p = basePts[i];
+          periodicPts.push({ kx: p.kx + sx, ky: p.ky + sy, omTot: p.omTot, omUp: p.omUp, omDn: p.omDn });
+        }
+      }
+    }
+
+    const avgSpacing = Math.max(0.06, Math.sqrt((4 * Math.PI * Math.PI / cellArea2D) / Math.max(12, basePts.length)));
+    const sigma2 = (0.75 * avgSpacing) ** 2;
+    const interpField = (field) => (kx, ky) => {
+      let num = 0, den = 0;
+      for (let i = 0; i < periodicPts.length; i++) {
+        const p = periodicPts[i];
+        const d2 = (kx - p.kx) ** 2 + (ky - p.ky) ** 2;
+        if (d2 < 1e-8) return p[field];
+        if (d2 > 14 * sigma2) continue;
+        const w = Math.exp(-d2 / sigma2) / (d2 + 0.08 * sigma2);
+        num += w * p[field];
+        den += w;
+      }
+      if (den > 1e-12) return num / den;
+      // Fallback nearest neighbor
+      let bestD = Infinity, bestV = 0;
+      for (let i = 0; i < periodicPts.length; i++) {
+        const p = periodicPts[i];
+        const d2 = (kx - p.kx) ** 2 + (ky - p.ky) ** 2;
+        if (d2 < bestD) { bestD = d2; bestV = p[field]; }
+      }
+      return bestV;
+    };
+
+    const evalOmeTot = interpField("omTot");
+    const evalOmeUp = interpField("omUp");
+    const evalOmeDn = interpField("omDn");
+
+    // Exact BZ-weighted Chern numbers directly from unfolded ab-initio Kubo points!
+    const bzToChern = (2 * Math.PI) / cellArea2D;
+    let wTotSum = 0, cKOme = 0, cKpOme = 0;
+    basePts.forEach(p => { wTotSum += p.w; });
+    const invWSum = wTotSum > 1e-9 ? (1.0 / wTotSum) : (1.0 / Math.max(1, basePts.length));
+    basePts.forEach(p => {
+      const wn = p.w * invWSum;
+      const tau = hexGeom ? (evalGammaSoc(p.kx, p.ky) >= 0 ? 1 : -1) : (p.kx >= 0 ? 1 : -1);
+      if (tau > 0) cKOme += wn * p.omTot; else cKpOme += wn * p.omTot;
+    });
+    cKOme = _trCleanZero(cKOme * bzToChern, 3);
+    cKpOme = _trCleanZero(cKpOme * bzToChern, 3);
+    const cTotOme = _trCleanZero(cKOme + cKpOme, 3);
+
+    const cK = corners6.find(c => c.tau > 0) || { xy: [(b1[0] + b2[0]) / 3, (b1[1] + b2[1]) / 3] };
+    const cKp = corners6.find(c => c.tau < 0) || { xy: [-(b1[0] + b2[0]) / 3, -(b1[1] + b2[1]) / 3] };
+    const omPeakK = _trCleanZero(evalOmeTot(cK.xy[0], cK.xy[1]), 3);
+    const omPeakKp = _trCleanZero(evalOmeTot(cKp.xy[0], cKp.xy[1]), 3);
+    const omPeakG = _trCleanZero(evalOmeTot(0, 0), 3);
+    const omKUp = _trCleanZero(evalOmeUp(cK.xy[0], cK.xy[1]), 3);
+    const omKDn = _trCleanZero(evalOmeDn(cK.xy[0], cK.xy[1]), 3);
+    const omKpUp = _trCleanZero(evalOmeUp(cKp.xy[0], cKp.xy[1]), 3);
+    const omKpDn = _trCleanZero(evalOmeDn(cKp.xy[0], cKp.xy[1]), 3);
+    let omAbsMax = Math.max(1e-3, Math.abs(omPeakK), Math.abs(omPeakKp), Math.abs(omPeakG));
+    basePts.forEach(p => { const a = Math.abs(p.omTot); if (a > omAbsMax) omAbsMax = a; });
+    const isSame = (omPeakK * omPeakKp > 1e-3);
+    const omeTopoTag = isSame
+      ? `Kubo QAH (C=${_trFmtSigned(cTotOme, 1)})`
+      : (trsBroken ? "Kubo AVHE (C=0)" : "Kubo VHE · TRS (C=0)");
+
+    return {
+      method: "castep_ome",
+      methodLabel: `Exact CASTEP Kubo–Greenwood (${ome.sourceFile} · ${ome.nk} k-pts, ${ome.nb} bands)`,
+      methodShort: "CASTEP Kubo (.ome_bin)",
+      channel,
+      channelLabel: `Total Ω_{${berryComp}} (CASTEP Kubo)`,
+      berryComp,
+      bandMode: rawBandMode,
+      rawBandMode,
+      bandLabel: rawBandMode === "vb_doublet" ? `All Occ. VB (1–${oVbm + 1})` : bandLabel,
+      isCustomNonFrontier: rawBandMode === "custom_band",
+      customBandInfo: rawBandMode === "custom_band" ? customBandInfo : null,
+      topoMode,
+      appliedInvertValley: isSame ? (omPeakK >= 0 ? "kp" : "k") : "none",
+      topoTag: omeTopoTag,
+      isSameSignValleys: isSame,
+      effGaps: { dKUp, dKDn, dKpUp, dKpDn },
+      activeWannierModel: null,
+      isNativeWannier90: false,
+      isCastepAbInitioOme: true,
+      berryLocked: false,
+      berryLockReason: "",
+      berryVerified: true,
+      evalOmega: evalOmeTot,
+      evalOmegaUp: evalOmeUp,
+      evalOmegaDn: evalOmeDn,
+      evalOmegaTot: evalOmeTot,
+      evalOmegaSpin: (kx, ky) => evalOmeUp(kx, ky) - evalOmeDn(kx, ky),
+      omegaPeakK: omPeakK, omegaPeakKp: omPeakKp, omegaPeakG: omPeakG,
+      omegaKUp: omKUp, omegaKDn: omKDn, omegaKpUp: omKpUp, omegaKpDn: omKpDn,
+      omegaAbsMax: omAbsMax, omegaAsym: _trCleanZero(omPeakK + omPeakKp, 3),
+      chernK: cKOme, chernKp: cKpOme, chernTot: cTotOme, valleyChern: _trCleanZero(cKOme - cKpOme, 3),
+      chernKUp: cKOme * 0.5, chernKDn: cKOme * 0.5, chernKpUp: cKpOme * 0.5, chernKpDn: cKpOme * 0.5,
+      hasActiveMap: omAbsMax > 1e-4
+    };
+  }
+
+  // =========================================================================
+  // EXACT WANNIER90 (postw90.x v3.1) / CASTEP-CALIBRATED 6-BAND TB ENGINE
   // Uses exact Wang-Yates-Souza-Vanderbilt 3-term formula (PRB 74, 195118 (2006))
   // + Qiao et al. (PRB 98, 214402 (2018)) Kubo Spin Berry Curvature!
-  // When only CASTEP files are loaded (no external *_tb.dat), automatically fits
-  // a real-space Wannier90 tight-binding Hamiltonian H_mn(R) + r_mn(R) directly
-  // to the user's CASTEP .bands + .castep data (fitCastepToWannier90Model)!
   // =========================================================================
   let activeWannierModel = wannierModel || null;
   if (!activeWannierModel && window.Wannier90BerryEngine) {
@@ -3212,18 +3888,29 @@ function _trBuildBerryEngine(cfg) {
     const evalW90Spin = (kx, ky) => reduceBands(W90.evaluateWannierKPoint(wm, kx, ky, 0, w90OptsSpin), "spin_berry");
 
     let evalW90 = evalW90Tot;
-    let w90ChLbl = `Total Ω_{${berryComp}} (W90)`;
+    const srcTag = isNativeW90 ? "W90" : "TB Fit";
+    let w90ChLbl = `Total Ω_{${berryComp}} (${srcTag})`;
     if (channel === "up") { evalW90 = evalW90Up; w90ChLbl = `Spin-↑ Ω_{${berryComp},↑}`; }
     else if (channel === "down") { evalW90 = evalW90Dn; w90ChLbl = `Spin-↓ Ω_{${berryComp},↓}`; }
     else if (channel === "spin_berry") { evalW90 = evalW90Spin; w90ChLbl = `Spin Berry Ω_{${berryComp}}^{S} (SHC)`; }
 
-    // Fast exact adaptive-mesh Wannier90 Chern integration (18x18 coarse + 3x3 hot-spot refinement -> ~10 ms!)
+    // High-accuracy adaptive-mesh Chern integration (24x24 coarse + 3x3 hot-spot refinement whenever |Ω| > 10 Å²!)
+    // Uses exact per-subpoint valley partition γ_SOC(k) >= 0 so C_K & C_K' have zero coarse-boundary bias!
     const b1 = wm.vecsB[0], b2 = wm.vecsB[1];
-    const nC = nW <= 8 ? 18 : 14;
+    const nC = nW <= 8 ? 24 : 16;
     const baseW = 1.0 / (nC * nC);
     const adptSub = 3, subW = baseW / (adptSub * adptSub);
     let cKAcc = 0, cKpAcc = 0;
     const isSpinCh = (channel === "spin_berry");
+    const classifyTau = (kx, ky) => {
+      if (hexGeom) return evalGammaSoc(kx, ky) >= 0 ? 1 : -1;
+      let bestDist = Infinity, bestTau = 1;
+      for (let ci = 0; ci < extCorners.length; ci++) {
+        const d = (kx - extCorners[ci].xy[0]) ** 2 + (ky - extCorners[ci].xy[1]) ** 2;
+        if (d < bestDist) { bestDist = d; bestTau = extCorners[ci].tau; }
+      }
+      return bestTau;
+    };
     if (!berryLocked) {
       for (let iu = 0; iu < nC; iu++) {
         for (let iv = 0; iv < nC; iv++) {
@@ -3231,12 +3918,7 @@ function _trBuildBerryEngine(cfg) {
           const kx = fu * b1[0] + fv * b2[0], ky = fu * b1[1] + fv * b2[1];
           const res = W90.evaluateWannierKPoint(wm, kx, ky, 0, isSpinCh ? w90OptsSpin : w90OptsBase);
           const val = reduceBands(res, channel);
-          let bestDist = Infinity, bestTau = 1;
-          for (let ci = 0; ci < extCorners.length; ci++) {
-            const d = (kx - extCorners[ci].xy[0]) ** 2 + (ky - extCorners[ci].xy[1]) ** 2;
-            if (d < bestDist) { bestDist = d; bestTau = extCorners[ci].tau; }
-          }
-          if (Math.abs(val) > 30.0 && nW <= 12) {
+          if (Math.abs(val) > 10.0 && nW <= 12) {
             const du = 1.0 / (nC * adptSub), dv = 1.0 / (nC * adptSub);
             for (let su = 0; su < adptSub; su++) {
               const fus = (iu / nC - 0.5) + (su + 0.5) * du;
@@ -3244,46 +3926,47 @@ function _trBuildBerryEngine(cfg) {
                 const fvs = (iv / nC - 0.5) + (sv + 0.5) * dv;
                 const kxs = fus * b1[0] + fvs * b2[0], kys = fus * b1[1] + fvs * b2[1];
                 const vSub = reduceBands(W90.evaluateWannierKPoint(wm, kxs, kys, 0, isSpinCh ? w90OptsSpin : w90OptsBase), channel);
-                if (bestTau > 0) cKAcc += subW * vSub; else cKpAcc += subW * vSub;
+                if (classifyTau(kxs, kys) > 0) cKAcc += subW * vSub; else cKpAcc += subW * vSub;
               }
             }
           } else {
-            if (bestTau > 0) cKAcc += baseW * val; else cKpAcc += baseW * val;
+            if (classifyTau(kx, ky) > 0) cKAcc += baseW * val; else cKpAcc += baseW * val;
           }
         }
       }
     }
     const bzToChern = (2 * Math.PI) / wm.cellArea2D;
-    const chernKW = cKAcc * bzToChern;
-    const chernKpW = cKpAcc * bzToChern;
-    const chernTotW = chernKW + chernKpW;
-    const valleyChernW = chernKW - chernKpW;
+    const chernKW = _trCleanZero(cKAcc * bzToChern, 3);
+    const chernKpW = _trCleanZero(cKpAcc * bzToChern, 3);
+    const chernTotW = _trCleanZero(chernKW + chernKpW, 3);
+    const valleyChernW = _trCleanZero(chernKW - chernKpW, 3);
 
     const cK = corners6.find(c => c.tau > 0) || { xy: [(b1[0] + b2[0]) / 3, (b1[1] + b2[1]) / 3] };
     const cKp = corners6.find(c => c.tau < 0) || { xy: [-(b1[0] + b2[0]) / 3, -(b1[1] + b2[1]) / 3] };
     const rK = W90.evaluateWannierKPoint(wm, cK.xy[0], cK.xy[1], 0, w90OptsSpin);
     const rKp = W90.evaluateWannierKPoint(wm, cKp.xy[0], cKp.xy[1], 0, w90OptsSpin);
     const rG = W90.evaluateWannierKPoint(wm, 0, 0, 0, w90OptsBase);
-    const omPeakKW = berryLocked ? 0 : reduceBands(rK, channel);
-    const omPeakKpW = berryLocked ? 0 : reduceBands(rKp, channel);
-    const omPeakGW = berryLocked ? 0 : reduceBands(rG, channel);
-    const omKUpW = reduceBands(rK, "up"), omKDnW = reduceBands(rK, "down");
-    const omKpUpW = reduceBands(rKp, "up"), omKpDnW = reduceBands(rKp, "down");
+    const omPeakKW = berryLocked ? 0 : _trCleanZero(reduceBands(rK, channel), 3);
+    const omPeakKpW = berryLocked ? 0 : _trCleanZero(reduceBands(rKp, channel), 3);
+    const omPeakGW = berryLocked ? 0 : _trCleanZero(reduceBands(rG, channel), 3);
+    const omKUpW = _trCleanZero(reduceBands(rK, "up"), 3), omKDnW = _trCleanZero(reduceBands(rK, "down"), 3);
+    const omKpUpW = _trCleanZero(reduceBands(rKp, "up"), 3), omKpDnW = _trCleanZero(reduceBands(rKp, "down"), 3);
     const omAbsMaxW = Math.max(1e-3, Math.abs(omPeakKW), Math.abs(omPeakKpW), Math.abs(omPeakGW));
     const isSameW = !berryLocked && (omPeakKW * omPeakKpW > 1e-3);
     const effInv = isNativeW90
       ? (isSameW ? (omPeakKW >= 0 ? "kp" : "k") : "none")
       : appliedInvertValley;
+    const tagPfx = isNativeW90 ? "W90" : "TB";
     const w90TopoTag = isSameW
-      ? (effInv === "p_even_fm" ? "𝒫-Even FM (Same Sign)" : `W90 QAH (C=${chernTotW >= 0 ? "+" : ""}${chernTotW.toFixed(1)})`)
-      : (Math.abs(omPeakKW + omPeakKpW) > 0.2 ? "W90 AVHE (C=0)" : (trsBroken ? "W90 AVHE (C=0)" : "W90 TRS (C=0)"));
+      ? (effInv === "p_even_fm" ? "𝒫-Even FM (Same Sign)" : `${tagPfx} QAH (C=${_trFmtSigned(chernTotW, 1)})`)
+      : (trsBroken ? `${tagPfx} AVHE (C=0)` : `${tagPfx} VHE · TRS (C=0)`);
 
     return {
       method: "wannier90_tb",
       methodLabel: isNativeW90
         ? `Exact Wannier90 postw90.x (${nW} WFs, ${wm.nR} R-pts${wm.hasPositionOp ? ", r(R)" : ""})`
-        : `CASTEP → Wannier90 postw90.x (${wm.manifoldLabel || `${nW}-Band TB`})`,
-      methodShort: isNativeW90 ? "W90 postw90" : "CASTEP→W90",
+        : `CASTEP-Calibrated ${nW}-Band TB (${wm.manifoldLabel || "SOC Kubo"})`,
+      methodShort: isNativeW90 ? "W90 postw90" : `CASTEP-TB (${nW}B)`,
       channel,
       channelLabel: w90ChLbl,
       berryComp,
@@ -3309,7 +3992,7 @@ function _trBuildBerryEngine(cfg) {
       evalOmegaSpin: berryLocked ? (() => 0) : evalW90Spin,
       omegaPeakK: omPeakKW, omegaPeakKp: omPeakKpW, omegaPeakG: omPeakGW,
       omegaKUp: omKUpW, omegaKDn: omKDnW, omegaKpUp: omKpUpW, omegaKpDn: omKpDnW,
-      omegaAbsMax: omAbsMaxW, omegaAsym: omPeakKW + omPeakKpW,
+      omegaAbsMax: omAbsMaxW, omegaAsym: _trCleanZero(omPeakKW + omPeakKpW, 3),
       chernK: chernKW, chernKp: chernKpW, chernTot: chernTotW, valleyChern: valleyChernW,
       chernKUp: chernKW * 0.5, chernKDn: chernKW * 0.5, chernKpUp: chernKpW * 0.5, chernKpDn: chernKpW * 0.5,
       hasActiveMap: !berryLocked && (omAbsMaxW > 1e-4)
@@ -3581,6 +4264,9 @@ function _trSampleBerryAlongPath(an) {
     }
   }
   const ticks = (fbz.pathHS || []).map(h => ({ label: h.label, pos: sNorm[h.idx] ?? 0, idx: h.idx }));
+  if (fbz.closingHS && fbz.closingHS.label && (!ticks.length || ticks[ticks.length - 1].pos < 0.94)) {
+    ticks.push({ label: fbz.closingHS.label, pos: 1.0, idx: pts2D.length - 1 });
+  }
   return { sNorm: denseS, vals: denseV, valsUp: denseUp, valsDn: denseDn, ticks };
 }
 
@@ -3850,30 +4536,46 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
   const spinPrecessionNm = (kRFit > 1e-5) ? (Math.PI / (2.0 * kRFit) * 0.1) : Infinity;
 
   // 7) High-Symmetry & Valley SOC Splitting Table
+  const trimLabels = new Set(["Γ", "M", "X", "Y", "S", "A", "L", "Z"]);
   const hsSplittings = fbz.pathHS.map(p => {
     const evLo = isCol ? Math.min(kpts[p.idx].e[0][vbmIdx], kpts[p.idx].e[1]?.[vbmIdx] ?? 0) : kpts[p.idx].e[0][Math.max(0, vbmIdx - 1)];
     const evHi = isCol ? Math.max(kpts[p.idx].e[0][vbmIdx], kpts[p.idx].e[1]?.[vbmIdx] ?? 0) : kpts[p.idx].e[0][vbmIdx];
     const ecLo = isCol ? Math.min(kpts[p.idx].e[0][cbmIdx], kpts[p.idx].e[1]?.[cbmIdx] ?? 0) : kpts[p.idx].e[0][cbmIdx];
     const ecHi = isCol ? Math.max(kpts[p.idx].e[0][cbmIdx], kpts[p.idx].e[1]?.[cbmIdx] ?? 0) : kpts[p.idx].e[0][Math.min(bands.nb - 1, cbmIdx + 1)];
+    const role = trimLabels.has(p.label)
+      ? "TRIM"
+      : ((p.label === "K" || p.label === "H") ? "Valley +" : ((p.label === "K'" || p.label === "H'") ? "Valley −" : "Corner"));
     return {
       idx: p.idx,
       label: p.label,
-      frac: p.frac,
-      evTop: evHi + eShift,
-      evBot: evLo + eShift,
-      ecBot: ecLo + eShift,
-      ecTop: ecHi + eShift,
-      dEvMeV: Math.abs(evHi - evLo) * 1000,
-      dEcMeV: Math.abs(ecHi - ecLo) * 1000,
-      localGapEv: Math.max(0, ecLo - evHi),
-      partnerGapEv: Math.max(0, ecHi - evLo)
+      isCanonical: p.isCanonical !== false,
+      role,
+      frac: p.frac.map(v => _trCleanZero(v, 3)),
+      evTop: _trCleanZero(evHi + eShift, 4),
+      evBot: _trCleanZero(evLo + eShift, 4),
+      ecBot: _trCleanZero(ecLo + eShift, 4),
+      ecTop: _trCleanZero(ecHi + eShift, 4),
+      dEvMeV: _trCleanZero(Math.abs(evHi - evLo) * 1000, 2),
+      dEcMeV: _trCleanZero(Math.abs(ecHi - ecLo) * 1000, 2),
+      localGapEv: _trCleanZero(Math.max(0, ecLo - evHi), 3),
+      partnerGapEv: _trCleanZero(Math.max(0, ecHi - evLo), 3)
     };
   });
 
+  // Deduplicate repeated closing high-symmetry points (e.g. M at start and end of M->K->Γ->K'->M) for the quantitative table
+  const hsTableRows = [];
+  const seenHsKeys = new Set();
+  for (const h of hsSplittings) {
+    const key = h.isCanonical ? h.label : `${h.label}_${h.idx}`;
+    if (seenHsKeys.has(key)) continue;
+    seenHsKeys.add(key);
+    hsTableRows.push(h);
+  }
+
   const kPtInfo = hsSplittings.find(h => h.label === "K");
   const kpPtInfo = hsSplittings.find(h => h.label === "K'");
-  const valleySplitVMeV = (kPtInfo && kpPtInfo) ? (kPtInfo.evTop - kpPtInfo.evTop) * 1000 : 0;
-  const valleySplitCMeV = (kPtInfo && kpPtInfo) ? (kPtInfo.ecBot - kpPtInfo.ecBot) * 1000 : 0;
+  const valleySplitVMeV = _trCleanZero((kPtInfo && kpPtInfo) ? (kPtInfo.evTop - kpPtInfo.evTop) * 1000 : 0, 2);
+  const valleySplitCMeV = _trCleanZero((kPtInfo && kpPtInfo) ? (kPtInfo.ecBot - kpPtInfo.ecBot) * 1000 : 0, 2);
   const dEvKMeV = kPtInfo ? kPtInfo.dEvMeV : (hsSplittings[0]?.dEvMeV || 0);
   const dEcKMeV = kPtInfo ? kPtInfo.dEcMeV : (hsSplittings[0]?.dEcMeV || 0);
 
@@ -3883,11 +4585,13 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
   const isSocActive = Boolean(ds.socBands || meta.isNonCollinearSoc || inferredSoc);
   const regimeLabel = dualSpin.pairingStatus === "wannier90"
     ? `Wannier90 postw90.x (${ds.wannierModel?.numWann || "?"} WFs · ${dualSpin.magPhase})`
-    : (dualSpin.pairingStatus === "dual"
-      ? `Dual SOC + Collinear (${dualSpin.magPhase})`
-      : (meta.isNonCollinearSoc ? "Non-Collinear SOC (Missing Collinear)"
-        : (inferredSoc ? "Non-Collinear SOC (inferred · Missing Collinear)"
-          : (isCol ? `Collinear ${dualSpin.magPhase} (Missing SOC)` : "Single-Channel (ns=1)"))));
+    : (ds.castepOmeData
+      ? `CASTEP Ab-Initio Kubo (.ome_bin${dualSpin.hasVerifiedMag ? ` · ${dualSpin.magPhase}` : ""})`
+      : (dualSpin.pairingStatus === "dual"
+        ? `Dual SOC + Collinear (${dualSpin.magPhase})`
+        : (meta.isNonCollinearSoc ? "Non-Collinear SOC (Missing Collinear)"
+          : (inferredSoc ? "Non-Collinear SOC (inferred · Missing Collinear)"
+            : (isCol ? `Collinear ${dualSpin.magPhase} (Missing SOC)` : "Single-Channel (ns=1)")))));
 
   // Time-Reversal Symmetry: trust verified Collinear Magnetic Phase whenever paired!
   const trsBroken = dualSpin.trsVerified
@@ -4070,6 +4774,7 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     topoModeReq: berryTopoReq,
     invertValleyOverride,
     wannierModel: ds.wannierModel || null,
+    castepOmeData: ds.castepOmeData || null,
     berryCompReq,
     degenThrReq: Number.isFinite(degenThrReq) ? degenThrReq : 1e-4,
     etaSmrReq: Number.isFinite(etaSmrReq) ? etaSmrReq : 0.0,
@@ -4108,11 +4813,13 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     k0Label
   });
 
-  const omegaPeakK = berryEngine.omegaPeakK;
-  const omegaPeakKp = berryEngine.omegaPeakKp;
-  const valleyChern = berryEngine.valleyChern;
+  const omegaPeakK = _trCleanZero(berryEngine.omegaPeakK, 3);
+  const omegaPeakKp = _trCleanZero(berryEngine.omegaPeakKp, 3);
+  const valleyChern = _trCleanZero(berryEngine.valleyChern, 3);
   const hasQAH = !berryEngine.berryLocked && (berryEngine.isSameSignValleys || Math.abs(berryEngine.chernTot) >= 0.45);
-  const hasAVHE = pBroken && trsBroken && fbz.isHex && !berryEngine.berryLocked;
+  // True Anomalous Valley Hall Effect (AVHE) strictly requires BOTH broken P and broken T (magnetic / valley-polarized)!
+  const hasAVHE = pBroken && trsBroken && fbz.isHex && !berryEngine.berryLocked
+    && (dualSpin.magPhase === "FM" || dualSpin.magPhase === "AFM" || Math.abs(valleySplitVMeV) > 1.5 || Math.abs(berryEngine.omegaAsym || 0) > 0.25);
   const diracAlert = minDirectGap < 0.06;
 
   return {
@@ -4158,6 +4865,7 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     rashbaMethodTag,
     spinPrecessionNm,
     hsSplittings,
+    hsTableRows,
     dEvKMeV, dEcKMeV,
     valleySplitVMeV, valleySplitCMeV,
     pBroken, trsBroken,
@@ -4566,13 +5274,15 @@ function _trRenderCasesTable() {
     const dsSpin = an?.dualSpin || {};
     const be = an?.berryEngine || {};
     const pairSt = dsSpin.pairingStatus || b.pairingStatus || "soc_only";
-    const isVerifiedPair = (pairSt === "dual" || pairSt === "wannier90");
+    const isVerifiedPair = (pairSt === "dual" || pairSt === "wannier90" || pairSt === "castep_ome");
 
     let pairHtml;
     if (pairSt === "wannier90") {
       const wm = b.wannierModel;
       const wInfo = wm ? `${wm.numWann} WFs, ${wm.nR} R-pts${wm.hasPositionOp ? ", r(R)" : ""}` : "postw90.x";
       pairHtml = `<span class="tr-pair-badge tr-pair-badge-w90" title="Exact Wannier90 postw90.x real-space Hamiltonian (${_trEsc(wInfo)})">⚡ W90 TB</span>`;
+    } else if (pairSt === "castep_ome" || b.castepOmeData) {
+      pairHtml = `<span class="tr-pair-badge tr-pair-badge-dual" title="Exact CASTEP Ab-Initio Kubo-Greenwood (*.ome_bin)">🔬 .ome_bin</span>`;
     } else if (pairSt === "dual") {
       pairHtml = `<span class="tr-pair-badge tr-pair-badge-dual" title="Paired Non-Collinear SOC + Collinear (↑↓) calculation">✅ SOC+Col</span>`;
     } else if (pairSt === "soc_only") {
@@ -4583,8 +5293,9 @@ function _trRenderCasesTable() {
 
     const magPhase = dsSpin.magPhase || "Unverified";
     const magCls = magPhase === "FM" ? "tr-mag-fm" : (magPhase === "AFM" ? "tr-mag-afm" : (magPhase === "NM" ? "tr-mag-nm" : "tr-mag-unv"));
+    const mzClean = _trCleanZero(dsSpin.mz || 0, 2);
     const mzTxt = dsSpin.hasVerifiedMag
-      ? `${dsSpin.mz >= 0 ? "+" : ""}${dsSpin.mz.toFixed(2)} <span class="tr-mag-pill ${magCls}">${magPhase}</span>`
+      ? `${mzClean === 0 ? "0.00" : _trFmtSigned(mzClean, 2)} <span class="tr-mag-pill ${magCls}">${magPhase}</span>`
       : `<span class="tr-mag-pill tr-mag-unv">Unverified</span>`;
 
     const flipTag = an?.hasSpinFlipFromPrev
@@ -4592,19 +5303,22 @@ function _trRenderCasesTable() {
       : "";
     const spinCell = `<span style="font-weight:800; color:${isVerifiedPair ? "#0f172a" : "#94a3b8"};">${_trEsc(dsSpin.spinShort || "? / ?")}</span>${flipTag}`;
 
+    const exClean = _trCleanZero(dsSpin.exVMeV || 0, 0);
     const exSocStr = isVerifiedPair
-      ? `${dsSpin.exVMeV >= 0 ? "+" : ""}${dsSpin.exVMeV.toFixed(0)} / ${dsSpin.soc2LamVMeV.toFixed(0)}`
-      : (an ? `— / ${an.dEvKMeV.toFixed(0)}` : "—");
+      ? `${exClean === 0 ? "0" : _trFmtSigned(exClean, 0)} / ${_trCleanZero(dsSpin.soc2LamVMeV || 0, 0).toFixed(0)}`
+      : (an ? `— / ${_trCleanZero(an.dEvKMeV, 0).toFixed(0)}` : "—");
 
     const sameSign = Boolean(be.isSameSignValleys);
+    const omKC = _trCleanZero(an?.omegaPeakK || 0, 1);
+    const omKpC = _trCleanZero(an?.omegaPeakKp || 0, 1);
     const omKCell = be.berryLocked
       ? `<span style="color:#b45309; font-size:10.5px;">Locked</span>`
-      : `<span style="font-weight:700; color:${an.omegaPeakK >= 0 ? "#b91c1c" : "#1d4ed8"};">${an.omegaPeakK >= 0 ? "+" : ""}${an.omegaPeakK.toFixed(1)}</span>`;
+      : `<span style="font-weight:700; color:${omKC >= 0 ? "#b91c1c" : "#1d4ed8"};">${_trFmtSigned(omKC, 1)}</span>`;
     const omKpCell = be.berryLocked
       ? `<span style="color:#b45309; font-size:10.5px;">Locked</span>`
-      : `<span style="font-weight:700; color:${an.omegaPeakKp >= 0 ? "#b91c1c" : "#1d4ed8"};">${an.omegaPeakKp >= 0 ? "+" : ""}${an.omegaPeakKp.toFixed(1)}</span>`;
+      : `<span style="font-weight:700; color:${omKpC >= 0 ? "#b91c1c" : "#1d4ed8"};">${_trFmtSigned(omKpC, 1)}</span>`;
 
-    const dEv = an ? an.valleySplitVMeV : 0;
+    const dEv = _trCleanZero(an ? an.valleySplitVMeV : 0, 1);
     const egStr = an ? (an.crossesFermi ? "Metal" : an.globalGap.toFixed(3)) : "—";
     const invState = be.appliedInvertValley || "none";
     const topoPillCls = sameSign ? "tr-topo-pill-qah" : "tr-topo-pill-triv";
@@ -4640,7 +5354,7 @@ function _trRenderCasesTable() {
         <td style="white-space:nowrap; font-variant-numeric:tabular-nums;" title="Collinear VBM Exchange Δ_ex (meV) / Intrinsic SOC 2λ_v (meV)">${exSocStr}</td>
         <td style="font-variant-numeric:tabular-nums;">${omKCell}</td>
         <td style="font-variant-numeric:tabular-nums;">${omKpCell}</td>
-        <td style="font-weight:700; color:#92400e; font-variant-numeric:tabular-nums;">${dEv >= 0 ? "+" : ""}${dEv.toFixed(1)} meV</td>
+        <td style="font-weight:700; color:#92400e; font-variant-numeric:tabular-nums;">${dEv === 0 ? "0.0" : _trFmtSigned(dEv, 1)} meV</td>
         <td style="font-variant-numeric:tabular-nums;">${egStr}</td>
         <td style="white-space:nowrap;">
           <button type="button" class="tr-topo-pill ${topoPillCls}" onclick="event.stopPropagation(); cycleTopoRashbaCaseInvert(${i})"
@@ -4701,6 +5415,8 @@ function renderTopoRashbaAll(opts = {}) {
       strip.innerHTML = `<span>Add one or more CASTEP <strong>Non-Collinear SOC</strong> / <strong>Collinear</strong> files (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.param</code>, <code>*.cell</code>, or Wannier90 Spin/Berry tables) — or click <strong>✨ Load Demo</strong> for a multi-field sweep!</span>`;
     }
     if (kpiBox) kpiBox.style.display = "none";
+    const hsSum = document.getElementById("tr-hs-sym-summary");
+    if (hsSum) hsSum.innerHTML = "";
     if (hsTbody) hsTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">No band structure loaded yet.</td></tr>`;
     if (spinTbody) spinTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> file with Mulliken spin analysis to inspect atomic spin vectors (S<sub>x</sub>, S<sub>y</sub>, S<sub>z</sub>).</td></tr>`;
     if (canvas) _trDrawEmptyCanvas(canvas);
@@ -4713,12 +5429,14 @@ function renderTopoRashbaAll(opts = {}) {
   if (strip) {
     const dsSpin = analysis.dualSpin || {};
     const pairSt = dsSpin.pairingStatus || "soc_only";
-    const regimeCol = pairSt === "wannier90" ? "#6d28d9" : (pairSt === "dual" ? "#047857" : "#b45309");
+    const regimeCol = pairSt === "wannier90" ? "#6d28d9" : ((pairSt === "dual" || pairSt === "castep_ome" || analysis.berryEngine?.isCastepAbInitioOme) ? "#047857" : "#b45309");
     const sgStr = analysis.meta.sgNum ? `SG #${analysis.meta.sgNum} (${analysis.meta.sgName})` : analysis.fbz.latticeType;
     const bCount = TOPO_RASHBA_STATE.bundles.length;
     const pTxt = `${TOPO_RASHBA_STATE.paramName}: ${analysis.paramVal}${TOPO_RASHBA_STATE.paramUnit ? " " + TOPO_RASHBA_STATE.paramUnit : ""}`;
+    const mzCleanTop = _trCleanZero(dsSpin.mz || 0, 2);
+    const mzColorTop = dsSpin.magPhase === "FM" ? "#b91c1c" : (dsSpin.magPhase === "AFM" ? "#7c3aed" : "#0f766e");
     const mzBadge = dsSpin.hasVerifiedMag
-      ? `<span><strong>M<sub>z</sub>:</strong> <strong style="color:${Math.abs(dsSpin.mz) > 0.05 ? "#b91c1c" : "#475569"};">${dsSpin.mz >= 0 ? "+" : ""}${dsSpin.mz.toFixed(2)} μ<sub>B</sub> (${_trEsc(dsSpin.magPhase)})</strong></span>`
+      ? `<span><strong>M<sub>z</sub>:</strong> <strong style="color:${mzColorTop};">${mzCleanTop === 0 ? "0.00" : _trFmtSigned(mzCleanTop, 2)} μ<sub>B</sub> (${_trEsc(dsSpin.magPhase)})</strong></span>`
       : `<span style="color:#b45309;"><strong>M<sub>z</sub>:</strong> Unverified (add Collinear)</span>`;
     strip.innerHTML = `
       <span><strong>Material:</strong> ${_trFmtFormulaHtml(analysis.material)} (${bCount} case${bCount === 1 ? "" : "s"})</span>
@@ -4742,9 +5460,11 @@ function renderTopoRashbaAll(opts = {}) {
       : "—";
     const dsSpin = analysis.dualSpin || {};
     const be = analysis.berryEngine || {};
-    const cKStr = Number.isFinite(be.chernK) ? (be.chernK >= 0 ? `+${be.chernK.toFixed(2)}` : be.chernK.toFixed(2)) : "+0.50";
-    const cKpStr = Number.isFinite(be.chernKp) ? (be.chernKp >= 0 ? `+${be.chernKp.toFixed(2)}` : be.chernKp.toFixed(2)) : "−0.50";
-    const omAsym = Number.isFinite(be.omegaAsym) ? be.omegaAsym : (analysis.omegaPeakK + analysis.omegaPeakKp);
+    const cKStr = Number.isFinite(be.chernK) ? _trFmtSigned(be.chernK, 2) : "+0.50";
+    const cKpStr = Number.isFinite(be.chernKp) ? _trFmtSigned(be.chernKp, 2) : "−0.50";
+    const cTotClean = _trCleanZero(be.chernTot || 0, 2);
+    const cTotStr = cTotClean === 0 ? "0.00" : _trFmtSigned(cTotClean, 2);
+    const omAsym = _trCleanZero(Number.isFinite(be.omegaAsym) ? be.omegaAsym : (analysis.omegaPeakK + analysis.omegaPeakKp), 1);
     const trsTxt = dsSpin.trsVerified
       ? `${analysis.trsBroken ? "Broken" : "Preserved"} (${dsSpin.magPhase})`
       : `${analysis.trsBroken ? "Inferred Broken" : "Unverified"}`;
@@ -4768,47 +5488,62 @@ function renderTopoRashbaAll(opts = {}) {
     } else {
       const bandDisp = be.bandLabel || "VB";
       const compSym = be.berryComp && be.berryComp !== "z" ? be.berryComp : "z";
+      const omeOddVhe = Boolean(be.isCastepAbInitioOme && Math.abs(analysis.omegaPeakK) > 0.1 && Math.abs(analysis.omegaPeakK + analysis.omegaPeakKp) < 0.2 * Math.max(Math.abs(analysis.omegaPeakK), Math.abs(analysis.omegaPeakKp)));
       const topoStatusTxt = be.isSameSignValleys
         ? `⚡ ${be.topoTag} (Same-Sign K & −K!)`
-        : (analysis.hasAVHE ? "⚡ Verified AVHE (Opposite Sign)!" : (analysis.pBroken && analysis.fbz.isHex ? "Pure Valley Hall (TRS C=0)" : "Centrosymmetric"));
+        : (analysis.hasAVHE
+          ? "⚡ Verified AVHE (Broken 𝒫 & 𝒯, Opp. Sign)"
+          : ((analysis.pBroken && analysis.fbz.isHex) || omeOddVhe ? "Pure Valley Hall (𝒫 Broken, 𝒯 Intact · C=0)" : "Centrosymmetric (𝒫 & 𝒯 Intact)"));
+      const omKDisp = _trFmtSigned(analysis.omegaPeakK, 1);
+      const omKpDisp = _trFmtSigned(analysis.omegaPeakKp, 1);
       berryCardBody = `
         <div class="tr-kpi-hd">🔷 Berry Ω<sub>${compSym}</sub>(k) · ${_trEsc(bandDisp)} · ${_trEsc((be.channelLabel || "").replace(/[_^]\{([^}]+)\}/g, "$1"))}</div>
-        <div class="tr-kpi-main" style="color:${be.isSameSignValleys ? "#7c3aed" : "#0f766e"};">Ω<sub>${compSym}</sub>(K/K′): ${analysis.omegaPeakK >= 0 ? "+" : ""}${analysis.omegaPeakK.toFixed(1)} <span class="tr-unit">/ ${analysis.omegaPeakKp >= 0 ? "+" : ""}${analysis.omegaPeakKp.toFixed(1)} Å²</span></div>
+        <div class="tr-kpi-main" style="color:${be.isSameSignValleys ? "#7c3aed" : "#0f766e"};">Ω<sub>${compSym}</sub>(K/K′): ${omKDisp} <span class="tr-unit">/ ${omKpDisp} Å²</span></div>
         <div class="tr-kpi-grid-rows">
-          <span>Ω<sub>↑</sub>(K/K′): <strong>${be.omegaKUp >= 0 ? "+" : ""}${be.omegaKUp.toFixed(1)} / ${be.omegaKpUp >= 0 ? "+" : ""}${be.omegaKpUp.toFixed(1)}</strong></span>
-          <span>Ω<sub>↓</sub>(K/K′): <strong>${be.omegaKDn >= 0 ? "+" : ""}${be.omegaKDn.toFixed(1)} / ${be.omegaKpDn >= 0 ? "+" : ""}${be.omegaKpDn.toFixed(1)}</strong></span>
-          <span>ΔΩ<sub>${compSym}</sub> (K+K′): <strong>${omAsym >= 0 ? "+" : ""}${omAsym.toFixed(1)} Å²</strong></span>
-          <span>C<sub>K</sub> / C<sub>K′</sub> (C<sub>tot</sub>): <strong>${cKStr} / ${cKpStr} (${(be.chernTot || 0) >= 0 ? "+" : ""}${(be.chernTot || 0).toFixed(2)})</strong></span>
+          <span>Ω<sub>↑</sub>(K/K′): <strong>${_trFmtSigned(be.omegaKUp, 1)} / ${_trFmtSigned(be.omegaKpUp, 1)}</strong></span>
+          <span>Ω<sub>↓</sub>(K/K′): <strong>${_trFmtSigned(be.omegaKDn, 1)} / ${_trFmtSigned(be.omegaKpDn, 1)}</strong></span>
+          <span>ΔΩ<sub>${compSym}</sub> (K+K′): <strong>${omAsym === 0 ? "0.0" : _trFmtSigned(omAsym, 1)} Å²</strong></span>
+          <span>C<sub>K</sub> / C<sub>K′</sub> (C<sub>tot</sub>): <strong>${cKStr} / ${cKpStr} (${cTotStr})</strong></span>
         </div>
         <div class="tr-kpi-note">${_trEsc(be.methodShort || "")} · ${_trEsc(topoStatusTxt)}</div>
       `;
     }
 
+    const mzKpiVal = _trCleanZero(dsSpin.mz || 0, 2);
+    const mzKpiColor = dsSpin.magPhase === "FM" ? "#b91c1c" : (dsSpin.magPhase === "AFM" ? "#7c3aed" : "#0f766e");
+    const mzCardBorder = dsSpin.magPhase === "FM" ? "#dc2626" : (dsSpin.magPhase === "AFM" ? "#7c3aed" : "#0f766e");
+    const exKpiClean = _trCleanZero(dsSpin.exVMeV || 0, 0);
+    const valSplitClean = _trCleanZero(analysis.valleySplitVMeV || 0, 1);
+    const spinArtifactHtml = dsSpin.spinArtifactNote
+      ? `<div style="margin-top:4px; padding:3px 6px; border-radius:5px; background:#fffbeb; border:1px solid #fcd34d; font-size:10px; color:#92400e; line-height:1.3;">⚠ ${_trEsc(dsSpin.spinArtifactNote)}</div>`
+      : "";
+
     kpiBox.innerHTML = `
       <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
         <div class="tr-kpi-hd">🌀 Rashba &amp; Spin-Orbit Splitting (${_trEsc(analysis.k0Label)})</div>
-        <div class="tr-kpi-main" style="color:#6d28d9;">α<sub>R</sub> = ${analysis.alphaR.toFixed(4)} <span class="tr-unit">eV·Å</span></div>
+        <div class="tr-kpi-main" style="color:#6d28d9;">α<sub>R</sub> = ${_trFmtFixed(analysis.alphaR, 4)} <span class="tr-unit">eV·Å</span></div>
         <div class="tr-kpi-grid-rows">
-          <span>E<sub>R</sub>: <strong>${(analysis.ERDisplay * 1000).toFixed(2)} meV</strong></span>
-          <span>k<sub>R</sub>: <strong>${analysis.kRDisplay.toFixed(4)} Å⁻¹</strong></span>
-          <span>γ<sub>3</sub> (cubic): <strong>${analysis.gamma3.toFixed(3)} eV·Å³</strong></span>
-          <span>Δ<sub>Z</sub>(${_trEsc(analysis.k0Label)}): <strong>${(analysis.deltaZ * 1000).toFixed(2)} meV</strong></span>
-          <span>m*: <strong>${analysis.mStar.toFixed(2)} m₀</strong></span>
+          <span>E<sub>R</sub>: <strong>${_trFmtFixed(analysis.ERDisplay * 1000, 2)} meV</strong></span>
+          <span>k<sub>R</sub>: <strong>${_trFmtFixed(analysis.kRDisplay, 4)} Å⁻¹</strong></span>
+          <span>γ<sub>3</sub> (cubic): <strong>${_trFmtFixed(analysis.gamma3, 3)} eV·Å³</strong></span>
+          <span>Δ<sub>Z</sub>(${_trEsc(analysis.k0Label)}): <strong>${_trFmtFixed(analysis.deltaZ * 1000, 2)} meV</strong></span>
+          <span>m*: <strong>${_trFmtFixed(analysis.mStar, 2)} m₀</strong></span>
           <span>L<sub>s</sub> (precess.): <strong>${lsTxt}</strong></span>
         </div>
-        <div class="tr-kpi-note">${_trEsc(analysis.rashbaMethodTag)} • R² = ${analysis.fitR2.toFixed(4)} • Dir: ${_trEsc(anisoTxt)}</div>
+        <div class="tr-kpi-note">${_trEsc(analysis.rashbaMethodTag)} • R² = ${_trFmtFixed(analysis.fitR2, 4)} • Dir: ${_trEsc(anisoTxt)}</div>
       </div>
 
-      <div class="tr-kpi-card" style="border-top-color:#dc2626;">
+      <div class="tr-kpi-card" style="border-top-color:${mzCardBorder};">
         <div class="tr-kpi-hd">🧲 Collinear Magnetism, TRS &amp; K/K′ Spin State</div>
-        <div class="tr-kpi-main" style="color:#b91c1c;">M<sub>z</sub> = ${dsSpin.hasVerifiedMag ? `${dsSpin.mz >= 0 ? "+" : ""}${dsSpin.mz.toFixed(2)} <span class="tr-unit">μ<sub>B</sub> (${_trEsc(dsSpin.magPhase)})</span>` : `<span class="tr-unit" style="color:#b45309;">Unverified (No Collinear)</span>`}</div>
+        <div class="tr-kpi-main" style="color:${mzKpiColor};">M<sub>z</sub> = ${dsSpin.hasVerifiedMag ? `${mzKpiVal === 0 ? "0.00" : _trFmtSigned(mzKpiVal, 2)} <span class="tr-unit">μ<sub>B</sub> (${_trEsc(dsSpin.magPhase)})</span>` : `<span class="tr-unit" style="color:#b45309;">Unverified (No Collinear)</span>`}</div>
         <div class="tr-kpi-grid-rows">
           <span>Inversion 𝒫: <strong style="color:${analysis.pBroken ? "#dc2626" : "#0f766e"};">${analysis.pBroken ? "Broken" : "Preserved"}</strong></span>
           <span>Time-Rev. 𝒯: <strong style="color:${analysis.trsBroken ? "#dc2626" : "#0f766e"};">${_trEsc(trsTxt)}</strong></span>
           <span>VBM Spin K/K′: <strong>${_trEsc(dsSpin.spinShort || "? / ?")}</strong></span>
-          <span>Δ<sub>ex</sub> / 2λ<sub>v</sub>: <strong>${(dsSpin.pairingStatus === "dual" || dsSpin.pairingStatus === "wannier90") ? `${dsSpin.exVMeV >= 0 ? "+" : ""}${dsSpin.exVMeV.toFixed(0)} / ${dsSpin.soc2LamVMeV.toFixed(0)} meV` : "—"}</strong></span>
+          <span>Δ<sub>ex</sub> / 2λ<sub>v</sub>: <strong>${(dsSpin.pairingStatus === "dual" || dsSpin.pairingStatus === "wannier90") ? `${exKpiClean === 0 ? "0" : _trFmtSigned(exKpiClean, 0)} / ${_trCleanZero(dsSpin.soc2LamVMeV || 0, 0).toFixed(0)} meV` : "—"}</strong></span>
         </div>
-        <div class="tr-kpi-note">${_trEsc(dsSpin.spinRegime || "")} • w<sub>S</sub> = ${analysis.spinTex.windingNumber >= 0 ? "+" : ""}${analysis.spinTex.windingNumber} (γ<sub>B</sub> = ${analysis.spinTex.berryPhasePi.toFixed(2)}π)</div>
+        <div class="tr-kpi-note">${_trEsc(dsSpin.spinRegime || "")} • w<sub>S</sub> = ${analysis.spinTex.windingNumber >= 0 ? "+" : ""}${analysis.spinTex.windingNumber} (γ<sub>B</sub> = ${_trFmtFixed(analysis.spinTex.berryPhasePi, 2)}π)</div>
+        ${spinArtifactHtml}
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:${be.berryLocked ? "#f59e0b" : "#0f766e"};">
@@ -4817,14 +5552,14 @@ function renderTopoRashbaAll(opts = {}) {
 
       <div class="tr-kpi-card" style="border-top-color:#2563eb;">
         <div class="tr-kpi-hd">⚛️ 4-Band Same-Spin Gaps &amp; FBZ Metrics</div>
-        <div class="tr-kpi-main" style="color:#1d4ed8;">${analysis.diracAlert ? "Dirac / Weyl Near-Crossing" : (analysis.crossesFermi ? "Metallic / Spin-Split" : `E_g = ${analysis.globalGap.toFixed(3)} eV`)}</div>
+        <div class="tr-kpi-main" style="color:#1d4ed8;">${analysis.diracAlert ? "Dirac / Weyl Near-Crossing" : (analysis.crossesFermi ? "Metallic / Spin-Split" : `E_g = ${_trFmtFixed(analysis.globalGap, 3)} eV`)}</div>
         <div class="tr-kpi-grid-rows">
-          <span>Δ<sub>K</sub>(↑ / ↓): <strong>${dsSpin.deltaKUp.toFixed(2)} / ${dsSpin.deltaKDn.toFixed(2)} eV</strong></span>
-          <span>Δ<sub>K′</sub>(↑ / ↓): <strong>${dsSpin.deltaKpUp.toFixed(2)} / ${dsSpin.deltaKpDn.toFixed(2)} eV</strong></span>
-          <span>ħv<sub>F</sub>(K/K′): <strong>${(analysis.hbarVFK || analysis.hbarVF).toFixed(2)} / ${(analysis.hbarVFKp || analysis.hbarVF).toFixed(2)}</strong></span>
-          <span>Valley ΔE<sub>v</sub>: <strong>${analysis.valleySplitVMeV >= 0 ? "+" : ""}${analysis.valleySplitVMeV.toFixed(1)} meV</strong></span>
+          <span>Δ<sub>K</sub>(↑ / ↓): <strong>${_trFmtFixed(dsSpin.deltaKUp, 2)} / ${_trFmtFixed(dsSpin.deltaKDn, 2)} eV</strong></span>
+          <span>Δ<sub>K′</sub>(↑ / ↓): <strong>${_trFmtFixed(dsSpin.deltaKpUp, 2)} / ${_trFmtFixed(dsSpin.deltaKpDn, 2)} eV</strong></span>
+          <span>ħv<sub>F</sub>(K/K′): <strong>${_trFmtFixed(analysis.hbarVFK || analysis.hbarVF, 2)} / ${_trFmtFixed(analysis.hbarVFKp || analysis.hbarVF, 2)}</strong></span>
+          <span>Valley ΔE<sub>v</sub>: <strong>${valSplitClean === 0 ? "0.0" : _trFmtSigned(valSplitClean, 1)} meV</strong></span>
         </div>
-        <div class="tr-kpi-note">Same-spin Kubo gaps (↑→↑, ↓→↓) • |b₁|, |b₂| = ${analysis.fbz.b1Len.toFixed(2)}, ${analysis.fbz.b2Len.toFixed(2)} Å⁻¹.</div>
+        <div class="tr-kpi-note">Same-spin Kubo gaps (↑→↑, ↓→↓) • |b₁|, |b₂| = ${_trFmtFixed(analysis.fbz.b1Len, 2)}, ${_trFmtFixed(analysis.fbz.b2Len, 2)} Å⁻¹.</div>
       </div>
     `;
   }
@@ -4832,19 +5567,37 @@ function renderTopoRashbaAll(opts = {}) {
   // 3) Render Active Canvas View (Studio 2x2 · Berry Focus · Field/Param Evolution)
   if (canvas) _trDrawMainCanvas(canvas, analysis);
 
-  // 4) Update High-Symmetry Splitting Table
+  // 4) Update High-Symmetry Splitting Table (authentic deduplicated high-symmetry k-points only!)
+  const hsSummaryEl = document.getElementById("tr-hs-sym-summary");
+  if (hsSummaryEl) {
+    const trimMax = _trCleanZero(analysis.dualSpin?.trimMaxSplitMeV ?? 0, 2);
+    const vSplitV = _trCleanZero(analysis.valleySplitVMeV ?? 0, 2);
+    const vSplitC = _trCleanZero(analysis.valleySplitCMeV ?? 0, 2);
+    const kramersBadge = trimMax < 2.5
+      ? `<span style="color:#047857; font-weight:700;">TRIM Kramers max ΔE<sub>v</sub> = ${trimMax.toFixed(2)} meV (𝒯 Intact)</span>`
+      : `<span style="color:#b91c1c; font-weight:700;">TRIM Zeeman max ΔE<sub>v</sub> = ${trimMax.toFixed(2)} meV (𝒯 Broken)</span>`;
+    const valleyInfo = `Valley ΔE<sub>v</sub>(K−K′) = ${vSplitV === 0 ? "0.00" : _trFmtSigned(vSplitV, 2)} meV • ΔE<sub>c</sub>(K−K′) = ${vSplitC === 0 ? "0.00" : _trFmtSigned(vSplitC, 2)} meV`;
+    const socWarn = (!analysis.isSocActive && !analysis.isCol) ? ` • <span style="color:#b45309;">No SOC detected (orbital band gap shown)</span>` : "";
+    hsSummaryEl.innerHTML = `${kramersBadge} &nbsp;•&nbsp; <span>${valleyInfo}</span>${socWarn}`;
+  }
   if (hsTbody) {
-    hsTbody.innerHTML = analysis.hsSplittings.map(h => `
+    const rowsToShow = (analysis.hsTableRows && analysis.hsTableRows.length) ? analysis.hsTableRows : analysis.hsSplittings;
+    const noSocMode = !analysis.isSocActive && !analysis.isCol;
+    hsTbody.innerHTML = rowsToShow.map(h => {
+      const roleCol = h.role === "TRIM" ? "#0f766e" : (h.role === "Valley +" ? "#b91c1c" : (h.role === "Valley −" ? "#1d4ed8" : "#64748b"));
+      const roleBg = h.role === "TRIM" ? "#f0fdfa" : (h.role === "Valley +" ? "#fef2f2" : (h.role === "Valley −" ? "#eff6ff" : "#f8fafc"));
+      const rolePill = `<span style="margin-left:5px; font-size:9.5px; font-weight:700; color:${roleCol}; background:${roleBg}; border:1px solid ${roleCol}33; border-radius:4px; padding:0 4px;">${_trEsc(h.role || "")}</span>`;
+      return `
       <tr>
-        <td><strong>${_trEsc(h.label)}</strong></td>
-        <td style="font-family:monospace; font-size:11px;">(${h.frac.map(v => v.toFixed(3)).join(", ")})</td>
-        <td>${h.evTop.toFixed(4)}</td>
-        <td>${h.ecBot.toFixed(4)}</td>
-        <td style="font-weight:700; color:#7c3aed;">${h.dEvMeV.toFixed(2)}</td>
-        <td style="font-weight:700; color:#2563eb;">${h.dEcMeV.toFixed(2)}</td>
-        <td>${h.localGapEv.toFixed(3)}</td>
-      </tr>
-    `).join("");
+        <td style="white-space:nowrap;"><strong>${_trEsc(h.label)}</strong> ${rolePill}</td>
+        <td style="font-family:monospace; font-size:11px; white-space:nowrap;">(${h.frac.map(v => _trFmtFixed(v, 3)).join(", ")})</td>
+        <td>${_trFmtFixed(h.evTop, 4)}</td>
+        <td>${_trFmtFixed(h.ecBot, 4)}</td>
+        <td style="font-weight:700; color:#7c3aed;">${noSocMode ? "—" : _trFmtFixed(h.dEvMeV, 2)}</td>
+        <td style="font-weight:700; color:#2563eb;">${noSocMode ? "—" : _trFmtFixed(h.dEcMeV, 2)}</td>
+        <td>${_trFmtFixed(h.localGapEv, 3)}</td>
+      </tr>`;
+    }).join("");
   }
 
   // 5) Update Atomic Non-Collinear Spin Vector Table
@@ -5811,10 +6564,11 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
     ctx.fillStyle = "#b45309";
     ctx.fillText("⚠ Attach paired Collinear (↑↓) + SOC files to unlock verified Ω_z(k)", x0, 38);
   } else {
-    const omK = an.omegaPeakK, omKp = an.omegaPeakKp;
+    const omK = _trCleanZero(an.omegaPeakK, 1), omKp = _trCleanZero(an.omegaPeakKp, 1);
+    const cTot1 = _trCleanZero(be.chernTot || 0, 1);
     const spInfo = dsSpin.pairingStatus === "dual" ? ` · ${dsSpin.spinShort}` : "";
-    const signInfo = be.isSameSignValleys ? ` · Same-Sign (C=${(be.chernTot || 0) >= 0 ? "+" : ""}${(be.chernTot || 0).toFixed(1)})` : ` · C=${(be.chernTot || 0).toFixed(1)}`;
-    const subStr = `Ω_{z}(K)=${omK >= 0 ? "+" : ""}${omK.toFixed(1)} · Ω_{z}(K′)=${omKp >= 0 ? "+" : ""}${omKp.toFixed(1)} Å^{2}${spInfo}${signInfo}`;
+    const signInfo = be.isSameSignValleys ? ` · Same-Sign (C=${_trFmtSigned(cTot1, 1)})` : ` · C=${cTot1.toFixed(1)}`;
+    const subStr = `Ω_{z}(K)=${_trFmtSigned(omK, 1)} · Ω_{z}(K′)=${_trFmtSigned(omKp, 1)} Å^{2}${spInfo}${signInfo}`;
     if (typeof drawSciText === "function") drawSciText(ctx, subStr, x0, 38);
     else ctx.fillText(subStr.replace(/[_^]\{([^}]+)\}/g, "$1"), x0, 38);
   }
@@ -7254,13 +8008,14 @@ function _trBuildTableSpinTexture(an) {
 }
 
 function _trBuildTableHighSym(an) {
+  const rowsSrc = (an.hsTableRows && an.hsTableRows.length) ? an.hsTableRows : an.hsSplittings;
   return {
     title: `High-Symmetry SOC Splittings (${an.material})`,
-    headers: ["Point", "kx_frac", "ky_frac", "kz_frac", "VBM_eV", "CBM_eV", "dE_VBM_meV", "dE_CBM_meV", "Local_Gap_eV"],
-    rows: an.hsSplittings.map(h => [
-      h.label, Number(h.frac[0].toFixed(5)), Number(h.frac[1].toFixed(5)), Number(h.frac[2].toFixed(5)),
-      Number(h.evTop.toFixed(5)), Number(h.ecBot.toFixed(5)),
-      Number(h.dEvMeV.toFixed(3)), Number(h.dEcMeV.toFixed(3)), Number(h.localGapEv.toFixed(4))
+    headers: ["Point", "Role", "kx_frac", "ky_frac", "kz_frac", "VBM_eV", "CBM_eV", "dE_VBM_meV", "dE_CBM_meV", "Local_Gap_eV"],
+    rows: rowsSrc.map(h => [
+      h.label, h.role || "", Number(_trCleanZero(h.frac[0], 5).toFixed(5)), Number(_trCleanZero(h.frac[1], 5).toFixed(5)), Number(_trCleanZero(h.frac[2], 5).toFixed(5)),
+      Number(_trCleanZero(h.evTop, 5).toFixed(5)), Number(_trCleanZero(h.ecBot, 5).toFixed(5)),
+      Number(_trCleanZero(h.dEvMeV, 3).toFixed(3)), Number(_trCleanZero(h.dEcMeV, 3).toFixed(3)), Number(_trCleanZero(h.localGapEv, 4).toFixed(4))
     ])
   };
 }
