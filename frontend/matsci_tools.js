@@ -226,7 +226,12 @@ const CASTEP_STUDIO_STATE = {
   convZoom: { xMinFrac: 0.0, xMaxFrac: 1.0 },
   chdiffState: {
     mode: "chdiff",
-    cloudStyle: "clouds",
+    cloudStyle: "mesh",
+    supercell: "auto",
+    slabZoom: true,
+    showContours: true,
+    isoOpacity: 0.78,
+    viewPreset: "slab_iso",
     activeGrid: null,
     primaryChargFrm: null,
     refChargFrms: [],
@@ -242,7 +247,8 @@ const CASTEP_STUDIO_STATE = {
     isDragging1D: false,
     lastX: 0,
     lastY: 0,
-    _rafPending: false
+    _rafPending: false,
+    _panelGeometry: null
   },
   activeJobId: null,
   selectedJobIds: new Set(),
@@ -806,6 +812,12 @@ function drawPubAxisBox(ctx, x, y, w, h, st, opts = {}) {
       if (tx <= rx + 1.5 || tx >= rx + rw - 1.5) return;
       drawTick(tx, ry + rh, tx, ry + rh - sgn * tl);
       if (opts.mirrorTop) drawTick(tx, ry, tx, ry + sgn * tl);
+    });
+    const tTicks = opts.topXTicks || [];
+    tTicks.forEach(px => {
+      const tx = Math.round(px) + 0.5;
+      if (tx <= rx + 1.5 || tx >= rx + rw - 1.5) return;
+      drawTick(tx, ry, tx, ry + sgn * tl);
     });
     const yTicks = opts.yTicks || [];
     yTicks.forEach(py => {
@@ -4342,42 +4354,79 @@ function renderCastep3DScene() {
     }
   }
 
-  // 3D Volumetric Charge Density Difference (Δρ) Soft Electron Clouds
+  // 3D Volumetric Charge Density Difference (Δρ) — VESTA Marching-Tetrahedra Mesh or Soft Clouds
   if (v3.showChdiffIso && typeof getActiveJobChdiffGrid === "function") {
     const chGrid = getActiveJobChdiffGrid();
-    if (chGrid && chGrid.isosurfaceVoxels) {
+    if (chGrid && (chGrid.grid3d_flat || chGrid.isosurfaceVoxels)) {
       const pal = document.getElementById("castep-chdiff-palette")?.value || "yellow-cyan";
-      const cloudStyle = CASTEP_STUDIO_STATE.chdiffState?.cloudStyle || "clouds";
+      const cloudStyle = CASTEP_STUDIO_STATE.chdiffState?.cloudStyle || "mesh";
       const isoThresh = Number(v3.chdiffIsoval) || 0.018;
-      const dims = chGrid.sample_dims || [16, 16, 36];
-      const voxelPitch = Math.max(
-        Math.hypot(...aVec) / Math.max(1, dims[0]),
-        Math.hypot(...bVec) / Math.max(1, dims[1]),
-        Math.hypot(...cVec) / Math.max(1, dims[2])
-      );
-      const baseCloudR = Math.max(9.0, Math.min(34.0, voxelPitch * autoScale * (cloudStyle === "clouds" ? 1.65 : 1.28)));
-      const posSprite = getCachedChdiffCloudSprite(pal, true, cloudStyle);
-      const negSprite = getCachedChdiffCloudSprite(pal, false, cloudStyle);
+      const isoOpacity = Math.max(0.25, Math.min(1.0, CASTEP_STUDIO_STATE.chdiffState?.isoOpacity ?? 0.78));
 
-      for (let v = 0; v < chGrid.isosurfaceVoxels.length; v++) {
-        const vx = chGrid.isosurfaceVoxels[v];
-        const mag = Math.abs(vx.val);
-        if (mag < isoThresh) continue;
-        const [cx, cy, cz] = castepFracToCart(vx.u, vx.v, vx.w, vecs);
-        const p = project(cx, cy, cz);
-        const excess = Math.min(1.0, (mag - isoThresh) / Math.max(isoThresh * 1.8, 1e-6));
-        const lobeR = baseCloudR * (0.76 + 0.52 * Math.sqrt(excess));
-        const alpha = cloudStyle === "clouds"
-          ? (0.20 + 0.44 * Math.sqrt(excess))
-          : (0.38 + 0.44 * Math.sqrt(excess));
-        drawItems.push({
-          type: "chdiff_lobe",
-          sz: p.sz,
-          data: {
-            sx: p.sx, sy: p.sy, r: lobeR, alpha,
-            sprite: vx.val > 0 ? posSprite : negSprite
+      if (cloudStyle === "mesh" && chGrid.grid3d_flat && typeof extractChdiffMarchingTetraMesh === "function") {
+        const mesh = extractChdiffMarchingTetraMesh(chGrid, isoThresh, vecs);
+        const palSpec = typeof getChdiffPaletteSpec === "function" ? getChdiffPaletteSpec(pal) : null;
+        const nA = Math.max(1, Math.min(3, Math.round(v3.supercell?.a || 1)));
+        const nB = Math.max(1, Math.min(3, Math.round(v3.supercell?.b || 1)));
+        const Rmat = v3.rotMatrix || [[1,0,0],[0,1,0],[0,0,1]];
+        const addTris = (tris, isPos) => {
+          const colSpec = palSpec ? (isPos ? palSpec.meshPos : palSpec.meshNeg) : (isPos ? { base: [250,204,21], shadow: [180,118,4], spec: [255,252,224] } : { base: [14,195,232], shadow: [7,102,148], spec: [224,251,255] });
+          for (let ia = 0; ia < nA; ia++) {
+            for (let ib = 0; ib < nB; ib++) {
+              const ox = ia * aVec[0] + ib * bVec[0];
+              const oy = ia * aVec[1] + ib * bVec[1];
+              const oz = ia * aVec[2] + ib * bVec[2];
+              for (let t = 0; t < tris.length; t++) {
+                const tr = tris[t];
+                const p0 = project(tr[0] + ox, tr[1] + oy, tr[2] + oz);
+                const p1 = project(tr[3] + ox, tr[4] + oy, tr[5] + oz);
+                const p2 = project(tr[6] + ox, tr[7] + oy, tr[8] + oz);
+                // Rotate normal to camera space
+                const nx = Rmat[0][0]*tr[9] + Rmat[0][1]*tr[10] + Rmat[0][2]*tr[11];
+                const ny = Rmat[1][0]*tr[9] + Rmat[1][1]*tr[10] + Rmat[1][2]*tr[11];
+                const nz = Rmat[2][0]*tr[9] + Rmat[2][1]*tr[10] + Rmat[2][2]*tr[11];
+                drawItems.push({
+                  type: "chdiff_tri",
+                  sz: (p0.sz + p1.sz + p2.sz) / 3.0,
+                  data: { p0, p1, p2, nx, ny, nz, colSpec, opacity: isoOpacity }
+                });
+              }
+            }
           }
-        });
+        };
+        addTris(mesh.posTris, true);
+        addTris(mesh.negTris, false);
+      } else if (chGrid.isosurfaceVoxels) {
+        const dims = chGrid.sample_dims || [16, 16, 36];
+        const voxelPitch = Math.max(
+          Math.hypot(...aVec) / Math.max(1, dims[0]),
+          Math.hypot(...bVec) / Math.max(1, dims[1]),
+          Math.hypot(...cVec) / Math.max(1, dims[2])
+        );
+        const baseCloudR = Math.max(9.0, Math.min(34.0, voxelPitch * autoScale * (cloudStyle === "clouds" ? 1.65 : 1.28)));
+        const posSprite = getCachedChdiffCloudSprite(pal, true, cloudStyle);
+        const negSprite = getCachedChdiffCloudSprite(pal, false, cloudStyle);
+
+        for (let v = 0; v < chGrid.isosurfaceVoxels.length; v++) {
+          const vx = chGrid.isosurfaceVoxels[v];
+          const mag = Math.abs(vx.val);
+          if (mag < isoThresh) continue;
+          const [cx, cy, cz] = castepFracToCart(vx.u, vx.v, vx.w, vecs);
+          const p = project(cx, cy, cz);
+          const excess = Math.min(1.0, (mag - isoThresh) / Math.max(isoThresh * 1.8, 1e-6));
+          const lobeR = baseCloudR * (0.76 + 0.52 * Math.sqrt(excess));
+          const alpha = (cloudStyle === "clouds"
+            ? (0.20 + 0.44 * Math.sqrt(excess))
+            : (0.38 + 0.44 * Math.sqrt(excess))) * isoOpacity;
+          drawItems.push({
+            type: "chdiff_lobe",
+            sz: p.sz,
+            data: {
+              sx: p.sx, sy: p.sy, r: lobeR, alpha,
+              sprite: vx.val > 0 ? posSprite : negSprite
+            }
+          });
+        }
       }
     }
   }
@@ -4433,6 +4482,10 @@ function renderCastep3DScene() {
       ctx.strokeStyle = isWhite ? "rgba(51, 65, 85, 0.42)" : "rgba(226, 232, 240, 0.35)";
       ctx.lineWidth = 0.85;
       ctx.stroke();
+    } else if (item.type === "chdiff_tri") {
+      if (typeof drawShadedChdiffTriangle === "function") {
+        drawShadedChdiffTriangle(ctx, item.data);
+      }
     } else if (item.type === "chdiff_lobe") {
       const l = item.data;
       const prevAlpha = ctx.globalAlpha;
@@ -13270,35 +13323,781 @@ function getActiveJobChdiffGrid() {
 }
 window.getActiveJobChdiffGrid = getActiveJobChdiffGrid;
 
-function getChdiffPaletteColors(palName, tNorm) {
-  // tNorm in [-1, 1]: +1 accumulation, 0 neutral white, -1 depletion
-  const t = Math.max(-1, Math.min(1, tNorm));
+// ============================================================================
+// Publication-Grade Charge Density Difference (Δρ) Rendering Engine (v231)
+//   • Exact Marching-Tetrahedra 3D Isosurface Mesh with Blinn-Phong Shading
+//   • Marching-Squares 2D Smooth Contours + Trilinear Heatmap + Crystal Overlay
+//   • z-Aligned Nature 3-Panel & Horizontal 1D Planar Δρ(z) / ΔQ(z) + Dipole KPIs
+// ============================================================================
+
+const _CHDIFF_SUP_MAP = {
+  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+  "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+  "-": "⁻", "+": ""
+};
+
+function formatChdiffSciTick(val, decimals = 1) {
+  if (!Number.isFinite(val) || Math.abs(val) < 1e-12) return "0";
+  const sign = val < 0 ? "\u2212" : "+";
+  const av = Math.abs(val);
+  if (av >= 0.01 && av < 1000) {
+    const dec = av >= 100 ? 0 : (av >= 10 ? 1 : (av >= 0.5 ? 2 : 3));
+    return sign + Number(av.toFixed(dec)).toString();
+  }
+  const exp = Math.floor(Math.log10(av));
+  const mant = av / Math.pow(10, exp);
+  const expStr = String(exp).split("").map(c => _CHDIFF_SUP_MAP[c] ?? c).join("");
+  return `${sign}${mant.toFixed(decimals)}×10${expStr}`;
+}
+
+function computeChdiffNiceTicks(minV, maxV, targetCount = 5) {
+  const span = maxV - minV;
+  if (!Number.isFinite(span) || span <= 1e-12) return [minV];
+  const rawStep = span / Math.max(2, targetCount - 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / mag;
+  let nice = 1;
+  if (norm <= 1.25) nice = 1;
+  else if (norm <= 2.4) nice = 2;
+  else if (norm <= 3.5) nice = 2.5;
+  else if (norm <= 7.0) nice = 5;
+  else nice = 10;
+  const step = nice * mag;
+  const start = Math.ceil((minV - step * 1e-6) / step) * step;
+  const ticks = [];
+  for (let v = start; v <= maxV + step * 1e-6; v += step) {
+    const clean = Math.abs(v) < step * 1e-6 ? 0 : Number(v.toPrecision(10));
+    ticks.push(clean);
+    if (ticks.length > 20) break;
+  }
+  return ticks.length >= 2 ? ticks : [minV, 0.5 * (minV + maxV), maxV];
+}
+
+function getChdiffPaletteSpec(palName) {
   if (palName === "red-blue") {
-    if (t >= 0) return [255, Math.round(255 * (1 - 0.82 * t)), Math.round(255 * (1 - 0.85 * t))];
-    const a = -t; return [Math.round(255 * (1 - 0.82 * a)), Math.round(255 * (1 - 0.50 * a)), 255];
+    return {
+      name: "red-blue",
+      posHex: "#dc2626",
+      negHex: "#2563eb",
+      posFill: "rgba(239, 68, 68, 0.28)",
+      negFill: "rgba(59, 130, 246, 0.28)",
+      posStroke: "rgba(153, 27, 27, 0.72)",
+      negStroke: "rgba(29, 78, 216, 0.72)",
+      zeroStroke: "rgba(100, 116, 139, 0.34)",
+      meshPos: { base: [239, 68, 68], shadow: [145, 22, 22], spec: [255, 232, 232] },
+      meshNeg: { base: [56, 130, 246], shadow: [23, 68, 178], spec: [224, 240, 255] },
+      sampleRGB(tNorm) {
+        const s = Math.max(-1, Math.min(1, tNorm));
+        const a = Math.pow(Math.abs(s), 0.88);
+        if (s >= 0) {
+          // Crisp white -> coral -> deep crimson
+          if (a < 0.55) {
+            const u = a / 0.55;
+            return [255, Math.round(255 - 125 * u), Math.round(255 - 145 * u)];
+          }
+          const u = (a - 0.55) / 0.45;
+          return [Math.round(255 - 80 * u), Math.round(130 - 112 * u), Math.round(110 - 88 * u)];
+        }
+        if (a < 0.55) {
+          const u = a / 0.55;
+          return [Math.round(255 - 150 * u), Math.round(255 - 88 * u), 255];
+        }
+        const u = (a - 0.55) / 0.45;
+        return [Math.round(105 - 86 * u), Math.round(167 - 105 * u), Math.round(255 - 65 * u)];
+      }
+    };
+  }
+  if (palName === "orange-teal") {
+    return {
+      name: "orange-teal",
+      posHex: "#ea580c",
+      negHex: "#0d9488",
+      posFill: "rgba(249, 115, 22, 0.30)",
+      negFill: "rgba(20, 184, 166, 0.28)",
+      posStroke: "rgba(154, 52, 18, 0.72)",
+      negStroke: "rgba(15, 118, 110, 0.72)",
+      zeroStroke: "rgba(100, 116, 139, 0.34)",
+      meshPos: { base: [249, 115, 22], shadow: [154, 52, 18], spec: [255, 237, 213] },
+      meshNeg: { base: [20, 184, 166], shadow: [13, 102, 94], spec: [204, 251, 241] },
+      sampleRGB(tNorm) {
+        const s = Math.max(-1, Math.min(1, tNorm));
+        const a = Math.pow(Math.abs(s), 0.88);
+        if (s >= 0) {
+          if (a < 0.55) {
+            const u = a / 0.55;
+            return [255, Math.round(255 - 95 * u), Math.round(255 - 195 * u)];
+          }
+          const u = (a - 0.55) / 0.45;
+          return [Math.round(255 - 68 * u), Math.round(160 - 95 * u), Math.round(60 - 48 * u)];
+        }
+        if (a < 0.55) {
+          const u = a / 0.55;
+          return [Math.round(255 - 185 * u), Math.round(255 - 50 * u), Math.round(255 - 62 * u)];
+        }
+        const u = (a - 0.55) / 0.45;
+        return [Math.round(70 - 58 * u), Math.round(205 - 90 * u), Math.round(193 - 78 * u)];
+      }
+    };
   }
   if (palName === "green-magenta") {
-    if (t >= 0) return [Math.round(255 * (1 - 0.85 * t)), Math.round(255 * (1 - 0.22 * t)), Math.round(255 * (1 - 0.72 * t))];
-    const a = -t; return [Math.round(255 * (1 - 0.15 * a)), Math.round(255 * (1 - 0.82 * a)), Math.round(255 * (1 - 0.08 * a))];
+    return {
+      name: "green-magenta",
+      posHex: "#15803d",
+      negHex: "#a21caf",
+      posFill: "rgba(34, 197, 94, 0.28)",
+      negFill: "rgba(217, 70, 239, 0.28)",
+      posStroke: "rgba(21, 128, 61, 0.72)",
+      negStroke: "rgba(134, 25, 143, 0.72)",
+      zeroStroke: "rgba(100, 116, 139, 0.34)",
+      meshPos: { base: [34, 197, 94], shadow: [18, 110, 52], spec: [220, 252, 231] },
+      meshNeg: { base: [217, 70, 239], shadow: [128, 22, 145], spec: [250, 232, 255] },
+      sampleRGB(tNorm) {
+        const s = Math.max(-1, Math.min(1, tNorm));
+        const a = Math.pow(Math.abs(s), 0.88);
+        if (s >= 0) {
+          return [Math.round(255 - 222 * a), Math.round(255 - 78 * a), Math.round(255 - 184 * a)];
+        }
+        return [Math.round(255 - 65 * a), Math.round(255 - 210 * a), Math.round(255 - 40 * a)];
+      }
+    };
   }
-  // Default yellow-cyan (standard VESTA/CASTEP Δρ publication palette)
-  if (t >= 0) return [255, Math.round(255 - 45 * t), Math.round(255 * (1 - 0.92 * t))];
-  const a = -t; return [Math.round(255 * (1 - 0.92 * a)), Math.round(255 - 40 * a), 255];
+  // Default: VESTA Publication Yellow-Gold (+Δρ) / Electric Cyan (−Δρ)
+  return {
+    name: "yellow-cyan",
+    posHex: "#b45309",
+    negHex: "#0284c7",
+    posFill: "rgba(245, 180, 12, 0.36)",
+    negFill: "rgba(6, 182, 212, 0.32)",
+    posStroke: "rgba(146, 64, 14, 0.72)",
+    negStroke: "rgba(14, 116, 144, 0.74)",
+    zeroStroke: "rgba(100, 116, 139, 0.34)",
+    meshPos: { base: [252, 206, 22], shadow: [176, 114, 6], spec: [255, 252, 224] },
+    meshNeg: { base: [18, 198, 236], shadow: [8, 100, 148], spec: [224, 251, 255] },
+    sampleRGB(tNorm) {
+      const s = Math.max(-1, Math.min(1, tNorm));
+      const a = Math.pow(Math.abs(s), 0.86);
+      if (s >= 0) {
+        // White -> Luminous VESTA Yellow -> Rich Golden Amber
+        if (a < 0.62) {
+          const u = a / 0.62;
+          return [255, Math.round(255 - 40 * u), Math.round(255 - 228 * u)];
+        }
+        const u = (a - 0.62) / 0.38;
+        return [Math.round(255 - 32 * u), Math.round(215 - 88 * u), Math.round(27 - 22 * u)];
+      }
+      // White -> VESTA Sky Cyan -> Deep Cerulean
+      if (a < 0.62) {
+        const u = a / 0.62;
+        return [Math.round(255 - 232 * u), Math.round(255 - 52 * u), Math.round(255 - 12 * u)];
+      }
+      const u = (a - 0.62) / 0.38;
+      return [Math.round(23 - 18 * u), Math.round(203 - 98 * u), Math.round(243 - 68 * u)];
+    }
+  };
+}
+window.getChdiffPaletteSpec = getChdiffPaletteSpec;
+
+function getChdiffPaletteColors(palName, tNorm) {
+  return getChdiffPaletteSpec(palName).sampleRGB(tNorm);
+}
+
+// Compute 3x3 inverse-transpose of lattice matrix M = [aV, bV, cV] (columns) for exact normals
+function _chdiffInvertTranspose3x3(vecs) {
+  const [a, b, c] = vecs;
+  const m00 = a[0], m01 = b[0], m02 = c[0];
+  const m10 = a[1], m11 = b[1], m12 = c[1];
+  const m20 = a[2], m21 = b[2], m22 = c[2];
+  const c00 = m11 * m22 - m12 * m21;
+  const c01 = -(m10 * m22 - m12 * m20);
+  const c02 = m10 * m21 - m11 * m20;
+  const c10 = -(m01 * m22 - m02 * m21);
+  const c11 = m00 * m22 - m02 * m20;
+  const c12 = -(m00 * m21 - m01 * m20);
+  const c20 = m01 * m12 - m02 * m11;
+  const c21 = -(m00 * m12 - m02 * m10);
+  const c22 = m00 * m11 - m01 * m10;
+  const det = m00 * c00 + m01 * c01 + m02 * c02;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-10) return [[1,0,0],[0,1,0],[0,0,1]];
+  const invD = 1.0 / det;
+  // Cofactor matrix divided by det IS M^{-T}!
+  return [
+    [c00 * invD, c01 * invD, c02 * invD],
+    [c10 * invD, c11 * invD, c12 * invD],
+    [c20 * invD, c21 * invD, c22 * invD]
+  ];
+}
+
+// Kuhn 6-tetrahedra cube decomposition (watertight, periodic-face-identical, zero ambiguity)
+const _CHDIFF_KUHN_TETS = [
+  [0, 1, 3, 7],
+  [0, 1, 5, 7],
+  [0, 2, 3, 7],
+  [0, 2, 6, 7],
+  [0, 4, 5, 7],
+  [0, 4, 6, 7]
+];
+const _CHDIFF_CUBE_OFFS = [
+  [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+  [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
+];
+
+function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
+  if (!chGrid || !chGrid.grid3d_flat || !chGrid.sample_dims) return { posTris: [], negTris: [] };
+  const [nx, ny, nz] = chGrid.sample_dims;
+  if (nx < 2 || ny < 2 || nz < 2) return { posTris: [], negTris: [] };
+  const iso = Math.max(1e-6, Math.abs(Number(isoVal) || 0.015));
+  const vecSig = vecs.map(v => v.map(x => Number(x).toFixed(3)).join(",")).join("|");
+  const cacheKey = `${iso.toFixed(5)}_${nx}x${ny}x${nz}_${vecSig}`;
+  if (chGrid._mcCache && chGrid._mcCache.has(cacheKey)) {
+    return chGrid._mcCache.get(cacheKey);
+  }
+
+  const flat = chGrid.grid3d_flat;
+  const g3 = (i, j, k) => flat[(i * ny + j) * nz + k] || 0;
+  const invT = _chdiffInvertTranspose3x3(vecs);
+  const [aV, bV, cV] = vecs;
+  const invNx = 1.0 / (nx - 1), invNy = 1.0 / (ny - 1), invNz = 1.0 / (nz - 1);
+
+  // Lazy per-vertex Cartesian gradient cache (periodic in u,v, clamped-periodic in w)
+  const gradCache = new Map();
+  const getVertexGrad = (i, j, k) => {
+    const idx = (i * ny + j) * nz + k;
+    let gr = gradCache.get(idx);
+    if (gr) return gr;
+    const im = i === 0 ? nx - 2 : i - 1;
+    const ip = i === nx - 1 ? 1 : i + 1;
+    const jm = j === 0 ? ny - 2 : j - 1;
+    const jp = j === ny - 1 ? 1 : j + 1;
+    const km = k > 0 ? k - 1 : 0;
+    const kp = k < nz - 1 ? k + 1 : nz - 1;
+    const du = (g3(ip, j, k) - g3(im, j, k)) * 0.5 * (nx - 1);
+    const dv = (g3(i, jp, k) - g3(i, jm, k)) * 0.5 * (ny - 1);
+    const dw = (g3(i, j, kp) - g3(i, j, km)) / Math.max(1, kp - km) * (nz - 1);
+    const gx = invT[0][0] * du + invT[0][1] * dv + invT[0][2] * dw;
+    const gy = invT[1][0] * du + invT[1][1] * dv + invT[1][2] * dw;
+    const gz = invT[2][0] * du + invT[2][1] * dv + invT[2][2] * dw;
+    gr = [gx, gy, gz];
+    gradCache.set(idx, gr);
+    return gr;
+  };
+
+  const posTris = [];
+  const negTris = [];
+  const cVals = new Float64Array(8);
+  const cPos = new Array(8);
+  const cGrad = new Array(8);
+
+  const emitIsoInCube = (targetArr, signMult) => {
+    // f(v) = signMult * val - iso >= 0 is interior
+    const fVals = new Float64Array(8);
+    let anyIn = false, anyOut = false;
+    for (let c = 0; c < 8; c++) {
+      const f = signMult * cVals[c] - iso;
+      fVals[c] = f;
+      if (f >= 0) anyIn = true; else anyOut = true;
+    }
+    if (!anyIn || !anyOut) return;
+
+    const interpEdge = (ia, ib) => {
+      const fa = fVals[ia], fb = fVals[ib];
+      const denom = fb - fa;
+      const t = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, -fa / denom)) : 0.5;
+      const pa = cPos[ia], pb = cPos[ib];
+      const ga = cGrad[ia], gb = cGrad[ib];
+      return [
+        pa[0] + (pb[0] - pa[0]) * t,
+        pa[1] + (pb[1] - pa[1]) * t,
+        pa[2] + (pb[2] - pa[2]) * t,
+        -(ga[0] + (gb[0] - ga[0]) * t) * signMult,
+        -(ga[1] + (gb[1] - ga[1]) * t) * signMult,
+        -(ga[2] + (gb[2] - ga[2]) * t) * signMult
+      ];
+    };
+
+    const pushTri = (p0, p1, p2) => {
+      let nxM = p0[3] + p1[3] + p2[3];
+      let nyM = p0[4] + p1[4] + p2[4];
+      let nzM = p0[5] + p1[5] + p2[5];
+      let len = Math.hypot(nxM, nyM, nzM);
+      if (len < 1e-10) {
+        const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+        const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+        nxM = uy * vz - uz * vy;
+        nyM = uz * vx - ux * vz;
+        nzM = ux * vy - uy * vx;
+        len = Math.hypot(nxM, nyM, nzM) || 1.0;
+      }
+      targetArr.push([
+        p0[0], p0[1], p0[2],
+        p1[0], p1[1], p1[2],
+        p2[0], p2[1], p2[2],
+        nxM / len, nyM / len, nzM / len
+      ]);
+    };
+
+    for (let t = 0; t < 6; t++) {
+      const tet = _CHDIFF_KUHN_TETS[t];
+      const ins = [];
+      const outs = [];
+      for (let m = 0; m < 4; m++) {
+        const ci = tet[m];
+        if (fVals[ci] >= 0) ins.push(ci); else outs.push(ci);
+      }
+      if (ins.length === 0 || ins.length === 4) continue;
+      if (ins.length === 1) {
+        const a = ins[0];
+        pushTri(interpEdge(a, outs[0]), interpEdge(a, outs[1]), interpEdge(a, outs[2]));
+      } else if (ins.length === 3) {
+        const a = outs[0];
+        pushTri(interpEdge(a, ins[0]), interpEdge(a, ins[1]), interpEdge(a, ins[2]));
+      } else {
+        // ins.length === 2: split quad into 2 triangles
+        const p0 = interpEdge(ins[0], outs[0]);
+        const p1 = interpEdge(ins[0], outs[1]);
+        const p2 = interpEdge(ins[1], outs[1]);
+        const p3 = interpEdge(ins[1], outs[0]);
+        pushTri(p0, p1, p2);
+        pushTri(p0, p2, p3);
+      }
+    }
+  };
+
+  for (let i = 0; i < nx - 1; i++) {
+    for (let j = 0; j < ny - 1; j++) {
+      for (let k = 0; k < nz - 1; k++) {
+        let minV = 1e9, maxV = -1e9;
+        for (let c = 0; c < 8; c++) {
+          const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
+          const v = g3(i + di, j + dj, k + dk);
+          cVals[c] = v;
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+        const hasPos = (maxV >= iso && minV < iso);
+        const hasNeg = (minV <= -iso && maxV > -iso);
+        if (!hasPos && !hasNeg) continue;
+
+        for (let c = 0; c < 8; c++) {
+          const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
+          const ii = i + di, jj = j + dj, kk = k + dk;
+          const u = ii * invNx, v = jj * invNy, w = kk * invNz;
+          cPos[c] = [
+            u * aV[0] + v * bV[0] + w * cV[0],
+            u * aV[1] + v * bV[1] + w * cV[1],
+            u * aV[2] + v * bV[2] + w * cV[2]
+          ];
+          cGrad[c] = getVertexGrad(ii, jj, kk);
+        }
+        if (hasPos) emitIsoInCube(posTris, 1.0);
+        if (hasNeg) emitIsoInCube(negTris, -1.0);
+      }
+    }
+  }
+
+  const result = { posTris, negTris };
+  if (!chGrid._mcCache) chGrid._mcCache = new Map();
+  if (chGrid._mcCache.size >= 4) {
+    const oldest = chGrid._mcCache.keys().next().value;
+    chGrid._mcCache.delete(oldest);
+  }
+  chGrid._mcCache.set(cacheKey, result);
+  return result;
+}
+window.extractChdiffMarchingTetraMesh = extractChdiffMarchingTetraMesh;
+
+function drawShadedChdiffTriangle(ctx, tri) {
+  const { p0, p1, p2, colSpec, opacity } = tri;
+  let { nx, ny, nz } = tri;
+  const backFace = nz < 0;
+  if (backFace) {
+    nx = -nx; ny = -ny; nz = -nz;
+  }
+  // Key light upper-left-front (-0.42, 0.56, 0.71), soft fill lower-right (0.58, -0.35, 0.73)
+  const diff1 = Math.max(0, -0.42 * nx + 0.56 * ny + 0.71 * nz);
+  const diff2 = Math.max(0, 0.58 * nx - 0.35 * ny + 0.73 * nz);
+  // Half-vector H = normalize(L1 + [0,0,1]) = (-0.238, 0.318, 0.918)
+  const ndh = Math.max(0, -0.238 * nx + 0.318 * ny + 0.918 * nz);
+  const spec = Math.pow(ndh, 22);
+  const rim = 1.0 - Math.min(1.0, Math.abs(nz));
+  const backMult = backFace ? 0.86 : 1.0;
+  const lit = Math.min(1.18, (0.36 + 0.56 * diff1 + 0.16 * diff2) * backMult);
+
+  const b = colSpec.base, sh = colSpec.shadow, sp = colSpec.spec;
+  const r = Math.max(0, Math.min(255, Math.round(sh[0] + (b[0] - sh[0]) * lit + (sp[0] - b[0]) * spec * 0.72)));
+  const g = Math.max(0, Math.min(255, Math.round(sh[1] + (b[1] - sh[1]) * lit + (sp[1] - b[1]) * spec * 0.72)));
+  const bl = Math.max(0, Math.min(255, Math.round(sh[2] + (b[2] - sh[2]) * lit + (sp[2] - b[2]) * spec * 0.72)));
+  const alpha = Math.max(0.14, Math.min(0.95, opacity * (0.62 + 0.38 * Math.pow(rim, 0.85) + 0.22 * spec) * (backFace ? 0.54 : 1.0)));
+
+  ctx.beginPath();
+  ctx.moveTo(p0.sx, p0.sy);
+  ctx.lineTo(p1.sx, p1.sy);
+  ctx.lineTo(p2.sx, p2.sy);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${r},${g},${bl},${(alpha * 0.52).toFixed(3)})`;
+  ctx.lineWidth = 0.45;
+  ctx.stroke();
+}
+window.drawShadedChdiffTriangle = drawShadedChdiffTriangle;
+
+// Marching-Squares 2D Smooth Contour Isoline Renderer
+function drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleFieldUV, levels, palSpec) {
+  const nX = 54, nY = 68;
+  const grid = new Float32Array((nX + 1) * (nY + 1));
+  for (let iy = 0; iy <= nY; iy++) {
+    const vNorm = 1.0 - iy / nY; // top=1, bottom=0
+    const rowOff = iy * (nX + 1);
+    for (let ix = 0; ix <= nX; ix++) {
+      const uNorm = ix / nX;
+      grid[rowOff + ix] = sampleFieldUV(uNorm, vNorm);
+    }
+  }
+  const dx = pw / nX, dy = ph / nY;
+
+  const traceLevel = (level, strokeStyle, lineWidth, dash) => {
+    ctx.save();
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    if (dash && dash.length) ctx.setLineDash(dash);
+    ctx.beginPath();
+
+    const interp = (va, vb) => {
+      const d = vb - va;
+      return Math.abs(d) > 1e-12 ? Math.max(0, Math.min(1, (level - va) / d)) : 0.5;
+    };
+
+    for (let iy = 0; iy < nY; iy++) {
+      const yTop = py0 + iy * dy;
+      const yBot = yTop + dy;
+      const r0 = iy * (nX + 1);
+      const r1 = (iy + 1) * (nX + 1);
+      for (let ix = 0; ix < nX; ix++) {
+        // Corners: tl (top-left), tr (top-right), br (bottom-right), bl (bottom-left)
+        const tl = grid[r0 + ix];
+        const tr = grid[r0 + ix + 1];
+        const br = grid[r1 + ix + 1];
+        const bl = grid[r1 + ix];
+        const mask = (tl >= level ? 8 : 0) | (tr >= level ? 4 : 0) | (br >= level ? 2 : 0) | (bl >= level ? 1 : 0);
+        if (mask === 0 || mask === 15) continue;
+
+        const xLeft = px0 + ix * dx;
+        const xRight = xLeft + dx;
+        // Edge points: T(top), R(right), B(bottom), L(left)
+        const ptT = () => [xLeft + interp(tl, tr) * dx, yTop];
+        const ptR = () => [xRight, yTop + interp(tr, br) * dy];
+        const ptB = () => [xLeft + interp(bl, br) * dx, yBot];
+        const ptL = () => [xLeft, yTop + interp(tl, bl) * dy];
+        const seg = (a, b) => { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); };
+
+        switch (mask) {
+          case 1: case 14: seg(ptL(), ptB()); break;
+          case 2: case 13: seg(ptB(), ptR()); break;
+          case 3: case 12: seg(ptL(), ptR()); break;
+          case 4: case 11: seg(ptT(), ptR()); break;
+          case 6: case 9:  seg(ptT(), ptB()); break;
+          case 7: case 8:  seg(ptL(), ptT()); break;
+          case 5: {
+            const avg = 0.25 * (tl + tr + br + bl);
+            if (avg >= level) { seg(ptL(), ptT()); seg(ptB(), ptR()); }
+            else { seg(ptL(), ptB()); seg(ptT(), ptR()); }
+            break;
+          }
+          case 10: {
+            const avg = 0.25 * (tl + tr + br + bl);
+            if (avg >= level) { seg(ptL(), ptB()); seg(ptT(), ptR()); }
+            else { seg(ptL(), ptT()); seg(ptB(), ptR()); }
+            break;
+          }
+        }
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Zero-contour (subtle dotted)
+  traceLevel(0.0, palSpec.zeroStroke, 0.75, [2.5, 2.5]);
+  // Positive (+Δρ) solid warm contours, Negative (−Δρ) dashed cool contours
+  levels.forEach((lv, idx) => {
+    const lw = idx === 0 ? 0.95 : 0.78;
+    traceLevel(lv, palSpec.posStroke, lw, []);
+    traceLevel(-lv, palSpec.negStroke, lw, [4, 2.5]);
+  });
+}
+
+// Compute smart active Slab z-window (auto-crops excess vacuum while preserving bulk full cell)
+function computeChdiffSlabZRange(chGrid, st, slabZoomOn, zoom1D = 1.0, pan1D = 0.0) {
+  const cLen = chGrid?.c_length_a || st?.lattice?.c || 20.0;
+  let baseMin = 0.0, baseMax = cLen, isCropped = false;
+
+  if (slabZoomOn && cLen > 4.0) {
+    const wAtoms = (st?.atoms || []).map(a => ((a.z % 1) + 1) % 1).sort((a, b) => a - b);
+    let slabWraps = false;
+    let wLo = 0.0, wHi = 1.0;
+
+    if (wAtoms.length >= 2) {
+      // Check largest cyclic vacuum gap; only auto-crop if the largest gap wraps across 0/1
+      let maxGap = 0, wrapGap = (1.0 - wAtoms[wAtoms.length - 1]) + wAtoms[0];
+      for (let i = 1; i < wAtoms.length; i++) {
+        const g = wAtoms[i] - wAtoms[i - 1];
+        if (g > maxGap) maxGap = g;
+      }
+      if (wrapGap >= maxGap * 0.92 && wrapGap > 0.22) {
+        wLo = wAtoms[0];
+        wHi = wAtoms[wAtoms.length - 1];
+      } else {
+        slabWraps = true;
+      }
+    } else if (wAtoms.length === 1) {
+      wLo = Math.max(0, wAtoms[0] - 0.12);
+      wHi = Math.min(1, wAtoms[0] + 0.12);
+    }
+
+    if (!slabWraps) {
+      // Also include active Δρ(z) tails above 1.2% peak
+      const prof = chGrid?.profile_z || [];
+      let pMax = 0;
+      for (let i = 0; i < prof.length; i++) if (Math.abs(prof[i]) > pMax) pMax = Math.abs(prof[i]);
+      if (prof.length > 4 && pMax > 1e-8) {
+        const thresh = pMax * 0.012;
+        let pLo = 1.0, pHi = 0.0;
+        for (let i = 0; i < prof.length; i++) {
+          if (Math.abs(prof[i]) >= thresh) {
+            const w = i / (prof.length - 1);
+            if (w < pLo) pLo = w;
+            if (w > pHi) pHi = w;
+          }
+        }
+        if (pHi > pLo) {
+          if (wAtoms.length) {
+            wLo = Math.min(wLo, pLo);
+            wHi = Math.max(wHi, pHi);
+          } else {
+            wLo = pLo; wHi = pHi;
+          }
+        }
+      }
+      const zLo = wLo * cLen, zHi = wHi * cLen;
+      const thick = Math.max(1.5, zHi - zLo);
+      const pad = Math.max(2.0, Math.min(4.2, thick * 0.22));
+      const candMin = Math.max(0.0, Math.floor((zLo - pad) * 2) / 2);
+      const candMax = Math.min(cLen, Math.ceil((zHi + pad) * 2) / 2);
+      if ((candMax - candMin) < cLen * 0.88 && (candMax - candMin) >= 3.0) {
+        baseMin = candMin;
+        baseMax = candMax;
+        isCropped = true;
+      }
+    }
+  }
+
+  const baseSpan = Math.max(1.0, baseMax - baseMin);
+  const zFactor = Math.max(1.0, Number(zoom1D) || 1.0);
+  const spanZ = baseSpan / zFactor;
+  const baseMid = 0.5 * (baseMin + baseMax);
+  const zMin = Math.max(0.0, Math.min(cLen - spanZ, baseMid - 0.5 * spanZ + (Number(pan1D) || 0) * cLen));
+  const zMax = Math.min(cLen, zMin + spanZ);
+  return {
+    cLen,
+    zMin,
+    zMax,
+    wMin: zMin / cLen,
+    wMax: zMax / cLen,
+    zMid: 0.5 * (zMin + zMax),
+    isCropped
+  };
+}
+
+// Compute exact quantitative charge-transfer KPIs + grouped atomic layers
+function computeChdiffQuantMetrics(chGrid, st) {
+  const cLen = chGrid?.c_length_a || st?.lattice?.c || 20.0;
+  const vol = chGrid?.cell_volume_a3 || 1.0;
+  const profEa3 = chGrid?.profile_z || [];
+  const profLin = (chGrid?.profile_z_linear && chGrid.profile_z_linear.length)
+    ? chGrid.profile_z_linear
+    : profEa3.map(v => v * (vol / Math.max(1e-6, cLen)));
+  const dq = chGrid?.delta_q_z || [];
+
+  let qTransfer = 0.0;
+  let dipoleEA = 0.0;
+  const n = profLin.length;
+
+  // Group atomic layers within 0.32 Å to get slab midpoint & clean layer tags
+  const rawAtoms = (st?.atoms || []).map(a => ({
+    el: castepCleanElement(a.element),
+    z: (((a.z % 1) + 1) % 1) * cLen,
+    color: getVestaElementColor(a.element)
+  })).sort((a, b) => a.z - b.z);
+
+  const layers = [];
+  rawAtoms.forEach(at => {
+    const prev = layers.length ? layers[layers.length - 1] : null;
+    if (prev && Math.abs(at.z - prev.z) < 0.34) {
+      prev.zSum += at.z;
+      prev.count += 1;
+      prev.z = prev.zSum / prev.count;
+      if (!prev.els.includes(at.el)) prev.els.push(at.el);
+    } else {
+      layers.push({ z: at.z, zSum: at.z, count: 1, els: [at.el], color: at.color });
+    }
+  });
+  layers.forEach(ly => { ly.label = ly.els.join("/"); });
+  const zCenter = layers.length ? 0.5 * (layers[0].z + layers[layers.length - 1].z) : 0.5 * cLen;
+
+  if (n >= 2) {
+    const dz = cLen / (n - 1);
+    let absInt = 0.0;
+    for (let i = 0; i < n - 1; i++) {
+      const y0 = profLin[i], y1 = profLin[i + 1];
+      const z0 = i * dz, z1 = (i + 1) * dz;
+      absInt += 0.5 * (Math.abs(y0) + Math.abs(y1)) * dz;
+      dipoleEA += 0.5 * ((z0 - zCenter) * y0 + (z1 - zCenter) * y1) * dz;
+    }
+    qTransfer = 0.5 * absInt;
+  }
+
+  let maxAbsDq = 0.0, dqPeakSigned = 0.0, dqPeakZ = 0.5 * cLen;
+  if (dq.length >= 2) {
+    for (let i = 0; i < dq.length; i++) {
+      if (Math.abs(dq[i]) > maxAbsDq) {
+        maxAbsDq = Math.abs(dq[i]);
+        dqPeakSigned = dq[i];
+        dqPeakZ = (i / (dq.length - 1)) * cLen;
+      }
+    }
+  } else {
+    maxAbsDq = Math.abs(chGrid?.max_abs_dq_e || 0);
+    dqPeakSigned = maxAbsDq;
+  }
+
+  return {
+    maxPos: Number(chGrid?.max_val || 0),
+    minNeg: Number(chGrid?.min_val || 0),
+    maxAbsDq,
+    dqPeakSigned,
+    dqPeakZ,
+    qTransfer,
+    dipoleEA,
+    dipoleDebye: dipoleEA * 4.8032047,
+    layers,
+    zCenter
+  };
+}
+
+function resolveChdiffSupercell(vecs) {
+  const mode = document.getElementById("castep-chdiff-supercell")?.value
+    || CASTEP_STUDIO_STATE.chdiffState?.supercell || "auto";
+  if (mode === "1x1") return { na: 1, nb: 1, rep2D: 1, tag: "1×1" };
+  if (mode === "2x2") return { na: 2, nb: 2, rep2D: 2, tag: "2×2" };
+  if (mode === "3x2") return { na: 3, nb: 2, rep2D: 2, tag: "3×2" };
+  // Auto: expand small primitive cells (a, b < 5.2 Å) to 2×2 so 2D slabs look lush & periodic
+  const aLen = Math.hypot(...vecs[0]);
+  const bLen = Math.hypot(...vecs[1]);
+  if (aLen < 5.2 && bLen < 5.2) return { na: 2, nb: 2, rep2D: 2, tag: "2×2" };
+  return { na: 1, nb: 1, rep2D: (aLen < 5.8 ? 2 : 1), tag: "1×1" };
+}
+
+function getChdiffCameraMatrix(preset, vecs) {
+  const p = String(preset || "slab_iso").toLowerCase();
+  if (p === "slab_iso") {
+    const baseR = computeVestaOrientationMatrix("a", vecs);
+    const tiltY = vestaRotScreenAxisMatrix("y", -18);
+    const tiltX = vestaRotScreenAxisMatrix("x", 8);
+    return vestaMatMul3x3(tiltX, vestaMatMul3x3(tiltY, baseR));
+  }
+  return computeVestaOrientationMatrix(p, vecs);
+}
+
+function setChdiff3DViewPreset(preset) {
+  const st = CASTEP_STUDIO_STATE.structure;
+  const vecs = (st && st.vectors && st.vectors.length === 3) ? st.vectors : [[6,0,0],[0,6,0],[0,0,20]];
+  CASTEP_STUDIO_STATE.chdiffState.viewPreset = preset;
+  CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix = getChdiffCameraMatrix(preset, vecs);
+  document.querySelectorAll(".chdiff-view-chip").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.preset === preset);
+  });
+  renderCastepChdiffPlots();
+}
+window.setChdiff3DViewPreset = setChdiff3DViewPreset;
+
+// Monotone Cubic Hermite (Fritsch-Carlson) curve smoothing for 1D Δρ(z) & ΔQ(z) — zero overshoot!
+function resampleChdiffMonotoneCurve(arr, cLen, subSteps = 4) {
+  const n = arr ? arr.length : 0;
+  if (n < 2) return [];
+  if (n >= 180) {
+    return arr.map((y, i) => ({ z: (i / (n - 1)) * cLen, y }));
+  }
+  const dz = cLen / (n - 1);
+  const d = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) d[i] = (arr[i + 1] - arr[i]) / dz;
+  const m = new Float64Array(n);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m[i] = 0;
+    else m[i] = 0.5 * (d[i - 1] + d[i]);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(d[i]) < 1e-12) {
+      m[i] = 0; m[i + 1] = 0;
+    } else {
+      const a = m[i] / d[i], b = m[i + 1] / d[i];
+      const h = Math.hypot(a, b);
+      if (h > 3) {
+        const tau = 3 / h;
+        m[i] = tau * a * d[i];
+        m[i + 1] = tau * b * d[i];
+      }
+    }
+  }
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const z0 = i * dz;
+    const y0 = arr[i], y1 = arr[i + 1];
+    const m0 = m[i] * dz, m1 = m[i + 1] * dz;
+    const steps = i === n - 2 ? subSteps : subSteps - 1;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / subSteps;
+      const t2 = t * t, t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      out.push({ z: z0 + t * dz, y: h00 * y0 + h10 * m0 + h01 * y1 + h11 * m1 });
+    }
+  }
+  return out;
 }
 
 function renderCastepChdiffPlots() {
   const canvas = document.getElementById("castep-chdiff-canvas");
   if (!canvas) return;
-  const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 24) : 880;
-  const width = Math.max(320, Math.floor(parentW));
-  const height = 510;
-  const dpr = getCastepCanvasDpr(width, height);
+  const parentEl = canvas.parentElement;
+  const rawParentW = parentEl ? (parentEl.clientWidth - 24) : 0;
+  const width = rawParentW > 220 ? Math.floor(rawParentW) : 920;
+  const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
+  const isCompact = width < 660;
+  const isStackedMobile = isCompact && (layout === "tri" || layout === "tri_horiz" || layout === "iso2d");
+  const mobilePanelH = 390;
+  const height = isStackedMobile
+    ? ((layout === "iso2d" ? 2 : 3) * mobilePanelH)
+    : (layout === "profile1d" ? (isCompact ? 380 : 460)
+      : (layout === "iso3d" || layout === "slice2d" ? (isCompact ? 430 : 540) : 570));
+
+  // Use clean integer 2x–4x DPR (avoids odd 3:1 downscale glyph stroke drop on 1x displays!)
+  const sysDpr = window.devicePixelRatio || 1;
+  const safeCap = Math.max(2, Math.floor(8192 / Math.max(width, height)));
+  const dpr = window._castepRenderDprOverride && Number(window._castepRenderDprOverride) > 0
+    ? Math.min(safeCap, Number(window._castepRenderDprOverride))
+    : Math.min(safeCap, Math.max(2, Math.ceil(sysDpr)));
+
   if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   }
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
+
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -13323,141 +14122,339 @@ function renderCastepChdiffPlots() {
     ctx.fillText("No Charge Density Difference (*.chdiff / *.charg_frm) Loaded", width / 2, height / 2 - 18);
     ctx.fillStyle = "#64748b";
     ctx.font = "12.5px Inter, sans-serif";
-    drawSciText(ctx, "Click '📥 Load *.chdiff / *.charg_frm' above, select a job with *.chdiff output, or use '➖ Differential Subtraction (ρ_{AB} − ρ_{A} − ρ_{B})'.", width / 2, height / 2 + 10);
+    drawSciText(ctx, "Click '📥 .chdiff / .charg_frm' above, select a job with *.chdiff output, or use '➖ Differential Subtraction (ρ_{AB} − ρ_{A} − ρ_{B})'.", width / 2, height / 2 + 10);
     ctx.restore();
     return;
   }
 
-  const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
+  const cs = CASTEP_STUDIO_STATE.chdiffState;
   const plane = document.getElementById("castep-chdiff-plane")?.value || "xz";
-  const slicePos = parseFloat(document.getElementById("castep-chdiff-slice-pos")?.value) || 0.5;
-  const isoVal = parseFloat(document.getElementById("castep-chdiff-isoval")?.value) || CASTEP_STUDIO_STATE.chdiffState.isoval || 0.015;
+  const slicePos = parseFloat(document.getElementById("castep-chdiff-slice-pos")?.value);
+  const sPos = Number.isFinite(slicePos) ? slicePos : 0.5;
+  const isoVal = parseFloat(document.getElementById("castep-chdiff-isoval")?.value) || cs.isoval || 0.015;
   const palette = document.getElementById("castep-chdiff-palette")?.value || "yellow-cyan";
+  const palSpec = getChdiffPaletteSpec(palette);
+  const slabZoomEl = document.getElementById("castep-chdiff-slab-zoom");
+  const slabZoomOn = slabZoomEl ? slabZoomEl.checked : (cs.slabZoom !== false);
+  const contoursEl = document.getElementById("castep-chdiff-contours");
+  const showContours = contoursEl ? contoursEl.checked : (cs.showContours !== false);
+  const opEl = document.getElementById("castep-chdiff-opacity");
+  const isoOpacity = opEl ? Math.max(0.25, Math.min(1.0, parseFloat(opEl.value) || 0.78)) : (cs.isoOpacity ?? 0.78);
+  cs.slabZoom = slabZoomOn;
+  cs.showContours = showContours;
+  cs.isoOpacity = isoOpacity;
 
-  // Update summary strip with exact physical metrics
+  const st = CASTEP_STUDIO_STATE.structure;
+  const vecs = (st && st.vectors && st.vectors.length === 3)
+    ? st.vectors
+    : [[6, 0, 0], [0, 6, 0], [0, 0, chGrid.c_length_a || 20]];
+  const sc = resolveChdiffSupercell(vecs);
+  const zRange = computeChdiffSlabZRange(chGrid, st, slabZoomOn, cs.zoom1D || 1.0, cs.pan1D || 0.0);
+  const metrics = computeChdiffQuantMetrics(chGrid, st);
+  const unit = chGrid.unit || "e/Å³";
+  const stP = getCastepPlotStyle();
+  const fontFam = stP.fontFamily || "'Times New Roman', Georgia, serif";
+
+  // Unified KPI Summary Strip (Publication-Grade Quantitative Metrics)
   if (strip) {
-    const unit = chGrid.unit || "e/Å³";
-    const dqMax = chGrid.max_abs_dq_e !== undefined ? chGrid.max_abs_dq_e : 0;
+    const dipSign = metrics.dipoleDebye >= 0 ? "+" : "\u2212";
     strip.innerHTML = `
-      <span><strong>Source:</strong> ${formatSciHtml(chGrid.source_file || "CASTEP Δρ")}</span>
-      <span><strong>FFT Grid:</strong> ${chGrid.ngx}×${chGrid.ngy}×${chGrid.ngz}</span>
-      <span><strong>Range:</strong> [${Number(chGrid.min_val).toFixed(4)}, +${Number(chGrid.max_val).toFixed(4)}] ${unit}</span>
-      <span><strong>Isovalue:</strong> ±${isoVal.toFixed(4)} ${unit}</span>
-      <span><strong>Max |ΔQ(z)|:</strong> ${Number(dqMax).toFixed(4)} e</span>
-      <span><strong>Cell Vol:</strong> ${Number(chGrid.cell_volume_a3 || 0).toFixed(2)} Å³</span>
+      <span class="chdiff-kpi-pill">
+        <span class="chdiff-kpi-lbl">Source · Grid</span>
+        <span class="chdiff-kpi-val">${formatSciHtml(chGrid.source_file || "CASTEP Δρ")} <small style="opacity:0.72;">(${chGrid.ngx}×${chGrid.ngy}×${chGrid.ngz})</small></span>
+      </span>
+      <span class="chdiff-kpi-pill chdiff-kpi-pos" style="--kpi-accent:${palSpec.posHex};">
+        <span class="chdiff-kpi-lbl">+Δρ<sub>max</sub></span>
+        <span class="chdiff-kpi-val">+${metrics.maxPos.toFixed(4)} <small>${unit}</small></span>
+      </span>
+      <span class="chdiff-kpi-pill chdiff-kpi-neg" style="--kpi-accent:${palSpec.negHex};">
+        <span class="chdiff-kpi-lbl">−Δρ<sub>min</sub></span>
+        <span class="chdiff-kpi-val">\u2212${Math.abs(metrics.minNeg).toFixed(4)} <small>${unit}</small></span>
+      </span>
+      <span class="chdiff-kpi-pill chdiff-kpi-dq">
+        <span class="chdiff-kpi-lbl">Max |ΔQ(z)|</span>
+        <span class="chdiff-kpi-val">${metrics.maxAbsDq.toFixed(4)} <small>e</small></span>
+      </span>
+      <span class="chdiff-kpi-pill">
+        <span class="chdiff-kpi-lbl">Q<sub>transfer</sub></span>
+        <span class="chdiff-kpi-val">${metrics.qTransfer.toFixed(4)} <small>e</small></span>
+      </span>
+      <span class="chdiff-kpi-pill">
+        <span class="chdiff-kpi-lbl">Δμ<sub>z</sub></span>
+        <span class="chdiff-kpi-val">${dipSign}${Math.abs(metrics.dipoleDebye).toFixed(3)} <small>D</small></span>
+      </span>
+      <span class="chdiff-kpi-pill">
+        <span class="chdiff-kpi-lbl">Isovalue</span>
+        <span class="chdiff-kpi-val">±${isoVal.toFixed(4)} <small>${unit}</small></span>
+      </span>
     `;
   }
 
-  // Helper 1: Panel (a) 3D Structure + Volumetric Δρ Isosurfaces
-  function draw3DIsosurfacePanel(bx, by, bw, bh) {
-    const stP = getCastepPlotStyle();
-    ctx.save();
-    ctx.fillStyle = stP.inkColor;
-    ctx.font = castepPlotFont("title", 0.88);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(`3D Structure + Δρ (±${isoVal.toFixed(4)} ${chGrid.unit || "e/Å³"})`, bx + 10, by + 18);
+  // Shared vertical plot bounds for pixel-exact z-alignment across Panels (a), (b), (c)!
+  const sharedPadT = 44;
+  const sharedPadB = 48;
+  const sharedPlotH = Math.max(80, height - sharedPadT - sharedPadB);
+  const zTicks = computeChdiffNiceTicks(zRange.zMin, zRange.zMax, 6);
 
+  cs._panelGeometry = {
+    layout, width, height, plane, slicePos: sPos, zRange, unit, metrics,
+    slice2d: null, planar1d: null, iso3d: null
+  };
+
+  // Helper to draw clean publication panel title with bold (a)/(b)/(c) tag
+  const drawPanelHeader = (x, y, tag, titleText, badgeText = "") => {
+    ctx.save();
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    let cx = x;
+    if (tag) {
+      ctx.font = `700 13.5px ${fontFam}`;
+      ctx.fillStyle = "#0f172a";
+      ctx.fillText(tag, cx, y);
+      cx += ctx.measureText(tag).width + 6;
+    }
+    ctx.font = `600 12.5px ${fontFam}`;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillText(titleText, cx, y);
+    if (badgeText) {
+      const tw = ctx.measureText(titleText).width;
+      const bx2 = cx + tw + 8;
+      ctx.font = "700 10px Inter, system-ui, sans-serif";
+      const bw2 = ctx.measureText(badgeText).width + 10;
+      ctx.fillStyle = "#f1f5f9";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx2, y - 11, bw2, 15, 4);
+      else ctx.rect(bx2, y - 11, bw2, 15);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#475569";
+      ctx.fillText(badgeText, bx2 + 5, y - 0.5);
+    }
+    ctx.restore();
+  };
+
+  // =========================================================================
+  // PANEL (a): VESTA-Grade 3D Structure + Glossy Marching-Tetrahedra Isosurface
+  // =========================================================================
+  function draw3DIsosurfacePanel(bx, by, bw, bh, panelTag) {
+    const padL = 10, padR = 10;
+    const frameX = bx + padL;
+    const frameY = by + sharedPadT;
+    const frameW = Math.max(80, bw - padL - padR);
+    const frameH = Math.max(80, bh - sharedPadT - sharedPadB);
+
+    const cloudStyle = cs.cloudStyle || "mesh";
+    const styleBadge = `${sc.tag}${zRange.isCropped ? " · Slab" : ""}`;
+    drawPanelHeader(frameX, by + 22, panelTag, `3D Δρ (±${isoVal.toFixed(4)} ${unit})`, styleBadge);
+
+    // Subtle crisp studio backdrop inside 3D frame so yellow/cyan glossy surfaces pop
+    ctx.save();
     ctx.beginPath();
-    ctx.rect(bx + 9, by + 27, bw - 18, bh - 36);
+    ctx.rect(frameX, frameY, frameW, frameH);
     ctx.clip();
 
-    const st = CASTEP_STUDIO_STATE.structure;
-    const vecs = (st && st.vectors && st.vectors.length === 3)
-      ? st.vectors
-      : [[6,0,0],[0,6,0],[0,0,20]];
-    if (!CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix) {
-      CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix = computeVestaOrientationMatrix("iso", vecs);
+    const bgGrad = ctx.createLinearGradient(frameX, frameY, frameX, frameY + frameH);
+    bgGrad.addColorStop(0.0, "#fafcff");
+    bgGrad.addColorStop(0.5, "#ffffff");
+    bgGrad.addColorStop(1.0, "#f8fafc");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(frameX, frameY, frameW, frameH);
+
+    if (!cs.rot3DMatrix) {
+      cs.rot3DMatrix = getChdiffCameraMatrix(cs.viewPreset || "slab_iso", vecs);
     }
-    const R = CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix;
+    const R = cs.rot3DMatrix;
     const [aV, bV, cV] = vecs;
-    const [cx0, cy0, cz0] = castepFracToCart(0.5, 0.5, 0.5, vecs);
-    const maxSpan = Math.max(Math.hypot(...aV), Math.hypot(...bV), Math.hypot(...cV), 5.0);
-    const scale = (Math.min(bw - 30, bh - 55) * 0.78 / maxSpan) * (CASTEP_STUDIO_STATE.chdiffState.zoom1D || 1.0);
-    const halfX = bx + bw / 2, halfY = by + 26 + (bh - 34) / 2;
+    const na = sc.na, nb = sc.nb;
+
+    // Center camera on supercell midpoint (and active slab zMid when slab zoom active!)
+    const wCenter = (zRange.wMin + zRange.wMax) * 0.5;
+    const [cx0, cy0, cz0] = castepFracToCart(na * 0.5, nb * 0.5, wCenter, vecs);
+
+    // Compute projected horizontal & vertical extents of the active slab supercell
+    const cornerFracs = [];
+    for (let iu of [0, na]) for (let iv of [0, nb]) for (let iw of [zRange.wMin, zRange.wMax]) {
+      cornerFracs.push([iu, iv, iw]);
+    }
+    let maxRx = 1.0, maxRy = 1.0;
+    cornerFracs.forEach(([fu, fv, fw]) => {
+      const [x, y, z] = castepFracToCart(fu, fv, fw, vecs);
+      const xr = x - cx0, yr = y - cy0, zr = z - cz0;
+      const px = Math.abs(R[0][0] * xr + R[0][1] * yr + R[0][2] * zr);
+      const py = Math.abs(R[1][0] * xr + R[1][1] * yr + R[1][2] * zr);
+      if (px > maxRx) maxRx = px;
+      if (py > maxRy) maxRy = py;
+    });
+
+    const fitScaleX = (frameW * 0.43) / maxRx;
+    const fitScaleY = (frameH * 0.44) / maxRy;
+    let scale = Math.min(fitScaleX, fitScaleY);
+
+    // In z-aligned 3-panel desktop mode with side/slab_iso view, match vertical z-scale to Panels (b) & (c) when it fits!
+    const zSpanA = Math.max(1.0, zRange.zMax - zRange.zMin);
+    const cVertProj = Math.abs(R[1][2]);
+    if (layout === "tri" && !isStackedMobile && cVertProj > 0.85) {
+      const exactZScale = frameH / (zSpanA * cVertProj);
+      scale = Math.min(exactZScale, fitScaleX * 1.06);
+    }
+    if (layout !== "tri" || isStackedMobile) {
+      scale *= Math.max(0.75, Math.min(2.5, cs.zoom1D || 1.0));
+    }
+
+    const halfX = frameX + frameW * 0.5;
+    const halfY = frameY + frameH * 0.5;
 
     const proj = (x, y, z) => {
       const xr = x - cx0, yr = y - cy0, zr = z - cz0;
       return {
-        sx: halfX + (R[0][0]*xr + R[0][1]*yr + R[0][2]*zr) * scale,
-        sy: halfY - (R[1][0]*xr + R[1][1]*yr + R[1][2]*zr) * scale,
-        sz: R[2][0]*xr + R[2][1]*yr + R[2][2]*zr
+        sx: halfX + (R[0][0] * xr + R[0][1] * yr + R[0][2] * zr) * scale,
+        sy: halfY - (R[1][0] * xr + R[1][1] * yr + R[1][2] * zr) * scale,
+        sz: R[2][0] * xr + R[2][1] * yr + R[2][2] * zr
       };
     };
 
-    // Unit cell wireframe
-    const corners = [
-      [0,0,0], aV, bV, cV,
-      [aV[0]+bV[0], aV[1]+bV[1], aV[2]+bV[2]],
-      [aV[0]+cV[0], aV[1]+cV[1], aV[2]+cV[2]],
-      [bV[0]+cV[0], bV[1]+cV[1], bV[2]+cV[2]],
-      [aV[0]+bV[0]+cV[0], aV[1]+bV[1]+cV[1], aV[2]+bV[2]+cV[2]]
-    ].map(c => proj(c[0], c[1], c[2]));
-    const edges = [[0,1],[0,2],[0,3],[1,4],[2,4],[1,5],[3,5],[2,6],[3,6],[4,7],[5,7],[6,7]];
-    ctx.strokeStyle = "rgba(100,116,139,0.55)";
-    ctx.lineWidth = 1.0;
-    ctx.beginPath();
-    edges.forEach(([i, j]) => { ctx.moveTo(corners[i].sx, corners[i].sy); ctx.lineTo(corners[j].sx, corners[j].sy); });
-    ctx.stroke();
+    // Draw subtle supercell outer boundary (dashed) and primary 1x1 unit cell wireframe
+    const drawCellBox = (u0, u1, v0, v1, w0, w1, stroke, lw, dash) => {
+      const pts = [
+        [u0, v0, w0], [u1, v0, w0], [u0, v1, w0], [u1, v1, w0],
+        [u0, v0, w1], [u1, v0, w1], [u0, v1, w1], [u1, v1, w1]
+      ].map(([fu, fv, fw]) => {
+        const [x, y, z] = castepFracToCart(fu, fv, fw, vecs);
+        return proj(x, y, z);
+      });
+      const edges = [[0,1],[0,2],[1,3],[2,3],[4,5],[4,6],[5,7],[6,7],[0,4],[1,5],[2,6],[3,7]];
+      ctx.save();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      if (dash && dash.length) ctx.setLineDash(dash);
+      ctx.beginPath();
+      edges.forEach(([i, j]) => { ctx.moveTo(pts[i].sx, pts[i].sy); ctx.lineTo(pts[j].sx, pts[j].sy); });
+      ctx.stroke();
+      ctx.restore();
+    };
 
-    // Collect glossy atoms, bonds + smooth volumetric 3D Electron Clouds sorted by depth
+    const boxW0 = zRange.isCropped ? Math.max(0, zRange.wMin) : 0;
+    const boxW1 = zRange.isCropped ? Math.min(1, zRange.wMax) : 1;
+    if (na > 1 || nb > 1) {
+      drawCellBox(0, na, 0, nb, boxW0, boxW1, "rgba(148, 163, 184, 0.36)", 0.9, [4, 3]);
+    }
+    drawCellBox(0, 1, 0, 1, boxW0, boxW1, "rgba(71, 85, 105, 0.50)", 1.05, []);
+
+    // Collect depth-sorted 3D items: atoms, chemical half-bonds, and 3D isosurface mesh / clouds
     const items = [];
-    const cloudStyle = CASTEP_STUDIO_STATE.chdiffState?.cloudStyle || "clouds";
-    const posStr = palette === "red-blue" ? "#b91c1c" : (palette === "green-magenta" ? "#15803d" : "#ca8a04");
-    const negStr = palette === "red-blue" ? "#1d4ed8" : (palette === "green-magenta" ? "#a21caf" : "#0e7490");
-    const dims = chGrid.sample_dims || [16, 16, 36];
-    const voxelPitch = Math.max(
-      Math.hypot(...aV) / Math.max(1, dims[0]),
-      Math.hypot(...bV) / Math.max(1, dims[1]),
-      Math.hypot(...cV) / Math.max(1, dims[2])
-    );
-    const baseCloudR = Math.max(8.5, Math.min(28.0, voxelPitch * scale * (cloudStyle === "clouds" ? 1.62 : 1.24)));
-    const posSprite = getCachedChdiffCloudSprite(palette, true, cloudStyle);
-    const negSprite = getCachedChdiffCloudSprite(palette, false, cloudStyle);
 
-    (chGrid.isosurfaceVoxels || []).forEach(vx => {
-      const mag = Math.abs(vx.val);
-      if (mag < isoVal) return;
-      const [cx, cy, cz] = castepFracToCart(vx.u, vx.v, vx.w, vecs);
-      const p = proj(cx, cy, cz);
-      const excess = Math.min(1.0, (mag - isoVal) / Math.max(isoVal * 1.8, 1e-6));
-      const r = baseCloudR * (0.76 + 0.50 * Math.sqrt(excess));
-      const alpha = cloudStyle === "clouds"
-        ? (0.20 + 0.44 * Math.sqrt(excess))
-        : (0.38 + 0.44 * Math.sqrt(excess));
-      items.push({ type: "lobe", sz: p.sz, sx: p.sx, sy: p.sy, r, alpha, sprite: vx.val > 0 ? posSprite : negSprite });
-    });
-
-    const projAtomsA = (st?.atoms || []).map(at => {
-      const [cx, cy, cz] = castepFracToCart(at.x, at.y, at.z, vecs);
-      const p = proj(cx, cy, cz);
-      const covR = getCrystalCovRadius(at.element);
-      const r = Math.max(5.0, Math.min(14.5, covR * scale * 0.28));
-      return { cx, cy, cz, sx: p.sx, sy: p.sy, sz: p.sz, r, el: castepCleanElement(at.element), color: getVestaElementColor(at.element) };
-    });
-    const elSetA = new Set(projAtomsA.map(a => a.el));
-    const hasCationsA = projAtomsA.some(a => VESTA_CATION_SET.has(a.el));
-    const hasAnionsA = projAtomsA.some(a => VESTA_ANION_SET.has(a.el));
-    const hasBothCAA = hasCationsA && hasAnionsA;
-    const stickHalfA = Math.max(1.6, Math.min(4.2, scale * 0.095));
-
-    // Exact chemical half-bonds inside Panel (a) so the crystal backbone renders cleanly inside clouds
-    for (let i = 0; i < projAtomsA.length; i++) {
-      for (let j = i + 1; j < projAtomsA.length; j++) {
-        const a1 = projAtomsA[i], a2 = projAtomsA[j];
-        const d = Math.hypot(a1.cx - a2.cx, a1.cy - a2.cy, a1.cz - a2.cz);
-        if (isVestaChemicalBond(a1.el, a2.el, d, 1.15, hasBothCAA, elSetA)) {
-          const mx = (a1.sx + a2.sx) * 0.5, my = (a1.sy + a2.sy) * 0.5;
-          items.push({ type: "half_bond", sz: 0.68 * a1.sz + 0.32 * a2.sz - 0.03, x1: a1.sx, y1: a1.sy, x2: mx, y2: my, color: a1.color });
-          items.push({ type: "half_bond", sz: 0.32 * a1.sz + 0.68 * a2.sz - 0.03, x1: a2.sx, y1: a2.sy, x2: mx, y2: my, color: a2.color });
+    // 1) Supercell Atoms + Periodic Bonds
+    const superAtoms = [];
+    const baseAtoms = st?.atoms || [];
+    for (let ia = 0; ia < na; ia++) {
+      for (let ib = 0; ib < nb; ib++) {
+        for (let idx = 0; idx < baseAtoms.length; idx++) {
+          const at = baseAtoms[idx];
+          const fu = ((at.x % 1) + 1) % 1 + ia;
+          const fv = ((at.y % 1) + 1) % 1 + ib;
+          const fw = ((at.z % 1) + 1) % 1;
+          const [cx, cy, cz] = castepFracToCart(fu, fv, fw, vecs);
+          const p = proj(cx, cy, cz);
+          const covR = getCrystalCovRadius(at.element);
+          const r = Math.max(5.2, Math.min(15.5, covR * scale * 0.27));
+          superAtoms.push({
+            cx, cy, cz, sx: p.sx, sy: p.sy, sz: p.sz, r,
+            el: castepCleanElement(at.element),
+            color: getVestaElementColor(at.element)
+          });
         }
       }
     }
-    projAtomsA.forEach(a => items.push({ type: "atom", sz: a.sz, sx: a.sx, sy: a.sy, r: a.r, color: a.color }));
+
+    const elSetA = new Set(superAtoms.map(a => a.el));
+    const hasCationsA = superAtoms.some(a => VESTA_CATION_SET.has(a.el));
+    const hasAnionsA = superAtoms.some(a => VESTA_ANION_SET.has(a.el));
+    const hasBothCAA = hasCationsA && hasAnionsA;
+    const stickHalfA = Math.max(1.7, Math.min(4.4, scale * 0.088));
+
+    for (let i = 0; i < superAtoms.length; i++) {
+      const a1 = superAtoms[i];
+      for (let j = i + 1; j < superAtoms.length; j++) {
+        const a2 = superAtoms[j];
+        const d = Math.hypot(a1.cx - a2.cx, a1.cy - a2.cy, a1.cz - a2.cz);
+        if (d > 0.3 && d < 3.6 && isVestaChemicalBond(a1.el, a2.el, d, 1.16, hasBothCAA, elSetA)) {
+          const mx = (a1.sx + a2.sx) * 0.5, my = (a1.sy + a2.sy) * 0.5;
+          items.push({ type: "half_bond", sz: 0.68 * a1.sz + 0.32 * a2.sz - 0.02, x1: a1.sx, y1: a1.sy, x2: mx, y2: my, color: a1.color });
+          items.push({ type: "half_bond", sz: 0.32 * a1.sz + 0.68 * a2.sz - 0.02, x1: a2.sx, y1: a2.sy, x2: mx, y2: my, color: a2.color });
+        }
+      }
+    }
+    superAtoms.forEach(a => items.push({ type: "atom", sz: a.sz, sx: a.sx, sy: a.sy, r: a.r, color: a.color }));
+
+    // 2) 3D Isosurface: VESTA Marching-Tetrahedra Mesh (default) OR Shaded/Soft Clouds
+    if (cloudStyle === "mesh" && chGrid.grid3d_flat) {
+      const mesh = extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs);
+      const pushMeshTris = (tris, colSpec) => {
+        for (let ia = 0; ia < na; ia++) {
+          for (let ib = 0; ib < nb; ib++) {
+            const ox = ia * aV[0] + ib * bV[0];
+            const oy = ia * aV[1] + ib * bV[1];
+            const oz = ia * aV[2] + ib * bV[2];
+            for (let t = 0; t < tris.length; t++) {
+              const tr = tris[t];
+              const p0 = proj(tr[0] + ox, tr[1] + oy, tr[2] + oz);
+              const p1 = proj(tr[3] + ox, tr[4] + oy, tr[5] + oz);
+              const p2 = proj(tr[6] + ox, tr[7] + oy, tr[8] + oz);
+              // Skip sub-pixel degenerate triangles
+              const area2 = Math.abs((p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy));
+              if (area2 < 0.15) continue;
+              const nx = R[0][0] * tr[9] + R[0][1] * tr[10] + R[0][2] * tr[11];
+              const ny = R[1][0] * tr[9] + R[1][1] * tr[10] + R[1][2] * tr[11];
+              const nz = R[2][0] * tr[9] + R[2][1] * tr[10] + R[2][2] * tr[11];
+              items.push({
+                type: "tri",
+                sz: (p0.sz + p1.sz + p2.sz) / 3.0,
+                p0, p1, p2, nx, ny, nz, colSpec, opacity: isoOpacity
+              });
+            }
+          }
+        }
+      };
+      pushMeshTris(mesh.posTris, palSpec.meshPos);
+      pushMeshTris(mesh.negTris, palSpec.meshNeg);
+    } else {
+      const dims = chGrid.sample_dims || [16, 16, 36];
+      const voxelPitch = Math.max(
+        Math.hypot(...aV) / Math.max(1, dims[0]),
+        Math.hypot(...bV) / Math.max(1, dims[1]),
+        Math.hypot(...cV) / Math.max(1, dims[2])
+      );
+      const baseCloudR = Math.max(8.0, Math.min(28.0, voxelPitch * scale * (cloudStyle === "clouds" ? 1.58 : 1.22)));
+      const posSprite = getCachedChdiffCloudSprite(palette, true, cloudStyle);
+      const negSprite = getCachedChdiffCloudSprite(palette, false, cloudStyle);
+
+      (chGrid.isosurfaceVoxels || []).forEach(vx => {
+        const mag = Math.abs(vx.val);
+        if (mag < isoVal) return;
+        const excess = Math.min(1.0, (mag - isoVal) / Math.max(isoVal * 1.8, 1e-6));
+        const r = baseCloudR * (0.76 + 0.50 * Math.sqrt(excess));
+        const alpha = (cloudStyle === "clouds"
+          ? (0.20 + 0.44 * Math.sqrt(excess))
+          : (0.38 + 0.44 * Math.sqrt(excess))) * isoOpacity;
+        const spr = vx.val > 0 ? posSprite : negSprite;
+        for (let ia = 0; ia < na; ia++) {
+          for (let ib = 0; ib < nb; ib++) {
+            const [cx, cy, cz] = castepFracToCart(vx.u + ia, vx.v + ib, vx.w, vecs);
+            const p = proj(cx, cy, cz);
+            items.push({ type: "lobe", sz: p.sz, sx: p.sx, sy: p.sy, r, alpha, sprite: spr });
+          }
+        }
+      });
+    }
 
     items.sort((a, b) => a.sz - b.sz);
-    items.forEach(it => {
-      if (it.type === "lobe") {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.type === "tri") {
+        drawShadedChdiffTriangle(ctx, it);
+      } else if (it.type === "lobe") {
         const prevA = ctx.globalAlpha;
         ctx.globalAlpha = it.alpha;
         ctx.drawImage(it.sprite, it.sx - it.r, it.sy - it.r, it.r * 2, it.r * 2);
@@ -13469,57 +14466,173 @@ function renderCastepChdiffPlots() {
         const drawR = it.r * (48 / 42);
         ctx.drawImage(spr, it.sx - drawR, it.sy - drawR, drawR * 2, drawR * 2);
       }
-    });
+    }
 
-    // Color legend inside bottom of Panel (a)
-    ctx.fillStyle = "rgba(255,255,255,0.90)";
-    ctx.fillRect(bx + 14, by + bh - 30, bw - 28, 18);
-    ctx.font = castepPlotFont("legend", 0.90, "bold");
-    ctx.textAlign = "left";
-    ctx.fillStyle = posStr; ctx.fillText("● +Δρ Accumulation", bx + 18, by + bh - 17);
-    ctx.textAlign = "right";
-    ctx.fillStyle = negStr; ctx.fillText("● \u2212Δρ Depletion", bx + bw - 18, by + bh - 17);
+    // 3D Crystallographic Axes Triad (a, b, c) in bottom-left corner
+    const triOx = frameX + 32, triOy = frameY + frameH - 36, triLen = 21;
+    const axisSpecs = [
+      { vec: vestaVecNorm(aV), lbl: "a", col: "#dc2626" },
+      { vec: vestaVecNorm(bV), lbl: "b", col: "#16a34a" },
+      { vec: vestaVecNorm(cV), lbl: "c", col: "#2563eb" }
+    ].map(ax => {
+      const px = R[0][0] * ax.vec[0] + R[0][1] * ax.vec[1] + R[0][2] * ax.vec[2];
+      const py = R[1][0] * ax.vec[0] + R[1][1] * ax.vec[1] + R[1][2] * ax.vec[2];
+      const pz = R[2][0] * ax.vec[0] + R[2][1] * ax.vec[1] + R[2][2] * ax.vec[2];
+      return { ...ax, ex: triOx + px * triLen, ey: triOy - py * triLen, pz };
+    }).sort((a, b) => a.pz - b.pz);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(triOx, triOy, 24, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.72)";
+    ctx.fill();
+    axisSpecs.forEach(ax => {
+      ctx.beginPath();
+      ctx.moveTo(triOx, triOy);
+      ctx.lineTo(ax.ex, ax.ey);
+      ctx.strokeStyle = ax.col;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      const ang = Math.atan2(ax.ey - triOy, ax.ex - triOx);
+      ctx.beginPath();
+      ctx.moveTo(ax.ex, ax.ey);
+      ctx.lineTo(ax.ex - 5 * Math.cos(ang - 0.45), ax.ey - 5 * Math.sin(ang - 0.45));
+      ctx.lineTo(ax.ex - 5 * Math.cos(ang + 0.45), ax.ey - 5 * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fillStyle = ax.col;
+      ctx.fill();
+      ctx.font = `italic 700 11px ${fontFam}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ax.lbl, ax.ex + Math.cos(ang) * 8, ax.ey + Math.sin(ang) * 8);
+    });
     ctx.restore();
-    drawPubAxisBox(ctx, bx + 8, by + 26, bw - 16, bh - 34, getCastepPlotStyle(), { compact: true });
+
+    // Subtle floating Legend Pill at bottom of 3D panel
+    const legH = 22;
+    const legY = frameY + frameH - legH - 6;
+    const legX = frameX + 62;
+    const legW = Math.max(120, frameW - 68);
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.strokeStyle = "rgba(203, 213, 225, 0.85)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(legX, legY, legW, legH, 6);
+    else ctx.rect(legX, legY, legW, legH);
+    ctx.fill();
+    ctx.stroke();
+
+    const midLeg = legX + legW * 0.5;
+    ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    // +Δρ swatch + label
+    ctx.fillStyle = `rgb(${palSpec.meshPos.base.join(",")})`;
+    ctx.beginPath(); ctx.arc(legX + 11, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = palSpec.posHex; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = "#1e293b"; ctx.textAlign = "left";
+    ctx.fillText("+Δρ Gain", legX + 19, legY + legH / 2 + 0.5);
+    // −Δρ swatch + label
+    ctx.fillStyle = `rgb(${palSpec.meshNeg.base.join(",")})`;
+    ctx.beginPath(); ctx.arc(midLeg + 6, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = palSpec.negHex; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = "#1e293b";
+    ctx.fillText("\u2212Δρ Loss", midLeg + 14, legY + legH / 2 + 0.5);
+    ctx.restore();
+
+    ctx.restore(); // unclip
+    drawPubAxisBox(ctx, frameX, frameY, frameW, frameH, stP, { compact: true });
+
+    // Subtle footer caption under 3D panel
+    ctx.save();
+    ctx.font = "600 10.5px Inter, system-ui, sans-serif";
+    ctx.fillStyle = "#64748b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText("Drag to rotate · Scroll to zoom · Presets above", frameX + frameW / 2, frameY + frameH + 10);
+    ctx.restore();
+
+    cs._panelGeometry.iso3d = { x: frameX, y: frameY, w: frameW, h: frameH };
   }
 
-  // Helper 2: Panel (b) 2D Cross-Sectional Slice Heatmap & Contour Map
-  function draw2DSlicePanel(bx, by, bw, bh) {
-    const stP = getCastepPlotStyle();
+  // =========================================================================
+  // PANEL (b): Publication 2D Smooth Heatmap + Marching-Squares Contours + Atoms
+  // =========================================================================
+  function draw2DSlicePanel(bx, by, bw, bh, panelTag) {
     const outTickExtra = stP.tickDir === "out" ? (stP.tickLength || 5) + 1 : 0;
-    const extraTickCh = Math.max(0, (stP.tickSize - 12) * 2.5);
-    const padL = Math.round(44 + extraTickCh * 0.6 + outTickExtra), padR = Math.round(64 + extraTickCh), padT = 28, padB = Math.round(38 + outTickExtra);
-    const pw = Math.max(60, bw - padL - padR);
-    const ph = Math.max(60, bh - padT - padB);
-    const px0 = bx + padL, py0 = by + padT;
+    const padL = Math.round(48 + outTickExtra);
+    const padR = Math.round(74 + outTickExtra);
+    const px0 = bx + padL;
+    const py0 = by + sharedPadT;
+    const pw = Math.max(70, bw - padL - padR);
+    const ph = Math.max(80, bh - sharedPadT - sharedPadB);
 
     const [nx, ny, nz] = chGrid.sample_dims || [1, 1, 1];
     const flat = chGrid.grid3d_flat || [];
-    const get3 = (i, j, k) => flat[(i * ny + j) * nz + k] || 0;
+    const g3 = (i, j, k) => flat[(i * ny + j) * nz + k] || 0;
 
-    let nU = nx, nV = nz, xLbl = "a (frac)", yLbl = "c (frac)", planeTitle = `(010) a–c @ v=${slicePos.toFixed(2)}`;
-    if (plane === "yz") { nU = ny; nV = nz; xLbl = "b (frac)"; yLbl = "c (frac)"; planeTitle = `(100) b–c @ u=${slicePos.toFixed(2)}`; }
-    else if (plane === "xy") { nU = nx; nV = ny; xLbl = "a (frac)"; yLbl = "b (frac)"; planeTitle = `(001) a–b @ w=${slicePos.toFixed(2)}`; }
+    // Periodic trilinear interpolation on sample_dims grid
+    const sampleGrid3D = (uFrac, vFrac, wFrac) => {
+      const uu = ((uFrac % 1) + 1) % 1;
+      const vv = ((vFrac % 1) + 1) % 1;
+      const ww = Math.max(0, Math.min(1, wFrac));
+      const fx = uu * (nx - 1), fy = vv * (ny - 1), fz = ww * (nz - 1);
+      const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), tx = fx - x0;
+      const y0 = Math.floor(fy), y1 = Math.min(ny - 1, y0 + 1), ty = fy - y0;
+      const z0 = Math.floor(fz), z1 = Math.min(nz - 1, z0 + 1), tz = fz - z0;
+      const c00 = g3(x0, y0, z0) * (1 - tx) + g3(x1, y0, z0) * tx;
+      const c10 = g3(x0, y1, z0) * (1 - tx) + g3(x1, y1, z0) * tx;
+      const c01 = g3(x0, y0, z1) * (1 - tx) + g3(x1, y0, z1) * tx;
+      const c11 = g3(x0, y1, z1) * (1 - tx) + g3(x1, y1, z1) * tx;
+      return (c00 * (1 - ty) + c10 * ty) * (1 - tz) + (c01 * (1 - ty) + c11 * ty) * tz;
+    };
 
-    const sIdx = plane === "xz" ? Math.min(ny - 1, Math.round(slicePos * (ny - 1)))
-      : (plane === "yz" ? Math.min(nx - 1, Math.round(slicePos * (nx - 1))) : Math.min(nz - 1, Math.round(slicePos * (nz - 1))));
+    const aLen = Math.hypot(...vecs[0]);
+    const bLen = Math.hypot(...vecs[1]);
+    const repU = sc.rep2D;
+    const repV = plane === "xy" ? sc.rep2D : 1;
 
-    const sliceVals = [];
-    let maxAbsS = 1e-6;
-    for (let u = 0; u < nU; u++) {
-      const col = [];
-      for (let v = 0; v < nV; v++) {
-        const val = plane === "xz" ? get3(u, sIdx, v) : (plane === "yz" ? get3(sIdx, u, v) : get3(u, v, sIdx));
-        col.push(val);
-        if (Math.abs(val) > maxAbsS) maxAbsS = Math.abs(val);
-      }
-      sliceVals.push(col);
+    let xLbl = "a (Å)", yLbl = "z (Å)", xSpanA = aLen * repU, yMinA = zRange.zMin, yMaxA = zRange.zMax;
+    let planeTitle = `(010) a–c @ v=${sPos.toFixed(2)}`;
+    if (plane === "yz") {
+      xLbl = "b (Å)"; yLbl = "z (Å)"; xSpanA = bLen * repU;
+      planeTitle = `(100) b–c @ u=${sPos.toFixed(2)}`;
+    } else if (plane === "xy") {
+      xLbl = "a (Å)"; yLbl = "b (Å)"; xSpanA = aLen * repU;
+      yMinA = 0; yMaxA = bLen * repV;
+      planeTitle = `(001) a–b @ w=${sPos.toFixed(2)}`;
     }
-    const satMax = Math.max(isoVal * 3.0, maxAbsS * 0.65, 1e-6);
 
-    // Bilinear smooth heatmap on offscreen ImageData
-    const imgW = Math.max(40, Math.round(pw));
-    const imgH = Math.max(40, Math.round(ph));
+    const sampleSliceUV = (uNorm, vNorm) => {
+      // uNorm in [0,1] -> [0, repU], vNorm in [0,1] (bottom=0, top=1)
+      const uFrac = uNorm * repU;
+      if (plane === "xz") {
+        const wFrac = zRange.wMin + vNorm * (zRange.wMax - zRange.wMin);
+        return sampleGrid3D(uFrac, sPos, wFrac);
+      }
+      if (plane === "yz") {
+        const wFrac = zRange.wMin + vNorm * (zRange.wMax - zRange.wMin);
+        return sampleGrid3D(sPos, uFrac, wFrac);
+      }
+      return sampleGrid3D(uFrac, vNorm * repV, sPos);
+    };
+
+    // Determine clean symmetric saturation max from visible slice
+    let maxAbsS = 1e-6;
+    for (let iy = 0; iy <= 36; iy++) {
+      const vn = iy / 36;
+      for (let ix = 0; ix <= 28; ix++) {
+        const v = Math.abs(sampleSliceUV(ix / 28, vn));
+        if (v > maxAbsS) maxAbsS = v;
+      }
+    }
+    const satMax = Math.max(isoVal * 3.2, maxAbsS * 0.72, 1e-6);
+
+    drawPanelHeader(px0, by + 22, panelTag, `2D Slice ${planeTitle}`);
+
+    // Render high-DPI smooth bilinear heatmap on offscreen buffer
+    const imgW = Math.max(64, Math.min(600, Math.round(pw * 1.5)));
+    const imgH = Math.max(64, Math.min(680, Math.round(ph * 1.5)));
     const off = document.createElement("canvas");
     off.width = imgW; off.height = imgH;
     const octx = off.getContext("2d");
@@ -13527,240 +14640,796 @@ function renderCastepChdiffPlots() {
     const data = img.data;
 
     for (let py = 0; py < imgH; py++) {
-      const vf = (1 - py / Math.max(1, imgH - 1)) * (nV - 1);
-      const v0 = Math.floor(vf), v1 = Math.min(nV - 1, v0 + 1), tv = vf - v0;
+      const vNorm = 1.0 - py / Math.max(1, imgH - 1);
       for (let px = 0; px < imgW; px++) {
-        const uf = (px / Math.max(1, imgW - 1)) * (nU - 1);
-        const u0 = Math.floor(uf), u1 = Math.min(nU - 1, u0 + 1), tu = uf - u0;
-        const val = (sliceVals[u0][v0]*(1-tu) + sliceVals[u1][v0]*tu)*(1-tv)
-                  + (sliceVals[u0][v1]*(1-tu) + sliceVals[u1][v1]*tu)*tv;
-        const [r, g, b] = getChdiffPaletteColors(palette, val / satMax);
+        const uNorm = px / Math.max(1, imgW - 1);
+        const val = sampleSliceUV(uNorm, vNorm);
+        const [r, g, b] = palSpec.sampleRGB(val / satMax);
         const idx = (py * imgW + px) * 4;
         data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
       }
     }
     octx.putImageData(img, 0, 0);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
     ctx.drawImage(off, px0, py0, pw, ph);
 
-    // Overlay nearby atoms projected onto slice
-    const st = CASTEP_STUDIO_STATE.structure;
+    // Marching-Squares Contour Isolines
+    if (showContours) {
+      const cLevels = [isoVal, isoVal * 2.4, isoVal * 4.8].filter(lv => lv > 1e-6 && lv < satMax * 1.25);
+      if (!cLevels.length) cLevels.push(satMax * 0.25, satMax * 0.55);
+      drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleSliceUV, cLevels, palSpec);
+    }
+
+    // Projected Crystal Structure (Bonds + Glossy Atoms + Crisp Element Labels)
+    const projSliceAtoms = [];
+    const periodicDist = (a, b) => {
+      let d = Math.abs(a - b);
+      if (d > 0.5) d = 1.0 - d;
+      return d;
+    };
+
     (st?.atoms || []).forEach(at => {
-      const au = ((at.x % 1) + 1) % 1, av = ((at.y % 1) + 1) % 1, aw = ((at.z % 1) + 1) % 1;
-      const dist = plane === "xz" ? Math.abs(av - slicePos) : (plane === "yz" ? Math.abs(au - slicePos) : Math.abs(aw - slicePos));
-      if (dist < 0.22) {
-        const sx = px0 + (plane === "yz" ? av : au) * pw;
-        const sy = py0 + (1 - (plane === "xy" ? av : aw)) * ph;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = getVestaElementColor(at.element);
-        ctx.fill();
-        ctx.strokeStyle = stP.inkColor; ctx.lineWidth = 1.0; ctx.stroke();
+      const au = ((at.x % 1) + 1) % 1;
+      const av = ((at.y % 1) + 1) % 1;
+      const aw = ((at.z % 1) + 1) % 1;
+      const dist = plane === "xz" ? periodicDist(av, sPos)
+        : (plane === "yz" ? periodicDist(au, sPos) : periodicDist(aw, sPos));
+      if (dist > 0.30) return;
+
+      for (let ru = 0; ru < repU; ru++) {
+        for (let rv = 0; rv < repV; rv++) {
+          const uTot = ((plane === "yz" ? av : au) + ru) / repU;
+          const vVal = plane === "xy" ? ((av + rv) / repV) : ((aw - zRange.wMin) / Math.max(1e-6, zRange.wMax - zRange.wMin));
+          if (vVal < -0.04 || vVal > 1.04) continue;
+          const sx = px0 + uTot * pw;
+          const sy = py0 + (1.0 - vVal) * ph;
+          const fu3 = plane === "yz" ? au : (au + ru);
+          const fv3 = plane === "yz" ? (av + ru) : (plane === "xy" ? (av + rv) : av);
+          const [cx, cy, cz] = castepFracToCart(fu3, fv3, aw, vecs);
+          projSliceAtoms.push({
+            sx, sy, cx, cy, cz, dist,
+            el: castepCleanElement(at.element),
+            color: getVestaElementColor(at.element),
+            covR: getCrystalCovRadius(at.element)
+          });
+        }
       }
     });
 
+    // Subtle projected chemical bond sticks between nearby slice atoms
+    const elSet2D = new Set(projSliceAtoms.map(a => a.el));
+    const hasCat2D = projSliceAtoms.some(a => VESTA_CATION_SET.has(a.el));
+    const hasAni2D = projSliceAtoms.some(a => VESTA_ANION_SET.has(a.el));
+    ctx.save();
+    for (let i = 0; i < projSliceAtoms.length; i++) {
+      for (let j = i + 1; j < projSliceAtoms.length; j++) {
+        const a1 = projSliceAtoms[i], a2 = projSliceAtoms[j];
+        const d3 = Math.hypot(a1.cx - a2.cx, a1.cy - a2.cy, a1.cz - a2.cz);
+        if (d3 > 0.3 && d3 < 3.4 && isVestaChemicalBond(a1.el, a2.el, d3, 1.16, hasCat2D && hasAni2D, elSet2D)) {
+          ctx.beginPath();
+          ctx.moveTo(a1.sx, a1.sy);
+          ctx.lineTo(a2.sx, a2.sy);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+          ctx.lineWidth = 3.4;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(a1.sx, a1.sy);
+          ctx.lineTo(a2.sx, a2.sy);
+          ctx.strokeStyle = "rgba(30, 41, 59, 0.56)";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+
+    // Draw glossy spheres + clean anti-collided element tags
+    const labeledZones = [];
+    projSliceAtoms.sort((a, b) => b.dist - a.dist); // closer to plane on top
+    projSliceAtoms.forEach(a => {
+      const rad = Math.max(5.0, Math.min(7.8, 3.6 + a.covR * 2.1));
+      const alpha = a.dist < 0.14 ? 0.98 : 0.78;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Crisp white halo so sphere pops on any contour color
+      ctx.beginPath();
+      ctx.arc(a.sx, a.sy, rad + 1.3, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.fill();
+      const spr = getCachedSphereSprite(a.color, false);
+      const drawR = rad * (48 / 42);
+      ctx.drawImage(spr, a.sx - drawR, a.sy - drawR, drawR * 2, drawR * 2);
+      ctx.beginPath();
+      ctx.arc(a.sx, a.sy, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+      ctx.restore();
+
+      // Label at most once per distinct (element, y-band) to stay ultra-clean!
+      const dup = labeledZones.some(z => z.el === a.el && Math.abs(z.y - a.sy) < 16);
+      if (!dup && a.sx > px0 + 10 && a.sx < px0 + pw - 22) {
+        labeledZones.push({ el: a.el, y: a.sy });
+        ctx.save();
+        ctx.font = "700 10px Inter, system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        const lx = a.sx + rad + 3.5;
+        const ly = a.sy;
+        ctx.lineWidth = 2.8;
+        ctx.strokeStyle = "rgba(255,255,255,0.92)";
+        ctx.strokeText(a.el, lx, ly);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(a.el, lx, ly);
+        ctx.restore();
+      }
+    });
+
+    ctx.restore(); // unclip plot area
+
+    // Axes & Ticks (Physical Ångström coordinates)
+    const xTicksA = computeChdiffNiceTicks(0, xSpanA, 4);
+    const yTicksA = plane === "xy" ? computeChdiffNiceTicks(0, yMaxA, 5) : zTicks;
+    const xTickPx = xTicksA.map(v => px0 + (v / Math.max(1e-6, xSpanA)) * pw);
+    const yTickPx = yTicksA.map(v => py0 + (1.0 - (v - yMinA) / Math.max(1e-6, yMaxA - yMinA)) * ph);
+
     drawPubAxisBox(ctx, px0, py0, pw, ph, stP, {
       compact: true,
-      xTicks: [px0 + pw * 0.5],
-      yTicks: [py0 + ph * 0.5],
+      xTicks: xTickPx,
+      yTicks: yTickPx,
       mirrorTop: true,
       mirrorRight: true
     });
 
-    // Calibrated Color Bar on right
-    const cbX = px0 + pw + 8, cbW = 10;
-    for (let y = 0; y < ph; y++) {
-      const t = 1 - 2 * (y / Math.max(1, ph - 1));
-      const [r, g, b] = getChdiffPaletteColors(palette, t);
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(cbX, py0 + y, cbW, 1.5);
-    }
-    ctx.strokeStyle = stP.inkColor; ctx.lineWidth = Math.max(1.0, stP.borderWidth * 0.72);
-    ctx.strokeRect(Math.round(cbX) + 0.5, Math.round(py0) + 0.5, cbW, Math.round(ph));
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("tick", 0.80); ctx.textAlign = "left"; ctx.textBaseline = "middle";
-    ctx.fillText(`+${satMax.toFixed(3)}`, cbX + cbW + 4, py0 + 5);
-    ctx.fillText("0.000", cbX + cbW + 4, py0 + ph / 2);
-    ctx.fillText(formatPubMinus(`-${satMax.toFixed(3)}`), cbX + cbW + 4, py0 + ph - 4);
+    // X tick labels + title
+    ctx.save();
+    ctx.fillStyle = stP.inkColor;
+    ctx.font = `600 11px ${fontFam}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const xTickY = py0 + ph + 5 + outTickExtra;
+    xTicksA.forEach((v, i) => {
+      if (xTickPx[i] >= px0 - 2 && xTickPx[i] <= px0 + pw + 2) {
+        ctx.fillText(Number(v.toFixed(1)).toString(), xTickPx[i], xTickY);
+      }
+    });
+    ctx.font = `700 12px ${fontFam}`;
+    ctx.fillText(xLbl, px0 + pw * 0.5, xTickY + 15);
 
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("title", 0.88); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(`2D Slice ${planeTitle}`, px0, by + 18);
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("axis", 0.88); ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText(xLbl, px0 + pw / 2, py0 + ph + 10 + outTickExtra);
-    ctx.font = castepPlotFont("tick", 0.86); ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    ctx.fillText("1.0", px0 - 6 - outTickExtra, py0 + 5);
-    ctx.fillText("0.5", px0 - 6 - outTickExtra, py0 + ph / 2);
-    ctx.fillText("0.0", px0 - 6 - outTickExtra, py0 + ph - 4);
+    // Y tick labels + rotated title
+    ctx.font = `600 11px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    yTicksA.forEach((v, i) => {
+      if (yTickPx[i] >= py0 - 2 && yTickPx[i] <= py0 + ph + 2) {
+        ctx.fillText(v.toFixed(1), px0 - 6 - outTickExtra, yTickPx[i]);
+      }
+    });
+    ctx.save();
+    ctx.translate(bx + 13, py0 + ph * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.font = `700 12px ${fontFam}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(yLbl, 0, 0);
+    ctx.restore();
+
+    // Calibrated Publication Colorbar on Right
+    const cbX = px0 + pw + 10, cbW = 12;
+    const cbSteps = Math.max(80, Math.round(ph));
+    for (let y = 0; y < cbSteps; y++) {
+      const t = 1.0 - 2.0 * (y / Math.max(1, cbSteps - 1));
+      const [r, g, b] = palSpec.sampleRGB(t);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(cbX, py0 + (y / cbSteps) * ph, cbW, ph / cbSteps + 0.8);
+    }
+    ctx.strokeStyle = stP.inkColor;
+    ctx.lineWidth = Math.max(1.0, stP.borderWidth * 0.72);
+    ctx.strokeRect(Math.round(cbX) + 0.5, Math.round(py0) + 0.5, cbW, Math.round(ph));
+
+    // 5 crisp colorbar ticks
+    ctx.font = `600 10.5px ${fontFam}`;
+    ctx.fillStyle = stP.inkColor;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const cbVals = [1.0, 0.5, 0.0, -0.5, -1.0];
+    cbVals.forEach(frac => {
+      const cy = py0 + (0.5 - 0.5 * frac) * ph;
+      ctx.beginPath();
+      ctx.moveTo(cbX + cbW, Math.round(cy) + 0.5);
+      ctx.lineTo(cbX + cbW + 3.5, Math.round(cy) + 0.5);
+      ctx.stroke();
+      const val = frac * satMax;
+      const lbl = Math.abs(frac) < 1e-6 ? "0" : (val > 0 ? `+${val.toFixed(3)}` : `\u2212${Math.abs(val).toFixed(3)}`);
+      ctx.fillText(lbl, cbX + cbW + 5, cy);
+    });
+    // Vertical colorbar unit title
+    ctx.save();
+    ctx.translate(bx + bw - 9, py0 + ph * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.font = `700 11px ${fontFam}`;
+    ctx.fillStyle = "#334155";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`Δρ (${unit})`, 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+
+    cs._panelGeometry.slice2d = {
+      x: px0, y: py0, w: pw, h: ph,
+      xSpanA, yMinA, yMaxA, sampleSliceUV, repU, repV
+    };
   }
 
-  // Helper 3: Panel (c) 1D Planar-Averaged Δρ(z) & Cumulative Charge Transfer ΔQ(z)
-  function draw1DPlanarPanel(bx, by, bw, bh) {
-    const stP = getCastepPlotStyle();
+  // =========================================================================
+  // PANEL (c-VERTICAL): Nature z-Aligned 1D Planar Δρ(z) & ΔQ(z)
+  //   Y-axis = z (Å) matching Panels (a) & (b) pixel-for-pixel!
+  //   Bottom X-axis = Δρ(z)   |   Top X-axis = ΔQ(z) [e]
+  // =========================================================================
+  function draw1DPlanarVerticalPanel(bx, by, bw, bh, panelTag) {
     const outTickExtra = stP.tickDir === "out" ? (stP.tickLength || 5) + 1 : 0;
-    const extraTickCh1 = Math.max(0, (stP.tickSize - 12) * 2.5);
-    const padL = Math.round(64 + extraTickCh1 + outTickExtra), padR = Math.round(54 + extraTickCh1 * 0.8 + outTickExtra), padT = 28, padB = Math.round(40 + outTickExtra);
-    const pw = Math.max(60, bw - padL - padR);
-    const ph = Math.max(60, bh - padT - padB);
-    const px0 = bx + padL, py0 = by + padT;
+    const padL = Math.round(38 + outTickExtra);
+    const padR = 36;
+    const px0 = bx + padL;
+    const py0 = by + sharedPadT;
+    const pw = Math.max(70, bw - padL - padR);
+    const ph = Math.max(80, bh - sharedPadT - sharedPadB);
 
     const unit1D = document.getElementById("castep-chdiff-1d-unit")?.value || "ea3";
     const prof = (unit1D === "ea" && chGrid.profile_z_linear?.length) ? chGrid.profile_z_linear : (chGrid.profile_z || []);
-    const unit1DLbl = unit1D === "ea" ? "e/Å" : (chGrid.unit || "e/Å³");
+    const unit1DLbl = unit1D === "ea" ? "e/Å" : unit;
     const dq = chGrid.delta_q_z || [];
-    const cLen = chGrid.c_length_a || CASTEP_STUDIO_STATE.structure?.lattice?.c || 20.0;
-    const zoom = Math.max(1.0, CASTEP_STUDIO_STATE.chdiffState.zoom1D || 1.0);
-    const pan = CASTEP_STUDIO_STATE.chdiffState.pan1D || 0.0;
-    const spanZ = cLen / zoom;
-    let zMin = Math.max(0, Math.min(cLen - spanZ, (cLen - spanZ) / 2 + pan * cLen));
-    let zMax = zMin + spanZ;
+    const { cLen, zMin, zMax } = zRange;
+
+    // Peak scales within full cell (so amplitude is physically consistent when zoomed)
+    let maxAbsP = 1e-6;
+    prof.forEach(v => { if (Math.abs(v) > maxAbsP) maxAbsP = Math.abs(v); });
+    maxAbsP *= 1.18;
+    let maxAbsQ = 1e-6;
+    dq.forEach(v => { if (Math.abs(v) > maxAbsQ) maxAbsQ = Math.abs(v); });
+    maxAbsQ *= 1.20;
+
+    // Clean scientific scaling factor for Δρ(z) axis if < 0.01
+    let pScaleExp = 0;
+    if (maxAbsP < 0.01 && maxAbsP > 1e-10) {
+      pScaleExp = Math.floor(Math.log10(maxAbsP));
+    }
+    const pScaleMul = Math.pow(10, -pScaleExp);
+    const pScaleSup = pScaleExp !== 0
+      ? `10${String(pScaleExp).split("").map(c => _CHDIFF_SUP_MAP[c] ?? c).join("")} `
+      : "";
+
+    const toY = (z) => py0 + (1.0 - (z - zMin) / Math.max(1e-6, zMax - zMin)) * ph;
+    const toXP = (v) => px0 + pw * (0.5 + v / (2 * maxAbsP));
+    const toXQ = (q) => px0 + pw * (0.5 + q / (2 * maxAbsQ));
+    const xZero = toXP(0);
+
+    // Compute nice symmetric X ticks for bottom Δρ and top ΔQ
+    const niceHalfStep = (maxV) => {
+      const raw = maxV * 0.65;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const n = raw / mag;
+      const nice = n <= 1.2 ? 1 : (n <= 2.4 ? 2 : (n <= 3.5 ? 2.5 : (n <= 6.5 ? 5 : 10)));
+      const step = nice * mag;
+      return step <= maxV * 0.92 ? step : step * 0.5;
+    };
+    const pStep = niceHalfStep(maxAbsP);
+    const qStep = niceHalfStep(maxAbsQ);
+    const xPTicks = [-pStep, 0, pStep];
+    const xQTicks = [-qStep, 0, qStep];
+    const yTickPx = zTicks.map(zv => toY(zv));
+
+    drawPanelHeader(px0, by + 15, panelTag, "Planar Δρ(z) & ΔQ(z)");
+
+    // Top X-axis ΔQ(z) ticks & violet axis label
+    ctx.save();
+    ctx.fillStyle = "#6d28d9";
+    ctx.font = `600 10.5px ${fontFam}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    xQTicks.forEach(qv => {
+      const tx = toXQ(qv);
+      const lbl = Math.abs(qv) < 1e-9 ? "0" : (qv > 0 ? `+${Number(qv.toFixed(3))}` : `\u2212${Number(Math.abs(qv).toFixed(3))}`);
+      ctx.fillText(lbl, tx, py0 - 4 - outTickExtra);
+    });
+    ctx.font = `700 10.5px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.fillText("┄┄ ΔQ(z) (e)", px0 + pw + 28, by + 15);
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
+
+    // Subtle grid + vertical zero baseline
+    drawPubGridLines(ctx, px0, py0, pw, ph, stP, [xZero], yTickPx);
+    ctx.beginPath();
+    ctx.moveTo(Math.round(xZero) + 0.5, py0);
+    ctx.lineTo(Math.round(xZero) + 0.5, py0 + ph);
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.65)";
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Horizontal atomic layer reference lines across z
+    const visibleLayers = metrics.layers.filter(ly => ly.z >= zMin && ly.z <= zMax);
+    visibleLayers.forEach(ly => {
+      const ay = toY(ly.z);
+      ctx.beginPath();
+      ctx.moveTo(px0, Math.round(ay) + 0.5);
+      ctx.lineTo(px0 + pw, Math.round(ay) + 0.5);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.34)";
+      ctx.setLineDash([2.5, 3]);
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // Shaded +Δρ (right of zero) & −Δρ (left of zero) fills + crisp monotone-spline Δρ(z) curve
+    const profSmooth = resampleChdiffMonotoneCurve(prof, cLen, 4);
+    const dqSmooth = resampleChdiffMonotoneCurve(dq, cLen, 4);
+    if (profSmooth.length > 1) {
+      // Positive fill (+Δρ > 0)
+      ctx.beginPath();
+      ctx.moveTo(xZero, toY(0));
+      for (let i = 0; i < profSmooth.length; i++) {
+        ctx.lineTo(toXP(Math.max(0, profSmooth[i].y)), toY(profSmooth[i].z));
+      }
+      ctx.lineTo(xZero, toY(cLen));
+      ctx.closePath();
+      ctx.fillStyle = palSpec.posFill;
+      ctx.fill();
+
+      // Negative fill (−Δρ < 0)
+      ctx.beginPath();
+      ctx.moveTo(xZero, toY(0));
+      for (let i = 0; i < profSmooth.length; i++) {
+        ctx.lineTo(toXP(Math.min(0, profSmooth[i].y)), toY(profSmooth[i].z));
+      }
+      ctx.lineTo(xZero, toY(cLen));
+      ctx.closePath();
+      ctx.fillStyle = palSpec.negFill;
+      ctx.fill();
+
+      // Solid curve Δρ(z)
+      ctx.beginPath();
+      for (let i = 0; i < profSmooth.length; i++) {
+        const sx = toXP(profSmooth[i].y), sy = toY(profSmooth[i].z);
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.strokeStyle = stP.inkColor;
+      ctx.lineWidth = Math.max(1.45, stP.lineWidth);
+      ctx.stroke();
+    }
+
+    // Integrated Charge Transfer ΔQ(z) dashed violet curve + peak marker
+    if (dqSmooth.length > 1) {
+      ctx.beginPath();
+      for (let i = 0; i < dqSmooth.length; i++) {
+        const sx = toXQ(dqSmooth[i].y), sy = toY(dqSmooth[i].z);
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.setLineDash([5, 3]);
+      ctx.strokeStyle = "#6d28d9";
+      ctx.lineWidth = Math.max(1.5, stP.lineWidth * 0.95);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Highlight |ΔQ|_max peak point if inside visible z window
+      if (metrics.dqPeakZ >= zMin && metrics.dqPeakZ <= zMax && metrics.maxAbsDq > 1e-6) {
+        const pkX = toXQ(metrics.dqPeakSigned);
+        const pkY = toY(metrics.dqPeakZ);
+        ctx.beginPath();
+        ctx.arc(pkX, pkY, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(109, 40, 217, 0.22)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(pkX, pkY, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#6d28d9";
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+
+        // Compact non-clipping callout pill
+        const badge = `|ΔQ|max=${metrics.maxAbsDq.toFixed(3)}e`;
+        ctx.font = "700 9.5px Inter, system-ui, sans-serif";
+        const bwB = ctx.measureText(badge).width + 8;
+        const placeLeft = pkX > px0 + pw * 0.52;
+        const bxB = Math.max(px0 + 4, Math.min(px0 + pw - bwB - 4, placeLeft ? (pkX - bwB - 7) : (pkX + 7)));
+        const byB = Math.max(py0 + 4, Math.min(py0 + ph - 18, pkY - 8));
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.strokeStyle = "rgba(109, 40, 217, 0.45)";
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bxB, byB, bwB, 15, 4);
+        else ctx.rect(bxB, byB, bwB, 15);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#5b21b6";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badge, bxB + 4, byB + 7.8);
+      }
+    }
+
+    ctx.restore(); // unclip plot box
+
+    // Publication 4-sided box with bottom Δρ ticks, top ΔQ ticks, and left/right z ticks
+    drawPubAxisBox(ctx, px0, py0, pw, ph, stP, {
+      compact: true,
+      xTicks: xPTicks.map(v => toXP(v)),
+      topXTicks: xQTicks.map(v => toXQ(v)),
+      yTicks: yTickPx,
+      rightYTicks: yTickPx
+    });
+
+    // Left Y ticks (z in Å, synced with Panel b)
+    ctx.save();
+    ctx.fillStyle = stP.inkColor;
+    ctx.font = `600 10.5px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    zTicks.forEach((zv, i) => {
+      if (yTickPx[i] >= py0 - 2 && yTickPx[i] <= py0 + ph + 2) {
+        ctx.fillText(zv.toFixed(1), px0 - 5 - outTickExtra, yTickPx[i]);
+      }
+    });
+
+    // Right margin atomic-layer element badges (anti-collided vertically!)
+    const placedBadges = [];
+    visibleLayers.forEach(ly => {
+      let byL = toY(ly.z);
+      placedBadges.forEach(prevY => {
+        if (Math.abs(byL - prevY) < 14) {
+          byL = byL >= prevY ? prevY + 14 : prevY - 14;
+        }
+      });
+      byL = Math.max(py0 + 7, Math.min(py0 + ph - 7, byL));
+      placedBadges.push(byL);
+      const rx = px0 + pw + 4;
+      // Dot in VESTA element color + element symbol
+      ctx.beginPath();
+      ctx.arc(rx + 3.5, byL, 3.0, 0, Math.PI * 2);
+      ctx.fillStyle = ly.color;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(15,23,42,0.55)";
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+      ctx.font = "700 9.5px Inter, system-ui, sans-serif";
+      ctx.fillStyle = "#334155";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ly.label, rx + 9, byL + 0.5);
+    });
+
+    // Bottom X ticks & label (Δρ(z))
+    ctx.fillStyle = stP.inkColor;
+    ctx.font = `600 11px ${fontFam}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    const xTickY = py0 + ph + 5 + outTickExtra;
+    xPTicks.forEach(pv => {
+      const tx = toXP(pv);
+      const scaled = pv * pScaleMul;
+      const lbl = Math.abs(pv) < 1e-12 ? "0" : (scaled > 0 ? `+${Number(scaled.toFixed(2))}` : `\u2212${Number(Math.abs(scaled).toFixed(2))}`);
+      ctx.fillText(lbl, tx, xTickY);
+    });
+    ctx.font = `700 12px ${fontFam}`;
+    ctx.fillText(`━━ Δρ(z) (${pScaleSup}${unit1DLbl})`, px0 + pw * 0.5, xTickY + 15);
+    ctx.restore();
+
+    cs._panelGeometry.planar1d = {
+      orientation: "vertical",
+      x: px0, y: py0, w: pw, h: ph, zMin, zMax, cLen
+    };
+  }
+
+  // =========================================================================
+  // PANEL (c-HORIZONTAL): Classic / Standalone Wide Horizontal 1D Δρ(z) & ΔQ(z)
+  // =========================================================================
+  function draw1DPlanarHorizontalPanel(bx, by, bw, bh, panelTag) {
+    const outTickExtra = stP.tickDir === "out" ? (stP.tickLength || 5) + 1 : 0;
+    const padL = Math.round(62 + outTickExtra);
+    const padR = Math.round(58 + outTickExtra);
+    const px0 = bx + padL;
+    const py0 = by + sharedPadT;
+    const pw = Math.max(80, bw - padL - padR);
+    const ph = Math.max(80, bh - sharedPadT - sharedPadB);
+
+    const unit1D = document.getElementById("castep-chdiff-1d-unit")?.value || "ea3";
+    const prof = (unit1D === "ea" && chGrid.profile_z_linear?.length) ? chGrid.profile_z_linear : (chGrid.profile_z || []);
+    const unit1DLbl = unit1D === "ea" ? "e/Å" : unit;
+    const dq = chGrid.delta_q_z || [];
+    const { cLen, zMin, zMax } = zRange;
 
     let maxAbsP = 1e-6;
     prof.forEach(v => { if (Math.abs(v) > maxAbsP) maxAbsP = Math.abs(v); });
-    maxAbsP *= 1.15;
-
+    maxAbsP *= 1.18;
     let maxAbsQ = 1e-6;
     dq.forEach(v => { if (Math.abs(v) > maxAbsQ) maxAbsQ = Math.abs(v); });
-    maxAbsQ *= 1.18;
+    maxAbsQ *= 1.20;
 
-    const toX = (z) => px0 + ((z - zMin) / ((zMax - zMin) || 1)) * pw;
+    let pScaleExp = 0;
+    if (maxAbsP < 0.01 && maxAbsP > 1e-10) pScaleExp = Math.floor(Math.log10(maxAbsP));
+    const pScaleMul = Math.pow(10, -pScaleExp);
+    const pScaleSup = pScaleExp !== 0
+      ? `10${String(pScaleExp).split("").map(c => _CHDIFF_SUP_MAP[c] ?? c).join("")} `
+      : "";
+
+    const toX = (z) => px0 + ((z - zMin) / Math.max(1e-6, zMax - zMin)) * pw;
     const toYP = (v) => py0 + ph * (0.5 - v / (2 * maxAbsP));
     const toYQ = (q) => py0 + ph * (0.5 - q / (2 * maxAbsQ));
     const yZero = toYP(0);
 
-    const xTickVals = [0, 1, 2, 3, 4].map(g => zMin + (zMax - zMin) * (g / 4));
-    const xTickPx = xTickVals.map(zv => toX(zv));
-    const yTickPx = [py0, yZero, py0 + ph];
+    const niceStep = (maxV) => {
+      const raw = maxV * 0.48;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const n = raw / mag;
+      const nice = n <= 1.2 ? 1 : (n <= 2.4 ? 2 : (n <= 3.5 ? 2.5 : (n <= 6.5 ? 5 : 10)));
+      return nice * mag;
+    };
+    const pStep = niceStep(maxAbsP);
+    const qStep = niceStep(maxAbsQ);
+    const yPTicks = [];
+    for (let k = -2; k <= 2; k++) { const v = k * pStep; if (Math.abs(v) <= maxAbsP * 0.98) yPTicks.push(v); }
+    const yQTicks = [];
+    for (let k = -2; k <= 2; k++) { const v = k * qStep; if (Math.abs(v) <= maxAbsQ * 0.98) yQTicks.push(v); }
+    const xTicksZ = computeChdiffNiceTicks(zMin, zMax, layout === "profile1d" ? 8 : 5);
+    const xTickPx = xTicksZ.map(zv => toX(zv));
+
+    drawPanelHeader(px0, by + 22, panelTag, `━━ Δρ(z) (${pScaleSup}${unit1DLbl})`);
+    ctx.save();
+    ctx.fillStyle = "#6d28d9";
+    ctx.font = `700 12px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("┄┄ ΔQ(z) (e)", px0 + pw, by + 22);
+    ctx.restore();
 
     ctx.save();
     ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
     drawPubGridLines(ctx, px0, py0, pw, ph, stP, xTickPx, [yZero]);
 
     // Zero baseline
-    ctx.beginPath(); ctx.moveTo(px0, Math.round(yZero) + 0.5); ctx.lineTo(px0 + pw, Math.round(yZero) + 0.5);
-    ctx.setLineDash([4, 3]); ctx.strokeStyle = stP.inkColor; ctx.lineWidth = Math.max(0.9, stP.borderWidth * 0.6); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(px0, Math.round(yZero) + 0.5);
+    ctx.lineTo(px0 + pw, Math.round(yZero) + 0.5);
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.65)";
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.setLineDash([]);
 
-    // Atomic layer markers along z
-    const st = CASTEP_STUDIO_STATE.structure;
-    (st?.atoms || []).forEach(at => {
-      const zA = (((at.z % 1) + 1) % 1) * cLen;
-      if (zA >= zMin && zA <= zMax) {
-        const ax = toX(zA);
-        ctx.beginPath(); ctx.moveTo(ax, py0); ctx.lineTo(ax, py0 + ph);
-        ctx.strokeStyle = "rgba(148,163,184,0.32)"; ctx.lineWidth = 1.0; ctx.stroke();
+    // Vertical atomic layer lines + top element pills (anti-collided)
+    const visibleLayers = metrics.layers.filter(ly => ly.z >= zMin && ly.z <= zMax);
+    let lastPillX = -1e9;
+    visibleLayers.forEach(ly => {
+      const ax = toX(ly.z);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(ax) + 0.5, py0);
+      ctx.lineTo(Math.round(ax) + 0.5, py0 + ph);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.34)";
+      ctx.setLineDash([2.5, 3]);
+      ctx.lineWidth = 0.95;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (ax - lastPillX >= 22) {
+        lastPillX = ax;
+        ctx.font = "700 9.5px Inter, system-ui, sans-serif";
+        const tw = ctx.measureText(ly.label).width + 8;
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.strokeStyle = ly.color;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(ax - tw / 2, py0 + 5, tw, 15, 4);
+        else ctx.rect(ax - tw / 2, py0 + 5, tw, 15);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#1e293b";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(ly.label, ax, py0 + 12.8);
       }
     });
 
-    // Shaded +/- Δρ(z) area & curve
-    if (prof.length > 1) {
-      const posFill = palette === "red-blue" ? "rgba(239,68,68,0.28)" : (palette === "green-magenta" ? "rgba(34,197,94,0.28)" : "rgba(234,179,8,0.34)");
-      const negFill = palette === "red-blue" ? "rgba(59,130,246,0.28)" : (palette === "green-magenta" ? "rgba(217,70,239,0.28)" : "rgba(6,182,212,0.30)");
+    // Shaded +/- Δρ(z) area & crisp monotone-spline curve
+    const profSmoothH = resampleChdiffMonotoneCurve(prof, cLen, 4);
+    const dqSmoothH = resampleChdiffMonotoneCurve(dq, cLen, 4);
+    if (profSmoothH.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(toX(0), yZero);
+      for (let i = 0; i < profSmoothH.length; i++) {
+        ctx.lineTo(toX(profSmoothH[i].z), toYP(Math.max(0, profSmoothH[i].y)));
+      }
+      ctx.lineTo(toX(cLen), yZero);
+      ctx.closePath(); ctx.fillStyle = palSpec.posFill; ctx.fill();
 
       ctx.beginPath();
       ctx.moveTo(toX(0), yZero);
-      for (let i = 0; i < prof.length; i++) {
-        const z = (i / (prof.length - 1)) * cLen;
-        ctx.lineTo(toX(z), toYP(Math.max(0, prof[i])));
+      for (let i = 0; i < profSmoothH.length; i++) {
+        ctx.lineTo(toX(profSmoothH[i].z), toYP(Math.min(0, profSmoothH[i].y)));
       }
       ctx.lineTo(toX(cLen), yZero);
-      ctx.closePath(); ctx.fillStyle = posFill; ctx.fill();
+      ctx.closePath(); ctx.fillStyle = palSpec.negFill; ctx.fill();
 
       ctx.beginPath();
-      ctx.moveTo(toX(0), yZero);
-      for (let i = 0; i < prof.length; i++) {
-        const z = (i / (prof.length - 1)) * cLen;
-        ctx.lineTo(toX(z), toYP(Math.min(0, prof[i])));
-      }
-      ctx.lineTo(toX(cLen), yZero);
-      ctx.closePath(); ctx.fillStyle = negFill; ctx.fill();
-
-      ctx.beginPath();
-      for (let i = 0; i < prof.length; i++) {
-        const z = (i / (prof.length - 1)) * cLen;
-        const sx = toX(z), sy = toYP(prof[i]);
+      for (let i = 0; i < profSmoothH.length; i++) {
+        const sx = toX(profSmoothH[i].z), sy = toYP(profSmoothH[i].y);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       }
-      ctx.strokeStyle = stP.inkColor; ctx.lineWidth = stP.lineWidth; ctx.stroke();
+      ctx.strokeStyle = stP.inkColor;
+      ctx.lineWidth = Math.max(1.5, stP.lineWidth);
+      ctx.stroke();
     }
 
-    // Integrated Charge Transfer ΔQ(z) (Right Y-axis, dashed purple)
-    if (dq.length > 1) {
+    // Integrated Charge Transfer ΔQ(z) (Right Y-axis, dashed violet)
+    if (dqSmoothH.length > 1) {
       ctx.beginPath();
-      for (let i = 0; i < dq.length; i++) {
-        const z = (i / (dq.length - 1)) * cLen;
-        const sx = toX(z), sy = toYQ(dq[i]);
+      for (let i = 0; i < dqSmoothH.length; i++) {
+        const sx = toX(dqSmoothH[i].z), sy = toYQ(dqSmoothH[i].y);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       }
       ctx.setLineDash([5, 3]);
-      ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = stP.lineWidth; ctx.stroke();
+      ctx.strokeStyle = "#6d28d9";
+      ctx.lineWidth = Math.max(1.5, stP.lineWidth * 0.95);
+      ctx.stroke();
       ctx.setLineDash([]);
+
+      if (metrics.dqPeakZ >= zMin && metrics.dqPeakZ <= zMax && metrics.maxAbsDq > 1e-6) {
+        const pkX = toX(metrics.dqPeakZ);
+        const pkY = toYQ(metrics.dqPeakSigned);
+        ctx.beginPath(); ctx.arc(pkX, pkY, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(109, 40, 217, 0.22)"; ctx.fill();
+        ctx.beginPath(); ctx.arc(pkX, pkY, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#6d28d9"; ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.1; ctx.stroke();
+      }
     }
+
+    // In standalone wide 1D view, add crisp quantitative summary box in bottom-right corner
+    if (layout === "profile1d" && pw >= 340) {
+      const boxW = 204, boxH = 58;
+      const boxX = px0 + pw - boxW - 10, boxY = py0 + ph - boxH - 10;
+      ctx.fillStyle = "rgba(255,255,255,0.96)";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, 7);
+      else ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#5b21b6";
+      ctx.fillText(`Peak |ΔQ(z)| = ${metrics.maxAbsDq.toFixed(4)} e @ ${metrics.dqPeakZ.toFixed(1)} Å`, boxX + 9, boxY + 15);
+      ctx.fillStyle = "#0f172a";
+      drawSciText(ctx, `Transferred Q_{tr} = ${metrics.qTransfer.toFixed(4)} e`, boxX + 9, boxY + 32);
+      ctx.fillStyle = "#334155";
+      const dSign = metrics.dipoleDebye >= 0 ? "+" : "\u2212";
+      drawSciText(ctx, `Induced Δμ_{z} = ${dSign}${Math.abs(metrics.dipoleDebye).toFixed(3)} D`, boxX + 9, boxY + 47);
+    }
+
     ctx.restore();
 
     drawPubAxisBox(ctx, px0, py0, pw, ph, stP, {
       compact: true,
       xTicks: xTickPx,
-      yTicks: yTickPx,
-      rightYTicks: yTickPx,
+      yTicks: yPTicks.map(v => toYP(v)),
+      rightYTicks: yQTicks.map(v => toYQ(v)),
       mirrorTop: true
     });
 
-    // Titles & Clear Two-Curve Legend
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("title", 0.85); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-    ctx.fillText(`━━ Δρ(z) [${unit1DLbl}]`, px0, by + 18);
-    ctx.fillStyle = "#7c3aed"; ctx.font = castepPlotFont("legend", 0.88, "bold"); ctx.textAlign = "right";
-    ctx.fillText("┄┄ ΔQ(z) [e]", px0 + pw, by + 18);
-
     // Left Y ticks (Δρ)
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("tick", 0.80); ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    ctx.fillText(`+${maxAbsP.toExponential(1)}`, px0 - 5 - outTickExtra, py0 + 5);
-    ctx.fillText("0", px0 - 5 - outTickExtra, yZero);
-    ctx.fillText(formatPubMinus(`-${maxAbsP.toExponential(1)}`), px0 - 5 - outTickExtra, py0 + ph - 4);
+    ctx.save();
+    ctx.fillStyle = stP.inkColor;
+    ctx.font = `600 11px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    yPTicks.forEach(pv => {
+      const scaled = pv * pScaleMul;
+      const lbl = Math.abs(pv) < 1e-12 ? "0" : (scaled > 0 ? `+${Number(scaled.toFixed(2))}` : `\u2212${Number(Math.abs(scaled).toFixed(2))}`);
+      ctx.fillText(lbl, px0 - 6 - outTickExtra, toYP(pv));
+    });
 
     // Right Y ticks (ΔQ in e)
-    ctx.fillStyle = "#7c3aed"; ctx.textAlign = "left";
-    ctx.fillText(`+${maxAbsQ.toFixed(3)}`, px0 + pw + 5 + outTickExtra, py0 + 5);
-    ctx.fillText("0", px0 + pw + 5 + outTickExtra, yZero);
-    ctx.fillText(formatPubMinus(`-${maxAbsQ.toFixed(3)}`), px0 + pw + 5 + outTickExtra, py0 + ph - 4);
+    ctx.fillStyle = "#6d28d9";
+    ctx.textAlign = "left";
+    yQTicks.forEach(qv => {
+      const lbl = Math.abs(qv) < 1e-9 ? "0" : (qv > 0 ? `+${Number(qv.toFixed(3))}` : `\u2212${Number(Math.abs(qv).toFixed(3))}`);
+      ctx.fillText(lbl, px0 + pw + 6 + outTickExtra, toYQ(qv));
+    });
 
     // X ticks (z in Å)
-    ctx.fillStyle = stP.inkColor; ctx.font = castepPlotFont("tick", 0.86); ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillStyle = stP.inkColor;
+    ctx.font = `600 11px ${fontFam}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
     const txY = py0 + ph + 5 + outTickExtra;
-    xTickVals.forEach(zv => {
-      ctx.fillText(zv.toFixed(1), toX(zv), txY);
+    xTicksZ.forEach((zv, i) => {
+      ctx.fillText(zv.toFixed(1), xTickPx[i], txY);
     });
-    ctx.font = castepPlotFont("axis", 0.88); ctx.fillStyle = stP.inkColor;
-    ctx.fillText("z coordinate (Å)", px0 + pw / 2, txY + Math.round(stP.tickSize * 0.86) + 4);
+    ctx.font = `700 12px ${fontFam}`;
+    ctx.fillText("z coordinate (Å)", px0 + pw * 0.5, txY + 15);
+    ctx.restore();
+
+    cs._panelGeometry.planar1d = {
+      orientation: "horizontal",
+      x: px0, y: py0, w: pw, h: ph, zMin, zMax, cLen
+    };
   }
 
+  // =========================================================================
+  // Layout Dispatch + Sub-Panel Context Menu Rects (Auto-Stacks Vertically on Mobile!)
+  // =========================================================================
   canvas._subPanelRects = [];
-  if (layout === "tri") {
-    const w1 = Math.floor(width * 0.34);
+  if (isStackedMobile && (layout === "tri" || layout === "tri_horiz")) {
+    const phM = mobilePanelH;
+    draw3DIsosurfacePanel(0, 0, width, phM, "(a)");
+    draw2DSlicePanel(0, phM, width, phM, "(b)");
+    draw1DPlanarHorizontalPanel(0, phM * 2, width, phM, "(c)");
+    canvas._subPanelRects = [
+      { key: "iso3d", label: "3D Structure + Δρ Isosurface", x: 0, y: 0, w: width, h: phM, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
+      { key: "slice2d", label: "2D Contour Slice", x: 0, y: phM, w: width, h: phM, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" },
+      { key: "planar1d", label: "1D Planar Δρ(z) & ΔQ(z)", x: 0, y: phM * 2, w: width, h: phM, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_1DPlanar.png" }
+    ];
+  } else if (isStackedMobile && layout === "iso2d") {
+    const phM = mobilePanelH;
+    draw3DIsosurfacePanel(0, 0, width, phM, "(a)");
+    draw2DSlicePanel(0, phM, width, phM, "(b)");
+    canvas._subPanelRects = [
+      { key: "iso3d", label: "3D Structure + Δρ Isosurface", x: 0, y: 0, w: width, h: phM, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
+      { key: "slice2d", label: "2D Contour Slice", x: 0, y: phM, w: width, h: phM, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" }
+    ];
+  } else if (layout === "tri") {
+    const w1 = Math.floor(width * 0.35);
     const w2 = Math.floor(width * 0.33);
     const w3 = width - w1 - w2;
-    draw3DIsosurfacePanel(0, 0, w1, height);
-    draw2DSlicePanel(w1, 0, w2, height);
-    draw1DPlanarPanel(w1 + w2, 0, w3, height);
+    draw3DIsosurfacePanel(0, 0, w1, height, "(a)");
+    draw2DSlicePanel(w1, 0, w2, height, "(b)");
+    draw1DPlanarVerticalPanel(w1 + w2, 0, w3, height, "(c)");
     canvas._subPanelRects = [
-      { key: "iso3d", label: "3D Structure + Δρ", x: 0, y: 0, w: w1, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
-      { key: "slice2d", label: "2D Slice", x: w1, y: 0, w: w2, h: height, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" },
+      { key: "iso3d", label: "3D Structure + Δρ Isosurface", x: 0, y: 0, w: w1, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
+      { key: "slice2d", label: "2D Contour Slice", x: w1, y: 0, w: w2, h: height, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" },
+      { key: "planar1d", label: "1D Planar Δρ(z) & ΔQ(z)", x: w1 + w2, y: 0, w: w3, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_1DPlanar.png" }
+    ];
+  } else if (layout === "tri_horiz") {
+    const w1 = Math.floor(width * 0.34);
+    const w2 = Math.floor(width * 0.32);
+    const w3 = width - w1 - w2;
+    draw3DIsosurfacePanel(0, 0, w1, height, "(a)");
+    draw2DSlicePanel(w1, 0, w2, height, "(b)");
+    draw1DPlanarHorizontalPanel(w1 + w2, 0, w3, height, "(c)");
+    canvas._subPanelRects = [
+      { key: "iso3d", label: "3D Structure + Δρ Isosurface", x: 0, y: 0, w: w1, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
+      { key: "slice2d", label: "2D Contour Slice", x: w1, y: 0, w: w2, h: height, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" },
       { key: "planar1d", label: "1D Planar Δρ(z) & ΔQ(z)", x: w1 + w2, y: 0, w: w3, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_1DPlanar.png" }
     ];
   } else if (layout === "iso2d") {
-    const w1 = Math.floor(width * 0.50);
-    draw3DIsosurfacePanel(0, 0, w1, height);
-    draw2DSlicePanel(w1, 0, width - w1, height);
+    const w1 = Math.floor(width * 0.52);
+    draw3DIsosurfacePanel(0, 0, w1, height, "(a)");
+    draw2DSlicePanel(w1, 0, width - w1, height, "(b)");
     canvas._subPanelRects = [
-      { key: "iso3d", label: "3D Structure + Δρ", x: 0, y: 0, w: w1, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
-      { key: "slice2d", label: "2D Slice", x: w1, y: 0, w: width - w1, h: height, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" }
+      { key: "iso3d", label: "3D Structure + Δρ Isosurface", x: 0, y: 0, w: w1, h: height, plotKey: "chdiff", dataSubPart: "1d", pngName: "CASTEP_Chdiff_3D.png" },
+      { key: "slice2d", label: "2D Contour Slice", x: w1, y: 0, w: width - w1, h: height, plotKey: "chdiff", dataSubPart: "2d", pngName: "CASTEP_Chdiff_2DSlice.png" }
     ];
+  } else if (layout === "iso3d") {
+    draw3DIsosurfacePanel(0, 0, width, height, "");
   } else if (layout === "slice2d") {
-    draw2DSlicePanel(0, 0, width, height);
+    draw2DSlicePanel(0, 0, width, height, "");
   } else {
-    draw1DPlanarPanel(0, 0, width, height);
+    draw1DPlanarHorizontalPanel(0, 0, width, height, "");
   }
 
   // ---- Record EXACTLY the data displayed in each Charge-Diff panel for "Copy This Sub-Plot Data (TSV)" ----
   const buildChdiff3DExact = () => {
     const stc = CASTEP_STUDIO_STATE.structure;
-    const vecs = (stc && stc.vectors && stc.vectors.length === 3) ? stc.vectors : [[6,0,0],[0,6,0],[0,0,20]];
+    const vecsE = (stc && stc.vectors && stc.vectors.length === 3) ? stc.vectors : [[6,0,0],[0,6,0],[0,0,20]];
     const unitLbl = chGrid.unit || "e/Å³";
     const lobes = (chGrid.isosurfaceVoxels || []).filter(vx => Math.abs(vx.val) >= isoVal);
     const atoms = stc?.atoms || [];
@@ -13772,12 +15441,12 @@ function renderCastepChdiffPlots() {
       const row = [];
       const at = atoms[i];
       if (at) {
-        const [cx, cy, cz] = castepFracToCart(at.x, at.y, at.z, vecs);
+        const [cx, cy, cz] = castepFracToCart(at.x, at.y, at.z, vecsE);
         row.push(at.label || `${at.element}${i + 1}`, castepCleanElement(at.element), formatPlottedNum(cx), formatPlottedNum(cy), formatPlottedNum(cz), "");
       } else row.push("", "", "", "", "", "");
       const vx = lobes[i];
       if (vx) {
-        const [lx, ly, lz] = castepFracToCart(vx.u, vx.v, vx.w, vecs);
+        const [lx, ly, lz] = castepFracToCart(vx.u, vx.v, vx.w, vecsE);
         row.push(i + 1, formatPlottedNum(vx.u), formatPlottedNum(vx.v), formatPlottedNum(vx.w), formatPlottedNum(lx), formatPlottedNum(ly), formatPlottedNum(lz), formatPlottedNum(vx.val), vx.val > 0 ? "+Δρ Accumulation" : "−Δρ Depletion");
       } else row.push("", "", "", "", "", "", "", "", "");
       rows.push(row);
@@ -13791,8 +15460,8 @@ function renderCastepChdiffPlots() {
     let nU = nx, nV = nz, uL = "a", vL = "c", hkl = "(010)", posL = "v";
     if (plane === "yz") { nU = ny; nV = nz; uL = "b"; vL = "c"; hkl = "(100)"; posL = "u"; }
     else if (plane === "xy") { nU = nx; nV = ny; uL = "a"; vL = "b"; hkl = "(001)"; posL = "w"; }
-    const sIdx = plane === "xz" ? Math.min(ny - 1, Math.round(slicePos * (ny - 1)))
-      : (plane === "yz" ? Math.min(nx - 1, Math.round(slicePos * (nx - 1))) : Math.min(nz - 1, Math.round(slicePos * (nz - 1))));
+    const sIdx = plane === "xz" ? Math.min(ny - 1, Math.round(sPos * (ny - 1)))
+      : (plane === "yz" ? Math.min(nx - 1, Math.round(sPos * (nx - 1))) : Math.min(nz - 1, Math.round(sPos * (nz - 1))));
     const headers = [`${vL} (frac) \\ ${uL} (frac)`];
     for (let u = 0; u < nU; u++) headers.push(formatPlottedNum(u / Math.max(1, nU - 1)));
     const rows = [];
@@ -13803,28 +15472,28 @@ function renderCastepChdiffPlots() {
       }
       rows.push(row);
     }
-    return { title: `2D Slice ${hkl} ${uL}–${vL} @ ${posL}=${slicePos.toFixed(2)} (Δρ, ${chGrid.unit || "e/Å³"})`, headers, rows };
+    return { title: `2D Slice ${hkl} ${uL}–${vL} @ ${posL}=${sPos.toFixed(2)} (Δρ, ${unit})`, headers, rows };
   };
   const buildChdiff1DExact = () => {
     const unit1D = document.getElementById("castep-chdiff-1d-unit")?.value || "ea3";
     const useLin = unit1D === "ea" && chGrid.profile_z_linear?.length;
     const prof = useLin ? chGrid.profile_z_linear : (chGrid.profile_z || []);
-    const unitL = useLin ? "e/Å" : (chGrid.unit || "e/Å³");
+    const unitL = useLin ? "e/Å" : unit;
     const dq = chGrid.delta_q_z || [];
-    const cLen = chGrid.c_length_a || CASTEP_STUDIO_STATE.structure?.lattice?.c || 20.0;
-    const zoom = Math.max(1.0, CASTEP_STUDIO_STATE.chdiffState.zoom1D || 1.0);
-    const pan = CASTEP_STUDIO_STATE.chdiffState.pan1D || 0.0;
-    const spanZ = cLen / zoom;
-    const zMin = Math.max(0, Math.min(cLen - spanZ, (cLen - spanZ) / 2 + pan * cLen));
-    const zMax = zMin + spanZ;
+    const cLen = zRange.cLen;
     const nP = Math.max(prof.length, dq.length);
     const rows = [];
     for (let i = 0; i < nP; i++) {
       const z = (i / Math.max(1, nP - 1)) * cLen;
-      rows.push([formatPlottedNum(z), prof.length ? formatPlottedNum(prof[Math.round(i * (prof.length - 1) / Math.max(1, nP - 1))]) : "", dq.length ? formatPlottedNum(dq[Math.round(i * (dq.length - 1) / Math.max(1, nP - 1))]) : ""]);
+      rows.push([
+        formatPlottedNum(z),
+        prof.length ? formatPlottedNum(prof[Math.round(i * (prof.length - 1) / Math.max(1, nP - 1))]) : "",
+        dq.length ? formatPlottedNum(dq[Math.round(i * (dq.length - 1) / Math.max(1, nP - 1))]) : ""
+      ]);
     }
     return { title: `1D Planar Δρ(z) & ΔQ(z) (0–${cLen.toFixed(2)} Å)`, headers: ["z (Å)", `Δρ(z) (${unitL})`, "ΔQ(z) (e)"], rows };
   };
+
   canvas._singlePanelExactTable = null;
   canvas._singlePanelExactSeries = null;
   (canvas._subPanelRects || []).forEach(r => {
@@ -13833,7 +15502,8 @@ function renderCastepChdiffPlots() {
     else if (r.key === "planar1d") r.exactTable = buildChdiff1DExact();
   });
   if (layout === "slice2d") canvas._singlePanelExactTable = buildChdiff2DExact();
-  else if (layout !== "tri" && layout !== "iso2d") canvas._singlePanelExactTable = buildChdiff1DExact();
+  else if (layout === "iso3d") canvas._singlePanelExactTable = buildChdiff3DExact();
+  else if (layout === "profile1d") canvas._singlePanelExactTable = buildChdiff1DExact();
   ctx.restore();
 }
 window.renderCastepChdiffPlots = renderCastepChdiffPlots;
@@ -13879,11 +15549,34 @@ function initCastepChdiffCanvasEvents() {
   if (!canvas || canvas._chdiffBound) return;
   canvas._chdiffBound = true;
 
+  // Keep canvas crisp whenever container resizes or Charge Diff pane becomes visible
+  if (typeof ResizeObserver !== "undefined" && canvas.parentElement && !canvas._chdiffRO) {
+    let lastW = 0;
+    canvas._chdiffRO = new ResizeObserver(() => {
+      const w = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+      if (w > 200 && Math.abs(w - lastW) > 6) {
+        lastW = w;
+        if (CASTEP_STUDIO_STATE.activeStagePane === "chdiff") {
+          renderCastepChdiffPlots();
+        }
+      }
+    });
+    canvas._chdiffRO.observe(canvas.parentElement);
+  }
+
   canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
     const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
+    const geom = CASTEP_STUDIO_STATE.chdiffState._panelGeometry;
+    const scaleX = geom ? (geom.width / Math.max(1, rect.width)) : 1;
+    const scaleY = geom ? (geom.height / Math.max(1, rect.height)) : 1;
+    const mx = (e.clientX - rect.left) * scaleX;
+    const my = (e.clientY - rect.top) * scaleY;
     const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
-    const in3D = (layout === "tri" && mx < rect.width * 0.35) || (layout === "iso2d" && mx < rect.width * 0.50);
+    const in3D = layout === "iso3d"
+      || (geom?.iso3d && mx >= geom.iso3d.x - 10 && mx <= geom.iso3d.x + geom.iso3d.w + 10
+          && my >= geom.iso3d.y - 10 && my <= geom.iso3d.y + geom.iso3d.h + 10);
+
     if (in3D) {
       CASTEP_STUDIO_STATE.chdiffState.isDragging3D = true;
     } else {
@@ -13900,12 +15593,15 @@ function initCastepChdiffCanvasEvents() {
     const dy = e.clientY - cs.lastY;
     cs.lastX = e.clientX; cs.lastY = e.clientY;
     if (cs.isDragging3D) {
-      if (!cs.rot3DMatrix) cs.rot3DMatrix = computeVestaOrientationMatrix("iso", CASTEP_STUDIO_STATE.structure?.vectors);
+      if (!cs.rot3DMatrix) cs.rot3DMatrix = getChdiffCameraMatrix(cs.viewPreset || "slab_iso", CASTEP_STUDIO_STATE.structure?.vectors);
       const ry = vestaRotScreenAxisMatrix("y", dx * 0.55);
       const rx = vestaRotScreenAxisMatrix("x", dy * 0.55);
       cs.rot3DMatrix = vestaMatMul3x3(rx, vestaMatMul3x3(ry, cs.rot3DMatrix));
+      document.querySelectorAll(".chdiff-view-chip.active").forEach(b => b.classList.remove("active"));
     } else if (cs.isDragging1D) {
-      cs.pan1D = Math.max(-0.45, Math.min(0.45, (cs.pan1D || 0) - dx * 0.002));
+      const isVert = cs._panelGeometry?.planar1d?.orientation === "vertical";
+      const delta = isVert ? (dy * 0.0018) : (-dx * 0.002);
+      cs.pan1D = Math.max(-0.45, Math.min(0.45, (cs.pan1D || 0) + delta));
     }
     if (!cs._rafPending) {
       cs._rafPending = true;
@@ -13924,30 +15620,63 @@ function initCastepChdiffCanvasEvents() {
   canvas.addEventListener("mousemove", (e) => {
     const chGrid = getActiveJobChdiffGrid();
     const readout = document.getElementById("castep-chdiff-readout");
-    if (!chGrid || !readout || CASTEP_STUDIO_STATE.chdiffState.isDragging3D) return;
+    const cs = CASTEP_STUDIO_STATE.chdiffState;
+    const geom = cs._panelGeometry;
+    if (!chGrid || !readout || !geom || cs.isDragging3D) return;
+
     const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
-    const bx = layout === "tri" ? rect.width * 0.67 : (layout === "profile1d" ? 0 : rect.width);
-    const bw = layout === "tri" ? rect.width * 0.33 : (layout === "profile1d" ? rect.width : 0);
-    if (bw > 0 && mx >= bx + 56 && mx <= bx + bw - 46) {
-      const frac = Math.max(0, Math.min(1, (mx - (bx + 56)) / Math.max(1, bw - 102)));
-      const cLen = chGrid.c_length_a || 20.0;
-      const zoom = Math.max(1.0, CASTEP_STUDIO_STATE.chdiffState.zoom1D || 1.0);
-      const pan = CASTEP_STUDIO_STATE.chdiffState.pan1D || 0.0;
-      const spanZ = cLen / zoom;
-      const zMin = Math.max(0, Math.min(cLen - spanZ, (cLen - spanZ) / 2 + pan * cLen));
-      const zVal = zMin + frac * spanZ;
-      const zFrac = Math.max(0, Math.min(1, zVal / cLen));
+    const mx = (e.clientX - rect.left) * (geom.width / Math.max(1, rect.width));
+    const my = (e.clientY - rect.top) * (geom.height / Math.max(1, rect.height));
+
+    // 1) Hover on 2D Slice Panel (b)
+    const g2 = geom.slice2d;
+    if (g2 && mx >= g2.x && mx <= g2.x + g2.w && my >= g2.y && my <= g2.y + g2.h) {
+      const uNorm = Math.max(0, Math.min(1, (mx - g2.x) / Math.max(1, g2.w)));
+      const vNorm = Math.max(0, Math.min(1, 1.0 - (my - g2.y) / Math.max(1, g2.h)));
+      const val = g2.sampleSliceUV(uNorm, vNorm);
+      const xCoord = uNorm * g2.xSpanA;
+      const yCoord = g2.yMinA + vNorm * (g2.yMaxA - g2.yMinA);
+      const xAxisName = geom.plane === "yz" ? "b" : "a";
+      const yAxisName = geom.plane === "xy" ? "b" : "z";
+      const signCol = val >= 0 ? "#b45309" : "#0284c7";
+      const valStr = val >= 0 ? `+${val.toFixed(5)}` : `\u2212${Math.abs(val).toFixed(5)}`;
+      readout.innerHTML =
+        `<strong>2D Slice (${geom.plane.toUpperCase()}):</strong> ` +
+        `<strong>${xAxisName} = ${xCoord.toFixed(2)} Å</strong>, <strong>${yAxisName} = ${yCoord.toFixed(2)} Å</strong> • ` +
+        `<strong style="color:${signCol};">Δρ(r) = ${valStr} ${geom.unit}</strong> ` +
+        `(${val >= 0 ? "Electron Accumulation" : "Electron Depletion"})`;
+      return;
+    }
+
+    // 2) Hover on 1D Planar Panel (c) — supports BOTH Vertical z-Aligned AND Horizontal 1D!
+    const g1 = geom.planar1d;
+    if (g1 && mx >= g1.x && mx <= g1.x + g1.w && my >= g1.y && my <= g1.y + g1.h) {
+      const frac = g1.orientation === "vertical"
+        ? Math.max(0, Math.min(1, 1.0 - (my - g1.y) / Math.max(1, g1.h)))
+        : Math.max(0, Math.min(1, (mx - g1.x) / Math.max(1, g1.w)));
+      const zVal = g1.zMin + frac * (g1.zMax - g1.zMin);
+      const zFrac = Math.max(0, Math.min(1, zVal / Math.max(1e-6, g1.cLen)));
       const pArr = chGrid.profile_z || [];
       const pLin = chGrid.profile_z_linear || [];
       const qArr = chGrid.delta_q_z || [];
       const idx = Math.min(pArr.length - 1, Math.max(0, Math.round(zFrac * (pArr.length - 1))));
+      const pv = pArr[idx] || 0;
+      const plv = pLin[idx] || 0;
+      const qv = qArr[idx] || 0;
+      // Find nearest atomic layer
+      let nearLbl = "";
+      if (geom.metrics?.layers?.length) {
+        let best = null, bestD = 99;
+        geom.metrics.layers.forEach(ly => {
+          const d = Math.abs(ly.z - zVal);
+          if (d < bestD) { bestD = d; best = ly; }
+        });
+        if (best && bestD < 0.85) nearLbl = ` • Nearest Layer: <strong>${best.label}</strong> (${best.z.toFixed(2)} Å)`;
+      }
       readout.innerHTML =
         `<strong>z = ${zVal.toFixed(2)} Å</strong> (w=${zFrac.toFixed(3)}) • ` +
-        `<strong>━━ Black Δρ(z) = ${(pArr[idx] || 0).toExponential(3)} ${chGrid.unit || "e/Å³"}</strong> ` +
-        `(${(pLin[idx] || 0).toFixed(4)} e/Å) • ` +
-        `<strong style="color:#7c3aed;">┄┄ Purple ΔQ(z) = ${(qArr[idx] || 0) >= 0 ? "+" : ""}${(qArr[idx] || 0).toFixed(4)} e</strong>`;
+        `<strong>━━ Δρ(z) = ${formatChdiffSciTick(pv, 3)} ${geom.unit}</strong> (${plv >= 0 ? "+" : "\u2212"}${Math.abs(plv).toFixed(4)} e/Å) • ` +
+        `<strong style="color:#6d28d9;">┄┄ ΔQ(z) = ${qv >= 0 ? "+" : "\u2212"}${Math.abs(qv).toFixed(4)} e</strong>${nearLbl}`;
     }
   });
 
@@ -14120,6 +15849,9 @@ function getCachedChdiffCloudSprite(palette, isPositive, styleMode = "clouds") {
   if (palette === "red-blue") {
     coreRGB = isPositive ? [248, 86, 86] : [56, 139, 253];
     midRGB  = isPositive ? [220, 38, 38] : [37, 99, 235];
+  } else if (palette === "orange-teal") {
+    coreRGB = isPositive ? [251, 146, 60] : [45, 212, 191];
+    midRGB  = isPositive ? [234, 88, 12]  : [13, 148, 136];
   } else if (palette === "green-magenta") {
     coreRGB = isPositive ? [52, 211, 120] : [232, 92, 246];
     midRGB  = isPositive ? [22, 163, 74]  : [192, 38, 211];
@@ -14156,7 +15888,7 @@ function getCachedChdiffCloudSprite(palette, isPositive, styleMode = "clouds") {
 }
 
 function syncChdiffCloudStyle(val) {
-  const mode = (val === "shaded") ? "shaded" : "clouds";
+  const mode = (val === "shaded" || val === "clouds") ? val : "mesh";
   CASTEP_STUDIO_STATE.chdiffState.cloudStyle = mode;
   const s1 = document.getElementById("castep-chdiff-cloud-style");
   const s2 = document.getElementById("vesta-chdiff-cloud-style");
@@ -22812,7 +24544,16 @@ function resetCastepChdiffSettings() {
   const posLbl = document.getElementById("castep-chdiff-pos-lbl");
   if (posLbl) posLbl.textContent = "0.50";
   _setCastepInputVal("castep-chdiff-isoval", "0.018");
-  _setCastepInputVal("castep-chdiff-cloud-style", "clouds");
+  _setCastepInputVal("castep-chdiff-cloud-style", "mesh");
+  _setCastepInputVal("vesta-chdiff-cloud-style", "mesh");
+  _setCastepInputVal("castep-chdiff-supercell", "auto");
+  _setCastepInputVal("castep-chdiff-opacity", "0.78");
+  const opLbl = document.getElementById("castep-chdiff-op-lbl");
+  if (opLbl) opLbl.textContent = "78%";
+  const slabChk = document.getElementById("castep-chdiff-slab-zoom");
+  if (slabChk) slabChk.checked = true;
+  const contChk = document.getElementById("castep-chdiff-contours");
+  if (contChk) contChk.checked = true;
   _setCastepInputVal("castep-chdiff-1d-unit", "ea3");
   if (CASTEP_STUDIO_STATE.chdiffState) {
     CASTEP_STUDIO_STATE.chdiffState.mode = "chdiff";
@@ -22820,8 +24561,17 @@ function resetCastepChdiffSettings() {
     CASTEP_STUDIO_STATE.chdiffState.slicePlane = "xz";
     CASTEP_STUDIO_STATE.chdiffState.slicePos = 0.50;
     CASTEP_STUDIO_STATE.chdiffState.isoval = 0.018;
-    CASTEP_STUDIO_STATE.chdiffState.cloudStyle = "clouds";
+    CASTEP_STUDIO_STATE.chdiffState.cloudStyle = "mesh";
+    CASTEP_STUDIO_STATE.chdiffState.supercell = "auto";
+    CASTEP_STUDIO_STATE.chdiffState.slabZoom = true;
+    CASTEP_STUDIO_STATE.chdiffState.showContours = true;
+    CASTEP_STUDIO_STATE.chdiffState.isoOpacity = 0.78;
+    CASTEP_STUDIO_STATE.chdiffState.viewPreset = "slab_iso";
+    CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix = null;
   }
+  document.querySelectorAll(".chdiff-view-chip").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.preset === "slab_iso");
+  });
   const diffBar = document.getElementById("castep-chdiff-diff-bar");
   if (diffBar) diffBar.style.display = "none";
   const refBtn = document.getElementById("castep-chdiff-ref-btn");

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=230_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=230_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=231_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=231_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2357,11 +2357,12 @@
                           step="0.002" min="0.0005" max="1.5" onchange="syncChdiffIsoval(this.value)" />
                       </div>
                       <div class="vesta-prop-row">
-                        <span>Cloud style:</span>
+                        <span>3D style:</span>
                         <select id="vesta-chdiff-cloud-style" class="vesta-dock-select"
                           onchange="syncChdiffCloudStyle(this.value)">
-                          <option value="clouds">☁️ Soft Clouds</option>
+                          <option value="mesh">💎 3D Mesh (VESTA)</option>
                           <option value="shaded">🫧 Shaded Iso</option>
+                          <option value="clouds">☁️ Soft Clouds</option>
                         </select>
                       </div>
                     </fieldset>
@@ -4286,11 +4287,11 @@
             </div>
 
             <div id="castep-pane-chdiff" class="castep-stage-pane">
-              <!-- Key Charge Density Difference Metrics Strip (Above toolbar so controls touch canvas!) -->
-              <div id="castep-chdiff-summary-strip" class="castep-elec-summary-strip"></div>
+              <!-- Publication Quantitative Charge-Transfer KPI Strip -->
+              <div id="castep-chdiff-summary-strip" class="castep-elec-summary-strip chdiff-kpi-strip"></div>
 
               <div class="castep-plot-toolbar castep-plot-dock">
-                <!-- Row 1: Data Source (.chdiff / .charg_frm), File Loaders & 3D Overlay -->
+                <!-- Row 1: Data Source (.chdiff / .charg_frm), File Loaders, Palette & 3D Overlay -->
                 <div class="castep-tb-row">
                   <span class="castep-ctrl-grp">
                     <label class="castep-field-lbl">Δρ Source:</label>
@@ -4322,8 +4323,9 @@
                     <label class="castep-field-lbl">Palette:</label>
                     <select id="castep-chdiff-palette" class="castep-input"
                       onchange="renderCastepChdiffPlots(); renderCastep3DScene();">
-                      <option value="yellow-cyan">🟡/🔵 Yellow–Cyan</option>
-                      <option value="red-blue">🔴/🔵 Red–Blue</option>
+                      <option value="yellow-cyan">🟡/🔵 VESTA Yellow–Cyan</option>
+                      <option value="red-blue">🔴/🔵 Nature Red–Blue</option>
+                      <option value="orange-teal">🟠/🩵 ACS Orange–Teal</option>
                       <option value="green-magenta">🟢/🟣 Green–Magenta</option>
                     </select>
                   </span>
@@ -4332,7 +4334,7 @@
                     <button type="button" class="btn btn-teal btn-sm" style="font-weight:700;"
                       onclick="toggleChdiffInMain3DViewer()"
                       title="Overlay 3D Charge Density Difference isosurfaces directly in the 3D Structure Builder tab">
-                      🧱 3D Isosurface
+                      🧱 3D Overlay
                     </button>
                     <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
                       onclick="resetCastepChdiffSettings()"
@@ -4366,14 +4368,16 @@
                     onclick="computeDifferentialChargeDensity()">⚡ Compute Δρ</button>
                 </div>
 
-                <!-- Row 2: Layout, Slice Plane, Slice Position, Isovalue, 3D Mode & Unit -->
+                <!-- Row 2: Layout, Slice Plane, Position, Isovalue, 3D Style, Supercell, Opacity & View Toggles -->
                 <div class="castep-tb-row">
                   <span class="castep-ctrl-grp">
                     <label class="castep-field-lbl">Layout:</label>
                     <select id="castep-chdiff-layout" class="castep-input" style="font-weight:700;"
                       onchange="renderCastepChdiffPlots()">
-                      <option value="tri">📊 3-Panel (3D + 2D + 1D)</option>
-                      <option value="iso2d">🧱 3D + 2D Slice</option>
+                      <option value="tri">📊 Nature 3-Panel (z-Aligned)</option>
+                      <option value="tri_horiz">📐 Classic 3-Panel (Horiz. 1D)</option>
+                      <option value="iso2d">🧱 3D + 2D Contour Slice</option>
+                      <option value="iso3d">💎 3D Isosurface Focus</option>
                       <option value="slice2d">🗺️ 2D Contour Slice</option>
                       <option value="profile1d">📈 1D Planar Δρ(z) &amp; ΔQ(z)</option>
                     </select>
@@ -4391,29 +4395,59 @@
                   <span class="castep-ctrl-grp">
                     <label class="castep-field-lbl">Pos:</label>
                     <input type="range" id="castep-chdiff-slice-pos" min="0.0" max="1.0" step="0.02" value="0.50"
-                      style="width:66px;"
+                      style="width:58px;"
                       oninput="document.getElementById('castep-chdiff-pos-lbl').textContent=Number(this.value).toFixed(2); renderCastepChdiffPlots();" />
                     <span id="castep-chdiff-pos-lbl"
                       style="font-size:11px; font-weight:700; font-family:monospace; color:#1e40af; min-width:28px;">0.50</span>
                   </span>
 
                   <span class="castep-ctrl-grp">
-                    <label class="castep-field-lbl" title="Isovalue (e/Å³)">Iso (e/Å³):</label>
-                    <input type="number" id="castep-chdiff-isoval" class="castep-input-sm" value="0.018" min="0.001"
-                      max="0.500" step="0.002" style="width:64px;" onchange="syncChdiffIsoval(this.value)" />
+                    <label class="castep-field-lbl" title="Isovalue (e/Å³)">Iso:</label>
+                    <input type="number" id="castep-chdiff-isoval" class="castep-input-sm" value="0.018" min="0.0005"
+                      max="1.500" step="0.002" style="width:64px;" onchange="syncChdiffIsoval(this.value)" />
                   </span>
 
                   <span class="castep-ctrl-grp">
                     <label class="castep-field-lbl">3D:</label>
                     <select id="castep-chdiff-cloud-style" class="castep-input"
                       onchange="syncChdiffCloudStyle(this.value)">
-                      <option value="clouds">☁️ Soft Clouds</option>
+                      <option value="mesh">💎 3D Mesh (VESTA)</option>
                       <option value="shaded">🫧 Shaded Iso</option>
+                      <option value="clouds">☁️ Soft Clouds</option>
                     </select>
                   </span>
 
                   <span class="castep-ctrl-grp">
-                    <label class="castep-field-lbl">Unit:</label>
+                    <label class="castep-field-lbl">Cell:</label>
+                    <select id="castep-chdiff-supercell" class="castep-input"
+                      onchange="CASTEP_STUDIO_STATE.chdiffState.supercell=this.value; renderCastepChdiffPlots();">
+                      <option value="auto">Auto (Slab)</option>
+                      <option value="1x1">1×1 Unit</option>
+                      <option value="2x2">2×2 Super</option>
+                      <option value="3x2">3×2 Super</option>
+                    </select>
+                  </span>
+
+                  <span class="castep-ctrl-grp" title="3D Isosurface opacity">
+                    <label class="castep-field-lbl">α:</label>
+                    <input type="range" id="castep-chdiff-opacity" min="0.30" max="1.00" step="0.02" value="0.78"
+                      style="width:50px;"
+                      oninput="document.getElementById('castep-chdiff-op-lbl').textContent=Math.round(this.value*100)+'%'; renderCastepChdiffPlots(); renderCastep3DScene();" />
+                    <span id="castep-chdiff-op-lbl"
+                      style="font-size:10.5px; font-weight:700; font-family:monospace; color:#334155; min-width:28px;">78%</span>
+                  </span>
+
+                  <label class="chdiff-chk-pill" title="Auto-crop excess vacuum along c so 2D slabs fill all panels">
+                    <input type="checkbox" id="castep-chdiff-slab-zoom" checked onchange="renderCastepChdiffPlots()" />
+                    <span>Slab Zoom</span>
+                  </label>
+                  <label class="chdiff-chk-pill" title="Overlay Marching-Squares positive (solid) &amp; negative (dashed) contour lines on 2D slice">
+                    <input type="checkbox" id="castep-chdiff-contours" checked onchange="renderCastepChdiffPlots()" />
+                    <span>Contours</span>
+                  </label>
+
+                  <span class="castep-ctrl-grp">
+                    <label class="castep-field-lbl">1D:</label>
                     <select id="castep-chdiff-1d-unit" class="castep-input" onchange="renderCastepChdiffPlots()">
                       <option value="ea3">e/Å³</option>
                       <option value="ea">e/Å</option>
@@ -4421,15 +4455,26 @@
                   </span>
                 </div>
 
-                <!-- Row 3: Zoom Controls, Single-Panel Hint & Copy / Export Actions -->
+                <!-- Row 3: 3D Camera Presets, Zoom Controls & Copy / Export Actions -->
                 <div class="castep-tb-row">
+                  <span class="castep-ctrl-grp">
+                    <label class="castep-field-lbl">3D View:</label>
+                    <button type="button" class="castep-preset-chip chdiff-view-chip active" data-preset="slab_iso"
+                      onclick="setChdiff3DViewPreset('slab_iso')" title="z-Aligned Isometric Side View">Iso</button>
+                    <button type="button" class="castep-preset-chip chdiff-view-chip" data-preset="a"
+                      onclick="setChdiff3DViewPreset('a')" title="View along a-axis (c strictly vertical)">a</button>
+                    <button type="button" class="castep-preset-chip chdiff-view-chip" data-preset="b"
+                      onclick="setChdiff3DViewPreset('b')" title="View along b-axis (c strictly vertical)">b</button>
+                    <button type="button" class="castep-preset-chip chdiff-view-chip" data-preset="c"
+                      onclick="setChdiff3DViewPreset('c')" title="Top view along c-axis">c (Top)</button>
+                  </span>
                   <span class="castep-ctrl-grp">
                     <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('chdiff', 1.25)"
                       title="Zoom In">🔍＋</button>
                     <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('chdiff', 0.80)"
                       title="Zoom Out">🔍－</button>
                     <button type="button" class="castep-preset-chip" onclick="resetCastepPlotZoom('chdiff')"
-                      title="Reset Zoom &amp; Pan">⊡ Reset</button>
+                      title="Reset Zoom &amp; Camera">⊡ Reset</button>
                   </span>
                   <span style="font-size:10.5px; color:#64748b;"
                     title="Right-click any sub-plot to copy that individual plot or its data">💡 Right-click any
@@ -4459,13 +4504,11 @@
                 </div>
               </div>
 
-              <!-- High-DPI Synchronized 3D + 2D + 1D Charge Density Difference Canvas (Glued directly below controls!) -->
-              <div class="castep-plot-canvas-card">
-                <canvas id="castep-chdiff-canvas" width="920" height="500"></canvas>
+              <!-- High-DPI Synchronized 3D + 2D + 1D Charge Density Difference Canvas -->
+              <div class="castep-plot-canvas-card chdiff-canvas-card">
+                <canvas id="castep-chdiff-canvas" width="940" height="570"></canvas>
                 <div id="castep-chdiff-readout" class="castep-plot-readout">
-                  <strong>1D Planar Profile Legend:</strong> <strong>━━ Black (Left Y)</strong> = Planar-Averaged Δρ(z)
-                  • <strong style="color:#7c3aed;">┄┄ Purple (Right Y)</strong> = Integrated Charge Transfer ΔQ(z) =
-                  ∫<sub>0</sub><sup>z</sup> Δρ<sub>1D</sub>(z′)dz′ (electrons) • Hover 1D profile to read exact values.
+                  <strong>Interactive Inspector:</strong> Drag <strong>(a) 3D Mesh</strong> to rotate • Hover <strong>(b) 2D Contour Slice</strong> for exact Δρ(r) • Hover <strong>(c) Planar Profile</strong> for exact Δρ(z) (<strong>━━</strong>) &amp; integrated charge transfer ΔQ(z) (<strong style="color:#6d28d9;">┄┄</strong>).
                 </div>
               </div>
             </div>
@@ -10409,8 +10452,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=206_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=206_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=231_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=231_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=223_v116_vesta_viewer"
@@ -11329,7 +11372,6 @@
             </select>
           </div>
         </div>
-
         <div class="dft-ed-grid-2">
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="dft-ed-author">Compiled by (Author)</label>
