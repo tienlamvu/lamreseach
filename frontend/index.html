@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=236_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=236_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=240_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=240_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5004,26 +5004,30 @@
       <!-- TAB: POST-DATA PROCESSING (MULTI-STRUCTURE INTERLAYER & BONDS)   -->
       <!-- ================================================================ -->
       <section id="tab-post-data" class="tab-pane">
-        <!-- Post-Data Processing Sub-Tab Navigation Bar (Tool 1: Interlayer Distances | Tool 2: Rashba & Topology | Tool 3: Spin & Valley Splitting) -->
+        <!-- Post-Data Processing Sub-Tab Navigation Bar (4 Compact Single-Row Scientific Tools) -->
         <div class="pd-subtab-header-row">
           <div class="pd-subtab-bar">
             <button type="button" id="pd-subtab-btn-distances" class="pd-subtab-btn active"
-              onclick="switchPostDataSubTab('distances')">
-              📐 1. Interlayer &amp; Bond Distances <span class="pd-subtab-pill">CIF / CASTEP</span>
+              onclick="switchPostDataSubTab('distances')" title="Multi-Structure Interlayer &amp; Bond Distances">
+              📐 1. Distances &amp; Bonds <span class="pd-subtab-pill">CIF/CASTEP</span>
             </button>
             <button type="button" id="pd-subtab-btn-rashba" class="pd-subtab-btn"
-              onclick="switchPostDataSubTab('rashba')">
-              🌀 2. Rashba, Spin Texture &amp; Topology <span class="pd-subtab-pill">SOC / Collinear</span>
+              onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature">
+              🌀 2. Rashba &amp; Berry Ω<sub>z</sub> <span class="pd-subtab-pill">SOC/Col</span>
             </button>
             <button type="button" id="pd-subtab-btn-valley" class="pd-subtab-btn"
-              onclick="switchPostDataSubTab('valley')">
-              ⚡ 3. Spin &amp; Valley Splitting <span class="pd-subtab-pill">K / K' · Polarization</span>
+              onclick="switchPostDataSubTab('valley')" title="Spin &amp; Valley Splitting Analysis (K / K')">
+              ⚡ 3. Spin &amp; Valley <span class="pd-subtab-pill">K/K′</span>
+            </button>
+            <button type="button" id="pd-subtab-btn-polarization" class="pd-subtab-btn"
+              onclick="switchPostDataSubTab('polarization')" title="Multi-Field CASTEP Berry-Phase Polarization, Dipole, Hirshfeld/Mulliken &amp; Potential Sweep">
+              🧲 4. Polarization &amp; Dipole <span class="pd-subtab-pill">Berry/E-Field</span>
             </button>
           </div>
           <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
             onclick="copyActivePostDataSubTabUrl(this)"
             title="Copy the permanent direct URL for this Post-Data Processing tool">
-            🔗 Copy Tool URL
+            🔗 Copy URL
           </button>
         </div>
 
@@ -6731,6 +6735,405 @@
             </div><!-- /.pd-main-stage -->
           </div><!-- /.pd-workspace-grid -->
         </div><!-- /#pd-subpane-valley -->
+
+        <!-- ========== SUB-TAB 4: MULTI-FIELD CASTEP POLARIZATION, DIPOLE & CHARGE SWEEP ========== -->
+        <div id="pd-subpane-polarization" style="display:none;">
+          <div class="pd-workspace-grid">
+            <!-- LEFT CONTROL SIDEBAR -->
+            <aside class="pd-left-sidebar">
+              <!-- Card 1: Multi-Case CASTEP Polarization Folder Loader -->
+              <div id="pol-dropzone" class="pd-side-card pd-dropzone">
+                <div class="pd-side-hd">
+                  <span>🧲 Polarization Folders (CASTEP)</span>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearPolSweepData()"
+                    title="Clear all loaded Polarization cases">🗑️ Clear</button>
+                </div>
+                <div class="pd-side-btn-grid">
+                  <label class="btn btn-primary btn-sm pd-action-btn"
+                    title="Add one CASTEP Polarization folder or a parent folder containing multiple E-field Polarization subfolders — auto-extracts *.castep, *.cell, *.param, *.cst_esp, *.pot_fmt &amp; *Potential*.xcd">
+                    📁 + Polar Folders
+                    <input type="file" id="pol-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handlePolSweepUpload(event, true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Add individual CASTEP Polarization files (*.castep, *.cell, *.param, *.cst_esp, *.pot_fmt, *.xcd)">
+                    📂 + Files
+                    <input type="file" id="pol-files-input" accept=".castep,.cell,.param,.cst_esp,.pot_fmt,.epot_fmt,.xcd,.bands" multiple
+                      style="display:none;" onchange="handlePolSweepUpload(event, true)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#0f766e; color:#0f766e;"
+                    onclick="importActiveCastepJobToPolSweep()"
+                    title="Import the active CASTEP calculation from Data Analysis into the Polarization sweep">🔗 Import Job</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    onclick="loadPolSweepDemo()"
+                    title="Load 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å) calibrated to CASTEP 2026 Berry-Phase output">✨ MoSSe Demo</button>
+                </div>
+                <div id="pol-fmt-hints" class="pd-fmt-strip" style="margin-top:5px;">
+                  <span class="pd-fmt-pill">*.castep (Berry)</span>
+                  <span class="pd-fmt-pill">.cell (E-field)</span>
+                  <span class="pd-fmt-pill">.param</span>
+                  <span class="pd-fmt-pill">.cst_esp / .pot_fmt</span>
+                  <span class="pd-fmt-pill">Potential.xcd</span>
+                </div>
+                <div id="pol-active-workspace" class="pd-ws-box" style="display:none;"></div>
+              </div>
+
+              <!-- Card 2: Polarization Axis, Units, Branch Unwrapping & Curve Fit -->
+              <div class="pd-side-card">
+                <div class="pd-side-hd">
+                  <span>⚙️ Polarization &amp; Response</span>
+                  <button type="button" class="pd-side-mini-btn" onclick="resetPolSweepSettings()"
+                    title="Reset Polarization analysis settings to defaults">↺ Reset</button>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Polarization Cartesian axis / component to analyze across the sweep">
+                    <label class="castep-field-lbl" for="pol-axis-select">Axis / Comp</label>
+                    <select id="pol-axis-select" class="castep-input" style="font-weight:700;"
+                      onchange="onPolSweepControlChange()">
+                      <option value="z" selected>Z (Out-of-Plane)</option>
+                      <option value="x">X (In-Plane)</option>
+                      <option value="y">Y (In-Plane)</option>
+                      <option value="mag">|P| Magnitude</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field" title="Primary physical quantity plotted on Panel (a)">
+                    <label class="castep-field-lbl" for="pol-unit-select">Primary Metric</label>
+                    <select id="pol-unit-select" class="castep-input" style="font-weight:700;"
+                      onchange="onPolSweepControlChange()">
+                      <option value="p2d" selected>P₂D (pC/m)</option>
+                      <option value="dipole_d">Dipole μ (D)</option>
+                      <option value="dipole_ea">Dipole μ (e·Å)</option>
+                      <option value="p3d">3D P (C/m²)</option>
+                      <option value="peff">P_eff (μC/cm²)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Effective monolayer / slab thickness d_eff (Å) used for P_eff = P_2D / d_eff and ε_r,eff (0 = auto vdW thickness)">
+                    <label class="castep-field-lbl" for="pol-deff-input">d<sub>eff</sub> Slab (Å)</label>
+                    <input type="number" id="pol-deff-input" class="castep-input-sm" value="6.50" min="0.5" max="100"
+                      step="0.1" onchange="onPolSweepControlChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Curve fit model for polarization vs field/parameter">
+                    <label class="castep-field-lbl" for="pol-fit-mode">Curve Fit</label>
+                    <select id="pol-fit-mode" class="castep-input" onchange="onPolSweepControlChange()">
+                      <option value="linear" selected>Linear (α / χ)</option>
+                      <option value="quad">Quadratic (2nd)</option>
+                      <option value="cubic">Cubic (3rd)</option>
+                      <option value="none">Connect Only</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Sweep variable label (e.g. Electric field, Strain, Distance)">
+                    <label class="castep-field-lbl" for="pol-param-name">Sweep Param</label>
+                    <input type="text" id="pol-param-name" class="castep-input" value="Electric field"
+                      oninput="onPolSweepParamMetaChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Sweep variable unit (e.g. V/Å, %, Å)">
+                    <label class="castep-field-lbl" for="pol-param-unit">Unit</label>
+                    <input type="text" id="pol-param-unit" class="castep-input" value="V/Å"
+                      oninput="onPolSweepParamMetaChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-chk-grid" style="margin-top:3px;">
+                  <label class="castep-chk-lbl" title="Automatically unwrap ±n·P_Q Berry-phase quantum jumps across the sweep">
+                    <input type="checkbox" id="pol-unwrap-q" checked onchange="onPolSweepControlChange()" /> Unwrap ±n·P<sub>Q</sub>
+                  </label>
+                  <label class="castep-chk-lbl" title="Overlay Electronic and Ionic Berry-phase components (or relative shifts) alongside Total P">
+                    <input type="checkbox" id="pol-show-decomp" onchange="onPolSweepControlChange()" /> Show ΔP<sub>el</sub>/ΔP<sub>ion</sub>
+                  </label>
+                  <label class="castep-chk-lbl" title="Show fitted equation, polarizability α, and R² badge on canvas">
+                    <input type="checkbox" id="pol-show-fit" checked onchange="onPolSweepControlChange()" /> Fit &amp; α/ε<sub>r</sub>
+                  </label>
+                  <label class="castep-chk-lbl" title="Annotate each case value directly on data markers">
+                    <input type="checkbox" id="pol-show-labels" onchange="onPolSweepControlChange()" /> Data Labels
+                  </label>
+                </div>
+              </div>
+
+              <!-- Card 3: Plot Format, Style & DPI (Collapsible, 100% synced with Tabs 1-3!) -->
+              <div id="pol-format-card" class="pd-side-card">
+                <details id="pol-format-details" class="pd-fmt-details">
+                  <summary class="pd-side-hd pd-fmt-summary">
+                    <span>🎨 Plot Format &amp; DPI</span>
+                    <span class="pd-fmt-chevron">▾</span>
+                  </summary>
+                  <div class="pd-fmt-body">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="pol-fmt-preset">Style Preset</label>
+                      <select id="pol-fmt-preset" class="castep-input" onchange="applyPostPlotStylePreset(this.value)">
+                        <option value="journal_tnr">Nature / PRB (Times Serif)</option>
+                        <option value="acs_sans">ACS / Science (Arial Sans)</option>
+                        <option value="presentation">Presentation (Large Bold)</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-font">Font</label>
+                        <select id="pol-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                          <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                          <option value="Georgia, serif">Georgia</option>
+                          <option value="Inter, -apple-system, sans-serif">Inter Sans</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-dpi">Export DPI</label>
+                        <select id="pol-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="2">2× (192 DPI)</option>
+                          <option value="3">3× (288 DPI)</option>
+                          <option value="4" selected>4× (384 DPI)</option>
+                          <option value="6">6× (576 DPI)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-title-size">Title (pt)</label>
+                        <input type="number" id="pol-fmt-title-size" class="castep-input-sm" value="14" min="10" max="22" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('pol')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-axis-size">Axis (pt)</label>
+                        <input type="number" id="pol-fmt-axis-size" class="castep-input-sm" value="13" min="9" max="20" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('pol')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-tick-size">Ticks (pt)</label>
+                        <input type="number" id="pol-fmt-tick-size" class="castep-input-sm" value="11.5" min="8" max="18" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('pol')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-line-w">Line Width</label>
+                        <input type="number" id="pol-fmt-line-w" class="castep-input-sm" value="2.0" min="0.8" max="4.0" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('pol')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-border-w">Border Width</label>
+                        <input type="number" id="pol-fmt-border-w" class="castep-input-sm" value="1.5" min="0.8" max="3.5" step="0.1"
+                          onchange="updatePostPlotFormatFromUI('pol')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="pol-fmt-grid">Grid</label>
+                        <select id="pol-fmt-grid" class="castep-input" onchange="updatePostPlotFormatFromUI('pol')">
+                          <option value="subtle" selected>Subtle Dashed</option>
+                          <option value="normal">Solid Light</option>
+                          <option value="off">Off (Clean)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="castep-chk-lbl" style="margin-top:2px;">
+                      <input type="checkbox" id="pol-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('pol')" /> Bold Titles &amp; Axis Labels
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </aside>
+
+            <!-- RIGHT MAIN STAGE -->
+            <div class="pd-main-stage">
+              <!-- Summary Strip -->
+              <div id="pol-summary-strip" class="pd-stage-summary-strip">
+                <span>Add one or more CASTEP Polarization folders (<code>*.castep</code> with Berry-Phase Polarisation, Hirshfeld, Mulliken, Forces + companion <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code> / <code>*.pot_fmt</code> / <code>*.xcd</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>
+              </div>
+
+              <!-- 4-Card Quantitative KPI Grid -->
+              <div id="pol-kpi-grid" class="tr-kpi-grid" style="display:none;"></div>
+
+              <!-- Main Interactive Polarization Studio Canvas Card -->
+              <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+                <div class="pd-canvas-toolbar">
+                  <div class="pd-canvas-title">
+                    🧲 Polarization, Dipole &amp; Dielectric Response Studio
+                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Hover for exact values</span>
+                  </div>
+                  <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn" onclick="stepPolSweepZoom(-1)" title="Zoom Out">🔍−</button>
+                    <span id="pol-zoom-badge" class="pd-zoom-pill">100%</span>
+                    <button type="button" class="pd-zoom-btn" onclick="stepPolSweepZoom(1)" title="Zoom In">🔍+</button>
+                    <button type="button" class="pd-zoom-btn" onclick="resetPolSweepZoom()" title="Reset Zoom (100%)">⟲</button>
+                    <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pol')"
+                      title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
+                  </div>
+                </div>
+
+                <!-- 4-View Switcher Bar -->
+                <div class="sv-view-tab-bar" id="pol-view-tab-bar">
+                  <button type="button" class="sv-view-tab-btn active" data-pol-view="sweep_p"
+                    onclick="setPolSweepView('sweep_p')">📊 P &amp; Dipole vs X</button>
+                  <button type="button" class="sv-view-tab-btn" data-pol-view="charges_forces"
+                    onclick="setPolSweepView('charges_forces')">⚛️ Charges &amp; Forces</button>
+                  <button type="button" class="sv-view-tab-btn" data-pol-view="active_case"
+                    onclick="setPolSweepView('active_case')">🧭 Active Case: Berry &amp; V(z)</button>
+                  <button type="button" class="sv-view-tab-btn" data-pol-view="compare"
+                    onclick="setPolSweepView('compare')">🔬 Multi-Method Compare</button>
+                </div>
+
+                <!-- Active Case Selector / Scrubber Bar -->
+                <div id="pol-case-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" class="pd-anim-step-btn" onclick="stepPolSweepCase(-1)" title="Previous Case">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepPolSweepCase(1)" title="Next Case">⏭</button>
+                  </div>
+                  <select id="pol-case-select" class="pd-anim-select pd-anim-case-select"
+                    onchange="selectPolSweepCaseIdx(this.value)"></select>
+                  <input type="range" id="pol-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
+                    oninput="selectPolSweepCaseIdx(this.value)" />
+                  <span id="pol-active-metric-badge" class="pd-fmt-pill pd-anim-metric-pill">μ<sub>z</sub>: —</span>
+                </div>
+
+                <!-- Canvas Stage -->
+                <div class="pd-canvas-wrap" style="text-align:center; overflow:auto;">
+                  <canvas id="pol-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
+                </div>
+                <div id="pol-plot-readout" class="pd-plot-readout-bar">
+                  Hover over any panel to inspect exact Berry-Phase polarization, dipole moment, charges, forces, or electrostatic potential.
+                </div>
+
+                <!-- Export Action Bar -->
+                <div class="castep-tb-footer" style="margin-top:8px;">
+                  <div class="castep-tb-footer-left" id="pol-footer-info" style="font-size:11.5px; color:#64748b;">
+                    CASTEP Berry-Phase + PBC Dipole + Iterative Hirshfeld + Mulliken + Electrostatic Potential Analytics
+                  </div>
+                  <div class="castep-tb-footer-right">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="copyPolSweepImageHD()"
+                      title="Copy High-DPI PNG to clipboard">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyPolSweepTSV()"
+                      title="Copy Polarization sweep dataset as TSV (OriginPro / Excel ready)">📋 Copy Data</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportPolSweepPNG()"
+                      title="Download High-DPI PNG figure">📷 PNG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportPolSweepCSV()"
+                      title="Download Polarization sweep CSV">📊 CSV</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportPolSweepXLSX()"
+                      title="Download multi-sheet Excel workbook (Sweep + Berry Basis + Atomic Charges/Forces)">📗 Excel</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Table 1: Multi-Case Polarization & Dipole Sweep Table -->
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div>
+                    <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Multi-Case Polarization &amp; Dipole Sweep Table</span>
+                    <span id="pol-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
+                  </div>
+                  <div class="pd-table-sort-bar">
+                    <button type="button" id="pol-sort-param-btn" class="pd-sort-btn active"
+                      onclick="sortPolSweepCases('param')" title="Auto-sort rows by sweep X / Electric field">⇅ Sort by X ↑</button>
+                    <button type="button" id="pol-sort-name-btn" class="pd-sort-btn"
+                      onclick="sortPolSweepCases('name')" title="Auto-sort rows naturally by folder/case name">🔤 Sort by Name</button>
+                    <span id="pol-sort-badge" class="pd-sort-pill">Sorted: X ↑</span>
+                  </div>
+                </div>
+                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">
+                  Drag rows via <strong>⋮⋮</strong> to reorder • Click any row to inspect its Berry-Phase basis, Hirshfeld/Mulliken charges, forces &amp; V(z) • Edit <strong>X (E-field)</strong> values inline.
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                      <tr>
+                        <th style="width:24px; padding:6px 3px;"></th>
+                        <th style="width:28px; text-align:center; padding:6px 3px;">On</th>
+                        <th style="text-transform:none;">Folder / Case</th>
+                        <th id="pol-th-param" style="text-transform:none;">E-field (V/Å)</th>
+                        <th style="text-transform:none;">P<sub>z</sub> (C/m²)</th>
+                        <th style="text-transform:none;">P<sub>2D,z</sub> (pC/m)</th>
+                        <th style="text-transform:none;">μ<sub>z</sub> (D)</th>
+                        <th style="text-transform:none;">P<sub>eff</sub> (μC/cm²)</th>
+                        <th style="text-transform:none;">ΔΦ (eV)</th>
+                        <th style="text-transform:none;">dE<sub>dip</sub> (meV)</th>
+                        <th style="text-transform:none;">E<sub>cor</sub> (eV)</th>
+                        <th style="text-transform:none;">E<sub>F</sub> (eV)</th>
+                        <th style="text-transform:none;">Files</th>
+                        <th style="width:28px; padding:6px 3px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="pol-cases-tbody">
+                      <tr>
+                        <td colspan="14" style="text-align:center; padding:18px; color:#64748b;">
+                          No CASTEP Polarization folders loaded yet. Click <strong>📁 + Polar Folders</strong> or <strong>✨ MoSSe Demo</strong>.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Bottom Stacked Quantitative Tables (Full-Width Vertical Stack) -->
+              <div class="tr-tables-grid">
+                <!-- Table 2: Active Case Berry-Phase Reciprocal Basis & Cartesian Polarization -->
+                <div class="card" style="padding:14px 16px;">
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">🧭 Active Case Berry-Phase Polarization (Reciprocal G₁–G₃ &amp; Cartesian Basis)</div>
+                    <div id="pol-berry-meta-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="position:sticky; top:0; background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Basis / Axis</th>
+                          <th style="text-transform:none;">Direction / Unit</th>
+                          <th style="text-transform:none;">Electronic (C/m²)</th>
+                          <th style="text-transform:none;">Ionic (C/m²)</th>
+                          <th style="text-transform:none;">Total (C/m²)</th>
+                          <th style="text-transform:none;">P<sub>Q</sub> (C/m²)</th>
+                          <th style="text-transform:none;">P<sub>2D</sub> (pC/m)</th>
+                          <th style="text-transform:none;">Dipole μ (D)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="pol-berry-tbody">
+                        <tr>
+                          <td colspan="8" style="text-align:center; padding:14px; color:#64748b;">
+                            Load a CASTEP <code>*.castep</code> file with Berry-phase polarisation analysis.
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Table 3: Active Case Atomic Charges (Hirshfeld & Mulliken), Forces & Bonds -->
+                <div class="card" style="padding:14px 16px;">
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">⚛️ Active Case Atomic Charges (Hirshfeld &amp; Mulliken), Forces &amp; Bonds</div>
+                    <div id="pol-atoms-meta-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="position:sticky; top:0; background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Atom</th>
+                          <th style="text-transform:none;">Frac (u, v, w)</th>
+                          <th style="text-transform:none;">z (Å)</th>
+                          <th style="text-transform:none;">Hirshfeld q (e)</th>
+                          <th style="text-transform:none;">Mulliken q (e)</th>
+                          <th style="text-transform:none;">F<sub>x</sub> (eV/Å)</th>
+                          <th style="text-transform:none;">F<sub>y</sub> (eV/Å)</th>
+                          <th style="text-transform:none;">F<sub>z</sub> (eV/Å)</th>
+                          <th style="text-transform:none;">Bonds (Å · Pop)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="pol-atoms-tbody">
+                        <tr>
+                          <td colspan="9" style="text-align:center; padding:14px; color:#64748b;">
+                            Load a CASTEP <code>*.castep</code> file to inspect atomic Hirshfeld/Mulliken charges, forces &amp; bonds.
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div><!-- /.pd-main-stage -->
+          </div><!-- /.pd-workspace-grid -->
+        </div><!-- /#pd-subpane-polarization -->
       </section>
 
       <!-- ================================================================ -->
@@ -10470,15 +10873,15 @@
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=239_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=239_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=240_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=240_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=180_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=180_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=240_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=240_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
-  <script src="app.js?v=235_v116_vesta_viewer" onerror="this.src='/static/app.js?v=235_v116_vesta_viewer'"></script>
+  <script src="app.js?v=240_v116_vesta_viewer" onerror="this.src='/static/app.js?v=240_v116_vesta_viewer'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

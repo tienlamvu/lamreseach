@@ -356,12 +356,14 @@ window.TAB_URL_SLUGS = TAB_URL_SLUGS;
 const POST_DATA_SUBTAB_SLUGS = {
   "distances": "computation/post-data-processing/interlayer-distances",
   "rashba": "computation/post-data-processing/rashba-topology",
-  "valley": "computation/post-data-processing/spin-valley-splitting"
+  "valley": "computation/post-data-processing/spin-valley-splitting",
+  "polarization": "computation/post-data-processing/polarization"
 };
 const POST_DATA_SUBTAB_TITLES = {
   "distances": "Interlayer & Bond Distances",
   "rashba": "Rashba, Spin Texture & Topology",
-  "valley": "Spin & Valley Splitting"
+  "valley": "Spin & Valley Splitting",
+  "polarization": "Polarization & Dipole Sweep"
 };
 const POST_DATA_SUBTAB_ALIASES = {
   "distances": "distances",
@@ -381,7 +383,13 @@ const POST_DATA_SUBTAB_ALIASES = {
   "spin-valley-splitting": "valley",
   "valley-splitting": "valley",
   "computation/post-data-processing/spin-valley-splitting": "valley",
-  "computation/post-data-processing/valley": "valley"
+  "computation/post-data-processing/valley": "valley",
+  "polarization": "polarization",
+  "polarisation": "polarization",
+  "dipole": "polarization",
+  "polarization-dipole": "polarization",
+  "computation/post-data-processing/polarization": "polarization",
+  "computation/post-data-processing/polarization-dipole": "polarization"
 };
 window.POST_DATA_SUBTAB_SLUGS = POST_DATA_SUBTAB_SLUGS;
 
@@ -426,6 +434,11 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/post-data-processing/interlayer-distances": "post-data",
     "computation/post-data-processing/rashba-topology": "post-data",
     "computation/post-data-processing/spin-valley-splitting": "post-data",
+    "polarization": "post-data",
+    "polarisation": "post-data",
+    "dipole": "post-data",
+    "computation/post-data-processing/polarization": "post-data",
+    "computation/post-data-processing/polarization-dipole": "post-data",
     "report": "weekly-report",
     "journal": "manuscript",
     "plagiarism": "manuscript",
@@ -567,7 +580,7 @@ function resolvePostDataSubTabFromUrl() {
 window.resolvePostDataSubTabFromUrl = resolvePostDataSubTabFromUrl;
 
 function getPostDataSubTabShareUrl(subKey) {
-  const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
+  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization") ? subKey : "distances";
   const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
   const base = `${window.location.origin}${window.location.pathname}`;
   const cleanSlug = encodeURIComponent(slug).replace(/%2F/gi, "/");
@@ -577,7 +590,7 @@ window.getPostDataSubTabShareUrl = getPostDataSubTabShareUrl;
 
 function syncUrlWithPostDataSubTab(subKey, opts = {}) {
   try {
-    const key = (subKey === "rashba" || subKey === "valley") ? subKey : "distances";
+    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization") ? subKey : "distances";
     const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
     const urlObj = new URL(window.location.href);
     urlObj.searchParams.set("tab", slug);

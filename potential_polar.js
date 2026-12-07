@@ -461,9 +461,10 @@ function parseGenericPotentialTableText(txt, filename = "Potential.csv") {
   };
 }
 
-function parseCastepPolarizationData(castepText, paramText = "") {
+function parseCastepPolarizationData(castepText, paramText = "", cellText = "") {
   const txt = String(castepText || "");
   const ptxt = String(paramText || "");
+  const ctxt = String(cellText || "");
   const out = {
     hasBerry: false,
     recipRows: [],         // [{ label, dir:[a,b,c], elec, ionic, total, quantum }] in C/m²
@@ -474,11 +475,23 @@ function parseCastepPolarizationData(castepText, paramText = "") {
     dipoleCorrEnergyEv: null,
     appliedEfield: null,   // [Ex, Ey, Ez] in eV/Å/e = V/Å
     fermiEv: null,
+    finalEnergyEv: null,
+    dispEnergyEv: null,
+    sedcCorrectionEv: null,
+    xcFunctional: "",
+    cutoffEv: null,
+    kmesh: "",
+    spinMode: "",
     cellVectors: null,     // 3x3 Å
     latticeParams: null,   // { a, b, c, alpha, beta, gamma }
     cellVolA3: null,
+    cellAreaA2: null,
     spaceGroup: "",
+    activeSpaceGroup: "",
+    formula: "",
     atoms: [],             // [{ el, ion, u, v, w }]
+    forces: [],            // [{ el, ion, fx, fy, fz }] in eV/Å
+    bonds: [],             // [{ a, b, pop, lengthA }]
     mullikenCharges: [],   // [{ el, ion, charge }]
     hirshfeldCharges: [],  // [{ el, ion, charge }]
     bornCharges: [],       // [{ el, ion, tensor: [[...],[...],[...]] }]
@@ -486,9 +499,9 @@ function parseCastepPolarizationData(castepText, paramText = "") {
     staticEps: null        // 3x3 static dielectric if present
   };
 
-  if (!txt && !ptxt) return out;
+  if (!txt && !ptxt && !ctxt) return out;
 
-  // 1) Dipole correction & E-field metadata
+  // 1) Dipole correction, E-field & calculation metadata
   const dipModeM = txt.match(/periodic dipole correction\s*:\s*([^\r\n]+)/i) || ptxt.match(/dipole_correction\s*[:=]\s*([^\r\n#]+)/i);
   if (dipModeM) out.dipoleCorrMode = dipModeM[1].trim();
   const dipDirM = txt.match(/correcting slab dipole in direction\s*:\s*([XYZxyz])/i) || ptxt.match(/dipole_dir\s*[:=]\s*([XYZxyz])/i);
@@ -496,11 +509,35 @@ function parseCastepPolarizationData(castepText, paramText = "") {
   const dipDeMatches = [...txt.matchAll(/Correcting PBC dipole-dipole[^:\n]*:\s*dE\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
   if (dipDeMatches.length) out.dipoleCorrEnergyEv = parseFloat(dipDeMatches[dipDeMatches.length - 1][1]);
 
-  const efM = txt.match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i)
-    || ptxt.match(/%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i);
+  const efBlockRe = /%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%endblock\s+external_efield/i;
+  const efM = ctxt.match(efBlockRe)
+    || txt.match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i)
+    || ptxt.match(efBlockRe);
   if (efM) {
     out.appliedEfield = [parseFloat(efM[1]), parseFloat(efM[2]), parseFloat(efM[3])];
   }
+
+  const xcM = txt.match(/using functional\s*:\s*([^\r\n]+)/i);
+  const sedcM = txt.match(/SEDC with\s*:\s*([^\r\n]+)/i);
+  if (xcM) {
+    const baseXc = xcM[1].trim().replace(/Perdew Burke Ernzerhof/i, "PBE");
+    out.xcFunctional = sedcM ? `${baseXc} + ${sedcM[1].trim().replace(/\s+correction scheme/i, "")}` : baseXc;
+  }
+  const cutM = txt.match(/plane wave basis set cut-off\s*:\s*([\d.]+)\s*eV/i) || ptxt.match(/cut_off_energy\s*[:=]\s*([\d.]+)/i);
+  if (cutM) out.cutoffEv = parseFloat(cutM[1]);
+  const kmM = txt.match(/MP grid size for SCF calculation is\s+(\d+)\s+(\d+)\s+(\d+)/i);
+  if (kmM) out.kmesh = `${kmM[1]}×${kmM[2]}×${kmM[3]}`;
+  if (/treating system as non-collinear/i.test(txt) || /spin-orbit coupling\s*:\s*on/i.test(txt)) out.spinMode = "Non-Collinear SOC";
+  else if (/treating system as spin-polarized/i.test(txt)) out.spinMode = "Collinear Spin-Pol";
+  else if (/treating system as non-spin-polarized/i.test(txt)) out.spinMode = "Non-Spin-Polarized";
+
+  // Final energies (raw E, SEDC correction, dispersion-corrected Ecor)
+  const feMatches = [...txt.matchAll(/Final energy,\s*E\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
+  if (feMatches.length) out.finalEnergyEv = parseFloat(feMatches[feMatches.length - 1][1]);
+  const sedcEvM = [...txt.matchAll(/\(SEDC\)\s*Total Energy Correction\s*:\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
+  if (sedcEvM.length) out.sedcCorrectionEv = parseFloat(sedcEvM[sedcEvM.length - 1][1]);
+  const dispMatches = [...txt.matchAll(/Dispersion corrected final energy\*,\s*Ecor\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
+  if (dispMatches.length) out.dispEnergyEv = parseFloat(dispMatches[dispMatches.length - 1][1]);
 
   // Last SCF Fermi energy
   const scfLines = txt.split(/\r?\n/).filter(l => l.includes("<-- SCF"));
@@ -512,7 +549,9 @@ function parseCastepPolarizationData(castepText, paramText = "") {
     }
   }
   const sgM = txt.match(/Full crystallographic space group\s*=\s*([^\r\n]+)/i) || txt.match(/Space group of crystal\s*=\s*([^\r\n]+)/i);
-  if (sgM) out.spaceGroup = sgM[1].trim();
+  if (sgM) out.spaceGroup = sgM[1].trim().split(",")[0].trim();
+  const actSgM = txt.match(/Active space group of calculation\s*=\s*([^\r\n]+)/i);
+  if (actSgM) out.activeSpaceGroup = actSgM[1].trim().split(",")[0].trim();
 
   // 2) Last Unit Cell block (Real Lattice, Lattice parameters, Volume, Fractional Atoms)
   const realLatMatches = [...txt.matchAll(/Real Lattice\(A\)[\s\S]*?\r?\n\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)[^\n]*\r?\n\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)[^\n]*\r?\n\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)/gi)];
@@ -630,6 +669,58 @@ function parseCastepPolarizationData(castepText, paramText = "") {
         }
       }
     }
+  }
+
+  // 7) Cartesian Atomic Forces (last Forces block, eV/Å)
+  const fBlocks = [...txt.matchAll(/\*{5,}\s*(?:Symmetrised\s+)?Forces\s*\*{5,}[\s\S]*?x\s+y\s+z\s*\*([\s\S]*?)\*{10,}/gi)];
+  if (fBlocks.length) {
+    const body = fBlocks[fBlocks.length - 1][1];
+    for (const line of body.split(/\r?\n/)) {
+      const fm = line.match(/\*\s*([A-Za-z]{1,2})\s+(\d+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s*\*/);
+      if (fm) {
+        out.forces.push({
+          el: fm[1], ion: parseInt(fm[2], 10),
+          fx: parseFloat(fm[3]), fy: parseFloat(fm[4]), fz: parseFloat(fm[5])
+        });
+      }
+    }
+  }
+
+  // 8) Mulliken Bond Populations & Bond Lengths (last block)
+  const bondBlocks = [...txt.matchAll(/Bond\s+Population\s+Length\s*\(A\)\s*\r?\n\s*={10,}\r?\n([\s\S]*?)={10,}/gi)];
+  if (bondBlocks.length) {
+    const body = bondBlocks[bondBlocks.length - 1][1];
+    for (const line of body.split(/\r?\n/)) {
+      const bm = line.trim().match(/^([A-Za-z]{1,2}\s+\d+)\s+--\s+([A-Za-z]{1,2}\s+\d+)\s+([+-]?[\d.]+)\s+([\d.]+)/);
+      if (bm) {
+        out.bonds.push({
+          a: bm[1].replace(/\s+/g, ""),
+          b: bm[2].replace(/\s+/g, ""),
+          pop: parseFloat(bm[3]),
+          lengthA: parseFloat(bm[4])
+        });
+      }
+    }
+  }
+
+  // 9) In-plane Area A_xy (Å²) & chemical formula
+  if (out.cellVectors && out.cellVectors.length === 3) {
+    const a1 = out.cellVectors[0], a2 = out.cellVectors[1];
+    const cx = a1[1] * a2[2] - a1[2] * a2[1];
+    const cy = a1[2] * a2[0] - a1[0] * a2[2];
+    const cz = a1[0] * a2[1] - a1[1] * a2[0];
+    out.cellAreaA2 = Math.hypot(cx, cy, cz);
+    if (!out.cellVolA3) {
+      const a3 = out.cellVectors[2];
+      out.cellVolA3 = Math.abs(cx * a3[0] + cy * a3[1] + cz * a3[2]);
+    }
+  } else if (out.cellVolA3 && out.latticeParams?.c) {
+    out.cellAreaA2 = out.cellVolA3 / out.latticeParams.c;
+  }
+  if (out.atoms.length) {
+    const cnt = {};
+    out.atoms.forEach(a => { cnt[a.el] = (cnt[a.el] || 0) + 1; });
+    out.formula = Object.entries(cnt).map(([e, n]) => n > 1 ? `${e}${n}` : e).join("");
   }
 
   return out;
@@ -2286,3 +2377,2656 @@ function exportCastepPotentialXLSX() {
   }
 }
 window.exportCastepPotentialXLSX = exportCastepPotentialXLSX;
+
+
+// ============================================================================
+// POST-DATA PROCESSING — SUB-TAB 4: MULTI-FIELD CASTEP POLARIZATION,
+// DIPOLE, DIELECTRIC RESPONSE & CHARGE/FORCE SWEEP STUDIO (v240)
+// ============================================================================
+
+const POL_CM2_TO_DEBYE_PER_A3 = 1.0 / 3.33564095; // μ[D] = P[C/m²] * V[Å³] / 3.33564095
+const POL_ALPHA_D_VA_TO_A3 = 2.99792458;          // α_vol[Å³] = 2.99792458 * α[D/(V/Å)]
+
+window.POL_SWEEP_STATE = {
+  cases: [],
+  activeCaseIdx: 0,
+  activeView: "sweep_p", // "sweep_p" | "charges_forces" | "active_case" | "compare"
+  axis: "z",             // "z" | "x" | "y" | "mag"
+  unit: "p2d",           // "p2d" | "dipole_d" | "dipole_ea" | "p3d" | "peff"
+  dEffA: 6.50,
+  fitMode: "linear",     // "linear" | "quad" | "cubic" | "none"
+  paramName: "Electric field",
+  paramUnit: "V/Å",
+  unwrapQ: true,
+  showDecomp: false,
+  showFit: true,
+  showLabels: false,
+  sortMode: "param",     // "param" | "name" | "manual"
+  sortAsc: true,
+  zoom: 1.0,
+  dragSrcIdx: -1,
+  bound: false,
+  sweepSummary: null,
+  panelGeoms: []
+};
+
+function _polCleanZero(v, dec = 4) {
+  if (!Number.isFinite(v)) return 0;
+  const eps = 0.5 * Math.pow(10, -dec);
+  return Math.abs(v) < eps ? 0 : v;
+}
+
+function _polFmtSigned(v, dec = 3) {
+  if (!Number.isFinite(v)) return "—";
+  const c = _polCleanZero(v, dec);
+  return (c >= 0 ? "+" : "") + c.toFixed(dec);
+}
+
+function _polFmtFixed(v, dec = 3) {
+  if (!Number.isFinite(v)) return "—";
+  return _polCleanZero(v, dec).toFixed(dec);
+}
+
+function _polIsRelevantFile(file) {
+  const low = String(file?.name || "").toLowerCase();
+  if (!low || low.startsWith(".")) return false;
+  if (/\.(check|castep_bin|wvfn|bib|xsd|msi|chdiff|ome_bin|cst_vel|geom|md|png|jpg|jpeg|gif|pdf|zip|rar|7z|xlsx|pptx|docx|trj|phonon|efield_check)$/i.test(low)) {
+    return false;
+  }
+  if (/_dos\.(bands|castep|cell|param|xcd)$/i.test(low)) return false;
+  return /\.(castep|cell|param|cst_esp|pot_fmt|epot_fmt|xcd|bands)$/i.test(low);
+}
+
+function _polExtractParamFromText(nameStr) {
+  const s = String(nameStr || "");
+  if (!s) return null;
+  // Priority 1: Explicit E-field markers (E+0.4, E-0.2, Ef_0.6, Efield=-0.3, F+0.2, 0.4VA, -0.2V)
+  const patterns = [
+    /(?:^|[_\-\s/\\(])(?:efield|e_field|ef|e|field|ez|fz|f)\s*[=:_]?\s*([+-]?\d+(?:\.\d+)?)\s*(?:v\/?a|ev\/?a|v)?(?:$|[_\-\s/\\),])/i,
+    /([+-]?\d+(?:\.\d+)?)\s*(?:v_?a|v\/a|ev\/a|v_?ang|mv\/cm|v\/nm)/i,
+    /(?:^|[_\-\s/\\])([+-]\d+(?:\.\d+)?)(?:$|[_\-\s/\\])/
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m) {
+      const val = parseFloat(m[1]);
+      if (Number.isFinite(val)) return val;
+    }
+  }
+  // Priority 2: Pristine / zero markers
+  if (/(?:^|[_\-\s/\\])(0|zero|pristine|bare|unstrained|no[_\-]?field)(?:$|[_\-\s/\\])/i.test(s)) {
+    return 0;
+  }
+  // Priority 3: Standalone number in folder/file name (avoiding space-group/year numbers like 2026)
+  const nums = [...s.matchAll(/([+-]?\d+(?:\.\d+)?)/g)]
+    .map(m => parseFloat(m[1]))
+    .filter(v => Number.isFinite(v) && Math.abs(v) < 500);
+  if (nums.length) return nums[nums.length - 1];
+  return null;
+}
+
+function _polFormatFolderDisplayName(relDir, seed) {
+  const parts = String(relDir || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  if (!parts.length) return seed || "Polarization";
+  const last = parts[parts.length - 1];
+  const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
+  const isGenericLast = /^(polarization\s+castep\s+energy|castep\s+energy|polarization|energy|polar|pol|berry|scf)$/i.test(last.trim());
+  if (isGenericLast && parent) return `${parent} / ${last}`;
+  if (parts.length >= 2 && last.length < 18 && !parent.toLowerCase().includes(last.toLowerCase())) {
+    return `${parent} / ${last}`;
+  }
+  return last;
+}
+
+function _polSolvePolyFit(xs, ys, degree) {
+  const n = xs.length;
+  const deg = Math.max(1, Math.min(degree, n - 1));
+  const m = deg + 1;
+  const A = Array.from({ length: m }, () => new Float64Array(m));
+  const b = new Float64Array(m);
+  for (let i = 0; i < n; i++) {
+    const x = xs[i], y = ys[i];
+    const xp = new Float64Array(2 * deg + 1);
+    xp[0] = 1;
+    for (let k = 1; k <= 2 * deg; k++) xp[k] = xp[k - 1] * x;
+    for (let r = 0; r < m; r++) {
+      b[r] += xp[r] * y;
+      for (let c = 0; c < m; c++) A[r][c] += xp[r + c];
+    }
+  }
+  // Gaussian elimination with partial pivoting
+  const aug = A.map((row, r) => [...row, b[r]]);
+  for (let col = 0; col < m; col++) {
+    let piv = col;
+    for (let r = col + 1; r < m; r++) {
+      if (Math.abs(aug[r][col]) > Math.abs(aug[piv][col])) piv = r;
+    }
+    if (Math.abs(aug[piv][col]) < 1e-18) return null;
+    if (piv !== col) { const tmp = aug[col]; aug[col] = aug[piv]; aug[piv] = tmp; }
+    const diag = aug[col][col];
+    for (let c = col; c <= m; c++) aug[col][c] /= diag;
+    for (let r = 0; r < m; r++) {
+      if (r === col) continue;
+      const f = aug[r][col];
+      for (let c = col; c <= m; c++) aug[r][c] -= f * aug[col][c];
+    }
+  }
+  const coeffs = aug.map(row => row[m]); // coeffs[0] + coeffs[1]*x + coeffs[2]*x^2 + ...
+  const evalFn = (x) => {
+    let s = 0, p = 1;
+    for (let k = 0; k < coeffs.length; k++) { s += coeffs[k] * p; p *= x; }
+    return s;
+  };
+  const yMean = ys.reduce((a, v) => a + v, 0) / n;
+  let ssTot = 0, ssRes = 0;
+  for (let i = 0; i < n; i++) {
+    const yh = evalFn(xs[i]);
+    ssRes += (ys[i] - yh) * (ys[i] - yh);
+    ssTot += (ys[i] - yMean) * (ys[i] - yMean);
+  }
+  const r2 = ssTot > 1e-20 ? Math.max(0, 1 - ssRes / ssTot) : 1.0;
+  return { degree: deg, coeffs, evalFn, r2 };
+}
+
+function _polAxisQuantumCm2(polar, crys, axis) {
+  const axIdx = axis === "x" ? 0 : (axis === "y" ? 1 : 2);
+  if (polar?.recipRows?.length) {
+    // Match G_i row whose direction aligns best with requested axis
+    let bestRow = null, bestScore = -1;
+    for (const r of polar.recipRows) {
+      const d = r.dir || [0, 0, 0];
+      const norm = Math.hypot(d[0], d[1], d[2]) || 1;
+      const score = Math.abs(d[axIdx]) / norm;
+      if (score > bestScore && Number.isFinite(r.quantum) && r.quantum > 0) {
+        bestScore = score;
+        bestRow = r;
+      }
+    }
+    if (bestRow && bestScore > 0.7) return bestRow.quantum;
+  }
+  // Exact formula fallback: P_Q,i = e * |a_i| / V_cell * 16.02176634 C/m²
+  const lenA = axis === "x" ? crys.aLen : (axis === "y" ? crys.bLen : crys.cLen);
+  return (16.02176634 * lenA) / Math.max(1e-6, crys.vol);
+}
+
+function _polMetricMeta(unit, axis) {
+  const axLbl = axis === "mag" ? "|P|" : axis;
+  if (unit === "p2d")       return { short: `P_2D,${axLbl}`, html: `P<sub>2D,${axLbl}</sub>`, unit: "pC/m",    dec: 3 };
+  if (unit === "dipole_d")  return { short: `μ_${axLbl}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "D",       dec: 4 };
+  if (unit === "dipole_ea") return { short: `μ_${axLbl}`,    html: `μ<sub>${axLbl}</sub>`,    unit: "e·Å",     dec: 5 };
+  if (unit === "p3d")       return { short: `P_${axLbl}`,    html: `P<sub>${axLbl}</sub>`,    unit: "C/m²",    dec: 6 };
+  return                           { short: `P_eff,${axLbl}`,html: `P<sub>eff,${axLbl}</sub>`,unit: "μC/cm²",  dec: 3 };
+}
+
+function _polConvertFromP3d(p3dCm2, crys, dEffA, unit) {
+  if (!Number.isFinite(p3dCm2)) return NaN;
+  const p2d = p3dCm2 * crys.cLen * 100.0;
+  if (unit === "p2d")       return p2d;
+  if (unit === "p3d")       return p3dCm2;
+  if (unit === "peff")      return p2d / Math.max(0.5, dEffA);
+  const muD = p3dCm2 * crys.vol * POL_CM2_TO_DEBYE_PER_A3;
+  if (unit === "dipole_d")  return muD;
+  return muD / PP_E_ANG_TO_DEBYE; // dipole_ea
+}
+
+function _polComputeChargeDipole(chargeArr, crys) {
+  if (!chargeArr || !chargeArr.length || !crys?.atoms?.length) return null;
+  let muZ = 0, sumQ = 0, matched = 0;
+  for (const qItem of chargeArr) {
+    const at = crys.atoms.find(a => a.el === qItem.el && a.ion === qItem.ion);
+    if (!at) continue;
+    muZ += qItem.charge * at.dzRelA;
+    sumQ += qItem.charge;
+    matched++;
+  }
+  if (!matched) return null;
+  const muDebye = muZ * PP_E_ANG_TO_DEBYE;
+  const p2DpCm = (muZ / Math.max(1e-4, crys.areaXY)) * 1602.176634;
+  return { muEAng: muZ, muDebye, p2DpCm, sumQ };
+}
+
+function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLoaded, castepText, cellText, paramText, potRaw, bandsObj, paramOverride, isDemo }) {
+  const polar = parseCastepPolarizationData(castepText || "", paramText || "", cellText || "");
+  const crys = _ppExtractCrystalInfo({ seed, cell_text: cellText }, polar);
+
+  let pot = null;
+  if (potRaw) {
+    const bandsRef = _ppExtractFermiRefFromBands(bandsObj || null);
+    pot = _ppProcessPotentialCurve(potRaw, crys, {
+      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
+      fallbackFermiEv: bandsRef ? bandsRef.refEv : polar.fermiEv
+    });
+  }
+
+  // Determine sweep X parameter value (Priority: override -> CASTEP external E-field -> folder/filename)
+  let paramVal = Number.isFinite(paramOverride) ? paramOverride : null;
+  let paramSource = "manual";
+  if (paramVal === null && Array.isArray(polar.appliedEfield)) {
+    const [ex, ey, ez] = polar.appliedEfield;
+    if (Math.abs(ez) >= Math.abs(ex) && Math.abs(ez) >= Math.abs(ey)) paramVal = ez;
+    else if (Math.abs(ex) >= Math.abs(ey)) paramVal = ex;
+    else paramVal = ey;
+    paramSource = "EXTERNAL_EFIELD";
+  }
+  if (paramVal === null) {
+    const parsedFromName = _polExtractParamFromText(folderPath || folderName || name || seed);
+    if (Number.isFinite(parsedFromName)) {
+      paramVal = parsedFromName;
+      paramSource = "folder/name";
+    } else {
+      paramVal = 0;
+      paramSource = "default";
+    }
+  }
+
+  return {
+    id: id || `pol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: name || seed || "Polarization",
+    folderName: folderName || "",
+    folderPath: folderPath || "",
+    seed: seed || polar.formula || "Polarization",
+    paramVal,
+    paramSource,
+    enabled: true,
+    filesLoaded: Array.isArray(filesLoaded) ? filesLoaded : [],
+    polar,
+    crys,
+    potRaw: potRaw || null,
+    pot,
+    metrics: null,
+    isDemo: Boolean(isDemo)
+  };
+}
+
+function _polRecomputeAll() {
+  const S = window.POL_SWEEP_STATE;
+  const dEffA = Math.max(0.5, parseFloat(S.dEffA) || 6.5);
+  const axis = S.axis || "z";
+  const unit = S.unit || "p2d";
+
+  // Step 1: Per-case raw metrics
+  for (const c of S.cases) {
+    const p = c.polar;
+    const crys = c.crys;
+    const cart = p.cartCm2 || (p.cartBohr ? {
+      ionic: p.cartBohr.ionic.map(v => v * PP_E_BOHR2_TO_CM2),
+      elec:  p.cartBohr.elec.map(v => v * PP_E_BOHR2_TO_CM2),
+      total: p.cartBohr.total.map(v => v * PP_E_BOHR2_TO_CM2)
+    } : null);
+
+    const hasBerry = Boolean(cart && Array.isArray(cart.total));
+    const px = hasBerry ? cart.total[0] : NaN;
+    const py = hasBerry ? cart.total[1] : NaN;
+    const pz = hasBerry ? cart.total[2] : NaN;
+    const pMag = hasBerry ? Math.hypot(px, py, pz) : NaN;
+
+    const axIdx = axis === "x" ? 0 : (axis === "y" ? 1 : 2);
+    let rawP3d = hasBerry ? (axis === "mag" ? pMag : cart.total[axIdx]) : NaN;
+    let rawEl3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.elec) : cart.elec[axIdx]) : NaN;
+    let rawIon3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.ionic) : cart.ionic[axIdx]) : NaN;
+
+    // Fallback to ESP Helmholtz if no Berry block exists
+    const espP3dZ = c.pot?.helmholtz ? c.pot.helmholtz.p3DCellCm2 : NaN;
+    const p3dZ = Number.isFinite(pz) ? pz : espP3dZ;
+    if (!Number.isFinite(rawP3d) && axis === "z" && Number.isFinite(espP3dZ)) {
+      rawP3d = espP3dZ;
+    }
+
+    const qAxis = _polAxisQuantumCm2(p, crys, axis === "mag" ? "z" : axis);
+    const qZ = _polAxisQuantumCm2(p, crys, "z");
+
+    const hirshDip = _polComputeChargeDipole(p.hirshfeldCharges, crys);
+    const mullDip = _polComputeChargeDipole(p.mullikenCharges, crys);
+
+    // Atomic combined rows sorted by zSlabA
+    const atomRows = crys.atoms.map(at => {
+      const label = `${at.el}${at.ion}`;
+      const hQ = p.hirshfeldCharges.find(q => q.el === at.el && q.ion === at.ion)?.charge ?? null;
+      const mQ = p.mullikenCharges.find(q => q.el === at.el && q.ion === at.ion)?.charge ?? null;
+      const frc = p.forces.find(f => f.el === at.el && f.ion === at.ion) || null;
+      const bonds = (p.bonds || []).filter(b => b.a === label || b.b === label);
+      return {
+        label, el: at.el, ion: at.ion,
+        u: at.u, v: at.v, w: at.w,
+        zSlabA: at.zSlabA, dzRelA: at.dzRelA,
+        hirshfeldQ: hQ, mullikenQ: mQ,
+        fx: frc ? frc.fx : null, fy: frc ? frc.fy : null, fz: frc ? frc.fz : null,
+        bonds
+      };
+    }).sort((a, b) => a.zSlabA - b.zSlabA);
+
+    const maxFz = atomRows.reduce((mx, a) => (a.fz !== null ? Math.max(mx, Math.abs(a.fz)) : mx), 0);
+
+    c.metrics = {
+      hasBerry,
+      cart,
+      qAxis, qZ,
+      rawP3d, rawEl3d, rawIon3d,
+      unwrappedP3d: rawP3d,
+      branchShiftN: 0,
+      p3dZ,
+      unwrappedP3dZ: p3dZ,
+      branchShiftNZ: 0,
+      primaryVal: NaN,
+      elVal: NaN,
+      ionVal: NaN,
+      p2dAxis: NaN,
+      muDAxis: NaN,
+      muEaAxis: NaN,
+      pEffAxis: NaN,
+      p2dZ: NaN,
+      muDZ: NaN,
+      muEaZ: NaN,
+      pEffZ: NaN,
+      dPhiBerryEv: NaN,
+      dPhiEspEv: c.pot ? c.pot.deltaPhiEv : null,
+      wfLeftEv: c.pot?.wfLeftEv ?? null,
+      wfRightEv: c.pot?.wfRightEv ?? null,
+      dipCorrMev: Number.isFinite(p.dipoleCorrEnergyEv) ? p.dipoleCorrEnergyEv * 1000.0 : null,
+      eFinalEv: Number.isFinite(p.finalEnergyEv) ? p.finalEnergyEv : null,
+      eCorEv: Number.isFinite(p.dispEnergyEv) ? p.dispEnergyEv : (Number.isFinite(p.finalEnergyEv) ? p.finalEnergyEv : null),
+      fermiEv: Number.isFinite(p.fermiEv) ? p.fermiEv : null,
+      hirshDip,
+      mullDip,
+      atomRows,
+      maxFz
+    };
+  }
+
+  // Step 2: Berry-phase branch unwrapping (±n·P_Q) along sorted enabled cases
+  const unwrapSeries = (items, getRaw, getQ, setUnwrapped) => {
+    const valid = items.filter(c => Number.isFinite(getRaw(c)) && Number.isFinite(getQ(c)) && getQ(c) > 0);
+    if (!valid.length) return 0;
+    const sorted = [...valid].sort((a, b) => a.paramVal - b.paramVal);
+    // Anchor on the case closest to X = 0 so the zero-field state remains on branch n = 0
+    let anchorIdx = 0, bestAbs = Infinity;
+    sorted.forEach((c, idx) => {
+      const ab = Math.abs(c.paramVal);
+      if (ab < bestAbs) { bestAbs = ab; anchorIdx = idx; }
+    });
+    let totalShifted = 0;
+    setUnwrapped(sorted[anchorIdx], getRaw(sorted[anchorIdx]), 0);
+    const stepFrom = (fromIdx, dir) => {
+      let prevVal = getRaw(sorted[fromIdx]);
+      for (let i = fromIdx + dir; i >= 0 && i < sorted.length; i += dir) {
+        const cur = sorted[i];
+        const raw = getRaw(cur);
+        const q = getQ(cur);
+        const diff = raw - prevVal;
+        const nJump = (S.unwrapQ && Math.abs(diff) > 0.5 * q) ? -Math.round(diff / q) : 0;
+        const unw = raw + nJump * q;
+        if (nJump !== 0) totalShifted++;
+        setUnwrapped(cur, unw, nJump);
+        prevVal = unw;
+      }
+    };
+    stepFrom(anchorIdx, +1);
+    stepFrom(anchorIdx, -1);
+    return totalShifted;
+  };
+
+  const enabledCases = S.cases.filter(c => c.enabled);
+  let branchShiftsCount = 0;
+  if (axis !== "mag") {
+    branchShiftsCount = unwrapSeries(
+      enabledCases,
+      c => c.metrics.rawP3d,
+      c => c.metrics.qAxis,
+      (c, unw, n) => { c.metrics.unwrappedP3d = unw; c.metrics.branchShiftN = n; }
+    );
+  }
+  unwrapSeries(
+    enabledCases,
+    c => c.metrics.p3dZ,
+    c => c.metrics.qZ,
+    (c, unw, n) => { c.metrics.unwrappedP3dZ = unw; c.metrics.branchShiftNZ = n; }
+  );
+
+  // Step 3: Populate derived physical quantities after unwrapping
+  for (const c of S.cases) {
+    const m = c.metrics;
+    const crys = c.crys;
+    const p3d = m.unwrappedP3d;
+    const p3dZ = m.unwrappedP3dZ;
+    m.p2dAxis  = _polConvertFromP3d(p3d, crys, dEffA, "p2d");
+    m.muDAxis  = _polConvertFromP3d(p3d, crys, dEffA, "dipole_d");
+    m.muEaAxis = _polConvertFromP3d(p3d, crys, dEffA, "dipole_ea");
+    m.pEffAxis = _polConvertFromP3d(p3d, crys, dEffA, "peff");
+    m.primaryVal = _polConvertFromP3d(p3d, crys, dEffA, unit);
+    m.elVal    = _polConvertFromP3d(m.rawEl3d, crys, dEffA, unit);
+    m.ionVal   = _polConvertFromP3d(m.rawIon3d, crys, dEffA, unit);
+
+    m.p2dZ  = _polConvertFromP3d(p3dZ, crys, dEffA, "p2d");
+    m.muDZ  = _polConvertFromP3d(p3dZ, crys, dEffA, "dipole_d");
+    m.muEaZ = _polConvertFromP3d(p3dZ, crys, dEffA, "dipole_ea");
+    m.pEffZ = _polConvertFromP3d(p3dZ, crys, dEffA, "peff");
+    m.dPhiBerryEv = Number.isFinite(m.p2dZ) ? (m.p2dZ / PP_EPS0_PC_PER_M_V) : NaN;
+  }
+
+  // Step 4: Sweep-level Curve Fit, Polarizability α, Susceptibility χ_2D, ε_r & Dynamic Born Z*
+  const fitCases = enabledCases
+    .filter(c => Number.isFinite(c.paramVal) && Number.isFinite(c.metrics.primaryVal))
+    .sort((a, b) => a.paramVal - b.paramVal);
+
+  const distinctX = new Set(fitCases.map(c => Number(c.paramVal.toFixed(6)))).size;
+  const isEfield = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
+  let eUnitToVA = 1.0;
+  if (/v\s*\/\s*nm/i.test(S.paramUnit || "")) eUnitToVA = 0.1;
+  else if (/mv\s*\/\s*cm/i.test(S.paramUnit || "")) eUnitToVA = 0.01;
+
+  let primaryFit = null;
+  let alphaD_VA = null, alphaVolA3 = null, chi2dA = null, epsEff = null, epsLabel = axis === "z" ? "ε_⊥" : "ε_∥";
+  let p0Primary = null, r2Primary = null;
+  const bornZStarEst = [];
+
+  if (fitCases.length >= 2 && distinctX >= 2) {
+    const xs = fitCases.map(c => c.paramVal);
+    const ys = fitCases.map(c => c.metrics.primaryVal);
+    const deg = S.fitMode === "cubic" ? 3 : (S.fitMode === "quad" ? 2 : 1);
+    if (S.fitMode !== "none") {
+      primaryFit = _polSolvePolyFit(xs, ys, deg);
+    }
+    const linPrimary = _polSolvePolyFit(xs, ys, 1);
+    if (primaryFit) {
+      p0Primary = primaryFit.coeffs[0];
+      r2Primary = primaryFit.r2;
+    } else if (linPrimary) {
+      p0Primary = linPrimary.coeffs[0];
+      r2Primary = linPrimary.r2;
+    }
+
+    // Physical dielectric response from linear slopes vs E (V/Å)
+    const muFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.muDAxis), 1);
+    const p2dFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.p2dAxis), 1);
+    if (isEfield && muFit && p2dFit && axis !== "mag") {
+      alphaD_VA = muFit.coeffs[1] / eUnitToVA;
+      alphaVolA3 = alphaD_VA * POL_ALPHA_D_VA_TO_A3;
+      const dP2d_dE = p2dFit.coeffs[1] / eUnitToVA; // (pC/m) / (V/Å)
+      chi2dA = dP2d_dE / PP_EPS0_PC_PER_M_V;        // Å
+      if (axis === "z") {
+        epsLabel = "ε_⊥";
+        if (chi2dA > -dEffA && chi2dA < 0.98 * dEffA) {
+          epsEff = 1.0 / (1.0 - chi2dA / dEffA);
+        }
+      } else {
+        epsLabel = "ε_∥";
+        epsEff = 1.0 + chi2dA / dEffA;
+      }
+    }
+
+    // Dynamic Born effective charge Z*_i,zz = dF_i,z / dE_z across sweep
+    if (isEfield && fitCases[0].metrics.atomRows.length) {
+      for (const atomRef of fitCases[0].metrics.atomRows) {
+        const fxPts = [], fzPts = [], hqPts = [];
+        for (const fc of fitCases) {
+          const at = fc.metrics.atomRows.find(a => a.label === atomRef.label);
+          if (at && at.fz !== null) { fxPts.push(fc.paramVal * eUnitToVA); fzPts.push(at.fz); }
+          if (at && at.hirshfeldQ !== null) { hqPts.push([fc.paramVal * eUnitToVA, at.hirshfeldQ]); }
+        }
+        if (fxPts.length >= 2) {
+          const fFit = _polSolvePolyFit(fxPts, fzPts, 1);
+          const qFit = hqPts.length >= 2 ? _polSolvePolyFit(hqPts.map(p => p[0]), hqPts.map(p => p[1]), 1) : null;
+          if (fFit) {
+            bornZStarEst.push({
+              label: atomRef.label, el: atomRef.el,
+              zStarZZ: fFit.coeffs[1],
+              r2: fFit.r2,
+              dqH_dE: qFit ? qFit.coeffs[1] : null
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Reference energy E0 (closest to X = 0)
+  let eRef = null;
+  if (fitCases.length) {
+    let bestC = fitCases[0], bestA = Infinity;
+    for (const c of fitCases) {
+      if (c.metrics.eCorEv !== null && Math.abs(c.paramVal) < bestA) {
+        bestA = Math.abs(c.paramVal);
+        bestC = c;
+      }
+    }
+    eRef = bestC.metrics.eCorEv;
+  }
+
+  S.sweepSummary = {
+    nTotal: S.cases.length,
+    nEnabled: enabledCases.length,
+    nFit: fitCases.length,
+    distinctX,
+    isEfield,
+    branchShiftsCount,
+    primaryFit,
+    p0Primary,
+    r2Primary,
+    alphaD_VA,
+    alphaVolA3,
+    chi2dA,
+    epsEff,
+    epsLabel,
+    bornZStarEst,
+    eRef
+  };
+
+  if (S.activeCaseIdx >= S.cases.length) S.activeCaseIdx = Math.max(0, S.cases.length - 1);
+}
+
+// ============================================================================
+// Upload, Folder Grouping, Active Job Import & Realistic MoSSe E-Field Demo
+// ============================================================================
+
+async function handlePolSweepUpload(event, append = true) {
+  const input = event?.target;
+  const files = Array.from(input?.files || []);
+  if (input) input.value = "";
+  if (!files.length) return;
+  await loadPolSweepFileList(files, append);
+}
+window.handlePolSweepUpload = handlePolSweepUpload;
+
+async function loadPolSweepFileList(fileList, append = true) {
+  const S = window.POL_SWEEP_STATE;
+  const allFiles = Array.from(fileList || []);
+  const relevant = allFiles.filter(_polIsRelevantFile);
+  const skipped = allFiles.length - relevant.length;
+  if (!relevant.length) {
+    if (typeof showToast === "function") {
+      showToast("No CASTEP Polarization files (*.castep, *.cell, *.param, *.cst_esp, *.pot_fmt, *.xcd) found in selection.", "warning");
+    }
+    return;
+  }
+
+  // Group files by directory; if one flat directory has multiple .castep files with distinct stems, split by stem!
+  const dirGroups = new Map();
+  for (const f of relevant) {
+    const rel = String(f.webkitRelativePath || f.name).replace(/\\/g, "/");
+    const slash = rel.lastIndexOf("/");
+    const dir = slash >= 0 ? rel.slice(0, slash) : "";
+    if (!dirGroups.has(dir)) dirGroups.set(dir, []);
+    dirGroups.get(dir).push({ file: f, rel, name: f.name });
+  }
+
+  const caseBuckets = [];
+  for (const [dir, items] of dirGroups.entries()) {
+    const castepItems = items.filter(it => it.name.toLowerCase().endsWith(".castep"));
+    if (castepItems.length <= 1) {
+      const seed = castepItems[0]
+        ? castepItems[0].name.replace(/\.castep$/i, "")
+        : (items[0].name.replace(/\.[^.]+$/, ""));
+      caseBuckets.push({
+        key: dir || seed,
+        dir,
+        seed,
+        displayName: _polFormatFolderDisplayName(dir, seed),
+        items
+      });
+    } else {
+      // Multiple .castep files in the same folder -> split by stem!
+      for (const ci of castepItems) {
+        const stem = ci.name.replace(/\.castep$/i, "");
+        const stemLow = stem.toLowerCase();
+        const companions = items.filter(it => {
+          const nLow = it.name.toLowerCase();
+          return nLow === ci.name.toLowerCase() || nLow.startsWith(stemLow + ".") || nLow.startsWith(stemLow + "_");
+        });
+        caseBuckets.push({
+          key: dir ? `${dir}/${stem}` : stem,
+          dir,
+          seed: stem,
+          displayName: stem,
+          items: companions
+        });
+      }
+    }
+  }
+
+  // Clear demo cases automatically when real data is uploaded
+  if (!append || S.cases.every(c => c.isDemo)) {
+    S.cases = [];
+  }
+
+  let added = 0, updated = 0;
+  for (const b of caseBuckets) {
+    let castepText = "", cellText = "", paramText = "", potRaw = null, bandsObj = null;
+    const loadedNames = [];
+
+    for (const it of b.items) {
+      const low = it.name.toLowerCase();
+      loadedNames.push(it.name);
+      try {
+        if (low.endsWith(".castep")) {
+          const t = await it.file.text();
+          // Prefer the .castep containing Berry phase polarisation if multiple ever exist
+          if (!castepText || t.includes("Berry phase polarisation")) castepText = t;
+        } else if (low.endsWith(".cell")) {
+          if (!cellText || !low.includes("bandstr")) cellText = await it.file.text();
+        } else if (low.endsWith(".param")) {
+          if (!paramText || !low.includes("bandstr")) paramText = await it.file.text();
+        } else if (low.endsWith(".cst_esp")) {
+          const buf = await it.file.arrayBuffer();
+          const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
+          if (parsed) potRaw = parsed;
+        } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
+          if (!potRaw) {
+            const parsed = parseCastepPotFmtText(await it.file.text(), it.name, "c");
+            if (parsed) potRaw = parsed;
+          }
+        } else if (low.endsWith(".xcd")) {
+          if (!potRaw) {
+            const parsed = parseCastepPotentialXcdText(await it.file.text(), it.name);
+            if (parsed) potRaw = parsed;
+          }
+        } else if (low.endsWith(".bands") && typeof parseCastepBandsTextClient === "function") {
+          const pb = parseCastepBandsTextClient(await it.file.text());
+          if (pb) bandsObj = pb;
+        }
+      } catch (err) {
+        console.warn("[PolarSweep] Failed reading file:", it.name, err);
+      }
+    }
+
+    if (!castepText && !potRaw) continue;
+    const built = _polBuildCaseFromData({
+      name: b.displayName,
+      folderName: b.dir ? b.dir.split("/").pop() : "",
+      folderPath: b.dir || b.seed,
+      seed: b.seed,
+      filesLoaded: loadedNames,
+      castepText, cellText, paramText, potRaw, bandsObj
+    });
+
+    const existIdx = S.cases.findIndex(c => c.folderPath && c.folderPath === built.folderPath && c.seed === built.seed);
+    if (existIdx >= 0) {
+      built.id = S.cases[existIdx].id;
+      S.cases[existIdx] = built;
+      updated++;
+    } else {
+      S.cases.push(built);
+      added++;
+    }
+  }
+
+  if (added + updated === 0) {
+    if (typeof showToast === "function") {
+      showToast("Selected files did not contain readable CASTEP *.castep or electrostatic potential data.", "warning");
+    }
+    return;
+  }
+
+  if (S.sortMode === "param") _polApplySort(false);
+  S.activeCaseIdx = Math.max(0, S.cases.length - 1);
+  _polRecomputeAll();
+  renderPolSweepAll();
+
+  if (typeof showToast === "function") {
+    const skipTxt = skipped > 0 ? ` (auto-skipped ${skipped} non-essential binary/aux files)` : "";
+    showToast(`Loaded ${added + updated} CASTEP Polarization case(s)${skipTxt}.`, "success");
+  }
+}
+window.loadPolSweepFileList = loadPolSweepFileList;
+
+async function importActiveCastepJobToPolSweep() {
+  const S = window.POL_SWEEP_STATE;
+  const job = _ppGetActiveJob();
+  if (!job || (!job.castep_text && !job.potential_xcd && !job.potential_data)) {
+    if (typeof showToast === "function") {
+      showToast("No active CASTEP job with *.castep or Potential data found in Data Analysis.", "warning");
+    }
+    return;
+  }
+  if (S.cases.every(c => c.isDemo)) S.cases = [];
+
+  let potRaw = job.potential_xcd || job.potential_data
+    || (job.potential_xcd_text ? parseCastepPotentialXcdText(job.potential_xcd_text, job.potential_xcd_file || "Potential.xcd") : null);
+  const loadedNames = [];
+  if (job.castep_file || job.castep_text) loadedNames.push(job.castep_file || `${job.seed || "Job"}.castep`);
+  if (job.cell_file || job.cell_text) loadedNames.push(job.cell_file || `${job.seed || "Job"}.cell`);
+  if (job.param_file || job.param_text) loadedNames.push(job.param_file || `${job.seed || "Job"}.param`);
+
+  if (!potRaw && job._fileMap) {
+    for (const [k, f] of Object.entries(job._fileMap)) {
+      const low = k.toLowerCase();
+      if (low.endsWith(".cst_esp")) {
+        potRaw = parseCastepCstEspArrayBuffer(await f.arrayBuffer(), f.name, "c");
+        if (potRaw) { loadedNames.push(f.name); break; }
+      } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
+        potRaw = parseCastepPotFmtText(await f.text(), f.name, "c");
+        if (potRaw) { loadedNames.push(f.name); break; }
+      } else if (low.endsWith(".xcd")) {
+        potRaw = parseCastepPotentialXcdText(await f.text(), f.name);
+        if (potRaw) { loadedNames.push(f.name); break; }
+      }
+    }
+  }
+
+  const folderPath = job.folder || job.folder_path || job.title || job.seed || "Active Job";
+  const built = _polBuildCaseFromData({
+    name: job.title || job.seed || "Active CASTEP Job",
+    folderName: String(folderPath).replace(/\\/g, "/").split("/").filter(Boolean).pop() || "",
+    folderPath,
+    seed: job.seed || "CASTEP",
+    filesLoaded: loadedNames,
+    castepText: job.castep_text || "",
+    cellText: job.cell_text || "",
+    paramText: job.param_text || "",
+    potRaw,
+    bandsObj: job.dos_bands || job.bandstr_bands || null
+  });
+
+  S.cases.push(built);
+  if (S.sortMode === "param") _polApplySort(false);
+  S.activeCaseIdx = S.cases.indexOf(built);
+  _polRecomputeAll();
+  renderPolSweepAll();
+  if (typeof showToast === "function") showToast(`Imported "${built.name}" into Polarization Sweep!`, "success");
+}
+window.importActiveCastepJobToPolSweep = importActiveCastepJobToPolSweep;
+
+function loadPolSweepDemo() {
+  const S = window.POL_SWEEP_STATE;
+  // 9-point Janus monolayer MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)
+  // Calibrated exactly to CASTEP 2026 PBE+G06 Janus MoSSe Berry-phase output at E_z = 0:
+  //   a = 3.268226 Å, c = 18.752411 Å, V = 173.464986 Å³, A = 9.250276 Å², SG 156 (P3m1)
+  //   P_z(0) = +0.003269 C/m² (P_2D,z = +6.130 pC/m, μ_z = +0.1700 D, ΔΦ = +0.6924 eV)
+  //   Physical out-of-plane polarizability α_zz ≈ 1.27 D/(V/Å) (χ_2D ≈ 5.19 Å, ε_⊥ ≈ 4.96, Laturia et al. 2018)
+  const fields = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8];
+  const cLen = 18.752411;
+  const vol = 173.464986;
+  const pz0 = 0.003269;          // C/m² at E = 0
+  const dpz_dE = 0.02450;        // C/m² per (V/Å) -> dP_2D/dE = 45.94 pC/m/(V/Å), α_zz = 1.27 D/(V/Å), ε_⊥ ≈ 4.96
+  const dpz2 = -0.0009;          // gentle quadratic hyperpolarizability
+  const eCor0 = -757.916004;
+  const ef0 = -3.844841;
+
+  S.cases = fields.map((Ez) => {
+    const pzTot = pz0 + dpz_dE * Ez + dpz2 * Ez * Ez;
+    const pzIon = 0.044681 + 0.0046 * Ez;
+    const pzEl  = pzTot - pzIon;
+    const pxTot = -0.174279 + 0.0004 * Ez;
+    const pyTot =  0.301860 - 0.0007 * Ez;
+    const p2dZ = pzTot * cLen * 100.0;
+    const muEa = (pzTot * vol * POL_CM2_TO_DEBYE_PER_A3) / PP_E_ANG_TO_DEBYE;
+    // Stark shift ΔE = -μ0*E - 0.5*α_eA*E² (in eV)
+    const mu0Ea = 0.03539;
+    const alphaEa = 1.274 / PP_E_ANG_TO_DEBYE;
+    const eCor = eCor0 - mu0Ea * Ez - 0.5 * alphaEa * Ez * Ez;
+    const dipDe = 0.00054 * Math.pow(Math.max(0.05, Math.abs(pzTot / pz0)), 1.9);
+    const ef = ef0 + 0.042 * Ez;
+
+    // Hirshfeld & Mulliken charges + Hellmann-Feynman forces F_i,z ≈ Z*_i,zz * E_z
+    const qH_S  = -0.330 - 0.058 * Ez;
+    const qH_Se = -0.260 + 0.064 * Ez;
+    const qH_Mo = -(qH_S + qH_Se);
+    const qM_S  = -0.087 - 0.041 * Ez;
+    const qM_Se =  0.001 + 0.046 * Ez;
+    const qM_Mo = -(qM_S + qM_Se);
+
+    const fz_S  = -0.00277 - 0.42 * Ez;
+    const fz_Se =  0.00358 + 0.39 * Ez;
+    const fz_Mo = -(fz_S + fz_Se);
+
+    // Subtle field-induced bond stretch (inverse piezoelectric d33)
+    const dSMo = 2.44097 - 0.0035 * Ez;
+    const dSeMo = 2.53304 + 0.0042 * Ez;
+
+    // Synthetic smooth V(z) potential profile with accurate Helmholtz ΔΦ = vacLeft - vacRight = P_2D,z / ε0
+    // Deep realistic DFT nuclear wells (~32–40 eV) so |ΔΦ| stays well below the 16% vacuum detection threshold across ±0.8 V/Å
+    const dPhiEv = p2dZ / PP_EPS0_PC_PER_M_V;
+    const nZ = 160;
+    const xRaw = [], vRawEv = [];
+    for (let i = 0; i <= nZ; i++) {
+      const u = i / nZ;
+      // Slab centered at u = 0.50: S at 0.417, Mo at 0.500, Se at 0.591 (matching user's Polarization.castep!)
+      const gS  = -30.5 * Math.exp(-Math.pow((u - 0.417) / 0.026, 2));
+      const gMo = -42.0 * Math.exp(-Math.pow((u - 0.500) / 0.030, 2));
+      const gSe = -28.5 * Math.exp(-Math.pow((u - 0.591) / 0.027, 2));
+      const step = -0.5 * dPhiEv * Math.tanh((u - 0.50) / 0.052);
+      // Periodic kink smoothly returning at u=0/1 (CASTEP self-consistent dipole plane)
+      const vacBase = 2.0 + step - (u < 0.025 ? (-0.5 * dPhiEv * (1 - u / 0.025)) : (u > 0.975 ? (0.5 * dPhiEv * (1 - (1 - u) / 0.025)) : 0));
+      xRaw.push(u);
+      vRawEv.push(vacBase + gS + gMo + gSe);
+    }
+
+    const polar = {
+      hasBerry: true,
+      recipRows: [
+        { label: "G_1", dir: [1, 0, 0], elec: -0.089763, ionic: 0.251226, total: 0.161463 + 0.0002 * Ez, quantum: 0.5228 },
+        { label: "G_2", dir: [0, 1, 0], elec: -0.648735, ionic: 0.675021, total: 0.026286 - 0.0003 * Ez, quantum: 0.6750 },
+        { label: "G_3", dir: [0, 0, 1], elec: pzEl, ionic: pzIon, total: pzTot, quantum: 3.4641 }
+      ],
+      cartCm2: {
+        ionic: [-0.251226, 0.435136, pzIon],
+        elec:  [pxTot + 0.251226, pyTot - 0.435136, pzEl],
+        total: [pxTot, pyTot, pzTot]
+      },
+      cartBohr: {
+        ionic: [-0.251226 / PP_E_BOHR2_TO_CM2, 0.435136 / PP_E_BOHR2_TO_CM2, pzIon / PP_E_BOHR2_TO_CM2],
+        elec:  [(pxTot + 0.251226) / PP_E_BOHR2_TO_CM2, (pyTot - 0.435136) / PP_E_BOHR2_TO_CM2, pzEl / PP_E_BOHR2_TO_CM2],
+        total: [pxTot / PP_E_BOHR2_TO_CM2, pyTot / PP_E_BOHR2_TO_CM2, pzTot / PP_E_BOHR2_TO_CM2]
+      },
+      dipoleCorrMode: "SELF CONSISTENT",
+      dipoleCorrDir: "Z",
+      dipoleCorrEnergyEv: dipDe,
+      appliedEfield: [0, 0, Ez],
+      fermiEv: ef,
+      finalEnergyEv: eCor + 0.671435,
+      sedcCorrectionEv: -0.671435,
+      dispEnergyEv: eCor,
+      xcFunctional: "PBE + G06",
+      cutoffEv: 650,
+      kmesh: "9×9×1",
+      spinMode: "Non-Spin-Polarized",
+      cellVectors: [[3.268226, 0, 0], [-1.634113, 2.830367, 0], [0, 0, cLen]],
+      latticeParams: { a: 3.268226, b: 3.268226, c: cLen, alpha: 90, beta: 90, gamma: 120 },
+      cellVolA3: vol,
+      cellAreaA2: 9.250276,
+      spaceGroup: "156: P3m1",
+      activeSpaceGroup: "156: P3m1",
+      formula: "SSeMo",
+      atoms: [
+        { el: "S",  ion: 1, u: 0.666667, v: 0.333333, w: 0.416806 },
+        { el: "Mo", ion: 1, u: 0.333333, v: 0.666667, w: 0.500000 },
+        { el: "Se", ion: 1, u: 0.666667, v: 0.333333, w: 0.590948 }
+      ],
+      forces: [
+        { el: "S",  ion: 1, fx: 0, fy: 0, fz: fz_S },
+        { el: "Se", ion: 1, fx: 0, fy: 0, fz: fz_Se },
+        { el: "Mo", ion: 1, fx: 0, fy: 0, fz: fz_Mo }
+      ],
+      bonds: [
+        { a: "S1",  b: "Mo1", pop: 1.07, lengthA: dSMo },
+        { a: "Se1", b: "Mo1", pop: 1.06, lengthA: dSeMo }
+      ],
+      mullikenCharges: [
+        { el: "S",  ion: 1, charge: qM_S },
+        { el: "Se", ion: 1, charge: qM_Se },
+        { el: "Mo", ion: 1, charge: qM_Mo }
+      ],
+      hirshfeldCharges: [
+        { el: "S",  ion: 1, charge: qH_S },
+        { el: "Se", ion: 1, charge: qH_Se },
+        { el: "Mo", ion: 1, charge: qH_Mo }
+      ],
+      bornCharges: []
+    };
+
+    const crys = _ppExtractCrystalInfo(null, polar);
+    const potRaw = {
+      sourceFile: `MoSSe_E${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}.cst_esp`,
+      sourceFormat: "Demo V(z) Profile",
+      axis: "c", isFractional: true, xRaw, vRawEv,
+      fermiEv: ef, vacSingleEv: null, vacTopEv: null, vacBotEv: null,
+      titleText: `Janus MoSSe V(z) at E_z = ${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`
+    };
+    const pot = _ppProcessPotentialCurve(potRaw, crys, {
+      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw", fallbackFermiEv: ef
+    });
+    const tag = Ez === 0 ? "E=0.0 (Pristine)" : `E=${Ez > 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`;
+    return {
+      id: `pol_demo_${Ez}`,
+      name: `MoSSe_${tag}`,
+      folderName: `MoSSe_Ez_${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}`,
+      folderPath: `MoSSe_Efield_Sweep/Ez_${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}`,
+      seed: "Polarization",
+      paramVal: Ez,
+      paramSource: "EXTERNAL_EFIELD",
+      enabled: true,
+      filesLoaded: ["Polarization.castep", "Polarization.cell", "Polarization.param", `MoSSe_Ez_${Ez.toFixed(1)}.cst_esp`],
+      polar, crys, potRaw, pot, metrics: null, isDemo: true
+    };
+  });
+
+  S.paramName = "Electric field";
+  S.paramUnit = "V/Å";
+  S.axis = "z";
+  S.unit = "p2d";
+  S.dEffA = 6.50;
+  S.activeCaseIdx = 4; // Center E = 0.0 V/Å
+  _polSyncControlInputs();
+  _polRecomputeAll();
+  renderPolSweepAll();
+  if (typeof showToast === "function") {
+    showToast("Loaded 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å, calibrated to CASTEP 2026)!", "success");
+  }
+}
+window.loadPolSweepDemo = loadPolSweepDemo;
+
+function clearPolSweepData() {
+  const S = window.POL_SWEEP_STATE;
+  S.cases = [];
+  S.activeCaseIdx = 0;
+  S.sweepSummary = null;
+  S.panelGeoms = [];
+  renderPolSweepAll();
+  if (typeof showToast === "function") showToast("Cleared all Polarization Sweep cases.", "info");
+}
+window.clearPolSweepData = clearPolSweepData;
+
+function _polSyncControlInputs() {
+  const S = window.POL_SWEEP_STATE;
+  const setV = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.type === "checkbox") el.checked = Boolean(v);
+    else el.value = String(v);
+  };
+  setV("pol-axis-select", S.axis);
+  setV("pol-unit-select", S.unit);
+  setV("pol-deff-input", S.dEffA.toFixed(2));
+  setV("pol-fit-mode", S.fitMode);
+  setV("pol-param-name", S.paramName);
+  setV("pol-param-unit", S.paramUnit);
+  setV("pol-unwrap-q", S.unwrapQ);
+  setV("pol-show-decomp", S.showDecomp);
+  setV("pol-show-fit", S.showFit);
+  setV("pol-show-labels", S.showLabels);
+}
+
+function resetPolSweepSettings() {
+  const S = window.POL_SWEEP_STATE;
+  S.axis = "z";
+  S.unit = "p2d";
+  S.dEffA = 6.50;
+  S.fitMode = "linear";
+  S.paramName = "Electric field";
+  S.paramUnit = "V/Å";
+  S.unwrapQ = true;
+  S.showDecomp = false;
+  S.showFit = true;
+  S.showLabels = false;
+  S.zoom = 1.0;
+  _polSyncControlInputs();
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.resetPolSweepSettings = resetPolSweepSettings;
+
+function onPolSweepControlChange() {
+  const S = window.POL_SWEEP_STATE;
+  S.axis = document.getElementById("pol-axis-select")?.value || "z";
+  S.unit = document.getElementById("pol-unit-select")?.value || "p2d";
+  const deff = parseFloat(document.getElementById("pol-deff-input")?.value);
+  if (Number.isFinite(deff) && deff >= 0.5) S.dEffA = deff;
+  S.fitMode = document.getElementById("pol-fit-mode")?.value || "linear";
+  S.unwrapQ = !!document.getElementById("pol-unwrap-q")?.checked;
+  S.showDecomp = !!document.getElementById("pol-show-decomp")?.checked;
+  S.showFit = !!document.getElementById("pol-show-fit")?.checked;
+  S.showLabels = !!document.getElementById("pol-show-labels")?.checked;
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.onPolSweepControlChange = onPolSweepControlChange;
+
+function onPolSweepParamMetaChange() {
+  const S = window.POL_SWEEP_STATE;
+  S.paramName = (document.getElementById("pol-param-name")?.value || "Electric field").trim() || "Electric field";
+  S.paramUnit = (document.getElementById("pol-param-unit")?.value || "").trim();
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.onPolSweepParamMetaChange = onPolSweepParamMetaChange;
+
+function setPolSweepView(view) {
+  const S = window.POL_SWEEP_STATE;
+  S.activeView = view || "sweep_p";
+  document.querySelectorAll("#pol-view-tab-bar .sv-view-tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-pol-view") === S.activeView);
+  });
+  _polDrawMainCanvas();
+}
+window.setPolSweepView = setPolSweepView;
+
+function stepPolSweepZoom(dir) {
+  const S = window.POL_SWEEP_STATE;
+  S.zoom = Math.max(0.6, Math.min(2.4, Number((S.zoom * (dir > 0 ? 1.15 : 1 / 1.15)).toFixed(2))));
+  const b = document.getElementById("pol-zoom-badge");
+  if (b) b.textContent = `${Math.round(S.zoom * 100)}%`;
+  _polDrawMainCanvas();
+}
+window.stepPolSweepZoom = stepPolSweepZoom;
+
+function resetPolSweepZoom() {
+  window.POL_SWEEP_STATE.zoom = 1.0;
+  const b = document.getElementById("pol-zoom-badge");
+  if (b) b.textContent = "100%";
+  _polDrawMainCanvas();
+}
+window.resetPolSweepZoom = resetPolSweepZoom;
+
+function selectPolSweepCaseIdx(idx) {
+  const S = window.POL_SWEEP_STATE;
+  const i = parseInt(idx, 10);
+  if (!Number.isFinite(i) || i < 0 || i >= S.cases.length) return;
+  S.activeCaseIdx = i;
+  renderPolSweepAll();
+}
+window.selectPolSweepCaseIdx = selectPolSweepCaseIdx;
+
+function stepPolSweepCase(delta) {
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases.length) return;
+  S.activeCaseIdx = (S.activeCaseIdx + delta + S.cases.length) % S.cases.length;
+  renderPolSweepAll();
+}
+window.stepPolSweepCase = stepPolSweepCase;
+
+function _polApplySort(toggleIfSame = false, mode = null) {
+  const S = window.POL_SWEEP_STATE;
+  if (mode) {
+    if (toggleIfSame && S.sortMode === mode) S.sortAsc = !S.sortAsc;
+    else { S.sortMode = mode; S.sortAsc = true; }
+  }
+  const activeId = S.cases[S.activeCaseIdx]?.id;
+  const dir = S.sortAsc ? 1 : -1;
+  if (S.sortMode === "param") {
+    S.cases.sort((a, b) => (a.paramVal - b.paramVal) * dir || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  } else if (S.sortMode === "name") {
+    S.cases.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) * dir);
+  }
+  if (activeId) {
+    const ni = S.cases.findIndex(c => c.id === activeId);
+    if (ni >= 0) S.activeCaseIdx = ni;
+  }
+}
+
+function sortPolSweepCases(mode) {
+  _polApplySort(true, mode);
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.sortPolSweepCases = sortPolSweepCases;
+
+function togglePolSweepCase(idx, checked) {
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases[idx]) return;
+  S.cases[idx].enabled = Boolean(checked);
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.togglePolSweepCase = togglePolSweepCase;
+
+function updatePolSweepCaseParam(idx, rawVal) {
+  const S = window.POL_SWEEP_STATE;
+  const v = parseFloat(rawVal);
+  if (!S.cases[idx] || !Number.isFinite(v)) return;
+  S.cases[idx].paramVal = v;
+  S.cases[idx].paramSource = "edited";
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.updatePolSweepCaseParam = updatePolSweepCaseParam;
+
+function removePolSweepCase(idx) {
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases[idx]) return;
+  S.cases.splice(idx, 1);
+  if (S.activeCaseIdx >= S.cases.length) S.activeCaseIdx = Math.max(0, S.cases.length - 1);
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.removePolSweepCase = removePolSweepCase;
+
+function _polRowDragStart(ev, idx) {
+  window.POL_SWEEP_STATE.dragSrcIdx = idx;
+  ev.dataTransfer.effectAllowed = "move";
+  ev.currentTarget.style.opacity = "0.45";
+}
+function _polRowDragOver(ev) {
+  ev.preventDefault();
+  ev.currentTarget.style.boxShadow = "inset 0 2px 0 #b45309";
+}
+function _polRowDragLeave(ev) {
+  ev.currentTarget.style.boxShadow = "";
+}
+function _polRowDrop(ev, destIdx) {
+  ev.preventDefault();
+  ev.currentTarget.style.boxShadow = "";
+  const S = window.POL_SWEEP_STATE;
+  const src = S.dragSrcIdx;
+  if (src < 0 || src === destIdx || !S.cases[src]) return;
+  const activeId = S.cases[S.activeCaseIdx]?.id;
+  const [moved] = S.cases.splice(src, 1);
+  S.cases.splice(destIdx, 0, moved);
+  S.sortMode = "manual";
+  if (activeId) S.activeCaseIdx = Math.max(0, S.cases.findIndex(c => c.id === activeId));
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+function _polRowDragEnd(ev) {
+  ev.currentTarget.style.opacity = "";
+  window.POL_SWEEP_STATE.dragSrcIdx = -1;
+}
+window._polRowDragStart = _polRowDragStart;
+window._polRowDragOver = _polRowDragOver;
+window._polRowDragLeave = _polRowDragLeave;
+window._polRowDrop = _polRowDrop;
+window._polRowDragEnd = _polRowDragEnd;
+
+// ============================================================================
+// Publication High-DPI Canvas Renderer (4 Interactive Views)
+// ============================================================================
+
+function _polGetPlotStyle() {
+  const st = (typeof getCastepPlotStyle === "function") ? getCastepPlotStyle() : {};
+  return {
+    fontFamily: st.fontFamily || "'Times New Roman', Times, serif",
+    titleSize: st.titleSize || 14,
+    axisLabelSize: st.axisLabelSize || 13,
+    tickSize: st.tickSize || 11.5,
+    legendSize: st.legendSize || 10.8,
+    borderWidth: st.borderWidth || 1.5,
+    lineWidth: st.lineWidth || 2.1,
+    tickDir: st.tickDir || "in",
+    gridMode: st.gridMode || "subtle",
+    boldAxes: st.boldAxes !== false,
+    inkColor: st.inkColor || "#0f172a",
+    exportScale: st.exportScale || 4
+  };
+}
+
+function _polNiceTicks(lo, hi, targetCount = 5) {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { lo: 0, hi: 1, ticks: [0, 0.5, 1] };
+  if (Math.abs(hi - lo) < 1e-12) {
+    const pad = Math.abs(lo) > 1e-6 ? Math.abs(lo) * 0.2 : 1.0;
+    lo -= pad; hi += pad;
+  }
+  const span = hi - lo;
+  const rawStep = span / Math.max(2, targetCount);
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / mag;
+  const niceNorm = norm <= 1.5 ? 1 : (norm <= 3 ? 2 : (norm <= 7 ? 5 : 10));
+  const step = niceNorm * mag;
+  const tStart = Math.ceil((lo - 1e-10 * step) / step) * step;
+  const ticks = [];
+  for (let v = tStart; v <= hi + 1e-9 * step && ticks.length < 16; v += step) {
+    ticks.push(_polCleanZero(v, 8));
+  }
+  return { lo, hi, step, ticks };
+}
+
+function _polFmtTick(v, step) {
+  const c = _polCleanZero(v, 7);
+  if (Math.abs(c) < 1e-12) return "0";
+  const dec = step >= 1 ? 0 : Math.min(4, Math.max(1, Math.ceil(-Math.log10(Math.max(1e-8, step)))));
+  return c.toFixed(dec);
+}
+
+function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel, title, st, opts = {}) {
+  const xTk = _polNiceTicks(xLo, xHi, opts.xTicks || 5);
+  const yTk = _polNiceTicks(yLo, yHi, opts.yTicks || 5);
+  const toX = (x) => px + ((x - xLo) / Math.max(1e-12, xHi - xLo)) * pw;
+  const toY = (y) => py + ph - ((y - yLo) / Math.max(1e-12, yHi - yLo)) * ph;
+
+  ctx.save();
+  // Grid lines
+  if (st.gridMode !== "off") {
+    ctx.strokeStyle = st.gridMode === "normal" ? "#e2e8f0" : "rgba(148, 163, 184, 0.34)";
+    ctx.lineWidth = 0.85;
+    if (st.gridMode === "subtle") ctx.setLineDash([4, 4]);
+    for (const xv of xTk.ticks) {
+      const gx = toX(xv);
+      if (gx > px + 2 && gx < px + pw - 2) {
+        ctx.beginPath(); ctx.moveTo(gx, py); ctx.lineTo(gx, py + ph); ctx.stroke();
+      }
+    }
+    for (const yv of yTk.ticks) {
+      const gy = toY(yv);
+      if (gy > py + 2 && gy < py + ph - 2) {
+        ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+  }
+
+  // Zero reference lines
+  if (yLo < 0 && yHi > 0) {
+    const zy = toY(0);
+    ctx.strokeStyle = "rgba(71, 85, 105, 0.45)";
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(px, zy); ctx.lineTo(px + pw, zy); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (opts.zeroXLine && xLo < 0 && xHi > 0) {
+    const zx = toX(0);
+    ctx.strokeStyle = "rgba(71, 85, 105, 0.38)";
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(zx, py); ctx.lineTo(zx, py + ph); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Outer Frame Border
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = st.borderWidth;
+  ctx.strokeRect(px, py, pw, ph);
+
+  // Ticks & Tick Labels
+  const tLen = 5;
+  const dirIn = st.tickDir !== "out";
+  ctx.fillStyle = st.inkColor;
+  ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (const xv of xTk.ticks) {
+    const gx = toX(xv);
+    if (gx < px - 1 || gx > px + pw + 1) continue;
+    ctx.beginPath();
+    ctx.moveTo(gx, py + ph); ctx.lineTo(gx, py + ph + (dirIn ? -tLen : tLen));
+    ctx.moveTo(gx, py); ctx.lineTo(gx, py + (dirIn ? tLen : -tLen));
+    ctx.stroke();
+    ctx.fillText(_polFmtTick(xv, xTk.step), gx, py + ph + (dirIn ? 5 : 9));
+  }
+
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const yv of yTk.ticks) {
+    const gy = toY(yv);
+    if (gy < py - 1 || gy > py + ph + 1) continue;
+    ctx.beginPath();
+    ctx.moveTo(px, gy); ctx.lineTo(px + (dirIn ? tLen : -tLen), gy);
+    if (!opts.rightAxis) {
+      ctx.moveTo(px + pw, gy); ctx.lineTo(px + pw + (dirIn ? -tLen : tLen), gy);
+    }
+    ctx.stroke();
+    ctx.fillText(_polFmtTick(yv, yTk.step), px - (dirIn ? 6 : 10), gy);
+  }
+
+  // Axis labels & Title
+  const wFont = st.boldAxes ? "bold " : "";
+  ctx.fillStyle = st.inkColor;
+  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(xLabel, px + pw * 0.5, py + ph + 24);
+
+  ctx.save();
+  ctx.translate(px - 52, py + ph * 0.5);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(yLabel, 0, 0);
+  ctx.restore();
+
+  if (title) {
+    ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(title, px, py - 9);
+  }
+
+  ctx.restore();
+  return { px, py, pw, ph, xLo, xHi, yLo, yHi, toX, toY };
+}
+
+function _polShortName(s, maxLen = 22) {
+  const str = String(s || "");
+  return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
+}
+
+function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)") {
+  const m = c.metrics;
+  const padL = 74, padR = 24, padT = 44, padB = 54;
+  const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
+  const cart = m.cart;
+  const axes = [
+    { key: "x", label: "P_x", el: cart ? cart.elec[0] : 0, ion: cart ? cart.ionic[0] : 0, tot: cart ? cart.total[0] : 0 },
+    { key: "y", label: "P_y", el: cart ? cart.elec[1] : 0, ion: cart ? cart.ionic[1] : 0, tot: cart ? cart.total[1] : 0 },
+    { key: "z", label: "P_z", el: cart ? cart.elec[2] : 0, ion: cart ? cart.ionic[2] : 0, tot: cart ? cart.total[2] : 0 }
+  ];
+  const allVals = axes.flatMap(a => [a.el, a.ion, a.tot, 0]);
+  const vMin = Math.min(...allVals), vMax = Math.max(...allVals);
+  const pad = Math.max(0.05, (vMax - vMin) * 0.22);
+  const yLo = vMin - pad, yHi = vMax + pad;
+  const toY = (v) => py + ph - ((v - yLo) / Math.max(1e-9, yHi - yLo)) * ph;
+  const yZero = toY(0);
+
+  ctx.save();
+  // Frame & Y ticks
+  const yTk = _polNiceTicks(yLo, yHi, 5);
+  if (st.gridMode !== "off") {
+    ctx.strokeStyle = "rgba(148,163,184,0.32)";
+    ctx.lineWidth = 0.85;
+    ctx.setLineDash([4, 4]);
+    for (const yv of yTk.ticks) {
+      const gy = toY(yv);
+      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  ctx.strokeStyle = "rgba(15,23,42,0.5)";
+  ctx.lineWidth = 1.0;
+  ctx.beginPath(); ctx.moveTo(px, yZero); ctx.lineTo(px + pw, yZero); ctx.stroke();
+
+  const grpW = pw / 3;
+  const barW = Math.min(28, grpW * 0.21);
+  const colors = [
+    { key: "el",  name: "Electronic", fill: "#2563eb", stroke: "#1d4ed8" },
+    { key: "ion", name: "Ionic",      fill: "#f59e0b", stroke: "#b45309" },
+    { key: "tot", name: "Total",      fill: "#059669", stroke: "#065f46" }
+  ];
+
+  axes.forEach((ax, i) => {
+    const cx = px + (i + 0.5) * grpW;
+    colors.forEach((col, j) => {
+      const val = ax[col.key];
+      const bx = cx + (j - 1) * (barW + 4) - barW * 0.5;
+      const by = toY(val);
+      const top = Math.min(by, yZero);
+      const bh = Math.max(2, Math.abs(by - yZero));
+      ctx.fillStyle = col.fill;
+      ctx.globalAlpha = col.key === "tot" ? 0.92 : 0.78;
+      ctx.fillRect(bx, top, barW, bh);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = col.stroke;
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(bx, top, barW, bh);
+    });
+    // Value callout for Total
+    ctx.fillStyle = "#065f46";
+    ctx.font = `bold ${Math.max(9.5, st.tickSize - 1)}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    const tY = toY(ax.tot);
+    ctx.textBaseline = ax.tot >= 0 ? "bottom" : "top";
+    ctx.fillText(_polFmtSigned(ax.tot, 4), cx + barW + 4, tY + (ax.tot >= 0 ? -4 : 4));
+
+    // X category label
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `bold ${st.tickSize}px ${st.fontFamily}`;
+    ctx.textBaseline = "top";
+    ctx.fillText(ax.label, cx, py + ph + 8);
+  });
+
+  // Border + Y ticks
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = st.borderWidth;
+  ctx.strokeRect(px, py, pw, ph);
+  ctx.fillStyle = st.inkColor;
+  ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const yv of yTk.ticks) {
+    const gy = toY(yv);
+    if (gy < py || gy > py + ph) continue;
+    ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + 5, gy); ctx.stroke();
+    ctx.fillText(_polFmtTick(yv, yTk.step), px - 6, gy);
+  }
+
+  const wFont = st.boldAxes ? "bold " : "";
+  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.save();
+  ctx.translate(px - 50, py + ph * 0.5);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("Berry Polarization P (C/m²)", 0, 0);
+  ctx.restore();
+
+  ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(`${titlePrefix} Cartesian Berry-Phase Breakdown (${c.crys.formula})`, px, py - 9);
+
+  // Legend
+  let lx = px + 8, ly = py + 12;
+  ctx.font = `${st.legendSize}px ${st.fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  colors.forEach(col => {
+    ctx.fillStyle = col.fill;
+    ctx.fillRect(lx, ly - 5, 11, 10);
+    ctx.fillStyle = st.inkColor;
+    ctx.fillText(col.name, lx + 15, ly);
+    lx += ctx.measureText(col.name).width + 28;
+  });
+
+  // Out-of-plane callout pill
+  const callTxt = `P_2D,z = ${_polFmtSigned(m.p2dZ, 3)} pC/m  •  μ_z = ${_polFmtSigned(m.muDZ, 4)} D  •  ΔΦ = ${_polFmtSigned(m.dPhiBerryEv, 3)} eV`;
+  ctx.font = `bold ${Math.max(10, st.legendSize - 0.3)}px ${st.fontFamily}`;
+  ctx.fillStyle = "#334155";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(callTxt, px + pw * 0.5, py + ph + 28);
+  ctx.restore();
+  return { id: "BERRY_BARS", px, py, pw, ph, axes };
+}
+
+function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)") {
+  const m = c.metrics;
+  const atoms = m.atomRows || [];
+  const padL = 68, padR = 24, padT = 44, padB = 54;
+  const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
+
+  ctx.save();
+  ctx.fillStyle = "#fcfdff";
+  ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = st.borderWidth;
+  ctx.strokeRect(px, py, pw, ph);
+
+  const wFont = st.boldAxes ? "bold " : "";
+  ctx.fillStyle = st.inkColor;
+  ctx.font = `${wFont}${st.titleSize}px ${st.fontFamily}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(`${titlePrefix} Slab Dipole, Charges & Bonds (${_polShortName(c.name, 20)})`, px, py - 9);
+
+  if (!atoms.length) {
+    ctx.fillStyle = "#64748b";
+    ctx.font = `13px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("No atomic coordinates parsed in *.castep", px + pw * 0.5, py + ph * 0.5);
+    ctx.restore();
+    return { id: "SLAB_VIEW", px, py, pw, ph };
+  }
+
+  // Draw vertical z-axis slab schematic (left 46%) + horizontal Hirshfeld/Mulliken charge bars (right 50%)
+  const zVals = atoms.map(a => a.zSlabA);
+  const zMin = Math.min(...zVals), zMax = Math.max(...zVals);
+  const zSpan = Math.max(2.0, zMax - zMin);
+  const zLo = zMin - zSpan * 0.28, zHi = zMax + zSpan * 0.28;
+  const toY = (z) => py + ph - ((z - zLo) / (zHi - zLo)) * ph;
+
+  // Y ticks (z in Å)
+  const yTk = _polNiceTicks(zLo, zHi, 5);
+  ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+  ctx.fillStyle = st.inkColor;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const zv of yTk.ticks) {
+    const gy = toY(zv);
+    if (gy < py || gy > py + ph) continue;
+    ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + 5, gy); ctx.stroke();
+    ctx.fillText(_polFmtTick(zv, yTk.step), px - 6, gy);
+  }
+  ctx.save();
+  ctx.translate(px - 44, py + ph * 0.5);
+  ctx.rotate(-Math.PI / 2);
+  ctx.font = `${wFont}${st.axisLabelSize}px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("Slab Coordinate z (Å)", 0, 0);
+  ctx.restore();
+
+  const xSlab = px + pw * 0.25;
+  // Draw bonds between atoms listed in polar.bonds
+  for (const b of (c.polar.bonds || [])) {
+    const a1 = atoms.find(a => a.label === b.a);
+    const a2 = atoms.find(a => a.label === b.b);
+    if (!a1 || !a2) continue;
+    const x1 = xSlab + (a1.u > 0.5 ? 16 : -14);
+    const x2 = xSlab + (a2.u > 0.5 ? 16 : -14);
+    const y1 = toY(a1.zSlabA), y2 = toY(a2.zSlabA);
+    const c1 = (PP_CPK[a1.el] || { fill: "#64748b" }).fill;
+    const c2 = (PP_CPK[a2.el] || { fill: "#64748b" }).fill;
+    _ppDrawVestaBond(ctx, x1, y1, x2, y2, c1, c2, 5.0);
+    ctx.fillStyle = "#475569";
+    ctx.font = `bold 10px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${b.lengthA.toFixed(3)} Å`, Math.max(x1, x2) + 10, 0.5 * (y1 + y2));
+  }
+
+  // Draw atoms + dipole arrow
+  atoms.forEach(a => {
+    const ax = xSlab + (a.u > 0.5 ? 16 : -14);
+    const ay = toY(a.zSlabA);
+    const sty = PP_CPK[a.el] || { fill: "#94a3b8", stroke: "#334155", r: 1.0 };
+    const rad = Math.max(9, Math.min(14, sty.r * 11.5));
+    _ppDrawGlossyAtom(ctx, ax, ay, rad, sty.fill, sty.stroke);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `bold 11px ${st.fontFamily}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(a.label, ax - rad - 5, ay);
+  });
+
+  // Dipole vector μ_z arrow along left margin of slab
+  if (Number.isFinite(m.muDZ) && Math.abs(m.muDZ) > 1e-5) {
+    const xArr = px + 14;
+    const yBot = toY(zMin), yTop = toY(zMax);
+    const up = m.muDZ >= 0;
+    const yFrom = up ? yBot : yTop;
+    const yTo   = up ? yTop : yBot;
+    ctx.strokeStyle = "#dc2626";
+    ctx.fillStyle = "#dc2626";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(xArr, yFrom); ctx.lineTo(xArr, yTo); ctx.stroke();
+    const sgn = up ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(xArr, yTo);
+    ctx.lineTo(xArr - 5, yTo + sgn * 10);
+    ctx.lineTo(xArr + 5, yTo + sgn * 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = `bold 10.5px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = up ? "bottom" : "top";
+    ctx.fillText(`μ_z`, xArr + 2, yTo + (up ? -4 : 4));
+  }
+
+  // Right side: Hirshfeld (solid) vs Mulliken (light) charge bars aligned with each atom's z!
+  const xBarMid = px + pw * 0.67;
+  const barHalfMax = pw * 0.16;
+  const maxQ = Math.max(0.2, ...atoms.flatMap(a => [Math.abs(a.hirshfeldQ || 0), Math.abs(a.mullikenQ || 0)]));
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 1.0;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(xBarMid, py + 24); ctx.lineTo(xBarMid, py + ph - 12); ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#334155";
+  ctx.font = `bold 10.5px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText("Atomic Charge q (e): Hirshfeld / Mulliken", xBarMid, py + 6);
+
+  atoms.forEach(a => {
+    const ay = toY(a.zSlabA);
+    if (a.hirshfeldQ !== null) {
+      const bw = (a.hirshfeldQ / maxQ) * barHalfMax;
+      ctx.fillStyle = a.hirshfeldQ >= 0 ? "#dc2626" : "#2563eb";
+      ctx.fillRect(Math.min(xBarMid, xBarMid + bw), ay - 9, Math.max(2, Math.abs(bw)), 8);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `bold 9.8px ${st.fontFamily}`;
+      const tx = xBarMid + bw + (a.hirshfeldQ >= 0 ? 4 : -4);
+      ctx.textAlign = a.hirshfeldQ >= 0 ? "left" : "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`H:${_polFmtSigned(a.hirshfeldQ, 2)}`, Math.min(px + pw - 36, Math.max(px + pw * 0.44, tx)), ay - 5);
+    }
+    if (a.mullikenQ !== null) {
+      const bw = (a.mullikenQ / maxQ) * barHalfMax;
+      ctx.fillStyle = a.mullikenQ >= 0 ? "rgba(249,115,22,0.72)" : "rgba(14,165,233,0.72)";
+      ctx.fillRect(Math.min(xBarMid, xBarMid + bw), ay + 1, Math.max(2, Math.abs(bw)), 7);
+      ctx.fillStyle = "#475569";
+      ctx.font = `9.3px ${st.fontFamily}`;
+      const tx = xBarMid + bw + (a.mullikenQ >= 0 ? 4 : -4);
+      ctx.textAlign = a.mullikenQ >= 0 ? "left" : "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`M:${_polFmtSigned(a.mullikenQ, 3)}`, Math.min(px + pw - 38, Math.max(px + pw * 0.44, tx)), ay + 5);
+    }
+  });
+
+  // Footer summary
+  ctx.fillStyle = "#475569";
+  ctx.font = `${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const dStr = `d_slab = ${c.crys.dOuterA.toFixed(3)} Å  •  c = ${c.crys.cLen.toFixed(3)} Å  •  max|F_z| = ${m.maxFz.toFixed(4)} eV/Å`;
+  ctx.fillText(dStr, px + pw * 0.5, py + ph + 26);
+  ctx.restore();
+  return { id: "SLAB_VIEW", px, py, pw, ph };
+}
+
+function _polDrawMainCanvas() {
+  const S = window.POL_SWEEP_STATE;
+  const canvas = document.getElementById("pol-main-canvas");
+  if (!canvas) return;
+  const st = _polGetPlotStyle();
+  const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 20) : 940;
+  const baseW = Math.max(760, Math.floor(parentW));
+  const width = Math.round(baseW * (S.zoom || 1.0));
+  const height = Math.round(445 * Math.sqrt(S.zoom || 1.0));
+  const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  if (typeof applyCrispCanvasQuality === "function") applyCrispCanvasQuality(ctx);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+
+  S.panelGeoms = [];
+  const subRects = [];
+
+  if (!S.cases.length) {
+    ctx.fillStyle = "#64748b";
+    ctx.font = `bold 15px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Upload CASTEP Polarization folders (*.castep, *.cell, *.param, *.cst_esp) or click ✨ MoSSe Demo", width * 0.5, height * 0.46);
+    ctx.font = `12.5px ${st.fontFamily}`;
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("Supports Berry-Phase Polarization, ±n·P_Q Branch Unwrapping, Dielectric Polarizability α / ε_r, Hirshfeld/Mulliken Charges, Forces & V(z)", width * 0.5, height * 0.54);
+    ctx.restore();
+    return;
+  }
+
+  const activeCase = S.cases[S.activeCaseIdx] || S.cases[0];
+  const enabledSorted = S.cases.filter(c => c.enabled).sort((a, b) => a.paramVal - b.paramVal);
+  const sum = S.sweepSummary || {};
+  const meta = _polMetricMeta(S.unit, S.axis);
+  const xUnitLbl = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  const halfW = Math.floor(width * 0.5);
+
+  if (S.activeView === "sweep_p") {
+    if (enabledSorted.length < 2 || sum.distinctX < 2) {
+      // Single-case rich Berry + Slab visualization
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
+      S.panelGeoms.push(gA, gB);
+    } else {
+      // PANEL (a): Primary Polarization / Dipole vs Sweep X
+      const xs = enabledSorted.map(c => c.paramVal);
+      const ys = enabledSorted.map(c => c.metrics.primaryVal);
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
+
+      // Compute Y range (include ΔP_el/ΔP_ion relative shifts if toggled)
+      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), enabledSorted[0]);
+      const yPool = [...ys];
+      if (S.showDecomp) {
+        enabledSorted.forEach(c => {
+          const dEl = c.metrics.elVal - p0Case.metrics.elVal;
+          const dIon = c.metrics.ionVal - p0Case.metrics.ionVal;
+          if (Number.isFinite(dEl)) yPool.push(dEl);
+          if (Number.isFinite(dIon)) yPool.push(dIon);
+        });
+      }
+      const yMin = Math.min(...yPool), yMax = Math.max(...yPool);
+      const yPad = Math.max(1e-4, (yMax - yMin) * 0.16);
+      const gA = _polDrawBoxAxes(
+        ctx, 76, 44, halfW - 100, height - 98,
+        xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
+        xUnitLbl, `${meta.short} (${meta.unit})`,
+        `(a) ${meta.short} vs ${S.paramName}`, st, { zeroXLine: true }
+      );
+
+      // Optional Electronic & Ionic relative shift overlay
+      if (S.showDecomp) {
+        const drawShift = (vals, col, dash) => {
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = Math.max(1.4, st.lineWidth * 0.8);
+          ctx.setLineDash(dash);
+          ctx.beginPath();
+          enabledSorted.forEach((c, idx) => {
+            const sx = gA.toX(c.paramVal), sy = gA.toY(vals[idx]);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        };
+        drawShift(enabledSorted.map(c => c.metrics.elVal - p0Case.metrics.elVal), "#2563eb", [5, 3]);
+        drawShift(enabledSorted.map(c => c.metrics.ionVal - p0Case.metrics.ionVal), "#d97706", [2, 3]);
+      }
+
+      // Fitted Curve (smooth line) or piecewise connect
+      ctx.save();
+      if (sum.primaryFit && S.fitMode !== "none") {
+        ctx.strokeStyle = "#4f46e5";
+        ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        const steps = 120;
+        for (let i = 0; i <= steps; i++) {
+          const xv = xMin + (i / steps) * (xMax - xMin);
+          const sx = gA.toX(xv), sy = gA.toY(sum.primaryFit.evalFn(xv));
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = "#4f46e5";
+        ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        enabledSorted.forEach((c, idx) => {
+          const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+      }
+
+      // Data points + active highlight
+      enabledSorted.forEach(c => {
+        const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+        const isAct = (c === activeCase);
+        if (isAct) {
+          ctx.fillStyle = "rgba(234, 88, 12, 0.22)";
+          ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = isAct ? "#ea580c" : "#ffffff";
+        ctx.strokeStyle = isAct ? "#9a3412" : "#3730a3";
+        ctx.lineWidth = isAct ? 2.4 : 2.0;
+        ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : 4.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        if (S.showLabels) {
+          ctx.fillStyle = "#1e293b";
+          ctx.font = `bold 10px ${st.fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(_polFmtSigned(c.metrics.primaryVal, Math.min(2, meta.dec)), sx, sy - 8);
+        }
+      });
+
+      // Fit & Dielectric Response Callout Box
+      if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
+        const lines = [];
+        if (sum.primaryFit) {
+          lines.push(`P₀ = ${_polFmtSigned(sum.p0Primary, Math.min(3, meta.dec))} ${meta.unit}  (R² = ${sum.r2Primary.toFixed(4)})`);
+          lines.push(`d(${meta.short})/dX = ${_polFmtSigned(sum.primaryFit.coeffs[1], 3)}`);
+        }
+        if (sum.alphaD_VA !== null) {
+          lines.push(`α = ${sum.alphaD_VA.toFixed(3)} D/(V/Å) (${sum.alphaVolA3.toFixed(2)} Å³)`);
+        }
+        if (sum.chi2dA !== null) {
+          const epsStr = sum.epsEff !== null ? `  •  ${sum.epsLabel} = ${sum.epsEff.toFixed(2)}` : "";
+          lines.push(`χ_2D = ${sum.chi2dA.toFixed(2)} Å${epsStr}`);
+        }
+        if (S.showDecomp) lines.push("Blue dashed: ΔP_el • Amber dotted: ΔP_ion");
+        ctx.font = `${Math.max(10, st.legendSize - 0.4)}px ${st.fontFamily}`;
+        const boxW = Math.min(gA.pw - 18, Math.max(...lines.map(l => ctx.measureText(l).width)) + 16);
+        const boxH = lines.length * 15 + 10;
+        const bx = gA.px + 10, by = gA.py + 10;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1.0;
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeRect(bx, by, boxW, boxH);
+        ctx.fillStyle = "#1e293b";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        lines.forEach((l, li) => ctx.fillText(l, bx + 8, by + 6 + li * 15));
+      }
+      ctx.restore();
+      S.panelGeoms.push({ id: "SWEEP_P", ...gA, cases: enabledSorted });
+
+      // PANEL (b): Relative Energy ΔE_cor(X) (meV) & Dipole Step ΔΦ(X) (eV)
+      const eCases = enabledSorted.filter(c => c.metrics.eCorEv !== null);
+      const hasE = eCases.length >= 2 && sum.eRef !== null;
+      const yB_vals = hasE
+        ? eCases.map(c => (c.metrics.eCorEv - sum.eRef) * 1000.0)
+        : enabledSorted.map(c => c.metrics.dPhiBerryEv);
+      const yBMin = Math.min(...yB_vals), yBMax = Math.max(...yB_vals);
+      const yBPad = Math.max(0.5, (yBMax - yBMin) * 0.18);
+      const gB = _polDrawBoxAxes(
+        ctx, halfW + 70, 44, width - halfW - 138, height - 98,
+        xMin - xPad, xMax + xPad, yBMin - yBPad, yBMax + yBPad,
+        xUnitLbl, hasE ? "Relative Energy ΔE_cor (meV)" : "Helmholtz Step ΔΦ (eV)",
+        hasE ? "(b) Stark Energy ΔE_cor & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
+        st, { zeroXLine: true, rightAxis: hasE }
+      );
+
+      // Primary series on Panel (b)
+      ctx.save();
+      const bCases = hasE ? eCases : enabledSorted;
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = st.lineWidth;
+      ctx.beginPath();
+      bCases.forEach((c, idx) => {
+        const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
+        const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+        if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+      bCases.forEach(c => {
+        const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
+        const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+        const isAct = c === activeCase;
+        ctx.fillStyle = isAct ? "#ea580c" : "#0f766e";
+        ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.4 : 4.2, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Right Y-axis: Helmholtz ΔΦ(X) in eV (amber dashed) when ΔE is on left axis
+      if (hasE) {
+        const phiVals = enabledSorted.map(c => c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv).filter(Number.isFinite);
+        if (phiVals.length >= 2) {
+          const pLo = Math.min(...phiVals), pHi = Math.max(...phiVals);
+          const pPad = Math.max(0.05, (pHi - pLo) * 0.18);
+          const rLo = pLo - pPad, rHi = pHi + pPad;
+          const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
+          ctx.strokeStyle = "#d97706";
+          ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.9);
+          ctx.setLineDash([6, 3]);
+          ctx.beginPath();
+          enabledSorted.forEach((c, idx) => {
+            const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
+            const sx = gB.toX(c.paramVal), sy = toYR(pv);
+            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          enabledSorted.forEach(c => {
+            const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
+            const sx = gB.toX(c.paramVal), sy = toYR(pv);
+            ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.8;
+            ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
+          });
+
+          // Right axis ticks & label
+          const rTk = _polNiceTicks(rLo, rHi, 5);
+          ctx.fillStyle = "#b45309";
+          ctx.strokeStyle = "#b45309";
+          ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          for (const rv of rTk.ticks) {
+            const gy = toYR(rv);
+            if (gy < gB.py || gy > gB.py + gB.ph) continue;
+            ctx.beginPath(); ctx.moveTo(gB.px + gB.pw, gy); ctx.lineTo(gB.px + gB.pw - 5, gy); ctx.stroke();
+            ctx.fillText(_polFmtTick(rv, rTk.step), gB.px + gB.pw + 5, gy);
+          }
+          ctx.save();
+          ctx.translate(gB.px + gB.pw + 48, gB.py + gB.ph * 0.5);
+          ctx.rotate(Math.PI / 2);
+          ctx.font = `${st.boldAxes ? "bold " : ""}${st.axisLabelSize}px ${st.fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("Helmholtz ΔΦ (eV)", 0, 0);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      S.panelGeoms.push({ id: "SWEEP_E", ...gB, cases: enabledSorted, hasE });
+    }
+  } else if (S.activeView === "charges_forces") {
+    const atomLabels = activeCase.metrics.atomRows.map(a => a.label);
+    const palette = ["#2563eb", "#7c3aed", "#d97706", "#059669", "#dc2626", "#0891b2", "#db2777", "#4f46e5"];
+    if (enabledSorted.length < 2 || sum.distinctX < 2) {
+      const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+      // Panel (b): Forces bar chart for single case
+      const fVals = activeCase.metrics.atomRows.map(a => a.fz || 0);
+      const fMax = Math.max(0.01, ...fVals.map(Math.abs)) * 1.3;
+      const gB = _polDrawBoxAxes(ctx, halfW + 68, 44, width - halfW - 92, height - 98, -0.6, Math.max(0.6, atomLabels.length - 0.4), -fMax, fMax, "Atom Index", "Force F_z (eV/Å)", `(b) Atomic Out-of-Plane Forces F_z (${activeCase.name})`, st, { xTicks: atomLabels.length });
+      activeCase.metrics.atomRows.forEach((a, i) => {
+        const cx = gB.toX(i), y0 = gB.toY(0), yv = gB.toY(a.fz || 0);
+        ctx.fillStyle = (a.fz || 0) >= 0 ? "#dc2626" : "#2563eb";
+        ctx.fillRect(cx - 16, Math.min(y0, yv), 32, Math.max(2, Math.abs(yv - y0)));
+        ctx.fillStyle = "#0f172a";
+        ctx.font = `bold 10.5px ${st.fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = (a.fz || 0) >= 0 ? "bottom" : "top";
+        ctx.fillText(`${a.label}: ${_polFmtSigned(a.fz || 0, 4)}`, cx, yv + ((a.fz || 0) >= 0 ? -4 : 4));
+      });
+      S.panelGeoms.push(gA, gB);
+    } else {
+      const xs = enabledSorted.map(c => c.paramVal);
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
+
+      // Panel (a): Hirshfeld Charges vs X
+      const qAll = [];
+      enabledSorted.forEach(c => c.metrics.atomRows.forEach(a => {
+        if (a.hirshfeldQ !== null) qAll.push(a.hirshfeldQ);
+        else if (a.mullikenQ !== null) qAll.push(a.mullikenQ);
+      }));
+      const qLo = qAll.length ? Math.min(...qAll) : -0.5, qHi = qAll.length ? Math.max(...qAll) : 0.5;
+      const qPad = Math.max(0.05, (qHi - qLo) * 0.18);
+      const useHirsh = enabledSorted.some(c => c.metrics.atomRows.some(a => a.hirshfeldQ !== null));
+      const gA = _polDrawBoxAxes(
+        ctx, 76, 44, halfW - 100, height - 98,
+        xMin - xPad, xMax + xPad, qLo - qPad, qHi + qPad,
+        xUnitLbl, `${useHirsh ? "Hirshfeld" : "Mulliken"} Charge q (e)`,
+        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true }
+      );
+      atomLabels.slice(0, 8).forEach((lbl, idx) => {
+        const col = palette[idx % palette.length];
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        let started = false;
+        enabledSorted.forEach(c => {
+          const at = c.metrics.atomRows.find(a => a.label === lbl);
+          const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
+          if (q === null) return;
+          const sx = gA.toX(c.paramVal), sy = gA.toY(q);
+          if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+        enabledSorted.forEach(c => {
+          const at = c.metrics.atomRows.find(a => a.label === lbl);
+          const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
+          if (q === null) return;
+          ctx.beginPath(); ctx.arc(gA.toX(c.paramVal), gA.toY(q), 3.8, 0, Math.PI * 2); ctx.fill();
+        });
+      });
+      // Legend for Panel (a)
+      let lx = gA.px + 8;
+      ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      atomLabels.slice(0, 8).forEach((lbl, idx) => {
+        ctx.fillStyle = palette[idx % palette.length];
+        ctx.fillRect(lx, gA.py + 10, 10, 4);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(lbl, lx + 13, gA.py + 12);
+        lx += ctx.measureText(lbl).width + 22;
+      });
+      S.panelGeoms.push({ id: "SWEEP_Q", ...gA, cases: enabledSorted });
+
+      // Panel (b): Forces F_z(X) & Dynamic Born Z*
+      const fAll = [];
+      enabledSorted.forEach(c => c.metrics.atomRows.forEach(a => { if (a.fz !== null) fAll.push(a.fz); }));
+      const fLo = fAll.length ? Math.min(...fAll) : -0.5, fHi = fAll.length ? Math.max(...fAll) : 0.5;
+      const fPad = Math.max(0.02, (fHi - fLo) * 0.18);
+      const gB = _polDrawBoxAxes(
+        ctx, halfW + 68, 44, width - halfW - 92, height - 98,
+        xMin - xPad, xMax + xPad, fLo - fPad, fHi + fPad,
+        xUnitLbl, "Atomic Force F_z (eV/Å)",
+        `(b) Forces F_z(X) & Dynamic Born Z*_zz = dF_z/dE_z`, st, { zeroXLine: true }
+      );
+      atomLabels.slice(0, 8).forEach((lbl, idx) => {
+        const col = palette[idx % palette.length];
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        let started = false;
+        enabledSorted.forEach(c => {
+          const at = c.metrics.atomRows.find(a => a.label === lbl);
+          if (!at || at.fz === null) return;
+          const sx = gB.toX(c.paramVal), sy = gB.toY(at.fz);
+          if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+        enabledSorted.forEach(c => {
+          const at = c.metrics.atomRows.find(a => a.label === lbl);
+          if (!at || at.fz === null) return;
+          ctx.beginPath(); ctx.arc(gB.toX(c.paramVal), gB.toY(at.fz), 3.8, 0, Math.PI * 2); ctx.fill();
+        });
+      });
+      // Dynamic Z* callout box
+      if (sum.bornZStarEst?.length) {
+        const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_zz = ${_polFmtSigned(z.zStarZZ, 2)} e`);
+        ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+        const bw = Math.max(...zLines.map(l => ctx.measureText(l).width)) + 16;
+        const bh = zLines.length * 14 + 10;
+        ctx.fillStyle = "rgba(255,255,255,0.92)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.fillRect(gB.px + 10, gB.py + 10, bw, bh);
+        ctx.strokeRect(gB.px + 10, gB.py + 10, bw, bh);
+        ctx.textAlign = "left"; ctx.textBaseline = "top";
+        zLines.forEach((l, i) => {
+          ctx.fillStyle = palette[i % palette.length];
+          ctx.fillText(l, gB.px + 18, gB.py + 15 + i * 14);
+        });
+      }
+      S.panelGeoms.push({ id: "SWEEP_F", ...gB, cases: enabledSorted });
+    }
+  } else if (S.activeView === "active_case") {
+    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+    S.panelGeoms.push(gA);
+    if (activeCase.pot && typeof _ppDrawPotentialPanel === "function") {
+      // Reuse the exact publication-grade V(z) electrostatic potential renderer!
+      const fakeAn = {
+        crys: activeCase.crys,
+        pot: activeCase.pot,
+        polar: activeCase.polar,
+        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw" }
+      };
+      const gB = _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, fakeAn, st);
+      S.panelGeoms.push(gB);
+    } else {
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
+      S.panelGeoms.push(gB);
+    }
+  } else {
+    // View 4: Multi-Method Quantitative Comparison (Berry vs ESP Helmholtz vs Hirshfeld vs Mulliken)
+    const methods = [
+      { key: "berry", name: "Berry Phase (Exact)", color: "#4f46e5", get: c => c.metrics.muDZ },
+      { key: "esp",   name: "Helmholtz V(z) ESP",  color: "#059669", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
+      { key: "hirsh", name: "Hirshfeld Ionic",     color: "#d97706", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
+      { key: "mull",  name: "Mulliken Ionic",      color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
+    ];
+    if (enabledSorted.length >= 2 && sum.distinctX >= 2) {
+      const xs = enabledSorted.map(c => c.paramVal);
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
+      const allMu = [];
+      methods.forEach(mt => enabledSorted.forEach(c => { const v = mt.get(c); if (Number.isFinite(v)) allMu.push(v); }));
+      const yMin = allMu.length ? Math.min(...allMu) : -0.5, yMax = allMu.length ? Math.max(...allMu) : 0.5;
+      const yPad = Math.max(0.05, (yMax - yMin) * 0.18);
+      const gA = _polDrawBoxAxes(ctx, 68, 44, halfW - 92, height - 98, xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad, xUnitLbl, "Dipole Moment μ_z (Debye)", "(a) Cross-Method Dipole μ_z(X) Comparison", st, { zeroXLine: true });
+      methods.forEach((mt, mi) => {
+        const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
+        if (!pts.length) return;
+        ctx.strokeStyle = mt.color; ctx.fillStyle = mt.color; ctx.lineWidth = mi === 0 ? st.lineWidth + 0.5 : st.lineWidth * 0.9;
+        if (mi >= 2) ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        pts.forEach((p, idx) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 4.4 : 3.4, 0, Math.PI * 2); ctx.fill(); });
+      });
+      // Legend
+      let ly = gA.py + 14;
+      ctx.font = `bold ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      methods.forEach(mt => {
+        if (!enabledSorted.some(c => Number.isFinite(mt.get(c)))) return;
+        ctx.fillStyle = mt.color; ctx.fillRect(gA.px + 10, ly - 3, 12, 5);
+        ctx.fillStyle = "#0f172a"; ctx.fillText(mt.name, gA.px + 26, ly);
+        ly += 15;
+      });
+      S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
+    } else {
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+      S.panelGeoms.push(gA);
+    }
+
+    // Panel (b): Active Case Cross-Method Bar Comparison (μ_z in Debye)
+    const activeBars = methods.map(mt => ({ ...mt, val: mt.get(activeCase) })).filter(b => Number.isFinite(b.val));
+    const bVals = activeBars.map(b => b.val).concat([0]);
+    const bMin = Math.min(...bVals), bMax = Math.max(...bVals);
+    const bPad = Math.max(0.05, (bMax - bMin) * 0.28);
+    const gB = _polDrawBoxAxes(
+      ctx, halfW + 68, 44, width - halfW - 92, height - 98,
+      -0.6, Math.max(0.6, activeBars.length - 0.4), bMin - bPad, bMax + bPad,
+      `Active Case: ${activeCase.name}`, "Dipole Moment μ_z (Debye)",
+      "(b) Active Case Cross-Method Dipole Comparison", st, { xTicks: Math.max(2, activeBars.length) }
+    );
+    const y0B = gB.toY(0);
+    activeBars.forEach((b, i) => {
+      const cx = gB.toX(i), yv = gB.toY(b.val);
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(cx - 22, Math.min(y0B, yv), 44, Math.max(2, Math.abs(yv - y0B)));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `bold 10.5px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = b.val >= 0 ? "bottom" : "top";
+      ctx.fillText(`${_polFmtSigned(b.val, 4)} D`, cx, yv + (b.val >= 0 ? -4 : 4));
+      ctx.font = `bold 10px ${st.fontFamily}`;
+      ctx.textBaseline = "top";
+      ctx.fillText(b.name.split(" ")[0], cx, gB.py + gB.ph + 6);
+    });
+    S.panelGeoms.push({ id: "COMPARE_BARS", ...gB });
+  }
+
+  subRects.push({
+    key: "pol_full",
+    label: "Polarization & Dipole Studio",
+    x: 0, y: 0, w: width, h: height,
+    pngName: `${activeCase.crys.formula}_Polarization_${S.activeView}.png`,
+    buildExactTable: () => _polBuildSweepExportTable()
+  });
+  canvas._subPanelRects = subRects;
+  ctx.restore();
+}
+
+function _polHandleCanvasHover(ev) {
+  const S = window.POL_SWEEP_STATE;
+  const rd = document.getElementById("pol-plot-readout");
+  const canvas = document.getElementById("pol-main-canvas");
+  if (!rd || !canvas || !S.panelGeoms.length) return;
+  const br = canvas.getBoundingClientRect();
+  const mx = (ev.clientX - br.left) * (parseFloat(canvas.style.width) / Math.max(1, br.width));
+  const my = (ev.clientY - br.top) * (parseFloat(canvas.style.height) / Math.max(1, br.height));
+
+  for (const g of S.panelGeoms) {
+    if (mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph && Array.isArray(g.cases) && g.cases.length) {
+      const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
+      const nearest = g.cases.reduce((a, b) => (Math.abs(b.paramVal - xVal) < Math.abs(a.paramVal - xVal) ? b : a));
+      const m = nearest.metrics;
+      const meta = _polMetricMeta(S.unit, S.axis);
+      rd.innerHTML =
+        `<strong>${_ppEsc(nearest.name)}</strong> • ` +
+        `${_ppEsc(S.paramName)}: <strong>${_polFmtSigned(nearest.paramVal, 3)} ${_ppEsc(S.paramUnit)}</strong> • ` +
+        `${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong> • ` +
+        `P<sub>z</sub>: <strong>${_polFmtSigned(m.unwrappedP3dZ, 6)} C/m²</strong> • ` +
+        `μ<sub>z</sub>: <strong>${_polFmtSigned(m.muDZ, 4)} D</strong> • ` +
+        `ΔΦ: <strong>${_polFmtSigned(m.dPhiEspEv !== null ? m.dPhiEspEv : m.dPhiBerryEv, 3)} eV</strong>`;
+      return;
+    }
+  }
+}
+
+// ============================================================================
+// UI Renderers: Sidebar Workspace, Summary Strip, 4 KPI Cards, 3 Tables
+// ============================================================================
+
+function _polRenderWorkspaceBox() {
+  const S = window.POL_SWEEP_STATE;
+  const box = document.getElementById("pol-active-workspace");
+  if (!box) return;
+  if (!S.cases.length) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const c = S.cases[S.activeCaseIdx] || S.cases[0];
+  const p = c.polar;
+  const sum = S.sweepSummary || {};
+  const folderDisplay = c.folderPath || c.folderName || c.name;
+  const filesHtml = (c.filesLoaded || []).map(fn => {
+    const low = fn.toLowerCase();
+    const tag = low.endsWith(".castep") ? "CASTEP" : (low.endsWith(".cell") ? "CELL" : (low.endsWith(".param") ? "PARAM" : (low.endsWith(".cst_esp") ? "ESP" : (low.endsWith(".xcd") ? "XCD" : "FILE"))));
+    return `<div style="display:flex; align-items:center; gap:5px; padding:2px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:5px; font-size:10.5px;">
+      <span style="font-weight:700; color:#4f46e5; font-size:9.5px;">${tag}</span>
+      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${_ppEsc(fn)}">${_ppEsc(fn)}</span>
+    </div>`;
+  }).join("");
+
+  box.style.display = "block";
+  box.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
+      <strong style="font-size:12.5px; color:#0f172a;">${_ppFmtFormulaHtml(c.crys.formula)}</strong>
+      <span class="badge badge-blue" style="font-size:10px;">${S.cases.length} case${S.cases.length > 1 ? "s" : ""}${c.isDemo ? " • Demo" : ""}</span>
+    </div>
+    <div style="font-size:10.5px; color:#475569; margin-bottom:5px;">
+      ${p.spaceGroup ? `SG ${_ppEsc(p.spaceGroup)} • ` : ""}${p.xcFunctional ? `${_ppEsc(p.xcFunctional)} • ` : ""}${p.cutoffEv ? `${p.cutoffEv} eV` : ""}
+    </div>
+    <div style="display:flex; align-items:center; gap:5px; background:#fefce8; border:1px solid #fde047; border-radius:6px; padding:4px 7px; margin-bottom:5px; font-size:11px; font-weight:700; color:#713f12;" title="${_ppEsc(folderDisplay)}">
+      <span>📁</span>
+      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${_ppEsc(folderDisplay)}</span>
+    </div>
+    <div style="font-size:10.5px; color:#0f766e; font-weight:600; margin-bottom:5px;">
+      ${c.metrics.hasBerry ? "✅ Berry-Phase Polarisation" : "⚠️ No Berry Block"} ${c.pot ? " • ✅ V(z) ESP" : ""} ${sum.branchShiftsCount ? ` • 🔀 ${sum.branchShiftsCount} unwrapped` : ""}
+    </div>
+    <details style="font-size:10.5px;">
+      <summary style="cursor:pointer; font-weight:700; color:#334155;">📄 Active Case Files (${c.filesLoaded.length})</summary>
+      <div style="display:flex; flex-direction:column; gap:3px; margin-top:4px;">${filesHtml || "<span style='color:#94a3b8;'>None</span>"}</div>
+    </details>
+  `;
+}
+
+function _polRenderSummaryAndKpis() {
+  const S = window.POL_SWEEP_STATE;
+  const strip = document.getElementById("pol-summary-strip");
+  const kpi = document.getElementById("pol-kpi-grid");
+  const scrub = document.getElementById("pol-case-scrub-bar");
+  if (!S.cases.length) {
+    if (strip) {
+      strip.innerHTML = `<span>Add one or more CASTEP Polarization folders (<code>*.castep</code> with Berry-Phase Polarisation, Hirshfeld, Mulliken, Forces + companion <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code> / <code>*.pot_fmt</code> / <code>*.xcd</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>`;
+    }
+    if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
+    if (scrub) scrub.style.display = "none";
+    return;
+  }
+
+  const c = S.cases[S.activeCaseIdx] || S.cases[0];
+  const m = c.metrics;
+  const p = c.polar;
+  const sum = S.sweepSummary || {};
+  const meta = _polMetricMeta(S.unit, S.axis);
+
+  if (strip) {
+    strip.innerHTML =
+      `<span><strong>Material:</strong> ${_ppFmtFormulaHtml(c.crys.formula)} (${S.cases.length} case${S.cases.length > 1 ? "s" : ""})</span>` +
+      `<span>• <strong>Active:</strong> ${_ppEsc(c.name)} (${_ppEsc(S.paramName)} = ${_polFmtSigned(c.paramVal, 3)} ${_ppEsc(S.paramUnit)})</span>` +
+      (p.spaceGroup ? `<span>• <strong>SG:</strong> ${_ppEsc(p.spaceGroup)}</span>` : "") +
+      `<span>• <strong>Cell:</strong> a=${c.crys.aLen.toFixed(3)} Å, c=${c.crys.cLen.toFixed(3)} Å, A=${c.crys.areaXY.toFixed(2)} Å²</span>` +
+      (p.dipoleCorrMode && p.dipoleCorrMode !== "None" ? `<span>• <strong>Dipole Corr:</strong> ${_ppEsc(p.dipoleCorrMode)} (${_ppEsc(p.dipoleCorrDir || "Z")})</span>` : "");
+  }
+
+  // Case scrubber bar
+  if (scrub) {
+    scrub.style.display = "flex";
+    const sel = document.getElementById("pol-case-select");
+    const sld = document.getElementById("pol-case-slider");
+    const badge = document.getElementById("pol-active-metric-badge");
+    if (sel) {
+      sel.innerHTML = S.cases.map((cs, i) =>
+        `<option value="${i}" ${i === S.activeCaseIdx ? "selected" : ""}>${_ppEsc(cs.name)} (${_polFmtSigned(cs.paramVal, 2)} ${_ppEsc(S.paramUnit)})</option>`
+      ).join("");
+    }
+    if (sld) {
+      sld.min = "0";
+      sld.max = String(Math.max(0, S.cases.length - 1));
+      sld.value = String(S.activeCaseIdx);
+    }
+    if (badge) {
+      badge.innerHTML = `${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong>`;
+    }
+  }
+
+  // 4-Card KPI Grid (matching crisp .tr-kpi-hd / .tr-kpi-main / .tr-kpi-grid-rows / .tr-kpi-note styling!)
+  if (kpi) {
+    kpi.style.display = "grid";
+    const qTop = m.atomRows.length ? m.atomRows[m.atomRows.length - 1] : null;
+    const qBot = m.atomRows.length ? m.atomRows[0] : null;
+
+    const card3Body = (sum.nFit >= 2 && sum.distinctX >= 2) ? `
+      <div class="tr-kpi-main" style="color:#b45309;">${sum.alphaD_VA !== null ? `α = ${sum.alphaD_VA.toFixed(3)} <span class="tr-unit">D/(V/Å)</span>` : `Slope = ${_polFmtSigned(sum.primaryFit?.coeffs[1] ?? NaN, 3)}`}</div>
+      <div class="tr-kpi-grid-rows">
+        <span><strong>χ<sub>2D</sub>:</strong> ${sum.chi2dA !== null ? `${sum.chi2dA.toFixed(2)} Å` : "—"}</span>
+        <span><strong>${sum.epsLabel}:</strong> ${sum.epsEff !== null ? sum.epsEff.toFixed(2) : "—"}</span>
+        <span><strong>α<sub>vol</sub>:</strong> ${sum.alphaVolA3 !== null ? `${sum.alphaVolA3.toFixed(2)} Å³` : "—"}</span>
+        <span><strong>R² (${S.fitMode}):</strong> ${sum.r2Primary !== null ? sum.r2Primary.toFixed(4) : "—"}</span>
+      </div>
+      <div class="tr-kpi-note">Spontaneous ${meta.html}(0) = <strong>${_polFmtSigned(sum.p0Primary ?? NaN, Math.min(3, meta.dec))} ${meta.unit}</strong> • d<sub>eff</sub> = ${S.dEffA.toFixed(2)} Å</div>
+    ` : `
+      <div class="tr-kpi-main" style="color:#b45309;">${m.eCorEv !== null ? `${m.eCorEv.toFixed(4)} <span class="tr-unit">eV</span>` : "Single Case"}</div>
+      <div class="tr-kpi-grid-rows">
+        <span><strong>E<sub>F</sub>:</strong> ${m.fermiEv !== null ? `${m.fermiEv.toFixed(3)} eV` : "—"}</span>
+        <span><strong>Cutoff / k:</strong> ${p.cutoffEv ? `${p.cutoffEv} eV` : "—"} / ${p.kmesh || "—"}</span>
+        <span><strong>XC:</strong> ${_ppEsc(p.xcFunctional || "—")}</span>
+        <span><strong>V / A:</strong> ${c.crys.vol.toFixed(1)} Å³ / ${c.crys.areaXY.toFixed(2)} Å²</span>
+      </div>
+      <div class="tr-kpi-note">Add ≥ 2 E-field folders to extract α<sub>zz</sub>, χ<sub>2D</sub>, ε<sub>⊥</sub> &amp; dynamic Z*<sub>zz</sub>.</div>
+    `;
+
+    const bondTxt = (p.bonds || []).slice(0, 2).map(b => `${b.a}–${b.b}: ${b.lengthA.toFixed(3)} Å (${b.pop.toFixed(2)})`).join(" • ");
+    const zStarTxt = sum.bornZStarEst?.length
+      ? sum.bornZStarEst.slice(0, 3).map(z => `${z.label}: ${_polFmtSigned(z.zStarZZ, 2)} e`).join(" • ")
+      : "";
+
+    kpi.innerHTML = `
+      <div class="tr-kpi-card" style="border-top-color:#4f46e5;">
+        <div class="tr-kpi-hd" style="color:#4f46e5;">🧲 Berry-Phase Polarization (${S.axis.toUpperCase()}-Axis)</div>
+        <div class="tr-kpi-main" style="color:#3730a3;">${_polFmtSigned(m.p2dAxis, 3)} <span class="tr-unit">pC/m</span></div>
+        <div class="tr-kpi-grid-rows">
+          <span><strong>P<sub>3D</sub>:</strong> ${_polFmtSigned(m.unwrappedP3d, 6)} C/m²</span>
+          <span><strong>P<sub>eff</sub>:</strong> ${_polFmtSigned(m.pEffAxis, 3)} μC/cm²</span>
+          <span><strong>P<sub>el</sub> / P<sub>ion</sub>:</strong> ${_polFmtSigned(m.rawEl3d, 4)} / ${_polFmtSigned(m.rawIon3d, 4)}</span>
+          <span><strong>Quantum P<sub>Q</sub>:</strong> ${m.qAxis.toFixed(4)} C/m²</span>
+        </div>
+        <div class="tr-kpi-note">${m.branchShiftN !== 0 ? `🔀 Branch unwrapped (${m.branchShiftN > 0 ? "+" : ""}${m.branchShiftN}·P<sub>Q</sub>) • ` : ""}Vacuum-independent P<sub>2D</sub> = P<sub>3D</sub>·c</div>
+      </div>
+
+      <div class="tr-kpi-card" style="border-top-color:#059669;">
+        <div class="tr-kpi-hd" style="color:#059669;">⚡ Unit-Cell Dipole &amp; Helmholtz ΔΦ</div>
+        <div class="tr-kpi-main" style="color:#065f46;">${_polFmtSigned(m.muDAxis, 4)} <span class="tr-unit">Debye</span></div>
+        <div class="tr-kpi-grid-rows">
+          <span><strong>μ (${S.axis}):</strong> ${_polFmtSigned(m.muEaAxis, 5)} e·Å</span>
+          <span><strong>ΔΦ<sub>Berry</sub>:</strong> ${_polFmtSigned(m.dPhiBerryEv, 4)} eV</span>
+          <span><strong>ΔΦ<sub>ESP</sub>:</strong> ${m.dPhiEspEv !== null ? `${_polFmtSigned(m.dPhiEspEv, 4)} eV` : "No .cst_esp"}</span>
+          <span><strong>PBC dE<sub>dip</sub>:</strong> ${m.dipCorrMev !== null ? `${m.dipCorrMev.toFixed(3)} meV` : "—"}</span>
+        </div>
+        <div class="tr-kpi-note">Hirshfeld μ<sub>z</sub>: ${m.hirshDip ? `${_polFmtSigned(m.hirshDip.muDebye, 4)} D` : "—"} • Mulliken μ<sub>z</sub>: ${m.mullDip ? `${_polFmtSigned(m.mullDip.muDebye, 4)} D` : "—"}</div>
+      </div>
+
+      <div class="tr-kpi-card" style="border-top-color:#d97706;">
+        <div class="tr-kpi-hd" style="color:#b45309;">📈 ${sum.nFit >= 2 && sum.distinctX >= 2 ? "Dielectric &amp; Field Response" : "Energetics &amp; Cell Parameters"}</div>
+        ${card3Body}
+      </div>
+
+      <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
+        <div class="tr-kpi-hd" style="color:#7c3aed;">⚛️ Charges, Forces &amp; Bonding</div>
+        <div class="tr-kpi-main" style="color:#5b21b6;">max|F<sub>z</sub>| = ${m.maxFz.toFixed(4)} <span class="tr-unit">eV/Å</span></div>
+        <div class="tr-kpi-grid-rows">
+          <span><strong>Top (${qTop ? qTop.label : "—"}):</strong> H:${qTop?.hirshfeldQ != null ? _polFmtSigned(qTop.hirshfeldQ, 2) : "—"} / M:${qTop?.mullikenQ != null ? _polFmtSigned(qTop.mullikenQ, 3) : "—"}</span>
+          <span><strong>Bot (${qBot ? qBot.label : "—"}):</strong> H:${qBot?.hirshfeldQ != null ? _polFmtSigned(qBot.hirshfeldQ, 2) : "—"} / M:${qBot?.mullikenQ != null ? _polFmtSigned(qBot.mullikenQ, 3) : "—"}</span>
+          <span><strong>Slab d<sub>outer</sub>:</strong> ${c.crys.dOuterA.toFixed(3)} Å</span>
+          <span><strong>Atoms / Bonds:</strong> ${m.atomRows.length} / ${(p.bonds || []).length}</span>
+        </div>
+        <div class="tr-kpi-note">${zStarTxt ? `Dynamic Z*<sub>zz</sub>: ${zStarTxt}` : (bondTxt || "Iterative Hirshfeld, Mulliken & Hellmann-Feynman Forces")}</div>
+      </div>
+    `;
+  }
+}
+
+function _polRenderTables() {
+  const S = window.POL_SWEEP_STATE;
+  const badge = document.getElementById("pol-cases-badge");
+  const thParam = document.getElementById("pol-th-param");
+  const sortBadge = document.getElementById("pol-sort-badge");
+  const btnParam = document.getElementById("pol-sort-param-btn");
+  const btnName = document.getElementById("pol-sort-name-btn");
+  if (badge) badge.textContent = `${S.cases.length} case${S.cases.length === 1 ? "" : "s"}`;
+  if (thParam) thParam.textContent = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  if (btnParam) {
+    btnParam.classList.toggle("active", S.sortMode === "param");
+    btnParam.textContent = `⇅ Sort by X ${S.sortMode === "param" ? (S.sortAsc ? "↑" : "↓") : "↑"}`;
+  }
+  if (btnName) {
+    btnName.classList.toggle("active", S.sortMode === "name");
+    btnName.textContent = `🔤 Sort by Name${S.sortMode === "name" ? (S.sortAsc ? " ↑" : " ↓") : ""}`;
+  }
+  if (sortBadge) {
+    sortBadge.textContent = S.sortMode === "manual" ? "Sorted: Manual" : `Sorted: ${S.sortMode === "param" ? "X" : "Name"} ${S.sortAsc ? "↑" : "↓"}`;
+  }
+
+  // Table 1: Multi-Case Sweep Table
+  const tb1 = document.getElementById("pol-cases-tbody");
+  if (tb1) {
+    if (!S.cases.length) {
+      tb1.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">No CASTEP Polarization folders loaded yet. Click <strong>📁 + Polar Folders</strong> or <strong>✨ MoSSe Demo</strong>.</td></tr>`;
+    } else {
+      tb1.innerHTML = S.cases.map((c, idx) => {
+        const m = c.metrics;
+        const isAct = idx === S.activeCaseIdx;
+        const dPhi = m.dPhiEspEv !== null ? m.dPhiEspEv : m.dPhiBerryEv;
+        const dPhiTag = m.dPhiEspEv !== null ? "ESP" : "Berry";
+        const shiftMark = m.branchShiftNZ !== 0 ? `<span title="Branch unwrapped by ${m.branchShiftNZ}·P_Q" style="color:#7c3aed; font-size:10px; margin-left:3px;">(${m.branchShiftNZ > 0 ? "+" : ""}${m.branchShiftNZ}Q)</span>` : "";
+        return `
+          <tr draggable="true"
+              ondragstart="_polRowDragStart(event, ${idx})"
+              ondragover="_polRowDragOver(event)"
+              ondragleave="_polRowDragLeave(event)"
+              ondrop="_polRowDrop(event, ${idx})"
+              ondragend="_polRowDragEnd(event)"
+              onclick="selectPolSweepCaseIdx(${idx})"
+              style="cursor:pointer; ${isAct ? "background:#fff7ed; font-weight:600;" : ""} ${!c.enabled ? "opacity:0.5;" : ""}">
+            <td style="text-align:center; cursor:grab; color:#94a3b8; user-select:none;" title="Drag to reorder">⋮⋮</td>
+            <td style="text-align:center;" onclick="event.stopPropagation()">
+              <input type="checkbox" ${c.enabled ? "checked" : ""} onchange="togglePolSweepCase(${idx}, this.checked)" />
+            </td>
+            <td style="font-weight:700; color:#0f172a; white-space:nowrap;" title="${_ppEsc(c.folderPath || c.name)}">
+              ${isAct ? "▶ " : ""}${_ppEsc(c.name)}
+            </td>
+            <td onclick="event.stopPropagation()">
+              <input type="number" step="0.05" value="${_polCleanZero(c.paramVal, 5)}"
+                class="castep-input-sm" style="width:74px; padding:2px 5px; font-weight:700; text-align:right;"
+                onchange="updatePolSweepCaseParam(${idx}, this.value)" />
+            </td>
+            <td style="font-family:monospace; color:#3730a3; font-weight:700;">${_polFmtSigned(m.unwrappedP3dZ, 6)}${shiftMark}</td>
+            <td style="font-family:monospace; color:#4f46e5; font-weight:700;">${_polFmtSigned(m.p2dZ, 3)}</td>
+            <td style="font-family:monospace; color:#065f46; font-weight:700;">${_polFmtSigned(m.muDZ, 4)}</td>
+            <td style="font-family:monospace; color:#0f766e;">${_polFmtSigned(m.pEffZ, 3)}</td>
+            <td style="font-family:monospace; color:#b45309;" title="${dPhiTag}">${_polFmtSigned(dPhi, 4)}</td>
+            <td style="font-family:monospace;">${m.dipCorrMev !== null ? m.dipCorrMev.toFixed(3) : "—"}</td>
+            <td style="font-family:monospace;">${m.eCorEv !== null ? m.eCorEv.toFixed(4) : "—"}</td>
+            <td style="font-family:monospace;">${m.fermiEv !== null ? m.fermiEv.toFixed(3) : "—"}</td>
+            <td style="font-size:11px; white-space:nowrap;">
+              <span class="pd-fmt-pill" style="font-size:10px;">${c.filesLoaded.length}f${c.pot ? " +V" : ""}</span>
+            </td>
+            <td style="text-align:center;" onclick="event.stopPropagation()">
+              <button type="button" class="pd-side-mini-btn pd-side-mini-danger" style="padding:1px 6px;" onclick="removePolSweepCase(${idx})" title="Remove case">×</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  const c = S.cases[S.activeCaseIdx] || S.cases[0] || null;
+
+  // Table 2: Active Case Berry-Phase Reciprocal G1-G3 & Cartesian Basis
+  const tb2 = document.getElementById("pol-berry-tbody");
+  const meta2 = document.getElementById("pol-berry-meta-summary");
+  if (tb2) {
+    if (!c || !c.metrics.hasBerry) {
+      if (meta2) meta2.textContent = c ? `${c.name} — No Berry-Phase Polarisation block found in *.castep` : "";
+      tb2.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> file with Berry-phase polarisation analysis.</td></tr>`;
+    } else {
+      const p = c.polar;
+      const crys = c.crys;
+      const cart = c.metrics.cart;
+      if (meta2) {
+        const bohrTxt = p.cartBohr ? ` • Total (a.u.): (${p.cartBohr.total.map(v => _polFmtSigned(v, 5)).join(", ")}) e/bohr²` : "";
+        meta2.innerHTML = `<strong>${_ppEsc(c.name)}</strong> • a=${crys.aLen.toFixed(4)} Å, c=${crys.cLen.toFixed(4)} Å, V=${crys.vol.toFixed(3)} Å³${bohrTxt}`;
+      }
+      const rows = [];
+      for (const r of (p.recipRows || [])) {
+        const p2d = r.total * crys.cLen * 100.0;
+        const muD = r.total * crys.vol * POL_CM2_TO_DEBYE_PER_A3;
+        rows.push(`
+          <tr>
+            <td style="font-weight:700; color:#334155;">Reciprocal ${r.label}</td>
+            <td style="font-family:monospace;">(${r.dir.map(v => v.toFixed(1)).join(", ")})</td>
+            <td style="font-family:monospace; color:#2563eb;">${_polFmtSigned(r.elec, 6)}</td>
+            <td style="font-family:monospace; color:#d97706;">${_polFmtSigned(r.ionic, 6)}</td>
+            <td style="font-family:monospace; font-weight:700; color:#0f172a;">${_polFmtSigned(r.total, 6)}</td>
+            <td style="font-family:monospace; color:#7c3aed;">${r.quantum.toFixed(4)}</td>
+            <td style="font-family:monospace;">${_polFmtSigned(p2d, 3)}</td>
+            <td style="font-family:monospace;">${_polFmtSigned(muD, 4)}</td>
+          </tr>
+        `);
+      }
+      ["x", "y", "z"].forEach((ax, i) => {
+        const tot = cart.total[i];
+        const q = _polAxisQuantumCm2(p, crys, ax);
+        const p2d = tot * crys.cLen * 100.0;
+        const muD = tot * crys.vol * POL_CM2_TO_DEBYE_PER_A3;
+        const hi = ax === S.axis;
+        rows.push(`
+          <tr style="${hi ? "background:#eef2ff; font-weight:700;" : ""}">
+            <td style="font-weight:700; color:${hi ? "#3730a3" : "#0f172a"};">Cartesian P<sub>${ax}</sub>${hi ? " ★" : ""}</td>
+            <td style="font-family:monospace;">${ax.toUpperCase()}-axis</td>
+            <td style="font-family:monospace; color:#2563eb;">${_polFmtSigned(cart.elec[i], 6)}</td>
+            <td style="font-family:monospace; color:#d97706;">${_polFmtSigned(cart.ionic[i], 6)}</td>
+            <td style="font-family:monospace; font-weight:700; color:#059669;">${_polFmtSigned(tot, 6)}</td>
+            <td style="font-family:monospace; color:#7c3aed;">${q.toFixed(4)}</td>
+            <td style="font-family:monospace; color:#4f46e5;">${_polFmtSigned(p2d, 3)}</td>
+            <td style="font-family:monospace; color:#065f46;">${_polFmtSigned(muD, 4)}</td>
+          </tr>
+        `);
+      });
+      const pMag = Math.hypot(...cart.total);
+      rows.push(`
+        <tr style="background:#f8fafc;">
+          <td style="font-weight:700; color:#475569;">Magnitude |P|</td>
+          <td style="font-family:monospace;">Norm</td>
+          <td style="font-family:monospace;">${Math.hypot(...cart.elec).toFixed(6)}</td>
+          <td style="font-family:monospace;">${Math.hypot(...cart.ionic).toFixed(6)}</td>
+          <td style="font-family:monospace; font-weight:700;">${pMag.toFixed(6)}</td>
+          <td style="font-family:monospace;">—</td>
+          <td style="font-family:monospace;">${(pMag * crys.cLen * 100.0).toFixed(3)}</td>
+          <td style="font-family:monospace;">${(pMag * crys.vol * POL_CM2_TO_DEBYE_PER_A3).toFixed(4)}</td>
+        </tr>
+      `);
+      tb2.innerHTML = rows.join("");
+    }
+  }
+
+  // Table 3: Active Case Atomic Charges (Hirshfeld & Mulliken), Forces & Bonds
+  const tb3 = document.getElementById("pol-atoms-tbody");
+  const meta3 = document.getElementById("pol-atoms-meta-summary");
+  if (tb3) {
+    if (!c || !c.metrics.atomRows.length) {
+      if (meta3) meta3.textContent = "";
+      tb3.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> file to inspect atomic Hirshfeld/Mulliken charges, forces &amp; bonds.</td></tr>`;
+    } else {
+      const m = c.metrics;
+      const sumH = m.atomRows.reduce((s, a) => s + (a.hirshfeldQ || 0), 0);
+      const sumM = m.atomRows.reduce((s, a) => s + (a.mullikenQ || 0), 0);
+      if (meta3) {
+        meta3.innerHTML = `<strong>${_ppEsc(c.name)}</strong> • Σq<sub>H</sub> = ${_polFmtSigned(sumH, 3)} e • Σq<sub>M</sub> = ${_polFmtSigned(sumM, 3)} e • max|F<sub>z</sub>| = ${m.maxFz.toFixed(5)} eV/Å`;
+      }
+      tb3.innerHTML = m.atomRows.map(a => {
+        const dotCol = (PP_CPK[a.el] || { fill: "#64748b" }).fill;
+        const bStr = a.bonds.length
+          ? a.bonds.map(b => `${b.a === a.label ? b.b : b.a}: <strong>${b.lengthA.toFixed(4)} Å</strong> (${b.pop.toFixed(2)})`).join(" · ")
+          : "—";
+        const qColor = (q) => q === null ? "#64748b" : (q > 0.005 ? "#dc2626" : (q < -0.005 ? "#2563eb" : "#334155"));
+        return `
+          <tr>
+            <td style="font-weight:700; white-space:nowrap;">
+              <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotCol}; border:1px solid #334155; margin-right:5px;"></span>${_ppEsc(a.label)}
+            </td>
+            <td style="font-family:monospace;">(${a.u.toFixed(4)}, ${a.v.toFixed(4)}, ${a.w.toFixed(4)})</td>
+            <td style="font-family:monospace; font-weight:600;">${a.zSlabA.toFixed(4)}</td>
+            <td style="font-family:monospace; font-weight:700; color:${qColor(a.hirshfeldQ)};">${a.hirshfeldQ !== null ? _polFmtSigned(a.hirshfeldQ, 3) : "—"}</td>
+            <td style="font-family:monospace; font-weight:700; color:${qColor(a.mullikenQ)};">${a.mullikenQ !== null ? _polFmtSigned(a.mullikenQ, 3) : "—"}</td>
+            <td style="font-family:monospace;">${a.fx !== null ? _polFmtSigned(a.fx, 5) : "—"}</td>
+            <td style="font-family:monospace;">${a.fy !== null ? _polFmtSigned(a.fy, 5) : "—"}</td>
+            <td style="font-family:monospace; font-weight:700; color:${qColor(a.fz)};">${a.fz !== null ? _polFmtSigned(a.fz, 5) : "—"}</td>
+            <td style="font-size:11.5px; white-space:nowrap;">${bStr}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+}
+
+function renderPolSweepAll() {
+  if (window.POL_SWEEP_STATE.cases.length && !window.POL_SWEEP_STATE.cases[0].metrics) {
+    _polRecomputeAll();
+  }
+  _polRenderWorkspaceBox();
+  _polRenderSummaryAndKpis();
+  _polDrawMainCanvas();
+  _polRenderTables();
+}
+window.renderPolSweepAll = renderPolSweepAll;
+
+function initPolSweepTab() {
+  const S = window.POL_SWEEP_STATE;
+  if (S.bound) return;
+  const dz = document.getElementById("pol-dropzone");
+  if (dz) {
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+    dz.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      dz.classList.remove("drag-over");
+      const files = (typeof _trCollectDroppedFiles === "function")
+        ? await _trCollectDroppedFiles(e.dataTransfer)
+        : Array.from(e.dataTransfer?.files || []);
+      if (files.length) await loadPolSweepFileList(files, true);
+    });
+  }
+  const canvas = document.getElementById("pol-main-canvas");
+  if (canvas) {
+    canvas.addEventListener("mousemove", _polHandleCanvasHover);
+    canvas.addEventListener("mouseleave", () => {
+      const rd = document.getElementById("pol-plot-readout");
+      if (rd && S.cases.length) {
+        rd.innerHTML = "Hover over any panel to inspect exact Berry-Phase polarization, dipole moment, charges, forces, or electrostatic potential.";
+      }
+    });
+    if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["pol-main-canvas"]) {
+      CASTEP_PLOT_CTX_SPECS["pol-main-canvas"] = {
+        label: "Polarization, Dipole & Dielectric Response",
+        pngName: "CASTEP_Polarization_Sweep.png",
+        dataItems: []
+      };
+    }
+    canvas.addEventListener("contextmenu", (ev) => {
+      if (typeof showCastepPlotContextMenu === "function") {
+        ev.preventDefault();
+        showCastepPlotContextMenu("pol-main-canvas", ev.clientX, ev.clientY);
+      }
+    });
+  }
+  S.bound = true;
+}
+window.initPolSweepTab = initPolSweepTab;
+
+// ============================================================================
+// Export Suite: Copy HD PNG, Copy TSV, PNG, CSV & Multi-Sheet Excel (.xlsx)
+// ============================================================================
+
+function _polBuildSweepExportTable() {
+  const S = window.POL_SWEEP_STATE;
+  const headers = [
+    "Case", `${S.paramName} (${S.paramUnit})`,
+    "Pz_Cm2", "P2D_z_pCm", "Dipole_mu_z_D", "Dipole_mu_z_eA", "Peff_z_uCcm2",
+    "Px_Cm2", "Py_Cm2", "DeltaPhi_Berry_eV", "DeltaPhi_ESP_eV",
+    "DipoleCorr_meV", "Ecor_eV", "Ef_eV", "Hirshfeld_mu_z_D", "Mulliken_mu_z_D", "Max_Fz_eVA"
+  ];
+  const rows = S.cases.map(c => {
+    const m = c.metrics;
+    return [
+      c.name,
+      Number(_polCleanZero(c.paramVal, 6)),
+      Number.isFinite(m.unwrappedP3dZ) ? Number(m.unwrappedP3dZ.toFixed(6)) : "",
+      Number.isFinite(m.p2dZ) ? Number(m.p2dZ.toFixed(4)) : "",
+      Number.isFinite(m.muDZ) ? Number(m.muDZ.toFixed(5)) : "",
+      Number.isFinite(m.muEaZ) ? Number(m.muEaZ.toFixed(6)) : "",
+      Number.isFinite(m.pEffZ) ? Number(m.pEffZ.toFixed(4)) : "",
+      m.cart ? Number(m.cart.total[0].toFixed(6)) : "",
+      m.cart ? Number(m.cart.total[1].toFixed(6)) : "",
+      Number.isFinite(m.dPhiBerryEv) ? Number(m.dPhiBerryEv.toFixed(5)) : "",
+      m.dPhiEspEv !== null ? Number(m.dPhiEspEv.toFixed(5)) : "",
+      m.dipCorrMev !== null ? Number(m.dipCorrMev.toFixed(4)) : "",
+      m.eCorEv !== null ? Number(m.eCorEv.toFixed(6)) : "",
+      m.fermiEv !== null ? Number(m.fermiEv.toFixed(5)) : "",
+      m.hirshDip ? Number(m.hirshDip.muDebye.toFixed(5)) : "",
+      m.mullDip ? Number(m.mullDip.muDebye.toFixed(5)) : "",
+      Number(m.maxFz.toFixed(6))
+    ];
+  });
+  return { title: "CASTEP Polarization Sweep", headers, rows };
+}
+
+async function copyPolSweepImageHD() {
+  const canvas = document.getElementById("pol-main-canvas");
+  if (!canvas || !window.POL_SWEEP_STATE.cases.length) return;
+  try {
+    const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+    if (blob && navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      if (typeof showToast === "function") showToast("Copied High-DPI Polarization figure to clipboard!", "success");
+      return;
+    }
+  } catch (e) {}
+  exportPolSweepPNG();
+}
+window.copyPolSweepImageHD = copyPolSweepImageHD;
+
+async function copyPolSweepTSV() {
+  if (!window.POL_SWEEP_STATE.cases.length) return;
+  const tbl = _polBuildSweepExportTable();
+  const tsv = [tbl.headers.join("\t"), ...tbl.rows.map(r => r.join("\t"))].join("\n");
+  try {
+    await navigator.clipboard.writeText(tsv);
+    if (typeof showToast === "function") showToast(`Copied ${tbl.rows.length} Polarization sweep rows (TSV)!`, "success");
+  } catch {
+    if (typeof showToast === "function") showToast(`Prepared ${tbl.rows.length} rows.`, "info");
+  }
+}
+window.copyPolSweepTSV = copyPolSweepTSV;
+
+function exportPolSweepPNG() {
+  const canvas = document.getElementById("pol-main-canvas");
+  const S = window.POL_SWEEP_STATE;
+  if (!canvas || !S.cases.length) return;
+  const c = S.cases[S.activeCaseIdx] || S.cases[0];
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = `${c.crys.formula}_Polarization_${S.activeView}.png`;
+  a.click();
+}
+window.exportPolSweepPNG = exportPolSweepPNG;
+
+function exportPolSweepCSV() {
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases.length) return;
+  const c = S.cases[S.activeCaseIdx] || S.cases[0];
+  const tbl = _polBuildSweepExportTable();
+  const csv = [tbl.headers.join(","), ...tbl.rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  if (typeof triggerBlobDownload === "function") {
+    triggerBlobDownload(blob, `${c.crys.formula}_Polarization_Sweep.csv`);
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${c.crys.formula}_Polarization_Sweep.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+}
+window.exportPolSweepCSV = exportPolSweepCSV;
+
+function exportPolSweepXLSX() {
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases.length) return;
+  if (typeof buildXlsxBlob !== "function") { exportPolSweepCSV(); return; }
+  const c = S.cases[S.activeCaseIdx] || S.cases[0];
+  const sum = S.sweepSummary || {};
+  const sheets = [{ name: "Polarization_Sweep", ..._polBuildSweepExportTable() }];
+
+  const respRows = [
+    ["Material", c.crys.formula, ""],
+    ["Space Group", c.polar.spaceGroup || "", ""],
+    ["Active Axis", S.axis.toUpperCase(), ""],
+    ["Effective Slab d_eff", S.dEffA, "A"],
+    ["Polarizability alpha", sum.alphaD_VA !== null ? Number(sum.alphaD_VA.toFixed(5)) : "", "D/(V/A)"],
+    ["Volume Polarizability alpha_vol", sum.alphaVolA3 !== null ? Number(sum.alphaVolA3.toFixed(4)) : "", "A^3"],
+    ["2D Susceptibility chi_2D", sum.chi2dA !== null ? Number(sum.chi2dA.toFixed(4)) : "", "A"],
+    [`Effective Dielectric ${sum.epsLabel || "eps_r"}`, sum.epsEff !== null ? Number(sum.epsEff.toFixed(4)) : "", ""],
+    ["Fit R^2", sum.r2Primary !== null ? Number(sum.r2Primary.toFixed(6)) : "", ""]
+  ];
+  sheets.push({ name: "Dielectric_Response", headers: ["Metric", "Value", "Units"], rows: respRows });
+
+  if (c.metrics.hasBerry) {
+    const bRows = (c.polar.recipRows || []).map(r => [r.label, r.elec, r.ionic, r.total, r.quantum]);
+    ["x", "y", "z"].forEach((ax, i) => {
+      bRows.push([`Cart_${ax}`, c.metrics.cart.elec[i], c.metrics.cart.ionic[i], c.metrics.cart.total[i], _polAxisQuantumCm2(c.polar, c.crys, ax)]);
+    });
+    sheets.push({ name: "Active_Berry_Basis", headers: ["Axis", "Electronic_Cm2", "Ionic_Cm2", "Total_Cm2", "Quantum_Cm2"], rows: bRows });
+  }
+
+  if (c.metrics.atomRows.length) {
+    sheets.push({
+      name: "Active_Atoms_Forces",
+      headers: ["Atom", "u", "v", "w", "z_A", "Hirshfeld_q_e", "Mulliken_q_e", "Fx_eVA", "Fy_eVA", "Fz_eVA"],
+      rows: c.metrics.atomRows.map(a => [a.label, a.u, a.v, a.w, Number(a.zSlabA.toFixed(5)), a.hirshfeldQ ?? "", a.mullikenQ ?? "", a.fx ?? "", a.fy ?? "", a.fz ?? ""])
+    });
+  }
+
+  const blob = buildXlsxBlob(sheets);
+  if (blob && typeof triggerBlobDownload === "function") {
+    triggerBlobDownload(blob, `${c.crys.formula}_Polarization_Sweep.xlsx`);
+    if (typeof showToast === "function") showToast(`Exported ${sheets.length}-sheet Excel workbook!`, "success");
+  }
+}
+window.exportPolSweepXLSX = exportPolSweepXLSX;

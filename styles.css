@@ -14960,19 +14960,21 @@ textarea.dft-ed-code-surface::placeholder {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
   margin-bottom: 12px;
 }
 .pd-subtab-bar {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px;
+  gap: 4px;
+  padding: 3px;
   background: var(--bg-card, #fffdf9);
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(42, 31, 24, 0.06));
 }
 .pd-subtab-btn {
@@ -14980,14 +14982,16 @@ textarea.dft-ed-code-surface::placeholder {
   background: transparent;
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
-  padding: 7px 13px;
+  padding: 6px 10px;
   border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 .pd-subtab-btn:hover {
@@ -15001,13 +15005,14 @@ textarea.dft-ed-code-surface::placeholder {
   box-shadow: 0 2px 8px rgba(180, 83, 9, 0.24);
 }
 .pd-subtab-pill {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: #f5efe6;
   color: var(--text-secondary, #5c493c);
   border: 1px solid var(--border-color, #e4d8c8);
+  white-space: nowrap;
 }
 .pd-subtab-btn.active .pd-subtab-pill {
   background: rgba(255, 255, 255, 0.22);
@@ -15018,17 +15023,22 @@ textarea.dft-ed-code-surface::placeholder {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 7px 12px;
+  padding: 6px 11px;
   border-radius: 8px;
   border: 1px solid var(--border-color, #e4d8c8);
   background: var(--bg-card, #fffdf9);
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 12px;
+  font-size: 11.8px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 1120px) {
+  .pd-subtab-header-row { flex-wrap: wrap; }
+  .pd-subtab-bar { flex-wrap: wrap; }
 }
 .pd-subtab-url-btn:hover {
   border-color: var(--primary, #b45309);
