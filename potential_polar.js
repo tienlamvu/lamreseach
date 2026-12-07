@@ -1865,8 +1865,9 @@ function _ppDrawMainCanvas(canvas, an) {
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  canvas.style.width = "100%";
+  canvas.style.maxWidth = `${width}px`;
+  canvas.style.height = "auto";
 
   const ctx = canvas.getContext("2d");
   ctx.save();
@@ -4234,15 +4235,26 @@ function _polDrawMainCanvas() {
   const canvas = document.getElementById("pol-main-canvas");
   if (!canvas) return;
   const st = _polGetPlotStyle();
+  const isEmpty = !S.cases.length;
+  if (isEmpty && typeof syncCanvasEmptyOverlay === "function") {
+    syncCanvasEmptyOverlay(canvas, {
+      icon: "🧲",
+      title: "Polarization, Dipole &amp; Dielectric Response Studio",
+      subtitle: "Upload CASTEP Polarization folders (<code>*.castep</code>, <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code> / <code>V(z)</code>) or click <strong>✨ MoSSe Demo</strong>.",
+      hint: "Extracts Berry-Phase P<sub>2D</sub> &amp; dipole μ, ±n·P<sub>Q</sub> unwrapping, polarizability α / ε<sub>r</sub>, Hirshfeld/Mulliken charges &amp; forces",
+      minHeight: 340
+    });
+    S.panelGeoms = [];
+    return;
+  }
+  if (typeof syncCanvasEmptyOverlay === "function") syncCanvasEmptyOverlay(canvas, null);
+
   const parentW = canvas.parentElement && canvas.parentElement.clientWidth > 120
     ? (canvas.parentElement.clientWidth - 20)
     : 920;
-  const isEmpty = !S.cases.length;
-  // Empty state renders 1:1 at native container width; loaded 2-panel figures use min 820px logical space
-  // with uniform `width: 100%; height: auto` scaling so aspect ratio is ALWAYS 100% preserved (zero squish!).
-  const baseW = isEmpty
-    ? Math.max(540, Math.min(1060, Math.floor(parentW)))
-    : Math.max(820, Math.min(1060, Math.floor(parentW)));
+  // Loaded 2-panel figures use min 820px logical space with uniform `width: 100%; height: auto`
+  // so aspect ratio is ALWAYS 100% preserved (zero horizontal squish!).
+  const baseW = Math.max(820, Math.min(1060, Math.floor(parentW)));
   const zoom = isEmpty ? 1.0 : (S.zoom || 1.0);
   const width = Math.round(baseW * zoom);
   const height = isEmpty ? 340 : Math.round(455 * Math.sqrt(zoom));

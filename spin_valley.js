@@ -4874,6 +4874,19 @@
     const zoom = effScale ? 1.0 : SV_STATE.zoom;
     const dpr = effScale || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(baseW, baseH) : Math.min(2.5, window.devicePixelRatio || 2));
 
+    if (!targetCanvas && (!SV_STATE.cases.length || !SV_STATE.results.length) && typeof syncCanvasEmptyOverlay === "function") {
+      syncCanvasEmptyOverlay(canvas, {
+        icon: "⚡",
+        title: "Spin &amp; Valley Splitting Analysis Studio",
+        subtitle: "Load CASTEP band structures (<code>*_BandStr.bands</code> + <code>*.castep</code>), VASP <code>EIGENVAL</code>, or OriginPro tables — or click <strong>✨ Load Demo</strong>.",
+        hint: "Extracts Fermi level E<sub>F</sub>, spin splitting ΔE<sub>spin</sub>, valley splitting ΔE<sub>valley</sub> &amp; K / K′ (−K) polarization",
+        minHeight: 340
+      });
+      canvas._subPanelRects = [];
+      return;
+    }
+    if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") syncCanvasEmptyOverlay(canvas, null);
+
     if (!targetCanvas) {
       const cssW = Math.round(baseW * zoom);
       const cssH = Math.round(baseH * zoom);

@@ -5873,30 +5873,43 @@ function _trGetCanvasBaseSize() {
 }
 
 function _trDrawEmptyCanvas(canvas) {
+  if (!canvas) return;
+  if (typeof syncCanvasEmptyOverlay === "function") {
+    syncCanvasEmptyOverlay(canvas, {
+      icon: "🌀",
+      title: "Field- / Parameter-Dependent Rashba, Spin Texture &amp; Berry Curvature Studio",
+      subtitle: "Add CASTEP SOC / Collinear folders (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.ome_bin</code> / Wannier90) or click <strong>✨ MoSSe Demo</strong>.",
+      hint: "Computes Rashba α<sub>R</sub>, spin expectation ⟨S⟩, 2D spin texture &amp; valley Berry curvature Ω<sub>z</sub>(k)",
+      minHeight: 340
+    });
+    return;
+  }
   const w = Math.max(640, Math.floor((canvas.parentElement?.clientWidth || 960) - 20));
   const h = 340;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(w, h) : Math.max(2, window.devicePixelRatio || 2);
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-  canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+  canvas.style.width = "100%"; canvas.style.maxWidth = `${w}px`; canvas.style.height = "auto";
   const ctx = canvas.getContext("2d");
   ctx.save(); ctx.scale(dpr, dpr);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#334155"; ctx.font = "700 15px Inter, sans-serif"; ctx.textAlign = "center";
+  ctx.fillStyle = "#334155"; ctx.font = "700 15px 'Inter', -apple-system, sans-serif"; ctx.textAlign = "center";
   ctx.fillText("Field- / Parameter-Dependent Rashba, Spin Texture & Berry Curvature Studio", w / 2, h / 2 - 14);
-  ctx.fillStyle = "#64748b"; ctx.font = "12.5px Inter, sans-serif";
-  ctx.fillText("Add CASTEP SOC/Collinear files (*_BandStr.bands, *.castep, *.param, *.cell) or click '✨ Load Demo' to start!", w / 2, h / 2 + 12);
+  ctx.fillStyle = "#64748b"; ctx.font = "12.5px 'Inter', -apple-system, sans-serif";
+  ctx.fillText("Add CASTEP SOC/Collinear files (*_BandStr.bands, *.castep, *.param, *.cell) or click '✨ MoSSe Demo' to start!", w / 2, h / 2 + 12);
   ctx.restore();
 }
 
 function _trDrawMainCanvas(canvas, an, scaleOverride = null, isAnimFrame = false) {
+  if (!scaleOverride && typeof syncCanvasEmptyOverlay === "function") syncCanvasEmptyOverlay(canvas, null);
   const st = _trGetPlotStyle();
   const { width, height } = _trGetCanvasBaseSize();
   const dpr = scaleOverride || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2));
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   if (!scaleOverride) {
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    canvas.style.width = "100%";
+    canvas.style.maxWidth = `${width}px`;
+    canvas.style.height = "auto";
   }
   canvas.dataset.baseW = String(width);
   canvas.dataset.baseH = String(height);

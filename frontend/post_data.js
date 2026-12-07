@@ -1552,9 +1552,22 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
   }
+  if (!isOffscreen && (!res || !res.rows.length) && typeof syncCanvasEmptyOverlay === "function") {
+    syncCanvasEmptyOverlay(canvas, {
+      icon: "📐",
+      title: "Interlayer &amp; Atomic Distance Evolution Studio",
+      subtitle: "Load multiple optimized crystal structures (<code>*.cif</code>, <code>*.cell</code>, <code>*.castep</code>, <code>*.xsd</code>, <code>POSCAR</code>) or click <strong>✨ Demo</strong>.",
+      hint: "Extracts interlayer gaps d<sub>z</sub>, bond lengths, buckling Δz &amp; polynomial trend fits",
+      minHeight: 340
+    });
+    return;
+  }
+  if (!isOffscreen && typeof syncCanvasEmptyOverlay === "function") syncCanvasEmptyOverlay(canvas, null);
+
   if (!isOffscreen) {
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    canvas.style.width = "100%";
+    canvas.style.maxWidth = `${width}px`;
+    canvas.style.height = "auto";
     canvas.dataset.baseW = String(width);
     canvas.dataset.baseH = String(height);
   }
@@ -1568,11 +1581,11 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
 
   if (!res || !res.rows.length) {
     ctx.fillStyle = "#334155";
-    ctx.font = "700 15px Inter, sans-serif";
+    ctx.font = "700 15px 'Inter', -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("Load Multiple Optimized Crystal Structures to Analyze Interlayer & Atomic Distances", width / 2, height / 2 - 14);
     ctx.fillStyle = "#64748b";
-    ctx.font = "12.5px Inter, sans-serif";
+    ctx.font = "12.5px 'Inter', -apple-system, sans-serif";
     ctx.fillText("Drop or select *.cif, CASTEP *.cell / *.castep, Materials Studio *.xsd / *.msi / *.car, POSCAR, or *.xyz files above.", width / 2, height / 2 + 12);
     canvas._subPanelRects = [];
     canvas._plotMeta = null;

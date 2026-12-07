@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=241_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=241_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=244_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=244_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3353,7 +3353,7 @@
                     <button type="button" class="btn btn-outline btn-sm"
                       style="color:#b45309; border-color:#fde68a; background:#fffbeb;"
                       onclick="switchCastepStagePane('stoner')"
-                      title="Calculate Exchange Splitting (Δex), Spin Polarization P(EF), Magnetic Moment &amp; Stoner Criterion">🧭 Stoner &amp; P(E<sub>F</sub>) →</button>
+                      title="Calculate Exchange Splitting (Δex), Spin Polarization P(EF), Magnetic Moment &amp; Stoner Criterion"><span>🧭 Stoner &amp; P(E<sub>F</sub>) →</span></button>
                   </div>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -3413,8 +3413,8 @@
                   </select>
                   <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
                     onclick="toggleCastepStrainCalcPanel()"
-                    title="Fit exact Elastic Modulus C and Deformation Potential E₁ from strained CASTEP calculations">📐
-                    Strain C/E<sub>1</sub></button>
+                    title="Fit exact Elastic Modulus C and Deformation Potential E₁ from strained CASTEP calculations"><span>📐
+                    Strain C/E<sub>1</sub></span></button>
                   <button type="button" class="btn btn-outline btn-sm" style="font-weight:700;"
                     onclick="resetCastepTransportSettings()"
                     title="Reset all m* &amp; Drude parameters back to initial job defaults">↺ Reset</button>
@@ -3574,10 +3574,10 @@
                     <option value="drude_opt">🌈 Drude ε(ω) &amp; σ₁(ω)</option>
                   </select>
                   <div class="castep-tr-mode-pills" id="castep-tr-mode-pills" role="tablist" aria-label="Transport Plot Modes">
-                    <button type="button" class="castep-tr-mode-pill active" data-mode="mobility_conc" onclick="setCastepTrChartMode('mobility_conc')">μ(n<sub>c</sub>) &amp; μ(T) 0–600K</button>
-                    <button type="button" class="castep-tr-mode-pill" data-mode="tau_energy" onclick="setCastepTrChartMode('tau_energy')">τ(E) &amp; m*<sub>Drude</sub></button>
+                    <button type="button" class="castep-tr-mode-pill active" data-mode="mobility_conc" onclick="setCastepTrChartMode('mobility_conc')"><span>μ(n<sub>c</sub>) &amp; μ(T) 0–600K</span></button>
+                    <button type="button" class="castep-tr-mode-pill" data-mode="tau_energy" onclick="setCastepTrChartMode('tau_energy')"><span>τ(E) &amp; m*<sub>Drude</sub></span></button>
                     <button type="button" class="castep-tr-mode-pill" data-mode="dos_temp" onclick="setCastepTrChartMode('dos_temp')">DOS &amp; τ(T)</button>
-                    <button type="button" class="castep-tr-mode-pill" data-mode="doping" onclick="setCastepTrChartMode('doping')">m*(n) &amp; ω<sub>p</sub></button>
+                    <button type="button" class="castep-tr-mode-pill" data-mode="doping" onclick="setCastepTrChartMode('doping')"><span>m*(n) &amp; ω<sub>p</sub></span></button>
                     <button type="button" class="castep-tr-mode-pill" data-mode="drude_opt" onclick="setCastepTrChartMode('drude_opt')">ε(ω) &amp; σ₁(ω)</button>
                   </div>
                   <div class="castep-tb-actions">
@@ -4138,12 +4138,12 @@
                         id="castep-pot-flipz" onchange="renderCastepPotentialPane()" /> Flip z</label>
                     <label class="castep-chk-lbl"
                       title="Draw atomic slab side-view schematic &amp; built-in electric field E_in arrow"><input
-                        type="checkbox" id="castep-pot-inset" checked onchange="renderCastepPotentialPane()" /> Crystal
-                      Inset &amp; E<sub>in</sub></label>
+                        type="checkbox" id="castep-pot-inset" checked onchange="renderCastepPotentialPane()" /> <span>Crystal
+                      Inset &amp; E<sub>in</sub></span></label>
                     <label class="castep-chk-lbl"
                       title="Show Fermi level E_F and left/right vacuum level guidelines"><input type="checkbox"
-                        id="castep-pot-guides" checked onchange="renderCastepPotentialPane()" /> E<sub>F</sub> &amp;
-                      V<sub>vac</sub></label>
+                        id="castep-pot-guides" checked onchange="renderCastepPotentialPane()" /> <span>E<sub>F</sub> &amp;
+                      V<sub>vac</sub></span></label>
                   </span>
                   <span class="castep-ctrl-pill" style="margin-left:auto;">
                     <label class="castep-field-lbl" for="castep-pot-shift" title="Manual circular phase shift along z (%)">Shift Δz (%):</label>
@@ -5012,8 +5012,7 @@
               📐 1. Distances &amp; Bonds <span class="pd-subtab-pill">CIF/CASTEP</span>
             </button>
             <button type="button" id="pd-subtab-btn-rashba" class="pd-subtab-btn"
-              onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature">
-              🌀 2. Rashba &amp; Berry Ω<sub>z</sub> <span class="pd-subtab-pill">SOC/Col</span>
+              onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature"><span>🌀 2. Rashba &amp; Berry Ω<sub>z</sub></span> <span class="pd-subtab-pill">SOC/Col</span>
             </button>
             <button type="button" id="pd-subtab-btn-valley" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('valley')" title="Spin &amp; Valley Splitting Analysis (K / K')">
@@ -5733,12 +5732,10 @@
                 <div class="pd-side-chk-grid">
                   <label class="castep-chk-lbl"
                     title="Overlay Berry Curvature Ω_z(k) inside the First Brillouin Zone">
-                    <input type="checkbox" id="tr-show-berry" checked onchange="renderTopoRashbaCanvasOnly()" /> Berry Ω<sub>z</sub> Map
-                  </label>
+                    <input type="checkbox" id="tr-show-berry" checked onchange="renderTopoRashbaCanvasOnly()" /> <span>Berry Ω<sub>z</sub> Map</span></label>
                   <label class="castep-chk-lbl"
                     title="Overlay subtle 2D ⟨S_z(k)⟩ out-of-plane spin heatmap behind spin texture arrows">
-                    <input type="checkbox" id="tr-show-sz-bg" checked onchange="renderTopoRashbaCanvasOnly()" /> ⟨S<sub>z</sub>⟩ 2D Bg
-                  </label>
+                    <input type="checkbox" id="tr-show-sz-bg" checked onchange="renderTopoRashbaCanvasOnly()" /> <span>⟨S<sub>z</sub>⟩ 2D Bg</span></label>
                 </div>
                 <label class="castep-chk-lbl" style="margin-top:2px; font-size:10.8px; color:#0f766e;"
                   title="Enforce strict physics check: requires BOTH Non-Collinear SOC and Collinear Spin-Polarized CASTEP files (to verify magnetic moment M_z, TRS breaking, and K/K′ spin state) before plotting Berry Curvature">
@@ -5982,7 +5979,7 @@
                     <button type="button" class="sv-view-tab-btn active" data-tr-view="studio"
                       onclick="setTopoRashbaView('studio')">🌀 4-Panel Studio</button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="berry_focus"
-                      onclick="setTopoRashbaView('berry_focus')">🔷 Berry Ω<sub>z</sub>(k) &amp; Line-Cut</button>
+                      onclick="setTopoRashbaView('berry_focus')"><span>🔷 Berry Ω<sub>z</sub>(k) &amp; Line-Cut</span></button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="berry_overlay"
                       onclick="setTopoRashbaView('berry_overlay')">📊 1D Multi-Case Overlay</button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="w90_ahc"
@@ -6400,14 +6397,12 @@
                     <label class="castep-chk-lbl" style="margin:0; font-size:11px; font-weight:700; color:#475569;"
                       title="Share identical energy scale &amp; horizontally align Fermi level E_F across K and K' zoom panels">
                       <input type="checkbox" id="sv-sync-inset-y" checked
-                        onchange="onSpinValleyInsetToggle('sync_y', this.checked)" /> Align E<sub>F</sub>
-                    </label>
+                        onchange="onSpinValleyInsetToggle('sync_y', this.checked)" /> <span>Align E<sub>F</sub></span></label>
                   </span>
                 </div>
                 <div class="pd-side-chk-grid">
                   <label class="castep-chk-lbl" title="Show or hide the Common Fermi Level dashed guide line &amp; crossing threshold">
-                    <input type="checkbox" id="sv-show-fermi" checked onchange="onSpinValleyControlChange()" /> Show E<sub>F</sub> Line
-                  </label>
+                    <input type="checkbox" id="sv-show-fermi" checked onchange="onSpinValleyControlChange()" /> <span>Show E<sub>F</sub> Line</span></label>
                   <label class="castep-chk-lbl" title="Place plot legends cleanly outside above the axes frame (zero overlap with curves)">
                     <input type="checkbox" id="sv-legend-outside" checked onchange="onSpinValleyControlChange()" /> Outside Leg
                   </label>
@@ -6415,8 +6410,7 @@
                     <input type="checkbox" id="sv-y-break" checked onchange="onSpinValleyControlChange()" /> Broken Y (//)
                   </label>
                   <label class="castep-chk-lbl" title="Shade metallic Fermi-crossing zones on Splitting &amp; Polarization plots">
-                    <input type="checkbox" id="sv-show-ef-zone" checked onchange="onSpinValleyControlChange()" /> E<sub>F</sub> Crossing
-                  </label>
+                    <input type="checkbox" id="sv-show-ef-zone" checked onchange="onSpinValleyControlChange()" /> <span>E<sub>F</sub> Crossing</span></label>
                   <label class="castep-chk-lbl" title="Show VBM ΔE(K) / ΔE(K') double-headed splitting arrows">
                     <input type="checkbox" id="sv-show-arrows" checked onchange="onSpinValleyControlChange()" /> ΔE Arrows
                   </label>
@@ -6839,14 +6833,11 @@
                 </div>
                 <div class="pd-side-chk-grid" style="margin-top:3px;">
                   <label class="castep-chk-lbl" title="Automatically unwrap ±n·P_Q Berry-phase quantum jumps across the sweep">
-                    <input type="checkbox" id="pol-unwrap-q" checked onchange="onPolSweepControlChange()" /> Unwrap ±n·P<sub>Q</sub>
-                  </label>
+                    <input type="checkbox" id="pol-unwrap-q" checked onchange="onPolSweepControlChange()" /> <span>Unwrap ±n·P<sub>Q</sub></span></label>
                   <label class="castep-chk-lbl" title="Overlay Electronic and Ionic Berry-phase components (or relative shifts) alongside Total P">
-                    <input type="checkbox" id="pol-show-decomp" onchange="onPolSweepControlChange()" /> Show ΔP<sub>el</sub>/ΔP<sub>ion</sub>
-                  </label>
+                    <input type="checkbox" id="pol-show-decomp" onchange="onPolSweepControlChange()" /> <span>Show ΔP<sub>el</sub>/ΔP<sub>ion</sub></span></label>
                   <label class="castep-chk-lbl" title="Show fitted equation, polarizability α, and R² badge on canvas">
-                    <input type="checkbox" id="pol-show-fit" checked onchange="onPolSweepControlChange()" /> Fit &amp; α/ε<sub>r</sub>
-                  </label>
+                    <input type="checkbox" id="pol-show-fit" checked onchange="onPolSweepControlChange()" /> <span>Fit &amp; α/ε<sub>r</sub></span></label>
                   <label class="castep-chk-lbl" title="Annotate each case value directly on data markers">
                     <input type="checkbox" id="pol-show-labels" onchange="onPolSweepControlChange()" /> Data Labels
                   </label>
@@ -10877,18 +10868,18 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=237_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=237_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=242_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=242_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=244_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=244_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=244_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=244_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=242_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=242_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=242_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=242_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=243_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=243_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=244_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=244_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=244_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=244_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=244_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=244_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
   <script src="app.js?v=241_v116_vesta_viewer" onerror="this.src='/static/app.js?v=241_v116_vesta_viewer'"></script>
@@ -11400,9 +11391,9 @@
             <!-- Subscript & Superscript (Crucial for Chemical Formulas & Physics) -->
             <div class="toolbar-group">
               <button type="button" class="toolbar-btn" onclick="execEditorCommand('subscript')"
-                title="Subscript (e.g. H₂O, MoS₂)">X<sub>2</sub></button>
+                title="Subscript (e.g. H₂O, MoS₂)"><span>X<sub>2</sub></span></button>
               <button type="button" class="toolbar-btn" onclick="execEditorCommand('superscript')"
-                title="Superscript (e.g. Å³, e⁻)">X<sup>2</sup></button>
+                title="Superscript (e.g. Å³, e⁻)"><span>X<sup>2</sup></span></button>
             </div>
 
             <!-- Alignment -->
@@ -11860,9 +11851,9 @@
               <button type="button" class="dft-rt-btn" onmousedown="event.preventDefault()"
                 onclick="execDftVisualCmd('underline')" title="Underline (Ctrl+U)"><u>U</u></button>
               <button type="button" class="dft-rt-btn" onmousedown="event.preventDefault()"
-                onclick="execDftVisualCmd('subscript')" title="Subscript (e.g. E_g, MoS_2)">X<sub>2</sub></button>
+                onclick="execDftVisualCmd('subscript')" title="Subscript (e.g. E_g, MoS_2)"><span>X<sub>2</sub></span></button>
               <button type="button" class="dft-rt-btn" onmousedown="event.preventDefault()"
-                onclick="execDftVisualCmd('superscript')" title="Superscript (e.g. e^-, Å^3)">X<sup>2</sup></button>
+                onclick="execDftVisualCmd('superscript')" title="Superscript (e.g. e^-, Å^3)"><span>X<sup>2</sup></span></button>
               <button type="button" class="dft-rt-btn" onmousedown="event.preventDefault()"
                 onclick="insertDftInlineCode()" title="Inline Code / CASTEP keyword">&lt;/&gt;</button>
               <label class="dft-rt-btn dft-rt-color" title="Text Color">

@@ -721,8 +721,10 @@ function getCastepCanvasDpr(cssW = 900, cssH = 540, is3D = false) {
   }
   const sysDpr = window.devicePixelRatio || 1;
   if (is3D) return Math.min(safeCap, Math.max(2, sysDpr));
-  // Super-sampled 3x backing store on-screen for ultra-sharp publication rendering
-  return Math.min(safeCap, Math.max(3, Math.ceil(sysDpr * 1.5)));
+  // GPU-aligned integer supersampling: 2x physical pixels on 1.0x–1.75x displays (lossless 2x2 downsample,
+  // zero fractional 3x->1x text aliasing!), and native 1:1 physical pixels on >=2x Retina/4K displays!
+  const targetDpr = sysDpr < 1.85 ? (sysDpr * 2) : sysDpr;
+  return Math.min(safeCap, Math.max(2, Number(targetDpr.toFixed(3))));
 }
 window.getCastepCanvasDpr = getCastepCanvasDpr;
 
@@ -733,6 +735,39 @@ function applyCrispCanvasQuality(ctx) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 }
+
+// Unified native HTML empty-state overlay for all plot canvases (100% OS-hinted crisp Inter text, zero canvas blur!)
+function syncCanvasEmptyOverlay(canvas, spec = null) {
+  if (!canvas || !canvas.parentElement) return false;
+  const parent = canvas.parentElement;
+  const key = canvas.id || "canvas";
+  let ov = parent.querySelector(`.pd-empty-canvas-card[data-empty-for="${key}"]`);
+  if (!spec) {
+    if (ov) ov.style.display = "none";
+    canvas.style.display = "block";
+    return false;
+  }
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.className = "pd-empty-canvas-card";
+    ov.setAttribute("data-empty-for", key);
+    canvas.insertAdjacentElement("afterend", ov);
+  }
+  const minH = Number(spec.minHeight) || 320;
+  ov.style.minHeight = `${minH}px`;
+  ov.innerHTML = `
+    <div class="pd-empty-canvas-inner">
+      ${spec.icon ? `<div class="pd-empty-canvas-icon">${spec.icon}</div>` : ""}
+      <div class="pd-empty-canvas-title">${spec.title || ""}</div>
+      ${spec.subtitle ? `<div class="pd-empty-canvas-sub">${spec.subtitle}</div>` : ""}
+      ${spec.hint ? `<div class="pd-empty-canvas-hint">${spec.hint}</div>` : ""}
+    </div>
+  `;
+  canvas.style.display = "none";
+  ov.style.display = "flex";
+  return true;
+}
+window.syncCanvasEmptyOverlay = syncCanvasEmptyOverlay;
 
 function getCastepPlotStyle() {
   if (!window._castepPlotStyle) {
@@ -17250,16 +17285,14 @@ function renderCastepMullikenPane() {
     if (spCards) spCards.innerHTML = "";
     if (atBody) atBody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No Mulliken atomic populations in active job. Select a calculation with <code>.castep</code> Mulliken output.</td></tr>`;
     if (bdBody) bdBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:18px; color:#64748b;">No Mulliken bond populations found.</td></tr>`;
-    [magCanvas, bondCanvas].forEach(c => {
+    [magCanvas, bondCanvas].forEach((c, ci) => {
       if (!c) return;
-      const w = Math.max(260, Math.floor((c.parentElement?.clientWidth || 440) - 24));
-      const h = 290, dpr = window.devicePixelRatio || 1;
-      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      const ctx = c.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
-      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = "#64748b"; ctx.font = "12.5px Inter, sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("No Mulliken Population Analysis data in active .castep log", w / 2, h / 2);
-      ctx.restore();
+      syncCanvasEmptyOverlay(c, {
+        icon: ci === 0 ? "🧲" : "🔗",
+        title: ci === 0 ? "No Atomic Magnetism / Charge Data" : "No Mulliken Bond Population Data",
+        subtitle: "Select a CASTEP calculation with <code>.castep</code> Mulliken Population Analysis output.",
+        minHeight: 260
+      });
     });
     renderCastepSpinMatrix();
     return;
@@ -17333,6 +17366,7 @@ function renderCastepMullikenPane() {
   const outTickM = stM.tickDir === "out" ? (stM.tickLength || 5) + 1 : 0;
 
   if (magCanvas) {
+    syncCanvasEmptyOverlay(magCanvas, null);
     const w = Math.max(260, Math.floor((magCanvas.parentElement?.clientWidth || 440) - 24));
     const h = 310, dpr = getCastepCanvasDpr(w, h);
     magCanvas.width = Math.round(w * dpr); magCanvas.height = Math.round(h * dpr);
@@ -17500,6 +17534,7 @@ function renderCastepMullikenPane() {
 
   // 4) Render Right Chart: Mulliken Bond Population vs Bond Length (Å)
   if (bondCanvas) {
+    syncCanvasEmptyOverlay(bondCanvas, null);
     const w = Math.max(260, Math.floor((bondCanvas.parentElement?.clientWidth || 440) - 24));
     const h = 310, dpr = getCastepCanvasDpr(w, h);
     bondCanvas.width = Math.round(w * dpr); bondCanvas.height = Math.round(h * dpr);
@@ -18416,14 +18451,12 @@ function renderCastepSpinMatrix() {
     if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:16px; color:#64748b;">No orbital-resolved spin data in active job.</td></tr>`;
     if (capEl) capEl.textContent = "";
     if (canvas) {
-      const w = 400, h = 240, dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
-      const ctx = canvas.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
-      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = "#64748b"; ctx.font = "12.5px Inter, sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("No Orbital Populations or .pdos_bin data in active job", w / 2, h / 2);
-      ctx.restore();
+      syncCanvasEmptyOverlay(canvas, {
+        icon: "🧲",
+        title: "No Orbital-Resolved Spin Matrix Data",
+        subtitle: "Upload a CASTEP <code>.castep</code> (Orbital Populations) or <code>.pdos_bin</code> + <code>.bands</code> file.",
+        minHeight: 230
+      });
     }
     return;
   }
@@ -18481,6 +18514,7 @@ function renderCastepSpinMatrix() {
     if (sideEl) sideEl.style.display = "none";
 
     if (canvas) {
+      syncCanvasEmptyOverlay(canvas, null);
       const parentW = Math.max(460, Math.floor((canvas.parentElement?.clientWidth || 860) - 24));
       const nEls = elSummary.length;
       const cols = nEls <= 1 ? 1 : (nEls === 2 ? 2 : (parentW >= 780 ? 3 : 2));
@@ -18489,7 +18523,8 @@ function renderCastepSpinMatrix() {
       const panelH = Math.max(270, Math.min(350, Math.floor(cellW * 0.92)));
       const totalW = Math.max(parentW, cols * 270);
       const totalH = rows * panelH + 34;
-      const dpr = getCastepCanvasDpr(totalW, totalH);
+      if (canvas) syncCanvasEmptyOverlay(canvas, null);
+    const dpr = getCastepCanvasDpr(totalW, totalH);
       canvas.width = Math.round(totalW * dpr);
       canvas.height = Math.round(totalH * dpr);
       canvas.style.width = `${totalW}px`;
@@ -18606,6 +18641,7 @@ function renderCastepSpinMatrix() {
     const boxSize = Math.max(180, Math.min(wrapW - padL - padR, 355));
     const totalW = padL + boxSize + padR;
     const totalH = padT + boxSize + padB;
+    if (canvas) syncCanvasEmptyOverlay(canvas, null);
     const dpr = getCastepCanvasDpr(totalW, totalH);
     canvas.width = Math.round(totalW * dpr);
     canvas.height = Math.round(totalH * dpr);

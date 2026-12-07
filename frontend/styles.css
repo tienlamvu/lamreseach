@@ -19,6 +19,11 @@
   --radius-lg: 14px;
   --shadow-sm: 0 1px 3px rgba(42, 31, 24, 0.06);
   --shadow-md: 0 4px 14px rgba(42, 31, 24, 0.1);
+  /* Unified Site-Wide Typography System (v244) */
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Merriweather', 'Source Serif 4', Georgia, serif;
+  --font-serif: 'Source Serif 4', 'STIX Two Text', Georgia, serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
 }
 
 * {
@@ -28,13 +33,102 @@
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-ui);
   background-color: var(--bg-body);
   color: var(--text-main);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Guarantee EVERY button, dropdown, input, and textarea across ALL tabs inherits unified Inter UI font */
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+/* Crisp global subscript/superscript kerning that never inflates button or label line-height */
+sub, sup {
+  font-size: 0.72em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+sub { bottom: -0.22em; }
+sup { top: -0.42em; }
+
+/* Unified Native HTML Empty-State Card for all Plot Canvases (zero bitmap blur on any DPI/screen!) */
+.pd-empty-canvas-card {
+  width: 100%;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 10px;
+  padding: 28px 24px;
+  text-align: center;
+  font-family: var(--font-ui);
+}
+.pd-empty-canvas-inner {
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.pd-empty-canvas-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--primary-soft, #fdf3dc);
+  border: 1px solid var(--border-color, #e4d8c8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+.pd-empty-canvas-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main, #2a1f18);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+.pd-empty-canvas-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary, #5c493c);
+  line-height: 1.5;
+}
+.pd-empty-canvas-sub code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: #f8f4ee;
+  border: 1px solid #eadfcd;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #78350f;
+}
+.pd-empty-canvas-hint {
+  font-size: 11.5px;
+  color: var(--text-muted, #847062);
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+/* Unified crisp border for all 4 Post-Data plot canvases */
+#post-data-main-canvas,
+#tr-main-canvas,
+#sv-main-canvas,
+#pol-main-canvas {
+  border: 1px solid var(--border-color, #e4d8c8) !important;
+  border-radius: 10px !important;
+  background: #ffffff !important;
 }
 
 /* =========================================================================
@@ -2334,7 +2428,7 @@ body.is-admin #cv-exclusive-owner-notice {
   border-radius: 6px;
   padding: 38px 46px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.07);
-  font-family: "Charter", "Georgia", "Cambria", "Times New Roman", serif;
+  font-family: var(--font-serif);
   font-size: 14.5px;
   line-height: 1.85;
   color: #1e293b;
@@ -10148,7 +10242,7 @@ sup.nature-author-sup {
 }
 
 .news-section-heading {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 21px;
   font-weight: 800;
   color: #2d1810;
@@ -10278,7 +10372,7 @@ sup.nature-author-sup {
 }
 
 .news-vol-box-volname {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 17px;
   font-weight: 800;
   color: #2d1810;
@@ -10364,7 +10458,7 @@ sup.nature-author-sup {
 }
 
 .news-vol-art-title {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 16px;
   font-weight: 700;
   color: #1e293b;
@@ -11745,7 +11839,7 @@ sup {
   padding: 8px 12px;
   height: 128px;
   overflow-y: auto;
-  font-family: "Consolas", "Courier New", monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.45;
   color: #0f172a;
@@ -11951,7 +12045,7 @@ sup {
   text-align: right;
   font-size: 11px;
   color: #475569;
-  font-family: Verdana, Tahoma, Arial, sans-serif;
+  font-family: var(--font-ui);
 }
 .ms-gw-server-detail-box {
   margin-top: 10px;
@@ -12013,7 +12107,7 @@ sup {
   background: #000000;
 }
 .ms-gateway-title-text {
-  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: var(--font-ui);
   font-size: 16.5px;
   color: #0f172a;
   display: flex;
@@ -12077,7 +12171,7 @@ sup {
   min-height: 210px;
 }
 .ms-gw-nav-link {
-  font-family: Verdana, Tahoma, Arial, sans-serif;
+  font-family: var(--font-ui);
   font-size: 12px;
   font-weight: 700;
   color: #0369a1;
@@ -12099,7 +12193,7 @@ sup {
   width: 100%;
   border-collapse: separate;
   border-spacing: 1.5px;
-  font-family: Verdana, Tahoma, Arial, sans-serif;
+  font-family: var(--font-ui);
   font-size: 10.8px;
   background: #ffffff;
 }
@@ -12147,7 +12241,7 @@ sup {
   color: #1d4ed8;
 }
 .ms-gw-remove-btn {
-  font-family: Tahoma, Arial, sans-serif;
+  font-family: var(--font-ui);
   font-size: 11px;
   color: #000000;
   background: #d4d0c8;
@@ -16176,7 +16270,7 @@ textarea.dft-ed-code-surface::placeholder {
   user-select: none;
 }
 .mag-brief-rank {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 18px;
   font-weight: 800;
   color: #c9ab8d;
@@ -16534,7 +16628,7 @@ textarea.dft-ed-code-surface::placeholder {
   min-width: 260px;
 }
 .mag-masthead-title {
-  font-family: 'Playfair Display', 'Merriweather', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 36px;
   font-weight: 900;
   color: #1c140f;
@@ -16772,7 +16866,7 @@ textarea.dft-ed-code-surface::placeholder {
   margin-bottom: 10px;
 }
 .mag-lead-title {
-  font-family: 'Playfair Display', 'Merriweather', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 24px;
   font-weight: 800;
   line-height: 1.3;
@@ -16966,7 +17060,7 @@ textarea.dft-ed-code-surface::placeholder {
 .mag-si-status-pill.status-open { background: #dcfce7; color: #166534; }
 .mag-si-status-pill.status-featured { background: #fef3c7; color: #92400e; }
 .mag-si-card-title {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   font-size: 16.5px;
   font-weight: 800;
   color: #1e1b18;
@@ -17455,7 +17549,7 @@ textarea.dft-ed-code-surface::placeholder {
   --mag-font-display: 'Merriweather', 'Source Serif 4', Georgia, serif;
   --mag-font-body: 'Source Serif 4', 'STIX Two Text', Georgia, 'Times New Roman', serif;
   --mag-font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --mag-font-mono: 'Consolas', 'Courier New', monospace;
+  --mag-font-mono: var(--font-mono);
 }
 
 .mag-typo-status-pill {
