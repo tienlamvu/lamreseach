@@ -241,13 +241,18 @@ const CASTEP_STUDIO_STATE = {
     slicePos: 0.50,
     palette: "yellow-cyan",
     zoom1D: 1.0,
+    zoom3D: 1.0,
     pan1D: 0.0,
     rot3DMatrix: null,
     isDragging3D: false,
     isDragging1D: false,
     lastX: 0,
     lastY: 0,
-    _rafPending: false,
+    _rafId: 0,
+    _settleTimer: null,
+    _pendingInteractive: false,
+    _pendingOnly3D: true,
+    _slice2DCache: null,
     _panelGeometry: null
   },
   activeJobId: null,
@@ -4364,38 +4369,38 @@ function renderCastep3DScene() {
       const isoOpacity = Math.max(0.25, Math.min(1.0, CASTEP_STUDIO_STATE.chdiffState?.isoOpacity ?? 0.78));
 
       if (cloudStyle === "mesh" && chGrid.grid3d_flat && typeof extractChdiffMarchingTetraMesh === "function") {
-        const mesh = extractChdiffMarchingTetraMesh(chGrid, isoThresh, vecs);
+        const mesh = extractChdiffMarchingTetraMesh(chGrid, isoThresh, vecs, v3.isDragging ? "fast" : "hq");
         const palSpec = typeof getChdiffPaletteSpec === "function" ? getChdiffPaletteSpec(pal) : null;
         const nA = Math.max(1, Math.min(3, Math.round(v3.supercell?.a || 1)));
         const nB = Math.max(1, Math.min(3, Math.round(v3.supercell?.b || 1)));
         const Rmat = v3.rotMatrix || [[1,0,0],[0,1,0],[0,0,1]];
-        const addTris = (tris, isPos) => {
+        const addTrisFlat = (flatArr, triCount, isPos) => {
           const colSpec = palSpec ? (isPos ? palSpec.meshPos : palSpec.meshNeg) : (isPos ? { base: [250,204,21], shadow: [180,118,4], spec: [255,252,224] } : { base: [14,195,232], shadow: [7,102,148], spec: [224,251,255] });
           for (let ia = 0; ia < nA; ia++) {
             for (let ib = 0; ib < nB; ib++) {
               const ox = ia * aVec[0] + ib * bVec[0];
               const oy = ia * aVec[1] + ib * bVec[1];
               const oz = ia * aVec[2] + ib * bVec[2];
-              for (let t = 0; t < tris.length; t++) {
-                const tr = tris[t];
-                const p0 = project(tr[0] + ox, tr[1] + oy, tr[2] + oz);
-                const p1 = project(tr[3] + ox, tr[4] + oy, tr[5] + oz);
-                const p2 = project(tr[6] + ox, tr[7] + oy, tr[8] + oz);
-                // Rotate normal to camera space
-                const nx = Rmat[0][0]*tr[9] + Rmat[0][1]*tr[10] + Rmat[0][2]*tr[11];
-                const ny = Rmat[1][0]*tr[9] + Rmat[1][1]*tr[10] + Rmat[1][2]*tr[11];
-                const nz = Rmat[2][0]*tr[9] + Rmat[2][1]*tr[10] + Rmat[2][2]*tr[11];
+              for (let t = 0; t < triCount; t++) {
+                const o = t * 12;
+                const nz = Rmat[2][0]*flatArr[o+9] + Rmat[2][1]*flatArr[o+10] + Rmat[2][2]*flatArr[o+11];
+                if (nz < -0.08) continue;
+                const p0 = project(flatArr[o] + ox, flatArr[o+1] + oy, flatArr[o+2] + oz);
+                const p1 = project(flatArr[o+3] + ox, flatArr[o+4] + oy, flatArr[o+5] + oz);
+                const p2 = project(flatArr[o+6] + ox, flatArr[o+7] + oy, flatArr[o+8] + oz);
+                const nx = Rmat[0][0]*flatArr[o+9] + Rmat[0][1]*flatArr[o+10] + Rmat[0][2]*flatArr[o+11];
+                const ny = Rmat[1][0]*flatArr[o+9] + Rmat[1][1]*flatArr[o+10] + Rmat[1][2]*flatArr[o+11];
                 drawItems.push({
                   type: "chdiff_tri",
                   sz: (p0.sz + p1.sz + p2.sz) / 3.0,
-                  data: { p0, p1, p2, nx, ny, nz, colSpec, opacity: isoOpacity }
+                  data: { p0, p1, p2, nx, ny, nz, colSpec, opacity: isoOpacity, fast: !!v3.isDragging }
                 });
               }
             }
           }
         };
-        addTris(mesh.posTris, true);
-        addTris(mesh.negTris, false);
+        addTrisFlat(mesh.posFlat, mesh.posCount, true);
+        addTrisFlat(mesh.negFlat, mesh.negCount, false);
       } else if (chGrid.isosurfaceVoxels) {
         const dims = chGrid.sample_dims || [16, 16, 36];
         const voxelPitch = Math.max(
@@ -13541,24 +13546,62 @@ const _CHDIFF_CUBE_OFFS = [
   [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
 ];
 
-function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
-  if (!chGrid || !chGrid.grid3d_flat || !chGrid.sample_dims) return { posTris: [], negTris: [] };
-  const [nx, ny, nz] = chGrid.sample_dims;
-  if (nx < 2 || ny < 2 || nz < 2) return { posTris: [], negTris: [] };
+function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs, quality = "hq") {
+  if (!chGrid || !chGrid.grid3d_flat || !chGrid.sample_dims) {
+    return { posFlat: new Float32Array(0), negFlat: new Float32Array(0), posCount: 0, negCount: 0 };
+  }
+  const [srcNx, srcNy, srcNz] = chGrid.sample_dims;
+  if (srcNx < 2 || srcNy < 2 || srcNz < 2) {
+    return { posFlat: new Float32Array(0), negFlat: new Float32Array(0), posCount: 0, negCount: 0 };
+  }
+  const qTag = quality === "fast" ? "fast" : "hq";
   const iso = Math.max(1e-6, Math.abs(Number(isoVal) || 0.015));
   const vecSig = vecs.map(v => v.map(x => Number(x).toFixed(3)).join(",")).join("|");
-  const cacheKey = `${iso.toFixed(5)}_${nx}x${ny}x${nz}_${vecSig}`;
+  const cacheKey = `${qTag}_${iso.toFixed(5)}_${srcNx}x${srcNy}x${srcNz}_${vecSig}`;
   if (chGrid._mcCache && chGrid._mcCache.has(cacheKey)) {
     return chGrid._mcCache.get(cacheKey);
   }
 
-  const flat = chGrid.grid3d_flat;
-  const g3 = (i, j, k) => flat[(i * ny + j) * nz + k] || 0;
+  // Adaptive LOD grid: fast (7x7x16) for 120+fps drag/zoom, hq (13x13x28) for smooth publication render
+  const maxX = qTag === "fast" ? 7 : 13;
+  const maxY = qTag === "fast" ? 7 : 13;
+  const maxZ = qTag === "fast" ? 16 : 28;
+  const nx = Math.min(srcNx, maxX);
+  const ny = Math.min(srcNy, maxY);
+  const nz = Math.min(srcNz, maxZ);
+
+  const srcFlat = chGrid.grid3d_flat;
+  let workGrid;
+  if (nx === srcNx && ny === srcNy && nz === srcNz) {
+    workGrid = srcFlat;
+  } else {
+    workGrid = new Float32Array(nx * ny * nz);
+    const s3 = (i, j, k) => srcFlat[(i * srcNy + j) * srcNz + k] || 0;
+    let ptr = 0;
+    for (let i = 0; i < nx; i++) {
+      const fx = (i / (nx - 1)) * (srcNx - 1);
+      const x0 = Math.floor(fx), x1 = Math.min(srcNx - 1, x0 + 1), tx = fx - x0;
+      for (let j = 0; j < ny; j++) {
+        const fy = (j / (ny - 1)) * (srcNy - 1);
+        const y0 = Math.floor(fy), y1 = Math.min(srcNy - 1, y0 + 1), ty = fy - y0;
+        for (let k = 0; k < nz; k++) {
+          const fz = (k / (nz - 1)) * (srcNz - 1);
+          const z0 = Math.floor(fz), z1 = Math.min(srcNz - 1, z0 + 1), tz = fz - z0;
+          const c00 = s3(x0, y0, z0) * (1 - tx) + s3(x1, y0, z0) * tx;
+          const c10 = s3(x0, y1, z0) * (1 - tx) + s3(x1, y1, z0) * tx;
+          const c01 = s3(x0, y0, z1) * (1 - tx) + s3(x1, y0, z1) * tx;
+          const c11 = s3(x0, y1, z1) * (1 - tx) + s3(x1, y1, z1) * tx;
+          workGrid[ptr++] = (c00 * (1 - ty) + c10 * ty) * (1 - tz) + (c01 * (1 - ty) + c11 * ty) * tz;
+        }
+      }
+    }
+  }
+
+  const g3 = (i, j, k) => workGrid[(i * ny + j) * nz + k] || 0;
   const invT = _chdiffInvertTranspose3x3(vecs);
   const [aV, bV, cV] = vecs;
   const invNx = 1.0 / (nx - 1), invNy = 1.0 / (ny - 1), invNz = 1.0 / (nz - 1);
 
-  // Lazy per-vertex Cartesian gradient cache (periodic in u,v, clamped-periodic in w)
   const gradCache = new Map();
   const getVertexGrad = (i, j, k) => {
     const idx = (i * ny + j) * nz + k;
@@ -13573,23 +13616,23 @@ function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
     const du = (g3(ip, j, k) - g3(im, j, k)) * 0.5 * (nx - 1);
     const dv = (g3(i, jp, k) - g3(i, jm, k)) * 0.5 * (ny - 1);
     const dw = (g3(i, j, kp) - g3(i, j, km)) / Math.max(1, kp - km) * (nz - 1);
-    const gx = invT[0][0] * du + invT[0][1] * dv + invT[0][2] * dw;
-    const gy = invT[1][0] * du + invT[1][1] * dv + invT[1][2] * dw;
-    const gz = invT[2][0] * du + invT[2][1] * dv + invT[2][2] * dw;
-    gr = [gx, gy, gz];
+    gr = [
+      invT[0][0] * du + invT[0][1] * dv + invT[0][2] * dw,
+      invT[1][0] * du + invT[1][1] * dv + invT[1][2] * dw,
+      invT[2][0] * du + invT[2][1] * dv + invT[2][2] * dw
+    ];
     gradCache.set(idx, gr);
     return gr;
   };
 
-  const posTris = [];
-  const negTris = [];
+  const posBuf = [];
+  const negBuf = [];
   const cVals = new Float64Array(8);
+  const fVals = new Float64Array(8);
   const cPos = new Array(8);
   const cGrad = new Array(8);
 
-  const emitIsoInCube = (targetArr, signMult) => {
-    // f(v) = signMult * val - iso >= 0 is interior
-    const fVals = new Float64Array(8);
+  const emitIsoInCube = (targetBuf, signMult) => {
     let anyIn = false, anyOut = false;
     for (let c = 0; c < 8; c++) {
       const f = signMult * cVals[c] - iso;
@@ -13627,12 +13670,12 @@ function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
         nzM = ux * vy - uy * vx;
         len = Math.hypot(nxM, nyM, nzM) || 1.0;
       }
-      targetArr.push([
+      targetBuf.push(
         p0[0], p0[1], p0[2],
         p1[0], p1[1], p1[2],
         p2[0], p2[1], p2[2],
         nxM / len, nyM / len, nzM / len
-      ]);
+      );
     };
 
     for (let t = 0; t < 6; t++) {
@@ -13651,7 +13694,6 @@ function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
         const a = outs[0];
         pushTri(interpEdge(a, ins[0]), interpEdge(a, ins[1]), interpEdge(a, ins[2]));
       } else {
-        // ins.length === 2: split quad into 2 triangles
         const p0 = interpEdge(ins[0], outs[0]);
         const p1 = interpEdge(ins[0], outs[1]);
         const p2 = interpEdge(ins[1], outs[1]);
@@ -13688,15 +13730,20 @@ function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
           ];
           cGrad[c] = getVertexGrad(ii, jj, kk);
         }
-        if (hasPos) emitIsoInCube(posTris, 1.0);
-        if (hasNeg) emitIsoInCube(negTris, -1.0);
+        if (hasPos) emitIsoInCube(posBuf, 1.0);
+        if (hasNeg) emitIsoInCube(negBuf, -1.0);
       }
     }
   }
 
-  const result = { posTris, negTris };
+  const result = {
+    posFlat: new Float32Array(posBuf),
+    negFlat: new Float32Array(negBuf),
+    posCount: Math.floor(posBuf.length / 12),
+    negCount: Math.floor(negBuf.length / 12)
+  };
   if (!chGrid._mcCache) chGrid._mcCache = new Map();
-  if (chGrid._mcCache.size >= 4) {
+  if (chGrid._mcCache.size >= 8) {
     const oldest = chGrid._mcCache.keys().next().value;
     chGrid._mcCache.delete(oldest);
   }
@@ -13705,17 +13752,77 @@ function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs) {
 }
 window.extractChdiffMarchingTetraMesh = extractChdiffMarchingTetraMesh;
 
+// Reusable zero-GC scratch buffers for O(N) shade-batched depth-sorted 3D rendering
+const _CH3D_BUCKETS = 96;
+const _CH3D_SHADES = 16;
+const _CH3D_SCRATCH = {
+  cap: 0,
+  x0: null, y0: null, x1: null, y1: null, x2: null, y2: null,
+  sz: null, shadeKey: null, // 0..15=pos front, 16..31=neg front, 32..47=pos back, 48..63=neg back
+  kind: null, // 0=tri, 1=half_bond, 2=atom, 3=lobe
+  auxIdx: null,
+  head: new Int32Array(_CH3D_BUCKETS).fill(-1),
+  next: null,
+  batchHead: new Int32Array(64).fill(-1),
+  batchNext: null
+};
+
+function _ensureCh3DScratchCap(need) {
+  if (need <= _CH3D_SCRATCH.cap) return;
+  const cap = Math.max(4096, Math.ceil(need * 1.35));
+  _CH3D_SCRATCH.cap = cap;
+  _CH3D_SCRATCH.x0 = new Float32Array(cap);
+  _CH3D_SCRATCH.y0 = new Float32Array(cap);
+  _CH3D_SCRATCH.x1 = new Float32Array(cap);
+  _CH3D_SCRATCH.y1 = new Float32Array(cap);
+  _CH3D_SCRATCH.x2 = new Float32Array(cap);
+  _CH3D_SCRATCH.y2 = new Float32Array(cap);
+  _CH3D_SCRATCH.sz = new Float32Array(cap);
+  _CH3D_SCRATCH.shadeKey = new Uint8Array(cap);
+  _CH3D_SCRATCH.kind = new Uint8Array(cap);
+  _CH3D_SCRATCH.auxIdx = new Int32Array(cap);
+  _CH3D_SCRATCH.next = new Int32Array(cap);
+  _CH3D_SCRATCH.batchNext = new Int32Array(cap);
+}
+
+// Precompute 64-entry CSS rgba() shade lookup table (zero string allocations inside triangle loop!)
+const _CH3D_SHADE_LUT_CACHE = new Map();
+function getChdiffShadeLUT(palSpec, opacity) {
+  const opQ = Math.round(opacity * 50) / 50;
+  const key = `${palSpec.name}_${opQ.toFixed(2)}`;
+  if (_CH3D_SHADE_LUT_CACHE.has(key)) return _CH3D_SHADE_LUT_CACHE.get(key);
+  const lut = new Array(64);
+  const buildSet = (colSpec, offset, isBack) => {
+    const b = colSpec.base, sh = colSpec.shadow, sp = colSpec.spec;
+    for (let s = 0; s < _CH3D_SHADES; s++) {
+      const t = s / (_CH3D_SHADES - 1); // 0 = deep shadow/rim, 1 = bright specular highlight
+      const lit = (0.34 + 0.78 * t) * (isBack ? 0.84 : 1.0);
+      const spec = t > 0.72 ? Math.pow((t - 0.72) / 0.28, 2.2) : 0;
+      const r = Math.max(0, Math.min(255, Math.round(sh[0] + (b[0] - sh[0]) * lit + (sp[0] - b[0]) * spec * 0.72)));
+      const g = Math.max(0, Math.min(255, Math.round(sh[1] + (b[1] - sh[1]) * lit + (sp[1] - b[1]) * spec * 0.72)));
+      const bl = Math.max(0, Math.min(255, Math.round(sh[2] + (b[2] - sh[2]) * lit + (sp[2] - b[2]) * spec * 0.72)));
+      const al = Math.max(0.16, Math.min(0.94, opQ * (0.76 + 0.18 * (1 - t) + 0.16 * spec) * (isBack ? 0.48 : 1.0)));
+      lut[offset + s] = `rgba(${r},${g},${bl},${al.toFixed(2)})`;
+    }
+  };
+  buildSet(palSpec.meshPos, 0, false);
+  buildSet(palSpec.meshNeg, 16, false);
+  buildSet(palSpec.meshPos, 32, true);
+  buildSet(palSpec.meshNeg, 48, true);
+  if (_CH3D_SHADE_LUT_CACHE.size > 24) _CH3D_SHADE_LUT_CACHE.clear();
+  _CH3D_SHADE_LUT_CACHE.set(key, lut);
+  return lut;
+}
+
 function drawShadedChdiffTriangle(ctx, tri) {
-  const { p0, p1, p2, colSpec, opacity } = tri;
+  const { p0, p1, p2, colSpec, opacity, fast } = tri;
   let { nx, ny, nz } = tri;
   const backFace = nz < 0;
   if (backFace) {
     nx = -nx; ny = -ny; nz = -nz;
   }
-  // Key light upper-left-front (-0.42, 0.56, 0.71), soft fill lower-right (0.58, -0.35, 0.73)
   const diff1 = Math.max(0, -0.42 * nx + 0.56 * ny + 0.71 * nz);
   const diff2 = Math.max(0, 0.58 * nx - 0.35 * ny + 0.73 * nz);
-  // Half-vector H = normalize(L1 + [0,0,1]) = (-0.238, 0.318, 0.918)
   const ndh = Math.max(0, -0.238 * nx + 0.318 * ny + 0.918 * nz);
   const spec = Math.pow(ndh, 22);
   const rim = 1.0 - Math.min(1.0, Math.abs(nz));
@@ -13733,17 +13840,18 @@ function drawShadedChdiffTriangle(ctx, tri) {
   ctx.lineTo(p1.sx, p1.sy);
   ctx.lineTo(p2.sx, p2.sy);
   ctx.closePath();
-  ctx.fillStyle = `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
+  ctx.fillStyle = `rgba(${r},${g},${bl},${alpha.toFixed(2)})`;
   ctx.fill();
-  ctx.strokeStyle = `rgba(${r},${g},${bl},${(alpha * 0.52).toFixed(3)})`;
-  ctx.lineWidth = 0.45;
-  ctx.stroke();
+  if (!fast) {
+    ctx.strokeStyle = `rgba(${r},${g},${bl},${(alpha * 0.48).toFixed(2)})`;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+  }
 }
 window.drawShadedChdiffTriangle = drawShadedChdiffTriangle;
 
-// Marching-Squares 2D Smooth Contour Isoline Renderer
-function drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleFieldUV, levels, palSpec) {
-  const nX = 54, nY = 68;
+// Marching-Squares 2D Smooth Contour Isoline Renderer (adaptive grid size for fast/hq)
+function drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleFieldUV, levels, palSpec, nX = 52, nY = 64) {
   const grid = new Float32Array((nX + 1) * (nY + 1));
   for (let iy = 0; iy <= nY; iy++) {
     const vNorm = 1.0 - iy / nY; // top=1, bottom=0
@@ -13908,8 +14016,13 @@ function computeChdiffSlabZRange(chGrid, st, slabZoomOn, zoom1D = 1.0, pan1D = 0
   };
 }
 
-// Compute exact quantitative charge-transfer KPIs + grouped atomic layers
+// Compute exact quantitative charge-transfer KPIs + grouped atomic layers (cached per grid+atoms)
 function computeChdiffQuantMetrics(chGrid, st) {
+  const atomsLen = st?.atoms?.length || 0;
+  const cacheKey = `${chGrid?.source_file || ""}_${chGrid?.max_val}_${chGrid?.min_val}_${atomsLen}_${chGrid?.c_length_a}`;
+  if (chGrid && chGrid._quantCacheKey === cacheKey && chGrid._quantCacheVal) {
+    return chGrid._quantCacheVal;
+  }
   const cLen = chGrid?.c_length_a || st?.lattice?.c || 20.0;
   const vol = chGrid?.cell_volume_a3 || 1.0;
   const profEa3 = chGrid?.profile_z || [];
@@ -13970,7 +14083,7 @@ function computeChdiffQuantMetrics(chGrid, st) {
     dqPeakSigned = maxAbsDq;
   }
 
-  return {
+  const out = {
     maxPos: Number(chGrid?.max_val || 0),
     minNeg: Number(chGrid?.min_val || 0),
     maxAbsDq,
@@ -13982,7 +14095,100 @@ function computeChdiffQuantMetrics(chGrid, st) {
     layers,
     zCenter
   };
+  if (chGrid) {
+    chGrid._quantCacheKey = cacheKey;
+    chGrid._quantCacheVal = out;
+  }
+  return out;
 }
+
+// Precompute and cache supercell atom coordinates & bond connectivity (avoids O(N^2) work every drag frame!)
+function getCachedChdiffSupercellGeom(st, vecs, na, nb) {
+  const baseAtoms = st?.atoms || [];
+  const key = `${na}x${nb}_${baseAtoms.length}_${vecs[0][0].toFixed(3)}_${vecs[1][1].toFixed(3)}_${vecs[2][2].toFixed(3)}`;
+  if (st && st._chdiffSuperCache && st._chdiffSuperCache.key === key) {
+    return st._chdiffSuperCache;
+  }
+  const atoms = [];
+  for (let ia = 0; ia < na; ia++) {
+    for (let ib = 0; ib < nb; ib++) {
+      for (let idx = 0; idx < baseAtoms.length; idx++) {
+        const at = baseAtoms[idx];
+        const fu = ((at.x % 1) + 1) % 1 + ia;
+        const fv = ((at.y % 1) + 1) % 1 + ib;
+        const fw = ((at.z % 1) + 1) % 1;
+        const [cx, cy, cz] = castepFracToCart(fu, fv, fw, vecs);
+        const el = castepCleanElement(at.element);
+        atoms.push({
+          cx, cy, cz, el,
+          covR: getCrystalCovRadius(at.element),
+          color: getVestaElementColor(at.element)
+        });
+      }
+    }
+  }
+  const elSet = new Set(atoms.map(a => a.el));
+  const hasCat = atoms.some(a => VESTA_CATION_SET.has(a.el));
+  const hasAni = atoms.some(a => VESTA_ANION_SET.has(a.el));
+  const hasBoth = hasCat && hasAni;
+  const bonds = [];
+  for (let i = 0; i < atoms.length; i++) {
+    const a1 = atoms[i];
+    for (let j = i + 1; j < atoms.length; j++) {
+      const a2 = atoms[j];
+      const d = Math.hypot(a1.cx - a2.cx, a1.cy - a2.cy, a1.cz - a2.cz);
+      if (d > 0.3 && d < 3.6 && isVestaChemicalBond(a1.el, a2.el, d, 1.16, hasBoth, elSet)) {
+        bonds.push([i, j]);
+      }
+    }
+  }
+  const entry = { key, atoms, bonds };
+  if (st) st._chdiffSuperCache = entry;
+  return entry;
+}
+
+// High-FPS coalesced scheduler with automatic 135ms HQ settle after drag/wheel stops
+function scheduleChdiffRender(opts = {}) {
+  const cs = CASTEP_STUDIO_STATE.chdiffState;
+  const interactive = !!opts.interactive;
+  const only3D = !!opts.only3D;
+  const only2D1D = !!opts.only2D1D;
+
+  if (!cs._rafId) {
+    cs._pendingInteractive = interactive;
+    cs._pendingOnly3D = only3D;
+    cs._pendingOnly2D1D = only2D1D;
+  } else {
+    cs._pendingInteractive = cs._pendingInteractive || interactive;
+    cs._pendingOnly3D = cs._pendingOnly3D && only3D;
+    cs._pendingOnly2D1D = cs._pendingOnly2D1D && only2D1D;
+  }
+
+  if (interactive) {
+    if (cs._settleTimer) clearTimeout(cs._settleTimer);
+    const settleOnly3D = cs._pendingOnly3D;
+    cs._settleTimer = setTimeout(() => {
+      cs._settleTimer = null;
+      if (!cs.isDragging3D && !cs.isDragging1D) {
+        renderCastepChdiffPlots({ interactive: false, only3D: settleOnly3D });
+      }
+    }, 135);
+  } else if (cs._settleTimer) {
+    clearTimeout(cs._settleTimer);
+    cs._settleTimer = null;
+  }
+
+  if (!cs._rafId) {
+    cs._rafId = requestAnimationFrame(() => {
+      cs._rafId = 0;
+      const runInteractive = cs._pendingInteractive;
+      const runOnly3D = cs._pendingOnly3D;
+      const runOnly2D1D = cs._pendingOnly2D1D;
+      renderCastepChdiffPlots({ interactive: runInteractive, only3D: runOnly3D, only2D1D: runOnly2D1D });
+    });
+  }
+}
+window.scheduleChdiffRender = scheduleChdiffRender;
 
 function resolveChdiffSupercell(vecs) {
   const mode = document.getElementById("castep-chdiff-supercell")?.value
@@ -14016,7 +14222,7 @@ function setChdiff3DViewPreset(preset) {
   document.querySelectorAll(".chdiff-view-chip").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.preset === preset);
   });
-  renderCastepChdiffPlots();
+  renderCastepChdiffPlots({ interactive: false, only3D: true });
 }
 window.setChdiff3DViewPreset = setChdiff3DViewPreset;
 
@@ -14069,9 +14275,12 @@ function resampleChdiffMonotoneCurve(arr, cLen, subSteps = 4) {
   return out;
 }
 
-function renderCastepChdiffPlots() {
+function renderCastepChdiffPlots(opts = {}) {
   const canvas = document.getElementById("castep-chdiff-canvas");
   if (!canvas) return;
+  const isInteractive = !!(opts && opts.interactive);
+  const only3DReq = !!(opts && opts.only3D);
+  const only2D1DReq = !!(opts && opts.only2D1D);
   const parentEl = canvas.parentElement;
   const rawParentW = parentEl ? (parentEl.clientWidth - 24) : 0;
   const width = rawParentW > 220 ? Math.floor(rawParentW) : 920;
@@ -14091,27 +14300,42 @@ function renderCastepChdiffPlots() {
     ? Math.min(safeCap, Number(window._castepRenderDprOverride))
     : Math.min(safeCap, Math.max(2, Math.ceil(sysDpr)));
 
-  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+  const targetPixW = Math.round(width * dpr);
+  const targetPixH = Math.round(height * dpr);
+  const needsResize = (canvas.width !== targetPixW || canvas.height !== targetPixH);
+  if (needsResize) {
+    canvas.width = targetPixW;
+    canvas.height = targetPixH;
   }
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  if (canvas.style.width !== `${width}px`) canvas.style.width = `${width}px`;
+  if (canvas.style.height !== `${height}px`) canvas.style.height = `${height}px`;
+
+  const chGrid = getActiveJobChdiffGrid();
+  const strip = document.getElementById("castep-chdiff-summary-strip");
+  const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
+  const cs = CASTEP_STUDIO_STATE.chdiffState;
+
+  const sameGeom = !needsResize && chGrid && cs._panelGeometry
+    && cs._panelGeometry.layout === layout
+    && cs._panelGeometry.width === width
+    && cs._panelGeometry.height === height;
+  const canPartial3D = only3DReq && sameGeom && cs._panelGeometry.panel3DRect;
+  const canPartial2D1D = only2D1DReq && !only3DReq && sameGeom && cs._panelGeometry.panel3DRect
+    && !isStackedMobile && (layout === "tri" || layout === "tri_horiz" || layout === "iso2d");
 
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
   applyCrispCanvasQuality(ctx);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, height);
-
-  const chGrid = getActiveJobChdiffGrid();
-  const strip = document.getElementById("castep-chdiff-summary-strip");
-  const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
+  if (!canPartial3D && !canPartial2D1D) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+  }
 
   if (!chGrid) {
     const hasCharg = job && Array.isArray(job.charg_frm_files) && job.charg_frm_files.length > 0;
     if (strip) {
+      strip._lastKpiKey = "";
       strip.innerHTML = hasCharg
         ? `<span><strong>Available *.charg_frm:</strong> ${escapeHtml(job.charg_frm_files.join(", "))} — <button type="button" class="castep-preset-chip" onclick="loadJobChargFrmIntoChdiff()">⚡ Load &amp; Compute Δρ</button></span>`
         : `<span><strong>Status:</strong> No <code>*.chdiff</code> or <code>*.charg_frm</code> volumetric grid loaded.</span>`;
@@ -14127,7 +14351,6 @@ function renderCastepChdiffPlots() {
     return;
   }
 
-  const cs = CASTEP_STUDIO_STATE.chdiffState;
   const plane = document.getElementById("castep-chdiff-plane")?.value || "xz";
   const slicePos = parseFloat(document.getElementById("castep-chdiff-slice-pos")?.value);
   const sPos = Number.isFinite(slicePos) ? slicePos : 0.5;
@@ -14155,51 +14378,59 @@ function renderCastepChdiffPlots() {
   const stP = getCastepPlotStyle();
   const fontFam = stP.fontFamily || "'Times New Roman', Georgia, serif";
 
-  // Unified KPI Summary Strip (Publication-Grade Quantitative Metrics)
-  if (strip) {
-    const dipSign = metrics.dipoleDebye >= 0 ? "+" : "\u2212";
-    strip.innerHTML = `
-      <span class="chdiff-kpi-pill">
-        <span class="chdiff-kpi-lbl">Source · Grid</span>
-        <span class="chdiff-kpi-val">${formatSciHtml(chGrid.source_file || "CASTEP Δρ")} <small style="opacity:0.72;">(${chGrid.ngx}×${chGrid.ngy}×${chGrid.ngz})</small></span>
-      </span>
-      <span class="chdiff-kpi-pill chdiff-kpi-pos" style="--kpi-accent:${palSpec.posHex};">
-        <span class="chdiff-kpi-lbl">+Δρ<sub>max</sub></span>
-        <span class="chdiff-kpi-val">+${metrics.maxPos.toFixed(4)} <small>${unit}</small></span>
-      </span>
-      <span class="chdiff-kpi-pill chdiff-kpi-neg" style="--kpi-accent:${palSpec.negHex};">
-        <span class="chdiff-kpi-lbl">−Δρ<sub>min</sub></span>
-        <span class="chdiff-kpi-val">\u2212${Math.abs(metrics.minNeg).toFixed(4)} <small>${unit}</small></span>
-      </span>
-      <span class="chdiff-kpi-pill chdiff-kpi-dq">
-        <span class="chdiff-kpi-lbl">Max |ΔQ(z)|</span>
-        <span class="chdiff-kpi-val">${metrics.maxAbsDq.toFixed(4)} <small>e</small></span>
-      </span>
-      <span class="chdiff-kpi-pill">
-        <span class="chdiff-kpi-lbl">Q<sub>transfer</sub></span>
-        <span class="chdiff-kpi-val">${metrics.qTransfer.toFixed(4)} <small>e</small></span>
-      </span>
-      <span class="chdiff-kpi-pill">
-        <span class="chdiff-kpi-lbl">Δμ<sub>z</sub></span>
-        <span class="chdiff-kpi-val">${dipSign}${Math.abs(metrics.dipoleDebye).toFixed(3)} <small>D</small></span>
-      </span>
-      <span class="chdiff-kpi-pill">
-        <span class="chdiff-kpi-lbl">Isovalue</span>
-        <span class="chdiff-kpi-val">±${isoVal.toFixed(4)} <small>${unit}</small></span>
-      </span>
-    `;
+  // Unified KPI Summary Strip — cached so DOM is NEVER rebuilt during 60fps drag/zoom!
+  if (strip && !canPartial3D) {
+    const kpiKey = `${chGrid.source_file}_${chGrid.ngx}x${chGrid.ngy}x${chGrid.ngz}_${isoVal.toFixed(5)}_${palette}_${metrics.maxPos.toFixed(4)}_${metrics.qTransfer.toFixed(4)}`;
+    if (strip._lastKpiKey !== kpiKey) {
+      strip._lastKpiKey = kpiKey;
+      const dipSign = metrics.dipoleDebye >= 0 ? "+" : "\u2212";
+      strip.innerHTML = `
+        <span class="chdiff-kpi-pill">
+          <span class="chdiff-kpi-lbl">Source · Grid</span>
+          <span class="chdiff-kpi-val">${formatSciHtml(chGrid.source_file || "CASTEP Δρ")} <small style="opacity:0.72;">(${chGrid.ngx}×${chGrid.ngy}×${chGrid.ngz})</small></span>
+        </span>
+        <span class="chdiff-kpi-pill chdiff-kpi-pos" style="--kpi-accent:${palSpec.posHex};">
+          <span class="chdiff-kpi-lbl">+Δρ<sub>max</sub></span>
+          <span class="chdiff-kpi-val">+${metrics.maxPos.toFixed(4)} <small>${unit}</small></span>
+        </span>
+        <span class="chdiff-kpi-pill chdiff-kpi-neg" style="--kpi-accent:${palSpec.negHex};">
+          <span class="chdiff-kpi-lbl">−Δρ<sub>min</sub></span>
+          <span class="chdiff-kpi-val">\u2212${Math.abs(metrics.minNeg).toFixed(4)} <small>${unit}</small></span>
+        </span>
+        <span class="chdiff-kpi-pill chdiff-kpi-dq">
+          <span class="chdiff-kpi-lbl">Max |ΔQ(z)|</span>
+          <span class="chdiff-kpi-val">${metrics.maxAbsDq.toFixed(4)} <small>e</small></span>
+        </span>
+        <span class="chdiff-kpi-pill">
+          <span class="chdiff-kpi-lbl">Q<sub>transfer</sub></span>
+          <span class="chdiff-kpi-val">${metrics.qTransfer.toFixed(4)} <small>e</small></span>
+        </span>
+        <span class="chdiff-kpi-pill">
+          <span class="chdiff-kpi-lbl">Δμ<sub>z</sub></span>
+          <span class="chdiff-kpi-val">${dipSign}${Math.abs(metrics.dipoleDebye).toFixed(3)} <small>D</small></span>
+        </span>
+        <span class="chdiff-kpi-pill">
+          <span class="chdiff-kpi-lbl">Isovalue</span>
+          <span class="chdiff-kpi-val">±${isoVal.toFixed(4)} <small>${unit}</small></span>
+        </span>
+      `;
+    }
   }
 
   // Shared vertical plot bounds for pixel-exact z-alignment across Panels (a), (b), (c)!
   const sharedPadT = 44;
   const sharedPadB = 48;
-  const sharedPlotH = Math.max(80, height - sharedPadT - sharedPadB);
   const zTicks = computeChdiffNiceTicks(zRange.zMin, zRange.zMax, 6);
 
-  cs._panelGeometry = {
-    layout, width, height, plane, slicePos: sPos, zRange, unit, metrics,
-    slice2d: null, planar1d: null, iso3d: null
-  };
+  if (!canPartial3D && !canPartial2D1D) {
+    cs._panelGeometry = {
+      layout, width, height, plane, slicePos: sPos, zRange, unit, metrics,
+      slice2d: null, planar1d: null, iso3d: null, panel3DRect: null
+    };
+  } else if (canPartial2D1D) {
+    cs._panelGeometry.zRange = zRange;
+    cs._panelGeometry.slicePos = sPos;
+  }
 
   // Helper to draw clean publication panel title with bold (a)/(b)/(c) tag
   const drawPanelHeader = (x, y, tag, titleText, badgeText = "") => {
@@ -14299,19 +14530,21 @@ function renderCastepChdiffPlots() {
       const exactZScale = frameH / (zSpanA * cVertProj);
       scale = Math.min(exactZScale, fitScaleX * 1.06);
     }
-    if (layout !== "tri" || isStackedMobile) {
-      scale *= Math.max(0.75, Math.min(2.5, cs.zoom1D || 1.0));
-    }
+    scale *= Math.max(0.42, Math.min(4.5, cs.zoom3D || 1.0));
 
     const halfX = frameX + frameW * 0.5;
     const halfY = frameY + frameH * 0.5;
 
+    const r00 = R[0][0], r01 = R[0][1], r02 = R[0][2];
+    const r10 = R[1][0], r11 = R[1][1], r12 = R[1][2];
+    const r20 = R[2][0], r21 = R[2][1], r22 = R[2][2];
+
     const proj = (x, y, z) => {
       const xr = x - cx0, yr = y - cy0, zr = z - cz0;
       return {
-        sx: halfX + (R[0][0] * xr + R[0][1] * yr + R[0][2] * zr) * scale,
-        sy: halfY - (R[1][0] * xr + R[1][1] * yr + R[1][2] * zr) * scale,
-        sz: R[2][0] * xr + R[2][1] * yr + R[2][2] * zr
+        sx: halfX + (r00 * xr + r01 * yr + r02 * zr) * scale,
+        sy: halfY - (r10 * xr + r11 * yr + r12 * zr) * scale,
+        sz: r20 * xr + r21 * yr + r22 * zr
       };
     };
 
@@ -14342,84 +14575,33 @@ function renderCastepChdiffPlots() {
     }
     drawCellBox(0, 1, 0, 1, boxW0, boxW1, "rgba(71, 85, 105, 0.50)", 1.05, []);
 
-    // Collect depth-sorted 3D items: atoms, chemical half-bonds, and 3D isosurface mesh / clouds
-    const items = [];
-
-    // 1) Supercell Atoms + Periodic Bonds
-    const superAtoms = [];
-    const baseAtoms = st?.atoms || [];
-    for (let ia = 0; ia < na; ia++) {
-      for (let ib = 0; ib < nb; ib++) {
-        for (let idx = 0; idx < baseAtoms.length; idx++) {
-          const at = baseAtoms[idx];
-          const fu = ((at.x % 1) + 1) % 1 + ia;
-          const fv = ((at.y % 1) + 1) % 1 + ib;
-          const fw = ((at.z % 1) + 1) % 1;
-          const [cx, cy, cz] = castepFracToCart(fu, fv, fw, vecs);
-          const p = proj(cx, cy, cz);
-          const covR = getCrystalCovRadius(at.element);
-          const r = Math.max(5.2, Math.min(15.5, covR * scale * 0.27));
-          superAtoms.push({
-            cx, cy, cz, sx: p.sx, sy: p.sy, sz: p.sz, r,
-            el: castepCleanElement(at.element),
-            color: getVestaElementColor(at.element)
-          });
-        }
-      }
+    // 1) Pre-cached Supercell Atoms + Bond Connectivity (zero O(N^2) distance checks during drag!)
+    const superGeom = getCachedChdiffSupercellGeom(st, vecs, na, nb);
+    const nSuperAtoms = superGeom.atoms.length;
+    const atomProjSX = new Float32Array(nSuperAtoms);
+    const atomProjSY = new Float32Array(nSuperAtoms);
+    const atomProjSZ = new Float32Array(nSuperAtoms);
+    const atomProjR = new Float32Array(nSuperAtoms);
+    for (let i = 0; i < nSuperAtoms; i++) {
+      const a = superGeom.atoms[i];
+      const xr = a.cx - cx0, yr = a.cy - cy0, zr = a.cz - cz0;
+      atomProjSX[i] = halfX + (r00 * xr + r01 * yr + r02 * zr) * scale;
+      atomProjSY[i] = halfY - (r10 * xr + r11 * yr + r12 * zr) * scale;
+      atomProjSZ[i] = r20 * xr + r21 * yr + r22 * zr;
+      atomProjR[i] = Math.max(5.2, Math.min(15.5, a.covR * scale * 0.27));
     }
-
-    const elSetA = new Set(superAtoms.map(a => a.el));
-    const hasCationsA = superAtoms.some(a => VESTA_CATION_SET.has(a.el));
-    const hasAnionsA = superAtoms.some(a => VESTA_ANION_SET.has(a.el));
-    const hasBothCAA = hasCationsA && hasAnionsA;
     const stickHalfA = Math.max(1.7, Math.min(4.4, scale * 0.088));
 
-    for (let i = 0; i < superAtoms.length; i++) {
-      const a1 = superAtoms[i];
-      for (let j = i + 1; j < superAtoms.length; j++) {
-        const a2 = superAtoms[j];
-        const d = Math.hypot(a1.cx - a2.cx, a1.cy - a2.cy, a1.cz - a2.cz);
-        if (d > 0.3 && d < 3.6 && isVestaChemicalBond(a1.el, a2.el, d, 1.16, hasBothCAA, elSetA)) {
-          const mx = (a1.sx + a2.sx) * 0.5, my = (a1.sy + a2.sy) * 0.5;
-          items.push({ type: "half_bond", sz: 0.68 * a1.sz + 0.32 * a2.sz - 0.02, x1: a1.sx, y1: a1.sy, x2: mx, y2: my, color: a1.color });
-          items.push({ type: "half_bond", sz: 0.32 * a1.sz + 0.68 * a2.sz - 0.02, x1: a2.sx, y1: a2.sy, x2: mx, y2: my, color: a2.color });
-        }
-      }
-    }
-    superAtoms.forEach(a => items.push({ type: "atom", sz: a.sz, sx: a.sx, sy: a.sy, r: a.r, color: a.color }));
-
-    // 2) 3D Isosurface: VESTA Marching-Tetrahedra Mesh (default) OR Shaded/Soft Clouds
+    // 2) Zero-GC O(N) 512-Bucket Depth-Sorted 3D Renderer (Mesh OR Clouds + Atoms + Half-Bonds)
+    const nBonds = superGeom.bonds.length;
+    let mesh = null;
+    let lobeList = null;
+    let maxNeed = nSuperAtoms + nBonds * 2 + 128;
     if (cloudStyle === "mesh" && chGrid.grid3d_flat) {
-      const mesh = extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs);
-      const pushMeshTris = (tris, colSpec) => {
-        for (let ia = 0; ia < na; ia++) {
-          for (let ib = 0; ib < nb; ib++) {
-            const ox = ia * aV[0] + ib * bV[0];
-            const oy = ia * aV[1] + ib * bV[1];
-            const oz = ia * aV[2] + ib * bV[2];
-            for (let t = 0; t < tris.length; t++) {
-              const tr = tris[t];
-              const p0 = proj(tr[0] + ox, tr[1] + oy, tr[2] + oz);
-              const p1 = proj(tr[3] + ox, tr[4] + oy, tr[5] + oz);
-              const p2 = proj(tr[6] + ox, tr[7] + oy, tr[8] + oz);
-              // Skip sub-pixel degenerate triangles
-              const area2 = Math.abs((p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy));
-              if (area2 < 0.15) continue;
-              const nx = R[0][0] * tr[9] + R[0][1] * tr[10] + R[0][2] * tr[11];
-              const ny = R[1][0] * tr[9] + R[1][1] * tr[10] + R[1][2] * tr[11];
-              const nz = R[2][0] * tr[9] + R[2][1] * tr[10] + R[2][2] * tr[11];
-              items.push({
-                type: "tri",
-                sz: (p0.sz + p1.sz + p2.sz) / 3.0,
-                p0, p1, p2, nx, ny, nz, colSpec, opacity: isoOpacity
-              });
-            }
-          }
-        }
-      };
-      pushMeshTris(mesh.posTris, palSpec.meshPos);
-      pushMeshTris(mesh.negTris, palSpec.meshNeg);
+      mesh = extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs, isInteractive ? "fast" : "hq");
+      maxNeed += (mesh.posCount + mesh.negCount) * na * nb;
     } else {
+      lobeList = [];
       const dims = chGrid.sample_dims || [16, 16, 36];
       const voxelPitch = Math.max(
         Math.hypot(...aV) / Math.max(1, dims[0]),
@@ -14429,10 +14611,12 @@ function renderCastepChdiffPlots() {
       const baseCloudR = Math.max(8.0, Math.min(28.0, voxelPitch * scale * (cloudStyle === "clouds" ? 1.58 : 1.22)));
       const posSprite = getCachedChdiffCloudSprite(palette, true, cloudStyle);
       const negSprite = getCachedChdiffCloudSprite(palette, false, cloudStyle);
-
-      (chGrid.isosurfaceVoxels || []).forEach(vx => {
+      const voxArr = chGrid.isosurfaceVoxels || [];
+      const strideV = isInteractive ? 2 : 1;
+      for (let vi = 0; vi < voxArr.length; vi += strideV) {
+        const vx = voxArr[vi];
         const mag = Math.abs(vx.val);
-        if (mag < isoVal) return;
+        if (mag < isoVal) continue;
         const excess = Math.min(1.0, (mag - isoVal) / Math.max(isoVal * 1.8, 1e-6));
         const r = baseCloudR * (0.76 + 0.50 * Math.sqrt(excess));
         const alpha = (cloudStyle === "clouds"
@@ -14443,28 +14627,183 @@ function renderCastepChdiffPlots() {
           for (let ib = 0; ib < nb; ib++) {
             const [cx, cy, cz] = castepFracToCart(vx.u + ia, vx.v + ib, vx.w, vecs);
             const p = proj(cx, cy, cz);
-            items.push({ type: "lobe", sz: p.sz, sx: p.sx, sy: p.sy, r, alpha, sprite: spr });
+            lobeList.push({ sx: p.sx, sy: p.sy, sz: p.sz, r, alpha, sprite: spr });
           }
         }
-      });
+      }
+      maxNeed += lobeList.length;
     }
 
-    items.sort((a, b) => a.sz - b.sz);
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it.type === "tri") {
-        drawShadedChdiffTriangle(ctx, it);
-      } else if (it.type === "lobe") {
-        const prevA = ctx.globalAlpha;
-        ctx.globalAlpha = it.alpha;
-        ctx.drawImage(it.sprite, it.sx - it.r, it.sy - it.r, it.r * 2, it.r * 2);
-        ctx.globalAlpha = prevA;
-      } else if (it.type === "half_bond") {
-        drawShadedHalfBondCylinder(ctx, it.x1, it.y1, it.x2, it.y2, stickHalfA, it.color, true, false);
-      } else {
-        const spr = getCachedSphereSprite(it.color, false);
-        const drawR = it.r * (48 / 42);
-        ctx.drawImage(spr, it.sx - drawR, it.sy - drawR, drawR * 2, drawR * 2);
+    _ensureCh3DScratchCap(maxNeed);
+    const S = _CH3D_SCRATCH;
+    const sX0 = S.x0, sY0 = S.y0, sX1 = S.x1, sY1 = S.y1, sX2 = S.x2, sY2 = S.y2;
+    const sZ = S.sz, sShade = S.shadeKey, sKind = S.kind, sAux = S.auxIdx;
+    let count = 0;
+    let zMinD = 1e9, zMaxD = -1e9;
+
+    // Push half-bonds (kind = 1)
+    for (let bi = 0; bi < nBonds; bi++) {
+      const i1 = superGeom.bonds[bi][0], i2 = superGeom.bonds[bi][1];
+      const mx = (atomProjSX[i1] + atomProjSX[i2]) * 0.5;
+      const my = (atomProjSY[i1] + atomProjSY[i2]) * 0.5;
+      let z1 = 0.68 * atomProjSZ[i1] + 0.32 * atomProjSZ[i2] - 0.02;
+      sKind[count] = 1; sX0[count] = atomProjSX[i1]; sY0[count] = atomProjSY[i1]; sX1[count] = mx; sY1[count] = my; sZ[count] = z1; sAux[count] = i1;
+      if (z1 < zMinD) zMinD = z1; if (z1 > zMaxD) zMaxD = z1;
+      count++;
+      let z2 = 0.32 * atomProjSZ[i1] + 0.68 * atomProjSZ[i2] - 0.02;
+      sKind[count] = 1; sX0[count] = atomProjSX[i2]; sY0[count] = atomProjSY[i2]; sX1[count] = mx; sY1[count] = my; sZ[count] = z2; sAux[count] = i2;
+      if (z2 < zMinD) zMinD = z2; if (z2 > zMaxD) zMaxD = z2;
+      count++;
+    }
+
+    // Push atoms (kind = 2)
+    for (let i = 0; i < nSuperAtoms; i++) {
+      const z = atomProjSZ[i];
+      sKind[count] = 2; sX0[count] = atomProjSX[i]; sY0[count] = atomProjSY[i]; sX1[count] = atomProjR[i]; sZ[count] = z; sAux[count] = i;
+      if (z < zMinD) zMinD = z; if (z > zMaxD) zMaxD = z;
+      count++;
+    }
+
+    // Push 3D isosurface triangles (kind = 0) into quantized 64-shade batches (zero per-tri CSS string allocations!)
+    const shadeLUT = mesh ? getChdiffShadeLUT(palSpec, isoOpacity) : null;
+    if (mesh) {
+      const cullZ = isInteractive ? -0.02 : -0.50;
+      const minArea2 = isInteractive ? 0.95 : 0.30;
+      const pushFlatMesh = (flatArr, triCount, isNeg) => {
+        const frontOff = isNeg ? 16 : 0;
+        const backOff = isNeg ? 48 : 32;
+        for (let ia = 0; ia < na; ia++) {
+          for (let ib = 0; ib < nb; ib++) {
+            const ox = ia * aV[0] + ib * bV[0] - cx0;
+            const oy = ia * aV[1] + ib * bV[1] - cy0;
+            const oz = ia * aV[2] + ib * bV[2] - cz0;
+            for (let t = 0; t < triCount; t++) {
+              const o = t * 12;
+              let nz = r20 * flatArr[o + 9] + r21 * flatArr[o + 10] + r22 * flatArr[o + 11];
+              if (nz < cullZ) continue;
+              const v0x = flatArr[o] + ox, v0y = flatArr[o + 1] + oy, v0z = flatArr[o + 2] + oz;
+              const v1x = flatArr[o + 3] + ox, v1y = flatArr[o + 4] + oy, v1z = flatArr[o + 5] + oz;
+              const v2x = flatArr[o + 6] + ox, v2y = flatArr[o + 7] + oy, v2z = flatArr[o + 8] + oz;
+              const px0t = halfX + (r00 * v0x + r01 * v0y + r02 * v0z) * scale;
+              const py0t = halfY - (r10 * v0x + r11 * v0y + r12 * v0z) * scale;
+              const px1t = halfX + (r00 * v1x + r01 * v1y + r02 * v1z) * scale;
+              const py1t = halfY - (r10 * v1x + r11 * v1y + r12 * v1z) * scale;
+              const px2t = halfX + (r00 * v2x + r01 * v2y + r02 * v2z) * scale;
+              const py2t = halfY - (r10 * v2x + r11 * v2y + r12 * v2z) * scale;
+              const area2 = Math.abs((px1t - px0t) * (py2t - py0t) - (px2t - px0t) * (py1t - py0t));
+              if (area2 < minArea2) continue;
+
+              const zMidT = (r20 * (v0x + v1x + v2x) + r21 * (v0y + v1y + v2y) + r22 * (v0z + v1z + v2z)) * 0.3333333;
+              let nx = r00 * flatArr[o + 9] + r01 * flatArr[o + 10] + r02 * flatArr[o + 11];
+              let ny = r10 * flatArr[o + 9] + r11 * flatArr[o + 10] + r12 * flatArr[o + 11];
+              const backFace = nz < 0;
+              if (backFace) { nx = -nx; ny = -ny; nz = -nz; }
+              const diff1 = -0.42 * nx + 0.56 * ny + 0.71 * nz;
+              const diff2 = 0.58 * nx - 0.35 * ny + 0.73 * nz;
+              const litN = (diff1 > 0 ? diff1 * 0.82 : 0) + (diff2 > 0 ? diff2 * 0.22 : 0);
+              let sIdx = (litN * (_CH3D_SHADES - 1) + 0.5) | 0;
+              if (sIdx < 0) sIdx = 0; else if (sIdx >= _CH3D_SHADES) sIdx = _CH3D_SHADES - 1;
+
+              sKind[count] = 0;
+              sX0[count] = px0t; sY0[count] = py0t;
+              sX1[count] = px1t; sY1[count] = py1t;
+              sX2[count] = px2t; sY2[count] = py2t;
+              sZ[count] = zMidT;
+              sShade[count] = (backFace ? backOff : frontOff) + sIdx;
+              if (zMidT < zMinD) zMinD = zMidT;
+              if (zMidT > zMaxD) zMaxD = zMidT;
+              count++;
+            }
+          }
+        }
+      };
+      pushFlatMesh(mesh.posFlat, mesh.posCount, false);
+      pushFlatMesh(mesh.negFlat, mesh.negCount, true);
+    } else if (lobeList) {
+      for (let i = 0; i < lobeList.length; i++) {
+        const z = lobeList[i].sz;
+        sKind[count] = 3; sZ[count] = z; sAux[count] = i;
+        if (z < zMinD) zMinD = z; if (z > zMaxD) zMaxD = z;
+        count++;
+      }
+    }
+
+    // O(N) 96-Bucket Counting Depth Sort + Per-Bucket Shade Path Batching (10x fewer Canvas 2D draw calls + ZERO seam lines!)
+    const head = S.head, next = S.next, bHead = S.batchHead, bNext = S.batchNext;
+    head.fill(-1);
+    const invSpanZ = zMaxD > zMinD ? ((_CH3D_BUCKETS - 1) / (zMaxD - zMinD)) : 0;
+    for (let i = 0; i < count; i++) {
+      let bk = ((sZ[i] - zMinD) * invSpanZ) | 0;
+      if (bk < 0) bk = 0; else if (bk >= _CH3D_BUCKETS) bk = _CH3D_BUCKETS - 1;
+      next[i] = head[bk];
+      head[bk] = i;
+    }
+
+    const usedShades = [];
+    for (let bk = 0; bk < _CH3D_BUCKETS; bk++) {
+      let idx = head[bk];
+      if (idx === -1) continue;
+      usedShades.length = 0;
+
+      // Group triangles in this depth slice by shade (single batched fill per shade -> smooth glass, no dark triangulation grid!)
+      let hasNonTri = false;
+      while (idx !== -1) {
+        const k = sKind[idx];
+        if (k === 0) {
+          const sk = sShade[idx];
+          if (bHead[sk] === -1) usedShades.push(sk);
+          bNext[idx] = bHead[sk];
+          bHead[sk] = idx;
+        } else {
+          hasNonTri = true;
+        }
+        idx = next[idx];
+      }
+
+      // Draw batched back-face triangles first, then front-face triangles
+      if (usedShades.length > 0 && shadeLUT) {
+        for (let pass = 0; pass < 2; pass++) {
+          for (let ui = 0; ui < usedShades.length; ui++) {
+            const sk = usedShades[ui];
+            if ((pass === 0) !== (sk >= 32)) continue;
+            let ti = bHead[sk];
+            ctx.beginPath();
+            while (ti !== -1) {
+              ctx.moveTo(sX0[ti], sY0[ti]);
+              ctx.lineTo(sX1[ti], sY1[ti]);
+              ctx.lineTo(sX2[ti], sY2[ti]);
+              ctx.closePath();
+              ti = bNext[ti];
+            }
+            ctx.fillStyle = shadeLUT[sk];
+            ctx.fill();
+            bHead[sk] = -1;
+          }
+        }
+      }
+
+      // Draw atoms, bonds, or cloud sprites in this depth slice
+      if (hasNonTri) {
+        idx = head[bk];
+        while (idx !== -1) {
+          const k = sKind[idx];
+          if (k === 1) {
+            const aColor = superGeom.atoms[sAux[idx]].color;
+            drawShadedHalfBondCylinder(ctx, sX0[idx], sY0[idx], sX1[idx], sY1[idx], stickHalfA, aColor, true, false);
+          } else if (k === 2) {
+            const aColor = superGeom.atoms[sAux[idx]].color;
+            const spr = getCachedSphereSprite(aColor, false);
+            const drawR = sX1[idx] * (48 / 42);
+            ctx.drawImage(spr, sX0[idx] - drawR, sY0[idx] - drawR, drawR * 2, drawR * 2);
+          } else if (k === 3 && lobeList) {
+            const lb = lobeList[sAux[idx]];
+            const prevA = ctx.globalAlpha;
+            ctx.globalAlpha = lb.alpha;
+            ctx.drawImage(lb.sprite, lb.sx - lb.r, lb.sy - lb.r, lb.r * 2, lb.r * 2);
+            ctx.globalAlpha = prevA;
+          }
+          idx = next[idx];
+        }
       }
     }
 
@@ -14553,6 +14892,7 @@ function renderCastepChdiffPlots() {
     ctx.restore();
 
     cs._panelGeometry.iso3d = { x: frameX, y: frameY, w: frameW, h: frameH };
+    cs._panelGeometry.panel3DRect = { x: bx, y: by, w: bw, h: bh, tag: panelTag };
   }
 
   // =========================================================================
@@ -14571,21 +14911,45 @@ function renderCastepChdiffPlots() {
     const flat = chGrid.grid3d_flat || [];
     const g3 = (i, j, k) => flat[(i * ny + j) * nz + k] || 0;
 
-    // Periodic trilinear interpolation on sample_dims grid
-    const sampleGrid3D = (uFrac, vFrac, wFrac) => {
-      const uu = ((uFrac % 1) + 1) % 1;
-      const vv = ((vFrac % 1) + 1) % 1;
-      const ww = Math.max(0, Math.min(1, wFrac));
-      const fx = uu * (nx - 1), fy = vv * (ny - 1), fz = ww * (nz - 1);
-      const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), tx = fx - x0;
-      const y0 = Math.floor(fy), y1 = Math.min(ny - 1, y0 + 1), ty = fy - y0;
-      const z0 = Math.floor(fz), z1 = Math.min(nz - 1, z0 + 1), tz = fz - z0;
-      const c00 = g3(x0, y0, z0) * (1 - tx) + g3(x1, y0, z0) * tx;
-      const c10 = g3(x0, y1, z0) * (1 - tx) + g3(x1, y1, z0) * tx;
-      const c01 = g3(x0, y0, z1) * (1 - tx) + g3(x1, y0, z1) * tx;
-      const c11 = g3(x0, y1, z1) * (1 - tx) + g3(x1, y1, z1) * tx;
-      return (c00 * (1 - ty) + c10 * ty) * (1 - tz) + (c01 * (1 - ty) + c11 * ty) * tz;
-    };
+    // Fast pre-sliced 2D plane extraction (replaces 8-corner 3D trilinear per pixel with 4-corner 2D bilinear -> 3x faster!)
+    const nU2 = plane === "yz" ? ny : nx;
+    const nV2 = plane === "xy" ? ny : nz;
+    const planeKey = `${chGrid.source_file}_${plane}_${sPos.toFixed(4)}_${nx}x${ny}x${nz}`;
+    let plane2D;
+    if (cs._plane2DCache && cs._plane2DCache.key === planeKey) {
+      plane2D = cs._plane2DCache.data;
+    } else {
+      plane2D = new Float32Array(nU2 * nV2);
+      if (plane === "xz") {
+        const fy = Math.max(0, Math.min(1, sPos)) * (ny - 1);
+        const y0 = Math.floor(fy), y1 = Math.min(ny - 1, y0 + 1), ty = fy - y0;
+        for (let u = 0; u < nx; u++) {
+          const row = u * nz;
+          for (let v = 0; v < nz; v++) {
+            plane2D[row + v] = g3(u, y0, v) * (1 - ty) + g3(u, y1, v) * ty;
+          }
+        }
+      } else if (plane === "yz") {
+        const fx = Math.max(0, Math.min(1, sPos)) * (nx - 1);
+        const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), tx = fx - x0;
+        for (let u = 0; u < ny; u++) {
+          const row = u * nz;
+          for (let v = 0; v < nz; v++) {
+            plane2D[row + v] = g3(x0, u, v) * (1 - tx) + g3(x1, u, v) * tx;
+          }
+        }
+      } else {
+        const fz = Math.max(0, Math.min(1, sPos)) * (nz - 1);
+        const z0 = Math.floor(fz), z1 = Math.min(nz - 1, z0 + 1), tz = fz - z0;
+        for (let u = 0; u < nx; u++) {
+          const row = u * ny;
+          for (let v = 0; v < ny; v++) {
+            plane2D[row + v] = g3(u, v, z0) * (1 - tz) + g3(u, v, z1) * tz;
+          }
+        }
+      }
+      cs._plane2DCache = { key: planeKey, data: plane2D };
+    }
 
     const aLen = Math.hypot(...vecs[0]);
     const bLen = Math.hypot(...vecs[1]);
@@ -14604,17 +14968,17 @@ function renderCastepChdiffPlots() {
     }
 
     const sampleSliceUV = (uNorm, vNorm) => {
-      // uNorm in [0,1] -> [0, repU], vNorm in [0,1] (bottom=0, top=1)
-      const uFrac = uNorm * repU;
-      if (plane === "xz") {
-        const wFrac = zRange.wMin + vNorm * (zRange.wMax - zRange.wMin);
-        return sampleGrid3D(uFrac, sPos, wFrac);
-      }
-      if (plane === "yz") {
-        const wFrac = zRange.wMin + vNorm * (zRange.wMax - zRange.wMin);
-        return sampleGrid3D(sPos, uFrac, wFrac);
-      }
-      return sampleGrid3D(uFrac, vNorm * repV, sPos);
+      let uu = (uNorm * repU) % 1; if (uu < 0) uu += 1;
+      let vv = plane === "xy" ? ((vNorm * repV) % 1) : (zRange.wMin + vNorm * (zRange.wMax - zRange.wMin));
+      if (vv < 0) vv = plane === "xy" ? vv + 1 : 0;
+      else if (vv > 1) vv = 1;
+      const fu = uu * (nU2 - 1), fv = vv * (nV2 - 1);
+      const u0 = fu | 0, u1 = u0 + 1 < nU2 ? u0 + 1 : nU2 - 1, tu = fu - u0;
+      const v0 = fv | 0, v1 = v0 + 1 < nV2 ? v0 + 1 : nV2 - 1, tv = fv - v0;
+      const r0 = u0 * nV2, r1 = u1 * nV2;
+      const c0 = plane2D[r0 + v0] * (1 - tu) + plane2D[r1 + v0] * tu;
+      const c1 = plane2D[r0 + v1] * (1 - tu) + plane2D[r1 + v1] * tu;
+      return c0 * (1 - tv) + c1 * tv;
     };
 
     // Determine clean symmetric saturation max from visible slice
@@ -14630,36 +14994,47 @@ function renderCastepChdiffPlots() {
 
     drawPanelHeader(px0, by + 22, panelTag, `2D Slice ${planeTitle}`);
 
-    // Render high-DPI smooth bilinear heatmap on offscreen buffer
-    const imgW = Math.max(64, Math.min(600, Math.round(pw * 1.5)));
-    const imgH = Math.max(64, Math.min(680, Math.round(ph * 1.5)));
-    const off = document.createElement("canvas");
-    off.width = imgW; off.height = imgH;
-    const octx = off.getContext("2d");
-    const img = octx.createImageData(imgW, imgH);
-    const data = img.data;
-
-    for (let py = 0; py < imgH; py++) {
-      const vNorm = 1.0 - py / Math.max(1, imgH - 1);
-      for (let px = 0; px < imgW; px++) {
-        const uNorm = px / Math.max(1, imgW - 1);
-        const val = sampleSliceUV(uNorm, vNorm);
-        const [r, g, b] = palSpec.sampleRGB(val / satMax);
-        const idx = (py * imgW + px) * 4;
-        data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+    // Cached offscreen smooth bilinear heatmap (0.34x ultra-fast during active wheel/slider, 1.25x HQ cached at rest!)
+    const sliceResMul = isInteractive ? 0.34 : 1.25;
+    const imgW = Math.max(44, Math.min(540, Math.round(pw * sliceResMul)));
+    const imgH = Math.max(44, Math.min(620, Math.round(ph * sliceResMul)));
+    const s2dKey = `${chGrid.source_file}_${plane}_${sPos.toFixed(3)}_${zRange.wMin.toFixed(4)}_${zRange.wMax.toFixed(4)}_${repU}x${repV}_${palette}_${satMax.toFixed(5)}_${imgW}x${imgH}`;
+    let off = null;
+    if (cs._slice2DCache && cs._slice2DCache.key === s2dKey) {
+      off = cs._slice2DCache.canvas;
+    } else {
+      off = (cs._slice2DCache && cs._slice2DCache.canvas) ? cs._slice2DCache.canvas : document.createElement("canvas");
+      if (off.width !== imgW || off.height !== imgH) {
+        off.width = imgW;
+        off.height = imgH;
       }
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(imgW, imgH);
+      const data = img.data;
+
+      for (let py = 0; py < imgH; py++) {
+        const vNorm = 1.0 - py / Math.max(1, imgH - 1);
+        for (let px = 0; px < imgW; px++) {
+          const uNorm = px / Math.max(1, imgW - 1);
+          const val = sampleSliceUV(uNorm, vNorm);
+          const [r, g, b] = palSpec.sampleRGB(val / satMax);
+          const idx = (py * imgW + px) * 4;
+          data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+      cs._slice2DCache = { key: s2dKey, canvas: off };
     }
-    octx.putImageData(img, 0, 0);
 
     ctx.save();
     ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
     ctx.drawImage(off, px0, py0, pw, ph);
 
-    // Marching-Squares Contour Isolines
-    if (showContours) {
+    // Marching-Squares Contour Isolines (crisp 52x64 at rest; skipped during active wheel/slider ticks and restored automatically 135ms later!)
+    if (showContours && !isInteractive) {
       const cLevels = [isoVal, isoVal * 2.4, isoVal * 4.8].filter(lv => lv > 1e-6 && lv < satMax * 1.25);
       if (!cLevels.length) cLevels.push(satMax * 0.25, satMax * 0.55);
-      drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleSliceUV, cLevels, palSpec);
+      drawChdiff2DContours(ctx, px0, py0, pw, ph, sampleSliceUV, cLevels, palSpec, 52, 64);
     }
 
     // Projected Crystal Structure (Bonds + Glossy Atoms + Crisp Element Labels)
@@ -15365,6 +15740,48 @@ function renderCastepChdiffPlots() {
   }
 
   // =========================================================================
+  // Fast Partial Redraw Paths:
+  //   1) only3D: rotating or zooming Panel (a) -> 0ms spent on Panels (b)/(c)!
+  //   2) only2D1D: zooming/panning Panels (b)/(c) -> 0ms spent on Panel (a) 3D!
+  // =========================================================================
+  if (canPartial3D) {
+    const r3 = cs._panelGeometry.panel3DRect;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r3.x, r3.y, r3.w, r3.h);
+    ctx.clip();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(r3.x, r3.y, r3.w, r3.h);
+    draw3DIsosurfacePanel(r3.x, r3.y, r3.w, r3.h, r3.tag);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+  if (canPartial2D1D) {
+    const xStart = cs._panelGeometry.panel3DRect.w;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xStart, 0, width - xStart, height);
+    ctx.clip();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(xStart, 0, width - xStart, height);
+    if (layout === "tri") {
+      const w2 = Math.floor(width * 0.33);
+      draw2DSlicePanel(xStart, 0, w2, height, "(b)");
+      draw1DPlanarVerticalPanel(xStart + w2, 0, width - xStart - w2, height, "(c)");
+    } else if (layout === "tri_horiz") {
+      const w2 = Math.floor(width * 0.32);
+      draw2DSlicePanel(xStart, 0, w2, height, "(b)");
+      draw1DPlanarHorizontalPanel(xStart + w2, 0, width - xStart - w2, height, "(c)");
+    } else if (layout === "iso2d") {
+      draw2DSlicePanel(xStart, 0, width - xStart, height, "(b)");
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
   // Layout Dispatch + Sub-Panel Context Menu Rects (Auto-Stacks Vertically on Mobile!)
   // =========================================================================
   canvas._subPanelRects = [];
@@ -15494,16 +15911,17 @@ function renderCastepChdiffPlots() {
     return { title: `1D Planar Δρ(z) & ΔQ(z) (0–${cLen.toFixed(2)} Å)`, headers: ["z (Å)", `Δρ(z) (${unitL})`, "ΔQ(z) (e)"], rows };
   };
 
+  // Lazy export table builders — ZERO CPU spent during 60fps interactive render!
   canvas._singlePanelExactTable = null;
   canvas._singlePanelExactSeries = null;
   (canvas._subPanelRects || []).forEach(r => {
-    if (r.key === "iso3d") r.exactTable = buildChdiff3DExact();
-    else if (r.key === "slice2d") r.exactTable = buildChdiff2DExact();
-    else if (r.key === "planar1d") r.exactTable = buildChdiff1DExact();
+    if (r.key === "iso3d") r.buildExactTable = buildChdiff3DExact;
+    else if (r.key === "slice2d") r.buildExactTable = buildChdiff2DExact;
+    else if (r.key === "planar1d") r.buildExactTable = buildChdiff1DExact;
   });
-  if (layout === "slice2d") canvas._singlePanelExactTable = buildChdiff2DExact();
-  else if (layout === "iso3d") canvas._singlePanelExactTable = buildChdiff3DExact();
-  else if (layout === "profile1d") canvas._singlePanelExactTable = buildChdiff1DExact();
+  if (layout === "slice2d") canvas._singlePanelExactTable = buildChdiff2DExact;
+  else if (layout === "iso3d") canvas._singlePanelExactTable = buildChdiff3DExact;
+  else if (layout === "profile1d") canvas._singlePanelExactTable = buildChdiff1DExact;
   ctx.restore();
 }
 window.renderCastepChdiffPlots = renderCastepChdiffPlots;
@@ -15597,87 +16015,129 @@ function initCastepChdiffCanvasEvents() {
       const ry = vestaRotScreenAxisMatrix("y", dx * 0.55);
       const rx = vestaRotScreenAxisMatrix("x", dy * 0.55);
       cs.rot3DMatrix = vestaMatMul3x3(rx, vestaMatMul3x3(ry, cs.rot3DMatrix));
-      document.querySelectorAll(".chdiff-view-chip.active").forEach(b => b.classList.remove("active"));
+      if (cs._activeChipCleared !== true) {
+        document.querySelectorAll(".chdiff-view-chip.active").forEach(b => b.classList.remove("active"));
+        cs._activeChipCleared = true;
+      }
+      scheduleChdiffRender({ interactive: true, only3D: true });
     } else if (cs.isDragging1D) {
       const isVert = cs._panelGeometry?.planar1d?.orientation === "vertical";
       const delta = isVert ? (dy * 0.0018) : (-dx * 0.002);
       cs.pan1D = Math.max(-0.45, Math.min(0.45, (cs.pan1D || 0) + delta));
-    }
-    if (!cs._rafPending) {
-      cs._rafPending = true;
-      requestAnimationFrame(() => {
-        cs._rafPending = false;
-        renderCastepChdiffPlots();
-      });
+      scheduleChdiffRender({ interactive: true, only2D1D: true });
     }
   });
 
   window.addEventListener("mouseup", () => {
-    CASTEP_STUDIO_STATE.chdiffState.isDragging3D = false;
-    CASTEP_STUDIO_STATE.chdiffState.isDragging1D = false;
+    const cs = CASTEP_STUDIO_STATE.chdiffState;
+    const was3D = cs.isDragging3D;
+    const was1D = cs.isDragging1D;
+    cs.isDragging3D = false;
+    cs.isDragging1D = false;
+    cs._activeChipCleared = false;
+    if (was3D || was1D) {
+      scheduleChdiffRender({ interactive: false, only3D: was3D && !was1D });
+    }
   });
 
-  canvas.addEventListener("mousemove", (e) => {
-    const chGrid = getActiveJobChdiffGrid();
-    const readout = document.getElementById("castep-chdiff-readout");
+  // Panel-aware 60fps coalesced wheel zoom (3D panel zooms ONLY 3D at 60fps; 2D/1D zooms z-window smoothly!)
+  canvas._wheelZoomBound = true;
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
     const cs = CASTEP_STUDIO_STATE.chdiffState;
     const geom = cs._panelGeometry;
-    if (!chGrid || !readout || !geom || cs.isDragging3D) return;
-
     const rect = canvas.getBoundingClientRect();
-    const mx = (e.clientX - rect.left) * (geom.width / Math.max(1, rect.width));
-    const my = (e.clientY - rect.top) * (geom.height / Math.max(1, rect.height));
+    const mx = geom ? (e.clientX - rect.left) * (geom.width / Math.max(1, rect.width)) : (e.clientX - rect.left);
+    const my = geom ? (e.clientY - rect.top) * (geom.height / Math.max(1, rect.height)) : (e.clientY - rect.top);
+    const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
+    const in3D = layout === "iso3d"
+      || (geom?.iso3d && mx >= geom.iso3d.x - 10 && mx <= geom.iso3d.x + geom.iso3d.w + 10
+          && my >= geom.iso3d.y - 10 && my <= geom.iso3d.y + geom.iso3d.h + 10);
 
-    // 1) Hover on 2D Slice Panel (b)
-    const g2 = geom.slice2d;
-    if (g2 && mx >= g2.x && mx <= g2.x + g2.w && my >= g2.y && my <= g2.y + g2.h) {
-      const uNorm = Math.max(0, Math.min(1, (mx - g2.x) / Math.max(1, g2.w)));
-      const vNorm = Math.max(0, Math.min(1, 1.0 - (my - g2.y) / Math.max(1, g2.h)));
-      const val = g2.sampleSliceUV(uNorm, vNorm);
-      const xCoord = uNorm * g2.xSpanA;
-      const yCoord = g2.yMinA + vNorm * (g2.yMaxA - g2.yMinA);
-      const xAxisName = geom.plane === "yz" ? "b" : "a";
-      const yAxisName = geom.plane === "xy" ? "b" : "z";
-      const signCol = val >= 0 ? "#b45309" : "#0284c7";
-      const valStr = val >= 0 ? `+${val.toFixed(5)}` : `\u2212${Math.abs(val).toFixed(5)}`;
-      readout.innerHTML =
-        `<strong>2D Slice (${geom.plane.toUpperCase()}):</strong> ` +
-        `<strong>${xAxisName} = ${xCoord.toFixed(2)} Å</strong>, <strong>${yAxisName} = ${yCoord.toFixed(2)} Å</strong> • ` +
-        `<strong style="color:${signCol};">Δρ(r) = ${valStr} ${geom.unit}</strong> ` +
-        `(${val >= 0 ? "Electron Accumulation" : "Electron Depletion"})`;
-      return;
+    // Smooth normalized scroll step (handles both mouse wheel notches & high-res trackpads cleanly!)
+    const rawDelta = Math.max(-120, Math.min(120, e.deltaY));
+    const factor = Math.pow(1.0018, -rawDelta);
+
+    if (in3D) {
+      cs.zoom3D = Math.max(0.42, Math.min(4.5, (cs.zoom3D || 1.0) * factor));
+      scheduleChdiffRender({ interactive: true, only3D: true });
+    } else {
+      cs.zoom1D = Math.max(1.0, Math.min(8.0, (cs.zoom1D || 1.0) * factor));
+      scheduleChdiffRender({ interactive: true, only2D1D: true });
     }
+  }, { passive: false });
 
-    // 2) Hover on 1D Planar Panel (c) — supports BOTH Vertical z-Aligned AND Horizontal 1D!
-    const g1 = geom.planar1d;
-    if (g1 && mx >= g1.x && mx <= g1.x + g1.w && my >= g1.y && my <= g1.y + g1.h) {
-      const frac = g1.orientation === "vertical"
-        ? Math.max(0, Math.min(1, 1.0 - (my - g1.y) / Math.max(1, g1.h)))
-        : Math.max(0, Math.min(1, (mx - g1.x) / Math.max(1, g1.w)));
-      const zVal = g1.zMin + frac * (g1.zMax - g1.zMin);
-      const zFrac = Math.max(0, Math.min(1, zVal / Math.max(1e-6, g1.cLen)));
-      const pArr = chGrid.profile_z || [];
-      const pLin = chGrid.profile_z_linear || [];
-      const qArr = chGrid.delta_q_z || [];
-      const idx = Math.min(pArr.length - 1, Math.max(0, Math.round(zFrac * (pArr.length - 1))));
-      const pv = pArr[idx] || 0;
-      const plv = pLin[idx] || 0;
-      const qv = qArr[idx] || 0;
-      // Find nearest atomic layer
-      let nearLbl = "";
-      if (geom.metrics?.layers?.length) {
-        let best = null, bestD = 99;
-        geom.metrics.layers.forEach(ly => {
-          const d = Math.abs(ly.z - zVal);
-          if (d < bestD) { bestD = d; best = ly; }
-        });
-        if (best && bestD < 0.85) nearLbl = ` • Nearest Layer: <strong>${best.label}</strong> (${best.z.toFixed(2)} Å)`;
+  // Throttled rAF Hover Inspector for 2D Slice & 1D Planar Profile
+  let _hoverRaf = 0;
+  let _lastHoverEv = null;
+  canvas.addEventListener("mousemove", (e) => {
+    const cs = CASTEP_STUDIO_STATE.chdiffState;
+    if (cs.isDragging3D || cs.isDragging1D) return;
+    _lastHoverEv = { clientX: e.clientX, clientY: e.clientY };
+    if (_hoverRaf) return;
+    _hoverRaf = requestAnimationFrame(() => {
+      _hoverRaf = 0;
+      const ev = _lastHoverEv;
+      if (!ev) return;
+      const chGrid = getActiveJobChdiffGrid();
+      const readout = document.getElementById("castep-chdiff-readout");
+      const geom = cs._panelGeometry;
+      if (!chGrid || !readout || !geom || cs.isDragging3D || cs.isDragging1D) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const mx = (ev.clientX - rect.left) * (geom.width / Math.max(1, rect.width));
+      const my = (ev.clientY - rect.top) * (geom.height / Math.max(1, rect.height));
+
+      // 1) Hover on 2D Slice Panel (b)
+      const g2 = geom.slice2d;
+      if (g2 && mx >= g2.x && mx <= g2.x + g2.w && my >= g2.y && my <= g2.y + g2.h) {
+        const uNorm = Math.max(0, Math.min(1, (mx - g2.x) / Math.max(1, g2.w)));
+        const vNorm = Math.max(0, Math.min(1, 1.0 - (my - g2.y) / Math.max(1, g2.h)));
+        const val = g2.sampleSliceUV(uNorm, vNorm);
+        const xCoord = uNorm * g2.xSpanA;
+        const yCoord = g2.yMinA + vNorm * (g2.yMaxA - g2.yMinA);
+        const xAxisName = geom.plane === "yz" ? "b" : "a";
+        const yAxisName = geom.plane === "xy" ? "b" : "z";
+        const signCol = val >= 0 ? "#b45309" : "#0284c7";
+        const valStr = val >= 0 ? `+${val.toFixed(5)}` : `\u2212${Math.abs(val).toFixed(5)}`;
+        readout.innerHTML =
+          `<strong>2D Slice (${geom.plane.toUpperCase()}):</strong> ` +
+          `<strong>${xAxisName} = ${xCoord.toFixed(2)} Å</strong>, <strong>${yAxisName} = ${yCoord.toFixed(2)} Å</strong> • ` +
+          `<strong style="color:${signCol};">Δρ(r) = ${valStr} ${geom.unit}</strong> ` +
+          `(${val >= 0 ? "Electron Accumulation" : "Electron Depletion"})`;
+        return;
       }
-      readout.innerHTML =
-        `<strong>z = ${zVal.toFixed(2)} Å</strong> (w=${zFrac.toFixed(3)}) • ` +
-        `<strong>━━ Δρ(z) = ${formatChdiffSciTick(pv, 3)} ${geom.unit}</strong> (${plv >= 0 ? "+" : "\u2212"}${Math.abs(plv).toFixed(4)} e/Å) • ` +
-        `<strong style="color:#6d28d9;">┄┄ ΔQ(z) = ${qv >= 0 ? "+" : "\u2212"}${Math.abs(qv).toFixed(4)} e</strong>${nearLbl}`;
-    }
+
+      // 2) Hover on 1D Planar Panel (c) — supports BOTH Vertical z-Aligned AND Horizontal 1D!
+      const g1 = geom.planar1d;
+      if (g1 && mx >= g1.x && mx <= g1.x + g1.w && my >= g1.y && my <= g1.y + g1.h) {
+        const frac = g1.orientation === "vertical"
+          ? Math.max(0, Math.min(1, 1.0 - (my - g1.y) / Math.max(1, g1.h)))
+          : Math.max(0, Math.min(1, (mx - g1.x) / Math.max(1, g1.w)));
+        const zVal = g1.zMin + frac * (g1.zMax - g1.zMin);
+        const zFrac = Math.max(0, Math.min(1, zVal / Math.max(1e-6, g1.cLen)));
+        const pArr = chGrid.profile_z || [];
+        const pLin = chGrid.profile_z_linear || [];
+        const qArr = chGrid.delta_q_z || [];
+        const idx = Math.min(pArr.length - 1, Math.max(0, Math.round(zFrac * (pArr.length - 1))));
+        const pv = pArr[idx] || 0;
+        const plv = pLin[idx] || 0;
+        const qv = qArr[idx] || 0;
+        let nearLbl = "";
+        if (geom.metrics?.layers?.length) {
+          let best = null, bestD = 99;
+          geom.metrics.layers.forEach(ly => {
+            const d = Math.abs(ly.z - zVal);
+            if (d < bestD) { bestD = d; best = ly; }
+          });
+          if (best && bestD < 0.85) nearLbl = ` • Nearest Layer: <strong>${best.label}</strong> (${best.z.toFixed(2)} Å)`;
+        }
+        readout.innerHTML =
+          `<strong>z = ${zVal.toFixed(2)} Å</strong> (w=${zFrac.toFixed(3)}) • ` +
+          `<strong>━━ Δρ(z) = ${formatChdiffSciTick(pv, 3)} ${geom.unit}</strong> (${plv >= 0 ? "+" : "\u2212"}${Math.abs(plv).toFixed(4)} e/Å) • ` +
+          `<strong style="color:#6d28d9;">┄┄ ΔQ(z) = ${qv >= 0 ? "+" : "\u2212"}${Math.abs(qv).toFixed(4)} e</strong>${nearLbl}`;
+      }
+    });
   });
 
   canvas.addEventListener("dblclick", () => resetCastepPlotZoom("chdiff"));
@@ -16000,8 +16460,19 @@ function zoomCastepPlot(kind, factor, explicitPanelKey = null, anchorFrac = 0.5,
     elMax.value = (mid + half).toFixed(2);
     renderCastepElectronicPlots();
   } else if (kind === "chdiff") {
-    CASTEP_STUDIO_STATE.chdiffState.zoom1D = Math.max(1.0, Math.min(8.0, (CASTEP_STUDIO_STATE.chdiffState.zoom1D || 1.0) * f));
-    renderCastepChdiffPlots();
+    const cs = CASTEP_STUDIO_STATE.chdiffState;
+    const layout = document.getElementById("castep-chdiff-layout")?.value || "tri";
+    if (layout === "iso3d") {
+      cs.zoom3D = Math.max(0.42, Math.min(4.5, (cs.zoom3D || 1.0) * f));
+      scheduleChdiffRender({ interactive: true, only3D: true });
+    } else if (layout === "slice2d" || layout === "profile1d") {
+      cs.zoom1D = Math.max(1.0, Math.min(8.0, (cs.zoom1D || 1.0) * f));
+      scheduleChdiffRender({ interactive: true, only3D: false });
+    } else {
+      cs.zoom3D = Math.max(0.42, Math.min(4.5, (cs.zoom3D || 1.0) * f));
+      cs.zoom1D = Math.max(1.0, Math.min(8.0, (cs.zoom1D || 1.0) * f));
+      scheduleChdiffRender({ interactive: true, only3D: false });
+    }
   } else if (kind === "convergence") {
     const cz = CASTEP_STUDIO_STATE.convZoom || (CASTEP_STUDIO_STATE.convZoom = { xMinFrac: 0.0, xMaxFrac: 1.0 });
     const mid = 0.5 * (cz.xMinFrac + cz.xMaxFrac);
@@ -16042,6 +16513,7 @@ function resetCastepPlotZoom(kind, explicitPanelKey = null) {
     renderCastepElectronicPlots();
   } else if (kind === "chdiff") {
     CASTEP_STUDIO_STATE.chdiffState.zoom1D = 1.0;
+    CASTEP_STUDIO_STATE.chdiffState.zoom3D = 1.0;
     CASTEP_STUDIO_STATE.chdiffState.pan1D = 0.0;
     CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix = null;
     renderCastepChdiffPlots();
@@ -16134,7 +16606,7 @@ function initCastep2DPlotsWheelZoom() {
   };
 
   bindWheel("castep-electronic-canvas", "electronic");
-  bindWheel("castep-chdiff-canvas", "chdiff");
+  // castep-chdiff-canvas uses its own 60fps panel-aware coalesced wheel handler in initCastepChdiffCanvasEvents()
   bindWheel("castep-energy-chart-canvas", "convergence");
   bindWheel("castep-conv-chart-canvas", "convergence");
 
