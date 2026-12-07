@@ -4234,16 +4234,31 @@ function _polDrawMainCanvas() {
   const canvas = document.getElementById("pol-main-canvas");
   if (!canvas) return;
   const st = _polGetPlotStyle();
-  const parentW = canvas.parentElement ? (canvas.parentElement.clientWidth - 20) : 940;
-  const baseW = Math.max(760, Math.floor(parentW));
-  const width = Math.round(baseW * (S.zoom || 1.0));
-  const height = Math.round(455 * Math.sqrt(S.zoom || 1.0));
+  const parentW = canvas.parentElement && canvas.parentElement.clientWidth > 120
+    ? (canvas.parentElement.clientWidth - 20)
+    : 920;
+  const isEmpty = !S.cases.length;
+  // Empty state renders 1:1 at native container width; loaded 2-panel figures use min 820px logical space
+  // with uniform `width: 100%; height: auto` scaling so aspect ratio is ALWAYS 100% preserved (zero squish!).
+  const baseW = isEmpty
+    ? Math.max(540, Math.min(1060, Math.floor(parentW)))
+    : Math.max(820, Math.min(1060, Math.floor(parentW)));
+  const zoom = isEmpty ? 1.0 : (S.zoom || 1.0);
+  const width = Math.round(baseW * zoom);
+  const height = isEmpty ? 340 : Math.round(455 * Math.sqrt(zoom));
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
 
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  if (zoom <= 1.001) {
+    canvas.style.width = "100%";
+    canvas.style.maxWidth = `${width}px`;
+    canvas.style.height = "auto";
+  } else {
+    canvas.style.width = `${width}px`;
+    canvas.style.maxWidth = "none";
+    canvas.style.height = `${height}px`;
+  }
 
   const ctx = canvas.getContext("2d");
   ctx.save();
@@ -4255,15 +4270,20 @@ function _polDrawMainCanvas() {
   S.panelGeoms = [];
   const subRects = [];
 
-  if (!S.cases.length) {
-    ctx.fillStyle = "#5c493c";
-    ctx.font = `700 15px ${st.fontFamily}`;
+  if (isEmpty) {
+    // 100% identical clean UI font & palette as Tabs 1, 2 & 3 empty canvas placeholders (Inter sans-serif!)
+    const uiSans = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    const titlePx = width < 680 ? 14 : 15;
+    const subPx = width < 680 ? 11.5 : 12.5;
+    ctx.fillStyle = "#334155";
+    ctx.font = `700 ${titlePx}px ${uiSans}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Upload CASTEP Polarization folders (*.castep, *.cell, *.param, *.cst_esp) or click ✨ MoSSe Demo", width * 0.5, height * 0.46);
-    ctx.font = `12.5px ${st.fontFamily}`;
-    ctx.fillStyle = "#847062";
-    _polDrawSci(ctx, "Supports Berry-Phase Polarization, ±n·P_{Q} Branch Unwrapping, Polarizability α / ε_{r}, Hirshfeld/Mulliken Charges, Forces & V(z)", width * 0.5, height * 0.54);
+    ctx.fillText("Upload CASTEP Polarization Folders or Click '✨ MoSSe Demo'", width * 0.5, height * 0.5 - 20);
+    ctx.font = `${subPx}px ${uiSans}`;
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("Supports *.castep (Berry-Phase), *.cell (E-field), *.param & *.cst_esp / V(z)", width * 0.5, height * 0.5 + 4);
+    _polDrawSci(ctx, "Extracts P_{2D}, Dipole μ, ±n·P_{Q} Unwrapping, α / ε_{r}, Hirshfeld/Mulliken & Forces", width * 0.5, height * 0.5 + 24);
     ctx.restore();
     return;
   }
@@ -5027,14 +5047,14 @@ function _polRenderTables() {
                 class="castep-input-sm" style="width:74px; padding:2px 5px; font-weight:700; text-align:right;"
                 onchange="updatePolSweepCaseParam(${idx}, this.value)" />
             </td>
-            <td style="font-family:monospace; color:#3730a3; font-weight:700;">${_polFmtSigned(m.unwrappedP3dZ, 6)}${shiftMark}</td>
-            <td style="font-family:monospace; color:#4f46e5; font-weight:700;">${_polFmtSigned(m.p2dZ, 3)}</td>
-            <td style="font-family:monospace; color:#065f46; font-weight:700;">${_polFmtSigned(m.muDZ, 4)}</td>
-            <td style="font-family:monospace; color:#0f766e;">${_polFmtSigned(m.pEffZ, 3)}</td>
-            <td style="font-family:monospace; color:#b45309;" title="${dPhiTag}">${_polFmtSigned(dPhi, 4)}</td>
-            <td style="font-family:monospace;">${m.dipCorrMev !== null ? m.dipCorrMev.toFixed(3) : "—"}</td>
-            <td style="font-family:monospace;">${m.eCorEv !== null ? m.eCorEv.toFixed(4) : "—"}</td>
-            <td style="font-family:monospace;">${m.fermiEv !== null ? m.fermiEv.toFixed(3) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#3730a3; font-weight:700;">${_polFmtSigned(m.unwrappedP3dZ, 6)}${shiftMark}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#4f46e5; font-weight:700;">${_polFmtSigned(m.p2dZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#065f46; font-weight:700;">${_polFmtSigned(m.muDZ, 4)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#0f766e;">${_polFmtSigned(m.pEffZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#b45309; font-weight:600;" title="${dPhiTag}">${_polFmtSigned(dPhi, 4)}</td>
+            <td style="font-variant-numeric:tabular-nums;">${m.dipCorrMev !== null ? m.dipCorrMev.toFixed(3) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${m.eCorEv !== null ? m.eCorEv.toFixed(4) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${m.fermiEv !== null ? m.fermiEv.toFixed(3) : "—"}</td>
             <td style="font-size:11px; white-space:nowrap;">
               <span class="pd-fmt-pill" style="font-size:10px;">${c.filesLoaded.length}f${c.pot ? " +V" : ""}</span>
             </td>
@@ -5071,13 +5091,13 @@ function _polRenderTables() {
         rows.push(`
           <tr>
             <td style="font-weight:700; color:#334155;">Reciprocal ${r.label}</td>
-            <td style="font-family:monospace;">(${r.dir.map(v => v.toFixed(1)).join(", ")})</td>
-            <td style="font-family:monospace; color:#2563eb;">${_polFmtSigned(r.elec, 6)}</td>
-            <td style="font-family:monospace; color:#d97706;">${_polFmtSigned(r.ionic, 6)}</td>
-            <td style="font-family:monospace; font-weight:700; color:#0f172a;">${_polFmtSigned(r.total, 6)}</td>
-            <td style="font-family:monospace; color:#7c3aed;">${r.quantum.toFixed(4)}</td>
-            <td style="font-family:monospace;">${_polFmtSigned(p2d, 3)}</td>
-            <td style="font-family:monospace;">${_polFmtSigned(muD, 4)}</td>
+            <td style="font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px;">(${r.dir.map(v => v.toFixed(1)).join(", ")})</td>
+            <td style="font-variant-numeric:tabular-nums; color:#2563eb;">${_polFmtSigned(r.elec, 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#d97706;">${_polFmtSigned(r.ionic, 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#0f172a;">${_polFmtSigned(r.total, 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#7c3aed;">${r.quantum.toFixed(4)}</td>
+            <td style="font-variant-numeric:tabular-nums;">${_polFmtSigned(p2d, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums;">${_polFmtSigned(muD, 4)}</td>
           </tr>
         `);
       }
@@ -5090,13 +5110,13 @@ function _polRenderTables() {
         rows.push(`
           <tr style="${hi ? "background:#eef2ff; font-weight:700;" : ""}">
             <td style="font-weight:700; color:${hi ? "#3730a3" : "#0f172a"};">Cartesian P<sub>${ax}</sub>${hi ? " ★" : ""}</td>
-            <td style="font-family:monospace;">${ax.toUpperCase()}-axis</td>
-            <td style="font-family:monospace; color:#2563eb;">${_polFmtSigned(cart.elec[i], 6)}</td>
-            <td style="font-family:monospace; color:#d97706;">${_polFmtSigned(cart.ionic[i], 6)}</td>
-            <td style="font-family:monospace; font-weight:700; color:#059669;">${_polFmtSigned(tot, 6)}</td>
-            <td style="font-family:monospace; color:#7c3aed;">${q.toFixed(4)}</td>
-            <td style="font-family:monospace; color:#4f46e5;">${_polFmtSigned(p2d, 3)}</td>
-            <td style="font-family:monospace; color:#065f46;">${_polFmtSigned(muD, 4)}</td>
+            <td style="color:#475569;">${ax.toUpperCase()}-axis</td>
+            <td style="font-variant-numeric:tabular-nums; color:#2563eb;">${_polFmtSigned(cart.elec[i], 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#d97706;">${_polFmtSigned(cart.ionic[i], 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#059669;">${_polFmtSigned(tot, 6)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#7c3aed;">${q.toFixed(4)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#4f46e5;">${_polFmtSigned(p2d, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#065f46;">${_polFmtSigned(muD, 4)}</td>
           </tr>
         `);
       });
@@ -5104,13 +5124,13 @@ function _polRenderTables() {
       rows.push(`
         <tr style="background:#f8fafc;">
           <td style="font-weight:700; color:#475569;">Magnitude |P|</td>
-          <td style="font-family:monospace;">Norm</td>
-          <td style="font-family:monospace;">${Math.hypot(...cart.elec).toFixed(6)}</td>
-          <td style="font-family:monospace;">${Math.hypot(...cart.ionic).toFixed(6)}</td>
-          <td style="font-family:monospace; font-weight:700;">${pMag.toFixed(6)}</td>
-          <td style="font-family:monospace;">—</td>
-          <td style="font-family:monospace;">${(pMag * crys.cLen * 100.0).toFixed(3)}</td>
-          <td style="font-family:monospace;">${(pMag * crys.vol * POL_CM2_TO_DEBYE_PER_A3).toFixed(4)}</td>
+          <td style="color:#475569;">Norm</td>
+          <td style="font-variant-numeric:tabular-nums;">${Math.hypot(...cart.elec).toFixed(6)}</td>
+          <td style="font-variant-numeric:tabular-nums;">${Math.hypot(...cart.ionic).toFixed(6)}</td>
+          <td style="font-variant-numeric:tabular-nums; font-weight:700;">${pMag.toFixed(6)}</td>
+          <td style="font-variant-numeric:tabular-nums;">—</td>
+          <td style="font-variant-numeric:tabular-nums;">${(pMag * crys.cLen * 100.0).toFixed(3)}</td>
+          <td style="font-variant-numeric:tabular-nums;">${(pMag * crys.vol * POL_CM2_TO_DEBYE_PER_A3).toFixed(4)}</td>
         </tr>
       `);
       tb2.innerHTML = rows.join("");
@@ -5142,13 +5162,13 @@ function _polRenderTables() {
             <td style="font-weight:700; white-space:nowrap;">
               <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotCol}; border:1px solid #334155; margin-right:5px;"></span>${_ppEsc(a.label)}
             </td>
-            <td style="font-family:monospace;">(${a.u.toFixed(4)}, ${a.v.toFixed(4)}, ${a.w.toFixed(4)})</td>
-            <td style="font-family:monospace; font-weight:600;">${a.zSlabA.toFixed(4)}</td>
-            <td style="font-family:monospace; font-weight:700; color:${qColor(a.hirshfeldQ)};">${a.hirshfeldQ !== null ? _polFmtSigned(a.hirshfeldQ, 3) : "—"}</td>
-            <td style="font-family:monospace; font-weight:700; color:${qColor(a.mullikenQ)};">${a.mullikenQ !== null ? _polFmtSigned(a.mullikenQ, 3) : "—"}</td>
-            <td style="font-family:monospace;">${a.fx !== null ? _polFmtSigned(a.fx, 5) : "—"}</td>
-            <td style="font-family:monospace;">${a.fy !== null ? _polFmtSigned(a.fy, 5) : "—"}</td>
-            <td style="font-family:monospace; font-weight:700; color:${qColor(a.fz)};">${a.fz !== null ? _polFmtSigned(a.fz, 5) : "—"}</td>
+            <td style="font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px;">(${a.u.toFixed(4)}, ${a.v.toFixed(4)}, ${a.w.toFixed(4)})</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:600;">${a.zSlabA.toFixed(4)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:${qColor(a.hirshfeldQ)};">${a.hirshfeldQ !== null ? _polFmtSigned(a.hirshfeldQ, 3) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:${qColor(a.mullikenQ)};">${a.mullikenQ !== null ? _polFmtSigned(a.mullikenQ, 3) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${a.fx !== null ? _polFmtSigned(a.fx, 5) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${a.fy !== null ? _polFmtSigned(a.fy, 5) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:${qColor(a.fz)};">${a.fz !== null ? _polFmtSigned(a.fz, 5) : "—"}</td>
             <td style="font-size:11.5px; white-space:nowrap;">${bStr}</td>
           </tr>
         `;
@@ -5205,6 +5225,17 @@ function initPolSweepTab() {
         ev.preventDefault();
         showCastepPlotContextMenu("pol-main-canvas", ev.clientX, ev.clientY);
       }
+    });
+  }
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    if (window.TOPO_RASHBA_STATE?.activeSubTab !== "polarization") return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => _polDrawMainCanvas(), 120);
+  });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (window.TOPO_RASHBA_STATE?.activeSubTab === "polarization") _polDrawMainCanvas();
     });
   }
   S.bound = true;
