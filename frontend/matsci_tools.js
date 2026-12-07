@@ -26459,3 +26459,18 @@ function lookupCastepPdosHoverHtml(canvas, mx, my) {
 }
 window.lookupCastepPdosHoverHtml = lookupCastepPdosHoverHtml;
 
+// v233: Auto-close unified Export dropdown menus on outside click or item selection
+(function initCastepExportMenus() {
+  if (window._castepExportMenusBound) return;
+  window._castepExportMenusBound = true;
+  document.addEventListener("click", (e) => {
+    const inside = e.target && e.target.closest ? e.target.closest("details.castep-export-menu") : null;
+    document.querySelectorAll("details.castep-export-menu[open]").forEach((det) => {
+      if (det !== inside) det.removeAttribute("open");
+    });
+    if (inside && e.target && e.target.closest && e.target.closest(".castep-export-popover button")) {
+      setTimeout(() => inside.removeAttribute("open"), 0);
+    }
+  });
+})();
+

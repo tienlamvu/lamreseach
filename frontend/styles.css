@@ -20595,3 +20595,383 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
     overflow-wrap: anywhere;
   }
 }
+
+/* ============================================================================
+   v233: Unified Clean Scientific Toolbars, Segmented Controls & Export Menus
+         (Applies cleanly across ALL CastAn & Analysis Tabs)
+   ============================================================================ */
+.castep-plot-toolbar {
+  padding: 8px 10px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+}
+.castep-plot-dock {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  margin-bottom: 0 !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+}
+.castep-tb-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 6px !important;
+}
+.castep-tb-row + .castep-tb-row {
+  margin-top: 5px !important;
+  padding-top: 5px !important;
+  border-top: 1px solid #f1f5f9;
+}
+.castep-tb-row.castep-tb-footer {
+  margin: 6px -10px -8px -10px !important;
+  padding: 6px 10px !important;
+  background: #f1f5f9 !important;
+  border-top: 1px solid #e2e8f0 !important;
+  border-radius: 0;
+  justify-content: space-between;
+}
+.castep-plot-toolbar:not(.castep-plot-dock) .castep-tb-row.castep-tb-footer {
+  border-bottom-left-radius: 9px;
+  border-bottom-right-radius: 9px;
+}
+.castep-ctrl-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 2px 6px !important;
+  min-height: 28px !important;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 7px !important;
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.02);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease;
+}
+.castep-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.castep-ctrl-pill:hover {
+  border-color: #cbd5e1 !important;
+}
+.castep-pill-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  background: #e2e8f0;
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+.castep-plot-toolbar .castep-field-lbl {
+  font-size: 10.8px !important;
+  font-weight: 600 !important;
+  color: #64748b !important;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.castep-plot-toolbar select.castep-input,
+.castep-plot-toolbar input.castep-input-sm,
+.castep-plot-toolbar input.castep-input {
+  height: 24px !important;
+  padding: 1px 4px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  color: #0f172a;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px !important;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.castep-plot-toolbar select.castep-input:hover,
+.castep-plot-toolbar input.castep-input-sm:hover,
+.castep-plot-toolbar input.castep-input:hover {
+  background: #ffffff;
+  border-color: #94a3b8;
+}
+.castep-plot-toolbar select.castep-input:focus,
+.castep-plot-toolbar input.castep-input-sm:focus,
+.castep-plot-toolbar input.castep-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+.castep-plot-toolbar .castep-ctrl-pill select.castep-input,
+.castep-plot-toolbar .castep-ctrl-pill input.castep-input-sm {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+.castep-plot-toolbar .btn-sm,
+.castep-top-cmdbar .btn-sm,
+.castep-adv-toggle-btn {
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border-radius: 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  line-height: 1 !important;
+}
+.castep-plot-toolbar .castep-ctrl-pill .btn-sm {
+  height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 10.6px !important;
+}
+.castep-tb-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.castep-tb-hint {
+  font-size: 10.5px;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Connected Segmented Control Bar (View Presets, Zoom −/⊡/+, Energy Presets) */
+.castep-seg-bar {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  height: 26px;
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.02);
+}
+.castep-seg-bar .castep-preset-chip {
+  height: 24px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border: none !important;
+  border-right: 1px solid #e2e8f0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #334155 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 24px !important;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.castep-seg-bar .castep-preset-chip:last-child {
+  border-right: none !important;
+}
+.castep-seg-bar .castep-preset-chip:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+.castep-seg-bar .castep-preset-chip.active {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+.castep-ctrl-pill .castep-seg-bar {
+  height: 24px;
+  border-color: #e2e8f0;
+}
+.castep-ctrl-pill .castep-seg-bar .castep-preset-chip {
+  height: 22px !important;
+  line-height: 22px !important;
+  padding: 0 6px !important;
+  font-size: 10.5px !important;
+}
+
+/* Compact Inline Toggle Checkboxes inside Pills */
+.castep-plot-toolbar .castep-chk-lbl,
+.castep-plot-toolbar .chdiff-chk-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 2px 5px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 5px !important;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.castep-plot-toolbar .castep-chk-lbl:hover,
+.castep-plot-toolbar .chdiff-chk-pill:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+.castep-plot-toolbar .castep-chk-lbl input[type="checkbox"],
+.castep-plot-toolbar .chdiff-chk-pill input[type="checkbox"] {
+  margin: 0 !important;
+  accent-color: #1d4ed8;
+  cursor: pointer;
+}
+
+/* Unified Sleek Export Dropdown Menu (<details class="castep-export-menu">) */
+.castep-export-menu {
+  position: relative;
+  display: inline-block;
+}
+.castep-export-menu > summary {
+  list-style: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.2px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+  transition: all 0.14s ease;
+}
+.castep-export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.castep-export-menu > summary::after {
+  content: "▾";
+  font-size: 10px;
+  color: #64748b;
+  margin-left: 1px;
+  transition: transform 0.15s ease;
+}
+.castep-export-menu[open] > summary {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+.castep-export-menu[open] > summary::after {
+  color: #cbd5e1;
+  transform: rotate(180deg);
+}
+.castep-export-menu > summary:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.castep-export-menu[open] > summary:hover {
+  background: #1e293b;
+}
+.castep-export-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  min-width: 184px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.castep-export-popover button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1e293b;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.castep-export-popover button:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.castep-export-popover button .exp-ext {
+  font-size: 9.8px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.castep-export-popover button:hover .exp-ext {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.castep-export-popover .exp-div {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 3px 4px;
+}
+
+/* Ensure Export popovers are never clipped vertically while keeping zero horizontal overflow */
+.castep-plot-toolbar {
+  overflow: visible !important;
+  position: relative;
+  z-index: 15;
+}
+.castep-stage-pane {
+  overflow: visible !important;
+}
+.castep-main-stage {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+}
+.castep-plot-canvas-card {
+  overflow: hidden !important;
+}
+
+/* Mobile Responsive Polishing for Unified Toolbars */
+@media (max-width: 640px) {
+  .castep-plot-toolbar {
+    padding: 7px 8px !important;
+  }
+  .castep-ctrl-pill {
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    max-width: 100% !important;
+    padding: 4px 6px !important;
+    gap: 4px 5px !important;
+  }
+  .castep-tb-row.castep-tb-footer {
+    margin: 6px -8px -7px -8px !important;
+    padding: 7px 8px !important;
+    width: calc(100% + 16px) !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
+    gap: 6px !important;
+  }
+  .castep-plot-toolbar .castep-tb-actions {
+    margin-left: 0 !important;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .castep-plot-toolbar .castep-tb-footer .castep-tb-actions {
+    justify-content: flex-end;
+  }
+  .castep-tb-hint {
+    display: none !important;
+  }
+  .castep-export-popover {
+    right: 0;
+    left: auto;
+    max-width: calc(100vw - 32px);
+  }
+}
