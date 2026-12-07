@@ -20638,7 +20638,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border-bottom-right-radius: 9px;
 }
 .castep-ctrl-pill {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   gap: 4px !important;
   padding: 2px 6px !important;
@@ -20709,16 +20709,18 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 .castep-plot-toolbar .btn-sm,
 .castep-top-cmdbar .btn-sm,
+#castep-spin-matrix-card .btn-sm,
 .castep-adv-toggle-btn {
   height: 28px !important;
   padding: 0 8px !important;
   font-size: 11px !important;
   font-weight: 700 !important;
   border-radius: 6px !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   gap: 3px !important;
   line-height: 1 !important;
+  white-space: nowrap;
 }
 .castep-plot-toolbar .castep-ctrl-pill .btn-sm {
   height: 24px !important;
@@ -20726,11 +20728,41 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   font-size: 10.6px !important;
 }
 .castep-tb-actions {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   gap: 4px !important;
   margin-left: auto;
   flex-wrap: wrap;
+}
+#castep-spin-matrix-card {
+  overflow: visible !important;
+}
+#castep-spin-matrix-card > .castep-tb-row {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+#castep-spin-matrix-card > .castep-tb-row > .castep-ctrl-grp {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+#castep-spinmat-source-badge {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+#castep-spin-matrix-card > .castep-tb-row > .castep-tb-actions {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 860px) {
+  #castep-spin-matrix-card > .castep-tb-row,
+  #castep-spin-matrix-card > .castep-tb-row > .castep-tb-actions {
+    flex-wrap: wrap;
+  }
 }
 .castep-tb-hint {
   font-size: 10.5px;
@@ -20791,7 +20823,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 /* Compact Inline Toggle Checkboxes inside Pills */
 .castep-plot-toolbar .castep-chk-lbl,
 .castep-plot-toolbar .chdiff-chk-pill {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   gap: 4px !important;
   font-size: 11px !important;

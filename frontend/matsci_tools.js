@@ -17694,6 +17694,9 @@ function parseCastepOrbitalPopulations(castepText) {
     mode,
     source: "castep_orbital_pop",
     sourceLabel: mode === "noncollinear"
+      ? "CASTEP • Non-Collinear SOC"
+      : (mode === "collinear" ? "CASTEP • Collinear Spin (↑/↓)" : "CASTEP • Non-Spin"),
+    sourceFullLabel: mode === "noncollinear"
       ? "CASTEP Orbital Populations • Non-Collinear SOC (Sx, Sy, Sz)"
       : (mode === "collinear" ? "CASTEP Orbital Populations • Collinear Spin (↑ / ↓)" : "CASTEP Orbital Populations • Non-Spin"),
     atoms
@@ -17718,7 +17721,8 @@ function getActiveJobOrbitalSpinData(job) {
     return {
       mode: pdosOrb.mode || "collinear",
       source: "pdos_bin",
-      sourceLabel: `m-Resolved .pdos_bin Integration (${pdosOrb.source_file || "DOS"})`,
+      sourceLabel: ".pdos_bin (m-Resolved)",
+      sourceFullLabel: `m-Resolved .pdos_bin Integration (${pdosOrb.source_file || "DOS"})`,
       atoms: pdosOrb.atoms
     };
   }
@@ -17729,7 +17733,8 @@ function getActiveJobOrbitalSpinData(job) {
     return {
       mode: mull.isSpinPolarized ? "collinear" : "nonspin",
       source: "mulliken_shell",
-      sourceLabel: "Mulliken Shell-Level (s, p, d, f) • Load .castep Orbital Pop or .pdos_bin for m-Resolved Matrix",
+      sourceLabel: "Mulliken Shell (s,p,d,f)",
+      sourceFullLabel: "Mulliken Shell-Level (s, p, d, f) • Load .castep Orbital Pop or .pdos_bin for m-Resolved Matrix",
       atoms: mull.atoms.map(a => ({
         element: a.element,
         ion: a.ion,
@@ -18195,8 +18200,8 @@ function syncSpinMatrixControlsForData(orbData, jobId) {
   if (elSel) {
     const prevEl = elSel.value;
     const opts = [
-      `<option value="all_grid">All Elements Overview Grid (${elSummary.length} elements)</option>`,
-      ...elSummary.map(s => `<option value="${escapeHtml(s.element)}">${escapeHtml(s.element)} (${s.count} atoms • ${s.shells.join("/")})</option>`)
+      `<option value="all_grid">All Elements (${elSummary.length})</option>`,
+      ...elSummary.map(s => `<option value="${escapeHtml(s.element)}">${escapeHtml(s.element)} (${s.count} • ${s.shells.join("/")})</option>`)
     ];
     elSel.innerHTML = opts.join("");
     if (!jobChanged && [...elSel.options].some(o => o.value === prevEl)) {
@@ -18221,8 +18226,8 @@ function syncSpinMatrixAtomDropdown(orbData, elSummary, resetDefault = false) {
   const prevAtom = atomSel.value;
   if (activeEl === "all_grid") {
     atomSel.innerHTML = `
-      <option value="avg">Element Average</option>
-      <option value="sum">Element Total (Sum)</option>
+      <option value="avg">Average</option>
+      <option value="sum">Total (Sum)</option>
     `;
     atomSel.value = (prevAtom === "sum") ? "sum" : "avg";
     return;
@@ -18240,9 +18245,9 @@ function syncSpinMatrixAtomDropdown(orbData, elSummary, resetDefault = false) {
   });
 
   const opts = [
-    `<option value="avg">Element Average (${sp.count} atoms)</option>`,
-    `<option value="sum">Element Total / Sum (${sp.count} atoms)</option>`,
-    ...atomSpins.map(x => `<option value="${escapeHtml(x.atom.label)}">${escapeHtml(x.atom.label)} (Spin ${x.spin >= 0 ? "+" : "\u2212"}${Math.abs(x.spin).toFixed(3)} μB)</option>`)
+    `<option value="avg">Avg (${sp.count} atoms)</option>`,
+    `<option value="sum">Sum (${sp.count} atoms)</option>`,
+    ...atomSpins.map(x => `<option value="${escapeHtml(x.atom.label)}">${escapeHtml(x.atom.label)} (${x.spin >= 0 ? "+" : "\u2212"}${Math.abs(x.spin).toFixed(2)} μB)</option>`)
   ];
   atomSel.innerHTML = opts.join("");
 
@@ -18321,6 +18326,7 @@ function renderCastepSpinMatrix() {
 
   if (badge) {
     badge.textContent = orbData.sourceLabel || orbData.source;
+    badge.title = orbData.sourceFullLabel || orbData.sourceLabel || "";
     const isFallback = orbData.source === "mulliken_shell";
     badge.style.background = isFallback ? "#fffbeb" : "#ecfdf5";
     badge.style.color = isFallback ? "#b45309" : "#047857";

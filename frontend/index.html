@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=233_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=233_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=234_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=234_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3123,7 +3123,7 @@
                 <!-- Row 3: Slim Utility Footer — Zoom Controls (left) & Copy / Export Menu (right) -->
                 <div class="castep-tb-row castep-tb-footer">
                   <span class="castep-ctrl-grp" style="gap:6px;">
-                    <select id="castep-opt-zoom-target" class="castep-input" style="font-weight:700;"
+                    <select id="castep-opt-zoom-target" class="castep-input" style="font-weight:700; max-width:128px;"
                       title="Choose which optical sub-plot to zoom"
                       onchange="onCastepOptZoomTargetChange(this.value)">
                       <option value="active">Zoom: Active</option>
@@ -3973,7 +3973,7 @@
                     <span class="castep-dock-title">🧭 Stoner I·D(E) &amp; E(m) − E<sub>0</sub></span>
                     <span class="castep-ctrl-pill">
                       <label class="castep-field-lbl">Left X:</label>
-                      <select id="castep-st-chart2-left" class="castep-input" style="font-weight:700;"
+                      <select id="castep-st-chart2-left" class="castep-input" style="font-weight:700; max-width:185px;"
                         onchange="renderCastepStonerPane()">
                         <option value="energy" selected>⚡ Energy E − EF (eV)</option>
                         <option value="doping">🔋 Rigid-Band Doping Δn (e/f.u.)</option>
@@ -4543,15 +4543,15 @@
                     <span class="castep-ctrl-pill">
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Element:</label>
-                        <select id="castep-spinmat-element" class="castep-input" style="font-weight:700; max-width:126px;"
+                        <select id="castep-spinmat-element" class="castep-input" style="font-weight:700; max-width:132px;"
                           onchange="onCastepSpinMatrixElementChange()">
-                          <option value="all_grid">All Elements Grid</option>
+                          <option value="all_grid">All Elements</option>
                         </select>
                       </span>
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Atom:</label>
-                        <select id="castep-spinmat-atom" class="castep-input" style="max-width:78px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-atom" class="castep-input" style="max-width:98px;" onchange="renderCastepSpinMatrix()">
                           <option value="avg">Average</option>
                           <option value="sum">Total (Sum)</option>
                         </select>
@@ -4559,7 +4559,7 @@
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Orbitals:</label>
-                        <select id="castep-spinmat-shell" class="castep-input" style="max-width:92px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-shell" class="castep-input" style="max-width:88px;" onchange="renderCastepSpinMatrix()">
                           <option value="auto">Auto Shell</option>
                           <option value="d">d (5×5)</option>
                           <option value="p">p (3×3)</option>
@@ -4574,7 +4574,7 @@
                     <span class="castep-ctrl-pill">
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Qty:</label>
-                        <select id="castep-spinmat-qty" class="castep-input" style="max-width:110px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-qty" class="castep-input" style="max-width:108px;" onchange="renderCastepSpinMatrix()">
                           <option value="spin">Spin (n↑ − n↓)</option>
                           <option value="up">Spin Up (n↑)</option>
                           <option value="dn">Spin Down (n↓)</option>
@@ -4584,7 +4584,7 @@
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Style:</label>
-                        <select id="castep-spinmat-palette" class="castep-input" style="max-width:96px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-palette" class="castep-input" style="max-width:94px;" onchange="renderCastepSpinMatrix()">
                           <option value="journal_green">Pale Green</option>
                           <option value="diverging_rb">Red / Blue</option>
                           <option value="blue_orange">Teal / Amber</option>
@@ -4592,7 +4592,7 @@
                       </span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Dec:</label>
-                        <select id="castep-spinmat-decimals" class="castep-input" style="width:44px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-decimals" class="castep-input" style="width:42px;" onchange="renderCastepSpinMatrix()">
                           <option value="3" selected>3</option>
                           <option value="4">4</option>
                           <option value="2">2</option>
@@ -4653,10 +4653,10 @@
                       <option value="elec_orbital">🧬 Orbital Electron Population</option>
                     </select>
                     <span class="castep-pill-sep"></span>
-                    <select id="castep-mulliken-el-filter" class="castep-input" onchange="renderCastepMullikenPane()" title="Filter by Element">
+                    <select id="castep-mulliken-el-filter" class="castep-input" style="max-width:112px;" onchange="renderCastepMullikenPane()" title="Filter by Element">
                       <option value="all">All Elements</option>
                     </select>
-                    <select id="castep-mulliken-bond-filter" class="castep-input" onchange="renderCastepMullikenPane()" title="Filter by Bond Pair">
+                    <select id="castep-mulliken-bond-filter" class="castep-input" style="max-width:120px;" onchange="renderCastepMullikenPane()" title="Filter by Bond Pair">
                       <option value="all">All Bonds</option>
                     </select>
                   </span>
@@ -10441,8 +10441,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=233_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=233_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=234_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=234_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=217_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=223_v116_vesta_viewer"
