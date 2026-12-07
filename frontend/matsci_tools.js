@@ -1687,25 +1687,46 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 2500) {
   }
 }
 
+function getCastepLocalBridgeCandidates() {
+  if (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)) return [""];
+  const list = [];
+  if (CASTEP_STUDIO_STATE.apiBase) list.push(CASTEP_STUDIO_STATE.apiBase);
+  for (const cand of ["http://127.0.0.1:8000", "http://127.0.0.1:8877"]) {
+    if (!list.includes(cand)) list.push(cand);
+  }
+  return list;
+}
+
 async function probeLocalBridgeOnRemoteOrigin() {
-  // Quietly test if the user is running the local FastAPI workstation bridge on http://127.0.0.1:8877
-  const bridgeBase = "http://127.0.0.1:8877";
-  try {
-    const gwUrl = normalizeMsGatewayUrlClient(document.getElementById("ms-gw-url-input")?.value || CASTEP_STUDIO_STATE.gatewayUrl || DEFAULT_MS_GATEWAY_URL);
-    const gwResp = await fetchWithTimeout(
-      `${bridgeBase}/api/castep/gateway?gateway_url=${encodeURIComponent(gwUrl)}&include_archived=false&limit=500`,
-      {},
-      5000
-    );
-    if (gwResp.ok) {
-      CASTEP_STUDIO_STATE.apiBase = bridgeBase;
-      const gwData = await gwResp.json();
-      applyGatewayApiPayload(gwData);
-      // Also auto-connect local CASTEP folder scan via the local bridge
-      autoConnectLocalCastepBackend(bridgeBase, true);
+  // Quietly test if the user is running the local FastAPI workstation bridge (port 8000 via start_server.bat or 8877)
+  const candidates = getCastepLocalBridgeCandidates().filter(Boolean);
+  for (const bridgeBase of candidates) {
+    try {
+      const pingResp = await fetchWithTimeout(`${bridgeBase}/api/castep/ping`, {}, 2000).catch(() => null);
+      if (pingResp && pingResp.ok) {
+        CASTEP_STUDIO_STATE.apiBase = bridgeBase;
+        CASTEP_STUDIO_STATE.localBackendConnected = true;
+        autoConnectLocalCastepBackend(bridgeBase, false);
+        (CASTEP_STUDIO_STATE.jobs || []).forEach(j => { resolveCastepJobParentPathAsync(j); });
+        return;
+      }
+      const gwUrl = normalizeMsGatewayUrlClient(document.getElementById("ms-gw-url-input")?.value || CASTEP_STUDIO_STATE.gatewayUrl || DEFAULT_MS_GATEWAY_URL);
+      const gwResp = await fetchWithTimeout(
+        `${bridgeBase}/api/castep/gateway?gateway_url=${encodeURIComponent(gwUrl)}&include_archived=false&limit=500`,
+        {},
+        3500
+      );
+      if (gwResp.ok) {
+        CASTEP_STUDIO_STATE.apiBase = bridgeBase;
+        const gwData = await gwResp.json();
+        applyGatewayApiPayload(gwData);
+        autoConnectLocalCastepBackend(bridgeBase, true);
+        (CASTEP_STUDIO_STATE.jobs || []).forEach(j => { resolveCastepJobParentPathAsync(j); });
+        return;
+      }
+    } catch (e) {
+      // Try next local port
     }
-  } catch (e) {
-    // Another PC without the local bridge -> stay cleanly in Browser Mode (0 jobs, Not Connected)
   }
 }
 
@@ -2093,40 +2114,47 @@ async function resolveCastepJobParentPathAsync(job) {
   if (!leafName && sampleFiles.length === 0) return;
 
   const rootHint = (document.getElementById("castep-root-path-input")?.value || "").trim();
-  const base = getCastepApiBase() || (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname) ? "" : "http://127.0.0.1:8877");
-  try {
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
-    const resp = await fetch(`${base}/api/castep/resolve-parent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder_name: leafName, sample_files: sampleFiles, root_hint: rootHint }),
-      signal: ctrl ? ctrl.signal : undefined
-    });
-    if (timer) clearTimeout(timer);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (data && data.ok && data.full_path) {
-      job.folder = data.full_path;
-      if (data.parent_name) job.parentFolder = data.parent_name;
-      if (data.grandparent_name) job.grandparentFolder = data.grandparent_name;
-      if (cacheKey) {
-        const cache = _loadCastepLocCache();
-        cache[cacheKey] = {
-          full_path: data.full_path,
-          parent_name: data.parent_name || "",
-          grandparent_name: data.grandparent_name || ""
-        };
-        _saveCastepLocCache(cache);
+  const bases = getCastepLocalBridgeCandidates();
+  for (const base of bases) {
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
+      const resp = await fetch(`${base}/api/castep/resolve-parent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder_name: leafName, sample_files: sampleFiles, root_hint: rootHint }),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) continue;
+      if (base) CASTEP_STUDIO_STATE.apiBase = base;
+      CASTEP_STUDIO_STATE.localBackendConnected = true;
+      const data = await resp.json();
+      if (data && data.ok && data.full_path) {
+        job.folder = data.full_path;
+        if (data.parent_name) job.parentFolder = data.parent_name;
+        if (data.grandparent_name) job.grandparentFolder = data.grandparent_name;
+        if (cacheKey) {
+          const cache = _loadCastepLocCache();
+          cache[cacheKey] = {
+            full_path: data.full_path,
+            parent_name: data.parent_name || "",
+            grandparent_name: data.grandparent_name || ""
+          };
+          _saveCastepLocCache(cache);
+        }
+        renderCastepJobsList();
+        if (CASTEP_STUDIO_STATE.activeJobId === job.id) {
+          const folderInp = document.getElementById("castep-save-folder-input");
+          if (folderInp) folderInp.value = job.folder;
+        }
+        return;
       }
-      renderCastepJobsList();
-      if (CASTEP_STUDIO_STATE.activeJobId === job.id) {
-        const folderInp = document.getElementById("castep-save-folder-input");
-        if (folderInp) folderInp.value = job.folder;
-      }
+      // Server responded cleanly (so bridge is reachable) — stop trying other ports
+      return;
+    } catch (_) {
+      // Try next candidate port (8000 / 8877)
     }
-  } catch (_) {
-    // Silent fallback when local Python backend is not running
   }
 }
 
@@ -2150,9 +2178,21 @@ function editCastepJobLocationLabel(jobId, evt) {
   const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === jobId);
   if (!job) return;
   const cur = job.customLocation || job.folder || "";
-  const next = window.prompt("Enter Grandparent / Parent folder path (e.g. J1+4 / Polarization CASTEP Energy):", cur);
+  const { parent: curParent, leaf: curLeaf } = splitFolderParentAndLeaf(cur, job);
+  const promptMsg = curParent
+    ? `Edit Parent / Folder path (currently "${curParent} / ${curLeaf}"):`
+    : `Enter parent folder of "${curLeaf}" (e.g. J1+4) or full Parent / Folder path:`;
+  const next = window.prompt(promptMsg, curParent ? `${curParent} / ${curLeaf}` : "");
   if (next === null) return;
-  job.customLocation = next.trim();
+  const trimmed = next.trim();
+  if (!trimmed) {
+    job.customLocation = "";
+  } else if (!/[\\/]/.test(trimmed) && curLeaf && trimmed.toLowerCase() !== curLeaf.toLowerCase()) {
+    // User typed just the parent folder name (e.g. "J1+4") -> combine with opened folder cleanly!
+    job.customLocation = `${trimmed}/${curLeaf}`;
+  } else {
+    job.customLocation = trimmed;
+  }
   const ck = _castepJobLocCacheKey(job);
   if (ck && job.customLocation) {
     const cache = _loadCastepLocCache();
@@ -7914,6 +7954,7 @@ async function refreshCastepJobFromDisk(jobId = null, btnEl = null) {
       if (extraNewJobs.length) CASTEP_STUDIO_STATE.jobs.unshift(...extraNewJobs);
 
       await loadCastepJobIntoStudio(job.id);
+      resolveCastepJobParentPathAsync(job);
       renderCastepJobsList();
       if (CASTEP_STUDIO_STATE.activeStagePane === "files") refreshCastepFileEditorContent();
 
@@ -7971,46 +8012,49 @@ window.refreshCastepJobFromDisk = refreshCastepJobFromDisk;
 
 async function scanCastepLocalMachineJobs() {
   const rootPath = (document.getElementById("castep-root-path-input")?.value || "").trim();
-  const base = getCastepApiBase() || (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname) ? "" : "http://127.0.0.1:8877");
-  try {
-    const resp = await fetch(`${base}/api/castep/scan?root_path=${encodeURIComponent(rootPath)}&limit=120&_t=${Date.now()}`);
-    if (resp.ok) {
-      if (base) CASTEP_STUDIO_STATE.apiBase = base;
-      const data = await resp.json();
-      CASTEP_STUDIO_STATE.localBackendConnected = true;
-      CASTEP_STUDIO_STATE.localProcesses = data.processes || [];
-      if (Array.isArray(data.jobs)) {
-        // Merge by exact full OS path + seed so same-named folders from different directory trees stay open simultaneously!
-        const scanned = data.jobs.map(dj => enrichCastepJobSummary({
-          ...dj,
-          id: "local_" + Math.abs(hashStringSimple(`${normalizeCastepFolderKey(dj.folder)}::${(dj.seed || "").toLowerCase()}`))
-        }));
-        const merged = await mergeCastepJobsPreserveDistinct(scanned);
-        renderCastepJobsList();
-        updateCastepKpiBar();
-        if (merged.length > 0) {
-          await loadCastepJobIntoStudio(merged[0].id);
+  const bases = getCastepLocalBridgeCandidates();
+  for (const base of bases) {
+    try {
+      const resp = await fetch(`${base}/api/castep/scan?root_path=${encodeURIComponent(rootPath)}&limit=120&_t=${Date.now()}`);
+      if (resp.ok) {
+        if (base) CASTEP_STUDIO_STATE.apiBase = base;
+        const data = await resp.json();
+        CASTEP_STUDIO_STATE.localBackendConnected = true;
+        CASTEP_STUDIO_STATE.localProcesses = data.processes || [];
+        if (Array.isArray(data.jobs)) {
+          // Merge by exact full OS path + seed so same-named folders from different directory trees stay open simultaneously!
+          const scanned = data.jobs.map(dj => enrichCastepJobSummary({
+            ...dj,
+            id: "local_" + Math.abs(hashStringSimple(`${normalizeCastepFolderKey(dj.folder)}::${(dj.seed || "").toLowerCase()}`))
+          }));
+          const merged = await mergeCastepJobsPreserveDistinct(scanned);
+          renderCastepJobsList();
+          updateCastepKpiBar();
+          if (merged.length > 0) {
+            await loadCastepJobIntoStudio(merged[0].id);
+          }
+          updateCastepConnectionPill(true, `Local Server • ${CASTEP_STUDIO_STATE.jobs.length} Job(s) Loaded`);
+          if (typeof showToast === "function") {
+            showToast(
+              scanned.length > 0
+                ? `🔄 Loaded ${scanned.length} CASTEP calculation(s) (${CASTEP_STUDIO_STATE.jobs.length} total in workspace).`
+                : `No CASTEP calculation files found in "${rootPath || "default directories"}".`,
+              scanned.length > 0 ? "success" : "info"
+            );
+          }
+          return;
         }
-        updateCastepConnectionPill(true, `Local Server • ${CASTEP_STUDIO_STATE.jobs.length} Job(s) Loaded`);
-        if (typeof showToast === "function") {
-          showToast(
-            scanned.length > 0
-              ? `🔄 Loaded ${scanned.length} CASTEP calculation(s) (${CASTEP_STUDIO_STATE.jobs.length} total in workspace).`
-              : `No CASTEP calculation files found in "${rootPath || "default directories"}".`,
-            scanned.length > 0 ? "success" : "info"
-          );
-        }
+      } else {
+        let errMsg = `Scan failed (HTTP ${resp.status})`;
+        try { const err = await resp.json(); if (err?.detail) errMsg = err.detail; } catch (_) {}
+        if (typeof showToast === "function") showToast(errMsg, "warning");
         return;
       }
-    } else {
-      let errMsg = `Scan failed (HTTP ${resp.status})`;
-      try { const err = await resp.json(); if (err?.detail) errMsg = err.detail; } catch (_) {}
-      if (typeof showToast === "function") showToast(errMsg, "warning");
-      return;
+    } catch (e) {
+      // Try next local bridge port
     }
-  } catch (e) {
-    CASTEP_STUDIO_STATE.localBackendConnected = false;
   }
+  CASTEP_STUDIO_STATE.localBackendConnected = false;
 
   updateCastepConnectionPill(false, "Browser Mode • Local Python server not running on this PC");
   if (typeof showToast === "function") {

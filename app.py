@@ -3729,83 +3729,79 @@ def api_castep_scan(root_path: Optional[str] = None, limit: int = 120):
     }
 
 
-_CASTEP_DIR_INDEX_CACHE = {"ts": 0.0, "key": "", "by_name": {}, "all_dirs": []}
+_CASTEP_DIR_INDEX_CACHE = {}
 
 
-def _get_castep_dir_index(roots):
+def _scan_dir_index_fast(roots, max_depth=8):
     import time as _t
     now = _t.time()
-    key = "|".join(os.path.normcase(os.path.abspath(r)) for r in roots)
-    if _CASTEP_DIR_INDEX_CACHE["key"] == key and (now - _CASTEP_DIR_INDEX_CACHE["ts"]) < 60.0:
-        return _CASTEP_DIR_INDEX_CACHE
-    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "$recycle.bin", "system volume information", "windows"}
+    key = (tuple(os.path.normcase(os.path.abspath(r)) for r in roots), max_depth)
+    cached = _CASTEP_DIR_INDEX_CACHE.get(key)
+    if cached and (now - cached["ts"]) < 120.0:
+        return cached
+    skip = {
+        ".git", "node_modules", "__pycache__", ".venv", "venv", "$recycle.bin",
+        "system volume information", "windows", "program files", "program files (x86)",
+        "programdata", "appdata", "recovery", "perflogs", "msocache", "intel", "nvidia"
+    }
     by_name = {}
     all_dirs = []
     visited = set()
-    for root in roots:
-        root_depth = os.path.abspath(root).count(os.sep)
-        for cur_root, dirnames, filenames in os.walk(root):
-            depth = cur_root.count(os.sep) - root_depth
-            if depth > 8:
-                dirnames[:] = []
-                continue
-            dirnames[:] = [d for d in dirnames if d.lower() not in skip and not d.startswith(".")]
-            norm_cur = os.path.normcase(os.path.abspath(cur_root))
-            if norm_cur in visited:
-                continue
-            visited.add(norm_cur)
-            base_low = os.path.basename(cur_root).lower()
-            entry = (cur_root, {fn.lower(): fn for fn in filenames})
-            by_name.setdefault(base_low, []).append(entry)
-            if filenames:
-                all_dirs.append(entry)
-    _CASTEP_DIR_INDEX_CACHE.update({"ts": now, "key": key, "by_name": by_name, "all_dirs": all_dirs})
-    return _CASTEP_DIR_INDEX_CACHE
+
+    def _walk_scandir(path, depth):
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in visited:
+            return
+        visited.add(norm)
+        fmap = {}
+        subdirs = []
+        try:
+            with os.scandir(path) as it:
+                for entry in it:
+                    name = entry.name
+                    low = name.lower()
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if depth < max_depth and low not in skip and not name.startswith(".") and not name.startswith("$"):
+                                subdirs.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            fmap[low] = name
+                    except OSError:
+                        pass
+        except OSError:
+            return
+        base_low = os.path.basename(path).lower()
+        rec = (path, fmap)
+        by_name.setdefault(base_low, []).append(rec)
+        if fmap:
+            all_dirs.append(rec)
+        for sd in subdirs:
+            _walk_scandir(sd, depth + 1)
+
+    for r in roots:
+        if os.path.isdir(r):
+            _walk_scandir(r, 0)
+
+    res = {"ts": now, "by_name": by_name, "all_dirs": all_dirs}
+    _CASTEP_DIR_INDEX_CACHE[key] = res
+    return res
 
 
-@app.post("/api/castep/resolve-parent")
-async def api_castep_resolve_parent(request: Request):
-    """Resolve the real OS parent & grandparent folders for a browser-mounted leaf folder
-    or imported CASTEP files by matching folder name + sample file sizes/mtimes across local roots."""
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    folder_name = str(body.get("folder_name") or "").strip()
-    sample_files = body.get("sample_files") or []
-    root_hint = str(body.get("root_hint") or "").strip()
-    if not folder_name and not sample_files:
-        return {"ok": False}
-
-    raw_roots = []
-    if root_hint and os.path.isdir(root_hint):
-        raw_roots.append(root_hint)
-    raw_roots.extend(_discover_default_castep_roots())
-    for extra in (
-        r"D:\DATA LAM\DATA TINH TOAN",
-        r"D:\DATA LAM",
-        r"E:\SKKU",
-        os.path.expanduser(r"~\Desktop"),
-        os.path.expanduser(r"~\Downloads"),
-    ):
-        if os.path.isdir(extra):
-            raw_roots.append(extra)
-
-    # Deduplicate roots (avoid walking a child if its ancestor is already listed)
-    roots = []
-    for p in raw_roots:
+def _dedup_roots(raw_roots):
+    cleaned = [p for p in raw_roots if p and os.path.isdir(p)]
+    cleaned.sort(key=lambda x: len(os.path.abspath(x)))
+    out = []
+    for p in cleaned:
         ap = os.path.normcase(os.path.abspath(p))
-        if any(ap == x or ap.startswith(x + os.sep) for x in [os.path.normcase(os.path.abspath(r)) for r in roots]):
+        if any(ap == x or ap.startswith(x + os.sep) for x in [os.path.normcase(os.path.abspath(r)) for r in out]):
             continue
-        roots.append(p)
+        out.append(p)
+    return out
 
-    idx = _get_castep_dir_index(roots)
-    target_low = folder_name.lower()
-    candidates = idx["by_name"].get(target_low, []) if target_low else idx["all_dirs"]
 
+def _score_resolve_candidates(candidates, sample_files, target_low):
     best_path = None
     best_score = -1
-
     for cur_root, f_low_map in candidates:
         score = 0
         matched_files = 0
@@ -3832,6 +3828,57 @@ async def api_castep_resolve_parent(request: Request):
         elif best_path is None and target_low and not sample_files:
             best_path = cur_root
             best_score = 1
+    return best_path, best_score
+
+
+@app.get("/api/castep/ping")
+async def api_castep_ping():
+    return {"ok": True, "service": "matsci_castep_bridge"}
+
+
+@app.post("/api/castep/resolve-parent")
+async def api_castep_resolve_parent(request: Request):
+    """Resolve the real OS parent & grandparent folders for a browser-mounted leaf folder
+    or imported CASTEP files via fast 2-phase os.scandir matching across local roots and drives."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    folder_name = str(body.get("folder_name") or "").strip()
+    sample_files = body.get("sample_files") or []
+    root_hint = str(body.get("root_hint") or "").strip()
+    if not folder_name and not sample_files:
+        return {"ok": False}
+
+    target_low = folder_name.lower()
+
+    # Phase 1: Fast priority roots
+    phase1_raw = [root_hint] if root_hint else []
+    phase1_raw.extend(_discover_default_castep_roots())
+    phase1_raw.extend([
+        r"D:\DATA LAM\DATA TINH TOAN",
+        r"D:\Data_Server",
+        r"E:\SKKU",
+        os.path.expanduser(r"~\Documents"),
+        os.path.expanduser(r"~\Desktop"),
+        os.path.expanduser(r"~\Downloads"),
+    ])
+    phase1_roots = _dedup_roots(phase1_raw)
+    idx1 = _scan_dir_index_fast(phase1_roots, max_depth=8)
+    cands1 = idx1["by_name"].get(target_low, []) if target_low else idx1["all_dirs"]
+    best_path, best_score = _score_resolve_candidates(cands1, sample_files, target_low)
+
+    # Phase 2: Fallback across all fixed data drives (D:\, E:\, F:\, G:\, OneDrive) if not found in Phase 1
+    if not best_path:
+        phase2_raw = [os.path.expanduser(r"~\OneDrive")]
+        for drv in ("D:\\", "E:\\", "F:\\", "G:\\", "H:\\"):
+            if os.path.isdir(drv):
+                phase2_raw.append(drv)
+        phase2_roots = _dedup_roots(phase2_raw)
+        if phase2_roots:
+            idx2 = _scan_dir_index_fast(phase2_roots, max_depth=8)
+            cands2 = idx2["by_name"].get(target_low, []) if target_low else idx2["all_dirs"]
+            best_path, best_score = _score_resolve_candidates(cands2, sample_files, target_low)
 
     if not best_path:
         return {"ok": False}
