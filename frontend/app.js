@@ -38266,7 +38266,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
   if (window.__crInit) return;
   window.__crInit = true;
 
-  const LS_KEY = "cd_table_colw_v1";
+  const LS_KEY = "cd_table_colw_v2";
   const MIN_COL = 26;          // px minimum column width while dragging
   const FIT_MIN_COL = 34;      // px minimum column width for auto-fit fallback
   const FIT_MIN_VW = 900;      // auto-fit only on desktop-sized viewports
@@ -38417,6 +38417,13 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     }
   }
 
+  function canScrollTable(table) {
+    const p = table && table.parentElement;
+    if (!p) return false;
+    const ox = getComputedStyle(p).overflowX;
+    return ox === "auto" || ox === "scroll";
+  }
+
   function applyWidths(table, row, pcts, widthSpec, mode, opts = {}) {
     const n = row.cells.length;
     const cols = getCols(table, n);
@@ -38430,9 +38437,11 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
       table.classList.add("cr-fixed");
       table.classList.toggle("cr-wrap-th", !!opts.wrapTh);
       table.classList.toggle("cr-compact", !!opts.compact);
+      table.classList.toggle("cr-scrollable", !!opts.scrollable);
       table.__crSig = tableSignature(table, row);
       table.__crN = n;
       table.__crMode = mode;
+      table.__crScrollable = !!opts.scrollable;
       table.__crBodyKey = opts.bodyKey || null;
       addTruncationTitles(table, row);
     } finally {
@@ -38459,8 +38468,8 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
         if (table.dataset.crOrigStyle) table.setAttribute("style", table.dataset.crOrigStyle); else table.removeAttribute("style");
         delete table.dataset.crOrigStyle;
       }
-      table.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact");
-      table.__crSig = null; table.__crN = 0; table.__crMode = null; table.__crBodyKey = null;
+      table.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact", "cr-scrollable");
+      table.__crSig = null; table.__crN = 0; table.__crMode = null; table.__crScrollable = false; table.__crBodyKey = null;
     } finally {
       internalMut = false;
     }
@@ -38478,7 +38487,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     const realRows = getRealBodyRows(table, row, 50);
     internalMut = true;
     const clone = table.cloneNode(false);
-    clone.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact", "cr-ready");
+    clone.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact", "cr-scrollable", "cr-ready");
     clone.classList.add("cr-measure");
     if (compact) clone.classList.add("cr-compact");
     clone.setAttribute("data-no-colresize", "1");
@@ -38501,38 +38510,72 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     clone.querySelectorAll("input[name], select[name], textarea[name]").forEach(e => e.removeAttribute("name"));
 
     table.parentElement.insertBefore(clone, table.nextSibling);
-    const readRow = () => {
+    const readRow = (cushion = 2) => {
       const r = clone.tHead && clone.tHead.rows[0];
       if (!r || r.cells.length !== n) return null;
-      return Array.from(r.cells).map(c => Math.ceil(c.getBoundingClientRect().width) + 1);
+      return Array.from(r.cells).map(c => Math.ceil(c.getBoundingClientRect().width) + cushion);
     };
     let nat = null, min = null;
     try {
       clone.classList.add("cr-measure-nat");
       clone.style.width = "max-content";
-      nat = readRow();
+      nat = readRow(2);
       clone.classList.remove("cr-measure-nat");
       clone.classList.add("cr-measure-min");
+      // Keep short data values, numbers, badges, pills & controls strictly nowrap so they NEVER clip
+      if (clone.tBodies[0]) {
+        for (const br of clone.tBodies[0].rows) {
+          for (const bc of br.cells) {
+            if ((bc.colSpan || 1) > 1) continue;
+            const txt = (bc.textContent || "").replace(/\s+/g, " ").trim();
+            const hasCtrl = !!bc.querySelector('input, select, button, .badge, [class*="pill"], [class*="badge"], [class*="tag"]');
+            if (hasCtrl || txt.length <= 32 || !txt.includes(" ")) {
+              bc.style.whiteSpace = "nowrap";
+            }
+          }
+        }
+      }
       clone.style.width = "min-content";
-      min = readRow();
+      min = readRow(4);
+      // Ensure control/badge inner widths + cell padding are never underestimated
+      if (min && clone.tBodies[0]) {
+        for (const br of clone.tBodies[0].rows) {
+          let ci = 0;
+          for (const bc of br.cells) {
+            const span = bc.colSpan || 1;
+            if (span === 1 && ci < n) {
+              const cs = getComputedStyle(bc);
+              const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + 4;
+              const sw = Math.ceil(bc.scrollWidth) + 2;
+              if (sw > min[ci] && sw <= nat[ci] + 6) min[ci] = sw;
+              for (const ch of bc.children) {
+                const cw = Math.ceil(ch.getBoundingClientRect().width + pad);
+                if (cw > min[ci] && cw <= nat[ci] + 6) min[ci] = cw;
+              }
+            }
+            ci += span;
+          }
+        }
+      }
     } finally {
       clone.remove();
       internalMut = false;
     }
     if (!nat || !min) return null;
-    return { nat, min: min.map((m, i) => Math.min(m, nat[i])) };
+    return { nat, min: min.map((m, i) => Math.min(m, nat[i] + 4)) };
   }
 
   // Allocate widths from (nat, min) into available width:
   //   Tier 1 (sumNat <= avail): full single-line width + spare space
-  //   Tier 2 (sumMin <= avail): multi-word headers/text wrap cleanly at spaces; all numbers/short words stay intact
-  //   Tier 3 (sumMin > avail):  water-fill so short/numeric columns stay 100% intact and only widest prose columns clip
-  function allocateWidths(cells, nat, min, avail) {
+  //   Tier 2 (sumMin <= avail): multi-word headers/prose wrap cleanly; all numbers/badges/controls stay 100% intact
+  //   Tier 3 (sumMin > avail):  if scrollable wrapper exists, give EVERY column its full unclipped min width (0 clipping!)
+  //                             otherwise water-fill fallback so short/numeric columns stay intact
+  function allocateWidths(cells, nat, min, avail, allowScroll = false) {
     const n = cells.length;
     const fixed = cells.map((c, i) => !(c.textContent || "").trim() && nat[i] <= 220);
     let reserved = 0;
     fixed.forEach((f, i) => { if (f) reserved += nat[i]; });
-    if (reserved > avail * 0.45) { fixed.fill(false); reserved = 0; }
+    if (reserved > avail * 0.45 && !allowScroll) { fixed.fill(false); reserved = 0; }
 
     const out = new Array(n).fill(0);
     fixed.forEach((f, i) => { if (f) out[i] = nat[i]; });
@@ -38544,6 +38587,9 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
 
     let wrapTh = false;
     let clippedCount = 0;
+    let scrollable = false;
+    let widthSpec = "100%";
+
     if (sumNat <= A) {
       const extra = A - sumNat;
       F.forEach(i => { out[i] = nat[i] + (sumNat > 0 ? extra * nat[i] / sumNat : extra / Math.max(1, F.length)); });
@@ -38551,6 +38597,12 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
       wrapTh = true;
       const r = (A - sumMin) / Math.max(sumNat - sumMin, 1e-6);
       F.forEach(i => { out[i] = min[i] + (nat[i] - min[i]) * r; });
+    } else if (allowScroll) {
+      wrapTh = true;
+      scrollable = true;
+      F.forEach(i => { out[i] = min[i]; });
+      const totalPx = Math.ceil(out.reduce((a, b) => a + b, 0));
+      widthSpec = `${Math.max(totalPx, avail)}px`;
     } else {
       wrapTh = true;
       // Water-filling on min-content widths: short/numeric columns keep their full min[i], only widest shrink
@@ -38570,29 +38622,53 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
       });
     }
     const total = out.reduce((a, b) => a + b, 0) || 1;
-    return { pcts: out.map(w => (w / total) * 100), wrapTh, clippedCount };
+    return { pcts: out.map(w => (w / total) * 100), wrapTh, clippedCount, scrollable, widthSpec };
   }
 
   function computeBestFit(table, row, avail) {
     const cells = Array.from(row.cells);
+    const scrollableWrap = canScrollTable(table);
     const m1 = measureColumns(table, row, false);
     if (!m1) {
       const ws = cells.map(c => c.getBoundingClientRect().width);
       const sum = ws.reduce((a, b) => a + b, 0) || 1;
-      return { pcts: ws.map(w => (w / sum) * 100), wrapTh: false, compact: false };
+      return { pcts: ws.map(w => (w / sum) * 100), wrapTh: false, compact: false, scrollable: false, widthSpec: "100%" };
     }
-    const a1 = allocateWidths(cells, m1.nat, m1.min, avail);
-    if (a1.clippedCount === 0) return { pcts: a1.pcts, wrapTh: a1.wrapTh, compact: false };
+    const a1 = allocateWidths(cells, m1.nat, m1.min, avail, false);
+    if (a1.clippedCount === 0) {
+      return { pcts: a1.pcts, wrapTh: a1.wrapTh, compact: false, scrollable: false, widthSpec: "100%" };
+    }
 
-    // Only engage compact cell padding if it actually reduces or eliminates clipped columns
+    // Try gentle compact cell padding first to see if it fits with zero clipping & zero scroll
     const m2 = measureColumns(table, row, true);
     if (m2) {
-      const a2 = allocateWidths(cells, m2.nat, m2.min, avail);
-      if (a2.clippedCount < a1.clippedCount) {
-        return { pcts: a2.pcts, wrapTh: a2.wrapTh, compact: true };
+      const a2 = allocateWidths(cells, m2.nat, m2.min, avail, false);
+      if (a2.clippedCount === 0) {
+        return { pcts: a2.pcts, wrapTh: a2.wrapTh, compact: true, scrollable: false, widthSpec: "100%" };
       }
     }
-    return { pcts: a1.pcts, wrapTh: a1.wrapTh, compact: false };
+
+    // Never crush wide multi-column tables into "..." when a horizontal scroll wrapper is available!
+    if (scrollableWrap) {
+      const useCompact = !!m2;
+      const mUse = useCompact ? m2 : m1;
+      const aScroll = allocateWidths(cells, mUse.nat, mUse.min, avail, true);
+      return {
+        pcts: aScroll.pcts,
+        wrapTh: aScroll.wrapTh,
+        compact: useCompact,
+        scrollable: true,
+        widthSpec: aScroll.widthSpec
+      };
+    }
+
+    if (m2) {
+      const a2 = allocateWidths(cells, m2.nat, m2.min, avail, false);
+      if (a2.clippedCount < a1.clippedCount) {
+        return { pcts: a2.pcts, wrapTh: a2.wrapTh, compact: true, scrollable: false, widthSpec: "100%" };
+      }
+    }
+    return { pcts: a1.pcts, wrapTh: a1.wrapTh, compact: false, scrollable: false, widthSpec: "100%" };
   }
 
   function hasTruncation(table, row) {
@@ -38613,7 +38689,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
   }
 
   function clampToAvail(table) {
-    if (!table.classList.contains("cr-fixed")) return;
+    if (!table.classList.contains("cr-fixed") || table.__crScrollable) return;
     const avail = availableWidth(table);
     const w = table.getBoundingClientRect().width;
     internalMut = true;
@@ -38653,7 +38729,11 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     const saved = store[sig];
     if (saved && Array.isArray(saved.p) && saved.p.length === n) {
       if (table.__crMode !== "user" || table.__crSig !== sig) {
-        applyWidths(table, row, saved.p, saved.w || "100%", "user", { wrapTh: !!saved.wrapTh, compact: !!saved.compact });
+        applyWidths(table, row, saved.p, saved.w || "100%", "user", {
+          wrapTh: !!saved.wrapTh,
+          compact: !!saved.compact,
+          scrollable: !!saved.scrollable
+        });
       }
       clampToAvail(table);
       return;
@@ -38686,9 +38766,10 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
 
     if (overflows || clipped || (isNativeFixed && realRows.length > 0)) {
       const fit = computeBestFit(table, row, avail);
-      applyWidths(table, row, fit.pcts, "100%", "auto", {
+      applyWidths(table, row, fit.pcts, fit.widthSpec || "100%", "auto", {
         wrapTh: fit.wrapTh,
         compact: fit.compact,
+        scrollable: fit.scrollable,
         bodyKey
       });
       clampToAvail(table);
@@ -38786,13 +38867,14 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     const m = measurePcts(row);
     const avail = availableWidth(table);
     const tw = table.getBoundingClientRect().width;
-    const widthSpec = (avail > 0 && tw < avail - 2) ? `${((tw / avail) * 100).toFixed(3)}%` : "100%";
+    const scrollable = !!table.__crScrollable;
+    const widthSpec = scrollable ? `${Math.round(tw)}px` : ((avail > 0 && tw < avail - 2) ? `${((tw / avail) * 100).toFixed(3)}%` : "100%");
     const wrapTh = table.classList.contains("cr-wrap-th");
     const compact = table.classList.contains("cr-compact");
-    if (!applyWidths(table, row, m.pcts, widthSpec, "user", { wrapTh, compact })) return;
+    if (!applyWidths(table, row, m.pcts, widthSpec, "user", { wrapTh, compact, scrollable })) return;
     const cols = getCols(table, row.cells.length);
     drag = {
-      table, row, i, cols, widthSpec, wrapTh, compact,
+      table, row, i, cols, widthSpec, wrapTh, compact, scrollable,
       startX: e.clientX,
       wL: m.ws[i], wR: m.ws[i + 1], sum: m.sum,
       pcts: m.pcts.slice(), moved: false
@@ -38816,10 +38898,10 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
 
   function endDrag() {
     if (!drag) return;
-    const { table, row, pcts, widthSpec, wrapTh, compact } = drag;
+    const { table, row, pcts, widthSpec, wrapTh, compact, scrollable } = drag;
     const sig = tableSignature(table, row);
     delete store[sig];
-    store[sig] = { p: pcts.map(v => +v.toFixed(3)), w: widthSpec, wrapTh, compact };
+    store[sig] = { p: pcts.map(v => +v.toFixed(3)), w: widthSpec, wrapTh, compact, scrollable: !!scrollable };
     saveStore();
     table.__crSig = sig;
     addTruncationTitles(table, row);

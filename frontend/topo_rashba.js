@@ -4628,7 +4628,7 @@ function _trRenderCasesTable() {
           <input type="checkbox" ${ovChecked} onchange="toggleTopoRashbaOverlayCase(${i}, this.checked)"
             title="Include this case in the Multi-Case 1D Berry Overlay plot" style="cursor:pointer; accent-color:#0f766e;" />
         </td>
-        <td style="font-weight:700; white-space:nowrap; max-width:136px; overflow:hidden; text-overflow:ellipsis;" title="${_trEsc(lbl)}">${_trEsc(lbl)}</td>
+        <td style="font-weight:700; white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis;" title="${_trEsc(lbl)}">${_trEsc(lbl)}</td>
         <td>
           <input type="number" step="any" class="sv-inline-param" value="${b.paramVal}"
             onclick="event.stopPropagation()" onchange="updateTopoRashbaCaseParam(${i}, this.value)" />
