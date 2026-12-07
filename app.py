@@ -3729,75 +3729,120 @@ def api_castep_scan(root_path: Optional[str] = None, limit: int = 120):
     }
 
 
+_CASTEP_DIR_INDEX_CACHE = {"ts": 0.0, "key": "", "by_name": {}, "all_dirs": []}
+
+
+def _get_castep_dir_index(roots):
+    import time as _t
+    now = _t.time()
+    key = "|".join(os.path.normcase(os.path.abspath(r)) for r in roots)
+    if _CASTEP_DIR_INDEX_CACHE["key"] == key and (now - _CASTEP_DIR_INDEX_CACHE["ts"]) < 60.0:
+        return _CASTEP_DIR_INDEX_CACHE
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "$recycle.bin", "system volume information", "windows"}
+    by_name = {}
+    all_dirs = []
+    visited = set()
+    for root in roots:
+        root_depth = os.path.abspath(root).count(os.sep)
+        for cur_root, dirnames, filenames in os.walk(root):
+            depth = cur_root.count(os.sep) - root_depth
+            if depth > 8:
+                dirnames[:] = []
+                continue
+            dirnames[:] = [d for d in dirnames if d.lower() not in skip and not d.startswith(".")]
+            norm_cur = os.path.normcase(os.path.abspath(cur_root))
+            if norm_cur in visited:
+                continue
+            visited.add(norm_cur)
+            base_low = os.path.basename(cur_root).lower()
+            entry = (cur_root, {fn.lower(): fn for fn in filenames})
+            by_name.setdefault(base_low, []).append(entry)
+            if filenames:
+                all_dirs.append(entry)
+    _CASTEP_DIR_INDEX_CACHE.update({"ts": now, "key": key, "by_name": by_name, "all_dirs": all_dirs})
+    return _CASTEP_DIR_INDEX_CACHE
+
+
 @app.post("/api/castep/resolve-parent")
 async def api_castep_resolve_parent(request: Request):
-    """Resolve the real OS parent folder & full path for a browser-mounted leaf folder
-    by matching folder name + sample file sizes/mtimes across local CASTEP roots."""
+    """Resolve the real OS parent & grandparent folders for a browser-mounted leaf folder
+    or imported CASTEP files by matching folder name + sample file sizes/mtimes across local roots."""
     try:
         body = await request.json()
     except Exception:
         body = {}
     folder_name = str(body.get("folder_name") or "").strip()
     sample_files = body.get("sample_files") or []
-    if not folder_name:
+    root_hint = str(body.get("root_hint") or "").strip()
+    if not folder_name and not sample_files:
         return {"ok": False}
 
+    raw_roots = []
+    if root_hint and os.path.isdir(root_hint):
+        raw_roots.append(root_hint)
+    raw_roots.extend(_discover_default_castep_roots())
+    for extra in (
+        r"D:\DATA LAM\DATA TINH TOAN",
+        r"D:\DATA LAM",
+        r"E:\SKKU",
+        os.path.expanduser(r"~\Desktop"),
+        os.path.expanduser(r"~\Downloads"),
+    ):
+        if os.path.isdir(extra):
+            raw_roots.append(extra)
+
+    # Deduplicate roots (avoid walking a child if its ancestor is already listed)
+    roots = []
+    for p in raw_roots:
+        ap = os.path.normcase(os.path.abspath(p))
+        if any(ap == x or ap.startswith(x + os.sep) for x in [os.path.normcase(os.path.abspath(r)) for r in roots]):
+            continue
+        roots.append(p)
+
+    idx = _get_castep_dir_index(roots)
     target_low = folder_name.lower()
-    roots = list(_discover_default_castep_roots())
-    extra_parent = r"D:\DATA LAM\DATA TINH TOAN"
-    if os.path.isdir(extra_parent) and not any(os.path.normcase(os.path.abspath(r)) == os.path.normcase(os.path.abspath(extra_parent)) for r in roots):
-        roots.append(extra_parent)
-    skip = {".git", "node_modules", "__pycache__", "$recycle.bin", "system volume information"}
+    candidates = idx["by_name"].get(target_low, []) if target_low else idx["all_dirs"]
 
     best_path = None
     best_score = -1
-    visited_dirs = set()
 
-    for root in roots:
-        for cur_root, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d.lower() not in skip and not d.startswith(".")]
-            if os.path.basename(cur_root).lower() != target_low:
+    for cur_root, f_low_map in candidates:
+        score = 0
+        matched_files = 0
+        for sf in sample_files[:6]:
+            sname = str(sf.get("name") or "").lower()
+            if sname not in f_low_map:
                 continue
-            norm_cur = os.path.normcase(os.path.abspath(cur_root))
-            if norm_cur in visited_dirs:
-                continue
-            visited_dirs.add(norm_cur)
-
-            f_low_map = {fn.lower(): fn for fn in filenames}
-            score = 0
-            matched_files = 0
-            for sf in sample_files[:6]:
-                sname = str(sf.get("name") or "").lower()
-                if sname not in f_low_map:
-                    continue
-                matched_files += 1
-                score += 2
-                fp = os.path.join(cur_root, f_low_map[sname])
-                try:
-                    st = os.stat(fp)
-                    req_sz = sf.get("size")
-                    if req_sz is not None and int(req_sz) == int(st.st_size):
-                        score += 10
-                    req_mt = sf.get("mtime_ms")
-                    if req_mt is not None and abs(float(req_mt) - st.st_mtime * 1000.0) < 5000.0:
-                        score += 5
-                except Exception:
-                    pass
-            if matched_files > 0 and score > best_score:
-                best_score = score
-                best_path = cur_root
-            elif best_path is None and not sample_files:
-                best_path = cur_root
-                best_score = 1
+            matched_files += 1
+            score += 2
+            fp = os.path.join(cur_root, f_low_map[sname])
+            try:
+                st = os.stat(fp)
+                req_sz = sf.get("size")
+                if req_sz is not None and int(req_sz) == int(st.st_size):
+                    score += 10
+                req_mt = sf.get("mtime_ms")
+                if req_mt is not None and abs(float(req_mt) - st.st_mtime * 1000.0) < 5000.0:
+                    score += 5
+            except Exception:
+                pass
+        if matched_files > 0 and score > best_score:
+            best_score = score
+            best_path = cur_root
+        elif best_path is None and target_low and not sample_files:
+            best_path = cur_root
+            best_score = 1
 
     if not best_path:
         return {"ok": False}
     parent_dir = os.path.dirname(best_path)
+    gp_dir = os.path.dirname(parent_dir) if parent_dir else ""
     return {
         "ok": True,
         "full_path": best_path,
-        "parent_name": os.path.basename(parent_dir) if parent_dir else "",
         "leaf_name": os.path.basename(best_path),
+        "parent_name": os.path.basename(parent_dir) if parent_dir else "",
+        "grandparent_name": os.path.basename(gp_dir) if gp_dir else "",
     }
 
 

@@ -2004,7 +2004,7 @@ function getFilteredCastepJobs() {
     if (f === "optics" && !j.has_optics && !j.optical_tensor && !j.ome_bin_file && !j.optical_xcd && !(j.optical_xcds && j.optical_xcds.length)) return false;
     if (f === "chdiff" && !j.has_chdiff && !j.chdiff_data && !(j.charg_frm_files && j.charg_frm_files.length)) return false;
     if (q) {
-      const hay = `${j.title} ${j.material} ${j.project} ${j.folder} ${j.seed} ${(j.files_list || []).join(" ")}`.toLowerCase();
+      const hay = `${j.title} ${j.material} ${j.project} ${j.folder} ${j.customLocation || ""} ${j.parentFolder || ""} ${j.grandparentFolder || ""} ${j.seed} ${(j.files_list || []).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -2015,27 +2015,71 @@ function normalizeCastepFolderKey(rawPath) {
   return String(rawPath || "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
-function splitFolderParentAndLeaf(rawPath) {
+const CASTEP_LOC_CACHE_KEY = "cd_castep_folder_loc_v1";
+function _loadCastepLocCache() {
+  try { return JSON.parse(localStorage.getItem(CASTEP_LOC_CACHE_KEY) || "{}") || {}; } catch (_) { return {}; }
+}
+function _saveCastepLocCache(map) {
+  try {
+    const keys = Object.keys(map);
+    if (keys.length > 250) keys.slice(0, keys.length - 250).forEach(k => delete map[k]);
+    localStorage.setItem(CASTEP_LOC_CACHE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+function _castepJobLocCacheKey(job) {
+  if (!job) return "";
+  const leaf = String(job._dirHandle?.name || job.folder || "").split(/[\\/]+/).filter(Boolean).pop() || "";
+  const seed = String(job.seed || "").toLowerCase();
+  const sig = String(job._contentSig || (job.files_list || []).slice(0, 4).join(","));
+  return `${leaf.toLowerCase()}::${seed}::${hashStringSimple(sig)}`;
+}
+
+// Extracts direct parent folder (thư mục cha của tệp) and grandparent folder (thư mục ông của tệp)
+function splitFolderParentAndLeaf(rawPath, job = null) {
   const s = String(rawPath || "").trim();
-  if (!s) return { parent: "", leaf: "Local Folder" };
-  const parts = s.split(/[\\/]+/).filter(Boolean);
-  if (parts.length <= 1) return { parent: "", leaf: parts[0] || s };
-  const leaf = parts[parts.length - 1];
-  const parent = parts[parts.length - 2];
-  // Avoid showing just a bare drive letter like "D:" as parent if there's only 2 segments
-  if (/^[A-Za-z]:$/.test(parent)) return { parent: "", leaf: `${parent}\\${leaf}` };
-  return { parent, leaf };
+  if (!s) return { parent: "", leaf: "Local Folder", grandparent: "" };
+  let parts = s.split(/[\\/]+/).filter(Boolean);
+  // If user pasted/provided a full file path ending with a CASTEP/structure filename, strip the filename
+  if (parts.length >= 2 && /\.(cell|param|castep|geom|bands|xcd|xsd|cif|chdiff|charg_frm|den_fmt|pot_fmt|epot_fmt|cst_esp|cube|pdos_bin|ome_bin|cst_ome|xyz|csv|dat)$/i.test(parts[parts.length - 1])) {
+    parts = parts.slice(0, -1);
+  }
+  if (parts.length <= 1) {
+    const fallbackGp = (job && (job.parentFolder || job.grandparentFolder)) ? String(job.parentFolder || job.grandparentFolder).trim() : "";
+    return { parent: fallbackGp, grandparent: fallbackGp, leaf: parts[0] || s };
+  }
+  const leaf = parts[parts.length - 1];       // Direct parent folder of opened file (thư mục cha)
+  const parentRaw = parts[parts.length - 2];  // Grandparent folder of opened file (thư mục ông)
+  const parent = /^[A-Za-z]:$/.test(parentRaw) ? parentRaw : parentRaw;
+  return { parent, grandparent: parent, leaf };
 }
 window.splitFolderParentAndLeaf = splitFolderParentAndLeaf;
+
+const CASTEP_YELLOW_FOLDER_SVG = `<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.2 5.2C2.2 4.1 3.1 3.2 4.2 3.2H7.6C8.2 3.2 8.7 3.5 9.1 4L10 5.2H15.8C16.9 5.2 17.8 6.1 17.8 7.2V14.8C17.8 15.9 16.9 16.8 15.8 16.8H4.2C3.1 16.8 2.2 15.9 2.2 14.8V5.2Z" fill="#F59E0B"/><path d="M2.2 7.4C2.2 6.5 2.9 5.8 3.8 5.8H16.2C17.1 5.8 17.8 6.5 17.8 7.4V14.8C17.8 15.9 16.9 16.8 15.8 16.8H4.2C3.1 16.8 2.2 15.9 2.2 14.8V7.4Z" fill="#FBBF24" stroke="#D97706" stroke-width="0.9"/><path d="M3.2 7.2H16.8" stroke="#FDE68A" stroke-width="0.9" stroke-linecap="round"/></svg>`;
+const CASTEP_PENCIL_SVG = `<svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11.7 2.3a1.4 1.4 0 0 1 2 2L5.5 12.5 2.5 13.5l1-3 8.2-8.2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 async function resolveCastepJobParentPathAsync(job) {
   if (!job || job.customLocation) return;
   const parts = String(job.folder || "").split(/[\\/]+/).filter(Boolean);
-  if (parts.length >= 2) return; // Already has parent folder!
-  const leafName = parts[0] || job._dirHandle?.name || "";
-  if (!leafName) return;
+  const isGenericImport = /^(imported local files|uploaded_folder|local folder)$/i.test(String(job.folder || "").trim());
+  if (parts.length >= 2 && !isGenericImport) return; // Already has grandparent + parent folder!
 
-  // Gather up to 4 sample files (name + exact byte size + mtime) for 100% accurate OS path resolution
+  // 1) Instant restore from localStorage cache if previously resolved or labeled
+  const cacheKey = _castepJobLocCacheKey(job);
+  if (cacheKey) {
+    const cache = _loadCastepLocCache();
+    const hit = cache[cacheKey];
+    if (hit && hit.full_path) {
+      job.folder = hit.full_path;
+      if (hit.parent_name) job.parentFolder = hit.parent_name;
+      if (hit.grandparent_name) job.grandparentFolder = hit.grandparent_name;
+      renderCastepJobsList();
+      return;
+    }
+  }
+
+  const leafName = isGenericImport ? "" : (parts[0] || job._dirHandle?.name || "");
+
+  // Gather up to 6 sample files (name + exact byte size + mtime) for 100% accurate OS path resolution
   const sampleFiles = [];
   const entries = Object.entries(job._fileMap || {}).slice(0, 6);
   for (const [fname, h] of entries) {
@@ -2046,14 +2090,17 @@ async function resolveCastepJobParentPathAsync(job) {
       }
     } catch (_) {}
   }
+  if (!leafName && sampleFiles.length === 0) return;
+
+  const rootHint = (document.getElementById("castep-root-path-input")?.value || "").trim();
   const base = getCastepApiBase() || (["localhost", "127.0.0.1", "::1"].includes(window.location.hostname) ? "" : "http://127.0.0.1:8877");
   try {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 1800) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
     const resp = await fetch(`${base}/api/castep/resolve-parent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder_name: leafName, sample_files: sampleFiles }),
+      body: JSON.stringify({ folder_name: leafName, sample_files: sampleFiles, root_hint: rootHint }),
       signal: ctrl ? ctrl.signal : undefined
     });
     if (timer) clearTimeout(timer);
@@ -2062,6 +2109,16 @@ async function resolveCastepJobParentPathAsync(job) {
     if (data && data.ok && data.full_path) {
       job.folder = data.full_path;
       if (data.parent_name) job.parentFolder = data.parent_name;
+      if (data.grandparent_name) job.grandparentFolder = data.grandparent_name;
+      if (cacheKey) {
+        const cache = _loadCastepLocCache();
+        cache[cacheKey] = {
+          full_path: data.full_path,
+          parent_name: data.parent_name || "",
+          grandparent_name: data.grandparent_name || ""
+        };
+        _saveCastepLocCache(cache);
+      }
       renderCastepJobsList();
       if (CASTEP_STUDIO_STATE.activeJobId === job.id) {
         const folderInp = document.getElementById("castep-save-folder-input");
@@ -2093,9 +2150,16 @@ function editCastepJobLocationLabel(jobId, evt) {
   const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === jobId);
   if (!job) return;
   const cur = job.customLocation || job.folder || "";
-  const next = window.prompt("Set a short folder path / label to distinguish this calculation:", cur);
+  const next = window.prompt("Enter Grandparent / Parent folder path (e.g. J1+4 / Polarization CASTEP Energy):", cur);
   if (next === null) return;
   job.customLocation = next.trim();
+  const ck = _castepJobLocCacheKey(job);
+  if (ck && job.customLocation) {
+    const cache = _loadCastepLocCache();
+    const { parent: gp } = splitFolderParentAndLeaf(job.customLocation);
+    cache[ck] = { full_path: job.customLocation, parent_name: gp };
+    _saveCastepLocCache(cache);
+  }
   renderCastepJobsList();
 }
 window.editCastepJobLocationLabel = editCastepJobLocationLabel;
@@ -2194,10 +2258,10 @@ function renderCastepJobsList() {
       : "";
 
     const rawPath = j.customLocation || j.folder || "";
-    const { parent: pathParentRaw, leaf: pathLeaf } = splitFolderParentAndLeaf(rawPath);
-    const pathParent = pathParentRaw || j.parentFolder || "";
+    const { parent: pathGrandparentRaw, leaf: pathParent } = splitFolderParentAndLeaf(rawPath, j);
+    const pathGrandparent = pathGrandparentRaw || j.parentFolder || "";
     const compactPath = formatCompactFolderPath(rawPath, 2);
-    const dupKey = `${normalizeCastepFolderKey(pathParent ? `${pathParent}/${pathLeaf}` : compactPath)}::${(j.seed || "").toLowerCase()}`;
+    const dupKey = `${normalizeCastepFolderKey(pathGrandparent ? `${pathGrandparent}/${pathParent}` : compactPath)}::${(j.seed || "").toLowerCase()}`;
     displayPathSeen[dupKey] = (displayPathSeen[dupKey] || 0) + 1;
     const dupIdx = displayPathCounts[dupKey] > 1 ? displayPathSeen[dupKey] : 0;
     const dupBadge = dupIdx > 0
@@ -2207,6 +2271,9 @@ function renderCastepJobsList() {
     const shortTitle = j.seed || j.material || j.title || "CASTEP Job";
     const fullTitle = j.title || shortTitle;
     const shortTime = (j.updated_at || "").slice(0, 16);
+    const pathTooltip = pathGrandparent
+      ? `Grandparent: ${pathGrandparent}\nParent: ${pathParent}\nFull path: ${j.folder || rawPath}`
+      : `Parent: ${pathParent}\nFull path: ${j.folder || rawPath}`;
 
     return `
       <div class="castep-job-item ${isAct ? "active" : ""}" data-job-id="${j.id}" onclick="loadCastepJobIntoStudio('${j.id}')">
@@ -2225,14 +2292,14 @@ function renderCastepJobsList() {
           <span style="color:#1e40af; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(j.taskType || "CASTEP")}</span>
           <span style="color:#334155; font-weight:600; white-space:nowrap; flex-shrink:0;">${eText}${bgText}</span>
         </div>
-        <div class="castep-job-path-row" title="${escapeHtml(j.folder || rawPath)}">
-          <span class="castep-job-path-icon">📁</span>
+        <div class="castep-job-path-row" title="${escapeHtml(pathTooltip)}">
+          <span class="castep-job-path-icon">${CASTEP_YELLOW_FOLDER_SVG}</span>
           <div class="castep-job-path-stack">
-            ${pathParent ? `<span class="castep-job-path-parent">${escapeHtml(pathParent)} /</span>` : ""}
-            <span class="castep-job-path-leaf">${escapeHtml(pathLeaf)}</span>
+            ${pathGrandparent ? `<span class="castep-job-path-parent"><span class="castep-job-path-gp-txt">${escapeHtml(pathGrandparent)}</span><span class="castep-job-path-sep">›</span></span>` : ""}
+            <span class="castep-job-path-leaf">${escapeHtml(pathParent)}</span>
           </div>
           ${dupBadge}
-          <button type="button" class="castep-job-path-edit" onclick="editCastepJobLocationLabel('${j.id}', event)" title="Edit parent / folder path label">✎</button>
+          <button type="button" class="castep-job-path-edit" onclick="editCastepJobLocationLabel('${j.id}', event)" title="Edit grandparent / parent folder label">${CASTEP_PENCIL_SVG}</button>
         </div>
         <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; margin-top:4px;">
           <div style="display:flex; gap:3px; flex-wrap:wrap; flex:1; min-width:0;">
@@ -8544,6 +8611,7 @@ async function ingestUploadedCastepFileGroup(files, folderLabel) {
     const enriched = enrichCastepJobSummary(job);
     enriched._hydrated = true;
     CASTEP_STUDIO_STATE.jobs.unshift(enriched);
+    resolveCastepJobParentPathAsync(enriched);
     if (!firstJobId) firstJobId = enriched.id;
     importedCount++;
   }

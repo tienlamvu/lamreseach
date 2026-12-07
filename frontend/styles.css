@@ -10831,63 +10831,111 @@ sup {
   margin-top: 3px;
   font-size: 10.5px;
 }
+#castep-jobs-total-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .castep-job-path-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-top: 4px;
-  padding: 3px 6px;
-  border-radius: 5px;
-  background: rgba(248, 250, 252, 0.92);
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.castep-job-item.active .castep-job-path-row {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.castep-job-path-row:hover {
+  border-color: #cbd5e1;
+}
+.castep-job-item.active .castep-job-path-row:hover {
+  border-color: #f59e0b;
 }
 .castep-job-path-icon {
-  font-size: 13px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
   flex-shrink: 0;
-  filter: drop-shadow(0 0.5px 0 rgba(180, 83, 9, 0.18));
+}
+.castep-job-path-icon svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(180, 83, 9, 0.16));
 }
 .castep-job-path-stack {
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
-  gap: 1px;
+  gap: 1.5px;
 }
 .castep-job-path-parent {
-  font-size: 9.5px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.8px;
   color: #64748b;
-  font-weight: 500;
-  line-height: 1.2;
+  font-weight: 600;
+  line-height: 1.25;
+  min-width: 0;
+}
+.castep-job-item.active .castep-job-path-parent {
+  color: #92400e;
+}
+.castep-job-path-gp-txt {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+.castep-job-path-sep {
+  color: #94a3b8;
+  font-weight: 700;
+  flex-shrink: 0;
+  font-size: 10px;
+}
+.castep-job-item.active .castep-job-path-sep {
+  color: #d97706;
 }
 .castep-job-path-leaf {
-  font-size: 10.2px;
-  color: #1e293b;
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: 10.8px;
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.28;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .castep-job-path-edit {
-  border: none;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none !important;
+  background: transparent !important;
   color: #94a3b8;
   cursor: pointer;
-  padding: 0 2px;
-  font-size: 10px;
-  line-height: 1;
-  opacity: 0.65;
+  padding: 0;
+  border-radius: 4px;
+  opacity: 0.72;
   flex-shrink: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease;
 }
 .castep-job-path-row:hover .castep-job-path-edit {
   opacity: 1;
-  color: #2563eb;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12) !important;
 }
 .castep-file-chip {
   display: inline-block;
