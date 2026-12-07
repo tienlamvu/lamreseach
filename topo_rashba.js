@@ -92,6 +92,44 @@ function switchPostDataSubTab(subKey, opts = {}) {
 }
 window.switchPostDataSubTab = switchPostDataSubTab;
 
+async function _trCollectDroppedFiles(dataTransfer) {
+  const items = Array.from(dataTransfer?.items || []);
+  const entries = items
+    .map(it => (typeof it.webkitGetAsEntry === "function" ? it.webkitGetAsEntry() : null))
+    .filter(Boolean);
+  if (!entries.length) return Array.from(dataTransfer?.files || []);
+
+  const out = [];
+  const walkEntry = async (entry, prefix = "") => {
+    if (entry.isFile) {
+      await new Promise((resolve) => {
+        entry.file((file) => {
+          const relPath = prefix ? `${prefix}/${file.name}` : file.name;
+          try {
+            if (!file.webkitRelativePath) {
+              Object.defineProperty(file, "webkitRelativePath", { value: relPath, configurable: true });
+            }
+          } catch (e) {}
+          out.push(file);
+          resolve();
+        }, () => resolve());
+      });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const readAll = async () => {
+        const batch = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+        if (!batch || !batch.length) return;
+        for (const child of batch) await walkEntry(child, nextPrefix);
+        await readAll();
+      };
+      await readAll();
+    }
+  };
+  for (const ent of entries) await walkEntry(ent, "");
+  return out.length ? out : Array.from(dataTransfer?.files || []);
+}
+
 function initTopoRashbaTab() {
   if (!TOPO_RASHBA_STATE.dragBound) {
     const dz = document.getElementById("tr-dropzone");
@@ -102,8 +140,8 @@ function initTopoRashbaTab() {
       dz.addEventListener("drop", async (e) => {
         e.preventDefault();
         dz.classList.remove("drag-over");
-        const files = Array.from(e.dataTransfer?.files || []);
-        if (files.length) await loadTopoRashbaFileList(files);
+        const files = await _trCollectDroppedFiles(e.dataTransfer);
+        if (files.length) await loadTopoRashbaFileList(files, true, "auto", null);
       });
     }
   }
@@ -775,9 +813,10 @@ function _trExtractDirPath(fileObj) {
 
 function _trNormalizeMatchStem(seed, dirPath) {
   const cleanPart = (s) => String(s || "")
-    .replace(/_BandStr\.bands$/i, "")
-    .replace(/\.(bands|castep|param|cell)$/i, "")
-    .replace(/(?:^|[_\-\s])(non[_\-\s]?collinear|non[_\-\s]?col|nc[_\-]?soc|collinear|spin[_\-\s]?pol(?:arized|arised)?|soc|col|nc|sp)(?=$|[_\-\s])/gi, "")
+    .replace(/_(?:BandStr|Optics)\.bands$/i, "")
+    .replace(/_(?:tb|hr)\.dat$/i, "")
+    .replace(/\.(bands|castep|param|cell|ome_bin|cst_ome|win)$/i, "")
+    .replace(/(?:^|[_\-\s])(non[_\-\s]?col+inear|non[_\-\s]?col|nc[_\-]?soc|col+inear|spin[_\-\s]?pol(?:arized|arised)?|optics|bandstr|energy|wannier90|w90|castep|soc|col|nc|sp)(?=$|[_\-\s])/gi, "")
     .replace(/[_\-\s]+/g, "_")
     .replace(/^_|_$/g, "")
     .toLowerCase();
@@ -793,8 +832,8 @@ function _trClassifyCalcTrack(bands, meta, fileName, dirPath, forceTrack = "auto
   if (forceTrack === "col") return "col";
   if (forceTrack === "soc") return "soc";
   const pathStr = `${dirPath || ""}/${fileName || ""}`.toLowerCase();
-  const nameIsSoc = /(?:^|[\/_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[\/_\-\s.])/.test(pathStr);
-  const nameIsCol = /(?:^|[\/_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[\/_\-\s.])/.test(pathStr);
+  const nameIsSoc = /(?:^|[\/_\-\s])(non[_-]?col+inear|non[_-]?col|ncsoc|soc|nc)(?=$|[\/_\-\s.])/.test(pathStr);
+  const nameIsCol = /(?:^|[\/_\-\s])(col+inear|col|spin[_-]?pol|sp)(?=$|[\/_\-\s.])/.test(pathStr);
   // A ns=1 .bands file explicitly named SOC/non-col is ALWAYS SOC (even if a sibling *_Col.castep sits in the same folder!)
   if (bands && bands.ns === 1 && nameIsSoc && !nameIsCol) return "soc";
   if (meta?.isNonCollinearSoc) return "soc";
@@ -802,6 +841,34 @@ function _trClassifyCalcTrack(bands, meta, fileName, dirPath, forceTrack = "auto
   if (nameIsCol) return "col";
   if (nameIsSoc) return "soc";
   return "soc";
+}
+
+// Fast folder pre-filter: ONLY auto-extract Tier-1 (Exact Ab-Initio *.ome_bin / *_Optics.bands / Wannier90)
+// and Tier-2 (CASTEP *_BandStr.bands, *.castep, *.cell, *.param, spin/berry tables), skipping giant .check/.castep_bin/_DOS files!
+function _trIsRelevantUploadFile(file, forceTrack = "auto") {
+  const name = String(file?.name || "");
+  const low = name.toLowerCase();
+  if (!low || low.startsWith(".")) return false;
+  // Never read giant CASTEP checkpoints, trajectories, DOS-only files, charge densities, or non-relevant assets!
+  if (/\.(check|castep_bin|wvfn|orbitals|bib|xsd|msi|trj|geom|md|chdiff|charg_frm|den_fmt|pot_fmt|elf_fmt|pdos_bin|phonon|png|jpe?g|gif|webp|pdf|zip|rar|7z|log|err|out|txt)$/i.test(low)) {
+    return false;
+  }
+  if (/_dos\.(bands|castep|cell|param)$/i.test(low)) return false;
+
+  // Tier 1: Exact Ab-Initio CASTEP Optics Kubo (*.ome_bin, *.cst_ome, *_Optics.bands) & Wannier90 (*_tb.dat, *_hr.dat, *.win, *_centres.xyz, postw90)
+  if (/\.(ome_bin|cst_ome|win)$/i.test(low)) return forceTrack !== "col";
+  if (/_optics\.bands$/i.test(low)) return forceTrack !== "col";
+  if (/_(?:tb|hr)\.dat$/i.test(low) || /centres\.xyz$/i.test(low)) return forceTrack !== "col";
+  if (/(?:kpath[-_]curv|[-_]curv|ahc[-_]fermiscan|shc[-_]fermiscan)\.dat$/i.test(low)) return forceTrack !== "col";
+
+  // Tier 2: CASTEP BandStructure & SCF/Symmetry (*.bands, *.castep, *.cell, *.param)
+  if (/\.(bands|castep|cell|param)$/i.test(low)) return true;
+
+  // Optional direct Berry / Spin-Texture tables (skip large unrelated .dat/.csv files > 15 MB)
+  if (/\.(dat|tsv|csv)$/i.test(low) && (low.includes("berry") || low.includes("omega") || low.includes("curv") || low.includes("spin"))) {
+    return (file.size || 0) <= 15 * 1024 * 1024;
+  }
+  return false;
 }
 
 function _trBuildMergedMeta(socMeta, colMeta) {
@@ -839,8 +906,13 @@ function _trRefreshBundleDerived(b) {
     if (!b.bands && window.Wannier90BerryEngine) {
       b.bands = window.Wannier90BerryEngine.sampleWannierModelToBandsObject(b.wannierModel, 30);
     }
-    b.meta = b.meta || _trBuildMergedMeta(b.socMeta, b.colMeta);
-    if (!b.material && b.wannierModel.material) b.material = b.wannierModel.material;
+    if (b.socMeta || b.colMeta) {
+      b.meta = _trBuildMergedMeta(b.socMeta, b.colMeta);
+    } else {
+      b.meta = b.meta || _trBuildMergedMeta(null, null);
+    }
+    if (b.meta.formula) b.material = b.meta.formula;
+    else if (!b.material && b.wannierModel.material) b.material = b.wannierModel.material;
     b.filesLoaded = (b.fileEntries || []).map(x => x.name);
     return b;
   }
@@ -884,14 +956,26 @@ window.handleTopoRashbaFileUpload = handleTopoRashbaFileUpload;
 
 async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto", targetBundleId = null) {
   if (typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
+  const rawFiles = Array.from(files || []);
+  const relevantFiles = rawFiles.filter(f => _trIsRelevantUploadFile(f, forceTrack));
+  const skippedCount = rawFiles.length - relevantFiles.length;
+  if (!relevantFiles.length) {
+    if (typeof showToast === "function") {
+      showToast("No relevant CASTEP / Wannier90 files found in selection. Need Tier-1 (*.ome_bin + *_Optics.bands, *_tb.dat / *_hr.dat + *.win) or Tier-2 (*_BandStr.bands, *.castep, *.cell, *.param).", "warning");
+    }
+    return;
+  }
+
+  const effForceTrack = forceTrack === "abinitio" ? "auto" : forceTrack;
   const dirGroups = new Map();
-  for (const f of files) {
+  for (const f of relevantFiles) {
     const dir = _trExtractDirPath(f);
     if (!dirGroups.has(dir)) dirGroups.set(dir, []);
     dirGroups.get(dir).push(f);
   }
 
-  const parsedItems = []; // each item is { track: 'soc'|'col', seed, matchStem, caseLabel, paramVal, hasExplicitParam, dirPath, bands, meta, fileEntries, directSpin, directBerry }
+  const parsedItems = []; // each item is { track: 'soc'|'col'|'w90', seed, matchStem, caseLabel, paramVal, hasExplicitParam, dirPath, bands, meta, isOpticsOnly, castepOmeData, wannierModel, w90Post, fileEntries, directSpin, directBerry }
+  const standaloneOmeQueue = []; // *.ome_bin uploaded without *_Optics.bands in the same dir -> match to active bundle or sibling bands!
   let bIdx = 0;
 
   for (const [dirPath, groupFiles] of dirGroups.entries()) {
@@ -902,7 +986,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       if (low.endsWith("_bandstr.bands")) {
         const stem = f.name.replace(/_BandStr\.bands$/i, "").toLowerCase();
         seenBandKeys.add(stem);
-        bandFiles.push({ file: f, stem, priority: 1 });
+        bandFiles.push({ file: f, stem, priority: 1, isOptics: false });
       }
     }
     for (const f of groupFiles) {
@@ -911,7 +995,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         const stem = f.name.replace(/\.bands$/i, "").toLowerCase();
         if (!seenBandKeys.has(stem)) {
           seenBandKeys.add(stem);
-          bandFiles.push({ file: f, stem, priority: 2 });
+          bandFiles.push({ file: f, stem, priority: 2, isOptics: false });
         }
       }
     }
@@ -1005,7 +1089,24 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       if (!bandFiles.length) continue;
     }
 
-    // Special case: user attached a standalone Collinear .castep (with Mulliken / Integrated Spin Density) without a .bands file!
+    // Special case: standalone *.ome_bin without *.bands in this directory -> queue for attaching to matching/active bands!
+    if (!bandFiles.length && omeBinFiles.length) {
+      const cellFile = groupFiles.find(f => f.name.toLowerCase().endsWith(".cell"));
+      const cellTxt = cellFile ? await cellFile.text() : "";
+      for (const ofile of omeBinFiles) {
+        standaloneOmeQueue.push({
+          file: ofile,
+          buf: await ofile.arrayBuffer(),
+          cellFile,
+          cellTxt,
+          dirPath,
+          seed: ofile.name.replace(/\.(ome_bin|cst_ome)$/i, ""),
+          matchStem: _trNormalizeMatchStem(ofile.name, dirPath)
+        });
+      }
+    }
+
+    // Special case: user attached a standalone .castep (with Mulliken / Integrated Spin Density) without a .bands file!
     if (!bandFiles.length) {
       const colCastep = groupFiles.find(f => f.name.toLowerCase().endsWith(".castep"));
       if (colCastep) {
@@ -1018,7 +1119,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         ]);
         const meta = _trParseCastepMeta(cTxt, pTxt, clTxt);
         const seed = colCastep.name.replace(/_BandStr\.castep$/i, "").replace(/\.castep$/i, "");
-        const track = _trClassifyCalcTrack(null, meta, colCastep.name, dirPath, forceTrack === "auto" ? "col" : forceTrack);
+        const track = _trClassifyCalcTrack(null, meta, colCastep.name, dirPath, effForceTrack === "auto" ? "col" : effForceTrack);
         const pInfo = _trExtractParamInfo(seed, dirPath, meta, (append ? TOPO_RASHBA_STATE.bundles.length : 0) + bIdx);
         const fileEntries = [
           { name: colCastep.name, role: "castep", track, relPath: colCastep.webkitRelativePath || colCastep.name },
@@ -1048,12 +1149,12 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       const useBands = bf.file;
       const stemLow = bf.stem;
       let castepFile = null, paramFile = null, cellFile = null, spinTexFile = null, berryFile = null, omeBinFile = null, optBandsFile = null;
-      const stemIsSoc = /(?:^|[_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s])/.test(stemLow);
-      const stemIsCol = /(?:^|[_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[_\-\s])/.test(stemLow);
+      const stemIsSoc = /(?:^|[_\-\s])(non[_-]?col+inear|non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s])/.test(stemLow);
+      const stemIsCol = /(?:^|[_\-\s])(col+inear|col|spin[_-]?pol|sp)(?=$|[_\-\s])/.test(stemLow);
       const pickBest = (cur, cand, preferStem) => {
         const cLow = cand.name.toLowerCase();
-        const cIsCol = /(?:^|[_\-\s])(collinear|col|spin[_-]?pol|sp)(?=$|[_\-\s.])/.test(cLow);
-        const cIsSoc = /(?:^|[_\-\s])(non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s.])/.test(cLow);
+        const cIsCol = /(?:^|[_\-\s])(col+inear|col|spin[_-]?pol|sp)(?=$|[_\-\s.])/.test(cLow);
+        const cIsSoc = /(?:^|[_\-\s])(non[_-]?col+inear|non[_-]?col|ncsoc|soc|nc)(?=$|[_\-\s.])/.test(cLow);
         // Never cross-assign an explicitly Collinear .castep/.param to an explicitly SOC .bands (or vice versa) in a flat folder!
         if (stemIsSoc && cIsCol && !cIsSoc) return cur;
         if (stemIsCol && cIsSoc && !cIsCol) return cur;
@@ -1082,7 +1183,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
           optBandsFile = pickBest(optBandsFile, f, stemLow);
         } else if ((low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv")) && (low.includes("berry") || low.includes("omega") || low.includes("curv"))) {
           berryFile = pickBest(berryFile, f, stemLow);
-        } else if (low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv") || low.includes("spin")) {
+        } else if ((low.endsWith(".dat") || low.endsWith(".tsv") || low.endsWith(".csv")) && low.includes("spin")) {
           spinTexFile = pickBest(spinTexFile, f, stemLow);
         }
       }
@@ -1108,9 +1209,9 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
           || _trInspectCastepOmeBin(omeBuf, bands, cellTxt, omeBinFile.name);
       }
       const meta = _trParseCastepMeta(castepTxt, paramTxt, cellTxt);
-      const track = _trClassifyCalcTrack(bands, meta, useBands.name, dirPath, forceTrack);
+      const track = _trClassifyCalcTrack(bands, meta, useBands.name, dirPath, effForceTrack);
       if (track === "col") { meta.isCollinear = true; meta.isNonCollinearSoc = false; }
-      else if (track === "soc" && bands.ns === 1) { meta.isNonCollinearSoc = meta.isNonCollinearSoc || (forceTrack === "soc"); }
+      else if (track === "soc" && bands.ns === 1) { meta.isNonCollinearSoc = meta.isNonCollinearSoc || (effForceTrack === "soc"); }
 
       const directSpin = spinTxt ? _trParseDirectSpinTable(spinTxt, spinTexFile.name) : null;
       let directBerry = berryTxt ? _trParseDirectBerryTable(berryTxt, berryFile.name) : null;
@@ -1123,7 +1224,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       const pInfo = _trExtractParamInfo(seed, dirPath, meta, fallbackIdx);
       const hasExplicitParam = pInfo.val !== fallbackIdx || /(?:^|[_\-\s])0(?:\.0+)?(?=$|[_\-\s])/.test(`${dirPath}/${seed}`);
       const fileEntries = [
-        { name: useBands.name, role: "bands", track, relPath: useBands.webkitRelativePath || useBands.name },
+        { name: useBands.name, role: bf.isOptics ? "optics_bands" : "bands", track, relPath: useBands.webkitRelativePath || useBands.name },
         castepFile ? { name: castepFile.name, role: "castep", track, relPath: castepFile.webkitRelativePath || castepFile.name } : null,
         paramFile ? { name: paramFile.name, role: "param", track, relPath: paramFile.webkitRelativePath || paramFile.name } : null,
         cellFile ? { name: cellFile.name, role: "cell", track, relPath: cellFile.webkitRelativePath || cellFile.name } : null,
@@ -1141,6 +1242,7 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         paramVal: pInfo.val,
         hasExplicitParam,
         dirPath: dirPath || "",
+        isOpticsOnly: Boolean(bf.isOptics),
         bands,
         meta,
         castepOmeData,
@@ -1152,24 +1254,117 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
     }
   }
 
-  if (!parsedItems.length) {
-    if (typeof showToast === "function") {
-      showToast("Please include CASTEP *_BandStr.bands (and/or *.castep) files from your Non-Collinear SOC and Collinear calculations.", "warning");
+  // Helper to deduplicate merged fileEntries
+  const mergeFileEntries = (baseArr, addArr) => {
+    const seen = new Set((baseArr || []).map(x => `${x.track}:${x.name}`));
+    const out = [...(baseArr || [])];
+    (addArr || []).forEach(fe => {
+      const k = `${fe.track}:${fe.name}`;
+      if (!seen.has(k)) { seen.add(k); out.push(fe); }
+    });
+    return out;
+  };
+
+  // Same-folder / sibling-subfolder smart consolidation BEFORE pairing into bundles!
+  // E.g. User picks parent SOC folder containing BandStr/ + Optics/ (*.ome_bin) + Wannier90/ (*_tb.dat),
+  // or Collinear parent folder containing Energy/ (*.castep) + BandStr/ (*_BandStr.bands)!
+  const parentDirOf = (p) => {
+    const s = String(p || "").replace(/\/+$/, "");
+    const idx = s.lastIndexOf("/");
+    return idx > 0 ? s.slice(0, idx).toLowerCase() : "";
+  };
+  const sameTree = (a, b) => {
+    const da = String(a || "").toLowerCase(), db = String(b || "").toLowerCase();
+    if (!da || !db) return false;
+    if (da === db) return true;
+    const pa = parentDirOf(da), pb = parentDirOf(db);
+    return (pa && pa === pb) || da.startsWith(db + "/") || db.startsWith(da + "/");
+  };
+
+  const consolidated = [];
+  const consumed = new Set();
+  for (let i = 0; i < parsedItems.length; i++) {
+    if (consumed.has(i)) continue;
+    const it = parsedItems[i];
+    // Consolidate Optics-only (.ome_bin) or Wannier90 (*_tb.dat) or standalone .castep onto a sibling BandStr item!
+    if ((it.isOpticsOnly && it.castepOmeData) || (it.track === "w90" && it.wannierModel) || !it.bands) {
+      let hostIdx = -1;
+      for (let j = 0; j < parsedItems.length; j++) {
+        if (j === i || consumed.has(j)) continue;
+        const h = parsedItems[j];
+        if (!h.bands || h.isOpticsOnly || h.track === "w90") continue;
+        if (!it.bands && h.track !== it.track) continue; // standalone .castep merges onto same-track .bands
+        if ((it.matchStem && it.matchStem === h.matchStem) || sameTree(it.dirPath, h.dirPath)) {
+          hostIdx = j; break;
+        }
+      }
+      if (hostIdx >= 0) {
+        const host = parsedItems[hostIdx];
+        if (it.castepOmeData) host.castepOmeData = it.castepOmeData;
+        if (it.wannierModel) { host.wannierModel = it.wannierModel; host.w90Post = it.w90Post || host.w90Post; }
+        if (!it.bands && it.meta) {
+          host.meta = it.track === "col" ? _trBuildMergedMeta(host.meta, it.meta) : _trBuildMergedMeta(it.meta, host.meta);
+        }
+        host.fileEntries = mergeFileEntries(host.fileEntries, it.fileEntries);
+        consumed.add(i);
+        continue;
+      }
     }
-    return;
+    consolidated.push(it);
   }
 
   // Merge & Auto-Pair into existing bundles (or create new dual/single bundles)
   let nextBundles = append ? [...(TOPO_RASHBA_STATE.bundles || [])] : [];
   let pairedCount = 0;
+  let upgradedTier1Count = 0;
   let createdCount = 0;
   let lastTouchedId = null;
+
+  // Handle any standalone *.ome_bin files uploaded without *_Optics.bands in the same directory
+  for (const so of standaloneOmeQueue) {
+    const cand = nextBundles.find(b => b.matchStem === so.matchStem)
+      || nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId)
+      || nextBundles[nextBundles.length - 1];
+    if (cand && (cand.socBands || cand.bands)) {
+      const parsedOme = _trInspectCastepOmeBin(so.buf, cand.socBands || cand.bands, so.cellTxt, so.file.name);
+      if (parsedOme) {
+        cand.castepOmeData = parsedOme;
+        cand.fileEntries = mergeFileEntries(cand.fileEntries, [
+          { name: so.file.name, role: "ome_bin", track: "soc", relPath: so.file.webkitRelativePath || so.file.name },
+          so.cellFile ? { name: so.cellFile.name, role: "cell", track: "soc", relPath: so.cellFile.webkitRelativePath || so.cellFile.name } : null
+        ].filter(Boolean));
+        _trRefreshBundleDerived(cand);
+        upgradedTier1Count++;
+        lastTouchedId = cand.id;
+      } else if (typeof showToast === "function") {
+        showToast(`⚠️ ${so.file.name} k-point/band count does not match the loaded *_BandStr.bands — include the matching *_Optics.bands file together with *.ome_bin!`, "warning");
+      }
+    }
+  }
+
+  if (!consolidated.length && upgradedTier1Count === 0) {
+    if (typeof showToast === "function") {
+      showToast("Please include CASTEP *_BandStr.bands (and/or *.castep), Optics *.ome_bin + *_Optics.bands, or Wannier90 *_tb.dat / *_hr.dat files.", "warning");
+    }
+    return;
+  }
 
   const findPairCandidate = (item) => {
     if (targetBundleId) {
       const exact = nextBundles.find(b => b.id === targetBundleId);
       if (exact) return exact;
     }
+    // Tier-1 Ab-Initio attachment (Wannier90 *_tb.dat or Optics-only *.ome_bin): upgrade matching/active existing case cleanly!
+    if ((item.isOpticsOnly && item.castepOmeData) || (item.track === "w90" && item.wannierModel)) {
+      const byStem = nextBundles.find(b => b.matchStem && b.matchStem === item.matchStem);
+      if (byStem) return byStem;
+      if (consolidated.length === 1) {
+        const activeB = nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId) || (nextBundles.length === 1 ? nextBundles[0] : null);
+        if (activeB && (forceTrack === "abinitio" || forceTrack === "soc" || !activeB.castepOmeData)) return activeB;
+      }
+      return null;
+    }
+
     const needOppositeMissing = (b) => (item.track === "col" ? !b.colBands : !b.socBands);
     // 1) Match by normalized stem (e.g., E0.4_SOC <-> E0.4_Col) preferring opposite-missing track
     const byStemOpp = nextBundles.find(b => b.matchStem && b.matchStem === item.matchStem && needOppositeMissing(b));
@@ -1179,10 +1374,12 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       const byParamOpp = nextBundles.find(b => Number.isFinite(Number(b.paramVal)) && Math.abs(Number(b.paramVal) - item.paramVal) < 1e-3 && needOppositeMissing(b));
       if (byParamOpp) return byParamOpp;
     }
-    // 3) If uploading a single companion track (e.g., user clicked "+ Collinear (↑↓)" with 1 file while viewing an active SOC-only case!)
-    if (parsedItems.length === 1 && (forceTrack === "col" || forceTrack === "soc")) {
-      const activeB = nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId);
+    // 3) Single-case folder upload on explicit "+ SOC (Non-Col)" or "+ Collinear (↑↓)" button:
+    //    auto-pair into the active bundle (or upgrade active bundle's Collinear track if .castep was previously missing!)
+    if (consolidated.length === 1 && (effForceTrack === "col" || effForceTrack === "soc")) {
+      const activeB = nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId) || (nextBundles.length === 1 ? nextBundles[0] : null);
       if (activeB && needOppositeMissing(activeB)) return activeB;
+      if (activeB && effForceTrack === "col" && (!activeB.colMeta || !activeB.colMeta.hasCastepFile) && item.meta?.hasCastepFile) return activeB;
     }
     // 4) Replace exact same track + stem + dirPath on re-upload
     const sameTrack = nextBundles.find(b => b.matchStem === item.matchStem && (b.dirPath || "").toLowerCase() === (item.dirPath || "").toLowerCase());
@@ -1190,42 +1387,54 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
     return null;
   };
 
-  for (const item of parsedItems) {
+  for (const item of consolidated) {
+    const target = findPairCandidate(item);
     if (item.track === "w90" && item.wannierModel) {
-      const nb = {
-        id: `trb_w90_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${createdCount}`,
-        seed: item.seed,
-        matchStem: item.matchStem,
-        caseLabel: item.caseLabel,
-        paramVal: item.paramVal,
-        material: item.meta.formula || item.seed,
-        dirPath: item.dirPath,
-        sourceType: item.dirPath ? "folder" : "wannier90",
-        overlaySelected: true,
-        invertValley: "",
-        wannierModel: item.wannierModel,
-        w90Post: item.w90Post || null,
-        socBands: item.bands,
-        socMeta: item.meta,
-        colBands: null,
-        colMeta: null,
-        bands: item.bands,
-        meta: item.meta,
-        fileEntries: item.fileEntries,
-        filesLoaded: item.fileEntries.map(x => x.name),
-        directSpin: null,
-        directBerry: null
-      };
-      _trRefreshBundleDerived(nb);
-      nextBundles.push(nb);
-      createdCount++;
-      lastTouchedId = nb.id;
+      if (target) {
+        target.wannierModel = item.wannierModel;
+        if (item.w90Post) target.w90Post = item.w90Post;
+        target.fileEntries = mergeFileEntries(target.fileEntries, item.fileEntries);
+        _trRefreshBundleDerived(target);
+        upgradedTier1Count++;
+        lastTouchedId = target.id;
+      } else {
+        const nb = {
+          id: `trb_w90_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${createdCount}`,
+          seed: item.seed,
+          matchStem: item.matchStem,
+          caseLabel: item.caseLabel,
+          paramVal: item.paramVal,
+          material: item.meta.formula || item.seed,
+          dirPath: item.dirPath,
+          sourceType: item.dirPath ? "folder" : "wannier90",
+          overlaySelected: true,
+          invertValley: "",
+          wannierModel: item.wannierModel,
+          w90Post: item.w90Post || null,
+          socBands: item.bands,
+          socMeta: item.meta,
+          colBands: null,
+          colMeta: null,
+          bands: item.bands,
+          meta: item.meta,
+          fileEntries: item.fileEntries,
+          filesLoaded: item.fileEntries.map(x => x.name),
+          directSpin: null,
+          directBerry: null
+        };
+        _trRefreshBundleDerived(nb);
+        nextBundles.push(nb);
+        createdCount++;
+        lastTouchedId = nb.id;
+      }
       continue;
     }
-    const target = findPairCandidate(item);
     if (target) {
       const wasPaired = target.pairingStatus === "dual";
-      if (item.track === "col") {
+      if (item.isOpticsOnly && item.castepOmeData) {
+        target.castepOmeData = item.castepOmeData;
+        upgradedTier1Count++;
+      } else if (item.track === "col") {
         if (item.bands) target.colBands = item.bands;
         target.colMeta = item.meta;
       } else {
@@ -1235,14 +1444,8 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       if (item.directSpin) target.directSpin = item.directSpin;
       if (item.directBerry) target.directBerry = item.directBerry;
       if (item.castepOmeData) target.castepOmeData = item.castepOmeData;
-      // Merge unique file entries
-      const seenF = new Set((target.fileEntries || []).map(x => `${x.track}:${x.name}`));
-      const mergedF = [...(target.fileEntries || [])];
-      item.fileEntries.forEach(fe => {
-        const k = `${fe.track}:${fe.name}`;
-        if (!seenF.has(k)) { seenF.add(k); mergedF.push(fe); }
-      });
-      target.fileEntries = mergedF;
+      if (item.wannierModel) { target.wannierModel = item.wannierModel; if (item.w90Post) target.w90Post = item.w90Post; }
+      target.fileEntries = mergeFileEntries(target.fileEntries, item.fileEntries);
       _trRefreshBundleDerived(target);
       if (!wasPaired && target.pairingStatus === "dual") pairedCount++;
       lastTouchedId = target.id;
@@ -1265,6 +1468,8 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
         fileEntries: item.fileEntries,
         filesLoaded: item.fileEntries.map(x => x.name),
         castepOmeData: item.castepOmeData || null,
+        wannierModel: item.wannierModel || null,
+        w90Post: item.w90Post || null,
         directSpin: item.directSpin,
         directBerry: item.directBerry
       };
@@ -1273,10 +1478,11 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
       createdCount++;
       lastTouchedId = nb.id;
     } else if (nextBundles.length) {
-      // Standalone .castep without matching band -> attach to active bundle as colMeta
+      // Standalone .castep without matching band -> attach to active bundle as colMeta or socMeta
       const act = nextBundles.find(b => b.id === TOPO_RASHBA_STATE.activeBundleId) || nextBundles[nextBundles.length - 1];
-      act.colMeta = item.meta;
-      act.fileEntries = [...(act.fileEntries || []), ...item.fileEntries];
+      if (item.track === "soc") act.socMeta = item.meta;
+      else act.colMeta = item.meta;
+      act.fileEntries = mergeFileEntries(act.fileEntries, item.fileEntries);
       _trRefreshBundleDerived(act);
       pairedCount++;
       lastTouchedId = act.id;
@@ -1297,12 +1503,15 @@ async function loadTopoRashbaFileList(files, append = true, forceTrack = "auto",
   renderTopoRashbaAll({ skipRecomputeAll: true });
   if (typeof showToast === "function") {
     const dualTotal = TOPO_RASHBA_STATE.bundles.filter(b => b.pairingStatus === "dual").length;
-    if (pairedCount > 0) {
-      showToast(`✅ Auto-paired ${pairedCount} Dual (SOC + Collinear) case(s)! (${dualTotal}/${TOPO_RASHBA_STATE.bundles.length} verified for Spin-Resolved Berry Ω_z)`, "success");
+    const extInfo = skippedCount > 0 ? ` (auto-extracted ${relevantFiles.length} relevant file${relevantFiles.length === 1 ? "" : "s"}, skipped ${skippedCount} other)` : "";
+    if (upgradedTier1Count > 0) {
+      showToast(`🔬 Attached Tier-1 Exact Ab-Initio Berry data to ${upgradedTier1Count} case(s)!${extInfo}`, "success");
+    } else if (pairedCount > 0) {
+      showToast(`✅ Auto-paired ${pairedCount} Dual (SOC + Collinear) case(s)! (${dualTotal}/${TOPO_RASHBA_STATE.bundles.length} verified)${extInfo}`, "success");
     } else {
       const act = TOPO_RASHBA_STATE.dataset;
-      const hint = act?.pairingStatus === "soc_only" ? " — attach Collinear (↑↓) files to verify TRS & Berry Ω_z!" : (act?.pairingStatus === "col_only" ? " — attach SOC (Non-Col) files for valley Berry Ω_z!" : "");
-      showToast(`Added ${createdCount || parsedItems.length} case(s) (${TOPO_RASHBA_STATE.bundles.length} total)${hint}`, act?.pairingStatus === "dual" ? "success" : "info");
+      const hint = act?.pairingStatus === "soc_only" ? " — click '🧲 + Collinear (↑↓)' to add your Collinear folder!" : (act?.pairingStatus === "col_only" ? " — click '🌀 + SOC (Non-Col)' to add your SOC folder!" : "");
+      showToast(`Loaded ${createdCount || consolidated.length} case(s)${extInfo}${hint}`, (act?.pairingStatus === "dual" || act?.castepOmeData || act?.wannierModel) ? "success" : "info");
     }
   }
 }
@@ -1402,16 +1611,17 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
     </div>`;
   }).join("");
 
+  const omeTierBadge = ds.castepOmeData
+    ? `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #34d399; font-size:10.5px; color:#065f46; font-weight:700;">
+         🔬 Tier-1 CASTEP Kubo (${_trEsc(ds.castepOmeData.sourceFile)} · ${ds.castepOmeData.nk} k-pts · ${ds.castepOmeData.nb} bands)
+       </div>`
+    : "";
   const pairPromptHtml = pairSt === "wannier90"
     ? `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#f5f3ff; border:1px solid #c4b5fd; font-size:10.5px; color:#5b21b6; font-weight:700;">
-         ⚡ Exact Wannier90 postw90.x (${ds.wannierModel?.numWann || "?"} WFs · ${ds.wannierModel?.nR || "?"} R-pts${ds.wannierModel?.hasPositionOp ? " · r(R)" : ""})
+         ⚡ Tier-1 Wannier90 postw90.x (${ds.wannierModel?.numWann || "?"} WFs · ${ds.wannierModel?.nR || "?"} R-pts${ds.wannierModel?.hasPositionOp ? " · r(R)" : ""})
        </div>`
-    : (ds.castepOmeData
-      ? `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #34d399; font-size:10.5px; color:#065f46; font-weight:700;">
-           🔬 Exact CASTEP Kubo (${_trEsc(ds.castepOmeData.sourceFile)} · ${ds.castepOmeData.nk} k-pts · ${ds.castepOmeData.nb} bands)
-         </div>`
-      : (pairSt === "soc_only"
-      ? `<div style="margin-top:4px; padding:5px 7px; border-radius:6px; background:#fffbeb; border:1px solid #fcd34d; font-size:10.5px; color:#92400e; display:flex; align-items:center; justify-content:space-between; gap:4px;">
+    : (pairSt === "soc_only"
+      ? `${omeTierBadge}<div style="margin-top:4px; padding:5px 7px; border-radius:6px; background:#fffbeb; border:1px solid #fcd34d; font-size:10.5px; color:#92400e; display:flex; align-items:center; justify-content:space-between; gap:4px;">
            <span>⚠️ Missing Collinear (↑↓)</span>
            <button type="button" class="tr-pair-attach-btn" onclick="triggerTopoRashbaCompanionAttach('${_trEsc(ds.id)}', 'col')">+ Attach Col</button>
          </div>`
@@ -1420,9 +1630,11 @@ function _trRenderActiveWorkspaceSidebar(analysis) {
              <span>⚠️ Missing SOC (Non-Col)</span>
              <button type="button" class="tr-pair-attach-btn" onclick="triggerTopoRashbaCompanionAttach('${_trEsc(ds.id)}', 'soc')">+ Attach SOC</button>
            </div>`
-        : `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #6ee7b7; font-size:10.5px; color:#047857; font-weight:700;">
-             ✅ Paired Dual SOC + Collinear (${_trEsc(analysis.dualSpin?.magPhase || "Verified")})
-           </div>`)));
+        : (pairSt === "castep_ome"
+          ? omeTierBadge
+          : `<div style="margin-top:4px; padding:4px 7px; border-radius:6px; background:#ecfdf5; border:1px solid #6ee7b7; font-size:10.5px; color:#047857; font-weight:700;">
+               ✅ Paired Dual SOC + Collinear (${_trEsc(analysis.dualSpin?.magPhase || "Verified")})
+             </div>${omeTierBadge}`)));
 
   box.innerHTML = `
     <div class="pd-ws-head">

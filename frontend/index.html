@@ -5511,33 +5511,42 @@
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add Non-Collinear SOC CASTEP files (*_BandStr.bands, *.castep, *.param, *.cell, *.ome_bin, *_Optics.bands) or Wannier90 (*_tb.dat, *_hr.dat, *.win)">
+                    title="Select a Non-Collinear SOC folder (or parent folder) — auto-extracts *_BandStr.bands, *.castep, *.cell, *.param, plus Tier-1 *.ome_bin + *_Optics.bands or Wannier90 *_tb.dat / *_hr.dat + *.win">
                     🌀 + SOC (Non-Col)
-                    <input type="file" id="tr-files-input" accept=".bands,.castep,.param,.cell,.ome_bin,.cst_ome,.dat,.win,.xyz,.csv,.tsv" multiple
+                    <input type="file" id="tr-files-input" webkitdirectory directory multiple
                       style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'soc')" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
                     style="border-color:#2563eb; color:#1d4ed8; background:#eff6ff;"
-                    title="Add Collinear Spin-Polarized CASTEP files (ns=2 *_BandStr.bands &amp; *.castep with Mulliken spins / magnetic moment) — auto-pairs with matching SOC cases to verify TRS breaking &amp; K/K′ spin flip">
+                    title="Select a Collinear (↑↓) folder (or parent folder) — auto-extracts *.castep (converged M_z &amp; Mulliken), *_BandStr.bands, *.cell, *.param and auto-pairs with SOC">
                     🧲 + Collinear (↑↓)
-                    <input type="file" id="tr-col-files-input" accept=".bands,.castep,.param,.cell" multiple
+                    <input type="file" id="tr-col-files-input" webkitdirectory directory multiple
                       style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'col')" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Add a parent folder containing both CASTEP SOC and Collinear files/subfolders (auto-classifies, auto-pairs &amp; auto-Wannierizes every case)">
+                    style="border-color:#0f766e; color:#0f766e; background:#f0fdfa;"
+                    title="Upload individual Tier-1 ab-initio files (*.ome_bin + *_Optics.bands + *.cell, or Wannier90 *_tb.dat / *_hr.dat + *.win) or individual CASTEP *.bands / *.castep files">
+                    🔬 + .ome_bin / W90
+                    <input type="file" id="tr-abinitio-files-input" accept=".ome_bin,.cst_ome,.bands,.castep,.cell,.param,.dat,.win,.xyz,.csv,.tsv" multiple
+                      style="display:none;" onchange="handleTopoRashbaFileUpload(event, true, 'abinitio')" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Select one combined parent folder containing both SOC and Collinear (plus Optics / Wannier90) subfolders — auto-classifies &amp; auto-pairs every case">
                     📁 Folder (Auto-Pair)
                     <input type="file" id="tr-folder-input" webkitdirectory directory multiple style="display:none;"
                       onchange="handleTopoRashbaFileUpload(event, true, 'auto')" />
                   </label>
+                </div>
+                <div class="pd-side-btn-grid" style="margin-top:4px;">
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#0f766e; color:#0f766e;"
+                    onclick="importActiveCastepJobToTopoRashba()"
+                    title="Import the active CASTEP calculation (including *.ome_bin if present) from the Data Analysis tab">🔗 Import Job</button>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="loadTopoRashbaDemo('mosse')"
-                    title="Load 13-case Paired Dual CASTEP (SOC + Collinear) Monolayer Janus MoSSe Electric-Field Sweep (−1.2 to +1.2 V/Å) — auto-Wannierized via postw90.x">✨ MoSSe Demo</button>
+                    title="Load 13-case Paired Dual CASTEP (SOC + Collinear) Monolayer Janus MoSSe Electric-Field Sweep (−1.2 to +1.2 V/Å)">✨ MoSSe Demo</button>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
-                  style="width:100%; justify-content:center; border-color:#0f766e; color:#0f766e; font-size:11px !important; padding:4px 8px !important;"
-                  onclick="importActiveCastepJobToTopoRashba()"
-                  title="Append the currently open CASTEP job from the Data Analysis tab (auto-pairs if matching case exists)">🔗 Import Active Job from Data Analysis</button>
-                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell,.ome_bin,.cst_ome" multiple
+                <input type="file" id="tr-pair-attach-input" accept=".bands,.castep,.param,.cell,.ome_bin,.cst_ome,.dat,.win,.xyz" multiple
                   style="display:none;" onchange="handleTopoRashbaCompanionAttach(event)" />
                 <div id="tr-fmt-hints" class="pd-fmt-strip" style="margin-top:4px;">
                   <span class="pd-fmt-pill">SOC .bands</span>
@@ -10461,8 +10470,8 @@
     onerror="this.src='/static/post_data.js?v=217_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=238_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=238_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=239_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=239_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=216_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=216_v116_vesta_viewer'"></script>
   <script src="potential_polar.js?v=180_v116_vesta_viewer"
