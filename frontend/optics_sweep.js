@@ -1353,6 +1353,8 @@ function _optDrawMainCanvas() {
 
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
+  canvas._logicalW = width;
+  canvas._logicalH = height;
   if (zoom <= 1.001) {
     canvas.style.width = "100%";
     canvas.style.maxWidth = `${width}px`;
@@ -1877,13 +1879,179 @@ function _optDrawMainCanvas() {
     S.panelGeoms.push({ id: "OPT_PIEZO_BARS", ...gB });
   }
 
-  canvas._subPanelRects = [{
-    key: "opt_full",
-    label: "Optical & Dielectric Studio",
-    x: 0, y: 0, w: width, h: height,
-    pngName: `${activeCase.crys.formula}_Optics_${S.activeView}.png`,
-    buildExactTable: () => _optBuildSweepExportTable()
-  }];
+  // Build dedicated per-sub-plot exact TSV tables & bounding rects for EVERY view (Panel a/b/c/d separately!)
+  const fOpt = (v, d = 5) => Number.isFinite(v) ? Number(v.toFixed(d)) : "";
+  const xColHdr = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  const fTag = activeCase.crys.formula || "Material";
+  const subRects = [];
+
+  if (S.activeView === "spectra_overlay") {
+    const specCases = enabledSorted.filter(c => c.metrics.activeSpec);
+    const mAct = activeCase.metrics;
+    const arrPar = _optGetSpecSeries(mAct.dirPar, S.spectrumQty);
+    const arrPerp = _optGetSpecSeries(mAct.dirPerp, S.spectrumQty);
+    const uSfx = qMeta.unit ? ` (${qMeta.unit})` : "";
+    subRects.push(
+      {
+        key: "opt_spectra_overlay",
+        label: `(a) ${qMeta.label} Sweep Overlay`,
+        x: 0, y: 0, w: halfW, h: height,
+        pngName: `${fTag}_${S.spectrumQty}_Sweep_Overlay.png`,
+        buildExactTable: () => {
+          const allSeries = specCases.map(c => _optGetSpecSeries(c.metrics.activeSpec, S.spectrumQty));
+          return {
+            title: `${qMeta.label} Sweep Overlay`,
+            headers: ["Photon_Energy (eV)", ...specCases.map(c => `${c.name}${uSfx}`)],
+            rows: hwGrid.map((w, i) => [fOpt(w, 4), ...allSeries.map(arr => arr ? fOpt(arr[i], 5) : "")])
+          };
+        }
+      },
+      {
+        key: "opt_dir_aniso",
+        label: `(b) In-Plane (∥) vs Out-of-Plane (⊥) ${qMeta.label}`,
+        x: halfW, y: 0, w: width - halfW, h: height,
+        pngName: `${fTag}_${S.spectrumQty}_Anisotropy.png`,
+        buildExactTable: () => ({
+          title: `Directional ${qMeta.label} (${activeCase.name})`,
+          headers: ["Photon_Energy (eV)", `InPlane_par${uSfx}`, `OutOfPlane_perp${uSfx}`, `Diff_par_minus_perp${uSfx}`],
+          rows: hwGrid.map((w, i) => [
+            fOpt(w, 4),
+            arrPar ? fOpt(arrPar[i], 5) : "",
+            arrPerp ? fOpt(arrPerp[i], 5) : "",
+            (arrPar && arrPerp) ? fOpt(arrPar[i] - arrPerp[i], 5) : ""
+          ])
+        })
+      }
+    );
+  } else if (S.activeView === "dielectric_gap") {
+    const renTag = S.use2dRenorm ? "2D_Slab" : "Cell";
+    const hasStatic = enabledSorted.some(c => Number.isFinite(c.metrics.eps0ParActive));
+    const hasEg = enabledSorted.filter(c => Number.isFinite(c.metrics.egOptPar) && c.metrics.egOptPar > 0.05).length >= 2;
+    subRects.push(
+      {
+        key: "opt_eps_vs_x",
+        label: `(a) In-Plane ε_∥ & Out-of-Plane ε_⊥ vs ${S.paramName}`,
+        x: 0, y: 0, w: halfW, h: height,
+        pngName: `${fTag}_Dielectric_vs_X.png`,
+        buildExactTable: () => {
+          const headers = [xColHdr, `eps_par_inf_${renTag}`, `eps_perp_inf_${renTag}`];
+          if (hasStatic) headers.push(`eps_par_static0_${renTag}`);
+          return {
+            title: `Dielectric Constants (${renTag}) vs ${S.paramName}`,
+            headers,
+            rows: enabledSorted.map(c => {
+              const r = [fOpt(c.paramVal, 6), fOpt(c.metrics.epsParActive, 4), fOpt(c.metrics.epsPerpActive, 4)];
+              if (hasStatic) r.push(fOpt(c.metrics.eps0ParActive, 4));
+              return r;
+            })
+          };
+        }
+      },
+      {
+        key: "opt_aniso_eg_vs_x",
+        label: hasEg ? "(b) Dielectric Anisotropy Δε & Optical Gap E_g^opt" : "(b) Dielectric Anisotropy Δε(X)",
+        x: halfW, y: 0, w: width - halfW, h: height,
+        pngName: `${fTag}_Anisotropy_Gap_vs_X.png`,
+        buildExactTable: () => {
+          const headers = hasEg ? [xColHdr, "Delta_eps (par-perp)", "Optical_Gap_Eg_par (eV)"] : [xColHdr, "Delta_eps (par-perp)"];
+          return {
+            title: hasEg ? "Dielectric Anisotropy Δε & Optical Gap E_g^opt" : "Dielectric Anisotropy Δε(X)",
+            headers,
+            rows: enabledSorted.map(c => hasEg
+              ? [fOpt(c.paramVal, 6), fOpt(c.metrics.deltaEps, 4), fOpt(c.metrics.egOptPar, 4)]
+              : [fOpt(c.paramVal, 6), fOpt(c.metrics.deltaEps, 4)]
+            )
+          };
+        }
+      }
+    );
+  } else if (S.activeView === "active_suite") {
+    const mAct = activeCase.metrics;
+    const sPar = mAct.dirPar, sPerp = mAct.dirPerp;
+    const halfH = Math.floor(height * 0.5);
+    subRects.push(
+      {
+        key: "opt_suite_eps", label: "(a) Dielectric Function ε₁(ω), ε₂(ω)",
+        x: 0, y: 0, w: halfW, h: halfH, pngName: `${fTag}_Dielectric_eps1_eps2.png`,
+        buildExactTable: () => ({
+          title: `Dielectric Function ε1, ε2 (${activeCase.name})`,
+          headers: ["Photon_Energy (eV)", "eps1_par", "eps2_par", "eps1_perp", "eps2_perp"],
+          rows: hwGrid.map((w, i) => [fOpt(w, 4), fOpt(sPar?.eps1[i], 5), fOpt(sPar?.eps2[i], 5), fOpt(sPerp?.eps1[i], 5), fOpt(sPerp?.eps2[i], 5)])
+        })
+      },
+      {
+        key: "opt_suite_abs", label: "(b) Optical Absorption α(ω)",
+        x: halfW, y: 0, w: width - halfW, h: halfH, pngName: `${fTag}_Absorption_alpha.png`,
+        buildExactTable: () => ({
+          title: `Optical Absorption α(ω) (${activeCase.name})`,
+          headers: ["Photon_Energy (eV)", "alpha_par (1e4 cm^-1)", "alpha_perp (1e4 cm^-1)"],
+          rows: hwGrid.map((w, i) => [fOpt(w, 4), sPar ? fOpt(sPar.alphaCm[i] * 1e-4, 5) : "", sPerp ? fOpt(sPerp.alphaCm[i] * 1e-4, 5) : ""])
+        })
+      },
+      {
+        key: "opt_suite_nk", label: "(c) Refractive Index n(ω) & Extinction k(ω)",
+        x: 0, y: halfH, w: halfW, h: height - halfH, pngName: `${fTag}_Refractive_n_k.png`,
+        buildExactTable: () => ({
+          title: `Refractive Index n & Extinction k (${activeCase.name})`,
+          headers: ["Photon_Energy (eV)", "n_par", "k_par", "n_perp", "k_perp"],
+          rows: hwGrid.map((w, i) => [fOpt(w, 4), fOpt(sPar?.nArr[i], 5), fOpt(sPar?.kArr[i], 5), fOpt(sPerp?.nArr[i], 5), fOpt(sPerp?.kArr[i], 5)])
+        })
+      },
+      {
+        key: "opt_suite_rl", label: "(d) Reflectivity R(%) & Loss Function L(ω)",
+        x: halfW, y: halfH, w: width - halfW, h: height - halfH, pngName: `${fTag}_Reflectivity_Loss.png`,
+        buildExactTable: () => ({
+          title: `Reflectivity R(%) & Loss Function L (${activeCase.name})`,
+          headers: ["Photon_Energy (eV)", "R_par (%)", "R_perp (%)", "Loss_par_x100"],
+          rows: hwGrid.map((w, i) => [fOpt(w, 4), sPar ? fOpt(sPar.reflectivity[i] * 100, 4) : "", sPerp ? fOpt(sPerp.reflectivity[i] * 100, 4) : "", sPar ? fOpt(sPar.loss[i] * 100, 5) : ""])
+        })
+      }
+    );
+  } else {
+    // View: piezo_biref
+    const bCases = enabledSorted.filter(c => c.metrics.birefArr);
+    const mAct = activeCase.metrics;
+    const pz = mAct.piezoSummary;
+    subRects.push(
+      {
+        key: "opt_biref_overlay",
+        label: `(a) Optical Birefringence Δn(ω) Across ${S.paramName}`,
+        x: 0, y: 0, w: halfW, h: height,
+        pngName: `${fTag}_Birefringence_dn.png`,
+        buildExactTable: () => ({
+          title: `Optical Birefringence Δn(ω) Sweep`,
+          headers: ["Photon_Energy (eV)", ...bCases.map(c => `Delta_n_${c.name}`)],
+          rows: hwGrid.map((w, i) => [fOpt(w, 4), ...bCases.map(c => fOpt(c.metrics.birefArr[i], 5))])
+        })
+      },
+      {
+        key: "opt_piezo_bars",
+        label: pz ? "(b) Piezoelectric Tensor Moduli (e_ij^2D & d_ij)" : "(b) Dielectric Tensor Breakdown",
+        x: halfW, y: 0, w: width - halfW, h: height,
+        pngName: pz ? `${fTag}_Piezoelectric_Moduli.png` : `${fTag}_Dielectric_Tensor_Bars.png`,
+        buildExactTable: () => {
+          if (pz) {
+            const rows = [];
+            if (Number.isFinite(pz.e11_2d)) rows.push(["e_11^2D", fOpt(pz.e11_2d, 4), "10^-10 C/m"]);
+            if (Number.isFinite(pz.d11_pCN)) rows.push(["d_11", fOpt(pz.d11_pCN, 4), "pC/N (pm/V)"]);
+            if (Number.isFinite(pz.e31_2d)) rows.push(["e_31^2D", fOpt(pz.e31_2d, 4), "10^-10 C/m"]);
+            if (Number.isFinite(pz.d31_pCN)) rows.push(["d_31", fOpt(pz.d31_pCN, 4), "pC/N (pm/V)"]);
+            if (Number.isFinite(pz.d33_pCN)) rows.push(["d_33", fOpt(pz.d33_pCN, 4), "pC/N (pm/V)"]);
+            return { title: `Piezoelectric Tensor Moduli (${activeCase.name})`, headers: ["Modulus", "Value", "Units"], rows };
+          }
+          const rows = [
+            ["eps_par_inf", fOpt(mAct.epsParActive, 4), ""],
+            ["eps_perp_inf", fOpt(mAct.epsPerpActive, 4), ""]
+          ];
+          if (Number.isFinite(mAct.eps0ParActive)) rows.push(["eps_par_0", fOpt(mAct.eps0ParActive, 4), ""]);
+          if (Number.isFinite(mAct.eps0PerpActive)) rows.push(["eps_perp_0", fOpt(mAct.eps0PerpActive, 4), ""]);
+          if (Number.isFinite(mAct.deltaEps)) rows.push(["Delta_eps", fOpt(mAct.deltaEps, 4), ""]);
+          return { title: `Dielectric Tensor Breakdown (${activeCase.name})`, headers: ["Component", "Value", "Units"], rows };
+        }
+      }
+    );
+  }
+  canvas._subPanelRects = subRects;
   ctx.restore();
 }
 
@@ -1893,8 +2061,9 @@ function _optHandleCanvasHover(ev) {
   const canvas = document.getElementById("opt-main-canvas");
   if (!rd || !canvas || !S.panelGeoms.length) return;
   const br = canvas.getBoundingClientRect();
-  const mx = (ev.clientX - br.left) * (parseFloat(canvas.style.width) / Math.max(1, br.width));
-  const my = (ev.clientY - br.top) * (parseFloat(canvas.style.height) / Math.max(1, br.height));
+  const logSz = typeof getCanvasLogicalSize === "function" ? getCanvasLogicalSize(canvas) : { w: canvas._logicalW || br.width, h: canvas._logicalH || br.height };
+  const mx = (ev.clientX - br.left) * (logSz.w / Math.max(1, br.width));
+  const my = (ev.clientY - br.top) * (logSz.h / Math.max(1, br.height));
 
   for (const g of S.panelGeoms) {
     if (mx < g.px || mx > g.px + g.pw || my < g.py || my > g.py + g.ph) continue;

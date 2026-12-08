@@ -5079,6 +5079,8 @@ function _polDrawMainCanvas() {
 
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
+  canvas._logicalW = width;
+  canvas._logicalH = height;
   if (zoom <= 1.001) {
     canvas.style.width = "100%";
     canvas.style.maxWidth = `${width}px`;
@@ -5891,13 +5893,261 @@ function _polDrawMainCanvas() {
     S.panelGeoms.push({ id: "COMPARE_BARS", ...gB });
   }
 
-  subRects.push({
-    key: "pol_full",
-    label: "Polarization & Dipole Studio",
-    x: 0, y: 0, w: width, h: height,
-    pngName: `${activeCase.crys.formula}_Polarization_${S.activeView}.png`,
-    buildExactTable: () => _polBuildSweepExportTable()
+  // Build dedicated per-sub-plot exact TSV tables & bounding rects for EVERY view (Panel a & Panel b separately!)
+  const fNum = (v, d = 5) => Number.isFinite(v) ? Number(v.toFixed(d)) : "";
+  const buildBerryBarsTable = (cs) => {
+    const cart = cs.metrics.cart;
+    if (!cart) return { title: `Berry-Phase Breakdown (${cs.name})`, headers: ["Axis", "Total_Cm2"], rows: [] };
+    return {
+      title: `Cartesian Berry-Phase Breakdown (${cs.name})`,
+      headers: ["Axis", "Electronic_Cm2", "Ionic_Cm2", "Total_Cm2", "P2D_pCm", "Dipole_D"],
+      rows: ["x", "y", "z"].map((ax, i) => [
+        `P_${ax}`,
+        fNum(cart.elec[i], 6),
+        fNum(cart.ionic[i], 6),
+        fNum(cart.total[i], 6),
+        fNum(cart.total[i] * cs.crys.cLen * 100.0, 4),
+        fNum(cart.total[i] * cs.crys.vol * POL_CM2_TO_DEBYE_PER_A3, 5)
+      ])
+    };
+  };
+  const buildSlabAtomsTable = (cs) => ({
+    title: `Slab Atomic Charges & Positions (${cs.name})`,
+    headers: ["Atom", "z_A", "dz_rel_A", "Hirshfeld_q_e", "Mulliken_q_e", "Fz_eVA"],
+    rows: (cs.metrics.atomRows || []).map(a => [
+      a.label, fNum(a.zSlabA, 4), fNum(a.dzRelA, 4),
+      a.hirshfeldQ !== null ? fNum(a.hirshfeldQ, 4) : "",
+      a.mullikenQ !== null ? fNum(a.mullikenQ, 4) : "",
+      a.fz !== null ? fNum(a.fz, 5) : ""
+    ])
   });
+  const xColHdr = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  const fTag = activeCase.crys.formula || "Material";
+
+  if (S.activeView === "sweep_p") {
+    if (enabledSorted.length < 2 || sum.distinctX < 2) {
+      subRects.push(
+        {
+          key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
+          buildExactTable: () => buildBerryBarsTable(activeCase)
+        },
+        {
+          key: "pol_slab_profile", label: "(b) Slab Dipole, Charges & Bonds",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Slab_Charges.png`,
+          buildExactTable: () => buildSlabAtomsTable(activeCase)
+        }
+      );
+    } else {
+      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), enabledSorted[0]);
+      const eCases = enabledSorted.filter(c => c.metrics.eCorEv !== null);
+      const hasE = eCases.length >= 2 && sum.eRef !== null;
+      subRects.push(
+        {
+          key: "pol_sweep_primary", label: `(a) ${meta.short} vs ${S.paramName}`,
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_${meta.short}_vs_X.png`,
+          buildExactTable: () => {
+            const headers = [xColHdr, `${meta.short} (${meta.unit})`];
+            if (S.showDecomp) headers.push(`Delta_P_el (${meta.unit})`, `Delta_P_ion (${meta.unit})`);
+            if (sum.primaryFit && S.fitMode !== "none") headers.push(`Fit_${S.fitMode} (${meta.unit})`);
+            const rows = enabledSorted.map(c => {
+              const r = [fNum(c.paramVal, 6), fNum(c.metrics.primaryVal, 6)];
+              if (S.showDecomp) {
+                r.push(fNum(c.metrics.elVal - p0Case.metrics.elVal, 6), fNum(c.metrics.ionVal - p0Case.metrics.ionVal, 6));
+              }
+              if (sum.primaryFit && S.fitMode !== "none") r.push(fNum(sum.primaryFit.evalFn(c.paramVal), 6));
+              return r;
+            });
+            return { title: `${meta.short} vs ${S.paramName}`, headers, rows };
+          }
+        },
+        {
+          key: "pol_sweep_energy_phi", label: hasE ? "(b) Stark Energy ΔE_cor & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Stark_Helmholtz.png`,
+          buildExactTable: () => {
+            const headers = hasE ? [xColHdr, "Delta_E_cor (meV)", "Helmholtz_DeltaPhi (eV)"] : [xColHdr, "Helmholtz_DeltaPhi (eV)"];
+            const rows = enabledSorted.map(c => {
+              const phi = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
+              if (hasE) {
+                const dE = c.metrics.eCorEv !== null ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : NaN;
+                return [fNum(c.paramVal, 6), fNum(dE, 4), fNum(phi, 5)];
+              }
+              return [fNum(c.paramVal, 6), fNum(phi, 5)];
+            });
+            return { title: hasE ? "Stark Energy ΔE_cor & Helmholtz ΔΦ" : "Helmholtz Potential Step ΔΦ(X)", headers, rows };
+          }
+        }
+      );
+    }
+  } else if (S.activeView === "fe_switching") {
+    const fe = sum.feSwitching;
+    if (fe?.detected && fe.pathPoints?.length >= 3) {
+      subRects.push(
+        {
+          key: "pol_fe_doublewell", label: "(a) Ferroelectric Double-Well Potential & LGD Fit",
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_FE_DoubleWell_LGD.png`,
+          buildExactTable: () => {
+            const headers = [`${meta.short} (${meta.unit})`, "Delta_E (meV/f.u.)"];
+            if (fe.lgd) headers.push("LGD_Fit (meV/f.u.)");
+            headers.push(xColHdr, "Path_s (A)");
+            const rows = fe.pathPoints.map(pt => {
+              const r = [fNum(pt.pPrimary, 5), fNum(pt.relE_meV, 4)];
+              if (fe.lgd) r.push(fNum(fe.lgd.evalMev(pt.pPrimary), 4));
+              r.push(fNum(pt.x, 5), fNum(pt.sPathA, 4));
+              return r;
+            });
+            return { title: "Ferroelectric Double-Well Potential & LGD Fit", headers, rows };
+          }
+        },
+        {
+          key: "pol_fe_pathway_p", label: "(b) Switching Pathway P(λ) & Electronic/Ionic Share",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_FE_Switching_Pathway.png`,
+          buildExactTable: () => ({
+            title: "Switching Pathway P(λ) & Electronic/Ionic Share",
+            headers: [xColHdr, `Total_${meta.short} (${meta.unit})`, `Ionic_dP_ion (${meta.unit})`, `Electronic_dP_el (${meta.unit})`, "P_inplane (pC/m)", "P_outplane (pC/m)"],
+            rows: fe.pathPoints.map(pt => [
+              fNum(pt.x, 5), fNum(pt.pPrimary, 5), fNum(pt.dIonPrimary, 5), fNum(pt.dElPrimary, 5),
+              fNum(pt.caseObj.metrics.pInPlane2d, 4), fNum(pt.caseObj.metrics.pOutPlane2d, 4)
+            ])
+          })
+        }
+      );
+    } else {
+      const m = activeCase.metrics;
+      subRects.push(
+        {
+          key: "pol_fe_vec_bars", label: "(a) In-Plane P_∥ vs Out-of-Plane P_⊥ Decomposition",
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_InPlane_OutPlane_P.png`,
+          buildExactTable: () => ({
+            title: `In-Plane vs Out-of-Plane Spontaneous Polarization (${activeCase.name})`,
+            headers: ["Component", "P2D (pC/m)", "P3D (C/m^2)", "Peff (uC/cm^2)", "Dipole (D)"],
+            rows: [
+              ["In-Plane P_parallel", fNum(m.pInPlane2d, 4), fNum(m.pInPlane3d, 6), fNum(m.pInPlaneEff, 4), fNum(m.muInPlaneD, 5)],
+              ["Out-of-Plane P_perp", fNum(m.pOutPlane2d, 4), fNum(m.pOutPlane3d, 6), fNum(m.pOutPlaneEff, 4), fNum(m.muOutPlaneD, 5)],
+              ["Total |P_s|", fNum(m.pMag2d, 4), fNum(m.pMag3d, 6), fNum(m.pMagEff, 4), fNum(m.muMagD, 5)]
+            ]
+          })
+        },
+        {
+          key: "pol_berry_bars", label: "(b) Cartesian Berry-Phase Breakdown",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
+          buildExactTable: () => buildBerryBarsTable(activeCase)
+        }
+      );
+    }
+  } else if (S.activeView === "charges_forces") {
+    const atomLabels = activeCase.metrics.atomRows.map(a => a.label).slice(0, 8);
+    if (enabledSorted.length < 2 || sum.distinctX < 2) {
+      subRects.push(
+        {
+          key: "pol_slab_profile", label: "(a) Slab Dipole & Atomic Charges",
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Slab_Charges.png`,
+          buildExactTable: () => buildSlabAtomsTable(activeCase)
+        },
+        {
+          key: "pol_single_fz", label: "(b) Out-of-Plane Atomic Forces F_z",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Atomic_Forces_Fz.png`,
+          buildExactTable: () => ({
+            title: `Out-of-Plane Atomic Forces F_z (${activeCase.name})`,
+            headers: ["Atom", "z_A", "Fx (eV/A)", "Fy (eV/A)", "Fz (eV/A)"],
+            rows: activeCase.metrics.atomRows.map(a => [a.label, fNum(a.zSlabA, 4), a.fx !== null ? fNum(a.fx, 5) : "", a.fy !== null ? fNum(a.fy, 5) : "", a.fz !== null ? fNum(a.fz, 5) : ""])
+          })
+        }
+      );
+    } else {
+      const useHirsh = enabledSorted.some(c => c.metrics.atomRows.some(a => a.hirshfeldQ !== null));
+      const qKind = useHirsh ? "Hirshfeld" : "Mulliken";
+      subRects.push(
+        {
+          key: "pol_sweep_charges", label: `(a) Atomic ${qKind} Charge Redistribution q(X)`,
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_${qKind}_Charges_vs_X.png`,
+          buildExactTable: () => ({
+            title: `Atomic ${qKind} Charges q(X)`,
+            headers: [xColHdr, ...atomLabels.map(l => `${l}_${qKind}_q (e)`)],
+            rows: enabledSorted.map(c => [
+              fNum(c.paramVal, 6),
+              ...atomLabels.map(lbl => {
+                const at = c.metrics.atomRows.find(a => a.label === lbl);
+                const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
+                return q !== null ? fNum(q, 5) : "";
+              })
+            ])
+          })
+        },
+        {
+          key: "pol_sweep_forces", label: "(b) Atomic Forces F_z(X) & Dynamic Born Z*",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Forces_Fz_vs_X.png`,
+          buildExactTable: () => ({
+            title: "Out-of-Plane Forces F_z(X)",
+            headers: [xColHdr, ...atomLabels.map(l => `${l}_Fz (eV/A)`)],
+            rows: enabledSorted.map(c => [
+              fNum(c.paramVal, 6),
+              ...atomLabels.map(lbl => {
+                const at = c.metrics.atomRows.find(a => a.label === lbl);
+                return (at && at.fz !== null) ? fNum(at.fz, 6) : "";
+              })
+            ])
+          })
+        }
+      );
+    }
+  } else if (S.activeView === "active_case") {
+    subRects.push(
+      {
+        key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
+        x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
+        buildExactTable: () => buildBerryBarsTable(activeCase)
+      },
+      {
+        key: "pol_active_right", label: activeCase.pot ? "(b) Electrostatic Potential Profile V(z)" : "(b) Slab Dipole, Charges & Bonds",
+        x: halfW, y: 0, w: width - halfW, h: height, pngName: activeCase.pot ? `${fTag}_Potential_Vz.png` : `${fTag}_Slab_Charges.png`,
+        buildExactTable: () => {
+          if (activeCase.pot && Array.isArray(activeCase.pot.pts) && activeCase.pot.pts.length) {
+            return {
+              title: `Electrostatic Potential Profile V(z) (${activeCase.name})`,
+              headers: ["z (A)", "z_frac", "V_raw (eV)", "V_plot (eV)"],
+              rows: activeCase.pot.pts.map(pt => [fNum(pt.zA, 6), fNum(pt.u, 6), fNum(pt.vRaw, 6), fNum(pt.vPlot, 6)])
+            };
+          }
+          return buildSlabAtomsTable(activeCase);
+        }
+      }
+    );
+  } else {
+    // View: compare
+    const methods = [
+      { name: "Berry_Phase_D", get: c => c.metrics.muDZ },
+      { name: "Helmholtz_ESP_D", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
+      { name: "Hirshfeld_Ionic_D", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
+      { name: "Mulliken_Ionic_D", get: c => c.metrics.mullDip?.muDebye ?? NaN }
+    ];
+    const activeMethods = methods.filter(mt => enabledSorted.some(c => Number.isFinite(mt.get(c))));
+    const activeBars = methods.map(mt => ({ name: mt.name, val: mt.get(activeCase) })).filter(b => Number.isFinite(b.val));
+    subRects.push(
+      (enabledSorted.length >= 2 && sum.distinctX >= 2) ? {
+        key: "pol_compare_sweep", label: "(a) Cross-Method Dipole μ_z(X) Comparison",
+        x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_CrossMethod_Dipole_Sweep.png`,
+        buildExactTable: () => ({
+          title: "Cross-Method Dipole μ_z(X) Comparison",
+          headers: [xColHdr, ...activeMethods.map(m => m.name)],
+          rows: enabledSorted.map(c => [fNum(c.paramVal, 6), ...activeMethods.map(m => fNum(m.get(c), 5))])
+        })
+      } : {
+        key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
+        x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
+        buildExactTable: () => buildBerryBarsTable(activeCase)
+      },
+      {
+        key: "pol_compare_bars", label: "(b) Active Case Cross-Method Dipole Comparison",
+        x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_ActiveCase_Method_Bars.png`,
+        buildExactTable: () => ({
+          title: `Active Case Cross-Method Dipole (${activeCase.name})`,
+          headers: ["Method", "Dipole_mu_z (Debye)"],
+          rows: activeBars.map(b => [b.name, fNum(b.val, 5)])
+        })
+      }
+    );
+  }
   canvas._subPanelRects = subRects;
   ctx.restore();
 }
@@ -5908,8 +6158,9 @@ function _polHandleCanvasHover(ev) {
   const canvas = document.getElementById("pol-main-canvas");
   if (!rd || !canvas || !S.panelGeoms.length) return;
   const br = canvas.getBoundingClientRect();
-  const mx = (ev.clientX - br.left) * (parseFloat(canvas.style.width) / Math.max(1, br.width));
-  const my = (ev.clientY - br.top) * (parseFloat(canvas.style.height) / Math.max(1, br.height));
+  const logSz = typeof getCanvasLogicalSize === "function" ? getCanvasLogicalSize(canvas) : { w: canvas._logicalW || br.width, h: canvas._logicalH || br.height };
+  const mx = (ev.clientX - br.left) * (logSz.w / Math.max(1, br.width));
+  const my = (ev.clientY - br.top) * (logSz.h / Math.max(1, br.height));
 
   for (const g of S.panelGeoms) {
     if (mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph && Array.isArray(g.cases) && g.cases.length) {

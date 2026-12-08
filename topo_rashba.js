@@ -5924,6 +5924,8 @@ function _trDrawMainCanvas(canvas, an, scaleOverride = null, isAnimFrame = false
   }
   canvas.dataset.baseW = String(width);
   canvas.dataset.baseH = String(height);
+  canvas._logicalW = width;
+  canvas._logicalH = height;
 
   const ctx = canvas.getContext("2d");
   ctx.save();
@@ -7295,7 +7297,21 @@ function _trDrawBerryOverlayView(ctx, width, height, activeAn, st, canvas, isAni
     {
       key: "berry_overlay_peaks", label: "Multi-Case Valley Peaks & Chern C",
       x: leftW, y: 0, w: rightW, h: height, pngName: `${activeAn?.seed || "Sweep"}_Valley_Peaks_Chern.png`,
-      buildExactTable: () => _trBuildTableMultiCaseSweep()
+      buildExactTable: () => {
+        const xCol = TOPO_RASHBA_STATE.paramUnit ? `${TOPO_RASHBA_STATE.paramName} (${TOPO_RASHBA_STATE.paramUnit})` : TOPO_RASHBA_STATE.paramName;
+        return {
+          title: `Valley Peaks Ω_z(K / K') & Chern C [${bandTag}]`,
+          headers: [xCol, "Case", "Omega_z_K (A^2)", "Omega_z_Kp (A^2)", "Chern_C", "SameSign_Valleys"],
+          rows: barSeries.map(ss => [
+            Number((ss.an.paramVal ?? 0).toFixed(5)),
+            ss.label || ss.an.seed || "",
+            Number((ss.an.omegaPeakK ?? 0).toFixed(4)),
+            Number((ss.an.omegaPeakKp ?? 0).toFixed(4)),
+            Number((ss.an.berryEngine?.chernTot ?? 0).toFixed(4)),
+            ss.an.berryEngine?.isSameSignValleys ? "Yes" : "No"
+          ])
+        };
+      }
     }
   ];
 }
@@ -8087,10 +8103,18 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     ctx.restore();
 
     geoms.push({ id: pKey, x0, y0, w, h, xMin, xMax, yMin, yMax });
+    const cleanHdr = (str) => String(str || "").replace(/[_^]\{([^}]+)\}/g, "$1");
     subRects.push({
-      key: pKey, label: title.replace(/[_^]\{([^}]+)\}/g, "$1"), x: rx, y: ry, w: rw, h: rh,
+      key: pKey, label: cleanHdr(title), x: rx, y: ry, w: rw, h: rh,
       pngName: `TopoRashba_${pKey}.png`,
-      buildExactTable: () => _trBuildTableMultiCaseSweep()
+      buildExactTable: () => ({
+        title: cleanHdr(title),
+        headers: [xLabel, ...seriesDefs.map(sd => cleanHdr(sd.label))],
+        rows: list.map((a, idx) => [
+          Number((a.paramVal ?? 0).toFixed(5)),
+          ...seriesDefs.map(sd => Number.isFinite(sd.vals[idx]) ? Number(sd.vals[idx].toFixed(5)) : "")
+        ])
+      })
     });
   };
 

@@ -8817,9 +8817,39 @@ function getPlotRendererForCanvas(canvasId) {
     case "post-data-main-canvas": return typeof renderPostDataTab === "function" ? renderPostDataTab : null;
     case "tr-main-canvas": return typeof renderTopoRashbaAll === "function" ? renderTopoRashbaAll : null;
     case "sv-main-canvas": return typeof renderSpinValleyCanvas === "function" ? () => renderSpinValleyCanvas() : null;
+    case "pol-main-canvas": return typeof renderPolSweepAll === "function" ? renderPolSweepAll : null;
+    case "opt-main-canvas": return typeof renderOptSweepAll === "function" ? renderOptSweepAll : null;
     default: return null;
   }
 }
+
+function getCanvasLogicalSize(canvas) {
+  if (!canvas) return { w: 0, h: 0 };
+  if (Number.isFinite(canvas._logicalW) && canvas._logicalW > 10 && Number.isFinite(canvas._logicalH) && canvas._logicalH > 10) {
+    return { w: canvas._logicalW, h: canvas._logicalH };
+  }
+  const br = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { width: 0, height: 0 };
+  const sw = String(canvas.style?.width || "").trim();
+  const sh = String(canvas.style?.height || "").trim();
+  const smw = String(canvas.style?.maxWidth || "").trim();
+  let lw = (sw && !sw.endsWith("%")) ? parseFloat(sw) : NaN;
+  let lh = (sh && !sh.endsWith("%") && sh !== "auto") ? parseFloat(sh) : NaN;
+  if (!Number.isFinite(lw) || lw <= 10) {
+    if (smw && smw.endsWith("px")) lw = parseFloat(smw);
+    else if (Array.isArray(canvas._subPanelRects) && canvas._subPanelRects.length) {
+      lw = Math.max(...canvas._subPanelRects.map(r => (r.x || 0) + (r.w || 0)));
+    } else lw = br.width || canvas.clientWidth || canvas.width;
+  }
+  if (!Number.isFinite(lh) || lh <= 10) {
+    if (Array.isArray(canvas._subPanelRects) && canvas._subPanelRects.length) {
+      lh = Math.max(...canvas._subPanelRects.map(r => (r.y || 0) + (r.h || 0)));
+    } else if (canvas.width > 0 && canvas.height > 0 && lw > 0) {
+      lh = lw * (canvas.height / canvas.width);
+    } else lh = br.height || canvas.clientHeight || canvas.height;
+  }
+  return { w: Math.max(1, lw), h: Math.max(1, lh) };
+}
+window.getCanvasLogicalSize = getCanvasLogicalSize;
 
 async function renderCanvasToHighResPngBlob(canvasId, scaleOverride = null, subPanelKey = null) {
   const canvas = document.getElementById(canvasId);
@@ -8838,7 +8868,8 @@ async function renderCanvasToHighResPngBlob(canvasId, scaleOverride = null, subP
       window._castepRenderDprOverride = targetScale;
       rerender();
     }
-    const cssW = parseFloat(canvas.style.width) || canvas.clientWidth || (canvas.width / targetScale);
+    const logSz = getCanvasLogicalSize(canvas);
+    const cssW = logSz.w || canvas.clientWidth || (canvas.width / targetScale);
     const actualDpr = canvas.width / Math.max(1, cssW);
 
     let outCanvas = canvas;
@@ -9577,8 +9608,7 @@ function findHitSubPanelOnCanvas(canvas, clientX, clientY) {
   if (!canvas || !Array.isArray(canvas._subPanelRects) || !canvas._subPanelRects.length) return null;
   const br = canvas.getBoundingClientRect();
   if (!br.width || !br.height) return null;
-  const cssW = parseFloat(canvas.style.width) || br.width;
-  const cssH = parseFloat(canvas.style.height) || br.height;
+  const { w: cssW, h: cssH } = getCanvasLogicalSize(canvas);
   const lx = ((clientX - br.left) / br.width) * cssW;
   const ly = ((clientY - br.top) / br.height) * cssH;
   return canvas._subPanelRects.find(r => lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h) || null;

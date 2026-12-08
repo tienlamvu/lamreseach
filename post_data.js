@@ -1570,6 +1570,8 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
     canvas.style.height = "auto";
     canvas.dataset.baseW = String(width);
     canvas.dataset.baseH = String(height);
+    canvas._logicalW = width;
+    canvas._logicalH = height;
   }
   const frameState = _pdComputeAnimatedFrameState(res, floatFrameOverride);
   const ctx = canvas.getContext("2d");

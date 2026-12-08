@@ -3736,7 +3736,23 @@
           efLineY: hasEfInBox ? efPx : null,
           yRange: [iyMin, iyMax],
           pngName: `SpinValley_${key}_${c.paramVal}.png`,
-          buildExactTable: () => _buildExportRows()
+          buildExactTable: () => {
+            const bUpper = isColSpin ? (Number.isInteger(upCol) ? c.bandsUp[upCol] : null) : (Number.isInteger(hiSoc) ? c.bandsUp[hiSoc] : null);
+            const bLower = isColSpin ? (Number.isInteger(dnCol) ? c.bandsDn[dnCol] : null) : (Number.isInteger(loSoc) ? c.bandsUp[loSoc] : null);
+            const rows = [];
+            for (let i = 0; i < c.kNorm.length; i++) {
+              if (Math.abs(c.kNorm[i] - vPos) > dk * 1.25) continue;
+              const uV = bUpper && Number.isFinite(bUpper[i]) ? Number(bUpper[i].toFixed(6)) : "";
+              const lV = bLower && Number.isFinite(bLower[i]) ? Number(bLower[i].toFixed(6)) : "";
+              const dMeV = (uV !== "" && lV !== "") ? Number(((uV - lV) * 1000).toFixed(3)) : "";
+              rows.push([Number(c.kNorm[i].toFixed(6)), uV, lV, dMeV]);
+            }
+            return {
+              title: `${title} (${c.name})`,
+              headers: ["k_norm", `${isColSpin ? "SpinUp" : "Upper"}_${isCbm ? "CBM" : "VBM"} (eV)`, `${isColSpin ? "SpinDn" : "Lower"}_${isCbm ? "CBM" : "VBM"} (eV)`, "Splitting (meV)"],
+              rows
+            };
+          }
         });
       };
 
@@ -4334,7 +4350,14 @@
         w: pIdx === 0 ? (x0 + panelW + 12) : (W - (x0 - 44)),
         h: H,
         pngName: `SpinValley_Valley_${vLabel.replace(/[^a-zA-Z0-9_-]/g, "")}_Edges.png`,
-        buildExactTable: () => _buildExportRows()
+        buildExactTable: () => {
+          const fN = v => Number.isFinite(v) ? Number(v.toFixed(6)) : "";
+          return {
+            title: `Valley ${vLabel} Band Edges vs ${SV_STATE.paramName}`,
+            headers: [xTitle, `${vLabel}_C_upper (eV)`, `${vLabel}_C_lower (eV)`, `${vLabel}_V_upper (eV)`, `${vLabel}_V_lower (eV)`],
+            rows: res.map(r => [fN(r.paramVal), fN(r[keyCHi]), fN(r[keyCLo]), fN(r[keyVHi]), fN(r[keyVLo])])
+          };
+        }
       });
     };
 
@@ -4565,6 +4588,7 @@
       const xTitle = SV_STATE.paramUnit ? `${SV_STATE.paramName} (${SV_STATE.paramUnit})` : SV_STATE.paramName;
       ctx.fillText(xTitle, x0 + pw * 0.5, padT + ph + 28);
 
+      const serName = (s) => s.label || (Array.isArray(s.richLabel) ? s.richLabel.map(seg => seg.t).join("") : "Series");
       subRects.push({
         key,
         label: pIdx === 0 ? "Spin Splitting Magnitude |ΔE_spin|" : "Valley Splitting ΔE_v",
@@ -4573,7 +4597,14 @@
         w: pIdx === 0 ? (x0 + pw + 10) : (W - (x0 - 54)),
         h: H,
         pngName: `SpinValley_${key}.png`,
-        buildExactTable: () => _buildExportRows()
+        buildExactTable: () => ({
+          title: pIdx === 0 ? "Spin Splitting Magnitude |ΔE_spin| (meV)" : "Valley Splitting ΔE_v (meV)",
+          headers: [xTitle, ...seriesList.map(s => `${serName(s)} (meV)`)],
+          rows: res.map((r, ri) => [
+            Number.isFinite(r.paramVal) ? Number(r.paramVal.toFixed(6)) : "",
+            ...seriesList.map(s => Number.isFinite(s.vals[ri]) ? Number(s.vals[ri].toFixed(4)) : "")
+          ])
+        })
       });
     };
 
@@ -4741,7 +4772,16 @@
       label: "Valley & Spin Polarization (%)",
       x: 0, y: 0, w: padL + pw + 14, h: H,
       pngName: "SpinValley_Polarization.png",
-      buildExactTable: () => _buildExportRows()
+      buildExactTable: () => ({
+        title: `Valley & Spin Polarization (%) at T = ${SV_STATE.temperatureK} K`,
+        headers: [xTitle, "VBM_Valley_Pol_PvV (%)", "CBM_Valley_Pol_PvC (%)", "Net_Spin_Asym_Ps (%)"],
+        rows: res.map(r => [
+          Number.isFinite(r.paramVal) ? Number(r.paramVal.toFixed(6)) : "",
+          Number.isFinite(r.pValleyV) ? Number(r.pValleyV.toFixed(3)) : "",
+          Number.isFinite(r.pValleyC) ? Number(r.pValleyC.toFixed(3)) : "",
+          Number.isFinite(r.pSpinNetAsym) ? Number(r.pSpinNetAsym.toFixed(3)) : ""
+        ])
+      })
     });
 
     // Panel (b): 2D Brillouin Zone Valley Schematic
@@ -4847,7 +4887,22 @@
       label: `${preset.bzType.toUpperCase()} Brillouin Zone Map`,
       x: bx0 - 8, y: 0, w: W - (bx0 - 8), h: H,
       pngName: `SpinValley_BZ_${preset.bzType}.png`,
-      buildExactTable: () => _buildExportRows()
+      buildExactTable: () => {
+        if (!act) return { title: "Brillouin Zone Valley Summary", headers: ["Metric", "Value"], rows: [] };
+        return {
+          title: `${preset.bzType.toUpperCase()} BZ Valley Summary (${SV_STATE.paramName} = ${act.paramVal} ${SV_STATE.paramUnit})`,
+          headers: ["Metric", "Value", "Units"],
+          rows: [
+            ["Brillouin Zone", preset.bzType.toUpperCase(), ""],
+            ["Active Parameter", Number(act.paramVal.toFixed(5)), SV_STATE.paramUnit || ""],
+            [`Spin Splitting VBM @ ${SV_STATE.valley1Label}`, Number((act.absSpinVK || 0).toFixed(3)), "meV"],
+            [`Spin Splitting VBM @ ${SV_STATE.valley2Label}`, Number((act.absSpinVKp || 0).toFixed(3)), "meV"],
+            ["Valley Splitting VBM (ΔE_V)", Number((act.dValleyV || 0).toFixed(3)), "meV"],
+            ["Valley Splitting CBM (ΔE_C)", Number((act.dValleyC || 0).toFixed(3)), "meV"],
+            ["Electronic Regime", act.regime || "", ""]
+          ]
+        };
+      }
     });
   }
 
@@ -4902,6 +4957,8 @@
     }
     canvas.dataset.baseW = String(baseW);
     canvas.dataset.baseH = String(baseH);
+    canvas._logicalW = baseW;
+    canvas._logicalH = baseH;
     canvas.width = Math.round(baseW * dpr);
     canvas.height = Math.round(baseH * dpr);
 
