@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-08T06:07:18.526Z",
+  "exported_at": "2026-12-08T06:13:42.619Z",
   "profile": {
     "publications": [
       {
@@ -7578,6 +7578,112 @@
       "contributions_text": "",
       "show_corresponding": false,
       "content_html": "<p>Dasomi, the SKKU Social Responsibility Organization, founded in 1996, celebrated its 30th anniversary this year with a special event reflecting on three decades of service and bringing together generations of current and former members.</p><p>The Dasomi 30th Anniversary Ceremony was held at SKKU’s Natural Sciences Campus at 6 p.m. on Friday, November 27. Around 100 alumni and current members who have contributed to Dasomi’s history gathered to commemorate its 30-year journey.</p><p>▲ Congratulatory remarks by President Yoo Ji-Beom<br>The first part of the ceremony, held at the auditorium of Samsung Library, opened with welcoming and congratulatory remarks. President Yoo Ji-Beom said, “Research and education are not the only ways a university can contribute to society,” adding, “SKKU will continue to support students so that their social contribution activities can grow and continue.”</p><p>Jun-Sang Lee, Vice President of Student Affairs, also congratulated the organization, saying, “The initiatives that Dasomi has led with a strong sense of responsibility have helped make social contribution an important part of SKKU’s student culture.”</p><p>▲ Presentation on Dasomi’s 30-year history<br>A central part of the event looked back on Dasomi’s 30-year history while highlighting its activities today. During the 30th Anniversary History Report and 2026 Activity Report, Dasomi leader Dong-wan Yoo introduced major milestones since the organization’s founding in 1996 and shared the achievements of this year’s programs, including the SKKU Blood Donation Campaign and the Learn and Give Project.</p><p>A promotional video shown afterward captured Dasomi members taking part in various community service activities, highlighting the dedication behind their work.</p><p>▲ Presentation of plaques of appreciation<br>The ceremony also included the presentation of plaques of appreciation to those who contributed to Dasomi’s growth and the establishment of a culture of social responsibility at SKKU. Plaques were presented to Myung-jun Cho, a member of Dasomi’s first cohort and one of its founding members; Vice President of Student Affairs Jun-Sang Lee; and the Office of Student Affairs at SKKU.</p><p>The first part of the event concluded with a prize drawing and group photo.</p><p>▲ Part 2, “Dasomi 30th Anniversary Night”<br>The celebration continued with the second part, “Dasomi 30th Anniversary Night,” held at The S Lounge on the seventh floor of the CNS Center. From 7 to 8:30 p.m., alumni and current students gathered over dinner to share their experiences with Dasomi, talk about life after graduation, and connect across generations, strengthening their shared sense of community and belonging.</p><p>Reflecting on the event, Dong-wan Yoo said, “2026 has been an especially active year for Dasomi as we celebrate the 30th anniversary of its founding. Building on the 30 years of history that Dasomi has created, I hope the organization will continue to grow and develop over the next 30 years.”</p><p>For the past three decades, Dasomi has helped foster a culture of social responsibility at SKKU under the motto “Sharing Love with Those Around Us, and Wisdom with Society.” Building on the momentum of its 30th anniversary, the organization plans to continue creating sustainable social value through a wide range of community engagement and social contribution activities.</p>"
+    },
+    {
+      "id": "news_1796710421299",
+      "title": "Unraveling intermediate–active site interaction mechanisms for tuning CO2 reduction selectivity via ML-DFT",
+      "subtitle": "",
+      "category": "Research Highlight",
+      "story_format": "journal",
+      "status": "Published",
+      "is_featured": false,
+      "special_issue_id": "",
+      "regular_issue_id": "",
+      "source_name": "ELSP",
+      "source_url": "https://www.elspub.com/doi/10.55092/aimat20260015",
+      "manual_numbering": false,
+      "authors": "Tianxiang Li<sup>1</sup>, Yikai Yu<sup>1</sup>, Hao Ren<sup>1</sup>, Houyu Zhu<sup>1</sup>, Wen Zhao<sup>1</sup>, Yuhua Chi<sup>1</sup>, Yong Liu<sup>2</sup>*, Wenyue Guo<sup>1</sup>",
+      "corresponding_email": "chiyuhua@upc.edu.cn",
+      "affiliations": "1. School of Materials Science and Engineering, Shandong Key Laboratory of Intelligent Energy Materials, China University of Petroleum (East China), Qingdao, China\n2. Department of Chemistry, University of Colorado Denver, Denver, USA",
+      "authors_data": [
+        {
+          "name": "Tianxiang Li",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Yikai Yu",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Hao Ren",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Houyu Zhu",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Wen Zhao",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Yuhua Chi",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        },
+        {
+          "name": "Yong Liu",
+          "is_corresponding": true,
+          "email": "chiyuhua@upc.edu.cn",
+          "affiliations": [
+            2
+          ]
+        },
+        {
+          "name": "Wenyue Guo",
+          "is_corresponding": false,
+          "email": "",
+          "affiliations": [
+            1
+          ]
+        }
+      ],
+      "affiliations_data": [
+        {
+          "id": 1,
+          "text": "School of Materials Science and Engineering, Shandong Key Laboratory of Intelligent Energy Materials, China University of Petroleum (East China), Qingdao, China"
+        },
+        {
+          "id": 2,
+          "text": "Department of Chemistry, University of Colorado Denver, Denver, USA"
+        }
+      ],
+      "received_date": "",
+      "revised_date": "",
+      "published_date": "2026-12-08",
+      "doi": "",
+      "cover_image": "https://elsp-homepage.oss-cn-hongkong.aliyuncs.com/paper/journal/open/AIMAT/2026/2099402649885401088/GA.png",
+      "cover_caption": "",
+      "keywords": "single-atom catalysts; product selectivity; density functional theory; machine learning; ICOHP",
+      "abstract": "<strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">Researchers have combined density functional theory and machine learning to study photocatalytic CO</strong></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><sub style=\"box-sizing: border-box; font-size: 10.5px; line-height: 0; position: relative; vertical-align: baseline; bottom: -0.25em;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">2</strong></sub></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">&nbsp;reduction selectivity on nitrogen‑doped tungsten disulfide-supported single-atom catalysts. They find that the C–metal bond strength of the *CH</strong></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><sub style=\"box-sizing: border-box; font-size: 10.5px; line-height: 0; position: relative; vertical-align: baseline; bottom: -0.25em;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">2</strong></sub></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">OH intermediate controls the branching between methanol and methane, and build an interpretable SISSO descriptor with R</strong></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><sup style=\"box-sizing: border-box; font-size: 10.5px; line-height: 0; position: relative; vertical-align: baseline; top: -0.5em;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">2</strong></sup></strong><strong style=\"box-sizing: border-box; font-weight: 600; color: rgb(51, 51, 51); font-family: &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif; font-size: 14px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><strong style=\"box-sizing: border-box; font-weight: 600;\">&nbsp;&gt; 0.93 to predict product selectivity. Published in <em style=\"box-sizing: border-box;\">AI &amp; Materials</em>, this work reveals the atomic origin of selectivity and offers a descriptor-guided strategy for rational design and fast screening of 2D single-atom photocatalysts.</strong></strong>",
+      "show_affiliations": false,
+      "show_contributions": true,
+      "contributions_text": "",
+      "show_corresponding": true,
+      "content_html": "<p>Photocatalytic CO<sub>2</sub> reduction to high-value chemicals represents an important route for solar-to-chemical energy conversion. Nevertheless, the CO<sub>2</sub> reduction reaction involves multi-electron transfer and competing reaction pathways, making precise control over product selectivity challenging and hindering the rational design and rapid screening of target-oriented photocatalysts. Addressing this challenge, researchers from China University of Petroleum (East China), together with collaborators at the University of Colorado Denver, combined density functional theory calculations and machine learning to systematically explore the CO<sub>2</sub> reduction selectivity of four single-atom catalysts (Rh, Pd, Ir and Pt) anchored on nitrogen-doped tungsten disulfide.</p><p>The study identifies *CH<sub>2</sub>OH as the critical branching intermediate. Rh@N-WS<sub>2</sub> and Pd@N-WS<sub>2</sub> preferentially yield methanol, whereas Ir@N-WS<sub>2</sub> and Pt@N-WS<sub>2</sub> favour methane formation. Using integrated crystal orbital Hamilton population (ICOHP) analysis, the team quantitatively demonstrates that C–metal bonding strength dominates product preference. Weak C–metal binding facilitates hydrogen addition to the carbon site of *CH<sub>2</sub>OH to produce methanol, while strong binding stabilizes the intermediate on the surface and promotes the dehydration pathway toward methane. Kinetic energy barrier calculations validate this mechanistic trend.</p><p>Building on this mechanistic insight, the researchers constructed an interpretable descriptor model via the SISSO algorithm. The model only requires routinely available DFT-derived parameters, including work function, d-band centre, adsorption energy and ICOHP, to predict the free-energy change for the subsequent conversion of *CH<sub>2</sub>OH and determine the dominant C1 product. The model achieves an R<sup>2</sup> of 0.953 on the training set, and the leave-one-metal-out cross-validation yields test R<sup>2</sup> values ranging from 0.862 to 0.963. Feature ablation tests confirm that the ICOHP bonding term serves as the dominant descriptor component, ensuring physical interpretability rather than black-box prediction.</p><p>This work reveals the atomic-level mechanism governing selectivity regulation in WS<sub>2</sub>-based single-atom photocatalysts and establishes a descriptor-guided strategy for fast catalyst screening. It offers methodological guidance for the rational design of analogous two-dimensional single-atom catalytic systems.</p><p>This paper “Unraveling intermediate–active site interaction mechanisms for tuning CO<sub>2</sub> reduction selectivity via ML-DFT” was published in <em>AI &amp; Materials</em>.</p><p><strong><strong>Li T, Yu Y, Ren H, Zhu H, Zhao W, </strong></strong><strong><em><strong><em>et al.</em></strong></em></strong><strong><strong> Unraveling intermediate–active site interaction mechanisms for tuning CO2 reduction selectivity via ML-DFT. </strong></strong><strong><em><strong><em>AI Mater. </em></strong></em></strong><strong><strong>2026(4):0015, </strong></strong><a href=\"https://doi.org/10.55092/aimat20260015\" target=\"_blank\" rel=\"noopener noreferrer\"><strong><u><strong><u>https://doi.org/10.55092/aimat20260015.</u></strong></u></strong></a></p>"
     }
   ],
   "deleted_news_articles": [
