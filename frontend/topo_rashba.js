@@ -56,7 +56,7 @@ window.TOPO_RASHBA_STATE = {
 // ---------------- Sub-Tab Switcher inside Post-Data Processing ----------------
 
 function switchPostDataSubTab(subKey, opts = {}) {
-  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization") ? subKey : "distances";
+  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics") ? subKey : "distances";
   if (key !== "distances" && typeof stopPostDataPlayback === "function") stopPostDataPlayback();
   if (key !== "rashba" && typeof stopTopoRashbaPlayback === "function") stopTopoRashbaPlayback();
   if (key !== "valley" && typeof stopSpinValleyPlayback === "function") stopSpinValleyPlayback();
@@ -65,18 +65,22 @@ function switchPostDataSubTab(subKey, opts = {}) {
   const pRash = document.getElementById("pd-subpane-rashba");
   const pVal = document.getElementById("pd-subpane-valley");
   const pPol = document.getElementById("pd-subpane-polarization");
+  const pOpt = document.getElementById("pd-subpane-optics");
   const bDist = document.getElementById("pd-subtab-btn-distances");
   const bRash = document.getElementById("pd-subtab-btn-rashba");
   const bVal = document.getElementById("pd-subtab-btn-valley");
   const bPol = document.getElementById("pd-subtab-btn-polarization");
+  const bOpt = document.getElementById("pd-subtab-btn-optics");
   if (pDist) pDist.style.display = key === "distances" ? "block" : "none";
   if (pRash) pRash.style.display = key === "rashba" ? "block" : "none";
   if (pVal) pVal.style.display = key === "valley" ? "block" : "none";
   if (pPol) pPol.style.display = key === "polarization" ? "block" : "none";
+  if (pOpt) pOpt.style.display = key === "optics" ? "block" : "none";
   if (bDist) bDist.classList.toggle("active", key === "distances");
   if (bRash) bRash.classList.toggle("active", key === "rashba");
   if (bVal) bVal.classList.toggle("active", key === "valley");
   if (bPol) bPol.classList.toggle("active", key === "polarization");
+  if (bOpt) bOpt.classList.toggle("active", key === "optics");
   if (!opts.skipUrlSync && typeof syncUrlWithPostDataSubTab === "function") {
     syncUrlWithPostDataSubTab(key, { replace: Boolean(opts.replaceUrl) });
   }
@@ -89,6 +93,9 @@ function switchPostDataSubTab(subKey, opts = {}) {
   } else if (key === "polarization") {
     if (typeof initPolSweepTab === "function") initPolSweepTab();
     if (typeof renderPolSweepAll === "function") renderPolSweepAll();
+  } else if (key === "optics") {
+    if (typeof initOptSweepTab === "function") initOptSweepTab();
+    if (typeof renderOptSweepAll === "function") renderOptSweepAll();
   } else if (typeof renderPostDataTab === "function") {
     renderPostDataTab();
   }
@@ -2551,7 +2558,7 @@ function syncPostPlotFormatUI() {
     titleSize: 14, axisLabelSize: 13, tickSize: 11.5, legendSize: 11,
     borderWidth: 1.5, lineWidth: 2.0, tickDir: "in", gridMode: "subtle", inkColor: "#000000", boldAxes: true, exportScale: 4
   };
-  ["tr", "pd", "sv", "pol"].forEach(pfx => {
+  ["tr", "pd", "sv", "pol", "opt"].forEach(pfx => {
     const setV = (sfx, v) => {
       const el = document.getElementById(`${pfx}-fmt-${sfx}`);
       if (!el) return;
@@ -2583,6 +2590,7 @@ function applyPostPlotStylePreset(presetKey) {
   renderTopoRashbaAll();
   if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
   if (typeof renderPolSweepAll === "function") renderPolSweepAll();
+  if (typeof renderOptSweepAll === "function") renderOptSweepAll();
 }
 window.applyPostPlotStylePreset = applyPostPlotStylePreset;
 
@@ -2614,8 +2622,10 @@ function updatePostPlotFormatFromUI(prefix = "tr") {
     renderTopoRashbaAll();
     if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
     if (typeof renderPolSweepAll === "function") renderPolSweepAll();
+    if (typeof renderOptSweepAll === "function") renderOptSweepAll();
   }
   if (typeof renderPolSweepAll === "function" && TOPO_RASHBA_STATE.activeSubTab === "polarization") renderPolSweepAll();
+  if (typeof renderOptSweepAll === "function" && TOPO_RASHBA_STATE.activeSubTab === "optics") renderOptSweepAll();
 }
 window.updatePostPlotFormatFromUI = updatePostPlotFormatFromUI;
 
@@ -2623,7 +2633,8 @@ function focusPostPlotFormatCard(prefix = null) {
   const pfx = prefix || (
     TOPO_RASHBA_STATE.activeSubTab === "rashba" ? "tr"
       : (TOPO_RASHBA_STATE.activeSubTab === "valley" ? "sv"
-        : (TOPO_RASHBA_STATE.activeSubTab === "polarization" ? "pol" : "pd"))
+        : (TOPO_RASHBA_STATE.activeSubTab === "polarization" ? "pol"
+          : (TOPO_RASHBA_STATE.activeSubTab === "optics" ? "opt" : "pd")))
   );
   const det = document.getElementById(`${pfx}-format-details`);
   if (det) det.open = true;

@@ -121,11 +121,12 @@ sup { top: -0.42em; }
   margin-top: 2px;
 }
 
-/* Unified crisp border for all 4 Post-Data plot canvases */
+/* Unified crisp border for all 5 Post-Data plot canvases */
 #post-data-main-canvas,
 #tr-main-canvas,
 #sv-main-canvas,
-#pol-main-canvas {
+#pol-main-canvas,
+#opt-main-canvas {
   border: 1px solid var(--border-color, #e4d8c8) !important;
   border-radius: 10px !important;
   background: #ffffff !important;
@@ -15076,14 +15077,14 @@ textarea.dft-ed-code-surface::placeholder {
   background: transparent;
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 12px;
+  font-size: 11.7px;
   font-weight: 700;
-  padding: 6px 10px;
+  padding: 5.5px 8.5px;
   border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4.5px;
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.15s ease;

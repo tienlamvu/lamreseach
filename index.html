@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=244_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=244_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=245_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=245_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5004,23 +5004,28 @@
       <!-- TAB: POST-DATA PROCESSING (MULTI-STRUCTURE INTERLAYER & BONDS)   -->
       <!-- ================================================================ -->
       <section id="tab-post-data" class="tab-pane">
-        <!-- Post-Data Processing Sub-Tab Navigation Bar (4 Compact Single-Row Scientific Tools) -->
+        <!-- Post-Data Processing Sub-Tab Navigation Bar (5 Compact Single-Row Scientific Tools) -->
         <div class="pd-subtab-header-row">
           <div class="pd-subtab-bar">
             <button type="button" id="pd-subtab-btn-distances" class="pd-subtab-btn active"
               onclick="switchPostDataSubTab('distances')" title="Multi-Structure Interlayer &amp; Bond Distances">
-              📐 1. Distances &amp; Bonds <span class="pd-subtab-pill">CIF/CASTEP</span>
+              <span>📐 1. Distances</span> <span class="pd-subtab-pill">CIF/CASTEP</span>
             </button>
             <button type="button" id="pd-subtab-btn-rashba" class="pd-subtab-btn"
-              onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature"><span>🌀 2. Rashba &amp; Berry Ω<sub>z</sub></span> <span class="pd-subtab-pill">SOC/Col</span>
+              onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature">
+              <span>🌀 2. Rashba &amp; Ω<sub>z</sub></span> <span class="pd-subtab-pill">SOC/Col</span>
             </button>
             <button type="button" id="pd-subtab-btn-valley" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('valley')" title="Spin &amp; Valley Splitting Analysis (K / K')">
-              ⚡ 3. Spin &amp; Valley <span class="pd-subtab-pill">K/K′</span>
+              <span>⚡ 3. Spin &amp; Valley</span> <span class="pd-subtab-pill">K/K′</span>
             </button>
             <button type="button" id="pd-subtab-btn-polarization" class="pd-subtab-btn"
-              onclick="switchPostDataSubTab('polarization')" title="Multi-Field CASTEP Berry-Phase Polarization, Dipole, Hirshfeld/Mulliken &amp; Potential Sweep">
-              🧲 4. Polarization &amp; Dipole <span class="pd-subtab-pill">Berry/E-Field</span>
+              onclick="switchPostDataSubTab('polarization')" title="Ferroelectric Symmetry, Berry-Phase Polarization, Dipole &amp; Double-Well Switching Barrier Studio">
+              <span>🧲 4. Polar &amp; FE</span> <span class="pd-subtab-pill">Berry/Switch</span>
+            </button>
+            <button type="button" id="pd-subtab-btn-optics" class="pd-subtab-btn"
+              onclick="switchPostDataSubTab('optics')" title="Multi-Case CASTEP Optical Spectra, Dielectric Anisotropy, Birefringence &amp; Piezoelectric Sweep">
+              <span>🌈 5. Optics &amp; ε<sub>r</sub></span> <span class="pd-subtab-pill">E-Field/Piezo</span>
             </button>
           </div>
           <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
@@ -6738,13 +6743,13 @@
               <!-- Card 1: Multi-Case CASTEP Polarization Folder Loader -->
               <div id="pol-dropzone" class="pd-side-card pd-dropzone">
                 <div class="pd-side-hd">
-                  <span>🧲 Polarization Folders (CASTEP)</span>
+                  <span>🧲 Polarization &amp; FE Folders</span>
                   <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearPolSweepData()"
-                    title="Clear all loaded Polarization cases">🗑️ Clear</button>
+                    title="Clear all loaded Polarization / Ferroelectric cases">🗑️ Clear</button>
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add one CASTEP Polarization folder or a parent folder containing multiple E-field Polarization subfolders — auto-extracts *.castep, *.cell, *.param, *.cst_esp, *.pot_fmt &amp; *Potential*.xcd">
+                    title="Add one CASTEP Polarization / NEB Switching folder or a parent folder containing multiple subfolders — auto-extracts *.castep, *.cell, *.param, *.cst_esp, *.pot_fmt &amp; *Potential*.xcd">
                     📁 + Polar Folders
                     <input type="file" id="pol-folder-input" webkitdirectory directory multiple
                       style="display:none;" onchange="handlePolSweepUpload(event, true)" />
@@ -6756,13 +6761,17 @@
                       style="display:none;" onchange="handlePolSweepUpload(event, true)" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="border-color:#0f766e; color:#0f766e;"
-                    onclick="importActiveCastepJobToPolSweep()"
-                    title="Import the active CASTEP calculation from Data Analysis into the Polarization sweep">🔗 Import Job</button>
-                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="loadPolSweepDemo()"
-                    title="Load 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å) calibrated to CASTEP 2026 Berry-Phase output">✨ MoSSe Demo</button>
+                    title="Load 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å)">✨ MoSSe E-Field</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#b45309; color:#b45309;"
+                    onclick="loadPolFeSwitchingDemo()"
+                    title="Load 11-image 2D Ferroelectric α-In₂Se₃ Double-Well Switching Pathway (−P_s → PE saddle → +P_s, E_b = 66.4 meV/f.u.)">🔄 FE Switch Demo</button>
                 </div>
+                <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                  style="width:100%; margin-top:5px; border-color:#0f766e; color:#0f766e;"
+                  onclick="importActiveCastepJobToPolSweep()"
+                  title="Import the active CASTEP calculation from Data Analysis into the Polarization &amp; Ferroelectric sweep">🔗 Import Active Job from Data Analysis</button>
                 <div id="pol-fmt-hints" class="pd-fmt-strip" style="margin-top:5px;">
                   <span class="pd-fmt-pill">*.castep (Berry)</span>
                   <span class="pd-fmt-pill">.cell (E-field)</span>
@@ -6952,7 +6961,7 @@
               <div class="card" style="padding:12px 14px; margin-bottom:14px;">
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
-                    🧲 Polarization, Dipole &amp; Dielectric Response Studio
+                    🧲 Polarization, Ferroelectric &amp; Switching Studio
                     <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Hover for exact values</span>
                   </div>
                   <div class="pd-zoom-ctrl">
@@ -6965,10 +6974,12 @@
                   </div>
                 </div>
 
-                <!-- 4-View Switcher Bar -->
+                <!-- 5-View Switcher Bar -->
                 <div class="sv-view-tab-bar" id="pol-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-pol-view="sweep_p"
                     onclick="setPolSweepView('sweep_p')">📊 P &amp; Dipole vs X</button>
+                  <button type="button" class="sv-view-tab-btn" data-pol-view="fe_switching"
+                    onclick="setPolSweepView('fe_switching')">🔄 FE Switching &amp; Double-Well</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="charges_forces"
                     onclick="setPolSweepView('charges_forces')">⚛️ Charges &amp; Forces</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="active_case"
@@ -7131,10 +7142,454 @@
                     </table>
                   </div>
                 </div>
+                <!-- Table 4: Ferroelectric Symmetry, Spontaneous P_s & Switching Pathway Diagnostics -->
+                <div class="card" style="padding:14px 16px;">
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">🏛️ Ferroelectric Symmetry, Spontaneous Polarization &amp; Switching Diagnostics</div>
+                    <div id="pol-fe-meta-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="position:sticky; top:0; background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Ferroelectric Property</th>
+                          <th style="text-transform:none;">Primary Result</th>
+                          <th style="text-transform:none;">Quantitative Breakdown</th>
+                          <th style="text-transform:none;">Physical Diagnostics &amp; Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody id="pol-fe-tbody">
+                        <tr>
+                          <td colspan="4" style="text-align:center; padding:14px; color:#64748b;">
+                            Load CASTEP Polarization or NEB Switching folders (or click <strong>🔄 FE Switch Demo</strong>) to analyze centrosymmetry, spontaneous P<sub>∥</sub>/P<sub>⊥</sub>, ionic/electronic shares &amp; double-well barriers.
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div><!-- /.pd-main-stage -->
           </div><!-- /.pd-workspace-grid -->
         </div><!-- /#pd-subpane-polarization -->
+
+        <!-- ========== SUB-TAB 5: MULTI-CASE OPTICAL SPECTRA, DIELECTRIC ANISOTROPY & PIEZOELECTRIC SWEEP ========== -->
+        <div id="pd-subpane-optics" style="display:none;">
+          <div class="pd-workspace-grid">
+            <!-- LEFT CONTROL SIDEBAR -->
+            <aside class="pd-left-sidebar">
+              <!-- Card 1: Multi-Case CASTEP Optical Folder Loader -->
+              <div id="opt-dropzone" class="pd-side-card pd-dropzone">
+                <div class="pd-side-hd">
+                  <span>🌈 Optics &amp; Dielectric Folders</span>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearOptSweepData()"
+                    title="Clear all loaded Optical &amp; Dielectric cases">🗑️ Clear</button>
+                </div>
+                <div class="pd-side-btn-grid">
+                  <label class="btn btn-primary btn-sm pd-action-btn"
+                    title="Add one CASTEP Optics folder or a parent folder containing multiple E-field/strain Optics subfolders — auto-extracts *.ome_bin, *_Optics.bands, *Optical*.xcd, *.castep, *.cell &amp; *.param">
+                    📁 + Optics Folders
+                    <input type="file" id="opt-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handleOptSweepUpload(event, true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Add individual Optical files (*.ome_bin, *_Optics.bands, *Optical*.xcd, *.castep, *.cell, CSV/DAT)">
+                    📂 + Files
+                    <input type="file" id="opt-files-input" accept=".ome_bin,.bands,.castep,.cell,.param,.xcd,.csv,.dat,.txt" multiple
+                      style="display:none;" onchange="handleOptSweepUpload(event, true)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#0f766e; color:#0f766e;"
+                    onclick="importActiveCastepJobToOptSweep()"
+                    title="Import the active CASTEP Optics/DFPT job from Data Analysis">🔗 Import Job</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    onclick="loadOptSweepDemo()"
+                    title="Load 9-point Janus MoSSe Electric-Field Optical, Dielectric Anisotropy &amp; Piezoelectric Demo (−0.8 to +0.8 V/Å)">✨ MoSSe Demo</button>
+                </div>
+                <div class="pd-fmt-strip" style="margin-top:5px;">
+                  <span class="pd-fmt-pill">*.ome_bin</span>
+                  <span class="pd-fmt-pill">*_Optics.bands</span>
+                  <span class="pd-fmt-pill">*Optical*.xcd</span>
+                  <span class="pd-fmt-pill">.castep (DFPT/Piezo)</span>
+                  <span class="pd-fmt-pill">.cell (E-field)</span>
+                </div>
+                <div id="opt-active-workspace" class="pd-ws-box" style="display:none;"></div>
+              </div>
+
+              <!-- Card 2: Optical Spectra, Polarization Direction & 2D Dielectric Controls -->
+              <div class="pd-side-card">
+                <div class="pd-side-hd">
+                  <span>⚙️ Optical &amp; Dielectric</span>
+                  <button type="button" class="pd-side-mini-btn" onclick="resetOptSweepSettings()"
+                    title="Reset Optical &amp; Dielectric analysis settings">↺ Reset</button>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Optical spectrum quantity plotted in Overlay &amp; Anisotropy panels">
+                    <label class="castep-field-lbl" for="opt-qty-select">Spectrum</label>
+                    <select id="opt-qty-select" class="castep-input" style="font-weight:700;"
+                      onchange="onOptSweepControlChange()">
+                      <option value="eps2" selected>ε₂(ω) Imag</option>
+                      <option value="eps1">ε₁(ω) Real</option>
+                      <option value="alpha">α(ω) Absorption</option>
+                      <option value="n">n(ω) Refractive</option>
+                      <option value="k">k(ω) Extinction</option>
+                      <option value="reflectivity">R(ω) Reflectivity</option>
+                      <option value="loss">L(ω) Loss Func.</option>
+                      <option value="sigma1">σ₁(ω) Conduct.</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field" title="Light polarization direction projected from 3×3 optical tensor">
+                    <label class="castep-field-lbl" for="opt-pol-select">Light Pol.</label>
+                    <select id="opt-pol-select" class="castep-input" style="font-weight:700;"
+                      onchange="onOptSweepControlChange()">
+                      <option value="inplane" selected>In-Plane (E ∥ xy)</option>
+                      <option value="outplane">Out-of-Plane (E ∥ z)</option>
+                      <option value="poly">Polycrystalline</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Maximum photon energy window (eV)">
+                    <label class="castep-field-lbl" for="opt-emax-input">E<sub>max</sub> (eV)</label>
+                    <input type="number" id="opt-emax-input" class="castep-input-sm" value="10.0" min="2.0" max="30.0" step="0.5"
+                      onchange="onOptSweepControlChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Gaussian broadening / smearing (eV) for *.ome_bin spectra">
+                    <label class="castep-field-lbl" for="opt-smear-input">Smearing (eV)</label>
+                    <input type="number" id="opt-smear-input" class="castep-input-sm" value="0.12" min="0.02" max="1.0" step="0.02"
+                      onchange="onOptSweepControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Levine–Allan rigid scissors shift (eV) applied to interband transitions">
+                    <label class="castep-field-lbl" for="opt-scissors-input">Scissors (eV)</label>
+                    <input type="number" id="opt-scissors-input" class="castep-input-sm" value="0.00" min="-5.0" max="5.0" step="0.05"
+                      onchange="onOptSweepControlChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Effective 2D monolayer / slab thickness d_eff (Å) for vacuum-renormalized ε_∥,2D and ε_⊥,2D">
+                    <label class="castep-field-lbl" for="opt-deff-input">d<sub>eff</sub> Slab (Å)</label>
+                    <input type="number" id="opt-deff-input" class="castep-input-sm" value="6.50" min="0.5" max="100" step="0.1"
+                      onchange="onOptSweepControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Sweep variable label (e.g. Electric field, Strain, Thickness)">
+                    <label class="castep-field-lbl" for="opt-param-name">Sweep Param</label>
+                    <input type="text" id="opt-param-name" class="castep-input" value="Electric field"
+                      oninput="onOptSweepParamMetaChange()" />
+                  </div>
+                  <div class="pd-side-field" title="Sweep variable unit (e.g. V/Å, %, Å)">
+                    <label class="castep-field-lbl" for="opt-param-unit">Unit</label>
+                    <input type="text" id="opt-param-unit" class="castep-input" value="V/Å"
+                      oninput="onOptSweepParamMetaChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-field" style="margin-top:2px;">
+                  <label class="castep-field-lbl" for="opt-fit-mode">Trend Fit</label>
+                  <select id="opt-fit-mode" class="castep-input" onchange="onOptSweepControlChange()">
+                    <option value="linear" selected>Linear (Pockels / Stark)</option>
+                    <option value="quad">Quadratic (Kerr / 2nd)</option>
+                    <option value="none">Connect Only</option>
+                  </select>
+                </div>
+                <div class="pd-side-chk-grid" style="margin-top:3px;">
+                  <label class="castep-chk-lbl" title="Apply exact Laturia (2018) 2D vacuum-renormalization to remove vacuum padding from ε_∥ and ε_⊥">
+                    <input type="checkbox" id="opt-use-2d-renorm" checked onchange="onOptSweepControlChange()" /> <span>2D Slab ε<sub>r</sub></span></label>
+                  <label class="castep-chk-lbl" title="Show vertical Tauc optical band-gap E_g^opt onset line on spectrum">
+                    <input type="checkbox" id="opt-show-gap" checked onchange="onOptSweepControlChange()" /> <span>E<sub>g</sub><sup>opt</sup> Marker</span></label>
+                  <label class="castep-chk-lbl" title="Annotate numeric dielectric values directly on sweep markers">
+                    <input type="checkbox" id="opt-show-labels" onchange="onOptSweepControlChange()" /> Data Labels
+                  </label>
+                </div>
+              </div>
+
+              <!-- Card 3: Plot Format, Style & DPI (Collapsible, 100% synced with Tabs 1-4!) -->
+              <div id="opt-format-card" class="pd-side-card">
+                <details id="opt-format-details" class="pd-fmt-details">
+                  <summary class="pd-side-hd pd-fmt-summary">
+                    <span>🎨 Plot Format &amp; DPI</span>
+                    <span class="pd-fmt-chevron">▾</span>
+                  </summary>
+                  <div class="pd-fmt-body">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="opt-fmt-preset">Style Preset</label>
+                      <select id="opt-fmt-preset" class="castep-input" onchange="applyPostPlotStylePreset(this.value)">
+                        <option value="journal_tnr" selected>PRB / Journal (Times)</option>
+                        <option value="acs_arial">ACS / Nature (Arial)</option>
+                        <option value="origin_grid">OriginPro (+ Grid)</option>
+                        <option value="presentation">Presentation (Large)</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="opt-fmt-font">Font Family</label>
+                      <select id="opt-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('opt')">
+                        <option value='&quot;Times New Roman&quot;, Times, Georgia, serif'>Times New Roman</option>
+                        <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                        <option value="Georgia, serif">Georgia Serif</option>
+                        <option value="'Inter', system-ui, sans-serif">Inter Clean Sans</option>
+                        <option value="'Calibri', 'Segoe UI', sans-serif">Calibri / Segoe</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-title-size">Title (px)</label>
+                        <input type="number" id="opt-fmt-title-size" class="castep-input-sm" value="14" min="10" max="22" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('opt')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-axis-size">Axis (px)</label>
+                        <input type="number" id="opt-fmt-axis-size" class="castep-input-sm" value="13" min="9" max="20" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('opt')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-tick-size">Ticks (px)</label>
+                        <input type="number" id="opt-fmt-tick-size" class="castep-input-sm" value="12" min="8" max="18" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('opt')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-line-w">Line W (px)</label>
+                        <input type="number" id="opt-fmt-line-w" class="castep-input-sm" value="1.8" min="0.8" max="4.0" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('opt')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-border-w">Frame W</label>
+                        <input type="number" id="opt-fmt-border-w" class="castep-input-sm" value="1.8" min="0.8" max="3.5" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('opt')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-tick-dir">Ticks Dir</label>
+                        <select id="opt-fmt-tick-dir" class="castep-input" onchange="updatePostPlotFormatFromUI('opt')">
+                          <option value="in" selected>Inward</option>
+                          <option value="out">Outward</option>
+                          <option value="none">None</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-grid">Grid</label>
+                        <select id="opt-fmt-grid" class="castep-input" onchange="updatePostPlotFormatFromUI('opt')">
+                          <option value="off">Off</option>
+                          <option value="subtle" selected>Subtle</option>
+                          <option value="normal">Solid</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="opt-fmt-dpi">Export DPI</label>
+                        <select id="opt-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('opt')">
+                          <option value="3">300 DPI</option>
+                          <option value="4" selected>400 DPI</option>
+                          <option value="5">500 DPI</option>
+                          <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="castep-chk-lbl" style="margin-top:3px;">
+                      <input type="checkbox" id="opt-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('opt')" /> Bold Titles &amp; Axis Labels
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </aside>
+
+            <!-- RIGHT MAIN STAGE -->
+            <div class="pd-main-stage">
+              <!-- Summary Strip -->
+              <div id="opt-summary-strip" class="pd-stage-summary-strip">
+                <span>Add one or more CASTEP Optics folders (<code>*.ome_bin</code> + <code>*_Optics.bands</code>, <code>*Optical*.xcd</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.param</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>
+              </div>
+
+              <!-- 4-Card Quantitative KPI Grid -->
+              <div id="opt-kpi-grid" class="tr-kpi-grid" style="display:none;"></div>
+
+              <!-- Main Interactive Optical & Dielectric Studio Canvas Card -->
+              <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+                <div class="pd-canvas-toolbar">
+                  <div class="pd-canvas-title">
+                    🌈 Optical Spectra, Dielectric Anisotropy &amp; Piezoelectric Studio
+                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Hover for exact ħω / ε / Δn values</span>
+                  </div>
+                  <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn" onclick="stepOptSweepZoom(-1)" title="Zoom Out">🔍−</button>
+                    <span id="opt-zoom-badge" class="pd-zoom-pill">100%</span>
+                    <button type="button" class="pd-zoom-btn" onclick="stepOptSweepZoom(1)" title="Zoom In">🔍+</button>
+                    <button type="button" class="pd-zoom-btn" onclick="resetOptSweepZoom()" title="Reset Zoom (100%)">⟲</button>
+                    <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('opt')"
+                      title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
+                  </div>
+                </div>
+
+                <!-- 4-View Switcher Bar -->
+                <div class="sv-view-tab-bar" id="opt-view-tab-bar">
+                  <button type="button" class="sv-view-tab-btn active" data-opt-view="spectra_overlay"
+                    onclick="setOptSweepView('spectra_overlay')">🌈 Spectra Overlay vs X</button>
+                  <button type="button" class="sv-view-tab-btn" data-opt-view="dielectric_gap"
+                    onclick="setOptSweepView('dielectric_gap')"><span>📈 Dielectric ε<sub>∥</sub>/ε<sub>⊥</sub> &amp; Gap vs X</span></button>
+                  <button type="button" class="sv-view-tab-btn" data-opt-view="active_suite"
+                    onclick="setOptSweepView('active_suite')">🔬 Active 4-Panel Suite</button>
+                  <button type="button" class="sv-view-tab-btn" data-opt-view="piezo_biref"
+                    onclick="setOptSweepView('piezo_biref')">⚡ Piezo &amp; Birefringence Δn</button>
+                </div>
+
+                <!-- Active Case Selector / Scrubber Bar -->
+                <div id="opt-case-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" class="pd-anim-step-btn" onclick="stepOptSweepCase(-1)" title="Previous Case">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepOptSweepCase(1)" title="Next Case">⏭</button>
+                  </div>
+                  <select id="opt-case-select" class="pd-anim-select pd-anim-case-select"
+                    onchange="selectOptSweepCaseIdx(this.value)"></select>
+                  <input type="range" id="opt-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
+                    oninput="selectOptSweepCaseIdx(this.value)" />
+                  <span id="opt-active-metric-badge" class="pd-fmt-pill pd-anim-metric-pill">ε<sub>∥</sub>/ε<sub>⊥</sub>: —</span>
+                </div>
+
+                <!-- Canvas Stage -->
+                <div class="pd-canvas-wrap" style="text-align:center; overflow:auto;">
+                  <canvas id="opt-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
+                </div>
+                <div id="opt-plot-readout" class="pd-plot-readout-bar">
+                  Hover over any optical panel to inspect exact ε₁(ω), ε₂(ω), absorption α(ω), birefringence Δn(ω), or dielectric anisotropy.
+                </div>
+
+                <!-- Export Action Bar -->
+                <div class="castep-tb-footer" style="margin-top:8px;">
+                  <div class="castep-tb-footer-left" style="font-size:11.5px; color:#64748b;">
+                    CASTEP 3×3 Optical Tensor + Kramers–Kronig + 2D Slab Renormalization + DFPT Dielectric &amp; Piezoelectric Analytics
+                  </div>
+                  <div class="castep-tb-footer-right">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="copyOptSweepImageHD()"
+                      title="Copy High-DPI PNG to clipboard">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyOptSweepTSV()"
+                      title="Copy Optical &amp; Dielectric sweep dataset as TSV">📋 Copy Data</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportOptSweepPNG()"
+                      title="Download High-DPI PNG figure">📷 PNG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportOptSweepCSV()"
+                      title="Download Optical &amp; Dielectric sweep CSV">📊 CSV</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportOptSweepXLSX()"
+                      title="Download multi-sheet Excel workbook (Sweep + Active Spectra + Piezoelectric Tensor)">📗 Excel</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Table 1: Multi-Case Optical & Dielectric Sweep Table -->
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div>
+                    <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Multi-Case Optical &amp; Dielectric Sweep Table</span>
+                    <span id="opt-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
+                  </div>
+                  <div class="pd-table-sort-bar">
+                    <button type="button" id="opt-sort-param-btn" class="pd-sort-btn active"
+                      onclick="sortOptSweepCases('param')" title="Auto-sort rows by sweep X / Electric field">⇅ Sort by X ↑</button>
+                    <button type="button" id="opt-sort-name-btn" class="pd-sort-btn"
+                      onclick="sortOptSweepCases('name')" title="Auto-sort rows naturally by folder/case name">🔤 Sort by Name</button>
+                    <span id="opt-sort-badge" class="pd-sort-pill">Sorted: X ↑</span>
+                  </div>
+                </div>
+                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">
+                  Drag rows via <strong>⋮⋮</strong> to reorder • Click any row to inspect its directional spectra, dielectric tensor &amp; piezoelectric moduli • Edit <strong>X</strong> or <strong>Case Name</strong> inline.
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                      <tr>
+                        <th style="width:24px; padding:6px 3px;"></th>
+                        <th style="width:28px; text-align:center; padding:6px 3px;">On</th>
+                        <th style="text-transform:none;">Folder / Case</th>
+                        <th id="opt-th-param" style="text-transform:none;">E-field (V/Å)</th>
+                        <th style="text-transform:none;">ε<sub>∥</sub></th>
+                        <th style="text-transform:none;">ε<sub>⊥</sub></th>
+                        <th style="text-transform:none;">Δε (∥−⊥)</th>
+                        <th style="text-transform:none;">ε<sub>∥</sub>/ε<sub>⊥</sub></th>
+                        <th style="text-transform:none;">Δn(0)</th>
+                        <th style="text-transform:none;">E<sub>g</sub><sup>opt</sup> (eV)</th>
+                        <th style="text-transform:none;">α<sub>max</sub> (10⁴)</th>
+                        <th style="text-transform:none;">Source</th>
+                        <th style="width:28px; padding:6px 3px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="opt-cases-tbody">
+                      <tr>
+                        <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
+                          No CASTEP Optical folders loaded yet. Click <strong>📁 + Optics Folders</strong> or <strong>✨ MoSSe Demo</strong>.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Bottom Stacked Quantitative Tables -->
+              <div class="tr-tables-grid">
+                <!-- Table 2: Active Case Dielectric Tensor, 2D Renormalization & Anisotropy -->
+                <div class="card" style="padding:14px 16px;">
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">📡 Active Case Dielectric Constant, In-Plane vs Out-of-Plane &amp; Anisotropy</div>
+                    <div id="opt-dielec-meta-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="position:sticky; top:0; background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Dielectric Component</th>
+                          <th style="text-transform:none;">Cell Value</th>
+                          <th style="text-transform:none;">2D Slab (Renorm.)</th>
+                          <th style="text-transform:none;">Refractive n / Δn</th>
+                          <th style="text-transform:none;">Method</th>
+                          <th style="text-transform:none;">Formula / Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody id="opt-dielec-tbody">
+                        <tr>
+                          <td colspan="6" style="text-align:center; padding:14px; color:#64748b;">
+                            Load CASTEP Optics folders to inspect directional dielectric tensors, 2D slab renormalization &amp; anisotropy.
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Table 3: Piezoelectric Tensor e_ij / d_ij & Born Effective Charges -->
+                <div class="card" style="padding:14px 16px;">
+                  <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">⚡ Piezoelectric Tensor (e<sub>ij</sub><sup>2D</sup>, d<sub>ij</sub>) &amp; Born Effective Charges Z*</div>
+                    <div id="opt-piezo-meta-summary" style="font-size:11px; color:#475569;"></div>
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="position:sticky; top:0; background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Tensor / Site</th>
+                          <th style="text-transform:none;">Axis</th>
+                          <th style="text-transform:none;">1 (xx)</th>
+                          <th style="text-transform:none;">2 (yy)</th>
+                          <th style="text-transform:none;">3 (zz)</th>
+                          <th style="text-transform:none;">4 (yz)</th>
+                          <th style="text-transform:none;">5 (xz)</th>
+                          <th style="text-transform:none;">6 (xy)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="opt-piezo-tbody">
+                        <tr>
+                          <td colspan="8" style="text-align:center; padding:14px; color:#64748b;">
+                            Load CASTEP DFPT <code>*.castep</code> (or click <strong>✨ MoSSe Demo</strong>) to inspect Piezoelectric Tensor e<sub>ij</sub>/d<sub>ij</sub> &amp; Born Z*.
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div><!-- /.pd-main-stage -->
+          </div><!-- /.pd-workspace-grid -->
+        </div><!-- /#pd-subpane-optics -->
       </section>
 
       <!-- ================================================================ -->
@@ -10874,15 +11329,17 @@
     onerror="this.src='/static/post_data.js?v=244_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=244_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=244_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=245_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=245_v116_vesta_viewer'"></script>
   <script src="spin_valley.js?v=244_v116_vesta_viewer"
     onerror="this.src='/static/spin_valley.js?v=244_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=244_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=244_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=245_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=245_v116_vesta_viewer'"></script>
+  <script src="optics_sweep.js?v=245_v116_vesta_viewer"
+    onerror="this.src='/static/optics_sweep.js?v=245_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
-  <script src="app.js?v=241_v116_vesta_viewer" onerror="this.src='/static/app.js?v=241_v116_vesta_viewer'"></script>
+  <script src="app.js?v=245_v116_vesta_viewer" onerror="this.src='/static/app.js?v=245_v116_vesta_viewer'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

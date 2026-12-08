@@ -357,13 +357,15 @@ const POST_DATA_SUBTAB_SLUGS = {
   "distances": "computation/post-data-processing/interlayer-distances",
   "rashba": "computation/post-data-processing/rashba-topology",
   "valley": "computation/post-data-processing/spin-valley-splitting",
-  "polarization": "computation/post-data-processing/polarization"
+  "polarization": "computation/post-data-processing/polarization",
+  "optics": "computation/post-data-processing/optics"
 };
 const POST_DATA_SUBTAB_TITLES = {
   "distances": "Interlayer & Bond Distances",
   "rashba": "Rashba, Spin Texture & Topology",
   "valley": "Spin & Valley Splitting",
-  "polarization": "Polarization & Dipole Sweep"
+  "polarization": "Polarization & Ferroelectric Studio",
+  "optics": "Optical, Dielectric & Piezoelectric Sweep"
 };
 const POST_DATA_SUBTAB_ALIASES = {
   "distances": "distances",
@@ -386,10 +388,19 @@ const POST_DATA_SUBTAB_ALIASES = {
   "computation/post-data-processing/valley": "valley",
   "polarization": "polarization",
   "polarisation": "polarization",
+  "ferroelectric": "polarization",
+  "switching": "polarization",
   "dipole": "polarization",
   "polarization-dipole": "polarization",
   "computation/post-data-processing/polarization": "polarization",
-  "computation/post-data-processing/polarization-dipole": "polarization"
+  "computation/post-data-processing/polarization-dipole": "polarization",
+  "optics": "optics",
+  "optical": "optics",
+  "dielectric": "optics",
+  "piezoelectric": "optics",
+  "optics-dielectric": "optics",
+  "computation/post-data-processing/optics": "optics",
+  "computation/post-data-processing/optics-dielectric": "optics"
 };
 window.POST_DATA_SUBTAB_SLUGS = POST_DATA_SUBTAB_SLUGS;
 
@@ -436,9 +447,16 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/post-data-processing/spin-valley-splitting": "post-data",
     "polarization": "post-data",
     "polarisation": "post-data",
+    "ferroelectric": "post-data",
     "dipole": "post-data",
     "computation/post-data-processing/polarization": "post-data",
     "computation/post-data-processing/polarization-dipole": "post-data",
+    "optics": "post-data",
+    "optical": "post-data",
+    "dielectric": "post-data",
+    "piezoelectric": "post-data",
+    "computation/post-data-processing/optics": "post-data",
+    "computation/post-data-processing/optics-dielectric": "post-data",
     "report": "weekly-report",
     "journal": "manuscript",
     "plagiarism": "manuscript",
@@ -580,7 +598,7 @@ function resolvePostDataSubTabFromUrl() {
 window.resolvePostDataSubTabFromUrl = resolvePostDataSubTabFromUrl;
 
 function getPostDataSubTabShareUrl(subKey) {
-  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization") ? subKey : "distances";
+  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics") ? subKey : "distances";
   const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
   const base = `${window.location.origin}${window.location.pathname}`;
   const cleanSlug = encodeURIComponent(slug).replace(/%2F/gi, "/");
@@ -590,7 +608,7 @@ window.getPostDataSubTabShareUrl = getPostDataSubTabShareUrl;
 
 function syncUrlWithPostDataSubTab(subKey, opts = {}) {
   try {
-    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization") ? subKey : "distances";
+    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics") ? subKey : "distances";
     const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
     const urlObj = new URL(window.location.href);
     urlObj.searchParams.set("tab", slug);
