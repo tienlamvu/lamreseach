@@ -11192,6 +11192,9 @@ sup {
   border-radius: 10px;
   padding: 10px 12px;
   background: #fffdf9;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
 }
 .castep-tool-box-highlight {
   border-color: #93c5fd;
@@ -11201,6 +11204,8 @@ sup {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12.5px;
   font-weight: 800;
   color: #0f172a;
@@ -11409,7 +11414,7 @@ sup {
 }
 .castep-files-grid {
   display: grid;
-  grid-template-columns: 380px minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -11418,6 +11423,9 @@ sup {
   border-radius: 10px;
   overflow: hidden;
   background: #ffffff;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
 }
 .castep-file-subtabs {
   display: flex;
@@ -15404,29 +15412,6 @@ textarea.dft-ed-code-surface::placeholder {
   flex-wrap: wrap;
   gap: 4px 8px;
 }
-.pd-canvas-hint {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted, #847062);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.pd-gesture-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #6b5849;
-  background: #faf5ee;
-  border: 1px solid #e9dfd1;
-  border-radius: 5px;
-  padding: 1px 6px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
 .pv-box-marquee {
   position: fixed;
   z-index: 99999;
@@ -19207,16 +19192,14 @@ textarea.dft-ed-code-surface::placeholder {
    ============================================================================ */
 .sv-view-tab-bar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 4px 5px;
   background: #faf6f0;
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 9px;
   margin-bottom: 9px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .sv-view-tab-bar::-webkit-scrollbar {
   display: none;
@@ -20839,6 +20822,14 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border-top: 1px solid #e2e8f0 !important;
   border-radius: 0;
   justify-content: space-between;
+}
+.castep-tb-row.castep-tb-footer .castep-tb-actions,
+.castep-tb-footer .castep-tb-footer-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .castep-plot-toolbar:not(.castep-plot-dock) .castep-tb-row.castep-tb-footer {
   border-bottom-left-radius: 9px;

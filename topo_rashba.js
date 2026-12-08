@@ -167,7 +167,7 @@ function initTopoRashbaTab() {
       canvas.addEventListener("mouseleave", () => {
         const rd = document.getElementById("tr-plot-readout");
         if (rd && TOPO_RASHBA_STATE.analysis) {
-          rd.innerHTML = "Hover over any of the 4 panels (Rashba Dispersion, ΔE(k) Splitting, 2D Spin Texture, or First Brillouin Zone) to inspect exact numerical values.";
+          rd.innerHTML = "Hover over any panel to inspect Rashba, spin, or Berry curvature values.";
         }
       });
       if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["tr-main-canvas"]) {
@@ -5501,7 +5501,7 @@ function _trRenderCasesTable() {
   }
   if (!tbody) return;
   if (!bundles.length) {
-    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:16px; color:#64748b;">No cases loaded yet. Add paired <strong>Non-Collinear SOC</strong> + <strong>Collinear (↑↓)</strong> CASTEP files, a folder, or click <strong>✨ MoSSe Demo</strong> — auto-Wannierized via <strong>postw90.x</strong>!</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:16px; color:#64748b;">No cases loaded yet.</td></tr>`;
     return;
   }
   tbody.innerHTML = bundles.map((b, i) => {
@@ -5649,13 +5649,13 @@ function renderTopoRashbaAll(opts = {}) {
   if (!analysis) {
     _trRenderActiveWorkspaceSidebar(null);
     if (strip) {
-      strip.innerHTML = `<span>Add one or more CASTEP <strong>Non-Collinear SOC</strong> / <strong>Collinear</strong> files (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.param</code>, <code>*.cell</code>, or Wannier90 Spin/Berry tables) — or click <strong>✨ Load Demo</strong> for a multi-field sweep!</span>`;
+      strip.innerHTML = `<span>Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>`;
     }
     if (kpiBox) kpiBox.style.display = "none";
     const hsSum = document.getElementById("tr-hs-sym-summary");
     if (hsSum) hsSum.innerHTML = "";
     if (hsTbody) hsTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">No band structure loaded yet.</td></tr>`;
-    if (spinTbody) spinTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> file with Mulliken spin analysis to inspect atomic spin vectors (S<sub>x</sub>, S<sub>y</sub>, S<sub>z</sub>).</td></tr>`;
+    if (spinTbody) spinTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">No atomic spin population data loaded yet.</td></tr>`;
     if (canvas) _trDrawEmptyCanvas(canvas);
     return;
   }
@@ -5877,9 +5877,8 @@ function _trDrawEmptyCanvas(canvas) {
   if (typeof syncCanvasEmptyOverlay === "function") {
     syncCanvasEmptyOverlay(canvas, {
       icon: "🌀",
-      title: "Field- / Parameter-Dependent Rashba, Spin Texture &amp; Berry Curvature Studio",
-      subtitle: "Add CASTEP SOC / Collinear folders (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.ome_bin</code> / Wannier90) or click <strong>✨ MoSSe Demo</strong>.",
-      hint: "Computes Rashba α<sub>R</sub>, spin expectation ⟨S⟩, 2D spin texture &amp; valley Berry curvature Ω<sub>z</sub>(k)",
+      title: "Rashba, Spin Texture &amp; Berry Curvature Studio",
+      subtitle: "Quantify Rashba α<sub>R</sub>, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and anomalous Hall conductivity.",
       minHeight: 340
     });
     return;
@@ -5893,9 +5892,9 @@ function _trDrawEmptyCanvas(canvas) {
   ctx.save(); ctx.scale(dpr, dpr);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = "#334155"; ctx.font = "700 15px 'Inter', -apple-system, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("Field- / Parameter-Dependent Rashba, Spin Texture & Berry Curvature Studio", w / 2, h / 2 - 14);
+  ctx.fillText("Rashba, Spin Texture & Berry Curvature Studio", w / 2, h / 2 - 14);
   ctx.fillStyle = "#64748b"; ctx.font = "12.5px 'Inter', -apple-system, sans-serif";
-  ctx.fillText("Add CASTEP SOC/Collinear files (*_BandStr.bands, *.castep, *.param, *.cell) or click '✨ MoSSe Demo' to start!", w / 2, h / 2 + 12);
+  ctx.fillText("Quantify Rashba α_R, 2D spin textures, Berry curvature Ω_z(k), and topological invariants.", w / 2, h / 2 + 12);
   ctx.restore();
 }
 
@@ -7548,7 +7547,7 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
 
   if (!data) {
     ctx.fillStyle = "#475569"; ctx.font = `700 13px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("Load paired CASTEP SOC + Collinear files (or click ✨ MoSSe Demo) to auto-Wannierize & run postw90.x AHC / SHC.", width * 0.5, height * 0.5);
+    ctx.fillText("Load paired SOC and collinear data to compute Wannier90 AHC / SHC.", width * 0.5, height * 0.5);
     return;
   }
 

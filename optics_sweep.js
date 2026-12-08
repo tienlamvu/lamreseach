@@ -1412,9 +1412,8 @@ function _optDrawMainCanvas() {
   if (isEmpty && typeof syncCanvasEmptyOverlay === "function") {
     syncCanvasEmptyOverlay(canvas, {
       icon: "🌈",
-      title: "Multi-Case Optical Spectra, Dielectric Anisotropy &amp; Piezoelectric Studio",
-      subtitle: "Upload CASTEP Optics folders (<code>*.ome_bin</code> + <code>*_Optics.bands</code>, <code>*Optical*.xcd</code>, <code>*.castep</code>, <code>*.cell</code>) — or click <strong>✨ MoSSe Optics Demo</strong>.",
-      hint: "Compares ε<sub>1</sub>/ε<sub>2</sub>, α(ω), n/k, R/L across E-fields, computes 2D vacuum-renormalized ε<sub>∥</sub>/ε<sub>⊥</sub>, dielectric anisotropy Δε, birefringence Δn &amp; piezoelectric e<sub>ij</sub>/d<sub>ij</sub>",
+      title: "Optical Spectra, Dielectric &amp; Piezoelectric Studio",
+      subtitle: "Compare directional optical spectra, dielectric anisotropy Δε, birefringence Δn, and piezoelectric moduli.",
       minHeight: 340
     });
     S.panelGeoms = [];
@@ -2273,7 +2272,7 @@ function _optRenderSummaryAndKpis() {
 
   if (!S.cases.length) {
     if (strip) {
-      strip.innerHTML = `<span>Add one or more CASTEP Optics folders (<code>*.ome_bin</code> + <code>*_Optics.bands</code>, <code>*Optical*.xcd</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.param</code>) — or click <strong>✨ MoSSe Optics Demo</strong>.</span>`;
+      strip.innerHTML = `<span>Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across external fields.</span>`;
     }
     if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
     if (scrub) scrub.style.display = "none";
@@ -2397,7 +2396,7 @@ function _optRenderTables() {
   const tb1 = document.getElementById("opt-cases-tbody");
   if (tb1) {
     if (!S.cases.length) {
-      tb1.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No CASTEP Optical folders loaded yet. Click <strong>📁 + Optics Folders</strong> or <strong>✨ MoSSe Optics Demo</strong>.</td></tr>`;
+      tb1.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No optical cases loaded yet.</td></tr>`;
     } else {
       tb1.innerHTML = S.cases.map((c, idx) => {
         const m = c.metrics;
@@ -2455,7 +2454,7 @@ function _optRenderTables() {
   if (tb2) {
     if (!c) {
       if (meta2) meta2.textContent = "";
-      tb2.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load CASTEP Optics folders to inspect directional dielectric tensors, 2D slab renormalization &amp; anisotropy.</td></tr>`;
+      tb2.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load optical cases to inspect directional dielectric tensors and anisotropy.</td></tr>`;
     } else {
       const m = c.metrics;
       if (meta2) {
@@ -2487,7 +2486,7 @@ function _optRenderTables() {
   if (tb3) {
     if (!c) {
       if (meta3) meta3.textContent = "";
-      tb3.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:14px; color:#64748b;">Load CASTEP DFPT <code>*.castep</code> (or click <strong>✨ MoSSe Optics Demo</strong>) to inspect Piezoelectric Tensor e<sub>ij</sub>/d<sub>ij</sub> &amp; Born Z*.</td></tr>`;
+      tb3.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:14px; color:#64748b;">Load DFPT calculations to inspect piezoelectric tensors e<sub>ij</sub>/d<sub>ij</sub> and Born charges Z*.</td></tr>`;
     } else {
       const m = c.metrics;
       const pz = m.piezoSummary;
@@ -2522,7 +2521,7 @@ function _optRenderTables() {
           }
         }
       } else {
-        rows.push(`<tr><td colspan="8" style="text-align:center; padding:12px; color:#64748b;">No DFPT Piezoelectric Tensor block found in <code>*.castep</code>. ${S.sweepSummary?.invPiezoD33_pmV != null ? `Sweep-estimated inverse d<sub>33</sub><sup>eff</sup> = <strong>${_optFmtSigned(S.sweepSummary.invPiezoD33_pmV, 3)} pm/V</strong>.` : "Run CASTEP DFPT E-field / Elastic + Piezo or click <strong>✨ MoSSe Optics Demo</strong>."}</td></tr>`);
+        rows.push(`<tr><td colspan="8" style="text-align:center; padding:12px; color:#64748b;">No DFPT Piezoelectric Tensor block found in <code>*.castep</code>. ${S.sweepSummary?.invPiezoD33_pmV != null ? `Sweep-estimated inverse d<sub>33</sub><sup>eff</sup> = <strong>${_optFmtSigned(S.sweepSummary.invPiezoD33_pmV, 3)} pm/V</strong>.` : "Requires CASTEP DFPT piezoelectric output."}</td></tr>`);
       }
       if (m.bornCharges?.length) {
         m.bornCharges.forEach(b => {
@@ -2576,7 +2575,7 @@ function initOptSweepTab() {
     canvas.addEventListener("mouseleave", () => {
       const rd = document.getElementById("opt-plot-readout");
       if (rd && S.cases.length) {
-        rd.innerHTML = "Hover over any optical panel to inspect exact ε₁(ω), ε₂(ω), absorption α(ω), birefringence Δn(ω), or dielectric anisotropy.";
+        rd.innerHTML = "Hover over any panel to inspect optical and dielectric values.";
       }
     });
     if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["opt-main-canvas"]) {

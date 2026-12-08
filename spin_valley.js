@@ -5177,9 +5177,8 @@
     if (!targetCanvas && (!SV_STATE.cases.length || !SV_STATE.results.length) && typeof syncCanvasEmptyOverlay === "function") {
       syncCanvasEmptyOverlay(canvas, {
         icon: "⚡",
-        title: "Spin &amp; Valley Splitting Analysis Studio",
-        subtitle: "Load CASTEP band structures (<code>*_BandStr.bands</code> + <code>*.castep</code>), VASP <code>EIGENVAL</code>, or OriginPro tables — or click <strong>✨ Load Demo</strong>.",
-        hint: "Extracts Fermi level E<sub>F</sub>, spin splitting ΔE<sub>spin</sub>, valley splitting ΔE<sub>valley</sub> &amp; K / K′ (−K) polarization",
+        title: "Spin &amp; Valley Splitting Analysis",
+        subtitle: "Evaluate Fermi alignment E<sub>F</sub>, spin splitting ΔE<sub>spin</sub>, valley splitting ΔE<sub>valley</sub>, and polarization P<sub>v</sub>.",
         minHeight: 340
       });
       canvas._subPanelRects = [];
@@ -5214,10 +5213,10 @@
       ctx.font = "700 15px Inter, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Load CASTEP Band Structures (*.bands + *.castep) or Click '✨ Load Demo'", baseW / 2, baseH / 2 - 14);
+      ctx.fillText("Spin & Valley Splitting Analysis", baseW / 2, baseH / 2 - 14);
       ctx.font = "12.5px Inter, -apple-system, sans-serif";
       ctx.fillStyle = "#64748b";
-      ctx.fillText("Extracts Fermi Level E_F, Spin Splitting ΔE_spin, Valley Splitting ΔE_valley & Polarization across K / K' (−K)", baseW / 2, baseH / 2 + 14);
+      ctx.fillText("Evaluate Fermi level E_F, spin splitting ΔE_spin, valley splitting ΔE_valley, and polarization across K / K'.", baseW / 2, baseH / 2 + 14);
       canvas._subPanelRects = [];
       ctx.restore();
       return;
@@ -5248,7 +5247,7 @@
     const c = SV_STATE.cases[SV_STATE.activeCaseIdx];
     if (!SV_STATE.cases.length || !r || !c) {
       if (strip) {
-        strip.innerHTML = `<span>Upload CASTEP band files (<code>*_BandStr.bands</code> + companion <code>*.castep</code> / <code>*.cell</code> containing exact Fermi levels <strong>E<sub>F</sub></strong>), calculation folders, VASP <code>EIGENVAL</code>, or OriginPro tables — or click <strong>✨ Load Demo</strong>.</span>`;
+        strip.innerHTML = `<span>Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>`;
       }
       if (wsBox) wsBox.style.display = "none";
       if (efBadge) efBadge.innerHTML = `E<sub>F</sub>: —`;
@@ -5352,7 +5351,7 @@
 
     if (!tbody) return;
     if (!SV_STATE.results.length) {
-      tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet. Add CASTEP <code>.bands</code> / <code>.castep</code> files one by one or as a folder, paste OriginPro data, or click <strong>✨ Load Demo</strong>.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No band structures loaded yet.</td></tr>`;
       return;
     }
     tbody.innerHTML = SV_STATE.results.map((r, i) => {

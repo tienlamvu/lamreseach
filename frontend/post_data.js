@@ -1577,9 +1577,8 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
   if (!isOffscreen && (!res || !res.rows.length) && typeof syncCanvasEmptyOverlay === "function") {
     syncCanvasEmptyOverlay(canvas, {
       icon: "📐",
-      title: "Interlayer &amp; Atomic Distance Evolution Studio",
-      subtitle: "Load multiple optimized crystal structures (<code>*.cif</code>, <code>*.cell</code>, <code>*.castep</code>, <code>*.xsd</code>, <code>POSCAR</code>) or click <strong>✨ Demo</strong>.",
-      hint: "Extracts interlayer gaps d<sub>z</sub>, bond lengths, buckling Δz &amp; polynomial trend fits",
+      title: "Interlayer &amp; Bond Distance Evolution",
+      subtitle: "Analyze atomic layer spacings, buckling Δz, and bond-length trends across structural series.",
       minHeight: 340
     });
     return;
@@ -3006,14 +3005,14 @@ function renderPostDataTab() {
   // Reset hover readout text cleanly when metric/dataset changes so units never go stale
   const readoutEl = document.getElementById("post-data-plot-readout");
   if (readoutEl) {
-    readoutEl.textContent = res ? "Hover over the plot to inspect exact values per structure." : "Load crystal structures to begin analysis.";
+    readoutEl.textContent = res ? "Hover over the plot to inspect exact values." : "Load crystal structures to begin analysis.";
   }
 
   // 1) Top KPI Summary Strip
   const strip = document.getElementById("post-data-summary-strip");
   if (strip) {
     if (!res) {
-      strip.innerHTML = `<span>Upload multiple optimized crystal structures (<code>*.cif</code>, <code>*.cell</code>, Materials Studio <code>*.xsd</code> / <code>*.msi</code> / <code>*.car</code>, <code>*.castep</code>, <code>POSCAR</code>, <code>*.xyz</code>) to automatically cluster atomic layers, track interlayer spacings <strong>d<sub>1</sub>, d<sub>2</sub>, …, d<sub>n</sub></strong> &amp; 3D bond distances, and generate publication-ready figures &amp; tables.</span>`;
+      strip.innerHTML = `<span>Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across crystal structures.</span>`;
     } else {
       const topMover = [...res.seriesStats].sort((a, b) => b.maxAbsDel - a.maxAbsDel)[0];
       const fmts = [...new Set(POST_DATA_STATE.items.filter(i => i.enabled).map(i => i.format || "CIF"))].join("/");

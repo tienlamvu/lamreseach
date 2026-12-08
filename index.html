@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=249_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=249_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=250_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=250_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2664,7 +2664,7 @@
                       style="font-size:11px; font-weight:700; color:#1e40af; padding:0 10px; white-space:nowrap;">
                       Tool: Rotate
                     </div>
-                    <div style="margin-left:auto; display:flex; gap:6px; align-items:center; padding-right:6px;">
+                    <div style="margin-left:auto; display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding-right:6px;">
                       <button type="button" class="castep-preset-chip" onclick="saveCastepStructureToWorkingFolder()"
                         title="Save structure directly to calculation directory">💾 Save to Folder</button>
                       <button type="button" class="castep-preset-chip" onclick="addCurrentCastepStructureToLibrary()"
@@ -2715,13 +2715,13 @@
 
                     <div id="vesta-bottom-pane-coords" class="vesta-bottom-pane">
                       <div
-                        style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">
+                        style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">
                         <div>
                           <strong style="font-size:12px;">Atomic Fractional &amp; Cartesian Coordinates</strong>
                           <span id="castep-atoms-count-badge" class="badge badge-blue" style="margin-left:6px;">28
                             atoms</span>
                         </div>
-                        <div style="display:flex; gap:5px;">
+                        <div style="display:flex; gap:5px; flex-wrap:wrap;">
                           <button type="button" class="castep-preset-chip" onclick="addManualCastepAtomRow()">+ Add
                             Atom</button>
                           <button type="button" class="castep-preset-chip" onclick="sortCastepAtomsBy('z')">Sort by
@@ -2990,7 +2990,7 @@
                       <option value="auto">Auto (All Optical)</option>
                     </select>
                     <label class="castep-field-lbl">Mode:</label>
-                    <select id="castep-opt-calc-mode" class="castep-input" style="font-weight:700; max-width:92px;"
+                    <select id="castep-opt-calc-mode" class="castep-input" style="font-weight:700; max-width:118px;"
                       onchange="onCastepOptCalcModeChange()"
                       title="Optical geometry: Polarized (along E vector), Unpolarized (⊥ to Incidence), or Polycrystalline (isotropic 1/3 trace)">
                       <option value="polarized">Polarized</option>
@@ -3120,15 +3120,8 @@
                   </span>
                 </div>
 
-                <!-- Row 3: Slim Utility Footer — Gesture Hints (left) & Copy / Export Menu (right) -->
+                <!-- Row 3: Slim Utility Footer — Copy / Export Menu -->
                 <div class="castep-tb-row castep-tb-footer">
-                  <span class="pd-canvas-hint">
-                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                    <span class="pd-gesture-chip">Drag Box Fit</span>
-                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                    <span class="pd-gesture-chip">Right-Click Copy</span>
-                  </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-optics-canvas', 'Optical Properties (Full)')"
@@ -3153,9 +3146,7 @@
               <div class="castep-plot-canvas-card">
                 <canvas id="castep-optics-canvas" width="900" height="520"></canvas>
                 <div id="castep-optics-readout" class="castep-plot-readout">
-                  Hover over any optical spectrum to inspect exact Photon Energy ħω (eV), Wavelength λ (nm), Wavenumber
-                  ν̃ (cm⁻¹), Dielectric Function ε<sub>1</sub>/ε<sub>2</sub>, Absorption α (cm⁻¹), Refractive Index n/k,
-                  and Reflectivity R.
+                  Hover over any spectrum to inspect photon energy, dielectric, and optical values.
                 </div>
               </div>
             </div>
@@ -3364,8 +3355,7 @@
               <div class="castep-plot-canvas-card">
                 <canvas id="castep-electronic-canvas" width="900" height="520"></canvas>
                 <div id="castep-electronic-readout" class="castep-plot-readout">
-                  Hover over Band Structure or DOS/PDOS plot to inspect exact k-point, band energy (E − E<sub>F</sub>),
-                  and density of states.
+                  Hover over the plot to inspect k-point, band energy, and DOS values.
                 </div>
               </div>
             </div>
@@ -4145,15 +4135,8 @@
                   </span>
                 </div>
 
-                <!-- Row 3: Slim Utility Footer — Gesture Hints (left) & Copy / Export Menu (right) -->
+                <!-- Row 3: Slim Utility Footer — Copy / Export Menu -->
                 <div class="castep-tb-row castep-tb-footer pot-tb-row">
-                  <span class="pd-canvas-hint">
-                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                    <span class="pd-gesture-chip">Drag Box Fit</span>
-                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                    <span class="pd-gesture-chip">Right-Click Copy</span>
-                  </span>
                   <div class="castep-tb-actions pot-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-potential-canvas', 'Electrostatic Potential &amp; Polarization')"
@@ -4177,8 +4160,7 @@
               <div class="castep-plot-canvas-card" style="margin-bottom:10px;">
                 <canvas id="castep-potential-canvas" width="920" height="470"></canvas>
                 <div id="castep-pot-readout" class="castep-plot-readout">
-                  Hover over the Electrostatic Potential V(z) curve to read exact z (Å), V(z) (eV), and V −
-                  E<sub>F</sub> (eV). Right-click either sub-panel for 400–600 DPI Copy HD / TSV.
+                  Hover over the potential curve to inspect z (Å), V(z), and V − E<sub>F</sub>.
                 </div>
               </div>
 
@@ -4441,11 +4423,6 @@
                       <button type="button" class="castep-preset-chip chdiff-view-chip" data-preset="c"
                         onclick="setChdiff3DViewPreset('c')" title="Top view along c-axis">c</button>
                     </span>
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Scroll/Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -4650,7 +4627,6 @@
                   </div>
                 </div>
                 <div class="castep-tb-row castep-tb-footer">
-                  <span class="castep-tb-hint">💡 Right-click either chart below to copy individually</span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasPairHD(['castep-mulliken-mag-canvas', 'castep-mulliken-bond-canvas'], 'Mulliken Magnetism & Bonds')"
@@ -4759,12 +4735,6 @@
               <div class="castep-plot-toolbar" style="margin-bottom:8px;">
                 <div class="castep-tb-row">
                   <span class="castep-dock-title">⚡ SCF Energy, Enthalpy &amp; Force Convergence</span>
-                  <span class="pd-canvas-hint">
-                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                    <span class="pd-gesture-chip">Drag Box Fit</span>
-                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                  </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasPairHD(['castep-energy-chart-canvas', 'castep-conv-chart-canvas'], 'Energy & Convergence')"
@@ -4929,12 +4899,13 @@
                     <label class="castep-chk-lbl"><input type="checkbox" id="castep-param-pdos" checked
                         onchange="syncCastepParamFormToText()" /> PDOS Weights</label>
                   </div>
-                  <div style="display:flex; gap:6px; margin-top:12px;">
-                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;"
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:12px;">
+                    <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 155px; justify-content:center; min-width:0;"
                       onclick="syncCastepParamFormToText(true)">
                       ⚡ Update .param &amp; .cell Text
                     </button>
-                    <button type="button" class="btn btn-teal btn-sm" onclick="saveCastepStructureToWorkingFolder()">
+                    <button type="button" class="btn btn-teal btn-sm" style="flex:1 1 155px; justify-content:center; min-width:0;"
+                      onclick="saveCastepStructureToWorkingFolder()">
                       💾 Save to Working Folder
                     </button>
                   </div>
@@ -4961,10 +4932,10 @@
                       onclick="switchCastepFileEditorTab('poscar', this)">POSCAR</button>
                   </div>
                   <div
-                    style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">
+                    style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px 8px; padding:8px 10px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">
                     <span id="castep-file-editor-label"
-                      style="font-size:12px; font-weight:700; color:#334155; font-family:monospace;">ELF+Orbitals.cell</span>
-                    <div style="display:flex; gap:6px;">
+                      style="font-size:12px; font-weight:700; color:#334155; font-family:monospace; min-width:0; word-break:break-word;">ELF+Orbitals.cell</span>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
                       <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px; font-size:11.5px;"
                         onclick="applyCastepEditorTextToStructure()">🔄 Parse &amp; Apply to 3D Builder</button>
                       <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px; font-size:11.5px;"
@@ -5340,10 +5311,7 @@
             <!-- RIGHT MAIN VISUALIZATION & TABLES STAGE -->
             <div class="pd-main-stage">
               <div id="post-data-summary-strip" class="pd-stage-summary-strip">
-                <span>Upload multiple optimized crystal structures (<code>*.cif</code>, <code>*.cell</code>, Materials
-                  Studio <code>*.xsd</code> / <code>*.msi</code> / <code>*.car</code>, <code>*.castep</code>,
-                  <code>POSCAR</code>) from the left panel to analyze atomic layer spacings <strong>d<sub>1</sub>,
-                    d<sub>2</sub>, …, d<sub>n</sub></strong>.</span>
+                <span>Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across crystal structures.</span>
               </div>
 
               <!-- Interactive Curve Show/Hide Toggle Chips -->
@@ -5355,13 +5323,6 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     📈 Interlayer Distance Evolution &amp; Side-View Atomic Layer Schematic
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Drag Box Fit</span>
-                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pd')"
@@ -5412,8 +5373,7 @@
                   <canvas id="post-data-main-canvas"
                     style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
                 </div>
-                <div id="post-data-plot-readout" class="pd-plot-readout-bar">Hover over the plot to inspect exact values
-                  per structure.</div>
+                <div id="post-data-plot-readout" class="pd-plot-readout-bar">Hover over the plot to inspect exact values.</div>
               </div>
 
               <!-- Measured Dataset Table -->
@@ -5433,7 +5393,6 @@
                     <span id="pd-sort-badge" class="pd-sort-pill">⋮⋮ Manual Order</span>
                   </div>
                 </div>
-                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">Drag rows via <strong>⋮⋮</strong> to reorder up/down, click <strong>Sort</strong> to auto-order by X or Name, or edit any <strong>X Value</strong> inline.</div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead id="post-data-table-head" style="position:sticky; top:0; z-index:2; background:#f8fafc;">
@@ -5446,7 +5405,7 @@
                     </thead>
                     <tbody id="post-data-table-body">
                       <tr>
-                        <td colspan="4" style="text-align:center; padding:18px; color:#64748b;">No CIF files loaded yet.
+                        <td colspan="4" style="text-align:center; padding:18px; color:#64748b;">No structures loaded yet.
                         </td>
                       </tr>
                     </tbody>
@@ -5915,10 +5874,7 @@
             <div class="pd-main-stage">
               <!-- Calculation Regime & Symmetry Summary Strip -->
               <div id="tr-summary-strip" class="pd-stage-summary-strip">
-                <span>Add one or more CASTEP <strong>Non-Collinear SOC</strong> / <strong>Collinear</strong> files
-                  (<code>*_BandStr.bands</code>, <code>*.castep</code>, <code>*.param</code>, <code>*.cell</code>,
-                  or Wannier90/DFT Spin &amp; Berry tables) — or click <strong>✨ Load Demo</strong> for a multi-field
-                  sweep!</span>
+                <span>Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>
               </div>
 
               <!-- 4-Card Rashba, Spin Texture, Valley & Topology KPI Grid -->
@@ -5929,13 +5885,6 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🌀 Rashba, Spin &amp; Berry Studio
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Drag Box Fit</span>
-                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('tr')"
@@ -6001,8 +5950,7 @@
                   <canvas id="tr-main-canvas"
                     style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
                 </div>
-                <div id="tr-plot-readout" class="pd-plot-readout-bar">Hover over any of the panels to inspect exact
-                  Rashba energy, spin expectation ⟨S⟩, or Berry curvature Ω<sub>z</sub>(k).</div>
+                <div id="tr-plot-readout" class="pd-plot-readout-bar">Hover over any panel to inspect Rashba, spin, or Berry curvature values.</div>
               </div>
 
               <!-- Multi-Case Field / Parameter Sweep Quantitative Table (Drag-to-Reorder + Sort, 100% Parity with Tabs 1 & 3!) -->
@@ -6020,9 +5968,6 @@
                       onclick="sortTopoRashbaCases('name')" title="Auto-sort rows naturally by filename (A→Z / Z→A)">🔤 Sort by Name</button>
                     <span id="tr-sort-status-pill" class="pd-sort-pill">Sorted: X ↑</span>
                   </div>
-                </div>
-                <div style="font-size:11.5px; color:#64748b; margin-bottom:7px;">
-                  Drag rows via <strong>⋮⋮</strong> to reorder · Click any row to inspect its 2D Spin Texture &amp; Berry Curvature Ω<sub>z</sub>(k) · Edit X values inline.
                 </div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
@@ -6048,7 +5993,7 @@
                     <tbody id="tr-cases-tbody">
                       <tr>
                         <td colspan="15" style="text-align:center; padding:16px; color:#64748b;">
-                          No cases loaded yet. Add paired <strong>Non-Collinear SOC</strong> + <strong>Collinear (↑↓)</strong> CASTEP files, a folder, or click <strong>✨ MoSSe Demo</strong>.
+                          No cases loaded yet.
                         </td>
                       </tr>
                     </tbody>
@@ -6531,7 +6476,7 @@
             <div class="pd-main-stage">
               <!-- Calculation Summary & Fermi Reference Strip -->
               <div id="sv-summary-strip" class="pd-stage-summary-strip">
-                <span>Upload CASTEP band files (<code>*_BandStr.bands</code> + companion <code>*.castep</code> / <code>*.cell</code> containing exact Fermi levels <strong>E<sub>F</sub></strong>), calculation folders, VASP <code>EIGENVAL</code>, or OriginPro tables — or click <strong>✨ Load Demo</strong>.</span>
+                <span>Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>
               </div>
 
               <!-- 4-Card Spin & Valley KPI Grid (matches Tab 2 tr-kpi-card style) -->
@@ -6542,13 +6487,6 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     ⚡ Spin &amp; Valley Splitting Analysis
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Drag Box Fit</span>
-                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('sv')"
@@ -6616,7 +6554,7 @@
                   <canvas id="sv-main-canvas"
                     style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
                 </div>
-                <div id="sv-plot-readout" class="pd-plot-readout-bar">Hover over the plot to inspect exact valley energies, Fermi level E<sub>F</sub>, spin splitting ΔE<sub>spin</sub>, valley splitting ΔE<sub>valley</sub>, and polarization P<sub>v</sub>.</div>
+                <div id="sv-plot-readout" class="pd-plot-readout-bar">Hover over any panel to inspect valley energies and splitting values.</div>
               </div>
 
               <!-- Quantitative Multi-Case Summary Table Card -->
@@ -6635,7 +6573,6 @@
                     <span id="sv-sort-badge" class="pd-sort-pill">⋮⋮ Manual Order</span>
                   </div>
                 </div>
-                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">Drag rows via <strong>⋮⋮</strong> to reorder up/down, click <strong>Sort</strong> to auto-order by X or Name, click any row to inspect its Band Structure, or edit X inline.</div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
@@ -6658,7 +6595,7 @@
                     <tbody id="sv-results-tbody">
                       <tr>
                         <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
-                          No band structures loaded yet. Add CASTEP <code>.bands</code> / <code>.castep</code> files one by one or as a folder, paste OriginPro data, or click <strong>✨ Load Demo</strong>.
+                          No band structures loaded yet.
                         </td>
                       </tr>
                     </tbody>
@@ -6918,7 +6855,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="pol-summary-strip" class="pd-stage-summary-strip">
-                <span>Add one or more CASTEP Polarization folders (<code>*.castep</code> with Berry-Phase Polarisation, Hirshfeld, Mulliken, Forces + companion <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code> / <code>*.pot_fmt</code> / <code>*.xcd</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>
+                <span>Analyzes Berry-phase spontaneous polarization, ferroelectric symmetry, double-well switching barriers, and electrostatic potential.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -6929,13 +6866,6 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🧲 Polarization, Ferroelectric &amp; Switching Studio
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Drag Box Fit</span>
-                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pol')"
@@ -6975,14 +6905,11 @@
                   <canvas id="pol-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
                 </div>
                 <div id="pol-plot-readout" class="pd-plot-readout-bar">
-                  Hover over any panel to inspect exact Berry-Phase polarization, dipole moment, charges, forces, or electrostatic potential.
+                  Hover over any panel to inspect polarization, dipole, or potential values.
                 </div>
 
                 <!-- Export Action Bar -->
                 <div class="castep-tb-footer" style="margin-top:8px;">
-                  <div class="castep-tb-footer-left" id="pol-footer-info" style="font-size:11.5px; color:#64748b;">
-                    CASTEP Berry-Phase + PBC Dipole + Iterative Hirshfeld + Mulliken + Electrostatic Potential Analytics
-                  </div>
                   <div class="castep-tb-footer-right">
                     <button type="button" class="btn btn-primary btn-sm" onclick="copyPolSweepImageHD()"
                       title="Copy High-DPI PNG to clipboard">📋 Copy HD</button>
@@ -7013,9 +6940,6 @@
                     <span id="pol-sort-badge" class="pd-sort-pill">Sorted: X ↑</span>
                   </div>
                 </div>
-                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">
-                  Drag rows via <strong>⋮⋮</strong> to reorder • Click any row to inspect its Berry-Phase basis, Hirshfeld/Mulliken charges, forces &amp; V(z) • Edit <strong>X (E-field)</strong> values inline.
-                </div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
@@ -7039,7 +6963,7 @@
                     <tbody id="pol-cases-tbody">
                       <tr>
                         <td colspan="14" style="text-align:center; padding:18px; color:#64748b;">
-                          No CASTEP Polarization folders loaded yet. Click <strong>📁 + Polar Folders</strong> or <strong>✨ MoSSe Demo</strong>.
+                          No polarization cases loaded yet.
                         </td>
                       </tr>
                     </tbody>
@@ -7130,7 +7054,7 @@
                       <tbody id="pol-fe-tbody">
                         <tr>
                           <td colspan="4" style="text-align:center; padding:14px; color:#64748b;">
-                            Load CASTEP Polarization or NEB Switching folders (or click <strong>🔄 FE Switch Demo</strong>) to analyze centrosymmetry, spontaneous P<sub>∥</sub>/P<sub>⊥</sub>, ionic/electronic shares &amp; double-well barriers.
+                            Load polarization or switching cases to inspect ferroelectric symmetry and barriers.
                           </td>
                         </tr>
                       </tbody>
@@ -7370,7 +7294,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="opt-summary-strip" class="pd-stage-summary-strip">
-                <span>Add one or more CASTEP Optics folders (<code>*.ome_bin</code> + <code>*_Optics.bands</code>, <code>*Optical*.xcd</code>, <code>*.castep</code>, <code>*.cell</code>, <code>*.param</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>
+                <span>Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across external fields.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -7381,13 +7305,6 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🌈 Optical Spectra, Dielectric Anisotropy &amp; Piezoelectric Studio
-                    <span class="pd-canvas-hint">
-                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
-                      <span class="pd-gesture-chip">Drag Box Fit</span>
-                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
-                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
-                      <span class="pd-gesture-chip">Right-Click Copy</span>
-                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('opt')"
@@ -7425,14 +7342,11 @@
                   <canvas id="opt-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
                 </div>
                 <div id="opt-plot-readout" class="pd-plot-readout-bar">
-                  Hover over any optical panel to inspect exact ε₁(ω), ε₂(ω), absorption α(ω), birefringence Δn(ω), or dielectric anisotropy.
+                  Hover over any panel to inspect optical and dielectric values.
                 </div>
 
                 <!-- Export Action Bar -->
                 <div class="castep-tb-footer" style="margin-top:8px;">
-                  <div class="castep-tb-footer-left" style="font-size:11.5px; color:#64748b;">
-                    CASTEP 3×3 Optical Tensor + Kramers–Kronig + 2D Slab Renormalization + DFPT Dielectric &amp; Piezoelectric Analytics
-                  </div>
                   <div class="castep-tb-footer-right">
                     <button type="button" class="btn btn-primary btn-sm" onclick="copyOptSweepImageHD()"
                       title="Copy High-DPI PNG to clipboard">📋 Copy HD</button>
@@ -7463,9 +7377,6 @@
                     <span id="opt-sort-badge" class="pd-sort-pill">Sorted: X ↑</span>
                   </div>
                 </div>
-                <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">
-                  Drag rows via <strong>⋮⋮</strong> to reorder • Click any row to inspect its directional spectra, dielectric tensor &amp; piezoelectric moduli • Edit <strong>X</strong> or <strong>Case Name</strong> inline.
-                </div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                   <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                     <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
@@ -7488,7 +7399,7 @@
                     <tbody id="opt-cases-tbody">
                       <tr>
                         <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
-                          No CASTEP Optical folders loaded yet. Click <strong>📁 + Optics Folders</strong> or <strong>✨ MoSSe Demo</strong>.
+                          No optical cases loaded yet.
                         </td>
                       </tr>
                     </tbody>
@@ -7519,7 +7430,7 @@
                       <tbody id="opt-dielec-tbody">
                         <tr>
                           <td colspan="6" style="text-align:center; padding:14px; color:#64748b;">
-                            Load CASTEP Optics folders to inspect directional dielectric tensors, 2D slab renormalization &amp; anisotropy.
+                            Load optical cases to inspect directional dielectric tensors and anisotropy.
                           </td>
                         </tr>
                       </tbody>
@@ -7550,7 +7461,7 @@
                       <tbody id="opt-piezo-tbody">
                         <tr>
                           <td colspan="8" style="text-align:center; padding:14px; color:#64748b;">
-                            Load CASTEP DFPT <code>*.castep</code> (or click <strong>✨ MoSSe Demo</strong>) to inspect Piezoelectric Tensor e<sub>ij</sub>/d<sub>ij</sub> &amp; Born Z*.
+                            Load DFPT calculations to inspect piezoelectric tensors e<sub>ij</sub>/d<sub>ij</sub> and Born charges Z*.
                           </td>
                         </tr>
                       </tbody>
@@ -11296,18 +11207,18 @@
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
   <script src="matsci_tools.js?v=249_v116_vesta_viewer"
     onerror="this.src='/static/matsci_tools.js?v=249_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=249_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=249_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=250_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=250_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=249_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=249_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=249_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=249_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=249_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=249_v116_vesta_viewer'"></script>
-  <script src="optics_sweep.js?v=249_v116_vesta_viewer"
-    onerror="this.src='/static/optics_sweep.js?v=249_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=250_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=250_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=250_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=250_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=250_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=250_v116_vesta_viewer'"></script>
+  <script src="optics_sweep.js?v=250_v116_vesta_viewer"
+    onerror="this.src='/static/optics_sweep.js?v=250_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
   <script src="app.js?v=245_v116_vesta_viewer" onerror="this.src='/static/app.js?v=245_v116_vesta_viewer'"></script>

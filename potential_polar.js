@@ -5307,9 +5307,8 @@ function _polDrawMainCanvas() {
   if (isEmpty && typeof syncCanvasEmptyOverlay === "function") {
     syncCanvasEmptyOverlay(canvas, {
       icon: "🧲",
-      title: "Polarization, Ferroelectric &amp; Switching Barrier Studio",
-      subtitle: "Upload CASTEP Polarization or NEB Switching folders (<code>*.castep</code>, <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code>) — or click <strong>✨ MoSSe E-Field</strong> / <strong>🔄 FE Switch Demo</strong>.",
-      hint: "Analyzes centrosymmetry/polarity (32 PG + δ<sub>NCS</sub>), spontaneous P<sub>∥</sub>/P<sub>⊥</sub> &amp; ionic/electronic share, double-well E<sub>b</sub> &amp; LGD coercive field E<sub>c</sub>",
+      title: "Polarization, Ferroelectric &amp; Switching Studio",
+      subtitle: "Analyze centrosymmetry, in-plane and out-of-plane polarization, switching barriers E<sub>b</sub>, and slab potential V(z).",
       minHeight: 340
     });
     S.panelGeoms = [];
@@ -5357,11 +5356,10 @@ function _polDrawMainCanvas() {
     ctx.font = `700 ${titlePx}px ${uiSans}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Upload CASTEP Polarization Folders or Click '✨ MoSSe Demo'", width * 0.5, height * 0.5 - 20);
+    ctx.fillText("Polarization, Ferroelectric & Switching Studio", width * 0.5, height * 0.5 - 12);
     ctx.font = `${subPx}px ${uiSans}`;
     ctx.fillStyle = "#64748b";
-    ctx.fillText("Supports *.castep (Berry-Phase), *.cell (E-field), *.param & *.cst_esp / V(z)", width * 0.5, height * 0.5 + 4);
-    _polDrawSci(ctx, "Extracts P_{2D}, Dipole μ, ±n·P_{Q} Unwrapping, α / ε_{r}, Hirshfeld/Mulliken & Forces", width * 0.5, height * 0.5 + 24);
+    ctx.fillText("Analyze Berry-phase polarization, ferroelectric symmetry, switching barriers, and electrostatic potential.", width * 0.5, height * 0.5 + 12);
     ctx.restore();
     return;
   }
@@ -6759,7 +6757,7 @@ function _polRenderSummaryAndKpis() {
   const scrub = document.getElementById("pol-case-scrub-bar");
   if (!S.cases.length) {
     if (strip) {
-      strip.innerHTML = `<span>Add one or more CASTEP Polarization folders (<code>*.castep</code> with Berry-Phase Polarisation, Hirshfeld, Mulliken, Forces + companion <code>*.cell</code>, <code>*.param</code>, <code>*.cst_esp</code> / <code>*.pot_fmt</code> / <code>*.xcd</code>) — or click <strong>✨ MoSSe Demo</strong>.</span>`;
+      strip.innerHTML = `<span>Analyzes Berry-phase spontaneous polarization, ferroelectric symmetry, double-well switching barriers, and electrostatic potential.</span>`;
     }
     if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
     if (scrub) scrub.style.display = "none";
@@ -6931,7 +6929,7 @@ function _polRenderTables() {
   const tb1 = document.getElementById("pol-cases-tbody");
   if (tb1) {
     if (!S.cases.length) {
-      tb1.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">No CASTEP Polarization folders loaded yet. Click <strong>📁 + Polar Folders</strong> or <strong>✨ MoSSe Demo</strong>.</td></tr>`;
+      tb1.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">No polarization cases loaded yet.</td></tr>`;
     } else {
       tb1.innerHTML = S.cases.map((c, idx) => {
         const m = c.metrics;
@@ -7103,7 +7101,7 @@ function _polRenderTables() {
   if (tbFe) {
     if (!c) {
       if (metaFe) metaFe.textContent = "";
-      tbFe.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">Load CASTEP Polarization or NEB Switching folders (or click <strong>🔄 FE Switch Demo</strong>) to inspect ferroelectric symmetry, spontaneous polarization decomposition &amp; switching barriers.</td></tr>`;
+      tbFe.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">Load polarization or switching cases to inspect ferroelectric symmetry and barriers.</td></tr>`;
     } else {
       const m = c.metrics;
       const sym = m.symmetry || {};
@@ -7130,10 +7128,10 @@ function _polRenderTables() {
       } else if (fe?.mode === "field_landscape") {
         feRows.push(
           ["Energy–Polarization Landscape", `<strong>${_ppEsc(fe.regimeLabel)}</strong>`, `Energy span ΔE = <strong>${fe.eSpanMev.toFixed(2)} meV/f.u.</strong> (${fe.nImages} cases)`, fe.zeroCrossX !== null ? `Polarization flips sign at compensation field X(P=0) = <strong>${_polFmtSigned(fe.zeroCrossX, 3)} ${_ppEsc(fe.useIndexCoord ? "" : S.paramUnit)}</strong>` : "Polarization does not reverse sign within the loaded sweep range"],
-          ["Double-Well Switching Barrier E<sub>b</sub>", `<span style="color:#b45309; font-weight:700;">Requires zero-field NEB switching pathway</span>`, fe.hasVaryingExtEfield ? "Current dataset is an External Electric-Field sweep (Stark ΔE = −μ₀E − ½αE², not a zero-field structural barrier)" : "Loaded energies do not form an interior barrier maximum between two minima", "Upload zero-field NEB / distortion images (−P<sub>s</sub> → PE saddle → +P<sub>s</sub>) or click <strong>🔄 FE Switch Demo</strong>"]
+          ["Double-Well Switching Barrier E<sub>b</sub>", `<span style="color:#b45309; font-weight:700;">Requires zero-field NEB switching pathway</span>`, fe.hasVaryingExtEfield ? "Current dataset is an external electric-field sweep (Stark ΔE = −μ₀E − ½αE²)" : "Loaded energies do not form an interior barrier maximum between two minima", "Load zero-field NEB / distortion images (−P<sub>s</sub> → PE saddle → +P<sub>s</sub>) to extract E<sub>b</sub>"]
         );
       } else {
-        feRows.push(["Switching Barrier &amp; Double-Well", `<span style="color:#64748b;">Single structure loaded</span>`, "Load ≥ 2 E-field folders for E(P) landscape, or ≥ 3 zero-field NEB images for double-well E<sub>b</sub>", "Or click <strong>🔄 FE Switch Demo</strong> in sidebar to explore α-In<sub>2</sub>Se<sub>3</sub> double-well switching"]);
+        feRows.push(["Switching Barrier &amp; Double-Well", `<span style="color:#64748b;">Single structure loaded</span>`, "Load ≥ 2 E-field cases for E(P) landscape, or ≥ 3 zero-field NEB images for double-well E<sub>b</sub>", "—"]);
       }
       tbFe.innerHTML = feRows.map(([prop, val, det, note]) => `
         <tr>
@@ -7180,7 +7178,7 @@ function initPolSweepTab() {
     canvas.addEventListener("mouseleave", () => {
       const rd = document.getElementById("pol-plot-readout");
       if (rd && S.cases.length) {
-        rd.innerHTML = "Hover over any panel to inspect exact Berry-Phase polarization, dipole moment, charges, forces, or electrostatic potential.";
+        rd.innerHTML = "Hover over any panel to inspect polarization, dipole, or potential values.";
       }
     });
     if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["pol-main-canvas"]) {
