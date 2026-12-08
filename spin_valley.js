@@ -2509,6 +2509,7 @@
     SV_STATE.zoom = 1.0;
     SV_STATE.zoomTarget = "all";
     SV_STATE.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
+    if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("sv-main-canvas");
     _syncSpinValleyZoomUI();
     _syncControlsFromState();
     recomputeAllSpinValleyMetrics();
@@ -3319,7 +3320,7 @@
   //   (3) CBM Only ON  -> Main Band Plot + 1×2 Right Column (CBM @ K / K')
   //   (4) Both OFF     -> Clean Full-Width Band Structure
   // --------------------------------------------------------------------------
-  function _renderBandView(ctx, W, H, st, subRects, animFrame = null) {
+  function _renderBandView(ctx, W, H, st, subRects, animFrame = null, vpPanels = null) {
     const c = animFrame ? animFrame.c : SV_STATE.cases[SV_STATE.activeCaseIdx];
     const r = animFrame ? animFrame.r : SV_STATE.results[SV_STATE.activeCaseIdx];
     if (!c || !r) return;
@@ -3358,13 +3359,27 @@
     const padT = stackTitleAndLeg ? 66 : 46;
     const ph = Math.max(200, H - padT - padB);
 
-    const zA = (SV_STATE.panelZooms && SV_STATE.panelZooms.A) || 1.0;
-    const [kMin, kMax] = _svApplyAxisZoom(0, 1, zA);
-    const [eMin, eMax] = _svApplyAxisZoom(SV_STATE.bandEmin, SV_STATE.bandEmax, zA);
+    const vpA = (vpPanels && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.getViewport("sv-main-canvas", "band", "A")
+      : null;
+    const [kMin, kMax] = (vpA && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.applyRange(0, 1, vpA, "x")
+      : [0, 1];
+    const [eMin, eMax] = (vpA && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.applyRange(SV_STATE.bandEmin, SV_STATE.bandEmax, vpA, "y")
+      : [SV_STATE.bandEmin, SV_STATE.bandEmax];
     const toX = (kn) => padL + ((kn - kMin) / Math.max(1e-9, kMax - kMin)) * pw;
     const toY = (ev) => padT + ((eMax - ev) / Math.max(1e-9, eMax - eMin)) * ph;
 
     SV_STATE.plotBoxes = [{ type: "band", panelKey: "A", x: padL, y: padT, w: pw, h: ph, kMin, kMax, eMin, eMax }];
+    if (vpPanels) {
+      vpPanels.push({
+        key: "A", label: "(a) Band Structure",
+        px: padL, py: padT, pw, ph,
+        hitX: 0, hitY: 0, hitW: showAnyInset ? (padL + pw + 12) : W, hitH: H,
+        baseX: [0, 1], baseY: [SV_STATE.bandEmin, SV_STATE.bandEmax]
+      });
+    }
 
     // Draw Title cleanly above plot frame
     _drawRichTextSt(ctx, titleSegs, padL, stackTitleAndLeg ? 20 : (padT - 18), "left", titleSz, st, ink);
@@ -3633,23 +3648,25 @@
         ctx.fillText(title, ix + 8, iy + 6);
 
         // Physically tailored vertical framing (shared across K & K' when syncInsetY is ON so E_F aligns horizontally!)
-        const insetZoom = isCbm
-          ? ((SV_STATE.panelZooms && SV_STATE.panelZooms.B) || 1.0)
-          : ((SV_STATE.panelZooms && SV_STATE.panelZooms.C) || 1.0);
-        let iyMin, iyMax, vSpan;
+        let iyMinBase, iyMaxBase, vSpanBase;
         if (sharedWin) {
-          iyMin = sharedWin.yMin;
-          iyMax = sharedWin.yMax;
-          vSpan = Math.max(1e-4, iyMax - iyMin);
+          iyMinBase = sharedWin.yMin;
+          iyMaxBase = sharedWin.yMax;
+          vSpanBase = Math.max(1e-4, iyMaxBase - iyMinBase);
         } else {
           const dE = Math.abs(eUp - eDn);
           const vMid = (eUp + eDn) * 0.5;
-          vSpan = isCbm ? Math.max(0.036, dE * 3.4) : Math.max(0.10, dE * 2.25);
-          iyMin = isCbm ? (vMid - vSpan * 0.38) : (vMid - vSpan * 0.56);
-          iyMax = isCbm ? (vMid + vSpan * 0.62) : (vMid + vSpan * 0.44);
+          vSpanBase = isCbm ? Math.max(0.036, dE * 3.4) : Math.max(0.10, dE * 2.25);
+          iyMinBase = isCbm ? (vMid - vSpanBase * 0.38) : (vMid - vSpanBase * 0.56);
+          iyMaxBase = isCbm ? (vMid + vSpanBase * 0.62) : (vMid + vSpanBase * 0.44);
         }
-        [iyMin, iyMax] = _svApplyAxisZoom(iyMin, iyMax, insetZoom);
-        vSpan = Math.max(1e-4, iyMax - iyMin);
+        const vpIn = (vpPanels && typeof PlotViewportEngine !== "undefined")
+          ? PlotViewportEngine.getViewport("sv-main-canvas", "band", key)
+          : null;
+        const [iyMin, iyMax] = (vpIn && typeof PlotViewportEngine !== "undefined")
+          ? PlotViewportEngine.applyRange(iyMinBase, iyMaxBase, vpIn, "y")
+          : [iyMinBase, iyMaxBase];
+        const vSpan = Math.max(1e-4, iyMax - iyMin);
         const tickDec = vSpan < 0.14 ? 3 : 2;
         const innerPadL = isCompact ? (tickDec === 3 ? 43 : 39) : (tickDec === 3 ? 48 : 44);
         const innerPadR = isCompact ? 7 : 10;
@@ -3663,14 +3680,25 @@
         const loSoc = isCbm ? bi.cb : bi.vb;
         const upCol = isCbm ? bi.cuIdx : bi.vuIdx;
         const dnCol = isCbm ? bi.cdIdx : bi.vdIdx;
-        let dk = sharedWin ? sharedWin.dk : (isCbm ? 0.038 : 0.085);
+        let dkBase = sharedWin ? sharedWin.dk : (isCbm ? 0.038 : 0.085);
         if (!sharedWin && isCbm) {
-          const reach = measureCbmReach(vPos, iyMax);
-          if (reach > 0.004) dk = Math.max(0.022, Math.min(0.082, reach * 1.28));
+          const reach = measureCbmReach(vPos, iyMaxBase);
+          if (reach > 0.004) dkBase = Math.max(0.022, Math.min(0.082, reach * 1.28));
         }
-        dk = Math.max(0.004, dk / insetZoom);
-        const toIx = (kn) => bx + ((kn - (vPos - dk)) / (2 * dk)) * bw;
-        const toIy = (ev) => by + ((iyMax - ev) / (iyMax - iyMin)) * bh;
+        const [ikMin, ikMax] = (vpIn && typeof PlotViewportEngine !== "undefined")
+          ? PlotViewportEngine.applyRange(vPos - dkBase, vPos + dkBase, vpIn, "x")
+          : [vPos - dkBase, vPos + dkBase];
+        const dk = 0.5 * (ikMax - ikMin);
+        const toIx = (kn) => bx + ((kn - ikMin) / Math.max(1e-9, ikMax - ikMin)) * bw;
+        const toIy = (ev) => by + ((iyMax - ev) / Math.max(1e-9, iyMax - iyMin)) * bh;
+        if (vpPanels) {
+          vpPanels.push({
+            key, label: title,
+            px: bx, py: by, pw: bw, ph: bh,
+            hitX: ix, hitY: iy, hitW: iw, hitH: ih,
+            baseX: [vPos - dkBase, vPos + dkBase], baseY: [iyMinBase, iyMaxBase]
+          });
+        }
 
         ctx.save();
         ctx.beginPath();
@@ -4235,7 +4263,7 @@
   // --------------------------------------------------------------------------
   // VIEW 2: Dual-Panel K_C / K_V and -K_C / -K_V vs Parameter (Unified Style!)
   // --------------------------------------------------------------------------
-  function _renderDualEdgeView(ctx, W, H, st, subRects, animFrame = null) {
+  function _renderDualEdgeView(ctx, W, H, st, subRects, animFrame = null, vpPanels = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
     const ff = st.fontFamily;
@@ -4271,19 +4299,22 @@
 
     const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCHi, keyCLo, keyVHi, keyVLo) => {
       const pKey = pIdx === 0 ? "A" : "B";
-      const zP = (SV_STATE.panelZooms && SV_STATE.panelZooms[pKey]) || 1.0;
-      const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zP);
-      const [cMinP, cMaxP] = _svApplyAxisZoom(cMin, cMax, zP);
-      const [vMinP, vMaxP] = _svApplyAxisZoom(vMin, vMax, zP);
-
-      const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * panelW;
-      let toY_C, toY_V;
       const topH = useBreak ? (panelH * topFrac - breakGap * 0.5) : panelH;
       const botY = useBreak ? (padT + topH + breakGap) : padT;
       const botH = useBreak ? (panelH - topH - breakGap) : panelH;
 
-      let gMinP = Math.min(vMin, cMin), gMaxP = Math.max(vMax, cMax);
-      if (!useBreak) [gMinP, gMaxP] = _svApplyAxisZoom(gMinP, gMaxP, zP);
+      const hasPve = Boolean(vpPanels && typeof PlotViewportEngine !== "undefined");
+      const vpC = hasPve ? PlotViewportEngine.getViewport("sv-main-canvas", "dual_edge", useBreak ? `${pKey}_C` : pKey) : null;
+      const vpV = hasPve ? PlotViewportEngine.getViewport("sv-main-canvas", "dual_edge", useBreak ? `${pKey}_V` : pKey) : null;
+      const [xMinP, xMaxP] = hasPve ? PlotViewportEngine.applyRange(xMin, xMax, vpV, "x") : [xMin, xMax];
+      const [cMinP, cMaxP] = hasPve ? PlotViewportEngine.applyRange(cMin, cMax, vpC, "y") : [cMin, cMax];
+      const [vMinP, vMaxP] = hasPve ? PlotViewportEngine.applyRange(vMin, vMax, vpV, "y") : [vMin, vMax];
+
+      const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * panelW;
+      let toY_C, toY_V;
+
+      const gMinBase = Math.min(vMin, cMin), gMaxBase = Math.max(vMax, cMax);
+      const [gMinP, gMaxP] = (!useBreak && hasPve) ? PlotViewportEngine.applyRange(gMinBase, gMaxBase, vpV, "y") : [gMinBase, gMaxBase];
 
       if (useBreak) {
         toY_C = (ev) => padT + ((cMaxP - ev) / Math.max(1e-9, cMaxP - cMinP)) * topH;
@@ -4301,6 +4332,33 @@
         x: x0, y: padT, w: panelW, h: panelH,
         xMin: xMinP, xMax: xMaxP, yMin: useBreak ? vMinP : gMinP, yMax: useBreak ? cMaxP : gMaxP
       });
+      if (vpPanels) {
+        const hitX = pIdx === 0 ? 0 : (x0 - gapX * 0.45);
+        const hitW = pIdx === 0 ? (x0 + panelW + gapX * 0.45) : (W - hitX);
+        if (useBreak) {
+          vpPanels.push(
+            {
+              key: `${pKey}_C`, label: `(${pKey.toLowerCase()}) Valley ${vLabel} CBM`,
+              px: x0, py: padT, pw: panelW, ph: topH,
+              hitX, hitY: 0, hitW, hitH: padT + topH + breakGap * 0.5,
+              baseX: [xMin, xMax], baseY: [cMin, cMax]
+            },
+            {
+              key: `${pKey}_V`, label: `(${pKey.toLowerCase()}) Valley ${vLabel} VBM`,
+              px: x0, py: botY, pw: panelW, ph: botH,
+              hitX, hitY: padT + topH + breakGap * 0.5, hitW, hitH: H - (padT + topH + breakGap * 0.5),
+              baseX: [xMin, xMax], baseY: [vMin, vMax]
+            }
+          );
+        } else {
+          vpPanels.push({
+            key: pKey, label: `(${pKey.toLowerCase()}) Valley ${vLabel}`,
+            px: x0, py: padT, pw: panelW, ph: panelH,
+            hitX, hitY: 0, hitW, hitH: H,
+            baseX: [xMin, xMax], baseY: [gMinBase, gMaxBase]
+          });
+        }
+      }
 
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x0, padT, panelW, panelH);
@@ -4537,7 +4595,7 @@
   // --------------------------------------------------------------------------
   // VIEW 3: Spin Splitting & Valley Splitting Curves (meV vs Parameter)
   // --------------------------------------------------------------------------
-  function _renderSplittingView(ctx, W, H, st, subRects, animFrame = null) {
+  function _renderSplittingView(ctx, W, H, st, subRects, animFrame = null, vpPanels = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
     const actR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
@@ -4558,19 +4616,35 @@
 
     const drawMultiSeriesPanel = (pIdx, key, x0, title, yLabel, seriesList) => {
       const pKey = pIdx === 0 ? "A" : "B";
-      const zP = (SV_STATE.panelZooms && SV_STATE.panelZooms[pKey]) || 1.0;
       const allY = seriesList.flatMap(s => s.vals).filter(Number.isFinite);
-      let yMin = Math.min(0, ...allY), yMax = Math.max(0, ...allY);
-      const span = Math.max(20, yMax - yMin);
-      yMin -= span * 0.12; yMax += span * 0.18;
+      let yMinBase = Math.min(0, ...allY), yMaxBase = Math.max(0, ...allY);
+      const span = Math.max(20, yMaxBase - yMinBase);
+      yMinBase -= span * 0.12; yMaxBase += span * 0.18;
 
-      const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zP);
-      [yMin, yMax] = _svApplyAxisZoom(yMin, yMax, zP);
+      const vpP = (vpPanels && typeof PlotViewportEngine !== "undefined")
+        ? PlotViewportEngine.getViewport("sv-main-canvas", "splitting", pKey)
+        : null;
+      const [xMinP, xMaxP] = (vpP && typeof PlotViewportEngine !== "undefined")
+        ? PlotViewportEngine.applyRange(xMin, xMax, vpP, "x")
+        : [xMin, xMax];
+      const [yMin, yMax] = (vpP && typeof PlotViewportEngine !== "undefined")
+        ? PlotViewportEngine.applyRange(yMinBase, yMaxBase, vpP, "y")
+        : [yMinBase, yMaxBase];
 
       const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * pw;
       const toY = (yv) => padT + ((yMax - yv) / Math.max(1e-9, yMax - yMin)) * ph;
 
       SV_STATE.plotBoxes.push({ type: "splitting", panelKey: pKey, panelIdx: pIdx, x: x0, y: padT, w: pw, h: ph, xMin: xMinP, xMax: xMaxP, yMin, yMax });
+      if (vpPanels) {
+        const hitX = pIdx === 0 ? 0 : (x0 - gapX * 0.45);
+        const hitW = pIdx === 0 ? (x0 + pw + gapX * 0.45) : (W - hitX);
+        vpPanels.push({
+          key: pKey, label: pIdx === 0 ? "(a) Spin Splitting" : "(b) Valley Splitting",
+          px: x0, py: padT, pw, ph,
+          hitX, hitY: 0, hitW, hitH: H,
+          baseX: [xMin, xMax], baseY: [yMinBase, yMaxBase]
+        });
+      }
 
       const titleY = legOutside ? 21 : (padT - 15);
       if (Array.isArray(title)) {
@@ -4755,7 +4829,7 @@
   // --------------------------------------------------------------------------
   // VIEW 4: Spin/Valley Polarization (%) vs Parameter + 2D Brillouin Zone Map
   // --------------------------------------------------------------------------
-  function _renderPolarizationView(ctx, W, H, st, subRects, animFrame = null) {
+  function _renderPolarizationView(ctx, W, H, st, subRects, animFrame = null, vpPanels = null) {
     const res = SV_STATE.results;
     if (!res.length) return;
     const actAnimR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
@@ -4773,15 +4847,32 @@
     const xPad = (xMax - xMin) * 0.06;
     xMin -= xPad; xMax += xPad;
 
-    const zA = (SV_STATE.panelZooms && SV_STATE.panelZooms.A) || 1.0;
-    const zB = (SV_STATE.panelZooms && SV_STATE.panelZooms.B) || 1.0;
-    const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zA);
-    const [yMinP, yMaxP] = _svApplyAxisZoom(-110, 110, zA);
+    const vpA = (vpPanels && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.getViewport("sv-main-canvas", "polarization", "A")
+      : null;
+    const vpB = (vpPanels && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.getViewport("sv-main-canvas", "polarization", "B")
+      : null;
+    const [xMinP, xMaxP] = (vpA && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.applyRange(xMin, xMax, vpA, "x")
+      : [xMin, xMax];
+    const [yMinP, yMaxP] = (vpA && typeof PlotViewportEngine !== "undefined")
+      ? PlotViewportEngine.applyRange(-110, 110, vpA, "y")
+      : [-110, 110];
+    const isPolDefaultY = Math.abs(yMinP + 110) < 1e-2 && Math.abs(yMaxP - 110) < 1e-2;
 
     const toX = (xv) => padL + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * pw;
     const toY = (pv) => padT + ((yMaxP - pv) / Math.max(1e-9, yMaxP - yMinP)) * ph;
 
     SV_STATE.plotBoxes = [{ type: "polarization", panelKey: "A", x: padL, y: padT, w: pw, h: ph, xMin: xMinP, xMax: xMaxP, yMin: yMinP, yMax: yMaxP }];
+    if (vpPanels) {
+      vpPanels.push({
+        key: "A", label: "(a) Valley & Spin Polarization (%)",
+        px: padL, py: padT, pw, ph,
+        hitX: 0, hitY: 0, hitW: padL + pw + 14, hitH: H,
+        baseX: [xMin, xMax], baseY: [-110, 110]
+      });
+    }
 
     const svPal = _getSvPalette();
     const series = [
@@ -4802,7 +4893,7 @@
     ctx.fillRect(padL, padT, pw, ph);
 
     const xTickVals = _niceTicks(xMinP, xMaxP, 5);
-    const yTickVals = Math.abs(zA - 1.0) < 1e-3 ? [-100, -50, 0, 50, 100] : _niceTicks(yMinP, yMaxP, 5);
+    const yTickVals = isPolDefaultY ? [-100, -50, 0, 50, 100] : _niceTicks(yMinP, yMaxP, 5);
     const xTickPx = xTickVals.map(toX).filter(px => px >= padL - 1 && px <= padL + pw + 1);
     const yTickPx = yTickVals.map(toY).filter(py => py >= padT - 1 && py <= padT + ph + 1);
 
@@ -4942,9 +5033,21 @@
     ctx.fillRect(bx0, padT, bzW, ph);
     _drawAxisBoxUnified(ctx, bx0, padT, bzW, ph, st, { compact: true });
 
-    const cx = bx0 + bzW * 0.5;
-    const cy = padT + (ph - 102) * 0.48;
+    const bzPlotH = Math.max(60, ph - 102);
+    const zB = vpB ? (1.0 / Math.max(0.05, Math.max(vpB.x1 - vpB.x0, vpB.y1 - vpB.y0))) : 1.0;
+    const panBx = vpB ? (0.5 - 0.5 * (vpB.x0 + vpB.x1)) * bzW * zB : 0;
+    const panBy = vpB ? (0.5 - 0.5 * (vpB.y0 + vpB.y1)) * bzPlotH * zB : 0;
+    const cx = bx0 + bzW * 0.5 + panBx;
+    const cy = padT + bzPlotH * 0.48 - panBy;
     const R = Math.min(bzW * 0.30, (ph - 114) * 0.36) * zB;
+    if (vpPanels) {
+      vpPanels.push({
+        key: "B", label: `(b) ${preset.bzType.toUpperCase()} Brillouin Zone`,
+        px: bx0, py: padT, pw: bzW, ph: bzPlotH,
+        hitX: bx0 - 8, hitY: 0, hitW: W - (bx0 - 8), hitH: H,
+        preserveAspect: true
+      });
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -5124,11 +5227,13 @@
       ? _svBuildInterpolatedFrame(floatIdxOverride)
       : null;
 
-    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH, st, subRects, animFrame);
-    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH, st, subRects, animFrame);
-    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH, st, subRects, animFrame);
-    else _renderPolarizationView(ctx, baseW, baseH, st, subRects, animFrame);
+    const vpPanels = targetCanvas ? null : [];
+    if (SV_STATE.activeView === "band") _renderBandView(ctx, baseW, baseH, st, subRects, animFrame, vpPanels);
+    else if (SV_STATE.activeView === "dual_edge") _renderDualEdgeView(ctx, baseW, baseH, st, subRects, animFrame, vpPanels);
+    else if (SV_STATE.activeView === "splitting") _renderSplittingView(ctx, baseW, baseH, st, subRects, animFrame, vpPanels);
+    else _renderPolarizationView(ctx, baseW, baseH, st, subRects, animFrame, vpPanels);
 
+    if (vpPanels) canvas._vpPanels = vpPanels;
     canvas._subPanelRects = subRects;
     canvas._singlePanelExactTable = () => _buildExportRows();
     ctx.restore();
@@ -5752,43 +5857,36 @@
             dataItems: []
           };
         }
-        canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click any sub-panel to Copy HD Image or TSV";
+        canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
         canvas.addEventListener("contextmenu", (ev) => {
           if (typeof showCastepPlotContextMenu === "function") {
             ev.preventDefault();
             showCastepPlotContextMenu("sv-main-canvas", ev.clientX, ev.clientY);
           }
         });
-        const _svHitPanel = (ev) => {
-          const rect = canvas.getBoundingClientRect();
-          const fracX = (ev.clientX - rect.left) / Math.max(1, rect.width);
-          const fracY = (ev.clientY - rect.top) / Math.max(1, rect.height);
-          if (SV_STATE.activeView === "band") {
-            const showV = SV_STATE.showVbmInsets !== false;
-            const showC = SV_STATE.showCbmInsets !== false;
-            if ((showV || showC) && fracX > 0.58) {
-              if (showC && showV) return fracY < 0.5 ? "B" : "C";
-              return showC ? "B" : "C";
-            }
-            return "A";
-          }
-          if (SV_STATE.activeView === "polarization") {
-            return fracX < 0.65 ? "A" : "B";
-          }
-          return fracX < 0.5 ? "A" : "B";
-        };
-        canvas.addEventListener("wheel", (ev) => {
-          if (!SV_STATE.results.length || !ev.ctrlKey) return;
-          ev.preventDefault();
-          const hit = _svHitPanel(ev);
-          window.stepSpinValleyZoom(ev.deltaY < 0 ? 1 : -1, hit);
-        }, { passive: false });
-        canvas.addEventListener("dblclick", (ev) => {
-          if (!SV_STATE.results.length) return;
-          const hit = _svHitPanel(ev);
-          window.resetSpinValleyZoom(hit);
-          if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
-        });
+        if (typeof PlotViewportEngine !== "undefined") {
+          PlotViewportEngine.attach(canvas, {
+            isActive: () => SV_STATE.results.length > 0,
+            getViewKey: () => SV_STATE.activeView || "dual_edge",
+            getPanels: () => canvas._vpPanels || [],
+            onViewportChange: (pKey, vp, vKey) => {
+              // In broken-Y dual_edge view, keep shared X-axis synced across CBM (A_C) & VBM (A_V) of the same valley panel!
+              if (vKey === "dual_edge" && (pKey.endsWith("_C") || pKey.endsWith("_V"))) {
+                const mate = pKey.endsWith("_C") ? `${pKey.slice(0, -2)}_V` : `${pKey.slice(0, -2)}_C`;
+                const mv = PlotViewportEngine.getViewport(canvas, vKey, mate);
+                mv.x0 = vp.x0;
+                mv.x1 = vp.x1;
+              }
+            },
+            onResetPanel: (pKey, vKey) => {
+              if (vKey === "dual_edge" && (pKey.endsWith("_C") || pKey.endsWith("_V"))) {
+                const mate = pKey.endsWith("_C") ? `${pKey.slice(0, -2)}_V` : `${pKey.slice(0, -2)}_C`;
+                PlotViewportEngine.reset(canvas, vKey, mate);
+              }
+            },
+            onRender: () => renderSpinValleyCanvas()
+          });
+        }
         canvas.addEventListener("mousemove", (ev) => {
           if (!SV_STATE.results.length || !readout) return;
           const rect = canvas.getBoundingClientRect();

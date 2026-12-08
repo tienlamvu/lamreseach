@@ -1603,22 +1603,29 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
 
   const useAng = an.opts.xUnit !== "frac";
   const xFullMax = useAng ? pot.cLen : 1.0;
-  const hasOverride = Number.isFinite(an.opts.zoomOverride);
-  const zFactor = hasOverride ? Math.max(0.4, an.opts.zoomOverride) : (CASTEP_POT_POL_STATE.zoom || 1.0);
-  const xMid = 0.5 * xFullMax + (hasOverride ? 0 : (CASTEP_POT_POL_STATE.panX || 0));
-  const xHalf = (0.5 * xFullMax) / zFactor;
-  const xLo = hasOverride ? (xMid - xHalf) : Math.max(0, xMid - xHalf);
-  const xHi = hasOverride ? (xMid + xHalf) : Math.min(xFullMax, xMid + xHalf);
-
   const vals = pot.pts.map(p => p.vPlot);
-  let yMin = Math.min(...vals), yMax = Math.max(...vals);
-  const ySpan = Math.max(2.0, yMax - yMin);
-  yMin -= ySpan * 0.14;
-  yMax += ySpan * 0.15;
-  if (hasOverride && Math.abs(zFactor - 1.0) > 1e-3) {
-    const yMid = 0.5 * (yMin + yMax), yHalf = 0.5 * (yMax - yMin) / zFactor;
-    yMin = yMid - yHalf;
-    yMax = yMid + yHalf;
+  let yMinBase = Math.min(...vals), yMaxBase = Math.max(...vals);
+  const ySpan = Math.max(2.0, yMaxBase - yMinBase);
+  yMinBase -= ySpan * 0.14;
+  yMaxBase += ySpan * 0.15;
+
+  let xLo = 0, xHi = xFullMax, yMin = yMinBase, yMax = yMaxBase;
+  const vpPot = an.opts.vpOverride || null;
+  if (vpPot && typeof PlotViewportEngine !== "undefined") {
+    [xLo, xHi] = PlotViewportEngine.applyRange(0, xFullMax, vpPot, "x", { minFloor: 0, preserveSpanOnClamp: true });
+    [yMin, yMax] = PlotViewportEngine.applyRange(yMinBase, yMaxBase, vpPot, "y");
+  } else {
+    const hasOverride = Number.isFinite(an.opts.zoomOverride);
+    const zFactor = hasOverride ? Math.max(0.4, an.opts.zoomOverride) : (CASTEP_POT_POL_STATE.zoom || 1.0);
+    const xMid = 0.5 * xFullMax + (hasOverride ? 0 : (CASTEP_POT_POL_STATE.panX || 0));
+    const xHalf = (0.5 * xFullMax) / zFactor;
+    xLo = hasOverride ? (xMid - xHalf) : Math.max(0, xMid - xHalf);
+    xHi = hasOverride ? (xMid + xHalf) : Math.min(xFullMax, xMid + xHalf);
+    if (hasOverride && Math.abs(zFactor - 1.0) > 1e-3) {
+      const yMid = 0.5 * (yMin + yMax), yHalf = 0.5 * (yMax - yMin) / zFactor;
+      yMin = yMid - yHalf;
+      yMax = yMid + yHalf;
+    }
   }
 
   const toX = (xv) => x0 + ((xv - xLo) / Math.max(1e-6, xHi - xLo)) * w;
@@ -1960,6 +1967,8 @@ function _ppDrawMainCanvas(canvas, an) {
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
+  canvas._logicalW = width;
+  canvas._logicalH = height;
   canvas.style.width = "100%";
   canvas.style.maxWidth = `${width}px`;
   canvas.style.height = "auto";
@@ -1972,21 +1981,23 @@ function _ppDrawMainCanvas(canvas, an) {
   ctx.fillRect(0, 0, width, height);
 
   const layout = an.opts.layout || "dual";
+  const vpPot = typeof PlotViewportEngine !== "undefined" ? PlotViewportEngine.getViewport("castep-potential-canvas", layout, "POT") : null;
+  const anWithVp = { ...an, opts: { ...an.opts, vpOverride: vpPot } };
   const geoms = [];
   const subRects = [];
 
   if (layout === "pot_only") {
-    const gP = _ppDrawPotentialPanel(ctx, 0, 0, width, height, an, st);
+    const gP = _ppDrawPotentialPanel(ctx, 0, 0, width, height, anWithVp, st);
     geoms.push(gP);
     subRects.push({ key: "pot_profile", label: "Electrostatic Potential V(z)", x: 0, y: 0, w: width, h: height, pngName: `${an.seed}_Potential_Profile.png`, buildExactTable: () => _ppBuildPotentialTable(an) });
   } else if (layout === "pol_only") {
-    const gPol = _ppDrawPolarizationPanel(ctx, 0, 0, width, height, an, st);
+    const gPol = _ppDrawPolarizationPanel(ctx, 0, 0, width, height, anWithVp, st);
     geoms.push(gPol);
     subRects.push({ key: "pol_summary", label: "Polarization & Dipole Comparison", x: 0, y: 0, w: width, h: height, pngName: `${an.seed}_Polarization.png`, buildExactTable: () => _ppBuildPolarizationTable(an) });
   } else {
     const leftW = Math.round(width * 0.58);
-    const gP = _ppDrawPotentialPanel(ctx, 0, 0, leftW, height, an, st);
-    const gPol = _ppDrawPolarizationPanel(ctx, leftW, 0, width - leftW, height, an, st);
+    const gP = _ppDrawPotentialPanel(ctx, 0, 0, leftW, height, anWithVp, st);
+    const gPol = _ppDrawPolarizationPanel(ctx, leftW, 0, width - leftW, height, anWithVp, st);
     geoms.push(gP, gPol);
     subRects.push(
       { key: "pot_profile", label: "Electrostatic Potential V(z)", x: 0, y: 0, w: leftW, h: height, pngName: `${an.seed}_Potential_Profile.png`, buildExactTable: () => _ppBuildPotentialTable(an) },
@@ -1996,6 +2007,20 @@ function _ppDrawMainCanvas(canvas, an) {
 
   CASTEP_POT_POL_STATE.panelGeoms = geoms;
   canvas._subPanelRects = subRects;
+  const potG = geoms.find(g => g && g.id === "POT");
+  canvas._vpPanels = potG && an.pot ? [{
+    key: "POT",
+    label: "Electrostatic Potential V(z)",
+    px: potG.x0, py: potG.y0, pw: potG.w, ph: potG.h,
+    hitX: 0, hitY: 0, hitW: layout === "dual" ? Math.round(width * 0.58) : width, hitH: height,
+    xFloor: 0,
+    baseX: [0, an.opts.xUnit !== "frac" ? an.pot.cLen : 1.0],
+    baseY: (() => {
+      const vs = an.pot.pts.map(p => p.vPlot);
+      const lo = Math.min(...vs), hi = Math.max(...vs), sp = Math.max(2.0, hi - lo);
+      return [lo - sp * 0.14, hi + sp * 0.15];
+    })()
+  }] : [];
   ctx.restore();
 }
 
@@ -2016,7 +2041,7 @@ function initCastepPotentialPane() {
       dataItems: []
     };
   }
-  canvas.title = "Hover over V(z) for exact potential values • Ctrl+Scroll to zoom • Double-click to reset • Right-click any sub-plot to Copy HD Image or TSV Data";
+  canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset • Right-Click: Copy HD/TSV";
   canvas.addEventListener("contextmenu", (ev) => {
     if (typeof showCastepPlotContextMenu === "function") {
       ev.preventDefault();
@@ -2030,7 +2055,9 @@ function initCastepPotentialPane() {
     const g = (CASTEP_POT_POL_STATE.panelGeoms || []).find(p => p.id === "POT");
     if (!g) return;
     const br = canvas.getBoundingClientRect();
-    const mx = ev.clientX - br.left, my = ev.clientY - br.top;
+    const log = typeof getCanvasLogicalSize === "function" ? getCanvasLogicalSize(canvas) : { w: br.width, h: br.height };
+    const mx = (ev.clientX - br.left) * (log.w / Math.max(1, br.width));
+    const my = (ev.clientY - br.top) * (log.h / Math.max(1, br.height));
     if (mx < g.x0 || mx > g.x0 + g.w || my < g.y0 || my > g.y0 + g.h) return;
     const xVal = g.xLo + ((mx - g.x0) / g.w) * (g.xHi - g.xLo);
     const best = an.pot.pts.reduce((a, b) => {
@@ -2040,12 +2067,16 @@ function initCastepPotentialPane() {
     const relF = an.pot.fermiEv !== null ? ` • V − E<sub>F</sub> = <strong>${(best.vRaw - an.pot.fermiEv).toFixed(4)} eV</strong>` : "";
     rd.innerHTML = `<strong>Electrostatic Potential V(z)</strong> • z = <strong>${best.zA.toFixed(3)} Å</strong> (frac = ${best.u.toFixed(4)}) | <span style="color:#6d28d9; font-weight:700;">V(z) = ${best.vPlot.toFixed(4)} eV</span>${relF}`;
   });
-  canvas.addEventListener("wheel", (ev) => {
-    if (!ev.ctrlKey || !CASTEP_POT_POL_STATE.lastAnalysis?.pot) return;
-    ev.preventDefault();
-    zoomCastepPotentialPlot(ev.deltaY < 0 ? 1.2 : 1 / 1.2);
-  }, { passive: false });
-  canvas.addEventListener("dblclick", () => resetCastepPotentialZoom());
+  if (typeof PlotViewportEngine !== "undefined") {
+    PlotViewportEngine.attach(canvas, {
+      isActive: () => Boolean(CASTEP_POT_POL_STATE.lastAnalysis?.pot),
+      getViewKey: () => CASTEP_POT_POL_STATE.lastAnalysis?.opts?.layout || "dual",
+      getPanels: () => canvas._vpPanels || [],
+      onRender: () => {
+        if (CASTEP_POT_POL_STATE.lastAnalysis) _ppDrawMainCanvas(canvas, CASTEP_POT_POL_STATE.lastAnalysis);
+      }
+    });
+  }
 }
 
 function renderCastepPotentialPane() {
@@ -2243,6 +2274,7 @@ window.zoomCastepPotentialPlot = zoomCastepPotentialPlot;
 function resetCastepPotentialZoom() {
   CASTEP_POT_POL_STATE.zoom = 1.0;
   CASTEP_POT_POL_STATE.panX = 0;
+  if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("castep-potential-canvas");
   renderCastepPotentialPane();
 }
 window.resetCastepPotentialZoom = resetCastepPotentialZoom;
@@ -4320,8 +4352,8 @@ function resetPolSweepSettings() {
   S.zoom = 1.0;
   S.zoomTarget = "all";
   S.panelZooms = { A: 1.0, B: 1.0 };
+  if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("pol-main-canvas");
   _polSyncControlInputs();
-  syncPolSweepZoomUI();
   _polRecomputeAll();
   renderPolSweepAll();
 }
@@ -4681,15 +4713,17 @@ function _polFmtTick(v, step) {
 }
 
 function _polDrawBoxAxes(ctx, px, py, pw, ph, xLoIn, xHiIn, yLoIn, yHiIn, xLabel, yLabel, title, st, opts = {}) {
-  const zoom = Number(opts.zoom) || 1.0;
   const doZoomX = opts.zoomX !== undefined ? Boolean(opts.zoomX) : !opts.hideXTicks;
   const doZoomY = opts.zoomY !== undefined ? Boolean(opts.zoomY) : true;
-  const [xLo, xHi] = doZoomX
-    ? _polApplyAxisZoom(xLoIn, xHiIn, zoom, { minFloor: opts.xFloor, preserveSpanOnClamp: opts.xFloor !== undefined })
-    : [xLoIn, xHiIn];
-  const [yLo, yHi] = doZoomY
-    ? _polApplyAxisZoom(yLoIn, yHiIn, zoom, { minFloor: opts.yFloor })
-    : [yLoIn, yHiIn];
+  let xLo = xLoIn, xHi = xHiIn, yLo = yLoIn, yHi = yHiIn;
+  if (opts.vp && typeof PlotViewportEngine !== "undefined") {
+    if (doZoomX) [xLo, xHi] = PlotViewportEngine.applyRange(xLoIn, xHiIn, opts.vp, "x", { minFloor: opts.xFloor, preserveSpanOnClamp: opts.xFloor !== undefined });
+    if (doZoomY) [yLo, yHi] = PlotViewportEngine.applyRange(yLoIn, yHiIn, opts.vp, "y", { minFloor: opts.yFloor });
+  } else {
+    const zoom = Number(opts.zoom) || 1.0;
+    if (doZoomX) [xLo, xHi] = _polApplyAxisZoom(xLoIn, xHiIn, zoom, { minFloor: opts.xFloor, preserveSpanOnClamp: opts.xFloor !== undefined });
+    if (doZoomY) [yLo, yHi] = _polApplyAxisZoom(yLoIn, yHiIn, zoom, { minFloor: opts.yFloor });
+  }
   const xTk = _polNiceTicks(xLo, xHi, opts.xTicks || 5);
   const yTk = _polNiceTicks(yLo, yHi, opts.yTicks || 5);
   const toX = (x) => px + ((x - xLo) / Math.max(1e-12, xHi - xLo)) * pw;
@@ -4805,7 +4839,7 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLoIn, xHiIn, yLoIn, yHiIn, xLabel
   }
 
   ctx.restore();
-  return { px, py, pw, ph, xLo, xHi, yLo, yHi, toX, toY };
+  return { px, py, pw, ph, xLo, xHi, yLo, yHi, baseX: [xLoIn, xHiIn], baseY: [yLoIn, yHiIn], lockX: !doZoomX, toX, toY };
 }
 
 function _polShortName(s, maxLen = 22) {
@@ -4813,7 +4847,7 @@ function _polShortName(s, maxLen = 22) {
   return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
 }
 
-function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)", zoom = 1.0) {
+function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)", vpOrZoom = null) {
   const m = c.metrics;
   const padL = 74, padR = 22, padT = 44, padB = 56;
   const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
@@ -4827,7 +4861,10 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   const allVals = axes.flatMap(a => [a.el, a.ion, a.tot, 0]);
   const vMin = Math.min(...allVals), vMax = Math.max(...allVals);
   const pad = Math.max(0.08, (vMax - vMin) * 0.24);
-  const [yLo, yHi] = _polApplyAxisZoom(vMin - pad, vMax + pad, zoom);
+  const yLoBase = vMin - pad, yHiBase = vMax + pad;
+  const [yLo, yHi] = (vpOrZoom && typeof vpOrZoom === "object" && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.applyRange(yLoBase, yHiBase, vpOrZoom, "y")
+    : _polApplyAxisZoom(yLoBase, yHiBase, typeof vpOrZoom === "number" ? vpOrZoom : 1.0);
   const toY = (v) => py + ph - ((v - yLo) / Math.max(1e-9, yHi - yLo)) * ph;
   const yZero = toY(0);
 
@@ -5005,10 +5042,10 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   ctx.textBaseline = "alphabetic";
   _polDrawSci(ctx, callTxt, px + pw * 0.5, py + ph + 40);
   ctx.restore();
-  return { id: "BERRY_BARS", px, py, pw, ph, xLo: 0, xHi: 3, yLo, yHi, axes };
+  return { id: "BERRY_BARS", px, py, pw, ph, xLo: 0, xHi: 3, yLo, yHi, baseX: [0, 3], baseY: [yLoBase, yHiBase], lockX: true, axes };
 }
 
-function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)", zoom = 1.0) {
+function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)", vpOrZoom = null) {
   const m = c.metrics;
   const atoms = m.atomRows || [];
   const padL = 68, padR = 22, padT = 44, padB = 56;
@@ -5042,7 +5079,10 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)",
   const zVals = atoms.map(a => a.zSlabA);
   const zMin = Math.min(...zVals), zMax = Math.max(...zVals);
   const zSpan = Math.max(2.0, zMax - zMin);
-  const [zLo, zHi] = _polApplyAxisZoom(zMin - zSpan * 0.28, zMax + zSpan * 0.34, zoom);
+  const zLoBase = zMin - zSpan * 0.28, zHiBase = zMax + zSpan * 0.34;
+  const [zLo, zHi] = (vpOrZoom && typeof vpOrZoom === "object" && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.applyRange(zLoBase, zHiBase, vpOrZoom, "y")
+    : _polApplyAxisZoom(zLoBase, zHiBase, typeof vpOrZoom === "number" ? vpOrZoom : 1.0);
   const toY = (z) => py + ph - ((z - zLo) / (zHi - zLo)) * ph;
 
   // Y ticks (z in Å)
@@ -5255,7 +5295,7 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)",
   const dStr = `d_{slab} = ${c.crys.dOuterA.toFixed(3)} Å  •  c = ${c.crys.cLen.toFixed(3)} Å  •  max|F_{z}| = ${m.maxFz.toFixed(4)} eV/Å`;
   _polDrawSci(ctx, dStr, px + pw * 0.5, py + ph + 40);
   ctx.restore();
-  return { id: "SLAB_VIEW", px, py, pw, ph, yLo: zLo, yHi: zHi };
+  return { id: "SLAB_VIEW", px, py, pw, ph, yLo: zLo, yHi: zHi, baseX: [0, 1], baseY: [zLoBase, zHiBase], lockX: true };
 }
 
 function _polDrawMainCanvas() {
@@ -5283,8 +5323,9 @@ function _polDrawMainCanvas() {
   // Loaded 2-panel figures use min 820px logical space with uniform `width: 100%; height: auto`
   // so aspect ratio is ALWAYS 100% preserved and zooming ONLY scales each sub-figure's data axes (NEVER the full image!).
   const baseW = Math.max(820, Math.min(1060, Math.floor(parentW)));
-  const zA = isEmpty ? 1.0 : ((S.panelZooms && S.panelZooms.A) || 1.0);
-  const zB = isEmpty ? 1.0 : ((S.panelZooms && S.panelZooms.B) || 1.0);
+  const _getPolVp = (pk) => (typeof PlotViewportEngine !== "undefined" ? PlotViewportEngine.getViewport("pol-main-canvas", S.activeView || "sweep_p", pk) : { x0: 0, x1: 1, y0: 0, y1: 1 });
+  const vpA = isEmpty ? null : _getPolVp("A");
+  const vpB = isEmpty ? null : _getPolVp("B");
   const width = baseW;
   const height = isEmpty ? 340 : 455;
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
@@ -5335,8 +5376,8 @@ function _polDrawMainCanvas() {
   if (S.activeView === "sweep_p") {
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
       // Single-case rich Berry + Slab visualization
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
-      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gA, gB);
     } else {
       // PANEL (a): Primary Polarization / Dipole vs Sweep X
@@ -5361,7 +5402,7 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
-        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, zoom: zA }
+        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, vp: vpA }
       );
 
       ctx.save();
@@ -5482,7 +5523,7 @@ function _polDrawMainCanvas() {
         xMin - xPad, xMax + xPad, yBMin - yBPad, yBMax + yBPad,
         xUnitLbl, hasE ? "Relative Energy ΔE_{cor} (meV)" : "Helmholtz Step ΔΦ (eV)",
         hasE ? "(b) Stark Energy ΔE_{cor} & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
-        st, { zeroXLine: true, rightAxis: hasE, zoom: zB }
+        st, { zeroXLine: true, rightAxis: hasE, vp: vpB }
       );
 
       ctx.save();
@@ -5511,7 +5552,9 @@ function _polDrawMainCanvas() {
         if (phiVals.length >= 2) {
           const pLo = Math.min(...phiVals), pHi = Math.max(...phiVals);
           const pPad = Math.max(0.05, (pHi - pLo) * 0.18);
-          const [rLo, rHi] = _polApplyAxisZoom(pLo - pPad, pHi + pPad, zB);
+          const [rLo, rHi] = (typeof PlotViewportEngine !== "undefined")
+            ? PlotViewportEngine.applyRange(pLo - pPad, pHi + pPad, vpB, "y")
+            : [pLo - pPad, pHi + pPad];
           const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
           ctx.strokeStyle = "#b45309";
           ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95);
@@ -5568,14 +5611,14 @@ function _polDrawMainCanvas() {
     const atomLabels = activeCase.metrics.atomRows.map(a => a.label);
     const palette = ["#2563eb", "#7c3aed", "#d97706", "#059669", "#dc2626", "#0891b2", "#db2777", "#4f46e5"];
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
-      const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
+      const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
       const fVals = activeCase.metrics.atomRows.map(a => a.fz || 0);
       const fMax = Math.max(0.01, ...fVals.map(Math.abs)) * 1.38;
       const gB = _polDrawBoxAxes(
         ctx, halfW + 72, 44, width - halfW - 96, height - 100,
         -0.6, Math.max(0.6, atomLabels.length - 0.4), -fMax, fMax,
         "Atomic Site", "Force F_{z} (eV/Å)",
-        `(b) Out-of-Plane Forces F_{z} (${_polShortName(activeCase.name, 18)})`, st, { hideXTicks: true, zoom: zB, zoomX: false }
+        `(b) Out-of-Plane Forces F_{z} (${_polShortName(activeCase.name, 18)})`, st, { hideXTicks: true, vp: vpB, zoomX: false }
       );
       const y0F = gB.toY(0);
       const fPills = [];
@@ -5631,7 +5674,7 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, qLo - qPad, qHi + qPad,
         xUnitLbl, `${useHirsh ? "Hirshfeld" : "Mulliken"} Charge q (e)`,
-        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true, zoom: zA }
+        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true, vp: vpA }
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
@@ -5676,7 +5719,7 @@ function _polDrawMainCanvas() {
         ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xMin - xPad, xMax + xPad, fLo - fPad, fHi + fPad,
         xUnitLbl, "Atomic Force F_{z} (eV/Å)",
-        `(b) Forces F_{z}(X) & Dynamic Born Z*_{zz} = dF_{z}/dE_{z}`, st, { zeroXLine: true, zoom: zB }
+        `(b) Forces F_{z}(X) & Dynamic Born Z*_{zz} = dF_{z}/dE_{z}`, st, { zeroXLine: true, vp: vpB }
       );
       ctx.save();
       _polClipPlotBox(ctx, gB);
@@ -5735,7 +5778,7 @@ function _polDrawMainCanvas() {
         `Spontaneous Polarization ${meta.sci} (${meta.unit})`,
         "Relative Energy ΔE (meV/f.u.)",
         "(a) Ferroelectric Double-Well Potential & LGD Fit",
-        st, { zeroXLine: true, zoom: zA }
+        st, { zeroXLine: true, vp: vpA }
       );
 
       ctx.save();
@@ -5872,7 +5915,7 @@ function _polDrawMainCanvas() {
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
         `(b) Switching Pathway P(λ) & Electronic / Ionic Share`,
-        st, { zeroXLine: true, zoom: zB }
+        st, { zeroXLine: true, vp: vpB }
       );
 
       ctx.save();
@@ -5967,7 +6010,7 @@ function _polDrawMainCanvas() {
           `Polarization ${meta.sci} (${meta.unit})`,
           "Relative Energy ΔE (meV/f.u.)",
           "(a) Energy–Polarization Landscape ΔE(P)",
-          st, { zeroXLine: true, zoom: zA }
+          st, { zeroXLine: true, vp: vpA }
         );
 
         ctx.save();
@@ -6037,7 +6080,7 @@ function _polDrawMainCanvas() {
         ctx.restore();
         S.panelGeoms.push({ id: "FE_LANDSCAPE", ...gA, cases: epPts.map(pt => pt.caseObj), isPcoord: true });
       } else {
-        const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
+        const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
         S.panelGeoms.push(gA);
       }
 
@@ -6059,7 +6102,7 @@ function _polDrawMainCanvas() {
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
         xAxisLblB, `${meta.sci} (${meta.unit})`,
         `(b) Polarization Reversal & ΔP_{ion} / ΔP_{el} vs ${fe.useIndexCoord ? "Index" : S.paramName}`,
-        st, { zeroXLine: true, zoom: zB }
+        st, { zeroXLine: true, vp: vpB }
       );
 
       ctx.save();
@@ -6156,7 +6199,7 @@ function _polDrawMainCanvas() {
         `Symmetry: ${actM.symmetry.shortTag} (${actM.symmetry.pointGroup}) • θ = ${Number.isFinite(actM.tiltDeg) ? actM.tiltDeg.toFixed(1) : "—"}°`,
         "Spontaneous Polarization P_{2D} (pC/m)",
         `(a) In-Plane P_{∥} vs Out-of-Plane P_{⊥} (${_polShortName(activeCase.name, 16)})`,
-        st, { hideXTicks: true, zoom: zA, zoomX: false }
+        st, { hideXTicks: true, vp: vpA, zoomX: false }
       );
       const y0A = gA.toY(0);
       const aPills = [];
@@ -6196,23 +6239,23 @@ function _polDrawMainCanvas() {
       S.panelGeoms.push({ id: "FE_VEC_BARS", ...gA });
 
       // PANEL (b): Cartesian Berry-Phase Breakdown (zero bottom overlap!)
-      const gB = _polDrawSingleCaseBerryBars(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
+      const gB = _polDrawSingleCaseBerryBars(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gB);
     }
   } else if (S.activeView === "active_case") {
-    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
+    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
     S.panelGeoms.push(gA);
     if (activeCase.pot && typeof _ppDrawPotentialPanel === "function") {
       const fakeAn = {
         crys: activeCase.crys,
         pot: activeCase.pot,
         polar: activeCase.polar,
-        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw", zoomOverride: zB }
+        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw", vpOverride: vpB }
       };
       const gB = _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, fakeAn, st);
       S.panelGeoms.push(gB);
     } else {
-      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gB);
     }
   } else {
@@ -6234,7 +6277,7 @@ function _polDrawMainCanvas() {
       const gA = _polDrawBoxAxes(
         ctx, 74, 44, halfW - 98, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
-        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, zoom: zA }
+        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, vp: vpA }
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
@@ -6261,7 +6304,7 @@ function _polDrawMainCanvas() {
       });
       S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
     } else {
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
       S.panelGeoms.push(gA);
     }
 
@@ -6273,7 +6316,7 @@ function _polDrawMainCanvas() {
       ctx, halfW + 70, 44, width - halfW - 94, height - 100,
       -0.6, Math.max(0.6, activeBars.length - 0.4), bMin - bPad, bMax + bPad,
       `Active Case: ${_polShortName(activeCase.name, 22)}`, "Dipole Moment μ_{z} (Debye)",
-      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true, zoom: zB, zoomX: false }
+      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true, vp: vpB, zoomX: false }
     );
     const y0B = gB.toY(0);
     const cPills = [];
@@ -6610,6 +6653,20 @@ function _polDrawMainCanvas() {
       }
     );
   }
+  // Register exact interactive plot boxes for PlotViewportEngine!
+  const pKeysPol = ["A", "B"];
+  canvas._vpPanels = S.panelGeoms.map((g, idx) => ({
+    key: pKeysPol[idx] || String(idx),
+    label: subRects[idx]?.label || `Panel (${(pKeysPol[idx] || "a").toLowerCase()})`,
+    px: g.px !== undefined ? g.px : (g.x0 || 0),
+    py: g.py !== undefined ? g.py : (g.y0 || 0),
+    pw: g.pw !== undefined ? g.pw : (g.w || halfW),
+    ph: g.ph !== undefined ? g.ph : (g.h || height),
+    hitX: subRects[idx]?.x, hitY: subRects[idx]?.y, hitW: subRects[idx]?.w, hitH: subRects[idx]?.h,
+    lockX: Boolean(g.lockX),
+    baseX: g.baseX || (Number.isFinite(g.xLo) && Number.isFinite(g.xHi) ? [g.xLo, g.xHi] : null),
+    baseY: g.baseY || (Number.isFinite(g.yLo) && Number.isFinite(g.yHi) ? [g.yLo, g.yHi] : null)
+  }));
   canvas._subPanelRects = subRects;
   ctx.restore();
 }
@@ -7133,31 +7190,22 @@ function initPolSweepTab() {
         dataItems: []
       };
     }
-    canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click to Copy HD Image or TSV";
+    canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
     canvas.addEventListener("contextmenu", (ev) => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
         showCastepPlotContextMenu("pol-main-canvas", ev.clientX, ev.clientY);
       }
     });
-    const _polHitPanel = (ev) => {
-      const rect = canvas.getBoundingClientRect();
-      return ((ev.clientX - rect.left) < rect.width * 0.5) ? "A" : "B";
-    };
-    canvas.addEventListener("wheel", (ev) => {
-      if (!S.cases.length || !ev.ctrlKey) return;
-      ev.preventDefault();
-      const hit = _polHitPanel(ev);
-      stepPolSweepZoom(ev.deltaY < 0 ? 1 : -1, hit);
-    }, { passive: false });
-    canvas.addEventListener("dblclick", (ev) => {
-      if (!S.cases.length) return;
-      const hit = _polHitPanel(ev);
-      resetPolSweepZoom(hit);
-      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
-    });
+    if (typeof PlotViewportEngine !== "undefined") {
+      PlotViewportEngine.attach(canvas, {
+        isActive: () => S.cases.length > 0,
+        getViewKey: () => S.activeView || "sweep_p",
+        getPanels: () => canvas._vpPanels || [],
+        onRender: () => _polDrawMainCanvas()
+      });
+    }
   }
-  syncPolSweepZoomUI();
   let resizeTimer = 0;
   window.addEventListener("resize", () => {
     if (window.TOPO_RASHBA_STATE?.activeSubTab !== "polarization") return;

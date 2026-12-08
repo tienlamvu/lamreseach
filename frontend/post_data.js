@@ -1695,12 +1695,13 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
   let yLo = yMin - ySpan * 0.10;
   let yHi = yMax + ySpan * 0.14;
 
-  const pdZoom = (POST_DATA_STATE.panelZooms && POST_DATA_STATE.panelZooms.A) || 1.0;
-  if (Math.abs(pdZoom - 1.0) > 1e-3) {
-    const xMid = 0.5 * (xLo + xHi), xHalf = 0.5 * (xHi - xLo) / pdZoom;
-    const yMid = 0.5 * (yLo + yHi), yHalf = 0.5 * (yHi - yLo) / pdZoom;
-    xLo = xMid - xHalf; xHi = xMid + xHalf;
-    yLo = yMid - yHalf; yHi = yMid + yHalf;
+  const baseXLo = xLo, baseXHi = xHi, baseYLo = yLo, baseYHi = yHi;
+  const vpA = (typeof PlotViewportEngine !== "undefined" && !targetCanvas)
+    ? PlotViewportEngine.getViewport("post-data-main-canvas", "interlayer", "A")
+    : null;
+  if (vpA && typeof PlotViewportEngine !== "undefined") {
+    [xLo, xHi] = PlotViewportEngine.applyRange(baseXLo, baseXHi, vpA, "x");
+    [yLo, yHi] = PlotViewportEngine.applyRange(baseYLo, baseYHi, vpA, "y");
   }
 
   const toX = x => px + ((x - xLo) / (xHi - xLo)) * pw;
@@ -1947,16 +1948,33 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
     ctx.restore();
   }
 
-  // Save plot geometry for hover readout
+  // Save plot geometry for hover readout & universal interactive viewport gestures
   canvas._plotMeta = { px, py, pw, ph, xLo, xHi, yLo, yHi, toX, toY };
+  canvas._vpPanels = [
+    {
+      key: "A",
+      label: "(a) Interlayer / Bond Plot",
+      px, py, pw, ph,
+      hitX: 0, hitY: 0, hitW: splitX, hitH: height,
+      baseX: [baseXLo, baseXHi],
+      baseY: [baseYLo, baseYHi]
+    },
+    {
+      key: "B",
+      label: "(b) Atomic Layer Schematic",
+      px: splitX + 10, py: 58, pw: Math.max(80, width - splitX - 24), ph: Math.max(120, height - 74),
+      hitX: splitX, hitY: 0, hitW: width - splitX, hitH: height,
+      preserveAspect: true
+    }
+  ];
 
   // ---------------- RIGHT PANEL: Live Side-View Atomic Layer Schematic (Static Ref or Animated Frame!) ----------------
-  drawPostDataLayerSchematic(ctx, res, splitX + 8, 18, width - splitX - 18, height - 30, st, customPack, frameState);
+  drawPostDataLayerSchematic(ctx, res, splitX + 8, 18, width - splitX - 18, height - 30, st, customPack, frameState, !targetCanvas);
 
   ctx.restore();
 }
 
-function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg, frameState = null) {
+function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg, frameState = null, applyInteractiveVp = true) {
   const refLay = res.refLayers;
   const crystal = res.refItem.crystal;
   if (!refLay || !refLay.layers.length) return;
@@ -2071,12 +2089,18 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg,
   const xSpan = Math.max(2.0, xHmax - xHmin);
   // Slight vertical headroom (1.36 vs 1.18) when animating so exaggerated displacements stay cleanly inside the frame!
   const vMargin = frameState ? 1.36 : 1.18;
-  const schemZoom = (POST_DATA_STATE.panelZooms && POST_DATA_STATE.panelZooms.B) || 1.0;
+  const vpB = (applyInteractiveVp && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.getViewport("post-data-main-canvas", "interlayer", "B")
+    : null;
+  const vpSpanB = vpB ? Math.max(0.05, Math.max(vpB.x1 - vpB.x0, vpB.y1 - vpB.y0)) : 1.0;
+  const schemZoom = 1.0 / vpSpanB;
+  const panFracX = vpB ? (0.5 - 0.5 * (vpB.x0 + vpB.x1)) : 0;
+  const panFracY = vpB ? (0.5 - 0.5 * (vpB.y0 + vpB.y1)) : 0;
   const scale = Math.min(boxW / (xSpan * 1.12), boxH / (thickA * vMargin)) * schemZoom;
   const xMidWorld = 0.5 * (xHmin + xHmax);
   const yMidWorld = 0.5 * (hMinA + hMaxA);
-  const cxBox = boxL + boxW * 0.5;
-  const cyBox = boxT + boxH * 0.5;
+  const cxBox = boxL + boxW * 0.5 + panFracX * boxW * schemZoom;
+  const cyBox = boxT + boxH * 0.5 - panFracY * boxH * schemZoom;
 
   // Clip zoomed schematic geometry cleanly inside Panel (b) so it NEVER overflows into Panel (a) or header!
   ctx.beginPath();
@@ -2417,30 +2441,21 @@ function initPostDataTab() {
         dataItems: []
       };
     }
-    canvas.title = "Hover for exact values • Ctrl+Scroll to zoom • Double-click to reset zoom • Right-click either sub-panel to Copy HD Image or TSV";
+    canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
     canvas.addEventListener("contextmenu", ev => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
         showCastepPlotContextMenu("post-data-main-canvas", ev.clientX, ev.clientY);
       }
     });
-    const _pdHitPanel = (ev) => {
-      const rect = canvas.getBoundingClientRect();
-      const fracX = (ev.clientX - rect.left) / Math.max(1, rect.width);
-      return fracX < 0.60 ? "A" : "B";
-    };
-    canvas.addEventListener("wheel", ev => {
-      if (!POST_DATA_STATE.lastResult || !ev.ctrlKey) return;
-      ev.preventDefault();
-      const hit = _pdHitPanel(ev);
-      stepPostDataZoom(ev.deltaY < 0 ? 1 : -1, hit);
-    }, { passive: false });
-    canvas.addEventListener("dblclick", ev => {
-      if (!POST_DATA_STATE.lastResult) return;
-      const hit = _pdHitPanel(ev);
-      resetPostDataZoom(hit);
-      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
-    });
+    if (typeof PlotViewportEngine !== "undefined") {
+      PlotViewportEngine.attach(canvas, {
+        isActive: () => Boolean(POST_DATA_STATE.lastResult),
+        getViewKey: () => "interlayer",
+        getPanels: () => canvas._vpPanels || [],
+        onRender: () => renderPostDataTab()
+      });
+    }
   }
 
   syncPostDataZoomUI();

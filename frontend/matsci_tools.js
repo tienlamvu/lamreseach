@@ -2424,6 +2424,7 @@ function resetAllOptPanelZooms() {
   CASTEP_STUDIO_STATE.optPanelZooms = { a: def(), b: def(), c: def(), d: def(), single: def() };
   CASTEP_STUDIO_STATE.optZoom = { ...def(), isDragging: false, lastX: 0 };
   CASTEP_STUDIO_STATE._optSpectraCacheKey = "";
+  if (window.PlotViewportEngine) PlotViewportEngine.reset("castep-optics-canvas");
 }
 
 function buildCastepStructureFromParsedCif(p, fallbackName = "Structure") {
@@ -6350,8 +6351,23 @@ function renderCastepElectronicPlots() {
   if (bandCardEl) bandCardEl.style.display = layout === "dos" ? "none" : "flex";
   if (dosCardEl) dosCardEl.style.display = layout === "band" ? "none" : "flex";
   if (cardsGridEl) cardsGridEl.dataset.layout = layout;
-  const emin = parseFloat(document.getElementById("castep-elec-emin")?.value) || -5.0;
-  const emax = parseFloat(document.getElementById("castep-elec-emax")?.value) || 5.0;
+  const baseEmin = parseFloat(document.getElementById("castep-elec-emin")?.value) || -5.0;
+  const baseEmax = parseFloat(document.getElementById("castep-elec-emax")?.value) || 5.0;
+  const baseEKey = `${baseEmin}|${baseEmax}`;
+  if (canvas._lastBaseEKey && canvas._lastBaseEKey !== baseEKey && window.PlotViewportEngine) {
+    PlotViewportEngine.reset("castep-electronic-canvas");
+  }
+  canvas._lastBaseEKey = baseEKey;
+  let emin = baseEmin, emax = baseEmax;
+  if (window.PlotViewportEngine) {
+    if (layout === "dos") {
+      const dVp = PlotViewportEngine.getViewport("castep-electronic-canvas", "dos", "pdos");
+      [emin, emax] = PlotViewportEngine.applyRange(baseEmin, baseEmax, dVp, "x");
+    } else {
+      const eVp = PlotViewportEngine.getViewport("castep-electronic-canvas", layout, "__E__");
+      [emin, emax] = PlotViewportEngine.applyRange(baseEmin, baseEmax, eVp, "y");
+    }
+  }
   const sigma = parseFloat(document.getElementById("castep-dos-sigma")?.value) || 0.12;
   const pdosMode = document.getElementById("castep-pdos-mode")?.value || "element_orbital";
   const pdosTarget = document.getElementById("castep-pdos-target-select")?.value || "all";
@@ -6377,6 +6393,9 @@ function renderCastepElectronicPlots() {
   }
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
+  canvas._logicalW = width;
+  canvas._logicalH = height;
+  canvas._vpPanels = [];
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -6653,25 +6672,50 @@ function renderCastepElectronicPlots() {
     padT, padB, plotH, bandX0: bp.bandX0, bandW: bp.bandW, emin, emax, spinFilter: bp.spinFilter
   }));
 
-  const stepE = (emax - emin) <= 8 ? 1 : 2;
+  const eSpan = Math.max(1e-4, emax - emin);
+  const rawStepE = eSpan / 6;
+  const pow10E = Math.pow(10, Math.floor(Math.log10(rawStepE)));
+  const normE = rawStepE / pow10E;
+  const stepE = (normE <= 1.2 ? 1 : normE <= 2.5 ? 2 : normE <= 6 ? 5 : 10) * pow10E;
+  const eTickDecimals = stepE < 0.1 ? 2 : (stepE < 1 ? 1 : 0);
   const eTicksList = [];
-  for (let e = Math.ceil(emin); e <= Math.floor(emax); e += stepE) eTicksList.push(e);
+  const firstTickE = Math.ceil((emin - 1e-9) / stepE) * stepE;
+  for (let e = firstTickE; e <= emax + 1e-9; e += stepE) {
+    eTicksList.push(Math.abs(e) < 1e-9 ? 0 : e);
+    if (eTicksList.length > 24) break;
+  }
   const yTickPxList = eTicksList.map(e => eToY(e));
+  const fmtETick = (e) => formatPubMinus(eTickDecimals > 0 ? e.toFixed(eTickDecimals) : String(Math.round(e)));
 
   // --- PANEL 1: Electronic Band Structure (Single Overlay OR Split Spin ↑ | Spin ↓ Panels) ---
   if (layout === "joint" || layout === "band") {
     const showBandTot = document.getElementById("castep-show-band-total")?.checked !== false;
-    bandPanels.forEach(bp => {
+    bandPanels.forEach((bp, bpIdx) => {
       const bx0 = bp.bandX0, bw = bp.bandW;
-      const kTickPxList = bandTicks.map(t => bx0 + t.pos * bw);
+      const bVp = window.PlotViewportEngine ? PlotViewportEngine.getViewport("castep-electronic-canvas", layout, bp.key) : null;
+      const [kMin, kMax] = (window.PlotViewportEngine && bVp)
+        ? PlotViewportEngine.applyRange(0, 1, bVp, "x", { minFloor: 0, maxCeil: 1, preserveSpanOnClamp: true })
+        : [0, 1];
+      const kToX = (k) => bx0 + ((k - kMin) / ((kMax - kMin) || 1)) * bw;
+      if (canvas._bandPanelGeoms && canvas._bandPanelGeoms[bpIdx]) {
+        canvas._bandPanelGeoms[bpIdx].kMin = kMin;
+        canvas._bandPanelGeoms[bpIdx].kMax = kMax;
+      }
+      canvas._vpPanels.push({
+        key: bp.key, label: bp.label || "Band Structure",
+        px: bx0, py: padT, pw: bw, ph: plotH,
+        baseX: [0, 1], baseY: [baseEmin, baseEmax], xFloor: 0
+      });
+      const visBandTicks = bandTicks.filter(t => t.pos >= kMin - 1e-4 && t.pos <= kMax + 1e-4);
+      const kTickPxList = visBandTicks.map(t => kToX(t.pos));
       ctx.save();
       ctx.beginPath(); ctx.rect(bx0, padT, bw, plotH); ctx.clip();
 
       drawPubGridLines(ctx, bx0, padT, bw, plotH, st, [], yTickPxList);
 
       // High-symmetry vertical reference lines
-      bandTicks.forEach(t => {
-        const tx = Math.round(bx0 + t.pos * bw) + 0.5;
+      visBandTicks.forEach(t => {
+        const tx = Math.round(kToX(t.pos)) + 0.5;
         if (tx <= bx0 + 2 || tx >= bx0 + bw - 2) return;
         ctx.beginPath(); ctx.moveTo(tx, padT); ctx.lineTo(tx, padT + plotH);
         ctx.strokeStyle = "rgba(0, 0, 0, 0.30)"; ctx.lineWidth = Math.max(0.8, st.borderWidth * 0.55); ctx.stroke();
@@ -6687,7 +6731,7 @@ function renderCastepElectronicPlots() {
 
       if (fatBandOverlay && typeof drawCastepFatBandOverlay === "function") {
         drawCastepFatBandOverlay(ctx, fatBandOverlay, {
-          bandX0: bx0, padT, bandW: bw, plotH, emin, emax, eToY,
+          bandX0: bx0, padT, bandW: bw, plotH, emin, emax, eToY, kToX,
           spinFilter: bp.spinFilter,
           showLegend: bp.showLegend,
           legendIncludeBothSpins: bp.legendIncludeBothSpins
@@ -6705,9 +6749,9 @@ function renderCastepElectronicPlots() {
             if (!seg.length) return;
             ctx.beginPath();
             seg.forEach((pt, i) => {
-              const px = bx0 + pt[0] * bw;
+              const px = kToX(pt[0]);
               const py = eToY(pt[1]);
-              if (pt[1] >= emin && pt[1] <= emax && i % 2 === 0) stdPts.push([px, py]);
+              if (pt[1] >= emin && pt[1] <= emax && pt[0] >= kMin && pt[0] <= kMax && i % 2 === 0) stdPts.push([px, py]);
               if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
             });
             ctx.stroke();
@@ -6745,8 +6789,8 @@ function renderCastepElectronicPlots() {
       ctx.fillText(bandTitleTxt, bx0 + bw / 2, padT - 11);
 
       ctx.textAlign = "center"; ctx.textBaseline = "top";
-      bandTicks.forEach(t => {
-        const tx = bx0 + t.pos * bw;
+      visBandTicks.forEach(t => {
+        const tx = kToX(t.pos);
         ctx.font = castepPlotFont("tick", 1.0, st.boldAxes ? "bold" : ""); ctx.fillStyle = st.inkColor;
         ctx.fillText(t.label === "G" ? "Γ" : t.label, tx, padT + plotH + 7 + outTickExtra);
       });
@@ -6755,7 +6799,7 @@ function renderCastepElectronicPlots() {
         ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = castepPlotFont("tick");
         eTicksList.forEach(e => {
           ctx.fillStyle = st.inkColor;
-          ctx.fillText(formatPubMinus(e), bx0 - 8 - outTickExtra, eToY(e));
+          ctx.fillText(fmtETick(e), bx0 - 8 - outTickExtra, eToY(e));
         });
         ctx.save();
         ctx.translate(18, padT + plotH / 2); ctx.rotate(-Math.PI / 2);
@@ -6782,17 +6826,36 @@ function renderCastepElectronicPlots() {
       }
     });
     maxDos *= 1.12;
+    const dosVp = window.PlotViewportEngine ? PlotViewportEngine.getViewport("castep-electronic-canvas", layout, "pdos") : null;
+    const dosBaseKey = `${job.id || ""}|${pdosMode}|${pdosTarget}|${sigma}|${spinLayout}|${baseEmin}|${baseEmax}|${pdosCurves.length}|${useMirror ? 1 : 0}`;
+    const isDosVpZoomed = !!(window.PlotViewportEngine && PlotViewportEngine.isZoomed(dosVp));
+    if (!isDosVpZoomed || canvas._dosBaseKey !== dosBaseKey) {
+      canvas._dosBaseKey = dosBaseKey;
+      canvas._dosBaseMax = maxDos;
+    } else if (canvas._dosBaseMax > 0) {
+      maxDos = canvas._dosBaseMax;
+    }
+    const baseDosLo = useMirror ? -maxDos : 0;
+    const baseDosHi = maxDos;
 
     const dosXTicksPx = [];
     const dosYTicksPx = [];
+    let dosRangeLo = baseDosLo, dosRangeHi = baseDosHi;
 
     ctx.save();
     ctx.beginPath(); ctx.rect(dosX0, padT, dosW, plotH); ctx.clip();
 
     if (layout === "joint") {
-      // Vertical Energy axis aligned with Band Structure; Horizontal DOS axis
-      const xZeroDos = useMirror ? (dosX0 + dosW * 0.5) : dosX0;
-      const halfSpan = useMirror ? (dosW * 0.48) : (dosW * 0.96);
+      [dosRangeLo, dosRangeHi] = (window.PlotViewportEngine && dosVp)
+        ? PlotViewportEngine.applyRange(baseDosLo, baseDosHi, dosVp, "x")
+        : [baseDosLo, baseDosHi];
+      canvas._vpPanels.push({
+        key: "pdos", label: "PDOS / DOS",
+        px: dosX0, py: padT, pw: dosW, ph: plotH,
+        baseX: [baseDosLo, baseDosHi], baseY: [baseEmin, baseEmax]
+      });
+      const dosToX = (v) => dosX0 + ((v - dosRangeLo) / ((dosRangeHi - dosRangeLo) || 1)) * dosW;
+      const xZeroDos = dosToX(0);
 
       if (useMirror) {
         dosXTicksPx.push(dosX0 + dosW * 0.25, dosX0 + dosW * 0.5, dosX0 + dosW * 0.75);
@@ -6809,7 +6872,7 @@ function renderCastepElectronicPlots() {
         ctx.setLineDash([]);
       }
 
-      if (useMirror) {
+      if (useMirror && dosRangeLo < 0 && dosRangeHi > 0) {
         const xz = Math.round(xZeroDos) + 0.5;
         ctx.beginPath(); ctx.moveTo(xz, padT); ctx.lineTo(xz, padT + plotH);
         ctx.strokeStyle = st.inkColor; ctx.lineWidth = Math.max(1.0, st.borderWidth * 0.65); ctx.stroke();
@@ -6820,7 +6883,7 @@ function renderCastepElectronicPlots() {
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const val = useMirror ? c.up[i] : ((showUp ? c.up[i] : 0) + (showDn && c.dn ? c.dn[i] : 0));
-            const sx = xZeroDos + (val / maxDos) * halfSpan;
+            const sx = dosToX(val);
             const sy = eToY(eGrid[i]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
@@ -6838,7 +6901,7 @@ function renderCastepElectronicPlots() {
         if (useMirror && showDn && c.dn) {
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
-            const sx = xZeroDos - (c.dn[i] / maxDos) * halfSpan;
+            const sx = dosToX(-c.dn[i]);
             const sy = eToY(eGrid[i]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
@@ -6863,9 +6926,17 @@ function renderCastepElectronicPlots() {
       }
     } else {
       // Standalone Horizontal Energy axis; Vertical DOS axis (Spin ↑ up, Spin ↓ mirrored down!)
+      [dosRangeLo, dosRangeHi] = (window.PlotViewportEngine && dosVp)
+        ? PlotViewportEngine.applyRange(baseDosLo, baseDosHi, dosVp, "y")
+        : [baseDosLo, baseDosHi];
+      canvas._vpPanels.push({
+        key: "pdos", label: "PDOS / DOS",
+        px: dosX0, py: padT, pw: dosW, ph: plotH,
+        baseX: [baseEmin, baseEmax], baseY: [baseDosLo, baseDosHi]
+      });
       const eToX = (e) => dosX0 + ((e - emin) / ((emax - emin) || 1)) * dosW;
-      const yZeroDos = useMirror ? (padT + plotH * 0.5) : (padT + plotH);
-      const halfH = useMirror ? (plotH * 0.47) : (plotH * 0.96);
+      const dosToY = (v) => padT + plotH * (1 - (v - dosRangeLo) / ((dosRangeHi - dosRangeLo) || 1));
+      const yZeroDos = dosToY(0);
 
       eTicksList.forEach(e => dosXTicksPx.push(eToX(e)));
       dosYTicksPx.push(padT + plotH * 0.25, padT + plotH * 0.5, padT + plotH * 0.75);
@@ -6878,7 +6949,7 @@ function renderCastepElectronicPlots() {
         ctx.setLineDash([]);
       }
 
-      if (useMirror) {
+      if (useMirror && dosRangeLo < 0 && dosRangeHi > 0) {
         const yz = Math.round(yZeroDos) + 0.5;
         ctx.beginPath(); ctx.moveTo(dosX0, yz); ctx.lineTo(dosX0 + dosW, yz);
         ctx.strokeStyle = st.inkColor; ctx.lineWidth = Math.max(1.0, st.borderWidth * 0.65); ctx.stroke();
@@ -6890,7 +6961,7 @@ function renderCastepElectronicPlots() {
           for (let i = 0; i < eGrid.length; i++) {
             const val = useMirror ? c.up[i] : ((showUp ? c.up[i] : 0) + (showDn && c.dn ? c.dn[i] : 0));
             const sx = eToX(eGrid[i]);
-            const sy = yZeroDos - (val / maxDos) * halfH;
+            const sy = dosToY(val);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color; ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.88); ctx.stroke();
@@ -6904,7 +6975,7 @@ function renderCastepElectronicPlots() {
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const sx = eToX(eGrid[i]);
-            const sy = yZeroDos + (c.dn[i] / maxDos) * halfH;
+            const sy = dosToY(-c.dn[i]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color; ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.88); ctx.stroke();
@@ -6965,25 +7036,22 @@ function renderCastepElectronicPlots() {
     }
 
     // DOS Axes ticks & labels
+    const dosMidVal = 0.5 * (dosRangeLo + dosRangeHi);
+    const fmtDosTick = (v) => {
+      if (Math.abs(v) < 1e-4) return "0";
+      const s = v.toFixed(Math.abs(dosRangeHi - dosRangeLo) < 2 ? 2 : 1);
+      return v > 0 && useMirror ? `+${s}` : formatPubMinus(s);
+    };
     ctx.fillStyle = st.inkColor; ctx.font = castepPlotFont("tick");
     if (layout === "joint") {
       ctx.textAlign = "center"; ctx.textBaseline = "top";
       const txY = padT + plotH + 7 + outTickExtra;
-      if (useMirror) {
-        ctx.textAlign = "left";
-        ctx.fillText(formatPubMinus(`-${maxDos.toFixed(1)}`), dosX0, txY);
-        ctx.textAlign = "center";
-        ctx.fillText("0", dosX0 + dosW * 0.5, txY);
-        ctx.textAlign = "right";
-        ctx.fillText(`+${maxDos.toFixed(1)}`, dosX0 + dosW, txY);
-      } else {
-        ctx.textAlign = "left";
-        ctx.fillText("0", dosX0, txY);
-        ctx.textAlign = "center";
-        ctx.fillText((maxDos / 2).toFixed(1), dosX0 + dosW * 0.5, txY);
-        ctx.textAlign = "right";
-        ctx.fillText(maxDos.toFixed(1), dosX0 + dosW, txY);
-      }
+      ctx.textAlign = "left";
+      ctx.fillText(fmtDosTick(dosRangeLo), dosX0, txY);
+      ctx.textAlign = "center";
+      ctx.fillText(fmtDosTick(dosMidVal), dosX0 + dosW * 0.5, txY);
+      ctx.textAlign = "right";
+      ctx.fillText(fmtDosTick(dosRangeHi), dosX0 + dosW, txY);
       ctx.textAlign = "center";
       ctx.font = castepPlotFont("axis"); ctx.fillStyle = st.inkColor;
       ctx.fillText("PDOS (states/eV)", dosX0 + dosW / 2, txY + st.tickSize + 6);
@@ -6992,21 +7060,15 @@ function renderCastepElectronicPlots() {
       ctx.textAlign = "center"; ctx.textBaseline = "top";
       const txY = padT + plotH + 7 + outTickExtra;
       eTicksList.forEach(e => {
-        ctx.fillText(formatPubMinus(e), eToX(e), txY);
+        ctx.fillText(fmtETick(e), eToX(e), txY);
       });
       ctx.font = castepPlotFont("axis"); ctx.fillStyle = st.inkColor;
       drawSciText(ctx, "Energy E \u2212 E_{F} (eV)", dosX0 + dosW / 2, txY + st.tickSize + 7);
 
       ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = castepPlotFont("tick");
-      if (useMirror) {
-        ctx.fillText(`+${maxDos.toFixed(1)}`, dosX0 - 8 - outTickExtra, padT + 6);
-        ctx.fillText("0.0", dosX0 - 8 - outTickExtra, padT + plotH * 0.5);
-        ctx.fillText(formatPubMinus(`-${maxDos.toFixed(1)}`), dosX0 - 8 - outTickExtra, padT + plotH - 6);
-      } else {
-        ctx.fillText(maxDos.toFixed(1), dosX0 - 8 - outTickExtra, padT + 6);
-        ctx.fillText((maxDos / 2).toFixed(1), dosX0 - 8 - outTickExtra, padT + plotH * 0.5);
-        ctx.fillText("0.0", dosX0 - 8 - outTickExtra, padT + plotH - 4);
-      }
+      ctx.fillText(fmtDosTick(dosRangeHi), dosX0 - 8 - outTickExtra, padT + 6);
+      ctx.fillText(fmtDosTick(dosMidVal), dosX0 - 8 - outTickExtra, padT + plotH * 0.5);
+      ctx.fillText(fmtDosTick(dosRangeLo), dosX0 - 8 - outTickExtra, padT + plotH - 6);
       ctx.save();
       ctx.translate(18, padT + plotH / 2); ctx.rotate(-Math.PI / 2);
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = castepPlotFont("axis"); ctx.fillStyle = st.inkColor;
@@ -7206,9 +7268,9 @@ function initCastepElectronicCanvasHover() {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    const emin = parseFloat(document.getElementById("castep-elec-emin")?.value) || -5.0;
-    const emax = parseFloat(document.getElementById("castep-elec-emax")?.value) || 5.0;
     const g = canvas._elecPlotGeom || { padT: 34, padB: 48, plotH: (rect.height || 520) - 82 };
+    const emin = Number.isFinite(g.emin) ? g.emin : (parseFloat(document.getElementById("castep-elec-emin")?.value) || -5.0);
+    const emax = Number.isFinite(g.emax) ? g.emax : (parseFloat(document.getElementById("castep-elec-emax")?.value) || 5.0);
     const padT = g.padT, plotH = g.plotH || ((rect.height || 520) - g.padT - g.padB);
     const eCursor = emax - ((my - padT) / plotH) * (emax - emin);
     if (my >= padT && my <= padT + plotH) {
@@ -7315,6 +7377,8 @@ function drawSimpleLineChart2D(canvas, points, opts = {}) {
   canvas.height = Math.round(height * dpr);
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
+  canvas._logicalW = width;
+  canvas._logicalH = height;
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -7331,6 +7395,7 @@ function drawSimpleLineChart2D(canvas, points, opts = {}) {
 
   if (!points || !points.length) {
     canvas._singlePanelExactTable = null;
+    canvas._vpPanels = [];
     drawPubAxisBox(ctx, padL, padT, pw, ph, st);
     ctx.fillStyle = "#64748b";
     ctx.font = castepPlotFont("tick");
@@ -7340,27 +7405,37 @@ function drawSimpleLineChart2D(canvas, points, opts = {}) {
     return;
   }
 
-  const cz = CASTEP_STUDIO_STATE.convZoom || { xMinFrac: 0.0, xMaxFrac: 1.0 };
   const xsAll = points.map(p => p[0]);
   const rawMinX = Math.min(...xsAll), rawMaxX = Math.max(...xsAll, rawMinX + 1);
-  const rawSpanX = rawMaxX - rawMinX;
-  const minX = rawMinX + rawSpanX * Math.max(0, Math.min(0.95, cz.xMinFrac || 0));
-  const maxX = rawMinX + rawSpanX * Math.max((cz.xMinFrac || 0) + 0.05, Math.min(1.0, cz.xMaxFrac !== undefined ? cz.xMaxFrac : 1.0));
-  const visPts = points.filter(p => p[0] >= minX - 1e-6 && p[0] <= maxX + 1e-6);
+  const ysAll = points.map(p => p[1]);
+  let baseMinY = Math.min(...ysAll), baseMaxY = Math.max(...ysAll);
+  if (opts.thresholdY !== undefined) {
+    baseMinY = Math.min(baseMinY, opts.thresholdY - 0.5);
+    baseMaxY = Math.max(baseMaxY, opts.thresholdY + 0.5);
+  }
+  const baseSpanY = (baseMaxY - baseMinY) || 1.0;
+  baseMinY -= baseSpanY * 0.08;
+  baseMaxY += baseSpanY * 0.08;
+
+  const vp = window.PlotViewportEngine ? PlotViewportEngine.getViewport(canvas.id, "conv", "A") : null;
+  const [minX, maxX] = (window.PlotViewportEngine && vp)
+    ? PlotViewportEngine.applyRange(rawMinX, rawMaxX, vp, "x", { minFloor: rawMinX })
+    : [rawMinX, rawMaxX];
+  const [minY, maxY] = (window.PlotViewportEngine && vp)
+    ? PlotViewportEngine.applyRange(baseMinY, baseMaxY, vp, "y")
+    : [baseMinY, baseMaxY];
+  canvas._vpPanels = [{
+    key: "A",
+    label: cleanSciHeaderText(opts.yLabel || "Convergence"),
+    px: padL, py: padT, pw, ph,
+    baseX: [rawMinX, rawMaxX], baseY: [baseMinY, baseMaxY],
+    xFloor: rawMinX
+  }];
   canvas._singlePanelExactTable = {
     title: cleanSciHeaderText(opts.yLabel || "Plot"),
     headers: [cleanSciHeaderText(opts.xLabel || "X"), cleanSciHeaderText(opts.yLabel || "Y")],
     rows: points.map(p => [formatPlottedNum(p[0]), formatPlottedNum(p[1])])
   };
-  const ys = (visPts.length ? visPts : points).map(p => p[1]);
-  let minY = Math.min(...ys), maxY = Math.max(...ys);
-  if (opts.thresholdY !== undefined) {
-    minY = Math.min(minY, opts.thresholdY - 0.5);
-    maxY = Math.max(maxY, opts.thresholdY + 0.5);
-  }
-  const spanY = (maxY - minY) || 1.0;
-  minY -= spanY * 0.08;
-  maxY += spanY * 0.08;
 
   const toX = (x) => padL + ((x - minX) / ((maxX - minX) || 1)) * pw;
   const toY = (y) => padT + ph * (1 - (y - minY) / ((maxY - minY) || 1));
@@ -7425,7 +7500,7 @@ function drawSimpleLineChart2D(canvas, points, opts = {}) {
   ctx.font = castepPlotFont("tick", 0.92);
   const txY = padT + ph + 6 + outTickExtra;
   xTickVals.forEach(xVal => {
-    ctx.fillText(Math.round(xVal).toString(), toX(xVal), txY);
+    ctx.fillText((maxX - minX) < 4 ? xVal.toFixed(1) : Math.round(xVal).toString(), toX(xVal), txY);
   });
   ctx.font = castepPlotFont("axis", 0.94);
   ctx.fillStyle = st.inkColor;
@@ -8850,6 +8925,451 @@ function getCanvasLogicalSize(canvas) {
   return { w: Math.max(1, lw), h: Math.max(1, lh) };
 }
 window.getCanvasLogicalSize = getCanvasLogicalSize;
+
+// ============================================================================
+// UNIVERSAL 60FPS INTERACTIVE PLOT VIEWPORT ENGINE (v249)
+// Supports per-sub-figure:
+//   • Ctrl + Wheel          : Smooth cursor-anchored zoom in / out
+//   • Left-Click + Drag     : Silky blue rubber-band box-zoom fitted to frame
+//   • Middle-Click + Drag   : Smooth 60fps 2D pan (blocks browser autoscroll)
+//   • Double-Click          : Instant reset of clicked sub-figure (Shift+DblClick = all)
+// ============================================================================
+const PlotViewportEngine = (() => {
+  const _stores = new Map();       // canvasId -> { [viewKey:panelKey]: { x0, x1, y0, y1 } }
+  const _controllers = new WeakMap();
+  const MIN_SPAN = 0.015;
+  const MAX_SPAN = 5.0;
+
+  function _cid(canvasOrId) {
+    return typeof canvasOrId === "string" ? canvasOrId : (canvasOrId?.id || "__anon__");
+  }
+
+  function _makeDefault() {
+    return { x0: 0, x1: 1, y0: 0, y1: 1 };
+  }
+
+  function _fullKey(viewKey, panelKey) {
+    return `${viewKey || "default"}::${panelKey || "A"}`;
+  }
+
+  function getViewport(canvasOrId, viewKey, panelKey) {
+    const id = _cid(canvasOrId);
+    let st = _stores.get(id);
+    if (!st) { st = Object.create(null); _stores.set(id, st); }
+    const k = _fullKey(viewKey, panelKey);
+    if (!st[k]) st[k] = _makeDefault();
+    return st[k];
+  }
+
+  function setViewport(canvasOrId, viewKey, panelKey, vp) {
+    const cur = getViewport(canvasOrId, viewKey, panelKey);
+    cur.x0 = Number.isFinite(vp.x0) ? vp.x0 : 0;
+    cur.x1 = Number.isFinite(vp.x1) ? vp.x1 : 1;
+    cur.y0 = Number.isFinite(vp.y0) ? vp.y0 : 0;
+    cur.y1 = Number.isFinite(vp.y1) ? vp.y1 : 1;
+    return cur;
+  }
+
+  function isZoomed(vp) {
+    if (!vp) return false;
+    return Math.abs(vp.x0) > 1e-4 || Math.abs(vp.x1 - 1) > 1e-4 || Math.abs(vp.y0) > 1e-4 || Math.abs(vp.y1 - 1) > 1e-4;
+  }
+
+  function reset(canvasOrId, viewKey = null, panelKey = null) {
+    const id = _cid(canvasOrId);
+    const st = _stores.get(id);
+    if (!st) return false;
+    let changed = false;
+    if (viewKey && panelKey) {
+      const k = _fullKey(viewKey, panelKey);
+      if (st[k] && isZoomed(st[k])) changed = true;
+      st[k] = _makeDefault();
+      return changed;
+    }
+    const prefix = viewKey ? `${viewKey}::` : "";
+    for (const k of Object.keys(st)) {
+      if (!prefix || k.startsWith(prefix)) {
+        if (isZoomed(st[k])) changed = true;
+        st[k] = _makeDefault();
+      }
+    }
+    return changed;
+  }
+
+  function applyRange(baseLo, baseHi, vp, axis = "x", opts = {}) {
+    if (!Number.isFinite(baseLo) || !Number.isFinite(baseHi) || !vp) return [baseLo, baseHi];
+    const f0 = axis === "y" ? vp.y0 : vp.x0;
+    const f1 = axis === "y" ? vp.y1 : vp.x1;
+    if (Math.abs(f0) < 1e-5 && Math.abs(f1 - 1) < 1e-5) return [baseLo, baseHi];
+    const span = baseHi - baseLo;
+    let lo = baseLo + f0 * span;
+    let hi = baseLo + f1 * span;
+    if (opts.minFloor !== undefined && lo < opts.minFloor) {
+      const shift = opts.minFloor - lo;
+      lo = opts.minFloor;
+      if (opts.preserveSpanOnClamp) hi += shift;
+    }
+    if (opts.maxCeil !== undefined && hi > opts.maxCeil) {
+      const shift = hi - opts.maxCeil;
+      hi = opts.maxCeil;
+      if (opts.preserveSpanOnClamp) lo = Math.max(opts.minFloor ?? -Infinity, lo - shift);
+    }
+    if (hi <= lo + 1e-9) hi = lo + Math.max(1e-6, Math.abs(span) * 0.01);
+    return [lo, hi];
+  }
+
+  function _clampFloor(vp, p) {
+    if (p.xFloor !== undefined && Array.isArray(p.baseX) && p.baseX.length === 2) {
+      const [b0, b1] = p.baseX;
+      const bSpan = b1 - b0;
+      if (bSpan > 1e-9) {
+        const minF0 = (p.xFloor - b0) / bSpan;
+        if (vp.x0 < minF0) {
+          const sp = vp.x1 - vp.x0;
+          vp.x0 = minF0;
+          vp.x1 = vp.x0 + sp;
+        }
+      }
+    }
+  }
+
+  function _fmtCoord(v) {
+    if (!Number.isFinite(v)) return "";
+    const a = Math.abs(v);
+    if (a < 1e-9) return "0";
+    if (a >= 1000 || a < 0.01) return v.toExponential(2);
+    if (a >= 100) return v.toFixed(1);
+    if (a >= 10) return v.toFixed(2);
+    return v.toFixed(3);
+  }
+
+  function _clientToLogical(canvas, clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const { w: logW, h: logH } = getCanvasLogicalSize(canvas);
+    const sx = logW / Math.max(1, rect.width);
+    const sy = logH / Math.max(1, rect.height);
+    return {
+      rect, logW, logH, sx, sy,
+      mx: (clientX - rect.left) * sx,
+      my: (clientY - rect.top) * sy
+    };
+  }
+
+  function _findPanel(panels, mx, my, strictPlotBox = false) {
+    if (!Array.isArray(panels) || !panels.length) return null;
+    for (const p of panels) {
+      if (mx >= p.px && mx <= p.px + p.pw && my >= p.py && my <= p.py + p.ph) return p;
+    }
+    if (strictPlotBox) return null;
+    for (const p of panels) {
+      const hx = p.hitX !== undefined ? p.hitX : (p.px - 44);
+      const hy = p.hitY !== undefined ? p.hitY : (p.py - 28);
+      const hw = p.hitW !== undefined ? p.hitW : (p.pw + 68);
+      const hh = p.hitH !== undefined ? p.hitH : (p.ph + 62);
+      if (mx >= hx && mx <= hx + hw && my >= hy && my <= hy + hh) return p;
+    }
+    return null;
+  }
+
+  function attach(canvas, cfg) {
+    if (!canvas || !cfg) return;
+    if (_controllers.has(canvas)) {
+      _controllers.get(canvas).cfg = cfg;
+      return;
+    }
+    const ctrl = { cfg, rafId: 0, drag: null, marqueeEl: null, badgeEl: null };
+    _controllers.set(canvas, ctrl);
+
+    const scheduleRender = () => {
+      if (ctrl.rafId) return;
+      ctrl.rafId = requestAnimationFrame(() => {
+        ctrl.rafId = 0;
+        try { ctrl.cfg.onRender?.(); } catch (err) { console.error("[PlotViewportEngine render]", err); }
+      });
+    };
+
+    const cleanupOverlay = () => {
+      if (ctrl.marqueeEl) { ctrl.marqueeEl.remove(); ctrl.marqueeEl = null; }
+      if (ctrl.badgeEl) { ctrl.badgeEl.remove(); ctrl.badgeEl = null; }
+      document.body.style.userSelect = "";
+      if (ctrl.prevCursor !== undefined) {
+        canvas.style.cursor = ctrl.prevCursor;
+        ctrl.prevCursor = undefined;
+      }
+      ctrl.drag = null;
+    };
+
+    // Suppress Chrome's middle-click autoscroll icon cleanly
+    canvas.addEventListener("auxclick", (ev) => {
+      if (ev.button === 1) ev.preventDefault();
+    });
+
+    // 1. Ctrl + Wheel: silky cursor-anchored zoom on the hovered sub-figure!
+    canvas.addEventListener("wheel", (ev) => {
+      const c = ctrl.cfg;
+      if (c.isActive && !c.isActive()) return;
+      if (!ev.ctrlKey) return;
+      const panels = c.getPanels ? c.getPanels() : (canvas._vpPanels || []);
+      const pt = _clientToLogical(canvas, ev.clientX, ev.clientY);
+      const p = _findPanel(panels, pt.mx, pt.my, false);
+      if (!p) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const viewKey = c.getViewKey ? c.getViewKey() : "default";
+      const vp = getViewport(canvas, viewKey, p.key);
+      const fx = Math.max(0, Math.min(1, (pt.mx - p.px) / Math.max(1, p.pw)));
+      const fy = Math.max(0, Math.min(1, 1 - (pt.my - p.py) / Math.max(1, p.ph)));
+      const dy = Math.max(-180, Math.min(180, ev.deltaY));
+      const scale = Math.exp(dy * 0.0022); // smooth for both notched mouse wheel & precision trackpads
+
+      const oldSpanX = vp.x1 - vp.x0;
+      const oldSpanY = vp.y1 - vp.y0;
+      const newSpanY = Math.max(MIN_SPAN, Math.min(MAX_SPAN, oldSpanY * scale));
+      const actualScaleY = newSpanY / Math.max(1e-9, oldSpanY);
+
+      if (p.preserveAspect) {
+        const effScale = actualScaleY;
+        const newSpanX = Math.max(MIN_SPAN, Math.min(MAX_SPAN, oldSpanX * effScale));
+        const anchorX = vp.x0 + fx * oldSpanX;
+        const anchorY = vp.y0 + fy * oldSpanY;
+        vp.x0 = anchorX - fx * newSpanX; vp.x1 = vp.x0 + newSpanX;
+        vp.y0 = anchorY - fy * newSpanY; vp.y1 = vp.y0 + newSpanY;
+      } else {
+        if (!p.lockX) {
+          const newSpanX = Math.max(MIN_SPAN, Math.min(MAX_SPAN, oldSpanX * scale));
+          const anchorX = vp.x0 + fx * oldSpanX;
+          vp.x0 = anchorX - fx * newSpanX;
+          vp.x1 = vp.x0 + newSpanX;
+        }
+        const anchorY = vp.y0 + fy * oldSpanY;
+        vp.y0 = anchorY - fy * newSpanY;
+        vp.y1 = vp.y0 + newSpanY;
+      }
+      _clampFloor(vp, p);
+      c.onViewportChange?.(p.key, vp, viewKey);
+      scheduleRender();
+    }, { passive: false });
+
+    // 2. Mousedown: Middle-button (button===1) Pan OR Left-button (button===0) Box-Zoom!
+    canvas.addEventListener("mousedown", (ev) => {
+      const c = ctrl.cfg;
+      if (c.isActive && !c.isActive()) return;
+      if (ev.button !== 0 && ev.button !== 1) return;
+      if (ev.button === 0 && (ev.ctrlKey || ev.altKey || ev.metaKey)) return;
+
+      const panels = c.getPanels ? c.getPanels() : (canvas._vpPanels || []);
+      const pt = _clientToLogical(canvas, ev.clientX, ev.clientY);
+      const p = _findPanel(panels, pt.mx, pt.my, ev.button === 0);
+      if (!p) return;
+
+      const viewKey = c.getViewKey ? c.getViewKey() : "default";
+      const vp = getViewport(canvas, viewKey, p.key);
+
+      if (ev.button === 1) {
+        // Middle-click drag -> Smooth 60fps 2D Pan!
+        ev.preventDefault();
+        ctrl.prevCursor = canvas.style.cursor || "";
+        canvas.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
+        ctrl.drag = {
+          mode: "pan",
+          panel: p,
+          viewKey,
+          startClientX: ev.clientX,
+          startClientY: ev.clientY,
+          sx: pt.sx,
+          sy: pt.sy,
+          startVp: { ...vp }
+        };
+      } else if (ev.button === 0) {
+        // Left-click drag -> Smooth rubber-band Box-Zoom!
+        const boxLeft = pt.rect.left + p.px / pt.sx;
+        const boxTop = pt.rect.top + p.py / pt.sy;
+        const boxW = p.pw / pt.sx;
+        const boxH = p.ph / pt.sy;
+        ctrl.drag = {
+          mode: "box",
+          active: false,
+          panel: p,
+          viewKey,
+          startClientX: ev.clientX,
+          startClientY: ev.clientY,
+          curClientX: ev.clientX,
+          curClientY: ev.clientY,
+          boxLeft, boxTop, boxW, boxH,
+          sx: pt.sx, sy: pt.sy,
+          startVp: { ...vp }
+        };
+      }
+    });
+
+    const onWinMouseMove = (ev) => {
+      const d = ctrl.drag;
+      if (!d) return;
+      const p = d.panel;
+      if (d.mode === "pan") {
+        const dxLog = (ev.clientX - d.startClientX) * d.sx;
+        const dyLog = (ev.clientY - d.startClientY) * d.sy;
+        const vp = getViewport(canvas, d.viewKey, p.key);
+        const spanX = d.startVp.x1 - d.startVp.x0;
+        const spanY = d.startVp.y1 - d.startVp.y0;
+        if (!p.lockX) {
+          vp.x0 = d.startVp.x0 - (dxLog / Math.max(1, p.pw)) * spanX;
+          vp.x1 = vp.x0 + spanX;
+        }
+        vp.y0 = d.startVp.y0 + (dyLog / Math.max(1, p.ph)) * spanY;
+        vp.y1 = vp.y0 + spanY;
+        _clampFloor(vp, p);
+        ctrl.cfg.onViewportChange?.(p.key, vp, d.viewKey);
+        scheduleRender();
+        return;
+      }
+      if (d.mode === "box") {
+        const dist = Math.hypot(ev.clientX - d.startClientX, ev.clientY - d.startClientY);
+        if (!d.active && dist < 5) return;
+        if (!d.active) {
+          d.active = true;
+          document.body.style.userSelect = "none";
+          const m = document.createElement("div");
+          m.className = "pv-box-marquee";
+          document.body.appendChild(m);
+          ctrl.marqueeEl = m;
+          const b = document.createElement("div");
+          b.className = "pv-box-badge";
+          document.body.appendChild(b);
+          ctrl.badgeEl = b;
+        }
+        const cx = Math.max(d.boxLeft, Math.min(d.boxLeft + d.boxW, ev.clientX));
+        const cy = Math.max(d.boxTop, Math.min(d.boxTop + d.boxH, ev.clientY));
+        d.curClientX = cx;
+        d.curClientY = cy;
+
+        const left = p.lockX ? d.boxLeft : Math.min(d.startClientX, cx);
+        const right = p.lockX ? (d.boxLeft + d.boxW) : Math.max(d.startClientX, cx);
+        const top = Math.min(d.startClientY, cy);
+        const bottom = Math.max(d.startClientY, cy);
+        const mw = Math.max(1, right - left);
+        const mh = Math.max(1, bottom - top);
+
+        ctrl.marqueeEl.style.left = `${left}px`;
+        ctrl.marqueeEl.style.top = `${top}px`;
+        ctrl.marqueeEl.style.width = `${mw}px`;
+        ctrl.marqueeEl.style.height = `${mh}px`;
+
+        if (ctrl.badgeEl) {
+          const fxA = (left - d.boxLeft) / Math.max(1, d.boxW);
+          const fxB = (right - d.boxLeft) / Math.max(1, d.boxW);
+          const fyA = 1 - (bottom - d.boxTop) / Math.max(1, d.boxH);
+          const fyB = 1 - (top - d.boxTop) / Math.max(1, d.boxH);
+          const oldX0 = d.startVp.x0, oldSX = d.startVp.x1 - d.startVp.x0;
+          const oldY0 = d.startVp.y0, oldSY = d.startVp.y1 - d.startVp.y0;
+          let txt = "Box Zoom";
+          if (Array.isArray(p.baseX) && Array.isArray(p.baseY)) {
+            const [bx0, bx1] = p.baseX, [by0, by1] = p.baseY;
+            const xvA = bx0 + (oldX0 + fxA * oldSX) * (bx1 - bx0);
+            const xvB = bx0 + (oldX0 + fxB * oldSX) * (bx1 - bx0);
+            const yvA = by0 + (oldY0 + fyA * oldSY) * (by1 - by0);
+            const yvB = by0 + (oldY0 + fyB * oldSY) * (by1 - by0);
+            txt = p.lockX
+              ? `Y: ${_fmtCoord(yvA)} … ${_fmtCoord(yvB)}`
+              : `X: ${_fmtCoord(xvA)} … ${_fmtCoord(xvB)}  |  Y: ${_fmtCoord(yvA)} … ${_fmtCoord(yvB)}`;
+          }
+          ctrl.badgeEl.textContent = txt;
+          const bxPos = Math.min(window.innerWidth - 240, right + 8);
+          const byPos = Math.max(8, top - 26);
+          ctrl.badgeEl.style.left = `${Math.max(8, bxPos)}px`;
+          ctrl.badgeEl.style.top = `${byPos}px`;
+        }
+      }
+    };
+
+    const onWinMouseUp = () => {
+      const d = ctrl.drag;
+      if (!d) return;
+      if (d.mode === "box" && d.active) {
+        const p = d.panel;
+        const left = p.lockX ? d.boxLeft : Math.min(d.startClientX, d.curClientX);
+        const right = p.lockX ? (d.boxLeft + d.boxW) : Math.max(d.startClientX, d.curClientX);
+        const top = Math.min(d.startClientY, d.curClientY);
+        const bottom = Math.max(d.startClientY, d.curClientY);
+        const wPx = right - left;
+        const hPx = bottom - top;
+        const minOk = p.lockX ? (hPx >= 10) : (wPx >= 10 && hPx >= 10);
+        if (minOk) {
+          const fxA = Math.max(0, Math.min(1, (left - d.boxLeft) / Math.max(1, d.boxW)));
+          const fxB = Math.max(0, Math.min(1, (right - d.boxLeft) / Math.max(1, d.boxW)));
+          const fyA = Math.max(0, Math.min(1, 1 - (bottom - d.boxTop) / Math.max(1, d.boxH)));
+          const fyB = Math.max(0, Math.min(1, 1 - (top - d.boxTop) / Math.max(1, d.boxH)));
+          const vp = getViewport(canvas, d.viewKey, p.key);
+          const oldSX = d.startVp.x1 - d.startVp.x0;
+          const oldSY = d.startVp.y1 - d.startVp.y0;
+          let nx0 = d.startVp.x0 + fxA * oldSX;
+          let nx1 = d.startVp.x0 + fxB * oldSX;
+          let ny0 = d.startVp.y0 + fyA * oldSY;
+          let ny1 = d.startVp.y0 + fyB * oldSY;
+
+          if (p.preserveAspect) {
+            const s = Math.max(MIN_SPAN, Math.max(nx1 - nx0, ny1 - ny0));
+            const mx = 0.5 * (nx0 + nx1), my = 0.5 * (ny0 + ny1);
+            vp.x0 = mx - 0.5 * s; vp.x1 = mx + 0.5 * s;
+            vp.y0 = my - 0.5 * s; vp.y1 = my + 0.5 * s;
+          } else {
+            if (!p.lockX) {
+              const sx = Math.max(MIN_SPAN, nx1 - nx0);
+              const mx = 0.5 * (nx0 + nx1);
+              vp.x0 = mx - 0.5 * sx; vp.x1 = mx + 0.5 * sx;
+            }
+            const sy = Math.max(MIN_SPAN, ny1 - ny0);
+            const my = 0.5 * (ny0 + ny1);
+            vp.y0 = my - 0.5 * sy; vp.y1 = my + 0.5 * sy;
+          }
+          _clampFloor(vp, p);
+          ctrl.cfg.onViewportChange?.(p.key, vp, d.viewKey);
+          cleanupOverlay();
+          scheduleRender();
+          return;
+        }
+      }
+      cleanupOverlay();
+    };
+
+    const onWinKeyDown = (ev) => {
+      if (ev.key === "Escape" && ctrl.drag) cleanupOverlay();
+    };
+
+    window.addEventListener("mousemove", onWinMouseMove);
+    window.addEventListener("mouseup", onWinMouseUp);
+    window.addEventListener("keydown", onWinKeyDown);
+
+    // 3. Double-Click: instant reset of clicked sub-figure (Shift+Double-Click resets all!)
+    canvas.addEventListener("dblclick", (ev) => {
+      const c = ctrl.cfg;
+      if (c.isActive && !c.isActive()) return;
+      try { window.getSelection?.()?.removeAllRanges?.(); } catch (_) {}
+      const panels = c.getPanels ? c.getPanels() : (canvas._vpPanels || []);
+      const pt = _clientToLogical(canvas, ev.clientX, ev.clientY);
+      const p = _findPanel(panels, pt.mx, pt.my, false);
+      const viewKey = c.getViewKey ? c.getViewKey() : "default";
+      if (ev.shiftKey || !p) {
+        const had = reset(canvas, viewKey, null);
+        c.onResetPanel?.("all", viewKey);
+        scheduleRender();
+        if (had && typeof showToast === "function") showToast("Reset all sub-figures to 100%.", "info");
+      } else {
+        const had = reset(canvas, viewKey, p.key);
+        c.onResetPanel?.(p.key, viewKey);
+        scheduleRender();
+        if (had && typeof showToast === "function") {
+          showToast(`Reset ${p.label || `Panel (${p.key.toLowerCase()})`} to 100%.`, "info");
+        }
+      }
+    });
+  }
+
+  return { attach, getViewport, setViewport, applyRange, reset, isZoomed };
+})();
+window.PlotViewportEngine = PlotViewportEngine;
 
 async function renderCanvasToHighResPngBlob(canvasId, scaleOverride = null, subPanelKey = null) {
   const canvas = document.getElementById(canvasId);
@@ -12258,6 +12778,8 @@ function renderCastepOpticalPlots() {
   }
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
+  canvas._logicalW = width;
+  canvas._logicalH = height;
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -12315,8 +12837,10 @@ function renderCastepOpticalPlots() {
   const xTitle = axCfg.xTitle;
 
   canvas._subPanelRects = [];
+  canvas._vpPanels = [];
   canvas._singlePanelExactTable = null;
   canvas._singlePanelExactSeries = null;
+  const vpViewKey = `${prop}:${xAxisMode}`;
 
   function drawOpticalSubPanel(boxX, boxY, boxW, boxH, cfg) {
     const st = getCastepPlotStyle();
@@ -12335,22 +12859,14 @@ function renderCastepOpticalPlots() {
         pngName: cfg.pngName || `CASTEP_Optical_${pKey}.png`
       });
     }
-    const pz = (CASTEP_STUDIO_STATE.optPanelZooms && CASTEP_STUDIO_STATE.optPanelZooms[pKey]) || { emin: 0, emax: null, nmMin: 180, nmMax: 1100, yScale: 1.0 };
-    let xMin = 0, xMax = axCfg.evToX(fullEmax);
-    if (xAxisMode === "nm") {
-      xMin = pz.nmMin !== undefined ? pz.nmMin : 180;
-      xMax = pz.nmMax !== undefined ? pz.nmMax : 1100;
-      if (xMax <= xMin + 20) { xMin = 180; xMax = 1100; }
-    } else {
-      const e0 = (pz.emin !== undefined && pz.emin !== null) ? pz.emin : 0;
-      const e1 = (pz.emax !== undefined && pz.emax !== null) ? pz.emax : fullEmax;
-      const useE0 = (e1 <= e0 + 0.12) ? 0 : e0;
-      const useE1 = (e1 <= e0 + 0.12) ? fullEmax : e1;
-      xMin = axCfg.evToX(useE0);
-      xMax = axCfg.evToX(useE1);
-    }
+    const baseXMin = xAxisMode === "nm" ? 180 : 0;
+    const baseXMax = xAxisMode === "nm" ? 1100 : Math.max(0.1, axCfg.evToX(fullEmax));
+    const vp = window.PlotViewportEngine ? PlotViewportEngine.getViewport("castep-optics-canvas", vpViewKey, pKey) : { x0: 0, x1: 1, y0: 0, y1: 1 };
+    const [xMin, xMax] = window.PlotViewportEngine
+      ? PlotViewportEngine.applyRange(baseXMin, baseXMax, vp, "x", { minFloor: baseXMin, preserveSpanOnClamp: true })
+      : [baseXMin, baseXMax];
 
-    const fullSpanX = xAxisMode === "nm" ? 920 : Math.max(0.1, axCfg.evToX(fullEmax));
+    const fullSpanX = Math.max(1e-6, baseXMax - baseXMin);
 
     // Record EXACTLY the curves drawn in this panel across their FULL X range (active X-axis unit, NOT truncated by zoom!)
     {
@@ -12373,9 +12889,8 @@ function renderCastepOpticalPlots() {
         canvas._singlePanelExactTable = exactTbl;
       }
     }
-    const isZoomedX = (xMax - xMin) < fullSpanX * 0.985;
-    const zoomFactorDisp = fullSpanX / Math.max(1e-6, xMax - xMin);
-    const isActiveSub = prop === "multigrid" && CASTEP_STUDIO_STATE.activeOptPanel === pKey && !window._castepExportHideSelection;
+    const isZoomedVp = !!(window.PlotViewportEngine && PlotViewportEngine.isZoomed(vp));
+    const zoomFactorDisp = Math.max(fullSpanX / Math.max(1e-6, xMax - xMin), 1 / Math.max(1e-6, vp.y1 - vp.y0));
 
     const hasRightAxis = cfg.series.some(s => s.axis === "right");
     const multiRowLegend = cfg.series.length >= 3;
@@ -12389,23 +12904,13 @@ function renderCastepOpticalPlots() {
     const px0 = boxX + padL;
     const py0 = boxY + padT;
 
-    if (isActiveSub) {
-      ctx.save();
-      ctx.fillStyle = "rgba(239, 246, 255, 0.28)";
-      ctx.fillRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4);
-      ctx.strokeStyle = "rgba(37, 99, 235, 0.40)";
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(boxX + 2.5, boxY + 2.5, boxW - 5, boxH - 5);
-      ctx.restore();
-    }
-
-    const computeYRange = (seriesList, yMinForced, yMaxForced) => {
+    const computeBaseYRange = (seriesList, yMinForced, yMaxForced) => {
       let yMin = yMinForced !== undefined ? yMinForced : 0;
       let yMax = -1e9;
       seriesList.forEach(s => {
         for (let i = 0; i < xVals.length; i++) {
           const xv = xVals[i];
-          if (xv >= xMin && xv <= xMax) {
+          if (xv >= baseXMin && xv <= baseXMax) {
             const yv = s.values[i];
             if (isFinite(yv)) {
               if (yv < yMin && yMinForced === undefined) yMin = yv;
@@ -12416,8 +12921,7 @@ function renderCastepOpticalPlots() {
       });
       if (!isFinite(yMax) || yMax <= yMin) yMax = yMin + 1.0;
       if (yMaxForced !== undefined) yMax = Math.max(yMax, yMaxForced);
-      const yScaleFactor = Number(pz.yScale) || 1.0;
-      const ySpan = (yMax - yMin) / yScaleFactor;
+      const ySpan = yMax - yMin;
       yMax = yMin + ySpan * 1.08;
       if (yMin < 0) yMin -= ySpan * 0.05;
       return { yMin, yMax };
@@ -12425,8 +12929,25 @@ function renderCastepOpticalPlots() {
 
     const leftSeries = cfg.series.filter(s => s.axis !== "right");
     const rightSeries = cfg.series.filter(s => s.axis === "right");
-    const leftR = computeYRange(leftSeries, cfg.yMinForced, cfg.yMaxForced);
-    const rightR = rightSeries.length ? computeYRange(rightSeries, 0, undefined) : null;
+    const baseLeftR = computeBaseYRange(leftSeries, cfg.yMinForced, cfg.yMaxForced);
+    const baseRightR = rightSeries.length ? computeBaseYRange(rightSeries, 0, undefined) : null;
+    const [ly0, ly1] = window.PlotViewportEngine ? PlotViewportEngine.applyRange(baseLeftR.yMin, baseLeftR.yMax, vp, "y") : [baseLeftR.yMin, baseLeftR.yMax];
+    const leftR = { yMin: ly0, yMax: ly1 };
+    let rightR = null;
+    if (baseRightR) {
+      const [ry0, ry1] = window.PlotViewportEngine ? PlotViewportEngine.applyRange(baseRightR.yMin, baseRightR.yMax, vp, "y") : [baseRightR.yMin, baseRightR.yMax];
+      rightR = { yMin: ry0, yMax: ry1 };
+    }
+
+    canvas._vpPanels.push({
+      key: pKey,
+      label: cleanSciHeaderText(cfg.subLabel || cfg.title),
+      px: px0, py: py0, pw, ph,
+      baseX: [baseXMin, baseXMax],
+      baseY: [baseLeftR.yMin, baseLeftR.yMax],
+      xFloor: baseXMin,
+      curX: [xMin, xMax]
+    });
 
     const toX = (x) => px0 + ((x - xMin) / ((xMax - xMin) || 1)) * pw;
     const toYLeft = (y) => py0 + ph * (1 - (y - leftR.yMin) / ((leftR.yMax - leftR.yMin) || 1));
@@ -12534,12 +13055,12 @@ function renderCastepOpticalPlots() {
       mirrorRight: !hasRightAxis
     });
 
-    ctx.fillStyle = isActiveSub ? "#1d4ed8" : st.inkColor;
+    ctx.fillStyle = st.inkColor;
     ctx.font = castepPlotFont("title", fontScale);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
     drawSciText(ctx, cfg.title, px0, boxY + (multiRowLegend ? 16 : padT - 9));
-    if (isZoomedX || (Number(pz.yScale) || 1.0) > 1.05) {
+    if (isZoomedVp && !window._castepExportHideSelection) {
       const zTxt = `🔍 ${zoomFactorDisp.toFixed(1)}×`;
       ctx.save();
       ctx.font = castepPlotFont("legend", 0.85, "bold");
@@ -12753,27 +13274,25 @@ function initCastepOpticsCanvasHover() {
     const spec = CASTEP_STUDIO_STATE.lastOpticalSpectra;
     if (!readout || !spec || !spec.hwGrid.length) return;
     const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const prop = document.getElementById("castep-opt-property")?.value || "multigrid";
+    const { w: logW, h: logH } = getCanvasLogicalSize(canvas);
+    const mx = (e.clientX - rect.left) * (logW / Math.max(1, rect.width));
+    const my = (e.clientY - rect.top) * (logH / Math.max(1, rect.height));
     const xAxisMode = document.getElementById("castep-opt-xaxis")?.value || "ev";
-    const isSplit = (prop === "multigrid" || prop === "anisotropy");
-    const pKey = getOptPanelKeyAtClientPos(canvas, e.clientX, e.clientY);
-    const hwPanelW = isSplit ? (rect.width / 2) : rect.width;
-    const localX = isSplit ? (mx % hwPanelW) : mx;
-    const padL = 54, padR = (prop === "multigrid" && pKey === "d") ? 48 : 16;
-    const pw = hwPanelW - padL - padR;
-    const frac = Math.max(0, Math.min(1, (localX - padL) / (pw || 1)));
-    const pz = (CASTEP_STUDIO_STATE.optPanelZooms && CASTEP_STUDIO_STATE.optPanelZooms[pKey]) || {};
+    const panels = canvas._vpPanels || [];
+    let hit = panels.find(p => mx >= p.px && mx <= p.px + p.pw && my >= p.py && my <= p.py + p.ph)
+      || panels.find(p => mx >= p.px - 44 && mx <= p.px + p.pw + 44 && my >= p.py - 30 && my <= p.py + p.ph + 40)
+      || panels[0];
     let targetE = 0;
-    if (xAxisMode === "nm") {
-      const nmMin = pz.nmMin !== undefined ? pz.nmMin : 180;
-      const nmMax = pz.nmMax !== undefined ? pz.nmMax : 1100;
-      const lamCur = nmMin + frac * (nmMax - nmMin);
-      targetE = 1239.84193 / Math.max(10, lamCur);
+    if (hit && Array.isArray(hit.curX)) {
+      const frac = Math.max(0, Math.min(1, (mx - hit.px) / Math.max(1, hit.pw)));
+      const xCur = hit.curX[0] + frac * (hit.curX[1] - hit.curX[0]);
+      if (xAxisMode === "nm") targetE = 1239.84193 / Math.max(10, xCur);
+      else if (xAxisMode === "cm") targetE = xCur / 8065.54429;
+      else if (xAxisMode === "thz") targetE = xCur / 241.798924;
+      else targetE = xCur;
     } else {
-      const eMin = pz.emin || 0;
-      const eMax = pz.emax || spec.hwGrid[spec.hwGrid.length - 1];
-      targetE = eMin + frac * (eMax - eMin);
+      const frac = Math.max(0, Math.min(1, mx / Math.max(1, logW)));
+      targetE = frac * spec.hwGrid[spec.hwGrid.length - 1];
     }
     let idx = 0, bestD = 1e9;
     for (let i = 0; i < spec.hwGrid.length; i++) {
@@ -16662,24 +17181,13 @@ function zoomCastepPlot(kind, factor, explicitPanelKey = null, anchorFrac = 0.5,
 window.zoomCastepPlot = zoomCastepPlot;
 
 function resetCastepPlotZoom(kind, explicitPanelKey = null) {
-  if (kind === "optics_all") {
-    resetAllOptPanelZooms();
-    renderCastepOpticalPlots();
-  } else if (kind === "optics") {
-    const prop = document.getElementById("castep-opt-property")?.value || "multigrid";
-    const def = () => ({ emin: 0.0, emax: null, nmMin: 180, nmMax: 1100, yScale: 1.0 });
-    if (prop !== "multigrid") {
-      CASTEP_STUDIO_STATE.optPanelZooms.single = def();
-    } else if (explicitPanelKey) {
-      CASTEP_STUDIO_STATE.optPanelZooms[explicitPanelKey] = def();
+  if (kind === "optics_all" || kind === "optics") {
+    if (kind === "optics" && explicitPanelKey && window.PlotViewportEngine) {
+      const prop = document.getElementById("castep-opt-property")?.value || "multigrid";
+      const xAxisMode = document.getElementById("castep-opt-xaxis")?.value || "ev";
+      PlotViewportEngine.reset("castep-optics-canvas", `${prop}:${xAxisMode}`, explicitPanelKey);
     } else {
-      const target = document.getElementById("castep-opt-zoom-target")?.value || "active";
-      if (target === "all") {
-        resetAllOptPanelZooms();
-      } else {
-        const k = target === "active" ? (CASTEP_STUDIO_STATE.activeOptPanel || "a") : target;
-        CASTEP_STUDIO_STATE.optPanelZooms[k] = def();
-      }
+      resetAllOptPanelZooms();
     }
     renderCastepOpticalPlots();
   } else if (kind === "electronic") {
@@ -16687,6 +17195,7 @@ function resetCastepPlotZoom(kind, explicitPanelKey = null) {
     const elMax = document.getElementById("castep-elec-emax");
     if (elMin) elMin.value = "-5.0";
     if (elMax) elMax.value = "5.0";
+    if (window.PlotViewportEngine) PlotViewportEngine.reset("castep-electronic-canvas");
     renderCastepElectronicPlots();
   } else if (kind === "chdiff") {
     CASTEP_STUDIO_STATE.chdiffState.zoom1D = 1.0;
@@ -16696,124 +17205,81 @@ function resetCastepPlotZoom(kind, explicitPanelKey = null) {
     renderCastepChdiffPlots();
   } else if (kind === "convergence") {
     CASTEP_STUDIO_STATE.convZoom = { xMinFrac: 0.0, xMaxFrac: 1.0 };
+    if (window.PlotViewportEngine) {
+      PlotViewportEngine.reset("castep-energy-chart-canvas");
+      PlotViewportEngine.reset("castep-conv-chart-canvas");
+    }
     renderCastepConvergencePlots();
   }
 }
 window.resetCastepPlotZoom = resetCastepPlotZoom;
 
 function initCastep2DPlotsWheelZoom() {
-  // Independent per-panel Wheel, Drag-Pan & Double-Click on Optical Properties 2x2 Canvas
+  if (!window.PlotViewportEngine) return;
+
+  // 1) Optical Properties 2x2 / Anisotropy / Single Spectra Canvas
   const optC = document.getElementById("castep-optics-canvas");
-  if (optC && !optC._wheelZoomBound) {
-    optC._wheelZoomBound = true;
-    optC.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const pKey = getOptPanelKeyAtClientPos(optC, e.clientX, e.clientY);
-      const prop = document.getElementById("castep-opt-property")?.value || "multigrid";
-      const rect = optC.getBoundingClientRect();
-      const hwPanelW = prop === "multigrid" ? (rect.width / 2) : rect.width;
-      const localX = prop === "multigrid" ? ((e.clientX - rect.left) % hwPanelW) : (e.clientX - rect.left);
-      const padL = 54, padR = pKey === "d" ? 48 : 16;
-      const frac = Math.max(0.05, Math.min(0.95, (localX - padL) / Math.max(1, hwPanelW - padL - padR)));
-      const factor = e.deltaY < 0 ? 1.20 : 0.83;
-      zoomCastepPlot("optics", factor, pKey, frac, e.shiftKey);
-    }, { passive: false });
-
-    optC.addEventListener("dblclick", (e) => {
-      const pKey = getOptPanelKeyAtClientPos(optC, e.clientX, e.clientY);
-      resetCastepPlotZoom("optics", pKey);
-    });
-
-    optC.addEventListener("mousedown", (e) => {
-      const pKey = getOptPanelKeyAtClientPos(optC, e.clientX, e.clientY);
-      updateActiveOptPanelLabel(pKey);
-      CASTEP_STUDIO_STATE.optDragState = { isDragging: true, panelKey: pKey, lastX: e.clientX };
-      renderCastepOpticalPlots();
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      const ds = CASTEP_STUDIO_STATE.optDragState;
-      if (!ds || !ds.isDragging) return;
-      const dx = e.clientX - ds.lastX;
-      ds.lastX = e.clientX;
-      const pz = CASTEP_STUDIO_STATE.optPanelZooms[ds.panelKey];
-      if (!pz) return;
-      const xAxisMode = document.getElementById("castep-opt-xaxis")?.value || "ev";
-      if (xAxisMode === "nm") {
-        const curMin = pz.nmMin !== undefined ? pz.nmMin : 180;
-        const curMax = pz.nmMax !== undefined ? pz.nmMax : 1100;
-        const span = curMax - curMin;
-        if (span >= 915) return;
-        const shift = -dx * (span / 340);
-        let nMin = curMin + shift, nMax = curMax + shift;
-        if (nMin < 180) { nMin = 180; nMax = 180 + span; }
-        if (nMax > 1100) { nMax = 1100; nMin = Math.max(180, 1100 - span); }
-        pz.nmMin = nMin; pz.nmMax = nMax;
-      } else {
-        const emaxLimit = parseFloat(document.getElementById("castep-opt-emax")?.value) || 15.0;
-        const curMin = pz.emin || 0;
-        const curMax = pz.emax || emaxLimit;
-        const span = curMax - curMin;
-        if (span >= emaxLimit - 0.05) return;
-        const shift = -dx * (span / 340);
-        let nMin = curMin + shift, nMax = curMax + shift;
-        if (nMin < 0) { nMin = 0; nMax = span; }
-        if (nMax > emaxLimit) { nMax = emaxLimit; nMin = Math.max(0, emaxLimit - span); }
-        pz.emin = nMin; pz.emax = nMax;
-      }
-      renderCastepOpticalPlots();
-    });
-
-    window.addEventListener("mouseup", () => {
-      if (CASTEP_STUDIO_STATE.optDragState) CASTEP_STUDIO_STATE.optDragState.isDragging = false;
+  if (optC && !optC._vpAttached) {
+    optC._vpAttached = true;
+    PlotViewportEngine.attach(optC, {
+      getViewKey: () => {
+        const prop = document.getElementById("castep-opt-property")?.value || "multigrid";
+        const xAxisMode = document.getElementById("castep-opt-xaxis")?.value || "ev";
+        return `${prop}:${xAxisMode}`;
+      },
+      getPanels: () => optC._vpPanels || [],
+      onRender: () => renderCastepOpticalPlots()
     });
   }
 
-  // Standard Wheel & Double-Click for Band/DOS, Charge Diff & Convergence
-  const bindWheel = (canvasId, kind) => {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas || canvas._wheelZoomBound) return;
-    canvas._wheelZoomBound = true;
-    canvas.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.18 : 0.85;
-      zoomCastepPlot(kind, factor);
-    }, { passive: false });
-    canvas.addEventListener("dblclick", () => resetCastepPlotZoom(kind));
-  };
-
-  bindWheel("castep-electronic-canvas", "electronic");
-  // castep-chdiff-canvas uses its own 60fps panel-aware coalesced wheel handler in initCastepChdiffCanvasEvents()
-  bindWheel("castep-energy-chart-canvas", "convergence");
-  bindWheel("castep-conv-chart-canvas", "convergence");
-
-  // Vertical energy drag-pan on Electronic Band/DOS canvas
+  // 2) Electronic Band Structure & PDOS Canvas (synced vertical Energy axis across Band + PDOS!)
   const elC = document.getElementById("castep-electronic-canvas");
-  if (elC && !elC._dragPanBound) {
-    elC._dragPanBound = true;
-    elC.addEventListener("mousedown", (e) => {
-      CASTEP_STUDIO_STATE.elecZoom.isDragging = true;
-      CASTEP_STUDIO_STATE.elecZoom.lastY = e.clientY;
-    });
-    window.addEventListener("mousemove", (e) => {
-      const ez = CASTEP_STUDIO_STATE.elecZoom;
-      if (!ez || !ez.isDragging) return;
-      const dy = e.clientY - ez.lastY;
-      ez.lastY = e.clientY;
-      const elMin = document.getElementById("castep-elec-emin");
-      const elMax = document.getElementById("castep-elec-emax");
-      if (!elMin || !elMax) return;
-      const curMin = parseFloat(elMin.value) || -5.0;
-      const curMax = parseFloat(elMax.value) || 5.0;
-      const shift = dy * ((curMax - curMin) / 420);
-      elMin.value = (curMin + shift).toFixed(2);
-      elMax.value = (curMax + shift).toFixed(2);
-      renderCastepElectronicPlots();
-    });
-    window.addEventListener("mouseup", () => {
-      if (CASTEP_STUDIO_STATE.elecZoom) CASTEP_STUDIO_STATE.elecZoom.isDragging = false;
+  if (elC && !elC._vpAttached) {
+    elC._vpAttached = true;
+    PlotViewportEngine.attach(elC, {
+      getViewKey: () => document.getElementById("castep-elec-layout")?.value || "joint",
+      getPanels: () => elC._vpPanels || [],
+      onViewportChange: (pKey, vp, vKey) => {
+        if (vKey !== "dos") {
+          const eVp = PlotViewportEngine.getViewport(elC, vKey, "__E__");
+          eVp.y0 = vp.y0; eVp.y1 = vp.y1;
+          for (const p of (elC._vpPanels || [])) {
+            if (p.key !== pKey) {
+              const ov = PlotViewportEngine.getViewport(elC, vKey, p.key);
+              ov.y0 = vp.y0; ov.y1 = vp.y1;
+            }
+          }
+        }
+      },
+      onResetPanel: (pKey, vKey) => {
+        if (pKey !== "all" && vKey !== "dos") {
+          const eVp = PlotViewportEngine.getViewport(elC, vKey, "__E__");
+          eVp.y0 = 0; eVp.y1 = 1;
+          for (const p of (elC._vpPanels || [])) {
+            if (p.key !== pKey) {
+              const ov = PlotViewportEngine.getViewport(elC, vKey, p.key);
+              ov.y0 = 0; ov.y1 = 1;
+            }
+          }
+        }
+      },
+      onRender: () => renderCastepElectronicPlots()
     });
   }
+
+  // 3) Convergence & Energetics 2D Canvases (independent per chart!)
+  ["castep-energy-chart-canvas", "castep-conv-chart-canvas"].forEach(cid => {
+    const c = document.getElementById(cid);
+    if (c && !c._vpAttached) {
+      c._vpAttached = true;
+      PlotViewportEngine.attach(c, {
+        getViewKey: () => "conv",
+        getPanels: () => c._vpPanels || [],
+        onRender: () => renderCastepConvergencePlots()
+      });
+    }
+  });
+  // castep-chdiff-canvas retains its own 60fps panel-aware 3D/2D/1D handler in initCastepChdiffCanvasEvents()
 }
 
 
@@ -26110,6 +26576,7 @@ window.drawCastepBandSpinLegend = drawCastepBandSpinLegend;
 function drawCastepFatBandOverlay(ctx, overlay, geom, st) {
   if (!overlay || !overlay.bands?.length) return;
   const { bandX0, padT, bandW, plotH, emin, emax, eToY } = geom;
+  const kToX = geom.kToX || ((k) => bandX0 + k * bandW);
   const spinFilter = (geom.spinFilter === 0 || geom.spinFilter === 1) ? geom.spinFilter : null;
   const showLegend = geom.showLegend !== false;
   const isRings = overlay.style !== "filled";
@@ -26146,7 +26613,7 @@ function drawCastepFatBandOverlay(ctx, overlay, geom, st) {
       for (let ik = 0; ik < nk; ik++) {
         const ev = b.e[ik];
         if (!Number.isFinite(ev)) { started = false; continue; }
-        const px = bandX0 + kPos[ik] * bandW;
+        const px = kToX(kPos[ik]);
         const py = eToY(ev);
         if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
       }
@@ -26161,7 +26628,7 @@ function drawCastepFatBandOverlay(ctx, overlay, geom, st) {
     for (let ik = 0; ik < nk; ik += stride) {
       const ev = b.e[ik];
       if (ev < emin - 0.15 || ev > emax + 0.15) continue;
-      const px = bandX0 + kPos[ik] * bandW;
+      const px = kToX(kPos[ik]);
       const py = eToY(ev);
       screenPts.push([px, py]);
 

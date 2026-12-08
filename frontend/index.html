@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=248_v116_vesta_viewer"
-    onerror="this.href='/static/styles.css?v=248_v116_vesta_viewer'" />
+  <link rel="stylesheet" href="styles.css?v=249_v116_vesta_viewer"
+    onerror="this.href='/static/styles.css?v=249_v116_vesta_viewer'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3120,26 +3120,14 @@
                   </span>
                 </div>
 
-                <!-- Row 3: Slim Utility Footer — Zoom Controls (left) & Copy / Export Menu (right) -->
+                <!-- Row 3: Slim Utility Footer — Gesture Hints (left) & Copy / Export Menu (right) -->
                 <div class="castep-tb-row castep-tb-footer">
-                  <span class="castep-ctrl-grp" style="gap:6px;">
-                    <select id="castep-opt-zoom-target" class="castep-input" style="font-weight:700; max-width:128px;"
-                      title="Choose which optical sub-plot to zoom"
-                      onchange="onCastepOptZoomTargetChange(this.value)">
-                      <option value="active">Zoom: Active</option>
-                      <option value="a">Dielectric ε₁/ε₂</option>
-                      <option value="b">Absorption α</option>
-                      <option value="c">Refractive n &amp; k</option>
-                      <option value="d">Refl &amp; EELS</option>
-                      <option value="all">All 4 Plots</option>
-                    </select>
-                    <span class="castep-seg-bar">
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('optics', 0.80)" title="Zoom Out">−</button>
-                      <button type="button" class="castep-preset-chip" onclick="resetCastepPlotZoom('optics')" title="Reset Active Zoom">⊡</button>
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('optics', 1.25)" title="Zoom In">＋</button>
-                      <button type="button" class="castep-preset-chip" onclick="resetCastepPlotZoom('optics_all')" title="Reset All Panels">↺ All</button>
-                    </span>
-                    <span class="castep-tb-hint">💡 Right-click sub-plot</span>
+                  <span class="pd-canvas-hint">
+                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                    <span class="pd-gesture-chip">Drag Box Fit</span>
+                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                    <span class="pd-gesture-chip">Right-Click Copy</span>
                   </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -3228,10 +3216,6 @@
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="document.getElementById('castep-pdos-file-upload').click()"
                       title="Import CASTEP *.pdos_bin, *_BandStr.pdos_bin, *.bands, *.xcd, or VASP PROCAR">📥 Import</button>
-                    <span class="castep-seg-bar">
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('electronic', 0.80)" title="Zoom Out Energy">−</button>
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('electronic', 1.25)" title="Zoom In Energy">＋</button>
-                    </span>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="resetCastepElectronicSettings()"
                       title="Reset all Band &amp; PDOS settings and zoom to initial defaults">↺ Reset</button>
@@ -4161,17 +4145,14 @@
                   </span>
                 </div>
 
-                <!-- Row 3: Slim Utility Footer — Segmented Zoom (left) & Copy / Export Menu (right) -->
+                <!-- Row 3: Slim Utility Footer — Gesture Hints (left) & Copy / Export Menu (right) -->
                 <div class="castep-tb-row castep-tb-footer pot-tb-row">
-                  <span class="castep-ctrl-grp" style="gap:7px;">
-                    <span class="castep-seg-bar">
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPotentialPlot(0.80)" title="Zoom Out along z">−</button>
-                      <button type="button" class="castep-preset-chip" onclick="resetCastepPotentialZoom()" title="Reset Zoom">⊡</button>
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPotentialPlot(1.25)" title="Zoom In along z">＋</button>
-                    </span>
-                    <span class="castep-tb-hint"
-                      title="Right-click any sub-plot to Copy HD Image (400–600 DPI) or TSV Data • Ctrl+Scroll to zoom">💡
-                      Right-click sub-plot • Ctrl+Wheel zoom</span>
+                  <span class="pd-canvas-hint">
+                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                    <span class="pd-gesture-chip">Drag Box Fit</span>
+                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                    <span class="pd-gesture-chip">Right-Click Copy</span>
                   </span>
                   <div class="castep-tb-actions pot-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -4460,12 +4441,11 @@
                       <button type="button" class="castep-preset-chip chdiff-view-chip" data-preset="c"
                         onclick="setChdiff3DViewPreset('c')" title="Top view along c-axis">c</button>
                     </span>
-                    <span class="castep-seg-bar">
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('chdiff', 0.80)" title="Zoom Out">−</button>
-                      <button type="button" class="castep-preset-chip" onclick="resetCastepPlotZoom('chdiff')" title="Reset Zoom &amp; Camera">⊡</button>
-                      <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('chdiff', 1.25)" title="Zoom In">＋</button>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Scroll/Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
                     </span>
-                    <span class="castep-tb-hint" title="Right-click any sub-plot to copy that individual plot or its data">💡 Right-click sub-plot</span>
                   </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -4779,10 +4759,11 @@
               <div class="castep-plot-toolbar" style="margin-bottom:8px;">
                 <div class="castep-tb-row">
                   <span class="castep-dock-title">⚡ SCF Energy, Enthalpy &amp; Force Convergence</span>
-                  <span class="castep-seg-bar">
-                    <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('convergence', 0.80)" title="Zoom Out">−</button>
-                    <button type="button" class="castep-preset-chip" onclick="resetCastepPlotZoom('convergence')" title="Reset Zoom">⊡</button>
-                    <button type="button" class="castep-preset-chip" onclick="zoomCastepPlot('convergence', 1.25)" title="Zoom In">＋</button>
+                  <span class="pd-canvas-hint">
+                    <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                    <span class="pd-gesture-chip">Drag Box Fit</span>
+                    <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                    <span class="pd-gesture-chip">Dbl-Click Reset</span>
                   </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-teal btn-sm"
@@ -5374,21 +5355,15 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     📈 Interlayer Distance Evolution &amp; Side-View Atomic Layer Schematic
-                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll to zoom</span>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Drag Box Fit</span>
+                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
+                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <select id="pd-zoom-target" class="pd-zoom-select" onchange="setPostDataZoomTarget(this.value)"
-                      title="Select which sub-figure to zoom">
-                      <option value="all" selected>All Panels</option>
-                      <option value="A">(a) Trend Plot</option>
-                      <option value="B">(b) Layer Schematic</option>
-                    </select>
-                    <button type="button" class="pd-zoom-btn" onclick="stepPostDataZoom(-1)"
-                      title="Zoom Out">🔍−</button>
-                    <span id="pd-zoom-badge" class="pd-zoom-pill">100%</span>
-                    <button type="button" class="pd-zoom-btn" onclick="stepPostDataZoom(1)" title="Zoom In">🔍+</button>
-                    <button type="button" class="pd-zoom-btn" onclick="resetPostDataZoom()"
-                      title="Reset Selected Sub-Figure Zoom (100%)">⟲</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pd')"
                       title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -5954,31 +5929,15 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🌀 Rashba, Spin &amp; Berry Studio
-                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll to zoom</span>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Drag Box Fit</span>
+                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
+                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <select id="tr-zoom-target" class="pd-zoom-select" onchange="setTopoRashbaZoomTarget(this.value)"
-                      title="Select which panel(s) to zoom">
-                      <option value="all" selected>All 4 Panels</option>
-                      <option value="D">(d) Brillouin Zone</option>
-                      <option value="C">(c) Spin Texture</option>
-                      <option value="A">(a) Dispersion</option>
-                      <option value="B">(b) ΔE(k) Fit</option>
-                    </select>
-                    <button type="button" class="pd-zoom-btn" onclick="stepTopoRashbaZoom(-1)"
-                      title="Zoom Out">🔍−</button>
-                    <input type="range" id="tr-zoom-slider" class="pd-zoom-slider" min="0.35" max="4.0" step="0.05"
-                      value="1.0" oninput="setTopoRashbaZoomValue(this.value)" title="Drag to zoom smoothly" />
-                    <span id="tr-zoom-badge" class="pd-zoom-pill">100%</span>
-                    <button type="button" class="pd-zoom-btn" onclick="stepTopoRashbaZoom(1)"
-                      title="Zoom In">🔍+</button>
-                    <button type="button" class="pd-zoom-btn" onclick="resetTopoRashbaZoom('all')"
-                      title="Reset All Panel Zooms to 100%">⟲</button>
-                    <label class="pd-zoom-wheel-lbl"
-                      title="Enable direct mouse scroll wheel zooming over any panel (or hold Ctrl+Scroll anytime)">
-                      <input type="checkbox" id="tr-wheel-zoom-chk"
-                        onchange="toggleTopoRashbaWheelZoom(this.checked)" /> 🖱️ Wheel
-                    </label>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('tr')"
                       title="Customize Plot Format, Colormap, Fonts &amp; DPI">🎨 Format</button>
                   </div>
@@ -6583,19 +6542,15 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     ⚡ Spin &amp; Valley Splitting Analysis
-                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll over any sub-figure to zoom</span>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Drag Box Fit</span>
+                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
+                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <select id="sv-zoom-target" class="pd-zoom-select" onchange="setSpinValleyZoomTarget(this.value)"
-                      title="Select which sub-figure to zoom">
-                      <option value="all" selected>All Panels</option>
-                      <option value="A">(a) Valley K</option>
-                      <option value="B">(b) Valley K′</option>
-                    </select>
-                    <button type="button" class="pd-zoom-btn" onclick="stepSpinValleyZoom(-1)" title="Zoom Out">🔍−</button>
-                    <span id="sv-zoom-badge" class="pd-zoom-pill">100%</span>
-                    <button type="button" class="pd-zoom-btn" onclick="stepSpinValleyZoom(1)" title="Zoom In">🔍+</button>
-                    <button type="button" class="pd-zoom-btn" onclick="resetSpinValleyZoom()" title="Reset Selected Sub-Figure Zoom (100%)">⟲</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('sv')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -6974,19 +6929,15 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🧲 Polarization, Ferroelectric &amp; Switching Studio
-                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll over any sub-figure to zoom</span>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Drag Box Fit</span>
+                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
+                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <select id="pol-zoom-target" class="pd-zoom-select" onchange="setPolSweepZoomTarget(this.value)"
-                      title="Select which sub-figure to zoom">
-                      <option value="all" selected>All Panels</option>
-                      <option value="A">(a) Left Panel</option>
-                      <option value="B">(b) Right Panel</option>
-                    </select>
-                    <button type="button" class="pd-zoom-btn" onclick="stepPolSweepZoom(-1)" title="Zoom Out">🔍−</button>
-                    <span id="pol-zoom-badge" class="pd-zoom-pill">100%</span>
-                    <button type="button" class="pd-zoom-btn" onclick="stepPolSweepZoom(1)" title="Zoom In">🔍+</button>
-                    <button type="button" class="pd-zoom-btn" onclick="resetPolSweepZoom()" title="Reset Selected Sub-Figure Zoom (100%)">⟲</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pol')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -7430,19 +7381,15 @@
                 <div class="pd-canvas-toolbar">
                   <div class="pd-canvas-title">
                     🌈 Optical Spectra, Dielectric Anisotropy &amp; Piezoelectric Studio
-                    <span class="pd-canvas-hint">💡 Right-click to Copy HD/TSV • Ctrl+Scroll over any sub-figure to zoom</span>
+                    <span class="pd-canvas-hint">
+                      <span class="pd-gesture-chip">Ctrl+Scroll Zoom</span>
+                      <span class="pd-gesture-chip">Drag Box Fit</span>
+                      <span class="pd-gesture-chip">Middle-Drag Pan</span>
+                      <span class="pd-gesture-chip">Dbl-Click Reset</span>
+                      <span class="pd-gesture-chip">Right-Click Copy</span>
+                    </span>
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <select id="opt-zoom-target" class="pd-zoom-select" onchange="setOptSweepZoomTarget(this.value)"
-                      title="Select which sub-figure to zoom">
-                      <option value="all" selected>All Panels</option>
-                      <option value="A">(a) Left Panel</option>
-                      <option value="B">(b) Right Panel</option>
-                    </select>
-                    <button type="button" class="pd-zoom-btn" onclick="stepOptSweepZoom(-1)" title="Zoom Out">🔍−</button>
-                    <span id="opt-zoom-badge" class="pd-zoom-pill">100%</span>
-                    <button type="button" class="pd-zoom-btn" onclick="stepOptSweepZoom(1)" title="Zoom In">🔍+</button>
-                    <button type="button" class="pd-zoom-btn" onclick="resetOptSweepZoom()" title="Reset Selected Sub-Figure Zoom (100%)">⟲</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('opt')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -11347,20 +11294,20 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=246_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=246_v116_vesta_viewer'"></script>
-  <script src="post_data.js?v=248_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=248_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=249_v116_vesta_viewer'"></script>
+  <script src="post_data.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/post_data.js?v=249_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=246_v116_vesta_viewer"
-    onerror="this.src='/static/topo_rashba.js?v=246_v116_vesta_viewer'"></script>
-  <script src="spin_valley.js?v=248_v116_vesta_viewer"
-    onerror="this.src='/static/spin_valley.js?v=248_v116_vesta_viewer'"></script>
-  <script src="potential_polar.js?v=248_v116_vesta_viewer"
-    onerror="this.src='/static/potential_polar.js?v=248_v116_vesta_viewer'"></script>
-  <script src="optics_sweep.js?v=248_v116_vesta_viewer"
-    onerror="this.src='/static/optics_sweep.js?v=248_v116_vesta_viewer'"></script>
+  <script src="topo_rashba.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/topo_rashba.js?v=249_v116_vesta_viewer'"></script>
+  <script src="spin_valley.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/spin_valley.js?v=249_v116_vesta_viewer'"></script>
+  <script src="potential_polar.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/potential_polar.js?v=249_v116_vesta_viewer'"></script>
+  <script src="optics_sweep.js?v=249_v116_vesta_viewer"
+    onerror="this.src='/static/optics_sweep.js?v=249_v116_vesta_viewer'"></script>
   <script src="dft_theory.js?v=230_v116_vesta_viewer"
     onerror="this.src='/static/dft_theory.js?v=230_v116_vesta_viewer'"></script>
   <script src="app.js?v=245_v116_vesta_viewer" onerror="this.src='/static/app.js?v=245_v116_vesta_viewer'"></script>

@@ -177,47 +177,36 @@ function initTopoRashbaTab() {
           dataItems: []
         };
       }
-      canvas.title = "Hover for exact values • Ctrl+Scroll (or Wheel Zoom) to zoom any panel • Double-click to reset zoom • Right-click to Copy HD Image or TSV";
+      canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
       canvas.addEventListener("contextmenu", (ev) => {
         if (typeof showCastepPlotContextMenu === "function") {
           ev.preventDefault();
           showCastepPlotContextMenu("tr-main-canvas", ev.clientX, ev.clientY);
         }
       });
-      canvas.addEventListener("wheel", (ev) => {
-        if (!TOPO_RASHBA_STATE.analysis) return;
-        if (!ev.ctrlKey && !TOPO_RASHBA_STATE.wheelZoomEnabled) return;
-        const rect = canvas.getBoundingClientRect();
-        const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-        const halfW = rect.width * 0.5, halfH = rect.height * 0.5;
-        const hitId = (my < halfH) ? (mx < halfW ? "A" : "B") : (mx < halfW ? "C" : "D");
-        ev.preventDefault();
-        const factor = ev.deltaY < 0 ? 1.15 : (1 / 1.15);
-        const target = (TOPO_RASHBA_STATE.zoomTarget === "all" && ev.shiftKey) ? "all" : hitId;
-        if (target === "all") {
-          ["A", "B", "C", "D"].forEach(k => {
-            TOPO_RASHBA_STATE.zoom[k] = Math.max(0.35, Math.min(6.0, Number((TOPO_RASHBA_STATE.zoom[k] * factor).toFixed(3))));
-          });
-        } else {
-          TOPO_RASHBA_STATE.zoom[hitId] = Math.max(0.35, Math.min(6.0, Number((TOPO_RASHBA_STATE.zoom[hitId] * factor).toFixed(3))));
-          TOPO_RASHBA_STATE.zoomTarget = hitId;
-          const sel = document.getElementById("tr-zoom-target");
-          if (sel) sel.value = hitId;
-        }
-        syncTopoRashbaZoomUI();
-        renderTopoRashbaAll();
-      }, { passive: false });
-      canvas.addEventListener("dblclick", (ev) => {
-        if (!TOPO_RASHBA_STATE.analysis) return;
-        const rect = canvas.getBoundingClientRect();
-        const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-        const halfW = rect.width * 0.5, halfH = rect.height * 0.5;
-        const hitId = (my < halfH) ? (mx < halfW ? "A" : "B") : (mx < halfW ? "C" : "D");
-        TOPO_RASHBA_STATE.zoom[hitId] = 1.0;
-        syncTopoRashbaZoomUI();
-        renderTopoRashbaAll();
-        if (typeof showToast === "function") showToast(`Reset Panel (${hitId.toLowerCase()}) zoom to 100%.`, "info");
-      });
+      if (typeof PlotViewportEngine !== "undefined") {
+        PlotViewportEngine.attach(canvas, {
+          isActive: () => Boolean(TOPO_RASHBA_STATE.analysis),
+          getViewKey: () => TOPO_RASHBA_STATE.activeView || "studio",
+          getPanels: () => canvas._vpPanels || [],
+          onViewportChange: (pKey, vp, vKey) => {
+            if (vKey === "w90_ahc" && (pKey === "A" || pKey === "B")) {
+              const mate = pKey === "A" ? "B" : "A";
+              const mv = PlotViewportEngine.getViewport(canvas, vKey, mate);
+              mv.y0 = vp.y0;
+              mv.y1 = vp.y1;
+            }
+          },
+          onResetPanel: (pKey, vKey) => {
+            if (vKey === "w90_ahc" && (pKey === "A" || pKey === "B")) {
+              const mate = pKey === "A" ? "B" : "A";
+              const mv = PlotViewportEngine.getViewport(canvas, vKey, mate);
+              mv.y0 = 0; mv.y1 = 1;
+            }
+          },
+          onRender: () => renderTopoRashbaCanvasOnly()
+        });
+      }
     }
   }
   syncTopoRashbaZoomUI();
@@ -5951,6 +5940,12 @@ function _trDrawMainCanvas(canvas, an, scaleOverride = null, isAnimFrame = false
     const gC = _trDrawPanelC_SpinTexture(ctx, 0, halfH, halfW, height - halfH, an, st);
     const gD = _trDrawPanelD_FBZAndBerry(ctx, halfW, halfH, width - halfW, height - halfH, an, st, isAnimFrame);
     TOPO_RASHBA_STATE.panelGeoms = [gA, gB, gC, gD];
+    canvas._vpPanels = [
+      { key: "A", label: "(a) Rashba Dispersion", px: gA.x0, py: gA.y0, pw: gA.w, ph: gA.h, hitX: 0, hitY: 0, hitW: halfW, hitH: halfH, baseX: gA.baseX, baseY: gA.baseY },
+      { key: "B", label: "(b) ΔE(k) Fit", px: gB.x0, py: gB.y0, pw: gB.w, ph: gB.h, hitX: halfW, hitY: 0, hitW: width - halfW, hitH: halfH, xFloor: 0, baseX: gB.baseX, baseY: gB.baseY },
+      { key: "C", label: "(c) 2D Spin Texture", px: gC.x0, py: gC.y0, pw: gC.w, ph: gC.h, hitX: 0, hitY: halfH, hitW: halfW, hitH: height - halfH, preserveAspect: true, baseX: gC.baseX, baseY: gC.baseY },
+      { key: "D", label: "(d) Brillouin Zone & Berry Ωz", px: gD.x0, py: gD.y0, pw: gD.w, ph: gD.h, hitX: halfW, hitY: halfH, hitW: width - halfW, hitH: height - halfH, preserveAspect: true, baseX: gD.baseX, baseY: gD.baseY }
+    ];
     canvas._subPanelRects = [
       { key: "rashba_disp", label: "Rashba / SOC Dispersion", x: 0, y: 0, w: halfW, h: halfH, pngName: `${an.seed}_Rashba_Dispersion.png`, buildExactTable: () => _trBuildTableDispersion(an) },
       { key: "rashba_split", label: "Spin Splitting ΔE(k) Fit", x: halfW, y: 0, w: width - halfW, h: halfH, pngName: `${an.seed}_Spin_Splitting_dE.png`, buildExactTable: () => _trBuildTableSplitting(an) },
@@ -6020,19 +6015,17 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
   const ePad = Math.max(0.015, (eMax - eMin) * 0.18);
   eMin -= ePad; eMax += ePad;
 
-  const zoomA = TOPO_RASHBA_STATE.zoom.A || 1.0;
-  if (Math.abs(zoomA - 1.0) > 1e-3) {
-    const sMid = (sMin < 0 && sMax > 0) ? 0 : 0.5 * (sMin + sMax);
-    const sHalfL = (sMid - sMin) / zoomA, sHalfR = (sMax - sMid) / zoomA;
-    sMin = sMid - sHalfL; sMax = sMid + sHalfR;
-    const eMid = 0.5 * (eMin + eMax), eHalf = 0.5 * (eMax - eMin) / zoomA;
-    eMin = eMid - eHalf; eMax = eMid + eHalf;
+  const baseSMin = sMin, baseSMax = sMax, baseEMin = eMin, baseEMax = eMax;
+  const vpA = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "studio", "A") : null;
+  if (vpA && typeof PlotViewportEngine !== "undefined") {
+    [sMin, sMax] = PlotViewportEngine.applyRange(baseSMin, baseSMax, vpA, "x");
+    [eMin, eMax] = PlotViewportEngine.applyRange(baseEMin, baseEMax, vpA, "y");
   }
 
-  const sToX = (sv) => x0 + ((sv - sMin) / (sMax - sMin)) * w;
-  const eToY = (ev) => y0 + h * (1 - (ev - eMin) / (eMax - eMin));
+  const sToX = (sv) => x0 + ((sv - sMin) / Math.max(1e-9, sMax - sMin)) * w;
+  const eToY = (ev) => y0 + h * (1 - (ev - eMin) / Math.max(1e-9, eMax - eMin));
 
-  const xTickVals = [sMin, sMin * 0.5, 0, sMax * 0.5, sMax].filter((v, i, arr) => v >= sMin - 1e-6 && v <= sMax + 1e-6 && (i === 0 || Math.abs(v - arr[i - 1]) > 1e-4));
+  const xTickVals = [0, 0.25, 0.5, 0.75, 1.0].map(f => sMin + f * (sMax - sMin));
   const yTickVals = [];
   for (let i = 0; i <= 4; i++) yTickVals.push(eMin + (eMax - eMin) * (i / 4));
 
@@ -6171,7 +6164,7 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
   ctx.fillText("Energy E − E_ref (eV)", 0, 0);
   ctx.restore();
 
-  return { id: "A", x0, y0, w, h, sMin, sMax, eMin, eMax };
+  return { id: "A", x0, y0, w, h, sMin, sMax, eMin, eMax, baseX: [baseSMin, baseSMax], baseY: [baseEMin, baseEMax] };
 }
 
 // Smart collision-aware interior legend placer for Panels A & B (v213 — zero overlap with curves/points!)
@@ -6212,12 +6205,18 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   const padL = 62, padR = 20, padT = 36, padB = 46;
   const x0 = rx + padL, y0 = ry + padT, w = rw - padL - padR, h = rh - padT - padB;
   const pts = an.slicePts;
-  const zoomB = TOPO_RASHBA_STATE.zoom.B || 1.0;
-  const kMax = (Math.max(0.05, ...pts.map(p => p.absK)) * 1.05) / zoomB;
-  const dEMaxMeV = (Math.max(5.0, ...pts.map(p => p.dE * 1000)) * 1.18) / zoomB;
+  const baseKMax = Math.max(0.05, ...pts.map(p => p.absK)) * 1.05;
+  const baseDEMax = Math.max(5.0, ...pts.map(p => p.dE * 1000)) * 1.18;
+  const vpB = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "studio", "B") : null;
+  const [kMin, kMax] = (vpB && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.applyRange(0, baseKMax, vpB, "x", { minFloor: 0, preserveSpanOnClamp: true })
+    : [0, baseKMax];
+  const [dEMinMeV, dEMaxMeV] = (vpB && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.applyRange(0, baseDEMax, vpB, "y")
+    : [0, baseDEMax];
 
-  const kToX = (k) => x0 + (k / kMax) * w;
-  const dToY = (mev) => y0 + h * (1 - mev / dEMaxMeV);
+  const kToX = (k) => x0 + ((k - kMin) / Math.max(1e-9, kMax - kMin)) * w;
+  const dToY = (mev) => y0 + h * (1 - (mev - dEMinMeV) / Math.max(1e-9, dEMaxMeV - dEMinMeV));
 
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
@@ -6238,7 +6237,7 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = s.lineWidth;
   ctx.beginPath();
   for (let i = 0; i <= 80; i++) {
-    const kv = kMax * (i / 80);
+    const kv = kMin + (kMax - kMin) * (i / 80);
     const predMeV = Math.sqrt(an.deltaZ * an.deltaZ + Math.pow(2 * an.alphaR * kv + 2 * an.gamma3 * kv * kv * kv, 2)) * 1000;
     const px = kToX(kv), py = dToY(predMeV);
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
@@ -6249,7 +6248,7 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   if (an.alphaR > 1e-4) {
     ctx.strokeStyle = "#d97706"; ctx.lineWidth = Math.max(1.1, s.lineWidth * 0.7); ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    ctx.moveTo(kToX(0), dToY(0));
+    ctx.moveTo(kToX(kMin), dToY(2 * an.alphaR * kMin * 1000));
     ctx.lineTo(kToX(kMax), dToY(2 * an.alphaR * kMax * 1000));
     ctx.stroke(); ctx.setLineDash([]);
   }
@@ -6265,9 +6264,9 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   });
   ctx.restore();
 
-  const xTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => kToX(f * kMax));
-  const yTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => dToY(f * dEMaxMeV));
-  _trDrawAxesBox(ctx, x0, y0, w, h, xTicks, yTicks, s);
+  const xTickValsB = [0, 0.25, 0.5, 0.75, 1.0].map(f => kMin + f * (kMax - kMin));
+  const yTickValsB = [0, 0.25, 0.5, 0.75, 1.0].map(f => dEMinMeV + f * (dEMaxMeV - dEMinMeV));
+  _trDrawAxesBox(ctx, x0, y0, w, h, xTickValsB.map(kToX), yTickValsB.map(dToY), s);
 
   const pfxB = s.panelLetters ? "(b) " : "";
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.titleSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
@@ -6301,19 +6300,21 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
   }
 
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
+  const kDec = (kMax - kMin) < 0.08 ? 3 : 2;
   ctx.fillStyle = s.inkColor; ctx.font = `${s.tickSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
-  [0, 0.25, 0.5, 0.75, 1.0].forEach(f => ctx.fillText((f * kMax).toFixed(2), kToX(f * kMax), y0 + h + tickPad));
+  xTickValsB.forEach(kv => ctx.fillText(Math.abs(kv) < 1e-5 ? "0" : kv.toFixed(kDec), kToX(kv), y0 + h + tickPad));
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   ctx.fillText(`|k − k(${an.k0Label})| (Å⁻¹)`, x0 + w / 2, y0 + h + tickPad + s.tickSize + 5);
 
+  const dDec = (dEMaxMeV - dEMinMeV) < 4 ? 2 : 1;
   ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = `${s.tickSize}px ${ff}`;
-  [0, 0.25, 0.5, 0.75, 1.0].forEach(f => ctx.fillText((f * dEMaxMeV).toFixed(1), x0 - tickPad, dToY(f * dEMaxMeV)));
+  yTickValsB.forEach(mv => ctx.fillText(Math.abs(mv) < 1e-4 ? "0" : mv.toFixed(dDec), x0 - tickPad, dToY(mv)));
   ctx.save(); ctx.translate(rx + 15, y0 + h / 2); ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center"; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   ctx.fillText("Spin Splitting ΔE (meV)", 0, 0);
   ctx.restore();
 
-  return { id: "B", x0, y0, w, h, kMax, dEMaxMeV };
+  return { id: "B", x0, y0, w, h, kMin, kMax, dEMinMeV, dEMaxMeV, baseX: [0, baseKMax], baseY: [0, baseDEMax] };
 }
 
 // --- Panel C (Bottom-Left): 2D Spin Texture & Iso-Energy Contours ---
@@ -6327,11 +6328,14 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   const x0 = rx + padL + Math.floor((availW - side) * 0.5);
   const y0 = ry + padT + Math.floor((availH - side) * 0.5);
   const stex = an.spinTex;
-  const zoomC = TOPO_RASHBA_STATE.zoom.C || 1.0;
-  const kMax = (stex.kMax || 0.25) / zoomC;
+  const baseKMax = stex.kMax || 0.25;
+  const vpC = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "studio", "C") : null;
+  const [kxMin, kxMax] = (vpC && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKMax, baseKMax, vpC, "x") : [-baseKMax, baseKMax];
+  const [kyMin, kyMax] = (vpC && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKMax, baseKMax, vpC, "y") : [-baseKMax, baseKMax];
+  const kMax = 0.5 * Math.max(kxMax - kxMin, kyMax - kyMin);
 
-  const kxToX = (kx) => x0 + ((kx + kMax) / (2 * kMax)) * side;
-  const kyToY = (ky) => y0 + ((kMax - ky) / (2 * kMax)) * side;
+  const kxToX = (kx) => x0 + ((kx - kxMin) / Math.max(1e-9, kxMax - kxMin)) * side;
+  const kyToY = (ky) => y0 + ((kyMax - ky) / Math.max(1e-9, kyMax - kyMin)) * side;
 
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, side, side); ctx.clip();
@@ -6345,13 +6349,14 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
     const sctx = offSz.getContext("2d");
     const imgSz = sctx.createImageData(bgN, bgN);
     const dSz = imgSz.data;
-    const invBg = 2.0 * kMax / bgN;
+    const stepKx = (kxMax - kxMin) / bgN;
+    const stepKy = (kyMax - kyMin) / bgN;
     const sgnBg = an.isConductionPair ? -1 : 1;
     for (let iy = 0; iy < bgN; iy++) {
-      const ky = kMax - (iy + 0.5) * invBg;
+      const ky = kyMax - (iy + 0.5) * stepKy;
       const rOff = iy * bgN * 4;
       for (let ix = 0; ix < bgN; ix++) {
-        const kx = -kMax + (ix + 0.5) * invBg;
+        const kx = kxMin + (ix + 0.5) * stepKx;
         const h = stex.evalH(kx, ky);
         const hm = Math.hypot(h[0], h[1], h[2]) || 1;
         const sz = sgnBg * h[2] / hm;
@@ -6436,8 +6441,9 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   }
   ctx.restore();
 
-  const ticks = [-kMax * 0.75, 0, kMax * 0.75];
-  _trDrawAxesBox(ctx, x0, y0, side, side, ticks.map(kxToX), ticks.map(kyToY), s);
+  const xTicksC = [0.15, 0.5, 0.85].map(f => kxMin + f * (kxMax - kxMin));
+  const yTicksC = [0.15, 0.5, 0.85].map(f => kyMin + f * (kyMax - kyMin));
+  _trDrawAxesBox(ctx, x0, y0, side, side, xTicksC.map(kxToX), yTicksC.map(kyToY), s);
 
   // Vertical S_z Colorbar on right side of Panel C
   const cbX = x0 + side + 10, cbW = 10, cbY = y0 + 14, cbH = side - 28;
@@ -6468,19 +6474,19 @@ function _trDrawPanelC_SpinTexture(ctx, rx, ry, rw, rh, an, st) {
   const decC = kMax < 0.12 ? 3 : 2;
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 5;
   ctx.fillStyle = s.inkColor; ctx.font = `${Math.max(9, s.tickSize - 0.5)}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
-  ticks.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decC), kxToX(v), y0 + side + tickPad));
+  xTicksC.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decC), kxToX(v), y0 + side + tickPad));
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   if (typeof drawSciText === "function") drawSciText(ctx, "k_{x} (Å^{-1})", x0 + side / 2, y0 + side + tickPad + s.tickSize + 13);
   else ctx.fillText("kx (Å⁻¹)", x0 + side / 2, y0 + side + tickPad + s.tickSize + 5);
   ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = `${Math.max(9, s.tickSize - 0.5)}px ${ff}`;
-  ticks.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decC), x0 - tickPad, kyToY(v)));
+  yTicksC.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decC), x0 - tickPad, kyToY(v)));
   ctx.save(); ctx.translate(rx + 15, y0 + side / 2); ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center"; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   if (typeof drawSciText === "function") drawSciText(ctx, "k_{y} (Å^{-1})", 0, 0);
   else ctx.fillText("ky (Å⁻¹)", 0, 0);
   ctx.restore();
 
-  return { id: "C", x0, y0, w: side, h: side, kMax };
+  return { id: "C", x0, y0, w: side, h: side, kMax, kxMin, kxMax, kyMin, kyMax, baseX: [-baseKMax, baseKMax], baseY: [-baseKMax, baseKMax] };
 }
 
 // --- Panel D (Bottom-Right): Exact 2D First Brillouin Zone, k-Path & Multi-Method Berry Curvature Ω_z(k) ---
@@ -6501,11 +6507,15 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
   let fbzMaxR = 0.05;
   fbz.fbzPoly.forEach(v => { fbzMaxR = Math.max(fbzMaxR, Math.abs(v[0]), Math.abs(v[1])); });
   const baseKLim = fbzMaxR > 0.06 ? (fbzMaxR * 1.24) : Math.max(0.25, Math.max(fbz.b1Len, fbz.b2Len) * 0.65);
-  const zoomD = TOPO_RASHBA_STATE.zoom.D || 1.0;
-  const kLim = baseKLim / zoomD;
+  const vpViewD = s.vpView || "studio";
+  const vpKeyD = s.vpKey || "D";
+  const vpD = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", vpViewD, vpKeyD) : null;
+  const [kxMinD, kxMaxD] = (vpD && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKLim, baseKLim, vpD, "x") : [-baseKLim, baseKLim];
+  const [kyMinD, kyMaxD] = (vpD && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKLim, baseKLim, vpD, "y") : [-baseKLim, baseKLim];
+  const kLim = 0.5 * Math.max(kxMaxD - kxMinD, kyMaxD - kyMinD);
 
-  const kxToX = (kx) => x0 + ((kx + kLim) / (2 * kLim)) * side;
-  const kyToY = (ky) => y0 + ((kLim - ky) / (2 * kLim)) * side;
+  const kxToX = (kx) => x0 + ((kx - kxMinD) / Math.max(1e-9, kxMaxD - kxMinD)) * side;
+  const kyToY = (ky) => y0 + ((kyMaxD - ky) / Math.max(1e-9, kyMaxD - kyMinD)) * side;
 
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, side, side); ctx.clip();
@@ -6563,7 +6573,8 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
       if (gMax > 1e-3) omScale = gMax;
     }
 
-    const invGrid = 2.0 * kLim / gridN;
+    const stepKxD = (kxMaxD - kxMinD) / gridN;
+    const stepKyD = (kyMaxD - kyMinD) / gridN;
     const cmap = s.cmap || "rdbu";
     const drawIso = s.isoContours !== false;
     const evalOm = be.evalOmega;
@@ -6580,10 +6591,10 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
     };
 
     for (let iy = 0; iy < gridN; iy++) {
-      const ky = kLim - (iy + 0.5) * invGrid;
+      const ky = kyMaxD - (iy + 0.5) * stepKyD;
       const rowOff = iy * gridN * 4;
       for (let ix = 0; ix < gridN; ix++) {
-        const kx = -kLim + (ix + 0.5) * invGrid;
+        const kx = kxMinD + (ix + 0.5) * stepKxD;
         if (skipOutsidePoly && !ptInExpPoly(kx, ky)) {
           const idx = rowOff + ix * 4;
           data[idx] = 255; data[idx + 1] = 255; data[idx + 2] = 255; data[idx + 3] = 255;
@@ -6714,8 +6725,9 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
   }
   ctx.restore();
 
-  const ticks = [-kLim * 0.7, 0, kLim * 0.7];
-  _trDrawAxesBox(ctx, x0, y0, side, side, ticks.map(kxToX), ticks.map(kyToY), s);
+  const xTicksD = [0.15, 0.5, 0.85].map(f => kxMinD + f * (kxMaxD - kxMinD));
+  const yTicksD = [0.15, 0.5, 0.85].map(f => kyMinD + f * (kyMaxD - kyMinD));
+  _trDrawAxesBox(ctx, x0, y0, side, side, xTicksD.map(kxToX), yTicksD.map(kyToY), s);
 
   // Subtle Berry Band, Method & Channel Badge top-left inside frame (outside FBZ polygon corner -> zero overlap!)
   if (drawBerryMap && s.showLegends && be) {
@@ -6762,19 +6774,19 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
   const decD = kLim < 0.25 ? 3 : 2;
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 5;
   ctx.fillStyle = s.inkColor; ctx.font = `${Math.max(9, s.tickSize - 0.5)}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
-  ticks.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decD), kxToX(v), y0 + side + tickPad));
+  xTicksD.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decD), kxToX(v), y0 + side + tickPad));
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   if (typeof drawSciText === "function") drawSciText(ctx, "k_{x} (Å^{-1})", x0 + side / 2, y0 + side + tickPad + s.tickSize + 13);
   else ctx.fillText("kx (Å⁻¹)", x0 + side / 2, y0 + side + tickPad + s.tickSize + 5);
   ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = `${Math.max(9, s.tickSize - 0.5)}px ${ff}`;
-  ticks.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decD), x0 - tickPad, kyToY(v)));
+  yTicksD.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : v.toFixed(decD), x0 - tickPad, kyToY(v)));
   ctx.save(); ctx.translate(rx + 15, y0 + side / 2); ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center"; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   if (typeof drawSciText === "function") drawSciText(ctx, "k_{y} (Å^{-1})", 0, 0);
   else ctx.fillText("ky (Å⁻¹)", 0, 0);
   ctx.restore();
 
-  return { id: "D", x0, y0, w: side, h: side, kLim };
+  return { id: vpKeyD, x0, y0, w: side, h: side, kLim, kxMin: kxMinD, kxMax: kxMaxD, kyMin: kyMinD, kyMax: kyMaxD, baseX: [-baseKLim, baseKLim], baseY: [-baseKLim, baseKLim] };
 }
 
 // ---------------- VIEW 2: Berry Curvature Focus (Ultra-HD 2D FBZ + 1D k-Path Line-Cut!) ----------------
@@ -6787,7 +6799,7 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
   const rightW = width - leftW;
 
   // Left: Large 2D FBZ & Berry Curvature Map
-  const gD = _trDrawPanelD_FBZAndBerry(ctx, 0, 0, leftW, height, an, { ...s, panelLetters: true, panelLetterOverride: "(a) " }, isAnimFrame);
+  const gD = _trDrawPanelD_FBZAndBerry(ctx, 0, 0, leftW, height, an, { ...s, panelLetters: true, panelLetterOverride: "(a) ", vpView: "berry_focus", vpKey: "A" }, isAnimFrame);
 
   // Right: 1D Spin-Resolved Berry Curvature Line-Cut Ω_z(k) along Canonical M -> K -> Γ -> K' -> M
   const rx = leftW, ry = 0, rw = rightW, rh = height;
@@ -6809,8 +6821,11 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
     if (gMax > 1.0) yAbsMax = gMax;
   }
   const yLim = yAbsMax * 1.20;
-  const toX = (sn) => x0 + sn * w;
-  const toY = (v) => y0 + ((yLim - v) / (2 * yLim)) * h;
+  const vpB = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "berry_focus", "B") : null;
+  const [sMinB, sMaxB] = (vpB && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(0, 1, vpB, "x") : [0, 1];
+  const [yMinB, yMaxB] = (vpB && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-yLim, yLim, vpB, "y") : [-yLim, yLim];
+  const toX = (sn) => x0 + ((sn - sMinB) / Math.max(1e-9, sMaxB - sMinB)) * w;
+  const toY = (v) => y0 + ((yMaxB - v) / Math.max(1e-9, yMaxB - yMinB)) * h;
   const yZero = toY(0);
 
   // Title (Row 1) & Outside-Top Legend + Spin-State Summary (Row 2 — ZERO overlap!)
@@ -6941,15 +6956,16 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
   }
   ctx.restore();
 
-  const xTicksPx = prof.ticks.map(t => toX(t.pos));
-  const yTickVals = [-yLim * 0.75, -yLim * 0.375, 0, yLim * 0.375, yLim * 0.75];
+  const visTicksB = prof.ticks.filter(t => t.pos >= sMinB - 1e-6 && t.pos <= sMaxB + 1e-6);
+  const xTicksPx = visTicksB.map(t => toX(t.pos));
+  const yTickVals = [0.1, 0.3, 0.5, 0.7, 0.9].map(f => yMinB + f * (yMaxB - yMinB));
   _trDrawAxesBox(ctx, x0, y0, w, h, xTicksPx, yTickVals.map(toY), s);
 
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
   ctx.fillStyle = s.inkColor;
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   ctx.textAlign = "center"; ctx.textBaseline = "top";
-  prof.ticks.forEach(t => ctx.fillText(t.label, toX(t.pos), y0 + h + tickPad));
+  visTicksB.forEach(t => ctx.fillText(t.label, toX(t.pos), y0 + h + tickPad));
 
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   ctx.font = `${s.tickSize}px ${ff}`;
@@ -6964,6 +6980,10 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
   ctx.restore();
 
   TOPO_RASHBA_STATE.panelGeoms = [gD, { id: "B1D", x0, y0, w, h, prof }];
+  canvas._vpPanels = [
+    { key: "A", label: "(a) 2D FBZ Berry Curvature", px: gD.x0, py: gD.y0, pw: gD.w, ph: gD.h, hitX: 0, hitY: 0, hitW: leftW, hitH: height, preserveAspect: true, baseX: gD.baseX, baseY: gD.baseY },
+    { key: "B", label: "(b) 1D Berry Ωz(k) Line-Cut", px: x0, py: y0, pw: w, ph: h, hitX: leftW, hitY: 0, hitW: rightW, hitH: height, baseX: [0, 1], baseY: [-yLim, yLim] }
+  ];
   canvas._subPanelRects = [
     { key: "fbz_berry_hd", label: "2D FBZ Berry Curvature Ω_z(k)", x: 0, y: 0, w: leftW, h: height, pngName: `${an.seed}_FBZ_Berry_2D.png`, buildExactTable: () => _trBuildTableFBZBerry(an) },
     { key: "berry_1d_prof", label: "1D k-Path Berry Curvature Profile", x: leftW, y: 0, w: rightW, h: height, pngName: `${an.seed}_Berry_1D_Profile.png`, buildExactTable: () => ({ title: "1D Berry Profile", headers: ["k_norm", "Omega_z_A2", "Omega_Up_A2", "Omega_Dn_A2"], rows: prof.sNorm.map((sn, i) => [Number(sn.toFixed(5)), Number(prof.vals[i].toFixed(4)), Number((prof.valsUp[i] || 0).toFixed(4)), Number((prof.valsDn[i] || 0).toFixed(4))]) }) }
@@ -7048,8 +7068,11 @@ function _trDrawBerryOverlayView(ctx, width, height, activeAn, st, canvas, isAni
     if (yAbsMax > medPeak * 8 && medPeak > 1) yAbsMax = medPeak * 3.2;
   }
   const yLim = yAbsMax * 1.18;
-  const toX = (sn) => x0 + sn * w;
-  const toY = (v) => y0 + ((yLim - v) / (2 * yLim)) * h;
+  const vpOvA = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "berry_overlay", "A") : null;
+  const [sMinOv, sMaxOv] = (vpOvA && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(0, 1, vpOvA, "x") : [0, 1];
+  const [yMinOv, yMaxOv] = (vpOvA && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-yLim, yLim, vpOvA, "y") : [-yLim, yLim];
+  const toX = (sn) => x0 + ((sn - sMinOv) / Math.max(1e-9, sMaxOv - sMinOv)) * w;
+  const toY = (v) => y0 + ((yMaxOv - v) / Math.max(1e-9, yMaxOv - yMinOv)) * h;
   const yZero = toY(0);
 
   // Panel (a) Title
@@ -7169,15 +7192,16 @@ function _trDrawBerryOverlayView(ctx, width, height, activeAn, st, canvas, isAni
   }
   ctx.restore();
 
-  const xTicksPx = refTicks.map(t => toX(t.pos));
-  const yTickVals = [-yLim * 0.75, -yLim * 0.375, 0, yLim * 0.375, yLim * 0.75];
+  const visRefTicks = refTicks.filter(t => t.pos >= sMinOv - 1e-6 && t.pos <= sMaxOv + 1e-6);
+  const xTicksPx = visRefTicks.map(t => toX(t.pos));
+  const yTickVals = [0.1, 0.3, 0.5, 0.7, 0.9].map(f => yMinOv + f * (yMaxOv - yMinOv));
   _trDrawAxesBox(ctx, x0, y0, w, h, xTicksPx, yTickVals.map(toY), s);
 
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
   ctx.fillStyle = s.inkColor;
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   ctx.textAlign = "center"; ctx.textBaseline = "top";
-  refTicks.forEach(t => ctx.fillText(t.label, toX(t.pos), y0 + h + tickPad));
+  visRefTicks.forEach(t => ctx.fillText(t.label, toX(t.pos), y0 + h + tickPad));
 
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
   ctx.font = `${s.tickSize}px ${ff}`;
@@ -7313,6 +7337,9 @@ function _trDrawBerryOverlayView(ctx, width, height, activeAn, st, canvas, isAni
         };
       }
     }
+  ];
+  canvas._vpPanels = [
+    { key: "A", label: "(a) 1D Multi-Case Berry Overlay", px: x0, py: y0, pw: w, ph: h, hitX: 0, hitY: 0, hitW: leftW, hitH: height, baseX: [0, 1], baseY: [-yLim, yLim] }
   ];
 }
 
@@ -7529,9 +7556,12 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   const rightW = width - leftW;
   const padT = 74, padB = 52;
   const eWin = data.eWin;
-  const eMin = -eWin, eMax = eWin;
+  const vpW90A = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "w90_ahc", "A") : null;
+  const vpW90B = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "w90_ahc", "B") : null;
+  const [eMin, eMax] = (vpW90A && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-eWin, eWin, vpW90A, "y") : [-eWin, eWin];
+  const [sMinA, sMaxA] = (vpW90A && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(0, 1, vpW90A, "x") : [0, 1];
   const y0 = padT, h = height - padT - padB;
-  const eToY = (ev) => y0 + ((eMax - ev) / (eMax - eMin)) * h;
+  const eToY = (ev) => y0 + ((eMax - ev) / Math.max(1e-9, eMax - eMin)) * h;
   const yEf = eToY(0);
   const compSym = data.comp || "z";
 
@@ -7539,7 +7569,7 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   const padLA = 64, padRA = 58;
   const x0A = padLA, wA = leftW - padLA - padRA;
   const bp = data.bandPath;
-  const toXA = (sn) => x0A + sn * wA;
+  const toXA = (sn) => x0A + ((sn - sMinA) / Math.max(1e-9, sMaxA - sMinA)) * wA;
   const hasDftDots = !data.isNative && data.dftProjDots && data.dftProjDots.length >= 4;
 
   // Row 1: Title (a)
@@ -7688,7 +7718,7 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   ctx.textAlign = "center"; ctx.textBaseline = "top";
-  bp.ticks.forEach(t => ctx.fillText(t.label, toXA(t.pos), y0 + h + tickPad));
+  bp.ticks.filter(t => t.pos >= sMinA - 1e-6 && t.pos <= sMaxA + 1e-6).forEach(t => ctx.fillText(t.label, toXA(t.pos), y0 + h + tickPad));
 
   ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = `${s.tickSize}px ${ff}`;
   yTickVals.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0.0" : (v < 0 ? `−${Math.abs(v).toFixed(1)}` : v.toFixed(1)), x0A - tickPad, eToY(v)));
@@ -7711,7 +7741,8 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
     if (a2 > cAbsMax) cAbsMax = a2;
   }
   const cLim = Math.max(1.5, Math.ceil((cAbsMax * 1.18) * 2) / 2);
-  const cToX = (cv) => x0B + ((cv + cLim) / (2 * cLim)) * wB;
+  const [cMinB, cMaxB] = (vpW90B && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-cLim, cLim, vpW90B, "x") : [-cLim, cLim];
+  const cToX = (cv) => x0B + ((cv - cMinB) / Math.max(1e-9, cMaxB - cMinB)) * wB;
   const bxZero = cToX(0);
 
   // Row 1: Title (b)
@@ -7849,14 +7880,13 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   ctx.restore();
 
   // Axes (b)
-  const cStep = cLim <= 2.2 ? 1 : (cLim <= 4.5 ? 1 : Math.ceil(cLim / 3));
-  const xTickValsB = [];
-  for (let v = -Math.floor(cLim / cStep) * cStep; v <= cLim + 1e-6; v += cStep) xTickValsB.push(v);
+  const xTickValsB = [0, 0.25, 0.5, 0.75, 1.0].map(f => cMinB + f * (cMaxB - cMinB));
   _trDrawAxesBox(ctx, x0B, y0, wB, h, xTickValsB.map(cToX), yTickVals.map(eToY), s);
 
   ctx.fillStyle = s.inkColor; ctx.font = `${s.tickSize}px ${ff}`;
   ctx.textAlign = "center"; ctx.textBaseline = "top";
-  xTickValsB.forEach(v => ctx.fillText(v === 0 ? "0" : (v > 0 ? `+${v}` : `−${Math.abs(v)}`), cToX(v), y0 + h + tickPad));
+  const cDecB = (cMaxB - cMinB) < 2 ? 2 : 1;
+  xTickValsB.forEach(v => ctx.fillText(Math.abs(v) < 1e-4 ? "0" : (v > 0 ? `+${v.toFixed(cDecB)}` : `−${Math.abs(v).toFixed(cDecB)}`), cToX(v), y0 + h + tickPad));
   ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
   if (typeof drawSciText === "function") drawSciText(ctx, "Chern C(E) [e^{2}/h]  ·  SHC σ_{xy}^{Sz} [e/4π]", x0B + wB * 0.5, y0 + h + tickPad + s.tickSize + 5);
   else ctx.fillText("Chern C(E) [e²/h] · SHC [e/4π]", x0B + wB * 0.5, y0 + h + tickPad + s.tickSize + 5);
@@ -7864,6 +7894,10 @@ function _trDrawWannierAhcShcView(ctx, width, height, an, st, canvas, isAnimFram
   TOPO_RASHBA_STATE.panelGeoms = [
     { id: "W90_BAND", x0: x0A, y0, w: wA, h, eMin, eMax, bp, numWann: data.numWann, comp: compSym },
     { id: "W90_AHC", x0: x0B, y0, w: wB, h, eMin, eMax, cLim, scan, isSpinor: data.isSpinor }
+  ];
+  canvas._vpPanels = [
+    { key: "A", label: "(a) Wannier90 Berry Bands", px: x0A, py: y0, pw: wA, ph: h, hitX: 0, hitY: 0, hitW: leftW, hitH: height, baseX: [0, 1], baseY: [-eWin, eWin] },
+    { key: "B", label: "(b) postw90.x AHC & SHC", px: x0B, py: y0, pw: wB, ph: h, hitX: leftW, hitY: 0, hitW: rightW, hitH: height, baseX: [-cLim, cLim], baseY: [-eWin, eWin] }
   ];
   canvas._subPanelRects = [
     {
@@ -7950,10 +7984,13 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     if (yMin > 0 && yMin < yMax * 0.35) yMin = 0;
     if (Math.abs(yMax - yMin) < 1e-6) { yMin -= 1; yMax += 1; }
     const ySpan = yMax - yMin;
-    yMin -= ySpan * 0.12; yMax += ySpan * 0.16;
+    const baseYMin = yMin - ySpan * 0.12, baseYMax = yMax + ySpan * 0.16;
+    const vpEv = (typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "evolution", pKey) : null;
+    const [xMinP, xMaxP] = (vpEv && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(xMin, xMax, vpEv, "x") : [xMin, xMax];
+    [yMin, yMax] = (vpEv && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(baseYMin, baseYMax, vpEv, "y") : [baseYMin, baseYMax];
 
-    const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * w;
-    const toY = (yv) => y0 + ((yMax - yv) / (yMax - yMin)) * h;
+    const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * w;
+    const toY = (yv) => y0 + ((yMax - yv) / Math.max(1e-9, yMax - yMin)) * h;
 
     // Panel Title (Row 1 — true publication subscripts via drawSciText!)
     ctx.fillStyle = s.inkColor;
@@ -8076,14 +8113,14 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     }
     ctx.restore();
 
-    const xTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => xMin + f * (xMax - xMin));
+    const xTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => xMinP + f * (xMaxP - xMinP));
     const yTicks = [0, 0.25, 0.5, 0.75, 1.0].map(f => yMin + f * (yMax - yMin));
     _trDrawAxesBox(ctx, x0, y0, w, h, xTicks.map(toX), yTicks.map(toY), s);
 
     const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
     ctx.fillStyle = s.inkColor; ctx.font = `${Math.max(9.5, s.tickSize - 0.5)}px ${ff}`;
     ctx.textAlign = "center"; ctx.textBaseline = "top";
-    xTicks.forEach(xv => ctx.fillText(Math.abs(xv) < 1e-4 ? "0" : xv.toFixed(Math.abs(xMax - xMin) < 4 ? 1 : 0), toX(xv), y0 + h + tickPad));
+    xTicks.forEach(xv => ctx.fillText(Math.abs(xv) < 1e-4 ? "0" : xv.toFixed(Math.abs(xMaxP - xMinP) < 4 ? 2 : 0), toX(xv), y0 + h + tickPad));
     ctx.font = `${axWeight}${Math.max(10.5, s.axisLabelSize - 0.5)}px ${ff}`;
     ctx.fillText(xLabel, x0 + w * 0.5, y0 + h + tickPad + s.tickSize + 3);
 
@@ -8102,7 +8139,7 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     else ctx.fillText(yLabel.replace(/[_^]\{([^}]+)\}/g, "$1"), 0, 0);
     ctx.restore();
 
-    geoms.push({ id: pKey, x0, y0, w, h, xMin, xMax, yMin, yMax });
+    geoms.push({ id: pKey, x0, y0, w, h, xMin: xMinP, xMax: xMaxP, yMin, yMax, baseX: [xMin, xMax], baseY: [baseYMin, baseYMax] });
     const cleanHdr = (str) => String(str || "").replace(/[_^]\{([^}]+)\}/g, "$1");
     subRects.push({
       key: pKey, label: cleanHdr(title), x: rx, y: ry, w: rw, h: rh,
@@ -8159,6 +8196,12 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     ]);
 
   TOPO_RASHBA_STATE.panelGeoms = geoms;
+  canvas._vpPanels = geoms.map((g, idx) => ({
+    key: g.id, label: subRects[idx]?.label || g.id,
+    px: g.x0, py: g.y0, pw: g.w, ph: g.h,
+    hitX: subRects[idx]?.x, hitY: subRects[idx]?.y, hitW: subRects[idx]?.w, hitH: subRects[idx]?.h,
+    baseX: g.baseX, baseY: g.baseY
+  }));
   canvas._subPanelRects = subRects;
 }
 

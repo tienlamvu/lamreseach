@@ -1131,8 +1131,8 @@ function resetOptSweepSettings() {
   S.zoom = 1.0;
   S.zoomTarget = "all";
   S.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
+  if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("opt-main-canvas");
   _optSyncControlInputs();
-  syncOptSweepZoomUI();
   _optRecomputeAll();
   renderOptSweepAll();
 }
@@ -1426,8 +1426,8 @@ function _optDrawMainCanvas() {
     ? (canvas.parentElement.clientWidth - 20)
     : 920;
   const baseW = Math.max(820, Math.min(1060, Math.floor(parentW)));
-  const pzObj = S.panelZooms || { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
-  const zA = pzObj.A || 1.0, zB = pzObj.B || 1.0, zC = pzObj.C || 1.0, zD = pzObj.D || 1.0;
+  const _getOptVp = (pk) => (typeof PlotViewportEngine !== "undefined" ? PlotViewportEngine.getViewport("opt-main-canvas", S.activeView || "spectra_overlay", pk) : { x0: 0, x1: 1, y0: 0, y1: 1 });
+  const vpA = _getOptVp("A"), vpB = _getOptVp("B"), vpC = _getOptVp("C"), vpD = _getOptVp("D");
   const width = baseW;
   const height = S.activeView === "active_suite" ? 660 : 455;
   const dpr = typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
@@ -1477,7 +1477,7 @@ function _optDrawMainCanvas() {
       0, emax, yLo, yHi,
       "Photon Energy ħω (eV)", qMeta.yAxis,
       `(a) ${qMeta.sci} Sweep [${polTag}] (${specCases.length} case${specCases.length > 1 ? "s" : ""})`,
-      st, { zoom: zA, xFloor: 0 }
+      st, { vp: vpA, xFloor: 0 }
     );
 
     ctx.save();
@@ -1567,7 +1567,7 @@ function _optDrawMainCanvas() {
       0, emax, S.spectrumQty === "eps1" ? (yMinB - yPadB) : Math.max(0, yMinB - yPadB * 0.25), yMaxB + yPadB,
       "Photon Energy ħω (eV)", qMeta.yAxis,
       `(b) Directional Anisotropy: In-Plane (∥) vs Out-of-Plane (⊥)`,
-      st, { zoom: zB, xFloor: 0 }
+      st, { vp: vpB, xFloor: 0 }
     );
 
     ctx.save();
@@ -1651,7 +1651,7 @@ function _optDrawMainCanvas() {
       xMin - xPad, xMax + xPad, yLoA, yHiA,
       xUnitLbl, `Dielectric Constant ε (${renTag})`,
       `(a) In-Plane ε_{∥} & Out-of-Plane ε_{⊥} vs ${S.paramName}`,
-      st, { zeroXLine: true, zoom: zA }
+      st, { zeroXLine: true, vp: vpA }
     );
 
     ctx.save();
@@ -1723,7 +1723,7 @@ function _optDrawMainCanvas() {
       xMin - xPad, xMax + xPad, yLoB, yHiB,
       xUnitLbl, `Dielectric Anisotropy Δε = ε_{∥} − ε_{⊥}`,
       hasEg ? `(b) Anisotropy Δε & Optical Gap E_{g}^{opt}` : `(b) Dielectric Anisotropy Δε(X)`,
-      st, { zeroXLine: true, rightAxis: hasEg, zoom: zB }
+      st, { zeroXLine: true, rightAxis: hasEg, vp: vpB }
     );
 
     ctx.save();
@@ -1749,7 +1749,9 @@ function _optDrawMainCanvas() {
     if (hasEg) {
       const eLo = Math.min(...egVals), eHi = Math.max(...egVals);
       const ePad = Math.max(0.05, (eHi - eLo) * 0.25);
-      const [rLo, rHi] = _optApplyAxisZoom(eLo - ePad, eHi + ePad, zB);
+      const [rLo, rHi] = (typeof PlotViewportEngine !== "undefined")
+        ? PlotViewportEngine.applyRange(eLo - ePad, eHi + ePad, vpB, "y")
+        : [eLo - ePad, eHi + ePad];
       const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
       ctx.strokeStyle = "#dc2626"; ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95); ctx.setLineDash([6, 3]);
       ctx.beginPath();
@@ -1797,7 +1799,7 @@ function _optDrawMainCanvas() {
     // VIEW 3: 4-Panel Single-Case Publication Suite (ε1/ε2, α(ω), n/k, R/L comparing ∥ vs ⊥)
     const mAct = activeCase.metrics;
     const halfH = Math.floor(height * 0.5);
-    const drawMiniPanel = (ox, oy, pwTot, phTot, title, yLabel, seriesDefs, panelId, panelZoom = 1.0) => {
+    const drawMiniPanel = (ox, oy, pwTot, phTot, title, yLabel, seriesDefs, panelId, panelVp = null) => {
       let yMin = Infinity, yMax = -Infinity;
       seriesDefs.forEach(sd => {
         if (!sd.arr) return;
@@ -1808,7 +1810,7 @@ function _optDrawMainCanvas() {
       const g = _optDrawBoxAxes(
         ctx, ox + 72, oy + 38, pwTot - 92, phTot - 86,
         0, emax, yMin < 0 ? (yMin - yPad) : Math.max(0, yMin - yPad * 0.2), yMax + yPad,
-        "Photon Energy ħω (eV)", yLabel, title, st, { zoom: panelZoom, xFloor: 0 }
+        "Photon Energy ħω (eV)", yLabel, title, st, { vp: panelVp, xFloor: 0 }
       );
       ctx.save();
       _optClipPlotBox(ctx, g);
@@ -1849,22 +1851,22 @@ function _optDrawMainCanvas() {
       { name: "ε_{2} (∥)", arr: sPar?.eps2,  col: "#dc2626", bold: true },
       { name: "ε_{1} (⊥)", arr: sPerp?.eps1, col: "#0284c7", dash: [5, 3] },
       { name: "ε_{2} (⊥)", arr: sPerp?.eps2, col: "#d97706", dash: [5, 3] }
-    ], "SUITE_EPS", zA);
+    ], "SUITE_EPS", vpA);
     drawMiniPanel(halfW, 0, width - halfW, halfH, `(b) Absorption α(ω) [E_{g} = ${_optFmtFixed(mAct.egOptPar, 2)} eV]`, "Absorption α (10^{4} cm^{-1})", [
       { name: "α_{∥}(ω)", arr: sPar?.alphaCm?.map(v => v * 1e-4),  col: "#4f46e5", bold: true },
       { name: "α_{⊥}(ω)", arr: sPerp?.alphaCm?.map(v => v * 1e-4), col: "#d97706", dash: [5, 3] }
-    ], "SUITE_ABS", zB);
+    ], "SUITE_ABS", vpB);
     drawMiniPanel(0, halfH, halfW, height - halfH, `(c) Refractive Index n & Extinction k`, "n(ω), k(ω)", [
       { name: "n_{∥}", arr: sPar?.nArr,  col: "#059669", bold: true },
       { name: "k_{∥}", arr: sPar?.kArr,  col: "#7c3aed", bold: true },
       { name: "n_{⊥}", arr: sPerp?.nArr, col: "#0d9488", dash: [5, 3] },
       { name: "k_{⊥}", arr: sPerp?.kArr, col: "#db2777", dash: [5, 3] }
-    ], "SUITE_NK", zC);
+    ], "SUITE_NK", vpC);
     drawMiniPanel(halfW, halfH, width - halfW, height - halfH, `(d) Reflectivity R(%) & Loss Function L`, "R (%)  /  L×100", [
       { name: "R_{∥} (%)", arr: sPar?.reflectivity?.map(v => v * 100),  col: "#b45309", bold: true },
       { name: "R_{⊥} (%)", arr: sPerp?.reflectivity?.map(v => v * 100), col: "#64748b", dash: [5, 3] },
       { name: "L_{∥}×100", arr: sPar?.loss?.map(v => v * 100),          col: "#0284c7", dash: [3, 2] }
-    ], "SUITE_RL", zD);
+    ], "SUITE_RL", vpD);
 
   } else {
     // VIEW 4: Optical Birefringence Δn(ω) & Piezoelectric / Dielectric Tensor Moduli
@@ -1879,7 +1881,7 @@ function _optDrawMainCanvas() {
       0, emax, yMinA - yPadA, yMaxA + yPadA,
       "Photon Energy ħω (eV)", "Optical Birefringence Δn = n_{∥} − n_{⊥}",
       `(a) Optical Birefringence Δn(ω) Across ${S.paramName}`,
-      st, { zoom: zA, xFloor: 0 }
+      st, { vp: vpA, xFloor: 0 }
     );
     ctx.save();
     _optClipPlotBox(ctx, gA);
@@ -1941,7 +1943,7 @@ function _optDrawMainCanvas() {
       ctx, halfW + 70, 44, width - halfW - 92, height - 100,
       -0.6, Math.max(0.6, bars.length - 0.4), bLo - bPad, bHi + bPad,
       `Symmetry: ${mAct.symmetry.shortTag} (${mAct.symmetry.pointGroup}) • Piezo: ${mAct.symmetry.isPiezoAllowed ? "Allowed" : "Forbidden"}`,
-      yLblB, panelTitleB, st, { hideXTicks: true, zoom: zB, zoomX: false }
+      yLblB, panelTitleB, st, { hideXTicks: true, vp: vpB, zoomX: false }
     );
     const y0B = gB.toY(0);
     const bPills = [];
@@ -2154,6 +2156,19 @@ function _optDrawMainCanvas() {
       }
     );
   }
+  // Register exact interactive plot boxes for PlotViewportEngine (Ctrl+Scroll, Left-Drag Box Zoom, Middle-Drag Pan, DblClick Reset!)
+  const pKeysOpt = S.activeView === "active_suite" ? ["A", "B", "C", "D"] : ["A", "B"];
+  canvas._vpPanels = S.panelGeoms.map((g, idx) => ({
+    key: pKeysOpt[idx] || String(idx),
+    label: subRects[idx]?.label || `Panel (${(pKeysOpt[idx] || "a").toLowerCase()})`,
+    px: g.px, py: g.py, pw: g.pw, ph: g.ph,
+    hitX: subRects[idx]?.x, hitY: subRects[idx]?.y, hitW: subRects[idx]?.w, hitH: subRects[idx]?.h,
+    lockX: g.id === "OPT_PIEZO_BARS",
+    xFloor: (g.id === "OPT_OVERLAY" || g.id === "OPT_ANISO" || g.id === "OPT_BIREF" || String(g.id).startsWith("SUITE_")) ? 0 : undefined,
+    baseX: g.baseX || [g.xLo, g.xHi],
+    baseY: g.baseY || [g.yLo, g.yHi]
+  }));
+
   canvas._subPanelRects = subRects;
   ctx.restore();
 }
@@ -2571,37 +2586,22 @@ function initOptSweepTab() {
         dataItems: []
       };
     }
-    canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click to Copy HD Image or TSV";
+    canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
     canvas.addEventListener("contextmenu", (ev) => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
         showCastepPlotContextMenu("opt-main-canvas", ev.clientX, ev.clientY);
       }
     });
-    const _optHitPanel = (ev) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-      if (S.activeView === "active_suite") {
-        return (my < rect.height * 0.5)
-          ? (mx < rect.width * 0.5 ? "A" : "B")
-          : (mx < rect.width * 0.5 ? "C" : "D");
-      }
-      return mx < rect.width * 0.5 ? "A" : "B";
-    };
-    canvas.addEventListener("wheel", (ev) => {
-      if (!S.cases.length || !ev.ctrlKey) return;
-      ev.preventDefault();
-      const hit = _optHitPanel(ev);
-      stepOptSweepZoom(ev.deltaY < 0 ? 1 : -1, hit);
-    }, { passive: false });
-    canvas.addEventListener("dblclick", (ev) => {
-      if (!S.cases.length) return;
-      const hit = _optHitPanel(ev);
-      resetOptSweepZoom(hit);
-      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
-    });
+    if (typeof PlotViewportEngine !== "undefined") {
+      PlotViewportEngine.attach(canvas, {
+        isActive: () => S.cases.length > 0,
+        getViewKey: () => S.activeView || "spectra_overlay",
+        getPanels: () => canvas._vpPanels || [],
+        onRender: () => _optDrawMainCanvas()
+      });
+    }
   }
-  syncOptSweepZoomUI();
   let resizeTimer = 0;
   window.addEventListener("resize", () => {
     if (window.TOPO_RASHBA_STATE?.activeSubTab !== "optics") return;
