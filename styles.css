@@ -841,7 +841,7 @@ sup { top: -0.42em; }
   font-weight: 700;
   color: var(--text-secondary);
   font-size: 12px;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* Google Sign-In, Duplicate DOI Alert & Academic CV */
@@ -6462,8 +6462,8 @@ body.is-admin #cv-exclusive-owner-notice {
   color: #5c493c;
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
+  text-transform: none;
+  letter-spacing: 0.01em;
   border-bottom: 1px solid #e4d8c8;
   white-space: nowrap;
 }
@@ -15423,7 +15423,7 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .pd-zoom-select {
   height: 24px;
-  max-width: 112px;
+  max-width: 146px;
   font-size: 11px;
   font-weight: 700;
   color: var(--text-main, #2a1f18);
@@ -17218,10 +17218,10 @@ textarea.dft-ed-code-surface::placeholder {
 .mag-desk-table th {
   text-align: left;
   padding: 10px 12px;
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0.01em;
   color: #6b5849;
   background: #faf5ee;
   border-bottom: 1px solid #e6d4c0;
@@ -18808,11 +18808,11 @@ textarea.dft-ed-code-surface::placeholder {
   border-bottom: 1.5px solid #e2e8f0;
   padding: 8px 8px;
   text-align: left;
-  font-size: 10.8px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: #64748b;
-  text-transform: uppercase;
+  text-transform: none;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;

@@ -29,6 +29,8 @@ window.OPTICS_SWEEP_STATE = {
   sortMode: "param",             // "param" | "name" | "manual"
   sortAsc: true,
   zoom: 1.0,
+  zoomTarget: "all",             // "all" | "A" | "B" | "C" | "D"
+  panelZooms: { A: 1.0, B: 1.0, C: 1.0, D: 1.0 },
   dragSrcIdx: -1,
   bound: false,
   sweepSummary: null,
@@ -1127,7 +1129,10 @@ function resetOptSweepSettings() {
   S.showGapMarkers = true;
   S.showLabels = false;
   S.zoom = 1.0;
+  S.zoomTarget = "all";
+  S.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
   _optSyncControlInputs();
+  syncOptSweepZoomUI();
   _optRecomputeAll();
   renderOptSweepAll();
 }
@@ -1163,29 +1168,105 @@ function onOptSweepParamMetaChange() {
 }
 window.onOptSweepParamMetaChange = onOptSweepParamMetaChange;
 
+function _optApplyAxisZoom(lo, hi, z, opts = {}) {
+  if (typeof _polApplyAxisZoom === "function") return _polApplyAxisZoom(lo, hi, z, opts);
+  const zoom = Number(z) || 1.0;
+  if (Math.abs(zoom - 1.0) < 1e-3 || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo, hi];
+  const mid = 0.5 * (lo + hi);
+  const half = Math.max(1e-9, (0.5 * (hi - lo)) / zoom);
+  let nLo = mid - half, nHi = mid + half;
+  if (opts.minFloor !== undefined && nLo < opts.minFloor) {
+    const shift = opts.minFloor - nLo;
+    nLo = opts.minFloor;
+    if (opts.preserveSpanOnClamp) nHi += shift;
+  }
+  return [nLo, Math.max(nLo + 1e-6, nHi)];
+}
+
+function _optClipPlotBox(ctx, g) {
+  ctx.beginPath();
+  ctx.rect(g.px + 0.5, g.py + 0.5, Math.max(1, g.pw - 1), Math.max(1, g.ph - 1));
+  ctx.clip();
+}
+
+function _optActivePanelKeys() {
+  return window.OPTICS_SWEEP_STATE.activeView === "active_suite" ? ["A", "B", "C", "D"] : ["A", "B"];
+}
+
+function syncOptSweepZoomUI() {
+  const S = window.OPTICS_SWEEP_STATE;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+  const keys = _optActivePanelKeys();
+  const valid = ["all", ...keys];
+  if (!valid.includes(S.zoomTarget)) S.zoomTarget = "all";
+  const t = S.zoomTarget;
+  const val = t === "all"
+    ? (keys.reduce((s, k) => s + (pz[k] || 1.0), 0) / keys.length)
+    : (pz[t] || 1.0);
+  S.zoom = val;
+  const b = document.getElementById("opt-zoom-badge");
+  if (b) b.textContent = `${Math.round(val * 100)}%`;
+  const sel = document.getElementById("opt-zoom-target");
+  if (sel) {
+    const optsMap = {
+      spectra_overlay: [["all", "All Panels"], ["A", "(a) Sweep Overlay"], ["B", "(b) In/Out Anisotropy"]],
+      dielectric_gap:  [["all", "All Panels"], ["A", "(a) ε∥ & ε⊥ vs X"], ["B", "(b) Δε & Gap Eg"]],
+      active_suite:    [["all", "All 4 Panels"], ["A", "(a) ε₁, ε₂"], ["B", "(b) Absorption α"], ["C", "(c) Index n & k"], ["D", "(d) R(%) & Loss"]],
+      piezo_biref:     [["all", "All Panels"], ["A", "(a) Birefringence Δn"], ["B", "(b) Piezo / ε Bars"]]
+    };
+    const items = optsMap[S.activeView] || optsMap.spectra_overlay;
+    const sig = items.map(x => `${x[0]}:${x[1]}`).join("|");
+    if (sel.dataset.optSig !== sig) {
+      sel.innerHTML = items.map(([v, lbl]) => `<option value="${v}">${lbl}</option>`).join("");
+      sel.dataset.optSig = sig;
+    }
+    if (sel.value !== t) sel.value = t;
+  }
+}
+window.syncOptSweepZoomUI = syncOptSweepZoomUI;
+
+function setOptSweepZoomTarget(target) {
+  const valid = ["all", ..._optActivePanelKeys()];
+  window.OPTICS_SWEEP_STATE.zoomTarget = valid.includes(target) ? target : "all";
+  syncOptSweepZoomUI();
+}
+window.setOptSweepZoomTarget = setOptSweepZoomTarget;
+
 function setOptSweepView(view) {
   const S = window.OPTICS_SWEEP_STATE;
   S.activeView = view || "spectra_overlay";
   document.querySelectorAll("#opt-view-tab-bar .sv-view-tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-opt-view") === S.activeView);
   });
+  syncOptSweepZoomUI();
   _optDrawMainCanvas();
 }
 window.setOptSweepView = setOptSweepView;
 
-function stepOptSweepZoom(dir) {
+function stepOptSweepZoom(dir, explicitTarget = null) {
   const S = window.OPTICS_SWEEP_STATE;
-  S.zoom = Math.max(0.6, Math.min(2.4, Number((S.zoom * (dir > 0 ? 1.15 : 1 / 1.15)).toFixed(2))));
-  const b = document.getElementById("opt-zoom-badge");
-  if (b) b.textContent = `${Math.round(S.zoom * 100)}%`;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+  const keys = _optActivePanelKeys();
+  const t = explicitTarget || S.zoomTarget || "all";
+  const f = dir > 0 ? 1.2 : (1 / 1.2);
+  const targets = t === "all" ? keys : [t];
+  targets.forEach(k => {
+    pz[k] = Math.max(0.4, Math.min(5.0, Number(((pz[k] || 1.0) * f).toFixed(3))));
+  });
+  if (explicitTarget && explicitTarget !== "all") S.zoomTarget = explicitTarget;
+  syncOptSweepZoomUI();
   _optDrawMainCanvas();
 }
 window.stepOptSweepZoom = stepOptSweepZoom;
 
-function resetOptSweepZoom() {
-  window.OPTICS_SWEEP_STATE.zoom = 1.0;
-  const b = document.getElementById("opt-zoom-badge");
-  if (b) b.textContent = "100%";
+function resetOptSweepZoom(targetOverride = null) {
+  const S = window.OPTICS_SWEEP_STATE;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+  const keys = _optActivePanelKeys();
+  const t = targetOverride || S.zoomTarget || "all";
+  const targets = t === "all" ? ["A", "B", "C", "D"] : [t];
+  targets.forEach(k => { pz[k] = 1.0; });
+  syncOptSweepZoomUI();
   _optDrawMainCanvas();
 }
 window.resetOptSweepZoom = resetOptSweepZoom;
@@ -1345,25 +1426,19 @@ function _optDrawMainCanvas() {
     ? (canvas.parentElement.clientWidth - 20)
     : 920;
   const baseW = Math.max(820, Math.min(1060, Math.floor(parentW)));
-  const zoom = S.zoom || 1.0;
-  const width = Math.round(baseW * zoom);
-  const baseH = S.activeView === "active_suite" ? 660 : 455;
-  const height = Math.round(baseH * Math.sqrt(zoom));
+  const pzObj = S.panelZooms || { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
+  const zA = pzObj.A || 1.0, zB = pzObj.B || 1.0, zC = pzObj.C || 1.0, zD = pzObj.D || 1.0;
+  const width = baseW;
+  const height = S.activeView === "active_suite" ? 660 : 455;
   const dpr = typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
 
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   canvas._logicalW = width;
   canvas._logicalH = height;
-  if (zoom <= 1.001) {
-    canvas.style.width = "100%";
-    canvas.style.maxWidth = `${width}px`;
-    canvas.style.height = "auto";
-  } else {
-    canvas.style.width = `${width}px`;
-    canvas.style.maxWidth = "none";
-    canvas.style.height = `${height}px`;
-  }
+  canvas.style.width = "100%";
+  canvas.style.maxWidth = `${width}px`;
+  canvas.style.height = "auto";
 
   const ctx = canvas.getContext("2d");
   ctx.save();
@@ -1402,10 +1477,11 @@ function _optDrawMainCanvas() {
       0, emax, yLo, yHi,
       "Photon Energy ħω (eV)", qMeta.yAxis,
       `(a) ${qMeta.sci} Sweep [${polTag}] (${specCases.length} case${specCases.length > 1 ? "s" : ""})`,
-      st, {}
+      st, { zoom: zA, xFloor: 0 }
     );
 
     ctx.save();
+    _optClipPlotBox(ctx, gA);
     specCases.forEach((c, idx) => {
       const arr = _optGetSpecSeries(c.metrics.activeSpec, S.spectrumQty);
       if (!arr) return;
@@ -1441,6 +1517,8 @@ function _optDrawMainCanvas() {
       }
     });
     ctx.globalAlpha = 1.0;
+    ctx.restore();
+    ctx.save();
 
     // Compact legend (show up to 6 representative cases)
     if (specCases.length) {
@@ -1489,10 +1567,11 @@ function _optDrawMainCanvas() {
       0, emax, S.spectrumQty === "eps1" ? (yMinB - yPadB) : Math.max(0, yMinB - yPadB * 0.25), yMaxB + yPadB,
       "Photon Energy ħω (eV)", qMeta.yAxis,
       `(b) Directional Anisotropy: In-Plane (∥) vs Out-of-Plane (⊥)`,
-      st, {}
+      st, { zoom: zB, xFloor: 0 }
     );
 
     ctx.save();
+    _optClipPlotBox(ctx, gB);
     if (arrPar && arrPerp) {
       // Soft anisotropy difference fill between ∥ and ⊥
       ctx.fillStyle = "rgba(79, 70, 229, 0.08)";
@@ -1519,6 +1598,8 @@ function _optDrawMainCanvas() {
     };
     drawDirLine(arrPar, "#4f46e5", []);
     drawDirLine(arrPerp, "#d97706", [6, 3]);
+    ctx.restore();
+    ctx.save();
 
     // Anisotropy Callout Box
     const anisoLines = [
@@ -1570,10 +1651,11 @@ function _optDrawMainCanvas() {
       xMin - xPad, xMax + xPad, yLoA, yHiA,
       xUnitLbl, `Dielectric Constant ε (${renTag})`,
       `(a) In-Plane ε_{∥} & Out-of-Plane ε_{⊥} vs ${S.paramName}`,
-      st, { zeroXLine: true }
+      st, { zeroXLine: true, zoom: zA }
     );
 
     ctx.save();
+    _optClipPlotBox(ctx, gA);
     const plotSeriesA = (getter, col, dash, marker) => {
       const pts = enabledSorted.map(c => ({ c, x: c.paramVal, y: getter(c) })).filter(p => Number.isFinite(p.y));
       if (!pts.length) return;
@@ -1603,6 +1685,8 @@ function _optDrawMainCanvas() {
     plotSeriesA(c => c.metrics.eps0ParActive, "#0f766e", [4, 3], "sq");
     plotSeriesA(c => c.metrics.epsParActive,  "#4f46e5", [], "circ");
     plotSeriesA(c => c.metrics.epsPerpActive, "#d97706", [], "sq");
+    ctx.restore();
+    ctx.save();
 
     // Legend + Tunability Box
     const legA = [
@@ -1639,10 +1723,11 @@ function _optDrawMainCanvas() {
       xMin - xPad, xMax + xPad, yLoB, yHiB,
       xUnitLbl, `Dielectric Anisotropy Δε = ε_{∥} − ε_{⊥}`,
       hasEg ? `(b) Anisotropy Δε & Optical Gap E_{g}^{opt}` : `(b) Dielectric Anisotropy Δε(X)`,
-      st, { zeroXLine: true, rightAxis: hasEg }
+      st, { zeroXLine: true, rightAxis: hasEg, zoom: zB }
     );
 
     ctx.save();
+    _optClipPlotBox(ctx, gB);
     ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = st.lineWidth;
     ctx.beginPath();
     let startedB = false;
@@ -1660,10 +1745,11 @@ function _optDrawMainCanvas() {
       ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.2 : 4.0, 0, Math.PI * 2); ctx.fill();
     });
 
+    let optRightMeta = null;
     if (hasEg) {
       const eLo = Math.min(...egVals), eHi = Math.max(...egVals);
       const ePad = Math.max(0.05, (eHi - eLo) * 0.25);
-      const rLo = eLo - ePad, rHi = eHi + ePad;
+      const [rLo, rHi] = _optApplyAxisZoom(eLo - ePad, eHi + ePad, zB);
       const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
       ctx.strokeStyle = "#dc2626"; ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95); ctx.setLineDash([6, 3]);
       ctx.beginPath();
@@ -1680,6 +1766,13 @@ function _optDrawMainCanvas() {
         ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.8;
         ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
       });
+      optRightMeta = { rLo, rHi, toYR };
+    }
+    ctx.restore();
+
+    if (optRightMeta) {
+      const { rLo, rHi, toYR } = optRightMeta;
+      ctx.save();
       const rTk = _optNiceTicks(rLo, rHi, 5);
       ctx.fillStyle = "#dc2626"; ctx.strokeStyle = "#dc2626";
       ctx.font = `${st.tickSize}px ${st.fontFamily}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
@@ -1696,15 +1789,15 @@ function _optDrawMainCanvas() {
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       _optDrawSci(ctx, "Optical Gap E_{g}^{opt} (eV)", 0, 0);
       ctx.restore();
+      ctx.restore();
     }
-    ctx.restore();
     S.panelGeoms.push({ id: "OPT_ANISO_EG", ...gB, cases: enabledSorted });
 
   } else if (S.activeView === "active_suite") {
     // VIEW 3: 4-Panel Single-Case Publication Suite (ε1/ε2, α(ω), n/k, R/L comparing ∥ vs ⊥)
     const mAct = activeCase.metrics;
     const halfH = Math.floor(height * 0.5);
-    const drawMiniPanel = (ox, oy, pwTot, phTot, title, yLabel, seriesDefs, panelId) => {
+    const drawMiniPanel = (ox, oy, pwTot, phTot, title, yLabel, seriesDefs, panelId, panelZoom = 1.0) => {
       let yMin = Infinity, yMax = -Infinity;
       seriesDefs.forEach(sd => {
         if (!sd.arr) return;
@@ -1715,9 +1808,10 @@ function _optDrawMainCanvas() {
       const g = _optDrawBoxAxes(
         ctx, ox + 72, oy + 38, pwTot - 92, phTot - 86,
         0, emax, yMin < 0 ? (yMin - yPad) : Math.max(0, yMin - yPad * 0.2), yMax + yPad,
-        "Photon Energy ħω (eV)", yLabel, title, st, {}
+        "Photon Energy ħω (eV)", yLabel, title, st, { zoom: panelZoom, xFloor: 0 }
       );
       ctx.save();
+      _optClipPlotBox(ctx, g);
       seriesDefs.forEach(sd => {
         if (!sd.arr) return;
         ctx.strokeStyle = sd.col; ctx.lineWidth = Math.max(1.5, st.lineWidth * (sd.bold ? 1.05 : 0.85));
@@ -1729,6 +1823,8 @@ function _optDrawMainCanvas() {
         }
         ctx.stroke(); ctx.setLineDash([]);
       });
+      ctx.restore();
+      ctx.save();
       // Legend top-right
       const legPx = Math.max(9.5, st.legendSize - 1);
       ctx.font = `700 ${legPx}px ${st.fontFamily}`;
@@ -1753,22 +1849,22 @@ function _optDrawMainCanvas() {
       { name: "ε_{2} (∥)", arr: sPar?.eps2,  col: "#dc2626", bold: true },
       { name: "ε_{1} (⊥)", arr: sPerp?.eps1, col: "#0284c7", dash: [5, 3] },
       { name: "ε_{2} (⊥)", arr: sPerp?.eps2, col: "#d97706", dash: [5, 3] }
-    ], "SUITE_EPS");
+    ], "SUITE_EPS", zA);
     drawMiniPanel(halfW, 0, width - halfW, halfH, `(b) Absorption α(ω) [E_{g} = ${_optFmtFixed(mAct.egOptPar, 2)} eV]`, "Absorption α (10^{4} cm^{-1})", [
       { name: "α_{∥}(ω)", arr: sPar?.alphaCm?.map(v => v * 1e-4),  col: "#4f46e5", bold: true },
       { name: "α_{⊥}(ω)", arr: sPerp?.alphaCm?.map(v => v * 1e-4), col: "#d97706", dash: [5, 3] }
-    ], "SUITE_ABS");
+    ], "SUITE_ABS", zB);
     drawMiniPanel(0, halfH, halfW, height - halfH, `(c) Refractive Index n & Extinction k`, "n(ω), k(ω)", [
       { name: "n_{∥}", arr: sPar?.nArr,  col: "#059669", bold: true },
       { name: "k_{∥}", arr: sPar?.kArr,  col: "#7c3aed", bold: true },
       { name: "n_{⊥}", arr: sPerp?.nArr, col: "#0d9488", dash: [5, 3] },
       { name: "k_{⊥}", arr: sPerp?.kArr, col: "#db2777", dash: [5, 3] }
-    ], "SUITE_NK");
+    ], "SUITE_NK", zC);
     drawMiniPanel(halfW, halfH, width - halfW, height - halfH, `(d) Reflectivity R(%) & Loss Function L`, "R (%)  /  L×100", [
       { name: "R_{∥} (%)", arr: sPar?.reflectivity?.map(v => v * 100),  col: "#b45309", bold: true },
       { name: "R_{⊥} (%)", arr: sPerp?.reflectivity?.map(v => v * 100), col: "#64748b", dash: [5, 3] },
       { name: "L_{∥}×100", arr: sPar?.loss?.map(v => v * 100),          col: "#0284c7", dash: [3, 2] }
-    ], "SUITE_RL");
+    ], "SUITE_RL", zD);
 
   } else {
     // VIEW 4: Optical Birefringence Δn(ω) & Piezoelectric / Dielectric Tensor Moduli
@@ -1783,9 +1879,10 @@ function _optDrawMainCanvas() {
       0, emax, yMinA - yPadA, yMaxA + yPadA,
       "Photon Energy ħω (eV)", "Optical Birefringence Δn = n_{∥} − n_{⊥}",
       `(a) Optical Birefringence Δn(ω) Across ${S.paramName}`,
-      st, {}
+      st, { zoom: zA, xFloor: 0 }
     );
     ctx.save();
+    _optClipPlotBox(ctx, gA);
     // 550 nm visible reference vertical line (2.254 eV)
     if (2.254 < emax) {
       const gxVis = gA.toX(2.254);
@@ -1844,10 +1941,12 @@ function _optDrawMainCanvas() {
       ctx, halfW + 70, 44, width - halfW - 92, height - 100,
       -0.6, Math.max(0.6, bars.length - 0.4), bLo - bPad, bHi + bPad,
       `Symmetry: ${mAct.symmetry.shortTag} (${mAct.symmetry.pointGroup}) • Piezo: ${mAct.symmetry.isPiezoAllowed ? "Allowed" : "Forbidden"}`,
-      yLblB, panelTitleB, st, { hideXTicks: true }
+      yLblB, panelTitleB, st, { hideXTicks: true, zoom: zB, zoomX: false }
     );
     const y0B = gB.toY(0);
     const bPills = [];
+    ctx.save();
+    _optClipPlotBox(ctx, gB);
     bars.forEach((b, i) => {
       const cx = gB.toX(i), yv = gB.toY(b.val);
       const bh = Math.max(3, Math.abs(yv - y0B));
@@ -1863,10 +1962,6 @@ function _optDrawMainCanvas() {
         x: cx, y: b.val >= 0 ? (top - 5) : (top + bh + 5),
         valign: b.val >= 0 ? "bottom" : "top", color: "#0f172a"
       });
-      ctx.fillStyle = st.inkColor;
-      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
-      ctx.textAlign = "center"; ctx.textBaseline = "top";
-      _optDrawSci(ctx, b.lbl, cx, gB.py + gB.ph + 7);
     });
     bPills.forEach(p => {
       _optDrawPillLabel(ctx, p.text, p.x, p.y, {
@@ -1875,6 +1970,14 @@ function _optDrawMainCanvas() {
         color: p.color, border: "rgba(148,163,184,0.45)",
         align: "center", valign: p.valign, minX: gB.px + 4, maxX: gB.px + gB.pw - 4
       });
+    });
+    ctx.restore();
+    bars.forEach((b, i) => {
+      const cx = gB.toX(i);
+      ctx.fillStyle = st.inkColor;
+      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      _optDrawSci(ctx, b.lbl, cx, gB.py + gB.ph + 7);
     });
     S.panelGeoms.push({ id: "OPT_PIEZO_BARS", ...gB });
   }
@@ -2468,13 +2571,37 @@ function initOptSweepTab() {
         dataItems: []
       };
     }
+    canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click to Copy HD Image or TSV";
     canvas.addEventListener("contextmenu", (ev) => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
         showCastepPlotContextMenu("opt-main-canvas", ev.clientX, ev.clientY);
       }
     });
+    const _optHitPanel = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+      if (S.activeView === "active_suite") {
+        return (my < rect.height * 0.5)
+          ? (mx < rect.width * 0.5 ? "A" : "B")
+          : (mx < rect.width * 0.5 ? "C" : "D");
+      }
+      return mx < rect.width * 0.5 ? "A" : "B";
+    };
+    canvas.addEventListener("wheel", (ev) => {
+      if (!S.cases.length || !ev.ctrlKey) return;
+      ev.preventDefault();
+      const hit = _optHitPanel(ev);
+      stepOptSweepZoom(ev.deltaY < 0 ? 1 : -1, hit);
+    }, { passive: false });
+    canvas.addEventListener("dblclick", (ev) => {
+      if (!S.cases.length) return;
+      const hit = _optHitPanel(ev);
+      resetOptSweepZoom(hit);
+      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
+    });
   }
+  syncOptSweepZoomUI();
   let resizeTimer = 0;
   window.addEventListener("resize", () => {
     if (window.TOPO_RASHBA_STATE?.activeSubTab !== "optics") return;

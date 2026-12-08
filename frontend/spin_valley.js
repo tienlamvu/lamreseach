@@ -211,6 +211,8 @@
     showInsets: true,
     legendOutside: true,
     zoom: 1.0,
+    zoomTarget: "all", // "all" | "A" | "B" | "C"
+    panelZooms: { A: 1.0, B: 1.0, C: 1.0, D: 1.0 },
     wheelZoom: false,
     animFloatIdx: null,
     isPlaying: false,
@@ -2505,8 +2507,9 @@
     SV_STATE.showInsets = true;
     SV_STATE.legendOutside = true;
     SV_STATE.zoom = 1.0;
-    const b = document.getElementById("sv-zoom-badge");
-    if (b) b.textContent = "100%";
+    SV_STATE.zoomTarget = "all";
+    SV_STATE.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
+    _syncSpinValleyZoomUI();
     _syncControlsFromState();
     recomputeAllSpinValleyMetrics();
     renderSpinValleyAll();
@@ -2526,6 +2529,7 @@
     setChk("sv-show-cbm-insets", SV_STATE.showCbmInsets);
     setChk("sv-inline-cbm-insets", SV_STATE.showCbmInsets);
     setChk("sv-sync-inset-y", SV_STATE.syncInsetY);
+    _syncSpinValleyZoomUI();
     renderSpinValleyCanvas();
   };
 
@@ -2538,6 +2542,7 @@
     if (inlineBar) inlineBar.style.display = SV_STATE.activeView === "band" ? "inline-flex" : "none";
     const caseBar = document.getElementById("sv-case-scrub-bar");
     if (caseBar) caseBar.style.display = SV_STATE.cases.length ? "flex" : "none";
+    _syncSpinValleyZoomUI();
     renderSpinValleyCanvas();
   };
 
@@ -2580,16 +2585,87 @@
     renderSpinValleyAll();
   };
 
-  window.stepSpinValleyZoom = function (dir) {
-    SV_STATE.zoom = Math.max(0.5, Math.min(2.5, Math.round((SV_STATE.zoom + dir * 0.15) * 100) / 100));
+  function _svApplyAxisZoom(lo, hi, z) {
+    const zoom = Number(z) || 1.0;
+    if (Math.abs(zoom - 1.0) < 1e-3 || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo, hi];
+    const mid = 0.5 * (lo + hi);
+    const half = Math.max(1e-9, (0.5 * (hi - lo)) / zoom);
+    return [mid - half, mid + half];
+  }
+
+  function _svActivePanelKeys() {
+    if (SV_STATE.activeView === "band") {
+      const keys = ["A"];
+      if (SV_STATE.showCbmInsets !== false) keys.push("B");
+      if (SV_STATE.showVbmInsets !== false) keys.push("C");
+      return keys;
+    }
+    return ["A", "B"];
+  }
+
+  function _syncSpinValleyZoomUI() {
+    const pz = SV_STATE.panelZooms || (SV_STATE.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+    const keys = _svActivePanelKeys();
+    const valid = ["all", ...keys];
+    if (!valid.includes(SV_STATE.zoomTarget)) SV_STATE.zoomTarget = "all";
+    const t = SV_STATE.zoomTarget;
+    const val = t === "all"
+      ? (keys.reduce((s, k) => s + (pz[k] || 1.0), 0) / keys.length)
+      : (pz[t] || 1.0);
+    SV_STATE.zoom = val;
     const b = document.getElementById("sv-zoom-badge");
-    if (b) b.textContent = `${Math.round(SV_STATE.zoom * 100)}%`;
+    if (b) b.textContent = `${Math.round(val * 100)}%`;
+    const sel = document.getElementById("sv-zoom-target");
+    if (sel) {
+      const v1 = SV_STATE.valley1Label || "K";
+      const v2 = SV_STATE.valley2Label || "K′";
+      let items;
+      if (SV_STATE.activeView === "band") {
+        items = [["all", "All Panels"], ["A", "(a) Band Structure"]];
+        if (SV_STATE.showCbmInsets !== false) items.push(["B", "(b) CBM Insets"]);
+        if (SV_STATE.showVbmInsets !== false) items.push(["C", "(c) VBM Insets"]);
+      } else if (SV_STATE.activeView === "splitting") {
+        items = [["all", "All Panels"], ["A", "(a) Spin Splitting"], ["B", "(b) Valley Splitting"]];
+      } else if (SV_STATE.activeView === "polarization") {
+        items = [["all", "All Panels"], ["A", "(a) Polarization (%)"], ["B", "(b) Brillouin Zone"]];
+      } else {
+        items = [["all", "All Panels"], ["A", `(a) Valley ${v1}`], ["B", `(b) Valley ${v2}`]];
+      }
+      const sig = items.map(x => `${x[0]}:${x[1]}`).join("|");
+      if (sel.dataset.svSig !== sig) {
+        sel.innerHTML = items.map(([v, lbl]) => `<option value="${v}">${_esc(lbl)}</option>`).join("");
+        sel.dataset.svSig = sig;
+      }
+      if (sel.value !== t) sel.value = t;
+    }
+  }
+  window.syncSpinValleyZoomUI = _syncSpinValleyZoomUI;
+
+  window.setSpinValleyZoomTarget = function (target) {
+    const valid = ["all", ..._svActivePanelKeys()];
+    SV_STATE.zoomTarget = valid.includes(target) ? target : "all";
+    _syncSpinValleyZoomUI();
+  };
+
+  window.stepSpinValleyZoom = function (dir, explicitTarget = null) {
+    const pz = SV_STATE.panelZooms || (SV_STATE.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+    const keys = _svActivePanelKeys();
+    const t = explicitTarget || SV_STATE.zoomTarget || "all";
+    const f = dir > 0 ? 1.2 : (1 / 1.2);
+    const targets = t === "all" ? keys : [t];
+    targets.forEach(k => {
+      pz[k] = Math.max(0.4, Math.min(5.0, Number(((pz[k] || 1.0) * f).toFixed(3))));
+    });
+    if (explicitTarget && explicitTarget !== "all") SV_STATE.zoomTarget = explicitTarget;
+    _syncSpinValleyZoomUI();
     renderSpinValleyCanvas();
   };
-  window.resetSpinValleyZoom = function () {
-    SV_STATE.zoom = 1.0;
-    const b = document.getElementById("sv-zoom-badge");
-    if (b) b.textContent = "100%";
+  window.resetSpinValleyZoom = function (targetOverride = null) {
+    const pz = SV_STATE.panelZooms || (SV_STATE.panelZooms = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 });
+    const t = targetOverride || SV_STATE.zoomTarget || "all";
+    const targets = t === "all" ? ["A", "B", "C", "D"] : [t];
+    targets.forEach(k => { pz[k] = 1.0; });
+    _syncSpinValleyZoomUI();
     renderSpinValleyCanvas();
   };
 
@@ -3282,12 +3358,13 @@
     const padT = stackTitleAndLeg ? 66 : 46;
     const ph = Math.max(200, H - padT - padB);
 
-    const eMin = SV_STATE.bandEmin;
-    const eMax = SV_STATE.bandEmax;
-    const toX = (kn) => padL + kn * pw;
-    const toY = (ev) => padT + ((eMax - ev) / (eMax - eMin)) * ph;
+    const zA = (SV_STATE.panelZooms && SV_STATE.panelZooms.A) || 1.0;
+    const [kMin, kMax] = _svApplyAxisZoom(0, 1, zA);
+    const [eMin, eMax] = _svApplyAxisZoom(SV_STATE.bandEmin, SV_STATE.bandEmax, zA);
+    const toX = (kn) => padL + ((kn - kMin) / Math.max(1e-9, kMax - kMin)) * pw;
+    const toY = (ev) => padT + ((eMax - ev) / Math.max(1e-9, eMax - eMin)) * ph;
 
-    SV_STATE.plotBoxes = [{ type: "band", x: padL, y: padT, w: pw, h: ph, eMin, eMax }];
+    SV_STATE.plotBoxes = [{ type: "band", panelKey: "A", x: padL, y: padT, w: pw, h: ph, kMin, kMax, eMin, eMax }];
 
     // Draw Title cleanly above plot frame
     _drawRichTextSt(ctx, titleSegs, padL, stackTitleAndLeg ? 20 : (padT - 18), "left", titleSz, st, ink);
@@ -3320,8 +3397,9 @@
 
     const ticks = _getActiveTicks(c);
     const yTickVals = _niceTicks(eMin, eMax, 6);
-    const yTickPx = yTickVals.map(toY);
-    const xTickPx = ticks.map(t => toX(t.pos));
+    const yTickPx = yTickVals.map(toY).filter(py => py >= padT - 1 && py <= padT + ph + 1);
+    const visibleTicks = ticks.filter(t => t.pos >= kMin - 1e-6 && t.pos <= kMax + 1e-6);
+    const xTickPx = visibleTicks.map(t => toX(t.pos));
 
     // Unified subtle/solid grid
     _drawGridUnified(ctx, padL, padT, pw, ph, st, [], yTickPx);
@@ -3444,16 +3522,18 @@
       mirrorRight: true
     });
 
-    // Y-axis tick labels
+    // Y-axis tick labels (adaptive precision so zoomed ranges never show duplicate rounded ticks!)
     ctx.fillStyle = ink;
     ctx.font = `${st.tickSize || 12}px ${ff}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     const tickPad = st.tickDir === "out" ? 11 : 7;
+    const bandStep = yTickVals.length >= 2 ? Math.abs(yTickVals[1] - yTickVals[0]) : Math.abs(eMax - eMin);
+    const bandDec = bandStep < 0.01 ? 3 : (bandStep < 0.095 ? 2 : 1);
     yTickVals.forEach(yv => {
       const py = toY(yv);
       if (py < padT + 2 || py > padT + ph - 2) return;
-      ctx.fillText(Math.abs(yv) < 1e-6 ? "0" : _fmtMinus(yv.toFixed(1)), padL - tickPad, py);
+      ctx.fillText(Math.abs(yv) < 1e-6 ? "0" : _fmtMinus(yv.toFixed(bandDec)), padL - tickPad, py);
     });
     _drawEnergyYAxisLabel(ctx, 19, padT + ph / 2, st, "Energy  ");
 
@@ -3461,7 +3541,7 @@
     ctx.font = `${st.boldAxes === false ? "" : "bold "}${st.axisLabelSize || 13}px ${ff}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ticks.forEach(t => {
+    visibleTicks.forEach(t => {
       ctx.fillText(t.label, toX(t.pos), padT + ph + (st.tickDir === "out" ? 10 : 7));
     });
 
@@ -3553,6 +3633,9 @@
         ctx.fillText(title, ix + 8, iy + 6);
 
         // Physically tailored vertical framing (shared across K & K' when syncInsetY is ON so E_F aligns horizontally!)
+        const insetZoom = isCbm
+          ? ((SV_STATE.panelZooms && SV_STATE.panelZooms.B) || 1.0)
+          : ((SV_STATE.panelZooms && SV_STATE.panelZooms.C) || 1.0);
         let iyMin, iyMax, vSpan;
         if (sharedWin) {
           iyMin = sharedWin.yMin;
@@ -3565,6 +3648,8 @@
           iyMin = isCbm ? (vMid - vSpan * 0.38) : (vMid - vSpan * 0.56);
           iyMax = isCbm ? (vMid + vSpan * 0.62) : (vMid + vSpan * 0.44);
         }
+        [iyMin, iyMax] = _svApplyAxisZoom(iyMin, iyMax, insetZoom);
+        vSpan = Math.max(1e-4, iyMax - iyMin);
         const tickDec = vSpan < 0.14 ? 3 : 2;
         const innerPadL = isCompact ? (tickDec === 3 ? 43 : 39) : (tickDec === 3 ? 48 : 44);
         const innerPadR = isCompact ? 7 : 10;
@@ -3583,6 +3668,7 @@
           const reach = measureCbmReach(vPos, iyMax);
           if (reach > 0.004) dk = Math.max(0.022, Math.min(0.082, reach * 1.28));
         }
+        dk = Math.max(0.004, dk / insetZoom);
         const toIx = (kn) => bx + ((kn - (vPos - dk)) / (2 * dk)) * bw;
         const toIy = (ev) => by + ((iyMax - ev) / (iyMax - iyMin)) * bh;
 
@@ -4124,12 +4210,25 @@
       ctx.restore();
     }
 
-    // Always draw crisp glossy 3D circular spheres at exact DFT data points
+    // Always draw crisp glossy 3D circular spheres strictly clipped inside the sub-figure box!
     const rMarker = opts.markerR || SV_STATE.fmt.markerSize || 4.8;
+    ctx.save();
+    if (opts.clipRect) {
+      const cr = opts.clipRect;
+      ctx.beginPath();
+      ctx.rect(cr.x + 0.5, cr.y + 0.5, Math.max(1, cr.w - 1), Math.max(1, cr.h - 1));
+      ctx.clip();
+    }
     for (let i = 0; i < rawXs.length; i++) {
       if (!Number.isFinite(rawXs[i]) || !Number.isFinite(rawYs[i])) continue;
-      _drawGlossySphere(ctx, toX(rawXs[i]), toY(rawYs[i]), rMarker, opts.sphere || "red");
+      const sx = toX(rawXs[i]), sy = toY(rawYs[i]);
+      if (opts.clipRect) {
+        const cr = opts.clipRect;
+        if (sx < cr.x - rMarker - 2 || sx > cr.x + cr.w + rMarker + 2 || sy < cr.y - rMarker - 2 || sy > cr.y + cr.h + rMarker + 2) continue;
+      }
+      _drawGlossySphere(ctx, sx, sy, rMarker, opts.sphere || "red");
     }
+    ctx.restore();
     return fit;
   }
 
@@ -4171,43 +4270,51 @@
     SV_STATE.plotBoxes = [];
 
     const drawSingleValleyPanel = (pIdx, x0, vLabel, keyCHi, keyCLo, keyVHi, keyVLo) => {
-      const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * panelW;
+      const pKey = pIdx === 0 ? "A" : "B";
+      const zP = (SV_STATE.panelZooms && SV_STATE.panelZooms[pKey]) || 1.0;
+      const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zP);
+      const [cMinP, cMaxP] = _svApplyAxisZoom(cMin, cMax, zP);
+      const [vMinP, vMaxP] = _svApplyAxisZoom(vMin, vMax, zP);
+
+      const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * panelW;
       let toY_C, toY_V;
       const topH = useBreak ? (panelH * topFrac - breakGap * 0.5) : panelH;
       const botY = useBreak ? (padT + topH + breakGap) : padT;
       const botH = useBreak ? (panelH - topH - breakGap) : panelH;
 
+      let gMinP = Math.min(vMin, cMin), gMaxP = Math.max(vMax, cMax);
+      if (!useBreak) [gMinP, gMaxP] = _svApplyAxisZoom(gMinP, gMaxP, zP);
+
       if (useBreak) {
-        toY_C = (ev) => padT + ((cMax - ev) / (cMax - cMin)) * topH;
-        toY_V = (ev) => botY + ((vMax - ev) / (vMax - vMin)) * botH;
+        toY_C = (ev) => padT + ((cMaxP - ev) / Math.max(1e-9, cMaxP - cMinP)) * topH;
+        toY_V = (ev) => botY + ((vMaxP - ev) / Math.max(1e-9, vMaxP - vMinP)) * botH;
       } else {
-        const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
-        const fn = (ev) => padT + ((gMax - ev) / (gMax - gMin)) * panelH;
+        const fn = (ev) => padT + ((gMaxP - ev) / Math.max(1e-9, gMaxP - gMinP)) * panelH;
         toY_C = fn; toY_V = fn;
       }
 
       SV_STATE.plotBoxes.push({
         type: "dual_edge",
+        panelKey: pKey,
         panelIdx: pIdx,
         valleyLabel: vLabel,
         x: x0, y: padT, w: panelW, h: panelH,
-        xMin, xMax
+        xMin: xMinP, xMax: xMaxP, yMin: useBreak ? vMinP : gMinP, yMax: useBreak ? cMaxP : gMaxP
       });
 
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x0, padT, panelW, panelH);
 
-      const xTickVals = _niceTicks(xMin, xMax, 5);
-      const xTickPx = xTickVals.map(toX);
+      const xTickVals = _niceTicks(xMinP, xMaxP, 5);
+      const xTickPx = xTickVals.map(toX).filter(px => px >= x0 - 1 && px <= x0 + panelW + 1);
       let yTickPxAll = [];
       let yTicksC = [], yTicksV = [], yTicksG = [];
       if (useBreak) {
-        yTicksC = _niceTicks(cMin, cMax, 3).filter(yv => { const py = toY_C(yv); return py >= padT + 6 && py <= padT + topH - 6; });
-        yTicksV = _niceTicks(vMin, vMax, 4).filter(yv => { const py = toY_V(yv); return py >= botY + 6 && py <= padT + panelH - 6; });
+        yTicksC = _niceTicks(cMinP, cMaxP, 3).filter(yv => { const py = toY_C(yv); return py >= padT + 6 && py <= padT + topH - 6; });
+        yTicksV = _niceTicks(vMinP, vMaxP, 4).filter(yv => { const py = toY_V(yv); return py >= botY + 6 && py <= padT + panelH - 6; });
         yTickPxAll = [...yTicksC.map(toY_C), ...yTicksV.map(toY_V)];
       } else {
-        const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
-        yTicksG = _niceTicks(gMin, gMax, 6).filter(yv => { const py = toY_V(yv); return py >= padT + 6 && py <= padT + panelH - 6; });
+        yTicksG = _niceTicks(gMinP, gMaxP, 6).filter(yv => { const py = toY_V(yv); return py >= padT + 6 && py <= padT + panelH - 6; });
         yTickPxAll = yTicksG.map(toY_V);
       }
 
@@ -4217,14 +4324,13 @@
       // Common Fermi Level dashed guide line (drawn cleanly in VBM or CBM zone, or continuous!)
       if (SV_STATE.showFermiLine) {
         if (!useBreak) {
-          const gMin = Math.min(vMin, cMin), gMax = Math.max(vMax, cMax);
-          if (efY >= gMin && efY <= gMax) {
+          if (efY >= gMinP && efY <= gMaxP) {
             _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_V(efY), st, { color: "#475569", shortTag: pIdx === 0, tagAlign: "right" });
           }
         } else {
-          if (efY >= vMin && efY <= vMax) {
+          if (efY >= vMinP && efY <= vMaxP) {
             _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_V(efY), st, { color: "#475569", shortTag: true, tagAlign: "right" });
-          } else if (efY >= cMin && efY <= cMax) {
+          } else if (efY >= cMinP && efY <= cMaxP) {
             _drawCommonFermiLine(ctx, x0, x0 + panelW, toY_C(efY), st, { color: "#475569", shortTag: true, tagAlign: "right" });
           }
         }
@@ -4232,7 +4338,7 @@
 
       // Active case vertical highlight guide (animates smoothly during Play / Video / GIF!)
       const actR = animFrame ? animFrame.r : res[SV_STATE.activeCaseIdx];
-      if (actR && !window._castepExportHideSelection) {
+      if (actR && !window._castepExportHideSelection && actR.paramVal >= xMinP && actR.paramVal <= xMaxP) {
         const ax = toX(actR.paramVal);
         ctx.save();
         ctx.strokeStyle = (SV_STATE.isPlaying || animFrame) ? "rgba(180, 83, 9, 0.55)" : "rgba(180, 83, 9, 0.28)";
@@ -4265,7 +4371,9 @@
       drawSeries(res.map(r => r[keyVHi]), toY_V, svPal.upper, svPal.upper, clipV);
       drawSeries(res.map(r => r[keyVLo]), toY_V, svPal.lower, svPal.lower, clipV);
 
-      // Glowing live tracker rings when playing/recording
+      // Glowing live tracker rings & arrows clipped strictly inside panel box!
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0 + 0.5, padT + 0.5, panelW - 1, panelH - 1); ctx.clip();
       if (actR && (SV_STATE.isPlaying || SV_STATE.isExportingMedia) && !window._castepExportHideSelection) {
         const ax = toX(actR.paramVal);
         [
@@ -4299,11 +4407,12 @@
           _drawSubLabel(ctx, "ΔE", vLabel, ` (${dMeV.toFixed(0)} meV)`, tx, midY, Math.max(11, (st.tickSize || 12)), st, side === "left" ? "right" : "left", false, true);
         }
       }
+      ctx.restore();
 
       // Panel Sub-Labels (K_C / K_V and K'_C / K'_V)
       const subSz = Math.max(14, (st.titleSize || 14) + 1);
       _drawSubLabel(ctx, vLabel, "C", "", x0 + panelW * 0.5, useBreak ? (padT + topH - 14) : (padT + 22), subSz, st, "center", false, true);
-      const kvRefY = useBreak ? (efY >= vMin && efY <= vMax ? toY_V(efY) : botY + botH * 0.5) : padT + panelH - 22;
+      const kvRefY = useBreak ? (efY >= vMinP && efY <= vMaxP ? toY_V(efY) : botY + botH * 0.5) : padT + panelH - 22;
       _drawSubLabel(ctx, vLabel, "V", "", x0 + panelW * 0.5, useBreak ? (botY + Math.min(botH * 0.45, Math.max(26, kvRefY - botY - 24))) : (padT + panelH - 22), subSz, st, "center", false, true);
 
       // Unified axis frame & ticks!
@@ -4317,17 +4426,24 @@
         _drawAxisBreakMarks(ctx, x0, x0 + panelW, padT + topH + breakGap * 0.5, st);
       }
 
-      // Y tick labels
+      // Y tick labels (adaptive decimal precision so zoomed sub-figures never show duplicate rounded ticks!)
       const tickPad = st.tickDir === "out" ? 10 : 6;
       ctx.fillStyle = ink;
       ctx.font = `${st.tickSize || 12}px ${ff}`;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
+      const _decFor = (arr) => {
+        const s = arr.length >= 2 ? Math.abs(arr[1] - arr[0]) : 0.2;
+        return s < 0.01 ? 3 : (s < 0.095 ? 2 : 1);
+      };
       if (useBreak) {
-        yTicksC.forEach(yv => ctx.fillText(_fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_C(yv)));
-        yTicksV.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? "0.0" : _fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_V(yv)));
+        const decC = _decFor(yTicksC);
+        const decV = _decFor(yTicksV);
+        yTicksC.forEach(yv => ctx.fillText(_fmtMinus(yv.toFixed(decC)), x0 - tickPad, toY_C(yv)));
+        yTicksV.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? (decV >= 2 ? "0.00" : "0.0") : _fmtMinus(yv.toFixed(decV)), x0 - tickPad, toY_V(yv)));
       } else {
-        yTicksG.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? "0.0" : _fmtMinus(yv.toFixed(1)), x0 - tickPad, toY_V(yv)));
+        const decG = _decFor(yTicksG);
+        yTicksG.forEach(yv => ctx.fillText(Math.abs(yv) < 1e-6 ? (decG >= 2 ? "0.00" : "0.0") : _fmtMinus(yv.toFixed(decG)), x0 - tickPad, toY_V(yv)));
       }
 
       // X tick labels & axis title
@@ -4441,15 +4557,20 @@
     SV_STATE.plotBoxes = [];
 
     const drawMultiSeriesPanel = (pIdx, key, x0, title, yLabel, seriesList) => {
+      const pKey = pIdx === 0 ? "A" : "B";
+      const zP = (SV_STATE.panelZooms && SV_STATE.panelZooms[pKey]) || 1.0;
       const allY = seriesList.flatMap(s => s.vals).filter(Number.isFinite);
       let yMin = Math.min(0, ...allY), yMax = Math.max(0, ...allY);
       const span = Math.max(20, yMax - yMin);
       yMin -= span * 0.12; yMax += span * 0.18;
 
-      const toX = (xv) => x0 + ((xv - xMin) / (xMax - xMin)) * pw;
-      const toY = (yv) => padT + ((yMax - yv) / (yMax - yMin)) * ph;
+      const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zP);
+      [yMin, yMax] = _svApplyAxisZoom(yMin, yMax, zP);
 
-      SV_STATE.plotBoxes.push({ type: "splitting", panelIdx: pIdx, x: x0, y: padT, w: pw, h: ph, xMin, xMax, yMin, yMax });
+      const toX = (xv) => x0 + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * pw;
+      const toY = (yv) => padT + ((yMax - yv) / Math.max(1e-9, yMax - yMin)) * ph;
+
+      SV_STATE.plotBoxes.push({ type: "splitting", panelKey: pKey, panelIdx: pIdx, x: x0, y: padT, w: pw, h: ph, xMin: xMinP, xMax: xMaxP, yMin, yMax });
 
       const titleY = legOutside ? 21 : (padT - 15);
       if (Array.isArray(title)) {
@@ -4469,12 +4590,14 @@
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x0, padT, pw, ph);
 
-      const xTickVals = _niceTicks(xMin, xMax, 5);
+      const xTickVals = _niceTicks(xMinP, xMaxP, 5);
       const yTickVals = _niceTicks(yMin, yMax, 5);
-      const xTickPx = xTickVals.map(toX);
-      const yTickPx = yTickVals.map(toY);
+      const xTickPx = xTickVals.map(toX).filter(px => px >= x0 - 1 && px <= x0 + pw + 1);
+      const yTickPx = yTickVals.map(toY).filter(py => py >= padT - 1 && py <= padT + ph + 1);
 
       _drawGridUnified(ctx, x0, padT, pw, ph, st, xTickPx, yTickPx);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0 + 0.5, padT + 0.5, pw - 1, ph - 1); ctx.clip();
       const efObstacles = _drawFermiCrossingZones(ctx, x0, padT, pw, ph, toX, res, st) || [];
 
       // Zero line
@@ -4487,6 +4610,7 @@
         ctx.beginPath(); ctx.moveTo(x0, Math.round(y0) + 0.5); ctx.lineTo(x0 + pw, Math.round(y0) + 0.5); ctx.stroke();
         ctx.restore();
       }
+      ctx.restore();
 
       const lw = st.lineWidth || 1.9;
       const rawXs = res.map(r => r.paramVal);
@@ -4649,10 +4773,15 @@
     const xPad = (xMax - xMin) * 0.06;
     xMin -= xPad; xMax += xPad;
 
-    const toX = (xv) => padL + ((xv - xMin) / (xMax - xMin)) * pw;
-    const toY = (pv) => padT + ((110 - pv) / 220) * ph;
+    const zA = (SV_STATE.panelZooms && SV_STATE.panelZooms.A) || 1.0;
+    const zB = (SV_STATE.panelZooms && SV_STATE.panelZooms.B) || 1.0;
+    const [xMinP, xMaxP] = _svApplyAxisZoom(xMin, xMax, zA);
+    const [yMinP, yMaxP] = _svApplyAxisZoom(-110, 110, zA);
 
-    SV_STATE.plotBoxes = [{ type: "polarization", x: padL, y: padT, w: pw, h: ph, xMin, xMax }];
+    const toX = (xv) => padL + ((xv - xMinP) / Math.max(1e-9, xMaxP - xMinP)) * pw;
+    const toY = (pv) => padT + ((yMaxP - pv) / Math.max(1e-9, yMaxP - yMinP)) * ph;
+
+    SV_STATE.plotBoxes = [{ type: "polarization", panelKey: "A", x: padL, y: padT, w: pw, h: ph, xMin: xMinP, xMax: xMaxP, yMin: yMinP, yMax: yMaxP }];
 
     const svPal = _getSvPalette();
     const series = [
@@ -4672,18 +4801,24 @@
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(padL, padT, pw, ph);
 
-    const xTickVals = _niceTicks(xMin, xMax, 5);
-    const yTickVals = [-100, -50, 0, 50, 100];
-    const xTickPx = xTickVals.map(toX);
-    const yTickPx = yTickVals.map(toY);
+    const xTickVals = _niceTicks(xMinP, xMaxP, 5);
+    const yTickVals = Math.abs(zA - 1.0) < 1e-3 ? [-100, -50, 0, 50, 100] : _niceTicks(yMinP, yMaxP, 5);
+    const xTickPx = xTickVals.map(toX).filter(px => px >= padL - 1 && px <= padL + pw + 1);
+    const yTickPx = yTickVals.map(toY).filter(py => py >= padT - 1 && py <= padT + ph + 1);
 
     _drawGridUnified(ctx, padL, padT, pw, ph, st, xTickPx, yTickPx);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(padL + 0.5, padT + 0.5, pw - 1, ph - 1); ctx.clip();
     const efObstacles = _drawFermiCrossingZones(ctx, padL, padT, pw, ph, toX, res, st) || [];
 
     // Zero line
-    ctx.save();
-    ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(padL, Math.round(toY(0)) + 0.5); ctx.lineTo(padL + pw, Math.round(toY(0)) + 0.5); ctx.stroke();
+    const yZeroPol = toY(0);
+    if (yZeroPol >= padT && yZeroPol <= padT + ph) {
+      ctx.save();
+      ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(padL, Math.round(yZeroPol) + 0.5); ctx.lineTo(padL + pw, Math.round(yZeroPol) + 0.5); ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
 
     const lw = st.lineWidth || 1.9;
@@ -4747,7 +4882,10 @@
     const tickPad = st.tickDir === "out" ? 10 : 6;
     ctx.fillStyle = ink; ctx.font = `${st.tickSize || 12}px ${ff}`;
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    yTickVals.forEach(pv => ctx.fillText(`${_fmtMinus(pv)}%`, padL - tickPad, toY(pv)));
+    yTickVals.forEach(pv => {
+      const py = toY(pv);
+      if (py >= padT - 1 && py <= padT + ph + 1) ctx.fillText(`${_fmtMinus(pv)}%`, padL - tickPad, py);
+    });
     ctx.save();
     ctx.translate(20, padT + ph * 0.5);
     ctx.rotate(-Math.PI / 2);
@@ -4806,8 +4944,12 @@
 
     const cx = bx0 + bzW * 0.5;
     const cy = padT + (ph - 102) * 0.48;
-    const R = Math.min(bzW * 0.30, (ph - 114) * 0.36);
+    const R = Math.min(bzW * 0.30, (ph - 114) * 0.36) * zB;
 
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx0 + 1, padT + 1, bzW - 2, Math.max(40, ph - 102));
+    ctx.clip();
     if (preset.bzType === "hexagonal") {
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
@@ -4861,6 +5003,7 @@
       ctx.fillStyle = "#991b1b"; ctx.fillText(SV_STATE.valley1Label, cx + rw / 2 + 14, cy);
       ctx.fillStyle = "#075985"; ctx.fillText(SV_STATE.valley2Label, cx, cy - rh / 2 - 14);
     }
+    ctx.restore();
 
     if (act) {
       const _z0 = (v) => (Math.abs(v) < 0.05 ? 0 : v);
@@ -4926,7 +5069,6 @@
     const st = _getPlotStyle();
     const { baseW, baseH } = _getSvCanvasBaseSize();
     const effScale = scaleOverride || window._castepRenderDprOverride || null;
-    const zoom = effScale ? 1.0 : SV_STATE.zoom;
     const dpr = effScale || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(baseW, baseH) : Math.min(2.5, window.devicePixelRatio || 2));
 
     if (!targetCanvas && (!SV_STATE.cases.length || !SV_STATE.results.length) && typeof syncCanvasEmptyOverlay === "function") {
@@ -4942,18 +5084,11 @@
     }
     if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") syncCanvasEmptyOverlay(canvas, null);
 
+    // Keep full canvas frame fixed at crisp 100% responsive width; zooming ALWAYS targets individual sub-figure data axes!
     if (!targetCanvas) {
-      const cssW = Math.round(baseW * zoom);
-      const cssH = Math.round(baseH * zoom);
-      if (!effScale && zoom <= 1.001) {
-        canvas.style.width = `${Math.round(zoom * 100)}%`;
-        canvas.style.maxWidth = `${cssW}px`;
-        canvas.style.height = "auto";
-      } else {
-        canvas.style.width = `${cssW}px`;
-        canvas.style.maxWidth = "none";
-        canvas.style.height = `${cssH}px`;
-      }
+      canvas.style.width = "100%";
+      canvas.style.maxWidth = `${baseW}px`;
+      canvas.style.height = "auto";
     }
     canvas.dataset.baseW = String(baseW);
     canvas.dataset.baseH = String(baseH);
@@ -5617,21 +5752,42 @@
             dataItems: []
           };
         }
-        canvas.title = "Hover for exact values • Ctrl+Scroll to zoom • Double-click to reset zoom • Right-click any sub-panel to Copy HD Image or TSV";
+        canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click any sub-panel to Copy HD Image or TSV";
         canvas.addEventListener("contextmenu", (ev) => {
           if (typeof showCastepPlotContextMenu === "function") {
             ev.preventDefault();
             showCastepPlotContextMenu("sv-main-canvas", ev.clientX, ev.clientY);
           }
         });
+        const _svHitPanel = (ev) => {
+          const rect = canvas.getBoundingClientRect();
+          const fracX = (ev.clientX - rect.left) / Math.max(1, rect.width);
+          const fracY = (ev.clientY - rect.top) / Math.max(1, rect.height);
+          if (SV_STATE.activeView === "band") {
+            const showV = SV_STATE.showVbmInsets !== false;
+            const showC = SV_STATE.showCbmInsets !== false;
+            if ((showV || showC) && fracX > 0.58) {
+              if (showC && showV) return fracY < 0.5 ? "B" : "C";
+              return showC ? "B" : "C";
+            }
+            return "A";
+          }
+          if (SV_STATE.activeView === "polarization") {
+            return fracX < 0.65 ? "A" : "B";
+          }
+          return fracX < 0.5 ? "A" : "B";
+        };
         canvas.addEventListener("wheel", (ev) => {
           if (!SV_STATE.results.length || !ev.ctrlKey) return;
           ev.preventDefault();
-          window.stepSpinValleyZoom(ev.deltaY < 0 ? 1 : -1);
+          const hit = _svHitPanel(ev);
+          window.stepSpinValleyZoom(ev.deltaY < 0 ? 1 : -1, hit);
         }, { passive: false });
-        canvas.addEventListener("dblclick", () => {
+        canvas.addEventListener("dblclick", (ev) => {
           if (!SV_STATE.results.length) return;
-          window.resetSpinValleyZoom();
+          const hit = _svHitPanel(ev);
+          window.resetSpinValleyZoom(hit);
+          if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
         });
         canvas.addEventListener("mousemove", (ev) => {
           if (!SV_STATE.results.length || !readout) return;
@@ -5643,7 +5799,9 @@
           for (const b of SV_STATE.plotBoxes) {
             if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
               if (b.type === "band") {
-                const kn = (mx - b.x) / b.w;
+                const k0 = b.kMin !== undefined ? b.kMin : 0;
+                const k1 = b.kMax !== undefined ? b.kMax : 1;
+                const kn = k0 + ((mx - b.x) / b.w) * (k1 - k0);
                 const evVal = b.eMax - ((my - b.y) / b.h) * (b.eMax - b.eMin);
                 readout.innerHTML = `Cursor: <strong>k<sub>norm</sub> = ${kn.toFixed(4)}</strong> · <strong>E = ${_fmtMinus(evVal.toFixed(3))} eV</strong> · Common <strong>${_esc(SV_STATE.commonEfLabel)}</strong>`;
                 return;
@@ -5670,6 +5828,7 @@
     if (!SV_STATE.initialized) {
       SV_STATE.initialized = true;
       _syncControlsFromState();
+      _syncSpinValleyZoomUI();
       renderSpinValleyAll();
     }
   };

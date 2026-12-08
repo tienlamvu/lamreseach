@@ -227,27 +227,49 @@ window.POST_DATA_STATE = {
   animSmooth: true,     // Smoothly interpolate atomic coordinates between frames
   isExportingMedia: false,
   zoom: 1.0,
+  zoomTarget: "all", // "all" | "A" | "B"
+  panelZooms: { A: 1.0, B: 1.0 },
   wheelZoomEnabled: false,
   dragBound: false
 };
 
 function syncPostDataZoomUI() {
-  const z = POST_DATA_STATE.zoom || 1.0;
+  const t = POST_DATA_STATE.zoomTarget || "all";
+  const pz = POST_DATA_STATE.panelZooms || (POST_DATA_STATE.panelZooms = { A: 1.0, B: 1.0 });
+  const z = t === "all" ? (0.5 * ((pz.A || 1.0) + (pz.B || 1.0))) : (pz[t] || 1.0);
+  POST_DATA_STATE.zoom = pz.A || 1.0;
   const badge = document.getElementById("pd-zoom-badge");
   if (badge) badge.textContent = `${Math.round(z * 100)}%`;
+  const sel = document.getElementById("pd-zoom-target");
+  if (sel && sel.value !== t) sel.value = t;
 }
 window.syncPostDataZoomUI = syncPostDataZoomUI;
 
-function stepPostDataZoom(dir) {
+function setPostDataZoomTarget(target) {
+  POST_DATA_STATE.zoomTarget = ["all", "A", "B"].includes(target) ? target : "all";
+  syncPostDataZoomUI();
+}
+window.setPostDataZoomTarget = setPostDataZoomTarget;
+
+function stepPostDataZoom(dir, explicitTarget = null) {
   const f = dir > 0 ? 1.2 : (1 / 1.2);
-  POST_DATA_STATE.zoom = Math.max(0.4, Math.min(5.0, Number(((POST_DATA_STATE.zoom || 1.0) * f).toFixed(3))));
+  const pz = POST_DATA_STATE.panelZooms || (POST_DATA_STATE.panelZooms = { A: 1.0, B: 1.0 });
+  const t = explicitTarget || POST_DATA_STATE.zoomTarget || "all";
+  const keys = t === "all" ? ["A", "B"] : [t];
+  keys.forEach(k => {
+    pz[k] = Math.max(0.4, Math.min(5.0, Number(((pz[k] || 1.0) * f).toFixed(3))));
+  });
+  if (explicitTarget && explicitTarget !== "all") POST_DATA_STATE.zoomTarget = explicitTarget;
   syncPostDataZoomUI();
   renderPostDataTab();
 }
 window.stepPostDataZoom = stepPostDataZoom;
 
-function resetPostDataZoom() {
-  POST_DATA_STATE.zoom = 1.0;
+function resetPostDataZoom(targetOverride = null) {
+  const pz = POST_DATA_STATE.panelZooms || (POST_DATA_STATE.panelZooms = { A: 1.0, B: 1.0 });
+  const t = targetOverride || POST_DATA_STATE.zoomTarget || "all";
+  const keys = t === "all" ? ["A", "B"] : [t];
+  keys.forEach(k => { pz[k] = 1.0; });
   syncPostDataZoomUI();
   renderPostDataTab();
 }
@@ -1673,7 +1695,7 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
   let yLo = yMin - ySpan * 0.10;
   let yHi = yMax + ySpan * 0.14;
 
-  const pdZoom = POST_DATA_STATE.zoom || 1.0;
+  const pdZoom = (POST_DATA_STATE.panelZooms && POST_DATA_STATE.panelZooms.A) || 1.0;
   if (Math.abs(pdZoom - 1.0) > 1e-3) {
     const xMid = 0.5 * (xLo + xHi), xHalf = 0.5 * (xHi - xLo) / pdZoom;
     const yMid = 0.5 * (yLo + yHi), yHalf = 0.5 * (yHi - yLo) / pdZoom;
@@ -2049,11 +2071,17 @@ function drawPostDataLayerSchematic(ctx, res, sx, sy, sw, sh, st, customPackArg,
   const xSpan = Math.max(2.0, xHmax - xHmin);
   // Slight vertical headroom (1.36 vs 1.18) when animating so exaggerated displacements stay cleanly inside the frame!
   const vMargin = frameState ? 1.36 : 1.18;
-  const scale = Math.min(boxW / (xSpan * 1.12), boxH / (thickA * vMargin));
+  const schemZoom = (POST_DATA_STATE.panelZooms && POST_DATA_STATE.panelZooms.B) || 1.0;
+  const scale = Math.min(boxW / (xSpan * 1.12), boxH / (thickA * vMargin)) * schemZoom;
   const xMidWorld = 0.5 * (xHmin + xHmax);
   const yMidWorld = 0.5 * (hMinA + hMaxA);
   const cxBox = boxL + boxW * 0.5;
   const cyBox = boxT + boxH * 0.5;
+
+  // Clip zoomed schematic geometry cleanly inside Panel (b) so it NEVER overflows into Panel (a) or header!
+  ctx.beginPath();
+  ctx.rect(sx, sy + 40, sw, Math.max(40, sh - 40));
+  ctx.clip();
 
   const isTopDown = res.opts.order !== "bottom_up";
   const toSX = xh => cxBox + (xh - xMidWorld) * scale;
@@ -2396,14 +2424,22 @@ function initPostDataTab() {
         showCastepPlotContextMenu("post-data-main-canvas", ev.clientX, ev.clientY);
       }
     });
+    const _pdHitPanel = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const fracX = (ev.clientX - rect.left) / Math.max(1, rect.width);
+      return fracX < 0.60 ? "A" : "B";
+    };
     canvas.addEventListener("wheel", ev => {
       if (!POST_DATA_STATE.lastResult || !ev.ctrlKey) return;
       ev.preventDefault();
-      stepPostDataZoom(ev.deltaY < 0 ? 1 : -1);
+      const hit = _pdHitPanel(ev);
+      stepPostDataZoom(ev.deltaY < 0 ? 1 : -1, hit);
     }, { passive: false });
-    canvas.addEventListener("dblclick", () => {
+    canvas.addEventListener("dblclick", ev => {
       if (!POST_DATA_STATE.lastResult) return;
-      resetPostDataZoom();
+      const hit = _pdHitPanel(ev);
+      resetPostDataZoom(hit);
+      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
     });
   }
 

@@ -1603,17 +1603,23 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
 
   const useAng = an.opts.xUnit !== "frac";
   const xFullMax = useAng ? pot.cLen : 1.0;
-  const zFactor = CASTEP_POT_POL_STATE.zoom || 1.0;
-  const xMid = 0.5 * xFullMax + (CASTEP_POT_POL_STATE.panX || 0);
+  const hasOverride = Number.isFinite(an.opts.zoomOverride);
+  const zFactor = hasOverride ? Math.max(0.4, an.opts.zoomOverride) : (CASTEP_POT_POL_STATE.zoom || 1.0);
+  const xMid = 0.5 * xFullMax + (hasOverride ? 0 : (CASTEP_POT_POL_STATE.panX || 0));
   const xHalf = (0.5 * xFullMax) / zFactor;
-  const xLo = Math.max(0, xMid - xHalf);
-  const xHi = Math.min(xFullMax, xMid + xHalf);
+  const xLo = hasOverride ? (xMid - xHalf) : Math.max(0, xMid - xHalf);
+  const xHi = hasOverride ? (xMid + xHalf) : Math.min(xFullMax, xMid + xHalf);
 
   const vals = pot.pts.map(p => p.vPlot);
   let yMin = Math.min(...vals), yMax = Math.max(...vals);
   const ySpan = Math.max(2.0, yMax - yMin);
   yMin -= ySpan * 0.14;
   yMax += ySpan * 0.15;
+  if (hasOverride && Math.abs(zFactor - 1.0) > 1e-3) {
+    const yMid = 0.5 * (yMin + yMax), yHalf = 0.5 * (yMax - yMin) / zFactor;
+    yMin = yMid - yHalf;
+    yMax = yMid + yHalf;
+  }
 
   const toX = (xv) => x0 + ((xv - xLo) / Math.max(1e-6, xHi - xLo)) * w;
   const toY = (yv) => y0 + h * (1 - (yv - yMin) / Math.max(1e-6, yMax - yMin));
@@ -2494,6 +2500,8 @@ window.POL_SWEEP_STATE = {
   sortMode: "param",     // "param" | "name" | "manual"
   sortAsc: true,
   zoom: 1.0,
+  zoomTarget: "all",     // "all" | "A" | "B"
+  panelZooms: { A: 1.0, B: 1.0 },
   dragSrcIdx: -1,
   bound: false,
   sweepSummary: null,
@@ -4310,7 +4318,10 @@ function resetPolSweepSettings() {
   S.showFit = true;
   S.showLabels = false;
   S.zoom = 1.0;
+  S.zoomTarget = "all";
+  S.panelZooms = { A: 1.0, B: 1.0 };
   _polSyncControlInputs();
+  syncPolSweepZoomUI();
   _polRecomputeAll();
   renderPolSweepAll();
 }
@@ -4341,29 +4352,95 @@ function onPolSweepParamMetaChange() {
 }
 window.onPolSweepParamMetaChange = onPolSweepParamMetaChange;
 
+function _polApplyAxisZoom(lo, hi, z, opts = {}) {
+  const zoom = Number(z) || 1.0;
+  if (Math.abs(zoom - 1.0) < 1e-3 || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo, hi];
+  const mid = 0.5 * (lo + hi);
+  const half = Math.max(1e-9, (0.5 * (hi - lo)) / zoom);
+  let nLo = mid - half;
+  let nHi = mid + half;
+  if (opts.minFloor !== undefined && nLo < opts.minFloor) {
+    const shift = opts.minFloor - nLo;
+    nLo = opts.minFloor;
+    if (opts.preserveSpanOnClamp) nHi += shift;
+  }
+  if (nHi <= nLo + 1e-9) nHi = nLo + 1e-6;
+  return [nLo, nHi];
+}
+
+function _polClipPlotBox(ctx, g) {
+  ctx.beginPath();
+  ctx.rect(g.px + 0.5, g.py + 0.5, Math.max(1, g.pw - 1), Math.max(1, g.ph - 1));
+  ctx.clip();
+}
+
+function syncPolSweepZoomUI() {
+  const S = window.POL_SWEEP_STATE;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0 });
+  const t = ["all", "A", "B"].includes(S.zoomTarget) ? S.zoomTarget : "all";
+  S.zoomTarget = t;
+  const val = t === "all" ? (0.5 * ((pz.A || 1.0) + (pz.B || 1.0))) : (pz[t] || 1.0);
+  S.zoom = val;
+  const b = document.getElementById("pol-zoom-badge");
+  if (b) b.textContent = `${Math.round(val * 100)}%`;
+  const sel = document.getElementById("pol-zoom-target");
+  if (sel) {
+    const labelMap = {
+      sweep_p:        ["(a) Polarization vs X", "(b) Energy & ΔΦ"],
+      fe_switching:   ["(a) Double-Well ΔE(P)", "(b) Switching Path P"],
+      charges_forces: ["(a) Atomic Charges",    "(b) Forces Fz"],
+      active_case:    ["(a) Berry Breakdown",   "(b) Slab / V(z)"],
+      compare:        ["(a) Cross-Method μ(X)", "(b) Active Case Bars"]
+    };
+    const [lblA, lblB] = labelMap[S.activeView] || ["(a) Left Panel", "(b) Right Panel"];
+    const optA = sel.querySelector('option[value="A"]');
+    const optB = sel.querySelector('option[value="B"]');
+    if (optA) optA.textContent = lblA;
+    if (optB) optB.textContent = lblB;
+    if (sel.value !== t) sel.value = t;
+  }
+}
+window.syncPolSweepZoomUI = syncPolSweepZoomUI;
+
+function setPolSweepZoomTarget(target) {
+  window.POL_SWEEP_STATE.zoomTarget = ["all", "A", "B"].includes(target) ? target : "all";
+  syncPolSweepZoomUI();
+}
+window.setPolSweepZoomTarget = setPolSweepZoomTarget;
+
 function setPolSweepView(view) {
   const S = window.POL_SWEEP_STATE;
   S.activeView = view || "sweep_p";
   document.querySelectorAll("#pol-view-tab-bar .sv-view-tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-pol-view") === S.activeView);
   });
+  syncPolSweepZoomUI();
   _polDrawMainCanvas();
 }
 window.setPolSweepView = setPolSweepView;
 
-function stepPolSweepZoom(dir) {
+function stepPolSweepZoom(dir, explicitTarget = null) {
   const S = window.POL_SWEEP_STATE;
-  S.zoom = Math.max(0.6, Math.min(2.4, Number((S.zoom * (dir > 0 ? 1.15 : 1 / 1.15)).toFixed(2))));
-  const b = document.getElementById("pol-zoom-badge");
-  if (b) b.textContent = `${Math.round(S.zoom * 100)}%`;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0 });
+  const t = explicitTarget || S.zoomTarget || "all";
+  const f = dir > 0 ? 1.2 : (1 / 1.2);
+  const keys = t === "all" ? ["A", "B"] : [t];
+  keys.forEach(k => {
+    pz[k] = Math.max(0.4, Math.min(5.0, Number(((pz[k] || 1.0) * f).toFixed(3))));
+  });
+  if (explicitTarget && explicitTarget !== "all") S.zoomTarget = explicitTarget;
+  syncPolSweepZoomUI();
   _polDrawMainCanvas();
 }
 window.stepPolSweepZoom = stepPolSweepZoom;
 
-function resetPolSweepZoom() {
-  window.POL_SWEEP_STATE.zoom = 1.0;
-  const b = document.getElementById("pol-zoom-badge");
-  if (b) b.textContent = "100%";
+function resetPolSweepZoom(targetOverride = null) {
+  const S = window.POL_SWEEP_STATE;
+  const pz = S.panelZooms || (S.panelZooms = { A: 1.0, B: 1.0 });
+  const t = targetOverride || S.zoomTarget || "all";
+  const keys = t === "all" ? ["A", "B"] : [t];
+  keys.forEach(k => { pz[k] = 1.0; });
+  syncPolSweepZoomUI();
   _polDrawMainCanvas();
 }
 window.resetPolSweepZoom = resetPolSweepZoom;
@@ -4603,7 +4680,16 @@ function _polFmtTick(v, step) {
   return _polPubMinus(c.toFixed(dec));
 }
 
-function _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLabel, yLabel, title, st, opts = {}) {
+function _polDrawBoxAxes(ctx, px, py, pw, ph, xLoIn, xHiIn, yLoIn, yHiIn, xLabel, yLabel, title, st, opts = {}) {
+  const zoom = Number(opts.zoom) || 1.0;
+  const doZoomX = opts.zoomX !== undefined ? Boolean(opts.zoomX) : !opts.hideXTicks;
+  const doZoomY = opts.zoomY !== undefined ? Boolean(opts.zoomY) : true;
+  const [xLo, xHi] = doZoomX
+    ? _polApplyAxisZoom(xLoIn, xHiIn, zoom, { minFloor: opts.xFloor, preserveSpanOnClamp: opts.xFloor !== undefined })
+    : [xLoIn, xHiIn];
+  const [yLo, yHi] = doZoomY
+    ? _polApplyAxisZoom(yLoIn, yHiIn, zoom, { minFloor: opts.yFloor })
+    : [yLoIn, yHiIn];
   const xTk = _polNiceTicks(xLo, xHi, opts.xTicks || 5);
   const yTk = _polNiceTicks(yLo, yHi, opts.yTicks || 5);
   const toX = (x) => px + ((x - xLo) / Math.max(1e-12, xHi - xLo)) * pw;
@@ -4727,7 +4813,7 @@ function _polShortName(s, maxLen = 22) {
   return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
 }
 
-function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)") {
+function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)", zoom = 1.0) {
   const m = c.metrics;
   const padL = 74, padR = 22, padT = 44, padB = 56;
   const px = x0 + padL, py = y0 + padT, pw = w - padL - padR, ph = h - padT - padB;
@@ -4741,7 +4827,7 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   const allVals = axes.flatMap(a => [a.el, a.ion, a.tot, 0]);
   const vMin = Math.min(...allVals), vMax = Math.max(...allVals);
   const pad = Math.max(0.08, (vMax - vMin) * 0.24);
-  const yLo = vMin - pad, yHi = vMax + pad;
+  const [yLo, yHi] = _polApplyAxisZoom(vMin - pad, vMax + pad, zoom);
   const toY = (v) => py + ph - ((v - yLo) / Math.max(1e-9, yHi - yLo)) * ph;
   const yZero = toY(0);
 
@@ -4760,6 +4846,8 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
     }
     ctx.setLineDash([]);
   }
+  ctx.save();
+  ctx.beginPath(); ctx.rect(px + 0.5, py + 0.5, pw - 1, ph - 1); ctx.clip();
   ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
   ctx.lineWidth = 1.0;
   ctx.beginPath(); ctx.moveTo(px, yZero); ctx.lineTo(px + pw, yZero); ctx.stroke();
@@ -4806,13 +4894,6 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
     });
 
     totalCallouts.push({ ax, cx, totBarCx, totBarTopY, totBarBotY, ionTopY, ionBotY, ionRightX });
-
-    // Crisp scientific X category label (P_x, P_y, P_z via drawSciText)
-    ctx.fillStyle = st.inkColor;
-    ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    _polDrawSci(ctx, ax.label, cx, py + ph + 18);
   });
 
   // Pass 2: Draw ALL Total value pill labels ON TOP of bars with zero bar-overlap!
@@ -4846,6 +4927,17 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
       minY: py + 26,
       maxY: py + ph - 4
     });
+  });
+  ctx.restore(); // End inner clip before drawing X labels, outer frame & ticks
+
+  // Crisp scientific X category labels (P_x, P_y, P_z via drawSciText)
+  axes.forEach((ax, i) => {
+    const cx = px + (i + 0.5) * grpW;
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    _polDrawSci(ctx, ax.label, cx, py + ph + 18);
   });
 
   // Outer Frame + Y Ticks
@@ -4913,10 +5005,10 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   ctx.textBaseline = "alphabetic";
   _polDrawSci(ctx, callTxt, px + pw * 0.5, py + ph + 40);
   ctx.restore();
-  return { id: "BERRY_BARS", px, py, pw, ph, axes };
+  return { id: "BERRY_BARS", px, py, pw, ph, xLo: 0, xHi: 3, yLo, yHi, axes };
 }
 
-function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)") {
+function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)", zoom = 1.0) {
   const m = c.metrics;
   const atoms = m.atomRows || [];
   const padL = 68, padR = 22, padT = 44, padB = 56;
@@ -4950,7 +5042,7 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
   const zVals = atoms.map(a => a.zSlabA);
   const zMin = Math.min(...zVals), zMax = Math.max(...zVals);
   const zSpan = Math.max(2.0, zMax - zMin);
-  const zLo = zMin - zSpan * 0.28, zHi = zMax + zSpan * 0.34;
+  const [zLo, zHi] = _polApplyAxisZoom(zMin - zSpan * 0.28, zMax + zSpan * 0.34, zoom);
   const toY = (z) => py + ph - ((z - zLo) / (zHi - zLo)) * ph;
 
   // Y ticks (z in Å)
@@ -4983,6 +5075,9 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
   ctx.restore();
 
   const xSlab = px + pw * 0.23;
+  // Clip zoomed slab geometry & charge bars cleanly inside panel frame
+  ctx.save();
+  ctx.beginPath(); ctx.rect(px + 0.5, py + 0.5, pw - 1, ph - 1); ctx.clip();
   // Draw bonds between atoms listed in polar.bonds
   const bondPx = Math.max(10.5, st.legendSize - 0.5);
   for (const b of (c.polar.bonds || [])) {
@@ -5145,6 +5240,7 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
       maxX: px + pw - 4
     });
   });
+  ctx.restore(); // End slab box clip
 
   // Crisp outer frame drawn last
   ctx.strokeStyle = st.inkColor;
@@ -5159,7 +5255,7 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)")
   const dStr = `d_{slab} = ${c.crys.dOuterA.toFixed(3)} Å  •  c = ${c.crys.cLen.toFixed(3)} Å  •  max|F_{z}| = ${m.maxFz.toFixed(4)} eV/Å`;
   _polDrawSci(ctx, dStr, px + pw * 0.5, py + ph + 40);
   ctx.restore();
-  return { id: "SLAB_VIEW", px, py, pw, ph };
+  return { id: "SLAB_VIEW", px, py, pw, ph, yLo: zLo, yHi: zHi };
 }
 
 function _polDrawMainCanvas() {
@@ -5185,26 +5281,21 @@ function _polDrawMainCanvas() {
     ? (canvas.parentElement.clientWidth - 20)
     : 920;
   // Loaded 2-panel figures use min 820px logical space with uniform `width: 100%; height: auto`
-  // so aspect ratio is ALWAYS 100% preserved (zero horizontal squish!).
+  // so aspect ratio is ALWAYS 100% preserved and zooming ONLY scales each sub-figure's data axes (NEVER the full image!).
   const baseW = Math.max(820, Math.min(1060, Math.floor(parentW)));
-  const zoom = isEmpty ? 1.0 : (S.zoom || 1.0);
-  const width = Math.round(baseW * zoom);
-  const height = isEmpty ? 340 : Math.round(455 * Math.sqrt(zoom));
+  const zA = isEmpty ? 1.0 : ((S.panelZooms && S.panelZooms.A) || 1.0);
+  const zB = isEmpty ? 1.0 : ((S.panelZooms && S.panelZooms.B) || 1.0);
+  const width = baseW;
+  const height = isEmpty ? 340 : 455;
   const dpr = (typeof getCastepCanvasDpr === "function") ? getCastepCanvasDpr(width, height) : Math.min(window.devicePixelRatio || 1, 2);
 
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   canvas._logicalW = width;
   canvas._logicalH = height;
-  if (zoom <= 1.001) {
-    canvas.style.width = "100%";
-    canvas.style.maxWidth = `${width}px`;
-    canvas.style.height = "auto";
-  } else {
-    canvas.style.width = `${width}px`;
-    canvas.style.maxWidth = "none";
-    canvas.style.height = `${height}px`;
-  }
+  canvas.style.width = "100%";
+  canvas.style.maxWidth = `${width}px`;
+  canvas.style.height = "auto";
 
   const ctx = canvas.getContext("2d");
   ctx.save();
@@ -5244,8 +5335,8 @@ function _polDrawMainCanvas() {
   if (S.activeView === "sweep_p") {
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
       // Single-case rich Berry + Slab visualization
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
-      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
       S.panelGeoms.push(gA, gB);
     } else {
       // PANEL (a): Primary Polarization / Dipole vs Sweep X
@@ -5270,9 +5361,11 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
-        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true }
+        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, zoom: zA }
       );
 
+      ctx.save();
+      _polClipPlotBox(ctx, gA);
       if (S.showDecomp) {
         const drawShift = (vals, col, dash) => {
           ctx.save();
@@ -5292,7 +5385,6 @@ function _polDrawMainCanvas() {
         drawShift(enabledSorted.map(c => c.metrics.ionVal - p0Case.metrics.ionVal), "#d97706", [2, 3]);
       }
 
-      ctx.save();
       if (sum.primaryFit && S.fitMode !== "none") {
         ctx.strokeStyle = "#4f46e5";
         ctx.lineWidth = st.lineWidth;
@@ -5339,8 +5431,10 @@ function _polDrawMainCanvas() {
           });
         }
       });
+      ctx.restore();
 
       // Fit & Dielectric Response Callout Box (with crisp drawSciText subscripts!)
+      ctx.save();
       if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
         const lines = [];
         if (sum.primaryFit) {
@@ -5388,10 +5482,11 @@ function _polDrawMainCanvas() {
         xMin - xPad, xMax + xPad, yBMin - yBPad, yBMax + yBPad,
         xUnitLbl, hasE ? "Relative Energy ΔE_{cor} (meV)" : "Helmholtz Step ΔΦ (eV)",
         hasE ? "(b) Stark Energy ΔE_{cor} & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
-        st, { zeroXLine: true, rightAxis: hasE }
+        st, { zeroXLine: true, rightAxis: hasE, zoom: zB }
       );
 
       ctx.save();
+      _polClipPlotBox(ctx, gB);
       const bCases = hasE ? eCases : enabledSorted;
       ctx.strokeStyle = "#0f766e";
       ctx.lineWidth = st.lineWidth;
@@ -5410,12 +5505,13 @@ function _polDrawMainCanvas() {
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.4 : 4.2, 0, Math.PI * 2); ctx.fill();
       });
 
+      let rightAxisMeta = null;
       if (hasE) {
         const phiVals = enabledSorted.map(c => c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv).filter(Number.isFinite);
         if (phiVals.length >= 2) {
           const pLo = Math.min(...phiVals), pHi = Math.max(...phiVals);
           const pPad = Math.max(0.05, (pHi - pLo) * 0.18);
-          const rLo = pLo - pPad, rHi = pHi + pPad;
+          const [rLo, rHi] = _polApplyAxisZoom(pLo - pPad, pHi + pPad, zB);
           const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
           ctx.strokeStyle = "#b45309";
           ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95);
@@ -5434,49 +5530,57 @@ function _polDrawMainCanvas() {
             ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.8;
             ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
           });
-
-          const rTk = _polNiceTicks(rLo, rHi, 5);
-          ctx.fillStyle = "#b45309";
-          ctx.strokeStyle = "#b45309";
-          ctx.font = `${st.tickSize}px ${st.fontFamily}`;
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          for (const rv of rTk.ticks) {
-            const gy = toYR(rv);
-            if (gy < gB.py || gy > gB.py + gB.ph) continue;
-            if (st.tickDir !== "none") {
-              ctx.beginPath(); ctx.moveTo(gB.px + gB.pw, gy); ctx.lineTo(gB.px + gB.pw - 5, gy); ctx.stroke();
-            }
-            ctx.fillText(_polFmtTick(rv, rTk.step), gB.px + gB.pw + 6, gy);
-          }
-          ctx.save();
-          ctx.translate(gB.px + gB.pw + 50, gB.py + gB.ph * 0.5);
-          ctx.rotate(Math.PI / 2);
-          ctx.font = `${st.boldAxes ? "700 " : ""}${st.axisLabelSize}px ${st.fontFamily}`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          _polDrawSci(ctx, "Helmholtz ΔΦ (eV)", 0, 0);
-          ctx.restore();
+          rightAxisMeta = { rLo, rHi, toYR };
         }
       }
       ctx.restore();
+
+      if (rightAxisMeta) {
+        const { rLo, rHi, toYR } = rightAxisMeta;
+        ctx.save();
+        const rTk = _polNiceTicks(rLo, rHi, 5);
+        ctx.fillStyle = "#b45309";
+        ctx.strokeStyle = "#b45309";
+        ctx.font = `${st.tickSize}px ${st.fontFamily}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        for (const rv of rTk.ticks) {
+          const gy = toYR(rv);
+          if (gy < gB.py || gy > gB.py + gB.ph) continue;
+          if (st.tickDir !== "none") {
+            ctx.beginPath(); ctx.moveTo(gB.px + gB.pw, gy); ctx.lineTo(gB.px + gB.pw - 5, gy); ctx.stroke();
+          }
+          ctx.fillText(_polFmtTick(rv, rTk.step), gB.px + gB.pw + 6, gy);
+        }
+        ctx.save();
+        ctx.translate(gB.px + gB.pw + 50, gB.py + gB.ph * 0.5);
+        ctx.rotate(Math.PI / 2);
+        ctx.font = `${st.boldAxes ? "700 " : ""}${st.axisLabelSize}px ${st.fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        _polDrawSci(ctx, "Helmholtz ΔΦ (eV)", 0, 0);
+        ctx.restore();
+        ctx.restore();
+      }
       S.panelGeoms.push({ id: "SWEEP_E", ...gB, cases: enabledSorted, hasE });
     }
   } else if (S.activeView === "charges_forces") {
     const atomLabels = activeCase.metrics.atomRows.map(a => a.label);
     const palette = ["#2563eb", "#7c3aed", "#d97706", "#059669", "#dc2626", "#0891b2", "#db2777", "#4f46e5"];
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
-      const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+      const gA = _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
       const fVals = activeCase.metrics.atomRows.map(a => a.fz || 0);
       const fMax = Math.max(0.01, ...fVals.map(Math.abs)) * 1.38;
       const gB = _polDrawBoxAxes(
         ctx, halfW + 72, 44, width - halfW - 96, height - 100,
         -0.6, Math.max(0.6, atomLabels.length - 0.4), -fMax, fMax,
         "Atomic Site", "Force F_{z} (eV/Å)",
-        `(b) Out-of-Plane Forces F_{z} (${_polShortName(activeCase.name, 18)})`, st, { hideXTicks: true }
+        `(b) Out-of-Plane Forces F_{z} (${_polShortName(activeCase.name, 18)})`, st, { hideXTicks: true, zoom: zB, zoomX: false }
       );
       const y0F = gB.toY(0);
       const fPills = [];
+      ctx.save();
+      _polClipPlotBox(ctx, gB);
       activeCase.metrics.atomRows.forEach((a, i) => {
         const cx = gB.toX(i), fv = a.fz || 0, yv = gB.toY(fv);
         const bh = Math.max(3, Math.abs(yv - y0F));
@@ -5487,11 +5591,6 @@ function _polDrawMainCanvas() {
         ctx.lineWidth = 1.0;
         ctx.strokeRect(cx - 18, top, 36, bh);
         fPills.push({ text: _polFmtSciSigned(fv, 4), x: cx, y: fv >= 0 ? (top - 5) : (top + bh + 5), valign: fv >= 0 ? "bottom" : "top", color: fv >= 0 ? "#991b1b" : "#1e3a8a" });
-        ctx.fillStyle = st.inkColor;
-        ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.fillText(a.label, cx, gB.py + gB.ph + 7);
       });
       fPills.forEach(p => {
         _polDrawPillLabel(ctx, p.text, p.x, p.y, {
@@ -5504,6 +5603,15 @@ function _polDrawMainCanvas() {
           minX: gB.px + 4,
           maxX: gB.px + gB.pw - 4
         });
+      });
+      ctx.restore();
+      activeCase.metrics.atomRows.forEach((a, i) => {
+        const cx = gB.toX(i);
+        ctx.fillStyle = st.inkColor;
+        ctx.font = `700 ${st.tickSize}px ${st.fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillText(a.label, cx, gB.py + gB.ph + 7);
       });
       S.panelGeoms.push(gA, gB);
     } else {
@@ -5523,8 +5631,10 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, qLo - qPad, qHi + qPad,
         xUnitLbl, `${useHirsh ? "Hirshfeld" : "Mulliken"} Charge q (e)`,
-        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true }
+        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true, zoom: zA }
       );
+      ctx.save();
+      _polClipPlotBox(ctx, gA);
       atomLabels.slice(0, 8).forEach((lbl, idx) => {
         const col = palette[idx % palette.length];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
@@ -5545,6 +5655,7 @@ function _polDrawMainCanvas() {
           ctx.beginPath(); ctx.arc(gA.toX(c.paramVal), gA.toY(q), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
+      ctx.restore();
       let lx = gA.px + 10;
       ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
@@ -5565,8 +5676,10 @@ function _polDrawMainCanvas() {
         ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xMin - xPad, xMax + xPad, fLo - fPad, fHi + fPad,
         xUnitLbl, "Atomic Force F_{z} (eV/Å)",
-        `(b) Forces F_{z}(X) & Dynamic Born Z*_{zz} = dF_{z}/dE_{z}`, st, { zeroXLine: true }
+        `(b) Forces F_{z}(X) & Dynamic Born Z*_{zz} = dF_{z}/dE_{z}`, st, { zeroXLine: true, zoom: zB }
       );
+      ctx.save();
+      _polClipPlotBox(ctx, gB);
       atomLabels.slice(0, 8).forEach((lbl, idx) => {
         const col = palette[idx % palette.length];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
@@ -5585,6 +5698,7 @@ function _polDrawMainCanvas() {
           ctx.beginPath(); ctx.arc(gB.toX(c.paramVal), gB.toY(at.fz), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
+      ctx.restore();
       if (sum.bornZStarEst?.length) {
         const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_{zz} = ${_polFmtSciSigned(z.zStarZZ, 2)} e`);
         const zPx = Math.max(10.5, st.legendSize);
@@ -5621,10 +5735,11 @@ function _polDrawMainCanvas() {
         `Spontaneous Polarization ${meta.sci} (${meta.unit})`,
         "Relative Energy ΔE (meV/f.u.)",
         "(a) Ferroelectric Double-Well Potential & LGD Fit",
-        st, { zeroXLine: true }
+        st, { zeroXLine: true, zoom: zA }
       );
 
       ctx.save();
+      _polClipPlotBox(ctx, gA);
       // Smooth LGD fit curve (crimson/amber)
       if (fe.lgd) {
         ctx.strokeStyle = "#b45309";
@@ -5713,6 +5828,8 @@ function _polDrawMainCanvas() {
       }
 
       // LGD diagnostics box (top-left)
+      ctx.restore();
+      ctx.save();
       const lgdLines = [
         `E_{b} = ${fe.ebAvgMev.toFixed(1)} meV/f.u. (${fe.ebPerAtomMev.toFixed(1)} meV/at)`,
         `ΔP_{s} = ${fe.deltaPs_primary.toFixed(2)} ${meta.unit}  •  s = ${fe.totalPathDistA.toFixed(2)} Å`
@@ -5755,10 +5872,11 @@ function _polDrawMainCanvas() {
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
         `(b) Switching Pathway P(λ) & Electronic / Ionic Share`,
-        st, { zeroXLine: true }
+        st, { zeroXLine: true, zoom: zB }
       );
 
       ctx.save();
+      _polClipPlotBox(ctx, gB);
       const drawPathCurve = (getter, col, dash, lw) => {
         ctx.strokeStyle = col;
         ctx.lineWidth = lw;
@@ -5788,6 +5906,8 @@ function _polDrawMainCanvas() {
       });
 
       // Legend + Active In-Plane vs Out-of-Plane + Ionic/Electronic Share Summary Box
+      ctx.restore();
+      ctx.save();
       const actM = activeCase.metrics;
       const legLines = [
         { col: "#059669", txt: `Total ΔP (${meta.unit})` },
@@ -5847,10 +5967,11 @@ function _polDrawMainCanvas() {
           `Polarization ${meta.sci} (${meta.unit})`,
           "Relative Energy ΔE (meV/f.u.)",
           "(a) Energy–Polarization Landscape ΔE(P)",
-          st, { zeroXLine: true }
+          st, { zeroXLine: true, zoom: zA }
         );
 
         ctx.save();
+        _polClipPlotBox(ctx, gA);
         // Smooth polynomial fit or connected curve
         if (fe.landFit) {
           ctx.strokeStyle = "#b45309";
@@ -5890,6 +6011,8 @@ function _polDrawMainCanvas() {
         });
 
         // Clean top-left diagnostic callout box
+        ctx.restore();
+        ctx.save();
         const diagLines = [
           fe.regimeLabel,
           `ΔE_{span} = ${fe.eSpanMev.toFixed(1)} meV/f.u.  •  ${epPts.length} cases${fe.landFit ? ` (R^{2} = ${fe.landFit.r2.toFixed(4)})` : ""}`,
@@ -5914,7 +6037,7 @@ function _polDrawMainCanvas() {
         ctx.restore();
         S.panelGeoms.push({ id: "FE_LANDSCAPE", ...gA, cases: epPts.map(pt => pt.caseObj), isPcoord: true });
       } else {
-        const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+        const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
         S.panelGeoms.push(gA);
       }
 
@@ -5936,10 +6059,11 @@ function _polDrawMainCanvas() {
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
         xAxisLblB, `${meta.sci} (${meta.unit})`,
         `(b) Polarization Reversal & ΔP_{ion} / ΔP_{el} vs ${fe.useIndexCoord ? "Index" : S.paramName}`,
-        st, { zeroXLine: true }
+        st, { zeroXLine: true, zoom: zB }
       );
 
       ctx.save();
+      _polClipPlotBox(ctx, gB);
       const drawCurveB = (getter, col, dash, lw) => {
         ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
         ctx.beginPath();
@@ -5980,6 +6104,8 @@ function _polDrawMainCanvas() {
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.5 : 4.0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
 
+      ctx.restore();
+      ctx.save();
       const legB = [
         { col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` },
         { col: "#d97706", txt: `Ionic shift ΔP_{ion} (vs X≈0)` },
@@ -6030,10 +6156,12 @@ function _polDrawMainCanvas() {
         `Symmetry: ${actM.symmetry.shortTag} (${actM.symmetry.pointGroup}) • θ = ${Number.isFinite(actM.tiltDeg) ? actM.tiltDeg.toFixed(1) : "—"}°`,
         "Spontaneous Polarization P_{2D} (pC/m)",
         `(a) In-Plane P_{∥} vs Out-of-Plane P_{⊥} (${_polShortName(activeCase.name, 16)})`,
-        st, { hideXTicks: true }
+        st, { hideXTicks: true, zoom: zA, zoomX: false }
       );
       const y0A = gA.toY(0);
       const aPills = [];
+      ctx.save();
+      _polClipPlotBox(ctx, gA);
       compBars.forEach((b, i) => {
         const cx = gA.toX(i), yv = gA.toY(b.val);
         const bh = Math.max(3, Math.abs(yv - y0A));
@@ -6048,10 +6176,6 @@ function _polDrawMainCanvas() {
           x: cx, y: b.val >= 0 ? (top - 5) : (top + bh + 5),
           valign: b.val >= 0 ? "bottom" : "top", color: "#0f172a"
         });
-        ctx.fillStyle = st.inkColor;
-        ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
-        ctx.textAlign = "center"; ctx.textBaseline = "top";
-        _polDrawSci(ctx, b.label, cx, gA.py + gA.ph + 7);
       });
       aPills.forEach(p => {
         _polDrawPillLabel(ctx, p.text, p.x, p.y, {
@@ -6061,26 +6185,34 @@ function _polDrawMainCanvas() {
           align: "center", valign: p.valign, minX: gA.px + 4, maxX: gA.px + gA.pw - 4
         });
       });
+      ctx.restore();
+      compBars.forEach((b, i) => {
+        const cx = gA.toX(i);
+        ctx.fillStyle = st.inkColor;
+        ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        _polDrawSci(ctx, b.label, cx, gA.py + gA.ph + 7);
+      });
       S.panelGeoms.push({ id: "FE_VEC_BARS", ...gA });
 
       // PANEL (b): Cartesian Berry-Phase Breakdown (zero bottom overlap!)
-      const gB = _polDrawSingleCaseBerryBars(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
+      const gB = _polDrawSingleCaseBerryBars(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
       S.panelGeoms.push(gB);
     }
   } else if (S.activeView === "active_case") {
-    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
     S.panelGeoms.push(gA);
     if (activeCase.pot && typeof _ppDrawPotentialPanel === "function") {
       const fakeAn = {
         crys: activeCase.crys,
         pot: activeCase.pot,
         polar: activeCase.polar,
-        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw" }
+        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw", zoomOverride: zB }
       };
       const gB = _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, fakeAn, st);
       S.panelGeoms.push(gB);
     } else {
-      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
+      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", zB);
       S.panelGeoms.push(gB);
     }
   } else {
@@ -6102,8 +6234,10 @@ function _polDrawMainCanvas() {
       const gA = _polDrawBoxAxes(
         ctx, 74, 44, halfW - 98, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
-        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true }
+        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, zoom: zA }
       );
+      ctx.save();
+      _polClipPlotBox(ctx, gA);
       methods.forEach((mt, mi) => {
         const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
         if (!pts.length) return;
@@ -6115,6 +6249,7 @@ function _polDrawMainCanvas() {
         ctx.setLineDash([]);
         pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 4.4 : 3.4, 0, Math.PI * 2); ctx.fill(); });
       });
+      ctx.restore();
       let ly = gA.py + 14;
       ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
@@ -6126,7 +6261,7 @@ function _polDrawMainCanvas() {
       });
       S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
     } else {
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", zA);
       S.panelGeoms.push(gA);
     }
 
@@ -6138,10 +6273,12 @@ function _polDrawMainCanvas() {
       ctx, halfW + 70, 44, width - halfW - 94, height - 100,
       -0.6, Math.max(0.6, activeBars.length - 0.4), bMin - bPad, bMax + bPad,
       `Active Case: ${_polShortName(activeCase.name, 22)}`, "Dipole Moment μ_{z} (Debye)",
-      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true }
+      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true, zoom: zB, zoomX: false }
     );
     const y0B = gB.toY(0);
     const cPills = [];
+    ctx.save();
+    _polClipPlotBox(ctx, gB);
     activeBars.forEach((b, i) => {
       const cx = gB.toX(i), yv = gB.toY(b.val);
       const bh = Math.max(3, Math.abs(yv - y0B));
@@ -6160,11 +6297,6 @@ function _polDrawMainCanvas() {
         valign: b.val >= 0 ? "bottom" : "top",
         color: "#0f172a"
       });
-      ctx.fillStyle = st.inkColor;
-      ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText(b.short, cx, gB.py + gB.ph + 7);
     });
     cPills.forEach(p => {
       _polDrawPillLabel(ctx, p.text, p.x, p.y, {
@@ -6177,6 +6309,15 @@ function _polDrawMainCanvas() {
         minX: gB.px + 4,
         maxX: gB.px + gB.pw - 4
       });
+    });
+    ctx.restore();
+    activeBars.forEach((b, i) => {
+      const cx = gB.toX(i);
+      ctx.fillStyle = st.inkColor;
+      ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(b.short, cx, gB.py + gB.ph + 7);
     });
     S.panelGeoms.push({ id: "COMPARE_BARS", ...gB });
   }
@@ -6992,13 +7133,31 @@ function initPolSweepTab() {
         dataItems: []
       };
     }
+    canvas.title = "Hover for exact values • Ctrl+Scroll over any sub-figure to zoom • Double-click a sub-figure to reset • Right-click to Copy HD Image or TSV";
     canvas.addEventListener("contextmenu", (ev) => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
         showCastepPlotContextMenu("pol-main-canvas", ev.clientX, ev.clientY);
       }
     });
+    const _polHitPanel = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      return ((ev.clientX - rect.left) < rect.width * 0.5) ? "A" : "B";
+    };
+    canvas.addEventListener("wheel", (ev) => {
+      if (!S.cases.length || !ev.ctrlKey) return;
+      ev.preventDefault();
+      const hit = _polHitPanel(ev);
+      stepPolSweepZoom(ev.deltaY < 0 ? 1 : -1, hit);
+    }, { passive: false });
+    canvas.addEventListener("dblclick", (ev) => {
+      if (!S.cases.length) return;
+      const hit = _polHitPanel(ev);
+      resetPolSweepZoom(hit);
+      if (typeof showToast === "function") showToast(`Reset Panel (${hit.toLowerCase()}) zoom to 100%.`, "info");
+    });
   }
+  syncPolSweepZoomUI();
   let resizeTimer = 0;
   window.addEventListener("resize", () => {
     if (window.TOPO_RASHBA_STATE?.activeSubTab !== "polarization") return;
