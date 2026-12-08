@@ -4900,6 +4900,7 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
 
   // Pass 1: Draw ALL bars strictly in their true sign direction (positive UP, negative DOWN)
   const totalCallouts = [];
+  const barSamplePts = [];
   axes.forEach((ax, i) => {
     const cx = px + (i + 0.5) * grpW;
     let ionTopY = yZero, ionBotY = yZero, ionRightX = cx;
@@ -4919,6 +4920,7 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
       ctx.strokeStyle = col.stroke;
       ctx.lineWidth = 1.0;
       ctx.strokeRect(bx, top, barW, bh);
+      if (window.PlotLegendPlacer) PlotLegendPlacer.sampleRect(bx - 2, top - 16, barW + 4, bh + 32, px, py, pw, ph, barSamplePts, 14);
 
       if (col.key === "ion") {
         ionTopY = top; ionBotY = top + bh; ionRightX = bx + barW;
@@ -5015,14 +5017,21 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   ctx.textBaseline = "alphabetic";
   _polDrawSci(ctx, `${titlePrefix} Cartesian Berry-Phase Breakdown (${_ppFmtFormulaSci(c.crys.formula)})`, px + pw * 0.5, py - 11);
 
-  // Legend (clean white pill strip in top-left)
-  let lx = px + 10, ly = py + 14;
+  // Legend (auto-avoids tall bars on zoom/pan!)
   ctx.font = `${st.legendSize}px ${st.fontFamily}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const legTotalW = colors.reduce((acc, col) => acc + ctx.measureText(col.name).width + 26, 4);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-  ctx.fillRect(px + 5, py + 4, legTotalW, 20);
+  const legTotalW = Math.min(pw - 12, colors.reduce((acc, col) => acc + ctx.measureText(col.name).width + 26, 8));
+  const legBarH = 20;
+  const barLegPos = window.PlotLegendPlacer
+    ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legTotalW, legBarH, barSamplePts, { prefer: "tl", pad: 5 })
+    : { x: px + 5, y: py + 4 };
+  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 0.85;
+  ctx.fillRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
+  ctx.strokeRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
+  let lx = barLegPos.x + 6, ly = barLegPos.y + legBarH * 0.5;
   colors.forEach(col => {
     ctx.fillStyle = col.fill;
     ctx.fillRect(lx, ly - 5, 11, 10);
@@ -5405,8 +5414,10 @@ function _polDrawMainCanvas() {
 
       ctx.save();
       _polClipPlotBox(ctx, gA);
+      const sweepAPts = [];
       if (S.showDecomp) {
         const drawShift = (vals, col, dash) => {
+          const poly = [];
           ctx.save();
           ctx.strokeStyle = col;
           ctx.lineWidth = Math.max(1.4, st.lineWidth * 0.85);
@@ -5414,17 +5425,20 @@ function _polDrawMainCanvas() {
           ctx.beginPath();
           enabledSorted.forEach((c, idx) => {
             const sx = gA.toX(c.paramVal), sy = gA.toY(vals[idx]);
+            poly.push([sx, sy]);
             if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.restore();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, sweepAPts, 9);
         };
         drawShift(enabledSorted.map(c => c.metrics.elVal - p0Case.metrics.elVal), "#2563eb", [5, 3]);
         drawShift(enabledSorted.map(c => c.metrics.ionVal - p0Case.metrics.ionVal), "#d97706", [2, 3]);
       }
 
       if (sum.primaryFit && S.fitMode !== "none") {
+        const poly = [];
         ctx.strokeStyle = "#4f46e5";
         ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
@@ -5432,22 +5446,28 @@ function _polDrawMainCanvas() {
         for (let i = 0; i <= steps; i++) {
           const xv = xMin + (i / steps) * (xMax - xMin);
           const sx = gA.toX(xv), sy = gA.toY(sum.primaryFit.evalFn(xv));
+          poly.push([sx, sy]);
           if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         }
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, sweepAPts, 9);
       } else {
+        const poly = [];
         ctx.strokeStyle = "#4f46e5";
         ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
         enabledSorted.forEach((c, idx) => {
           const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+          poly.push([sx, sy]);
           if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, sweepAPts, 9);
       }
 
       enabledSorted.forEach(c => {
         const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+        sweepAPts.push([sx, sy]);
         const isAct = (c === activeCase);
         if (isAct) {
           ctx.fillStyle = "rgba(180, 83, 9, 0.22)";
@@ -5472,7 +5492,7 @@ function _polDrawMainCanvas() {
       });
       ctx.restore();
 
-      // Fit & Dielectric Response Callout Box (with crisp drawSciText subscripts!)
+      // Fit & Dielectric Response Callout Box (auto-avoids curves on zoom/pan!)
       ctx.save();
       if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
         const lines = [];
@@ -5494,7 +5514,10 @@ function _polDrawMainCanvas() {
         const boxW = Math.min(gA.pw - 18, Math.max(...lines.map(l => _polMeasureSci(ctx, l))) + 18);
         const lineH = boxFontPx + 6;
         const boxH = lines.length * lineH + 10;
-        const bx = gA.px + 10, by = gA.py + 10;
+        const posA = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, boxW, boxH, sweepAPts, { prefer: "tl", pad: 8 })
+          : { x: gA.px + 10, y: gA.py + 10 };
+        const bx = posA.x, by = posA.y;
         ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
         ctx.strokeStyle = "#cbd5e1";
         ctx.lineWidth = 1.0;
@@ -5527,15 +5550,19 @@ function _polDrawMainCanvas() {
       ctx.save();
       _polClipPlotBox(ctx, gB);
       const bCases = hasE ? eCases : enabledSorted;
+      const sweepBPts = [];
+      const polyB1 = [];
       ctx.strokeStyle = "#0f766e";
       ctx.lineWidth = st.lineWidth;
       ctx.beginPath();
       bCases.forEach((c, idx) => {
         const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
         const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+        polyB1.push([sx, sy]);
         if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       });
       ctx.stroke();
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyB1, gB.px, gB.py, gB.pw, gB.ph, sweepBPts, 9);
       bCases.forEach(c => {
         const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
         const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
@@ -5554,6 +5581,7 @@ function _polDrawMainCanvas() {
             ? PlotViewportEngine.applyRange(pLo - pPad, pHi + pPad, vpB, "y")
             : [pLo - pPad, pHi + pPad];
           const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
+          const polyB2 = [];
           ctx.strokeStyle = "#b45309";
           ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95);
           ctx.setLineDash([6, 3]);
@@ -5561,10 +5589,12 @@ function _polDrawMainCanvas() {
           enabledSorted.forEach((c, idx) => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
             const sx = gB.toX(c.paramVal), sy = toYR(pv);
+            polyB2.push([sx, sy]);
             if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
           ctx.setLineDash([]);
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyB2, gB.px, gB.py, gB.pw, gB.ph, sweepBPts, 9);
           enabledSorted.forEach(c => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
             const sx = gB.toX(c.paramVal), sy = toYR(pv);
@@ -5575,6 +5605,31 @@ function _polDrawMainCanvas() {
         }
       }
       ctx.restore();
+      if (rightAxisMeta) {
+        ctx.save();
+        const dualLeg = [
+          { col: "#0f766e", dash: [], txt: "ΔE_{cor} (Left)" },
+          { col: "#b45309", dash: [5, 2], txt: "Helmholtz ΔΦ (Right)" }
+        ];
+        const lPx = Math.max(9.8, st.legendSize - 0.6);
+        ctx.font = `700 ${lPx}px ${st.fontFamily}`;
+        const bw = Math.min(gB.pw - 16, Math.max(...dualLeg.map(l => _polMeasureSci(ctx, l.txt))) + 30);
+        const rowH = lPx + 5;
+        const bh = dualLeg.length * rowH + 8;
+        const posB = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bw, bh, sweepBPts, { prefer: "tl", pad: 7 })
+          : { x: gB.px + 8, y: gB.py + 8 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+        ctx.fillRect(posB.x, posB.y, bw, bh); ctx.strokeRect(posB.x, posB.y, bw, bh);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        dualLeg.forEach((l, li) => {
+          const yr = posB.y + 4 + (li + 0.5) * rowH;
+          ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
+          ctx.beginPath(); ctx.moveTo(posB.x + 7, yr); ctx.lineTo(posB.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
+        });
+        ctx.restore();
+      }
 
       if (rightAxisMeta) {
         const { rLo, rHi, toYR } = rightAxisMeta;
@@ -5676,8 +5731,11 @@ function _polDrawMainCanvas() {
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
-      atomLabels.slice(0, 8).forEach((lbl, idx) => {
+      const qPts = [];
+      const qLabels = atomLabels.slice(0, 8);
+      qLabels.forEach((lbl, idx) => {
         const col = palette[idx % palette.length];
+        const poly = [];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
         let started = false;
@@ -5686,9 +5744,11 @@ function _polDrawMainCanvas() {
           const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
           if (q === null) return;
           const sx = gA.toX(c.paramVal), sy = gA.toY(q);
+          poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, qPts, 9);
         enabledSorted.forEach(c => {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
@@ -5697,16 +5757,38 @@ function _polDrawMainCanvas() {
         });
       });
       ctx.restore();
-      let lx = gA.px + 10;
-      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      atomLabels.slice(0, 8).forEach((lbl, idx) => {
-        ctx.fillStyle = palette[idx % palette.length];
-        ctx.fillRect(lx, gA.py + 11, 11, 4);
-        ctx.fillStyle = st.inkColor;
-        ctx.fillText(lbl, lx + 14, gA.py + 13);
-        lx += ctx.measureText(lbl).width + 24;
-      });
+      if (qLabels.length) {
+        ctx.save();
+        const qLegPx = Math.max(10, st.legendSize - 0.5);
+        ctx.font = `700 ${qLegPx}px ${st.fontFamily}`;
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        const horizW = qLabels.reduce((acc, lbl) => acc + ctx.measureText(lbl).width + 24, 12);
+        const useRow = horizW <= gA.pw - 18;
+        const bwQ = useRow ? horizW : Math.min(gA.pw - 18, Math.max(...qLabels.map(l => ctx.measureText(l).width)) + 30);
+        const rowHQ = qLegPx + 5;
+        const bhQ = useRow ? 22 : (qLabels.length * rowHQ + 8);
+        const posQ = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwQ, bhQ, qPts, { prefer: "tl", pad: 7 })
+          : { x: gA.px + 7, y: gA.py + 7 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+        ctx.fillRect(posQ.x, posQ.y, bwQ, bhQ); ctx.strokeRect(posQ.x, posQ.y, bwQ, bhQ);
+        if (useRow) {
+          let lx = posQ.x + 8;
+          const ly = posQ.y + bhQ * 0.5;
+          qLabels.forEach((lbl, idx) => {
+            ctx.fillStyle = palette[idx % palette.length]; ctx.fillRect(lx, ly - 2, 11, 4);
+            ctx.fillStyle = st.inkColor; ctx.fillText(lbl, lx + 14, ly);
+            lx += ctx.measureText(lbl).width + 24;
+          });
+        } else {
+          qLabels.forEach((lbl, idx) => {
+            const yr = posQ.y + 4 + (idx + 0.5) * rowHQ;
+            ctx.fillStyle = palette[idx % palette.length]; ctx.fillRect(posQ.x + 7, yr - 2, 11, 4);
+            ctx.fillStyle = st.inkColor; ctx.fillText(lbl, posQ.x + 22, yr);
+          });
+        }
+        ctx.restore();
+      }
       S.panelGeoms.push({ id: "SWEEP_Q", ...gA, cases: enabledSorted });
 
       const fAll = [];
@@ -5721,8 +5803,10 @@ function _polDrawMainCanvas() {
       );
       ctx.save();
       _polClipPlotBox(ctx, gB);
+      const fPts = [];
       atomLabels.slice(0, 8).forEach((lbl, idx) => {
         const col = palette[idx % palette.length];
+        const poly = [];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
         let started = false;
@@ -5730,9 +5814,11 @@ function _polDrawMainCanvas() {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           if (!at || at.fz === null) return;
           const sx = gB.toX(c.paramVal), sy = gB.toY(at.fz);
+          poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gB.px, gB.py, gB.pw, gB.ph, fPts, 9);
         enabledSorted.forEach(c => {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           if (!at || at.fz === null) return;
@@ -5744,17 +5830,20 @@ function _polDrawMainCanvas() {
         const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_{zz} = ${_polFmtSciSigned(z.zStarZZ, 2)} e`);
         const zPx = Math.max(10.5, st.legendSize);
         ctx.font = `700 ${zPx}px ${st.fontFamily}`;
-        const bw = Math.max(...zLines.map(l => _polMeasureSci(ctx, l))) + 18;
+        const bw = Math.min(gB.pw - 16, Math.max(...zLines.map(l => _polMeasureSci(ctx, l))) + 18);
         const lineH = zPx + 5;
         const bh = zLines.length * lineH + 10;
+        const posF = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bw, bh, fPts, { prefer: "tl", pad: 7 })
+          : { x: gB.px + 10, y: gB.py + 10 };
         ctx.fillStyle = "rgba(255,255,255,0.94)";
         ctx.strokeStyle = "#cbd5e1";
-        ctx.fillRect(gB.px + 10, gB.py + 10, bw, bh);
-        ctx.strokeRect(gB.px + 10, gB.py + 10, bw, bh);
+        ctx.fillRect(posF.x, posF.y, bw, bh);
+        ctx.strokeRect(posF.x, posF.y, bw, bh);
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         zLines.forEach((l, i) => {
           ctx.fillStyle = palette[i % palette.length];
-          _polDrawSci(ctx, l, gB.px + 19, gB.py + 15 + (i + 0.5) * lineH - 4);
+          _polDrawSci(ctx, l, posF.x + 9, posF.y + 5 + (i + 0.5) * lineH - 4);
         });
       }
       S.panelGeoms.push({ id: "SWEEP_F", ...gB, cases: enabledSorted });
@@ -5781,8 +5870,11 @@ function _polDrawMainCanvas() {
 
       ctx.save();
       _polClipPlotBox(ctx, gA);
+      const dwPts = [];
+      const dwObs = [];
       // Smooth LGD fit curve (crimson/amber)
       if (fe.lgd) {
+        const poly = [];
         ctx.strokeStyle = "#b45309";
         ctx.lineWidth = Math.max(2.0, st.lineWidth + 0.3);
         ctx.beginPath();
@@ -5791,18 +5883,23 @@ function _polDrawMainCanvas() {
           const pv = pMin + (pMax - pMin) * (i / nSteps);
           const ev = fe.lgd.evalMev(pv);
           const sx = gA.toX(pv), sy = gA.toY(ev);
+          poly.push([sx, sy]);
           if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         }
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, dwPts, 9);
       } else {
+        const poly = [];
         ctx.strokeStyle = "#b45309";
         ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
         pts.forEach((pt, i) => {
           const sx = gA.toX(pt.pPrimary), sy = gA.toY(pt.relE_meV);
+          poly.push([sx, sy]);
           if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, dwPts, 9);
       }
 
       // Draw vertical switching barrier double-arrow at transition state (PE saddle)
@@ -5829,18 +5926,23 @@ function _polDrawMainCanvas() {
         ctx.moveTo(sxTS, syBot - 3);
         ctx.lineTo(sxTS, syTop + 3);
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline([[sxTS, syTop], [sxTS, syBot]], gA.px, gA.py, gA.pw, gA.ph, dwPts, 9);
         // Arrowheads
         ctx.fillStyle = "#dc2626";
         ctx.beginPath(); ctx.moveTo(sxTS, syTop + 1); ctx.lineTo(sxTS - 4, syTop + 8); ctx.lineTo(sxTS + 4, syTop + 8); ctx.closePath(); ctx.fill();
         ctx.beginPath(); ctx.moveTo(sxTS, syBot - 1); ctx.lineTo(sxTS - 4, syBot - 8); ctx.lineTo(sxTS + 4, syBot - 8); ctx.closePath(); ctx.fill();
-        _polDrawPillLabel(ctx, `E_{b} = ${fe.ebAvgMev.toFixed(1)} meV/f.u.`, sxTS, 0.5 * (syTop + syBot), {
+        const syEbLbl = Math.max(gA.py + 22, Math.min(gA.py + gA.ph - 22, 0.5 * (syTop + syBot)));
+        _polDrawPillLabel(ctx, `E_{b} = ${fe.ebAvgMev.toFixed(1)} meV/f.u.`, sxTS, syEbLbl, {
           font: `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`,
           fontPx: Math.max(10.5, st.legendSize),
           color: "#991b1b",
           border: "#fca5a5",
           align: "center",
-          valign: "middle"
+          valign: "middle",
+          minX: gA.px + 6,
+          maxX: gA.px + gA.pw - 6
         });
+        dwObs.push({ x: Math.max(gA.px + 6, Math.min(gA.px + gA.pw - 134, sxTS - 64)), y: syEbLbl - 12, w: 128, h: 24 });
       }
 
       // Data markers (highlight PE saddle + active case)
@@ -5858,9 +5960,11 @@ function _polDrawMainCanvas() {
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : (isTS ? 5.0 : 4.3), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
 
-      // PE Saddle pill placed cleanly to the right of peak (never overlaps top-left LGD box!)
+      // PE Saddle pill placed cleanly to the right of peak
       if (ptTS) {
-        _polDrawPillLabel(ctx, `PE Saddle (${fe.cTS.metrics.symmetry.pointGroup})`, gA.toX(ptTS.pPrimary) + 10, gA.toY(ptTS.relE_meV) - 4, {
+        const sxTS = gA.toX(ptTS.pPrimary), syTS = gA.toY(ptTS.relE_meV);
+        dwObs.push({ x: sxTS + 6, y: syTS - 22, w: 112, h: 22 });
+        _polDrawPillLabel(ctx, `PE Saddle (${fe.cTS.metrics.symmetry.pointGroup})`, sxTS + 10, syTS - 4, {
           font: `700 ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`,
           fontPx: Math.max(10, st.legendSize - 0.5),
           color: "#991b1b",
@@ -5868,7 +5972,7 @@ function _polDrawMainCanvas() {
         });
       }
 
-      // LGD diagnostics box (top-left)
+      // LGD diagnostics box (auto-avoids double-well curve & saddle labels on zoom/pan!)
       ctx.restore();
       ctx.save();
       const lgdLines = [
@@ -5883,15 +5987,18 @@ function _polDrawMainCanvas() {
       const bw = Math.min(gA.pw - 18, Math.max(...lgdLines.map(l => _polMeasureSci(ctx, l))) + 16);
       const lH = boxPx + 5;
       const bh = lgdLines.length * lH + 8;
+      const dwPos = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, dwPts, { prefer: "tl", pad: 7, obstacles: dwObs })
+        : { x: gA.px + 8, y: gA.py + 8 };
       ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 1.0;
-      ctx.fillRect(gA.px + 8, gA.py + 8, bw, bh);
-      ctx.strokeRect(gA.px + 8, gA.py + 8, bw, bh);
+      ctx.fillRect(dwPos.x, dwPos.y, bw, bh);
+      ctx.strokeRect(dwPos.x, dwPos.y, bw, bh);
       ctx.fillStyle = st.inkColor;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      lgdLines.forEach((l, li) => _polDrawSci(ctx, l, gA.px + 16, gA.py + 12 + (li + 0.5) * lH - 3));
+      lgdLines.forEach((l, li) => _polDrawSci(ctx, l, dwPos.x + 8, dwPos.y + 4 + (li + 0.5) * lH - 3));
       ctx.restore();
       S.panelGeoms.push({ id: "FE_DOUBLEWELL", ...gA, cases: fe.pathPoints.map(pt => pt.caseObj), isPcoord: true });
 
@@ -5918,7 +6025,9 @@ function _polDrawMainCanvas() {
 
       ctx.save();
       _polClipPlotBox(ctx, gB);
+      const pathPtsB = [];
       const drawPathCurve = (getter, col, dash, lw) => {
+        const poly = [];
         ctx.strokeStyle = col;
         ctx.lineWidth = lw;
         ctx.setLineDash(dash);
@@ -5928,10 +6037,12 @@ function _polDrawMainCanvas() {
           const yv = getter(pt);
           if (!Number.isFinite(yv)) return;
           const sx = gB.toX(pt.x), sy = gB.toY(yv);
+          poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
         ctx.setLineDash([]);
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gB.px, gB.py, gB.pw, gB.ph, pathPtsB, 9);
       };
       drawPathCurve(pt => pt.dIonPrimary, "#d97706", [5, 3], Math.max(1.5, st.lineWidth * 0.9));
       drawPathCurve(pt => pt.dElPrimary, "#2563eb", [3, 3], Math.max(1.5, st.lineWidth * 0.9));
@@ -5946,7 +6057,7 @@ function _polDrawMainCanvas() {
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.5 : 4.0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
 
-      // Legend + Active In-Plane vs Out-of-Plane + Ionic/Electronic Share Summary Box
+      // Legend + Active In-Plane vs Out-of-Plane + Ionic/Electronic Share Summary Box (auto-avoids curves!)
       ctx.restore();
       ctx.save();
       const actM = activeCase.metrics;
@@ -5959,30 +6070,41 @@ function _polDrawMainCanvas() {
       ctx.font = `700 ${legPx}px ${st.fontFamily}`;
       const lwB = Math.min(gB.pw - 18, Math.max(...legLines.map(l => _polMeasureSci(ctx, l.txt))) + 32);
       const lhB = legPx + 5;
+      const bhB = legLines.length * lhB + 8;
+      const posB = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, pathPtsB, { prefer: "tl", pad: 7 })
+        : { x: gB.px + 8, y: gB.py + 8 };
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 1.0;
-      ctx.fillRect(gB.px + 8, gB.py + 8, lwB, legLines.length * lhB + 8);
-      ctx.strokeRect(gB.px + 8, gB.py + 8, lwB, legLines.length * lhB + 8);
+      ctx.fillRect(posB.x, posB.y, lwB, bhB);
+      ctx.strokeRect(posB.x, posB.y, lwB, bhB);
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       legLines.forEach((l, li) => {
-        const yRow = gB.py + 12 + (li + 0.5) * lhB - 3;
+        const yRow = posB.y + 4 + (li + 0.5) * lhB - 3;
         ctx.fillStyle = l.col;
-        ctx.fillRect(gB.px + 15, yRow - 2, 11, 4);
+        ctx.fillRect(posB.x + 7, yRow - 2, 11, 4);
         ctx.fillStyle = st.inkColor;
-        _polDrawSci(ctx, l.txt, gB.px + 30, yRow);
+        _polDrawSci(ctx, l.txt, posB.x + 22, yRow);
       });
 
-      // Bottom-right In-plane vs Out-of-plane pill badge
+      // In-plane vs Out-of-plane pill badge (auto-avoids curves & legend!)
       if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
         const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
-        _polDrawPillLabel(ctx, ipTxt, gB.px + gB.pw - 8, gB.py + gB.ph - 10, {
-          font: `700 ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`,
-          fontPx: Math.max(10, st.legendSize - 0.5),
+        const ipPx = Math.max(10, st.legendSize - 0.5);
+        ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
+        const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
+        const ipH = ipPx + 10;
+        const ipPos = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, pathPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posB.x, y: posB.y, w: lwB, h: bhB }] })
+          : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
+        _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
+          font: `700 ${ipPx}px ${st.fontFamily}`,
+          fontPx: ipPx,
           color: "#0f172a",
           border: "#cbd5e1",
-          align: "right",
-          valign: "bottom",
+          align: "center",
+          valign: "middle",
           minX: gB.px + 6,
           maxX: gB.px + gB.pw - 6
         });
@@ -6013,8 +6135,10 @@ function _polDrawMainCanvas() {
 
         ctx.save();
         _polClipPlotBox(ctx, gA);
+        const landPtsA = [];
         // Smooth polynomial fit or connected curve
         if (fe.landFit) {
+          const poly = [];
           ctx.strokeStyle = "#b45309";
           ctx.lineWidth = Math.max(2.0, st.lineWidth + 0.2);
           ctx.beginPath();
@@ -6023,23 +6147,29 @@ function _polDrawMainCanvas() {
             const pv = pMin + (pMax - pMin) * (i / nS);
             const ev = fe.landFit.evalFn(pv);
             const sx = gA.toX(pv), sy = gA.toY(ev);
+            poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, landPtsA, 9);
         } else {
           const byP = [...epPts].sort((a, b) => a.pPrimary - b.pPrimary);
+          const poly = [];
           ctx.strokeStyle = "#b45309";
           ctx.lineWidth = st.lineWidth;
           ctx.beginPath();
           byP.forEach((pt, i) => {
             const sx = gA.toX(pt.pPrimary), sy = gA.toY(pt.relE_meV);
+            poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, landPtsA, 9);
         }
 
         epPts.forEach(pt => {
           const sx = gA.toX(pt.pPrimary), sy = gA.toY(pt.relE_meV);
+          landPtsA.push([sx, sy]);
           const isAct = pt.caseObj === activeCase;
           if (isAct) {
             ctx.fillStyle = "rgba(180, 83, 9, 0.22)";
@@ -6051,7 +6181,7 @@ function _polDrawMainCanvas() {
           ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : 4.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         });
 
-        // Clean top-left diagnostic callout box
+        // Diagnostic callout box (auto-avoids ΔE(P) curve!)
         ctx.restore();
         ctx.save();
         const diagLines = [
@@ -6065,15 +6195,19 @@ function _polDrawMainCanvas() {
         ctx.font = `${bPx}px ${st.fontFamily}`;
         const bwA = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => _polMeasureSci(ctx, l))) + 14);
         const lhA = bPx + 5;
+        const bhA = diagLines.length * lhA + 8;
+        const posLA = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwA, bhA, landPtsA, { prefer: "tl", pad: 7 })
+          : { x: gA.px + 7, y: gA.py + 7 };
         ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
         ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-        ctx.fillRect(gA.px + 7, gA.py + 7, bwA, diagLines.length * lhA + 8);
-        ctx.strokeRect(gA.px + 7, gA.py + 7, bwA, diagLines.length * lhA + 8);
+        ctx.fillRect(posLA.x, posLA.y, bwA, bhA);
+        ctx.strokeRect(posLA.x, posLA.y, bwA, bhA);
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         diagLines.forEach((l, li) => {
           ctx.fillStyle = li === 0 ? "#92400e" : st.inkColor;
           ctx.font = `${li === 0 ? "700 " : ""}${bPx}px ${st.fontFamily}`;
-          _polDrawSci(ctx, l, gA.px + 14, gA.py + 11 + (li + 0.5) * lhA - 3);
+          _polDrawSci(ctx, l, posLA.x + 7, posLA.y + 4 + (li + 0.5) * lhA - 3);
         });
         ctx.restore();
         S.panelGeoms.push({ id: "FE_LANDSCAPE", ...gA, cases: epPts.map(pt => pt.caseObj), isPcoord: true });
@@ -6105,7 +6239,9 @@ function _polDrawMainCanvas() {
 
       ctx.save();
       _polClipPlotBox(ctx, gB);
+      const revPtsB = [];
       const drawCurveB = (getter, col, dash, lw) => {
+        const poly = [];
         ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
         ctx.beginPath();
         let stB = false;
@@ -6113,9 +6249,11 @@ function _polDrawMainCanvas() {
           const yv = getter(pt);
           if (!Number.isFinite(yv)) return;
           const sx = gB.toX(pt.x), sy = gB.toY(yv);
+          poly.push([sx, sy]);
           if (!stB) { ctx.moveTo(sx, sy); stB = true; } else ctx.lineTo(sx, sy);
         });
         ctx.stroke(); ctx.setLineDash([]);
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gB.px, gB.py, gB.pw, gB.ph, revPtsB, 9);
       };
       drawCurveB(pt => pt.dIonPrimary, "#d97706", [5, 3], Math.max(1.5, st.lineWidth * 0.9));
       drawCurveB(pt => pt.dElPrimary, "#2563eb", [3, 3], Math.max(1.5, st.lineWidth * 0.9));
@@ -6156,24 +6294,35 @@ function _polDrawMainCanvas() {
       ctx.font = `700 ${legPx}px ${st.fontFamily}`;
       const lwB = Math.min(gB.pw - 18, Math.max(...legB.map(l => _polMeasureSci(ctx, l.txt))) + 30);
       const lhB = legPx + 5;
+      const bhB = legB.length * lhB + 8;
+      const posRB = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, revPtsB, { prefer: "tl", pad: 7 })
+        : { x: gB.px + 8, y: gB.py + 8 };
       ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-      ctx.fillRect(gB.px + 8, gB.py + 8, lwB, legB.length * lhB + 8);
-      ctx.strokeRect(gB.px + 8, gB.py + 8, lwB, legB.length * lhB + 8);
+      ctx.fillRect(posRB.x, posRB.y, lwB, bhB);
+      ctx.strokeRect(posRB.x, posRB.y, lwB, bhB);
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       legB.forEach((l, li) => {
-        const yRow = gB.py + 12 + (li + 0.5) * lhB - 3;
-        ctx.fillStyle = l.col; ctx.fillRect(gB.px + 15, yRow - 2, 11, 4);
-        ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, gB.px + 30, yRow);
+        const yRow = posRB.y + 4 + (li + 0.5) * lhB - 3;
+        ctx.fillStyle = l.col; ctx.fillRect(posRB.x + 7, yRow - 2, 11, 4);
+        ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posRB.x + 22, yRow);
       });
 
       const actM = activeCase.metrics;
       if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
         const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
-        _polDrawPillLabel(ctx, ipTxt, gB.px + gB.pw - 8, gB.py + gB.ph - 8, {
-          font: `700 ${Math.max(9.8, st.legendSize - 0.6)}px ${st.fontFamily}`,
-          fontPx: Math.max(9.8, st.legendSize - 0.6),
+        const ipPx = Math.max(9.8, st.legendSize - 0.6);
+        ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
+        const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
+        const ipH = ipPx + 10;
+        const ipPos = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, revPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posRB.x, y: posRB.y, w: lwB, h: bhB }] })
+          : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
+        _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
+          font: `700 ${ipPx}px ${st.fontFamily}`,
+          fontPx: ipPx,
           color: "#0f172a", border: "#cbd5e1",
-          align: "right", valign: "bottom",
+          align: "center", valign: "middle",
           minX: gB.px + 6, maxX: gB.px + gB.pw - 6
         });
       }
@@ -6279,27 +6428,46 @@ function _polDrawMainCanvas() {
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
+      const cmpPts = [];
+      const drawnMethods = [];
       methods.forEach((mt, mi) => {
         const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
         if (!pts.length) return;
+        drawnMethods.push({ ...mt, dashed: mi >= 2 });
+        const poly = [];
         ctx.strokeStyle = mt.color; ctx.fillStyle = mt.color; ctx.lineWidth = mi === 0 ? st.lineWidth + 0.5 : st.lineWidth * 0.9;
         if (mi >= 2) ctx.setLineDash([5, 3]);
         ctx.beginPath();
-        pts.forEach((p, idx) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
+        pts.forEach((p, idx) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); poly.push([sx, sy]); if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
         ctx.stroke();
         ctx.setLineDash([]);
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, cmpPts, 9);
         pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 4.4 : 3.4, 0, Math.PI * 2); ctx.fill(); });
       });
       ctx.restore();
-      let ly = gA.py + 14;
-      ctx.font = `700 ${Math.max(10.5, st.legendSize)}px ${st.fontFamily}`;
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      methods.forEach(mt => {
-        if (!enabledSorted.some(c => Number.isFinite(mt.get(c)))) return;
-        ctx.fillStyle = mt.color; ctx.fillRect(gA.px + 10, ly - 3, 12, 5);
-        ctx.fillStyle = st.inkColor; ctx.fillText(mt.name, gA.px + 26, ly);
-        ly += 16;
-      });
+      if (drawnMethods.length) {
+        ctx.save();
+        const mPx = Math.max(10, st.legendSize - 0.4);
+        ctx.font = `700 ${mPx}px ${st.fontFamily}`;
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        const bwM = Math.min(gA.pw - 18, Math.max(...drawnMethods.map(m => ctx.measureText(m.name).width)) + 32);
+        const rHM = mPx + 5;
+        const bhM = drawnMethods.length * rHM + 8;
+        const posM = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwM, bhM, cmpPts, { prefer: "tl", pad: 7 })
+          : { x: gA.px + 8, y: gA.py + 8 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.95;
+        ctx.fillRect(posM.x, posM.y, bwM, bhM); ctx.strokeRect(posM.x, posM.y, bwM, bhM);
+        drawnMethods.forEach((mt, idx) => {
+          const ly = posM.y + 4 + (idx + 0.5) * rHM;
+          ctx.strokeStyle = mt.color; ctx.lineWidth = 2.2;
+          if (mt.dashed) ctx.setLineDash([4, 2]);
+          ctx.beginPath(); ctx.moveTo(posM.x + 7, ly); ctx.lineTo(posM.x + 20, ly); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = st.inkColor; ctx.fillText(mt.name, posM.x + 25, ly);
+        });
+        ctx.restore();
+      }
       S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
     } else {
       const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);

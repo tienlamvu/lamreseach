@@ -1787,6 +1787,7 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
             .filter(p => isFinite(p[0]) && isFinite(p[1]));
 
       if (curvePts.length >= 2) {
+        const polyPx = [];
         ctx.strokeStyle = sd.color;
         ctx.lineWidth = isParamFit ? Math.max(2.0, (st.lineWidth || 1.6) + 0.35) : Math.max(1.4, st.lineWidth || 1.6);
         ctx.beginPath();
@@ -1794,9 +1795,11 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
         curvePts.forEach(([xv, yv]) => {
           if (!isFinite(xv) || !isFinite(yv)) { started = false; return; }
           const cx = toX(xv), cy = toY(yv);
+          polyPx.push([cx, cy]);
           if (!started) { ctx.moveTo(cx, cy); started = true; } else ctx.lineTo(cx, cy);
         });
         ctx.stroke();
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyPx, px, py, pw, ph, plottedScreenPts, 10);
       }
     }
 
@@ -1908,21 +1911,9 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
       legX = px + pw + 12;
       legY = py + Math.max(0, Math.min(ph - legH, Math.round((ph - legH) * 0.08)));
     } else {
-      const candidates = [
-        { x: px + pw - drawLegW - 7, y: py + 7 },
-        { x: px + 7, y: py + 7 },
-        { x: px + pw - drawLegW - 7, y: py + ph - legH - 7 },
-        { x: px + 7, y: py + ph - legH - 7 }
-      ];
-      let bestCand = candidates[0], bestHits = Infinity;
-      candidates.forEach(c => {
-        let hits = 0;
-        for (let i = 0; i < plottedScreenPts.length; i++) {
-          const [sxP, syP] = plottedScreenPts[i];
-          if (sxP >= c.x - 6 && sxP <= c.x + drawLegW + 6 && syP >= c.y - 6 && syP <= c.y + legH + 6) hits++;
-        }
-        if (hits < bestHits) { bestHits = hits; bestCand = c; }
-      });
+      const bestCand = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(px, py, pw, ph, drawLegW, legH, plottedScreenPts, { prefer: "tr", pad: 7 })
+        : { x: px + pw - drawLegW - 7, y: py + 7 };
       legX = bestCand.x;
       legY = bestCand.y;
     }

@@ -6118,21 +6118,28 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
     const boxH = rowStep * 3 + 8;
     const boxW = Math.round(Math.max(116, legFs * 11.4));
     const screenPtsA = [];
-    for (let i = 0; i < pts.length; i++) {
-      screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eLo)]);
-      screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eHi)]);
-      if (i < pts.length - 1) {
-        const x1 = sToX(pts[i].s), x2 = sToX(pts[i + 1].s);
-        const yLo1 = eToY(pts[i].eLo), yLo2 = eToY(pts[i + 1].eLo);
-        const yHi1 = eToY(pts[i].eHi), yHi2 = eToY(pts[i + 1].eHi);
-        for (let k = 1; k <= 3; k++) {
-          const f = k / 4;
-          screenPtsA.push([x1 + (x2 - x1) * f, yLo1 + (yLo2 - yLo1) * f]);
-          screenPtsA.push([x1 + (x2 - x1) * f, yHi1 + (yHi2 - yHi1) * f]);
+    if (window.PlotLegendPlacer) {
+      PlotLegendPlacer.samplePolyline(pts.map(p => [sToX(p.s), eToY(p.eLo)]), x0, y0, w, h, screenPtsA, 8);
+      PlotLegendPlacer.samplePolyline(pts.map(p => [sToX(p.s), eToY(p.eHi)]), x0, y0, w, h, screenPtsA, 8);
+      if (an.alphaR > 1e-4 && pts.length >= 3) {
+        for (const sgn of [-1, 1]) {
+          const fitPoly = [];
+          for (let i = 0; i <= 48; i++) {
+            const sv = sMin + (sMax - sMin) * (i / 48);
+            const ak = Math.abs(sv);
+            const halfSplit = 0.5 * Math.sqrt(an.deltaZ * an.deltaZ + Math.pow(2 * an.alphaR * ak + 2 * an.gamma3 * ak * ak * ak, 2));
+            fitPoly.push([sToX(sv), eToY(an.e0Avg + an.quadA * ak * ak + sgn * halfSplit)]);
+          }
+          PlotLegendPlacer.samplePolyline(fitPoly, x0, y0, w, h, screenPtsA, 10);
         }
       }
+    } else {
+      for (let i = 0; i < pts.length; i++) {
+        screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eLo)]);
+        screenPtsA.push([sToX(pts[i].s), eToY(pts[i].eHi)]);
+      }
     }
-    const posA = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsA);
+    const posA = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsA, "bl");
     const lx = posA.x, ly = posA.y;
     ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.85;
     ctx.fillRect(lx, ly, boxW, boxH); ctx.strokeRect(lx, ly, boxW, boxH);
@@ -6166,8 +6173,11 @@ function _trDrawPanelA_RashbaDispersion(ctx, rx, ry, rw, rh, an, st) {
   return { id: "A", x0, y0, w, h, sMin, sMax, eMin, eMax, baseX: [baseSMin, baseSMax], baseY: [baseEMin, baseEMax] };
 }
 
-// Smart collision-aware interior legend placer for Panels A & B (v213 — zero overlap with curves/points!)
-function _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPts) {
+// Smart collision-aware interior legend placer for Panels A & B (unified with PlotLegendPlacer!)
+function _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPts, prefer = "tl") {
+  if (window.PlotLegendPlacer) {
+    return PlotLegendPlacer.findBestPos(x0, y0, w, h, boxW, boxH, screenPts, { prefer, pad: 7 });
+  }
   const pad = 7;
   const aw = Math.max(0, w - boxW - pad * 2);
   const ah = Math.max(0, h - boxH - pad * 2);
@@ -6279,13 +6289,20 @@ function _trDrawPanelB_SplittingFit(ctx, rx, ry, rw, rh, an, st) {
     const boxH = Math.round(legFs * 6.3 + 4);
     const screenPtsB = [];
     pts.forEach(p => screenPtsB.push([kToX(p.absK), dToY(p.dE * 1000)]));
+    const fitB = [], linB = [];
     for (let i = 0; i <= 60; i++) {
-      const kv = kMax * (i / 60);
+      const kv = kMin + (kMax - kMin) * (i / 60);
       const predMeV = Math.sqrt(an.deltaZ * an.deltaZ + Math.pow(2 * an.alphaR * kv + 2 * an.gamma3 * kv * kv * kv, 2)) * 1000;
-      screenPtsB.push([kToX(kv), dToY(predMeV)]);
-      if (an.alphaR > 1e-4) screenPtsB.push([kToX(kv), dToY(2 * an.alphaR * kv * 1000)]);
+      fitB.push([kToX(kv), dToY(predMeV)]);
+      if (an.alphaR > 1e-4) linB.push([kToX(kv), dToY(2 * an.alphaR * kv * 1000)]);
     }
-    const posB = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsB);
+    if (window.PlotLegendPlacer) {
+      PlotLegendPlacer.samplePolyline(fitB, x0, y0, w, h, screenPtsB, 8);
+      if (linB.length) PlotLegendPlacer.samplePolyline(linB, x0, y0, w, h, screenPtsB, 8);
+    } else {
+      screenPtsB.push(...fitB, ...linB);
+    }
+    const posB = _trPickBestLegendPos(x0, y0, w, h, boxW, boxH, screenPtsB, "tl");
     const bx = posB.x, by = posB.y;
     ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.85;
     ctx.fillRect(bx, by, boxW, boxH); ctx.strokeRect(bx, by, boxW, boxH);

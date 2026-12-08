@@ -6747,14 +6747,17 @@ function renderCastepElectronicPlots() {
           ctx.lineWidth = st.lineWidth;
           (ser.segments || []).forEach(seg => {
             if (!seg.length) return;
+            const segPx = [];
             ctx.beginPath();
             seg.forEach((pt, i) => {
               const px = kToX(pt[0]);
               const py = eToY(pt[1]);
-              if (pt[1] >= emin && pt[1] <= emax && pt[0] >= kMin && pt[0] <= kMax && i % 2 === 0) stdPts.push([px, py]);
+              segPx.push([px, py]);
               if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
             });
             ctx.stroke();
+            if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(segPx, bx0, padT, bw, plotH, stdPts, 10);
+            else segPx.forEach((p, idx) => { if (idx % 2 === 0) stdPts.push(p); });
           });
         });
         if (isCollinearBand && bp.showLegend && !useSplitBand && typeof drawCastepBandSpinLegend === "function") {
@@ -6840,6 +6843,7 @@ function renderCastepElectronicPlots() {
 
     const dosXTicksPx = [];
     const dosYTicksPx = [];
+    const pdosScreenPts = [];
     let dosRangeLo = baseDosLo, dosRangeHi = baseDosHi;
 
     ctx.save();
@@ -6880,16 +6884,19 @@ function renderCastepElectronicPlots() {
 
       pdosCurves.forEach(c => {
         if (showUp || !useMirror) {
+          const poly = [];
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const val = useMirror ? c.up[i] : ((showUp ? c.up[i] : 0) + (showDn && c.dn ? c.dn[i] : 0));
             const sx = dosToX(val);
             const sy = eToY(eGrid[i]);
+            if (i % 2 === 0 && val > 1e-4) poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color;
           ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.85);
           ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, dosX0, padT, dosW, plotH, pdosScreenPts, 10);
           if (!c.isTotal) {
             ctx.lineTo(xZeroDos, eToY(eGrid[eGrid.length - 1]));
             ctx.lineTo(xZeroDos, eToY(eGrid[0]));
@@ -6899,15 +6906,18 @@ function renderCastepElectronicPlots() {
           }
         }
         if (useMirror && showDn && c.dn) {
+          const poly = [];
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const sx = dosToX(-c.dn[i]);
             const sy = eToY(eGrid[i]);
+            if (i % 2 === 0 && c.dn[i] > 1e-4) poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color;
           ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.85);
           ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, dosX0, padT, dosW, plotH, pdosScreenPts, 10);
           if (!c.isTotal) {
             ctx.lineTo(xZeroDos, eToY(eGrid[eGrid.length - 1]));
             ctx.lineTo(xZeroDos, eToY(eGrid[0]));
@@ -6957,14 +6967,17 @@ function renderCastepElectronicPlots() {
 
       pdosCurves.forEach(c => {
         if (showUp || !useMirror) {
+          const poly = [];
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const val = useMirror ? c.up[i] : ((showUp ? c.up[i] : 0) + (showDn && c.dn ? c.dn[i] : 0));
             const sx = eToX(eGrid[i]);
             const sy = dosToY(val);
+            if (i % 2 === 0 && val > 1e-4) poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color; ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.88); ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, dosX0, padT, dosW, plotH, pdosScreenPts, 10);
           if (!c.isTotal) {
             ctx.lineTo(eToX(eGrid[eGrid.length - 1]), yZeroDos);
             ctx.lineTo(eToX(eGrid[0]), yZeroDos);
@@ -6972,13 +6985,16 @@ function renderCastepElectronicPlots() {
           }
         }
         if (useMirror && showDn && c.dn) {
+          const poly = [];
           ctx.beginPath();
           for (let i = 0; i < eGrid.length; i++) {
             const sx = eToX(eGrid[i]);
             const sy = dosToY(-c.dn[i]);
+            if (i % 2 === 0 && c.dn[i] > 1e-4) poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           }
           ctx.strokeStyle = c.color; ctx.lineWidth = c.isTotal ? st.lineWidth : Math.max(1.0, st.lineWidth * 0.88); ctx.stroke();
+          if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, dosX0, padT, dosW, plotH, pdosScreenPts, 10);
           if (!c.isTotal) {
             ctx.lineTo(eToX(eGrid[eGrid.length - 1]), yZeroDos);
             ctx.lineTo(eToX(eGrid[0]), yZeroDos);
@@ -7020,7 +7036,7 @@ function renderCastepElectronicPlots() {
     ctx.fillText(modeLabel, dosX0 + dosW / 2, padT - 11);
 
     if (pdosCurves.length && typeof drawCastepPdosLegendBox === "function") {
-      drawCastepPdosLegendBox(ctx, pdosCurves, { dosX0, padT, dosW, plotH, useMirror, layout }, st);
+      drawCastepPdosLegendBox(ctx, pdosCurves, { dosX0, padT, dosW, plotH, useMirror, layout }, st, pdosScreenPts);
     } else if (pdosCurves.length) {
       const legX = dosX0 + dosW - 9;
       let legY = padT + (useMirror && layout === "joint" ? 32 : 16);
@@ -9370,6 +9386,122 @@ const PlotViewportEngine = (() => {
   return { attach, getViewport, setViewport, applyRange, reset, isZoomed };
 })();
 window.PlotViewportEngine = PlotViewportEngine;
+
+// ============================================================================
+// UNIVERSAL COLLISION-FREE SMART LEGEND PLACER (v251)
+// Dynamically places interior legends & callout boxes into the cleanest empty
+// region of any 2D plot on every zoom, pan, or view update — zero curve overlap!
+// ============================================================================
+const PlotLegendPlacer = (() => {
+  function samplePolyline(pts, x0, y0, w, h, out, stepPx = 9) {
+    if (!pts || !pts.length) return out;
+    const x1 = x0 + w, y1 = y0 + h;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      if (!a || !Number.isFinite(a[0]) || !Number.isFinite(a[1])) continue;
+      if (a[0] >= x0 - 4 && a[0] <= x1 + 4 && a[1] >= y0 - 4 && a[1] <= y1 + 4) out.push(a);
+      if (i + 1 < pts.length) {
+        const b = pts[i + 1];
+        if (!b || !Number.isFinite(b[0]) || !Number.isFinite(b[1])) continue;
+        if ((a[0] < x0 && b[0] < x0) || (a[0] > x1 && b[0] > x1) || (a[1] < y0 && b[1] < y0) || (a[1] > y1 && b[1] > y1)) continue;
+        const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (dist > stepPx) {
+          const n = Math.min(48, Math.ceil(dist / stepPx));
+          for (let k = 1; k < n; k++) {
+            const t = k / n;
+            const px = a[0] + (b[0] - a[0]) * t;
+            const py = a[1] + (b[1] - a[1]) * t;
+            if (px >= x0 - 4 && px <= x1 + 4 && py >= y0 - 4 && py <= y1 + 4) out.push([px, py]);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function sampleRect(rx, ry, rw, rh, x0, y0, w, h, out, stepPx = 12) {
+    const cx0 = Math.max(x0, rx), cy0 = Math.max(y0, ry);
+    const cx1 = Math.min(x0 + w, rx + rw), cy1 = Math.min(y0 + h, ry + rh);
+    if (cx1 <= cx0 || cy1 <= cy0) return out;
+    const nx = Math.max(2, Math.min(8, Math.ceil((cx1 - cx0) / stepPx)));
+    const ny = Math.max(2, Math.min(12, Math.ceil((cy1 - cy0) / stepPx)));
+    for (let ix = 0; ix <= nx; ix++) {
+      const px = cx0 + ((cx1 - cx0) * ix) / nx;
+      for (let iy = 0; iy <= ny; iy++) {
+        out.push([px, cy0 + ((cy1 - cy0) * iy) / ny]);
+      }
+    }
+    return out;
+  }
+
+  function findBestPos(x0, y0, w, h, boxW, boxH, screenPts = [], opts = {}) {
+    const pad = opts.pad !== undefined ? opts.pad : 7;
+    const topPad = Math.max(pad, opts.topSafePad || 0);
+    const botPad = Math.max(pad, opts.botSafePad || 0);
+    const effW = Math.min(boxW, Math.max(10, w - pad * 2));
+    const effH = Math.min(boxH, Math.max(10, h - topPad - botPad));
+    const aw = Math.max(0, w - effW - pad * 2);
+    const ah = Math.max(0, h - effH - topPad - botPad);
+    const prefer = opts.prefer || "tr";
+    const obstacles = opts.obstacles || [];
+    const fracs = [0, 0.25, 0.5, 0.75, 1.0];
+    const prefXi = (prefer === "tl" || prefer === "bl") ? 0 : 4;
+    const prefYi = (prefer === "tl" || prefer === "tr") ? 0 : 4;
+
+    let best = { x: Math.round(x0 + pad + (prefXi === 4 ? aw : 0)), y: Math.round(y0 + topPad + (prefYi === 4 ? ah : 0)), hits: Infinity, minDist: 0 };
+    let bestScore = Infinity;
+
+    for (let xi = 0; xi < fracs.length; xi++) {
+      const cx = x0 + pad + aw * fracs[xi];
+      const cx2 = cx + effW;
+      for (let yi = 0; yi < fracs.length; yi++) {
+        const cy = y0 + topPad + ah * fracs[yi];
+        const cy2 = cy + effH;
+        let hits = 0, minDist = 999;
+
+        for (let i = 0; i < screenPts.length; i++) {
+          const p = screenPts[i];
+          const px = p[0], py = p[1];
+          const dx = px < cx ? (cx - px) : (px > cx2 ? (px - cx2) : 0);
+          const dy = py < cy ? (cy - py) : (py > cy2 ? (py - cy2) : 0);
+          if (dx === 0 && dy === 0) {
+            minDist = 0;
+            hits += 6.0;
+          } else {
+            const d = Math.hypot(dx, dy);
+            if (d < minDist) minDist = d;
+            if (d < 8) hits += 1.6 * (1 - d / 8);
+          }
+        }
+
+        let obsPen = 0;
+        for (let oi = 0; oi < obstacles.length; oi++) {
+          const o = obstacles[oi];
+          if (!o) continue;
+          const ox1 = Math.max(cx - 4, o.x), oy1 = Math.max(cy - 4, o.y);
+          const ox2 = Math.min(cx2 + 4, o.x + o.w), oy2 = Math.min(cy2 + 4, o.y + o.h);
+          if (ox2 > ox1 && oy2 > oy1) {
+            obsPen += 900 + ((ox2 - ox1) * (oy2 - oy1)) * 0.5;
+            minDist = 0;
+          }
+        }
+
+        const isCorner = (xi === 0 || xi === 4) && (yi === 0 || yi === 4);
+        const isPref = (xi === prefXi && yi === prefYi);
+        const edgeBias = isPref ? -0.35 : (isCorner ? 0 : ((xi === 0 || xi === 4 || yi === 0 || yi === 4) ? 0.35 : 0.75));
+        const score = hits * 100 + obsPen - Math.min(40, minDist) * 0.35 + edgeBias;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: Math.round(cx), y: Math.round(cy), hits, minDist };
+        }
+      }
+    }
+    return best;
+  }
+
+  return { findBestPos, samplePolyline, sampleRect };
+})();
+window.PlotLegendPlacer = PlotLegendPlacer;
 
 async function renderCanvasToHighResPngBlob(canvasId, scaleOverride = null, subPanelKey = null) {
   const canvas = document.getElementById(canvasId);
@@ -22158,26 +22290,36 @@ function drawTransportBandFitCanvas(res) {
     drawSciText(ctx, isPocketPlot ? "E − E_{F} (meV)" : (isE ? "E − E_{CBM} (meV)" : "E − E_{VBM} (meV)"), 0, 0);
     ctx.restore();
 
-    // Compact legend box inside panel (top-left for e-, bottom-left for h+)
+    // Compact legend box inside panel (auto-avoids curves!)
     const legH = 15 * plotted.length + 8;
-    const legY = isE ? (py + 6) : (py + ph - legH - 6);
+    const legW = Math.min(pw - 16, 236);
+    const mStarPts = [];
+    if (window.PlotLegendPlacer) {
+      exactBranchSeries.forEach(bs => {
+        const poly = (bs.pts || []).map(([qv, mv]) => [toX(qv), toY(mv)]);
+        PlotLegendPlacer.samplePolyline(poly, px, py, pw, ph, mStarPts, 10);
+      });
+    }
+    const legPos = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, mStarPts, { prefer: isE ? "tl" : "bl", pad: 7 })
+      : { x: px + 8, y: isE ? (py + 6) : (py + ph - legH - 6) };
+    const legX = legPos.x, legY = legPos.y;
     ctx.save();
     ctx.fillStyle = "rgba(255,255,255,0.93)";
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 0.9;
-    const legW = Math.min(pw - 16, 236);
-    ctx.fillRect(px + 8, legY, legW, legH);
-    ctx.strokeRect(px + 8, legY, legW, legH);
+    ctx.fillRect(legX, legY, legW, legH);
+    ctx.strokeRect(legX, legY, legW, legH);
     ctx.font = `600 ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
     ctx.textAlign = "left";
     plotted.forEach((item, idx) => {
       const ly = legY + 13 + idx * 15;
       ctx.strokeStyle = item.color;
       ctx.lineWidth = 2.0;
-      ctx.beginPath(); ctx.moveTo(px + 13, ly - 3); ctx.lineTo(px + 26, ly - 3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(legX + 5, ly - 3); ctx.lineTo(legX + 18, ly - 3); ctx.stroke();
       ctx.fillStyle = st.inkColor;
       const roleTag = item.br.subBandRole && item.br.subBandRole !== "CBM" && item.br.subBandRole !== "VBM" ? ` [${item.br.subBandRole.replace("VBM ", "")}]` : "";
-      drawSciText(ctx, `${item.br.dirLabel}${roleTag}: m*=${item.br.mStar.toFixed(3)} m_{0} (R^{2}=${item.br.r2.toFixed(3)})`, px + 30, ly);
+      drawSciText(ctx, `${item.br.dirLabel}${roleTag}: m*=${item.br.mStar.toFixed(3)} m_{0} (R^{2}=${item.br.r2.toFixed(3)})`, legX + 22, ly);
     });
     ctx.restore();
   };
@@ -22464,13 +22606,28 @@ function drawTransportDrudeCanvas(res) {
     drawSciText(ctx, cfg.yLabel, 0, 0);
     ctx.restore();
 
-    // Legend
+    // Legend (auto-avoids curves!)
     const legSeries = series.filter(s => s.label);
     if (legSeries.length) {
       const legH = 14.5 * legSeries.length + 7;
       const legW = Math.min(pw - 14, cfg.legW || 195);
-      const legX = cfg.legLeft ? (px + 8) : (px + pw - legW - 8);
-      const legY = cfg.legBottom ? (py + ph - legH - 8) : (py + 6);
+      const drvPts = [];
+      if (window.PlotLegendPlacer) {
+        series.forEach(s => {
+          const poly = [];
+          (s.pts || []).forEach(([x, y]) => {
+            if (!isFinite(x) || !isFinite(y) || (cfg.logY && y <= 0)) return;
+            poly.push([toX(x), toY(trY(y))]);
+          });
+          PlotLegendPlacer.samplePolyline(poly, px, py, pw, ph, drvPts, 10);
+        });
+      }
+      const prefDrv = `${cfg.legBottom ? "b" : "t"}${cfg.legLeft ? "l" : "r"}`;
+      const drvPos = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, drvPts, { prefer: prefDrv, pad: 7 })
+        : { x: cfg.legLeft ? (px + 8) : (px + pw - legW - 8), y: cfg.legBottom ? (py + ph - legH - 8) : (py + 6) };
+      const legX = drvPos.x;
+      const legY = drvPos.y;
       ctx.save();
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.strokeStyle = "#cbd5e1";
@@ -24571,9 +24728,23 @@ function drawCastepStonerDosCanvas(res) {
     drawSciText(ctx, "DOS (states / eV·f.u.)", 0, 0);
     ctx.restore();
 
-    // Compact legend (top-right corner where unoccupied DOS is typically clear)
+    // Compact legend (auto-avoids DOS peaks & Δ_ex arrow!)
     const legW = 114, legH = 34;
-    const legX = px + pw - legW - 7, legY = py + 7;
+    const stonerDosPts = [];
+    if (window.PlotLegendPlacer && res.eGrid && ch) {
+      const pUp = [], pDn = [];
+      for (let i = 0; i < res.eGrid.length; i += 2) {
+        const ex = toX(res.eGrid[i]);
+        if (ch.up) pUp.push([ex, toY(ch.up[i])]);
+        if (ch.dn) pDn.push([ex, toY(-ch.dn[i])]);
+      }
+      PlotLegendPlacer.samplePolyline(pUp, px, py, pw, ph, stonerDosPts, 10);
+      PlotLegendPlacer.samplePolyline(pDn, px, py, pw, ph, stonerDosPts, 10);
+    }
+    const stonerPos = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerDosPts, { prefer: "tr", pad: 7, topSafePad: 32 })
+      : { x: px + pw - legW - 7, y: py + 7 };
+    const legX = stonerPos.x, legY = stonerPos.y;
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
     ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
@@ -24966,10 +25137,22 @@ function drawCastepStonerCriterionCanvas(res) {
     drawSciText(ctx, "Stoner Product I · D(E)", 0, 0);
     ctx.restore();
 
-    // Compact legend (top-left inside panel)
+    // Compact legend (auto-avoids Stoner curves!)
     const hasUnsplit = res.isSpinPolarized && res.opts.dConv !== "unsplit_nm";
     const legW = hasUnsplit ? 148 : 112, legH = hasUnsplit ? 34 : 20;
-    const legX = px + 7, legY = py + 7;
+    const stonerProdPts = [];
+    if (window.PlotLegendPlacer && xArr && res.stonerActiveCurve) {
+      const polyA = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerActiveCurve[i]))]);
+      PlotLegendPlacer.samplePolyline(polyA, px, py, pw, ph, stonerProdPts, 10);
+      if (hasUnsplit && res.stonerUnsplitCurve) {
+        const polyU = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerUnsplitCurve[i]))]);
+        PlotLegendPlacer.samplePolyline(polyU, px, py, pw, ph, stonerProdPts, 10);
+      }
+    }
+    const stPos2 = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerProdPts, { prefer: "tl", pad: 7 })
+      : { x: px + 7, y: py + 7 };
+    const legX = stPos2.x, legY = stPos2.y;
     ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
     ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
     ctx.font = `600 ${Math.max(9.5, st.legendSize - 0.5)}px ${st.fontFamily}`; ctx.textAlign = "left";
@@ -26532,25 +26715,10 @@ function drawCastepBandSpinLegend(ctx, geom, st, showUp, showDn, screenPts) {
   const rowH = Math.max(15, Math.round((st.legendSize || 11) * 1.42));
   const legH = entries.length * rowH + 10;
 
-  const midY = Math.max(padT + 8, Math.min(padT + plotH - legH - 8, eToY(Math.max(emin + 0.5, Math.min(emax - 0.5, 0.7))) - legH / 2));
-  const cands = [
-    { x: bandX0 + bandW - legW - 6, y: padT + 6 },
-    { x: bandX0 + bandW - legW - 6, y: padT + plotH - legH - 6 },
-    { x: bandX0 + bandW - legW - 6, y: midY },
-    { x: bandX0 + 6, y: padT + 6 },
-    { x: bandX0 + 6, y: padT + plotH - legH - 6 },
-    { x: bandX0 + 6, y: midY }
-  ];
-  let bestC = cands[0], bestHits = Infinity;
   const pts = screenPts || [];
-  cands.forEach(c => {
-    let cnt = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const [sx, sy] = pts[i];
-      if (sx >= c.x - 5 && sx <= c.x + legW + 5 && sy >= c.y - 5 && sy <= c.y + legH + 5) cnt++;
-    }
-    if (cnt < bestHits) { bestHits = cnt; bestC = c; }
-  });
+  const bestC = window.PlotLegendPlacer
+    ? PlotLegendPlacer.findBestPos(bandX0, padT, bandW, plotH, legW, legH, pts, { prefer: "tr", pad: 6 })
+    : { x: bandX0 + bandW - legW - 6, y: padT + 6 };
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.93)";
   ctx.strokeStyle = "#334155";
@@ -26688,25 +26856,9 @@ function drawCastepFatBandOverlay(ctx, overlay, geom, st) {
     const rowH = Math.max(14, Math.round((st.legendSize || 11) * (bandW < 280 ? 1.32 : 1.42)));
     const legH = entries.length * rowH + 10;
 
-    // Score candidate placements: Bottom-Right (reference), Top-Right, Mid-Right (band gap!), Bottom-Left, Top-Left, Mid-Left
-    const midY = Math.max(padT + 8, Math.min(padT + plotH - legH - 8, eToY(Math.max(emin + 0.5, Math.min(emax - 0.5, 0.7))) - legH / 2));
-    const cands = [
-      { x: bandX0 + bandW - legW - 6, y: padT + plotH - legH - 6 },
-      { x: bandX0 + bandW - legW - 6, y: padT + 6 },
-      { x: bandX0 + bandW - legW - 6, y: midY },
-      { x: bandX0 + 6, y: padT + plotH - legH - 6 },
-      { x: bandX0 + 6, y: padT + 6 },
-      { x: bandX0 + 6, y: midY }
-    ];
-    let bestC = cands[0], bestHits = Infinity;
-    cands.forEach(c => {
-      let cnt = 0;
-      for (let i = 0; i < screenPts.length; i++) {
-        const [sx, sy] = screenPts[i];
-        if (sx >= c.x - 5 && sx <= c.x + legW + 5 && sy >= c.y - 5 && sy <= c.y + legH + 5) cnt++;
-      }
-      if (cnt < bestHits) { bestHits = cnt; bestC = c; }
-    });
+    const bestC = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(bandX0, padT, bandW, plotH, legW, legH, screenPts, { prefer: "br", pad: 6 })
+      : { x: bandX0 + bandW - legW - 6, y: padT + plotH - legH - 6 };
 
     ctx.fillStyle = "rgba(255, 255, 255, 0.93)";
     ctx.strokeStyle = "#334155";
@@ -27019,7 +27171,7 @@ function buildSubOrbitalPdosGroups(pb, eGrid, sigma, mode, targetVal, flags, ene
 }
 window.buildSubOrbitalPdosGroups = buildSubOrbitalPdosGroups;
 
-function drawCastepPdosLegendBox(ctx, pdosCurves, geom, st) {
+function drawCastepPdosLegendBox(ctx, pdosCurves, geom, st, screenPts = null) {
   if (!pdosCurves || !pdosCurves.length) return;
   const { dosX0, padT, dosW, plotH, useMirror, layout } = geom;
   ctx.save();
@@ -27040,9 +27192,13 @@ function drawCastepPdosLegendBox(ctx, pdosCurves, geom, st) {
   const boxW = Math.min(maxAllowedW, w1 + (w2 ? w2 + 4 : 0) + 8);
   const boxH = nRows * rowH + 9;
 
-  const topOffset = (useMirror && layout === "joint") ? 24 : 8;
-  const bx = dosX0 + dosW - boxW - 6;
-  const by = padT + topOffset;
+  const topSafe = (useMirror && layout === "joint") ? 24 : 7;
+  const botSafe = (useMirror && layout === "dos") ? 22 : 7;
+  const pos = (window.PlotLegendPlacer && Array.isArray(screenPts) && screenPts.length)
+    ? PlotLegendPlacer.findBestPos(dosX0, padT, dosW, plotH, boxW, boxH, screenPts, { prefer: "tr", pad: 6, topSafePad: topSafe, botSafePad: botSafe })
+    : { x: dosX0 + dosW - boxW - 6, y: padT + topSafe };
+  const bx = pos.x;
+  const by = pos.y;
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
   ctx.strokeStyle = "#cbd5e1";

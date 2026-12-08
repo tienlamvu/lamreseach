@@ -1481,23 +1481,29 @@ function _optDrawMainCanvas() {
 
     ctx.save();
     _optClipPlotBox(ctx, gA);
+    const optOverlayPts = [];
+    const optOverlayObs = [];
     specCases.forEach((c, idx) => {
       const arr = _optGetSpecSeries(c.metrics.activeSpec, S.spectrumQty);
       if (!arr) return;
       const isAct = c === activeCase;
       const col = _optRampColor(idx, specCases.length);
+      const poly = [];
       ctx.strokeStyle = col;
       ctx.lineWidth = isAct ? Math.max(2.4, st.lineWidth + 0.6) : Math.max(1.2, st.lineWidth * 0.8);
       ctx.globalAlpha = isAct ? 1.0 : 0.72;
       ctx.beginPath();
       for (let i = 0; i < hwGrid.length; i++) {
         const sx = gA.toX(hwGrid[i]), sy = gA.toY(arr[i]);
+        if (i % 2 === 0 || i === hwGrid.length - 1) poly.push([sx, sy]);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       }
       ctx.stroke();
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, optOverlayPts, 10);
 
       if (S.showGapMarkers && isAct && Number.isFinite(c.metrics.egOptActive) && c.metrics.egOptActive > 0.1 && c.metrics.egOptActive < emax) {
         const gx = gA.toX(c.metrics.egOptActive);
+        optOverlayObs.push({ x: gx - (gx > gA.px + gA.pw * 0.7 ? 96 : 2), y: gA.py + 8, w: 98, h: 24 });
         ctx.save();
         ctx.globalAlpha = 0.9;
         ctx.strokeStyle = "#b45309";
@@ -1519,7 +1525,7 @@ function _optDrawMainCanvas() {
     ctx.restore();
     ctx.save();
 
-    // Compact legend (show up to 6 representative cases)
+    // Compact legend (auto-avoids spectrum curves & gap pill on zoom/pan!)
     if (specCases.length) {
       const pickIdx = specCases.length <= 6
         ? specCases.map((_, i) => i)
@@ -1534,7 +1540,10 @@ function _optDrawMainCanvas() {
       const bw = Math.min(gA.pw * 0.44, Math.max(...entries.map(e => ctx.measureText(e.txt).width)) + 28);
       const lH = legPx + 4.5;
       const bh = entries.length * lH + 8;
-      const bx = gA.px + gA.pw - bw - 8, by = gA.py + 8;
+      const posOv = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, optOverlayPts, { prefer: "tr", pad: 7, obstacles: optOverlayObs })
+        : { x: gA.px + gA.pw - bw - 8, y: gA.py + 8 };
+      const bx = posOv.x, by = posOv.y;
       ctx.fillStyle = "rgba(255,255,255,0.93)";
       ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
       ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
@@ -1585,22 +1594,26 @@ function _optDrawMainCanvas() {
       ctx.closePath();
       ctx.fill();
     }
+    const anisoPtsB = [];
     const drawDirLine = (arr, col, dash) => {
       if (!arr) return;
+      const poly = [];
       ctx.strokeStyle = col; ctx.lineWidth = Math.max(2.0, st.lineWidth + 0.2); ctx.setLineDash(dash);
       ctx.beginPath();
       for (let i = 0; i < hwGrid.length; i++) {
         const sx = gB.toX(hwGrid[i]), sy = gB.toY(arr[i]);
+        if (i % 2 === 0 || i === hwGrid.length - 1) poly.push([sx, sy]);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       }
       ctx.stroke(); ctx.setLineDash([]);
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gB.px, gB.py, gB.pw, gB.ph, anisoPtsB, 10);
     };
     drawDirLine(arrPar, "#4f46e5", []);
     drawDirLine(arrPerp, "#d97706", [6, 3]);
     ctx.restore();
     ctx.save();
 
-    // Anisotropy Callout Box
+    // Anisotropy Callout Box (auto-avoids ∥ & ⊥ curves on zoom/pan!)
     const anisoLines = [
       `In-Plane (E ∥ xy): ε_{∥} = ${_optFmtFixed(mAct.epsParActive, 2)}`,
       `Out-of-Plane (E ∥ z): ε_{⊥} = ${_optFmtFixed(mAct.epsPerpActive, 2)}`,
@@ -1610,7 +1623,11 @@ function _optDrawMainCanvas() {
     ctx.font = `700 ${bPx}px ${st.fontFamily}`;
     const bwB = Math.min(gB.pw - 18, Math.max(...anisoLines.map(l => _optMeasureSci(ctx, l))) + 28);
     const lHB = bPx + 5;
-    const bxB = gB.px + gB.pw - bwB - 8, byB = gB.py + 8;
+    const bhB = anisoLines.length * lHB + 8;
+    const posAn = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bwB, bhB, anisoPtsB, { prefer: "tr", pad: 7 })
+      : { x: gB.px + gB.pw - bwB - 8, y: gB.py + 8 };
+    const bxB = posAn.x, byB = posAn.y;
     ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
     ctx.fillRect(bxB, byB, bwB, anisoLines.length * lHB + 8);
     ctx.strokeRect(bxB, byB, bwB, anisoLines.length * lHB + 8);
@@ -1655,13 +1672,16 @@ function _optDrawMainCanvas() {
 
     ctx.save();
     _optClipPlotBox(ctx, gA);
+    const epsPtsA = [];
     const plotSeriesA = (getter, col, dash, marker) => {
       const pts = enabledSorted.map(c => ({ c, x: c.paramVal, y: getter(c) })).filter(p => Number.isFinite(p.y));
       if (!pts.length) return;
+      const poly = [];
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = st.lineWidth; ctx.setLineDash(dash);
       ctx.beginPath();
-      pts.forEach((p, i) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
+      pts.forEach((p, i) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); poly.push([sx, sy]); if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
       ctx.stroke(); ctx.setLineDash([]);
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, epsPtsA, 9);
       pts.forEach(p => {
         const sx = gA.toX(p.x), sy = gA.toY(p.y);
         const isAct = p.c === activeCase;
@@ -1687,7 +1707,7 @@ function _optDrawMainCanvas() {
     ctx.restore();
     ctx.save();
 
-    // Legend + Tunability Box
+    // Legend + Tunability Box (auto-avoids curves!)
     const legA = [
       { col: "#4f46e5", txt: `ε_{∥}^{∞} (${renTag})${sum.tunabilityParPct != null ? `  [Δ=${sum.tunabilityParPct.toFixed(1)}%]` : ""}` },
       { col: "#d97706", txt: `ε_{⊥}^{∞} (${renTag})${sum.tunabilityPerpPct != null ? `  [Δ=${sum.tunabilityPerpPct.toFixed(1)}%]` : ""}` }
@@ -1699,14 +1719,18 @@ function _optDrawMainCanvas() {
     ctx.font = `700 ${pxA}px ${st.fontFamily}`;
     const bwA = Math.min(gA.pw - 18, Math.max(...legA.map(l => _optMeasureSci(ctx, l.txt))) + 28);
     const lhA = pxA + 5;
+    const bhA = legA.length * lhA + 8;
+    const posEps = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwA, bhA, epsPtsA, { prefer: "tl", pad: 7 })
+      : { x: gA.px + 8, y: gA.py + 8 };
     ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-    ctx.fillRect(gA.px + 8, gA.py + 8, bwA, legA.length * lhA + 8);
-    ctx.strokeRect(gA.px + 8, gA.py + 8, bwA, legA.length * lhA + 8);
+    ctx.fillRect(posEps.x, posEps.y, bwA, bhA);
+    ctx.strokeRect(posEps.x, posEps.y, bwA, bhA);
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     legA.forEach((l, li) => {
-      const yr = gA.py + 12 + (li + 0.5) * lhA - 3;
-      ctx.fillStyle = l.col; ctx.fillRect(gA.px + 14, yr - 2, 11, 4);
-      ctx.fillStyle = st.inkColor; _optDrawSci(ctx, l.txt, gA.px + 29, yr);
+      const yr = posEps.y + 4 + (li + 0.5) * lhA - 3;
+      ctx.fillStyle = l.col; ctx.fillRect(posEps.x + 6, yr - 2, 11, 4);
+      ctx.fillStyle = st.inkColor; _optDrawSci(ctx, l.txt, posEps.x + 21, yr);
     });
     ctx.restore();
     S.panelGeoms.push({ id: "OPT_EPS_SWEEP", ...gA, cases: enabledSorted });
@@ -1727,15 +1751,19 @@ function _optDrawMainCanvas() {
 
     ctx.save();
     _optClipPlotBox(ctx, gB);
+    const gapPtsB = [];
+    const polyDe = [];
     ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = st.lineWidth;
     ctx.beginPath();
     let startedB = false;
     enabledSorted.forEach(c => {
       if (!Number.isFinite(c.metrics.deltaEps)) return;
       const sx = gB.toX(c.paramVal), sy = gB.toY(c.metrics.deltaEps);
+      polyDe.push([sx, sy]);
       if (!startedB) { ctx.moveTo(sx, sy); startedB = true; } else ctx.lineTo(sx, sy);
     });
     ctx.stroke();
+    if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyDe, gB.px, gB.py, gB.pw, gB.ph, gapPtsB, 9);
     enabledSorted.forEach(c => {
       if (!Number.isFinite(c.metrics.deltaEps)) return;
       const sx = gB.toX(c.paramVal), sy = gB.toY(c.metrics.deltaEps);
@@ -1752,15 +1780,18 @@ function _optDrawMainCanvas() {
         ? PlotViewportEngine.applyRange(eLo - ePad, eHi + ePad, vpB, "y")
         : [eLo - ePad, eHi + ePad];
       const toYR = (v) => gB.py + gB.ph - ((v - rLo) / Math.max(1e-9, rHi - rLo)) * gB.ph;
+      const polyEg = [];
       ctx.strokeStyle = "#dc2626"; ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95); ctx.setLineDash([6, 3]);
       ctx.beginPath();
       let stEg = false;
       enabledSorted.forEach(c => {
         if (!Number.isFinite(c.metrics.egOptPar) || c.metrics.egOptPar <= 0.05) return;
         const sx = gB.toX(c.paramVal), sy = toYR(c.metrics.egOptPar);
+        polyEg.push([sx, sy]);
         if (!stEg) { ctx.moveTo(sx, sy); stEg = true; } else ctx.lineTo(sx, sy);
       });
       ctx.stroke(); ctx.setLineDash([]);
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyEg, gB.px, gB.py, gB.pw, gB.ph, gapPtsB, 9);
       enabledSorted.forEach(c => {
         if (!Number.isFinite(c.metrics.egOptPar) || c.metrics.egOptPar <= 0.05) return;
         const sx = gB.toX(c.paramVal), sy = toYR(c.metrics.egOptPar);
@@ -1770,6 +1801,32 @@ function _optDrawMainCanvas() {
       optRightMeta = { rLo, rHi, toYR };
     }
     ctx.restore();
+
+    if (optRightMeta) {
+      ctx.save();
+      const legEg = [
+        { col: "#7c3aed", dash: [], txt: "Anisotropy Δε (Left)" },
+        { col: "#dc2626", dash: [5, 2], txt: "Optical Gap E_{g}^{opt} (Right)" }
+      ];
+      const egPx = Math.max(9.6, st.legendSize - 0.8);
+      ctx.font = `700 ${egPx}px ${st.fontFamily}`;
+      const bwE = Math.min(gB.pw - 16, Math.max(...legEg.map(l => _optMeasureSci(ctx, l.txt))) + 30);
+      const rHE = egPx + 4.5;
+      const bhE = legEg.length * rHE + 8;
+      const posEg = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bwE, bhE, gapPtsB, { prefer: "tr", pad: 7 })
+        : { x: gB.px + gB.pw - bwE - 7, y: gB.py + 7 };
+      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+      ctx.fillRect(posEg.x, posEg.y, bwE, bhE); ctx.strokeRect(posEg.x, posEg.y, bwE, bhE);
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      legEg.forEach((l, li) => {
+        const yr = posEg.y + 4 + (li + 0.5) * rHE;
+        ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
+        ctx.beginPath(); ctx.moveTo(posEg.x + 7, yr); ctx.lineTo(posEg.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = st.inkColor; _optDrawSci(ctx, l.txt, posEg.x + 25, yr);
+      });
+      ctx.restore();
+    }
 
     if (optRightMeta) {
       const { rLo, rHi, toYR } = optRightMeta;
@@ -1813,27 +1870,35 @@ function _optDrawMainCanvas() {
       );
       ctx.save();
       _optClipPlotBox(ctx, g);
+      const miniPts = [];
       seriesDefs.forEach(sd => {
         if (!sd.arr) return;
+        const poly = [];
         ctx.strokeStyle = sd.col; ctx.lineWidth = Math.max(1.5, st.lineWidth * (sd.bold ? 1.05 : 0.85));
         ctx.setLineDash(sd.dash || []);
         ctx.beginPath();
         for (let i = 0; i < hwGrid.length; i++) {
           const sx = g.toX(hwGrid[i]), sy = g.toY(sd.arr[i]);
+          if (i % 2 === 0 || i === hwGrid.length - 1) poly.push([sx, sy]);
           if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         }
         ctx.stroke(); ctx.setLineDash([]);
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, g.px, g.py, g.pw, g.ph, miniPts, 9);
       });
       ctx.restore();
       ctx.save();
-      // Legend top-right
+      // Auto-placing collision-free legend (flows into open whitespace on every zoom/pan!)
       const legPx = Math.max(9.5, st.legendSize - 1);
       ctx.font = `700 ${legPx}px ${st.fontFamily}`;
-      const bw = Math.max(...seriesDefs.map(sd => _optMeasureSci(ctx, sd.name))) + 26;
+      const bw = Math.min(g.pw - 14, Math.max(...seriesDefs.map(sd => _optMeasureSci(ctx, sd.name))) + 26);
       const lH = legPx + 4;
-      const bx = g.px + g.pw - bw - 6, by = g.py + 6;
-      ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
-      ctx.fillRect(bx, by, bw, seriesDefs.length * lH + 6); ctx.strokeRect(bx, by, bw, seriesDefs.length * lH + 6);
+      const bh = seriesDefs.length * lH + 6;
+      const posM = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, bw, bh, miniPts, { prefer: "tr", pad: 6 })
+        : { x: g.px + g.pw - bw - 6, y: g.py + 6 };
+      const bx = posM.x, by = posM.y;
+      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+      ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
       ctx.textAlign = "left"; ctx.textBaseline = "middle";
       seriesDefs.forEach((sd, li) => {
         const yr = by + 3 + (li + 0.5) * lH;
@@ -1884,9 +1949,12 @@ function _optDrawMainCanvas() {
     );
     ctx.save();
     _optClipPlotBox(ctx, gA);
+    const birefPts = [];
+    const birefObs = [];
     // 550 nm visible reference vertical line (2.254 eV)
     if (2.254 < emax) {
       const gxVis = gA.toX(2.254);
+      birefObs.push({ x: gxVis - 2, y: gA.py + 8, w: 108, h: 22 });
       ctx.strokeStyle = "#059669"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(gxVis, gA.py); ctx.lineTo(gxVis, gA.py + gA.ph); ctx.stroke();
       ctx.setLineDash([]);
@@ -1898,18 +1966,50 @@ function _optDrawMainCanvas() {
     bCases.forEach((c, idx) => {
       const arr = c.metrics.birefArr;
       const isAct = c === activeCase;
+      const poly = [];
       ctx.strokeStyle = _optRampColor(idx, bCases.length);
       ctx.lineWidth = isAct ? Math.max(2.3, st.lineWidth + 0.5) : Math.max(1.2, st.lineWidth * 0.78);
       ctx.globalAlpha = isAct ? 1.0 : 0.7;
       ctx.beginPath();
       for (let i = 0; i < hwGrid.length; i++) {
         const sx = gA.toX(hwGrid[i]), sy = gA.toY(arr[i]);
+        if (i % 2 === 0 || i === hwGrid.length - 1) poly.push([sx, sy]);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       }
       ctx.stroke();
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, birefPts, 10);
     });
     ctx.globalAlpha = 1.0;
     ctx.restore();
+    if (bCases.length) {
+      ctx.save();
+      const pickIdx = bCases.length <= 6
+        ? bCases.map((_, i) => i)
+        : [0, Math.floor(bCases.length * 0.25), Math.floor(bCases.length * 0.5), Math.floor(bCases.length * 0.75), bCases.length - 1];
+      const legPx = Math.max(9.5, st.legendSize - 1);
+      ctx.font = `700 ${legPx}px ${st.fontFamily}`;
+      const entries = pickIdx.map(i => ({
+        col: _optRampColor(i, bCases.length),
+        txt: `${_optFmtSciSigned(bCases[i].paramVal, 2)} ${S.paramUnit}`.trim(),
+        isAct: bCases[i] === activeCase
+      }));
+      const bw = Math.min(gA.pw * 0.44, Math.max(...entries.map(e => ctx.measureText(e.txt).width)) + 28);
+      const lH = legPx + 4.5;
+      const bh = entries.length * lH + 8;
+      const posBr = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, birefPts, { prefer: "tr", pad: 7, obstacles: birefObs })
+        : { x: gA.px + gA.pw - bw - 8, y: gA.py + 8 };
+      ctx.fillStyle = "rgba(255,255,255,0.93)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.95;
+      ctx.fillRect(posBr.x, posBr.y, bw, bh); ctx.strokeRect(posBr.x, posBr.y, bw, bh);
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      entries.forEach((e, li) => {
+        const yr = posBr.y + 4 + (li + 0.5) * lH;
+        ctx.fillStyle = e.col; ctx.fillRect(posBr.x + 7, yr - 2, 11, e.isAct ? 4.5 : 3);
+        ctx.fillStyle = e.isAct ? "#0f172a" : "#475569";
+        ctx.fillText(e.txt, posBr.x + 22, yr);
+      });
+      ctx.restore();
+    }
     S.panelGeoms.push({ id: "OPT_BIREF", ...gA, hwGrid, activeCase });
 
     // PANEL (b): Piezoelectric Moduli (d_ij / e_ij^2D) OR Dielectric Tensor Breakdown Bars

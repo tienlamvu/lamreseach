@@ -3086,8 +3086,12 @@
     return pts;
   }
 
-  // 25-point dense collision-aware interior legend placer (checks all 4 corners, edges & open middle bands!)
+  // 25-point dense collision-aware interior legend placer (unified with PlotLegendPlacer!)
   function _svPickBestLegendPosition(x0, y0, pw, ph, legW, legH, screenPts, obstacles = []) {
+    if (window.PlotLegendPlacer) {
+      const p = PlotLegendPlacer.findBestPos(x0, y0, pw, ph, legW, legH, screenPts, { prefer: "tr", pad: 8, obstacles });
+      return { x: p.x, y: p.y, hits: p.hits, clearance: p.minDist };
+    }
     const pad = 8;
     const availW = Math.max(0, pw - legW - pad * 2);
     const availH = Math.max(0, ph - legH - pad * 2);
