@@ -2951,41 +2951,148 @@ function _polAnalyzeCrystalSymmetry(polar, crys) {
 window._polAnalyzeCrystalSymmetry = _polAnalyzeCrystalSymmetry;
 
 function _polComputeFerroelectricSwitching(enabledCases, S) {
-  if (!enabledCases || enabledCases.length < 3) return null;
-  const sorted = [...enabledCases].sort((a, b) => a.paramVal - b.paramVal);
+  if (!enabledCases || enabledCases.length < 2) return null;
+  const distinctRawX = new Set(enabledCases.map(c => Number((c.paramVal || 0).toFixed(6)))).size;
+  const useIndexCoord = distinctRawX < 2;
+  const sorted = useIndexCoord
+    ? [...enabledCases]
+    : [...enabledCases].sort((a, b) => a.paramVal - b.paramVal);
+
+  const coordOf = (c, idx) => useIndexCoord ? idx : c.paramVal;
   const withE = sorted.filter(c => c.metrics.eCorEv !== null);
-  if (withE.length < 3) return null;
+  const pValsAll = sorted.map(c => c.metrics.unwrappedP3d).filter(Number.isFinite);
+  const pSignFlips = pValsAll.length >= 2 && (Math.min(...pValsAll) < -1e-6 && Math.max(...pValsAll) > 1e-6);
 
-  // Check if energies form a double-well / barrier (interior maximum above both ends) OR P reverses sign across cases
-  const pVals = sorted.map(c => c.metrics.unwrappedP3d);
-  const finiteP = pVals.filter(Number.isFinite);
-  const pSignFlips = finiteP.length >= 2 && (Math.min(...finiteP) < -1e-5 && Math.max(...finiteP) > 1e-5);
-  const energies = withE.map(c => c.metrics.eCorEv);
-  const eMin = Math.min(...energies);
-  const relE_meV = energies.map(e => (e - eMin) * 1000.0);
+  // Detect whether EXTERNAL_EFIELD actually varies across cases (true E-field sweep vs zero-field structural pathway)
+  const extFields = sorted.map(c => {
+    const ef = c.polar?.appliedEfield;
+    return Array.isArray(ef) ? Math.hypot(ef[0] || 0, ef[1] || 0, ef[2] || 0) : 0;
+  });
+  const extFieldSpan = extFields.length ? (Math.max(...extFields) - Math.min(...extFields)) : 0;
+  const hasVaryingExtEfield = extFieldSpan > 1e-4;
 
-  // Locate interior energy maximum (saddle / transition state)
-  let tsIdx = -1, tsVal = -Infinity;
-  for (let i = 1; i < relE_meV.length - 1; i++) {
-    if (relE_meV[i] > tsVal) { tsVal = relE_meV[i]; tsIdx = i; }
+  // Measure atomic structural displacement across cases (distinguishes real structural switching vs fixed-ion E-field)
+  const wrapH = (x) => ((x % 1) + 1.5) % 1 - 0.5;
+  const vecs0 = sorted[0].polar?.cellVectors || [[sorted[0].crys.aLen, 0, 0], [0, sorted[0].crys.bLen, 0], [0, 0, sorted[0].crys.cLen]];
+  const cartDelta = (a, b, vecs = vecs0) => {
+    const du = wrapH(b.u - a.u), dv = wrapH(b.v - a.v), dw = wrapH(b.w - a.w);
+    const dx = du * vecs[0][0] + dv * vecs[1][0] + dw * vecs[2][0];
+    const dy = du * vecs[0][1] + dv * vecs[1][1] + dw * vecs[2][1];
+    const dz = du * vecs[0][2] + dv * vecs[1][2] + dw * vecs[2][2];
+    return Math.hypot(dx, dy, dz);
+  };
+
+  let totalPathDistA = 0, maxSingleIonShiftA = 0, mobileIonLabel = "—";
+  const pathCumS = new Array(sorted.length).fill(0);
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1], ci = sorted[i];
+    let stepSq = 0;
+    const nA = Math.min(prev.crys.atoms.length, ci.crys.atoms.length);
+    for (let k = 0; k < nA; k++) {
+      const d = cartDelta(prev.crys.atoms[k], ci.crys.atoms[k]);
+      stepSq += d * d;
+    }
+    totalPathDistA += Math.sqrt(stepSq);
+    pathCumS[i] = totalPathDistA;
   }
-  const leftEndMin = Math.min(...relE_meV.slice(0, Math.max(1, tsIdx)));
-  const rightEndMin = Math.min(...relE_meV.slice(tsIdx + 1));
-  const isDoubleWell = tsIdx > 0 && tsIdx < relE_meV.length - 1 && (tsVal - leftEndMin > 0.5) && (tsVal - rightEndMin > 0.5);
-  const isPathParam = /lambda|path|neb|coord|image|switch|distort|mode|q\b/i.test(`${S.paramName} ${S.paramUnit}`);
+  const cFirst = sorted[0], cLast = sorted[sorted.length - 1];
+  if (cFirst.crys.atoms.length && cFirst.crys.atoms.length === cLast.crys.atoms.length) {
+    for (let k = 0; k < cFirst.crys.atoms.length; k++) {
+      const d = cartDelta(cFirst.crys.atoms[k], cLast.crys.atoms[k]);
+      if (d > maxSingleIonShiftA) {
+        maxSingleIonShiftA = d;
+        mobileIonLabel = `${cFirst.crys.atoms[k].el}${cFirst.crys.atoms[k].ion}`;
+      }
+    }
+  }
 
-  if (!isDoubleWell && !(pSignFlips && isPathParam)) {
+  // Zero-crossing / compensation X where P(X) = 0 (linear interpolation between sign-changing neighbors)
+  let zeroCrossX = null;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const p1 = sorted[i].metrics.primaryVal, p2 = sorted[i + 1].metrics.primaryVal;
+    if (Number.isFinite(p1) && Number.isFinite(p2) && ((p1 <= 0 && p2 >= 0) || (p1 >= 0 && p2 <= 0)) && Math.abs(p2 - p1) > 1e-12) {
+      const t = -p1 / (p2 - p1);
+      zeroCrossX = coordOf(sorted[i], i) + t * (coordOf(sorted[i + 1], i + 1) - coordOf(sorted[i], i));
+      break;
+    }
+  }
+
+  // Evaluate relative energy profile & test for genuine Double-Well Switching Barrier
+  let isDoubleWell = false;
+  let tsIdx = -1, leftIdx = 0, rightIdx = Math.max(0, withE.length - 1);
+  let relE_meV = [];
+  if (withE.length >= 3) {
+    const energies = withE.map(c => c.metrics.eCorEv);
+    const eMin = Math.min(...energies);
+    relE_meV = energies.map(e => (e - eMin) * 1000.0);
+    let tsVal = -Infinity;
+    for (let i = 1; i < relE_meV.length - 1; i++) {
+      if (relE_meV[i] > tsVal) { tsVal = relE_meV[i]; tsIdx = i; }
+    }
+    const leftEndMin = Math.min(...relE_meV.slice(0, Math.max(1, tsIdx)));
+    const rightEndMin = Math.min(...relE_meV.slice(tsIdx + 1));
+    // Lower threshold to 0.05 meV so 2D sliding ferroelectrics (E_b ~ 0.5-3 meV) are also detected,
+    // while excluding pure Stark parabolic energy drop under external E_field without structural switching!
+    const hasInteriorPeak = tsIdx > 0 && tsIdx < relE_meV.length - 1 && (tsVal - leftEndMin > 0.05) && (tsVal - rightEndMin > 0.05);
+    const isStructuralPath = !hasVaryingExtEfield || totalPathDistA > 0.15;
+    isDoubleWell = hasInteriorPeak && isStructuralPath;
+  }
+
+  // Scenario B: Multi-case Energy–Polarization Landscape & Field-Induced Reversal (e.g. Electric-Field Sweep!)
+  if (!isDoubleWell) {
+    const eAnchorCase = sorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), sorted[0]);
+    const eBase = eAnchorCase.metrics.eCorEv !== null ? eAnchorCase.metrics.eCorEv : (withE.length ? Math.min(...withE.map(c => c.metrics.eCorEv)) : null);
+    const eSpanMev = withE.length >= 2
+      ? (Math.max(...withE.map(c => c.metrics.eCorEv)) - Math.min(...withE.map(c => c.metrics.eCorEv))) * 1000.0
+      : 0;
+    const landscapePoints = sorted.map((ci, idx) => ({
+      caseObj: ci,
+      idxInSorted: idx,
+      x: coordOf(ci, idx),
+      sPathA: pathCumS[idx],
+      relE_meV: (ci.metrics.eCorEv !== null && eBase !== null) ? (ci.metrics.eCorEv - eBase) * 1000.0 : NaN,
+      pPrimary: ci.metrics.primaryVal,
+      p3d: ci.metrics.unwrappedP3d,
+      dElPrimary: Number.isFinite(eAnchorCase.metrics.elVal) ? (ci.metrics.elVal - eAnchorCase.metrics.elVal) : NaN,
+      dIonPrimary: Number.isFinite(eAnchorCase.metrics.ionVal) ? (ci.metrics.ionVal - eAnchorCase.metrics.ionVal) : NaN
+    }));
+    const validEP = landscapePoints.filter(pt => Number.isFinite(pt.pPrimary) && Number.isFinite(pt.relE_meV));
+    const distinctP = new Set(validEP.map(pt => Number(pt.pPrimary.toFixed(5)))).size;
+    let landFit = null;
+    if (validEP.length >= 3 && distinctP >= 3) {
+      const deg = validEP.length >= 5 ? 2 : 1;
+      landFit = _polSolvePolyFit(validEP.map(pt => pt.pPrimary), validEP.map(pt => pt.relE_meV), deg);
+    } else if (validEP.length >= 2 && distinctP >= 2) {
+      landFit = _polSolvePolyFit(validEP.map(pt => pt.pPrimary), validEP.map(pt => pt.relE_meV), 1);
+    }
+    const isConcaveDown = Boolean(landFit && landFit.degree >= 2 && landFit.coeffs[2] < -1e-6);
+    const regimeLabel = hasVaryingExtEfield
+      ? (isConcaveDown ? "E-Field Stark Landscape (ΔE = −μ₀E − ½αE²)" : "E-Field Energy–Polarization Sweep")
+      : (pSignFlips ? "Polarization Reversal Pathway (No Interior Barrier)" : "Single-Well / Monotonic E(P) Landscape");
+
     return {
       detected: false,
-      reason: "Loaded cases represent an electric-field/parameter sweep rather than a double-well switching pathway.",
-      pSignFlips
+      mode: "field_landscape",
+      useIndexCoord,
+      hasVaryingExtEfield,
+      nImages: sorted.length,
+      pSignFlips,
+      zeroCrossX,
+      eSpanMev,
+      eAnchorCase,
+      totalPathDistA,
+      maxSingleIonShiftA,
+      mobileIonLabel,
+      regimeLabel,
+      landFit,
+      landscapePoints
     };
   }
 
-  // Find left minimum index & right minimum index
-  let leftIdx = 0;
+  // Scenario A: Genuine Double-Well Ferroelectric Switching Pathway!
+  leftIdx = 0;
   for (let i = 0; i < tsIdx; i++) if (relE_meV[i] < relE_meV[leftIdx]) leftIdx = i;
-  let rightIdx = tsIdx + 1;
+  rightIdx = tsIdx + 1;
   for (let i = tsIdx + 1; i < relE_meV.length; i++) if (relE_meV[i] < relE_meV[rightIdx]) rightIdx = i;
 
   const cLeft = withE[leftIdx];
@@ -3009,20 +3116,11 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
   const deltaPs_peff = _polConvertFromP3d(deltaPs_3d, cRight.crys, S.dEffA, "peff");
   const deltaPs_muD = _polConvertFromP3d(deltaPs_3d, cRight.crys, S.dEffA, "dipole_d");
 
-  // Cumulative atomic displacement along switching pathway s(lambda) in Å (minimum-image)
   const pathPoints = [];
   let cumDistA = 0;
-  let maxSingleIonShiftA = 0;
-  let mobileIonLabel = "—";
-  const vecs = cTS.polar?.cellVectors || [[cTS.crys.aLen, 0, 0], [0, cTS.crys.bLen, 0], [0, 0, cTS.crys.cLen]];
-  const wrapH = (x) => ((x % 1) + 1.5) % 1 - 0.5;
-  const cartDelta = (a, b) => {
-    const du = wrapH(b.u - a.u), dv = wrapH(b.v - a.v), dw = wrapH(b.w - a.w);
-    const dx = du * vecs[0][0] + dv * vecs[1][0] + dw * vecs[2][0];
-    const dy = du * vecs[0][1] + dv * vecs[1][1] + dw * vecs[2][1];
-    const dz = du * vecs[0][2] + dv * vecs[1][2] + dw * vecs[2][2];
-    return Math.hypot(dx, dy, dz);
-  };
+  let dwMaxShiftA = 0;
+  let dwMobileIon = "—";
+  const vecsTS = cTS.polar?.cellVectors || vecs0;
 
   for (let i = 0; i < withE.length; i++) {
     const ci = withE[i];
@@ -3031,7 +3129,7 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
       let stepSq = 0;
       const nA = Math.min(prev.crys.atoms.length, ci.crys.atoms.length);
       for (let k = 0; k < nA; k++) {
-        const d = cartDelta(prev.crys.atoms[k], ci.crys.atoms[k]);
+        const d = cartDelta(prev.crys.atoms[k], ci.crys.atoms[k], vecsTS);
         stepSq += d * d;
       }
       cumDistA += Math.sqrt(stepSq);
@@ -3039,7 +3137,7 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
     pathPoints.push({
       caseObj: ci,
       idxInSorted: i,
-      x: ci.paramVal,
+      x: useIndexCoord ? i : ci.paramVal,
       sPathA: cumDistA,
       relE_meV: relE_meV[i],
       pPrimary: ci.metrics.primaryVal,
@@ -3049,17 +3147,18 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
     });
   }
 
-  // Max single-ion net displacement from Left well to Right well
   if (cLeft.crys.atoms.length && cLeft.crys.atoms.length === cRight.crys.atoms.length) {
     for (let k = 0; k < cLeft.crys.atoms.length; k++) {
       const aL = cLeft.crys.atoms[k], aR = cRight.crys.atoms[k];
-      const d = cartDelta(aL, aR);
-      if (d > maxSingleIonShiftA) {
-        maxSingleIonShiftA = d;
-        mobileIonLabel = `${aL.el}${aL.ion}`;
+      const d = cartDelta(aL, aR, vecsTS);
+      if (d > dwMaxShiftA) {
+        dwMaxShiftA = d;
+        dwMobileIon = `${aL.el}${aL.ion}`;
       }
     }
   }
+  maxSingleIonShiftA = dwMaxShiftA;
+  mobileIonLabel = dwMobileIon;
 
   // Landau–Ginzburg–Devonshire (LGD) Double-Well Fit:
   //   F(P) = F0 + (alpha/2)*P^2 + (beta/4)*P^4 + (gamma/6)*P^6 - h*P
@@ -3168,6 +3267,9 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
 
   return {
     detected: true,
+    mode: "double_well",
+    useIndexCoord,
+    hasVaryingExtEfield,
     nImages: withE.length,
     leftIdx, tsIdx, rightIdx,
     cLeft, cTS, cRight,
@@ -3372,13 +3474,26 @@ function _polRecomputeAll() {
     m.dPhiBerryEv = Number.isFinite(m.p2dZ) ? (m.p2dZ / PP_EPS0_PC_PER_M_V) : NaN;
 
     // Spontaneous Polarization Vector Decomposition: In-Plane (P_∥) vs Out-of-Plane (P_⊥), Direction & Angles
-    const pxV = m.cart ? m.cart.total[0] : 0;
-    const pyV = m.cart ? m.cart.total[1] : 0;
+    // Apply Neumann's Principle Berry-phase lattice-quantum reduction when c-axis polar symmetry (e.g., 3m/4mm/6mm/mm2)
+    // forbids spontaneous in-plane P and raw CASTEP P_xy carries a fractional ±(n/3)·P_Q lattice quantum offset!
+    const pxRaw = m.cart ? m.cart.total[0] : 0;
+    const pyRaw = m.cart ? m.cart.total[1] : 0;
     const pzV = Number.isFinite(p3dZ) ? p3dZ : (m.cart ? m.cart.total[2] : NaN);
     if (Number.isFinite(pzV)) {
-      const pPar = m.cart ? Math.hypot(pxV, pyV) : 0;
+      const pParRaw = m.cart ? Math.hypot(pxRaw, pyRaw) : 0;
+      const qX = _polAxisQuantumCm2(c.polar, crys, "x");
+      const ef = c.polar?.appliedEfield;
+      const hasInPlaneE = Array.isArray(ef) && (Math.abs(ef[0] || 0) > 1e-4 || Math.abs(ef[1] || 0) > 1e-4);
+      const isSymCOnly = (m.symmetry?.polarAxis === "c-axis [001]") && !hasInPlaneE;
+      // In hexagonal/trigonal c-axis polar cells (like MoSSe P3m1), a raw P_xy > 0.25*P_Q,x is a lattice quantum (±1/3 P_Q)!
+      const isBerryQuantumXY = isSymCOnly && pParRaw > Math.max(0.05, 0.22 * qX);
+      const pxV = isBerryQuantumXY ? 0 : pxRaw;
+      const pyV = isBerryQuantumXY ? 0 : pyRaw;
+      const pPar = isBerryQuantumXY ? 0 : pParRaw;
       const pPerp = pzV;
       const pMag = Math.hypot(pPar, pPerp);
+      m.rawPInPlane2d = _polConvertFromP3d(pParRaw, crys, dEffA, "p2d");
+      m.inPlaneQuantumReduced = isBerryQuantumXY;
       m.pInPlane3d = pPar;
       m.pOutPlane3d = pPerp;
       m.pMag3d = pMag;
@@ -3394,7 +3509,7 @@ function _polRecomputeAll() {
       if (pMag > 1e-8) {
         m.dirVec = [pxV / pMag, pyV / pMag, pPerp / pMag];
         m.tiltDeg = Math.acos(Math.min(1, Math.abs(pPerp) / pMag)) * (180 / Math.PI);
-        m.azimDeg = Math.atan2(pyV, pxV) * (180 / Math.PI);
+        m.azimDeg = pPar > 1e-8 ? Math.atan2(pyV, pxV) * (180 / Math.PI) : 0;
         const sumAbs = pPar + Math.abs(pPerp);
         m.inPlaneSharePct = sumAbs > 1e-12 ? (100 * pPar / sumAbs) : 0;
         m.outPlaneSharePct = sumAbs > 1e-12 ? (100 * Math.abs(pPerp) / sumAbs) : 0;
@@ -5713,9 +5828,193 @@ function _polDrawMainCanvas() {
       }
       ctx.restore();
       S.panelGeoms.push({ id: "FE_PATH_P", ...gB, cases: fe.pathPoints.map(pt => pt.caseObj) });
+    } else if (fe?.mode === "field_landscape" && fe.landscapePoints?.length >= 2) {
+      // Scenario B: Multi-Case Energy–Polarization Landscape ΔE(P) & Polarization Reversal P(X)
+      const pts = fe.landscapePoints;
+      const epPts = pts.filter(pt => Number.isFinite(pt.pPrimary) && Number.isFinite(pt.relE_meV));
+      const xAxisLblB = fe.useIndexCoord ? "Case Index" : xUnitLbl;
+
+      if (epPts.length >= 2) {
+        const pVals = epPts.map(pt => pt.pPrimary);
+        const eVals = epPts.map(pt => pt.relE_meV);
+        const pMin = Math.min(...pVals), pMax = Math.max(...pVals);
+        const pPad = Math.max(0.2, (pMax - pMin) * 0.16);
+        const eMin = Math.min(...eVals), eMax = Math.max(...eVals);
+        const eSpan = Math.max(0.5, eMax - eMin);
+        const gA = _polDrawBoxAxes(
+          ctx, 76, 44, halfW - 98, height - 100,
+          pMin - pPad, pMax + pPad, eMin - eSpan * 0.18, eMax + eSpan * 0.42,
+          `Polarization ${meta.sci} (${meta.unit})`,
+          "Relative Energy ΔE (meV/f.u.)",
+          "(a) Energy–Polarization Landscape ΔE(P)",
+          st, { zeroXLine: true }
+        );
+
+        ctx.save();
+        // Smooth polynomial fit or connected curve
+        if (fe.landFit) {
+          ctx.strokeStyle = "#b45309";
+          ctx.lineWidth = Math.max(2.0, st.lineWidth + 0.2);
+          ctx.beginPath();
+          const nS = 100;
+          for (let i = 0; i <= nS; i++) {
+            const pv = pMin + (pMax - pMin) * (i / nS);
+            const ev = fe.landFit.evalFn(pv);
+            const sx = gA.toX(pv), sy = gA.toY(ev);
+            if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        } else {
+          const byP = [...epPts].sort((a, b) => a.pPrimary - b.pPrimary);
+          ctx.strokeStyle = "#b45309";
+          ctx.lineWidth = st.lineWidth;
+          ctx.beginPath();
+          byP.forEach((pt, i) => {
+            const sx = gA.toX(pt.pPrimary), sy = gA.toY(pt.relE_meV);
+            if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+
+        epPts.forEach(pt => {
+          const sx = gA.toX(pt.pPrimary), sy = gA.toY(pt.relE_meV);
+          const isAct = pt.caseObj === activeCase;
+          if (isAct) {
+            ctx.fillStyle = "rgba(180, 83, 9, 0.22)";
+            ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.fillStyle = isAct ? "#b45309" : "#ffffff";
+          ctx.strokeStyle = isAct ? "#78350f" : "#4f46e5";
+          ctx.lineWidth = isAct ? 2.4 : 2.0;
+          ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : 4.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+
+        // Clean top-left diagnostic callout box
+        const diagLines = [
+          fe.regimeLabel,
+          `ΔE_{span} = ${fe.eSpanMev.toFixed(1)} meV/f.u.  •  ${epPts.length} cases${fe.landFit ? ` (R^{2} = ${fe.landFit.r2.toFixed(4)})` : ""}`,
+          fe.zeroCrossX !== null
+            ? `P = 0 Crossing: X_{comp} = ${_polFmtSciSigned(fe.zeroCrossX, 3)} ${fe.useIndexCoord ? "" : S.paramUnit}`.trim()
+            : `No double-well barrier (load zero-field NEB path for E_{b})`
+        ];
+        const bPx = Math.max(9.8, st.legendSize - 0.8);
+        ctx.font = `${bPx}px ${st.fontFamily}`;
+        const bwA = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => _polMeasureSci(ctx, l))) + 14);
+        const lhA = bPx + 5;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+        ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+        ctx.fillRect(gA.px + 7, gA.py + 7, bwA, diagLines.length * lhA + 8);
+        ctx.strokeRect(gA.px + 7, gA.py + 7, bwA, diagLines.length * lhA + 8);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        diagLines.forEach((l, li) => {
+          ctx.fillStyle = li === 0 ? "#92400e" : st.inkColor;
+          ctx.font = `${li === 0 ? "700 " : ""}${bPx}px ${st.fontFamily}`;
+          _polDrawSci(ctx, l, gA.px + 14, gA.py + 11 + (li + 0.5) * lhA - 3);
+        });
+        ctx.restore();
+        S.panelGeoms.push({ id: "FE_LANDSCAPE", ...gA, cases: epPts.map(pt => pt.caseObj), isPcoord: true });
+      } else {
+        const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)");
+        S.panelGeoms.push(gA);
+      }
+
+      // PANEL (b): Polarization Reversal P(X) + Electronic / Ionic Shifts vs X
+      const xVals = pts.map(pt => pt.x);
+      const xLo = Math.min(...xVals), xHi = Math.max(...xVals);
+      const xP = Math.max(0.05, (xHi - xLo) * 0.10);
+      const yPool = [];
+      pts.forEach(pt => {
+        if (Number.isFinite(pt.pPrimary)) yPool.push(pt.pPrimary);
+        if (Number.isFinite(pt.dElPrimary)) yPool.push(pt.dElPrimary);
+        if (Number.isFinite(pt.dIonPrimary)) yPool.push(pt.dIonPrimary);
+      });
+      const yLo = yPool.length ? Math.min(...yPool) : -10;
+      const yHi = yPool.length ? Math.max(...yPool) : 10;
+      const yP = Math.max(0.5, (yHi - yLo) * 0.22);
+      const gB = _polDrawBoxAxes(
+        ctx, halfW + 70, 44, width - halfW - 94, height - 100,
+        xLo - xP, xHi + xP, yLo - yP, yHi + yP,
+        xAxisLblB, `${meta.sci} (${meta.unit})`,
+        `(b) Polarization Reversal & ΔP_{ion} / ΔP_{el} vs ${fe.useIndexCoord ? "Index" : S.paramName}`,
+        st, { zeroXLine: true }
+      );
+
+      ctx.save();
+      const drawCurveB = (getter, col, dash, lw) => {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
+        ctx.beginPath();
+        let stB = false;
+        pts.forEach(pt => {
+          const yv = getter(pt);
+          if (!Number.isFinite(yv)) return;
+          const sx = gB.toX(pt.x), sy = gB.toY(yv);
+          if (!stB) { ctx.moveTo(sx, sy); stB = true; } else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke(); ctx.setLineDash([]);
+      };
+      drawCurveB(pt => pt.dIonPrimary, "#d97706", [5, 3], Math.max(1.5, st.lineWidth * 0.9));
+      drawCurveB(pt => pt.dElPrimary, "#2563eb", [3, 3], Math.max(1.5, st.lineWidth * 0.9));
+      drawCurveB(pt => pt.pPrimary, "#059669", [], Math.max(2.0, st.lineWidth + 0.3));
+
+      // Mark P = 0 compensation field if polarization crosses zero!
+      if (fe.zeroCrossX !== null && fe.zeroCrossX >= xLo && fe.zeroCrossX <= xHi) {
+        const zx = gB.toX(fe.zeroCrossX);
+        ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.3; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(zx, gB.py); ctx.lineTo(zx, gB.py + gB.ph); ctx.stroke();
+        ctx.setLineDash([]);
+        _polDrawPillLabel(ctx, `P = 0 @ ${_polFmtSciSigned(fe.zeroCrossX, 2)} ${fe.useIndexCoord ? "" : S.paramUnit}`.trim(), zx, gB.py + gB.ph - 28, {
+          font: `700 ${Math.max(9.8, st.legendSize - 0.8)}px ${st.fontFamily}`,
+          fontPx: Math.max(9.8, st.legendSize - 0.8),
+          color: "#991b1b", border: "#fca5a5",
+          align: zx > gB.px + gB.pw * 0.65 ? "right" : "left", valign: "bottom",
+          minX: gB.px + 6, maxX: gB.px + gB.pw - 6
+        });
+      }
+
+      pts.forEach(pt => {
+        if (!Number.isFinite(pt.pPrimary)) return;
+        const sx = gB.toX(pt.x), sy = gB.toY(pt.pPrimary);
+        const isAct = pt.caseObj === activeCase;
+        ctx.fillStyle = isAct ? "#b45309" : "#059669";
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.5 : 4.0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+
+      const legB = [
+        { col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` },
+        { col: "#d97706", txt: `Ionic shift ΔP_{ion} (vs X≈0)` },
+        { col: "#2563eb", txt: `Electronic shift ΔP_{el} (vs X≈0)` }
+      ];
+      const legPx = Math.max(10, st.legendSize - 0.6);
+      ctx.font = `700 ${legPx}px ${st.fontFamily}`;
+      const lwB = Math.min(gB.pw - 18, Math.max(...legB.map(l => _polMeasureSci(ctx, l.txt))) + 30);
+      const lhB = legPx + 5;
+      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+      ctx.fillRect(gB.px + 8, gB.py + 8, lwB, legB.length * lhB + 8);
+      ctx.strokeRect(gB.px + 8, gB.py + 8, lwB, legB.length * lhB + 8);
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      legB.forEach((l, li) => {
+        const yRow = gB.py + 12 + (li + 0.5) * lhB - 3;
+        ctx.fillStyle = l.col; ctx.fillRect(gB.px + 15, yRow - 2, 11, 4);
+        ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, gB.px + 30, yRow);
+      });
+
+      const actM = activeCase.metrics;
+      if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
+        const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
+        _polDrawPillLabel(ctx, ipTxt, gB.px + gB.pw - 8, gB.py + gB.ph - 8, {
+          font: `700 ${Math.max(9.8, st.legendSize - 0.6)}px ${st.fontFamily}`,
+          fontPx: Math.max(9.8, st.legendSize - 0.6),
+          color: "#0f172a", border: "#cbd5e1",
+          align: "right", valign: "bottom",
+          minX: gB.px + 6, maxX: gB.px + gB.pw - 6
+        });
+      }
+      ctx.restore();
+      S.panelGeoms.push({ id: "FE_REVERSAL_P", ...gB, cases: pts.map(pt => pt.caseObj) });
     } else {
-      // Non-switching dataset (E-field sweep or single structure):
-      // PANEL (a): In-Plane P_∥ vs Out-of-Plane P_⊥ vs Total |P| Decomposition Bars
+      // Single-case fallback (< 2 enabled cases):
+      // PANEL (a): Symmetry-Reduced In-Plane P_∥ vs Out-of-Plane P_⊥ vs Total |P| Decomposition Bars
       const actM = activeCase.metrics;
       const compBars = [
         { label: "In-Plane P_{∥}", val: Number.isFinite(actM.pInPlane2d) ? actM.pInPlane2d : 0, color: "#0284c7" },
@@ -5728,7 +6027,7 @@ function _polDrawMainCanvas() {
       const gA = _polDrawBoxAxes(
         ctx, 76, 44, halfW - 98, height - 100,
         -0.6, 2.6, yMinA - yPadA, yMaxA + yPadA,
-        `Symmetry: ${actM.symmetry.shortTag} (${actM.symmetry.pointGroup})`,
+        `Symmetry: ${actM.symmetry.shortTag} (${actM.symmetry.pointGroup}) • θ = ${Number.isFinite(actM.tiltDeg) ? actM.tiltDeg.toFixed(1) : "—"}°`,
         "Spontaneous Polarization P_{2D} (pC/m)",
         `(a) In-Plane P_{∥} vs Out-of-Plane P_{⊥} (${_polShortName(activeCase.name, 16)})`,
         st, { hideXTicks: true }
@@ -5764,19 +6063,8 @@ function _polDrawMainCanvas() {
       });
       S.panelGeoms.push({ id: "FE_VEC_BARS", ...gA });
 
-      // PANEL (b): Electronic vs Ionic Contribution & Switching Guidance
+      // PANEL (b): Cartesian Berry-Phase Breakdown (zero bottom overlap!)
       const gB = _polDrawSingleCaseBerryBars(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)");
-      _polDrawPillLabel(ctx, `Tilt θ = ${Number.isFinite(actM.tiltDeg) ? actM.tiltDeg.toFixed(1) : "—"}° • Load NEB images or click 'FE Switch Demo' for E_{b}`, halfW + (width - halfW) * 0.5, height - 16, {
-        font: `600 ${Math.max(9.5, st.legendSize - 1)}px ${st.fontFamily}`,
-        fontPx: Math.max(9.5, st.legendSize - 1),
-        color: "#78350f",
-        bg: "rgba(254, 252, 232, 0.95)",
-        border: "#fde047",
-        align: "center",
-        valign: "bottom",
-        minX: halfW + 8,
-        maxX: width - 8
-      });
       S.panelGeoms.push(gB);
     }
   } else if (S.activeView === "active_case") {
@@ -6009,6 +6297,39 @@ function _polDrawMainCanvas() {
               fNum(pt.x, 5), fNum(pt.pPrimary, 5), fNum(pt.dIonPrimary, 5), fNum(pt.dElPrimary, 5),
               fNum(pt.caseObj.metrics.pInPlane2d, 4), fNum(pt.caseObj.metrics.pOutPlane2d, 4)
             ])
+          })
+        }
+      );
+    } else if (fe?.mode === "field_landscape" && fe.landscapePoints?.length >= 2) {
+      const xHdrL = fe.useIndexCoord ? "Case_Index" : xColHdr;
+      const epPts = fe.landscapePoints.filter(pt => Number.isFinite(pt.pPrimary) && Number.isFinite(pt.relE_meV));
+      subRects.push(
+        {
+          key: "pol_fe_field_landscape", label: "(a) Energy–Polarization Landscape ΔE(P)",
+          x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Energy_Polarization_Landscape.png`,
+          buildExactTable: () => {
+            const headers = [`${meta.short} (${meta.unit})`, "Delta_E (meV/f.u.)"];
+            if (fe.landFit) headers.push("Fit_Delta_E (meV/f.u.)");
+            headers.push(xHdrL);
+            return {
+              title: `Energy–Polarization Landscape ΔE(P) (${fe.regimeLabel})`,
+              headers,
+              rows: epPts.map(pt => {
+                const r = [fNum(pt.pPrimary, 5), fNum(pt.relE_meV, 4)];
+                if (fe.landFit) r.push(fNum(fe.landFit.evalFn(pt.pPrimary), 4));
+                r.push(fNum(pt.x, 5));
+                return r;
+              })
+            };
+          }
+        },
+        {
+          key: "pol_fe_field_reversal", label: "(b) Polarization Reversal & ΔP_ion / ΔP_el",
+          x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Polarization_Reversal_Decomp.png`,
+          buildExactTable: () => ({
+            title: "Polarization Reversal & Electronic / Ionic Shifts",
+            headers: [xHdrL, `Total_${meta.short} (${meta.unit})`, `Ionic_dP_ion (${meta.unit})`, `Electronic_dP_el (${meta.unit})`],
+            rows: fe.landscapePoints.map(pt => [fNum(pt.x, 5), fNum(pt.pPrimary, 5), fNum(pt.dIonPrimary, 5), fNum(pt.dElPrimary, 5)])
           })
         }
       );
@@ -6598,7 +6919,7 @@ function _polRenderTables() {
         ["Polarity &amp; Piezoelectricity", `<strong>${_ppEsc(sym.polarLabel)}</strong>`, `Piezo: <strong>${sym.isPiezoAllowed ? "Allowed" : "Forbidden"}</strong> • σ<sub>h</sub>(z): ${sym.mirrorZBroken === null ? "—" : (sym.mirrorZBroken ? "Broken" : "Preserved")}`, `Symmetry-allowed polar axis: ${_ppEsc(sym.polarAxis)}`],
         ["Spontaneous Magnitude |P<sub>s</sub>|", `<strong>${_polFmtFixed(m.pMag2d, 3)} pC/m</strong>`, `${_polFmtFixed(m.pMag3d, 6)} C/m² • ${_polFmtFixed(m.pMagEff, 3)} μC/cm² • ${_polFmtFixed(m.muMagD, 4)} D`, `d<sub>eff</sub> = ${S.dEffA.toFixed(2)} Å • V = ${c.crys.vol.toFixed(2)} Å³`],
         ["Polarization Direction &amp; Tilt", `<strong>${_ppEsc(m.polOrientLabel)}</strong>`, `p̂ = (${m.dirVec.map(v => _polFmtSigned(v, 3)).join(", ")})`, `Tilt θ from z = ${Number.isFinite(m.tiltDeg) ? m.tiltDeg.toFixed(1) : "—"}° • Azimuth φ = ${Number.isFinite(m.azimDeg) ? m.azimDeg.toFixed(1) : "—"}°`],
-        ["In-Plane P<sub>∥</sub> vs Out-of-Plane P<sub>⊥</sub>", `P<sub>∥</sub> = <strong>${_polFmtFixed(m.pInPlane2d, 3)}</strong> | P<sub>⊥</sub> = <strong>${_polFmtSigned(m.pOutPlane2d, 3)}</strong> pC/m`, `Share: ${Number.isFinite(m.inPlaneSharePct) ? m.inPlaneSharePct.toFixed(1) : "—"}% in-plane / ${Number.isFinite(m.outPlaneSharePct) ? m.outPlaneSharePct.toFixed(1) : "—"}% out-of-plane`, sym.polarAxis === "c-axis [001]" && m.pInPlane2d > 1.0 && !fe?.detected ? "Note: Trigonal/hexagonal cell may carry ±(n/3)·P<sub>Q</sub> in-plane Berry lattice quantum" : `|P<sub>⊥</sub> / P<sub>∥</sub>| = ${m.pInPlane2d > 1e-4 ? (Math.abs(m.pOutPlane2d) / m.pInPlane2d).toFixed(3) : "∞"}`],
+        ["In-Plane P<sub>∥</sub> vs Out-of-Plane P<sub>⊥</sub>", `P<sub>∥</sub> = <strong>${_polFmtFixed(m.pInPlane2d, 3)}</strong> | P<sub>⊥</sub> = <strong>${_polFmtSigned(m.pOutPlane2d, 3)}</strong> pC/m`, `Share: ${Number.isFinite(m.inPlaneSharePct) ? m.inPlaneSharePct.toFixed(1) : "—"}% in-plane / ${Number.isFinite(m.outPlaneSharePct) ? m.outPlaneSharePct.toFixed(1) : "—"}% out-of-plane`, m.inPlaneQuantumReduced ? `Symmetry-reduced (PG ${_ppEsc(sym.pointGroup)} forbids in-plane P; raw Berry xy = ${_polFmtFixed(m.rawPInPlane2d, 1)} pC/m is ±n/3·P<sub>Q</sub> lattice quantum)` : `|P<sub>⊥</sub> / P<sub>∥</sub>| = ${m.pInPlane2d > 1e-4 ? (Math.abs(m.pOutPlane2d) / m.pInPlane2d).toFixed(3) : "∞"}`],
         ["Ionic vs Electronic Contribution", `Ionic: <strong>${_polFmtSigned(m.dIonRefVal, 3)}</strong> | Elec: <strong>${_polFmtSigned(m.dElRefVal, 3)}</strong> ${meta.unit}`, `Share (${_ppEsc(m.decompRefLabel)}): <strong>${Number.isFinite(m.ionSharePct) ? m.ionSharePct.toFixed(1) : "—"}%</strong> Ionic / <strong>${Number.isFinite(m.elSharePct) ? m.elSharePct.toFixed(1) : "—"}%</strong> Electronic`, (Number.isFinite(m.dIonRefVal) && Number.isFinite(m.dElRefVal)) ? ((m.dIonRefVal * m.dElRefVal >= 0) ? "Cooperative (electronic &amp; ionic reinforce)" : "Screening / opposing signs (check Berry branch quantum)") : "—"]
       ];
       if (fe?.detected) {
@@ -6608,8 +6929,13 @@ function _polRenderTables() {
           ["Switching Pathway Trajectory", `Total path s = <strong>${fe.totalPathDistA.toFixed(3)} Å</strong>`, `Max ion displacement: <strong>${_ppEsc(fe.mobileIonLabel)}</strong> (Δr = ${fe.maxSingleIonShiftA.toFixed(3)} Å)`, `${fe.nImages} images across switching coordinate`],
           ["Landau–Ginzburg–Devonshire (LGD)", fe.lgd ? `E<sub>c</sub><sup>LGD</sup> = <strong>${fe.lgd.ecMVcm.toFixed(2)} MV/cm</strong> (${fe.lgd.ecVA.toFixed(4)} V/Å)` : "Insufficient points for LGD fit", fe.lgd ? `R² = ${fe.lgd.r2.toFixed(5)} • E<sub>b</sub> / k<sub>B</sub>T(300K) = <strong>${fe.lgd.stabilityRatio.toFixed(1)}</strong>` : "—", fe.lgd ? `α = ${fe.lgd.alpha.toExponential(2)}, β = ${fe.lgd.beta.toExponential(2)}${fe.lgd.use6th ? `, γ = ${fe.lgd.gamma.toExponential(2)}` : ""}` : "Requires ≥ 5 pathway images"]
         );
+      } else if (fe?.mode === "field_landscape") {
+        feRows.push(
+          ["Energy–Polarization Landscape", `<strong>${_ppEsc(fe.regimeLabel)}</strong>`, `Energy span ΔE = <strong>${fe.eSpanMev.toFixed(2)} meV/f.u.</strong> (${fe.nImages} cases)`, fe.zeroCrossX !== null ? `Polarization flips sign at compensation field X(P=0) = <strong>${_polFmtSigned(fe.zeroCrossX, 3)} ${_ppEsc(fe.useIndexCoord ? "" : S.paramUnit)}</strong>` : "Polarization does not reverse sign within the loaded sweep range"],
+          ["Double-Well Switching Barrier E<sub>b</sub>", `<span style="color:#b45309; font-weight:700;">Requires zero-field NEB switching pathway</span>`, fe.hasVaryingExtEfield ? "Current dataset is an External Electric-Field sweep (Stark ΔE = −μ₀E − ½αE², not a zero-field structural barrier)" : "Loaded energies do not form an interior barrier maximum between two minima", "Upload zero-field NEB / distortion images (−P<sub>s</sub> → PE saddle → +P<sub>s</sub>) or click <strong>🔄 FE Switch Demo</strong>"]
+        );
       } else {
-        feRows.push(["Switching Barrier &amp; Double-Well", `<span style="color:#64748b;">Not detected in current sweep</span>`, "Load ≥ 3 NEB / switching-path images (from −P<sub>s</sub> through PE saddle to +P<sub>s</sub>)", "Or click <strong>🔄 FE Switch Demo</strong> in sidebar to explore α-In<sub>2</sub>Se<sub>3</sub> double-well switching"]);
+        feRows.push(["Switching Barrier &amp; Double-Well", `<span style="color:#64748b;">Single structure loaded</span>`, "Load ≥ 2 E-field folders for E(P) landscape, or ≥ 3 zero-field NEB images for double-well E<sub>b</sub>", "Or click <strong>🔄 FE Switch Demo</strong> in sidebar to explore α-In<sub>2</sub>Se<sub>3</sub> double-well switching"]);
       }
       tbFe.innerHTML = feRows.map(([prop, val, det, note]) => `
         <tr>
