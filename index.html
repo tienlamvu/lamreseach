@@ -4291,9 +4291,10 @@
                     <span class="castep-pill-sep"></span>
                     <span class="castep-pair">
                       <label class="castep-field-lbl">Palette:</label>
-                      <select id="castep-chdiff-palette" class="castep-input" style="max-width:126px;"
+                      <select id="castep-chdiff-palette" class="castep-input" style="max-width:136px;"
                         onchange="renderCastepChdiffPlots(); renderCastep3DScene();">
                         <option value="yellow-cyan">🟡/🔵 Yel–Cyan</option>
+                        <option value="vesta-coral">🩷/🔵 VESTA Coral–Blue</option>
                         <option value="red-blue">🔴/🔵 Red–Blue</option>
                         <option value="orange-teal">🟠/🩵 Org–Teal</option>
                         <option value="green-magenta">🟢/🟣 Grn–Mag</option>
@@ -4345,35 +4346,35 @@
                         max="1.500" step="0.002" style="width:50px;" onchange="syncChdiffIsoval(this.value)" />
                     </span>
                     <span class="castep-pill-sep"></span>
-                    <select id="castep-chdiff-cloud-style" class="castep-input" style="max-width:94px;"
+                    <select id="castep-chdiff-cloud-style" class="castep-input" style="max-width:96px;"
                       onchange="syncChdiffCloudStyle(this.value)" title="3D Isosurface rendering style">
-                      <option value="mesh">💎 3D Mesh</option>
+                      <option value="mesh">💎 VESTA Smooth</option>
                       <option value="shaded">🫧 Shaded Iso</option>
                       <option value="clouds">☁️ Soft Clouds</option>
                     </select>
-                    <select id="castep-chdiff-supercell" class="castep-input" style="max-width:80px;"
+                    <select id="castep-chdiff-supercell" class="castep-input" style="max-width:74px;"
                       onchange="CASTEP_STUDIO_STATE.chdiffState.supercell=this.value; renderCastepChdiffPlots();"
                       title="In-plane supercell repeat">
-                      <option value="auto">Auto Cell</option>
-                      <option value="1x1">1×1 Unit</option>
-                      <option value="2x2">2×2 Super</option>
-                      <option value="3x2">3×2 Super</option>
+                      <option value="auto">Auto</option>
+                      <option value="1x1">1×1</option>
+                      <option value="2x2">2×2</option>
+                      <option value="3x2">3×2</option>
                     </select>
                     <span class="castep-pill-sep"></span>
                     <span class="castep-pair">
                       <label class="castep-field-lbl" title="3D Isosurface opacity">α:</label>
-                      <input type="range" id="castep-chdiff-opacity" min="0.30" max="1.00" step="0.02" value="0.78"
+                      <input type="range" id="castep-chdiff-opacity" min="0.30" max="1.00" step="0.02" value="0.88"
                         style="width:42px;"
                         oninput="document.getElementById('castep-chdiff-op-lbl').textContent=Math.round(this.value*100)+'%'; scheduleChdiffRender({ interactive: true, only3D: true });" />
                       <span id="castep-chdiff-op-lbl"
-                        style="font-size:10.5px; font-weight:700; font-family:monospace; color:#334155; min-width:25px;">78%</span>
+                        style="font-size:10.5px; font-weight:700; font-family:monospace; color:#334155; min-width:25px;">88%</span>
                     </span>
                   </span>
 
                   <span class="castep-ctrl-pill">
                     <span class="castep-pair">
                       <label class="castep-field-lbl">Slice:</label>
-                      <select id="castep-chdiff-plane" class="castep-input" style="max-width:84px;" onchange="renderCastepChdiffPlots()">
+                      <select id="castep-chdiff-plane" class="castep-input" style="max-width:78px;" onchange="renderCastepChdiffPlots()">
                         <option value="xz">(010) a–c</option>
                         <option value="yz">(100) b–c</option>
                         <option value="xy">(001) a–b</option>
@@ -4396,7 +4397,11 @@
                   <span class="castep-ctrl-pill">
                     <label class="chdiff-chk-pill" title="Auto-crop excess vacuum along c so 2D slabs fill all panels">
                       <input type="checkbox" id="castep-chdiff-slab-zoom" checked onchange="renderCastepChdiffPlots()" />
-                      <span>Slab Zoom</span>
+                      <span>Slab</span>
+                    </label>
+                    <label class="chdiff-chk-pill" title="Show crystallographic unit-cell wireframe box in 3D panel">
+                      <input type="checkbox" id="castep-chdiff-show-box" onchange="renderCastepChdiffPlots({ only3D: true })" />
+                      <span>Box</span>
                     </label>
                     <span class="castep-pill-sep"></span>
                     <span class="castep-pair">
@@ -11205,8 +11210,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=180_v116_vesta_viewer"
     onerror="this.src='/static/cif_engine.js?v=180_v116_vesta_viewer'"></script>
-  <script src="matsci_tools.js?v=251_v116_vesta_viewer"
-    onerror="this.src='/static/matsci_tools.js?v=251_v116_vesta_viewer'"></script>
+  <script src="matsci_tools.js?v=252_v116_vesta_viewer"
+    onerror="this.src='/static/matsci_tools.js?v=252_v116_vesta_viewer'"></script>
   <script src="post_data.js?v=251_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"

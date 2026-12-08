@@ -230,7 +230,8 @@ const CASTEP_STUDIO_STATE = {
     supercell: "auto",
     slabZoom: true,
     showContours: true,
-    isoOpacity: 0.78,
+    showBox: false,
+    isoOpacity: 0.88,
     viewPreset: "slab_iso",
     activeGrid: null,
     primaryChargFrm: null,
@@ -4502,16 +4503,52 @@ function renderCastep3DScene() {
     }
   }
 
-  // 3D Volumetric Charge Density Difference (Δρ) — VESTA Marching-Tetrahedra Mesh or Soft Clouds
+  // 3D Volumetric Charge Density Difference (Δρ) — Hardware WebGL VESTA Smooth Isosurface or Fallback
+  let _usedWebGLChdiffOverlay = false;
   if (v3.showChdiffIso && typeof getActiveJobChdiffGrid === "function") {
     const chGrid = getActiveJobChdiffGrid();
-    if (chGrid && (chGrid.grid3d_flat || chGrid.isosurfaceVoxels)) {
+    if (chGrid && (chGrid._rawCellGrid || chGrid.grid3d_flat || chGrid.isosurfaceVoxels)) {
       const pal = document.getElementById("castep-chdiff-palette")?.value || "yellow-cyan";
       const cloudStyle = CASTEP_STUDIO_STATE.chdiffState?.cloudStyle || "mesh";
       const isoThresh = Number(v3.chdiffIsoval) || 0.018;
-      const isoOpacity = Math.max(0.25, Math.min(1.0, CASTEP_STUDIO_STATE.chdiffState?.isoOpacity ?? 0.78));
+      const isoOpacity = Math.max(0.25, Math.min(1.0, CASTEP_STUDIO_STATE.chdiffState?.isoOpacity ?? 0.88));
 
-      if (cloudStyle === "mesh" && chGrid.grid3d_flat && typeof extractChdiffMarchingTetraMesh === "function") {
+      if (cloudStyle === "mesh" && !v3.showPolyhedra && v3.style !== "wireframe"
+        && (chGrid._rawCellGrid || chGrid.grid3d_flat)
+        && window.ChdiffWebGLRenderer && ChdiffWebGLRenderer.isAvailable()
+        && typeof extractChdiffSmoothIsoMesh === "function") {
+        const smoothMesh = extractChdiffSmoothIsoMesh(chGrid, isoThresh, vecs, v3.isDragging ? "fast" : "hq");
+        const palSpec = typeof getChdiffPaletteSpec === "function" ? getChdiffPaletteSpec(pal) : getChdiffPaletteSpec("yellow-cyan");
+        const nA = Math.max(1, Math.min(3, Math.round(v3.supercell?.a || 1)));
+        const nB = Math.max(1, Math.min(3, Math.round(v3.supercell?.b || 1)));
+        const Rmat = v3.rotMatrix || [[1,0,0],[0,1,0],[0,0,1]];
+        const glAtoms = projectedAtoms.map(a => ({
+          cx: a.cartX, cy: a.cartY, cz: a.cartZ,
+          covR: getCrystalCovRadius(a.element) * (v3.style === "space-fill" ? 2.15 : 1.0) * atomScale,
+          color: a.color
+        }));
+        const glBonds = (v3.style === "space-fill") ? [] : (topo.bondPairs || []).map(bp => [bp.i, bp.j]);
+        const glCanvas = ChdiffWebGLRenderer.renderScene({
+          width, height, dpr: Math.min(3, dpr),
+          bgRGB: isWhite ? [1.0, 1.0, 1.0] : [0.043, 0.067, 0.125],
+          R: Rmat,
+          center: [centerX, centerY, centerZ],
+          panX: v3.panX || 0,
+          panY: v3.panY || 0,
+          scale: autoScale,
+          vecs, na: nA, nb: nB,
+          atoms: glAtoms,
+          bonds: glBonds,
+          bondRadius: (v3.style === "stick" ? 0.17 : 0.115) * bondWidthScale,
+          smoothMesh, palSpec, isoOpacity,
+          showBox: !!v3.showBox,
+          boxW0: 0, boxW1: 1
+        });
+        if (glCanvas) {
+          ctx.drawImage(glCanvas, 0, 0, width, height);
+          _usedWebGLChdiffOverlay = true;
+        }
+      } else if (cloudStyle === "mesh" && chGrid.grid3d_flat && typeof extractChdiffMarchingTetraMesh === "function") {
         const mesh = extractChdiffMarchingTetraMesh(chGrid, isoThresh, vecs, v3.isDragging ? "fast" : "hq");
         const palSpec = typeof getChdiffPaletteSpec === "function" ? getChdiffPaletteSpec(pal) : null;
         const nA = Math.max(1, Math.min(3, Math.round(v3.supercell?.a || 1)));
@@ -4576,6 +4613,14 @@ function renderCastep3DScene() {
           });
         }
       }
+    }
+  }
+
+  // When WebGL rendered the VESTA smooth isosurface + atoms + bonds, skip redundant Canvas 2D box/bonds/spheres
+  if (_usedWebGLChdiffOverlay) {
+    for (let k = drawItems.length - 1; k >= 0; k--) {
+      const t = drawItems[k].type;
+      if (t === "box_edge" || t === "half_bond") drawItems.splice(k, 1);
     }
   }
 
@@ -4680,10 +4725,12 @@ function renderCastep3DScene() {
         ctx.stroke();
       }
 
-      // Draw pre-cached 96x96 Phong glossy sphere sprite (ultra-fast hardware blit!)
-      const sprite = getCachedSphereSprite(a.color, a.fixed);
-      const drawR = a.radius * (48 / 42);
-      ctx.drawImage(sprite, a.sx - drawR, a.sy - drawR, drawR * 2, drawR * 2);
+      // Draw pre-cached 96x96 Phong glossy sphere sprite (skipped if WebGL already drew the glossy atom + Δρ!)
+      if (!_usedWebGLChdiffOverlay) {
+        const sprite = getCachedSphereSprite(a.color, a.fixed);
+        const drawR = a.radius * (48 / 42);
+        ctx.drawImage(sprite, a.sx - drawR, a.sy - drawR, drawR * 2, drawR * 2);
+      }
 
       if (v3.showSpins && a.spin !== undefined && a.spin !== null && Math.abs(a.spin) >= 0.04) {
         const sVal = Number(a.spin);
@@ -13705,17 +13752,31 @@ function summarizeRawVolumetricGridJS(rawCellGrid, ngx, ngy, ngz, sourceFile, ki
     return out;
   };
 
-  // Downsample 3D grid conservatively for responsive 3D isosurface + arbitrary 2D slice
-  const nxS = Math.min(20, ngx), nyS = Math.min(20, ngy), nzS = Math.min(44, ngz);
+  // Downsample 3D grid with exact periodic trilinear sampling (28x28x64) for smooth VESTA isosurfaces & 2D slices
+  const nxS = Math.min(28, ngx), nyS = Math.min(28, ngy), nzS = Math.min(64, ngz);
   const subFlat = new Array(nxS * nyS * nzS);
+  const sampleRawP = (u, v, w) => {
+    const fx = (((u % 1) + 1) % 1) * ngx;
+    const fy = (((v % 1) + 1) % 1) * ngy;
+    const fz = (((w % 1) + 1) % 1) * ngz;
+    const x0 = Math.floor(fx) % ngx, x1 = (x0 + 1) % ngx, tx = fx - Math.floor(fx);
+    const y0 = Math.floor(fy) % ngy, y1 = (y0 + 1) % ngy, ty = fy - Math.floor(fy);
+    const z0 = Math.floor(fz) % ngz, z1 = (z0 + 1) % ngz, tz = fz - Math.floor(fz);
+    const g = (ix, iy, iz) => rawCellGrid[(ix * ngy + iy) * ngz + iz];
+    const c00 = g(x0, y0, z0) * (1 - tx) + g(x1, y0, z0) * tx;
+    const c10 = g(x0, y1, z0) * (1 - tx) + g(x1, y1, z0) * tx;
+    const c01 = g(x0, y0, z1) * (1 - tx) + g(x1, y0, z1) * tx;
+    const c11 = g(x0, y1, z1) * (1 - tx) + g(x1, y1, z1) * tx;
+    return ((c00 * (1 - ty) + c10 * ty) * (1 - tz) + (c01 * (1 - ty) + c11 * ty) * tz) / vol;
+  };
   let ptr = 0;
   for (let i = 0; i < nxS; i++) {
-    const ix = nxS > 1 ? Math.round((i * (ngx - 1)) / (nxS - 1)) : 0;
+    const u = i / nxS;
     for (let j = 0; j < nyS; j++) {
-      const iy = nyS > 1 ? Math.round((j * (ngy - 1)) / (nyS - 1)) : 0;
+      const v = j / nyS;
       for (let k = 0; k < nzS; k++) {
-        const iz = nzS > 1 ? Math.round((k * (ngz - 1)) / (nzS - 1)) : 0;
-        subFlat[ptr++] = Number((rawCellGrid[(ix * ngy + iy) * ngz + iz] / vol).toFixed(6));
+        const w = k / nzS;
+        subFlat[ptr++] = Number(sampleRawP(u, v, w).toFixed(6));
       }
     }
   }
@@ -13728,6 +13789,7 @@ function summarizeRawVolumetricGridJS(rawCellGrid, ngx, ngy, ngz, sourceFile, ki
     c_length_a: Number(cLen.toFixed(4)),
     ngx, ngy, ngz,
     sample_dims: [nxS, nyS, nzS],
+    periodic_sample: true,
     min_val: Number(minEa3.toFixed(6)),
     max_val: Number(maxEa3.toFixed(6)),
     std_val: Number(stdEa3.toFixed(6)),
@@ -14207,6 +14269,38 @@ function computeChdiffNiceTicks(minV, maxV, targetCount = 5) {
 }
 
 function getChdiffPaletteSpec(palName) {
+  if (palName === "vesta-coral") {
+    return {
+      name: "vesta-coral",
+      posHex: "#cf5c5a",
+      negHex: "#5b69cc",
+      posFill: "rgba(232, 138, 134, 0.34)",
+      negFill: "rgba(124, 136, 222, 0.34)",
+      posStroke: "rgba(156, 62, 60, 0.76)",
+      negStroke: "rgba(58, 68, 152, 0.76)",
+      zeroStroke: "rgba(100, 116, 139, 0.34)",
+      meshPos: { base: [232, 138, 134], shadow: [148, 64, 62], spec: [255, 238, 236] },
+      meshNeg: { base: [126, 138, 222], shadow: [56, 64, 142], spec: [234, 238, 255] },
+      sampleRGB(tNorm) {
+        const s = Math.max(-1, Math.min(1, tNorm));
+        const a = Math.pow(Math.abs(s), 0.88);
+        if (s >= 0) {
+          if (a < 0.55) {
+            const u = a / 0.55;
+            return [Math.round(255 - 15 * u), Math.round(255 - 102 * u), Math.round(255 - 108 * u)];
+          }
+          const u = (a - 0.55) / 0.45;
+          return [Math.round(240 - 48 * u), Math.round(153 - 78 * u), Math.round(147 - 74 * u)];
+        }
+        if (a < 0.55) {
+          const u = a / 0.55;
+          return [Math.round(255 - 115 * u), Math.round(255 - 102 * u), Math.round(255 - 24 * u)];
+        }
+        const u = (a - 0.55) / 0.45;
+        return [Math.round(140 - 72 * u), Math.round(153 - 74 * u), Math.round(231 - 46 * u)];
+      }
+    };
+  }
   if (palName === "red-blue") {
     return {
       name: "red-blue",
@@ -14217,8 +14311,8 @@ function getChdiffPaletteSpec(palName) {
       posStroke: "rgba(153, 27, 27, 0.72)",
       negStroke: "rgba(29, 78, 216, 0.72)",
       zeroStroke: "rgba(100, 116, 139, 0.34)",
-      meshPos: { base: [239, 68, 68], shadow: [145, 22, 22], spec: [255, 232, 232] },
-      meshNeg: { base: [56, 130, 246], shadow: [23, 68, 178], spec: [224, 240, 255] },
+      meshPos: { base: [234, 96, 94], shadow: [142, 32, 34], spec: [255, 232, 232] },
+      meshNeg: { base: [88, 136, 236], shadow: [30, 62, 152], spec: [228, 240, 255] },
       sampleRGB(tNorm) {
         const s = Math.max(-1, Math.min(1, tNorm));
         const a = Math.pow(Math.abs(s), 0.88);
@@ -14304,8 +14398,8 @@ function getChdiffPaletteSpec(palName) {
     posStroke: "rgba(146, 64, 14, 0.72)",
     negStroke: "rgba(14, 116, 144, 0.74)",
     zeroStroke: "rgba(100, 116, 139, 0.34)",
-    meshPos: { base: [252, 206, 22], shadow: [176, 114, 6], spec: [255, 252, 224] },
-    meshNeg: { base: [18, 198, 236], shadow: [8, 100, 148], spec: [224, 251, 255] },
+    meshPos: { base: [250, 206, 44], shadow: [176, 118, 12], spec: [255, 252, 226] },
+    meshNeg: { base: [46, 200, 234], shadow: [14, 106, 148], spec: [228, 252, 255] },
     sampleRGB(tNorm) {
       const s = Math.max(-1, Math.min(1, tNorm));
       const a = Math.pow(Math.abs(s), 0.86);
@@ -14374,211 +14468,1219 @@ const _CHDIFF_CUBE_OFFS = [
   [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
 ];
 
-function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs, quality = "hq") {
-  if (!chGrid || !chGrid.grid3d_flat || !chGrid.sample_dims) {
-    return { posFlat: new Float32Array(0), negFlat: new Float32Array(0), posCount: 0, negCount: 0 };
+// ============================================================================
+// VESTA-Grade High-Resolution Smooth Periodic Isosurface Extractor (v252)
+//   • Uses full raw FFT grid (_rawCellGrid) when available, or periodic Catmull-Rom
+//     tricubic upsampling on compact grids + active-slab Z-focusing (8x sharper!)
+//   • Exact periodic wrapping (u=0 ≡ u=1, v=0 ≡ v=1) — ZERO supercell seams!
+//   • Indexed vertex welding + 2-pass volume-preserving Taubin smoothing
+//   • Hybrid analytical Sobel gradient + area-weighted smooth vertex normals
+//   • Solid VESTA outer boundary cross-section caps (u=0, u=1, v=0, v=1)
+// ============================================================================
+function _chdiffCatmullRom1D(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * (
+    (2.0 * p1) +
+    (-p0 + p2) * t +
+    (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+    (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+  );
+}
+
+function _chdiffCross3(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+}
+function _chdiffDot3(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function _chdiffNorm3(v) {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1.0;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+function extractChdiffSmoothIsoMesh(chGrid, isoVal, vecs, quality = "hq") {
+  const emptyPart = () => ({
+    positions: new Float32Array(0),
+    normals: new Float32Array(0),
+    indices: new Uint32Array(0),
+    triCount: 0,
+    caps: {
+      u0: new Float32Array(0), u1: new Float32Array(0),
+      v0: new Float32Array(0), v1: new Float32Array(0)
+    }
+  });
+  if (!chGrid || (!chGrid._rawCellGrid && (!chGrid.grid3d_flat || !chGrid.sample_dims))) {
+    return { pos: emptyPart(), neg: emptyPart(), _glCache: null };
   }
-  const [srcNx, srcNy, srcNz] = chGrid.sample_dims;
+
+  const hasRaw = !!(chGrid._rawCellGrid && chGrid.ngx >= 2 && chGrid.ngy >= 2 && chGrid.ngz >= 2);
+  const srcNx = hasRaw ? chGrid.ngx : chGrid.sample_dims[0];
+  const srcNy = hasRaw ? chGrid.ngy : chGrid.sample_dims[1];
+  const srcNz = hasRaw ? chGrid.ngz : chGrid.sample_dims[2];
   if (srcNx < 2 || srcNy < 2 || srcNz < 2) {
-    return { posFlat: new Float32Array(0), negFlat: new Float32Array(0), posCount: 0, negCount: 0 };
+    return { pos: emptyPart(), neg: emptyPart(), _glCache: null };
   }
+
   const qTag = quality === "fast" ? "fast" : "hq";
   const iso = Math.max(1e-6, Math.abs(Number(isoVal) || 0.015));
   const vecSig = vecs.map(v => v.map(x => Number(x).toFixed(3)).join(",")).join("|");
-  const cacheKey = `${qTag}_${iso.toFixed(5)}_${srcNx}x${srcNy}x${srcNz}_${vecSig}`;
-  if (chGrid._mcCache && chGrid._mcCache.has(cacheKey)) {
-    return chGrid._mcCache.get(cacheKey);
+  const cacheKey = `smooth252_${qTag}_${hasRaw ? "raw" : "sub"}_${iso.toFixed(5)}_${srcNx}x${srcNy}x${srcNz}_${vecSig}`;
+  if (chGrid._smoothIsoCache && chGrid._smoothIsoCache.has(cacheKey)) {
+    return chGrid._smoothIsoCache.get(cacheKey);
   }
 
-  // Adaptive LOD grid: fast (7x7x16) for 120+fps drag/zoom, hq (13x13x28) for smooth publication render
-  const maxX = qTag === "fast" ? 7 : 13;
-  const maxY = qTag === "fast" ? 7 : 13;
-  const maxZ = qTag === "fast" ? 16 : 28;
-  const nx = Math.min(srcNx, maxX);
-  const ny = Math.min(srcNy, maxY);
-  const nz = Math.min(srcNz, maxZ);
+  const srcArr = hasRaw ? chGrid._rawCellGrid : chGrid.grid3d_flat;
+  const invVol = hasRaw ? (1.0 / (chGrid.cell_volume_a3 > 1e-6 ? chGrid.cell_volume_a3 : 1.0)) : 1.0;
 
-  const srcFlat = chGrid.grid3d_flat;
-  let workGrid;
-  if (nx === srcNx && ny === srcNy && nz === srcNz) {
-    workGrid = srcFlat;
-  } else {
-    workGrid = new Float32Array(nx * ny * nz);
-    const s3 = (i, j, k) => srcFlat[(i * srcNy + j) * srcNz + k] || 0;
-    let ptr = 0;
-    for (let i = 0; i < nx; i++) {
-      const fx = (i / (nx - 1)) * (srcNx - 1);
-      const x0 = Math.floor(fx), x1 = Math.min(srcNx - 1, x0 + 1), tx = fx - x0;
-      for (let j = 0; j < ny; j++) {
-        const fy = (j / (ny - 1)) * (srcNy - 1);
-        const y0 = Math.floor(fy), y1 = Math.min(srcNy - 1, y0 + 1), ty = fy - y0;
-        for (let k = 0; k < nz; k++) {
-          const fz = (k / (nz - 1)) * (srcNz - 1);
-          const z0 = Math.floor(fz), z1 = Math.min(srcNz - 1, z0 + 1), tz = fz - z0;
-          const c00 = s3(x0, y0, z0) * (1 - tx) + s3(x1, y0, z0) * tx;
-          const c10 = s3(x0, y1, z0) * (1 - tx) + s3(x1, y1, z0) * tx;
-          const c01 = s3(x0, y0, z1) * (1 - tx) + s3(x1, y0, z1) * tx;
-          const c11 = s3(x0, y1, z1) * (1 - tx) + s3(x1, y1, z1) * tx;
-          workGrid[ptr++] = (c00 * (1 - ty) + c10 * ty) * (1 - tz) + (c01 * (1 - ty) + c11 * ty) * tz;
+  // 1) Detect active Z-slab window so vacuum slabs focus 100% of Z-resolution on the crystal!
+  let activeKMin = srcNz, activeKMax = -1;
+  const zThresh = iso * 0.35;
+  for (let k = 0; k < srcNz; k++) {
+    let hit = false;
+    for (let i = 0; i < srcNx && !hit; i++) {
+      const base = i * srcNy * srcNz + k;
+      for (let j = 0; j < srcNy; j++) {
+        if (Math.abs((srcArr[base + j * srcNz] || 0) * invVol) >= zThresh) {
+          hit = true;
+          break;
         }
+      }
+    }
+    if (hit) {
+      if (k < activeKMin) activeKMin = k;
+      if (k > activeKMax) activeKMax = k;
+    }
+  }
+  if (activeKMax < activeKMin) {
+    const emptyRes = { pos: emptyPart(), neg: emptyPart(), _glCache: null };
+    if (!chGrid._smoothIsoCache) chGrid._smoothIsoCache = new Map();
+    chGrid._smoothIsoCache.set(cacheKey, emptyRes);
+    return emptyRes;
+  }
+
+  const padZ = Math.max(2, Math.ceil(srcNz * 0.04));
+  let isZSubBand = false;
+  let wLo = 0.0, wHi = 1.0;
+  if (activeKMin > padZ && activeKMax < srcNz - 1 - padZ) {
+    const kLo = Math.max(0, activeKMin - padZ);
+    const kHi = Math.min(srcNz - 1, activeKMax + padZ);
+    const fracSpan = (kHi - kLo) / srcNz;
+    if (fracSpan > 0.04 && fracSpan < 0.86) {
+      isZSubBand = true;
+      wLo = kLo / srcNz;
+      wHi = kHi / srcNz;
+    }
+  }
+
+  // 2) Choose high-res extraction grid dimensions (dense enough for silky VESTA curves!)
+  let nx, ny, nz;
+  if (qTag === "fast") {
+    nx = 22; ny = 22; nz = 38;
+  } else {
+    nx = Math.max(32, Math.min(42, Math.max(srcNx, 36)));
+    ny = Math.max(32, Math.min(42, Math.max(srcNy, 36)));
+    nz = isZSubBand
+      ? Math.max(52, Math.min(76, Math.round((wHi - wLo) * Math.max(srcNz * 1.5, 110))))
+      : Math.max(52, Math.min(84, Math.max(srcNz, 58)));
+  }
+
+  // 3) Separable 3-pass Periodic Catmull-Rom Cubic Resampling (X -> Y -> Z, O(N) ultra-fast!)
+  const bufX = new Float32Array(nx * srcNy * srcNz);
+  for (let i = 0; i < nx; i++) {
+    const fx = (i / nx) * srcNx;
+    const x1 = Math.floor(fx) % srcNx;
+    const tx = fx - Math.floor(fx);
+    const x0 = (x1 - 1 + srcNx) % srcNx;
+    const x2 = (x1 + 1) % srcNx;
+    const x3 = (x1 + 2) % srcNx;
+    const b0 = x0 * srcNy * srcNz, b1 = x1 * srcNy * srcNz, b2 = x2 * srcNy * srcNz, b3 = x3 * srcNy * srcNz;
+    const dstBase = i * srcNy * srcNz;
+    for (let jk = 0, lenJK = srcNy * srcNz; jk < lenJK; jk++) {
+      bufX[dstBase + jk] = _chdiffCatmullRom1D(
+        (srcArr[b0 + jk] || 0) * invVol,
+        (srcArr[b1 + jk] || 0) * invVol,
+        (srcArr[b2 + jk] || 0) * invVol,
+        (srcArr[b3 + jk] || 0) * invVol,
+        tx
+      );
+    }
+  }
+
+  const bufXY = new Float32Array(nx * ny * srcNz);
+  for (let i = 0; i < nx; i++) {
+    const srcI = i * srcNy * srcNz;
+    const dstI = i * ny * srcNz;
+    for (let j = 0; j < ny; j++) {
+      const fy = (j / ny) * srcNy;
+      const y1 = Math.floor(fy) % srcNy;
+      const ty = fy - Math.floor(fy);
+      const y0 = (y1 - 1 + srcNy) % srcNy;
+      const y2 = (y1 + 1) % srcNy;
+      const y3 = (y1 + 2) % srcNy;
+      const o0 = srcI + y0 * srcNz, o1 = srcI + y1 * srcNz, o2 = srcI + y2 * srcNz, o3 = srcI + y3 * srcNz;
+      const dstJ = dstI + j * srcNz;
+      for (let k = 0; k < srcNz; k++) {
+        bufXY[dstJ + k] = _chdiffCatmullRom1D(bufX[o0 + k], bufX[o1 + k], bufX[o2 + k], bufX[o3 + k], ty);
       }
     }
   }
 
-  const g3 = (i, j, k) => workGrid[(i * ny + j) * nz + k] || 0;
+  let workGrid = new Float32Array(nx * ny * nz);
+  const kDenom = isZSubBand ? Math.max(1, nz - 1) : nz;
+  const zTab0 = new Int32Array(nz), zTab1 = new Int32Array(nz), zTab2 = new Int32Array(nz), zTab3 = new Int32Array(nz);
+  const zTabT = new Float32Array(nz);
+  for (let k = 0; k < nz; k++) {
+    const w = isZSubBand ? (wLo + (k / kDenom) * (wHi - wLo)) : (k / nz);
+    const fz = (((w % 1) + 1) % 1) * srcNz;
+    const z1 = Math.floor(fz) % srcNz;
+    zTab1[k] = z1;
+    zTab0[k] = (z1 - 1 + srcNz) % srcNz;
+    zTab2[k] = (z1 + 1) % srcNz;
+    zTab3[k] = (z1 + 2) % srcNz;
+    zTabT[k] = fz - Math.floor(fz);
+  }
+  for (let ij = 0, lenIJ = nx * ny; ij < lenIJ; ij++) {
+    const sOff = ij * srcNz;
+    const dOff = ij * nz;
+    for (let k = 0; k < nz; k++) {
+      workGrid[dOff + k] = _chdiffCatmullRom1D(
+        bufXY[sOff + zTab0[k]], bufXY[sOff + zTab1[k]], bufXY[sOff + zTab2[k]], bufXY[sOff + zTab3[k]], zTabT[k]
+      );
+    }
+  }
+
+  // 4) Gentle separable 3D binomial smoothing (removes DFT plane-wave ripple while preserving lobes)
+  const wSide = (hasRaw && srcNx >= 28 && srcNy >= 28) ? 0.055 : 0.11;
+  const wMid = 1.0 - 2.0 * wSide;
+  const tmpG = new Float32Array(nx * ny * nz);
+  // Smooth X (periodic)
+  for (let i = 0; i < nx; i++) {
+    const im = (i - 1 + nx) % nx, ip = (i + 1) % nx;
+    const om = im * ny * nz, o0 = i * ny * nz, op = ip * ny * nz;
+    for (let jk = 0, l = ny * nz; jk < l; jk++) {
+      tmpG[o0 + jk] = wSide * (workGrid[om + jk] + workGrid[op + jk]) + wMid * workGrid[o0 + jk];
+    }
+  }
+  // Smooth Y (periodic)
+  for (let i = 0; i < nx; i++) {
+    const base = i * ny * nz;
+    for (let j = 0; j < ny; j++) {
+      const jm = (j - 1 + ny) % ny, jp = (j + 1) % ny;
+      const om = base + jm * nz, o0 = base + j * nz, op = base + jp * nz;
+      for (let k = 0; k < nz; k++) {
+        workGrid[o0 + k] = wSide * (tmpG[om + k] + tmpG[op + k]) + wMid * tmpG[o0 + k];
+      }
+    }
+  }
+  // Smooth Z (periodic if full cell, clamped if sub-band)
+  for (let ij = 0, l = nx * ny; ij < l; ij++) {
+    const base = ij * nz;
+    for (let k = 0; k < nz; k++) {
+      const km = isZSubBand ? Math.max(0, k - 1) : ((k - 1 + nz) % nz);
+      const kp = isZSubBand ? Math.min(nz - 1, k + 1) : ((k + 1) % nz);
+      tmpG[base + k] = wSide * (workGrid[base + km] + workGrid[base + kp]) + wMid * workGrid[base + k];
+    }
+  }
+  workGrid = tmpG;
+
+  // Periodic grid accessor & smooth central-difference gradient
+  const g3 = (i, j, k) => {
+    const ii = i === nx ? 0 : i;
+    const jj = j === ny ? 0 : j;
+    const kk = isZSubBand ? Math.max(0, Math.min(nz - 1, k)) : (k === nz ? 0 : k);
+    return workGrid[(ii * ny + jj) * nz + kk];
+  };
+
   const invT = _chdiffInvertTranspose3x3(vecs);
   const [aV, bV, cV] = vecs;
-  const invNx = 1.0 / (nx - 1), invNy = 1.0 / (ny - 1), invNz = 1.0 / (nz - 1);
+  const invNx = 1.0 / nx, invNy = 1.0 / ny;
+  const zScaleDeriv = isZSubBand ? ((nz - 1) / Math.max(1e-6, wHi - wLo)) : nz;
+  const kCellCount = isZSubBand ? (nz - 1) : nz;
 
-  const gradCache = new Map();
-  const getVertexGrad = (i, j, k) => {
-    const idx = (i * ny + j) * nz + k;
-    let gr = gradCache.get(idx);
-    if (gr) return gr;
-    const im = i === 0 ? nx - 2 : i - 1;
-    const ip = i === nx - 1 ? 1 : i + 1;
-    const jm = j === 0 ? ny - 2 : j - 1;
-    const jp = j === ny - 1 ? 1 : j + 1;
-    const km = k > 0 ? k - 1 : 0;
-    const kp = k < nz - 1 ? k + 1 : nz - 1;
-    const du = (g3(ip, j, k) - g3(im, j, k)) * 0.5 * (nx - 1);
-    const dv = (g3(i, jp, k) - g3(i, jm, k)) * 0.5 * (ny - 1);
-    const dw = (g3(i, j, kp) - g3(i, j, km)) / Math.max(1, kp - km) * (nz - 1);
-    gr = [
-      invT[0][0] * du + invT[0][1] * dv + invT[0][2] * dw,
-      invT[1][0] * du + invT[1][1] * dv + invT[1][2] * dw,
-      invT[2][0] * du + invT[2][1] * dv + invT[2][2] * dw
-    ];
-    gradCache.set(idx, gr);
-    return gr;
+  const gradX = new Float32Array(nx * ny * nz);
+  const gradY = new Float32Array(nx * ny * nz);
+  const gradZ = new Float32Array(nx * ny * nz);
+  for (let i = 0; i < nx; i++) {
+    const im = (i - 1 + nx) % nx, ip = (i + 1) % nx;
+    for (let j = 0; j < ny; j++) {
+      const jm = (j - 1 + ny) % ny, jp = (j + 1) % ny;
+      const base = (i * ny + j) * nz;
+      for (let k = 0; k < nz; k++) {
+        const km = isZSubBand ? Math.max(0, k - 1) : ((k - 1 + nz) % nz);
+        const kp = isZSubBand ? Math.min(nz - 1, k + 1) : ((k + 1) % nz);
+        const du = (workGrid[(ip * ny + j) * nz + k] - workGrid[(im * ny + j) * nz + k]) * 0.5 * nx;
+        const dv = (workGrid[(i * ny + jp) * nz + k] - workGrid[(i * ny + jm) * nz + k]) * 0.5 * ny;
+        const dwDen = isZSubBand ? Math.max(1, kp - km) : 2.0;
+        const dw = (workGrid[base + kp] - workGrid[base + km]) / dwDen * zScaleDeriv;
+        gradX[base + k] = invT[0][0] * du + invT[0][1] * dv + invT[0][2] * dw;
+        gradY[base + k] = invT[1][0] * du + invT[1][1] * dv + invT[1][2] * dw;
+        gradZ[base + k] = invT[2][0] * du + invT[2][1] * dv + invT[2][2] * dw;
+      }
+    }
+  }
+  const getGrad = (i, j, k) => {
+    const ii = i === nx ? 0 : i;
+    const jj = j === ny ? 0 : j;
+    const kk = isZSubBand ? Math.max(0, Math.min(nz - 1, k)) : (k === nz ? 0 : k);
+    const idx = (ii * ny + jj) * nz + kk;
+    return [gradX[idx], gradY[idx], gradZ[idx]];
   };
 
-  const posBuf = [];
-  const negBuf = [];
-  const cVals = new Float64Array(8);
-  const fVals = new Float64Array(8);
-  const cPos = new Array(8);
-  const cGrad = new Array(8);
+  // Outward unit-cell boundary normals for solid VESTA cross-section caps
+  const cellDetSign = _chdiffDot3(aV, _chdiffCross3(bV, cV)) >= 0 ? 1.0 : -1.0;
+  const nU1 = _chdiffNorm3(_chdiffCross3(bV, cV).map(x => x * cellDetSign));
+  const nU0 = [-nU1[0], -nU1[1], -nU1[2]];
+  const nV1 = _chdiffNorm3(_chdiffCross3(cV, aV).map(x => x * cellDetSign));
+  const nV0 = [-nV1[0], -nV1[1], -nV1[2]];
 
-  const emitIsoInCube = (targetBuf, signMult) => {
-    let anyIn = false, anyOut = false;
-    for (let c = 0; c < 8; c++) {
-      const f = signMult * cVals[c] - iso;
-      fVals[c] = f;
-      if (f >= 0) anyIn = true; else anyOut = true;
-    }
-    if (!anyIn || !anyOut) return;
+  const strideN = (ny + 1) * (nz + 1);
+  const strideK = nz + 1;
+  const nodeId = (i, j, k) => i * strideN + j * strideK + k;
+  const MAX_NODE_MULT = 524288; // > (43*43*85 = 157,165)
 
-    const interpEdge = (ia, ib) => {
+  const buildSignPart = (signMult) => {
+    const edgeToVert = new Map();
+    const posArr = [];
+    const nrmArr = [];
+    const pinArr = [];
+    const idxArr = [];
+
+    const cVals = new Float64Array(8);
+    const fVals = new Float64Array(8);
+    const cIds = new Int32Array(8);
+    const cPos = new Array(8);
+    const cGrad = new Array(8);
+    const cPin = new Uint8Array(8);
+
+    const getEdgeVert = (ia, ib) => {
+      let idA = cIds[ia], idB = cIds[ib];
+      if (idA > idB) { const t = idA; idA = idB; idB = t; }
+      const eKey = idA * MAX_NODE_MULT + idB;
+      let vi = edgeToVert.get(eKey);
+      if (vi !== undefined) return vi;
+
       const fa = fVals[ia], fb = fVals[ib];
       const denom = fb - fa;
-      const t = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, -fa / denom)) : 0.5;
+      const t = Math.abs(denom) > 1e-12 ? Math.max(0.0, Math.min(1.0, -fa / denom)) : 0.5;
       const pa = cPos[ia], pb = cPos[ib];
       const ga = cGrad[ia], gb = cGrad[ib];
-      return [
-        pa[0] + (pb[0] - pa[0]) * t,
-        pa[1] + (pb[1] - pa[1]) * t,
-        pa[2] + (pb[2] - pa[2]) * t,
-        -(ga[0] + (gb[0] - ga[0]) * t) * signMult,
-        -(ga[1] + (gb[1] - ga[1]) * t) * signMult,
-        -(ga[2] + (gb[2] - ga[2]) * t) * signMult
-      ];
+      const vx = pa[0] + (pb[0] - pa[0]) * t;
+      const vy = pa[1] + (pb[1] - pa[1]) * t;
+      const vz = pa[2] + (pb[2] - pa[2]) * t;
+      let gnx = -(ga[0] + (gb[0] - ga[0]) * t) * signMult;
+      let gny = -(ga[1] + (gb[1] - ga[1]) * t) * signMult;
+      let gnz = -(ga[2] + (gb[2] - ga[2]) * t) * signMult;
+      const gl = Math.hypot(gnx, gny, gnz) || 1.0;
+      gnx /= gl; gny /= gl; gnz /= gl;
+
+      vi = posArr.length / 3;
+      posArr.push(vx, vy, vz);
+      nrmArr.push(gnx, gny, gnz);
+      // Pin vertices sitting on periodic u/v boundary planes so supercell tiles & caps stay 100% watertight
+      const onSameBoundary = (cPin[ia] & cPin[ib]) !== 0;
+      pinArr.push(onSameBoundary ? 1 : 0);
+      edgeToVert.set(eKey, vi);
+      return vi;
     };
 
-    const pushTri = (p0, p1, p2) => {
-      let nxM = p0[3] + p1[3] + p2[3];
-      let nyM = p0[4] + p1[4] + p2[4];
-      let nzM = p0[5] + p1[5] + p2[5];
-      let len = Math.hypot(nxM, nyM, nzM);
-      if (len < 1e-10) {
-        const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-        const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
-        nxM = uy * vz - uz * vy;
-        nyM = uz * vx - ux * vz;
-        nzM = ux * vy - uy * vx;
-        len = Math.hypot(nxM, nyM, nzM) || 1.0;
-      }
-      targetBuf.push(
-        p0[0], p0[1], p0[2],
-        p1[0], p1[1], p1[2],
-        p2[0], p2[1], p2[2],
-        nxM / len, nyM / len, nzM / len
-      );
-    };
-
-    for (let t = 0; t < 6; t++) {
-      const tet = _CHDIFF_KUHN_TETS[t];
-      const ins = [];
-      const outs = [];
-      for (let m = 0; m < 4; m++) {
-        const ci = tet[m];
-        if (fVals[ci] >= 0) ins.push(ci); else outs.push(ci);
-      }
-      if (ins.length === 0 || ins.length === 4) continue;
-      if (ins.length === 1) {
-        const a = ins[0];
-        pushTri(interpEdge(a, outs[0]), interpEdge(a, outs[1]), interpEdge(a, outs[2]));
-      } else if (ins.length === 3) {
-        const a = outs[0];
-        pushTri(interpEdge(a, ins[0]), interpEdge(a, ins[1]), interpEdge(a, ins[2]));
+    const emitTri = (v0, v1, v2) => {
+      if (v0 === v1 || v1 === v2 || v2 === v0) return;
+      const o0 = v0 * 3, o1 = v1 * 3, o2 = v2 * 3;
+      const ux = posArr[o1] - posArr[o0], uy = posArr[o1 + 1] - posArr[o0 + 1], uz = posArr[o1 + 2] - posArr[o0 + 2];
+      const vx = posArr[o2] - posArr[o0], vy = posArr[o2 + 1] - posArr[o0 + 1], vz = posArr[o2 + 2] - posArr[o0 + 2];
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+      const nxM = nrmArr[o0] + nrmArr[o1] + nrmArr[o2];
+      const nyM = nrmArr[o0 + 1] + nrmArr[o1 + 1] + nrmArr[o2 + 1];
+      const nzM = nrmArr[o0 + 2] + nrmArr[o1 + 2] + nrmArr[o2 + 2];
+      if (cx * nxM + cy * nyM + cz * nzM >= 0) {
+        idxArr.push(v0, v1, v2);
       } else {
-        const p0 = interpEdge(ins[0], outs[0]);
-        const p1 = interpEdge(ins[0], outs[1]);
-        const p2 = interpEdge(ins[1], outs[1]);
-        const p3 = interpEdge(ins[1], outs[0]);
-        pushTri(p0, p1, p2);
-        pushTri(p0, p2, p3);
+        idxArr.push(v0, v2, v1);
+      }
+    };
+
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < ny; j++) {
+        for (let k = 0; k < kCellCount; k++) {
+          let anyIn = false, anyOut = false;
+          for (let c = 0; c < 8; c++) {
+            const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
+            const val = g3(i + di, j + dj, k + dk);
+            cVals[c] = val;
+            const f = signMult * val - iso;
+            fVals[c] = f;
+            if (f >= 0) anyIn = true; else anyOut = true;
+          }
+          if (!anyIn || !anyOut) continue;
+
+          for (let c = 0; c < 8; c++) {
+            const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
+            const ii = i + di, jj = j + dj, kk = k + dk;
+            const u = ii * invNx;
+            const v = jj * invNy;
+            const w = isZSubBand ? (wLo + (kk / kDenom) * (wHi - wLo)) : (kk / nz);
+            cIds[c] = nodeId(ii, jj, kk);
+            cPos[c] = [
+              u * aV[0] + v * bV[0] + w * cV[0],
+              u * aV[1] + v * bV[1] + w * cV[1],
+              u * aV[2] + v * bV[2] + w * cV[2]
+            ];
+            cGrad[c] = getGrad(ii, jj, kk);
+            let pm = 0;
+            if (ii === 0) pm |= 1; else if (ii === nx) pm |= 2;
+            if (jj === 0) pm |= 4; else if (jj === ny) pm |= 8;
+            if (kk === 0) pm |= 16; else if (kk === kCellCount) pm |= 32;
+            cPin[c] = pm;
+          }
+
+          for (let t = 0; t < 6; t++) {
+            const tet = _CHDIFF_KUHN_TETS[t];
+            let nIn = 0;
+            const ins = [0, 0, 0, 0], outs = [0, 0, 0, 0];
+            let nOut = 0;
+            for (let m = 0; m < 4; m++) {
+              const ci = tet[m];
+              if (fVals[ci] >= 0) ins[nIn++] = ci; else outs[nOut++] = ci;
+            }
+            if (nIn === 0 || nIn === 4) continue;
+            if (nIn === 1) {
+              const a = ins[0];
+              emitTri(getEdgeVert(a, outs[0]), getEdgeVert(a, outs[1]), getEdgeVert(a, outs[2]));
+            } else if (nIn === 3) {
+              const a = outs[0];
+              emitTri(getEdgeVert(a, ins[0]), getEdgeVert(a, ins[1]), getEdgeVert(a, ins[2]));
+            } else {
+              const v0 = getEdgeVert(ins[0], outs[0]);
+              const v1 = getEdgeVert(ins[0], outs[1]);
+              const v2 = getEdgeVert(ins[1], outs[1]);
+              const v3 = getEdgeVert(ins[1], outs[0]);
+              emitTri(v0, v1, v2);
+              emitTri(v0, v2, v3);
+            }
+          }
+        }
       }
     }
+
+    const vCount = posArr.length / 3;
+    const tCount = idxArr.length / 3;
+    const positions = new Float32Array(posArr);
+    const gradNrms = new Float32Array(nrmArr);
+    const indices = new Uint32Array(idxArr);
+
+    // 5) 2-Pass Volume-Preserving Taubin Smoothing (λ=+0.44, μ=-0.46) on interior vertices
+    if (vCount > 0 && tCount > 0) {
+      const sumP = new Float32Array(vCount * 3);
+      const cntP = new Uint16Array(vCount);
+      const smoothPass = (weight) => {
+        sumP.fill(0);
+        cntP.fill(0);
+        for (let t = 0; t < tCount; t++) {
+          const i0 = indices[t * 3], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
+          const o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3;
+          const x0 = positions[o0], y0 = positions[o0 + 1], z0 = positions[o0 + 2];
+          const x1 = positions[o1], y1 = positions[o1 + 1], z1 = positions[o1 + 2];
+          const x2 = positions[o2], y2 = positions[o2 + 1], z2 = positions[o2 + 2];
+          sumP[o0] += x1 + x2; sumP[o0 + 1] += y1 + y2; sumP[o0 + 2] += z1 + z2; cntP[i0] += 2;
+          sumP[o1] += x0 + x2; sumP[o1 + 1] += y0 + y2; sumP[o1 + 2] += z0 + z2; cntP[i1] += 2;
+          sumP[o2] += x0 + x1; sumP[o2 + 1] += y0 + y1; sumP[o2 + 2] += z0 + z1; cntP[i2] += 2;
+        }
+        for (let v = 0; v < vCount; v++) {
+          if (pinArr[v] || cntP[v] === 0) continue;
+          const invC = 1.0 / cntP[v];
+          const o = v * 3;
+          positions[o]     += weight * (sumP[o] * invC - positions[o]);
+          positions[o + 1] += weight * (sumP[o + 1] * invC - positions[o + 1]);
+          positions[o + 2] += weight * (sumP[o + 2] * invC - positions[o + 2]);
+        }
+      };
+      const nIters = qTag === "fast" ? 1 : 2;
+      for (let it = 0; it < nIters; it++) {
+        smoothPass(0.44);
+        smoothPass(-0.46);
+      }
+    }
+
+    // 6) Hybrid Silky Vertex Normals (42% analytical gradient + 58% area-weighted smooth mesh normal)
+    const normals = new Float32Array(vCount * 3);
+    for (let t = 0; t < tCount; t++) {
+      const i0 = indices[t * 3], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
+      const o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3;
+      const ux = positions[o1] - positions[o0], uy = positions[o1 + 1] - positions[o0 + 1], uz = positions[o1 + 2] - positions[o0 + 2];
+      const vx = positions[o2] - positions[o0], vy = positions[o2 + 1] - positions[o0 + 1], vz = positions[o2 + 2] - positions[o0 + 2];
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+      normals[o0] += cx; normals[o0 + 1] += cy; normals[o0 + 2] += cz;
+      normals[o1] += cx; normals[o1 + 1] += cy; normals[o1 + 2] += cz;
+      normals[o2] += cx; normals[o2 + 1] += cy; normals[o2 + 2] += cz;
+    }
+    for (let v = 0; v < vCount; v++) {
+      const o = v * 3;
+      let mx = normals[o], my = normals[o + 1], mz = normals[o + 2];
+      const ml = Math.hypot(mx, my, mz);
+      const gx = gradNrms[o], gy = gradNrms[o + 1], gz = gradNrms[o + 2];
+      if (ml > 1e-10) {
+        mx /= ml; my /= ml; mz /= ml;
+        if (mx * gx + my * gy + mz * gz > -0.15) {
+          mx = 0.58 * mx + 0.42 * gx;
+          my = 0.58 * my + 0.42 * gy;
+          mz = 0.58 * mz + 0.42 * gz;
+          const bl = Math.hypot(mx, my, mz) || 1.0;
+          normals[o] = mx / bl; normals[o + 1] = my / bl; normals[o + 2] = mz / bl;
+        } else {
+          normals[o] = mx; normals[o + 1] = my; normals[o + 2] = mz;
+        }
+      } else {
+        normals[o] = gx; normals[o + 1] = gy; normals[o + 2] = gz;
+      }
+    }
+
+    // 7) Solid VESTA Outer Cross-Section Boundary Caps on u=0, u=1, v=0, v=1
+    const buildWallCap = (wallType, outN) => {
+      const out = [];
+      const pushCapTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        if (cx * outN[0] + cy * outN[1] + cz * outN[2] >= 0) {
+          out.push(
+            a[0], a[1], a[2], outN[0], outN[1], outN[2],
+            b[0], b[1], b[2], outN[0], outN[1], outN[2],
+            c[0], c[1], c[2], outN[0], outN[1], outN[2]
+          );
+        } else {
+          out.push(
+            a[0], a[1], a[2], outN[0], outN[1], outN[2],
+            c[0], c[1], c[2], outN[0], outN[1], outN[2],
+            b[0], b[1], b[2], outN[0], outN[1], outN[2]
+          );
+        }
+      };
+      const lerpP = (pa, fa, pb, fb) => {
+        const d = fb - fa;
+        const t = Math.abs(d) > 1e-12 ? Math.max(0, Math.min(1, -fa / d)) : 0.5;
+        return [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t, pa[2] + (pb[2] - pa[2]) * t];
+      };
+      const clipTri = (p0, f0, p1, f1, p2, f2) => {
+        const pts = [[p0, f0], [p1, f1], [p2, f2]];
+        const ins = pts.filter(x => x[1] >= 0);
+        const outs = pts.filter(x => x[1] < 0);
+        if (ins.length === 0) return;
+        if (ins.length === 3) { pushCapTri(p0, p1, p2); return; }
+        if (ins.length === 1) {
+          const [a, fa] = ins[0];
+          const [b, fb] = outs[0];
+          const [c, fc] = outs[1];
+          pushCapTri(a, lerpP(a, fa, b, fb), lerpP(a, fa, c, fc));
+          return;
+        }
+        const [a, fa] = ins[0];
+        const [b, fb] = ins[1];
+        const [c, fc] = outs[0];
+        const ac = lerpP(a, fa, c, fc);
+        const bc = lerpP(b, fb, c, fc);
+        pushCapTri(a, b, bc);
+        pushCapTri(a, bc, ac);
+      };
+
+      const isUWall = (wallType === "u0" || wallType === "u1");
+      const nA = isUWall ? ny : nx;
+      const fixedU = wallType === "u1" ? 1.0 : 0.0;
+      const fixedV = wallType === "v1" ? 1.0 : 0.0;
+      const ptAt = (aIdx, kIdx) => {
+        const u = isUWall ? fixedU : (aIdx * invNx);
+        const v = isUWall ? (aIdx * invNy) : fixedV;
+        const w = isZSubBand ? (wLo + (kIdx / kDenom) * (wHi - wLo)) : (kIdx / nz);
+        const val = isUWall ? g3(0, aIdx, kIdx) : g3(aIdx, 0, kIdx);
+        return {
+          p: [u * aV[0] + v * bV[0] + w * cV[0], u * aV[1] + v * bV[1] + w * cV[1], u * aV[2] + v * bV[2] + w * cV[2]],
+          f: signMult * val - iso
+        };
+      };
+      for (let ai = 0; ai < nA; ai++) {
+        for (let ki = 0; ki < kCellCount; ki++) {
+          const q0 = ptAt(ai, ki), q1 = ptAt(ai + 1, ki), q2 = ptAt(ai + 1, ki + 1), q3 = ptAt(ai, ki + 1);
+          if (q0.f < 0 && q1.f < 0 && q2.f < 0 && q3.f < 0) continue;
+          clipTri(q0.p, q0.f, q1.p, q1.f, q2.p, q2.f);
+          clipTri(q0.p, q0.f, q2.p, q2.f, q3.p, q3.f);
+        }
+      }
+      return new Float32Array(out);
+    };
+
+    return {
+      positions,
+      normals,
+      indices,
+      triCount: tCount,
+      caps: {
+        u0: buildWallCap("u0", nU0),
+        u1: buildWallCap("u1", nU1),
+        v0: buildWallCap("v0", nV0),
+        v1: buildWallCap("v1", nV1)
+      }
+    };
   };
-
-  for (let i = 0; i < nx - 1; i++) {
-    for (let j = 0; j < ny - 1; j++) {
-      for (let k = 0; k < nz - 1; k++) {
-        let minV = 1e9, maxV = -1e9;
-        for (let c = 0; c < 8; c++) {
-          const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
-          const v = g3(i + di, j + dj, k + dk);
-          cVals[c] = v;
-          if (v < minV) minV = v;
-          if (v > maxV) maxV = v;
-        }
-        const hasPos = (maxV >= iso && minV < iso);
-        const hasNeg = (minV <= -iso && maxV > -iso);
-        if (!hasPos && !hasNeg) continue;
-
-        for (let c = 0; c < 8; c++) {
-          const [di, dj, dk] = _CHDIFF_CUBE_OFFS[c];
-          const ii = i + di, jj = j + dj, kk = k + dk;
-          const u = ii * invNx, v = jj * invNy, w = kk * invNz;
-          cPos[c] = [
-            u * aV[0] + v * bV[0] + w * cV[0],
-            u * aV[1] + v * bV[1] + w * cV[1],
-            u * aV[2] + v * bV[2] + w * cV[2]
-          ];
-          cGrad[c] = getVertexGrad(ii, jj, kk);
-        }
-        if (hasPos) emitIsoInCube(posBuf, 1.0);
-        if (hasNeg) emitIsoInCube(negBuf, -1.0);
-      }
-    }
-  }
 
   const result = {
-    posFlat: new Float32Array(posBuf),
-    negFlat: new Float32Array(negBuf),
-    posCount: Math.floor(posBuf.length / 12),
-    negCount: Math.floor(negBuf.length / 12)
+    pos: buildSignPart(1.0),
+    neg: buildSignPart(-1.0),
+    _glCache: null
   };
-  if (!chGrid._mcCache) chGrid._mcCache = new Map();
-  if (chGrid._mcCache.size >= 8) {
-    const oldest = chGrid._mcCache.keys().next().value;
-    chGrid._mcCache.delete(oldest);
+  if (!chGrid._smoothIsoCache) chGrid._smoothIsoCache = new Map();
+  if (chGrid._smoothIsoCache.size >= 6) {
+    const oldestKey = chGrid._smoothIsoCache.keys().next().value;
+    const oldVal = chGrid._smoothIsoCache.get(oldestKey);
+    if (oldVal && oldVal._glCache && window.ChdiffWebGLRenderer) {
+      window.ChdiffWebGLRenderer.disposeMeshCache(oldVal);
+    }
+    chGrid._smoothIsoCache.delete(oldestKey);
   }
-  chGrid._mcCache.set(cacheKey, result);
+  chGrid._smoothIsoCache.set(cacheKey, result);
   return result;
 }
+window.extractChdiffSmoothIsoMesh = extractChdiffSmoothIsoMesh;
+
+// Backward-compatible flat triangle wrapper (used only if WebGL is unavailable on device)
+function extractChdiffMarchingTetraMesh(chGrid, isoVal, vecs, quality = "hq") {
+  const sm = extractChdiffSmoothIsoMesh(chGrid, isoVal, vecs, quality === "fast" ? "fast" : "hq");
+  const flattenPart = (part) => {
+    const tc = part.triCount;
+    const out = new Float32Array(tc * 12);
+    const pos = part.positions, nrm = part.normals, idx = part.indices;
+    for (let t = 0; t < tc; t++) {
+      const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
+      const o = t * 12;
+      out[o] = pos[i0]; out[o + 1] = pos[i0 + 1]; out[o + 2] = pos[i0 + 2];
+      out[o + 3] = pos[i1]; out[o + 4] = pos[i1 + 1]; out[o + 5] = pos[i1 + 2];
+      out[o + 6] = pos[i2]; out[o + 7] = pos[i2 + 1]; out[o + 8] = pos[i2 + 2];
+      let nx = nrm[i0] + nrm[i1] + nrm[i2], ny = nrm[i0 + 1] + nrm[i1 + 1] + nrm[i2 + 1], nz = nrm[i0 + 2] + nrm[i1 + 2] + nrm[i2 + 2];
+      const l = Math.hypot(nx, ny, nz) || 1.0;
+      out[o + 9] = nx / l; out[o + 10] = ny / l; out[o + 11] = nz / l;
+    }
+    return out;
+  };
+  return {
+    posFlat: flattenPart(sm.pos),
+    negFlat: flattenPart(sm.neg),
+    posCount: sm.pos.triCount,
+    negCount: sm.neg.triCount
+  };
+}
 window.extractChdiffMarchingTetraMesh = extractChdiffMarchingTetraMesh;
+
+// ============================================================================
+// Hardware-Accelerated Zero-Dependency WebGL VESTA 3D Renderer (v252)
+//   • True 24-bit hardware Z-buffer + per-pixel VESTA studio Phong lighting
+//   • Clean 3-Pass Depth-Prepassed Translucency (ZERO blotchy double-alpha!)
+//   • Glossy 32x22 spheres + 24-segment split-color bond cylinders + solid caps
+// ============================================================================
+window.ChdiffWebGLRenderer = (function () {
+  let _canvas = null;
+  let _gl = null;
+  let _prog = null;
+  let _loc = null;
+  let _sphere = null;
+  let _cyl = null;
+  let _boxBuf = null;
+  let _hasUint32 = false;
+  let _failed = false;
+
+  const VS_SRC = `
+    attribute vec3 aPos;
+    attribute vec3 aNrm;
+    uniform mat3 uRot;
+    uniform mat3 uModelMat;
+    uniform mat3 uNormalMat;
+    uniform vec3 uOffset;
+    uniform vec3 uCenter;
+    uniform vec3 uProjScale;
+    uniform vec2 uPanNDC;
+    varying vec3 vNormal;
+    void main() {
+      vec3 worldPos = uModelMat * aPos + uOffset;
+      vec3 viewPos = uRot * (worldPos - uCenter);
+      vNormal = normalize(uRot * (uNormalMat * aNrm));
+      gl_Position = vec4(viewPos.x * uProjScale.x + uPanNDC.x, viewPos.y * uProjScale.y + uPanNDC.y, -viewPos.z * uProjScale.z, 1.0);
+    }
+  `;
+
+  const FS_SRC = `
+    precision mediump float;
+    varying vec3 vNormal;
+    uniform int uMatMode;
+    uniform vec3 uBaseColor;
+    uniform vec3 uShadowColor;
+    uniform vec3 uSpecColor;
+    uniform float uAlpha;
+    uniform float uIsCap;
+    uniform float uBackPass;
+
+    void main() {
+      if (uMatMode == 2) {
+        gl_FragColor = vec4(uBaseColor, uAlpha);
+        return;
+      }
+      vec3 N = normalize(vNormal);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = vec3(0.0, 0.0, 1.0);
+      vec3 L1 = normalize(vec3(-0.34, 0.56, 0.75));
+      vec3 L2 = normalize(vec3(0.56, -0.26, 0.79));
+      vec3 L3 = normalize(vec3(0.05, -0.74, 0.67));
+      vec3 H1 = normalize(L1 + V);
+
+      if (uMatMode == 0) {
+        // VESTA Glossy Ball-and-Stick Atoms & Split-Color Bonds
+        float ndl1 = max(dot(N, L1), 0.0);
+        float ndl2 = max(dot(N, L2), 0.0);
+        float ndl3 = max(dot(N, L3), 0.0);
+        float wrap1 = clamp((dot(N, L1) + 0.32) / 1.32, 0.0, 1.0);
+        float diff = 0.22 + 0.56 * wrap1 + 0.24 * ndl1 + 0.16 * ndl2 + 0.08 * ndl3;
+        float rim = 0.80 + 0.20 * smoothstep(0.0, 0.42, clamp(N.z, 0.0, 1.0));
+        float specSharp = pow(max(dot(N, H1), 0.0), 48.0) * 0.72;
+        float specBroad = pow(max(dot(N, H1), 0.0), 12.0) * 0.14;
+        vec3 col = uBaseColor * diff * rim + vec3(1.0) * (specSharp + specBroad);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // uMatMode == 1: VESTA Sculpted Ceramic-Satin Isosurface Lobes
+      float ndl1 = max(dot(N, L1), 0.0);
+      float ndl2 = max(dot(N, L2), 0.0);
+      float ndl3 = max(dot(N, L3), 0.0);
+      float wrap1 = clamp((dot(N, L1) + 0.52) / 1.52, 0.0, 1.0);
+      float fresnel = pow(1.0 - clamp(abs(N.z), 0.0, 1.0), 2.1);
+
+      vec3 col;
+      if (uIsCap > 0.5) {
+        // Crisp VESTA flat cross-section boundary cap matched smoothly to lobe midtone
+        float capShade = clamp(0.48 + 0.24 * wrap1 + 0.10 * ndl2, 0.0, 1.0);
+        col = mix(uShadowColor, uBaseColor, capShade);
+      } else {
+        float shadeT = clamp(0.24 + 0.48 * wrap1 + 0.26 * ndl1 + 0.14 * ndl2 + 0.06 * ndl3, 0.0, 1.0);
+        col = mix(uShadowColor, uBaseColor, shadeT);
+        float specSatin = pow(max(dot(N, H1), 0.0), 24.0) * 0.30 + pow(max(dot(N, H1), 0.0), 6.0) * 0.12;
+        col = mix(col, uShadowColor * 0.88, fresnel * 0.24) + (uSpecColor - col * 0.35) * specSatin;
+      }
+
+      if (uBackPass > 0.5) {
+        float backA = uAlpha * max(0.0, 1.0 - uAlpha) * 0.52;
+        gl_FragColor = vec4(clamp(col * 0.86, 0.0, 1.0), backA);
+      } else {
+        float outA = clamp(uAlpha * (0.94 + 0.10 * fresnel), 0.0, 1.0);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), outA);
+      }
+    }
+  `;
+
+  function _hexToRGB(hex) {
+    if (!hex || typeof hex !== "string") return [0.62, 0.65, 0.72];
+    const s = hex.trim();
+    if (s.startsWith("#")) {
+      const h = s.length === 4
+        ? s[1] + s[1] + s[2] + s[2] + s[3] + s[3]
+        : s.slice(1, 7);
+      const n = parseInt(h, 16);
+      if (Number.isFinite(n)) {
+        return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+      }
+    }
+    const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if (m) return [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255];
+    return [0.62, 0.65, 0.72];
+  }
+
+  function _compile(gl, type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.warn("ChdiffWebGL shader error:", gl.getShaderInfoLog(sh));
+      gl.deleteShader(sh);
+      return null;
+    }
+    return sh;
+  }
+
+  function _buildSphere(gl, segLon = 30, segLat = 20) {
+    const pos = [], nrm = [], idx = [];
+    for (let lat = 0; lat <= segLat; lat++) {
+      const th = (lat / segLat) * Math.PI;
+      const sinT = Math.sin(th), cosT = Math.cos(th);
+      for (let lon = 0; lon <= segLon; lon++) {
+        const ph = (lon / segLon) * Math.PI * 2;
+        const x = sinT * Math.cos(ph), y = sinT * Math.sin(ph), z = cosT;
+        pos.push(x, y, z);
+        nrm.push(x, y, z);
+      }
+    }
+    const row = segLon + 1;
+    for (let lat = 0; lat < segLat; lat++) {
+      for (let lon = 0; lon < segLon; lon++) {
+        const a = lat * row + lon, b = a + row;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+    const nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nrm), gl.STATIC_DRAW);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    return { pb, nb, ib, count: idx.length };
+  }
+
+  function _buildCylinder(gl, segs = 22) {
+    const pos = [], nrm = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      pos.push(c, s, 0.0); nrm.push(c, s, 0.0);
+      pos.push(c, s, 1.0); nrm.push(c, s, 0.0);
+    }
+    for (let i = 0; i < segs; i++) {
+      const b = i * 2;
+      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    }
+    const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+    const nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nrm), gl.STATIC_DRAW);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    return { pb, nb, ib, count: idx.length };
+  }
+
+  function _ensureGL() {
+    if (_failed) return null;
+    if (_gl && !_gl.isContextLost()) return _gl;
+    try {
+      _canvas = document.createElement("canvas");
+      const opts = { alpha: true, antialias: true, depth: true, preserveDrawingBuffer: true, premultipliedAlpha: false };
+      const gl = _canvas.getContext("webgl", opts) || _canvas.getContext("experimental-webgl", opts);
+      if (!gl) { _failed = true; return null; }
+      const vs = _compile(gl, gl.VERTEX_SHADER, VS_SRC);
+      const fs = _compile(gl, gl.FRAGMENT_SHADER, FS_SRC);
+      if (!vs || !fs) { _failed = true; return null; }
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { _failed = true; return null; }
+      _gl = gl;
+      _prog = prog;
+      _hasUint32 = !!gl.getExtension("OES_element_index_uint");
+      _loc = {
+        aPos: gl.getAttribLocation(prog, "aPos"),
+        aNrm: gl.getAttribLocation(prog, "aNrm"),
+        uRot: gl.getUniformLocation(prog, "uRot"),
+        uModelMat: gl.getUniformLocation(prog, "uModelMat"),
+        uNormalMat: gl.getUniformLocation(prog, "uNormalMat"),
+        uOffset: gl.getUniformLocation(prog, "uOffset"),
+        uCenter: gl.getUniformLocation(prog, "uCenter"),
+        uProjScale: gl.getUniformLocation(prog, "uProjScale"),
+        uPanNDC: gl.getUniformLocation(prog, "uPanNDC"),
+        uMatMode: gl.getUniformLocation(prog, "uMatMode"),
+        uBaseColor: gl.getUniformLocation(prog, "uBaseColor"),
+        uShadowColor: gl.getUniformLocation(prog, "uShadowColor"),
+        uSpecColor: gl.getUniformLocation(prog, "uSpecColor"),
+        uAlpha: gl.getUniformLocation(prog, "uAlpha"),
+        uIsCap: gl.getUniformLocation(prog, "uIsCap"),
+        uBackPass: gl.getUniformLocation(prog, "uBackPass")
+      };
+      _sphere = _buildSphere(gl, 30, 20);
+      _cyl = _buildCylinder(gl, 22);
+      _boxBuf = gl.createBuffer();
+      return gl;
+    } catch (e) {
+      console.warn("ChdiffWebGL init failed, falling back to Canvas 2D:", e);
+      _failed = true;
+      return null;
+    }
+  }
+
+  function _uploadPart(gl, part) {
+    const out = { indexed: false, pb: null, nb: null, ib: null, count: 0, caps: {} };
+    if (part.triCount > 0) {
+      if (_hasUint32 || part.positions.length / 3 <= 65535) {
+        out.indexed = true;
+        out.useUint32 = _hasUint32 && (part.positions.length / 3 > 65535);
+        out.pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.pb); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
+        out.nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.nb); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
+        out.ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, out.ib);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, out.useUint32 ? part.indices : new Uint16Array(part.indices), gl.STATIC_DRAW);
+        out.count = part.indices.length;
+      } else {
+        // Unroll for ancient GPUs lacking OES_element_index_uint
+        const tc = part.triCount;
+        const up = new Float32Array(tc * 9), un = new Float32Array(tc * 9);
+        const pos = part.positions, nrm = part.normals, idx = part.indices;
+        for (let t = 0; t < tc; t++) {
+          for (let v = 0; v < 3; v++) {
+            const si = idx[t * 3 + v] * 3, di = (t * 3 + v) * 3;
+            up[di] = pos[si]; up[di + 1] = pos[si + 1]; up[di + 2] = pos[si + 2];
+            un[di] = nrm[si]; un[di + 1] = nrm[si + 1]; un[di + 2] = nrm[si + 2];
+          }
+        }
+        out.pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.pb); gl.bufferData(gl.ARRAY_BUFFER, up, gl.STATIC_DRAW);
+        out.nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.nb); gl.bufferData(gl.ARRAY_BUFFER, un, gl.STATIC_DRAW);
+        out.count = tc * 3;
+      }
+    }
+    ["u0", "u1", "v0", "v1"].forEach(k => {
+      const arr = part.caps && part.caps[k];
+      if (arr && arr.length >= 18) {
+        const b = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+        out.caps[k] = { buf: b, vCount: Math.floor(arr.length / 6) };
+      } else {
+        out.caps[k] = null;
+      }
+    });
+    return out;
+  }
+
+  function _getMeshGL(gl, smoothMesh) {
+    if (smoothMesh._glCache && smoothMesh._glCache.gl === gl) return smoothMesh._glCache;
+    const cache = {
+      gl,
+      pos: _uploadPart(gl, smoothMesh.pos),
+      neg: _uploadPart(gl, smoothMesh.neg)
+    };
+    smoothMesh._glCache = cache;
+    return cache;
+  }
+
+  function disposeMeshCache(smoothMesh) {
+    const c = smoothMesh && smoothMesh._glCache;
+    if (!c || !c.gl) return;
+    const gl = c.gl;
+    [c.pos, c.neg].forEach(p => {
+      if (!p) return;
+      if (p.pb) gl.deleteBuffer(p.pb);
+      if (p.nb) gl.deleteBuffer(p.nb);
+      if (p.ib) gl.deleteBuffer(p.ib);
+      if (p.caps) Object.values(p.caps).forEach(cb => { if (cb && cb.buf) gl.deleteBuffer(cb.buf); });
+    });
+    smoothMesh._glCache = null;
+  }
+
+  const ID3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+  function renderScene(opts) {
+    const gl = _ensureGL();
+    if (!gl) return null;
+    const {
+      width, height, dpr, bgRGB,
+      R, center, panX, panY, scale, vecs, na, nb,
+      atoms, bonds, bondRadius, smoothMesh, palSpec, isoOpacity,
+      showBox, boxW0, boxW1
+    } = opts;
+
+    const maxDim = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096);
+    const pixW = Math.max(2, Math.min(maxDim, Math.round(width * dpr)));
+    const pixH = Math.max(2, Math.min(maxDim, Math.round(height * dpr)));
+    if (_canvas.width !== pixW || _canvas.height !== pixH) {
+      _canvas.width = pixW;
+      _canvas.height = pixH;
+    }
+
+    gl.viewport(0, 0, pixW, pixH);
+    const bg = bgRGB || [1.0, 1.0, 1.0];
+    gl.clearColor(bg[0], bg[1], bg[2], 1.0);
+    gl.clearDepth(1.0);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // Ensure proper handedness so gl_FrontFacing matches outward CCW normals
+    const detR =
+      R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) -
+      R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) +
+      R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+    gl.frontFace(detR >= 0 ? gl.CCW : gl.CW);
+
+    const [aV, bV, cV] = vecs;
+    const diagLen = Math.hypot(
+      na * aV[0] + nb * bV[0] + cV[0],
+      na * aV[1] + nb * bV[1] + cV[1],
+      na * aV[2] + nb * bV[2] + cV[2]
+    );
+    const zDepthHalf = Math.max(30.0, diagLen * 1.45);
+
+    gl.useProgram(_prog);
+    // Column-major 3x3 rotation matrix
+    gl.uniformMatrix3fv(_loc.uRot, false, new Float32Array([
+      R[0][0], R[1][0], R[2][0],
+      R[0][1], R[1][1], R[2][1],
+      R[0][2], R[1][2], R[2][2]
+    ]));
+    gl.uniform3f(_loc.uCenter, center[0], center[1], center[2]);
+    gl.uniform3f(_loc.uProjScale, scale / (width * 0.5), scale / (height * 0.5), 1.0 / zDepthHalf);
+    gl.uniform2f(_loc.uPanNDC, (panX || 0) / (width * 0.5), -(panY || 0) / (height * 0.5));
+    gl.enableVertexAttribArray(_loc.aPos);
+    gl.enableVertexAttribArray(_loc.aNrm);
+
+    // ------------------------------------------------------------------
+    // PASS 1: OPAQUE VESTA SPLIT-COLOR BONDS & GLOSSY ATOMS
+    // ------------------------------------------------------------------
+    gl.uniform1i(_loc.uMatMode, 0);
+    gl.uniform1f(_loc.uIsCap, 0.0);
+    gl.uniform1f(_loc.uBackPass, 0.0);
+    gl.uniform1f(_loc.uAlpha, 1.0);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    // 1A) Split-color bond cylinders
+    if (bonds && bonds.length > 0) {
+      const bondR = Number(bondRadius) > 0 ? Number(bondRadius) : 0.115;
+      gl.bindBuffer(gl.ARRAY_BUFFER, _cyl.pb);
+      gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, _cyl.nb);
+      gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, _cyl.ib);
+      const mMat = new Float32Array(9);
+      const nMat = new Float32Array(9);
+
+      const drawHalfCyl = (ax, ay, az, dx, dy, dz, colRGB) => {
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 1e-4) return;
+        const zx = dx / len, zy = dy / len, zz = dz / len;
+        let ux = 0, uy = 0, uz = 1;
+        if (Math.abs(zz) > 0.9) { ux = 1; uy = 0; uz = 0; }
+        let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx;
+        const xl = Math.hypot(xx, xy, xz) || 1.0;
+        xx /= xl; xy /= xl; xz /= xl;
+        const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+        mMat[0] = xx * bondR; mMat[1] = xy * bondR; mMat[2] = xz * bondR;
+        mMat[3] = yx * bondR; mMat[4] = yy * bondR; mMat[5] = yz * bondR;
+        mMat[6] = dx;         mMat[7] = dy;         mMat[8] = dz;
+        nMat[0] = xx; nMat[1] = xy; nMat[2] = xz;
+        nMat[3] = yx; nMat[4] = yy; nMat[5] = yz;
+        nMat[6] = zx; nMat[7] = zy; nMat[8] = zz;
+        gl.uniformMatrix3fv(_loc.uModelMat, false, mMat);
+        gl.uniformMatrix3fv(_loc.uNormalMat, false, nMat);
+        gl.uniform3f(_loc.uOffset, ax, ay, az);
+        gl.uniform3f(_loc.uBaseColor, colRGB[0], colRGB[1], colRGB[2]);
+        gl.drawElements(gl.TRIANGLES, _cyl.count, gl.UNSIGNED_SHORT, 0);
+      };
+
+      const atomRGBs = atoms.map(a => _hexToRGB(a.color));
+      for (let bi = 0; bi < bonds.length; bi++) {
+        const bp = bonds[bi];
+        const i1 = Array.isArray(bp) ? bp[0] : bp.i;
+        const i2 = Array.isArray(bp) ? bp[1] : bp.j;
+        const a1 = atoms[i1], a2 = atoms[i2];
+        if (!a1 || !a2) continue;
+        const mx = 0.5 * (a1.cx + a2.cx), my = 0.5 * (a1.cy + a2.cy), mz = 0.5 * (a1.cz + a2.cz);
+        drawHalfCyl(a1.cx, a1.cy, a1.cz, mx - a1.cx, my - a1.cy, mz - a1.cz, atomRGBs[i1]);
+        drawHalfCyl(a2.cx, a2.cy, a2.cz, mx - a2.cx, my - a2.cy, mz - a2.cz, atomRGBs[i2]);
+      }
+
+      // 1B) Glossy VESTA atom spheres
+      gl.bindBuffer(gl.ARRAY_BUFFER, _sphere.pb);
+      gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, _sphere.nb);
+      gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, _sphere.ib);
+      gl.uniformMatrix3fv(_loc.uNormalMat, false, ID3);
+      const sMat = new Float32Array(9);
+      for (let i = 0; i < atoms.length; i++) {
+        const a = atoms[i];
+        const rA = Math.max(0.28, Math.min(0.66, (a.covR || 1.2) * 0.365));
+        sMat[0] = rA; sMat[4] = rA; sMat[8] = rA;
+        gl.uniformMatrix3fv(_loc.uModelMat, false, sMat);
+        gl.uniform3f(_loc.uOffset, a.cx, a.cy, a.cz);
+        const c = atomRGBs[i];
+        gl.uniform3f(_loc.uBaseColor, c[0], c[1], c[2]);
+        gl.drawElements(gl.TRIANGLES, _sphere.count, gl.UNSIGNED_SHORT, 0);
+      }
+    } else if (atoms && atoms.length > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, _sphere.pb);
+      gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, _sphere.nb);
+      gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, _sphere.ib);
+      gl.uniformMatrix3fv(_loc.uNormalMat, false, ID3);
+      const sMat = new Float32Array(9);
+      for (let i = 0; i < atoms.length; i++) {
+        const a = atoms[i];
+        const rA = Math.max(0.28, Math.min(0.66, (a.covR || 1.2) * 0.365));
+        sMat[0] = rA; sMat[4] = rA; sMat[8] = rA;
+        gl.uniformMatrix3fv(_loc.uModelMat, false, sMat);
+        gl.uniform3f(_loc.uOffset, a.cx, a.cy, a.cz);
+        const c = _hexToRGB(a.color);
+        gl.uniform3f(_loc.uBaseColor, c[0], c[1], c[2]);
+        gl.drawElements(gl.TRIANGLES, _sphere.count, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
+    // Optional clean unit-cell wireframe box (depth-tested!)
+    if (showBox) {
+      const drawWire = (u0, u1, v0, v1, w0, w1, col, alpha) => {
+        const cs = [
+          [u0, v0, w0], [u1, v0, w0], [u0, v1, w0], [u1, v1, w0],
+          [u0, v0, w1], [u1, v0, w1], [u0, v1, w1], [u1, v1, w1]
+        ].map(([fu, fv, fw]) => [
+          fu * aV[0] + fv * bV[0] + fw * cV[0],
+          fu * aV[1] + fv * bV[1] + fw * cV[1],
+          fu * aV[2] + fv * bV[2] + fw * cV[2]
+        ]);
+        const edges = [[0,1],[0,2],[1,3],[2,3],[4,5],[4,6],[5,7],[6,7],[0,4],[1,5],[2,6],[3,7]];
+        const linePts = new Float32Array(edges.length * 6);
+        let p = 0;
+        for (let e = 0; e < edges.length; e++) {
+          const pA = cs[edges[e][0]], pB = cs[edges[e][1]];
+          linePts[p++] = pA[0]; linePts[p++] = pA[1]; linePts[p++] = pA[2];
+          linePts[p++] = pB[0]; linePts[p++] = pB[1]; linePts[p++] = pB[2];
+        }
+        gl.uniform1i(_loc.uMatMode, 2);
+        gl.uniformMatrix3fv(_loc.uModelMat, false, ID3);
+        gl.uniformMatrix3fv(_loc.uNormalMat, false, ID3);
+        gl.uniform3f(_loc.uOffset, 0, 0, 0);
+        gl.uniform3f(_loc.uBaseColor, col[0], col[1], col[2]);
+        gl.uniform1f(_loc.uAlpha, alpha);
+        gl.bindBuffer(gl.ARRAY_BUFFER, _boxBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, linePts, gl.DYNAMIC_DRAW);
+        gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.drawArrays(gl.LINES, 0, edges.length * 2);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      };
+      if (na > 1 || nb > 1) drawWire(0, na, 0, nb, boxW0, boxW1, [0.58, 0.64, 0.72], 0.34);
+      drawWire(0, 1, 0, 1, boxW0, boxW1, [0.35, 0.42, 0.52], 0.46);
+    }
+
+    // ------------------------------------------------------------------
+    // PASS 2: VESTA SCULPTED ISOSURFACE LOBES + SOLID OUTER CAPS
+    // ------------------------------------------------------------------
+    if (smoothMesh) {
+      const mGL = _getMeshGL(gl, smoothMesh);
+      const posC = palSpec.meshPos, negC = palSpec.meshNeg;
+      const setSignColors = (cSpec) => {
+        gl.uniform3f(_loc.uBaseColor, cSpec.base[0] / 255, cSpec.base[1] / 255, cSpec.base[2] / 255);
+        gl.uniform3f(_loc.uShadowColor, cSpec.shadow[0] / 255, cSpec.shadow[1] / 255, cSpec.shadow[2] / 255);
+        gl.uniform3f(_loc.uSpecColor, cSpec.spec[0] / 255, cSpec.spec[1] / 255, cSpec.spec[2] / 255);
+      };
+
+      const drawIsoPart = (partGL, cSpec, withCaps) => {
+        setSignColors(cSpec);
+        gl.uniformMatrix3fv(_loc.uModelMat, false, ID3);
+        gl.uniformMatrix3fv(_loc.uNormalMat, false, ID3);
+
+        // Main smooth lobe surface tiled seamlessly across na × nb
+        if (partGL.count > 0) {
+          gl.uniform1f(_loc.uIsCap, 0.0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, partGL.pb);
+          gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, partGL.nb);
+          gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 0, 0);
+          if (partGL.indexed) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, partGL.ib);
+          for (let ia = 0; ia < na; ia++) {
+            for (let ib = 0; ib < nb; ib++) {
+              gl.uniform3f(_loc.uOffset, ia * aV[0] + ib * bV[0], ia * aV[1] + ib * bV[1], ia * aV[2] + ib * bV[2]);
+              if (partGL.indexed) {
+                gl.drawElements(gl.TRIANGLES, partGL.count, partGL.useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+              } else {
+                gl.drawArrays(gl.TRIANGLES, 0, partGL.count);
+              }
+            }
+          }
+        }
+
+        // Solid VESTA cross-section caps ONLY on outer supercell boundaries!
+        if (withCaps && partGL.caps) {
+          gl.uniform1f(_loc.uIsCap, 1.0);
+          const drawCap = (capObj, ia, ib) => {
+            if (!capObj) return;
+            gl.bindBuffer(gl.ARRAY_BUFFER, capObj.buf);
+            gl.vertexAttribPointer(_loc.aPos, 3, gl.FLOAT, false, 24, 0);
+            gl.vertexAttribPointer(_loc.aNrm, 3, gl.FLOAT, false, 24, 12);
+            gl.uniform3f(_loc.uOffset, ia * aV[0] + ib * bV[0], ia * aV[1] + ib * bV[1], ia * aV[2] + ib * bV[2]);
+            gl.drawArrays(gl.TRIANGLES, 0, capObj.vCount);
+          };
+          for (let ib = 0; ib < nb; ib++) {
+            drawCap(partGL.caps.u0, 0, ib);
+            drawCap(partGL.caps.u1, na - 1, ib);
+          }
+          for (let ia = 0; ia < na; ia++) {
+            drawCap(partGL.caps.v0, ia, 0);
+            drawCap(partGL.caps.v1, ia, nb - 1);
+          }
+        }
+      };
+
+      gl.uniform1i(_loc.uMatMode, 1);
+      const op = Math.max(0.25, Math.min(1.0, Number(isoOpacity) || 0.88));
+
+      if (op >= 0.96) {
+        // Solid Sculpted VESTA Ceramic Mode (zero transparency artifacts!)
+        gl.disable(gl.BLEND);
+        gl.colorMask(true, true, true, true);
+        gl.depthMask(true);
+        gl.depthFunc(gl.LESS);
+        gl.disable(gl.CULL_FACE);
+        gl.uniform1f(_loc.uAlpha, 1.0);
+        gl.uniform1f(_loc.uBackPass, 0.0);
+        drawIsoPart(mGL.pos, posC, true);
+        drawIsoPart(mGL.neg, negC, true);
+      } else {
+        // Silky 3-Pass Depth-Prepassed VESTA Translucency (each front pixel blended EXACTLY ONCE!)
+        gl.enable(gl.CULL_FACE);
+        // 2A) Faint interior back-shell depth whisper (only at lower translucent opacity < 0.90)
+        if (op < 0.90) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.colorMask(true, true, true, true);
+          gl.depthMask(false);
+          gl.depthFunc(gl.LESS);
+          gl.cullFace(gl.FRONT);
+          gl.uniform1f(_loc.uAlpha, op);
+          gl.uniform1f(_loc.uBackPass, 1.0);
+          drawIsoPart(mGL.pos, posC, false);
+          drawIsoPart(mGL.neg, negC, false);
+        }
+
+        // 2B) Front-surface Depth Pre-Pass (locks nearest visible lobe shell into Z-buffer!)
+        gl.disable(gl.BLEND);
+        gl.colorMask(false, false, false, false);
+        gl.depthMask(true);
+        gl.depthFunc(gl.LESS);
+        gl.cullFace(gl.BACK);
+        gl.uniform1f(_loc.uBackPass, 0.0);
+        drawIsoPart(mGL.pos, posC, true);
+        drawIsoPart(mGL.neg, negC, true);
+
+        // 2C) Front-surface VESTA Shaded Pass (LEQUAL against pre-passed Z -> ZERO double-alpha blotches!)
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.colorMask(true, true, true, true);
+        gl.depthMask(false);
+        gl.depthFunc(gl.LEQUAL);
+        gl.cullFace(gl.BACK);
+        gl.uniform1f(_loc.uAlpha, op);
+        gl.uniform1f(_loc.uBackPass, 0.0);
+        drawIsoPart(mGL.pos, posC, true);
+        drawIsoPart(mGL.neg, negC, true);
+
+        // Restore clean GL state
+        gl.depthMask(true);
+        gl.depthFunc(gl.LESS);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+      }
+    }
+
+    gl.flush();
+    return _canvas;
+  }
+
+  return { renderScene, disposeMeshCache, isAvailable: () => !!_ensureGL() };
+})();
 
 // Reusable zero-GC scratch buffers for O(N) shade-batched depth-sorted 3D rendering
 const _CH3D_BUCKETS = 96;
@@ -14930,29 +16032,54 @@ function computeChdiffQuantMetrics(chGrid, st) {
   return out;
 }
 
-// Precompute and cache supercell atom coordinates & bond connectivity (avoids O(N^2) work every drag frame!)
+// Precompute and cache supercell atom coordinates & bond connectivity (including VESTA boundary replicas!)
 function getCachedChdiffSupercellGeom(st, vecs, na, nb) {
   const baseAtoms = st?.atoms || [];
-  const key = `${na}x${nb}_${baseAtoms.length}_${vecs[0][0].toFixed(3)}_${vecs[1][1].toFixed(3)}_${vecs[2][2].toFixed(3)}`;
+  const key = `v252_${na}x${nb}_${baseAtoms.length}_${vecs[0][0].toFixed(3)}_${vecs[1][1].toFixed(3)}_${vecs[2][2].toFixed(3)}`;
   if (st && st._chdiffSuperCache && st._chdiffSuperCache.key === key) {
     return st._chdiffSuperCache;
   }
   const atoms = [];
+  const pushAtomIfNew = (fu, fv, fw, at) => {
+    const [cx, cy, cz] = castepFracToCart(fu, fv, fw, vecs);
+    for (let k = 0; k < atoms.length; k++) {
+      if (Math.hypot(atoms[k].cx - cx, atoms[k].cy - cy, atoms[k].cz - cz) < 0.16) return;
+    }
+    const el = castepCleanElement(at.element);
+    atoms.push({
+      cx, cy, cz, el,
+      covR: getCrystalCovRadius(at.element),
+      color: getVestaElementColor(at.element)
+    });
+  };
   for (let ia = 0; ia < na; ia++) {
     for (let ib = 0; ib < nb; ib++) {
       for (let idx = 0; idx < baseAtoms.length; idx++) {
         const at = baseAtoms[idx];
-        const fu = ((at.x % 1) + 1) % 1 + ia;
-        const fv = ((at.y % 1) + 1) % 1 + ib;
-        const fw = ((at.z % 1) + 1) % 1;
-        const [cx, cy, cz] = castepFracToCart(fu, fv, fw, vecs);
-        const el = castepCleanElement(at.element);
-        atoms.push({
-          cx, cy, cz, el,
-          covR: getCrystalCovRadius(at.element),
-          color: getVestaElementColor(at.element)
-        });
+        const u0 = ((at.x % 1) + 1) % 1;
+        const v0 = ((at.y % 1) + 1) % 1;
+        const w0 = ((at.z % 1) + 1) % 1;
+        pushAtomIfNew(u0 + ia, v0 + ib, w0, at);
       }
+    }
+  }
+  // Add VESTA periodic boundary replica atoms at u=na / v=nb so boundary bonds & lobes never dangle!
+  const bTol = 0.045;
+  for (let idx = 0; idx < baseAtoms.length; idx++) {
+    const at = baseAtoms[idx];
+    const u0 = ((at.x % 1) + 1) % 1;
+    const v0 = ((at.y % 1) + 1) % 1;
+    const w0 = ((at.z % 1) + 1) % 1;
+    const nearU0 = u0 <= bTol;
+    const nearV0 = v0 <= bTol;
+    if (nearU0) {
+      for (let ib = 0; ib < nb; ib++) pushAtomIfNew(u0 + na, v0 + ib, w0, at);
+    }
+    if (nearV0) {
+      for (let ia = 0; ia < na; ia++) pushAtomIfNew(u0 + ia, v0 + nb, w0, at);
+    }
+    if (nearU0 && nearV0) {
+      pushAtomIfNew(u0 + na, v0 + nb, w0, at);
     }
   }
   const elSet = new Set(atoms.map(a => a.el));
@@ -15189,10 +16316,13 @@ function renderCastepChdiffPlots(opts = {}) {
   const slabZoomOn = slabZoomEl ? slabZoomEl.checked : (cs.slabZoom !== false);
   const contoursEl = document.getElementById("castep-chdiff-contours");
   const showContours = contoursEl ? contoursEl.checked : (cs.showContours !== false);
+  const boxEl = document.getElementById("castep-chdiff-show-box");
+  const showBox3D = boxEl ? boxEl.checked : !!cs.showBox;
   const opEl = document.getElementById("castep-chdiff-opacity");
-  const isoOpacity = opEl ? Math.max(0.25, Math.min(1.0, parseFloat(opEl.value) || 0.78)) : (cs.isoOpacity ?? 0.78);
+  const isoOpacity = opEl ? Math.max(0.25, Math.min(1.0, parseFloat(opEl.value) || 0.88)) : (cs.isoOpacity ?? 0.88);
   cs.slabZoom = slabZoomOn;
   cs.showContours = showContours;
+  cs.showBox = showBox3D;
   cs.isoOpacity = isoOpacity;
 
   const st = CASTEP_STUDIO_STATE.structure;
@@ -15398,14 +16528,49 @@ function renderCastepChdiffPlots(opts = {}) {
 
     const boxW0 = zRange.isCropped ? Math.max(0, zRange.wMin) : 0;
     const boxW1 = zRange.isCropped ? Math.min(1, zRange.wMax) : 1;
-    if (na > 1 || nb > 1) {
-      drawCellBox(0, na, 0, nb, boxW0, boxW1, "rgba(148, 163, 184, 0.36)", 0.9, [4, 3]);
-    }
-    drawCellBox(0, 1, 0, 1, boxW0, boxW1, "rgba(71, 85, 105, 0.50)", 1.05, []);
 
     // 1) Pre-cached Supercell Atoms + Bond Connectivity (zero O(N^2) distance checks during drag!)
     const superGeom = getCachedChdiffSupercellGeom(st, vecs, na, nb);
     const nSuperAtoms = superGeom.atoms.length;
+
+    // Fast Path: Hardware-Accelerated VESTA WebGL 3D Renderer (smooth per-pixel Phong + Z-buffer + solid caps!)
+    let renderedViaWebGL = false;
+    if (cloudStyle === "mesh" && (chGrid._rawCellGrid || chGrid.grid3d_flat)
+      && window.ChdiffWebGLRenderer && ChdiffWebGLRenderer.isAvailable()
+      && typeof extractChdiffSmoothIsoMesh === "function") {
+      const smoothMesh = extractChdiffSmoothIsoMesh(chGrid, isoVal, vecs, isInteractive ? "fast" : "hq");
+      const glCanvas = ChdiffWebGLRenderer.renderScene({
+        width: frameW,
+        height: frameH,
+        dpr: Math.min(4, Math.max(2, dpr)),
+        bgRGB: [1.0, 1.0, 1.0],
+        R,
+        center: [cx0, cy0, cz0],
+        scale,
+        vecs,
+        na, nb,
+        atoms: superGeom.atoms,
+        bonds: superGeom.bonds,
+        bondRadius: 0.115,
+        smoothMesh,
+        palSpec,
+        isoOpacity,
+        showBox: showBox3D,
+        boxW0, boxW1
+      });
+      if (glCanvas) {
+        ctx.drawImage(glCanvas, frameX, frameY, frameW, frameH);
+        renderedViaWebGL = true;
+      }
+    }
+
+    if (!renderedViaWebGL) {
+    if (showBox3D) {
+      if (na > 1 || nb > 1) {
+        drawCellBox(0, na, 0, nb, boxW0, boxW1, "rgba(148, 163, 184, 0.36)", 0.9, [4, 3]);
+      }
+      drawCellBox(0, 1, 0, 1, boxW0, boxW1, "rgba(71, 85, 105, 0.50)", 1.05, []);
+    }
     const atomProjSX = new Float32Array(nSuperAtoms);
     const atomProjSY = new Float32Array(nSuperAtoms);
     const atomProjSZ = new Float32Array(nSuperAtoms);
@@ -15634,6 +16799,7 @@ function renderCastepChdiffPlots(opts = {}) {
         }
       }
     }
+    } // end Canvas 2D fallback
 
     // 3D Crystallographic Axes Triad (a, b, c) in bottom-left corner
     const triOx = frameX + 32, triOy = frameY + frameH - 36, triLen = 21;
@@ -25852,13 +27018,15 @@ function resetCastepChdiffSettings() {
   _setCastepInputVal("castep-chdiff-cloud-style", "mesh");
   _setCastepInputVal("vesta-chdiff-cloud-style", "mesh");
   _setCastepInputVal("castep-chdiff-supercell", "auto");
-  _setCastepInputVal("castep-chdiff-opacity", "0.78");
+  _setCastepInputVal("castep-chdiff-opacity", "0.88");
   const opLbl = document.getElementById("castep-chdiff-op-lbl");
-  if (opLbl) opLbl.textContent = "78%";
+  if (opLbl) opLbl.textContent = "88%";
   const slabChk = document.getElementById("castep-chdiff-slab-zoom");
   if (slabChk) slabChk.checked = true;
   const contChk = document.getElementById("castep-chdiff-contours");
   if (contChk) contChk.checked = true;
+  const boxChk = document.getElementById("castep-chdiff-show-box");
+  if (boxChk) boxChk.checked = false;
   _setCastepInputVal("castep-chdiff-1d-unit", "ea3");
   if (CASTEP_STUDIO_STATE.chdiffState) {
     CASTEP_STUDIO_STATE.chdiffState.mode = "chdiff";
@@ -25870,7 +27038,8 @@ function resetCastepChdiffSettings() {
     CASTEP_STUDIO_STATE.chdiffState.supercell = "auto";
     CASTEP_STUDIO_STATE.chdiffState.slabZoom = true;
     CASTEP_STUDIO_STATE.chdiffState.showContours = true;
-    CASTEP_STUDIO_STATE.chdiffState.isoOpacity = 0.78;
+    CASTEP_STUDIO_STATE.chdiffState.showBox = false;
+    CASTEP_STUDIO_STATE.chdiffState.isoOpacity = 0.88;
     CASTEP_STUDIO_STATE.chdiffState.viewPreset = "slab_iso";
     CASTEP_STUDIO_STATE.chdiffState.rot3DMatrix = null;
   }
