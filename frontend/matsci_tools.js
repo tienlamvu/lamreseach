@@ -14269,9 +14269,9 @@ function computeChdiffNiceTicks(minV, maxV, targetCount = 5) {
 }
 
 function getChdiffPaletteSpec(palName) {
-  if (palName === "vesta-coral") {
+  if (palName === "coral-blue" || palName === "vesta-coral") {
     return {
-      name: "vesta-coral",
+      name: "coral-blue",
       posHex: "#cf5c5a",
       negHex: "#5b69cc",
       posFill: "rgba(232, 138, 134, 0.34)",

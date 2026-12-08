@@ -620,10 +620,10 @@
         ${eq(String.raw`F(T) = E(T) - TS, \qquad E(T \to 0) = \frac{1}{2}\big[E(T) + F(T)\big] = E(T) - \frac{1}{2}TS`, "3.6",
           "Keep |<i>TS</i>| &lt; 1 meV/atom so smearing does not distort equilibrium geometries or magnetic moments.")}
 
-        ${labBox("Build Unit Cells, Cut (hkl) Surface Slabs &amp; Inspect Symmetry", "builder", "Open 3D VESTA Builder",
+        ${labBox("Build Unit Cells, Cut (hkl) Surface Slabs &amp; Inspect Symmetry", "builder", "Open 3D Crystal Builder",
           `<ol class="dft-steps">
             <li>Open <strong>Data Analysis &rarr; 🧱 3D View</strong> and click the <strong>Cell &amp; Slab</strong> dock tab on the left.</li>
-            <li>Upload any <code>.cif</code> or <code>.cell</code> file to verify exact VESTA space group, lattice vectors (<i>a</i>, <i>b</i>, <i>c</i>, &alpha;, &beta;, &gamma;), and boundary modes (<code>Complete</code> vs <code>In-Cell</code>).</li>
+            <li>Upload any <code>.cif</code> or <code>.cell</code> file to verify exact crystallographic space group, lattice vectors (<i>a</i>, <i>b</i>, <i>c</i>, &alpha;, &beta;, &gamma;), and boundary modes (<code>Complete</code> vs <code>In-Cell</code>).</li>
             <li>Create supercells (e.g., <code>2&times;2&times;1</code>), cleave Miller-index surfaces <code>(001)</code> / <code>(110)</code> / <code>(111)</code>, add a <strong>20 &Aring; vacuum layer</strong>, and export directly to <code>.cell</code>, <code>.cif</code>, <code>.xsd</code>, or VASP <code>POSCAR</code>.</li>
           </ol>`)}
       `,
@@ -1086,7 +1086,7 @@
           `<ol class="dft-steps">
             <li>Open <strong>Data Analysis &rarr; 🔋 Charge Diff</strong> to inspect any CASTEP <code>*.chdiff</code> output (or switch <strong>&Delta;&rho; Source</strong> to <code>Differential *.charg_frm (AB &minus; A &minus; B)</code> to upload three separate fragment grids).</li>
             <li>Adjust <strong>Plane</strong> (<code>(010)</code>, <code>(100)</code>, <code>(001)</code>), slide <strong>Pos</strong> through atomic layers, tune <strong>Iso (e/&Aring;<sup>3</sup>)</strong>, and read quantitative <code>Max |&Delta;Q(z)|</code> in the <strong>1D Planar Profile</strong> panel.</li>
-            <li>Click <strong>🧱 3D Isosurface</strong> to project volumetric yellow/cyan &Delta;&rho; clouds directly inside the interactive 3D VESTA viewer!</li>
+            <li>Click <strong>🧱 3D Overlay</strong> to project volumetric &Delta;&rho; isosurfaces directly inside the interactive 3D Crystal Viewer!</li>
           </ol>`)}
       `,
       references: [
