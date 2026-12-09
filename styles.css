@@ -21464,6 +21464,13 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   margin-left: 3px;
   flex-shrink: 0;
 }
+@media (max-width: 1360px) {
+  .castep-stage-tabs.castep-stage-tabs-2row .castep-stage-tabs-row .castep-stage-tab {
+    font-size: 10.6px !important;
+    padding: 6px 3px !important;
+    gap: 3px !important;
+  }
+}
 @media (max-width: 880px) {
   .castep-stage-tabs.castep-stage-tabs-2row .castep-stage-tabs-row {
     flex-wrap: wrap !important;
@@ -21559,14 +21566,16 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   font-size: 12.5px;
   color: #0f172a;
 }
-#castep-pane-aimd .castep-atoms-table th {
+#castep-pane-aimd .castep-atoms-table th,
+#castep-pane-phonon .castep-atoms-table th {
   text-transform: none !important;
   letter-spacing: 0 !important;
   font-size: 11.4px !important;
   white-space: normal !important;
   overflow-wrap: anywhere !important;
 }
-#castep-pane-aimd .castep-atoms-table td {
+#castep-pane-aimd .castep-atoms-table td,
+#castep-pane-phonon .castep-atoms-table td {
   white-space: normal !important;
   overflow-wrap: anywhere !important;
   font-variant-numeric: tabular-nums;

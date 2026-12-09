@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=259"
-    onerror="this.href='/static/styles.css?v=259'" />
+  <link rel="stylesheet" href="styles.css?v=260"
+    onerror="this.href='/static/styles.css?v=260'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1868,8 +1868,13 @@
                   🔥 AIMD
                 </button>
               </div>
-              <!-- Row 2: Potential, Polarization, Charge & Studio Tools -->
+              <!-- Row 2: Phonon, Potential, Polarization, Charge & Studio Tools -->
               <div class="castep-stage-tabs-row">
+                <button type="button" class="castep-stage-tab" data-pane="phonon"
+                  onclick="switchCastepStagePane('phonon', this)"
+                  title="CASTEP Phonon Dispersion, Total &amp; Projected DOS/PDOS, Harmonic Thermodynamics, Group Velocity, IR/Raman &amp; Born Effective Charges">
+                  🎵 Phonon
+                </button>
                 <button type="button" class="castep-stage-tab" data-pane="potential"
                   onclick="switchCastepStagePane('potential', this)"
                   title="Planar-Averaged Electrostatic Potential V(z), Work Function (Φ), Built-in Field (E_in), CASTEP Berry-Phase Polarization &amp; Dipole Moment Analyzer">
@@ -5015,6 +5020,188 @@
                         </tr>
                       </thead>
                       <tbody id="castep-aimd-steps-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ============================================================ -->
+            <!-- PANE 8: CASTEP PHONON & LATTICE DYNAMICS ANALYZER            -->
+            <!-- ============================================================ -->
+            <div id="castep-pane-phonon" class="castep-stage-pane">
+              <div class="castep-aimd-intro-bar">
+                <span>Analyze CASTEP phonon dispersion, DOS/PDOS, thermodynamics, group velocity, IR spectra, and Born charges.</span>
+                <span id="castep-phonon-source-pill" class="castep-aimd-source-pill" style="display:none;"></span>
+              </div>
+
+              <!-- Unified CastAn Phonon Controls & View Dock -->
+              <div class="castep-plot-toolbar castep-plot-dock">
+                <div class="castep-tb-row">
+                  <input type="file" id="castep-phonon-file-input" multiple
+                    accept=".phonon,.castep,.param,.cell,.xcd" style="display:none;"
+                    onchange="handleCastepPhononFilesUpload(event)" />
+                  <button type="button" class="btn btn-primary btn-sm"
+                    onclick="document.getElementById('castep-phonon-file-input').click()">
+                    📂 Load Phonon Files
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm"
+                    onclick="loadCastepPhononDemo()">
+                    ✨ MoSSe Phonon Demo
+                  </button>
+
+                  <span class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-phonon-unit">Unit:</label>
+                    <select id="castep-phonon-unit" class="castep-input" style="font-weight:700; max-width:86px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="cm1" selected>cm⁻¹</option>
+                      <option value="thz">THz</option>
+                      <option value="mev">meV</option>
+                    </select>
+                  </span>
+
+                  <span id="castep-phonon-colormode-wrap" class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-phonon-colormode">Color:</label>
+                    <select id="castep-phonon-colormode" class="castep-input" style="font-weight:700; max-width:146px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="ac_opt" selected>Acoustic / Optical</option>
+                      <option value="species">Species Character</option>
+                      <option value="polar">In-Plane vs Out-of-Plane</option>
+                    </select>
+                  </span>
+
+                  <span class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-phonon-sigma" title="Gaussian DOS broadening σ (cm⁻¹)">σ (cm⁻¹):</label>
+                    <input type="number" id="castep-phonon-sigma" class="castep-input-sm" value="8" step="1" min="1" max="40"
+                      style="width:44px;" onchange="updateCastepPhononOptionsFromUI()" />
+                    <span class="castep-seg-bar">
+                      <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(4)">4</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(8)">8</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(12)">12</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(20)">20</button>
+                    </span>
+                  </span>
+
+                  <span id="castep-phonon-tmax-wrap" class="castep-ctrl-pill" style="display:none;">
+                    <label class="castep-field-lbl" for="castep-phonon-tmax">T<sub>max</sub>:</label>
+                    <select id="castep-phonon-tmax" class="castep-input" style="font-weight:700; max-width:86px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="400">400 K</option>
+                      <option value="600">600 K</option>
+                      <option value="1000" selected>1000 K</option>
+                      <option value="1500">1500 K</option>
+                    </select>
+                  </span>
+                </div>
+
+                <div class="castep-tb-row castep-tb-footer">
+                  <div id="castep-phonon-view-bar" class="castep-aimd-view-bar">
+                    <button type="button" class="castep-aimd-view-btn active" data-view="dispersion"
+                      onclick="setCastepPhononView('dispersion')">📈 Dispersion &amp; PDOS</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="thermo"
+                      onclick="setCastepPhononView('thermo')">🔥 Thermodynamics</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="velocity"
+                      onclick="setCastepPhononView('velocity')">⚡ Group Velocity</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="ir_modes"
+                      onclick="setCastepPhononView('ir_modes')">🔦 IR &amp; Γ-Modes</button>
+                  </div>
+
+                  <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-teal btn-sm"
+                      onclick="copyCastepCanvasHD('castep-phonon-main-canvas', 'CASTEP Phonon Analysis')"
+                      title="Copy full Phonon figure (400–600 DPI PNG)">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm"
+                      onclick="copyCastepPhononData('active')"
+                      title="Copy numerical data for the active Phonon view (TSV)">📋 Copy Data</button>
+                    <details class="castep-export-menu">
+                      <summary title="Export PNG or CSV">⬇ Export</summary>
+                      <div class="castep-export-popover">
+                        <button type="button" onclick="exportCastepCanvasPNG('castep-phonon-main-canvas', 'CASTEP_Phonon_Analysis.png')"><span>📷 Save Figure</span><span class="exp-ext">PNG</span></button>
+                        <button type="button" onclick="exportCastepPhononCsv('active')"><span>📊 Active View Data</span><span class="exp-ext">CSV</span></button>
+                        <button type="button" onclick="exportCastepPhononCsv('dos')"><span>🎵 Phonon DOS &amp; PDOS</span><span class="exp-ext">CSV</span></button>
+                        <div class="exp-div"></div>
+                        <button type="button" onclick="exportCastepPhononCsv('thermo')"><span>🔥 Thermodynamics</span><span class="exp-ext">CSV</span></button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Main Multi-Panel Interactive Publication Canvas -->
+              <div class="castep-plot-canvas-card" style="margin-bottom:10px;">
+                <canvas id="castep-phonon-main-canvas" width="980" height="450"></canvas>
+              </div>
+
+              <!-- 4 Balanced Publication KPI Summary Cards (2x2 Grid, Twin-Matched to Stoner & AIMD) -->
+              <div id="castep-phonon-kpi-grid" class="castep-stoner-cards-grid" style="margin-bottom:10px;"></div>
+
+              <!-- Clean Auto-Wrapping Sentence-Case Diagnostic Tables -->
+              <div class="castep-aimd-tables-stack">
+                <div class="castep-atoms-table-card">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">🎵 Zone-Center (Γ) Normal Modes, Polarization &amp; IR Activity</span>
+                  </div>
+                  <div class="castep-atoms-table-scroll">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Mode</th>
+                          <th>Frequency (cm⁻¹)</th>
+                          <th>THz / meV</th>
+                          <th>Vibrational Character</th>
+                          <th>Polarization (xy / z)</th>
+                          <th>Species Composition</th>
+                          <th>IR Intensity ((D/Å)²/amu)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-phonon-gamma-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div id="castep-phonon-born-section" class="castep-atoms-table-card" style="display:none;">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">⚡ Born Effective Charges (Z*) &amp; Atomic Displacement Parameters (ADPs, 298 K)</span>
+                  </div>
+                  <div class="castep-atoms-table-scroll">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Ion</th>
+                          <th>Z*<sub>xx</sub> / Z*<sub>yy</sub> (e)</th>
+                          <th>Z*<sub>zz</sub> (e)</th>
+                          <th>Z*<sub>iso</sub> (e)</th>
+                          <th>U<sub>11</sub> / U<sub>22</sub> (Å²)</th>
+                          <th>U<sub>33</sub> (Å²)</th>
+                          <th>U<sub>iso</sub> (Å²) &amp; B<sub>iso</sub></th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-phonon-born-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="castep-atoms-table-card">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">🔥 Harmonic Lattice Thermodynamics (0–1000 K)</span>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyCastepPhononData('thermo')">
+                      📋 Copy Thermo TSV
+                    </button>
+                  </div>
+                  <div class="castep-atoms-table-scroll" style="max-height:280px; overflow-y:auto;">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Temperature</th>
+                          <th>Internal Energy E</th>
+                          <th>Free Energy F</th>
+                          <th>Entropy S (J/mol·K)</th>
+                          <th>Heat Capacity C<sub>V</sub></th>
+                          <th>Debye Θ<sub>D</sub></th>
+                          <th>Reference / Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-phonon-thermo-tbody"></tbody>
                     </table>
                   </div>
                 </div>
@@ -11413,10 +11600,12 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=259"
-    onerror="this.src='/static/matsci_tools.js?v=259'"></script>
+  <script src="matsci_tools.js?v=260"
+    onerror="this.src='/static/matsci_tools.js?v=260'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
+  <script src="castep_phonon.js?v=260"
+    onerror="this.src='/static/castep_phonon.js?v=260'"></script>
   <script src="post_data.js?v=251_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"

@@ -933,6 +933,7 @@ function rerenderAllActiveCastepPlots() {
   if (typeof renderCastepConvergencePlots === "function") renderCastepConvergencePlots();
   if (typeof renderCastepPotentialPane === "function") renderCastepPotentialPane();
   if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
+  if (typeof renderCastepPhononPane === "function") renderCastepPhononPane();
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   if (typeof renderTopoRashbaAll === "function") renderTopoRashbaAll();
   if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
@@ -2372,9 +2373,21 @@ function enrichCastepJobSummary(job) {
   );
   job.has_aimd = hasAimd;
 
+  const hasPhonon = !!(
+    job.has_phonon || job.phonon_data ||
+    (Array.isArray(job.phonon_files) && job.phonon_files.length > 0) ||
+    (Array.isArray(job.phonon_casteps) && job.phonon_casteps.length > 0) ||
+    /\bphonon\b/i.test(parsedLog.task || "") ||
+    /Phonon Parameters|Born Effective Charges|Zero-point energy/i.test(job.castep_text || "") ||
+    files.some(f => /\.phonon$/i.test(f) || /(_phondisp|_phondos)\.(castep|phonon|cell|param)$/i.test(f))
+  );
+  job.has_phonon = hasPhonon;
+
   let taskType = parsedLog.task || "Single Point Energy";
   if (hasAimd) {
     taskType = "Molecular Dynamics (AIMD)";
+  } else if (hasPhonon) {
+    taskType = "Phonon & Lattice Dynamics";
   } else if (hasOptics) {
     taskType = "Optical Properties";
   } else if (hasBandDos) {
@@ -3139,6 +3152,15 @@ async function loadCastepJobIntoStudio(jobId) {
   const aimdTabBtn = document.querySelector('.castep-stage-tab[data-pane="aimd"]');
   if (aimdTabBtn) aimdTabBtn.classList.toggle("castep-stage-tab-has-data", !!(job && job.aimd_data));
 
+  if (job && !job.phonon_data && typeof extractPhononFromCastepJob === "function") {
+    extractPhononFromCastepJob(job);
+  }
+  if (job && job.phonon_data && window.CASTEP_PHONON_STATE) {
+    window.CASTEP_PHONON_STATE._preferStandalone = false;
+  }
+  const phonTabBtn = document.querySelector('.castep-stage-tab[data-pane="phonon"]');
+  if (phonTabBtn) phonTabBtn.classList.toggle("castep-stage-tab-has-data", !!(job && job.phonon_data));
+
   const activePane = CASTEP_STUDIO_STATE.activeStagePane || "builder";
 
   if (activePane === "builder") {
@@ -3185,6 +3207,9 @@ async function loadCastepJobIntoStudio(jobId) {
   } else if (activePane === "aimd") {
     CASTEP_STUDIO_STATE._dirtyPanes.delete("aimd");
     if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
+  } else if (activePane === "phonon") {
+    CASTEP_STUDIO_STATE._dirtyPanes.delete("phonon");
+    if (typeof renderCastepPhononPane === "function") renderCastepPhononPane();
   } else if (activePane === "files") {
     CASTEP_STUDIO_STATE._dirtyPanes.delete("files");
     populateCastepParamFormFromText(job.param_text || "");
@@ -3322,6 +3347,10 @@ async function switchCastepStagePane(paneId, btnEl) {
     else if (paneId === "aimd") {
       if (job && !job.aimd_data && typeof extractAimdFromCastepJob === "function") extractAimdFromCastepJob(job);
       if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
+    }
+    else if (paneId === "phonon") {
+      if (job && !job.phonon_data && typeof extractPhononFromCastepJob === "function") extractPhononFromCastepJob(job);
+      if (typeof renderCastepPhononPane === "function") renderCastepPhononPane();
     }
     else if (paneId === "files") {
       if (job) populateCastepParamFormFromText(job.param_text || "");
@@ -8444,7 +8473,7 @@ function normalizeCastepSeedClient(filename) {
   let name = String(filename || "");
   const low = name.toLowerCase();
   const exts = [
-    ".cell", ".param", ".castep", ".geom", ".md", ".trj", ".bands", ".xcd", ".xsd", ".cif",
+    ".cell", ".param", ".castep", ".geom", ".md", ".trj", ".phonon", ".bands", ".xcd", ".xsd", ".cif",
     ".chdiff", ".charg_frm", ".den_fmt", ".pot_fmt", ".epot_fmt", ".cube", ".xyz", ".bib",
     ".ome_bin", ".cst_ome", ".pdos_bin", ".castep_bin", ".cst_esp", ".3ed", ".check",
     ".kptaux", ".trjaux", ".xgd", ".csv", ".txt", ".dat"
@@ -8458,12 +8487,13 @@ function normalizeCastepSeedClient(filename) {
   name = name.replace(/\s*\(\d+\)\s*$/, "").trim();
   // Strip Materials Studio chart & sub-calculation suffixes (LONGEST FIRST so " Potential Profile" matches before " Potential"!)
   const suffixes = [
+    " Phonon Partial Density of States", " Phonon Density of States", " Phonon Dispersion",
     " Partial Density of States", " Electrostatic Potential", " Optical Properties",
     " Density of States", " Potential Profile", " Density Difference",
     " Constant of Motion", " Ionic Temperature",
     " Electron Density", " Charge Density", " Band Structure", " Spin Density",
     " Convergence", " Energies", " Potential", " Temperature", " Constant", " PDOS", " DOS",
-    "_BandStr", "_DOS", "_Optics", "_Efield", "_Phonon", "_ELF", "_MagRes",
+    "_BandStr", "_DOS", "_Optics", "_Efield", "_PhonDisp", "_PhonDOS", "_Phonon", "_ELF", "_MagRes",
     "_Constant", "_Temperature", "_Energy", "_Pressure", "_Volume"
   ];
   let changed = true;
@@ -8499,7 +8529,7 @@ let _castepMountSessionSeq = 0;
 function clearCastepJobParsedCache(job) {
   if (!job) return;
   const cacheFields = [
-    "cell_text", "bandstr_cell_text", "param_text", "castep_text", "geom_text", "md_text", "md_file", "aimd_xcds", "aimd_data", "has_aimd", "status_text", "xsd_text", "cif_text",
+    "cell_text", "bandstr_cell_text", "param_text", "castep_text", "geom_text", "md_text", "md_file", "aimd_xcds", "aimd_data", "has_aimd", "phonon_files", "phonon_casteps", "phonon_data", "has_phonon", "status_text", "xsd_text", "cif_text",
     "band_xcd", "pdos_xcd", "dos_xcd", "conv_xcd", "ener_xcd", "optical_xcds", "optical_xcd",
     "potential_xcd", "potential_xcd_text", "potential_xcd_file", "potential_data",
     "_potentialXcdChecked", "_cstEspChecked", "_potFmtChecked", "_chdiffChecked",
@@ -8834,7 +8864,7 @@ async function mountCastepLocalDirectory() {
 }
 window.mountCastepLocalDirectory = mountCastepLocalDirectory;
 
-const CASTEP_RELEVANT_EXT_RE = /\.(cell|param|castep|geom|md|trj|bands|xcd|xsd|cif|chdiff|charg_frm|den_fmt|pot_fmt|epot_fmt|cst_esp|cube|pdos_bin|ome_bin|cst_ome|xyz|csv|dat)$/i;
+const CASTEP_RELEVANT_EXT_RE = /\.(cell|param|castep|geom|md|trj|phonon|bands|xcd|xsd|cif|chdiff|charg_frm|den_fmt|pot_fmt|epot_fmt|cst_esp|cube|pdos_bin|ome_bin|cst_ome|xyz|csv|dat)$/i;
 const CASTEP_SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", "$recycle.bin", "system volume information"]);
 
 function parseSbjTextClient(sbjText, filename, isArchived = false) {
@@ -9091,6 +9121,31 @@ async function hydrateCastepJobFromFileMap(job, opts = {}) {
       const t = await readFromFileOrHandle(handle, false);
       if (t) job.aimd_xcds.push({ text: t, filename: fname });
     }
+  }
+
+  // Hydrate CASTEP Phonon files (*_PhonDisp.phonon, *_PhonDOS.phonon, *.phonon & *_Phon*.castep)
+  const phononEntries = entries.filter(([n]) => n.toLowerCase().endsWith(".phonon"));
+  if (phononEntries.length && (!job.phonon_files || !job.phonon_files.length)) {
+    job.phonon_files = [];
+    for (const [fname, handle] of phononEntries) {
+      const t = await readFromFileOrHandle(handle, false);
+      if (t) job.phonon_files.push({ text: t, filename: fname });
+    }
+  }
+  const phononCastepEntries = entries.filter(([n]) => {
+    const l = n.toLowerCase();
+    return l.endsWith(".castep") && /(_phondisp|_phondos|_phonon)/i.test(l);
+  });
+  if (phononCastepEntries.length && (!job.phonon_casteps || !job.phonon_casteps.length)) {
+    job.phonon_casteps = [];
+    for (const [fname, handle] of phononCastepEntries) {
+      const t = await readFromFileOrHandle(handle, false);
+      if (t) job.phonon_casteps.push({ text: t, filename: fname });
+    }
+  }
+  if (!job.cell_text) {
+    const phonCellE = findEntry(l => l.endsWith("_phondisp.cell") || l.endsWith("_phondos.cell"));
+    if (phonCellE) job.cell_text = await readFromFileOrHandle(phonCellE[1], false) || "";
   }
 
   const statusE = entries.find(([n]) => n.toLowerCase() === "status.txt");
@@ -10336,6 +10391,9 @@ function buildCastepPlotDataForClipboard(plotKey, subPart = "auto") {
   if (plotKey === "aimd" && typeof window.buildCastepAimdClipboardTable === "function") {
     return window.buildCastepAimdClipboardTable(subPart);
   }
+  if (plotKey === "phonon" && typeof window.buildCastepPhononClipboardTable === "function") {
+    return window.buildCastepPhononClipboardTable(subPart);
+  }
   const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
 
   if (plotKey === "electronic") {
@@ -10866,6 +10924,15 @@ const CASTEP_PLOT_CTX_SPECS = {
     fullDataItem: { label: "📊 Copy Active AIMD View Data (TSV)", plotKey: "aimd", subPart: "active" },
     dataItems: [
       { label: "🔥 Copy Full AIMD Trajectory Log (TSV)", plotKey: "aimd", subPart: "full" }
+    ]
+  },
+  "castep-phonon-main-canvas": {
+    label: "CASTEP Phonon & Lattice Dynamics",
+    pngName: "CASTEP_Phonon_Analysis.png",
+    fullDataItem: { label: "📊 Copy Active Phonon View Data (TSV)", plotKey: "phonon", subPart: "active" },
+    dataItems: [
+      { label: "🎵 Copy Phonon DOS & PDOS (TSV)", plotKey: "phonon", subPart: "dos" },
+      { label: "🔥 Copy Harmonic Thermodynamics Table (TSV)", plotKey: "phonon", subPart: "thermo" }
     ]
   },
   "sv-main-canvas": {
