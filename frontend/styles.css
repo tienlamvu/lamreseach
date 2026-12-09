@@ -12947,12 +12947,13 @@ sup {
 }
 .castep-mc-hd {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 48px;
   margin-bottom: 9px;
-  padding-bottom: 7px;
+  padding-bottom: 8px;
   border-bottom: 1px solid #edf2f7;
 }
 .castep-mc-title {
