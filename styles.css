@@ -5867,7 +5867,7 @@ body.is-admin #cv-exclusive-owner-notice {
 .mp-td-actions {
   padding: 4px 8px;
   text-align: right;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .mp-row-actions {
@@ -15230,11 +15230,13 @@ textarea.dft-ed-code-surface::placeholder {
   border-bottom: 1px solid #e2e8f0;
   text-align: left;
   vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.38;
 }
 .pd-data-table th {
   font-weight: 800;
   color: #1e293b;
-  white-space: nowrap;
 }
 .pd-data-table tbody tr:hover {
   background: #f8fafc;
@@ -15569,9 +15571,11 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .tr-tables-grid .pd-data-table th,
 .tr-tables-grid .pd-data-table td {
-  padding: 5px 6px;
-  font-size: 11px;
-  white-space: nowrap;
+  padding: 5.5px 7px;
+  font-size: 11.2px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.38;
 }
 @media (max-width: 1240px) {
   .tr-tables-grid { grid-template-columns: 1fr; }
@@ -20187,14 +20191,22 @@ table.cr-measure.cr-measure-nat > tr > td {
   white-space: nowrap !important;
 }
 table.cr-measure.cr-measure-min > thead > tr > th,
-table.cr-measure.cr-measure-min > thead > tr > td {
+table.cr-measure.cr-measure-min > thead > tr > td,
+table.cr-measure.cr-measure-min > tbody > tr > th,
+table.cr-measure.cr-measure-min > tbody > tr > td,
+table.cr-measure.cr-measure-min > tr > th,
+table.cr-measure.cr-measure-min > tr > td {
   white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+table.cr-measure.cr-measure-min > tbody > tr > td.cr-keep-nowrap {
+  white-space: nowrap !important;
 }
 table.cr-fixed {
   table-layout: fixed !important;
   min-width: 0 !important;
 }
-/* Column widths are owned by <colgroup>; never split words/numbers mid-character */
+/* Column widths are owned by <colgroup>: always wrap cleanly inside cell bounds, never overlap adjacent columns */
 table.cr-fixed > thead > tr > th,
 table.cr-fixed > thead > tr > td,
 table.cr-fixed > tbody > tr > th,
@@ -20206,21 +20218,35 @@ table.cr-fixed > tr > td {
   width: auto !important;
   max-width: none !important;
   min-width: 0 !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-table.cr-fixed.cr-scrollable > thead > tr > th,
-table.cr-fixed.cr-scrollable > thead > tr > td,
-table.cr-fixed.cr-scrollable > tbody > tr > th,
-table.cr-fixed.cr-scrollable > tbody > tr > td,
-table.cr-fixed.cr-scrollable > tfoot > tr > th,
-table.cr-fixed.cr-scrollable > tfoot > tr > td,
-table.cr-fixed.cr-scrollable > tr > th,
-table.cr-fixed.cr-scrollable > tr > td {
-  overflow: visible !important;
+  box-sizing: border-box;
+  overflow: hidden !important;
   text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  overflow-wrap: anywhere !important;
+  word-break: normal !important;
+  line-height: 1.38;
+}
+/* Preserve compact single-row ellipsis on Reference Manager & Materials Project master lists until the user resizes columns */
+table.rm-table.cr-fixed:not(.cr-user-resized) > tbody > tr > td,
+table.mp-data-table.cr-fixed:not(.cr-user-resized) > tbody > tr > td {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+table.rm-table.cr-fixed > thead > tr > th:nth-child(-n+2),
+table.rm-table.cr-fixed > tbody > tr > td:nth-child(-n+2),
+table.mp-data-table.cr-fixed > tbody > tr > td.mp-td-actions {
+  white-space: nowrap !important;
+}
+table.mp-data-table.cr-fixed.cr-user-resized .mp-th-inner,
+table.mp-data-table.cr-fixed.cr-user-resized .mp-th-inner > span:first-child {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  text-overflow: clip !important;
+}
+table.mp-data-table.cr-fixed.cr-user-resized .mp-row-actions {
+  flex-wrap: wrap;
 }
 /* When space is tight, wrap multi-word headers cleanly at word boundaries */
 table.cr-fixed.cr-wrap-th > thead > tr > th,
@@ -20228,7 +20254,7 @@ table.cr-fixed.cr-wrap-th > thead > tr > td {
   white-space: normal !important;
   line-height: 1.25;
 }
-/* Gentle compact mode before any text truncation is allowed */
+/* Gentle compact mode before any horizontal scrolling is needed */
 table.cr-measure.cr-compact > thead > tr > th,
 table.cr-measure.cr-compact > thead > tr > td,
 table.cr-fixed.cr-compact > thead > tr > th,
@@ -20240,14 +20266,29 @@ table.cr-measure.cr-compact > tbody > tr > td,
 table.cr-measure.cr-compact > tbody > tr > th,
 table.cr-fixed.cr-compact > tbody > tr > td,
 table.cr-fixed.cr-compact > tbody > tr > th {
-  padding: 4px 5px !important;
+  padding: 4.5px 5px !important;
   font-size: 11px !important;
 }
 table.cr-fixed td input:not([type="checkbox"]):not([type="radio"]),
 table.cr-fixed td select,
 table.cr-fixed td textarea {
-  max-width: 100%;
+  max-width: 100% !important;
+  min-width: 0 !important;
   box-sizing: border-box;
+}
+table.cr-fixed td > div,
+table.cr-fixed td .pd-fmt-pill,
+table.cr-fixed td [class*="pill"],
+table.cr-fixed td [class*="badge"] {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+table.cr-fixed.cr-user-resized td .pd-fmt-pill,
+table.cr-fixed.cr-user-resized td [class*="pill"],
+table.cr-fixed.cr-user-resized td [class*="badge"] {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
 }
 /* Subtle column-border hint when hovering a resizable header row */
 table.cr-ready > thead > tr:last-child:hover > th:not(:last-child),

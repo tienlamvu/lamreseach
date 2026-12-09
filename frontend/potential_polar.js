@@ -7303,7 +7303,7 @@ function _polRenderTables() {
       }
       tbFe.innerHTML = feRows.map(([prop, val, det, note]) => `
         <tr>
-          <td style="font-weight:700; color:#2a1f18; white-space:nowrap;">${prop}</td>
+          <td style="font-weight:700; color:#2a1f18;">${prop}</td>
           <td style="font-variant-numeric:tabular-nums; color:#3730a3;">${val}</td>
           <td style="font-variant-numeric:tabular-nums; color:#334155;">${det}</td>
           <td style="font-size:11.5px; color:#5c493c;">${note}</td>

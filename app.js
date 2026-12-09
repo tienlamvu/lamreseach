@@ -38297,7 +38297,8 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
   if (window.__crInit) return;
   window.__crInit = true;
 
-  const LS_KEY = "cd_table_colw_v2";
+  const LS_KEY = "cd_table_colw_v3";
+  try { localStorage.removeItem("cd_table_colw_v2"); } catch (e) { /* ignore */ }
   const MIN_COL = 26;          // px minimum column width while dragging
   const FIT_MIN_COL = 34;      // px minimum column width for auto-fit fallback
   const FIT_MIN_VW = 900;      // auto-fit only on desktop-sized viewports
@@ -38314,6 +38315,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
   };
 
   let internalMut = false;
+  let drag = null;
 
   // ---------- Table structure helpers ----------
   function isEligible(table) {
@@ -38466,6 +38468,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
       table.style.width = widthSpec || "100%";
       cols.forEach((c, i) => { c.style.width = `${pcts[i].toFixed(3)}%`; });
       table.classList.add("cr-fixed");
+      table.classList.toggle("cr-user-resized", mode === "user");
       table.classList.toggle("cr-wrap-th", !!opts.wrapTh);
       table.classList.toggle("cr-compact", !!opts.compact);
       table.classList.toggle("cr-scrollable", !!opts.scrollable);
@@ -38499,7 +38502,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
         if (table.dataset.crOrigStyle) table.setAttribute("style", table.dataset.crOrigStyle); else table.removeAttribute("style");
         delete table.dataset.crOrigStyle;
       }
-      table.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact", "cr-scrollable");
+      table.classList.remove("cr-fixed", "cr-user-resized", "cr-wrap-th", "cr-compact", "cr-scrollable");
       table.__crSig = null; table.__crN = 0; table.__crMode = null; table.__crScrollable = false; table.__crBodyKey = null;
     } finally {
       internalMut = false;
@@ -38518,7 +38521,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
     const realRows = getRealBodyRows(table, row, 50);
     internalMut = true;
     const clone = table.cloneNode(false);
-    clone.classList.remove("cr-fixed", "cr-wrap-th", "cr-compact", "cr-scrollable", "cr-ready");
+    clone.classList.remove("cr-fixed", "cr-user-resized", "cr-wrap-th", "cr-compact", "cr-scrollable", "cr-ready");
     clone.classList.add("cr-measure");
     if (compact) clone.classList.add("cr-compact");
     clone.setAttribute("data-no-colresize", "1");
@@ -38553,15 +38556,19 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
       nat = readRow(2);
       clone.classList.remove("cr-measure-nat");
       clone.classList.add("cr-measure-min");
-      // Keep short data values, numbers, badges, pills & controls strictly nowrap so they NEVER clip
+      // Keep compact numeric values, short single tokens & controls nowrap in min-width measurement,
+      // while allowing multi-word prose/notes/labels to wrap cleanly inside available width
       if (clone.tBodies[0]) {
+        const numUnitRe = /^[\s+\-−±~<>≤≥≈0-9.,%×°ÅµμeVpCm/·()[\]—–-]+$/u;
         for (const br of clone.tBodies[0].rows) {
           for (const bc of br.cells) {
             if ((bc.colSpan || 1) > 1) continue;
             const txt = (bc.textContent || "").replace(/\s+/g, " ").trim();
             const hasCtrl = !!bc.querySelector('input, select, button, .badge, [class*="pill"], [class*="badge"], [class*="tag"]');
-            if (hasCtrl || txt.length <= 32 || !txt.includes(" ")) {
-              bc.style.whiteSpace = "nowrap";
+            const isCompactSingle = !txt.includes(" ") && txt.length <= 18;
+            const isCompactNum = txt.length <= 16 && /\d/.test(txt) && numUnitRe.test(txt);
+            if (hasCtrl || isCompactSingle || isCompactNum) {
+              bc.classList.add("cr-keep-nowrap");
             }
           }
         }
@@ -38737,6 +38744,7 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
 
   // ---------- Core evaluation (idempotent & reactive to new data) ----------
   function evaluate(table) {
+    if (drag && drag.table === table) return;
     if (!isEligible(table)) return;
     const row = getResizeRow(table);
     if (!row) { if (table.classList.contains("cr-fixed")) unfreeze(table); return; }
@@ -38766,6 +38774,10 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
           scrollable: !!saved.scrollable
         });
       }
+      clampToAvail(table);
+      return;
+    }
+    if (table.__crMode === "user" && table.__crSig === sig) {
       clampToAvail(table);
       return;
     }
@@ -38878,7 +38890,6 @@ window.checkAndHandleArticleDeepLink = checkAndHandleArticleDeepLink;
   }
 
   const rootEl = document.documentElement;
-  let drag = null;
   let suppressClickUntil = 0;
 
   document.addEventListener("pointermove", e => {
