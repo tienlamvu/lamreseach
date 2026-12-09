@@ -24818,90 +24818,121 @@ function renderCastepTransportPane() {
   drawTransportBandFitCanvas(res);
   drawTransportDrudeCanvas(res);
 
-  // 3) Render Semiconductor, Mobility & Drude Comparison Cards
+  // 3) Render Semiconductor, Mobility & Drude Comparison Cards (clean aligned key-value spec layout)
   const cardsEl = document.getElementById("castep-transport-drude-cards");
   if (cardsEl) {
     if (!res) {
       cardsEl.innerHTML = "";
     } else {
       const uConc = res.is2D ? "cm<sup>−2</sup>" : "cm<sup>−3</sup>";
+      const mcRow = (lbl, valHtml, valColor = "") =>
+        `<div class="castep-mc-row"><span class="castep-mc-lbl">${lbl}</span><span class="castep-mc-val"${valColor ? ` style="color:${valColor};"` : ""}>${valHtml}</span></div>`;
+
       const makeCarrierCard = (title, accent, tr, mBandCond, mBandDos, mDosDirect, alphaK, dopCm, invTau, invMu, alphaPh, pocketNote = "") => {
         if (!tr) {
-          return `<div class="castep-mulliken-sp-card" style="border-top:3px solid ${accent};"><div style="font-weight:800; color:${accent};">${title}</div><div style="font-size:11.5px; color:#64748b; margin-top:6px;">No carrier band edge detected.</div></div>`;
+          return `<div class="castep-mc-card" style="--mc-accent:${accent};">
+            <div class="castep-mc-hd"><span class="castep-mc-title"><span class="castep-mc-dot"></span>${title}</span></div>
+            <div style="font-size:11.5px; color:#64748b; padding:6px 0;">No carrier band edge detected.</div>
+          </div>`;
         }
+        const pillTxt = `${pocketNote ? escapeHtml(pocketNote) + " • " : ""}${fmtSciHtml(dopCm, 1)} ${uConc}`;
         return `
-          <div class="castep-mulliken-sp-card" style="border-top:3px solid ${accent};">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:4px; flex-wrap:wrap;">
-              <strong style="font-size:12.5px; color:${accent};">${title}</strong>
-              <span class="badge badge-blue" style="font-size:10px;">${pocketNote ? escapeHtml(pocketNote) + " • " : ""}${fmtSciHtml(dopCm, 1)} ${uConc}</span>
+          <div class="castep-mc-card" style="--mc-accent:${accent};">
+            <div class="castep-mc-hd">
+              <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>${title}</span></span>
+              <span class="castep-mc-pill">${pillTxt}</span>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:11.5px; color:#1e293b;">
-              <div>Cond. Mass m*<sub>c</sub>: <strong>${mBandCond ? mBandCond.toFixed(4) : "—"} m<sub>0</sub></strong></div>
-              <div>Drude Mass m*<sub>Drude</sub>: <strong style="color:${accent};">${tr.mDrude.toFixed(4)} m<sub>0</sub></strong></div>
-              <div>DOS Mass (Band / DFT): <strong>${mBandDos ? mBandDos.toFixed(2) : "—"} / ${mDosDirect ? mDosDirect.toFixed(2) : "—"} m<sub>0</sub></strong></div>
-              <div>Non-Parabolic α<sub>K</sub>: <strong>${(alphaK || 0).toFixed(3)} eV<sup>−1</sup></strong></div>
-              <div>Mobility μ<sub>tot</sub> (BTE): <strong style="color:#047857;">${fmtSciHtml(tr.muTot_cm2Vs, 2)} cm²/V·s</strong></div>
-              <div>Acoustic μ<sub>ADP</sub>: <strong>${fmtSciHtml(tr.muADP_cm2Vs, 2)} cm²/V·s</strong></div>
-              <div>Drude ⟨τ<sub>Drude</sub>⟩: <strong style="color:#6d28d9;">${tr.tauTot_fs.toFixed(2)} fs</strong></div>
-              <div>High-T Slope α: <strong>${alphaPh ? alphaPh.toFixed(2) : "—"}</strong> (T<sup>−α</sup>)</div>
-              <div>Drude Damping γ<sub>D</sub>: <strong>${tr.gammaD_meV.toFixed(2)} meV</strong></div>
-              <div>Drude Plasma ħω<sub>p</sub>: <strong>${tr.wp_eV.toFixed(4)} eV</strong> (${tr.wp_THz.toFixed(1)} THz)</div>
-              <div>DC Conductivity σ<sub>0</sub>: <strong>${fmtSciHtml(tr.sigma3D_Scm, 2)} S/cm</strong></div>
-              <div>Mean Free Path ℓ: <strong>${tr.mfp_nm.toFixed(2)} nm</strong></div>
-              <div>Einstein Diff. D: <strong>${tr.diff_cm2s.toFixed(2)} cm²/s</strong></div>
-              <div>Sheet R<sub>s</sub>: <strong>${fmtSciHtml(tr.sheetR_ohm, 1)} Ω/□</strong></div>
-              ${invTau ? `<div style="grid-column:1/-1; padding-top:4px; border-top:1px dashed #cbd5e1; color:#0369a1;"><strong>From σ<sub>exp</sub>:</strong> τ<sub>Drude</sub> = <strong>${invTau.toFixed(2)} fs</strong> • μ<sub>exp</sub> = <strong>${fmtSciHtml(invMu, 2)} cm²/V·s</strong></div>` : ""}
+            <div class="castep-mc-hero">
+              <div class="castep-mc-hero-tile">
+                <span class="castep-mc-hero-lbl">Drude Mass m*<sub>Drude</sub></span>
+                <span class="castep-mc-hero-val" style="color:${accent};">${tr.mDrude.toFixed(4)} m<sub>0</sub></span>
+              </div>
+              <div class="castep-mc-hero-tile">
+                <span class="castep-mc-hero-lbl">Mobility μ<sub>tot</sub> (BTE)</span>
+                <span class="castep-mc-hero-val" style="color:#047857;">${fmtSciHtml(tr.muTot_cm2Vs, 2)} cm²/V·s</span>
+              </div>
             </div>
+            <div class="castep-mc-rows">
+              ${mcRow("Cond. Mass m*<sub>c</sub>", `${mBandCond ? mBandCond.toFixed(4) : "—"} m<sub>0</sub>`)}
+              ${mcRow("DOS Mass (Band / DFT)", `${mBandDos ? mBandDos.toFixed(2) : "—"} / ${mDosDirect ? mDosDirect.toFixed(2) : "—"} m<sub>0</sub>`)}
+              ${mcRow("Non-Parabolic α<sub>K</sub>", `${(alphaK || 0).toFixed(3)} eV<sup>−1</sup>`)}
+              ${mcRow("Acoustic Mobility μ<sub>ADP</sub>", `${fmtSciHtml(tr.muADP_cm2Vs, 2)} cm²/V·s`)}
+              ${mcRow("Drude ⟨τ<sub>Drude</sub>⟩", `${tr.tauTot_fs.toFixed(2)} fs`, "#6d28d9")}
+              ${mcRow("High-T Slope α (T<sup>−α</sup>)", `${alphaPh ? alphaPh.toFixed(2) : "—"}`)}
+              ${mcRow("Drude Damping γ<sub>D</sub>", `${tr.gammaD_meV.toFixed(2)} meV`)}
+              ${mcRow("Drude Plasma ħω<sub>p</sub>", `${tr.wp_eV.toFixed(4)} eV<span class="castep-mc-sub">(${tr.wp_THz.toFixed(1)} THz)</span>`)}
+              ${mcRow("DC Conductivity σ<sub>0</sub>", `${fmtSciHtml(tr.sigma3D_Scm, 2)} S/cm`)}
+              ${mcRow("Mean Free Path ℓ", `${tr.mfp_nm.toFixed(2)} nm`)}
+              ${mcRow("Einstein Diff. D", `${tr.diff_cm2s.toFixed(2)} cm²/s`)}
+              ${mcRow("Sheet Resistance R<sub>s</sub>", `${fmtSciHtml(tr.sheetR_ohm, 1)} Ω/□`)}
+            </div>
+            ${invTau ? `<div class="castep-mc-foot" style="color:#0369a1;"><strong>From σ<sub>exp</sub>:</strong> τ<sub>Drude</sub> = <strong>${invTau.toFixed(2)} fs</strong> • μ<sub>exp</sub> = <strong>${fmtSciHtml(invMu, 2)} cm²/V·s</strong></div>` : ""}
           </div>`;
       };
 
       const exCard = res.intrinsic ? `
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid #0f766e;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12.5px; color:#0f766e;">💎 Semiconductor &amp; Exciton Summary</strong>
-            <span class="badge badge-blue" style="font-size:10px;">ε<sub>∞</sub> = ${res.opts.epsInf.toFixed(2)}</span>
+        <div class="castep-mc-card" style="--mc-accent:#0f766e;">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span>Semiconductor &amp; Exciton</span>
+            <span class="castep-mc-pill">ε<sub>∞</sub> = ${res.opts.epsInf.toFixed(2)}</span>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:11.5px; color:#1e293b;">
-            <div>Band Gap E<sub>g</sub>: <strong>${res.gapEv.toFixed(3)} eV</strong> (${res.bandRes?.active?.isDirect ? "Direct" : "Indirect"})</div>
-            <div>Ratio μ<sub>e</sub> / μ<sub>h</sub>: <strong>${res.intrinsic.muRatio.toFixed(2)}×</strong></div>
-            <div>Eff. DOS N<sub>c</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.Nc_cm, 2)} ${uConc}</strong></div>
-            <div>Eff. DOS N<sub>v</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.Nv_cm, 2)} ${uConc}</strong></div>
-            <div>Intrinsic n<sub>i</sub>(${res.opts.T}K): <strong>${fmtSciHtml(res.intrinsic.ni_cm, 2)} ${uConc}</strong></div>
-            <div>Optical γ<sub>D</sub> → τ<sub>opt</sub>: <strong>${res.tauFromOptGamma_fs.toFixed(2)} fs</strong></div>
-            <div>Exciton Red. Mass μ*<sub>ex</sub>: <strong>${res.intrinsic.muEx.toFixed(4)} m<sub>0</sub></strong></div>
-            <div>Wannier–Mott E<sub>b</sub>: <strong>${res.intrinsic.eb_meV.toFixed(1)} meV</strong></div>
-            <div>Exciton Bohr a<sub>B</sub>*: <strong>${res.intrinsic.aB_ang.toFixed(2)} Å</strong></div>
-            <div>Mass Density ρ: <strong>${res.is2D ? fmtSciHtml(res.latInfo.rho2D_kgm2, 2) + " kg/m²" : res.latInfo.rho3D_kgm3.toFixed(0) + " kg/m³"}</strong></div>
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Band Gap E<sub>g</sub> (${res.bandRes?.active?.isDirect ? "Direct" : "Indirect"})</span>
+              <span class="castep-mc-hero-val" style="color:#0f766e;">${res.gapEv.toFixed(3)} eV</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Wannier–Mott E<sub>b</sub></span>
+              <span class="castep-mc-hero-val" style="color:#0f766e;">${res.intrinsic.eb_meV.toFixed(1)} meV</span>
+            </div>
+          </div>
+          <div class="castep-mc-rows">
+            ${mcRow("Mobility Ratio μ<sub>e</sub> / μ<sub>h</sub>", `${res.intrinsic.muRatio.toFixed(2)}×`)}
+            ${mcRow(`Eff. DOS N<sub>c</sub> (${res.opts.T} K)`, `${fmtSciHtml(res.intrinsic.Nc_cm, 2)} ${uConc}`)}
+            ${mcRow(`Eff. DOS N<sub>v</sub> (${res.opts.T} K)`, `${fmtSciHtml(res.intrinsic.Nv_cm, 2)} ${uConc}`)}
+            ${mcRow(`Intrinsic n<sub>i</sub> (${res.opts.T} K)`, `${fmtSciHtml(res.intrinsic.ni_cm, 2)} ${uConc}`)}
+            ${mcRow("Optical γ<sub>D</sub> → τ<sub>opt</sub>", `${res.tauFromOptGamma_fs.toFixed(2)} fs`)}
+            ${mcRow("Exciton Red. Mass μ*<sub>ex</sub>", `${res.intrinsic.muEx.toFixed(4)} m<sub>0</sub>`)}
+            ${mcRow("Exciton Bohr Radius a<sub>B</sub>*", `${res.intrinsic.aB_ang.toFixed(2)} Å`)}
+            ${mcRow("Mass Density ρ", res.is2D ? `${fmtSciHtml(res.latInfo.rho2D_kgm2, 2)} kg/m²` : `${res.latInfo.rho3D_kgm3.toFixed(0)} kg/m³`)}
           </div>
         </div>` : `
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid #b45309;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:4px; flex-wrap:wrap;">
-            <strong style="font-size:12.5px; color:#b45309;">⚡ Two-Band Metallic Drude &amp; Hall</strong>
-            <span class="badge badge-blue" style="font-size:10px;">${res.metalDrude?.nECrossings || 0}e⁻ / ${res.metalDrude?.nHCrossings || 0}h⁺ crossings</span>
+        <div class="castep-mc-card" style="--mc-accent:#b45309;">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span>Two-Band Metallic Drude</span>
+            <span class="castep-mc-pill">${res.metalDrude?.nECrossings || 0}e⁻ / ${res.metalDrude?.nHCrossings || 0}h⁺</span>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:11.5px; color:#1e293b;">
-            <div style="grid-column:1/-1; font-size:11px; color:#92400e;"><strong>Transport:</strong> ${escapeHtml(res.metalDrude?.dominantType || "Metallic").replace(/R_H/g, "R<sub>H</sub>")}</div>
-            <div>Total σ<sub>tot</sub>: <strong style="color:#047857;">${fmtSciHtml(res.metalDrude?.sigmaTot_Scm || 0, 2)} S/cm</strong></div>
-            <div>${res.is2D ? "Sheet R<sub>s</sub>" : "Resistivity ρ<sub>tot</sub>"}: <strong>${res.is2D ? (fmtSciHtml(res.metalDrude?.sheetR_tot_ohm, 1) + " Ω/□") : (fmtSciHtml(res.metalDrude?.rhoTot_uOhmCm, 2) + " μΩ·cm")}</strong></div>
-            <div>Hall R<sub>H</sub>: <strong style="color:${(res.metalDrude?.hallRH || 0) >= 0 ? "#b91c1c" : "#1d4ed8"};">${res.metalDrude?.hallRH ? ((res.metalDrude.hallRH > 0 ? "+" : "") + fmtSciHtml(res.metalDrude.hallRH, 2)) : "—"} ${res.is2D ? "cm²/C" : "cm³/C"}</strong></div>
-            <div>Ratio μ<sub>e</sub> / μ<sub>h</sub>: <strong>${res.metalDrude?.muRatio ? res.metalDrude.muRatio.toFixed(2) + "×" : "—"}</strong></div>
-            <div>v<sub>F</sub> (e⁻ / h⁺): <strong>${fmtSciHtml(res.metalDrude?.avgVFe_cms || 0, 1)} / ${fmtSciHtml(res.metalDrude?.avgVFh_cms || 0, 1)}</strong></div>
-            <div>m*<sub>cyc</sub> (e⁻ / h⁺): <strong>${res.metalDrude?.avgMFe ? res.metalDrude.avgMFe.toFixed(2) : "—"} / ${res.metalDrude?.avgMFh ? res.metalDrude.avgMFh.toFixed(2) : "—"} m<sub>0</sub></strong></div>
-            <div>2-Band ħω<sub>p</sub>: <strong>${(res.metalDrude?.wpTot_eV || 0).toFixed(3)} eV</strong></div>
-            <div>.ome_bin ħω<sub>p</sub>: <strong>${(res.metalDrude?.wp_ome_eV || 0).toFixed(3)} eV</strong></div>
-            <div>DOS g(E<sub>F</sub>): <strong>${(res.metalDrude?.dosAtEf_cell || 0).toFixed(2)} st/eV·cell</strong></div>
-            <div>Optical γ<sub>D</sub> → τ<sub>opt</sub>: <strong>${res.tauFromOptGamma_fs.toFixed(2)} fs</strong></div>
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Total Conductivity σ<sub>tot</sub></span>
+              <span class="castep-mc-hero-val" style="color:#047857;">${fmtSciHtml(res.metalDrude?.sigmaTot_Scm || 0, 2)} S/cm</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">${res.is2D ? "Sheet R<sub>s</sub>" : "Resistivity ρ<sub>tot</sub>"}</span>
+              <span class="castep-mc-hero-val" style="color:#b45309;">${res.is2D ? (fmtSciHtml(res.metalDrude?.sheetR_tot_ohm, 1) + " Ω/□") : (fmtSciHtml(res.metalDrude?.rhoTot_uOhmCm, 2) + " μΩ·cm")}</span>
+            </div>
           </div>
+          <div class="castep-mc-rows">
+            ${mcRow("Hall Coeff. R<sub>H</sub>", `${res.metalDrude?.hallRH ? ((res.metalDrude.hallRH > 0 ? "+" : "") + fmtSciHtml(res.metalDrude.hallRH, 2)) : "—"} ${res.is2D ? "cm²/C" : "cm³/C"}`, (res.metalDrude?.hallRH || 0) >= 0 ? "#b91c1c" : "#1d4ed8")}
+            ${mcRow("Mobility Ratio μ<sub>e</sub> / μ<sub>h</sub>", res.metalDrude?.muRatio ? `${res.metalDrude.muRatio.toFixed(2)}×` : "—")}
+            ${mcRow("v<sub>F</sub> (e⁻ / h⁺)", `${fmtSciHtml(res.metalDrude?.avgVFe_cms || 0, 1)} / ${fmtSciHtml(res.metalDrude?.avgVFh_cms || 0, 1)}`)}
+            ${mcRow("m*<sub>cyc</sub> (e⁻ / h⁺)", `${res.metalDrude?.avgMFe ? res.metalDrude.avgMFe.toFixed(2) : "—"} / ${res.metalDrude?.avgMFh ? res.metalDrude.avgMFh.toFixed(2) : "—"} m<sub>0</sub>`)}
+            ${mcRow("2-Band Plasma ħω<sub>p</sub>", `${(res.metalDrude?.wpTot_eV || 0).toFixed(3)} eV`)}
+            ${mcRow(".ome_bin Plasma ħω<sub>p</sub>", `${(res.metalDrude?.wp_ome_eV || 0).toFixed(3)} eV`)}
+            ${mcRow("DOS g(E<sub>F</sub>)", `${(res.metalDrude?.dosAtEf_cell || 0).toFixed(2)} st/eV·cell`)}
+            ${mcRow("Optical γ<sub>D</sub> → τ<sub>opt</sub>", `${res.tauFromOptGamma_fs.toFixed(2)} fs`)}
+          </div>
+          <div class="castep-mc-foot" style="color:#92400e;"><strong>Transport:</strong> ${escapeHtml(res.metalDrude?.dominantType || "Metallic").replace(/R_H/g, "R<sub>H</sub>")}</div>
         </div>`;
 
       const eTitle = res.isMetallic
-        ? (res.metalDrude?.eIsFermiPocket ? "🔵 Electron (e⁻) — Fermi Pocket & Drude" : "🔵 Electron (e⁻) — Nearest CB (Above EF)")
-        : "🔵 Electron (e⁻) — CBM, Mobility & Drude";
+        ? (res.metalDrude?.eIsFermiPocket ? "Electron (e⁻) — Fermi Pocket" : "Electron (e⁻) — Nearest CB")
+        : "Electron (e⁻) — CBM & Drude";
       const hTitle = res.isMetallic
-        ? (res.metalDrude?.hIsFermiPocket ? "🔴 Hole (h⁺) — Fermi Pocket & Drude" : "🔴 Hole (h⁺) — Nearest VB (Below EF)")
-        : "🔴 Hole (h⁺) — VBM, Mobility & Drude";
-      const ePktNote = res.isMetallic && res.metalDrude?.eIsFermiPocket ? `ΔEF=${res.metalDrude.eFermiDepthMeV.toFixed(0)}meV` : `T=${res.opts.T}K`;
-      const hPktNote = res.isMetallic && res.metalDrude?.hIsFermiPocket ? `ΔEF=${res.metalDrude.hFermiDepthMeV.toFixed(0)}meV` : `T=${res.opts.T}K`;
+        ? (res.metalDrude?.hIsFermiPocket ? "Hole (h⁺) — Fermi Pocket" : "Hole (h⁺) — Nearest VB")
+        : "Hole (h⁺) — VBM & Drude";
+      const ePktNote = res.isMetallic && res.metalDrude?.eIsFermiPocket ? `ΔEF = ${res.metalDrude.eFermiDepthMeV.toFixed(0)} meV` : `T = ${res.opts.T} K`;
+      const hPktNote = res.isMetallic && res.metalDrude?.hIsFermiPocket ? `ΔEF = ${res.metalDrude.hFermiDepthMeV.toFixed(0)} meV` : `T = ${res.opts.T} K`;
 
       cardsEl.innerHTML =
         makeCarrierCard(eTitle, "#1d4ed8", res.eTrans, res.meCond, res.meDosBand, res.meDosDirect, res.meAlphaK, res.nConc_cm, res.invExp?.tauE_fs, res.invExp?.muE_cm2Vs, res.alphaPh_e, ePktNote) +
@@ -27084,7 +27115,7 @@ function renderCastepStonerPane() {
     }
   }
 
-  // 2) Render 4 Publication KPI Cards
+  // 2) Render 4 Publication KPI Cards (clean aligned spec-row layout)
   const cardsEl = document.getElementById("castep-stoner-kpi-cards");
   if (cardsEl) {
     if (!res) {
@@ -27093,75 +27124,112 @@ function renderCastepStonerPane() {
       const pValStr = res.pEf !== null ? `${res.pEf >= 0 ? "+" : ""}${res.pEf.toFixed(2)}%` : "Gapped (D = 0)";
       const pColor = res.pEf !== null && Math.abs(res.pEf) >= 98 ? "#15803d" : "#4f46e5";
       const mullStr = res.mTotMullFu !== null
-        ? `${res.mTotMullFu >= 0 ? "+" : ""}${res.mTotMullFu.toFixed(3)} μ<sub>B</sub>/f.u. (Σ|m|=${(res.scfCross.mullAbsSpin / res.zFu).toFixed(2)})`
-        : "— (.castep Mulliken N/A)";
+        ? `${res.mTotMullFu >= 0 ? "+" : ""}${res.mTotMullFu.toFixed(3)} μ<sub>B</sub>/f.u.<span class="castep-mc-sub">(Σ|m|=${(res.scfCross.mullAbsSpin / res.zFu).toFixed(2)})</span>`
+        : "— (N/A)";
       const scfStr = res.mTotScfFu !== null
         ? `${res.mTotScfFu >= 0 ? "+" : ""}${res.mTotScfFu.toFixed(3)} μ<sub>B</sub>/f.u.`
         : "—";
       const dosIntStr = `${res.mTotDosFu >= 0 ? "+" : ""}${res.mTotDosFu.toFixed(3)} μ<sub>B</sub>/f.u.`;
+      const stRow = (lbl, valHtml, valColor = "") =>
+        `<div class="castep-mc-row"><span class="castep-mc-lbl">${lbl}</span><span class="castep-mc-val"${valColor ? ` style="color:${valColor};"` : ""}>${valHtml}</span></div>`;
 
       cardsEl.innerHTML = `
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid #4f46e5;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12px; color:#4f46e5;">📊 Spin DOS &amp; Polarization P(E<sub>F</sub>)</strong>
+        <div class="castep-mc-card" style="--mc-accent:#4f46e5;">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Spin DOS &amp; Polarization P(E<sub>F</sub>)</span></span>
+            <span class="castep-mc-pill">${escapeHtml(res.phaseLabel.split("(")[0].trim())}</span>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:11.5px; color:#1e293b;">
-            <div>P(E<sub>F</sub>): <strong style="color:${pColor}; font-size:13px;">${pValStr}</strong></div>
-            <div>Phase: <strong style="font-size:10.5px;">${escapeHtml(res.phaseLabel.split("(")[0].trim())}</strong></div>
-            <div>D<sub>↑</sub>(E<sub>F</sub>): <strong style="color:#1d4ed8;">${res.dUpEf.toFixed(3)}</strong> st/eV·f.u.</div>
-            <div>D<sub>↓</sub>(E<sub>F</sub>): <strong style="color:#dc2626;">${res.dDnEf.toFixed(3)}</strong> st/eV·f.u.</div>
-            <div>D(E<sub>F</sub>) Total: <strong>${res.dTotEf.toFixed(3)}</strong> (Avg: ${res.dAvgEf.toFixed(3)})</div>
-            <div>ΔD(E<sub>F</sub>): <strong>${res.deltaDEf >= 0 ? "+" : ""}${res.deltaDEf.toFixed(3)}</strong> st/eV·f.u.</div>
-            <div>E<sub>g</sub>(↑) / E<sub>g</sub>(↓): <strong>${res.upGapEv.toFixed(2)} / ${res.dnGapEv.toFixed(2)} eV</strong></div>
-            <div>HM Gap E<sub>HM</sub>: <strong>${res.hmGapEv !== null ? res.hmGapEv.toFixed(3) + " eV" : "—"}</strong></div>
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Polarization P(E<sub>F</sub>)</span>
+              <span class="castep-mc-hero-val" style="color:${pColor};">${pValStr}</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Total DOS D(E<sub>F</sub>)</span>
+              <span class="castep-mc-hero-val">${res.dTotEf.toFixed(3)} <span class="castep-mc-sub">st/eV·f.u.</span></span>
+            </div>
           </div>
-        </div>
-
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid #0f766e;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12px; color:#0f766e;">🧲 Magnetization M<sub>tot</sub></strong>
-            <span class="badge badge-blue" style="font-size:9.5px;">Z = ${res.zFu} f.u.</span>
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:11.5px; color:#1e293b;">
-            <div style="grid-column:1/-1;">Active M<sub>tot</sub> (${escapeHtml(res.mSourceLabel)}): <strong style="color:#0f766e; font-size:13px;">${res.mTotFu >= 0 ? "+" : ""}${res.mTotFu.toFixed(4)} μ<sub>B</sub>/f.u.</strong></div>
-            <div>DOS Integral ∫[D<sub>↑</sub>−D<sub>↓</sub>]: <strong>${dosIntStr}</strong></div>
-            <div>SCF (.castep): <strong>${scfStr}</strong></div>
-            <div style="grid-column:1/-1;">Mulliken Σ Atomic Spin: <strong>${mullStr}</strong></div>
-            <div>N<sub>↑</sub> / N<sub>↓</sub> (f.u.): <strong>${res.nUpFu.toFixed(2)} / ${res.nDnFu.toFixed(2)} e</strong></div>
-            <div>M<sub>cell</sub>: <strong>${res.mTotCell >= 0 ? "+" : ""}${res.mTotCell.toFixed(3)} μ<sub>B</sub></strong></div>
-            ${res.mSourceFallbackNote ? `<div style="grid-column:1/-1; font-size:10.5px; color:#b45309;">⚠️ ${escapeHtml(res.mSourceFallbackNote)}</div>` : `<div style="grid-column:1/-1; font-size:10.5px; color:#64748b;">Formula: <strong>${escapeHtml(res.fInfo.fuFormula)}</strong> (${res.fInfo.nAtoms} atoms/cell)</div>`}
+          <div class="castep-mc-rows">
+            ${stRow("D<sub>↑</sub>(E<sub>F</sub>)", `${res.dUpEf.toFixed(3)} st/eV·f.u.`, "#1d4ed8")}
+            ${stRow("D<sub>↓</sub>(E<sub>F</sub>)", `${res.dDnEf.toFixed(3)} st/eV·f.u.`, "#dc2626")}
+            ${stRow("ΔD(E<sub>F</sub>) = D<sub>↑</sub> − D<sub>↓</sub>", `${res.deltaDEf >= 0 ? "+" : ""}${res.deltaDEf.toFixed(3)} st/eV·f.u.`)}
+            ${stRow("E<sub>g</sub>(↑) / E<sub>g</sub>(↓)", `${res.upGapEv.toFixed(2)} / ${res.dnGapEv.toFixed(2)} eV`)}
+            ${stRow("Half-Metallic Gap E<sub>HM</sub>", res.hmGapEv !== null ? `${res.hmGapEv.toFixed(3)} eV` : "—")}
           </div>
         </div>
 
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid #d97706;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12px; color:#b45309;">⚡ Exchange Splitting Δ<sub>ex</sub></strong>
+        <div class="castep-mc-card" style="--mc-accent:#0f766e;">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Magnetization M<sub>tot</sub></span></span>
+            <span class="castep-mc-pill">Z = ${res.zFu} f.u.</span>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:11.5px; color:#1e293b;">
-            <div style="grid-column:1/-1;">Δ<sub>ex</sub> (${escapeHtml(res.activeChan.label)}): <strong style="color:#b45309; font-size:13px;">${res.deltaExEv.toFixed(4)} eV</strong></div>
-            <div>E<sub>peak,↑</sub>: <strong style="color:#1d4ed8;">${res.activeChan.activePkUp.found ? res.activeChan.activePkUp.ePeak.toFixed(3) + " eV" : "—"}</strong></div>
-            <div>E<sub>peak,↓</sub>: <strong style="color:#dc2626;">${res.activeChan.activePkDn.found ? res.activeChan.activePkDn.ePeak.toFixed(3) + " eV" : "—"}</strong></div>
-            <div>Cross-Corr Δ<sub>ex</sub>: <strong>${res.activeChan.xcorr.deltaEv.toFixed(3)} eV</strong></div>
-            <div>Band-Center Δ<sub>ex</sub>: <strong>${res.activeChan.cent.deltaEv.toFixed(3)} eV</strong></div>
-            <div style="grid-column:1/-1; font-size:10.5px; color:#64748b;">Near-E<sub>F</sub> Win: [${res.opts.pkMin.toFixed(1)}, +${res.opts.pkMax.toFixed(1)}] eV • σ = ${res.opts.sigma.toFixed(2)} eV${res.activeChan.partner?.modeTag ? ` • ${escapeHtml(res.activeChan.partner.modeTag)} (C<sub>0</sub>=${(res.activeChan.partner.overlapC0 ?? 1).toFixed(2)})` : ""}</div>
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Active M<sub>tot</sub> (${escapeHtml(res.mSourceLabel)})</span>
+              <span class="castep-mc-hero-val" style="color:#0f766e;">${res.mTotFu >= 0 ? "+" : ""}${res.mTotFu.toFixed(4)} μ<sub>B</sub>/f.u.</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Cell Moment M<sub>cell</sub></span>
+              <span class="castep-mc-hero-val">${res.mTotCell >= 0 ? "+" : ""}${res.mTotCell.toFixed(3)} μ<sub>B</sub></span>
+            </div>
           </div>
+          <div class="castep-mc-rows">
+            ${stRow("DOS Integral ∫[D<sub>↑</sub>−D<sub>↓</sub>]", dosIntStr)}
+            ${stRow("SCF (.castep)", scfStr)}
+            ${stRow("Mulliken Σ Atomic Spin", mullStr)}
+            ${stRow("N<sub>↑</sub> / N<sub>↓</sub> (f.u.)", `${res.nUpFu.toFixed(2)} / ${res.nDnFu.toFixed(2)} e`)}
+          </div>
+          ${res.mSourceFallbackNote
+            ? `<div class="castep-mc-foot" style="color:#b45309;">⚠️ ${escapeHtml(res.mSourceFallbackNote)}</div>`
+            : `<div class="castep-mc-foot">Formula: <strong>${escapeHtml(res.fInfo.fuFormula)}</strong> (${res.fInfo.nAtoms} atoms/cell)</div>`}
         </div>
 
-        <div class="castep-mulliken-sp-card" style="border-top:3px solid ${res.stonerBadgeColor};">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12px; color:${res.stonerBadgeColor};">🧭 Stoner Criterion I·D(E<sub>F</sub>)</strong>
+        <div class="castep-mc-card" style="--mc-accent:#d97706;">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Exchange Splitting Δ<sub>ex</sub></span></span>
+            <span class="castep-mc-pill">${escapeHtml(res.activeChan.label)}</span>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; font-size:11.5px; color:#1e293b;">
-            <div>Stoner I: <strong style="color:#0369a1; font-size:13px;">${res.hasStonerI ? res.iUsedEv.toFixed(4) + " eV" : "N/A"}</strong></div>
-            <div>I·D(E<sub>F</sub>): <strong style="color:${res.stonerBadgeColor}; font-size:13px;">${res.hasStonerI ? res.stonerProduct.toFixed(4) : "N/A"}</strong></div>
-            <div>D<sub>crit</sub> = 1/I: <strong>${res.hasStonerI && isFinite(res.dCritFu) ? res.dCritFu.toFixed(3) + " st/eV·f.u." : "—"}</strong></div>
-            <div>Unsplit I·D<sub>NM</sub>*: <strong>${res.hasStonerI ? res.stonerProductUnsplit.toFixed(3) : "—"}</strong></div>
-            <div>${res.stonerFavored ? "ΔE<sub>FM</sub>" : "Enhanc. χ/χ<sub>0</sub>"}: <strong>${!res.hasStonerI ? "—" : (res.stonerFavored ? (res.deltaEfmEv * 1000).toFixed(1) + " meV" : (res.chiEnhancement ? res.chiEnhancement.toFixed(2) + "×" : "∞"))}</strong></div>
-            <div>Max I·D(E): <strong>${res.hasStonerI && res.maxStonerInWin !== null ? res.maxStonerInWin.toFixed(2) + " @ " + res.maxStonerE.toFixed(2) + " eV" : "—"}</strong></div>
-            <div style="grid-column:1/-1; font-size:10.5px; font-weight:700; color:${res.stonerBadgeColor};">${escapeHtml(res.stonerVerdict).replace(/\(EF\)/g, "(E<sub>F</sub>)").replace(/M_tot/g, "M<sub>tot</sub>").replace(/Δ_ex/g, "Δ<sub>ex</sub>")}</div>
-            ${res.supercellWarning ? `<div style="grid-column:1/-1; font-size:10px; color:#b45309;">⚠️ ${escapeHtml(res.supercellWarning)}</div>` : ""}
-            ${res.highIWarning ? `<div style="grid-column:1/-1; font-size:10px; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:4px; padding:3px 6px;">⚠️ ${escapeHtml(res.highIWarning).replace(/E_F/g, "E<sub>F</sub>").replace(/M_tot/g, "M<sub>tot</sub>").replace(/Δ_ex/g, "Δ<sub>ex</sub>")}</div>` : ""}
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Exchange Splitting Δ<sub>ex</sub></span>
+              <span class="castep-mc-hero-val" style="color:#b45309;">${res.deltaExEv.toFixed(4)} eV</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Band-Center Δ<sub>ex</sub></span>
+              <span class="castep-mc-hero-val">${res.activeChan.cent.deltaEv.toFixed(3)} eV</span>
+            </div>
           </div>
+          <div class="castep-mc-rows">
+            ${stRow("Peak Energy E<sub>peak,↑</sub>", res.activeChan.activePkUp.found ? `${res.activeChan.activePkUp.ePeak.toFixed(3)} eV` : "—", "#1d4ed8")}
+            ${stRow("Peak Energy E<sub>peak,↓</sub>", res.activeChan.activePkDn.found ? `${res.activeChan.activePkDn.ePeak.toFixed(3)} eV` : "—", "#dc2626")}
+            ${stRow("Cross-Corr Δ<sub>ex</sub>", `${res.activeChan.xcorr.deltaEv.toFixed(3)} eV`)}
+          </div>
+          <div class="castep-mc-foot">Near-E<sub>F</sub> Win: [${res.opts.pkMin.toFixed(1)}, +${res.opts.pkMax.toFixed(1)}] eV • σ = ${res.opts.sigma.toFixed(2)} eV${res.activeChan.partner?.modeTag ? ` • ${escapeHtml(res.activeChan.partner.modeTag)} (C<sub>0</sub>=${(res.activeChan.partner.overlapC0 ?? 1).toFixed(2)})` : ""}</div>
+        </div>
+
+        <div class="castep-mc-card" style="--mc-accent:${res.stonerBadgeColor};">
+          <div class="castep-mc-hd">
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Stoner Criterion I·D(E<sub>F</sub>)</span></span>
+          </div>
+          <div class="castep-mc-hero">
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Stoner Parameter I</span>
+              <span class="castep-mc-hero-val" style="color:#0369a1;">${res.hasStonerI ? res.iUsedEv.toFixed(4) + " eV" : "N/A"}</span>
+            </div>
+            <div class="castep-mc-hero-tile">
+              <span class="castep-mc-hero-lbl">Stoner Product I·D(E<sub>F</sub>)</span>
+              <span class="castep-mc-hero-val" style="color:${res.stonerBadgeColor};">${res.hasStonerI ? res.stonerProduct.toFixed(4) : "N/A"}</span>
+            </div>
+          </div>
+          <div class="castep-mc-rows">
+            ${stRow("Critical DOS D<sub>crit</sub> = 1/I", res.hasStonerI && isFinite(res.dCritFu) ? `${res.dCritFu.toFixed(3)} st/eV·f.u.` : "—")}
+            ${stRow("Unsplit I·D<sub>NM</sub>*", res.hasStonerI ? res.stonerProductUnsplit.toFixed(3) : "—")}
+            ${stRow(res.stonerFavored ? "Condensation ΔE<sub>FM</sub>" : "Enhanc. χ/χ<sub>0</sub>", !res.hasStonerI ? "—" : (res.stonerFavored ? `${(res.deltaEfmEv * 1000).toFixed(1)} meV` : (res.chiEnhancement ? `${res.chiEnhancement.toFixed(2)}×` : "∞")))}
+            ${stRow("Max I·D(E)", res.hasStonerI && res.maxStonerInWin !== null ? `${res.maxStonerInWin.toFixed(2)} @ ${res.maxStonerE.toFixed(2)} eV` : "—")}
+          </div>
+          <div class="castep-mc-foot" style="font-weight:700; color:${res.stonerBadgeColor};">${escapeHtml(res.stonerVerdict).replace(/\(EF\)/g, "(E<sub>F</sub>)").replace(/M_tot/g, "M<sub>tot</sub>").replace(/Δ_ex/g, "Δ<sub>ex</sub>")}</div>
+          ${res.supercellWarning ? `<div style="font-size:10px; color:#b45309; margin-top:4px;">⚠️ ${escapeHtml(res.supercellWarning)}</div>` : ""}
+          ${res.highIWarning ? `<div style="font-size:10px; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:5px; padding:4px 7px; margin-top:5px;">⚠️ ${escapeHtml(res.highIWarning).replace(/E_F/g, "E<sub>F</sub>").replace(/M_tot/g, "M<sub>tot</sub>").replace(/Δ_ex/g, "Δ<sub>ex</sub>")}</div>` : ""}
         </div>
       `;
     }
