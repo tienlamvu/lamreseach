@@ -318,21 +318,43 @@
       k[0] * B[0][1] + k[1] * B[1][1] + k[2] * B[2][1],
       k[0] * B[0][2] + k[1] * B[1][2] + k[2] * B[2][2]
     ];
-    const dists = [0];
+    const steps = new Float64Array(nk);
+    const posSteps = [];
     let prevC = toCart(kFrac[0]);
     for (let i = 1; i < nk; i++) {
       const curC = toCart(kFrac[i]);
       const dk = Math.hypot(curC[0] - prevC[0], curC[1] - prevC[1], curC[2] - prevC[2]);
-      // Skip huge jump if path is discontinuous (> 4x typical step)
-      dists.push(dists[i - 1] + dk);
+      steps[i] = dk;
+      if (dk > 1e-6) posSteps.push(dk);
       prevC = curC;
+    }
+    posSteps.sort((x, y) => x - y);
+    const medStep = posSteps.length ? posSteps[Math.floor(posSteps.length / 2)] : 1.0;
+    const maxBLen = Math.max(Math.hypot(...B[0]), Math.hypot(...B[1]), Math.hypot(...B[2]), 1e-6);
+    const dists = [0];
+    for (let i = 1; i < nk; i++) {
+      // Skip huge jump if path is discontinuous (> 4.2x typical step)
+      const isJump = (nk >= 10 && steps[i] > medStep * 4.2 && steps[i] > maxBLen * 0.14);
+      dists.push(dists[i - 1] + (isJump ? 0 : steps[i]));
     }
     const total = dists[dists.length - 1] || 1;
     return dists.map(d => d / total);
   }
 
-  function _detectTicksFromFracK(kFrac, kNorm, presetId) {
+  function _detectTicksFromFracK(kFrac, kNorm, presetId, vecsA = null) {
     if (!kFrac || kFrac.length < 3) return null;
+    if (vecsA && Array.isArray(vecsA) && vecsA.length === 3 && window.CastepKPathEngine) {
+      const res = window.CastepKPathEngine.computeKPathAndTicks(kFrac, vecsA);
+      if (res && res.ticks && res.ticks.length >= 2) {
+        // Align returned tick positions to caller's kNorm if supplied
+        return res.ticks.map(t => ({
+          label: t.label,
+          pos: (kNorm && Number.isFinite(kNorm[t.kIdx])) ? kNorm[t.kIdx] : t.pos,
+          kIdx: t.kIdx,
+          kFrac: t.kFrac
+        }));
+      }
+    }
     const nk = kFrac.length;
     const preset = BZ_PRESETS[presetId] || BZ_PRESETS.hex_mk_g_kp_m;
 
@@ -632,12 +654,13 @@
       hasExplicitEf: hasBandsEf || hasCastepEf,
       kNorm,
       kFrac,
+      vecsA: vecsBohr.length === 3 ? vecsA : null,
       rawBandsUp,
       rawBandsDn,
       bandsUp,
       bandsDn,
       szProj: null,
-      detectedTicks: _detectTicksFromFracK(kFrac, kNorm, SV_STATE.bzPreset),
+      detectedTicks: _detectTicksFromFracK(kFrac, kNorm, SV_STATE.bzPreset, vecsBohr.length === 3 ? vecsA : null),
       meta: { ...extraMeta, isSoc: ns === 1, isCollinear: ns >= 2 }
     };
   }
@@ -2404,7 +2427,7 @@
     SV_STATE.valley2Pos = i2 >= 0 ? fracs[i2] : 5 / 6;
     // Update fractional-k ticks on loaded cases & auto-snap valley positions to exact 3D fractional ticks!
     SV_STATE.cases.forEach(c => {
-      if (c.hasFracK && c.kFrac) c.detectedTicks = _detectTicksFromFracK(c.kFrac, c.kNorm, p.id);
+      if (c.hasFracK && c.kFrac) c.detectedTicks = _detectTicksFromFracK(c.kFrac, c.kNorm, p.id, c.vecsA || null);
     });
     const activeC = SV_STATE.cases[SV_STATE.activeCaseIdx] || SV_STATE.cases[0];
     if (activeC && activeC.hasFracK && activeC.detectedTicks && activeC.detectedTicks.length >= 2) {

@@ -2885,6 +2885,20 @@ function _trBuildReciprocalAndFBZ(vecsA, kpoints) {
     }
   }
 
+  // Smart single-valley normalization: if a path only visits K' (e.g. CASTEP default Γ->M->(-1/3,2/3)->Γ), label it K
+  const hasK = pathHS.some(p => p.label === "K");
+  const hasKp = pathHS.some(p => p.label === "K'");
+  if (hasKp && !hasK) {
+    pathHS.forEach(p => { if (p.label === "K'") p.label = "K"; });
+    if (closingHS && closingHS.label === "K'") closingHS.label = "K";
+  }
+  const hasH = pathHS.some(p => p.label === "H");
+  const hasHp = pathHS.some(p => p.label === "H'");
+  if (hasHp && !hasH) {
+    pathHS.forEach(p => { if (p.label === "H'") p.label = "H"; });
+    if (closingHS && closingHS.label === "H'") closingHS.label = "H";
+  }
+
   return {
     B, b1, b2, b1Len, b2Len, gammaStarDeg,
     latticeType, isHex, isSquare, isRect,

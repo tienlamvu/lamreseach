@@ -1489,27 +1489,73 @@ function finalizeGeomFrame(cur, BOHR_TO_ANG, HA_TO_EV, FORCE_CONV) {
   };
 }
 
+function _decodeCastepXmlEntities(s) {
+  return String(s || "")
+    .replace(/&apos;|&#39;|&#x27;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, "&")
+    .replace(/&Gamma;|&#915;|&#x0*393;/gi, "Γ")
+    .replace(/&Delta;|&#916;|&#x0*394;/gi, "Δ")
+    .replace(/&Sigma;|&#931;|&#x0*3a3;/gi, "Σ")
+    .replace(/&Lambda;|&#923;|&#x0*39b;/gi, "Λ")
+    .replace(/&minus;|&#8722;|&#x2212;/gi, "−")
+    .replace(/&prime;|&#8242;|&#x2032;/gi, "'");
+}
+
+function normalizeCastepKPointLabel(raw) {
+  let s = _decodeCastepXmlEntities(raw).trim();
+  if (!s) return "";
+  // Split composite discontinuity labels like "X|U" or "K/M"
+  if (s.includes("|")) {
+    return s.split("|").map(part => normalizeCastepKPointLabel(part)).filter(Boolean).join("|");
+  }
+  s = s.replace(/^\\+/, "").replace(/^\{|\}$/g, "").trim();
+  if (/^(g|gamma|γ|Γ)$/i.test(s)) return "Γ";
+  if (/^-[A-Za-z]/.test(s)) return "−" + s.slice(1);
+  return s;
+}
+
 function parseCastepXcdXmlClient(xmlText, isBand = false) {
   if (!xmlText) return null;
-  const titleM = xmlText.match(/<TITLE[^>]*Text="([^"]*)"/i);
-  const title = titleM ? titleM[1].replace(/\\n/g, " ").trim() : "";
-  const axXM = xmlText.match(/<AXIS_X[^>]*Title="([^"]*)"/i);
-  const axYM = xmlText.match(/<AXIS_Y[^>]*Title="([^"]*)"/i);
+  const titleM = xmlText.match(/<TITLE[^>]*\bText="([^"]*)"/i);
+  const title = titleM ? _decodeCastepXmlEntities(titleM[1]).replace(/\\n/g, " ").trim() : "";
+  const axXM = xmlText.match(/<AXIS_X[^>]*\bTitle="([^"]*)"/i);
+  const axYM = xmlText.match(/<AXIS_Y[^>]*\bTitle="([^"]*)"/i);
+
+  // Scope TICK_LABEL extraction to <AXIS_X>...</AXIS_X> when present, attribute-order-agnostic!
+  const axisXBlockM = xmlText.match(/<AXIS_X\b[^>]*>([\s\S]*?)<\/AXIS_X>/i);
+  const tickScope = axisXBlockM ? axisXBlockM[1] : xmlText;
   const ticks = [];
-  const tickRegex = /<TICK_LABEL\s+Position="([^"]+)"\s+Text="([^"]+)"/gi;
+  const tickTagRegex = /<TICK_LABEL\b([^>]*)\/?>/gi;
   let tm;
-  while ((tm = tickRegex.exec(xmlText)) !== null) {
-    ticks.push({ pos: parseFloat(tm[1]), label: tm[2] });
+  while ((tm = tickTagRegex.exec(tickScope)) !== null) {
+    const attrs = tm[1];
+    const posM = attrs.match(/\bPosition\s*=\s*"([^"]+)"/i);
+    const txtM = attrs.match(/\b(?:Text|Label|DisplayText)\s*=\s*"([^"]+)"/i);
+    if (posM && txtM) {
+      const pos = parseFloat(posM[1]);
+      const lbl = normalizeCastepKPointLabel(txtM[1]);
+      if (Number.isFinite(pos) && lbl) {
+        ticks.push({ pos, label: lbl });
+      }
+    }
   }
+  ticks.sort((a, b) => a.pos - b.pos);
+
   const series = [];
-  const serRegex = /<SERIES_2D\s+UniqueID="(\d+)"\s+Name="([^"]*)"\s+NumPoints="(\d+)"[^>]*>([\s\S]*?)<\/SERIES_2D>/gi;
+  const serRegex = /<SERIES_2D\b([^>]*)>([\s\S]*?)<\/SERIES_2D>/gi;
   let sm;
+  let serCounter = 0;
   while ((sm = serRegex.exec(xmlText)) !== null) {
-    const sname = sm[2].trim() || `Series ${sm[1]}`;
-    const body = sm[4];
+    serCounter++;
+    const sAttrs = sm[1];
+    const uidM = sAttrs.match(/\bUniqueID="(\d+)"/i);
+    const nameM = sAttrs.match(/\bName="([^"]*)"/i);
+    const sname = (nameM && nameM[1].trim()) || `Series ${uidM ? uidM[1] : serCounter}`;
+    const body = sm[2];
     const segments = [];
     let curSeg = [];
-    const ptRegex = /<POINT_2D\s+XY="([^,]+),([^"]+)"/gi;
+    const ptRegex = /<POINT_2D[^>]*\bXY="([^,]+),([^"]+)"/gi;
     let pm;
     while ((pm = ptRegex.exec(body)) !== null) {
       const x = parseFloat(pm[1]);
@@ -1525,12 +1571,449 @@ function parseCastepXcdXmlClient(xmlText, isBand = false) {
   }
   return {
     title,
-    xLabel: axXM ? axXM[1] : "",
-    yLabel: axYM ? axYM[1] : "",
+    xLabel: axXM ? _decodeCastepXmlEntities(axXM[1]) : "",
+    yLabel: axYM ? _decodeCastepXmlEntities(axYM[1]) : "",
     ticks,
     series
   };
 }
+
+// ============================================================================
+// Authoritative Crystallographic K-Path & High-Symmetry Tick Engine (v254)
+//   • Computes exact reciprocal-space arc lengths B = 2π (A^-1)^T
+//   • Auto-detects Bravais lattice (Hex 120°/60°, Cubic, FCC, BCC, Tetragonal,
+//     Orthorhombic, Rhombohedral, Monoclinic/Triclinic) with exact γ* K/K' branching
+//   • Honors explicit %BLOCK BS_KPOINT_PATH comments from *.cell / *_BandStr.cell
+//   • Handles discontinuous BZ jumps (A|B), closed-loop CASTEP endpoint dedup,
+//     smart single-valley (K) vs dual-valley (K / K') labeling, & XCD normalization
+// ============================================================================
+window.CastepKPathEngine = (function () {
+  function parseCellKPathLabels(cellText) {
+    if (!cellText || typeof cellText !== "string") return [];
+    const m = cellText.match(/%BLOCK\s+BS_KPOINTS?_PATH\b([\s\S]*?)%ENDBLOCK\s+BS_KPOINTS?_PATH/i);
+    if (!m) return [];
+    const out = [];
+    const lines = m[1].replace(/\r\n/g, "\n").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i].trim();
+      if (!raw || raw.startsWith("#") || raw.startsWith("!")) continue;
+      let comment = "";
+      let mainPart = raw;
+      const cIdx = raw.search(/[!#]/);
+      if (cIdx >= 0) {
+        mainPart = raw.slice(0, cIdx).trim();
+        comment = raw.slice(cIdx + 1).trim().split(/\s+/)[0] || "";
+      }
+      const nums = mainPart.split(/\s+/).map(Number).filter(Number.isFinite);
+      if (nums.length >= 3) {
+        out.push({
+          k: [nums[0], nums[1], nums[2]],
+          label: comment ? normalizeCastepKPointLabel(comment) : ""
+        });
+      }
+    }
+    return out;
+  }
+
+  function buildReciprocalInfo(vecs) {
+    let A = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    let hasRealLattice = false;
+    if (Array.isArray(vecs) && vecs.length === 3 && vecs.every(v => Array.isArray(v) && v.length >= 3)) {
+      const a0 = vecs[0], a1 = vecs[1], a2 = vecs[2];
+      const vol = a0[0] * (a1[1] * a2[2] - a1[2] * a2[1])
+                - a0[1] * (a1[0] * a2[2] - a1[2] * a2[0])
+                + a0[2] * (a1[0] * a2[1] - a1[1] * a2[0]);
+      if (Number.isFinite(vol) && Math.abs(vol) > 1e-8) {
+        A = [a0.slice(0, 3), a1.slice(0, 3), a2.slice(0, 3)];
+        hasRealLattice = true;
+      }
+    }
+    const cross = (u, v) => [u[1]*v[2] - u[2]*v[1], u[2]*v[0] - u[0]*v[2], u[0]*v[1] - u[1]*v[0]];
+    const dot = (u, v) => u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+    const norm = (u) => Math.hypot(u[0], u[1], u[2]) || 1e-12;
+    const angDeg = (u, v) => Math.acos(Math.max(-1, Math.min(1, dot(u, v) / (norm(u) * norm(v))))) * 180 / Math.PI;
+
+    const a = norm(A[0]), b = norm(A[1]), c = norm(A[2]);
+    const alpha = angDeg(A[1], A[2]);
+    const beta  = angDeg(A[0], A[2]);
+    const gamma = angDeg(A[0], A[1]);
+
+    const bc = cross(A[1], A[2]), ca = cross(A[2], A[0]), ab = cross(A[0], A[1]);
+    const vol = dot(A[0], bc) || 1.0;
+    const f = (2 * Math.PI) / vol;
+    const B = [
+      [bc[0] * f, bc[1] * f, bc[2] * f],
+      [ca[0] * f, ca[1] * f, ca[2] * f],
+      [ab[0] * f, ab[1] * f, ab[2] * f]
+    ];
+    const gammaStar = angDeg(B[0], B[1]);
+
+    const eqLen = (x, y) => Math.abs(x - y) / Math.max(x, y, 1e-9) < 0.03;
+    const eqAng = (x, tgt, tol = 2.5) => Math.abs(x - tgt) < tol;
+
+    let latticeType = "triclinic";
+    if (!hasRealLattice) {
+      latticeType = "generic";
+    } else if (eqLen(a, b) && eqAng(alpha, 90) && eqAng(beta, 90) && (eqAng(gamma, 120) || eqAng(gamma, 60))) {
+      latticeType = "hexagonal";
+    } else if (eqLen(a, b) && eqLen(b, c) && eqAng(alpha, 60) && eqAng(beta, 60) && eqAng(gamma, 60)) {
+      latticeType = "fcc_prim";
+    } else if (eqLen(a, b) && eqLen(b, c) && eqAng(alpha, 109.471, 3.0) && eqAng(beta, 109.471, 3.0) && eqAng(gamma, 109.471, 3.0)) {
+      latticeType = "bcc_prim";
+    } else if (eqLen(a, b) && eqLen(b, c) && eqAng(alpha, 90) && eqAng(beta, 90) && eqAng(gamma, 90)) {
+      latticeType = "cubic";
+    } else if (eqLen(a, b) && eqAng(alpha, 90) && eqAng(beta, 90) && eqAng(gamma, 90)) {
+      latticeType = "tetragonal";
+    } else if (eqAng(alpha, 90) && eqAng(beta, 90) && eqAng(gamma, 90)) {
+      latticeType = "orthorhombic";
+    } else if (eqLen(a, b) && eqLen(b, c) && Math.abs(alpha - beta) < 2.5 && Math.abs(beta - gamma) < 2.5) {
+      latticeType = "rhombohedral";
+    } else if ((eqAng(alpha, 90) && eqAng(gamma, 90)) || (eqAng(alpha, 90) && eqAng(beta, 90)) || (eqAng(beta, 90) && eqAng(gamma, 90))) {
+      latticeType = "monoclinic";
+    }
+    return { A, B, a, b, c, alpha, beta, gamma, gammaStar, latticeType, hasRealLattice };
+  }
+
+  function matchCanonicalKPoint(kf, rInfo, tol = 0.0045) {
+    const wrap1 = (v) => {
+      let w = ((v % 1) + 1) % 1;
+      if (w >= 1 - 1e-9) w = 0;
+      return w;
+    };
+    const pdist = (a, b) => {
+      const d = Math.abs(wrap1(a) - wrap1(b));
+      return Math.min(d, 1 - d);
+    };
+    const x = kf[0] || 0, y = kf[1] || 0, z = kf[2] || 0;
+    const tol3 = Math.max(tol, tol * 1.25);
+    const cands = [];
+    const add = (label, tx, ty, tz, tUse = tol, group = null) => {
+      const dx = pdist(x, tx), dy = pdist(y, ty), dz = pdist(z, tz);
+      if (dx < tUse && dy < tUse && dz < tUse) {
+        cands.push({ label, err: Math.hypot(dx, dy, dz), group });
+      }
+    };
+
+    add("Γ", 0, 0, 0);
+    const lt = rInfo.latticeType;
+
+    if (lt === "hexagonal") {
+      add("A", 0, 0, 0.5);
+      add("M", 0.5, 0, 0); add("M", 0, 0.5, 0); add("M", 0.5, 0.5, 0);
+      add("L", 0.5, 0, 0.5); add("L", 0, 0.5, 0.5); add("L", 0.5, 0.5, 0.5);
+      // Exact γ* branching: γ=120° (γ*=60°) -> (1/3,1/3) & (2/3,2/3); γ=60° (γ*=120°) -> (1/3,2/3) & (2/3,1/3)
+      if (rInfo.gammaStar < 90) {
+        add("K_A", 1/3, 1/3, 0, tol3, "K");
+        add("K_B", 2/3, 2/3, 0, tol3, "K");
+        add("H_A", 1/3, 1/3, 0.5, tol3, "H");
+        add("H_B", 2/3, 2/3, 0.5, tol3, "H");
+      } else {
+        add("K_A", 1/3, 2/3, 0, tol3, "K");
+        add("K_B", 2/3, 1/3, 0, tol3, "K");
+        add("H_A", 1/3, 2/3, 0.5, tol3, "H");
+        add("H_B", 2/3, 1/3, 0.5, tol3, "H");
+      }
+    } else if (lt === "fcc_prim") {
+      add("X", 0.5, 0, 0.5); add("X", 0, 0.5, 0.5); add("X", 0.5, 0.5, 0);
+      add("L", 0.5, 0.5, 0.5); add("L", 0.5, 0, 0); add("L", 0, 0.5, 0); add("L", 0, 0, 0.5);
+      // W permutations of (1/2, 1/4, 3/4)
+      const wPerms = [[0.5,0.25,0.75],[0.5,0.75,0.25],[0.25,0.5,0.75],[0.75,0.5,0.25],[0.25,0.75,0.5],[0.75,0.25,0.5]];
+      wPerms.forEach(p => add("W", p[0], p[1], p[2], tol3));
+      // K permutations of (3/8, 3/8, 3/4) — distinct from U = permutations of (5/8, 1/4, 5/8)
+      const kPerms = [[0.375,0.375,0.75],[0.375,0.75,0.375],[0.75,0.375,0.375]];
+      kPerms.forEach(p => add("K", p[0], p[1], p[2], tol3));
+      const uPerms = [[0.625,0.25,0.625],[0.625,0.625,0.25],[0.25,0.625,0.625]];
+      uPerms.forEach(p => add("U", p[0], p[1], p[2], tol3));
+    } else if (lt === "bcc_prim") {
+      add("H", 0.5, 0.5, 0.5);
+      add("P", 0.25, 0.25, 0.25, tol3); add("P", 0.75, 0.75, 0.75, tol3);
+      add("N", 0, 0, 0.5); add("N", 0, 0.5, 0); add("N", 0.5, 0, 0);
+    } else if (lt === "cubic") {
+      add("X", 0.5, 0, 0); add("X", 0, 0.5, 0); add("X", 0, 0, 0.5);
+      add("M", 0.5, 0.5, 0); add("M", 0.5, 0, 0.5); add("M", 0, 0.5, 0.5);
+      add("R", 0.5, 0.5, 0.5);
+    } else if (lt === "tetragonal") {
+      add("X", 0.5, 0, 0); add("X", 0, 0.5, 0);
+      add("M", 0.5, 0.5, 0);
+      add("Z", 0, 0, 0.5);
+      add("R", 0.5, 0, 0.5); add("R", 0, 0.5, 0.5);
+      add("A", 0.5, 0.5, 0.5);
+    } else if (lt === "orthorhombic") {
+      add("X", 0.5, 0, 0); add("Y", 0, 0.5, 0); add("Z", 0, 0, 0.5);
+      add("S", 0.5, 0.5, 0); add("U", 0.5, 0, 0.5); add("T", 0, 0.5, 0.5);
+      add("R", 0.5, 0.5, 0.5);
+    } else if (lt === "rhombohedral") {
+      add("Z", 0.5, 0.5, 0.5);
+      add("L", 0.5, 0, 0); add("L", 0, 0.5, 0); add("L", 0, 0, 0.5);
+      add("F", 0.5, 0.5, 0); add("F", 0.5, 0, 0.5); add("F", 0, 0.5, 0.5);
+    } else {
+      // Monoclinic / Triclinic / Generic fallback
+      add("X", 0.5, 0, 0); add("Y", 0, 0.5, 0); add("Z", 0, 0, 0.5);
+      add("S", 0.5, 0.5, 0); add("U", 0.5, 0, 0.5); add("T", 0, 0.5, 0.5);
+      add("R", 0.5, 0.5, 0.5);
+    }
+
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.err - b.err);
+    return cands[0];
+  }
+
+  function computeKPathAndTicks(kVecs, vecs, opts = {}) {
+    const nk = kVecs ? kVecs.length : 0;
+    if (nk === 0) return { kPos: [], ticks: [], jumpBreaks: new Set(), rInfo: null };
+    if (nk === 1) return { kPos: [0], ticks: [{ pos: 0, label: "Γ", kIdx: 0, kFrac: kVecs[0] }], jumpBreaks: new Set(), rInfo: null };
+
+    const rInfo = buildReciprocalInfo(vecs);
+    const B = rInfo.B;
+    const toCart = (k) => [
+      (k[0] || 0) * B[0][0] + (k[1] || 0) * B[1][0] + (k[2] || 0) * B[2][0],
+      (k[0] || 0) * B[0][1] + (k[1] || 0) * B[1][1] + (k[2] || 0) * B[2][1],
+      (k[0] || 0) * B[0][2] + (k[1] || 0) * B[1][2] + (k[2] || 0) * B[2][2]
+    ];
+
+    const kCart = kVecs.map(toCart);
+    const steps = new Float64Array(nk);
+    const posSteps = [];
+    for (let i = 1; i < nk; i++) {
+      const dk = Math.hypot(kCart[i][0] - kCart[i - 1][0], kCart[i][1] - kCart[i - 1][1], kCart[i][2] - kCart[i - 1][2]);
+      steps[i] = dk;
+      if (dk > 1e-6) posSteps.push(dk);
+    }
+    posSteps.sort((a, b) => a - b);
+    const medStep = posSteps.length ? posSteps[Math.floor(posSteps.length / 2)] : 1.0;
+    const maxBLen = Math.max(
+      Math.hypot(...B[0]), Math.hypot(...B[1]), Math.hypot(...B[2]), 1e-6
+    );
+
+    const jumpBreaks = new Set();
+    const dists = new Float64Array(nk);
+    let acc = 0;
+    for (let i = 1; i < nk; i++) {
+      const isJump = (nk >= 10 && steps[i] > medStep * 4.2 && steps[i] > maxBLen * 0.14);
+      if (isJump) {
+        jumpBreaks.add(i);
+      } else {
+        acc += steps[i];
+      }
+      dists[i] = acc;
+    }
+    const total = acc > 1e-9 ? acc : 1.0;
+    const kPos = new Array(nk);
+    for (let i = 0; i < nk; i++) kPos[i] = dists[i] / total;
+
+    // Optional explicit user labels from *.cell %BLOCK BS_KPOINT_PATH
+    const cellPath = parseCellKPathLabels(opts.cellText || "");
+    const matchCellLabel = (kf, tol = 0.015) => {
+      if (!cellPath.length) return null;
+      let best = null;
+      for (let ci = 0; ci < cellPath.length; ci++) {
+        const cp = cellPath[ci];
+        if (!cp.label) continue;
+        const dx = Math.abs((kf[0] || 0) - cp.k[0]);
+        const dy = Math.abs((kf[1] || 0) - cp.k[1]);
+        const dz = Math.abs((kf[2] || 0) - cp.k[2]);
+        const err = Math.hypot(dx, dy, dz);
+        if (err < tol && (!best || err < best.err)) {
+          best = { label: cp.label, err, group: null, fromCell: true };
+        }
+      }
+      return best;
+    };
+
+    const fmtCoord = (kf) => {
+      const f = (v) => {
+        if (Math.abs(v) < 0.005) return "0";
+        if (Math.abs(Math.abs(v) - 0.5) < 0.008) return v < 0 ? "−½" : "½";
+        if (Math.abs(Math.abs(v) - 1/3) < 0.008) return v < 0 ? "−⅓" : "⅓";
+        if (Math.abs(Math.abs(v) - 2/3) < 0.008) return v < 0 ? "−⅔" : "⅔";
+        return Number(v.toFixed(2)).toString();
+      };
+      return `(${f(kf[0] || 0)},${f(kf[1] || 0)},${f(kf[2] || 0)})`;
+    };
+
+    const rawTicks = [];
+    const pushOrMerge = (cand) => {
+      if (!rawTicks.length) { rawTicks.push(cand); return; }
+      const prev = rawTicks[rawTicks.length - 1];
+      const dkPos = Math.abs(cand.pos - prev.pos);
+      const dkIdx = Math.abs(cand.kIdx - prev.kIdx);
+
+      // Opposite sides of a discontinuous jump sit at identical pos -> merge into "A|B"!
+      if (cand.isJumpSide && prev.isJumpSide && dkPos < 1e-4 && dkIdx === 1) {
+        if (prev.label !== cand.label) {
+          prev.label = `${prev.label}|${cand.label}`;
+          prev.mergedJump = true;
+        }
+        return;
+      }
+      // Deduplicate adjacent identical high-symmetry cluster (e.g., dense mesh around Γ or duplicated vertex)
+      if (cand.isNamed && prev.isNamed && cand.label === prev.label && (dkPos < 0.05 || dkIdx <= 5)) {
+        if (cand.err < prev.err - 1e-6 || (Math.abs(cand.err - prev.err) <= 1e-6 && cand.isCorner && !prev.isCorner)) {
+          rawTicks[rawTicks.length - 1] = cand;
+        }
+        return;
+      }
+      // Two points nearly overlapping (< 1.2% of path): prefer exact named high-symmetry point
+      if (dkPos < 0.012 && !cand.isJumpSide) {
+        if (cand.isNamed && !prev.isNamed) rawTicks[rawTicks.length - 1] = cand;
+        else if (cand.isNamed === prev.isNamed && cand.err < prev.err - 1e-6) rawTicks[rawTicks.length - 1] = cand;
+        return;
+      }
+      rawTicks.push(cand);
+    };
+
+    for (let i = 0; i < nk; i++) {
+      const isStart = (i === 0);
+      const isEnd = (i === nk - 1);
+      const isJumpSide = jumpBreaks.has(i) || jumpBreaks.has(i + 1);
+      let isCorner = isStart || isEnd || isJumpSide;
+      if (!isCorner && i > 0 && i < nk - 1) {
+        const v1 = [kCart[i][0] - kCart[i - 1][0], kCart[i][1] - kCart[i - 1][1], kCart[i][2] - kCart[i - 1][2]];
+        const v2 = [kCart[i + 1][0] - kCart[i][0], kCart[i + 1][1] - kCart[i][1], kCart[i + 1][2] - kCart[i][2]];
+        const n1 = Math.hypot(...v1), n2 = Math.hypot(...v2);
+        if (n1 > 1e-6 && n2 > 1e-6) {
+          const cosA = (v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]) / (n1 * n2);
+          if (cosA < 0.985) isCorner = true;
+        }
+      }
+
+      const tolUse = isCorner ? 0.015 : 0.0045;
+      let hit = matchCellLabel(kVecs[i], tolUse) || matchCanonicalKPoint(kVecs[i], rInfo, tolUse);
+
+      // CASTEP closed-loop endpoint dedup: if final k-point stops 1 step before Γ/M/X/K, detect extrapolated closing point
+      if (!hit && isEnd && nk >= 4 && !jumpBreaks.has(i)) {
+        const kPrev = kVecs[i - 1], kCur = kVecs[i];
+        const kNext = [2*kCur[0] - kPrev[0], 2*kCur[1] - kPrev[1], 2*kCur[2] - kPrev[2]];
+        const closeHit = matchCellLabel(kNext, 0.016) || matchCanonicalKPoint(kNext, rInfo, 0.016);
+        if (closeHit) hit = closeHit;
+      }
+
+      if (hit) {
+        pushOrMerge({
+          pos: kPos[i],
+          label: hit.label,
+          group: hit.group || null,
+          kIdx: i,
+          kFrac: kVecs[i],
+          err: hit.err,
+          isNamed: true,
+          isCorner,
+          isJumpSide
+        });
+      } else if (isCorner) {
+        pushOrMerge({
+          pos: kPos[i],
+          label: fmtCoord(kVecs[i]),
+          group: null,
+          kIdx: i,
+          kFrac: kVecs[i],
+          err: 99,
+          isNamed: false,
+          isCorner: true,
+          isJumpSide
+        });
+      }
+    }
+
+    // Smart valley resolution: if only one valley class (K_A or K_B) appears -> "K";
+    // if BOTH inequivalent valleys appear (e.g., M -> K -> Γ -> K' -> M) -> first visited is "K", opposite is "K'"!
+    const resolveValleyPair = (tokA, tokB, baseLbl) => {
+      const hasA = rawTicks.some(t => t.label.split("|").includes(tokA));
+      const hasB = rawTicks.some(t => t.label.split("|").includes(tokB));
+      if (!hasA && !hasB) return;
+      let firstIsA = true;
+      if (hasA && hasB) {
+        for (let i = 0; i < rawTicks.length; i++) {
+          const parts = rawTicks[i].label.split("|");
+          if (parts.includes(tokA)) { firstIsA = true; break; }
+          if (parts.includes(tokB)) { firstIsA = false; break; }
+        }
+      }
+      rawTicks.forEach(t => {
+        t.label = t.label.split("|").map(part => {
+          if (part === tokA) return (hasA && hasB && !firstIsA) ? `${baseLbl}'` : baseLbl;
+          if (part === tokB) return (hasA && hasB && firstIsA) ? `${baseLbl}'` : baseLbl;
+          return part;
+        }).join("|");
+      });
+    };
+    resolveValleyPair("K_A", "K_B", "K");
+    resolveValleyPair("H_A", "H_B", "H");
+
+    const ticks = rawTicks.map(t => ({
+      pos: Number(t.pos.toFixed(6)),
+      label: t.label,
+      kIdx: t.kIdx,
+      kFrac: t.kFrac
+    }));
+    return { kPos, ticks, jumpBreaks, rInfo };
+  }
+
+  function normalizeXcdBandData(bandXcd, bandstrBands, cellText, structVecs) {
+    const rawSeries = bandXcd?.series || [];
+    let minX = Infinity, maxX = -Infinity;
+    rawSeries.forEach(s => {
+      (s.segments || []).forEach(seg => {
+        for (let i = 0; i < seg.length; i++) {
+          const x = seg[i][0];
+          if (Number.isFinite(x)) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
+        }
+      });
+    });
+    const hasSegRange = Number.isFinite(minX) && Number.isFinite(maxX) && (maxX - minX > 1e-6);
+    const needNormSeg = hasSegRange && (Math.abs(minX) > 1e-4 || Math.abs(maxX - 1.0) > 1e-4);
+    const spanX = hasSegRange ? (maxX - minX) : 1.0;
+
+    const normSeries = needNormSeg
+      ? rawSeries.map(s => ({
+          ...s,
+          segments: (s.segments || []).map(seg => seg.map(pt => [(pt[0] - minX) / spanX, pt[1]]))
+        }))
+      : rawSeries;
+
+    // Extract & clean XCD tick labels (reject pure numeric axis ticks like "0", "0.2", "0.5")
+    const rawTicks = (bandXcd?.ticks || [])
+      .map(t => ({ pos: Number(t.pos), label: normalizeCastepKPointLabel(t.label) }))
+      .filter(t => Number.isFinite(t.pos) && t.label.length > 0);
+    const nonNumericTicks = rawTicks.filter(t => !/^[+-]?\d+(?:\.\d+)?$/.test(t.label));
+
+    let ticks = [];
+    if (nonNumericTicks.length >= 2) {
+      let tMin = Math.min(...nonNumericTicks.map(t => t.pos));
+      let tMax = Math.max(...nonNumericTicks.map(t => t.pos));
+      if (needNormSeg && tMin >= minX - spanX * 0.05 && tMax <= maxX + spanX * 0.05) {
+        ticks = nonNumericTicks.map(t => ({ pos: (t.pos - minX) / spanX, label: t.label }));
+      } else if (tMax - tMin > 1e-6 && (tMin < -0.02 || tMax > 1.02)) {
+        ticks = nonNumericTicks.map(t => ({ pos: (t.pos - tMin) / (tMax - tMin), label: t.label }));
+      } else {
+        ticks = nonNumericTicks;
+      }
+      ticks.sort((a, b) => a.pos - b.pos);
+    }
+
+    // If XCD lacked valid high-symmetry letter ticks, recover exact ticks from bandstr_bands / .cell!
+    if (ticks.length < 2 && bandstrBands && Array.isArray(bandstrBands.kpoints) && bandstrBands.kpoints.length >= 2) {
+      const kVecs = bandstrBands.kpoints.map(kp => kp.k || [0, 0, 0]);
+      const vecs = (bandstrBands.vecs_bohr && bandstrBands.vecs_bohr.length === 3) ? bandstrBands.vecs_bohr : structVecs;
+      const calc = computeKPathAndTicks(kVecs, vecs, { cellText });
+      if (calc.ticks.length >= 2) ticks = calc.ticks;
+    }
+
+    return { series: normSeries, ticks };
+  }
+
+  return {
+    parseCellKPathLabels,
+    buildReciprocalInfo,
+    matchCanonicalKPoint,
+    computeKPathAndTicks,
+    normalizeXcdBandData,
+    normalizeLabel: normalizeCastepKPointLabel
+  };
+})();
 
 function parseCastepBandsTextClient(bandsText) {
   if (!bandsText) return null;
@@ -6450,40 +6933,68 @@ function renderCastepElectronicPlots() {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
 
-  // 1) Extract Band Structure data (synchronized to exact shared zero reference!)
+  // 1) Extract Band Structure data (synchronized to exact shared zero reference + exact crystallographic k-path!)
   let bandSeries = [];
-  let bandTicks = [{ pos: 0, label: "Γ" }, { pos: 0.366, label: "M" }, { pos: 0.577, label: "K" }, { pos: 1.0, label: "Γ" }];
+  let bandTicks = [];
   let gapInfo = null;
   let gapSummary = "";
+  const kCellText = job.bandstr_cell_text || job.cell_text || "";
+  const structVecs = CASTEP_STUDIO_STATE.structure?.vectors || null;
 
   if (job.band_xcd && job.band_xcd.series && job.band_xcd.series.length) {
     const sh = align.bandXcdShift || 0.0;
+    const normXcd = window.CastepKPathEngine
+      ? CastepKPathEngine.normalizeXcdBandData(job.band_xcd, job.bandstr_bands || job.dos_bands, kCellText, structVecs)
+      : { series: job.band_xcd.series, ticks: job.band_xcd.ticks || [] };
     bandSeries = Math.abs(sh) < 1e-6
-      ? job.band_xcd.series
-      : job.band_xcd.series.map(s => ({
+      ? normXcd.series
+      : normXcd.series.map(s => ({
           ...s,
           segments: (s.segments || []).map(seg => seg.map(pt => [pt[0], pt[1] + sh]))
         }));
-    if (job.band_xcd.ticks && job.band_xcd.ticks.length) bandTicks = job.band_xcd.ticks;
+    if (normXcd.ticks && normXcd.ticks.length >= 2) bandTicks = normXcd.ticks;
     gapSummary = job.band_xcd.title || "";
   } else if (job.bandstr_bands || job.dos_bands) {
     const bObj = job.bandstr_bands || job.dos_bands;
     const sh = job.bandstr_bands ? (align.bandRawShift || 0.0) : (align.dosRawShift || 0.0);
     const nk = bObj.kpoints.length;
+    const kVecs = bObj.kpoints.map(kp => kp.k || [0, 0, 0]);
+    const useVecs = (bObj.vecs_bohr && bObj.vecs_bohr.length === 3) ? bObj.vecs_bohr : structVecs;
+    const kCalc = window.CastepKPathEngine
+      ? CastepKPathEngine.computeKPathAndTicks(kVecs, useVecs, { cellText: kCellText })
+      : { kPos: kVecs.map((_, i) => nk > 1 ? i / (nk - 1) : 0), ticks: [], jumpBreaks: new Set() };
+    const kPos = kCalc.kPos;
+    const jumpBreaks = kCalc.jumpBreaks || new Set();
+    if (kCalc.ticks && kCalc.ticks.length >= 2) bandTicks = kCalc.ticks;
+
     for (let s = 0; s < (bObj.ns || 1); s++) {
       const nb = (bObj.kpoints[0]?.e?.[s] || []).length;
       const segs = [];
       for (let b = 0; b < nb; b++) {
-        const seg = [];
+        let seg = [];
         for (let k = 0; k < nk; k++) {
-          const xNorm = nk > 1 ? k / (nk - 1) : 0;
+          if (jumpBreaks.has(k) && seg.length) {
+            segs.push(seg);
+            seg = [];
+          }
+          const xNorm = kPos[k] !== undefined ? kPos[k] : (nk > 1 ? k / (nk - 1) : 0);
           const yEv = bObj.kpoints[k].e[s][b];
           if (yEv !== undefined) seg.push([xNorm, yEv + sh]);
         }
-        segs.push(seg);
+        if (seg.length) segs.push(seg);
       }
       bandSeries.push({ name: s === 0 ? "alpha" : "beta", segments: segs });
     }
+  }
+  // If Fat-Band / PROCAR k_vecs exist and bandTicks is still empty, compute exact ticks from k_vecs!
+  if (bandTicks.length < 2 && job.band_orb_proj && Array.isArray(job.band_orb_proj.k_vecs) && job.band_orb_proj.k_vecs.length >= 2 && window.CastepKPathEngine) {
+    const vecsFb = (job.bandstr_bands?.vecs_bohr?.length === 3) ? job.bandstr_bands.vecs_bohr : structVecs;
+    const kCalcFb = CastepKPathEngine.computeKPathAndTicks(job.band_orb_proj.k_vecs, vecsFb, { cellText: kCellText });
+    if (kCalcFb.ticks.length >= 2) bandTicks = kCalcFb.ticks;
+  }
+  // Neutral fallback only when zero k-vectors and zero XCD ticks exist
+  if (bandTicks.length < 2) {
+    bandTicks = [{ pos: 0, label: "0" }, { pos: 0.5, label: "0.5" }, { pos: 1.0, label: "1" }];
   }
   if (job.bandstr_bands || job.dos_bands) {
     gapInfo = computeBandGapFromBandsObj(job.bandstr_bands || job.dos_bands);
@@ -6839,10 +7350,14 @@ function renderCastepElectronicPlots() {
       ctx.fillText(bandTitleTxt, bx0 + bw / 2, padT - 11);
 
       ctx.textAlign = "center"; ctx.textBaseline = "top";
+      let lastTickLblX = -1e9;
       visBandTicks.forEach(t => {
         const tx = kToX(t.pos);
+        const rawL = window.CastepKPathEngine ? CastepKPathEngine.normalizeLabel(t.label) : (t.label === "G" ? "Γ" : t.label);
+        if (Math.abs(tx - lastTickLblX) < 10) return;
         ctx.font = castepPlotFont("tick", 1.0, st.boldAxes ? "bold" : ""); ctx.fillStyle = st.inkColor;
-        ctx.fillText(t.label === "G" ? "Γ" : t.label, tx, padT + plotH + 7 + outTickExtra);
+        ctx.fillText(rawL, tx, padT + plotH + 7 + outTickExtra);
+        lastTickLblX = tx;
       });
 
       if (bp.showYAxis) {
@@ -7953,7 +8468,7 @@ let _castepMountSessionSeq = 0;
 function clearCastepJobParsedCache(job) {
   if (!job) return;
   const cacheFields = [
-    "cell_text", "param_text", "castep_text", "geom_text", "status_text", "xsd_text", "cif_text",
+    "cell_text", "bandstr_cell_text", "param_text", "castep_text", "geom_text", "status_text", "xsd_text", "cif_text",
     "band_xcd", "pdos_xcd", "dos_xcd", "conv_xcd", "ener_xcd", "optical_xcds", "optical_xcd",
     "potential_xcd", "potential_xcd_text", "potential_xcd_file", "potential_data",
     "_potentialXcdChecked", "_cstEspChecked", "_potFmtChecked", "_chdiffChecked",
@@ -8517,6 +9032,8 @@ async function hydrateCastepJobFromFileMap(job, opts = {}) {
   // 1) Lightweight text & structural files first (so we know exact cell volume V_cell before parsing .chdiff!)
   const cellE = findEntry(l => l.endsWith(".cell") && !l.endsWith("_bandstr.cell") && !l.endsWith("_dos.cell") && !l.endsWith("_optics.cell"));
   if (cellE && !job.cell_text) job.cell_text = await readFromFileOrHandle(cellE[1], false) || "";
+  const bandstrCellE = findEntry(l => l.endsWith("_bandstr.cell"));
+  if (bandstrCellE && !job.bandstr_cell_text) job.bandstr_cell_text = await readFromFileOrHandle(bandstrCellE[1], false) || "";
 
   const paramE = findEntry(l => l.endsWith(".param") && !l.endsWith("_bandstr.param") && !l.endsWith("_dos.param") && !l.endsWith("_optics.param"));
   if (paramE && !job.param_text) job.param_text = await readFromFileOrHandle(paramE[1], false) || "";
@@ -20994,10 +21511,16 @@ function labelFractionalKPoint(f, latInfo) {
   if (near(x, 0) && near(y, 0) && near(z, 0)) return "Γ";
   if (latInfo?.isHex) {
     if ((near(x, 0.5) && near(y, 0) && near(z, 0)) || (near(x, 0) && near(y, 0.5) && near(z, 0)) || (near(x, 0.5) && near(y, 0.5) && near(z, 0))) return "M";
-    if ((near(x, 1 / 3) && near(y, 1 / 3) && near(z, 0)) || (near(x, 2 / 3) && near(y, 1 / 3) && near(z, 0)) || (near(x, 1 / 3) && near(y, 2 / 3) && near(z, 0)) || (near(x, 2 / 3) && near(y, 2 / 3) && near(z, 0))) return "K";
     if (near(x, 0) && near(y, 0) && near(z, 0.5)) return "A";
-    if ((near(x, 0.5) && near(y, 0) && near(z, 0.5)) || (near(x, 0) && near(y, 0.5) && near(z, 0.5))) return "L";
-    if ((near(x, 1 / 3) && near(y, 1 / 3) && near(z, 0.5)) || (near(x, 2 / 3) && near(y, 1 / 3) && near(z, 0.5))) return "H";
+    if ((near(x, 0.5) && near(y, 0) && near(z, 0.5)) || (near(x, 0) && near(y, 0.5) && near(z, 0.5)) || (near(x, 0.5) && near(y, 0.5) && near(z, 0.5))) return "L";
+    const isGamma120 = !(latInfo.gammaDeg < 90);
+    if (isGamma120) {
+      if ((near(x, 1 / 3) && near(y, 1 / 3) && near(z, 0)) || (near(x, 2 / 3) && near(y, 2 / 3) && near(z, 0))) return "K";
+      if ((near(x, 1 / 3) && near(y, 1 / 3) && near(z, 0.5)) || (near(x, 2 / 3) && near(y, 2 / 3) && near(z, 0.5))) return "H";
+    } else {
+      if ((near(x, 1 / 3) && near(y, 2 / 3) && near(z, 0)) || (near(x, 2 / 3) && near(y, 1 / 3) && near(z, 0))) return "K";
+      if ((near(x, 1 / 3) && near(y, 2 / 3) && near(z, 0.5)) || (near(x, 2 / 3) && near(y, 1 / 3) && near(z, 0.5))) return "H";
+    }
   } else {
     if (near(x, 0.5) && near(y, 0) && near(z, 0)) return "X";
     if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "Y";
@@ -27580,7 +28103,8 @@ function parseVaspProcarClient(procarText, filename = "PROCAR", atomElements = n
     }
 
     const kVecs = kVecsBySpin[0];
-    const kPos = _fbComputeKPathPositions(kVecs, null);
+    const stVecs = CASTEP_STUDIO_STATE.structure?.vectors || null;
+    const kPos = _fbComputeKPathPositions(kVecs, stVecs);
     return {
       source_kind: "exact_procar",
       source_file: filename,

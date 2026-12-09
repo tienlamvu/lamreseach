@@ -2062,12 +2062,23 @@ def _parse_xcd_file_backend(xml_text: str, is_band: bool = False):
     title = title_m.group(1).replace("\\n", " ").strip() if title_m else ""
     ax_x_m = re.search(r'<AXIS_X[^>]*Title="([^"]*)"', xml_text)
     ax_y_m = re.search(r'<AXIS_Y[^>]*Title="([^"]*)"', xml_text)
+    import html as _html
     ticks = []
-    for tm in re.finditer(r'<TICK_LABEL\s+Position="([^"]+)"\s+Text="([^"]+)"', xml_text):
-        try:
-            ticks.append({"pos": round(float(tm.group(1)), 5), "label": tm.group(2)})
-        except Exception:
-            pass
+    ax_x_block = re.search(r'<AXIS_X\b[^>]*>(.*?)</AXIS_X>', xml_text, re.DOTALL | re.IGNORECASE)
+    tick_scope = ax_x_block.group(1) if ax_x_block else xml_text
+    for tm in re.finditer(r'<TICK_LABEL\b([^>]*)/?>', tick_scope, re.IGNORECASE):
+        attrs = tm.group(1)
+        pm = re.search(r'\bPosition\s*=\s*"([^"]+)"', attrs, re.IGNORECASE)
+        lm = re.search(r'\b(?:Text|Label|DisplayText)\s*=\s*"([^"]+)"', attrs, re.IGNORECASE)
+        if pm and lm:
+            try:
+                lbl = _html.unescape(lm.group(1)).strip()
+                if lbl.lower() in ("g", "gamma", "\\gamma"):
+                    lbl = "Γ"
+                ticks.append({"pos": round(float(pm.group(1)), 5), "label": lbl})
+            except Exception:
+                pass
+    ticks.sort(key=lambda t: t["pos"])
     series_list = []
     for sm in re.finditer(r'<SERIES_2D\s+UniqueID="(\d+)"\s+Name="([^"]*)"\s+NumPoints="(\d+)"[^>]*>(.*?)</SERIES_2D>', xml_text, re.DOTALL):
         sname = sm.group(2).strip() or f"Series {sm.group(1)}"
