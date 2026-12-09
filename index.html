@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=258"
-    onerror="this.href='/static/styles.css?v=258'" />
+  <link rel="stylesheet" href="styles.css?v=259"
+    onerror="this.href='/static/styles.css?v=259'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1832,62 +1832,71 @@
 
           <!-- RIGHT MAIN STAGE: Full-Page Multi-View Workbench (No Popups!) -->
           <div class="castep-main-stage">
-            <!-- Sub-Workspace Mode Tabs (Harmonious 2-Row 6x2 Grid) -->
+            <!-- Sub-Workspace Mode Tabs (Harmonious 2-Row 7+6 Balanced Flex) -->
             <div class="castep-stage-tabs castep-stage-tabs-2row">
-              <!-- Row 1: Structure & Electronic Properties -->
-              <button type="button" class="castep-stage-tab active" data-pane="builder"
-                onclick="switchCastepStagePane('builder', this)">
-                🧱 3D View
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="gateway"
-                onclick="switchCastepStagePane('gateway', this)">
-                🖥️ Gateway
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="electronic"
-                onclick="switchCastepStagePane('electronic', this)">
-                📈 Band &amp; PDOS
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="transport"
-                onclick="switchCastepStagePane('transport', this)"
-                title="Carrier Effective Mass (Band &amp; DOS), Semiconductor Mobility, Drude Effective Mass &amp; Relaxation Time (e⁻ / h⁺)">
-                🚀 m* &amp; Drude
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="stoner"
-                onclick="switchCastepStagePane('stoner', this)"
-                title="Exchange Splitting (Δex), Spin Polarization at Fermi Level P(EF), Total Magnetic Moment (Mtot), Stoner Parameter (I) &amp; Stoner Criterion I·D(EF) from DOS/PDOS">
-                🧭 Stoner
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="optics"
-                onclick="switchCastepStagePane('optics', this)">
-                🌈 Optical
-              </button>
+              <!-- Row 1: Structure, Electronic, Optical & AIMD -->
+              <div class="castep-stage-tabs-row">
+                <button type="button" class="castep-stage-tab active" data-pane="builder"
+                  onclick="switchCastepStagePane('builder', this)">
+                  🧱 3D View
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="gateway"
+                  onclick="switchCastepStagePane('gateway', this)">
+                  🖥️ Gateway
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="electronic"
+                  onclick="switchCastepStagePane('electronic', this)">
+                  📈 Band &amp; PDOS
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="transport"
+                  onclick="switchCastepStagePane('transport', this)"
+                  title="Carrier Effective Mass (Band &amp; DOS), Semiconductor Mobility, Drude Effective Mass &amp; Relaxation Time (e⁻ / h⁺)">
+                  🚀 m* &amp; Drude
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="stoner"
+                  onclick="switchCastepStagePane('stoner', this)"
+                  title="Exchange Splitting (Δex), Spin Polarization at Fermi Level P(EF), Total Magnetic Moment (Mtot), Stoner Parameter (I) &amp; Stoner Criterion I·D(EF) from DOS/PDOS">
+                  🧭 Stoner
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="optics"
+                  onclick="switchCastepStagePane('optics', this)">
+                  🌈 Optical
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="aimd"
+                  onclick="switchCastepStagePane('aimd', this)"
+                  title="CASTEP Ab Initio Molecular Dynamics (AIMD): Energy Conservation, Temperature, Thermal Stability, Bond Evolution, RDF g(r) &amp; Vibrational DOS">
+                  🔥 AIMD
+                </button>
+              </div>
               <!-- Row 2: Potential, Polarization, Charge & Studio Tools -->
-              <button type="button" class="castep-stage-tab" data-pane="potential"
-                onclick="switchCastepStagePane('potential', this)"
-                title="Planar-Averaged Electrostatic Potential V(z), Work Function (Φ), Built-in Field (E_in), CASTEP Berry-Phase Polarization &amp; Dipole Moment Analyzer">
-                ⚡ Potential &amp; Polar.
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="chdiff"
-                onclick="switchCastepStagePane('chdiff', this)">
-                🔋 Charge Diff
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="mulliken"
-                onclick="switchCastepStagePane('mulliken', this)">
-                🧲 Mulliken &amp; Spin
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="convergence"
-                onclick="switchCastepStagePane('convergence', this)">
-                📉 Conv.
-              </button>
-              <button type="button" class="castep-stage-tab" data-pane="files"
-                onclick="switchCastepStagePane('files', this)">
-                📝 Files
-              </button>
-              <button type="button" id="castep-plot-style-toggle-btn" class="castep-stage-tab castep-stage-tab-fmt"
-                onclick="toggleCastepPlotStyleBar()"
-                title="Customize unified publication plot format (Font, Size, Border Width, Line Width, Ticks, Grid) across ALL CASTEP graphs">
-                🎨 Plot Format
-              </button>
+              <div class="castep-stage-tabs-row">
+                <button type="button" class="castep-stage-tab" data-pane="potential"
+                  onclick="switchCastepStagePane('potential', this)"
+                  title="Planar-Averaged Electrostatic Potential V(z), Work Function (Φ), Built-in Field (E_in), CASTEP Berry-Phase Polarization &amp; Dipole Moment Analyzer">
+                  ⚡ Potential &amp; Polar.
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="chdiff"
+                  onclick="switchCastepStagePane('chdiff', this)">
+                  🔋 Charge Diff
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="mulliken"
+                  onclick="switchCastepStagePane('mulliken', this)">
+                  🧲 Mulliken &amp; Spin
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="convergence"
+                  onclick="switchCastepStagePane('convergence', this)">
+                  📉 Conv.
+                </button>
+                <button type="button" class="castep-stage-tab" data-pane="files"
+                  onclick="switchCastepStagePane('files', this)">
+                  📝 Files
+                </button>
+                <button type="button" id="castep-plot-style-toggle-btn" class="castep-stage-tab castep-stage-tab-fmt"
+                  onclick="toggleCastepPlotStyleBar()"
+                  title="Customize unified publication plot format (Font, Size, Border Width, Line Width, Ticks, Grid) across ALL CASTEP graphs">
+                  🎨 Plot Format
+                </button>
+              </div>
             </div>
 
             <!-- Unified Publication Plot Style Customizer Bar (Applies live to Band, DOS, Optical, Spin Matrix, Mulliken, Charge Diff & Convergence) -->
@@ -4812,6 +4821,200 @@
                         </tr>
                       </thead>
                       <tbody id="castep-forces-charges-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ============================================================ -->
+            <!-- PANE 7: CASTEP AB INITIO MOLECULAR DYNAMICS (AIMD) ANALYZER  -->
+            <!-- ============================================================ -->
+            <div id="castep-pane-aimd" class="castep-stage-pane">
+              <div class="castep-aimd-intro-bar">
+                <span>Analyze CASTEP AIMD trajectories: energy conservation, thermal stability, bond dynamics, RDF, and VDOS.</span>
+                <span id="castep-aimd-source-pill" class="castep-aimd-source-pill" style="display:none;"></span>
+              </div>
+
+              <!-- Unified CastAn AIMD Controls & View Dock -->
+              <div class="castep-plot-toolbar castep-plot-dock">
+                <div class="castep-tb-row">
+                  <input type="file" id="castep-aimd-file-input" multiple
+                    accept=".castep,.md,.xcd,.param,.cell,.trj" style="display:none;"
+                    onchange="handleCastepAimdFilesUpload(event)" />
+                  <button type="button" class="btn btn-primary btn-sm"
+                    onclick="document.getElementById('castep-aimd-file-input').click()">
+                    📂 Load AIMD Files
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm"
+                    onclick="loadCastepAimdDemo()">
+                    ✨ MoSSe 300 K Demo
+                  </button>
+
+                  <span class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-aimd-teq" title="Equilibration burn-in time excluded from production statistics (ps)">t<sub>eq</sub> (ps):</label>
+                    <input type="number" id="castep-aimd-teq" class="castep-input-sm" value="0.50" step="0.10" min="0"
+                      style="width:52px;" onchange="updateCastepAimdOptionsFromUI()" />
+                    <span class="castep-seg-bar">
+                      <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0)">0%</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0.1)">10%</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0.2)">20%</button>
+                      <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0.3)">30%</button>
+                    </span>
+                  </span>
+
+                  <span id="castep-aimd-emode-wrap" class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-aimd-emode">Energy:</label>
+                    <select id="castep-aimd-emode" class="castep-input" style="font-weight:700; max-width:136px;"
+                      onchange="updateCastepAimdOptionsFromUI()">
+                      <option value="rel_mev_atom" selected>ΔE (meV/atom)</option>
+                      <option value="rel_ev">ΔE (eV)</option>
+                      <option value="abs_ev">Absolute (eV)</option>
+                    </select>
+                  </span>
+
+                  <span id="castep-aimd-vdos-unit-wrap" class="castep-ctrl-pill" style="display:none;">
+                    <label class="castep-field-lbl" for="castep-aimd-vdos-unit">VDOS X:</label>
+                    <select id="castep-aimd-vdos-unit" class="castep-input" style="font-weight:700; max-width:86px;"
+                      onchange="updateCastepAimdOptionsFromUI()">
+                      <option value="cm1" selected>cm⁻¹</option>
+                      <option value="thz">THz</option>
+                    </select>
+                  </span>
+
+                  <span class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-aimd-ma" title="Running average window (MD steps)">Avg:</label>
+                    <select id="castep-aimd-ma" class="castep-input" style="max-width:68px;"
+                      onchange="updateCastepAimdOptionsFromUI()">
+                      <option value="11">11</option>
+                      <option value="25" selected>25</option>
+                      <option value="51">51</option>
+                      <option value="81">81</option>
+                    </select>
+                    <span class="castep-pill-sep"></span>
+                    <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#334155; cursor:pointer; margin:0;"
+                      title="Subtract center-of-mass drift when computing RMSD, MSD &amp; VDOS">
+                      <input type="checkbox" id="castep-aimd-com" checked onchange="updateCastepAimdOptionsFromUI()" />
+                      COM-free
+                    </label>
+                  </span>
+                </div>
+
+                <div class="castep-tb-row castep-tb-footer">
+                  <div id="castep-aimd-view-bar" class="castep-aimd-view-bar">
+                    <button type="button" class="castep-aimd-view-btn active" data-view="overview"
+                      onclick="setCastepAimdView('overview')">📈 Energy &amp; Temp.</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="conservation"
+                      onclick="setCastepAimdView('conservation')">⚖️ Conservation &amp; Phase</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="structure"
+                      onclick="setCastepAimdView('structure')">🧬 Structure &amp; Bonds</button>
+                    <button type="button" class="castep-aimd-view-btn" data-view="dynamics"
+                      onclick="setCastepAimdView('dynamics')">🎵 Forces &amp; VDOS</button>
+                  </div>
+
+                  <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-teal btn-sm"
+                      onclick="copyCastepCanvasHD('castep-aimd-main-canvas', 'CASTEP AIMD Analysis')"
+                      title="Copy full AIMD figure (400–600 DPI PNG)">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm"
+                      onclick="copyCastepAimdData('active')"
+                      title="Copy numerical data for the active AIMD view (TSV)">📋 Copy Data</button>
+                    <details class="castep-export-menu">
+                      <summary title="Export PNG or CSV">⬇ Export</summary>
+                      <div class="castep-export-popover">
+                        <button type="button" onclick="exportCastepCanvasPNG('castep-aimd-main-canvas', 'CASTEP_AIMD_Analysis.png')"><span>📷 Save Figure</span><span class="exp-ext">PNG</span></button>
+                        <button type="button" onclick="exportCastepAimdCsv('active')"><span>📊 Active View Data</span><span class="exp-ext">CSV</span></button>
+                        <div class="exp-div"></div>
+                        <button type="button" onclick="exportCastepAimdCsv('full')"><span>🔥 Full Trajectory Log</span><span class="exp-ext">CSV</span></button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Main Multi-Panel Interactive Publication Canvas -->
+              <div class="castep-plot-canvas-card" style="margin-bottom:10px;">
+                <canvas id="castep-aimd-main-canvas" width="980" height="650"></canvas>
+              </div>
+
+              <!-- 4 Balanced Publication KPI Summary Cards (2x2 Grid, Twin-Matched to Stoner) -->
+              <div id="castep-aimd-kpi-grid" class="castep-stoner-cards-grid" style="margin-bottom:10px;"></div>
+
+              <!-- Clean Auto-Wrapping Sentence-Case Diagnostic Tables -->
+              <div class="castep-aimd-tables-stack">
+                <div class="castep-atoms-table-card">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">📊 Thermodynamic &amp; Energy Conservation Diagnostics</span>
+                  </div>
+                  <div class="castep-atoms-table-scroll">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Observable</th>
+                          <th>Full Run (Mean ± σ)</th>
+                          <th>Production Window (Mean ± σ)</th>
+                          <th>Prod. Min / Max</th>
+                          <th>Linear Drift</th>
+                          <th>Physical Diagnostics</th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-aimd-thermo-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div id="castep-aimd-species-section" class="castep-atoms-table-card" style="display:none;">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">🧬 Per-Species Structural &amp; Dynamical Summary</span>
+                  </div>
+                  <div class="castep-atoms-table-scroll">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Species</th>
+                          <th>Count</th>
+                          <th>Mass (amu)</th>
+                          <th>Mean RMSD (Å)</th>
+                          <th>Max RMSD (Å)</th>
+                          <th>Lindemann Index δ<sub>L</sub></th>
+                          <th>Mean |F| (eV/Å)</th>
+                          <th>Primary Bond (Mean ± σ)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-aimd-species-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="castep-atoms-table-card">
+                  <div class="castep-aimd-table-hdr">
+                    <span class="castep-aimd-table-title">📋 Per-Step AIMD Trajectory Log</span>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <select class="castep-input" style="max-width:136px;" onchange="setCastepAimdStepFilter(this.value)">
+                        <option value="all" selected>All Steps</option>
+                        <option value="prod">Production Only</option>
+                      </select>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="copyCastepAimdData('full')">
+                        📋 Copy Full TSV
+                      </button>
+                    </div>
+                  </div>
+                  <div class="castep-atoms-table-scroll" style="max-height:280px; overflow-y:auto;">
+                    <table class="castep-atoms-table">
+                      <thead>
+                        <tr>
+                          <th>Step</th>
+                          <th>Time (ps)</th>
+                          <th>E<sub>pot</sub> (eV)</th>
+                          <th>E<sub>kin</sub> (eV)</th>
+                          <th>E<sub>tot</sub> (eV)</th>
+                          <th>H<sub>const</sub> (eV)</th>
+                          <th>Temperature (K)</th>
+                          <th>Max |F| (eV/Å)</th>
+                          <th>SCF</th>
+                        </tr>
+                      </thead>
+                      <tbody id="castep-aimd-steps-tbody"></tbody>
                     </table>
                   </div>
                 </div>
@@ -11210,8 +11413,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=257"
-    onerror="this.src='/static/matsci_tools.js?v=257'"></script>
+  <script src="matsci_tools.js?v=259"
+    onerror="this.src='/static/matsci_tools.js?v=259'"></script>
+  <script src="castep_aimd.js?v=259"
+    onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="post_data.js?v=251_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"

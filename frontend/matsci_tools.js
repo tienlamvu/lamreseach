@@ -932,6 +932,7 @@ function rerenderAllActiveCastepPlots() {
   if (typeof renderCastepStonerPane === "function") renderCastepStonerPane();
   if (typeof renderCastepConvergencePlots === "function") renderCastepConvergencePlots();
   if (typeof renderCastepPotentialPane === "function") renderCastepPotentialPane();
+  if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   if (typeof renderTopoRashbaAll === "function") renderTopoRashbaAll();
   if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
@@ -2362,8 +2363,19 @@ function enrichCastepJobSummary(job) {
     files.some(f => /\.(chdiff|charg_frm|den_fmt|cube)$/i.test(f))
   );
 
+  const hasAimd = !!(
+    job.has_aimd || job.aimd_data || job.md_text ||
+    (Array.isArray(job.aimd_xcds) && job.aimd_xcds.length > 0) ||
+    /molecular\s*dynamics/i.test(parsedLog.task || "") ||
+    /Molecular Dynamics Parameters|Starting MD iteration/i.test(job.castep_text || "") ||
+    files.some(f => /\.md$/i.test(f) || /(_constant|_temperature)\s*\.xcd$/i.test(f))
+  );
+  job.has_aimd = hasAimd;
+
   let taskType = parsedLog.task || "Single Point Energy";
-  if (hasOptics) {
+  if (hasAimd) {
+    taskType = "Molecular Dynamics (AIMD)";
+  } else if (hasOptics) {
     taskType = "Optical Properties";
   } else if (hasBandDos) {
     taskType = "Band Structure & DOS";
@@ -3117,6 +3129,16 @@ async function loadCastepJobIntoStudio(jobId) {
     CASTEP_POT_POL_STATE.overrideBands = null;
     CASTEP_POT_POL_STATE.overrideSourceName = "";
   }
+  // Update AIMD stage tab live data indicator & auto-link job AIMD data
+  if (job && !job.aimd_data && typeof extractAimdFromCastepJob === "function") {
+    extractAimdFromCastepJob(job);
+  }
+  if (job && job.aimd_data && window.CASTEP_AIMD_STATE) {
+    window.CASTEP_AIMD_STATE._preferStandalone = false;
+  }
+  const aimdTabBtn = document.querySelector('.castep-stage-tab[data-pane="aimd"]');
+  if (aimdTabBtn) aimdTabBtn.classList.toggle("castep-stage-tab-has-data", !!(job && job.aimd_data));
+
   const activePane = CASTEP_STUDIO_STATE.activeStagePane || "builder";
 
   if (activePane === "builder") {
@@ -3160,6 +3182,9 @@ async function loadCastepJobIntoStudio(jobId) {
   } else if (activePane === "convergence") {
     CASTEP_STUDIO_STATE._dirtyPanes.delete("convergence");
     renderCastepConvergencePlots();
+  } else if (activePane === "aimd") {
+    CASTEP_STUDIO_STATE._dirtyPanes.delete("aimd");
+    if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
   } else if (activePane === "files") {
     CASTEP_STUDIO_STATE._dirtyPanes.delete("files");
     populateCastepParamFormFromText(job.param_text || "");
@@ -3294,6 +3319,10 @@ async function switchCastepStagePane(paneId, btnEl) {
     else if (paneId === "transport") renderCastepTransportPane();
     else if (paneId === "stoner") renderCastepStonerPane();
     else if (paneId === "convergence") renderCastepConvergencePlots();
+    else if (paneId === "aimd") {
+      if (job && !job.aimd_data && typeof extractAimdFromCastepJob === "function") extractAimdFromCastepJob(job);
+      if (typeof renderCastepAimdPane === "function") renderCastepAimdPane();
+    }
     else if (paneId === "files") {
       if (job) populateCastepParamFormFromText(job.param_text || "");
       refreshCastepFileEditorContent();
@@ -8415,7 +8444,7 @@ function normalizeCastepSeedClient(filename) {
   let name = String(filename || "");
   const low = name.toLowerCase();
   const exts = [
-    ".cell", ".param", ".castep", ".geom", ".bands", ".xcd", ".xsd", ".cif",
+    ".cell", ".param", ".castep", ".geom", ".md", ".trj", ".bands", ".xcd", ".xsd", ".cif",
     ".chdiff", ".charg_frm", ".den_fmt", ".pot_fmt", ".epot_fmt", ".cube", ".xyz", ".bib",
     ".ome_bin", ".cst_ome", ".pdos_bin", ".castep_bin", ".cst_esp", ".3ed", ".check",
     ".kptaux", ".trjaux", ".xgd", ".csv", ".txt", ".dat"
@@ -8431,9 +8460,11 @@ function normalizeCastepSeedClient(filename) {
   const suffixes = [
     " Partial Density of States", " Electrostatic Potential", " Optical Properties",
     " Density of States", " Potential Profile", " Density Difference",
+    " Constant of Motion", " Ionic Temperature",
     " Electron Density", " Charge Density", " Band Structure", " Spin Density",
-    " Convergence", " Energies", " Potential", " PDOS", " DOS",
-    "_BandStr", "_DOS", "_Optics", "_Efield", "_Phonon", "_ELF", "_MagRes"
+    " Convergence", " Energies", " Potential", " Temperature", " Constant", " PDOS", " DOS",
+    "_BandStr", "_DOS", "_Optics", "_Efield", "_Phonon", "_ELF", "_MagRes",
+    "_Constant", "_Temperature", "_Energy", "_Pressure", "_Volume"
   ];
   let changed = true;
   while (changed) {
@@ -8468,7 +8499,7 @@ let _castepMountSessionSeq = 0;
 function clearCastepJobParsedCache(job) {
   if (!job) return;
   const cacheFields = [
-    "cell_text", "bandstr_cell_text", "param_text", "castep_text", "geom_text", "status_text", "xsd_text", "cif_text",
+    "cell_text", "bandstr_cell_text", "param_text", "castep_text", "geom_text", "md_text", "md_file", "aimd_xcds", "aimd_data", "has_aimd", "status_text", "xsd_text", "cif_text",
     "band_xcd", "pdos_xcd", "dos_xcd", "conv_xcd", "ener_xcd", "optical_xcds", "optical_xcd",
     "potential_xcd", "potential_xcd_text", "potential_xcd_file", "potential_data",
     "_potentialXcdChecked", "_cstEspChecked", "_potFmtChecked", "_chdiffChecked",
@@ -8803,7 +8834,7 @@ async function mountCastepLocalDirectory() {
 }
 window.mountCastepLocalDirectory = mountCastepLocalDirectory;
 
-const CASTEP_RELEVANT_EXT_RE = /\.(cell|param|castep|geom|bands|xcd|xsd|cif|chdiff|charg_frm|den_fmt|pot_fmt|epot_fmt|cst_esp|cube|pdos_bin|ome_bin|cst_ome|xyz|csv|dat)$/i;
+const CASTEP_RELEVANT_EXT_RE = /\.(cell|param|castep|geom|md|trj|bands|xcd|xsd|cif|chdiff|charg_frm|den_fmt|pot_fmt|epot_fmt|cst_esp|cube|pdos_bin|ome_bin|cst_ome|xyz|csv|dat)$/i;
 const CASTEP_SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", "$recycle.bin", "system volume information"]);
 
 function parseSbjTextClient(sbjText, filename, isArchived = false) {
@@ -9043,6 +9074,24 @@ async function hydrateCastepJobFromFileMap(job, opts = {}) {
 
   const geomE = findEntry(l => l.endsWith(".geom"));
   if (geomE && !job.geom_text) job.geom_text = await readFromFileOrHandle(geomE[1], false) || "";
+
+  const mdE = findEntry(l => l.endsWith(".md"));
+  if (mdE && !job.md_text) {
+    job.md_text = await readFromFileOrHandle(mdE[1], false) || "";
+    job.md_file = mdE[0];
+  }
+
+  const aimdXcdEntries = entries.filter(([n]) => {
+    const l = n.toLowerCase();
+    return l.endsWith(".xcd") && /(_constant|_temperature|constant of motion|ionic temperature|_pressure|_volume)/i.test(l);
+  });
+  if (aimdXcdEntries.length && (!job.aimd_xcds || !job.aimd_xcds.length)) {
+    job.aimd_xcds = [];
+    for (const [fname, handle] of aimdXcdEntries) {
+      const t = await readFromFileOrHandle(handle, false);
+      if (t) job.aimd_xcds.push({ text: t, filename: fname });
+    }
+  }
 
   const statusE = entries.find(([n]) => n.toLowerCase() === "status.txt");
   if (statusE && !job.status_text) job.status_text = await readFromFileOrHandle(statusE[1], false) || "";
@@ -10284,6 +10333,9 @@ function combineBandSheetsFlat(bandSheets) {
 }
 
 function buildCastepPlotDataForClipboard(plotKey, subPart = "auto") {
+  if (plotKey === "aimd" && typeof window.buildCastepAimdClipboardTable === "function") {
+    return window.buildCastepAimdClipboardTable(subPart);
+  }
   const job = (CASTEP_STUDIO_STATE.jobs || []).find(j => j.id === CASTEP_STUDIO_STATE.activeJobId);
 
   if (plotKey === "electronic") {
@@ -10808,12 +10860,21 @@ const CASTEP_PLOT_CTX_SPECS = {
     pngName: "Rashba_Spin_Topology_Full.png",
     dataItems: []
   },
+  "castep-aimd-main-canvas": {
+    label: "CASTEP AIMD Trajectory Analysis",
+    pngName: "CASTEP_AIMD_Analysis.png",
+    fullDataItem: { label: "📊 Copy Active AIMD View Data (TSV)", plotKey: "aimd", subPart: "active" },
+    dataItems: [
+      { label: "🔥 Copy Full AIMD Trajectory Log (TSV)", plotKey: "aimd", subPart: "full" }
+    ]
+  },
   "sv-main-canvas": {
     label: "Spin & Valley Splitting Analysis",
     pngName: "Spin_Valley_Splitting_Full.png",
     dataItems: []
   }
 };
+window.CASTEP_PLOT_CTX_SPECS = CASTEP_PLOT_CTX_SPECS;
 
 function hideCastepPlotContextMenu() {
   const m = document.getElementById("castep-plot-ctx-menu");
