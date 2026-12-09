@@ -13070,6 +13070,53 @@ sup {
   color: #475569;
 }
 
+/* Stoner 2-Column Wide Cards: Single-Line Header + Balanced 2-Column Spec Rows */
+.castep-stoner-cards-grid .castep-mc-hd {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-height: 0;
+  padding-bottom: 7px;
+  margin-bottom: 8px;
+}
+.castep-stoner-cards-grid .castep-mc-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.castep-stoner-cards-grid .castep-mc-pill {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  padding: 2px 8px;
+}
+.castep-stoner-cards-grid .castep-mc-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18px;
+  row-gap: 0;
+}
+.castep-stoner-cards-grid .castep-mc-row {
+  padding: 4.5px 2px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.castep-stoner-cards-grid .castep-mc-row:last-child {
+  border-bottom: 1px solid #f1f5f9;
+  padding-bottom: 4.5px;
+}
+.castep-stoner-cards-grid .castep-mc-rows > .castep-mc-row:nth-last-child(-n+2) {
+  border-bottom: none;
+  padding-bottom: 1px;
+}
+@media (max-width: 560px) {
+  .castep-stoner-cards-grid .castep-mc-rows {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 /* =========================================================================
    DFT Theory Curriculum Tab & Publication Math Typography (v140)

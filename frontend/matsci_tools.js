@@ -27115,7 +27115,7 @@ function renderCastepStonerPane() {
     }
   }
 
-  // 2) Render 4 Publication KPI Cards (clean aligned spec-row layout)
+  // 2) Render 4 Publication KPI Cards (single-line headers + balanced 2-column spec rows)
   const cardsEl = document.getElementById("castep-stoner-kpi-cards");
   if (cardsEl) {
     if (!res) {
@@ -27123,21 +27123,32 @@ function renderCastepStonerPane() {
     } else {
       const pValStr = res.pEf !== null ? `${res.pEf >= 0 ? "+" : ""}${res.pEf.toFixed(2)}%` : "Gapped (D = 0)";
       const pColor = res.pEf !== null && Math.abs(res.pEf) >= 98 ? "#15803d" : "#4f46e5";
-      const mullStr = res.mTotMullFu !== null
-        ? `${res.mTotMullFu >= 0 ? "+" : ""}${res.mTotMullFu.toFixed(3)} μ<sub>B</sub>/f.u.<span class="castep-mc-sub">(Σ|m|=${(res.scfCross.mullAbsSpin / res.zFu).toFixed(2)})</span>`
+      const mullValOnly = res.mTotMullFu !== null
+        ? `${res.mTotMullFu >= 0 ? "+" : ""}${res.mTotMullFu.toFixed(3)} μ<sub>B</sub>/f.u.`
         : "— (N/A)";
+      const mullAbsNote = res.mTotMullFu !== null
+        ? ` • Σ|m| = ${(res.scfCross.mullAbsSpin / res.zFu).toFixed(2)} μ<sub>B</sub>/f.u.`
+        : "";
       const scfStr = res.mTotScfFu !== null
         ? `${res.mTotScfFu >= 0 ? "+" : ""}${res.mTotScfFu.toFixed(3)} μ<sub>B</sub>/f.u.`
         : "—";
       const dosIntStr = `${res.mTotDosFu >= 0 ? "+" : ""}${res.mTotDosFu.toFixed(3)} μ<sub>B</sub>/f.u.`;
+      const phaseShort = escapeHtml(res.phaseLabel.split("(")[0].trim());
+      const srcShort = escapeHtml((res.mSourceLabel || "DOS")
+        .replace(/DOS Integral.*/i, "DOS Int.")
+        .replace(/CASTEP SCF Integrated Spin/i, "SCF Spin")
+        .replace(/Mulliken.*/i, "Mulliken"));
+      const stonerPill = !res.hasStonerI
+        ? "N/A"
+        : (res.stonerFavored ? "I·D(E<sub>F</sub>) &gt; 1 · FM" : "I·D(E<sub>F</sub>) &lt; 1 · PM");
       const stRow = (lbl, valHtml, valColor = "") =>
         `<div class="castep-mc-row"><span class="castep-mc-lbl">${lbl}</span><span class="castep-mc-val"${valColor ? ` style="color:${valColor};"` : ""}>${valHtml}</span></div>`;
 
       cardsEl.innerHTML = `
         <div class="castep-mc-card" style="--mc-accent:#4f46e5;">
           <div class="castep-mc-hd">
-            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Spin DOS &amp; Polarization P(E<sub>F</sub>)</span></span>
-            <span class="castep-mc-pill">${escapeHtml(res.phaseLabel.split("(")[0].trim())}</span>
+            <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Spin DOS &amp; P(E<sub>F</sub>)</span></span>
+            <span class="castep-mc-pill" title="${phaseShort}">${phaseShort}</span>
           </div>
           <div class="castep-mc-hero">
             <div class="castep-mc-hero-tile">
@@ -27152,9 +27163,10 @@ function renderCastepStonerPane() {
           <div class="castep-mc-rows">
             ${stRow("D<sub>↑</sub>(E<sub>F</sub>)", `${res.dUpEf.toFixed(3)} st/eV·f.u.`, "#1d4ed8")}
             ${stRow("D<sub>↓</sub>(E<sub>F</sub>)", `${res.dDnEf.toFixed(3)} st/eV·f.u.`, "#dc2626")}
-            ${stRow("ΔD(E<sub>F</sub>) = D<sub>↑</sub> − D<sub>↓</sub>", `${res.deltaDEf >= 0 ? "+" : ""}${res.deltaDEf.toFixed(3)} st/eV·f.u.`)}
+            ${stRow("ΔD(E<sub>F</sub>)", `${res.deltaDEf >= 0 ? "+" : ""}${res.deltaDEf.toFixed(3)} st/eV·f.u.`)}
+            ${stRow("Avg D(E<sub>F</sub>)", `${res.dAvgEf.toFixed(3)} st/eV·f.u.`)}
             ${stRow("E<sub>g</sub>(↑) / E<sub>g</sub>(↓)", `${res.upGapEv.toFixed(2)} / ${res.dnGapEv.toFixed(2)} eV`)}
-            ${stRow("Half-Metallic Gap E<sub>HM</sub>", res.hmGapEv !== null ? `${res.hmGapEv.toFixed(3)} eV` : "—")}
+            ${stRow("HM Gap E<sub>HM</sub>", res.hmGapEv !== null ? `${res.hmGapEv.toFixed(3)} eV` : "—")}
           </div>
         </div>
 
@@ -27165,7 +27177,7 @@ function renderCastepStonerPane() {
           </div>
           <div class="castep-mc-hero">
             <div class="castep-mc-hero-tile">
-              <span class="castep-mc-hero-lbl">Active M<sub>tot</sub> (${escapeHtml(res.mSourceLabel)})</span>
+              <span class="castep-mc-hero-lbl">Active M<sub>tot</sub> (${srcShort})</span>
               <span class="castep-mc-hero-val" style="color:#0f766e;">${res.mTotFu >= 0 ? "+" : ""}${res.mTotFu.toFixed(4)} μ<sub>B</sub>/f.u.</span>
             </div>
             <div class="castep-mc-hero-tile">
@@ -27174,14 +27186,14 @@ function renderCastepStonerPane() {
             </div>
           </div>
           <div class="castep-mc-rows">
-            ${stRow("DOS Integral ∫[D<sub>↑</sub>−D<sub>↓</sub>]", dosIntStr)}
+            ${stRow("DOS Integral", dosIntStr)}
             ${stRow("SCF (.castep)", scfStr)}
-            ${stRow("Mulliken Σ Atomic Spin", mullStr)}
+            ${stRow("Mulliken Spin", mullValOnly)}
             ${stRow("N<sub>↑</sub> / N<sub>↓</sub> (f.u.)", `${res.nUpFu.toFixed(2)} / ${res.nDnFu.toFixed(2)} e`)}
           </div>
           ${res.mSourceFallbackNote
             ? `<div class="castep-mc-foot" style="color:#b45309;">⚠️ ${escapeHtml(res.mSourceFallbackNote)}</div>`
-            : `<div class="castep-mc-foot">Formula: <strong>${escapeHtml(res.fInfo.fuFormula)}</strong> (${res.fInfo.nAtoms} atoms/cell)</div>`}
+            : `<div class="castep-mc-foot">Formula: <strong>${escapeHtml(res.fInfo.fuFormula)}</strong> (${res.fInfo.nAtoms} atoms/cell)${mullAbsNote}</div>`}
         </div>
 
         <div class="castep-mc-card" style="--mc-accent:#d97706;">
@@ -27200,16 +27212,18 @@ function renderCastepStonerPane() {
             </div>
           </div>
           <div class="castep-mc-rows">
-            ${stRow("Peak Energy E<sub>peak,↑</sub>", res.activeChan.activePkUp.found ? `${res.activeChan.activePkUp.ePeak.toFixed(3)} eV` : "—", "#1d4ed8")}
-            ${stRow("Peak Energy E<sub>peak,↓</sub>", res.activeChan.activePkDn.found ? `${res.activeChan.activePkDn.ePeak.toFixed(3)} eV` : "—", "#dc2626")}
+            ${stRow("E<sub>peak,↑</sub>", res.activeChan.activePkUp.found ? `${res.activeChan.activePkUp.ePeak.toFixed(3)} eV` : "—", "#1d4ed8")}
+            ${stRow("E<sub>peak,↓</sub>", res.activeChan.activePkDn.found ? `${res.activeChan.activePkDn.ePeak.toFixed(3)} eV` : "—", "#dc2626")}
             ${stRow("Cross-Corr Δ<sub>ex</sub>", `${res.activeChan.xcorr.deltaEv.toFixed(3)} eV`)}
+            ${stRow("Overlap C<sub>0</sub>", `${(res.activeChan.partner?.overlapC0 ?? 1).toFixed(2)}`)}
           </div>
-          <div class="castep-mc-foot">Near-E<sub>F</sub> Win: [${res.opts.pkMin.toFixed(1)}, +${res.opts.pkMax.toFixed(1)}] eV • σ = ${res.opts.sigma.toFixed(2)} eV${res.activeChan.partner?.modeTag ? ` • ${escapeHtml(res.activeChan.partner.modeTag)} (C<sub>0</sub>=${(res.activeChan.partner.overlapC0 ?? 1).toFixed(2)})` : ""}</div>
+          <div class="castep-mc-foot">Near-E<sub>F</sub> Win: [${res.opts.pkMin.toFixed(1)}, +${res.opts.pkMax.toFixed(1)}] eV • σ = ${res.opts.sigma.toFixed(2)} eV${res.activeChan.partner?.modeTag ? ` • ${escapeHtml(res.activeChan.partner.modeTag)}` : ""}</div>
         </div>
 
         <div class="castep-mc-card" style="--mc-accent:${res.stonerBadgeColor};">
           <div class="castep-mc-hd">
             <span class="castep-mc-title"><span class="castep-mc-dot"></span><span>Stoner Criterion I·D(E<sub>F</sub>)</span></span>
+            <span class="castep-mc-pill">${stonerPill}</span>
           </div>
           <div class="castep-mc-hero">
             <div class="castep-mc-hero-tile">
@@ -27222,9 +27236,9 @@ function renderCastepStonerPane() {
             </div>
           </div>
           <div class="castep-mc-rows">
-            ${stRow("Critical DOS D<sub>crit</sub> = 1/I", res.hasStonerI && isFinite(res.dCritFu) ? `${res.dCritFu.toFixed(3)} st/eV·f.u.` : "—")}
+            ${stRow("D<sub>crit</sub> = 1/I", res.hasStonerI && isFinite(res.dCritFu) ? `${res.dCritFu.toFixed(3)} st/eV·f.u.` : "—")}
             ${stRow("Unsplit I·D<sub>NM</sub>*", res.hasStonerI ? res.stonerProductUnsplit.toFixed(3) : "—")}
-            ${stRow(res.stonerFavored ? "Condensation ΔE<sub>FM</sub>" : "Enhanc. χ/χ<sub>0</sub>", !res.hasStonerI ? "—" : (res.stonerFavored ? `${(res.deltaEfmEv * 1000).toFixed(1)} meV` : (res.chiEnhancement ? `${res.chiEnhancement.toFixed(2)}×` : "∞")))}
+            ${stRow(res.stonerFavored ? "ΔE<sub>FM</sub>" : "Enhanc. χ/χ<sub>0</sub>", !res.hasStonerI ? "—" : (res.stonerFavored ? `${(res.deltaEfmEv * 1000).toFixed(1)} meV` : (res.chiEnhancement ? `${res.chiEnhancement.toFixed(2)}×` : "∞")))}
             ${stRow("Max I·D(E)", res.hasStonerI && res.maxStonerInWin !== null ? `${res.maxStonerInWin.toFixed(2)} @ ${res.maxStonerE.toFixed(2)} eV` : "—")}
           </div>
           <div class="castep-mc-foot" style="font-weight:700; color:${res.stonerBadgeColor};">${escapeHtml(res.stonerVerdict).replace(/\(EF\)/g, "(E<sub>F</sub>)").replace(/M_tot/g, "M<sub>tot</sub>").replace(/Δ_ex/g, "Δ<sub>ex</sub>")}</div>
