@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-09T01:43:02.639Z",
+  "exported_at": "2026-12-09T01:45:41.717Z",
   "profile": {
     "publications": [
       {
@@ -3118,14 +3118,14 @@
   "mendeley_cloud_vault": {
     "v": 2,
     "alg": "AES-256-GCM",
-    "salt": "HZenSHT9QMqxVA4vIwMTFw==",
-    "iv": "/wb0cYCNnzEMAUk9",
-    "ct": "fB8KxK9ppTQ/euzjMuXaQYXIsKzqz+Cep+WSCTMJ98HaxPn/qSVLK7UrHnVHemSTPelGaIO7B4Mkh6JloWhQXy0/gMSroYFXcTUYgZQ5UBsDVCGX8OdiWBiFOdesWqOoR4QoMzB5+G/Ka9unKrGTCD6hyu1ZfSyeBKu3Dm5QtkZzN4aimao4HcTHUacpqnzdeM/IeOFDtpr8nexeSL2mUCXxw8sQFNjRUixK6Zp2BlLShZY8yqaeUGE0HOtv9bhAdxykvusUYHaZNKJ0yB5K9ZyQwWxkT9lB11tAHHsts3oKWZNWTD7+3VcB0dqZfaQS4od5ReRh1yCDkchMkJoRKC8Yqandz3j5VhYw/0AZmSOWyZB6ZlvjdvcLfv6npmqQdydfE9zUuCL62aJaTrYvu1fMgHNRs9EZr9U+r5iTbnWaq2cVCSW7WjlBMrScmbf6QgrvBwRcbsOBbP0elXcRzRCBPC7L43qruhmeIDt6gBmIVNrAaTEcB7zfF8RBCpiqqE4Bl/7nX7gNvq9i4kotzpsm6LF7684BjMhDbzAHpwBGbAu0/Y/p0wkO1dPXDZYgFn5/0LqAZzG71FvIvzK82+v5d/nXgqa4u11e/XsyAsP65UbpUNGROa/BwOMmjByi7IoSX+Le24F/oA2ISFfhdn/WIE/NBk/0afcELpXyf0zkZvfTYr4xxj17ALhuYT9m9lx5RhV+813QoWkxaM2nUjCXG5hpF+t9go58BgUTTdIKbzpfEqdCawNGTmvMZuS21iF96OZhrDybVoOf7ESoVBgxIgR4q8zQ5G/x2nMLaZuj8HE60Byls5V4GyUeqhes8EJEkwEXw/SRwarD/TxAqbXuvyKuUKZoqZtMpDPXYoDNLjLI2If+5LwbRZKBoWRzEUTnD9meU/f4ytrEmBqDJMrWRQ5f4PrArfRzSrFYaaJXkG5g05m3WLOuUW13Ew==",
+    "salt": "ED9aXuGJCP5F/fOL2epOYw==",
+    "iv": "IwPWicwDcQeho0V7",
+    "ct": "iqJaR2Gk/xH3kp41bm6SksWiGmy8MUlQXDN5tMZchSuTMXfPgzwYZJ9OcwYSZurvcvwSldPOtEbGPv78jt8j7zTId8iXfEn2KUKVQhzzvcEy40ChD6ZlBwiAGqYZLYzJlMXKN9yaBIGhQ84TTSoDg9MINGjz8vH+LWgVM4OoatfZXBG5CQSu86m4/yuRGB6nP+2CrXZv+loQ1xjp6JzjNOjlqZVwZ4HsZue6G/YI5ABJQ+X3R3ToEA5hatQmz2F1MzwaFqgVrCO1a3QwkKb+uo5NJzvz4oXZdQWCnL9o7vvztptB1hZjhWiNTARTHGg8S+VGvHj71KOtX3Y1wwQhk4lxvmVLKcZRscUgHmmF0azLvArE4N/UT3f2YwNY1eL0UgoQfiy0HN0ZtfUCc5wyEAmUw+vXsCnMqgxITozdZ4KtzCKa55d6J5AF4Xv1TD2fi7ao9+IIWAe4qkitXP9kHibQsOImEyPm8/6zajIJtOMVrD3SqWHjx9WvKdD18Z4b7HbvCU4Q/o0JxJs+/rFIX0Bn8ZM4lGr8zRDabhZ7O7LNIO5UUT7PFyOzZCiG3LgMteXb81rdf4Z9wBYNY6dqSUOVCxb0MNMspdwwCvScwmrcaaeTrpsELc76AhZsNUGl8FtPEVJhMPjCRVPYi2FNX80V6cb9p9DrHdDt9N+xspOxonWvB3IlAmq9KUP3a0AVCsVZm5KZ3w4OjgNdiTevW8OdDOZbxxMY6aNWr7eqQmdSOv9dSw73Cnmo/oaABb339y+hy5rUFLe1IOXu3F+i9DMnNCAv3KdS/gRia67TGQf3HsMhn7W98KUblElcvcLht60OwRjObQMekixfxtPblZwfpAXKfCaGlfvrnp6f7W4Z2xB7UQn8OhYPop1lZfeGnM+o3dvzqRHIzsVwyyAjmtMH2u0NtbBX9SxOikcuGM/BVA6QpqSW7X+t4zWk8Q==",
     "connected": true,
     "disconnected": false,
     "two_way_sync": true,
     "last_sync": "2026-12-05T06:24:33.910Z",
-    "updated_at_ms": 1796451873910
+    "updated_at_ms": 1796780740493
   },
   "structures": [
     {
