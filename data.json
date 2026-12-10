@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-10T05:11:54.053Z",
+  "exported_at": "2026-12-10T05:12:26.994Z",
   "profile": {
     "publications": [
       {
@@ -343,6 +343,39 @@
     "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com"
   },
   "papers": [
+    {
+      "id": 1796879545441,
+      "doi": "10.1088/0953-8984/26/13/135001",
+      "title": "Gate-induced electron-state tuning of MoS₂: first-principles calculations",
+      "authors": "Nguyen Thanh Cuong, Minoru Otani, Susumu Okada",
+      "journal": "Journal of Physics: Condensed Matter",
+      "ref_type": "Journal Article",
+      "year": 2014,
+      "volume": "26",
+      "issue": "13",
+      "pages": "135001",
+      "pdf_url": "http://stacks.iop.org/0953-8984/26/i=13/a=135001/pdf",
+      "abstract": "",
+      "citation_count": 37,
+      "material_system": "",
+      "synthesis_method": "",
+      "characterization_tags": "",
+      "collections": [],
+      "groups": [],
+      "status": "To Read",
+      "notes": "",
+      "favorite": false,
+      "is_my_pub": false,
+      "in_weekly_report": 1,
+      "added_at": 1796879545438,
+      "in_trash": false,
+      "visibility": "Public",
+      "allowed_users": [],
+      "allowed_groups": [],
+      "mendeley_id": "8e1ab3d5-3bd1-3305-bebc-ee1fc40823eb",
+      "source_origin": "mendeley",
+      "mendeley_synced_at": 1796879545801
+    },
     {
       "id": 1796879512531,
       "doi": "10.1143/jpsj.79.073701",
