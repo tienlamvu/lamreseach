@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-10T05:09:36.056Z",
+  "exported_at": "2026-12-10T05:09:53.112Z",
   "profile": {
     "publications": [
       {
@@ -343,6 +343,36 @@
     "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com"
   },
   "papers": [
+    {
+      "id": 1796879391990,
+      "doi": "10.1103/physrevb.80.121408",
+      "title": "Image potential states in graphene",
+      "authors": "V. M. Silkin, J. Zhao, F. Guinea, E. V. Chulkov, P. M. Echenique, H. Petek",
+      "journal": "Physical Review B",
+      "ref_type": "Journal Article",
+      "year": 2009,
+      "volume": "80",
+      "issue": "12",
+      "pages": "121408",
+      "pdf_url": "",
+      "abstract": "",
+      "citation_count": 155,
+      "material_system": "",
+      "synthesis_method": "",
+      "characterization_tags": "",
+      "collections": [],
+      "groups": [],
+      "status": "To Read",
+      "notes": "",
+      "favorite": false,
+      "is_my_pub": false,
+      "in_weekly_report": 1,
+      "added_at": 1796879391990,
+      "in_trash": false,
+      "visibility": "Public",
+      "allowed_users": [],
+      "allowed_groups": []
+    },
     {
       "id": 1796223606152,
       "mendeley_id": "c37f8dbb-492a-3618-9e5a-1a0e24fa5a63",
