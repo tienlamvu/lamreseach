@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-10T05:09:59.832Z",
+  "exported_at": "2026-12-10T05:10:05.621Z",
   "profile": {
     "publications": [
       {
@@ -371,7 +371,10 @@
       "in_trash": false,
       "visibility": "Public",
       "allowed_users": [],
-      "allowed_groups": []
+      "allowed_groups": [],
+      "mendeley_id": "5b473353-b490-35b7-996d-c4acfccf0209",
+      "source_origin": "mendeley",
+      "mendeley_synced_at": 1796879393861
     },
     {
       "id": 1796223606152,
