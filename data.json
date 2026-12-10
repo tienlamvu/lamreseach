@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-10T05:10:45.527Z",
+  "exported_at": "2026-12-10T05:11:54.053Z",
   "profile": {
     "publications": [
       {
@@ -343,6 +343,39 @@
     "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com"
   },
   "papers": [
+    {
+      "id": 1796879512531,
+      "doi": "10.1143/jpsj.79.073701",
+      "title": "Field-Induced Free-Electron Carriers in Graphite",
+      "authors": "Minoru Otani, Susumu Okada",
+      "journal": "Journal of the Physical Society of Japan",
+      "ref_type": "Journal Article",
+      "year": 2010,
+      "volume": "79",
+      "issue": "7",
+      "pages": "073701",
+      "pdf_url": "",
+      "abstract": "",
+      "citation_count": 42,
+      "material_system": "",
+      "synthesis_method": "",
+      "characterization_tags": "",
+      "collections": [],
+      "groups": [],
+      "status": "To Read",
+      "notes": "",
+      "favorite": false,
+      "is_my_pub": false,
+      "in_weekly_report": 1,
+      "added_at": 1796879512528,
+      "in_trash": false,
+      "visibility": "Public",
+      "allowed_users": [],
+      "allowed_groups": [],
+      "mendeley_id": "060c7340-9849-376b-9236-2711df584773",
+      "source_origin": "mendeley",
+      "mendeley_synced_at": 1796879512930
+    },
     {
       "id": 1796879444012,
       "doi": "10.1103/physrevb.93.205125",
