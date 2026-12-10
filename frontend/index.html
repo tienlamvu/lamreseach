@@ -5052,7 +5052,7 @@
 
                   <span class="castep-ctrl-pill">
                     <label class="castep-field-lbl" for="castep-phonon-unit">Unit:</label>
-                    <select id="castep-phonon-unit" class="castep-input" style="font-weight:700; max-width:86px;"
+                    <select id="castep-phonon-unit" class="castep-input" style="font-weight:700; max-width:68px;"
                       onchange="updateCastepPhononOptionsFromUI()">
                       <option value="cm1" selected>cm⁻¹</option>
                       <option value="thz">THz</option>
@@ -5062,7 +5062,7 @@
 
                   <span id="castep-phonon-colormode-wrap" class="castep-ctrl-pill">
                     <label class="castep-field-lbl" for="castep-phonon-colormode">Color:</label>
-                    <select id="castep-phonon-colormode" class="castep-input" style="font-weight:700; max-width:146px;"
+                    <select id="castep-phonon-colormode" class="castep-input" style="font-weight:700; max-width:136px;"
                       onchange="updateCastepPhononOptionsFromUI()">
                       <option value="ac_opt" selected>Acoustic / Optical</option>
                       <option value="species">Species Character</option>
@@ -5070,10 +5070,19 @@
                     </select>
                   </span>
 
-                  <span class="castep-ctrl-pill">
-                    <label class="castep-field-lbl" for="castep-phonon-sigma" title="Gaussian DOS broadening σ (cm⁻¹)">σ (cm⁻¹):</label>
+                  <span id="castep-phonon-pdosmode-wrap" class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-phonon-pdosmode">PDOS:</label>
+                    <select id="castep-phonon-pdosmode" class="castep-input" style="font-weight:700; max-width:96px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="species" selected>Species</option>
+                      <option value="polar">xy vs. z</option>
+                    </select>
+                  </span>
+
+                  <span id="castep-phonon-sigma-wrap" class="castep-ctrl-pill">
+                    <label class="castep-field-lbl" for="castep-phonon-sigma" title="Gaussian DOS broadening σ (cm⁻¹)">σ:</label>
                     <input type="number" id="castep-phonon-sigma" class="castep-input-sm" value="8" step="1" min="1" max="40"
-                      style="width:44px;" onchange="updateCastepPhononOptionsFromUI()" />
+                      style="width:40px;" onchange="updateCastepPhononOptionsFromUI()" />
                     <span class="castep-seg-bar">
                       <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(4)">4</button>
                       <button type="button" class="castep-preset-chip" onclick="setCastepPhononSigma(8)">8</button>
@@ -5090,6 +5099,36 @@
                       <option value="600">600 K</option>
                       <option value="1000" selected>1000 K</option>
                       <option value="1500">1500 K</option>
+                    </select>
+                  </span>
+
+                  <span id="castep-phonon-vg-wrap" class="castep-ctrl-pill" style="display:none;">
+                    <label class="castep-field-lbl" for="castep-phonon-vg-path">Path:</label>
+                    <select id="castep-phonon-vg-path" class="castep-input" style="font-weight:700; max-width:142px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="split" selected>Split (a, b)</option>
+                      <option value="full">Full k-Path</option>
+                    </select>
+                    <span class="castep-pill-sep"></span>
+                    <label class="castep-field-lbl" for="castep-phonon-vg-scope">Modes:</label>
+                    <select id="castep-phonon-vg-scope" class="castep-input" style="font-weight:700; max-width:82px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="acoustic" selected>ZA/TA/LA</option>
+                      <option value="all">All</option>
+                    </select>
+                    <span class="castep-pill-sep"></span>
+                    <label class="castep-field-lbl" for="castep-phonon-vg-unit">v<sub>g</sub>:</label>
+                    <select id="castep-phonon-vg-unit" class="castep-input" style="font-weight:700; max-width:58px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="ms" selected>m/s</option>
+                      <option value="kms">km/s</option>
+                    </select>
+                    <span class="castep-pill-sep"></span>
+                    <label class="castep-field-lbl" for="castep-phonon-vg-freqsrc" title="Source for v_g vs. Frequency panel">Freq:</label>
+                    <select id="castep-phonon-vg-freqsrc" class="castep-input" style="font-weight:700; max-width:76px;"
+                      onchange="updateCastepPhononOptionsFromUI()">
+                      <option value="bz" selected>Full BZ</option>
+                      <option value="path">k-Path</option>
                     </select>
                   </span>
                 </div>
@@ -11604,8 +11643,8 @@
     onerror="this.src='/static/matsci_tools.js?v=260'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
-  <script src="castep_phonon.js?v=260"
-    onerror="this.src='/static/castep_phonon.js?v=260'"></script>
+  <script src="castep_phonon.js?v=261"
+    onerror="this.src='/static/castep_phonon.js?v=261'"></script>
   <script src="post_data.js?v=251_v116_vesta_viewer"
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"

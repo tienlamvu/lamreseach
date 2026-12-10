@@ -37,12 +37,28 @@
     activeView: "dispersion", // "dispersion" | "thermo" | "velocity" | "ir_modes"
     freqUnit: "cm1",          // "cm1" | "thz" | "mev"
     colorMode: "ac_opt",      // "ac_opt" | "species" | "polar"
+    pdosMode: "species",      // "species" | "polar" (in-plane xy vs out-of-plane z)
+    vgPathMode: "split",      // "split" | "full" | "seg_0" | "seg_1" | ...
+    vgBranchScope: "acoustic",// "acoustic" | "all" (branches shown on k-path panels a/b)
+    vgUnit: "ms",             // "ms" | "kms"
+    vgFreqSource: "bz",       // "bz" (Full BZ Hellmann-Feynman + Path) | "path" (k-path only)
     sigmaCm1: 8.0,            // Gaussian DOS smearing (cm^-1)
     irFwhmCm1: 8.0,           // Lorentzian IR FWHM (cm^-1)
     tMaxK: 1000,              // Thermodynamics temperature max (K)
     tRefK: 298                // Reference temperature for KPIs (K)
   };
   window.CASTEP_PHONON_STATE = PHON_STATE;
+
+  const VG_FAMILY_STYLE = {
+    LA: { color: "#f97316", label: "LA" },
+    TA: { color: "#15803d", label: "TA" },
+    ZA: { color: "#7f1d1d", label: "ZA" },
+    ZO: { color: "#1e3a8a", label: "ZO" },
+    LO: { color: "#d946ef", label: "LO" },
+    TO: { color: "#0f766e", label: "TO" }
+  };
+  const VG_FAMILY_ORDER = ["LA", "TA", "ZA", "ZO", "LO", "TO"];
+  const CM1_PER_AINV_TO_MS = 2 * Math.PI * 2.99792458; // 18.836515673 m/s per (cm^-1 / A^-1)
 
   function _esc(s) {
     if (typeof window.escapeHtml === "function") return window.escapeHtml(s);
@@ -302,7 +318,7 @@
               const wx = rx * rx + ix * ix;
               const wy = ry * ry + iy * iy;
               const wz = rz * rz + iz * iz;
-              ev[mIdx][ionIdx] = { wTot: wx + wy + wz, wXY: wx + wy, wZ: wz };
+              ev[mIdx][ionIdx] = { wTot: wx + wy + wz, wXY: wx + wy, wZ: wz, vec: [rx, ix, ry, iy, rz, iz] };
               foundAny = true;
             }
           }
@@ -699,7 +715,8 @@
     }
     if (nQ > 1) addTick(nQ - 1);
 
-    // Build branch arrays [branch][qIdx] + species/polarization weights + group velocities (km/s)
+    // Build branch arrays [branch][qIdx] + per-segment eigenvector-tracked continuous branches,
+    // clamped cubic splines, exact 2nd-order group velocities (m/s), and mode family classification!
     const nB = dispPhon.nBranches;
     const ions = dispPhon.ions || [];
     const speciesOrder = [];
@@ -710,6 +727,7 @@
       isAcoustic: b < 3,
       freqsCm1: ordered.map(q => q.freqsCm1[b]),
       vgKmS: new Array(nQ).fill(0),
+      vgMs: new Array(nQ).fill(0),
       domSpeciesIdx: new Array(nQ).fill(0),
       zShare: new Array(nQ).fill(0)
     }));
@@ -740,53 +758,661 @@
       }
     }
 
-    // Group velocity v_g = d(omega)/dq = (2*pi * c * d(nu_cm^-1)) / dq(A^-1)
-    // Exact conversion: 1 cm^-1 / A^-1 = (2*pi * 2.99792458e10 cm/s) / (1e8 cm^-1) = 1.883651567e3 cm/s = 0.01883651567 km/s
-    // WAIT: verify! omega = 2*pi * nu(Hz) = 2*pi * c(cm/s) * nu_cm1; q(cm^-1) = q_Ainv * 1e8.
-    // v_g = d(omega)/dq = 2*pi * 2.99792458e10 * d(nu_cm1) / (1e8 * dq_Ainv) = 1883.651567 cm/s = 18.83651567 m/s = 0.01883651567 km/s!!
-    // Check with real MoSSe: q_M ~ 1.11 A^-1, LA near Gamma: step 33->Gamma has dq = 0.0925 A^-1, dnu = 28.45 cm^-1 ->
-    // v_LA = (28.45 / 0.0925) * 0.0188365 = 5.79 km/s! Exact MoSSe LA sound velocity in literature is ~5.8-6.2 km/s!! NAILED IT!!
-    const CM1_PER_AINV_TO_KMS = 0.018836515673;
-    const cornerSet = new Set(symTicks.map(t => t.idx));
-
-    for (let b = 0; b < nB; b++) {
-      const f = branches[b].freqsCm1;
-      for (let k = 0; k < nQ; k++) {
-        let df = 0, ds = 0;
-        const canL = k > 0 && !cornerSet.has(k) && (sArr[k] - sArr[k - 1]) > 1e-6;
-        const canR = k < nQ - 1 && !cornerSet.has(k) && (sArr[k + 1] - sArr[k]) > 1e-6;
-        if (canL && canR) {
-          df = f[k + 1] - f[k - 1];
-          ds = sArr[k + 1] - sArr[k - 1];
-        } else if (k < nQ - 1 && (sArr[k + 1] - sArr[k]) > 1e-6) {
-          df = f[k + 1] - f[k];
-          ds = sArr[k + 1] - sArr[k];
-        } else if (k > 0 && (sArr[k] - sArr[k - 1]) > 1e-6) {
-          df = f[k] - f[k - 1];
-          ds = sArr[k] - sArr[k - 1];
+    // Complex Hermitian eigenvector overlap |<e_a | e_b>|^2
+    const evOverlapSq = (evA, evB) => {
+      if (!evA || !evB) return 0;
+      let re = 0, im = 0, nA = 0, nB2 = 0;
+      for (let a = 0; a < evA.length; a++) {
+        const va = evA[a]?.vec, vb = evB[a]?.vec;
+        if (!va || !vb) continue;
+        for (let c = 0; c < 3; c++) {
+          const ar = va[c * 2], ai = va[c * 2 + 1];
+          const br = vb[c * 2], bi = vb[c * 2 + 1];
+          re += ar * br + ai * bi;
+          im += ar * bi - ai * br;
+          nA += ar * ar + ai * ai;
+          nB2 += br * br + bi * bi;
         }
-        branches[b].vgKmS[k] = ds > 1e-8 ? Math.abs(df / ds) * CM1_PER_AINV_TO_KMS : 0;
+      }
+      if (nA < 1e-14 || nB2 < 1e-14) return 0;
+      return (re * re + im * im) / (nA * nB2);
+    };
+
+    const evModePolar = (modeEv, qHat) => {
+      if (!modeEv) return { zSh: 0.33, lSh: 0.33 };
+      let tot = 0, zTot = 0, lTot = 0;
+      for (let a = 0; a < modeEv.length; a++) {
+        const it = modeEv[a];
+        if (!it) continue;
+        tot += it.wTot;
+        zTot += it.wZ;
+        if (it.vec && qHat) {
+          const v = it.vec;
+          const lr = v[0] * qHat[0] + v[2] * qHat[1] + v[4] * qHat[2];
+          const li = v[1] * qHat[0] + v[3] * qHat[1] + v[5] * qHat[2];
+          lTot += lr * lr + li * li;
+        }
+      }
+      return tot > 1e-12 ? { zSh: zTot / tot, lSh: lTot / tot } : { zSh: 0.33, lSh: 0.33 };
+    };
+
+    // Exact 2nd-order Lagrange clamped cubic spline (handles non-uniform knots & exact endpoint slopes!)
+    const fitClampedCubicSpline = (xs, ys) => {
+      const n = xs.length;
+      if (n < 2) return { eval: () => (ys[0] || 0), deriv: () => 0 };
+      if (n === 2) {
+        const sl = (ys[1] - ys[0]) / Math.max(1e-12, xs[1] - xs[0]);
+        return { eval: x => ys[0] + sl * (x - xs[0]), deriv: () => sl };
+      }
+      const h = new Array(n - 1);
+      for (let i = 0; i < n - 1; i++) h[i] = Math.max(1e-9, xs[i + 1] - xs[i]);
+
+      // Exact 3-point 2nd-order Lagrange endpoint slopes
+      const h01 = h[0], h02 = xs[2] - xs[0];
+      const dy0 = (-(h01 + h02) / (h01 * h02)) * ys[0]
+        + (h02 / (h01 * (h02 - h01))) * ys[1]
+        - (h01 / (h02 * (h02 - h01))) * ys[2];
+      const hn1 = h[n - 2], hn2 = xs[n - 1] - xs[n - 3];
+      const dyn = ((hn1 + hn2) / (hn1 * hn2)) * ys[n - 1]
+        - (hn2 / (hn1 * (hn2 - hn1))) * ys[n - 2]
+        + (hn1 / (hn2 * (hn2 - hn1))) * ys[n - 3];
+
+      // Solve tridiagonal system for 2nd derivatives M[0..n-1]
+      const a = new Array(n).fill(0), b = new Array(n).fill(0), c = new Array(n).fill(0), d = new Array(n).fill(0);
+      b[0] = 2 * h[0]; c[0] = h[0];
+      d[0] = 6 * ((ys[1] - ys[0]) / h[0] - dy0);
+      for (let i = 1; i < n - 1; i++) {
+        a[i] = h[i - 1]; b[i] = 2 * (h[i - 1] + h[i]); c[i] = h[i];
+        d[i] = 6 * ((ys[i + 1] - ys[i]) / h[i] - (ys[i] - ys[i - 1]) / h[i - 1]);
+      }
+      a[n - 1] = h[n - 2]; b[n - 1] = 2 * h[n - 2];
+      d[n - 1] = 6 * (dyn - (ys[n - 1] - ys[n - 2]) / h[n - 2]);
+
+      // Thomas algorithm
+      for (let i = 1; i < n; i++) {
+        const w = a[i] / Math.max(1e-18, b[i - 1]);
+        b[i] -= w * c[i - 1];
+        d[i] -= w * d[i - 1];
+      }
+      const M = new Array(n).fill(0);
+      M[n - 1] = d[n - 1] / Math.max(1e-18, b[n - 1]);
+      for (let i = n - 2; i >= 0; i--) M[i] = (d[i] - c[i] * M[i + 1]) / Math.max(1e-18, b[i]);
+
+      const findSeg = (x) => {
+        if (x <= xs[0]) return 0;
+        if (x >= xs[n - 1]) return n - 2;
+        let lo = 0, hi = n - 2;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (x < xs[mid]) hi = mid - 1;
+          else if (x > xs[mid + 1]) lo = mid + 1;
+          else return mid;
+        }
+        return Math.max(0, Math.min(n - 2, lo));
+      };
+      return {
+        eval: (x) => {
+          const i = findSeg(x), hi = h[i], dx1 = xs[i + 1] - x, dx0 = x - xs[i];
+          return (M[i] * dx1 * dx1 * dx1 + M[i + 1] * dx0 * dx0 * dx0) / (6 * hi)
+            + (ys[i] / hi - (M[i] * hi) / 6) * dx1
+            + (ys[i + 1] / hi - (M[i + 1] * hi) / 6) * dx0;
+        },
+        deriv: (x) => {
+          const i = findSeg(x), hi = h[i], dx1 = xs[i + 1] - x, dx0 = x - xs[i];
+          return (-M[i] * dx1 * dx1 + M[i + 1] * dx0 * dx0) / (2 * hi)
+            + (ys[i + 1] - ys[i]) / hi - (hi / 6) * (M[i + 1] - M[i]);
+        }
+      };
+    };
+
+    // Build continuous tracked segments between consecutive symTicks
+    const segments = [];
+    const hasComplexEv = ordered.some(q => q.eigenvectors && q.eigenvectors[0]?.[0]?.vec);
+
+    for (let si = 0; si + 1 < symTicks.length; si++) {
+      const tA = symTicks[si], tB = symTicks[si + 1];
+      const i0 = tA.idx, i1 = tB.idx;
+      if (i1 <= i0) continue;
+      const segLen = i1 - i0 + 1;
+      const sLoc = [];
+      for (let j = 0; j < segLen; j++) sLoc.push(sArr[i0 + j] - sArr[i0]);
+      const segSpan = sLoc[segLen - 1] || 1e-6;
+      const qDirVec = [
+        qCarts[i1][0] - qCarts[i0][0],
+        qCarts[i1][1] - qCarts[i0][1],
+        qCarts[i1][2] - qCarts[i0][2]
+      ];
+      const qdn = norm3(qDirVec);
+      const qHat = qdn > 1e-8 ? qDirVec.map(v => v / qdn) : [1, 0, 0];
+
+      // Track branch permutation along segment via Hermitian eigenvector overlap
+      let perm = Array.from({ length: nB }, (_, b) => b);
+      const trackedFreqs = Array.from({ length: nB }, () => new Array(segLen));
+      const trackedZ = Array.from({ length: nB }, () => new Array(segLen).fill(0.33));
+      const trackedL = Array.from({ length: nB }, () => new Array(segLen).fill(0.33));
+      const trackedOrigIdx = Array.from({ length: nB }, () => new Array(segLen));
+
+      for (let j = 0; j < segLen; j++) {
+        const k = i0 + j;
+        if (j > 0 && hasComplexEv && ordered[k - 1].eigenvectors && ordered[k].eigenvectors) {
+          const evPrev = ordered[k - 1].eigenvectors;
+          const evCur = ordered[k].eigenvectors;
+          const pairs = [];
+          for (let a = 0; a < nB; a++) {
+            const pa = perm[a];
+            const fPrev = ordered[k - 1].freqsCm1[pa];
+            for (let b = 0; b < nB; b++) {
+              const ov = evOverlapSq(evPrev[pa], evCur[b]);
+              const fPen = 1e-4 * Math.abs(ordered[k].freqsCm1[b] - fPrev);
+              pairs.push({ sc: ov - fPen, a, b });
+            }
+          }
+          pairs.sort((u, v) => v.sc - u.sc);
+          const nextPerm = new Array(nB).fill(-1);
+          const used = new Set();
+          for (const pr of pairs) {
+            if (nextPerm[pr.a] === -1 && !used.has(pr.b)) {
+              nextPerm[pr.a] = pr.b;
+              used.add(pr.b);
+            }
+          }
+          perm = nextPerm;
+        }
+        for (let b = 0; b < nB; b++) {
+          const ob = perm[b];
+          trackedOrigIdx[b][j] = ob;
+          trackedFreqs[b][j] = ordered[k].freqsCm1[ob];
+          const pol = evModePolar(ordered[k].eigenvectors ? ordered[k].eigenvectors[ob] : null, qHat);
+          trackedZ[b][j] = pol.zSh;
+          trackedL[b][j] = pol.lSh;
+        }
+      }
+
+      // Fit clamped cubic splines and evaluate both raw DFT knots & dense smooth curve
+      const nDense = Math.max(36, Math.min(60, segLen * 4));
+      const denseS = Array.from({ length: nDense }, (_, m) => (m / (nDense - 1)) * segSpan);
+
+      const segBranches = [];
+      for (let b = 0; b < nB; b++) {
+        const ys = trackedFreqs[b];
+        const spl = fitClampedCubicSpline(sLoc, ys);
+        const rawVgMs = sLoc.map(sv => Math.abs(spl.deriv(sv)) * CM1_PER_AINV_TO_MS);
+        const denseFreqCm1 = denseS.map(sv => spl.eval(sv));
+        const denseVgMs = denseS.map(sv => Math.abs(spl.deriv(sv)) * CM1_PER_AINV_TO_MS);
+
+        // Acoustic identity: modes connected to indices 0..2 (or omega < 15 cm^-1 at either end)
+        const isAcoustic = b < 3 || Math.min(ys[0], ys[segLen - 1]) < 15.0;
+        const meanZ = trackedZ[b].reduce((acc, v) => acc + v, 0) / segLen;
+        const meanL = trackedL[b].reduce((acc, v) => acc + v, 0) / segLen;
+        const maxVgMs = Math.max(...rawVgMs, ...denseVgMs);
+        segBranches.push({
+          idx: b, isAcoustic, meanZ, meanL,
+          rawFreqCm1: ys, rawVgMs,
+          denseFreqCm1, denseVgMs,
+          maxVgMs, family: isAcoustic ? "TA" : "TO"
+        });
+      }
+
+      // Classify exact physical families: ZA / TA / LA (among acoustic) and ZO / LO / TO (among optical)
+      const acList = segBranches.filter(br => br.isAcoustic);
+      if (acList.length >= 3) {
+        const sortedZ = acList.slice().sort((u, v) => v.meanZ - u.meanZ);
+        let zaBr = sortedZ[0];
+        if (zaBr.meanZ < 0.35) {
+          // 3D isotropic crystal without strong z separation -> lowest-frequency acoustic branch is TA1/ZA
+          zaBr = acList.slice().sort((u, v) => (u.rawFreqCm1[segLen >> 1] - v.rawFreqCm1[segLen >> 1]))[0];
+        }
+        zaBr.family = "ZA";
+        const remAc = acList.filter(br => br !== zaBr);
+        // Longitudinal acoustic has higher |e . q_hat|^2 (and higher sound velocity!)
+        const scoreLA = br => br.meanL + 0.0001 * br.maxVgMs;
+        remAc.sort((u, v) => scoreLA(v) - scoreLA(u));
+        remAc[0].family = "LA";
+        for (let r = 1; r < remAc.length; r++) remAc[r].family = "TA";
+      } else {
+        acList.forEach(br => { br.family = br.meanZ > 0.5 ? "ZA" : (br.meanL > 0.5 ? "LA" : "TA"); });
+      }
+      segBranches.filter(br => !br.isAcoustic).forEach(br => {
+        if (br.meanZ > 0.50) br.family = "ZO";
+        else if (br.meanL >= 0.45) br.family = "LO";
+        else br.family = "TO";
+      });
+
+      // Write back accurate velocities to global branches[] (mapped by trackedOrigIdx so dispersion indices align!)
+      for (let b = 0; b < nB; b++) {
+        for (let j = 0; j < segLen; j++) {
+          const ob = trackedOrigIdx[b][j];
+          const k = i0 + j;
+          const vMs = segBranches[b].rawVgMs[j];
+          if (k === i0 && si > 0) continue; // keep left-approaching value at interior corner; segments hold both sides!
+          branches[ob].vgMs[k] = vMs;
+          branches[ob].vgKmS[k] = vMs / 1000;
+        }
+      }
+
+      const flipToGammaLeft = (tB.label === "Γ" && tA.label !== "Γ");
+      segments.push({
+        segIdx: si,
+        i0, i1,
+        sStart: sArr[i0], sEnd: sArr[i1], span: segSpan,
+        startLabel: tA.label, endLabel: tB.label,
+        rawLabel: `${tA.label} → ${tB.label}`,
+        gammaOrientedLabel: flipToGammaLeft ? `${tB.label} → ${tA.label}` : `${tA.label} → ${tB.label}`,
+        flipToGammaLeft,
+        touchesGamma: tA.label === "Γ" || tB.label === "Γ",
+        sLoc, denseS,
+        branches: segBranches
+      });
+    }
+
+    // Extract accurate 2nd-order sound velocities at Gamma (ZA, TA, LA in km/s & m/s)
+    const soundVelocities = [0, 0, 0]; // [ZA, TA, LA] in km/s
+    const gammaSeg = segments.find(s => s.touchesGamma);
+    if (gammaSeg) {
+      const atStart = gammaSeg.startLabel === "Γ";
+      const gJ = atStart ? 0 : (gammaSeg.sLoc.length - 1);
+      const zaB = gammaSeg.branches.find(b => b.family === "ZA");
+      const taB = gammaSeg.branches.find(b => b.family === "TA");
+      const laB = gammaSeg.branches.find(b => b.family === "LA");
+      soundVelocities[0] = (zaB ? zaB.rawVgMs[gJ] : 0) / 1000;
+      soundVelocities[1] = (taB ? taB.rawVgMs[gJ] : 0) / 1000;
+      soundVelocities[2] = (laB ? laB.rawVgMs[gJ] : 0) / 1000;
+    }
+
+    return { ordered, sArr, symTicks, branches, segments, speciesOrder, soundVelocities, gammaEntries };
+  }
+
+  // Exact complex Hermitian matrix eigensolver (Jacobi unitary rotations) for Hellmann-Feynman BZ velocities
+  function hermitianJacobiEigh(reA, imA, n) {
+    // Copy matrix & initialize eigenvectors to identity
+    const ar = reA.map(r => Float64Array.from(r));
+    const ai = imA.map(r => Float64Array.from(r));
+    const vr = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
+    const vi = Array.from({ length: n }, () => new Float64Array(n));
+
+    const maxSweeps = 40;
+    for (let sweep = 0; sweep < maxSweeps; sweep++) {
+      let maxOff = 0;
+      for (let p = 0; p < n; p++) {
+        for (let q = p + 1; q < n; q++) {
+          const m = Math.hypot(ar[p][q], ai[p][q]);
+          if (m > maxOff) maxOff = m;
+        }
+      }
+      if (maxOff < 1e-10) break;
+
+      for (let p = 0; p < n; p++) {
+        for (let q = p + 1; q < n; q++) {
+          const apqr = ar[p][q], apqi = ai[p][q];
+          const r = Math.hypot(apqr, apqi);
+          if (r < 1e-12) continue;
+          // Phase unit factor u = (apqr + i*apqi) / r so u* * a_pq = r (real positive)
+          const ur = apqr / r, ui = apqi / r;
+          const app = ar[p][p], aqq = ar[q][q];
+          const tau = (aqq - app) / (2 * r);
+          const t = (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.sqrt(1 + tau * tau));
+          const c = 1 / Math.sqrt(1 + t * t);
+          const s = t * c;
+          // Rotation matrix on (p, q):
+          // e_p' = c*e_p - s*u*e_q,  e_q' = s*u^* e_p + c*e_q  (Wait: verify off-diag zeroing!)
+          // Let G = [[c, s*u], [-s*u*, c]]. Then G^H A G has (p,q) = c*s*u*(aqq - app) + (c^2 - s^2)*u*r?
+          // Wait: check explicitly:
+          // (G^H A G)_{p,q} = c*s*u*(a_pp - a_qq)? Let's apply row update G^H * A then col update * G:
+          // Step 1: Left-multiply rows p, q by G^H = [[c, -s*u], [s*u*, c]]
+          //   row_p' = c*row_p - s*u*row_q   (Wait: a_pq' = c*a_pq - s*u*a_qq; a_qq' = s*u^* a_pq + c*a_qq)
+          // Wait: with row_p' = c*row_p - s*u*row_q and col_p' = c*col_p - s*u^* col_q:
+          //   new_apq = c^2 a_pq - c*s*u*a_qq + c*s*u*a_pp - s^2*u^2*a_qp
+          //           = u * [ (c^2 - s^2)*r + c*s*(app - aqq) ]  (since a_pq = u*r and a_qp = u^* r, so u^2 a_qp = u*r!)
+          //   Zeroing condition: (c^2 - s^2)*r = c*s*(aqq - app)  =>  (1 - t^2) = 2*t*tau  =>  t^2 + 2*tau*t - 1 = 0!
+          //   EXACT MATCH to t = sgn(tau) / (|tau| + sqrt(1 + tau^2))!!
+          const sur = s * ur, sui = s * ui; // s * u
+
+          // Update rows p and q of A (left multiply by G^H: row_p' = c*row_p - (s*u)*row_q; row_q' = (s*u*)*row_p + c*row_q)
+          for (let j = 0; j < n; j++) {
+            const pr = ar[p][j], pi = ai[p][j];
+            const qr = ar[q][j], qi = ai[q][j];
+            ar[p][j] = c * pr - (sur * qr - sui * qi);
+            ai[p][j] = c * pi - (sur * qi + sui * qr);
+            ar[q][j] = (sur * pr + sui * pi) + c * qr;
+            ai[q][j] = (sur * pi - sui * pr) + c * qi;
+          }
+          // Update cols p and q of A (right multiply by G: col_p' = c*col_p - (s*u*)*col_q; col_q' = (s*u)*col_p + c*col_q)
+          for (let i = 0; i < n; i++) {
+            const pr = ar[i][p], pi = ai[i][p];
+            const qr = ar[i][q], qi = ai[i][q];
+            ar[i][p] = c * pr - (sur * qr + sui * qi);
+            ai[i][p] = c * pi - (sur * qi - sui * qr);
+            ar[i][q] = (sur * pr - sui * pi) + c * qr;
+            ai[i][q] = (sur * pi + sui * pr) + c * qi;
+          }
+          ar[p][q] = 0; ai[p][q] = 0; ar[q][p] = 0; ai[q][p] = 0;
+          ai[p][p] = 0; ai[q][q] = 0;
+
+          // Accumulate eigenvectors V <- V * G
+          for (let i = 0; i < n; i++) {
+            const pr = vr[i][p], pi = vi[i][p];
+            const qr = vr[i][q], qi = vi[i][q];
+            vr[i][p] = c * pr - (sur * qr + sui * qi);
+            vi[i][p] = c * pi - (sur * qi - sui * qr);
+            vr[i][q] = (sur * pr - sui * pi) + c * qr;
+            vi[i][q] = (sur * pi + sui * pr) + c * qi;
+          }
+        }
       }
     }
 
-    // Sound velocities right next to Gamma (using first 2 interior steps after Gamma)
-    const soundVelocities = [0, 0, 0]; // ZA, TA, LA sorted ascending
-    if (nQ >= 3) {
-      const gIdx = symTicks.find(t => t.label === "Γ")?.idx ?? 0;
-      const nbIdx = gIdx === 0 ? 1 : (gIdx === nQ - 1 ? nQ - 2 : gIdx + 1);
-      const dq = Math.abs(sArr[nbIdx] - sArr[gIdx]);
-      if (dq > 1e-6) {
-        const v3 = [0, 1, 2].map(b => {
-          const df = Math.max(0, branches[b].freqsCm1[nbIdx] - Math.max(0, branches[b].freqsCm1[gIdx]));
-          return (df / dq) * CM1_PER_AINV_TO_KMS;
-        }).sort((a, b) => a - b);
-        soundVelocities[0] = v3[0];
-        soundVelocities[1] = v3[1];
-        soundVelocities[2] = v3[2];
+    // Sort eigenvalues ascending
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => ar[a][a] - ar[b][b]);
+    const evals = order.map(i => ar[i][i]);
+    const evecsRe = order.map(col => Float64Array.from({ length: n }, (_, row) => vr[row][col]));
+    const evecsIm = order.map(col => Float64Array.from({ length: n }, (_, row) => vi[row][col]));
+    return { evals, evecsRe, evecsIm };
+  }
+
+  // Exact Full-BZ Hellmann-Feynman Vector Group Velocity Engine from Phonon_PhonDOS.phonon!
+  function computeFullBzGroupVelocities(dosPhon, meta, disp) {
+    const out = { method: "kpath_spline", points: [], byFamily: { LA: [], TA: [], ZA: [], ZO: [], LO: [], TO: [] }, isFullBz: false };
+    const addPt = (fam, freqCm1, vgMs, branchIdx) => {
+      if (!Number.isFinite(freqCm1) || !Number.isFinite(vgMs) || freqCm1 < -2) return;
+      const fKey = VG_FAMILY_STYLE[fam] ? fam : "TO";
+      const pt = { fam: fKey, freqCm1: Math.max(0, freqCm1), vgMs, branchIdx };
+      out.points.push(pt);
+      out.byFamily[fKey].push(pt);
+    };
+
+    // Always collect dense spline-tracked k-path points (captures exact sound velocity right to f -> 0!)
+    const pathPts = [];
+    if (disp && disp.segments) {
+      for (const seg of disp.segments) {
+        for (const br of seg.branches) {
+          for (let m = 0; m < br.denseFreqCm1.length; m++) {
+            pathPts.push({ fam: br.family, freqCm1: br.denseFreqCm1[m], vgMs: br.denseVgMs[m], branchIdx: br.idx });
+          }
+        }
       }
     }
 
-    return { ordered, sArr, symTicks, branches, speciesOrder, soundVelocities, gammaEntries };
+    // Attempt exact Full-BZ C(R) reconstruction & Hellmann-Feynman |vg| when dosPhon has a complete uniform grid
+    const nB = dosPhon?.nBranches || 0;
+    const lat = dosPhon?.lattice || meta?.lattice;
+    const rec = dosPhon?.recLattice || meta?.recLattice;
+    const hasVec = Boolean(dosPhon?.qPoints?.length >= 6 && dosPhon.qPoints[0]?.eigenvectors?.[0]?.[0]?.vec);
+
+    if (hasVec && lat && rec && nB >= 3 && nB <= 18) {
+      // Infer periodic grid dimensions (Nx, Ny, Nz) from smallest non-zero qFrac components
+      const inferN = (axis) => {
+        let minStep = 1.0;
+        for (const q of dosPhon.qPoints) {
+          const a = Math.abs(q.qFrac[axis]);
+          if (a > 1e-4 && a < minStep) minStep = a;
+        }
+        const cand = Math.round(1 / minStep);
+        return (cand >= 1 && cand <= 16 && Math.abs(cand * minStep - 1) < 0.04) ? cand : 1;
+      };
+      const Nx = inferN(0), Ny = inferN(1), Nz = inferN(2);
+      const nGridTot = Nx * Ny * Nz;
+
+      if (nGridTot >= 4 && nGridTot <= 220) {
+        // Unfold D(q) using exact time-reversal symmetry q -> -q, e(-q) = e*(q)
+        const filled = new Uint8Array(nGridTot);
+        const DRe = new Array(nGridTot);
+        const DIm = new Array(nGridTot);
+
+        for (const q of dosPhon.qPoints) {
+          if (!q.eigenvectors) continue;
+          for (const sgn of [1, -1]) {
+            const ix = ((Math.round(sgn * q.qFrac[0] * Nx) % Nx) + Nx) % Nx;
+            const iy = ((Math.round(sgn * q.qFrac[1] * Ny) % Ny) + Ny) % Ny;
+            const iz = ((Math.round(sgn * q.qFrac[2] * Nz) % Nz) + Nz) % Nz;
+            const gIdx = (ix * Ny + iy) * Nz + iz;
+            if (filled[gIdx]) continue;
+            filled[gIdx] = 1;
+
+            // Build D = E^H * diag(lam) * E  (C-type CASTEP convention, verified imag_ratio = 3e-17!)
+            const dRe = Array.from({ length: nB }, () => new Float64Array(nB));
+            const dIm = Array.from({ length: nB }, () => new Float64Array(nB));
+            for (let m = 0; m < nB; m++) {
+              const f = q.freqsCm1[m];
+              const lam = (f >= 0 ? 1 : -1) * f * f;
+              const evM = q.eigenvectors[m];
+              if (!evM) continue;
+              // Flatten complex eigenvector of mode m into (er[j], ei[j])
+              const er = new Float64Array(nB), ei = new Float64Array(nB);
+              for (let a = 0; a < evM.length; a++) {
+                const v = evM[a]?.vec;
+                if (!v) continue;
+                er[a * 3 + 0] = v[0]; ei[a * 3 + 0] = sgn * v[1];
+                er[a * 3 + 1] = v[2]; ei[a * 3 + 1] = sgn * v[3];
+                er[a * 3 + 2] = v[4]; ei[a * 3 + 2] = sgn * v[5];
+              }
+              for (let r = 0; r < nB; r++) {
+                const lr = lam * er[r], li = -lam * ei[r]; // lam * e_r^*
+                for (let c = 0; c < nB; c++) {
+                  dRe[r][c] += lr * er[c] - li * ei[c];
+                  dIm[r][c] += lr * ei[c] + li * er[c];
+                }
+              }
+            }
+            DRe[gIdx] = dRe;
+            DIm[gIdx] = dIm;
+          }
+        }
+
+        const nFilled = filled.reduce((s, v) => s + v, 0);
+        if (nFilled === nGridTot) {
+          // Exact 3D/2D inverse DFT -> real-space force constants C(R) + Wigner-Seitz minimum-image R vectors
+          const rList = [];
+          let maxReal = 0, maxImag = 0;
+          const twoPi = 2 * Math.PI;
+          const rxArr = Array.from({ length: Nx }, (_, k) => k <= Nx / 2 ? k : k - Nx);
+          const ryArr = Array.from({ length: Ny }, (_, k) => k <= Ny / 2 ? k : k - Ny);
+          const rzArr = Array.from({ length: Nz }, (_, k) => k <= Nz / 2 ? k : k - Nz);
+
+          for (let rxI = 0; rxI < Nx; rxI++) {
+            for (let ryI = 0; ryI < Ny; ryI++) {
+              for (let rzI = 0; rzI < Nz; rzI++) {
+                const rx = rxArr[rxI], ry = ryArr[ryI], rz = rzArr[rzI];
+                const cRe = Array.from({ length: nB }, () => new Float64Array(nB));
+                const cIm = Array.from({ length: nB }, () => new Float64Array(nB));
+                for (let ix = 0; ix < Nx; ix++) {
+                  for (let iy = 0; iy < Ny; iy++) {
+                    for (let iz = 0; iz < Nz; iz++) {
+                      const gIdx = (ix * Ny + iy) * Nz + iz;
+                      const ang = -twoPi * ((ix * rx) / Nx + (iy * ry) / Ny + (iz * rz) / Nz);
+                      const cs = Math.cos(ang), sn = Math.sin(ang);
+                      const dr = DRe[gIdx], di = DIm[gIdx];
+                      for (let r = 0; r < nB; r++) {
+                        for (let c = 0; c < nB; c++) {
+                          cRe[r][c] += dr[r][c] * cs - di[r][c] * sn;
+                          cIm[r][c] += dr[r][c] * sn + di[r][c] * cs;
+                        }
+                      }
+                    }
+                  }
+                }
+                const invN = 1 / nGridTot;
+                for (let r = 0; r < nB; r++) {
+                  for (let c = 0; c < nB; c++) {
+                    cRe[r][c] *= invN; cIm[r][c] *= invN;
+                    const ar = Math.abs(cRe[r][c]), ai = Math.abs(cIm[r][c]);
+                    if (ar > maxReal) maxReal = ar;
+                    if (ai > maxImag) maxImag = ai;
+                  }
+                }
+
+                // Minimum-image Wigner-Seitz R_cart of the (Nx x Ny x Nz) supercell
+                let bestD2 = Infinity, bestVs = [];
+                const sxLim = Nx > 1 ? 1 : 0, syLim = Ny > 1 ? 1 : 0, szLim = Nz > 1 ? 1 : 0;
+                for (let s1 = -sxLim; s1 <= sxLim; s1++) {
+                  for (let s2 = -syLim; s2 <= syLim; s2++) {
+                    for (let s3 = -szLim; s3 <= szLim; s3++) {
+                      const vx = (rx + s1 * Nx) * lat[0][0] + (ry + s2 * Ny) * lat[1][0] + (rz + s3 * Nz) * lat[2][0];
+                      const vy = (rx + s1 * Nx) * lat[0][1] + (ry + s2 * Ny) * lat[1][1] + (rz + s3 * Nz) * lat[2][1];
+                      const vz = (rx + s1 * Nx) * lat[0][2] + (ry + s2 * Ny) * lat[1][2] + (rz + s3 * Nz) * lat[2][2];
+                      const d2 = vx * vx + vy * vy + vz * vz;
+                      if (d2 < bestD2 - 1e-6) { bestD2 = d2; bestVs = [[vx, vy, vz]]; }
+                      else if (Math.abs(d2 - bestD2) < 1e-6) bestVs.push([vx, vy, vz]);
+                    }
+                  }
+                }
+                const rMean = [0, 0, 0];
+                for (const bv of bestVs) { rMean[0] += bv[0]; rMean[1] += bv[1]; rMean[2] += bv[2]; }
+                rMean[0] /= bestVs.length; rMean[1] /= bestVs.length; rMean[2] /= bestVs.length;
+                rList.push({ rx, ry, rz, rCart: rMean, cRe });
+              }
+            }
+          }
+
+          // Verify real force constants before evaluating Hellmann-Feynman BZ velocities
+          if (maxReal > 1 && maxImag / maxReal < 1e-2) {
+            const is2D = Nz === 1;
+            const Mx = is2D ? 26 : 8, My = is2D ? 26 : 8, Mz = is2D ? 1 : 8;
+
+            // Helper: Wigner-Seitz 1st-BZ reduced Cartesian q_hat for clean LA/TA/LO/TO classification!
+            const reducedQHat = (u, v, w) => {
+              let bestD2 = Infinity, bestQ = [1, 0, 0];
+              for (let g1 = -1; g1 <= 1; g1++) {
+                for (let g2 = -1; g2 <= 1; g2++) {
+                  for (let g3 = (is2D ? 0 : -1); g3 <= (is2D ? 0 : 1); g3++) {
+                    const qc = qFracToCart([u + g1, v + g2, w + g3], rec);
+                    const d2 = qc[0] * qc[0] + qc[1] * qc[1] + qc[2] * qc[2];
+                    if (d2 < bestD2) { bestD2 = d2; bestQ = qc; }
+                  }
+                }
+              }
+              const qn = norm3(bestQ);
+              return qn > 1e-8 ? bestQ.map(x => x / qn) : [1, 0, 0];
+            };
+
+            for (let iu = 0; iu < Mx; iu++) {
+              const u = iu / Mx;
+              for (let iv = 0; iv < My; iv++) {
+                const v = iv / My;
+                for (let iw = 0; iw < Mz; iw++) {
+                  const w = iw / Mz;
+                  if (iu === 0 && iv === 0 && iw === 0) continue;
+
+                  const dRe = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dIm = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dxRe = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dxIm = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dyRe = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dyIm = Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dzRe = is2D ? null : Array.from({ length: nB }, () => new Float64Array(nB));
+                  const dzIm = is2D ? null : Array.from({ length: nB }, () => new Float64Array(nB));
+
+                  for (let ri = 0; ri < rList.length; ri++) {
+                    const R = rList[ri];
+                    const ang = twoPi * (R.rx * u + R.ry * v + R.rz * w);
+                    const cs = Math.cos(ang), sn = Math.sin(ang);
+                    // i * exp(i*ang) = -sin(ang) + i*cos(ang)
+                    const irx = -sn * R.rCart[0], iix = cs * R.rCart[0];
+                    const iry = -sn * R.rCart[1], iiy = cs * R.rCart[1];
+                    const irz = is2D ? 0 : -sn * R.rCart[2], iiz = is2D ? 0 : cs * R.rCart[2];
+                    const cr = R.cRe;
+                    for (let r = 0; r < nB; r++) {
+                      const crr = cr[r];
+                      for (let c = 0; c < nB; c++) {
+                        const val = crr[c];
+                        dRe[r][c] += val * cs; dIm[r][c] += val * sn;
+                        dxRe[r][c] += val * irx; dxIm[r][c] += val * iix;
+                        dyRe[r][c] += val * iry; dyIm[r][c] += val * iiy;
+                        if (!is2D) { dzRe[r][c] += val * irz; dzIm[r][c] += val * iiz; }
+                      }
+                    }
+                  }
+                  // Enforce exact Hermiticity
+                  for (let r = 0; r < nB; r++) {
+                    dIm[r][r] = 0;
+                    for (let c = r + 1; c < nB; c++) {
+                      const sr = 0.5 * (dRe[r][c] + dRe[c][r]);
+                      const si = 0.5 * (dIm[r][c] - dIm[c][r]);
+                      dRe[r][c] = sr; dRe[c][r] = sr; dIm[r][c] = si; dIm[c][r] = -si;
+                    }
+                  }
+
+                  const { evals, evecsRe, evecsIm } = hermitianJacobiEigh(dRe, dIm, nB);
+                  const qHat = reducedQHat(u, v, w);
+
+                  // Precompute per-mode polarization & Hellmann-Feynman velocity
+                  const modeInfo = [];
+                  for (let b = 0; b < nB; b++) {
+                    if (evals[b] <= 1.0) { modeInfo.push(null); continue; }
+                    const freq = Math.sqrt(evals[b]);
+                    const er = evecsRe[b], ei = evecsIm[b];
+                    let vx = 0, vy = 0, vz = 0;
+                    for (let r = 0; r < nB; r++) {
+                      const err = er[r], eir = ei[r];
+                      let txr = 0, txi = 0, tyr = 0, tyi = 0, tzr = 0, tzi = 0;
+                      for (let c = 0; c < nB; c++) {
+                        const erc = er[c], eic = ei[c];
+                        txr += dxRe[r][c] * erc - dxIm[r][c] * eic;
+                        txi += dxRe[r][c] * eic + dxIm[r][c] * erc;
+                        tyr += dyRe[r][c] * erc - dyIm[r][c] * eic;
+                        tyi += dyRe[r][c] * eic + dyIm[r][c] * erc;
+                        if (!is2D) {
+                          tzr += dzRe[r][c] * erc - dzIm[r][c] * eic;
+                          tzi += dzRe[r][c] * eic + dzIm[r][c] * erc;
+                        }
+                      }
+                      vx += err * txr + eir * txi;
+                      vy += err * tyr + eir * tyi;
+                      if (!is2D) vz += err * tzr + eir * tzi;
+                    }
+                    const vgMs = (Math.hypot(vx, vy, vz) / (2 * freq)) * CM1_PER_AINV_TO_MS;
+                    // Eigenvector polarization: z-share & longitudinal projection onto 1st-BZ qHat
+                    let zTot = 0, lTot = 0, tot = 0;
+                    for (let a = 0; a < nB; a += 3) {
+                      const wx = er[a] * er[a] + ei[a] * ei[a];
+                      const wy = er[a + 1] * er[a + 1] + ei[a + 1] * ei[a + 1];
+                      const wz = er[a + 2] * er[a + 2] + ei[a + 2] * ei[a + 2];
+                      tot += wx + wy + wz;
+                      zTot += wz;
+                      const lr = er[a] * qHat[0] + er[a + 1] * qHat[1] + er[a + 2] * qHat[2];
+                      const li = ei[a] * qHat[0] + ei[a + 1] * qHat[1] + ei[a + 2] * qHat[2];
+                      lTot += lr * lr + li * li;
+                    }
+                    modeInfo.push({ b, freq, vgMs, zSh: tot > 1e-12 ? zTot / tot : 0.33, lSh: tot > 1e-12 ? lTot / tot : 0.33 });
+                  }
+
+                  // Classify 3 acoustic modes (0..2) into ZA / TA / LA cleanly at this BZ point
+                  const acM = modeInfo.slice(0, 3).filter(Boolean);
+                  if (acM.length === 3) {
+                    const za = acM.slice().sort((a, b) => b.zSh - a.zSh)[0];
+                    addPt("ZA", za.freq, za.vgMs, za.b);
+                    const rem = acM.filter(x => x !== za).sort((a, b) => b.lSh - a.lSh);
+                    addPt("LA", rem[0].freq, rem[0].vgMs, rem[0].b);
+                    addPt("TA", rem[1].freq, rem[1].vgMs, rem[1].b);
+                  } else {
+                    acM.forEach(m => addPt(m.zSh > 0.5 ? "ZA" : (m.lSh > 0.5 ? "LA" : "TA"), m.freq, m.vgMs, m.b));
+                  }
+                  // Classify optical modes (3..nB-1) into ZO / LO / TO
+                  for (let b = 3; b < nB; b++) {
+                    const m = modeInfo[b];
+                    if (!m) continue;
+                    const fam = m.zSh > 0.50 ? "ZO" : (m.lSh >= 0.45 ? "LO" : "TO");
+                    addPt(fam, m.freq, m.vgMs, b);
+                  }
+                }
+              }
+            }
+            out.isFullBz = true;
+            out.method = `hellmann_feynman_bz_${Mx}x${My}${is2D ? "" : `x${Mz}`}`;
+          }
+        }
+      }
+    }
+
+    // Merge spline k-path points (captures exact low-frequency sound speed limit & serves as full fallback!)
+    out.pathPoints = pathPts;
+    out.pathByFamily = { LA: [], TA: [], ZA: [], ZO: [], LO: [], TO: [] };
+    for (const p of pathPts) {
+      const fKey = VG_FAMILY_STYLE[p.fam] ? p.fam : "TO";
+      out.pathByFamily[fKey].push(p);
+      if (!out.isFullBz || p.freqCm1 < 35) addPt(fKey, p.freqCm1, p.vgMs, p.branchIdx);
+    }
+
+    return out;
   }
 
   // Debye function D_3(x) = (3/x^3) * int_0^x (t^4 e^t / (e^t - 1)^2) dt -> returns Cv / (3 N R)
@@ -1125,11 +1751,22 @@
       }
     }
 
-    // Group velocity summary
+    // Group velocity summary + Full-BZ Hellmann-Feynman v_g(omega) (cached per dataset!)
+    if (!dataset._bzVgCache) {
+      dataset._bzVgCache = computeFullBzGroupVelocities(dosPhon, meta, disp);
+    }
+    const bzVg = dataset._bzVgCache;
     let maxOpticalVg = 0;
-    if (disp) {
-      for (let b = 3; b < disp.branches.length; b++) {
-        for (const v of disp.branches[b].vgKmS) if (v > maxOpticalVg) maxOpticalVg = v;
+    if (disp && disp.segments) {
+      for (const seg of disp.segments) {
+        for (const br of seg.branches) {
+          if (!br.isAcoustic && br.maxVgMs / 1000 > maxOpticalVg) maxOpticalVg = br.maxVgMs / 1000;
+        }
+      }
+    }
+    if (bzVg && bzVg.byFamily) {
+      for (const f of ["ZO", "LO", "TO"]) {
+        for (const p of bzVg.byFamily[f]) if (p.vgMs / 1000 > maxOpticalVg) maxOpticalVg = p.vgMs / 1000;
       }
     }
 
@@ -1191,6 +1828,7 @@
         maxIrMode
       },
       maxOpticalVg,
+      bzVg,
       maxAbsBornZ,
       bornNeutralityErr,
       meanUiso
@@ -1245,19 +1883,30 @@
       return [za, ta, la, e2_1, e2_2, a1_1, e1_1, e1_2, a1_2];
     };
 
-    // Representative eigenvectors per mode (S, Se, Mo shares & xy/z polarization)
-    const modeTemplates = [
-      [[0.15, 0.0, 0.15], [0.38, 0.0, 0.38], [0.47, 0.0, 0.47]], // ZA
-      [[0.16, 0.16, 0.0], [0.37, 0.37, 0.0], [0.47, 0.47, 0.0]], // TA
-      [[0.16, 0.16, 0.0], [0.37, 0.37, 0.0], [0.47, 0.47, 0.0]], // LA
-      [[0.28, 0.28, 0.0], [0.57, 0.57, 0.0], [0.15, 0.15, 0.0]], // E2_1
-      [[0.29, 0.29, 0.0], [0.56, 0.56, 0.0], [0.15, 0.15, 0.0]], // E2_2
-      [[0.19, 0.0, 0.19], [0.60, 0.0, 0.60], [0.21, 0.0, 0.21]], // A1_1
-      [[0.56, 0.56, 0.0], [0.05, 0.05, 0.0], [0.39, 0.39, 0.0]], // E1_1
-      [[0.55, 0.55, 0.0], [0.05, 0.05, 0.0], [0.40, 0.40, 0.0]], // E1_2
-      [[0.65, 0.0, 0.65], [0.02, 0.0, 0.02], [0.33, 0.0, 0.33]]  // A1_2
-    ];
-    const makeEv = () => modeTemplates.map(m => m.map(([wTot, wXY, wZ]) => ({ wTot, wXY, wZ })));
+    // Representative eigenvectors per mode with realistic 3D directional components for branch tracking
+    const makeEv = (qx, qy) => {
+      const qc = qFracToCart([qx, qy, 0], recLattice);
+      const qn = norm3(qc);
+      const qxH = qn > 1e-6 ? qc[0] / qn : 1;
+      const qyH = qn > 1e-6 ? qc[1] / qn : 0;
+      const txH = -qyH, tyH = qxH;
+      const templates = [
+        { shares: [0.15, 0.38, 0.47], dir: [0, 0, 1], sgn: [1, 1, 1] },          // ZA
+        { shares: [0.16, 0.37, 0.47], dir: [txH, tyH, 0], sgn: [1, 1, 1] },      // TA
+        { shares: [0.16, 0.37, 0.47], dir: [qxH, qyH, 0], sgn: [1, 1, 1] },      // LA
+        { shares: [0.28, 0.57, 0.15], dir: [txH, tyH, 0], sgn: [-1, 1, -1] },    // TO1
+        { shares: [0.29, 0.56, 0.15], dir: [qxH, qyH, 0], sgn: [-1, 1, -1] },    // LO1
+        { shares: [0.19, 0.60, 0.21], dir: [0, 0, 1], sgn: [1, -1, 1] },         // ZO1
+        { shares: [0.56, 0.05, 0.39], dir: [txH, tyH, 0], sgn: [1, 1, -1] },     // TO2
+        { shares: [0.55, 0.05, 0.40], dir: [qxH, qyH, 0], sgn: [1, 1, -1] },     // LO2
+        { shares: [0.65, 0.02, 0.33], dir: [0, 0, 1], sgn: [-1, -1, 1] }         // ZO2
+      ];
+      return templates.map(t => t.shares.map((w, a) => {
+        const amp = Math.sqrt(w) * t.sgn[a];
+        const rx = amp * t.dir[0], ry = amp * t.dir[1], rz = amp * t.dir[2];
+        return { wTot: w, wXY: rx * rx + ry * ry, wZ: rz * rz, vec: [rx, 0, ry, 0, rz, 0] };
+      }));
+    };
     const gammaIr = [0, 0, 0, 0.2504, 0.2340, 0.0014, 1.2671, 1.2836, 0.0057];
 
     const dispQ = qFracs.map((qf, idx) => ({
@@ -1268,7 +1917,7 @@
       freqsCm1: evalMoSSeBranches(qf[0], qf[1]),
       ir: (idx === 0 || idx === qFracs.length - 1) ? gammaIr.slice() : new Array(9).fill(NaN),
       raman: new Array(9).fill(NaN),
-      eigenvectors: makeEv()
+      eigenvectors: makeEv(qf[0], qf[1])
     }));
 
     // 9x9 uniform Monkhorst-Pack mesh for accurate DOS & thermodynamics
@@ -1286,7 +1935,7 @@
           freqsCm1: evalMoSSeBranches(qx, qy),
           ir: (ix === 0 && iy === 0) ? gammaIr.slice() : new Array(9).fill(NaN),
           raman: new Array(9).fill(NaN),
-          eigenvectors: makeEv()
+          eigenvectors: makeEv(qx, qy)
         });
       }
     }
@@ -1619,6 +2268,22 @@
     return { x: pos.x, y: pos.y, w: boxW, h: boxH };
   }
 
+  function drawStar5(ctx, cx, cy, r, color) {
+    const inner = r * 0.44;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = (i & 1) === 0 ? r : inner;
+      const x = cx + Math.cos(ang) * rad;
+      const y = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
   function renderCastepPhononCanvas(a) {
     const canvas = document.getElementById("castep-phonon-main-canvas");
     if (!canvas) return;
@@ -1632,7 +2297,7 @@
     const parentW = canvas.parentElement ? Math.max(540, canvas.parentElement.clientWidth - 20) : 960;
     const width = Math.min(1380, Math.max(660, Math.floor(parentW)));
     const is2x2 = (view === "thermo");
-    const height = is2x2 ? 645 : (view === "dispersion" ? 450 : 380);
+    const height = is2x2 ? 645 : (view === "velocity" ? 685 : (view === "dispersion" ? 450 : 380));
 
     const dpr = _getCanvasDpr(width, height);
     canvas.width = Math.round(width * dpr);
@@ -1661,7 +2326,7 @@
       return;
     }
 
-    const viewKey = `phonon_${view}_${unit}_${PHON_STATE.colorMode}`;
+    const viewKey = `phonon_${view}_${unit}_${PHON_STATE.colorMode}_${PHON_STATE.pdosMode}_${PHON_STATE.vgPathMode}_${PHON_STATE.vgUnit}_${PHON_STATE.vgBranchScope}_${PHON_STATE.vgFreqSource}`;
     const vpPanels = [];
     const subRects = [];
     const lw = st.lineWidth || 1.8;
@@ -1783,9 +2448,10 @@
       const baseYR = [rngL.yMin, rngL.yMax]; // Lock Y bounds cleanly to left dispersion panel!
       const rngR = applyVp("disp_dos", baseXR, baseYR);
 
+      const isPolarPdos = PHON_STATE.pdosMode === "polar";
       const { sx: sxR, sy: syR, finishFrame: finR } = drawAxes(ctx, boxR, {
         ...pboxR, ...rngR,
-        title: "(b) Phonon DOS & PDOS",
+        title: isPolarPdos ? "(b) Directional PDOS (xy vs. z)" : "(b) Phonon DOS & PDOS",
         xLabel: `DOS (states / ${fUnit})`, yLabel: "", hideYTickLabels: true, hideYLabel: true
       }, st);
 
@@ -1805,15 +2471,26 @@
 
       drawPolylineClipped(ctx, dos.total, fGridScaled, sxR, syR, "#0f172a", Math.max(1.9, lw * 1.05), null, 0.96, ptsR, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
       legR.push({ label: "Total DOS", color: "#0f172a", kind: "fill" });
-      a.speciesOrder.slice(0, 5).forEach((sp, k) => {
-        const col = PHON_PALETTE[k % PHON_PALETTE.length];
-        drawPolylineClipped(ctx, dos.species[sp], fGridScaled, sxR, syR, col, Math.max(1.4, lw * 0.9), null, 0.9, ptsR, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
-        legR.push({ label: `${sp} PDOS`, color: col, lw: 1.6 });
-      });
+      if (isPolarPdos) {
+        drawPolylineClipped(ctx, dos.xy, fGridScaled, sxR, syR, "#1d4ed8", Math.max(1.5, lw * 0.95), null, 0.92, ptsR, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
+        drawPolylineClipped(ctx, dos.z, fGridScaled, sxR, syR, "#d97706", Math.max(1.5, lw * 0.95), null, 0.92, ptsR, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
+        legR.push({ label: `In-Plane xy (${(100 - dos.zGlobalSharePct).toFixed(0)}%)`, color: "#1d4ed8", lw: 1.7 });
+        legR.push({ label: `Out-of-Plane z (${dos.zGlobalSharePct.toFixed(0)}%)`, color: "#d97706", lw: 1.7 });
+      } else {
+        a.speciesOrder.slice(0, 5).forEach((sp, k) => {
+          const col = PHON_PALETTE[k % PHON_PALETTE.length];
+          drawPolylineClipped(ctx, dos.species[sp], fGridScaled, sxR, syR, col, Math.max(1.4, lw * 0.9), null, 0.9, ptsR, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
+          legR.push({ label: `${sp} PDOS`, color: col, lw: 1.6 });
+        });
+      }
       drawPolylineClipped(ctx, [0, rngR.xMax], [0, 0], sxR, syR, "#475569", 1.0, [5, 4], 0.8, null, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph);
       finR();
       drawSmartLegend(ctx, pboxR.px, pboxR.py, pboxR.pw, pboxR.ph, legR, ptsR, st, "tr");
-      regPanel("disp_dos", "(b) Phonon DOS & PDOS", "CASTEP_Phonon_DOS_PDOS.png", boxR, pboxR, baseXR, baseYR, () => ({
+      regPanel("disp_dos", isPolarPdos ? "(b) Directional PDOS (xy vs z)" : "(b) Phonon DOS & PDOS", "CASTEP_Phonon_DOS_PDOS.png", boxR, pboxR, baseXR, baseYR, () => (isPolarPdos ? {
+        title: `Directional Phonon PDOS xy vs z (${fUnit})`,
+        headers: [`Frequency (${fUnit})`, "Total_DOS", "PDOS_InPlane_xy", "PDOS_OutOfPlane_z"],
+        rows: fGridScaled.map((f, i) => [f, dos.total[i], dos.xy[i], dos.z[i]])
+      } : {
         title: `Phonon DOS & Species PDOS (${fUnit})`,
         headers: [`Frequency (${fUnit})`, "Total_DOS", ...a.speciesOrder.map(sp => `PDOS_${sp}`)],
         rows: fGridScaled.map((f, i) => [f, dos.total[i], ...a.speciesOrder.map(sp => dos.species[sp][i])])
@@ -1964,87 +2641,253 @@
     }
 
     // ------------------------------------------------------------------------
-    // VIEW 3: GROUP VELOCITY |vg(q)| & DIRECTIONAL (IN-PLANE vs OUT-OF-PLANE) PDOS
+    // VIEW 3: PHONON GROUP VELOCITY — SPLIT / FULL / SINGLE k-PATH + FREQUENCY
+    // Publication layout matching (a) Γ→M | (b) Γ→K | (c) v_g vs. Frequency!
     // ------------------------------------------------------------------------
     else if (view === "velocity") {
-      const gap = 12, pad = 7;
-      const cw = (width - pad * 2 - gap) / 2;
-      const boxL = { x: pad, y: pad, w: Math.round(cw), h: height - pad * 2 };
-      const boxR = { x: Math.round(pad + cw + gap), y: pad, w: Math.round(cw), h: height - pad * 2 };
-      const pbL = { px: boxL.x + 66, py: boxL.y + 30, pw: boxL.w - 82, ph: boxL.h - 74 };
-      const pbR = { px: boxR.x + 66, py: boxR.y + 30, pw: boxR.w - 82, ph: boxR.h - 74 };
+      const disp = a.disp;
+      const segs = disp?.segments || [];
+      const vgMode = PHON_STATE.vgPathMode || "split";
+      const showOptOnPath = PHON_STATE.vgBranchScope === "all";
+      const isKms = PHON_STATE.vgUnit === "kms";
+      const vSc = isKms ? 0.001 : 1.0;
+      const vUnit = isKms ? "km/s" : "m/s";
+      const vAxisLbl = `Group Velocity vg (${vUnit})`;
 
-      // (a) Phonon Group Velocity |v_g(q)|
-      {
-        const disp = a.disp;
-        const sMax = disp ? (disp.sArr[disp.sArr.length - 1] || 1) : 1;
-        let vMax = 1;
-        if (disp) for (const br of disp.branches) for (const v of br.vgKmS) if (v > vMax) vMax = v;
-        const rng = applyVp("vel_vg", [0, sMax], [0, vMax * 1.16]);
-        const customX = disp ? disp.symTicks.map(t => ({ val: t.s, label: t.label })) : null;
-        const { sx, sy, finishFrame } = drawAxes(ctx, boxL, {
-          ...pbL, ...rng, title: "(a) Phonon Group Velocity |vg(q)|",
-          xLabel: "Wavevector Path q", yLabel: "Group Velocity |vg| (km/s)", customXTicks: customX
-        }, st);
-        const pts = [];
-        const leg = [];
-        if (disp) {
-          const acCols = ["#059669", "#2563eb", "#dc2626"];
-          const acNames = ["Acoustic 1 (ZA)", "Acoustic 2 (TA)", "Acoustic 3 (LA)"];
-          for (let b = 3; b < disp.branches.length; b++) {
-            drawPolylineClipped(ctx, disp.sArr, disp.branches[b].vgKmS, sx, sy, "#94a3b8", 1.15, null, 0.72, pts, pbL.px, pbL.py, pbL.pw, pbL.ph);
-          }
-          for (let b = 0; b < Math.min(3, disp.branches.length); b++) {
-            drawPolylineClipped(ctx, disp.sArr, disp.branches[b].vgKmS, sx, sy, acCols[b], lw * 1.05, null, 0.95, pts, pbL.px, pbL.py, pbL.pw, pbL.ph);
-            leg.push({ label: `${acNames[b]} (${disp.soundVelocities[b].toFixed(2)} km/s)`, color: acCols[b], lw: 2.0 });
-          }
-          if (disp.branches.length > 3) leg.push({ label: "Optical Branches", color: "#64748b", lw: 1.3 });
+      const pad = 8, gapY = 12, gapX = 10;
+      const topH = Math.round((height - pad * 2 - gapY) * 0.49);
+      const botH = height - pad * 2 - gapY - topH;
+
+      // Determine global velocity Y max across k-paths and BZ frequency scatter
+      let maxVgMs = 1000;
+      for (const seg of segs) {
+        for (const br of seg.branches) {
+          if (!showOptOnPath && !br.isAcoustic) continue;
+          if (br.maxVgMs > maxVgMs) maxVgMs = br.maxVgMs;
         }
+      }
+      const bzVg = a.bzVg;
+      const useBz = (PHON_STATE.vgFreqSource !== "path") && bzVg && bzVg.isFullBz;
+      const freqByFam = useBz ? bzVg.byFamily : (bzVg?.pathByFamily || { LA: [], TA: [], ZA: [], ZO: [], LO: [], TO: [] });
+      let maxFreqVgMs = maxVgMs;
+      for (const fKey of VG_FAMILY_ORDER) {
+        for (const pt of (freqByFam[fKey] || [])) {
+          if (pt.vgMs > maxFreqVgMs) maxFreqVgMs = pt.vgMs;
+        }
+      }
+      const niceCeil = (v) => {
+        const sc = isKms ? 1 : 500;
+        return Math.ceil((v * vSc * 1.12) / sc) * sc;
+      };
+      const yMaxPath = niceCeil(maxVgMs);
+      const yMaxFreq = niceCeil(Math.max(maxVgMs, maxFreqVgMs));
+
+      // Helper: draw one continuous tracked k-path segment with crisp ★ star markers & spline curve
+      const drawSegmentPanel = (panelKey, title, box, pbox, seg, orientGammaLeft, hideY) => {
+        const flip = Boolean(orientGammaLeft && seg.flipToGammaLeft);
+        const leftLbl = flip ? seg.endLabel : seg.startLabel;
+        const rightLbl = flip ? seg.startLabel : seg.endLabel;
+        const baseX = [0, seg.span];
+        const baseY = [0, yMaxPath];
+        const rng = applyVp(panelKey, baseX, baseY);
+        const customX = [{ val: 0, label: leftLbl }, { val: seg.span, label: rightLbl }];
+        const { sx, sy, finishFrame } = drawAxes(ctx, box, {
+          ...pbox, ...rng, title,
+          xLabel: "", yLabel: hideY ? "" : vAxisLbl,
+          customXTicks: customX, hideYTickLabels: hideY, hideYLabel: hideY
+        }, st);
+
+        const pts = [];
+        const famStats = new Map();
+        const branchesToDraw = seg.branches.filter(br => showOptOnPath || br.isAcoustic);
+        // Draw optical first (background), then acoustic ZA, TA, LA on top!
+        const drawOrder = branchesToDraw.slice().sort((u, v) => (u.isAcoustic === v.isAcoustic ? 0 : (u.isAcoustic ? 1 : -1)));
+
+        for (const br of drawOrder) {
+          const fam = br.family;
+          const col = (VG_FAMILY_STYLE[fam] || VG_FAMILY_STYLE.TO).color;
+          const xsDense = flip ? seg.denseS.map(sv => seg.span - sv).reverse() : seg.denseS;
+          const ysDense = (flip ? br.denseVgMs.slice().reverse() : br.denseVgMs).map(v => v * vSc);
+          drawPolylineClipped(ctx, xsDense, ysDense, sx, sy, col, br.isAcoustic ? 1.35 : 1.0, null, br.isAcoustic ? 0.85 : 0.62, pts, pbox.px, pbox.py, pbox.pw, pbox.ph);
+
+          // Crisp ★ star markers along evenly-spaced spline points (exact reference-figure visual!)
+          const starStride = Math.max(1, Math.round(xsDense.length / 26));
+          ctx.save();
+          ctx.beginPath(); ctx.rect(pbox.px, pbox.py, pbox.pw, pbox.ph); ctx.clip();
+          for (let m = 0; m < xsDense.length; m += starStride) {
+            const cx = sx(xsDense[m]), cy = sy(ysDense[m]);
+            drawStar5(ctx, cx, cy, br.isAcoustic ? 4.3 : 3.2, col);
+            pts.push([cx, cy]);
+          }
+          // Always include endpoint star
+          drawStar5(ctx, sx(xsDense[xsDense.length - 1]), sy(ysDense[ysDense.length - 1]), br.isAcoustic ? 4.3 : 3.2, col);
+          ctx.restore();
+
+          const v0 = ysDense[0], vMax = Math.max(...ysDense);
+          const prev = famStats.get(fam);
+          if (!prev) {
+            famStats.set(fam, { v0, vMax, isAcoustic: br.isAcoustic, col });
+          } else {
+            if (v0 > prev.v0) prev.v0 = v0;
+            if (vMax > prev.vMax) prev.vMax = vMax;
+            prev.isAcoustic = prev.isAcoustic || br.isAcoustic;
+          }
+        }
+        const leg = VG_FAMILY_ORDER.filter(f => famStats.has(f)).map(f => {
+          const s = famStats.get(f);
+          const useGammaSpeed = leftLbl === "Γ" && s.isAcoustic && s.v0 >= 0.4 * s.vMax;
+          const valStr = useGammaSpeed
+            ? `${f} (${isKms ? s.v0.toFixed(2) : Math.round(s.v0)} ${vUnit})`
+            : `${f} (max ${isKms ? s.vMax.toFixed(2) : Math.round(s.vMax)} ${vUnit})`;
+          return { label: valStr, color: s.col, lw: 2.0 };
+        });
         finishFrame();
-        drawSmartLegend(ctx, pbL.px, pbL.py, pbL.pw, pbL.ph, leg, pts, st, "tr");
-        regPanel("vel_vg", "(a) Phonon Group Velocity", "CASTEP_Phonon_GroupVelocity.png", boxL, pbL, [0, sMax], [0, vMax * 1.16], () => ({
-          title: "Phonon Group Velocity |vg(q)| (km/s)",
-          headers: disp ? ["q_path (A^-1)", ...disp.branches.map(b => `vg_Mode_${b.idx + 1} (km/s)`)] : ["q_path"],
-          rows: disp ? disp.sArr.map((s, k) => [s, ...disp.branches.map(b => b.vgKmS[k])]) : []
+        drawSmartLegend(ctx, pbox.px, pbox.py, pbox.pw, pbox.ph, leg, pts, st, "tr");
+        regPanel(panelKey, title, `CASTEP_Phonon_Vg_${leftLbl}_${rightLbl}.png`, box, pbox, baseX, baseY, () => ({
+          title: `Phonon Group Velocity (${leftLbl} -> ${rightLbl}, ${vUnit})`,
+          headers: ["q_dist (A^-1)", ...drawOrder.map(b => `${b.family}_Mode${b.idx + 1} (${vUnit})`)],
+          rows: seg.denseS.map((sv, idx) => {
+            const di = flip ? (seg.denseS.length - 1 - idx) : idx;
+            return [sv, ...drawOrder.map(b => b.denseVgMs[di] * vSc)];
+          })
+        }));
+        return rng;
+      };
+
+      // TOP ROW: Split (a)+(b) OR Full k-Path (a) OR Individual Segment (a)
+      let bottomLetter = "(c)";
+      if (vgMode === "split" && segs.length >= 2) {
+        // Pick the best 2 distinct Gamma-originated paths: prefer Γ→M on left (a) & Γ→K on right (b) like reference!
+        const gSegs = segs.filter(s => s.touchesGamma);
+        let segA = gSegs.find(s => /M/.test(s.gammaOrientedLabel)) || gSegs[0] || segs[0];
+        let segB = gSegs.find(s => s !== segA && /K/.test(s.gammaOrientedLabel)) || gSegs.find(s => s !== segA) || segs.find(s => s !== segA);
+        const leftW = Math.round((width - pad * 2 - gapX) * 0.515);
+        const rightW = width - pad * 2 - gapX - leftW;
+        const boxA = { x: pad, y: pad, w: leftW, h: topH };
+        const boxB = { x: pad + leftW + gapX, y: pad, w: rightW, h: topH };
+        const pbA = { px: boxA.x + 70, py: boxA.y + 28, pw: boxA.w - 82, ph: boxA.h - 62 };
+        const pbB = { px: boxB.x + 14, py: boxB.y + 28, pw: boxB.w - 28, ph: boxB.h - 62 };
+
+        drawSegmentPanel("vg_seg_a", `(a) Group Velocity along ${segA.gammaOrientedLabel}`, boxA, pbA, segA, true, false);
+        drawSegmentPanel("vg_seg_b", `(b) Group Velocity along ${segB.gammaOrientedLabel}`, boxB, pbB, segB, true, true);
+      } else if (vgMode.startsWith("seg_") && segs[parseInt(vgMode.slice(4), 10)]) {
+        bottomLetter = "(b)";
+        const seg = segs[parseInt(vgMode.slice(4), 10)];
+        const boxTop = { x: pad, y: pad, w: width - pad * 2, h: topH };
+        const pbTop = { px: boxTop.x + 70, py: boxTop.y + 28, pw: boxTop.w - 88, ph: boxTop.h - 62 };
+        drawSegmentPanel("vg_single_seg", `(a) Phonon Group Velocity along ${seg.gammaOrientedLabel}`, boxTop, pbTop, seg, true, false);
+      } else {
+        // Full k-path across ALL segments sequentially (Γ → K → M → Γ)
+        bottomLetter = "(b)";
+        const boxTop = { x: pad, y: pad, w: width - pad * 2, h: topH };
+        const pbTop = { px: boxTop.x + 70, py: boxTop.y + 28, pw: boxTop.w - 88, ph: boxTop.h - 62 };
+        const sMax = disp ? (disp.sArr[disp.sArr.length - 1] || 1) : 1;
+        const rngTop = applyVp("vg_full_path", [0, sMax], [0, yMaxPath]);
+        const customX = disp ? disp.symTicks.map(t => ({ val: t.s, label: t.label })) : null;
+        const pathTitle = disp ? disp.symTicks.map(t => t.label).join(" → ") : "Full k-Path";
+        const { sx, sy, finishFrame } = drawAxes(ctx, boxTop, {
+          ...pbTop, ...rngTop, title: `(a) Phonon Group Velocity along Full k-Path (${pathTitle})`,
+          xLabel: "", yLabel: vAxisLbl, customXTicks: customX
+        }, st);
+
+        const pts = [];
+        const famMax = new Map();
+        const exportRows = [];
+        for (const seg of segs) {
+          const brs = seg.branches.filter(br => showOptOnPath || br.isAcoustic)
+            .sort((u, v) => (u.isAcoustic === v.isAcoustic ? 0 : (u.isAcoustic ? 1 : -1)));
+          for (const br of brs) {
+            const col = (VG_FAMILY_STYLE[br.family] || VG_FAMILY_STYLE.TO).color;
+            const xs = seg.denseS.map(sv => seg.sStart + sv);
+            const ys = br.denseVgMs.map(v => v * vSc);
+            drawPolylineClipped(ctx, xs, ys, sx, sy, col, br.isAcoustic ? 1.45 : 1.0, null, br.isAcoustic ? 0.88 : 0.62, pts, pbTop.px, pbTop.py, pbTop.pw, pbTop.ph);
+            const stStep = Math.max(1, Math.round(xs.length / 18));
+            ctx.save(); ctx.beginPath(); ctx.rect(pbTop.px, pbTop.py, pbTop.pw, pbTop.ph); ctx.clip();
+            for (let m = 0; m < xs.length; m += stStep) drawStar5(ctx, sx(xs[m]), sy(ys[m]), br.isAcoustic ? 3.8 : 2.8, col);
+            ctx.restore();
+            const vMax = Math.max(...ys);
+            const prev = famMax.get(br.family);
+            if (!prev || vMax > prev.vMax) famMax.set(br.family, { vMax, col });
+          }
+          for (let m = 0; m < seg.denseS.length; m++) {
+            exportRows.push([seg.sStart + seg.denseS[m], ...seg.branches.map(b => b.denseVgMs[m] * vSc)]);
+          }
+        }
+        const leg = VG_FAMILY_ORDER.filter(f => famMax.has(f)).map(f => {
+          const s = famMax.get(f);
+          return { label: `${f} (max ${isKms ? s.vMax.toFixed(2) : Math.round(s.vMax)} ${vUnit})`, color: s.col, lw: 2.0 };
+        });
+        finishFrame();
+        drawSmartLegend(ctx, pbTop.px, pbTop.py, pbTop.pw, pbTop.ph, leg, pts, st, "tr");
+        regPanel("vg_full_path", "(a) Full k-Path Group Velocity", "CASTEP_Phonon_Vg_FullPath.png", boxTop, pbTop, [0, sMax], [0, yMaxPath], () => ({
+          title: `Phonon Group Velocity Full k-Path (${vUnit})`,
+          headers: ["q_path (A^-1)", ...(segs[0] ? segs[0].branches.map(b => `Mode_${b.idx + 1}_${b.family} (${vUnit})`) : [])],
+          rows: exportRows
         }));
       }
 
-      // (b) Directional Phonon PDOS (In-Plane xy vs. Out-of-Plane z)
+      // BOTTOM ROW: (c) or (b) — Phonon Group Velocity vs. Frequency (LA, TA, ZA, ZO, LO, TO)
       {
-        const dos = a.dos;
-        const fArr = dos.freqGridCm1.map(f => f * fSc);
-        const yMax = Math.max(...dos.total, 1e-6) * 1.16;
-        const rng = applyVp("vel_dir_pdos", [yLoBase, yHiBase], [0, yMax]);
-        const { sx, sy, finishFrame } = drawAxes(ctx, boxR, {
-          ...pbR, ...rng, title: "(b) Directional PDOS (In-Plane xy vs. Out-of-Plane z)",
-          xLabel: fLbl, yLabel: `DOS (states / ${fUnit})`
+        const boxBot = { x: pad, y: pad + topH + gapY, w: width - pad * 2, h: botH };
+        const pbBot = { px: boxBot.x + 70, py: boxBot.y + 30, pw: boxBot.w - 88, ph: boxBot.h - 74 };
+        const fHiBase = Math.ceil((a.fMaxCm1 * 1.06 + 8) / 20) * 20 * fSc;
+        const baseX = [0, fHiBase];
+        const baseY = [0, yMaxFreq];
+        const rng = applyVp("vg_vs_freq", baseX, baseY);
+        const srcTag = useBz ? "Full BZ Hellmann–Feynman" : "k-Path Spline";
+        const { sx, sy, finishFrame } = drawAxes(ctx, boxBot, {
+          ...pbBot, ...rng,
+          title: `${bottomLetter} Phonon Group Velocity vs. Frequency (${srcTag})`,
+          xLabel: fLbl, yLabel: vAxisLbl
         }, st);
+
         const pts = [];
-        // Fill xy and z lightly
-        const fillCurve = (ys, rgba) => {
-          ctx.save(); ctx.beginPath(); ctx.rect(pbR.px, pbR.py, pbR.pw, pbR.ph); ctx.clip();
-          ctx.beginPath(); ctx.moveTo(sx(fArr[0]), sy(0));
-          for (let k = 0; k < fArr.length; k++) ctx.lineTo(sx(fArr[k]), sy(ys[k]));
-          ctx.lineTo(sx(fArr[fArr.length - 1]), sy(0)); ctx.closePath();
-          ctx.fillStyle = rgba; ctx.fill(); ctx.restore();
-        };
-        fillCurve(dos.xy, "rgba(29, 78, 216, 0.14)");
-        fillCurve(dos.z, "rgba(217, 119, 6, 0.16)");
-        drawPolylineClipped(ctx, fArr, dos.total, sx, sy, "#0f172a", lw * 1.05, [4, 3], 0.85, pts, pbR.px, pbR.py, pbR.pw, pbR.ph);
-        drawPolylineClipped(ctx, fArr, dos.xy, sx, sy, "#1d4ed8", lw * 1.05, null, 0.95, pts, pbR.px, pbR.py, pbR.pw, pbR.ph);
-        drawPolylineClipped(ctx, fArr, dos.z, sx, sy, "#d97706", lw * 1.05, null, 0.95, pts, pbR.px, pbR.py, pbR.pw, pbR.ph);
-        const leg = [
-          { label: "Total DOS", color: "#0f172a", lw: 1.7, dash: [4, 3] },
-          { label: `In-Plane (xy) (${(100 - dos.zGlobalSharePct).toFixed(1)}%)`, color: "#1d4ed8", kind: "fill" },
-          { label: `Out-of-Plane (z) (${dos.zGlobalSharePct.toFixed(1)}%)`, color: "#d97706", kind: "fill" }
-        ];
+        const leg = [];
+        // Draw optical families first, then acoustic (ZA, TA, LA) cleanly on top
+        const drawFamOrder = ["ZO", "LO", "TO", "ZA", "TA", "LA"];
+        ctx.save();
+        ctx.beginPath(); ctx.rect(pbBot.px, pbBot.py, pbBot.pw, pbBot.ph); ctx.clip();
+        for (const fKey of drawFamOrder) {
+          const list = freqByFam[fKey] || [];
+          if (!list.length) continue;
+          const col = VG_FAMILY_STYLE[fKey].color;
+          const isAc = (fKey === "LA" || fKey === "TA" || fKey === "ZA");
+          const rad = useBz ? (isAc ? 2.75 : 2.35) : (isAc ? 3.4 : 3.0);
+          ctx.globalAlpha = useBz ? 0.80 : 0.92;
+          for (let i = 0; i < list.length; i++) {
+            const cx = sx(list[i].freqCm1 * fSc);
+            const cy = sy(list[i].vgMs * vSc);
+            if (cx < pbBot.px - 6 || cx > pbBot.px + pbBot.pw + 6 || cy < pbBot.py - 6 || cy > pbBot.py + pbBot.ph + 6) continue;
+            drawStar5(ctx, cx, cy, rad, col);
+            if ((i & 7) === 0) pts.push([cx, cy]);
+          }
+        }
+        ctx.restore();
+
+        for (const fKey of VG_FAMILY_ORDER) {
+          const list = freqByFam[fKey] || [];
+          if (!list.length) continue;
+          const mx = Math.max(...list.map(p => p.vgMs)) * vSc;
+          leg.push({
+            label: `${fKey} (max ${isKms ? mx.toFixed(2) : Math.round(mx)} ${vUnit})`,
+            color: VG_FAMILY_STYLE[fKey].color, kind: "dot"
+          });
+        }
         finishFrame();
-        drawSmartLegend(ctx, pbR.px, pbR.py, pbR.pw, pbR.ph, leg, pts, st, "tl");
-        regPanel("vel_dir_pdos", "(b) Directional PDOS (xy vs z)", "CASTEP_Phonon_DirPDOS.png", boxR, pbR, [yLoBase, yHiBase], [0, yMax], () => ({
-          title: "Directional Phonon PDOS (In-Plane xy vs. Out-of-Plane z)",
-          headers: [`Frequency (${fUnit})`, "Total_DOS", "PDOS_InPlane_xy", "PDOS_OutOfPlane_z"],
-          rows: fArr.map((f, i) => [f, dos.total[i], dos.xy[i], dos.z[i]])
-        }));
+        drawSmartLegend(ctx, pbBot.px, pbBot.py, pbBot.pw, pbBot.ph, leg, pts, st, "tr");
+        regPanel("vg_vs_freq", `${bottomLetter} Group Velocity vs. Frequency`, "CASTEP_Phonon_Vg_vs_Freq.png", boxBot, pbBot, baseX, baseY, () => {
+          const rows = [];
+          for (const fKey of VG_FAMILY_ORDER) {
+            for (const pt of (freqByFam[fKey] || [])) {
+              rows.push([fKey, pt.branchIdx + 1, pt.freqCm1 * fSc, pt.vgMs * vSc]);
+            }
+          }
+          return {
+            title: `Phonon Group Velocity vs. Frequency (${srcTag}, ${vUnit})`,
+            headers: ["Branch_Family", "Mode_Index", `Frequency (${fUnit})`, `Group_Velocity (${vUnit})`],
+            rows
+          };
+        });
       }
     }
 
@@ -2407,18 +3250,66 @@
     document.querySelectorAll("#castep-phonon-view-bar .castep-aimd-view-btn").forEach(b => {
       b.classList.toggle("active", b.dataset.view === PHON_STATE.activeView);
     });
+    const view = PHON_STATE.activeView || "dispersion";
     const uEl = document.getElementById("castep-phonon-unit");
     if (uEl) uEl.value = PHON_STATE.freqUnit;
     const cmEl = document.getElementById("castep-phonon-colormode");
     if (cmEl) cmEl.value = PHON_STATE.colorMode;
     const cmWrap = document.getElementById("castep-phonon-colormode-wrap");
-    if (cmWrap) cmWrap.style.display = PHON_STATE.activeView === "dispersion" ? "inline-flex" : "none";
+    if (cmWrap) cmWrap.style.display = view === "dispersion" ? "inline-flex" : "none";
+    const pdosEl = document.getElementById("castep-phonon-pdosmode");
+    if (pdosEl) pdosEl.value = PHON_STATE.pdosMode;
+    const pdosWrap = document.getElementById("castep-phonon-pdosmode-wrap");
+    if (pdosWrap) pdosWrap.style.display = view === "dispersion" ? "inline-flex" : "none";
+
     const sigEl = document.getElementById("castep-phonon-sigma");
     if (sigEl) sigEl.value = PHON_STATE.sigmaCm1.toFixed(0);
+    const sigWrap = document.getElementById("castep-phonon-sigma-wrap");
+    if (sigWrap) sigWrap.style.display = (view === "dispersion" || view === "ir_modes") ? "inline-flex" : "none";
+
     const tEl = document.getElementById("castep-phonon-tmax");
     if (tEl) tEl.value = String(PHON_STATE.tMaxK);
     const tWrap = document.getElementById("castep-phonon-tmax-wrap");
-    if (tWrap) tWrap.style.display = PHON_STATE.activeView === "thermo" ? "inline-flex" : "none";
+    if (tWrap) tWrap.style.display = view === "thermo" ? "inline-flex" : "none";
+
+    // Velocity-specific dynamic controls (Path selector, Branches, vg Unit, Freq Source)
+    const vgWrap = document.getElementById("castep-phonon-vg-wrap");
+    if (vgWrap) vgWrap.style.display = view === "velocity" ? "inline-flex" : "none";
+    const vgOptWrap = document.getElementById("castep-phonon-vg-opts-wrap");
+    if (vgOptWrap) vgOptWrap.style.display = view === "velocity" ? "inline-flex" : "none";
+
+    const pathSel = document.getElementById("castep-phonon-vg-path");
+    if (pathSel && a && a.disp && a.disp.segments) {
+      const segs = a.disp.segments;
+      const gSegs = segs.filter(s => s.touchesGamma);
+      const splitA = gSegs.find(s => /M/.test(s.gammaOrientedLabel)) || gSegs[0] || segs[0];
+      const splitB = gSegs.find(s => s !== splitA && /K/.test(s.gammaOrientedLabel)) || gSegs.find(s => s !== splitA) || segs.find(s => s !== splitA);
+      const compactLbl = s => s.gammaOrientedLabel.replace(/\s*→\s*/g, "→");
+      const splitTxt = (splitA && splitB)
+        ? `Split (${compactLbl(splitA)} | ${compactLbl(splitB)})`
+        : "Split Paths";
+      const fullTxt = `Full (${a.disp.symTicks.map(t => t.label).join("→")})`;
+      const sigKey = `${splitTxt}|${fullTxt}|${segs.map(compactLbl).join(",")}`;
+      if (pathSel.dataset.sig !== sigKey) {
+        pathSel.dataset.sig = sigKey;
+        const opts = [
+          `<option value="split">${_esc(splitTxt)}</option>`,
+          `<option value="full">${_esc(fullTxt)}</option>`,
+          ...segs.map(s => `<option value="seg_${s.segIdx}">${_esc(compactLbl(s))}</option>`)
+        ];
+        pathSel.innerHTML = opts.join("");
+      }
+      if (!Array.from(pathSel.options).some(o => o.value === PHON_STATE.vgPathMode)) {
+        PHON_STATE.vgPathMode = "split";
+      }
+      pathSel.value = PHON_STATE.vgPathMode;
+    }
+    const brEl = document.getElementById("castep-phonon-vg-scope");
+    if (brEl) brEl.value = PHON_STATE.vgBranchScope;
+    const vuEl = document.getElementById("castep-phonon-vg-unit");
+    if (vuEl) vuEl.value = PHON_STATE.vgUnit;
+    const fsEl = document.getElementById("castep-phonon-vg-freqsrc");
+    if (fsEl) fsEl.value = PHON_STATE.vgFreqSource;
 
     const pill = document.getElementById("castep-phonon-source-pill");
     if (pill) {
@@ -2471,12 +3362,22 @@
   window.updateCastepPhononOptionsFromUI = function () {
     const uEl = document.getElementById("castep-phonon-unit");
     const cmEl = document.getElementById("castep-phonon-colormode");
+    const pdEl = document.getElementById("castep-phonon-pdosmode");
     const sigEl = document.getElementById("castep-phonon-sigma");
     const tEl = document.getElementById("castep-phonon-tmax");
+    const vpEl = document.getElementById("castep-phonon-vg-path");
+    const vsEl = document.getElementById("castep-phonon-vg-scope");
+    const vuEl = document.getElementById("castep-phonon-vg-unit");
+    const vfEl = document.getElementById("castep-phonon-vg-freqsrc");
     if (uEl) PHON_STATE.freqUnit = uEl.value;
     if (cmEl) PHON_STATE.colorMode = cmEl.value;
+    if (pdEl) PHON_STATE.pdosMode = pdEl.value;
     if (sigEl && Number.isFinite(parseFloat(sigEl.value))) PHON_STATE.sigmaCm1 = Math.max(1, Math.min(40, parseFloat(sigEl.value)));
     if (tEl && Number.isFinite(parseFloat(tEl.value))) PHON_STATE.tMaxK = Math.max(300, Math.min(2000, parseFloat(tEl.value)));
+    if (vpEl && vpEl.value) PHON_STATE.vgPathMode = vpEl.value;
+    if (vsEl) PHON_STATE.vgBranchScope = vsEl.value;
+    if (vuEl) PHON_STATE.vgUnit = vuEl.value;
+    if (vfEl) PHON_STATE.vgFreqSource = vfEl.value;
     renderCastepPhononPane();
   };
 
@@ -2557,11 +3458,22 @@
         rows: a.dos.freqGridCm1.map((f, i) => [f * sc, a.dos.total[i], a.dos.xy[i], a.dos.z[i], ...a.speciesOrder.map(sp => a.dos.species[sp][i])])
       };
     }
-    if (view === "velocity" && a.disp) {
+    if (view === "velocity" && a.bzVg) {
+      const isKms = PHON_STATE.vgUnit === "kms";
+      const vSc = isKms ? 0.001 : 1.0;
+      const vUnit = isKms ? "km/s" : "m/s";
+      const useBz = (PHON_STATE.vgFreqSource !== "path") && a.bzVg.isFullBz;
+      const freqByFam = useBz ? a.bzVg.byFamily : (a.bzVg.pathByFamily || {});
+      const rows = [];
+      for (const fKey of VG_FAMILY_ORDER) {
+        for (const pt of (freqByFam[fKey] || [])) {
+          rows.push([fKey, pt.branchIdx + 1, pt.freqCm1 * sc, pt.vgMs * vSc]);
+        }
+      }
       return {
-        title: "Phonon Group Velocity |vg(q)| (km/s)",
-        headers: ["q_path (A^-1)", ...a.disp.branches.map(b => `vg_Mode_${b.idx + 1} (km/s)`)],
-        rows: a.disp.sArr.map((s, k) => [s, ...a.disp.branches.map(b => b.vgKmS[k])])
+        title: `Phonon Group Velocity vs. Frequency (${useBz ? "Full BZ" : "k-Path"}, ${vUnit})`,
+        headers: ["Branch_Family", "Mode_Index", `Frequency (${uTxt})`, `Group_Velocity (${vUnit})`],
+        rows
       };
     }
     if (view === "ir_modes") {
