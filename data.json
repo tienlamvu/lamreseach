@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-10T05:10:05.621Z",
+  "exported_at": "2026-12-10T05:10:45.527Z",
   "profile": {
     "publications": [
       {
@@ -343,6 +343,39 @@
     "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com"
   },
   "papers": [
+    {
+      "id": 1796879444012,
+      "doi": "10.1103/physrevb.93.205125",
+      "title": "Nearly free electron states in MXenes",
+      "authors": "Mohammad Khazaei, Ahmad Ranjbar, Mahdi Ghorbani-Asl, Masao Arai, Taizo Sasaki, Yunye Liang, Seiji Yunoki",
+      "journal": "Physical Review B",
+      "ref_type": "Journal Article",
+      "year": 2016,
+      "volume": "93",
+      "issue": "20",
+      "pages": "205125",
+      "pdf_url": "",
+      "abstract": "",
+      "citation_count": 279,
+      "material_system": "",
+      "synthesis_method": "",
+      "characterization_tags": "",
+      "collections": [],
+      "groups": [],
+      "status": "To Read",
+      "notes": "",
+      "favorite": false,
+      "is_my_pub": false,
+      "in_weekly_report": 1,
+      "added_at": 1796879444012,
+      "in_trash": false,
+      "visibility": "Public",
+      "allowed_users": [],
+      "allowed_groups": [],
+      "mendeley_id": "60da3285-7eb1-3482-8749-b953397229ab",
+      "source_origin": "mendeley",
+      "mendeley_synced_at": 1796879444397
+    },
     {
       "id": 1796879391990,
       "doi": "10.1103/physrevb.80.121408",
