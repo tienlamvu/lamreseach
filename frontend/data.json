@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-11T10:40:30.052Z",
+  "exported_at": "2026-12-11T11:37:58.095Z",
   "profile": {
     "publications": [
       {
@@ -4994,9 +4994,9 @@
         "grp_dft_team_gun1"
       ],
       "registeredAt": "2026-12-02 14:00:02",
-      "lastLoginAt": "2026-12-02 15:33:25",
-      "lastUpdatedAt": "2026-12-03 19:48:58",
-      "updatedAtMs": 1796294938716,
+      "lastLoginAt": "2026-12-11 20:37:56",
+      "lastUpdatedAt": "2026-12-11 20:37:57",
+      "updatedAtMs": 1796989077904,
       "workspace": {
         "schedule": [
           {
@@ -6859,6 +6859,12 @@
       },
       "activityLog": [
         {
+          "timestamp": "2026-12-11 20:37:56",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
           "timestamp": "2026-12-02 15:33:25",
           "category": "Session",
           "action": "Signed In (Google OAuth 2.0)",
@@ -6889,7 +6895,7 @@
           "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for lamvt@g.skku.edu."
         }
       ],
-      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjVoOH6-sjOcp11MI9vQGMnyssBjvY10P1dI8FTRpNwgzNv5k2uqjvYT13svAiG52xEKpNLGBNbgrtzVncl6zP6Kct5SkBzu0Pg_oTH5Chyml0JrEVpiN17Yny61VfGaed4SJqgQy3fjwvsg14LN6mwCB_ylqOI5l7VRIV3b6Mi7Urhx5dJrcfiumjowhUVBtX0M3uXprx9dkuJccDnpuaXqBAGansGIgMHVY77o-PDrqksM4yMNBwihHeCzkAQghogEOGePY5UfXg7StLtXLjh61ZI42p4OkFiJWpk_4v_XLe4AmX3VfIV2ovyXfoleNpueLB6UnkTcWZFCeNyPqxyAozU3YvxR97O48A_E-upJWxOyKql7lLT5sUddGyOl3oYYjwZ61Oa0JbJTRYeKkMPl8B15EJYguZV82IuD_oJ0PuVHnecwrpr-U5865UungDYjkDP87tmeF1D8YKJOxN2DegqZWF6QD5_8PbX3Vk1rbEu_whzj7EauKWOTVpnorKUZeaD8LMqLX9XDRfRMsqcGWlNnb0lmbBycJzb2WhJXO3BUBjKXBWWJBWqTYjO7ZlBK43cQd7NczJ5kosEes3bXThfjMsZ5xp3Z0S7UFztBJMx4EbyaqhdmfKq2YoPhQgPgahx5LqQxRdJ-Udo8zQHtnzd9mOkV9Qu65m3RbL1juVhNvvYR-hSZQv9TMEPvEBoKQtdxPZ5S7ApDHvRuyijeAZoUeA9fKhskM_6zjCguHP01A-q-k9gcptJkR1q_lfvB_YM8vN_aW-krcndPJ25M16Id2-QpgrFxpM4eWeFsCIQ4AcpErcUeTbPbikz0XVgQ9aLTJHvzJ9k6n85Y3G26AZ4kFyBvRYMZD6y_gSCL7m-I3ltZgg1kgeS2acCaVcbVY6kf_zX7Jx07dtg9fBkERulUYr9WFy_aOEioAnzjdr60D99wgY1QsycaoVtG7ixFkz5BnE8kXmgHEcmUJH6Nf5qFGBiP9Rf9oYHD0gVBWsnB12i0mZqZvpAMzfP7CbxrqP4yeH2OINKGYHIENJFsK9-a_rdbAiVWDAP9mFqctMHCR_aj8krz2Q=s96-c",
+      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjULCxwxS2rbnSR9hHRM94x1aHFYMW4cluQ9t9V9rhbzBdtQOeJFgWk9EpJ5viqX1_025zeZ2F1fsVZxBUoIz618HCXumwgFeri70NV6D4ailYXcY2y_pB4jIgsEArsTEf9VYvfTWIPWzbiqhlQ_2vlteQmFq50PhSa-RredL_FuXDEUEPTOb2YaDttlhzt1Dt4cTOJNdqXwg1zVkQsFPrynOSindM3S7dxHCj9-z58YPIDvOChsVAk6ZkKOU7L6ve1nth-kCtS0mHcdO6ri8Nek7nPHtTschasCSF2IebHF9cZSB1VNZ_3OpYEjYvhJVr3sCT7WyfheSwlp2UCjN6cbwBmEHKfp1xJWw1H_9gzO2zDps8_-Y-VriyFX2Kjw7V1VUAD3R0GLxOQCvZHWgo7_RYxxeJf1YC9j0XEeOWWCr5TK5EgchFvy1a8eMt0Ykybcs56F_xGmHAG1-tdctS0glAO4IgzeuQOIiaf6jxBS4Tv-0vJMVzn6siXKAvl7EMXAy7m5vocPikre7hdfx_ma2Ji5vpiz8WoR4uYoKRmUweaUqY9enx7307DBrMI1tLaNAYwZ62pAl_AWX56FOgCtZ2XuS3KGYPSaVWMDwZ08oG_GKtZWgKCe6aTYKW0u9npNCSINCc564uVe1AK4BIaAOaYFUPDHQW6pDZvsqvnWgYtzmnIytW_xRGaw5ynqgMClgG_1Iojcc6VM3mCsnbJpnY6jJb46bu6ENLUqslggDHi7MF9e1ygBLPcsFglysrFQ_HvUaNIXL2O9ne0mUp02XwFDowE7RRgyE00WDAfa6jm-Ki-o0E0ymHyCtVizlBBS9qEsTPZJF6wH_awnmXwcASelhxoBVrZusPH37yYFSSJ6LQG7nh4fUyY2YVRfMKWtzjelzDlyDyBniR29K4dx7onBBcfzoVjhncPHHAnRFDbsuExfUjKphAj4vM_dgD_BFoWrZWQe37ZUjx_-eeQ5cxkjXZMhrMrHp4GJAsITyiXC8HCw2IytaV7vHn0vnn9ELjfSUxRqSIuTkbvK8EFQyNKIIkC2-XFv93bt--mAItr-6GzyFkLEdqo=s96-c",
       "emailVerified": true,
       "verifiedAt": "2026-12-02 14:00:02",
       "passwordlessGoogle": true
