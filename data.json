@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-11T06:14:56.461Z",
+  "exported_at": "2026-12-11T06:23:47.735Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-10 15:19:28",
-      "updatedAtMs": 1796883568888,
+      "lastUpdatedAt": "2026-12-11 15:23:06",
+      "updatedAtMs": 1796970186013,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4807,8 +4807,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-10 15:19:28",
-      "updatedAtMs": 1796883568888,
+      "lastUpdatedAt": "2026-12-11 15:23:06",
+      "updatedAtMs": 1796970186013,
       "workspace": {
         "papers": [],
         "structures": [],
