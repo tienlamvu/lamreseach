@@ -2691,12 +2691,20 @@ async function pullCloudDatabaseInstant(silent = true) {
       const gCount = Object.keys(STATE.userGroups || {}).length;
       showToast(`🔄 Synced live cloud database! (${count} users, ${gCount} groups)`, "success");
     }
+    if (!window._CLOUD_VIEWS_PULLED_ONCE && typeof fetchNewsViewsCloud === "function") {
+      window._CLOUD_VIEWS_PULLED_ONCE = true;
+      fetchNewsViewsCloud(false);
+    }
     window._CLOUD_DB_INITIAL_SYNC_DONE = true;
     if (typeof rmHydrateMendeleyFromCloudVault === "function") {
       rmHydrateMendeleyFromCloudVault({ allowAutoSync: true });
     }
     return true;
   } catch (err) {
+    if (!window._CLOUD_VIEWS_PULLED_ONCE && typeof fetchNewsViewsCloud === "function") {
+      window._CLOUD_VIEWS_PULLED_ONCE = true;
+      fetchNewsViewsCloud(false);
+    }
     window._CLOUD_DB_INITIAL_SYNC_DONE = true;
     if (typeof rmHydrateMendeleyFromCloudVault === "function") {
       rmHydrateMendeleyFromCloudVault({ allowAutoSync: false });
@@ -17177,6 +17185,7 @@ async function loadAllData() {
     if (typeof renderNewsTab === "function") renderNewsTab();
     window._DATA_JSON_LOADED = true;
     setTimeout(() => { pullCloudDatabaseInstant(true); }, 150);
+    if (typeof fetchNewsViewsCloud === "function") setTimeout(() => fetchNewsViewsCloud(true), 220);
   } catch (err) {
     STATIC_MODE = true;
     await loadStaticFallbackData();
@@ -31858,8 +31867,315 @@ let NEWS_STATE = {
   savedEditorSelection: null,
   editorAuthorsData: [],
   editorAffiliationsData: [],
-  returnToEditorAfterSi: false
+  returnToEditorAfterSi: false,
+  viewsMap: {},
+  _viewsLoadedLocal: false,
+  _viewsLastFetchedMs: 0,
+  _viewsFetchPromise: null,
+  _lastTrackedView: { id: null, ts: 0 },
+  _recentLocalIncrementAt: {}
 };
+
+// --- V262: News Post View Counter (Global GitHub `news-stats` Branch + Local Cache) ---
+const NEWS_VIEWS_LS_KEY = "matsci_news_views_v1";
+const NEWS_VIEWS_BRANCH = "news-stats";
+const NEWS_VIEWS_FILE = "news_views.json";
+
+function loadNewsViewsLocalCache() {
+  if (NEWS_STATE._viewsLoadedLocal) return NEWS_STATE.viewsMap;
+  NEWS_STATE._viewsLoadedLocal = true;
+  try {
+    const raw = localStorage.getItem(NEWS_VIEWS_LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        Object.entries(parsed).forEach(([k, v]) => {
+          const n = Math.max(0, parseInt(v, 10) || 0);
+          if (n > (NEWS_STATE.viewsMap[k] || 0)) NEWS_STATE.viewsMap[k] = n;
+        });
+      }
+    }
+  } catch (e) {}
+  return NEWS_STATE.viewsMap;
+}
+
+function persistNewsViewsLocalCache() {
+  try {
+    localStorage.setItem(NEWS_VIEWS_LS_KEY, JSON.stringify(NEWS_STATE.viewsMap || {}));
+  } catch (e) {}
+}
+
+function getArticleViewCount(articleOrId) {
+  loadNewsViewsLocalCache();
+  const id = (articleOrId && typeof articleOrId === "object") ? String(articleOrId.id || "") : String(articleOrId || "");
+  if (!id || id === "preview_temp") return 0;
+  const cached = Number(NEWS_STATE.viewsMap[id]);
+  const seed = (articleOrId && typeof articleOrId === "object") ? Number(articleOrId.views) : 0;
+  const best = Math.max(Number.isFinite(cached) ? cached : 0, Number.isFinite(seed) ? seed : 0);
+  return Math.max(0, Math.floor(best));
+}
+window.getArticleViewCount = getArticleViewCount;
+
+function formatNewsViewLabel(count, fmt = "long") {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (fmt === "num") return n.toLocaleString("en-US");
+  const numTxt = n >= 10000
+    ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`
+    : n.toLocaleString("en-US");
+  return `${numTxt} ${n === 1 ? "view" : "views"}`;
+}
+
+function updateNewsViewBadgesInDom(targetArticleId = null) {
+  const filterId = targetArticleId ? String(targetArticleId) : null;
+  document.querySelectorAll("[data-news-view-id]").forEach(el => {
+    const aid = String(el.getAttribute("data-news-view-id") || "");
+    if (!aid || (filterId && aid !== filterId)) return;
+    const n = getArticleViewCount(aid);
+    const fmt = el.getAttribute("data-view-fmt") || "long";
+    const exactTitle = `${n.toLocaleString("en-US")} ${n === 1 ? "view" : "views"}`;
+    el.setAttribute("title", exactTitle);
+    if (fmt === "num") {
+      el.textContent = formatNewsViewLabel(n, "num");
+    } else {
+      el.textContent = `👁️ ${formatNewsViewLabel(n, fmt)}`;
+    }
+  });
+}
+
+async function fetchNewsViewsCloud(force = false) {
+  loadNewsViewsLocalCache();
+  const now = Date.now();
+  if (!force && (now - (NEWS_STATE._viewsLastFetchedMs || 0)) < 12000) {
+    return NEWS_STATE.viewsMap;
+  }
+  if (NEWS_STATE._viewsFetchPromise) return NEWS_STATE._viewsFetchPromise;
+
+  NEWS_STATE._viewsFetchPromise = (async () => {
+    try {
+      const token = typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "";
+      const repo = "tienlamvu/lamreseach";
+      const headers = { "Accept": "application/vnd.github.v3+json" };
+      if (token) headers["Authorization"] = `token ${token}`;
+      const res = await fetch(
+        `https://api.github.com/repos/${repo}/contents/${NEWS_VIEWS_FILE}?ref=${encodeURIComponent(NEWS_VIEWS_BRANCH)}&_t=${Date.now()}`,
+        { headers, cache: "no-store" }
+      );
+      if (!res.ok) return NEWS_STATE.viewsMap;
+      const meta = await res.json();
+      if (!meta || !meta.content) return NEWS_STATE.viewsMap;
+      const decoded = JSON.parse(decodeBase64Utf8(meta.content));
+      const remoteViews = (decoded && decoded.views && typeof decoded.views === "object") ? decoded.views : {};
+      NEWS_STATE._viewsLastFetchedMs = Date.now();
+      const prevMostViewedSig = (NEWS_STATE.sortBy === "views") ? JSON.stringify(NEWS_STATE.viewsMap) : "";
+
+      let changed = false;
+      Object.entries(remoteViews).forEach(([id, rawVal]) => {
+        const val = Math.max(0, parseInt(rawVal, 10) || 0);
+        const cur = Math.max(0, parseInt(NEWS_STATE.viewsMap[id], 10) || 0);
+        const recentTs = NEWS_STATE._recentLocalIncrementAt[id] || 0;
+        const keepOptimistic = (Date.now() - recentTs) < 20000 && cur > val;
+        if (!keepOptimistic && val !== cur) {
+          NEWS_STATE.viewsMap[id] = val;
+          changed = true;
+        }
+      });
+
+      if (changed) {
+        persistNewsViewsLocalCache();
+        updateNewsViewBadgesInDom();
+        if (NEWS_STATE.sortBy === "views" && prevMostViewedSig !== JSON.stringify(NEWS_STATE.viewsMap)) {
+          const newsTab = document.getElementById("tab-news");
+          const fullView = document.getElementById("news-full-article-view");
+          if (newsTab && newsTab.classList.contains("active") && (!fullView || fullView.style.display === "none")) {
+            renderNewsTab({ skipViewsFetch: true });
+          }
+        }
+      }
+    } catch (e) {
+      // Offline / local fallback: cached values remain active cleanly
+    } finally {
+      NEWS_STATE._viewsFetchPromise = null;
+    }
+    return NEWS_STATE.viewsMap;
+  })();
+
+  return NEWS_STATE._viewsFetchPromise;
+}
+window.fetchNewsViewsCloud = fetchNewsViewsCloud;
+
+async function incrementArticleViewCloud(articleId) {
+  const token = typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "";
+  if (!token || !articleId) return null;
+  const repo = "tienlamvu/lamreseach";
+  const sid = String(articleId);
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const getRes = await fetch(
+        `https://api.github.com/repos/${repo}/contents/${NEWS_VIEWS_FILE}?ref=${encodeURIComponent(NEWS_VIEWS_BRANCH)}&_t=${Date.now()}`,
+        {
+          headers: { "Authorization": `token ${token}`, "Accept": "application/vnd.github.v3+json" },
+          cache: "no-store"
+        }
+      );
+      if (!getRes.ok) return null;
+      const meta = await getRes.json();
+      if (!meta || !meta.sha || !meta.content) return null;
+
+      const payload = JSON.parse(decodeBase64Utf8(meta.content));
+      if (!payload || typeof payload !== "object") return null;
+      if (!payload.views || typeof payload.views !== "object") payload.views = {};
+
+      const nextCount = Math.max(0, parseInt(payload.views[sid], 10) || 0) + 1;
+      payload.views[sid] = nextCount;
+      payload.updated_at = new Date().toISOString();
+
+      const putRes = await fetch(
+        `https://api.github.com/repos/${repo}/contents/${NEWS_VIEWS_FILE}`,
+        {
+          method: "PUT",
+          headers: {
+            "Authorization": `token ${token}`,
+            "Accept": "application/vnd.github.v3+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: `Increment views (${sid} -> ${nextCount})`,
+            branch: NEWS_VIEWS_BRANCH,
+            content: encodeUtf8Base64(JSON.stringify(payload, null, 2)),
+            sha: meta.sha
+          })
+        }
+      );
+
+      if (putRes.ok) {
+        Object.entries(payload.views).forEach(([k, v]) => {
+          NEWS_STATE.viewsMap[k] = Math.max(0, parseInt(v, 10) || 0);
+        });
+        persistNewsViewsLocalCache();
+        updateNewsViewBadgesInDom();
+        return nextCount;
+      }
+
+      if (putRes.status === 409 || putRes.status === 422) {
+        await new Promise(r => setTimeout(r, 180 + Math.round(Math.random() * 260)));
+        continue;
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+  return null;
+}
+
+function recordNewsArticleVisit(article, opts = {}) {
+  if (!article || !article.id) return false;
+  const sid = String(article.id);
+  if (sid === "preview_temp" || opts.preserveScroll || opts.skipViewCount) return false;
+  if (String(article.status || "").toLowerCase() !== "published") return false;
+
+  const now = Date.now();
+  if (NEWS_STATE._lastTrackedView && NEWS_STATE._lastTrackedView.id === sid && (now - NEWS_STATE._lastTrackedView.ts) < 3000) {
+    return false;
+  }
+  try {
+    const rawRec = sessionStorage.getItem("matsci_news_last_view");
+    if (rawRec) {
+      const rec = JSON.parse(rawRec);
+      if (rec && rec.id === sid && (now - Number(rec.ts || 0)) < 3000) return false;
+    }
+    sessionStorage.setItem("matsci_news_last_view", JSON.stringify({ id: sid, ts: now }));
+  } catch (e) {}
+
+  NEWS_STATE._lastTrackedView = { id: sid, ts: now };
+  NEWS_STATE._recentLocalIncrementAt[sid] = now;
+
+  const nextLocal = getArticleViewCount(article) + 1;
+  NEWS_STATE.viewsMap[sid] = nextLocal;
+  persistNewsViewsLocalCache();
+  updateNewsViewBadgesInDom(sid);
+
+  incrementArticleViewCloud(sid);
+  return true;
+}
+window.recordNewsArticleVisit = recordNewsArticleVisit;
+
+// --- V262: Optional vs. Required Summary / Abstract Helpers ---
+function isNewsResearchPaperFormat(articleOrObj) {
+  if (!articleOrObj) return false;
+  const fmt = String(articleOrObj.story_format || "").trim().toLowerCase();
+  const cat = String(articleOrObj.category || "").trim().toLowerCase();
+  if (fmt === "journal") return true;
+  if (cat === "research article") return true;
+  if (!fmt && (cat === "computational" || cat === "methodology")) return true;
+  return false;
+}
+window.isNewsResearchPaperFormat = isNewsResearchPaperFormat;
+
+function shouldRenderNewsSummary(article) {
+  if (!article) return false;
+  if (isNewsResearchPaperFormat(article)) return true;
+  if (article.show_abstract === false) return false;
+  return Boolean(String(article.abstract || "").trim());
+}
+window.shouldRenderNewsSummary = shouldRenderNewsSummary;
+
+function syncEditorAbstractVisibilityState() {
+  const fmtVal = document.getElementById("news-edit-format")?.value || "magazine";
+  const catVal = document.getElementById("news-edit-category")?.value || "News";
+  const isPaper = isNewsResearchPaperFormat({ story_format: fmtVal, category: catVal });
+
+  const cb = document.getElementById("news-edit-show-abstract");
+  const fields = document.getElementById("news-edit-abstract-fields");
+  const star = document.getElementById("news-edit-abstract-req-star");
+  const pillLbl = document.getElementById("news-edit-show-abstract-lbl");
+  const badge = document.getElementById("news-edit-abstract-mode-badge");
+  const tip = document.getElementById("news-edit-abstract-format-tip");
+
+  if (isPaper) {
+    if (cb) { cb.checked = true; cb.disabled = true; }
+    if (star) star.style.display = "inline";
+    if (pillLbl) pillLbl.textContent = "Required: Abstract";
+    if (badge) {
+      badge.textContent = "Required for Research Paper / Journal Article";
+      badge.style.color = "#8b3a1a";
+    }
+    if (fields) fields.style.display = "block";
+    if (tip) tip.style.display = "inline";
+  } else {
+    if (cb) cb.disabled = false;
+    const isOn = cb ? Boolean(cb.checked) : true;
+    if (star) star.style.display = "none";
+    if (pillLbl) pillLbl.textContent = "Include Summary / Abstract";
+    if (badge) {
+      badge.textContent = isOn
+        ? "Optional — uncheck or leave blank to omit Summary"
+        : "Omitted — post will display without a Summary section";
+      badge.style.color = isOn ? "#64748b" : "#0369a1";
+    }
+    if (fields) fields.style.display = isOn ? "block" : "none";
+    if (tip) tip.style.display = isOn ? "inline" : "none";
+  }
+}
+window.syncEditorAbstractVisibilityState = syncEditorAbstractVisibilityState;
+
+function onEditorShowAbstractToggle(checked) {
+  syncEditorAbstractVisibilityState();
+  if (typeof updateEditorWordStats === "function") updateEditorWordStats();
+}
+window.onEditorShowAbstractToggle = onEditorShowAbstractToggle;
+
+function onEditorCategoryChange(cat) {
+  const fmtEl = document.getElementById("news-edit-format");
+  if (String(cat || "").trim().toLowerCase() === "research article" && fmtEl && fmtEl.value !== "journal") {
+    fmtEl.value = "journal";
+    onEditorStoryFormatChange("journal");
+    return;
+  }
+  syncEditorAbstractVisibilityState();
+}
+window.onEditorCategoryChange = onEditorCategoryChange;
 
 // Preserve all existing Lam's Blog categories verbatim (V189)
 const BLOG_CANONICAL_CATEGORIES = [
@@ -32299,7 +32615,8 @@ function computeVolumeForYear(year, settings = null, activeVolMap = null) {
 
 function estimateArticleWordStats(article) {
   if (!article) return { words: 0, readMin: 1 };
-  const raw = `${article.title || ""} ${article.subtitle || ""} ${article.abstract || ""} ${article.content_html || ""}`;
+  const absPart = shouldRenderNewsSummary(article) ? (article.abstract || "") : "";
+  const raw = `${article.title || ""} ${article.subtitle || ""} ${absPart} ${article.content_html || ""}`;
   const text = raw.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
   const words = text ? text.split(" ").length : 0;
   const readMin = Math.max(1, Math.round(words / 210));
@@ -33022,12 +33339,16 @@ function copySpecialIssueShareLink(siId) {
 }
 
 // --- Render Lam's Story Magazine Front Page, Special Issues, Volumes & Editorial Desk (V182) ---
-function renderNewsTab() {
+function renderNewsTab(renderOpts = {}) {
   const container = document.getElementById("news-articles-container");
   const deskContainer = document.getElementById("news-editorial-desk-container");
   const emptyState = document.getElementById("news-empty-state");
   const activeFilterBar = document.getElementById("news-active-filter-bar");
   if (!container) return;
+  loadNewsViewsLocalCache();
+  if (!renderOpts.skipViewsFetch && typeof fetchNewsViewsCloud === "function") {
+    fetchNewsViewsCloud(false);
+  }
 
   const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
   const showAdminEl = (id, displayVal = "inline-flex") => {
@@ -33149,8 +33470,9 @@ function renderNewsTab() {
     const q = NEWS_STATE.searchQuery;
     filtered = filtered.filter(a => {
       const m = pubIndex.get(String(a.id));
+      const absSearch = shouldRenderNewsSummary(a) ? a.abstract : "";
       const haystack = [
-        a.title, a.subtitle, a.abstract, a.authors, a.keywords, a.source_name, a.category,
+        a.title, a.subtitle, absSearch, a.authors, a.keywords, a.source_name, a.category,
         m?.volumeLabel, m?.blogCitationLine, m?.editionBadge, m?.cleanDoi, String(m?.year || ""), a.content_html
       ].join(" ").toLowerCase();
       return haystack.includes(q);
@@ -33161,6 +33483,11 @@ function renderNewsTab() {
   filtered.sort((a, b) => {
     if (NEWS_STATE.sortBy === "featured") {
       if (Boolean(b.is_featured) !== Boolean(a.is_featured)) return b.is_featured ? 1 : -1;
+    }
+    if (NEWS_STATE.sortBy === "views") {
+      const va = getArticleViewCount(a);
+      const vb = getArticleViewCount(b);
+      if (vb !== va) return vb - va;
     }
     if (NEWS_STATE.sortBy === "issue_num") {
       const ma = pubIndex.get(String(a.id));
@@ -33233,6 +33560,7 @@ function renderNewsTab() {
           <h4 class="mag-brief-title">${renderScientificTitleHtml(art.title)}</h4>
           <div class="mag-brief-foot">
             <span>📅 ${escapeHtml(art.published_date || "")}</span>
+            <span class="news-view-inline" data-news-view-id="${escapeHtml(art.id)}" data-view-fmt="short" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(art), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(art), "short"))}</span>
             ${art.source_name ? `<span style="color:#1d4ed8; font-weight:700;">${escapeHtml(art.source_name)}</span>` : ""}
           </div>
         </div>
@@ -33371,6 +33699,7 @@ function renderNewsTab() {
               <span class="news-category-badge ${leadBadgeClass}">${escapeHtml(featuredLead.category || "Science News")}</span>
               ${leadIsDraft ? `<span class="news-card-status-badge status-badge-draft">Draft</span>` : ""}
               <span class="news-card-date">📅 ${escapeHtml(featuredLead.published_date || "")}</span>
+              <span class="news-view-badge" data-news-view-id="${escapeHtml(featuredLead.id)}" data-view-fmt="long" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(featuredLead), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(featuredLead), "long"))}</span>
               ${featuredLead.source_name ? (featuredLead.source_url
                 ? `<a href="${escapeHtml(featuredLead.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill" onclick="event.stopPropagation()">📰 ${escapeHtml(featuredLead.source_name)} ↗</a>`
                 : `<span class="mag-source-pill">📰 ${escapeHtml(featuredLead.source_name)}</span>`) : ""}
@@ -33380,9 +33709,11 @@ function renderNewsTab() {
               ${renderScientificTitleHtml(featuredLead.title)}
             </h3>
             ${featuredLead.subtitle ? `<p class="mag-lead-subtitle">${escapeHtml(featuredLead.subtitle)}</p>` : ""}
-            <div class="mag-lead-summary">
-              ${renderScientificRichText(featuredLead.abstract || "")}
-            </div>
+            ${shouldRenderNewsSummary(featuredLead) ? `
+              <div class="mag-lead-summary">
+                ${renderScientificRichText(featuredLead.abstract || "")}
+              </div>
+            ` : ""}
             <div class="news-card-authors" style="margin-bottom:12px;">
               <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(featuredLead, "Vu Tien Lam"))}
             </div>
@@ -33498,6 +33829,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
             ${article.is_featured ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; padding:1px 6px; border-radius:4px;">★ COVER</span>` : ""}
             ${isAdmin || isDraft ? statusBadge : ""}
             <span class="news-vol-art-date">📅 ${escapeHtml(article.published_date || article.received_date || "")}</span>
+            <span class="news-view-badge" data-news-view-id="${escapeHtml(article.id)}" data-view-fmt="long" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(article), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(article), "long"))}</span>
             ${article.source_name ? (article.source_url
               ? `<a href="${escapeHtml(article.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill">📰 ${escapeHtml(article.source_name)} ↗</a>`
               : `<span class="mag-source-pill">📰 ${escapeHtml(article.source_name)}</span>`) : ""}
@@ -33509,9 +33841,11 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
           <div class="news-vol-art-authors">
             <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(article, "SKKU Editorial Desk"))}
           </div>
-          <div class="news-vol-art-abstract">
-            ${renderScientificRichText(article.abstract || "")}
-          </div>
+          ${shouldRenderNewsSummary(article) ? `
+            <div class="news-vol-art-abstract">
+              ${renderScientificRichText(article.abstract || "")}
+            </div>
+          ` : `<div style="height:4px;"></div>`}
           <div class="news-vol-art-bottom-bar">
             <button type="button" class="news-read-more-btn" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
               Read Full Story ➔
@@ -33578,6 +33912,9 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
             ${a.is_featured ? "★" : "☆"}
           </button>
         </td>
+        <td style="text-align:right; white-space:nowrap;">
+          <span class="mag-desk-views-pill" data-news-view-id="${escapeHtml(a.id)}" data-view-fmt="num" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(a), "long"))}">${escapeHtml(formatNewsViewLabel(getArticleViewCount(a), "num"))}</span>
+        </td>
         <td style="white-space:nowrap; font-size:12px; color:#554433;">${escapeHtml(a.published_date || "—")}</td>
         <td style="white-space:nowrap;">
           <div style="display:flex; gap:5px;">
@@ -33589,7 +33926,7 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
         </td>
       </tr>
     `;
-  }).join("") : `<tr><td colspan="7" style="text-align:center; padding:30px; color:#8c786a;">No posts match the current filter.</td></tr>`;
+  }).join("") : `<tr><td colspan="8" style="text-align:center; padding:30px; color:#8c786a;">No posts match the current filter.</td></tr>`;
 
   desk.innerHTML = `
     <div class="mag-desk-kpis">
@@ -33618,6 +33955,7 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
             <th>Category</th>
             <th>Status</th>
             <th style="text-align:center;">Cover ★</th>
+            <th style="text-align:right;">Views</th>
             <th>Published</th>
             <th>Actions</th>
           </tr>
@@ -33738,6 +34076,7 @@ function duplicateNewsArticle(articleId) {
   clone.manual_numbering = false;
   delete clone.volume;
   delete clone.article_number;
+  delete clone.views;
   clone.doi = "";
   articles.unshift(clone);
   STATE.newsArticles = articles;
@@ -34870,6 +35209,9 @@ async function importScientificWordDocument(file) {
       abstractInput.value = detectedAbstract;
       updateAbstractLivePreview();
     }
+    if (typeof syncEditorAbstractVisibilityState === "function") {
+      syncEditorAbstractVisibilityState();
+    }
     if (kwInput && detectedKeywords) kwInput.value = detectedKeywords;
     if (editorBody && bodyBlocks.length > 0) {
       const rawDocxHtml = bodyBlocks.join("\n\n");
@@ -35095,6 +35437,11 @@ function openNewsJournalModal(articleId, opts = {}) {
   }
 
   NEWS_STATE.currentJournalArticleId = article.id;
+  recordNewsArticleVisit(article, opts);
+  const currentViewsCount = getArticleViewCount(article);
+  const currentViewsLabel = formatNewsViewLabel(currentViewsCount, "long");
+  const currentViewsNum = formatNewsViewLabel(currentViewsCount, "num");
+  const showSummarySec = shouldRenderNewsSummary(article);
   const newsSlug = (typeof TAB_URL_SLUGS !== "undefined" && TAB_URL_SLUGS.news) ? TAB_URL_SLUGS.news : "updates/news";
   const canonicalUrl = `${window.location.origin}${window.location.pathname}?tab=${newsSlug}&article=${encodeURIComponent(article.id)}`;
 
@@ -35167,14 +35514,12 @@ function openNewsJournalModal(articleId, opts = {}) {
     </figure>
   ` : "";
 
-  // Render abstract with scientific notation
-  const renderedAbstractHtml = renderScientificRichText(article.abstract || "");
+  // Render abstract with scientific notation (when enabled/required for this post)
+  const renderedAbstractHtml = showSummarySec ? renderScientificRichText(article.abstract || "") : "";
 
   // Parse sections from content_html to build dynamic TOC and inject section IDs
   let processedBodyHtml = "";
-  const tocList = [
-    { id: "nature-sec-abstract", label: "Abstract" }
-  ];
+  const tocList = showSummarySec ? [{ id: "nature-sec-abstract", label: "Abstract" }] : [];
 
   try {
     const parser = new DOMParser();
@@ -35271,7 +35616,7 @@ function openNewsJournalModal(articleId, opts = {}) {
   const summaryHeading = isMagazineFormat ? "Summary" : "Abstract";
 
   // Update TOC for Magazine vs Scientific Journal format
-  if (tocList[0]) tocList[0].label = summaryHeading;
+  if (showSummarySec && tocList[0]) tocList[0].label = summaryHeading;
   if (isMagazineFormat) {
     for (let i = tocList.length - 1; i >= 0; i--) {
       if (tocList[i].id === "nature-sec-ethics" || tocList[i].id === "nature-sec-rights") {
@@ -35321,6 +35666,7 @@ function openNewsJournalModal(articleId, opts = {}) {
               <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
                 ${rm ? `<span class="mag-blog-citation-note" style="font-size:10.5px; padding:1px 6px;">${escapeHtml(rm.blogCitationLine)}</span>` : ""}
                 <span style="font-size:11px; color:#786354;">${escapeHtml(rel.published_date || "")}</span>
+                <span class="news-view-inline" data-news-view-id="${escapeHtml(rel.id)}" data-view-fmt="short" style="margin-left:auto;">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(rel), "short"))}</span>
               </div>
               <div style="font-family:'Merriweather',Georgia,serif; font-size:13.5px; font-weight:700; color:#1e1b18; line-height:1.38;">${renderScientificTitleHtml(rel.title)}</div>
             </div>
@@ -35356,6 +35702,8 @@ function openNewsJournalModal(articleId, opts = {}) {
           <span class="mag-blog-citation-note">${escapeHtml(blogCitationLine)}</span>
           <span class="nature-meta-dot">&bull;</span>
           <span class="nature-meta-pub">Published: ${escapeHtml(formatNatureDate(publishedDateVal))}</span>
+          <span class="nature-meta-dot">&bull;</span>
+          <span class="nature-meta-views" data-news-view-id="${escapeHtml(article.id)}" data-view-fmt="long" title="${escapeHtml(currentViewsLabel)}">👁️ ${escapeHtml(currentViewsLabel)}</span>
         </div>
 
         <h1 class="nature-article-title">${renderScientificTitleHtml(article.title)}</h1>
@@ -35394,14 +35742,16 @@ function openNewsJournalModal(articleId, opts = {}) {
       <!-- 3. Two-Column Reading Grid Layout -->
       <div class="nature-grid">
         <main class="nature-main-col">
+          ${showSummarySec ? `
           <!-- Summary / Abstract Section -->
           <section class="nature-section" id="nature-sec-abstract">
             <h2 class="nature-section-title">${escapeHtml(summaryHeading)}</h2>
             <div class="nature-abstract-text">
-              ${renderedAbstractHtml || "<p>Summary in preparation.</p>"}
+              ${renderedAbstractHtml || "<p>Abstract in preparation.</p>"}
             </div>
             ${keywordsHtml}
           </section>
+          ` : (keywordsHtml ? `<div class="nature-keywords-standalone" style="margin-bottom:20px;">${keywordsHtml}</div>` : "")}
 
           <!-- Cover Photo / Graphical Abstract -->
           ${coverHeroHtml}
@@ -35510,6 +35860,10 @@ function openNewsJournalModal(articleId, opts = {}) {
                     <span class="nature-history-key">Citation</span>
                     <span class="nature-history-val">${escapeHtml(blogCitationLine)}</span>
                   </div>
+                  <div class="nature-history-row">
+                    <span class="nature-history-key">Views</span>
+                    <span class="nature-history-val" data-news-view-id="${escapeHtml(article.id)}" data-view-fmt="num">${escapeHtml(currentViewsNum)}</span>
+                  </div>
                 </div>
               </div>
               <div class="nature-history-doi-line">
@@ -35575,6 +35929,10 @@ function openNewsJournalModal(articleId, opts = {}) {
                     <span class="nature-history-key" style="font-weight:700;">Blog number</span>
                     <span class="nature-history-val">${escapeHtml(blogNumDisplay)}</span>
                   </div>
+                  <div class="nature-history-row">
+                    <span class="nature-history-key" style="font-weight:700;">Views</span>
+                    <span class="nature-history-val" data-news-view-id="${escapeHtml(article.id)}" data-view-fmt="num">${escapeHtml(currentViewsNum)}</span>
+                  </div>
                 </div>
               </div>
               <div class="nature-about-card-section">
@@ -35630,6 +35988,7 @@ function closeNewsFullArticleView() {
 
   // Scroll back to top of news tab
   const newsPane = document.getElementById("tab-news");
+  if (typeof updateNewsViewBadgesInDom === "function") updateNewsViewBadgesInDom();
   if (newsPane) {
     newsPane.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -36175,6 +36534,7 @@ function onEditorStoryFormatChange(fmt) {
     if (showCorrCb) showCorrCb.checked = true;
     if (contribsWrap) contribsWrap.style.display = "block";
   }
+  syncEditorAbstractVisibilityState();
 }
 
 function updateEditorAutoNumberingPreview() {
@@ -36208,10 +36568,17 @@ function updateEditorAutoNumberingPreview() {
 function updateEditorWordStats() {
   const el = document.getElementById("news-editor-word-stats");
   if (!el) return;
+  const fmtVal = document.getElementById("news-edit-format")?.value || "magazine";
+  const catVal = document.getElementById("news-edit-category")?.value || "News";
+  const showAbsCb = document.getElementById("news-edit-show-abstract");
+  const includeAbs = isNewsResearchPaperFormat({ story_format: fmtVal, category: catVal }) || Boolean(showAbsCb ? showAbsCb.checked : true);
   const stats = estimateArticleWordStats({
+    story_format: fmtVal,
+    category: catVal,
+    show_abstract: includeAbs,
     title: document.getElementById("news-edit-title")?.value || "",
     subtitle: document.getElementById("news-edit-subtitle")?.value || "",
-    abstract: document.getElementById("news-edit-abstract")?.value || "",
+    abstract: includeAbs ? (document.getElementById("news-edit-abstract")?.value || "") : "",
     content_html: document.getElementById("news-editor-body")?.innerHTML || ""
   });
   el.textContent = `${stats.words} words`;
@@ -36309,6 +36676,7 @@ function applyNewsStoryTemplate(tplKey) {
   if (showCorrCb) showCorrCb.checked = Boolean(t.corr);
   if (contribsWrap) contribsWrap.style.display = t.contribs ? "block" : "none";
   if (editorBody) editorBody.innerHTML = t.html;
+  if (typeof syncEditorAbstractVisibilityState === "function") syncEditorAbstractVisibilityState();
   updateEditorWordStats();
   showToast(`⚡ Applied "${t.category}" editorial template.`, "info");
 }
@@ -36413,6 +36781,16 @@ function openNewsEditorModal(articleId = null) {
     if (coverCaptionInput) coverCaptionInput.value = existing.cover_caption || "";
     if (kwInput) kwInput.value = existing.keywords || "";
     if (abstractInput) abstractInput.value = existing.abstract || "";
+    const showAbsCb = document.getElementById("news-edit-show-abstract");
+    if (showAbsCb) {
+      const isPaperEx = isNewsResearchPaperFormat(existing);
+      showAbsCb.checked = isPaperEx
+        ? true
+        : (existing.show_abstract !== undefined
+            ? Boolean(existing.show_abstract)
+            : Boolean(String(existing.abstract || "").trim()));
+    }
+    syncEditorAbstractVisibilityState();
     if (editorBody) {
       editorBody.innerHTML = typeof sanitizeEditorialHtml === "function"
         ? sanitizeEditorialHtml(existing.content_html || "", { preserveAlignment: true })
@@ -36462,6 +36840,9 @@ function openNewsEditorModal(articleId = null) {
     if (coverCaptionInput) coverCaptionInput.value = "";
     if (kwInput) kwInput.value = "";
     if (abstractInput) abstractInput.value = "";
+    const showAbsCbNew = document.getElementById("news-edit-show-abstract");
+    if (showAbsCbNew) showAbsCbNew.checked = true;
+    syncEditorAbstractVisibilityState();
     if (editorBody) editorBody.innerHTML = "";
     const initSel = NEWS_STATE.activeSpecialIssueFilter
       ? `SI:${NEWS_STATE.activeSpecialIssueFilter}`
@@ -36545,13 +36926,29 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   const manualOn = Boolean(manualToggle && manualToggle.checked);
   const isFeatured = Boolean(featuredCb && featuredCb.checked);
   const parsedIssueSel = parseEditorIssueSelection(siSelect ? siSelect.value : "");
+  const catValSave = catInput ? catInput.value : "Science & Tech News";
+  const fmtValSave = fmtInput ? fmtInput.value : "magazine";
+  const isPaperSave = isNewsResearchPaperFormat({ story_format: fmtValSave, category: catValSave });
+  const showAbsCbSave = document.getElementById("news-edit-show-abstract");
+  const showAbstractSave = isPaperSave ? true : Boolean(showAbsCbSave ? showAbsCbSave.checked : true);
+  const abstractRawVal = (abstractInput && abstractInput.value || "").trim();
+
+  if (isPaperSave && desiredStatus === "Published" && !abstractRawVal) {
+    showToast("Research Article / Scientific Journal format requires an Abstract before publishing.", "warn");
+    syncEditorAbstractVisibilityState();
+    if (abstractInput) abstractInput.focus();
+    return;
+  }
+
+  const articles = loadNewsArticles();
+  const prevSavedArt = existingId ? articles.find(a => String(a.id) === String(existingId)) : null;
 
   const articleObj = {
     id: articleId,
     title: title,
     subtitle: (subtitleInput && subtitleInput.value || "").trim(),
-    category: catInput ? catInput.value : "Science & Tech News",
-    story_format: fmtInput ? fmtInput.value : "magazine",
+    category: catValSave,
+    story_format: fmtValSave,
     status: desiredStatus,
     is_featured: isFeatured,
     special_issue_id: parsedIssueSel.special_issue_id,
@@ -36574,19 +36971,26 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     cover_image: finalCover,
     cover_caption: (coverCaptionInput && coverCaptionInput.value || "").trim(),
     keywords: (kwInput && kwInput.value || "").trim(),
-    abstract: (abstractInput && abstractInput.value || "").trim(),
+    abstract: showAbstractSave ? abstractRawVal : "",
+    show_abstract: showAbstractSave,
     show_affiliations: showAffsCb ? Boolean(showAffsCb.checked) : false,
     show_contributions: showContribsCb ? Boolean(showContribsCb.checked) : false,
     contributions_text: (contribsTextInput && contribsTextInput.value || "").trim(),
     show_corresponding: showCorrCb ? Boolean(showCorrCb.checked) : false,
+    views: (prevSavedArt && Number.isFinite(Number(prevSavedArt.views))) ? Number(prevSavedArt.views) : undefined,
     content_html: editorBody
       ? (typeof sanitizeEditorialHtml === "function"
           ? sanitizeEditorialHtml(editorBody.innerHTML, { preserveAlignment: true })
           : editorBody.innerHTML)
       : ""
   };
+  if (articleObj.views === undefined) delete articleObj.views;
+  if (!isPaperSave && showAbstractSave === false && abstractRawVal) {
+    // Keep saved optional abstract text ONLY when unchecked intentionally if user wants to re-enable later:
+    // preserve text in articleObj.abstract while show_abstract: false hides it cleanly across cards/reader/search!
+    articleObj.abstract = abstractRawVal;
+  }
 
-  const articles = loadNewsArticles();
   if (isFeatured) {
     articles.forEach(a => {
       if (String(a.id) !== String(articleId)) a.is_featured = false;
@@ -36627,7 +37031,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     const badgeTxt = savedMeta ? ` (${savedMeta.blogCitationLine})` : "";
     showToast(`🚀 Published "${title.slice(0, 32)}..."${badgeTxt}!`, "success");
     if (typeof openNewsJournalModal === "function") {
-      openNewsJournalModal(articleId);
+      openNewsJournalModal(articleId, { skipViewCount: true });
     }
   } else {
     showToast(`💾 Story "${title.slice(0, 35)}..." saved as Draft!`, "info");
@@ -36686,7 +37090,9 @@ function previewCurrentEditorArticle() {
   const cover = NEWS_STATE.coverBase64 || document.getElementById("news-edit-cover-url")?.value || "";
   const coverCaption = (document.getElementById("news-edit-cover-caption")?.value || "").trim();
   const keywords = document.getElementById("news-edit-keywords")?.value || "";
-  const abstract = document.getElementById("news-edit-abstract")?.value || "";
+  const isPaperPrev = isNewsResearchPaperFormat({ story_format: storyFormat, category });
+  const showAbsPrev = isPaperPrev ? true : Boolean(document.getElementById("news-edit-show-abstract")?.checked);
+  const abstract = showAbsPrev ? (document.getElementById("news-edit-abstract")?.value || "") : "";
   const content = document.getElementById("news-editor-body")?.innerHTML || "";
   const showAffs = Boolean(document.getElementById("news-edit-show-affiliations")?.checked);
   const showContribs = Boolean(document.getElementById("news-edit-show-contributions")?.checked);
@@ -36713,6 +37119,7 @@ function previewCurrentEditorArticle() {
     affiliations_data: NEWS_STATE.editorAffiliationsData || [],
     received_date: received, revised_date: revised, published_date: published,
     doi, cover_image: cover, cover_caption: coverCaption, keywords, abstract,
+    show_abstract: showAbsPrev,
     content_html: typeof sanitizeEditorialHtml === "function"
       ? sanitizeEditorialHtml(content, { preserveAlignment: true })
       : content,
