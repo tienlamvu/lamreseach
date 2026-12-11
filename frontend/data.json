@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-11T00:41:06.824Z",
+  "exported_at": "2026-12-11T00:41:14.342Z",
   "profile": {
     "publications": [
       {
@@ -8028,7 +8028,7 @@
       "title": "Lecture 1: Quantum Many-Body Problem, Hohenberg–Kohn Theorems & Kohn–Sham DFT",
       "subtitle": "From the exact 3N-dimensional Schrödinger equation and Levy–Lieb constrained search to the self-consistent Kohn–Sham orbital formalism and Pulay/Kerker SCF mixing.",
       "author": "Vu Tien Lam",
-      "affiliation": "Sungkyunkwan University",
+      "affiliation": "SKKU",
       "updatedAt": "December 11, 2026",
       "keywords": "schrodinger born oppenheimer many-body hohenberg kohn levy lieb variational kohn-sham janak scf self-consistent field pulay kerker hartree density functional convergence",
       "objectives": [
