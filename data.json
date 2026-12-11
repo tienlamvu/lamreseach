@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-11T11:38:16.116Z",
+  "exported_at": "2026-12-11T11:38:27.136Z",
   "profile": {
     "publications": [
       {
@@ -4983,7 +4983,7 @@
       "email": "lamvt@g.skku.edu",
       "name": "Vu Tien Lam",
       "affiliation": "Google OAuth Verified Researcher",
-      "academicRole": "Researcher",
+      "academicRole": "Student",
       "status": "Active",
       "authProvider": "Google OAuth 2.0",
       "googleLinked": true,
@@ -4995,8 +4995,8 @@
       ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-11 20:37:56",
-      "lastUpdatedAt": "2026-12-11 20:37:57",
-      "updatedAtMs": 1796989077904,
+      "lastUpdatedAt": "2026-12-11 20:38:25",
+      "updatedAtMs": 1796989105177,
       "workspace": {
         "schedule": [
           {
@@ -6858,6 +6858,13 @@
         "_folderSanitizedV202": true
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-11 20:38:25",
+          "timestampMs": 1796989105176,
+          "category": "Account",
+          "action": "Updated Profile Settings",
+          "detail": "Name: Vu Tien Lam, Affiliation: Google OAuth Verified Researcher"
+        },
         {
           "timestamp": "2026-12-11 20:37:56",
           "category": "Session",
