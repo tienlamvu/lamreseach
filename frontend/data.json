@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-12T12:18:15.112Z",
+  "exported_at": "2026-12-12T12:18:47.448Z",
   "profile": {
     "publications": [
       {
@@ -3895,11 +3895,11 @@
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
-      "passwordHash": "441d52fbb490008fa860a41b38fe03e0b7f6fb06b56336922f7d7a95562f51dd",
+      "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-12 21:18:13",
-      "updatedAtMs": 1797077893321,
+      "lastUpdatedAt": "2026-12-12 21:18:46",
+      "updatedAtMs": 1797077926057,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4694,6 +4694,12 @@
         "_folderSanitizedV202": true
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-12 21:18:46",
+          "category": "Security",
+          "action": "Password Changed by Administrator",
+          "detail": "Administrator updated account password for lamvt.sep@gmail.com."
+        },
         {
           "timestamp": "2026-12-12 21:18:13",
           "category": "Security",
