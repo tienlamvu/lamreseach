@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-12T12:19:19.284Z",
+  "exported_at": "2026-12-12T12:19:25.074Z",
   "profile": {
     "publications": [
       {
@@ -3895,11 +3895,11 @@
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
-      "passwordHash": "179f78d8e4bb25efff149ee146f9866d02a9d386ffdd4df9f0e5409b34f01c08",
+      "passwordHash": "441d52fbb490008fa860a41b38fe03e0b7f6fb06b56336922f7d7a95562f51dd",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-12 21:19:17",
-      "updatedAtMs": 1797077957522,
+      "lastUpdatedAt": "2026-12-12 21:19:22",
+      "updatedAtMs": 1797077962337,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4694,6 +4694,12 @@
         "_folderSanitizedV202": true
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-12 21:19:22",
+          "category": "Security",
+          "action": "Password Reset by Administrator",
+          "detail": "Administrator reset password to default (\"skku1234\") for lamvt.sep@gmail.com."
+        },
         {
           "timestamp": "2026-12-12 21:19:17",
           "category": "Security",
