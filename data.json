@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-12T11:24:04.402Z",
+  "exported_at": "2026-12-12T12:18:15.112Z",
   "profile": {
     "publications": [
       {
@@ -3895,11 +3895,11 @@
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
-      "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
+      "passwordHash": "441d52fbb490008fa860a41b38fe03e0b7f6fb06b56336922f7d7a95562f51dd",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-11 15:23:06",
-      "updatedAtMs": 1796970186013,
+      "lastUpdatedAt": "2026-12-12 21:18:13",
+      "updatedAtMs": 1797077893321,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4694,6 +4694,12 @@
         "_folderSanitizedV202": true
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-12 21:18:13",
+          "category": "Security",
+          "action": "Password Reset by Administrator",
+          "detail": "Administrator reset password to default (\"skku1234\") for lamvt.sep@gmail.com."
+        },
         {
           "timestamp": "2026-11-18 22:01",
           "category": "Crystal Structures",
