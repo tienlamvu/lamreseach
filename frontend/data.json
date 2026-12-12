@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-12T12:19:25.074Z",
+  "exported_at": "2026-12-12T12:19:56.567Z",
   "profile": {
     "publications": [
       {
@@ -3895,11 +3895,11 @@
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
-      "passwordHash": "441d52fbb490008fa860a41b38fe03e0b7f6fb06b56336922f7d7a95562f51dd",
+      "passwordHash": "d79978235b87441142a3424b930525434c6aad251dea22b310dfb33bfd2289fd",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-12 21:19:22",
-      "updatedAtMs": 1797077962337,
+      "lastUpdatedAt": "2026-12-12 21:19:54",
+      "updatedAtMs": 1797077994705,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4694,6 +4694,12 @@
         "_folderSanitizedV202": true
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-12 21:19:54",
+          "category": "Security",
+          "action": "Password Changed / Reset by Administrator",
+          "detail": "Administrator updated password & profile for Tien Lam (lamvt.sep@gmail.com)."
+        },
         {
           "timestamp": "2026-12-12 21:19:22",
           "category": "Security",
