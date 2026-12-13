@@ -33560,7 +33560,6 @@ function renderNewsTab(renderOpts = {}) {
           <h4 class="mag-brief-title">${renderScientificTitleHtml(art.title)}</h4>
           <div class="mag-brief-foot">
             <span>📅 ${escapeHtml(art.published_date || "")}</span>
-            <span class="news-view-inline" data-news-view-id="${escapeHtml(art.id)}" data-view-fmt="short" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(art), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(art), "short"))}</span>
             ${art.source_name ? `<span style="color:#1d4ed8; font-weight:700;">${escapeHtml(art.source_name)}</span>` : ""}
           </div>
         </div>
@@ -33699,7 +33698,6 @@ function renderNewsTab(renderOpts = {}) {
               <span class="news-category-badge ${leadBadgeClass}">${escapeHtml(featuredLead.category || "Science News")}</span>
               ${leadIsDraft ? `<span class="news-card-status-badge status-badge-draft">Draft</span>` : ""}
               <span class="news-card-date">📅 ${escapeHtml(featuredLead.published_date || "")}</span>
-              <span class="news-view-badge" data-news-view-id="${escapeHtml(featuredLead.id)}" data-view-fmt="long" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(featuredLead), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(featuredLead), "long"))}</span>
               ${featuredLead.source_name ? (featuredLead.source_url
                 ? `<a href="${escapeHtml(featuredLead.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill" onclick="event.stopPropagation()">📰 ${escapeHtml(featuredLead.source_name)} ↗</a>`
                 : `<span class="mag-source-pill">📰 ${escapeHtml(featuredLead.source_name)}</span>`) : ""}
@@ -33715,7 +33713,7 @@ function renderNewsTab(renderOpts = {}) {
               </div>
             ` : ""}
             <div class="news-card-authors" style="margin-bottom:12px;">
-              <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(featuredLead, "Vu Tien Lam"))}
+              ${escapeHtml(formatCleanBylineNames(featuredLead, "Vu Tien Lam"))}
             </div>
             <div class="mag-lead-footer">
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -33829,7 +33827,6 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
             ${article.is_featured ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; padding:1px 6px; border-radius:4px;">★ COVER</span>` : ""}
             ${isAdmin || isDraft ? statusBadge : ""}
             <span class="news-vol-art-date">📅 ${escapeHtml(article.published_date || article.received_date || "")}</span>
-            <span class="news-view-badge" data-news-view-id="${escapeHtml(article.id)}" data-view-fmt="long" title="${escapeHtml(formatNewsViewLabel(getArticleViewCount(article), "long"))}">👁️ ${escapeHtml(formatNewsViewLabel(getArticleViewCount(article), "long"))}</span>
             ${article.source_name ? (article.source_url
               ? `<a href="${escapeHtml(article.source_url)}" target="_blank" rel="noopener noreferrer" class="mag-source-pill">📰 ${escapeHtml(article.source_name)} ↗</a>`
               : `<span class="mag-source-pill">📰 ${escapeHtml(article.source_name)}</span>`) : ""}
@@ -33839,7 +33836,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
           </h4>
           ${article.subtitle ? `<div style="font-size:12.8px; color:#6b4e38; font-weight:600; margin-bottom:5px;">${escapeHtml(article.subtitle)}</div>` : ""}
           <div class="news-vol-art-authors">
-            <strong>By:</strong> ${escapeHtml(formatCleanBylineNames(article, "SKKU Editorial Desk"))}
+            ${escapeHtml(formatCleanBylineNames(article, "SKKU Editorial Desk"))}
           </div>
           ${shouldRenderNewsSummary(article) ? `
             <div class="news-vol-art-abstract">
