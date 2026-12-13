@@ -2127,6 +2127,8 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
         nk = 0; ns = 1; neig = 0; ef_ha = 0.0; nelec = 0.0
         ef_ha_spins = []
         nelec_spins = []
+        neig_spins = []
+        has_explicit_ef = False
         vecs_bohr = []
         i = 0
         while i < len(lines):
@@ -2139,24 +2141,33 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
                 nums = []
                 for tok in l.split()[3:]:
                     try:
-                        nums.append(float(tok))
+                        nums.append(float(tok.replace("D", "E").replace("d", "e")))
                     except Exception:
                         pass
                 if nums:
                     nelec_spins = nums
                     nelec = sum(nums) if len(nums) > 1 else nums[0]
             elif l.startswith("Number of eigenvalues"):
-                neig = int(l.split()[3])
+                e_nums = []
+                for tok in l.split()[3:]:
+                    try:
+                        e_nums.append(int(tok))
+                    except Exception:
+                        pass
+                if e_nums:
+                    neig_spins = e_nums
+                    neig = e_nums[0]
             elif l.startswith("Fermi energ"):
                 nums = []
                 for tok in l.split():
                     try:
-                        nums.append(float(tok))
+                        nums.append(float(tok.replace("D", "E").replace("d", "e")))
                     except Exception:
                         pass
                 if nums:
                     ef_ha_spins = nums
                     ef_ha = sum(nums) / len(nums)
+                    has_explicit_ef = True
             elif l.startswith("Unit cell vectors"):
                 for k in range(1, 4):
                     if i + k < len(lines):
@@ -2183,12 +2194,19 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
                 for s in range(ns):
                     if i < len(lines) and lines[i].strip().startswith("Spin component"):
                         i += 1
+                    nb_s = neig_spins[s] if s < len(neig_spins) else neig
                     ev_list = []
-                    for b in range(neig):
-                        if i < len(lines):
-                            val_ha = float(lines[i].strip())
-                            ev_list.append(round((val_ha - ef_ha) * HA_EV, 5))
-                            i += 1
+                    while len(ev_list) < nb_s and i < len(lines):
+                        sl = lines[i].strip()
+                        if sl.startswith("K-point") or sl.startswith("Spin component"):
+                            break
+                        if sl:
+                            try:
+                                val_ha = float(sl.replace("D", "E").replace("d", "e"))
+                                ev_list.append(round((val_ha - ef_ha) * HA_EV, 5))
+                            except Exception:
+                                pass
+                        i += 1
                     spins.append(ev_list)
                 if 0 <= kidx < len(kpts):
                     kpts[kidx] = {"k": [round(kx, 5), round(ky, 5), round(kz, 5)], "w": round(wt, 5), "e": spins}
@@ -2197,8 +2215,9 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
         kpts = [k for k in kpts if k is not None]
         if not kpts:
             return None
+        max_neig = max([neig] + neig_spins + [len(sp) for kp in kpts for sp in kp["e"]]) if kpts else neig
         keep_bands = []
-        for b in range(neig):
+        for b in range(max_neig):
             vals = []
             for kp in kpts:
                 for sp in kp["e"]:
@@ -2206,6 +2225,33 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
                         vals.append(sp[b])
             if vals and max(vals) >= -e_window and min(vals) <= e_window:
                 keep_bands.append(b)
+        keep_set = set(keep_bands)
+        dropped_below_spins = []
+        for s in range(ns):
+            db_s = 0
+            for b in range(max_neig):
+                if b in keep_set:
+                    continue
+                svals = [kp["e"][s][b] for kp in kpts if s < len(kp["e"]) and b < len(kp["e"][s])]
+                if svals and max(svals) < 0.0:
+                    db_s += 1
+            dropped_below_spins.append(db_s)
+        dropped_below = min(dropped_below_spins) if dropped_below_spins else 0
+        g_spin = 1
+        if ns == 1:
+            g_spin = 2
+            if nelec > 0 and kpts:
+                w_sum = 0.0
+                occ_ef = 0.0
+                for kp in kpts:
+                    wk = abs(kp.get("w", 0.0)) or (1.0 / len(kpts))
+                    w_sum += wk
+                    sp0 = kp["e"][0] if kp["e"] else []
+                    occ_ef += wk * sum(1 for ev in sp0 if ev <= 1e-3)
+                if w_sum > 0:
+                    occ_avg = occ_ef / w_sum
+                    if abs(occ_avg - nelec) + 0.25 < abs(occ_avg - nelec * 0.5):
+                        g_spin = 1
         all_e_by_k = [kp["e"] for kp in kpts]
         for kp in kpts:
             kp["e"] = [[round(sp[b], 5) for b in keep_bands if b < len(sp)] for sp in kp["e"]]
@@ -2227,12 +2273,17 @@ def _parse_castep_bands_backend(bands_path: str, e_window: float = 12.0):
             "nk": len(kpts),
             "ns": ns,
             "neig": len(keep_bands),
-            "total_bands": neig,
+            "neig_spins": neig_spins or [neig],
+            "total_bands": max_neig,
+            "dropped_below": dropped_below,
+            "dropped_below_spins": dropped_below_spins,
+            "g_spin": g_spin,
             "nelec": round(nelec, 4),
             "nelec_spins": [round(x, 4) for x in nelec_spins],
             "ef_ha": round(ef_ha, 6),
             "ef_ev": round(ef_ha * HA_EV, 5),
             "ef_ev_spins": [round(x * HA_EV, 5) for x in ef_ha_spins],
+            "has_explicit_ef": has_explicit_ef,
             "vecs_bohr": [[round(x, 6) for x in v] for v in vecs_bohr] if len(vecs_bohr) == 3 else [],
             "vol_bohr3": round(vol_bohr3, 5),
             "vol_a3": round(vol_bohr3 * (BOHR_TO_ANG ** 3), 5),

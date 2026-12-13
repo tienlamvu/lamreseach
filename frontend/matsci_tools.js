@@ -2020,9 +2020,11 @@ window.CastepKPathEngine = (function () {
 function parseCastepBandsTextClient(bandsText) {
   if (!bandsText) return null;
   const HA_EV = 27.211386245988;
+  const toNum = (s) => parseFloat(String(s).trim().replace(/d([+-]?\d+)/gi, "e$1"));
   const lines = bandsText.replace(/\r\n/g, "\n").split("\n");
   let nk = 0, ns = 1, neig = 0, efHa = 0.0, nelec = 0.0;
-  let efHaSpins = [], nelecSpins = [];
+  let efHaSpins = [], nelecSpins = [], neigSpins = [];
+  let hasExplicitEf = false;
   let vecsBohr = [];
   let i = 0;
   while (i < lines.length) {
@@ -2030,22 +2032,28 @@ function parseCastepBandsTextClient(bandsText) {
     if (l.startsWith("Number of k-points")) nk = parseInt(l.split(/\s+/).pop(), 10);
     else if (l.startsWith("Number of spin components")) ns = parseInt(l.split(/\s+/).pop(), 10);
     else if (l.startsWith("Number of electrons")) {
-      const nums = l.split(/\s+/).slice(3).map(Number).filter(v => !isNaN(v));
+      const nums = l.split(/\s+/).slice(3).map(toNum).filter(v => Number.isFinite(v));
       if (nums.length) {
         nelecSpins = nums;
         nelec = nums.length > 1 ? nums.reduce((a, b) => a + b, 0) : nums[0];
       }
-    } else if (l.startsWith("Number of eigenvalues")) neig = parseInt(l.split(/\s+/)[3], 10);
-    else if (l.startsWith("Fermi energ")) {
-      const nums = l.split(/\s+/).map(Number).filter(v => !isNaN(v));
+    } else if (l.startsWith("Number of eigenvalues")) {
+      const nums = l.split(/\s+/).slice(3).map(tok => parseInt(tok, 10)).filter(v => Number.isFinite(v) && v > 0);
+      if (nums.length) {
+        neigSpins = nums;
+        neig = nums[0];
+      }
+    } else if (l.startsWith("Fermi energ")) {
+      const nums = l.split(/\s+/).map(toNum).filter(v => Number.isFinite(v));
       if (nums.length) {
         efHaSpins = nums;
         efHa = nums.reduce((a, b) => a + b, 0) / nums.length;
+        hasExplicitEf = true;
       }
     } else if (l.startsWith("Unit cell vectors")) {
       for (let k = 1; k <= 3; k++) {
         if (i + k < lines.length) {
-          const vp = lines[i + k].trim().split(/\s+/).map(Number).filter(v => !isNaN(v));
+          const vp = lines[i + k].trim().split(/\s+/).map(toNum).filter(v => Number.isFinite(v));
           if (vp.length >= 3) vecsBohr.push([vp[0], vp[1], vp[2]]);
         }
       }
@@ -2060,18 +2068,21 @@ function parseCastepBandsTextClient(bandsText) {
     if (l.startsWith("K-point")) {
       const p = l.split(/\s+/);
       const kidx = parseInt(p[1], 10) - 1;
-      const kx = parseFloat(p[2]), ky = parseFloat(p[3]), kz = parseFloat(p[4]), wt = parseFloat(p[5]);
+      const kx = toNum(p[2]), ky = toNum(p[3]), kz = toNum(p[4]), wt = toNum(p[5]);
       i++;
       const spins = [];
       for (let s = 0; s < ns; s++) {
         if (i < lines.length && lines[i].trim().startsWith("Spin component")) i++;
+        const nbS = (s < neigSpins.length && neigSpins[s] > 0) ? neigSpins[s] : neig;
         const evs = [];
-        for (let b = 0; b < neig; b++) {
-          if (i < lines.length) {
-            const valHa = parseFloat(lines[i].trim());
-            evs.push(Math.round((valHa - efHa) * HA_EV * 10000) / 10000);
-            i++;
+        while (evs.length < nbS && i < lines.length) {
+          const sl = lines[i].trim();
+          if (sl.startsWith("K-point") || sl.startsWith("Spin component")) break;
+          if (sl) {
+            const valHa = toNum(sl);
+            if (Number.isFinite(valHa)) evs.push(Math.round((valHa - efHa) * HA_EV * 10000) / 10000);
           }
+          i++;
         }
         spins.push(evs);
       }
@@ -2084,6 +2095,25 @@ function parseCastepBandsTextClient(bandsText) {
   }
   const validKpts = kpts.filter(Boolean);
   if (!validKpts.length) return null;
+  let gSpin = 1;
+  if (ns === 1) {
+    gSpin = 2;
+    if (nelec > 0) {
+      let wSum = 0, occEf = 0;
+      for (let k = 0; k < validKpts.length; k++) {
+        const wk = Math.abs(validKpts[k].w) || (1.0 / validKpts.length);
+        wSum += wk;
+        const arr = validKpts[k].e?.[0] || [];
+        let c = 0;
+        for (let b = 0; b < arr.length; b++) if (arr[b] <= 1e-3) c++;
+        occEf += wk * c;
+      }
+      if (wSum > 0) {
+        const occAvg = occEf / wSum;
+        if (Math.abs(occAvg - nelec) + 0.25 < Math.abs(occAvg - 0.5 * nelec)) gSpin = 1;
+      }
+    }
+  }
   let volBohr3 = 0;
   if (vecsBohr.length === 3) {
     const [a, b, c] = vecsBohr;
@@ -2097,11 +2127,16 @@ function parseCastepBandsTextClient(bandsText) {
     nk: validKpts.length,
     ns,
     neig,
+    neig_spins: neigSpins.length ? neigSpins : [neig],
+    dropped_below: 0,
+    dropped_below_spins: new Array(ns).fill(0),
+    g_spin: gSpin,
     nelec,
     nelec_spins: nelecSpins,
     ef_ha: efHa,
     ef_ev: efHa * HA_EV,
     ef_ev_spins: efHaSpins.map(x => x * HA_EV),
+    has_explicit_ef: hasExplicitEf,
     vecs_bohr: vecsBohr,
     vol_bohr3: volBohr3,
     kpoints: validKpts
@@ -2406,7 +2441,10 @@ function enrichCastepJobSummary(job) {
     if (bgM) bandGapEv = parseFloat(bgM[1]);
   }
   if (bandGapEv === null && job.bandstr_bands) {
-    const bgInfo = computeBandGapFromBandsObj(job.bandstr_bands);
+    const bgInfo = computeBandGapFromBandsObj(job.bandstr_bands, {
+      castepText: job.castep_text || "",
+      scfDosObj: job.dos_bands || null
+    });
     if (bgInfo) bandGapEv = bgInfo.gapEv;
   }
 
@@ -6529,39 +6567,367 @@ function generateCastepXyzContent() {
 // 7. Electronic Band Structure, DOS/PDOS & Convergence Plotters
 // ============================================================================
 
-function computeBandGapFromBandsObj(bandsObj) {
-  if (!bandsObj || !bandsObj.kpoints || !bandsObj.kpoints.length) return null;
-  const calcForSpin = (sIdx) => {
-    let vbm = -1e9, cbm = 1e9, vbmK = 0, cbmK = 0;
-    bandsObj.kpoints.forEach((kp, kIdx) => {
-      const spinBands = kp.e?.[sIdx];
-      if (!spinBands) return;
-      spinBands.forEach(ev => {
-        if (ev <= 0.005 && ev > vbm) { vbm = ev; vbmK = kIdx; }
-        if (ev > 0.005 && ev < cbm) { cbm = ev; cbmK = kIdx; }
-      });
-    });
-    if (vbm < -1e5 || cbm > 1e5) return null;
-    const gap = Math.max(0, cbm - vbm);
+function resolveCastepBandsVbmAndGap(bandsObj, opts = {}) {
+  // Authoritative Materials Studio-matched band-filling VBM/CBM & band-gap solver.
+  // Uses exact electron occupancy (nelec / nelec_spins, spin degeneracy g_spin for
+  // non-spin/SOC/collinear, and backend-pruned offset dropped_below_spins) rather than
+  // brittle threshold tests around E=0, so semiconductors stay VBM-aligned even when
+  // raw CASTEP E_F sits near a band edge or suffers from SCF k-mesh/smearing offset.
+  if (!bandsObj || !Array.isArray(bandsObj.kpoints) || !bandsObj.kpoints.length) return null;
+  const kpts = bandsObj.kpoints;
+  const nk = kpts.length;
+  const ns = Math.max(1, bandsObj.ns || 1);
+  const nelec = Number(bandsObj.nelec) || 0;
+  const nelecSpins = Array.isArray(bandsObj.nelec_spins)
+    ? bandsObj.nelec_spins.map(Number).filter(v => Number.isFinite(v))
+    : [];
+  const dropSpins = Array.isArray(bandsObj.dropped_below_spins) ? bandsObj.dropped_below_spins : null;
+  const dropBase = Number(bandsObj.dropped_below) || 0;
+  const getDrop = (s) => (dropSpins && s < dropSpins.length) ? (Number(dropSpins[s]) || 0) : dropBase;
+
+  // Build per-spin band extrema envelopes [bMin, bMax]
+  const spinEnvelopes = [];
+  for (let s = 0; s < ns; s++) {
+    let nbS = 0;
+    for (let k = 0; k < nk; k++) {
+      const len = kpts[k]?.e?.[s]?.length || 0;
+      if (len > nbS) nbS = len;
+    }
+    const envs = [];
+    for (let b = 0; b < nbS; b++) {
+      let bMin = 1e9, bMax = -1e9, minK = 0, maxK = 0, cnt = 0;
+      for (let k = 0; k < nk; k++) {
+        const ev = kpts[k]?.e?.[s]?.[b];
+        if (!Number.isFinite(ev)) continue;
+        cnt++;
+        if (ev < bMin) { bMin = ev; minK = k; }
+        if (ev > bMax) { bMax = ev; maxK = k; }
+      }
+      if (cnt > 0) envs.push({ b, bMin, bMax, minK, maxK });
+    }
+    spinEnvelopes.push(envs);
+  }
+  if (!spinEnvelopes[0]?.length) return null;
+
+  // Determine spin degeneracy g_spin (1 for collinear or non-collinear/SOC spinor; 2 for spin-unpolarized)
+  const castepText = String(opts.castepText || "");
+  const hasSocFlag = /spin-orbit coupling\s*:\s*on|spin_treatment\s*:\s*vector|spin_orbit_coupling\s*:\s*true/i.test(castepText);
+  let gSpin = 1;
+  if (ns === 1) {
+    if (hasSocFlag) {
+      gSpin = 1;
+    } else if (bandsObj.g_spin === 1 || bandsObj.g_spin === 2) {
+      gSpin = bandsObj.g_spin;
+    } else {
+      gSpin = 2;
+      if (nelec >= 2.5) {
+        let wSum = 0, occEf = 0;
+        for (let k = 0; k < nk; k++) {
+          const wk = Math.abs(kpts[k].w) || (1.0 / nk);
+          wSum += wk;
+          const arr = kpts[k].e?.[0] || [];
+          let c = 0;
+          for (let b = 0; b < arr.length; b++) if (arr[b] <= 1e-3) c++;
+          occEf += wk * (c + getDrop(0));
+        }
+        if (wSum > 0) {
+          const occAvg = occEf / wSum;
+          if (Math.abs(occAvg - nelec) + 0.25 < Math.abs(occAvg - 0.5 * nelec)) gSpin = 1;
+        }
+      }
+    }
+  }
+
+  const evalSpinBoundary = (s, localOccCount) => {
+    const envs = spinEnvelopes[s];
+    if (!envs || !envs.length) return null;
+    const vIdx = localOccCount - 1;
+    const cIdx = localOccCount;
+    if (vIdx < 0 || cIdx >= envs.length) return null;
+    const vEnv = envs[vIdx];
+    const cEnv = envs[cIdx];
+    const rawGap = cEnv.bMin - vEnv.bMax;
+    let directGapEv = rawGap;
+    if (rawGap > 0) {
+      let minD = 1e9;
+      for (let k = 0; k < nk; k++) {
+        const evV = kpts[k]?.e?.[s]?.[vEnv.b];
+        const evC = kpts[k]?.e?.[s]?.[cEnv.b];
+        if (Number.isFinite(evV) && Number.isFinite(evC)) {
+          const d = evC - evV;
+          if (d < minD) minD = d;
+        }
+      }
+      if (minD < 1e8) directGapEv = Math.max(0, minD);
+    }
     return {
-      gapEv: Math.round(gap * 1000) / 1000,
-      vbmEv: Math.round(vbm * 1000) / 1000,
-      cbmEv: Math.round(cbm * 1000) / 1000,
-      isDirect: vbmK === cbmK,
-      vbmK, cbmK
+      vbmEv: Math.round(vEnv.bMax * 10000) / 10000,
+      cbmEv: Math.round(cEnv.bMin * 10000) / 10000,
+      vbmK: vEnv.maxK,
+      cbmK: cEnv.minK,
+      vbmBand: vEnv.b,
+      cbmBand: cEnv.b,
+      gapEv: Math.round(Math.max(0, rawGap) * 1000) / 1000,
+      directGapEv: Math.round(Math.max(0, directGapEv) * 1000) / 1000,
+      rawGap,
+      isDirect: vEnv.maxK === cEnv.minK,
+      hasChannelGap: rawGap > 0.015
     };
   };
-  const up = calcForSpin(0);
-  const dn = (bandsObj.ns >= 2) ? calcForSpin(1) : null;
-  if (!up) return null;
-  const overallGap = dn ? Math.min(up.gapEv, dn.gapEv) : up.gapEv;
-  let phase = overallGap > 0.03 ? "Semiconductor / Insulator" : "Metallic";
-  if (dn) {
-    if ((up.gapEv > 0.05 && dn.gapEv <= 0.05) || (dn.gapEv > 0.05 && up.gapEv <= 0.05)) phase = "Half-Metal";
-    else if (up.gapEv > 0.05 && dn.gapEv > 0.05) phase = Math.abs(up.gapEv - dn.gapEv) > 0.03 ? "Spin-Split Semiconductor" : "Collinear Semiconductor";
-    else phase = "Collinear Spin-Polarized Metal";
+
+  // Weighted occupied state count below raw E_F=0 for a spin channel (including pruned core bands)
+  const avgOccBelowZero = (s) => {
+    let wSum = 0, acc = 0;
+    for (let k = 0; k < nk; k++) {
+      const wk = Math.abs(kpts[k].w) || (1.0 / nk);
+      wSum += wk;
+      const arr = kpts[k]?.e?.[s] || [];
+      let c = 0;
+      for (let b = 0; b < arr.length; b++) if (arr[b] <= 0.005) c++;
+      acc += wk * (c + getDrop(s));
+    }
+    return wSum > 0 ? (acc / wSum) : getDrop(s);
+  };
+
+  // Heuristic fallback for synthetic band objects lacking nelec, or per-spin metallic/half-metal channel gaps around E=0
+  const fallbackChannelNearZero = (s) => {
+    const envs = spinEnvelopes[s];
+    if (!envs || !envs.length) return null;
+    let crossesZero = false;
+    let bestBoundary = null;
+    let bestScore = 1e9;
+    for (let i = 0; i < envs.length; i++) {
+      const en = envs[i];
+      if (en.bMin < -0.025 && en.bMax > 0.025) crossesZero = true;
+      if (i + 1 < envs.length) {
+        const nextEn = envs[i + 1];
+        const g = nextEn.bMin - en.bMax;
+        if (g > 0.015) {
+          const mid = 0.5 * (en.bMax + nextEn.bMin);
+          const distZero = (en.bMax <= 0.025 && nextEn.bMin >= -0.025) ? 0.0 : Math.abs(mid);
+          if (distZero < 1.2 && distZero < bestScore) {
+            bestScore = distZero;
+            bestBoundary = i + 1;
+          }
+        }
+      }
+    }
+    if (!crossesZero && bestBoundary !== null) {
+      return evalSpinBoundary(s, bestBoundary);
+    }
+    // Classic point scan when bands overlap/cross zero -> Metallic
+    let vbm = -1e9, cbm = 1e9, vbmK = 0, cbmK = 0, vbmB = -1, cbmB = -1;
+    for (let k = 0; k < nk; k++) {
+      const arr = kpts[k]?.e?.[s] || [];
+      for (let b = 0; b < arr.length; b++) {
+        const ev = arr[b];
+        if (!Number.isFinite(ev)) continue;
+        if (ev <= 0.005 && ev > vbm) { vbm = ev; vbmK = k; vbmB = b; }
+        if (ev > 0.005 && ev < cbm) { cbm = ev; cbmK = k; cbmB = b; }
+      }
+    }
+    if (vbm < -1e5 || cbm > 1e5) return null;
+    const rawGap = crossesZero ? 0 : Math.max(0, cbm - vbm);
+    return {
+      vbmEv: Math.round(vbm * 10000) / 10000,
+      cbmEv: Math.round(cbm * 10000) / 10000,
+      vbmK, cbmK,
+      vbmBand: vbmB, cbmBand: cbmB,
+      gapEv: Math.round(rawGap * 1000) / 1000,
+      directGapEv: Math.round(rawGap * 1000) / 1000,
+      rawGap,
+      isDirect: vbmK === cbmK,
+      hasChannelGap: !crossesZero && rawGap > 0.015
+    };
+  };
+
+  if (ns === 1) {
+    let ch = null;
+    let method = "band_gap_fallback";
+    const targetOcc = nelec / gSpin;
+    const roundOcc = Math.round(targetOcc);
+    if (nelec > 0 && roundOcc >= 1 && Math.abs(targetOcc - roundOcc) <= 0.12) {
+      const occRes = evalSpinBoundary(0, roundOcc - getDrop(0));
+      if (occRes) {
+        ch = occRes;
+        method = "nelec_occ";
+      }
+    }
+    if (!ch) ch = fallbackChannelNearZero(0);
+    if (!ch) return null;
+    const hasGap = ch.hasChannelGap;
+    return {
+      ...ch,
+      gapEv: hasGap ? ch.gapEv : 0,
+      hasGap,
+      isCollinear: false,
+      upGapEv: hasGap ? ch.gapEv : 0,
+      dnGapEv: null,
+      phase: hasGap ? "Semiconductor / Insulator" : "Metallic",
+      gSpin,
+      nOccSpins: method === "nelec_occ" ? [roundOcc] : null,
+      method
+    };
   }
-  return { ...up, gapEv: overallGap, upGapEv: up.gapEv, dnGapEv: dn ? dn.gapEv : null, isCollinear: !!dn, phase };
+
+  // Collinear spin-polarized (ns >= 2)
+  const scfDos = opts.scfDosObj || null;
+  const srcNelecSpins = nelecSpins.length >= 2
+    ? nelecSpins
+    : (Array.isArray(scfDos?.nelec_spins) && scfDos.nelec_spins.length >= 2 ? scfDos.nelec_spins.map(Number) : []);
+  const nTotRaw = nelec > 0 ? nelec : (srcNelecSpins.length >= 2 ? (srcNelecSpins[0] + srcNelecSpins[1]) : 0);
+  const nTotInt = Math.round(nTotRaw);
+  const drop0 = getDrop(0), drop1 = getDrop(1);
+
+  if (nTotRaw > 0 && Math.abs(nTotRaw - nTotInt) <= 0.15) {
+    const candPairs = [];
+    const seenPair = new Set();
+    const pushPair = (n0, n1) => {
+      if (n0 < 1 || n1 < 1) return;
+      const key = `${n0}|${n1}`;
+      if (!seenPair.has(key)) { seenPair.add(key); candPairs.push([n0, n1]); }
+    };
+
+    let explicitSpinInt = false;
+    if (srcNelecSpins.length >= 2) {
+      const r0 = Math.round(srcNelecSpins[0]);
+      const r1 = Math.round(srcNelecSpins[1]);
+      if (r0 + r1 === nTotInt) {
+        const spread = Math.abs(srcNelecSpins[0] - r0) + Math.abs(srcNelecSpins[1] - r1);
+        if (spread <= 0.16) explicitSpinInt = true;
+        pushPair(r0, r1);
+        // Allow small thermal-smearing recovery near integer spin split only
+        if (spread <= 0.6) {
+          for (const d of [-1, 1, -2, 2]) pushPair(r0 + d, nTotInt - (r0 + d));
+        }
+      }
+    } else {
+      const occ0 = avgOccBelowZero(0);
+      const occ1 = avgOccBelowZero(1);
+      const sumOcc = occ0 + occ1;
+      const guess0 = sumOcc > 0 ? Math.round(nTotInt * (occ0 / sumOcc)) : Math.floor(nTotInt / 2);
+      if (nTotInt % 2 === 0 && Math.abs(occ0 - occ1) <= 1.2) pushPair(nTotInt / 2, nTotInt / 2);
+      pushPair(guess0, nTotInt - guess0);
+      for (const d of [-1, 1, -2, 2]) pushPair(guess0 + d, nTotInt - (guess0 + d));
+    }
+
+    for (let pi = 0; pi < candPairs.length; pi++) {
+      const [n0, n1] = candPairs[pi];
+      const s0 = evalSpinBoundary(0, n0 - drop0);
+      const s1 = evalSpinBoundary(1, n1 - drop1);
+      if (!s0 || !s1) continue;
+      const gVbm = Math.max(s0.vbmEv, s1.vbmEv);
+      const gCbm = Math.min(s0.cbmEv, s1.cbmEv);
+      const gGap = gCbm - gVbm;
+      if (s0.hasChannelGap && s1.hasChannelGap && gGap > 0.015) {
+        // Primary explicit integer split is unconditional; neighbor scans require gap proximity to SCF E_F
+        const isPrimary = pi === 0 && explicitSpinInt;
+        const gapMidDist = Math.abs(0.5 * (gVbm + gCbm));
+        if (isPrimary || gapMidDist <= 3.5) {
+          const vbmSrc = s0.vbmEv >= s1.vbmEv ? s0 : s1;
+          const cbmSrc = s0.cbmEv <= s1.cbmEv ? s0 : s1;
+          const gapRounded = Math.round(gGap * 1000) / 1000;
+          const phase = Math.abs(s0.gapEv - s1.gapEv) > 0.03 ? "Spin-Split Semiconductor" : "Collinear Semiconductor";
+          return {
+            vbmEv: Math.round(gVbm * 10000) / 10000,
+            cbmEv: Math.round(gCbm * 10000) / 10000,
+            vbmK: vbmSrc.vbmK,
+            cbmK: cbmSrc.cbmK,
+            vbmBand: vbmSrc.vbmBand,
+            cbmBand: cbmSrc.cbmBand,
+            gapEv: gapRounded,
+            rawGap: gGap,
+            isDirect: vbmSrc.vbmK === cbmSrc.cbmK,
+            hasGap: true,
+            isCollinear: true,
+            up: s0,
+            dn: s1,
+            upGapEv: s0.gapEv,
+            dnGapEv: s1.gapEv,
+            phase,
+            gSpin: 1,
+            nOccSpins: [n0, n1],
+            method: "nelec_occ"
+          };
+        }
+      }
+    }
+  }
+
+  // Metal / Half-Metal fallback: evaluate each spin channel around E=0 (preferring integer spin occ if exact)
+  const resolveSpinMetalOrHm = (s) => {
+    const drop = getDrop(s);
+    if (srcNelecSpins.length >= 2 && Number.isFinite(srcNelecSpins[s])) {
+      const rS = Math.round(srcNelecSpins[s]);
+      if (Math.abs(srcNelecSpins[s] - rS) <= 0.08) {
+        const res = evalSpinBoundary(s, rS - drop);
+        if (res && res.hasChannelGap && res.vbmEv <= 0.03 && res.cbmEv >= -0.03) return res;
+      }
+    }
+    return fallbackChannelNearZero(s);
+  };
+  const up = resolveSpinMetalOrHm(0);
+  const dn = resolveSpinMetalOrHm(1);
+  if (!up || !dn) return null;
+
+  // If no nelec metadata existed at all, check if both fallback channels actually form a common semiconductor gap
+  const gVbmFb = Math.max(up.vbmEv, dn.vbmEv);
+  const gCbmFb = Math.min(up.cbmEv, dn.cbmEv);
+  const gGapFb = gCbmFb - gVbmFb;
+  const bothGappedFb = nTotRaw <= 0 && up.hasChannelGap && dn.hasChannelGap && gGapFb > 0.015;
+  if (bothGappedFb) {
+    const vSrc = up.vbmEv >= dn.vbmEv ? up : dn;
+    const cSrc = up.cbmEv <= dn.cbmEv ? up : dn;
+    return {
+      vbmEv: Math.round(gVbmFb * 10000) / 10000,
+      cbmEv: Math.round(gCbmFb * 10000) / 10000,
+      vbmK: vSrc.vbmK,
+      cbmK: cSrc.cbmK,
+      vbmBand: vSrc.vbmBand,
+      cbmBand: cSrc.cbmBand,
+      gapEv: Math.round(gGapFb * 1000) / 1000,
+      rawGap: gGapFb,
+      isDirect: vSrc.vbmK === cSrc.cbmK,
+      hasGap: true,
+      isCollinear: true,
+      up, dn,
+      upGapEv: up.gapEv,
+      dnGapEv: dn.gapEv,
+      phase: Math.abs(up.gapEv - dn.gapEv) > 0.03 ? "Spin-Split Semiconductor" : "Collinear Semiconductor",
+      gSpin: 1,
+      nOccSpins: null,
+      method: "band_gap_fallback"
+    };
+  }
+
+  const upG = up.hasChannelGap ? up.gapEv : 0;
+  const dnG = dn.hasChannelGap ? dn.gapEv : 0;
+  const isHm = (upG > 0.05 && dnG <= 0.05) || (dnG > 0.05 && upG <= 0.05);
+  return {
+    vbmEv: 0,
+    cbmEv: 0,
+    vbmK: up.vbmK,
+    cbmK: up.cbmK,
+    vbmBand: up.vbmBand,
+    cbmBand: up.cbmBand,
+    gapEv: 0,
+    rawGap: 0,
+    isDirect: false,
+    hasGap: false,
+    isCollinear: true,
+    up, dn,
+    upGapEv: upG,
+    dnGapEv: dnG,
+    phase: isHm ? "Half-Metal" : "Collinear Spin-Polarized Metal",
+    gSpin: 1,
+    nOccSpins: null,
+    method: nTotRaw > 0 ? "nelec_occ" : "band_gap_fallback"
+  };
+}
+window.resolveCastepBandsVbmAndGap = resolveCastepBandsVbmAndGap;
+
+function computeBandGapFromBandsObj(bandsObj, opts = {}) {
+  return resolveCastepBandsVbmAndGap(bandsObj, opts);
 }
 
 function setCastepElecWindow(emin, emax) {
@@ -6705,118 +7071,124 @@ const PDOS_CURVE_PALETTE = [
 ];
 
 function computeElectronicEnergyAlignment(job, alignMode = "vbm_auto") {
-  // Exact physics synchronization between Materials Studio .xcd (VBM = 0 for semiconductors,
-  // E_F = 0 for metals) and raw CASTEP .bands / .pdos_bin (mid-gap E_F = 0).
+  // Authoritative energy-zero alignment synchronizing Materials Studio .xcd (VBM = 0 for
+  // semiconductors, E_F = 0 for metals/half-metals) with CASTEP .bands / .pdos_bin.
   const bandObj = job?.bandstr_bands || null;
   const dosObj  = job?.dos_bands || null;
   const pbObj   = job?.pdos_bin_data || null;
   const refObj  = bandObj || dosObj;
 
-  // 1) Inspect raw bands eigenvalues across ALL spins & k-points to detect gap & raw VBM/CBM
-  let vbmRaw = -1e9, cbmRaw = 1e9;
-  let anyBandCrossesZero = false;
-  if (refObj && Array.isArray(refObj.kpoints) && refObj.kpoints.length) {
-    const ns = refObj.ns || 1;
-    for (let s = 0; s < ns; s++) {
-      const nb = (refObj.kpoints[0]?.e?.[s] || []).length;
-      for (let b = 0; b < nb; b++) {
-        let bMin = 1e9, bMax = -1e9;
-        for (let k = 0; k < refObj.kpoints.length; k++) {
-          const ev = refObj.kpoints[k]?.e?.[s]?.[b];
-          if (ev === undefined || !Number.isFinite(ev)) continue;
-          if (ev < bMin) bMin = ev;
-          if (ev > bMax) bMax = ev;
-          if (ev <= 0.015 && ev > vbmRaw) vbmRaw = ev;
-          if (ev > 0.015 && ev < cbmRaw) cbmRaw = ev;
-        }
-        if (bMin < -0.025 && bMax > 0.025) anyBandCrossesZero = true;
-      }
-    }
-  }
-  const hasRawGap = (!anyBandCrossesZero && vbmRaw > -1e5 && cbmRaw < 1e5 && (cbmRaw - vbmRaw) >= 0.04);
+  // 1) Resolve authoritative VBM/CBM & band gap from electron occupancy (not naive E<=0.015 scans!)
+  const gapRes = refObj
+    ? resolveCastepBandsVbmAndGap(refObj, { castepText: job?.castep_text || "", scfDosObj: dosObj })
+    : null;
+  const hasRawGap = !!(gapRes && gapRes.hasGap && Number.isFinite(gapRes.vbmEv) && Number.isFinite(gapRes.cbmEv));
+  const vbmRaw = (gapRes && Number.isFinite(gapRes.vbmEv)) ? gapRes.vbmEv : null;
+  const cbmRaw = (gapRes && Number.isFinite(gapRes.cbmEv)) ? gapRes.cbmEv : null;
 
-  // 2) Inspect Materials Studio band_xcd VBM/CBM if present
-  let hasBandXcd = !!(job?.band_xcd?.series?.length);
-  let vbmXcd = -1e9, cbmXcd = 1e9;
+  // 2) Inspect Materials Studio band_xcd per segment to verify whether XCD zero is already at VBM
+  const hasBandXcd = !!(job?.band_xcd?.series?.length);
+  let vbmXcd = -1e9, cbmXcd = 1e9, xcdCrossesZero = false;
   if (hasBandXcd) {
     job.band_xcd.series.forEach(s => {
       (s.segments || []).forEach(seg => {
-        seg.forEach(pt => {
-          const y = pt[1];
-          if (!Number.isFinite(y)) return;
-          if (y <= 0.015 && y > vbmXcd) vbmXcd = y;
-          if (y > 0.015 && y < cbmXcd) cbmXcd = y;
-        });
+        let sMin = 1e9, sMax = -1e9;
+        for (let pi = 0; pi < seg.length; pi++) {
+          const y = seg[pi]?.[1];
+          if (!Number.isFinite(y)) continue;
+          if (y < sMin) sMin = y;
+          if (y > sMax) sMax = y;
+          if (y <= 0.025 && y > vbmXcd) vbmXcd = y;
+          if (y > 0.025 && y < cbmXcd) cbmXcd = y;
+        }
+        if (sMin < -0.025 && sMax > 0.025) xcdCrossesZero = true;
       });
     });
   }
-  const xcdHasVbmAtZero = hasBandXcd && vbmXcd > -0.03 && vbmXcd <= 0.015 && cbmXcd < 1e5 && (cbmXcd - vbmXcd) >= 0.04;
+  const xcdHasVbmAtZero = hasBandXcd && !xcdCrossesZero && vbmXcd > -0.035 && vbmXcd <= 0.025 && cbmXcd < 1e5 && (cbmXcd - vbmXcd) >= 0.015;
 
-  // 3) Reconcile any small Fermi header difference between _BandStr.bands and _DOS.bands/.pdos_bin
-  //    e_dos_on_band_axis = e_dos + (ef_dos - ef_bandstr)
-  const efBandEv = (bandObj && Number.isFinite(bandObj.ef_ev)) ? Number(bandObj.ef_ev) : null;
-  const efDosEv  = (dosObj && Number.isFinite(dosObj.ef_ev))
+  // 3) Reconcile explicit Fermi energy headers across _BandStr.bands, _DOS.bands/.pdos_bin, & .castep
+  const parseLogEf = (job?.castep_text && typeof parseCastepLog === "function") ? parseCastepLog(job.castep_text)?.fermiEnergyEv : null;
+  const efDosEv  = (dosObj && dosObj.has_explicit_ef !== false && Number.isFinite(dosObj.ef_ev))
     ? Number(dosObj.ef_ev)
-    : ((pbObj && Number.isFinite(pbObj.ef_ev)) ? Number(pbObj.ef_ev) : null);
-  const dosToBandEfDelta = (efBandEv !== null && efDosEv !== null) ? (efDosEv - efBandEv) : 0.0;
+    : ((pbObj && Number.isFinite(pbObj.ef_ev) && pbObj.ef_ev !== 0) ? Number(pbObj.ef_ev) : null);
+  const bandMissingEf = !!(bandObj && bandObj.has_explicit_ef === false);
+  const efFallbackEv = efDosEv !== null ? efDosEv : (Number.isFinite(parseLogEf) ? Number(parseLogEf) : null);
+  const efBandEv = bandObj
+    ? (bandMissingEf ? efFallbackEv : (Number.isFinite(bandObj.ef_ev) ? Number(bandObj.ef_ev) : null))
+    : null;
+  const rawBandOffset = (bandMissingEf && efFallbackEv !== null) ? -efFallbackEv : 0.0;
+  const rawDosOffset = (bandObj && dosObj && efBandEv !== null && efDosEv !== null)
+    ? (efDosEv - efBandEv)
+    : 0.0;
+  const vbmInZeroedBand = (vbmRaw !== null) ? (vbmRaw + rawBandOffset) : null;
 
   let bandXcdShift = 0.0;
   let bandRawShift = 0.0;
   let dosXcdShift  = 0.0;
-  let dosRawShift  = dosToBandEfDelta;
+  let dosRawShift  = rawDosOffset;
   let label = "E_F = 0.000 eV";
 
   if (alignMode === "raw_fermi") {
     // Align EVERYTHING onto raw CASTEP E - E_F = 0
-    bandRawShift = 0.0;
-    dosRawShift = dosToBandEfDelta;
-    if (xcdHasVbmAtZero && hasRawGap) {
-      bandXcdShift = vbmRaw - vbmXcd;
+    bandRawShift = rawBandOffset;
+    dosRawShift = rawBandOffset + rawDosOffset;
+    if (xcdHasVbmAtZero && hasRawGap && vbmInZeroedBand !== null) {
+      bandXcdShift = vbmInZeroedBand - vbmXcd;
       dosXcdShift = bandXcdShift;
-      label = `Raw CASTEP E_F = 0 (Band .xcd shifted ${bandXcdShift.toFixed(3)} eV)`;
+      label = `Raw CASTEP E_F = 0 (VBM at ${vbmInZeroedBand >= 0 ? "+" : ""}${vbmInZeroedBand.toFixed(3)} eV)`;
+    } else if (hasRawGap && vbmInZeroedBand !== null) {
+      label = `Raw CASTEP E_F = 0.000 eV (VBM at ${vbmInZeroedBand >= 0 ? "+" : ""}${vbmInZeroedBand.toFixed(3)} eV)`;
     } else {
       label = "Raw CASTEP E_F = 0.000 eV";
     }
   } else {
     // Default "vbm_auto" (Materials Studio standard):
-    // Semiconductors/insulators -> VBM = 0.000 eV on BOTH Band Structure AND PDOS!
-    // Metals / half-metals      -> E_F = 0.000 eV on BOTH Band Structure AND PDOS!
-    if (xcdHasVbmAtZero && hasRawGap) {
-      const exactShift = vbmXcd - vbmRaw;
+    // Semiconductors / insulators -> global VBM = 0.000 eV on Band Structure, Fat-Bands & PDOS!
+    // Metals / half-metals        -> E_F = 0.000 eV on BOTH Band Structure & PDOS!
+    if (hasRawGap && vbmInZeroedBand !== null) {
+      const targetZero = xcdHasVbmAtZero ? vbmXcd : 0.0;
+      const exactShift = targetZero - vbmRaw;
+      bandRawShift = exactShift;
+      dosRawShift = exactShift + rawDosOffset;
+      if (xcdHasVbmAtZero) {
+        bandXcdShift = 0.0;
+        dosXcdShift = 0.0;
+      } else if (hasBandXcd) {
+        // Unshifted .xcd alongside .bands: shift .xcd identically by -vbmInZeroedBand so VBM=0!
+        bandXcdShift = -vbmInZeroedBand;
+        dosXcdShift = bandXcdShift;
+      }
+      const deltaFromEf = targetZero - vbmInZeroedBand;
+      label = `VBM = 0.000 eV (${deltaFromEf >= 0 ? "+" : ""}${deltaFromEf.toFixed(3)} eV vs Raw E_F)`;
+    } else if (xcdHasVbmAtZero && !refObj) {
       bandXcdShift = 0.0;
       dosXcdShift = 0.0;
-      bandRawShift = exactShift;
-      dosRawShift = exactShift + dosToBandEfDelta;
-      label = `VBM = 0.000 eV (PDOS synced ${dosRawShift >= 0 ? "+" : ""}${dosRawShift.toFixed(3)} eV)`;
-    } else if (hasRawGap) {
-      const exactShift = -vbmRaw;
-      bandXcdShift = 0.0;
-      dosXcdShift = 0.0;
-      bandRawShift = exactShift;
-      dosRawShift = exactShift + dosToBandEfDelta;
-      label = `VBM = 0.000 eV (Synced ${exactShift >= 0 ? "+" : ""}${exactShift.toFixed(3)} eV from E_F)`;
+      label = "VBM = 0.000 eV (CASTEP .xcd)";
     } else {
-      // Metallic / half-metallic: E_F = 0 on both panels
       bandXcdShift = 0.0;
       dosXcdShift = 0.0;
-      bandRawShift = 0.0;
-      dosRawShift = dosToBandEfDelta;
-      label = "E_F = 0.000 eV (Metallic / Half-Metallic)";
+      bandRawShift = rawBandOffset;
+      dosRawShift = rawBandOffset + rawDosOffset;
+      label = gapRes?.phase === "Half-Metal"
+        ? "E_F = 0.000 eV (Half-Metal)"
+        : "E_F = 0.000 eV (Metallic)";
     }
   }
 
   return {
     alignMode,
     hasRawGap,
-    vbmRaw: vbmRaw > -1e5 ? vbmRaw : null,
-    cbmRaw: cbmRaw < 1e5 ? cbmRaw : null,
+    vbmRaw,
+    cbmRaw,
     vbmXcd: vbmXcd > -1e5 ? vbmXcd : null,
     cbmXcd: cbmXcd < 1e5 ? cbmXcd : null,
     bandXcdShift,
     bandRawShift,
     dosXcdShift,
     dosRawShift,
-    dosToBandEfDelta,
+    dosToBandEfDelta: rawDosOffset,
+    gapInfo: gapRes,
     label
   };
 }
@@ -7055,11 +7427,20 @@ function renderCastepElectronicPlots() {
     bandTicks = [{ pos: 0, label: "0" }, { pos: 0.5, label: "0.5" }, { pos: 1.0, label: "1" }];
   }
   if (job.bandstr_bands || job.dos_bands) {
-    gapInfo = computeBandGapFromBandsObj(job.bandstr_bands || job.dos_bands);
+    gapInfo = align.gapInfo || computeBandGapFromBandsObj(job.bandstr_bands || job.dos_bands, {
+      castepText: job.castep_text || "",
+      scfDosObj: job.dos_bands || null
+    });
     if (gapInfo && !gapSummary) {
-      gapSummary = gapInfo.isCollinear
-        ? `${gapInfo.phase} • E_g(↑)=${gapInfo.upGapEv.toFixed(3)} eV, E_g(↓)=${gapInfo.dnGapEv.toFixed(3)} eV`
-        : `Band gap = ${gapInfo.gapEv.toFixed(3)} eV (${gapInfo.isDirect ? "Direct" : "Indirect"})`;
+      if (gapInfo.isCollinear) {
+        gapSummary = gapInfo.hasGap
+          ? `Band gap = ${gapInfo.gapEv.toFixed(3)} eV (${gapInfo.isDirect ? "Direct" : "Indirect"}) • E_g(↑)=${gapInfo.upGapEv.toFixed(3)}, E_g(↓)=${gapInfo.dnGapEv.toFixed(3)} eV`
+          : `${gapInfo.phase} • E_g(↑)=${gapInfo.upGapEv.toFixed(3)} eV, E_g(↓)=${gapInfo.dnGapEv.toFixed(3)} eV`;
+      } else {
+        gapSummary = gapInfo.hasGap
+          ? `Band gap = ${gapInfo.gapEv.toFixed(3)} eV (${gapInfo.isDirect ? "Direct" : "Indirect"})`
+          : `Metallic (E_F = 0.000 eV)`;
+      }
     }
   }
 
@@ -21982,32 +22363,47 @@ function analyzeCarrierFromBands(bandsObj, latInfo, opts) {
   const kCarts = kpoints.map(kp => fracToCartK(kp.k, latInfo.recip));
   const segs = buildCollinearBZSegments(kCarts);
 
+  const occGlobal = (typeof resolveCastepBandsVbmAndGap === "function")
+    ? resolveCastepBandsVbmAndGap(bandsObj, { castepText: opts?.castepText || "" })
+    : null;
+
   const analyzeSpin = (sIdx) => {
     const nb = kpoints[0]?.e?.[sIdx]?.length || 0;
     if (!nb) return null;
-    // Find VBM & CBM cleanly
+    // Find VBM & CBM cleanly (preferring exact electron-count occupancy when available!)
     let vbmE = -1e9, cbmE = 1e9, vbmK = 0, cbmK = 0, vbmB = -1, cbmB = -1;
     let crossesFermi = false;
-    for (let b = 0; b < nb; b++) {
-      let bMin = 1e9, bMax = -1e9, minK = 0, maxK = 0;
-      for (let k = 0; k < kpoints.length; k++) {
-        const ev = kpoints[k].e?.[sIdx]?.[b];
-        if (ev === undefined) continue;
-        if (ev < bMin) { bMin = ev; minK = k; }
-        if (ev > bMax) { bMax = ev; maxK = k; }
+    const occSpin = occGlobal ? (ns === 1 ? occGlobal : (sIdx === 0 ? occGlobal.up : occGlobal.dn)) : null;
+    if (occSpin && occSpin.hasChannelGap && occSpin.vbmBand >= 0 && occSpin.cbmBand < nb) {
+      vbmE = occSpin.vbmEv;
+      cbmE = occSpin.cbmEv;
+      vbmK = occSpin.vbmK;
+      cbmK = occSpin.cbmK;
+      vbmB = occSpin.vbmBand;
+      cbmB = occSpin.cbmBand;
+      crossesFermi = false;
+    } else {
+      for (let b = 0; b < nb; b++) {
+        let bMin = 1e9, bMax = -1e9, minK = 0, maxK = 0;
+        for (let k = 0; k < kpoints.length; k++) {
+          const ev = kpoints[k].e?.[sIdx]?.[b];
+          if (ev === undefined) continue;
+          if (ev < bMin) { bMin = ev; minK = k; }
+          if (ev > bMax) { bMax = ev; maxK = k; }
+        }
+        if (bMin < -0.025 && bMax > 0.025) crossesFermi = true;
+        if (bMax <= 0.025 && bMax > vbmE) { vbmE = bMax; vbmK = maxK; vbmB = b; }
+        if (bMin > 0.025 && bMin < cbmE) { cbmE = bMin; cbmK = minK; cbmB = b; }
       }
-      if (bMin < -0.025 && bMax > 0.025) crossesFermi = true;
-      if (bMax <= 0.025 && bMax > vbmE) { vbmE = bMax; vbmK = maxK; vbmB = b; }
-      if (bMin > 0.025 && bMin < cbmE) { cbmE = bMin; cbmK = minK; cbmB = b; }
-    }
-    // Fallback if Fermi sits right on top of VBM/CBM without crossing
-    if (vbmB < 0 || cbmB < 0) {
-      for (let k = 0; k < kpoints.length; k++) {
-        const arr = kpoints[k].e?.[sIdx] || [];
-        for (let b = 0; b < arr.length; b++) {
-          const ev = arr[b];
-          if (ev <= 0.005 && ev > vbmE) { vbmE = ev; vbmK = k; vbmB = b; }
-          if (ev > 0.005 && ev < cbmE) { cbmE = ev; cbmK = k; cbmB = b; }
+      // Fallback if Fermi sits right on top of VBM/CBM without crossing
+      if (vbmB < 0 || cbmB < 0) {
+        for (let k = 0; k < kpoints.length; k++) {
+          const arr = kpoints[k].e?.[sIdx] || [];
+          for (let b = 0; b < arr.length; b++) {
+            const ev = arr[b];
+            if (ev <= 0.005 && ev > vbmE) { vbmE = ev; vbmK = k; vbmB = b; }
+            if (ev > 0.005 && ev < cbmE) { cbmE = ev; cbmK = k; cbmB = b; }
+          }
         }
       }
     }
