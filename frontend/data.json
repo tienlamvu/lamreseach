@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:29:35.730Z",
+  "exported_at": "2026-12-14T11:29:52.689Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:29:35",
-      "updatedAtMs": 1797247775331,
+      "lastUpdatedAt": "2026-12-14 20:29:52",
+      "updatedAtMs": 1797247792205,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,26 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797247783794_dl7tv",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec6",
+            "lectureNum": 6,
+            "lectureTitle": "L6: m*, μ & Drude",
+            "quizTitle": "Lecture 6 Mastery Check: Band Structure & PDOS",
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 1,
+            "autoSubmitted": false,
+            "submittedAtIso": "2026-12-14T11:29:43.794Z",
+            "submittedAtLocal": "2026-12-14 20:29:43"
+          },
           {
             "id": "dftq_1797247716266_a173z",
             "userEmail": "lamvt.sep@gmail.com",
