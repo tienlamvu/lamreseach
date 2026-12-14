@@ -13585,6 +13585,7 @@ sup {
   border-radius: 14px;
   padding: 24px 28px;
   box-shadow: 0 2px 10px rgba(42, 31, 24, 0.05);
+  font-family: var(--font-ui);
 }
 @media (max-width: 720px) {
   .dft-lec-stage { padding: 16px 14px; }
@@ -13654,7 +13655,8 @@ sup {
   background: #faf6ef;
   border: 1px solid #e7dac8;
   border-radius: 10px;
-  padding: 11px 15px;
+  padding: 13px 18px;
+  font-family: var(--font-ui);
 }
 .dft-obj-title {
   font-size: 11.5px;
@@ -13662,38 +13664,87 @@ sup {
   color: #78350f;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 .dft-obj-box ul {
-  margin: 0 0 0 18px;
-  padding: 0;
+  margin: 0;
+  padding: 0 0 0 22px;
+  list-style-position: outside;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 4px 18px;
-  font-size: 12.5px;
+  gap: 5px 22px;
+  font-size: 12.6px;
   color: #334155;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 /* Lecture Body Prose */
+.dft-lec-content {
+  font-family: var(--font-ui);
+  color: #1e293b;
+}
 .dft-lec-content h3 {
+  font-family: var(--font-ui);
   font-size: 16px;
   font-weight: 800;
   color: #1e293b;
-  margin: 22px 0 8px 0;
-  padding-bottom: 4px;
+  margin: 22px 0 9px 0;
+  padding-bottom: 5px;
   border-bottom: 1px solid #e2e8f0;
 }
 .dft-lec-content h3:first-child {
   margin-top: 0;
 }
+.dft-lec-content h4 {
+  font-family: var(--font-ui);
+  font-size: 14.4px;
+  font-weight: 800;
+  color: #1e3a8a;
+  margin: 16px 0 6px 0;
+  line-height: 1.42;
+}
 .dft-lec-content p {
+  font-family: var(--font-ui);
   font-size: 13.8px;
   line-height: 1.72;
   color: #1e293b;
   margin: 0 0 11px 0;
 }
-.dft-lec-content code {
+.dft-lec-content ul,
+.dft-lec-content ol {
+  margin: 6px 0 12px 0;
+  padding-left: 24px;
+  list-style-position: outside;
+  font-family: var(--font-ui);
+  color: #1e293b;
+}
+.dft-lec-content ol {
+  padding-left: 26px;
+}
+.dft-lec-content ul ul,
+.dft-lec-content ol ul,
+.dft-lec-content ul ol,
+.dft-lec-content ol ol {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+.dft-lec-content li {
+  font-family: var(--font-ui);
+  font-size: 13.6px;
+  line-height: 1.68;
+  margin-bottom: 5px;
+  overflow-wrap: break-word;
+}
+.dft-lec-content li:last-child {
+  margin-bottom: 0;
+}
+.dft-lec-content code,
+.dft-callout code,
+.dft-exercise-item code,
+.dft-sol-body code,
+.dft-table code,
+.dft-lab-box code {
+  font-family: var(--font-mono);
   background: #f1f5f9;
   color: #0f172a;
   padding: 1px 5px;
@@ -13817,10 +13868,12 @@ sup {
 }
 .dft-callout {
   border-radius: 9px;
-  padding: 11px 14px;
-  margin: 10px 0 14px 0;
-  font-size: 13px;
-  line-height: 1.62;
+  padding: 13px 16px 13px 18px;
+  margin: 12px 0 15px 0;
+  font-family: var(--font-ui);
+  font-size: 13.2px;
+  line-height: 1.65;
+  box-sizing: border-box;
 }
 .dft-two-col .dft-callout {
   margin: 0;
@@ -13836,13 +13889,65 @@ sup {
   border-left: 4px solid #d97706;
 }
 .dft-callout-title {
+  font-family: var(--font-ui);
   font-weight: 800;
-  font-size: 12.5px;
+  font-size: 13px;
   color: #0f172a;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 .dft-callout-body {
+  font-family: var(--font-ui);
   color: #1e293b;
+}
+.dft-callout-body p {
+  font-size: 13.2px;
+  line-height: 1.65;
+  margin: 0 0 8px 0;
+}
+.dft-callout ul,
+.dft-callout ol,
+.dft-callout-body ul,
+.dft-callout-body ol,
+.dft-exercise-item ul,
+.dft-exercise-item ol,
+.dft-sol-body ul,
+.dft-sol-body ol,
+.dft-wf-card ul,
+.dft-wf-card ol {
+  margin: 6px 0 8px 0;
+  padding-left: 24px;
+  list-style-position: outside;
+  font-family: var(--font-ui);
+}
+.dft-callout ol,
+.dft-callout-body ol,
+.dft-exercise-item ol,
+.dft-sol-body ol,
+.dft-wf-card ol {
+  padding-left: 26px;
+}
+.dft-callout li,
+.dft-exercise-item li,
+.dft-sol-body li,
+.dft-wf-card li {
+  font-size: 13.2px;
+  line-height: 1.64;
+  margin-bottom: 5px;
+  overflow-wrap: break-word;
+}
+.dft-callout li:last-child,
+.dft-exercise-item li:last-child,
+.dft-sol-body li:last-child,
+.dft-wf-card li:last-child {
+  margin-bottom: 0;
+}
+.dft-callout-body > p:last-child,
+.dft-callout-body > ul:last-child,
+.dft-callout-body > ol:last-child,
+.dft-sol-body > p:last-child,
+.dft-sol-body > ul:last-child,
+.dft-sol-body > ol:last-child {
+  margin-bottom: 0;
 }
 
 .dft-diagram-wrap {
@@ -13853,18 +13958,22 @@ sup {
   border-radius: 10px;
   overflow-x: auto;
 }
+.dft-diagram-wrap svg,
+.dft-diagram-wrap svg text {
+  font-family: var(--font-ui);
+}
 .dft-diagram-wrap svg {
   display: block;
   margin: 0 auto;
   max-width: 860px;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .dft-table {
   width: 100%;
   border-collapse: collapse;
   margin: 12px 0 16px 0;
-  font-size: 12.5px;
+  font-family: var(--font-ui);
+  font-size: 12.6px;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
@@ -13895,7 +14004,8 @@ sup {
   border: 1.5px solid #c7d9f8;
   border-radius: 11px;
   background: linear-gradient(135deg, #f0f7ff 0%, #f8fbff 100%);
-  padding: 14px 16px;
+  padding: 15px 18px;
+  font-family: var(--font-ui);
 }
 .dft-lab-head {
   display: flex;
@@ -13922,14 +14032,19 @@ sup {
   flex-wrap: wrap;
 }
 .dft-steps {
-  margin: 0 0 0 18px;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1.65;
+  margin: 6px 0 0 0;
+  padding-left: 26px;
+  list-style-position: outside;
+  font-family: var(--font-ui);
+  font-size: 13.2px;
+  line-height: 1.66;
   color: #1e293b;
 }
 .dft-steps li {
-  margin-bottom: 4px;
+  margin-bottom: 5px;
+}
+.dft-steps li:last-child {
+  margin-bottom: 0;
 }
 
 /* Lecture 10 6-Stage Workflow Cards */
@@ -20736,12 +20851,16 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   }
   .dft-obj-box ul {
     grid-template-columns: minmax(0, 1fr) !important;
-    padding-left: 18px !important;
+    padding-left: 22px !important;
     margin-left: 0 !important;
   }
   .dft-lec-card ul,
-  .dft-lec-card ol {
-    padding-left: 18px !important;
+  .dft-lec-card ol,
+  .dft-lec-content ul,
+  .dft-lec-content ol,
+  .dft-callout ul,
+  .dft-callout ol {
+    padding-left: 22px !important;
     margin-left: 0 !important;
   }
   .dft-obj-box li,
@@ -23372,13 +23491,15 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 .dft-quiz-instructions ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 22px;
+  list-style-position: outside;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12.2px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
   color: #334155;
-  line-height: 1.5;
+  line-height: 1.56;
 }
 
 /* Focus / Integrity Proctoring Status Bar & Attempt 1 Lock Notice */
@@ -23546,31 +23667,42 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 .dft-code-block {
   margin: 10px 0 14px 0;
-  padding: 12px 14px;
+  padding: 13px 16px;
   border-radius: 9px;
   background: #0f172a;
   color: #e2e8f0;
   border: 1px solid #1e293b;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 12.2px;
   line-height: 1.58;
+  max-width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
   white-space: pre;
 }
+.dft-code-block code {
+  font-family: var(--font-mono);
+  background: transparent;
+  color: inherit;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+}
 .dft-code-caption {
-  font-size: 11px;
+  font-size: 11.2px;
   font-weight: 700;
   color: #93c5fd;
   margin-bottom: 6px;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-ui);
 }
 .dft-exercise-box {
   margin: 16px 0;
-  padding: 14px 16px;
+  padding: 15px 18px;
   border-radius: 10px;
   background: #fafafa;
   border: 1.5px solid #cbd5e1;
   border-left: 4px solid #4f46e5;
+  font-family: var(--font-ui);
 }
 .dft-exercise-box-title {
   font-size: 13.5px;
@@ -23579,26 +23711,28 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   margin-bottom: 10px;
 }
 .dft-exercise-item {
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  margin-bottom: 9px;
-  font-size: 13px;
-  line-height: 1.62;
+  margin-bottom: 10px;
+  font-family: var(--font-ui);
+  font-size: 13.2px;
+  line-height: 1.65;
   color: #1e293b;
 }
 .dft-exercise-item:last-child {
   margin-bottom: 0;
 }
 .dft-sol-details {
-  margin-top: 7px;
+  margin-top: 8px;
   border-top: 1px dashed #cbd5e1;
-  padding-top: 6px;
+  padding-top: 7px;
 }
 .dft-sol-details summary {
   cursor: pointer;
-  font-size: 12px;
+  font-family: var(--font-ui);
+  font-size: 12.2px;
   font-weight: 700;
   color: #4f46e5;
   user-select: none;
@@ -23607,13 +23741,14 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   color: #312e81;
 }
 .dft-sol-body {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  margin-top: 7px;
+  padding: 10px 14px;
+  border-radius: 7px;
   background: #eef2ff;
   color: #1e293b;
-  font-size: 12.6px;
-  line-height: 1.6;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.64;
 }
 @media (max-width: 900px) {
   .dft-week-roadmap-grid {
