@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:47:04.553Z",
+  "exported_at": "2026-12-14T06:47:42.286Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 15:40:15",
-      "updatedAtMs": 1797230415565,
+      "lastUpdatedAt": "2026-12-14 15:47:04",
+      "updatedAtMs": 1797230824862,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4807,8 +4807,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 15:40:15",
-      "updatedAtMs": 1797230415566,
+      "lastUpdatedAt": "2026-12-14 15:47:04",
+      "updatedAtMs": 1797230824862,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7179,24 +7179,9 @@
   "deleted_schedule": [],
   "deleted_schedule_map": {},
   "lab_logbook": {
-    "days": {
-      "2026-12-14": {
-        "checkIn": "15:46",
-        "checkOut": "15:46",
-        "checkOutLog": [
-          "15:46"
-        ],
-        "breakMin": 0,
-        "focus": "",
-        "reflection": "",
-        "mood": "Focused",
-        "visibility": "Private",
-        "updatedAtMs": 1797230813922
-      }
-    },
+    "days": {},
     "tasks": [],
-    "calcs": [],
-    "updatedAtMs": 1797230813922
+    "calcs": []
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
