@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T07:10:32.553Z",
+  "exported_at": "2026-12-14T07:10:38.127Z",
   "profile": {
     "publications": [
       {
@@ -7179,9 +7179,33 @@
   "deleted_schedule": [],
   "deleted_schedule_map": {},
   "lab_logbook": {
-    "days": {},
+    "days": {
+      "2026-12-14": {
+        "checkIn": "16:10",
+        "checkOut": "",
+        "checkOutLog": [],
+        "breakMin": 0,
+        "focus": "",
+        "reflection": "",
+        "mood": "Focused",
+        "visibility": "Private",
+        "updatedAtMs": 1797232233865
+      },
+      "2026-12-15": {
+        "checkIn": "09:00",
+        "checkOut": "",
+        "checkOutLog": [],
+        "breakMin": 0,
+        "focus": "",
+        "reflection": "",
+        "mood": "Focused",
+        "visibility": "Private",
+        "updatedAtMs": 1797232237449
+      }
+    },
     "tasks": [],
-    "calcs": []
+    "calcs": [],
+    "updatedAtMs": 1797232237449
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
