@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:53:36.856Z",
+  "exported_at": "2026-12-14T06:53:56.640Z",
   "profile": {
     "publications": [
       {
@@ -7193,8 +7193,29 @@
       }
     },
     "tasks": [],
-    "calcs": [],
-    "updatedAtMs": 1797231210239
+    "calcs": [
+      {
+        "id": "lbc_1797231234318_etbp",
+        "date": "2026-12-14",
+        "jobName": "A",
+        "code": "CASTEP",
+        "functional": "PBE+SOC",
+        "material": "",
+        "calcType": "SCF / Band+PDOS",
+        "status": "Running",
+        "cluster": "SKKU-HPC",
+        "cores": 32,
+        "wallHours": 2,
+        "ecut": "700 eV",
+        "kmesh": "15x15x1",
+        "resultSummary": "",
+        "folderPath": "",
+        "notes": "",
+        "visibility": "Private",
+        "updatedAtMs": 1797231234318
+      }
+    ],
+    "updatedAtMs": 1797231234319
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
