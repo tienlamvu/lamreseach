@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:53:42.467Z",
+  "exported_at": "2026-12-14T12:58:38.782Z",
   "profile": {
     "publications": [
       {
@@ -3882,6 +3882,2123 @@
     "Data Analysis / Manuscript Writing"
   ],
   "users_registry": {
+    "tlamvux@gmail.com": {
+      "email": "tlamvux@gmail.com",
+      "name": "Vu Tien Lam",
+      "picture": "https://lh3.googleusercontent.com/a/ACg8ocJkmbotoEnTKmM7rmipG10oPpY5ec5ZFCIwFGEGiFHyrdnY1Q=s96-c",
+      "affiliation": "Google OAuth Verified Researcher",
+      "academicRole": "Researcher",
+      "status": "Active",
+      "emailVerified": true,
+      "verifiedAt": "2026-11-17 00:09",
+      "passwordlessGoogle": true,
+      "authProvider": "Email + Google Linked",
+      "googleLinked": true,
+      "googleEmail": "tlamvux@gmail.com",
+      "passwordPlainHint": "••••••••",
+      "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
+      "registeredAt": "2026-11-17 00:09",
+      "lastLoginAt": "2026-11-17 00:09",
+      "lastUpdatedAt": "2026-12-14 21:54:05",
+      "updatedAtMs": 1797252845882,
+      "workspace": {
+        "papers": [],
+        "structures": [],
+        "schedule": [
+          {
+            "title": "DFT Discussion",
+            "event_type": "Group Meeting / PI Meeting",
+            "instrument_or_location": "SKKU Cluster / Office",
+            "start_date": "2026-11-24",
+            "end_date": "2026-11-24",
+            "start_time": "10:00",
+            "end_time": "12:00",
+            "priority": "High",
+            "status": "Scheduled",
+            "participants": [
+              {
+                "type": "group",
+                "id": "grp_dft_team_gun1",
+                "label": "DFT Team",
+                "email": ""
+              }
+            ],
+            "participant_emails": [
+              "tlamvux@gmail.com",
+              "lamvt.sep@gmail.com",
+              "lamvt@g.skku.edu"
+            ],
+            "participant_groups": [
+              "grp_dft_team_gun1"
+            ],
+            "description": "",
+            "in_weekly_report": 1,
+            "visibility": "Private",
+            "allowed_users": [],
+            "allowed_groups": [],
+            "id": 1795002220516,
+            "_syncedEventId": 1795002220516,
+            "_isParticipantSync": true,
+            "_syncedFromEmail": "lamvt.skku@gmail.com",
+            "_syncedFromName": "Vu Tien Lam"
+          },
+          {
+            "id": 1794874163483,
+            "title": "Google Calendar Synced Session — Vu Tien Lam",
+            "event_type": "Group Meeting / PI Meeting",
+            "instrument_or_location": "Research Workspace",
+            "start_date": "2026-11-17",
+            "start_time": "09:30",
+            "end_time": "11:00",
+            "priority": "High",
+            "status": "Scheduled",
+            "sample_id": "GCAL-01",
+            "description": "Initialized via Google OAuth 2.0 Sign-In (tlamvux@gmail.com).",
+            "in_weekly_report": 1
+          }
+        ],
+        "expReportRows": [
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2P4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Te",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSSe",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "J+4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          }
+        ],
+        "litReportRows": [
+          {
+            "title": "Antisite defect qubits in monolayer transition metal dichalcogenides",
+            "journal": "Nature Communications (2022) | DOI: 10.1038/s41467-022-28133-x",
+            "material": "Perovskite / 2D Material",
+            "takeaway": "Good reference for antisite defects in TMDs."
+          }
+        ],
+        "_folderSanitizedV202": true
+      },
+      "activityLog": [
+        {
+          "timestamp": "2026-11-18 20:43",
+          "category": "Calendar",
+          "action": "Synced Event Invitation",
+          "detail": "DFT Discussion (2026-11-24) — assigned by Vu Tien Lam"
+        },
+        {
+          "timestamp": "2026-11-17 00:15",
+          "category": "Profile",
+          "action": "Profile & Groups Updated by Administrator",
+          "detail": "Updated profile (Google OAuth Verified Researcher — Researcher) and group assignments."
+        },
+        {
+          "timestamp": "2026-11-17 00:09",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
+        {
+          "timestamp": "2026-11-17 00:09",
+          "category": "Account",
+          "action": "Signed In & Authorized via Google OAuth 2.0",
+          "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for tlamvux@gmail.com."
+        }
+      ],
+      "groups": [
+        "grp_dft_team_gun1"
+      ]
+    },
+    "lamvt@g.skku.edu": {
+      "email": "lamvt@g.skku.edu",
+      "name": "Vu Tien Lam",
+      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjULCxwxS2rbnSR9hHRM94x1aHFYMW4cluQ9t9V9rhbzBdtQOeJFgWk9EpJ5viqX1_025zeZ2F1fsVZxBUoIz618HCXumwgFeri70NV6D4ailYXcY2y_pB4jIgsEArsTEf9VYvfTWIPWzbiqhlQ_2vlteQmFq50PhSa-RredL_FuXDEUEPTOb2YaDttlhzt1Dt4cTOJNdqXwg1zVkQsFPrynOSindM3S7dxHCj9-z58YPIDvOChsVAk6ZkKOU7L6ve1nth-kCtS0mHcdO6ri8Nek7nPHtTschasCSF2IebHF9cZSB1VNZ_3OpYEjYvhJVr3sCT7WyfheSwlp2UCjN6cbwBmEHKfp1xJWw1H_9gzO2zDps8_-Y-VriyFX2Kjw7V1VUAD3R0GLxOQCvZHWgo7_RYxxeJf1YC9j0XEeOWWCr5TK5EgchFvy1a8eMt0Ykybcs56F_xGmHAG1-tdctS0glAO4IgzeuQOIiaf6jxBS4Tv-0vJMVzn6siXKAvl7EMXAy7m5vocPikre7hdfx_ma2Ji5vpiz8WoR4uYoKRmUweaUqY9enx7307DBrMI1tLaNAYwZ62pAl_AWX56FOgCtZ2XuS3KGYPSaVWMDwZ08oG_GKtZWgKCe6aTYKW0u9npNCSINCc564uVe1AK4BIaAOaYFUPDHQW6pDZvsqvnWgYtzmnIytW_xRGaw5ynqgMClgG_1Iojcc6VM3mCsnbJpnY6jJb46bu6ENLUqslggDHi7MF9e1ygBLPcsFglysrFQ_HvUaNIXL2O9ne0mUp02XwFDowE7RRgyE00WDAfa6jm-Ki-o0E0ymHyCtVizlBBS9qEsTPZJF6wH_awnmXwcASelhxoBVrZusPH37yYFSSJ6LQG7nh4fUyY2YVRfMKWtzjelzDlyDyBniR29K4dx7onBBcfzoVjhncPHHAnRFDbsuExfUjKphAj4vM_dgD_BFoWrZWQe37ZUjx_-eeQ5cxkjXZMhrMrHp4GJAsITyiXC8HCw2IytaV7vHn0vnn9ELjfSUxRqSIuTkbvK8EFQyNKIIkC2-XFv93bt--mAItr-6GzyFkLEdqo=s96-c",
+      "affiliation": "Google OAuth Verified Researcher",
+      "academicRole": "Student",
+      "status": "Active",
+      "emailVerified": true,
+      "verifiedAt": "2026-12-02 14:00:02",
+      "passwordlessGoogle": true,
+      "authProvider": "Google OAuth 2.0",
+      "googleLinked": true,
+      "googleEmail": "lamvt@g.skku.edu",
+      "passwordPlainHint": "••••••••",
+      "passwordHash": "75bc26912a8e82bf17f9f3a8efb2c1fd8ffc3c7132b83e693a2eceb38d33137a",
+      "registeredAt": "2026-12-02 14:00:02",
+      "lastLoginAt": "2026-12-11 20:37:56",
+      "lastUpdatedAt": "2026-12-11 20:38:25",
+      "updatedAtMs": 1796989105177,
+      "workspace": {
+        "schedule": [
+          {
+            "id": 1796187602635,
+            "title": "Google Calendar Synced Session — Vu Tien Lam",
+            "event_type": "Group Meeting / PI Meeting",
+            "instrument_or_location": "Research Workspace",
+            "start_date": "2026-12-02",
+            "start_time": "09:30",
+            "end_time": "11:00",
+            "priority": "High",
+            "status": "Scheduled",
+            "sample_id": "GCAL-01",
+            "description": "Initialized via Google OAuth 2.0 Sign-In (lamvt@g.skku.edu).",
+            "in_weekly_report": 1,
+            "visibility": "Private",
+            "owner_email": "lamvt@g.skku.edu"
+          }
+        ],
+        "papers": [
+          {
+            "id": 1796177195475,
+            "doi": "10.1063/1.1612904",
+            "title": "Low-temperature atomic-layer-deposition lift-off method for microelectronic and nanoelectronic applications",
+            "authors": "M. J. Biercuk, D. J. Monsma, C. M. Marcus, J. S. Becker, R. G. Gordon",
+            "journal": "Applied Physics Letters",
+            "ref_type": "Journal Article",
+            "year": 2003,
+            "volume": "83",
+            "issue": "12",
+            "pages": "2405-2407",
+            "pdf_url": "",
+            "abstract": "We report a method for depositing patterned dielectric layers with submicron features using atomic layer deposition. The patterned films are superior to sputtered or evaporated films in continuity, smoothness, conformality, and minimum feature size. Films were deposited at 100–150 °C using several different precursors and patterned using either electron-beam or photoresist. The low deposition temperature permits uniform film growth without significant outgassing or hardbaking of resist layers. A lift-off technique presented here gives sharp step edges with edge roughness as low as ∼10 nm. We also measure dielectric constants (κ) and breakdown fields for the high-κ materials aluminum oxide (κ∼8–9), hafnium oxide (κ∼16–19), and zirconium oxide (κ∼20–29), grown under similar low temperature conditions.",
+            "citation_count": 0,
+            "material_system": "",
+            "synthesis_method": "",
+            "characterization_tags": "",
+            "collections": [],
+            "groups": [
+              "Supllementary"
+            ],
+            "status": "To Read",
+            "notes": "",
+            "favorite": false,
+            "is_my_pub": false,
+            "in_weekly_report": 1,
+            "added_at": 1796177194825,
+            "in_trash": true,
+            "visibility": "Private",
+            "allowed_users": [],
+            "allowed_groups": [],
+            "mendeley_id": "70f1fbd3-140d-36c9-ba14-4af901a9aff4",
+            "source_origin": "mendeley",
+            "mendeley_synced_at": 1796187300322,
+            "trashed_at": 1796187557117,
+            "project_folder": "User: Vu Tien Lam",
+            "owner_email": "lamvt@g.skku.edu",
+            "owner_name": "Vu Tien Lam"
+          },
+          {
+            "id": 1796177195469,
+            "doi": "10.1021/acsanm.5c05088",
+            "title": "Sensing the Artificially Expanded Genetic Information System DNA Using Janus MoSSe Monolayers: A Density Functional Theory Investigation",
+            "authors": "Sitansh Sharma, Vasudeo Babar, Abdul Rajjak Shaikh, Hosna Jabbari, Romina Oliva, Mohit Chawla, Luigi Cavallo",
+            "journal": "ACS Applied Nano Materials",
+            "ref_type": "Journal Article",
+            "year": 2026,
+            "volume": "9",
+            "issue": "15",
+            "pages": "6470-6484",
+            "pdf_url": "",
+            "abstract": "",
+            "citation_count": 0,
+            "material_system": "",
+            "synthesis_method": "",
+            "characterization_tags": "",
+            "collections": [],
+            "groups": [],
+            "status": "To Read",
+            "notes": "",
+            "favorite": false,
+            "is_my_pub": false,
+            "in_weekly_report": 1,
+            "added_at": 1796177194826,
+            "in_trash": true,
+            "visibility": "Private",
+            "allowed_users": [],
+            "allowed_groups": [],
+            "mendeley_id": "30e3da7d-7a6a-3c29-98e6-9a8bf8a2435e",
+            "source_origin": "mendeley",
+            "mendeley_synced_at": 1796187300322,
+            "trashed_at": 1796187557117,
+            "project_folder": "User: Vu Tien Lam",
+            "owner_email": "lamvt@g.skku.edu",
+            "owner_name": "Vu Tien Lam"
+          }
+        ],
+        "structures": [
+          {
+            "id": 1795409665405,
+            "name": "Si8Mo4P7H2N9 — MoSi2N2P2 Janus 1 — Antisite N_P1 (ELF & Orbitals)",
+            "chemical_formula": "Si8Mo4P7H2N9",
+            "project_folder": "CASTEP Simulations",
+            "visibility": "Private",
+            "crystal_system": "Hexagonal",
+            "space_group": "156: P3m1, P 3 -2",
+            "structure_type": "2D Slab / Monolayer",
+            "a": 6.5943,
+            "b": 6.5943,
+            "c": 25.1509,
+            "alpha": 90,
+            "beta": 90,
+            "gamma": 120,
+            "volume": 947.16,
+            "natoms": 30,
+            "dft_code": "CASTEP",
+            "dft_functional": "Perdew Burke Ernzerhof",
+            "cutoff_energy": 700,
+            "kpoints": "6×6×1",
+            "bandgap_ev": 0,
+            "bandgap_type": "Metallic",
+            "total_energy_per_atom": -180.9228,
+            "magnetic_state": "NM",
+            "notes": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV.",
+            "atoms": [
+              {
+                "element": "N",
+                "label": "N1",
+                "x": 0.16666666666666607,
+                "y": 0.33333333333333304,
+                "z": 0.5760114800390039,
+                "fixed": false,
+                "fx": -0.00431,
+                "fy": -0.00747,
+                "fz": -0.0037,
+                "charge": -1.84
+              },
+              {
+                "element": "N",
+                "label": "N2",
+                "x": 0.666666666666667,
+                "y": 0.833333333333333,
+                "z": 0.5760114800390039,
+                "fixed": false,
+                "fx": 0.00863,
+                "fy": 0,
+                "fz": -0.0037,
+                "charge": -1.84
+              },
+              {
+                "element": "N",
+                "label": "N3",
+                "x": 0.16666666666666696,
+                "y": 0.833333333333334,
+                "z": 0.5760114800390039,
+                "fixed": false,
+                "fx": -0.00431,
+                "fy": 0.00747,
+                "fz": -0.0037,
+                "charge": -1.84
+              },
+              {
+                "element": "N",
+                "label": "N4",
+                "x": 0.33333333333333304,
+                "y": 0.16666666666666607,
+                "z": 0.6617484736672301,
+                "fixed": false,
+                "fx": -0.00183,
+                "fy": 0,
+                "fz": -0.01034,
+                "charge": -1.64
+              },
+              {
+                "element": "N",
+                "label": "N5",
+                "x": 0.833333333333334,
+                "y": 0.16666666666666696,
+                "z": 0.6617484736672301,
+                "fixed": false,
+                "fx": 0.00092,
+                "fy": -0.00158,
+                "fz": -0.01034,
+                "charge": -1.64
+              },
+              {
+                "element": "N",
+                "label": "N6",
+                "x": 0.833333333333333,
+                "y": 0.666666666666667,
+                "z": 0.6617484736672301,
+                "fixed": false,
+                "fx": 0.00092,
+                "fy": 0.00158,
+                "fz": -0.01034,
+                "charge": -1.64
+              },
+              {
+                "element": "N",
+                "label": "N7",
+                "x": 0.666666666666667,
+                "y": 0.33333333333333304,
+                "z": 0.5760114800390039,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.00184,
+                "charge": -1.86
+              },
+              {
+                "element": "N",
+                "label": "N8",
+                "x": 0.33333333333333304,
+                "y": 0.6666666666666672,
+                "z": 0.6617484736672301,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.01512,
+                "charge": -1.64
+              },
+              {
+                "element": "N",
+                "label": "N9",
+                "x": 0.33333333333333304,
+                "y": 0.6666666666666672,
+                "z": 0.3389597139262759,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": 5.23696,
+                "charge": -0.8
+              },
+              {
+                "element": "Si",
+                "label": "Si1",
+                "x": 0.16666666666666607,
+                "y": 0.33333333333333304,
+                "z": 0.6460018955915641,
+                "fixed": false,
+                "fx": -0.00258,
+                "fy": -0.00447,
+                "fz": 0.00986,
+                "charge": 2.21
+              },
+              {
+                "element": "Si",
+                "label": "Si2",
+                "x": 0.16666666666666607,
+                "y": 0.33333333333333304,
+                "z": 0.38262300893469203,
+                "fixed": false,
+                "fx": 1.30582,
+                "fy": 2.26174,
+                "fz": -1.69564,
+                "charge": 0.94
+              },
+              {
+                "element": "Si",
+                "label": "Si3",
+                "x": 0.666666666666667,
+                "y": 0.833333333333333,
+                "z": 0.6460018955915641,
+                "fixed": false,
+                "fx": 0.00516,
+                "fy": 0,
+                "fz": 0.00986,
+                "charge": 2.21
+              },
+              {
+                "element": "Si",
+                "label": "Si4",
+                "x": 0.666666666666667,
+                "y": 0.833333333333333,
+                "z": 0.38262300893469203,
+                "fixed": false,
+                "fx": -2.61163,
+                "fy": 0,
+                "fz": -1.69564,
+                "charge": 0.94
+              },
+              {
+                "element": "Si",
+                "label": "Si5",
+                "x": 0.16666666666666696,
+                "y": 0.833333333333334,
+                "z": 0.6460018955915641,
+                "fixed": false,
+                "fx": -0.00258,
+                "fy": 0.00447,
+                "fz": 0.00986,
+                "charge": 2.21
+              },
+              {
+                "element": "Si",
+                "label": "Si6",
+                "x": 0.16666666666666696,
+                "y": 0.833333333333334,
+                "z": 0.38262300893469203,
+                "fixed": false,
+                "fx": 1.30582,
+                "fy": -2.26174,
+                "fz": -1.69564,
+                "charge": 0.94
+              },
+              {
+                "element": "Si",
+                "label": "Si7",
+                "x": 0.666666666666667,
+                "y": 0.33333333333333304,
+                "z": 0.6460018955915641,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.00085,
+                "charge": 2.21
+              },
+              {
+                "element": "Si",
+                "label": "Si8",
+                "x": 0.666666666666667,
+                "y": 0.33333333333333304,
+                "z": 0.38262300893469203,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.01013,
+                "charge": 0.68
+              },
+              {
+                "element": "P",
+                "label": "P1",
+                "x": 0.16666666666666607,
+                "y": 0.33333333333333304,
+                "z": 0.4708675873037609,
+                "fixed": false,
+                "fx": 0.09669,
+                "fy": 0.16747,
+                "fz": -0.00416,
+                "charge": -0.41
+              },
+              {
+                "element": "P",
+                "label": "P2",
+                "x": 0.666666666666667,
+                "y": 0.833333333333333,
+                "z": 0.4708675873037609,
+                "fixed": false,
+                "fx": -0.19338,
+                "fy": 0,
+                "fz": -0.00416,
+                "charge": -0.41
+              },
+              {
+                "element": "P",
+                "label": "P3",
+                "x": 0.16666666666666696,
+                "y": 0.833333333333334,
+                "z": 0.4708675873037609,
+                "fixed": false,
+                "fx": 0.09669,
+                "fy": -0.16747,
+                "fz": -0.00416,
+                "charge": -0.41
+              },
+              {
+                "element": "P",
+                "label": "P4",
+                "x": 0.33333333333333304,
+                "y": 0.16666666666666607,
+                "z": 0.3389597139262759,
+                "fixed": false,
+                "fx": 0.13699,
+                "fy": 0,
+                "fz": -0.01373,
+                "charge": -0.45
+              },
+              {
+                "element": "P",
+                "label": "P5",
+                "x": 0.833333333333334,
+                "y": 0.16666666666666696,
+                "z": 0.3389597139262759,
+                "fixed": false,
+                "fx": -0.06849,
+                "fy": 0.11863,
+                "fz": -0.01373,
+                "charge": -0.45
+              },
+              {
+                "element": "P",
+                "label": "P6",
+                "x": 0.833333333333333,
+                "y": 0.666666666666667,
+                "z": 0.3389597139262759,
+                "fixed": false,
+                "fx": -0.06849,
+                "fy": -0.11863,
+                "fz": -0.01373,
+                "charge": -0.45
+              },
+              {
+                "element": "P",
+                "label": "P7",
+                "x": 0.666666666666667,
+                "y": 0.33333333333333304,
+                "z": 0.4708675873037609,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.01582,
+                "charge": -0.28
+              },
+              {
+                "element": "Mo",
+                "label": "Mo1",
+                "x": 0,
+                "y": 0,
+                "z": 0.52994478680917,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": -0.13868,
+                "charge": 1.33
+              },
+              {
+                "element": "Mo",
+                "label": "Mo2",
+                "x": 0.4999999999999991,
+                "y": 0.9999999999999988,
+                "z": 0.52994478680917,
+                "fixed": false,
+                "fx": 0.01071,
+                "fy": 0.01855,
+                "fz": 0.03287,
+                "charge": 1.32
+              },
+              {
+                "element": "Mo",
+                "label": "Mo3",
+                "x": 1.1102230246251565e-15,
+                "y": 0.5000000000000002,
+                "z": 0.52994478680917,
+                "fixed": false,
+                "fx": -0.02142,
+                "fy": 0,
+                "fz": 0.03287,
+                "charge": 1.32
+              },
+              {
+                "element": "Mo",
+                "label": "Mo4",
+                "x": 0.49999999999999967,
+                "y": 0.5000000000000009,
+                "z": 0.52994478680917,
+                "fixed": false,
+                "fx": 0.01071,
+                "fy": -0.01855,
+                "fz": 0.03287,
+                "charge": 1.32
+              },
+              {
+                "element": "H",
+                "label": "H1",
+                "x": 1.0000000000000013,
+                "y": 1.5000000000000004,
+                "z": 0.6015127137871863,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": 0,
+                "charge": null
+              },
+              {
+                "element": "H",
+                "label": "H2",
+                "x": 1.0000000000000013,
+                "y": 1.5000000000000004,
+                "z": 0.6015127137871863,
+                "fixed": false,
+                "fx": 0,
+                "fy": 0,
+                "fz": 0,
+                "charge": null
+              }
+            ],
+            "cif_content": "# CIF generated by MatSci Nexus CASTEP Studio\ndata_Si8Mo4P7H2N9\n_chemical_name_common 'Mo4Si8N9P7 (Janus Defect N_P1)'\n_chemical_formula_sum 'Si8Mo4P7H2N9'\n_symmetry_space_group_name_H-M 'P 1'\n_symmetry_Int_Tables_number 1\n_cell_length_a 6.594293\n_cell_length_b 6.594293\n_cell_length_c 25.150931\n_cell_angle_alpha 90.0000\n_cell_angle_beta  90.0000\n_cell_angle_gamma 120.0000\n_cell_volume 947.1551\n\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\nN1       N    0.166667 0.333333 0.576011 1.0000\nN2       N    0.666667 0.833333 0.576011 1.0000\nN3       N    0.166667 0.833333 0.576011 1.0000\nN4       N    0.333333 0.166667 0.661748 1.0000\nN5       N    0.833333 0.166667 0.661748 1.0000\nN6       N    0.833333 0.666667 0.661748 1.0000\nN7       N    0.666667 0.333333 0.576011 1.0000\nN8       N    0.333333 0.666667 0.661748 1.0000\nN9       N    0.333333 0.666667 0.338960 1.0000\nSi1      Si   0.166667 0.333333 0.646002 1.0000\nSi2      Si   0.166667 0.333333 0.382623 1.0000\nSi3      Si   0.666667 0.833333 0.646002 1.0000\nSi4      Si   0.666667 0.833333 0.382623 1.0000\nSi5      Si   0.166667 0.833333 0.646002 1.0000\nSi6      Si   0.166667 0.833333 0.382623 1.0000\nSi7      Si   0.666667 0.333333 0.646002 1.0000\nSi8      Si   0.666667 0.333333 0.382623 1.0000\nP1       P    0.166667 0.333333 0.470868 1.0000\nP2       P    0.666667 0.833333 0.470868 1.0000\nP3       P    0.166667 0.833333 0.470868 1.0000\nP4       P    0.333333 0.166667 0.338960 1.0000\nP5       P    0.833333 0.166667 0.338960 1.0000\nP6       P    0.833333 0.666667 0.338960 1.0000\nP7       P    0.666667 0.333333 0.470868 1.0000\nMo1      Mo   0.000000 0.000000 0.529945 1.0000\nMo2      Mo   0.500000 1.000000 0.529945 1.0000\nMo3      Mo   0.000000 0.500000 0.529945 1.0000\nMo4      Mo   0.500000 0.500000 0.529945 1.0000\nH1       H    1.000000 1.500000 0.601513 1.0000\nH2       H    1.000000 1.500000 0.601513 1.0000\n",
+            "poscar_text": "Si8Mo4P7H2N9 — Generated by MatSci Nexus CASTEP Studio\n1.00000000000000\n      5.710824865658    -3.297146273483     0.000000000000\n      0.000000000000     6.594292546965     0.000000000000\n      0.000000000000     0.000000000000    25.150931094496\n  N   Si   P   Mo   H\n  9   8   7   4   2\nDirect\n    0.166666666667   0.333333333333   0.576011480039 ! N1\n    0.666666666667   0.833333333333   0.576011480039 ! N2\n    0.166666666667   0.833333333333   0.576011480039 ! N3\n    0.333333333333   0.166666666667   0.661748473667 ! N4\n    0.833333333333   0.166666666667   0.661748473667 ! N5\n    0.833333333333   0.666666666667   0.661748473667 ! N6\n    0.666666666667   0.333333333333   0.576011480039 ! N7\n    0.333333333333   0.666666666667   0.661748473667 ! N8\n    0.333333333333   0.666666666667   0.338959713926 ! N9\n    0.166666666667   0.333333333333   0.646001895592 ! Si1\n    0.166666666667   0.333333333333   0.382623008935 ! Si2\n    0.666666666667   0.833333333333   0.646001895592 ! Si3\n    0.666666666667   0.833333333333   0.382623008935 ! Si4\n    0.166666666667   0.833333333333   0.646001895592 ! Si5\n    0.166666666667   0.833333333333   0.382623008935 ! Si6\n    0.666666666667   0.333333333333   0.646001895592 ! Si7\n    0.666666666667   0.333333333333   0.382623008935 ! Si8\n    0.166666666667   0.333333333333   0.470867587304 ! P1\n    0.666666666667   0.833333333333   0.470867587304 ! P2\n    0.166666666667   0.833333333333   0.470867587304 ! P3\n    0.333333333333   0.166666666667   0.338959713926 ! P4\n    0.833333333333   0.166666666667   0.338959713926 ! P5\n    0.833333333333   0.666666666667   0.338959713926 ! P6\n    0.666666666667   0.333333333333   0.470867587304 ! P7\n    0.000000000000   0.000000000000   0.529944786809 ! Mo1\n    0.500000000000   1.000000000000   0.529944786809 ! Mo2\n    0.000000000000   0.500000000000   0.529944786809 ! Mo3\n    0.500000000000   0.500000000000   0.529944786809 ! Mo4\n    1.000000000000   1.500000000000   0.601512713787 ! H1\n    1.000000000000   1.500000000000   0.601512713787 ! H2\n",
+            "in_weekly_report": 1,
+            "structural_id": "CD-0032",
+            "calc_status": "Relaxed",
+            "allowed_users": [],
+            "owner_email": "lamvt@g.skku.edu",
+            "owner_name": "Vu Tien Lam"
+          },
+          {
+            "id": 1795404227563,
+            "name": "Si8Mo4P7N9 — MoSi2N2P2 Janus 1 — Antisite N_P1 (ELF & Orbitals)",
+            "chemical_formula": "Si8Mo4P7N9",
+            "project_folder": "CASTEP Simulations",
+            "visibility": "Private",
+            "crystal_system": "Triclinic",
+            "space_group": "156: P3m1, P 3 -2",
+            "structure_type": "2D Slab / Monolayer",
+            "a": 6.5943,
+            "b": 6.5943,
+            "c": 25.1509,
+            "alpha": 90,
+            "beta": 90,
+            "gamma": 120,
+            "volume": 947.16,
+            "natoms": 28,
+            "dft_code": "CASTEP",
+            "dft_functional": "Perdew Burke Ernzerhof",
+            "cutoff_energy": 700,
+            "kpoints": "6×6×1",
+            "bandgap_ev": 0,
+            "bandgap_type": "Metallic",
+            "total_energy_per_atom": -193.8458,
+            "magnetic_state": "NM",
+            "notes": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV.",
+            "atoms": [
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N1",
+                "site_label": "N1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N2",
+                "site_label": "N2",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N3",
+                "site_label": "N3",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N4",
+                "site_label": "N4",
+                "x": 0.333333,
+                "y": 0.166667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N5",
+                "site_label": "N5",
+                "x": 0.833333,
+                "y": 0.166667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N6",
+                "site_label": "N6",
+                "x": 0.833333,
+                "y": 0.666667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N7",
+                "site_label": "N7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N8",
+                "site_label": "N8",
+                "x": 0.333333,
+                "y": 0.666667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N9",
+                "site_label": "N9",
+                "x": 0.333333,
+                "y": 0.666667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si1",
+                "site_label": "Si1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si2",
+                "site_label": "Si2",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si3",
+                "site_label": "Si3",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si4",
+                "site_label": "Si4",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si5",
+                "site_label": "Si5",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si6",
+                "site_label": "Si6",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si7",
+                "site_label": "Si7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si8",
+                "site_label": "Si8",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P1",
+                "site_label": "P1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P2",
+                "site_label": "P2",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P3",
+                "site_label": "P3",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P4",
+                "site_label": "P4",
+                "x": 0.333333,
+                "y": 0.166667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P5",
+                "site_label": "P5",
+                "x": 0.833333,
+                "y": 0.166667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P6",
+                "site_label": "P6",
+                "x": 0.833333,
+                "y": 0.666667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P7",
+                "site_label": "P7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo1",
+                "site_label": "Mo1",
+                "x": 0,
+                "y": 0,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo2",
+                "site_label": "Mo2",
+                "x": 0.5,
+                "y": 0,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo3",
+                "site_label": "Mo3",
+                "x": 0,
+                "y": 0.5,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo4",
+                "site_label": "Mo4",
+                "x": 0.5,
+                "y": 0.5,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "symop_index": 0
+              }
+            ],
+            "cif_content": "# CIF generated by MatSci Nexus CASTEP Studio\ndata_Si8Mo4P7N9\n_chemical_name_common 'Mo4Si8N9P7 (Janus Defect N_P1)'\n_chemical_formula_sum 'Si8Mo4P7N9'\n_symmetry_space_group_name_H-M 'P 1'\n_symmetry_Int_Tables_number 1\n_cell_length_a 6.594293\n_cell_length_b 6.594293\n_cell_length_c 25.150931\n_cell_angle_alpha 90.0000\n_cell_angle_beta  90.0000\n_cell_angle_gamma 120.0000\n_cell_volume 947.1551\n\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\nN1       N    0.166667 0.333333 0.576011 1.0000\nN2       N    0.666667 0.833333 0.576011 1.0000\nN3       N    0.166667 0.833333 0.576011 1.0000\nN4       N    0.333333 0.166667 0.661748 1.0000\nN5       N    0.833333 0.166667 0.661748 1.0000\nN6       N    0.833333 0.666667 0.661748 1.0000\nN7       N    0.666667 0.333333 0.576011 1.0000\nN8       N    0.333333 0.666667 0.661748 1.0000\nN9       N    0.333333 0.666667 0.338960 1.0000\nSi1      Si   0.166667 0.333333 0.646002 1.0000\nSi2      Si   0.166667 0.333333 0.382623 1.0000\nSi3      Si   0.666667 0.833333 0.646002 1.0000\nSi4      Si   0.666667 0.833333 0.382623 1.0000\nSi5      Si   0.166667 0.833333 0.646002 1.0000\nSi6      Si   0.166667 0.833333 0.382623 1.0000\nSi7      Si   0.666667 0.333333 0.646002 1.0000\nSi8      Si   0.666667 0.333333 0.382623 1.0000\nP1       P    0.166667 0.333333 0.470868 1.0000\nP2       P    0.666667 0.833333 0.470868 1.0000\nP3       P    0.166667 0.833333 0.470868 1.0000\nP4       P    0.333333 0.166667 0.338960 1.0000\nP5       P    0.833333 0.166667 0.338960 1.0000\nP6       P    0.833333 0.666667 0.338960 1.0000\nP7       P    0.666667 0.333333 0.470868 1.0000\nMo1      Mo   0.000000 0.000000 0.529945 1.0000\nMo2      Mo   0.500000 1.000000 0.529945 1.0000\nMo3      Mo   0.000000 0.500000 0.529945 1.0000\nMo4      Mo   0.500000 0.500000 0.529945 1.0000\n",
+            "poscar_text": "Si8Mo4P7N9 — Generated by MatSci Nexus CASTEP Studio\n1.00000000000000\n      5.710824865658    -3.297146273483     0.000000000000\n      0.000000000000     6.594292546965     0.000000000000\n      0.000000000000     0.000000000000    25.150931094496\n  N   Si   P   Mo\n  9   8   7   4\nDirect\n    0.166666666667   0.333333333333   0.576011480039 ! N1\n    0.666666666667   0.833333333333   0.576011480039 ! N2\n    0.166666666667   0.833333333333   0.576011480039 ! N3\n    0.333333333333   0.166666666667   0.661748473667 ! N4\n    0.833333333333   0.166666666667   0.661748473667 ! N5\n    0.833333333333   0.666666666667   0.661748473667 ! N6\n    0.666666666667   0.333333333333   0.576011480039 ! N7\n    0.333333333333   0.666666666667   0.661748473667 ! N8\n    0.333333333333   0.666666666667   0.338959713926 ! N9\n    0.166666666667   0.333333333333   0.646001895592 ! Si1\n    0.166666666667   0.333333333333   0.382623008935 ! Si2\n    0.666666666667   0.833333333333   0.646001895592 ! Si3\n    0.666666666667   0.833333333333   0.382623008935 ! Si4\n    0.166666666667   0.833333333333   0.646001895592 ! Si5\n    0.166666666667   0.833333333333   0.382623008935 ! Si6\n    0.666666666667   0.333333333333   0.646001895592 ! Si7\n    0.666666666667   0.333333333333   0.382623008935 ! Si8\n    0.166666666667   0.333333333333   0.470867587304 ! P1\n    0.666666666667   0.833333333333   0.470867587304 ! P2\n    0.166666666667   0.833333333333   0.470867587304 ! P3\n    0.333333333333   0.166666666667   0.338959713926 ! P4\n    0.833333333333   0.166666666667   0.338959713926 ! P5\n    0.833333333333   0.666666666667   0.338959713926 ! P6\n    0.666666666667   0.333333333333   0.470867587304 ! P7\n    0.000000000000   0.000000000000   0.529944786809 ! Mo1\n    0.500000000000   1.000000000000   0.529944786809 ! Mo2\n    0.000000000000   0.500000000000   0.529944786809 ! Mo3\n    0.500000000000   0.500000000000   0.529944786809 ! Mo4\n",
+            "in_weekly_report": 1,
+            "structural_id": "CD-0031",
+            "calc_status": "Relaxed",
+            "allowed_users": [],
+            "owner_email": "lamvt@g.skku.edu",
+            "owner_name": "Vu Tien Lam",
+            "asymmetric_atoms": [
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N2",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N3",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N4",
+                "x": 0.333333,
+                "y": 0.166667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N5",
+                "x": 0.833333,
+                "y": 0.166667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N6",
+                "x": 0.833333,
+                "y": 0.666667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.576011,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N8",
+                "x": 0.333333,
+                "y": 0.666667,
+                "z": 0.661748,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "N",
+                "type_symbol": "N",
+                "label": "N9",
+                "x": 0.333333,
+                "y": 0.666667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si2",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si3",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si4",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si5",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si6",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.646002,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Si",
+                "type_symbol": "Si",
+                "label": "Si8",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.382623,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P1",
+                "x": 0.166667,
+                "y": 0.333333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P2",
+                "x": 0.666667,
+                "y": 0.833333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P3",
+                "x": 0.166667,
+                "y": 0.833333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P4",
+                "x": 0.333333,
+                "y": 0.166667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P5",
+                "x": 0.833333,
+                "y": 0.166667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P6",
+                "x": 0.833333,
+                "y": 0.666667,
+                "z": 0.33896,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "P",
+                "type_symbol": "P",
+                "label": "P7",
+                "x": 0.666667,
+                "y": 0.333333,
+                "z": 0.470868,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo1",
+                "x": 0,
+                "y": 0,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo2",
+                "x": 0.5,
+                "y": 1,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo3",
+                "x": 0,
+                "y": 0.5,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              },
+              {
+                "element": "Mo",
+                "type_symbol": "Mo",
+                "label": "Mo4",
+                "x": 0.5,
+                "y": 0.5,
+                "z": 0.529945,
+                "occupancy": 1,
+                "uiso": 0,
+                "adp_type": "Uiso",
+                "wyckoff": "",
+                "wyckoff_mult": 1
+              }
+            ],
+            "symops": [
+              "x, y, z"
+            ],
+            "space_group_hm": "P 1",
+            "space_group_it": 1,
+            "hall_symbol": "P 1",
+            "symmetry_intact": true,
+            "_cifSymExpanded": true
+          }
+        ],
+        "expReportRows": [
+          {
+            "sample_id": "Si8Mo4P7H2N9",
+            "material": "CASTEP (Perdew Burke Ernzerhof)",
+            "conditions": "Eg = 0 eV (Metallic)",
+            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
+          },
+          {
+            "sample_id": "Si8Mo4P7N9",
+            "material": "CASTEP (Perdew Burke Ernzerhof)",
+            "conditions": "Eg = 0 eV (Metallic)",
+            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2P4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Te",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSSe",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Si8Mo4P7H2N9",
+            "material": "CASTEP (Perdew Burke Ernzerhof)",
+            "conditions": "Eg = 0 eV (Metallic)",
+            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
+          },
+          {
+            "sample_id": "Si8Mo4P7N9",
+            "material": "CASTEP (Perdew Burke Ernzerhof)",
+            "conditions": "Eg = 0 eV (Metallic)",
+            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
+          }
+        ],
+        "litReportRows": [
+          {
+            "title": "Doping Janus MoSSe monolayer with Al/Ga and P/As atoms, and their clusters: effective methods for the band structure and magnetism engineering",
+            "journal": "RSC Advances (2025) | DOI: 10.1039/d5ra00561b",
+            "material": "",
+            "takeaway": "Effective band structure and magnetism engineering of MoSSe monolayer is proposed by doping. Results demonstrate the eme"
+          },
+          {
+            "title": "Intrinsic and anisotropic Rashba spin splitting in Janus transition-metal dichalcogenide monolayers",
+            "journal": "Physical Review B (2018) | DOI: 10.1103/physrevb.97.235404",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Structural defects in a Janus MoSSe monolayer: A density functional theory study",
+            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.106.235414",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Anomalous Hall effect",
+            "journal": "Reviews of Modern Physics (2010) | DOI: 10.1103/revmodphys.82.1539",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Berry phase effects on electronic properties",
+            "journal": "Reviews of Modern Physics (2010) | DOI: 10.1103/revmodphys.82.1959",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric control of nearly free electron states and ferromagnetism in the transition-metal dichalcogenides monolayers",
+            "journal": "Journal of Physics: Condensed Matter (2021) | DOI: 10.1088/1361-648x/abed1c",
+            "material": "",
+            "takeaway": "Using the first-principles calculations, we explore the nearly free electron (NFE) states in the transition-metal dichal"
+          },
+          {
+            "title": "Electrical control of the anomalous valley Hall effect in antiferrovalley bilayers",
+            "journal": "npj Quantum Materials (2017) | DOI: 10.1038/s41535-017-0051-6",
+            "material": "",
+            "takeaway": "In analogy to all-electric spintronics, all-electric valleytronics, i.e., valley manipulation via electric means, become"
+          },
+          {
+            "title": "Intrinsic valley polarization of magnetic VSe₂ monolayers",
+            "journal": "Journal of Physics: Condensed Matter (2017) | DOI: 10.1088/1361-648x/aa6e6e",
+            "material": "",
+            "takeaway": "Intrinsic valley polarization can be obtained in VSe₂ monolayers with broken inversion symmetry and time reversal symmet"
+          },
+          {
+            "title": "Valley-spin polarization at zero magnetic field induced by strong hole-hole interactions in monolayer WSe₂",
+            "journal": "Science Advances (2025) | DOI: 10.1126/sciadv.adu4696",
+            "material": "",
+            "takeaway": "Monolayer transition metal dichalcogenides have emerged as prominent candidates to explore the complex interplay between"
+          },
+          {
+            "title": "Valley-polarized magnetic state in hole-doped monolayers of transition-metal dichalcogenides",
+            "journal": "Physical Review B (2018) | DOI: 10.1103/physrevb.98.161406",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Modulation of nearly free electron states in hydroxyl-functionalized MXenes: a first-principles study",
+            "journal": "Journal of Materials Chemistry C (2020) | DOI: 10.1039/c9tc06837f",
+            "material": "",
+            "takeaway": "Two-dimensional transition metal carbides and nitrides (named as MXenes) and their functionalized ones exhibit various p"
+          },
+          {
+            "title": "Optoelectronic devices based on electrically tunable p–n diodes in a monolayer dichalcogenide",
+            "journal": "Nature Nanotechnology (2014) | DOI: 10.1038/nnano.2014.25",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Direct observation of a widely tunable bandgap in bilayer graphene",
+            "journal": "Nature (2009) | DOI: 10.1038/nature08105",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Physics of Semiconductor Devices",
+            "journal": " (2006) | DOI: 10.1002/0470068329",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "AC/DC Module User's Guide",
+            "journal": " (2025) | DOI: ",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "VESTA 3 for three-dimensional visualization of crystal, volumetric and morphology data",
+            "journal": "Journal of Applied Crystallography (2011) | DOI: 10.1107/s0021889811038970",
+            "material": "",
+            "takeaway": "VESTA is a three-dimensional visualization system for crystallographic studies and electronic state calculations. It has"
+          },
+          {
+            "title": "Electrically Tunable Bandgaps in Bilayer MoS₂",
+            "journal": "Nano Letters (2015) | DOI: 10.1021/acs.nanolett.5b03218",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "The valley Hall effect in MoS₂ transistors",
+            "journal": "Science (2014) | DOI: 10.1126/science.1250140",
+            "material": "",
+            "takeaway": "The electronic structure of the two-dimensional material MoS₂ has two distinct “valleys” of energy that may help to carr"
+          },
+          {
+            "title": "Basic Elements of Spintronics",
+            "journal": "Spintronics (2021) | DOI: 10.1007/978-981-16-0069-2_2",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric-Field Control of Spin Polarization above Room Temperature in Single-Layer A-Type Antiferromagnetic Semiconductor",
+            "journal": "The Journal of Physical Chemistry Letters (2023) | DOI: 10.1021/acs.jpclett.3c00883",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric-Field-Induced Two-Dimensional Fully Compensated Ferrimagnetism and Emergent Transport Phenomena",
+            "journal": "Nano Letters (2026) | DOI: 10.1021/acs.nanolett.6c00252",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Experimental energy-band dispersions and magnetic exchange splitting for cobalt",
+            "journal": "Physical Review B (1980) | DOI: 10.1103/physrevb.21.3207",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Rashba valleys and quantum Hall states in few-layer black arsenic",
+            "journal": "Nature (2021) | DOI: 10.1038/s41586-021-03449-8",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Dynamics and Spin-Valley Locking Effects in Monolayer Transition Metal Dichalcogenides",
+            "journal": "Nano Letters (2018) | DOI: 10.1021/acs.nanolett.8b02300",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "High performance Wannier interpolation of Berry curvature and related quantities with WannierBerri code",
+            "journal": "npj Computational Materials (2021) | DOI: 10.1038/s41524-021-00498-5",
+            "material": "",
+            "takeaway": "Wannier interpolation is a powerful tool for performing Brillouin zone integrals over dense grids of k points, which are"
+          },
+          {
+            "title": "Adsorbate-substrate and adsorbate-adsorbate interactions of Na and K adlayers on Al(111)",
+            "journal": "Physical Review B (1992) | DOI: 10.1103/physrevb.46.16067",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Dipole correction for surface supercell calculations",
+            "journal": "Physical Review B (1999) | DOI: 10.1103/physrevb.59.12301",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Coupled Spin and Valley Physics in Monolayers of MoS₂ and Other Group-VI Dichalcogenides",
+            "journal": "Physical Review Letters (2012) | DOI: 10.1103/physrevlett.108.196802",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Stoner Ferromagnetism in Hole-Doped CuMIIIAO₂ with MIIIA = Al, Ga, and In",
+            "journal": "ACS Applied Materials & Interfaces (2021) | DOI: 10.1021/acsami.1c00403",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric field controlled magnetism and hole doping in monolayer FeSe on a polar NaCl substrate",
+            "journal": "Physical Review B (2025) | DOI: 10.1103/physrevb.111.125152",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Substantial electronic correlation effects on the electronic properties in a Janus FeClF monolayer",
+            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.105.104416",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric field and strain-induced band-gap engineering and manipulation of the Rashba spin splitting in Janus van der Waals heterostructures",
+            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.106.035125",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electronic and Optical Properties of Pristine and Vertical and Lateral Heterostructures of Janus MoSSe and WSSe",
+            "journal": "The Journal of Physical Chemistry Letters (2017) | DOI: 10.1021/acs.jpclett.7b02841",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Efficient Charge Separation in 2D Janus van der Waals Structures with Built-in Electric Fields and Intrinsic p–n Doping",
+            "journal": "The Journal of Physical Chemistry C (2018) | DOI: 10.1021/acs.jpcc.8b05792",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Band Alignment in Monolayer Boron Phosphide with Janus MoSSe Heterobilayers under Strain and Electric Field",
+            "journal": "Physical Review Applied (2021) | DOI: 10.1103/physrevapplied.16.024001",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Intrinsic Electric Field-Induced Properties in Janus MoSSe van der Waals Structures",
+            "journal": "The Journal of Physical Chemistry Letters (2019) | DOI: 10.1021/acs.jpclett.8b03463",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Dipole-induced Ohmic contacts between monolayer Janus MoSSe and bulk metals",
+            "journal": "npj 2D Materials and Applications (2021) | DOI: 10.1038/s41699-021-00253-w",
+            "material": "",
+            "takeaway": "Utilizing a two-dimensional material in an electronic device as channel layer inevitably involves the formation of conta"
+          },
+          {
+            "title": "Excitonic Dynamics in Janus MoSSe and WSSe Monolayers",
+            "journal": "Nano Letters (2021) | DOI: 10.1021/acs.nanolett.0c03412",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Janus Monolayer Transition-Metal Dichalcogenides",
+            "journal": "ACS Nano (2017) | DOI: 10.1021/acsnano.7b03186",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Janus monolayers of transition metal dichalcogenides",
+            "journal": "Nature Nanotechnology (2017) | DOI: 10.1038/nnano.2017.100",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "2D transition metal dichalcogenides",
+            "journal": "Nature Reviews Materials (2017) | DOI: 10.1038/natrevmats.2017.33",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "The 2D materials roadmap",
+            "journal": "2D Materials (2026) | DOI: 10.1088/2053-1583/ae2b82",
+            "material": "",
+            "takeaway": "Over the past two decades, two-dimensional (2D) materials have rapidly evolved into a diverse and expanding family of ma"
+          },
+          {
+            "title": "Correlated insulator behaviour at half-filling in magic-angle graphene superlattices",
+            "journal": "Nature (2018) | DOI: 10.1038/nature26154",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Altermagnetic Proximity Effect",
+            "journal": "Physical Review Letters (2026) | DOI: 10.1103/kqy8-myz1",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Magnetic 2D materials and heterostructures",
+            "journal": "Nature Nanotechnology (2019) | DOI: 10.1038/s41565-019-0438-6",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "LXXX. Atomic moments in ferromagnetic metals and alloys with non-ferromagnetic elements",
+            "journal": "The London, Edinburgh, and Dublin Philosophical Magazine and Journal of Science (1933) | DOI: 10.1080/14786443309462241",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Tuning the Electronic, Optical, and Magnetic Properties of Monolayer GaSe with a Vertical Electric Field",
+            "journal": "Physical Review Applied (2018) | DOI: 10.1103/physrevapplied.9.044029",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Adsorption of gas molecules on buckled GaAs monolayer: a first-principles study",
+            "journal": "RSC Advances (2022) | DOI: 10.1039/d2ra02030k",
+            "material": "",
+            "takeaway": "NH₃, NO₂, and SO₂ chemisorb on the GaAs monolayer. NO adsorption induces a magnetic moment (1.02 μB per cell), and signi"
+          },
+          {
+            "title": "Phase Transition Mechanism and Electrochemical Properties of Nanocrystalline MoSe₂ as Anode Materials for the High Performance Lithium-Ion Battery",
+            "journal": "The Journal of Physical Chemistry C (2015) | DOI: 10.1021/acs.jpcc.5b00353",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Quantum Spin Hall Effect in Graphene",
+            "journal": "Physical Review Letters (2005) | DOI: 10.1103/physrevlett.95.226801",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Valley polarization in magnetically doped single-layer transition-metal dichalcogenides",
+            "journal": "Physical Review B (2014) | DOI: 10.1103/physrevb.89.155429",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Giant and tunable valley degeneracy splitting in MoTe₂",
+            "journal": "Physical Review B (2015) | DOI: 10.1103/physrevb.92.121403",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electron Localization Function for Noncollinear Spins",
+            "journal": "Physical Review Letters (2024) | DOI: 10.1103/physrevlett.133.136401",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Self-Consistent Equations Including Exchange and Correlation Effects",
+            "journal": "Physical Review (1965) | DOI: 10.1103/physrev.140.a1133",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Inhomogeneous Electron Gas",
+            "journal": "Physical Review (1964) | DOI: 10.1103/physrev.136.b864",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "External Fields in the Self-Consistent Theory of Electronic States: A New Method for Direct Evaluation of Macroscopic and Microscopic Dielectric Response",
+            "journal": "Physical Review Letters (1983) | DOI: 10.1103/physrevlett.51.686",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Maximally localized Wannier functions for entangled energy bands",
+            "journal": "Physical Review B (2001) | DOI: 10.1103/physrevb.65.035109",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Maximally localized generalized Wannier functions for composite energy bands",
+            "journal": "Physical Review B (1997) | DOI: 10.1103/physrevb.56.12847",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Special points for Brillouin-zone integrations",
+            "journal": "Physical Review B (1976) | DOI: 10.1103/physrevb.13.5188",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Hybrid functionals based on a screened Coulomb potential",
+            "journal": "The Journal of Chemical Physics (2003) | DOI: 10.1063/1.1564060",
+            "material": "",
+            "takeaway": "Hybrid density functionals are very successful in describing a wide range of molecular properties accurately. In large m"
+          },
+          {
+            "title": "Generalized Gradient Approximation Made Simple",
+            "journal": "Physical Review Letters (1996) | DOI: 10.1103/physrevlett.77.3865",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Quantum ESPRESSO toward the exascale",
+            "journal": "The Journal of Chemical Physics (2020) | DOI: 10.1063/5.0005082",
+            "material": "",
+            "takeaway": "Quantum ESPRESSO is an open-source distribution of computer codes for quantum-mechanical materials modeling, based on de"
+          },
+          {
+            "title": "First principles methods using CASTEP",
+            "journal": "Zeitschrift für Kristallographie - Crystalline Materials (2005) | DOI: 10.1524/zkri.220.5.567.65075",
+            "material": "",
+            "takeaway": "The CASTEP code for first principles electronic structure calculations will be described. A brief, non-technical overvie"
+          },
+          {
+            "title": "Voltage-induced ferromagnetism in a diamagnet",
+            "journal": "Science Advances (2020) | DOI: 10.1126/sciadv.abb7721",
+            "material": "",
+            "takeaway": "Ionic liquid gating is shown to enable voltage-induced ferromagnetism in diamagnetic FeS₂, i.e., in a “nonmagnetic” mate"
+          },
+          {
+            "title": "Electric Field Effects on Armchair MoS₂ Nanoribbons",
+            "journal": "ACS Nano (2012) | DOI: 10.1021/nn301505x",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Multiple control of few-layer Janus MoSSe systems",
+            "journal": "Physical Review Materials (2021) | DOI: 10.1103/physrevmaterials.5.064007",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electrically Driven Tuning of the Dielectric Constant in MoS₂ Layers",
+            "journal": "ACS Nano (2013) | DOI: 10.1021/nn403738b",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Resonant optical Stark effect in monolayer WS₂",
+            "journal": "Nature Communications (2019) | DOI: 10.1038/s41467-019-13501-x",
+            "material": "",
+            "takeaway": "Breaking the valley degeneracy in monolayer transition metal dichalcogenides through the valley-selective optical Stark "
+          },
+          {
+            "title": "Tunable band gaps in bilayer transition-metal dichalcogenides",
+            "journal": "Physical Review B (2011) | DOI: 10.1103/physrevb.84.205325",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Electric-controlled tunable thermal switch based on Janus monolayer MoSSe",
+            "journal": "npj Computational Materials (2022) | DOI: 10.1038/s41524-022-00944-y",
+            "material": "",
+            "takeaway": "The high-performance, wide-range tunable thermal switches play a significant role in the thermal management, high-power-"
+          },
+          {
+            "title": "Tuning Electronic Structure of Bilayer MoS₂ by Vertical Electric Field: A First-Principles Investigation",
+            "journal": "The Journal of Physical Chemistry C (2012) | DOI: 10.1021/jp307124d",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Spin Hall effect in the monolayer Janus compound MoSSe enhanced by Rashba spin-orbit coupling",
+            "journal": "Physical Review B (2021) | DOI: 10.1103/physrevb.104.075435",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Tuning Ising superconductivity with layer and spin–orbit coupling in two-dimensional transition-metal dichalcogenides",
+            "journal": "Nature Communications (2018) | DOI: 10.1038/s41467-018-03888-4",
+            "material": "",
+            "takeaway": "Systems simultaneously exhibiting superconductivity and spin–orbit coupling are predicted to provide a route toward topo"
+          },
+          {
+            "title": "Spin-valley locked instabilities in moiré transition metal dichalcogenides with conventional and higher-order Van Hove singularities",
+            "journal": "Physical Review B (2021) | DOI: 10.1103/physrevb.104.195134",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Giant Valley Splitting and Valley Polarized Plasmonics in Group V Transition-Metal Dichalcogenide Monolayers",
+            "journal": "The Journal of Physical Chemistry Letters (2017) | DOI: 10.1021/acs.jpclett.7b02507",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Ultrafast switching and high-endurance nonvolatile memory enabled by intrinsic switchable polarization in semiconducting Janus monolayers",
+            "journal": "Nature Communications (2026) | DOI: 10.1038/s41467-026-73279-7",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "A ferroelectric semiconductor field-effect transistor",
+            "journal": "Nature Electronics (2019) | DOI: 10.1038/s41928-019-0338-7",
+            "material": "",
+            "takeaway": ""
+          },
+          {
+            "title": "Two-dimensional ferroelectric channel transistors integrating ultra-fast memory and neural computing",
+            "journal": "Nature Communications (2021) | DOI: 10.1038/s41467-020-20257-2",
+            "material": "",
+            "takeaway": "With the advent of the big data era, applications are more data-centric and energy efficiency issues caused by frequent "
+          },
+          {
+            "title": "Low-temperature atomic-layer-deposition lift-off method for microelectronic and nanoelectronic applications",
+            "journal": "Applied Physics Letters (2003) | DOI: 10.1063/1.1612904",
+            "material": "",
+            "takeaway": "We report a method for depositing patterned dielectric layers with submicron features using atomic layer deposition. The"
+          },
+          {
+            "title": "Sensing the Artificially Expanded Genetic Information System DNA Using Janus MoSSe Monolayers: A Density Functional Theory Investigation",
+            "journal": "ACS Applied Nano Materials (2026) | DOI: 10.1021/acsanm.5c05088",
+            "material": "",
+            "takeaway": ""
+          }
+        ],
+        "ref_collections": [],
+        "ref_groups": [
+          "Supllementary"
+        ],
+        "mendeley_dismissed": [],
+        "customFolders": [],
+        "eventCategories": [
+          "Synthesis / Furnace",
+          "Characterization (XRD/SEM/TEM/XPS)",
+          "Group Meeting / PI Meeting",
+          "Electrochemical Testing",
+          "Data Analysis / Manuscript Writing"
+        ],
+        "_folderSanitizedV202": true
+      },
+      "activityLog": [
+        {
+          "timestamp": "2026-12-11 20:38:25",
+          "timestampMs": 1796989105176,
+          "category": "Account",
+          "action": "Updated Profile Settings",
+          "detail": "Name: Vu Tien Lam, Affiliation: Google OAuth Verified Researcher"
+        },
+        {
+          "timestamp": "2026-12-11 20:37:56",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
+          "timestamp": "2026-12-02 15:33:25",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
+          "timestamp": "2026-12-02 15:23:50",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
+          "timestamp": "2026-12-02 14:00:56",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
+          "timestamp": "2026-12-02 14:00:02",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
+        },
+        {
+          "timestamp": "2026-12-02 14:00:02",
+          "category": "Account",
+          "action": "Signed In & Authorized via Google OAuth 2.0",
+          "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for lamvt@g.skku.edu."
+        }
+      ],
+      "groups": [
+        "grp_dft_team_gun1"
+      ]
+    },
     "lamvt.sep@gmail.com": {
       "email": "lamvt.sep@gmail.com",
       "name": "Tien Lam",
@@ -3898,8 +6015,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 21:53:39",
-      "updatedAtMs": 1797252819916,
+      "lastUpdatedAt": "2026-12-14 21:54:05",
+      "updatedAtMs": 1797252845882,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -6155,2123 +8272,6 @@
       ],
       "picture": "https://lh3.googleusercontent.com/a/ACg8ocJ5aVyRlpWSljVC2OJusM1rb39s2jSKUTJqGBroVnc79VyzoEsF=s96-c"
     },
-    "tlamvux@gmail.com": {
-      "email": "tlamvux@gmail.com",
-      "name": "Vu Tien Lam",
-      "picture": "https://lh3.googleusercontent.com/a/ACg8ocJkmbotoEnTKmM7rmipG10oPpY5ec5ZFCIwFGEGiFHyrdnY1Q=s96-c",
-      "affiliation": "Google OAuth Verified Researcher",
-      "academicRole": "Researcher",
-      "status": "Active",
-      "emailVerified": true,
-      "verifiedAt": "2026-11-17 00:09",
-      "passwordlessGoogle": true,
-      "authProvider": "Email + Google Linked",
-      "googleLinked": true,
-      "googleEmail": "tlamvux@gmail.com",
-      "passwordPlainHint": "••••••••",
-      "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
-      "registeredAt": "2026-11-17 00:09",
-      "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 21:53:39",
-      "updatedAtMs": 1797252819916,
-      "workspace": {
-        "papers": [],
-        "structures": [],
-        "schedule": [
-          {
-            "title": "DFT Discussion",
-            "event_type": "Group Meeting / PI Meeting",
-            "instrument_or_location": "SKKU Cluster / Office",
-            "start_date": "2026-11-24",
-            "end_date": "2026-11-24",
-            "start_time": "10:00",
-            "end_time": "12:00",
-            "priority": "High",
-            "status": "Scheduled",
-            "participants": [
-              {
-                "type": "group",
-                "id": "grp_dft_team_gun1",
-                "label": "DFT Team",
-                "email": ""
-              }
-            ],
-            "participant_emails": [
-              "tlamvux@gmail.com",
-              "lamvt.sep@gmail.com",
-              "lamvt@g.skku.edu"
-            ],
-            "participant_groups": [
-              "grp_dft_team_gun1"
-            ],
-            "description": "",
-            "in_weekly_report": 1,
-            "visibility": "Private",
-            "allowed_users": [],
-            "allowed_groups": [],
-            "id": 1795002220516,
-            "_syncedEventId": 1795002220516,
-            "_isParticipantSync": true,
-            "_syncedFromEmail": "lamvt.skku@gmail.com",
-            "_syncedFromName": "Vu Tien Lam"
-          },
-          {
-            "id": 1794874163483,
-            "title": "Google Calendar Synced Session — Vu Tien Lam",
-            "event_type": "Group Meeting / PI Meeting",
-            "instrument_or_location": "Research Workspace",
-            "start_date": "2026-11-17",
-            "start_time": "09:30",
-            "end_time": "11:00",
-            "priority": "High",
-            "status": "Scheduled",
-            "sample_id": "GCAL-01",
-            "description": "Initialized via Google OAuth 2.0 Sign-In (tlamvux@gmail.com).",
-            "in_weekly_report": 1
-          }
-        ],
-        "expReportRows": [
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2P4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "Te",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSSe",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "J+4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          }
-        ],
-        "litReportRows": [
-          {
-            "title": "Antisite defect qubits in monolayer transition metal dichalcogenides",
-            "journal": "Nature Communications (2022) | DOI: 10.1038/s41467-022-28133-x",
-            "material": "Perovskite / 2D Material",
-            "takeaway": "Good reference for antisite defects in TMDs."
-          }
-        ],
-        "_folderSanitizedV202": true
-      },
-      "activityLog": [
-        {
-          "timestamp": "2026-11-18 20:43",
-          "category": "Calendar",
-          "action": "Synced Event Invitation",
-          "detail": "DFT Discussion (2026-11-24) — assigned by Vu Tien Lam"
-        },
-        {
-          "timestamp": "2026-11-17 00:15",
-          "category": "Profile",
-          "action": "Profile & Groups Updated by Administrator",
-          "detail": "Updated profile (Google OAuth Verified Researcher — Researcher) and group assignments."
-        },
-        {
-          "timestamp": "2026-11-17 00:09",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
-        },
-        {
-          "timestamp": "2026-11-17 00:09",
-          "category": "Account",
-          "action": "Signed In & Authorized via Google OAuth 2.0",
-          "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for tlamvux@gmail.com."
-        }
-      ],
-      "groups": [
-        "grp_dft_team_gun1"
-      ]
-    },
-    "lamvt@g.skku.edu": {
-      "email": "lamvt@g.skku.edu",
-      "name": "Vu Tien Lam",
-      "affiliation": "Google OAuth Verified Researcher",
-      "academicRole": "Student",
-      "status": "Active",
-      "authProvider": "Google OAuth 2.0",
-      "googleLinked": true,
-      "googleEmail": "lamvt@g.skku.edu",
-      "passwordPlainHint": "••••••••",
-      "passwordHash": "75bc26912a8e82bf17f9f3a8efb2c1fd8ffc3c7132b83e693a2eceb38d33137a",
-      "groups": [
-        "grp_dft_team_gun1"
-      ],
-      "registeredAt": "2026-12-02 14:00:02",
-      "lastLoginAt": "2026-12-11 20:37:56",
-      "lastUpdatedAt": "2026-12-11 20:38:25",
-      "updatedAtMs": 1796989105177,
-      "workspace": {
-        "schedule": [
-          {
-            "id": 1796187602635,
-            "title": "Google Calendar Synced Session — Vu Tien Lam",
-            "event_type": "Group Meeting / PI Meeting",
-            "instrument_or_location": "Research Workspace",
-            "start_date": "2026-12-02",
-            "start_time": "09:30",
-            "end_time": "11:00",
-            "priority": "High",
-            "status": "Scheduled",
-            "sample_id": "GCAL-01",
-            "description": "Initialized via Google OAuth 2.0 Sign-In (lamvt@g.skku.edu).",
-            "in_weekly_report": 1,
-            "visibility": "Private",
-            "owner_email": "lamvt@g.skku.edu"
-          }
-        ],
-        "papers": [
-          {
-            "id": 1796177195475,
-            "doi": "10.1063/1.1612904",
-            "title": "Low-temperature atomic-layer-deposition lift-off method for microelectronic and nanoelectronic applications",
-            "authors": "M. J. Biercuk, D. J. Monsma, C. M. Marcus, J. S. Becker, R. G. Gordon",
-            "journal": "Applied Physics Letters",
-            "ref_type": "Journal Article",
-            "year": 2003,
-            "volume": "83",
-            "issue": "12",
-            "pages": "2405-2407",
-            "pdf_url": "",
-            "abstract": "We report a method for depositing patterned dielectric layers with submicron features using atomic layer deposition. The patterned films are superior to sputtered or evaporated films in continuity, smoothness, conformality, and minimum feature size. Films were deposited at 100–150 °C using several different precursors and patterned using either electron-beam or photoresist. The low deposition temperature permits uniform film growth without significant outgassing or hardbaking of resist layers. A lift-off technique presented here gives sharp step edges with edge roughness as low as ∼10 nm. We also measure dielectric constants (κ) and breakdown fields for the high-κ materials aluminum oxide (κ∼8–9), hafnium oxide (κ∼16–19), and zirconium oxide (κ∼20–29), grown under similar low temperature conditions.",
-            "citation_count": 0,
-            "material_system": "",
-            "synthesis_method": "",
-            "characterization_tags": "",
-            "collections": [],
-            "groups": [
-              "Supllementary"
-            ],
-            "status": "To Read",
-            "notes": "",
-            "favorite": false,
-            "is_my_pub": false,
-            "in_weekly_report": 1,
-            "added_at": 1796177194825,
-            "in_trash": true,
-            "visibility": "Private",
-            "allowed_users": [],
-            "allowed_groups": [],
-            "mendeley_id": "70f1fbd3-140d-36c9-ba14-4af901a9aff4",
-            "source_origin": "mendeley",
-            "mendeley_synced_at": 1796187300322,
-            "trashed_at": 1796187557117,
-            "project_folder": "User: Vu Tien Lam",
-            "owner_email": "lamvt@g.skku.edu",
-            "owner_name": "Vu Tien Lam"
-          },
-          {
-            "id": 1796177195469,
-            "doi": "10.1021/acsanm.5c05088",
-            "title": "Sensing the Artificially Expanded Genetic Information System DNA Using Janus MoSSe Monolayers: A Density Functional Theory Investigation",
-            "authors": "Sitansh Sharma, Vasudeo Babar, Abdul Rajjak Shaikh, Hosna Jabbari, Romina Oliva, Mohit Chawla, Luigi Cavallo",
-            "journal": "ACS Applied Nano Materials",
-            "ref_type": "Journal Article",
-            "year": 2026,
-            "volume": "9",
-            "issue": "15",
-            "pages": "6470-6484",
-            "pdf_url": "",
-            "abstract": "",
-            "citation_count": 0,
-            "material_system": "",
-            "synthesis_method": "",
-            "characterization_tags": "",
-            "collections": [],
-            "groups": [],
-            "status": "To Read",
-            "notes": "",
-            "favorite": false,
-            "is_my_pub": false,
-            "in_weekly_report": 1,
-            "added_at": 1796177194826,
-            "in_trash": true,
-            "visibility": "Private",
-            "allowed_users": [],
-            "allowed_groups": [],
-            "mendeley_id": "30e3da7d-7a6a-3c29-98e6-9a8bf8a2435e",
-            "source_origin": "mendeley",
-            "mendeley_synced_at": 1796187300322,
-            "trashed_at": 1796187557117,
-            "project_folder": "User: Vu Tien Lam",
-            "owner_email": "lamvt@g.skku.edu",
-            "owner_name": "Vu Tien Lam"
-          }
-        ],
-        "structures": [
-          {
-            "id": 1795409665405,
-            "name": "Si8Mo4P7H2N9 — MoSi2N2P2 Janus 1 — Antisite N_P1 (ELF & Orbitals)",
-            "chemical_formula": "Si8Mo4P7H2N9",
-            "project_folder": "CASTEP Simulations",
-            "visibility": "Private",
-            "crystal_system": "Hexagonal",
-            "space_group": "156: P3m1, P 3 -2",
-            "structure_type": "2D Slab / Monolayer",
-            "a": 6.5943,
-            "b": 6.5943,
-            "c": 25.1509,
-            "alpha": 90,
-            "beta": 90,
-            "gamma": 120,
-            "volume": 947.16,
-            "natoms": 30,
-            "dft_code": "CASTEP",
-            "dft_functional": "Perdew Burke Ernzerhof",
-            "cutoff_energy": 700,
-            "kpoints": "6×6×1",
-            "bandgap_ev": 0,
-            "bandgap_type": "Metallic",
-            "total_energy_per_atom": -180.9228,
-            "magnetic_state": "NM",
-            "notes": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV.",
-            "atoms": [
-              {
-                "element": "N",
-                "label": "N1",
-                "x": 0.16666666666666607,
-                "y": 0.33333333333333304,
-                "z": 0.5760114800390039,
-                "fixed": false,
-                "fx": -0.00431,
-                "fy": -0.00747,
-                "fz": -0.0037,
-                "charge": -1.84
-              },
-              {
-                "element": "N",
-                "label": "N2",
-                "x": 0.666666666666667,
-                "y": 0.833333333333333,
-                "z": 0.5760114800390039,
-                "fixed": false,
-                "fx": 0.00863,
-                "fy": 0,
-                "fz": -0.0037,
-                "charge": -1.84
-              },
-              {
-                "element": "N",
-                "label": "N3",
-                "x": 0.16666666666666696,
-                "y": 0.833333333333334,
-                "z": 0.5760114800390039,
-                "fixed": false,
-                "fx": -0.00431,
-                "fy": 0.00747,
-                "fz": -0.0037,
-                "charge": -1.84
-              },
-              {
-                "element": "N",
-                "label": "N4",
-                "x": 0.33333333333333304,
-                "y": 0.16666666666666607,
-                "z": 0.6617484736672301,
-                "fixed": false,
-                "fx": -0.00183,
-                "fy": 0,
-                "fz": -0.01034,
-                "charge": -1.64
-              },
-              {
-                "element": "N",
-                "label": "N5",
-                "x": 0.833333333333334,
-                "y": 0.16666666666666696,
-                "z": 0.6617484736672301,
-                "fixed": false,
-                "fx": 0.00092,
-                "fy": -0.00158,
-                "fz": -0.01034,
-                "charge": -1.64
-              },
-              {
-                "element": "N",
-                "label": "N6",
-                "x": 0.833333333333333,
-                "y": 0.666666666666667,
-                "z": 0.6617484736672301,
-                "fixed": false,
-                "fx": 0.00092,
-                "fy": 0.00158,
-                "fz": -0.01034,
-                "charge": -1.64
-              },
-              {
-                "element": "N",
-                "label": "N7",
-                "x": 0.666666666666667,
-                "y": 0.33333333333333304,
-                "z": 0.5760114800390039,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.00184,
-                "charge": -1.86
-              },
-              {
-                "element": "N",
-                "label": "N8",
-                "x": 0.33333333333333304,
-                "y": 0.6666666666666672,
-                "z": 0.6617484736672301,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.01512,
-                "charge": -1.64
-              },
-              {
-                "element": "N",
-                "label": "N9",
-                "x": 0.33333333333333304,
-                "y": 0.6666666666666672,
-                "z": 0.3389597139262759,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": 5.23696,
-                "charge": -0.8
-              },
-              {
-                "element": "Si",
-                "label": "Si1",
-                "x": 0.16666666666666607,
-                "y": 0.33333333333333304,
-                "z": 0.6460018955915641,
-                "fixed": false,
-                "fx": -0.00258,
-                "fy": -0.00447,
-                "fz": 0.00986,
-                "charge": 2.21
-              },
-              {
-                "element": "Si",
-                "label": "Si2",
-                "x": 0.16666666666666607,
-                "y": 0.33333333333333304,
-                "z": 0.38262300893469203,
-                "fixed": false,
-                "fx": 1.30582,
-                "fy": 2.26174,
-                "fz": -1.69564,
-                "charge": 0.94
-              },
-              {
-                "element": "Si",
-                "label": "Si3",
-                "x": 0.666666666666667,
-                "y": 0.833333333333333,
-                "z": 0.6460018955915641,
-                "fixed": false,
-                "fx": 0.00516,
-                "fy": 0,
-                "fz": 0.00986,
-                "charge": 2.21
-              },
-              {
-                "element": "Si",
-                "label": "Si4",
-                "x": 0.666666666666667,
-                "y": 0.833333333333333,
-                "z": 0.38262300893469203,
-                "fixed": false,
-                "fx": -2.61163,
-                "fy": 0,
-                "fz": -1.69564,
-                "charge": 0.94
-              },
-              {
-                "element": "Si",
-                "label": "Si5",
-                "x": 0.16666666666666696,
-                "y": 0.833333333333334,
-                "z": 0.6460018955915641,
-                "fixed": false,
-                "fx": -0.00258,
-                "fy": 0.00447,
-                "fz": 0.00986,
-                "charge": 2.21
-              },
-              {
-                "element": "Si",
-                "label": "Si6",
-                "x": 0.16666666666666696,
-                "y": 0.833333333333334,
-                "z": 0.38262300893469203,
-                "fixed": false,
-                "fx": 1.30582,
-                "fy": -2.26174,
-                "fz": -1.69564,
-                "charge": 0.94
-              },
-              {
-                "element": "Si",
-                "label": "Si7",
-                "x": 0.666666666666667,
-                "y": 0.33333333333333304,
-                "z": 0.6460018955915641,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.00085,
-                "charge": 2.21
-              },
-              {
-                "element": "Si",
-                "label": "Si8",
-                "x": 0.666666666666667,
-                "y": 0.33333333333333304,
-                "z": 0.38262300893469203,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.01013,
-                "charge": 0.68
-              },
-              {
-                "element": "P",
-                "label": "P1",
-                "x": 0.16666666666666607,
-                "y": 0.33333333333333304,
-                "z": 0.4708675873037609,
-                "fixed": false,
-                "fx": 0.09669,
-                "fy": 0.16747,
-                "fz": -0.00416,
-                "charge": -0.41
-              },
-              {
-                "element": "P",
-                "label": "P2",
-                "x": 0.666666666666667,
-                "y": 0.833333333333333,
-                "z": 0.4708675873037609,
-                "fixed": false,
-                "fx": -0.19338,
-                "fy": 0,
-                "fz": -0.00416,
-                "charge": -0.41
-              },
-              {
-                "element": "P",
-                "label": "P3",
-                "x": 0.16666666666666696,
-                "y": 0.833333333333334,
-                "z": 0.4708675873037609,
-                "fixed": false,
-                "fx": 0.09669,
-                "fy": -0.16747,
-                "fz": -0.00416,
-                "charge": -0.41
-              },
-              {
-                "element": "P",
-                "label": "P4",
-                "x": 0.33333333333333304,
-                "y": 0.16666666666666607,
-                "z": 0.3389597139262759,
-                "fixed": false,
-                "fx": 0.13699,
-                "fy": 0,
-                "fz": -0.01373,
-                "charge": -0.45
-              },
-              {
-                "element": "P",
-                "label": "P5",
-                "x": 0.833333333333334,
-                "y": 0.16666666666666696,
-                "z": 0.3389597139262759,
-                "fixed": false,
-                "fx": -0.06849,
-                "fy": 0.11863,
-                "fz": -0.01373,
-                "charge": -0.45
-              },
-              {
-                "element": "P",
-                "label": "P6",
-                "x": 0.833333333333333,
-                "y": 0.666666666666667,
-                "z": 0.3389597139262759,
-                "fixed": false,
-                "fx": -0.06849,
-                "fy": -0.11863,
-                "fz": -0.01373,
-                "charge": -0.45
-              },
-              {
-                "element": "P",
-                "label": "P7",
-                "x": 0.666666666666667,
-                "y": 0.33333333333333304,
-                "z": 0.4708675873037609,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.01582,
-                "charge": -0.28
-              },
-              {
-                "element": "Mo",
-                "label": "Mo1",
-                "x": 0,
-                "y": 0,
-                "z": 0.52994478680917,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": -0.13868,
-                "charge": 1.33
-              },
-              {
-                "element": "Mo",
-                "label": "Mo2",
-                "x": 0.4999999999999991,
-                "y": 0.9999999999999988,
-                "z": 0.52994478680917,
-                "fixed": false,
-                "fx": 0.01071,
-                "fy": 0.01855,
-                "fz": 0.03287,
-                "charge": 1.32
-              },
-              {
-                "element": "Mo",
-                "label": "Mo3",
-                "x": 1.1102230246251565e-15,
-                "y": 0.5000000000000002,
-                "z": 0.52994478680917,
-                "fixed": false,
-                "fx": -0.02142,
-                "fy": 0,
-                "fz": 0.03287,
-                "charge": 1.32
-              },
-              {
-                "element": "Mo",
-                "label": "Mo4",
-                "x": 0.49999999999999967,
-                "y": 0.5000000000000009,
-                "z": 0.52994478680917,
-                "fixed": false,
-                "fx": 0.01071,
-                "fy": -0.01855,
-                "fz": 0.03287,
-                "charge": 1.32
-              },
-              {
-                "element": "H",
-                "label": "H1",
-                "x": 1.0000000000000013,
-                "y": 1.5000000000000004,
-                "z": 0.6015127137871863,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": 0,
-                "charge": null
-              },
-              {
-                "element": "H",
-                "label": "H2",
-                "x": 1.0000000000000013,
-                "y": 1.5000000000000004,
-                "z": 0.6015127137871863,
-                "fixed": false,
-                "fx": 0,
-                "fy": 0,
-                "fz": 0,
-                "charge": null
-              }
-            ],
-            "cif_content": "# CIF generated by MatSci Nexus CASTEP Studio\ndata_Si8Mo4P7H2N9\n_chemical_name_common 'Mo4Si8N9P7 (Janus Defect N_P1)'\n_chemical_formula_sum 'Si8Mo4P7H2N9'\n_symmetry_space_group_name_H-M 'P 1'\n_symmetry_Int_Tables_number 1\n_cell_length_a 6.594293\n_cell_length_b 6.594293\n_cell_length_c 25.150931\n_cell_angle_alpha 90.0000\n_cell_angle_beta  90.0000\n_cell_angle_gamma 120.0000\n_cell_volume 947.1551\n\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\nN1       N    0.166667 0.333333 0.576011 1.0000\nN2       N    0.666667 0.833333 0.576011 1.0000\nN3       N    0.166667 0.833333 0.576011 1.0000\nN4       N    0.333333 0.166667 0.661748 1.0000\nN5       N    0.833333 0.166667 0.661748 1.0000\nN6       N    0.833333 0.666667 0.661748 1.0000\nN7       N    0.666667 0.333333 0.576011 1.0000\nN8       N    0.333333 0.666667 0.661748 1.0000\nN9       N    0.333333 0.666667 0.338960 1.0000\nSi1      Si   0.166667 0.333333 0.646002 1.0000\nSi2      Si   0.166667 0.333333 0.382623 1.0000\nSi3      Si   0.666667 0.833333 0.646002 1.0000\nSi4      Si   0.666667 0.833333 0.382623 1.0000\nSi5      Si   0.166667 0.833333 0.646002 1.0000\nSi6      Si   0.166667 0.833333 0.382623 1.0000\nSi7      Si   0.666667 0.333333 0.646002 1.0000\nSi8      Si   0.666667 0.333333 0.382623 1.0000\nP1       P    0.166667 0.333333 0.470868 1.0000\nP2       P    0.666667 0.833333 0.470868 1.0000\nP3       P    0.166667 0.833333 0.470868 1.0000\nP4       P    0.333333 0.166667 0.338960 1.0000\nP5       P    0.833333 0.166667 0.338960 1.0000\nP6       P    0.833333 0.666667 0.338960 1.0000\nP7       P    0.666667 0.333333 0.470868 1.0000\nMo1      Mo   0.000000 0.000000 0.529945 1.0000\nMo2      Mo   0.500000 1.000000 0.529945 1.0000\nMo3      Mo   0.000000 0.500000 0.529945 1.0000\nMo4      Mo   0.500000 0.500000 0.529945 1.0000\nH1       H    1.000000 1.500000 0.601513 1.0000\nH2       H    1.000000 1.500000 0.601513 1.0000\n",
-            "poscar_text": "Si8Mo4P7H2N9 — Generated by MatSci Nexus CASTEP Studio\n1.00000000000000\n      5.710824865658    -3.297146273483     0.000000000000\n      0.000000000000     6.594292546965     0.000000000000\n      0.000000000000     0.000000000000    25.150931094496\n  N   Si   P   Mo   H\n  9   8   7   4   2\nDirect\n    0.166666666667   0.333333333333   0.576011480039 ! N1\n    0.666666666667   0.833333333333   0.576011480039 ! N2\n    0.166666666667   0.833333333333   0.576011480039 ! N3\n    0.333333333333   0.166666666667   0.661748473667 ! N4\n    0.833333333333   0.166666666667   0.661748473667 ! N5\n    0.833333333333   0.666666666667   0.661748473667 ! N6\n    0.666666666667   0.333333333333   0.576011480039 ! N7\n    0.333333333333   0.666666666667   0.661748473667 ! N8\n    0.333333333333   0.666666666667   0.338959713926 ! N9\n    0.166666666667   0.333333333333   0.646001895592 ! Si1\n    0.166666666667   0.333333333333   0.382623008935 ! Si2\n    0.666666666667   0.833333333333   0.646001895592 ! Si3\n    0.666666666667   0.833333333333   0.382623008935 ! Si4\n    0.166666666667   0.833333333333   0.646001895592 ! Si5\n    0.166666666667   0.833333333333   0.382623008935 ! Si6\n    0.666666666667   0.333333333333   0.646001895592 ! Si7\n    0.666666666667   0.333333333333   0.382623008935 ! Si8\n    0.166666666667   0.333333333333   0.470867587304 ! P1\n    0.666666666667   0.833333333333   0.470867587304 ! P2\n    0.166666666667   0.833333333333   0.470867587304 ! P3\n    0.333333333333   0.166666666667   0.338959713926 ! P4\n    0.833333333333   0.166666666667   0.338959713926 ! P5\n    0.833333333333   0.666666666667   0.338959713926 ! P6\n    0.666666666667   0.333333333333   0.470867587304 ! P7\n    0.000000000000   0.000000000000   0.529944786809 ! Mo1\n    0.500000000000   1.000000000000   0.529944786809 ! Mo2\n    0.000000000000   0.500000000000   0.529944786809 ! Mo3\n    0.500000000000   0.500000000000   0.529944786809 ! Mo4\n    1.000000000000   1.500000000000   0.601512713787 ! H1\n    1.000000000000   1.500000000000   0.601512713787 ! H2\n",
-            "in_weekly_report": 1,
-            "structural_id": "CD-0032",
-            "calc_status": "Relaxed",
-            "allowed_users": [],
-            "owner_email": "lamvt@g.skku.edu",
-            "owner_name": "Vu Tien Lam"
-          },
-          {
-            "id": 1795404227563,
-            "name": "Si8Mo4P7N9 — MoSi2N2P2 Janus 1 — Antisite N_P1 (ELF & Orbitals)",
-            "chemical_formula": "Si8Mo4P7N9",
-            "project_folder": "CASTEP Simulations",
-            "visibility": "Private",
-            "crystal_system": "Triclinic",
-            "space_group": "156: P3m1, P 3 -2",
-            "structure_type": "2D Slab / Monolayer",
-            "a": 6.5943,
-            "b": 6.5943,
-            "c": 25.1509,
-            "alpha": 90,
-            "beta": 90,
-            "gamma": 120,
-            "volume": 947.16,
-            "natoms": 28,
-            "dft_code": "CASTEP",
-            "dft_functional": "Perdew Burke Ernzerhof",
-            "cutoff_energy": 700,
-            "kpoints": "6×6×1",
-            "bandgap_ev": 0,
-            "bandgap_type": "Metallic",
-            "total_energy_per_atom": -193.8458,
-            "magnetic_state": "NM",
-            "notes": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV.",
-            "atoms": [
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N1",
-                "site_label": "N1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N2",
-                "site_label": "N2",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N3",
-                "site_label": "N3",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N4",
-                "site_label": "N4",
-                "x": 0.333333,
-                "y": 0.166667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N5",
-                "site_label": "N5",
-                "x": 0.833333,
-                "y": 0.166667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N6",
-                "site_label": "N6",
-                "x": 0.833333,
-                "y": 0.666667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N7",
-                "site_label": "N7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N8",
-                "site_label": "N8",
-                "x": 0.333333,
-                "y": 0.666667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N9",
-                "site_label": "N9",
-                "x": 0.333333,
-                "y": 0.666667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si1",
-                "site_label": "Si1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si2",
-                "site_label": "Si2",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si3",
-                "site_label": "Si3",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si4",
-                "site_label": "Si4",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si5",
-                "site_label": "Si5",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si6",
-                "site_label": "Si6",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si7",
-                "site_label": "Si7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si8",
-                "site_label": "Si8",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P1",
-                "site_label": "P1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P2",
-                "site_label": "P2",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P3",
-                "site_label": "P3",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P4",
-                "site_label": "P4",
-                "x": 0.333333,
-                "y": 0.166667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P5",
-                "site_label": "P5",
-                "x": 0.833333,
-                "y": 0.166667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P6",
-                "site_label": "P6",
-                "x": 0.833333,
-                "y": 0.666667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P7",
-                "site_label": "P7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo1",
-                "site_label": "Mo1",
-                "x": 0,
-                "y": 0,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo2",
-                "site_label": "Mo2",
-                "x": 0.5,
-                "y": 0,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo3",
-                "site_label": "Mo3",
-                "x": 0,
-                "y": 0.5,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo4",
-                "site_label": "Mo4",
-                "x": 0.5,
-                "y": 0.5,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "symop_index": 0
-              }
-            ],
-            "cif_content": "# CIF generated by MatSci Nexus CASTEP Studio\ndata_Si8Mo4P7N9\n_chemical_name_common 'Mo4Si8N9P7 (Janus Defect N_P1)'\n_chemical_formula_sum 'Si8Mo4P7N9'\n_symmetry_space_group_name_H-M 'P 1'\n_symmetry_Int_Tables_number 1\n_cell_length_a 6.594293\n_cell_length_b 6.594293\n_cell_length_c 25.150931\n_cell_angle_alpha 90.0000\n_cell_angle_beta  90.0000\n_cell_angle_gamma 120.0000\n_cell_volume 947.1551\n\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n_atom_site_occupancy\nN1       N    0.166667 0.333333 0.576011 1.0000\nN2       N    0.666667 0.833333 0.576011 1.0000\nN3       N    0.166667 0.833333 0.576011 1.0000\nN4       N    0.333333 0.166667 0.661748 1.0000\nN5       N    0.833333 0.166667 0.661748 1.0000\nN6       N    0.833333 0.666667 0.661748 1.0000\nN7       N    0.666667 0.333333 0.576011 1.0000\nN8       N    0.333333 0.666667 0.661748 1.0000\nN9       N    0.333333 0.666667 0.338960 1.0000\nSi1      Si   0.166667 0.333333 0.646002 1.0000\nSi2      Si   0.166667 0.333333 0.382623 1.0000\nSi3      Si   0.666667 0.833333 0.646002 1.0000\nSi4      Si   0.666667 0.833333 0.382623 1.0000\nSi5      Si   0.166667 0.833333 0.646002 1.0000\nSi6      Si   0.166667 0.833333 0.382623 1.0000\nSi7      Si   0.666667 0.333333 0.646002 1.0000\nSi8      Si   0.666667 0.333333 0.382623 1.0000\nP1       P    0.166667 0.333333 0.470868 1.0000\nP2       P    0.666667 0.833333 0.470868 1.0000\nP3       P    0.166667 0.833333 0.470868 1.0000\nP4       P    0.333333 0.166667 0.338960 1.0000\nP5       P    0.833333 0.166667 0.338960 1.0000\nP6       P    0.833333 0.666667 0.338960 1.0000\nP7       P    0.666667 0.333333 0.470868 1.0000\nMo1      Mo   0.000000 0.000000 0.529945 1.0000\nMo2      Mo   0.500000 1.000000 0.529945 1.0000\nMo3      Mo   0.000000 0.500000 0.529945 1.0000\nMo4      Mo   0.500000 0.500000 0.529945 1.0000\n",
-            "poscar_text": "Si8Mo4P7N9 — Generated by MatSci Nexus CASTEP Studio\n1.00000000000000\n      5.710824865658    -3.297146273483     0.000000000000\n      0.000000000000     6.594292546965     0.000000000000\n      0.000000000000     0.000000000000    25.150931094496\n  N   Si   P   Mo\n  9   8   7   4\nDirect\n    0.166666666667   0.333333333333   0.576011480039 ! N1\n    0.666666666667   0.833333333333   0.576011480039 ! N2\n    0.166666666667   0.833333333333   0.576011480039 ! N3\n    0.333333333333   0.166666666667   0.661748473667 ! N4\n    0.833333333333   0.166666666667   0.661748473667 ! N5\n    0.833333333333   0.666666666667   0.661748473667 ! N6\n    0.666666666667   0.333333333333   0.576011480039 ! N7\n    0.333333333333   0.666666666667   0.661748473667 ! N8\n    0.333333333333   0.666666666667   0.338959713926 ! N9\n    0.166666666667   0.333333333333   0.646001895592 ! Si1\n    0.166666666667   0.333333333333   0.382623008935 ! Si2\n    0.666666666667   0.833333333333   0.646001895592 ! Si3\n    0.666666666667   0.833333333333   0.382623008935 ! Si4\n    0.166666666667   0.833333333333   0.646001895592 ! Si5\n    0.166666666667   0.833333333333   0.382623008935 ! Si6\n    0.666666666667   0.333333333333   0.646001895592 ! Si7\n    0.666666666667   0.333333333333   0.382623008935 ! Si8\n    0.166666666667   0.333333333333   0.470867587304 ! P1\n    0.666666666667   0.833333333333   0.470867587304 ! P2\n    0.166666666667   0.833333333333   0.470867587304 ! P3\n    0.333333333333   0.166666666667   0.338959713926 ! P4\n    0.833333333333   0.166666666667   0.338959713926 ! P5\n    0.833333333333   0.666666666667   0.338959713926 ! P6\n    0.666666666667   0.333333333333   0.470867587304 ! P7\n    0.000000000000   0.000000000000   0.529944786809 ! Mo1\n    0.500000000000   1.000000000000   0.529944786809 ! Mo2\n    0.000000000000   0.500000000000   0.529944786809 ! Mo3\n    0.500000000000   0.500000000000   0.529944786809 ! Mo4\n",
-            "in_weekly_report": 1,
-            "structural_id": "CD-0031",
-            "calc_status": "Relaxed",
-            "allowed_users": [],
-            "owner_email": "lamvt@g.skku.edu",
-            "owner_name": "Vu Tien Lam",
-            "asymmetric_atoms": [
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N2",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N3",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N4",
-                "x": 0.333333,
-                "y": 0.166667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N5",
-                "x": 0.833333,
-                "y": 0.166667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N6",
-                "x": 0.833333,
-                "y": 0.666667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.576011,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N8",
-                "x": 0.333333,
-                "y": 0.666667,
-                "z": 0.661748,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "N",
-                "type_symbol": "N",
-                "label": "N9",
-                "x": 0.333333,
-                "y": 0.666667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si2",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si3",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si4",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si5",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si6",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.646002,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Si",
-                "type_symbol": "Si",
-                "label": "Si8",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.382623,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P1",
-                "x": 0.166667,
-                "y": 0.333333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P2",
-                "x": 0.666667,
-                "y": 0.833333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P3",
-                "x": 0.166667,
-                "y": 0.833333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P4",
-                "x": 0.333333,
-                "y": 0.166667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P5",
-                "x": 0.833333,
-                "y": 0.166667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P6",
-                "x": 0.833333,
-                "y": 0.666667,
-                "z": 0.33896,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "P",
-                "type_symbol": "P",
-                "label": "P7",
-                "x": 0.666667,
-                "y": 0.333333,
-                "z": 0.470868,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo1",
-                "x": 0,
-                "y": 0,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo2",
-                "x": 0.5,
-                "y": 1,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo3",
-                "x": 0,
-                "y": 0.5,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              },
-              {
-                "element": "Mo",
-                "type_symbol": "Mo",
-                "label": "Mo4",
-                "x": 0.5,
-                "y": 0.5,
-                "z": 0.529945,
-                "occupancy": 1,
-                "uiso": 0,
-                "adp_type": "Uiso",
-                "wyckoff": "",
-                "wyckoff_mult": 1
-              }
-            ],
-            "symops": [
-              "x, y, z"
-            ],
-            "space_group_hm": "P 1",
-            "space_group_it": 1,
-            "hall_symbol": "P 1",
-            "symmetry_intact": true,
-            "_cifSymExpanded": true
-          }
-        ],
-        "expReportRows": [
-          {
-            "sample_id": "Si8Mo4P7H2N9",
-            "material": "CASTEP (Perdew Burke Ernzerhof)",
-            "conditions": "Eg = 0 eV (Metallic)",
-            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
-          },
-          {
-            "sample_id": "Si8Mo4P7N9",
-            "material": "CASTEP (Perdew Burke Ernzerhof)",
-            "conditions": "Eg = 0 eV (Metallic)",
-            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2P4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "Te",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSSe",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Si8Mo4P7H2N9",
-            "material": "CASTEP (Perdew Burke Ernzerhof)",
-            "conditions": "Eg = 0 eV (Metallic)",
-            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
-          },
-          {
-            "sample_id": "Si8Mo4P7N9",
-            "material": "CASTEP (Perdew Burke Ernzerhof)",
-            "conditions": "Eg = 0 eV (Metallic)",
-            "findings": "Imported from BIOVIA Materials Studio CASTEP (D:\\DATA LAM\\DATA TINH TOAN\\2026\\MoX2Y4\\MoSi2N4,P4\\Janus MoSi2X2Y2\\Janus 1\\J1 defects\\J1_Files\\Documents\\J1+4_N_P1 CASTEP GeomOpt\\ELF+Orbitals CASTEP Energy). Total Energy = -5427.6831 eV."
-          }
-        ],
-        "litReportRows": [
-          {
-            "title": "Doping Janus MoSSe monolayer with Al/Ga and P/As atoms, and their clusters: effective methods for the band structure and magnetism engineering",
-            "journal": "RSC Advances (2025) | DOI: 10.1039/d5ra00561b",
-            "material": "",
-            "takeaway": "Effective band structure and magnetism engineering of MoSSe monolayer is proposed by doping. Results demonstrate the eme"
-          },
-          {
-            "title": "Intrinsic and anisotropic Rashba spin splitting in Janus transition-metal dichalcogenide monolayers",
-            "journal": "Physical Review B (2018) | DOI: 10.1103/physrevb.97.235404",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Structural defects in a Janus MoSSe monolayer: A density functional theory study",
-            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.106.235414",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Anomalous Hall effect",
-            "journal": "Reviews of Modern Physics (2010) | DOI: 10.1103/revmodphys.82.1539",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Berry phase effects on electronic properties",
-            "journal": "Reviews of Modern Physics (2010) | DOI: 10.1103/revmodphys.82.1959",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric control of nearly free electron states and ferromagnetism in the transition-metal dichalcogenides monolayers",
-            "journal": "Journal of Physics: Condensed Matter (2021) | DOI: 10.1088/1361-648x/abed1c",
-            "material": "",
-            "takeaway": "Using the first-principles calculations, we explore the nearly free electron (NFE) states in the transition-metal dichal"
-          },
-          {
-            "title": "Electrical control of the anomalous valley Hall effect in antiferrovalley bilayers",
-            "journal": "npj Quantum Materials (2017) | DOI: 10.1038/s41535-017-0051-6",
-            "material": "",
-            "takeaway": "In analogy to all-electric spintronics, all-electric valleytronics, i.e., valley manipulation via electric means, become"
-          },
-          {
-            "title": "Intrinsic valley polarization of magnetic VSe₂ monolayers",
-            "journal": "Journal of Physics: Condensed Matter (2017) | DOI: 10.1088/1361-648x/aa6e6e",
-            "material": "",
-            "takeaway": "Intrinsic valley polarization can be obtained in VSe₂ monolayers with broken inversion symmetry and time reversal symmet"
-          },
-          {
-            "title": "Valley-spin polarization at zero magnetic field induced by strong hole-hole interactions in monolayer WSe₂",
-            "journal": "Science Advances (2025) | DOI: 10.1126/sciadv.adu4696",
-            "material": "",
-            "takeaway": "Monolayer transition metal dichalcogenides have emerged as prominent candidates to explore the complex interplay between"
-          },
-          {
-            "title": "Valley-polarized magnetic state in hole-doped monolayers of transition-metal dichalcogenides",
-            "journal": "Physical Review B (2018) | DOI: 10.1103/physrevb.98.161406",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Modulation of nearly free electron states in hydroxyl-functionalized MXenes: a first-principles study",
-            "journal": "Journal of Materials Chemistry C (2020) | DOI: 10.1039/c9tc06837f",
-            "material": "",
-            "takeaway": "Two-dimensional transition metal carbides and nitrides (named as MXenes) and their functionalized ones exhibit various p"
-          },
-          {
-            "title": "Optoelectronic devices based on electrically tunable p–n diodes in a monolayer dichalcogenide",
-            "journal": "Nature Nanotechnology (2014) | DOI: 10.1038/nnano.2014.25",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Direct observation of a widely tunable bandgap in bilayer graphene",
-            "journal": "Nature (2009) | DOI: 10.1038/nature08105",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Physics of Semiconductor Devices",
-            "journal": " (2006) | DOI: 10.1002/0470068329",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "AC/DC Module User's Guide",
-            "journal": " (2025) | DOI: ",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "VESTA 3 for three-dimensional visualization of crystal, volumetric and morphology data",
-            "journal": "Journal of Applied Crystallography (2011) | DOI: 10.1107/s0021889811038970",
-            "material": "",
-            "takeaway": "VESTA is a three-dimensional visualization system for crystallographic studies and electronic state calculations. It has"
-          },
-          {
-            "title": "Electrically Tunable Bandgaps in Bilayer MoS₂",
-            "journal": "Nano Letters (2015) | DOI: 10.1021/acs.nanolett.5b03218",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "The valley Hall effect in MoS₂ transistors",
-            "journal": "Science (2014) | DOI: 10.1126/science.1250140",
-            "material": "",
-            "takeaway": "The electronic structure of the two-dimensional material MoS₂ has two distinct “valleys” of energy that may help to carr"
-          },
-          {
-            "title": "Basic Elements of Spintronics",
-            "journal": "Spintronics (2021) | DOI: 10.1007/978-981-16-0069-2_2",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric-Field Control of Spin Polarization above Room Temperature in Single-Layer A-Type Antiferromagnetic Semiconductor",
-            "journal": "The Journal of Physical Chemistry Letters (2023) | DOI: 10.1021/acs.jpclett.3c00883",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric-Field-Induced Two-Dimensional Fully Compensated Ferrimagnetism and Emergent Transport Phenomena",
-            "journal": "Nano Letters (2026) | DOI: 10.1021/acs.nanolett.6c00252",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Experimental energy-band dispersions and magnetic exchange splitting for cobalt",
-            "journal": "Physical Review B (1980) | DOI: 10.1103/physrevb.21.3207",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Rashba valleys and quantum Hall states in few-layer black arsenic",
-            "journal": "Nature (2021) | DOI: 10.1038/s41586-021-03449-8",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Dynamics and Spin-Valley Locking Effects in Monolayer Transition Metal Dichalcogenides",
-            "journal": "Nano Letters (2018) | DOI: 10.1021/acs.nanolett.8b02300",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "High performance Wannier interpolation of Berry curvature and related quantities with WannierBerri code",
-            "journal": "npj Computational Materials (2021) | DOI: 10.1038/s41524-021-00498-5",
-            "material": "",
-            "takeaway": "Wannier interpolation is a powerful tool for performing Brillouin zone integrals over dense grids of k points, which are"
-          },
-          {
-            "title": "Adsorbate-substrate and adsorbate-adsorbate interactions of Na and K adlayers on Al(111)",
-            "journal": "Physical Review B (1992) | DOI: 10.1103/physrevb.46.16067",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Dipole correction for surface supercell calculations",
-            "journal": "Physical Review B (1999) | DOI: 10.1103/physrevb.59.12301",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Coupled Spin and Valley Physics in Monolayers of MoS₂ and Other Group-VI Dichalcogenides",
-            "journal": "Physical Review Letters (2012) | DOI: 10.1103/physrevlett.108.196802",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Stoner Ferromagnetism in Hole-Doped CuMIIIAO₂ with MIIIA = Al, Ga, and In",
-            "journal": "ACS Applied Materials & Interfaces (2021) | DOI: 10.1021/acsami.1c00403",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric field controlled magnetism and hole doping in monolayer FeSe on a polar NaCl substrate",
-            "journal": "Physical Review B (2025) | DOI: 10.1103/physrevb.111.125152",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Substantial electronic correlation effects on the electronic properties in a Janus FeClF monolayer",
-            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.105.104416",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric field and strain-induced band-gap engineering and manipulation of the Rashba spin splitting in Janus van der Waals heterostructures",
-            "journal": "Physical Review B (2022) | DOI: 10.1103/physrevb.106.035125",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electronic and Optical Properties of Pristine and Vertical and Lateral Heterostructures of Janus MoSSe and WSSe",
-            "journal": "The Journal of Physical Chemistry Letters (2017) | DOI: 10.1021/acs.jpclett.7b02841",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Efficient Charge Separation in 2D Janus van der Waals Structures with Built-in Electric Fields and Intrinsic p–n Doping",
-            "journal": "The Journal of Physical Chemistry C (2018) | DOI: 10.1021/acs.jpcc.8b05792",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Band Alignment in Monolayer Boron Phosphide with Janus MoSSe Heterobilayers under Strain and Electric Field",
-            "journal": "Physical Review Applied (2021) | DOI: 10.1103/physrevapplied.16.024001",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Intrinsic Electric Field-Induced Properties in Janus MoSSe van der Waals Structures",
-            "journal": "The Journal of Physical Chemistry Letters (2019) | DOI: 10.1021/acs.jpclett.8b03463",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Dipole-induced Ohmic contacts between monolayer Janus MoSSe and bulk metals",
-            "journal": "npj 2D Materials and Applications (2021) | DOI: 10.1038/s41699-021-00253-w",
-            "material": "",
-            "takeaway": "Utilizing a two-dimensional material in an electronic device as channel layer inevitably involves the formation of conta"
-          },
-          {
-            "title": "Excitonic Dynamics in Janus MoSSe and WSSe Monolayers",
-            "journal": "Nano Letters (2021) | DOI: 10.1021/acs.nanolett.0c03412",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Janus Monolayer Transition-Metal Dichalcogenides",
-            "journal": "ACS Nano (2017) | DOI: 10.1021/acsnano.7b03186",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Janus monolayers of transition metal dichalcogenides",
-            "journal": "Nature Nanotechnology (2017) | DOI: 10.1038/nnano.2017.100",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "2D transition metal dichalcogenides",
-            "journal": "Nature Reviews Materials (2017) | DOI: 10.1038/natrevmats.2017.33",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "The 2D materials roadmap",
-            "journal": "2D Materials (2026) | DOI: 10.1088/2053-1583/ae2b82",
-            "material": "",
-            "takeaway": "Over the past two decades, two-dimensional (2D) materials have rapidly evolved into a diverse and expanding family of ma"
-          },
-          {
-            "title": "Correlated insulator behaviour at half-filling in magic-angle graphene superlattices",
-            "journal": "Nature (2018) | DOI: 10.1038/nature26154",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Altermagnetic Proximity Effect",
-            "journal": "Physical Review Letters (2026) | DOI: 10.1103/kqy8-myz1",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Magnetic 2D materials and heterostructures",
-            "journal": "Nature Nanotechnology (2019) | DOI: 10.1038/s41565-019-0438-6",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "LXXX. Atomic moments in ferromagnetic metals and alloys with non-ferromagnetic elements",
-            "journal": "The London, Edinburgh, and Dublin Philosophical Magazine and Journal of Science (1933) | DOI: 10.1080/14786443309462241",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Tuning the Electronic, Optical, and Magnetic Properties of Monolayer GaSe with a Vertical Electric Field",
-            "journal": "Physical Review Applied (2018) | DOI: 10.1103/physrevapplied.9.044029",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Adsorption of gas molecules on buckled GaAs monolayer: a first-principles study",
-            "journal": "RSC Advances (2022) | DOI: 10.1039/d2ra02030k",
-            "material": "",
-            "takeaway": "NH₃, NO₂, and SO₂ chemisorb on the GaAs monolayer. NO adsorption induces a magnetic moment (1.02 μB per cell), and signi"
-          },
-          {
-            "title": "Phase Transition Mechanism and Electrochemical Properties of Nanocrystalline MoSe₂ as Anode Materials for the High Performance Lithium-Ion Battery",
-            "journal": "The Journal of Physical Chemistry C (2015) | DOI: 10.1021/acs.jpcc.5b00353",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Quantum Spin Hall Effect in Graphene",
-            "journal": "Physical Review Letters (2005) | DOI: 10.1103/physrevlett.95.226801",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Valley polarization in magnetically doped single-layer transition-metal dichalcogenides",
-            "journal": "Physical Review B (2014) | DOI: 10.1103/physrevb.89.155429",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Giant and tunable valley degeneracy splitting in MoTe₂",
-            "journal": "Physical Review B (2015) | DOI: 10.1103/physrevb.92.121403",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electron Localization Function for Noncollinear Spins",
-            "journal": "Physical Review Letters (2024) | DOI: 10.1103/physrevlett.133.136401",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Self-Consistent Equations Including Exchange and Correlation Effects",
-            "journal": "Physical Review (1965) | DOI: 10.1103/physrev.140.a1133",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Inhomogeneous Electron Gas",
-            "journal": "Physical Review (1964) | DOI: 10.1103/physrev.136.b864",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "External Fields in the Self-Consistent Theory of Electronic States: A New Method for Direct Evaluation of Macroscopic and Microscopic Dielectric Response",
-            "journal": "Physical Review Letters (1983) | DOI: 10.1103/physrevlett.51.686",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Maximally localized Wannier functions for entangled energy bands",
-            "journal": "Physical Review B (2001) | DOI: 10.1103/physrevb.65.035109",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Maximally localized generalized Wannier functions for composite energy bands",
-            "journal": "Physical Review B (1997) | DOI: 10.1103/physrevb.56.12847",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Special points for Brillouin-zone integrations",
-            "journal": "Physical Review B (1976) | DOI: 10.1103/physrevb.13.5188",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Hybrid functionals based on a screened Coulomb potential",
-            "journal": "The Journal of Chemical Physics (2003) | DOI: 10.1063/1.1564060",
-            "material": "",
-            "takeaway": "Hybrid density functionals are very successful in describing a wide range of molecular properties accurately. In large m"
-          },
-          {
-            "title": "Generalized Gradient Approximation Made Simple",
-            "journal": "Physical Review Letters (1996) | DOI: 10.1103/physrevlett.77.3865",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Quantum ESPRESSO toward the exascale",
-            "journal": "The Journal of Chemical Physics (2020) | DOI: 10.1063/5.0005082",
-            "material": "",
-            "takeaway": "Quantum ESPRESSO is an open-source distribution of computer codes for quantum-mechanical materials modeling, based on de"
-          },
-          {
-            "title": "First principles methods using CASTEP",
-            "journal": "Zeitschrift für Kristallographie - Crystalline Materials (2005) | DOI: 10.1524/zkri.220.5.567.65075",
-            "material": "",
-            "takeaway": "The CASTEP code for first principles electronic structure calculations will be described. A brief, non-technical overvie"
-          },
-          {
-            "title": "Voltage-induced ferromagnetism in a diamagnet",
-            "journal": "Science Advances (2020) | DOI: 10.1126/sciadv.abb7721",
-            "material": "",
-            "takeaway": "Ionic liquid gating is shown to enable voltage-induced ferromagnetism in diamagnetic FeS₂, i.e., in a “nonmagnetic” mate"
-          },
-          {
-            "title": "Electric Field Effects on Armchair MoS₂ Nanoribbons",
-            "journal": "ACS Nano (2012) | DOI: 10.1021/nn301505x",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Multiple control of few-layer Janus MoSSe systems",
-            "journal": "Physical Review Materials (2021) | DOI: 10.1103/physrevmaterials.5.064007",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electrically Driven Tuning of the Dielectric Constant in MoS₂ Layers",
-            "journal": "ACS Nano (2013) | DOI: 10.1021/nn403738b",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Resonant optical Stark effect in monolayer WS₂",
-            "journal": "Nature Communications (2019) | DOI: 10.1038/s41467-019-13501-x",
-            "material": "",
-            "takeaway": "Breaking the valley degeneracy in monolayer transition metal dichalcogenides through the valley-selective optical Stark "
-          },
-          {
-            "title": "Tunable band gaps in bilayer transition-metal dichalcogenides",
-            "journal": "Physical Review B (2011) | DOI: 10.1103/physrevb.84.205325",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Electric-controlled tunable thermal switch based on Janus monolayer MoSSe",
-            "journal": "npj Computational Materials (2022) | DOI: 10.1038/s41524-022-00944-y",
-            "material": "",
-            "takeaway": "The high-performance, wide-range tunable thermal switches play a significant role in the thermal management, high-power-"
-          },
-          {
-            "title": "Tuning Electronic Structure of Bilayer MoS₂ by Vertical Electric Field: A First-Principles Investigation",
-            "journal": "The Journal of Physical Chemistry C (2012) | DOI: 10.1021/jp307124d",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Spin Hall effect in the monolayer Janus compound MoSSe enhanced by Rashba spin-orbit coupling",
-            "journal": "Physical Review B (2021) | DOI: 10.1103/physrevb.104.075435",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Tuning Ising superconductivity with layer and spin–orbit coupling in two-dimensional transition-metal dichalcogenides",
-            "journal": "Nature Communications (2018) | DOI: 10.1038/s41467-018-03888-4",
-            "material": "",
-            "takeaway": "Systems simultaneously exhibiting superconductivity and spin–orbit coupling are predicted to provide a route toward topo"
-          },
-          {
-            "title": "Spin-valley locked instabilities in moiré transition metal dichalcogenides with conventional and higher-order Van Hove singularities",
-            "journal": "Physical Review B (2021) | DOI: 10.1103/physrevb.104.195134",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Giant Valley Splitting and Valley Polarized Plasmonics in Group V Transition-Metal Dichalcogenide Monolayers",
-            "journal": "The Journal of Physical Chemistry Letters (2017) | DOI: 10.1021/acs.jpclett.7b02507",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Ultrafast switching and high-endurance nonvolatile memory enabled by intrinsic switchable polarization in semiconducting Janus monolayers",
-            "journal": "Nature Communications (2026) | DOI: 10.1038/s41467-026-73279-7",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "A ferroelectric semiconductor field-effect transistor",
-            "journal": "Nature Electronics (2019) | DOI: 10.1038/s41928-019-0338-7",
-            "material": "",
-            "takeaway": ""
-          },
-          {
-            "title": "Two-dimensional ferroelectric channel transistors integrating ultra-fast memory and neural computing",
-            "journal": "Nature Communications (2021) | DOI: 10.1038/s41467-020-20257-2",
-            "material": "",
-            "takeaway": "With the advent of the big data era, applications are more data-centric and energy efficiency issues caused by frequent "
-          },
-          {
-            "title": "Low-temperature atomic-layer-deposition lift-off method for microelectronic and nanoelectronic applications",
-            "journal": "Applied Physics Letters (2003) | DOI: 10.1063/1.1612904",
-            "material": "",
-            "takeaway": "We report a method for depositing patterned dielectric layers with submicron features using atomic layer deposition. The"
-          },
-          {
-            "title": "Sensing the Artificially Expanded Genetic Information System DNA Using Janus MoSSe Monolayers: A Density Functional Theory Investigation",
-            "journal": "ACS Applied Nano Materials (2026) | DOI: 10.1021/acsanm.5c05088",
-            "material": "",
-            "takeaway": ""
-          }
-        ],
-        "ref_collections": [],
-        "ref_groups": [
-          "Supllementary"
-        ],
-        "mendeley_dismissed": [],
-        "customFolders": [],
-        "eventCategories": [
-          "Synthesis / Furnace",
-          "Characterization (XRD/SEM/TEM/XPS)",
-          "Group Meeting / PI Meeting",
-          "Electrochemical Testing",
-          "Data Analysis / Manuscript Writing"
-        ],
-        "_folderSanitizedV202": true
-      },
-      "activityLog": [
-        {
-          "timestamp": "2026-12-11 20:38:25",
-          "timestampMs": 1796989105176,
-          "category": "Account",
-          "action": "Updated Profile Settings",
-          "detail": "Name: Vu Tien Lam, Affiliation: Google OAuth Verified Researcher"
-        },
-        {
-          "timestamp": "2026-12-11 20:37:56",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
-        },
-        {
-          "timestamp": "2026-12-02 15:33:25",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
-        },
-        {
-          "timestamp": "2026-12-02 15:23:50",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
-        },
-        {
-          "timestamp": "2026-12-02 14:00:56",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
-        },
-        {
-          "timestamp": "2026-12-02 14:00:02",
-          "category": "Session",
-          "action": "Signed In (Google OAuth 2.0)",
-          "detail": "Authenticated as Vu Tien Lam (lamvt@g.skku.edu)"
-        },
-        {
-          "timestamp": "2026-12-02 14:00:02",
-          "category": "Account",
-          "action": "Signed In & Authorized via Google OAuth 2.0",
-          "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for lamvt@g.skku.edu."
-        }
-      ],
-      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjULCxwxS2rbnSR9hHRM94x1aHFYMW4cluQ9t9V9rhbzBdtQOeJFgWk9EpJ5viqX1_025zeZ2F1fsVZxBUoIz618HCXumwgFeri70NV6D4ailYXcY2y_pB4jIgsEArsTEf9VYvfTWIPWzbiqhlQ_2vlteQmFq50PhSa-RredL_FuXDEUEPTOb2YaDttlhzt1Dt4cTOJNdqXwg1zVkQsFPrynOSindM3S7dxHCj9-z58YPIDvOChsVAk6ZkKOU7L6ve1nth-kCtS0mHcdO6ri8Nek7nPHtTschasCSF2IebHF9cZSB1VNZ_3OpYEjYvhJVr3sCT7WyfheSwlp2UCjN6cbwBmEHKfp1xJWw1H_9gzO2zDps8_-Y-VriyFX2Kjw7V1VUAD3R0GLxOQCvZHWgo7_RYxxeJf1YC9j0XEeOWWCr5TK5EgchFvy1a8eMt0Ykybcs56F_xGmHAG1-tdctS0glAO4IgzeuQOIiaf6jxBS4Tv-0vJMVzn6siXKAvl7EMXAy7m5vocPikre7hdfx_ma2Ji5vpiz8WoR4uYoKRmUweaUqY9enx7307DBrMI1tLaNAYwZ62pAl_AWX56FOgCtZ2XuS3KGYPSaVWMDwZ08oG_GKtZWgKCe6aTYKW0u9npNCSINCc564uVe1AK4BIaAOaYFUPDHQW6pDZvsqvnWgYtzmnIytW_xRGaw5ynqgMClgG_1Iojcc6VM3mCsnbJpnY6jJb46bu6ENLUqslggDHi7MF9e1ygBLPcsFglysrFQ_HvUaNIXL2O9ne0mUp02XwFDowE7RRgyE00WDAfa6jm-Ki-o0E0ymHyCtVizlBBS9qEsTPZJF6wH_awnmXwcASelhxoBVrZusPH37yYFSSJ6LQG7nh4fUyY2YVRfMKWtzjelzDlyDyBniR29K4dx7onBBcfzoVjhncPHHAnRFDbsuExfUjKphAj4vM_dgD_BFoWrZWQe37ZUjx_-eeQ5cxkjXZMhrMrHp4GJAsITyiXC8HCw2IytaV7vHn0vnn9ELjfSUxRqSIuTkbvK8EFQyNKIIkC2-XFv93bt--mAItr-6GzyFkLEdqo=s96-c",
-      "emailVerified": true,
-      "verifiedAt": "2026-12-02 14:00:02",
-      "passwordlessGoogle": true
-    },
     "researcher@skku.edu": {
       "email": "researcher@skku.edu",
       "name": "Kim Ji-Hoon",
@@ -8390,13 +8390,13 @@
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -8405,13 +8405,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -8471,7 +8471,6 @@
     "1795140936916",
     "10.1021/acsnano.4c01033",
     "1794980221631",
-    "10.1103/physrevb.104.035409",
     "1794966757448",
     "10.1038/s41524-022-00916-2",
     "1794966735670",
@@ -8495,12 +8494,13 @@
     "1794572062022",
     "10.1038/s41467-026-69635-2",
     "1794572009312",
-    "10.1103/physrevb.105.195410",
     "10.1038/s41467-026-78372-5",
     "10.1016/j.mtcomm.2024.110641",
     "10.1126/science.1249625",
     "10.1038/s41563-019-0431-3",
-    "10.1021/acs.nanolett.5c00628"
+    "10.1021/acs.nanolett.5c00628",
+    "10.1103/physrevb.104.035409",
+    "10.1103/physrevb.105.195410"
   ],
   "deleted_papers_map": {
     "4": 1796177186611,
@@ -8511,7 +8511,6 @@
     "1795140936916": 1796177186611,
     "10.1021/acsnano.4c01033": 1796177186611,
     "1794980221631": 1796177186611,
-    "10.1103/physrevb.104.035409": 1796177186611,
     "1794966757448": 1796177186610,
     "10.1038/s41524-022-00916-2": 1796177186610,
     "1794966735670": 1796177186610,
@@ -8535,12 +8534,13 @@
     "1794572062022": 1796177186610,
     "10.1038/s41467-026-69635-2": 1796177186610,
     "1794572009312": 1796177186610,
-    "10.1103/physrevb.105.195410": 1796177186610,
     "10.1038/s41467-026-78372-5": 1796177186610,
     "10.1016/j.mtcomm.2024.110641": 1796177186611,
     "10.1126/science.1249625": 1796177186611,
     "10.1038/s41563-019-0431-3": 1796177186611,
-    "10.1021/acs.nanolett.5c00628": 1796177186611
+    "10.1021/acs.nanolett.5c00628": 1796177186611,
+    "10.1103/physrevb.104.035409": 1796177186611,
+    "10.1103/physrevb.105.195410": 1796177186610
   },
   "deleted_schedule": [],
   "deleted_schedule_map": {},
