@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:45:44.068Z",
+  "exported_at": "2026-12-14T11:45:53.117Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:45:43",
-      "updatedAtMs": 1797248743566,
+      "lastUpdatedAt": "2026-12-14 20:45:52",
+      "updatedAtMs": 1797248752773,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,48 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797248745381_uv9so",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec11",
+            "lectureNum": 11,
+            "lectureTitle": "L11: Spin & Stoner",
+            "quizTitle": "Lecture 11 Mastery Check: Magnetism, Spin Matrix & Stoner Criterion",
+            "attemptNum": 1,
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 3,
+            "autoSubmitted": true,
+            "refreshSubmitted": true,
+            "exitSubmitted": false,
+            "integrity": {
+              "status": "flagged",
+              "label": "Flagged (Page Refresh)",
+              "totalSwitches": 0,
+              "tabSwitches": 0,
+              "windowBlurs": 0,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "refreshAttempts": 1,
+              "refreshAbuse": true,
+              "awayTimeSec": 0,
+              "events": [
+                {
+                  "type": "refresh",
+                  "label": "Page refreshed mid-exam (Auto-Submitted)",
+                  "atSec": 3
+                }
+              ]
+            },
+            "submittedAtIso": "2026-12-14T11:45:50.640Z",
+            "submittedAtLocal": "2026-12-14 20:45:50"
+          },
           {
             "id": "dftq_1797248069906_35zx6",
             "userEmail": "lamvt.sep@gmail.com",
