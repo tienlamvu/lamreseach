@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T10:49:00.105Z",
+  "exported_at": "2026-12-14T10:49:23.005Z",
   "profile": {
     "publications": [
       {
@@ -8810,5 +8810,6 @@
         }
       ]
     }
-  ]
+  ],
+  "dft_quiz_attempts": []
 }
