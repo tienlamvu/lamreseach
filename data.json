@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:37:03.976Z",
+  "exported_at": "2026-12-14T06:38:28.831Z",
   "profile": {
     "publications": [
       {
@@ -3875,10 +3875,11 @@
     }
   ],
   "event_categories": [
+    "Synthesis / Furnace",
+    "Characterization (XRD/SEM/TEM/XPS)",
     "Group Meeting / PI Meeting",
     "Electrochemical Testing",
-    "Data Analysis / Manuscript Writing",
-    "Vacation/Trips"
+    "Data Analysis / Manuscript Writing"
   ],
   "users_registry": {
     "lamvt.sep@gmail.com": {
@@ -3897,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 15:26:35",
-      "updatedAtMs": 1797229595636,
+      "lastUpdatedAt": "2026-12-14 15:37:04",
+      "updatedAtMs": 1797230224502,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4806,8 +4807,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 15:26:35",
-      "updatedAtMs": 1797229595636,
+      "lastUpdatedAt": "2026-12-14 15:37:04",
+      "updatedAtMs": 1797230224503,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -6905,6 +6906,107 @@
       "emailVerified": true,
       "verifiedAt": "2026-12-02 14:00:02",
       "passwordlessGoogle": true
+    },
+    "researcher@skku.edu": {
+      "email": "researcher@skku.edu",
+      "name": "Kim Ji-Hoon",
+      "affiliation": "SKKU",
+      "academicRole": "PhD Researcher",
+      "approved": true,
+      "workspace": {
+        "papers": [],
+        "structures": [],
+        "schedule": [],
+        "lab_logbook": {
+          "days": {},
+          "tasks": [],
+          "calcs": []
+        },
+        "_folderSanitizedV202": true,
+        "customFolders": [],
+        "eventCategories": [
+          "Synthesis / Furnace",
+          "Characterization (XRD/SEM/TEM/XPS)",
+          "Group Meeting / PI Meeting",
+          "Electrochemical Testing",
+          "Data Analysis / Manuscript Writing"
+        ],
+        "ref_collections": [],
+        "ref_groups": [],
+        "mendeley_dismissed": [],
+        "expReportRows": [
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N2P2",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2N4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSi2P4",
+            "material": "CASTEP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Te",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "MoSSe",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Full-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          },
+          {
+            "sample_id": "Na0.5TiBi0.5O3",
+            "material": "VASP (PBE)",
+            "conditions": "Eg = 3.2 eV (Direct)",
+            "findings": "Non-relaxed"
+          }
+        ],
+        "litReportRows": []
+      },
+      "groups": [],
+      "lastUpdatedAt": "2026-12-14 15:37:04",
+      "updatedAtMs": 1797230224625
     }
   },
   "user_groups": {
@@ -7972,34 +8074,34 @@
     "news_1796451530013"
   ],
   "deleted_news_articles_map": {
-    "news_20261119_001": 1797229582880,
-    "news_1795065626633": 1797229582880,
-    "news_1795064184580": 1797229582880,
-    "news_1795071397513": 1797229582880,
-    "news_1795072095532": 1797229582880,
-    "news_20240905_001": 1797229582880,
-    "news_1795850357516": 1797229582880,
-    "news_1795065759528": 1797229582880,
-    "news_1795135260574": 1797229582880,
-    "news_1795135298222": 1797229582880,
-    "news_1795135330461": 1797229582880,
-    "news_1795135354485": 1797229582880,
-    "news_1795135680362": 1797229582880,
-    "news_1795077188150": 1797229582880,
-    "news_1795149607560": 1797229582880,
-    "news_20251015_001": 1797229582880,
-    "news_1795184933021": 1797229582880,
-    "news_20261118_003": 1797229582880,
-    "news_20261115_002": 1797229582880,
-    "news_1795918510173": 1797229582880,
-    "news_1796451530013": 1797229582880
+    "news_20261119_001": 1797230224529,
+    "news_1795065626633": 1797230224529,
+    "news_1795064184580": 1797230224529,
+    "news_1795071397513": 1797230224529,
+    "news_1795072095532": 1797230224529,
+    "news_20240905_001": 1797230224529,
+    "news_1795850357516": 1797230224529,
+    "news_1795065759528": 1797230224529,
+    "news_1795135260574": 1797230224529,
+    "news_1795135298222": 1797230224529,
+    "news_1795135330461": 1797230224529,
+    "news_1795135354485": 1797230224529,
+    "news_1795135680362": 1797230224529,
+    "news_1795077188150": 1797230224529,
+    "news_1795149607560": 1797230224529,
+    "news_20251015_001": 1797230224529,
+    "news_1795184933021": 1797230224529,
+    "news_20261118_003": 1797230224529,
+    "news_20261115_002": 1797230224529,
+    "news_1795918510173": 1797230224529,
+    "news_1796451530013": 1797230224529
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797229582880
+    "si_1795850581075": 1797230224529
   },
   "news_regular_issues": [
     {
@@ -8024,8 +8126,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797229582880,
-    "ri_2026_1795851986937": 1797229582880
+    "ri_2026_1795851985745_1": 1797230224529,
+    "ri_2026_1795851986937": 1797230224529
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
