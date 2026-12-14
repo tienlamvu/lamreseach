@@ -6796,10 +6796,15 @@ function resolveCastepBandsVbmAndGap(bandsObj, opts = {}) {
         const spread = Math.abs(srcNelecSpins[0] - r0) + Math.abs(srcNelecSpins[1] - r1);
         if (spread <= 0.16) explicitSpinInt = true;
         pushPair(r0, r1);
-        // Allow small thermal-smearing recovery near integer spin split only
-        if (spread <= 0.6) {
+        // Allow thermal-smearing recovery near integer spin split on narrow-gap spin-polarized cells
+        if (spread <= 1.25) {
           for (const d of [-1, 1, -2, 2]) pushPair(r0 + d, nTotInt - (r0 + d));
         }
+      } else {
+        // Recover fractional boundary cases (e.g. 18.49 + 17.51 vs 18.49 + 17.49)
+        pushPair(r0, nTotInt - r0);
+        pushPair(nTotInt - r1, r1);
+        for (const d of [-1, 1, -2, 2]) pushPair(r0 + d, nTotInt - (r0 + d));
       }
     } else {
       const occ0 = avgOccBelowZero(0);
@@ -12868,16 +12873,47 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
     vol = volA3 / (BOHR_TO_ANG * BOHR_TO_ANG * BOHR_TO_ANG);
   }
 
+  // Resolve band-filling occupancy & spin degeneracy (exact integer filling for gapped semiconductors/channels!)
+  const occInfo = (typeof resolveCastepBandsVbmAndGap === "function")
+    ? resolveCastepBandsVbmAndGap(bandsObj, { castepText })
+    : null;
+
   // Spin degeneracy g_spin (1 for collinear or SOC spinors; 2 for non-spin non-SOC)
   let gSpin = 2.0;
   if (ns >= 2) {
     gSpin = 1.0;
+  } else if (occInfo && (occInfo.gSpin === 1 || occInfo.gSpin === 2)) {
+    gSpin = occInfo.gSpin;
   } else {
     const e0 = bandsObj.kpoints[0].e[0] || [];
     const nOcc0 = e0.filter(v => v <= 0.003).length;
     if (castepText && /spin-orbit coupling\s*:\s*on/i.test(castepText)) gSpin = 1.0;
     else if (bandsObj.nelec > 0) gSpin = (Math.abs(nOcc0 - bandsObj.nelec) < Math.abs(nOcc0 - bandsObj.nelec * 0.5)) ? 1.0 : 2.0;
   }
+
+  // Per-spin exact integer occupied band counts when the system (or spin channel in a Half-Metal) is gapped.
+  // Prevents drifted CASTEP raw E_F headers & smearing width from injecting spurious intra-band transitions!
+  const dropSpins = Array.isArray(bandsObj.dropped_below_spins) ? bandsObj.dropped_below_spins : null;
+  const dropBase = Number(bandsObj.dropped_below) || 0;
+  const nOccFixedBySpin = [];
+  for (let s = 0; s < ns; s++) {
+    const dropS = (dropSpins && s < dropSpins.length) ? (Number(dropSpins[s]) || 0) : dropBase;
+    let fixedCount = null;
+    if (occInfo && occInfo.hasGap) {
+      if (Array.isArray(occInfo.nOccSpins) && Number.isFinite(occInfo.nOccSpins[s])) {
+        fixedCount = Math.round(occInfo.nOccSpins[s]) - dropS;
+      } else {
+        const ch = (ns === 1) ? occInfo : (s === 0 ? occInfo.up : occInfo.dn);
+        if (ch && Number.isInteger(ch.vbmBand)) fixedCount = ch.vbmBand + 1;
+      }
+    } else if (occInfo && occInfo.isCollinear) {
+      const ch = s === 0 ? occInfo.up : occInfo.dn;
+      if (ch && ch.hasChannelGap && Number.isInteger(ch.vbmBand)) fixedCount = ch.vbmBand + 1;
+    }
+    nOccFixedBySpin.push((fixedCount !== null && fixedCount > 0 && fixedCount < nb) ? fixedCount : null);
+  }
+  const hasAnyFixedGapOcc = nOccFixedBySpin.some(v => v !== null);
+  const allFixedGapOcc = nOccFixedBySpin.every(v => v !== null);
 
   let kTEv = 0.05;
   if (castepText) {
@@ -12919,26 +12955,34 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
       if (!rec || rec.len !== expectedBytes) break;
       parsedRecs++;
       const evalsEv = kp.e[ispin] || [];
+      const fixedOccN = nOccFixedBySpin[ispin];
       const efShiftEv = (bandsObj.ef_ev_spins && bandsObj.ef_ev_spins[ispin] !== undefined)
         ? (bandsObj.ef_ev_spins[ispin] - (bandsObj.ef_ev || 0))
         : 0.0;
       const occs = new Float64Array(nb);
       const occIdx = [], unoccIdx = [];
-      for (let b = 0; b < nb; b++) {
-        const x = ((evalsEv[b] || 0) - efShiftEv) / kTEv;
-        const f = x > 35 ? 0.0 : (x < -35 ? 1.0 : 1.0 / (1.0 + Math.exp(x)));
-        occs[b] = f;
-        if (f > 1e-4) occIdx.push(b);
-        if (f < 0.9999) unoccIdx.push(b);
-        const dfDe = f * (1.0 - f) / kTHa;
-        if (dfDe > 1e-4) {
-          const p0 = rec.start + (b + nb * b) * 16;
-          const vx = dv.getFloat64(p0, littleEndian);
-          const vy = dv.getFloat64(p0 + offY, littleEndian);
-          const vz = dv.getFloat64(p0 + offZ, littleEndian);
-          const wf = wpPref * wk * dfDe;
-          wp2[0] += wf * vx * vx; wp2[1] += wf * vy * vy; wp2[2] += wf * vz * vz;
-          wp2[3] += wf * vx * vy; wp2[4] += wf * vx * vz; wp2[5] += wf * vy * vz;
+      if (fixedOccN !== null) {
+        for (let b = 0; b < nb; b++) {
+          if (b < fixedOccN) { occs[b] = 1.0; occIdx.push(b); }
+          else { occs[b] = 0.0; unoccIdx.push(b); }
+        }
+      } else {
+        for (let b = 0; b < nb; b++) {
+          const x = ((evalsEv[b] || 0) - efShiftEv) / kTEv;
+          const f = x > 35 ? 0.0 : (x < -35 ? 1.0 : 1.0 / (1.0 + Math.exp(x)));
+          occs[b] = f;
+          if (f > 1e-4) occIdx.push(b);
+          if (f < 0.9999) unoccIdx.push(b);
+          const dfDe = f * (1.0 - f) / kTHa;
+          if (dfDe > 1e-4) {
+            const p0 = rec.start + (b + nb * b) * 16;
+            const vx = dv.getFloat64(p0, littleEndian);
+            const vy = dv.getFloat64(p0 + offY, littleEndian);
+            const vz = dv.getFloat64(p0 + offZ, littleEndian);
+            const wf = wpPref * wk * dfDe;
+            wp2[0] += wf * vx * vx; wp2[1] += wf * vy * vy; wp2[2] += wf * vz * vz;
+            wp2[3] += wf * vx * vy; wp2[4] += wf * vx * vz; wp2[5] += wf * vy * vz;
+          }
         }
       }
       const baseK = cPref * wk;
@@ -12951,7 +12995,7 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
           const df = fv - occs[ic];
           if (df <= 1e-4) continue;
           const dEEv = evalsEv[ic] - ev;
-          if (dEEv <= 0.003) continue;
+          if (dEEv <= 0.01) continue;
           const bi = Math.floor(dEEv * invDE);
           if (bi >= nbins) continue;
           const dEHa = dEEv / HA_TO_EV;
@@ -12986,6 +13030,9 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
     header: hdrStr,
     dE, e_max: Number((nbins * dE).toFixed(3)), nbins,
     nk, ns, nbands: nb, g_spin: gSpin, nsym,
+    occ_mode: allFixedGapOcc ? "integer_gap" : (hasAnyFixedGapOcc ? "hybrid_halfmetal" : "fermi_smear"),
+    band_gap_ev: (occInfo && occInfo.hasGap && Number.isFinite(occInfo.gapEv)) ? occInfo.gapEv : null,
+    phase: occInfo?.phase || null,
     vol_a3: Number((vol * BOHR_TO_ANG * BOHR_TO_ANG * BOHR_TO_ANG).toFixed(3)),
     plasma_ev_tensor: wp2,
     plasma_ev: [Math.sqrt(Math.max(0, wp2[0])), Math.sqrt(Math.max(0, wp2[1])), Math.sqrt(Math.max(0, wp2[2]))],
@@ -13500,7 +13547,7 @@ function kramersKronigTransform(wGrid, fIm, offset = 1.0) {
       const wm = 0.5 * (w0 + w1);
       const fim = 0.5 * (fIm[j] + fIm[j + 1]);
       const denom = wm * wm - w * w;
-      if (Math.abs(denom) > 1e-4) {
+      if (Math.abs(denom) > 1e-9) {
         sum += ((wm * fim) / denom) * dw;
       }
     }
@@ -13515,7 +13562,8 @@ function solveOpticsFromRawHist(rawHist, dE, eMaxHist, hwGrid, smearingEv, sciss
   const N = hwGrid.length;
   const emaxDisp = hwGrid[N - 1];
   const fullMax = Math.max(emaxDisp + 4.0, (eMaxHist || 60.0) + Math.max(0, scissorsEv) + 3.0 * smearingEv);
-  const M = 560;
+  // Fine uniform quadrature step (<= 0.03 eV) preserves narrow absorption peaks & exact KK ε1(0)!
+  const M = Math.min(2600, Math.max(900, Math.ceil((fullMax - 0.01) / 0.03)));
   const wFull = new Array(M);
   const e2Full = new Float64Array(M);
   const dwFull = (fullMax - 0.01) / (M - 1);
@@ -13574,19 +13622,34 @@ function solveOpticsFromRawHist(rawHist, dE, eMaxHist, hwGrid, smearingEv, sciss
 }
 
 // Least-squares Tauc linear absorption edge fit on the FIRST fundamental absorption onset
-function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv) {
+function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv, refEps2Arr = null) {
   const N = hwGrid.length;
   const globalMax = Math.max(...taucArr, 0);
   if (globalMax <= 1e-12) return { gapEv: fallbackEv || 0, slope: 0, intercept: 0, xStart: 0, xEnd: 0 };
 
+  // Build unbiased optical-strength reference (uses eps2 when provided so UV omega^2 weighting never hides the band edge!)
+  const refArr = new Array(N);
+  let lowRefMax = 0;
+  const hasEps2 = Array.isArray(refEps2Arr) && refEps2Arr.length === N;
+  for (let i = 0; i < N; i++) {
+    const w = hwGrid[i];
+    const rv = hasEps2 ? Math.max(0, refEps2Arr[i]) : (taucArr[i] / Math.pow(Math.max(0.5, w), 2));
+    refArr[i] = rv;
+    if (w >= 0.12 && w <= 6.8 && rv > lowRefMax) lowRefMax = rv;
+  }
+  if (lowRefMax <= 1e-12) lowRefMax = Math.max(...refArr, 0);
+
   let firstPeakIdx = -1;
-  const noiseFloor = globalMax * 0.008;
+  const refFloor = lowRefMax * 0.025;
+  const promFloor = lowRefMax * 0.012;
+  let valleyVal = lowRefMax;
   for (let i = 2; i < N - 2; i++) {
     const e = hwGrid[i];
-    if (e < 0.35) continue;
-    if (e > 7.5 && firstPeakIdx !== -1) break;
-    const v = taucArr[i];
-    if (v >= noiseFloor && v >= taucArr[i - 1] && v >= taucArr[i + 1] && v >= taucArr[i - 2] && v >= taucArr[i + 2]) {
+    if (e < 0.12) continue;
+    if (e > 6.8) break;
+    const v = refArr[i];
+    if (v < valleyVal) valleyVal = v;
+    if (v >= refFloor && (v - valleyVal) >= promFloor && v >= refArr[i - 1] && v >= refArr[i + 1] && v >= refArr[i - 2] && v >= refArr[i + 2]) {
       firstPeakIdx = i;
       break;
     }
@@ -13594,23 +13657,34 @@ function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv) {
   if (firstPeakIdx === -1) {
     firstPeakIdx = 1;
     for (let i = 1; i < N; i++) {
-      if (hwGrid[i] <= 6.5 && taucArr[i] > taucArr[firstPeakIdx]) firstPeakIdx = i;
+      if (hwGrid[i] <= 7.0 && refArr[i] > refArr[firstPeakIdx]) firstPeakIdx = i;
     }
   }
 
-  const pkVal = taucArr[firstPeakIdx] || globalMax;
-  let startIdx = firstPeakIdx;
-  while (startIdx > 1 && taucArr[startIdx - 1] <= taucArr[startIdx] && taucArr[startIdx] > pkVal * 0.03) {
+  // Track exact Tauc curve peak corresponding to the first fundamental eps2 peak
+  let taucPeakIdx = firstPeakIdx;
+  const maxStep = Math.min(N - 2, firstPeakIdx + 6);
+  while (taucPeakIdx < maxStep && taucArr[taucPeakIdx + 1] >= taucArr[taucPeakIdx]) {
+    taucPeakIdx++;
+  }
+  const pkVal = taucArr[taucPeakIdx] || globalMax;
+  let startIdx = taucPeakIdx;
+  while (startIdx > 1 && taucArr[startIdx - 1] <= taucArr[startIdx] && taucArr[startIdx] > pkVal * 0.015) {
     startIdx--;
   }
+  const footVal = taucArr[startIdx] || 0;
+  const amp = Math.max(1e-12, pkVal - footVal);
 
-  const loV = pkVal * 0.12;
-  const hiV = pkVal * 0.72;
-  const fitPts = [];
-  for (let i = startIdx; i <= firstPeakIdx; i++) {
-    if (taucArr[i] >= loV && taucArr[i] <= hiV && hwGrid[i] > 0.2) {
-      fitPts.push([hwGrid[i], taucArr[i]]);
+  let fitPts = [];
+  for (const [loF, hiF] of [[0.25, 0.82], [0.12, 0.88]]) {
+    const loV = footVal + amp * loF;
+    const hiV = footVal + amp * hiF;
+    const cand = [];
+    for (let i = startIdx; i <= taucPeakIdx; i++) {
+      if (taucArr[i] >= loV && taucArr[i] <= hiV && hwGrid[i] > 0.08) cand.push([hwGrid[i], taucArr[i]]);
     }
+    if (cand.length >= 3) { fitPts = cand; break; }
+    if (cand.length > fitPts.length) fitPts = cand;
   }
   if (fitPts.length < 3) return { gapEv: fallbackEv || 0, slope: 0, intercept: 0, xStart: 0, xEnd: 0 };
 
@@ -13627,7 +13701,7 @@ function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv) {
   const slope = (n * sxy - sx * sy) / denom;
   const intercept = (sy - slope * sx) / n;
   const rawGap = slope > 1e-6 ? (-intercept / slope) : (fallbackEv || 0);
-  const gapEv = Math.max(0.0, Math.min(hwGrid[firstPeakIdx], rawGap));
+  const gapEv = Math.max(0.0, Math.min(hwGrid[taucPeakIdx], rawGap));
   return { gapEv, slope, intercept, xStart: gapEv, xEnd: fitPts[n - 1][0] };
 }
 
@@ -13901,8 +13975,8 @@ function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
     if (L > maxLoss) { maxLoss = L; maxLossEv = hw; }
   }
 
-  const taucFitDirect = fitTaucLinearEdge(hwGrid, taucDirArr, job.bandGapEv || 0);
-  const taucFitIndirect = fitTaucLinearEdge(hwGrid, taucIndArr, job.bandGapEv || 0);
+  const taucFitDirect = fitTaucLinearEdge(hwGrid, taucDirArr, job.bandGapEv || 0, eps2);
+  const taucFitIndirect = fitTaucLinearEdge(hwGrid, taucIndArr, job.bandGapEv || 0, eps2);
 
   return {
     sourceBadge,

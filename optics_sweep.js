@@ -258,7 +258,7 @@ function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALP
 
   let taucGapEv = 0;
   if (typeof fitTaucLinearEdge === "function") {
-    const fit = fitTaucLinearEdge(hwGrid, taucDirect, 0);
+    const fit = fitTaucLinearEdge(hwGrid, taucDirect, 0, eps2);
     if (fit && Number.isFinite(fit.gapEv) && fit.gapEv > 0.05) taucGapEv = fit.gapEv;
   } else {
     // Fallback onset threshold where eps2 exceeds 5% of peak
@@ -546,6 +546,9 @@ function _optRecomputeAll() {
       egOptPar: dirPar ? dirPar.taucGapEv : NaN,
       egOptPerp: dirPerp ? dirPerp.taucGapEv : NaN,
       egOptActive: activeSpec ? activeSpec.taucGapEv : NaN,
+      dftGapEv: Number.isFinite(c.opticalTensor?.band_gap_ev)
+        ? c.opticalTensor.band_gap_ev
+        : (Number.isFinite(c.bandGapDft) ? c.bandGapDft : null),
       maxAlphaActive: activeSpec ? activeSpec.maxAlpha : NaN,
       maxAlphaEActive: activeSpec ? activeSpec.maxAlphaE : NaN,
       piezoSummary,
@@ -644,7 +647,7 @@ function _optIsRelevantFile(file) {
   if (/\.(check|castep_bin|wvfn|bib|xsd|msi|chdiff|cst_esp|cst_vel|geom|md|png|jpg|jpeg|gif|pdf|zip|rar|7z|xlsx|pptx|docx|trj|phonon)$/i.test(low)) {
     return false;
   }
-  return /\.(ome_bin|bands|castep|cell|param|xcd|csv|dat|txt)$/i.test(low);
+  return /\.(ome_bin|cst_ome|bands|castep|cell|param|xcd|csv|dat|txt)$/i.test(low);
 }
 
 function _optExtractParamFromText(nameStr) {
@@ -712,7 +715,7 @@ async function loadOptSweepFileList(files, append = true) {
 
   let added = 0;
   for (const [dirKey, list] of dirEntries) {
-    let castepText = "", cellText = "", paramText = "";
+    let mainCastepText = "", optCastepText = "", mainCellText = "", optCellText = "", paramText = "";
     let bandsObj = null;
     let omeEntry = null;
     const opticalXcds = [];
@@ -724,18 +727,28 @@ async function loadOptSweepFileList(files, append = true) {
     for (const item of list) {
       const low = item.name.toLowerCase();
       filesLoaded.push(item.name);
-      if (low.endsWith(".ome_bin")) {
-        omeEntry = item;
-        if (!seed) seed = item.name.replace(/\.ome_bin$/i, "");
+      if (low.endsWith(".ome_bin") || low.endsWith(".cst_ome")) {
+        if (!omeEntry || /_optics\.(ome_bin|cst_ome)$/i.test(low)) {
+          omeEntry = item;
+        }
+        if (!seed) seed = item.name.replace(/(_optics)?\.(ome_bin|cst_ome)$/i, "");
       } else if (low.endsWith(".bands")) {
         bandsEntries.push(item);
       } else if (low.endsWith(".castep")) {
         const txt = await item.file.text();
-        if (txt.length > castepText.length) castepText = txt;
-        if (!seed) seed = item.name.replace(/\.castep$/i, "");
+        if (low.endsWith("_optics.castep")) {
+          if (txt.length > optCastepText.length) optCastepText = txt;
+        } else if (txt.length > mainCastepText.length) {
+          mainCastepText = txt;
+        }
+        if (!seed) seed = item.name.replace(/(_optics)?\.castep$/i, "");
       } else if (low.endsWith(".cell")) {
         const txt = await item.file.text();
-        if (txt.length > cellText.length) cellText = txt;
+        if (low.endsWith("_optics.cell")) {
+          if (txt.length > optCellText.length) optCellText = txt;
+        } else if (txt.length > mainCellText.length) {
+          mainCellText = txt;
+        }
       } else if (low.endsWith(".param")) {
         const txt = await item.file.text();
         if (txt.length > paramText.length) paramText = txt;
@@ -759,17 +772,31 @@ async function loadOptSweepFileList(files, append = true) {
       }
     }
 
-    // Prefer *_Optics.bands over *_BandStr.bands
-    bandsEntries.sort((a, b) => {
-      const aOpt = /optics\.bands$/i.test(a.name) ? 0 : 1;
-      const bOpt = /optics\.bands$/i.test(b.name) ? 0 : 1;
-      return aOpt - bOpt;
-    });
+    const castepForOptics = optCastepText || mainCastepText;
+    const castepForPolar  = (mainCastepText && /Optical\s+Permittivity|Piezo|Static\s+Permittivity|EXTERNAL_EFIELD/i.test(mainCastepText))
+      ? mainCastepText
+      : (optCastepText || mainCastepText);
+    const cellForOptics   = optCellText || mainCellText;
+    const cellForPolar    = (mainCellText && /EXTERNAL_EFIELD|POSITIONS_FRAC/i.test(mainCellText))
+      ? mainCellText
+      : (optCellText || mainCellText);
+    const castepText = castepForPolar;
+    const cellText   = cellForPolar;
+
+    // Prefer *_Optics.bands > *_DOS.bands > *.bands > *_BandStr.bands
+    const bandRank = (nm) => {
+      const l = String(nm || "").toLowerCase();
+      if (l.endsWith("_optics.bands")) return 0;
+      if (l.endsWith("_dos.bands")) return 1;
+      if (!l.endsWith("_bandstr.bands")) return 2;
+      return 3;
+    };
+    bandsEntries.sort((a, b) => bandRank(a.name) - bandRank(b.name));
     if (bandsEntries.length && typeof parseCastepBandsTextClient === "function") {
       try {
         const bTxt = await bandsEntries[0].file.text();
         bandsObj = parseCastepBandsTextClient(bTxt);
-        if (!seed) seed = bandsEntries[0].name.replace(/_?(Optics|BandStr)?\.bands$/i, "");
+        if (!seed) seed = bandsEntries[0].name.replace(/_?(Optics|BandStr|DOS)?\.bands$/i, "");
       } catch (_) {}
     }
 
@@ -777,9 +804,14 @@ async function loadOptSweepFileList(files, append = true) {
     if (omeEntry && bandsObj && typeof parseCastepOmeBinArrayBuffer === "function") {
       try {
         const ab = await omeEntry.file.arrayBuffer();
-        opticalTensor = parseCastepOmeBinArrayBuffer(ab, bandsObj, cellText, castepText, omeEntry.name, omeEntry.name);
+        opticalTensor = parseCastepOmeBinArrayBuffer(ab, bandsObj, cellForOptics, castepForOptics, omeEntry.name, omeEntry.name);
       } catch (_) {}
     }
+
+    const bandGapInfo = (bandsObj && typeof resolveCastepBandsVbmAndGap === "function")
+      ? resolveCastepBandsVbmAndGap(bandsObj, { castepText: castepForOptics })
+      : null;
+    const bandGapDft = (bandGapInfo && bandGapInfo.hasGap && Number.isFinite(bandGapInfo.gapEv)) ? bandGapInfo.gapEv : null;
 
     const polar = typeof parseCastepPolarizationData === "function"
       ? parseCastepPolarizationData(castepText, paramText, cellText)
@@ -819,6 +851,7 @@ async function loadOptSweepFileList(files, append = true) {
       enabled: true,
       filesLoaded,
       opticalTensor,
+      bandGapDft,
       opticalXcds,
       polar,
       crys,
@@ -2453,7 +2486,7 @@ function _optRenderSummaryAndKpis() {
           <span><strong>Peak α<sub>max</sub>:</strong> ${Number.isFinite(m.maxAlphaActive) ? `${(m.maxAlphaActive * 1e-4).toFixed(1)}×10⁴` : "—"} cm⁻¹</span>
           <span><strong>Peak ħω:</strong> ${_optFmtFixed(m.maxAlphaEActive, 2)} eV</span>
         </div>
-        <div class="tr-kpi-note">Direct Tauc (αħω)² onset • Smearing ${S.smearingEv.toFixed(2)} eV • Scissors ${_optFmtSigned(S.scissorsEv, 2)} eV</div>
+        <div class="tr-kpi-note">Direct Tauc (αħω)² onset${Number.isFinite(m.dftGapEv) ? ` • DFT E<sub>g</sub> = ${m.dftGapEv.toFixed(3)} eV` : ""} • Smearing ${S.smearingEv.toFixed(2)} eV • Scissors ${_optFmtSigned(S.scissorsEv, 2)} eV</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#7c3aed;">

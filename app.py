@@ -3411,11 +3411,26 @@ def _extract_castep_optical_tensor_bytes(
         elif s.startswith("Number of spin components"):
             ns = int(s.split()[-1])
         elif s.startswith("Number of electrons"):
-            nelec = [float(x) for x in s.split()[3:]]
+            nelec = []
+            for tok in s.split()[3:]:
+                try:
+                    nelec.append(float(tok.replace("D", "E").replace("d", "e")))
+                except Exception:
+                    pass
         elif s.startswith("Number of eigenvalues"):
-            nbands = [int(x) for x in s.split()[3:]]
+            nbands = []
+            for tok in s.split()[3:]:
+                try:
+                    nbands.append(int(tok))
+                except Exception:
+                    pass
         elif s.startswith("Fermi energ"):
-            efermi = [float(x) for x in s.split()[-max(1, ns):]]
+            efermi = []
+            for tok in s.split():
+                try:
+                    efermi.append(float(tok.replace("D", "E").replace("d", "e")))
+                except Exception:
+                    pass
         elif s.startswith("Unit cell vectors"):
             vecs = [[float(x) for x in lines[i + k].split()[:3]] for k in range(1, 4)]
             i += 3
@@ -3462,12 +3477,101 @@ def _extract_castep_optical_tensor_bytes(
     else:
         ef0 = efermi[0] if efermi else 0.0
         n_occ0 = sum(1 for e in kpoints[0]["e"][0] if e <= ef0 + 1e-4)
-        if castep_text and re.search(r"spin-orbit coupling\s*:\s*on", castep_text, re.I):
+        if castep_text and re.search(r"spin-orbit coupling\s*:\s*on|spin_treatment\s*:\s*vector", castep_text, re.I):
             g_spin = 1.0
         elif nelec:
-            g_spin = 1.0 if abs(n_occ0 - nelec[0]) < abs(n_occ0 - nelec[0] / 2.0) else 2.0
+            g_spin = 1.0 if abs(n_occ0 - nelec[0]) + 0.25 < abs(n_occ0 - nelec[0] / 2.0) else 2.0
         else:
             g_spin = 2.0
+
+    # 2b) Resolve exact T=0 integer band occupancy for gapped semiconductors/channels
+    # Prevents CASTEP Fermi-header drift or smearing kT from injecting spurious low-E intra-band weights!
+    n_occ_fixed = [None] * ns
+    band_gap_ev = None
+    spin_envs = []
+    for s in range(ns):
+        nb_s = min((len(kp["e"][s]) for kp in kpoints if s < len(kp["e"])), default=0)
+        envs_s = []
+        for b_idx in range(nb_s):
+            col_b = [kp["e"][s][b_idx] for kp in kpoints]
+            envs_s.append((min(col_b), max(col_b)))
+        spin_envs.append(envs_s)
+    ef_ref_ha = (sum(efermi) / len(efermi)) if efermi else 0.0
+
+    def _eval_spin_gap_ha(s, n_occ):
+        if n_occ < 1 or s >= len(spin_envs) or n_occ >= len(spin_envs[s]):
+            return None
+        vbm_ha = spin_envs[s][n_occ - 1][1]
+        cbm_ha = spin_envs[s][n_occ][0]
+        gap_ev = (cbm_ha - vbm_ha) * HA_TO_EV
+        return (gap_ev, vbm_ha, cbm_ha, (0.5 * (vbm_ha + cbm_ha) - ef_ref_ha) * HA_TO_EV)
+
+    if ns == 1 and nelec:
+        target_occ = nelec[0] / g_spin
+        r_occ = int(round(target_occ))
+        if r_occ >= 1 and abs(target_occ - r_occ) <= 0.12:
+            chk = _eval_spin_gap_ha(0, r_occ)
+            if chk and chk[0] > 0.015:
+                n_occ_fixed[0] = r_occ
+                band_gap_ev = round(chk[0], 3)
+    elif ns >= 2 and nelec:
+        n_tot_raw = sum(nelec) if len(nelec) >= 2 else nelec[0]
+        n_tot_int = int(round(n_tot_raw))
+        if abs(n_tot_raw - n_tot_int) <= 0.15:
+            cand_pairs = []
+            seen_p = set()
+            def _push_p(a, b):
+                if a >= 1 and b >= 1 and (a, b) not in seen_p:
+                    seen_p.add((a, b))
+                    cand_pairs.append((a, b))
+            explicit_int = False
+            if len(nelec) >= 2:
+                r0, r1 = int(round(nelec[0])), int(round(nelec[1]))
+                if r0 + r1 == n_tot_int:
+                    spread = abs(nelec[0] - r0) + abs(nelec[1] - r1)
+                    if spread <= 0.16:
+                        explicit_int = True
+                    _push_p(r0, r1)
+                    if spread <= 1.25:
+                        for d in (-1, 1, -2, 2):
+                            _push_p(r0 + d, n_tot_int - (r0 + d))
+                else:
+                    _push_p(r0, n_tot_int - r0)
+                    _push_p(n_tot_int - r1, r1)
+                    for d in (-1, 1, -2, 2):
+                        _push_p(r0 + d, n_tot_int - (r0 + d))
+            else:
+                ef_u = efermi[0] if efermi else 0.0
+                ef_d = efermi[1 if 1 < len(efermi) else 0] if efermi else 0.0
+                occ0 = sum(1 for e in kpoints[0]["e"][0] if e <= ef_u + 2e-4)
+                occ1 = sum(1 for e in kpoints[0]["e"][1] if e <= ef_d + 2e-4)
+                guess0 = int(round(n_tot_int * occ0 / max(1, occ0 + occ1))) if (occ0 + occ1) > 0 else n_tot_int // 2
+                if n_tot_int % 2 == 0 and abs(occ0 - occ1) <= 1:
+                    _push_p(n_tot_int // 2, n_tot_int // 2)
+                _push_p(guess0, n_tot_int - guess0)
+                for d in (-1, 1, -2, 2):
+                    _push_p(guess0 + d, n_tot_int - (guess0 + d))
+            for pi, (n0, n1) in enumerate(cand_pairs):
+                c0 = _eval_spin_gap_ha(0, n0)
+                c1 = _eval_spin_gap_ha(1, n1)
+                if not c0 or not c1:
+                    continue
+                g_vbm = max(c0[1], c1[1])
+                g_cbm = min(c0[2], c1[2])
+                g_gap_ev = (g_cbm - g_vbm) * HA_TO_EV
+                mid_dist = abs((0.5 * (g_vbm + g_cbm) - ef_ref_ha) * HA_TO_EV)
+                if c0[0] > 0.015 and c1[0] > 0.015 and g_gap_ev > 0.015 and ((pi == 0 and explicit_int) or mid_dist <= 3.5):
+                    n_occ_fixed[0], n_occ_fixed[1] = n0, n1
+                    band_gap_ev = round(g_gap_ev, 3)
+                    break
+            if band_gap_ev is None and len(nelec) >= 2:
+                for s in range(min(ns, 2)):
+                    r_s = int(round(nelec[s]))
+                    if abs(nelec[s] - r_s) <= 0.08:
+                        chk = _eval_spin_gap_ha(s, r_s)
+                        ef_s = efermi[s if s < len(efermi) else 0] if efermi else 0.0
+                        if chk and chk[0] > 0.02 and chk[1] <= ef_s + 0.0012 and chk[2] >= ef_s - 0.0012:
+                            n_occ_fixed[s] = r_s
 
     # 3) Electronic smearing kT for Fermi-Dirac occupancy (metals & semiconductors)
     kT_ev = 0.05
@@ -3548,30 +3652,36 @@ def _extract_castep_optical_tensor_bytes(
             if need_swap:
                 arr.byteswap()
             evals = kp["e"][ispin]
-            ef = efermi[ispin if ispin < len(efermi) else 0] if efermi else 0.0
-            occs = []
-            for e in evals:
-                x = (e - ef) / kT_ha
-                occs.append(0.0 if x > 35.0 else (1.0 if x < -35.0 else 1.0 / (1.0 + math.exp(x))))
+            fixed_n = n_occ_fixed[ispin] if ispin < len(n_occ_fixed) else None
+            if fixed_n is not None and 0 < fixed_n < nb:
+                occs = [1.0 if b < fixed_n else 0.0 for b in range(nb)]
+                occ_idx = list(range(fixed_n))
+                unocc_idx = list(range(fixed_n, nb))
+            else:
+                ef = efermi[ispin if ispin < len(efermi) else 0] if efermi else 0.0
+                occs = []
+                for e in evals:
+                    x = (e - ef) / kT_ha
+                    occs.append(0.0 if x > 35.0 else (1.0 if x < -35.0 else 1.0 / (1.0 + math.exp(x))))
 
-            for ib in range(nb):
-                f = occs[ib]
-                df_de = f * (1.0 - f) / kT_ha
-                if df_de > 1e-4:
-                    p0 = (ib + nb * ib) * 2
-                    vx = arr[p0]
-                    vy = arr[p0 + off_y]
-                    vz = arr[p0 + off_z]
-                    wf = wp_pref * wk * df_de
-                    wp2[0] += wf * vx * vx
-                    wp2[1] += wf * vy * vy
-                    wp2[2] += wf * vz * vz
-                    wp2[3] += wf * vx * vy
-                    wp2[4] += wf * vx * vz
-                    wp2[5] += wf * vy * vz
+                for ib in range(nb):
+                    f = occs[ib]
+                    df_de = f * (1.0 - f) / kT_ha
+                    if df_de > 1e-4:
+                        p0 = (ib + nb * ib) * 2
+                        vx = arr[p0]
+                        vy = arr[p0 + off_y]
+                        vz = arr[p0 + off_z]
+                        wf = wp_pref * wk * df_de
+                        wp2[0] += wf * vx * vx
+                        wp2[1] += wf * vy * vy
+                        wp2[2] += wf * vz * vz
+                        wp2[3] += wf * vx * vy
+                        wp2[4] += wf * vx * vz
+                        wp2[5] += wf * vy * vz
 
-            occ_idx = [b for b in range(nb) if occs[b] > 1e-4]
-            unocc_idx = [b for b in range(nb) if occs[b] < 0.9999]
+                occ_idx = [b for b in range(nb) if occs[b] > 1e-4]
+                unocc_idx = [b for b in range(nb) if occs[b] < 0.9999]
             base_k = c_pref * wk
 
             for iv in occ_idx:
@@ -3584,7 +3694,7 @@ def _extract_castep_optical_tensor_bytes(
                     if df <= 1e-4:
                         continue
                     dE_ha = evals[ic] - ev_ha
-                    if dE_ha <= 1e-4:
+                    if dE_ha <= 3.7e-4:
                         continue
                     bi = int(dE_ha * HA_TO_EV * inv_dE)
                     if bi >= nbins:
@@ -3635,6 +3745,8 @@ def _extract_castep_optical_tensor_bytes(
         "nbands": nb,
         "g_spin": g_spin,
         "nsym": nsym,
+        "occ_mode": "integer_gap" if all(x is not None for x in n_occ_fixed) else ("hybrid_halfmetal" if any(x is not None for x in n_occ_fixed) else "fermi_smear"),
+        "band_gap_ev": band_gap_ev,
         "vol_a3": round(vol * (BOHR_TO_ANG ** 3), 3),
         "plasma_ev_tensor": [round(v, 5) for v in wp2],
         "plasma_ev": [round(math.sqrt(max(0.0, wp2[0])), 4), round(math.sqrt(max(0.0, wp2[1])), 4), round(math.sqrt(max(0.0, wp2[2])), 4)],
