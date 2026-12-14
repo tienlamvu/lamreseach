@@ -2387,6 +2387,26 @@ function pickNewerMendeleyVault(vA, vB) {
 }
 window.pickNewerMendeleyVault = pickNewerMendeleyVault;
 
+function mergeDftQuizAttemptsArrays(arrA, arrB) {
+  const byId = new Map();
+  const ingest = (arr) => {
+    if (!Array.isArray(arr)) return;
+    arr.forEach(item => {
+      if (!item || typeof item !== "object") return;
+      const id = String(item.id || `${item.userEmail || ""}_${item.lectureId || ""}_${item.submittedAtIso || ""}`);
+      if (!byId.has(id)) byId.set(id, item);
+    });
+  };
+  ingest(arrA);
+  ingest(arrB);
+  return Array.from(byId.values()).sort((x, y) => {
+    const tx = new Date(x.submittedAtIso || 0).getTime() || 0;
+    const ty = new Date(y.submittedAtIso || 0).getTime() || 0;
+    return ty - tx;
+  });
+}
+window.mergeDftQuizAttemptsArrays = mergeDftQuizAttemptsArrays;
+
 function mergeTwoUserRecords(existingU, incomingU) {
   if (!existingU) return incomingU;
   if (!incomingU) return existingU;
@@ -2397,8 +2417,16 @@ function mergeTwoUserRecords(existingU, incomingU) {
     existingU.workspace && existingU.workspace.mendeley_cloud_vault,
     incomingU.workspace && incomingU.workspace.mendeley_cloud_vault
   );
-  if (newerVault) {
-    merged.workspace = { ...(merged.workspace || {}), mendeley_cloud_vault: newerVault };
+  const unionQuizAttempts = mergeDftQuizAttemptsArrays(
+    existingU.workspace && existingU.workspace.dft_quiz_attempts,
+    incomingU.workspace && incomingU.workspace.dft_quiz_attempts
+  );
+  if (newerVault || unionQuizAttempts.length > 0) {
+    merged.workspace = {
+      ...(merged.workspace || {}),
+      ...(newerVault ? { mendeley_cloud_vault: newerVault } : {}),
+      ...(unionQuizAttempts.length > 0 ? { dft_quiz_attempts: unionQuizAttempts } : {})
+    };
   }
   return merged;
 }
@@ -2621,11 +2649,17 @@ async function pullCloudDatabaseInstant(silent = true) {
       if (Array.isArray(cloudDb.structures)) STATE.masterData.structures = cloudDb.structures.filter(s => !isStructureTombstoned(s.id, s.structural_id));
       if (Array.isArray(cloudDb.schedule)) STATE.masterData.schedule = cloudDb.schedule.filter(ev => !isScheduleTombstoned(ev.id));
       if (cloudDb.lab_logbook && typeof cloudDb.lab_logbook === "object") STATE.masterData.lab_logbook = cloudDb.lab_logbook;
+      if (Array.isArray(cloudDb.dft_quiz_attempts)) {
+        STATE.masterData.dft_quiz_attempts = mergeDftQuizAttemptsArrays(
+          STATE.masterData.dft_quiz_attempts,
+          cloudDb.dft_quiz_attempts
+        );
+      }
       if (Array.isArray(cloudDb.dft_lectures) && cloudDb.dft_lectures.length > 0) {
         STATE.masterData.dft_lectures = cloudDb.dft_lectures;
         window._SEED_DFT_LECTURES = cloudDb.dft_lectures;
         STATE.dftLectures = cloudDb.dft_lectures;
-        try { localStorage.setItem("dft_theory_lectures_v2", JSON.stringify(cloudDb.dft_lectures)); } catch (e) {}
+        try { localStorage.setItem("dft_theory_lectures_v4", JSON.stringify(cloudDb.dft_lectures)); } catch (e) {}
         if (typeof initDashboardDftCard === "function") initDashboardDftCard();
         if (typeof renderDftTheoryTab === "function") renderDftTheoryTab(null, true);
       }
@@ -3017,7 +3051,7 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     // Safely collect dft_lectures without risk of wiping custom admin lectures
     let localDftLectures = null;
     try {
-      const rawDft = localStorage.getItem("dft_theory_lectures_v2") || localStorage.getItem("dft_theory_lectures_v1");
+      const rawDft = localStorage.getItem("dft_theory_lectures_v4") || localStorage.getItem("dft_theory_lectures_v3") || localStorage.getItem("dft_theory_lectures_v2") || localStorage.getItem("dft_theory_lectures_v1");
       if (rawDft) {
         const parsedDft = JSON.parse(rawDft);
         if (Array.isArray(parsedDft) && parsedDft.length > 0) localDftLectures = parsedDft;
@@ -3083,7 +3117,11 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       deleted_news_regular_issues: (!isStrictAdmin && remoteDb && Array.isArray(remoteDb.deleted_news_regular_issues)) ? remoteDb.deleted_news_regular_issues : Object.keys(safeDelRiMap),
       deleted_news_regular_issues_map: safeDelRiMap,
       news_settings: safeNewsSettings,
-      dft_lectures: safeDftLectures
+      dft_lectures: safeDftLectures,
+      dft_quiz_attempts: mergeDftQuizAttemptsArrays(
+        remoteDb && remoteDb.dft_quiz_attempts,
+        STATE.masterData && STATE.masterData.dft_quiz_attempts
+      )
     };
 
     const base64Content = encodeUtf8Base64(JSON.stringify(exportObj, null, 2));
@@ -4258,6 +4296,9 @@ function applyActiveWorkspaceData() {
     if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
       renderLabLogbookTab();
     }
+  }
+  if (typeof window.onDftAuthStateChanged === "function") {
+    window.onDftAuthStateChanged();
   }
 
   // Update Calendar Linked Account Label & Google Calendar Embed
@@ -6603,6 +6644,9 @@ function refreshAllWorkspaceViews() {
     if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
       renderLabLogbookTab();
     }
+  }
+  if (typeof window.onDftAuthStateChanged === "function") {
+    window.onDftAuthStateChanged();
   }
   if (typeof NEWS_STATE !== "undefined" && NEWS_STATE.currentJournalArticleId && typeof openNewsJournalModal === "function") {
     const newsPane = document.getElementById("tab-news");
@@ -17234,6 +17278,9 @@ async function loadAllData() {
       renderLabLogbookTab();
     }
   }
+  if (typeof window.onDftAuthStateChanged === "function") {
+    window.onDftAuthStateChanged();
+  }
     window._DATA_JSON_LOADED = true;
     setTimeout(() => { pullCloudDatabaseInstant(true); }, 150);
     if (typeof fetchNewsViewsCloud === "function") setTimeout(() => fetchNewsViewsCloud(true), 220);
@@ -17316,14 +17363,21 @@ async function loadStaticFallbackData() {
           mergeIncomingNewsSettings(remoteData.news_settings);
         }
       }
-      if (remoteData && Array.isArray(remoteData.dft_lectures) && remoteData.dft_lectures.length > 0) {
+      if (Array.isArray(remoteData.dft_quiz_attempts)) {
+        if (!STATE.masterData) STATE.masterData = {};
+        STATE.masterData.dft_quiz_attempts = mergeDftQuizAttemptsArrays(
+          STATE.masterData.dft_quiz_attempts,
+          remoteData.dft_quiz_attempts
+        );
+      }
+      if (Array.isArray(remoteData.dft_lectures) && remoteData.dft_lectures.length > 0) {
         if (!STATE.masterData) STATE.masterData = {};
         STATE.masterData.dft_lectures = remoteData.dft_lectures;
         window._SEED_DFT_LECTURES = remoteData.dft_lectures;
-        if (!localStorage.getItem("dft_theory_lectures_v2")) {
+        if (!localStorage.getItem("dft_theory_lectures_v4")) {
           STATE.dftLectures = remoteData.dft_lectures;
           try {
-            localStorage.setItem("dft_theory_lectures_v2", JSON.stringify(remoteData.dft_lectures));
+            localStorage.setItem("dft_theory_lectures_v4", JSON.stringify(remoteData.dft_lectures));
           } catch(e) {}
           if (typeof initDashboardDftCard === "function") initDashboardDftCard();
           if (typeof renderDftTheoryTab === "function") renderDftTheoryTab(null, true);
@@ -18025,6 +18079,9 @@ async function loadStaticFallbackData() {
       renderLabLogbookTab();
     }
   }
+  if (typeof window.onDftAuthStateChanged === "function") {
+    window.onDftAuthStateChanged();
+  }
   } else if (currentTabName === "lab-logbook") {
     if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   }
@@ -18076,6 +18133,7 @@ function saveStaticDb(options = {}) {
       })),
       schedule: (STATE.schedule || []).filter(ev => !ev._sharedFromAdmin && !ev._fromUserEmail),
       lab_logbook: (window.LAB_LOGBOOK_STATE && window.LAB_LOGBOOK_STATE.data) || (u.workspace && u.workspace.lab_logbook) || { days: {}, tasks: [], calcs: [] },
+      dft_quiz_attempts: Array.isArray(u.workspace && u.workspace.dft_quiz_attempts) ? u.workspace.dft_quiz_attempts : [],
       expReportRows: STATE.expReportRows || [],
       litReportRows: STATE.litReportRows || []
     };
@@ -18089,6 +18147,7 @@ function saveStaticDb(options = {}) {
     const prevNewsRi2 = (STATE.masterData && STATE.masterData.news_regular_issues) || STATE.newsRegularIssues || window._SEED_NEWS_REGULAR_ISSUES || [];
     const prevNewsSet2 = (STATE.masterData && STATE.masterData.news_settings) || null;
     const prevDft2 = (STATE.masterData && STATE.masterData.dft_lectures) || STATE.dftLectures || window._SEED_DFT_LECTURES || [];
+    const prevDftAttempts2 = (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : [];
     const prevMendVault2 = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
     const prevLabLog2 = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     STATE.masterData = {
@@ -18105,7 +18164,8 @@ function saveStaticDb(options = {}) {
       news_special_issues: prevNewsSi2,
       news_regular_issues: prevNewsRi2,
       news_settings: prevNewsSet2,
-      dft_lectures: prevDft2
+      dft_lectures: prevDft2,
+      dft_quiz_attempts: prevDftAttempts2
     };
 
     // Sync any Admin edits/deletions to user-owned structures/papers cleanly back to their user workspace
@@ -18223,6 +18283,7 @@ function saveStaticDb(options = {}) {
     deleted_schedule_map: getDeletedScheduleMap(),
     lab_logbook: (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] },
     deleted_lab_logbook_map: typeof getDeletedLabLogbookMap === "function" ? getDeletedLabLogbookMap() : {},
+    dft_quiz_attempts: (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : [],
     master_updated_at: masterUpdatedAt,
     updated_at: nowIso
   }));
@@ -18283,7 +18344,8 @@ function exportDataJson() {
     deleted_news_regular_issues: typeof getDeletedRegularIssuesMap === "function" ? Object.keys(getDeletedRegularIssuesMap()) : [],
     deleted_news_regular_issues_map: typeof getDeletedRegularIssuesMap === "function" ? getDeletedRegularIssuesMap() : {},
     news_settings: typeof loadNewsSettings === "function" ? loadNewsSettings() : undefined,
-    dft_lectures: (Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) ? STATE.dftLectures : ((STATE.masterData && STATE.masterData.dft_lectures) || [])
+    dft_lectures: (Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) ? STATE.dftLectures : ((STATE.masterData && STATE.masterData.dft_lectures) || []),
+    dft_quiz_attempts: (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : []
   };
   const jsonStr = JSON.stringify(exportObj, null, 2);
   const blob = new Blob([jsonStr], { type: "application/json" });
@@ -18373,7 +18435,8 @@ async function commitDataJsonToGitHub(options = {}) {
       deleted_news_regular_issues: typeof getDeletedRegularIssuesMap === "function" ? Object.keys(getDeletedRegularIssuesMap()) : [],
       deleted_news_regular_issues_map: typeof getDeletedRegularIssuesMap === "function" ? getDeletedRegularIssuesMap() : {},
       news_settings: typeof loadNewsSettings === "function" ? loadNewsSettings() : undefined,
-      dft_lectures: (Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) ? STATE.dftLectures : ((STATE.masterData && STATE.masterData.dft_lectures) || [])
+      dft_lectures: (Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) ? STATE.dftLectures : ((STATE.masterData && STATE.masterData.dft_lectures) || []),
+      dft_quiz_attempts: (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : []
     };
 
     const contentUtf8 = JSON.stringify(exportObj, null, 2);

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=276"
-    onerror="this.href='/static/styles.css?v=276'" />
+  <link rel="stylesheet" href="styles.css?v=279"
+    onerror="this.href='/static/styles.css?v=279'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -350,18 +350,20 @@
           </div>
         </div>
 
-        <!-- Featured Academic Curriculum Card: DFT Theory Overview (10 Lectures Linked to Live Data Analysis) -->
+        <!-- Featured Academic Curriculum Card: DFT Theory Overview (12 Lectures + Mastery Quizzes Linked to Live Tools) -->
         <div class="card dft-dash-card">
           <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
             <div>
               <div class="card-title" style="color:#78350f;">🎓 Density Functional Theory (DFT): From Quantum
                 Foundations to First-Principles Simulation</div>
-              <div id="dashboard-dft-card-sub" style="font-size:12px; color:var(--text-muted);">Structured English
-                lectures covering Hohenberg–Kohn/Kohn–Sham, XC functionals, Bloch plane waves, forces, Band/PDOS,
-                Effective Mass &amp; Drude, Optics, &Delta;&rho;, Spin Matrix, and Exchange Splitting &amp; Stoner
-                Magnetism.</div>
+              <div id="dashboard-dft-card-sub" style="font-size:12px; color:var(--text-muted);">Structured step-by-step
+                lectures from quantum basics to phonons, AIMD, Band/PDOS, transport, optics, &Delta;&rho;,
+                potential/ferroelectrics, Stoner magnetism, and Rashba/valley SOC—each with a 10-question mastery test.</div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-outline btn-sm strict-admin-only"
+                onclick="openDftQuizScoresModal()"
+                title="View all registered users' DFT lecture test scores (Admin Only)">📊 Quiz Scores</button>
               <button type="button" class="btn btn-outline btn-sm strict-admin-only"
                 onclick="openDftLectureEditorModal(null)"
                 title="Add a new lecture to the DFT Theory curriculum (Admin Only)">➕ Add Lecture</button>
@@ -429,27 +431,31 @@
             <div class="dft-hero-eyebrow">COMPUTATIONAL MATERIALS PHYSICS &bull; FIRST-PRINCIPLES CURRICULUM</div>
             <h1 class="dft-hero-title">🎓 Density Functional Theory (DFT): Theory &amp; Practice</h1>
             <p class="dft-hero-desc">
-              A complete graduate-level theoretical overview from the many-body Schr&ouml;dinger equation to electronic
-              band structure, carrier effective mass, Drude transport, linear-response optics, charge density
-              difference, and orbital-resolved spin matrices—paired with hands-on examples inside the live <strong>Data
-                Analysis</strong> workbench.
+              Step-by-step first-principles lessons written from the ground up with intuitive physics, clear worked
+              examples, and full equations—spanning phonons &amp; AIMD, Band/PDOS, transport, optics &amp;
+              dielectrics, charge transfer, electrostatic potential/ferroelectrics, magnetism, and Rashba/spin-valley
+              SOC, each paired with a <strong>timed 10-question mastery test</strong> and live workflows inside
+              <strong>Data Analysis</strong> &amp; <strong>Post-Data Processing</strong>.
             </p>
           </div>
           <div class="dft-hero-right">
             <div class="dft-search-box">
               <span class="dft-search-ico">&#128269;</span>
               <input type="text" id="dft-theory-search-input" class="dft-search-input"
-                placeholder="Search topic, equation, or keyword (e.g. Kohn-Sham, HSE06, Drude, Kramers)..."
+                placeholder="Search DFT topics, equations, or keywords..."
                 oninput="filterDftLectures(this.value)" />
             </div>
             <div class="dft-hero-meta">
               <span id="dft-theory-search-status" class="dft-hero-badge" style="display:none;"></span>
+              <button type="button" class="btn btn-outline btn-sm strict-admin-only"
+                onclick="openDftQuizScoresModal()"
+                title="Inspect all registered users' DFT quiz scores, pass rates, and attempts (Admin Only)">&#128202; User Scores</button>
               <button type="button" class="btn btn-primary btn-sm strict-admin-only"
                 onclick="openDftLectureEditorModal(null)"
                 title="Create and publish a new DFT Theory lecture (Admin Only)">&#10133; Add Lecture</button>
               <button type="button" class="btn btn-outline btn-sm strict-admin-only"
                 onclick="resetDftLecturesToDefault()"
-                title="Restore built-in DFT lectures and references (Admin Only)">&#8634; Reset Defaults</button>
+                title="Restore built-in DFT lectures, quizzes, and references (Admin Only)">&#8634; Reset Defaults</button>
               <button type="button" class="btn btn-teal btn-sm" onclick="switchTabByName('castep')">&#128202; Launch
                 Data Analysis &rarr;</button>
             </div>
@@ -11711,11 +11717,11 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="dft_theory.js?v=253"
-    onerror="this.src='/static/dft_theory.js?v=253'"></script>
+  <script src="dft_theory.js?v=279"
+    onerror="this.src='/static/dft_theory.js?v=279'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=276" onerror="this.src='/static/app.js?v=276'"></script>
+  <script src="app.js?v=279" onerror="this.src='/static/app.js?v=279'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->
@@ -12724,11 +12730,20 @@
               <option value="files">Param Builder &amp; Files</option>
               <option value="gateway">Gateway &amp; Export</option>
               <option value="convergence">Conv. &amp; Forces</option>
+              <option value="aimd">AIMD Dynamics</option>
+              <option value="phonon">Phonon &amp; Thermal</option>
               <option value="electronic">Band &amp; PDOS</option>
               <option value="transport">m* &amp; Drude</option>
               <option value="optics">Optical Tab</option>
               <option value="chdiff">Charge Diff (&Delta;&rho;)</option>
+              <option value="potential">Potential &amp; Polar.</option>
               <option value="mulliken">Mulliken &amp; Spin</option>
+              <option value="stoner">Stoner &amp; Spin</option>
+              <option value="post-data:distances">Post-Data: Distances</option>
+              <option value="post-data:rashba">Post-Data: Rashba &amp; &Omega;z</option>
+              <option value="post-data:valley">Post-Data: Spin &amp; Valley</option>
+              <option value="post-data:polarization">Post-Data: Polar &amp; FE</option>
+              <option value="post-data:optics">Post-Data: Optics &amp; &epsilon;r</option>
             </select>
           </div>
         </div>
@@ -12886,7 +12901,9 @@
       <div class="dft-ed-footer">
         <span class="dft-ed-foot-note">Changes save locally and automatically sync to GitHub Cloud
           <code>data.json</code> for all visitors.</span>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizFromLectureEditor()"
+            title="Edit this lecture's 10-question test &amp; time limit">&#128221; Customize Quiz &amp; Timer</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="saveDftLectureFromModal()">&#128190; Save
             Lecture</button>
         </div>
@@ -13031,6 +13048,110 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="closeDftEquationBuilder()">Cancel</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="confirmDftEquationBuilder()">&#10004; Apply
             Equation</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- ADMIN MODAL: DFT LECTURE QUIZ & TIMER CUSTOMIZER (v279)                -->
+  <!-- ====================================================================== -->
+  <div id="dft-quiz-editor-modal" class="dft-ed-overlay" style="display:none;">
+    <div class="dft-ed-card dft-ed-card-wide" role="dialog" aria-modal="true" aria-labelledby="dft-qed-modal-title">
+      <div class="dft-ed-header">
+        <div>
+          <div class="dft-ed-eyebrow">ADMIN ASSESSMENT STUDIO &bull; EDIT QUESTIONS, CHOICES &amp; TIMER</div>
+          <h3 id="dft-qed-modal-title" class="dft-ed-title">&#128221; Customize Lecture Quiz &amp; Timer</h3>
+        </div>
+        <button type="button" class="dft-ed-close" onclick="closeDftQuizEditorModal()" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="dft-ed-body">
+        <div class="dft-qed-settings-row">
+          <div class="form-group" style="margin-bottom:0; flex:2 1 240px;">
+            <label class="form-label" for="dft-qed-title">Quiz Title *</label>
+            <input type="text" id="dft-qed-title" class="form-input" placeholder="e.g. Lecture 1 Mastery Check" />
+          </div>
+          <div class="form-group" style="margin-bottom:0; flex:0 1 150px;">
+            <label class="form-label" for="dft-qed-duration">Time Limit (minutes) *</label>
+            <input type="number" id="dft-qed-duration" class="form-input" min="1" max="180" step="1" value="10" />
+          </div>
+          <div class="form-group" style="margin-bottom:0; flex:0 1 150px;">
+            <label class="form-label" for="dft-qed-pass">Pass Score (%)</label>
+            <input type="number" id="dft-qed-pass" class="form-input" min="10" max="100" step="5" value="70" />
+          </div>
+        </div>
+
+        <div class="dft-qed-toolbar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="dft-qed-count-badge" class="dft-qed-badge">10 Questions</span>
+            <span style="font-size:11.5px; color:#64748b;">Questions &amp; A/B/C/D options are automatically shuffled on every student attempt. Supports inline <code>$...$</code> KaTeX math.</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="addDftQuizQuestionRow()">&#10133; Add Question</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="resetCurrentLectureQuizToDefault()">&#8634; Restore Default 10 Qs</button>
+          </div>
+        </div>
+
+        <div id="dft-qed-list" class="dft-qed-list"></div>
+      </div>
+
+      <div class="dft-ed-footer">
+        <span class="dft-ed-foot-note">Updates sync immediately to local cache and GitHub Cloud <code>data.json</code>.</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizEditorModal()">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveDftQuizFromModal()">&#128190; Save Quiz &amp; Timer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- ADMIN MODAL: USER QUIZ SCORES & GRADEBOOK ANALYTICS (v279)             -->
+  <!-- ====================================================================== -->
+  <div id="dft-quiz-scores-modal" class="dft-ed-overlay" style="display:none;">
+    <div class="dft-ed-card dft-ed-card-wide" role="dialog" aria-modal="true" aria-labelledby="dft-qsc-modal-title">
+      <div class="dft-ed-header">
+        <div>
+          <div class="dft-ed-eyebrow">ADMIN GRADEBOOK &bull; REGISTERED USER TEST PERFORMANCE</div>
+          <h3 id="dft-qsc-modal-title" class="dft-ed-title">&#128202; DFT Curriculum User Quiz Scores</h3>
+        </div>
+        <button type="button" class="dft-ed-close" onclick="closeDftQuizScoresModal()" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="dft-ed-body">
+        <div id="dft-qsc-kpis" class="dft-qsc-kpis"></div>
+
+        <div class="dft-qsc-controls">
+          <div class="dft-qsc-view-tabs" role="tablist">
+            <button type="button" id="dft-qsc-tab-matrix" class="dft-qsc-view-btn active" onclick="setDftScoresViewMode('matrix')">&#128203; Student Matrix (L1–L12)</button>
+            <button type="button" id="dft-qsc-tab-log" class="dft-qsc-view-btn" onclick="setDftScoresViewMode('log')">&#128337; Detailed Attempt Log</button>
+          </div>
+          <div class="dft-qsc-filters">
+            <select id="dft-qsc-filter-user" class="form-select dft-qsc-sel" onchange="renderDftQuizScoresBody()">
+              <option value="all">All Users</option>
+            </select>
+            <select id="dft-qsc-filter-lec" class="form-select dft-qsc-sel" onchange="renderDftQuizScoresBody()">
+              <option value="all">All Lectures</option>
+            </select>
+            <select id="dft-qsc-filter-status" class="form-select dft-qsc-sel" onchange="renderDftQuizScoresBody()">
+              <option value="all">All Outcomes</option>
+              <option value="passed">Passed Only</option>
+              <option value="failed">Needs Review Only</option>
+            </select>
+            <input type="text" id="dft-qsc-search" class="form-input dft-qsc-search" placeholder="Search name, email, lecture..." oninput="renderDftQuizScoresBody()" />
+          </div>
+        </div>
+
+        <div id="dft-qsc-body" class="dft-qsc-body"></div>
+      </div>
+
+      <div class="dft-ed-footer">
+        <span class="dft-ed-foot-note">Tracks signed-in user attempts across sessions and synced workspaces.</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="refreshDftQuizScoresModal()">&#8635; Refresh</button>
+          <button type="button" class="btn btn-teal btn-sm" onclick="exportDftQuizScoresCsv()">&#128229; Export CSV</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizScoresModal()">Close</button>
         </div>
       </div>
     </div>

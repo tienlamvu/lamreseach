@@ -4,8 +4,10 @@
    ============================================================================ */
 
 (function () {
-  const STORAGE_KEY = "dft_theory_lectures_v3";
-  const LEGACY_KEYS = ["dft_theory_lectures_v2", "dft_theory_lectures_v1"];
+  const STORAGE_KEY = "dft_theory_lectures_v4";
+  const LEGACY_KEYS = ["dft_theory_lectures_v3", "dft_theory_lectures_v2", "dft_theory_lectures_v1"];
+  const QUIZ_SCORES_KEY = "dft_quiz_scores_v1";
+  const QUIZ_DELETED_KEY = "dft_quiz_deleted_scores_v1";
   const ACTIVE_KEY = "dft_theory_active_lec";
   const DEFAULT_AUTHOR = "Vu Tien Lam";
   const DEFAULT_AFFILIATION = "Sungkyunkwan University";
@@ -87,12 +89,20 @@
     files: "Param Builder & Files",
     gateway: "Gateway & Export",
     convergence: "Conv. & Forces",
+    aimd: "AIMD Dynamics",
+    phonon: "Phonon & Thermal",
     electronic: "Band & PDOS",
     transport: "m* & Drude",
     stoner: "Stoner & Spin",
-    optics: "Optical Tab",
+    optics: "Optical & Piezo",
     chdiff: "Charge Diff (\u0394\u03c1)",
-    mulliken: "Mulliken & Spin"
+    potential: "Potential & Polar/FE",
+    mulliken: "Mulliken & Spin",
+    "post-data:distances": "Post-Data: Distances",
+    "post-data:rashba": "Post-Data: Rashba & \u03a9z",
+    "post-data:valley": "Post-Data: Spin & Valley",
+    "post-data:polarization": "Post-Data: Polar & FE",
+    "post-data:optics": "Post-Data: Optics & \u03b5r"
   };
 
   function cloneJson(obj) {
@@ -291,1069 +301,2140 @@
   window.renderDftMathInElement = renderDftMathInElement;
 
   // =========================================================================
-  // BUILT-IN 10-LECTURE CURRICULUM (TRUE LATEX/KATEX + PEER-REVIEWED DOIs)
+  // BUILT-IN 12-LECTURE CURRICULUM + 120 QUIZ BANK (v279)
   // =========================================================================
   const DEFAULT_LECTURES = [
-    // =========================================================================
-    // LECTURE 1: QUANTUM MANY-BODY PROBLEM & FOUNDATIONS OF DFT
-    // =========================================================================
-    {
-      id: "lec1",
-      num: 1,
-      shortTab: "L1: Quantum & HK/KS",
-      level: "Foundation",
-      levelClass: "basic",
-      readTime: "18 min",
-      toolPane: "convergence",
-      toolName: "Conv. & Forces",
-      title: "Lecture 1: Quantum Many-Body Problem, Hohenberg–Kohn Theorems & Kohn–Sham DFT",
-      subtitle: "From the exact 3N-dimensional Schrödinger equation and Levy–Lieb constrained search to the self-consistent Kohn–Sham orbital formalism and Pulay/Kerker SCF mixing.",
-      keywords: "schrodinger born oppenheimer many-body hohenberg kohn levy lieb variational kohn-sham janak scf self-consistent field pulay kerker hartree density functional convergence",
-      objectives: [
-        "Explain why solving the interacting many-electron Schrödinger equation directly is exponentially intractable and derive the Born–Oppenheimer separation.",
-        "Master the Hohenberg–Kohn theorems and Levy–Lieb constrained search establishing electron density n(r) as the exact ground-state variable.",
-        "Derive the Kohn–Sham single-particle equations, Janak's theorem, and the physical distinction between KS eigenvalues and quasiparticle energies.",
-        "Trace the Self-Consistent Field (SCF) loop including Pulay DIIS density mixing and Kerker preconditioning against charge sloshing."
-      ],
-      contentHtml: `
-        <h3>1.1 The Many-Body Problem &amp; Born–Oppenheimer Approximation</h3>
-        <p>Every equilibrium and dynamical property of a crystal, surface, or molecule—its lattice constants, electronic band gap, magnetism, optical spectrum, and catalytic activity—is governed by the non-relativistic time-independent <strong>many-body Schrödinger equation</strong> for <i>N</i> electrons at coordinates {${vec('r')}<sub><i>i</i></sub>} and <i>M</i> nuclei of charges <i>Z<sub>I</sub></i> and masses <i>M<sub>I</sub></i> at positions {${vec('R')}<sub><i>I</i></sub>}:</p>
-        ${eq(String.raw`\hat{H}\,\Psi\!\left(\{\mathbf{r}_i\}, \{\mathbf{R}_I\}\right) = E\,\Psi\!\left(\{\mathbf{r}_i\}, \{\mathbf{R}_I\}\right)`, "1.1")}
-        <p>In atomic units (&#8463; = <i>m</i><sub>e</sub> = <i>e</i> = 4&pi;&epsilon;<sub>0</sub> = 1, where lengths are in Bohr <i>a</i><sub>0</sub> = 0.529177 &Aring; and energies in Hartree 1 Ha = 27.211386 eV), the exact molecular or crystalline Hamiltonian comprises five distinct physical operators:</p>
-        ${eq(String.raw`\hat{H} = -\frac{1}{2}\sum_{i=1}^{N}\nabla_i^2 - \sum_{I=1}^{M}\frac{1}{2M_I}\nabla_I^2 - \sum_{i,I}\frac{Z_I}{\left|\mathbf{r}_i - \mathbf{R}_I\right|} + \frac{1}{2}\sum_{i\neq j}\frac{1}{\left|\mathbf{r}_i - \mathbf{r}_j\right|} + \frac{1}{2}\sum_{I\neq J}\frac{Z_I Z_J}{\left|\mathbf{R}_I - \mathbf{R}_J\right|}`, "1.2",
-          "Terms left to right: electronic kinetic energy <i>T</i><sub>e</sub>, nuclear kinetic energy <i>T</i><sub>n</sub>, electron–nucleus Coulomb attraction <i>V</i><sub>ne</sub>, electron–electron Coulomb repulsion <i>V</i><sub>ee</sub>, and nucleus–nucleus Ewald repulsion <i>E</i><sub>II</sub>.")}
-
-        ${defBox("Born–Oppenheimer (Adiabatic) Approximation",
-          "Because nuclei are 1,836 to &gt;400,000 times heavier than electrons (<i>M<sub>I</sub></i> &gg; <i>m</i><sub>e</sub>), electrons relax almost instantaneously to any nuclear displacement. Factoring the wavefunction as &Psi;({<b>r</b><sub><i>i</i></sub>}, {<b>R</b><sub><i>I</i></sub>}) &approx; &psi;<sub>el</sub>({<b>r</b><sub><i>i</i></sub>}; {<b>R</b><sub><i>I</i></sub>}) &chi;<sub>nuc</sub>({<b>R</b><sub><i>I</i></sub>}) decouples nuclear motion and solves the electronic problem at fixed nuclear positions {<b>R</b><sub><i>I</i></sub>}. The parametric electronic ground-state energy plus <i>E</i><sub>II</sub> defines the <strong>Potential Energy Surface (PES)</strong> <i>E</i>({<b>R</b><sub><i>I</i></sub>}).")}
-
-        <p>Under the Born–Oppenheimer approximation, the clamped nuclei produce a static external potential <i>v</i><sub>ext</sub>(${vec('r')}) = &minus;&sum;<sub><i>I</i></sub> <i>Z<sub>I</sub></i> / |${vec('r')} &minus; ${vec('R')}<sub><i>I</i></sub>|, reducing Eq. (1.2) to the interacting electronic Hamiltonian:</p>
-        ${eq(String.raw`\hat{H}_{\mathrm{el}} = \hat{T}_{\mathrm{e}} + \hat{V}_{\mathrm{ee}} + \sum_{i=1}^{N} v_{\mathrm{ext}}(\mathbf{r}_i)`, "1.3")}
-        <p><strong>Why Wavefunction Methods Hit an Exponential Wall:</strong> Representing the antisymmetric wavefunction &psi;(${vec('r')}<sub>1</sub>, &hellip;, ${vec('r')}<sub><i>N</i></sub>) on a coarse 10-point 3D grid per electron requires 10<sup>3<i>N</i></sup> complex amplitudes. Even for a single Fe atom (<i>N</i> = 26), 10<sup>78</sup> numbers exceeds the count of atoms in the observable universe. Density Functional Theory bypasses this exponential barrier completely.</p>
-
-        <h3>1.2 Electron Density, Hohenberg–Kohn Theorems &amp; Levy–Lieb Search</h3>
-        <p>Instead of the 3<i>N</i>-dimensional wavefunction, DFT uses the <strong>3-dimensional electron number density</strong> <i>n</i>(${vec('r')})—a scalar physical observable depending on only three spatial coordinates (<i>x</i>, <i>y</i>, <i>z</i>):</p>
-        ${eq(String.raw`n(\mathbf{r}) = N \int \mathrm{d}^3\mathbf{r}_2 \cdots \mathrm{d}^3\mathbf{r}_N \allowbreak\,\left|\psi(\mathbf{r}, \mathbf{r}_2, \dots, \mathbf{r}_N)\right|^2, \qquad \int n(\mathbf{r})\,\mathrm{d}^3\mathbf{r} = N`, "1.4")}
-
-        <div class="dft-two-col">
-          ${defBox("Hohenberg–Kohn Theorem I (Uniqueness)",
-            "For any system of interacting electrons in a non-degenerate ground state, the ground-state density <i>n</i><sub>0</sub>(<b>r</b>) uniquely determines the external potential <i>v</i><sub>ext</sub>(<b>r</b>) up to a trivial additive constant. Hence <i>n</i><sub>0</sub>(<b>r</b>) uniquely determines the entire Hamiltonian, &psi;<sub>0</sub>[<i>n</i><sub>0</sub>], and <em>every</em> ground-state physical observable as a functional of <i>n</i>(<b>r</b>).")}
-          ${defBox("Hohenberg–Kohn Theorem II (Variational Principle)",
-            "A universal functional <i>F</i><sub>HK</sub>[<i>n</i>] independent of <i>v</i><sub>ext</sub>(<b>r</b>) exists such that <i>E</i>[<i>n</i>] = <i>F</i><sub>HK</sub>[<i>n</i>] + &int;<i>v</i><sub>ext</sub>(<b>r</b>)<i>n</i>(<b>r</b>)d<sup>3</sup><b>r</b> attains its exact global minimum <i>E</i><sub>0</sub> if and only if <i>n</i>(<b>r</b>) = <i>n</i><sub>0</sub>(<b>r</b>): <i>E</i>[<i>n</i>] &ge; <i>E</i>[<i>n</i><sub>0</sub>] = <i>E</i><sub>0</sub>.")}
-        </div>
-        <p>To eliminate the original <i>v</i>-representability restriction of Hohenberg and Kohn (1964) and cover degenerate ground states, Mel Levy (1979) and Elliott Lieb (1983) formulated the rigorous <strong>Constrained-Search Functional</strong> minimizing over all antisymmetric <i>N</i>-electron wavefunctions yielding a given density <i>n</i>(${vec('r')}):</p>
-        ${eq(String.raw`F_{\mathrm{LL}}[n] = \min_{\psi \to n}\langle \psi | \hat{T}_{\mathrm{e}} + \hat{V}_{\mathrm{ee}} | \psi \rangle, \qquad E_0 = \min_{n}\left\{\, F_{\mathrm{LL}}[n] + \int v_{\mathrm{ext}}(\mathbf{r})\,n(\mathbf{r})\,\mathrm{d}^3\mathbf{r} \,\right\}`, "1.5")}
-
-        <h3>1.3 The Kohn–Sham Ansatz (1965) &amp; Janak's Theorem</h3>
-        <p>Although <i>F</i><sub>LL</sub>[<i>n</i>] is formally exact, direct density-only kinetic energy functionals (such as Thomas–Fermi) fail to reproduce atomic shell structure or chemical bonding. Walter Kohn and Lu Jeu Sham solved this by mapping the interacting system onto a <strong>fictitious system of <i>N</i> non-interacting electrons</strong> moving in an effective local potential <i>v</i><sub>eff</sub>(${vec('r')}) whose ground-state density equals the exact interacting density:</p>
-        ${eq(String.raw`n(\mathbf{r}) = \sum_{i=1}^{N} f_i\,\left|\phi_i(\mathbf{r})\right|^2`, "1.6",
-          "where &phi;<sub><i>i</i></sub>(<b>r</b>) are orthonormal Kohn–Sham orbitals and <i>f<sub>i</sub></i> &isin; [0, 2] (or [0, 1] per spin channel) are occupation numbers.")}
-        <p>The Kohn–Sham total energy functional separates four explicitly computable pieces from a single remaining unknown term, the <strong>exchange–correlation functional</strong> <i>E</i><sub>xc</sub>[<i>n</i>]:</p>
-        ${eq(String.raw`E_{\mathrm{KS}}[n] = T_{\mathrm{s}}\!\left[\{\phi_i\}\right] + \int v_{\mathrm{ext}}(\mathbf{r})\,n(\mathbf{r})\,\mathrm{d}^3\mathbf{r} + E_{\mathrm{H}}[n] + E_{\mathrm{xc}}[n] + E_{\mathrm{II}}`, "1.7")}
-        ${eq(String.raw`T_{\mathrm{s}}\!\left[\{\phi_i\}\right] = -\frac{1}{2}\sum_{i=1}^{N} f_i \int \phi_i^*(\mathbf{r})\,\nabla^2\phi_i(\mathbf{r})\,\mathrm{d}^3\mathbf{r}, \qquad E_{\mathrm{H}}[n] = \frac{1}{2}\iint \frac{n(\mathbf{r})\,n(\mathbf{r}')}{\left|\mathbf{r} - \mathbf{r}'\right|}\,\mathrm{d}^3\mathbf{r}\,\mathrm{d}^3\mathbf{r}'`, "1.8")}
-        <p>Imposing stationarity &delta;<i>E</i><sub>KS</sub> / &delta;&phi;<sub><i>i</i></sub>* = 0 with Lagrange multipliers &varepsilon;<sub><i>i</i></sub> enforcing orthonormality &lang;&phi;<sub><i>i</i></sub>|&phi;<sub><i>j</i></sub>&rang; = &delta;<sub><i>ij</i></sub> yields the <strong>Kohn–Sham single-particle equations</strong>:</p>
-        ${eq(String.raw`\left[-\frac{\hbar^2}{2m_0}\nabla^2 + v_{\mathrm{eff}}(\mathbf{r})\right]\phi_i(\mathbf{r}) = \varepsilon_i\,\phi_i(\mathbf{r}), \qquad v_{\mathrm{eff}}(\mathbf{r}) = v_{\mathrm{ext}}(\mathbf{r}) + v_{\mathrm{H}}(\mathbf{r}) + \frac{\delta E_{\mathrm{xc}}[n]}{\delta n(\mathbf{r})}`, "1.9")}
-
-        ${tipBox("Physical Meaning of Kohn–Sham Eigenvalues &amp; Janak's Theorem",
-          "Strictly speaking, Kohn–Sham eigenvalues &varepsilon;<sub><i>i</i></sub> are Lagrange multipliers of the auxiliary non-interacting system, not exact single-electron removal energies. However, <strong>Janak's Theorem</strong> proves &part;<i>E</i><sub>KS</sub>/&part;<i>f<sub>i</sub></i> = &varepsilon;<sub><i>i</i></sub>, and for the exact functional the highest occupied eigenvalue equals the negative exact ionization potential (&varepsilon;<sub>HOMO</sub> = &minus;<i>I</i>). In practice, KS eigenvalues provide an excellent starting description of band dispersion and orbital ordering, while quantitative band gaps require Hybrid DFT (HSE06) or many-body <i>GW</i> corrections (Lecture 2).")}
-
-        <h3>1.4 The Self-Consistent Field (SCF) Loop, Pulay Mixing &amp; Kerker Damping</h3>
-        <p>Because <i>v</i><sub>H</sub>[<i>n</i>] and <i>v</i><sub>xc</sub>[<i>n</i>] depend on the output density <i>n</i><sub>out</sub>(${vec('r')}), Eq. (1.9) must be iterated to self-consistency. Simple linear mixing diverges in metallic slabs because the Hartree potential scales as 4&pi;/<i>q</i><sup>2</sup> at long wavelengths (<i>q</i> &rarr; 0), causing <strong>charge sloshing</strong>. Modern codes (CASTEP, VASP) combine <strong>Pulay DIIS</strong> with <strong>Kerker reciprocal-space preconditioning</strong>:</p>
-        ${eq(String.raw`G_{\mathrm{Kerker}}(q) = A\,\frac{q^2}{q^2 + q_0^2}, \qquad n_{\mathrm{in}}^{(k+1)}(\mathbf{q}) = n_{\mathrm{opt}}^{(k)}(\mathbf{q}) + G_{\mathrm{Kerker}}(q)\,R_{\mathrm{opt}}^{(k)}(\mathbf{q})`, "1.10",
-          "Kerker preconditioning damps long-wavelength <i>q</i> &rarr; 0 charge sloshing while accelerating short-wavelength convergence (controlled in CASTEP via <code>mix_charge_amp</code> and <code>mix_charge_gmax</code>).")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 155" width="100%" height="155" role="img" aria-label="Self-Consistent Field SCF Loop Flowchart">
-            <defs>
-              <marker id="dftArr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309"/>
-              </marker>
-            </defs>
-            <rect x="8" y="22" width="128" height="58" rx="8" fill="#fdf3dc" stroke="#b45309" stroke-width="1.6"/>
-            <text x="72" y="45" text-anchor="middle" font-size="11.5" font-weight="700" fill="#78350f">1. Initial Guess</text>
-            <text x="72" y="62" text-anchor="middle" font-size="10.5" fill="#5c493c">n<tspan dy="3" font-size="8">in</tspan><tspan dy="-3">(r) from atoms</tspan></text>
-
-            <line x1="136" y1="51" x2="168" y2="51" stroke="#b45309" stroke-width="1.8" marker-end="url(#dftArr1)"/>
-
-            <rect x="172" y="22" width="144" height="58" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-            <text x="244" y="45" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">2. Build Potential</text>
-            <text x="244" y="62" text-anchor="middle" font-size="10.5" fill="#334155">v<tspan dy="3" font-size="8">eff</tspan><tspan dy="-3"> = v</tspan><tspan dy="3" font-size="8">ext</tspan><tspan dy="-3"> + v</tspan><tspan dy="3" font-size="8">H</tspan><tspan dy="-3"> + v</tspan><tspan dy="3" font-size="8">xc</tspan></text>
-
-            <line x1="316" y1="51" x2="348" y2="51" stroke="#b45309" stroke-width="1.8" marker-end="url(#dftArr1)"/>
-
-            <rect x="352" y="22" width="148" height="58" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-            <text x="426" y="45" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">3. Solve KS Eqs.</text>
-            <text x="426" y="62" text-anchor="middle" font-size="10.5" fill="#334155">H<tspan dy="3" font-size="8">KS</tspan><tspan dy="-3"> &phi;</tspan><tspan dy="3" font-size="8">i</tspan><tspan dy="-3"> = &varepsilon;</tspan><tspan dy="3" font-size="8">i</tspan><tspan dy="-3"> &phi;</tspan><tspan dy="3" font-size="8">i</tspan></text>
-
-            <line x1="500" y1="51" x2="532" y2="51" stroke="#b45309" stroke-width="1.8" marker-end="url(#dftArr1)"/>
-
-            <rect x="536" y="22" width="144" height="58" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-            <text x="608" y="45" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">4. New Density</text>
-            <text x="608" y="62" text-anchor="middle" font-size="10.5" fill="#334155">n<tspan dy="3" font-size="8">out</tspan><tspan dy="-3">(r) = &Sigma; f</tspan><tspan dy="3" font-size="8">i</tspan><tspan dy="-3"> |&phi;</tspan><tspan dy="3" font-size="8">i</tspan><tspan dy="-3">|&sup2;</tspan></text>
-
-            <line x1="680" y1="51" x2="712" y2="51" stroke="#b45309" stroke-width="1.8" marker-end="url(#dftArr1)"/>
-
-            <rect x="716" y="22" width="136" height="58" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.8"/>
-            <text x="784" y="43" text-anchor="middle" font-size="11.5" font-weight="700" fill="#065f46">5. Converged?</text>
-            <text x="784" y="59" text-anchor="middle" font-size="10" fill="#047857">|&Delta;E| &lt; tol &rarr; DONE!</text>
-            <text x="784" y="72" text-anchor="middle" font-size="9.5" fill="#475569">Compute Forces, Bands</text>
-
-            <path d="M 784 80 L 784 126 L 244 126 L 244 84" fill="none" stroke="#b45309" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#dftArr1)"/>
-            <rect x="345" y="110" width="340" height="30" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
-            <text x="515" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">NO &rarr; Pulay DIIS + Kerker Mixing: n<tspan dy="3" font-size="8">in</tspan><tspan dy="-3">&apos; = Mix(n</tspan><tspan dy="3" font-size="8">in</tspan><tspan dy="-3">, n</tspan><tspan dy="3" font-size="8">out</tspan><tspan dy="-3">)</tspan></text>
-          </svg>
-        </div>
-
-        <table class="dft-table">
-          <thead><tr><th>Symbol</th><th>Physical Meaning</th><th>Typical DFT / CASTEP Units</th></tr></thead>
-          <tbody>
-            <tr><td><i>n</i>(<b>r</b>)</td><td>Ground-state valence electron number density</td><td><i>e</i> / &Aring;<sup>3</sup> (or <i>e</i> / Bohr<sup>3</sup>)</td></tr>
-            <tr><td>&phi;<sub><i>i</i></sub>(<b>r</b>), &varepsilon;<sub><i>i</i></sub></td><td>Kohn–Sham auxiliary orbitals &amp; eigenvalues</td><td>&Aring;<sup>&minus;3/2</sup>, eV (or Hartree)</td></tr>
-            <tr><td><i>E</i><sub>H</sub>[<i>n</i>]</td><td>Classical electron–electron Coulomb (Hartree) repulsion energy</td><td>eV</td></tr>
-            <tr><td><i>E</i><sub>xc</sub>[<i>n</i>]</td><td>Exchange–correlation energy (Pauli + correlation + kinetic diff.)</td><td>eV</td></tr>
-            <tr><td>&Delta;<i>E</i> / atom</td><td>Total-energy change between consecutive SCF iterations</td><td>eV/atom (target &le; 5&times;10<sup>&minus;7</sup>)</td></tr>
-          </tbody>
-        </table>
-
-        ${labBox("Inspect Live SCF Convergence &amp; Kohn–Sham Logs", "convergence", "Open Convergence Tab",
-          `<ol class="dft-steps">
-            <li>In <strong>Data Analysis &rarr; ⚡ Conv.</strong>, select any CASTEP job (for example, <code>J1+4 CASTEP Energy</code> or <code>KCoHCF+K</code>).</li>
-            <li>Observe the <strong>Total Energy / Enthalpy vs. Iteration</strong> curve relaxing smoothly toward the variational minimum <i>E</i><sub>0</sub>, and the <strong>log<sub>10</sub>(&Delta;E / atom)</strong> curve crossing the green dashed <code>elec_energy_tol</code> threshold.</li>
-            <li>Switch to <strong>📝 Files &rarr; .castep</strong> to inspect the exact SCF loop table (<code>Total Energy</code>, <code>Fermi Energy</code>, <code>Energy gain per atom</code>) and <strong>.param</strong> to tune <code>elec_energy_tol</code>, <code>mix_charge_amp</code>, and <code>max_scf_cycles</code>.</li>
-          </ol>`,
-          `<button type="button" class="btn btn-outline btn-sm" onclick="openCastepToolFromLecture('files')">&#128221; Open Files &amp; .param</button>`)}
-      `,
-      references: [
-        { authors: "M. Born & R. Oppenheimer", title: "Zur Quantentheorie der Molekeln (On the Quantum Theory of Molecules)", venue: "Ann. Phys. 389, 457–484", year: "1927", doi: "10.1002/andp.19273892002" },
-        { authors: "P. Hohenberg & W. Kohn", title: "Inhomogeneous Electron Gas", venue: "Phys. Rev. 136, B864–B871", year: "1964", doi: "10.1103/PhysRev.136.B864" },
-        { authors: "W. Kohn & L. J. Sham", title: "Self-Consistent Equations Including Exchange and Correlation Effects", venue: "Phys. Rev. 140, A1133–A1138", year: "1965", doi: "10.1103/PhysRev.140.A1133" },
-        { authors: "M. Levy", title: "Universal Variational Functionals of Electron Densities, First-Order Density Matrices, and Natural Spin-Orbitals", venue: "Proc. Natl. Acad. Sci. USA 76, 6062–6065", year: "1979", doi: "10.1073/pnas.76.12.6062" },
-        { authors: "M. C. Payne, M. P. Teter, D. C. Allan, T. A. Arias & J. D. Joannopoulos", title: "Iterative Minimization Techniques for Ab Initio Total-Energy Calculations: Molecular Dynamics and Conjugate Gradients", venue: "Rev. Mod. Phys. 64, 1045–1097", year: "1992", doi: "10.1103/RevModPhys.64.1045" },
-        { authors: "R. M. Martin", title: "Electronic Structure: Basic Theory and Practical Methods (2nd Edition)", venue: "Cambridge University Press", year: "2020", doi: "10.1017/9781108555586" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 2: EXCHANGE-CORRELATION FUNCTIONALS, DFT-D & DFT+U
-    // =========================================================================
-    {
-      id: "lec2",
-      num: 2,
-      shortTab: "L2: XC, DFT-D & +U",
-      level: "Basic → Interm.",
-      levelClass: "basic",
-      readTime: "18 min",
-      toolPane: "files",
-      toolName: "Param Builder & Files",
-      title: "Lecture 2: Exchange–Correlation Functionals (Jacob's Ladder), Dispersion (DFT-D) &amp; DFT+U",
-      subtitle: "How approximations to <i>E</i><sub>xc</sub>[<i>n</i>] govern fundamental band gaps, derivative discontinuity &Delta;<sub>xc</sub>, lattice constants, van der Waals binding, and strongly correlated 3d/4f magnetism.",
-      keywords: "exchange correlation lda gga pbe pbesol meta-gga scan r2scan hybrid hse06 b3lyp jacob ladder self-interaction derivative discontinuity bandgap dispersion vdw grimme dft-d2 dft-d3 ts hubbard dft+u dudarev",
-      objectives: [
-        "Explain the physical decomposition of <i>E</i><sub>xc</sub>[<i>n</i>] into Fermi exchange, dynamical Coulomb correlation, and self-interaction cancellation.",
-        "Navigate Perdew's Jacob's Ladder from LDA and GGA (PBE/PBEsol) to meta-GGA (SCAN/r²SCAN) and Screened Hybrids (HSE06).",
-        "Diagnose the fundamental band-gap problem via the derivative discontinuity &Delta;<sub>xc</sub> and self-interaction error.",
-        "Select appropriate van der Waals schemes (Grimme G06/D3, Tkatchenko–Scheffler) and Dudarev DFT+<i>U</i> parameters."
-      ],
-      contentHtml: `
-        <h3>2.1 What Lives Inside <i>E</i><sub>xc</sub>[<i>n</i>] &amp; Why Semilocal Band Gaps Are Too Small</h3>
-        <p>Kohn–Sham DFT is <em>formally exact</em>—all many-body quantum mechanics beyond classical electrostatics is concentrated into a single universal functional, <i>E</i><sub>xc</sub>[<i>n</i>]:</p>
-        ${eq(String.raw`E_{\mathrm{xc}}[n] = \left(T_{\mathrm{e}}[n] - T_{\mathrm{s}}[n]\right) + \left(V_{\mathrm{ee}}[n] - E_{\mathrm{H}}[n]\right)`, "2.1",
-          "<i>E</i><sub>xc</sub> accounts for: (1) Pauli Fermi exchange keeping parallel-spin electrons apart, (2) dynamical Coulomb correlation keeping antiparallel electrons apart, (3) exact cancellation of unphysical Hartree self-interaction, and (4) the interacting vs. non-interacting kinetic energy difference.")}
-        <p>Even for the <em>exact</em> Kohn–Sham functional, the fundamental experimental band gap <i>E</i><sub>g</sub> = <i>I</i> &minus; <i>A</i> (ionization potential minus electron affinity) exceeds the Kohn–Sham eigenvalue gap <i>E</i><sub>g</sub><sup>KS</sup> = &varepsilon;<sub>CBM</sub> &minus; &varepsilon;<sub>VBM</sub> by the <strong>exchange–correlation derivative discontinuity</strong> &Delta;<sub>xc</sub> as electron number crosses an integer <i>N</i>:</p>
-        ${eq(String.raw`E_{\mathrm{g}}^{\mathrm{exact}} = E_{\mathrm{g}}^{\mathrm{KS}} + \Delta_{\mathrm{xc}}, \qquad \Delta_{\mathrm{xc}} = \lim_{\eta \to 0^+}\!\left[\,v_{\mathrm{xc}}^{N+\eta}(\mathbf{r}) - v_{\mathrm{xc}}^{N-\eta}(\mathbf{r})\,\right]`, "2.2",
-          "Because continuous semilocal functionals (LDA, PBE) have &Delta;<sub>xc</sub> = 0 and suffer from delocalization (self-interaction) error, they systematically underestimate semiconductor band gaps by 30–50%.")}
-
-        <h3>2.2 Perdew's Jacob's Ladder of Exchange–Correlation Functionals</h3>
-        <p>John Perdew organized XC approximations into five ascending rungs moving from the Hartree world toward "chemical accuracy" (1 kcal/mol &approx; 0.043 eV):</p>
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 190" width="100%" height="190" role="img" aria-label="Jacob's Ladder of DFT Functionals">
-            <rect x="20" y="145" width="820" height="34" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
-            <text x="40" y="166" font-size="11.5" font-weight="800" fill="#92400e">Rung 1 — LDA (CA-PZ)</text>
-            <text x="260" y="166" font-size="11" fill="#451a03">Depends only on local density n(r) &bull; Fast, overbinds crystals (~1–2% too short)</text>
-
-            <rect x="45" y="106" width="770" height="34" rx="6" fill="#ffedd5" stroke="#ea580c" stroke-width="1.4"/>
-            <text x="65" y="127" font-size="11.5" font-weight="800" fill="#9a3412">Rung 2 — GGA (PBE, PBEsol, RPBE)</text>
-            <text x="310" y="127" font-size="11" fill="#431407">Uses n(r) and |&nabla;n(r)| &bull; Standard workhorse for geometry, phonons &amp; catalysis</text>
-
-            <rect x="70" y="67" width="720" height="34" rx="6" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
-            <text x="90" y="88" font-size="11.5" font-weight="800" fill="#075985">Rung 3 — meta-GGA (SCAN, r&sup2;SCAN)</text>
-            <text x="335" y="88" font-size="11" fill="#0c4a6e">Adds kinetic energy density &tau;(r) = &frac12;&Sigma;|&nabla;&phi;<tspan dy="3" font-size="8">i</tspan><tspan dy="-3">|&sup2;</tspan> &bull; Better lattice &amp; intermediate vdW</text>
-
-            <rect x="95" y="28" width="670" height="34" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6"/>
-            <text x="115" y="49" font-size="11.5" font-weight="800" fill="#5b21b6">Rung 4 — Hybrid (HSE06, PBE0, B3LYP)</text>
-            <text x="370" y="49" font-size="11" fill="#4c1d95">Mixes exact Hartree–Fock exchange E<tspan dy="3" font-size="8">x</tspan><tspan dy="-6" font-size="8">HF</tspan><tspan dy="3"> &bull; Accurate semiconductor E</tspan><tspan dy="3" font-size="8">g</tspan> &amp; defects</text>
-
-            <text x="430" y="17" text-anchor="middle" font-size="11" font-weight="800" fill="#047857">&#8593; Higher Accuracy &amp; Computational Cost (Rung 5: RPA / Double Hybrids / GW) &#8593;</text>
-          </svg>
-        </div>
-
-        <p><strong>1. Local Density Approximation (LDA):</strong> Models every local volume d<sup>3</sup>${vec('r')} as a homogeneous electron gas parameterized from Ceperley–Alder Quantum Monte Carlo data:</p>
-        ${eq(String.raw`E_{\mathrm{xc}}^{\mathrm{LDA}}[n] = \int n(\mathbf{r})\,\varepsilon_{\mathrm{xc}}^{\mathrm{unif}}\!\left(n(\mathbf{r})\right)\mathrm{d}^3\mathbf{r}`, "2.3")}
-        <p><strong>2. Generalized Gradient Approximation (GGA &mdash; PBE / PBEsol / RPBE):</strong> Modulates uniform exchange via an enhancement factor <i>F</i><sub>xc</sub>(<i>n</i>, <i>s</i>) depending on the dimensionless reduced density gradient <i>s</i> = |&nabla;<i>n</i>| / (2<i>k</i><sub>F</sub><i>n</i>):</p>
-        ${eq(String.raw`E_{\mathrm{xc}}^{\mathrm{GGA}}[n] = \int n(\mathbf{r})\,\varepsilon_{\mathrm{x}}^{\mathrm{unif}}(n)\,F_{\mathrm{xc}}(n, s)\,\mathrm{d}^3\mathbf{r}`, "2.4")}
-        <p><strong>3. Meta-GGA (SCAN / r<sup>2</sup>SCAN):</strong> Introduces the Kohn–Sham orbital kinetic energy density &tau;(${vec('r')}) = &frac12;&sum;<sub><i>i</i></sub>|&nabla;&phi;<sub><i>i</i></sub>|<sup>2</sup> through the dimensionless iso-orbital indicator &alpha;(${vec('r')}) that automatically recognizes bonding regimes:</p>
-        ${eq(String.raw`\alpha(\mathbf{r}) = \frac{\tau(\mathbf{r}) - \tau^{\mathrm{W}}(\mathbf{r})}{\tau^{\mathrm{unif}}(\mathbf{r})}, \qquad \tau^{\mathrm{W}} = \frac{|\nabla n|^2}{8n}, \qquad \tau^{\mathrm{unif}} = \frac{3}{10}(3\pi^2)^{2/3}\,n^{5/3}`, "2.5",
-          "&alpha; = 0 flags single-orbital covalent regions, &alpha; &approx; 1 flags metallic uniform regions, and &alpha; &gg; 1 flags weak non-covalent / van der Waals overlap—allowing SCAN to satisfy all 17 known exact semilocal constraints.")}
-        <p><strong>4. Screened Range-Separated Hybrid Functional (HSE06):</strong> Splits the Coulomb interaction 1/<i>r</i> = erfc(&omega;<i>r</i>)/<i>r</i> + erf(&omega;<i>r</i>)/<i>r</i> (&omega; = 0.2 &Aring;<sup>&minus;1</sup>) and mixes 25% exact short-range Hartree–Fock exchange, restoring non-zero generalized KS derivative discontinuity and experimental-grade semiconductor band gaps:</p>
-        ${eq(String.raw`E_{\mathrm{xc}}^{\mathrm{HSE06}} = \frac{1}{4}E_{\mathrm{x}}^{\mathrm{HF,SR}}(\omega) + \frac{3}{4}E_{\mathrm{x}}^{\mathrm{PBE,SR}}(\omega) + E_{\mathrm{x}}^{\mathrm{PBE,LR}}(\omega) + E_{\mathrm{c}}^{\mathrm{PBE}}`, "2.6")}
-
-        <h3>2.3 Long-Range van der Waals Dispersion Corrections (DFT-D2/D3 &amp; TS)</h3>
-        <p>Standard LDA and GGA functionals decay exponentially where electron clouds do not overlap and therefore <strong>completely omit</strong> long-range London dispersion (&minus;<i>C</i><sub>6</sub>/<i>R</i><sup>6</sup>) from correlated quantum dipole fluctuations. Without dispersion corrections, graphite, 2D heterobilayers (MoS<sub>2</sub>/WS<sub>2</sub>), and physisorbed molecules fail to bind at the correct interlayer distance! Pairwise DFT-D adds a damped asymptotic tail:</p>
-        ${eq(String.raw`E_{\mathrm{DFT\text{-}D}} = E_{\mathrm{KS\text{-}DFT}} - s_6 \sum_{I < J}\frac{C_6^{IJ}}{R_{IJ}^6}\,f_{\mathrm{damp}}(R_{IJ})`, "2.7",
-          "In CASTEP, <code>sedc_scheme: G06</code> activates Grimme DFT-D2 (fixed atomic <i>C</i><sub>6</sub>), <code>TS</code> activates Tkatchenko–Scheffler (environment-dependent Hirshfeld-volume-scaled <i>C</i><sub>6</sub><sup>eff</sup> and polarizabilities), and <code>MBD*</code> captures full many-body collective screening.")}
-
-        <h3>2.4 Strongly Correlated 3<i>d</i>/4<i>f</i> Systems: Dudarev DFT+<i>U</i></h3>
-        <p>For transition-metal oxides, Prussian Blue analogues (e.g. <code>KCoHCF</code>), and lanthanides with tightly localized 3<i>d</i> or 4<i>f</i> shells, GGA overly delocalizes electrons and can falsely predict magnetic insulators to be non-magnetic metals. The rotationally invariant <strong>Dudarev DFT+<i>U</i></strong> penalty discourages fractional orbital occupations <i>n<sub>m&sigma;</sub></i> &isin; (0, 1) and restores integer orbital occupancy and Mott/charge-transfer gaps:</p>
-        ${eq(String.raw`E_{\mathrm{DFT}+U} = E_{\mathrm{DFT}} + \frac{U_{\mathrm{eff}}}{2}\sum_{I,\sigma}\sum_{m} n_{m\sigma}^I\left(1 - n_{m\sigma}^I\right), \qquad U_{\mathrm{eff}} = U - J`, "2.8",
-          "Crucially, total energies computed with different <i>U</i><sub>eff</sub> values cannot be subtracted directly; keep <i>U</i><sub>eff</sub> identical (or justify via linear-response Cococcioni–de Gironcoli theory) when comparing polymorphs or redox phases.")}
-
-        <table class="dft-table">
-          <thead><tr><th>Functional / Method</th><th>Strengths</th><th>Known Limitations</th><th>Best Use Case in CASTEP</th></tr></thead>
-          <tbody>
-            <tr><td><strong>LDA (CA-PZ)</strong></td><td>Very fast, accurate phonon frequencies</td><td>Overbinds lattices (~1–2%), large gap underestimation</td><td>Quick screening, baseline comparisons</td></tr>
-            <tr><td><strong>GGA-PBE + DFT-D (G06/TS)</strong></td><td>Balanced cost &amp; geometry, accurate vdW spacings</td><td>Underestimates <i>E</i><sub>g</sub> by ~30–50%</td><td>2D Janus/TMDC relaxation, adsorption, heterostructures</td></tr>
-            <tr><td><strong>GGA-PBEsol</strong></td><td>Best semilocal bulk lattice constants &amp; surface energies</td><td>Less accurate molecular atomization energies</td><td>Bulk oxides, perovskites (BaTiO<sub>3</sub>, SrTiO<sub>3</sub>)</td></tr>
-            <tr><td><strong>meta-GGA (SCAN / r<sup>2</sup>SCAN)</strong></td><td>Captures intermediate vdW &amp; phase energetics cleanly</td><td>Requires finer FFT grid &amp; higher <i>E</i><sub>cut</sub></td><td>Polymorph stability, batteries, layered oxides</td></tr>
-            <tr><td><strong>HSE06 (Hybrid)</strong></td><td>Experimental-grade <i>E</i><sub>g</sub> &amp; optical onset</td><td>20–80&times; slower than PBE</td><td>Final semiconductor band gaps, defect levels, optics</td></tr>
-            <tr><td><strong>PBE + <i>U</i></strong></td><td>Negligible extra cost, fixes 3<i>d</i>/4<i>f</i> localization</td><td>Requires justified <i>U</i><sub>eff</sub> (linear-response or lit.)</td><td>Fe, Co, Mn, Ni magnetic materials (e.g. KCoHCF)</td></tr>
-          </tbody>
-        </table>
-
-        ${labBox("Configure XC Functional &amp; Dispersion Schemes in CASTEP", "files", "Open .param Builder",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 📝 Files</strong> and inspect the left-hand <strong>CASTEP Calculation Parameter Builder</strong>.</li>
-            <li>Select <strong>XC Functional</strong> (<code>GGA — PBE</code>, <code>PBEsol</code>, <code>LDA</code>, or <code>HSE06</code>) and <strong>DFT-D Dispersion</strong> (<code>Grimme G06</code> or <code>Tkatchenko–Scheffler TS</code>) for 2D layered systems like <code>Janus MoSi₂N₂P₂</code> or <code>WS₂/MoSe₂</code>.</li>
-            <li>Click <strong>⚡ Update .param &amp; .cell Text</strong> to auto-generate production-ready CASTEP input keywords (<code>xc_functional</code>, <code>sedc_apply: true</code>, <code>sedc_scheme</code>).</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "J. P. Perdew & A. Zunger", title: "Self-Interaction Correction to Density-Functional Approximations for Many-Electron Systems", venue: "Phys. Rev. B 23, 5048–5079", year: "1981", doi: "10.1103/PhysRevB.23.5048" },
-        { authors: "J. P. Perdew, K. Burke & M. Ernzerhof", title: "Generalized Gradient Approximation Made Simple", venue: "Phys. Rev. Lett. 77, 3865–3868", year: "1996", doi: "10.1103/PhysRevLett.77.3865" },
-        { authors: "J. Sun, A. Ruzsinszky & J. P. Perdew", title: "Strongly Constrained and Appropriately Normed Semilocal Density Functional (SCAN)", venue: "Phys. Rev. Lett. 115, 036402", year: "2015", doi: "10.1103/PhysRevLett.115.036402" },
-        { authors: "J. Heyd, G. E. Scuseria & M. Ernzerhof", title: "Hybrid Functionals Based on a Screened Coulomb Potential (HSE06)", venue: "J. Chem. Phys. 118, 8207–8215 (Erratum 124, 219906, 2006)", year: "2003", doi: "10.1063/1.1564060" },
-        { authors: "S. Grimme", title: "Semiempirical GGA-Type Density Functional Constructed with a Long-Range Dispersion Correction (DFT-D2 / G06)", venue: "J. Comput. Chem. 27, 1787–1799", year: "2006", doi: "10.1002/jcc.20495" },
-        { authors: "A. Tkatchenko & M. Scheffler", title: "Accurate Molecular Van Der Waals Interactions from Ground-State Electron Density and Free-Atom Reference Data", venue: "Phys. Rev. Lett. 102, 073005", year: "2009", doi: "10.1103/PhysRevLett.102.073005" },
-        { authors: "S. L. Dudarev, G. A. Botton, S. Y. Savrasov, C. J. Humphreys & A. P. Sutton", title: "Electron-Energy-Loss Spectra and the Structural Stability of Nickel Oxide: An LSDA+U Study", venue: "Phys. Rev. B 57, 1505–1509", year: "1998", doi: "10.1103/PhysRevB.57.1505" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 3: PERIODIC CRYSTALS, BLOCH'S THEOREM, PLANE WAVES & PSEUDOPOTENTIALS
-    // =========================================================================
-    {
-      id: "lec3",
-      num: 3,
-      shortTab: "L3: Bloch & PW/PP",
-      level: "Basic → Interm.",
-      levelClass: "basic",
-      readTime: "18 min",
-      toolPane: "builder",
-      toolName: "3D View & Slab",
-      title: "Lecture 3: Periodic Crystals, Bloch's Theorem, Plane Waves, Pseudopotentials &amp; k-Sampling",
-      subtitle: "How periodic boundary conditions reduce an infinite Avogadro-scale crystal to one unit cell, a plane-wave cutoff <i>E</i><sub>cut</sub>, PAW/USPP pseudopotentials, and an irreducible k-point grid.",
-      keywords: "crystal lattice bravais reciprocal brillouin zone bloch theorem plane wave cutoff ecut pseudopotential ncpp uspp paw otfg monkhorst pack kpoint smearing methfessel paxton slab vacuum miller index",
-      objectives: [
-        "Relate real-space Bravais lattice vectors A to reciprocal-space vectors B and the First Brillouin Zone.",
-        "Apply Bloch's theorem to expand crystal wavefunctions in a finite plane-wave basis set truncated systematically by <i>E</i><sub>cut</sub>.",
-        "Understand Norm-Conserving (NCPP), Ultrasoft (USPP/OTFG), and Projector Augmented Wave (PAW) all-electron reconstruction.",
-        "Design converged Monkhorst–Pack k-point meshes, metallic smearing with T &rarr; 0 extrapolation, and 2D slabs with vacuum."
-      ],
-      contentHtml: `
-        <h3>3.1 Real-Space &amp; Reciprocal-Space Lattices</h3>
-        <p>An ideal crystal repeats a finite <strong>unit cell</strong> defined by three lattice vectors ${vec('a')}<sub>1</sub>, ${vec('a')}<sub>2</sub>, ${vec('a')}<sub>3</sub> (volume &Omega; = |${vec('a')}<sub>1</sub> &middot; (${vec('a')}<sub>2</sub> &times; ${vec('a')}<sub>3</sub>)|). Every atom's Cartesian position is ${vec('r')} = <i>f</i><sub>1</sub>${vec('a')}<sub>1</sub> + <i>f</i><sub>2</sub>${vec('a')}<sub>2</sub> + <i>f</i><sub>3</sub>${vec('a')}<sub>3</sub> in fractional coordinates (<i>f</i><sub>1</sub>, <i>f</i><sub>2</sub>, <i>f</i><sub>3</sub>) &isin; [0, 1). The dual <strong>reciprocal lattice vectors</strong> ${vec('b')}<sub>1</sub>, ${vec('b')}<sub>2</sub>, ${vec('b')}<sub>3</sub> (units: &Aring;<sup>&minus;1</sup>) satisfy ${vec('b')}<sub><i>i</i></sub> &middot; ${vec('a')}<sub><i>j</i></sub> = 2&pi;&delta;<sub><i>ij</i></sub>:</p>
-        ${eq(String.raw`\mathbf{b}_1 = \frac{2\pi}{\Omega}(\mathbf{a}_2 \times \mathbf{a}_3), \qquad \mathbf{b}_2 = \frac{2\pi}{\Omega}(\mathbf{a}_3 \times \mathbf{a}_1), \qquad \mathbf{b}_3 = \frac{2\pi}{\Omega}(\mathbf{a}_1 \times \mathbf{a}_2)`, "3.1")}
-        <p>The Wigner–Seitz cell of the reciprocal lattice is the <strong>First Brillouin Zone (BZ)</strong>, enclosing every inequivalent crystal wavevector ${vec('k')}.</p>
-
-        <h3>3.2 Bloch's Theorem &amp; Plane-Wave Basis Expansion</h3>
-        ${defBox("Bloch's Theorem (1929)",
-          "In any periodic potential <i>v</i><sub>eff</sub>(<b>r</b> + <b>R</b>) = <i>v</i><sub>eff</sub>(<b>r</b>), every Kohn–Sham eigenstate takes the form of a plane wave modulated by a cell-periodic function <i>u</i><sub><i>n</i><b>k</b></sub>(<b>r</b> + <b>R</b>) = <i>u</i><sub><i>n</i><b>k</b></sub>(<b>r</b>), indexed by band number <i>n</i> and wavevector <b>k</b> inside the First Brillouin Zone.")}
-        <p>Expanding <i>u</i><sub><i>n</i>${vec('k')}}(${vec('r')}) as a Fourier series over reciprocal lattice vectors ${vec('G')} = <i>m</i><sub>1</sub>${vec('b')}<sub>1</sub> + <i>m</i><sub>2</sub>${vec('b')}<sub>2</sub> + <i>m</i><sub>3</sub>${vec('b')}<sub>3</sub> yields the universal <strong>plane-wave basis set</strong> of CASTEP, VASP, and Quantum ESPRESSO:</p>
-        ${eq(String.raw`\psi_{n\mathbf{k}}(\mathbf{r}) = e^{i\mathbf{k}\cdot\mathbf{r}}\,u_{n\mathbf{k}}(\mathbf{r}) = \frac{1}{\sqrt{\Omega}}\sum_{\mathbf{G}} c_{n,\mathbf{k}+\mathbf{G}}\,e^{i(\mathbf{k}+\mathbf{G})\cdot\mathbf{r}}`, "3.2")}
-        <p>The infinite Fourier expansion is truncated cleanly by one systematic convergence knob—the <strong>plane-wave kinetic energy cutoff <i>E</i><sub>cut</sub></strong> (eV):</p>
-        ${eq(String.raw`\frac{\hbar^2}{2m_0}\left|\mathbf{k} + \mathbf{G}\right|^2 \le E_{\mathrm{cut}}`, "3.3",
-          "Increasing <i>E</i><sub>cut</sub> monotonically refines spatial resolution everywhere in space uniformly—guaranteeing zero Pulay basis-derivative forces and zero Basis Set Superposition Error (BSSE).")}
-
-        <h3>3.3 Pseudopotentials (NCPP, USPP) &amp; Projector Augmented Wave (PAW)</h3>
-        <p>Close to an atomic nucleus (<i>r</i> &lt; <i>r<sub>c</sub></i>), valence wavefunctions oscillate rapidly to remain orthogonal to tightly bound core shells (1<i>s</i>, 2<i>s</i>, 2<i>p</i>, &hellip;), which would require prohibitive <i>E</i><sub>cut</sub> (&gt;10<sup>5</sup> eV). <strong>Pseudopotentials</strong> freeze the chemically inert core and replace the &minus;<i>Z</i>/<i>r</i> Coulomb singularity and nodal valence states inside cutoff radius <i>r<sub>c</sub></i> with a smooth, nodeless pseudo-wavefunction &psi;<sup>PS</sup>(<i>r</i>) matching the exact all-electron &psi;<sup>AE</sup>(<i>r</i>) identically for <i>r</i> &ge; <i>r<sub>c</sub></i>. Blöchl's <strong>PAW formalism</strong> further reconstructs the exact all-electron wavefunction via a linear transformation:</p>
-        ${eq(String.raw`\left|\psi_n^{\mathrm{AE}}\right\rangle = \left|\tilde{\psi}_n\right\rangle + \sum_{i}\left(\left|\phi_i^{\mathrm{AE}}\right\rangle - \left|\tilde{\phi}_i\right\rangle\right)\left\langle \tilde{p}_i \middle| \tilde{\psi}_n \right\rangle`, "3.4",
-          "PAW retains full core-region accuracy (essential for NMR, hyperfine fields, and 3<i>d</i>/4<i>f</i> magnetism) while keeping the low plane-wave cutoff of Ultrasoft pseudopotentials.")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 175" width="100%" height="175" role="img" aria-label="All-electron vs Pseudopotential schematic">
-            <line x1="60" y1="145" x2="400" y2="145" stroke="#334155" stroke-width="1.4"/>
-            <line x1="60" y1="20" x2="60" y2="150" stroke="#334155" stroke-width="1.4"/>
-            <line x1="190" y1="22" x2="190" y2="145" stroke="#b45309" stroke-width="1.3" stroke-dasharray="4 3"/>
-            <text x="190" y="162" text-anchor="middle" font-size="11" font-weight="700" fill="#b45309">r<tspan dy="3" font-size="8">c</tspan><tspan dy="-3"> (cutoff radius)</tspan></text>
-            <text x="392" y="162" text-anchor="end" font-size="11" fill="#334155">Distance r</text>
-            <text x="230" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Wavefunction &psi;(r): AE vs. Pseudo</text>
-            <path d="M 60 145 Q 80 38 100 138 Q 122 175 142 95 Q 164 38 190 78 C 235 125 305 138 390 143" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5 3"/>
-            <path d="M 60 112 C 110 85 150 62 190 78 C 235 125 305 138 390 143" fill="none" stroke="#2563eb" stroke-width="2.4"/>
-            <text x="285" y="55" font-size="10.5" font-weight="700" fill="#dc2626">--- All-Electron &psi;<tspan dy="3" font-size="8">AE</tspan><tspan dy="-3"> (oscillatory)</tspan></text>
-            <text x="285" y="72" font-size="10.5" font-weight="700" fill="#2563eb">&mdash;&mdash; Pseudo &psi;<tspan dy="3" font-size="8">PS</tspan><tspan dy="-3"> (smooth, exact r &ge; r</tspan><tspan dy="3" font-size="8">c</tspan><tspan dy="-3">)</tspan></text>
-
-            <line x1="470" y1="55" x2="820" y2="55" stroke="#334155" stroke-width="1.4"/>
-            <line x1="470" y1="20" x2="470" y2="155" stroke="#334155" stroke-width="1.4"/>
-            <line x1="600" y1="22" x2="600" y2="150" stroke="#b45309" stroke-width="1.3" stroke-dasharray="4 3"/>
-            <text x="600" y="165" text-anchor="middle" font-size="11" font-weight="700" fill="#b45309">r<tspan dy="3" font-size="8">c</tspan></text>
-            <text x="645" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Ionic Potential V(r): &minus;Z/r vs. V<tspan dy="3" font-size="8">PS</tspan></text>
-            <path d="M 480 155 C 488 120 515 92 600 76 C 675 64 745 59 815 57" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5 3"/>
-            <path d="M 470 98 C 510 92 555 84 600 76 C 675 64 745 59 815 57" fill="none" stroke="#2563eb" stroke-width="2.4"/>
-            <text x="665" y="112" font-size="10.5" font-weight="700" fill="#dc2626">--- Singular &minus;Z/r</text>
-            <text x="665" y="129" font-size="10.5" font-weight="700" fill="#2563eb">&mdash;&mdash; Smooth V<tspan dy="3" font-size="8">PS</tspan><tspan dy="-3"> (low E</tspan><tspan dy="3" font-size="8">cut</tspan><tspan dy="-3">)</tspan></text>
-          </svg>
-        </div>
-
-        <table class="dft-table">
-          <thead><tr><th>Pseudopotential Type</th><th>Norm Conservation</th><th>Typical <i>E</i><sub>cut</sub> (eV)</th><th>Characteristics</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Norm-Conserving (NCPP)</strong></td><td>Strict (&int;<sub>0</sub><sup><i>r<sub>c</sub></i></sup>|&psi;<sup>PS</sup>|<sup>2</sup> = &int;|&psi;<sup>AE</sup>|<sup>2</sup>)</td><td>700 – 1200 eV</td><td>Simple Hamiltonian; needed for some linear-response &amp; GW codes</td></tr>
-            <tr><td><strong>Ultrasoft (USPP / CASTEP OTFG)</strong></td><td>Relaxed + augmentation charge</td><td>350 – 600 eV</td><td>Very smooth, fast for 3<i>d</i> transition metals, O, N, F</td></tr>
-            <tr><td><strong>PAW (Projector Augmented Wave)</strong></td><td>Exact linear reconstruction &psi;<sup>AE</sup></td><td>400 – 600 eV</td><td>All-electron core accuracy at USPP cost (standard in VASP &amp; CASTEP)</td></tr>
-          </tbody>
-        </table>
-
-        <h3>3.4 Brillouin-Zone Sampling, Metallic Smearing &amp; 2D Supercell Vacuum</h3>
-        <p>Integrals over the First Brillouin Zone are discretized on a uniform <strong>Monkhorst–Pack k-mesh</strong> (<i>N</i><sub>1</sub> &times; <i>N</i><sub>2</sub> &times; <i>N</i><sub>3</sub>) folded by crystal symmetry into the Irreducible Brillouin Zone (IBZ) with weights <i>w</i><sub>${vec('k')}</sub> (&sum;<i>w</i><sub>${vec('k')}</sub> = 1):</p>
-        ${eq(String.raw`\frac{1}{\Omega_{\mathrm{BZ}}}\int_{\mathrm{BZ}} g(\mathbf{k})\,\mathrm{d}^3\mathbf{k} \approx \sum_{\mathbf{k}\in\mathrm{IBZ}} w_{\mathbf{k}}\,g(\mathbf{k})`, "3.5",
-          "Choose k-spacing &Delta;<i>k</i> &le; 0.03 &Aring;<sup>&minus;1</sup> for semiconductors (<i>N<sub>i</sub></i> &approx; |<b>b</b><sub><i>i</i></sub>| / 2&pi;&Delta;<i>k</i>) and &le; 0.02 &Aring;<sup>&minus;1</sup> for metals, with <i>N</i><sub>3</sub> = 1 along the vacuum axis of a 2D slab (vacuum &ge; 15–20 &Aring;).")}
-        <p>In metals, the discontinuous Fermi-surface step function &Theta;(<i>E</i><sub>F</sub> &minus; <i>E</i>) converges slowly with k-points. Broadening occupations with a smearing width &sigma; (Gaussian, Methfessel–Paxton, or Cold Smearing) introduces a fictitious electronic entropy term &minus;<i>TS</i>; always report the <strong>0 K extrapolated energy</strong> (<code>Final energy, E-TS/2</code> in CASTEP / <code>energy(sigma->0)</code> in VASP):</p>
-        ${eq(String.raw`F(T) = E(T) - TS, \qquad E(T \to 0) = \frac{1}{2}\big[E(T) + F(T)\big] = E(T) - \frac{1}{2}TS`, "3.6",
-          "Keep |<i>TS</i>| &lt; 1 meV/atom so smearing does not distort equilibrium geometries or magnetic moments.")}
-
-        ${labBox("Build Unit Cells, Cut (hkl) Surface Slabs &amp; Inspect Symmetry", "builder", "Open 3D Crystal Builder",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 🧱 3D View</strong> and click the <strong>Cell &amp; Slab</strong> dock tab on the left.</li>
-            <li>Upload any <code>.cif</code> or <code>.cell</code> file to verify exact crystallographic space group, lattice vectors (<i>a</i>, <i>b</i>, <i>c</i>, &alpha;, &beta;, &gamma;), and boundary modes (<code>Complete</code> vs <code>In-Cell</code>).</li>
-            <li>Create supercells (e.g., <code>2&times;2&times;1</code>), cleave Miller-index surfaces <code>(001)</code> / <code>(110)</code> / <code>(111)</code>, add a <strong>20 &Aring; vacuum layer</strong>, and export directly to <code>.cell</code>, <code>.cif</code>, <code>.xsd</code>, or VASP <code>POSCAR</code>.</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "F. Bloch", title: "Über die Quantenmechanik der Elektronen in Kristallgittern (Quantum Mechanics of Electrons in Crystal Lattices)", venue: "Z. Phys. 52, 555–600", year: "1929", doi: "10.1007/BF01339455" },
-        { authors: "H. J. Monkhorst & J. D. Pack", title: "Special Points for Brillouin-Zone Integrations", venue: "Phys. Rev. B 13, 5188–5192", year: "1976", doi: "10.1103/PhysRevB.13.5188" },
-        { authors: "D. Vanderbilt", title: "Soft Self-Consistent Pseudopotentials in a Generalized Eigenvalue Formalism (USPP)", venue: "Phys. Rev. B 41, 7892–7895", year: "1990", doi: "10.1103/PhysRevB.41.7892" },
-        { authors: "P. E. Blöchl", title: "Projector Augmented-Wave Method (PAW)", venue: "Phys. Rev. B 50, 17953–17979", year: "1994", doi: "10.1103/PhysRevB.50.17953" },
-        { authors: "M. Methfessel & A. T. Paxton", title: "High-Precision Sampling for Brillouin-Zone Integration in Metals", venue: "Phys. Rev. B 40, 3616–3621", year: "1989", doi: "10.1103/PhysRevB.40.3616" },
-        { authors: "S. J. Clark, M. D. Segall, C. J. Pickard, P. J. Hasnip, M. I. J. Probert, K. Refson & M. C. Payne", title: "First Principles Methods Using CASTEP", venue: "Z. Kristallogr. 220, 567–570", year: "2005", doi: "10.1524/zkri.220.5.567.65075" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 4: FORCES, STRESS, GEOMETRY OPTIMIZATION, PHONONS & CATALYSIS
-    // =========================================================================
-    {
-      id: "lec4",
-      num: 4,
-      shortTab: "L4: Forces & Opt.",
-      level: "Intermediate",
-      levelClass: "interm",
-      readTime: "18 min",
-      toolPane: "convergence",
-      toolName: "Conv. & Forces",
-      title: "Lecture 4: Hellmann–Feynman Forces, Stress Tensor, Geometry Optimization, Phonons &amp; Catalysis",
-      subtitle: "How DFT relaxes atomic positions and lattice parameters to mechanical equilibrium, verifies dynamical phonon stability, and predicts electrocatalytic Gibbs free energy pathways.",
-      keywords: "hellmann feynman force stress tensor pulay geometry optimization bfgs lbfgs tpsd formation energy cohesive surface energy adsorption gibbs free energy zpe phonon dynamical matrix neb activation barrier che",
-      objectives: [
-        "Derive atomic forces from the Hellmann–Feynman theorem and understand why plane waves eliminate Pulay force artifacts.",
-        "Define the Cauchy stress tensor, finite-basis Pulay stress correction, and BFGS / LBFGS relaxation criteria.",
-        "Verify dynamical stability via the harmonic phonon dynamical matrix and reaction barriers via Climbing-Image NEB.",
-        "Compute formation, surface, and adsorption Gibbs free energies using the Computational Hydrogen Electrode (CHE)."
-      ],
-      contentHtml: `
-        <h3>4.1 The Hellmann–Feynman Force Theorem</h3>
-        <p>Locating the equilibrium crystal structure requires the force ${vec('F')}<sub><i>I</i></sub> = &minus;&part;<i>E</i>/&part;${vec('R')}<sub><i>I</i></sub> acting on every nucleus <i>I</i>. Differentiating <i>E</i> = &lang;&Psi;|${hat('H')}|&Psi;&rang; appears to involve costly wavefunction derivatives &part;&Psi;/&part;${vec('R')}<sub><i>I</i></sub>. Remarkably, for any normalized eigenstate &lang;&Psi;|&Psi;&rang; = 1, those terms cancel identically:</p>
-        ${eq(String.raw`\mathbf{F}_I = -\frac{\partial E}{\partial \mathbf{R}_I} = -\left\langle \Psi \left|\frac{\partial \hat{H}}{\partial \mathbf{R}_I}\right| \Psi \right\rangle \allowbreak = -\int n(\mathbf{r})\,\frac{\partial v_{\mathrm{ext}}(\mathbf{r})}{\partial \mathbf{R}_I}\,\mathrm{d}^3\mathbf{r} - \frac{\partial E_{\mathrm{II}}}{\partial \mathbf{R}_I}`, "4.1",
-          "Because plane waves <i>e</i><sup><i>i</i>(<b>k</b>+<b>G</b>)&middot;<b>r</b></sup> do not depend on atomic coordinates <b>R</b><sub><i>I</i></sub>, there are zero Pulay basis-derivative forces once SCF is tightly converged.")}
-
-        <h3>4.2 Stress Tensor &amp; Variable-Cell Relaxation</h3>
-        <p>When relaxing both atomic coordinates and lattice vectors (<code>fix_all_cell: false</code>), the macroscopic <strong>Cauchy stress tensor</strong> &sigma;<sub>&alpha;&beta;</sub> is the energy derivative with respect to homogeneous strain &varepsilon;<sub>&alpha;&beta;</sub> (1 eV/&Aring;<sup>3</sup> = 160.21766 GPa):</p>
-        ${eq(String.raw`\sigma_{\alpha\beta} = \frac{1}{\Omega}\frac{\partial E}{\partial \varepsilon_{\alpha\beta}}, \qquad H = E + P\Omega`, "4.2",
-          "Under external hydrostatic pressure <i>P</i>, cell optimization minimizes the <strong>enthalpy</strong> <i>H</i> = <i>E</i> + <i>P</i>&Omega;. CASTEP applies an automatic finite-basis-set correction (<code>finite_basis_corr: 2</code>) to cancel Pulay stress caused by discrete jumps in the plane-wave count as &Omega; changes.")}
-
-        <h3>4.3 Quasi-Newton Optimization (BFGS / LBFGS) &amp; Dynamical Phonon Stability</h3>
-        <p>Near a local minimum of the Potential Energy Surface, quasi-Newton optimizers (<strong>BFGS</strong> / memory-efficient <strong>LBFGS</strong>) build an iterative inverse Hessian <b>H</b><sup>&minus;1</sup> from successive force vectors ${vec('g')}<sub><i>k</i></sub> = &minus;${vec('F')}<sub><i>k</i></sub> and advance along ${vec('p')}<sub><i>k</i></sub> = &minus;<b>H</b><sub><i>k</i></sub><sup>&minus;1</sup>${vec('g')}<sub><i>k</i></sub> until all four tolerances hold simultaneously:</p>
-        <table class="dft-table">
-          <thead><tr><th>Convergence Metric</th><th>CASTEP Keyword</th><th>Standard Accuracy</th><th>High-Precision (Phonons / Transport)</th></tr></thead>
-          <tbody>
-            <tr><td>Energy change per atom |&Delta;<i>E</i>/<i>N</i>|</td><td><code>geom_energy_tol</code></td><td>1.0&times;10<sup>&minus;5</sup> eV/atom</td><td>1.0&times;10<sup>&minus;6</sup> eV/atom</td></tr>
-            <tr><td>Maximum ionic force max |<b>F</b><sub><i>I</i></sub>|</td><td><code>geom_force_tol</code></td><td>0.03 eV/&Aring;</td><td>&le; 0.01 eV/&Aring;</td></tr>
-            <tr><td>Maximum ionic displacement max |&Delta;<b>R</b><sub><i>I</i></sub>|</td><td><code>geom_disp_tol</code></td><td>1.0&times;10<sup>&minus;3</sup> &Aring;</td><td>5.0&times;10<sup>&minus;4</sup> &Aring;</td></tr>
-            <tr><td>Maximum stress component max |&sigma;<sub>&alpha;&beta;</sub>|</td><td><code>geom_stress_tol</code></td><td>0.05 GPa</td><td>&le; 0.02 GPa</td></tr>
-          </tbody>
-        </table>
-        <p>Zero forces confirm a <em>stationary point</em>, not yet a true minimum. To prove <strong>dynamical stability</strong>, one diagonalizes the mass-weighted <strong>harmonic phonon dynamical matrix</strong> <b>D</b>(${vec('q')}) constructed from second-order force constants &Phi;<sub><i>I</i>&alpha;,<i>J</i>&beta;</sub> = &part;<sup>2</sup><i>E</i> / (&part;<i>u</i><sub><i>I</i>&alpha;</sub>&part;<i>u</i><sub><i>J</i>&beta;</sub>) via DFPT or finite supercell displacements:</p>
-        ${eq(String.raw`D_{I\alpha,J\beta}(\mathbf{q}) = \frac{1}{\sqrt{M_I M_J}}\sum_{\mathbf{R}} \Phi_{I\alpha,J\beta}(\mathbf{0},\mathbf{R})\,e^{i\mathbf{q}\cdot\mathbf{R}}, \qquad \mathbf{D}(\mathbf{q})\,\mathbf{e}_\nu = \omega_\nu^2(\mathbf{q})\,\mathbf{e}_\nu`, "4.3",
-          "All real frequencies (&omega;<sub>&nu;</sub><sup>2</sup> &ge; 0 throughout the BZ) confirm dynamical stability; imaginary modes (&omega;<sup>2</sup> &lt; 0, plotted negative) signal a spontaneous structural distortion or phase instability.")}
-
-        <h3>4.4 Thermodynamic Stability, NEB Barriers &amp; Computational Hydrogen Electrode</h3>
-        <p>Because absolute DFT energies depend on pseudopotential cores, every physical observable is evaluated as an <strong>energy difference</strong> using identical <i>E</i><sub>cut</sub>, functional, and k-density:</p>
-        ${eq(String.raw`E_{\mathrm{f}} = \frac{1}{N_{\mathrm{tot}}}\left[E_{\mathrm{tot}}(\mathrm{A}_x\mathrm{B}_y) - x\mu_{\mathrm{A}} - y\mu_{\mathrm{B}}\right], \qquad \gamma_{\mathrm{surf}} = \frac{E_{\mathrm{slab}} - N_{\mathrm{slab}}E_{\mathrm{bulk}}}{2A_{\mathrm{surf}}}`, "4.4",
-          "Negative formation energy <i>E</i><sub>f</sub> &lt; 0 indicates thermodynamic stability against elemental phases; &gamma;<sub>surf</sub> (J/m<sup>2</sup> or eV/&Aring;<sup>2</sup>) gives the cleavage cost of a surface of area <i>A</i><sub>surf</sub> (factor 2 accounts for top and bottom slab faces).")}
-        ${eq(String.raw`E_{\mathrm{ads}} = E_{\mathrm{slab+ads}} - E_{\mathrm{slab}} - E_{\mathrm{ads(gas)}}, \qquad \Delta G(U) = E_{\mathrm{ads}} + \Delta E_{\mathrm{ZPE}} - T\Delta S - n e U_{\mathrm{RHE}}`, "4.5",
-          "<strong>Computational Hydrogen Electrode (CHE):</strong> At pH = 0 and <i>U</i> = 0 V, (H<sup>+</sup> + <i>e</i><sup>&minus;</sup>) is in equilibrium with &frac12;H<sub>2</sub>(g). Zero-point energy &Delta;<i>E</i><sub>ZPE</sub> = &frac12;&sum;&#8463;&omega;<sub><i>i</i></sub> comes from vibrational frequency calculations; kinetic migration/reaction barriers <i>E</i><sub>a</sub> = <i>E</i><sub>TS</sub> &minus; <i>E</i><sub>IS</sub> are located along the minimum energy path using Climbing-Image NEB (CI-NEB).")}
-
-        ${labBox("Track Optimization Forces &amp; Place Adsorbates on Surfaces", "convergence", "Open Convergence & Forces",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; ⚡ Conv.</strong> to inspect the live LBFGS/SCF energy trajectory and the <strong>Symmetrised Forces (eV/&Aring;)</strong> table for every atom.</li>
-            <li>Open <strong>🧱 3D View</strong>, check <strong>Show atomic force vectors</strong> in the Style dock, and switch to the <strong>Adsorb</strong> dock to auto-detect <code>Top</code>, <code>Bridge</code>, and <code>3-/4-Fold Hollow</code> sites and place <code>*H</code>, <code>*OH</code>, <code>*OOH</code>, <code>CO</code>, or single adatoms at exact height <i>d<sub>z</sub></i>.</li>
-          </ol>`,
-          `<button type="button" class="btn btn-outline btn-sm" onclick="openCastepToolFromLecture('builder')">&#129521; Open 3D Adsorb Builder</button>`)}
-      `,
-      references: [
-        { authors: "R. P. Feynman", title: "Forces in Molecules", venue: "Phys. Rev. 56, 340–343", year: "1939", doi: "10.1103/PhysRev.56.340" },
-        { authors: "O. H. Nielsen & R. M. Martin", title: "Quantum-Mechanical Theory of Stress and Force", venue: "Phys. Rev. B 32, 3780–3791", year: "1985", doi: "10.1103/PhysRevB.32.3780" },
-        { authors: "B. G. Pfrommer, M. Côté, S. G. Louie & M. L. Cohen", title: "Relaxation of Crystals with the Quasi-Newton Method", venue: "J. Comput. Phys. 131, 233–240", year: "1997", doi: "10.1006/jcph.1996.5612" },
-        { authors: "S. Baroni, S. de Gironcoli, A. Dal Corso & P. Giannozzi", title: "Phonons and Related Crystal Properties from Density-Functional Perturbation Theory", venue: "Rev. Mod. Phys. 73, 515–562", year: "2001", doi: "10.1103/RevModPhys.73.515" },
-        { authors: "G. Henkelman, B. P. Uberuaga & H. Jónsson", title: "A Climbing Image Nudged Elastic Band Method for Finding Saddle Points and Minimum Energy Paths", venue: "J. Chem. Phys. 113, 9901–9904", year: "2000", doi: "10.1063/1.1329672" },
-        { authors: "J. K. Nørskov, J. Rossmeisl, A. Logadottir, L. Lindqvist, J. R. Kitchin, T. Bligaard & H. Jónsson", title: "Origin of the Overpotential for Oxygen Reduction at a Fuel-Cell Cathode (CHE Model)", venue: "J. Phys. Chem. B 108, 17886–17892", year: "2004", doi: "10.1021/jp047349j" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 5: ELECTRONIC BAND STRUCTURE, DOS / PDOS & CHEMICAL BONDING
-    // =========================================================================
-    {
-      id: "lec5",
-      num: 5,
-      shortTab: "L5: Bands & PDOS",
-      level: "Intermediate",
-      levelClass: "interm",
-      readTime: "16 min",
-      toolPane: "electronic",
-      toolName: "Band & PDOS",
-      title: "Lecture 5: Electronic Band Structure, Density of States (DOS / PDOS) &amp; Orbital Hybridization",
-      subtitle: "Reading <i>E<sub>n</sub></i>(<b>k</b>) dispersion relations along standard Brillouin-zone paths, spin polarization <i>P</i>(<i>E</i><sub>F</sub>), and decoding orbital bonding via projected DOS.",
-      keywords: "band structure dispersion vbm cbm direct indirect bandgap semiconductor metal half-metal spin polarization dos density of states pdos projected orbital hybridization d-band center brillouin path",
-      objectives: [
-        "Interpret <i>E<sub>n</sub></i>(<b>k</b>) dispersion curves along standard high-symmetry BZ paths (&Gamma;&ndash;M&ndash;K&ndash;&Gamma;, &Gamma;&ndash;X&ndash;M&ndash;&Gamma;&ndash;R).",
-        "Distinguish direct vs. indirect band gaps, metals, Dirac semimetals, semiconductors, insulators, and half-metals via <i>P</i>(<i>E</i><sub>F</sub>).",
-        "Define Total DOS <i>g</i>(<i>E</i>) and Atomic/Orbital-Projected DOS (PDOS) from CASTEP <code>.pdos_bin</code> projection weights.",
-        "Apply Hammer–Nørskov d-band center theory and PDOS overlap to diagnose covalent vs. ionic bonding."
-      ],
-      contentHtml: `
-        <h3>5.1 Electronic Band Structure <i>E<sub>n</sub></i>(${vec('k')}) &amp; High-Symmetry BZ Paths</h3>
-        <p>Solving the Kohn–Sham equation non-self-consistently at the converged density along high-symmetry lines of the First Brillouin Zone yields the <strong>electronic band structure</strong> <i>E<sub>n&sigma;</sub></i>(${vec('k')}) (band index <i>n</i>, spin &sigma; &isin; {&uarr;, &darr;}). Energies are referenced to the Fermi level <i>E</i><sub>F</sub> (metals) or the <strong>Valence Band Maximum (VBM)</strong> (semiconductors, so <i>E</i> &minus; <i>E</i><sub>VBM</sub> = 0 at VBM):</p>
-        ${eq(String.raw`E_{\mathrm{g}} = \min_{\mathbf{k}} E_{\mathrm{CBM}}(\mathbf{k}) - \max_{\mathbf{k}} E_{\mathrm{VBM}}(\mathbf{k})`, "5.1",
-          "If <b>k</b><sub>CBM</sub> = <b>k</b><sub>VBM</sub> (e.g., K &rarr; K in monolayer MoS<sub>2</sub> or Janus MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub>), the gap is <strong>Direct</strong> (strong optical emission/absorption without phonon assistance). If <b>k</b><sub>CBM</sub> &ne; <b>k</b><sub>VBM</sub> (e.g., Si: &Gamma; &rarr; &Delta;), it is <strong>Indirect</strong>.")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 175" width="100%" height="175" role="img" aria-label="Direct vs Indirect Band Structure and Synchronized PDOS">
-            <rect x="14" y="14" width="250" height="148" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
-            <text x="139" y="33" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Direct Semiconductor (k<tspan dy="2.5" font-size="8">CBM</tspan><tspan dy="-2.5"> = k</tspan><tspan dy="2.5" font-size="8">VBM</tspan><tspan dy="-2.5">)</tspan></text>
-            <line x1="34" y1="95" x2="246" y2="95" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>
-            <text x="42" y="91" font-size="9" fill="#64748b">E<tspan dy="2" font-size="7">VBM</tspan><tspan dy="-2"> = 0</tspan></text>
-            <path d="M 45 48 Q 140 84 235 48" fill="none" stroke="#2563eb" stroke-width="2.4"/>
-            <path d="M 45 142 Q 140 96 235 142" fill="none" stroke="#dc2626" stroke-width="2.4"/>
-            <line x1="140" y1="96" x2="140" y2="68" stroke="#059669" stroke-width="1.8"/>
-            <polygon points="140,64 136,72 144,72" fill="#059669"/>
-            <text x="148" y="84" font-size="10" font-weight="700" fill="#047857">E<tspan dy="2.5" font-size="7.5">g</tspan><tspan dy="-2.5"> (vertical)</tspan></text>
-            <text x="140" y="155" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">K (or &Gamma;)</text>
-
-            <rect x="284" y="14" width="250" height="148" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
-            <text x="409" y="33" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Indirect Semiconductor (k<tspan dy="2.5" font-size="8">CBM</tspan><tspan dy="-2.5"> &ne; k</tspan><tspan dy="2.5" font-size="8">VBM</tspan><tspan dy="-2.5">)</tspan></text>
-            <line x1="304" y1="98" x2="516" y2="98" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>
-            <path d="M 315 52 Q 365 82 415 74 Q 465 55 505 70" fill="none" stroke="#2563eb" stroke-width="2.4"/>
-            <path d="M 315 138 Q 360 98 410 120 Q 465 145 505 128" fill="none" stroke="#dc2626" stroke-width="2.4"/>
-            <line x1="362" y1="108" x2="458" y2="68" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 2"/>
-            <circle cx="362" cy="108" r="3.5" fill="#dc2626"/>
-            <circle cx="460" cy="64" r="3.5" fill="#2563eb"/>
-            <text x="415" y="102" font-size="9.5" font-weight="700" fill="#b45309">+ Phonon q</text>
-            <text x="362" y="155" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">&Gamma;</text>
-            <text x="460" y="155" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">M / X</text>
-
-            <rect x="554" y="14" width="292" height="148" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
-            <text x="700" y="33" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Spin-Mirrored PDOS (+&alpha; / &minus;&beta;)</text>
-            <line x1="700" y1="42" x2="700" y2="152" stroke="#334155" stroke-width="1.3"/>
-            <line x1="575" y1="95" x2="830" y2="95" stroke="#b45309" stroke-width="1.2" stroke-dasharray="4 3"/>
-            <text x="828" y="91" text-anchor="end" font-size="9.5" font-weight="700" fill="#b45309">E<tspan dy="2" font-size="7">F</tspan></text>
-            <path d="M 700 48 Q 765 56 720 74 Q 795 92 740 112 Q 775 130 700 148" fill="#dbeafe" fill-opacity="0.7" stroke="#2563eb" stroke-width="2"/>
-            <path d="M 700 48 Q 635 58 688 74 L 700 82 L 700 110 L 642 124 Q 635 138 700 148" fill="#fee2e2" fill-opacity="0.7" stroke="#dc2626" stroke-width="2"/>
-            <text x="765" y="54" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">Spin &uarr; (Metal)</text>
-            <text x="632" y="54" text-anchor="middle" font-size="9.5" font-weight="700" fill="#b91c1c">Spin &darr; (Gapped)</text>
-            <text x="635" y="103" text-anchor="middle" font-size="9" font-weight="700" fill="#047857">P(E<tspan dy="2" font-size="7">F</tspan><tspan dy="-2">) = 100%</tspan></text>
-          </svg>
-        </div>
-
-        <table class="dft-table">
-          <thead><tr><th>Electronic Phase</th><th>Fermi Level Signature</th><th>Physical / Device Consequence</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Metal</strong></td><td>Bands cross <i>E</i><sub>F</sub>; <i>g</i>(<i>E</i><sub>F</sub>) &gt; 0</td><td>High free-carrier conductivity; finite Drude &omega;<sub>p</sub></td></tr>
-            <tr><td><strong>Semimetal / Dirac</strong></td><td>VBM &amp; CBM touch at discrete points (e.g. Graphene K)</td><td>Linear dispersion <i>E</i> = &plusmn;&#8463;<i>v</i><sub>F</sub><i>k</i>; ultrahigh mobility</td></tr>
-            <tr><td><strong>Semiconductor</strong></td><td>0.05 eV &lt; <i>E</i><sub>g</sub> &lt; 3.5 eV</td><td>Tunable conductivity, photovoltaics, FETs, photocatalysis</td></tr>
-            <tr><td><strong>Wide-Gap Insulator</strong></td><td><i>E</i><sub>g</sub> &gt; 3.5 eV</td><td>Transparent dielectrics, gate oxides</td></tr>
-            <tr><td><strong>Half-Metal (Spin-Split)</strong></td><td>One spin channel metallic, opposite spin gapped (e.g., <code>KCoHCF+K</code>)</td><td>100% spin polarization at <i>E</i><sub>F</sub> &mdash; spintronics &amp; spin filters</td></tr>
-          </tbody>
-        </table>
-
-        <h3>5.2 Total DOS, Projected DOS (<code>.pdos_bin</code>) &amp; Spin Polarization</h3>
-        <p>The <strong>Total Electronic Density of States</strong> <i>g</i>(<i>E</i>) counts electronic states per unit energy per unit cell across the Brillouin Zone. For finite k-meshes, Dirac delta functions are broadened via Gaussian smearing &sigma; (typically 0.05–0.15 eV) or Blöchl's linear tetrahedron method:</p>
-        ${eq(String.raw`g_\sigma(E) = \sum_{n,\mathbf{k}} g_{\mathrm{s}}\,w_{\mathbf{k}}\,\frac{1}{\sigma\sqrt{2\pi}}\exp\!\left[-\frac{(E - E_{n\mathbf{k}})^2}{2\sigma^2}\right]`, "5.2",
-          "where <i>g</i><sub>s</sub> = 2 for non-spin-polarized calculations and <i>g</i><sub>s</sub> = 1 per spin channel (&alpha; &uarr; positive, &beta; &darr; mirrored negative) in collinear spin-polarized DFT.")}
-        <p>To uncover <em>which atoms and angular-momentum shells</em> (<i>s</i>, <i>p</i>, <i>d</i>, <i>f</i>) compose the VBM and CBM, CASTEP projects Bloch states |&psi;<sub><i>n</i>${vec('k')}}&rang; onto localized atomic pseudo-orbitals |&chi;<sub><i>I</i>,<i>lm</i></sub>&rang; and saves the weights in binary <code>*.pdos_bin</code> files. For spin-polarized systems, the <strong>Fermi-level spin polarization</strong> <i>P</i>(<i>E</i><sub>F</sub>) quantifies spintronic half-metallicity:</p>
-        ${eq(String.raw`g_{I,lm}(E) = \sum_{n,\mathbf{k}} g_{\mathrm{s}}\,w_{\mathbf{k}}\left|\langle \chi_{I,lm} | \psi_{n\mathbf{k}} \rangle\right|^2 \delta(E - E_{n\mathbf{k}}), \qquad P(E_{\mathrm{F}}) = \frac{g_\uparrow(E_{\mathrm{F}}) - g_\downarrow(E_{\mathrm{F}})}{g_\uparrow(E_{\mathrm{F}}) + g_\downarrow(E_{\mathrm{F}})}`, "5.3")}
-
-        <table class="dft-table">
-          <thead><tr><th>Crystal Lattice System</th><th>Standard High-Symmetry Path (Setyawan–Curtarolo)</th><th>Representative Materials</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Hexagonal / 2D Honeycomb</strong></td><td>&Gamma;(0,0,0) &rarr; M(&frac12;,0,0) &rarr; K(&frac13;,&frac13;,0) &rarr; &Gamma;(0,0,0)</td><td>Graphene, MoS<sub>2</sub>, WS<sub>2</sub>, Janus MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub></td></tr>
-            <tr><td><strong>Simple Cubic (cP)</strong></td><td>&Gamma;(0,0,0) &rarr; X(0,&frac12;,0) &rarr; M(&frac12;,&frac12;,0) &rarr; &Gamma; &rarr; R(&frac12;,&frac12;,&frac12;)</td><td>Perovskites (SrTiO<sub>3</sub>), Prussian Blue (KCoHCF)</td></tr>
-            <tr><td><strong>Face-Centered Cubic (cF)</strong></td><td>&Gamma; &rarr; X(&frac12;,0,&frac12;) &rarr; W(&frac12;,&frac14;,&frac34;) &rarr; K(&frac38;,&frac38;,&frac34;) &rarr; &Gamma; &rarr; L(&frac12;,&frac12;,&frac12;)</td><td>Si, GaAs, Cu, Au, MgO, rock-salt oxides</td></tr>
-            <tr><td><strong>Tetragonal (tP)</strong></td><td>&Gamma; &rarr; X(0,&frac12;,0) &rarr; M(&frac12;,&frac12;,0) &rarr; &Gamma; &rarr; Z(0,0,&frac12;) &rarr; R(0,&frac12;,&frac12;) &rarr; A(&frac12;,&frac12;,&frac12;)</td><td>Rutile TiO<sub>2</sub>, BaTiO<sub>3</sub>, layered cuprates</td></tr>
-          </tbody>
-        </table>
-
-        ${tipBox("Reading Orbital Hybridization &amp; the Hammer–Nørskov d-Band Center",
-          "Coincident PDOS peaks from two species at the <em>exact same energy</em> (for instance, Mo-4<i>d</i> and N-2<i>p</i> in MoSi<sub>2</sub>N<sub>4</sub>, or Co-3<i>d</i> and C/N-2<i>p</i> in KCoHCF) prove strong <strong>covalent orbital hybridization</strong>. In transition-metal catalysis, the first moment of the projected <i>d</i>-states—the <strong>d-band center</strong> &varepsilon;<sub><i>d</i></sub> = &int;<i>E</i>&thinsp;<i>g<sub>d</sub></i>(<i>E</i>)d<i>E</i> / &int;<i>g<sub>d</sub></i>(<i>E</i>)d<i>E</i>—governs adsorbate binding: shifting &varepsilon;<sub><i>d</i></sub> upward toward <i>E</i><sub>F</sub> pushes antibonding states above <i>E</i><sub>F</sub>, depopulating them and strengthening chemisorption.")}
-
-        ${labBox("Analyze Synchronized Band Structure &amp; Exact <code>.pdos_bin</code> PDOS", "electronic", "Open Band & PDOS Tab",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 📈 Band &amp; PDOS</strong> and load a calculation containing <code>*_BandStr.bands</code> and <code>*_DOS.pdos_bin</code> (e.g., <code>KCoHCF+K</code> or <code>J1+4</code>).</li>
-            <li>Keep <strong>Zero: VBM / Fermi</strong> enabled so Band Structure and PDOS share the exact aligned zero-energy reference.</li>
-            <li>Switch <strong>PDOS</strong> between <code>Element + Orbital</code> (e.g., <code>Co-d</code>, <code>Fe-d</code>, <code>Mo-d</code>, <code>N-p</code>), <code>Orbital (s,p,d,f)</code>, and <code>Spin Mirror (+&alpha;/&minus;&beta;)</code> to inspect spin splitting and band-edge orbital character.</li>
-            <li>Right-click either half of the canvas to copy <strong>Band Structure Only</strong> or <strong>PDOS Only</strong> at 400–600 DPI, or click <strong>⚡ Analyze m*, Mobility &amp; Drude &rarr;</strong> to continue into Lecture 6!</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "W. Setyawan & S. Curtarolo", title: "High-Throughput Electronic Band Structure Calculations: Challenges and Tools", venue: "Comput. Mater. Sci. 49, 299–312", year: "2010", doi: "10.1016/j.commatsci.2010.05.010" },
-        { authors: "P. E. Blöchl, O. Jepsen & O. K. Andersen", title: "Improved Tetrahedron Method for Brillouin-Zone Integrations", venue: "Phys. Rev. B 49, 16223–16233", year: "1994", doi: "10.1103/PhysRevB.49.16223" },
-        { authors: "B. Hammer & J. K. Nørskov", title: "Why Gold Is the Noblest of All the Metals (d-Band Center Theory)", venue: "Nature 376, 238–240", year: "1995", doi: "10.1038/376238a0" },
-        { authors: "R. A. de Groot, F. M. Mueller, P. G. van Engen & K. H. J. Buschow", title: "New Class of Materials: Half-Metallic Ferromagnets", venue: "Phys. Rev. Lett. 50, 2024–2027", year: "1983", doi: "10.1103/PhysRevLett.50.2024" },
-        { authors: "N. W. Ashcroft & N. D. Mermin", title: "Solid State Physics (Ch. 8–12: Bloch Bands, Fermi Surfaces & Semiclassical Dynamics)", venue: "Holt, Rinehart & Winston (ISBN 978-0030839931)", year: "1976", doi: "" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 6: CARRIER EFFECTIVE MASS, SEMICONDUCTOR MOBILITY & DRUDE TRANSPORT
-    // =========================================================================
-    {
-      id: "lec6",
-      num: 6,
-      shortTab: "L6: m*, \u03bc & Drude",
-      level: "Interm. → Adv.",
-      levelClass: "adv",
-      readTime: "22 min",
-      toolPane: "transport",
-      toolName: "m* & Drude",
-      title: "Lecture 6: Carrier Effective Mass (Band &amp; DOS), Semiconductor Mobility &amp; Drude Transport",
-      subtitle: "Connecting band curvature, direct DFT DOS, acoustic/polar/impurity scattering, and Boltzmann–Drude effective mass &amp; relaxation time for electrons and holes.",
-      keywords: "effective mass parabolic kane non-parabolic dos effective mass conductivity mass mobility bardeen shockley takagi deformation potential frohlich polar optical brooks herring impurity matthiessen drude effective mass relaxation time plasma frequency exciton einstein diffusion",
-      objectives: [
-        "Extract directional electron and hole effective masses <i>m</i>*<sub>e</sub>, <i>m</i>*<sub>h</sub> using Parabolic and Kane Non-Parabolic band-edge fits.",
-        "Compute the DOS effective mass <i>m</i>*<sub>DOS</sub> both from valley degeneracy and directly via cumulative DFT DOS integration.",
-        "Calculate 2D Takagi and 3D Bardeen–Shockley mobilities, Fröhlich polar-optical &amp; Brooks–Herring impurity scattering, Einstein diffusivity, and Wannier–Mott excitons.",
-        "Derive and evaluate Drude effective mass <i>m</i>*<sub>Drude</sub>(<i>n</i>, <i>T</i>), Drude relaxation time &tau;<sub>e</sub>, &tau;<sub>h</sub>, plasma frequency &#8463;&omega;<sub>p</sub>, and optical conductivity &sigma;(&omega;)."
-      ],
-      contentHtml: `
-        <h3>6.1 Semiclassical Dynamics &amp; Band-Edge Effective Mass Tensor</h3>
-        <p>Under an external electric field, a Bloch electron wavepacket centered at wavevector ${vec('k')} propagates at group velocity ${vec('v')}<sub>g</sub> = (1/&#8463;)&nabla;<sub>${vec('k')}</sub><i>E<sub>n</sub></i>(${vec('k')}) and responds to crystal forces with an inertia set by band curvature—the <strong>inverse effective mass tensor</strong>:</p>
-        ${eq(String.raw`\frac{1}{m^*_{\alpha\beta}} = \frac{1}{\hbar^2}\frac{\partial^2 E_n(\mathbf{k})}{\partial k_\alpha \partial k_\beta} \allowbreak\;\implies\; \frac{m^*}{m_0} = \frac{7.61996\;\mathrm{eV}\!\cdot\!\text{Å}^2}{\partial^2 E / \partial k^2}`, "6.1",
-          "Steeply dispersing bands yield light, high-mobility carriers (small <i>m</i>*); flat localized bands (3<i>d</i>/4<i>f</i> states) yield heavy carriers (large <i>m</i>*). At the VBM, &part;<sup>2</sup><i>E</i>/&part;<i>k</i><sup>2</sup> &lt; 0, giving positive hole mass <i>m</i>*<sub>h</sub> = &minus;&#8463;<sup>2</sup>/(&part;<sup>2</sup><i>E</i>/&part;<i>k</i><sup>2</sup>) &gt; 0.")}
-        <p>Away from the immediate band extremum (especially in narrow-gap semiconductors and heavily doped degenerate conductors), band coupling softens dispersion via the <strong>Kane Non-Parabolic Model</strong>:</p>
-        ${eq(String.raw`\Delta E\left(1 + \alpha_{\mathrm{K}}\Delta E\right) = \frac{\hbar^2 q^2}{2m_0^*}, \qquad q = \left|\mathbf{k} - \mathbf{k}_0\right|`, "6.2",
-          "where <i>m</i>*<sub>0</sub> is the band-edge effective mass and &alpha;<sub>K</sub> (eV<sup>&minus;1</sup>) is the non-parabolicity parameter (pure parabolic limit: &alpha;<sub>K</sub> = 0; two-band <b>k</b>&middot;<b>p</b> estimate: &alpha;<sub>K</sub> &approx; (1 &minus; <i>m</i>*<sub>0</sub>/<i>m</i><sub>0</sub>)<sup>2</sup> / <i>E</i><sub>g</sub>).")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 168" width="100%" height="168" role="img" aria-label="Parabolic vs Kane Non-Parabolic Dispersion and Drude Conductivity">
-            <rect x="14" y="12" width="404" height="146" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
-            <text x="216" y="31" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Band-Edge Dispersion: Parabolic vs. Kane Non-Parabolic</text>
-            <line x1="50" y1="138" x2="390" y2="138" stroke="#334155" stroke-width="1.3"/>
-            <line x1="216" y1="42" x2="216" y2="142" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="4 3"/>
-            <text x="216" y="152" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">k<tspan dy="2" font-size="7.5">0</tspan><tspan dy="-2"> (CBM)</tspan></text>
-            <text x="44" y="54" text-anchor="end" font-size="10" fill="#334155">&Delta;E</text>
-            <path d="M 86 48 Q 216 218 346 48" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5 3"/>
-            <path d="M 60 72 Q 216 196 372 72" fill="none" stroke="#dc2626" stroke-width="2.3"/>
-            <text x="216" y="54" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2563eb">--- Parabolic (&alpha;<tspan dy="2" font-size="7">K</tspan><tspan dy="-2"> = 0, constant m*)</tspan></text>
-            <text x="216" y="70" text-anchor="middle" font-size="9.5" font-weight="700" fill="#dc2626">&mdash;&mdash; Kane (&alpha;<tspan dy="2" font-size="7">K</tspan><tspan dy="-2"> &gt; 0, m* grows with E)</tspan></text>
-
-            <rect x="442" y="12" width="404" height="146" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
-            <text x="644" y="31" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Drude Optical Conductivity &sigma;<tspan dy="2.5" font-size="8">1</tspan><tspan dy="-2.5">(&omega;) &amp; Damping &gamma;</tspan><tspan dy="2.5" font-size="8">D</tspan><tspan dy="-2.5"> = &hbar;/&tau;</tspan></text>
-            <line x1="478" y1="138" x2="824" y2="138" stroke="#334155" stroke-width="1.3"/>
-            <line x1="478" y1="44" x2="478" y2="138" stroke="#334155" stroke-width="1.3"/>
-            <text x="820" y="152" text-anchor="end" font-size="10" fill="#334155">Photon Energy &hbar;&omega; (eV)</text>
-            <text x="472" y="54" text-anchor="end" font-size="10" fill="#334155">&sigma;<tspan dy="2" font-size="7.5">1</tspan></text>
-            <path d="M 478 52 C 500 54 516 118 565 130 C 630 135 730 137 820 137" fill="none" stroke="#059669" stroke-width="2.4"/>
-            <path d="M 478 86 C 535 88 585 112 655 126 C 720 134 780 136 820 137" fill="none" stroke="#d97706" stroke-width="2.2" stroke-dasharray="5 3"/>
-            <line x1="478" y1="95" x2="522" y2="95" stroke="#059669" stroke-width="1.3" stroke-dasharray="3 2"/>
-            <text x="530" y="70" font-size="9.5" font-weight="700" fill="#047857">Long &tau; (high &mu;): sharp peak, small &gamma;<tspan dy="2" font-size="7">D</tspan></text>
-            <text x="610" y="106" font-size="9.5" font-weight="700" fill="#b45309">Short &tau; (strong scattering): broad tail</text>
-          </svg>
-        </div>
-
-        <h3>6.2 Conductivity Mass vs. Direct DFT DOS Effective Mass (2D &amp; 3D)</h3>
-        <p>For anisotropic or multi-valley semiconductors with directional masses <i>m</i>*<sub>1</sub>, &hellip;, <i>m</i>*<sub><i>M</i></sub> and valley degeneracy <i>g<sub>v</sub></i> (e.g., <i>g<sub>v</sub></i> = 2 at hexagonal K/K&prime;, <i>g<sub>v</sub></i> = 6 in Si), electrical transport obeys the harmonic <strong>conductivity effective mass</strong> <i>m</i>*<sub>c</sub> = ((1/<i>M</i>)&sum;1/<i>m</i>*<sub><i>i</i></sub>)<sup>&minus;1</sup>, whereas thermodynamic carrier density obeys the <strong>DOS effective mass</strong> <i>m</i>*<sub>DOS</sub>. Crucially, <i>m</i>*<sub>DOS</sub> can be extracted <em>directly</em> from the cumulative DFT state count <i>N</i><sub>cell</sub>(&Delta;<i>E</i>) without assuming single-valley parabolicity:</p>
-        ${eq(String.raw`\textbf{2D Slab:}\;\frac{m^*_{\mathrm{DOS}}}{m_0} = \frac{2\pi(\hbar^2/m_0)}{g_{\mathrm{s}}\,S_{\mathrm{cell}}}\frac{N_{\mathrm{cell}}(\Delta E)}{\Delta E}, \qquad \textbf{3D Bulk:}\;\frac{m^*_{\mathrm{DOS}}}{m_0} = \frac{\hbar^2}{2m_0\Delta E}\left(\frac{6\pi^2\,N_{\mathrm{cell}}(\Delta E)}{g_{\mathrm{s}}\,\Omega}\right)^{2/3}`, "6.3")}
-        <p>From <i>m</i>*<sub>DOS,e</sub>, <i>m</i>*<sub>DOS,h</sub>, band gap <i>E</i><sub>g</sub>, and dielectric constant &varepsilon;<sub>r</sub>, we obtain the effective densities of states <i>N</i><sub>c</sub>(<i>T</i>), <i>N</i><sub>v</sub>(<i>T</i>), intrinsic carrier density <i>n<sub>i</sub></i>(<i>T</i>), and <strong>Wannier–Mott exciton binding energy</strong> <i>E</i><sub>b</sub> &amp; Bohr radius <i>a</i><sub>B</sub>*:</p>
-        ${eq(String.raw`n_i(T) = \sqrt{N_{\mathrm{c}} N_{\mathrm{v}}}\,\exp\!\left(-\frac{E_{\mathrm{g}}}{2k_{\mathrm{B}}T}\right), \qquad \mu^*_{\mathrm{ex}} = \frac{m^*_{\mathrm{e}}\,m^*_{\mathrm{h}}}{m^*_{\mathrm{e}} + m^*_{\mathrm{h}}}, \qquad E_{\mathrm{b}}^{\mathrm{3D}} = 13.606\,\frac{\mu^*_{\mathrm{ex}}}{\varepsilon_{\mathrm{r}}^2}\;\mathrm{eV}, \qquad a_{\mathrm{B}}^* = a_0\,\frac{\varepsilon_{\mathrm{r}}}{\mu^*_{\mathrm{ex}}}`, "6.4")}
-
-        <h3>6.3 Carrier Mobility (&mu;<sub>e</sub>, &mu;<sub>h</sub>), Multi-Channel Scattering &amp; Diffusion</h3>
-        <p>In the relaxation-time approximation of the Boltzmann Transport Equation, scattering rates from acoustic phonons (ADP), polar optical phonons (POP), and ionized impurities (IMP) add via <strong>Matthiessen's Rule</strong>, and mobility connects directly to carrier diffusivity via the <strong>Einstein relation</strong>:</p>
-        ${eq(String.raw`\frac{1}{\tau_{\mathrm{tot}}} = \frac{1}{\tau_{\mathrm{ADP}}} + \frac{1}{\tau_{\mathrm{POP}}} + \frac{1}{\tau_{\mathrm{IMP}}}, \qquad \mu_{\mathrm{tot}} = \frac{e\,\tau_{\mathrm{tot}}}{m^*_{\mathrm{Drude}}}, \qquad D_c = \frac{\mu_{\mathrm{tot}}\,k_{\mathrm{B}}T}{e}`, "6.5")}
-        <p><strong>1. Acoustic Deformation Potential (Takagi 2D &amp; Bardeen–Shockley 3D):</strong> Longitudinal acoustic strain &varepsilon; shifts band edges by &Delta;<i>E</i><sub>edge</sub> = <i>E</i><sub>1</sub>&varepsilon;. Using in-plane stiffness <i>C</i><sub>2D</sub> = (1/<i>S</i><sub>0</sub>)(&part;<sup>2</sup><i>E</i>/&part;&varepsilon;<sup>2</sup>) (N/m) or bulk elastic constant <i>C</i><sub>3D</sub> = (1/&Omega;<sub>0</sub>)(&part;<sup>2</sup><i>E</i>/&part;&varepsilon;<sup>2</sup>) (GPa):</p>
-        ${eq(String.raw`\mu_{\mathrm{ADP,2D}} = \frac{e\hbar^3 C_{\mathrm{2D}}}{k_{\mathrm{B}}T\,m^*_\alpha\,m^*_{\mathrm{d}}\,E_1^2}, \qquad \mu_{\mathrm{ADP,3D}} = \frac{2\sqrt{2\pi}\,e\hbar^4 C_{\mathrm{3D}}}{3\,(k_{\mathrm{B}}T)^{3/2}\,m^*_\alpha\,(m^*_{\mathrm{d}})^{3/2}\,E_1^2}`, "6.6")}
-        <p><strong>2. Fr&ouml;hlich Polar Optical Phonon (POP) &amp; 3. Brooks–Herring Ionized Impurity (IMP):</strong> In polar crystals (&varepsilon;<sub>0</sub> &gt; &varepsilon;<sub>&infin;</sub>), LO phonons of energy &#8463;&omega;<sub>LO</sub> couple to carriers through the dimensionless Fr&ouml;hlich constant &alpha;<sub>F</sub>, while screened ionized impurities of density <i>N<sub>i</sub></i> dominate low-temperature transport (&gamma;<sub>BH</sub> = 24<i>m</i>*<i>k</i><sub>B</sub><i>T</i>/&hbar;<sup>2</sup>&beta;<sub>s</sub><sup>2</sup>):</p>
-        ${eq(String.raw`\alpha_{\mathrm{F}} = \frac{e^2}{4\pi\varepsilon_0\hbar}\!\left(\frac{1}{\varepsilon_\infty} - \frac{1}{\varepsilon_0}\right)\!\sqrt{\frac{m^*}{2\hbar\omega_{\mathrm{LO}}}}, \qquad \tau_{\mathrm{POP}} \approx \frac{e^{\hbar\omega_{\mathrm{LO}}/k_{\mathrm{B}}T} - 1}{2\alpha_{\mathrm{F}}\omega_{\mathrm{LO}}}, \qquad \mu_{\mathrm{IMP}} \propto \frac{\varepsilon_0^2\,(k_{\mathrm{B}}T)^{3/2}}{N_i\sqrt{m^*}\left[\ln(1+\gamma_{\mathrm{BH}}) - \frac{\gamma_{\mathrm{BH}}}{1+\gamma_{\mathrm{BH}}}\right]}`, "6.7")}
-
-        <h3>6.4 Drude Effective Mass (<i>m</i>*<sub>Drude</sub>) &amp; Drude Relaxation Time (&tau;<sub>e</sub>, &tau;<sub>h</sub>)</h3>
-        <p>When a semiconductor is doped to electron density <i>n</i> or hole density <i>p</i> (or in a metal at <i>E</i><sub>F</sub>), free carriers oscillate collectively at the <strong>Drude plasma frequency</strong> &omega;<sub>p</sub> and generate an intraband optical conductivity &sigma;<sub>Drude</sub>(&omega;) and dielectric tail &varepsilon;<sup>Drude</sup>(&omega;):</p>
-        ${eq(String.raw`\omega_{\mathrm{p},c}^2(\mu_c, T) = \frac{e^2}{\varepsilon_0\Omega}\sum_{n,\mathbf{k}} g_{\mathrm{s}}\,w_{\mathbf{k}}\,v_{n\mathbf{k}}^2\!\left(-\frac{\partial f_0}{\partial E}\right), \qquad m^*_{\mathrm{Drude},c}(n_c, T) = \frac{n_c\,e^2}{\varepsilon_0\,\omega_{\mathrm{p},c}^2}`, "6.8",
-          "For non-parabolic Kane bands at degenerate Fermi energy <i>E</i><sub>F</sub>, <i>m</i>*<sub>Drude</sub>(<i>E</i><sub>F</sub>) = <i>m</i>*<sub>0</sub>(1 + 2&alpha;<sub>K</sub><i>E</i><sub>F</sub>)—the Drude mass increases monotonically with doping.")}
-        ${eq(String.raw`\tau_c = \frac{\hbar}{\gamma_{\mathrm{D},c}} = \frac{\sigma_{0,c}\,m^*_{\mathrm{Drude},c}}{n_c\,e^2}, \qquad \varepsilon^{\mathrm{Drude}}(\omega) = \varepsilon_\infty - \frac{\omega_{\mathrm{p}}^2}{\omega(\omega + i\gamma_{\mathrm{D}})}, \qquad \sigma_{\mathrm{Drude}}(\omega) = \frac{n e^2 \tau / m^*_{\mathrm{Drude}}}{1 - i\omega\tau}`, "6.9",
-          "Drude relaxation time &tau; (fs) maps directly onto the optical damping rate &gamma;<sub>D</sub> (eV) via &tau;[fs] = 0.65821 / &gamma;<sub>D</sub>[eV] and controls the carrier mean free path &ell; = <i>v</i><sub>rms</sub>&tau;.")}
-
-        ${labBox("Compute Band/DOS Effective Mass, Mobility &amp; Drude &tau; on Real CASTEP Jobs", "transport", "Open m* & Drude Tab",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 🚀 m* &amp; Drude</strong> with a semiconductor job (e.g., 2D Janus <code>J1+4</code>, <i>E</i><sub>g</sub> = 0.987 eV at K).</li>
-            <li>Inspect the <strong>Conduction Band Edge (CBM)</strong> and <strong>Valence Band Edge (VBM)</strong> parabolic/Kane fits along <code>K &rarr; &Gamma;</code> and <code>K &rarr; M</code> (<i>m</i>*<sub>e</sub> = 0.648 <i>m</i><sub>0</sub>, <i>m</i>*<sub>h</sub> = 0.904 <i>m</i><sub>0</sub>, <i>R</i><sup>2</sup> = 0.985–0.998).</li>
-            <li>Compare <strong>DOS Mass (Band)</strong> vs. <strong>DOS Mass (DFT DOS)</strong>, toggle <strong>POP</strong> &amp; <strong>IMP</strong> scattering, sweep <strong>Drude m*(n,p) &amp; &#8463;&omega;<sub>p</sub></strong> or <strong>Drude &varepsilon;(&omega;) &amp; &sigma;<sub>1</sub>(&omega;)</strong>, and click <strong>⚡ e<sup>&minus;</sup>/h<sup>+</sup> Drude &rarr; Optical</strong> to inject your computed &#8463;&omega;<sub>p</sub> and &gamma;<sub>D</sub> straight into the Optical tab!</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "J. Bardeen & W. Shockley", title: "Deformation Potentials and Mobilities in Non-Polar Crystals", venue: "Phys. Rev. 80, 72–80", year: "1950", doi: "10.1103/PhysRev.80.72" },
-        { authors: "S. Takagi, A. Toriumi, M. Iwase & H. Tango", title: "On the Universality of Inversion Layer Mobility in Si MOSFET's (2D Acoustic Deformation Potential)", venue: "IEEE Trans. Electron Devices 41, 2357–2362", year: "1994", doi: "10.1109/16.337449" },
-        { authors: "E. O. Kane", title: "Band Structure of Indium Antimonide (Non-Parabolic Dispersion Model)", venue: "J. Phys. Chem. Solids 1, 249–261", year: "1957", doi: "10.1016/0022-3697(57)90013-6" },
-        { authors: "H. Fröhlich", title: "Electrons in Lattice Fields (Polar Optical Phonon Coupling)", venue: "Adv. Phys. 3, 325–361", year: "1954", doi: "10.1080/00018735400101213" },
-        { authors: "H. Brooks", title: "Theory of the Electrical Properties of Germanium and Silicon (Brooks–Herring Impurity Scattering)", venue: "Adv. Electron. Electron Phys. 7, 85–182", year: "1955", doi: "10.1016/S0065-2539(08)60957-9" },
-        { authors: "G. K. H. Madsen & D. J. Singh", title: "BoltzTraP: A Code for Calculating Band-Structure Dependent Quantities", venue: "Comput. Phys. Commun. 175, 67–71", year: "2006", doi: "10.1016/j.cpc.2006.03.007" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 7: LINEAR-RESPONSE OPTICAL PROPERTIES & KRAMERS-KRONIG RELATIONS
-    // =========================================================================
-    {
-      id: "lec7",
-      num: 7,
-      shortTab: "L7: Optical & KK",
-      level: "Advanced",
-      levelClass: "adv",
-      readTime: "18 min",
-      toolPane: "optics",
-      toolName: "Optical Tab",
-      title: "Lecture 7: Linear-Response Optical Properties, Dielectric Tensor &amp; Kramers–Kronig Relations",
-      subtitle: "From dipole momentum matrix elements in CASTEP <code>*.ome_bin</code> to complex dielectric tensor &varepsilon;(&omega;), f-sum rule, polarization anisotropy, absorption &alpha;(&omega;), EELS, and Tauc gaps.",
-      keywords: "optical properties dielectric function epsilon1 epsilon2 kramers kronig f-sum rule ome_bin momentum matrix dipole polarized unpolarized polycrystalline scissors levine allan absorption refractive index reflectivity eels loss function tauc plot gw bse exciton",
-      objectives: [
-        "Derive the interband imaginary dielectric tensor &varepsilon;<sub>2</sub>(&omega;) from Fermi's Golden Rule and CASTEP <code>*.ome_bin</code> momentum matrix elements.",
-        "Apply the Kramers–Kronig causal relation, optical f-sum rule, Levine–Allan scissors shift, and intraband Drude term.",
-        "Distinguish Polarized, Unpolarized (normal to incidence q), and Polycrystalline (isotropic trace) tensor projections.",
-        "Convert &varepsilon;<sub>1</sub>(&omega;), &varepsilon;<sub>2</sub>(&omega;) into refractive index n/k, absorption &alpha;(&omega;), reflectivity R(&omega;), EELS L(&omega;), optical conductivity &sigma;<sub>1</sub>(&omega;), and Tauc optical gap."
-      ],
-      contentHtml: `
-        <h3>7.1 Complex Dielectric Tensor &amp; Interband Transitions (<code>*.ome_bin</code>)</h3>
-        <p>When light of photon energy &#8463;&omega; illuminates a crystal, vertical interband transitions promote electrons from occupied valence bands <i>v</i> to unoccupied conduction bands <i>c</i> at virtually unchanged wavevector ${vec('k')} (<i>q</i><sub>photon</sub> &approx; 0). Within the independent-particle dipole approximation (IPA / Fermi's Golden Rule), the imaginary part of the symmetrized 3&times;3 dielectric tensor &varepsilon;<sub>2,&alpha;&beta;</sub>(&omega;) is built directly from the optical momentum matrix elements ${vec('p')}<sub><i>cv</i>${vec('k')}}</sub> = &lang;&psi;<sub><i>c</i>${vec('k')}}</sub>|${hat('p')}|&psi;<sub><i>v</i>${vec('k')}}</sub>&rang; stored in CASTEP binary <code>*.ome_bin</code> files:</p>
-        ${eq(String.raw`\varepsilon_{2,\alpha\beta}(\omega) = \frac{4\pi^2 e^2}{\Omega m_0^2 \omega^2}\sum_{v,c,\mathbf{k}} g_{\mathrm{s}}\,w_{\mathbf{k}}\,(f_{v\mathbf{k}} - f_{c\mathbf{k}})\allowbreak\,\langle \psi_{c\mathbf{k}}|\hat{p}_\alpha|\psi_{v\mathbf{k}}\rangle\allowbreak\langle \psi_{v\mathbf{k}}|\hat{p}_\beta|\psi_{c\mathbf{k}}\rangle\allowbreak\,\delta(E_{c\mathbf{k}} - E_{v\mathbf{k}} - \hbar\omega)`, "7.1",
-          "A rigid <strong>Levine–Allan scissors shift</strong> &Delta;<sub>sc</sub> corrects semilocal PBE gap underestimation (<i>E<sub>c</sub></i> &minus; <i>E<sub>v</sub></i> &rarr; <i>E<sub>c</sub></i> &minus; <i>E<sub>v</sub></i> + &Delta;<sub>sc</sub>) while renormalizing matrix elements by (<i>E<sub>cv</sub></i> + &Delta;<sub>sc</sub>)/<i>E<sub>cv</sub></i> to preserve the optical f-sum rule.")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 118" width="100%" height="118" role="img" aria-label="First-Principles Optical Tensor Calculation Pipeline">
-            <defs>
-              <marker id="dftArrOpt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
-              </marker>
-            </defs>
-            <rect x="8" y="24" width="150" height="68" rx="8" fill="#fdf3dc" stroke="#b45309" stroke-width="1.6"/>
-            <text x="83" y="47" text-anchor="middle" font-size="11" font-weight="800" fill="#78350f">1. CASTEP Optics</text>
-            <text x="83" y="64" text-anchor="middle" font-size="9.5" font-family="ui-monospace, Consolas, monospace" fill="#5c493c">*.ome_bin + *.bands</text>
-            <text x="83" y="80" text-anchor="middle" font-size="9.5" fill="#92400e">Dipole &lang;c|p|v&rang; + E<tspan dy="2" font-size="7.5">nk</tspan></text>
-
-            <line x1="158" y1="58" x2="184" y2="58" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#dftArrOpt)"/>
-
-            <rect x="188" y="24" width="154" height="68" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-            <text x="265" y="47" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">2. Tensor &varepsilon;<tspan dy="2" font-size="8">2</tspan><tspan dy="-2">(&omega;)</tspan></text>
-            <text x="265" y="64" text-anchor="middle" font-size="10" fill="#334155">3&times;3 Interband Sum</text>
-            <text x="265" y="80" text-anchor="middle" font-size="9.5" fill="#1d4ed8">+ Smearing &sigma; &amp; Scissors &Delta;</text>
-
-            <line x1="342" y1="58" x2="368" y2="58" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#dftArrOpt)"/>
-
-            <rect x="372" y="24" width="152" height="68" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-            <text x="448" y="47" text-anchor="middle" font-size="11" font-weight="800" fill="#1e3a8a">3. Kramers–Kronig</text>
-            <text x="448" y="64" text-anchor="middle" font-size="10" fill="#334155">Causal Transform &rarr; &varepsilon;<tspan dy="2" font-size="8">1</tspan><tspan dy="-2">(&omega;)</tspan></text>
-            <text x="448" y="80" text-anchor="middle" font-size="9.5" fill="#1d4ed8">+ Intraband Drude (&omega;<tspan dy="2" font-size="7.5">p</tspan><tspan dy="-2">, &gamma;</tspan><tspan dy="2" font-size="7.5">D</tspan><tspan dy="-2">)</tspan></text>
-
-            <line x1="524" y1="58" x2="550" y2="58" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#dftArrOpt)"/>
-
-            <rect x="554" y="24" width="136" height="68" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
-            <text x="622" y="47" text-anchor="middle" font-size="11" font-weight="800" fill="#5b21b6">4. Geometry</text>
-            <text x="622" y="64" text-anchor="middle" font-size="10" fill="#4c1d95">Polarized (e)</text>
-            <text x="622" y="80" text-anchor="middle" font-size="10" fill="#4c1d95">Unpol. (q) / Poly</text>
-
-            <line x1="690" y1="58" x2="716" y2="58" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#dftArrOpt)"/>
-
-            <rect x="720" y="24" width="132" height="68" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.8"/>
-            <text x="786" y="47" text-anchor="middle" font-size="11" font-weight="800" fill="#065f46">5. Spectra</text>
-            <text x="786" y="64" text-anchor="middle" font-size="10" fill="#047857">n, k, &alpha;, R, L, &sigma;<tspan dy="2" font-size="7.5">1</tspan></text>
-            <text x="786" y="80" text-anchor="middle" font-size="9.5" fill="#065f46">&amp; Tauc Optical E<tspan dy="2" font-size="7.5">g</tspan></text>
-          </svg>
-        </div>
-
-        <h3>7.2 Causality, Kramers–Kronig Transform &amp; Optical f-Sum Rule</h3>
-        <p>Because electromagnetic polarization cannot precede the incident field (causality), the real dispersive part &varepsilon;<sub>1,&alpha;&beta;</sub>(&omega;) follows uniquely from &varepsilon;<sub>2,&alpha;&beta;</sub>(&omega;) via the Cauchy principal-value <strong>Kramers–Kronig transform</strong>, while total oscillator strength satisfies the <strong>Thomas–Reiche–Kuhn f-sum rule</strong>:</p>
-        ${eq(String.raw`\varepsilon_{1,\alpha\beta}(\omega) = \delta_{\alpha\beta} + \frac{2}{\pi}\,\mathcal{P}\!\int_0^\infty \frac{\omega'\,\varepsilon_{2,\alpha\beta}(\omega')}{\omega'^2 - \omega^2}\,\mathrm{d}\omega', \qquad \int_0^\infty \omega\,\varepsilon_2(\omega)\,\mathrm{d}\omega = \frac{\pi}{2}\,\omega_{\mathrm{p,val}}^2`, "7.2",
-          "Evaluating at &omega; = 0 yields the electronic static dielectric constant &varepsilon;<sub>1</sub>(0) = &varepsilon;<sub>&infin;</sub> and static refractive index <i>n</i>(0) = &radic;&varepsilon;<sub>1</sub>(0). Sufficient unoccupied bands (<code>optics_nbands</code>) must be included so the f-sum rule converges.")}
-
-        <h3>7.3 Polarization Geometries (Crystal Anisotropy)</h3>
-        <p>In anisotropic materials (especially 2D layered crystals where in-plane &varepsilon;<sub><i>xx</i></sub> = &varepsilon;<sub><i>yy</i></sub> differs dramatically from out-of-plane &varepsilon;<sub><i>zz</i></sub>), the scalar response &varepsilon;(&omega;) depends on how light propagates relative to the crystal axes:</p>
-        <table class="dft-table">
-          <thead><tr><th>Calculation Mode</th><th>Physical Geometry</th><th>Tensor Projection Formula</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Polarized</strong></td><td>Linearly polarized electric field along unit vector <b>e</b></td><td>&varepsilon;<sub>pol</sub>(&omega;) = <b>e</b><sup>T</sup> &middot; <b>&varepsilon;</b>(&omega;) &middot; <b>e</b></td></tr>
-            <tr><td><strong>Unpolarized</strong></td><td>Randomly polarized beam propagating along incidence <b>q</b> (<b>E</b> &perp; <b>q</b>)</td><td>&varepsilon;<sub>unpol</sub>(&omega;) = &frac12;[Tr(<b>&varepsilon;</b>) &minus; <b>q</b><sup>T</sup> &middot; <b>&varepsilon;</b> &middot; <b>q</b>]</td></tr>
-            <tr><td><strong>Polycrystalline</strong></td><td>Powder / randomly oriented grains (isotropic average)</td><td>&varepsilon;<sub>poly</sub>(&omega;) = &frac13;(&varepsilon;<sub><i>xx</i></sub> + &varepsilon;<sub><i>yy</i></sub> + &varepsilon;<sub><i>zz</i></sub>)</td></tr>
-          </tbody>
-        </table>
-
-        <h3>7.4 Derived Optical Functions, Optical Conductivity &amp; Tauc Optical Gap</h3>
-        <p>From the complex dielectric function &varepsilon;(&omega;) = &varepsilon;<sub>1</sub>(&omega;) + <i>i</i>&varepsilon;<sub>2</sub>(&omega;) = (<i>n</i> + <i>ik</i>)<sup>2</sup>, every measurable optical spectrum follows analytically:</p>
-        ${eq(String.raw`n(\omega) = \frac{1}{\sqrt{2}}\left[\sqrt{\varepsilon_1^2 + \varepsilon_2^2} + \varepsilon_1\right]^{1/2}, \qquad k(\omega) = \frac{1}{\sqrt{2}}\left[\sqrt{\varepsilon_1^2 + \varepsilon_2^2} - \varepsilon_1\right]^{1/2}`, "7.3")}
-        ${eq(String.raw`\alpha(\omega) = \frac{2\omega\,k(\omega)}{c}, \qquad R(\omega) = \frac{(n - 1)^2 + k^2}{(n + 1)^2 + k^2}, \qquad L(\omega) = \frac{\varepsilon_2}{\varepsilon_1^2 + \varepsilon_2^2}, \qquad \sigma_1(\omega) = \varepsilon_0\omega\varepsilon_2(\omega)`, "7.4",
-          "Peaks in the Electron Energy Loss Function <i>L</i>(&omega;) = Im(&minus;1/&varepsilon;) mark collective bulk plasmon resonances (&#8463;&omega;<sub>p</sub>). Note: Materials Studio CASTEP plots &alpha; = 2<i>k</i>/&lambda; whereas SI optics textbooks use 4&pi;<i>k</i>/&lambda;—both conventions are selectable in our Optical <strong>More...</strong> menu.")}
-        ${eq(String.raw`(\alpha\,\hbar\omega)^{1/r} = A\left(\hbar\omega - E_{\mathrm{g}}^{\mathrm{opt}}\right), \qquad r = \frac{1}{2}\;(\text{direct allowed}), \quad r = 2\;(\text{indirect allowed})`, "7.5",
-          "<strong>Tauc Relation:</strong> Extrapolating the linear absorption onset of (&alpha;&#8463;&omega;)<sup>2</sup> (direct) or (&alpha;&#8463;&omega;)<sup>1/2</sup> (indirect) to zero gives the optical band gap <i>E</i><sub>g</sub><sup>opt</sup>.")}
-
-        ${tipBox("When Independent-Particle DFT Optics Needs GW + BSE",
-          "Standard DFT optical spectra (Eq. 7.1) neglect electron–hole Coulomb attraction (excitons). In 3D bulk covalent semiconductors with large dielectric screening (&varepsilon;<sub>r</sub> &gt; 10), IPA + Scissors matches experiment very well. In atomically thin 2D monolayers (MoS<sub>2</sub>, WS<sub>2</sub>, Janus TMDCs) where reduced screening creates large exciton binding energies (<i>E</i><sub>b</sub> = 0.3–0.8 eV), the <strong>optical gap</strong> satisfies <i>E</i><sub>g</sub><sup>opt</sup> = <i>E</i><sub>g</sub><sup>QP</sup> &minus; <i>E</i><sub>b</sub>, requiring many-body <i>GW</i> + Bethe–Salpeter Equation (BSE) for exact excitonic peak positions.")}
-
-        ${labBox("Explore Full 3&times;3 Optical Tensor, Anisotropy &amp; Tauc Fit", "optics", "Open Optical Tab",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 🌈 Optical</strong> and load an <code>Optical CASTEP Energy</code> folder containing <code>*_Optics.ome_bin</code> and <code>*_Optics.bands</code>.</li>
-            <li>Switch <strong>Mode</strong> between <code>Polarized</code> (test <code>[100]</code> in-plane vs. <code>[001]</code> out-of-plane), <code>Unpolarized</code>, and <code>Polycrystalline</code>, and adjust Gaussian smearing &sigma; (default 0.50 eV) or <strong>Scissors</strong> shift &Delta;.</li>
-            <li>Inspect the <strong>4-Panel Overview</strong> (Dielectric &varepsilon;<sub>1</sub>/&varepsilon;<sub>2</sub>, Absorption &alpha;, Refractive <i>n/k</i>, and Reflectivity <i>R</i> &amp; EELS <i>L</i>) with the rainbow Visible Light band (1.65–3.26 eV), or switch to <strong>Tauc Optical Gap Fit</strong> and <strong>Anisotropy Comparison</strong>. Right-click any individual chart panel to copy it cleanly at 400–600 DPI!</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "H. Ehrenreich & M. H. Cohen", title: "Self-Consistent Field Approach to the Many-Electron Problem (RPA Dielectric Tensor)", venue: "Phys. Rev. 115, 786–790", year: "1959", doi: "10.1103/PhysRev.115.786" },
-        { authors: "M. Gajdoš, K. Hummer, G. Kresse, J. Furthmüller & F. Bechstedt", title: "Linear Optical Properties in the Projector-Augmented Wave Methodology", venue: "Phys. Rev. B 73, 045112", year: "2006", doi: "10.1103/PhysRevB.73.045112" },
-        { authors: "Z. H. Levine & D. C. Allan", title: "Linear Optical Response in Silicon and Germanium Including Self-Energy Effects (Scissors Operator)", venue: "Phys. Rev. Lett. 63, 1719–1722", year: "1989", doi: "10.1103/PhysRevLett.63.1719" },
-        { authors: "J. Tauc, R. Grigorovici & A. Vancu", title: "Optical Properties and Electronic Structure of Amorphous Germanium (Tauc Plot)", venue: "Phys. Status Solidi (b) 15, 627–637", year: "1966", doi: "10.1002/pssb.19660150224" },
-        { authors: "G. Onida, L. Reining & A. Rubio", title: "Electronic Excitations: Density-Functional Versus Many-Body Green's-Function Approaches (GW + BSE)", venue: "Rev. Mod. Phys. 74, 601–659", year: "2002", doi: "10.1103/RevModPhys.74.601" },
-        { authors: "M. Fox", title: "Optical Properties of Solids (2nd Edition)", venue: "Oxford University Press (ISBN 978-0199573370)", year: "2010", doi: "" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 8: CHARGE DENSITY DIFFERENCE (Δρ), CHARGE TRANSFER & ELF
-    // =========================================================================
-    {
-      id: "lec8",
-      num: 8,
-      shortTab: "L8: \u0394\u03c1 & ELF",
-      level: "Interm. → Adv.",
-      levelClass: "adv",
-      readTime: "16 min",
-      toolPane: "chdiff",
-      toolName: "Charge Diff (\u0394\u03c1)",
-      title: "Lecture 8: Charge Density Difference (&Delta;&rho;), Planar Charge Transfer, Work Function &amp; ELF",
-      subtitle: "Visualizing real-space bond formation, interfacial electron accumulation/depletion, integrated charge transfer &Delta;Q(z), dipole-corrected work functions, Bader QTAIM, and ELF bonding topology.",
-      keywords: "charge density difference chdiff charg_frm deformation density planar average integrated charge transfer deltaQ work function dipole correction elf electron localization function bader qtaim isosurface",
-      objectives: [
-        "Distinguish deformation density (*.chdiff) from interfacial/adsorption differential density (&rho;<sub>AB</sub> &minus; &rho;<sub>A</sub> &minus; &rho;<sub>B</sub>).",
-        "Integrate 3D &Delta;&rho;(x,y,z) into 1D planar-averaged &Delta;&rho;(z) and cumulative electron transfer &Delta;Q(z).",
-        "Compute work functions &Phi; and interface dipole shifts &Delta;&Phi; via the Helmholtz equation and Neugebauer–Scheffler dipole correction.",
-        "Interpret Electron Localization Function (ELF) topology and compare Mulliken, Hirshfeld, and Bader QTAIM atomic charges."
-      ],
-      contentHtml: `
-        <h3>8.1 Two Physical Definitions of Charge Density Difference (&Delta;&rho;)</h3>
-        <p>Total valence electron density &rho;(${vec('r')}) is dominated by nearly spherical core-adjacent shells, masking subtle chemical bonding rearrangements. Subtracting a well-defined reference isolates exact electron redistribution (yellow: accumulation +&Delta;&rho;, cyan: depletion &minus;&Delta;&rho;):</p>
-        ${eq(String.raw`\textbf{Deformation Density:}\quad \Delta\rho_{\mathrm{def}}(\mathbf{r}) = \rho_{\mathrm{SCF}}(\mathbf{r}) - \sum_I \rho_I^{\mathrm{free\ atom}}(\mathbf{r})`, "8.1",
-          "Shows how neutral isolated atoms deform upon crystal bond formation—positive accumulation lobes along bond midpoints directly expose covalent shared electron pairs.")}
-        ${eq(String.raw`\textbf{Interfacial / Adsorption Density:}\quad \Delta\rho_{\mathrm{ads}}(\mathbf{r}) = \rho_{\mathrm{AB}}(\mathbf{r}) - \rho_{\mathrm{A}}(\mathbf{r}) - \rho_{\mathrm{B}}(\mathbf{r})`, "8.2",
-          "Must be computed on the <em>exact same FFT grid, supercell dimensions, and fixed atomic coordinates</em> for the combined system (AB) and isolated fragments (A = slab, B = adsorbate or second 2D layer).")}
-
-        <h3>8.2 1D Planar-Averaged &Delta;&rho;(<i>z</i>) &amp; Integrated Charge Transfer &Delta;<i>Q</i>(<i>z</i>)</h3>
-        <p>For 2D surfaces, van der Waals heterojunctions (e.g., <code>WS<sub>2</sub>/MoSe<sub>2</sub></code>), and adsorbed catalysts, integrating &Delta;&rho;(<i>x</i>,<i>y</i>,<i>z</i>) across the in-plane unit cell area <i>S<sub>ab</sub></i> collapses 3D clouds into a quantitative 1D charge-transfer curve along surface normal <i>z</i>:</p>
-        ${eq(String.raw`\Delta\rho_{\mathrm{1D}}(z) = \iint_{S_{ab}} \Delta\rho(x,y,z)\,\mathrm{d}x\,\mathrm{d}y, \qquad \Delta Q(z) = \int_0^z \Delta\rho_{\mathrm{1D}}(z')\,\mathrm{d}z'`, "8.3",
-          "Charge conservation guarantees &Delta;<i>Q</i>(<i>c</i>) = 0 across the full cell. The extremum max |&Delta;<i>Q</i>(<i>z</i>)| at the interfacial zero-crossing plane gives the exact number of electrons transferred from donor to acceptor layer.")}
-
-        <h3>8.3 Work Function (&Phi;), Dipole Correction &amp; Electron Localization Function (ELF)</h3>
-        <p>The <strong>work function</strong> &Phi; is the minimum energy to remove an electron from <i>E</i><sub>F</sub> into the flat vacuum electrostatic potential <i>V</i><sub>vac</sub>. Interfacial charge transfer induces a surface dipole &Delta;&mu;<sub><i>z</i></sub> that shifts &Phi; via the Helmholtz equation. In asymmetric slabs (Janus monolayers or single-sided adsorption), a sawtooth <strong>Neugebauer–Scheffler dipole correction</strong> eliminates artificial periodic electric fields across the vacuum:</p>
-        ${eq(String.raw`\Phi = V_{\mathrm{vac}} - E_{\mathrm{F}}, \qquad \Delta\Phi = -\frac{e}{\varepsilon_0}\Delta\mu_z = -\frac{e}{\varepsilon_0 S_{ab}}\int z\,\Delta\rho_{\mathrm{1D}}(z)\,\mathrm{d}z`, "8.4")}
-        <p>To classify local electron pairing without a promolecule reference, Becke and Edgecombe formulated the dimensionless <strong>Electron Localization Function (ELF)</strong> &isin; [0, 1] comparing the excess Pauli kinetic energy density <i>D</i>(${vec('r')}) to a uniform electron gas <i>D</i><sub>h</sub>(${vec('r')}) = (3/10)(3&pi;<sup>2</sup>)<sup>2/3</sup><i>n</i><sup>5/3</sup>:</p>
-        ${eq(String.raw`\mathrm{ELF}(\mathbf{r}) = \frac{1}{1 + \left[D(\mathbf{r}) / D_{\mathrm{h}}(\mathbf{r})\right]^2}, \qquad D(\mathbf{r}) = \frac{1}{2}\sum_i \left|\nabla\phi_i\right|^2 - \frac{1}{8}\frac{|\nabla n|^2}{n}`, "8.5",
-          "<strong>ELF = 1.0:</strong> perfect spin-paired localization (covalent bonds, lone pairs); <strong>ELF &approx; 0.5:</strong> homogeneous electron gas (metallic bonding); <strong>ELF &rarr; 0:</strong> low-density closed-shell ionic regions.")}
-
-        <h3>8.4 Comparing Atomic Charge Partitioning Schemes</h3>
-        <p>Because "atomic charge" inside a solid is not a unique quantum observable, DFT employs four complementary partitioning schemes—including <strong>Bader's Quantum Theory of Atoms in Molecules (QTAIM)</strong>, which divides space strictly along zero-flux density surfaces &nabla;&rho;(${vec('r')}) &middot; ${vec('n')} = 0:</p>
-        <table class="dft-table">
-          <thead><tr><th>Method</th><th>Partitioning Principle</th><th>Basis Dependence</th><th>Best Use &amp; Caveats</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Mulliken (LCAO)</strong></td><td>Projects plane waves onto atomic orbitals; splits overlap equally</td><td>Moderate (sensitive to spilling)</td><td>Gives <strong>Bond Overlap Population</strong> &amp; orbital <i>s/p/d</i> breakdown in CASTEP</td></tr>
-            <tr><td><strong>Hirshfeld</strong></td><td>Real-space stockholder weights <i>w<sub>I</sub></i> = &rho;<sub><i>I</i></sub><sup>free</sup> / &sum;&rho;<sub><i>J</i></sub><sup>free</sup></td><td>None (density-only)</td><td>Smooth trends &amp; TS vdW volumes; magnitudes tend to be small (&sim;0.3&times; formal)</td></tr>
-            <tr><td><strong>Bader (QTAIM)</strong></td><td>Topological zero-flux basins (&nabla;&rho; &middot; <b>n</b> = 0)</td><td>None (fine FFT grid)</td><td>Quantitative ionic/adsorption charge transfer (requires core + valence density)</td></tr>
-            <tr><td><strong>Born Effective Charge <i>Z</i>*</strong></td><td>Dynamic polarization response <i>Z</i>*<sub>&alpha;&beta;</sub> = &Omega;&part;<i>P</i><sub>&alpha;</sub>/&part;<i>u</i><sub>&beta;</sub></td><td>None (DFPT)</td><td>Ferroelectrics (BaTiO<sub>3</sub>), LO–TO phonon splitting, dynamical covalency</td></tr>
-          </tbody>
-        </table>
-
-        ${labBox("Visualize Synchronized 3D Clouds, 2D Contour Slices &amp; 1D &Delta;Q(z)", "chdiff", "Open Charge Diff (\u0394\u03c1) Tab",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 🔋 Charge Diff</strong> to inspect any CASTEP <code>*.chdiff</code> output (or switch <strong>&Delta;&rho; Source</strong> to <code>Differential *.charg_frm (AB &minus; A &minus; B)</code> to upload three separate fragment grids).</li>
-            <li>Adjust <strong>Plane</strong> (<code>(010)</code>, <code>(100)</code>, <code>(001)</code>), slide <strong>Pos</strong> through atomic layers, tune <strong>Iso (e/&Aring;<sup>3</sup>)</strong>, and read quantitative <code>Max |&Delta;Q(z)|</code> in the <strong>1D Planar Profile</strong> panel.</li>
-            <li>Click <strong>🧱 3D Overlay</strong> to project volumetric &Delta;&rho; isosurfaces directly inside the interactive 3D Crystal Viewer!</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "A. D. Becke & K. E. Edgecombe", title: "A Simple Measure of Electron Localization in Atomic and Molecular Systems (ELF)", venue: "J. Chem. Phys. 92, 5397–5403", year: "1990", doi: "10.1063/1.458517" },
-        { authors: "B. Silvi & A. Savin", title: "Classification of Chemical Bonds Based on Topological Analysis of Electron Localization Functions", venue: "Nature 371, 683–686", year: "1994", doi: "10.1038/371683a0" },
-        { authors: "R. F. W. Bader", title: "A Quantum Theory of Molecular Structure and Its Applications (QTAIM)", venue: "Chem. Rev. 91, 893–928", year: "1991", doi: "10.1021/cr00005a013" },
-        { authors: "G. Henkelman, A. Arnaldsson & H. Jónsson", title: "A Fast and Robust Algorithm for Bader Decomposition of Charge Density", venue: "Comput. Mater. Sci. 36, 354–360", year: "2006", doi: "10.1016/j.commatsci.2005.04.010" },
-        { authors: "J. Neugebauer & M. Scheffler", title: "Adsorbate-Substrate and Adsorbate-Adsorbate Interactions of Na and K Adlayers on Al(111) (Dipole Correction)", venue: "Phys. Rev. B 46, 16067–16080", year: "1992", doi: "10.1103/PhysRevB.46.16067" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 9: SPIN-POLARIZED DFT, MAGNETISM, MULLIKEN/HIRSHFELD & SPIN MATRIX
-    // =========================================================================
-    {
-      id: "lec9",
-      num: 9,
-      shortTab: "L9: Spin & Mulliken",
-      level: "Advanced",
-      levelClass: "adv",
-      readTime: "20 min",
-      toolPane: "mulliken",
-      toolName: "Mulliken & Spin",
-      title: "Lecture 9: Spin-Polarized DFT, Magnetism, Exchange Coupling, Mulliken/Hirshfeld &amp; Spin Matrix",
-      subtitle: "From collinear LSDA, Stoner ferromagnetism, and Heisenberg exchange <i>J<sub>ij</sub></i> to non-collinear SOC, overlap bond populations, and orbital-resolved 5&times;5 <i>d</i>-orbital spin matrices.",
-      keywords: "spin polarized magnetism lsda stoner heisenberg exchange curie temperature non-collinear soc spin orbit coupling mae ferromagnetic fm antiferromagnetic afm ferrimagnetic fim mulliken hirshfeld bond population spin matrix crystal field t2g eg d-orbital",
-      objectives: [
-        "Formulate collinear spin-polarized DFT (<i>n</i><sub>&uarr;</sub>, <i>n</i><sub>&darr;</sub>), Stoner ferromagnetism, and non-collinear vector magnetization with Spin–Orbit Coupling (SOC).",
-        "Differentiate Ferromagnetic (FM), Antiferromagnetic (AFM), and Ferrimagnetic (FiM) states and map DFT energies onto the Heisenberg model <i>J<sub>ij</sub></i> &amp; Curie temperature <i>T</i><sub>C</sub>.",
-        "Contrast Mulliken LCAO atomic/bond populations with Hirshfeld stockholder charges.",
-        "Interpret the 5&times;5 <i>d</i>-orbital Spin Matrix via crystal-field splitting (<i>t</i><sub>2g</sub> vs. <i>e</i><sub>g</sub>) and Goodenough–Kanamori superexchange."
-      ],
-      contentHtml: `
-        <h3>9.1 Collinear Spin-Polarized DFT, Stoner Criterion &amp; Non-Collinear SOC</h3>
-        <p>In open-shell transition metals, defects, and radicals, spin-up (&uarr;, &alpha;) and spin-down (&darr;, &beta;) electrons experience distinct exchange potentials because Pauli exchange acts solely between parallel spins. Spin-polarized DFT splits total density and magnetization density into two coupled channels:</p>
-        ${eq(String.raw`n(\mathbf{r}) = n_\uparrow(\mathbf{r}) + n_\downarrow(\mathbf{r}), \qquad m(\mathbf{r}) = n_\uparrow(\mathbf{r}) - n_\downarrow(\mathbf{r}), \qquad M_{\mathrm{net}} = \mu_{\mathrm{B}}\int m(\mathbf{r})\,\mathrm{d}^3\mathbf{r}`, "9.1",
-          "Comparing net moment <i>M</i><sub>net</sub> = &sum;&mu;<sub><i>I</i></sub> against absolute moment <i>M</i><sub>abs</sub> = &sum;|&mu;<sub><i>I</i></sub>| identifies the magnetic phase: <strong>FM</strong> (|<i>M</i><sub>net</sub>| &approx; <i>M</i><sub>abs</sub>), <strong>AFM</strong> (<i>M</i><sub>net</sub> &approx; 0, <i>M</i><sub>abs</sub> &gt; 0), or <strong>FiM</strong> (0 &lt; |<i>M</i><sub>net</sub>| &lt; <i>M</i><sub>abs</sub>). In itinerant metals, spontaneous spin splitting occurs when the <strong>Stoner Criterion</strong> <i>I</i><sub>Stoner</sub> &middot; <i>g</i>(<i>E</i><sub>F</sub>) &gt; 1 is met.")}
-        <p>Mapping total energies of FM and AFM spin configurations onto the <strong>Heisenberg Spin Hamiltonian</strong> determines inter-site magnetic exchange constants <i>J<sub>ij</sub></i> and the mean-field Curie/N&eacute;el ordering temperature <i>T</i><sub>C</sub>, while relativistic <strong>Spin–Orbit Coupling (SOC)</strong> (&lambda;<sub>SOC</sub>&thinsp;<b>L</b>&middot;<b>S</b>) with 2-component Pauli spinors yields the <strong>Magnetic Anisotropy Energy (MAE)</strong>:</p>
-        ${eq(String.raw`\hat{H}_{\mathrm{spin}} = -\sum_{i < j} J_{ij}\,\mathbf{S}_i \cdot \mathbf{S}_j, \qquad T_{\mathrm{C}}^{\mathrm{MF}} = \frac{2 z J\,S(S+1)}{3 k_{\mathrm{B}}}, \qquad \mathrm{MAE} = E_{\parallel} - E_{\perp}`, "9.2",
-          "Positive <i>J</i> &gt; 0 favors ferromagnetism; negative <i>J</i> &lt; 0 favors antiferromagnetism (governed in oxides and cyanides like KCoHCF by the Goodenough–Kanamori–Anderson superexchange rules).")}
-
-        <h3>9.2 Mulliken Population, Overlap Bond Population &amp; Hirshfeld Charges</h3>
-        <p>Because plane waves span the entire unit cell, CASTEP projects converged Bloch states onto a localized atomic-orbital basis {&chi;<sub>&mu;</sub>} (Segall–Pickard formalism) to compute the density matrix <b>P</b> and overlap matrix <b>S</b>:</p>
-        ${eq(String.raw`q_I^{\mathrm{Mulliken}} = Z_I^{\mathrm{val}} - \sum_{\mu \in I}(\mathbf{P}\mathbf{S})_{\mu\mu}, \qquad P_{IJ}^{\mathrm{bond}} = 2\sum_{\mu\in I,\,\nu\in J} P_{\mu\nu}\,S_{\nu\mu}`, "9.3",
-          "<strong>Mulliken Bond Population <i>P</i><sub><i>IJ</i></sub>:</strong> large positive values (+0.5 to +1.9, e.g., C&equiv;N or Si–N) indicate strong <strong>covalent</strong> bonding; values near 0 indicate <strong>ionic</strong> character; negative values denote <strong>antibonding</strong> repulsion.")}
-        <p><strong>Hirshfeld ("Stockholder") Population Analysis</strong> partitions real-space density directly using promolecule atomic weights, making Hirshfeld charges basis-set-independent:</p>
-        ${eq(String.raw`w_I(\mathbf{r}) = \frac{\rho_I^{\mathrm{free}}(\mathbf{r})}{\sum_J \rho_J^{\mathrm{free}}(\mathbf{r})}, \qquad q_I^{\mathrm{Hirsh}} = Z_I^{\mathrm{val}} - \int w_I(\mathbf{r})\,\rho_{\mathrm{SCF}}(\mathbf{r})\,\mathrm{d}^3\mathbf{r}`, "9.4")}
-
-        <h3>9.3 Orbital-Resolved Spin Density Matrix &amp; Crystal-Field Splitting</h3>
-        <p>Decomposing atomic spin moments &mu;<sub><i>I</i></sub> = &sum;<sub><i>l</i>,<i>m</i></sub> (<i>n</i><sub><i>I</i>,<i>lm</i></sub><sup>&uarr;</sup> &minus; <i>n</i><sub><i>I</i>,<i>lm</i></sub><sup>&darr;</sup>)&thinsp;&mu;<sub>B</sub> across individual magnetic quantum numbers—<i>p<sub>x</sub></i>, <i>p<sub>y</sub></i>, <i>p<sub>z</sub></i> and the five <i>d</i>-orbitals (<i>d</i><sub><i>z</i><sup>2</sup></sub>, <i>d<sub>zy</sub></i>, <i>d<sub>zx</sub></i>, <i>d</i><sub><i>x</i><sup>2</sup>&minus;<i>y</i><sup>2</sup></sub>, <i>d<sub>xy</sub></i>)—constructs the <strong>Orbital-Resolved Spin Matrix</strong>:</p>
-        ${eq(String.raw`S_{m,m'}^{(I,l)} = \delta_{mm'}\left(n_{I,lm}^\uparrow - n_{I,lm}^\downarrow\right)\mu_{\mathrm{B}}, \qquad \mathrm{Tr}\!\left[\mathbf{S}^{(I,l)}\right] = \mu_{I,l}`, "9.5")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 155" width="100%" height="155" role="img" aria-label="Octahedral Crystal Field Splitting of d-orbitals into t2g and eg">
-            <text x="145" y="20" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Free Transition-Metal Ion (5-fold d)</text>
-            <line x1="65" y1="84" x2="225" y2="84" stroke="#334155" stroke-width="2.4"/>
-            <text x="145" y="102" text-anchor="middle" font-size="10.5" fill="#475569">d<tspan dy="3" font-size="8">z&sup2;</tspan><tspan dy="-3">, d</tspan><tspan dy="3" font-size="8">x&sup2;&minus;y&sup2;</tspan><tspan dy="-3">, d</tspan><tspan dy="3" font-size="8">xy</tspan><tspan dy="-3">, d</tspan><tspan dy="3" font-size="8">zx</tspan><tspan dy="-3">, d</tspan><tspan dy="3" font-size="8">zy</tspan></text>
-
-            <line x1="230" y1="84" x2="310" y2="42" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
-            <line x1="230" y1="84" x2="310" y2="118" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
-
-            <text x="415" y="20" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">Octahedral Ligand Field (O<tspan dy="3" font-size="8.5">h</tspan><tspan dy="-3">)</tspan></text>
-            <line x1="330" y1="42" x2="400" y2="42" stroke="#dc2626" stroke-width="2.6"/>
-            <line x1="425" y1="42" x2="495" y2="42" stroke="#dc2626" stroke-width="2.6"/>
-            <text x="365" y="58" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">d<tspan dy="3" font-size="8">z&sup2;</tspan></text>
-            <text x="460" y="58" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">d<tspan dy="3" font-size="8">x&sup2;&minus;y&sup2;</tspan></text>
-            <text x="520" y="46" font-size="11" font-weight="800" fill="#dc2626">e<tspan dy="3" font-size="8.5">g</tspan><tspan dy="-3"> (+0.6 &Delta;</tspan><tspan dy="3" font-size="8.5">o</tspan><tspan dy="-3">)</tspan></text>
-
-            <line x1="312" y1="118" x2="372" y2="118" stroke="#2563eb" stroke-width="2.6"/>
-            <line x1="386" y1="118" x2="446" y2="118" stroke="#2563eb" stroke-width="2.6"/>
-            <line x1="460" y1="118" x2="520" y2="118" stroke="#2563eb" stroke-width="2.6"/>
-            <text x="342" y="135" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">d<tspan dy="3" font-size="8">xy</tspan></text>
-            <text x="416" y="135" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">d<tspan dy="3" font-size="8">zx</tspan></text>
-            <text x="490" y="135" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">d<tspan dy="3" font-size="8">zy</tspan></text>
-            <text x="532" y="122" font-size="11" font-weight="800" fill="#1d4ed8">t<tspan dy="3" font-size="8.5">2g</tspan><tspan dy="-3"> (&minus;0.4 &Delta;</tspan><tspan dy="3" font-size="8.5">o</tspan><tspan dy="-3">)</tspan></text>
-
-            <rect x="625" y="24" width="222" height="114" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.4"/>
-            <text x="736" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#166534">Example: KCoHCF+K (Co 3d)</text>
-            <text x="638" y="67" font-size="10.5" fill="#1e293b">&bull; d<tspan dy="3" font-size="8">x&sup2;&minus;y&sup2;</tspan><tspan dy="-3">: +0.597 &mu;</tspan><tspan dy="3" font-size="8">B</tspan><tspan dy="-3"> (62% share)</tspan></text>
-            <text x="638" y="88" font-size="10.5" fill="#1e293b">&bull; d<tspan dy="3" font-size="8">z&sup2;</tspan><tspan dy="-3">: +0.268 &mu;</tspan><tspan dy="3" font-size="8">B</tspan><tspan dy="-3"> (28% share)</tspan></text>
-            <text x="638" y="109" font-size="10.5" fill="#1e293b">&bull; t<tspan dy="3" font-size="8">2g</tspan><tspan dy="-3"> nearly filled (+0.10 &mu;</tspan><tspan dy="3" font-size="8">B</tspan><tspan dy="-3">)</tspan></text>
-            <text x="638" y="128" font-size="10" font-weight="700" fill="#15803d">&rArr; e<tspan dy="2.5" font-size="8">g</tspan><tspan dy="-2.5">-dominated spin moment!</tspan></text>
-          </svg>
-        </div>
-
-        ${labBox("Inspect Orbital-Resolved Spin Matrices, Charges &amp; 3D Spin Arrows", "mulliken", "Open Mulliken & Spin Tab",
-          `<ol class="dft-steps">
-            <li>Open <strong>Data Analysis &rarr; 🧲 Mulliken &amp; Spin</strong> on a spin-polarized job (e.g., <code>KCoHCF+K CASTEP Energy</code>).</li>
-            <li>Use the <strong>Orbital-Resolved Spin Matrix</strong> element pills (<code>All Elements Grid</code>, <code>Co</code>, <code>Fe</code>, <code>N</code>, <code>C</code>, <code>K</code>) to inspect the exact 5&times;5 <i>d</i>-orbital or 3&times;3 <i>p</i>-orbital spin heatmap and orbital share breakdown.</li>
-            <li>Scroll down to the <strong>Mulliken Charts Toolbar</strong> to compare <strong>Atomic Magnetic Moment (&mu;<sub>B</sub>)</strong>, <strong>Mulliken vs. Hirshfeld Charge</strong>, and <strong>Bond Population vs. Bond Length</strong>, or click <strong>🧲 3D Spin Arrows</strong> to overlay red (&uarr;) / blue (&darr;) magnetic vectors onto the crystal structure.</li>
-          </ol>`)}
-      `,
-      references: [
-        { authors: "U. von Barth & L. Hedin", title: "A Local Exchange-Correlation Potential for the Spin Polarized Case (LSDA)", venue: "J. Phys. C: Solid State Phys. 5, 1629–1642", year: "1972", doi: "10.1088/0022-3719/5/13/012" },
-        { authors: "R. S. Mulliken", title: "Electronic Population Analysis on LCAO-MO Molecular Wave Functions", venue: "J. Chem. Phys. 23, 1833–1840", year: "1955", doi: "10.1063/1.1740588" },
-        { authors: "M. D. Segall, R. Shah, C. J. Pickard & M. C. Payne", title: "Population Analysis of Plane-Wave Electronic Structure Calculations of Bulk Materials", venue: "Phys. Rev. B 54, 16317–16320", year: "1996", doi: "10.1103/PhysRevB.54.16317" },
-        { authors: "F. L. Hirshfeld", title: "Bonded-Atom Fragments for Describing Molecular Charge Densities", venue: "Theor. Chim. Acta 44, 129–138", year: "1977", doi: "10.1007/BF00549096" },
-        { authors: "E. C. Stoner", title: "Collective Electron Ferromagnetism (Stoner Criterion)", venue: "Proc. R. Soc. Lond. A 165, 372–414", year: "1938", doi: "10.1098/rspa.1938.0066" },
-        { authors: "J. B. Goodenough", title: "Theory of the Role of Covalence in the Perovskite-Type Manganites (Superexchange Rules)", venue: "Phys. Rev. 100, 564–573", year: "1955", doi: "10.1103/PhysRev.100.564" }
-      ]
-    },
-
-    // =========================================================================
-    // LECTURE 10: EXCHANGE SPLITTING, SPIN POLARIZATION & STONER MAGNETISM
-    // =========================================================================
-    {
-      id: "lec10",
-      num: 10,
-      shortTab: "L10: Stoner & Spin",
-      level: "Advanced",
-      levelClass: "adv",
-      readTime: "18 min",
-      toolPane: "stoner",
-      toolName: "Stoner & Spin",
-      title: "Lecture 10: Exchange Splitting, Spin Polarization, Half-Metallicity &amp; Stoner Itinerant Magnetism",
-      subtitle: "Quantifying spin-resolved DOS asymmetry, Fermi-level spin polarization <i>P</i>(<i>E</i><sub>F</sub>), exchange splitting &Delta;<sub>ex</sub>, the Stoner criterion <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>) &gt; 1, and electric-field / doping-induced spontaneous ferromagnetism.",
-      keywords: "exchange splitting delta_ex spin polarization P(EF) half metal half-metallicity stoner model stoner criterion stoner parameter I itinerant ferromagnetism paramagnetic susceptibility enhancement rigid band van hove singularity doping electric field induced magnetism pdos",
-      objectives: [
-        "Compute the spin-resolved total density of states <i>D</i>(<i>E</i>), Fermi-level spin asymmetry &Delta;<i>D</i>(<i>E</i><sub>F</sub>), spin polarization <i>P</i>(<i>E</i><sub>F</sub>), and integrated total magnetic moment <i>M</i><sub>tot</sub> from first-principles DOS/PDOS.",
-        "Extract the exchange splitting energy &Delta;<sub>ex</sub> from majority (&uarr;) and minority (&darr;) PDOS peaks near <i>E</i><sub>F</sub> and cross-check it with rigid-band cross-correlation and band-center shifts.",
-        "Derive the Stoner Landau total-energy expansion <i>E</i>(<i>m</i>), the Stoner criterion <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>) &gt; 1, and the Stoner-enhanced Pauli susceptibility &chi;/&chi;<sub>0</sub>.",
-        "Determine the effective Stoner exchange parameter <i>I</i> = &Delta;<sub>ex</sub> / <i>M</i><sub>tot</sub> directly from DFT and predict electric-field or carrier-doping-induced magnetic phase transitions in 2D materials."
-      ],
-      contentHtml: `
-        <h3>10.1 Spin-Resolved Density of States &amp; Spin Polarization at <i>E</i><sub>F</sub></h3>
-        <p>In a collinear spin-polarized DFT calculation, the Kohn–Sham eigenstates separate into independent majority-spin (&uarr;, &alpha;) and minority-spin (&darr;, &beta;) channels. Summing both spin channels yields the <strong>total density of states (TDOS)</strong> <i>D</i>(<i>E</i>), while their difference at the Fermi energy <i>E</i><sub>F</sub> defines the <strong>Fermi-level spin asymmetry</strong> &Delta;<i>D</i>(<i>E</i><sub>F</sub>):</p>
-        ${eq(String.raw`D(E) = D_\uparrow(E) + D_\downarrow(E), \qquad \Delta D(E_{\mathrm{F}}) = D_\uparrow(E_{\mathrm{F}}) - D_\downarrow(E_{\mathrm{F}})`, "10.1",
-          "Here <i>D</i><sub>&uarr;</sub>(<i>E</i>) and <i>D</i><sub>&darr;</sub>(<i>E</i>) are normalized per formula unit (states&thinsp;eV<sup>&minus;1</sup>&thinsp;f.u.<sup>&minus;1</sup>) by dividing the unit-cell DOS by the number of formula units <i>Z</i> per simulation cell.")}
-        <p>The <strong>spin polarization at the Fermi energy</strong>, <i>P</i>(<i>E</i><sub>F</sub>), quantifies the spin-filtering efficiency of conduction carriers in spintronic junctions (such as magnetic tunnel junctions governed by Julli&egrave;re's magnetoresistance formula) and is expressed as a percentage:</p>
-        ${eq(String.raw`P(E_{\mathrm{F}}) = \frac{D_\uparrow(E_{\mathrm{F}}) - D_\downarrow(E_{\mathrm{F}})}{D_\uparrow(E_{\mathrm{F}}) + D_\downarrow(E_{\mathrm{F}})} \times 100\% = \frac{\Delta D(E_{\mathrm{F}})}{D(E_{\mathrm{F}})} \times 100\%`, "10.2")}
-        <p>Integrating the spin-density difference across all occupied electronic states up to the Fermi level yields the <strong>total magnetic moment per formula unit</strong> <i>M</i><sub>tot</sub> (in units of Bohr magnetons &mu;<sub>B</sub>/f.u.):</p>
-        ${eq(String.raw`M_{\mathrm{tot}} = \mu_{\mathrm{B}} \int_{-\infty}^{E_{\mathrm{F}}} \left[D_\uparrow(E) - D_\downarrow(E)\right]\mathrm{d}E`, "10.3",
-          "For accurate numerical integration, the lower bound must span all occupied valence states below <i>E</i><sub>F</sub> (not merely a narrow plotting window), and the result should agree closely with CASTEP's SCF <code>2*Integrated Spin Density / Z</code>.")}
-
-        <table class="dft-table">
-          <thead><tr><th>Electronic / Magnetic Phase</th><th><i>D</i><sub>&uarr;</sub>(<i>E</i><sub>F</sub>) &amp; <i>D</i><sub>&darr;</sub>(<i>E</i><sub>F</sub>)</th><th>|<i>P</i>(<i>E</i><sub>F</sub>)|</th><th><i>M</i><sub>tot</sub> (&mu;<sub>B</sub>/f.u.)</th><th>Spintronic Significance</th></tr></thead>
-          <tbody>
-            <tr><td><strong>Non-Magnetic / Paramagnetic Metal</strong></td><td><i>D</i><sub>&uarr;</sub> = <i>D</i><sub>&darr;</sub> &gt; 0</td><td>0%</td><td>0</td><td>Spin-degenerate bands; susceptible to Stoner transition if <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>) &rarr; 1</td></tr>
-            <tr><td><strong>Itinerant Ferromagnetic Metal</strong></td><td><i>D</i><sub>&uarr;</sub> &ne; <i>D</i><sub>&darr;</sub>, both &gt; 0</td><td>0% &lt; |<i>P</i>| &lt; 100%</td><td>Non-integer</td><td>Conventional ferromagnets (bcc Fe, hcp Co, fcc Ni); partial spin filtering</td></tr>
-            <tr><td><strong>Half-Metallic Ferromagnet (HMF)</strong></td><td>One channel metallic, one gapped</td><td><strong>100%</strong></td><td>Exact integer</td><td>Ideal spin injector (Heusler alloys, CrO<sub>2</sub>, doped 2D layers); quantified by spin-flip gap <i>E</i><sub>HM</sub></td></tr>
-            <tr><td><strong>Ferromagnetic Semiconductor</strong></td><td><i>D</i><sub>&uarr;</sub> = <i>D</i><sub>&darr;</sub> = 0 (both gapped)</td><td>Gapped</td><td>Integer &gt; 0</td><td>Spin-split VBM/CBM edges; enables optical spin selectivity &amp; dilute magnetic semiconductors</td></tr>
-          </tbody>
-        </table>
-
-        <h3>10.2 Exchange Splitting Energies (&Delta;<sub>ex</sub>) &amp; Rigid-Band Picture</h3>
-        <p>The intra-atomic Pauli exchange interaction lowers the potential energy of electrons with parallel spins relative to antiparallel spins, lifting spin degeneracy and shifting majority-spin (&uarr;) states downward relative to minority-spin (&darr;) states. Within first-principles electronic structure analysis, the <strong>exchange splitting energy</strong> &Delta;<sub>ex</sub> is evaluated directly from the energy separation between the dominant corresponding spin-up and spin-down projected density of states (PDOS) peaks near the Fermi level:</p>
-        ${eq(String.raw`\Delta_{\mathrm{ex}} = \left| E_{\mathrm{peak},\downarrow} - E_{\mathrm{peak},\uparrow} \right|`, "10.4",
-          "When orbital hybridization broadens the PDOS into multi-peak manifolds, &Delta;<sub>ex</sub> from dominant peak separation should be cross-checked against (i) the nearest-to-<i>E</i><sub>F</sub> prominent peak pair, (ii) the rigid-band cross-correlation shift maximizing &int;<i>D</i><sub>&uarr;</sub>(<i>E</i>)<i>D</i><sub>&darr;</sub>(<i>E</i>+&delta;)&thinsp;d<i>E</i>, and (iii) the first-moment band-center difference |<i>E&#772;</i><sub>&darr;</sub> &minus; <i>E&#772;</i><sub>&uarr;</sub>|.")}
-
-        <div class="dft-diagram-wrap">
-          <svg viewBox="0 0 860 218" width="100%" height="218" role="img" aria-label="Exchange Splitting in Spin-Resolved DOS and Stoner Landau Free Energy Landscape">
-            <!-- Left Panel: Spin-Resolved DOS & Exchange Splitting -->
-            <rect x="14" y="12" width="410" height="194" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
-            <text x="219" y="31" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Spin-Resolved DOS &amp; Exchange Splitting (&Delta;<tspan dy="2.5" font-size="8.5">ex</tspan><tspan dy="-2.5">)</tspan></text>
-
-            <!-- Axes Left -->
-            <line x1="48" y1="115" x2="398" y2="115" stroke="#475569" stroke-width="1.2"/>
-            <line x1="226" y1="42" x2="226" y2="186" stroke="#0f172a" stroke-width="1.3" stroke-dasharray="4 3"/>
-            <text x="232" y="182" font-size="10" font-weight="700" fill="#0f172a">E<tspan dy="2.5" font-size="7.5">F</tspan></text>
-            <text x="394" y="130" text-anchor="end" font-size="9.5" font-weight="700" fill="#334155">E &minus; E<tspan dy="2" font-size="7.5">F</tspan></text>
-
-            <!-- Spin-Up (+D_up) blue peak shifted left -->
-            <path d="M 60 115 C 105 115, 132 108, 152 72 C 166 48, 178 48, 192 72 C 208 98, 232 110, 290 114 L 380 115 Z" fill="rgba(37,99,235,0.18)" stroke="#2563eb" stroke-width="2.1"/>
-            <circle cx="172" cy="54" r="3.8" fill="#1d4ed8"/>
-            <line x1="172" y1="54" x2="172" y2="42" stroke="#1d4ed8" stroke-width="1.1" stroke-dasharray="2.5 2"/>
-            <text x="116" y="72" font-size="10" font-weight="700" fill="#1d4ed8">D<tspan dy="2.5" font-size="7.5">&uarr;</tspan><tspan dy="-2.5">(E)</tspan></text>
-
-            <!-- Spin-Down (-D_dn) red peak shifted right -->
-            <path d="M 110 115 C 160 116, 212 122, 238 156 C 254 178, 268 178, 282 154 C 302 126, 330 117, 385 115 Z" fill="rgba(220,38,38,0.16)" stroke="#dc2626" stroke-width="2.1"/>
-            <circle cx="260" cy="172" r="3.8" fill="#b91c1c"/>
-            <line x1="260" y1="172" x2="260" y2="42" stroke="#b91c1c" stroke-width="1.1" stroke-dasharray="2.5 2"/>
-            <text x="318" y="165" font-size="10" font-weight="700" fill="#b91c1c">D<tspan dy="2.5" font-size="7.5">&darr;</tspan><tspan dy="-2.5">(E)</tspan></text>
-
-            <!-- Double-headed arrow for Delta_ex -->
-            <line x1="174" y1="45" x2="258" y2="45" stroke="#0f172a" stroke-width="1.5"/>
-            <polygon points="172,45 180,41.5 180,48.5" fill="#0f172a"/>
-            <polygon points="260,45 252,41.5 252,48.5" fill="#0f172a"/>
-            <rect x="188" y="34" width="56" height="16" rx="3" fill="#fef9c3" stroke="#ca8a04" stroke-width="0.9"/>
-            <text x="216" y="45.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#713f12">&Delta;<tspan dy="2" font-size="7">ex</tspan><tspan dy="-2"> = I&middot;M</tspan></text>
-
-            <!-- Right Panel: Stoner Energy Landscape E(m) - E0 -->
-            <rect x="438" y="12" width="408" height="194" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
-            <text x="642" y="31" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">Stoner Free-Energy Landscape E(m) &minus; E<tspan dy="2.5" font-size="8.5">0</tspan></text>
-
-            <!-- Axes Right -->
-            <line x1="478" y1="130" x2="824" y2="130" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="3 3"/>
-            <line x1="642" y1="42" x2="642" y2="188" stroke="#475569" stroke-width="1.2"/>
-            <text x="820" y="144" text-anchor="end" font-size="9.5" font-weight="700" fill="#334155">Moment m (&mu;<tspan dy="2" font-size="7.5">B</tspan><tspan dy="-2">)</tspan></text>
-            <text x="484" y="54" font-size="9.5" font-weight="700" fill="#334155">E(m) &minus; E<tspan dy="2" font-size="7.5">0</tspan></text>
-
-            <!-- Paramagnetic single-well parabola (I*D < 1, blue) -->
-            <path d="M 535 56 Q 642 204, 749 56" fill="none" stroke="#2563eb" stroke-width="2.2"/>
-            <circle cx="642" cy="130" r="3.6" fill="#2563eb"/>
-            <text x="642" y="76" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">I&middot;D(E<tspan dy="2" font-size="7">F</tspan><tspan dy="-2">) &lt; 1 (PM)</tspan></text>
-
-            <!-- Ferromagnetic double-well Landau curve (I*D > 1, red) -->
-            <path d="M 498 62 C 518 158, 550 176, 578 168 C 606 160, 624 130, 642 130 C 660 130, 678 160, 706 168 C 734 176, 766 158, 786 62" fill="none" stroke="#dc2626" stroke-width="2.4"/>
-            <circle cx="566" cy="169" r="4" fill="#dc2626"/>
-            <circle cx="718" cy="169" r="4" fill="#dc2626"/>
-            <text x="566" y="188" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b91c1c">&minus;M<tspan dy="2" font-size="7">tot</tspan></text>
-            <text x="718" y="188" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b91c1c">+M<tspan dy="2" font-size="7">tot</tspan></text>
-            <text x="642" y="188" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b91c1c">I&middot;D(E<tspan dy="2" font-size="7">F</tspan><tspan dy="-2">) &gt; 1 (FM)</tspan></text>
-          </svg>
-        </div>
-
-        <h3>10.3 The Stoner Model of Itinerant Magnetism &amp; the Stoner Criterion</h3>
-        <p>Unlike localized Heisenberg moments on insulating transition-metal ions, itinerant magnetism in metals, doped semiconductors, and gated 2D sheets arises from a delicate competition between <strong>kinetic energy</strong> and <strong>exchange energy</strong>. Transferring &delta;<i>n</i> = <i>m</i>/2 electrons per formula unit from spin-down into spin-up states near <i>E</i><sub>F</sub> raises their band kinetic energy by &Delta;<i>E</i><sub>kin</sub> = &frac12;&thinsp;<i>m</i><sup>2</sup> / <i>D</i>(<i>E</i><sub>F</sub>) (Pauli exclusion penalty), while the intra-atomic Coulomb exchange interaction lowers the energy by &Delta;<i>E</i><sub>ex</sub> = &minus;&frac12;&thinsp;<i>I</i>&thinsp;<i>m</i><sup>2</sup>. Expanding the total energy as a Landau functional of the magnetic moment <i>m</i> gives:</p>
-        ${eq(String.raw`E(m) = E_0 + \frac{1}{2}\left[\frac{1}{D(E_{\mathrm{F}})} - I\right] m^2 + \mathcal{O}(m^4)`, "10.5",
-          "Here <i>D</i>(<i>E</i><sub>F</sub>) is the non-magnetic density of states at the Fermi level per formula unit (or spin-averaged DOS, states&thinsp;eV<sup>&minus;1</sup>&thinsp;f.u.<sup>&minus;1</sup>), and <i>I</i> is the Stoner exchange parameter (eV), quantifying the intra-atomic electron–electron Coulomb exchange interaction.")}
-        <p>The non-magnetic state (<i>m</i> = 0) becomes thermodynamically unstable against spontaneous ferromagnetic spin splitting whenever the quadratic curvature turns negative, yielding the celebrated <strong>Stoner Criterion</strong> and the <strong>Stoner-enhanced Pauli spin susceptibility</strong> &chi;:</p>
-        ${eq(String.raw`I \cdot D(E_{\mathrm{F}}) > 1 \quad (\text{Spontaneous FM}), \qquad \chi = \frac{\chi_0}{1 - I \cdot D(E_{\mathrm{F}})}`, "10.6")}
-
-        ${defBox("Thermodynamic Regimes of the Stoner Criterion",
-          `<ul>
-            <li><strong>When <i>I</i> &middot; <i>D</i>(<i>E</i><sub>F</sub>) &lt; 1:</strong> The quadratic coefficient is positive, forming a single-well parabola centered at <i>m</i> = 0; the <strong>paramagnetic / non-magnetic state is stable</strong>. When <i>I</i> &middot; <i>D</i>(<i>E</i><sub>F</sub>) approaches 1 from below (e.g., Pd with <i>I</i>&middot;<i>D</i> &approx; 0.8), spin fluctuations produce massive Stoner enhancement &chi;/&chi;<sub>0</sub> = [1 &minus; <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>)]<sup>&minus;1</sup> &gg; 1.</li>
-            <li><strong>When <i>I</i> &middot; <i>D</i>(<i>E</i><sub>F</sub>) &gt; 1:</strong> The quadratic curvature turns negative, creating a symmetric double-well Landau potential with equilibrium minima at <i>m</i> = &plusmn;<i>M</i><sub>tot</sub> &ne; 0; <strong>spontaneous itinerant ferromagnetism is thermodynamically favored</strong>!</li>
-          </ul>`)}
-
-        <h3>10.4 First-Principles Estimation of the Stoner Exchange Parameter (<i>I</i>)</h3>
-        <p>Within rigid-band Stoner theory (Gunnarsson 1976; Janak 1977), shifting the majority and minority spin bands apart by the exchange splitting &Delta;<sub>ex</sub> is linearly proportional to the self-consistent magnetization <i>M</i><sub>tot</sub>:</p>
-        ${eq(String.raw`\Delta_{\mathrm{ex}} = I \cdot M_{\mathrm{tot}} \qquad \Longrightarrow \qquad I = \frac{\Delta_{\mathrm{ex}}}{M_{\mathrm{tot}}}`, "10.7",
-          "With &Delta;<sub>ex</sub> in eV and <i>M</i><sub>tot</sub> in &mu;<sub>B</sub>/f.u., the extracted effective Stoner parameter <i>I</i> has units of eV. Typical values span 0.6–1.0 eV for 3<i>d</i>/4<i>d</i> transition metals and 1.0–1.6 eV for localized 2<i>p</i>/3<i>p</i> states.")}
-
-        <table class="dft-table">
-          <thead><tr><th>Material / Orbital Class</th><th>Typical Stoner <i>I</i> (eV)</th><th>Non-Magnetic <i>D</i><sub>NM</sub>(<i>E</i><sub>F</sub>)</th><th><i>I</i> &middot; <i>D</i><sub>NM</sub>(<i>E</i><sub>F</sub>)</th><th>Ground State</th></tr></thead>
-          <tbody>
-            <tr><td><strong>bcc Fe (3<i>d</i>)</strong> — Janak (1977)</td><td>0.92 eV</td><td>~1.54 states/(eV&middot;spin&middot;atom)</td><td><strong>~1.42 (&gt; 1)</strong></td><td>Strong Itinerant Ferromagnet</td></tr>
-            <tr><td><strong>hcp Co (3<i>d</i>)</strong> — Janak (1977)</td><td>0.99 eV</td><td>~1.72 states/(eV&middot;spin&middot;atom)</td><td><strong>~1.70 (&gt; 1)</strong></td><td>Strong Itinerant Ferromagnet</td></tr>
-            <tr><td><strong>fcc Ni (3<i>d</i>)</strong> — Janak (1977)</td><td>1.01 eV</td><td>~2.02 states/(eV&middot;spin&middot;atom)</td><td><strong>~2.04 (&gt; 1)</strong></td><td>Strong Itinerant Ferromagnet</td></tr>
-            <tr><td><strong>fcc Pd (4<i>d</i>)</strong> — Janak (1977)</td><td>0.70 eV</td><td>~1.13 states/(eV&middot;spin&middot;atom)</td><td>0.79 (&lt; 1)</td><td>Stoner-Enhanced Paramagnet (&chi;/&chi;<sub>0</sub> &approx; 5&times;)</td></tr>
-            <tr><td><strong>2D <i>p</i>-Orbital Flat Bands (GaSe, Janus)</strong></td><td>1.0–1.5 eV</td><td>Divergent near VHS / Mexican-hat</td><td><strong>&gt; 1 under gating</strong></td><td>Gate-Tunable Itinerant FM / Half-Metal</td></tr>
-          </tbody>
-        </table>
-
-        <h3>10.5 Electric-Field &amp; Doping-Induced Spontaneous Magnetism in 2D Materials</h3>
-        <p>Many pristine 2D semiconductors—such as monolayer GaSe, InSe, and Janus transition-metal dichalcogenides—are non-magnetic in their neutral ground state because <i>E</i><sub>F</sub> lies inside the band gap (<i>D</i>(<i>E</i><sub>F</sub>) = 0). However, inverted "Mexican-hat" valence bands and saddle-point <strong>Van Hove singularities (VHS)</strong> produce ultra-sharp peaks in <i>D</i>(<i>E</i>) right near the band edges. Applying a perpendicular <strong>electric field</strong> or electrostatic <strong>hole/electron doping</strong> (&Delta;<i>n</i>) shifts <i>E</i><sub>F</sub> directly into this high-DOS manifold, driving <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>) &gt; 1 and switching on spontaneous, reversible Stoner ferromagnetism and half-metallicity (Cao <i>et al.</i>, <i>Phys. Rev. Lett.</i> 2015).</p>
-
-        ${tipBox("Crucial DFT Subtlety: Non-Magnetic vs. Post-Splitting D(E_F)",
-          `<p>Always check which density of states is inserted into <i>I</i>&middot;<i>D</i>(<i>E</i><sub>F</sub>)! In a strongly spin-split ferromagnet or half-metal, once spontaneous spin splitting opens up (&Delta;<sub>ex</sub> &gt; 0), the high-DOS peak splits apart and shifts away from <i>E</i><sub>F</sub>, reducing the post-splitting spin-polarized <i>D</i>(<i>E</i><sub>F</sub>). To test the <em>onset</em> of the Stoner instability rigorously, evaluate <i>D</i><sub>NM</sub>(<i>E</i><sub>F</sub>) either from a separate non-magnetic calculation (<code>spin_polarized: false</code>) or from the <strong>Rigid-Band Unsplit DOS <i>D</i><sub>NM</sub>*(<i>E</i><sub>F</sub>)</strong> automatically reconstructed inside our live <strong>🧭 Stoner</strong> analyzer!</p>`)}
-
-        ${labBox("Compute Exchange Splitting, Spin Polarization P(E_F) &amp; Stoner Criterion Live", "stoner", "Open Stoner & Spin Tab",
-          `<ol class="dft-steps">
-            <li>Load any CASTEP calculation containing <code>*.pdos_bin</code> or <code>*_DOS.bands</code> (e.g., spin-polarized <code>KCoHCF+K</code> or a 2D Janus/TMDC system) and switch to <strong>Data Analysis &rarr; 🧭 Stoner</strong>.</li>
-            <li>Inspect the 4 publication KPI cards and the <strong>Channel-Resolved Breakdown Table</strong>; click any orbital row (e.g., <code>Co-d</code> or <code>Total DOS</code>) to extract its exact peak separation &Delta;<sub>ex</sub> = |<i>E</i><sub>peak,&darr;</sub> &minus; <i>E</i><sub>peak,&uarr;</sub>| and Stoner parameter <i>I</i> = &Delta;<sub>ex</sub> / <i>M</i><sub>tot</sub>.</li>
-            <li>Explore the <strong>Stoner Instability Map <i>I</i>&middot;<i>D</i>(<i>E</i>)</strong> (switch X-axis to <strong>Rigid-Band Doping &Delta;<i>n</i></strong> to locate electric-field/gating FM thresholds) and the <strong>Landau Free-Energy Landscape <i>E</i>(<i>m</i>) &minus; <i>E</i><sub>0</sub></strong>, then right-click any sub-plot to copy 400–600 DPI figures or exact TSV data!</li>
-          </ol>`,
-          `<button type="button" class="btn btn-outline btn-sm" onclick="openCastepToolFromLecture('electronic')">&#128200; Open Band &amp; PDOS</button>`)}
-      `,
-      references: [
-        { authors: "E. C. Stoner", title: "Collective Electron Ferromagnetism", venue: "Proc. R. Soc. Lond. A 165, 372–414", year: "1938", doi: "10.1098/rspa.1938.0066" },
-        { authors: "O. Gunnarsson", title: "Band Model for Magnetism of Transition Metals in the Spin-Density-Functional Formalism", venue: "J. Phys. F: Met. Phys. 6, 587–606", year: "1976", doi: "10.1088/0305-4608/6/4/018" },
-        { authors: "J. F. Janak", title: "Uniform Susceptibilities of Metallic Elements", venue: "Phys. Rev. B 16, 255–262", year: "1977", doi: "10.1103/PhysRevB.16.255" },
-        { authors: "R. A. de Groot, F. M. Mueller, P. G. van Engen & K. H. J. Buschow", title: "New Class of Materials: Half-Metallic Ferromagnets", venue: "Phys. Rev. Lett. 50, 2024–2027", year: "1983", doi: "10.1103/PhysRevLett.50.2024" },
-        { authors: "M. Jullière", title: "Tunneling between Ferromagnetic Films", venue: "Phys. Lett. A 54, 225–226", year: "1975", doi: "10.1016/0375-9601(75)90174-7" },
-        { authors: "M. I. Katsnelson, V. Yu. Irkhin, L. Chioncel, A. I. Lichtenstein & R. A. de Groot", title: "Half-Metallic Ferromagnets: From Band Structure to Many-Body Effects", venue: "Rev. Mod. Phys. 80, 315–378", year: "2008", doi: "10.1103/RevModPhys.80.315" },
-        { authors: "T. Cao, Z. Li & S. G. Louie", title: "Tunable Magnetism and Half-Metallicity in Hole-Doped Monolayer GaSe", venue: "Phys. Rev. Lett. 114, 236602", year: "2015", doi: "10.1103/PhysRevLett.114.236602" }
+  {
+    "id": "lec1",
+    "num": 1,
+    "shortTab": "L1: Quantum & HK/KS",
+    "level": "Foundation",
+    "levelClass": "basic",
+    "readTime": "20 min",
+    "toolPane": "convergence",
+    "toolName": "Conv. & Forces",
+    "title": "Lecture 1: Why DFT Works — From Schrödinger's Equation & Electron Density to Kohn–Sham SCF",
+    "subtitle": "A beginner-to-graduate guide explaining why tracking 3N wavefunction coordinates fails, how electron density n(r) solves the exponential wall, and how the Self-Consistent Field (SCF) loop converges in practice.",
+    "keywords": "beginner fundamentals schrodinger born oppenheimer many-body hohenberg kohn levy lieb variational kohn-sham janak scf self-consistent field pulay kerker hartree electron density convergence",
+    "objectives": [
+      "Understand intuitively why classical ball-and-spring models cannot predict chemical bonds, band gaps, or magnetism.",
+      "Explain the exponential '3N wall' of many-body wavefunctions and the Born–Oppenheimer separation of electrons and nuclei.",
+      "State both Hohenberg–Kohn theorems and why electron density n(r) (only 3 spatial coordinates) uniquely encodes all ground-state properties.",
+      "Formulate the Kohn–Sham single-particle loop and diagnose SCF convergence, Pulay DIIS mixing, and Kerker damping inside Data Analysis."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; What Problem Does Density Functional Theory Actually Solve?</div><div class=\"dft-callout-body\"><p>In solid-state chemistry and materials physics, every macro-scale material property—why diamond is transparent and insulating while graphene conducts electricity, or why iron is magnetic—comes down to <strong>where the electrons sit and how tightly they are bound</strong> around atomic nuclei.</p><p>Quantum mechanics describes those electrons through the wavefunction $\\psi(\\mathbf{r}_1, \\mathbf{r}_2, \\dots, \\mathbf{r}_N)$. The catch is catastrophic growth: storing just 10 grid points along $(x,y,z)$ for each electron requires $10^{3N}$ numbers. For <em>one single Si<sub>2</sub> unit cell</em> ($N=28$ electrons, or even 8 valence electrons), storing $\\psi$ requires far more memory than all supercomputers on Earth combined! DFT proves we do not need the giant $3N$-dimensional wavefunction at all—the ordinary 3D <strong>electron cloud density $n(x,y,z)$</strong> already contains every ground-state observable.</p></div></div><h3>1.1 Atoms, Wavefunctions &amp; the Born–Oppenheimer Approximation</h3><p>Before simplifying to DFT, consider the exact quantum-mechanical equation governing any crystal or molecule with <i>N</i> electrons at coordinates {<span class=\"dft-vec\">r</span><sub><i>i</i></sub>} and <i>M</i> atomic nuclei of charges <i>Z<sub>I</sub></i> and masses <i>M<sub>I</sub></i> at positions {<span class=\"dft-vec\">R</span><sub><i>I</i></sub>}:</p><div class=\"dft-eq-box\" data-eqnum=\"1.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\hat{H}\\,\\Psi\\!\\left(\\{\\mathbf{r}_i\\}, \\{\\mathbf{R}_I\\}\\right) = E\\,\\Psi\\!\\left(\\{\\mathbf{r}_i\\}, \\{\\mathbf{R}_I\\}\\right)\">\\hat{H}\\,\\Psi\\!\\left(\\{\\mathbf{r}_i\\}, \\{\\mathbf{R}_I\\}\\right) = E\\,\\Psi\\!\\left(\\{\\mathbf{r}_i\\}, \\{\\mathbf{R}_I\\}\\right)</div><div class=\"dft-eq-num\">(1.1)</div></div></div><p>Written in atomic units ($\\hbar = m_{\\mathrm{e}} = e = 4\\pi\\varepsilon_0 = 1$, where $1\\,\\text{Bohr} = 0.529177\\,\\text{Å}$ and $1\\,\\text{Hartree} = 27.2114\\,\\text{eV}$), the total Hamiltonian sums five energy contributions:</p><div class=\"dft-eq-box\" data-eqnum=\"1.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\hat{H} = -\\frac{1}{2}\\sum_{i=1}^{N}\\nabla_i^2 - \\sum_{I=1}^{M}\\frac{1}{2M_I}\\nabla_I^2 - \\sum_{i,I}\\frac{Z_I}{\\left|\\mathbf{r}_i - \\mathbf{R}_I\\right|} + \\frac{1}{2}\\sum_{i\\neq j}\\frac{1}{\\left|\\mathbf{r}_i - \\mathbf{r}_j\\right|} + \\frac{1}{2}\\sum_{I\\neq J}\\frac{Z_I Z_J}{\\left|\\mathbf{R}_I - \\mathbf{R}_J\\right|}\">\\hat{H} = -\\frac{1}{2}\\sum_{i=1}^{N}\\nabla_i^2 - \\sum_{I=1}^{M}\\frac{1}{2M_I}\\nabla_I^2 - \\sum_{i,I}\\frac{Z_I}{\\left|\\mathbf{r}_i - \\mathbf{R}_I\\right|} + \\frac{1}{2}\\sum_{i\\neq j}\\frac{1}{\\left|\\mathbf{r}_i - \\mathbf{r}_j\\right|} + \\frac{1}{2}\\sum_{I\\neq J}\\frac{Z_I Z_J}{\\left|\\mathbf{R}_I - \\mathbf{R}_J\\right|}</div><div class=\"dft-eq-num\">(1.2)</div></div><div class=\"dft-eq-note\">Left to right: electronic kinetic energy <i>T</i><sub>e</sub>, nuclear kinetic energy <i>T</i><sub>n</sub>, electron–nucleus attraction <i>V</i><sub>ne</sub>, electron–electron repulsion <i>V</i><sub>ee</sub>, and nucleus–nucleus Ewald repulsion <i>E</i><sub>II</sub>.</div></div><div class=\"dft-callout dft-callout-def\"><div class=\"dft-callout-title\">&#128216; Key Definition &mdash; Born–Oppenheimer (Clamped-Nuclei) Approximation</div><div class=\"dft-callout-body\">Even the lightest proton is <strong>1,836 times heavier</strong> than an electron (Mo is &sim;175,000&times; heavier). Just as fast gnats instantaneously adjust around slow-moving boulders, electrons relax immediately to any nuclear motion. Setting fixed nuclear positions $\\{\\mathbf{R}_I\\}$ gives a static external Coulomb potential $v_{\\mathrm{ext}}(\\mathbf{r}) = -\\sum_I Z_I / |\\mathbf{r}-\\mathbf{R}_I|$ and defines the electronic Hamiltonian:</div></div><div class=\"dft-eq-box\" data-eqnum=\"1.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\hat{H}_{\\mathrm{el}} = \\hat{T}_{\\mathrm{e}} + \\hat{V}_{\\mathrm{ee}} + \\sum_{i=1}^{N} v_{\\mathrm{ext}}(\\mathbf{r}_i)\">\\hat{H}_{\\mathrm{el}} = \\hat{T}_{\\mathrm{e}} + \\hat{V}_{\\mathrm{ee}} + \\sum_{i=1}^{N} v_{\\mathrm{ext}}(\\mathbf{r}_i)</div><div class=\"dft-eq-num\">(1.3)</div></div></div><p>The sum of the electronic ground-state energy and nuclear repulsion $E(\\{\\mathbf{R}_I\\}) = E_{\\mathrm{el}}(\\{\\mathbf{R}_I\\}) + E_{\\mathrm{II}}(\\{\\mathbf{R}_I\\})$ is called the <strong>Potential Energy Surface (PES)</strong>—the energy landscape that geometry optimization walks downhill to find equilibrium bond lengths.</p><h3>1.2 Electron Density &amp; the Hohenberg–Kohn Theorems (1964)</h3><p>Instead of tracking $3N$ coordinates, suppose we average out all electrons except one—yielding the <strong>electron density $n(\\mathbf{r})$</strong> (measured in electrons per Å<sup>3</sup>), a clean 3D topographic map of electric charge:</p><div class=\"dft-eq-box\" data-eqnum=\"1.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"n(\\mathbf{r}) = N \\int \\mathrm{d}^3\\mathbf{r}_2 \\cdots \\mathrm{d}^3\\mathbf{r}_N \\,\\left|\\psi(\\mathbf{r}, \\mathbf{r}_2, \\dots, \\mathbf{r}_N)\\right|^2, \\qquad \\int n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} = N\">n(\\mathbf{r}) = N \\int \\mathrm{d}^3\\mathbf{r}_2 \\cdots \\mathrm{d}^3\\mathbf{r}_N \\,\\left|\\psi(\\mathbf{r}, \\mathbf{r}_2, \\dots, \\mathbf{r}_N)\\right|^2, \\qquad \\int n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} = N</div><div class=\"dft-eq-num\">(1.4)</div></div></div><div class=\"dft-two-col\"><div class=\"dft-callout dft-callout-def\"><div class=\"dft-callout-title\">&#128216; Key Definition &mdash; Theorem I: Uniqueness Mapping</div><div class=\"dft-callout-body\">No two distinct crystal external potentials $v_{\\mathrm{ext}}(\\mathbf{r})$ (beyond a constant energy shift) can produce the exact same ground-state electron density $n_0(\\mathbf{r})$. Because cusps in $n_0(\\mathbf{r})$ point straight to each nucleus $Z_I$, $n_0(\\mathbf{r})$ uniquely fixes $v_{\\mathrm{ext}}$, $\\hat{H}_{\\mathrm{el}}$, $\\psi_0$, and <em>every</em> ground-state property.</div></div><div class=\"dft-callout dft-callout-def\"><div class=\"dft-callout-title\">&#128216; Key Definition &mdash; Theorem II: Variational Principle</div><div class=\"dft-callout-body\">There exists a universal functional $F_{\\mathrm{HK}}[n]$ (kinetic + repulsion, independent of the specific material) such that $E[n] = F_{\\mathrm{HK}}[n] + \\int v_{\\mathrm{ext}}(\\mathbf{r})n(\\mathbf{r})\\mathrm{d}^3\\mathbf{r}$ hits its strict global minimum $E_0$ <strong>if and only if</strong> $n = n_0$: any wrong trial density yields $E[n] > E_0$.</div></div></div><p>Hohenberg and Kohn originally assumed non-degenerate ground states. Mel Levy (1979) and Elliott Lieb (1983) removed that restriction via the <strong>Constrained Search</strong> over all antisymmetric wavefunctions matching a target density $n$:</p><div class=\"dft-eq-box\" data-eqnum=\"1.5\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"F_{\\mathrm{LL}}[n] = \\min_{\\psi \\to n}\\langle \\psi | \\hat{T}_{\\mathrm{e}} + \\hat{V}_{\\mathrm{ee}} | \\psi \\rangle, \\qquad E_0 = \\min_{n}\\left\\{\\, F_{\\mathrm{LL}}[n] + \\int v_{\\mathrm{ext}}(\\mathbf{r})\\,n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} \\,\\right\\}\">F_{\\mathrm{LL}}[n] = \\min_{\\psi \\to n}\\langle \\psi | \\hat{T}_{\\mathrm{e}} + \\hat{V}_{\\mathrm{ee}} | \\psi \\rangle, \\qquad E_0 = \\min_{n}\\left\\{\\, F_{\\mathrm{LL}}[n] + \\int v_{\\mathrm{ext}}(\\mathbf{r})\\,n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} \\,\\right\\}</div><div class=\"dft-eq-num\">(1.5)</div></div></div><h3>1.3 The Kohn–Sham Trick (1965): Auxiliary Non-Interacting Electrons</h3><p>Why didn't Hohenberg–Kohn immediately solve every crystal directly? Because no exact formula is known for the kinetic energy $T[n]$ purely in terms of $n(\\mathbf{r})$ (early density-only Thomas–Fermi models failed to bind atoms!). Walter Kohn and Lu Jeu Sham introduced a brilliant bypass: construct an auxiliary system of <strong>non-interacting fictitious electrons</strong> whose single-particle orbitals $\\phi_i(\\mathbf{r})$ sum to the <em>exact same ground-state density</em> $n(\\mathbf{r})$:</p><div class=\"dft-eq-box\" data-eqnum=\"1.6\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"n(\\mathbf{r}) = \\sum_{i} f_i\\,\\left|\\phi_i(\\mathbf{r})\\right|^2, \\qquad T_{\\mathrm{s}}[\\{\\phi_i\\}] = -\\frac{1}{2}\\sum_i f_i \\int \\phi_i^*(\\mathbf{r})\\,\\nabla^2\\phi_i(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r}\">n(\\mathbf{r}) = \\sum_{i} f_i\\,\\left|\\phi_i(\\mathbf{r})\\right|^2, \\qquad T_{\\mathrm{s}}[\\{\\phi_i\\}] = -\\frac{1}{2}\\sum_i f_i \\int \\phi_i^*(\\mathbf{r})\\,\\nabla^2\\phi_i(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r}</div><div class=\"dft-eq-num\">(1.6)</div></div><div class=\"dft-eq-note\">Here $f_i \\in [0,2]$ (non-spin-polarized) or $[0,1]$ per spin channel are occupation numbers.</div></div><p>We then separate total DFT energy into four explicitly computable terms plus one single unknown residual—the <strong>exchange–correlation energy $E_{\\mathrm{xc}}[n]$</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"1.7\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{KS}}[n] = T_{\\mathrm{s}}[\\{\\phi_i\\}] + \\int v_{\\mathrm{ext}}(\\mathbf{r})\\,n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} + \\underbrace{\\frac{1}{2}\\iint \\frac{n(\\mathbf{r})\\,n(\\mathbf{r}&#x27;)}{|\\mathbf{r}-\\mathbf{r}&#x27;|}\\mathrm{d}^3\\mathbf{r}\\,\\mathrm{d}^3\\mathbf{r}&#x27;}_{E_{\\mathrm{H}}[n]\\;(\\text{classical Hartree})} + E_{\\mathrm{xc}}[n] + E_{\\mathrm{II}}\">E_{\\mathrm{KS}}[n] = T_{\\mathrm{s}}[\\{\\phi_i\\}] + \\int v_{\\mathrm{ext}}(\\mathbf{r})\\,n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r} + \\underbrace{\\frac{1}{2}\\iint \\frac{n(\\mathbf{r})\\,n(\\mathbf{r}')}{|\\mathbf{r}-\\mathbf{r}'|}\\mathrm{d}^3\\mathbf{r}\\,\\mathrm{d}^3\\mathbf{r}'}_{E_{\\mathrm{H}}[n]\\;(\\text{classical Hartree})} + E_{\\mathrm{xc}}[n] + E_{\\mathrm{II}}</div><div class=\"dft-eq-num\">(1.7)</div></div></div><p>Minimizing $E_{\\mathrm{KS}}$ with respect to $\\phi_i^*$ turns a hopeless $3N$-D coupled PDE into $N$ decoupled 3D eigenvalue problems called the <strong>Kohn–Sham equations</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"1.8\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\left[-\\frac{\\hbar^2}{2m_0}\\nabla^2 + v_{\\mathrm{eff}}(\\mathbf{r})\\right]\\phi_i(\\mathbf{r}) = \\varepsilon_i\\,\\phi_i(\\mathbf{r}), \\qquad v_{\\mathrm{eff}}(\\mathbf{r}) = v_{\\mathrm{ext}}(\\mathbf{r}) + v_{\\mathrm{H}}(\\mathbf{r}) + v_{\\mathrm{xc}}(\\mathbf{r})\">\\left[-\\frac{\\hbar^2}{2m_0}\\nabla^2 + v_{\\mathrm{eff}}(\\mathbf{r})\\right]\\phi_i(\\mathbf{r}) = \\varepsilon_i\\,\\phi_i(\\mathbf{r}), \\qquad v_{\\mathrm{eff}}(\\mathbf{r}) = v_{\\mathrm{ext}}(\\mathbf{r}) + v_{\\mathrm{H}}(\\mathbf{r}) + v_{\\mathrm{xc}}(\\mathbf{r})</div><div class=\"dft-eq-num\">(1.8)</div></div><div class=\"dft-eq-note\">If $E_{\\mathrm{xc}}[n]$ were known exactly, Kohn–Sham DFT would return the <strong>exact</strong> ground-state density and total energy of any material.</div></div><div class=\"dft-callout dft-callout-tip\"><div class=\"dft-callout-title\">&#128161; Physical Insight &mdash; What Do Kohn–Sham Eigenvalues ε_i Really Mean?</div><div class=\"dft-callout-body\"><p>Strictly speaking, $\\varepsilon_i$ are Lagrange multipliers enforcing orbital normalization rather than experimental removal energies. However, <strong>Janak's Theorem</strong> proves $\\partial E_{\\mathrm{KS}} / \\partial f_i = \\varepsilon_i$, and for the exact functional, $\\varepsilon_{\\mathrm{HOMO}}$ equals minus the exact first ionization potential. Thus KS bands give very accurate dispersion topology while quantitative band gaps require Hybrid DFT or <i>GW</i> (Lecture 2).</p></div></div><h3>1.4 The Self-Consistent Field (SCF) Loop &amp; Pulay / Kerker Mixing</h3><p>Because $v_{\\mathrm{eff}}[n]$ requires knowing $n(\\mathbf{r})$, while computing $n(\\mathbf{r})$ requires solving Eq. (1.8), DFT solves this feedback cycle iteratively inside the <strong>SCF loop</strong>:</p><div class=\"dft-diagram-wrap\"><svg viewBox=\"0 0 860 155\" width=\"100%\" height=\"155\" role=\"img\" aria-label=\"Self-Consistent Field SCF Loop Flowchart\">\n              <defs><marker id=\"dftArr1\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#b45309\"/></marker></defs>\n              <rect x=\"8\" y=\"22\" width=\"128\" height=\"58\" rx=\"8\" fill=\"#fdf3dc\" stroke=\"#b45309\" stroke-width=\"1.6\"/>\n              <text x=\"72\" y=\"45\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"700\" fill=\"#78350f\">1. Initial Guess</text>\n              <text x=\"72\" y=\"62\" text-anchor=\"middle\" font-size=\"10.5\" fill=\"#5c493c\">n_in(r) from atoms</text>\n              <line x1=\"136\" y1=\"51\" x2=\"168\" y2=\"51\" stroke=\"#b45309\" stroke-width=\"1.8\" marker-end=\"url(#dftArr1)\"/>\n              <rect x=\"172\" y=\"22\" width=\"144\" height=\"58\" rx=\"8\" fill=\"#eff6ff\" stroke=\"#1d4ed8\" stroke-width=\"1.6\"/>\n              <text x=\"244\" y=\"45\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"700\" fill=\"#1e3a8a\">2. Build v_eff[n]</text>\n              <text x=\"244\" y=\"62\" text-anchor=\"middle\" font-size=\"10.5\" fill=\"#334155\">v_ext + v_H + v_xc</text>\n              <line x1=\"316\" y1=\"51\" x2=\"348\" y2=\"51\" stroke=\"#b45309\" stroke-width=\"1.8\" marker-end=\"url(#dftArr1)\"/>\n              <rect x=\"352\" y=\"22\" width=\"148\" height=\"58\" rx=\"8\" fill=\"#eff6ff\" stroke=\"#1d4ed8\" stroke-width=\"1.6\"/>\n              <text x=\"426\" y=\"45\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"700\" fill=\"#1e3a8a\">3. Diagonalize H_KS</text>\n              <text x=\"426\" y=\"62\" text-anchor=\"middle\" font-size=\"10.5\" fill=\"#334155\">H_KS phi_i = e_i phi_i</text>\n              <line x1=\"500\" y1=\"51\" x2=\"532\" y2=\"51\" stroke=\"#b45309\" stroke-width=\"1.8\" marker-end=\"url(#dftArr1)\"/>\n              <rect x=\"536\" y=\"22\" width=\"144\" height=\"58\" rx=\"8\" fill=\"#eff6ff\" stroke=\"#1d4ed8\" stroke-width=\"1.6\"/>\n              <text x=\"608\" y=\"45\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"700\" fill=\"#1e3a8a\">4. Sum Density</text>\n              <text x=\"608\" y=\"62\" text-anchor=\"middle\" font-size=\"10.5\" fill=\"#334155\">n_out(r) = sum f_i |phi_i|^2</text>\n              <line x1=\"680\" y1=\"51\" x2=\"712\" y2=\"51\" stroke=\"#b45309\" stroke-width=\"1.8\" marker-end=\"url(#dftArr1)\"/>\n              <rect x=\"716\" y=\"22\" width=\"136\" height=\"58\" rx=\"8\" fill=\"#ecfdf5\" stroke=\"#047857\" stroke-width=\"1.8\"/>\n              <text x=\"784\" y=\"43\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"700\" fill=\"#065f46\">5. Converged?</text>\n              <text x=\"784\" y=\"59\" text-anchor=\"middle\" font-size=\"10\" fill=\"#047857\">|dE| &lt; tol &rarr; DONE!</text>\n              <text x=\"784\" y=\"72\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#475569\">Forces, Bands, Optics</text>\n              <path d=\"M 784 80 L 784 126 L 244 126 L 244 84\" fill=\"none\" stroke=\"#b45309\" stroke-width=\"1.7\" stroke-dasharray=\"5 3\" marker-end=\"url(#dftArr1)\"/>\n              <rect x=\"335\" y=\"110\" width=\"360\" height=\"30\" rx=\"6\" fill=\"#fffbeb\" stroke=\"#d97706\" stroke-width=\"1.2\"/>\n              <text x=\"515\" y=\"129\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"#92400e\">NO &rarr; Pulay DIIS + Kerker Damping: mix previous densities</text>\n            </svg></div><div class=\"dft-eq-box\" data-eqnum=\"1.9\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"G_{\\mathrm{Kerker}}(q) = A\\,\\frac{q^2}{q^2 + q_0^2}, \\qquad v_{\\mathrm{H}}(\\mathbf{q}) = \\frac{4\\pi n(\\mathbf{q})}{q^2}\">G_{\\mathrm{Kerker}}(q) = A\\,\\frac{q^2}{q^2 + q_0^2}, \\qquad v_{\\mathrm{H}}(\\mathbf{q}) = \\frac{4\\pi n(\\mathbf{q})}{q^2}</div><div class=\"dft-eq-num\">(1.9)</div></div><div class=\"dft-eq-note\">Because Hartree feedback $4\\pi/q^2$ diverges at long wavelength $q \\to 0$ (long simulation slabs or metals), naive mixing causes violent 'charge sloshing'. Multiplying residual steps by $G_{\\mathrm{Kerker}}(q)$ tames $q \\to 0$ oscillations smoothly.</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Quantifying Dimensionality Collapse & SCF Tolerance</div><div class=\"dft-callout-body\"><ul><li><strong>Dimensionality reduction:</strong> For a single unit cell of MoS<sub>2</sub> ($N=18$ valence electrons) on a coarse $20^3=8{,}000$-point 3D grid, the full wavefunction requires $8{,}000^{18} \\approx 1.8 \\times 10^{70}$ numbers; electron density $n(\\mathbf{r})$ needs only <strong>$8{,}000$ numbers</strong>.</li><li><strong>CASTEP SCF tolerance:</strong> For high-precision phonons or polarization, set <code>elec_energy_tol : 1e-8 eV</code> per atom so total energy noise stays orders of magnitude smaller than harmonic phonon shifts ($\\sim\\text{meV}$).</li></ul></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Beginner Checklist: When Your SCF Refuses to Converge</div><div class=\"dft-callout-body\"><ul><li><strong>Symptom:</strong> Oscillating density energy in <strong>📉 Conv.</strong> (classic charge sloshing in metals or long vacuum slabs).</li><li><strong>Fix:</strong> Reduce <code>mix_charge_amp</code> (e.g., <code>0.8 &rarr; 0.3</code>), tune Kerker cutoff <code>mix_charge_gmax</code>, increase <code>nextra_bands</code> (at least 20–30% empty conduction states for metals), or enable smearing.</li><li><strong>Never ignore unconverged SCF:</strong> Stopping at <code>max_scf_cycles</code> corrupts forces, phonons, work functions, and optical spectra!</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Live SCF Convergence & Tune Convergence Parameters</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('convergence')\">&#128640; Open Convergence Tab &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('files')\">&#128221; Open Files &amp; .param</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Switch to <strong>Data Analysis &rarr; 📉 Conv.</strong> and load any CASTEP folder (e.g., <code>KCoHCF+K</code> or <code>J1+4</code>).</li><li>Examine the <strong>Total Energy / Enthalpy vs. SCF Iteration</strong> curve and confirm $\\log_{10}|\\Delta E/\\text{atom}|$ drops cleanly below the dashed tolerance threshold.</li><li>Open <strong>📝 Files</strong> to inspect raw <code>.castep</code> iteration tables and adjust <code>elec_energy_tol</code>, <code>mix_charge_amp</code>, or <code>max_scf_cycles</code> in the Parameter Builder.</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "M. Born & R. Oppenheimer",
+        "title": "Zur Quantentheorie der Molekeln (Adiabatic Nuclear–Electronic Separation)",
+        "venue": "Ann. Phys. 389, 457–484",
+        "year": "1927",
+        "doi": "10.1002/andp.19273892002"
+      },
+      {
+        "authors": "P. Hohenberg & W. Kohn",
+        "title": "Inhomogeneous Electron Gas",
+        "venue": "Phys. Rev. 136, B864–B871",
+        "year": "1964",
+        "doi": "10.1103/PhysRev.136.B864"
+      },
+      {
+        "authors": "W. Kohn & L. J. Sham",
+        "title": "Self-Consistent Equations Including Exchange and Correlation Effects",
+        "venue": "Phys. Rev. 140, A1133–A1138",
+        "year": "1965",
+        "doi": "10.1103/PhysRev.140.A1133"
+      },
+      {
+        "authors": "M. Levy",
+        "title": "Universal Variational Functionals of Electron Densities",
+        "venue": "Proc. Natl. Acad. Sci. USA 76, 6062–6065",
+        "year": "1979",
+        "doi": "10.1073/pnas.76.12.6062"
+      },
+      {
+        "authors": "M. C. Payne et al.",
+        "title": "Iterative Minimization Techniques for Ab Initio Total-Energy Calculations",
+        "venue": "Rev. Mod. Phys. 64, 1045–1097",
+        "year": "1992",
+        "doi": "10.1103/RevModPhys.64.1045"
+      },
+      {
+        "authors": "R. M. Martin",
+        "title": "Electronic Structure: Basic Theory and Practical Methods (2nd Ed.)",
+        "venue": "Cambridge University Press",
+        "year": "2020",
+        "doi": "10.1017/9781108555586"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "Why does directly solving the many-electron wavefunction $\\psi(\\mathbf{r}_1, \\dots, \\mathbf{r}_N)$ become impossible for real solids?",
+          "options": [
+            "Its storage scales exponentially as $M^{3N}$ with electron count $N$",
+            "Schrödinger's equation violates energy conservation in crystals",
+            "Electrons possess infinite rest mass under periodic boundary conditions",
+            "Nuclei cannot be modeled with point charges"
+          ],
+          "correctIndex": 0,
+          "explanation": "Each electron adds 3 spatial dimensions, so on an $M$-point 3D grid the discrete wavefunction requires $M^{3N}$ complex numbers."
+        },
+        {
+          "prompt": "What physical property justifies the Born–Oppenheimer approximation?",
+          "options": [
+            "Electrons carry zero electric charge",
+            "Nuclei are thousands of times heavier than electrons ($M_I \\gg m_e$), so electrons follow nuclear positions adiabatically",
+            "Nuclei move faster than valence electrons inside covalent bonds",
+            "Electron-electron repulsion vanishes inside metals"
+          ],
+          "correctIndex": 1,
+          "explanation": "Because $M_I/m_e \\ge 1836$, electrons relax instantaneously compared to atomic nuclei, giving a parametric Potential Energy Surface $E(\\{\\mathbf{R}_I\\})$."
+        },
+        {
+          "prompt": "Hohenberg–Kohn Theorem I establishes that every ground-state property of an interacting electron system is uniquely determined by:",
+          "options": [
+            "Only the 3N-dimensional correlated wavefunction",
+            "The 3-dimensional ground-state electron density $n_0(\\mathbf{r})$",
+            "The atomic mass numbers $M_I$ alone",
+            "The unoccupied excited conduction bands"
+          ],
+          "correctIndex": 1,
+          "explanation": "Theorem I proves a one-to-one mapping between $n_0(\\mathbf{r})$, the external potential $v_{\\mathrm{ext}}(\\mathbf{r})$ (up to a constant), and the ground-state Hamiltonian."
+        },
+        {
+          "prompt": "In Hohenberg–Kohn Theorem II (the variational principle), what happens if you evaluate $E[n]$ on an inaccurate trial electron density $n \\neq n_0$?",
+          "options": [
+            "$E[n]$ drops below the true ground-state energy $E_0$",
+            "$E[n]$ always stays greater than or equal to the true ground-state energy $E_0$",
+            "$E[n]$ becomes purely imaginary",
+            "$E[n]$ equals zero"
+          ],
+          "correctIndex": 1,
+          "explanation": "The functional $E[n]$ hits its strict global minimum only at the exact ground-state density $n_0(\\mathbf{r})$, provided the exact universal functional is used."
+        },
+        {
+          "prompt": "How does the Kohn–Sham ansatz solve the inaccuracy of purely density-based kinetic energy models like Thomas–Fermi?",
+          "options": [
+            "By mapping the system to fictitious non-interacting electrons using orbitals $\\phi_i(\\mathbf{r})$ to compute $T_{\\mathrm{s}}[\\{\\phi_i\\}]$ accurately",
+            "By setting all electron kinetic energy to zero",
+            "By replacing Coulomb repulsion with harmonic springs",
+            "By ignoring valence electrons entirely"
+          ],
+          "correctIndex": 0,
+          "explanation": "Computing the single-particle kinetic energy $T_{\\mathrm{s}}$ via orbitals captures atomic shell structure while isolating many-body differences in $E_{\\mathrm{xc}}[n]$."
+        },
+        {
+          "prompt": "Which term in the Kohn–Sham energy functional $E_{\\mathrm{KS}}[n]$ collects the unknown quantum exchange and correlation effects?",
+          "options": [
+            "Classical Hartree energy $E_{\\mathrm{H}}[n]$",
+            "Exchange–correlation functional $E_{\\mathrm{xc}}[n]$",
+            "Nuclear Ewald repulsion $E_{\\mathrm{II}}$",
+            "External ion-electron attraction $\\int v_{\\mathrm{ext}} n\\,\\mathrm{d}^3\\mathbf{r}$"
+          ],
+          "correctIndex": 1,
+          "explanation": "All remaining many-body exchange, Coulomb correlation, and $(T - T_{\\mathrm{s}})$ kinetic residual live inside $E_{\\mathrm{xc}}[n]$."
+        },
+        {
+          "prompt": "According to Janak's theorem, what does the derivative $\\partial E_{\\mathrm{KS}} / \\partial f_i$ of total energy with respect to orbital occupation $f_i$ equal?",
+          "options": [
+            "The Hartree potential at infinity",
+            "The Kohn–Sham orbital eigenvalue $\\varepsilon_i$",
+            "The total nuclear mass",
+            "The plane-wave kinetic cutoff $E_{\\mathrm{cut}}$"
+          ],
+          "correctIndex": 1,
+          "explanation": "Janak proved $\\partial E_{\\mathrm{KS}}/\\partial f_i = \\varepsilon_i$, linking KS eigenvalues rigorously to DFT total-energy slopes."
+        },
+        {
+          "prompt": "Why must Kohn–Sham equations be solved inside a Self-Consistent Field (SCF) loop rather than in one step?",
+          "options": [
+            "Nuclear coordinates change during every single SCF cycle",
+            "The effective potential $v_{\\mathrm{eff}}[n]$ depends on the very electron density $n(\\mathbf{r})$ obtained from solving for $\\phi_i(\\mathbf{r})$",
+            "Pseudopotentials vary randomly with wall-clock time",
+            "Fourier transforms only work after two iterations"
+          ],
+          "correctIndex": 1,
+          "explanation": "Since $v_{\\mathrm{H}}[n]$ and $v_{\\mathrm{xc}}[n]$ depend on $n(\\mathbf{r})$, input and output densities must match within tolerance."
+        },
+        {
+          "prompt": "In long simulation cells or metals, why does Kerker preconditioning suppress 'charge sloshing'?",
+          "options": [
+            "It multiplies long-wavelength $q \\to 0$ density residuals by $q^2/(q^2 + q_0^2)$, damping the $4\\pi/q^2$ Hartree instability",
+            "It deletes all conduction electrons from the cell",
+            "It raises the plane-wave cutoff above 5,000 eV automatically",
+            "It freezes every atomic position in place"
+          ],
+          "correctIndex": 0,
+          "explanation": "The reciprocal Hartree kernel $4\\pi/q^2$ diverges as $q \\to 0$; Kerker damping scales long-wavelength steps smoothly down."
+        },
+        {
+          "prompt": "Inside Data Analysis -> Conv., which indicator verifies that an SCF calculation is safely converged?",
+          "options": [
+            "Non-zero atomic forces on every ion",
+            "All $|\\Delta E / \\text{atom}|$ drops smoothly below <code>elec_energy_tol</code> without wild oscillation",
+            "Total SCF cycles equal <code>max_scf_cycles</code> with large energy jumps",
+            "Setting spin polarization to random"
+          ],
+          "correctIndex": 1,
+          "explanation": "Convergence requires the iterative energy change per atom to fall monotonically beneath the user threshold (<code>elec_energy_tol</code>) before halting."
+        }
       ]
     }
-  ];
+  },
+  {
+    "id": "lec2",
+    "num": 2,
+    "shortTab": "L2: XC, DFT-D & +U",
+    "level": "Basic → Interm.",
+    "levelClass": "basic",
+    "readTime": "20 min",
+    "toolPane": "files",
+    "toolName": "Param Builder & Files",
+    "title": "Lecture 2: Exchange–Correlation Functionals, Van der Waals (DFT-D) & Strongly Correlated DFT+U",
+    "subtitle": "Understanding Pauli exchange, Coulomb correlation holes, Perdew's Jacob's Ladder (LDA -> PBE -> SCAN -> HSE06), why DFT underestimates band gaps, dispersion forces in 2D bilayers, and Hubbard +U.",
+    "keywords": "exchange correlation lda pbe pbesol gga meta-gga scan hse06 hybrid band gap self-interaction error derivative discontinuity vdW dft-d2 dft-d3 tkachenko scheffler dft+u hubbard dudarev param",
+    "objectives": [
+      "Visualize physically why electrons create an 'exchange–correlation hole' around themselves and why ignoring it over-binds or under-predicts gaps.",
+      "Navigate Perdew's Jacob's Ladder from LDA and GGA (PBE/PBEsol) to meta-GGA (SCAN/r2SCAN) and range-separated hybrids (HSE06).",
+      "Explain why PBE underestimates semiconductor band gaps by 30–50% via Self-Interaction Error (SIE) and derivative discontinuity.",
+      "Choose the right van der Waals (DFT-D3 / TS) and Dudarev DFT+U settings in CASTEP Parameter Builder and measure interlayer spacings in Post-Data."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Exchange & Correlation: Why Electrons Social-Distance</div><div class=\"dft-callout-body\"><p>If electrons only felt the classical average density cloud ($E_{\\mathrm{H}}[n]$), an electron at point $\\mathbf{r}$ would repel <em>everybody—including itself</em>—and two nearby electrons would not dodge one another instantaneously. In real quantum physics, two effects dig a positive depletion zone—the <strong>exchange–correlation hole</strong>—around each electron:</p><ul><li><strong>Exchange (Pauli exclusion):</strong> Identical-spin electrons are strictly forbidden to occupy the same spatial point—zero self-interaction and softer repulsion between parallel spins.</li><li><strong>Correlation (Coulomb avoidance):</strong> Even opposite-spin electrons dance dynamically out of each other's way to minimize $1/|\\mathbf{r}_i-\\mathbf{r}_j|$ repulsion.</li></ul><p>Every functional (<code>LDA</code>, <code>PBE</code>, <code>SCAN</code>, <code>HSE06</code>) is simply a smarter recipe for approximating this missing exchange–correlation hole energy $E_{\\mathrm{xc}}[n]$.</p></div></div><h3>2.1 Inside $E_{\\mathrm{xc}}[n]$ &amp; Why PBE Underestimates Band Gaps</h3><p>When you add one electron to an $N$-electron semiconductor, the exact chemical potential jumps abruptly across the band gap $E_{\\mathrm{g}}^{\\mathrm{exact}}$ because $v_{\\mathrm{xc}}(\\mathbf{r})$ shifts by a constant <strong>derivative discontinuity $\\Delta_{\\mathrm{xc}}$</strong>. Semilocal DFT (LDA and GGA/PBE) varies smoothly with density, giving $\\Delta_{\\mathrm{xc}} = 0$ and leaving a residual <strong>Self-Interaction Error (SIE)</strong> that artificially pushes occupied states up—underestimating semiconductor band gaps by 30–50%:</p><div class=\"dft-eq-box\" data-eqnum=\"2.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{g}}^{\\mathrm{exact}} = E_{\\mathrm{g}}^{\\mathrm{KS}} + \\Delta_{\\mathrm{xc}}, \\qquad E_{\\mathrm{g}}^{\\mathrm{PBE}} \\approx (0.5\\text{–}0.75)\\,E_{\\mathrm{g}}^{\\mathrm{exp}}\">E_{\\mathrm{g}}^{\\mathrm{exact}} = E_{\\mathrm{g}}^{\\mathrm{KS}} + \\Delta_{\\mathrm{xc}}, \\qquad E_{\\mathrm{g}}^{\\mathrm{PBE}} \\approx (0.5\\text{–}0.75)\\,E_{\\mathrm{g}}^{\\mathrm{exp}}</div><div class=\"dft-eq-num\">(2.1)</div></div><div class=\"dft-eq-note\">Hybrid functionals such as <strong>HSE06</strong> mix 25% exact Fock exchange in the short range, partially restoring $\\Delta_{\\mathrm{xc}}$ and reducing SIE to reproduce experimental gaps.</div></div><h3>2.2 Perdew's Jacob's Ladder of XC Functionals</h3><p>John Perdew classified $E_{\\mathrm{xc}}$ approximations into five ascending rungs trading computational speed for quantum exactness:</p><div class=\"dft-table-wrap\"><table class=\"dft-table\">\n              <thead><tr><th>Rung</th><th>Ingredients at $\\mathbf{r}$</th><th>Popular Examples</th><th>CASTEP Cost</th><th>Best Strength &amp; Known Bias</th></tr></thead>\n              <tbody>\n                <tr><td><strong>1. LDA</strong></td><td>Local density $n(\\mathbf{r})$ only (uniform gas)</td><td>CA-PZ, PW92</td><td>1&times; (fastest)</td><td>Accurate phonon frequencies; over-binds lattices by 1–3%, tiny gaps</td></tr>\n                <tr><td><strong>2. GGA</strong></td><td>$n(\\mathbf{r})$ + gradient $|\\nabla n(\\mathbf{r})|$</td><td><strong>PBE</strong>, <strong>PBEsol</strong>, RPBE</td><td>~1.1&times;</td><td>PBE = universal workhorse; PBEsol improves bulk lattice constants; misses vdW</td></tr>\n                <tr><td><strong>3. Meta-GGA</strong></td><td>$n, \\nabla n$ + kinetic density $\\tau(\\mathbf{r}) = \\frac{1}{2}\\sum |\\nabla\\phi_i|^2$</td><td><strong>SCAN</strong>, <strong>r<sup>2</sup>SCAN</strong></td><td>~2–4&times;</td><td>Near-exact lattice constants, polymorphism, and improves gaps without $+U$</td></tr>\n                <tr><td><strong>4. Hybrid</strong></td><td>25% Exact Hartree–Fock exchange $+ 75\\%$ GGA</td><td><strong>HSE06</strong>, PBE0, B3LYP</td><td>20–80&times;</td><td>Benchmark semiconductor band gaps, defect levels, and polarons</td></tr>\n                <tr><td><strong>5. RPA / Double-Hybrid</strong></td><td>Includes unoccupied virtual orbitals $\\phi_a(\\mathbf{r})$</td><td>ACFDT-RPA</td><td>&gt;200&times;</td><td>Exact long-range dispersion &amp; phase-transition benchmark</td></tr>\n              </tbody>\n            </table></div><div class=\"dft-eq-box\" data-eqnum=\"2.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{xc}}^{\\mathrm{HSE06}} = \\frac{1}{4}E_{\\mathrm{x}}^{\\mathrm{HF,SR}}(\\omega_{\\mathrm{scr}}) + \\frac{3}{4}E_{\\mathrm{x}}^{\\mathrm{PBE,SR}}(\\omega_{\\mathrm{scr}}) + E_{\\mathrm{x}}^{\\mathrm{PBE,LR}}(\\omega_{\\mathrm{scr}}) + E_{\\mathrm{c}}^{\\mathrm{PBE}}\">E_{\\mathrm{xc}}^{\\mathrm{HSE06}} = \\frac{1}{4}E_{\\mathrm{x}}^{\\mathrm{HF,SR}}(\\omega_{\\mathrm{scr}}) + \\frac{3}{4}E_{\\mathrm{x}}^{\\mathrm{PBE,SR}}(\\omega_{\\mathrm{scr}}) + E_{\\mathrm{x}}^{\\mathrm{PBE,LR}}(\\omega_{\\mathrm{scr}}) + E_{\\mathrm{c}}^{\\mathrm{PBE}}</div><div class=\"dft-eq-num\">(2.2)</div></div><div class=\"dft-eq-note\">With screening parameter $\\omega_{\\mathrm{scr}} = 0.20\\,\\text{Å}^{-1}$ (0.11 Bohr<sup>&minus;1</sup>), HSE06 evaluates exact Fock exchange cleanly in periodic solids where long-range HF exchange otherwise diverges.</div></div><h3>2.3 Long-Range Van der Waals Dispersion (DFT-D2, DFT-D3 &amp; TS)</h3><p>If two neutral graphene sheets sit $3.4\\,\\text{Å}$ apart, their densities barely overlap! Since LDA/PBE only examine local density at point $\\mathbf{r}$, PBE predicts nearly zero attraction between 2D layers and expands interlayer gaps severely. Real quantum fluctuations induce instantaneous dipoles scaling as $-C_6/R^6$. Pairwise dispersion corrections add this missing binding tail:</p><div class=\"dft-eq-box\" data-eqnum=\"2.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{tot}}^{\\mathrm{DFT-D}} = E_{\\mathrm{KS}} - \\sum_{A &lt; B} f_{\\mathrm{damp}}(R_{AB})\\,\\frac{C_{6}^{AB}}{R_{AB}^6}\">E_{\\mathrm{tot}}^{\\mathrm{DFT-D}} = E_{\\mathrm{KS}} - \\sum_{A &lt; B} f_{\\mathrm{damp}}(R_{AB})\\,\\frac{C_{6}^{AB}}{R_{AB}^6}</div><div class=\"dft-eq-num\">(2.3)</div></div><div class=\"dft-eq-note\"><strong>Grimme DFT-D3</strong> (with Becke–Johnson damping) and <strong>Tkatchenko–Scheffler (TS)</strong> compute coordination- or Hirshfeld-volume-aware $C_6$ coefficients dynamically (CASTEP keyword: <code>sedc_apply: true</code>, <code>sedc_scheme: TS</code> or <code>D3</code>).</div></div><h3>2.4 Strongly Correlated $3d/4f$ Systems: Dudarev DFT+$U$</h3><p>In transition-metal oxides, Prussian-blue batteries (like <code>KCoHCF</code>), and $4f$ magnets, localized $d$ and $f$ orbitals experience strong Self-Interaction Error that unphysically smears electrons across neighboring sites and collapses Mott/charge-transfer band gaps into false metals. <strong>Dudarev's simplified DFT+$U$</strong> adds an energy penalty proportional to $U_{\\mathrm{eff}} = U - J$ that favors integer orbital occupancies $n_m^\\sigma \\in \\{0, 1\\}$:</p><div class=\"dft-eq-box\" data-eqnum=\"2.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{DFT}+U} = E_{\\mathrm{DFT}} + \\frac{U_{\\mathrm{eff}}}{2}\\sum_{I,\\sigma}\\sum_{m}\\left[n_{m}^{I\\sigma} - \\left(n_{m}^{I\\sigma}\\right)^2\\right] = E_{\\mathrm{DFT}} + \\frac{U_{\\mathrm{eff}}}{2}\\sum_{I,\\sigma}\\mathrm{Tr}\\!\\left[\\mathbf{n}^{I\\sigma}\\left(1 - \\mathbf{n}^{I\\sigma}\\right)\\right]\">E_{\\mathrm{DFT}+U} = E_{\\mathrm{DFT}} + \\frac{U_{\\mathrm{eff}}}{2}\\sum_{I,\\sigma}\\sum_{m}\\left[n_{m}^{I\\sigma} - \\left(n_{m}^{I\\sigma}\\right)^2\\right] = E_{\\mathrm{DFT}} + \\frac{U_{\\mathrm{eff}}}{2}\\sum_{I,\\sigma}\\mathrm{Tr}\\!\\left[\\mathbf{n}^{I\\sigma}\\left(1 - \\mathbf{n}^{I\\sigma}\\right)\\right]</div><div class=\"dft-eq-num\">(2.4)</div></div><div class=\"dft-eq-note\">Because $n - n^2 = 0$ at $n=0$ or $1$ and peaks at $n=0.5$, DFT+$U$ penalizes fractional orbital smearing and opens realistic $d$-band splittings and spin moments.</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Choosing XC + Dispersion for a Bilayer Heterostructure</div><div class=\"dft-callout-body\"><p>Consider a bilayer MoS<sub>2</sub>/WS<sub>2</sub> stack ($E_{\\mathrm{g}}^{\\mathrm{exp}} \\approx 1.3\\,\\text{eV}$, $d_{\\mathrm{int}} \\approx 6.2\\,\\text{Å}$ atom-to-atom Mo–W):</p><ol><li><strong>Step 1 (Geometry + Interlayer Distance):</strong> Relax coordinates using <code>PBE + TS</code> or <code>PBE + DFT-D3</code> (pure PBE without dispersion drifts $d_{\\mathrm{int}}$ &gt; 0.5 &Aring; too large!).</li><li><strong>Step 2 (Band Gap):</strong> Run single-point <strong>HSE06</strong> on the converged <code>PBE+D3</code> geometry, or apply a Levine–Allan Scissors shift inside <strong>Optics</strong> &amp; <strong>Band/PDOS</strong> if using PBE bands.</li></ol></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Avoid Mixing Functionals Across Energy Differences</div><div class=\"dft-callout-body\">Never compare total energies ($E_{\\mathrm{ads}}, E_{\\mathrm{f}}$) computed with PBE against PBE+D3 or different $U_{\\mathrm{eff}}$ values—different $E_{\\mathrm{xc}}$ baselines shift core reference energies by several eV per atom! Keep identical functional, dispersion, $U$, and $E_{\\mathrm{cut}}$ across reactants and products.</div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Configure XC/DFT-D/+U in Files & Measure Interlayer Distances</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('files')\">&#128640; Open Param Builder & Files &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('post-data:distances')\">&#128208; Open Post-Data Distances</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; 📝 Files</strong> and inspect <code>xc_functional</code>, <code>sedc_apply</code> (dispersion), and <code>hubbard_u</code> blocks in real CASTEP <code>.param</code> files.</li><li>Jump to <strong>Field &amp; Param Post-Processing &rarr; 📐 1. Distances</strong> and upload multiple relaxed structures (e.g., PBE vs PBE-D3 or varying E-field) to quantify interlayer spacing $d_{\\mathrm{int}}$ and bond-length response quantitatively!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "J. P. Perdew & K. Schmidt",
+        "title": "Jacob's Ladder of Density Functional Approximations",
+        "venue": "AIP Conf. Proc. 577, 1–20",
+        "year": "2001",
+        "doi": "10.1063/1.1390175"
+      },
+      {
+        "authors": "J. P. Perdew, K. Burke & M. Ernzerhof",
+        "title": "Generalized Gradient Approximation Made Simple (PBE)",
+        "venue": "Phys. Rev. Lett. 77, 3865–3868",
+        "year": "1996",
+        "doi": "10.1103/PhysRevLett.77.3865"
+      },
+      {
+        "authors": "J. Heyd, G. E. Scuseria & M. Ernzerhof",
+        "title": "Hybrid Functionals Based on a Screened Coulomb Potential (HSE06)",
+        "venue": "J. Chem. Phys. 118, 8207–8215",
+        "year": "2003",
+        "doi": "10.1063/1.1564060"
+      },
+      {
+        "authors": "J. Sun, A. Ruzsinszky & J. P. Perdew",
+        "title": "Strongly Constrained and Appropriately Normed Semilocal Functional (SCAN)",
+        "venue": "Phys. Rev. Lett. 115, 036402",
+        "year": "2015",
+        "doi": "10.1103/PhysRevLett.115.036402"
+      },
+      {
+        "authors": "S. Grimme et al.",
+        "title": "Ab Initio Parametrization of DFT-D3 Dispersion Correction",
+        "venue": "J. Chem. Phys. 132, 154104",
+        "year": "2010",
+        "doi": "10.1063/1.3382344"
+      },
+      {
+        "authors": "A. Tkatchenko & M. Scheffler",
+        "title": "Accurate Molecular Van Der Waals Interactions from Electron Density",
+        "venue": "Phys. Rev. Lett. 102, 073005",
+        "year": "2009",
+        "doi": "10.1103/PhysRevLett.102.073005"
+      },
+      {
+        "authors": "S. L. Dudarev et al.",
+        "title": "LSDA+U Study of Nickel Oxide",
+        "venue": "Phys. Rev. B 57, 1505–1509",
+        "year": "1998",
+        "doi": "10.1103/PhysRevB.57.1505"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 2 Mastery Check: Functionals, Van der Waals & DFT+U",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "Physically, what two quantum effects make up the Exchange–Correlation functional $E_{\\mathrm{xc}}[n]$ beyond classical Hartree repulsion?",
+          "options": [
+            "Gravitational attraction and nuclear spin",
+            "Pauli exchange (same-spin avoidance) and Coulomb correlation (opposite-spin dynamic avoidance)",
+            "Thermal phonon vibration and radiation damping",
+            "Classical capacitance and Joule heating"
+          ],
+          "correctIndex": 1,
+          "explanation": "Electrons dig a surrounding exchange-correlation hole via Pauli exclusion and dynamical Coulomb avoidance."
+        },
+        {
+          "prompt": "Why do semilocal functionals like LDA and PBE systematically underestimate semiconductor band gaps by 30–50%?",
+          "options": [
+            "They vanish the derivative discontinuity $\\Delta_{\\mathrm{xc}}$ and suffer from Self-Interaction Error (SIE)",
+            "They always set plane-wave cutoff too high",
+            "They include 100% Hartree–Fock exchange",
+            "They freeze nuclear coordinates"
+          ],
+          "correctIndex": 0,
+          "explanation": "Smooth semilocal functionals yield $\\Delta_{\\mathrm{xc}} = 0$ and destabilize occupied orbitals via uncancelled self-repulsion."
+        },
+        {
+          "prompt": "On Perdew's Jacob's Ladder, which ingredient distinguishes meta-GGA functionals (e.g., SCAN, r2SCAN) from standard GGA (PBE)?",
+          "options": [
+            "Non-interacting kinetic energy density $\\tau(\\mathbf{r})$ in addition to $n(\\mathbf{r})$ and $\\nabla n(\\mathbf{r})$",
+            "Unoccupied conduction-band energies only",
+            "Full exact Hartree–Fock exchange in vacuum",
+            "Empirical spring constants between nearest neighbors"
+          ],
+          "correctIndex": 0,
+          "explanation": "Meta-GGAs incorporate $\\tau(\\mathbf{r}) = \\frac{1}{2}\\sum_i |\\nabla\\phi_i|^2$, distinguishing single-bond, metallic, and weak-bond regions."
+        },
+        {
+          "prompt": "How does the HSE06 hybrid functional improve band gaps over PBE while keeping periodic crystal calculations tractable?",
+          "options": [
+            "It mixes 25% exact Hartree–Fock exchange exclusively in the short range (screened by $\\omega$)",
+            "It drops the electron kinetic energy operator completely",
+            "It removes all core electrons via classical electrostatics",
+            "It sets temperature to 10,000 K"
+          ],
+          "correctIndex": 0,
+          "explanation": "Short-range screening cuts off the slowly decaying $1/r$ Coulomb exchange tail in solids while restoring part of $\\Delta_{\\mathrm{xc}}$."
+        },
+        {
+          "prompt": "When relaxing 2D bilayers or molecular adsorption on surfaces, why must dispersion corrections (DFT-D3 or TS) be activated?",
+          "options": [
+            "Semilocal PBE decays exponentially with density and misses long-range $-C_6/R^6$ London van der Waals attraction",
+            "Dispersion forces repel graphene layers infinitely apart",
+            "DFT-D3 replaces pseudopotentials for light elements",
+            "TS enforces periodic boundary wrapping"
+          ],
+          "correctIndex": 0,
+          "explanation": "Where electron clouds of adjacent 2D sheets do not overlap, semilocal $E_{\\mathrm{xc}}$ predicts zero binding; DFT-D/TS restores the $-C_6/R^6$ attraction."
+        },
+        {
+          "prompt": "What distinguishes Tkatchenko–Scheffler (TS) dispersion from empirical DFT-D2?",
+          "options": [
+            "TS computes atom-in-molecule $C_6$ coefficients dynamically from Hirshfeld valence density volumes",
+            "TS uses identical constant $C_6$ for all carbon environments",
+            "TS only works on 1D nanotubes",
+            "TS omits damping functions at short range"
+          ],
+          "correctIndex": 0,
+          "explanation": "TS rescales free-atom polarizabilities and $C_6$ weights continuously using the converged Hirshfeld partitioning density."
+        },
+        {
+          "prompt": "In Dudarev's DFT+$U$ Hamiltonian, what does adding $\\frac{U_{\\mathrm{eff}}}{2}\\mathrm{Tr}[\\mathbf{n}(1-\\mathbf{n})]$ accomplish for localized $3d/4f$ ions?",
+          "options": [
+            "Penalizes fractional orbital occupations $n \\in (0,1)$, favoring integer orbital occupancy ($0$ or $1$) and correcting over-delocalization",
+            "Forces all $d$ electrons into plane-wave continuum states",
+            "Cancels spin-orbit coupling to zero",
+            "Reduces cell volume by 50%"
+          ],
+          "correctIndex": 0,
+          "explanation": "Since $n(1-n)$ is maximum at $0.5$ and zero at $n=0,1$, Dudarev+$U$ drives localized states toward integer occupancy, opening Mott/CT gaps."
+        },
+        {
+          "prompt": "Which GGA functional is specifically re-parametrized to recover accurate lattice constants and surface energies of densely packed bulk solids?",
+          "options": [
+            "PBEsol",
+            "Hartree-only",
+            "Thomas–Fermi",
+            "Random-phase RPA"
+          ],
+          "correctIndex": 0,
+          "explanation": "PBEsol restores the exact second-order gradient expansion coefficient for slowly varying densities in solids, reducing PBE lattice overexpansion."
+        },
+        {
+          "prompt": "Why is it invalid to compare $E_{\\mathrm{slab+ads}}^{\\mathrm{HSE06}}$ directly against $E_{\\mathrm{slab}}^{\\mathrm{PBE}} + E_{\\mathrm{gas}}^{\\mathrm{PBE}}$ to get adsorption energy?",
+          "options": [
+            "Different XC functionals have vastly different absolute total-energy references, introducing artificial offsets of tens of eV",
+            "HSE06 cannot evaluate gas-phase molecules",
+            "Adsorption energies are independent of total energies",
+            "Slab cells require different Planck constants"
+          ],
+          "correctIndex": 0,
+          "explanation": "Energy differences are only physically meaningful when reactants, products, and references share identical functional, dispersion, $U$, and cutoff settings."
+        },
+        {
+          "prompt": "Which website module lets you quickly compare interlayer spacing $d_{\\mathrm{int}}$ and bond lengths across relaxed structures using PBE vs. PBE+D3?",
+          "options": [
+            "Field & Param Post-Processing -> 1. Distances",
+            "Data Analysis -> AIMD RDF",
+            "Research -> Weekly Report",
+            "Data Analysis -> Stoner"
+          ],
+          "correctIndex": 0,
+          "explanation": "The Post-Data Distances tab parses multiple CIF/CELL/CASTEP structures side-by-side to track interlayer spacing and bond trends."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec3",
+    "num": 3,
+    "shortTab": "L3: Bloch & PW/PP",
+    "level": "Basic → Interm.",
+    "levelClass": "basic",
+    "readTime": "20 min",
+    "toolPane": "builder",
+    "toolName": "3D View & Slab",
+    "title": "Lecture 3: Periodic Crystals, Bloch's Theorem, Plane Waves, Pseudopotentials & k-Sampling",
+    "subtitle": "Understanding real vs. reciprocal space from scratch, why plane-wave cutoff E_cut controls basis completeness, how USPP/PAW pseudopotentials accelerate speed, and how to design 2D slabs with vacuum.",
+    "keywords": "crystal lattice bravais reciprocal brillouin zone bloch theorem plane wave cutoff ecut pseudopotential ncpp uspp paw otfg monkhorst pack kpoint smearing methfessel paxton slab vacuum miller index",
+    "objectives": [
+      "Convert fractional crystal coordinates to Cartesian Ångström positions and dual reciprocal lattice vectors B.",
+      "Explain Bloch's Theorem intuitively (plane wave modulated by unit-cell periodicity) and truncate bases using kinetic cutoff E_cut.",
+      "Compare Norm-Conserving (NCPP), Ultrasoft (USPP/OTFG), and PAW pseudopotentials visually and computationally.",
+      "Select converged Monkhorst–Pack k-meshes, metallic smearing temperatures, and 2D slab vacuum layers in 3D View & Slab Builder."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; How Do We Simulate 10^23 Atoms Using Only 5 Atoms in Memory?</div><div class=\"dft-callout-body\"><p>A macroscopic crystal contains roughly $10^{23}$ atoms—impossible to simulate directly. Instead, because crystals repeat the same atomic motif periodically in all 3 directions like wallpaper tiles, DFT places <strong>one unit cell</strong> inside Periodic Boundary Conditions (PBC). An electron leaving the right wall re-enters seamlessly from the left wall.</p><p>Waves propagating through a periodic lattice behave like sound in a corrugated pipe: they obey <strong>Bloch's Theorem</strong> and only need to be sampled over one fundamental frequency box—the <strong>First Brillouin Zone</strong>—whose wavevector sampling is your <code>k-point grid</code>.</p></div></div><h3>3.1 Real-Space Unit Cells &amp; Reciprocal Lattices</h3><p>A unit cell is defined by three lattice vectors <span class=\"dft-vec\">a</span><sub>1</sub>, <span class=\"dft-vec\">a</span><sub>2</sub>, <span class=\"dft-vec\">a</span><sub>3</sub> spanning volume $\\Omega = |\\mathbf{a}_1 \\cdot (\\mathbf{a}_2 \\times \\mathbf{a}_3)|$. Every atom sits at Cartesian coordinate $\\mathbf{r} = f_1\\mathbf{a}_1 + f_2\\mathbf{a}_2 + f_3\\mathbf{a}_3$ in fractional units $(f_1,f_2,f_3) \\in [0,1)$. The dual <strong>reciprocal lattice</strong> vectors (units: &Aring;<sup>&minus;1</sup>) satisfy $\\mathbf{b}_i \\cdot \\mathbf{a}_j = 2\\pi\\delta_{ij}$:</p><div class=\"dft-eq-box\" data-eqnum=\"3.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathbf{b}_1 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_2 \\times \\mathbf{a}_3), \\qquad \\mathbf{b}_2 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_3 \\times \\mathbf{a}_1), \\qquad \\mathbf{b}_3 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_1 \\times \\mathbf{a}_2)\">\\mathbf{b}_1 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_2 \\times \\mathbf{a}_3), \\qquad \\mathbf{b}_2 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_3 \\times \\mathbf{a}_1), \\qquad \\mathbf{b}_3 = \\frac{2\\pi}{\\Omega}(\\mathbf{a}_1 \\times \\mathbf{a}_2)</div><div class=\"dft-eq-num\">(3.1)</div></div><div class=\"dft-eq-note\">Notice the <em>inverse relationship</em>: doubling the real-space cell ($a \\to 2a$ in a supercell) halves the reciprocal vector ($|\\mathbf{b}| \\to |\\mathbf{b}|/2$), meaning larger supercells need fewer k-points!</div></div><p>The Wigner–Seitz cell around $\\mathbf{k}=0$ ($\\Gamma$ point) in reciprocal space is the <strong>First Brillouin Zone (FBZ)</strong>.</p><h3>3.2 Bloch's Theorem &amp; Plane-Wave Basis Expansion (E_cut)</h3><div class=\"dft-callout dft-callout-def\"><div class=\"dft-callout-title\">&#128216; Key Definition &mdash; Bloch's Theorem (1929)</div><div class=\"dft-callout-body\">Because the effective crystal potential repeats periodically ($v_{\\mathrm{eff}}(\\mathbf{r}+\\mathbf{R}) = v_{\\mathrm{eff}}(\\mathbf{r})$), every Kohn–Sham wavefunction factors cleanly into a traveling plane wave $e^{i\\mathbf{k}\\cdot\\mathbf{r}}$ times a cell-periodic envelope $u_{n\\mathbf{k}}(\\mathbf{r}+\\mathbf{R}) = u_{n\\mathbf{k}}(\\mathbf{r})$:</div></div><div class=\"dft-eq-box\" data-eqnum=\"3.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\psi_{n\\mathbf{k}}(\\mathbf{r}) = e^{i\\mathbf{k}\\cdot\\mathbf{r}}\\,u_{n\\mathbf{k}}(\\mathbf{r}) = \\frac{1}{\\sqrt{\\Omega}}\\sum_{\\mathbf{G}} c_{n,\\mathbf{k}+\\mathbf{G}}\\,e^{i(\\mathbf{k}+\\mathbf{G})\\cdot\\mathbf{r}}\">\\psi_{n\\mathbf{k}}(\\mathbf{r}) = e^{i\\mathbf{k}\\cdot\\mathbf{r}}\\,u_{n\\mathbf{k}}(\\mathbf{r}) = \\frac{1}{\\sqrt{\\Omega}}\\sum_{\\mathbf{G}} c_{n,\\mathbf{k}+\\mathbf{G}}\\,e^{i(\\mathbf{k}+\\mathbf{G})\\cdot\\mathbf{r}}</div><div class=\"dft-eq-num\">(3.2)</div></div></div><p>Computers truncate this Fourier sum using a single systematic resolution parameter—the <strong>plane-wave kinetic energy cutoff $E_{\\mathrm{cut}}$</strong> (eV):</p><div class=\"dft-eq-box\" data-eqnum=\"3.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\frac{\\hbar^2}{2m_0}\\left|\\mathbf{k}+\\mathbf{G}\\right|^2 \\le E_{\\mathrm{cut}} \\quad\\implies\\quad \\lambda_{\\min}(\\text{Å}) = \\frac{h}{\\sqrt{2m_0 E_{\\mathrm{cut}}}} \\approx \\frac{12.26}{\\sqrt{E_{\\mathrm{cut}}\\;[\\mathrm{eV}]}}\">\\frac{\\hbar^2}{2m_0}\\left|\\mathbf{k}+\\mathbf{G}\\right|^2 \\le E_{\\mathrm{cut}} \\quad\\implies\\quad \\lambda_{\\min}(\\text{Å}) = \\frac{h}{\\sqrt{2m_0 E_{\\mathrm{cut}}}} \\approx \\frac{12.26}{\\sqrt{E_{\\mathrm{cut}}\\;[\\mathrm{eV}]}}</div><div class=\"dft-eq-num\">(3.3)</div></div><div class=\"dft-eq-note\">Think of $E_{\\mathrm{cut}}$ as pixel resolution (DPI): at $E_{\\mathrm{cut}} = 500\\,\\text{eV}$, DFT resolves oscillations down to $\\lambda_{\\min} \\approx 0.55\\,\\text{Å}$. Raising $E_{\\mathrm{cut}}$ converges total energy variatonally and guarantees zero Pulay basis forces.</div></div><h3>3.3 Pseudopotentials (NCPP / USPP) &amp; Projector Augmented Wave (PAW)</h3><p>Near a nucleus ($r < r_c$), inner core electrons oscillate violently with sharp radial nodes to stay orthogonal to $1s/2s$ shells, which would require insane $E_{\\mathrm{cut}} > 10^5\\,\\text{eV}$. Because deep core shells barely react in bonding, <strong>Pseudopotentials</strong> freeze the core and replace the $-Z/r$ singularity inside cutoff radius $r_c$ with a smooth nodeless pseudo-wavefunction matching exact all-electron physics identically for $r \\ge r_c$. <strong>PAW</strong> further maps pseudo-states back to exact all-electron core orbitals linearly:</p><div class=\"dft-eq-box\" data-eqnum=\"3.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\left|\\psi_n^{\\mathrm{AE}}\\right\\rangle = \\left|\\tilde{\\psi}_n\\right\\rangle + \\sum_{i}\\left(\\left|\\phi_i^{\\mathrm{AE}}\\right\\rangle - \\left|\\tilde{\\phi}_i\\right\\rangle\\right)\\left\\langle \\tilde{p}_i \\middle| \\tilde{\\psi}_n \\right\\rangle\">\\left|\\psi_n^{\\mathrm{AE}}\\right\\rangle = \\left|\\tilde{\\psi}_n\\right\\rangle + \\sum_{i}\\left(\\left|\\phi_i^{\\mathrm{AE}}\\right\\rangle - \\left|\\tilde{\\phi}_i\\right\\rangle\\right)\\left\\langle \\tilde{p}_i \\middle| \\tilde{\\psi}_n \\right\\rangle</div><div class=\"dft-eq-num\">(3.4)</div></div></div><div class=\"dft-diagram-wrap\"><svg viewBox=\"0 0 860 175\" width=\"100%\" height=\"175\" role=\"img\" aria-label=\"All-electron vs Pseudopotential schematic\">\n              <line x1=\"60\" y1=\"145\" x2=\"400\" y2=\"145\" stroke=\"#334155\" stroke-width=\"1.4\"/><line x1=\"60\" y1=\"20\" x2=\"60\" y2=\"150\" stroke=\"#334155\" stroke-width=\"1.4\"/>\n              <line x1=\"190\" y1=\"22\" x2=\"190\" y2=\"145\" stroke=\"#b45309\" stroke-width=\"1.3\" stroke-dasharray=\"4 3\"/>\n              <text x=\"190\" y=\"162\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"#b45309\">r_c (cutoff radius)</text>\n              <text x=\"230\" y=\"18\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"700\" fill=\"#0f172a\">Wavefunction &psi;(r): All-Electron vs. Pseudo</text>\n              <path d=\"M 60 145 Q 80 38 100 138 Q 122 175 142 95 Q 164 38 190 78 C 235 125 305 138 390 143\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"1.8\" stroke-dasharray=\"5 3\"/>\n              <path d=\"M 60 112 C 110 85 150 62 190 78 C 235 125 305 138 390 143\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.4\"/>\n              <text x=\"275\" y=\"54\" font-size=\"10.5\" font-weight=\"700\" fill=\"#dc2626\">--- All-Electron (many nodes)</text>\n              <text x=\"275\" y=\"72\" font-size=\"10.5\" font-weight=\"700\" fill=\"#2563eb\">&mdash;&mdash; Pseudo (smooth inside r_c)</text>\n              <line x1=\"470\" y1=\"55\" x2=\"820\" y2=\"55\" stroke=\"#334155\" stroke-width=\"1.4\"/><line x1=\"470\" y1=\"20\" x2=\"470\" y2=\"155\" stroke=\"#334155\" stroke-width=\"1.4\"/>\n              <line x1=\"600\" y1=\"22\" x2=\"600\" y2=\"150\" stroke=\"#b45309\" stroke-width=\"1.3\" stroke-dasharray=\"4 3\"/>\n              <text x=\"645\" y=\"18\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"700\" fill=\"#0f172a\">Ionic Potential V(r)</text>\n              <path d=\"M 480 155 C 488 120 515 92 600 76 C 675 64 745 59 815 57\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"1.8\" stroke-dasharray=\"5 3\"/>\n              <path d=\"M 470 98 C 510 92 555 84 600 76 C 675 64 745 59 815 57\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.4\"/>\n              <text x=\"655\" y=\"112\" font-size=\"10.5\" font-weight=\"700\" fill=\"#dc2626\">--- Singular -Z/r</text>\n              <text x=\"655\" y=\"129\" font-size=\"10.5\" font-weight=\"700\" fill=\"#2563eb\">&mdash;&mdash; Smooth V_PS (low E_cut)</text>\n            </svg></div><div class=\"dft-table-wrap\"><table class=\"dft-table\">\n              <thead><tr><th>Pseudopotential</th><th>Norm-Conservation</th><th>Typical $E_{\\mathrm{cut}}$</th><th>Usage Notes</th></tr></thead>\n              <tbody>\n                <tr><td><strong>NCPP (Norm-Conserving)</strong></td><td>Strict inside $r_c$</td><td>700–1200 eV</td><td>Standard eigenvalue problem; required by certain linear-response &amp; GW codes</td></tr>\n                <tr><td><strong>USPP / CASTEP OTFG</strong></td><td>Relaxed + augmentation charge</td><td>380–600 eV</td><td>On-The-Fly-Generated in CASTEP; fast &amp; accurate for $3d$/O/N/F</td></tr>\n                <tr><td><strong>PAW</strong></td><td>Exact all-electron reconstruction</td><td>400–600 eV</td><td>Combines USPP speed with core accuracy (spin, hyperfine, NMR)</td></tr>\n              </tbody>\n            </table></div><h3>3.4 Brillouin-Zone Sampling, Metallic Smearing &amp; 2D Slabs</h3><p>BZ integrals are replaced by weighted sums on a uniform <strong>Monkhorst–Pack k-grid</strong> $(N_1 \\times N_2 \\times N_3)$ reduced by symmetry to the Irreducible BZ. For metals, thermal smearing (Gaussian / Methfessel–Paxton) broadens sharp Fermi-surface discontinuities, introducing fictitious $-TS$ entropy that we remove cleanly via $E(T\\to 0) = E(T) - \\frac{1}{2}TS$:</p><div class=\"dft-eq-box\" data-eqnum=\"3.5\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\frac{1}{\\Omega_{\\mathrm{BZ}}}\\int_{\\mathrm{BZ}} g(\\mathbf{k})\\,\\mathrm{d}^3\\mathbf{k} \\approx \\sum_{\\mathbf{k}\\in\\mathrm{IBZ}} w_{\\mathbf{k}}\\,g(\\mathbf{k}), \\qquad k\\text{-spacing }\\Delta k \\approx \\frac{2\\pi}{N_i\\,|\\mathbf{a}_i|}\">\\frac{1}{\\Omega_{\\mathrm{BZ}}}\\int_{\\mathrm{BZ}} g(\\mathbf{k})\\,\\mathrm{d}^3\\mathbf{k} \\approx \\sum_{\\mathbf{k}\\in\\mathrm{IBZ}} w_{\\mathbf{k}}\\,g(\\mathbf{k}), \\qquad k\\text{-spacing }\\Delta k \\approx \\frac{2\\pi}{N_i\\,|\\mathbf{a}_i|}</div><div class=\"dft-eq-num\">(3.5)</div></div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Designing k-Meshes for Bulk vs. 2D Slabs</div><div class=\"dft-callout-body\"><p>Target $\\Delta k \\le 0.03\\,\\text{Å}^{-1}$ (semiconductors) or $\\le 0.02\\,\\text{Å}^{-1}$ (metals):</p><ul><li>For 2D hexagonal MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub> ($a = b = 3.30\\,\\text{Å}$, vacuum $c = 25.15\\,\\text{Å}$): in-plane $N_1 = N_2 \\approx 2\\pi/(a\\cdot \\Delta k) \\ge 12$, giving <strong><code>12 &times; 12 &times; 1</code></strong>!</li><li>Notice $N_3 = 1$ along the vacuum axis because electrons cannot hop across a $15\\text{–}20\\,\\text{Å}$ empty vacuum gap (flat dispersion along $k_z$).</li></ul></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Critical Slab & Cutoff Mistakes</div><div class=\"dft-callout-body\"><ul><li><strong>Too thin vacuum (&lt; 15 &Aring;):</strong> Periodic image tails overlap, creating fake band dispersion along $z$ and wrong work functions! Use $18\\text{–}25\\,\\text{Å}$ total vacuum spacing.</li><li><strong>Cell-volume relaxation with fixed low $E_{\\mathrm{cut}}$:</strong> Set <code>finite_basis_corr: 2</code> and run convergence tests with $E_{\\mathrm{cut}}$ steps of $+50\\,\\text{eV}$ until $\\Delta E < 1\\,\\text{meV}/\\text{atom}$.</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Build Unit Cells, Cleave Surfaces & Export CASTEP/VASP Inputs</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('builder')\">&#128640; Open 3D Crystal Builder &rarr;</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; 🧱 3D View</strong> and open the left <strong>Cell &amp; Slab</strong> dock.</li><li>Load a <code>.cif</code> or <code>.cell</code> file to verify space group symmetry, lattice vectors, and coordination geometry.</li><li>Cleave Miller planes <code>(001)</code> / <code>(111)</code>, create supercells (<code>2&times;2&times;1</code>), add a <strong>20 &Aring; vacuum layer</strong>, and export <code>.cell</code> / <code>POSCAR</code> directly!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "F. Bloch",
+        "title": "Über die Quantenmechanik der Elektronen in Kristallgittern",
+        "venue": "Z. Phys. 52, 555–600",
+        "year": "1929",
+        "doi": "10.1007/BF01339455"
+      },
+      {
+        "authors": "H. J. Monkhorst & J. D. Pack",
+        "title": "Special Points for Brillouin-Zone Integrations",
+        "venue": "Phys. Rev. B 13, 5188–5192",
+        "year": "1976",
+        "doi": "10.1103/PhysRevB.13.5188"
+      },
+      {
+        "authors": "D. Vanderbilt",
+        "title": "Soft Self-Consistent Pseudopotentials (USPP)",
+        "venue": "Phys. Rev. B 41, 7892–7895",
+        "year": "1990",
+        "doi": "10.1103/PhysRevB.41.7892"
+      },
+      {
+        "authors": "P. E. Blöchl",
+        "title": "Projector Augmented-Wave Method (PAW)",
+        "venue": "Phys. Rev. B 50, 17953–17979",
+        "year": "1994",
+        "doi": "10.1103/PhysRevB.50.17953"
+      },
+      {
+        "authors": "M. Methfessel & A. T. Paxton",
+        "title": "High-Precision Sampling for Brillouin-Zone Integration in Metals",
+        "venue": "Phys. Rev. B 40, 3616–3621",
+        "year": "1989",
+        "doi": "10.1103/PhysRevB.40.3616"
+      },
+      {
+        "authors": "S. J. Clark et al.",
+        "title": "First Principles Methods Using CASTEP",
+        "venue": "Z. Kristallogr. 220, 567–570",
+        "year": "2005",
+        "doi": "10.1524/zkri.220.5.567.65075"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 3 Mastery Check: Bloch Waves, Cutoffs & Slab Geometry",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "How does Bloch's Theorem express every electron eigenstate $\\psi_{n\\mathbf{k}}(\\mathbf{r})$ in a periodic crystal?",
+          "options": [
+            "As a Gaussian localized solely on one isolated atom",
+            "As a plane wave $e^{i\\mathbf{k}\\cdot\\mathbf{r}}$ modulated by a lattice-periodic function $u_{n\\mathbf{k}}(\\mathbf{r})$",
+            "As a classical harmonic oscillator polynomial",
+            "As zero everywhere outside the unit cell"
+          ],
+          "correctIndex": 1,
+          "explanation": "Periodic translational symmetry guarantees $\\psi_{n\\mathbf{k}}(\\mathbf{r}) = e^{i\\mathbf{k}\\cdot\\mathbf{r}}u_{n\\mathbf{k}}(\\mathbf{r})$ with $u_{n\\mathbf{k}}(\\mathbf{r}+\\mathbf{R}) = u_{n\\mathbf{k}}(\\mathbf{r})$."
+        },
+        {
+          "prompt": "What happens to reciprocal lattice vector lengths $|\\mathbf{b}_i|$ if you double real-space supercell dimensions ($2\\times 2\\times 2$)?",
+          "options": [
+            "They shrink by half ($|b|/2$), allowing proportionately coarser k-point meshes",
+            "They double ($2|b|$), requiring $8\\times$ denser k-points",
+            "They remain completely unchanged",
+            "They become imaginary"
+          ],
+          "correctIndex": 0,
+          "explanation": "Since $\\mathbf{b}_i \\cdot \\mathbf{a}_j = 2\\pi\\delta_{ij}$, larger real-space supercells fold the Brillouin Zone smaller, reducing required $N_i$."
+        },
+        {
+          "prompt": "What physical quantity does the plane-wave energy cutoff $E_{\\mathrm{cut}}$ control?",
+          "options": [
+            "Maximum number of MD timesteps",
+            "Spatial plane-wave basis completeness via $\\frac{\\hbar^2}{2m_0}|\\mathbf{k}+\\mathbf{G}|^2 \\le E_{\\mathrm{cut}}$",
+            "Nuclear isotope mass ratio",
+            "External magnetic field in Tesla"
+          ],
+          "correctIndex": 1,
+          "explanation": "Raising $E_{\\mathrm{cut}}$ includes higher reciprocal $\\mathbf{G}$-vectors, sharpening real-space electron density resolution systematically."
+        },
+        {
+          "prompt": "Why do practical plane-wave codes replace all-electron $-Z/r$ core potentials with Pseudopotentials or PAW inside cutoff radius $r_c$?",
+          "options": [
+            "To eliminate sharp radial nodes of core-orthogonal valence states that would otherwise require prohibitive $E_{\\mathrm{cut}}$",
+            "Because core electrons spin faster than the speed of light in every atom",
+            "To delete all outer valence electrons",
+            "To make crystals non-periodic"
+          ],
+          "correctIndex": 0,
+          "explanation": "Core shells barely engage in bonding; smoothing $\\psi(r)$ inside $r_c$ dramatically reduces needed plane waves while reproducing scattering for $r \\ge r_c$."
+        },
+        {
+          "prompt": "Compared to Norm-Conserving Pseudopotentials (NCPP), what advantage do Ultrasoft (USPP) and PAW potentials provide?",
+          "options": [
+            "Much lower $E_{\\mathrm{cut}}$ (~400–550 eV vs 800–1200 eV) while PAW also reconstructs exact all-electron core regions",
+            "Zero plane waves are needed",
+            "They eliminate the need for $k$-point sampling",
+            "They give exact experimental band gaps automatically without $E_{\\mathrm{xc}}$ approximations"
+          ],
+          "correctIndex": 0,
+          "explanation": "Relaxing norm conservation allows vastly smoother pseudo-wavefunctions for $3d/O/N/F$, speeding calculations by 3–10$\\times$."
+        },
+        {
+          "prompt": "For a 2D monolayer slab placed in a $z$-vacuum box ($c = 25\\,\\text{Å}$), what should the out-of-plane k-grid component $N_3$ be?",
+          "options": [
+            "$N_3 = 1$ (no dispersion across vacuum)",
+            "$N_3 = 25$ (one k-point per Ångström)",
+            "$N_3$ must equal $2\\times N_1$",
+            "$N_3 = 0$ (divides by zero)"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because isolated 2D slabs do not overlap across a large vacuum gap, bands are flat along $k_z$ and $N_3 = 1$ is exact."
+        },
+        {
+          "prompt": "When smearing is enabled to stabilize k-space integration in metals, which energy should be extrapolated and reported?",
+          "options": [
+            "Zero-temperature extrapolated energy $E(T \\to 0) = E(T) - \\frac{1}{2}TS$ (<code>Final energy, E-TS/2</code>)",
+            "Only kinetic energy $T_{\\mathrm{s}}$",
+            "Raw free energy at $T=5000\\,\\mathrm{K}$ without subtracting entropy",
+            "Smearing entropy $TS$ multiplied by 10"
+          ],
+          "correctIndex": 0,
+          "explanation": "Finite electronic smearing introduces fictitious $-TS$ entropy; subtracting $\\frac{1}{2}TS$ recovers the variational $T=0$ ground-state total energy."
+        },
+        {
+          "prompt": "Why must a vacuum layer of at least $15\\text{–}22\\,\\text{Å}$ separate periodic images of a 2D slab?",
+          "options": [
+            "To prevent spurious image wavefunction overlap, artificial $k_z$ dispersion, and distorted vacuum potential plateaus",
+            "Because atoms evaporate into vacuum during static DFT",
+            "To convert metals into wide-gap insulators",
+            "Because CASTEP forbids cells shorter than 15 Å in all axes"
+          ],
+          "correctIndex": 0,
+          "explanation": "Periodic boundary conditions repeat the slab infinitely along $z$; insufficient vacuum creates unphysical image interactions."
+        },
+        {
+          "prompt": "What happens to Pulay basis-set forces and BSSE (Basis Set Superposition Error) in a well-converged plane-wave calculation?",
+          "options": [
+            "Both vanish cleanly because plane waves $e^{i(\\mathbf{k}+\\mathbf{G})\\cdot\\mathbf{r}}$ are delocalized and independent of nuclear positions",
+            "Both blow up exponentially with atom count",
+            "They convert GGA into LDA",
+            "They require adding helium ghost atoms around every ion"
+          ],
+          "correctIndex": 0,
+          "explanation": "Unlike atom-centered Gaussian basis sets, plane waves stay fixed in space when ions move, eliminating BSSE and Pulay force errors."
+        },
+        {
+          "prompt": "Inside Data Analysis -> 3D View, which tool lets you generate supercells, cleave <code>(hkl)</code> surfaces, and insert a 20 Å vacuum layer automatically?",
+          "options": [
+            "Cell & Slab dock inside 🧱 3D View",
+            "Optical Tauc Plot dock",
+            "AIMD RDF histogram",
+            "Stoner Criterion panel"
+          ],
+          "correctIndex": 0,
+          "explanation": "The Cell & Slab dock inside 🧱 3D View supports live supercell replication, Miller-index surface cleaving, vacuum padding, and export to <code>.cell</code>/<code>POSCAR</code>."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec4",
+    "num": 4,
+    "shortTab": "L4: Forces & Catalysis",
+    "level": "Intermediate",
+    "levelClass": "interm",
+    "readTime": "18 min",
+    "toolPane": "convergence",
+    "toolName": "Conv. & Forces",
+    "title": "Lecture 4: Hellmann–Feynman Forces, Stress Tensor, Geometry Relaxation, NEB & Electrocatalysis",
+    "subtitle": "Understanding how DFT moves atoms downhill to equilibrium crystal structures, optimizes lattice stress, computes diffusion barriers (CI-NEB), and builds Computational Hydrogen Electrode (CHE) reaction diagrams.",
+    "keywords": "hellmann feynman force stress tensor geometry optimization bfgs lbfgs formation energy cohesive surface energy adsorption gibbs free energy zpe neb activation barrier che",
+    "objectives": [
+      "Visualize geometry relaxation as walking downhill on the Born–Oppenheimer Potential Energy Surface via Hellmann–Feynman forces.",
+      "Interpret Cauchy stress tensors (GPa), Pulay finite-basis stress correction, and BFGS convergence thresholds.",
+      "Compute thermodynamic formation energies E_f, surface cleavage energies gamma, and CI-NEB reaction barriers.",
+      "Evaluate catalytic activity via Gibbs free energy profiles Delta G(U) using the Computational Hydrogen Electrode (CHE)."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; How Does DFT 'Predict' Bond Lengths & Lattice Constants?</div><div class=\"dft-callout-body\"><p>If you build a guessed molecule or crystal on screen, the nuclei sit slightly off equilibrium—bonds might be stretched or compressed. Calculating total energy once tells you the height on the mountain, while the <strong>Hellmann–Feynman Force</strong> points straight downhill on every single atom $(x,y,z)$!</p><p>Quasi-Newton optimizers (<strong>BFGS / LBFGS</strong>) take trial steps downhill, update lattice lengths via macroscopic pressure (<strong>Stress Tensor</strong>), and stop only when every force and stress component sits tightly near zero.</p></div></div><h3>4.1 Hellmann–Feynman Forces &amp; Cauchy Stress Tensor</h3><p>Differentiating $E = \\langle \\Psi | \\hat{H} | \\Psi \\rangle$ wrt nuclear coordinates $\\mathbf{R}_I$ seems to require complex wavefunction derivatives $\\partial\\Psi/\\partial\\mathbf{R}_I$. By normalization ($\\langle\\Psi|\\Psi\\rangle=1$) and Hermiticity, those wavefunction derivatives vanish identically:</p><div class=\"dft-eq-box\" data-eqnum=\"4.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathbf{F}_I = -\\frac{\\partial E}{\\partial \\mathbf{R}_I} = -\\left\\langle \\Psi \\left|\\frac{\\partial \\hat{H}}{\\partial \\mathbf{R}_I}\\right| \\Psi \\right\\rangle = -\\int n(\\mathbf{r})\\,\\frac{\\partial v_{\\mathrm{ext}}(\\mathbf{r})}{\\partial \\mathbf{R}_I}\\,\\mathrm{d}^3\\mathbf{r} - \\frac{\\partial E_{\\mathrm{II}}}{\\partial \\mathbf{R}_I}\">\\mathbf{F}_I = -\\frac{\\partial E}{\\partial \\mathbf{R}_I} = -\\left\\langle \\Psi \\left|\\frac{\\partial \\hat{H}}{\\partial \\mathbf{R}_I}\\right| \\Psi \\right\\rangle = -\\int n(\\mathbf{r})\\,\\frac{\\partial v_{\\mathrm{ext}}(\\mathbf{r})}{\\partial \\mathbf{R}_I}\\,\\mathrm{d}^3\\mathbf{r} - \\frac{\\partial E_{\\mathrm{II}}}{\\partial \\mathbf{R}_I}</div><div class=\"dft-eq-num\">(4.1)</div></div><div class=\"dft-eq-note\">Once SCF converges tightly, plane waves give exact electrostatic atomic forces without basis-set Pulay corrections.</div></div><p>Relaxing lattice parameters simultaneously (<code>fix_all_cell: false</code>) uses the macroscopic <strong>Cauchy stress tensor</strong> $\\sigma_{\\alpha\\beta}$ ($1\\,\\text{eV}/\\text{Å}^3 = 160.21766\\,\\text{GPa}$):</p><div class=\"dft-eq-box\" data-eqnum=\"4.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\sigma_{\\alpha\\beta} = \\frac{1}{\\Omega}\\frac{\\partial E}{\\partial \\varepsilon_{\\alpha\\beta}}, \\qquad H = E + P\\Omega\">\\sigma_{\\alpha\\beta} = \\frac{1}{\\Omega}\\frac{\\partial E}{\\partial \\varepsilon_{\\alpha\\beta}}, \\qquad H = E + P\\Omega</div><div class=\"dft-eq-num\">(4.2)</div></div><div class=\"dft-eq-note\">Under external hydrostatic pressure $P$, optimization minimizes enthalpy $H$. Enable <code>finite_basis_corr: 2</code> in CASTEP so cell volume changes do not suffer jumps in plane-wave count (Pulay stress).</div></div><h3>4.2 BFGS Convergence Tolerances &amp; Geometry Benchmarks</h3><div class=\"dft-table-wrap\"><table class=\"dft-table\">\n              <thead><tr><th>Convergence Metric</th><th>CASTEP Keyword</th><th>Standard Relaxation</th><th>Tight (Phonons / Ferroelectric / Optics)</th></tr></thead>\n              <tbody>\n                <tr><td>Energy change / atom</td><td><code>geom_energy_tol</code></td><td>$1\\times 10^{-5}$ eV/atom</td><td>$\\le 1\\times 10^{-6}$ eV/atom</td></tr>\n                <tr><td>Max ionic force $|\\mathbf{F}_I|$</td><td><code>geom_force_tol</code></td><td>0.03 eV/&Aring;</td><td>&le; 0.005–0.01 eV/&Aring;</td></tr>\n                <tr><td>Max displacement $|\\Delta\\mathbf{R}_I|$</td><td><code>geom_disp_tol</code></td><td>$1\\times 10^{-3}$ &Aring;</td><td>$5\\times 10^{-4}$ &Aring;</td></tr>\n                <tr><td>Max residual stress $|\\sigma_{\\alpha\\beta}|$</td><td><code>geom_stress_tol</code></td><td>0.05 GPa</td><td>&le; 0.01–0.02 GPa</td></tr>\n              </tbody>\n            </table></div><h3>4.3 Thermodynamic Stability, Activation Barriers (CI-NEB) &amp; CHE Catalysis</h3><p>Energy differences determine thermodynamic synthesizability ($E_{\\mathrm{f}} < 0$), surface exposure stability ($\\gamma_{\\mathrm{surf}}$), diffusion kinetics ($E_{\\mathrm{a}}$ via Climbing-Image Nudged Elastic Band), and electrocatalytic overpotentials (N&oslash;rskov Computational Hydrogen Electrode):</p><div class=\"dft-eq-box\" data-eqnum=\"4.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{f}} = \\frac{E_{\\mathrm{tot}}(\\mathrm{A}_x\\mathrm{B}_y) - x\\mu_{\\mathrm{A}} - y\\mu_{\\mathrm{B}}}{x + y}, \\qquad \\gamma_{\\mathrm{surf}} = \\frac{E_{\\mathrm{slab}} - N_{\\mathrm{slab}}E_{\\mathrm{bulk}}}{2A_{\\mathrm{surf}}}\">E_{\\mathrm{f}} = \\frac{E_{\\mathrm{tot}}(\\mathrm{A}_x\\mathrm{B}_y) - x\\mu_{\\mathrm{A}} - y\\mu_{\\mathrm{B}}}{x + y}, \\qquad \\gamma_{\\mathrm{surf}} = \\frac{E_{\\mathrm{slab}} - N_{\\mathrm{slab}}E_{\\mathrm{bulk}}}{2A_{\\mathrm{surf}}}</div><div class=\"dft-eq-num\">(4.3)</div></div></div><div class=\"dft-eq-box\" data-eqnum=\"4.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{ads}} = E_{\\mathrm{slab+ads}} - E_{\\mathrm{slab}} - E_{\\mathrm{ads(gas)}}, \\qquad \\Delta G(U) = E_{\\mathrm{ads}} + \\Delta E_{\\mathrm{ZPE}} - T\\Delta S - n e U_{\\mathrm{RHE}}\">E_{\\mathrm{ads}} = E_{\\mathrm{slab+ads}} - E_{\\mathrm{slab}} - E_{\\mathrm{ads(gas)}}, \\qquad \\Delta G(U) = E_{\\mathrm{ads}} + \\Delta E_{\\mathrm{ZPE}} - T\\Delta S - n e U_{\\mathrm{RHE}}</div><div class=\"dft-eq-num\">(4.4)</div></div><div class=\"dft-eq-note\">At pH=0, $U=0\\,\\mathrm{V}$, proton–electron transfer equates to $\\frac{1}{2}\\mathrm{H}_2(\\mathrm{g})$. Zero-point energy $\\Delta E_{\\mathrm{ZPE}} = \\frac{1}{2}\\sum\\hbar\\omega_i$ comes from vibrational/phonon frequencies (Lecture 5).</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Quick Electrocatalytic HER Benchmark ($\\Delta G_{\\mathrm{H*}}$)</div><div class=\"dft-callout-body\"><p>If H* adsorption on a catalyst gives $E_{\\mathrm{ads}} = -0.32\\,\\text{eV}$ and $\\Delta E_{\\mathrm{ZPE}} - T\\Delta S = +0.24\\,\\text{eV}$ at $300\\,\\text{K}$: $\\Delta G_{\\mathrm{H*}}(0\\,\\text{V}) = -0.32 + 0.24 = \\mathbf{-0.08\\,\\text{eV}}$, extraordinarily close to the ideal thermoneutral catalyst ($\\Delta G_{\\mathrm{H*}} \\to 0\\,\\text{eV}$)!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Force Relaxation Pitfalls</div><div class=\"dft-callout-body\"><ul><li><strong>Relaxing a 2D slab along <i>c</i> without constraints:</strong> Setting <code>fix_all_cell: false</code> on a slab with vacuum can squeeze vacuum size continuously. Keep the vacuum axis fixed (or relax only $a,b$) in <code>.cell</code>!</li><li><strong>Zero force != local minimum:</strong> Symmetric high-symmetry saddle points (e.g., paraelectric centrosymmetric phase!) also have $\\mathbf{F}=0$. Always verify phonons ($\\omega^2 \\ge 0$, Lecture 5) or slightly break symmetry.</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Relaxation Forces & Build Surface Adsorbates</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('convergence')\">&#128640; Open Convergence & Forces &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('builder')\">&#129521; Open 3D Adsorb Builder</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; 📉 Conv.</strong> to plot total enthalpy vs. geometry step and inspect atom-by-atom Symmetrised Forces (eV/&Aring;) &amp; Stress (GPa).</li><li>Switch to <strong>🧱 3D View</strong>, check <strong>Show atomic force vectors</strong>, and open the <strong>Adsorb</strong> dock tab to auto-place <code>*H</code>, <code>*OH</code>, or <code>*OOH</code> on Top/Bridge/Hollow sites!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "R. P. Feynman",
+        "title": "Forces in Molecules",
+        "venue": "Phys. Rev. 56, 340–343",
+        "year": "1939",
+        "doi": "10.1103/PhysRev.56.340"
+      },
+      {
+        "authors": "O. H. Nielsen & R. M. Martin",
+        "title": "Quantum-Mechanical Theory of Stress and Force",
+        "venue": "Phys. Rev. B 32, 3780–3791",
+        "year": "1985",
+        "doi": "10.1103/PhysRevB.32.3780"
+      },
+      {
+        "authors": "B. G. Pfrommer et al.",
+        "title": "Relaxation of Crystals with the Quasi-Newton Method",
+        "venue": "J. Comput. Phys. 131, 233–240",
+        "year": "1997",
+        "doi": "10.1006/jcph.1996.5612"
+      },
+      {
+        "authors": "G. Henkelman, B. P. Uberuaga & H. Jónsson",
+        "title": "A Climbing Image Nudged Elastic Band Method",
+        "venue": "J. Chem. Phys. 113, 9901–9904",
+        "year": "2000",
+        "doi": "10.1063/1.1329672"
+      },
+      {
+        "authors": "J. K. Nørskov et al.",
+        "title": "Origin of the Overpotential for Oxygen Reduction (CHE Model)",
+        "venue": "J. Phys. Chem. B 108, 17886–17892",
+        "year": "2004",
+        "doi": "10.1021/jp047349j"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 4 Mastery Check: Forces, Stress & Catalysis",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "Why does the Hellmann–Feynman theorem eliminate expensive wavefunction derivatives $\\partial\\Psi/\\partial\\mathbf{R}_I$ when computing atomic forces?",
+          "options": [
+            "Due to wavefunction normalization and Hermiticity at variational eigenstates",
+            "Because all electrons have identical spin",
+            "Because lattice constants never vary",
+            "Because forces only act along vacuum"
+          ],
+          "correctIndex": 0,
+          "explanation": "At any variational eigenstate, $\\langle\\partial\\Psi|\\hat{H}|\\Psi\\rangle + \\langle\\Psi|\\hat{H}|\\partial\\Psi\\rangle = E\\,\\partial\\langle\\Psi|\\Psi\\rangle/\\partial\\mathbf{R}_I = 0$."
+        },
+        {
+          "prompt": "How many GPa correspond to $1\\,\\text{eV}/\\text{Å}^3$ in Cauchy stress unit conversion?",
+          "options": [
+            "1.602 GPa",
+            "16.02 GPa",
+            "160.218 GPa",
+            "1602 GPa"
+          ],
+          "correctIndex": 2,
+          "explanation": "Since $1\\,\\mathrm{eV} = 1.6021766\\times 10^{-19}\\,\\mathrm{J}$ and $1\\,\\text{Å}^3 = 10^{-30}\\,\\mathrm{m}^3$, $1\\,\\text{eV}/\\text{Å}^3 = 160.21766\\,\\mathrm{GPa}$."
+        },
+        {
+          "prompt": "What is 'Pulay stress' during variable-cell geometry optimization, and how does CASTEP fix it?",
+          "options": [
+            "Artificial pressure spikes when the number of plane waves jumps discretely with cell volume; fixed via <code>finite_basis_corr</code>",
+            "Excess spin splitting on cobalt ions",
+            "Zero-point energy of H2 molecules",
+            "Doppler broadening of optical spectra"
+          ],
+          "correctIndex": 0,
+          "explanation": "Discrete changes in the finite plane-wave set alter total energy non-variationally during volume changes; finite-basis correction compensates smoothly."
+        },
+        {
+          "prompt": "For demanding phonon or ferroelectric switching calculations, what maximum ionic force tolerance (<code>geom_force_tol</code>) is recommended?",
+          "options": [
+            "1.0 eV/Å",
+            "0.5 eV/Å",
+            "≤ 0.005–0.01 eV/Å",
+            "10.0 eV/Å"
+          ],
+          "correctIndex": 2,
+          "explanation": "Standard 0.03 eV/Å leaves residual anharmonic tilt or fake soft modes; phonon/FE jobs require forces below 0.005–0.01 eV/Å."
+        },
+        {
+          "prompt": "What does the factor of 2 in the denominator of surface energy $\\gamma_{\\mathrm{surf}} = (E_{\\mathrm{slab}} - N_{\\mathrm{slab}}E_{\\mathrm{bulk}})/(2A_{\\mathrm{surf}})$ account for?",
+          "options": [
+            "Spin degeneracy up and down",
+            "Two identical slab surfaces created (top and bottom faces)",
+            "Two atoms per primitive cell",
+            "Two plane-wave cutoffs"
+          ],
+          "correctIndex": 1,
+          "explanation": "Cleaving a symmetric slab exposes both an upper and lower surface area $A_{\\mathrm{surf}}$ simultaneously."
+        },
+        {
+          "prompt": "What does a negative formation energy $E_{\\mathrm{f}} < 0$ indicate?",
+          "options": [
+            "The compound is energetically unstable and melts spontaneously",
+            "The compound is thermodynamically stable against decomposition into elemental reference phases",
+            "The band gap is necessarily direct",
+            "All ionic forces exceed 10 eV/Å"
+          ],
+          "correctIndex": 1,
+          "explanation": "$E_{\\mathrm{f}} < 0$ means forming the crystal releases energy relative to constituent elemental phases."
+        },
+        {
+          "prompt": "Which method finds the exact transition state (saddle point) along an ion-migration or ferroelectric switching pathway?",
+          "options": [
+            "Climbing-Image Nudged Elastic Band (CI-NEB)",
+            "Single-point LDA at Gamma",
+            "Kerker charge preconditioning",
+            "Kramers–Kronig integration"
+          ],
+          "correctIndex": 0,
+          "explanation": "CI-NEB pushes the highest-energy image uphill along the elastic band tangent straight onto the first-order saddle point."
+        },
+        {
+          "prompt": "In the Computational Hydrogen Electrode (CHE) model at $U = 0\\,\\mathrm{V}$ and $\\mathrm{pH}=0$, the free energy of $(\\mathrm{H}^+ + e^-)$ equals:",
+          "options": [
+            "One-half the chemical potential of gas-phase $\\mathrm{H}_2$",
+            "Free proton in vacuum",
+            "Bulk Pt cohesive energy",
+            "Liquid water vaporization enthalpy"
+          ],
+          "correctIndex": 0,
+          "explanation": "At standard hydrogen electrode equilibrium ($U=0$), $\\mu(\\mathrm{H}^+ + e^-) = \\frac{1}{2}\\mu(\\mathrm{H}_2(\\mathrm{g}))$, enabling pure neutral DFT energies."
+        },
+        {
+          "prompt": "Why can an exact symmetric structure already satisfy $\\mathbf{F}_I = 0$ even though it is actually unstable?",
+          "options": [
+            "Symmetry-enforced forces vanish identically at saddle points (e.g., high-symmetry paraelectric phase) until small perturbations or phonon checks reveal imaginary modes",
+            "Forces are only nonzero in metals",
+            "BFGS always moves to high-energy peaks",
+            "Hellmann–Feynman fails in symmetric crystals"
+          ],
+          "correctIndex": 0,
+          "explanation": "Vanishing gradient only identifies a stationary point—positive Hessian curvature (all real phonons) is needed to prove a true minimum."
+        },
+        {
+          "prompt": "Inside Data Analysis -> 3D View, which tool automatically identifies <code>Top</code>, <code>Bridge</code>, and <code>Hollow</code> adsorption sites to attach molecules cleanly?",
+          "options": [
+            "Adsorb dock panel inside 🧱 3D View",
+            "Optics Tauc tab",
+            "Mulliken spin histogram",
+            "Post-Data Rashba viewer"
+          ],
+          "correctIndex": 0,
+          "explanation": "The 3D Adsorb builder finds symmetric surface adsorption pockets and generates adsorbed <code>.cell</code>/<code>.cif</code> geometries at controllable height $d_z$."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec5",
+    "num": 5,
+    "shortTab": "L5: Phonon & AIMD",
+    "level": "Intermediate",
+    "levelClass": "interm",
+    "readTime": "24 min",
+    "toolPane": "phonon",
+    "toolName": "Phonon & AIMD",
+    "title": "Lecture 5: Lattice Vibrations & Thermal Stability — Harmonic Phonons & Ab Initio Molecular Dynamics (AIMD)",
+    "subtitle": "From masses connected by quantum interatomic springs and dynamical matrices D(q) to phonon dispersion, group velocity v_g, zero-point energy, NVT thermostats, RDF g(r), and AIMD melting diagnostics.",
+    "keywords": "phonon dispersion pdos dynamical matrix dfpt finite displacement acoustic optical lo-to splitting born charge imaginary soft mode group velocity thermodynamics zero point energy zpe helmholtz entropy heat capacity aimd molecular dynamics verlet nve nvt nose-hoover langevin rdf radial distribution vdos",
+    "objectives": [
+      "Connect ball-and-spring normal modes to the phonon dynamical matrix D(q), acoustic vs. optical branches, and imaginary soft modes (omega < 0).",
+      "Distinguish phonon group velocity v_g = d(omega)/dq, Phonon DOS/PDOS, and harmonic thermodynamic functions (E_ZPE, F, S, C_V).",
+      "Formulate Ab Initio Molecular Dynamics (AIMD) Verlet time-stepping under NVE, NVT (Nosé–Hoover / Langevin), and NPT ensembles.",
+      "Interpret AIMD temperature stability, energy drift, Radial Distribution Function g(r), Lindemann index, and Vibrational DOS inside Data Analysis."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Do Atoms Sit Perfectly Frozen at Equilibrium?</div><div class=\"dft-callout-body\"><p>Real atoms in a crystal are <strong>never frozen</strong>—even at absolute zero $T = 0\\,\\mathrm{K}$, quantum uncertainty keeps nuclei jiggling with <strong>Zero-Point Energy</strong>! Imagine crystal atoms as balls connected by invisible quantum electron springs. DFT measures bond stiffness via two complementary engines built right into our website:</p><ul><li><strong>&#127925; Harmonic Phonons ($T = 0$ small-vibration limit):</strong> Checks whether tiny ripples make the crystal bounce back stably ($\\omega &gt; 0$) or collapse spontaneously ($\\omega^2 &lt; 0$, plotted as negative imaginary frequencies) and yields sound speeds and free energy $F(T)$.</li><li><strong>&#128293; AIMD (Full finite-$T$ movie):</strong> Integrates Newton's equations using quantum Hellmann–Feynman forces at $300\\text{–}1000\\,\\mathrm{K}$ to test real thermal survival, bond breaking, diffusion, and melting!</li></ul></div></div><h3>5.1 Harmonic Dynamical Matrix, Acoustic/Optical Modes &amp; Stability</h3><p>Expanding crystal potential energy around relaxed atomic positions $\\mathbf{u}_{I\\alpha}$ to second order defines the interatomic force-constant matrix $\\Phi_{I\\alpha, J\\beta}$. Fourier-transforming and mass-weighting yields the $3N_{\\mathrm{at}} \\times 3N_{\\mathrm{at}}$ <strong>Dynamical Matrix $\\mathbf{D}(\\mathbf{q})$</strong> at phonon wavevector $\\mathbf{q}$ ($1\\,\\mathrm{THz} = 33.356\\,\\mathrm{cm}^{-1} = 4.1357\\,\\mathrm{meV}$):</p><div class=\"dft-eq-box\" data-eqnum=\"5.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"D_{I\\alpha,J\\beta}(\\mathbf{q}) = \\frac{1}{\\sqrt{M_I M_J}}\\sum_{\\mathbf{R}}\\Phi_{I\\alpha,J\\beta}(\\mathbf{0},\\mathbf{R})\\,e^{i\\mathbf{q}\\cdot\\mathbf{R}}, \\qquad \\mathbf{D}(\\mathbf{q})\\,\\mathbf{e}_{\\nu}(\\mathbf{q}) = \\omega_{\\nu}^2(\\mathbf{q})\\,\\mathbf{e}_{\\nu}(\\mathbf{q})\">D_{I\\alpha,J\\beta}(\\mathbf{q}) = \\frac{1}{\\sqrt{M_I M_J}}\\sum_{\\mathbf{R}}\\Phi_{I\\alpha,J\\beta}(\\mathbf{0},\\mathbf{R})\\,e^{i\\mathbf{q}\\cdot\\mathbf{R}}, \\qquad \\mathbf{D}(\\mathbf{q})\\,\\mathbf{e}_{\\nu}(\\mathbf{q}) = \\omega_{\\nu}^2(\\mathbf{q})\\,\\mathbf{e}_{\\nu}(\\mathbf{q})</div><div class=\"dft-eq-num\">(5.1)</div></div><div class=\"dft-eq-note\">A crystal with $N_{\\mathrm{at}}$ atoms per primitive cell exhibits <strong>3 acoustic branches</strong> ($\\omega \\to 0$ linearly at $\\Gamma$—atoms move together as sound waves) and <strong>$3N_{\\mathrm{at}} - 3$ optical branches</strong> (adjacent atoms vibrate out of phase).</div></div><p><strong>Phonon Group Velocity &amp; Non-Analytical LO–TO Splitting:</strong> Each mode carries heat at speed $\\mathbf{v}_g = \\nabla_{\\mathbf{q}}\\omega_\\nu(\\mathbf{q})$ (slopes near $\\Gamma$ equal acoustic sound speeds in $\\mathrm{km/s}$). In polar insulators/ferroelectrics, macroscopic electric fields from oscillating <strong>Born effective charges $Z^*$</strong> stiffen longitudinal optical modes above transverse ones ($\\omega_{\\mathrm{LO}} &gt; \\omega_{\\mathrm{TO}}$).</p><div class=\"dft-eq-box\" data-eqnum=\"5.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathbf{v}_{\\mathrm{g},\\nu}(\\mathbf{q}) = \\frac{\\partial \\omega_{\\nu}(\\mathbf{q})}{\\partial \\mathbf{q}}, \\qquad \\Delta\\omega_{\\mathrm{LO-TO}}^2 \\propto \\frac{4\\pi}{\\Omega\\,\\varepsilon_{\\infty}}\\,\\frac{\\left(\\mathbf{q}\\cdot \\mathbf{Z}^*\\cdot \\mathbf{e}_{\\nu}\\right)^2}{|\\mathbf{q}|^2}\">\\mathbf{v}_{\\mathrm{g},\\nu}(\\mathbf{q}) = \\frac{\\partial \\omega_{\\nu}(\\mathbf{q})}{\\partial \\mathbf{q}}, \\qquad \\Delta\\omega_{\\mathrm{LO-TO}}^2 \\propto \\frac{4\\pi}{\\Omega\\,\\varepsilon_{\\infty}}\\,\\frac{\\left(\\mathbf{q}\\cdot \\mathbf{Z}^*\\cdot \\mathbf{e}_{\\nu}\\right)^2}{|\\mathbf{q}|^2}</div><div class=\"dft-eq-num\">(5.2)</div></div></div><h3>5.2 Phonon DOS / PDOS &amp; Harmonic Thermodynamics</h3><p>Summing vibrational states over the Brillouin zone gives total Phonon DOS $g(\\omega)$ and atom-projected PDOS (notice heavy elements like Mo dominate low-frequency branches while light atoms like N, O, C dominate high optical modes because $\\omega \\propto \\sqrt{k/M}$). Treating every mode as a quantized Bose–Einstein harmonic oscillator gives finite-temperature thermodynamics straight from DFT:</p><div class=\"dft-eq-box\" data-eqnum=\"5.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{ZPE}} = \\frac{1}{2}\\sum_{\\mathbf{q},\\nu}\\hbar\\omega_{\\mathbf{q}\\nu}, \\qquad F_{\\mathrm{vib}}(T) = E_{\\mathrm{ZPE}} + k_{\\mathrm{B}}T\\sum_{\\mathbf{q},\\nu}\\ln\\!\\left(1 - e^{-\\hbar\\omega_{\\mathbf{q}\\nu}/k_{\\mathrm{B}}T}\\right)\">E_{\\mathrm{ZPE}} = \\frac{1}{2}\\sum_{\\mathbf{q},\\nu}\\hbar\\omega_{\\mathbf{q}\\nu}, \\qquad F_{\\mathrm{vib}}(T) = E_{\\mathrm{ZPE}} + k_{\\mathrm{B}}T\\sum_{\\mathbf{q},\\nu}\\ln\\!\\left(1 - e^{-\\hbar\\omega_{\\mathbf{q}\\nu}/k_{\\mathrm{B}}T}\\right)</div><div class=\"dft-eq-num\">(5.3)</div></div></div><div class=\"dft-eq-box\" data-eqnum=\"5.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"C_V(T) = k_{\\mathrm{B}}\\sum_{\\mathbf{q},\\nu}\\left(\\frac{\\hbar\\omega}{k_{\\mathrm{B}}T}\\right)^2\\frac{e^{\\hbar\\omega/k_{\\mathrm{B}}T}}{\\left(e^{\\hbar\\omega/k_{\\mathrm{B}}T}-1\\right)^2}, \\qquad S_{\\mathrm{vib}}(T) = \\frac{U_{\\mathrm{vib}} - F_{\\mathrm{vib}}}{T}\">C_V(T) = k_{\\mathrm{B}}\\sum_{\\mathbf{q},\\nu}\\left(\\frac{\\hbar\\omega}{k_{\\mathrm{B}}T}\\right)^2\\frac{e^{\\hbar\\omega/k_{\\mathrm{B}}T}}{\\left(e^{\\hbar\\omega/k_{\\mathrm{B}}T}-1\\right)^2}, \\qquad S_{\\mathrm{vib}}(T) = \\frac{U_{\\mathrm{vib}} - F_{\\mathrm{vib}}}{T}</div><div class=\"dft-eq-num\">(5.4)</div></div><div class=\"dft-eq-note\">At high $T \\gg \\Theta_{\\mathrm{D}}$, $C_V$ approaches the classical Dulong–Petit limit $3N_{\\mathrm{at}}R$ ($24.94\\,\\mathrm{J\\,mol^{-1}\\,K^{-1}}$ per atom).</div></div><h3>5.3 Ab Initio Molecular Dynamics (AIMD): Verifying Finite-Temperature Survival</h3><p>Phonons probe only tiny harmonic vibrations ($T=0$ curvature); strongly anharmonic processes—bond reconstruction, alkali ion diffusion, liquid interfaces, or high-$T$ thermal collapse—require <strong>AIMD</strong>. At every tiny time step $\\Delta t$ (typically $0.5\\text{–}2.0\\,\\mathrm{fs}$, shorter than fastest H/C–N vibrations!), DFT solves Kohn–Sham electrons to obtain quantum forces $\\mathbf{F}_I(t)$ and advances nuclei via velocity-Verlet:</p><div class=\"dft-eq-box\" data-eqnum=\"5.5\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathbf{R}_I(t+\\Delta t) = \\mathbf{R}_I(t) + \\mathbf{v}_I(t)\\Delta t + \\frac{\\mathbf{F}_I(t)}{2M_I}\\Delta t^2, \\qquad T_{\\mathrm{inst}}(t) = \\frac{2\\,E_{\\mathrm{kin}}(t)}{(3N_{\\mathrm{at}} - N_{\\mathrm{constr}})\\,k_{\\mathrm{B}}}\">\\mathbf{R}_I(t+\\Delta t) = \\mathbf{R}_I(t) + \\mathbf{v}_I(t)\\Delta t + \\frac{\\mathbf{F}_I(t)}{2M_I}\\Delta t^2, \\qquad T_{\\mathrm{inst}}(t) = \\frac{2\\,E_{\\mathrm{kin}}(t)}{(3N_{\\mathrm{at}} - N_{\\mathrm{constr}})\\,k_{\\mathrm{B}}}</div><div class=\"dft-eq-num\">(5.5)</div></div></div><div class=\"dft-table-wrap\"><table class=\"dft-table\"><thead><tr><th>AIMD Ensemble / Diagnostic</th><th>Conserved Quantity</th><th>Thermostat / Meaning</th></tr></thead><tbody><tr><td><strong>NVE (Microcanonical)</strong></td><td>Total $E_{\\mathrm{tot}} = E_{\\mathrm{pot}} + E_{\\mathrm{kin}}$</td><td>Checks timestep accuracy ($\\Delta t$ must keep Hamiltonian drift $\\ll 1\\,\\mathrm{meV/atom/ps}$)</td></tr><tr><td><strong>NVT (Canonical)</strong></td><td>Nos&eacute;–Hoover conserved Hamiltonian / Target $T$</td><td>Simulates constant lab temperature (e.g., $300\\,\\mathrm{K}$–$800\\,\\mathrm{K}$ stability test)</td></tr><tr><td><strong>RDF $g(r)$ &amp; Lindemann $\\delta_L$</strong></td><td>Pair correlation &amp; RMS atomic displacement</td><td>Sharp $g(r)$ peaks + flat $E_{\\mathrm{pot}}(t)$ prove solid structural retention without melting</td></tr><tr><td><strong>VDOS (Power Spectrum)</strong></td><td>Fourier transform of velocity autocorrelation</td><td>Extracts finite-$T$ anharmonic vibrational frequencies directly from AIMD trajectory <code>*.md</code>!</td></tr></tbody></table></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Interpreting a Phonon Frequency & AIMD Timestep</div><div class=\"dft-callout-body\"><ul><li><strong>Unit check:</strong> A nitrogen–silicon bond stretching mode at $900\\,\\mathrm{cm}^{-1}$ oscillates at $\\nu = c/\\lambda = 27.0\\,\\mathrm{THz}$ (period $\\tau = 37\\,\\mathrm{fs}$), energy $\\hbar\\omega = 111.6\\,\\mathrm{meV}$, contributing $\\frac{1}{2}\\hbar\\omega = 55.8\\,\\mathrm{meV}$ to Zero-Point Energy.</li><li><strong>AIMD timestep:</strong> Resolving a $37\\,\\mathrm{fs}$ period needs at least 15–20 steps per cycle, so choose $\\Delta t \\le 1.0\\text{–}1.5\\,\\mathrm{fs}$ (or $0.5\\,\\mathrm{fs}$ if O–H or C–H bonds exist).</li></ul></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Phonon & AIMD Diagnosis Traps</div><div class=\"dft-callout-body\"><ul><li><strong>Tiny negative acoustic pocket at $\\Gamma$ (&gt; &minus;5 to &minus;15 cm<sup>&minus;1</sup>):</strong> Often numerical FFT grid/Acoustic Sum Rule noise rather than real instability! Apply <strong>Acoustic Sum Rule (ASR)</strong> enforcement; true structural instabilities show deep broad imaginary pockets (&lt; &minus;30 cm<sup>&minus;1</sup>) across the BZ.</li><li><strong>Too small supercell in AIMD or too short run:</strong> A 5–10 ps NVT simulation (5,000–10,000 steps) in at least a $2\\times 2\\times 1$ or $3\\times 3\\times 1$ supercell prevents artificial periodic symmetry locking.</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Phonon Dispersion, PDOS, Group Velocity & Thermal Curves</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('phonon')\">&#128640; Open Phonon Tab &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('aimd')\">&#128293; Open AIMD Tab</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#127925; Phonon</strong> and load a CASTEP calculation containing <code>*_PhonDisp.phonon</code> &amp; <code>*_PhonDOS.phonon</code>.</li><li>Inspect dispersion along the Brillouin path, verify no imaginary modes ($\\omega &lt; 0$), switch Y-units between <code>THz</code>, <code>cm&minus;1</code>, and <code>meV</code>, and inspect <strong>Group Velocity $v_g(k, \\omega)$</strong> &amp; <strong>Harmonic Thermodynamics ($F, S, C_V, E_{\\mathrm{ZPE}}$)</strong>!</li><li>Then launch <strong>&#128293; AIMD</strong> to analyze <code>*.md</code> / <code>*.trj</code> energy conservation, temperature convergence, Radial Distribution Function $g(r)$, and Vibrational DOS.</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "S. Baroni, S. de Gironcoli, A. Dal Corso & P. Giannozzi",
+        "title": "Phonons and Related Crystal Properties from Density-Functional Perturbation Theory",
+        "venue": "Rev. Mod. Phys. 73, 515–562",
+        "year": "2001",
+        "doi": "10.1103/RevModPhys.73.515"
+      },
+      {
+        "authors": "K. Refson, P. R. Tulip & S. J. Clark",
+        "title": "Variational Density-Functional Perturbation Theory for Dielectrics and Lattice Dynamics",
+        "venue": "Phys. Rev. B 73, 155114",
+        "year": "2006",
+        "doi": "10.1103/PhysRevB.73.155114"
+      },
+      {
+        "authors": "A. Togo & I. Tanaka",
+        "title": "First Principles Phonon Calculations in Materials Science (Phonopy)",
+        "venue": "Scripta Mater. 108, 1–5",
+        "year": "2015",
+        "doi": "10.1016/j.scriptamat.2015.07.021"
+      },
+      {
+        "authors": "S. Nosé",
+        "title": "A Unified Formulation of the Constant Temperature Molecular Dynamics Methods",
+        "venue": "J. Chem. Phys. 81, 511–519",
+        "year": "1984",
+        "doi": "10.1063/1.447334"
+      },
+      {
+        "authors": "M. P. Allen & D. J. Tildesley",
+        "title": "Computer Simulation of Liquids (2nd Ed., Verlet, Thermostats & RDF)",
+        "venue": "Oxford University Press",
+        "year": "2017",
+        "doi": "10.1093/oso/9780198803195.001.0001"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 5 Mastery Check: Phonons & AIMD Dynamics",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "What does the presence of significant imaginary phonon frequencies ($\\omega^2 < 0$, plotted as negative values) across a Brillouin zone signal?",
+          "options": [
+            "Guaranteed room-temperature superconductivity",
+            "Dynamical instability—atomic displacement along that normal mode lowers energy spontaneously",
+            "Zero-point energy equals zero",
+            "Infinite thermal conductivity"
+          ],
+          "correctIndex": 1,
+          "explanation": "Because $\\mathbf{D}(\\mathbf{q})\\mathbf{e} = \\omega^2\\mathbf{e}$ represents energy curvature, $\\omega^2 < 0$ means the structure sits at a saddle point ready to distort."
+        },
+        {
+          "prompt": "How many total phonon branches exist in a primitive crystal containing $N_{\\mathrm{at}} = 7$ atoms (e.g., $\\mathrm{MoSi_2N_2P_2}$)?",
+          "options": [
+            "7 branches (all acoustic)",
+            "21 branches total: 3 acoustic and 18 optical branches",
+            "14 branches total",
+            "3 branches regardless of atom count"
+          ],
+          "correctIndex": 1,
+          "explanation": "Each atom has 3 spatial degrees of freedom ($3N_{\\mathrm{at}}$ total modes): 3 collective translational acoustic branches and $3N_{\\mathrm{at}}-3$ optical modes."
+        },
+        {
+          "prompt": "In Phonon PDOS spectra, which species typically dominate the highest-frequency optical branches?",
+          "options": [
+            "Light atoms with stiff covalent bonds (such as N, C, O) since $\\omega \\propto \\sqrt{k/M}$",
+            "Heavy transition metals (Mo, W, Pb, Bi)",
+            "Vacuum ghost atoms",
+            "Only magnetic core shells"
+          ],
+          "correctIndex": 0,
+          "explanation": "Vibrational frequency scales inversely with the square root of atomic mass ($1/\\sqrt{M}$), pushing lighter elements higher in frequency."
+        },
+        {
+          "prompt": "What physical phenomenon causes LO–TO phonon frequency splitting at the $\\Gamma$ point in polar semiconductors and ferroelectrics?",
+          "options": [
+            "Long-range macroscopic electric fields generated by oscillating Born effective charges $Z^*$",
+            "Relativistic mass dilation of protons",
+            "Acoustic sound attenuation in vacuum",
+            "Fermi-surface Nesting"
+          ],
+          "correctIndex": 0,
+          "explanation": "Longitudinal optical vibrations create macroscopic polarization density charges whose Coulomb restoring force raises $\\omega_{\\mathrm{LO}}$ above $\\omega_{\\mathrm{TO}}$."
+        },
+        {
+          "prompt": "What physical property equals the slope $\\mathbf{v}_g = \\partial\\omega / \\partial\\mathbf{q}$ of an acoustic phonon branch near $\\Gamma$?",
+          "options": [
+            "Electronic work function",
+            "Acoustic speed of sound governing lattice heat transport and thermal conductivity",
+            "Optical band gap",
+            "Ionic charge state"
+          ],
+          "correctIndex": 1,
+          "explanation": "Phonon group velocity $\\nabla_{\\mathbf{q}}\\omega$ measures the speed at which vibrational wavepackets carry thermal energy across the lattice."
+        },
+        {
+          "prompt": "What does Zero-Point Energy $E_{\\mathrm{ZPE}} = \\frac{1}{2}\\sum_{\\mathbf{q}\\nu}\\hbar\\omega_{\\mathbf{q}\\nu}$ represent physically?",
+          "options": [
+            "Energy emitted only above the melting temperature",
+            "Irreducible quantum vibrational energy retained by nuclei even at $T = 0\\,\\mathrm{K}$",
+            "Fictitious smearing entropy",
+            "Hartree–Fock exchange shift"
+          ],
+          "correctIndex": 1,
+          "explanation": "Heisenberg uncertainty forbids a bound quantum oscillator from sitting motionless at the potential bottom with zero kinetic energy."
+        },
+        {
+          "prompt": "When running an AIMD simulation on a material containing fast light bonds (like $\\mathrm{N-H}$ or $\\mathrm{C-H}$ stretching near 10 fs period), why must the timestep $\\Delta t$ be kept small (~0.5–1.0 fs)?",
+          "options": [
+            "To conserve total energy accurately without Verlet integration blow-up",
+            "Because DFT crashes after 5 steps otherwise",
+            "To convert NVT into NVE automatically",
+            "To erase radial distribution peaks"
+          ],
+          "correctIndex": 0,
+          "explanation": "Finite-difference velocity-Verlet integration requires many timesteps per fastest oscillation period to avoid severe Hamiltonian energy drift."
+        },
+        {
+          "prompt": "In CASTEP Data Analysis &rarr; AIMD, what signature in Radial Distribution Function $g(r)$ and potential energy $E_{\\mathrm{pot}}(t)$ proves a crystal survives $500\\,\\mathrm{K}$ without melting?",
+          "options": [
+            "Distinct persistent nearest-neighbor $g(r)$ peaks and plateauing $E_{\\mathrm{pot}}(t)$ fluctuations without sharp downward reconstruction",
+            "All $g(r)$ peaks collapsing into a flat uniform value of 1 at all radii",
+            "Exponentially rising total energy in NVE",
+            "Zero kinetic energy ($T=0\\,\\mathrm{K}$ throughout)"
+          ],
+          "correctIndex": 0,
+          "explanation": "Preserved discrete coordination shells in $g(r)$ paired with stationary potential energy indicate intact crystal topology at finite $T$."
+        },
+        {
+          "prompt": "Which statistical ensemble should you run when checking timestep conservation accuracy (total Hamiltonian drift) without external bath intervention?",
+          "options": [
+            "NVE (Microcanonical ensemble)",
+            "Grand canonical $\\mu VT$",
+            "Isothermal-isobaric NPT",
+            "Fixed-atom geometry opt"
+          ],
+          "correctIndex": 0,
+          "explanation": "In NVE, no thermostat injects or removes energy, directly exposing numerical integration errors via drift in $E_{\\mathrm{tot}} = E_{\\mathrm{pot}} + E_{\\mathrm{kin}}$."
+        },
+        {
+          "prompt": "How does Data Analysis &rarr; AIMD compute Vibrational Density of States (VDOS) directly from a finite-temperature trajectory?",
+          "options": [
+            "Via Fourier transformation of the atomic velocity autocorrelation function",
+            "By solving the Kramers–Kronig transform of $\\varepsilon_2(\\omega)$",
+            "From Mulliken bond overlap at step 0",
+            "From vacuum potential height"
+          ],
+          "correctIndex": 0,
+          "explanation": "The Wiener–Khinchin cosine/Fourier transform of normalized velocity autocorrelation yields finite-temperature anharmonic phonon spectra directly."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec6",
+    "num": 6,
+    "shortTab": "L6: Bands & PDOS",
+    "level": "Intermediate",
+    "levelClass": "interm",
+    "readTime": "20 min",
+    "toolPane": "electronic",
+    "toolName": "Band & PDOS",
+    "title": "Lecture 6: Electronic Band Structure E(k), Fermi Alignment & Orbital-Projected DOS (PDOS)",
+    "subtitle": "Reading E_n(k) dispersion along Brillouin paths from scratch, VBM vs. Raw E_F referencing (Materials Studio alignment), removing vacuum NFE artifacts, and decoding bonding via .pdos_bin PDOS.",
+    "keywords": "band structure dispersion vbm cbm direct indirect bandgap semiconductor metal half-metal spin polarization dos density of states pdos projected orbital hybridization d-band center brillouin path fermi level nfe vacuum states",
+    "objectives": [
+      "Understand intuitively how isolated atomic energy levels broaden into continuous energy bands E_n(k) as atoms pack into a crystal.",
+      "Distinguish direct vs. indirect semiconductors, metals, Dirac semimetals, and half-metals along standard Brillouin paths.",
+      "Resolve VBM-pinned zero alignment (Materials Studio style) vs. Raw Fermi energy E_F and suppress spurious vacuum Nearly-Free-Electron (NFE) parabolic bands.",
+      "Decode covalent hybridization and catalysis trends (d-band center) from orbital-projected .pdos_bin weights."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; From Discrete Atomic Levels to Continuous Crystal Bands</div><div class=\"dft-callout-body\"><p>Bring two identical hydrogen atoms close together: their $1s$ orbital splits into two energies (bonding + antibonding). Bring $10^{23}$ atoms together into a crystal, and those discrete levels merge into continuous allowed energy highways called <strong>electronic bands</strong>, separated by forbidden energy deserts called <strong>band gaps $E_{\\mathrm{g}}$</strong>.</p><p>Plotting allowed electron energy $E$ versus wavevector $\\mathbf{k}$ (electron crystal momentum) yields the <strong>Band Structure</strong>—the single most diagnostic fingerprint of any material.</p></div></div><h3>6.1 Electronic Band Structure, Direct/Indirect Gaps &amp; Fermi Alignment</h3><p>Solving Kohn–Sham non-self-consistently at converged density along high-symmetry reciprocal paths yields $E_{n\\sigma}(\\mathbf{k})$. The fundamental band gap separates the highest occupied state (<strong>VBM</strong>) from the lowest unoccupied state (<strong>CBM</strong>):</p><div class=\"dft-eq-box\" data-eqnum=\"6.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E_{\\mathrm{g}} = \\min_{\\mathbf{k}} E_{\\mathrm{CBM}}(\\mathbf{k}) - \\max_{\\mathbf{k}} E_{\\mathrm{VBM}}(\\mathbf{k})\">E_{\\mathrm{g}} = \\min_{\\mathbf{k}} E_{\\mathrm{CBM}}(\\mathbf{k}) - \\max_{\\mathbf{k}} E_{\\mathrm{VBM}}(\\mathbf{k})</div><div class=\"dft-eq-num\">(6.1)</div></div><div class=\"dft-eq-note\">If $\\mathbf{k}_{\\mathrm{CBM}} = \\mathbf{k}_{\\mathrm{VBM}}$ (e.g., $\\mathrm{K} \\to \\mathrm{K}$ in monolayer MoS<sub>2</sub>), the gap is <strong>Direct</strong> (efficient light absorption/LED emission without lattice phonon momentum). If $\\mathbf{k}_{\\mathrm{CBM}} \\neq \\mathbf{k}_{\\mathrm{VBM}}$ (e.g., bulk Si), it is <strong>Indirect</strong>.</div></div><div class=\"dft-diagram-wrap\">\n              <svg viewBox=\"0 0 860 175\" width=\"100%\" height=\"175\" role=\"img\" aria-label=\"Direct vs Indirect Band Structure and Synchronized PDOS\">\n                <rect x=\"14\" y=\"14\" width=\"250\" height=\"148\" rx=\"8\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1.3\"/>\n                <text x=\"139\" y=\"33\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Direct Gap (k_CBM = k_VBM)</text>\n                <line x1=\"34\" y1=\"95\" x2=\"246\" y2=\"95\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>\n                <text x=\"42\" y=\"91\" font-size=\"9\" fill=\"#64748b\">E_VBM = 0</text>\n                <path d=\"M 45 48 Q 140 84 235 48\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.4\"/>\n                <path d=\"M 45 142 Q 140 96 235 142\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.4\"/>\n                <line x1=\"140\" y1=\"96\" x2=\"140\" y2=\"68\" stroke=\"#059669\" stroke-width=\"1.8\"/><polygon points=\"140,64 136,72 144,72\" fill=\"#059669\"/>\n                <text x=\"148\" y=\"84\" font-size=\"10\" font-weight=\"700\" fill=\"#047857\">E_g (vertical)</text>\n                <text x=\"140\" y=\"155\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"#334155\">K (or &Gamma;)</text>\n\n                <rect x=\"284\" y=\"14\" width=\"250\" height=\"148\" rx=\"8\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1.3\"/>\n                <text x=\"409\" y=\"33\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Indirect Gap (k_CBM &ne; k_VBM)</text>\n                <line x1=\"304\" y1=\"98\" x2=\"516\" y2=\"98\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>\n                <path d=\"M 315 52 Q 365 82 415 74 Q 465 55 505 70\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.4\"/>\n                <path d=\"M 315 138 Q 360 98 410 120 Q 465 145 505 128\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.4\"/>\n                <line x1=\"362\" y1=\"108\" x2=\"458\" y2=\"68\" stroke=\"#d97706\" stroke-width=\"1.8\" stroke-dasharray=\"4 2\"/>\n                <circle cx=\"362\" cy=\"108\" r=\"3.5\" fill=\"#dc2626\"/><circle cx=\"460\" cy=\"64\" r=\"3.5\" fill=\"#2563eb\"/>\n                <text x=\"415\" y=\"102\" font-size=\"9.5\" font-weight=\"700\" fill=\"#b45309\">+ Phonon q</text>\n                <text x=\"362\" y=\"155\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"#334155\">&Gamma;</text>\n                <text x=\"460\" y=\"155\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"#334155\">M / X</text>\n\n                <rect x=\"554\" y=\"14\" width=\"292\" height=\"148\" rx=\"8\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1.3\"/>\n                <text x=\"700\" y=\"33\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Spin-Mirrored PDOS (+&alpha; / -&beta;)</text>\n                <line x1=\"700\" y1=\"42\" x2=\"700\" y2=\"152\" stroke=\"#334155\" stroke-width=\"1.3\"/>\n                <line x1=\"575\" y1=\"95\" x2=\"830\" y2=\"95\" stroke=\"#b45309\" stroke-width=\"1.2\" stroke-dasharray=\"4 3\"/>\n                <path d=\"M 700 48 Q 765 56 720 74 Q 795 92 740 112 Q 775 130 700 148\" fill=\"#dbeafe\" fill-opacity=\"0.7\" stroke=\"#2563eb\" stroke-width=\"2\"/>\n                <path d=\"M 700 48 Q 635 58 688 74 L 700 82 L 700 110 L 642 124 Q 635 138 700 148\" fill=\"#fee2e2\" fill-opacity=\"0.7\" stroke=\"#dc2626\" stroke-width=\"2\"/>\n                <text x=\"765\" y=\"54\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#1d4ed8\">Spin Up (Metal)</text>\n                <text x=\"632\" y=\"54\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#b91c1c\">Spin Down (Gapped)</text>\n              </svg>\n            </div><p><strong>Crucial Reference Convention (VBM / E<sub>F</sub> vs. Raw E<sub>F</sub>):</strong> In DFT insulators/semiconductors with thermal smearing or finite $k$-grids, the raw CASTEP Fermi level sits arbitrarily near mid-gap or shifted slightly into the gap. Materials Studio—and our website's default <strong><code>VBM / E_F</code></strong> mode—pins $0\\,\\mathrm{eV}$ cleanly onto the exact occupied <strong>VBM</strong> for semiconductors while pinning $0\\,\\mathrm{eV}$ onto $E_{\\mathrm{F}}$ for metals (you can toggle anytime to <code>Raw E_F</code> for direct comparison).</p><h3>6.2 Total DOS, Orbital-Projected PDOS (<code>.pdos_bin</code>) &amp; d-Band Center</h3><p>While band structure resolves momentum $\\mathbf{k}$, the <strong>Density of States $g(E)$</strong> counts available states per eV regardless of direction, and <strong>Projected DOS (PDOS)</strong> decomposes each band into atomic shells ($s,p,d,f$) stored inside CASTEP <code>*.pdos_bin</code>:</p><div class=\"dft-eq-box\" data-eqnum=\"6.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"g_\\sigma(E) = \\sum_{n,\\mathbf{k}} g_{\\mathrm{s}}\\,w_{\\mathbf{k}}\\,\\frac{1}{\\sigma\\sqrt{2\\pi}}\\exp\\!\\left[-\\frac{(E - E_{n\\mathbf{k}})^2}{2\\sigma^2}\\right], \\qquad g_{I,lm}(E) = \\sum_{n,\\mathbf{k}} g_{\\mathrm{s}}\\,w_{\\mathbf{k}}\\left|\\langle \\chi_{I,lm} | \\psi_{n\\mathbf{k}} \\rangle\\right|^2 \\delta(E - E_{n\\mathbf{k}})\">g_\\sigma(E) = \\sum_{n,\\mathbf{k}} g_{\\mathrm{s}}\\,w_{\\mathbf{k}}\\,\\frac{1}{\\sigma\\sqrt{2\\pi}}\\exp\\!\\left[-\\frac{(E - E_{n\\mathbf{k}})^2}{2\\sigma^2}\\right], \\qquad g_{I,lm}(E) = \\sum_{n,\\mathbf{k}} g_{\\mathrm{s}}\\,w_{\\mathbf{k}}\\left|\\langle \\chi_{I,lm} | \\psi_{n\\mathbf{k}} \\rangle\\right|^2 \\delta(E - E_{n\\mathbf{k}})</div><div class=\"dft-eq-num\">(6.2)</div></div></div><div class=\"dft-table-wrap\"><table class=\"dft-table\"><thead><tr><th>Electronic Phase</th><th>Band &amp; PDOS Signature</th><th>Representative Example</th></tr></thead><tbody><tr><td><strong>Metal</strong></td><td>Bands cross $E_{\\mathrm{F}}$, $g(E_{\\mathrm{F}}) &gt; 0$</td><td>Cu, Au, graphene-on-metal, strained metallic phases</td></tr><tr><td><strong>Dirac Semimetal</strong></td><td>Linear cones touching cleanly at single $k$-point</td><td>Graphene at $K$, silicene</td></tr><tr><td><strong>Semiconductor</strong></td><td>Clean gap $0.05 &lt; E_{\\mathrm{g}} &lt; 3.5\\,\\mathrm{eV}$</td><td>MoS<sub>2</sub>, MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub>, Si</td></tr><tr><td><strong>Half-Metal</strong></td><td>One spin channel metallic ($g_\\uparrow &gt; 0$), opposite gapped ($g_\\downarrow = 0$)</td><td><code>KCoHCF+K</code> ($100\\%$ spin polarization $P(E_{\\mathrm{F}})$)</td></tr></tbody></table></div><div class=\"dft-callout dft-callout-tip\"><div class=\"dft-callout-title\">&#128161; Physical Insight &mdash; Reading Orbital Hybridization & High-Field NFE Vacuum Bands</div><div class=\"dft-callout-body\"><p>Overlapping PDOS peaks from two different atoms at identical energy reveal strong <strong>covalent mixing</strong>. Meanwhile, in catalysis, the first moment of transition-metal $d$-states (<strong>Hammer–N&oslash;rskov $d$-band center</strong> $\\varepsilon_d = \\int E g_d(E)\\,\\mathrm{d}E / \\int g_d(E)\\,\\mathrm{d}E$) predicts adsorption strength! Note also: under extreme electric fields without Dipole Correction, free-electron-like parabolic bands originating in vacuum can intrude near the CBM.</p></div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Identifying True Optical/Electronic Edges Along Hexagonal Paths</div><div class=\"dft-callout-body\"><p>On hexagonal 2D lattices ($\\Gamma \\to \\mathrm{M} \\to \\mathrm{K} \\to \\Gamma$), check Band &amp; PDOS carefully: if VBM sits at $\\Gamma$ ($0\\,\\mathrm{eV}$) and CBM sits at $\\mathrm{K}$ ($1.02\\,\\mathrm{eV}$), the fundamental gap is <strong>indirect</strong> ($1.02\\,\\mathrm{eV}$), while vertical direct absorption onset may sit slightly higher at $\\mathrm{K} \\to \\mathrm{K}$ (e.g., $1.28\\,\\mathrm{eV}$)—critical when interpreting Optics Tauc gaps in Lecture 8!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Wrong Zero-Energy Alignment or Disconnected k-Path Segments</div><div class=\"dft-callout-body\"><ul><li><strong>Mismatched Band vs. DOS Fermi levels:</strong> Band paths walk 1D lines ($\\Gamma-M-K-\\Gamma$) and can miss an off-path VBM peak visible on a dense 3D DOS mesh. Toggle between <code>VBM / E_F</code> and <code>Raw E_F</code> in Band &amp; PDOS if alignment looks shifted!</li><li><strong>Over-smearing PDOS:</strong> Setting $\\sigma &gt; 0.3\\,\\mathrm{eV}$ artificially washes a $0.4\\,\\mathrm{eV}$ narrow gap into zero. Keep $\\sigma \\approx 0.05\\text{–}0.12\\,\\mathrm{eV}$ for clean semiconductors.</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Synchronized Band Structure & Exact .pdos_bin PDOS Live</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('electronic')\">&#128640; Open Band & PDOS Tab &rarr;</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#128200; Band &amp; PDOS</strong> and load any job with <code>.bands</code> and <code>.pdos_bin</code> (e.g., <code>J1+4</code> or <code>KCoHCF+K</code>).</li><li>Toggle zero reference (<code>VBM / E_F</code> vs. <code>Raw E_F</code>) and trace exact VBM/CBM coordinates and direct/indirect gaps.</li><li>Filter PDOS by element &amp; orbital (<code>s, p, d, f</code>) or switch Spin layout to <code>Mirror</code>, then click <strong>&#9889; m* &amp; Drude &rarr;</strong> for transport!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "W. Setyawan & S. Curtarolo",
+        "title": "High-Throughput Electronic Band Structure Paths",
+        "venue": "Comput. Mater. Sci. 49, 299–312",
+        "year": "2010",
+        "doi": "10.1016/j.commatsci.2010.05.010"
+      },
+      {
+        "authors": "P. E. Blöchl, O. Jepsen & O. K. Andersen",
+        "title": "Improved Tetrahedron Method for Brillouin-Zone Integrations",
+        "venue": "Phys. Rev. B 49, 16223–16233",
+        "year": "1994",
+        "doi": "10.1103/PhysRevB.49.16223"
+      },
+      {
+        "authors": "B. Hammer & J. K. Nørskov",
+        "title": "Why Gold Is the Noblest of All the Metals (d-Band Center)",
+        "venue": "Nature 376, 238–240",
+        "year": "1995",
+        "doi": "10.1038/376238a0"
+      },
+      {
+        "authors": "N. W. Ashcroft & N. D. Mermin",
+        "title": "Solid State Physics (Ch. 8–12)",
+        "venue": "Holt, Rinehart & Winston",
+        "year": "1976",
+        "doi": ""
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 6 Mastery Check: Band Structure & PDOS",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "What distinguishes a direct semiconductor from an indirect semiconductor on a band structure plot?",
+          "options": [
+            "Direct has $E_g = 0$; indirect has $E_g > 5\\,\\mathrm{eV}$",
+            "In a direct semiconductor, CBM and VBM occur at the exact same wavevector $\\mathbf{k}$; in an indirect semiconductor $\\mathbf{k}_{\\mathrm{CBM}} \\neq \\mathbf{k}_{\\mathrm{VBM}}$",
+            "Indirect gaps only occur in cubic metals",
+            "Direct semiconductors contain no electrons"
+          ],
+          "correctIndex": 1,
+          "explanation": "Vertical photon absorption/emission conserves crystal momentum cleanly when $\\mathbf{k}_{\\mathrm{CBM}} = \\mathbf{k}_{\\mathrm{VBM}}$, whereas indirect transitions require lattice phonons."
+        },
+        {
+          "prompt": "In Materials Studio and our Band & PDOS tab's default <code>VBM / E_F</code> setting, where is $0\\,\\mathrm{eV}$ aligned for a gapped semiconductor?",
+          "options": [
+            "At the highest occupied Valence Band Maximum (VBM)",
+            "At the top of the empty conduction bands",
+            "At $-50\\,\\mathrm{eV}$ vacuum core potential",
+            "Halfway above the highest unoccupied plane wave"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because raw DFT thermal smearing can place $E_{\\mathrm{F}}$ ambiguously inside the gap, aligning VBM to $0\\,\\mathrm{eV}$ matches standard semiconductor publications and Materials Studio."
+        },
+        {
+          "prompt": "What binary CASTEP output file stores orbital-resolved projection weights ($s, p, d, f$) for every atom and $\\mathbf{k}$-point?",
+          "options": [
+            "<code>*.pdos_bin</code>",
+            "<code>*.cst_esp</code>",
+            "<code>*.ome_bin</code>",
+            "<code>*.trj</code>"
+          ],
+          "correctIndex": 0,
+          "explanation": "CASTEP saves atomic LCAO projection weights inside <code>*.pdos_bin</code>, enabling atom- and shell-resolved PDOS curves."
+        },
+        {
+          "prompt": "How can you recognize strong covalent orbital hybridization in a PDOS plot?",
+          "options": [
+            "Two distinct elements show sharp peaks centered at the exact same energy ranges",
+            "All PDOS peaks disappear to zero everywhere",
+            "Only $s$ states appear near $+50\\,\\mathrm{eV}$",
+            "Total DOS equals zero across the entire valence band"
+          ],
+          "correctIndex": 0,
+          "explanation": "Aligned resonant peaks between adjacent species (e.g., Mo-$d$ and N-$p$) demonstrate bonding/antibonding orbital overlap."
+        },
+        {
+          "prompt": "In Hammer–Nørskov $d$-band center theory, shifting the metal $d$-band center $\\varepsilon_d$ upward closer to $E_{\\mathrm{F}}$ generally:",
+          "options": [
+            "Pushes antibonding adsorbate–metal states higher above $E_{\\mathrm{F}}$ (emptying them) and strengthens chemisorption",
+            "Weakens all chemical bonds toward zero",
+            "Turns insulators into superconductors",
+            "Eliminates spin polarization"
+          ],
+          "correctIndex": 0,
+          "explanation": "Higher $\\varepsilon_d$ depopulates antibonding metal–adsorbate orbital combinations, strengthening surface binding."
+        },
+        {
+          "prompt": "What defines a Half-Metallic Ferromagnet on a spin-resolved DOS plot?",
+          "options": [
+            "Both spin channels have wide band gaps",
+            "One spin channel has finite states crossing $E_{\\mathrm{F}}$ (metallic) while the opposite spin channel exhibits an energy gap ($P(E_{\\mathrm{F}}) = 100\\%$)",
+            "Total magnetic moment is strictly zero",
+            "Electron density vanishes everywhere"
+          ],
+          "correctIndex": 1,
+          "explanation": "Complete 100% spin polarization at $E_{\\mathrm{F}}$ makes half-metals ideal spin-filter injectors."
+        },
+        {
+          "prompt": "Along a standard 2D hexagonal Brillouin Zone path, what is the canonical high-symmetry loop?",
+          "options": [
+            "$\\Gamma(0,0,0) \\to \\mathrm{M}(1/2,0,0) \\to \\mathrm{K}(1/3,1/3,0) \\to \\Gamma(0,0,0)$",
+            "$X \\to R \\to A \\to Z$",
+            "$W \\to L \\to U$ only",
+            "Strictly random wavevectors"
+          ],
+          "correctIndex": 0,
+          "explanation": "Hexagonal 2D lattices (graphene, MoS<sub>2</sub>, MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub>) follow $\\Gamma - \\mathrm{M} - \\mathrm{K} - \\Gamma$."
+        },
+        {
+          "prompt": "Why can setting a very large Gaussian smearing $\\sigma$ (e.g., $0.5\\,\\mathrm{eV}$) distort a narrow-gap semiconductor DOS plot?",
+          "options": [
+            "Broad Gaussian tails smear valence and conduction edges together, artificially filling small band gaps",
+            "Large $\\sigma$ cuts off plane waves below $100\\,\\mathrm{eV}$",
+            "Large $\\sigma$ doubles nuclear mass",
+            "Large $\\sigma$ reverses atomic coordinates"
+          ],
+          "correctIndex": 0,
+          "explanation": "Excessive broadening leaks spectral weight across narrow gaps; keep $\\sigma \\approx 0.05\\text{–}0.12\\,\\mathrm{eV}$ for clear gap edges."
+        },
+        {
+          "prompt": "Why must Band Structure runs typically include unoccupied empty bands (<code>nextra_bands</code>) cleanly above CBM?",
+          "options": [
+            "To reveal upper conduction band edges, optical transition targets, and identify parabolic CBM dispersion",
+            "Because core electrons occupy unoccupied bands at $T=0\\,\\mathrm{K}$",
+            "To erase valence bands",
+            "To reduce cell volume to zero"
+          ],
+          "correctIndex": 0,
+          "explanation": "Adequate empty conduction bands ensure converged CBM topology and optical transition states."
+        },
+        {
+          "prompt": "Inside Data Analysis &rarr; Band & PDOS, which quick toggle aligns or compares VBM-zero referencing against CASTEP's raw Fermi level?",
+          "options": [
+            "Reference dropdown switching between <code>VBM / E_F</code> and <code>Raw E_F</code>",
+            "Radial Distribution bin slider",
+            "Vac Fix slope selector",
+            "AIMD temperature target"
+          ],
+          "correctIndex": 0,
+          "explanation": "Switching between <code>VBM / E_F</code> and <code>Raw E_F</code> lets users reproduce Materials Studio VBM-zero bands or inspect raw Fermi alignment immediately."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec7",
+    "num": 7,
+    "shortTab": "L7: m*, μ & Drude",
+    "level": "Interm. → Adv.",
+    "levelClass": "adv",
+    "readTime": "22 min",
+    "toolPane": "transport",
+    "toolName": "m* & Drude",
+    "title": "Lecture 7: Carrier Effective Mass (Band & DOS), Mobility μ & Boltzmann–Drude Transport",
+    "subtitle": "Understanding intuitively why electrons feel lighter or heavier in crystals (1/m* = curvature), Parabolic vs. Kane fitting, direct DFT DOS effective mass, scattering channels, and Drude plasma response.",
+    "keywords": "effective mass parabolic kane non-parabolic dos effective mass conductivity mass mobility bardeen shockley takagi deformation potential frohlich polar optical brooks herring impurity matthiessen drude effective mass relaxation time plasma frequency exciton",
+    "objectives": [
+      "Visualize carrier effective mass m* as the inverse curvature of band edges (steep bands = light fast carriers; flat bands = heavy carriers).",
+      "Extract directional m*_e and m*_h via Parabolic and Kane non-parabolic fits and cross-check against direct cumulative DFT DOS effective mass.",
+      "Combine acoustic deformation potential (ADP), Fröhlich polar optical (POP), and Brooks–Herring impurity (IMP) scattering using Matthiessen's rule.",
+      "Link Drude plasma frequency hbar*omega_p and damping tau directly from transport calculations into optical conductivity sigma_1(omega)."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Why Can an Electron Inside Silicon Weigh Only 0.19× Its Vacuum Mass?</div><div class=\"dft-callout-body\"><p>A free electron in empty space has fixed mass $m_0$. Inside a periodic crystal, however, an electron surfs across millions of ion hills and valleys simultaneously. Rather than solving every microscopic ion collision explicitly under a bias voltage, Bloch theory wraps ALL periodic lattice interactions into one effective inertia called the <strong>effective mass $m^*$</strong>!</p><p>Look visually at a band edge $E(k)$: a steep, sharply curved valley acts like a slick waterslide (small $m^* \\approx 0.15\\text{–}0.5\\,m_0$ &rarr; <strong>fast, high-mobility carrier</strong>); a wide flat bowl acts like thick mud (large $m^* &gt; 2\\,m_0$ &rarr; <strong>heavy slow carrier</strong>).</p></div></div><h3>7.1 Band-Edge Curvature &amp; Kane Non-Parabolic Dispersion</h3><p>Near a band extremum $\\mathbf{k}_0$, the acceleration tensor obeys $\\frac{1}{m^*_{\\alpha\\beta}} = \\frac{1}{\\hbar^2}\\frac{\\partial^2 E_n}{\\partial k_\\alpha\\partial k_\\beta}$ (remember hole VBM curves downward, so $m^*_h = -\\hbar^2/(\\partial^2 E/\\partial k^2) &gt; 0$):</p><div class=\"dft-eq-box\" data-eqnum=\"7.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\frac{m^*}{m_0} = \\frac{7.61996\\;\\mathrm{eV}\\!\\cdot\\!\\text{Å}^2}{\\partial^2 E / \\partial k^2}, \\qquad \\Delta E\\left(1 + \\alpha_{\\mathrm{K}}\\Delta E\\right) = \\frac{\\hbar^2 |\\mathbf{k}-\\mathbf{k}_0|^2}{2m_0^*}\">\\frac{m^*}{m_0} = \\frac{7.61996\\;\\mathrm{eV}\\!\\cdot\\!\\text{Å}^2}{\\partial^2 E / \\partial k^2}, \\qquad \\Delta E\\left(1 + \\alpha_{\\mathrm{K}}\\Delta E\\right) = \\frac{\\hbar^2 |\\mathbf{k}-\\mathbf{k}_0|^2}{2m_0^*}</div><div class=\"dft-eq-num\">(7.1)</div></div><div class=\"dft-eq-note\">Away from band edges (especially in narrow-gap conductors), the <strong>Kane Non-Parabolic model</strong> ($\\alpha_K &gt; 0$) captures band flattening so effective mass grows smoothly with energy.</div></div><div class=\"dft-diagram-wrap\">\n              <svg viewBox=\"0 0 860 168\" width=\"100%\" height=\"168\" role=\"img\" aria-label=\"Parabolic vs Kane Non-Parabolic Dispersion and Drude Conductivity\">\n                <rect x=\"14\" y=\"12\" width=\"404\" height=\"146\" rx=\"8\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1.3\"/>\n                <text x=\"216\" y=\"31\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Parabolic vs. Kane Non-Parabolic Edge</text>\n                <line x1=\"50\" y1=\"138\" x2=\"390\" y2=\"138\" stroke=\"#334155\" stroke-width=\"1.3\"/><line x1=\"216\" y1=\"42\" x2=\"216\" y2=\"142\" stroke=\"#94a3b8\" stroke-width=\"1.1\" stroke-dasharray=\"4 3\"/>\n                <text x=\"216\" y=\"152\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"#334155\">k_0 (CBM)</text>\n                <path d=\"M 86 48 Q 216 218 346 48\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.2\" stroke-dasharray=\"5 3\"/>\n                <path d=\"M 60 72 Q 216 196 372 72\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.3\"/>\n                <text x=\"216\" y=\"54\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#2563eb\">--- Parabolic (&alpha;_K = 0)</text>\n                <text x=\"216\" y=\"70\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#dc2626\">&mdash;&mdash; Kane (&alpha;_K &gt; 0: m* increases)</text>\n\n                <rect x=\"442\" y=\"12\" width=\"404\" height=\"146\" rx=\"8\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1.3\"/>\n                <text x=\"644\" y=\"31\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Drude Optical Conductivity &sigma;_1(&omega;)</text>\n                <line x1=\"478\" y1=\"138\" x2=\"824\" y2=\"138\" stroke=\"#334155\" stroke-width=\"1.3\"/><line x1=\"478\" y1=\"44\" x2=\"478\" y2=\"138\" stroke=\"#334155\" stroke-width=\"1.3\"/>\n                <text x=\"820\" y=\"152\" text-anchor=\"end\" font-size=\"10\" fill=\"#334155\">Photon Energy &hbar;&omega; (eV)</text>\n                <path d=\"M 478 52 C 500 54 516 118 565 130 C 630 135 730 137 820 137\" fill=\"none\" stroke=\"#059669\" stroke-width=\"2.4\"/>\n                <path d=\"M 478 86 C 535 88 585 112 655 126 C 720 134 780 136 820 137\" fill=\"none\" stroke=\"#d97706\" stroke-width=\"2.2\" stroke-dasharray=\"5 3\"/>\n                <text x=\"535\" y=\"70\" font-size=\"9.5\" font-weight=\"700\" fill=\"#047857\">Long &tau; (high &mu;): sharp zero-freq peak</text>\n                <text x=\"605\" y=\"106\" font-size=\"9.5\" font-weight=\"700\" fill=\"#b45309\">Short &tau;: broadened Drude tail</text>\n              </svg>\n            </div><h3>7.2 Conductivity Mass vs. Direct DFT DOS Effective Mass</h3><p>Directional transport depends on the harmonic average ($m^*_c$), whereas thermal carrier concentration depends on total available states across all valleys ($m^*_{\\mathrm{DOS}}$)—which our <strong>m* &amp; Drude</strong> module extracts directly from cumulative DFT state counts $N_{\\mathrm{cell}}(\\Delta E)$ without parabolic assumptions:</p><div class=\"dft-eq-box\" data-eqnum=\"7.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\textbf{2D Slab:}\\;\\frac{m^*_{\\mathrm{DOS}}}{m_0} = \\frac{2\\pi(\\hbar^2/m_0)}{g_{\\mathrm{s}}\\,S_{\\mathrm{cell}}}\\frac{N_{\\mathrm{cell}}(\\Delta E)}{\\Delta E}, \\qquad \\textbf{3D Bulk:}\\;\\frac{m^*_{\\mathrm{DOS}}}{m_0} = \\frac{\\hbar^2}{2m_0\\Delta E}\\left(\\frac{6\\pi^2\\,N_{\\mathrm{cell}}(\\Delta E)}{g_{\\mathrm{s}}\\,\\Omega}\\right)^{2/3}\">\\textbf{2D Slab:}\\;\\frac{m^*_{\\mathrm{DOS}}}{m_0} = \\frac{2\\pi(\\hbar^2/m_0)}{g_{\\mathrm{s}}\\,S_{\\mathrm{cell}}}\\frac{N_{\\mathrm{cell}}(\\Delta E)}{\\Delta E}, \\qquad \\textbf{3D Bulk:}\\;\\frac{m^*_{\\mathrm{DOS}}}{m_0} = \\frac{\\hbar^2}{2m_0\\Delta E}\\left(\\frac{6\\pi^2\\,N_{\\mathrm{cell}}(\\Delta E)}{g_{\\mathrm{s}}\\,\\Omega}\\right)^{2/3}</div><div class=\"dft-eq-num\">(7.2)</div></div></div><div class=\"dft-eq-box\" data-eqnum=\"7.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mu^*_{\\mathrm{ex}} = \\frac{m^*_{\\mathrm{e}}m^*_{\\mathrm{h}}}{m^*_{\\mathrm{e}}+m^*_{\\mathrm{h}}}, \\qquad E_{\\mathrm{b}}^{\\mathrm{3D}} = 13.606\\,\\frac{\\mu^*_{\\mathrm{ex}}}{\\varepsilon_{\\mathrm{r}}^2}\\;\\mathrm{eV}, \\qquad a_{\\mathrm{B}}^* = 0.529\\,\\frac{\\varepsilon_{\\mathrm{r}}}{\\mu^*_{\\mathrm{ex}}}\\;\\text{Å}\">\\mu^*_{\\mathrm{ex}} = \\frac{m^*_{\\mathrm{e}}m^*_{\\mathrm{h}}}{m^*_{\\mathrm{e}}+m^*_{\\mathrm{h}}}, \\qquad E_{\\mathrm{b}}^{\\mathrm{3D}} = 13.606\\,\\frac{\\mu^*_{\\mathrm{ex}}}{\\varepsilon_{\\mathrm{r}}^2}\\;\\mathrm{eV}, \\qquad a_{\\mathrm{B}}^* = 0.529\\,\\frac{\\varepsilon_{\\mathrm{r}}}{\\mu^*_{\\mathrm{ex}}}\\;\\text{Å}</div><div class=\"dft-eq-num\">(7.3)</div></div></div><h3>7.3 Multi-Channel Carrier Mobility &amp; Drude Transport (&tau;, &omega;<sub>p</sub>)</h3><p>Total carrier mobility $\\mu_{\\mathrm{tot}} = e\\tau_{\\mathrm{tot}}/m^*$ combines scattering from longitudinal acoustic phonons (<strong>ADP</strong>: Takagi 2D / Bardeen–Shockley 3D), Fr&ouml;hlich polar optical phonons (<strong>POP</strong>), and ionized impurities (<strong>Brooks–Herring IMP</strong>) via <strong>Matthiessen's rule</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"7.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\frac{1}{\\tau_{\\mathrm{tot}}} = \\frac{1}{\\tau_{\\mathrm{ADP}}} + \\frac{1}{\\tau_{\\mathrm{POP}}} + \\frac{1}{\\tau_{\\mathrm{IMP}}}, \\qquad \\mu_{\\mathrm{ADP,2D}} = \\frac{e\\hbar^3 C_{\\mathrm{2D}}}{k_{\\mathrm{B}}T\\,m^*_\\alpha\\,m^*_{\\mathrm{d}}\\,E_1^2}, \\qquad \\tau_c = \\frac{\\hbar}{\\gamma_{\\mathrm{D},c}}\">\\frac{1}{\\tau_{\\mathrm{tot}}} = \\frac{1}{\\tau_{\\mathrm{ADP}}} + \\frac{1}{\\tau_{\\mathrm{POP}}} + \\frac{1}{\\tau_{\\mathrm{IMP}}}, \\qquad \\mu_{\\mathrm{ADP,2D}} = \\frac{e\\hbar^3 C_{\\mathrm{2D}}}{k_{\\mathrm{B}}T\\,m^*_\\alpha\\,m^*_{\\mathrm{d}}\\,E_1^2}, \\qquad \\tau_c = \\frac{\\hbar}{\\gamma_{\\mathrm{D},c}}</div><div class=\"dft-eq-num\">(7.4)</div></div><div class=\"dft-eq-note\">Doping generates collective free-carrier plasma oscillations at $\\omega_p^2 = n e^2 / (\\varepsilon_0 m^*_{\\mathrm{Drude}})$ with optical tail $\\varepsilon^{\\mathrm{Drude}}(\\omega) = \\varepsilon_\\infty - \\omega_p^2 / [\\omega(\\omega + i\\gamma_D)]$.</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Fast Curvature Check & Scattering Rule</div><div class=\"dft-callout-body\"><p>If a 2D conduction band rises $\\Delta E = 0.20\\,\\mathrm{eV}$ at $q = 0.15\\,\\text{Å}^{-1}$ away from $\\mathrm{K}$ ($\\partial^2 E/\\partial k^2 \\approx 2\\Delta E/q^2 = 17.78\\,\\mathrm{eV\\!\\cdot\\!\\text{Å}}^2$), then $m^*_e = 7.62 / 17.78 = \\mathbf{0.429\\,m_0}$. If $\\mu = 450\\,\\mathrm{cm^2\\,V^{-1}\\,s^{-1}}$, its scattering relaxation time is $\\tau = m^*\\mu/e \\approx \\mathbf{110\\,fs}$!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Fitting Window & Unit Mistakes in Effective Mass</div><div class=\"dft-callout-body\"><ul><li><strong>Fitting too wide an energy window (&gt; 0.3–0.5 eV):</strong> Away from band edges bands flatten, causing naive parabolic fits to overestimate $m^*$ severely. Use narrow $q$ ranges or enable <strong>Kane Non-Parabolic fitting</strong>!</li><li><strong>Forgetting 2D vs. 3D cell normalization:</strong> Never divide 2D Takagi stiffness $C_{\\mathrm{2D}}$ ($\\mathrm{N/m}$) by vacuum height; keep $C_{\\mathrm{2D}}$ normalized strictly per unit area $S_0$.</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Fit Effective Mass, Mobility & Push Drude Terms Straight to Optics</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('transport')\">&#128640; Open m* & Drude Tab &rarr;</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#128640; m* &amp; Drude</strong> on a semiconductor calculation (e.g., <code>J1+4</code>).</li><li>Inspect automatic Parabolic and Kane fits on VBM and CBM along symmetry legs, comparing <strong>Band DOS Mass</strong> vs. <strong>Direct DFT DOS Mass</strong>.</li><li>Enable <strong>POP + IMP scattering</strong>, sweep Drude carrier density $n/p$, and click <strong>&#9889; e<sup>&minus;</sup>/h<sup>+</sup> Drude &rarr; Optical</strong> to couple intraband plasma tails right into Optical Spectra!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "J. Bardeen & W. Shockley",
+        "title": "Deformation Potentials and Mobilities in Non-Polar Crystals",
+        "venue": "Phys. Rev. 80, 72–80",
+        "year": "1950",
+        "doi": "10.1103/PhysRev.80.72"
+      },
+      {
+        "authors": "S. Takagi et al.",
+        "title": "Universality of Inversion Layer Mobility (2D ADP)",
+        "venue": "IEEE Trans. Electron Devices 41, 2357–2362",
+        "year": "1994",
+        "doi": "10.1109/16.337449"
+      },
+      {
+        "authors": "E. O. Kane",
+        "title": "Band Structure of Indium Antimonide (Non-Parabolic Model)",
+        "venue": "J. Phys. Chem. Solids 1, 249–261",
+        "year": "1957",
+        "doi": "10.1016/0022-3697(57)90013-6"
+      },
+      {
+        "authors": "H. Fröhlich",
+        "title": "Electrons in Lattice Fields (Polar Optical Coupling)",
+        "venue": "Adv. Phys. 3, 325–361",
+        "year": "1954",
+        "doi": "10.1080/00018735400101213"
+      },
+      {
+        "authors": "G. K. H. Madsen & D. J. Singh",
+        "title": "BoltzTraP: Band-Structure Transport Quantities",
+        "venue": "Comput. Phys. Commun. 175, 67–71",
+        "year": "2006",
+        "doi": "10.1016/j.cpc.2006.03.007"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 7 Mastery Check: Effective Mass, Mobility & Drude Transport",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "How does band dispersion curvature relate to carrier effective mass $m^*$?",
+          "options": [
+            "Steep, sharply curved bands give small (light) $m^*$; flat localized bands give large (heavy) $m^*$",
+            "Flatter bands always yield faster carriers",
+            "$m^*$ is strictly equal to $m_0$ everywhere in every crystal",
+            "Effective mass is defined solely by atomic nucleus weight"
+          ],
+          "correctIndex": 0,
+          "explanation": "Since $m^* = \\hbar^2 / (\\partial^2 E/\\partial k^2)$, large curvature corresponds to low inertia and high mobility."
+        },
+        {
+          "prompt": "Why is the hole effective mass $m_{\\mathrm{h}}^*$ positive even though $\\partial^2 E / \\partial k^2 < 0$ at the Valence Band Maximum?",
+          "options": [
+            "Hole inertial mass is defined with a minus sign, $m_{\\mathrm{h}}^* = -\\hbar^2 / (\\partial^2 E_{\\mathrm{VBM}}/\\partial k^2) > 0$",
+            "Holes possess negative probability density",
+            "DFT adds 100 $m_0$ to valence states automatically",
+            "Because VBM is always linear"
+          ],
+          "correctIndex": 0,
+          "explanation": "Removing a negatively charged electron near a downward-curving band edge accelerates oppositely like a positive charge with mass $-\\hbar^2/E'' > 0$."
+        },
+        {
+          "prompt": "When fitting beyond the immediate band tip where bands soften away from $k_0$, which dispersion model captures energy-dependent mass increase?",
+          "options": [
+            "Kane Non-Parabolic model $\\Delta E(1 + \\alpha_{\\mathrm{K}}\\Delta E) = \\hbar^2 q^2/(2m_0^*)$",
+            "Classical Hooke spring model",
+            "Purely constant flat energy",
+            "Zero-curvature Dirac model only"
+          ],
+          "correctIndex": 0,
+          "explanation": "The non-parabolicity parameter $\\alpha_{\\mathrm{K}} > 0$ describes band flattening at elevated carrier energy/doping."
+        },
+        {
+          "prompt": "How can Data Analysis &rarr; m* & Drude compute $m^*_{\\mathrm{DOS}}$ directly from DFT DOS without assuming single isotropic parabolas?",
+          "options": [
+            "From the cumulative integrated electron/hole state count $N_{\\mathrm{cell}}(\\Delta E)$ normalized by cell area/volume",
+            "By counting core electrons inside <code>.cell</code>",
+            "From vacuum plateau height in <code>.cst_esp</code>",
+            "By ignoring Brillouin-zone integration"
+          ],
+          "correctIndex": 0,
+          "explanation": "Direct cumulative DOS inversion accounts automatically for multi-valley degeneracy, band anisotropy, and warping."
+        },
+        {
+          "prompt": "According to Matthiessen's rule, how do independent scattering channels (ADP, POP, IMP) combine into total carrier mobility $\\mu_{\\mathrm{tot}}$?",
+          "options": [
+            "Scattering rates add: $1/\\tau_{\\mathrm{tot}} = 1/\\tau_{\\mathrm{ADP}} + 1/\\tau_{\\mathrm{POP}} + 1/\\tau_{\\mathrm{IMP}}$ ($1/\\mu_{\\mathrm{tot}} = \\sum 1/\\mu_i$)",
+            "Mobilities add directly: $\\mu_{\\mathrm{tot}} = \\mu_{\\mathrm{ADP}} + \\mu_{\\mathrm{POP}}$",
+            "Only the largest mobility survives",
+            "They multiply together"
+          ],
+          "correctIndex": 0,
+          "explanation": "The fastest scattering mechanism (smallest $\\tau_i$) limits total transport because rates $1/\\tau_i$ sum."
+        },
+        {
+          "prompt": "In 2D acoustic deformation potential (Takagi) theory, which crystal elastic quantity governs $\\mu_{\\mathrm{ADP,2D}}$ alongside effective mass and $E_1$?",
+          "options": [
+            "2D in-plane stiffness $C_{\\mathrm{2D}} = (1/S_0)(\\partial^2 E/\\partial \\varepsilon^2)$ in N/m",
+            "Optical reflectivity at 10 eV",
+            "Nuclear Ewald sum",
+            "Vacuum box height $L_z$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Stiffer lattices resist acoustic strain fluctuations, suppressing phonon scattering and raising $\\mu_{\\mathrm{ADP}}$."
+        },
+        {
+          "prompt": "Why do polar crystals exhibit stronger Fröhlich Polar Optical Phonon (POP) scattering?",
+          "options": [
+            "The difference $(1/\\varepsilon_\\infty - 1/\\varepsilon_0)$ couples carriers electrostatically to macroscopic dipole fields of LO phonons",
+            "Because all optical phonons have zero frequency",
+            "Because ionic crystals have no valence bands",
+            "Because $E_1 = 0$ always"
+          ],
+          "correctIndex": 0,
+          "explanation": "Dynamic dipolar polarization created by ionic LO vibrations scatters carriers proportionally to Fröhlich $\\alpha_{\\mathrm{F}} \\propto (\\varepsilon_\\infty^{-1} - \\varepsilon_0^{-1})$."
+        },
+        {
+          "prompt": "How does the Drude plasma frequency $\\hbar\\omega_p$ connect to Drude effective mass $m^*_{\\mathrm{Drude}}$ at carrier density $n$?",
+          "options": [
+            "$m^*_{\\mathrm{Drude}} = n e^2 / (\\varepsilon_0 \\omega_p^2)$",
+            "$m^*_{\\mathrm{Drude}} = \\omega_p^2 / (n e^2)$",
+            "$m^*_{\\mathrm{Drude}}$ vanishes when $n > 0$",
+            "It equals the Tauc optical band gap"
+          ],
+          "correctIndex": 0,
+          "explanation": "Plasma oscillations scale as $\\omega_p^2 = n e^2/(\\varepsilon_0 m^*_{\\mathrm{Drude}})$, measuring carrier inertia integrated over the Fermi surface."
+        },
+        {
+          "prompt": "Which relation links Drude optical damping $\\gamma_{\\mathrm{D}}$ (in eV) directly to carrier relaxation time $\\tau$ (in fs)?",
+          "options": [
+            "$\\tau = \\hbar / \\gamma_{\\mathrm{D}} \\approx 0.65821\\,\\mathrm{eV\\cdot fs} / \\gamma_{\\mathrm{D}}$",
+            "$\\tau = \\gamma_{\\mathrm{D}} \\times 1000$",
+            "$\\tau$ is independent of $\\gamma_{\\mathrm{D}}$",
+            "$\\tau = E_g / k_B T$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Since $\\hbar = 0.65821\\,\\mathrm{eV\\cdot fs}$, narrower Drude damping widths correspond directly to longer mean relaxation times $\\tau$."
+        },
+        {
+          "prompt": "Inside Data Analysis &rarr; m* & Drude, how do you connect Drude carrier transport directly into optical absorption/reflectivity plots?",
+          "options": [
+            "Click <code>&#9889; e<sup>&minus;</sup>/h<sup>+</sup> Drude &rarr; Optical</code> to inject computed $\\hbar\\omega_p$ and $\\gamma_{\\mathrm{D}}$ straight into the Optical tab",
+            "Delete <code>*.bands</code> and restart Chrome",
+            "Run AIMD at 5000 K",
+            "Toggle Flip z on Potential"
+          ],
+          "correctIndex": 0,
+          "explanation": "The website couples Drude plasma frequencies and damping rates computed from transport directly into the linear-response dielectric function $\\varepsilon(\\omega)$."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec8",
+    "num": 8,
+    "shortTab": "L8: Optics & Piezo",
+    "level": "Advanced",
+    "levelClass": "adv",
+    "readTime": "22 min",
+    "toolPane": "optics",
+    "toolName": "Optical & Piezo",
+    "title": "Lecture 8: Linear-Response Optics, Kramers–Kronig, 2D Dielectric Rescaling & Piezoelectricity",
+    "subtitle": "From photon dipole transitions (*.ome_bin) and causal Kramers–Kronig transforms to Tauc optical gaps, removing artificial vacuum dilution in 2D dielectric constants (eps_par, eps_perp), Stark shifts, and DFPT piezo e_ij / d_ij.",
+    "keywords": "optical properties dielectric function epsilon1 epsilon2 kramers kronig f-sum rule ome_bin absorption tauc gap 2d slab dielectric rescaling vacuum dilution anisotropy birefringence stark shift piezoelectric tensor dfpt e11 d11 d33",
+    "objectives": [
+      "Trace the physical origin of epsilon_2(omega) from vertical photon-induced transitions (*.ome_bin) and compute epsilon_1(omega) via Kramers–Kronig.",
+      "Extract refractive index n/k, absorption alpha(omega), reflectivity R(omega), EELS L(omega), and Tauc direct/indirect optical gaps.",
+      "Remove vacuum dilution in 2D periodic supercells using slab rescaling (eps_parallel^2D, eps_perp^2D) and measure dielectric anisotropy.",
+      "Interpret electric-field optical Stark shifts, birefringence Delta_n, and DFPT piezoelectric stress/strain coefficients (e_ij, d_ij) in Post-Data Tab 5."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Why Vacuum Padding Makes Naive 2D Dielectric Constants Wrong!</div><div class=\"dft-callout-body\"><p>When light strikes a crystal, its oscillating electric field shakes electron clouds across the band gap ($\\varepsilon_2$ = light absorbed) and polarizes dipoles ($\\varepsilon_1$ = light slowing down / refraction). One famous trap in 2D DFT: if you put a $6.5\\,\\text{Å}$ monolayer inside a $25\\,\\text{Å}$ vacuum box, raw DFT averages the slab with empty vacuum ($\\varepsilon=1$)! Our website's <strong>2D Slab $\\varepsilon_r$ rescaling</strong> strips out vacuum dilution mathematically to recover intrinsic monolayer $\\varepsilon_\\parallel^{\\mathrm{2D}}$ and $\\varepsilon_\\perp^{\\mathrm{2D}}$.</p></div></div><h3>8.1 Interband Transitions (<code>*.ome_bin</code>) &amp; Kramers–Kronig Relations</h3><p>Vertical photon transitions ($v\\mathbf{k} \\to c\\mathbf{k}$) weighted by dipole momentum matrix elements $\\langle\\psi_{c\\mathbf{k}}|\\hat{p}_\\alpha|\\psi_{v\\mathbf{k}}\\rangle$ determine $\\varepsilon_2(\\omega)$, and causality generates dispersive $\\varepsilon_1(\\omega)$ via Kramers–Kronig:</p><div class=\"dft-eq-box\" data-eqnum=\"8.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\varepsilon_{2,\\alpha\\beta}(\\omega) = \\frac{4\\pi^2 e^2}{\\Omega m_0^2 \\omega^2}\\sum_{v,c,\\mathbf{k}} g_{\\mathrm{s}}w_{\\mathbf{k}}(f_{v\\mathbf{k}}-f_{c\\mathbf{k}})\\langle \\psi_{c\\mathbf{k}}|\\hat{p}_\\alpha|\\psi_{v\\mathbf{k}}\\rangle\\langle \\psi_{v\\mathbf{k}}|\\hat{p}_\\beta|\\psi_{c\\mathbf{k}}\\rangle\\delta(E_{c\\mathbf{k}}-E_{v\\mathbf{k}}-\\hbar\\omega)\">\\varepsilon_{2,\\alpha\\beta}(\\omega) = \\frac{4\\pi^2 e^2}{\\Omega m_0^2 \\omega^2}\\sum_{v,c,\\mathbf{k}} g_{\\mathrm{s}}w_{\\mathbf{k}}(f_{v\\mathbf{k}}-f_{c\\mathbf{k}})\\langle \\psi_{c\\mathbf{k}}|\\hat{p}_\\alpha|\\psi_{v\\mathbf{k}}\\rangle\\langle \\psi_{v\\mathbf{k}}|\\hat{p}_\\beta|\\psi_{c\\mathbf{k}}\\rangle\\delta(E_{c\\mathbf{k}}-E_{v\\mathbf{k}}-\\hbar\\omega)</div><div class=\"dft-eq-num\">(8.1)</div></div></div><div class=\"dft-eq-box\" data-eqnum=\"8.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\varepsilon_{1,\\alpha\\beta}(\\omega) = \\delta_{\\alpha\\beta} + \\frac{2}{\\pi}\\,\\mathcal{P}\\!\\int_0^\\infty \\frac{\\omega&#x27;\\,\\varepsilon_{2,\\alpha\\beta}(\\omega&#x27;)}{\\omega&#x27;^2 - \\omega^2}\\,\\mathrm{d}\\omega&#x27;, \\qquad \\varepsilon_1(0) = \\varepsilon_\\infty\">\\varepsilon_{1,\\alpha\\beta}(\\omega) = \\delta_{\\alpha\\beta} + \\frac{2}{\\pi}\\,\\mathcal{P}\\!\\int_0^\\infty \\frac{\\omega'\\,\\varepsilon_{2,\\alpha\\beta}(\\omega')}{\\omega'^2 - \\omega^2}\\,\\mathrm{d}\\omega', \\qquad \\varepsilon_1(0) = \\varepsilon_\\infty</div><div class=\"dft-eq-num\">(8.2)</div></div><div class=\"dft-eq-note\">Apply a <strong>Levine–Allan Scissors operator</strong> $\\Delta_{\\mathrm{sc}}$ when correcting PBE gap underestimation while conserving the optical <i>f</i>-sum rule.</div></div><div class=\"dft-diagram-wrap\">\n              <svg viewBox=\"0 0 860 118\" width=\"100%\" height=\"118\" role=\"img\" aria-label=\"First-Principles Optical Tensor Calculation Pipeline\">\n                <defs><marker id=\"dftArrOpt2\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#1d4ed8\"/></marker></defs>\n                <rect x=\"8\" y=\"24\" width=\"150\" height=\"68\" rx=\"8\" fill=\"#fdf3dc\" stroke=\"#b45309\" stroke-width=\"1.6\"/>\n                <text x=\"83\" y=\"47\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#78350f\">1. *.ome_bin + *.bands</text>\n                <text x=\"83\" y=\"64\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#5c493c\">Dipole Matrix &lang;c|p|v&rang;</text>\n                <text x=\"83\" y=\"80\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#92400e\">+ Band Eigenvalues</text>\n                <line x1=\"158\" y1=\"58\" x2=\"184\" y2=\"58\" stroke=\"#1d4ed8\" stroke-width=\"1.8\" marker-end=\"url(#dftArrOpt2)\"/>\n                <rect x=\"188\" y=\"24\" width=\"154\" height=\"68\" rx=\"8\" fill=\"#eff6ff\" stroke=\"#1d4ed8\" stroke-width=\"1.6\"/>\n                <text x=\"265\" y=\"47\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#1e3a8a\">2. 3&times;3 Tensor &varepsilon;_2(&omega;)</text>\n                <text x=\"265\" y=\"64\" text-anchor=\"middle\" font-size=\"10\" fill=\"#334155\">Polarized / Unpol / Poly</text>\n                <text x=\"265\" y=\"80\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#1d4ed8\">+ Smearing &sigma; &amp; Scissors</text>\n                <line x1=\"342\" y1=\"58\" x2=\"368\" y2=\"58\" stroke=\"#1d4ed8\" stroke-width=\"1.8\" marker-end=\"url(#dftArrOpt2)\"/>\n                <rect x=\"372\" y=\"24\" width=\"152\" height=\"68\" rx=\"8\" fill=\"#eff6ff\" stroke=\"#1d4ed8\" stroke-width=\"1.6\"/>\n                <text x=\"448\" y=\"47\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#1e3a8a\">3. Kramers–Kronig</text>\n                <text x=\"448\" y=\"64\" text-anchor=\"middle\" font-size=\"10\" fill=\"#334155\">Causal &varepsilon;_1(&omega;) + Drude</text>\n                <text x=\"448\" y=\"80\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#1d4ed8\">&amp; f-Sum Check</text>\n                <line x1=\"524\" y1=\"58\" x2=\"550\" y2=\"58\" stroke=\"#1d4ed8\" stroke-width=\"1.8\" marker-end=\"url(#dftArrOpt2)\"/>\n                <rect x=\"554\" y=\"24\" width=\"136\" height=\"68\" rx=\"8\" fill=\"#f5f3ff\" stroke=\"#7c3aed\" stroke-width=\"1.6\"/>\n                <text x=\"622\" y=\"47\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#5b21b6\">4. 2D Rescaling</text>\n                <text x=\"622\" y=\"64\" text-anchor=\"middle\" font-size=\"10\" fill=\"#4c1d95\">Strip Vacuum L_z</text>\n                <text x=\"622\" y=\"80\" text-anchor=\"middle\" font-size=\"10\" fill=\"#4c1d95\">&eps;_par, &eps;_perp, &Delta;n</text>\n                <line x1=\"690\" y1=\"58\" x2=\"716\" y2=\"58\" stroke=\"#1d4ed8\" stroke-width=\"1.8\" marker-end=\"url(#dftArrOpt2)\"/>\n                <rect x=\"720\" y=\"24\" width=\"132\" height=\"68\" rx=\"8\" fill=\"#ecfdf5\" stroke=\"#047857\" stroke-width=\"1.8\"/>\n                <text x=\"786\" y=\"47\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#065f46\">5. Optical / Piezo</text>\n                <text x=\"786\" y=\"64\" text-anchor=\"middle\" font-size=\"10\" fill=\"#047857\">&alpha;, R, L, Tauc E_g</text>\n                <text x=\"786\" y=\"80\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#065f46\">E-Stark &amp; DFPT d_ij</text>\n              </svg>\n            </div><h3>8.2 Optical Functions &amp; Tauc Optical Band Gap</h3><div class=\"dft-eq-box\" data-eqnum=\"8.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"n = \\frac{1}{\\sqrt{2}}\\sqrt{|\\varepsilon|+\\varepsilon_1}, \\quad k = \\frac{1}{\\sqrt{2}}\\sqrt{|\\varepsilon|-\\varepsilon_1}, \\quad \\alpha = \\frac{2\\omega k}{c}, \\quad R = \\frac{(n-1)^2+k^2}{(n+1)^2+k^2}, \\quad (\\alpha\\hbar\\omega)^{1/r} \\propto (\\hbar\\omega - E_{\\mathrm{g}}^{\\mathrm{opt}})\">n = \\frac{1}{\\sqrt{2}}\\sqrt{|\\varepsilon|+\\varepsilon_1}, \\quad k = \\frac{1}{\\sqrt{2}}\\sqrt{|\\varepsilon|-\\varepsilon_1}, \\quad \\alpha = \\frac{2\\omega k}{c}, \\quad R = \\frac{(n-1)^2+k^2}{(n+1)^2+k^2}, \\quad (\\alpha\\hbar\\omega)^{1/r} \\propto (\\hbar\\omega - E_{\\mathrm{g}}^{\\mathrm{opt}})</div><div class=\"dft-eq-num\">(8.3)</div></div><div class=\"dft-eq-note\">Exponent $r = 1/2$ extracts direct allowed Tauc gaps ($(\\alpha\\hbar\\omega)^2$); $r = 2$ extracts indirect allowed onsets ($(\\alpha\\hbar\\omega)^{1/2}$).</div></div><h3>8.3 Exact 2D Dielectric Scaling, Stark Tuning &amp; Piezoelectric Response</h3><p>Treating a 2D sheet of effective thickness $t_{\\mathrm{eff}}$ ($= d_{\\mathrm{outer}} + \\mathrm{vdW}$) inside a supercell height $L_z$ as capacitors in parallel (in-plane $\\mathbf{E} \\parallel xy$) vs. capacitors in series (out-of-plane $\\mathbf{E} \\perp z$) yields exact intrinsic 2D dielectric constants (Laturia <i>et al.</i>, <i>npj 2D Mater. Appl.</i>):</p><div class=\"dft-eq-box\" data-eqnum=\"8.4\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\varepsilon_{\\parallel}^{\\mathrm{2D}} = 1 + \\frac{L_z}{t_{\\mathrm{eff}}}\\left(\\varepsilon_{\\parallel}^{\\mathrm{cell}} - 1\\right), \\qquad \\varepsilon_{\\perp}^{\\mathrm{2D}} = \\left[\\,1 + \\frac{L_z}{t_{\\mathrm{eff}}}\\left(\\frac{1}{\\varepsilon_{\\perp}^{\\mathrm{cell}}} - 1\\right)\\,\\right]^{-1}\">\\varepsilon_{\\parallel}^{\\mathrm{2D}} = 1 + \\frac{L_z}{t_{\\mathrm{eff}}}\\left(\\varepsilon_{\\parallel}^{\\mathrm{cell}} - 1\\right), \\qquad \\varepsilon_{\\perp}^{\\mathrm{2D}} = \\left[\\,1 + \\frac{L_z}{t_{\\mathrm{eff}}}\\left(\\frac{1}{\\varepsilon_{\\perp}^{\\mathrm{cell}}} - 1\\right)\\,\\right]^{-1}</div><div class=\"dft-eq-num\">(8.4)</div></div></div><p>Applying a perpendicular electric field tunes $E_{\\mathrm{g}}^{\\mathrm{opt}}$ via the <strong>quantum-confined Stark effect</strong> and alters birefringence $\\Delta n = |n_\\parallel - n_\\perp|$. Meanwhile, in non-centrosymmetric crystals, strain modifies polarization linearly via the DFPT <strong>piezoelectric stress ($e_{ij}$) and strain ($d_{ij}$) tensors</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"8.5\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"e_{ijk} = \\frac{\\partial P_i}{\\partial \\varepsilon_{jk}}, \\qquad d_{ijk} = \\sum_{l} e_{ijl}\\,(C^{-1})_{lk}, \\qquad e_{31}^{\\mathrm{2D}} = e_{31}^{\\mathrm{cell}} \\cdot L_z\\;(\\mathrm{pC/m})\">e_{ijk} = \\frac{\\partial P_i}{\\partial \\varepsilon_{jk}}, \\qquad d_{ijk} = \\sum_{l} e_{ijl}\\,(C^{-1})_{lk}, \\qquad e_{31}^{\\mathrm{2D}} = e_{31}^{\\mathrm{cell}} \\cdot L_z\\;(\\mathrm{pC/m})</div><div class=\"dft-eq-num\">(8.5)</div></div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Stripping Vacuum Dilution From a 2D Slab Dielectric Value</div><div class=\"dft-callout-body\"><p>If CASTEP prints $\\varepsilon_\\parallel^{\\mathrm{cell}} = 4.46$ in a box of height $L_z = 25.15\\,\\text{Å}$ housing an $\\mathrm{MoSi_2N_2P_2}$ slab of thickness $t_{\\mathrm{eff}} = 11.33\\,\\text{Å}$: $\\varepsilon_\\parallel^{\\mathrm{2D}} = 1 + (25.15/11.33)(4.46 - 1) = \\mathbf{8.68}$, revealing true dielectric strength nearly double the diluted raw box output!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Optics & Dielectric Consistency Traps</div><div class=\"dft-callout-body\"><ul><li><strong>Compare Tab Optical vs. Post-Data Optics fairly:</strong> Both share identical CASTEP Kramers–Kronig &amp; Tauc algorithms—keep smearing ($\\sigma$), scissors ($\\Delta$), and slab thickness $t_{\\mathrm{eff}}$ consistent across E-field sweep folders!</li><li><strong>Metallic E-field collapse:</strong> Near insulator-to-metal transition fields ($E_g \\to 0$), Tauc onsets drop sharply toward $0$ and static $\\varepsilon_\\infty$ spikes due to shrinking denominators in Eq. (8.1).</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Full Dielectric Spectra & E-Field Optical/Piezo Sweeps</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('optics')\">&#128640; Open Optical Tab &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('post-data:optics')\">&#127752; Open Post-Data Optics &amp; Piezo</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>In <strong>Data Analysis &rarr; &#127752; Optical</strong>, load <code>*_Optics.ome_bin</code> + <code>.bands</code> to compare Polarized <code>[100]</code> vs <code>[001]</code>, tune smearing &amp; Scissors, and run live Tauc fitting.</li><li>Switch to <strong>Field &amp; Param Post-Processing &rarr; &#127752; 5. Optics &amp; &varepsilon;<sub>r</sub></strong> (click &#10024; <strong>MoSSe Demo</strong> or load multi-field CASTEP Optical + DFPT Piezo folders) to plot <strong>2D Slab $\\varepsilon_\\parallel / \\varepsilon_\\perp$</strong>, dielectric anisotropy $\\Delta\\varepsilon$, optical gap Stark shifts, birefringence $\\Delta n$, and piezoelectric $d_{11} / d_{33}^{\\mathrm{eff}}$!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "H. Ehrenreich & M. H. Cohen",
+        "title": "Self-Consistent Field Approach to the Many-Electron Problem",
+        "venue": "Phys. Rev. 115, 786–790",
+        "year": "1959",
+        "doi": "10.1103/PhysRev.115.786"
+      },
+      {
+        "authors": "M. Gajdoš et al.",
+        "title": "Linear Optical Properties in the PAW Methodology",
+        "venue": "Phys. Rev. B 73, 045112",
+        "year": "2006",
+        "doi": "10.1103/PhysRevB.73.045112"
+      },
+      {
+        "authors": "A. Laturia, M. L. Van de Put & W. G. Vandenberghe",
+        "title": "Dielectric Properties of Hexagonal BN and Transition Metal Dichalcogenides: From Monolayer to Bulk",
+        "venue": "npj 2D Mater. Appl. 2, 6",
+        "year": "2018",
+        "doi": "10.1038/s41699-018-0050-x"
+      },
+      {
+        "authors": "Z. H. Levine & D. C. Allan",
+        "title": "Linear Optical Response in Silicon and Germanium Including Self-Energy Effects",
+        "venue": "Phys. Rev. Lett. 63, 1719–1722",
+        "year": "1989",
+        "doi": "10.1103/PhysRevLett.63.1719"
+      },
+      {
+        "authors": "M. N. Blonsky, H. L. Zhuang, A. K. Singh & R. G. Hennig",
+        "title": "Ab Initio Prediction of Piezoelectricity in Two-Dimensional Materials",
+        "venue": "ACS Nano 9, 9885–9891",
+        "year": "2015",
+        "doi": "10.1021/acsnano.5b03394"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 8 Mastery Check: Optics, 2D Dielectrics & Piezoelectricity",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "What fundamental binary CASTEP file stores interband dipole momentum matrix elements $\\langle\\psi_{c\\mathbf{k}}|\\hat{p}_\\alpha|\\psi_{v\\mathbf{k}}\\rangle$ for $\\varepsilon_2(\\omega)$?",
+          "options": [
+            "<code>*.ome_bin</code>",
+            "<code>*.cst_esp</code>",
+            "<code>*.phonon</code>",
+            "<code>*.chdiff</code>"
+          ],
+          "correctIndex": 0,
+          "explanation": "The optical matrix elements generated during a CASTEP optics run are written into binary <code>*.ome_bin</code> files."
+        },
+        {
+          "prompt": "How does the real dispersive dielectric function $\\varepsilon_1(\\omega)$ relate to the absorptive imaginary spectrum $\\varepsilon_2(\\omega)$?",
+          "options": [
+            "Via the causal Kramers–Kronig Cauchy principal-value transform",
+            "By multiplying $\\varepsilon_2(\\omega)$ by $-1$",
+            "Via Fourier transform of atomic masses",
+            "$\\varepsilon_1(\\omega)$ is identically zero everywhere"
+          ],
+          "correctIndex": 0,
+          "explanation": "Electromagnetic causality enforces the Kramers–Kronig integral tying real and imaginary dielectric components strictly together."
+        },
+        {
+          "prompt": "Which derived optical quantity peaks sharply at collective plasmon resonance frequencies ($\\varepsilon_1 \\approx 0$)?",
+          "options": [
+            "Electron Energy Loss Spectrum $L(\\omega) = \\mathrm{Im}(-1/\\varepsilon) = \\varepsilon_2 / (\\varepsilon_1^2 + \\varepsilon_2^2)$",
+            "Total DFT Hartree repulsion",
+            "Piezoelectric strain $d_{31}$",
+            "Static crystal symmetry number"
+          ],
+          "correctIndex": 0,
+          "explanation": "Zeros of $\\varepsilon_1(\\omega)$ where $\\varepsilon_2$ is moderate drive strong resonance peaks in $L(\\omega)$ marking bulk/surface plasmons."
+        },
+        {
+          "prompt": "When plotting a Tauc fit $(\\alpha\\hbar\\omega)^{1/r}$ to extract a <strong>direct allowed</strong> optical band gap $E_{\\mathrm{g}}^{\\mathrm{opt}}$, which exponent $r$ applies?",
+          "options": [
+            "$r = 1/2$, meaning plotting $(\\alpha\\hbar\\omega)^2$ vs $\\hbar\\omega$",
+            "$r = 2$, meaning plotting $(\\alpha\\hbar\\omega)^{1/2}$",
+            "$r = 5$",
+            "$r = -1$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Direct allowed transitions follow $(\\alpha\\hbar\\omega)^2 \\propto (\\hbar\\omega - E_{\\mathrm{g}}^{\\mathrm{opt}})$, whereas indirect allowed transitions plot $(\\alpha\\hbar\\omega)^{1/2}$."
+        },
+        {
+          "prompt": "Why must raw CASTEP dielectric constants $\\varepsilon^{\\mathrm{cell}}$ of a 2D slab inside a tall vacuum box be rescaled using $L_z / t_{\\mathrm{eff}}$?",
+          "options": [
+            "Raw supercell values dilute the slab's high polarizability with surrounding empty vacuum ($\\varepsilon=1$)",
+            "Vacuum atoms carry negative dielectric constants",
+            "Rescaling removes spin degeneracy",
+            "CASTEP reports dielectric constant in Kelvin"
+          ],
+          "correctIndex": 0,
+          "explanation": "Adding vacuum artificially shrinks $\\varepsilon_{\\parallel}^{\\mathrm{cell}}$ toward 1; parallel/series capacitor rescaling restores the intrinsic 2D sheet response."
+        },
+        {
+          "prompt": "Under 2D slab rescaling, why are $\\varepsilon_{\\parallel}^{\\mathrm{2D}}$ (in-plane) and $\\varepsilon_{\\perp}^{\\mathrm{2D}}$ (out-of-plane) converted via different formulas?",
+          "options": [
+            "In-plane electric fields experience slab + vacuum as capacitors in <strong>parallel</strong>, whereas out-of-plane fields cross them in <strong>series</strong>",
+            "Out-of-plane light has negative frequency",
+            "In-plane waves violate Bloch's theorem",
+            "Atoms vanish along $c$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Maxwell boundary conditions preserve tangential $E_\\parallel$ (additive $\\varepsilon$) vs normal $D_\\perp$ (additive $1/\\varepsilon$) across vacuum-slab interfaces."
+        },
+        {
+          "prompt": "What happens physically when an increasing perpendicular electric field closes a semiconductor band gap via the Stark effect?",
+          "options": [
+            "Static electronic $\\varepsilon_1(0)$ surges steeply because smaller transition denominators enhance interband polarizability",
+            "Refractive index drops strictly to zero",
+            "Dielectric anisotropy vanishes permanently",
+            "Atomic cores double in number"
+          ],
+          "correctIndex": 0,
+          "explanation": "Small band denominators boost dipole polarizability before transitioning into free-carrier metallic screening."
+        },
+        {
+          "prompt": "What symmetry condition is strictly required for a crystal to exhibit non-zero piezoelectricity ($e_{ijk} \\neq 0$)?",
+          "options": [
+            "Broken inversion symmetry (Non-Centrosymmetric point group)",
+            "Zero electron density",
+            "Cubic centrosymmetric space group $Pm\\bar{3}m$",
+            "Infinite band gap"
+          ],
+          "correctIndex": 0,
+          "explanation": "Piezoelectric tensors are rank-3 polar tensors that vanish identically under spatial inversion $\\mathbf{r} \\to -\\mathbf{r}$."
+        },
+        {
+          "prompt": "How does the piezoelectric strain tensor $d_{ijk}$ (pC/N or pm/V) relate to DFPT piezoelectric stress $e_{ijl}$ and elastic stiffness $C_{lk}$?",
+          "options": [
+            "$d_{ijk} = \\sum_l e_{ijl} (C^{-1})_{lk}$",
+            "$d = e \\cdot C^2$",
+            "$d$ is always equal to the band gap in eV",
+            "$d = 1 / \\varepsilon_2(0)$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Strain response $d = \\partial P/\\partial\\sigma$ equals stress response $e = \\partial P/\\partial\\varepsilon$ multiplied by elastic compliance matrix $C^{-1}$."
+        },
+        {
+          "prompt": "Where on the website can you analyze multi-field optical spectra together with 2D dielectric anisotropy $\\Delta\\varepsilon$, birefringence $\\Delta n$, and DFPT piezoelectric coupling?",
+          "options": [
+            "Field & Param Post-Processing &rarr; 5. Optics & εr",
+            "Dashboard &rarr; Welcome Banner",
+            "Research &rarr; Journal & Plagiarism",
+            "Updates &rarr; Calendar"
+          ],
+          "correctIndex": 0,
+          "explanation": "Post-Data Tab 5 implements the unified KK/Tauc optical engine alongside 2D dielectric rescaling, Stark shifts, birefringence, and piezoelectric DFPT parsing."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec9",
+    "num": 9,
+    "shortTab": "L9: Δρ, ELF & Charges",
+    "level": "Interm. → Adv.",
+    "levelClass": "adv",
+    "readTime": "18 min",
+    "toolPane": "chdiff",
+    "toolName": "Charge Diff (Δρ)",
+    "title": "Lecture 9: Charge Density Difference (Δρ), Planar Transfer ΔQ(z), ELF & Charge Partitioning",
+    "subtitle": "Visualizing exactly where electrons accumulate or deplete during chemical bonding and heterostructure stacking, computing integrated charge transfer ΔQ(z), ELF topology, and Mulliken vs. Hirshfeld vs. Bader QTAIM.",
+    "keywords": "charge density difference chdiff charg_frm deformation density planar average integrated charge transfer deltaQ elf electron localization function bader qtaim hirshfeld mulliken born effective charge isosurface",
+    "objectives": [
+      "Visualize intuitively why subtracting neutral atomic densities exposes hidden covalent bond lobes and interfacial charge transfers.",
+      "Distinguish Deformation Density (*.chdiff) from Interfacial Differential Density (rho_AB - rho_A - rho_B) on matched FFT grids.",
+      "Integrate 3D Delta_rho(x,y,z) into 1D planar Delta_rho(z) and cumulative electron transfer Delta_Q(z).",
+      "Interpret Electron Localization Function (ELF in [0,1]) and contrast Mulliken, Hirshfeld, Bader (QTAIM), and Born Z* charges."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; How Do We 'See' Electrons Moving During Chemical Bonding?</div><div class=\"dft-callout-body\"><p>Total electron density $\\rho(\\mathbf{r})$ looks almost like round atomic spheres because tight core/valence shells dwarf tiny chemical shifts! To expose where charge actually moves when atoms form bonds or when a molecule adsorbs onto a 2D sheet, we subtract unbonded reference spheres from the bonded total density—leaving bright <strong>positive accumulation clouds ($+\\Delta\\rho$, yellow)</strong> and <strong>negative depletion clouds ($-\\Delta\\rho$, cyan)</strong> right along the bonds and interfaces!</p></div></div><h3>9.1 Deformation Density (<code>*.chdiff</code>) vs. Interfacial Differential Density</h3><p>DFT defines two clean charge-redistribution observables rendered simultaneously as 3D isosurfaces and 2D contours in <strong>&#128267; Charge Diff</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"9.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\Delta\\rho_{\\mathrm{def}}(\\mathbf{r}) = \\rho_{\\mathrm{SCF}}(\\mathbf{r}) - \\sum_I \\rho_I^{\\mathrm{free\\ atom}}(\\mathbf{r}), \\qquad \\Delta\\rho_{\\mathrm{ads}}(\\mathbf{r}) = \\rho_{\\mathrm{AB}}(\\mathbf{r}) - \\rho_{\\mathrm{A}}(\\mathbf{r}) - \\rho_{\\mathrm{B}}(\\mathbf{r})\">\\Delta\\rho_{\\mathrm{def}}(\\mathbf{r}) = \\rho_{\\mathrm{SCF}}(\\mathbf{r}) - \\sum_I \\rho_I^{\\mathrm{free\\ atom}}(\\mathbf{r}), \\qquad \\Delta\\rho_{\\mathrm{ads}}(\\mathbf{r}) = \\rho_{\\mathrm{AB}}(\\mathbf{r}) - \\rho_{\\mathrm{A}}(\\mathbf{r}) - \\rho_{\\mathrm{B}}(\\mathbf{r})</div><div class=\"dft-eq-num\">(9.1)</div></div><div class=\"dft-eq-note\">For $\\Delta\\rho_{\\mathrm{ads}}$ (<code>AB - A - B</code>), components $A$ (substrate/layer 1) and $B$ (adsorbate/layer 2) <strong>must</strong> use identical supercell dimensions, fixed coordinates, and identical FFT grids so grid noise subtracts out.</div></div><h3>9.2 1D Planar Average $\\Delta\\rho(z)$ &amp; Cumulative Charge Transfer $\\Delta Q(z)$</h3><p>Integrating 3D $\\Delta\\rho(x,y,z)$ over the in-plane unit cell area $S_{ab}$ collapses complex 3D clouds into a crisp 1D curve showing net electron buildup vs. loss at every height $z$, and integrating along $z$ reveals net electrons transferred across an interface:</p><div class=\"dft-eq-box\" data-eqnum=\"9.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\Delta\\rho_{\\mathrm{1D}}(z) = \\iint_{S_{ab}}\\Delta\\rho(x,y,z)\\,\\mathrm{d}x\\,\\mathrm{d}y, \\qquad \\Delta Q(z) = \\int_0^z \\Delta\\rho_{\\mathrm{1D}}(z&#x27;)\\,\\mathrm{d}z&#x27;\">\\Delta\\rho_{\\mathrm{1D}}(z) = \\iint_{S_{ab}}\\Delta\\rho(x,y,z)\\,\\mathrm{d}x\\,\\mathrm{d}y, \\qquad \\Delta Q(z) = \\int_0^z \\Delta\\rho_{\\mathrm{1D}}(z')\\,\\mathrm{d}z'</div><div class=\"dft-eq-num\">(9.2)</div></div><div class=\"dft-eq-note\">Total cell charge conservation enforces $\\Delta Q(c) = 0$. The value $\\max|\\Delta Q(z_{\\mathrm{int}})|$ at the zero-crossing plane between donor and acceptor layers gives exact transferred electrons $\\Delta q$.</div></div><h3>9.3 Electron Localization Function (ELF) &amp; Four Atomic Charge Schemes</h3><p>Becke and Edgecombe's dimensionless <strong>ELF $\\in [0,1]$</strong> measures Pauli-exclusion localization directly without external references (<strong>ELF $\\approx 1.0$</strong>: covalent shared pairs or lone pairs; <strong>ELF $\\approx 0.5$</strong>: metallic electron gas; <strong>ELF $\\to 0$</strong>: ionic closed shells). Because an 'atom' in a solid has no unique boundary, four complementary schemes exist:</p><div class=\"dft-table-wrap\"><table class=\"dft-table\"><thead><tr><th>Partitioning Method</th><th>Physical Definition</th><th>Strengths &amp; Typical Behavior</th></tr></thead><tbody><tr><td><strong>Mulliken (LCAO)</strong></td><td>Projects Bloch states onto atom-centered orbitals; splits overlap 50/50</td><td>Computes <strong>Bond Overlap Population</strong> $P_{IJ}$ and orbital $s/p/d$ fractions</td></tr><tr><td><strong>Hirshfeld</strong></td><td>Stockholder weights $w_I = \\rho_I^{\\mathrm{free}} / \\sum_J \\rho_J^{\\mathrm{free}}$</td><td>Grid-clean &amp; smooth; magnitudes typically small ($\\sim 0.3\\times$ formal oxidation)</td></tr><tr><td><strong>Bader (QTAIM)</strong></td><td>Topological zero-flux basins $\\nabla\\rho(\\mathbf{r}) \\cdot \\mathbf{n} = 0$</td><td>Basis-independent; standard for catalysis &amp; ionic charge transfer (include core+valence)</td></tr><tr><td><strong>Born Effective Charge $Z^*$</strong></td><td>Dynamic polarization derivative $Z^*_{\\alpha\\beta} = \\Omega\\,\\partial P_\\alpha/\\partial u_\\beta$</td><td>DFPT dynamical charge—can exceed nominal ionic valence (ferroelectrics, LO–TO)</td></tr></tbody></table></div><div class=\"dft-eq-box\" data-eqnum=\"9.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathrm{ELF}(\\mathbf{r}) = \\frac{1}{1 + \\left[D(\\mathbf{r})/D_{\\mathrm{h}}(\\mathbf{r})\\right]^2}, \\qquad D(\\mathbf{r}) = \\frac{1}{2}\\sum_i |\\nabla\\phi_i|^2 - \\frac{1}{8}\\frac{|\\nabla n|^2}{n}\">\\mathrm{ELF}(\\mathbf{r}) = \\frac{1}{1 + \\left[D(\\mathbf{r})/D_{\\mathrm{h}}(\\mathbf{r})\\right]^2}, \\qquad D(\\mathbf{r}) = \\frac{1}{2}\\sum_i |\\nabla\\phi_i|^2 - \\frac{1}{8}\\frac{|\\nabla n|^2}{n}</div><div class=\"dft-eq-num\">(9.3)</div></div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Quantifying Heterostructure Electron Transfer via ΔQ(z)</div><div class=\"dft-callout-body\"><p>When a donor bilayer transfers charge into an acceptor monolayer across a van der Waals gap centered at $z_{\\mathrm{int}} = 14.2\\,\\text{Å}$, planar $\\Delta\\rho_{\\mathrm{1D}}(z)$ flips sign from negative ($&lt; 14.2\\,\\text{Å}$, electron loss) to positive ($&gt; 14.2\\,\\text{Å}$, accumulation). Evaluating $\\Delta Q(14.2\\,\\text{Å}) = -0.042\\,e$ immediately reports $0.042$ electrons transferred per unit cell!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Differential CDD & Bader Mistakes</div><div class=\"dft-callout-body\"><ul><li><strong>Mismatched FFT grids in <code>AB - A - B</code>:</strong> Even a $0.01\\,\\text{Å}$ box difference or different $E_{\\mathrm{cut}}$ corrupts subtraction with severe grid ripples. Run <code>AB</code>, <code>A</code>, and <code>B</code> with identical <code>.cell</code>, atomic coordinates, and cutoff!</li><li><strong>Valence-only Bader density:</strong> Never compute QTAIM Bader basins on pseudopotential valence charge alone—core maxima are missing inside $r_c$, placing zero-flux surfaces wrongly. Include reconstructed all-electron core + valence density!</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Render 3D Isosurface Clouds, 2D Contours & 1D ΔQ(z) Profiles</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('chdiff')\">&#128640; Open Charge Diff Tab &rarr;</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#128267; Charge Diff</strong> to inspect <code>*.chdiff</code> (or choose <code>Differential *.charg_frm (AB - A - B)</code> to subtract 3 fragment grids!).</li><li>Sweep 2D contour slices along <code>(100)</code>, <code>(010)</code>, <code>(001)</code>, tune <strong>Iso (e/&Aring;<sup>3</sup>)</strong>, and read quantitative <code>Max |&Delta;Q(z)|</code> from the 1D Charge Transfer panel.</li><li>Toggle <strong>&#129521; 3D Overlay</strong> to inspect high-resolution smoothed yellow/cyan 3D isosurfaces wrapped directly around the crystal bonds!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "A. D. Becke & K. E. Edgecombe",
+        "title": "A Simple Measure of Electron Localization in Atomic and Molecular Systems (ELF)",
+        "venue": "J. Chem. Phys. 92, 5397–5403",
+        "year": "1990",
+        "doi": "10.1063/1.458517"
+      },
+      {
+        "authors": "B. Silvi & A. Savin",
+        "title": "Classification of Chemical Bonds Based on Topological Analysis of ELF",
+        "venue": "Nature 371, 683–686",
+        "year": "1994",
+        "doi": "10.1038/371683a0"
+      },
+      {
+        "authors": "R. F. W. Bader",
+        "title": "A Quantum Theory of Molecular Structure and Its Applications (QTAIM)",
+        "venue": "Chem. Rev. 91, 893–928",
+        "year": "1991",
+        "doi": "10.1021/cr00005a013"
+      },
+      {
+        "authors": "G. Henkelman, A. Arnaldsson & H. Jónsson",
+        "title": "A Fast and Robust Algorithm for Bader Decomposition",
+        "venue": "Comput. Mater. Sci. 36, 354–360",
+        "year": "2006",
+        "doi": "10.1016/j.commatsci.2005.04.010"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 9 Mastery Check: Charge Density Difference, ELF & Charges",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "What is the crucial prerequisite when calculating interfacial differential density $\\Delta\\rho = \\rho_{\\mathrm{AB}} - \\rho_{\\mathrm{A}} - \\rho_{\\mathrm{B}}$?",
+          "options": [
+            "Fragments A, B, and combined AB must use identical supercell lattice, fixed coordinates, cutoff $E_{\\mathrm{cut}}$, and FFT grid dimensions",
+            "Fragments A and B must relax freely into different box sizes",
+            "Only fragment A needs spin polarization",
+            "$\\rho_{\\mathrm{A}}$ and $\\rho_{\\mathrm{B}}$ must be multiplied by nuclear masses"
+          ],
+          "correctIndex": 0,
+          "explanation": "Grid-point subtraction requires identical spatial meshes and atomic geometry so numerical core spikes cancel cleanly."
+        },
+        {
+          "prompt": "What physical color convention is standard in 3D Charge Density Difference isosurfaces in Data Analysis &rarr; Charge Diff?",
+          "options": [
+            "Positive $+\\Delta\\rho$ (yellow) = electron accumulation; Negative $-\\Delta\\rho$ (cyan) = electron depletion",
+            "Positive $+\\Delta\\rho$ = temperature increase in Kelvin",
+            "Negative $-\\Delta\\rho$ = phonon absorption",
+            "Colors indicate only element atomic number"
+          ],
+          "correctIndex": 0,
+          "explanation": "Yellow lobes show regions where electron density increases after interaction; cyan lobes highlight charge-depleted zones."
+        },
+        {
+          "prompt": "By charge conservation over a periodic unit cell height $c$, what must the full-cell integral $\\Delta Q(c) = \\int_0^c \\Delta\\rho_{\\mathrm{1D}}(z)\\,\\mathrm{d}z$ equal for neutral charge difference?",
+          "options": [
+            "Zero ($\\Delta Q(c) = 0$)",
+            "$+100\\,e$",
+            "$E_{\\mathrm{F}}$ in eV",
+            "Half the plane-wave cutoff"
+          ],
+          "correctIndex": 0,
+          "explanation": "Electrons are merely redistributed within the neutral system—neither created nor destroyed—so total integrated density change vanishes."
+        },
+        {
+          "prompt": "In Electron Localization Function (ELF $\\in [0, 1]$) plots, what does a bright value near $\\mathrm{ELF} \\approx 0.9\\text{–}1.0$ pinpoint?",
+          "options": [
+            "Strongly localized electron pairs such as covalent shared bonds or non-bonding lone pairs",
+            "Pure vacuum empty space",
+            "Ideal free-electron metallic sea ($\\mathrm{ELF} = 0.5$)",
+            "High-temperature melting transition"
+          ],
+          "correctIndex": 0,
+          "explanation": "Small Pauli kinetic excess $D(\\mathbf{r})$ occurs where paired same-spin/opposite-spin localized electrons reside, driving ELF toward 1."
+        },
+        {
+          "prompt": "How does Bader (QTAIM) atomic charge analysis partition 3D space between neighboring atoms?",
+          "options": [
+            "Along zero-flux topological surfaces where $\\nabla\\rho(\\mathbf{r}) \\cdot \\mathbf{n} = 0$",
+            "By uniform equal spheres of radius 1.0 Å for every element",
+            "By dividing FFT overlap linearly 50/50 in momentum space",
+            "Using optical matrix elements <code>*.ome_bin</code>"
+          ],
+          "correctIndex": 0,
+          "explanation": "Zero-flux gradient surfaces enclose natural quantum atomic basins independent of arbitrary orbital basis sets."
+        },
+        {
+          "prompt": "Why must Bader charge decomposition use all-electron (core + valence) density rather than smooth pseudopotential valence density alone?",
+          "options": [
+            "Missing nuclear core peaks inside $r_c$ distort gradient trajectories and shift zero-flux atomic basins inaccurately",
+            "Core shells dominate thermal conductivity",
+            "Valence density has imaginary values",
+            "Bader code only parses <code>.castep_bin</code> files"
+          ],
+          "correctIndex": 0,
+          "explanation": "Reconstructed core charge density anchors topological attractors strictly onto nuclear cusps."
+        },
+        {
+          "prompt": "Unlike static Hirshfeld or Bader charges, what does the DFPT Born effective charge tensor $Z^*_{\\alpha\\beta}$ measure?",
+          "options": [
+            "Dynamic macroscopic polarization change induced per unit atomic sublattice displacement ($\\Omega\\,\\partial P_\\alpha / \\partial u_\\beta$)",
+            "Exact number of core neutrons",
+            "Equilibrium covalent bond length",
+            "Vacuum box length"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because displacing an ion induces dynamical electronic charge redistribution (orbital rehybridization), $Z^*$ can be anomalously larger than nominal formal valence in ferroelectrics."
+        },
+        {
+          "prompt": "Which information can Mulliken population analysis provide that density-only Hirshfeld or Bader schemes cannot?",
+          "options": [
+            "Orbital-resolved $s, p, d$ electron counts and Bond Overlap Population ($P_{IJ}$) indicating covalent vs. antibonding bond character",
+            "Exact non-collinear Berry curvature",
+            "Thermal expansion coefficients",
+            "Finite-temperature melting points"
+          ],
+          "correctIndex": 0,
+          "explanation": "Projecting wavefunctions onto local atomic orbitals yields both density matrices and pairwise bond overlap indices $P_{IJ}$."
+        },
+        {
+          "prompt": "Where along $z$ should you read quantitative net interfacial electrons transferred ($\\Delta q$) from the cumulative curve $\\Delta Q(z)$?",
+          "options": [
+            "At the local extremum of $\\Delta Q(z)$ coinciding with the interfacial zero-crossing of planar $\\Delta\\rho_{\\mathrm{1D}}(z)$",
+            "Strictly at $z = c$ where $\\Delta Q(c) = 0$",
+            "At the left vacuum edge $z = 0$",
+            "From the band gap value in <code>.bands</code>"
+          ],
+          "correctIndex": 0,
+          "explanation": "The cumulative integral peaks right where excess donor depletion switches to acceptor accumulation across the interface plane."
+        },
+        {
+          "prompt": "Inside Data Analysis &rarr; Charge Diff, which tool allows inspecting 2D heatmaps slicing right through specific atomic planes?",
+          "options": [
+            "2D Contour Slice controls selecting <code>(100)</code>, <code>(010)</code>, or <code>(001)</code> planes and slice position slider <code>Pos</code>",
+            "Drude plasma frequency dropdown",
+            "NEB double-well plotter",
+            "AIMD velocity thermostat"
+          ],
+          "correctIndex": 0,
+          "explanation": "Users can cut real-time 2D volumetric cross-sections through bonds at any fractional slice along crystal axes simultaneously with 3D isosurfaces."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec10",
+    "num": 10,
+    "shortTab": "L10: Potential & FE",
+    "level": "Advanced",
+    "levelClass": "adv",
+    "readTime": "24 min",
+    "toolPane": "potential",
+    "toolName": "Potential & Polar/FE",
+    "title": "Lecture 10: Electrostatic Potential V(z), Work Function, Dipole Correction & Ferroelectric Switching",
+    "subtitle": "From planar-averaged potential profiles (*.cst_esp), work function & Helmholtz dipoles to Neugebauer–Scheffler dipole correction, high-field anti-ringing rectification, Berry polarization, and Landau double-well FE barriers.",
+    "keywords": "electrostatic potential cst_esp work function vacuum level dipole correction helmholtz built-in field anti-ringing slope sawtooth berry phase polarization modern theory centrosymmetric polar ferroelectric switching double well landau nebs",
+    "objectives": [
+      "Extract left/right work functions Phi = V_vac - E_F, surface potential step Delta_Phi, and built-in electric field E_in from V(z).",
+      "Explain why asymmetric polar or biased slabs create artificial vacuum slopes & sawtooth ringing, and how Dipole Correction + Anti-Ringing (Vac Fix) resolve them cleanly.",
+      "Distinguish Centrosymmetric vs. Polar point groups, spontaneous polarization P_s (ionic vs. electronic), and the Berry-phase polarization quantum Q.",
+      "Model Ferroelectric switching double-well energy E(P), coercive field E_c, and Landau–Ginzburg–Devonshire coefficients inside Post-Data Tab 4."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Reading a Crystal's Electric Fingerprint: Potential Cliffs & Ferroelectric Switches</div><div class=\"dft-callout-body\"><p>Imagine flying vertically through a 2D crystal slab along axis $z$ inside a box of vacuum: deep inside atomic cores electrons pull potentials strongly negative ($-35\\text{ to }-60\\,\\mathrm{eV}$); out in empty vacuum the energy climbs to a flat plateau $V_{\\mathrm{vac}}$. The energy climb needed to escape from $E_{\\mathrm{F}}$ out into vacuum is the <strong>Work Function $\\Phi$</strong>!</p><p>If a 2D layer is intrinsically polar (like Janus MoSSe or $\\mathrm{MoSi_2N_2P_2}$), one face holds more positive charge than the other—creating a built-in electric step $\\Delta\\Phi = V_{\\mathrm{vac,L}} - V_{\\mathrm{vac,R}}$ and permanent <strong>Spontaneous Polarization $P_s$</strong> that can even flip reversibly (+P &harr; &minus;P) in a <strong>Ferroelectric memory</strong>!</p></div></div><h3>10.1 Planar-Averaged Potential $V(z)$, Work Function $\\Phi$ &amp; Helmholtz Equation</h3><p>Averaging the 3D Kohn–Sham effective electrostatic potential $V_{\\mathrm{loc}}(x,y,z)$ (stored in CASTEP <code>*.cst_esp</code> or <code>*.xcd</code>) across the in-plane unit area $A = |\\mathbf{a}_1 \\times \\mathbf{a}_2|$ produces the macroscopic 1D potential profile $V(z)$, tying surface dipole moment $\\mu_z$ directly to vacuum step $\\Delta\\Phi$:</p><div class=\"dft-eq-box\" data-eqnum=\"10.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\bar{V}(z) = \\frac{1}{A}\\iint_A V_{\\mathrm{loc}}(x,y,z)\\,\\mathrm{d}x\\,\\mathrm{d}y, \\qquad \\Phi_{\\mathrm{L/R}} = V_{\\mathrm{vac,L/R}} - E_{\\mathrm{F}}, \\qquad \\Delta\\Phi = \\Phi_{\\mathrm{L}} - \\Phi_{\\mathrm{R}} = \\frac{e\\,\\mu_z}{\\varepsilon_0\\,A}\">\\bar{V}(z) = \\frac{1}{A}\\iint_A V_{\\mathrm{loc}}(x,y,z)\\,\\mathrm{d}x\\,\\mathrm{d}y, \\qquad \\Phi_{\\mathrm{L/R}} = V_{\\mathrm{vac,L/R}} - E_{\\mathrm{F}}, \\qquad \\Delta\\Phi = \\Phi_{\\mathrm{L}} - \\Phi_{\\mathrm{R}} = \\frac{e\\,\\mu_z}{\\varepsilon_0\\,A}</div><div class=\"dft-eq-num\">(10.1)</div></div><div class=\"dft-eq-note\">Note electrostatic units cleanly: $1\\,e\\!\\cdot\\!\\text{Å} = 4.8032\\,\\mathrm{Debye}$ and built-in slab field $E_{\\mathrm{in}} = |\\Delta\\Phi| / d_{\\mathrm{outer}}$ ($1\\,\\mathrm{V}/\\text{Å} = 100\\,\\mathrm{MV/cm}$).</div></div><h3>10.2 Periodic Boundary Artifacts: Sawtooth Dipole Correction &amp; High-Field Anti-Ringing</h3><p>Periodic Boundary Conditions demand $V(0) = V(c)$ at the cell walls! When top and bottom surfaces have unequal vacuum levels ($\\Delta\\Phi \\neq 0$), forcing periodic wrapping injects a fake constant electric field across the entire vacuum—tilting $V(z)$ steeply! Adding a counter-sawtooth <strong>Neugebauer–Scheffler Dipole Correction</strong> restores flat vacuum plateaus.</p><p>Under very large external fields (e.g., $\\pm 0.8\\text{ to }1.0\\,\\mathrm{V/\\text{Å}}$), however, even self-consistent dipole correction can exhibit residual vacuum slopes plus high-frequency <strong>sawtooth / Gibbs / Nearly-Free-Electron (NFE) field-emission ringing</strong> near boundaries whenever $V_{\\mathrm{vac}}$ dips below $E_{\\mathrm{F}}$. On our website's <strong>&#9889; Potential &amp; Polar.</strong> module, our custom <strong><code>Vac Fix</code> (IRLS Huber + $C^2$ Quintic Hermite Anti-Ringing)</strong> isolates the deep atomic slab strictly via vacuum-barrier checks and cleanly rectifies corrupted outer wings without distorting atomic core wells!</p><h3>10.3 Modern Theory of Polarization (Berry Phase) &amp; Polarization Quantum</h3><p>In a bulk periodic crystal, $\\int \\mathbf{r}\\,n(\\mathbf{r})\\,\\mathrm{d}^3\\mathbf{r}$ is ill-defined because unit cell boundaries are arbitrary. King-Smith, Vanderbilt, and Resta solved this by defining polarization changes rigorously via the geometric <strong>Berry phase</strong> of Bloch cell-periodic functions $u_{n\\mathbf{k}}$:</p><div class=\"dft-eq-box\" data-eqnum=\"10.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\mathbf{P} = \\mathbf{P}_{\\mathrm{ion}} + \\mathbf{P}_{\\mathrm{el}}, \\qquad \\mathbf{P}_{\\mathrm{el}} = -\\frac{e}{(2\\pi)^3}\\sum_{n\\in\\mathrm{occ}}\\mathrm{Im}\\int_{\\mathrm{BZ}} \\left\\langle u_{n\\mathbf{k}} \\middle| \\nabla_{\\mathbf{k}} u_{n\\mathbf{k}} \\right\\rangle \\mathrm{d}^3\\mathbf{k} \\pmod{\\mathbf{Q}}\">\\mathbf{P} = \\mathbf{P}_{\\mathrm{ion}} + \\mathbf{P}_{\\mathrm{el}}, \\qquad \\mathbf{P}_{\\mathrm{el}} = -\\frac{e}{(2\\pi)^3}\\sum_{n\\in\\mathrm{occ}}\\mathrm{Im}\\int_{\\mathrm{BZ}} \\left\\langle u_{n\\mathbf{k}} \\middle| \\nabla_{\\mathbf{k}} u_{n\\mathbf{k}} \\right\\rangle \\mathrm{d}^3\\mathbf{k} \\pmod{\\mathbf{Q}}</div><div class=\"dft-eq-num\">(10.2)</div></div><div class=\"dft-eq-note\">Because phase is only unique up to $2\\pi$, polarization forms a lattice separated by the <strong>Polarization Quantum</strong> $\\mathbf{Q}_\\alpha = (2e/\\Omega)\\mathbf{a}_\\alpha$ (spin-degenerate) or $(e/\\Omega)\\mathbf{a}_\\alpha$ (spin-polarized). Always measure smooth ferroelectric switching $\\Delta\\mathbf{P}$ along an insulating distortion path inside the same branch!</div></div><h3>10.4 Centrosymmetry, Ferroelectric Switching Double-Well &amp; Landau LGD</h3><p>By Neumann's symmetry principle, a crystal can only carry nonzero spontaneous polarization $P_s$ if it is both <strong>Non-Centrosymmetric (NCS)</strong> AND belongs to one of the <strong>10 Polar Point Groups</strong> ($1, 2, m, mm2, 4, 4mm, 3, 3m, 6, 6mm$). Connecting $+P_s$ through a high-symmetry Centrosymmetric paraelectric bridge ($P=0$) via CI-NEB traces the characteristic <strong>Landau–Ginzburg–Devonshire (LGD) Double-Well potential</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"10.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"E(P) = E_0 + \\frac{\\alpha}{2}P^2 + \\frac{\\beta}{4}P^4 + \\frac{\\gamma}{6}P^6, \\qquad E_{\\mathrm{b}} = E(0) - E(P_s), \\qquad E_{\\mathrm{c}} = \\frac{4\\,E_{\\mathrm{b}}}{3\\sqrt{3}\\,P_s\\,d_{\\mathrm{eff}}}\">E(P) = E_0 + \\frac{\\alpha}{2}P^2 + \\frac{\\beta}{4}P^4 + \\frac{\\gamma}{6}P^6, \\qquad E_{\\mathrm{b}} = E(0) - E(P_s), \\qquad E_{\\mathrm{c}} = \\frac{4\\,E_{\\mathrm{b}}}{3\\sqrt{3}\\,P_s\\,d_{\\mathrm{eff}}}</div><div class=\"dft-eq-num\">(10.3)</div></div><div class=\"dft-eq-note\">A moderate kinetic barrier $E_{\\mathrm{b}} \\sim 20\\text{–}150\\,\\mathrm{meV/f.u.}$ ensures both room-temperature non-volatile retention and experimentally switchable coercive field $E_c$.</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Cross-Checking Dipole Moment From Potential ΔΦ vs. Berry Phase</div><div class=\"dft-callout-body\"><p>If <code>MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub></code> ($A = 9.41\\,\\text{Å}^2$) shows a work function step $\\Delta\\Phi = 3.85\\,\\mathrm{eV}$ between top and bottom vacuum plateaus: from Helmholtz electrostatics ($\\varepsilon_0 = 5.5263\\times 10^{-3}\\,e/(\\mathrm{V}\\!\\cdot\\!\\text{Å})$), $\\mu_z = \\varepsilon_0 A\\,\\Delta\\Phi = 5.5263\\times 10^{-3} \\times 9.41 \\times 3.85 = 0.200\\,e\\!\\cdot\\!\\text{Å} = \\mathbf{0.961\\,\\mathrm{Debye}}$, agreeing directly with out-of-plane 2D polarization $P_{\\mathrm{2D,z}} = \\mathbf{34.1\\,\\mathrm{pC/m}}$!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Polarization Quantum Branch Jumps & Ringing False Wells</div><div class=\"dft-callout-body\"><ul><li><strong>Ignoring Polarization Quantum $Q$:</strong> If $+P$ sits near $+Q/2$, a tiny atomic shift can make CASTEP jump to $-Q/2$ (apparent fake sign flip!). Subtract integer multiples of $Q$ along an adiabatic switching pathway $\\lambda = 0 \\to 1$ in <strong>Post-Data 4. Polar &amp; FE</strong>!</li><li><strong>Evaluating $\\Phi$ inside boundary ringing:</strong> Under $-1\\,\\mathrm{V/\\text{Å}}$, verify <code>Vac Fix</code> (<code>&#129529; Flat + Anti-Ring</code> or <code>&#128208; Slope + Anti-Ring</code>) in <strong>&#9889; Potential &amp; Polar.</strong> so boundary spikes never masquerade as core wells or vacuum levels!</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Analyze V(z), Anti-Ringing Vac Fix, Berry Polarization & FE Double-Well</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('potential')\">&#128640; Open Potential & Polar Tab &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('post-data:polarization')\">&#129522; Open Post-Data Polar &amp; FE</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#9889; Potential &amp; Polar.</strong> on a <code>*.cst_esp</code> / <code>*.xcd</code> / <code>*.castep</code> job.</li><li>Examine left/right work functions ($\\Phi_L, \\Phi_R$), $\\Delta\\Phi$, $E_{\\mathrm{in}}$, and Helmholtz vs. Berry dipoles; toggle <strong>Vac Fix</strong> (<code>Flat + Anti-Ring</code> / <code>Slope + Anti-Ring</code>) if high fields introduce boundary slopes or sawtooth ringing!</li><li>Open <strong>Field &amp; Param Post-Processing &rarr; &#129522; 4. Polar &amp; FE</strong> to inspect Centrosymmetric vs. Polar diagnostics, ionic vs. electronic polarization shares, and interactive <strong>FE Double-Well &amp; LGD Switching Barriers</strong>!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "J. Neugebauer & M. Scheffler",
+        "title": "Adsorbate-Substrate Interactions & Sawtooth Dipole Correction",
+        "venue": "Phys. Rev. B 46, 16067–16080",
+        "year": "1992",
+        "doi": "10.1103/PhysRevB.46.16067"
+      },
+      {
+        "authors": "R. D. King-Smith & D. Vanderbilt",
+        "title": "Theory of Polarization of Crystalline Solids (Modern Berry Phase)",
+        "venue": "Phys. Rev. B 47, 1651–1654",
+        "year": "1993",
+        "doi": "10.1103/PhysRevB.47.1651"
+      },
+      {
+        "authors": "R. Resta",
+        "title": "Macroscopic Polarization in Crystalline Dielectrics: The Geometric Phase Approach",
+        "venue": "Rev. Mod. Phys. 66, 899–915",
+        "year": "1994",
+        "doi": "10.1103/RevModPhys.66.899"
+      },
+      {
+        "authors": "P. J. Huber",
+        "title": "Robust Estimation of a Location Parameter (IRLS Robust Regression)",
+        "venue": "Ann. Math. Statist. 35, 73–101",
+        "year": "1964",
+        "doi": "10.1214/aoms/1177703732"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 10 Mastery Check: Potential, Dipole Correction & Ferroelectricity",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "How is the electronic Work Function $\\Phi$ computed from a planar-averaged electrostatic potential curve $\\bar{V}(z)$?",
+          "options": [
+            "$\\Phi = V_{\\mathrm{vac}} - E_{\\mathrm{F}}$ (energy required to extract an electron from Fermi level to vacuum plateau)",
+            "$\\Phi = E_{\\mathrm{F}} + V_{\\mathrm{core,min}}$",
+            "$\\Phi = \\Delta V_{\\mathrm{well}} \\times 10$",
+            "$\\Phi$ equals the optical Tauc gap"
+          ],
+          "correctIndex": 0,
+          "explanation": "Work function measures the barrier separating the highest occupied electron energy $E_{\\mathrm{F}}$ from the undisturbed vacuum level $V_{\\mathrm{vac}}$."
+        },
+        {
+          "prompt": "Why does simulating an asymmetric polar 2D slab without Dipole Correction produce an unphysical sloped vacuum potential?",
+          "options": [
+            "Periodic boundary conditions enforce $V(0) = V(c)$, creating a fictitious constant electric field across the vacuum whenever $\\Phi_{\\mathrm{top}} \\neq \\Phi_{\\mathrm{bot}}$",
+            "Plane waves vanish inside slabs",
+            "Vacuum temperature reaches 10,000 K",
+            "Kernal smearing tilts $E_{\\mathrm{F}}$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because unequal surface dipoles jump across the cell boundary, periodic continuity inserts a compensating sawtooth slope across empty vacuum."
+        },
+        {
+          "prompt": "What physical mechanism produces sawtooth / Gibbs ringing near cell boundaries under very strong negative external fields (e.g. $-1\\,\\mathrm{V/\\text{Å}}$)?",
+          "options": [
+            "Field emission / Nearly-Free-Electron (NFE) density pooling where vacuum potential dips near/below $E_{\\mathrm{F}}$ plus FFT boundary discontinuities",
+            "Exact all-electron convergence",
+            "Zero-point energy of helium",
+            "Increasing $E_{\\mathrm{cut}}$ above 1,000 eV"
+          ],
+          "correctIndex": 0,
+          "explanation": "When external field lowers vacuum energy close to $E_{\\mathrm{F}}$, charge sloshes into vacuum boundaries causing sharp oscillatory spikes in $V(z)$."
+        },
+        {
+          "prompt": "Inside Data Analysis &rarr; Potential & Polar., what does <code>Vac Fix: Flat + Anti-Ring</code> do mathematically?",
+          "options": [
+            "Uses IRLS Huber regression on clean kink-free vacuum regions + $C^2$ quintic Hermite blending to flatten residual E-slopes and remove boundary ringing without altering atomic core wells",
+            "Deletes all atomic core wells from memory",
+            "Shifts the Fermi level randomly",
+            "Rotates the lattice vectors by 90 degrees"
+          ],
+          "correctIndex": 0,
+          "explanation": "Vacuum-barrier checks keep core wells locked while IRLS Huber + $C^2$ Hermite rectification smoothly strips slopes and ringing."
+        },
+        {
+          "prompt": "According to the Helmholtz equation, what physical dipole moment $\\mu_z$ (in $e\\cdot\\text{Å}$) corresponds to a vacuum potential step $\\Delta\\Phi = \\Phi_{\\mathrm{L}} - \\Phi_{\\mathrm{R}}$ across area $A$?",
+          "options": [
+            "$\\mu_z = \\varepsilon_0 A\\,\\Delta\\Phi / e$",
+            "$\\mu_z = \\Delta\\Phi / A^2$",
+            "$\\mu_z = 0$ whenever $\\Delta\\Phi \\neq 0$",
+            "$\\mu_z = E_{\\mathrm{F}} \\cdot c$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Electrostatic dipole layer jump $\\Delta\\Phi = e\\mu_z / (\\varepsilon_0 A)$ provides an independent real-space cross-check on Berry polarization."
+        },
+        {
+          "prompt": "Why is bulk polarization $\\mathbf{P}$ in periodic crystals only defined modulo the Polarization Quantum $\\mathbf{Q}$?",
+          "options": [
+            "Wavefunction Berry phases are only unique modulo $2\\pi$, producing a lattice of equivalent polarization values spaced by $(2e/\\Omega)\\mathbf{a}_\\alpha$",
+            "Electrons carry variable charges in crystals",
+            "Periodic boundary conditions set all dipoles to zero",
+            "Nuclei diffuse out of unit cells"
+          ],
+          "correctIndex": 0,
+          "explanation": "Changing unit-cell origin or wrapping Wannier centers across a lattice vector shifts $\\mathbf{P}$ cleanly by integer multiples of $\\mathbf{Q}$."
+        },
+        {
+          "prompt": "Which strict symmetry requirement must a crystal satisfy to host spontaneous polarization $P_s \\neq 0$ (ferroelectricity/pyroelectricity)?",
+          "options": [
+            "Non-Centrosymmetric AND belonging to one of the 10 Polar Point Groups ($1, 2, m, mm2, 4, 4mm, 3, 3m, 6, 6mm$)",
+            "Centrosymmetric inversion symmetry ($P\\bar{1}$ or $Fm\\bar{3}m$)",
+            "Strictly cubic high symmetry $O_h$",
+            "Zero band gap metal"
+          ],
+          "correctIndex": 0,
+          "explanation": "A polar vector $\\mathbf{P}_s$ must stay invariant under all point-group operations, restricting ferroelectric crystals strictly to the 10 polar point groups."
+        },
+        {
+          "prompt": "What does the central energy peak $E_{\\mathrm{b}} = E(0) - E(P_s)$ of a Landau–Ginzburg–Devonshire (LGD) double-well curve measure?",
+          "options": [
+            "Intrinsic activation energy barrier required to reverse ferroelectric polarization from $+P_s$ through the paraelectric $P=0$ state to $-P_s$",
+            "Melting temperature of the lattice",
+            "Optical band gap in eV",
+            "Spin-orbit coupling strength"
+          ],
+          "correctIndex": 0,
+          "explanation": "$E_{\\mathrm{b}}$ quantifies switching difficulty (coercive field $E_c$) vs. non-volatile thermal stability."
+        },
+        {
+          "prompt": "In a ferroelectric crystal, why do ionic ($P_{\\mathrm{ion}}$) and electronic ($P_{\\mathrm{el}}$) contributions frequently partially oppose or reinforce one another?",
+          "options": [
+            "Because displaced cation/anion sublattices drag valence electron clouds asymmetrically along dynamic covalent bonds",
+            "Because electrons have zero charge",
+            "Because Berry phase vanishes in polar structures",
+            "Because $V_{\\mathrm{vac}} = E_{\\mathrm{F}}$ always"
+          ],
+          "correctIndex": 0,
+          "explanation": "Born effective charges capture the subtle interplay between bare ionic displacements and rehybridizing electron cloud polarization."
+        },
+        {
+          "prompt": "Which module on this website analyzes symmetry (<code>CS</code> vs. <code>NCS</code> vs. <code>Polar</code>), branch-unwrapped Berry polarization, and LGD double-well switching barriers simultaneously across multiple structures?",
+          "options": [
+            "Field & Param Post-Processing &rarr; 4. Polar & FE",
+            "Data Analysis &rarr; Phonon",
+            "Data Analysis &rarr; AIMD",
+            "Research &rarr; Weekly Report"
+          ],
+          "correctIndex": 0,
+          "explanation": "Post-Data Tab 4 classifies space/point groups, resolves ionic+electronic Berry branches, and fits LGD double-well switching curves."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec11",
+    "num": 11,
+    "shortTab": "L11: Spin & Stoner",
+    "level": "Advanced",
+    "levelClass": "adv",
+    "readTime": "22 min",
+    "toolPane": "stoner",
+    "toolName": "Stoner & Spin",
+    "title": "Lecture 11: Magnetism in DFT — Spin-Polarized Orbitals, Crystal Field Spin Matrices & Stoner Criterion",
+    "subtitle": "From collinear spin-up/spin-down densities (FM, AFM, FiM) and Heisenberg J_ij to octahedral t2g/eg 5x5 d-orbital spin matrices (Mulliken) and exchange splitting / Stoner criterion I·D(E_F) > 1.",
+    "keywords": "spin polarized magnetism lsda stoner criterion exchange splitting delta_ex curie temperature heisenberg non-collinear mulliken bond population spin matrix crystal field t2g eg d-orbital itinerant ferromagnetism gating doping",
+    "objectives": [
+      "Understand intuitively how competition between exchange stabilization and Pauli kinetic penalty creates localized vs. itinerant ferromagnetism.",
+      "Classify Ferromagnetic (FM), Antiferromagnetic (AFM), and Ferrimagnetic (FiM) states via net vs. absolute magnetic moments and map Heisenberg J_ij.",
+      "Interpret orbital-resolved 5x5 d-orbital Spin Matrices alongside crystal-field splitting (t_2g vs e_g) inside Mulliken & Spin.",
+      "Derive and apply the Stoner criterion I*D_NM(E_F) > 1 and gate/doping-induced magnetism inside Data Analysis -> Stoner."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Why Does Iron Become a Magnet While Copper Does Not?</div><div class=\"dft-callout-body\"><p>Every electron acts like a tiny spin magnet ($\\uparrow$ or $\\downarrow$). Flipping spin-down electrons into spin-up saves <strong>exchange energy</strong> (like-spin electrons avoid one another better), <em>but</em> forces them to climb to higher empty energy rungs because of Pauli exclusion (costing <strong>band kinetic energy</strong>)! If $D(E_{\\mathrm{F}})$ has huge crowded states right at $E_{\\mathrm{F}}$ (like narrow $3d$ bands in Fe, Co, Ni), flipping spins barely costs any kinetic climb while exchange pays off richly—driving spontaneous magnetism (<strong>Stoner Criterion</strong>)!</p></div></div><h3>11.1 Collinear Spin-Polarized DFT, Magnetic Phases &amp; Heisenberg $J_{ij}$</h3><p>Collinear spin-DFT splits charge density into two self-consistent channels $n(\\mathbf{r}) = n_\\uparrow(\\mathbf{r}) + n_\\downarrow(\\mathbf{r})$ and magnetization $m(\\mathbf{r}) = n_\\uparrow(\\mathbf{r}) - n_\\downarrow(\\mathbf{r})$:</p><div class=\"dft-eq-box\" data-eqnum=\"11.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"M_{\\mathrm{net}} = \\mu_{\\mathrm{B}}\\sum_I \\mu_I = \\mu_{\\mathrm{B}}\\int \\left[D_\\uparrow(E) - D_\\downarrow(E)\\right]_{-\\infty}^{E_{\\mathrm{F}}}\\mathrm{d}E, \\qquad M_{\\mathrm{abs}} = \\mu_{\\mathrm{B}}\\sum_I |\\mu_I|\">M_{\\mathrm{net}} = \\mu_{\\mathrm{B}}\\sum_I \\mu_I = \\mu_{\\mathrm{B}}\\int \\left[D_\\uparrow(E) - D_\\downarrow(E)\\right]_{-\\infty}^{E_{\\mathrm{F}}}\\mathrm{d}E, \\qquad M_{\\mathrm{abs}} = \\mu_{\\mathrm{B}}\\sum_I |\\mu_I|</div><div class=\"dft-eq-num\">(11.1)</div></div><div class=\"dft-eq-note\"><strong>Magnetic fingerprints:</strong> <strong>FM</strong> ($|M_{\\mathrm{net}}| \\approx M_{\\mathrm{abs}}$), <strong>AFM</strong> ($M_{\\mathrm{net}} \\approx 0, M_{\\mathrm{abs}} &gt; 0$), and <strong>FiM</strong> ($0 &lt; |M_{\\mathrm{net}}| &lt; M_{\\mathrm{abs}}$). Mapping total energies of FM/AFM states yields Heisenberg exchange $J_{ij}$ and Curie temperature $T_{\\mathrm{C}}^{\\mathrm{MF}} = \\frac{2zJS(S+1)}{3k_{\\mathrm{B}}}$.</div></div><h3>11.2 Orbital-Resolved 5&times;5 $d$-Spin Matrices &amp; Crystal Field Splitting</h3><p>Decomposing atomic spin moments across individual $p$ and five $d$ orbitals ($d_{z^2}, d_{zy}, d_{zx}, d_{x^2-y^2}, d_{xy}$) reveals exactly which chemical bonds hold the unpaired electrons (governed in octahedral fields by $t_{2g}$ vs. higher $e_g$ levels):</p><div class=\"dft-eq-box\" data-eqnum=\"11.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"S_{m,m&#x27;}^{(I,l)} = \\delta_{mm&#x27;}\\left(n_{I,lm}^\\uparrow - n_{I,lm}^\\downarrow\\right)\\mu_{\\mathrm{B}}, \\qquad \\mathrm{Tr}\\!\\left[\\mathbf{S}^{(I,l)}\\right] = \\mu_{I,l}\">S_{m,m'}^{(I,l)} = \\delta_{mm'}\\left(n_{I,lm}^\\uparrow - n_{I,lm}^\\downarrow\\right)\\mu_{\\mathrm{B}}, \\qquad \\mathrm{Tr}\\!\\left[\\mathbf{S}^{(I,l)}\\right] = \\mu_{I,l}</div><div class=\"dft-eq-num\">(11.2)</div></div></div><div class=\"dft-diagram-wrap\">\n              <svg viewBox=\"0 0 860 205\" width=\"100%\" height=\"205\" role=\"img\" aria-label=\"Exchange Splitting DOS and Stoner Landau Double Well\">\n                <rect x=\"14\" y=\"12\" width=\"410\" height=\"184\" rx=\"8\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"1.2\"/>\n                <text x=\"219\" y=\"31\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Spin-Resolved DOS &amp; Exchange Splitting (&Delta;_ex)</text>\n                <line x1=\"48\" y1=\"112\" x2=\"398\" y2=\"112\" stroke=\"#475569\" stroke-width=\"1.2\"/>\n                <line x1=\"226\" y1=\"42\" x2=\"226\" y2=\"176\" stroke=\"#0f172a\" stroke-width=\"1.3\" stroke-dasharray=\"4 3\"/>\n                <path d=\"M 60 112 C 105 112, 132 105, 152 70 C 166 46, 178 46, 192 70 C 208 95, 232 108, 290 111 L 380 112 Z\" fill=\"rgba(37,99,235,0.18)\" stroke=\"#2563eb\" stroke-width=\"2.1\"/>\n                <circle cx=\"172\" cy=\"52\" r=\"3.8\" fill=\"#1d4ed8\"/><text x=\"112\" y=\"70\" font-size=\"10\" font-weight=\"700\" fill=\"#1d4ed8\">D_up(E)</text>\n                <path d=\"M 110 112 C 160 113, 212 119, 238 152 C 254 174, 268 174, 282 150 C 302 122, 330 114, 385 112 Z\" fill=\"rgba(220,38,38,0.16)\" stroke=\"#dc2626\" stroke-width=\"2.1\"/>\n                <circle cx=\"260\" cy=\"168\" r=\"3.8\" fill=\"#b91c1c\"/><text x=\"318\" y=\"160\" font-size=\"10\" font-weight=\"700\" fill=\"#b91c1c\">D_dn(E)</text>\n                <line x1=\"174\" y1=\"44\" x2=\"258\" y2=\"44\" stroke=\"#0f172a\" stroke-width=\"1.5\"/>\n                <rect x=\"188\" y=\"33\" width=\"58\" height=\"16\" rx=\"3\" fill=\"#fef9c3\" stroke=\"#ca8a04\"/><text x=\"217\" y=\"44\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"800\" fill=\"#713f12\">&Delta;_ex = I&middot;M</text>\n\n                <rect x=\"438\" y=\"12\" width=\"408\" height=\"184\" rx=\"8\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"1.2\"/>\n                <text x=\"642\" y=\"31\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Stoner Landau Free Energy E(m) - E_0</text>\n                <line x1=\"478\" y1=\"126\" x2=\"824\" y2=\"126\" stroke=\"#94a3b8\" stroke-width=\"1.1\" stroke-dasharray=\"3 3\"/>\n                <line x1=\"642\" y1=\"42\" x2=\"642\" y2=\"180\" stroke=\"#475569\" stroke-width=\"1.2\"/>\n                <path d=\"M 535 52 Q 642 198, 749 52\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.2\"/>\n                <text x=\"642\" y=\"72\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#1d4ed8\">I&middot;D(E_F) &lt; 1 (PM single well)</text>\n                <path d=\"M 498 58 C 518 154, 550 172, 578 164 C 606 156, 624 126, 642 126 C 660 126, 678 156, 706 164 C 734 172, 766 154, 786 58\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.4\"/>\n                <circle cx=\"566\" cy=\"165\" r=\"4\" fill=\"#dc2626\"/><circle cx=\"718\" cy=\"165\" r=\"4\" fill=\"#dc2626\"/>\n                <text x=\"642\" y=\"182\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"800\" fill=\"#b91c1c\">I&middot;D(E_F) &gt; 1 (FM double well at &plusmn;M_tot)</text>\n              </svg>\n            </div><h3>11.3 Exchange Splitting $\\Delta_{\\mathrm{ex}}$, Stoner Parameter $I$ &amp; Gating Magnetism</h3><p>Expanding total energy vs. moment $m$ gives $E(m) = E_0 + \\frac{1}{2}[D(E_{\\mathrm{F}})^{-1} - I]m^2 + \\mathcal{O}(m^4)$. Spontaneous ferromagnetism emerges strictly when the curvature reverses sign—the <strong>Stoner Criterion</strong>—and Stoner parameter $I$ extracts cleanly from exchange splitting $\\Delta_{\\mathrm{ex}} = |E_{\\mathrm{peak,\\downarrow}} - E_{\\mathrm{peak,\\uparrow}}|$:</p><div class=\"dft-eq-box\" data-eqnum=\"11.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) &gt; 1 \\quad (\\text{Spontaneous FM}), \\qquad I = \\frac{\\Delta_{\\mathrm{ex}}}{M_{\\mathrm{tot}}}, \\qquad \\chi = \\frac{\\chi_0}{1 - I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}})}\">I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) &gt; 1 \\quad (\\text{Spontaneous FM}), \\qquad I = \\frac{\\Delta_{\\mathrm{ex}}}{M_{\\mathrm{tot}}}, \\qquad \\chi = \\frac{\\chi_0}{1 - I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}})}</div><div class=\"dft-eq-num\">(11.3)</div></div><div class=\"dft-eq-note\">Note: in pristine 2D semiconductors with Van Hove singularities near band edges, electrostatic gating / hole doping ($\\Delta n$) or vertical electric fields can push $E_{\\mathrm{F}}$ right onto a giant DOS peak, triggering gate-tunable Stoner ferromagnetism!</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Testing Ferromagnetism Onset for bcc Fe</div><div class=\"dft-callout-body\"><p>From non-magnetic DFT of bcc Fe, $D_{\\mathrm{NM}}(E_{\\mathrm{F}}) \\approx 1.54\\,\\mathrm{states}/(\\mathrm{eV}\\cdot\\mathrm{spin}\\cdot\\mathrm{atom})$, and spin-split calculations give $M_{\\mathrm{tot}} = 2.22\\,\\mu_{\\mathrm{B}}$ with $\\Delta_{\\mathrm{ex}} \\approx 2.04\\,\\mathrm{eV}$. Thus $I = 2.04 / 2.22 = 0.92\\,\\mathrm{eV}$, giving $I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) = \\mathbf{1.42 > 1}$—guaranteeing spontaneous itinerant ferromagnetism!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; Critical Stoner Subtlety: Unsplit D_NM vs. Post-Splitting DOS</div><div class=\"dft-callout-body\"><p>Never evaluate $I\\cdot D(E_{\\mathrm{F}})$ purely on post-splitting gapped PDOS in half-metals without reconstructing the non-magnetic parent DOS! Once spin splitting opens $\\Delta_{\\mathrm{ex}}$, peaks move away from $E_{\\mathrm{F}}$. Our live <strong>&#129517; Stoner</strong> tab automatically reconstructs <strong>Rigid-Band Unsplit DOS $D_{\\mathrm{NM}}^*(E_{\\mathrm{F}})$</strong> and lets you sweep doping $\\Delta n$ right across Van Hove thresholds!</p></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Inspect Stoner Criterion I·D(E_F) & 5x5 Orbital Spin Matrices</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('stoner')\">&#128640; Open Stoner & Spin Tab &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('mulliken')\">&#129522; Open Mulliken &amp; Spin Matrix</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Data Analysis &rarr; &#129517; Stoner</strong> on a spin-polarized job (e.g. <code>KCoHCF+K</code>) to extract spin polarization $P(E_{\\mathrm{F}})$, $\\Delta_{\\mathrm{ex}}$, $I$, $I\\cdot D(E_{\\mathrm{F}})$, Rigid-Band gating $\\Delta n$ maps, and Landau $E(m)$ curves.</li><li>Open <strong>&#129522; Mulliken &amp; Spin</strong> to inspect element-by-element 5&times;5 $d$-orbital spin heatmaps ($t_{2g}$ vs $e_g$), Mulliken vs. Hirshfeld charges, bond populations, and <strong>3D Spin Vector Arrows</strong>!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "E. C. Stoner",
+        "title": "Collective Electron Ferromagnetism",
+        "venue": "Proc. R. Soc. Lond. A 165, 372–414",
+        "year": "1938",
+        "doi": "10.1098/rspa.1938.0066"
+      },
+      {
+        "authors": "J. F. Janak",
+        "title": "Uniform Susceptibilities of Metallic Elements",
+        "venue": "Phys. Rev. B 16, 255–262",
+        "year": "1977",
+        "doi": "10.1103/PhysRevB.16.255"
+      },
+      {
+        "authors": "J. B. Goodenough",
+        "title": "Theory of the Role of Covalence in Perovskite-Type Manganites (Superexchange)",
+        "venue": "Phys. Rev. 100, 564–573",
+        "year": "1955",
+        "doi": "10.1103/PhysRev.100.564"
+      },
+      {
+        "authors": "M. D. Segall, R. Shah, C. J. Pickard & M. C. Payne",
+        "title": "Population Analysis of Plane-Wave Electronic Structure Calculations",
+        "venue": "Phys. Rev. B 54, 16317–16320",
+        "year": "1996",
+        "doi": "10.1103/PhysRevB.54.16317"
+      },
+      {
+        "authors": "T. Cao, Z. Li & S. G. Louie",
+        "title": "Tunable Magnetism and Half-Metallicity in Hole-Doped Monolayer GaSe",
+        "venue": "Phys. Rev. Lett. 114, 236602",
+        "year": "2015",
+        "doi": "10.1103/PhysRevLett.114.236602"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 11 Mastery Check: Magnetism, Spin Matrix & Stoner Criterion",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "How can you distinguish Ferromagnetic (FM), Antiferromagnetic (AFM), and Ferrimagnetic (FiM) ordering from atomic spin moments $\\mu_I$?",
+          "options": [
+            "FM: $|M_{\\mathrm{net}}| \\approx M_{\\mathrm{abs}}$; AFM: $M_{\\mathrm{net}} \\approx 0$ with $M_{\\mathrm{abs}} > 0$; FiM: $0 < |M_{\\mathrm{net}}| < M_{\\mathrm{abs}}$",
+            "All three have identical zero net moments",
+            "AFM requires zero local atomic moments everywhere ($M_{\\mathrm{abs}} = 0$)",
+            "Only band gap determines FM vs AFM"
+          ],
+          "correctIndex": 0,
+          "explanation": "Comparing vector net moment against absolute sum $|\\mu_I|$ unambiguously classifies parallel (FM), compensated antiparallel (AFM), and uncompensated antiparallel (FiM) states."
+        },
+        {
+          "prompt": "In an octahedral ligand field ($O_h$), which two $d$ orbitals point directly along ligand axes and split upward in energy as the $e_g$ doublet?",
+          "options": [
+            "$d_{z^2}$ and $d_{x^2-y^2}$",
+            "$d_{xy}$, $d_{zx}$, and $d_{zy}$",
+            "Only $s$ and $p_z$",
+            "$4f$ core shells"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because $d_{z^2}$ and $d_{x^2-y^2}$ lobes point directly toward octahedral ligands, Coulomb repulsion lifts $e_g$ above $t_{2g}$ ($d_{xy}, d_{zx}, d_{zy}$)."
+        },
+        {
+          "prompt": "What does the diagonal trace $\\mathrm{Tr}[\\mathbf{S}^{(I,l)}]$ of an atom's orbital-resolved spin matrix yield?",
+          "options": [
+            "Total angular-momentum spin magnetic moment $\\mu_{I,l}$ (in $\\mu_{\\mathrm{B}}$) localized on atom $I$'s shell $l$",
+            "Plane-wave cutoff energy",
+            "Lattice volume in $\\text{Å}^3$",
+            "Acoustic sound speed"
+          ],
+          "correctIndex": 0,
+          "explanation": "Summing $n_{I,lm}^\\uparrow - n_{I,lm}^\\downarrow$ across all $(2l+1)$ orbitals returns that shell's exact net spin moment."
+        },
+        {
+          "prompt": "What inequality expresses the Stoner Criterion for spontaneous itinerant ferromagnetism?",
+          "options": [
+            "$I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) > 1$",
+            "$I + D(E_{\\mathrm{F}}) = 0$",
+            "$E_{\\mathrm{g}} / k_B T < 1$",
+            "$I \\cdot D(E_{\\mathrm{F}}) < 0$"
+          ],
+          "correctIndex": 0,
+          "explanation": "When exchange energy savings $I$ times non-magnetic state availability $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$ exceeds 1, the quadratic stiffness in $E(m)$ turns negative into a double well."
+        },
+        {
+          "prompt": "What happens to the Landau free-energy curve $E(m) - E_0$ when $I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) > 1$?",
+          "options": [
+            "It forms a symmetric double-well landscape with two degenerate equilibrium minima at nonzero magnetic moments $\\pm M_{\\mathrm{tot}}$",
+            "It becomes flat everywhere",
+            "It stabilizes $m = 0$ purely",
+            "It diverges to $+\\infty$ at $m=0$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Negative quadratic curvature at $m=0$ destabilizes the paramagnetic state, dropping total energy into stabilized $\\pm M_{\\mathrm{tot}}$ ferromagnetic wells."
+        },
+        {
+          "prompt": "How is the effective Stoner exchange parameter $I$ (in eV) estimated from DFT exchange splitting $\\Delta_{\\mathrm{ex}}$ and total magnetic moment $M_{\\mathrm{tot}}$?",
+          "options": [
+            "$I = \\Delta_{\\mathrm{ex}} / M_{\\mathrm{tot}}$",
+            "$I = M_{\\mathrm{tot}} / \\Delta_{\\mathrm{ex}}^2$",
+            "$I = E_{\\mathrm{F}} \\cdot \\Omega$",
+            "$I$ is always identically zero for metals"
+          ],
+          "correctIndex": 0,
+          "explanation": "Within rigid-band Stoner theory, majority and minority manifolds shift apart linearly with magnetization via $\\Delta_{\\mathrm{ex}} = I\\cdot M_{\\mathrm{tot}}$."
+        },
+        {
+          "prompt": "Why can a paramagnetic material like fcc Pd ($I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) \\approx 0.79$) show dramatically enhanced magnetic susceptibility $\\chi / \\chi_0 \\approx 5\\times$?",
+          "options": [
+            "Because susceptibility scales as $\\chi = \\chi_0 / [1 - I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}})]$, amplifying near the instability threshold $1$",
+            "Because Pd contains $4f$ core electrons",
+            "Because Pd is an insulator",
+            "Because $\\chi_0 = 0$ in metals"
+          ],
+          "correctIndex": 0,
+          "explanation": "Stoner enhancement factors $1/(1 - I\\cdot D)$ diverge as materials approach the ferromagnetic critical boundary from below."
+        },
+        {
+          "prompt": "How can electrostatic gating or slight carrier doping ($\\Delta n$) induce ferromagnetism in non-magnetic 2D semiconductors like monolayer GaSe?",
+          "options": [
+            "By shifting $E_{\\mathrm{F}}$ onto sharp Van Hove singularity (VHS) peaks in DOS near band edges, pushing $I\\cdot D(E_{\\mathrm{F}}) > 1$",
+            "By doubling the atomic number of Se",
+            "By converting the vacuum box into solid diamond",
+            "By turning off exchange interaction"
+          ],
+          "correctIndex": 0,
+          "explanation": "Mexican-hat / flat valence band edges in 2D sheets generate giant DOS peaks where modest hole/electron gating triggers Stoner splitting."
+        },
+        {
+          "prompt": "Which CASTEP density-of-states reference should be evaluated to check the onset instability $I\\cdot D(E_{\\mathrm{F}}) > 1$ in a strongly spin-split half-metal?",
+          "options": [
+            "The non-magnetic unsplit DOS $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$ (or Rigid-Band Unsplit DOS reconstructed by Data Analysis &rarr; Stoner)",
+            "Only the empty conduction bands 10 eV above $E_{\\mathrm{F}}$",
+            "Total nuclear mass",
+            "Phonon PDOS at $300\\,\\mathrm{K}$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Post-splitting DOS has already pushed spin-split peaks away from $E_{\\mathrm{F}}$; testing the paramagnetic instability boundary requires $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$."
+        },
+        {
+          "prompt": "On this website, which module shows BOTH the channel-resolved Stoner Instability Map vs. Rigid-Band Doping $\\Delta n$ AND Landau Free Energy $E(m)$ curves?",
+          "options": [
+            "Data Analysis &rarr; &#129517; Stoner",
+            "Updates &rarr; Scientific News",
+            "Research &rarr; Lab Logbook",
+            "Data Analysis &rarr; &#128267; Charge Diff"
+          ],
+          "correctIndex": 0,
+          "explanation": "The <code>&#129517; Stoner</code> module computes $\\Delta_{\\mathrm{ex}}$, $P(E_{\\mathrm{F}})$, $I$, rigid-band gating maps, and Landau curves directly from <code>.pdos_bin</code> / <code>.bands</code>."
+        }
+      ]
+    }
+  },
+  {
+    "id": "lec12",
+    "num": 12,
+    "shortTab": "L12: SOC, Rashba & Valley",
+    "level": "Advanced",
+    "levelClass": "adv",
+    "readTime": "24 min",
+    "toolPane": "post-data:rashba",
+    "toolName": "Rashba & Valley SOC",
+    "title": "Lecture 12: Relativistic DFT — Spin–Orbit Coupling, Rashba Effect, Spin–Valley & Berry Curvature",
+    "subtitle": "How relativistic L·S coupling without inversion symmetry splits spin bands in non-magnetic crystals: Rashba parameter alpha_R, helical spin textures, Wannier90 Berry curvature Omega_z, and valley-contrasting K/K' physics.",
+    "keywords": "spin-orbit coupling soc rashba dresselhaus alpha_R ER kR spin texture helical wannier90 tight-binding berry curvature anomalous hall spin valley k kprime zeeman trs inversion breaking 2d tmdc janus",
+    "objectives": [
+      "Explain intuitively why heavy atoms + broken inversion symmetry make electron spin lock directly to momentum k even without magnets.",
+      "Quantify Rashba splitting E_R, k_R, and Rashba parameter alpha_R = 2E_R/k_R alongside helical tangential spin textures (S_x, S_y, S_z).",
+      "Compute Wannier90 Berry curvature Omega_z(k) hotspots driving the Valley & Anomalous Hall Effects.",
+      "Analyze valley-contrasting spin splitting at K and K' under Time-Reversal Symmetry and external magnetic fields inside Post-Data Tabs 2 & 3."
+    ],
+    "contentHtml": "<div class=\"dft-callout dft-callout-intuition\"><div class=\"dft-callout-title\">&#129504; Intuitive Picture (Start From Zero) &mdash; Spin Currents Without Any Magnets: Relativistic Motion in Crystals</div><div class=\"dft-callout-body\"><p>By Einstein's Special Relativity, an electron flying at velocity $\\mathbf{v}$ through an electric crystal field $\\mathbf{E}$ experiences an <strong>effective magnetic field</strong> $\\mathbf{B}_{\\mathrm{eff}} \\propto \\mathbf{E} \\times \\mathbf{k}$ inside its own rest frame! That relativistic <strong>Spin–Orbit Coupling ($\\lambda_{\\mathrm{SOC}}\\,\\mathbf{L}\\cdot\\mathbf{S}$)</strong> scales strongly with atomic number ($\\sim Z^4$, huge in Bi, W, Pb, Te, I, Mo).</p><p>Normally, spatial inversion symmetry ($\\mathbf{r} \\to -\\mathbf{r}$) keeps $E_\\uparrow(\\mathbf{k}) = E_\\downarrow(\\mathbf{k})$ everywhere in non-magnets. Break inversion symmetry—by making a polar surface, Janus MXY crystal (such as MoSSe or MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub>), or asymmetric 2H-TMDC—and spins split cleanly in $\\mathbf{k}$-space: generating <strong>Rashba spin spirals</strong> near $\\Gamma$ and locked <strong>Spin–Valleys at $K$ and $K'$</strong>!</p></div></div><h3>12.1 Spin–Orbit Hamiltonian &amp; Symmetry Splitting Rules</h3><p>Including 2-component non-collinear Pauli spinors $|\\psi_{n\\mathbf{k}}\\rangle = (\\psi_\\uparrow, \\psi_\\downarrow)^T$ adds the relativistic spin–orbit operator to Kohn–Sham DFT:</p><div class=\"dft-eq-box\" data-eqnum=\"12.1\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\hat{H}_{\\mathrm{SOC}} = \\frac{\\hbar}{4 m_0^2 c^2}\\left(\\nabla V_{\\mathrm{eff}} \\times \\hat{\\mathbf{p}}\\right)\\cdot \\boldsymbol{\\sigma} \\;\\approx\\; \\lambda_{\\mathrm{SOC}}\\,\\mathbf{L}\\cdot\\mathbf{S}\">\\hat{H}_{\\mathrm{SOC}} = \\frac{\\hbar}{4 m_0^2 c^2}\\left(\\nabla V_{\\mathrm{eff}} \\times \\hat{\\mathbf{p}}\\right)\\cdot \\boldsymbol{\\sigma} \\;\\approx\\; \\lambda_{\\mathrm{SOC}}\\,\\mathbf{L}\\cdot\\mathbf{S}</div><div class=\"dft-eq-num\">(12.1)</div></div><div class=\"dft-eq-note\">Two symmetries compete: <strong>Time-Reversal Symmetry (TRS)</strong> forces $E_\\uparrow(\\mathbf{k}) = E_\\downarrow(-\\mathbf{k})$, while <strong>Inversion Symmetry (IS)</strong> forces $E_\\sigma(\\mathbf{k}) = E_\\sigma(-\\mathbf{k})$. When BOTH hold (e.g. Si, graphene), bands stay spin-degenerate everywhere; breaking IS lifts spin degeneracy without any net magnetism!</div></div><h3>12.2 Bychkov–Rashba Effect, $\\alpha_R$ &amp; 2D Helical Spin Textures</h3><p>When broken inversion symmetry creates an out-of-plane surface/Janus electric field $E_z\\hat{\\mathbf{z}}$, parabolic band edges split laterally into two spin-polarized concentric branches governed by the <strong>Rashba Hamiltonian</strong>:</p><div class=\"dft-eq-box\" data-eqnum=\"12.2\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\hat{H}_{\\mathrm{R}}(\\mathbf{k}) = \\alpha_{\\mathrm{R}}\\left(\\boldsymbol{\\sigma}\\times\\mathbf{k}\\right)\\cdot\\hat{\\mathbf{z}}, \\qquad E_{\\pm}(\\mathbf{k}) = \\frac{\\hbar^2 k^2}{2m^*} \\pm \\alpha_{\\mathrm{R}}\\,k, \\qquad \\alpha_{\\mathrm{R}} = \\frac{2E_{\\mathrm{R}}}{k_{\\mathrm{R}}}\\;[\\mathrm{eV}\\!\\cdot\\!\\text{Å}]\">\\hat{H}_{\\mathrm{R}}(\\mathbf{k}) = \\alpha_{\\mathrm{R}}\\left(\\boldsymbol{\\sigma}\\times\\mathbf{k}\\right)\\cdot\\hat{\\mathbf{z}}, \\qquad E_{\\pm}(\\mathbf{k}) = \\frac{\\hbar^2 k^2}{2m^*} \\pm \\alpha_{\\mathrm{R}}\\,k, \\qquad \\alpha_{\\mathrm{R}} = \\frac{2E_{\\mathrm{R}}}{k_{\\mathrm{R}}}\\;[\\mathrm{eV}\\!\\cdot\\!\\text{Å}]</div><div class=\"dft-eq-num\">(12.2)</div></div><div class=\"dft-eq-note\">Look visually at the split parabola: $k_R$ is the lateral momentum offset of the shifted minimum from $\\Gamma$, and $E_R$ is its vertical energy drop! Outer and inner Fermi contours carry <strong>opposite tangential chiral spin textures</strong> ($\\mathbf{S}(\\mathbf{k}) \\perp \\mathbf{k}$), suppressing backscattering.</div></div><div class=\"dft-diagram-wrap\">\n              <svg viewBox=\"0 0 860 165\" width=\"100%\" height=\"165\" role=\"img\" aria-label=\"Rashba Spin Splitting and K/Kprime Spin-Valley Diagram\">\n                <rect x=\"14\" y=\"12\" width=\"405\" height=\"142\" rx=\"8\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"1.2\"/>\n                <text x=\"216\" y=\"30\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Rashba Split Around &Gamma;: &alpha;_R = 2E_R / k_R</text>\n                <line x1=\"45\" y1=\"74\" x2=\"388\" y2=\"74\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"3 3\"/>\n                <line x1=\"216\" y1=\"38\" x2=\"216\" y2=\"142\" stroke=\"#475569\" stroke-width=\"1.1\" stroke-dasharray=\"4 3\"/>\n                <path d=\"M 85 45 Q 165 162 246 74 Q 290 36 335 45\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.2\"/>\n                <path d=\"M 97 45 Q 142 36 186 74 Q 267 162 347 45\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.2\"/>\n                <line x1=\"216\" y1=\"120\" x2=\"257\" y2=\"120\" stroke=\"#0f172a\" stroke-width=\"1.4\"/>\n                <text x=\"236\" y=\"133\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#0f172a\">k_R</text>\n                <line x1=\"262\" y1=\"74\" x2=\"262\" y2=\"118\" stroke=\"#059669\" stroke-width=\"1.6\"/>\n                <text x=\"278\" y=\"99\" font-size=\"9.5\" font-weight=\"800\" fill=\"#047857\">E_R</text>\n                <text x=\"216\" y=\"148\" text-anchor=\"middle\" font-size=\"9.5\" fill=\"#475569\">&Gamma;</text>\n\n                <rect x=\"438\" y=\"12\" width=\"408\" height=\"142\" rx=\"8\" fill=\"#f8fafc\" stroke=\"#cbd5e1\" stroke-width=\"1.2\"/>\n                <text x=\"642\" y=\"30\" text-anchor=\"middle\" font-size=\"11.5\" font-weight=\"800\" fill=\"#0f172a\">Valley-Contrasting Splitting at K vs. K&prime;</text>\n                <line x1=\"468\" y1=\"90\" x2=\"818\" y2=\"90\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"3 3\"/>\n                <path d=\"M 495 138 Q 535 90 575 138\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.2\"/>\n                <path d=\"M 495 148 Q 535 106 575 148\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.2\"/>\n                <text x=\"535\" y=\"75\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"800\" fill=\"#1d4ed8\">Valley K (&uarr; top, +&Omega;_z)</text>\n                <path d=\"M 708 138 Q 748 90 788 138\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.2\"/>\n                <path d=\"M 708 148 Q 748 106 788 148\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.2\"/>\n                <text x=\"748\" y=\"75\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"800\" fill=\"#b91c1c\">Valley K&prime; (&darr; top, -&Omega;_z)</text>\n                <text x=\"642\" y=\"120\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#0f172a\">&Delta;E_VBM (150–450 meV)</text>\n              </svg>\n            </div><h3>12.3 Berry Curvature $\\Omega_z(\\mathbf{k})$ (Wannier90) &amp; Spin–Valley Physics ($K/K'$)</h3><p>Just as real-space magnetic fields bend charged particles, geometric <strong>Berry Curvature $\\Omega_z(\\mathbf{k})$</strong> acts as an effective <em>momentum-space magnetic field</em> bending Bloch wavepackets transversely (Anomalous &amp; Valley Hall Effects), computed smoothly across the FBZ via Wannier90 or Kubo sums:</p><div class=\"dft-eq-box\" data-eqnum=\"12.3\"><div class=\"dft-eq-inner\"><div class=\"dft-eq-math\" data-tex=\"\\Omega_{n,z}(\\mathbf{k}) = -2\\,\\mathrm{Im}\\sum_{m \\neq n}\\frac{\\left\\langle u_{n\\mathbf{k}}\\middle|\\hat{v}_x\\middle|u_{m\\mathbf{k}}\\right\\rangle\\left\\langle u_{m\\mathbf{k}}\\middle|\\hat{v}_y\\middle|u_{n\\mathbf{k}}\\right\\rangle}{\\left(\\varepsilon_{n\\mathbf{k}}-\\varepsilon_{m\\mathbf{k}}\\right)^2}, \\qquad \\Omega_z(-\\mathbf{k}) = -\\Omega_z(\\mathbf{k})\\;(\\mathrm{TRS})\">\\Omega_{n,z}(\\mathbf{k}) = -2\\,\\mathrm{Im}\\sum_{m \\neq n}\\frac{\\left\\langle u_{n\\mathbf{k}}\\middle|\\hat{v}_x\\middle|u_{m\\mathbf{k}}\\right\\rangle\\left\\langle u_{m\\mathbf{k}}\\middle|\\hat{v}_y\\middle|u_{n\\mathbf{k}}\\right\\rangle}{\\left(\\varepsilon_{n\\mathbf{k}}-\\varepsilon_{m\\mathbf{k}}\\right)^2}, \\qquad \\Omega_z(-\\mathbf{k}) = -\\Omega_z(\\mathbf{k})\\;(\\mathrm{TRS})</div><div class=\"dft-eq-num\">(12.3)</div></div><div class=\"dft-eq-note\">In non-centrosymmetric hexagonal 2D layers (e.g. 2H-MoS<sub>2</sub>, WS<sub>2</sub>, Janus MoSSe), $K$ and $K'$ corners are time-reversal partners with identical energies but <strong>opposite out-of-plane spin polarizations ($S_z$)</strong> and <strong>opposite Berry curvatures ($\\pm\\Omega_z$)</strong>—allowing circularly polarized light ($\\sigma^+/\\sigma^-$) to address valleys selectively! Applying a perpendicular Zeeman field or magnetic substrate breaks $K/K'$ valley degeneracy ($E_K \\neq E_{K'}$).</div></div><div class=\"dft-callout dft-callout-work\"><div class=\"dft-callout-title\">&#129518; Worked Numerical Example &mdash; Calculating Rashba Parameter α_R From a SOC Band Curve</div><div class=\"dft-callout-body\"><p>In a polar 2D Rashba semiconductor near $\\Gamma$, if spin-split minima shift by $k_R = 0.048\\,\\text{Å}^{-1}$ and drop by $E_R = 0.036\\,\\mathrm{eV}$ ($36\\,\\mathrm{meV}$) relative to the crossing at $\\Gamma$: $\\alpha_R = 2E_R / k_R = 2(0.036) / 0.048 = \\mathbf{1.50\\,\\mathrm{eV}\\!\\cdot\\!\\text{Å}}$, comparable to classic BiTeI / Au(111) spintronic surfaces!</p></div></div><div class=\"dft-callout dft-callout-warn\"><div class=\"dft-callout-title\">&#9888;&#65039; Common Pitfalls &amp; Practical Rules &mdash; SOC & Wannier90 Checklist</div><div class=\"dft-callout-body\"><ul><li><strong>Using scalar-relativistic pseudopotentials when turning on SOC:</strong> Non-collinear spin–orbit runs must use fully relativistic ($j$-dependent) pseudopotentials; otherwise $L\\cdot S$ matrix elements vanish!</li><li><strong>Evaluating valley splitting at wrong high-symmetry corners:</strong> Always trace a path passing directly through BOTH inequivalent $K(1/3,1/3,0)$ AND $K'(-1/3,-1/3,0)$ so time-reversal spin flip and Zeeman valley breaking are resolved clearly!</li></ul></div></div><div class=\"dft-lab-box\"><div class=\"dft-lab-head\"><div><div class=\"dft-lab-eyebrow\">HANDS-ON PRACTICE ON THIS WEBSITE</div><div class=\"dft-lab-title\">&#129514; Analyze Rashba α_R, 2D Spin Texture, Berry Ω_z & K/K' Valley Splitting Live</div></div><div class=\"dft-lab-btns\"><button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"openCastepToolFromLecture('post-data:rashba')\">&#128640; Open Post-Data Rashba & Berry &rarr;</button><button type='button' class='btn btn-outline btn-sm' onclick=\"openCastepToolFromLecture('post-data:valley')\">&#9889; Open Post-Data Spin &amp; Valley</button></div></div><div class=\"dft-lab-body\"><ol class='dft-steps'><li>Open <strong>Field &amp; Param Post-Processing &rarr; &#127744; 2. Rashba &amp; &Omega;<sub>z</sub></strong> to inspect SOC/non-collinear band crossings, extract exact $E_R, k_R, \\alpha_R$, plot 2D spin textures ($S_x, S_y, S_z$) across the First Brillouin Zone, and overlay Wannier90 Berry curvature $\\Omega_z(\\mathbf{k})$!</li><li>Then open <strong>&#9889; 3. Spin &amp; Valley</strong> to measure VBM/CBM valley splitting $\\Delta E_{\\mathrm{val}}$ at $K$ vs. $K'$, net valley polarization across E-field/strain, and Zeeman valley breaking!</li></ol></div></div>",
+    "references": [
+      {
+        "authors": "Y. A. Bychkov & E. I. Rashba",
+        "title": "Properties of a 2D Electron Gas with Lifted Spectral Degeneracy",
+        "venue": "JETP Lett. 39, 78–81",
+        "year": "1984",
+        "doi": ""
+      },
+      {
+        "authors": "D. Xiao, G.-B. Liu, W. Feng, X. Xu & W. Yao",
+        "title": "Coupled Spin and Valley Physics in Monolayers of MoS2 and Other Group-VI Dichalcogenides",
+        "venue": "Phys. Rev. Lett. 108, 196802",
+        "year": "2012",
+        "doi": "10.1103/PhysRevLett.108.196802"
+      },
+      {
+        "authors": "D. Xiao, M.-C. Chang & Q. Niu",
+        "title": "Berry Phase Effects on Electronic Properties",
+        "venue": "Rev. Mod. Phys. 82, 1959–2007",
+        "year": "2010",
+        "doi": "10.1103/RevModPhys.82.1959"
+      },
+      {
+        "authors": "G. Pizzi et al.",
+        "title": "Wannier90 as a Community Code: New Features and Applications",
+        "venue": "J. Phys.: Condens. Matter 32, 165902",
+        "year": "2020",
+        "doi": "10.1088/1361-648X/ab51ff"
+      }
+    ],
+    "quiz": {
+      "title": "Lecture 12 Mastery Check: SOC, Rashba Splitting, Spin–Valley & Berry Curvature",
+      "durationMinutes": 10,
+      "passingPct": 70,
+      "questions": [
+        {
+          "prompt": "Why must <strong>spatial inversion symmetry</strong> be broken alongside Spin–Orbit Coupling (SOC) for non-magnetic spin band splitting $E_\\uparrow(\\mathbf{k}) \\neq E_\\downarrow(\\mathbf{k})$ to appear?",
+          "options": [
+            "If both Time-Reversal ($\\mathbf{k}\\to -\\mathbf{k}$, spin flips) and Inversion ($\\mathbf{k}\\to -\\mathbf{k}$, spin stays fixed) hold, every $\\mathbf{k}$-point remains twofold Kramers spin-degenerate",
+            "Inversion symmetry destroys all atomic mass",
+            "SOC equals zero unless cell volume doubles",
+            "Metals cannot break inversion symmetry"
+          ],
+          "correctIndex": 0,
+          "explanation": "Combining TRS and IS guarantees $E_\\uparrow(\\mathbf{k}) = E_\\downarrow(-\\mathbf{k}) = E_\\downarrow(\\mathbf{k})$ identically at every wavevector."
+        },
+        {
+          "prompt": "Approximately how does atomic Spin–Orbit Coupling strength scale with nuclear charge $Z$?",
+          "options": [
+            "Roughly as $Z^4$ (strongest in heavy elements such as Bi, W, Pb, Te, I)",
+            "Inversely as $1/Z^2$",
+            "Independent of atomic species",
+            "Only hydrogen shows SOC"
+          ],
+          "correctIndex": 0,
+          "explanation": "Relativistic $\\nabla V\\times \\mathbf{p}$ gradients near heavy nuclei scale strongly with atomic number (~$Z^4$), making Bi/W monolayers exhibit huge splittings."
+        },
+        {
+          "prompt": "Given Rashba momentum shift $k_R$ and Rashba splitting energy barrier $E_R$ near $\\Gamma$, what is the standard formula for Rashba parameter $\\alpha_R$?",
+          "options": [
+            "$\\alpha_{\\mathrm{R}} = 2 E_{\\mathrm{R}} / k_{\\mathrm{R}}$ (in eV$\\cdot$Å)",
+            "$\\alpha_{\\mathrm{R}} = E_{\\mathrm{R}} \\cdot k_{\\mathrm{R}}^2$",
+            "$\\alpha_{\\mathrm{R}} = k_{\\mathrm{R}} / (2 E_{\\mathrm{R}})$",
+            "$\\alpha_{\\mathrm{R}} = E_g / M_{\\mathrm{tot}}$"
+          ],
+          "correctIndex": 0,
+          "explanation": "Minimizing $E_-(k) = \\frac{\\hbar^2 k^2}{2m^*} - \\alpha_{\\mathrm{R}} k$ gives $k_{\\mathrm{R}} = m^*\\alpha_{\\mathrm{R}}/\\hbar^2$ and $E_{\\mathrm{R}} = \\frac{1}{2}\\alpha_{\\mathrm{R}} k_{\\mathrm{R}}$, hence $\\alpha_{\\mathrm{R}} = 2E_{\\mathrm{R}}/k_{\\mathrm{R}}$."
+        },
+        {
+          "prompt": "What characteristic geometry does the 2D in-plane spin vector $\\mathbf{S}(\\mathbf{k})$ follow around an ideal Rashba Fermi circle?",
+          "options": [
+            "Helical tangential spin-momentum locking perpendicular to $\\mathbf{k}$ ($\\mathbf{S} \\perp \\mathbf{k}$), with opposite winding directions on inner vs. outer branches",
+            "All spins align strictly along $+z$ identically",
+            "Spins point randomly with thermal time",
+            "Zero spin projection everywhere"
+          ],
+          "correctIndex": 0,
+          "explanation": "The Rashba term $(\\boldsymbol{\\sigma}\\times\\mathbf{k})\\cdot\\hat{\\mathbf{z}} = \\sigma_x k_y - \\sigma_y k_x$ locks spins tangentially perpendicular to crystal momentum."
+        },
+        {
+          "prompt": "How does Berry curvature $\\Omega_z(\\mathbf{k})$ enter semiclassical electron transport across a crystal?",
+          "options": [
+            "It acts as a momentum-space magnetic field generating an anomalous transverse velocity $\\mathbf{v}_\\perp \\propto \\mathbf{E} \\times \\mathbf{\\Omega}(\\mathbf{k})$",
+            "It lowers zero-point vibrational enthalpy",
+            "It eliminates effective mass",
+            "It converts direct gaps to indirect gaps"
+          ],
+          "correctIndex": 0,
+          "explanation": "Berry curvature bends Bloch electron trajectories perpendicular to applied electric fields without an external magnet, driving Anomalous and Valley Hall currents."
+        },
+        {
+          "prompt": "In a non-magnetic Time-Reversal-Symmetric (TRS) crystal such as monolayer 2H-MoS$_2$, how do Berry curvatures compare between $K$ and $K'$ valleys?",
+          "options": [
+            "Equal in magnitude and strictly opposite in sign: $\\Omega_z(K') = -\\Omega_z(K)$",
+            "Identical both in magnitude and sign",
+            "Strictly zero at both valleys",
+            "Undefined outside $z$ vacuum"
+          ],
+          "correctIndex": 0,
+          "explanation": "Time-reversal symmetry enforces $\\Omega_z(-\\mathbf{k}) = -\\Omega_z(\\mathbf{k})$, causing electrons in $K$ and $K'$ to deflect to opposite edges (Valley Hall Effect)."
+        },
+        {
+          "prompt": "Why do $K$ and $K'$ valence band edges in inversion-broken 2H-TMDC monolayers exhibit opposite out-of-plane spin splitting ($S_z > 0$ at $K$, $S_z < 0$ at $K'$)?",
+          "options": [
+            "Broken in-plane inversion + strong transition-metal $d$-orbital SOC locked by Time-Reversal Symmetry between $K$ and $-K = K'$",
+            "Because Mo atoms are ferromagnetic in bulk",
+            "Because vacuum thickness exceeds 20 Å",
+            "Due to acoustic phonon scattering"
+          ],
+          "correctIndex": 0,
+          "explanation": "Broken mirror symmetry along $a\\leftrightarrow -a$ lifts degeneracy at $K/K'$, while TRS flips spin sign cleanly between $K$ and $K'$ (spin-valley locking)."
+        },
+        {
+          "prompt": "What happens to valley energies $E_K$ and $E_{K'}$ when you break Time-Reversal Symmetry via a perpendicular magnetic field or magnetic substrate proximity?",
+          "options": [
+            "Valley degeneracy lifts ($E_K \\neq E_{K'}$), inducing measurable valley splitting $\\Delta E_{KK'}$",
+            "$K$ and $K'$ remain rigidly identical",
+            "The band gap doubles to infinity",
+            "All electrons become spin-unpolarized"
+          ],
+          "correctIndex": 0,
+          "explanation": "Because $K$ and $K'$ carry opposite spin and orbital magnetic moments, breaking TRS lifts their energy equivalence via valley Zeeman coupling."
+        },
+        {
+          "prompt": "Which post-processing methodology interpolates dense Brillouin-zone meshes seamlessly to compute Wannier90 Berry curvature hotspots $\\Omega_z(\\mathbf{k})$ cleanly?",
+          "options": [
+            "Maximally Localized Wannier Functions (MLWF) tight-binding Hamiltonian from <code>*.chk</code> / <code>*_hr.dat</code>",
+            "Classical Lennard-Jones MD spheres",
+            "Mulliken vacuum integration",
+            "Tauc direct absorption extrapolation"
+          ],
+          "correctIndex": 0,
+          "explanation": "Wannier90 converts coarse DFT wavefunctions into exponentially localized tight-binding hopping matrices for ultra-dense $\\Omega_z(\\mathbf{k})$ evaluation."
+        },
+        {
+          "prompt": "Which two Post-Data Processing tabs on this website inspect SOC Rashba parameters ($\\alpha_R$), 2D spin textures, Wannier90 $\\Omega_z$, and $K/K'$ valley splitting?",
+          "options": [
+            "2. Rashba & Ωz AND 3. Spin & Valley",
+            "1. Distances AND 5. Optics",
+            "4. Polar & FE only",
+            "Research &rarr; Lab Logbook"
+          ],
+          "correctIndex": 0,
+          "explanation": "Post-Data Tab 2 resolves Rashba splitting, spin textures, and Wannier90 Berry curvature, while Tab 3 quantifies $K/K'$ spin-valley splitting."
+        }
+      ]
+    }
+  }
+];
 
   window.DFT_THEORY_DEFAULT_LECTURES = cloneJson(DEFAULT_LECTURES);
+
+  function normalizeQuizQuestion(item, idx) {
+    if (!item || typeof item !== "object") return null;
+    const prompt = String(item.prompt || "").trim();
+    if (!prompt) return null;
+    let opts = Array.isArray(item.options) ? item.options.map(o => String(o || "").trim()).filter(Boolean) : [];
+    while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
+    if (opts.length > 6) opts = opts.slice(0, 6);
+    const ci = Number.isInteger(item.correctIndex) ? item.correctIndex : parseInt(item.correctIndex || "0", 10);
+    const correctIndex = (!isNaN(ci) && ci >= 0 && ci < opts.length) ? ci : 0;
+    return {
+      id: String(item.id || `q_${idx + 1}`),
+      prompt,
+      options: opts,
+      correctIndex,
+      explanation: String(item.explanation || "").trim()
+    };
+  }
+
+  function normalizeQuizConfig(quizObj, lecId, lecNum, defaultQuiz) {
+    const base = defaultQuiz || { title: `Lecture ${lecNum} Mastery Check`, durationMinutes: 10, passingPct: 70, questions: [] };
+    if (!quizObj || typeof quizObj !== "object") return cloneJson(base);
+    const dur = Math.max(1, Math.min(180, parseInt(quizObj.durationMinutes || base.durationMinutes || 10, 10) || 10));
+    const pass = Math.max(10, Math.min(100, parseInt(quizObj.passingPct || base.passingPct || 70, 10) || 70));
+    const qsRaw = Array.isArray(quizObj.questions) ? quizObj.questions : base.questions;
+    const questions = qsRaw.map((item, i) => normalizeQuizQuestion(item, i)).filter(Boolean);
+    return {
+      title: String(quizObj.title || base.title || `Lecture ${lecNum} Mastery Check`).trim(),
+      durationMinutes: dur,
+      passingPct: pass,
+      questions: questions.length ? questions : cloneJson(base.questions || [])
+    };
+  }
 
   // =========================================================================
   // PERSISTENCE LAYER (STATE.dftLectures + localStorage + GitHub data.json)
   // =========================================================================
   function normalizeLecturesArray(arr) {
     if (!Array.isArray(arr) || !arr.length) return cloneJson(DEFAULT_LECTURES);
+    const defQuizById = new Map(DEFAULT_LECTURES.map(d => [d.id, d.quiz]));
     return arr
       .filter(l => l && typeof l === "object" && (l.id || l.title))
       .map((l, idx) => {
@@ -1376,6 +2457,7 @@
                 doi: String(r.doi || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
               }))
           : [];
+        const fallbackQ = defQuizById.get(id) || null;
         return {
           id,
           num,
@@ -1395,7 +2477,8 @@
             ? l.objectives.map(x => String(x || "").trim()).filter(Boolean)
             : [],
           contentHtml: bodyHtml,
-          references: refs
+          references: refs,
+          quiz: normalizeQuizConfig(l.quiz, id, num, fallbackQ)
         };
       });
   }
@@ -1403,15 +2486,20 @@
   function migrateLegacyLecturesIfNeeded() {
     try {
       if (localStorage.getItem(STORAGE_KEY)) return null;
-      const legacyBuiltinIds = new Set(["lec1","lec2","lec3","lec4","lec5","lec6","lec7","lec8","lec9","lec10","lec11"]);
+      const legacyBuiltinIds = new Set(["lec1","lec2","lec3","lec4","lec5","lec6","lec7","lec8","lec9","lec10","lec11","lec12"]);
       for (const lkey of LEGACY_KEYS) {
         const legacyRaw = localStorage.getItem(lkey);
         if (!legacyRaw) continue;
         const parsed = JSON.parse(legacyRaw);
         if (!Array.isArray(parsed) || !parsed.length) continue;
-        // Preserve any admin-added custom lectures while upgrading built-in lectures cleanly to v3!
+        // Preserve any admin-added custom lectures & existing quiz overrides while upgrading built-in lectures cleanly to v4!
         const customExtras = parsed.filter(l => l && l.id && !legacyBuiltinIds.has(l.id));
-        if (customExtras.length) return [...cloneJson(DEFAULT_LECTURES), ...customExtras];
+        const customQuizzes = new Map(parsed.filter(l => l && l.id && l.quiz).map(l => [l.id, l.quiz]));
+        const upgraded = cloneJson(DEFAULT_LECTURES).map(d => {
+          if (customQuizzes.has(d.id)) d.quiz = normalizeQuizConfig(customQuizzes.get(d.id), d.id, d.num, d.quiz);
+          return d;
+        });
+        return [...upgraded, ...customExtras];
       }
       return null;
     } catch (_) {
@@ -1421,6 +2509,11 @@
 
   function getDftTheoryLectures() {
     if (typeof STATE !== "undefined" && Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) {
+      // Ensure every lecture has valid normalized quiz config attached
+      const needsQuizFix = STATE.dftLectures.some(l => !l || !l.quiz || !Array.isArray(l.quiz.questions));
+      if (needsQuizFix) {
+        STATE.dftLectures = normalizeLecturesArray(STATE.dftLectures);
+      }
       window.DFT_THEORY_LECTURES = STATE.dftLectures;
       return STATE.dftLectures;
     }
@@ -1442,7 +2535,6 @@
       loaded = window._SEED_DFT_LECTURES;
     }
     let merged = loaded ? cloneJson(loaded) : cloneJson(DEFAULT_LECTURES);
-    // Auto-merge newly shipped built-in lectures (e.g. lec11) into cached localStorage lists without wiping user edits!
     const existingIds = new Set(merged.map(l => l && l.id).filter(Boolean));
     let addedBuiltin = false;
     DEFAULT_LECTURES.forEach(defLec => {
@@ -1475,7 +2567,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
     } catch (_) {}
     if (!opts.skipDbSave && typeof saveStaticDb === "function") {
-      try { saveStaticDb(); } catch (_) {}
+      try { saveStaticDb({ reason: opts.reason || "DFT Curriculum & Quiz Update" }); } catch (_) {}
     }
     initDashboardDftCard();
     if (!opts.skipRender) {
@@ -1779,8 +2871,8 @@
     headerEl.id = overviewId;
     sections.push({ id: overviewId, label: "Overview" });
 
-    // Extract every H3 section heading automatically (works for built-in & Admin-edited lectures!)
-    const h3s = [...contentEl.querySelectorAll("h3")];
+    // Extract every H3 section heading automatically (excluding quiz/refs internal headings)
+    const h3s = [...contentEl.querySelectorAll("h3")].filter(h => !h.closest(".dft-quiz-box") && !h.closest(".dft-refs-box"));
     h3s.forEach((h3, idx) => {
       const secId = `dft-sec-${found.id}-s${idx + 1}`;
       h3.id = secId;
@@ -1796,6 +2888,15 @@
       const labId = `dft-sec-${found.id}-lab`;
       labEl.id = labId;
       sections.push({ id: labId, label: "Hands-on practice" });
+    }
+
+    // Detect Interactive Timed Knowledge Quiz box (preserve stable #dft-quiz-container id!)
+    const quizEl = contentEl.querySelector(".dft-quiz-box");
+    if (quizEl) {
+      const quizSecId = quizEl.id || `dft-sec-${found.id}-quiz`;
+      if (!quizEl.id) quizEl.id = quizSecId;
+      const qCount = Array.isArray(found.quiz?.questions) ? found.quiz.questions.length : 10;
+      sections.push({ id: quizSecId, label: `Knowledge Test (${qCount} Qs)` });
     }
 
     // Detect Peer-Reviewed References box
@@ -1837,15 +2938,30 @@
   }
 
   function openCastepToolFromLecture(paneId) {
+    const raw = String(paneId || "").trim();
+    if (raw.startsWith("post-data:")) {
+      const sub = raw.split(":")[1] || "distances";
+      if (typeof switchTabByName === "function") {
+        switchTabByName("post-data");
+      } else if (typeof switchTab === "function") {
+        switchTab("post-data");
+      }
+      setTimeout(() => {
+        if (typeof switchPostDataSubTab === "function") {
+          switchPostDataSubTab(sub);
+        }
+      }, 140);
+      return;
+    }
     if (typeof switchTabByName === "function") {
       switchTabByName("castep");
     } else if (typeof switchTab === "function") {
       switchTab("castep");
     }
-    if (paneId) {
+    if (raw) {
       setTimeout(() => {
         if (typeof switchCastepStagePane === "function") {
-          switchCastepStagePane(paneId);
+          switchCastepStagePane(raw);
         }
       }, 140);
     }
@@ -1999,6 +3115,7 @@
 
             <div class="dft-lec-content">
               ${bodyHtml}
+              <div id="dft-quiz-container" class="dft-quiz-box"></div>
               ${refsHtml}
             </div>
 
@@ -2031,7 +3148,12 @@
       </div>
     `;
 
+    if (typeof clearDftQuizTimer === "function") clearDftQuizTimer();
+    if (_activeQuizAttempt && _activeQuizAttempt.lecId !== found.id) {
+      _activeQuizAttempt = null;
+    }
     renderDftMathInElement(stage);
+    if (typeof renderDftQuizPanel === "function") renderDftQuizPanel(found);
     buildLectureSectionsNavigation(stage, found);
     syncUrlWithDftLecture(found.id);
 
@@ -2240,7 +3362,7 @@
     const lectures = getDftTheoryLectures();
     const subEl = document.getElementById("dashboard-dft-card-sub");
     if (subEl) {
-      subEl.innerHTML = `Structured English lectures covering Hohenberg–Kohn/Kohn–Sham, XC functionals, Bloch plane waves, forces, Band/PDOS, Effective Mass &amp; Drude, Optics, &Delta;&rho;, Spin Matrix, and Exchange Splitting &amp; Stoner Magnetism.`;
+      subEl.innerHTML = `12 step-by-step lectures from quantum fundamentals to phonons, AIMD, Band/PDOS, transport, optics, &Delta;&rho;, potential/ferroelectrics, Stoner magnetism &amp; Rashba/valley SOC—each with a 10-question mastery test.`;
     }
     if (!grid || !lectures.length) return;
     grid.innerHTML = lectures.map(lec => `
@@ -3176,14 +4298,988 @@
       notifyUser("Administrator privileges required to reset built-in lectures.", "error");
       return;
     }
-    if (!window.confirm("Restore all 10 built-in DFT Theory lectures and peer-reviewed references? Any custom edits or added lectures will be replaced.")) {
+    if (!window.confirm("Restore all 12 built-in DFT Theory lectures, 10-question quizzes, and references? Any custom lecture edits will be replaced.")) {
       return;
     }
     const defaults = cloneJson(DEFAULT_LECTURES);
-    saveDftTheoryLectures(defaults, { focusId: "lec1" });
-    notifyUser("Restored all 10 built-in DFT lectures.", "success");
+    saveDftTheoryLectures(defaults, { focusId: "lec1", reason: "Reset Default 12 DFT Lectures & Quizzes" });
+    notifyUser("Restored all 12 built-in DFT lectures & quizzes.", "success");
   }
   window.resetDftLecturesToDefault = resetDftLecturesToDefault;
+
+
+  // =========================================================================
+  // INTERACTIVE TIMED QUIZ ENGINE + SHUFFLER + AUTH GATE + ADMIN GRADEBOOK
+  // =========================================================================
+  let _activeQuizAttempt = null;
+  let _quizTimerId = null;
+  let _editingQuizLecId = null;
+  let _scoresViewMode = "matrix"; // "matrix" | "log"
+
+  function shuffleArrayFisherYates(items) {
+    const arr = items.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function clearDftQuizTimer() {
+    if (_quizTimerId) {
+      clearInterval(_quizTimerId);
+      _quizTimerId = null;
+    }
+  }
+
+  function formatMmSs(totalSec) {
+    const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function formatDurationLabel(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    if (m <= 0) return `${r}s`;
+    return `${m}m ${String(r).padStart(2, "0")}s`;
+  }
+
+  function getDftQuizUserInfo() {
+    if (typeof STATE === "undefined" || !STATE.auth || !STATE.auth.isLoggedIn) {
+      return { isLoggedIn: false, isAdmin: false, email: "", name: "", role: "Visitor" };
+    }
+    const isAdmin = isAdminAuthorized();
+    const rawEmail = String(STATE.auth.email || (isAdmin ? (STATE.profile?.email || "admin") : "")).trim().toLowerCase();
+    const regUser = (STATE.usersRegistry && rawEmail && STATE.usersRegistry[rawEmail]) ? STATE.usersRegistry[rawEmail] : null;
+    const displayName = String(
+      (regUser && regUser.name) ||
+      STATE.auth.displayName ||
+      STATE.auth.name ||
+      (isAdmin ? (STATE.profile?.name || "Admin") : rawEmail) ||
+      "Registered User"
+    ).trim();
+    return {
+      isLoggedIn: true,
+      isAdmin,
+      email: rawEmail || (isAdmin ? "admin" : ""),
+      name: displayName,
+      role: isAdmin ? "Admin" : "User"
+    };
+  }
+
+  function getDeletedQuizIdsSet() {
+    try {
+      const raw = localStorage.getItem(QUIZ_DELETED_KEY);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr.map(String));
+      }
+    } catch (_) {}
+    return new Set();
+  }
+
+  function markDeletedQuizAttemptId(attemptId) {
+    const del = getDeletedQuizIdsSet();
+    del.add(String(attemptId));
+    try { localStorage.setItem(QUIZ_DELETED_KEY, JSON.stringify(Array.from(del))); } catch (_) {}
+  }
+
+  function loadAllDftQuizAttempts() {
+    const delSet = getDeletedQuizIdsSet();
+    const byId = new Map();
+    const ingest = (arr, fallbackUser = null) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(a => {
+        if (!a || typeof a !== "object" || !a.lectureId) return;
+        const id = String(a.id || `${a.userEmail || ""}_${a.lectureId}_${a.submittedAtIso || ""}`);
+        if (delSet.has(id)) return;
+        if (!byId.has(id)) {
+          byId.set(id, {
+            ...a,
+            id,
+            userEmail: String(a.userEmail || fallbackUser?.email || "").trim().toLowerCase(),
+            userName: String(a.userName || fallbackUser?.name || a.userEmail || "User").trim()
+          });
+        }
+      });
+    };
+
+    try {
+      const raw = localStorage.getItem(QUIZ_SCORES_KEY);
+      if (raw) ingest(JSON.parse(raw));
+    } catch (_) {}
+
+    if (typeof STATE !== "undefined") {
+      if (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) {
+        ingest(STATE.masterData.dft_quiz_attempts);
+      }
+      if (STATE.usersRegistry && typeof STATE.usersRegistry === "object") {
+        Object.entries(STATE.usersRegistry).forEach(([em, u]) => {
+          if (u && u.workspace && Array.isArray(u.workspace.dft_quiz_attempts)) {
+            ingest(u.workspace.dft_quiz_attempts, { email: em, name: u.name || em });
+          }
+        });
+      }
+    }
+
+    return Array.from(byId.values()).sort((a, b) => {
+      const ta = new Date(a.submittedAtIso || 0).getTime() || 0;
+      const tb = new Date(b.submittedAtIso || 0).getTime() || 0;
+      return tb - ta;
+    });
+  }
+
+  function saveDftQuizAttemptRecord(attempt) {
+    const existing = loadAllDftQuizAttempts().filter(x => x.id !== attempt.id);
+    const updatedAll = [attempt, ...existing];
+    try {
+      localStorage.setItem(QUIZ_SCORES_KEY, JSON.stringify(updatedAll));
+    } catch (_) {}
+
+    if (typeof STATE !== "undefined") {
+      const activePersonal = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
+      if (activePersonal && STATE.usersRegistry && STATE.usersRegistry[activePersonal]) {
+        const u = STATE.usersRegistry[activePersonal];
+        u.workspace = u.workspace || {};
+        const prevWs = Array.isArray(u.workspace.dft_quiz_attempts) ? u.workspace.dft_quiz_attempts : [];
+        u.workspace.dft_quiz_attempts = [attempt, ...prevWs.filter(x => x && x.id !== attempt.id)];
+        u.updatedAtMs = Date.now();
+        if (typeof getGmt9NowStr === "function") u.lastUpdatedAt = getGmt9NowStr();
+        if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
+      } else {
+        STATE.masterData = STATE.masterData || {};
+        const prevMaster = Array.isArray(STATE.masterData.dft_quiz_attempts) ? STATE.masterData.dft_quiz_attempts : [];
+        STATE.masterData.dft_quiz_attempts = [attempt, ...prevMaster.filter(x => x && x.id !== attempt.id)];
+      }
+      if (typeof saveStaticDb === "function") {
+        try { saveStaticDb({ reason: `DFT Quiz Attempt (${attempt.lectureTitle})` }); } catch (_) {}
+      }
+    }
+    return updatedAll;
+  }
+
+  function buildQuizHeaderHtml(lec, user) {
+    const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
+    const qCount = qCfg.questions.length;
+    const adminBtns = user.isAdmin ? `
+      <div class="dft-quiz-head-actions">
+        <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizEditorModal('${escHtml(lec.id)}')" title="Customize quiz questions, answers, and countdown time limit">&#9999;&#65039; Customize Quiz &amp; Timer</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizScoresModal('${escHtml(lec.id)}')" title="View scores of all registered users">&#128202; View User Scores</button>
+      </div>` : "";
+    return `
+      <div class="dft-quiz-head">
+        <div>
+          <div class="dft-quiz-eyebrow">ASSESSMENT &bull; AUTO-SHUFFLED QUESTIONS &amp; CHOICES</div>
+          <h3 class="dft-quiz-title" id="dft-sec-${escHtml(lec.id)}-quiz-h">&#128221; ${escHtml(qCfg.title)}</h3>
+          <div class="dft-quiz-meta-pills">
+            <span class="dft-quiz-pill">&#10067; ${qCount} Question${qCount === 1 ? "" : "s"}</span>
+            <span class="dft-quiz-pill">&#9201; Time Limit: ${qCfg.durationMinutes} min</span>
+            <span class="dft-quiz-pill">&#127919; Pass: &ge;${qCfg.passingPct}%</span>
+            <span class="dft-quiz-pill">&#128256; Randomized Order</span>
+          </div>
+        </div>
+        ${adminBtns}
+      </div>`;
+  }
+
+  function renderDftQuizPanel(lecInput = null) {
+    const container = document.getElementById("dft-quiz-container");
+    if (!container) return;
+    const lectures = getDftTheoryLectures();
+    const lec = lecInput || lectures.find(l => l.id === _activeLectureId) || lectures[0];
+    if (!lec) return;
+
+    const user = getDftQuizUserInfo();
+    const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
+    const headHtml = buildQuizHeaderHtml(lec, user);
+
+    // 1. Strict Login Gate for Guests
+    if (!user.isLoggedIn) {
+      container.innerHTML = `
+        ${headHtml}
+        <div class="dft-quiz-gate" data-quiz-gate="locked">
+          <div class="dft-quiz-gate-info">
+            <div class="dft-quiz-gate-title">&#128274; Sign In Required to Attempt This Test</div>
+            <div class="dft-quiz-gate-desc">
+              Please sign in with your registered User or Admin account to start the <strong>${qCfg.questions.length}-question timed mastery quiz</strong>
+              (time limit: <strong>${qCfg.durationMinutes} min</strong>). Questions and A/B/C/D options are randomly shuffled on every attempt, and scores are recorded under your account.
+            </div>
+          </div>
+          <div class="dft-quiz-gate-cta">
+            <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof openAuthModal==='function') openAuthModal('signin');">&#128273; Sign In to Start Test</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="if(typeof openAuthModal==='function') openAuthModal('register');">&#128221; Register</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    // 2. Active Attempt or Post-Submission Breakdown
+    if (_activeQuizAttempt && _activeQuizAttempt.lecId === lec.id) {
+      const att = _activeQuizAttempt;
+      const answeredCount = att.items.filter(it => it.selectedOptIdx !== null).length;
+      const totalQ = att.items.length;
+
+      let topBarHtml = "";
+      if (!att.submitted) {
+        const rem = att.remainingSec;
+        const timerClass = rem <= 30 ? "is-danger" : (rem <= 120 ? "is-warn" : "");
+        const dots = att.items.map((it, idx) => `
+          <button type="button" class="dft-quiz-jump-dot${it.selectedOptIdx !== null ? " is-answered" : ""}" onclick="scrollToDftQuizQuestion(${idx})" title="Jump to Question ${idx + 1}">${idx + 1}</button>
+        `).join("");
+        topBarHtml = `
+          <div class="dft-quiz-sticky-bar">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="dft-quiz-timer-badge" class="dft-quiz-timer ${timerClass}">&#9201; ${formatMmSs(rem)}</span>
+              <span id="dft-quiz-progress-lbl" style="font-size:12px; font-weight:700; color:#334155;">${answeredCount} / ${totalQ} Answered</span>
+            </div>
+            <div class="dft-quiz-jump-strip">${dots}</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="cancelActiveDftQuiz()">&#10006; Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Test</button>
+            </div>
+          </div>`;
+      } else {
+        const r = att.result;
+        const dots = att.items.map((it, idx) => {
+          const isRight = it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
+          return `<button type="button" class="dft-quiz-jump-dot ${isRight ? "is-correct" : "is-wrong"}" onclick="scrollToDftQuizQuestion(${idx})">${idx + 1}</button>`;
+        }).join("");
+        topBarHtml = `
+          <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
+            <div>
+              <div style="font-size:15px; font-weight:800; color:${r.passed ? "#065f46" : "#9a3412"};">
+                ${r.passed ? "&#9989; Passed!" : "&#128214; Review Recommended"} &mdash; Score: ${r.score} / ${r.total} (${r.pct}%)
+              </div>
+              <div style="font-size:12px; color:#475569; margin-top:3px;">
+                User: <strong>${escHtml(r.userName)}</strong> &bull; Time Spent: <strong>${formatDurationLabel(r.timeSpentSec)}</strong> / ${qCfg.durationMinutes}m${r.autoSubmitted ? " (Time Expired — Auto-Submitted)" : ""} &bull; Pass Threshold: ${r.passingPct}%
+              </div>
+              <div class="dft-quiz-jump-strip" style="margin-top:8px;">${dots}</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="startDftLectureQuiz('${escHtml(lec.id)}')">&#128260; Retake Test (New Shuffle)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizSummary()">&#8592; Summary</button>
+            </div>
+          </div>`;
+      }
+
+      const cardsHtml = att.items.map((it, qIdx) => {
+        const isCorrCard = att.submitted && it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
+        const cardCls = att.submitted ? (isCorrCard ? " is-correct-card" : " is-wrong-card") : "";
+        const letters = ["A", "B", "C", "D", "E", "F"];
+        const optsHtml = it.options.map((opt, oIdx) => {
+          let optCls = "";
+          if (!att.submitted) {
+            if (it.selectedOptIdx === oIdx) optCls = " is-selected";
+          } else {
+            if (opt.isCorrect) optCls = " is-correct";
+            else if (it.selectedOptIdx === oIdx) optCls = " is-wrong";
+          }
+          return `
+            <button type="button" class="dft-quiz-opt${optCls}" ${att.submitted ? "disabled" : ""} onclick="selectDftQuizOption(${qIdx}, ${oIdx})">
+              <span class="dft-quiz-opt-key">${letters[oIdx] || (oIdx + 1)}</span>
+              <span>${opt.text}</span>
+            </button>`;
+        }).join("");
+        const expHtml = att.submitted && it.explanation
+          ? `<div class="dft-quiz-exp"><strong>Explanation:</strong> ${it.explanation}</div>`
+          : "";
+        return `
+          <div id="dft-quiz-qcard-${qIdx}" class="dft-quiz-q-card${cardCls}">
+            <div class="dft-quiz-q-head">
+              <span class="dft-quiz-q-num">Q${qIdx + 1}</span>
+              <div class="dft-quiz-q-text">${it.prompt}</div>
+            </div>
+            <div class="dft-quiz-opts">${optsHtml}</div>
+            ${expHtml}
+          </div>`;
+      }).join("");
+
+      const footBtn = !att.submitted
+        ? `<div class="dft-quiz-submit-row">
+             <span style="font-size:12px; color:#64748b;">Verify all ${totalQ} answers or submit early to record your score.</span>
+             <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Answers (${answeredCount}/${totalQ})</button>
+           </div>`
+        : "";
+
+      container.innerHTML = `${headHtml}${topBarHtml}<div class="dft-quiz-questions">${cardsHtml}</div>${footBtn}`;
+      renderDftMathInElement(container);
+      return;
+    }
+
+    // 3. Ready-to-Start Dashboard for Signed-In User
+    const myAttempts = loadAllDftQuizAttempts().filter(a =>
+      a.lectureId === lec.id &&
+      (a.userEmail === user.email || (!a.userEmail && user.isAdmin))
+    );
+    const best = myAttempts.length ? myAttempts.reduce((m, x) => x.pct > m.pct ? x : m, myAttempts[0]) : null;
+    const histHtml = myAttempts.slice(0, 4).map(a => `
+      <span class="dft-quiz-hist-badge ${a.passed ? "pass" : "fail"}">
+        ${a.passed ? "&#10004;" : "&#9888;"} ${a.score}/${a.total} (${a.pct}%) &middot; ${formatDurationLabel(a.timeSpentSec)}
+      </span>
+    `).join("");
+
+    container.innerHTML = `
+      ${headHtml}
+      <div class="dft-quiz-start-panel">
+        <div style="flex:1 1 300px;">
+          <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
+            Signed in as: <span style="color:#6d28d9;">${escHtml(user.name)}</span>
+            <span style="font-size:11.5px; font-weight:600; color:#64748b;">(${escHtml(user.email || user.role)})</span>
+          </div>
+          <div style="font-size:12px; color:#475569; margin-top:4px; line-height:1.5;">
+            Contains <strong>${qCfg.questions.length} randomized questions</strong> covering Lecture ${lec.num}.
+            Question order and A/B/C/D choice positions automatically reshuffle for every new attempt. Timer starts when you click Start.
+          </div>
+          ${best ? `<div class="dft-quiz-history-strip"><span style="font-size:11.5px; font-weight:700; color:#334155;">Your Recent Scores (Best: ${best.score}/${best.total} &bull; ${best.pct}%):</span>${histHtml}</div>` : ""}
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="dft-quiz-start-btn" class="btn btn-primary" onclick="startDftLectureQuiz('${escHtml(lec.id)}')" ${qCfg.questions.length ? "" : "disabled"}>
+            &#9654; Start Timed Test (${qCfg.questions.length} Qs &bull; ${qCfg.durationMinutes} min)
+          </button>
+        </div>
+      </div>`;
+    renderDftMathInElement(container);
+  }
+  window.renderDftQuizPanel = renderDftQuizPanel;
+
+  function startDftLectureQuiz(lecId) {
+    const user = getDftQuizUserInfo();
+    if (!user.isLoggedIn) {
+      notifyUser("Please sign in first to take the DFT lecture quiz.", "warning");
+      if (typeof openAuthModal === "function") openAuthModal("signin");
+      return;
+    }
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === lecId) || lectures[0];
+    if (!lec) return;
+    const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
+    if (!qCfg.questions.length) {
+      notifyUser("No quiz questions are configured for this lecture yet.", "warning");
+      return;
+    }
+
+    clearDftQuizTimer();
+    const shuffledQs = shuffleArrayFisherYates(qCfg.questions.map((item, origQIdx) => ({ item, origQIdx })));
+    const items = shuffledQs.map(({ item, origQIdx }, idx) => {
+      const taggedOpts = item.options.map((text, optIdx) => ({
+        text,
+        origOptIdx: optIdx,
+        isCorrect: optIdx === item.correctIndex
+      }));
+      const shuffledOpts = shuffleArrayFisherYates(taggedOpts);
+      return {
+        displayNum: idx + 1,
+        origQIdx,
+        prompt: item.prompt,
+        explanation: item.explanation,
+        options: shuffledOpts,
+        selectedOptIdx: null
+      };
+    });
+
+    const limitSec = Math.max(30, qCfg.durationMinutes * 60);
+    _activeQuizAttempt = {
+      lecId: lec.id,
+      quizTitle: qCfg.title,
+      passingPct: qCfg.passingPct,
+      durationMinutes: qCfg.durationMinutes,
+      durationSec: limitSec,
+      remainingSec: limitSec,
+      startedAtMs: Date.now(),
+      items,
+      submitted: false,
+      result: null
+    };
+
+    renderDftQuizPanel(lec);
+    _quizTimerId = setInterval(() => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) {
+        clearDftQuizTimer();
+        return;
+      }
+      _activeQuizAttempt.remainingSec = Math.max(0, _activeQuizAttempt.remainingSec - 1);
+      const badge = document.getElementById("dft-quiz-timer-badge");
+      if (badge) {
+        badge.innerHTML = `&#9201; ${formatMmSs(_activeQuizAttempt.remainingSec)}`;
+        badge.classList.toggle("is-warn", _activeQuizAttempt.remainingSec <= 120 && _activeQuizAttempt.remainingSec > 30);
+        badge.classList.toggle("is-danger", _activeQuizAttempt.remainingSec <= 30);
+      }
+      if (_activeQuizAttempt.remainingSec <= 0) {
+        submitDftLectureQuiz(true);
+      }
+    }, 1000);
+  }
+  window.startDftLectureQuiz = startDftLectureQuiz;
+
+  function selectDftQuizOption(qIdx, optIdx) {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    if (!getDftQuizUserInfo().isLoggedIn) {
+      cancelActiveDftQuiz();
+      if (typeof openAuthModal === "function") openAuthModal("signin");
+      return;
+    }
+    const it = _activeQuizAttempt.items[qIdx];
+    if (!it || optIdx < 0 || optIdx >= it.options.length) return;
+    it.selectedOptIdx = optIdx;
+
+    const card = document.getElementById(`dft-quiz-qcard-${qIdx}`);
+    if (card) {
+      card.querySelectorAll(".dft-quiz-opt").forEach((btn, i) => {
+        btn.classList.toggle("is-selected", i === optIdx);
+      });
+    }
+    const dots = document.querySelectorAll(".dft-quiz-jump-strip .dft-quiz-jump-dot");
+    if (dots[qIdx]) dots[qIdx].classList.add("is-answered");
+
+    const ansCnt = _activeQuizAttempt.items.filter(x => x.selectedOptIdx !== null).length;
+    const tot = _activeQuizAttempt.items.length;
+    const progLbl = document.getElementById("dft-quiz-progress-lbl");
+    if (progLbl) progLbl.textContent = `${ansCnt} / ${tot} Answered`;
+    const subFootBtn = document.querySelector(".dft-quiz-submit-row button");
+    if (subFootBtn) subFootBtn.innerHTML = `&#128228; Submit Answers (${ansCnt}/${tot})`;
+  }
+  window.selectDftQuizOption = selectDftQuizOption;
+
+  function scrollToDftQuizQuestion(qIdx) {
+    const el = document.getElementById(`dft-quiz-qcard-${qIdx}`);
+    if (!el) return;
+    const y = el.getBoundingClientRect().top + window.scrollY - 140;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  }
+  window.scrollToDftQuizQuestion = scrollToDftQuizQuestion;
+
+  function cancelActiveDftQuiz() {
+    clearDftQuizTimer();
+    _activeQuizAttempt = null;
+    renderDftQuizPanel();
+  }
+  window.cancelActiveDftQuiz = cancelActiveDftQuiz;
+
+  function closeDftQuizSummary() {
+    clearDftQuizTimer();
+    _activeQuizAttempt = null;
+    renderDftQuizPanel();
+  }
+  window.closeDftQuizSummary = closeDftQuizSummary;
+
+  function submitDftLectureQuiz(isAuto = false) {
+    const user = getDftQuizUserInfo();
+    if (!user.isLoggedIn || !_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    clearDftQuizTimer();
+    const att = _activeQuizAttempt;
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === att.lecId) || lectures[0];
+    let score = 0;
+    att.items.forEach(it => {
+      if (it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect) score++;
+    });
+    const total = att.items.length;
+    const pct = total > 0 ? Math.round((score / total) * 100) : 0;
+    const passed = pct >= att.passingPct;
+    const elapsedSec = Math.max(1, Math.min(att.durationSec, att.durationSec - att.remainingSec));
+    const now = new Date();
+    const record = {
+      id: `dftq_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`,
+      userEmail: user.email,
+      userName: user.name,
+      userRole: user.role,
+      lectureId: att.lecId,
+      lectureNum: lec ? lec.num : 1,
+      lectureTitle: lec ? lec.shortTab : att.lecId,
+      quizTitle: att.quizTitle,
+      score,
+      total,
+      pct,
+      passed,
+      passingPct: att.passingPct,
+      durationLimitSec: att.durationSec,
+      timeSpentSec: elapsedSec,
+      autoSubmitted: Boolean(isAuto),
+      submittedAtIso: now.toISOString(),
+      submittedAtLocal: typeof getGmt9NowStr === "function" ? getGmt9NowStr() : now.toLocaleString()
+    };
+    att.submitted = true;
+    att.result = record;
+    saveDftQuizAttemptRecord(record);
+    renderDftQuizPanel(lec);
+    notifyUser(
+      isAuto
+        ? `Time expired! Auto-submitted quiz: ${score}/${total} (${pct}%).`
+        : `Submitted test: ${score}/${total} (${pct}%) — ${passed ? "Passed!" : "Keep reviewing!"}`,
+      passed ? "success" : "warning"
+    );
+  }
+  window.submitDftLectureQuiz = submitDftLectureQuiz;
+
+  function onDftAuthStateChanged() {
+    if (!getDftQuizUserInfo().isLoggedIn) {
+      clearDftQuizTimer();
+      _activeQuizAttempt = null;
+      closeDftQuizEditorModal();
+      closeDftQuizScoresModal();
+    }
+    const container = document.getElementById("dft-quiz-container");
+    if (container) renderDftQuizPanel();
+  }
+  window.onDftAuthStateChanged = onDftAuthStateChanged;
+
+  // =========================================================================
+  // ADMIN: QUIZ QUESTIONS & TIMER CUSTOMIZER MODAL
+  // =========================================================================
+  function buildDftQuizQuestionCardHtml(qItem, idx, total) {
+    const qSafe = normalizeQuizQuestion(qItem, idx) || { prompt: "", options: ["", "", "", ""], correctIndex: 0, explanation: "" };
+    const radioName = `dft_qed_corr_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+    const optsHtml = qSafe.options.map((optTxt, oIdx) => `
+      <div class="dft-qed-opt-row">
+        <input type="radio" class="dft-qed-corr-radio" name="${escAttr(radioName)}" value="${oIdx}" ${qSafe.correctIndex === oIdx ? "checked" : ""} title="Mark as correct option" />
+        <input type="text" class="form-input dft-qed-opt-inp" value="${escAttr(optTxt)}" placeholder="Choice ${String.fromCharCode(65 + oIdx)}" style="height:30px; font-size:12px;" />
+      </div>
+    `).join("");
+    return `
+      <div class="dft-qed-card" data-q-idx="${idx}">
+        <div class="dft-qed-card-head">
+          <strong class="dft-qed-qnum-lbl" style="font-size:12.5px; color:#5b21b6;">Question ${idx + 1}</strong>
+          <div style="display:flex; gap:4px;">
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;" onclick="moveDftQuizQuestionCard(this.closest('.dft-qed-card'), -1)" title="Move Up">&#8593;</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;" onclick="moveDftQuizQuestionCard(this.closest('.dft-qed-card'), 1)" title="Move Down">&#8595;</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; color:#dc2626;" onclick="removeDftQuizQuestionCard(this.closest('.dft-qed-card'))" title="Delete Question">&times;</button>
+          </div>
+        </div>
+        <textarea class="form-input dft-qed-prompt" rows="2" placeholder="Question prompt (supports $...$ KaTeX math & <code>...</code>)" style="font-size:12.5px;">${escHtml(qSafe.prompt)}</textarea>
+        <div class="dft-qed-opts-grid">${optsHtml}</div>
+        <input type="text" class="form-input dft-qed-exp" value="${escAttr(qSafe.explanation)}" placeholder="Explanation shown after submission (optional)" style="height:30px; font-size:12px;" />
+      </div>`;
+  }
+
+  function renumberDftQuizEditorCards() {
+    const cards = document.querySelectorAll("#dft-qed-list .dft-qed-card");
+    cards.forEach((c, i) => {
+      c.dataset.qIdx = i;
+      const lbl = c.querySelector(".dft-qed-qnum-lbl");
+      if (lbl) lbl.textContent = `Question ${i + 1}`;
+    });
+    const badge = document.getElementById("dft-qed-count-badge");
+    if (badge) badge.textContent = `${cards.length} Question${cards.length === 1 ? "" : "s"}`;
+  }
+
+  function openDftQuizEditorModal(lecId) {
+    if (!isAdminAuthorized()) {
+      notifyUser("Administrator privileges required to customize DFT quizzes and timers.", "error");
+      return;
+    }
+    const modal = document.getElementById("dft-quiz-editor-modal");
+    if (!modal) return;
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === (lecId || _activeLectureId)) || lectures[0];
+    if (!lec) return;
+    _editingQuizLecId = lec.id;
+    const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
+
+    const titleEl = document.getElementById("dft-qed-modal-title");
+    if (titleEl) titleEl.textContent = `📝 Customize Quiz & Timer — Lecture ${lec.num}: ${lec.shortTab.replace(/^L\d+:\s*/i, "")}`;
+    const tInp = document.getElementById("dft-qed-title");
+    const dInp = document.getElementById("dft-qed-duration");
+    const pInp = document.getElementById("dft-qed-pass");
+    if (tInp) tInp.value = qCfg.title;
+    if (dInp) dInp.value = qCfg.durationMinutes;
+    if (pInp) pInp.value = qCfg.passingPct;
+
+    const listEl = document.getElementById("dft-qed-list");
+    if (listEl) {
+      listEl.innerHTML = qCfg.questions.map((it, idx) => buildDftQuizQuestionCardHtml(it, idx, qCfg.questions.length)).join("");
+      renumberDftQuizEditorCards();
+    }
+    modal.style.display = "flex";
+    document.body.style.overflow = "hidden";
+  }
+  window.openDftQuizEditorModal = openDftQuizEditorModal;
+
+  function openDftQuizFromLectureEditor() {
+    const targetId = _editingLectureId || _activeLectureId;
+    if (targetId) {
+      closeDftLectureEditorModal();
+      openDftQuizEditorModal(targetId);
+    } else {
+      notifyUser("Save the new lecture first before editing its quiz questions.", "info");
+    }
+  }
+  window.openDftQuizFromLectureEditor = openDftQuizFromLectureEditor;
+
+  function closeDftQuizEditorModal() {
+    const modal = document.getElementById("dft-quiz-editor-modal");
+    if (modal) modal.style.display = "none";
+    document.body.style.overflow = "";
+    _editingQuizLecId = null;
+  }
+  window.closeDftQuizEditorModal = closeDftQuizEditorModal;
+
+  function addDftQuizQuestionRow() {
+    const listEl = document.getElementById("dft-qed-list");
+    if (!listEl) return;
+    const idx = listEl.querySelectorAll(".dft-qed-card").length;
+    listEl.insertAdjacentHTML("beforeend", buildDftQuizQuestionCardHtml({ prompt: "", options: ["", "", "", ""], correctIndex: 0, explanation: "" }, idx, idx + 1));
+    renumberDftQuizEditorCards();
+    listEl.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  window.addDftQuizQuestionRow = addDftQuizQuestionRow;
+
+  function moveDftQuizQuestionCard(card, delta) {
+    if (!card || !card.parentElement) return;
+    const parent = card.parentElement;
+    if (delta < 0 && card.previousElementSibling) {
+      parent.insertBefore(card, card.previousElementSibling);
+    } else if (delta > 0 && card.nextElementSibling) {
+      parent.insertBefore(card.nextElementSibling, card);
+    }
+    renumberDftQuizEditorCards();
+  }
+  window.moveDftQuizQuestionCard = moveDftQuizQuestionCard;
+
+  function removeDftQuizQuestionCard(card) {
+    if (!card || !card.parentElement) return;
+    if (card.parentElement.querySelectorAll(".dft-qed-card").length <= 1) {
+      notifyUser("At least one quiz question is required.", "warning");
+      return;
+    }
+    card.remove();
+    renumberDftQuizEditorCards();
+  }
+  window.removeDftQuizQuestionCard = removeDftQuizQuestionCard;
+
+  function resetCurrentLectureQuizToDefault() {
+    if (!_editingQuizLecId) return;
+    const defLec = DEFAULT_LECTURES.find(d => d.id === _editingQuizLecId);
+    if (!defLec || !defLec.quiz) {
+      notifyUser("No built-in default quiz exists for custom lectures.", "info");
+      return;
+    }
+    if (!window.confirm("Restore built-in 10 questions and 10-minute timer for this lecture?")) return;
+    const qCfg = cloneJson(defLec.quiz);
+    const tInp = document.getElementById("dft-qed-title");
+    const dInp = document.getElementById("dft-qed-duration");
+    const pInp = document.getElementById("dft-qed-pass");
+    if (tInp) tInp.value = qCfg.title;
+    if (dInp) dInp.value = qCfg.durationMinutes;
+    if (pInp) pInp.value = qCfg.passingPct;
+    const listEl = document.getElementById("dft-qed-list");
+    if (listEl) {
+      listEl.innerHTML = qCfg.questions.map((it, idx) => buildDftQuizQuestionCardHtml(it, idx, qCfg.questions.length)).join("");
+      renumberDftQuizEditorCards();
+    }
+    notifyUser("Restored built-in quiz template into editor (click Save to apply).", "info");
+  }
+  window.resetCurrentLectureQuizToDefault = resetCurrentLectureQuizToDefault;
+
+  function saveDftQuizFromModal() {
+    if (!isAdminAuthorized()) {
+      notifyUser("Administrator privileges required to save quiz edits.", "error");
+      return;
+    }
+    const lecId = _editingQuizLecId;
+    if (!lecId) return;
+    const title = (document.getElementById("dft-qed-title")?.value || "").trim() || "Lecture Mastery Check";
+    const durationMinutes = Math.max(1, Math.min(180, parseInt(document.getElementById("dft-qed-duration")?.value || "10", 10) || 10));
+    const passingPct = Math.max(10, Math.min(100, parseInt(document.getElementById("dft-qed-pass")?.value || "70", 10) || 70));
+
+    const cards = [...document.querySelectorAll("#dft-qed-list .dft-qed-card")];
+    const questions = [];
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const prompt = (c.querySelector(".dft-qed-prompt")?.value || "").trim();
+      if (!prompt) {
+        notifyUser(`Question ${i + 1} prompt cannot be empty.`, "error");
+        return;
+      }
+      const opts = [...c.querySelectorAll(".dft-qed-opt-inp")].map(inp => (inp.value || "").trim());
+      if (opts.some(o => !o)) {
+        notifyUser(`Please fill all 4 choices for Question ${i + 1}.`, "error");
+        return;
+      }
+      const radios = [...c.querySelectorAll(".dft-qed-corr-radio")];
+      let corrIdx = radios.findIndex(r => r.checked);
+      if (corrIdx < 0) corrIdx = 0;
+      const explanation = (c.querySelector(".dft-qed-exp")?.value || "").trim();
+      questions.push({ id: `q_${i + 1}_${Date.now().toString(36)}`, prompt, options: opts, correctIndex: corrIdx, explanation });
+    }
+    if (!questions.length) {
+      notifyUser("Quiz must contain at least 1 question.", "error");
+      return;
+    }
+
+    const lectures = cloneJson(getDftTheoryLectures());
+    const idx = lectures.findIndex(l => l.id === lecId);
+    if (idx < 0) return;
+    lectures[idx].quiz = { title, durationMinutes, passingPct, questions };
+    lectures[idx].updatedAt = formatEnglishDate(new Date());
+
+    clearDftQuizTimer();
+    _activeQuizAttempt = null;
+    closeDftQuizEditorModal();
+    saveDftTheoryLectures(lectures, { focusId: lecId, reason: `Customize Quiz & Timer (${lectures[idx].shortTab})` });
+    notifyUser(`Saved quiz (${questions.length} questions, ${durationMinutes} min timer) & synced!`, "success");
+  }
+  window.saveDftQuizFromModal = saveDftQuizFromModal;
+
+  // =========================================================================
+  // ADMIN: USER QUIZ SCORES & GRADEBOOK ANALYTICS MODAL
+  // =========================================================================
+  function openDftQuizScoresModal(preselectLecId = "all") {
+    if (!isAdminAuthorized()) {
+      notifyUser("Administrator privileges required to view all users' quiz scores.", "error");
+      return;
+    }
+    const modal = document.getElementById("dft-quiz-scores-modal");
+    if (!modal) return;
+    refreshDftQuizScoresModal(preselectLecId);
+    modal.style.display = "flex";
+    document.body.style.overflow = "hidden";
+  }
+  window.openDftQuizScoresModal = openDftQuizScoresModal;
+
+  function closeDftQuizScoresModal() {
+    const modal = document.getElementById("dft-quiz-scores-modal");
+    if (modal) modal.style.display = "none";
+    document.body.style.overflow = "";
+  }
+  window.closeDftQuizScoresModal = closeDftQuizScoresModal;
+
+  function setDftScoresViewMode(mode) {
+    _scoresViewMode = mode === "log" ? "log" : "matrix";
+    document.getElementById("dft-qsc-tab-matrix")?.classList.toggle("active", _scoresViewMode === "matrix");
+    document.getElementById("dft-qsc-tab-log")?.classList.toggle("active", _scoresViewMode === "log");
+    renderDftQuizScoresBody();
+  }
+  window.setDftScoresViewMode = setDftScoresViewMode;
+
+  function refreshDftQuizScoresModal(preselectLecId = null) {
+    if (!isAdminAuthorized()) return;
+    const attempts = loadAllDftQuizAttempts();
+    const lectures = getDftTheoryLectures();
+
+    // Populate user filter options
+    const uSel = document.getElementById("dft-qsc-filter-user");
+    if (uSel) {
+      const prev = uSel.value || "all";
+      const usersMap = new Map();
+      if (typeof STATE !== "undefined" && STATE.usersRegistry) {
+        Object.entries(STATE.usersRegistry).forEach(([em, u]) => {
+          if (u && em) usersMap.set(em.toLowerCase(), `${u.name || em} (${em})`);
+        });
+      }
+      attempts.forEach(a => {
+        if (a.userEmail && !usersMap.has(a.userEmail)) usersMap.set(a.userEmail, `${a.userName || a.userEmail} (${a.userEmail})`);
+      });
+      uSel.innerHTML = `<option value="all">All Users (${usersMap.size})</option>` +
+        Array.from(usersMap.entries()).map(([em, lbl]) => `<option value="${escAttr(em)}">${escHtml(lbl)}</option>`).join("");
+      uSel.value = usersMap.has(prev) ? prev : "all";
+    }
+
+    // Populate lecture filter options
+    const lSel = document.getElementById("dft-qsc-filter-lec");
+    if (lSel) {
+      const targetVal = preselectLecId || lSel.value || "all";
+      lSel.innerHTML = `<option value="all">All Lectures (${lectures.length})</option>` +
+        lectures.map(l => `<option value="${escAttr(l.id)}">L${l.num}: ${escHtml(l.shortTab.replace(/^L\d+:\s*/i, ""))}</option>`).join("");
+      lSel.value = (targetVal !== "all" && lectures.some(l => l.id === targetVal)) ? targetVal : "all";
+    }
+
+    // Render KPI Cards
+    const kpiEl = document.getElementById("dft-qsc-kpis");
+    if (kpiEl) {
+      const uniqStudents = new Set(attempts.map(a => a.userEmail || a.userName)).size;
+      const totAtt = attempts.length;
+      const meanPct = totAtt ? Math.round(attempts.reduce((s, a) => s + (a.pct || 0), 0) / totAtt) : 0;
+      const passRate = totAtt ? Math.round((attempts.filter(a => a.passed).length / totAtt) * 100) : 0;
+      kpiEl.innerHTML = `
+        <div class="dft-qsc-kpi"><div class="dft-qsc-kpi-lbl">Users Tested</div><div class="dft-qsc-kpi-val">${uniqStudents}</div></div>
+        <div class="dft-qsc-kpi" style="border-top-color:#2563eb;"><div class="dft-qsc-kpi-lbl">Total Attempts</div><div class="dft-qsc-kpi-val">${totAtt}</div></div>
+        <div class="dft-qsc-kpi" style="border-top-color:#0d9488;"><div class="dft-qsc-kpi-lbl">Mean Score</div><div class="dft-qsc-kpi-val">${totAtt ? meanPct + "%" : "—"}</div></div>
+        <div class="dft-qsc-kpi" style="border-top-color:#16a34a;"><div class="dft-qsc-kpi-lbl">Pass Rate</div><div class="dft-qsc-kpi-val">${totAtt ? passRate + "%" : "—"}</div></div>
+      `;
+    }
+
+    renderDftQuizScoresBody();
+  }
+  window.refreshDftQuizScoresModal = refreshDftQuizScoresModal;
+
+  function getFilteredDftQuizAttempts() {
+    const uFilter = document.getElementById("dft-qsc-filter-user")?.value || "all";
+    const lFilter = document.getElementById("dft-qsc-filter-lec")?.value || "all";
+    const sFilter = document.getElementById("dft-qsc-filter-status")?.value || "all";
+    const query = (document.getElementById("dft-qsc-search")?.value || "").trim().toLowerCase();
+
+    return loadAllDftQuizAttempts().filter(a => {
+      if (uFilter !== "all" && a.userEmail !== uFilter) return false;
+      if (lFilter !== "all" && a.lectureId !== lFilter) return false;
+      if (sFilter === "passed" && !a.passed) return false;
+      if (sFilter === "failed" && a.passed) return false;
+      if (query) {
+        const hay = `${a.userName} ${a.userEmail} ${a.lectureTitle} ${a.quizTitle} ${a.submittedAtLocal}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderDftQuizScoresBody() {
+    const bodyEl = document.getElementById("dft-qsc-body");
+    if (!bodyEl) return;
+    const lectures = getDftTheoryLectures();
+    const filtered = getFilteredDftQuizAttempts();
+
+    if (_scoresViewMode === "matrix") {
+      // Collect all known registered users + anyone present in filtered attempts
+      const uFilter = document.getElementById("dft-qsc-filter-user")?.value || "all";
+      const query = (document.getElementById("dft-qsc-search")?.value || "").trim().toLowerCase();
+      const studentRows = new Map();
+
+      if (typeof STATE !== "undefined" && STATE.usersRegistry) {
+        Object.entries(STATE.usersRegistry).forEach(([em, u]) => {
+          if (!u) return;
+          const normEm = em.toLowerCase();
+          studentRows.set(normEm, { email: normEm, name: u.name || normEm, role: "User", attempts: [] });
+        });
+      }
+      filtered.forEach(a => {
+        const key = a.userEmail || a.userName || "user";
+        if (!studentRows.has(key)) {
+          studentRows.set(key, { email: a.userEmail || key, name: a.userName || key, role: a.userRole || "User", attempts: [] });
+        }
+        studentRows.get(key).attempts.push(a);
+      });
+
+      const list = Array.from(studentRows.values()).filter(st => {
+        if (uFilter !== "all" && st.email !== uFilter) return false;
+        if (query && !`${st.name} ${st.email}`.toLowerCase().includes(query) && !st.attempts.length) return false;
+        return st.attempts.length > 0 || (uFilter === "all" && !query);
+      });
+
+      if (!list.length) {
+        bodyEl.innerHTML = `<div style="padding:26px; text-align:center; color:#64748b; font-size:13px;">No student quiz submissions match the current filter.</div>`;
+        return;
+      }
+
+      const hdrCols = lectures.map(l => `<th style="text-align:center;" title="${escAttr(l.title)}">L${l.num}</th>`).join("");
+      const rowsHtml = list.map(st => {
+        let sumPct = 0, doneCnt = 0;
+        const cells = lectures.map(l => {
+          const lecAtts = st.attempts.filter(a => a.lectureId === l.id);
+          if (!lecAtts.length) return `<td style="text-align:center;"><span class="dft-qsc-chip none">—</span></td>`;
+          const best = lecAtts.reduce((m, x) => x.pct > m.pct ? x : m, lecAtts[0]);
+          doneCnt++;
+          sumPct += best.pct;
+          const cls = best.passed ? "pass" : (best.pct >= 50 ? "mid" : "low");
+          return `<td style="text-align:center;" title="${best.score}/${best.total} (${best.pct}%) • ${lecAtts.length} attempt(s)"><span class="dft-qsc-chip ${cls}">${best.score}/${best.total}</span></td>`;
+        }).join("");
+        const avgStr = doneCnt ? `${Math.round(sumPct / doneCnt)}%` : "—";
+        return `
+          <tr>
+            <td><strong>${escHtml(st.name)}</strong><div style="font-size:10.5px; color:#64748b;">${escHtml(st.email)}</div></td>
+            ${cells}
+            <td style="text-align:center;"><strong>${doneCnt}/${lectures.length}</strong></td>
+            <td style="text-align:center;"><strong>${avgStr}</strong></td>
+          </tr>`;
+      }).join("");
+
+      bodyEl.innerHTML = `
+        <table class="dft-qsc-table">
+          <thead><tr><th>Student / Account</th>${hdrCols}<th style="text-align:center;">Done</th><th style="text-align:center;">Avg</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>`;
+      return;
+    }
+
+    // Detailed Attempt Log View
+    if (!filtered.length) {
+      bodyEl.innerHTML = `<div style="padding:26px; text-align:center; color:#64748b; font-size:13px;">No quiz attempt logs recorded yet.</div>`;
+      return;
+    }
+
+    const logRows = filtered.map(a => {
+      const cls = a.passed ? "pass" : (a.pct >= 50 ? "mid" : "low");
+      const limitMin = Math.round((a.durationLimitSec || 600) / 60);
+      return `
+        <tr>
+          <td><strong>${escHtml(a.userName)}</strong><div style="font-size:10.5px; color:#64748b;">${escHtml(a.userEmail)} (${escHtml(a.userRole || "User")})</div></td>
+          <td><strong>L${a.lectureNum}</strong> &middot; ${escHtml(String(a.lectureTitle || "").replace(/^L\d+:\s*/i, ""))}</td>
+          <td><span class="dft-qsc-chip ${cls}">${a.score}/${a.total} (${a.pct}%)</span></td>
+          <td>${a.passed ? "Passed" : "Review"}</td>
+          <td>${formatDurationLabel(a.timeSpentSec)} / ${limitMin}m${a.autoSubmitted ? " (Auto)" : ""}</td>
+          <td style="font-size:11px; color:#475569;">${escHtml(a.submittedAtLocal || a.submittedAtIso)}</td>
+          <td style="text-align:center;"><button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; color:#dc2626;" onclick="deleteDftQuizAttemptByAdmin('${escAttr(a.id)}')" title="Remove attempt record">&times;</button></td>
+        </tr>`;
+    }).join("");
+
+    bodyEl.innerHTML = `
+      <table class="dft-qsc-table">
+        <thead><tr><th>User</th><th>Lecture</th><th>Score</th><th>Status</th><th>Time Spent</th><th>Submitted (KST)</th><th style="text-align:center;">Del</th></tr></thead>
+        <tbody>${logRows}</tbody>
+      </table>`;
+  }
+  window.renderDftQuizScoresBody = renderDftQuizScoresBody;
+
+  function deleteDftQuizAttemptByAdmin(attemptId) {
+    if (!isAdminAuthorized()) return;
+    if (!window.confirm("Remove this quiz attempt record from the gradebook?")) return;
+    markDeletedQuizAttemptId(attemptId);
+    const cleaned = loadAllDftQuizAttempts().filter(x => x.id !== attemptId);
+    try { localStorage.setItem(QUIZ_SCORES_KEY, JSON.stringify(cleaned)); } catch (_) {}
+    if (typeof STATE !== "undefined") {
+      if (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) {
+        STATE.masterData.dft_quiz_attempts = STATE.masterData.dft_quiz_attempts.filter(x => x && x.id !== attemptId);
+      }
+      if (STATE.usersRegistry) {
+        Object.values(STATE.usersRegistry).forEach(u => {
+          if (u && u.workspace && Array.isArray(u.workspace.dft_quiz_attempts)) {
+            u.workspace.dft_quiz_attempts = u.workspace.dft_quiz_attempts.filter(x => x && x.id !== attemptId);
+          }
+        });
+        if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
+      }
+      if (typeof saveStaticDb === "function") {
+        try { saveStaticDb({ reason: "Admin Remove Quiz Attempt" }); } catch (_) {}
+      }
+    }
+    refreshDftQuizScoresModal();
+    renderDftQuizPanel();
+  }
+  window.deleteDftQuizAttemptByAdmin = deleteDftQuizAttemptByAdmin;
+
+  function exportDftQuizScoresCsv() {
+    if (!isAdminAuthorized()) return;
+    const rows = getFilteredDftQuizAttempts();
+    if (!rows.length) {
+      notifyUser("No attempts to export.", "info");
+      return;
+    }
+    const qCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [
+      ["User Name", "Email", "Role", "Lecture", "Score", "Total", "Pct (%)", "Passed", "Time Spent (s)", "Limit (s)", "Submitted"].map(qCsv).join(",")
+    ];
+    rows.forEach(a => {
+      lines.push([
+        a.userName, a.userEmail, a.userRole, a.lectureTitle,
+        a.score, a.total, a.pct, a.passed ? "Yes" : "No",
+        a.timeSpentSec, a.durationLimitSec, a.submittedAtLocal || a.submittedAtIso
+      ].map(qCsv).join(","));
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `DFT_Quiz_Scores_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    notifyUser(`Exported ${rows.length} quiz score rows to CSV.`, "success");
+  }
+  window.exportDftQuizScoresCsv = exportDftQuizScoresCsv;
 
   function initDftTheoryModule() {
     try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
