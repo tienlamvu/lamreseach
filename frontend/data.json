@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:20:27.566Z",
+  "exported_at": "2026-12-14T12:21:52.685Z",
   "profile": {
     "publications": [
       {
@@ -11777,6 +11777,88 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797250835745_c40yc",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec7",
+      "lectureNum": 7,
+      "lectureTitle": "L7: Optical & KK",
+      "quizTitle": "Lecture 7 Mastery Check: Effective Mass, Mobility & Drude Transport",
+      "attemptNum": 1,
+      "score": 10,
+      "total": 10,
+      "pct": 100,
+      "passed": true,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 74,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "flagged",
+        "label": "Flagged (Distracted)",
+        "totalSwitches": 9,
+        "tabSwitches": 5,
+        "windowBlurs": 4,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 26,
+        "events": [
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 4
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 9
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 12
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 15
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 17
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 18
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 20
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 38
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 49
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-14T12:21:49.928Z",
+      "submittedAtLocal": "2026-12-14 21:21:49"
+    },
     {
       "id": "dftq_1797250679785_d2jnh",
       "userEmail": "lamvt.skku@gmail.com",
