@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:55:08.821Z",
+  "exported_at": "2026-12-14T06:55:48.955Z",
   "profile": {
     "publications": [
       {
@@ -3249,14 +3249,14 @@
   "mendeley_cloud_vault": {
     "v": 2,
     "alg": "AES-256-GCM",
-    "salt": "R9WJIpSi3Df/RXVTGgJjqA==",
-    "iv": "Je2Do1PVhbjZcHNU",
-    "ct": "7bMtkEDMLMGM2MnpVoICeDSH7+wpKWRwaQDa4nsLG0ku3mbsSKhvlc3qWLhIfrydFLmfREvYn4LSulZBrUM272hPkRo4ht7RR0ndbHFbI6Kz2ECMTWCx5SBkX0QD7auJ7CWNbpJPaUXOxeJWGIf6syX19xdtg/OV9RZcIxOVcm0iARodUonS1Y18tYdC8IoQbkKVl+4VrJacKxHsWusToKwPgbIl99ku3z5TKTWg+dwQC9IUTIKRFIo5xLa/pxu7ChO4Hf1QiWo44AkgjnHai4aQ+GNqD4DrhmnUV1SloOIuZSveaN5etUfyYiRrrfDm5nLgm46B7MDy5vfqw/L4CB+71kiK97uXgIS4fNorQVeZ5ObzvodSunS7lrRy/X/4tKBuNtB8b8b8vsDx86juTceXQcMsJAWrm6qcx8N7vAy+k+ybZB413EVFQJAWDdy7073yHjIjZD69xM9YfnAYOhUcJ4XOOst7UoKQ2dBbRwyvWAFixgAulQEYHxTkFMw9Pct5nkzjRDnK7R2WYwokOW/HYyDCL4sPyEX0xxfsL0m6Vj50oSFcGKPObL+3o4Jh78cJuEQ70BDseHUfdf2XBWu3AIXFt+XCrrSM9BVAwsBjv1k2NSf8W//UgmA1Cxwxgy6eMR4Wc+tY22CR72i+3UHcm1qQIkyTj4rr6yQAJ5tDYmW/wD0kFy/EUlm3XF5Ce9YNog3oXgdJa2ppuOtRbWr+pAHaHbIEa4ttcEf21thXXqEr9YZ6ZKLgG1ok1p4qtQF4RpVPz+OwP0Vo7MWXRNG1T6IIiDhf3wn/hRUnDy+jKC2HgC84u0ye8n/jlJU5LrWZbxD72an+SbC6KEnipSurf6+0mbJ0H9dJdjnL8FWdanBrMFocnMpjesDyxbYo0Bh5+GFGYUqfY9LyWmcFeO829KMW6IZ1NjifnFLLYUE2cl+fsGLfUZ2/1hIquA==",
+    "salt": "raIIcoAX3jC5nlceBm/ytw==",
+    "iv": "yRP+AsyR6VMZNXQL",
+    "ct": "t3OcXoIeCMQm8ENyIB19kwpwO/hnYZaQAFzrnWqmGf/pBoSfHWPlE0xj+kyc/z65YmY8tgByNF366RCSvC0g/bGvqXo3KKgUyISQbx1+chJsLJaoUkEO1CrZFTagSnXS/czSQrHvhor4MG3tUnohm7vpchOAFSCpAJTreGDLPWu5m4Pm4dJ01wQ30DLZBh7KqhLvwtEdfBVDidE8UcgNy2taxPurZHoiz3RSgCufU4uLVRQZgY7m1t6ofdhMzN5GmdOxiX4kGc6f5CxtQRZqPeWQLzaxGltGJk8nr26OsCf62AsAhwswImd9lt3NhhYUeq2e+C2PjtatbVc4Z1V87g9gGEirmRGqZxb6exvGgsvWgD/UZc0CdDJPP/CWztofBn4lwlZNjo6TE0T6ZopM1LJIjsMl6Tw6NFubfJmYpXageL8Ufo7KnDjTawe9mf3XUO+cf/6UUWpcHfa/Zg9VtzAapf/MQCvFDdtcaQIUpp8i8iOWROdRhPuVFQK/DqAOs1y/wzqkr/cgz6LWiY9QEskJqZSxPNms5irGXnRJ1mx4BMYQmnikBFX6sc2fVrRoy/qI01/PP8iK53b8z4lRJ7as3FiN0v1BVDSF4ST1tYBFBnlTLnr+qwlfSbOwUZ1vCgGy/EHUgCaMIcJM9DK/FOZ3wbaLNhEfrrbbZ3FKPIPfFh9q8unJDXnQQZbcFsry783xGJ2b3KlAGRdEYHXqIFVSo23Cu8kO7cXiFkC1WF5gzlZqpw3f+EMiLVBKJ8eg8EhZJy54QPYBVFVIq08WcWrUqn9ALQbeTqtLDsbpLoDLJswVMUVNg3Jnq3NLiW1RpYuZQlx/lNvZoilcud69Wej8gv7uhJ6+0FBgeBaOAw929yzKyFnsJjGeKxzA5946MB+ztg8H7Oiu72EI5aZ8CTi693I0QbUdcgfk1LNwc5uKhgnG3v+b0NHeumXZPg==",
     "connected": true,
     "disconnected": false,
     "two_way_sync": true,
     "last_sync": "2026-12-09T01:47:05.382Z",
-    "updated_at_ms": 1796879393216
+    "updated_at_ms": 1797231335262
   },
   "structures": [
     {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 15:51:18",
-      "updatedAtMs": 1797231078855,
+      "lastUpdatedAt": "2026-12-14 15:55:48",
+      "updatedAtMs": 1797231348368,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4807,8 +4807,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 15:51:18",
-      "updatedAtMs": 1797231078855,
+      "lastUpdatedAt": "2026-12-14 15:55:48",
+      "updatedAtMs": 1797231348368,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7005,8 +7005,8 @@
         "litReportRows": []
       },
       "groups": [],
-      "lastUpdatedAt": "2026-12-14 15:51:03",
-      "updatedAtMs": 1797231063654
+      "lastUpdatedAt": "2026-12-14 15:55:30",
+      "updatedAtMs": 1797231330177
     }
   },
   "user_groups": {
@@ -7017,20 +7017,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt@g.skku.edu",
-        "lamvt.sep@gmail.com"
+        "lamvt.sep@gmail.com",
+        "lamvt@g.skku.edu"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
+    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
-    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -7039,13 +7039,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -8078,34 +8078,34 @@
     "news_1796451530013"
   ],
   "deleted_news_articles_map": {
-    "news_20261119_001": 1797231061130,
-    "news_1795065626633": 1797231061130,
-    "news_1795064184580": 1797231061130,
-    "news_1795071397513": 1797231061130,
-    "news_1795072095532": 1797231061130,
-    "news_20240905_001": 1797231061130,
-    "news_1795850357516": 1797231061130,
-    "news_1795065759528": 1797231061130,
-    "news_1795135260574": 1797231061130,
-    "news_1795135298222": 1797231061130,
-    "news_1795135330461": 1797231061130,
-    "news_1795135354485": 1797231061130,
-    "news_1795135680362": 1797231061130,
-    "news_1795077188150": 1797231061130,
-    "news_1795149607560": 1797231061130,
-    "news_20251015_001": 1797231061130,
-    "news_1795184933021": 1797231061130,
-    "news_20261118_003": 1797231061130,
-    "news_20261115_002": 1797231061130,
-    "news_1795918510173": 1797231061130,
-    "news_1796451530013": 1797231061130
+    "news_20261119_001": 1797231329280,
+    "news_1795065626633": 1797231329280,
+    "news_1795064184580": 1797231329280,
+    "news_1795071397513": 1797231329280,
+    "news_1795072095532": 1797231329280,
+    "news_20240905_001": 1797231329280,
+    "news_1795850357516": 1797231329280,
+    "news_1795065759528": 1797231329280,
+    "news_1795135260574": 1797231329280,
+    "news_1795135298222": 1797231329280,
+    "news_1795135330461": 1797231329280,
+    "news_1795135354485": 1797231329280,
+    "news_1795135680362": 1797231329280,
+    "news_1795077188150": 1797231329280,
+    "news_1795149607560": 1797231329280,
+    "news_20251015_001": 1797231329280,
+    "news_1795184933021": 1797231329280,
+    "news_20261118_003": 1797231329280,
+    "news_20261115_002": 1797231329280,
+    "news_1795918510173": 1797231329280,
+    "news_1796451530013": 1797231329280
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797231061130
+    "si_1795850581075": 1797231329280
   },
   "news_regular_issues": [
     {
@@ -8130,8 +8130,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797231061130,
-    "ri_2026_1795851986937": 1797231061130
+    "ri_2026_1795851985745_1": 1797231329280,
+    "ri_2026_1795851986937": 1797231329280
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
