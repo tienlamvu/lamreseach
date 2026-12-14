@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:39:54.730Z",
+  "exported_at": "2026-12-14T06:39:59.715Z",
   "profile": {
     "publications": [
       {
@@ -7244,32 +7244,6 @@
     },
     "tasks": [
       {
-        "id": "lbt_demo_1",
-        "date": "2026-12-14",
-        "title": "Run +0.8 V/Å CASTEP Optical Tensor (.ome_bin)",
-        "project": "MoSSe Photonics",
-        "category": "DFT Simulation",
-        "status": "Completed",
-        "progress": 100,
-        "hours": 3.5,
-        "notes": "700 eV cutoff, 15x15x1 k-mesh, SOC enabled.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
-        "id": "lbt_demo_2",
-        "date": "2026-12-14",
-        "title": "Extract 2D Rytova–Keldysh screening length r0",
-        "project": "MoSSe Photonics",
-        "category": "Post-Processing",
-        "status": "Completed",
-        "progress": 100,
-        "hours": 2.5,
-        "notes": "r0 invariant across c=18.75 A and c=35.0 A vacuum cells.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
         "id": "lbt_demo_3",
         "date": "2026-12-15",
         "title": "Ferroelectric NEB switching pathway (9 images)",
@@ -7384,9 +7358,12 @@
         "updatedAtMs": 1797230392709
       }
     ],
-    "updatedAtMs": 1797230392709
+    "updatedAtMs": 1797230397573
   },
-  "deleted_lab_logbook_map": {},
+  "deleted_lab_logbook_map": {
+    "lbt_demo_1": 1797230397093,
+    "lbt_demo_2": 1797230397573
+  },
   "news_articles": [
     {
       "id": "news_1795853021503",
