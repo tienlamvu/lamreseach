@@ -1493,8 +1493,7 @@
             ? `<button type="button" class="btn btn-primary btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Check Out of Lab now (KST)">🔴 Check Out Now</button>`
             : todayRec && todayRec.checkOut
               ? `<button type="button" class="btn btn-primary btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Update today's Check-Out to current KST time">🔄 Update Check-Out</button>`
-              : `<button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckInNow('${todayStr}')" title="Check In to Lab now (KST)">🟢 Check In Now</button>
-                 <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Record Check-Out time (KST)">🔴 Check Out</button>`}
+              : `<button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckInNow('${todayStr}')" title="Check In to Lab now (KST)">🟢 Check In Now</button>`}
           <button type="button" class="btn btn-teal btn-sm" onclick="labLogOpenCalcModal(null)">+ Log Calculation</button>
           <details class="castep-export-menu">
             <summary>⚙ Tools &amp; Export</summary>

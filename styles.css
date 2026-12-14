@@ -21642,7 +21642,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
+  gap: 8px 14px;
   background: var(--bg-card, #fffdf9);
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 12px;
@@ -21654,32 +21654,35 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 240px;
-  flex: 1 1 420px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .lb-hero-title-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 7px 8px;
+  min-width: 0;
 }
 .lb-hero-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 800;
   color: var(--text-main, #2a1f18);
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 .lb-hero-sub {
-  font-size: 12.5px;
+  font-size: 12.2px;
   color: var(--text-muted, #786354);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 .lb-hero-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .lb-badge-ok,
 .lb-badge-live,
@@ -21687,9 +21690,9 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   border: 1px solid transparent;
   font-variant-numeric: tabular-nums;
@@ -22512,6 +22515,12 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   }
 }
 @media (max-width: 1024px) {
+  .lb-hero-title-row {
+    flex-wrap: wrap;
+  }
+  .lb-hero-title {
+    white-space: normal;
+  }
   .lb-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
