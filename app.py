@@ -2856,7 +2856,7 @@ def _build_band_orbital_projections_backend(
                         acc = [x * inv for x in acc]
                         if a_acc is not None:
                             a_acc = [x * inv for x in a_acc]
-                    b_list.append((acc, a_acc))
+                    b_list.append((acc, a_acc, sw))
                 by_spin[s_idx] = b_list
             pdos_k.append((k_idx, (kx, ky, kz), by_spin))
 
@@ -2940,20 +2940,23 @@ def _build_band_orbital_projections_backend(
                     continue
                 w_mat = [[0] * bs_nk for _ in range(n_ch)]
                 aw_mat = [[0] * bs_nk for _ in range(n_at)] if n_at >= 2 else None
+                sw_arr = [1000] * bs_nk
                 for ik in range(bs_nk):
                     ev = e_arr[ik]
                     if is_exact:
                         sp_w = pdos_k[ik][2][s]
                         if b < len(sp_w):
-                            bw, baw = sp_w[b]
+                            bw, baw, bsw = sp_w[b]
                             for c in range(n_ch):
                                 w_mat[c][ik] = int(round(bw[c] * 1000.0))
                             if aw_mat is not None and baw is not None:
                                 for a_i in range(n_at):
                                     aw_mat[a_i][ik] = int(round(baw[a_i] * 1000.0))
+                            sw_arr[ik] = min(1500, max(0, int(round(bsw * 1000.0))))
                     else:
                         acc = [0.0] * n_ch
                         a_acc = [0.0] * n_at if aw_mat is not None else None
+                        sw_acc = 0.0
                         w_sum = 0.0
                         for p_i, dd, de_sp in k_matches[ik]:
                             sp_w = pdos_k[p_i][2][s]
@@ -2975,12 +2978,13 @@ def _build_band_orbital_projections_backend(
                             ew = math.exp(-((best_de / 0.45) ** 2))
                             wt = kw * ew
                             if wt > 1e-6:
-                                bw, baw = sp_w[best_b]
+                                bw, baw, bsw = sp_w[best_b]
                                 for c in range(n_ch):
                                     acc[c] += wt * bw[c]
                                 if a_acc is not None and baw is not None:
                                     for a_i in range(n_at):
                                         a_acc[a_i] += wt * baw[a_i]
+                                sw_acc += wt * bsw
                                 w_sum += wt
                         if w_sum > 1e-9:
                             inv = 1000.0 / w_sum
@@ -2989,7 +2993,8 @@ def _build_band_orbital_projections_backend(
                             if aw_mat is not None and a_acc is not None:
                                 for a_i in range(n_at):
                                     aw_mat[a_i][ik] = int(round(a_acc[a_i] * inv))
-                b_entry = {"spin": s, "band": b, "e": e_arr, "w": w_mat}
+                            sw_arr[ik] = min(1500, max(0, int(round(sw_acc * inv))))
+                b_entry = {"spin": s, "band": b, "e": e_arr, "w": w_mat, "sw": sw_arr}
                 if aw_mat is not None:
                     b_entry["aw"] = aw_mat
                 bands_out.append(b_entry)

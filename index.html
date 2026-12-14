@@ -3286,11 +3286,11 @@
                         <input type="checkbox" id="castep-band-dipole-sc" onchange="onCastepDipoleUiChange('electronic')" />
                         <span>⚖️ Dipole (SC)</span>
                       </label>
-                      <select id="castep-band-dipole-eps" class="castep-input" style="max-width:96px; font-weight:600; font-size:11px;"
+                      <select id="castep-band-dipole-eps" class="castep-input" style="max-width:98px; font-weight:600; font-size:11px;"
                         onchange="onCastepDipoleEpsModeChange()"
                         title="Out-of-plane slab dielectric constant ε⊥ used for self-consistent screening">
                         <option value="auto" selected>ε⊥: Auto</option>
-                        <option value="1">ε⊥: 1.0 (Bare)</option>
+                        <option value="1">ε⊥: 1.0 Bare</option>
                         <option value="3.5">ε⊥: 3.5</option>
                         <option value="4.5">ε⊥: 4.5</option>
                         <option value="6.0">ε⊥: 6.0</option>
@@ -3301,7 +3301,12 @@
                         value="4.5" min="1.0" max="50.0" step="0.1" style="width:42px; display:none; font-size:11px;"
                         title="Custom out-of-plane dielectric permittivity ε⊥"
                         onchange="onCastepDipoleUiChange('electronic')" />
-                      <span id="castep-band-dipole-badge" class="castep-elec-badge" style="margin-left:auto;">SC: Off</span>
+                      <label class="castep-chk-lbl" id="castep-band-nfe-lbl" style="font-weight:600; color:#0f766e;"
+                        title="Suppress spurious parabolic Nearly-Free-Electron (NFE) vacuum states induced by missing CASTEP dipole correction / sawtooth field">
+                        <input type="checkbox" id="castep-band-nfe-filter" checked onchange="onCastepDipoleUiChange('electronic')" />
+                        <span>🚫 NFE</span>
+                      </label>
+                      <span id="castep-band-dipole-badge" class="castep-elec-badge" style="margin-left:auto;">Off</span>
                     </div>
                   </div>
 
@@ -11669,8 +11674,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=265"
-    onerror="this.src='/static/matsci_tools.js?v=265'"></script>
+  <script src="matsci_tools.js?v=266"
+    onerror="this.src='/static/matsci_tools.js?v=266'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"

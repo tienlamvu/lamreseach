@@ -7120,6 +7120,7 @@ function getCastepDipoleUiSettings() {
   const potChk = document.getElementById("castep-pot-dipole-sc");
   const epsSel = document.getElementById("castep-band-dipole-eps");
   const epsCust = document.getElementById("castep-band-dipole-eps-custom");
+  const nfeChk = document.getElementById("castep-band-nfe-filter");
   const enabled = !!(bandChk ? bandChk.checked : potChk?.checked);
   const epsMode = epsSel?.value || "auto";
   const epsValRaw = epsMode === "custom" ? parseFloat(epsCust?.value || "4.5") : parseFloat(epsMode);
@@ -7127,10 +7128,42 @@ function getCastepDipoleUiSettings() {
     enabled,
     potEnabled: !!(potChk?.checked),
     epsMode,
-    epsCustom: Number.isFinite(epsValRaw) && epsValRaw >= 1.0 ? Math.min(80.0, epsValRaw) : null
+    epsCustom: Number.isFinite(epsValRaw) && epsValRaw >= 1.0 ? Math.min(80.0, epsValRaw) : null,
+    nfeFilter: nfeChk ? !!nfeChk.checked : true
   };
 }
 window.getCastepDipoleUiSettings = getCastepDipoleUiSettings;
+
+function _dcTrimmedVacuumSlopeFit(ptsSubset, mapX, cLen) {
+  if (!ptsSubset || ptsSubset.length < 3) return null;
+  const pairs = ptsSubset.map(p => ({ x: mapX(p.uSh), y: p.v })).sort((a, b) => a.x - b.x);
+  // First compute pairwise slopes to detect sawtooth cliffs or nuclear core walls
+  const segSlopes = [];
+  for (let i = 0; i < pairs.length - 1; i++) {
+    const dx = pairs[i + 1].x - pairs[i].x;
+    if (dx > 1e-4) segSlopes.push((pairs[i + 1].y - pairs[i].y) / dx);
+  }
+  let keepPairs = pairs;
+  if (segSlopes.length >= 4) {
+    const sortedS = [...segSlopes].sort((a, b) => a - b);
+    const medS = sortedS[Math.floor(sortedS.length / 2)];
+    const devs = segSlopes.map(s => Math.abs(s - medS)).sort((a, b) => a - b);
+    const mad = devs[Math.floor(devs.length / 2)] || 0;
+    const tolS = Math.max(0.04, 3.5 * mad, 0.35 * Math.abs(medS));
+    const goodMask = new Array(pairs.length).fill(false);
+    for (let i = 0; i < pairs.length - 1; i++) {
+      const dx = pairs[i + 1].x - pairs[i].x;
+      const sl = dx > 1e-4 ? (pairs[i + 1].y - pairs[i].y) / dx : medS;
+      if (Math.abs(sl - medS) <= tolS) {
+        goodMask[i] = true;
+        goodMask[i + 1] = true;
+      }
+    }
+    const filtered = pairs.filter((_, i) => goodMask[i]);
+    if (filtered.length >= 3) keepPairs = filtered;
+  }
+  return _dcOlsFit(keepPairs.map(p => p.x), keepPairs.map(p => p.y));
+}
 
 function _dcEstimateSlabPerpEps(job, polar, cLen, dEff, gapHintEv, opts = {}) {
   if (Number.isFinite(opts.epsCustom) && opts.epsCustom >= 1.0 && opts.epsMode !== "auto") {
@@ -7255,21 +7288,60 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
   }
 
   const cLen = Math.max(2.0, crys.cLen || 20.0);
-  const cutW = Number.isFinite(crys.cutW) ? crys.cutW : 0.0;
-  const atoms = (crys.atoms || []).map(a => {
-    const el = castepCleanElement(a.el || a.element || "X");
-    const wMod = (( (a.w ?? 0) % 1) + 1) % 1;
-    let wSlab = Number.isFinite(a.wSlab) ? a.wSlab : (wMod - cutW);
-    if (wSlab < 0) wSlab += 1.0;
-    const zSlabA = Number.isFinite(a.zSlabA) ? a.zSlabA : (wSlab * cLen);
-    return { ...a, el, wSlab, zSlabA };
-  });
+  const parsedCellOwn = cellText ? parseCastepCellText(cellText, job.seed || "Structure") : null;
+  const hasOwnAtoms = Boolean(
+    polar.atoms?.length ||
+    (Array.isArray(job.atoms) && job.atoms.length) ||
+    parsedCellOwn?.atoms?.length
+  );
+  let cutW = (hasOwnAtoms && Number.isFinite(crys.cutW)) ? crys.cutW : 0.0;
+  let atoms = hasOwnAtoms
+    ? (crys.atoms || []).map(a => {
+        const el = castepCleanElement(a.el || a.element || "X");
+        const wMod = (( (a.w ?? 0) % 1) + 1) % 1;
+        let wSlab = Number.isFinite(a.wSlab) ? a.wSlab : (wMod - cutW);
+        if (wSlab < 0) wSlab += 1.0;
+        const zSlabA = Number.isFinite(a.zSlabA) ? a.zSlabA : (wSlab * cLen);
+        return { ...a, el, wSlab, zSlabA };
+      })
+    : [];
 
-  const zMinAtom = atoms.length ? Math.min(...atoms.map(a => a.zSlabA)) : 0.42 * cLen;
-  const zMaxAtom = atoms.length ? Math.max(...atoms.map(a => a.zSlabA)) : 0.58 * cLen;
-  const z0A = atoms.length
-    ? (atoms.reduce((s, a) => s + a.zSlabA, 0) / atoms.length)
-    : 0.5 * cLen;
+  // Potential Source Resolution (.cst_esp > .pot_fmt > potential_xcd) needed early to guard empty-atom cutW!
+  let rawPot = job.potential_data || job.potential_xcd || null;
+  if (!rawPot && job.potential_xcd_text && job.potential_xcd_text.trim().length > 20 && typeof parseCastepPotentialXcdText === "function") {
+    rawPot = parseCastepPotentialXcdText(job.potential_xcd_text, job.potential_xcd_file || "Potential.xcd");
+  }
+  if (rawPot?.axes?.c) {
+    rawPot = { ...rawPot, axis: "c", xRaw: rawPot.axes.c.xRaw, vRawEv: rawPot.axes.c.vRawEv || rawPot.axes.c.yRaw };
+  } else if (rawPot && !Array.isArray(rawPot.vRawEv) && Array.isArray(rawPot.yRaw)) {
+    rawPot = { ...rawPot, vRawEv: rawPot.yRaw };
+  }
+  let hasPotential = Boolean(rawPot && Array.isArray(rawPot.xRaw) && Array.isArray(rawPot.vRawEv) && rawPot.xRaw.length >= 12);
+
+  // If atoms are missing (only .bands + .cst_esp/.xcd uploaded without .cell/.castep), auto-center slab directly from V(z)!
+  if (hasPotential && (!atoms.length || crys.atoms?.length === 0)) {
+    const nRawC = rawPot.xRaw.length;
+    const xM0 = rawPot.xRaw[0], sp0 = Math.max(1e-6, rawPot.xRaw[nRawC - 1] - xM0);
+    const vAll = rawPot.vRawEv;
+    const vMn = Math.min(...vAll), vMx = Math.max(...vAll), vSp = Math.max(1e-4, vMx - vMn);
+    let sCos = 0, sSin = 0, sWt = 0;
+    for (let i = 0; i < nRawC; i++) {
+      const uo = rawPot.isFractional !== false ? (((rawPot.xRaw[i] % 1) + 1) % 1) : ((rawPot.xRaw[i] - xM0) / sp0);
+      const wt = Math.pow(Math.max(0, (vMx - vAll[i]) / vSp), 2.5);
+      const ang = uo * 2 * Math.PI;
+      sCos += wt * Math.cos(ang);
+      sSin += wt * Math.sin(ang);
+      sWt += wt;
+    }
+    if (sWt > 1e-6 && Math.hypot(sCos, sSin) > 1e-5) {
+      const slabU = (Math.atan2(sSin, sCos) / (2 * Math.PI) + 1) % 1;
+      cutW = (slabU - 0.5 + 1) % 1;
+    }
+  }
+
+  let zMinAtom = atoms.length ? Math.min(...atoms.map(a => a.zSlabA)) : 0.42 * cLen;
+  let zMaxAtom = atoms.length ? Math.max(...atoms.map(a => a.zSlabA)) : 0.58 * cLen;
+  let z0A = atoms.length ? (atoms.reduce((s, a) => s + a.zSlabA, 0) / atoms.length) : 0.5 * cLen;
   const dEff = Math.min(cLen - 1.5, Math.max(0.8, tEffOv > 0.5 ? tEffOv : (crys.tEffAutoA || (zMaxAtom - zMinAtom + 3.4))));
   const zSlabL = Math.max(0.02 * cLen, z0A - 0.5 * dEff);
   const zSlabR = Math.min(0.98 * cLen, z0A + 0.5 * dEff);
@@ -7288,6 +7360,7 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     /self[\s_-]*consistent|dipole/i.test(polar.dipoleCorrMode) &&
     !/none|off|false/i.test(polar.dipoleCorrMode)
   );
+  const extFieldEzVA = Array.isArray(polar.appliedEfield) && Number.isFinite(polar.appliedEfield[2]) ? Number(polar.appliedEfield[2]) : 0.0;
 
   // Absolute Fermi energy reference (matches CASTEP .cst_esp / .xcd Hartree internal energy zero!)
   const bRefObj = job.bandstr_bands || job.dos_bands || null;
@@ -7307,19 +7380,10 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
   const eps2D = epsInfo.eps2D;
   const epsCellInv = Math.max(0.05, 1.0 - (dEff / cLen) * (1.0 - 1.0 / eps2D));
 
-  // Potential Source Resolution (.cst_esp > .pot_fmt > potential_xcd)
-  let rawPot = job.potential_data || job.potential_xcd || null;
-  if (!rawPot && job.potential_xcd_text && job.potential_xcd_text.trim().length > 20 && typeof parseCastepPotentialXcdText === "function") {
-    rawPot = parseCastepPotentialXcdText(job.potential_xcd_text, job.potential_xcd_file || "Potential.xcd");
-  }
-  if (rawPot?.axes?.c) {
-    rawPot = { ...rawPot, axis: "c", xRaw: rawPot.axes.c.xRaw, vRawEv: rawPot.axes.c.vRawEv };
-  }
   if (rawPot && Number.isFinite(rawPot.fermiEv) && efAbsEv === null) {
     efAbsEv = Number(rawPot.fermiEv);
   }
 
-  let hasPotential = Boolean(rawPot && Array.isArray(rawPot.xRaw) && rawPot.xRaw.length >= 12);
   let sourceKind = hasPotential ? (rawPot.sourceFile || "Electrostatic Potential") : "none";
   let nativeDipoleApplied = explicitNativeDipole;
   let sVacEvPerA = 0.0;
@@ -7356,10 +7420,17 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
 
     // Expand slab exclusion mask conservatively outside both electron tails & outermost atoms
     const bufAtomU = Math.min(0.14, 1.8 / cLen);
-    const uSlabEndL = Math.max(0.06, Math.min(ptsU[iL].uSh, (zMinAtom / cLen) - bufAtomU));
-    const uSlabStartR = Math.min(0.94, Math.max(ptsU[iR].uSh, (zMaxAtom / cLen) + bufAtomU));
+    let uSlabEndL = atoms.length
+      ? Math.max(0.06, Math.min(ptsU[iL].uSh, (zMinAtom / cLen) - bufAtomU))
+      : Math.max(0.06, ptsU[iL].uSh - 0.02);
+    let uSlabStartR = atoms.length
+      ? Math.min(0.94, Math.max(ptsU[iR].uSh, (zMaxAtom / cLen) + bufAtomU))
+      : Math.min(0.94, ptsU[iR].uSh + 0.02);
+    // Reject extreme core-like points on boundaries using well threshold
+    while (iL > 1 && ptsU[iL].uSh > uSlabEndL && ptsU[iL].v < vMin + 0.45 * vSpan) iL--;
+    if (uSlabEndL > ptsU[iL].uSh) uSlabEndL = Math.max(0.05, ptsU[iL].uSh);
 
-    const padEdge = Math.min(0.022, 0.45 / cLen);
+    const padEdge = Math.min(0.025, 0.5 / cLen);
     const padSlab = Math.min(0.035, 0.7 / cLen);
     const lMaxU = Math.max(padEdge + 0.03, uSlabEndL - padSlab);
     const rMinU = Math.min(1.0 - padEdge - 0.03, uSlabStartR + padSlab);
@@ -7369,8 +7440,8 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     if (lPts.length < 4) lPts = ptsU.filter(p => p.uSh >= 0.008 && p.uSh < uSlabEndL);
     if (rPts.length < 4) rPts = ptsU.filter(p => p.uSh > uSlabStartR && p.uSh <= 0.992);
 
-    const fitL = _dcOlsFit(lPts.map(p => p.uSh * cLen), lPts.map(p => p.v));
-    const fitR = _dcOlsFit(rPts.map(p => (p.uSh - 1.0) * cLen), rPts.map(p => p.v));
+    const fitL = _dcTrimmedVacuumSlopeFit(lPts, u => u * cLen, cLen);
+    const fitR = _dcTrimmedVacuumSlopeFit(rPts, u => (u - 1.0) * cLen, cLen);
     rawVacLeftEv = fitL ? fitL.meanY : vMax;
     rawVacRightEv = fitR ? fitR.meanY : vMax;
     if (Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv)) {
@@ -7398,7 +7469,7 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
       scVacRightEv = rawVacRightEv;
       scVacAvgEv = rawVacAvgEv;
     } else {
-      // Unwrapped contiguous PBC vacuum regression across [uSlabStartR - 1, uSlabEndL]
+      // Compare independent L/R plateau slopes vs periodic unwrapped joint fit to reject boundary sawtooth cliffs!
       const zVacAll = [
         ...rPts.map(p => (p.uSh - 1.0) * cLen),
         ...lPts.map(p => p.uSh * cLen)
@@ -7408,7 +7479,13 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
         ...lPts.map(p => p.v)
       ];
       const fitJoint = _dcOlsFit(zVacAll, vVacAll);
-      if (fitJoint) {
+      const bothSlopesValid = fitL && fitR && (fitL.slope * fitR.slope > 0 || Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope)) < 0.02);
+      const useLocalSlopes = bothSlopesValid && fitJoint && Math.abs(fitJoint.slope - 0.5 * (fitL.slope + fitR.slope)) > Math.max(0.05, 0.8 * Math.abs(0.5 * (fitL.slope + fitR.slope)));
+      if (useLocalSlopes) {
+        sVacEvPerA = 0.5 * (fitL.slope + fitR.slope);
+        intercept0 = rawVacAvgEv;
+        r2VacFit = Math.min(fitL.r2 || 0, fitR.r2 || 0);
+      } else if (fitJoint) {
         sVacEvPerA = fitJoint.slope;
         intercept0 = fitJoint.intercept;
         r2VacFit = fitJoint.r2;
@@ -7505,6 +7582,7 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     hasSoc,
     nativeDipoleApplied,
     dipoleCorrMode: polar.dipoleCorrMode || "None",
+    extFieldEzVA,
     hasPotential,
     hasAbsVac,
     canCorrect,
@@ -7544,33 +7622,431 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
 }
 window.computeCastepSelfConsistentDipoleModel = computeCastepSelfConsistentDipoleModel;
 
-function buildCastepDipoleCorrectedElectronicView(job, dcModel, dipEnabled) {
-  if (!job || !dipEnabled || !dcModel || !dcModel.canCorrect || dcModel.nativeDipoleApplied) {
+// Detect & Remove Spurious Vacuum Nearly-Free-Electron (NFE) Parabolic States
+// Induced by Missing CASTEP Dipole Correction / Sawtooth Electric Field Potential Wells
+function _dcRecipMatrix(vecsAng) {
+  const a1 = vecsAng[0], a2 = vecsAng[1], a3 = vecsAng[2];
+  const cross = (u, v) => [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+  const dot = (u, v) => u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+  const c23 = cross(a2, a3);
+  const c31 = cross(a3, a1);
+  const c12 = cross(a1, a2);
+  const vol = dot(a1, c23);
+  if (!Number.isFinite(vol) || Math.abs(vol) < 1e-6) return null;
+  const f = (2.0 * Math.PI) / vol;
+  return [
+    [f * c23[0], f * c23[1], f * c23[2]],
+    [f * c31[0], f * c31[1], f * c31[2]],
+    [f * c12[0], f * c12[1], f * c12[2]]
+  ];
+}
+
+function detectAndSuppressCastepNfeStates(job, bandsObj, dcModel, orbProj = null, opts = {}) {
+  const emptyRes = {
+    bandsClean: bandsObj,
+    projClean: orbProj,
+    removedNodes: 0,
+    nfeBranches: [],
+    effectiveMasses: []
+  };
+  if (!bandsObj || !Array.isArray(bandsObj.kpoints) || bandsObj.kpoints.length < 5) return emptyRes;
+
+  const kpts = bandsObj.kpoints;
+  const nk = kpts.length;
+  const ns = Math.max(1, bandsObj.ns || 1);
+  const BOHR_A = 0.529177210903;
+  let vecsAng = null;
+  if (Array.isArray(bandsObj.vecs_bohr) && bandsObj.vecs_bohr.length === 3) {
+    vecsAng = bandsObj.vecs_bohr.map(r => [r[0] * BOHR_A, r[1] * BOHR_A, r[2] * BOHR_A]);
+  } else if (job?.cell_text && typeof parseCastepCellText === "function") {
+    vecsAng = parseCastepCellText(job.cell_text, job.seed)?.vectors || null;
+  } else if (CASTEP_STUDIO_STATE?.structure?.vectors?.length === 3) {
+    vecsAng = CASTEP_STUDIO_STATE.structure.vectors;
+  }
+  if (!vecsAng) vecsAng = [[3.2, 0, 0], [-1.6, 2.77128, 0], [0, 0, 25.0]];
+  const Bmat = _dcRecipMatrix(vecsAng);
+  if (!Bmat) return emptyRes;
+
+  const wrapHalf = (f) => ((f % 1) + 1.5) % 1 - 0.5;
+  const fracToCartK = (kf) => [
+    kf[0]*Bmat[0][0] + kf[1]*Bmat[1][0] + kf[2]*Bmat[2][0],
+    kf[0]*Bmat[0][1] + kf[1]*Bmat[1][1] + kf[2]*Bmat[2][1],
+    kf[0]*Bmat[0][2] + kf[1]*Bmat[1][2] + kf[2]*Bmat[2][2]
+  ];
+  const kGammaNorm = kpts.map(kp => {
+    const k = kp.k || [0, 0, 0];
+    const c = fracToCartK([wrapHalf(k[0]), wrapHalf(k[1]), wrapHalf(k[2])]);
+    return Math.hypot(c[0], c[1], c[2]);
+  });
+  const stepDist = new Array(nk - 1).fill(0);
+  const jumpBreaks = new Set();
+  for (let i = 0; i < nk - 1; i++) {
+    const ka = kpts[i].k || [0, 0, 0];
+    const kb = kpts[i + 1].k || [0, 0, 0];
+    const dkFrac = [kb[0] - ka[0], kb[1] - ka[1], kb[2] - ka[2]];
+    if (Math.hypot(dkFrac[0], dkFrac[1], dkFrac[2]) > 0.45) {
+      jumpBreaks.add(i);
+      stepDist[i] = 999;
+    } else {
+      const dc = fracToCartK(dkFrac);
+      stepDist[i] = Math.hypot(dc[0], dc[1], dc[2]);
+    }
+  }
+
+  // Locate every Gamma point along the high-symmetry path (keep well-separated Gamma occurrences)
+  const gammaIndices = [];
+  for (let i = 0; i < nk; i++) {
+    if (kGammaNorm[i] < 0.038) {
+      const prev = gammaIndices[gammaIndices.length - 1];
+      if (prev === undefined || (i - prev) > 2) gammaIndices.push(i);
+      else if (kGammaNorm[i] < kGammaNorm[prev]) gammaIndices[gammaIndices.length - 1] = i;
+    }
+  }
+  if (!gammaIndices.length) return emptyRes;
+
+  const FE_ALPHA0 = 3.8099821; // hbar^2 / (2 m0) [eV * A^2]
+  const swBySB = new Map();
+  if (orbProj?.bands?.length) {
+    orbProj.bands.forEach(pb => {
+      if (Array.isArray(pb.sw)) swBySB.set(`${pb.spin}|${pb.band}`, pb.sw);
+    });
+  }
+  const hasSw = swBySB.size > 0;
+  const getSw = (s, b, ik) => {
+    const arr = swBySB.get(`${s}|${b}`);
+    return arr && ik < arr.length ? arr[ik] : null;
+  };
+
+  // Global energy window reference
+  const preGap = resolveCastepBandsVbmAndGap(bandsObj, { castepText: `${job?.castep_text || ""}\n${job?.param_text || ""}`, scfDosObj: job?.dos_bands || null });
+  const eRefLo = Number.isFinite(preGap?.vbmEv) ? (preGap.vbmEv - 3.0) : -3.5;
+  const eRefHi = Number.isFinite(preGap?.cbmEv) ? (preGap.cbmEv + 7.5) : 9.0;
+  const hasLargeSawtooth = Boolean(dcModel && (Math.abs(dcModel.deltaPhiBareEv || 0) >= 2.2 || Math.abs(dcModel.extFieldEzVA || 0) >= 0.08));
+
+  const nfeBranches = [];
+  const removedNodeMask = Array.from({ length: ns }, () => Array.from({ length: nk }, () => new Set()));
+
+  const fitOriginQuad = (pts) => {
+    // Fit y = alpha * d^2 constrained through (0, 0)
+    let sd4 = 0, sd2y = 0, sy = 0;
+    for (const p of pts) {
+      const d2 = p.d * p.d;
+      sd4 += d2 * d2;
+      sd2y += d2 * p.dE;
+      sy += p.dE;
+    }
+    if (sd4 < 1e-8) return null;
+    const alpha = sd2y / sd4;
+    const meanY = sy / pts.length;
+    let ssRes = 0, ssTot = 0;
+    for (const p of pts) {
+      const pred = alpha * p.d * p.d;
+      ssRes += (p.dE - pred) ** 2;
+      ssTot += (p.dE - meanY) ** 2;
+    }
+    const r2 = ssTot > 1e-8 ? Math.max(0, 1 - ssRes / ssTot) : 0;
+    return { alpha, r2, mEff: alpha > 0.05 ? (FE_ALPHA0 / alpha) : 999 };
+  };
+
+  const traceArm = (s, gIdx, b0, e0, dir, b1Seed) => {
+    const k1 = gIdx + dir;
+    if (k1 < 0 || k1 >= nk) return [];
+    if (dir > 0 && jumpBreaks.has(gIdx)) return [];
+    if (dir < 0 && jumpBreaks.has(k1)) return [];
+    const dk1 = dir > 0 ? stepDist[gIdx] : stepDist[k1];
+    const arr1 = kpts[k1]?.e?.[s];
+    if (!arr1 || b1Seed >= arr1.length) return [];
+    const dE1 = arr1[b1Seed] - e0;
+    const distStart = kGammaNorm[k1] > 1e-4 ? kGammaNorm[k1] : dk1;
+    if (dE1 <= 1e-4 || distStart <= 1e-4) return [];
+
+    const alpha0 = Math.min(8.5, Math.max(1.9, dE1 / (distStart * distStart)));
+    const pts = [{ k: k1, b: b1Seed, d: distStart, e: arr1[b1Seed], dE: dE1, sw: getSw(s, b1Seed, k1) }];
+
+    let curK = k1;
+    let curAlpha = alpha0;
+    let turnedCorner = false;
+    while (pts.length < 140) {
+      const nxtK = curK + dir;
+      if (nxtK < 0 || nxtK >= nk) break;
+      if (dir > 0 && jumpBreaks.has(curK)) break;
+      if (dir < 0 && jumpBreaks.has(nxtK)) break;
+      const stepDk = dir > 0 ? stepDist[curK] : stepDist[nxtK];
+      if (stepDk < 1e-4) break;
+      const prevD = pts[pts.length - 1].d;
+      const dBloch = kGammaNorm[nxtK] > 1e-4 ? kGammaNorm[nxtK] : (prevD + stepDk);
+      if (dBloch > 1.95) break;
+      // Stop if segment has returned close to another Gamma (zone fold)
+      if (kGammaNorm[nxtK] < 0.05 && pts.length > 2) break;
+      if (dBloch < prevD - 1e-4) turnedCorner = true;
+
+      const arrNxt = kpts[nxtK]?.e?.[s];
+      if (!arrNxt || !arrNxt.length) break;
+      const ePred = e0 + curAlpha * dBloch * dBloch;
+      const ePrev = pts[pts.length - 1].e;
+      const stepPred = Math.max(0.06, Math.abs(ePred - ePrev));
+      const tol = Math.max(0.45, 0.52 * stepPred);
+
+      let bestB = -1, bestScore = 1e9;
+      for (let bn = 0; bn < arrNxt.length; bn++) {
+        if (removedNodeMask[s][nxtK].has(bn)) continue;
+        const ev = arrNxt[bn];
+        if (!turnedCorner) {
+          if (ev < ePrev - 0.14) continue; // Monotonic upward climb away from Gamma
+        } else {
+          // After turning past a BZ corner (e.g. K -> M), allow clean descent along E0 + alpha*|k|^2
+          if (pts.length < 4 || prevD < 0.35) continue;
+          if (ev > ePrev + 0.28 || ev < e0 + 0.45 * curAlpha * dBloch * dBloch) continue;
+        }
+        const diff = Math.abs(ev - ePred);
+        if (diff > tol) continue;
+        // Prefer lowest atomic overlap (if .pdos_bin loaded) when choosing between near-crossing bands
+        const swN = getSw(s, bn, nxtK);
+        const swBonus = (hasSw && swN !== null) ? (swN < 480 ? -0.16 : (swN > 720 ? +0.24 : 0.0)) : 0.0;
+        const sc = diff + swBonus;
+        if (sc < bestScore) { bestScore = sc; bestB = bn; }
+      }
+      if (bestB < 0) break;
+      const evChosen = arrNxt[bestB];
+      pts.push({ k: nxtK, b: bestB, d: dBloch, e: evChosen, dE: evChosen - e0, sw: getSw(s, bestB, nxtK) });
+      if (!turnedCorner && dBloch <= 1.25) {
+        const runFit = fitOriginQuad(pts);
+        if (runFit && runFit.alpha >= 1.9 && runFit.alpha <= 8.5) curAlpha = runFit.alpha;
+      }
+      curK = nxtK;
+    }
+    return pts;
+  };
+
+  for (let s = 0; s < ns; s++) {
+    for (const gIdx of gammaIndices) {
+      const eAtG = kpts[gIdx]?.e?.[s];
+      if (!eAtG || !eAtG.length) continue;
+      // Scan from lowest plausible energy upward to cleanly peel nested NFE parabolas
+      for (let b0 = 0; b0 < eAtG.length; b0++) {
+        if (removedNodeMask[s][gIdx].has(b0)) continue;
+        const e0 = eAtG[b0];
+        if (!Number.isFinite(e0) || e0 < eRefLo || e0 > eRefHi) continue;
+
+        // Protect Gamma point itself if PDOS strongly proves crystal localization across surrounding steps
+        const sw0 = getSw(s, b0, gIdx);
+        if (hasSw && sw0 !== null && sw0 >= 660) continue;
+
+        const tryArms = (dir) => {
+          const k1 = gIdx + dir;
+          if (k1 < 0 || k1 >= nk) return [];
+          if (dir > 0 && jumpBreaks.has(gIdx)) return [];
+          if (dir < 0 && jumpBreaks.has(k1)) return [];
+          const arr1 = kpts[k1]?.e?.[s] || [];
+          const dk1 = dir > 0 ? stepDist[gIdx] : stepDist[k1];
+          const d1 = kGammaNorm[k1] > 1e-4 ? kGammaNorm[k1] : dk1;
+          const out = [];
+          for (let b1 = 0; b1 < arr1.length; b1++) {
+            if (removedNodeMask[s][k1].has(b1)) continue;
+            const dE1 = arr1[b1] - e0;
+            if (dE1 <= 0.002) continue;
+            const mEff1 = (FE_ALPHA0 * d1 * d1) / dE1;
+            if (mEff1 < 0.32 || mEff1 > 1.95) continue;
+            const arm = traceArm(s, gIdx, b0, e0, dir, b1);
+            if (arm.length >= 2) {
+              const ft = fitOriginQuad(arm);
+              if (ft) out.push({ arm, fit: ft });
+            }
+          }
+          out.sort((x, y) => (y.arm.length * y.fit.r2) - (x.arm.length * x.fit.r2));
+          return out;
+        };
+
+        const candsR = tryArms(+1);
+        const candsL = tryArms(-1);
+        const hasRight = gIdx + 1 < nk && !jumpBreaks.has(gIdx);
+        const hasLeft = gIdx - 1 >= 0 && !jumpBreaks.has(gIdx - 1);
+
+        let bestPair = null;
+        if (hasRight && hasLeft) {
+          if (!candsR.length || !candsL.length) continue;
+          // Pick isotropic left/right parabola pair matching alpha within factor 1.85
+          for (const cr of candsR) {
+            for (const cl of candsL) {
+              const ratio = Math.max(cr.fit.alpha / cl.fit.alpha, cl.fit.alpha / cr.fit.alpha);
+              if (ratio <= 1.85) { bestPair = { arms: [...cl.arm, ...cr.arm], cr, cl }; break; }
+            }
+            if (bestPair) break;
+          }
+        } else if (candsR.length) {
+          bestPair = { arms: candsR[0].arm, cr: candsR[0], cl: null };
+        } else if (candsL.length) {
+          bestPair = { arms: candsL[0].arm, cr: null, cl: candsL[0] };
+        }
+        if (!bestPair) continue;
+
+        const combPts = [{ k: gIdx, b: b0, d: kGammaNorm[gIdx], e: e0, dE: 0, sw: sw0 }, ...bestPair.arms];
+        const quad = fitOriginQuad(bestPair.arms);
+        if (!quad) continue;
+
+        const maxDist = Math.max(...bestPair.arms.map(p => p.d));
+        const maxRise = Math.max(...bestPair.arms.map(p => p.dE));
+        const swVals = combPts.map(p => p.sw).filter(v => v !== null && Number.isFinite(v));
+        const meanSw = swVals.length ? (swVals.reduce((a, b) => a + b, 0) / swVals.length) : null;
+
+        // Protect genuine localized crystal bands (e.g. light crystal d/p band with high Mulliken weight)
+        if (meanSw !== null && meanSw >= 620) continue;
+
+        const confirmedBySw = (meanSw !== null && meanSw < 480);
+        const minRise = confirmedBySw ? 1.05 : (hasLargeSawtooth ? 1.45 : 1.85);
+        const mMin = confirmedBySw ? 0.45 : 0.56;
+        const mMax = confirmedBySw ? 1.75 : 1.45;
+        if (maxDist < 0.22 || maxRise < minRise) continue;
+        if (quad.mEff < mMin || quad.mEff > mMax || quad.r2 < 0.90) continue;
+
+        // Validated Vacuum NFE Parabola! Record nodes cleanly
+        combPts.forEach(pt => removedNodeMask[s][pt.k].add(pt.b));
+        nfeBranches.push({
+          spin: s,
+          gIdx,
+          e0Ev: Number(e0.toFixed(4)),
+          mEff: Number(quad.mEff.toFixed(3)),
+          r2: Number(quad.r2.toFixed(4)),
+          maxRiseEv: Number(maxRise.toFixed(3)),
+          meanAtomicPct: meanSw !== null ? Math.round(meanSw / 10) : null,
+          nPoints: combPts.length
+        });
+      }
+    }
+  }
+
+  let removedNodes = 0;
+  for (let s = 0; s < ns; s++) {
+    for (let ik = 0; ik < nk; ik++) removedNodes += removedNodeMask[s][ik].size;
+  }
+  if (!removedNodes) return emptyRes;
+
+  // Rebuild continuous crystal bands without masked NFE nodes (preserving ascending eigenvalue order per k)
+  const cleanKpts = kpts.map((kp, ik) => {
+    const newSpins = (kp.e || []).map((spArr, s) => {
+      const rem = removedNodeMask[s]?.[ik];
+      if (!rem || !rem.size) return spArr.slice();
+      return spArr.filter((_, b) => !rem.has(b));
+    });
+    return { ...kp, e: newSpins };
+  });
+  const bandsClean = { ...bandsObj, kpoints: cleanKpts };
+
+  // Also synchronize orbital projections if available
+  let projClean = orbProj;
+  if (orbProj && Array.isArray(orbProj.bands) && orbProj.bands.length) {
+    const nCh = orbProj.channels?.length || 0;
+    const pBySB = new Map();
+    orbProj.bands.forEach(pb => pBySB.set(`${pb.spin}|${pb.band}`, pb));
+    const hasAw = orbProj.bands.some(pb => Array.isArray(pb.aw));
+    const nAt = orbProj.proj_atoms?.length || 0;
+    const maxKeptByS = [];
+    for (let s = 0; s < ns; s++) {
+      let mx = 0;
+      for (let ik = 0; ik < nk; ik++) mx = Math.max(mx, cleanKpts[ik]?.e?.[s]?.length || 0);
+      maxKeptByS.push(mx);
+    }
+    const newProjBands = [];
+    for (let s = 0; s < ns; s++) {
+      for (let newB = 0; newB < maxKeptByS[s]; newB++) {
+        const eArr = new Array(nk).fill(0);
+        const wMat = Array.from({ length: nCh }, () => new Array(nk).fill(0));
+        const awMat = (hasAw && nAt >= 2) ? Array.from({ length: nAt }, () => new Array(nk).fill(0)) : null;
+        const swArr = hasSw ? new Array(nk).fill(1000) : null;
+        let anyInWin = false;
+        let origRefBand = null;
+        for (let ik = 0; ik < nk; ik++) {
+          const origArr = kpts[ik]?.e?.[s] || [];
+          const rem = removedNodeMask[s][ik];
+          let keptCount = 0;
+          let matchedOrigB = -1;
+          for (let ob = 0; ob < origArr.length; ob++) {
+            if (rem.has(ob)) continue;
+            if (keptCount === newB) { matchedOrigB = ob; break; }
+            keptCount++;
+          }
+          if (matchedOrigB >= 0) {
+            const ev = origArr[matchedOrigB];
+            eArr[ik] = Number.isFinite(ev) ? Number(ev.toFixed(5)) : 0;
+            if (Number.isFinite(ev) && ev >= -20.0 && ev <= 15.0) anyInWin = true;
+            const srcP = pBySB.get(`${s}|${matchedOrigB}`);
+            if (srcP) {
+              if (!origRefBand) origRefBand = srcP;
+              for (let c = 0; c < nCh; c++) wMat[c][ik] = srcP.w?.[c]?.[ik] || 0;
+              if (awMat && srcP.aw) for (let ai = 0; ai < nAt; ai++) awMat[ai][ik] = srcP.aw[ai]?.[ik] || 0;
+              if (swArr && srcP.sw) swArr[ik] = srcP.sw[ik] ?? 1000;
+            }
+          }
+        }
+        if (anyInWin && origRefBand) {
+          const bOut = { spin: s, band: newB, e: eArr, w: wMat };
+          if (awMat) bOut.aw = awMat;
+          if (swArr) bOut.sw = swArr;
+          newProjBands.push(bOut);
+        }
+      }
+    }
+    projClean = { ...orbProj, bands: newProjBands };
+  }
+
+  return {
+    bandsClean,
+    projClean,
+    removedNodes,
+    nfeBranches,
+    effectiveMasses: nfeBranches.map(br => br.mEff)
+  };
+}
+window.detectAndSuppressCastepNfeStates = detectAndSuppressCastepNfeStates;
+
+function buildCastepDipoleCorrectedElectronicView(job, dcModel, dipEnabled, dipUi = null) {
+  if (!job || !dipEnabled) {
     return {
       jobView: job,
       dcApplied: false,
       useRawBandsForElectronic: false,
       dcAtomShifts: null,
+      nfeInfo: null,
       stats: null
     };
   }
-  const hasOrbProj = Boolean(job.band_orb_proj?.proj_atoms?.length && job.band_orb_proj?.bands?.some(b => b.aw));
-  const srcBands = job.bandstr_bands || job.dos_bands || null;
-  const dvSlope = dcModel.dvSlopeEvPerA;
-  const dzMap = dcModel.atomDzByKey || {};
-  const atomShifts = dcModel.atomShiftByKey || {};
-  const hasPdosShifts = Boolean(job.pdos_bin_data?.channels?.length && Object.values(atomShifts).some(v => Math.abs(v) > 1e-6));
+  const nfeFilterOn = dipUi ? (dipUi.nfeFilter !== false) : true;
+  const srcBandsOrig = job.bandstr_bands || job.dos_bands || null;
+  let gapBefore = null;
+  const gapOpts = { castepText: `${job.castep_text || ""}\n${job.param_text || ""}`, scfDosObj: job.dos_bands || null };
+  if (srcBandsOrig) gapBefore = resolveCastepBandsVbmAndGap(srcBandsOrig, gapOpts);
+
+  // Step 1: Detect & suppress spurious Vacuum NFE parabolic bands induced by missing dipole correction / sawtooth field
+  let srcBands = srcBandsOrig;
+  let projWorking = job.band_orb_proj || null;
+  let nfeRes = { removedNodes: 0, nfeBranches: [], effectiveMasses: [] };
+  if (nfeFilterOn && srcBands && (!dcModel || !dcModel.nativeDipoleApplied)) {
+    nfeRes = detectAndSuppressCastepNfeStates(job, srcBands, dcModel, projWorking);
+    if (nfeRes.removedNodes > 0) {
+      srcBands = nfeRes.bandsClean;
+      projWorking = nfeRes.projClean;
+    }
+  }
+  const nfeRemoved = nfeRes.removedNodes > 0;
+
+  const canShiftPot = Boolean(dcModel && dcModel.canCorrect && !dcModel.nativeDipoleApplied);
+  const hasOrbProj = Boolean(projWorking?.proj_atoms?.length && projWorking?.bands?.some(b => b.aw));
+  const dvSlope = canShiftPot ? dcModel.dvSlopeEvPerA : 0.0;
+  const dzMap = dcModel?.atomDzByKey || {};
+  const atomShifts = canShiftPot ? (dcModel.atomShiftByKey || {}) : {};
+  const hasPdosShifts = Boolean(canShiftPot && job.pdos_bin_data?.channels?.length && Object.values(atomShifts).some(v => Math.abs(v) > 1e-6));
 
   let bandsDC = srcBands;
-  let projDC = job.band_orb_proj || null;
+  let projDC = projWorking;
   let bandApplied = false;
   let minShiftEv = 0, maxShiftEv = 0, statesShifted = 0;
 
-  if (srcBands && Array.isArray(srcBands.kpoints) && srcBands.kpoints.length && hasOrbProj) {
-    const pAtoms = job.band_orb_proj.proj_atoms;
+  // Step 2: Apply state-resolved internal potential shift δV_SC(<z>_nks) using atom-projected weights (if *.pdos_bin available)
+  if (canShiftPot && srcBands && Array.isArray(srcBands.kpoints) && srcBands.kpoints.length && hasOrbProj) {
+    const pAtoms = projWorking.proj_atoms;
     const pAtomDz = pAtoms.map(pa => dzMap[pa.atom] ?? dzMap[`${pa.element}|${pa.ion}`] ?? 0.0);
     const projMap = new Map();
-    job.band_orb_proj.bands.forEach(pb => {
+    projWorking.bands.forEach(pb => {
       projMap.set(`${pb.spin}|${pb.band}`, pb);
     });
 
@@ -7580,9 +8056,8 @@ function buildCastepDipoleCorrectedElectronicView(job, dcModel, dipEnabled) {
       ...kp,
       e: (kp.e || []).map(sp => sp.slice())
     }));
-    // Clone projection entries if present so Fat-Bands & sorted band ordering stay 1-to-1
     const projClones = new Map();
-    job.band_orb_proj.bands.forEach(pb => {
+    projWorking.bands.forEach(pb => {
       projClones.set(`${pb.spin}|${pb.band}`, {
         ...pb,
         e: pb.e ? pb.e.slice() : [],
@@ -7634,18 +8109,17 @@ function buildCastepDipoleCorrectedElectronicView(job, dcModel, dipEnabled) {
     bandApplied = statesShifted > 0;
     if (bandApplied) {
       bandsDC = { ...srcBands, kpoints: clonedKpts };
-      projDC = { ...job.band_orb_proj, bands: Array.from(projClones.values()) };
+      projDC = { ...projWorking, bands: Array.from(projClones.values()) };
     }
   }
 
-  let gapBefore = null, gapAfter = null;
-  if (srcBands) {
-    const gapOpts = { castepText: (job.castep_text || "") + "\n" + (job.param_text || ""), scfDosObj: job.dos_bands || null };
-    gapBefore = resolveCastepBandsVbmAndGap(srcBands, gapOpts);
-    gapAfter = bandApplied ? resolveCastepBandsVbmAndGap(bandsDC, gapOpts) : gapBefore;
+  let gapAfter = gapBefore;
+  if (bandsDC && (bandApplied || nfeRemoved)) {
+    gapAfter = resolveCastepBandsVbmAndGap(bandsDC, gapOpts);
   }
 
-  const jobView = bandApplied
+  const jobModified = bandApplied || nfeRemoved;
+  const jobView = jobModified
     ? {
         ...job,
         ...(job.bandstr_bands ? { bandstr_bands: bandsDC } : { dos_bands: bandsDC }),
@@ -7655,18 +8129,20 @@ function buildCastepDipoleCorrectedElectronicView(job, dcModel, dipEnabled) {
 
   return {
     jobView,
-    dcApplied: bandApplied || hasPdosShifts || dcModel.hasPotential,
+    dcApplied: jobModified || hasPdosShifts || Boolean(dcModel?.hasPotential && canShiftPot),
     bandApplied,
+    nfeRemoved,
     hasPdosShifts,
-    useRawBandsForElectronic: bandApplied,
+    useRawBandsForElectronic: jobModified,
     dcAtomShifts: hasPdosShifts ? atomShifts : null,
+    nfeInfo: nfeRemoved ? { branches: nfeRes.nfeBranches, removedNodes: nfeRes.removedNodes, effectiveMasses: nfeRes.effectiveMasses } : null,
     stats: {
       minShiftEv,
       maxShiftEv,
       deltaBandSpreadEv: maxShiftEv - minShiftEv,
-      gapBeforeEv: gapBefore?.hasGap ? gapBefore.gapEv : null,
-      gapAfterEv: gapAfter?.hasGap ? gapAfter.gapEv : null,
-      deltaGapEv: (gapBefore?.hasGap && gapAfter?.hasGap) ? (gapAfter.gapEv - gapBefore.gapEv) : null
+      gapBeforeEv: gapBefore?.hasGap ? gapBefore.gapEv : (gapBefore ? 0.0 : null),
+      gapAfterEv: gapAfter?.hasGap ? gapAfter.gapEv : (gapAfter ? 0.0 : null),
+      deltaGapEv: (gapBefore && gapAfter) ? ((gapAfter.hasGap ? gapAfter.gapEv : 0) - (gapBefore.hasGap ? gapBefore.gapEv : 0)) : null
     }
   };
 }
@@ -7693,7 +8169,7 @@ function syncCastepDipoleUiBadge(job, dcModel, dipView, dipUi) {
     if (dcModel.hasSoc && dcModel.canCorrect) {
       badge.textContent = `SOC • ΔΦ≈${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV`;
       badge.style.background = "#fef3c7"; badge.style.color = "#b45309"; badge.style.borderColor = "#fcd34d";
-      badge.title = "SOC detected without CASTEP dipole correction. Enable ⚖️ Dipole (SC) to remove spurious sawtooth field.";
+      badge.title = "SOC detected without CASTEP dipole correction. Enable ⚖️ Dipole (SC) to remove spurious sawtooth field & NFE vacuum states.";
     } else if (dcModel.canCorrect) {
       badge.textContent = `Off (ΔΦ≈${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV)`;
       badge.style.background = "#f1f5f9"; badge.style.color = "#475569"; badge.style.borderColor = "#cbd5e1";
@@ -7703,25 +8179,31 @@ function syncCastepDipoleUiBadge(job, dcModel, dipView, dipUi) {
     }
     return;
   }
-  if (!dcModel.hasPotential && !dcModel.canCorrect) {
-    badge.textContent = "No .cst_esp";
-    badge.style.background = "#fee2e2"; badge.style.color = "#b91c1c"; badge.style.borderColor = "#fecaca";
-    badge.title = "Requires *.cst_esp, *.pot_fmt, *Potential*.xcd, or .castep to quantify dipole slope.";
-    return;
-  }
+  const nfeCnt = dipView?.nfeInfo?.branches?.length || 0;
+  const nfeTag = nfeCnt > 0 ? ` • −${nfeCnt} NFE` : "";
   if (dipView?.bandApplied) {
     const stInfo = dipView.stats;
-    badge.textContent = `SC ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV (±${(0.5 * stInfo.deltaBandSpreadEv * 1000).toFixed(0)}meV)`;
+    badge.textContent = `SC ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV (±${(0.5 * stInfo.deltaBandSpreadEv * 1000).toFixed(0)}meV)${nfeTag}`;
     badge.style.background = "#eef2ff"; badge.style.color = "#3730a3"; badge.style.borderColor = "#c7d2fe";
-    badge.title = `Source: ${dcModel.sourceKind} | Screening: ${dcModel.epsSource} | State-resolved layer shift range: [${(stInfo.minShiftEv*1000).toFixed(1)}, +${(stInfo.maxShiftEv*1000).toFixed(1)}] meV`;
-  } else if (dcModel.hasPotential) {
+    badge.title = `Source: ${dcModel.sourceKind} | Screening: ${dcModel.epsSource} | State-resolved layer shift range: [${(stInfo.minShiftEv*1000).toFixed(1)}, +${(stInfo.maxShiftEv*1000).toFixed(1)}] meV${nfeCnt ? ` | Removed ${nfeCnt} vacuum NFE parabola(s)` : ""}`;
+  } else if (nfeCnt > 0) {
+    const mStr = dipView.nfeInfo.effectiveMasses.map(m => `${m.toFixed(2)}m₀`).join(",");
+    const phiTxt = dcModel.canCorrect ? `ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV • ` : "";
+    badge.textContent = `SC ${phiTxt}−${nfeCnt} NFE`;
+    badge.style.background = "#ecfdf5"; badge.style.color = "#047857"; badge.style.borderColor = "#6ee7b7";
+    badge.title = `Removed ${nfeCnt} spurious vacuum NFE parabolic band(s) near Γ (m* = ${mStr}) to restore intrinsic crystal gap.`;
+  } else if (dcModel.hasPotential && dcModel.canCorrect) {
     badge.textContent = `Vac SC ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV`;
     badge.style.background = "#f0f9ff"; badge.style.color = "#0369a1"; badge.style.borderColor = "#bae6fd";
-    badge.title = `Vacuum dipole correction applied (${dcModel.sourceKind}). Import *.pdos_bin to also resolve per-layer band eigenvalue shifts.`;
-  } else {
+    badge.title = `Vacuum dipole correction applied (${dcModel.sourceKind}). No vacuum NFE states detected; import *.pdos_bin for layer-by-layer band shift.`;
+  } else if (dcModel.canCorrect) {
     badge.textContent = `Approx ΔΦ≈${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV`;
     badge.style.background = "#f5f3ff"; badge.style.color = "#6d28d9"; badge.style.borderColor = "#ddd6fe";
     badge.title = `Estimated from ${dcModel.sourceKind}. Load *.cst_esp for exact DFT Kohn-Sham potential.`;
+  } else {
+    badge.textContent = "No NFE / Load .cst_esp";
+    badge.style.background = "#f1f5f9"; badge.style.color = "#475569"; badge.style.borderColor = "#cbd5e1";
+    badge.title = "Import *.cst_esp, *.pot_fmt, or *.castep for exact vacuum potential SC correction.";
   }
 }
 
@@ -8154,7 +8636,7 @@ function renderCastepElectronicPlots() {
     });
   }
   const dcModel = computeCastepSelfConsistentDipoleModel(job, dcUi);
-  const dipView = buildCastepDipoleCorrectedElectronicView(job, dcModel, dcUi.enabled);
+  const dipView = buildCastepDipoleCorrectedElectronicView(job, dcModel, dcUi.enabled, dcUi);
   const effJob = dipView.jobView;
   syncCastepDipoleUiBadge(job, dcModel, dipView, dcUi);
 
@@ -8413,12 +8895,16 @@ function renderCastepElectronicPlots() {
     let dipHtml = "";
     if (dcModel?.nativeDipoleApplied) {
       dipHtml = `<span style="color:#047857;"><strong>Dipole:</strong> CASTEP SC Active (ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(3)} eV)</span>`;
-    } else if (dcUi.enabled && dcModel?.canCorrect) {
-      const wfTxt = dcModel.hasAbsVac ? ` • Φ<sub>Bot/Top</sub>=${dcModel.wfBotEv.toFixed(2)}/${dcModel.wfTopEv.toFixed(2)} eV` : "";
+    } else if (dcUi.enabled && (dcModel?.canCorrect || dipView?.nfeRemoved)) {
+      const nfeTxt = dipView?.nfeRemoved
+        ? ` • Removed ${dipView.nfeInfo.branches.length} NFE vacuum state(s) (m*≈${dipView.nfeInfo.effectiveMasses.map(m => m.toFixed(2)).join("/")}m₀)`
+        : "";
+      const wfTxt = dcModel?.hasAbsVac ? ` • Φ<sub>Bot/Top</sub>=${dcModel.wfBotEv.toFixed(2)}/${dcModel.wfTopEv.toFixed(2)} eV` : "";
       const stTxt = dipView.bandApplied
         ? ` • δE∈[${(dipView.stats.minShiftEv*1000).toFixed(0)}, +${(dipView.stats.maxShiftEv*1000).toFixed(0)}] meV`
-        : (dcModel.hasPotential ? " • Vac SC (no .pdos_bin)" : "");
-      dipHtml = `<span style="color:#4338ca;"><strong>Dipole SC:</strong> ΔΦ<sub>SC</sub>=${Math.abs(dcModel.deltaPhiScEv).toFixed(3)} eV (ε⊥=${dcModel.eps2D.toFixed(2)})${wfTxt}${stTxt}</span>`;
+        : (dcModel?.hasPotential && !dipView?.nfeRemoved ? " • Vac SC (no .pdos_bin)" : "");
+      const phiStr = dcModel?.canCorrect ? `ΔΦ<sub>SC</sub>=${Math.abs(dcModel.deltaPhiScEv).toFixed(3)} eV (ε⊥=${dcModel.eps2D.toFixed(2)})` : "Vacuum NFE Filter";
+      dipHtml = `<span style="color:#4338ca;"><strong>Dipole SC:</strong> ${phiStr}${wfTxt}${stTxt}${nfeTxt}</span>`;
     } else if (dcModel?.hasSoc && dcModel.canCorrect) {
       dipHtml = `<span style="color:#b45309;"><strong>SOC Polarization:</strong> Uncorrected PBC slope (s=${dcModel.sVacEvPerA.toFixed(4)} eV/Å)</span>`;
     }
@@ -28969,6 +29455,7 @@ function resetCastepElectronicSettings() {
   _setCastepInputVal("castep-elec-zero-ref", "vbm_auto");
   _setCastepInputVal("castep-band-dipole-sc", false);
   _setCastepInputVal("castep-pot-dipole-sc", false);
+  _setCastepInputVal("castep-band-nfe-filter", true);
   _setCastepInputVal("castep-band-dipole-eps", "auto");
   _setCastepInputVal("castep-band-dipole-eps-custom", "4.5");
   const custEl = document.getElementById("castep-band-dipole-eps-custom");
@@ -29386,7 +29873,7 @@ function parseCastepFatBandFromPdosBinClient(arrayBuffer, filename, bandstrBands
             for (let c = 0; c < nCh; c++) acc[c] *= inv;
             if (aAcc) for (let ai = 0; ai < nAt; ai++) aAcc[ai] *= inv;
           }
-          bandW[b] = { cw: acc, aw: aAcc };
+          bandW[b] = { cw: acc, aw: aAcc, sw: Math.min(1.5, Math.max(0.0, sumW)) };
         }
         bySpin[sIdx] = bandW;
       }
@@ -29494,6 +29981,7 @@ function parseCastepFatBandFromPdosBinClient(arrayBuffer, filename, bandstrBands
 
         const wMat = Array.from({ length: nCh }, () => new Array(bsNk).fill(0));
         const awMat = nAt >= 2 ? Array.from({ length: nAt }, () => new Array(bsNk).fill(0)) : null;
+        const swArr = new Array(bsNk).fill(1000);
         for (let ik = 0; ik < bsNk; ik++) {
           const ev = eArr[ik];
           const matches = kMatches[ik];
@@ -29503,9 +29991,11 @@ function parseCastepFatBandFromPdosBinClient(arrayBuffer, filename, bandstrBands
             const baw = entry?.aw || null;
             if (bw) for (let c = 0; c < nCh; c++) wMat[c][ik] = Math.round(bw[c] * 1000);
             if (awMat && baw) for (let ai = 0; ai < nAt; ai++) awMat[ai][ik] = Math.round(baw[ai] * 1000);
+            if (Number.isFinite(entry?.sw)) swArr[ik] = Math.round(entry.sw * 1000);
           } else {
             const acc = new Float64Array(nCh);
             const aAcc = awMat ? new Float64Array(nAt) : null;
+            let swAcc = 0;
             let wSum = 0;
             for (let mi = 0; mi < matches.length; mi++) {
               const m = matches[mi];
@@ -29529,9 +30019,11 @@ function parseCastepFatBandFromPdosBinClient(arrayBuffer, filename, bandstrBands
               const entry = spinW[bestB];
               const bw = entry?.cw || entry;
               const baw = entry?.aw || null;
+              const bsw = Number.isFinite(entry?.sw) ? entry.sw : 1.0;
               if (bw && totK > 1e-6) {
                 for (let c = 0; c < nCh; c++) acc[c] += totK * bw[c];
                 if (aAcc && baw) for (let ai = 0; ai < nAt; ai++) aAcc[ai] += totK * baw[ai];
+                swAcc += totK * bsw;
                 wSum += totK;
               }
             }
@@ -29539,10 +30031,11 @@ function parseCastepFatBandFromPdosBinClient(arrayBuffer, filename, bandstrBands
               const inv = 1000.0 / wSum;
               for (let c = 0; c < nCh; c++) wMat[c][ik] = Math.round(acc[c] * inv);
               if (awMat && aAcc) for (let ai = 0; ai < nAt; ai++) awMat[ai][ik] = Math.round(aAcc[ai] * inv);
+              swArr[ik] = Math.min(1500, Math.max(0, Math.round(swAcc * inv)));
             }
           }
         }
-        const bOut = { spin: s, band: b, e: eArr, w: wMat };
+        const bOut = { spin: s, band: b, e: eArr, w: wMat, sw: swArr };
         if (awMat) bOut.aw = awMat;
         bandsOut.push(bOut);
       }
