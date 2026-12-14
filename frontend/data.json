@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:40:02.788Z",
+  "exported_at": "2026-12-14T06:40:05.558Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 15:39:57",
-      "updatedAtMs": 1797230397585,
+      "lastUpdatedAt": "2026-12-14 15:38:43",
+      "updatedAtMs": 1797230323518,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4807,8 +4807,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 15:39:57",
-      "updatedAtMs": 1797230397586,
+      "lastUpdatedAt": "2026-12-14 15:38:43",
+      "updatedAtMs": 1797230323518,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7005,8 +7005,8 @@
         "litReportRows": []
       },
       "groups": [],
-      "lastUpdatedAt": "2026-12-14 15:40:00",
-      "updatedAtMs": 1797230400217
+      "lastUpdatedAt": "2026-12-14 15:38:46",
+      "updatedAtMs": 1797230326115
     }
   },
   "user_groups": {
@@ -7017,20 +7017,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt.sep@gmail.com",
-        "lamvt@g.skku.edu"
+        "lamvt@g.skku.edu",
+        "lamvt.sep@gmail.com"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -7039,13 +7039,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -7244,32 +7244,6 @@
     },
     "tasks": [
       {
-        "id": "lbt_demo_1",
-        "date": "2026-12-14",
-        "title": "Run +0.8 V/Å CASTEP Optical Tensor (.ome_bin)",
-        "project": "MoSSe Photonics",
-        "category": "DFT Simulation",
-        "status": "Completed",
-        "progress": 100,
-        "hours": 3.5,
-        "notes": "700 eV cutoff, 15x15x1 k-mesh, SOC enabled.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
-        "id": "lbt_demo_2",
-        "date": "2026-12-14",
-        "title": "Extract 2D Rytova–Keldysh screening length r0",
-        "project": "MoSSe Photonics",
-        "category": "Post-Processing",
-        "status": "Completed",
-        "progress": 100,
-        "hours": 2.5,
-        "notes": "r0 invariant across c=18.75 A and c=35.0 A vacuum cells.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
         "id": "lbt_demo_3",
         "date": "2026-12-15",
         "title": "Ferroelectric NEB switching pathway (9 images)",
@@ -7324,26 +7298,6 @@
     ],
     "calcs": [
       {
-        "id": "lbc_demo_1",
-        "date": "2026-12-14",
-        "jobName": "MoSSe_Ez+0.8_Opt",
-        "code": "CASTEP",
-        "functional": "PBE+SOC",
-        "material": "MoSSe (P3m1)",
-        "calcType": "Optics",
-        "status": "Converged",
-        "cluster": "SKKU-HPC",
-        "cores": 64,
-        "wallHours": 4.2,
-        "ecut": "700 eV",
-        "kmesh": "18x18x1",
-        "resultSummary": "eps_par=18.2, Eg_opt=1.41 eV, r0=51.4 A",
-        "folderPath": "/scratch/mosse/E_+0.8/Optics",
-        "notes": "Clean convergence.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
         "id": "lbc_demo_2",
         "date": "2026-12-15",
         "jobName": "N2Si2P2Mo_FE_NEB",
@@ -7384,9 +7338,13 @@
         "updatedAtMs": 1797230392709
       }
     ],
-    "updatedAtMs": 1797230392709
+    "updatedAtMs": 1797230399816
   },
-  "deleted_lab_logbook_map": {},
+  "deleted_lab_logbook_map": {
+    "lbt_demo_1": 1797230397093,
+    "lbt_demo_2": 1797230397573,
+    "lbc_demo_1": 1797230399816
+  },
   "news_articles": [
     {
       "id": "news_1795853021503",
@@ -8277,34 +8235,34 @@
     "news_1796451530013"
   ],
   "deleted_news_articles_map": {
-    "news_20261119_001": 1797230397616,
-    "news_1795065626633": 1797230397616,
-    "news_1795064184580": 1797230397616,
-    "news_1795071397513": 1797230397616,
-    "news_1795072095532": 1797230397616,
-    "news_20240905_001": 1797230397616,
-    "news_1795850357516": 1797230397616,
-    "news_1795065759528": 1797230397616,
-    "news_1795135260574": 1797230397616,
-    "news_1795135298222": 1797230397616,
-    "news_1795135330461": 1797230397616,
-    "news_1795135354485": 1797230397616,
-    "news_1795135680362": 1797230397616,
-    "news_1795077188150": 1797230397616,
-    "news_1795149607560": 1797230397616,
-    "news_20251015_001": 1797230397616,
-    "news_1795184933021": 1797230397616,
-    "news_20261118_003": 1797230397616,
-    "news_20261115_002": 1797230397616,
-    "news_1795918510173": 1797230397616,
-    "news_1796451530013": 1797230397616
+    "news_20261119_001": 1797230323546,
+    "news_1795065626633": 1797230323546,
+    "news_1795064184580": 1797230323546,
+    "news_1795071397513": 1797230323546,
+    "news_1795072095532": 1797230323546,
+    "news_20240905_001": 1797230323546,
+    "news_1795850357516": 1797230323546,
+    "news_1795065759528": 1797230323546,
+    "news_1795135260574": 1797230323546,
+    "news_1795135298222": 1797230323546,
+    "news_1795135330461": 1797230323546,
+    "news_1795135354485": 1797230323546,
+    "news_1795135680362": 1797230323546,
+    "news_1795077188150": 1797230323546,
+    "news_1795149607560": 1797230323546,
+    "news_20251015_001": 1797230323546,
+    "news_1795184933021": 1797230323546,
+    "news_20261118_003": 1797230323546,
+    "news_20261115_002": 1797230323546,
+    "news_1795918510173": 1797230323546,
+    "news_1796451530013": 1797230323546
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797230397616
+    "si_1795850581075": 1797230323546
   },
   "news_regular_issues": [
     {
@@ -8329,8 +8287,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797230397616,
-    "ri_2026_1795851986937": 1797230397616
+    "ri_2026_1795851985745_1": 1797230323547,
+    "ri_2026_1795851986937": 1797230323547
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
