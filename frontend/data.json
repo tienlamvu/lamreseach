@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:10:48.944Z",
+  "exported_at": "2026-12-14T11:11:08.693Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:10:46",
-      "updatedAtMs": 1797246646922,
+      "lastUpdatedAt": "2026-12-14 20:11:06",
+      "updatedAtMs": 1797246666667,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,26 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797246666666_k41kq",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec7",
+            "lectureNum": 7,
+            "lectureTitle": "L7: Optical & KK",
+            "quizTitle": "Lecture 7 Mastery Check: Effective Mass, Mobility & Drude Transport",
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 6,
+            "autoSubmitted": false,
+            "submittedAtIso": "2026-12-14T11:11:06.666Z",
+            "submittedAtLocal": "2026-12-14 20:11:06"
+          },
           {
             "id": "dftq_1797246646921_9w8qd",
             "userEmail": "lamvt.sep@gmail.com",
