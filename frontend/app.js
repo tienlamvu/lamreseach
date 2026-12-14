@@ -2729,10 +2729,11 @@ async function pullCloudDatabaseInstant(silent = true) {
         );
       }
       if (Array.isArray(cloudDb.dft_lectures) && cloudDb.dft_lectures.length > 0) {
-        STATE.masterData.dft_lectures = cloudDb.dft_lectures;
-        window._SEED_DFT_LECTURES = cloudDb.dft_lectures;
-        STATE.dftLectures = cloudDb.dft_lectures;
-        try { localStorage.setItem("dft_theory_lectures_v4", JSON.stringify(cloudDb.dft_lectures)); } catch (e) {}
+        const upgCloudLecs = typeof normalizeDftLecturesList === "function" ? normalizeDftLecturesList(cloudDb.dft_lectures) : cloudDb.dft_lectures;
+        STATE.masterData.dft_lectures = upgCloudLecs;
+        window._SEED_DFT_LECTURES = upgCloudLecs;
+        STATE.dftLectures = upgCloudLecs;
+        try { localStorage.setItem("dft_theory_lectures_v5", JSON.stringify(upgCloudLecs)); } catch (e) {}
         if (typeof initDashboardDftCard === "function") initDashboardDftCard();
         if (typeof renderDftTheoryTab === "function") renderDftTheoryTab(null, true);
       }
@@ -3124,7 +3125,7 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     // Safely collect dft_lectures without risk of wiping custom admin lectures
     let localDftLectures = null;
     try {
-      const rawDft = localStorage.getItem("dft_theory_lectures_v4") || localStorage.getItem("dft_theory_lectures_v3") || localStorage.getItem("dft_theory_lectures_v2") || localStorage.getItem("dft_theory_lectures_v1");
+      const rawDft = localStorage.getItem("dft_theory_lectures_v5") || localStorage.getItem("dft_theory_lectures_v4") || localStorage.getItem("dft_theory_lectures_v3") || localStorage.getItem("dft_theory_lectures_v2") || localStorage.getItem("dft_theory_lectures_v1");
       if (rawDft) {
         const parsedDft = JSON.parse(rawDft);
         if (Array.isArray(parsedDft) && parsedDft.length > 0) localDftLectures = parsedDft;
@@ -17449,13 +17450,14 @@ async function loadStaticFallbackData() {
         );
       }
       if (Array.isArray(remoteData.dft_lectures) && remoteData.dft_lectures.length > 0) {
+        const upgRemoteLecs = typeof normalizeDftLecturesList === "function" ? normalizeDftLecturesList(remoteData.dft_lectures) : remoteData.dft_lectures;
         if (!STATE.masterData) STATE.masterData = {};
-        STATE.masterData.dft_lectures = remoteData.dft_lectures;
-        window._SEED_DFT_LECTURES = remoteData.dft_lectures;
-        if (!localStorage.getItem("dft_theory_lectures_v4")) {
-          STATE.dftLectures = remoteData.dft_lectures;
+        STATE.masterData.dft_lectures = upgRemoteLecs;
+        window._SEED_DFT_LECTURES = upgRemoteLecs;
+        if (!localStorage.getItem("dft_theory_lectures_v5")) {
+          STATE.dftLectures = upgRemoteLecs;
           try {
-            localStorage.setItem("dft_theory_lectures_v4", JSON.stringify(remoteData.dft_lectures));
+            localStorage.setItem("dft_theory_lectures_v5", JSON.stringify(upgRemoteLecs));
           } catch(e) {}
           if (typeof initDashboardDftCard === "function") initDashboardDftCard();
           if (typeof renderDftTheoryTab === "function") renderDftTheoryTab(null, true);
