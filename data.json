@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:54:01.603Z",
+  "exported_at": "2026-12-14T06:54:11.680Z",
   "profile": {
     "publications": [
       {
@@ -7202,7 +7202,7 @@
         "functional": "PBE+SOC",
         "material": "",
         "calcType": "SCF / Band+PDOS",
-        "status": "Queued",
+        "status": "Running",
         "cluster": "SKKU-HPC",
         "cores": 32,
         "wallHours": 2,
@@ -7212,10 +7212,10 @@
         "folderPath": "",
         "notes": "",
         "visibility": "Private",
-        "updatedAtMs": 1797231241095
+        "updatedAtMs": 1797231241942
       }
     ],
-    "updatedAtMs": 1797231241095
+    "updatedAtMs": 1797231241942
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
