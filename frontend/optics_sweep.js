@@ -21,6 +21,9 @@ window.OPTICS_SWEEP_STATE = {
   scissorsEv: 0.0,
   dEffA: 6.50,
   use2dRenorm: true,
+  alphaConv: "ms_castep",        // "ms_castep" (2k/lambda) | "standard_si" (4*pi*k/lambda)
+  useDrude: false,
+  drudeDampEv: 0.05,
   fitMode: "linear",             // "linear" | "quad" | "none"
   paramName: "Electric field",
   paramUnit: "V/Å",
@@ -227,163 +230,29 @@ function _optRampColor(idx, total) {
 // ============================================================================
 
 function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALPHA_MS_CONST, ctxGeom = null) {
+  if (typeof window.deriveCastepOpticalConstants === "function") {
+    return window.deriveCastepOpticalConstants(hwGrid, eps1, eps2, alphaConst, ctxGeom);
+  }
   const N = hwGrid.length;
-  const nArr = new Array(N);
-  const kArr = new Array(N);
-  const alphaCm = new Array(N);
-  const reflPct = new Array(N);
-  const lossArr = new Array(N);
-  const sigma1SCm = new Array(N);
-  const abs2dPct = new Array(N);
-  const sigma2dRatio = new Array(N);
-  const nEffArr = new Array(N);
-  const taucDirect = new Array(N);
-
-  const cLenA = Number(ctxGeom?.cLenA) || 18.75;
-  const volA3 = Number(ctxGeom?.volA3) || 175.0;
-  const eps1CellSrc = Array.isArray(ctxGeom?.eps1Cell) ? ctxGeom.eps1Cell : eps1;
-  const eps2CellSrc = Array.isArray(ctxGeom?.eps2Cell) ? ctxGeom.eps2Cell : eps2;
-
-  let intWe2 = 0;
-  let kkInt = 0;
-  for (let i = 0; i < N; i++) {
-    const w = hwGrid[i];
-    const e1 = eps1[i];
-    const e2 = Math.max(0, eps2[i]);
-    const e2Cell = Math.max(0, eps2CellSrc[i]);
-    const modE = Math.hypot(e1, e2);
-    const n = Math.sqrt(Math.max(0, 0.5 * (modE + e1)));
-    const k = Math.sqrt(Math.max(0, 0.5 * (modE - e1)));
-    const alpha = alphaConst * w * k;
-    const denomR = Math.max(1e-9, (n + 1) * (n + 1) + k * k);
-    const refl = ((n - 1) * (n - 1) + k * k) / denomR;
-    const loss = e2 / Math.max(1e-9, e1 * e1 + e2 * e2);
-    const sig1 = OPT_SIGMA1_S_CM_CONST * w * e2;
-    // Exact 2D vacuum-invariant optical sheet observables (Matthes-Pulci-Bechstedt PRB 2016)
-    abs2dPct[i] = ((w * cLenA) / 1973.269804) * e2Cell * 100.0;
-    sigma2dRatio[i] = ((w * cLenA) / 45.24212) * e2Cell;
-    if (i > 0) {
-      const dw = hwGrid[i] - hwGrid[i - 1];
-      const wPrev = hwGrid[i - 1];
-      const e2Prev = Math.max(0, eps2CellSrc[i - 1]);
-      intWe2 += 0.5 * (wPrev * e2Prev + w * e2Cell) * dw;
-      kkInt += 0.5 * (Math.max(0, eps2[i - 1]) / Math.max(0.02, wPrev) + e2 / Math.max(0.02, w)) * dw;
-    }
-    // Effective valence electron f-sum rule count: N_eff = 4.61942e-4 * V_A3 * int w*eps2 dw
-    nEffArr[i] = 4.61942e-4 * volA3 * intWe2;
-
-    nArr[i] = n;
-    kArr[i] = k;
-    alphaCm[i] = alpha;
-    reflPct[i] = refl;
-    lossArr[i] = loss;
-    sigma1SCm[i] = sig1;
-    const aw = alpha * w;
-    taucDirect[i] = aw * aw;
-  }
-
-  let taucGapEv = 0;
-  if (typeof fitTaucLinearEdge === "function") {
-    const taucArrUse = Array.isArray(ctxGeom?.taucRef) ? ctxGeom.taucRef : taucDirect;
-    const eps2FitUse = Array.isArray(ctxGeom?.eps2Fit) ? ctxGeom.eps2Fit : eps2;
-    const fit = fitTaucLinearEdge(hwGrid, taucArrUse, 0, eps2FitUse);
-    if (fit && Number.isFinite(fit.gapEv) && fit.gapEv > 0.05) taucGapEv = fit.gapEv;
-  } else {
-    const mx = Math.max(...eps2, 0);
-    for (let i = 0; i < N; i++) {
-      if (hwGrid[i] > 0.15 && eps2[i] >= mx * 0.05) { taucGapEv = hwGrid[i]; break; }
-    }
-  }
-
-  let maxAlpha = 0, maxAlphaE = 0, maxEps2 = 0, maxEps2E = 0, maxAbs2dPct = 0, maxAbs2dE = 0;
-  for (let i = 0; i < N; i++) {
-    if (alphaCm[i] > maxAlpha) { maxAlpha = alphaCm[i]; maxAlphaE = hwGrid[i]; }
-    if (eps2[i] > maxEps2) { maxEps2 = eps2[i]; maxEps2E = hwGrid[i]; }
-    if (abs2dPct[i] > maxAbs2dPct) { maxAbs2dPct = abs2dPct[i]; maxAbs2dE = hwGrid[i]; }
-  }
-  const eps1Static = eps1[0];
-  const eps1StaticCell = eps1CellSrc[0];
-  const nStatic = nArr[0];
-  // Exact 2D Rytova-Keldysh screening length r0 = (c/2)*(eps1_cell(0) - 1) [A] & polarizability alpha_2D = r0/(2*pi)
-  const r0Ang = Math.max(0, 0.5 * cLenA * (eps1StaticCell - 1.0));
-  const alpha2dAng = r0Ang / (2.0 * Math.PI);
-  const kkCheckEv = 1.0 + (2.0 / Math.PI) * kkInt;
-  const kkCoverageRatio = Math.abs(eps1Static - 1.0) > 1e-4
-    ? Math.min(1.5, Math.max(0.0, (kkCheckEv - 1.0) / (eps1Static - 1.0)))
-    : 1.0;
-
-  let nVis550 = nArr[0];
-  for (let i = 0; i < N - 1; i++) {
-    if (hwGrid[i] <= 2.254 && hwGrid[i + 1] >= 2.254) {
-      const t = (2.254 - hwGrid[i]) / Math.max(1e-9, hwGrid[i + 1] - hwGrid[i]);
-      nVis550 = nArr[i] + t * (nArr[i + 1] - nArr[i]);
-      break;
-    }
-  }
-
+  const zero = new Array(N).fill(0);
   return {
-    hwGrid, eps1, eps2, nArr, kArr, alphaCm,
-    reflectivity: reflPct,
-    loss: lossArr,
-    sigma1: sigma1SCm,
-    abs2dPct,
-    sigma2dRatio,
-    nEffArr,
-    nEffMax: nEffArr[N - 1] || 0,
-    taucDirect,
-    taucGapEv,
-    eps1Static,
-    eps1StaticCell,
-    nStatic,
-    nVis550,
-    r0Ang,
-    alpha2dAng,
-    kkCoverageRatio,
-    maxAlpha,
-    maxAlphaE,
-    maxEps2,
-    maxEps2E,
-    maxAbs2dPct,
-    maxAbs2dE
+    hwGrid, eps1, eps2, nArr: eps1.map(v => Math.sqrt(Math.max(1, v))), kArr: zero, alphaCm: zero,
+    reflectivity: zero, loss: zero, sigma1: zero, abs2dPct: zero, sigma2dRatio: zero, nEffArr: zero,
+    nEffMax: 0, taucDirect: zero, taucGapEv: 0, eps1Static: eps1[0] || 1, eps1StaticCell: eps1[0] || 1,
+    nStatic: 1, nVis550: 1, r0Ang: 0, alpha2dAng: 0, kkCoverageRatio: 1,
+    maxAlpha: 0, maxAlphaE: 0, maxEps2: 0, maxEps2E: 0, maxAbs2dPct: 0, maxAbs2dE: 0
   };
 }
 
 // Frequency-dependent Laturia (2018) complex 2D vacuum renormalization for in-plane (||) and out-of-plane (perp)
-function _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3) {
-  const N = hwGrid.length;
-  const is2D = Number.isFinite(cLenA) && Number.isFinite(dEffA) && cLenA > dEffA * 1.15;
-  if (!is2D || !cellPar || !cellPerp) return { dirPar2D: cellPar, dirPerp2D: cellPerp };
-  const ratio = cLenA / Math.max(0.5, dEffA);
-
-  const e1Par2D = new Array(N), e2Par2D = new Array(N);
-  const e1Perp2D = new Array(N), e2Perp2D = new Array(N);
-  for (let i = 0; i < N; i++) {
-    e1Par2D[i] = 1.0 + ratio * (cellPar.eps1[i] - 1.0);
-    e2Par2D[i] = Math.max(0, ratio * cellPar.eps2[i]);
-
-    // Complex capacitor-in-series: 1/eps_perp_2D = 1 - ratio*(1 - 1/eps_perp_cell)
-    const ep1 = cellPerp.eps1[i];
-    const ep2 = Math.max(0, cellPerp.eps2[i]);
-    const mag2 = Math.max(1e-9, ep1 * ep1 + ep2 * ep2);
-    const eta1 = ep1 / mag2;
-    const eta2 = -ep2 / mag2; // <= 0
-    const a = 1.0 - ratio * (1.0 - eta1);
-    const b = ratio * eta2;    // <= 0
-    const aSafe = a >= 0 ? Math.max(0.03, a) : Math.min(-0.03, a);
-    const den2 = Math.max(1e-6, aSafe * aSafe + b * b);
-    e1Perp2D[i] = aSafe / den2;
-    e2Perp2D[i] = Math.max(0, -b / den2);
+function _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3, alphaConst = OPT_ALPHA_MS_CONST) {
+  if (typeof window.renormCastep2dSpectra === "function") {
+    return window.renormCastep2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3, alphaConst);
   }
-  const dirPar2D = _optDeriveFullConstantsFromEps(hwGrid, e1Par2D, e2Par2D, OPT_ALPHA_MS_CONST, {
-    cLenA, volA3, eps1Cell: cellPar.eps1, eps2Cell: cellPar.eps2, taucRef: cellPar.taucDirect, eps2Fit: cellPar.eps2
-  });
-  const dirPerp2D = _optDeriveFullConstantsFromEps(hwGrid, e1Perp2D, e2Perp2D, OPT_ALPHA_MS_CONST, {
-    cLenA, volA3, eps1Cell: cellPerp.eps1, eps2Cell: cellPerp.eps2, taucRef: cellPerp.taucDirect, eps2Fit: cellPerp.eps2
-  });
-  return { dirPar2D, dirPerp2D };
+  return { dirPar2D: cellPar, dirPerp2D: cellPerp };
 }
 
-function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
+function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null, alphaConst = OPT_ALPHA_MS_CONST) {
   const N = hwGrid.length;
   const interp = typeof interpSortedXY === "function" ? interpSortedXY : ((pts, x) => pts[0]?.[1] || 0);
   const kk = typeof kramersKronigTransform === "function" ? kramersKronigTransform : ((w, e2, off) => w.map(() => off));
@@ -433,7 +302,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
       const p1 = wF.map((w, i) => [w, e1F[i]]), p2 = wF.map((w, i) => [w, e2F[i]]);
       for (let i = 0; i < N; i++) { eps1[i] = interp(p1, hwGrid[i]); eps2[i] = interp(p2, hwGrid[i]); }
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst, ctxGeom);
   }
   if (nPts && kPts) {
     for (let i = 0; i < N; i++) {
@@ -443,7 +312,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
       eps1[i] = n * n - k * k;
       eps2[i] = 2 * n * k;
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst, ctxGeom);
   }
   if (absPts) {
     const fullMax = Math.max(hwGrid[N - 1], absPts[absPts.length - 1][0]);
@@ -467,7 +336,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
       eps1[i] = n * n - k * k;
       eps2[i] = 2 * n * k;
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst, ctxGeom);
   }
   return null;
 }
@@ -476,28 +345,24 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
 //   eps_par_2D  = 1 + (c / d_eff) * (eps_par_cell - 1)
 //   eps_perp_2D = [ 1 - (c / d_eff) * (1 - 1 / eps_perp_cell) ]^-1
 function _optRenorm2dDielectric(epsParCell, epsPerpCell, cLenA, dEffA) {
+  if (typeof window.renormCastep2dDielectric === "function") {
+    return window.renormCastep2dDielectric(epsParCell, epsPerpCell, cLenA, dEffA);
+  }
   const is2D = Number.isFinite(cLenA) && Number.isFinite(dEffA) && cLenA > dEffA * 1.15;
   const ratio = is2D ? (cLenA / Math.max(0.5, dEffA)) : 1.0;
-  const epsPar2D = Number.isFinite(epsParCell) ? (1.0 + ratio * (epsParCell - 1.0)) : NaN;
-  let epsPerp2D = NaN;
-  if (Number.isFinite(epsPerpCell) && epsPerpCell > 0.05) {
-    if (!is2D) {
-      epsPerp2D = epsPerpCell;
-    } else {
-      const denom = 1.0 - ratio * (1.0 - 1.0 / epsPerpCell);
-      epsPerp2D = denom > 0.025 ? (1.0 / denom) : NaN;
-    }
-  }
-  return { is2D, ratio, epsPar2D, epsPerp2D };
+  return { is2D, ratio, epsPar2D: Number.isFinite(epsParCell) ? (1.0 + ratio * (epsParCell - 1.0)) : NaN, epsPerp2D: epsPerpCell };
 }
 
 function _optRecomputeAll() {
   const S = window.OPTICS_SWEEP_STATE;
-  const N = 300;
+  const N = 360;
   const emax = Math.max(2.0, Math.min(30.0, parseFloat(S.emaxEv) || 10.0));
-  const smearingEv = Math.max(0.02, Math.min(1.0, parseFloat(S.smearingEv) || 0.12));
+  const smearingEv = Math.max(0.02, Math.min(2.5, parseFloat(S.smearingEv) || 0.12));
   const scissorsEv = parseFloat(S.scissorsEv) || 0.0;
   const dEffA = Math.max(0.5, parseFloat(S.dEffA) || 6.50);
+  const alphaConst = S.alphaConv === "standard_si" ? 101354.614 : OPT_ALPHA_MS_CONST;
+  const useDrude = S.useDrude === true;
+  const drudeDampEv = Math.max(0.005, parseFloat(S.drudeDampEv) || 0.05);
 
   const hwGrid = new Array(N);
   for (let i = 0; i < N; i++) hwGrid[i] = 0.02 + (emax - 0.02) * (i / (N - 1));
@@ -519,12 +384,16 @@ function _optRecomputeAll() {
       const hPar  = projectOpticalTensor6(T.t6, "unpolarized", 0, 0, 1); // Exact in-plane (xx + yy)/2
       const hPerp = projectOpticalTensor6(T.t6, "polarized", 0, 0, 1);   // Exact out-of-plane zz
       const hPoly = projectOpticalTensor6(T.t6, "polycrystalline", 0, 0, 1);
-      const sPar  = solveOpticsFromRawHist(hPar,  T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
-      const sPerp = solveOpticsFromRawHist(hPerp, T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
-      const sPoly = solveOpticsFromRawHist(hPoly, T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
-      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, sPar.eps1,  sPar.eps2,  OPT_ALPHA_MS_CONST, ctxGeom);
-      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, sPerp.eps1, sPerp.eps2, OPT_ALPHA_MS_CONST, ctxGeom);
-      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, sPoly.eps1, sPoly.eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+      const hasWpTen = typeof projectScalarTensor6 === "function" && Array.isArray(T.plasma_ev_tensor);
+      const wpParDrude  = (useDrude && hasWpTen) ? Math.sqrt(projectScalarTensor6(T.plasma_ev_tensor, "unpolarized", 0, 0, 1)) : 0;
+      const wpPerpDrude = (useDrude && hasWpTen) ? Math.sqrt(projectScalarTensor6(T.plasma_ev_tensor, "polarized", 0, 0, 1)) : 0;
+      const wpPolyDrude = (useDrude && hasWpTen) ? Math.sqrt(projectScalarTensor6(T.plasma_ev_tensor, "polycrystalline", 0, 0, 1)) : 0;
+      const sPar  = solveOpticsFromRawHist(hPar,  T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, wpParDrude,  drudeDampEv, alphaConst);
+      const sPerp = solveOpticsFromRawHist(hPerp, T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, wpPerpDrude, drudeDampEv, alphaConst);
+      const sPoly = solveOpticsFromRawHist(hPoly, T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, wpPolyDrude, drudeDampEv, alphaConst);
+      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, sPar.eps1,  sPar.eps2,  alphaConst, ctxGeom);
+      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, sPerp.eps1, sPerp.eps2, alphaConst, ctxGeom);
+      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, sPoly.eps1, sPoly.eps2, alphaConst, ctxGeom);
       if (Array.isArray(T.plasma_ev) && T.plasma_ev.length >= 3) {
         const wx = Number(T.plasma_ev[0]) || 0, wy = Number(T.plasma_ev[1]) || 0, wz = Number(T.plasma_ev[2]) || 0;
         wpParEv = Math.sqrt(Math.max(0, 0.5 * (wx * wx + wy * wy)));
@@ -533,18 +402,18 @@ function _optRecomputeAll() {
       sourceTag = "Exact 3×3 *.ome_bin";
     } else if (c.demoSpecGenerator) {
       const gen = c.demoSpecGenerator(hwGrid, smearingEv, scissorsEv);
-      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Par,  gen.eps2Par,  OPT_ALPHA_MS_CONST, ctxGeom);
-      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Perp, gen.eps2Perp, OPT_ALPHA_MS_CONST, ctxGeom);
+      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Par,  gen.eps2Par,  alphaConst, ctxGeom);
+      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Perp, gen.eps2Perp, alphaConst, ctxGeom);
       const e1P = hwGrid.map((_, i) => (2 * gen.eps1Par[i] + gen.eps1Perp[i]) / 3);
       const e2P = hwGrid.map((_, i) => (2 * gen.eps2Par[i] + gen.eps2Perp[i]) / 3);
-      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, e1P, e2P, OPT_ALPHA_MS_CONST, ctxGeom);
+      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, e1P, e2P, alphaConst, ctxGeom);
       sourceTag = "Demo 3×3 Tensor";
     } else if (Array.isArray(c.opticalXcds) && c.opticalXcds.length) {
       // Separate in-plane vs out-of-plane XCD files if user exported directional XCDs
       const zXcds = c.opticalXcds.filter(x => /(?:^|[_\-\s(])(z|zz|out|perp|001)(?:$|[_\-\s.)])/i.test(`${x.filename} ${x.title}`));
       const xyXcds = c.opticalXcds.filter(x => !zXcds.includes(x));
-      const base = _optSolveFromXcds(xyXcds.length ? xyXcds : c.opticalXcds, hwGrid, scissorsEv, ctxGeom);
-      const zSol = zXcds.length ? _optSolveFromXcds(zXcds, hwGrid, scissorsEv, ctxGeom) : null;
+      const base = _optSolveFromXcds(xyXcds.length ? xyXcds : c.opticalXcds, hwGrid, scissorsEv, ctxGeom, alphaConst);
+      const zSol = zXcds.length ? _optSolveFromXcds(zXcds, hwGrid, scissorsEv, ctxGeom, alphaConst) : null;
       cellPar = base;
       cellPerp = zSol || base;
       cellPoly = base;
@@ -576,13 +445,13 @@ function _optRecomputeAll() {
     // Full frequency-dependent complex 2D slab spectra (Laturia 2018) when enabled & 2D vacuum detected
     let dirPar = cellPar, dirPerp = cellPerp, dirPoly = cellPoly;
     if (S.use2dRenorm && renInf.is2D && cellPar && cellPerp) {
-      const r2 = _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3);
+      const r2 = _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3, alphaConst);
       dirPar = r2.dirPar2D;
       if (Number.isFinite(renInf.epsPerp2D)) dirPerp = r2.dirPerp2D;
       if (cellPoly) {
         const e1Poly2D = hwGrid.map((_, i) => (2 * dirPar.eps1[i] + dirPerp.eps1[i]) / 3);
         const e2Poly2D = hwGrid.map((_, i) => (2 * dirPar.eps2[i] + dirPerp.eps2[i]) / 3);
-        dirPoly = _optDeriveFullConstantsFromEps(hwGrid, e1Poly2D, e2Poly2D, OPT_ALPHA_MS_CONST, {
+        dirPoly = _optDeriveFullConstantsFromEps(hwGrid, e1Poly2D, e2Poly2D, alphaConst, {
           cLenA, volA3, eps1Cell: cellPoly.eps1, eps2Cell: cellPoly.eps2, taucRef: cellPoly.taucDirect, eps2Fit: cellPoly.eps2
         });
       }
@@ -1092,12 +961,13 @@ function importActiveCastepJobToOptSweep() {
     if (typeof showToast === "function") showToast("No active CASTEP job loaded in Data Analysis.", "warning");
     return;
   }
+  const castepComb = [job.optics_castep_text || "", job.castep_text || ""].filter(Boolean).join("\n");
   const opticalXcds = Array.isArray(job.optical_xcds) && job.optical_xcds.length
     ? job.optical_xcds
     : (job.optical_xcd ? [job.optical_xcd] : []);
   const opticalTensor = job.optical_tensor || null;
   const polar = typeof parseCastepPolarizationData === "function"
-    ? parseCastepPolarizationData(job.castep_text || "", job.param_text || "", job.cell_text || "")
+    ? parseCastepPolarizationData(castepComb, job.param_text || "", job.cell_text || "")
     : { appliedEfield: null, spaceGroup: "", formula: job.seed || "Material", atoms: [] };
   const crys = typeof _ppExtractCrystalInfo === "function"
     ? _ppExtractCrystalInfo(job, polar)
@@ -1108,6 +978,22 @@ function importActiveCastepJobToOptSweep() {
     return;
   }
   if (S.cases.length && S.cases.every(c => c.isDemo)) S.cases = [];
+
+  // Synchronize optical solver parameters from Data Analysis -> Optical Tab so imported curve matches identically!
+  if (typeof getOpticalUiParams === "function") {
+    const uiP = getOpticalUiParams();
+    if (Number.isFinite(uiP.smearingEv)) S.smearingEv = Math.max(0.02, Math.min(2.5, uiP.smearingEv));
+    if (Number.isFinite(uiP.scissorsEv)) S.scissorsEv = Math.max(-5, Math.min(5, uiP.scissorsEv));
+    if (Number.isFinite(uiP.emax)) S.emaxEv = Math.max(2, Math.min(30, uiP.emax));
+    if (uiP.alphaConv) S.alphaConv = uiP.alphaConv;
+    S.useDrude = Boolean(uiP.useDrude);
+    if (Number.isFinite(uiP.drudeDampEv)) S.drudeDampEv = Math.max(0.005, uiP.drudeDampEv);
+    if (typeof uiP.use2dRenorm === "boolean" && document.getElementById("castep-opt-more-panel")?.style.display !== "none") {
+      S.use2dRenorm = uiP.use2dRenorm;
+      if (Number.isFinite(uiP.dEffA)) S.dEffA = uiP.dEffA;
+    }
+    _optSyncControlInputs();
+  }
 
   let paramVal = 0, paramSource = "default";
   if (Array.isArray(polar.appliedEfield)) {
@@ -1347,6 +1233,9 @@ function _optSyncControlInputs() {
   setV("opt-smear-input", S.smearingEv.toFixed(2));
   setV("opt-scissors-input", S.scissorsEv.toFixed(2));
   setV("opt-deff-input", S.dEffA.toFixed(2));
+  setV("opt-alpha-conv", S.alphaConv || "ms_castep");
+  setV("opt-drude-damp", (S.drudeDampEv || 0.05).toFixed(2));
+  setV("opt-use-drude", S.useDrude === true);
   setV("opt-fit-mode", S.fitMode);
   setV("opt-param-name", S.paramName);
   setV("opt-param-unit", S.paramUnit);
@@ -1364,6 +1253,9 @@ function resetOptSweepSettings() {
   S.scissorsEv = 0.0;
   S.dEffA = 6.50;
   S.use2dRenorm = true;
+  S.alphaConv = "ms_castep";
+  S.useDrude = false;
+  S.drudeDampEv = 0.05;
   S.fitMode = "linear";
   S.paramName = "Electric field";
   S.paramUnit = "V/Å";
@@ -1386,11 +1278,17 @@ function onOptSweepControlChange() {
   const em = parseFloat(document.getElementById("opt-emax-input")?.value);
   if (Number.isFinite(em) && em >= 2.0) S.emaxEv = Math.min(30, em);
   const sm = parseFloat(document.getElementById("opt-smear-input")?.value);
-  if (Number.isFinite(sm) && sm >= 0.02) S.smearingEv = Math.min(1.0, sm);
+  if (Number.isFinite(sm) && sm >= 0.02) S.smearingEv = Math.min(2.5, sm);
   const sc = parseFloat(document.getElementById("opt-scissors-input")?.value);
   if (Number.isFinite(sc)) S.scissorsEv = Math.max(-5, Math.min(5, sc));
   const de = parseFloat(document.getElementById("opt-deff-input")?.value);
   if (Number.isFinite(de) && de >= 0.5) S.dEffA = de;
+  const ac = document.getElementById("opt-alpha-conv")?.value;
+  if (ac) S.alphaConv = ac;
+  const drEl = document.getElementById("opt-use-drude");
+  if (drEl) S.useDrude = Boolean(drEl.checked);
+  const dd = parseFloat(document.getElementById("opt-drude-damp")?.value);
+  if (Number.isFinite(dd) && dd >= 0.005) S.drudeDampEv = Math.min(2.0, dd);
   S.fitMode = document.getElementById("opt-fit-mode")?.value || "linear";
   S.use2dRenorm = !!document.getElementById("opt-use-2d-renorm")?.checked;
   S.showGapMarkers = !!document.getElementById("opt-show-gap")?.checked;

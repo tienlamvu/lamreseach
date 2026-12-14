@@ -13116,7 +13116,9 @@ function getOpticalUiParams() {
   const alphaConv = document.getElementById("castep-opt-alpha-conv")?.value || "ms_castep";
   const fileSelVal = document.getElementById("castep-opt-file-select")?.value || "auto";
   const xAxisMode = document.getElementById("castep-opt-xaxis")?.value || "ev";
-  return { calcMode, vx, vy, vz, emax, smearingEv, scissorsEv, useDrude, plasmaEv, drudeDampEv, alphaConv, fileSelVal, xAxisMode };
+  const use2dRenorm = document.getElementById("castep-opt-use-2d")?.checked === true;
+  const dEffA = Math.max(0.5, Math.min(100.0, parseFloat(document.getElementById("castep-opt-deff")?.value) || 6.50));
+  return { calcMode, vx, vy, vz, emax, smearingEv, scissorsEv, useDrude, plasmaEv, drudeDampEv, alphaConv, fileSelVal, xAxisMode, use2dRenorm, dEffA };
 }
 
 function formatOpticalGeomLabel(calcMode, vx, vy, vz) {
@@ -13226,6 +13228,7 @@ async function ensureJobOpticalTensorHydrated(job) {
       const bndE = entries.find(([n]) => /_optics\.bands$/i.test(n));
       const casE = entries.find(([n]) => /_optics\.castep$/i.test(n));
       const celE = entries.find(([n]) => /_optics\.cell$/i.test(n));
+      const parE = entries.find(([n]) => /\.param$/i.test(n));
       if (omeE && (job.optics_bands || bndE)) {
         if (!job.optics_bands && bndE) {
           const bt = await readFromFileOrHandle(bndE[1], false);
@@ -13233,13 +13236,16 @@ async function ensureJobOpticalTensorHydrated(job) {
           job.optics_bands_file = bndE[0];
         }
         const optCasTxt = job.optics_castep_text || (casE ? await readFromFileOrHandle(casE[1], false) : "");
+        const paramTxt = job.param_text || (parE ? await readFromFileOrHandle(parE[1], false) : "");
+        if (paramTxt && !job.param_text) job.param_text = paramTxt;
+        const casCtx = [optCasTxt, job.castep_text || "", paramTxt].filter(Boolean).join("\n");
         const optCelTxt = celE ? await readFromFileOrHandle(celE[1], false) : (job.cell_text || "");
         const buf = await readFromFileOrHandle(omeE[1], true);
         if (buf && job.optics_bands) {
           job.ome_bin_file = omeE[0];
           if (casE) job.optics_castep_file = casE[0];
           const tensor = parseCastepOmeBinArrayBuffer(
-            buf, job.optics_bands, optCelTxt || "", optCasTxt || "",
+            buf, job.optics_bands, optCelTxt || "", casCtx || "",
             omeE[0], job.optics_castep_file || job.optics_bands_file || omeE[0]
           );
           if (tensor) {
@@ -13287,14 +13293,19 @@ async function pickCastepOpticsFolder() {
     try {
       const dirHandle = await window.showDirectoryPicker({ mode: "read" });
       const files = [];
-      for await (const entry of dirHandle.values()) {
-        if (entry.kind === "file") {
-          const low = entry.name.toLowerCase();
-          if (/\.(ome_bin|cst_ome|bands|cell|castep|xcd|csv|dat|txt)$/i.test(low)) {
-            files.push(await entry.getFile());
+      const scanDir = async (dh, depth) => {
+        for await (const entry of dh.values()) {
+          if (entry.kind === "file") {
+            const low = entry.name.toLowerCase();
+            if (/\.(ome_bin|cst_ome|bands|cell|castep|param|xcd|csv|dat|txt)$/i.test(low)) {
+              files.push(await entry.getFile());
+            }
+          } else if (entry.kind === "directory" && depth < 2) {
+            await scanDir(entry, depth + 1);
           }
         }
-      }
+      };
+      await scanDir(dirHandle, 0);
       if (!files.length) {
         if (typeof showToast === "function") showToast(`No CASTEP optical files (*_Optics.castep, *.ome_bin, *_Optics.bands, *.xcd) found in "${dirHandle.name}".`, "warning");
         return;
@@ -13312,7 +13323,7 @@ window.pickCastepOpticsFolder = pickCastepOpticsFolder;
 
 async function handleCastepOpticalFolderFallback(event) {
   const rawFiles = Array.from(event.target?.files || []);
-  const files = rawFiles.filter(f => /\.(ome_bin|cst_ome|bands|cell|castep|xcd|csv|dat|txt)$/i.test(f.name));
+  const files = rawFiles.filter(f => /\.(ome_bin|cst_ome|bands|cell|castep|param|xcd|csv|dat|txt)$/i.test(f.name));
   if (files.length) {
     const dirName = (files[0].webkitRelativePath || "").split("/")[0] || "Optical Folder";
     await ingestOpticalFilesIntoActiveJob(files, dirName);
@@ -13407,12 +13418,24 @@ async function ingestOpticalFilesIntoActiveJob(files, folderLabel = "Imported Op
       const b = parseCastepBandsTextClient(txt);
       if (b) { job.optics_bands = b; job.optics_bands_file = f.name; added++; }
     } else if (low.endsWith("_optics.cell") || (low.endsWith(".cell") && !optCellText)) {
-      optCellText = await f.text();
+      const txt = await f.text();
+      if (low.endsWith("_optics.cell")) optCellText = txt;
+      else if (!job.cell_text) { job.cell_text = txt; optCellText = txt; }
       job.optics_cell_file = f.name;
       added++;
-    } else if (low.endsWith("_optics.castep") || (low.endsWith(".castep") && !job.optics_castep_file)) {
-      job.optics_castep_text = await f.text();
-      job.optics_castep_file = f.name;
+    } else if (low.endsWith(".param")) {
+      const txt = await f.text();
+      if (!job.param_text || txt.length > job.param_text.length) job.param_text = txt;
+      added++;
+    } else if (low.endsWith("_optics.castep") || low.endsWith(".castep")) {
+      const txt = await f.text();
+      if (low.endsWith("_optics.castep")) {
+        job.optics_castep_text = txt;
+        job.optics_castep_file = f.name;
+      } else if (!job.castep_text || txt.length > job.castep_text.length) {
+        job.castep_text = txt;
+        if (!job.optics_castep_text) { job.optics_castep_text = txt; job.optics_castep_file = f.name; }
+      }
       added++;
     } else if (low.endsWith(".xcd")) {
       const txt = await f.text();
@@ -13435,8 +13458,9 @@ async function ingestOpticalFilesIntoActiveJob(files, folderLabel = "Imported Op
   }
 
   if (job._pendingOmeBuf && job.optics_bands) {
+    const casCtx = [job.optics_castep_text || "", job.castep_text || "", job.param_text || ""].filter(Boolean).join("\n");
     const tensor = parseCastepOmeBinArrayBuffer(
-      job._pendingOmeBuf, job.optics_bands, optCellText, job.optics_castep_text || "",
+      job._pendingOmeBuf, job.optics_bands, optCellText, casCtx,
       job.ome_bin_file || "Optics.ome_bin", job.optics_castep_file || job.optics_bands_file || job.ome_bin_file
     );
     if (tensor) {
@@ -13760,15 +13784,238 @@ function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv, refEps2Arr = null) {
   return { gapEv, slope, intercept, xStart: gapEv, xEnd: fitPts[n - 1][0] };
 }
 
+// Shared Single-Source-of-Truth Optical Physics Core (Synchronized between Data Analysis & Post-Data Tab 5)
+
+function resolveCastepOpticalCellGeom(job) {
+  const BOHR_ANG = typeof BOHR_TO_ANG !== "undefined" ? BOHR_TO_ANG : 0.529177210903;
+  const vb = job?.optics_bands?.vecs_bohr;
+  if (Array.isArray(vb) && vb.length === 3) {
+    const a = vb[0], b = vb[1], c = vb[2];
+    const det = Math.abs(
+      a[0] * (b[1] * c[2] - b[2] * c[1]) -
+      a[1] * (b[0] * c[2] - b[2] * c[0]) +
+      a[2] * (b[0] * c[1] - b[1] * c[0])
+    );
+    const cBohr = Math.hypot(c[0] || 0, c[1] || 0, c[2] || 0);
+    const volA3 = Number(job?.optical_tensor?.vol_a3) > 5 ? Number(job.optical_tensor.vol_a3) : (det * BOHR_ANG * BOHR_ANG * BOHR_ANG);
+    const cLenA = cBohr * BOHR_ANG;
+    if (volA3 > 5 && cLenA > 2) return { volA3, cLenA, hasGeom: true };
+  }
+  const active = typeof getActiveStructureCellVolAndC === "function" ? getActiveStructureCellVolAndC() : { vol: 1.0, cLen: 1.0 };
+  if (active.vol > 5 && active.cLen > 2) return { volA3: active.vol, cLenA: active.cLen, hasGeom: true };
+  if (job?.cell_text && typeof _ppExtractCrystalInfo === "function") {
+    const crys = _ppExtractCrystalInfo({ seed: job.seed, cell_text: job.cell_text }, {});
+    if (crys?.vol > 5 && crys?.cLen > 2) return { volA3: crys.vol, cLenA: crys.cLen, hasGeom: true };
+  }
+  return { volA3: 175.0, cLenA: 18.75, hasGeom: false };
+}
+window.resolveCastepOpticalCellGeom = resolveCastepOpticalCellGeom;
+
+function renormCastep2dDielectric(epsParCell, epsPerpCell, cLenA, dEffA) {
+  const is2D = Number.isFinite(cLenA) && Number.isFinite(dEffA) && cLenA > dEffA * 1.15;
+  const ratio = is2D ? (cLenA / Math.max(0.5, dEffA)) : 1.0;
+  const epsPar2D = Number.isFinite(epsParCell) ? (1.0 + ratio * (epsParCell - 1.0)) : NaN;
+  let epsPerp2D = NaN;
+  if (Number.isFinite(epsPerpCell) && epsPerpCell > 0.05) {
+    if (!is2D) {
+      epsPerp2D = epsPerpCell;
+    } else {
+      const denom = 1.0 - ratio * (1.0 - 1.0 / epsPerpCell);
+      epsPerp2D = denom > 0.025 ? (1.0 / denom) : NaN;
+    }
+  }
+  return { is2D, ratio, epsPar2D, epsPerp2D };
+}
+window.renormCastep2dDielectric = renormCastep2dDielectric;
+
+function deriveCastepOpticalConstants(hwGrid, eps1, eps2, alphaConst = 16131.087, ctxGeom = null) {
+  const N = hwGrid.length;
+  const nArr = new Array(N);
+  const kArr = new Array(N);
+  const alphaCm = new Array(N);
+  const reflPct = new Array(N);
+  const lossArr = new Array(N);
+  const sigma1SCm = new Array(N);
+  const cond1Fs = new Array(N);
+  const cond2Fs = new Array(N);
+  const abs2dPct = new Array(N);
+  const sigma2dRatio = new Array(N);
+  const nEffArr = new Array(N);
+  const taucDirect = new Array(N);
+  const taucDirArr10k = new Array(N);
+  const taucIndArr10k = new Array(N);
+
+  const cLenA = Number(ctxGeom?.cLenA) || 18.75;
+  const volA3 = Number(ctxGeom?.volA3) || 175.0;
+  const eps1CellSrc = Array.isArray(ctxGeom?.eps1Cell) ? ctxGeom.eps1Cell : eps1;
+  const eps2CellSrc = Array.isArray(ctxGeom?.eps2Cell) ? ctxGeom.eps2Cell : eps2;
+
+  let intWe2 = 0;
+  let kkInt = 0;
+  for (let i = 0; i < N; i++) {
+    const w = hwGrid[i];
+    const e1 = eps1[i];
+    const e2 = Math.max(0, eps2[i]);
+    const e2Cell = Math.max(0, eps2CellSrc[i]);
+    const modE = Math.hypot(e1, e2);
+    const n = Math.sqrt(Math.max(0, 0.5 * (modE + e1)));
+    const k = Math.sqrt(Math.max(0, 0.5 * (modE - e1)));
+    const alpha = alphaConst * w * k;
+    const denomR = Math.max(1e-9, (n + 1) * (n + 1) + k * k);
+    const refl = Math.max(0, Math.min(1, ((n - 1) * (n - 1) + k * k) / denomR));
+    const loss = e2 / Math.max(1e-9, e1 * e1 + e2 * e2);
+    const sig1 = 134.5044 * w * e2;
+    const wFs = w * 1.51926745;
+    cond1Fs[i] = (wFs * e2) / (4.0 * Math.PI);
+    cond2Fs[i] = -(wFs * (e1 - 1.0)) / (4.0 * Math.PI);
+
+    // Vacuum-invariant 2D sheet absorbance & normalized optical conductivity (Matthes-Pulci-Bechstedt)
+    abs2dPct[i] = ((w * cLenA) / 1973.269804) * e2Cell * 100.0;
+    sigma2dRatio[i] = ((w * cLenA) / 45.24212) * e2Cell;
+    if (i > 0) {
+      const dw = hwGrid[i] - hwGrid[i - 1];
+      const wPrev = hwGrid[i - 1];
+      const e2Prev = Math.max(0, eps2CellSrc[i - 1]);
+      intWe2 += 0.5 * (wPrev * e2Prev + w * e2Cell) * dw;
+      kkInt += 0.5 * (Math.max(0, eps2[i - 1]) / Math.max(0.02, wPrev) + e2 / Math.max(0.02, w)) * dw;
+    }
+    nEffArr[i] = 4.61942e-4 * volA3 * intWe2;
+
+    nArr[i] = n;
+    kArr[i] = k;
+    alphaCm[i] = alpha;
+    reflPct[i] = refl;
+    lossArr[i] = loss;
+    sigma1SCm[i] = sig1;
+    const aw = alpha * w;
+    taucDirect[i] = aw * aw;
+    const aNorm = alpha / 10000.0;
+    taucDirArr10k[i] = (aNorm * w) * (aNorm * w);
+    taucIndArr10k[i] = Math.sqrt(Math.max(0, aNorm * w));
+  }
+
+  let taucFitDirect = { gapEv: Number(ctxGeom?.fallbackGapEv) || 0, slope: 0, intercept: 0, xStart: 0, xEnd: 0 };
+  let taucFitIndirect = { gapEv: Number(ctxGeom?.fallbackGapEv) || 0, slope: 0, intercept: 0, xStart: 0, xEnd: 0 };
+  let taucGapEv = 0;
+  const taucArrUse = Array.isArray(ctxGeom?.taucRef) ? ctxGeom.taucRef : taucDirect;
+  const eps2FitUse = Array.isArray(ctxGeom?.eps2Fit) ? ctxGeom.eps2Fit : eps2;
+  const fbEv = Number(ctxGeom?.fallbackGapEv) || 0;
+  taucFitDirect = fitTaucLinearEdge(hwGrid, taucArrUse, fbEv, eps2FitUse);
+  taucFitIndirect = fitTaucLinearEdge(hwGrid, taucIndArr10k, fbEv, eps2FitUse);
+  if (taucFitDirect && Number.isFinite(taucFitDirect.gapEv) && taucFitDirect.gapEv > 0.05) {
+    taucGapEv = taucFitDirect.gapEv;
+  }
+
+  let maxAlpha = 0, maxAlphaE = 0, maxEps2 = 0, maxEps2E = 0, maxLoss = 0, maxLossE = 0, maxAbs2dPct = 0, maxAbs2dE = 0;
+  for (let i = 0; i < N; i++) {
+    if (alphaCm[i] > maxAlpha) { maxAlpha = alphaCm[i]; maxAlphaE = hwGrid[i]; }
+    if (eps2[i] > maxEps2) { maxEps2 = eps2[i]; maxEps2E = hwGrid[i]; }
+    if (lossArr[i] > maxLoss) { maxLoss = lossArr[i]; maxLossE = hwGrid[i]; }
+    if (abs2dPct[i] > maxAbs2dPct) { maxAbs2dPct = abs2dPct[i]; maxAbs2dE = hwGrid[i]; }
+  }
+
+  const eps1Static = eps1[0];
+  const eps1StaticCell = eps1CellSrc[0];
+  const nStatic = nArr[0];
+  const r0Ang = Math.max(0, 0.5 * cLenA * (eps1StaticCell - 1.0));
+  const alpha2dAng = r0Ang / (2.0 * Math.PI);
+  const kkCheckEv = 1.0 + (2.0 / Math.PI) * kkInt;
+  const kkCoverageRatio = Math.abs(eps1Static - 1.0) > 1e-4
+    ? Math.min(1.5, Math.max(0.0, (kkCheckEv - 1.0) / (eps1Static - 1.0)))
+    : 1.0;
+
+  let nVis550 = nArr[0];
+  for (let i = 0; i < N - 1; i++) {
+    if (hwGrid[i] <= 2.254 && hwGrid[i + 1] >= 2.254) {
+      const t = (2.254 - hwGrid[i]) / Math.max(1e-9, hwGrid[i + 1] - hwGrid[i]);
+      nVis550 = nArr[i] + t * (nArr[i + 1] - nArr[i]);
+      break;
+    }
+  }
+
+  return {
+    hwGrid, eps1, eps2, nArr, kArr, alphaCm,
+    reflectivity: reflPct,
+    loss: lossArr,
+    sigma1: sigma1SCm,
+    cond1Fs, cond2Fs,
+    abs2dPct,
+    sigma2dRatio,
+    nEffArr,
+    nEffMax: nEffArr[N - 1] || 0,
+    taucDirect,
+    taucDirArr10k,
+    taucIndArr10k,
+    taucFitDirect,
+    taucFitIndirect,
+    taucGapEv,
+    eps1Static,
+    eps1StaticCell,
+    nStatic,
+    nVis550,
+    r0Ang,
+    alpha2dAng,
+    kkCoverageRatio,
+    maxAlpha, maxAlphaE,
+    maxEps2, maxEps2E,
+    maxLoss, maxLossE,
+    maxAbs2dPct, maxAbs2dE
+  };
+}
+window.deriveCastepOpticalConstants = deriveCastepOpticalConstants;
+
+function renormCastep2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3, alphaConst = 16131.087, renStatic = null) {
+  const N = hwGrid.length;
+  const ren = renStatic || renormCastep2dDielectric(
+    cellPar?.eps1Static ?? NaN,
+    cellPerp?.eps1Static ?? NaN,
+    cLenA, dEffA
+  );
+  if (!ren.is2D || !cellPar || !cellPerp) return { dirPar2D: cellPar, dirPerp2D: cellPerp, ren };
+  const ratio = ren.ratio;
+
+  const e1Par2D = new Array(N), e2Par2D = new Array(N);
+  const e1Perp2D = new Array(N), e2Perp2D = new Array(N);
+  const canRenPerp = Number.isFinite(ren.epsPerp2D);
+  for (let i = 0; i < N; i++) {
+    e1Par2D[i] = 1.0 + ratio * (cellPar.eps1[i] - 1.0);
+    e2Par2D[i] = Math.max(0, ratio * cellPar.eps2[i]);
+    if (canRenPerp) {
+      const ep1 = cellPerp.eps1[i];
+      const ep2 = Math.max(0, cellPerp.eps2[i]);
+      const mag2 = Math.max(1e-9, ep1 * ep1 + ep2 * ep2);
+      const eta1 = ep1 / mag2;
+      const eta2 = -ep2 / mag2;
+      const a = 1.0 - ratio * (1.0 - eta1);
+      const b = ratio * eta2;
+      const aSafe = a >= 0 ? Math.max(0.03, a) : Math.min(-0.03, a);
+      const den2 = Math.max(1e-6, aSafe * aSafe + b * b);
+      e1Perp2D[i] = aSafe / den2;
+      e2Perp2D[i] = Math.max(0, -b / den2);
+    } else {
+      e1Perp2D[i] = cellPerp.eps1[i];
+      e2Perp2D[i] = cellPerp.eps2[i];
+    }
+  }
+  const dirPar2D = deriveCastepOpticalConstants(hwGrid, e1Par2D, e2Par2D, alphaConst, {
+    cLenA, volA3, eps1Cell: cellPar.eps1, eps2Cell: cellPar.eps2, taucRef: cellPar.taucDirect, eps2Fit: cellPar.eps2
+  });
+  const dirPerp2D = canRenPerp
+    ? deriveCastepOpticalConstants(hwGrid, e1Perp2D, e2Perp2D, alphaConst, {
+        cLenA, volA3, eps1Cell: cellPerp.eps1, eps2Cell: cellPerp.eps2, taucRef: cellPerp.taucDirect, eps2Fit: cellPerp.eps2
+      })
+    : cellPerp;
+  return { dirPar2D, dirPerp2D, ren };
+}
+window.renormCastep2dSpectra = renormCastep2dSpectra;
+
 function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
   if (!job) return null;
   const p = getOpticalUiParams();
-  const { calcMode, vx, vy, vz, emax, smearingEv, scissorsEv, useDrude, plasmaEv, drudeDampEv, alphaConv, fileSelVal } = p;
-
-  // Absorption conversion constant:
-  //   Materials Studio CASTEP convention: alpha = 2*E*k / (h*c) = 16131.087 * E(eV) * k  [2k/lambda]
-  //   Standard Physics / SI convention  : alpha = 4*pi*E*k / (h*c) = 101354.614 * E(eV) * k [4*pi*k/lambda]
+  const { calcMode, vx, vy, vz, emax, smearingEv, scissorsEv, useDrude, plasmaEv, drudeDampEv, alphaConv, fileSelVal, use2dRenorm, dEffA } = p;
   const ALPHA_CONST = alphaConv === "standard_si" ? 101354.614 : 16131.087;
+  const geom = resolveCastepOpticalCellGeom(job);
+  const can2D = Boolean(use2dRenorm) && geom.cLenA > dEffA * 1.15;
 
   const allXcds = Array.isArray(job.optical_xcds) && job.optical_xcds.length
     ? job.optical_xcds
@@ -13792,29 +14039,73 @@ function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
   let isLiveTensor = false;
   let anisotropyData = null;
 
+  let eps1CellRef = null, eps2CellRef = null, taucCellRef = null;
+  let r0ParCellAng = null;
+
   if (wantTensor) {
     isLiveTensor = true;
     const T = job.optical_tensor;
-    const projHist = projectOpticalTensor6(T.t6, calcMode, vx, vy, vz);
-    const solved = solveOpticsFromRawHist(projHist, T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, plasmaEv, drudeDampEv, ALPHA_CONST);
-    eps1 = solved.eps1; eps2 = solved.eps2; nArr = solved.nArr; kArr = solved.kArr; alphaCm = solved.alphaCm;
-    sourceBadge = `Exact CASTEP 3×3 Tensor (${T.results_file || T.source_file})`;
-    metaTitle = `${geomLabel} • Smearing ${smearingEv.toFixed(2)} eV • Scissors ${scissorsEv >= 0 ? "+" : ""}${scissorsEv.toFixed(2)} eV`;
+    const normV = Math.hypot(vx, vy, vz) || 1.0;
+    const cosZ = (calcMode === "polycrystalline") ? 0 : (vz / normV);
+    const cosZ2 = cosZ * cosZ;
 
-    if (includeAnisotropy) {
-      const solveDir = (m, x, y, z) => {
-        const h = projectOpticalTensor6(T.t6, m, x, y, z);
-        const wpDir = useDrude ? (plasmaEv > 0 ? plasmaEv : Math.sqrt(projectScalarTensor6(T.plasma_ev_tensor, m, x, y, z))) : 0;
-        return solveOpticsFromRawHist(h, T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, wpDir, drudeDampEv, ALPHA_CONST);
-      };
+    const solveDir = (m, x, y, z) => {
+      const h = projectOpticalTensor6(T.t6, m, x, y, z);
+      const wpDir = useDrude ? (plasmaEv > 0 ? plasmaEv : Math.sqrt(projectScalarTensor6(T.plasma_ev_tensor, m, x, y, z))) : 0;
+      return solveOpticsFromRawHist(h, T.dE || 0.05, T.e_max || 80.0, hwGrid, smearingEv, scissorsEv, useDrude, wpDir, drudeDampEv, ALPHA_CONST);
+    };
+
+    const rawActive = solveDir(calcMode, vx, vy, vz);
+    eps1 = rawActive.eps1.slice(); eps2 = rawActive.eps2.slice();
+    nArr = rawActive.nArr.slice(); kArr = rawActive.kArr.slice(); alphaCm = rawActive.alphaCm.slice();
+    eps1CellRef = rawActive.eps1; eps2CellRef = rawActive.eps2;
+
+    const sParCell = (calcMode === "unpolarized" && cosZ2 > 0.999) ? rawActive : solveDir("unpolarized", 0, 0, 1);
+    const drvParCell = deriveCastepOpticalConstants(hwGrid, sParCell.eps1, sParCell.eps2, ALPHA_CONST, { cLenA: geom.cLenA, volA3: geom.volA3 });
+    r0ParCellAng = drvParCell.r0Ang;
+
+    if (can2D) {
+      const sPerpCell = (calcMode === "polarized" && cosZ2 > 0.999) ? rawActive : solveDir("polarized", 0, 0, 1);
+      const cellParDrv = drvParCell;
+      const cellPerpDrv = deriveCastepOpticalConstants(hwGrid, sPerpCell.eps1, sPerpCell.eps2, ALPHA_CONST, { cLenA: geom.cLenA, volA3: geom.volA3 });
+      const cellActiveDrv = deriveCastepOpticalConstants(hwGrid, rawActive.eps1, rawActive.eps2, ALPHA_CONST, { cLenA: geom.cLenA, volA3: geom.volA3 });
+      taucCellRef = cellActiveDrv.taucDirArr10k;
+
+      const renObj = renormCastep2dSpectra(cellParDrv, cellPerpDrv, hwGrid, geom.cLenA, dEffA, geom.volA3, ALPHA_CONST);
+      const wPar = calcMode === "polycrystalline" ? (2.0 / 3.0) : (calcMode === "unpolarized" ? 0.5 * (1.0 + cosZ2) : (1.0 - cosZ2));
+      const wPerp = 1.0 - wPar;
+      for (let i = 0; i < N; i++) {
+        eps1[i] = wPar * renObj.dirPar2D.eps1[i] + wPerp * renObj.dirPerp2D.eps1[i];
+        eps2[i] = wPar * renObj.dirPar2D.eps2[i] + wPerp * renObj.dirPerp2D.eps2[i];
+        const modE = Math.hypot(eps1[i], eps2[i]);
+        nArr[i] = Math.sqrt(Math.max(0, (modE + eps1[i]) * 0.5));
+        kArr[i] = Math.sqrt(Math.max(0, (modE - eps1[i]) * 0.5));
+        alphaCm[i] = ALPHA_CONST * hwGrid[i] * kArr[i];
+      }
+      if (includeAnisotropy) {
+        const dPoly1 = hwGrid.map((_, i) => (2 * renObj.dirPar2D.eps1[i] + renObj.dirPerp2D.eps1[i]) / 3);
+        const dPoly2 = hwGrid.map((_, i) => (2 * renObj.dirPar2D.eps2[i] + renObj.dirPerp2D.eps2[i]) / 3);
+        const polyDrv = deriveCastepOpticalConstants(hwGrid, dPoly1, dPoly2, ALPHA_CONST, { cLenA: geom.cLenA, volA3: geom.volA3 });
+        anisotropyData = {
+          polX: renObj.dirPar2D,
+          polY: renObj.dirPar2D,
+          polZ: renObj.dirPerp2D,
+          unpolZ: renObj.dirPar2D,
+          poly: polyDrv
+        };
+      }
+    } else if (includeAnisotropy) {
       anisotropyData = {
         polX: solveDir("polarized", 1, 0, 0),
         polY: solveDir("polarized", 0, 1, 0),
         polZ: solveDir("polarized", 0, 0, 1),
-        unpolZ: solveDir("unpolarized", 0, 0, 1),
+        unpolZ: sParCell,
         poly: solveDir("polycrystalline", 0, 0, 1)
       };
     }
+
+    sourceBadge = `Exact CASTEP 3×3 Tensor (${T.results_file || T.source_file})`;
+    metaTitle = `${geomLabel} • Smearing ${smearingEv.toFixed(2)} eV • Scissors ${scissorsEv >= 0 ? "+" : ""}${scissorsEv.toFixed(2)} eV${can2D ? ` • 2D Slab (d=${dEffA.toFixed(1)}Å)` : ""}`;
   } else {
     const selectedXcds = (fileSelVal !== "auto" && fileSelVal !== "tensor" && fileSelVal !== "tensor_lazy" && allXcds[Number(fileSelVal)])
       ? [allXcds[Number(fileSelVal)]]
@@ -13965,8 +14256,12 @@ function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
               if (dERaw <= 0.05 || dEShift <= 0.05 || dEShift > fullMax + 3.0 * smearingEv) continue;
               const weight = (wk * prefactor) / (dERaw * dERaw);
               for (let g = 0; g < M; g++) {
-                const diff = wFull[g] - dEShift;
-                if (Math.abs(diff) < 3.5 * smearingEv) e2Full[g] += weight * Math.exp(-diff * diff * inv2Sig2) * normG;
+                const dm = wFull[g] - dEShift;
+                const dp = wFull[g] + dEShift;
+                if (Math.abs(dm) < 4.0 * smearingEv) {
+                  const kern = Math.exp(-dm * dm * inv2Sig2) - Math.exp(-dp * dp * inv2Sig2);
+                  if (kern > 0) e2Full[g] += weight * kern * normG;
+                }
               }
             }
           }
@@ -13992,46 +14287,64 @@ function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
     }
   }
 
-  // Derive exact Reflectivity R(w), Optical Conductivity sigma(w), EELS L(w), and Tauc curves
-  const reflArr = new Array(N).fill(0.0);
-  const cond1Arr = new Array(N).fill(0.0);
-  const cond2Arr = new Array(N).fill(0.0);
-  const lossArr = new Array(N).fill(0.0);
-  const taucDirArr = new Array(N).fill(0.0);
-  const taucIndArr = new Array(N).fill(0.0);
-
-  let maxAlpha = 0, maxAlphaEv = 0;
-  let maxEps2 = 0, maxEps2Ev = 0;
-  let maxLoss = 0, maxLossEv = 0;
-
-  for (let i = 0; i < N; i++) {
-    const hw = hwGrid[i];
-    const e1 = eps1[i], e2 = eps2[i], n = nArr[i], k = kArr[i];
-    const R = (!isLiveTensor && exactReflPts && Math.abs(scissorsEv) < 1e-6 && !(useDrude && plasmaEv > 0))
-      ? interpSortedXY(exactReflPts, hw)
-      : ((n - 1) * (n - 1) + k * k) / (((n + 1) * (n + 1) + k * k) || 1e-12);
-    reflArr[i] = Math.max(0, Math.min(1, R));
-
-    const wFs = hw * 1.51926745;
-    cond1Arr[i] = (wFs * e2) / (4.0 * Math.PI);
-    cond2Arr[i] = -(wFs * (e1 - 1.0)) / (4.0 * Math.PI);
-
-    const L = (!isLiveTensor && exactLossPts && Math.abs(scissorsEv) < 1e-6 && !(useDrude && plasmaEv > 0))
-      ? interpSortedXY(exactLossPts, hw)
-      : e2 / (e1 * e1 + e2 * e2 + 1e-9);
-    lossArr[i] = L;
-
-    const aNorm = alphaCm[i] / 10000.0;
-    taucDirArr[i] = Math.pow(aNorm * hw, 2);
-    taucIndArr[i] = Math.sqrt(Math.max(0, aNorm * hw));
-
-    if (alphaCm[i] > maxAlpha) { maxAlpha = alphaCm[i]; maxAlphaEv = hw; }
-    if (e2 > maxEps2) { maxEps2 = e2; maxEps2Ev = hw; }
-    if (L > maxLoss) { maxLoss = L; maxLossEv = hw; }
+  if (!wantTensor && can2D) {
+    eps1CellRef = eps1.slice();
+    eps2CellRef = eps2.slice();
+    const ratio = geom.cLenA / Math.max(0.5, dEffA);
+    const isPerp = calcMode === "polarized" && Math.abs(vz) > Math.max(Math.abs(vx), Math.abs(vy)) * 2.0;
+    for (let i = 0; i < N; i++) {
+      if (isPerp) {
+        const ep1 = eps1CellRef[i], ep2 = Math.max(0, eps2CellRef[i]);
+        const mag2 = Math.max(1e-9, ep1 * ep1 + ep2 * ep2);
+        const a = 1.0 - ratio * (1.0 - ep1 / mag2);
+        const b = -ratio * (ep2 / mag2);
+        const aS = a >= 0 ? Math.max(0.03, a) : Math.min(-0.03, a);
+        const den = Math.max(1e-6, aS * aS + b * b);
+        eps1[i] = aS / den; eps2[i] = Math.max(0, -b / den);
+      } else {
+        eps1[i] = 1.0 + ratio * (eps1CellRef[i] - 1.0);
+        eps2[i] = Math.max(0, ratio * eps2CellRef[i]);
+      }
+      const modE = Math.hypot(eps1[i], eps2[i]);
+      nArr[i] = Math.sqrt(Math.max(0, (modE + eps1[i]) * 0.5));
+      kArr[i] = Math.sqrt(Math.max(0, (modE - eps1[i]) * 0.5));
+      alphaCm[i] = ALPHA_CONST * hwGrid[i] * kArr[i];
+    }
   }
 
-  const taucFitDirect = fitTaucLinearEdge(hwGrid, taucDirArr, job.bandGapEv || 0, eps2);
-  const taucFitIndirect = fitTaucLinearEdge(hwGrid, taucIndArr, job.bandGapEv || 0, eps2);
+  // Derive exact constants through unified single-source-of-truth engine (identical to Tab 5!)
+  const drv = deriveCastepOpticalConstants(hwGrid, eps1, eps2, ALPHA_CONST, {
+    cLenA: geom.cLenA,
+    volA3: geom.volA3,
+    eps1Cell: eps1CellRef || eps1,
+    eps2Cell: eps2CellRef || eps2,
+    taucRef: taucCellRef || null,
+    eps2Fit: eps2CellRef || eps2,
+    fallbackGapEv: job.bandGapEv || 0
+  });
+  const reflArr = drv.reflectivity.slice();
+  const lossArr = drv.loss.slice();
+  const cond1Arr = drv.cond1Fs;
+  const cond2Arr = drv.cond2Fs;
+  const taucDirArr = drv.taucDirArr10k;
+  const taucIndArr = drv.taucIndArr10k;
+  let maxLoss = drv.maxLoss, maxLossEv = drv.maxLossE;
+
+  if (!isLiveTensor && !can2D && (exactReflPts || exactLossPts) && Math.abs(scissorsEv) < 1e-6 && !(useDrude && plasmaEv > 0)) {
+    maxLoss = 0; maxLossEv = 0;
+    for (let i = 0; i < N; i++) {
+      const hw = hwGrid[i];
+      if (exactReflPts) reflArr[i] = Math.max(0, Math.min(1, interpSortedXY(exactReflPts, hw)));
+      if (exactLossPts) {
+        lossArr[i] = interpSortedXY(exactLossPts, hw);
+        if (lossArr[i] > maxLoss) { maxLoss = lossArr[i]; maxLossEv = hw; }
+      }
+    }
+  }
+
+  const taucFitDirect = drv.taucFitDirect;
+  const taucFitIndirect = drv.taucFitIndirect;
+  const r0Val = r0ParCellAng != null ? r0ParCellAng : drv.r0Ang;
 
   return {
     sourceBadge,
@@ -14041,14 +14354,25 @@ function computeCastepOpticalSpectra(job, includeAnisotropy = false) {
     params: p,
     anisotropyData,
     hwGrid, eps1, eps2, alphaCm, nArr, kArr, reflArr, cond1Arr, cond2Arr, lossArr, taucDirArr, taucIndArr,
+    abs2dPct: drv.abs2dPct,
+    sigma2dRatio: drv.sigma2dRatio,
+    nEffArr: drv.nEffArr,
     taucFitDirect, taucFitIndirect,
     metrics: {
-      eps1Zero: eps1[0],
-      nZero: nArr[0],
-      maxAlpha, maxAlphaEv, maxAlphaNm: 1239.84193 / Math.max(0.05, maxAlphaEv),
-      maxEps2, maxEps2Ev,
+      eps1Zero: drv.eps1Static,
+      nZero: drv.nStatic,
+      maxAlpha: drv.maxAlpha, maxAlphaEv: drv.maxAlphaE, maxAlphaNm: 1239.84193 / Math.max(0.05, drv.maxAlphaE),
+      maxEps2: drv.maxEps2, maxEps2Ev: drv.maxEps2E,
       maxLoss, maxLossEv,
-      optGapEv: taucFitDirect.gapEv
+      optGapEv: taucFitDirect.gapEv,
+      hasGeom: geom.hasGeom,
+      is2DRenormed: can2D,
+      r0Ang: geom.hasGeom ? r0Val : null,
+      alpha2dAng: geom.hasGeom ? (r0Val / (2.0 * Math.PI)) : null,
+      maxAbs2dPct: geom.hasGeom ? drv.maxAbs2dPct : null,
+      maxAbs2dEv: geom.hasGeom ? drv.maxAbs2dE : null,
+      nEffMax: geom.hasGeom ? drv.nEffMax : null,
+      kkCoverageRatio: drv.kkCoverageRatio
     }
   };
 }
@@ -14125,6 +14449,7 @@ function renderCastepOpticalPlots() {
   const optCacheKey = [
     job?.id || "none", p.calcMode, p.vx, p.vy, p.vz,
     p.emax, p.smearingEv, p.scissorsEv, p.useDrude ? 1 : 0, p.plasmaEv, p.drudeDampEv, p.alphaConv,
+    p.use2dRenorm ? 1 : 0, p.dEffA,
     p.fileSelVal, (job?.optical_xcds || []).length, job?.optical_tensor ? "T" : "N", needAniso ? "A" : "S"
   ].join("|");
 
@@ -14154,13 +14479,17 @@ function renderCastepOpticalPlots() {
   if (strip) {
     const m = spec.metrics;
     const drudeTag = (p.useDrude && p.plasmaEv > 0) ? ` • Drude ω<sub>p</sub>=${p.plasmaEv.toFixed(2)} eV` : "";
+    const twoDTag = m.is2DRenormed ? ` • 2D Slab (d=${p.dEffA.toFixed(1)}Å)` : "";
+    const extra2D = m.hasGeom
+      ? `<span><strong>r₀:</strong> ${m.r0Ang.toFixed(1)} Å</span><span><strong>Peak A<sub>2D</sub>:</strong> ${m.maxAbs2dPct.toFixed(1)}%</span><span><strong>KK:</strong> ${Math.round(Math.min(150, m.kkCoverageRatio * 100))}%</span>`
+      : "";
     strip.innerHTML = `
       <span style="color:#0369a1;"><strong>Source:</strong> ${escapeHtml(spec.sourceBadge)}</span>
-      <span style="color:#047857;"><strong>Geometry:</strong> ${escapeHtml(spec.geomLabel)} • σ=${p.smearingEv.toFixed(2)} eV${Math.abs(p.scissorsEv) > 1e-4 ? ` • Δ=${p.scissorsEv >= 0 ? "+" : ""}${p.scissorsEv.toFixed(2)} eV` : ""}${drudeTag}</span>
+      <span style="color:#047857;"><strong>Geometry:</strong> ${escapeHtml(spec.geomLabel)} • σ=${p.smearingEv.toFixed(2)} eV${Math.abs(p.scissorsEv) > 1e-4 ? ` • Δ=${p.scissorsEv >= 0 ? "+" : ""}${p.scissorsEv.toFixed(2)} eV` : ""}${drudeTag}${twoDTag}</span>
       <span><strong>ε<sub>1</sub>(0):</strong> ${m.eps1Zero.toFixed(2)}</span>
       <span><strong>n(0):</strong> ${m.nZero.toFixed(2)}</span>
       <span><strong>α<sub>max</sub>:</strong> ${(m.maxAlpha / 1e4).toFixed(2)}×10<sup>4</sup> cm<sup>−1</sup> @ ${m.maxAlphaEv.toFixed(2)} eV</span>
-      <span><strong>Plasmon ħω<sub>p</sub>:</strong> ${m.maxLossEv.toFixed(2)} eV (L=${m.maxLoss.toFixed(2)})</span>
+      ${extra2D}
       <span><strong>Tauc E<sub>g</sub><sup>opt</sup>:</strong> ${m.optGapEv.toFixed(2)} eV</span>
     `;
   }
@@ -14227,7 +14556,8 @@ function renderCastepOpticalPlots() {
     const zoomFactorDisp = Math.max(fullSpanX / Math.max(1e-6, xMax - xMin), 1 / Math.max(1e-6, vp.y1 - vp.y0));
 
     const hasRightAxis = cfg.series.some(s => s.axis === "right");
-    const multiRowLegend = cfg.series.length >= 3;
+    const estChars = String(cfg.title || "").length + cfg.series.reduce((acc, s) => acc + String(s.label || "").length + 4, 0);
+    const multiRowLegend = cfg.series.length >= 3 || estChars * 7.2 > Math.max(200, boxW - 110);
     const extraTickPad = Math.max(0, (st.tickSize - 12) * 1.6);
     const padL = Math.round(58 + extraTickPad + outTickExtra);
     const padR = hasRightAxis ? Math.round(56 + extraTickPad + outTickExtra) : Math.round(24 + extraTickPad * 0.6 + outTickExtra);
@@ -14583,6 +14913,15 @@ function renderCastepOpticalPlots() {
       yMinForced: 0,
       series: [{ label: "EELS Loss L(ω)", values: spec.lossArr, color: "#be123c", width: 2.4, fillAlpha: "rgba(190,18,60,0.14)" }]
     });
+  } else if (prop === "abs2d") {
+    drawOpticalSubPanel(0, 0, width, height, {
+      title: `2D Absorbance A_{2D}(ω) (%) & Sheet Cond. σ_{2D}/σ_{0}`,
+      yMinForced: 0,
+      series: [
+        { label: "A_{2D} (%) (Left)", values: spec.abs2dPct || [], color: "#be123c", width: 2.4, axis: "left", fillAlpha: "rgba(190,18,60,0.12)" },
+        { label: "σ_{2D}/σ_{0} (Right)", values: spec.sigma2dRatio || [], color: "#0284c7", width: 2.0, dashed: true, axis: "right" }
+      ]
+    });
   } else if (prop === "tauc") {
     drawOpticalSubPanel(0, 0, width, height, {
       title: `Tauc Plot Optical Gap Fit (Direct E_{g} ≈ ${spec.taucFitDirect.gapEv.toFixed(2)} eV | Indirect ≈ ${spec.taucFitIndirect.gapEv.toFixed(2)} eV)`,
@@ -14641,6 +14980,7 @@ function initCastepOpticsCanvasHover() {
       `Cursor: <strong>ħω = ${hw.toFixed(2)} eV</strong> (λ = <strong>${Math.round(lam)} nm</strong>, ν̃ = <strong>${wn.toLocaleString()} cm<sup>−1</sup></strong>, ${thz} THz) • ` +
       `ε<sub>1</sub> = <strong>${spec.eps1[idx].toFixed(2)}</strong>, ε<sub>2</sub> = <strong>${spec.eps2[idx].toFixed(2)}</strong> • ` +
       `α = <strong>${Math.round(spec.alphaCm[idx]).toLocaleString()} cm<sup>−1</sup></strong> • ` +
+      (spec.abs2dPct ? `A<sub>2D</sub> = <strong>${spec.abs2dPct[idx].toFixed(2)}%</strong> • ` : "") +
       `n = <strong>${spec.nArr[idx].toFixed(2)}</strong>, k = <strong>${spec.kArr[idx].toFixed(2)}</strong> • ` +
       `R = <strong>${(spec.reflArr[idx] * 100).toFixed(1)}%</strong>, L = <strong>${spec.lossArr[idx].toFixed(3)}</strong>`;
   });
@@ -14665,6 +15005,7 @@ function buildOpticalExportTables() {
     "Reflectivity_R", "Reflectivity_Pct",
     "Conductivity_Re_1_fs", "Conductivity_Im_1_fs",
     "EELS_Loss_L",
+    "Absorbance_2D_pct", "Sheet_Cond_sigma2D_s0", "fSum_Neff_e",
     "Tauc_Direct_ahv2", "Tauc_Direct_Fit",
     "Tauc_Indirect_ahv0.5", "Tauc_Indirect_Fit"
   ];
@@ -14686,12 +15027,15 @@ function buildOpticalExportTables() {
     const c1 = Number((spec.cond1Arr[i] || 0).toFixed(6));
     const c2 = Number((spec.cond2Arr[i] || 0).toFixed(6));
     const lv = Number((spec.lossArr[i] || 0).toFixed(6));
+    const a2d = Number((spec.abs2dPct?.[i] || 0).toFixed(5));
+    const s2d = Number((spec.sigma2dRatio?.[i] || 0).toFixed(5));
+    const neff = Number((spec.nEffArr?.[i] || 0).toFixed(5));
     const td = Number((spec.taucDirArr?.[i] || 0).toFixed(6));
     const ti = Number((spec.taucIndArr?.[i] || 0).toFixed(6));
     const tdFit = (tfDir.slope > 0 && hw >= tfDir.xStart && hw <= tfDir.xEnd) ? Number(Math.max(0, tfDir.slope * hw + tfDir.intercept).toFixed(6)) : "";
     const tiFit = (tfInd.slope > 0 && hw >= tfInd.xStart && hw <= tfInd.xEnd) ? Number(Math.max(0, tfInd.slope * hw + tfInd.intercept).toFixed(6)) : "";
 
-    fullRows.push([hw, nm, wn, thz, e1, e2, al, al4, nv, kv, rv, rpct, c1, c2, lv, td, tdFit, ti, tiFit]);
+    fullRows.push([hw, nm, wn, thz, e1, e2, al, al4, nv, kv, rv, rpct, c1, c2, lv, a2d, s2d, neff, td, tdFit, ti, tiFit]);
     dielRows.push([hw, nm, wn, e1, e2]);
     absRows.push([hw, nm, wn, al, al4, td, tdFit, ti, tiFit]);
     nkRows.push([hw, nm, wn, nv, kv]);
@@ -14723,7 +15067,12 @@ function buildOpticalExportTables() {
       ["Plasmon_Peak_Energy_hwp", Number((m.maxLossEv || 0).toFixed(4)), "eV"],
       ["Peak_EELS_Loss_L", Number((m.maxLoss || 0).toFixed(5)), "dimensionless"],
       ["Tauc_Direct_Optical_Gap", Number((tfDir.gapEv || 0).toFixed(4)), "eV"],
-      ["Tauc_Indirect_Optical_Gap", Number((tfInd.gapEv || 0).toFixed(4)), "eV"]
+      ["Tauc_Indirect_Optical_Gap", Number((tfInd.gapEv || 0).toFixed(4)), "eV"],
+      ["2D_Slab_Renormalized", m.is2DRenormed ? `Yes (d_eff=${p.dEffA.toFixed(2)} A)` : "No (Unit Cell)", ""],
+      ["Keldysh_r0", m.hasGeom && Number.isFinite(m.r0Ang) ? Number(m.r0Ang.toFixed(4)) : "", "Angstrom"],
+      ["Peak_2D_Absorbance_A2D", m.hasGeom && Number.isFinite(m.maxAbs2dPct) ? Number(m.maxAbs2dPct.toFixed(4)) : "", "%"],
+      ["fSum_Neff_max", m.hasGeom && Number.isFinite(m.nEffMax) ? Number(m.nEffMax.toFixed(4)) : "", "e/cell"],
+      ["KK_Coverage", Number(((m.kkCoverageRatio || 0) * 100).toFixed(2)), "%"]
     ]
   };
 
@@ -28251,6 +28600,8 @@ function resetCastepOpticalSettings() {
   _setCastepInputVal("castep-opt-plasma", "0.00");
   _setCastepInputVal("castep-opt-drude-damp", "0.05");
   _setCastepInputVal("castep-opt-alpha-conv", "ms_castep");
+  _setCastepInputVal("castep-opt-use-2d", false);
+  _setCastepInputVal("castep-opt-deff", "6.50");
   _setCastepInputVal("castep-opt-show-vis", true);
   _setCastepInputVal("castep-opt-property", "multigrid");
   _setCastepInputVal("castep-opt-xaxis", "ev");

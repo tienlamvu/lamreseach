@@ -3075,6 +3075,14 @@
                       <option value="standard_si">Standard SI (4πk/λ)</option>
                     </select>
                   </span>
+                  <span class="castep-ctrl-pill" title="Apply Laturia (2018) 2D slab vacuum renormalization with effective thickness d_eff">
+                    <label class="castep-chk-lbl" style="font-weight:700; color:#0f172a;">
+                      <input type="checkbox" id="castep-opt-use-2d" onchange="renderCastepOpticalPlots()" />
+                      2D Slab ε<sub>r</sub>
+                    </label>
+                    <label class="castep-field-lbl" for="castep-opt-deff">d<sub>eff</sub> (Å):</label>
+                    <input type="number" id="castep-opt-deff" class="castep-input-sm" value="6.50" step="0.1" min="0.5" max="100" style="width:52px;" onchange="renderCastepOpticalPlots()" />
+                  </span>
                   <label class="castep-chk-lbl" style="margin-left:auto;">
                     <input type="checkbox" id="castep-opt-show-vis" checked onchange="renderCastepOpticalPlots()" />
                     🌈 Visible Band (1.65–3.26 eV)
@@ -3106,6 +3114,7 @@
                       <option value="multigrid">📊 4-Panel Overview</option>
                       <option value="dielectric">⚡ Dielectric ε₁ &amp; ε₂</option>
                       <option value="absorption">🌈 Absorption α (cm⁻¹)</option>
+                      <option value="abs2d">🧱 2D Sheet A₂D &amp; σ₂D/σ₀</option>
                       <option value="refractive">💎 Refractive n &amp; k</option>
                       <option value="reflectivity">🪞 Reflectivity R(ω)</option>
                       <option value="conductivity">🔌 Conductivity σ₁/σ₂</option>
@@ -7614,6 +7623,19 @@
                       oninput="onOptSweepParamMetaChange()" />
                   </div>
                 </div>
+                <div class="pd-side-grid-2" style="margin-top:2px;">
+                  <div class="pd-side-field" title="Materials Studio CASTEP uses 2k/λ; Standard SI uses 4πk/λ">
+                    <label class="castep-field-lbl" for="opt-alpha-conv">α(ω) Conv.</label>
+                    <select id="opt-alpha-conv" class="castep-input" onchange="onOptSweepControlChange()">
+                      <option value="ms_castep" selected>MS (2k/λ)</option>
+                      <option value="standard_si">SI (4πk/λ)</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field" title="Drude intraband damping γ_D (eV, Materials Studio default: 0.05 eV)">
+                    <label class="castep-field-lbl" for="opt-drude-damp">γ<sub>D</sub> Drude (eV)</label>
+                    <input type="number" id="opt-drude-damp" class="castep-input-sm" value="0.05" min="0.005" max="2.0" step="0.01" onchange="onOptSweepControlChange()" />
+                  </div>
+                </div>
                 <div class="pd-side-field" style="margin-top:2px;">
                   <label class="castep-field-lbl" for="opt-fit-mode">Trend Fit</label>
                   <select id="opt-fit-mode" class="castep-input" onchange="onOptSweepControlChange()">
@@ -7625,6 +7647,8 @@
                 <div class="pd-side-chk-grid" style="margin-top:3px;">
                   <label class="castep-chk-lbl" title="Apply exact Laturia (2018) 2D vacuum-renormalization to remove vacuum padding from ε_∥ and ε_⊥">
                     <input type="checkbox" id="opt-use-2d-renorm" checked onchange="onOptSweepControlChange()" /> <span>2D Slab ε<sub>r</sub></span></label>
+                  <label class="castep-chk-lbl" title="Include directional intraband Drude contribution (from *.ome_bin ω_p) for metals/closed-gap fields">
+                    <input type="checkbox" id="opt-use-drude" onchange="onOptSweepControlChange()" /> <span>Drude (Metals)</span></label>
                   <label class="castep-chk-lbl" title="Show vertical Tauc optical band-gap E_g^opt onset line on spectrum">
                     <input type="checkbox" id="opt-show-gap" checked onchange="onOptSweepControlChange()" /> <span>E<sub>g</sub><sup>opt</sup> Marker</span></label>
                   <label class="castep-chk-lbl" title="Annotate numeric dielectric values directly on sweep markers">
@@ -11644,8 +11668,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=269"
-    onerror="this.src='/static/matsci_tools.js?v=269'"></script>
+  <script src="matsci_tools.js?v=270"
+    onerror="this.src='/static/matsci_tools.js?v=270'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -11660,8 +11684,8 @@
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
   <script src="potential_polar.js?v=269"
     onerror="this.src='/static/potential_polar.js?v=269'"></script>
-  <script src="optics_sweep.js?v=269"
-    onerror="this.src='/static/optics_sweep.js?v=269'"></script>
+  <script src="optics_sweep.js?v=270"
+    onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="dft_theory.js?v=253"
     onerror="this.src='/static/dft_theory.js?v=253'"></script>
   <script src="app.js?v=263" onerror="this.src='/static/app.js?v=263'"></script>
