@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:24:49.782Z",
+  "exported_at": "2026-12-14T06:24:54.420Z",
   "profile": {
     "publications": [
       {
@@ -7086,7 +7086,7 @@
         "reflection": "Verified Adler-Wiser IR gauge regularization cleanly removes bin-0 singularity.",
         "mood": "Deep Focus",
         "visibility": "Private",
-        "updatedAtMs": 1797229487811
+        "updatedAtMs": 1797229491493
       },
       "2026-12-15": {
         "checkIn": "08:55",
@@ -7271,7 +7271,7 @@
         "updatedAtMs": 1797229487811
       }
     ],
-    "updatedAtMs": 1797229487811
+    "updatedAtMs": 1797229491493
   },
   "deleted_lab_logbook_map": {},
   "news_articles": [
