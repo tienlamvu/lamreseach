@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:26:52.376Z",
+  "exported_at": "2026-12-14T06:26:57.146Z",
   "profile": {
     "publications": [
       {
@@ -7086,15 +7086,15 @@
         "project": "General Research",
         "category": "Manuscript Writing",
         "status": "In Progress",
-        "progress": 30,
+        "progress": 0,
         "hours": 1.5,
         "notes": "",
         "visibility": "Private",
-        "updatedAtMs": 1797229610250
+        "updatedAtMs": 1797229616690
       }
     ],
     "calcs": [],
-    "updatedAtMs": 1797229610250
+    "updatedAtMs": 1797229616690
   },
   "deleted_lab_logbook_map": {},
   "news_articles": [
