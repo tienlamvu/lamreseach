@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:53:19.177Z",
+  "exported_at": "2026-12-14T11:54:10.070Z",
   "profile": {
     "publications": [
       {
@@ -3897,9 +3897,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 20:53:18",
-      "updatedAtMs": 1797249198858,
+      "lastLoginAt": "2026-12-14 20:05:47",
+      "lastUpdatedAt": "2026-12-14 20:54:07",
+      "updatedAtMs": 1797249247563,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4692,7 +4692,137 @@
           "Data Analysis / Manuscript Writing"
         ],
         "_folderSanitizedV202": true,
+        "ref_collections": [],
+        "ref_groups": [],
+        "mendeley_dismissed": [],
+        "lab_logbook": {
+          "days": {},
+          "tasks": [],
+          "calcs": []
+        },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797249182730_efa5v",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec9",
+            "lectureNum": 9,
+            "lectureTitle": "L9: Spin & Mulliken",
+            "quizTitle": "Lecture 9 Mastery Check: Charge Density Difference, ELF & Charges",
+            "attemptNum": 1,
+            "score": 1,
+            "total": 10,
+            "pct": 10,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 64,
+            "autoSubmitted": true,
+            "refreshSubmitted": true,
+            "exitSubmitted": false,
+            "integrity": {
+              "status": "flagged",
+              "label": "Flagged (Page Refresh)",
+              "totalSwitches": 0,
+              "tabSwitches": 0,
+              "windowBlurs": 0,
+              "siteNavLeaves": 0,
+              "copyAttempts": 16,
+              "refreshAttempts": 1,
+              "refreshAbuse": true,
+              "awayTimeSec": 0,
+              "events": [
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 13
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 20
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 23
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 26
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 28
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 35
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 36
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 36
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 36
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 37
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 37
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 38
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 45
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 54
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 57
+                },
+                {
+                  "type": "copy",
+                  "label": "Copied content during active quiz",
+                  "atSec": 62
+                },
+                {
+                  "type": "refresh",
+                  "label": "Page refreshed mid-exam (Auto-Submitted)",
+                  "atSec": 64
+                }
+              ]
+            },
+            "submittedAtIso": "2026-12-14T11:54:07.128Z",
+            "submittedAtLocal": "2026-12-14 20:54:07"
+          },
           {
             "id": "dftq_1797248969682_l6i1b",
             "userEmail": "lamvt.sep@gmail.com",
@@ -5885,6 +6015,12 @@
         ]
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-14 20:05:47",
+          "category": "Session",
+          "action": "Signed In (Email & Password)",
+          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
+        },
         {
           "timestamp": "2026-11-18 22:01",
           "category": "Crystal Structures",
@@ -8209,20 +8345,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt.sep@gmail.com",
-        "lamvt@g.skku.edu"
+        "lamvt@g.skku.edu",
+        "lamvt.sep@gmail.com"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -8231,13 +8367,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
