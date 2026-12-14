@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:27:16.553Z",
+  "exported_at": "2026-12-14T06:27:28.335Z",
   "profile": {
     "publications": [
       {
@@ -7077,35 +7077,9 @@
   "deleted_schedule": [],
   "deleted_schedule_map": {},
   "lab_logbook": {
-    "days": {
-      "2026-12-14": {
-        "checkIn": "15:27",
-        "checkOut": "",
-        "breakMin": 60,
-        "focus": "",
-        "reflection": "",
-        "mood": "Focused",
-        "visibility": "Private",
-        "updatedAtMs": 1797229629890
-      }
-    },
-    "tasks": [
-      {
-        "id": "lbt_1797229610250_r2mv",
-        "date": "2026-12-14",
-        "title": "Lam",
-        "project": "General Research",
-        "category": "Manuscript Writing",
-        "status": "Completed",
-        "progress": 100,
-        "hours": 1.5,
-        "notes": "",
-        "visibility": "Private",
-        "updatedAtMs": 1797229618594
-      }
-    ],
-    "calcs": [],
-    "updatedAtMs": 1797229629890
+    "days": {},
+    "tasks": [],
+    "calcs": []
   },
   "deleted_lab_logbook_map": {},
   "news_articles": [
