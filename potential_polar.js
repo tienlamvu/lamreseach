@@ -1012,15 +1012,22 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     shifted.push({ u: 1.0, v: hasBoundaryStep ? shifted[shifted.length - 1].v : shifted[0].v });
   }
 
-  // Detect Left & Right Vacuum Plateaus directly from shifted curve
-  // Exclude edge 4% (where CASTEP's self-consistent dipole step kink sits) and central slab region (where V < vMax - 0.16*vSpan)
-  const vacThresh = vMax - 0.16 * vSpan;
-  // Find slab interval [uSlabL, uSlabR] around u = 0.5
+  // Detect Left & Right Vacuum Plateaus directly from shifted curve using independent L/R ceilings (immune to steep dipole/E-field offsets!)
+  const percentile = (arr, q = 0.50) => {
+    if (!arr.length) return null;
+    const s = [...arr].sort((a, b) => a - b);
+    const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
+    return s[idx];
+  };
+  const vCeilL = percentile(shifted.filter(p => p.u <= 0.32).map(p => p.v), 0.85) ?? vMax;
+  const vCeilR = percentile(shifted.filter(p => p.u >= 0.68).map(p => p.v), 0.85) ?? vMax;
+  const vacThreshL = vCeilL - 0.16 * Math.max(1.0, vCeilL - vMin);
+  const vacThreshR = vCeilR - 0.16 * Math.max(1.0, vCeilR - vMin);
   let uSlabL = 0.35, uSlabR = 0.65;
   const wellIdx = shifted.reduce((bi, p, i) => (p.v < shifted[bi].v ? i : bi), 0);
   let iL = wellIdx, iR = wellIdx;
-  while (iL > 0 && shifted[iL].v < vacThresh) iL--;
-  while (iR < shifted.length - 1 && shifted[iR].v < vacThresh) iR++;
+  while (iL > 0 && shifted[iL].v < vacThreshL) iL--;
+  while (iR < shifted.length - 1 && shifted[iR].v < vacThreshR) iR++;
   uSlabL = shifted[iL].u;
   uSlabR = shifted[iR].u;
 
@@ -1035,12 +1042,6 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   const leftVacPts = shifted.filter(p => p.u >= lStart && p.u <= lEnd);
   const rightVacPts = shifted.filter(p => p.u >= rStart && p.u <= rEnd);
 
-  const percentile = (arr, q = 0.50) => {
-    if (!arr.length) return null;
-    const s = [...arr].sort((a, b) => a - b);
-    const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
-    return s[idx];
-  };
   let vacLeftEv = percentile(leftVacPts.map(p => p.v), 0.50);
   let vacRightEv = percentile(rightVacPts.map(p => p.v), 0.50);
 
@@ -2157,18 +2158,19 @@ function renderCastepPotentialPane() {
   const teffEl = document.getElementById("castep-pot-teff");
   if (teffEl && !teffEl.value) teffEl.placeholder = `${an.crys.tEffAutoA.toFixed(2)} Å`;
 
-  // 1) Top Compact Summary Strip
+  // 1) Top Compact Fixed-Height Single-Line Summary Strip (zero vertical jump when Dipole SC toggled)
   const strip = document.getElementById("castep-pot-summary-strip");
   if (strip) {
-    const potTag = an.pot ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)} (${_ppEsc(an.pot.sourceFormat)})</span>` : `<span style="color:#64748b;">No *.cst_esp / .xcd loaded</span>`;
-    const polTag = an.berrySummary ? `<span style="color:#0f766e; font-weight:700;">● Berry Polarization: Active</span>` : `<span style="color:#64748b;">Berry Phase: Off</span>`;
+    const potTag = an.pot ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)}</span>` : `<span style="color:#64748b;">No .cst_esp/.xcd</span>`;
+    const polTag = an.berrySummary ? `<span style="color:#0f766e; font-weight:700;">● Berry: On</span>` : `<span style="color:#64748b;">Berry: Off</span>`;
     const dipTag = an.pot?.dipoleScApplied
-      ? `<span style="color:#4338ca; font-weight:700;"><strong>Dipole (SC Post-Corr):</strong> ΔΦ<sub>SC</sub>=${Math.abs(an.pot.dipoleScModel.deltaPhiScEv).toFixed(3)} eV (ε⊥=${an.pot.dipoleScModel.eps2D.toFixed(2)})</span>`
+      ? `<span style="color:#4338ca; font-weight:700;" title="Self-Consistent Dipole Correction applied (${_ppEsc(an.pot.dipoleScModel.sourceKind || '')}, Screening: ${_ppEsc(an.pot.dipoleScModel.epsSource || '')})">⚖️ ΔΦ<sub>SC</sub>=${Math.abs(an.pot.dipoleScModel.deltaPhiScEv).toFixed(2)}eV (ε⊥=${an.pot.dipoleScModel.eps2D.toFixed(1)})</span>`
       : (an.polar.dipoleCorrMode && an.polar.dipoleCorrMode !== "None"
-        ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE=${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
-        : "");
+        ? `<span>Dipole: ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")})</span>`
+        : `<span style="color:#94a3b8;">Dipole: Off</span>`);
+    strip.title = `${an.crys.formula} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)${an.pot ? ` • ${an.pot.sourceFile} (${an.pot.sourceFormat})` : ""}`;
     strip.innerHTML = `
-      <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)</span>
+      <span><strong>${_ppFmtFormulaHtml(an.crys.formula)}</strong> (c=${an.crys.cLen.toFixed(2)}Å, A=${an.crys.areaXY.toFixed(2)}Å²)</span>
       ${potTag}
       ${polTag}
       ${dipTag}

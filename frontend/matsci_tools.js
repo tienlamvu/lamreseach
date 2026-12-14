@@ -7412,23 +7412,35 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     const vMin = Math.min(...ptsU.map(p => p.v));
     const vMax = Math.max(...ptsU.map(p => p.v));
     const vSpan = Math.max(1e-4, vMax - vMin);
-    const vacThresh = vMax - 0.16 * vSpan;
     const wellIdx = ptsU.reduce((bi, p, i) => (p.v < ptsU[bi].v ? i : bi), 0);
+    // Independent left/right p85 ceilings avoid letting a lower right/left E-field vacuum plateau trigger endless core walk!
+    const q85 = (arr) => {
+      if (!arr.length) return vMax;
+      const s = [...arr].sort((a, b) => a - b);
+      return s[Math.min(s.length - 1, Math.floor((s.length - 1) * 0.85))];
+    };
+    const vCeilL = q85(ptsU.filter(p => p.uSh <= 0.32).map(p => p.v));
+    const vCeilR = q85(ptsU.filter(p => p.uSh >= 0.68).map(p => p.v));
+    const vacThreshL = vCeilL - 0.14 * Math.max(1.0, vCeilL - vMin);
+    const vacThreshR = vCeilR - 0.14 * Math.max(1.0, vCeilR - vMin);
     let iL = wellIdx, iR = wellIdx;
-    while (iL > 0 && ptsU[iL].v < vacThresh) iL--;
-    while (iR < ptsU.length - 1 && ptsU[iR].v < vacThresh) iR++;
+    const minSearchU = atoms.length ? Math.max(0.05, (zMinAtom / cLen) - Math.min(0.16, 3.2 / cLen)) : 0.05;
+    const maxSearchU = atoms.length ? Math.min(0.95, (zMaxAtom / cLen) + Math.min(0.16, 3.2 / cLen)) : 0.95;
+    while (iL > 0 && ptsU[iL].uSh > minSearchU && ptsU[iL].v < vacThreshL) iL--;
+    while (iR < ptsU.length - 1 && ptsU[iR].uSh < maxSearchU && ptsU[iR].v < vacThreshR) iR++;
 
-    // Expand slab exclusion mask conservatively outside both electron tails & outermost atoms
+    // Expand slab exclusion mask conservatively outside both electron tails & outermost atoms (bounded never to swallow tilted vacuum!)
     const bufAtomU = Math.min(0.14, 1.8 / cLen);
     let uSlabEndL = atoms.length
-      ? Math.max(0.06, Math.min(ptsU[iL].uSh, (zMinAtom / cLen) - bufAtomU))
+      ? Math.max(minSearchU, Math.min(ptsU[iL].uSh, (zMinAtom / cLen) - bufAtomU))
       : Math.max(0.06, ptsU[iL].uSh - 0.02);
     let uSlabStartR = atoms.length
-      ? Math.min(0.94, Math.max(ptsU[iR].uSh, (zMaxAtom / cLen) + bufAtomU))
+      ? Math.min(maxSearchU, Math.max(ptsU[iR].uSh, (zMaxAtom / cLen) + bufAtomU))
       : Math.min(0.94, ptsU[iR].uSh + 0.02);
-    // Reject extreme core-like points on boundaries using well threshold
-    while (iL > 1 && ptsU[iL].uSh > uSlabEndL && ptsU[iL].v < vMin + 0.45 * vSpan) iL--;
-    if (uSlabEndL > ptsU[iL].uSh) uSlabEndL = Math.max(0.05, ptsU[iL].uSh);
+    // Guard against residual core tails on either edge
+    while (iL > 1 && ptsU[iL].uSh > uSlabEndL && ptsU[iL].v < vMin + 0.40 * vSpan) iL--;
+    if (atoms.length && uSlabEndL > (zMinAtom / cLen) - bufAtomU) uSlabEndL = Math.max(minSearchU, (zMinAtom / cLen) - bufAtomU);
+    if (atoms.length && uSlabStartR < (zMaxAtom / cLen) + bufAtomU) uSlabStartR = Math.min(maxSearchU, (zMaxAtom / cLen) + bufAtomU);
 
     const padEdge = Math.min(0.025, 0.5 / cLen);
     const padSlab = Math.min(0.035, 0.7 / cLen);
@@ -7440,8 +7452,48 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     if (lPts.length < 4) lPts = ptsU.filter(p => p.uSh >= 0.008 && p.uSh < uSlabEndL);
     if (rPts.length < 4) rPts = ptsU.filter(p => p.uSh > uSlabStartR && p.uSh <= 0.992);
 
-    const fitL = _dcTrimmedVacuumSlopeFit(lPts, u => u * cLen, cLen);
-    const fitR = _dcTrimmedVacuumSlopeFit(rPts, u => (u - 1.0) * cLen, cLen);
+    // Outward monotonicity guard from slab boundary -> reject outer-vacuum CASTEP sawtooth turnaround / Gibbs ripples!
+    const trimGibbsOutward = (pts, outwardRight) => {
+      if (!pts || pts.length < 5) return { clean: pts || [], truncated: false };
+      const ord = outwardRight ? [...pts].sort((a, b) => a.uSh - b.uSh) : [...pts].sort((a, b) => b.uSh - a.uSh);
+      const stepV = [];
+      for (let i = 1; i < Math.min(ord.length, 10); i++) stepV.push(Math.abs(ord[i].v - ord[i - 1].v));
+      const medStep = stepV.length ? [...stepV].sort((a, b) => a - b)[Math.floor(stepV.length / 2)] : 0.1;
+      const kept = [ord[0]];
+      let truncated = false;
+      for (let i = 1; i < ord.length; i++) {
+        const dz = Math.max(1e-4, Math.abs(ord[i].uSh - ord[i - 1].uSh) * cLen);
+        const dv = ord[i].v - ord[i - 1].v;
+        const stepLoc = Math.abs(dv);
+        // Immediate multi-eV Gibbs/sawtooth cliff check even on first few steps outside slab
+        if (stepLoc > Math.max(1.25, 4.2 * dz)) { truncated = true; break; }
+        // Outward slope consistency check after leaving surface decay tail
+        if (i >= 4) {
+          const jumpThresh = Math.max(0.75, 6.0 * medStep, 1.35 * dz + 0.45);
+          if (stepLoc > jumpThresh) { truncated = true; break; }
+          if (i >= 5 && ord.length >= 8) {
+            const k0 = Math.max(0, kept.length - 4);
+            const dxW = Math.max(1e-4, Math.abs(kept[kept.length - 1].uSh - kept[k0].uSh) * cLen);
+            const locSlope = (kept[kept.length - 1].v - kept[k0].v) / dxW;
+            const curSlope = dv / dz;
+            if (Math.abs(curSlope - locSlope) > Math.max(1.15, 2.5 * Math.abs(locSlope)) && stepLoc > Math.max(0.25, 3.0 * medStep)) {
+              truncated = true; break;
+            }
+          }
+        }
+        kept.push(ord[i]);
+      }
+      if (!truncated && kept.length < 4) return { clean: pts, truncated: false };
+      return { clean: outwardRight ? kept : kept.reverse(), truncated };
+    };
+
+    const gL = trimGibbsOutward(lPts, false);
+    const gR = trimGibbsOutward(rPts, true);
+    const lCleanPts = gL.clean.length >= 2 ? gL.clean : lPts;
+    const rCleanPts = gR.clean.length >= 2 ? gR.clean : rPts;
+
+    const fitL = _dcTrimmedVacuumSlopeFit(lCleanPts, u => u * cLen, cLen);
+    const fitR = _dcTrimmedVacuumSlopeFit(rCleanPts, u => (u - 1.0) * cLen, cLen);
     rawVacLeftEv = fitL ? fitL.meanY : vMax;
     rawVacRightEv = fitR ? fitR.meanY : vMax;
     if (Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv)) {
@@ -7455,7 +7507,7 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     }
     rawVacAvgEv = 0.5 * (rawVacLeftEv + rawVacRightEv);
 
-    const plateFlat = fitL && fitR && Math.abs(fitL.slope) < 0.0045 && Math.abs(fitR.slope) < 0.0045;
+    const plateFlat = fitL && fitR && !gL.truncated && !gR.truncated && Math.abs(fitL.slope) < 0.0045 && Math.abs(fitR.slope) < 0.0045;
     const stepDiff = Math.abs(rawVacRightEv - rawVacLeftEv);
     if (!explicitNativeDipole && plateFlat && stepDiff > 0.04) {
       nativeDipoleApplied = true;
@@ -7469,19 +7521,29 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
       scVacRightEv = rawVacRightEv;
       scVacAvgEv = rawVacAvgEv;
     } else {
-      // Compare independent L/R plateau slopes vs periodic unwrapped joint fit to reject boundary sawtooth cliffs!
+      // Fit on clean non-Gibbs vacuum points; if one wing suffered sawtooth turnaround truncation while the other spans >=2x wider smoothly, trust the smooth wing slope!
       const zVacAll = [
-        ...rPts.map(p => (p.uSh - 1.0) * cLen),
-        ...lPts.map(p => p.uSh * cLen)
+        ...rCleanPts.map(p => (p.uSh - 1.0) * cLen),
+        ...lCleanPts.map(p => p.uSh * cLen)
       ];
       const vVacAll = [
-        ...rPts.map(p => p.v),
-        ...lPts.map(p => p.v)
+        ...rCleanPts.map(p => p.v),
+        ...lCleanPts.map(p => p.v)
       ];
       const fitJoint = _dcOlsFit(zVacAll, vVacAll);
+      const spanL = lCleanPts.length ? (lCleanPts[lCleanPts.length - 1].uSh - lCleanPts[0].uSh) : 0;
+      const spanR = rCleanPts.length ? (rCleanPts[rCleanPts.length - 1].uSh - rCleanPts[0].uSh) : 0;
       const bothSlopesValid = fitL && fitR && (fitL.slope * fitR.slope > 0 || Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope)) < 0.02);
       const useLocalSlopes = bothSlopesValid && fitJoint && Math.abs(fitJoint.slope - 0.5 * (fitL.slope + fitR.slope)) > Math.max(0.05, 0.8 * Math.abs(0.5 * (fitL.slope + fitR.slope)));
-      if (useLocalSlopes) {
+      if ((gR.truncated || !fitR) && fitL && spanL >= Math.max(0.10, 1.8 * spanR) && (fitL.r2 || 0) >= 0.85) {
+        sVacEvPerA = fitL.slope;
+        intercept0 = fitL.intercept;
+        r2VacFit = fitL.r2;
+      } else if ((gL.truncated || !fitL) && fitR && spanR >= Math.max(0.10, 1.8 * spanL) && (fitR.r2 || 0) >= 0.85) {
+        sVacEvPerA = fitR.slope;
+        intercept0 = fitR.intercept;
+        r2VacFit = fitR.r2;
+      } else if (useLocalSlopes) {
         sVacEvPerA = 0.5 * (fitL.slope + fitR.slope);
         intercept0 = rawVacAvgEv;
         r2VacFit = Math.min(fitL.r2 || 0, fitR.r2 || 0);
@@ -7493,12 +7555,24 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
         sVacEvPerA = 0.5 * (fitL.slope + fitR.slope);
         intercept0 = rawVacAvgEv;
       }
-      deltaPhiBareEv = -sVacEvPerA * cLen;
-      deltaPhiScEv = deltaPhiBareEv * epsCellInv;
       const dvSlope = -sVacEvPerA / eps2D;
-      scVacLeftEv = intercept0 + sVacEvPerA * zSlabL + dvSlope * (zSlabL - z0A);
-      scVacRightEv = intercept0 + sVacEvPerA * (zSlabR - cLen) + dvSlope * (zSlabR - z0A);
+      const medArr = (arr) => {
+        if (!arr.length) return null;
+        const s = [...arr].sort((a, b) => a - b);
+        return s[Math.floor(s.length / 2)];
+      };
+      // Compute clean unfolded plateau asymptotes from clean non-Gibbs wings (exact identity when purely linear, immune to sawtooth turnaround!)
+      const lUnfolded = lCleanPts.map(p => p.v + dvSlope * (zSlabL - z0A) - sVacEvPerA * (p.uSh * cLen - zSlabL));
+      const rUnfolded = rCleanPts.map(p => p.v + dvSlope * (zSlabR - z0A) - sVacEvPerA * (p.uSh * cLen - zSlabR));
+      const useHermiteWingFix = gL.truncated || gR.truncated || Math.abs(sVacEvPerA) > 0.12;
+      scVacLeftEv = (useHermiteWingFix && lUnfolded.length) ? medArr(lUnfolded) : (intercept0 + sVacEvPerA * zSlabL + dvSlope * (zSlabL - z0A));
+      scVacRightEv = (useHermiteWingFix && rUnfolded.length) ? medArr(rUnfolded) : (intercept0 + sVacEvPerA * (zSlabR - cLen) + dvSlope * (zSlabR - z0A));
       scVacAvgEv = 0.5 * (scVacLeftEv + scVacRightEv);
+      deltaPhiBareEv = -sVacEvPerA * cLen;
+      deltaPhiScEv = useHermiteWingFix && Math.abs(scVacLeftEv - scVacRightEv) > 0.02 && (!fitJoint || gL.truncated || gR.truncated)
+        ? (scVacRightEv - scVacLeftEv)
+        : (deltaPhiBareEv * epsCellInv);
+      if (!useHermiteWingFix) deltaPhiScEv = deltaPhiBareEv * epsCellInv;
     }
   } else if (polar.hasBerry || polar.atoms?.some(a => Number.isFinite(a.hirshfeldQ) || Number.isFinite(a.mullikenQ))) {
     // Tier-2 analytical fallback when potential grid (.cst_esp / .pot_fmt / .xcd) is not present
@@ -7551,10 +7625,48 @@ function computeCastepSelfConsistentDipoleModel(job, opts = {}) {
     const nRaw = srcPot.xRaw.length;
     const xMin0 = srcPot.xRaw[0], xMax0 = srcPot.xRaw[nRaw - 1];
     const span0 = Math.max(1e-6, xMax0 - xMin0);
+    const vRawSrc = Array.isArray(srcPot.vRawEv) ? srcPot.vRawEv : (Array.isArray(srcPot.yRaw) ? srcPot.yRaw : []);
     const vNew = new Array(nRaw);
     for (let i = 0; i < nRaw; i++) {
       const uOrig = srcPot.isFractional !== false ? srcPot.xRaw[i] : ((srcPot.xRaw[i] - xMin0) / span0);
-      vNew[i] = srcPot.vRawEv[i] + deltaVAtFrac(uOrig);
+      vNew[i] = vRawSrc[i] + deltaVAtFrac(uOrig);
+    }
+    // Check if residual vacuum wings still show Gibbs turnaround ripples or non-flat curvature (> 0.04 eV spread);
+    // if so, project outer charge-free vacuum wings cleanly onto the physical horizontal plateaus scVacLeftEv / scVacRightEv via C^2 quintic Hermite step!
+    if (!nativeDipoleApplied && scVacLeftEv !== null && scVacRightEv !== null) {
+      const zHermL = Math.max(0.4, zSlabL);
+      const zHermR = Math.min(cLen - 0.4, zSlabR);
+      const wTrans = Math.min(1.6, Math.max(0.5, 0.18 * Math.min(zHermL, cLen - zHermR)));
+      const hermite5 = (t) => {
+        const c = Math.max(0, Math.min(1, t));
+        return c * c * c * (10 + c * (-15 + 6 * c));
+      };
+      let maxDevL = 0, maxDevR = 0;
+      for (let i = 0; i < nRaw; i++) {
+        const uOrig = srcPot.isFractional !== false ? srcPot.xRaw[i] : ((srcPot.xRaw[i] - xMin0) / span0);
+        let uSh = (((uOrig % 1) + 1) % 1) - cutW;
+        if (uSh < 0) uSh += 1.0;
+        const zA = uSh * cLen;
+        if (zA <= zHermL - 0.1 && zA >= 0.3) maxDevL = Math.max(maxDevL, Math.abs(vNew[i] - scVacLeftEv));
+        if (zA >= zHermR + 0.1 && zA <= cLen - 0.3) maxDevR = Math.max(maxDevR, Math.abs(vNew[i] - scVacRightEv));
+      }
+      if (maxDevL > 0.04 || maxDevR > 0.04) {
+        for (let i = 0; i < nRaw; i++) {
+          const uOrig = srcPot.isFractional !== false ? srcPot.xRaw[i] : ((srcPot.xRaw[i] - xMin0) / span0);
+          let uSh = (((uOrig % 1) + 1) % 1) - cutW;
+          if (uSh < 0) uSh += 1.0;
+          const zA = uSh * cLen;
+          if (maxDevL > 0.04 && zA < zHermL) {
+            // t=0 at z <= zHermL - wTrans -> pure flat scVacLeftEv; t=1 at z >= zHermL -> untouched vNew
+            const blendL = hermite5((zA - (zHermL - wTrans)) / wTrans);
+            vNew[i] = scVacLeftEv * (1.0 - blendL) + vNew[i] * blendL;
+          } else if (maxDevR > 0.04 && zA > zHermR) {
+            // t=0 at z <= zHermR -> untouched vNew; t=1 at z >= zHermR + wTrans -> pure flat scVacRightEv
+            const blendR = hermite5((zA - zHermR) / wTrans);
+            vNew[i] = vNew[i] * (1.0 - blendR) + scVacRightEv * blendR;
+          }
+        }
+      }
     }
     const clone = {
       ...srcPot,
@@ -7766,7 +7878,7 @@ function detectAndSuppressCastepNfeStates(job, bandsObj, dcModel, orbProj = null
     let curK = k1;
     let curAlpha = alpha0;
     let turnedCorner = false;
-    while (pts.length < 140) {
+    while (pts.length < 160) {
       const nxtK = curK + dir;
       if (nxtK < 0 || nxtK >= nk) break;
       if (dir > 0 && jumpBreaks.has(curK)) break;
@@ -7784,27 +7896,90 @@ function detectAndSuppressCastepNfeStates(job, bandsObj, dcModel, orbProj = null
       if (!arrNxt || !arrNxt.length) break;
       const ePred = e0 + curAlpha * dBloch * dBloch;
       const ePrev = pts[pts.length - 1].e;
+      const prevSlope = pts.length >= 2 && Math.abs(pts[pts.length - 1].d - pts[pts.length - 2].d) > 1e-4
+        ? (pts[pts.length - 1].e - pts[pts.length - 2].e) / (pts[pts.length - 1].d - pts[pts.length - 2].d)
+        : (2.0 * curAlpha * prevD);
+      const eTan = ePrev + prevSlope * (dBloch - prevD);
       const stepPred = Math.max(0.06, Math.abs(ePred - ePrev));
-      const tol = Math.max(0.45, 0.52 * stepPred);
+      const tol = Math.max(0.50, 0.56 * stepPred);
 
-      let bestB = -1, bestScore = 1e9;
-      for (let bn = 0; bn < arrNxt.length; bn++) {
-        if (removedNodeMask[s][nxtK].has(bn)) continue;
-        const ev = arrNxt[bn];
-        if (!turnedCorner) {
-          if (ev < ePrev - 0.14) continue; // Monotonic upward climb away from Gamma
-        } else {
-          // After turning past a BZ corner (e.g. K -> M), allow clean descent along E0 + alpha*|k|^2
-          if (pts.length < 4 || prevD < 0.35) continue;
-          if (ev > ePrev + 0.28 || ev < e0 + 0.45 * curAlpha * dBloch * dBloch) continue;
+      const scoreCandidate = (arr, kStep, dStep, eTarget, allowMaskedPenalty) => {
+        let bestB = -1, bestScore = 1e9;
+        for (let bn = 0; bn < arr.length; bn++) {
+          const masked = removedNodeMask[s][kStep].has(bn);
+          if (masked && !allowMaskedPenalty) continue;
+          const ev = arr[bn];
+          if (!turnedCorner) {
+            if (ev < ePrev - 0.16) continue; // Monotonic upward climb away from Gamma
+          } else {
+            if (pts.length < 4 || prevD < 0.35) continue;
+            if (ev > ePrev + 0.30 || ev < e0 + 0.42 * curAlpha * dStep * dStep) continue;
+          }
+          const diff = Math.abs(ev - eTarget);
+          const diffMax = allowMaskedPenalty ? Math.max(tol, 0.72) : tol;
+          if (diff > diffMax) continue;
+          const diffTan = !turnedCorner ? Math.abs(ev - eTan) : diff;
+          const swN = getSw(s, bn, kStep);
+          const swBonus = (hasSw && swN !== null) ? (swN < 480 ? -0.16 : (swN > 720 ? +0.26 : 0.0)) : 0.0;
+          const sc = 0.62 * diff + 0.38 * diffTan + swBonus + (masked ? 0.48 : 0.0);
+          if (sc < bestScore) { bestScore = sc; bestB = bn; }
         }
-        const diff = Math.abs(ev - ePred);
-        if (diff > tol) continue;
-        // Prefer lowest atomic overlap (if .pdos_bin loaded) when choosing between near-crossing bands
-        const swN = getSw(s, bn, nxtK);
-        const swBonus = (hasSw && swN !== null) ? (swN < 480 ? -0.16 : (swN > 720 ? +0.24 : 0.0)) : 0.0;
-        const sc = diff + swBonus;
-        if (sc < bestScore) { bestScore = sc; bestB = bn; }
+        return bestB;
+      };
+
+      // 1) Prefer unmasked candidate tightly matching parabola + tangent slope; 2) fallback allow grazing an already-masked NFE doublet crossing!
+      let bestB = scoreCandidate(arrNxt, nxtK, dBloch, ePred, false);
+      if (bestB < 0) bestB = scoreCandidate(arrNxt, nxtK, dBloch, ePred, true);
+
+      // 3) Lookahead avoided-crossing bridge (up to 3 k-steps) if hybridization briefly deflected eigenvalue outside tol
+      if (bestB < 0 && !turnedCorner && pts.length >= 3) {
+        let bridged = false;
+        let kWalk = nxtK;
+        for (let gap = 1; gap <= 3; gap++) {
+          const futK = kWalk + dir;
+          if (futK < 0 || futK >= nk) break;
+          if ((dir > 0 && jumpBreaks.has(kWalk)) || (dir < 0 && jumpBreaks.has(futK))) break;
+          if (kGammaNorm[futK] < 0.05) break;
+          const dFut = kGammaNorm[futK];
+          if (dFut < prevD - 1e-4 || dFut > 1.95) break;
+          const arrFut = kpts[futK]?.e?.[s];
+          if (!arrFut || !arrFut.length) break;
+          const ePredFut = e0 + curAlpha * dFut * dFut;
+          const tolFut = Math.max(0.58, 0.60 * Math.max(0.1, ePredFut - ePrev));
+          const bf = arrFut.reduce((bi, ev, bn) => {
+            if (ev < ePrev - 0.1) return bi;
+            const d0 = Math.abs(ev - ePredFut);
+            if (d0 > tolFut) return bi;
+            return (bi < 0 || d0 < Math.abs(arrFut[bi] - ePredFut)) ? bn : bi;
+          }, -1);
+          if (bf >= 0) {
+            // Bridge all intermediate steps from nxtK through futK smoothly along e0 + curAlpha*d^2
+            let stepIdx = nxtK;
+            for (let m = 0; m <= gap; m++) {
+              const arrM = kpts[stepIdx]?.e?.[s] || [];
+              const dM = kGammaNorm[stepIdx];
+              const eM = e0 + curAlpha * dM * dM;
+              let pickB = -1, pickD = 1e9;
+              for (let bm = 0; bm < arrM.length; bm++) {
+                if (arrM[bm] < ePrev - 0.18) continue;
+                const dm = Math.abs(arrM[bm] - eM);
+                if (dm < pickD && dm <= Math.max(1.15, 0.85 * Math.abs(ePredFut - ePrev))) {
+                  pickD = dm; pickB = bm;
+                }
+              }
+              if (pickB >= 0) {
+                pts.push({ k: stepIdx, b: pickB, d: dM, e: arrM[pickB], dE: arrM[pickB] - e0, sw: getSw(s, pickB, stepIdx) });
+                curK = stepIdx;
+              }
+              stepIdx += dir;
+            }
+            bridged = true;
+            break;
+          }
+          kWalk = futK;
+        }
+        if (bridged) continue;
+        break;
       }
       if (bestB < 0) break;
       const evChosen = arrNxt[bestB];
@@ -7899,11 +8074,17 @@ function detectAndSuppressCastepNfeStates(job, bandsObj, dcModel, orbProj = null
         if (maxDist < 0.22 || maxRise < minRise) continue;
         if (quad.mEff < mMin || quad.mEff > mMax || quad.r2 < 0.90) continue;
 
+        // De-duplicate against an identical already-recorded branch (>=65% identical nodes) while allowing crossing SOC doublets!
+        const sharedCnt = combPts.reduce((acc, pt) => acc + (removedNodeMask[s][pt.k].has(pt.b) ? 1 : 0), 0);
+        if (sharedCnt >= Math.ceil(combPts.length * 0.65)) continue;
+
         // Validated Vacuum NFE Parabola! Record nodes cleanly
         combPts.forEach(pt => removedNodeMask[s][pt.k].add(pt.b));
         nfeBranches.push({
           spin: s,
           gIdx,
+          rawE0: e0,
+          alpha: quad.alpha,
           e0Ev: Number(e0.toFixed(4)),
           mEff: Number(quad.mEff.toFixed(3)),
           r2: Number(quad.r2.toFixed(4)),
@@ -7911,6 +8092,71 @@ function detectAndSuppressCastepNfeStates(job, bandsObj, dcModel, orbProj = null
           meanAtomicPct: meanSw !== null ? Math.round(meanSw / 10) : null,
           nPoints: combPts.length
         });
+      }
+    }
+  }
+
+  // Analytic Second-Pass Upper-Tail Sweep: catch any orphaned upper NFE segment (+3..+6 eV along E0 + alpha*|k|^2) that split past an avoided crossing!
+  for (const br of nfeBranches) {
+    const s = br.spin;
+    for (const dir of [-1, +1]) {
+      let curK = br.gIdx;
+      let prevD = kGammaNorm[curK];
+      let turned = false;
+      let prevSweepE = br.rawE0;
+      for (let step = 0; step < 160; step++) {
+        const nxtK = curK + dir;
+        if (nxtK < 0 || nxtK >= nk) break;
+        if ((dir > 0 && jumpBreaks.has(curK)) || (dir < 0 && jumpBreaks.has(nxtK))) break;
+        const stepDk = dir > 0 ? stepDist[curK] : stepDist[nxtK];
+        if (stepDk < 1e-4) break;
+        const dBloch = kGammaNorm[nxtK];
+        if (dBloch > 1.95 || (dBloch < 0.05 && step > 2)) break;
+        if (dBloch < prevD - 1e-4) turned = true;
+
+        const arrNxt = kpts[nxtK]?.e?.[s];
+        if (!arrNxt || !arrNxt.length) break;
+        const ePred = br.rawE0 + br.alpha * dBloch * dBloch;
+        const topE = arrNxt[arrNxt.length - 1];
+        if (ePred > topE + 0.55) break;
+        const ePredNext = (nxtK + dir >= 0 && nxtK + dir < nk) ? (br.rawE0 + br.alpha * kGammaNorm[nxtK + dir] * kGammaNorm[nxtK + dir]) : ePred;
+
+        // Only sweep unmasked nodes if previous step on this arm was masked or neighboring k-point continues tightly along ePred!
+        let alreadyCovered = false;
+        for (const mb of removedNodeMask[s][nxtK]) {
+          if (Math.abs(arrNxt[mb] - ePred) <= 0.58) { alreadyCovered = true; prevSweepE = arrNxt[mb]; break; }
+        }
+        if (!alreadyCovered && step >= 4 && !turned) {
+          // Check unmasked steep parabolic continuation right around ePred!
+          const arrAfter = (nxtK + dir >= 0 && nxtK + dir < nk && !jumpBreaks.has(dir > 0 ? nxtK : nxtK + dir)) ? kpts[nxtK + dir]?.e?.[s] : null;
+          let bestB = -1, bestDiff = 0.65;
+          for (let bn = 0; bn < arrNxt.length; bn++) {
+            if (removedNodeMask[s][nxtK].has(bn)) continue;
+            const swN = getSw(s, bn, nxtK);
+            if (hasSw && swN !== null && swN >= 620) continue;
+            const ev = arrNxt[bn];
+            if (ev < prevSweepE - 0.15) continue;
+            const diff = Math.abs(ev - ePred);
+            if (diff > bestDiff) continue;
+            // Confirm slope continues upward onto next point OR already sits right above crystal bands!
+            let nextMatches = ev >= topE - 0.25;
+            if (!nextMatches && arrAfter) {
+              for (let bn2 = 0; bn2 < arrAfter.length; bn2++) {
+                if (arrAfter[bn2] > ev + 0.05 && Math.abs(arrAfter[bn2] - ePredNext) <= 0.65) { nextMatches = true; break; }
+              }
+            }
+            if (nextMatches) { bestDiff = diff; bestB = bn; }
+          }
+          if (bestB >= 0) {
+            removedNodeMask[s][nxtK].add(bestB);
+            br.nPoints++;
+            prevSweepE = arrNxt[bestB];
+          } else {
+            prevSweepE = ePred;
+          }
+        }
+        prevD = dBloch;
+        curK = nxtK;
       }
     }
   }
@@ -8180,15 +8426,16 @@ function syncCastepDipoleUiBadge(job, dcModel, dipView, dipUi) {
     return;
   }
   const nfeCnt = dipView?.nfeInfo?.branches?.length || 0;
-  const nfeTag = nfeCnt > 0 ? ` • −${nfeCnt} NFE` : "";
+  const nfeTag = nfeCnt > 0 ? ` −${nfeCnt} NFE` : "";
   if (dipView?.bandApplied) {
     const stInfo = dipView.stats;
-    badge.textContent = `SC ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV (±${(0.5 * stInfo.deltaBandSpreadEv * 1000).toFixed(0)}meV)${nfeTag}`;
+    const pmTxt = nfeCnt > 0 ? "" : ` ±${(0.5 * stInfo.deltaBandSpreadEv * 1000).toFixed(0)}meV`;
+    badge.textContent = `SC ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV${pmTxt}${nfeTag}`;
     badge.style.background = "#eef2ff"; badge.style.color = "#3730a3"; badge.style.borderColor = "#c7d2fe";
     badge.title = `Source: ${dcModel.sourceKind} | Screening: ${dcModel.epsSource} | State-resolved layer shift range: [${(stInfo.minShiftEv*1000).toFixed(1)}, +${(stInfo.maxShiftEv*1000).toFixed(1)}] meV${nfeCnt ? ` | Removed ${nfeCnt} vacuum NFE parabola(s)` : ""}`;
   } else if (nfeCnt > 0) {
     const mStr = dipView.nfeInfo.effectiveMasses.map(m => `${m.toFixed(2)}m₀`).join(",");
-    const phiTxt = dcModel.canCorrect ? `ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV • ` : "";
+    const phiTxt = dcModel.canCorrect ? `ΔΦ=${Math.abs(dcModel.deltaPhiScEv).toFixed(2)}eV ` : "";
     badge.textContent = `SC ${phiTxt}−${nfeCnt} NFE`;
     badge.style.background = "#ecfdf5"; badge.style.color = "#047857"; badge.style.borderColor = "#6ee7b7";
     badge.title = `Removed ${nfeCnt} spurious vacuum NFE parabolic band(s) near Γ (m* = ${mStr}) to restore intrinsic crystal gap.`;
@@ -8714,7 +8961,7 @@ function renderCastepElectronicPlots() {
     if (kCalc.ticks && kCalc.ticks.length >= 2) bandTicks = kCalc.ticks;
 
     for (let s = 0; s < (bObj.ns || 1); s++) {
-      const nb = (bObj.kpoints[0]?.e?.[s] || []).length;
+      const nb = bObj.kpoints.reduce((mx, kp) => Math.max(mx, (kp.e?.[s] || []).length), 0);
       const segs = [];
       for (let b = 0; b < nb; b++) {
         let seg = [];
@@ -8725,7 +8972,8 @@ function renderCastepElectronicPlots() {
           }
           const xNorm = kPos[k] !== undefined ? kPos[k] : (nk > 1 ? k / (nk - 1) : 0);
           const yEv = bObj.kpoints[k].e[s][b];
-          if (yEv !== undefined) seg.push([xNorm, yEv + sh]);
+          if (yEv !== undefined && yEv !== null && Number.isFinite(yEv)) seg.push([xNorm, yEv + sh]);
+          else if (seg.length) { segs.push(seg); seg = []; }
         }
         if (seg.length) segs.push(seg);
       }
