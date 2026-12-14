@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:47:16.465Z",
+  "exported_at": "2026-12-14T11:47:54.535Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:47:16",
-      "updatedAtMs": 1797248836188,
+      "lastUpdatedAt": "2026-12-14 20:47:52",
+      "updatedAtMs": 1797248872037,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,42 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797248848507_q0ke4",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec10",
+            "lectureNum": 10,
+            "lectureTitle": "L10: Stoner & Spin",
+            "quizTitle": "Lecture 10 Mastery Check: Potential, Dipole Correction & Ferroelectricity",
+            "attemptNum": 1,
+            "score": 2,
+            "total": 10,
+            "pct": 20,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 23,
+            "autoSubmitted": false,
+            "refreshSubmitted": false,
+            "exitSubmitted": false,
+            "integrity": {
+              "status": "clean",
+              "label": "Serious (Clean)",
+              "totalSwitches": 0,
+              "tabSwitches": 0,
+              "windowBlurs": 0,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "refreshAttempts": 0,
+              "refreshAbuse": false,
+              "awayTimeSec": 0,
+              "events": []
+            },
+            "submittedAtIso": "2026-12-14T11:47:52.036Z",
+            "submittedAtLocal": "2026-12-14 20:47:52"
+          },
           {
             "id": "dftq_1797248778069_jtv5d",
             "userEmail": "lamvt.sep@gmail.com",
