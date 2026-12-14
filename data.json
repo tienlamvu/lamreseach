@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:45:21.115Z",
+  "exported_at": "2026-12-14T06:46:08.963Z",
   "profile": {
     "publications": [
       {
@@ -7188,16 +7188,16 @@
           "15:45"
         ],
         "breakMin": 0,
-        "focus": "",
-        "reflection": "",
+        "focus": "Finish the calculation of MoSi2N2P2 with Colinera methods",
+        "reflection": "Ok, next schedule",
         "mood": "Focused",
         "visibility": "Private",
-        "updatedAtMs": 1797230716514
+        "updatedAtMs": 1797230765962
       }
     },
     "tasks": [],
     "calcs": [],
-    "updatedAtMs": 1797230716514
+    "updatedAtMs": 1797230765962
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
