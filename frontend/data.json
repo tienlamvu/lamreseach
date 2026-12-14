@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T09:48:43.524Z",
+  "exported_at": "2026-12-14T09:48:50.519Z",
   "profile": {
     "publications": [
       {
@@ -7191,12 +7191,12 @@
         "reflection": "",
         "mood": "Focused",
         "visibility": "Private",
-        "updatedAtMs": 1797241716719
+        "updatedAtMs": 1797241729460
       }
     },
     "tasks": [],
     "calcs": [],
-    "updatedAtMs": 1797241716719
+    "updatedAtMs": 1797241729460
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
