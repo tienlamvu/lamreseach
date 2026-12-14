@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:08:29.893Z",
+  "exported_at": "2026-12-14T11:08:55.340Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:08:29",
-      "updatedAtMs": 1797246509400,
+      "lastUpdatedAt": "2026-12-14 20:08:53",
+      "updatedAtMs": 1797246533356,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,26 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797246533355_jbq30",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec1",
+            "lectureNum": 1,
+            "lectureTitle": "L1: Quantum & HK/KS",
+            "quizTitle": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
+            "score": 3,
+            "total": 10,
+            "pct": 30,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 11,
+            "autoSubmitted": false,
+            "submittedAtIso": "2026-12-14T11:08:53.355Z",
+            "submittedAtLocal": "2026-12-14 20:08:53"
+          },
           {
             "id": "dftq_1797246460123_kgcsv",
             "userEmail": "lamvt.sep@gmail.com",
