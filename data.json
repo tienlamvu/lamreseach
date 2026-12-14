@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:34:03.177Z",
+  "exported_at": "2026-12-14T11:34:31.821Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:34:02",
-      "updatedAtMs": 1797248042818,
+      "lastUpdatedAt": "2026-12-14 20:34:29",
+      "updatedAtMs": 1797248069907,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,341 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797248069906_35zx6",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec5",
+            "lectureNum": 5,
+            "lectureTitle": "L5: Bands & PDOS",
+            "quizTitle": "Lecture 5 Mastery Check: Phonons & AIMD Dynamics",
+            "attemptNum": 2,
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 22,
+            "autoSubmitted": false,
+            "integrity": {
+              "status": "caution",
+              "label": "Caution (Switched)",
+              "totalSwitches": 2,
+              "tabSwitches": 0,
+              "windowBlurs": 2,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "awayTimeSec": 10,
+              "events": [
+                {
+                  "type": "blur",
+                  "label": "Window lost focus (switched application/window)",
+                  "atSec": 3
+                },
+                {
+                  "type": "blur",
+                  "label": "Window lost focus (switched application/window)",
+                  "atSec": 12
+                }
+              ]
+            },
+            "reviewItems": [
+              {
+                "displayNum": 1,
+                "origQIdx": 6,
+                "prompt": "When running an AIMD simulation on a material containing fast light bonds (like $\\mathrm{N-H}$ or $\\mathrm{C-H}$ stretching near 10 fs period), why must the timestep $\\Delta t$ be kept small (~0.5–1.0 fs)?",
+                "explanation": "Finite-difference velocity-Verlet integration requires many timesteps per fastest oscillation period to avoid severe Hamiltonian energy drift.",
+                "options": [
+                  {
+                    "text": "To erase radial distribution peaks",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "To convert NVT into NVE automatically",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Because DFT crashes after 5 steps otherwise",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "To conserve total energy accurately without Verlet integration blow-up",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 2,
+                "origQIdx": 1,
+                "prompt": "How many total phonon branches exist in a primitive crystal containing $N_{\\mathrm{at}} = 7$ atoms (e.g., $\\mathrm{MoSi_2N_2P_2}$)?",
+                "explanation": "Each atom has 3 spatial degrees of freedom ($3N_{\\mathrm{at}}$ total modes): 3 collective translational acoustic branches and $3N_{\\mathrm{at}}-3$ optical modes.",
+                "options": [
+                  {
+                    "text": "7 branches (all acoustic)",
+                    "origOptIdx": 0,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "14 branches total",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "3 branches regardless of atom count",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "21 branches total: 3 acoustic and 18 optical branches",
+                    "origOptIdx": 1,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 3,
+                "origQIdx": 0,
+                "prompt": "What does the presence of significant imaginary phonon frequencies ($\\omega^2 < 0$, plotted as negative values) across a Brillouin zone signal?",
+                "explanation": "Because $\\mathbf{D}(\\mathbf{q})\\mathbf{e} = \\omega^2\\mathbf{e}$ represents energy curvature, $\\omega^2 < 0$ means the structure sits at a saddle point ready to distort.",
+                "options": [
+                  {
+                    "text": "Infinite thermal conductivity",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Guaranteed room-temperature superconductivity",
+                    "origOptIdx": 0,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Dynamical instability—atomic displacement along that normal mode lowers energy spontaneously",
+                    "origOptIdx": 1,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Zero-point energy equals zero",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 4,
+                "origQIdx": 3,
+                "prompt": "What physical phenomenon causes LO–TO phonon frequency splitting at the $\\Gamma$ point in polar semiconductors and ferroelectrics?",
+                "explanation": "Longitudinal optical vibrations create macroscopic polarization density charges whose Coulomb restoring force raises $\\omega_{\\mathrm{LO}}$ above $\\omega_{\\mathrm{TO}}$.",
+                "options": [
+                  {
+                    "text": "Fermi-surface Nesting",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Acoustic sound attenuation in vacuum",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Relativistic mass dilation of protons",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Long-range macroscopic electric fields generated by oscillating Born effective charges $Z^*$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 5,
+                "origQIdx": 7,
+                "prompt": "In CASTEP Data Analysis &rarr; AIMD, what signature in Radial Distribution Function $g(r)$ and potential energy $E_{\\mathrm{pot}}(t)$ proves a crystal survives $500\\,\\mathrm{K}$ without melting?",
+                "explanation": "Preserved discrete coordination shells in $g(r)$ paired with stationary potential energy indicate intact crystal topology at finite $T$.",
+                "options": [
+                  {
+                    "text": "Distinct persistent nearest-neighbor $g(r)$ peaks and plateauing $E_{\\mathrm{pot}}(t)$ fluctuations without sharp downward reconstruction",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Zero kinetic energy ($T=0\\,\\mathrm{K}$ throughout)",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "All $g(r)$ peaks collapsing into a flat uniform value of 1 at all radii",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Exponentially rising total energy in NVE",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 6,
+                "origQIdx": 4,
+                "prompt": "What physical property equals the slope $\\mathbf{v}_g = \\partial\\omega / \\partial\\mathbf{q}$ of an acoustic phonon branch near $\\Gamma$?",
+                "explanation": "Phonon group velocity $\\nabla_{\\mathbf{q}}\\omega$ measures the speed at which vibrational wavepackets carry thermal energy across the lattice.",
+                "options": [
+                  {
+                    "text": "Ionic charge state",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Acoustic speed of sound governing lattice heat transport and thermal conductivity",
+                    "origOptIdx": 1,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Electronic work function",
+                    "origOptIdx": 0,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Optical band gap",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 7,
+                "origQIdx": 8,
+                "prompt": "Which statistical ensemble should you run when checking timestep conservation accuracy (total Hamiltonian drift) without external bath intervention?",
+                "explanation": "In NVE, no thermostat injects or removes energy, directly exposing numerical integration errors via drift in $E_{\\mathrm{tot}} = E_{\\mathrm{pot}} + E_{\\mathrm{kin}}$.",
+                "options": [
+                  {
+                    "text": "Grand canonical $\\mu VT$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "NVE (Microcanonical ensemble)",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Fixed-atom geometry opt",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Isothermal-isobaric NPT",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 8,
+                "origQIdx": 2,
+                "prompt": "In Phonon PDOS spectra, which species typically dominate the highest-frequency optical branches?",
+                "explanation": "Vibrational frequency scales inversely with the square root of atomic mass ($1/\\sqrt{M}$), pushing lighter elements higher in frequency.",
+                "options": [
+                  {
+                    "text": "Light atoms with stiff covalent bonds (such as N, C, O) since $\\omega \\propto \\sqrt{k/M}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Vacuum ghost atoms",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Heavy transition metals (Mo, W, Pb, Bi)",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Only magnetic core shells",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 9,
+                "origQIdx": 9,
+                "prompt": "How does Data Analysis &rarr; AIMD compute Vibrational Density of States (VDOS) directly from a finite-temperature trajectory?",
+                "explanation": "The Wiener–Khinchin cosine/Fourier transform of normalized velocity autocorrelation yields finite-temperature anharmonic phonon spectra directly.",
+                "options": [
+                  {
+                    "text": "From vacuum potential height",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Via Fourier transformation of the atomic velocity autocorrelation function",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "From Mulliken bond overlap at step 0",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "By solving the Kramers–Kronig transform of $\\varepsilon_2(\\omega)$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 10,
+                "origQIdx": 5,
+                "prompt": "What does Zero-Point Energy $E_{\\mathrm{ZPE}} = \\frac{1}{2}\\sum_{\\mathbf{q}\\nu}\\hbar\\omega_{\\mathbf{q}\\nu}$ represent physically?",
+                "explanation": "Heisenberg uncertainty forbids a bound quantum oscillator from sitting motionless at the potential bottom with zero kinetic energy.",
+                "options": [
+                  {
+                    "text": "Energy emitted only above the melting temperature",
+                    "origOptIdx": 0,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Irreducible quantum vibrational energy retained by nuclei even at $T = 0\\,\\mathrm{K}$",
+                    "origOptIdx": 1,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Fictitious smearing entropy",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Hartree–Fock exchange shift",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              }
+            ],
+            "submittedAtIso": "2026-12-14T11:34:29.906Z",
+            "submittedAtLocal": "2026-12-14 20:34:29"
+          },
           {
             "id": "dftq_1797247925978_0o28n",
             "userEmail": "lamvt.sep@gmail.com",
