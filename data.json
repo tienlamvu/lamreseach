@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:46:18.519Z",
+  "exported_at": "2026-12-14T11:46:43.667Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:46:17",
-      "updatedAtMs": 1797248777930,
+      "lastUpdatedAt": "2026-12-14 20:46:43",
+      "updatedAtMs": 1797248803117,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,345 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797248778069_jtv5d",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec11",
+            "lectureNum": 11,
+            "lectureTitle": "L11: Spin & Stoner",
+            "quizTitle": "Lecture 11 Mastery Check: Magnetism, Spin Matrix & Stoner Criterion",
+            "attemptNum": 2,
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 11,
+            "autoSubmitted": true,
+            "refreshSubmitted": false,
+            "exitSubmitted": true,
+            "integrity": {
+              "status": "caution",
+              "label": "Caution (Switched)",
+              "totalSwitches": 1,
+              "tabSwitches": 0,
+              "windowBlurs": 1,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "refreshAttempts": 0,
+              "refreshAbuse": false,
+              "awayTimeSec": 12,
+              "events": [
+                {
+                  "type": "blur",
+                  "label": "Window lost focus (switched application/window)",
+                  "atSec": 7
+                },
+                {
+                  "type": "early-exit",
+                  "label": "Exited exam early (Auto-Submitted)",
+                  "atSec": 11
+                }
+              ]
+            },
+            "reviewItems": [
+              {
+                "displayNum": 1,
+                "origQIdx": 5,
+                "prompt": "How is the effective Stoner exchange parameter $I$ (in eV) estimated from DFT exchange splitting $\\Delta_{\\mathrm{ex}}$ and total magnetic moment $M_{\\mathrm{tot}}$?",
+                "explanation": "Within rigid-band Stoner theory, majority and minority manifolds shift apart linearly with magnetization via $\\Delta_{\\mathrm{ex}} = I\\cdot M_{\\mathrm{tot}}$.",
+                "options": [
+                  {
+                    "text": "$I$ is always identically zero for metals",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$I = \\Delta_{\\mathrm{ex}} / M_{\\mathrm{tot}}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "$I = M_{\\mathrm{tot}} / \\Delta_{\\mathrm{ex}}^2$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$I = E_{\\mathrm{F}} \\cdot \\Omega$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 2,
+                "origQIdx": 2,
+                "prompt": "What does the diagonal trace $\\mathrm{Tr}[\\mathbf{S}^{(I,l)}]$ of an atom's orbital-resolved spin matrix yield?",
+                "explanation": "Summing $n_{I,lm}^\\uparrow - n_{I,lm}^\\downarrow$ across all $(2l+1)$ orbitals returns that shell's exact net spin moment.",
+                "options": [
+                  {
+                    "text": "Total angular-momentum spin magnetic moment $\\mu_{I,l}$ (in $\\mu_{\\mathrm{B}}$) localized on atom $I$'s shell $l$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Lattice volume in $\\text{Å}^3$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Acoustic sound speed",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Plane-wave cutoff energy",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 3,
+                "origQIdx": 7,
+                "prompt": "How can electrostatic gating or slight carrier doping ($\\Delta n$) induce ferromagnetism in non-magnetic 2D semiconductors like monolayer GaSe?",
+                "explanation": "Mexican-hat / flat valence band edges in 2D sheets generate giant DOS peaks where modest hole/electron gating triggers Stoner splitting.",
+                "options": [
+                  {
+                    "text": "By shifting $E_{\\mathrm{F}}$ onto sharp Van Hove singularity (VHS) peaks in DOS near band edges, pushing $I\\cdot D(E_{\\mathrm{F}}) > 1$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "By converting the vacuum box into solid diamond",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "By doubling the atomic number of Se",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "By turning off exchange interaction",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 4,
+                "origQIdx": 4,
+                "prompt": "What happens to the Landau free-energy curve $E(m) - E_0$ when $I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) > 1$?",
+                "explanation": "Negative quadratic curvature at $m=0$ destabilizes the paramagnetic state, dropping total energy into stabilized $\\pm M_{\\mathrm{tot}}$ ferromagnetic wells.",
+                "options": [
+                  {
+                    "text": "It diverges to $+\\infty$ at $m=0$",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "It stabilizes $m = 0$ purely",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "It becomes flat everywhere",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "It forms a symmetric double-well landscape with two degenerate equilibrium minima at nonzero magnetic moments $\\pm M_{\\mathrm{tot}}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 5,
+                "origQIdx": 1,
+                "prompt": "In an octahedral ligand field ($O_h$), which two $d$ orbitals point directly along ligand axes and split upward in energy as the $e_g$ doublet?",
+                "explanation": "Because $d_{z^2}$ and $d_{x^2-y^2}$ lobes point directly toward octahedral ligands, Coulomb repulsion lifts $e_g$ above $t_{2g}$ ($d_{xy}, d_{zx}, d_{zy}$).",
+                "options": [
+                  {
+                    "text": "$4f$ core shells",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Only $s$ and $p_z$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$d_{z^2}$ and $d_{x^2-y^2}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "$d_{xy}$, $d_{zx}$, and $d_{zy}$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 6,
+                "origQIdx": 8,
+                "prompt": "Which CASTEP density-of-states reference should be evaluated to check the onset instability $I\\cdot D(E_{\\mathrm{F}}) > 1$ in a strongly spin-split half-metal?",
+                "explanation": "Post-splitting DOS has already pushed spin-split peaks away from $E_{\\mathrm{F}}$; testing the paramagnetic instability boundary requires $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$.",
+                "options": [
+                  {
+                    "text": "Phonon PDOS at $300\\,\\mathrm{K}$",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Total nuclear mass",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Only the empty conduction bands 10 eV above $E_{\\mathrm{F}}$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "The non-magnetic unsplit DOS $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$ (or Rigid-Band Unsplit DOS reconstructed by Data Analysis &rarr; Stoner)",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 7,
+                "origQIdx": 0,
+                "prompt": "How can you distinguish Ferromagnetic (FM), Antiferromagnetic (AFM), and Ferrimagnetic (FiM) ordering from atomic spin moments $\\mu_I$?",
+                "explanation": "Comparing vector net moment against absolute sum $|\\mu_I|$ unambiguously classifies parallel (FM), compensated antiparallel (AFM), and uncompensated antiparallel (FiM) states.",
+                "options": [
+                  {
+                    "text": "Only band gap determines FM vs AFM",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "AFM requires zero local atomic moments everywhere ($M_{\\mathrm{abs}} = 0$)",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "FM: $|M_{\\mathrm{net}}| \\approx M_{\\mathrm{abs}}$; AFM: $M_{\\mathrm{net}} \\approx 0$ with $M_{\\mathrm{abs}} > 0$; FiM: $0 < |M_{\\mathrm{net}}| < M_{\\mathrm{abs}}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "All three have identical zero net moments",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 8,
+                "origQIdx": 9,
+                "prompt": "On this website, which module shows BOTH the channel-resolved Stoner Instability Map vs. Rigid-Band Doping $\\Delta n$ AND Landau Free Energy $E(m)$ curves?",
+                "explanation": "The <code>&#129517; Stoner</code> module computes $\\Delta_{\\mathrm{ex}}$, $P(E_{\\mathrm{F}})$, $I$, rigid-band gating maps, and Landau curves directly from <code>.pdos_bin</code> / <code>.bands</code>.",
+                "options": [
+                  {
+                    "text": "Updates &rarr; Scientific News",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Data Analysis &rarr; &#128267; Charge Diff",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Data Analysis &rarr; &#129517; Stoner",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Research &rarr; Lab Logbook",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 9,
+                "origQIdx": 3,
+                "prompt": "What inequality expresses the Stoner Criterion for spontaneous itinerant ferromagnetism?",
+                "explanation": "When exchange energy savings $I$ times non-magnetic state availability $D_{\\mathrm{NM}}(E_{\\mathrm{F}})$ exceeds 1, the quadratic stiffness in $E(m)$ turns negative into a double well.",
+                "options": [
+                  {
+                    "text": "$I \\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) > 1$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "$I \\cdot D(E_{\\mathrm{F}}) < 0$",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$E_{\\mathrm{g}} / k_B T < 1$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$I + D(E_{\\mathrm{F}}) = 0$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 10,
+                "origQIdx": 6,
+                "prompt": "Why can a paramagnetic material like fcc Pd ($I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}}) \\approx 0.79$) show dramatically enhanced magnetic susceptibility $\\chi / \\chi_0 \\approx 5\\times$?",
+                "explanation": "Stoner enhancement factors $1/(1 - I\\cdot D)$ diverge as materials approach the ferromagnetic critical boundary from below.",
+                "options": [
+                  {
+                    "text": "Because Pd is an insulator",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Because susceptibility scales as $\\chi = \\chi_0 / [1 - I\\cdot D_{\\mathrm{NM}}(E_{\\mathrm{F}})]$, amplifying near the instability threshold $1$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Because $\\chi_0 = 0$ in metals",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Because Pd contains $4f$ core electrons",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              }
+            ],
+            "submittedAtIso": "2026-12-14T11:46:36.781Z",
+            "submittedAtLocal": "2026-12-14 20:46:36"
+          },
           {
             "id": "dftq_1797248745381_uv9so",
             "userEmail": "lamvt.sep@gmail.com",
