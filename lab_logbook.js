@@ -386,7 +386,7 @@
       const domMood = getV("lb-day-mood");
       const domFocus = getV("lb-day-focus");
       const domRefl = getV("lb-day-reflection");
-      if (typeof domIn === "string" && domIn.trim()) cur.checkIn = domIn.trim();
+      if (!cur.checkIn && typeof domIn === "string" && domIn.trim()) cur.checkIn = domIn.trim();
       if (typeof domOut === "string") cur.checkOut = domOut.trim();
       if (domBrk !== undefined && domBrk !== "") cur.breakMin = Math.max(0, Number(domBrk) || 0);
       if (domMood) cur.mood = domMood;
@@ -396,16 +396,19 @@
     return cur;
   }
 
-  function labLogCheckInNow(dateStr = null, forceUpdate = false) {
+  function labLogCheckInNow(dateStr = null) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
     const dStr = dateStr || S.selectedDate || _lbTodayStr();
-    const kst = _lbKstParts(new Date());
     const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
-    const nowTime = dStr === kst.dateStr ? kst.timeStr : "09:00";
-    if (!cur.checkIn || forceUpdate) {
-      cur.checkIn = nowTime;
+    if (cur.checkIn) {
+      if (typeof showToast === "function") {
+        showToast(`Already checked in for ${dStr} at ${cur.checkIn} KST (only 1 Check-In per day; Check-Out can be updated anytime).`, "info");
+      }
+      return;
     }
+    const kst = _lbKstParts(new Date());
+    cur.checkIn = dStr === kst.dateStr ? kst.timeStr : "09:00";
     cur.updatedAtMs = Date.now();
     S.data.days[dStr] = cur;
     _lbPersist("Lab Check-In");
@@ -495,7 +498,7 @@
     if (newOut && coLog[coLog.length - 1] !== newOut) coLog.push(newOut);
     S.data.days[dStr] = {
       ...cur,
-      checkIn: getV("lb-day-checkin").trim(),
+      checkIn: cur.checkIn ? cur.checkIn : getV("lb-day-checkin").trim(),
       checkOut: newOut,
       checkOutLog: coLog.slice(-12),
       breakMin: Math.max(0, Number(getV("lb-day-break")) || 0),
@@ -798,21 +801,22 @@
     if (!S.data.days[thu] || !S.data.days[thu].checkIn) S.data.days[thu] = { checkIn: "09:10", checkOut: "18:50", breakMin: 60, mood: "Productive", focus: "HSE06 + SOC band structure comparison against Materials Studio reference", reflection: "Direct vs indirect gap transition confirmed at +0.4 V/Å.", visibility: "Private", updatedAtMs: Date.now() };
     if (!S.data.days[fri] || !S.data.days[fri].checkIn) S.data.days[fri] = { checkIn: "09:00", checkOut: "", breakMin: 60, mood: "Focused", focus: "Finalize Phonon dispersion & manuscript Figures 3-4 for submission", reflection: "", visibility: "Private", updatedAtMs: Date.now() };
 
+    const stamp = Date.now().toString(36);
     const sampleTasks = [
-      { id: "lbt_demo_1", date: mon, title: "Run +0.8 V/Å CASTEP Optical Tensor (.ome_bin)", project: "MoSSe Photonics", category: "DFT Simulation", status: "Completed", progress: 100, hours: 3.5, notes: "700 eV cutoff, 15x15x1 k-mesh, SOC enabled.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbt_demo_2", date: mon, title: "Extract 2D Rytova–Keldysh screening length r0", project: "MoSSe Photonics", category: "Post-Processing", status: "Completed", progress: 100, hours: 2.5, notes: "r0 invariant across c=18.75 A and c=35.0 A vacuum cells.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbt_demo_3", date: tue, title: "Ferroelectric NEB switching pathway (9 images)", project: "N2Si2P2Mo FE", category: "DFT Simulation", status: "Completed", progress: 100, hours: 4.0, notes: "Converged residual forces < 0.01 eV/A.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbt_demo_4", date: wed, title: "Prepare 16:9 Group Meeting slide deck", project: "Group Seminar", category: "Group Meeting / Admin", status: "In Progress", progress: 75, hours: 2.0, notes: "Include E-field Δε and Pockels plots.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbt_demo_5", date: thu, title: "Check DFPT Proper Piezoelectric e11 & d11 scaling", project: "MoSSe Photonics", category: "Analysis & Plotting", status: "Completed", progress: 100, hours: 3.0, notes: "e11_2D = 3.74e-10 C/m matches Dong et al.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbt_demo_6", date: fri, title: "Draft Results Section 3.2 (Dielectric & Electro-Optics)", project: "MoSSe Paper", category: "Manuscript Writing", status: "In Progress", progress: 45, hours: 3.5, notes: "Exported 600 DPI figures for panels (a)-(d).", visibility: "Private", updatedAtMs: Date.now() }
+      { id: `lbt_demo_${stamp}_1`, date: mon, title: "Run +0.8 V/Å CASTEP Optical Tensor (.ome_bin)", project: "MoSSe Photonics", category: "DFT Simulation", status: "Completed", progress: 100, hours: 3.5, notes: "700 eV cutoff, 15x15x1 k-mesh, SOC enabled.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbt_demo_${stamp}_2`, date: mon, title: "Extract 2D Rytova–Keldysh screening length r0", project: "MoSSe Photonics", category: "Post-Processing", status: "Completed", progress: 100, hours: 2.5, notes: "r0 invariant across c=18.75 A and c=35.0 A vacuum cells.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbt_demo_${stamp}_3`, date: tue, title: "Ferroelectric NEB switching pathway (9 images)", project: "N2Si2P2Mo FE", category: "DFT Simulation", status: "Completed", progress: 100, hours: 4.0, notes: "Converged residual forces < 0.01 eV/A.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbt_demo_${stamp}_4`, date: wed, title: "Prepare 16:9 Group Meeting slide deck", project: "Group Seminar", category: "Group Meeting / Admin", status: "In Progress", progress: 75, hours: 2.0, notes: "Include E-field Δε and Pockels plots.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbt_demo_${stamp}_5`, date: thu, title: "Check DFPT Proper Piezoelectric e11 & d11 scaling", project: "MoSSe Photonics", category: "Analysis & Plotting", status: "Completed", progress: 100, hours: 3.0, notes: "e11_2D = 3.74e-10 C/m matches Dong et al.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbt_demo_${stamp}_6`, date: fri, title: "Draft Results Section 3.2 (Dielectric & Electro-Optics)", project: "MoSSe Paper", category: "Manuscript Writing", status: "In Progress", progress: 45, hours: 3.5, notes: "Exported 600 DPI figures for panels (a)-(d).", visibility: "Private", updatedAtMs: Date.now() }
     ];
     const sampleCalcs = [
-      { id: "lbc_demo_1", date: mon, jobName: "MoSSe_Ez+0.8_Opt", code: "CASTEP", functional: "PBE+SOC", material: "MoSSe (P3m1)", calcType: "Optics", status: "Converged", cluster: "SKKU-HPC", cores: 64, wallHours: 4.2, ecut: "700 eV", kmesh: "18x18x1", resultSummary: "eps_par=18.2, Eg_opt=1.41 eV, r0=51.4 A", folderPath: "/scratch/mosse/E_+0.8/Optics", notes: "Clean convergence.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbc_demo_2", date: tue, jobName: "N2Si2P2Mo_FE_NEB", code: "VASP", functional: "PBE-D3", material: "N2Si2P2Mo", calcType: "NEB / Barrier", status: "Converged", cluster: "KISTI-Neuron", cores: 128, wallHours: 7.5, ecut: "520 eV", kmesh: "12x12x1", resultSummary: "Eb=66.4 meV, Ps=11.2 pC/m", folderPath: "/work/n2si2p2mo/neb", notes: "Centrosymmetric saddle image 5 verified.", visibility: "Private", updatedAtMs: Date.now() },
-      { id: "lbc_demo_3", date: fri, jobName: "MoSSe_Phonon_DFPT", code: "CASTEP", functional: "PBE+TS", material: "MoSSe", calcType: "Phonon / DFPT", status: "Running", cluster: "SKKU-HPC", cores: 64, wallHours: 3.0, ecut: "750 eV", kmesh: "9x9x1", resultSummary: "4/7 q-points completed, no imag modes so far", folderPath: "/scratch/mosse/phonon", notes: "Check LO-TO splitting at Gamma.", visibility: "Private", updatedAtMs: Date.now() }
+      { id: `lbc_demo_${stamp}_1`, date: mon, jobName: "MoSSe_Ez+0.8_Opt", code: "CASTEP", functional: "PBE+SOC", material: "MoSSe (P3m1)", calcType: "Optics", status: "Converged", cluster: "SKKU-HPC", cores: 64, wallHours: 4.2, ecut: "700 eV", kmesh: "18x18x1", resultSummary: "eps_par=18.2, Eg_opt=1.41 eV, r0=51.4 A", folderPath: "/scratch/mosse/E_+0.8/Optics", notes: "Clean convergence.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbc_demo_${stamp}_2`, date: tue, jobName: "N2Si2P2Mo_FE_NEB", code: "VASP", functional: "PBE-D3", material: "N2Si2P2Mo", calcType: "NEB / Barrier", status: "Converged", cluster: "KISTI-Neuron", cores: 128, wallHours: 7.5, ecut: "520 eV", kmesh: "12x12x1", resultSummary: "Eb=66.4 meV, Ps=11.2 pC/m", folderPath: "/work/n2si2p2mo/neb", notes: "Centrosymmetric saddle image 5 verified.", visibility: "Private", updatedAtMs: Date.now() },
+      { id: `lbc_demo_${stamp}_3`, date: fri, jobName: "MoSSe_Phonon_DFPT", code: "CASTEP", functional: "PBE+TS", material: "MoSSe", calcType: "Phonon / DFPT", status: "Running", cluster: "SKKU-HPC", cores: 64, wallHours: 3.0, ecut: "750 eV", kmesh: "9x9x1", resultSummary: "4/7 q-points completed, no imag modes so far", folderPath: "/scratch/mosse/phonon", notes: "Check LO-TO splitting at Gamma.", visibility: "Private", updatedAtMs: Date.now() }
     ];
-    sampleTasks.forEach(t => { if (!S.data.tasks.some(x => x.id === t.id)) S.data.tasks.push(t); });
-    sampleCalcs.forEach(c => { if (!S.data.calcs.some(x => x.id === c.id)) S.data.calcs.push(c); });
+    sampleTasks.forEach(t => { if (!S.data.tasks.some(x => x.date === t.date && x.title === t.title)) S.data.tasks.push(t); });
+    sampleCalcs.forEach(c => { if (!S.data.calcs.some(x => x.date === c.date && x.jobName === c.jobName)) S.data.calcs.push(c); });
     _lbPersist("Load Sample PhD Week");
     renderLabLogbookTab();
     if (typeof showToast === "function") showToast(`Loaded sample PhD lab logbook for ${wk.start} – ${wk.end}!`, "success");
@@ -1131,9 +1135,11 @@
               <div class="form-group">
                 <div class="lb-label-row">
                   <label for="lb-day-checkin">Check-In</label>
-                  <button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}', true)" title="Stamp current KST time as Check-In">⏱ Now</button>
+                  ${dObj.checkIn
+                    ? `<span class="lb-locked-chip" title="First Check-In of the day is locked (only 1 Check-In per day)">🔒 Locked</span>`
+                    : `<button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}')" title="Stamp first Check-In of the day (locked once set)">⏱ Now</button>`}
                 </div>
-                <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')" />
+                <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" ${dObj.checkIn ? `disabled title="First Check-In of the day is locked (1 Check-In per day)"` : `onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')"`} />
               </div>
               <div class="form-group">
                 <div class="lb-label-row">
