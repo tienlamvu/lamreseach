@@ -108,6 +108,10 @@ const TAB_TITLES = {
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
   ],
+  "lab-logbook": [
+    "Research & Computational Lab Logbook",
+    "Daily Lab Check-In/Out, Research Progress & HPC Simulation Logbook (Day · Week · Month)"
+  ],
   "manuscript": [
     "AI Journal Matcher & Manuscript Publishing Suite",
     "Smart Journal Recommender across Wiley, Springer Nature, Elsevier, ACS & APS, Plagiarism Audit & Diff"
@@ -266,7 +270,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -277,6 +281,7 @@ const TAB_META = {
   "structures": ["💎", "Crystal Structures"],
   "castep": ["📊", "Data Analysis"],
   "post-data": ["📐", "Post-Data Processing"],
+  "lab-logbook": ["📓", "Lab Logbook"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
@@ -330,6 +335,7 @@ const TAB_GROUP_MAP = {
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "literature": "research",
+  "lab-logbook": "research",
   "manuscript": "research",
   "weekly-report": "research",
   "news": "updates",
@@ -344,6 +350,7 @@ const TAB_URL_SLUGS = {
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "literature": "research/references",
+  "lab-logbook": "research/lab-logbook",
   "manuscript": "research/journal-plagiarism",
   "weekly-report": "research/weekly-report",
   "news": "updates/news",
@@ -457,6 +464,9 @@ const TAB_SLUG_TO_ID = (() => {
     "piezoelectric": "post-data",
     "computation/post-data-processing/optics": "post-data",
     "computation/post-data-processing/optics-dielectric": "post-data",
+    "logbook": "lab-logbook",
+    "lab-logbook": "lab-logbook",
+    "research/lab-logbook": "lab-logbook",
     "report": "weekly-report",
     "journal": "manuscript",
     "plagiarism": "manuscript",
@@ -562,6 +572,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "dft-theory": "DFT Theory",
     "news": "News & Publications",
     "literature": "References",
+    "lab-logbook": "Lab Logbook",
     "calendar": "Calendar",
     "structures": "Crystal Structures",
     "castep": "Data Analysis",
@@ -1030,6 +1041,8 @@ function switchTab(tabId, btnEl, opts = {}) {
     }
   } else if (tabId === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
+  } else if (tabId === "lab-logbook") {
+    if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   }
   if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
     // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
@@ -2562,6 +2575,9 @@ async function pullCloudDatabaseInstant(silent = true) {
     mergeIncomingDeletedStructures(cloudDb.deleted_structures, cloudDb.deleted_structures_map);
     mergeIncomingDeletedPapers(cloudDb.deleted_papers, cloudDb.deleted_papers_map);
     mergeIncomingDeletedSchedule(cloudDb.deleted_schedule, cloudDb.deleted_schedule_map);
+    if (cloudDb.deleted_lab_logbook_map && typeof mergeIncomingDeletedLabLogbook === "function") {
+      mergeIncomingDeletedLabLogbook(cloudDb.deleted_lab_logbook_map);
+    }
     purgeAllTombstonedEntities();
 
     ensureUsersRegistryInitialized(
@@ -2604,6 +2620,7 @@ async function pullCloudDatabaseInstant(silent = true) {
       if (Array.isArray(cloudDb.mendeley_dismissed)) STATE.masterData.mendeley_dismissed = cloudDb.mendeley_dismissed;
       if (Array.isArray(cloudDb.structures)) STATE.masterData.structures = cloudDb.structures.filter(s => !isStructureTombstoned(s.id, s.structural_id));
       if (Array.isArray(cloudDb.schedule)) STATE.masterData.schedule = cloudDb.schedule.filter(ev => !isScheduleTombstoned(ev.id));
+      if (cloudDb.lab_logbook && typeof cloudDb.lab_logbook === "object") STATE.masterData.lab_logbook = cloudDb.lab_logbook;
       if (Array.isArray(cloudDb.dft_lectures) && cloudDb.dft_lectures.length > 0) {
         STATE.masterData.dft_lectures = cloudDb.dft_lectures;
         window._SEED_DFT_LECTURES = cloudDb.dft_lectures;
@@ -2864,6 +2881,9 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     mergeIncomingDeletedStructures(remoteDb && remoteDb.deleted_structures, remoteDb && remoteDb.deleted_structures_map);
     mergeIncomingDeletedPapers(remoteDb && remoteDb.deleted_papers, remoteDb && remoteDb.deleted_papers_map);
     mergeIncomingDeletedSchedule(remoteDb && remoteDb.deleted_schedule, remoteDb && remoteDb.deleted_schedule_map);
+    if (remoteDb && remoteDb.deleted_lab_logbook_map && typeof mergeIncomingDeletedLabLogbook === "function") {
+      mergeIncomingDeletedLabLogbook(remoteDb.deleted_lab_logbook_map);
+    }
     if (remoteDb) {
       if (typeof mergeIncomingDeletedNewsArticles === "function") {
         mergeIncomingDeletedNewsArticles(remoteDb.deleted_news_articles, remoteDb.deleted_news_articles_map);
@@ -3049,6 +3069,10 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       deleted_papers_map: getDeletedPapersMap(),
       deleted_schedule: Object.keys(getDeletedScheduleMap()),
       deleted_schedule_map: getDeletedScheduleMap(),
+      lab_logbook: useLocalMaster
+        ? ((STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] })
+        : ((remoteDb && remoteDb.lab_logbook) || (STATE.masterData && STATE.masterData.lab_logbook) || { days: {}, tasks: [], calcs: [] }),
+      deleted_lab_logbook_map: typeof getDeletedLabLogbookMap === "function" ? getDeletedLabLogbookMap() : {},
       news_articles: safeNewsArticles,
       deleted_news_articles: (!isStrictAdmin && remoteDb && Array.isArray(remoteDb.deleted_news_articles)) ? remoteDb.deleted_news_articles : Object.keys(safeDelNewsMap),
       deleted_news_articles_map: safeDelNewsMap,
@@ -4161,6 +4185,10 @@ function applyActiveWorkspaceData() {
     }
     STATE.papers = [...ownPapers];
     STATE.refCollections = Array.isArray(u.workspace.ref_collections) ? [...u.workspace.ref_collections] : [];
+    if (typeof loadLabLogbookFromWorkspace === "function") {
+      loadLabLogbookFromWorkspace();
+      if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") renderLabLogbookTab();
+    }
     STATE.refGroups = Array.isArray(u.workspace.ref_groups) ? [...u.workspace.ref_groups] : [];
     STATE.mendeleyDismissed = Array.isArray(u.workspace.mendeley_dismissed) ? [...u.workspace.mendeley_dismissed] : [];
     STATE.structures = [...sharedMasterStructures, ...ownStructures];
@@ -4210,6 +4238,10 @@ function applyActiveWorkspaceData() {
       // Admin's default References view contains Admin's own library (user private folders are accessible only via Admin User Folder filter)
       STATE.papers = [...rawPapers, ...userPapersAll];
       STATE.refCollections = Array.isArray(STATE.masterData.ref_collections) ? [...STATE.masterData.ref_collections] : [];
+      if (typeof loadLabLogbookFromWorkspace === "function") {
+        loadLabLogbookFromWorkspace();
+        if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") renderLabLogbookTab();
+      }
       STATE.refGroups = Array.isArray(STATE.masterData.ref_groups) ? [...STATE.masterData.ref_groups] : [];
       STATE.mendeleyDismissed = Array.isArray(STATE.masterData.mendeley_dismissed) ? [...STATE.masterData.mendeley_dismissed] : [];
       STATE.structures = [...rawStructures, ...userStructuresAll];
@@ -17152,6 +17184,10 @@ async function loadAllData() {
     STATE.papers = STATE.masterData.papers;
     STATE.structures = STATE.masterData.structures;
     STATE.schedule = STATE.masterData.schedule;
+    if (remoteDataLocal && remoteDataLocal.lab_logbook && typeof remoteDataLocal.lab_logbook === "object") {
+      STATE.masterData.lab_logbook = remoteDataLocal.lab_logbook;
+      STATE.labLogbook = remoteDataLocal.lab_logbook;
+    }
     STATE.profile = profRes || {};
 
     applyActiveWorkspaceData();
@@ -17315,6 +17351,8 @@ async function loadStaticFallbackData() {
             );
             if (bootVault) STATE.masterData.mendeley_cloud_vault = bootVault;
             if (Array.isArray(remoteData.ref_collections) && !STATE.masterData.ref_collections) STATE.masterData.ref_collections = remoteData.ref_collections;
+            if (remoteData.deleted_lab_logbook_map && typeof mergeIncomingDeletedLabLogbook === "function") mergeIncomingDeletedLabLogbook(remoteData.deleted_lab_logbook_map);
+            if (remoteData.lab_logbook && !STATE.masterData.lab_logbook) STATE.masterData.lab_logbook = remoteData.lab_logbook;
             if (Array.isArray(remoteData.ref_groups) && !STATE.masterData.ref_groups) STATE.masterData.ref_groups = remoteData.ref_groups;
             if (Array.isArray(remoteData.mendeley_dismissed) && !STATE.masterData.mendeley_dismissed) STATE.masterData.mendeley_dismissed = remoteData.mendeley_dismissed;
 
@@ -17328,6 +17366,11 @@ async function loadStaticFallbackData() {
               STATE.papers = (parsed.papers || []).filter(p => !isPaperTombstoned(p.id, p.doi));
               STATE.structures = (parsed.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id));
               STATE.schedule = (parsed.schedule || []).filter(ev => !isScheduleTombstoned(ev.id));
+              if (parsed.deleted_lab_logbook_map && typeof mergeIncomingDeletedLabLogbook === "function") mergeIncomingDeletedLabLogbook(parsed.deleted_lab_logbook_map);
+              if (parsed.lab_logbook && typeof parsed.lab_logbook === "object") {
+                STATE.masterData.lab_logbook = parsed.lab_logbook;
+                STATE.labLogbook = parsed.lab_logbook;
+              }
               STATE.profile = parsed.profile || {};
               if (Array.isArray(parsed.ref_collections)) STATE.masterData.ref_collections = parsed.ref_collections;
               if (Array.isArray(parsed.ref_groups)) STATE.masterData.ref_groups = parsed.ref_groups;
@@ -17343,6 +17386,11 @@ async function loadStaticFallbackData() {
           STATE.papers = (remoteData.papers || []).filter(p => !isPaperTombstoned(p.id, p.doi));
           STATE.structures = (remoteData.structures || []).filter(s => !isStructureTombstoned(s.id, s.structural_id));
           STATE.schedule = (remoteData.schedule || []).filter(ev => !isScheduleTombstoned(ev.id));
+          if (remoteData.deleted_lab_logbook_map && typeof mergeIncomingDeletedLabLogbook === "function") mergeIncomingDeletedLabLogbook(remoteData.deleted_lab_logbook_map);
+          if (remoteData.lab_logbook && typeof remoteData.lab_logbook === "object") {
+            STATE.masterData.lab_logbook = remoteData.lab_logbook;
+            STATE.labLogbook = remoteData.lab_logbook;
+          }
           STATE.profile = remoteData.profile || {};
           if (!STATE.masterData) STATE.masterData = {};
           if (remoteData.mendeley_cloud_vault) {
@@ -17898,6 +17946,7 @@ async function loadStaticFallbackData() {
     const prevRefCols = (STATE.masterData && Array.isArray(STATE.masterData.ref_collections)) ? STATE.masterData.ref_collections : (Array.isArray(STATE.refCollections) ? STATE.refCollections : []);
     const prevRefGrps = (STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (Array.isArray(STATE.refGroups) ? STATE.refGroups : []);
     const prevMendDis = (STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : []);
+    const prevLabLog = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     STATE.masterData = {
       papers: JSON.parse(JSON.stringify(STATE.papers || [])),
       ref_collections: prevRefCols,
@@ -17906,6 +17955,7 @@ async function loadStaticFallbackData() {
       mendeley_cloud_vault: prevMendVault,
       structures: JSON.parse(JSON.stringify(STATE.structures || [])),
       schedule: JSON.parse(JSON.stringify(STATE.schedule || [])),
+      lab_logbook: prevLabLog,
       profile: STATE.profile || {},
       news_articles: prevNewsArticles,
       news_special_issues: prevNewsSpecialIssues,
@@ -17954,6 +18004,8 @@ async function loadStaticFallbackData() {
   const currentTabName = activeTabEl ? activeTabEl.id.replace("tab-", "") : "";
   if (currentTabName === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
+  } else if (currentTabName === "lab-logbook") {
+    if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   }
   if (typeof checkAndHandleArticleDeepLink === "function") {
     checkAndHandleArticleDeepLink();
@@ -18002,6 +18054,7 @@ function saveStaticDb(options = {}) {
         owner_name: u.name || activePersonalEmail
       })),
       schedule: (STATE.schedule || []).filter(ev => !ev._sharedFromAdmin && !ev._fromUserEmail),
+      lab_logbook: (window.LAB_LOGBOOK_STATE && window.LAB_LOGBOOK_STATE.data) || (u.workspace && u.workspace.lab_logbook) || { days: {}, tasks: [], calcs: [] },
       expReportRows: STATE.expReportRows || [],
       litReportRows: STATE.litReportRows || []
     };
@@ -18016,6 +18069,7 @@ function saveStaticDb(options = {}) {
     const prevNewsSet2 = (STATE.masterData && STATE.masterData.news_settings) || null;
     const prevDft2 = (STATE.masterData && STATE.masterData.dft_lectures) || STATE.dftLectures || window._SEED_DFT_LECTURES || [];
     const prevMendVault2 = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
+    const prevLabLog2 = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
@@ -18024,6 +18078,7 @@ function saveStaticDb(options = {}) {
       mendeley_cloud_vault: prevMendVault2,
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
+      lab_logbook: prevLabLog2,
       profile: STATE.profile || {},
       news_articles: prevNews2,
       news_special_issues: prevNewsSi2,
@@ -18094,6 +18149,7 @@ function saveStaticDb(options = {}) {
       mendeley_dismissed: Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : ((STATE.masterData && STATE.masterData.mendeley_dismissed) || []),
       structures: (STATE.structures || []).filter(s => !s._fromUserEmail),
       schedule: (STATE.schedule || []).filter(ev => !ev._fromUserEmail),
+      lab_logbook: STATE.labLogbook || { days: {}, tasks: [], calcs: [] },
       profile: STATE.profile || {}
     };
   }
@@ -18144,6 +18200,8 @@ function saveStaticDb(options = {}) {
     deleted_papers_map: getDeletedPapersMap(),
     deleted_schedule: Object.keys(getDeletedScheduleMap()),
     deleted_schedule_map: getDeletedScheduleMap(),
+    lab_logbook: (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] },
+    deleted_lab_logbook_map: typeof getDeletedLabLogbookMap === "function" ? getDeletedLabLogbookMap() : {},
     master_updated_at: masterUpdatedAt,
     updated_at: nowIso
   }));
@@ -18192,6 +18250,8 @@ function exportDataJson() {
     deleted_papers_map: getDeletedPapersMap(),
     deleted_schedule: Object.keys(getDeletedScheduleMap()),
     deleted_schedule_map: getDeletedScheduleMap(),
+    lab_logbook: (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] },
+    deleted_lab_logbook_map: typeof getDeletedLabLogbookMap === "function" ? getDeletedLabLogbookMap() : {},
     news_articles: typeof loadNewsArticles === "function" ? loadNewsArticles() : (STATE.newsArticles || []),
     deleted_news_articles: typeof getDeletedNewsArticlesMap === "function" ? Object.keys(getDeletedNewsArticlesMap()) : [],
     deleted_news_articles_map: typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {},
@@ -18280,6 +18340,8 @@ async function commitDataJsonToGitHub(options = {}) {
       deleted_papers_map: getDeletedPapersMap(),
       deleted_schedule: Object.keys(getDeletedScheduleMap()),
       deleted_schedule_map: getDeletedScheduleMap(),
+      lab_logbook: (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] },
+      deleted_lab_logbook_map: typeof getDeletedLabLogbookMap === "function" ? getDeletedLabLogbookMap() : {},
       news_articles: typeof loadNewsArticles === "function" ? loadNewsArticles() : (STATE.newsArticles || []),
       deleted_news_articles: typeof getDeletedNewsArticlesMap === "function" ? Object.keys(getDeletedNewsArticlesMap()) : [],
       deleted_news_articles_map: typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {},
