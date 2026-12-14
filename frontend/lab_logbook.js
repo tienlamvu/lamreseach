@@ -378,6 +378,7 @@
       focus: "", reflection: "", mood: "Focused", visibility: "Private",
       ...(baseObj || {})
     };
+    const todayStr = _lbTodayStr();
     if (dStr === S.selectedDate && document.getElementById("lb-day-checkin")) {
       const getV = (id) => document.getElementById(id)?.value;
       const domIn = getV("lb-day-checkin");
@@ -386,8 +387,8 @@
       const domMood = getV("lb-day-mood");
       const domFocus = getV("lb-day-focus");
       const domRefl = getV("lb-day-reflection");
-      if (!cur.checkIn && typeof domIn === "string" && domIn.trim()) cur.checkIn = domIn.trim();
-      if (typeof domOut === "string") cur.checkOut = domOut.trim();
+      if (!cur.checkIn && dStr === todayStr && typeof domIn === "string" && domIn.trim()) cur.checkIn = domIn.trim();
+      if (cur.checkIn && typeof domOut === "string") cur.checkOut = domOut.trim();
       if (domBrk !== undefined && domBrk !== "") cur.breakMin = Math.max(0, Number(domBrk) || 0);
       if (domMood) cur.mood = domMood;
       if (typeof domFocus === "string") cur.focus = domFocus.trim();
@@ -399,7 +400,17 @@
   function labLogCheckInNow(dateStr = null) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
-    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const todayStr = _lbTodayStr();
+    const dStr = dateStr || S.selectedDate || todayStr;
+    if (dStr !== todayStr) {
+      if (typeof showToast === "function") {
+        const msg = dStr > todayStr
+          ? `Cannot check in for future date (${dStr}). Check-In is only allowed for Today (${todayStr} KST).`
+          : `Cannot check in retroactively for past date (${dStr}). Check-In is only allowed for Today (${todayStr} KST).`;
+        showToast(msg, "warning");
+      }
+      return;
+    }
     const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
     if (cur.checkIn) {
       if (typeof showToast === "function") {
@@ -408,7 +419,7 @@
       return;
     }
     const kst = _lbKstParts(new Date());
-    cur.checkIn = dStr === kst.dateStr ? kst.timeStr : "09:00";
+    cur.checkIn = kst.timeStr;
     cur.updatedAtMs = Date.now();
     S.data.days[dStr] = cur;
     _lbPersist("Lab Check-In");
@@ -420,12 +431,23 @@
   function labLogCheckOutNow(dateStr = null) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
-    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const todayStr = _lbTodayStr();
+    const dStr = dateStr || S.selectedDate || todayStr;
     const kst = _lbKstParts(new Date());
     const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    if (!cur.checkIn) {
+      if (typeof showToast === "function") {
+        showToast(
+          dStr === todayStr
+            ? "Please Check In first for today before recording Check-Out."
+            : `No Check-In recorded for ${dStr}. Check-In is only allowed on Today.`,
+          "warning"
+        );
+      }
+      return;
+    }
     const prevOut = cur.checkOut || "";
     const newOut = (dStr === kst.dateStr || prevOut) ? kst.timeStr : "18:00";
-    if (!cur.checkIn) cur.checkIn = dStr === kst.dateStr ? newOut : "09:00";
     cur.checkOut = newOut;
     cur.checkOutLog = Array.isArray(cur.checkOutLog) ? cur.checkOutLog.slice() : (prevOut ? [prevOut] : []);
     if (cur.checkOutLog[cur.checkOutLog.length - 1] !== newOut) {
@@ -490,16 +512,19 @@
   function labLogSaveDayMeta(dateStr = null) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
-    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const todayStr = _lbTodayStr();
+    const dStr = dateStr || S.selectedDate || todayStr;
     const getV = (id) => document.getElementById(id)?.value ?? "";
     const cur = S.data.days[dStr] || { checkOutLog: [], visibility: "Private" };
-    const newOut = getV("lb-day-checkout").trim();
+    const safeIn = cur.checkIn ? cur.checkIn : (dStr === todayStr ? getV("lb-day-checkin").trim() : "");
+    const rawOut = getV("lb-day-checkout").trim();
+    const safeOut = safeIn ? rawOut : "";
     const coLog = Array.isArray(cur.checkOutLog) ? cur.checkOutLog.slice() : [];
-    if (newOut && coLog[coLog.length - 1] !== newOut) coLog.push(newOut);
+    if (safeOut && coLog[coLog.length - 1] !== safeOut) coLog.push(safeOut);
     S.data.days[dStr] = {
       ...cur,
-      checkIn: cur.checkIn ? cur.checkIn : getV("lb-day-checkin").trim(),
-      checkOut: newOut,
+      checkIn: safeIn,
+      checkOut: safeOut,
       checkOutLog: coLog.slice(-12),
       breakMin: Math.max(0, Number(getV("lb-day-break")) || 0),
       mood: getV("lb-day-mood") || "Focused",
@@ -832,7 +857,8 @@
     Object.keys(visData.days).sort().reverse().forEach(dStr => {
       const d = visData.days[dStr];
       const h = _lbComputeDayHours(d, dStr);
-      rows.push(["ATTENDANCE", dStr, `In ${d.checkIn || "--"} -> Out ${d.checkOut || "--"}`, `Break ${d.breakMin || 0}m`, d.mood || "", d.checkOut ? "Checked Out" : "Checked In", h.hours.toFixed(2) + " h", d.focus || "", d.reflection || ""]);
+      const stLabel = d.checkOut ? "Checked Out" : (d.checkIn ? (dStr < _lbTodayStr() ? "Attended (No Check-Out)" : "Checked In") : "Log Only");
+      rows.push(["ATTENDANCE", dStr, `In ${d.checkIn || "--"} -> Out ${d.checkOut || "--"}`, `Break ${d.breakMin || 0}m`, d.mood || "", stLabel, h.hours.toFixed(2) + " h", d.focus || "", d.reflection || ""]);
     });
     visData.tasks.forEach(t => {
       rows.push(["TASK", t.date, t.title, t.category, t.project, t.status, `${t.progress}% (${t.hours}h)`, "", t.notes]);
@@ -1115,6 +1141,8 @@
     if (S.viewMode === "day") {
       const dObj = visData.days[S.selectedDate] || { checkIn: "", checkOut: "", checkOutLog: [], breakMin: 0, mood: "Focused", focus: "", reflection: "", visibility: "Private" };
       const dHrs = _lbComputeDayHours(dObj, S.selectedDate);
+      const isTodaySel = S.selectedDate === todayStr;
+      const isMissedOut = Boolean(dObj.checkIn && !dObj.checkOut && S.selectedDate < todayStr);
       const dayTasks = _lbFilterRecords(visData.tasks, d => d === S.selectedDate, t => `${t.title} ${t.project} ${t.category} ${t.notes}`);
       const dayCalcs = _lbFilterRecords(visData.calcs, d => d === S.selectedDate, c => `${c.jobName} ${c.code} ${c.functional} ${c.material} ${c.calcType} ${c.resultSummary} ${c.notes}`);
       const coHist = Array.isArray(dObj.checkOutLog) ? dObj.checkOutLog : [];
@@ -1128,7 +1156,7 @@
                 <div class="card-title">🕒 Lab Attendance &amp; Daily Log (${_lbEsc(S.selectedDate)})</div>
                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Arrival/departure times, break deduction &amp; daily summary. You can re-Check-Out anytime if staying later.</div>
               </div>
-              <span class="lb-net-pill">${_lbFmtHours(dHrs.hours)} net</span>
+              <span class="lb-net-pill">${_lbFmtHours(dHrs.hours)} net${isMissedOut ? " · Attended" : ""}</span>
             </div>
 
             <div class="lb-time-row">
@@ -1137,16 +1165,20 @@
                   <label for="lb-day-checkin">Check-In</label>
                   ${dObj.checkIn
                     ? `<span class="lb-locked-chip" title="First Check-In of the day is locked (only 1 Check-In per day)">🔒 Locked</span>`
-                    : `<button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}')" title="Stamp first Check-In of the day (locked once set)">⏱ Now</button>`}
+                    : (isTodaySel
+                        ? `<button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}')" title="Stamp first Check-In for Today (locked once set)">⏱ Now</button>`
+                        : `<span class="lb-muted-chip" title="Check-In is only allowed for Today (${todayStr})">${S.selectedDate > todayStr ? "Future" : "Past Day"}</span>`)}
                 </div>
-                <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" ${dObj.checkIn ? `disabled title="First Check-In of the day is locked (1 Check-In per day)"` : `onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')"`} />
+                <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" ${(dObj.checkIn || !isTodaySel) ? `disabled title="${dObj.checkIn ? "First Check-In of the day is locked (1 Check-In per day)" : `Check-In is disabled for past and future dates (Today: ${todayStr})`}"` : `onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')"`} />
               </div>
               <div class="form-group">
                 <div class="lb-label-row">
                   <label for="lb-day-checkout">Check-Out</label>
-                  <button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckOutNow('${_lbEsc(S.selectedDate)}')" title="Record or update Check-Out to current KST time">${dObj.checkOut ? "🔄 Update" : "⏱ Now"}</button>
+                  ${dObj.checkIn
+                    ? `<button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckOutNow('${_lbEsc(S.selectedDate)}')" title="Record or update Check-Out to current KST time">${dObj.checkOut ? "🔄 Update" : "⏱ Now"}</button>`
+                    : `<span class="lb-muted-chip" title="Requires Check-In first">Need In</span>`}
                 </div>
-                <input type="time" id="lb-day-checkout" value="${_lbEsc(dObj.checkOut)}" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')" />
+                <input type="time" id="lb-day-checkout" value="${_lbEsc(dObj.checkOut)}" ${!dObj.checkIn ? `disabled title="Record Check-In first"` : `onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')"`} />
               </div>
               <div class="form-group">
                 <div class="lb-label-row">
@@ -1180,7 +1212,13 @@
             </div>
 
             <div class="lb-day-actions">
-              ${dObj.checkOut ? `<button type="button" class="btn btn-outline btn-sm" onclick="labLogResumeBench('${_lbEsc(S.selectedDate)}')" title="Clear check-out and resume active bench timer">↩ Resume Active Session</button>` : `<span style="font-size:11.5px; color:var(--text-muted);">KST auto-tracks elapsed hours until check-out.</span>`}
+              ${dObj.checkOut
+                ? `<button type="button" class="btn btn-outline btn-sm" onclick="labLogResumeBench('${_lbEsc(S.selectedDate)}')" title="Clear check-out and resume active bench timer">↩ Resume Active Session</button>`
+                : isMissedOut
+                  ? `<span style="font-size:11.5px; color:#b45309; font-weight:600;">⚠ Check-Out missed: attendance recorded (1 day), hours counted as 0h 00m.</span>`
+                  : (!dObj.checkIn && !isTodaySel)
+                    ? `<span style="font-size:11.5px; color:var(--text-muted);">Check-In is only enabled for Today (${todayStr}); tasks &amp; notes remain editable.</span>`
+                    : `<span style="font-size:11.5px; color:var(--text-muted);">KST auto-tracks elapsed hours until check-out.</span>`}
               <button type="button" class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="labLogSaveDayMeta('${_lbEsc(S.selectedDate)}')">💾 Save Day Log</button>
             </div>
           </div>
@@ -1296,8 +1334,13 @@
         const dtCalcs = _lbFilterRecords(visData.calcs, d => d === dStr, c => `${c.jobName} ${c.code} ${c.material} ${c.resultSummary}`);
         const isToday = dStr === todayStr;
         const isSel = dStr === S.selectedDate;
-        const outTxt = dObj.checkOut || (isToday ? "Now" : "Open");
-        const attText = dObj.checkIn ? `${dObj.checkIn}–${outTxt}` : "No Check-In";
+        const missedOut = Boolean(dObj.checkIn && !dObj.checkOut && dStr < todayStr);
+        const attText = dObj.checkIn
+          ? (dObj.checkOut ? `${dObj.checkIn}–${dObj.checkOut}` : (isToday ? `${dObj.checkIn}–Now` : `${dObj.checkIn} (No Out)`))
+          : "No Check-In";
+        const hrsText = dObj.checkIn
+          ? (missedOut ? "0.0h" : (dHrs.hours > 0 ? _lbFmtHours(dHrs.hours, true) : (dObj.checkOut ? "0.0h" : "0.0h")))
+          : "—";
         return `
           <div class="lb-week-day-card ${isToday ? "is-today" : ""} ${isSel ? "is-selected" : ""}" onclick="labLogSelectDate('${dStr}', false)">
             <div class="lb-wd-hd">
@@ -1309,7 +1352,7 @@
             </div>
             <div class="lb-wd-att ${dObj.checkIn ? "has-in" : ""}">
               <span>🕒 ${_lbEsc(attText)}</span>
-              <strong>${dHrs.hours > 0 ? _lbFmtHours(dHrs.hours, true) : "—"}</strong>
+              <strong>${hrsText}</strong>
             </div>
             ${dObj.focus ? `<div class="lb-wd-focus" title="${_lbEsc(dObj.focus)}"><span>🎯 ${_lbEsc(dObj.focus)}</span></div>` : ""}
             <div class="lb-wd-items">
@@ -1404,16 +1447,20 @@
         const nT = visData.tasks.filter(t => t.date === ds);
         const nDone = nT.filter(t => t.status === "Completed").length;
         const nC = visData.calcs.filter(c => c.date === ds);
-        const heatCls = dHrs.hours >= 8 ? "heat-hi" : (dHrs.hours >= 4 ? "heat-mid" : (dHrs.hours > 0 ? "heat-lo" : ""));
         const isToday = ds === todayStr;
+        const hasAtt = Boolean(dObj && _lbParseTimeMin(dObj.checkIn) !== null);
+        const heatCls = dHrs.hours >= 8 ? "heat-hi" : (dHrs.hours >= 4 ? "heat-mid" : (dHrs.hours > 0 ? "heat-lo" : (hasAtt ? "heat-att" : "")));
         const isSel = ds === S.selectedDate;
+        const cellTime = dObj?.checkIn
+          ? (dObj.checkOut ? `${dObj.checkIn}–${dObj.checkOut}` : (isToday ? `${dObj.checkIn}–Now` : `${dObj.checkIn} (No Out)`))
+          : "";
         cells.push(`
           <div class="lb-cal-cell ${heatCls} ${isToday ? "is-today" : ""} ${isSel ? "is-selected" : ""}" onclick="labLogSelectDate('${ds}', false)" ondblclick="labLogSelectDate('${ds}', true)">
             <div class="lb-cal-top">
               <span class="lb-cal-num">${d}</span>
-              ${dHrs.hours > 0 ? `<span class="lb-cal-hrs">${_lbFmtHours(dHrs.hours, true)}</span>` : ""}
+              ${(dHrs.hours > 0 || hasAtt) ? `<span class="lb-cal-hrs">${_lbFmtHours(dHrs.hours, true)}</span>` : ""}
             </div>
-            ${dObj?.checkIn ? `<div class="lb-cal-time">${_lbEsc(dObj.checkIn)}–${_lbEsc(dObj.checkOut || (isToday ? "Now" : "Open"))}</div>` : ""}
+            ${cellTime ? `<div class="lb-cal-time">${_lbEsc(cellTime)}</div>` : ""}
             <div class="lb-cal-badges">
               ${nT.length ? `<span class="lb-cal-pill-t" title="${nDone}/${nT.length} tasks done">✓ ${nDone}/${nT.length}</span>` : ""}
               ${nC.length ? `<span class="lb-cal-pill-c" title="${nC.length} simulation run(s)">⚡ ${nC.length}</span>` : ""}
@@ -1453,7 +1500,7 @@
             <div class="card-header" style="margin-bottom:8px;">
               <div>
                 <div class="card-title">🔎 ${_lbEsc(_lbFormatHumanDate(S.selectedDate))}</div>
-                <div style="font-size:12px; color:var(--text-muted);">${selDayObj.checkIn ? `${_lbEsc(selDayObj.checkIn)} – ${_lbEsc(selDayObj.checkOut || (S.selectedDate === todayStr ? "Ongoing" : "--"))} · ${_lbFmtHours(selHrs.hours)}` : "No attendance logged"}</div>
+                <div style="font-size:12px; color:var(--text-muted);">${selDayObj.checkIn ? `${_lbEsc(selDayObj.checkIn)} ${selDayObj.checkOut ? `– ${_lbEsc(selDayObj.checkOut)}` : (S.selectedDate === todayStr ? "– Ongoing" : "(Missed Check-Out)")} · ${_lbFmtHours(selHrs.hours)}` : "No attendance logged"}</div>
               </div>
               <button type="button" class="btn btn-primary btn-sm" onclick="labLogSelectDate('${S.selectedDate}', true)">Open Day →</button>
             </div>

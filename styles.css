@@ -21872,6 +21872,21 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   line-height: 1;
   white-space: nowrap;
 }
+.lb-muted-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  box-sizing: border-box;
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 0 6px;
+  line-height: 1;
+  white-space: nowrap;
+}
 .lb-card input:disabled {
   background: #faf6f0;
   color: var(--text-main, #2a1f18);
@@ -22477,6 +22492,12 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   background: transparent;
   border-color: transparent;
   cursor: default;
+}
+.lb-cal-cell.heat-att {
+  background: #fffbeb;
+  border-style: dashed;
+  border-color: #f59e0b;
+  color: #92400e;
 }
 .lb-cal-cell.heat-lo,
 .lb-swatch.heat-lo {
