@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:49:27.789Z",
+  "exported_at": "2026-12-14T11:49:56.822Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:49:27",
-      "updatedAtMs": 1797248967499,
+      "lastUpdatedAt": "2026-12-14 20:49:54",
+      "updatedAtMs": 1797248994009,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,345 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797248969682_l6i1b",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec10",
+            "lectureNum": 10,
+            "lectureTitle": "L10: Stoner & Spin",
+            "quizTitle": "Lecture 10 Mastery Check: Potential, Dipole Correction & Ferroelectricity",
+            "attemptNum": 2,
+            "score": 0,
+            "total": 10,
+            "pct": 0,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 17,
+            "autoSubmitted": true,
+            "refreshSubmitted": true,
+            "exitSubmitted": false,
+            "integrity": {
+              "status": "flagged",
+              "label": "Flagged (Page Refresh)",
+              "totalSwitches": 1,
+              "tabSwitches": 0,
+              "windowBlurs": 1,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "refreshAttempts": 1,
+              "refreshAbuse": true,
+              "awayTimeSec": 0,
+              "events": [
+                {
+                  "type": "blur",
+                  "label": "Window lost focus (switched application/window)",
+                  "atSec": 23
+                },
+                {
+                  "type": "refresh",
+                  "label": "Page refreshed mid-exam (Auto-Submitted)",
+                  "atSec": 17
+                }
+              ]
+            },
+            "reviewItems": [
+              {
+                "displayNum": 1,
+                "origQIdx": 8,
+                "prompt": "In a ferroelectric crystal, why do ionic ($P_{\\mathrm{ion}}$) and electronic ($P_{\\mathrm{el}}$) contributions frequently partially oppose or reinforce one another?",
+                "explanation": "Born effective charges capture the subtle interplay between bare ionic displacements and rehybridizing electron cloud polarization.",
+                "options": [
+                  {
+                    "text": "Because Berry phase vanishes in polar structures",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Because displaced cation/anion sublattices drag valence electron clouds asymmetrically along dynamic covalent bonds",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Because electrons have zero charge",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Because $V_{\\mathrm{vac}} = E_{\\mathrm{F}}$ always",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 2,
+                "origQIdx": 9,
+                "prompt": "Which module on this website analyzes symmetry (<code>CS</code> vs. <code>NCS</code> vs. <code>Polar</code>), branch-unwrapped Berry polarization, and LGD double-well switching barriers simultaneously across multiple structures?",
+                "explanation": "Post-Data Tab 4 classifies space/point groups, resolves ionic+electronic Berry branches, and fits LGD double-well switching curves.",
+                "options": [
+                  {
+                    "text": "Research &rarr; Weekly Report",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Data Analysis &rarr; AIMD",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Field & Param Post-Processing &rarr; 4. Polar & FE",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Data Analysis &rarr; Phonon",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 3,
+                "origQIdx": 6,
+                "prompt": "Which strict symmetry requirement must a crystal satisfy to host spontaneous polarization $P_s \\neq 0$ (ferroelectricity/pyroelectricity)?",
+                "explanation": "A polar vector $\\mathbf{P}_s$ must stay invariant under all point-group operations, restricting ferroelectric crystals strictly to the 10 polar point groups.",
+                "options": [
+                  {
+                    "text": "Non-Centrosymmetric AND belonging to one of the 10 Polar Point Groups ($1, 2, m, mm2, 4, 4mm, 3, 3m, 6, 6mm$)",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Zero band gap metal",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Centrosymmetric inversion symmetry ($P\\bar{1}$ or $Fm\\bar{3}m$)",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Strictly cubic high symmetry $O_h$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 4,
+                "origQIdx": 3,
+                "prompt": "Inside Data Analysis &rarr; Potential & Polar., what does <code>Vac Fix: Flat + Anti-Ring</code> do mathematically?",
+                "explanation": "Vacuum-barrier checks keep core wells locked while IRLS Huber + $C^2$ Hermite rectification smoothly strips slopes and ringing.",
+                "options": [
+                  {
+                    "text": "Rotates the lattice vectors by 90 degrees",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Deletes all atomic core wells from memory",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Uses IRLS Huber regression on clean kink-free vacuum regions + $C^2$ quintic Hermite blending to flatten residual E-slopes and remove boundary ringing without altering atomic core wells",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Shifts the Fermi level randomly",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 5,
+                "origQIdx": 5,
+                "prompt": "Why is bulk polarization $\\mathbf{P}$ in periodic crystals only defined modulo the Polarization Quantum $\\mathbf{Q}$?",
+                "explanation": "Changing unit-cell origin or wrapping Wannier centers across a lattice vector shifts $\\mathbf{P}$ cleanly by integer multiples of $\\mathbf{Q}$.",
+                "options": [
+                  {
+                    "text": "Wavefunction Berry phases are only unique modulo $2\\pi$, producing a lattice of equivalent polarization values spaced by $(2e/\\Omega)\\mathbf{a}_\\alpha$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Electrons carry variable charges in crystals",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Periodic boundary conditions set all dipoles to zero",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Nuclei diffuse out of unit cells",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 6,
+                "origQIdx": 1,
+                "prompt": "Why does simulating an asymmetric polar 2D slab without Dipole Correction produce an unphysical sloped vacuum potential?",
+                "explanation": "Because unequal surface dipoles jump across the cell boundary, periodic continuity inserts a compensating sawtooth slope across empty vacuum.",
+                "options": [
+                  {
+                    "text": "Kernal smearing tilts $E_{\\mathrm{F}}$",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Plane waves vanish inside slabs",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Periodic boundary conditions enforce $V(0) = V(c)$, creating a fictitious constant electric field across the vacuum whenever $\\Phi_{\\mathrm{top}} \\neq \\Phi_{\\mathrm{bot}}$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Vacuum temperature reaches 10,000 K",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 7,
+                "origQIdx": 0,
+                "prompt": "How is the electronic Work Function $\\Phi$ computed from a planar-averaged electrostatic potential curve $\\bar{V}(z)$?",
+                "explanation": "Work function measures the barrier separating the highest occupied electron energy $E_{\\mathrm{F}}$ from the undisturbed vacuum level $V_{\\mathrm{vac}}$.",
+                "options": [
+                  {
+                    "text": "$\\Phi = \\Delta V_{\\mathrm{well}} \\times 10$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\Phi = E_{\\mathrm{F}} + V_{\\mathrm{core,min}}$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\Phi$ equals the optical Tauc gap",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\Phi = V_{\\mathrm{vac}} - E_{\\mathrm{F}}$ (energy required to extract an electron from Fermi level to vacuum plateau)",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 8,
+                "origQIdx": 4,
+                "prompt": "According to the Helmholtz equation, what physical dipole moment $\\mu_z$ (in $e\\cdot\\text{Å}$) corresponds to a vacuum potential step $\\Delta\\Phi = \\Phi_{\\mathrm{L}} - \\Phi_{\\mathrm{R}}$ across area $A$?",
+                "explanation": "Electrostatic dipole layer jump $\\Delta\\Phi = e\\mu_z / (\\varepsilon_0 A)$ provides an independent real-space cross-check on Berry polarization.",
+                "options": [
+                  {
+                    "text": "$\\mu_z = 0$ whenever $\\Delta\\Phi \\neq 0$",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\mu_z = \\Delta\\Phi / A^2$",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\mu_z = E_{\\mathrm{F}} \\cdot c$",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "$\\mu_z = \\varepsilon_0 A\\,\\Delta\\Phi / e$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 9,
+                "origQIdx": 2,
+                "prompt": "What physical mechanism produces sawtooth / Gibbs ringing near cell boundaries under very strong negative external fields (e.g. $-1\\,\\mathrm{V/\\text{Å}}$)?",
+                "explanation": "When external field lowers vacuum energy close to $E_{\\mathrm{F}}$, charge sloshes into vacuum boundaries causing sharp oscillatory spikes in $V(z)$.",
+                "options": [
+                  {
+                    "text": "Field emission / Nearly-Free-Electron (NFE) density pooling where vacuum potential dips near/below $E_{\\mathrm{F}}$ plus FFT boundary discontinuities",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Increasing $E_{\\mathrm{cut}}$ above 1,000 eV",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Zero-point energy of helium",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Exact all-electron convergence",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              },
+              {
+                "displayNum": 10,
+                "origQIdx": 7,
+                "prompt": "What does the central energy peak $E_{\\mathrm{b}} = E(0) - E(P_s)$ of a Landau–Ginzburg–Devonshire (LGD) double-well curve measure?",
+                "explanation": "$E_{\\mathrm{b}}$ quantifies switching difficulty (coercive field $E_c$) vs. non-volatile thermal stability.",
+                "options": [
+                  {
+                    "text": "Spin-orbit coupling strength",
+                    "origOptIdx": 3,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Intrinsic activation energy barrier required to reverse ferroelectric polarization from $+P_s$ through the paraelectric $P=0$ state to $-P_s$",
+                    "origOptIdx": 0,
+                    "isCorrect": true
+                  },
+                  {
+                    "text": "Melting temperature of the lattice",
+                    "origOptIdx": 1,
+                    "isCorrect": false
+                  },
+                  {
+                    "text": "Optical band gap in eV",
+                    "origOptIdx": 2,
+                    "isCorrect": false
+                  }
+                ],
+                "selectedOptIdx": null
+              }
+            ],
+            "submittedAtIso": "2026-12-14T11:49:53.857Z",
+            "submittedAtLocal": "2026-12-14 20:49:53"
+          },
           {
             "id": "dftq_1797248848507_q0ke4",
             "userEmail": "lamvt.sep@gmail.com",
