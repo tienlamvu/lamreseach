@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:36:14.609Z",
+  "exported_at": "2026-12-14T06:36:32.581Z",
   "profile": {
     "publications": [
       {
@@ -7077,21 +7077,9 @@
   "deleted_schedule": [],
   "deleted_schedule_map": {},
   "lab_logbook": {
-    "days": {
-      "2026-12-14": {
-        "checkIn": "15:35",
-        "checkOut": "15:36",
-        "breakMin": 60,
-        "focus": "",
-        "reflection": "",
-        "mood": "Focused",
-        "visibility": "Private",
-        "updatedAtMs": 1797230170022
-      }
-    },
+    "days": {},
     "tasks": [],
-    "calcs": [],
-    "updatedAtMs": 1797230170022
+    "calcs": []
   },
   "deleted_lab_logbook_map": {},
   "news_articles": [
