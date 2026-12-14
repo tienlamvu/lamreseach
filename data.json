@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:19:45.547Z",
+  "exported_at": "2026-12-14T06:19:59.569Z",
   "profile": {
     "publications": [
       {
@@ -7077,6 +7077,12 @@
   },
   "deleted_schedule": [],
   "deleted_schedule_map": {},
+  "lab_logbook": {
+    "days": {},
+    "tasks": [],
+    "calcs": []
+  },
+  "deleted_lab_logbook_map": {},
   "news_articles": [
     {
       "id": "news_1795853021503",
