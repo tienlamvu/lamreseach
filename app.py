@@ -2793,12 +2793,16 @@ def _build_band_orbital_projections_backend(
         channels = []
         chan_idx = {}
         orb_to_c = []
+        proj_atoms = []
+        atom_idx = {}
+        orb_to_atom = []
         for o in range(norb):
             sp_i = sp_arr[o]
             el = species_order[sp_i - 1] if (1 <= sp_i <= len(species_order)) else f"Sp{sp_i}"
+            ion_i = ion_arr[o]
             am = am_arr[o]
             l_ch = l_names.get(am, "s")
-            mk = (el, ion_arr[o], am)
+            mk = (el, ion_i, am)
             mc = seen_ml.get(mk, 0)
             seen_ml[mk] = mc + 1
             ml_list = m_sub.get(am, ["s"])
@@ -2808,8 +2812,14 @@ def _build_band_orbital_projections_backend(
                 chan_idx[ckey] = len(channels)
                 channels.append({"key": ckey, "element": el, "l": l_ch, "sub": sub})
             orb_to_c.append(chan_idx[ckey])
+            akey = f"{el}|{ion_i}"
+            if akey not in atom_idx:
+                atom_idx[akey] = len(proj_atoms)
+                proj_atoms.append({"element": el, "ion": int(ion_i), "atom": akey})
+            orb_to_atom.append(atom_idx[akey])
 
         n_ch = len(channels)
+        n_at = len(proj_atoms)
         orb_fmt = f"{endian}{norb}d"
         pdos_k = []
         for _ik in range(nk):
@@ -2832,16 +2842,21 @@ def _build_band_orbital_projections_backend(
                         break
                     wvals = struct.unpack(orb_fmt, wb)
                     acc = [0.0] * n_ch
+                    a_acc = [0.0] * n_at if n_at >= 2 else None
                     sw = 0.0
                     for o in range(norb):
                         wv = wvals[o]
                         if wv > 0.0:
                             acc[orb_to_c[o]] += wv
+                            if a_acc is not None:
+                                a_acc[orb_to_atom[o]] += wv
                             sw += wv
                     if sw > 1e-9:
                         inv = 1.0 / sw
                         acc = [x * inv for x in acc]
-                    b_list.append(acc)
+                        if a_acc is not None:
+                            a_acc = [x * inv for x in a_acc]
+                    b_list.append((acc, a_acc))
                 by_spin[s_idx] = b_list
             pdos_k.append((k_idx, (kx, ky, kz), by_spin))
 
@@ -2924,16 +2939,21 @@ def _build_band_orbital_projections_backend(
                 if not any(-20.0 <= ev <= 15.0 for ev in e_arr):
                     continue
                 w_mat = [[0] * bs_nk for _ in range(n_ch)]
+                aw_mat = [[0] * bs_nk for _ in range(n_at)] if n_at >= 2 else None
                 for ik in range(bs_nk):
                     ev = e_arr[ik]
                     if is_exact:
                         sp_w = pdos_k[ik][2][s]
                         if b < len(sp_w):
-                            bw = sp_w[b]
+                            bw, baw = sp_w[b]
                             for c in range(n_ch):
                                 w_mat[c][ik] = int(round(bw[c] * 1000.0))
+                            if aw_mat is not None and baw is not None:
+                                for a_i in range(n_at):
+                                    aw_mat[a_i][ik] = int(round(baw[a_i] * 1000.0))
                     else:
                         acc = [0.0] * n_ch
+                        a_acc = [0.0] * n_at if aw_mat is not None else None
                         w_sum = 0.0
                         for p_i, dd, de_sp in k_matches[ik]:
                             sp_w = pdos_k[p_i][2][s]
@@ -2955,20 +2975,29 @@ def _build_band_orbital_projections_backend(
                             ew = math.exp(-((best_de / 0.45) ** 2))
                             wt = kw * ew
                             if wt > 1e-6:
-                                bw = sp_w[best_b]
+                                bw, baw = sp_w[best_b]
                                 for c in range(n_ch):
                                     acc[c] += wt * bw[c]
+                                if a_acc is not None and baw is not None:
+                                    for a_i in range(n_at):
+                                        a_acc[a_i] += wt * baw[a_i]
                                 w_sum += wt
                         if w_sum > 1e-9:
                             inv = 1000.0 / w_sum
                             for c in range(n_ch):
                                 w_mat[c][ik] = int(round(acc[c] * inv))
-                bands_out.append({"spin": s, "band": b, "e": e_arr, "w": w_mat})
+                            if aw_mat is not None and a_acc is not None:
+                                for a_i in range(n_at):
+                                    aw_mat[a_i][ik] = int(round(a_acc[a_i] * inv))
+                b_entry = {"spin": s, "band": b, "e": e_arr, "w": w_mat}
+                if aw_mat is not None:
+                    b_entry["aw"] = aw_mat
+                bands_out.append(b_entry)
 
         k_vecs = [kp.get("k", [0.0, 0.0, 0.0]) for kp in bs_kpts]
         k_pos = _compute_kpath_positions_backend(k_vecs, bs.get("vecs_bohr"))
         elements = list(dict.fromkeys(ch["element"] for ch in channels))
-        return {
+        out_proj = {
             "source_kind": "exact_bandstr" if is_exact else "fbz_dos_pdos",
             "source_file": pdos_f,
             "elements": elements,
@@ -2979,6 +3008,9 @@ def _build_band_orbital_projections_backend(
             "k_vecs": k_vecs,
             "bands": bands_out,
         }
+        if n_at >= 2:
+            out_proj["proj_atoms"] = proj_atoms
+        return out_proj
     except Exception:
         return None
 
