@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:15:29.935Z",
+  "exported_at": "2026-12-14T12:20:27.566Z",
   "profile": {
     "publications": [
       {
@@ -11777,6 +11777,93 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797250679785_d2jnh",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec6",
+      "lectureNum": 6,
+      "lectureTitle": "L6: m*, μ & Drude",
+      "quizTitle": "Lecture 6 Mastery Check: Band Structure & PDOS",
+      "attemptNum": 1,
+      "score": 10,
+      "total": 10,
+      "pct": 100,
+      "passed": true,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 145,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "flagged",
+        "label": "Flagged (Distracted)",
+        "totalSwitches": 10,
+        "tabSwitches": 5,
+        "windowBlurs": 5,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 44,
+        "events": [
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 10
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 13
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 19
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 21
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 23
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 24
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 26
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 62
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 73
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 74
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-14T12:20:25.497Z",
+      "submittedAtLocal": "2026-12-14 21:20:25"
+    },
     {
       "id": "dftq_1797250426779_e53tp",
       "userEmail": "lamvt.skku@gmail.com",
