@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=279"
-    onerror="this.href='/static/styles.css?v=279'" />
+  <link rel="stylesheet" href="styles.css?v=280"
+    onerror="this.href='/static/styles.css?v=280'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11717,11 +11717,11 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="dft_theory.js?v=279"
-    onerror="this.src='/static/dft_theory.js?v=279'"></script>
+  <script src="dft_theory.js?v=280"
+    onerror="this.src='/static/dft_theory.js?v=280'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=279" onerror="this.src='/static/app.js?v=279'"></script>
+  <script src="app.js?v=280" onerror="this.src='/static/app.js?v=280'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->
@@ -13138,6 +13138,8 @@
               <option value="all">All Outcomes</option>
               <option value="passed">Passed Only</option>
               <option value="failed">Needs Review Only</option>
+              <option value="flagged">Integrity Flagged / Caution</option>
+              <option value="clean">Serious / Clean Only</option>
             </select>
             <input type="text" id="dft-qsc-search" class="form-input dft-qsc-search" placeholder="Search name, email, lecture..." oninput="renderDftQuizScoresBody()" />
           </div>
@@ -13149,6 +13151,7 @@
       <div class="dft-ed-footer">
         <span class="dft-ed-foot-note">Tracks signed-in user attempts across sessions and synced workspaces.</span>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:#fca5a5;" onclick="resetFilteredDftQuizAttemptsByAdmin()" title="Clear matching attempts and restore attempts left for selected user(s)">&#8634; Reset Filtered</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="refreshDftQuizScoresModal()">&#8635; Refresh</button>
           <button type="button" class="btn btn-teal btn-sm" onclick="exportDftQuizScoresCsv()">&#128229; Export CSV</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizScoresModal()">Close</button>

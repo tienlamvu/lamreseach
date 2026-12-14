@@ -2872,7 +2872,8 @@
     sections.push({ id: overviewId, label: "Overview" });
 
     // Extract every H3 section heading automatically (excluding quiz/refs internal headings)
-    const h3s = [...contentEl.querySelectorAll("h3")].filter(h => !h.closest(".dft-quiz-box") && !h.closest(".dft-refs-box"));
+    const proseRoot = contentEl.querySelector("#dft-lec-body-prose") || contentEl;
+    const h3s = [...proseRoot.querySelectorAll("h3")].filter(h => !h.closest(".dft-quiz-box") && !h.closest(".dft-refs-box"));
     h3s.forEach((h3, idx) => {
       const secId = `dft-sec-${found.id}-s${idx + 1}`;
       h3.id = secId;
@@ -2890,21 +2891,21 @@
       sections.push({ id: labId, label: "Hands-on practice" });
     }
 
-    // Detect Interactive Timed Knowledge Quiz box (preserve stable #dft-quiz-container id!)
+    // Detect Peer-Reviewed References box (before Assessment)
+    const refsEl = contentEl.querySelector(".dft-refs-box");
+    if (refsEl) {
+      const refsId = `dft-sec-${found.id}-refs`;
+      refsEl.id = refsId;
+      sections.push({ id: refsId, label: "References" });
+    }
+
+    // Detect Interactive Timed Knowledge Quiz box below References (preserve stable #dft-quiz-container id!)
     const quizEl = contentEl.querySelector(".dft-quiz-box");
     if (quizEl) {
       const quizSecId = quizEl.id || `dft-sec-${found.id}-quiz`;
       if (!quizEl.id) quizEl.id = quizSecId;
       const qCount = Array.isArray(found.quiz?.questions) ? found.quiz.questions.length : 10;
       sections.push({ id: quizSecId, label: `Knowledge Test (${qCount} Qs)` });
-    }
-
-    // Detect Peer-Reviewed References box
-    const refsEl = contentEl.querySelector(".dft-refs-box");
-    if (refsEl) {
-      const refsId = `dft-sec-${found.id}-refs`;
-      refsEl.id = refsId;
-      sections.push({ id: refsId, label: "References" });
     }
 
     const linksHtml = sections.map((sec, idx) => `
@@ -3114,9 +3115,9 @@
             </details>
 
             <div class="dft-lec-content">
-              ${bodyHtml}
-              <div id="dft-quiz-container" class="dft-quiz-box"></div>
+              <div id="dft-lec-body-prose">${bodyHtml}</div>
               ${refsHtml}
+              <div id="dft-quiz-container" class="dft-quiz-box"></div>
             </div>
 
             <footer class="dft-lec-footer">
@@ -3148,10 +3149,15 @@
       </div>
     `;
 
-    if (typeof clearDftQuizTimer === "function") clearDftQuizTimer();
-    if (_activeQuizAttempt && _activeQuizAttempt.lecId !== found.id) {
-      _activeQuizAttempt = null;
+    const isSameActiveExam = Boolean(_activeQuizAttempt && !_activeQuizAttempt.submitted && _activeQuizAttempt.lecId === found.id);
+    if (!isSameActiveExam) {
+      if (typeof clearDftQuizTimer === "function") clearDftQuizTimer();
+      if (typeof detachDftExamMonitor === "function") detachDftExamMonitor();
+      if (_activeQuizAttempt && _activeQuizAttempt.lecId !== found.id) {
+        _activeQuizAttempt = null;
+      }
     }
+    if (typeof updateDftExamFocusMode === "function") updateDftExamFocusMode();
     renderDftMathInElement(stage);
     if (typeof renderDftQuizPanel === "function") renderDftQuizPanel(found);
     buildLectureSectionsNavigation(stage, found);
@@ -3341,7 +3347,10 @@
     }
     const firstId = lectures[0] ? lectures[0].id : "lec1";
     let target;
-    if (lecIdOverride) {
+    if (_activeQuizAttempt && !_activeQuizAttempt.submitted && !lecIdOverride && lectures.some(l => l.id === _activeQuizAttempt.lecId)) {
+      // Preserve in-progress focused exam if student switched tabs and returned
+      target = _activeQuizAttempt.lecId;
+    } else if (lecIdOverride) {
       target = lectures.some(l => l.id === lecIdOverride) ? lecIdOverride : firstId;
     } else if (forceRebuild) {
       // Background data refresh while user is already reading: preserve active lecture if valid
@@ -4309,12 +4318,18 @@
 
 
   // =========================================================================
-  // INTERACTIVE TIMED QUIZ ENGINE + SHUFFLER + AUTH GATE + ADMIN GRADEBOOK
+  // INTERACTIVE TIMED QUIZ ENGINE + FOCUS EXAM MODE + PROCTORING + GRADEBOOK
   // =========================================================================
+  const MAX_ATTEMPTS_PER_LECTURE = 2;
   let _activeQuizAttempt = null;
   let _quizTimerId = null;
   let _editingQuizLecId = null;
   let _scoresViewMode = "matrix"; // "matrix" | "log"
+  let _examMonitorAttached = false;
+  let _examVisibilityHandler = null;
+  let _examBlurHandler = null;
+  let _examFocusHandler = null;
+  let _examCopyHandler = null;
 
   function shuffleArrayFisherYates(items) {
     const arr = items.slice();
@@ -4332,6 +4347,17 @@
       clearInterval(_quizTimerId);
       _quizTimerId = null;
     }
+  }
+
+  function updateDftExamFocusMode() {
+    const tabEl = document.getElementById("tab-dft-theory");
+    if (!tabEl) return;
+    const inExam = Boolean(
+      _activeQuizAttempt &&
+      _activeQuizAttempt.lecId === _activeLectureId &&
+      document.getElementById("dft-quiz-container")
+    );
+    tabEl.classList.toggle("dft-exam-focus", inExam);
   }
 
   function formatMmSs(totalSec) {
@@ -4373,19 +4399,37 @@
   }
 
   function getDeletedQuizIdsSet() {
+    if (typeof window.getDeletedDftQuizMap === "function") {
+      return new Set(Object.keys(window.getDeletedDftQuizMap()));
+    }
+    const ids = new Set();
     try {
+      const v2 = localStorage.getItem("dft_quiz_deleted_scores_v2");
+      if (v2) {
+        const obj = JSON.parse(v2);
+        if (obj && typeof obj === "object") Object.keys(obj).forEach(k => ids.add(String(k)));
+      }
       const raw = localStorage.getItem(QUIZ_DELETED_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) return new Set(arr.map(String));
+        if (Array.isArray(arr)) arr.forEach(k => ids.add(String(k)));
       }
     } catch (_) {}
-    return new Set();
+    return ids;
   }
 
-  function markDeletedQuizAttemptId(attemptId) {
+  function markDeletedQuizAttemptIds(attemptIds) {
+    const ids = (Array.isArray(attemptIds) ? attemptIds : [attemptIds]).map(x => String(x || "")).filter(Boolean);
+    if (!ids.length) return;
+    if (typeof window.getDeletedDftQuizMap === "function" && typeof window.persistDeletedDftQuizMap === "function") {
+      const m = window.getDeletedDftQuizMap();
+      const now = Date.now();
+      ids.forEach(id => { m[id] = now; });
+      window.persistDeletedDftQuizMap(m);
+      return;
+    }
     const del = getDeletedQuizIdsSet();
-    del.add(String(attemptId));
+    ids.forEach(id => del.add(id));
     try { localStorage.setItem(QUIZ_DELETED_KEY, JSON.stringify(Array.from(del))); } catch (_) {}
   }
 
@@ -4433,6 +4477,176 @@
       return tb - ta;
     });
   }
+  window.loadAllDftQuizAttempts = loadAllDftQuizAttempts;
+
+  function getUserLectureAttempts(lecId, user) {
+    if (!user || !user.isLoggedIn) return [];
+    const targetEmail = String(user.email || "").trim().toLowerCase();
+    return loadAllDftQuizAttempts().filter(a => {
+      if (a.lectureId !== lecId) return false;
+      const aEm = String(a.userEmail || "").trim().toLowerCase();
+      return aEm === targetEmail || (!aEm && user.isAdmin);
+    });
+  }
+
+  function computeIntegritySummary(integ) {
+    const s = integ || {};
+    const tabSwitches = Number(s.tabSwitches) || 0;
+    const windowBlurs = Number(s.windowBlurs) || 0;
+    const siteNavLeaves = Number(s.siteNavLeaves) || 0;
+    const copyAttempts = Number(s.copyAttempts) || 0;
+    const awayTimeSec = Math.max(0, Math.round(Number(s.awayTimeSec) || 0));
+    const totalSwitches = tabSwitches + windowBlurs + siteNavLeaves;
+
+    let status = "clean";
+    let label = "Serious (Clean)";
+    if (totalSwitches >= 3 || awayTimeSec > 15 || copyAttempts >= 2) {
+      status = "flagged";
+      label = "Flagged (Distracted)";
+    } else if (totalSwitches >= 1 || awayTimeSec >= 3 || copyAttempts >= 1) {
+      status = "caution";
+      label = "Caution (Switched)";
+    }
+    return {
+      status,
+      label,
+      totalSwitches,
+      tabSwitches,
+      windowBlurs,
+      siteNavLeaves,
+      copyAttempts,
+      awayTimeSec,
+      events: Array.isArray(s.events) ? s.events.slice(0, 25) : []
+    };
+  }
+
+  function refreshLiveIntegrityUi() {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    const integ = _activeQuizAttempt.integrity;
+    if (integ && integ.lastAwayAtMs) {
+      // Live elapsed away readout keeps live status current
+    }
+    const summary = computeIntegritySummary(integ);
+    const pill = document.getElementById("dft-quiz-integrity-live");
+    if (pill) {
+      pill.className = `dft-quiz-integrity-pill is-${summary.status}`;
+      pill.innerHTML = summary.totalSwitches === 0 && summary.copyAttempts === 0
+        ? "&#128994; Focused: 0 switches"
+        : `${summary.status === "flagged" ? "&#128308;" : "&#128993;"} ${summary.totalSwitches} switch${summary.totalSwitches === 1 ? "" : "es"} &bull; ${summary.awayTimeSec}s away`;
+    }
+    const alertBox = document.getElementById("dft-quiz-integrity-alert");
+    if (alertBox) {
+      if (summary.totalSwitches > 0 || summary.copyAttempts > 0) {
+        alertBox.style.display = "flex";
+        alertBox.innerHTML = `
+          <span>&#9888;&#65039; <strong>Integrity Monitor Alert:</strong> Left exam focus <strong>${summary.totalSwitches} time(s)</strong> (Tabs: ${summary.tabSwitches}, Windows: ${summary.windowBlurs}, Site Tabs: ${summary.siteNavLeaves}, Away: ${summary.awayTimeSec}s${summary.copyAttempts ? `, Copy: ${summary.copyAttempts}` : ""}). This is recorded for instructor review.</span>
+          <span style="font-size:11px; opacity:0.85;">Status: ${escHtml(summary.label)}</span>`;
+      } else {
+        alertBox.style.display = "none";
+      }
+    }
+  }
+
+  function recordExamAwayStart(kind, label) {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    const integ = _activeQuizAttempt.integrity;
+    if (!integ) return;
+    const now = Date.now();
+    if (kind === "tab") {
+      integ.tabSwitches++;
+      integ.lastHiddenAtMs = now;
+    } else if (kind === "blur") {
+      if (integ.lastHiddenAtMs && (now - integ.lastHiddenAtMs) < 400) return;
+      if (integ.lastBlurAtMs && (now - integ.lastBlurAtMs) < 400) return;
+      integ.windowBlurs++;
+      integ.lastBlurAtMs = now;
+    } else if (kind === "site-tab") {
+      integ.siteNavLeaves++;
+    } else if (kind === "copy") {
+      integ.copyAttempts++;
+    }
+    if ((kind === "tab" || kind === "blur" || kind === "site-tab") && !integ.lastAwayAtMs) {
+      integ.lastAwayAtMs = now;
+    }
+    const secOffset = Math.max(0, Math.round((now - _activeQuizAttempt.startedAtMs) / 1000));
+    if (integ.events.length < 30) {
+      integ.events.push({ type: kind, label, atSec: secOffset });
+    }
+    refreshLiveIntegrityUi();
+  }
+
+  function flushExamAwayDuration() {
+    if (!_activeQuizAttempt || !_activeQuizAttempt.integrity) return;
+    const integ = _activeQuizAttempt.integrity;
+    if (integ.lastAwayAtMs) {
+      const deltaSec = Math.max(0, (Date.now() - integ.lastAwayAtMs) / 1000);
+      integ.awayTimeSec = Number(integ.awayTimeSec || 0) + deltaSec;
+      integ.lastAwayAtMs = null;
+      refreshLiveIntegrityUi();
+    }
+  }
+
+  function attachDftExamMonitor() {
+    detachDftExamMonitor();
+    _examVisibilityHandler = () => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      if (document.hidden) {
+        recordExamAwayStart("tab", "Switched browser tab / minimized window");
+      } else {
+        flushExamAwayDuration();
+      }
+    };
+    _examBlurHandler = () => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      // Delay briefly so visibilitychange runs first if browser tab changed
+      setTimeout(() => {
+        if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+        if (!document.hidden) {
+          recordExamAwayStart("blur", "Window lost focus (switched application/window)");
+        }
+      }, 120);
+    };
+    _examFocusHandler = () => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      flushExamAwayDuration();
+    };
+    _examCopyHandler = (ev) => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      if (ev.target && ev.target.closest && ev.target.closest("#dft-quiz-container")) {
+        recordExamAwayStart("copy", "Copied content during active quiz");
+      }
+    };
+    document.addEventListener("visibilitychange", _examVisibilityHandler);
+    window.addEventListener("blur", _examBlurHandler);
+    window.addEventListener("focus", _examFocusHandler);
+    document.addEventListener("copy", _examCopyHandler);
+    _examMonitorAttached = true;
+  }
+
+  function detachDftExamMonitor() {
+    if (!_examMonitorAttached) return;
+    if (_examVisibilityHandler) document.removeEventListener("visibilitychange", _examVisibilityHandler);
+    if (_examBlurHandler) window.removeEventListener("blur", _examBlurHandler);
+    if (_examFocusHandler) window.removeEventListener("focus", _examFocusHandler);
+    if (_examCopyHandler) document.removeEventListener("copy", _examCopyHandler);
+    _examVisibilityHandler = null;
+    _examBlurHandler = null;
+    _examFocusHandler = null;
+    _examCopyHandler = null;
+    _examMonitorAttached = false;
+  }
+
+  function onDftSiteTabChanged(tabId) {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    if (tabId && tabId !== "dft-theory") {
+      recordExamAwayStart("site-tab", `Navigated away to website tab: ${tabId}`);
+      notifyUser("Leaving the exam tab was recorded by the assessment focus monitor.", "warning");
+    } else if (tabId === "dft-theory") {
+      flushExamAwayDuration();
+      updateDftExamFocusMode();
+    }
+  }
+  window.onDftSiteTabChanged = onDftSiteTabChanged;
 
   function saveDftQuizAttemptRecord(attempt) {
     const existing = loadAllDftQuizAttempts().filter(x => x.id !== attempt.id);
@@ -4463,28 +4677,49 @@
     return updatedAll;
   }
 
-  function buildQuizHeaderHtml(lec, user) {
+  function buildQuizHeaderHtml(lec, user, myAttempts = []) {
     const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
     const qCount = qCfg.questions.length;
-    const adminBtns = user.isAdmin ? `
+    const used = Array.isArray(myAttempts) ? myAttempts.length : 0;
+    const left = Math.max(0, MAX_ATTEMPTS_PER_LECTURE - used);
+    const attPill = !user.isLoggedIn
+      ? `<span class="dft-quiz-pill">&#127915; Max Attempts: ${MAX_ATTEMPTS_PER_LECTURE} per lecture</span>`
+      : left > 0
+        ? `<span class="dft-quiz-pill is-attempts">&#127915; Attempts Left: ${left} / ${MAX_ATTEMPTS_PER_LECTURE}</span>`
+        : `<span class="dft-quiz-pill is-exhausted">&#128274; Attempts Left: 0 / ${MAX_ATTEMPTS_PER_LECTURE}</span>`;
+
+    const inExam = Boolean(_activeQuizAttempt && _activeQuizAttempt.lecId === lec.id);
+    const adminBtns = (user.isAdmin && !inExam) ? `
       <div class="dft-quiz-head-actions">
         <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizEditorModal('${escHtml(lec.id)}')" title="Customize quiz questions, answers, and countdown time limit">&#9999;&#65039; Customize Quiz &amp; Timer</button>
-        <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizScoresModal('${escHtml(lec.id)}')" title="View scores of all registered users">&#128202; View User Scores</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openDftQuizScoresModal('${escHtml(lec.id)}')" title="View scores, integrity status, and reset user attempts">&#128202; View User Scores</button>
       </div>` : "";
     return `
       <div class="dft-quiz-head">
         <div>
-          <div class="dft-quiz-eyebrow">ASSESSMENT &bull; AUTO-SHUFFLED QUESTIONS &amp; CHOICES</div>
+          <div class="dft-quiz-eyebrow">ASSESSMENT &bull; MAX ${MAX_ATTEMPTS_PER_LECTURE} ATTEMPTS &bull; FOCUSED EXAM MODE</div>
           <h3 class="dft-quiz-title" id="dft-sec-${escHtml(lec.id)}-quiz-h">&#128221; ${escHtml(qCfg.title)}</h3>
           <div class="dft-quiz-meta-pills">
             <span class="dft-quiz-pill">&#10067; ${qCount} Question${qCount === 1 ? "" : "s"}</span>
             <span class="dft-quiz-pill">&#9201; Time Limit: ${qCfg.durationMinutes} min</span>
             <span class="dft-quiz-pill">&#127919; Pass: &ge;${qCfg.passingPct}%</span>
-            <span class="dft-quiz-pill">&#128256; Randomized Order</span>
+            ${attPill}
           </div>
         </div>
         ${adminBtns}
       </div>`;
+  }
+
+  function buildIntegrityBadgeHtml(integObj) {
+    if (!integObj || typeof integObj !== "object") {
+      return `<span class="dft-quiz-integrity-pill is-clean">&#128338; Focus Not Monitored (Legacy)</span>`;
+    }
+    const s = computeIntegritySummary(integObj);
+    const ico = s.status === "clean" ? "&#128994;" : (s.status === "caution" ? "&#128993;" : "&#128308;");
+    const details = s.totalSwitches === 0 && s.copyAttempts === 0
+      ? "Serious \u2022 0 tab/window switches"
+      : `${s.label} \u2022 ${s.totalSwitches} switch(es), ${s.awayTimeSec}s away${s.copyAttempts ? `, ${s.copyAttempts} copy` : ""}`;
+    return `<span class="dft-quiz-integrity-pill is-${s.status}">${ico} ${escHtml(details)}</span>`;
   }
 
   function renderDftQuizPanel(lecInput = null) {
@@ -4496,7 +4731,12 @@
 
     const user = getDftQuizUserInfo();
     const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
-    const headHtml = buildQuizHeaderHtml(lec, user);
+    const myAttempts = user.isLoggedIn ? getUserLectureAttempts(lec.id, user) : [];
+    const attemptsUsed = myAttempts.length;
+    const attemptsLeft = Math.max(0, MAX_ATTEMPTS_PER_LECTURE - attemptsUsed);
+
+    updateDftExamFocusMode();
+    const headHtml = buildQuizHeaderHtml(lec, user, myAttempts);
 
     // 1. Strict Login Gate for Guests
     if (!user.isLoggedIn) {
@@ -4507,31 +4747,39 @@
             <div class="dft-quiz-gate-title">&#128274; Sign In Required to Attempt This Test</div>
             <div class="dft-quiz-gate-desc">
               Please sign in with your registered User or Admin account to start the <strong>${qCfg.questions.length}-question timed mastery quiz</strong>
-              (time limit: <strong>${qCfg.durationMinutes} min</strong>). Questions and A/B/C/D options are randomly shuffled on every attempt, and scores are recorded under your account.
+              (time limit: <strong>${qCfg.durationMinutes} min</strong>, max <strong>${MAX_ATTEMPTS_PER_LECTURE} attempts</strong> per lecture). Detailed answers &amp; explanations unlock after your 2nd attempt.
             </div>
           </div>
           <div class="dft-quiz-gate-cta">
-            <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof openAuthModal==='function') openAuthModal('signin');">&#128273; Sign In to Start Test</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof openAuthModal==='function') openAuthModal('signin');">&#128273; Sign In</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="if(typeof openAuthModal==='function') openAuthModal('register');">&#128221; Register</button>
           </div>
         </div>`;
       return;
     }
 
-    // 2. Active Attempt or Post-Submission Breakdown
+    // 2. Active Attempt or Post-Submission Breakdown (in Focused Exam Mode!)
     if (_activeQuizAttempt && _activeQuizAttempt.lecId === lec.id) {
       const att = _activeQuizAttempt;
       const answeredCount = att.items.filter(it => it.selectedOptIdx !== null).length;
       const totalQ = att.items.length;
+      const topBarInteg = computeIntegritySummary(att.result?.integrity || att.integrity);
+      const topBarIco = topBarInteg.status === "clean" ? "&#128994;" : (topBarInteg.status === "caution" ? "&#128993;" : "&#128308;");
+      const examTopBar = `
+        <div class="dft-quiz-exam-topbar">
+          <span>&#128221; <strong>Focused Assessment Mode</strong> &mdash; Lecture ${lec.num}: ${escHtml(lec.shortTab.replace(/^L\d+:\s*/i, ""))} (Attempt ${att.attemptNum} of ${MAX_ATTEMPTS_PER_LECTURE})</span>
+          <span id="dft-quiz-integrity-live" class="dft-quiz-integrity-pill is-${topBarInteg.status}">${att.submitted ? `${topBarIco} ${escHtml(topBarInteg.label)}` : "&#128994; Focused: 0 switches"}</span>
+        </div>`;
 
-      let topBarHtml = "";
       if (!att.submitted) {
         const rem = att.remainingSec;
         const timerClass = rem <= 30 ? "is-danger" : (rem <= 120 ? "is-warn" : "");
         const dots = att.items.map((it, idx) => `
           <button type="button" class="dft-quiz-jump-dot${it.selectedOptIdx !== null ? " is-answered" : ""}" onclick="scrollToDftQuizQuestion(${idx})" title="Jump to Question ${idx + 1}">${idx + 1}</button>
         `).join("");
-        topBarHtml = `
+        const topBarHtml = `
+          ${examTopBar}
+          <div id="dft-quiz-integrity-alert" class="dft-quiz-integrity-alert" style="display:none;"></div>
           <div class="dft-quiz-sticky-bar">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="dft-quiz-timer-badge" class="dft-quiz-timer ${timerClass}">&#9201; ${formatMmSs(rem)}</span>
@@ -4539,53 +4787,117 @@
             </div>
             <div class="dft-quiz-jump-strip">${dots}</div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="cancelActiveDftQuiz()">&#10006; Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Test</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="cancelActiveDftQuiz()">&#8592; Exit to Lecture</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Answers</button>
             </div>
           </div>`;
-      } else {
-        const r = att.result;
-        const dots = att.items.map((it, idx) => {
-          const isRight = it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
-          return `<button type="button" class="dft-quiz-jump-dot ${isRight ? "is-correct" : "is-wrong"}" onclick="scrollToDftQuizQuestion(${idx})">${idx + 1}</button>`;
+
+        const cardsHtml = att.items.map((it, qIdx) => {
+          const letters = ["A", "B", "C", "D", "E", "F"];
+          const optsHtml = it.options.map((opt, oIdx) => `
+            <button type="button" class="dft-quiz-opt${it.selectedOptIdx === oIdx ? " is-selected" : ""}" onclick="selectDftQuizOption(${qIdx}, ${oIdx})">
+              <span class="dft-quiz-opt-key">${letters[oIdx] || (oIdx + 1)}</span>
+              <span>${opt.text}</span>
+            </button>`).join("");
+          return `
+            <div id="dft-quiz-qcard-${qIdx}" class="dft-quiz-q-card">
+              <div class="dft-quiz-q-head">
+                <span class="dft-quiz-q-num">Q${qIdx + 1}</span>
+                <div class="dft-quiz-q-text">${it.prompt}</div>
+              </div>
+              <div class="dft-quiz-opts">${optsHtml}</div>
+            </div>`;
         }).join("");
-        topBarHtml = `
-          <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
-            <div>
-              <div style="font-size:15px; font-weight:800; color:${r.passed ? "#065f46" : "#9a3412"};">
-                ${r.passed ? "&#9989; Passed!" : "&#128214; Review Recommended"} &mdash; Score: ${r.score} / ${r.total} (${r.pct}%)
-              </div>
-              <div style="font-size:12px; color:#475569; margin-top:3px;">
-                User: <strong>${escHtml(r.userName)}</strong> &bull; Time Spent: <strong>${formatDurationLabel(r.timeSpentSec)}</strong> / ${qCfg.durationMinutes}m${r.autoSubmitted ? " (Time Expired — Auto-Submitted)" : ""} &bull; Pass Threshold: ${r.passingPct}%
-              </div>
-              <div class="dft-quiz-jump-strip" style="margin-top:8px;">${dots}</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="startDftLectureQuiz('${escHtml(lec.id)}')">&#128260; Retake Test (New Shuffle)</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizSummary()">&#8592; Summary</button>
-            </div>
+
+        const footBtn = `
+          <div class="dft-quiz-submit-row">
+            <span style="font-size:12px; color:#64748b;">Verify all ${totalQ} answers before clicking Submit. Staying in this exam tab keeps your focus score clean.</span>
+            <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Answers (${answeredCount}/${totalQ})</button>
           </div>`;
+
+        container.innerHTML = `${examTopBar}${headHtml}${topBarHtml.replace(examTopBar, "")}<div class="dft-quiz-questions">${cardsHtml}</div>${footBtn}`;
+        refreshLiveIntegrityUi();
+        renderDftMathInElement(container);
+        return;
       }
 
+      // Post-submission view!
+      const r = att.result;
+      const revealAnswers = Boolean(att.revealAnswers || (r && Number(r.attemptNum) >= MAX_ATTEMPTS_PER_LECTURE));
+      const integBadge = buildIntegrityBadgeHtml(r.integrity);
+      const canRetake = attemptsLeft > 0;
+
+      if (!revealAnswers) {
+        // Attempt 1 Policy: ONLY show correct answer count / percentage + Integrity notice (NO answers / NO explanations!)
+        container.innerHTML = `
+          ${examTopBar}
+          ${headHtml}
+          <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
+            <div>
+              <div style="font-size:16px; font-weight:800; color:${r.passed ? "#065f46" : "#9a3412"};">
+                ${r.passed ? "&#9989; Passed!" : "&#128214; Attempt 1 Recorded"} &mdash; Correct Answers: <strong>${r.score} / ${r.total}</strong> (${r.pct}%)
+              </div>
+              <div style="font-size:12px; color:#475569; margin-top:4px;">
+                User: <strong>${escHtml(r.userName)}</strong> &bull; Attempt <strong>1 of ${MAX_ATTEMPTS_PER_LECTURE}</strong> (${attemptsLeft} remaining) &bull;
+                Time Spent: <strong>${formatDurationLabel(r.timeSpentSec)}</strong> / ${qCfg.durationMinutes}m${r.autoSubmitted ? " (Auto-Submitted)" : ""} &bull; Pass: &ge;${r.passingPct}%
+              </div>
+              <div style="margin-top:7px;">${integBadge}</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              ${canRetake ? `<button type="button" class="btn btn-primary btn-sm" onclick="startDftLectureQuiz('${escHtml(lec.id)}')">&#9654; Start Attempt 2 (${attemptsLeft} Left)</button>` : ""}
+              <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizSummary()">&#8592; Back to Lecture</button>
+            </div>
+          </div>
+          <div class="dft-quiz-attempt1-lock">
+            <strong>&#128274; Answers &amp; Explanations Locked After Attempt 1:</strong>
+            To keep your second attempt a genuine check of mastery, individual correct/wrong question choices and explanations are not disclosed after Attempt 1—only your total correct count (<strong>${r.score} / ${r.total}</strong>) is shown.
+            Once you complete <strong>Attempt 2</strong>, all answers and step-by-step explanations unlock immediately.
+          </div>`;
+        renderDftMathInElement(container);
+        return;
+      }
+
+      // Attempt 2+ Policy: Reveal BOTH score AND full Q1-Q10 answers & explanations!
+      const dots = att.items.map((it, idx) => {
+        const isRight = it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
+        return `<button type="button" class="dft-quiz-jump-dot ${isRight ? "is-correct" : "is-wrong"}" onclick="scrollToDftQuizQuestion(${idx})">${idx + 1}</button>`;
+      }).join("");
+      const topBarHtml = `
+        ${examTopBar}
+        ${headHtml}
+        <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
+          <div>
+            <div style="font-size:16px; font-weight:800; color:${r.passed ? "#065f46" : "#9a3412"};">
+              ${r.passed ? "&#9989; Passed!" : "&#128214; Review Recommended"} &mdash; Score: <strong>${r.score} / ${r.total}</strong> (${r.pct}%)
+            </div>
+            <div style="font-size:12px; color:#475569; margin-top:4px;">
+              User: <strong>${escHtml(r.userName)}</strong> &bull; Attempt <strong>${r.attemptNum} of ${MAX_ATTEMPTS_PER_LECTURE}</strong> (${attemptsLeft} remaining) &bull;
+              Time Spent: <strong>${formatDurationLabel(r.timeSpentSec)}</strong> / ${qCfg.durationMinutes}m${r.autoSubmitted ? " (Auto-Submitted)" : ""} &bull; Pass: &ge;${r.passingPct}%
+            </div>
+            <div style="margin-top:7px;">${integBadge}</div>
+            <div class="dft-quiz-jump-strip" style="margin-top:8px;">${dots}</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            ${canRetake ? `<button type="button" class="btn btn-primary btn-sm" onclick="startDftLectureQuiz('${escHtml(lec.id)}')">&#9654; Start Next Attempt</button>` : `<span class="dft-quiz-pill is-exhausted">All 2 attempts used</span>`}
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeDftQuizSummary()">&#8592; Back to Lecture</button>
+          </div>
+        </div>`;
+
       const cardsHtml = att.items.map((it, qIdx) => {
-        const isCorrCard = att.submitted && it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
-        const cardCls = att.submitted ? (isCorrCard ? " is-correct-card" : " is-wrong-card") : "";
+        const isCorrCard = it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect;
+        const cardCls = isCorrCard ? " is-correct-card" : " is-wrong-card";
         const letters = ["A", "B", "C", "D", "E", "F"];
         const optsHtml = it.options.map((opt, oIdx) => {
           let optCls = "";
-          if (!att.submitted) {
-            if (it.selectedOptIdx === oIdx) optCls = " is-selected";
-          } else {
-            if (opt.isCorrect) optCls = " is-correct";
-            else if (it.selectedOptIdx === oIdx) optCls = " is-wrong";
-          }
+          if (opt.isCorrect) optCls = " is-correct";
+          else if (it.selectedOptIdx === oIdx) optCls = " is-wrong";
           return `
-            <button type="button" class="dft-quiz-opt${optCls}" ${att.submitted ? "disabled" : ""} onclick="selectDftQuizOption(${qIdx}, ${oIdx})">
+            <button type="button" class="dft-quiz-opt${optCls}" disabled>
               <span class="dft-quiz-opt-key">${letters[oIdx] || (oIdx + 1)}</span>
               <span>${opt.text}</span>
             </button>`;
         }).join("");
-        const expHtml = att.submitted && it.explanation
+        const expHtml = it.explanation
           ? `<div class="dft-quiz-exp"><strong>Explanation:</strong> ${it.explanation}</div>`
           : "";
         return `
@@ -4599,53 +4911,92 @@
           </div>`;
       }).join("");
 
-      const footBtn = !att.submitted
-        ? `<div class="dft-quiz-submit-row">
-             <span style="font-size:12px; color:#64748b;">Verify all ${totalQ} answers or submit early to record your score.</span>
-             <button type="button" class="btn btn-primary btn-sm" onclick="submitDftLectureQuiz(false)">&#128228; Submit Answers (${answeredCount}/${totalQ})</button>
-           </div>`
-        : "";
-
-      container.innerHTML = `${headHtml}${topBarHtml}<div class="dft-quiz-questions">${cardsHtml}</div>${footBtn}`;
+      container.innerHTML = `${topBarHtml}<div class="dft-quiz-questions">${cardsHtml}</div>`;
       renderDftMathInElement(container);
       return;
     }
 
-    // 3. Ready-to-Start Dashboard for Signed-In User
-    const myAttempts = loadAllDftQuizAttempts().filter(a =>
-      a.lectureId === lec.id &&
-      (a.userEmail === user.email || (!a.userEmail && user.isAdmin))
-    );
+    // 3. Ready-to-Start Dashboard for Signed-In User (Sits cleanly below References)
     const best = myAttempts.length ? myAttempts.reduce((m, x) => x.pct > m.pct ? x : m, myAttempts[0]) : null;
+    const secondAttWithReview = myAttempts.find(a => Number(a.attemptNum) >= MAX_ATTEMPTS_PER_LECTURE && Array.isArray(a.reviewItems) && a.reviewItems.length > 0);
     const histHtml = myAttempts.slice(0, 4).map(a => `
       <span class="dft-quiz-hist-badge ${a.passed ? "pass" : "fail"}">
-        ${a.passed ? "&#10004;" : "&#9888;"} ${a.score}/${a.total} (${a.pct}%) &middot; ${formatDurationLabel(a.timeSpentSec)}
+        #${a.attemptNum || 1}: ${a.score}/${a.total} (${a.pct}%) &middot; ${formatDurationLabel(a.timeSpentSec)}
       </span>
     `).join("");
+
+    const cleanShort = String(lec.title || "").replace(/^Lecture\s*\d+:\s*/i, "");
+    const startBtnHtml = attemptsLeft > 0
+      ? `<button type="button" id="dft-quiz-start-btn" class="btn btn-primary" onclick="startDftLectureQuiz('${escHtml(lec.id)}')" ${qCfg.questions.length ? "" : "disabled"}>&#9654; Start</button>`
+      : `<button type="button" id="dft-quiz-start-btn" class="btn btn-outline" disabled>&#128274; No Attempts Left (0/${MAX_ATTEMPTS_PER_LECTURE})</button>`;
+
+    const reviewBtnHtml = secondAttWithReview
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="viewSavedSecondAttemptReview('${escHtml(lec.id)}')">&#128214; View Attempt 2 Answers</button>`
+      : "";
 
     container.innerHTML = `
       ${headHtml}
       <div class="dft-quiz-start-panel">
-        <div style="flex:1 1 300px;">
-          <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
-            Signed in as: <span style="color:#6d28d9;">${escHtml(user.name)}</span>
-            <span style="font-size:11.5px; font-weight:600; color:#64748b;">(${escHtml(user.email || user.role)})</span>
+        <div class="dft-quiz-start-top">
+          <div>
+            <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
+              Signed in as: <span style="color:#6d28d9;">${escHtml(user.name)}</span>
+              <span style="font-size:11.5px; font-weight:600; color:#64748b;">(${escHtml(user.email || user.role)})</span>
+            </div>
+            ${best ? `<div class="dft-quiz-history-strip"><span style="font-size:11.5px; font-weight:700; color:#334155;">Your Attempts (${attemptsUsed}/${MAX_ATTEMPTS_PER_LECTURE} used &bull; Best: ${best.score}/${best.total}, ${best.pct}%):</span>${histHtml}</div>` : ""}
           </div>
-          <div style="font-size:12px; color:#475569; margin-top:4px; line-height:1.5;">
-            Contains <strong>${qCfg.questions.length} randomized questions</strong> covering Lecture ${lec.num}.
-            Question order and A/B/C/D choice positions automatically reshuffle for every new attempt. Timer starts when you click Start.
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${reviewBtnHtml}
+            ${startBtnHtml}
           </div>
-          ${best ? `<div class="dft-quiz-history-strip"><span style="font-size:11.5px; font-weight:700; color:#334155;">Your Recent Scores (Best: ${best.score}/${best.total} &bull; ${best.pct}%):</span>${histHtml}</div>` : ""}
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button type="button" id="dft-quiz-start-btn" class="btn btn-primary" onclick="startDftLectureQuiz('${escHtml(lec.id)}')" ${qCfg.questions.length ? "" : "disabled"}>
-            &#9654; Start Timed Test (${qCfg.questions.length} Qs &bull; ${qCfg.durationMinutes} min)
-          </button>
+        <div class="dft-quiz-instructions">
+          <div class="dft-quiz-instructions-title">&#128203; Test Overview &amp; Assessment Guidelines</div>
+          <ul>
+            <li><strong>Topic &amp; Format:</strong> Covers <em>Lecture ${lec.num} (${escHtml(cleanShort)})</em> with <strong>${qCfg.questions.length} randomized questions</strong> (both question order and A/B/C/D options shuffle automatically on every attempt).</li>
+            <li><strong>Timer &amp; Pass Threshold:</strong> Once you click <strong>Start</strong>, you have <strong>${qCfg.durationMinutes} minutes</strong> before automatic submission. Passing score: <strong>&ge;${qCfg.passingPct}%</strong>.</li>
+            <li><strong>Maximum 2 Attempts Policy:</strong> Each account has up to <strong>${MAX_ATTEMPTS_PER_LECTURE} attempts</strong> (you currently have <strong>${attemptsLeft} / ${MAX_ATTEMPTS_PER_LECTURE} left</strong>; contact the Admin if an attempt reset is required).</li>
+            <li><strong>Answer Disclosure Rule:</strong> After <strong>Attempt 1</strong>, only your total number of correct answers is displayed. After completing <strong>Attempt 2</strong>, both your final score and full answer keys with explanations unlock.</li>
+            <li><strong>Focused Exam Mode &amp; Integrity Tracking:</strong> Clicking <strong>Start</strong> hides the lecture notes above so only the exam sheet is visible. Stay on the exam tab—switching browser tabs, switching windows (<code>Alt+Tab</code>), leaving to other site tabs, or copying content is automatically detected and logged to your instructor.</li>
+          </ul>
         </div>
       </div>`;
     renderDftMathInElement(container);
   }
   window.renderDftQuizPanel = renderDftQuizPanel;
+
+  function viewSavedSecondAttemptReview(lecId) {
+    const user = getDftQuizUserInfo();
+    if (!user.isLoggedIn) return;
+    const myAttempts = getUserLectureAttempts(lecId, user);
+    const secondAtt = myAttempts.find(a => Number(a.attemptNum) >= MAX_ATTEMPTS_PER_LECTURE && Array.isArray(a.reviewItems) && a.reviewItems.length > 0);
+    if (!secondAtt) {
+      notifyUser("Detailed answer review is unlocked after completing Attempt 2.", "info");
+      return;
+    }
+    clearDftQuizTimer();
+    detachDftExamMonitor();
+    _activeQuizAttempt = {
+      lecId,
+      attemptNum: secondAtt.attemptNum || 2,
+      quizTitle: secondAtt.quizTitle,
+      passingPct: secondAtt.passingPct || 70,
+      durationMinutes: Math.round((secondAtt.durationLimitSec || 600) / 60),
+      durationSec: secondAtt.durationLimitSec || 600,
+      remainingSec: 0,
+      startedAtMs: Date.now(),
+      items: cloneJson(secondAtt.reviewItems),
+      submitted: true,
+      revealAnswers: true,
+      integrity: secondAtt.integrity || null,
+      result: secondAtt
+    };
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === lecId) || lectures[0];
+    renderDftQuizPanel(lec);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+  window.viewSavedSecondAttemptReview = viewSavedSecondAttemptReview;
 
   function startDftLectureQuiz(lecId) {
     const user = getDftQuizUserInfo();
@@ -4660,6 +5011,13 @@
     const qCfg = normalizeQuizConfig(lec.quiz, lec.id, lec.num);
     if (!qCfg.questions.length) {
       notifyUser("No quiz questions are configured for this lecture yet.", "warning");
+      return;
+    }
+
+    const priorAttempts = getUserLectureAttempts(lec.id, user);
+    if (priorAttempts.length >= MAX_ATTEMPTS_PER_LECTURE) {
+      notifyUser(`Attempt limit reached (${MAX_ATTEMPTS_PER_LECTURE}/${MAX_ATTEMPTS_PER_LECTURE}) for Lecture ${lec.num}. Ask an Admin to reset attempts if needed.`, "warning");
+      renderDftQuizPanel(lec);
       return;
     }
 
@@ -4685,6 +5043,7 @@
     const limitSec = Math.max(30, qCfg.durationMinutes * 60);
     _activeQuizAttempt = {
       lecId: lec.id,
+      attemptNum: priorAttempts.length + 1,
       quizTitle: qCfg.title,
       passingPct: qCfg.passingPct,
       durationMinutes: qCfg.durationMinutes,
@@ -4693,10 +5052,24 @@
       startedAtMs: Date.now(),
       items,
       submitted: false,
+      revealAnswers: false,
+      integrity: {
+        tabSwitches: 0,
+        windowBlurs: 0,
+        siteNavLeaves: 0,
+        copyAttempts: 0,
+        awayTimeSec: 0,
+        lastAwayAtMs: null,
+        lastHiddenAtMs: null,
+        lastBlurAtMs: null,
+        events: []
+      },
       result: null
     };
 
     renderDftQuizPanel(lec);
+    attachDftExamMonitor();
+    window.scrollTo({ top: 0, behavior: "auto" });
     _quizTimerId = setInterval(() => {
       if (!_activeQuizAttempt || _activeQuizAttempt.submitted) {
         clearDftQuizTimer();
@@ -4755,15 +5128,21 @@
 
   function cancelActiveDftQuiz() {
     clearDftQuizTimer();
+    detachDftExamMonitor();
     _activeQuizAttempt = null;
+    updateDftExamFocusMode();
     renderDftQuizPanel();
   }
   window.cancelActiveDftQuiz = cancelActiveDftQuiz;
 
   function closeDftQuizSummary() {
     clearDftQuizTimer();
+    detachDftExamMonitor();
     _activeQuizAttempt = null;
+    updateDftExamFocusMode();
     renderDftQuizPanel();
+    const qEl = document.getElementById("dft-quiz-container");
+    if (qEl) qEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   window.closeDftQuizSummary = closeDftQuizSummary;
 
@@ -4771,6 +5150,9 @@
     const user = getDftQuizUserInfo();
     if (!user.isLoggedIn || !_activeQuizAttempt || _activeQuizAttempt.submitted) return;
     clearDftQuizTimer();
+    flushExamAwayDuration();
+    detachDftExamMonitor();
+
     const att = _activeQuizAttempt;
     const lectures = getDftTheoryLectures();
     const lec = lectures.find(l => l.id === att.lecId) || lectures[0];
@@ -4782,6 +5164,11 @@
     const pct = total > 0 ? Math.round((score / total) * 100) : 0;
     const passed = pct >= att.passingPct;
     const elapsedSec = Math.max(1, Math.min(att.durationSec, att.durationSec - att.remainingSec));
+    const priorAttempts = getUserLectureAttempts(att.lecId, user);
+    const attemptNum = Math.max(Number(att.attemptNum) || 1, priorAttempts.length + 1);
+    const revealAnswers = attemptNum >= MAX_ATTEMPTS_PER_LECTURE;
+    const integSummary = computeIntegritySummary(att.integrity);
+
     const now = new Date();
     const record = {
       id: `dftq_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -4792,6 +5179,7 @@
       lectureNum: lec ? lec.num : 1,
       lectureTitle: lec ? lec.shortTab : att.lecId,
       quizTitle: att.quizTitle,
+      attemptNum,
       score,
       total,
       pct,
@@ -4800,17 +5188,24 @@
       durationLimitSec: att.durationSec,
       timeSpentSec: elapsedSec,
       autoSubmitted: Boolean(isAuto),
+      integrity: integSummary,
+      ...(revealAnswers ? { reviewItems: cloneJson(att.items) } : {}),
       submittedAtIso: now.toISOString(),
       submittedAtLocal: typeof getGmt9NowStr === "function" ? getGmt9NowStr() : now.toLocaleString()
     };
     att.submitted = true;
+    att.attemptNum = attemptNum;
+    att.revealAnswers = revealAnswers;
     att.result = record;
     saveDftQuizAttemptRecord(record);
     renderDftQuizPanel(lec);
+    window.scrollTo({ top: 0, behavior: "auto" });
     notifyUser(
       isAuto
-        ? `Time expired! Auto-submitted quiz: ${score}/${total} (${pct}%).`
-        : `Submitted test: ${score}/${total} (${pct}%) — ${passed ? "Passed!" : "Keep reviewing!"}`,
+        ? `Time expired! Auto-submitted Attempt ${attemptNum}: ${score}/${total} (${pct}%).`
+        : revealAnswers
+          ? `Submitted Attempt ${attemptNum}: ${score}/${total} (${pct}%) — Answers unlocked!`
+          : `Submitted Attempt ${attemptNum}: ${score}/${total} correct (${pct}%) — Retake once to unlock answers.`,
       passed ? "success" : "warning"
     );
   }
@@ -4819,10 +5214,12 @@
   function onDftAuthStateChanged() {
     if (!getDftQuizUserInfo().isLoggedIn) {
       clearDftQuizTimer();
+      detachDftExamMonitor();
       _activeQuizAttempt = null;
       closeDftQuizEditorModal();
       closeDftQuizScoresModal();
     }
+    updateDftExamFocusMode();
     const container = document.getElementById("dft-quiz-container");
     if (container) renderDftQuizPanel();
   }
@@ -5018,7 +5415,9 @@
     lectures[idx].updatedAt = formatEnglishDate(new Date());
 
     clearDftQuizTimer();
+    detachDftExamMonitor();
     _activeQuizAttempt = null;
+    updateDftExamFocusMode();
     closeDftQuizEditorModal();
     saveDftTheoryLectures(lectures, { focusId: lecId, reason: `Customize Quiz & Timer (${lectures[idx].shortTab})` });
     notifyUser(`Saved quiz (${questions.length} questions, ${durationMinutes} min timer) & synced!`, "success");
@@ -5095,9 +5494,12 @@
       const totAtt = attempts.length;
       const meanPct = totAtt ? Math.round(attempts.reduce((s, a) => s + (a.pct || 0), 0) / totAtt) : 0;
       const passRate = totAtt ? Math.round((attempts.filter(a => a.passed).length / totAtt) * 100) : 0;
+      const monitored = attempts.filter(a => a.integrity && typeof a.integrity === "object");
+      const flaggedCnt = monitored.filter(a => computeIntegritySummary(a.integrity).status !== "clean").length;
+      const cleanCnt = monitored.length - flaggedCnt;
       kpiEl.innerHTML = `
         <div class="dft-qsc-kpi"><div class="dft-qsc-kpi-lbl">Users Tested</div><div class="dft-qsc-kpi-val">${uniqStudents}</div></div>
-        <div class="dft-qsc-kpi" style="border-top-color:#2563eb;"><div class="dft-qsc-kpi-lbl">Total Attempts</div><div class="dft-qsc-kpi-val">${totAtt}</div></div>
+        <div class="dft-qsc-kpi" style="border-top-color:#2563eb;"><div class="dft-qsc-kpi-lbl">Total Attempts</div><div class="dft-qsc-kpi-val">${totAtt}</div>${monitored.length ? `<div style="font-size:10.5px; color:#64748b; margin-top:2px;">Clean: ${cleanCnt} &bull; Alert: ${flaggedCnt}</div>` : ""}</div>
         <div class="dft-qsc-kpi" style="border-top-color:#0d9488;"><div class="dft-qsc-kpi-lbl">Mean Score</div><div class="dft-qsc-kpi-val">${totAtt ? meanPct + "%" : "—"}</div></div>
         <div class="dft-qsc-kpi" style="border-top-color:#16a34a;"><div class="dft-qsc-kpi-lbl">Pass Rate</div><div class="dft-qsc-kpi-val">${totAtt ? passRate + "%" : "—"}</div></div>
       `;
@@ -5118,6 +5520,14 @@
       if (lFilter !== "all" && a.lectureId !== lFilter) return false;
       if (sFilter === "passed" && !a.passed) return false;
       if (sFilter === "failed" && a.passed) return false;
+      if (sFilter === "flagged") {
+        const st = a.integrity ? computeIntegritySummary(a.integrity).status : "unknown";
+        if (st !== "flagged" && st !== "caution") return false;
+      }
+      if (sFilter === "clean") {
+        const st = a.integrity ? computeIntegritySummary(a.integrity).status : "unknown";
+        if (st !== "clean") return false;
+      }
       if (query) {
         const hay = `${a.userName} ${a.userEmail} ${a.lectureTitle} ${a.quizTitle} ${a.submittedAtLocal}`.toLowerCase();
         if (!hay.includes(query)) return false;
@@ -5174,21 +5584,39 @@
           doneCnt++;
           sumPct += best.pct;
           const cls = best.passed ? "pass" : (best.pct >= 50 ? "mid" : "low");
-          return `<td style="text-align:center;" title="${best.score}/${best.total} (${best.pct}%) • ${lecAtts.length} attempt(s)"><span class="dft-qsc-chip ${cls}">${best.score}/${best.total}</span></td>`;
+          const hasWarn = lecAtts.some(x => x.integrity && computeIntegritySummary(x.integrity).status !== "clean");
+          const hasFlag = lecAtts.some(x => x.integrity && computeIntegritySummary(x.integrity).status === "flagged");
+          const flagMark = hasFlag ? "&#128308;" : (hasWarn ? "&#128993;" : "");
+          const integDesc = lecAtts.map((x, idx) => {
+            const ii = x.integrity ? computeIntegritySummary(x.integrity) : null;
+            return `#${x.attemptNum || (idx + 1)}: ${x.score}/${x.total}${ii ? ` (${ii.label}, ${ii.totalSwitches} sw, ${ii.awayTimeSec}s)` : ""}`;
+          }).join(" | ");
+          return `
+            <td style="text-align:center;" title="${escAttr(`${best.score}/${best.total} (${best.pct}%) • ${lecAtts.length}/${MAX_ATTEMPTS_PER_LECTURE} attempts • ${integDesc}`)}">
+              <div class="dft-qsc-cell-wrap">
+                <span class="dft-qsc-chip ${cls}">${best.score}/${best.total}${flagMark}</span>
+                <button type="button" class="dft-qsc-mini-reset" onclick="resetUserLectureAttemptsByAdmin('${escAttr(st.email)}', '${escAttr(l.id)}')" title="Reset ${escAttr(st.name)}'s L${l.num} attempts">&#8634;</button>
+              </div>
+              <div style="font-size:9.5px; color:#64748b; margin-top:2px;">${lecAtts.length}/${MAX_ATTEMPTS_PER_LECTURE}</div>
+            </td>`;
         }).join("");
         const avgStr = doneCnt ? `${Math.round(sumPct / doneCnt)}%` : "—";
+        const resetAllBtn = st.attempts.length
+          ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px; font-size:10.5px; color:#dc2626; border-color:#fca5a5;" onclick="resetAllUserAttemptsByAdmin('${escAttr(st.email)}')" title="Reset all quiz attempts for ${escAttr(st.name)}">&#8634; Reset</button>`
+          : `<span style="color:#cbd5e1;">—</span>`;
         return `
           <tr>
             <td><strong>${escHtml(st.name)}</strong><div style="font-size:10.5px; color:#64748b;">${escHtml(st.email)}</div></td>
             ${cells}
             <td style="text-align:center;"><strong>${doneCnt}/${lectures.length}</strong></td>
             <td style="text-align:center;"><strong>${avgStr}</strong></td>
+            <td style="text-align:center;">${resetAllBtn}</td>
           </tr>`;
       }).join("");
 
       bodyEl.innerHTML = `
         <table class="dft-qsc-table">
-          <thead><tr><th>Student / Account</th>${hdrCols}<th style="text-align:center;">Done</th><th style="text-align:center;">Avg</th></tr></thead>
+          <thead><tr><th>Student / Account</th>${hdrCols}<th style="text-align:center;">Done</th><th style="text-align:center;">Avg</th><th style="text-align:center;">Reset</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>`;
       return;
@@ -5196,59 +5624,130 @@
 
     // Detailed Attempt Log View
     if (!filtered.length) {
-      bodyEl.innerHTML = `<div style="padding:26px; text-align:center; color:#64748b; font-size:13px;">No quiz attempt logs recorded yet.</div>`;
+      bodyEl.innerHTML = `<div style="padding:26px; text-align:center; color:#64748b; font-size:13px;">No quiz attempt logs match the current filter.</div>`;
       return;
     }
 
     const logRows = filtered.map(a => {
       const cls = a.passed ? "pass" : (a.pct >= 50 ? "mid" : "low");
       const limitMin = Math.round((a.durationLimitSec || 600) / 60);
+      const integ = a.integrity ? computeIntegritySummary(a.integrity) : null;
+      const integCell = integ
+        ? `<span class="dft-quiz-integrity-pill is-${integ.status}" style="padding:2px 7px; font-size:10.5px;">${integ.status === "clean" ? "&#128994;" : (integ.status === "caution" ? "&#128993;" : "&#128308;")} ${escHtml(integ.label)}</span>
+           <div style="font-size:10px; color:#64748b; margin-top:2px;">Tabs:${integ.tabSwitches} Win:${integ.windowBlurs} Site:${integ.siteNavLeaves} Copy:${integ.copyAttempts} (${integ.awayTimeSec}s)</div>`
+        : `<span style="font-size:10.5px; color:#94a3b8;">Pre-Monitor</span>`;
       return `
         <tr>
           <td><strong>${escHtml(a.userName)}</strong><div style="font-size:10.5px; color:#64748b;">${escHtml(a.userEmail)} (${escHtml(a.userRole || "User")})</div></td>
           <td><strong>L${a.lectureNum}</strong> &middot; ${escHtml(String(a.lectureTitle || "").replace(/^L\d+:\s*/i, ""))}</td>
+          <td style="text-align:center;"><strong>#${a.attemptNum || 1}</strong></td>
           <td><span class="dft-qsc-chip ${cls}">${a.score}/${a.total} (${a.pct}%)</span></td>
-          <td>${a.passed ? "Passed" : "Review"}</td>
+          <td>${integCell}</td>
           <td>${formatDurationLabel(a.timeSpentSec)} / ${limitMin}m${a.autoSubmitted ? " (Auto)" : ""}</td>
           <td style="font-size:11px; color:#475569;">${escHtml(a.submittedAtLocal || a.submittedAtIso)}</td>
-          <td style="text-align:center;"><button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; color:#dc2626;" onclick="deleteDftQuizAttemptByAdmin('${escAttr(a.id)}')" title="Remove attempt record">&times;</button></td>
+          <td style="text-align:center; white-space:nowrap;">
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px; font-size:10.5px; color:#b45309; margin-right:3px;" onclick="resetUserLectureAttemptsByAdmin('${escAttr(a.userEmail)}', '${escAttr(a.lectureId)}')" title="Reset this user's L${a.lectureNum} attempts">&#8634;</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; color:#dc2626;" onclick="deleteDftQuizAttemptByAdmin('${escAttr(a.id)}')" title="Delete this single attempt">&times;</button>
+          </td>
         </tr>`;
     }).join("");
 
     bodyEl.innerHTML = `
       <table class="dft-qsc-table">
-        <thead><tr><th>User</th><th>Lecture</th><th>Score</th><th>Status</th><th>Time Spent</th><th>Submitted (KST)</th><th style="text-align:center;">Del</th></tr></thead>
+        <thead><tr><th>User</th><th>Lecture</th><th style="text-align:center;">Try</th><th>Score</th><th>Focus / Integrity</th><th>Time Spent</th><th>Submitted (KST)</th><th style="text-align:center;">Actions</th></tr></thead>
         <tbody>${logRows}</tbody>
       </table>`;
   }
   window.renderDftQuizScoresBody = renderDftQuizScoresBody;
 
-  function deleteDftQuizAttemptByAdmin(attemptId) {
-    if (!isAdminAuthorized()) return;
-    if (!window.confirm("Remove this quiz attempt record from the gradebook?")) return;
-    markDeletedQuizAttemptId(attemptId);
-    const cleaned = loadAllDftQuizAttempts().filter(x => x.id !== attemptId);
+  function purgeQuizAttemptIds(idsToDelete, reasonLabel) {
+    const idSet = new Set((idsToDelete || []).map(String).filter(Boolean));
+    if (!idSet.size) return 0;
+    markDeletedQuizAttemptIds(Array.from(idSet));
+
+    const cleaned = loadAllDftQuizAttempts().filter(x => !idSet.has(String(x.id)));
     try { localStorage.setItem(QUIZ_SCORES_KEY, JSON.stringify(cleaned)); } catch (_) {}
+
     if (typeof STATE !== "undefined") {
       if (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) {
-        STATE.masterData.dft_quiz_attempts = STATE.masterData.dft_quiz_attempts.filter(x => x && x.id !== attemptId);
+        STATE.masterData.dft_quiz_attempts = STATE.masterData.dft_quiz_attempts.filter(x => x && !idSet.has(String(x.id)));
       }
       if (STATE.usersRegistry) {
+        const nowMs = Date.now();
+        const nowStr = typeof getGmt9NowStr === "function" ? getGmt9NowStr() : "";
         Object.values(STATE.usersRegistry).forEach(u => {
           if (u && u.workspace && Array.isArray(u.workspace.dft_quiz_attempts)) {
-            u.workspace.dft_quiz_attempts = u.workspace.dft_quiz_attempts.filter(x => x && x.id !== attemptId);
+            const before = u.workspace.dft_quiz_attempts.length;
+            u.workspace.dft_quiz_attempts = u.workspace.dft_quiz_attempts.filter(x => x && !idSet.has(String(x.id)));
+            if (u.workspace.dft_quiz_attempts.length !== before) {
+              u.updatedAtMs = nowMs;
+              if (nowStr) u.lastUpdatedAt = nowStr;
+            }
           }
         });
         if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
       }
       if (typeof saveStaticDb === "function") {
-        try { saveStaticDb({ reason: "Admin Remove Quiz Attempt" }); } catch (_) {}
+        try { saveStaticDb({ reason: reasonLabel || "Admin Reset Quiz Attempts" }); } catch (_) {}
       }
+    }
+    if (_activeQuizAttempt && _activeQuizAttempt.submitted && _activeQuizAttempt.result && idSet.has(String(_activeQuizAttempt.result.id))) {
+      _activeQuizAttempt = null;
+      updateDftExamFocusMode();
     }
     refreshDftQuizScoresModal();
     renderDftQuizPanel();
+    return idSet.size;
+  }
+
+  function deleteDftQuizAttemptByAdmin(attemptId) {
+    if (!isAdminAuthorized()) return;
+    if (!window.confirm("Remove this quiz attempt record and restore 1 attempt for the user?")) return;
+    purgeQuizAttemptIds([attemptId], "Admin Remove Quiz Attempt");
+    notifyUser("Removed attempt record and restored 1 attempt.", "success");
   }
   window.deleteDftQuizAttemptByAdmin = deleteDftQuizAttemptByAdmin;
+
+  function resetUserLectureAttemptsByAdmin(userEmail, lecId) {
+    if (!isAdminAuthorized()) return;
+    const normEm = String(userEmail || "").trim().toLowerCase();
+    const matches = loadAllDftQuizAttempts().filter(a => a.lectureId === lecId && (a.userEmail === normEm || (!a.userEmail && normEm === "admin")));
+    if (!matches.length) {
+      notifyUser("No attempts recorded for this user and lecture.", "info");
+      return;
+    }
+    if (!window.confirm(`Reset ${matches.length} attempt(s) for ${normEm} on ${lecId.toUpperCase()}? This restores ${MAX_ATTEMPTS_PER_LECTURE}/${MAX_ATTEMPTS_PER_LECTURE} attempts left.`)) return;
+    purgeQuizAttemptIds(matches.map(m => m.id), `Admin Reset ${normEm} ${lecId}`);
+    notifyUser(`Reset ${normEm}'s ${lecId.toUpperCase()} attempts (${MAX_ATTEMPTS_PER_LECTURE}/${MAX_ATTEMPTS_PER_LECTURE} restored).`, "success");
+  }
+  window.resetUserLectureAttemptsByAdmin = resetUserLectureAttemptsByAdmin;
+
+  function resetAllUserAttemptsByAdmin(userEmail) {
+    if (!isAdminAuthorized()) return;
+    const normEm = String(userEmail || "").trim().toLowerCase();
+    const matches = loadAllDftQuizAttempts().filter(a => a.userEmail === normEm || (!a.userEmail && normEm === "admin"));
+    if (!matches.length) {
+      notifyUser("No attempts recorded for this user.", "info");
+      return;
+    }
+    if (!window.confirm(`Reset ALL ${matches.length} quiz attempt(s) across every lecture for ${normEm}?`)) return;
+    purgeQuizAttemptIds(matches.map(m => m.id), `Admin Reset All Attempts (${normEm})`);
+    notifyUser(`Reset all ${matches.length} attempt(s) for ${normEm}.`, "success");
+  }
+  window.resetAllUserAttemptsByAdmin = resetAllUserAttemptsByAdmin;
+
+  function resetFilteredDftQuizAttemptsByAdmin() {
+    if (!isAdminAuthorized()) return;
+    const filtered = getFilteredDftQuizAttempts();
+    if (!filtered.length) {
+      notifyUser("No quiz attempts match the current filters.", "info");
+      return;
+    }
+    if (!window.confirm(`Delete/reset ${filtered.length} filtered quiz attempt(s)? Affected users will regain attempts.`)) return;
+    purgeQuizAttemptIds(filtered.map(a => a.id), "Admin Reset Filtered Quiz Attempts");
+    notifyUser(`Reset ${filtered.length} filtered quiz attempt(s).`, "success");
+  }
+  window.resetFilteredDftQuizAttemptsByAdmin = resetFilteredDftQuizAttemptsByAdmin;
 
   function exportDftQuizScoresCsv() {
     if (!isAdminAuthorized()) return;
@@ -5259,12 +5758,19 @@
     }
     const qCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
-      ["User Name", "Email", "Role", "Lecture", "Score", "Total", "Pct (%)", "Passed", "Time Spent (s)", "Limit (s)", "Submitted"].map(qCsv).join(",")
+      ["User Name", "Email", "Role", "Lecture", "Attempt #", "Score", "Total", "Pct (%)", "Passed", "Integrity Status", "Tab Switches", "Window Blurs", "Site Nav Leaves", "Copy Events", "Away Time (s)", "Time Spent (s)", "Limit (s)", "Submitted"].map(qCsv).join(",")
     ];
     rows.forEach(a => {
+      const integ = a.integrity ? computeIntegritySummary(a.integrity) : null;
       lines.push([
-        a.userName, a.userEmail, a.userRole, a.lectureTitle,
+        a.userName, a.userEmail, a.userRole, a.lectureTitle, a.attemptNum || 1,
         a.score, a.total, a.pct, a.passed ? "Yes" : "No",
+        integ ? integ.label : "Pre-Monitor",
+        integ ? integ.tabSwitches : "",
+        integ ? integ.windowBlurs : "",
+        integ ? integ.siteNavLeaves : "",
+        integ ? integ.copyAttempts : "",
+        integ ? integ.awayTimeSec : "",
         a.timeSpentSec, a.durationLimitSec, a.submittedAtLocal || a.submittedAtIso
       ].map(qCsv).join(","));
     });
