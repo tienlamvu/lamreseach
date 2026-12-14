@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:01:46.516Z",
+  "exported_at": "2026-12-14T12:06:44.233Z",
   "profile": {
     "publications": [
       {
@@ -11777,6 +11777,58 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797249792430_wj3k8",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec5",
+      "lectureNum": 5,
+      "lectureTitle": "L5: Bands & PDOS",
+      "quizTitle": "Lecture 5 Mastery Check: Phonons & AIMD Dynamics",
+      "attemptNum": 1,
+      "score": 3,
+      "total": 10,
+      "pct": 30,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 209,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "flagged",
+        "label": "Flagged (Distracted)",
+        "totalSwitches": 3,
+        "tabSwitches": 3,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 31,
+        "events": [
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 128
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 130
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 149
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-14T12:06:41.933Z",
+      "submittedAtLocal": "2026-12-14 21:06:41"
+    },
     {
       "id": "dftq_1797249513231_wfc0p",
       "userEmail": "lamvt.skku@gmail.com",
