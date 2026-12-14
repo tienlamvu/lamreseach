@@ -176,14 +176,18 @@
     if (src.days && typeof src.days === "object") {
       Object.entries(src.days).forEach(([k, v]) => {
         if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") {
+          const co = String(v.checkOut || "");
+          let coLog = Array.isArray(v.checkOutLog) ? v.checkOutLog.filter(Boolean).map(String) : [];
+          if (!coLog.length && co) coLog = [co];
           cleanDays[k] = {
             checkIn: String(v.checkIn || ""),
-            checkOut: String(v.checkOut || ""),
+            checkOut: co,
+            checkOutLog: coLog.slice(-12),
             breakMin: Math.max(0, Number(v.breakMin) || 0),
             focus: String(v.focus || ""),
             reflection: String(v.reflection || ""),
             mood: String(v.mood || "Focused"),
-            visibility: String(v.visibility || "Private"),
+            visibility: "Private",
             updatedAtMs: Number(v.updatedAtMs) || 0
           };
         }
@@ -287,24 +291,20 @@
     return Boolean(STATE.auth.isLoggedIn);
   }
 
-  function _lbIsVisitor() {
-    return !_lbCanEdit();
-  }
-
   function _lbGetVisibleData() {
     const S = window.LAB_LOGBOOK_STATE;
-    if (!_lbIsVisitor()) return S.data;
-    const days = {};
-    Object.entries(S.data.days || {}).forEach(([k, v]) => {
-      if (v && v.visibility === "Public") days[k] = v;
-    });
-    const tasks = (S.data.tasks || []).filter(t => t.visibility === "Public");
-    const calcs = (S.data.calcs || []).filter(c => c.visibility === "Public");
-    return { days, tasks, calcs };
+    if (!_lbCanEdit()) return { days: {}, tasks: [], calcs: [] };
+    return S.data;
   }
 
   function loadLabLogbookFromWorkspace() {
     const S = window.LAB_LOGBOOK_STATE;
+    if (!_lbCanEdit()) {
+      S.data = { days: {}, tasks: [], calcs: [] };
+      if (!S.selectedDate) S.selectedDate = _lbTodayStr();
+      if (!S.monthCursor) S.monthCursor = S.selectedDate.slice(0, 7);
+      return;
+    }
     const activePersonal = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
     let source = null;
 
@@ -371,13 +371,41 @@
   }
 
   // ---- Check-In / Check-Out & Day Attendance Actions ----
-  function labLogCheckInNow(dateStr = null) {
+  function _lbSyncUnsavedDayInputs(dStr, baseObj) {
+    const S = window.LAB_LOGBOOK_STATE;
+    const cur = {
+      checkIn: "", checkOut: "", checkOutLog: [], breakMin: 0,
+      focus: "", reflection: "", mood: "Focused", visibility: "Private",
+      ...(baseObj || {})
+    };
+    if (dStr === S.selectedDate && document.getElementById("lb-day-checkin")) {
+      const getV = (id) => document.getElementById(id)?.value;
+      const domIn = getV("lb-day-checkin");
+      const domOut = getV("lb-day-checkout");
+      const domBrk = getV("lb-day-break");
+      const domMood = getV("lb-day-mood");
+      const domFocus = getV("lb-day-focus");
+      const domRefl = getV("lb-day-reflection");
+      if (typeof domIn === "string" && domIn.trim()) cur.checkIn = domIn.trim();
+      if (typeof domOut === "string") cur.checkOut = domOut.trim();
+      if (domBrk !== undefined && domBrk !== "") cur.breakMin = Math.max(0, Number(domBrk) || 0);
+      if (domMood) cur.mood = domMood;
+      if (typeof domFocus === "string") cur.focus = domFocus.trim();
+      if (typeof domRefl === "string") cur.reflection = domRefl.trim();
+    }
+    return cur;
+  }
+
+  function labLogCheckInNow(dateStr = null, forceUpdate = false) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
     const dStr = dateStr || S.selectedDate || _lbTodayStr();
     const kst = _lbKstParts(new Date());
-    const cur = S.data.days[dStr] || { checkIn: "", checkOut: "", breakMin: 60, focus: "", reflection: "", mood: "Focused", visibility: "Private" };
-    if (!cur.checkIn) cur.checkIn = dStr === kst.dateStr ? kst.timeStr : "09:00";
+    const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    const nowTime = dStr === kst.dateStr ? kst.timeStr : "09:00";
+    if (!cur.checkIn || forceUpdate) {
+      cur.checkIn = nowTime;
+    }
     cur.updatedAtMs = Date.now();
     S.data.days[dStr] = cur;
     _lbPersist("Lab Check-In");
@@ -391,33 +419,90 @@
     const S = window.LAB_LOGBOOK_STATE;
     const dStr = dateStr || S.selectedDate || _lbTodayStr();
     const kst = _lbKstParts(new Date());
-    const cur = S.data.days[dStr] || { checkIn: "09:00", checkOut: "", breakMin: 60, focus: "", reflection: "", mood: "Focused", visibility: "Private" };
-    if (!cur.checkIn) cur.checkIn = "09:00";
-    cur.checkOut = dStr === kst.dateStr ? kst.timeStr : "18:00";
+    const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    const prevOut = cur.checkOut || "";
+    const newOut = (dStr === kst.dateStr || prevOut) ? kst.timeStr : "18:00";
+    if (!cur.checkIn) cur.checkIn = dStr === kst.dateStr ? newOut : "09:00";
+    cur.checkOut = newOut;
+    cur.checkOutLog = Array.isArray(cur.checkOutLog) ? cur.checkOutLog.slice() : (prevOut ? [prevOut] : []);
+    if (cur.checkOutLog[cur.checkOutLog.length - 1] !== newOut) {
+      cur.checkOutLog.push(newOut);
+    }
     cur.updatedAtMs = Date.now();
     S.data.days[dStr] = cur;
-    _lbPersist("Lab Check-Out");
+    _lbPersist(prevOut ? "Update Lab Check-Out" : "Lab Check-Out");
     renderLabLogbookTab();
     const hrs = _lbComputeDayHours(cur, dStr);
-    if (typeof showToast === "function") showToast(`Checked out for ${dStr} at ${cur.checkOut} KST (Net: ${_lbFmtHours(hrs.hours)}).`, "success");
+    if (typeof showToast === "function") {
+      const msg = prevOut
+        ? `Updated Check-Out for ${dStr}: ${newOut} KST (was ${prevOut} · Net: ${_lbFmtHours(hrs.hours)}).`
+        : `Checked out for ${dStr} at ${newOut} KST (Net: ${_lbFmtHours(hrs.hours)}).`;
+      showToast(msg, "success");
+    }
   }
   window.labLogCheckOutNow = labLogCheckOutNow;
+
+  function labLogResumeBench(dateStr = null) {
+    if (!_lbEnsureActiveMutationAllowed()) return;
+    const S = window.LAB_LOGBOOK_STATE;
+    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    cur.checkOut = "";
+    cur.updatedAtMs = Date.now();
+    S.data.days[dStr] = cur;
+    _lbPersist("Resume Lab Session");
+    renderLabLogbookTab();
+    if (typeof showToast === "function") showToast(`Resumed active lab session for ${dStr}. Click Check Out anytime when finished.`, "info");
+  }
+  window.labLogResumeBench = labLogResumeBench;
+
+  function labLogSetBreak(dateStr = null, minutes = 0) {
+    if (!_lbEnsureActiveMutationAllowed()) return;
+    const S = window.LAB_LOGBOOK_STATE;
+    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    cur.breakMin = Math.max(0, Math.min(480, Number(minutes) || 0));
+    cur.updatedAtMs = Date.now();
+    S.data.days[dStr] = cur;
+    _lbPersist("Update Break Duration");
+    renderLabLogbookTab();
+  }
+  window.labLogSetBreak = labLogSetBreak;
+
+  function labLogAutoSyncDay(dateStr = null) {
+    if (!_lbCanEdit()) return;
+    const S = window.LAB_LOGBOOK_STATE;
+    const dStr = dateStr || S.selectedDate || _lbTodayStr();
+    const cur = _lbSyncUnsavedDayInputs(dStr, S.data.days[dStr]);
+    if (cur.checkOut && (!cur.checkOutLog || cur.checkOutLog[cur.checkOutLog.length - 1] !== cur.checkOut)) {
+      cur.checkOutLog = [...(cur.checkOutLog || []), cur.checkOut].slice(-12);
+    }
+    cur.updatedAtMs = Date.now();
+    S.data.days[dStr] = cur;
+    _lbPersist("Auto-Sync Day Attendance");
+    renderLabLogbookTab();
+  }
+  window.labLogAutoSyncDay = labLogAutoSyncDay;
 
   function labLogSaveDayMeta(dateStr = null) {
     if (!_lbEnsureActiveMutationAllowed()) return;
     const S = window.LAB_LOGBOOK_STATE;
     const dStr = dateStr || S.selectedDate || _lbTodayStr();
     const getV = (id) => document.getElementById(id)?.value ?? "";
-    const cur = S.data.days[dStr] || { visibility: "Private" };
+    const cur = S.data.days[dStr] || { checkOutLog: [], visibility: "Private" };
+    const newOut = getV("lb-day-checkout").trim();
+    const coLog = Array.isArray(cur.checkOutLog) ? cur.checkOutLog.slice() : [];
+    if (newOut && coLog[coLog.length - 1] !== newOut) coLog.push(newOut);
     S.data.days[dStr] = {
       ...cur,
       checkIn: getV("lb-day-checkin").trim(),
-      checkOut: getV("lb-day-checkout").trim(),
+      checkOut: newOut,
+      checkOutLog: coLog.slice(-12),
       breakMin: Math.max(0, Number(getV("lb-day-break")) || 0),
       mood: getV("lb-day-mood") || "Focused",
       focus: getV("lb-day-focus").trim(),
       reflection: getV("lb-day-reflection").trim(),
-      visibility: document.getElementById("lb-day-visibility")?.value || cur.visibility || "Private",
+      visibility: "Private",
       updatedAtMs: Date.now()
     };
     _lbPersist("Save Day Attendance & Notes");
@@ -940,10 +1025,27 @@
     if (!S.selectedDate) S.selectedDate = _lbTodayStr();
     if (!S.monthCursor) S.monthCursor = S.selectedDate.slice(0, 7);
 
+    const canEdit = _lbCanEdit();
+    if (!canEdit) {
+      root.innerHTML = `
+        <div class="card lb-auth-gate">
+          <div class="lb-auth-gate-icon">📓</div>
+          <h2>Research &amp; Computational Lab Logbook</h2>
+          <p>
+            This workspace is strictly reserved for <strong>signed-in researchers</strong> to log daily lab attendance (Check-In / Check-Out), research task progress, and HPC/DFT simulation runs across Day, Week, and Month horizons.
+          </p>
+          <div class="lb-auth-gate-actions">
+            <button type="button" class="btn btn-primary" onclick="openAuthModal('signin')">👤 Sign In to Open Logbook</button>
+            <button type="button" class="btn btn-outline" onclick="openAuthModal('register')">✨ Create Researcher Account</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     const visData = _lbGetVisibleData();
     const todayStr = _lbTodayStr();
-    const canEdit = _lbCanEdit();
-    const roAttr = canEdit ? "" : "disabled";
+    const roAttr = "";
 
     // Date range matching active view (Day / Week / Month)
     let rangeStart = S.selectedDate, rangeEnd = S.selectedDate, rangeTitle = _lbFormatHumanDate(S.selectedDate);
@@ -998,7 +1100,7 @@
     const todayHours = _lbComputeDayHours(todayRec, todayStr);
     const todayStatusHtml = todayRec && todayRec.checkIn
       ? (todayRec.checkOut
-          ? `<span class="lb-badge-ok">✓ Today Checked Out (${_lbEsc(todayRec.checkIn)}–${_lbEsc(todayRec.checkOut)} · ${_lbFmtHours(todayHours.hours)})</span>`
+          ? `<span class="lb-badge-ok">✓ Checked Out ${todayRec.checkOut} (${_lbEsc(todayRec.checkIn)}–${_lbEsc(todayRec.checkOut)} · ${_lbFmtHours(todayHours.hours)})</span>`
           : `<span class="lb-badge-live">● On Bench since ${_lbEsc(todayRec.checkIn)} KST (${_lbFmtHours(todayHours.hours)} elapsed)</span>`)
       : `<span class="lb-badge-idle">○ Not Checked In Yet (${todayStr})</span>`;
 
@@ -1007,173 +1109,174 @@
     // Build Main Workspace Body depending on Day / Week / Month
     let bodyHtml = "";
     if (S.viewMode === "day") {
-      const dObj = visData.days[S.selectedDate] || { checkIn: "", checkOut: "", breakMin: 60, mood: "Focused", focus: "", reflection: "", visibility: "Private" };
+      const dObj = visData.days[S.selectedDate] || { checkIn: "", checkOut: "", checkOutLog: [], breakMin: 0, mood: "Focused", focus: "", reflection: "", visibility: "Private" };
       const dHrs = _lbComputeDayHours(dObj, S.selectedDate);
       const dayTasks = _lbFilterRecords(visData.tasks, d => d === S.selectedDate, t => `${t.title} ${t.project} ${t.category} ${t.notes}`);
       const dayCalcs = _lbFilterRecords(visData.calcs, d => d === S.selectedDate, c => `${c.jobName} ${c.code} ${c.functional} ${c.material} ${c.calcType} ${c.resultSummary} ${c.notes}`);
+      const coHist = Array.isArray(dObj.checkOutLog) ? dObj.checkOutLog : [];
 
       bodyHtml = `
-        <div class="lb-day-grid">
-          <!-- Left Column: Daily Check-In/Out & Reflection + Quick Add Task -->
-          <div class="lb-col-left">
-            <div class="card lb-card">
+        <div class="lb-day-top-grid">
+          <!-- Top-Left: Daily Attendance & Reflection -->
+          <div class="card lb-card">
             <div class="card-header" style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
               <div style="flex:1; min-width:0;">
                 <div class="card-title">🕒 Lab Attendance &amp; Daily Log (${_lbEsc(S.selectedDate)})</div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Record bench arrival/departure times, daily research goal, and end-of-day wrap-up.</div>
+                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Arrival/departure times, break deduction &amp; daily summary. You can re-Check-Out anytime if staying later.</div>
               </div>
               <span class="lb-net-pill">${_lbFmtHours(dHrs.hours)} net</span>
             </div>
 
-              <div class="lb-time-row">
-                <div class="form-group">
-                  <label for="lb-day-checkin">Check-In (KST)</label>
-                  <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" ${roAttr} />
+            <div class="lb-time-row">
+              <div class="form-group">
+                <div class="lb-label-row">
+                  <label for="lb-day-checkin">Check-In</label>
+                  <button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}', true)" title="Stamp current KST time as Check-In">⏱ Now</button>
                 </div>
-                <div class="form-group">
-                  <label for="lb-day-checkout">Check-Out (KST)</label>
-                  <input type="time" id="lb-day-checkout" value="${_lbEsc(dObj.checkOut)}" ${roAttr} />
-                </div>
-                <div class="form-group">
-                  <label for="lb-day-break">Break (min)</label>
-                  <input type="number" id="lb-day-break" value="${Number(dObj.breakMin) || 0}" min="0" max="480" step="10" ${roAttr} />
-                </div>
-                <div class="form-group">
-                  <label for="lb-day-mood">Session Mode</label>
-                  <select id="lb-day-mood" ${roAttr}>
-                    ${["Focused", "Deep Focus", "Productive", "Analytical", "Writing Sprint", "Troubleshooting"].map(m =>
-                      `<option value="${m}" ${dObj.mood === m ? "selected" : ""}>${m}</option>`
-                    ).join("")}
-                  </select>
-                </div>
+                <input type="time" id="lb-day-checkin" value="${_lbEsc(dObj.checkIn)}" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')" />
               </div>
-
-              <div class="form-group" style="margin-top:8px;">
-                <label for="lb-day-focus">Primary Research Goal Today</label>
-                <input type="text" id="lb-day-focus" placeholder="e.g., Run +0.8 V/A CASTEP optical matrix elements & verify double-well NEB barrier..." value="${_lbEsc(dObj.focus)}" ${roAttr} />
+              <div class="form-group">
+                <div class="lb-label-row">
+                  <label for="lb-day-checkout">Check-Out</label>
+                  <button type="button" class="lb-mini-stamp-btn" onclick="labLogCheckOutNow('${_lbEsc(S.selectedDate)}')" title="Record or update Check-Out to current KST time">${dObj.checkOut ? "🔄 Update" : "⏱ Now"}</button>
+                </div>
+                <input type="time" id="lb-day-checkout" value="${_lbEsc(dObj.checkOut)}" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')" />
               </div>
-
-              <div class="form-group" style="margin-top:8px;">
-                <label for="lb-day-reflection">End-of-Day Progress Summary &amp; Next Priority</label>
-                <textarea id="lb-day-reflection" rows="3" placeholder="Summarize key outcomes, convergence notes, and tomorrow's first simulation step..." ${roAttr}>${_lbEsc(dObj.reflection)}</textarea>
+              <div class="form-group">
+                <div class="lb-label-row">
+                  <label for="lb-day-break" title="Break duration (minutes)">Break</label>
+                  <span class="lb-break-presets">
+                    ${[0, 30, 60].map(m => `<button type="button" class="${Number(dObj.breakMin) === m ? "is-active" : ""}" onclick="labLogSetBreak('${_lbEsc(S.selectedDate)}', ${m})">${m}</button>`).join("")}
+                  </span>
+                </div>
+                <input type="number" id="lb-day-break" value="${Number(dObj.breakMin) || 0}" min="0" max="480" step="10" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')" />
               </div>
-
-              <div class="lb-day-actions">
-                <select id="lb-day-visibility" class="castep-input" style="max-width:130px;" ${roAttr} title="Visibility of entries saved on this day">
-                  <option value="Private" ${dObj.visibility !== "Public" ? "selected" : ""}>🔒 Private Log</option>
-                  <option value="Public" ${dObj.visibility === "Public" ? "selected" : ""}>🌍 Public Log</option>
+              <div class="form-group">
+                <div class="lb-label-row"><label for="lb-day-mood">Session Mode</label></div>
+                <select id="lb-day-mood" onchange="labLogAutoSyncDay('${_lbEsc(S.selectedDate)}')">
+                  ${["Focused", "Deep Focus", "Productive", "Analytical", "Writing Sprint", "Troubleshooting"].map(m =>
+                    `<option value="${m}" ${dObj.mood === m ? "selected" : ""}>${m}</option>`
+                  ).join("")}
                 </select>
-                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-left:auto;">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckInNow('${_lbEsc(S.selectedDate)}')" ${roAttr}>🟢 Check In</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckOutNow('${_lbEsc(S.selectedDate)}')" ${roAttr}>🔴 Check Out</button>
-                  <button type="button" class="btn btn-primary btn-sm" onclick="labLogSaveDayMeta('${_lbEsc(S.selectedDate)}')" ${roAttr}>💾 Save Day Log</button>
-                </div>
               </div>
             </div>
 
-            <!-- Research Tasks & Daily Progress -->
-            <div class="card lb-card">
-              <div class="card-header" style="margin-bottom:10px;">
-                <div>
-                  <div class="card-title">📋 Daily Research Tasks &amp; Experiment Progress (${dayTasks.length})</div>
-                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Track simulations, post-processing, literature reading, and manuscript progress.</div>
-                </div>
-              </div>
+            ${coHist.length ? `<div class="lb-checkout-history">🕒 Check-out history (${_lbEsc(S.selectedDate)}): <strong>${coHist.map(_lbEsc).join(" → ")} KST</strong></div>` : ""}
 
-              ${canEdit ? `
-              <div class="lb-quick-add-box">
-                <div class="lb-qa-row">
-                  <input type="text" id="lb-new-task-title" placeholder="New research task (e.g., Post-process MoSSe optical dielectric anisotropy)..." onkeydown="if(event.key==='Enter') labLogAddQuickTask('${_lbEsc(S.selectedDate)}')" />
-                  <button type="button" class="btn btn-primary btn-sm" onclick="labLogAddQuickTask('${_lbEsc(S.selectedDate)}')">+ Add Task</button>
-                </div>
-                <div class="lb-qa-meta">
-                  <input type="text" id="lb-new-task-project" placeholder="Project / Material" value="General Research" title="Project or Material" />
-                  <select id="lb-new-task-category" title="Category">
-                    ${LOGBOOK_CATEGORIES.map(cat => `<option value="${cat}">${cat}</option>`).join("")}
-                  </select>
-                  <select id="lb-new-task-status" title="Status">
-                    ${TASK_STATUSES.map(st => `<option value="${st}" ${st === "In Progress" ? "selected" : ""}>${st}</option>`).join("")}
-                  </select>
-                  <input type="number" id="lb-new-task-progress" value="30" min="0" max="100" step="5" title="Progress %" style="width:74px;" />
-                  <input type="number" id="lb-new-task-hours" value="1.5" min="0" max="24" step="0.5" title="Hours spent" style="width:72px;" />
-                  <input type="text" id="lb-new-task-notes" placeholder="Optional quick note..." style="flex:1; min-width:140px;" />
-                </div>
-              </div>` : ""}
+            <div class="form-group" style="margin-top:8px;">
+              <label for="lb-day-focus">Primary Research Goal Today</label>
+              <input type="text" id="lb-day-focus" placeholder="e.g., Run +0.8 V/A CASTEP optical matrix elements &amp; verify NEB barrier..." value="${_lbEsc(dObj.focus)}" />
+            </div>
 
-              <div class="lb-task-list">
-                ${dayTasks.length ? dayTasks.map(t => `
-                  <div class="lb-task-row ${t.status === "Completed" ? "is-done" : ""}">
-                    <input type="checkbox" ${t.status === "Completed" ? "checked" : ""} onchange="labLogToggleTaskDone('${_lbEsc(t.id)}')" ${roAttr} title="Mark task complete" />
-                    <div class="lb-task-body">
-                      <div class="lb-task-top">
-                        <span class="lb-task-title">${_lbEsc(t.title)}</span>
-                        <span class="lb-chip-tag">${_lbEsc(t.project)}</span>
-                        <span class="lb-chip-cat">${_lbEsc(t.category)}</span>
-                        ${_lbStatusBadge(t.status)}
-                      </div>
-                      <div class="lb-task-controls">
-                        <label style="font-size:11px; color:var(--text-secondary);">Progress:
-                          <input type="range" min="0" max="100" step="5" value="${t.progress}" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'progress', this.value)" ${roAttr} style="width:90px; vertical-align:middle;" />
-                          <strong style="font-variant-numeric:tabular-nums;">${t.progress}%</strong>
-                        </label>
-                        <select class="castep-input" style="font-size:11px; padding:1px 5px;" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'status', this.value)" ${roAttr}>
-                          ${TASK_STATUSES.map(st => `<option value="${st}" ${t.status === st ? "selected" : ""}>${st}</option>`).join("")}
-                        </select>
-                        <label style="font-size:11px; color:var(--text-secondary);">Time:
-                          <input type="number" min="0" max="24" step="0.5" value="${t.hours}" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'hours', this.value)" ${roAttr} class="castep-input-sm" style="width:52px;" /> h
-                        </label>
-                        ${t.notes ? `<span class="lb-task-note" title="${_lbEsc(t.notes)}">📝 ${_lbEsc(t.notes)}</span>` : ""}
-                      </div>
-                    </div>
-                    ${canEdit ? `<button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="labLogDeleteTask('${_lbEsc(t.id)}')" title="Delete task">×</button>` : ""}
-                  </div>
-                `).join("") : `<div class="lb-empty-note">No research tasks logged for ${_lbEsc(S.selectedDate)}. Use the quick-add bar above to track your daily progress.</div>`}
-              </div>
+            <div class="form-group" style="margin-top:8px;">
+              <label for="lb-day-reflection">End-of-Day Progress Summary &amp; Next Priority</label>
+              <textarea id="lb-day-reflection" rows="2" placeholder="Summarize key outcomes, convergence notes, and tomorrow's first simulation step...">${_lbEsc(dObj.reflection)}</textarea>
+            </div>
+
+            <div class="lb-day-actions">
+              ${dObj.checkOut ? `<button type="button" class="btn btn-outline btn-sm" onclick="labLogResumeBench('${_lbEsc(S.selectedDate)}')" title="Clear check-out and resume active bench timer">↩ Resume Active Session</button>` : `<span style="font-size:11.5px; color:var(--text-muted);">KST auto-tracks elapsed hours until check-out.</span>`}
+              <button type="button" class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="labLogSaveDayMeta('${_lbEsc(S.selectedDate)}')">💾 Save Day Log</button>
             </div>
           </div>
 
-          <!-- Right Column: Computational Simulation Logbook -->
-          <div class="lb-col-right">
-            <div class="card lb-card">
-              <div class="card-header" style="margin-bottom:10px;">
-                <div>
-                  <div class="card-title">🖥️ Computational Simulation Logbook (${dayCalcs.length})</div>
-                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">DFT job queue, cutoff/k-mesh settings, convergence outcomes &amp; cluster directories.</div>
-                </div>
-                ${canEdit ? `
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="labLogImportActiveCastepJob()" title="Import details from currently loaded CastAn CASTEP job">📥 From CastAn</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="labLogOpenCalcModal(null)">+ Log Calculation</button>
-                </div>` : ""}
-              </div>
-
-              <div class="lb-calc-list">
-                ${dayCalcs.length ? dayCalcs.map(c => `
-                  <div class="lb-calc-card">
-                    <div class="lb-calc-hd">
-                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <span class="lb-code-badge">${_lbEsc(c.code)}</span>
-                        <strong style="font-size:13.5px; color:var(--text-main);">${_lbEsc(c.jobName)}</strong>
-                        ${c.material ? `<span class="lb-chip-tag">${_lbEsc(c.material)}</span>` : ""}
-                      </div>
-                      <div style="display:flex; align-items:center; gap:5px;">
-                        <button type="button" class="lb-status-btn" onclick="labLogCycleCalcStatus('${_lbEsc(c.id)}')" title="Click to cycle job status" ${roAttr}>${_lbStatusBadge(c.status)}</button>
-                        ${canEdit ? `<button type="button" class="pd-side-mini-btn" onclick="labLogOpenCalcModal('${_lbEsc(c.id)}')" title="Edit run">✎</button>` : ""}
-                        ${canEdit ? `<button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="labLogDeleteCalc('${_lbEsc(c.id)}')" title="Delete run">×</button>` : ""}
-                      </div>
-                    </div>
-                    <div class="lb-calc-meta">
-                      <span><strong>Type:</strong> ${_lbEsc(c.calcType)} (${_lbEsc(c.functional)})</span>
-                      ${c.ecut || c.kmesh ? `<span><strong>Params:</strong> ${_lbEsc([c.ecut, c.kmesh].filter(Boolean).join(" · "))}</span>` : ""}
-                      <span><strong>HPC:</strong> ${_lbEsc(c.cluster)} · ${c.cores}c · ${c.wallHours}h</span>
-                    </div>
-                    ${c.resultSummary ? `<div class="lb-calc-res">📊 <strong>Output:</strong> ${_lbEsc(c.resultSummary)}</div>` : ""}
-                    ${c.folderPath ? `<div class="lb-calc-path">📁 <code>${_lbEsc(c.folderPath)}</code></div>` : ""}
-                    ${c.notes ? `<div class="lb-calc-notes">${_lbEsc(c.notes)}</div>` : ""}
-                  </div>
-                `).join("") : `<div class="lb-empty-note">No DFT or computational runs logged for ${_lbEsc(S.selectedDate)}. Click <strong>+ Log Calculation</strong> or import from <strong>CastAn</strong>.</div>`}
+          <!-- Top-Right: Research Tasks & Daily Progress -->
+          <div class="card lb-card">
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">📋 Daily Research Tasks &amp; Progress (${dayTasks.length})</div>
+                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Track simulations, post-processing, literature reading, and manuscript milestones.</div>
               </div>
             </div>
+
+            <div class="lb-quick-add-box">
+              <div class="lb-qa-row">
+                <input type="text" id="lb-new-task-title" placeholder="New research task (e.g., Post-process MoSSe optical dielectric anisotropy)..." onkeydown="if(event.key==='Enter') labLogAddQuickTask('${_lbEsc(S.selectedDate)}')" />
+                <button type="button" class="btn btn-primary btn-sm" onclick="labLogAddQuickTask('${_lbEsc(S.selectedDate)}')">+ Add Task</button>
+              </div>
+              <div class="lb-qa-meta">
+                <input type="text" id="lb-new-task-project" placeholder="Project / Material" value="General Research" title="Project or Material" />
+                <select id="lb-new-task-category" title="Category">
+                  ${LOGBOOK_CATEGORIES.map(cat => `<option value="${cat}">${cat}</option>`).join("")}
+                </select>
+                <select id="lb-new-task-status" title="Status">
+                  ${TASK_STATUSES.map(st => `<option value="${st}" ${st === "In Progress" ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+                <input type="number" id="lb-new-task-progress" value="30" min="0" max="100" step="5" title="Progress %" style="width:68px;" />
+                <input type="number" id="lb-new-task-hours" value="1.5" min="0" max="24" step="0.5" title="Hours spent" style="width:66px;" />
+                <input type="text" id="lb-new-task-notes" placeholder="Optional note..." style="flex:1; min-width:120px;" />
+              </div>
+            </div>
+
+            <div class="lb-task-list">
+              ${dayTasks.length ? dayTasks.map(t => `
+                <div class="lb-task-row ${t.status === "Completed" ? "is-done" : ""}">
+                  <input type="checkbox" ${t.status === "Completed" ? "checked" : ""} onchange="labLogToggleTaskDone('${_lbEsc(t.id)}')" title="Mark task complete" />
+                  <div class="lb-task-body">
+                    <div class="lb-task-top">
+                      <span class="lb-task-title">${_lbEsc(t.title)}</span>
+                      <span class="lb-chip-tag">${_lbEsc(t.project)}</span>
+                      <span class="lb-chip-cat">${_lbEsc(t.category)}</span>
+                      ${_lbStatusBadge(t.status)}
+                    </div>
+                    <div class="lb-task-controls">
+                      <label style="font-size:11px; color:var(--text-secondary);">Progress:
+                        <input type="range" min="0" max="100" step="5" value="${t.progress}" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'progress', this.value)" style="width:86px; vertical-align:middle;" />
+                        <strong style="font-variant-numeric:tabular-nums;">${t.progress}%</strong>
+                      </label>
+                      <select class="castep-input" style="font-size:11px; padding:1px 5px;" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'status', this.value)">
+                        ${TASK_STATUSES.map(st => `<option value="${st}" ${t.status === st ? "selected" : ""}>${st}</option>`).join("")}
+                      </select>
+                      <label style="font-size:11px; color:var(--text-secondary);">Time:
+                        <input type="number" min="0" max="24" step="0.5" value="${t.hours}" onchange="labLogUpdateTaskField('${_lbEsc(t.id)}', 'hours', this.value)" class="castep-input-sm" style="width:52px;" /> h
+                      </label>
+                      ${t.notes ? `<span class="lb-task-note" title="${_lbEsc(t.notes)}">📝 ${_lbEsc(t.notes)}</span>` : ""}
+                    </div>
+                  </div>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="labLogDeleteTask('${_lbEsc(t.id)}')" title="Delete task">×</button>
+                </div>
+              `).join("") : `<div class="lb-empty-note">No research tasks logged for ${_lbEsc(S.selectedDate)}. Use the quick-add bar above to track today's progress.</div>`}
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Full-Width: Computational Simulation Logbook (2-Col Card Grid) -->
+        <div class="card lb-card lb-calc-section" style="margin-top:14px;">
+          <div class="card-header" style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <div class="card-title">🖥️ Computational Simulation Logbook (${dayCalcs.length})</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">DFT job queue, cutoff/k-mesh settings, convergence outcomes &amp; cluster directories.</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="labLogImportActiveCastepJob()" title="Import details from currently loaded CastAn CASTEP job">📥 From CastAn</button>
+              <button type="button" class="btn btn-teal btn-sm" onclick="labLogOpenCalcModal(null)">+ Log Calculation</button>
+            </div>
+          </div>
+
+          <div class="${dayCalcs.length ? "lb-calc-grid" : "lb-calc-list"}">
+            ${dayCalcs.length ? dayCalcs.map(c => `
+              <div class="lb-calc-card">
+                <div class="lb-calc-hd">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span class="lb-code-badge">${_lbEsc(c.code)}</span>
+                    <strong style="font-size:13.5px; color:var(--text-main);">${_lbEsc(c.jobName)}</strong>
+                    ${c.material ? `<span class="lb-chip-tag">${_lbEsc(c.material)}</span>` : ""}
+                  </div>
+                  <div style="display:flex; align-items:center; gap:5px;">
+                    <button type="button" class="lb-status-btn" onclick="labLogCycleCalcStatus('${_lbEsc(c.id)}')" title="Click to cycle job status">${_lbStatusBadge(c.status)}</button>
+                    <button type="button" class="pd-side-mini-btn" onclick="labLogOpenCalcModal('${_lbEsc(c.id)}')" title="Edit run">✎</button>
+                    <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="labLogDeleteCalc('${_lbEsc(c.id)}')" title="Delete run">×</button>
+                  </div>
+                </div>
+                <div class="lb-calc-meta">
+                  <span><strong>Type:</strong> ${_lbEsc(c.calcType)} (${_lbEsc(c.functional)})</span>
+                  ${c.ecut || c.kmesh ? `<span><strong>Params:</strong> ${_lbEsc([c.ecut, c.kmesh].filter(Boolean).join(" · "))}</span>` : ""}
+                  <span><strong>HPC:</strong> ${_lbEsc(c.cluster)} · ${c.cores}c · ${c.wallHours}h</span>
+                </div>
+                ${c.resultSummary ? `<div class="lb-calc-res">📊 <strong>Output:</strong> ${_lbEsc(c.resultSummary)}</div>` : ""}
+                ${c.folderPath ? `<div class="lb-calc-path">📁 <code>${_lbEsc(c.folderPath)}</code></div>` : ""}
+                ${c.notes ? `<div class="lb-calc-notes">${_lbEsc(c.notes)}</div>` : ""}
+              </div>
+            `).join("") : `<div class="lb-empty-note">No DFT or computational runs logged for ${_lbEsc(S.selectedDate)}. Click <strong>+ Log Calculation</strong> or import from <strong>CastAn</strong>.</div>`}
           </div>
         </div>
       `;
@@ -1202,7 +1305,7 @@
               <span>🕒 ${_lbEsc(attText)}</span>
               <strong>${dHrs.hours > 0 ? _lbFmtHours(dHrs.hours, true) : "—"}</strong>
             </div>
-            ${dObj.focus ? `<div class="lb-wd-focus" title="${_lbEsc(dObj.focus)}">🎯 ${_lbEsc(dObj.focus)}</div>` : ""}
+            ${dObj.focus ? `<div class="lb-wd-focus" title="${_lbEsc(dObj.focus)}"><span>🎯 ${_lbEsc(dObj.focus)}</span></div>` : ""}
             <div class="lb-wd-items">
               ${dtTasks.slice(0, 4).map(t => `
                 <div class="lb-wd-item">
@@ -1367,17 +1470,6 @@
     }
 
     root.innerHTML = `
-      <!-- Visitor Read-Only Notice -->
-      <div class="public-mode-banner visitor-only">
-        <div>
-          👁️ <strong>Public Viewer Mode:</strong> Viewing published lab milestones only. Sign in with your Admin or Personal Researcher account to check in daily, track tasks, and manage your private HPC calculation logbook.
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button class="btn btn-outline btn-sm" onclick="openAuthModal('register')">✨ Register</button>
-          <button class="btn btn-primary btn-sm" onclick="openAuthModal('signin')">👤 Sign In</button>
-        </div>
-      </div>
-
       <!-- Professional Logbook Top Header & Quick Lab Check-In Bar -->
       <div class="lb-hero-bar">
         <div class="lb-hero-left">
@@ -1391,17 +1483,20 @@
           </div>
         </div>
         <div class="lb-hero-actions">
-          ${canEdit ? `
-            <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckInNow('${todayStr}')" title="Check In to Lab right now (KST)">🟢 Check In Now</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Check Out of Lab right now (KST)">🔴 Check Out Now</button>
-            <button type="button" class="btn btn-teal btn-sm" onclick="labLogOpenCalcModal(null)">+ Log Calculation</button>
-          ` : ""}
+          ${todayRec && todayRec.checkIn && !todayRec.checkOut
+            ? `<button type="button" class="btn btn-primary btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Check Out of Lab now (KST)">🔴 Check Out Now</button>`
+            : todayRec && todayRec.checkOut
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Update today's Check-Out to current KST time">🔄 Update Check-Out</button>`
+              : `<button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckInNow('${todayStr}')" title="Check In to Lab now (KST)">🟢 Check In Now</button>
+                 <button type="button" class="btn btn-outline btn-sm" onclick="labLogCheckOutNow('${todayStr}')" title="Record Check-Out time (KST)">🔴 Check Out</button>`}
+          <button type="button" class="btn btn-teal btn-sm" onclick="labLogOpenCalcModal(null)">+ Log Calculation</button>
           <details class="castep-export-menu">
             <summary>⚙ Tools &amp; Export</summary>
             <div class="castep-export-popover">
               <button type="button" onclick="labLogExportCSV()"><span>📊 Export Logbook</span><span class="exp-ext">CSV</span></button>
-              ${canEdit ? `<button type="button" onclick="labLogSendWeekToWeeklyReport()"><span>📽 Send to Weekly Report</span><span class="exp-ext">PPTX</span></button>` : ""}
-              ${canEdit ? `<div class="exp-div"></div><button type="button" onclick="loadLabLogbookSampleDemo()"><span>✨ Load Sample PhD Week</span><span class="exp-ext">DEMO</span></button>` : ""}
+              <button type="button" onclick="labLogSendWeekToWeeklyReport()"><span>📽 Send to Weekly Report</span><span class="exp-ext">PPTX</span></button>
+              <div class="exp-div"></div>
+              <button type="button" onclick="loadLabLogbookSampleDemo()"><span>✨ Load Sample PhD Week</span><span class="exp-ext">DEMO</span></button>
             </div>
           </details>
         </div>
@@ -1447,7 +1542,7 @@
         </div>
 
         <div class="lb-filters">
-          <input type="text" id="lb-filter-search" class="castep-input" placeholder="🔍 Search tasks, jobs, formulas..." value="${_lbEsc(S.searchQuery)}" oninput="labLogApplyFilters()" style="width:215px;" />
+          <input type="text" id="lb-filter-search" class="castep-input" placeholder="Search tasks, jobs, formulas..." value="${_lbEsc(S.searchQuery)}" oninput="labLogApplyFilters()" />
           <select id="lb-filter-status" class="castep-input" onchange="labLogApplyFilters()">
             <option value="all">All Statuses</option>
             ${Array.from(new Set([...TASK_STATUSES, ...CALC_STATUSES])).map(st => `<option value="${st}" ${S.filterStatus === st ? "selected" : ""}>${st}</option>`).join("")}

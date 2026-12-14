@@ -305,7 +305,7 @@ function stepMobileTab(direction) {
   const activePane = document.querySelector(".tab-pane.active");
   const currentTab = activePane ? activePane.id.replace("tab-", "") : "dashboard";
   const isLoggedIn = document.body.classList.contains("is-logged-in");
-  const availableTabs = TABS_ORDER.filter(t => t !== "weekly-report" || isLoggedIn);
+  const availableTabs = TABS_ORDER.filter(t => (t !== "weekly-report" && t !== "lab-logbook") || isLoggedIn);
   
   let idx = availableTabs.indexOf(currentTab);
   if (idx === -1) idx = 0;
@@ -4238,10 +4238,6 @@ function applyActiveWorkspaceData() {
       // Admin's default References view contains Admin's own library (user private folders are accessible only via Admin User Folder filter)
       STATE.papers = [...rawPapers, ...userPapersAll];
       STATE.refCollections = Array.isArray(STATE.masterData.ref_collections) ? [...STATE.masterData.ref_collections] : [];
-      if (typeof loadLabLogbookFromWorkspace === "function") {
-        loadLabLogbookFromWorkspace();
-        if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") renderLabLogbookTab();
-      }
       STATE.refGroups = Array.isArray(STATE.masterData.ref_groups) ? [...STATE.masterData.ref_groups] : [];
       STATE.mendeleyDismissed = Array.isArray(STATE.masterData.mendeley_dismissed) ? [...STATE.masterData.mendeley_dismissed] : [];
       STATE.structures = [...rawStructures, ...userStructuresAll];
@@ -4254,6 +4250,13 @@ function applyActiveWorkspaceData() {
       STATE.mendeleyDismissed = [];
       STATE.structures = rawStructures.filter(canCurrentViewerSeeItem);
       STATE.schedule = rawSchedule.filter(canCurrentViewerSeeItem);
+    }
+  }
+
+  if (typeof loadLabLogbookFromWorkspace === "function") {
+    loadLabLogbookFromWorkspace();
+    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
+      renderLabLogbookTab();
     }
   }
 
@@ -6595,6 +6598,12 @@ function refreshAllWorkspaceViews() {
   if (typeof renderProfile === "function") renderProfile(STATE.profile);
   if (typeof renderAcademicCvSheet === "function") renderAcademicCvSheet(STATE.profile);
   if (typeof renderNewsTab === "function") renderNewsTab();
+  if (typeof loadLabLogbookFromWorkspace === "function") {
+    loadLabLogbookFromWorkspace();
+    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
+      renderLabLogbookTab();
+    }
+  }
   if (typeof NEWS_STATE !== "undefined" && NEWS_STATE.currentJournalArticleId && typeof openNewsJournalModal === "function") {
     const newsPane = document.getElementById("tab-news");
     const fullView = document.getElementById("news-full-article-view");
@@ -17219,6 +17228,12 @@ async function loadAllData() {
     renderProfile(STATE.profile);
     renderAcademicCvSheet(STATE.profile);
     if (typeof renderNewsTab === "function") renderNewsTab();
+  if (typeof loadLabLogbookFromWorkspace === "function") {
+    loadLabLogbookFromWorkspace();
+    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
+      renderLabLogbookTab();
+    }
+  }
     window._DATA_JSON_LOADED = true;
     setTimeout(() => { pullCloudDatabaseInstant(true); }, 150);
     if (typeof fetchNewsViewsCloud === "function") setTimeout(() => fetchNewsViewsCloud(true), 220);
@@ -18004,6 +18019,12 @@ async function loadStaticFallbackData() {
   const currentTabName = activeTabEl ? activeTabEl.id.replace("tab-", "") : "";
   if (currentTabName === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
+  if (typeof loadLabLogbookFromWorkspace === "function") {
+    loadLabLogbookFromWorkspace();
+    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
+      renderLabLogbookTab();
+    }
+  }
   } else if (currentTabName === "lab-logbook") {
     if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   }
