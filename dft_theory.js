@@ -3149,7 +3149,7 @@
       </div>
     `;
 
-    const isSameActiveExam = Boolean(_activeQuizAttempt && !_activeQuizAttempt.submitted && _activeQuizAttempt.lecId === found.id);
+    const isSameActiveExam = Boolean(_activeQuizAttempt && _activeQuizAttempt.lecId === found.id && (!_activeQuizAttempt.submitted || _activeQuizAttempt.refreshWarning));
     if (!isSameActiveExam) {
       if (typeof clearDftQuizTimer === "function") clearDftQuizTimer();
       if (typeof detachDftExamMonitor === "function") detachDftExamMonitor();
@@ -3345,10 +3345,11 @@
       statusEl.textContent = "";
       statusEl.style.display = "none";
     }
+    if (typeof consumePendingInflightOrRefreshNotice === "function") consumePendingInflightOrRefreshNotice();
     const firstId = lectures[0] ? lectures[0].id : "lec1";
     let target;
-    if (_activeQuizAttempt && !_activeQuizAttempt.submitted && !lecIdOverride && lectures.some(l => l.id === _activeQuizAttempt.lecId)) {
-      // Preserve in-progress focused exam if student switched tabs and returned
+    if (_activeQuizAttempt && (_activeQuizAttempt.refreshWarning || !_activeQuizAttempt.submitted) && !lecIdOverride && lectures.some(l => l.id === _activeQuizAttempt.lecId)) {
+      // Preserve in-progress or refresh-submitted exam view if student switched tabs or reloaded
       target = _activeQuizAttempt.lecId;
     } else if (lecIdOverride) {
       target = lectures.some(l => l.id === lecIdOverride) ? lecIdOverride : firstId;
@@ -4321,6 +4322,8 @@
   // INTERACTIVE TIMED QUIZ ENGINE + FOCUS EXAM MODE + PROCTORING + GRADEBOOK
   // =========================================================================
   const MAX_ATTEMPTS_PER_LECTURE = 2;
+  const QUIZ_INFLIGHT_KEY = "dft_quiz_inflight_v1";
+  const QUIZ_REFRESH_NOTICE_KEY = "dft_quiz_refresh_notice_v1";
   let _activeQuizAttempt = null;
   let _quizTimerId = null;
   let _editingQuizLecId = null;
@@ -4330,6 +4333,10 @@
   let _examBlurHandler = null;
   let _examFocusHandler = null;
   let _examCopyHandler = null;
+  let _examBeforeUnloadHandler = null;
+  let _examPageHideHandler = null;
+  let _examScrollHandler = null;
+  let _examScrollRaf = 0;
 
   function shuffleArrayFisherYates(items) {
     const arr = items.slice();
@@ -4495,12 +4502,16 @@
     const windowBlurs = Number(s.windowBlurs) || 0;
     const siteNavLeaves = Number(s.siteNavLeaves) || 0;
     const copyAttempts = Number(s.copyAttempts) || 0;
+    const refreshAttempts = Number(s.refreshAttempts) || (s.refreshAbuse ? 1 : 0);
     const awayTimeSec = Math.max(0, Math.round(Number(s.awayTimeSec) || 0));
     const totalSwitches = tabSwitches + windowBlurs + siteNavLeaves;
 
     let status = "clean";
     let label = "Serious (Clean)";
-    if (totalSwitches >= 3 || awayTimeSec > 15 || copyAttempts >= 2) {
+    if (refreshAttempts >= 1) {
+      status = "flagged";
+      label = "Flagged (Page Refresh)";
+    } else if (totalSwitches >= 3 || awayTimeSec > 15 || copyAttempts >= 2) {
       status = "flagged";
       label = "Flagged (Distracted)";
     } else if (totalSwitches >= 1 || awayTimeSec >= 3 || copyAttempts >= 1) {
@@ -4515,9 +4526,283 @@
       windowBlurs,
       siteNavLeaves,
       copyAttempts,
+      refreshAttempts,
+      refreshAbuse: refreshAttempts >= 1 || Boolean(s.refreshAbuse),
       awayTimeSec,
       events: Array.isArray(s.events) ? s.events.slice(0, 25) : []
     };
+  }
+
+  function syncPinnedQuizBarNow() {
+    _examScrollRaf = 0;
+    const bar = document.getElementById("dft-quiz-sticky-bar");
+    const spacer = document.getElementById("dft-quiz-sticky-spacer");
+    const container = document.getElementById("dft-quiz-container");
+    if (!bar || !spacer || !container || !_activeQuizAttempt || _activeQuizAttempt.submitted) {
+      if (spacer) spacer.style.display = "none";
+      if (bar) {
+        bar.classList.remove("is-fixed");
+        bar.style.top = "";
+        bar.style.left = "";
+        bar.style.width = "";
+      }
+      return;
+    }
+    const hdr = document.querySelector(".top-app-header");
+    const hdrBottom = hdr ? Math.max(0, Math.ceil(hdr.getBoundingClientRect().bottom)) : 0;
+    const targetTop = hdrBottom + 8;
+    const anchor = bar.classList.contains("is-fixed") ? spacer : bar;
+    const anchorRect = anchor.getBoundingClientRect();
+    const listWrap = container.querySelector(".dft-quiz-questions") || container;
+    const wrapRect = listWrap.getBoundingClientRect();
+    const shouldPin = anchorRect.top <= targetTop && wrapRect.bottom > (targetTop + 48) && wrapRect.width > 120;
+    if (shouldPin) {
+      const h = bar.offsetHeight || 52;
+      spacer.style.height = `${h + 14}px`;
+      spacer.style.display = "block";
+      bar.classList.add("is-fixed");
+      bar.style.top = `${targetTop}px`;
+      bar.style.left = `${Math.round(wrapRect.left)}px`;
+      bar.style.width = `${Math.round(wrapRect.width)}px`;
+    } else {
+      spacer.style.display = "none";
+      bar.classList.remove("is-fixed");
+      bar.style.top = "";
+      bar.style.left = "";
+      bar.style.width = "";
+    }
+  }
+
+  function scheduleSyncPinnedQuizBar() {
+    if (_examScrollRaf) return;
+    _examScrollRaf = window.requestAnimationFrame(syncPinnedQuizBarNow);
+  }
+
+  function persistInflightQuizDraft() {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    const user = getDftQuizUserInfo();
+    if (!user.isLoggedIn) return;
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === _activeQuizAttempt.lecId);
+    const payload = {
+      id: _activeQuizAttempt.draftId,
+      userEmail: user.email,
+      userName: user.name,
+      userRole: user.role,
+      lecId: _activeQuizAttempt.lecId,
+      lectureNum: lec ? lec.num : 1,
+      lectureTitle: lec ? lec.shortTab : _activeQuizAttempt.lecId,
+      quizTitle: _activeQuizAttempt.quizTitle,
+      attemptNum: _activeQuizAttempt.attemptNum,
+      passingPct: _activeQuizAttempt.passingPct,
+      durationSec: _activeQuizAttempt.durationSec,
+      remainingSec: _activeQuizAttempt.remainingSec,
+      startedAtMs: _activeQuizAttempt.startedAtMs,
+      items: _activeQuizAttempt.items,
+      integrity: _activeQuizAttempt.integrity,
+      updatedAtMs: Date.now()
+    };
+    try { localStorage.setItem(QUIZ_INFLIGHT_KEY, JSON.stringify(payload)); } catch (_) {}
+  }
+
+  function clearInflightQuizDraft() {
+    try { localStorage.removeItem(QUIZ_INFLIGHT_KEY); } catch (_) {}
+  }
+
+  function buildGradedRecordFromAttempt(att, user, opts = {}) {
+    const lectures = getDftTheoryLectures();
+    const lec = lectures.find(l => l.id === (att.lecId || att.lectureId)) || lectures[0];
+    let score = 0;
+    (att.items || []).forEach(it => {
+      if (it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect) score++;
+    });
+    const total = (att.items || []).length;
+    const pct = total > 0 ? Math.round((score / total) * 100) : 0;
+    const passingPct = Number(att.passingPct) || 70;
+    const passed = pct >= passingPct;
+    const durSec = Math.max(30, Number(att.durationSec) || 600);
+    const remSec = Math.max(0, Math.min(durSec, Number(att.remainingSec) ?? durSec));
+    const elapsedSec = Math.max(1, Math.min(durSec, durSec - remSec));
+    const priorAttempts = user && user.isLoggedIn ? getUserLectureAttempts(att.lecId || att.lectureId, user) : [];
+    const attemptNum = Math.max(Number(att.attemptNum) || 1, priorAttempts.length + 1);
+    const revealAnswers = attemptNum >= MAX_ATTEMPTS_PER_LECTURE;
+    const integ = cloneJson(att.integrity || {});
+    if (opts.isRefresh) {
+      integ.refreshAbuse = true;
+      integ.refreshAttempts = (Number(integ.refreshAttempts) || 0) + 1;
+      integ.events = Array.isArray(integ.events) ? integ.events : [];
+      integ.events.push({ type: "refresh", label: "Page refreshed mid-exam (Auto-Submitted)", atSec: elapsedSec });
+    } else if (opts.isEarlyExit) {
+      integ.events = Array.isArray(integ.events) ? integ.events : [];
+      integ.events.push({ type: "early-exit", label: "Exited exam early (Auto-Submitted)", atSec: elapsedSec });
+    }
+    const integSummary = computeIntegritySummary(integ);
+    const now = new Date();
+    const recordId = String(att.id || att.draftId || `dftq_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`);
+    const record = {
+      id: recordId,
+      userEmail: (user && user.email) || att.userEmail || "",
+      userName: (user && user.name) || att.userName || "User",
+      userRole: (user && user.role) || att.userRole || "User",
+      lectureId: att.lecId || att.lectureId,
+      lectureNum: lec ? lec.num : (att.lectureNum || 1),
+      lectureTitle: lec ? lec.shortTab : (att.lectureTitle || att.lecId),
+      quizTitle: att.quizTitle || "Lecture Mastery Check",
+      attemptNum,
+      score,
+      total,
+      pct,
+      passed,
+      passingPct,
+      durationLimitSec: durSec,
+      timeSpentSec: elapsedSec,
+      autoSubmitted: Boolean(opts.isAuto || opts.isRefresh || opts.isEarlyExit),
+      refreshSubmitted: Boolean(opts.isRefresh),
+      exitSubmitted: Boolean(opts.isEarlyExit),
+      integrity: integSummary,
+      ...(revealAnswers ? { reviewItems: cloneJson(att.items || []) } : {}),
+      submittedAtIso: now.toISOString(),
+      submittedAtLocal: typeof getGmt9NowStr === "function" ? getGmt9NowStr() : now.toLocaleString()
+    };
+    return { record, lec, revealAnswers };
+  }
+
+  function persistSyncRecordToLocalStores(record) {
+    try {
+      const raw = localStorage.getItem(QUIZ_SCORES_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      const next = [record, ...(Array.isArray(arr) ? arr.filter(x => x && x.id !== record.id) : [])];
+      localStorage.setItem(QUIZ_SCORES_KEY, JSON.stringify(next));
+    } catch (_) {}
+    try {
+      const regRaw = localStorage.getItem("matsci_users_registry_v1");
+      if (regRaw && record.userEmail) {
+        const reg = JSON.parse(regRaw);
+        const u = reg && reg[record.userEmail];
+        if (u) {
+          u.workspace = u.workspace || {};
+          const prev = Array.isArray(u.workspace.dft_quiz_attempts) ? u.workspace.dft_quiz_attempts : [];
+          u.workspace.dft_quiz_attempts = [record, ...prev.filter(x => x && x.id !== record.id)];
+          u.updatedAtMs = Date.now();
+          localStorage.setItem("matsci_users_registry_v1", JSON.stringify(reg));
+        }
+      }
+    } catch (_) {}
+  }
+
+  function finalizeInflightOnUnload() {
+    if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+    flushExamAwayDuration();
+    const user = getDftQuizUserInfo();
+    const att = _activeQuizAttempt;
+    att.submitted = true;
+    clearDftQuizTimer();
+    const { record, revealAnswers } = buildGradedRecordFromAttempt(att, user, { isAuto: true, isRefresh: true });
+    clearInflightQuizDraft();
+    persistSyncRecordToLocalStores(record);
+    try {
+      localStorage.setItem(QUIZ_REFRESH_NOTICE_KEY, JSON.stringify({
+        record,
+        revealAnswers,
+        items: revealAnswers ? att.items : []
+      }));
+    } catch (_) {}
+  }
+
+  function consumePendingInflightOrRefreshNotice() {
+    if (_activeQuizAttempt && !_activeQuizAttempt.submitted) {
+      // Active exam is live in memory during an in-page SPA tab switch, not a browser refresh
+      return null;
+    }
+    if (typeof STATE === "undefined" || !STATE.auth) {
+      // Wait for app.js bootstrap so STATE.auth & STATE.usersRegistry are ready before finalizing/clearing
+      return null;
+    }
+    const sessInfo = getDftQuizUserInfo();
+    let sessEmail = sessInfo.isLoggedIn ? sessInfo.email : "";
+    let sessIsLoggedIn = sessInfo.isLoggedIn;
+    if (!sessIsLoggedIn) {
+      try {
+        const rawSess = localStorage.getItem("matsci_admin_session_v4");
+        if (rawSess) {
+          const parsed = JSON.parse(rawSess);
+          if (parsed && parsed.isLoggedIn) {
+            sessIsLoggedIn = true;
+            sessEmail = String(parsed.email || (parsed.isAdmin ? "admin" : "")).trim().toLowerCase();
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 1. Fail-safe: finalize any unsubmitted inflight draft if pagehide didn't complete it
+    try {
+      const draftRaw = localStorage.getItem(QUIZ_INFLIGHT_KEY);
+      if (draftRaw) {
+        const draft = JSON.parse(draftRaw);
+        if (draft && (draft.lecId || draft.lectureId)) {
+          const draftEmail = String(draft.userEmail || "").trim().toLowerCase();
+          const pseudoUser = {
+            isLoggedIn: true,
+            isAdmin: draft.userRole === "Admin",
+            email: draftEmail,
+            name: draft.userName || draftEmail,
+            role: draft.userRole || "User"
+          };
+          const { record, revealAnswers } = buildGradedRecordFromAttempt(draft, pseudoUser, { isAuto: true, isRefresh: true });
+          clearInflightQuizDraft();
+          saveDftQuizAttemptRecord(record);
+          localStorage.setItem(QUIZ_REFRESH_NOTICE_KEY, JSON.stringify({
+            record,
+            revealAnswers,
+            items: revealAnswers ? draft.items : []
+          }));
+        }
+      }
+    } catch (_) {}
+
+    // 2. Apply pending refresh notice when matching user returns after reload
+    try {
+      const notRaw = localStorage.getItem(QUIZ_REFRESH_NOTICE_KEY);
+      if (!notRaw) return null;
+      const notice = JSON.parse(notRaw);
+      if (!notice || !notice.record || !notice.record.lectureId) {
+        localStorage.removeItem(QUIZ_REFRESH_NOTICE_KEY);
+        return null;
+      }
+      const rec = notice.record;
+      const recEmail = String(rec.userEmail || "").trim().toLowerCase();
+      if (!sessIsLoggedIn || (sessEmail && recEmail && sessEmail !== recEmail)) {
+        return null;
+      }
+      localStorage.removeItem(QUIZ_REFRESH_NOTICE_KEY);
+      // Ensure record is saved into STATE (in case pagehide saved before load)
+      saveDftQuizAttemptRecord(rec);
+      const rev = Boolean(notice.revealAnswers || Number(rec.attemptNum) >= MAX_ATTEMPTS_PER_LECTURE);
+      _activeQuizAttempt = {
+        draftId: rec.id,
+        lecId: rec.lectureId,
+        attemptNum: rec.attemptNum || 1,
+        quizTitle: rec.quizTitle,
+        passingPct: rec.passingPct || 70,
+        durationMinutes: Math.round((rec.durationLimitSec || 600) / 60),
+        durationSec: rec.durationLimitSec || 600,
+        remainingSec: Math.max(0, (rec.durationLimitSec || 600) - (rec.timeSpentSec || 0)),
+        startedAtMs: Date.now(),
+        items: Array.isArray(notice.items) && notice.items.length ? notice.items : (Array.isArray(rec.reviewItems) ? rec.reviewItems : []),
+        submitted: true,
+        revealAnswers: rev,
+        refreshWarning: true,
+        integrity: rec.integrity || null,
+        result: rec
+      };
+      notifyUser(
+        `Warning: Page refresh detected during exam! Attempt ${rec.attemptNum}/${MAX_ATTEMPTS_PER_LECTURE} was automatically submitted (${rec.score}/${rec.total}, ${rec.pct}%).`,
+        "error"
+      );
+      return rec;
+    } catch (_) {
+      return null;
+    }
   }
 
   function refreshLiveIntegrityUi() {
@@ -4572,6 +4857,7 @@
     if (integ.events.length < 30) {
       integ.events.push({ type: kind, label, atSec: secOffset });
     }
+    persistInflightQuizDraft();
     refreshLiveIntegrityUi();
   }
 
@@ -4582,6 +4868,7 @@
       const deltaSec = Math.max(0, (Date.now() - integ.lastAwayAtMs) / 1000);
       integ.awayTimeSec = Number(integ.awayTimeSec || 0) + deltaSec;
       integ.lastAwayAtMs = null;
+      persistInflightQuizDraft();
       refreshLiveIntegrityUi();
     }
   }
@@ -4598,7 +4885,6 @@
     };
     _examBlurHandler = () => {
       if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
-      // Delay briefly so visibilitychange runs first if browser tab changed
       setTimeout(() => {
         if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
         if (!document.hidden) {
@@ -4616,11 +4902,29 @@
         recordExamAwayStart("copy", "Copied content during active quiz");
       }
     };
+    _examBeforeUnloadHandler = (ev) => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      persistInflightQuizDraft();
+      ev.preventDefault();
+      ev.returnValue = "An exam is in progress. Refreshing or leaving will automatically submit your current answers!";
+      return ev.returnValue;
+    };
+    _examPageHideHandler = () => {
+      if (!_activeQuizAttempt || _activeQuizAttempt.submitted) return;
+      finalizeInflightOnUnload();
+    };
+    _examScrollHandler = () => scheduleSyncPinnedQuizBar();
+
     document.addEventListener("visibilitychange", _examVisibilityHandler);
     window.addEventListener("blur", _examBlurHandler);
     window.addEventListener("focus", _examFocusHandler);
     document.addEventListener("copy", _examCopyHandler);
+    window.addEventListener("beforeunload", _examBeforeUnloadHandler);
+    window.addEventListener("pagehide", _examPageHideHandler);
+    window.addEventListener("scroll", _examScrollHandler, { passive: true });
+    window.addEventListener("resize", _examScrollHandler, { passive: true });
     _examMonitorAttached = true;
+    scheduleSyncPinnedQuizBar();
   }
 
   function detachDftExamMonitor() {
@@ -4629,11 +4933,21 @@
     if (_examBlurHandler) window.removeEventListener("blur", _examBlurHandler);
     if (_examFocusHandler) window.removeEventListener("focus", _examFocusHandler);
     if (_examCopyHandler) document.removeEventListener("copy", _examCopyHandler);
+    if (_examBeforeUnloadHandler) window.removeEventListener("beforeunload", _examBeforeUnloadHandler);
+    if (_examPageHideHandler) window.removeEventListener("pagehide", _examPageHideHandler);
+    if (_examScrollHandler) {
+      window.removeEventListener("scroll", _examScrollHandler);
+      window.removeEventListener("resize", _examScrollHandler);
+    }
     _examVisibilityHandler = null;
     _examBlurHandler = null;
     _examFocusHandler = null;
     _examCopyHandler = null;
+    _examBeforeUnloadHandler = null;
+    _examPageHideHandler = null;
+    _examScrollHandler = null;
     _examMonitorAttached = false;
+    syncPinnedQuizBarNow();
   }
 
   function onDftSiteTabChanged(tabId) {
@@ -4716,9 +5030,9 @@
     }
     const s = computeIntegritySummary(integObj);
     const ico = s.status === "clean" ? "&#128994;" : (s.status === "caution" ? "&#128993;" : "&#128308;");
-    const details = s.totalSwitches === 0 && s.copyAttempts === 0
+    const details = s.status === "clean"
       ? "Serious \u2022 0 tab/window switches"
-      : `${s.label} \u2022 ${s.totalSwitches} switch(es), ${s.awayTimeSec}s away${s.copyAttempts ? `, ${s.copyAttempts} copy` : ""}`;
+      : `${s.label} \u2022 ${s.totalSwitches} switch(es), ${s.awayTimeSec}s away${s.refreshAttempts ? `, ${s.refreshAttempts} refresh` : ""}${s.copyAttempts ? `, ${s.copyAttempts} copy` : ""}`;
     return `<span class="dft-quiz-integrity-pill is-${s.status}">${ico} ${escHtml(details)}</span>`;
   }
 
@@ -4780,7 +5094,8 @@
         const topBarHtml = `
           ${examTopBar}
           <div id="dft-quiz-integrity-alert" class="dft-quiz-integrity-alert" style="display:none;"></div>
-          <div class="dft-quiz-sticky-bar">
+          <div id="dft-quiz-sticky-spacer" class="dft-quiz-sticky-spacer"></div>
+          <div id="dft-quiz-sticky-bar" class="dft-quiz-sticky-bar">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="dft-quiz-timer-badge" class="dft-quiz-timer ${timerClass}">&#9201; ${formatMmSs(rem)}</span>
               <span id="dft-quiz-progress-lbl" style="font-size:12px; font-weight:700; color:#334155;">${answeredCount} / ${totalQ} Answered</span>
@@ -4818,6 +5133,7 @@
         container.innerHTML = `${examTopBar}${headHtml}${topBarHtml.replace(examTopBar, "")}<div class="dft-quiz-questions">${cardsHtml}</div>${footBtn}`;
         refreshLiveIntegrityUi();
         renderDftMathInElement(container);
+        syncPinnedQuizBarNow();
         return;
       }
 
@@ -4826,11 +5142,15 @@
       const revealAnswers = Boolean(att.revealAnswers || (r && Number(r.attemptNum) >= MAX_ATTEMPTS_PER_LECTURE));
       const integBadge = buildIntegrityBadgeHtml(r.integrity);
       const canRetake = attemptsLeft > 0;
+      const refreshBannerHtml = (att.refreshWarning || r.refreshSubmitted)
+        ? `<div class="dft-quiz-integrity-alert" style="display:flex;"><span>&#9888;&#65039; <strong>Auto-Submitted on Page Refresh:</strong> Reloading or refreshing during an active exam automatically submits your attempt immediately to prevent question-peeking. This event has been flagged to the instructor.</span></div>`
+        : "";
 
       if (!revealAnswers) {
         // Attempt 1 Policy: ONLY show correct answer count / percentage + Integrity notice (NO answers / NO explanations!)
         container.innerHTML = `
           ${examTopBar}
+          ${refreshBannerHtml}
           ${headHtml}
           <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
             <div>
@@ -4864,6 +5184,7 @@
       }).join("");
       const topBarHtml = `
         ${examTopBar}
+        ${refreshBannerHtml}
         ${headHtml}
         <div class="dft-quiz-result-banner ${r.passed ? "is-pass" : "is-fail"}">
           <div>
@@ -5041,7 +5362,9 @@
     });
 
     const limitSec = Math.max(30, qCfg.durationMinutes * 60);
+    const nowStart = Date.now();
     _activeQuizAttempt = {
+      draftId: `dftq_${nowStart}_${Math.random().toString(36).slice(2, 7)}`,
       lecId: lec.id,
       attemptNum: priorAttempts.length + 1,
       quizTitle: qCfg.title,
@@ -5049,7 +5372,7 @@
       durationMinutes: qCfg.durationMinutes,
       durationSec: limitSec,
       remainingSec: limitSec,
-      startedAtMs: Date.now(),
+      startedAtMs: nowStart,
       items,
       submitted: false,
       revealAnswers: false,
@@ -5058,6 +5381,8 @@
         windowBlurs: 0,
         siteNavLeaves: 0,
         copyAttempts: 0,
+        refreshAttempts: 0,
+        refreshAbuse: false,
         awayTimeSec: 0,
         lastAwayAtMs: null,
         lastHiddenAtMs: null,
@@ -5067,6 +5392,7 @@
       result: null
     };
 
+    persistInflightQuizDraft();
     renderDftQuizPanel(lec);
     attachDftExamMonitor();
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -5076,6 +5402,7 @@
         return;
       }
       _activeQuizAttempt.remainingSec = Math.max(0, _activeQuizAttempt.remainingSec - 1);
+      persistInflightQuizDraft();
       const badge = document.getElementById("dft-quiz-timer-badge");
       if (badge) {
         badge.innerHTML = `&#9201; ${formatMmSs(_activeQuizAttempt.remainingSec)}`;
@@ -5099,6 +5426,7 @@
     const it = _activeQuizAttempt.items[qIdx];
     if (!it || optIdx < 0 || optIdx >= it.options.length) return;
     it.selectedOptIdx = optIdx;
+    persistInflightQuizDraft();
 
     const card = document.getElementById(`dft-quiz-qcard-${qIdx}`);
     if (card) {
@@ -5121,14 +5449,28 @@
   function scrollToDftQuizQuestion(qIdx) {
     const el = document.getElementById(`dft-quiz-qcard-${qIdx}`);
     if (!el) return;
-    const y = el.getBoundingClientRect().top + window.scrollY - 140;
+    const hdr = document.querySelector(".top-app-header");
+    const hdrBottom = hdr ? Math.ceil(hdr.getBoundingClientRect().bottom) : 0;
+    const bar = document.getElementById("dft-quiz-sticky-bar");
+    const barH = bar ? bar.offsetHeight : 54;
+    const y = el.getBoundingClientRect().top + window.scrollY - (hdrBottom + barH + 22);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
   }
   window.scrollToDftQuizQuestion = scrollToDftQuizQuestion;
 
   function cancelActiveDftQuiz() {
+    if (_activeQuizAttempt && !_activeQuizAttempt.submitted) {
+      const attNum = _activeQuizAttempt.attemptNum || 1;
+      const ok = window.confirm(
+        `Warning: Exiting an active exam will automatically submit your current answers immediately (even if unfinished), consuming Attempt ${attNum} of ${MAX_ATTEMPTS_PER_LECTURE}. Continue?`
+      );
+      if (!ok) return;
+      submitDftLectureQuiz(true, { isEarlyExit: true });
+      return;
+    }
     clearDftQuizTimer();
     detachDftExamMonitor();
+    clearInflightQuizDraft();
     _activeQuizAttempt = null;
     updateDftExamFocusMode();
     renderDftQuizPanel();
@@ -5146,55 +5488,22 @@
   }
   window.closeDftQuizSummary = closeDftQuizSummary;
 
-  function submitDftLectureQuiz(isAuto = false) {
+  function submitDftLectureQuiz(isAuto = false, extraOpts = {}) {
     const user = getDftQuizUserInfo();
     if (!user.isLoggedIn || !_activeQuizAttempt || _activeQuizAttempt.submitted) return;
     clearDftQuizTimer();
     flushExamAwayDuration();
+    clearInflightQuizDraft();
     detachDftExamMonitor();
 
     const att = _activeQuizAttempt;
-    const lectures = getDftTheoryLectures();
-    const lec = lectures.find(l => l.id === att.lecId) || lectures[0];
-    let score = 0;
-    att.items.forEach(it => {
-      if (it.selectedOptIdx !== null && it.options[it.selectedOptIdx]?.isCorrect) score++;
+    const { record, lec, revealAnswers } = buildGradedRecordFromAttempt(att, user, {
+      isAuto: Boolean(isAuto),
+      isRefresh: Boolean(extraOpts.isRefresh),
+      isEarlyExit: Boolean(extraOpts.isEarlyExit)
     });
-    const total = att.items.length;
-    const pct = total > 0 ? Math.round((score / total) * 100) : 0;
-    const passed = pct >= att.passingPct;
-    const elapsedSec = Math.max(1, Math.min(att.durationSec, att.durationSec - att.remainingSec));
-    const priorAttempts = getUserLectureAttempts(att.lecId, user);
-    const attemptNum = Math.max(Number(att.attemptNum) || 1, priorAttempts.length + 1);
-    const revealAnswers = attemptNum >= MAX_ATTEMPTS_PER_LECTURE;
-    const integSummary = computeIntegritySummary(att.integrity);
-
-    const now = new Date();
-    const record = {
-      id: `dftq_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`,
-      userEmail: user.email,
-      userName: user.name,
-      userRole: user.role,
-      lectureId: att.lecId,
-      lectureNum: lec ? lec.num : 1,
-      lectureTitle: lec ? lec.shortTab : att.lecId,
-      quizTitle: att.quizTitle,
-      attemptNum,
-      score,
-      total,
-      pct,
-      passed,
-      passingPct: att.passingPct,
-      durationLimitSec: att.durationSec,
-      timeSpentSec: elapsedSec,
-      autoSubmitted: Boolean(isAuto),
-      integrity: integSummary,
-      ...(revealAnswers ? { reviewItems: cloneJson(att.items) } : {}),
-      submittedAtIso: now.toISOString(),
-      submittedAtLocal: typeof getGmt9NowStr === "function" ? getGmt9NowStr() : now.toLocaleString()
-    };
     att.submitted = true;
-    att.attemptNum = attemptNum;
+    att.attemptNum = record.attemptNum;
     att.revealAnswers = revealAnswers;
     att.result = record;
     saveDftQuizAttemptRecord(record);
@@ -5202,11 +5511,11 @@
     window.scrollTo({ top: 0, behavior: "auto" });
     notifyUser(
       isAuto
-        ? `Time expired! Auto-submitted Attempt ${attemptNum}: ${score}/${total} (${pct}%).`
+        ? `${extraOpts.isEarlyExit ? "Exited exam — auto-submitted" : "Time expired! Auto-submitted"} Attempt ${record.attemptNum}: ${record.score}/${record.total} (${record.pct}%).`
         : revealAnswers
-          ? `Submitted Attempt ${attemptNum}: ${score}/${total} (${pct}%) — Answers unlocked!`
-          : `Submitted Attempt ${attemptNum}: ${score}/${total} correct (${pct}%) — Retake once to unlock answers.`,
-      passed ? "success" : "warning"
+          ? `Submitted Attempt ${record.attemptNum}: ${record.score}/${record.total} (${record.pct}%) — Answers unlocked!`
+          : `Submitted Attempt ${record.attemptNum}: ${record.score}/${record.total} correct (${record.pct}%) — Retake once to unlock answers.`,
+      record.passed ? "success" : "warning"
     );
   }
   window.submitDftLectureQuiz = submitDftLectureQuiz;
@@ -5218,6 +5527,13 @@
       _activeQuizAttempt = null;
       closeDftQuizEditorModal();
       closeDftQuizScoresModal();
+    } else {
+      const recovered = consumePendingInflightOrRefreshNotice();
+      if (recovered && recovered.lectureId) {
+        if (typeof switchTabByName === "function") switchTabByName("dft-theory");
+        switchDftLecture(recovered.lectureId, false);
+        return;
+      }
     }
     updateDftExamFocusMode();
     const container = document.getElementById("dft-quiz-container");
@@ -5634,7 +5950,7 @@
       const integ = a.integrity ? computeIntegritySummary(a.integrity) : null;
       const integCell = integ
         ? `<span class="dft-quiz-integrity-pill is-${integ.status}" style="padding:2px 7px; font-size:10.5px;">${integ.status === "clean" ? "&#128994;" : (integ.status === "caution" ? "&#128993;" : "&#128308;")} ${escHtml(integ.label)}</span>
-           <div style="font-size:10px; color:#64748b; margin-top:2px;">Tabs:${integ.tabSwitches} Win:${integ.windowBlurs} Site:${integ.siteNavLeaves} Copy:${integ.copyAttempts} (${integ.awayTimeSec}s)</div>`
+           <div style="font-size:10px; color:#64748b; margin-top:2px;">Tabs:${integ.tabSwitches} Win:${integ.windowBlurs} Site:${integ.siteNavLeaves} Copy:${integ.copyAttempts}${integ.refreshAttempts ? ` Ref:${integ.refreshAttempts}` : ""} (${integ.awayTimeSec}s)</div>`
         : `<span style="font-size:10.5px; color:#94a3b8;">Pre-Monitor</span>`;
       return `
         <tr>
@@ -5758,7 +6074,7 @@
     }
     const qCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
-      ["User Name", "Email", "Role", "Lecture", "Attempt #", "Score", "Total", "Pct (%)", "Passed", "Integrity Status", "Tab Switches", "Window Blurs", "Site Nav Leaves", "Copy Events", "Away Time (s)", "Time Spent (s)", "Limit (s)", "Submitted"].map(qCsv).join(",")
+      ["User Name", "Email", "Role", "Lecture", "Attempt #", "Score", "Total", "Pct (%)", "Passed", "Integrity Status", "Tab Switches", "Window Blurs", "Site Nav Leaves", "Copy Events", "Refresh Events", "Away Time (s)", "Time Spent (s)", "Limit (s)", "Submitted"].map(qCsv).join(",")
     ];
     rows.forEach(a => {
       const integ = a.integrity ? computeIntegritySummary(a.integrity) : null;
@@ -5770,6 +6086,7 @@
         integ ? integ.windowBlurs : "",
         integ ? integ.siteNavLeaves : "",
         integ ? integ.copyAttempts : "",
+        integ ? integ.refreshAttempts : "",
         integ ? integ.awayTimeSec : "",
         a.timeSpentSec, a.durationLimitSec, a.submittedAtLocal || a.submittedAtIso
       ].map(qCsv).join(","));
@@ -5792,6 +6109,12 @@
     initDashboardDftCard();
     // Auto-open specific lecture if direct URL (?lecture=lec6) was visited
     setTimeout(() => {
+      const recovered = consumePendingInflightOrRefreshNotice();
+      if (recovered && recovered.lectureId) {
+        if (typeof switchTabByName === "function") switchTabByName("dft-theory");
+        switchDftLecture(recovered.lectureId, false);
+        return;
+      }
       checkAndHandleDftLectureDeepLink();
     }, 60);
   }
