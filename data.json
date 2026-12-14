@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:11:05.443Z",
+  "exported_at": "2026-12-14T12:13:38.248Z",
   "profile": {
     "publications": [
       {
@@ -11777,6 +11777,83 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797250288243_8rxlr",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec2",
+      "lectureNum": 2,
+      "lectureTitle": "L2: XC, DFT-D & +U",
+      "quizTitle": "Lecture 2 Mastery Check: Functionals, Van der Waals & DFT+U",
+      "attemptNum": 1,
+      "score": 10,
+      "total": 10,
+      "pct": 100,
+      "passed": true,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 127,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "flagged",
+        "label": "Flagged (Distracted)",
+        "totalSwitches": 8,
+        "tabSwitches": 4,
+        "windowBlurs": 4,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 29,
+        "events": [
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 4
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 7
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 14
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 17
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 18
+          },
+          {
+            "type": "blur",
+            "label": "Window lost focus (switched application/window)",
+            "atSec": 24
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 27
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 52
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-14T12:13:36.138Z",
+      "submittedAtLocal": "2026-12-14 21:13:36"
+    },
     {
       "id": "dftq_1797250119548_vuj8u",
       "userEmail": "lamvt.skku@gmail.com",
