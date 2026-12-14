@@ -4151,6 +4151,15 @@
                       title="Show Fermi level E_F and left/right vacuum level guidelines"><input type="checkbox"
                         id="castep-pot-guides" checked onchange="renderCastepPotentialPane()" /> <span>E<sub>F</sub> &amp;
                       V<sub>vac</sub></span></label>
+                    <span class="castep-pill-sep"></span>
+                    <label class="castep-field-lbl" for="castep-pot-fix"
+                      title="Correct residual electric-field vacuum slopes & remove periodic sawtooth / Gibbs ringing near boundaries">Vac Fix:</label>
+                    <select id="castep-pot-fix" class="castep-input" style="max-width:154px; font-weight:600;"
+                      onchange="renderCastepPotentialPane()">
+                      <option value="off" selected>Off (Raw)</option>
+                      <option value="flat">🧹 Flat + Anti-Ring</option>
+                      <option value="linear">📐 Slope + Anti-Ring</option>
+                    </select>
                   </span>
                   <span class="castep-ctrl-pill" style="margin-left:auto;">
                     <label class="castep-field-lbl" for="castep-pot-shift" title="Manual circular phase shift along z (%)">Shift Δz (%):</label>
@@ -11698,8 +11707,8 @@
     onerror="this.src='/static/topo_rashba.js?v=254'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=269"
-    onerror="this.src='/static/potential_polar.js?v=269'"></script>
+  <script src="potential_polar.js?v=277"
+    onerror="this.src='/static/potential_polar.js?v=277'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="dft_theory.js?v=253"

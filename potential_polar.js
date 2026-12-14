@@ -989,45 +989,279 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     shifted.push({ u: 1.0, v: shifted[0].v });
   }
 
-  // Detect Left & Right Vacuum Plateaus directly from shifted curve
-  // Exclude edge 4% (where CASTEP's self-consistent dipole step kink sits) and central slab region (where V < vMax - 0.16*vSpan)
-  const vacThresh = vMax - 0.16 * vSpan;
-  // Find slab interval [uSlabL, uSlabR] around u = 0.5
-  let uSlabL = 0.35, uSlabR = 0.65;
+  // Helper: IRLS Huber linear fit y(z) = y0 + slope * (z - z0)
+  const fitHuberLine = (ptsZ, z0) => {
+    if (!ptsZ.length) return { intercept: 0, slope: 0 };
+    if (ptsZ.length === 1) return { intercept: ptsZ[0].v, slope: 0 };
+    const n = ptsZ.length;
+    const w = new Array(n).fill(1.0);
+    let intercept = ptsZ.reduce((s, p) => s + p.v, 0) / n;
+    let slope = 0;
+    for (let it = 0; it < 6; it++) {
+      let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const x = ptsZ[i].z - z0, y = ptsZ[i].v, wi = w[i];
+        sw += wi; sx += wi * x; sy += wi * y; sxx += wi * x * x; sxy += wi * x * y;
+      }
+      const det = sw * sxx - sx * sx;
+      if (Math.abs(det) > 1e-12) {
+        slope = (sw * sxy - sx * sy) / det;
+        intercept = (sy - slope * sx) / sw;
+      } else {
+        intercept = sw > 0 ? sy / sw : intercept;
+        slope = 0;
+      }
+      const res = ptsZ.map(p => Math.abs(p.v - (intercept + slope * (p.z - z0))));
+      const med = [...res].sort((a, b) => a - b)[Math.floor(n / 2)] || 0;
+      const delta = Math.max(0.03, med * 1.6);
+      for (let i = 0; i < n; i++) {
+        w[i] = res[i] <= delta ? 1.0 : (delta / Math.max(1e-9, res[i]));
+      }
+    }
+    return { intercept, slope };
+  };
+
+  // Smooth C2 quintic Hermite step: 0 at t<=0, 1 at t>=1, first & second derivatives = 0 at endpoints
+  const quinticStep = (t) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    return t * t * t * (10 + t * (-15 + 6 * t));
+  };
+
+  // Detect true atomic core bounds [uAtomL, uAtomR] immune to vacuum slopes or high-field sawtooth ringing!
+  // Only deep core wells (within bottom 55% of potential span around main slab core wellIdx) define atomic planes.
   const wellIdx = shifted.reduce((bi, p, i) => (p.v < shifted[bi].v ? i : bi), 0);
-  let iL = wellIdx, iR = wellIdx;
-  while (iL > 0 && shifted[iL].v < vacThresh) iL--;
-  while (iR < shifted.length - 1 && shifted[iR].v < vacThresh) iR++;
-  uSlabL = shifted[iL].u;
-  uSlabR = shifted[iR].u;
+  const coreWellThresh = vMin + 0.56 * vSpan; // Deep core wells only (well below shallow vacuum plateaus/ripples)
+  let iCoreL = wellIdx, iCoreR = wellIdx;
+  // Walk left/right to collect outermost contiguous deep atomic core wells (allowing small inter-well barriers up to vMax - 0.12*vSpan)
+  const slabSpanMaxU = crys && crys.dOuterA > 0.5 ? Math.min(0.82, (crys.dOuterA + 2.0) / cLen) : 0.58;
+  for (let i = wellIdx; i >= 0; i--) {
+    if (shifted[wellIdx].u - shifted[i].u > slabSpanMaxU) break;
+    if (shifted[i].v <= coreWellThresh) iCoreL = i;
+  }
+  for (let i = wellIdx; i < shifted.length; i++) {
+    if (shifted[i].u - shifted[wellIdx].u > slabSpanMaxU) break;
+    if (shifted[i].v <= coreWellThresh) iCoreR = i;
+  }
+  // Also locate exact deepest well center on left and right edges of that slab core
+  let uAtomL = shifted[iCoreL].u, uAtomR = shifted[iCoreR].u;
+  if (uAtomR - uAtomL < 0.04 && crys && crys.dOuterA > 0.5) {
+    const halfU = 0.5 * (crys.dOuterA / cLen);
+    uAtomL = Math.max(0.05, shifted[wellIdx].u - halfU);
+    uAtomR = Math.min(0.95, shifted[wellIdx].u + halfU);
+  }
 
-  // Outer vacuum plateau sampling windows (skipping ~1.2% dipole-step smoothing kink near periodic boundary 0/1,
-  // and sampling the outer vacuum band farthest from the slab electron tail!)
-  const lStart = Math.min(0.014, Math.max(0.008, uSlabL * 0.10));
-  const lEnd = Math.max(lStart + 0.018, Math.min(0.055, uSlabL * 0.38, uSlabL - Math.min(0.04, uSlabL * 0.25)));
-  const rSpan = Math.max(0.02, 1.0 - uSlabR);
-  const rEnd = Math.max(0.986, 1.0 - Math.min(0.014, Math.max(0.008, rSpan * 0.10)));
-  const rStart = Math.min(rEnd - 0.018, Math.max(0.945, 1.0 - rSpan * 0.38, uSlabR + Math.min(0.04, rSpan * 0.25)));
+  // True electronic slab exit planes (~2.75 Å outside outermost atomic core planes)
+  const tailPadU = Math.min(0.145, 2.75 / Math.max(4.0, cLen));
+  const uSlabL = Math.max(0.035, uAtomL - tailPadU);
+  const uSlabR = Math.min(0.965, uAtomR + tailPadU);
 
-  const leftVacPts = shifted.filter(p => p.u >= lStart && p.u <= lEnd);
-  const rightVacPts = shifted.filter(p => p.u >= rStart && p.u <= rEnd);
+  // Scan outward in vacuum from uSlabL -> 0 and uSlabR -> 1 to detect clean uncorrupted vacuum windows
+  // free of periodic boundary jumps (0/1 edge kinks) AND Gibbs / NFE sawtooth ringing ("răng cưa")!
+  const M = shifted.length;
+  let idxExitL = shifted.findIndex(p => p.u >= uSlabL);
+  if (idxExitL < 2) idxExitL = Math.min(M - 1, Math.max(2, Math.floor(uSlabL * M)));
+  let idxExitR = shifted.findIndex(p => p.u >= uSlabR);
+  if (idxExitR < 0) idxExitR = Math.max(2, M - 3);
 
+  const dzAvg = cLen / Math.max(8, M - 1);
+  const chordDev = new Array(M).fill(0);
+  const slopeJump = new Array(M).fill(0);
+  const excess5 = new Array(M).fill(0);
+  const tv5Arr = new Array(M).fill(0);
+  const edgeSlopeArr = new Array(M).fill(0);
+  for (let i = 1; i < M - 1; i++) {
+    const dz1 = Math.max(1e-4, (shifted[i].u - shifted[i - 1].u) * cLen);
+    const dz2 = Math.max(1e-4, (shifted[i + 1].u - shifted[i].u) * cLen);
+    const s1 = (shifted[i].v - shifted[i - 1].v) / dz1;
+    const s2 = (shifted[i + 1].v - shifted[i].v) / dz2;
+    const vLin = shifted[i - 1].v + (shifted[i + 1].v - shifted[i - 1].v) * (dz1 / (dz1 + dz2));
+    chordDev[i] = Math.abs(shifted[i].v - vLin); // grid-invariant energy deviation from local chord (eV)
+    slopeJump[i] = Math.abs(s2 - s1);            // eV/Å slope change
+    edgeSlopeArr[i] = Math.max(Math.abs(s1), Math.abs(s2));
+  }
+  const winHalf = Math.max(2, Math.min(4, Math.round(0.16 / Math.max(0.02, dzAvg))));
+  for (let i = winHalf; i < M - winHalf; i++) {
+    let tv = 0;
+    for (let k = i - winHalf; k < i + winHalf; k++) {
+      tv += Math.abs(shifted[k + 1].v - shifted[k].v);
+    }
+    const net = Math.abs(shifted[i + winHalf].v - shifted[i - winHalf].v);
+    tv5Arr[i] = tv;
+    excess5[i] = tv - net; // 0 for any pure monotonic curve (including steep linear E-field ramps!)
+  }
+
+  // Right vacuum scan (idxExitR -> M-1): find first onset of sawtooth ringing / NFE spikes / boundary jump
+  const edgeCutMinR = Math.max(idxExitR + 3, Math.floor(0.965 * M));
+  const settleR = Math.max(3, Math.round(0.35 / Math.max(0.02, dzAvg)));
+  let cleanEndR = Math.min(M - 2, edgeCutMinR);
+  {
+    let seenSign = 0, flips = 0;
+    for (let i = idxExitR + 1; i < Math.min(M - 1, edgeCutMinR + 2); i++) {
+      const dvStep = shifted[i].v - shifted[i - 1].v;
+      const curSign = dvStep > 0.022 ? 1 : (dvStep < -0.022 ? -1 : 0);
+      if (i > idxExitR + settleR) {
+        if (curSign !== 0 && seenSign !== 0 && curSign !== seenSign) flips++;
+      }
+      if (curSign !== 0) seenSign = curSign;
+      if (i > idxExitR + settleR) {
+        const isSharpSpike = chordDev[i] > 0.055 && slopeJump[i] > 2.4;
+        const isSawtooth = excess5[i] > 0.13 && tv5Arr[i] > 0.18;
+        const isWallJump = edgeSlopeArr[i] > 4.8 && (shifted[i].u - uSlabR) * cLen > 0.55;
+        const isMultiFlip = flips >= 2 && Math.abs(shifted[i].v - shifted[Math.max(0, i - 2)].v) > 0.20;
+        if (isSharpSpike || isSawtooth || isWallJump || isMultiFlip) {
+          cleanEndR = Math.max(idxExitR + 3, i - Math.max(3, winHalf + 1));
+          break;
+        }
+      }
+    }
+  }
+
+  // Left vacuum scan (idxExitL -> 0): find onset of boundary kink / ringing near z = 0
+  const edgeCutMaxL = Math.min(idxExitL - 3, Math.ceil(0.035 * M));
+  const settleL = Math.max(3, Math.round(0.35 / Math.max(0.02, dzAvg)));
+  let cleanStartL = Math.max(1, edgeCutMaxL);
+  {
+    let seenSign = 0, flips = 0;
+    for (let i = idxExitL - 1; i > Math.max(1, edgeCutMaxL - 2); i--) {
+      const dvStep = shifted[i].v - shifted[i + 1].v; // moving outward left
+      const curSign = dvStep > 0.022 ? 1 : (dvStep < -0.022 ? -1 : 0);
+      if (i < idxExitL - settleL) {
+        if (curSign !== 0 && seenSign !== 0 && curSign !== seenSign) flips++;
+      }
+      if (curSign !== 0) seenSign = curSign;
+      if (i < idxExitL - settleL) {
+        const isSharpSpike = chordDev[i] > 0.055 && slopeJump[i] > 2.4;
+        const isSawtooth = excess5[i] > 0.13 && tv5Arr[i] > 0.18;
+        const isWallJump = edgeSlopeArr[i] > 4.8 && (uSlabL - shifted[i].u) * cLen > 0.55;
+        const isMultiFlip = flips >= 2 && Math.abs(shifted[i].v - shifted[Math.min(M - 1, i + 2)].v) > 0.20;
+        if (isSharpSpike || isSawtooth || isWallJump || isMultiFlip) {
+          cleanStartL = Math.min(idxExitL - 3, i + Math.max(3, winHalf + 1));
+          break;
+        }
+      }
+    }
+  }
+
+  // Build clean uncorrupted regression samples on Left and Right vacuum
+  const cleanPtsL = [];
+  for (let i = cleanStartL; i <= Math.min(M - 1, idxExitL); i++) {
+    cleanPtsL.push({ z: shifted[i].u * cLen, v: shifted[i].v });
+  }
+  const cleanPtsR = [];
+  for (let i = Math.max(0, idxExitR); i <= Math.min(M - 1, cleanEndR); i++) {
+    cleanPtsR.push({ z: shifted[i].u * cLen, v: shifted[i].v });
+  }
+
+  const zExitL = uSlabL * cLen;
+  const zExitR = uSlabR * cLen;
+  const fitL = fitHuberLine(cleanPtsL, zExitL);
+  const fitR = fitHuberLine(cleanPtsR, zExitR);
+  const hasLeftRinging = cleanStartL > Math.ceil(0.045 * M);
+  const hasRightRinging = cleanEndR < Math.floor(0.955 * M);
+  const maxVacSlope = Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope));
+  const needsSlopeFixHint = hasLeftRinging || hasRightRinging || maxVacSlope > 0.08;
+
+  // Apply Vacuum Slope & Sawtooth Rectification when requested ("flat" or "linear")
+  const fixMode = opts.vacFixMode || "off";
+  const preFixV = shifted.map(p => p.v);
+  if (fixMode === "flat" || fixMode === "linear") {
+    const zAtomLA = uAtomL * cLen;
+    const zAtomRA = uAtomR * cLen;
+
+    // Locate bump-free C2 quintic Hermite collar anchors for "flat" mode by walking OUTWARD from the outermost
+    // core atomic wells [iCoreL, iCoreR] so every point inside the collar is guaranteed below the plateau.
+    const outPadIdx = Math.round(0.75 / Math.max(0.03, dzAvg));
+    let zFlatL = Math.max(0.0, zExitL);
+    {
+      let peakIdxL = Math.max(0, idxExitL);
+      for (let i = iCoreL; i >= Math.max(cleanStartL, idxExitL - outPadIdx); i--) {
+        if (preFixV[i] > preFixV[peakIdxL]) peakIdxL = i;
+        if (preFixV[i] >= fitL.intercept - 0.03) {
+          peakIdxL = i;
+          break;
+        }
+      }
+      zFlatL = Math.min(zAtomLA - 0.55, Math.max(0.0, shifted[peakIdxL].u * cLen));
+    }
+    const zJoinInL = Math.min(zAtomLA - 0.10, zFlatL + 1.55);
+
+    let zFlatR = Math.min(cLen, zExitR);
+    {
+      let peakIdxR = Math.min(M - 1, idxExitR);
+      for (let i = iCoreR; i <= Math.min(cleanEndR, idxExitR + outPadIdx); i++) {
+        if (preFixV[i] > preFixV[peakIdxR]) peakIdxR = i;
+        if (preFixV[i] >= fitR.intercept - 0.03) {
+          peakIdxR = i;
+          break;
+        }
+      }
+      zFlatR = Math.max(zAtomRA + 0.55, Math.min(cLen, shifted[peakIdxR].u * cLen));
+    }
+    const zJoinInR = Math.max(zAtomRA + 0.10, zFlatR - 1.55);
+
+    // Boundaries for "linear" mode C2 anti-ringing extrapolation
+    const zRingCutL = Math.max(zExitL * 0.15, shifted[cleanStartL].u * cLen);
+    const zRingCutR = Math.min(cLen - (cLen - zExitR) * 0.15, shifted[cleanEndR].u * cLen);
+
+    for (let i = 0; i < M; i++) {
+      const z = shifted[i].u * cLen;
+      const vOrig = preFixV[i];
+      if (fixMode === "flat") {
+        // Strictly monotonic bump-free C2 Hermite transition between flat IRLS vacuum plateau & core potential well
+        if (z <= zFlatL) {
+          shifted[i].v = fitL.intercept;
+        } else if (z < zJoinInL) {
+          const s = quinticStep((z - zFlatL) / Math.max(0.15, zJoinInL - zFlatL));
+          const vSafeL = Math.min(vOrig, fitL.intercept);
+          shifted[i].v = (1 - s) * fitL.intercept + s * vSafeL;
+        } else if (z >= zFlatR) {
+          shifted[i].v = fitR.intercept;
+        } else if (z > zJoinInR) {
+          const s = quinticStep((zFlatR - z) / Math.max(0.15, zFlatR - zJoinInR));
+          const vSafeR = Math.min(vOrig, fitR.intercept);
+          shifted[i].v = (1 - s) * fitR.intercept + s * vSafeR;
+        }
+      } else {
+        // "linear": preserve true IRLS vacuum E-field slopes, C2-extrapolate away edge ringing / Gibbs spikes
+        const targetL = fitL.intercept + fitL.slope * (z - zExitL);
+        const targetR = fitR.intercept + fitR.slope * (z - zExitR);
+        if (z <= zRingCutL) {
+          shifted[i].v = targetL;
+        } else if (z < zRingCutL + 0.85) {
+          const s = quinticStep((z - zRingCutL) / 0.85);
+          shifted[i].v = (1 - s) * targetL + s * vOrig;
+        } else if (z >= zRingCutR) {
+          shifted[i].v = targetR;
+        } else if (z > zRingCutR - 0.85) {
+          const s = quinticStep((zRingCutR - z) / 0.85);
+          shifted[i].v = (1 - s) * targetR + s * vOrig;
+        }
+      }
+    }
+  }
+
+  // Re-evaluate Left & Right Vacuum Plateaus from clean rectified/uncorrupted windows (never inside sawtooth ringing!)
   const percentile = (arr, q = 0.50) => {
     if (!arr.length) return null;
     const s = [...arr].sort((a, b) => a - b);
     const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
     return s[idx];
   };
-  let vacLeftEv = percentile(leftVacPts.map(p => p.v), 0.50);
-  let vacRightEv = percentile(rightVacPts.map(p => p.v), 0.50);
+  let vacLeftEv = (fixMode === "flat" || fixMode === "linear")
+    ? fitL.intercept
+    : (cleanPtsL.length ? percentile(cleanPtsL.slice(0, Math.max(2, Math.ceil(cleanPtsL.length * 0.65))).map(p => p.v), 0.50) : null);
+  let vacRightEv = (fixMode === "flat" || fixMode === "linear")
+    ? fitR.intercept
+    : (cleanPtsR.length ? percentile(cleanPtsR.slice(-Math.max(2, Math.ceil(cleanPtsR.length * 0.65))).map(p => p.v), 0.50) : null);
 
-  // Respect exact XCD vacuum levels (asymmetric Top/Bottom OR symmetric single Vacuum level)
-  if (Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv) && Number.isFinite(vacLeftEv) && Number.isFinite(vacRightEv)) {
+  // Respect exact XCD vacuum levels when fixMode is off and XCD provides them (and no severe slope corruption detected)
+  if (fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv) && Number.isFinite(vacLeftEv) && Number.isFinite(vacRightEv)) {
     const hiX = Math.max(rawPot.vacTopEv, rawPot.vacBotEv);
     const loX = Math.min(rawPot.vacTopEv, rawPot.vacBotEv);
     if (vacLeftEv >= vacRightEv) { vacLeftEv = hiX; vacRightEv = loX; }
     else { vacLeftEv = loX; vacRightEv = hiX; }
-  } else if (Number.isFinite(rawPot.vacSingleEv) && (vacLeftEv === null || vacRightEv === null || Math.abs(vacLeftEv - vacRightEv) < 0.28)) {
+  } else if (fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacSingleEv) && (vacLeftEv === null || vacRightEv === null || Math.abs(vacLeftEv - vacRightEv) < 0.28)) {
     vacLeftEv = rawPot.vacSingleEv;
     vacRightEv = rawPot.vacSingleEv;
   } else if (vacLeftEv === null && vacRightEv === null) {
@@ -1039,18 +1273,22 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   }
 
   const vacAvgEv = 0.5 * (vacLeftEv + vacRightEv);
-  const deltaPhiEv = vacLeftEv - vacRightEv; // signed: >0 means Left vacuum is higher -> E_in points Left -> Right (toward lower electron potential / higher electrostatic potential? Wait: V_el = -e*phi, so higher V_el = higher work function -> electron potential higher on Left -> E_in points Right->Left or Left->Right; we report |ΔΦ| and exact sign!)
+  const deltaPhiEv = vacLeftEv - vacRightEv; // signed: >0 means Left vacuum is higher -> E_in points Left -> Right
 
   const fermiEv = Number.isFinite(rawPot.fermiEv) ? rawPot.fermiEv : (Number.isFinite(opts.fallbackFermiEv) ? opts.fallbackFermiEv : null);
   const wfLeftEv = fermiEv !== null ? (vacLeftEv - fermiEv) : null;
   const wfRightEv = fermiEv !== null ? (vacRightEv - fermiEv) : null;
 
-  // Find distinct atomic potential wells (local minima inside the slab region)
+  // Find distinct atomic potential wells STRICTLY inside the physical slab atomic core [uAtomL - 1Å, uAtomR + 1Å]
+  // (immune to spurious sawtooth vacuum oscillations like z=22..25 Å!)
+  const wellPadU = Math.min(0.055, 1.15 / Math.max(4.0, cLen));
+  const uWellMin = Math.max(0.04, uAtomL - wellPadU);
+  const uWellMax = Math.min(0.96, uAtomR + wellPadU);
   const wells = [];
   for (let i = 2; i < shifted.length - 2; i++) {
     const p = shifted[i];
-    if (p.u < Math.max(0.05, uSlabL - 0.03) || p.u > Math.min(0.95, uSlabR + 0.03)) continue;
-    if (p.v > vMax - 0.35 * vSpan) continue;
+    if (p.u < uWellMin || p.u > uWellMax) continue;
+    if (p.v > vMin + 0.62 * vSpan) continue;
     if (p.v <= shifted[i - 1].v && p.v <= shifted[i + 1].v && (p.v < shifted[i - 2].v || p.v < shifted[i + 2].v)) {
       const prev = wells[wells.length - 1];
       if (prev && Math.abs((p.u - prev.u) * cLen) < 0.45) {
@@ -1109,6 +1347,11 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     outerWellRight: outerWellRight ? { ...outerWellRight, vPlot: outerWellRight.v + vRefOffset } : null,
     deltaVWellEv,
     dSlabA,
+    vacFixMode: fixMode,
+    slopeLeftVA: fitL.slope,
+    slopeRightVA: fitR.slope,
+    hasRinging: hasLeftRinging || hasRightRinging,
+    needsSlopeFixHint,
     helmholtz: {
       muEAng: helmMuEAng,
       muDebye: helmMuDebye,
@@ -1136,6 +1379,7 @@ function computeCastepPotPolAnalysis() {
     shiftPct: parseFloat(document.getElementById("castep-pot-shift")?.value || "0") || 0,
     showInset: document.getElementById("castep-pot-inset")?.checked !== false,
     showFermiVac: document.getElementById("castep-pot-guides")?.checked !== false,
+    vacFixMode: document.getElementById("castep-pot-fix")?.value || "off",
     curveColor: document.getElementById("castep-pot-color")?.value || "#7c5cb8",
     tEffInput: parseFloat(document.getElementById("castep-pot-teff")?.value || "0") || 0
   };
@@ -2097,11 +2341,19 @@ function renderCastepPotentialPane() {
     const dipTag = an.polar.dipoleCorrMode && an.polar.dipoleCorrMode !== "None"
       ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE=${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
       : "";
+    const vacFixTag = an.pot
+      ? (an.pot.vacFixMode && an.pot.vacFixMode !== "off"
+          ? `<span style="color:#0f766e; font-weight:700;">● Vac Rectified: ${an.pot.vacFixMode === "flat" ? "Flat Plateau + De-Ring" : "Smooth E-Slope + De-Ring"} (mL=${an.pot.slopeLeftVA.toFixed(2)}, mR=${an.pot.slopeRightVA.toFixed(2)} eV/Å)</span>`
+          : (an.pot.needsSlopeFixHint
+              ? `<span style="color:#b45309; font-weight:700;">⚠ Vacuum slope/ringing detected (m=${Math.max(Math.abs(an.pot.slopeLeftVA), Math.abs(an.pot.slopeRightVA)).toFixed(2)} eV/Å) — enable Vac Fix</span>`
+              : ""))
+      : "";
     strip.innerHTML = `
       <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)</span>
       ${potTag}
       ${polTag}
       ${dipTag}
+      ${vacFixTag}
     `;
   }
 
@@ -2302,6 +2554,7 @@ function resetCastepPotentialSettings() {
   setV("castep-pot-xunit", "angstrom");
   setV("castep-pot-zref", "raw");
   setV("castep-pot-annot", "both");
+  setV("castep-pot-fix", "off");
   setV("castep-pot-autocenter", true);
   setV("castep-pot-flipz", false);
   setV("castep-pot-shift", "0");
