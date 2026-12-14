@@ -331,25 +331,9 @@ function parseCastepCstEspArrayBuffer(arrayBuffer, filename = "Potential.cst_esp
 }
 window.parseCastepCstEspArrayBuffer = parseCastepCstEspArrayBuffer;
 
-function _ppExtractFermiRefFromBands(bandsObj, castepText = "", dosObj = null) {
+function _ppExtractFermiRefFromBands(bandsObj) {
   if (!bandsObj || !Number.isFinite(bandsObj.ef_ev) || !Array.isArray(bandsObj.kpoints) || !bandsObj.kpoints.length) return null;
   const efAbs = bandsObj.ef_ev;
-  if (typeof window.resolveCastepBandsVbmAndGap === "function") {
-    const res = window.resolveCastepBandsVbmAndGap(bandsObj, { castepText, scfDosObj: dosObj });
-    if (res) {
-      const hasGap = Boolean(res.hasGap);
-      const vbmAbs = Number.isFinite(res.vbmEv) ? (efAbs + res.vbmEv) : null;
-      const cbmAbs = Number.isFinite(res.cbmEv) ? (efAbs + res.cbmEv) : null;
-      return {
-        efAbsEv: efAbs,
-        vbmAbsEv: vbmAbs,
-        cbmAbsEv: cbmAbs,
-        gapEv: hasGap ? res.gapEv : 0,
-        refEv: (hasGap && vbmAbs !== null) ? vbmAbs : efAbs,
-        refLabel: hasGap ? "VBM" : "E_F"
-      };
-    }
-  }
   let vbmRel = -Infinity, cbmRel = Infinity;
   for (const kp of bandsObj.kpoints) {
     for (const sp of (kp.e || [])) {
@@ -854,12 +838,13 @@ function _ppExtractCrystalInfo(job, polar) {
   if ((!vecs || !atoms.length) && stStruct && stStruct.vectors && stStruct.atoms?.length) {
     if (!vecs) vecs = stStruct.vectors;
     if (!atoms.length) {
-      const spCnt = {};
-      atoms = stStruct.atoms.map((a) => {
-        const el = a.element || a.el || "X";
-        spCnt[el] = (spCnt[el] || 0) + 1;
-        return { el, ion: spCnt[el], u: a.x ?? a.u ?? 0, v: a.y ?? a.v ?? 0, w: a.z ?? a.w ?? 0 };
-      });
+      atoms = stStruct.atoms.map((a, idx) => ({
+        el: a.element || a.el || "X",
+        ion: idx + 1,
+        u: a.x ?? a.u ?? 0,
+        v: a.y ?? a.v ?? 0,
+        w: a.z ?? a.w ?? 0
+      }));
     }
     if (stStruct.formula) formula = stStruct.formula;
   }
@@ -867,12 +852,7 @@ function _ppExtractCrystalInfo(job, polar) {
     const ps = parseCastepCellText(job.cell_text, job.seed);
     if (ps?.vectors) vecs = ps.vectors;
     if (!atoms.length && ps?.atoms?.length) {
-      const spCnt = {};
-      atoms = ps.atoms.map((a) => {
-        const el = a.element || "X";
-        spCnt[el] = (spCnt[el] || 0) + 1;
-        return { el, ion: spCnt[el], u: a.x, v: a.y, w: a.z };
-      });
+      atoms = ps.atoms.map((a, idx) => ({ el: a.element, ion: idx + 1, u: a.x, v: a.y, w: a.z }));
     }
     if (!formula && ps?.formula) formula = ps.formula;
   }
@@ -894,10 +874,9 @@ function _ppExtractCrystalInfo(job, polar) {
   // Unwrap atomic z coordinates across PBC so the slab is contiguous
   const mod1 = (x) => ((x % 1) + 1) % 1;
   let atomsUnwrapped = atoms.map(a => ({ ...a, wMod: mod1(a.w) }));
-  let cutW = 0;
   if (atomsUnwrapped.length >= 2) {
     const sortedW = [...atomsUnwrapped].map(a => a.wMod).sort((a, b) => a - b);
-    let maxGap = -1;
+    let maxGap = -1, cutW = 0;
     for (let i = 0; i < sortedW.length; i++) {
       const next = (i + 1 < sortedW.length) ? sortedW[i + 1] : (sortedW[0] + 1.0);
       const gap = next - sortedW[i];
@@ -945,7 +924,7 @@ function _ppExtractCrystalInfo(job, polar) {
 
   return {
     formula: formula || "Structure",
-    vecs, aLen, bLen, cLen, vol, areaXY, cutW,
+    vecs, aLen, bLen, cLen, vol, areaXY,
     atoms: atomsUnwrapped,
     layers,
     dOuterA,
@@ -990,9 +969,7 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     sumW += wSlab;
   }
   let slabCenterU = 0.5;
-  if (Number.isFinite(rawPot.dipoleSheetCutU)) {
-    slabCenterU = (rawPot.dipoleSheetCutU + 0.5) % 1;
-  } else if (sumW > 1e-6 && Math.hypot(sumCos, sumSin) > 1e-5) {
+  if (sumW > 1e-6 && Math.hypot(sumCos, sumSin) > 1e-5) {
     slabCenterU = (Math.atan2(sumSin, sumCos) / (2 * Math.PI) + 1) % 1;
   }
   // Putting the slab center at u = 0.50 means shifting u -> (u - slabCenterU + 0.5) mod 1
@@ -1006,28 +983,20 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     return { u: uNew, v: p.v };
   }).sort((a, b) => a.u - b.u);
 
-  // Append clean closing point at u = 1.0 (avoid cross-boundary wrap kink when a dipole step separates Left & Right plateaus)
+  // Append clean periodic closing point at u = 1.0
   if (shifted.length && shifted[shifted.length - 1].u < 0.999) {
-    const hasBoundaryStep = Number.isFinite(rawPot.dipoleSheetCutU) || Math.abs(shifted[shifted.length - 1].v - shifted[0].v) > 0.05;
-    shifted.push({ u: 1.0, v: hasBoundaryStep ? shifted[shifted.length - 1].v : shifted[0].v });
+    shifted.push({ u: 1.0, v: shifted[0].v });
   }
 
-  // Detect Left & Right Vacuum Plateaus directly from shifted curve using independent L/R ceilings (immune to steep dipole/E-field offsets!)
-  const percentile = (arr, q = 0.50) => {
-    if (!arr.length) return null;
-    const s = [...arr].sort((a, b) => a - b);
-    const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
-    return s[idx];
-  };
-  const vCeilL = percentile(shifted.filter(p => p.u <= 0.32).map(p => p.v), 0.85) ?? vMax;
-  const vCeilR = percentile(shifted.filter(p => p.u >= 0.68).map(p => p.v), 0.85) ?? vMax;
-  const vacThreshL = vCeilL - 0.16 * Math.max(1.0, vCeilL - vMin);
-  const vacThreshR = vCeilR - 0.16 * Math.max(1.0, vCeilR - vMin);
+  // Detect Left & Right Vacuum Plateaus directly from shifted curve
+  // Exclude edge 4% (where CASTEP's self-consistent dipole step kink sits) and central slab region (where V < vMax - 0.16*vSpan)
+  const vacThresh = vMax - 0.16 * vSpan;
+  // Find slab interval [uSlabL, uSlabR] around u = 0.5
   let uSlabL = 0.35, uSlabR = 0.65;
   const wellIdx = shifted.reduce((bi, p, i) => (p.v < shifted[bi].v ? i : bi), 0);
   let iL = wellIdx, iR = wellIdx;
-  while (iL > 0 && shifted[iL].v < vacThreshL) iL--;
-  while (iR < shifted.length - 1 && shifted[iR].v < vacThreshR) iR++;
+  while (iL > 0 && shifted[iL].v < vacThresh) iL--;
+  while (iR < shifted.length - 1 && shifted[iR].v < vacThresh) iR++;
   uSlabL = shifted[iL].u;
   uSlabR = shifted[iR].u;
 
@@ -1042,6 +1011,12 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   const leftVacPts = shifted.filter(p => p.u >= lStart && p.u <= lEnd);
   const rightVacPts = shifted.filter(p => p.u >= rStart && p.u <= rEnd);
 
+  const percentile = (arr, q = 0.50) => {
+    if (!arr.length) return null;
+    const s = [...arr].sort((a, b) => a - b);
+    const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
+    return s[idx];
+  };
   let vacLeftEv = percentile(leftVacPts.map(p => p.v), 0.50);
   let vacRightEv = percentile(rightVacPts.map(p => p.v), 0.50);
 
@@ -1188,43 +1163,12 @@ function computeCastepPotPolAnalysis() {
   }
 
   // Exact Materials Studio Work Function Reference Level (VBM for semiconductors, E_F for metals) from *.bands or *.castep!
-  const applyDipSC = !!document.getElementById("castep-pot-dipole-sc")?.checked;
-  const dcUi = (typeof window.getCastepDipoleUiSettings === "function") ? window.getCastepDipoleUiSettings() : {};
-  let dcAppliedInfo = null;
-  let potForCurve = rawPot;
-  let bandsForRef = st.overrideBands || job?.bandstr_bands || job?.dos_bands || null;
-  if (applyDipSC && opts.axis === "c" && rawPot && typeof window.computeCastepSelfConsistentDipoleModel === "function") {
-    const dcJobProxy = (rawPot !== job?.potential_xcd && rawPot !== job?.potential_data)
-      ? { ...(job || {}), potential_data: rawPot, potential_xcd: rawPot, castep_text: castepText, param_text: paramText }
-      : job;
-    const dcModel = window.computeCastepSelfConsistentDipoleModel(dcJobProxy, { ...dcUi, tEffOverride: tEffA });
-    if (dcModel && dcModel.hasPotential && !dcModel.nativeDipoleApplied && Math.abs(dcModel.sVacEvPerA) >= 1e-6 && typeof dcModel.applyCorrectionToPotential === "function") {
-      potForCurve = dcModel.applyCorrectionToPotential(rawPot);
-      dcAppliedInfo = dcModel;
-      if (typeof window.buildCastepDipoleCorrectedElectronicView === "function") {
-        const dv = window.buildCastepDipoleCorrectedElectronicView(dcJobProxy, dcModel, true);
-        if (dv?.jobView) bandsForRef = dv.jobView.bandstr_bands || dv.jobView.dos_bands || bandsForRef;
-      }
-    } else if (dcModel) {
-      dcAppliedInfo = dcModel;
-    }
-  }
-
-  const bandsRef = _ppExtractFermiRefFromBands(bandsForRef, `${castepText}\n${paramText}`, job?.dos_bands || null);
+  const bandsRef = _ppExtractFermiRefFromBands(st.overrideBands || job?.dos_bands || job?.bandstr_bands || null);
   const fallbackFermiEv = bandsRef ? bandsRef.refEv : polar.fermiEv;
 
-  const pot = _ppProcessPotentialCurve(potForCurve, crys, { ...opts, fallbackFermiEv });
-  if (pot && bandsRef && !Number.isFinite(potForCurve?.fermiEv)) {
+  const pot = _ppProcessPotentialCurve(rawPot, crys, { ...opts, fallbackFermiEv });
+  if (pot && bandsRef && !Number.isFinite(rawPot?.fermiEv)) {
     pot.fermiRefLabel = bandsRef.refLabel;
-  }
-  if (pot && dcAppliedInfo) {
-    pot.dipoleScApplied = !!dcAppliedInfo && !dcAppliedInfo.nativeDipoleApplied && Math.abs(dcAppliedInfo.sVacEvPerA) >= 1e-6 && potForCurve !== rawPot;
-    pot.dipoleScModel = dcAppliedInfo;
-    if (pot.dipoleScApplied) {
-      // Optionally store raw uncorrected shifted trace in identical frame for comparison overlay
-      const potRawRef = _ppProcessPotentialCurve(rawPot, crys, { ...opts, fallbackFermiEv });
-      if (potRawRef?.pts) pot.ptsUncorrected = potRawRef.pts;
-    }
   }
 
   // Synthesize Berry-Phase Polarization across ALL scientific units
@@ -1729,21 +1673,7 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
     ctx.stroke(); ctx.setLineDash([]);
   }
 
-  // Smooth Publication Potential Profile V(z) Curve (with optional faint dashed uncorrected PBC curve when Dipole SC active)
-  if (pot.dipoleScApplied && Array.isArray(pot.ptsUncorrected) && pot.ptsUncorrected.length) {
-    ctx.save();
-    ctx.strokeStyle = "rgba(100, 116, 139, 0.45)";
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    pot.ptsUncorrected.forEach((p, i) => {
-      const px = toX(useAng ? p.zA : p.u), py = toY(p.vPlot);
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
+  // Smooth Publication Potential Profile V(z) Curve (deep violet #7c5cb8 matching reference Fig. e!)
   ctx.strokeStyle = an.opts.curveColor || "#7c5cb8";
   ctx.lineWidth = Math.max(2.2, (st.lineWidth || 2.0) * 1.25);
   ctx.lineJoin = "round"; ctx.lineCap = "round";
@@ -2158,19 +2088,16 @@ function renderCastepPotentialPane() {
   const teffEl = document.getElementById("castep-pot-teff");
   if (teffEl && !teffEl.value) teffEl.placeholder = `${an.crys.tEffAutoA.toFixed(2)} Å`;
 
-  // 1) Top Compact Fixed-Height Single-Line Summary Strip (zero vertical jump when Dipole SC toggled)
+  // 1) Top Compact Summary Strip
   const strip = document.getElementById("castep-pot-summary-strip");
   if (strip) {
-    const potTag = an.pot ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)}</span>` : `<span style="color:#64748b;">No .cst_esp/.xcd</span>`;
-    const polTag = an.berrySummary ? `<span style="color:#0f766e; font-weight:700;">● Berry: On</span>` : `<span style="color:#64748b;">Berry: Off</span>`;
-    const dipTag = an.pot?.dipoleScApplied
-      ? `<span style="color:#4338ca; font-weight:700;" title="Self-Consistent Dipole Correction applied (${_ppEsc(an.pot.dipoleScModel.sourceKind || '')}, Screening: ${_ppEsc(an.pot.dipoleScModel.epsSource || '')})">⚖️ ΔΦ<sub>SC</sub>=${Math.abs(an.pot.dipoleScModel.deltaPhiScEv).toFixed(2)}eV (ε⊥=${an.pot.dipoleScModel.eps2D.toFixed(1)})</span>`
-      : (an.polar.dipoleCorrMode && an.polar.dipoleCorrMode !== "None"
-        ? `<span>Dipole: ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")})</span>`
-        : `<span style="color:#94a3b8;">Dipole: Off</span>`);
-    strip.title = `${an.crys.formula} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)${an.pot ? ` • ${an.pot.sourceFile} (${an.pot.sourceFormat})` : ""}`;
+    const potTag = an.pot ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)} (${_ppEsc(an.pot.sourceFormat)})</span>` : `<span style="color:#64748b;">No *.cst_esp / .xcd loaded</span>`;
+    const polTag = an.berrySummary ? `<span style="color:#0f766e; font-weight:700;">● Berry Polarization: Active</span>` : `<span style="color:#64748b;">Berry Phase: Off</span>`;
+    const dipTag = an.polar.dipoleCorrMode && an.polar.dipoleCorrMode !== "None"
+      ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE=${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
+      : "";
     strip.innerHTML = `
-      <span><strong>${_ppFmtFormulaHtml(an.crys.formula)}</strong> (c=${an.crys.cLen.toFixed(2)}Å, A=${an.crys.areaXY.toFixed(2)}Å²)</span>
+      <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)</span>
       ${potTag}
       ${polTag}
       ${dipTag}
@@ -2379,8 +2306,6 @@ function resetCastepPotentialSettings() {
   setV("castep-pot-shift", "0");
   setV("castep-pot-inset", true);
   setV("castep-pot-guides", true);
-  setV("castep-pot-dipole-sc", false);
-  setV("castep-band-dipole-sc", false);
   setV("castep-pot-color", "#7c5cb8");
   setV("castep-pot-teff", "");
   CASTEP_POT_POL_STATE.zoom = 1.0;

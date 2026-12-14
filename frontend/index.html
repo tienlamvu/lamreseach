@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=267"
-    onerror="this.href='/static/styles.css?v=267'" />
+  <link rel="stylesheet" href="styles.css?v=268"
+    onerror="this.href='/static/styles.css?v=268'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3201,14 +3201,11 @@
                     </span>
                   </span>
                   <span class="castep-ctrl-pill">
-                    <select id="castep-elec-zero-ref" class="castep-input" style="font-weight:700; max-width:124px;"
-                      onchange="onCastepElecZeroRefChange()"
-                      title="Synchronize Band Structure and PDOS zero energy reference (VBM/E_F, Raw E_F, or Vacuum Level E_vac = 0)">
+                    <select id="castep-elec-zero-ref" class="castep-input" style="font-weight:700; max-width:112px;"
+                      onchange="renderCastepElectronicPlots()"
+                      title="Synchronize Band Structure and PDOS zero energy reference">
                       <option value="vbm_auto" selected>🎯 VBM / E_F</option>
                       <option value="raw_fermi">⚡ Raw E_F</option>
-                      <option value="vac_avg">🌌 Vac Avg = 0</option>
-                      <option value="vac_top">🌌 Vac Top = 0</option>
-                      <option value="vac_bot">🌌 Vac Bot = 0</option>
                     </select>
                     <span class="castep-pill-sep"></span>
                     <label class="castep-chk-lbl" title="Show Spin-Up (α) states (Red)"><input type="checkbox"
@@ -3220,7 +3217,7 @@
                   </span>
                   <div class="castep-tb-actions">
                     <input type="file" id="castep-pdos-file-upload" multiple
-                      accept=".pdos_bin,.bands,.xcd,.cst_esp,.pot_fmt,.epot_fmt,.castep,.cell,.procar,PROCAR" style="display:none;"
+                      accept=".pdos_bin,.bands,.xcd,.procar,PROCAR" style="display:none;"
                       onchange="handleCastepPdosFilesUpload(event)" />
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="document.getElementById('castep-pdos-file-upload').click()"
@@ -3280,34 +3277,6 @@
                       </span>
                     </div>
                     <div id="castep-fatband-chips" class="castep-elec-chips" style="display:none;"></div>
-                    <div class="castep-elec-card-row" id="castep-dipole-sc-row" style="margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0; gap:4px; flex-wrap:nowrap; min-height:26px;">
-                      <label class="castep-chk-lbl" style="font-weight:700; color:#4338ca;"
-                        title="Apply Self-Consistent Dipole Correction (SC) to SOC / non-dipole polar CASTEP calculations using .cst_esp / .pot_fmt / .castep">
-                        <input type="checkbox" id="castep-band-dipole-sc" onchange="onCastepDipoleUiChange('electronic')" />
-                        <span>⚖️ Dipole (SC)</span>
-                      </label>
-                      <select id="castep-band-dipole-eps" class="castep-input" style="max-width:78px; font-weight:600; font-size:11px;"
-                        onchange="onCastepDipoleEpsModeChange()"
-                        title="Out-of-plane slab dielectric constant ε⊥ used for self-consistent screening">
-                        <option value="auto" selected>ε⊥: Auto</option>
-                        <option value="1">ε⊥: 1.0</option>
-                        <option value="3.5">ε⊥: 3.5</option>
-                        <option value="4.5">ε⊥: 4.5</option>
-                        <option value="6.0">ε⊥: 6.0</option>
-                        <option value="8.0">ε⊥: 8.0</option>
-                        <option value="custom">ε⊥: Cust</option>
-                      </select>
-                      <input type="number" id="castep-band-dipole-eps-custom" class="castep-input-sm"
-                        value="4.5" min="1.0" max="50.0" step="0.1" style="width:42px; display:none; font-size:11px;"
-                        title="Custom out-of-plane dielectric permittivity ε⊥"
-                        onchange="onCastepDipoleUiChange('electronic')" />
-                      <label class="castep-chk-lbl" id="castep-band-nfe-lbl" style="font-weight:600; color:#0f766e;"
-                        title="Suppress spurious parabolic Nearly-Free-Electron (NFE) vacuum states induced by missing CASTEP dipole correction / sawtooth field">
-                        <input type="checkbox" id="castep-band-nfe-filter" checked onchange="onCastepDipoleUiChange('electronic')" />
-                        <span>🚫 NFE</span>
-                      </label>
-                      <span id="castep-band-dipole-badge" class="castep-elec-badge" style="margin-left:auto;">Off</span>
-                    </div>
                   </div>
 
                   <!-- Right Card: DOS & Orbital-Resolved PDOS -->
@@ -4164,9 +4133,6 @@
                       title="Show Fermi level E_F and left/right vacuum level guidelines"><input type="checkbox"
                         id="castep-pot-guides" checked onchange="renderCastepPotentialPane()" /> <span>E<sub>F</sub> &amp;
                       V<sub>vac</sub></span></label>
-                    <label class="castep-chk-lbl" style="font-weight:700; color:#4338ca;"
-                      title="Apply Self-Consistent Dipole Correction (SC) to flatten vacuum plateaus and recover ΔΦ_SC &amp; Φ_top/Φ_bot"><input type="checkbox"
-                        id="castep-pot-dipole-sc" onchange="onCastepDipoleUiChange('potential')" /> <span>⚖️ Dipole (SC)</span></label>
                   </span>
                   <span class="castep-ctrl-pill" style="margin-left:auto;">
                     <label class="castep-field-lbl" for="castep-pot-shift" title="Manual circular phase shift along z (%)">Shift Δz (%):</label>
@@ -11674,8 +11640,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=267"
-    onerror="this.src='/static/matsci_tools.js?v=267'"></script>
+  <script src="matsci_tools.js?v=268"
+    onerror="this.src='/static/matsci_tools.js?v=268'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -11688,8 +11654,8 @@
     onerror="this.src='/static/topo_rashba.js?v=254'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=267"
-    onerror="this.src='/static/potential_polar.js?v=267'"></script>
+  <script src="potential_polar.js?v=268"
+    onerror="this.src='/static/potential_polar.js?v=268'"></script>
   <script src="optics_sweep.js?v=264"
     onerror="this.src='/static/optics_sweep.js?v=264'"></script>
   <script src="dft_theory.js?v=253"
