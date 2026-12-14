@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:07:04.455Z",
+  "exported_at": "2026-12-14T11:07:10.335Z",
   "profile": {
     "publications": [
       {
@@ -3897,9 +3897,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:07:04",
-      "updatedAtMs": 1797246424125,
+      "lastLoginAt": "2026-11-18 21:42",
+      "lastUpdatedAt": "2026-12-14 20:07:09",
+      "updatedAtMs": 1797246429939,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4692,14 +4692,6 @@
           "Data Analysis / Manuscript Writing"
         ],
         "_folderSanitizedV202": true,
-        "ref_collections": [],
-        "ref_groups": [],
-        "mendeley_dismissed": [],
-        "lab_logbook": {
-          "days": {},
-          "tasks": [],
-          "calcs": []
-        },
         "dft_quiz_attempts": [
           {
             "id": "dftq_1797246400635_it9td",
@@ -4724,12 +4716,6 @@
         ]
       },
       "activityLog": [
-        {
-          "timestamp": "2026-12-14 20:05:47",
-          "category": "Session",
-          "action": "Signed In (Email & Password)",
-          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
-        },
         {
           "timestamp": "2026-11-18 22:01",
           "category": "Crystal Structures",
@@ -4843,8 +4829,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 19:14:51",
-      "updatedAtMs": 1797243291968,
+      "lastUpdatedAt": "2026-12-14 20:07:09",
+      "updatedAtMs": 1797246429939,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7053,20 +7039,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt@g.skku.edu",
-        "lamvt.sep@gmail.com"
+        "lamvt.sep@gmail.com",
+        "lamvt@g.skku.edu"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
+    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
-    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -7075,13 +7061,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
