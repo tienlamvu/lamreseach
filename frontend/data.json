@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:26:36.358Z",
+  "exported_at": "2026-12-14T06:26:52.376Z",
   "profile": {
     "publications": [
       {
@@ -6915,20 +6915,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt.sep@gmail.com",
-        "lamvt@g.skku.edu"
+        "lamvt@g.skku.edu",
+        "lamvt.sep@gmail.com"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -6937,13 +6937,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -7078,8 +7078,23 @@
   "deleted_schedule_map": {},
   "lab_logbook": {
     "days": {},
-    "tasks": [],
-    "calcs": []
+    "tasks": [
+      {
+        "id": "lbt_1797229610250_r2mv",
+        "date": "2026-12-14",
+        "title": "Lam",
+        "project": "General Research",
+        "category": "Manuscript Writing",
+        "status": "In Progress",
+        "progress": 30,
+        "hours": 1.5,
+        "notes": "",
+        "visibility": "Private",
+        "updatedAtMs": 1797229610250
+      }
+    ],
+    "calcs": [],
+    "updatedAtMs": 1797229610250
   },
   "deleted_lab_logbook_map": {},
   "news_articles": [
