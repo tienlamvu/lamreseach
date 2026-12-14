@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:30:44.809Z",
+  "exported_at": "2026-12-14T11:32:08.307Z",
   "profile": {
     "publications": [
       {
@@ -3898,8 +3898,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 20:30:42",
-      "updatedAtMs": 1797247842686,
+      "lastUpdatedAt": "2026-12-14 20:32:05",
+      "updatedAtMs": 1797247925979,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4701,6 +4701,44 @@
           "calcs": []
         },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797247925978_0o28n",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec5",
+            "lectureNum": 5,
+            "lectureTitle": "L5: Bands & PDOS",
+            "quizTitle": "Lecture 5 Mastery Check: Phonons & AIMD Dynamics",
+            "attemptNum": 1,
+            "score": 3,
+            "total": 10,
+            "pct": 30,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 9,
+            "autoSubmitted": false,
+            "integrity": {
+              "status": "caution",
+              "label": "Caution (Switched)",
+              "totalSwitches": 1,
+              "tabSwitches": 1,
+              "windowBlurs": 0,
+              "siteNavLeaves": 0,
+              "copyAttempts": 0,
+              "awayTimeSec": 0,
+              "events": [
+                {
+                  "type": "tab",
+                  "label": "Switched browser tab / minimized window",
+                  "atSec": 7
+                }
+              ]
+            },
+            "submittedAtIso": "2026-12-14T11:32:05.978Z",
+            "submittedAtLocal": "2026-12-14 20:32:05"
+          },
           {
             "id": "dftq_1797247783794_dl7tv",
             "userEmail": "lamvt.sep@gmail.com",
