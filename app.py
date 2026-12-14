@@ -3484,8 +3484,21 @@ def _extract_castep_optical_tensor_bytes(
         else:
             g_spin = 2.0
 
-    # 2b) Resolve exact T=0 integer band occupancy for gapped semiconductors/channels
-    # Prevents CASTEP Fermi-header drift or smearing kT from injecting spurious low-E intra-band weights!
+    # 2b) Electronic smearing kT for Fermi-Dirac occupancy (needed both for thermal closure check and metals)
+    kT_ev = 0.05
+    if castep_text:
+        m_sm = re.search(r"smearing width\s*:\s*([\d.]+)", castep_text, re.I)
+        if m_sm:
+            try:
+                kT_ev = max(0.01, min(0.5, float(m_sm.group(1))))
+            except ValueError:
+                pass
+    kT_ha = kT_ev / HA_TO_EV
+    min_fixed_gap_ev = max(0.08, 1.4 * kT_ev)
+
+    # 2c) Resolve exact T=0 integer band occupancy for gapped semiconductors/channels
+    # Prevents CASTEP Fermi-header drift or smearing kT from injecting spurious low-E intra-band weights,
+    # while letting sub-thermal near-closings (gap <= max(0.08, 1.4*kT)) use causal Fermi-Dirac smearing!
     n_occ_fixed = [None] * ns
     band_gap_ev = None
     spin_envs = []
@@ -3512,8 +3525,9 @@ def _extract_castep_optical_tensor_bytes(
         if r_occ >= 1 and abs(target_occ - r_occ) <= 0.12:
             chk = _eval_spin_gap_ha(0, r_occ)
             if chk and chk[0] > 0.015:
-                n_occ_fixed[0] = r_occ
                 band_gap_ev = round(chk[0], 3)
+                if chk[0] > min_fixed_gap_ev:
+                    n_occ_fixed[0] = r_occ
     elif ns >= 2 and nelec:
         n_tot_raw = sum(nelec) if len(nelec) >= 2 else nelec[0]
         n_tot_int = int(round(n_tot_raw))
@@ -3561,8 +3575,9 @@ def _extract_castep_optical_tensor_bytes(
                 g_gap_ev = (g_cbm - g_vbm) * HA_TO_EV
                 mid_dist = abs((0.5 * (g_vbm + g_cbm) - ef_ref_ha) * HA_TO_EV)
                 if c0[0] > 0.015 and c1[0] > 0.015 and g_gap_ev > 0.015 and ((pi == 0 and explicit_int) or mid_dist <= 3.5):
-                    n_occ_fixed[0], n_occ_fixed[1] = n0, n1
                     band_gap_ev = round(g_gap_ev, 3)
+                    if g_gap_ev > min_fixed_gap_ev:
+                        n_occ_fixed[0], n_occ_fixed[1] = n0, n1
                     break
             if band_gap_ev is None and len(nelec) >= 2:
                 for s in range(min(ns, 2)):
@@ -3570,19 +3585,8 @@ def _extract_castep_optical_tensor_bytes(
                     if abs(nelec[s] - r_s) <= 0.08:
                         chk = _eval_spin_gap_ha(s, r_s)
                         ef_s = efermi[s if s < len(efermi) else 0] if efermi else 0.0
-                        if chk and chk[0] > 0.02 and chk[1] <= ef_s + 0.0012 and chk[2] >= ef_s - 0.0012:
+                        if chk and chk[0] > max(0.02, min_fixed_gap_ev) and chk[1] <= ef_s + 0.0012 and chk[2] >= ef_s - 0.0012:
                             n_occ_fixed[s] = r_s
-
-    # 3) Electronic smearing kT for Fermi-Dirac occupancy (metals & semiconductors)
-    kT_ev = 0.05
-    if castep_text:
-        m_sm = re.search(r"smearing width\s*:\s*([\d.]+)", castep_text, re.I)
-        if m_sm:
-            try:
-                kT_ev = max(0.01, min(0.5, float(m_sm.group(1))))
-            except ValueError:
-                pass
-    kT_ha = kT_ev / HA_TO_EV
 
     # 4) Allocate 6-component symmetric raw tensor histogram
     e_hi_ha = max(
@@ -3683,6 +3687,8 @@ def _extract_castep_optical_tensor_bytes(
                 occ_idx = [b for b in range(nb) if occs[b] > 1e-4]
                 unocc_idx = [b for b in range(nb) if occs[b] < 0.9999]
             base_k = c_pref * wk
+            gamma_gauge_ha = max(0.18, 2.2 * kT_ev) / HA_TO_EV
+            g2_ha = gamma_gauge_ha * gamma_gauge_ha
 
             for iv in occ_idx:
                 fv = occs[iv]
@@ -3696,10 +3702,18 @@ def _extract_castep_optical_tensor_bytes(
                     dE_ha = evals[ic] - ev_ha
                     if dE_ha <= 3.7e-4:
                         continue
-                    bi = int(dE_ha * HA_TO_EV * inv_dE)
+                    dE_ev = dE_ha * HA_TO_EV
+                    bi = int(dE_ev * inv_dE)
                     if bi >= nbins:
                         continue
-                    fac = (base_k * df) / (dE_ha * dE_ha)
+                    is_pure_inter = (fv >= 0.995 and occs[ic] <= 0.005)
+                    dE2_ha = dE_ha * dE_ha
+                    if is_pure_inter:
+                        inv_denom_ha2 = 1.0 / dE2_ha
+                    else:
+                        reg = dE2_ha / (dE2_ha + g2_ha)
+                        inv_denom_ha2 = reg / (dE2_ha + g2_ha)
+                    fac = base_k * df * inv_denom_ha2
                     p0 = (iv + nb * ic) * 2
                     px_r = arr[p0]
                     px_i = arr[p0 + 1]

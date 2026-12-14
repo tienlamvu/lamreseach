@@ -12891,15 +12891,23 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
     else if (bandsObj.nelec > 0) gSpin = (Math.abs(nOcc0 - bandsObj.nelec) < Math.abs(nOcc0 - bandsObj.nelec * 0.5)) ? 1.0 : 2.0;
   }
 
-  // Per-spin exact integer occupied band counts when the system (or spin channel in a Half-Metal) is gapped.
-  // Prevents drifted CASTEP raw E_F headers & smearing width from injecting spurious intra-band transitions!
+  let kTEv = 0.05;
+  if (castepText) {
+    const mSm = castepText.match(/smearing width\s*:\s*([\d.]+)/i);
+    if (mSm) kTEv = Math.max(0.01, Math.min(0.5, parseFloat(mSm[1]) || 0.05));
+  }
+  const minFixedGapEv = Math.max(0.08, 1.4 * kTEv);
+
+  // Per-spin exact integer occupied band counts when the system (or spin channel in a Half-Metal) has a non-thermal gap.
+  // Prevents drifted CASTEP raw E_F headers & smearing width from injecting spurious intra-band transitions,
+  // while allowing near-closing gaps (gap <= max(0.08, 1.4*kT)) to use causal Fermi-Dirac smearing instead of T=0 1/dE^2 blowup!
   const dropSpins = Array.isArray(bandsObj.dropped_below_spins) ? bandsObj.dropped_below_spins : null;
   const dropBase = Number(bandsObj.dropped_below) || 0;
   const nOccFixedBySpin = [];
   for (let s = 0; s < ns; s++) {
     const dropS = (dropSpins && s < dropSpins.length) ? (Number(dropSpins[s]) || 0) : dropBase;
     let fixedCount = null;
-    if (occInfo && occInfo.hasGap) {
+    if (occInfo && occInfo.hasGap && Number(occInfo.gapEv) > minFixedGapEv) {
       if (Array.isArray(occInfo.nOccSpins) && Number.isFinite(occInfo.nOccSpins[s])) {
         fixedCount = Math.round(occInfo.nOccSpins[s]) - dropS;
       } else {
@@ -12908,18 +12916,12 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
       }
     } else if (occInfo && occInfo.isCollinear) {
       const ch = s === 0 ? occInfo.up : occInfo.dn;
-      if (ch && ch.hasChannelGap && Number.isInteger(ch.vbmBand)) fixedCount = ch.vbmBand + 1;
+      if (ch && ch.hasChannelGap && Number(ch.gapEv) > minFixedGapEv && Number.isInteger(ch.vbmBand)) fixedCount = ch.vbmBand + 1;
     }
     nOccFixedBySpin.push((fixedCount !== null && fixedCount > 0 && fixedCount < nb) ? fixedCount : null);
   }
   const hasAnyFixedGapOcc = nOccFixedBySpin.some(v => v !== null);
   const allFixedGapOcc = nOccFixedBySpin.every(v => v !== null);
-
-  let kTEv = 0.05;
-  if (castepText) {
-    const mSm = castepText.match(/smearing width\s*:\s*([\d.]+)/i);
-    if (mSm) kTEv = Math.max(0.01, Math.min(0.5, parseFloat(mSm[1]) || 0.05));
-  }
 
   let maxSpanEv = 30.0;
   bandsObj.kpoints.forEach(kp => {
@@ -12986,6 +12988,8 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
         }
       }
       const baseK = cPref * wk;
+      const gammaGaugeHa = Math.max(0.18, 2.2 * kTEv) / HA_TO_EV;
+      const g2Ha = gammaGaugeHa * gammaGaugeHa;
       for (let oi = 0; oi < occIdx.length; oi++) {
         const iv = occIdx[oi];
         const fv = occs[iv], ev = evalsEv[iv];
@@ -12999,7 +13003,14 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
           const bi = Math.floor(dEEv * invDE);
           if (bi >= nbins) continue;
           const dEHa = dEEv / HA_TO_EV;
-          const fac = (baseK * df) / (dEHa * dEHa);
+          // Exact 1/dE^2 for pure interband valence->conduction transitions;
+          // Causal Kubo-Greenwood IR gauge regularization for thermally smeared Fermi crossings near E_F.
+          const isPureInterband = (fv >= 0.995 && occs[ic] <= 0.005);
+          const dE2Ha = dEHa * dEHa;
+          const invDenomHa2 = isPureInterband
+            ? (1.0 / dE2Ha)
+            : ((dE2Ha / (dE2Ha + g2Ha)) / (dE2Ha + g2Ha));
+          const fac = baseK * df * invDenomHa2;
           const p0 = rec.start + (iv + nb * ic) * 16;
           const pxR = dv.getFloat64(p0, littleEndian), pxI = dv.getFloat64(p0 + 8, littleEndian);
           const pyR = dv.getFloat64(p0 + offY, littleEndian), pyI = dv.getFloat64(p0 + offY + 8, littleEndian);
@@ -13032,6 +13043,8 @@ function parseCastepOmeBinArrayBuffer(arrayBuffer, bandsObj, cellText = "", cast
     nk, ns, nbands: nb, g_spin: gSpin, nsym,
     occ_mode: allFixedGapOcc ? "integer_gap" : (hasAnyFixedGapOcc ? "hybrid_halfmetal" : "fermi_smear"),
     band_gap_ev: (occInfo && occInfo.hasGap && Number.isFinite(occInfo.gapEv)) ? occInfo.gapEv : null,
+    direct_gap_ev: (occInfo && occInfo.hasGap && Number.isFinite(occInfo.directGapEv)) ? occInfo.directGapEv : null,
+    has_gap: Boolean(occInfo?.hasGap),
     phase: occInfo?.phase || null,
     vol_a3: Number((vol * BOHR_TO_ANG * BOHR_TO_ANG * BOHR_TO_ANG).toFixed(3)),
     plasma_ev_tensor: wp2,
@@ -13582,8 +13595,11 @@ function solveOpticsFromRawHist(rawHist, dE, eMaxHist, hwGrid, smearingEv, sciss
     const i0 = Math.max(0, Math.floor((eb - cut - 0.01) / dwFull));
     const i1 = Math.min(M - 1, Math.ceil((eb + cut - 0.01) / dwFull));
     for (let i = i0; i <= i1; i++) {
-      const diff = wFull[i] - eb;
-      e2Full[i] += val * Math.exp(-diff * diff * inv2s2) * invNorm;
+      const dm = wFull[i] - eb;
+      const dp = wFull[i] + eb;
+      // Causal odd-parity Gaussian smearing: G(w) - G(-w) ensures Im eps(0) === 0 & prevents 1/w' KK IR blowup!
+      const kern = Math.exp(-dm * dm * inv2s2) - Math.exp(-dp * dp * inv2s2);
+      if (kern > 0) e2Full[i] += val * kern * invNorm;
     }
   }
 
@@ -13621,13 +13637,13 @@ function solveOpticsFromRawHist(rawHist, dE, eMaxHist, hwGrid, smearingEv, sciss
   return { eps1, eps2, nArr, kArr, alphaCm };
 }
 
-// Least-squares Tauc linear absorption edge fit on the FIRST fundamental absorption onset
+// Least-squares Tauc linear absorption edge fit on the FIRST fundamental absorption edge or shoulder
 function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv, refEps2Arr = null) {
   const N = hwGrid.length;
   const globalMax = Math.max(...taucArr, 0);
   if (globalMax <= 1e-12) return { gapEv: fallbackEv || 0, slope: 0, intercept: 0, xStart: 0, xEnd: 0 };
 
-  // Build unbiased optical-strength reference (uses eps2 when provided so UV omega^2 weighting never hides the band edge!)
+  // Build unbiased optical-strength reference in fundamental window [0.16..6.8] eV (ignoring sub-gap IR numerical noise < 0.16 eV)
   const refArr = new Array(N);
   let lowRefMax = 0;
   const hasEps2 = Array.isArray(refEps2Arr) && refEps2Arr.length === N;
@@ -13635,48 +13651,87 @@ function fitTaucLinearEdge(hwGrid, taucArr, fallbackEv, refEps2Arr = null) {
     const w = hwGrid[i];
     const rv = hasEps2 ? Math.max(0, refEps2Arr[i]) : (taucArr[i] / Math.pow(Math.max(0.5, w), 2));
     refArr[i] = rv;
-    if (w >= 0.12 && w <= 6.8 && rv > lowRefMax) lowRefMax = rv;
+    if (w >= 0.16 && w <= 6.8 && rv > lowRefMax) lowRefMax = rv;
   }
   if (lowRefMax <= 1e-12) lowRefMax = Math.max(...refArr, 0);
 
+  // Smooth first-derivative slopes to detect BOTH isolated peaks AND fundamental shoulders cleanly
+  const dRef = new Array(N).fill(0);
+  const dTauc = new Array(N).fill(0);
+  let maxSlopeLow = 0;
+  for (let i = 1; i < N - 1; i++) {
+    const dw = Math.max(1e-6, hwGrid[i + 1] - hwGrid[i - 1]);
+    dRef[i] = (refArr[i + 1] - refArr[i - 1]) / dw;
+    dTauc[i] = (taucArr[i + 1] - taucArr[i - 1]) / dw;
+    if (hwGrid[i] >= 0.16 && hwGrid[i] <= 6.8 && dRef[i] > maxSlopeLow) maxSlopeLow = dRef[i];
+  }
+
   let firstPeakIdx = -1;
   const refFloor = lowRefMax * 0.025;
-  const promFloor = lowRefMax * 0.012;
+  const promFloor = lowRefMax * 0.014;
   let valleyVal = lowRefMax;
   for (let i = 2; i < N - 2; i++) {
     const e = hwGrid[i];
-    if (e < 0.12) continue;
+    if (e < 0.16) continue;
     if (e > 6.8) break;
     const v = refArr[i];
     if (v < valleyVal) valleyVal = v;
-    if (v >= refFloor && (v - valleyVal) >= promFloor && v >= refArr[i - 1] && v >= refArr[i + 1] && v >= refArr[i - 2] && v >= refArr[i + 2]) {
+    if (v >= refFloor && (v - valleyVal) >= promFloor && v >= refArr[i - 1] && v >= refArr[i + 1]) {
       firstPeakIdx = i;
       break;
     }
   }
-  if (firstPeakIdx === -1) {
-    firstPeakIdx = 1;
-    for (let i = 1; i < N; i++) {
-      if (hwGrid[i] <= 7.0 && refArr[i] > refArr[firstPeakIdx]) firstPeakIdx = i;
+
+  // Also detect first distinct fundamental absorption shoulder (inflection slope peak followed by plateau/dip before stronger Peak 2)
+  let shoulderApexIdx = -1;
+  let seenInflectIdx = -1;
+  let inflectSlope = 0;
+  for (let i = 2; i < N - 2; i++) {
+    const e = hwGrid[i];
+    if (e < 0.18) continue;
+    if (e > 6.5) break;
+    if (seenInflectIdx < 0) {
+      if (refArr[i] >= lowRefMax * 0.015 && dRef[i] >= maxSlopeLow * 0.10 && dRef[i] >= dRef[i - 1] && dRef[i] >= dRef[i + 1]) {
+        seenInflectIdx = i;
+        inflectSlope = dRef[i];
+      }
+    } else {
+      if (dRef[i] <= inflectSlope * 0.38 || (dRef[i] <= dRef[i - 1] && dRef[i] < dRef[i + 1] && i > seenInflectIdx + 1)) {
+        shoulderApexIdx = i;
+        break;
+      }
     }
   }
 
-  // Track exact Tauc curve peak corresponding to the first fundamental eps2 peak
-  let taucPeakIdx = firstPeakIdx;
-  const maxStep = Math.min(N - 2, firstPeakIdx + 6);
-  while (taucPeakIdx < maxStep && taucArr[taucPeakIdx + 1] >= taucArr[taucPeakIdx]) {
-    taucPeakIdx++;
+  let targetIdx = firstPeakIdx;
+  if (shoulderApexIdx > 0 && (targetIdx < 0 || shoulderApexIdx < targetIdx - 1)) {
+    targetIdx = shoulderApexIdx;
+  }
+  if (targetIdx < 2) {
+    targetIdx = 1;
+    for (let i = 1; i < N; i++) {
+      if (hwGrid[i] <= 7.0 && refArr[i] > refArr[targetIdx]) targetIdx = i;
+    }
+  }
+
+  // Advance cautiously only along local monotonic Tauc peak if targetIdx is an isolated peak (not a shoulder saddle)
+  let taucPeakIdx = targetIdx;
+  if (targetIdx === firstPeakIdx) {
+    const maxStep = Math.min(N - 2, targetIdx + 5);
+    while (taucPeakIdx < maxStep && taucArr[taucPeakIdx + 1] >= taucArr[taucPeakIdx]) {
+      taucPeakIdx++;
+    }
   }
   const pkVal = taucArr[taucPeakIdx] || globalMax;
   let startIdx = taucPeakIdx;
-  while (startIdx > 1 && taucArr[startIdx - 1] <= taucArr[startIdx] && taucArr[startIdx] > pkVal * 0.015) {
+  while (startIdx > 1 && taucArr[startIdx - 1] <= taucArr[startIdx] && taucArr[startIdx] > pkVal * 0.015 && hwGrid[startIdx - 1] >= 0.10) {
     startIdx--;
   }
   const footVal = taucArr[startIdx] || 0;
   const amp = Math.max(1e-12, pkVal - footVal);
 
   let fitPts = [];
-  for (const [loF, hiF] of [[0.25, 0.82], [0.12, 0.88]]) {
+  for (const [loF, hiF] of [[0.25, 0.82], [0.14, 0.90]]) {
     const loV = footVal + amp * loF;
     const hiV = footVal + amp * hiF;
     const cand = [];

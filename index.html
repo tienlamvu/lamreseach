@@ -7029,7 +7029,7 @@
                     </thead>
                     <tbody id="sv-results-tbody">
                       <tr>
-                        <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
+                        <td colspan="15" style="text-align:center; padding:18px; color:#64748b;">
                           No band structures loaded yet.
                         </td>
                       </tr>
@@ -7559,6 +7559,8 @@
                       <option value="eps2" selected>ε₂(ω) Imag</option>
                       <option value="eps1">ε₁(ω) Real</option>
                       <option value="alpha">α(ω) Absorption</option>
+                      <option value="abs2d">A₂D(ω) 2D Absorb. (%)</option>
+                      <option value="sigma2d">σ₂D(ω)/σ₀ Sheet Cond.</option>
                       <option value="n">n(ω) Refractive</option>
                       <option value="k">k(ω) Extinction</option>
                       <option value="reflectivity">R(ω) Reflectivity</option>
@@ -7825,7 +7827,9 @@
                         <th style="text-transform:none;">Δε (∥−⊥)</th>
                         <th style="text-transform:none;">ε<sub>∥</sub>/ε<sub>⊥</sub></th>
                         <th style="text-transform:none;">Δn(0)</th>
+                        <th style="text-transform:none;">r₀ (Å)</th>
                         <th style="text-transform:none;">E<sub>g</sub><sup>opt</sup> (eV)</th>
+                        <th style="text-transform:none;">A₂D (%)</th>
                         <th style="text-transform:none;">α<sub>max</sub> (10⁴)</th>
                         <th style="text-transform:none;">Source</th>
                         <th style="width:28px; padding:6px 3px;"></th>
@@ -7833,7 +7837,7 @@
                     </thead>
                     <tbody id="opt-cases-tbody">
                       <tr>
-                        <td colspan="13" style="text-align:center; padding:18px; color:#64748b;">
+                        <td colspan="15" style="text-align:center; padding:18px; color:#64748b;">
                           No optical cases loaded yet.
                         </td>
                       </tr>
@@ -11640,8 +11644,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=268"
-    onerror="this.src='/static/matsci_tools.js?v=268'"></script>
+  <script src="matsci_tools.js?v=269"
+    onerror="this.src='/static/matsci_tools.js?v=269'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -11654,10 +11658,10 @@
     onerror="this.src='/static/topo_rashba.js?v=254'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=268"
-    onerror="this.src='/static/potential_polar.js?v=268'"></script>
-  <script src="optics_sweep.js?v=264"
-    onerror="this.src='/static/optics_sweep.js?v=264'"></script>
+  <script src="potential_polar.js?v=269"
+    onerror="this.src='/static/potential_polar.js?v=269'"></script>
+  <script src="optics_sweep.js?v=269"
+    onerror="this.src='/static/optics_sweep.js?v=269'"></script>
   <script src="dft_theory.js?v=253"
     onerror="this.src='/static/dft_theory.js?v=253'"></script>
   <script src="app.js?v=263" onerror="this.src='/static/app.js?v=263'"></script>

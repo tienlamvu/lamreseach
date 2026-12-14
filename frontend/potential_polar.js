@@ -726,9 +726,10 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
   out.opticalEps = parse3x3After(/Optical\s+Permittivity\s*\([^)]*\)|Optical\s+Dielectric\s+(?:Constant|Tensor)|Electronic\s+Dielectric\s+Tensor/gi);
   out.staticEps  = parse3x3After(/DC\s+Permittivity\s*\([^)]*\)|Static\s+Dielectric\s+(?:Constant|Tensor)/gi);
 
-  // Piezoelectric stress tensor e_ij (3x6 Voigt, C/m^2)
+  // Piezoelectric stress tensor e_ij (3x6 Voigt, C/m^2) — prefer Proper over Improper if both are printed
+  const properPiezo = [...txt.matchAll(/Proper\s+Piezoelectric\s+(?:Tensor|Stress\s+Constants|Moduli)[^\r\n]*/gi)];
   const piezoRe = /Piezoelectric\s+(?:Tensor|Stress\s+Constants|Moduli)[^\r\n]*/gi;
-  const piezoMatches = [...txt.matchAll(piezoRe)];
+  const piezoMatches = properPiezo.length ? properPiezo : [...txt.matchAll(piezoRe)];
   if (piezoMatches.length) {
     const sec = txt.slice(piezoMatches[piezoMatches.length - 1].index, piezoMatches[piezoMatches.length - 1].index + 2400).split(/\r?\n/);
     const rows = [];

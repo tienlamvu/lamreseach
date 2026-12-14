@@ -81,6 +81,8 @@ function _optQtyMeta(qty) {
     eps1:         { label: "Real Dielectric ε₁(ω)",       sci: "ε_{1}(ω)",      unit: "",            yAxis: "Real Dielectric ε_{1}(ω)" },
     eps2:         { label: "Imag Dielectric ε₂(ω)",       sci: "ε_{2}(ω)",      unit: "",            yAxis: "Imaginary Dielectric ε_{2}(ω)" },
     alpha:        { label: "Absorption α(ω)",             sci: "α(ω)",          unit: "10⁴ cm⁻¹",    yAxis: "Absorption α(ω) (10^{4} cm^{-1})", scale: 1e-4 },
+    abs2d:        { label: "2D Sheet Absorbance A₂D(ω)",  sci: "A_{2D}(ω)",     unit: "%",           yAxis: "2D Sheet Absorbance A_{2D}(ω) (%)" },
+    sigma2d:      { label: "2D Sheet Cond. σ₂D(ω)/σ₀",    sci: "σ_{2D}(ω)/σ_{0}", unit: "σ₀",        yAxis: "Normalized Sheet Cond. σ_{2D}/σ_{0}" },
     n:            { label: "Refractive Index n(ω)",       sci: "n(ω)",          unit: "",            yAxis: "Refractive Index n(ω)" },
     k:            { label: "Extinction Coeff k(ω)",       sci: "k(ω)",          unit: "",            yAxis: "Extinction Coefficient k(ω)" },
     reflectivity: { label: "Reflectivity R(ω)",           sci: "R(ω)",          unit: "%",           yAxis: "Reflectivity R(ω) (%)", scale: 100.0 },
@@ -224,7 +226,7 @@ function _optRampColor(idx, total) {
 //    Piezoelectric / Electro-Optic Coupling Physics Engine
 // ============================================================================
 
-function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALPHA_MS_CONST) {
+function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALPHA_MS_CONST, ctxGeom = null) {
   const N = hwGrid.length;
   const nArr = new Array(N);
   const kArr = new Array(N);
@@ -232,12 +234,23 @@ function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALP
   const reflPct = new Array(N);
   const lossArr = new Array(N);
   const sigma1SCm = new Array(N);
+  const abs2dPct = new Array(N);
+  const sigma2dRatio = new Array(N);
+  const nEffArr = new Array(N);
   const taucDirect = new Array(N);
 
+  const cLenA = Number(ctxGeom?.cLenA) || 18.75;
+  const volA3 = Number(ctxGeom?.volA3) || 175.0;
+  const eps1CellSrc = Array.isArray(ctxGeom?.eps1Cell) ? ctxGeom.eps1Cell : eps1;
+  const eps2CellSrc = Array.isArray(ctxGeom?.eps2Cell) ? ctxGeom.eps2Cell : eps2;
+
+  let intWe2 = 0;
+  let kkInt = 0;
   for (let i = 0; i < N; i++) {
     const w = hwGrid[i];
     const e1 = eps1[i];
     const e2 = Math.max(0, eps2[i]);
+    const e2Cell = Math.max(0, eps2CellSrc[i]);
     const modE = Math.hypot(e1, e2);
     const n = Math.sqrt(Math.max(0, 0.5 * (modE + e1)));
     const k = Math.sqrt(Math.max(0, 0.5 * (modE - e1)));
@@ -246,6 +259,19 @@ function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALP
     const refl = ((n - 1) * (n - 1) + k * k) / denomR;
     const loss = e2 / Math.max(1e-9, e1 * e1 + e2 * e2);
     const sig1 = OPT_SIGMA1_S_CM_CONST * w * e2;
+    // Exact 2D vacuum-invariant optical sheet observables (Matthes-Pulci-Bechstedt PRB 2016)
+    abs2dPct[i] = ((w * cLenA) / 1973.269804) * e2Cell * 100.0;
+    sigma2dRatio[i] = ((w * cLenA) / 45.24212) * e2Cell;
+    if (i > 0) {
+      const dw = hwGrid[i] - hwGrid[i - 1];
+      const wPrev = hwGrid[i - 1];
+      const e2Prev = Math.max(0, eps2CellSrc[i - 1]);
+      intWe2 += 0.5 * (wPrev * e2Prev + w * e2Cell) * dw;
+      kkInt += 0.5 * (Math.max(0, eps2[i - 1]) / Math.max(0.02, wPrev) + e2 / Math.max(0.02, w)) * dw;
+    }
+    // Effective valence electron f-sum rule count: N_eff = 4.61942e-4 * V_A3 * int w*eps2 dw
+    nEffArr[i] = 4.61942e-4 * volA3 * intWe2;
+
     nArr[i] = n;
     kArr[i] = k;
     alphaCm[i] = alpha;
@@ -258,24 +284,34 @@ function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALP
 
   let taucGapEv = 0;
   if (typeof fitTaucLinearEdge === "function") {
-    const fit = fitTaucLinearEdge(hwGrid, taucDirect, 0, eps2);
+    const taucArrUse = Array.isArray(ctxGeom?.taucRef) ? ctxGeom.taucRef : taucDirect;
+    const eps2FitUse = Array.isArray(ctxGeom?.eps2Fit) ? ctxGeom.eps2Fit : eps2;
+    const fit = fitTaucLinearEdge(hwGrid, taucArrUse, 0, eps2FitUse);
     if (fit && Number.isFinite(fit.gapEv) && fit.gapEv > 0.05) taucGapEv = fit.gapEv;
   } else {
-    // Fallback onset threshold where eps2 exceeds 5% of peak
     const mx = Math.max(...eps2, 0);
     for (let i = 0; i < N; i++) {
       if (hwGrid[i] > 0.15 && eps2[i] >= mx * 0.05) { taucGapEv = hwGrid[i]; break; }
     }
   }
 
-  let maxAlpha = 0, maxAlphaE = 0, maxEps2 = 0, maxEps2E = 0;
+  let maxAlpha = 0, maxAlphaE = 0, maxEps2 = 0, maxEps2E = 0, maxAbs2dPct = 0, maxAbs2dE = 0;
   for (let i = 0; i < N; i++) {
     if (alphaCm[i] > maxAlpha) { maxAlpha = alphaCm[i]; maxAlphaE = hwGrid[i]; }
     if (eps2[i] > maxEps2) { maxEps2 = eps2[i]; maxEps2E = hwGrid[i]; }
+    if (abs2dPct[i] > maxAbs2dPct) { maxAbs2dPct = abs2dPct[i]; maxAbs2dE = hwGrid[i]; }
   }
   const eps1Static = eps1[0];
+  const eps1StaticCell = eps1CellSrc[0];
   const nStatic = nArr[0];
-  // Interpolate visible 550 nm (2.254 eV) refractive index
+  // Exact 2D Rytova-Keldysh screening length r0 = (c/2)*(eps1_cell(0) - 1) [A] & polarizability alpha_2D = r0/(2*pi)
+  const r0Ang = Math.max(0, 0.5 * cLenA * (eps1StaticCell - 1.0));
+  const alpha2dAng = r0Ang / (2.0 * Math.PI);
+  const kkCheckEv = 1.0 + (2.0 / Math.PI) * kkInt;
+  const kkCoverageRatio = Math.abs(eps1Static - 1.0) > 1e-4
+    ? Math.min(1.5, Math.max(0.0, (kkCheckEv - 1.0) / (eps1Static - 1.0)))
+    : 1.0;
+
   let nVis550 = nArr[0];
   for (let i = 0; i < N - 1; i++) {
     if (hwGrid[i] <= 2.254 && hwGrid[i + 1] >= 2.254) {
@@ -290,18 +326,64 @@ function _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, alphaConst = OPT_ALP
     reflectivity: reflPct,
     loss: lossArr,
     sigma1: sigma1SCm,
+    abs2dPct,
+    sigma2dRatio,
+    nEffArr,
+    nEffMax: nEffArr[N - 1] || 0,
+    taucDirect,
     taucGapEv,
     eps1Static,
+    eps1StaticCell,
     nStatic,
     nVis550,
+    r0Ang,
+    alpha2dAng,
+    kkCoverageRatio,
     maxAlpha,
     maxAlphaE,
     maxEps2,
-    maxEps2E
+    maxEps2E,
+    maxAbs2dPct,
+    maxAbs2dE
   };
 }
 
-function _optSolveFromXcds(xcdList, hwGrid, scissorsEv) {
+// Frequency-dependent Laturia (2018) complex 2D vacuum renormalization for in-plane (||) and out-of-plane (perp)
+function _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3) {
+  const N = hwGrid.length;
+  const is2D = Number.isFinite(cLenA) && Number.isFinite(dEffA) && cLenA > dEffA * 1.15;
+  if (!is2D || !cellPar || !cellPerp) return { dirPar2D: cellPar, dirPerp2D: cellPerp };
+  const ratio = cLenA / Math.max(0.5, dEffA);
+
+  const e1Par2D = new Array(N), e2Par2D = new Array(N);
+  const e1Perp2D = new Array(N), e2Perp2D = new Array(N);
+  for (let i = 0; i < N; i++) {
+    e1Par2D[i] = 1.0 + ratio * (cellPar.eps1[i] - 1.0);
+    e2Par2D[i] = Math.max(0, ratio * cellPar.eps2[i]);
+
+    // Complex capacitor-in-series: 1/eps_perp_2D = 1 - ratio*(1 - 1/eps_perp_cell)
+    const ep1 = cellPerp.eps1[i];
+    const ep2 = Math.max(0, cellPerp.eps2[i]);
+    const mag2 = Math.max(1e-9, ep1 * ep1 + ep2 * ep2);
+    const eta1 = ep1 / mag2;
+    const eta2 = -ep2 / mag2; // <= 0
+    const a = 1.0 - ratio * (1.0 - eta1);
+    const b = ratio * eta2;    // <= 0
+    const aSafe = a >= 0 ? Math.max(0.03, a) : Math.min(-0.03, a);
+    const den2 = Math.max(1e-6, aSafe * aSafe + b * b);
+    e1Perp2D[i] = aSafe / den2;
+    e2Perp2D[i] = Math.max(0, -b / den2);
+  }
+  const dirPar2D = _optDeriveFullConstantsFromEps(hwGrid, e1Par2D, e2Par2D, OPT_ALPHA_MS_CONST, {
+    cLenA, volA3, eps1Cell: cellPar.eps1, eps2Cell: cellPar.eps2, taucRef: cellPar.taucDirect, eps2Fit: cellPar.eps2
+  });
+  const dirPerp2D = _optDeriveFullConstantsFromEps(hwGrid, e1Perp2D, e2Perp2D, OPT_ALPHA_MS_CONST, {
+    cLenA, volA3, eps1Cell: cellPerp.eps1, eps2Cell: cellPerp.eps2, taucRef: cellPerp.taucDirect, eps2Fit: cellPerp.eps2
+  });
+  return { dirPar2D, dirPerp2D };
+}
+
+function _optSolveFromXcds(xcdList, hwGrid, scissorsEv, ctxGeom = null) {
   const N = hwGrid.length;
   const interp = typeof interpSortedXY === "function" ? interpSortedXY : ((pts, x) => pts[0]?.[1] || 0);
   const kk = typeof kramersKronigTransform === "function" ? kramersKronigTransform : ((w, e2, off) => w.map(() => off));
@@ -351,7 +433,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv) {
       const p1 = wF.map((w, i) => [w, e1F[i]]), p2 = wF.map((w, i) => [w, e2F[i]]);
       for (let i = 0; i < N; i++) { eps1[i] = interp(p1, hwGrid[i]); eps2[i] = interp(p2, hwGrid[i]); }
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
   }
   if (nPts && kPts) {
     for (let i = 0; i < N; i++) {
@@ -361,7 +443,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv) {
       eps1[i] = n * n - k * k;
       eps2[i] = 2 * n * k;
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
   }
   if (absPts) {
     const fullMax = Math.max(hwGrid[N - 1], absPts[absPts.length - 1][0]);
@@ -385,7 +467,7 @@ function _optSolveFromXcds(xcdList, hwGrid, scissorsEv) {
       eps1[i] = n * n - k * k;
       eps2[i] = 2 * n * k;
     }
-    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2);
+    return _optDeriveFullConstantsFromEps(hwGrid, eps1, eps2, OPT_ALPHA_MS_CONST, ctxGeom);
   }
   return null;
 }
@@ -420,9 +502,16 @@ function _optRecomputeAll() {
   const hwGrid = new Array(N);
   for (let i = 0; i < N; i++) hwGrid[i] = 0.02 + (emax - 0.02) * (i / (N - 1));
 
-  // Step 1: Solve directional optical spectra + dielectric + piezo + symmetry for each case
+  // Step 1: Solve directional optical spectra + 2D vacuum renormalization + dielectric + piezo + symmetry
   for (const c of S.cases) {
-    let dirPar = null, dirPerp = null, dirPoly = null;
+    const p = c.polar || {};
+    const crys = c.crys || { aLen: 3.27, bLen: 3.27, cLen: 18.75, areaXY: 9.25, vol: 173.5, dOuterA: 3.25, formula: "Material", atoms: [] };
+    const cLenA = Number(crys.cLen) || 18.75;
+    const volA3 = Number(crys.vol) || ((Number(crys.areaXY) || 9.25) * cLenA);
+    const ctxGeom = { cLenA, volA3 };
+
+    let cellPar = null, cellPerp = null, cellPoly = null;
+    let wpParEv = null, wpPerpEv = null;
     let sourceTag = "None";
 
     if (c.opticalTensor && typeof projectOpticalTensor6 === "function" && typeof solveOpticsFromRawHist === "function") {
@@ -433,42 +522,45 @@ function _optRecomputeAll() {
       const sPar  = solveOpticsFromRawHist(hPar,  T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
       const sPerp = solveOpticsFromRawHist(hPerp, T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
       const sPoly = solveOpticsFromRawHist(hPoly, T.dE || 0.05, T.e_max || 60, hwGrid, smearingEv, scissorsEv, false, 0, 0.05, OPT_ALPHA_MS_CONST);
-      dirPar  = _optDeriveFullConstantsFromEps(hwGrid, sPar.eps1,  sPar.eps2);
-      dirPerp = _optDeriveFullConstantsFromEps(hwGrid, sPerp.eps1, sPerp.eps2);
-      dirPoly = _optDeriveFullConstantsFromEps(hwGrid, sPoly.eps1, sPoly.eps2);
-      sourceTag = `Exact 3×3 *.ome_bin`;
+      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, sPar.eps1,  sPar.eps2,  OPT_ALPHA_MS_CONST, ctxGeom);
+      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, sPerp.eps1, sPerp.eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, sPoly.eps1, sPoly.eps2, OPT_ALPHA_MS_CONST, ctxGeom);
+      if (Array.isArray(T.plasma_ev) && T.plasma_ev.length >= 3) {
+        const wx = Number(T.plasma_ev[0]) || 0, wy = Number(T.plasma_ev[1]) || 0, wz = Number(T.plasma_ev[2]) || 0;
+        wpParEv = Math.sqrt(Math.max(0, 0.5 * (wx * wx + wy * wy)));
+        wpPerpEv = Math.abs(wz);
+      }
+      sourceTag = "Exact 3×3 *.ome_bin";
     } else if (c.demoSpecGenerator) {
       const gen = c.demoSpecGenerator(hwGrid, smearingEv, scissorsEv);
-      dirPar  = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Par,  gen.eps2Par);
-      dirPerp = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Perp, gen.eps2Perp);
+      cellPar  = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Par,  gen.eps2Par,  OPT_ALPHA_MS_CONST, ctxGeom);
+      cellPerp = _optDeriveFullConstantsFromEps(hwGrid, gen.eps1Perp, gen.eps2Perp, OPT_ALPHA_MS_CONST, ctxGeom);
       const e1P = hwGrid.map((_, i) => (2 * gen.eps1Par[i] + gen.eps1Perp[i]) / 3);
       const e2P = hwGrid.map((_, i) => (2 * gen.eps2Par[i] + gen.eps2Perp[i]) / 3);
-      dirPoly = _optDeriveFullConstantsFromEps(hwGrid, e1P, e2P);
+      cellPoly = _optDeriveFullConstantsFromEps(hwGrid, e1P, e2P, OPT_ALPHA_MS_CONST, ctxGeom);
       sourceTag = "Demo 3×3 Tensor";
     } else if (Array.isArray(c.opticalXcds) && c.opticalXcds.length) {
       // Separate in-plane vs out-of-plane XCD files if user exported directional XCDs
       const zXcds = c.opticalXcds.filter(x => /(?:^|[_\-\s(])(z|zz|out|perp|001)(?:$|[_\-\s.)])/i.test(`${x.filename} ${x.title}`));
       const xyXcds = c.opticalXcds.filter(x => !zXcds.includes(x));
-      const base = _optSolveFromXcds(xyXcds.length ? xyXcds : c.opticalXcds, hwGrid, scissorsEv);
-      const zSol = zXcds.length ? _optSolveFromXcds(zXcds, hwGrid, scissorsEv) : null;
-      dirPar = base;
-      dirPerp = zSol || base;
-      dirPoly = base;
+      const base = _optSolveFromXcds(xyXcds.length ? xyXcds : c.opticalXcds, hwGrid, scissorsEv, ctxGeom);
+      const zSol = zXcds.length ? _optSolveFromXcds(zXcds, hwGrid, scissorsEv, ctxGeom) : null;
+      cellPar = base;
+      cellPerp = zSol || base;
+      cellPoly = base;
       sourceTag = zSol ? "Directional .xcd (∥ & ⊥)" : "Exported .xcd / CSV";
     }
 
-    const p = c.polar || {};
-    const crys = c.crys || { aLen: 3.27, bLen: 3.27, cLen: 18.75, areaXY: 9.25, vol: 173.5, dOuterA: 3.25, formula: "Material", atoms: [] };
     const symmetry = typeof _polAnalyzeCrystalSymmetry === "function"
       ? _polAnalyzeCrystalSymmetry(p, crys)
       : { sgStr: p.spaceGroup || "—", pointGroup: "—", crystalSystem: "—", isCentrosymmetric: false, isPolar: false, isPiezoAllowed: false, shortTag: "—", centroLabel: "—", polarLabel: "—", deltaNcsRmsA: null };
 
-    // Electronic static dielectric ε_∞ (prefer DFPT opticalEps if present in .castep, else KK ε1(0))
+    // Electronic static dielectric ε_∞ (prefer DFPT opticalEps if present in .castep, else KK ε1(0) of simulation cell)
     const optMat = p.opticalEps;
     const dcMat  = p.staticEps;
-    const epsInfXX = optMat ? optMat[0][0] : (dirPar ? dirPar.eps1Static : NaN);
-    const epsInfYY = optMat ? optMat[1][1] : (dirPar ? dirPar.eps1Static : NaN);
-    const epsInfZZ = optMat ? optMat[2][2] : (dirPerp ? dirPerp.eps1Static : NaN);
+    const epsInfXX = optMat ? optMat[0][0] : (cellPar ? cellPar.eps1Static : NaN);
+    const epsInfYY = optMat ? optMat[1][1] : (cellPar ? cellPar.eps1Static : NaN);
+    const epsInfZZ = optMat ? optMat[2][2] : (cellPerp ? cellPerp.eps1Static : NaN);
     const epsParCellInf  = (Number.isFinite(epsInfXX) && Number.isFinite(epsInfYY)) ? 0.5 * (epsInfXX + epsInfYY) : NaN;
     const epsPerpCellInf = epsInfZZ;
 
@@ -478,8 +570,23 @@ function _optRecomputeAll() {
     const epsIonPerpCell = (Number.isFinite(eps0PerpCell) && Number.isFinite(epsPerpCellInf)) ? (eps0PerpCell - epsPerpCellInf) : NaN;
 
     // 2D Vacuum-Renormalized Effective Dielectric Constants (Laturia et al., 2018)
-    const renInf = _optRenorm2dDielectric(epsParCellInf, epsPerpCellInf, crys.cLen, dEffA);
-    const renDC  = dcMat ? _optRenorm2dDielectric(eps0ParCell, eps0PerpCell, crys.cLen, dEffA) : null;
+    const renInf = _optRenorm2dDielectric(epsParCellInf, epsPerpCellInf, cLenA, dEffA);
+    const renDC  = dcMat ? _optRenorm2dDielectric(eps0ParCell, eps0PerpCell, cLenA, dEffA) : null;
+
+    // Full frequency-dependent complex 2D slab spectra (Laturia 2018) when enabled & 2D vacuum detected
+    let dirPar = cellPar, dirPerp = cellPerp, dirPoly = cellPoly;
+    if (S.use2dRenorm && renInf.is2D && cellPar && cellPerp) {
+      const r2 = _optRenorm2dSpectra(cellPar, cellPerp, hwGrid, cLenA, dEffA, volA3);
+      dirPar = r2.dirPar2D;
+      if (Number.isFinite(renInf.epsPerp2D)) dirPerp = r2.dirPerp2D;
+      if (cellPoly) {
+        const e1Poly2D = hwGrid.map((_, i) => (2 * dirPar.eps1[i] + dirPerp.eps1[i]) / 3);
+        const e2Poly2D = hwGrid.map((_, i) => (2 * dirPar.eps2[i] + dirPerp.eps2[i]) / 3);
+        dirPoly = _optDeriveFullConstantsFromEps(hwGrid, e1Poly2D, e2Poly2D, OPT_ALPHA_MS_CONST, {
+          cLenA, volA3, eps1Cell: cellPoly.eps1, eps2Cell: cellPoly.eps2, taucRef: cellPoly.taucDirect, eps2Fit: cellPoly.eps2
+        });
+      }
+    }
 
     const epsParActive  = (S.use2dRenorm && renInf.is2D && Number.isFinite(renInf.epsPar2D))  ? renInf.epsPar2D  : epsParCellInf;
     const epsPerpActive = (S.use2dRenorm && renInf.is2D && Number.isFinite(renInf.epsPerp2D)) ? renInf.epsPerp2D : epsPerpCellInf;
@@ -491,7 +598,7 @@ function _optRecomputeAll() {
 
     // Birefringence Δn(ω) = n_∥(ω) - n_⊥(ω) (and 2D-effective static Δn_2D = sqrt(ε_∥) - sqrt(ε_⊥))
     const birefArr = (dirPar && dirPerp) ? hwGrid.map((_, i) => dirPar.nArr[i] - dirPerp.nArr[i]) : null;
-    const birefStaticCell = (dirPar && dirPerp) ? (dirPar.nStatic - dirPerp.nStatic) : NaN;
+    const birefStaticCell = (cellPar && cellPerp) ? (cellPar.nStatic - cellPerp.nStatic) : NaN;
     const birefStatic2D = (Number.isFinite(epsParActive) && Number.isFinite(epsPerpActive) && epsParActive > 0 && epsPerpActive > 0)
       ? (Math.sqrt(epsParActive) - Math.sqrt(epsPerpActive)) : NaN;
     const birefVis550 = (dirPar && dirPerp) ? (dirPar.nVis550 - dirPerp.nVis550) : NaN;
@@ -501,7 +608,7 @@ function _optRecomputeAll() {
     const dMat = p.piezoStrainD || null;
     let piezoSummary = null;
     if (eMat) {
-      const cFactor2D = crys.cLen; // 1 C/m^2 * 1 Å = 10^-10 C/m!
+      const cFactor2D = cLenA; // 1 C/m^2 * 1 Å = 10^-10 C/m!
       piezoSummary = {
         eMat,
         dMat,
@@ -519,9 +626,26 @@ function _optRecomputeAll() {
     }
 
     const activeSpec = S.polMode === "outplane" ? dirPerp : (S.polMode === "poly" ? dirPoly : dirPar);
+    const dftGapEv = Number.isFinite(c.opticalTensor?.band_gap_ev)
+      ? c.opticalTensor.band_gap_ev
+      : (Number.isFinite(c.bandGapDft) ? c.bandGapDft : null);
+    const dftDirectGapEv = Number.isFinite(c.opticalTensor?.direct_gap_ev)
+      ? c.opticalTensor.direct_gap_ev
+      : (Number.isFinite(c.bandDirectGapDft) ? c.bandDirectGapDft : null);
+    const dftIsDirect = (dftGapEv !== null && dftDirectGapEv !== null)
+      ? (Math.abs(dftGapEv - dftDirectGapEv) <= 0.025)
+      : (typeof c.dftIsDirect === "boolean" ? c.dftIsDirect : null);
+    const hasExplicitNoGap = (c.opticalTensor?.occ_mode === "fermi_smear") || (c.opticalTensor?.has_gap === false) || (c.bandGapInfo && c.bandGapInfo.hasGap === false);
+    const isMetallic = Boolean(hasExplicitNoGap || (dftGapEv !== null && dftGapEv <= 0.03));
+
+    const r0Ang = cellPar ? cellPar.r0Ang : (Number.isFinite(epsParCellInf) ? Math.max(0, 0.5 * cLenA * (epsParCellInf - 1.0)) : NaN);
+    const alpha2dAng = Number.isFinite(r0Ang) ? (r0Ang / (2.0 * Math.PI)) : NaN;
 
     c.metrics = {
       hwGrid,
+      cellPar,
+      cellPerp,
+      cellPoly,
       dirPar,
       dirPerp,
       dirPoly,
@@ -543,12 +667,21 @@ function _optRecomputeAll() {
       birefStaticCell,
       birefStatic2D,
       birefVis550,
+      r0Ang,
+      alpha2dAng,
+      nEffMax: cellPar ? cellPar.nEffMax : NaN,
+      kkCoverageRatio: cellPar ? cellPar.kkCoverageRatio : NaN,
+      maxAbs2dPct: activeSpec ? activeSpec.maxAbs2dPct : (cellPar ? cellPar.maxAbs2dPct : NaN),
+      maxAbs2dE: activeSpec ? activeSpec.maxAbs2dE : (cellPar ? cellPar.maxAbs2dE : NaN),
       egOptPar: dirPar ? dirPar.taucGapEv : NaN,
       egOptPerp: dirPerp ? dirPerp.taucGapEv : NaN,
       egOptActive: activeSpec ? activeSpec.taucGapEv : NaN,
-      dftGapEv: Number.isFinite(c.opticalTensor?.band_gap_ev)
-        ? c.opticalTensor.band_gap_ev
-        : (Number.isFinite(c.bandGapDft) ? c.bandGapDft : null),
+      dftGapEv,
+      dftDirectGapEv,
+      dftIsDirect,
+      wpParEv,
+      wpPerpEv,
+      isMetallic,
       maxAlphaActive: activeSpec ? activeSpec.maxAlpha : NaN,
       maxAlphaEActive: activeSpec ? activeSpec.maxAlphaE : NaN,
       piezoSummary,
@@ -556,20 +689,23 @@ function _optRecomputeAll() {
     };
   }
 
-  // Step 2: Sweep-Level Electro-Optic Tuning, Dielectric Tunability, Optical Stark Gap Shift & Sweep Piezo d33
+  // Step 2: Sweep-Level Electro-Optic Tuning (Pockels + Kerr), Dielectric Tunability, Stark Shift & Electrostriction
   const enabled = S.cases.filter(c => c.enabled && c.metrics).sort((a, b) => a.paramVal - b.paramVal);
-  const distinctX = new Set(enabled.map(c => Number(c.paramVal.toFixed(6)))).size;
+  const semiPts = enabled.filter(c => !c.metrics.isMetallic);
+  const fitPool = semiPts.length >= 2 ? semiPts : enabled;
+  const distinctX = new Set(fitPool.map(c => Number(c.paramVal.toFixed(6)))).size;
   const isEfield = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
 
   let epsParFit = null, epsPerpFit = null, egFit = null;
   let tunabilityParPct = null, tunabilityPerpPct = null;
-  let dEg_dE = null, dnPar_dE = null, pockelsEffPmV = null, invPiezoD33_pmV = null;
+  let dEg_dE = null, d2Eg_dE2 = null;
+  let dnPar_dE = null, pockelsEffPmV = null, pockelsPerpPmV = null, pockelsRcPmV = null, kerrEff_1e20 = null;
+  let invPiezoD33_pmV = null, electrostrictionM33 = null;
 
-  if (enabled.length >= 2 && distinctX >= 2) {
-    const xs = enabled.map(c => c.paramVal);
+  if (fitPool.length >= 2 && distinctX >= 2) {
     const deg = S.fitMode === "quad" ? 2 : 1;
 
-    const parPts = enabled.filter(c => Number.isFinite(c.metrics.epsParActive));
+    const parPts = fitPool.filter(c => Number.isFinite(c.metrics.epsParActive));
     if (parPts.length >= 2) {
       epsParFit = _optSolvePolyFit(parPts.map(c => c.paramVal), parPts.map(c => c.metrics.epsParActive), deg);
       const vals = parPts.map(c => c.metrics.epsParActive);
@@ -577,7 +713,7 @@ function _optRecomputeAll() {
       if (ref0 > 1e-6) tunabilityParPct = 100.0 * (Math.max(...vals) - Math.min(...vals)) / ref0;
     }
 
-    const perpPts = enabled.filter(c => Number.isFinite(c.metrics.epsPerpActive));
+    const perpPts = fitPool.filter(c => Number.isFinite(c.metrics.epsPerpActive));
     if (perpPts.length >= 2) {
       epsPerpFit = _optSolvePolyFit(perpPts.map(c => c.paramVal), perpPts.map(c => c.metrics.epsPerpActive), deg);
       const vals = perpPts.map(c => c.metrics.epsPerpActive);
@@ -585,33 +721,61 @@ function _optRecomputeAll() {
       if (ref0 > 1e-6) tunabilityPerpPct = 100.0 * (Math.max(...vals) - Math.min(...vals)) / ref0;
     }
 
-    const egPts = enabled.filter(c => Number.isFinite(c.metrics.egOptPar) && c.metrics.egOptPar > 0.05);
+    const egPts = fitPool.filter(c => Number.isFinite(c.metrics.egOptPar) && c.metrics.egOptPar > 0.05);
     if (egPts.length >= 2) {
       egFit = _optSolvePolyFit(egPts.map(c => c.paramVal), egPts.map(c => c.metrics.egOptPar), deg);
       const linEg = _optSolvePolyFit(egPts.map(c => c.paramVal), egPts.map(c => c.metrics.egOptPar), 1);
       if (linEg) dEg_dE = linEg.coeffs[1];
+      if (egPts.length >= 3 && new Set(egPts.map(c => Number(c.paramVal.toFixed(6)))).size >= 3) {
+        const quadEg = _optSolvePolyFit(egPts.map(c => c.paramVal), egPts.map(c => c.metrics.egOptPar), 2);
+        if (quadEg) d2Eg_dE2 = 2.0 * quadEg.coeffs[2];
+      }
     }
 
-    // Linear electro-optic (Pockels) coefficient r_eff = -(2 / n^3) * (dn / dE)
+    // Linear Pockels (r_eff,|| = r_13, r_eff,perp = r_33, r_c = r_33 - (n_par/n_perp)^3 r_13) & Quadratic Kerr s_eff
     if (isEfield && parPts.length >= 2) {
-      const nVals = parPts.map(c => Math.sqrt(Math.max(1.0, c.metrics.epsParActive)));
-      const linN = _optSolvePolyFit(parPts.map(c => c.paramVal), nVals, 1);
+      const nParVals = parPts.map(c => Math.sqrt(Math.max(1.0, c.metrics.epsParActive)));
+      const linN = _optSolvePolyFit(parPts.map(c => c.paramVal), nParVals, 1);
+      let nPar0 = null;
       if (linN) {
         dnPar_dE = linN.coeffs[1]; // (Å/V)
-        const n0 = Math.max(1.0, linN.coeffs[0]);
-        // 1 Å/V = 100 pm/V
-        pockelsEffPmV = -(2.0 / (n0 * n0 * n0)) * dnPar_dE * 100.0;
+        nPar0 = Math.max(1.0, linN.coeffs[0]);
+        pockelsEffPmV = -(2.0 / (nPar0 * nPar0 * nPar0)) * dnPar_dE * 100.0; // 1 Å/V = 100 pm/V
       }
-      // Inverse piezoelectric d33 from slab thickness strain vs E_z (if slab thickness varies across sweep)
+      if (parPts.length >= 3 && new Set(parPts.map(c => Number(c.paramVal.toFixed(6)))).size >= 3) {
+        const quadN = _optSolvePolyFit(parPts.map(c => c.paramVal), nParVals, 2);
+        if (quadN && nPar0) {
+          // Δ(1/n^2) = s_eff * E^2 -> s_eff = -(2 / n0^3) * c2 [Å^2/V^2 = 10^-20 m^2/V^2]
+          kerrEff_1e20 = -(2.0 / (nPar0 * nPar0 * nPar0)) * quadN.coeffs[2];
+        }
+      }
+      if (perpPts.length >= 2) {
+        const nPerpVals = perpPts.map(c => Math.sqrt(Math.max(1.0, c.metrics.epsPerpActive)));
+        const linNPerp = _optSolvePolyFit(perpPts.map(c => c.paramVal), nPerpVals, 1);
+        if (linNPerp) {
+          const nPerp0 = Math.max(1.0, linNPerp.coeffs[0]);
+          pockelsPerpPmV = -(2.0 / (nPerp0 * nPerp0 * nPerp0)) * linNPerp.coeffs[1] * 100.0;
+          if (pockelsEffPmV !== null && nPar0) {
+            const nr3 = Math.pow(nPar0 / nPerp0, 3);
+            pockelsRcPmV = pockelsPerpPmV - nr3 * pockelsEffPmV;
+          }
+        }
+      }
+
+      // Symmetry-guarded inverse piezoelectric d33 & purely-allowed electrostriction M33 from slab thickness strain
       const dSlabPts = enabled.filter(c => Number.isFinite(c.crys?.dOuterA) && c.crys.dOuterA > 0.5);
-      if (dSlabPts.length >= 2) {
+      if (dSlabPts.length >= 2 && new Set(dSlabPts.map(c => Number(c.paramVal.toFixed(6)))).size >= 2) {
         const dVals = dSlabPts.map(c => c.crys.dOuterA);
         if (Math.max(...dVals) - Math.min(...dVals) > 1e-5) {
           const linD = _optSolvePolyFit(dSlabPts.map(c => c.paramVal), dVals, 1);
           const d0 = dSlabPts.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), dSlabPts[0]).crys.dOuterA;
-          if (linD && d0 > 0.5) {
-            // strain/E = (dd / d0) / dE [Å/V] -> * 100 = pm/V = pC/N
-            invPiezoD33_pmV = (linD.coeffs[1] / d0) * 100.0;
+          const allCentro = dSlabPts.every(c => c.metrics.symmetry?.isCentrosymmetric && !c.metrics.symmetry?.isPiezoAllowed);
+          if (linD && d0 > 0.5 && !allCentro) {
+            invPiezoD33_pmV = (linD.coeffs[1] / d0) * 100.0; // pm/V = pC/N
+          }
+          if (dSlabPts.length >= 3 && d0 > 0.5 && new Set(dSlabPts.map(c => Number(c.paramVal.toFixed(6)))).size >= 3) {
+            const quadD = _optSolvePolyFit(dSlabPts.map(c => c.paramVal), dVals, 2);
+            if (quadD) electrostrictionM33 = quadD.coeffs[2] / d0; // Å^2/V^2 = 10^-20 m^2/V^2
           }
         }
       }
@@ -621,6 +785,7 @@ function _optRecomputeAll() {
   S.sweepSummary = {
     nTotal: S.cases.length,
     nEnabled: enabled.length,
+    nMetallic: enabled.length - semiPts.length,
     distinctX,
     isEfield,
     epsParFit,
@@ -629,9 +794,14 @@ function _optRecomputeAll() {
     tunabilityParPct,
     tunabilityPerpPct,
     dEg_dE,
+    d2Eg_dE2,
     dnPar_dE,
     pockelsEffPmV,
-    invPiezoD33_pmV
+    pockelsPerpPmV,
+    pockelsRcPmV,
+    kerrEff_1e20,
+    invPiezoD33_pmV,
+    electrostrictionM33
   };
 
   if (S.activeCaseIdx >= S.cases.length) S.activeCaseIdx = Math.max(0, S.cases.length - 1);
@@ -772,7 +942,38 @@ async function loadOptSweepFileList(files, append = true) {
       }
     }
 
+    // Inherit parent-folder .castep / .cell / .param when case has nested Optics/ subfolder (e.g., E_0.2/Optics/)
+    if (dirKey !== "__root__" && dirKey.includes("/")) {
+      const parentKey = dirKey.slice(0, dirKey.lastIndexOf("/"));
+      const parentList = byDir.get(parentKey);
+      if (parentList) {
+        for (const pItem of parentList) {
+          const pLow = pItem.name.toLowerCase();
+          if (pLow.endsWith(".castep")) {
+            const txt = await pItem.file.text();
+            if (!mainCastepText || txt.length > mainCastepText.length) {
+              mainCastepText = txt;
+              if (!filesLoaded.includes(pItem.name)) filesLoaded.push(`../${pItem.name}`);
+            }
+          } else if (pLow.endsWith(".cell")) {
+            const txt = await pItem.file.text();
+            if (!mainCellText || txt.length > mainCellText.length) {
+              mainCellText = txt;
+              if (!filesLoaded.includes(pItem.name)) filesLoaded.push(`../${pItem.name}`);
+            }
+          } else if (pLow.endsWith(".param")) {
+            const txt = await pItem.file.text();
+            if (!paramText || txt.length > paramText.length) {
+              paramText = txt;
+              if (!filesLoaded.includes(pItem.name)) filesLoaded.push(`../${pItem.name}`);
+            }
+          }
+        }
+      }
+    }
+
     const castepForOptics = optCastepText || mainCastepText;
+    const castepCtxForOptics = [optCastepText, mainCastepText, paramText].filter(Boolean).join("\n");
     const castepForPolar  = (mainCastepText && /Optical\s+Permittivity|Piezo|Static\s+Permittivity|EXTERNAL_EFIELD/i.test(mainCastepText))
       ? mainCastepText
       : (optCastepText || mainCastepText);
@@ -804,14 +1005,16 @@ async function loadOptSweepFileList(files, append = true) {
     if (omeEntry && bandsObj && typeof parseCastepOmeBinArrayBuffer === "function") {
       try {
         const ab = await omeEntry.file.arrayBuffer();
-        opticalTensor = parseCastepOmeBinArrayBuffer(ab, bandsObj, cellForOptics, castepForOptics, omeEntry.name, omeEntry.name);
+        opticalTensor = parseCastepOmeBinArrayBuffer(ab, bandsObj, cellForOptics, castepCtxForOptics, omeEntry.name, omeEntry.name);
       } catch (_) {}
     }
 
     const bandGapInfo = (bandsObj && typeof resolveCastepBandsVbmAndGap === "function")
-      ? resolveCastepBandsVbmAndGap(bandsObj, { castepText: castepForOptics })
+      ? resolveCastepBandsVbmAndGap(bandsObj, { castepText: castepCtxForOptics })
       : null;
     const bandGapDft = (bandGapInfo && bandGapInfo.hasGap && Number.isFinite(bandGapInfo.gapEv)) ? bandGapInfo.gapEv : null;
+    const bandDirectGapDft = (bandGapInfo && bandGapInfo.hasGap && Number.isFinite(bandGapInfo.directGapEv)) ? bandGapInfo.directGapEv : null;
+    const dftIsDirect = bandGapInfo ? Boolean(bandGapInfo.isDirect) : null;
 
     const polar = typeof parseCastepPolarizationData === "function"
       ? parseCastepPolarizationData(castepText, paramText, cellText)
@@ -851,7 +1054,10 @@ async function loadOptSweepFileList(files, append = true) {
       enabled: true,
       filesLoaded,
       opticalTensor,
+      bandGapInfo,
       bandGapDft,
+      bandDirectGapDft,
+      dftIsDirect,
       opticalXcds,
       polar,
       crys,
@@ -924,6 +1130,8 @@ function importActiveCastepJobToOptSweep() {
     enabled: true,
     filesLoaded: (job.files || []).map(f => typeof f === "string" ? f : (f.name || "")).filter(Boolean),
     opticalTensor,
+    bandGapDft: Number.isFinite(opticalTensor?.band_gap_ev) ? opticalTensor.band_gap_ev : null,
+    bandDirectGapDft: Number.isFinite(opticalTensor?.direct_gap_ev) ? opticalTensor.direct_gap_ev : null,
     opticalXcds,
     polar,
     crys,
@@ -1427,6 +1635,8 @@ function _optGetSpecSeries(specObj, qty) {
   let arr = specObj.eps2;
   if (qty === "eps1") arr = specObj.eps1;
   else if (qty === "alpha") arr = specObj.alphaCm;
+  else if (qty === "abs2d") arr = specObj.abs2dPct;
+  else if (qty === "sigma2d") arr = specObj.sigma2dRatio;
   else if (qty === "n") arr = specObj.nArr;
   else if (qty === "k") arr = specObj.kArr;
   else if (qty === "reflectivity") arr = specObj.reflectivity;
@@ -1718,35 +1928,64 @@ function _optDrawMainCanvas() {
       pts.forEach(p => {
         const sx = gA.toX(p.x), sy = gA.toY(p.y);
         const isAct = p.c === activeCase;
-        ctx.fillStyle = isAct ? "#b45309" : "#ffffff";
-        ctx.strokeStyle = isAct ? "#78350f" : col;
+        const isMet = Boolean(p.c.metrics?.isMetallic);
+        ctx.fillStyle = isAct ? "#b45309" : (isMet ? "#fef2f2" : "#ffffff");
+        ctx.strokeStyle = isAct ? "#78350f" : (isMet ? "#dc2626" : col);
         ctx.lineWidth = isAct ? 2.4 : 1.8;
-        if (marker === "sq") {
+        if (isMet) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - 5.2); ctx.lineTo(sx + 5.2, sy); ctx.lineTo(sx, sy + 5.2); ctx.lineTo(sx - 5.2, sy);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+        } else if (marker === "sq") {
           ctx.fillRect(sx - 4, sy - 4, 8, 8); ctx.strokeRect(sx - 4, sy - 4, 8, 8);
         } else {
           ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.2 : 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
         if (S.showLabels) {
           _optDrawPillLabel(ctx, p.y.toFixed(2), sx, sy - 7, {
-            font: `700 10px ${st.fontFamily}`, fontPx: 10, color: col, align: "center", valign: "bottom",
+            font: `700 10px ${st.fontFamily}`, fontPx: 10, color: isMet ? "#dc2626" : col, align: "center", valign: "bottom",
             minX: gA.px + 4, maxX: gA.px + gA.pw - 4
           });
         }
       });
     };
+    const drawTrendFitA = (fitObj, col) => {
+      if (!fitObj || S.fitMode === "none" || !enabledSorted.length) return;
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.45;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      const x0 = Math.min(...xs), x1 = Math.max(...xs);
+      for (let i = 0; i <= 50; i++) {
+        const xv = x0 + (x1 - x0) * (i / 50);
+        const sx = gA.toX(xv), sy = gA.toY(fitObj.evalFn(xv));
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
     plotSeriesA(c => c.metrics.eps0ParActive, "#0f766e", [4, 3], "sq");
     plotSeriesA(c => c.metrics.epsParActive,  "#4f46e5", [], "circ");
     plotSeriesA(c => c.metrics.epsPerpActive, "#d97706", [], "sq");
+    drawTrendFitA(sum.epsParFit, "#312e81");
+    drawTrendFitA(sum.epsPerpFit, "#92400e");
     ctx.restore();
     ctx.save();
 
     // Legend + Tunability Box (auto-avoids curves!)
+    const fitTagA = (S.fitMode !== "none" && sum.epsParFit) ? ` (R²=${sum.epsParFit.r2.toFixed(2)})` : "";
     const legA = [
-      { col: "#4f46e5", txt: `ε_{∥}^{∞} (${renTag})${sum.tunabilityParPct != null ? `  [Δ=${sum.tunabilityParPct.toFixed(1)}%]` : ""}` },
+      { col: "#4f46e5", txt: `ε_{∥}^{∞} (${renTag})${sum.tunabilityParPct != null ? `  [Δ=${sum.tunabilityParPct.toFixed(1)}%]` : ""}${fitTagA}` },
       { col: "#d97706", txt: `ε_{⊥}^{∞} (${renTag})${sum.tunabilityPerpPct != null ? `  [Δ=${sum.tunabilityPerpPct.toFixed(1)}%]` : ""}` }
     ];
     if (enabledSorted.some(c => Number.isFinite(c.metrics.eps0ParActive))) {
       legA.push({ col: "#0f766e", txt: `Static ε_{∥}^{0} = ε_{∞} + ε_{ion}` });
+    }
+    if (sum.nMetallic > 0) {
+      legA.push({ col: "#dc2626", txt: `◇ Metallic Closure (${sum.nMetallic} pt${sum.nMetallic > 1 ? "s" : ""})` });
     }
     const pxA = Math.max(10, st.legendSize - 0.5);
     ctx.font = `700 ${pxA}px ${st.fontFamily}`;
@@ -1825,10 +2064,27 @@ function _optDrawMainCanvas() {
       });
       ctx.stroke(); ctx.setLineDash([]);
       if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyEg, gB.px, gB.py, gB.pw, gB.ph, gapPtsB, 9);
+      if (S.fitMode !== "none" && sum.egFit && enabledSorted.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = "#991b1b";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        const x0 = Math.min(...xs), x1 = Math.max(...xs);
+        for (let i = 0; i <= 50; i++) {
+          const xv = x0 + (x1 - x0) * (i / 50);
+          const sx = gB.toX(xv), sy = toYR(sum.egFit.evalFn(xv));
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
       enabledSorted.forEach(c => {
         if (!Number.isFinite(c.metrics.egOptPar) || c.metrics.egOptPar <= 0.05) return;
         const sx = gB.toX(c.paramVal), sy = toYR(c.metrics.egOptPar);
-        ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.8;
+        ctx.fillStyle = "#ffffff"; ctx.strokeStyle = c.metrics.isMetallic ? "#f59e0b" : "#dc2626"; ctx.lineWidth = 1.8;
         ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
       });
       optRightMeta = { rLo, rHi, toYR };
@@ -2333,7 +2589,7 @@ function _optHandleCanvasHover(ev) {
         `ħω = <strong>${eVal.toFixed(2)} eV</strong> (${lamNm.toFixed(0)} nm) • ` +
         `ε<sub>1,∥</sub>/ε<sub>2,∥</sub>: <strong>${sp ? `${sp.eps1[bestI].toFixed(2)} / ${sp.eps2[bestI].toFixed(2)}` : "—"}</strong> • ` +
         `ε<sub>1,⊥</sub>/ε<sub>2,⊥</sub>: <strong>${sz ? `${sz.eps1[bestI].toFixed(2)} / ${sz.eps2[bestI].toFixed(2)}` : "—"}</strong> • ` +
-        `α<sub>∥</sub>: <strong>${sp ? `${(sp.alphaCm[bestI] * 1e-4).toFixed(2)}×10⁴ cm⁻¹` : "—"}</strong> • ` +
+        `A<sub>2D</sub>: <strong>${sp ? `${sp.abs2dPct[bestI].toFixed(2)}%` : "—"}</strong> • ` +
         `Δn: <strong>${m.birefArr ? _optFmtSigned(m.birefArr[bestI], 3) : "—"}</strong>`;
       return;
     }
@@ -2387,8 +2643,11 @@ function _optRenderWorkspaceBox() {
       <span>📁</span>
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${_optEsc(folderDisplay)}</span>
     </div>
-    <div style="font-size:10.5px; color:#0f766e; font-weight:600; margin-bottom:5px;">
+    <div style="font-size:10.5px; color:#0f766e; font-weight:600; margin-bottom:2px;">
       ${m.hasDfptStaticEps ? "✅ DFPT ε₀ & ε∞" : "✅ KK ε∞"} ${m.piezoSummary ? " • ✅ Piezo e/d" : ""} ${m.bornCharges?.length ? " • ✅ Born Z*" : ""}
+    </div>
+    <div style="font-size:10.5px; color:#475569; font-weight:600; margin-bottom:5px;">
+      r₀=${_optFmtFixed(m.r0Ang, 1)} Å • A₂D=${_optFmtFixed(m.maxAbs2dPct, 1)}% • KK=${Number.isFinite(m.kkCoverageRatio) ? `${Math.round(Math.min(150, m.kkCoverageRatio * 100))}%` : "—"}
     </div>
     <details style="font-size:10.5px;">
       <summary style="cursor:pointer; font-weight:700; color:#334155;">📄 Active Case Files (${c.filesLoaded.length})</summary>
@@ -2450,55 +2709,69 @@ function _optRenderSummaryAndKpis() {
     const pz = m.piezoSummary;
     const pzMain = pz
       ? `e<sub>11</sub><sup>2D</sup> = ${_optFmtFixed(pz.e11_2d, 2)} <span class="tr-unit">×10⁻¹⁰ C/m</span>`
-      : (sum.invPiezoD33_pmV !== null ? `d<sub>33</sub><sup>eff</sup> = ${_optFmtSigned(sum.invPiezoD33_pmV, 2)} <span class="tr-unit">pm/V</span>` : (sym.isPiezoAllowed ? "Piezo Allowed" : "Centrosymmetric"));
+      : (sum.invPiezoD33_pmV !== null
+        ? `d<sub>33</sub><sup>eff</sup> = ${_optFmtSigned(sum.invPiezoD33_pmV, 2)} <span class="tr-unit">pm/V</span>`
+        : (sum.electrostrictionM33 !== null
+          ? `M<sub>33</sub> = ${_optFmtSigned(sum.electrostrictionM33, 2)} <span class="tr-unit">×10⁻²⁰ m²/V²</span>`
+          : (sym.isPiezoAllowed ? "Piezo Allowed" : "Centrosymmetric")));
+    const kkPctStr = Number.isFinite(m.kkCoverageRatio) ? `${Math.round(Math.min(150, m.kkCoverageRatio * 100))}%` : "—";
+    const starkSlopeStr = sum.dEg_dE != null
+      ? (sum.d2Eg_dE2 != null ? `${_optFmtSigned(sum.dEg_dE, 3)} | ${_optFmtSigned(sum.d2Eg_dE2, 2)}` : `${_optFmtSigned(sum.dEg_dE, 3)} eV/unit`)
+      : "—";
+    const pockelsStr = sum.pockelsEffPmV != null
+      ? (sum.pockelsRcPmV != null ? `${_optFmtSigned(sum.pockelsEffPmV, 2)} / r<sub>c</sub> ${_optFmtSigned(sum.pockelsRcPmV, 2)}` : `${_optFmtSigned(sum.pockelsEffPmV, 2)} pm/V`)
+      : "—";
+    const dftGapNote = m.isMetallic
+      ? ` • Metallic (DFT E<sub>g</sub>=0${Number.isFinite(m.wpParEv) && m.wpParEv > 0.05 ? `, ω<sub>p,∥</sub>=${m.wpParEv.toFixed(2)}eV` : ""})`
+      : (Number.isFinite(m.dftGapEv) ? ` • DFT E<sub>g</sub>=${m.dftGapEv.toFixed(3)}eV${m.dftIsDirect === true ? " (Dir)" : (m.dftIsDirect === false ? " (Indir)" : "")}` : "");
 
     kpi.innerHTML = `
       <div class="tr-kpi-card" style="border-top-color:#4f46e5;">
         <div class="tr-kpi-hd" style="color:#4f46e5;">📡 Dielectric Response (${renLbl})</div>
         <div class="tr-kpi-main" style="color:#3730a3;">ε<sub>∥</sub> = ${_optFmtFixed(m.epsParActive, 2)} <span class="tr-unit">• ε<sub>⊥</sub> = ${_optFmtFixed(m.epsPerpActive, 2)}</span></div>
         <div class="tr-kpi-grid-rows">
-          <span><strong>Static ε<sub>∥</sub><sup>0</sup>:</strong> ${Number.isFinite(m.eps0ParActive) ? m.eps0ParActive.toFixed(2) : "—"}</span>
-          <span><strong>Static ε<sub>⊥</sub><sup>0</sup>:</strong> ${Number.isFinite(m.eps0PerpActive) ? m.eps0PerpActive.toFixed(2) : "—"}</span>
-          <span><strong>Cell ε<sub>∥</sub>/ε<sub>⊥</sub>:</strong> ${_optFmtFixed(m.epsParCellInf, 2)} / ${_optFmtFixed(m.epsPerpCellInf, 2)}</span>
+          <span><strong>Static ε<sub>∥</sub><sup>0</sup> / ε<sub>⊥</sub><sup>0</sup>:</strong> ${Number.isFinite(m.eps0ParActive) ? `${m.eps0ParActive.toFixed(2)} / ${m.eps0PerpActive.toFixed(2)}` : "—"}</span>
           <span><strong>Tunability:</strong> ${sum.tunabilityParPct != null ? `${sum.tunabilityParPct.toFixed(1)}% (∥)` : "—"}</span>
+          <span><strong>Keldysh r₀ / α₂D:</strong> ${Number.isFinite(m.r0Ang) ? `${m.r0Ang.toFixed(1)} / ${m.alpha2dAng.toFixed(2)} Å` : "—"}</span>
+          <span><strong>Cell ε<sub>∥</sub> / ε<sub>⊥</sub>:</strong> ${_optFmtFixed(m.epsParCellInf, 2)} / ${_optFmtFixed(m.epsPerpCellInf, 2)}</span>
         </div>
-        <div class="tr-kpi-note">${m.renInf?.is2D ? `Vacuum renorm c/d<sub>eff</sub> = ${m.renInf.ratio.toFixed(2)}× (Laturia 2018)` : "Bulk 3D cell dielectric tensor"}</div>
+        <div class="tr-kpi-note">${m.renInf?.is2D ? `Laturia 2D c/d<sub>eff</sub> = ${m.renInf.ratio.toFixed(2)}×` : "Bulk 3D cell dielectric tensor"} • KK Sum: ${kkPctStr} • N<sub>eff</sub>=${Number.isFinite(m.nEffMax) ? m.nEffMax.toFixed(1) : "—"}e</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#059669;">
-        <div class="tr-kpi-hd" style="color:#059669;">💎 Dielectric Anisotropy &amp; Birefringence</div>
+        <div class="tr-kpi-hd" style="color:#059669;">💎 Anisotropy, Pockels &amp; Kerr</div>
         <div class="tr-kpi-main" style="color:#065f46;">Δε = ${_optFmtSigned(m.deltaEps, 2)} <span class="tr-unit">(${_optFmtFixed(m.anisoRatio, 2)}× ratio)</span></div>
         <div class="tr-kpi-grid-rows">
-          <span><strong>Δn (ω→0, 2D):</strong> ${_optFmtSigned(m.birefStatic2D, 3)}</span>
-          <span><strong>Δn (550 nm):</strong> ${_optFmtSigned(m.birefVis550, 3)}</span>
+          <span><strong>Δn(0) / 550nm:</strong> ${_optFmtSigned(m.birefStatic2D, 3)} / ${_optFmtSigned(m.birefVis550, 3)}</span>
           <span><strong>n<sub>∥</sub> / n<sub>⊥</sub> (0):</strong> ${_optFmtFixed(Math.sqrt(Math.max(0, m.epsParActive)), 2)} / ${_optFmtFixed(Math.sqrt(Math.max(0, m.epsPerpActive)), 2)}</span>
-          <span><strong>Pockels r<sub>eff</sub>:</strong> ${sum.pockelsEffPmV != null ? `${_optFmtSigned(sum.pockelsEffPmV, 2)} pm/V` : "—"}</span>
+          <span><strong>Pockels r<sub>eff</sub>:</strong> ${pockelsStr}</span>
+          <span><strong>Kerr s<sub>eff</sub>:</strong> ${sum.kerrEff_1e20 != null ? `${_optFmtSigned(sum.kerrEff_1e20, 2)}×10⁻²⁰` : "—"}</span>
         </div>
-        <div class="tr-kpi-note">Uniaxial optical anisotropy Δε = ε<sub>∥</sub> − ε<sub>⊥</sub> • Δn = n<sub>∥</sub> − n<sub>⊥</sub></div>
+        <div class="tr-kpi-note">Uniaxial Δε = ε<sub>∥</sub>−ε<sub>⊥</sub> • r<sub>c</sub> = r<sub>33</sub>−(n<sub>∥</sub>/n<sub>⊥</sub>)³r<sub>13</sub> • s (m²/V²)</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#d97706;">
-        <div class="tr-kpi-hd" style="color:#b45309;">🌈 Optical Band Gap &amp; Absorption Edge</div>
-        <div class="tr-kpi-main" style="color:#b45309;">E<sub>g</sub><sup>opt</sup> = ${_optFmtFixed(m.egOptPar, 3)} <span class="tr-unit">eV (∥)</span></div>
+        <div class="tr-kpi-hd" style="color:#b45309;">🌈 Optical Gap &amp; 2D Absorption</div>
+        <div class="tr-kpi-main" style="color:#b45309;">E<sub>g</sub><sup>opt</sup> = ${_optFmtFixed(m.egOptPar, 3)} <span class="tr-unit">eV (∥)${m.isMetallic ? " • Metal" : ""}</span></div>
         <div class="tr-kpi-grid-rows">
           <span><strong>E<sub>g</sub><sup>opt</sup> (⊥):</strong> ${_optFmtFixed(m.egOptPerp, 3)} eV</span>
-          <span><strong>Stark dE<sub>g</sub>/dX:</strong> ${sum.dEg_dE != null ? `${_optFmtSigned(sum.dEg_dE, 3)} eV/unit` : "—"}</span>
-          <span><strong>Peak α<sub>max</sub>:</strong> ${Number.isFinite(m.maxAlphaActive) ? `${(m.maxAlphaActive * 1e-4).toFixed(1)}×10⁴` : "—"} cm⁻¹</span>
-          <span><strong>Peak ħω:</strong> ${_optFmtFixed(m.maxAlphaEActive, 2)} eV</span>
+          <span><strong>Stark dE<sub>g</sub>/dX:</strong> ${starkSlopeStr}</span>
+          <span><strong>Peak A<sub>2D</sub>:</strong> ${Number.isFinite(m.maxAbs2dPct) ? `${m.maxAbs2dPct.toFixed(2)}% @ ${m.maxAbs2dE.toFixed(2)}eV` : "—"}</span>
+          <span><strong>Peak α<sub>max</sub>:</strong> ${Number.isFinite(m.maxAlphaActive) ? `${(m.maxAlphaActive * 1e-4).toFixed(1)}×10⁴ cm⁻¹` : "—"}</span>
         </div>
-        <div class="tr-kpi-note">Direct Tauc (αħω)² onset${Number.isFinite(m.dftGapEv) ? ` • DFT E<sub>g</sub> = ${m.dftGapEv.toFixed(3)} eV` : ""} • Smearing ${S.smearingEv.toFixed(2)} eV • Scissors ${_optFmtSigned(S.scissorsEv, 2)} eV</div>
+        <div class="tr-kpi-note">Tauc (αħω)² onset${dftGapNote} • Smear ${S.smearingEv.toFixed(2)} eV</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
-        <div class="tr-kpi-hd" style="color:#7c3aed;">⚡ Piezoelectric &amp; Ferroelectric Coupling</div>
+        <div class="tr-kpi-hd" style="color:#7c3aed;">⚡ Piezo &amp; Electrostriction Coupling</div>
         <div class="tr-kpi-main" style="color:#5b21b6; font-size:18px;">${pzMain}</div>
         <div class="tr-kpi-grid-rows">
-          <span><strong>d<sub>11</sub> (In-Plane):</strong> ${pz && Number.isFinite(pz.d11_pCN) ? `${pz.d11_pCN.toFixed(2)} pC/N` : "—"}</span>
-          <span><strong>d<sub>31</sub> / d<sub>33</sub>:</strong> ${pz && Number.isFinite(pz.d31_pCN) ? `${pz.d31_pCN.toFixed(3)} / ${pz.d33_pCN.toFixed(3)}` : "—"} pC/N</span>
-          <span><strong>e<sub>31</sub><sup>2D</sup>:</strong> ${pz && Number.isFinite(pz.e31_2d) ? `${pz.e31_2d.toFixed(3)}×10⁻¹⁰` : "—"}</span>
-          <span><strong>Symmetry:</strong> ${_optEsc(sym.pointGroup)} (${sym.isPiezoAllowed ? "Piezo ✓" : "No Piezo"})</span>
+          <span><strong>d<sub>11</sub> / d<sub>31</sub>:</strong> ${pz && Number.isFinite(pz.d11_pCN) ? `${pz.d11_pCN.toFixed(2)} / ${pz.d31_pCN.toFixed(2)}` : "—"} pC/N</span>
+          <span><strong>e<sub>31</sub><sup>2D</sup> / d<sub>33</sub>:</strong> ${pz && Number.isFinite(pz.e31_2d) ? `${pz.e31_2d.toFixed(2)} / ${pz.d33_pCN.toFixed(2)}` : "—"}</span>
+          <span><strong>M<sub>33</sub> (Electrostr.):</strong> ${sum.electrostrictionM33 != null ? `${_optFmtSigned(sum.electrostrictionM33, 2)}×10⁻²⁰` : "—"}</span>
+          <span><strong>Symmetry:</strong> ${_optEsc(sym.pointGroup)} (${sym.isPiezoAllowed ? "Piezo ✓" : "Forbidden"})</span>
         </div>
-        <div class="tr-kpi-note">${m.bornCharges?.length ? `Born Z*: ${m.bornCharges.slice(0, 3).map(b => `${b.el}${b.ion}=${b.tensor[0][0].toFixed(2)}`).join(" • ")}` : "Parses CASTEP DFPT Piezoelectric e_ij, Elastic C_ij & Born Z*"}</div>
+        <div class="tr-kpi-note">${m.bornCharges?.length ? `Born Z*: ${m.bornCharges.slice(0, 3).map(b => `${b.el}${b.ion}=${b.tensor[0][0].toFixed(2)}`).join(" • ")}` : "DFPT e_ij, C_ij, Born Z* & 2nd-order Electrostriction M_33 (m²/V²)"}</div>
       </div>
     `;
   }
@@ -2529,7 +2802,7 @@ function _optRenderTables() {
   const tb1 = document.getElementById("opt-cases-tbody");
   if (tb1) {
     if (!S.cases.length) {
-      tb1.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No optical cases loaded yet.</td></tr>`;
+      tb1.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:18px; color:#64748b;">No optical cases loaded yet.</td></tr>`;
     } else {
       tb1.innerHTML = S.cases.map((c, idx) => {
         const m = c.metrics;
@@ -2567,7 +2840,9 @@ function _optRenderTables() {
             <td style="font-variant-numeric:tabular-nums; color:#7c3aed; font-weight:700;">${_optFmtSigned(m.deltaEps, 3)}</td>
             <td style="font-variant-numeric:tabular-nums; color:#065f46;">${_optFmtFixed(m.anisoRatio, 2)}×</td>
             <td style="font-variant-numeric:tabular-nums; color:#0f766e;">${_optFmtSigned(m.birefStatic2D, 3)}</td>
-            <td style="font-variant-numeric:tabular-nums; color:#b45309; font-weight:700;">${_optFmtFixed(m.egOptPar, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#0284c7;">${_optFmtFixed(m.r0Ang, 1)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#b45309; font-weight:700;">${_optFmtFixed(m.egOptPar, 3)}${m.isMetallic ? ' <span style="font-size:10px; color:#dc2626;" title="DFT Fermi closure">(M)</span>' : ""}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#be123c; font-weight:600;">${_optFmtFixed(m.maxAbs2dPct, 2)}</td>
             <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(m.maxAlphaActive) ? `${(m.maxAlphaActive * 1e-4).toFixed(1)}` : "—"}</td>
             <td style="font-size:11px; white-space:nowrap;"><span class="pd-fmt-pill" style="font-size:10px;">${_optEsc(m.sourceTag)}</span></td>
             <td style="text-align:center;" onclick="event.stopPropagation()">
@@ -2593,12 +2868,15 @@ function _optRenderTables() {
       if (meta2) {
         meta2.innerHTML = `<strong>${_optEsc(c.name)}</strong> • c = ${c.crys.cLen.toFixed(3)} Å, d<sub>eff</sub> = ${S.dEffA.toFixed(2)} Å • c/d<sub>eff</sub> = ${m.renInf.ratio.toFixed(2)}×`;
       }
+      const kkPctT2 = Number.isFinite(m.kkCoverageRatio) ? `${Math.round(Math.min(150, m.kkCoverageRatio * 100))}%` : "—";
       const rows = [
         ["Electronic / Optical ε<sub>∞</sub> (In-Plane ∥)", _optFmtFixed(m.epsParCellInf, 4), _optFmtFixed(m.renInf.epsPar2D, 4), _optFmtFixed(Math.sqrt(Math.max(0, m.epsParActive)), 4), m.hasDfptOpticalEps ? "DFPT (.castep)" : "KK ε₁(0)", "ε<sub>∥,2D</sub> = 1 + (c/d<sub>eff</sub>)(ε<sub>∥,cell</sub> − 1)"],
         ["Electronic / Optical ε<sub>∞</sub> (Out-of-Plane ⊥)", _optFmtFixed(m.epsPerpCellInf, 4), _optFmtFixed(m.renInf.epsPerp2D, 4), _optFmtFixed(Math.sqrt(Math.max(0, m.epsPerpActive)), 4), m.hasDfptOpticalEps ? "DFPT (.castep)" : "KK ε₁(0)", "ε<sub>⊥,2D</sub> = [1 − (c/d<sub>eff</sub>)(1 − 1/ε<sub>⊥,cell</sub>)]⁻¹"],
         ["Static / DC ε<sub>0</sub> = ε<sub>∞</sub> + ε<sub>ion</sub> (In-Plane ∥)", Number.isFinite(m.eps0ParCell) ? m.eps0ParCell.toFixed(4) : "—", Number.isFinite(m.renDC?.epsPar2D) ? m.renDC.epsPar2D.toFixed(4) : "—", Number.isFinite(m.eps0ParActive) ? Math.sqrt(Math.max(0, m.eps0ParActive)).toFixed(4) : "—", m.hasDfptStaticEps ? "DFPT DC (.castep)" : "Needs DFPT E-field", Number.isFinite(m.epsIonParCell) ? `Ionic Δε<sub>ion,cell</sub> = +${m.epsIonParCell.toFixed(4)}` : "—"],
         ["Static / DC ε<sub>0</sub> = ε<sub>∞</sub> + ε<sub>ion</sub> (Out-of-Plane ⊥)", Number.isFinite(m.eps0PerpCell) ? m.eps0PerpCell.toFixed(4) : "—", Number.isFinite(m.renDC?.epsPerp2D) ? m.renDC.epsPerp2D.toFixed(4) : "—", Number.isFinite(m.eps0PerpActive) ? Math.sqrt(Math.max(0, m.eps0PerpActive)).toFixed(4) : "—", m.hasDfptStaticEps ? "DFPT DC (.castep)" : "Needs DFPT E-field", Number.isFinite(m.epsIonPerpCell) ? `Ionic Δε<sub>ion,cell</sub> = +${m.epsIonPerpCell.toFixed(4)}` : "—"],
-        ["Dielectric Anisotropy Δε &amp; Ratio", _optFmtSigned(m.epsParCellInf - m.epsPerpCellInf, 4), _optFmtSigned(m.deltaEps, 4), `Δn = ${_optFmtSigned(m.birefStatic2D, 4)}`, `Ratio ${_optFmtFixed(m.anisoRatio, 3)}×`, `Visible 550 nm Δn = ${_optFmtSigned(m.birefVis550, 4)}`]
+        ["Dielectric Anisotropy Δε &amp; Ratio", _optFmtSigned(m.epsParCellInf - m.epsPerpCellInf, 4), _optFmtSigned(m.deltaEps, 4), `Δn = ${_optFmtSigned(m.birefStatic2D, 4)}`, `Ratio ${_optFmtFixed(m.anisoRatio, 3)}×`, `Visible 550 nm Δn = ${_optFmtSigned(m.birefVis550, 4)}`],
+        ["2D Rytova–Keldysh Screening (r₀, α₂D)", `r₀ = ${_optFmtFixed(m.r0Ang, 2)} Å`, `α₂D = ${_optFmtFixed(m.alpha2dAng, 3)} Å`, `r₀/d<sub>eff</sub> = ${Number.isFinite(m.r0Ang) ? (m.r0Ang / Math.max(0.5, S.dEffA)).toFixed(2) : "—"}×`, "Vacuum-Invariant", "r₀ = (c/2)(ε<sub>∥,cell</sub> − 1); α₂D = r₀/(2π)"],
+        ["f-Sum Rule &amp; 2D Absorbance Weight", `N<sub>eff</sub> = ${Number.isFinite(m.nEffMax) ? m.nEffMax.toFixed(2) : "—"} e`, `KK = ${kkPctT2}`, `Peak A₂D = ${_optFmtFixed(m.maxAbs2dPct, 2)}%`, `ħω ≤ ${S.emaxEv} eV`, m.isMetallic ? `Metallic closure (ω<sub>p,∥</sub> = ${_optFmtFixed(m.wpParEv, 2)} eV)` : (Number.isFinite(m.dftGapEv) ? `DFT E<sub>g</sub> = ${m.dftGapEv.toFixed(3)} eV${m.dftIsDirect === true ? " (Direct)" : (m.dftIsDirect === false ? " (Indirect)" : "")}` : "Interband oscillator weight")]
       ];
       tb2.innerHTML = rows.map(r => `
         <tr>
@@ -2654,7 +2932,10 @@ function _optRenderTables() {
           }
         }
       } else {
-        rows.push(`<tr><td colspan="8" style="text-align:center; padding:12px; color:#64748b;">No DFPT Piezoelectric Tensor block found in <code>*.castep</code>. ${S.sweepSummary?.invPiezoD33_pmV != null ? `Sweep-estimated inverse d<sub>33</sub><sup>eff</sup> = <strong>${_optFmtSigned(S.sweepSummary.invPiezoD33_pmV, 3)} pm/V</strong>.` : "Requires CASTEP DFPT piezoelectric output."}</td></tr>`);
+        const swNotes = [];
+        if (S.sweepSummary?.invPiezoD33_pmV != null) swNotes.push(`Sweep d<sub>33</sub><sup>eff</sup> = <strong>${_optFmtSigned(S.sweepSummary.invPiezoD33_pmV, 3)} pm/V</strong>`);
+        if (S.sweepSummary?.electrostrictionM33 != null) swNotes.push(`Electrostriction M<sub>33</sub> = <strong>${_optFmtSigned(S.sweepSummary.electrostrictionM33, 3)}×10⁻²⁰ m²/V²</strong>`);
+        rows.push(`<tr><td colspan="8" style="text-align:center; padding:12px; color:#64748b;">No DFPT Piezoelectric Tensor block found in <code>*.castep</code>. ${swNotes.length ? swNotes.join(" • ") : "Requires CASTEP DFPT piezoelectric output."}</td></tr>`);
       }
       if (m.bornCharges?.length) {
         m.bornCharges.forEach(b => {
@@ -2759,7 +3040,8 @@ function _optBuildSweepExportTable() {
     "Case", `${S.paramName} (${S.paramUnit})`,
     "eps_par_active", "eps_perp_active", "Delta_eps", "Aniso_ratio",
     "eps_par_cell", "eps_perp_cell", "eps0_par", "eps0_perp",
-    "Birefringence_dn0", "Birefringence_550nm", "Eg_opt_par_eV", "Eg_opt_perp_eV",
+    "Birefringence_dn0", "Birefringence_550nm", "Eg_opt_par_eV", "Eg_opt_perp_eV", "DFT_Gap_eV",
+    "r0_Ang", "alpha2D_Ang", "Peak_A2D_pct", "N_eff_e", "KK_Coverage_pct",
     "Max_alpha_cm-1", "e11_2D_1e-10Cm", "d11_pCN", "d31_pCN", "d33_pCN"
   ];
   const rows = S.cases.map(c => {
@@ -2770,7 +3052,9 @@ function _optBuildSweepExportTable() {
       c.name, Number(_optCleanZero(c.paramVal, 6)),
       f(m.epsParActive), f(m.epsPerpActive), f(m.deltaEps), f(m.anisoRatio, 3),
       f(m.epsParCellInf), f(m.epsPerpCellInf), f(m.eps0ParActive), f(m.eps0PerpActive),
-      f(m.birefStatic2D), f(m.birefVis550), f(m.egOptPar), f(m.egOptPerp),
+      f(m.birefStatic2D), f(m.birefVis550), f(m.egOptPar), f(m.egOptPerp), f(m.dftGapEv),
+      f(m.r0Ang, 3), f(m.alpha2dAng, 4), f(m.maxAbs2dPct, 3), f(m.nEffMax, 3),
+      Number.isFinite(m.kkCoverageRatio) ? Number((m.kkCoverageRatio * 100).toFixed(1)) : "",
       Number.isFinite(m.maxAlphaActive) ? Math.round(m.maxAlphaActive) : "",
       pz ? f(pz.e11_2d) : "", pz ? f(pz.d11_pCN) : "", pz ? f(pz.d31_pCN) : "", pz ? f(pz.d33_pCN) : ""
     ];
@@ -2843,16 +3127,39 @@ function exportOptSweepXLSX() {
       Number(m.dirPar.eps1[i].toFixed(5)), Number(m.dirPar.eps2[i].toFixed(5)),
       Number(m.dirPerp.eps1[i].toFixed(5)), Number(m.dirPerp.eps2[i].toFixed(5)),
       Math.round(m.dirPar.alphaCm[i]), Math.round(m.dirPerp.alphaCm[i]),
+      Number(m.dirPar.abs2dPct[i].toFixed(5)), Number(m.dirPerp.abs2dPct[i].toFixed(5)),
+      Number(m.dirPar.sigma2dRatio[i].toFixed(5)), Number(m.dirPerp.sigma2dRatio[i].toFixed(5)),
       Number(m.dirPar.nArr[i].toFixed(5)), Number(m.dirPerp.nArr[i].toFixed(5)),
       Number((m.dirPar.nArr[i] - m.dirPerp.nArr[i]).toFixed(5)),
-      Number((m.dirPar.reflectivity[i] * 100).toFixed(4)), Number(m.dirPar.loss[i].toFixed(5))
+      Number((m.dirPar.reflectivity[i] * 100).toFixed(4)), Number(m.dirPar.loss[i].toFixed(5)),
+      Number(m.dirPar.nEffArr[i].toFixed(5))
     ]);
     sheets.push({
       name: "Active_Spectra",
-      headers: ["Energy_eV", "eps1_par", "eps2_par", "eps1_perp", "eps2_perp", "alpha_par_cm-1", "alpha_perp_cm-1", "n_par", "n_perp", "Biref_dn", "R_par_pct", "Loss_par"],
+      headers: [
+        "Energy_eV", "eps1_par", "eps2_par", "eps1_perp", "eps2_perp",
+        "alpha_par_cm-1", "alpha_perp_cm-1", "A2D_par_pct", "A2D_perp_pct",
+        "sigma2D_par_s0", "sigma2D_perp_s0", "n_par", "n_perp", "Biref_dn",
+        "R_par_pct", "Loss_par", "Neff_par_e"
+      ],
       rows: sRows
     });
   }
+
+  const sum = S.sweepSummary || {};
+  const eoRows = [
+    ["Tunability_eps_par (%)", sum.tunabilityParPct != null ? Number(sum.tunabilityParPct.toFixed(4)) : ""],
+    ["Tunability_eps_perp (%)", sum.tunabilityPerpPct != null ? Number(sum.tunabilityPerpPct.toFixed(4)) : ""],
+    ["Stark_dEg_dE (eV per X-unit)", sum.dEg_dE != null ? Number(sum.dEg_dE.toFixed(5)) : ""],
+    ["Stark_d2Eg_dE2 (eV per X-unit^2)", sum.d2Eg_dE2 != null ? Number(sum.d2Eg_dE2.toFixed(5)) : ""],
+    ["Pockels_r_eff_par_r13 (pm/V)", sum.pockelsEffPmV != null ? Number(sum.pockelsEffPmV.toFixed(4)) : ""],
+    ["Pockels_r_eff_perp_r33 (pm/V)", sum.pockelsPerpPmV != null ? Number(sum.pockelsPerpPmV.toFixed(4)) : ""],
+    ["Pockels_combined_r_c (pm/V)", sum.pockelsRcPmV != null ? Number(sum.pockelsRcPmV.toFixed(4)) : ""],
+    ["Kerr_quadratic_s_eff (1e-20 m^2/V^2)", sum.kerrEff_1e20 != null ? Number(sum.kerrEff_1e20.toFixed(5)) : ""],
+    ["Inverse_Piezo_d33_eff (pm/V)", sum.invPiezoD33_pmV != null ? Number(sum.invPiezoD33_pmV.toFixed(4)) : ""],
+    ["Electrostriction_M33 (1e-20 m^2/V^2)", sum.electrostrictionM33 != null ? Number(sum.electrostrictionM33.toFixed(5)) : ""]
+  ];
+  sheets.push({ name: "ElectroOptic_Summary", headers: ["Sweep_Observable", "Fitted_Value"], rows: eoRows });
 
   if (m.piezoSummary?.eMat) {
     const pz = m.piezoSummary;
