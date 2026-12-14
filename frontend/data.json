@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T11:13:51.787Z",
+  "exported_at": "2026-12-14T11:13:54.587Z",
   "profile": {
     "publications": [
       {
@@ -3897,9 +3897,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-14 20:13:48",
-      "updatedAtMs": 1797246828938,
+      "lastLoginAt": "2026-12-14 20:05:47",
+      "lastUpdatedAt": "2026-12-14 20:13:52",
+      "updatedAtMs": 1797246832025,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4692,7 +4692,35 @@
           "Data Analysis / Manuscript Writing"
         ],
         "_folderSanitizedV202": true,
+        "ref_collections": [],
+        "ref_groups": [],
+        "mendeley_dismissed": [],
+        "lab_logbook": {
+          "days": {},
+          "tasks": [],
+          "calcs": []
+        },
         "dft_quiz_attempts": [
+          {
+            "id": "dftq_1797246832024_mfdvo",
+            "userEmail": "lamvt.sep@gmail.com",
+            "userName": "Tien Lam",
+            "userRole": "User",
+            "lectureId": "lec10",
+            "lectureNum": 10,
+            "lectureTitle": "L10: Stoner & Spin",
+            "quizTitle": "Lecture 10 Mastery Check: Potential, Dipole Correction & Ferroelectricity",
+            "score": 1,
+            "total": 10,
+            "pct": 10,
+            "passed": false,
+            "passingPct": 70,
+            "durationLimitSec": 600,
+            "timeSpentSec": 39,
+            "autoSubmitted": false,
+            "submittedAtIso": "2026-12-14T11:13:52.024Z",
+            "submittedAtLocal": "2026-12-14 20:13:52"
+          },
           {
             "id": "dftq_1797246666666_k41kq",
             "userEmail": "lamvt.sep@gmail.com",
@@ -4796,6 +4824,12 @@
         ]
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-14 20:05:47",
+          "category": "Session",
+          "action": "Signed In (Email & Password)",
+          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
+        },
         {
           "timestamp": "2026-11-18 22:01",
           "category": "Crystal Structures",
@@ -4909,8 +4943,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 20:13:48",
-      "updatedAtMs": 1797246828938,
+      "lastUpdatedAt": "2026-12-14 20:08:56",
+      "updatedAtMs": 1797246536825,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7012,13 +7046,30 @@
     "researcher@skku.edu": {
       "email": "researcher@skku.edu",
       "name": "Kim Ji-Hoon",
-      "affiliation": "Sungkyunkwan University (SKKU)",
-      "academicRole": "Researcher",
+      "affiliation": "SKKU",
+      "academicRole": "PhD Researcher",
       "approved": true,
       "workspace": {
         "papers": [],
         "structures": [],
         "schedule": [],
+        "lab_logbook": {
+          "days": {},
+          "tasks": [],
+          "calcs": []
+        },
+        "_folderSanitizedV202": true,
+        "customFolders": [],
+        "eventCategories": [
+          "Synthesis / Furnace",
+          "Characterization (XRD/SEM/TEM/XPS)",
+          "Group Meeting / PI Meeting",
+          "Electrochemical Testing",
+          "Data Analysis / Manuscript Writing"
+        ],
+        "ref_collections": [],
+        "ref_groups": [],
+        "mendeley_dismissed": [],
         "expReportRows": [
           {
             "sample_id": "MoSi2N2P2",
@@ -7087,43 +7138,11 @@
             "findings": "Non-relaxed"
           }
         ],
-        "litReportRows": [],
-        "_folderSanitizedV202": true,
-        "customFolders": [],
-        "eventCategories": [
-          "Synthesis / Furnace",
-          "Characterization (XRD/SEM/TEM/XPS)",
-          "Group Meeting / PI Meeting",
-          "Electrochemical Testing",
-          "Data Analysis / Manuscript Writing"
-        ],
-        "ref_collections": [],
-        "ref_groups": [],
-        "mendeley_dismissed": [],
-        "lab_logbook": {
-          "days": {},
-          "tasks": [],
-          "calcs": []
-        },
-        "dft_quiz_attempts": []
+        "litReportRows": []
       },
       "groups": [],
-      "lastUpdatedAt": "2026-12-14 20:13:49",
-      "updatedAtMs": 1797246829079,
-      "status": "Active",
-      "emailVerified": true,
-      "authProvider": "Verified Email",
-      "googleLinked": false,
-      "googleEmail": "",
-      "passwordPlainHint": "••••••••",
-      "activityLog": [
-        {
-          "timestamp": "2026-12-14 20:13:47",
-          "category": "Account",
-          "action": "Workspace Session Active",
-          "detail": "Active researcher session for Kim Ji-Hoon."
-        }
-      ]
+      "lastUpdatedAt": "2026-12-14 19:14:52",
+      "updatedAtMs": 1797243292800
     }
   },
   "user_groups": {
@@ -7134,20 +7153,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt.sep@gmail.com",
-        "lamvt@g.skku.edu"
+        "lamvt@g.skku.edu",
+        "lamvt.sep@gmail.com"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -7156,13 +7175,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -8195,34 +8214,34 @@
     "news_1796451530013"
   ],
   "deleted_news_articles_map": {
-    "news_20261119_001": 1797246828970,
-    "news_1795065626633": 1797246828970,
-    "news_1795064184580": 1797246828970,
-    "news_1795071397513": 1797246828970,
-    "news_1795072095532": 1797246828970,
-    "news_20240905_001": 1797246828970,
-    "news_1795850357516": 1797246828970,
-    "news_1795065759528": 1797246828970,
-    "news_1795135260574": 1797246828970,
-    "news_1795135298222": 1797246828970,
-    "news_1795135330461": 1797246828970,
-    "news_1795135354485": 1797246828970,
-    "news_1795135680362": 1797246828970,
-    "news_1795077188150": 1797246828970,
-    "news_1795149607560": 1797246828970,
-    "news_20251015_001": 1797246828970,
-    "news_1795184933021": 1797246828970,
-    "news_20261118_003": 1797246828970,
-    "news_20261115_002": 1797246828970,
-    "news_1795918510173": 1797246828970,
-    "news_1796451530013": 1797246828970
+    "news_20261119_001": 1797243291997,
+    "news_1795065626633": 1797243291997,
+    "news_1795064184580": 1797243291997,
+    "news_1795071397513": 1797243291997,
+    "news_1795072095532": 1797243291997,
+    "news_20240905_001": 1797243291997,
+    "news_1795850357516": 1797243291997,
+    "news_1795065759528": 1797243291997,
+    "news_1795135260574": 1797243291997,
+    "news_1795135298222": 1797243291997,
+    "news_1795135330461": 1797243291997,
+    "news_1795135354485": 1797243291997,
+    "news_1795135680362": 1797243291997,
+    "news_1795077188150": 1797243291997,
+    "news_1795149607560": 1797243291997,
+    "news_20251015_001": 1797243291997,
+    "news_1795184933021": 1797243291997,
+    "news_20261118_003": 1797243291997,
+    "news_20261115_002": 1797243291997,
+    "news_1795918510173": 1797243291997,
+    "news_1796451530013": 1797243291997
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797246828970
+    "si_1795850581075": 1797243291997
   },
   "news_regular_issues": [
     {
@@ -8247,8 +8266,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797246828970,
-    "ri_2026_1795851986937": 1797246828970
+    "ri_2026_1795851985745_1": 1797243291997,
+    "ri_2026_1795851986937": 1797243291997
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
