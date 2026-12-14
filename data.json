@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T12:21:52.685Z",
+  "exported_at": "2026-12-14T12:25:02.975Z",
   "profile": {
     "publications": [
       {
@@ -11777,6 +11777,42 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797251060679_bh0qs",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec8",
+      "lectureNum": 8,
+      "lectureTitle": "L8: Δρ & ELF",
+      "quizTitle": "Lecture 8 Mastery Check: Optics, 2D Dielectrics & Piezoelectricity",
+      "attemptNum": 1,
+      "score": 4,
+      "total": 10,
+      "pct": 40,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 40,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "clean",
+        "label": "Serious (Clean)",
+        "totalSwitches": 0,
+        "tabSwitches": 0,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 0,
+        "events": []
+      },
+      "submittedAtIso": "2026-12-14T12:25:00.847Z",
+      "submittedAtLocal": "2026-12-14 21:25:00"
+    },
     {
       "id": "dftq_1797250835745_c40yc",
       "userEmail": "lamvt.skku@gmail.com",
