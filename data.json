@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-14T06:39:59.715Z",
+  "exported_at": "2026-12-14T06:40:05.558Z",
   "profile": {
     "publications": [
       {
@@ -7298,26 +7298,6 @@
     ],
     "calcs": [
       {
-        "id": "lbc_demo_1",
-        "date": "2026-12-14",
-        "jobName": "MoSSe_Ez+0.8_Opt",
-        "code": "CASTEP",
-        "functional": "PBE+SOC",
-        "material": "MoSSe (P3m1)",
-        "calcType": "Optics",
-        "status": "Converged",
-        "cluster": "SKKU-HPC",
-        "cores": 64,
-        "wallHours": 4.2,
-        "ecut": "700 eV",
-        "kmesh": "18x18x1",
-        "resultSummary": "eps_par=18.2, Eg_opt=1.41 eV, r0=51.4 A",
-        "folderPath": "/scratch/mosse/E_+0.8/Optics",
-        "notes": "Clean convergence.",
-        "visibility": "Private",
-        "updatedAtMs": 1797230392709
-      },
-      {
         "id": "lbc_demo_2",
         "date": "2026-12-15",
         "jobName": "N2Si2P2Mo_FE_NEB",
@@ -7358,11 +7338,12 @@
         "updatedAtMs": 1797230392709
       }
     ],
-    "updatedAtMs": 1797230397573
+    "updatedAtMs": 1797230399816
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
-    "lbt_demo_2": 1797230397573
+    "lbt_demo_2": 1797230397573,
+    "lbc_demo_1": 1797230399816
   },
   "news_articles": [
     {
