@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=285"
-    onerror="this.href='/static/styles.css?v=285'" />
+  <link rel="stylesheet" href="styles.css?v=286"
+    onerror="this.href='/static/styles.css?v=286'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8512,20 +8512,39 @@
                 accept=".castep,.param,.cell,.cif,.xsd,.csv,.tsv,.txt,.json"
                 onchange="handleMaeFilesUpload(event, true, false)" />
               <input type="file" id="mae-folder-input" style="display:none;" webkitdirectory directory multiple
-                onchange="handleMaeFilesUpload(event, false, true)" />
+                onchange="handleMaeFilesUpload(event, true, true)" />
 
               <div class="pd-side-btn-grid">
                 <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                   onclick="document.getElementById('mae-file-input').click()"
-                  title="Upload multiple CASTEP files across orientations or electric fields">📂 Add Files</button>
+                  title="Append multiple CASTEP files across orientations or electric fields">📂 Add Files</button>
                 <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
                   onclick="document.getElementById('mae-folder-input').click()"
-                  title="Upload parent directory containing field/angle CASTEP subfolders">📁 Add Folder</button>
+                  title="Append another CASTEP calculation folder as a new condition or orientation">📁 Add Folder</button>
                 <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="importMaeFromCastAn()"
                   title="Import loaded jobs from CastAn (Data Analysis)">🔬 From CastAn</button>
                 <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="addMaeManualPoint()"
                   title="Add a custom (θ, φ, Energy) orientation point">➕ Add Point</button>
               </div>
+
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="mae-folder-mode">Add Folder / File Mode</label>
+                <select id="mae-folder-mode" class="castep-input" title="Choose whether adding another folder creates a new Case/Condition or adds an orientation point into the active Case">
+                  <option value="new_case" selected>Add as New Condition / Case (Append)</option>
+                  <option value="append_active">Add as Orientation to Active Case</option>
+                </select>
+              </div>
+
+              <details style="margin-top:2px; border:1px dashed #cbd5e1; border-radius:7px; padding:5px 7px; background:#f8fafc;">
+                <summary style="cursor:pointer; font-size:10.5px; font-weight:700; color:#334155;">
+                  ℹ️ Required CASTEP Input &amp; Folder Guide
+                </summary>
+                <div style="font-size:10.5px; color:#475569; line-height:1.45; margin-top:5px;">
+                  <strong>1. Files:</strong> <code>*.castep</code> (with <strong>Spin-Orbit Coupling ON</strong> + total energy), optional <code>*.param</code>, <code>*.cell</code>, or <code>*.csv</code> (<code>theta, phi, energy, condition</code>).<br/>
+                  <strong>2. Orientations needed:</strong> ≥ 2 spin axes per case (e.g. <code>001/</code> &amp; <code>100/</code> for $K_1$; <code>110/</code>, <code>theta_*/</code>, <code>phi_*/</code> for $K_2$ &amp; in-plane $\Delta E(\phi)$).<br/>
+                  <strong>3. Multi-folder workflow:</strong> Click <strong>📁 Add Folder</strong> repeatedly to append E-fields/dopings as separate cases, or use <strong>🔗 Merge</strong> to combine single-axis folders into one MAE curve. <em>(Note: 1 non-SOC CASTEP Energy folder gives 1 energy point &amp; dipolar $E_{\mathrm{dip}}$ only.)</em>
+                </div>
+              </details>
 
               <div class="pd-side-field">
                 <label class="castep-field-lbl" for="mae-demo-select">Benchmark Dataset (Single &amp; Multi-Case)</label>
@@ -8546,13 +8565,15 @@
             <div class="pd-side-card">
               <div class="pd-side-hd">
                 <span>📚 Conditions (<span id="mae-series-count">0</span>)</span>
-                <div style="display:flex; gap:4px;">
+                <div style="display:flex; gap:3px;">
                   <button type="button" class="pd-side-mini-btn" onclick="setAllMaeSeriesChecked(true)"
                     title="Enable all condition curves">All</button>
+                  <button type="button" class="pd-side-mini-btn" onclick="mergeCheckedMaeSeries()"
+                    title="Merge checked conditions into a single MAE orientation set">🔗 Merge</button>
                   <button type="button" class="pd-side-mini-btn" onclick="autoSplitMaeGroupsBySign()"
-                    title="Split +E / positive sweep into Panel (a,d) Solid and -E / negative into Panel (b,e) Dotted">±E Split</button>
+                    title="Split +E / positive sweep into Panel (a,d) Solid and -E / negative into Panel (b,e) Dotted">±E</button>
                   <button type="button" class="pd-side-mini-btn" onclick="sortMaeSeriesByParam()"
-                    title="Sort series by sweep parameter">⇅ X</button>
+                    title="Sort series by sweep parameter">⇅</button>
                 </div>
               </div>
               <div id="mae-series-list" class="xrd-cases-list">
@@ -8679,6 +8700,7 @@
             <div class="pd-stage-summary-strip">
               <span>Analyzes magnetocrystalline anisotropy (MAE), polar/azimuthal angular energy landscapes, electric-field VCMA modulation, Bruno spin-orbit coupling, and dipolar shape anisotropy from CASTEP runs.</span>
             </div>
+            <div id="mae-diagnostic-banner" style="display:none; margin-bottom:10px; padding:9px 13px; border-radius:9px; border:1px solid #f59e0b; background:#fffbeb; color:#78350f; font-size:12px; line-height:1.48;"></div>
 
             <div class="xrd-kpi-grid">
               <div class="tr-kpi-card" style="border-top-color:#b45309;">
@@ -12557,13 +12579,13 @@
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="xrd_simulator.js?v=284"
     onerror="this.src='/static/xrd_simulator.js?v=284'"></script>
-  <script src="mae_analyzer.js?v=285"
-    onerror="this.src='/static/mae_analyzer.js?v=285'"></script>
+  <script src="mae_analyzer.js?v=286"
+    onerror="this.src='/static/mae_analyzer.js?v=286'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=285" onerror="this.src='/static/app.js?v=285'"></script>
+  <script src="app.js?v=286" onerror="this.src='/static/app.js?v=286'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

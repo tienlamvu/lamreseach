@@ -48,7 +48,10 @@ function _maeExtractBestEnergy(txt, logParsed, energyPref = "auto") {
   const corrE = grabLast(/Total energy corrected for finite basis set\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
   const zeroKE = grabLast(/NB est\.\s*0K energy\s*\(E-0\.5TS\)\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
   const freeE = grabLast(/Final free energy\s*\(E-TS\)\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
-  const finalE = logParsed?.totalEnergyEv ?? grabLast(/Final energy,\s*E\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  let finalE = logParsed?.totalEnergyEv ?? grabLast(/Final energy(?:,\s*E)?\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  if (!Number.isFinite(finalE) && Array.isArray(logParsed?.scfCycles) && logParsed.scfCycles.length) {
+    finalE = logParsed.scfCycles[logParsed.scfCycles.length - 1].energy;
+  }
 
   if (energyPref === "corrected" && Number.isFinite(corrE)) return { val: corrE, kind: "Finite-Basis Corr." };
   if (energyPref === "zeroK" && Number.isFinite(zeroKE)) return { val: zeroKE, kind: "Est. 0K" };
@@ -75,9 +78,9 @@ function _maeVecToSphericalDeg(vx, vy, vz) {
 function _maeExtractSpinVectorAndAngles(castepTxt, paramTxt, cellTxt, relPath, vectors) {
   const txtAll = `${paramTxt || ""}\n${castepTxt || ""}`;
 
-  // Priority 1: Explicit spin quantisation axis in .param / .castep
-  const qM = txtAll.match(/(?:spin_)?quantisation_axis\s*[:=]\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)/i)
-    || txtAll.match(/%block\s+(?:spin_)?quantisation_axis[\s\S]*?([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)[\s\S]*?%endblock/i);
+  // Priority 1: Explicit spin quantisation axis in .param / .castep (UK & US spellings)
+  const qM = txtAll.match(/(?:spin_)?quanti[sz]ation_axis\s*[:=]\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)/i)
+    || txtAll.match(/%block\s+(?:spin_)?quanti[sz]ation_axis[\s\S]*?([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)[\s\S]*?%endblock/i);
   if (qM) {
     const sp = _maeVecToSphericalDeg(parseFloat(qM[1]), parseFloat(qM[2]), parseFloat(qM[3]));
     if (sp) return { theta: sp.theta, phi: sp.phi, dirLabel: `q=[${qM[1]} ${qM[2]} ${qM[3]}]`, source: "quantisation_axis" };
@@ -130,13 +133,13 @@ function _maeExtractSpinVectorAndAngles(castepTxt, paramTxt, cellTxt, relPath, v
     return sp ? { theta: sp.theta, phi: sp.phi, dirLabel: `[${u}${v}${w}]`, source: "path [hkl]" } : null;
   };
 
-  if (/(?:^|[\/_\-\s\[])001(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:oop|perp|c_axis)(?:[\/_\-\s.]|$)/i.test(pStr)) {
+  if (/(?:^|[\/_\-\s\[])001(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:oop|perp|c_axis)(?:[\/_\-\s.]|$)|\/[cz]\//i.test(pStr)) {
     return { theta: 0, phi: 0, dirLabel: "[001]", source: "path OOP" };
   }
-  if (/(?:^|[\/_\-\s\[])100(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:ip|inplane|a_axis)(?:[\/_\-\s.]|$)/i.test(pStr)) {
+  if (/(?:^|[\/_\-\s\[])100(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:ip|inplane|a_axis)(?:[\/_\-\s.]|$)|\/[ax]\//i.test(pStr)) {
     return hklToAngle(1, 0, 0) || { theta: 90, phi: 0, dirLabel: "[100]", source: "path IP" };
   }
-  if (/(?:^|[\/_\-\s\[])010(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:b_axis)(?:[\/_\-\s.]|$)/i.test(pStr)) {
+  if (/(?:^|[\/_\-\s\[])010(?:[\/_\-\s\].]|$)|(?:^|[\/_\-\s])(?:b_axis)(?:[\/_\-\s.]|$)|\/[by]\//i.test(pStr)) {
     return hklToAngle(0, 1, 0) || { theta: 90, phi: 90, dirLabel: "[010]", source: "path [010]" };
   }
   if (/(?:^|[\/_\-\s\[])110(?:[\/_\-\s\].]|$)/i.test(pStr)) {
@@ -148,11 +151,16 @@ function _maeExtractSpinVectorAndAngles(castepTxt, paramTxt, cellTxt, relPath, v
   if (/(?:^|[\/_\-\s\[])111(?:[\/_\-\s\].]|$)/i.test(pStr)) {
     return hklToAngle(1, 1, 1) || { theta: 54.736, phi: 45, dirLabel: "[111]", source: "path [111]" };
   }
+  const degM = pStr.match(/(?:^|[\/_\-\s])([+-]?\d+(?:\.\d+)?)\s*deg(?:[\/_\-\s.]|$)/i);
+  if (degM) {
+    const th = parseFloat(degM[1]);
+    return { theta: th, phi: 0, dirLabel: `θ=${th}°`, source: "path deg" };
+  }
   return { theta: 0, phi: 0, dirLabel: "[001]*", source: "default" };
 }
 
 function _maeExtractConditionMeta(relPath, castepTxt, paramTxt, cellTxt) {
-  // 1) Check external E-field
+  // 1) Check external E-field from explicit CASTEP inputs first
   const efBlockRe = /%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%endblock/i;
   const txtAll = `${cellTxt || ""}\n${paramTxt || ""}\n${castepTxt || ""}`;
   const efM = txtAll.match(efBlockRe) || (castepTxt || "").match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i);
@@ -163,20 +171,20 @@ function _maeExtractConditionMeta(relPath, castepTxt, paramTxt, cellTxt) {
   }
 
   // 2) Clean path by stripping orientation token and filename to infer condition folder / sweep name
-  let cleaned = String(relPath || "").replace(/\\/g, "/");
-  // Drop top-level uploaded wrapper folder if shared
-  cleaned = cleaned
-    .replace(/(?:^|\/)(?:001|100|010|110|120|111|oop|ip|perp|theta[_\-=]?\d+(?:\.\d+)?|phi[_\-=]?\d+(?:\.\d+)?|t\d+_p\d+)(?=\/|$)/gi, "")
-    .replace(/\/[^/]+$/, "") // strip filename tail
+  const normPath = String(relPath || "").replace(/\\/g, "/");
+  let cleaned = normPath
+    .replace(/(?:^|\/)(?:001|100|010|110|120|111|oop|ip|perp|theta[_\-=]?\d+(?:\.\d+)?|phi[_\-=]?\d+(?:\.\d+)?|t\d+_p\d+|\d+(?:\.\d+)?\s*deg|[xyzabc])(?=\/|$)/gi, "")
+    .replace(/\/[^/]+$/, "")
     .replace(/^\/+|\/+$/g, "");
 
-  // Extract numeric sweep value (e.g. -1.0V, 0.2fu, +2% strain)
-  const eFromPath = String(relPath || "").match(/([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v)(?=[\/_\-\s.]|$)/i);
+  // Extract explicit E-field token from path ONLY when formatted cleanly as E-field (e.g. +1.0V, -0.5V_A, E=0.2)
+  const eFromPath = normPath.match(/(?:^|[\/_\-\s=])([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v)(?=[\/_\-\s.]|$)/i);
   if (efield === null && eFromPath) efield = parseFloat(eFromPath[1]);
-  const numM = (cleaned || relPath).match(/([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v|fu|f\.u\.|%|gpa|k|ev)?(?=[\/_\-\s]|$)/i);
-  const xVal = efield !== null ? efield : (numM ? parseFloat(numM[1]) : 0);
+  const numM = (cleaned || "").match(/(?:^|[\/_\-\s=])([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v|fu|f\.u\.|%|gpa|k|ev)?(?=[\/_\-\s]|$)/i);
+  const xVal = efield !== null ? efield : (numM ? parseFloat(numM[1]) : NaN);
 
-  let condName = cleaned ? cleaned.replace(/\//g, " · ") : "";
+  const rootDir = normPath.includes("/") ? normPath.split("/")[0].trim() : "";
+  let condName = cleaned ? cleaned.replace(/\//g, " · ") : (rootDir || "");
   if (!condName && efield !== null) condName = `${efield >= 0 && efield !== 0 ? "+" : ""}${efield} V/Å`;
   if (!condName) condName = "Default Condition";
 
@@ -215,6 +223,11 @@ async function handleMaeFilesUpload(event, append = true, isFolder = false) {
     }
 
     const energyPref = document.getElementById("mae-energy-type")?.value || "auto";
+    const folderMode = document.getElementById("mae-folder-mode")?.value || "new_case";
+    const batchStartIdx = MAE_STATE.series.length;
+    const roEl = document.getElementById("mae-plot-readout");
+    if (roEl) roEl.textContent = "Hover over any polar rosette or angular curve to inspect θ, φ, MAE(θ), ΔE(φ), and anisotropy constants.";
+
     runs.forEach(run => {
       if (!run.castep) return;
       const log = typeof parseCastepOutputLog === "function" ? parseCastepOutputLog(run.castep) : null;
@@ -243,14 +256,25 @@ async function handleMaeFilesUpload(event, append = true, isFolder = false) {
         vectors[0][0] * vectors[1][1] - vectors[0][1] * vectors[1][0]
       ) : 13.2;
 
-      let ser = MAE_STATE.series.find(s => s.name === cond.condName);
+      let ser = null;
+      if (folderMode === "append_active" && MAE_STATE.series.length > 0) {
+        ser = _maeGetActiveSeries();
+      } else {
+        // When appending a new folder, never accidentally merge into a DIFFERENT earlier folder unless condition matches inside THIS same upload batch
+        ser = MAE_STATE.series.find((s, idx) => s.name === cond.condName && (idx >= batchStartIdx || !isFolder));
+        if (!ser && isFolder && MAE_STATE.series.some(s => s.name === cond.condName)) {
+          cond.condName = `${cond.condName} (#${MAE_STATE.series.length + 1})`;
+        }
+      }
+
       if (!ser) {
         const sid = `mae_${MAE_STATE.nextId++}`;
+        const xAssign = Number.isFinite(cond.xVal) ? cond.xVal : MAE_STATE.series.length;
         ser = {
           id: sid,
           name: cond.condName,
           group: (cond.efield !== null && cond.efield < 0) ? "B" : "A",
-          xVal: cond.xVal,
+          xVal: xAssign,
           checked: true,
           efield: cond.efield,
           isDemo: false,
@@ -1026,13 +1050,60 @@ function sortMaeSeriesByParam() {
 }
 window.sortMaeSeriesByParam = sortMaeSeriesByParam;
 
+function mergeCheckedMaeSeries() {
+  const checked = MAE_STATE.series.filter(s => s.checked);
+  if (checked.length < 2) {
+    if (typeof showToast === "function") showToast("Select (check) at least 2 conditions to merge into one MAE orientation set.", "warning");
+    return;
+  }
+  const primary = checked[0];
+  const mergedPts = [];
+  checked.forEach(s => {
+    s.points.forEach(p => mergedPts.push({ ...p }));
+  });
+  primary.points = mergedPts;
+  primary.isDemo = false;
+  if (checked.every(s => !s.name.includes("Merged"))) {
+    primary.name = `${primary.name} (+${checked.length - 1} merged)`;
+  }
+  const removeIds = new Set(checked.slice(1).map(s => s.id));
+  MAE_STATE.series = MAE_STATE.series.filter(s => !removeIds.has(s.id));
+  MAE_STATE.activeSeriesId = primary.id;
+  recomputeAndRenderMae();
+  if (typeof showToast === "function") showToast(`🔗 Merged ${checked.length} conditions (${mergedPts.length} orientations) into "${primary.name}".`, "success");
+}
+window.mergeCheckedMaeSeries = mergeCheckedMaeSeries;
+
 function clearMaeData() {
   MAE_STATE.series = [];
   MAE_STATE.fits.clear();
   MAE_STATE.activeSeriesId = null;
+  const ro = document.getElementById("mae-plot-readout");
+  if (ro) ro.textContent = "Hover over any polar rosette or angular curve to inspect θ, φ, MAE(θ), ΔE(φ), and anisotropy constants.";
   renderMaeAll();
 }
 window.clearMaeData = clearMaeData;
+
+function _maeUpdateDiagnosticBanner() {
+  const el = document.getElementById("mae-diagnostic-banner");
+  if (!el) return;
+  const act = _maeGetActiveSeries();
+  if (!act) { el.style.display = "none"; return; }
+  const allPts = act.points || [];
+  const anySoc = allPts.some(p => p.isSoc);
+  if (allPts.length < 2) {
+    const noSocMsg = !anySoc
+      ? `<strong>Spin-Orbit Coupling is OFF</strong> in this run (<em>without SOC, DFT total energy is invariant under spin rotation so SOC MAE = 0</em>). `
+      : "";
+    el.style.display = "block";
+    el.innerHTML = `⚠️ <strong>Single CASTEP Run Detected (${allPts.length} point in "${escapeHtml(act.name)}")</strong>: ${noSocMsg}Computing directional <code>MAE(θ, φ) = E(θ, φ) − E₀</code> requires <strong>≥ 2 magnetization directions</strong> (e.g. <code>[001]</code> vs <code>[100]</code> with <code>spin_orbit_coupling : true</code>). Upload a parent folder with orientation subfolders, add another orientation folder using <em>"Add as Orientation to Active Case"</em> / click <strong>🔗 Merge</strong>, or check <strong>⚛️ Shape MAE</strong> / <strong>+ Shape E_dip</strong> for magnetostatic dipolar anisotropy from this structure alone.`;
+  } else if (!anySoc) {
+    el.style.display = "block";
+    el.innerHTML = `ℹ️ <strong>No Spin-Orbit Coupling detected (<code>SOC: OFF</code>)</strong> in "${escapeHtml(act.name)}": Enable <code>spin_orbit_coupling : true</code> in CASTEP for magnetocrystalline MAE. Extracted energy &amp; dipolar shape anisotropy <code>E_dip</code> remain active.`;
+  } else {
+    el.style.display = "none";
+  }
+}
 
 function renderMaeKpis() {
   const act = _maeGetActiveSeries();
@@ -1192,6 +1263,7 @@ window.deleteMaePoint = deleteMaePoint;
 function renderMaeAll() {
   renderMaeSeriesList();
   renderMaeKpis();
+  _maeUpdateDiagnosticBanner();
   renderMaeTables();
   renderMaePlotCanvas();
 }
