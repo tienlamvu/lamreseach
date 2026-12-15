@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=291"
-    onerror="this.href='/static/styles.css?v=291'" />
+  <link rel="stylesheet" href="styles.css?v=292"
+    onerror="this.href='/static/styles.css?v=292'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10234,6 +10234,11 @@
                 🔄 Sync ORCID / Scholar
               </button>
               <button class="btn btn-outline owner-only-btn strict-admin-only"
+                style="background:rgba(245,158,11,0.18); color:#fde68a; border-color:#f59e0b;"
+                onclick="openCvCustomizeModal()">
+                🎨 Customize CV UI &amp; Intro
+              </button>
+              <button class="btn btn-outline owner-only-btn strict-admin-only"
                 style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
                 onclick="openCvSkillsModal()">
                 ✏️ Edit Technical Skills
@@ -11324,6 +11329,118 @@
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeModal('cv-skills-modal')">Cancel</button>
         <button class="btn btn-primary" onclick="saveCvSkillsModal()">Save Skills to CV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN CUSTOMIZE ACADEMIC CV APPEARANCE, INTRO & LAYOUT        -->
+  <!-- ==================================================================== -->
+  <div id="cv-customize-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:760px; width:96%; max-height:90vh; overflow-y:auto;">
+      <div class="card-header" style="border-bottom:1px solid #e2e8f0; padding-bottom:10px; margin-bottom:14px;">
+        <div>
+          <div class="card-title">🎨 Customize Academic CV UI, Introduction &amp; Layout</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Live preview every change instantly — click Save to persist across Profile, data.json &amp; Cloud Sync.</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('cv-customize-modal')">✕ Close</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:14px;">
+        <div class="form-group">
+          <label>Color Theme Accent</label>
+          <div id="cvc-palette-swatches" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <button type="button" class="cvc-swatch" data-cv-theme="amber" style="background:#b45309;" title="Academic Amber" onclick="cvSelectThemeSwatch('amber')"></button>
+            <button type="button" class="cvc-swatch" data-cv-theme="sapphire" style="background:#1d4ed8;" title="Quantum Sapphire" onclick="cvSelectThemeSwatch('sapphire')"></button>
+            <button type="button" class="cvc-swatch" data-cv-theme="emerald" style="background:#0f766e;" title="Nanoscience Teal" onclick="cvSelectThemeSwatch('emerald')"></button>
+            <button type="button" class="cvc-swatch" data-cv-theme="crimson" style="background:#991b1b;" title="Editorial Burgundy" onclick="cvSelectThemeSwatch('crimson')"></button>
+            <button type="button" class="cvc-swatch" data-cv-theme="graphite" style="background:#334155;" title="Graphite Monochrome" onclick="cvSelectThemeSwatch('graphite')"></button>
+          </div>
+          <select id="cvc-theme" onchange="cvPreviewCustomizeDraft()">
+            <option value="amber">Academic Amber (Warm SKKU Editorial)</option>
+            <option value="sapphire">Quantum Sapphire (Blue Research Theme)</option>
+            <option value="emerald">Nanoscience Teal (Lab Green-Teal)</option>
+            <option value="crimson">Editorial Burgundy (High-Impact Accent)</option>
+            <option value="graphite">Graphite Monochrome (Clean Slate)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Header Layout Style</label>
+          <select id="cvc-header-style" onchange="cvPreviewCustomizeDraft()">
+            <option value="hero">Executive Hero Banner (Vibrant Dark Gradient)</option>
+            <option value="editorial">Editorial Warm Parchment Classic</option>
+            <option value="split">Clean Light Header + Accent Top Ribbon</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Profile Portrait Frame</label>
+          <select id="cvc-avatar-shape" onchange="cvPreviewCustomizeDraft()">
+            <option value="portrait">Rounded Vertical Portrait</option>
+            <option value="circle">Circular Avatar Medallion</option>
+            <option value="hidden">Minimal Text-Only Header</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; gap:14px; flex-wrap:wrap;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" id="cvc-enable-motion" onchange="cvPreviewCustomizeDraft()" /> Mouse Glow, 3D Hover &amp; Scroll Reveal
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" id="cvc-show-quicknav" onchange="cvPreviewCustomizeDraft()" /> Sticky Section Jump &amp; Progress Bar
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" id="cvc-show-intro" onchange="cvPreviewCustomizeDraft()" /> Show Introduction Section
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" id="cvc-show-charts" onchange="cvPreviewCustomizeDraft()" /> Show Timeline &amp; Analytics Charts
+        </label>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:14px; margin-bottom:14px;">
+        <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+          <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">📝 Introduction &amp; Status Badge</div>
+          <div class="form-group">
+            <label>Top Status Pill (Badge)</label>
+            <input type="text" id="cvc-badge" placeholder="e.g. Open to Research Collaborations" oninput="cvPreviewCustomizeDraft()" />
+          </div>
+          <div class="form-group">
+            <label>Introduction Section Title</label>
+            <input type="text" id="cvc-intro-heading" oninput="cvPreviewCustomizeDraft()" />
+          </div>
+          <div class="form-group">
+            <label>Introduction Subtitle / Tagline</label>
+            <input type="text" id="cvc-intro-subtitle" oninput="cvPreviewCustomizeDraft()" />
+          </div>
+          <div class="form-group">
+            <label>Introduction Biography Narrative</label>
+            <textarea id="cvc-intro-bio" rows="4" oninput="cvPreviewCustomizeDraft()"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Research Focus Keywords (comma-separated)</label>
+            <input type="text" id="cvc-intro-focus" oninput="cvPreviewCustomizeDraft()" />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>Research Pillar Highlights (one bullet per line)</label>
+            <textarea id="cvc-intro-highlights" rows="3" oninput="cvPreviewCustomizeDraft()"></textarea>
+          </div>
+        </div>
+
+        <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:10px; padding:12px;">
+          <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">📑 Section Visibility &amp; Order</div>
+          <div style="font-size:11.5px; color:#64748b; margin-bottom:8px;">Check to show/hide sections, or use arrows to reorder blocks dynamically.</div>
+          <div id="cvc-section-order-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border-top:1px solid #e2e8f0; padding-top:12px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="cvResetDefaultUiConfig()">↺ Reset Defaults</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('cv-customize-modal')">Cancel</button>
+          <button type="button" class="btn btn-primary" onclick="saveCvCustomizeModal()">💾 Save CV Layout &amp; Intro</button>
+        </div>
       </div>
     </div>
   </div>
@@ -12913,7 +13030,9 @@
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=291" onerror="this.src='/static/app.js?v=291'"></script>
+  <script src="cv_studio.js?v=292"
+    onerror="this.src='/static/cv_studio.js?v=292'"></script>
+  <script src="app.js?v=292" onerror="this.src='/static/app.js?v=292'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

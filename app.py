@@ -5357,6 +5357,11 @@ def serve_periodic_studio_js():
     return FileResponse(str(FRONTEND_DIR / "periodic_studio.js"))
 
 
+@app.get("/cv_studio.js")
+def serve_cv_studio_js():
+    return FileResponse(str(FRONTEND_DIR / "cv_studio.js"))
+
+
 @app.get("/index.html")
 def serve_index_html():
     return FileResponse(str(FRONTEND_DIR / "index.html"))

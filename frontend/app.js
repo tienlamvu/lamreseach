@@ -1114,6 +1114,9 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof renderNewsTab === "function") renderNewsTab();
   } else if (tabId === "lab-logbook") {
     if (typeof initLabLogbookTab === "function") initLabLogbookTab();
+  } else if (tabId === "cv") {
+    if (typeof renderAcademicCvSheet === "function" && STATE.profile) renderAcademicCvSheet(STATE.profile);
+    if (typeof initCvInteractiveEffects === "function") initCvInteractiveEffects();
   }
   if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
     // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
@@ -18815,6 +18818,9 @@ function renderDashboard(dash) {
 // ============================================================================
 
 function renderAcademicCvSheet(prof) {
+  if (typeof window._cvStudioRenderSheet === "function") {
+    return window._cvStudioRenderSheet(prof);
+  }
   const container = document.getElementById("cv-sheet-container");
   if (!container || !prof) return;
 
@@ -20190,6 +20196,7 @@ function openCvSkillsModal() {
 async function saveCvSkillsModal() {
   if (!requireStrictAdminAuth()) return;
   STATE.profile.skills = {
+    ...(STATE.profile.skills || {}),
     synthesis: document.getElementById("cv-skill-synth").value.trim(),
     characterization: document.getElementById("cv-skill-char").value.trim(),
     computational: document.getElementById("cv-skill-comp").value.trim()
