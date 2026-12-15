@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:08:04.439Z",
+  "exported_at": "2026-12-15T07:11:52.271Z",
   "profile": {
     "publications": [
       {
@@ -18,7 +18,7 @@
         "source": "ORCID"
       },
       {
-        "title": "First-principles calculation of the impact of interstitial point defects on the Bi<sub>0.5</sub>Na<sub>0.5</sub>TiO<sub>3</sub> (110) surface",
+        "title": "First-principles calculation of the impact of interstitial point defects on the Bi₀.₅Na₀.₅TiO₃ (110) surface",
         "authors": "Vu Tien Lam, Nguyen Huu Lam, Duong Quoc Van, Dang Duc Dung",
         "journal": "Dalat University Journal of Science",
         "year": 2026,
@@ -151,9 +151,9 @@
         "id": 1794563926832
       },
       {
-        "title": "Electronic Structure and Optical Properties of Cubic Perovskite BaXO3 (X=Ti, Sn): A First Principle Calculations",
+        "title": "Electronic Structure and Optical Properties of Cubic Perovskite Baxo3 (X=Ti, Sn): A First Principle Calculations",
         "authors": "Vu Tien Lam, Nguyen Huu Lam, Duong Quoc Van, Nguyen Hoang Thoan, Dang Duc Dung",
-        "journal": "Journal / Venue",
+        "journal": "Ssrn",
         "year": 2023,
         "doi": "10.2139/ssrn.4654244",
         "citations": 0,
@@ -178,10 +178,10 @@
         "visibility": "Public"
       },
       {
-        "title": "Surface ferromagnetism of complex defects lead‐free ferroelectric Bi                    <sub>0.5</sub>                    Na                    <sub>0.5</sub>                    TiO                    <sub>3</sub>                    materials",
+        "title": "Surface ferromagnetism of complex defects lead-free ferroelectric Bi0.5Na0.5TiO3 materials",
         "authors": "Vu Tien Lam, Nguyen Hoang Thoan, Nguyen Ngoc Trung, Duong Quoc Van, Dang Duc Dung",
         "journal": "Surface and Interface Analysis",
-        "year": 2022,
+        "year": 2023,
         "doi": "10.1002/sia.7184",
         "citations": 8,
         "volume": "55",
@@ -261,7 +261,7 @@
       {
         "title": "Magnetic properties of new (1−x)Bi1/2Na1/2TiO3+xBaNiO3−δ solid solution materials",
         "authors": "Dang Duc Dung, Nguyen Hoang Thoan, Phan Van Vinh, Nguyen Huu Lam, Vu Tien Lam, Pham Dinh Luong, Duong Quoc Van, Dorj Odkhuu",
-        "journal": "Applied Physics A",
+        "journal": "Applied Physics A Materials Science and Processing",
         "year": 2022,
         "doi": "10.1007/s00339-022-05281-x",
         "citations": 11,
@@ -288,7 +288,7 @@
       {
         "title": "Optical properties of a new binary lead-free ferroelectric semiconductor Bi1/2Na1/2TiO3–Nd1/2Na1/2TiO3 solid solution system",
         "authors": "Dang Duc Dung, Nguyen Hoang Thoan, Nguyen Huu Lam, Do Duc Tho, Vu Tien Lam, Nguyen Thi Thu Trang, Duong Quoc Van",
-        "journal": "Applied Physics A",
+        "journal": "Applied Physics A Materials Science and Processing",
         "year": 2022,
         "doi": "10.1007/s00339-022-05910-5",
         "citations": 2,
@@ -314,7 +314,7 @@
       {
         "title": "Structural, optical, and magnetic properties of a new complex (1−x)Bi1/2Na1/2TiO3 + xMgNiO3−δ solid solution system",
         "authors": "Dang Duc Dung, Nguyen Hoang Thoan, Nguyen Quoc Dung, Nguyen Huu Lam, Pham Van Vinh, Vu Tien Lam, Pham Dinh Luong, Duong Quoc Van",
-        "journal": "Applied Physics A",
+        "journal": "Applied Physics A Materials Science and Processing",
         "year": 2022,
         "doi": "10.1007/s00339-021-05255-5",
         "citations": 13,
@@ -330,7 +330,7 @@
         "journal": "Journal of Electronic Materials",
         "year": 2022,
         "doi": "10.1007/s11664-022-09534-6",
-        "citations": 9,
+        "citations": 11,
         "volume": "51",
         "issue": "6",
         "pages": "2716-2731",
@@ -384,7 +384,7 @@
     "title_role": "",
     "affiliation": "",
     "advisor": "",
-    "orcid_id": "",
+    "orcid_id": "0000-0002-3211-5916",
     "scholar_id": "",
     "email": "lamvt.skku@gmail.com",
     "phone": "",
@@ -427,7 +427,8 @@
         "allowed_groups": []
       }
     ],
-    "awards": []
+    "awards": [],
+    "last_synced_at": "2026-12-15 16:11:51"
   },
   "papers": [
     {
