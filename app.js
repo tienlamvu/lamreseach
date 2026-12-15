@@ -19352,28 +19352,31 @@ function renderAcademicCvPublicationsSection(prof, pubList = []) {
         </div>
       </div>
 
-      <!-- Sub-tabs: CURATED LIST vs LIVE FROM ORCID -->
-      <div class="orcid-subtabs-bar no-print">
-        <button class="orcid-subtab-btn ${CURRENT_PUB_VIEW_MODE === 'curated' ? 'active' : ''}" onclick="switchPubViewMode('curated')">
-          CURATED LIST
-        </button>
-        <button class="orcid-subtab-btn ${CURRENT_PUB_VIEW_MODE === 'orcid' ? 'active' : ''}" onclick="switchPubViewMode('orcid')">
-          <span class="orcid-id-icon">iD</span> LIVE FROM ORCID
-        </button>
-        <button class="btn btn-outline btn-sm owner-only-btn admin-only" style="margin-left:auto;" onclick="openOwnPublicationModal()">
-          + Add Publication
-        </button>
+      <!-- Unified Compact ORCID Status & Quick Add Toolbar -->
+      <div class="orcid-notice-banner" style="margin-bottom:10px; padding:8px 14px; font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="orcid-id-icon">iD</span>
+          <span>Synced with <strong>ORCID</strong> · <strong>${totalCount}</strong> works · Last updated: ${escapeHtml(lastUpdated)}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <a href="https://orcid.org/${encodeURIComponent(orcidId)}" target="_blank" rel="noopener" style="font-size:12px;">
+            View on ORCID →
+          </a>
+          <button class="btn btn-outline btn-sm owner-only-btn admin-only no-print" style="padding:4px 10px; font-size:12px;" onclick="openOwnPublicationModal()">
+            + Add Publication
+          </button>
+        </div>
       </div>
 
-      <!-- Admin Batch Action Bar for Publications -->
-      <div class="pub-batch-bar admin-only no-print" id="pub-batch-bar" style="display:flex; flex-direction:column; gap:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; margin-top:10px; margin-bottom:12px; font-size:13px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <!-- Compact Admin Batch Action Bar for Publications -->
+      <div class="pub-batch-bar admin-only no-print" id="pub-batch-bar" style="display:flex; flex-direction:column; align-items:stretch; gap:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:7px 12px; margin-bottom:10px; font-size:12.5px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:10px;">
             <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:#334155; margin:0;">
-              <input type="checkbox" id="pub-select-all-cb" onchange="toggleSelectAllPubs(this.checked)" style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer;" />
+              <input type="checkbox" id="pub-select-all-cb" onchange="toggleSelectAllPubs(this.checked)" style="width:15px; height:15px; accent-color:var(--primary); cursor:pointer;" />
               Select All Publications (${papers.length})
             </label>
-            <span id="pub-batch-count-text" style="color:#64748b; font-size:12.5px;">• ${STATE.selectedPubKeys ? STATE.selectedPubKeys.size : 0} selected</span>
+            <span id="pub-batch-count-text" style="color:#64748b; font-size:12px;">• ${STATE.selectedPubKeys ? STATE.selectedPubKeys.size : 0} selected</span>
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-outline btn-sm" id="pub-batch-clear-btn" style="${STATE.selectedPubKeys && STATE.selectedPubKeys.size > 0 ? 'display:inline-flex;' : 'display:none;'}" onclick="clearSelectedPubs()">Clear Selection</button>

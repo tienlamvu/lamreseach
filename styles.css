@@ -24535,19 +24535,20 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   --cv-accent-soft: #fef3c7;
   --cv-accent-dark: #78350f;
   --cv-hero-bg: linear-gradient(135deg, #2b221c 0%, #4a3525 55%, #6b4423 100%);
-  --cv-glow: rgba(217, 119, 6, 0.16);
+  --cv-glow: rgba(217, 119, 6, 0.18);
+  --cv-beam: rgba(251, 191, 36, 0.78);
 }
 
 .cv-quick-nav {
   position: sticky;
   top: calc(var(--app-header-h, 80px) + 6px);
   z-index: 40;
-  background: rgba(255, 253, 249, 0.92);
+  background: rgba(255, 253, 249, 0.94);
   backdrop-filter: blur(10px);
   border: 1px solid #e4d8c8;
   border-radius: 12px;
-  padding: 6px 10px 8px;
-  margin-bottom: 20px;
+  padding: 5px 10px 7px;
+  margin-bottom: 18px;
   box-shadow: 0 6px 20px rgba(42, 31, 24, 0.08);
 }
 .cv-reading-track {
@@ -24556,7 +24557,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   background: #f1ede6;
   border-radius: 999px;
   overflow: hidden;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 .cv-reading-bar {
   height: 100%;
@@ -24567,24 +24568,28 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 .cv-nav-pills-wrap {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: nowrap;
 }
 .cv-nav-pill {
   border: 1px solid #e2e8f0;
   background: #ffffff;
   color: #475569;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 3.5px 8px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 1;
   transition: all 0.18s ease;
 }
 .cv-nav-pill:hover {
   border-color: var(--cv-accent);
   color: var(--cv-accent);
   transform: translateY(-1px);
+  box-shadow: 0 2px 8px var(--cv-glow);
 }
 .cv-nav-pill.active {
   background: var(--cv-accent);
@@ -24593,25 +24598,27 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   box-shadow: 0 2px 8px var(--cv-glow);
 }
 .cv-nav-admin-pill {
-  margin-left: auto;
   background: #fffbeb;
   border-color: #f59e0b;
   color: #92400e;
+  flex-shrink: 0;
 }
 .cv-sec-anchor {
-  scroll-margin-top: calc(var(--app-header-h, 80px) + 84px);
+  scroll-margin-top: calc(var(--app-header-h, 80px) + 74px);
 }
 
-/* Cursor-Following Spotlight & Smooth Micro-Tilt */
+/* Cursor-Following Spotlight, Diagonal Shooting-Star ("Sao Băng") & Micro-Tilt */
 .cv-glow-card,
 .cv-hero-card,
 .cv-chart-card,
-.cv-tl-card {
+.cv-tl-card,
+.cv-conf-map-card {
   position: relative;
   overflow: hidden;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
 }
-.cv-glow-card::after {
+.cv-glow-card::after,
+.cv-hero-card::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -24620,7 +24627,40 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   transition: opacity 0.24s ease;
   background: radial-gradient(320px circle at var(--cv-mx, 50%) var(--cv-my, 50%), var(--cv-glow), transparent 65%);
 }
-#cv-sheet-container:not(.cv-motion-off) .cv-glow-card:hover::after {
+/* Synchronized Theme Diagonal Shooting-Star Sweep on Hover */
+.cv-glow-card::before,
+.cv-hero-card::before {
+  content: "";
+  position: absolute;
+  top: -55%;
+  left: -75%;
+  width: 55%;
+  height: 210%;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    var(--cv-glow) 30%,
+    var(--cv-beam) 49%,
+    rgba(255, 255, 255, 0.92) 52%,
+    var(--cv-beam) 55%,
+    var(--cv-glow) 72%,
+    transparent 100%);
+  transform: rotate(28deg) translateX(0);
+}
+@keyframes cvMeteorSweep {
+  0%   { opacity: 0; left: -80%; }
+  14%  { opacity: 0.72; }
+  85%  { opacity: 0.55; }
+  100% { opacity: 0; left: 145%; }
+}
+#cv-sheet-container:not(.cv-motion-off) .cv-glow-card:hover::before,
+#cv-sheet-container:not(.cv-motion-off) .cv-hero-card:hover::before {
+  animation: cvMeteorSweep 0.78s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+#cv-sheet-container:not(.cv-motion-off) .cv-glow-card:hover::after,
+#cv-sheet-container:not(.cv-motion-off) .cv-hero-card:hover::after {
   opacity: 1;
 }
 #cv-sheet-container:not(.cv-motion-off) .cv-tilt-enabled {
@@ -24633,6 +24673,75 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   transform: translateY(-2px);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
   border-color: var(--cv-accent);
+}
+#cv-sheet-container:not(.cv-motion-off) .cv-tl-item:hover .cv-tl-marker {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 5px var(--cv-glow);
+}
+.cv-tl-marker {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Decorative Shooting Stars in Hero Sky + Dynamic Pointer Meteor Sparkles */
+.cv-hero-meteors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+.cv-hero-star {
+  position: absolute;
+  width: 120px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--cv-beam), #ffffff);
+  box-shadow: 0 0 10px var(--cv-beam);
+  opacity: 0;
+  transform: rotate(-32deg);
+}
+.cv-hero-star::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -1.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px 2px var(--cv-beam);
+}
+@keyframes cvHeroStarShoot {
+  0%   { opacity: 0; transform: translate(120px, -110px) rotate(-32deg); }
+  15%  { opacity: 0.78; }
+  65%  { opacity: 0.45; }
+  100% { opacity: 0; transform: translate(-260px, 165px) rotate(-32deg); }
+}
+#cv-sheet-container:not(.cv-motion-off) .cv-star-1 {
+  top: 22px;
+  right: 16%;
+  animation: cvHeroStarShoot 5.5s ease-in-out infinite 0.8s;
+}
+#cv-sheet-container:not(.cv-motion-off) .cv-star-2 {
+  top: 48px;
+  right: 42%;
+  width: 90px;
+  animation: cvHeroStarShoot 7.2s ease-in-out infinite 3.4s;
+}
+.cv-cursor-meteor {
+  position: fixed;
+  width: 34px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--cv-beam, rgba(251, 191, 36, 0.85)), #ffffff);
+  box-shadow: 0 0 8px var(--cv-beam, rgba(251, 191, 36, 0.85));
+  pointer-events: none;
+  z-index: 9500;
+  animation: cvCursorMeteorTrail 0.50s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes cvCursorMeteorTrail {
+  0%   { opacity: 0.9; transform: translate(-18px, -12px) rotate(-32deg) scaleX(0.6); }
+  100% { opacity: 0; transform: translate(26px, 18px) rotate(-32deg) scaleX(1.3); }
 }
 
 /* Scroll Staggered Reveal */
@@ -24995,7 +25104,65 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border-radius: 7px;
 }
 
-@media screen and (max-width: 820px) {
+/* Conference Dual View & Interactive World Map */
+.cv-conf-view-bar {
+  display: inline-flex;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.cv-conf-view-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.cv-conf-view-btn.active {
+  background: var(--cv-accent);
+  color: #ffffff;
+}
+.cv-conf-map-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.cv-conf-map-viewport {
+  border-radius: 10px;
+  border: 1px solid #dbeafe;
+  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
+  overflow: hidden;
+}
+.cv-conf-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.cv-conf-detail-box {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #fffdf9;
+  border: 1px solid #e4d8c8;
+  border-left: 4px solid var(--cv-accent);
+}
+.cv-tl-card-focused {
+  border-color: var(--cv-accent) !important;
+  box-shadow: 0 0 0 2px var(--cv-glow);
+}
+
+@media screen and (max-width: 860px) {
+  .cv-nav-pills-wrap {
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+  }
   .cv-intro-grid,
   .cv-charts-two-col {
     grid-template-columns: 1fr;
@@ -25022,6 +25189,12 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
+  }
+  .cv-glow-card::before,
+  .cv-hero-card::before,
+  .cv-hero-meteors,
+  .cv-cursor-meteor {
+    display: none !important;
   }
   .cv-hero-card.cv-header-hero {
     background: #ffffff !important;
@@ -25054,7 +25227,8 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   .cv-tl-card,
   .cv-intro-main,
   .cv-intro-highlights,
-  .cv-skill-card {
+  .cv-skill-card,
+  .cv-conf-map-card {
     box-shadow: none !important;
     break-inside: avoid;
   }
