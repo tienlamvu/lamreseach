@@ -25280,6 +25280,49 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border-radius: 5px;
   box-sizing: border-box;
 }
+.fe-diag-banner {
+  margin-bottom: 10px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fe-diag-banner.is-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.fe-ref-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fe-ref-pill.is-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+.fe-ref-pill.is-est {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+.fe-ref-pill.is-warn {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
 
 
 
