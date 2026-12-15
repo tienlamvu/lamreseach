@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:27:16.909Z",
+  "exported_at": "2026-12-15T07:27:27.818Z",
   "profile": {
     "publications": [
       {
@@ -6143,9 +6143,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-14 20:05:47",
-      "lastUpdatedAt": "2026-12-14 22:02:56",
-      "updatedAtMs": 1797253376730,
+      "lastLoginAt": "2026-12-15 16:27:25",
+      "lastUpdatedAt": "2026-12-15 16:27:25",
+      "updatedAtMs": 1797319645640,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -8313,6 +8313,12 @@
         ]
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-15 16:27:25",
+          "category": "Session",
+          "action": "Signed In (Email & Password)",
+          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
+        },
         {
           "timestamp": "2026-12-14 20:05:47",
           "category": "Session",
