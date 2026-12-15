@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=295"
-    onerror="this.href='/static/styles.css?v=295'" />
+  <link rel="stylesheet" href="styles.css?v=296"
+    onerror="this.href='/static/styles.css?v=296'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10220,7 +10220,7 @@
                 Vu Tien Lam)</div>
               <div style="font-size:12.5px; color:#cbd5e1; margin-top:2px;">
                 Complete Materials Science PhD Academic CV — synced with ORCID &amp; Google Scholar, ready for
-                fellowship applications, conferences &amp; PDF printing.
+                fellowship applications, conferences &amp; PDF download.
               </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -10248,8 +10248,13 @@
                 onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Download data.json">
                 ☁️ Sync/Export data.json
               </button>
-              <button class="btn btn-teal" onclick="window.print()">
-                🖨️ Print / Export PDF CV
+              <button class="btn btn-outline owner-only-btn strict-admin-only" id="cv-upload-pdf-btn"
+                style="background:rgba(16,185,129,0.18); color:#a7f3d0; border-color:#10b981;"
+                onclick="openUploadCvPdfModal()" title="Upload &amp; attach a downloadable PDF file for Download CV">
+                📤 Upload CV PDF
+              </button>
+              <button class="btn btn-teal" id="cv-download-pdf-btn" onclick="downloadUploadedCvPdf()">
+                📥 Download CV
               </button>
             </div>
           </div>
@@ -11441,6 +11446,48 @@
           <button type="button" class="btn btn-outline" onclick="closeModal('cv-customize-modal')">Cancel</button>
           <button type="button" class="btn btn-primary" onclick="saveCvCustomizeModal()">💾 Save CV Layout &amp; Intro</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN UPLOAD & ATTACH DOWNLOADABLE PDF CV                     -->
+  <!-- ==================================================================== -->
+  <div id="cv-pdf-upload-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:560px; width:95%;">
+      <div class="card-header" style="border-bottom:1px solid #e2e8f0; padding-bottom:10px; margin-bottom:14px;">
+        <div>
+          <div class="card-title">📤 Attach Downloadable PDF CV</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Upload your compiled PDF CV so anyone can download it cleanly via the <strong>Download CV</strong> button.</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('cv-pdf-upload-modal')">✕ Close</button>
+      </div>
+
+      <div id="cvp-current-box" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:11px 14px; margin-bottom:14px;"></div>
+
+      <div id="cvp-dropzone" class="cv-pdf-dropzone"
+        onclick="document.getElementById('cvp-file-input')?.click()"
+        ondragover="event.preventDefault(); this.classList.add('dragover');"
+        ondragleave="this.classList.remove('dragover');"
+        ondrop="cvHandlePdfDrop(event)">
+        <div style="font-size:26px; margin-bottom:4px;">📄</div>
+        <div style="font-weight:700; font-size:13.5px; color:#0f172a;">Click to choose a PDF file or drag &amp; drop here</div>
+        <div style="font-size:11.5px; color:#64748b; margin-top:3px;">Accepted format: <code>.pdf</code> (maximum 25 MB)</div>
+        <input type="file" id="cvp-file-input" accept=".pdf,application/pdf" style="display:none;" onchange="cvHandlePdfFileSelected(event)" />
+      </div>
+
+      <div id="cvp-picked-info" style="display:none; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px; font-size:12.5px; color:#78350f; margin-top:10px;"></div>
+
+      <div class="form-group" style="margin-top:12px; margin-bottom:10px;">
+        <label>Download Filename Shown to Visitors</label>
+        <input type="text" id="cvp-filename" placeholder="e.g. Vu_Tien_Lam_CV.pdf" />
+      </div>
+
+      <div id="cvp-status" style="display:none; font-size:12px; padding:8px 10px; border-radius:8px; margin-bottom:10px;"></div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; border-top:1px solid #e2e8f0; padding-top:12px; margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('cv-pdf-upload-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="cvp-submit-btn" onclick="saveUploadedCvPdf()">📤 Upload &amp; Publish PDF CV</button>
       </div>
     </div>
   </div>
@@ -13030,8 +13077,8 @@
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="cv_studio.js?v=295"
-    onerror="this.src='/static/cv_studio.js?v=295'"></script>
+  <script src="cv_studio.js?v=296"
+    onerror="this.src='/static/cv_studio.js?v=296'"></script>
   <script src="app.js?v=295" onerror="this.src='/static/app.js?v=295'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 

@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import math
@@ -166,6 +167,13 @@ class SyncOrcidRequest(BaseModel):
 
 class SyncScholarRequest(BaseModel):
     scholar_input: str
+
+
+class CvPdfUploadRequest(BaseModel):
+    filename: Optional[str] = "Vu_Tien_Lam_CV.pdf"
+    content_base64: str
+    version: Optional[int] = None
+    uploaded_at: Optional[str] = None
 
 
 class StructureCreate(BaseModel):
@@ -1637,6 +1645,70 @@ def update_profile(prof: ProfileUpdate):
     conn.close()
     dump_all_to_data_json()
     return load_full_profile()
+
+
+@app.post("/api/profile/cv-pdf")
+def upload_cv_pdf(req: CvPdfUploadRequest):
+    b64 = re.sub(r"^data:[^;]+;base64,", "", (req.content_base64 or "").strip())
+    if not b64:
+        raise HTTPException(status_code=400, detail="Empty PDF payload.")
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 PDF content.")
+    if len(raw) == 0 or len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="PDF file size must be between 1 B and 25 MB.")
+    if b"%PDF-" not in raw[:32]:
+        raise HTTPException(status_code=400, detail="Uploaded file does not have a valid %PDF- header.")
+
+    safe_name = re.sub(r'[\\/:*?"<>|]+', "_", (req.filename or "Vu_Tien_Lam_CV.pdf").strip()) or "Vu_Tien_Lam_CV.pdf"
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name += ".pdf"
+
+    for dest in [FRONTEND_DIR / "cv_document.pdf", Path(__file__).parent / "cv_document.pdf"]:
+        dest.write_bytes(raw)
+
+    meta = {
+        "filename": safe_name,
+        "sizeBytes": len(raw),
+        "uploadedAt": req.uploaded_at or datetime.utcnow().isoformat() + "Z",
+        "path": "cv_document.pdf",
+        "version": int(req.version or int(datetime.utcnow().timestamp() * 1000)),
+    }
+
+    current = load_full_profile()
+    skills = dict(current.get("skills") or {})
+    skills["_cv_pdf"] = meta
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE academic_profile SET skills_json=? WHERE id = 1", (json.dumps(skills),))
+    conn.commit()
+    conn.close()
+    dump_all_to_data_json()
+    return {"ok": True, "cv_pdf": meta}
+
+
+@app.delete("/api/profile/cv-pdf")
+def delete_cv_pdf():
+    for dest in [FRONTEND_DIR / "cv_document.pdf", Path(__file__).parent / "cv_document.pdf"]:
+        try:
+            if dest.exists():
+                dest.unlink()
+        except Exception:
+            pass
+
+    current = load_full_profile()
+    skills = dict(current.get("skills") or {})
+    skills.pop("_cv_pdf", None)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE academic_profile SET skills_json=? WHERE id = 1", (json.dumps(skills),))
+    conn.commit()
+    conn.close()
+    dump_all_to_data_json()
+    return {"ok": True}
 
 
 @app.post("/api/profile/sync-orcid")
@@ -5375,4 +5447,15 @@ def serve_data_json():
 @app.get("/profile_photo.jpg")
 def serve_profile_photo():
     return FileResponse(str(FRONTEND_DIR / "profile_photo.jpg"))
+
+
+@app.get("/cv_document.pdf")
+def serve_cv_document_pdf():
+    for candidate in [FRONTEND_DIR / "cv_document.pdf", Path(__file__).parent / "cv_document.pdf"]:
+        if candidate.exists() and candidate.is_file():
+            prof = load_full_profile()
+            meta = (prof.get("skills") or {}).get("_cv_pdf") or {}
+            fname = re.sub(r'[\\/:*?"<>|]+', "_", str(meta.get("filename") or "Vu_Tien_Lam_CV.pdf")).strip() or "Vu_Tien_Lam_CV.pdf"
+            return FileResponse(str(candidate), media_type="application/pdf", filename=fname)
+    raise HTTPException(status_code=404, detail="No PDF CV has been uploaded yet.")
 

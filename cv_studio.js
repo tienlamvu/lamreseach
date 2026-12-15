@@ -586,6 +586,7 @@ function renderAcademicCvSheet(prof) {
   container.style.setProperty("--cv-hero-bg", pal.heroBg);
   container.style.setProperty("--cv-glow", pal.glowRgba);
   container.style.setProperty("--cv-beam", pal.beamRgba || pal.glowRgba);
+  if (typeof _cvSyncDownloadBtnState === "function") _cvSyncDownloadBtnState(prof);
 
   const visibleOrder = cfg.sectionOrder.filter(k => {
     if (cfg.hiddenSections.includes(k)) return false;
@@ -1349,3 +1350,517 @@ async function saveCvCustomizeModal() {
   if (typeof showToast === "function") showToast("Saved Academic CV Appearance, Introduction & Layout!", "success");
 }
 window.saveCvCustomizeModal = saveCvCustomizeModal;
+
+// ============================================================================
+// Downloadable PDF CV Attachment, Admin Upload & Multi-Backend Persistence
+// ============================================================================
+
+let _cvPendingPdfUpload = null;
+
+function _cvFormatFileSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function _cvSanitizePdfFilename(rawName, fallbackBase = "Vu_Tien_Lam_CV") {
+  let name = String(rawName || "").trim().replace(/[\\/:*?"<>|]+/g, "_");
+  if (!name) name = fallbackBase;
+  if (!/\.pdf$/i.test(name)) name += ".pdf";
+  return name;
+}
+
+function _cvIsValidPdfBytes(bytes) {
+  if (!bytes || bytes.length < 8) return false;
+  const limit = Math.min(bytes.length - 5, 32);
+  for (let i = 0; i <= limit; i++) {
+    if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d) {
+      return true; // "%PDF-"
+    }
+  }
+  return false;
+}
+
+function _cvBytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function _cvBase64ToBytes(b64) {
+  const raw = atob(String(b64 || "").replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, ""));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function _cvIdbOpenVault() {
+  return new Promise(resolve => {
+    try {
+      if (!window.indexedDB) return resolve(null);
+      const req = indexedDB.open("MatSciCvPdfVault", 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("files")) db.createObjectStore("files");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function _cvIdbSavePdf(record) {
+  const db = await _cvIdbOpenVault();
+  if (!db) return false;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").put(record, "cv_document_pdf");
+      tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (_) {} resolve(false); };
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+async function _cvIdbLoadPdf() {
+  const db = await _cvIdbOpenVault();
+  if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction("files", "readonly");
+      const req = tx.objectStore("files").get("cv_document_pdf");
+      req.onsuccess = () => { try { db.close(); } catch (_) {} resolve(req.result || null); };
+      req.onerror = () => { try { db.close(); } catch (_) {} resolve(null); };
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function _cvIdbDeletePdf() {
+  const db = await _cvIdbOpenVault();
+  if (!db) return false;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").delete("cv_document_pdf");
+      tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (_) {} resolve(false); };
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function _cvSyncDownloadBtnState(prof) {
+  const btn = document.getElementById("cv-download-pdf-btn");
+  if (!btn) return;
+  const meta = prof?.skills?._cv_pdf;
+  if (meta && (meta.path || meta.inlineDataUrl)) {
+    const fn = meta.filename || "CV.pdf";
+    const sz = meta.sizeBytes ? ` (${_cvFormatFileSize(meta.sizeBytes)})` : "";
+    btn.title = `Download attached PDF CV: ${fn}${sz}`;
+    btn.textContent = "📥 Download CV";
+  } else {
+    btn.title = "Download uploaded PDF CV file";
+    btn.textContent = "📥 Download CV";
+  }
+}
+
+function _cvRenderCurrentPdfBox() {
+  const box = document.getElementById("cvp-current-box");
+  if (!box) return;
+  const meta = STATE?.profile?.skills?._cv_pdf;
+  if (!meta || (!meta.path && !meta.inlineDataUrl)) {
+    box.innerHTML = `<div style="font-size:12.5px; color:#64748b;">No PDF CV is currently attached. Upload a <code>.pdf</code> file below so visitors can download it via <strong>Download CV</strong>.</div>`;
+    return;
+  }
+  const dt = meta.uploadedAt ? new Date(meta.uploadedAt).toLocaleString() : "Attached";
+  const modeLabel = meta.inlineDataUrl ? "Embedded Cloud Copy" : "Hosted Repository PDF (cv_document.pdf)";
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div>
+        <div style="font-size:12.5px; font-weight:800; color:#0f172a;">📄 ${escapeHtml(meta.filename || "cv_document.pdf")}</div>
+        <div style="font-size:11.5px; color:#475569; margin-top:2px;">
+          ${_cvFormatFileSize(meta.sizeBytes || 0)} • ${escapeHtml(modeLabel)} • Updated ${escapeHtml(dt)}
+        </div>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="downloadUploadedCvPdf()">📥 Download</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="removeUploadedCvPdf()">🗑️ Remove</button>
+      </div>
+    </div>
+  `;
+}
+
+function _cvSetUploadStatus(msg, tone = "info") {
+  const el = document.getElementById("cvp-status");
+  if (!el) return;
+  if (!msg) {
+    el.style.display = "none";
+    el.textContent = "";
+    return;
+  }
+  const styles = {
+    info: { bg: "#eff6ff", border: "#bfdbfe", color: "#1e40af" },
+    success: { bg: "#ecfdf5", border: "#a7f3d0", color: "#065f46" },
+    warn: { bg: "#fffbeb", border: "#fde68a", color: "#92400e" },
+    error: { bg: "#fef2f2", border: "#fecaca", color: "#991b1b" }
+  };
+  const st = styles[tone] || styles.info;
+  el.style.display = "block";
+  el.style.background = st.bg;
+  el.style.border = `1px solid ${st.border}`;
+  el.style.color = st.color;
+  el.textContent = msg;
+}
+
+async function _cvAcceptPickedPdfFile(file) {
+  if (!file) return;
+  _cvSetUploadStatus("");
+  const maxBytes = 25 * 1024 * 1024;
+  if (file.size <= 0) {
+    _cvSetUploadStatus("Selected file is empty.", "error");
+    return;
+  }
+  if (file.size > maxBytes) {
+    _cvSetUploadStatus(`File is too large (${_cvFormatFileSize(file.size)}). Maximum allowed size is 25 MB.`, "error");
+    return;
+  }
+  const isPdfExtOrMime = /\.pdf$/i.test(file.name || "") || /application\/pdf/i.test(file.type || "");
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (!isPdfExtOrMime && !_cvIsValidPdfBytes(bytes)) {
+    _cvSetUploadStatus("Please select a valid PDF document (.pdf).", "error");
+    return;
+  }
+  if (!_cvIsValidPdfBytes(bytes)) {
+    _cvSetUploadStatus("File does not have a valid %PDF- document header.", "error");
+    return;
+  }
+
+  const cleanName = _cvSanitizePdfFilename(file.name);
+  _cvPendingPdfUpload = { filename: cleanName, bytes, sizeBytes: bytes.length };
+
+  const pickedEl = document.getElementById("cvp-picked-info");
+  if (pickedEl) {
+    pickedEl.style.display = "block";
+    pickedEl.innerHTML = `✅ Ready to upload: <strong>${escapeHtml(cleanName)}</strong> (${_cvFormatFileSize(bytes.length)})`;
+  }
+  const fnInput = document.getElementById("cvp-filename");
+  if (fnInput) fnInput.value = cleanName;
+}
+
+function cvHandlePdfFileSelected(evt) {
+  const file = evt?.target?.files?.[0];
+  if (file) _cvAcceptPickedPdfFile(file);
+}
+window.cvHandlePdfFileSelected = cvHandlePdfFileSelected;
+
+function cvHandlePdfDrop(evt) {
+  evt.preventDefault();
+  document.getElementById("cvp-dropzone")?.classList.remove("dragover");
+  const file = evt?.dataTransfer?.files?.[0];
+  if (file) _cvAcceptPickedPdfFile(file);
+}
+window.cvHandlePdfDrop = cvHandlePdfDrop;
+
+function openUploadCvPdfModal() {
+  if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
+  _cvPendingPdfUpload = null;
+  const inp = document.getElementById("cvp-file-input");
+  if (inp) inp.value = "";
+  const pickedEl = document.getElementById("cvp-picked-info");
+  if (pickedEl) pickedEl.style.display = "none";
+  _cvSetUploadStatus("");
+  _cvRenderCurrentPdfBox();
+
+  const meta = STATE?.profile?.skills?._cv_pdf;
+  const defaultBase = String(STATE?.profile?.full_name || "Vu_Tien_Lam").trim().replace(/[^A-Za-z0-9_-]+/g, "_");
+  const fnInput = document.getElementById("cvp-filename");
+  if (fnInput) fnInput.value = meta?.filename || `${defaultBase}_CV.pdf`;
+
+  document.getElementById("cv-pdf-upload-modal")?.classList.add("open");
+}
+window.openUploadCvPdfModal = openUploadCvPdfModal;
+
+async function _cvPushFilesAtomicToGitHub(repoFiles, message, token) {
+  const repo = "tienlamvu/lamreseach";
+  const branch = "main";
+  const headers = {
+    "Authorization": `token ${token}`,
+    "Accept": "application/vnd.github.v3+json",
+    "Content-Type": "application/json"
+  };
+
+  // Create blobs cleanly (deduplicate identical base64 payloads)
+  const blobCache = new Map();
+  const treeEntries = [];
+  for (const item of repoFiles) {
+    if (item.delete) {
+      treeEntries.push({ path: item.path, mode: "100644", type: "blob", sha: null });
+      continue;
+    }
+    let bsha = blobCache.get(item.contentBase64);
+    if (!bsha) {
+      const bRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ content: item.contentBase64, encoding: "base64" })
+      });
+      if (!bRes.ok) {
+        const err = await bRes.json().catch(() => ({}));
+        throw new Error(err.message || `GitHub blob upload failed (${bRes.status})`);
+      }
+      const bData = await bRes.json();
+      bsha = bData.sha;
+      blobCache.set(item.contentBase64, bsha);
+    }
+    treeEntries.push({ path: item.path, mode: "100644", type: "blob", sha: bsha });
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const refRes = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${branch}?_t=${Date.now()}`, { headers, cache: "no-store" });
+    if (!refRes.ok) throw new Error(`GitHub ref fetch failed (${refRes.status})`);
+    const refJson = await refRes.json();
+    const parentSha = refJson.object.sha;
+
+    const commitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits/${parentSha}`, { headers, cache: "no-store" });
+    if (!commitRes.ok) throw new Error(`GitHub commit fetch failed (${commitRes.status})`);
+    const commitJson = await commitRes.json();
+    const baseTreeSha = commitJson.tree.sha;
+
+    const treeRes = await fetch(`https://api.github.com/repos/${repo}/git/trees`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries })
+    });
+    if (!treeRes.ok) throw new Error(`GitHub tree create failed (${treeRes.status})`);
+    const treeJson = await treeRes.json();
+
+    const newCommitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ message, tree: treeJson.sha, parents: [parentSha] })
+    });
+    if (!newCommitRes.ok) throw new Error(`GitHub commit create failed (${newCommitRes.status})`);
+    const newCommitJson = await newCommitRes.json();
+
+    const patchRes = await fetch(`https://api.github.com/repos/${repo}/git/refs/heads/${branch}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ sha: newCommitJson.sha, force: false })
+    });
+    if (patchRes.ok) return newCommitJson.sha;
+    if (patchRes.status !== 409 && patchRes.status !== 422) {
+      const err = await patchRes.json().catch(() => ({}));
+      throw new Error(err.message || `GitHub branch update failed (${patchRes.status})`);
+    }
+  }
+  throw new Error("GitHub branch update conflict after retries");
+}
+
+async function saveUploadedCvPdf() {
+  if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
+  if (!_cvPendingPdfUpload) {
+    _cvSetUploadStatus("Please choose a .pdf file first.", "warn");
+    return;
+  }
+  const btn = document.getElementById("cvp-submit-btn");
+  const prevText = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Uploading..."; }
+
+  try {
+    const fnInp = document.getElementById("cvp-filename");
+    const chosenName = _cvSanitizePdfFilename(fnInp?.value || _cvPendingPdfUpload.filename);
+    const b64 = _cvBytesToBase64(_cvPendingPdfUpload.bytes);
+    const version = Date.now();
+    const uploadedAt = new Date().toISOString();
+    const sizeBytes = _cvPendingPdfUpload.sizeBytes;
+
+    // Cache locally in IndexedDB immediately so this browser can download right away
+    await _cvIdbSavePdf({ version, filename: chosenName, sizeBytes, base64: b64 });
+
+    let meta = {
+      filename: chosenName,
+      sizeBytes,
+      uploadedAt,
+      path: "cv_document.pdf",
+      version
+    };
+
+    const isStatic = typeof STATIC_MODE !== "undefined" ? Boolean(STATIC_MODE) : true;
+    if (!isStatic) {
+      _cvSetUploadStatus("Saving PDF CV to server & database...", "info");
+      const resp = await fetch("/api/profile/cv-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: chosenName, content_base64: b64, version, uploaded_at: uploadedAt })
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.detail || `Server upload failed (${resp.status})`);
+      }
+      const data = await resp.json();
+      if (data?.cv_pdf) meta = data.cv_pdf;
+      STATE.profile.skills = { ...(STATE.profile.skills || {}), _cv_pdf: meta };
+      if (typeof loadAllData === "function") await loadAllData();
+    } else {
+      const ghToken = (localStorage.getItem("matsci_github_token") || (typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "") || "").trim();
+      let pushedRepo = false;
+      if (ghToken) {
+        try {
+          _cvSetUploadStatus("Uploading PDF CV to GitHub repository...", "info");
+          await _cvPushFilesAtomicToGitHub([
+            { path: "cv_document.pdf", contentBase64: b64 },
+            { path: "frontend/cv_document.pdf", contentBase64: b64 }
+          ], `Upload CV PDF: ${chosenName}`, ghToken);
+          pushedRepo = true;
+        } catch (ghErr) {
+          console.warn("GitHub PDF push warning:", ghErr);
+        }
+      }
+      if (!pushedRepo && sizeBytes <= 1800 * 1024) {
+        meta.inlineDataUrl = `data:application/pdf;base64,${b64}`;
+      }
+      STATE.profile.skills = { ...(STATE.profile.skills || {}), _cv_pdf: meta };
+      if (typeof persistProfileState === "function") await persistProfileState();
+    }
+
+    _cvPendingPdfUpload = null;
+    _cvSyncDownloadBtnState(STATE.profile);
+    _cvRenderCurrentPdfBox();
+    closeModal("cv-pdf-upload-modal");
+    if (typeof showToast === "function") {
+      showToast(`📄 Uploaded PDF CV: ${chosenName} (${_cvFormatFileSize(sizeBytes)})`, "success");
+    }
+  } catch (err) {
+    console.error("saveUploadedCvPdf error:", err);
+    _cvSetUploadStatus(`Upload failed: ${err.message}`, "error");
+    if (typeof showToast === "function") showToast(`Failed to upload PDF CV: ${err.message}`, "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevText || "📤 Upload & Publish PDF CV"; }
+  }
+}
+window.saveUploadedCvPdf = saveUploadedCvPdf;
+
+async function removeUploadedCvPdf() {
+  if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
+  if (!confirm("Remove the currently attached downloadable PDF CV?")) return;
+
+  await _cvIdbDeletePdf();
+  const isStatic = typeof STATIC_MODE !== "undefined" ? Boolean(STATIC_MODE) : true;
+  try {
+    if (!isStatic) {
+      const resp = await fetch("/api/profile/cv-pdf", { method: "DELETE" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (STATE.profile?.skills) delete STATE.profile.skills._cv_pdf;
+      if (typeof loadAllData === "function") await loadAllData();
+    } else {
+      if (STATE.profile?.skills) {
+        const nextSkills = { ...STATE.profile.skills };
+        delete nextSkills._cv_pdf;
+        STATE.profile.skills = nextSkills;
+      }
+      if (typeof persistProfileState === "function") await persistProfileState();
+      const ghToken = (localStorage.getItem("matsci_github_token") || (typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "") || "").trim();
+      if (ghToken) {
+        _cvPushFilesAtomicToGitHub([
+          { path: "cv_document.pdf", delete: true },
+          { path: "frontend/cv_document.pdf", delete: true }
+        ], "Remove CV PDF attachment", ghToken).catch(() => {});
+      }
+    }
+    _cvSyncDownloadBtnState(STATE.profile);
+    _cvRenderCurrentPdfBox();
+    if (typeof showToast === "function") showToast("Removed attached PDF CV.", "info");
+  } catch (err) {
+    if (typeof showToast === "function") showToast(`Could not remove PDF CV: ${err.message}`, "error");
+  }
+}
+window.removeUploadedCvPdf = removeUploadedCvPdf;
+
+async function downloadUploadedCvPdf() {
+  const btn = document.getElementById("cv-download-pdf-btn");
+  const prevTxt = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Downloading..."; }
+
+  try {
+    const meta = STATE?.profile?.skills?._cv_pdf || null;
+    const downloadName = _cvSanitizePdfFilename(
+      meta?.filename || `${String(STATE?.profile?.full_name || "Vu_Tien_Lam").trim().replace(/[^A-Za-z0-9_-]+/g, "_")}_CV`
+    );
+    let pdfBytes = null;
+
+    // 1. Fast local IndexedDB cache if matching active version (or if no metadata version)
+    const idbRec = await _cvIdbLoadPdf();
+    if (idbRec?.base64 && (!meta?.version || idbRec.version === meta.version)) {
+      const candidate = _cvBase64ToBytes(idbRec.base64);
+      if (_cvIsValidPdfBytes(candidate)) pdfBytes = candidate;
+    }
+
+    // 2. Inline data URL fallback (stored inside data.json / localStorage when uploaded offline)
+    if (!pdfBytes && meta?.inlineDataUrl) {
+      const candidate = _cvBase64ToBytes(meta.inlineDataUrl);
+      if (_cvIsValidPdfBytes(candidate)) pdfBytes = candidate;
+    }
+
+    // 3. Static / Backend URL candidates + Raw GitHub fallback during CDN propagation
+    if (!pdfBytes) {
+      const v = encodeURIComponent(String(meta?.version || "1"));
+      const urls = [
+        `./cv_document.pdf?v=${v}`,
+        `/static/cv_document.pdf?v=${v}`,
+        `./frontend/cv_document.pdf?v=${v}`
+      ];
+      if (meta?.path) {
+        urls.push(`https://raw.githubusercontent.com/tienlamvu/lamreseach/main/frontend/cv_document.pdf?v=${v}`);
+      }
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { cache: "no-store" });
+          if (!r.ok) continue;
+          const buf = await r.arrayBuffer();
+          const candidate = new Uint8Array(buf);
+          if (_cvIsValidPdfBytes(candidate)) {
+            pdfBytes = candidate;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!pdfBytes) {
+      const isAdminNow = Boolean(STATE?.auth?.isAdmin);
+      if (isAdminNow && confirm("No PDF CV file has been uploaded yet.\n\nWould you like to upload a PDF CV now?")) {
+        openUploadCvPdfModal();
+      } else if (typeof showToast === "function") {
+        showToast("No downloadable PDF CV has been uploaded yet.", "warn");
+      }
+      return;
+    }
+
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = downloadName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+    if (typeof showToast === "function") showToast(`📥 Downloading ${downloadName}`, "success");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt || "📥 Download CV"; }
+  }
+}
+window.downloadUploadedCvPdf = downloadUploadedCvPdf;

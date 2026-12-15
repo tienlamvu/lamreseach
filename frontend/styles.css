@@ -25140,5 +25140,22 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   }
 }
 
+/* Admin PDF CV Upload Dropzone */
+.cv-pdf-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 20px 16px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.cv-pdf-dropzone:hover,
+.cv-pdf-dropzone.dragover {
+  border-color: var(--primary, #b45309);
+  background: #fffbeb;
+}
+
+
 
 
