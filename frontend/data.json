@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T10:43:30.530Z",
+  "exported_at": "2026-12-15T10:43:35.877Z",
   "profile": {
     "publications": [
       {
@@ -8830,11 +8830,11 @@
         "project": "MoSSe Paper",
         "category": "Manuscript Writing",
         "status": "Planned",
-        "progress": 90,
+        "progress": 50,
         "hours": 3.5,
         "notes": "Exported 600 DPI figures for panels (a)-(d).",
         "visibility": "Private",
-        "updatedAtMs": 1797331410018
+        "updatedAtMs": 1797331410815
       }
     ],
     "calcs": [
@@ -8899,7 +8899,7 @@
         "updatedAtMs": 1797293874242
       }
     ],
-    "updatedAtMs": 1797331410018
+    "updatedAtMs": 1797331410815
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
