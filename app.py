@@ -5342,6 +5342,11 @@ def serve_potential_polar_js():
     return FileResponse(str(FRONTEND_DIR / "potential_polar.js"))
 
 
+@app.get("/xrd_simulator.js")
+def serve_xrd_simulator_js():
+    return FileResponse(str(FRONTEND_DIR / "xrd_simulator.js"))
+
+
 @app.get("/index.html")
 def serve_index_html():
     return FileResponse(str(FRONTEND_DIR / "index.html"))

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=283"
-    onerror="this.href='/static/styles.css?v=283'" />
+  <link rel="stylesheet" href="styles.css?v=284"
+    onerror="this.href='/static/styles.css?v=284'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -83,6 +83,7 @@
             <option value="structures">💎 Crystal Structures (*.cif)</option>
             <option value="castep">📊 CastAn</option>
             <option value="post-data">📐 Field &amp; Param Post-Processing</option>
+            <option value="xrd">📡 X-ray diffraction</option>
           </optgroup>
           <optgroup label="🎓 Theory &amp; Tools">
             <option value="dft-theory">🎓 DFT Theory</option>
@@ -151,6 +152,27 @@
                 <span class="nav-drop-desc">Field- &amp; Time-Dependent Structure, Rashba, Berry &amp; Spin-Valley</span>
               </span>
             </a>
+            <div class="nav-submenu-wrap" role="none">
+              <button type="button" class="nav-drop-item nav-drop-subtrigger" role="menuitem" aria-haspopup="true"
+                aria-expanded="false" onclick="return toggleNavSubmenu(this, event)">
+                <span class="nav-drop-icon">🛠️</span>
+                <span class="nav-drop-text">
+                  <span class="nav-drop-title">Other tools <span class="nav-sub-caret" aria-hidden="true">▸</span></span>
+                  <span class="nav-drop-desc">Crystal Characterization &amp; Diffraction Simulators</span>
+                </span>
+              </button>
+              <div class="nav-submenu-panel" role="menu">
+                <a class="nav-drop-item" role="menuitem" data-tab="xrd"
+                  href="?tab=computation/other-tools/x-ray-diffraction"
+                  onclick="return handleNavTabClick(event, 'xrd', this)">
+                  <span class="nav-drop-icon">📡</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">X-ray diffraction</span>
+                    <span class="nav-drop-desc">Powder XRD Simulator, Bragg Reflections &amp; Phase Analyzer</span>
+                  </span>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -7962,6 +7984,472 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- TAB: X-RAY DIFFRACTION (XRD) SIMULATOR & PHASE ANALYZER (v284)   -->
+      <!-- ================================================================ -->
+      <section id="tab-xrd" class="tab-pane">
+        <div class="pd-subtab-header-row">
+          <div class="pd-subtab-bar" role="tablist" aria-label="X-Ray Diffraction Views">
+            <button type="button" class="pd-subtab-btn active" data-xrd-view="powder"
+              onclick="switchXrdSubView('powder', this)">
+              <span>📈 Powder Profile</span>
+              <span class="pd-subtab-pill">I(2θ) + Bragg</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-xrd-view="overlay"
+              onclick="switchXrdSubView('overlay', this)">
+              <span>📚 Multi-Phase &amp; Folder</span>
+              <span class="pd-subtab-pill">Compare / Shift</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-xrd-view="reciprocal"
+              onclick="switchXrdSubView('reciprocal', this)">
+              <span>🎯 |F_hkl|, f(s) &amp; 2D Rings</span>
+              <span class="pd-subtab-pill">Debye–Scherrer</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-xrd-view="compare"
+              onclick="switchXrdSubView('compare', this)">
+              <span>🔬 Exp. vs. Sim Match</span>
+              <span class="pd-subtab-pill">R_wp &amp; Diff</span>
+            </button>
+          </div>
+          <button type="button" class="pd-subtab-url-btn" onclick="copyXrdToolShareUrl(this)"
+            title="Copy direct URL to X-ray diffraction simulator">🔗 Copy Tool Link</button>
+        </div>
+
+        <div class="pd-workspace-grid">
+          <!-- LEFT CONTROL SIDEBAR -->
+          <aside class="pd-left-sidebar">
+            <!-- Card 1: Crystal Structure & Experimental Inputs -->
+            <div class="pd-side-card">
+              <div class="pd-side-hd">
+                <span>📡 Structure &amp; Data Input</span>
+                <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearXrdStructures()"
+                  title="Remove all loaded structures and reset simulator">Clear</button>
+              </div>
+              <div id="xrd-dropzone" class="xrd-dropzone"
+                onclick="document.getElementById('xrd-file-input').click()">
+                <div class="xrd-drop-main">Drop Structure Files or Click Here</div>
+                <div class="xrd-drop-sub">*.cif, *.cell, *.xsd, *.castep, *.msi, *.car, POSCAR, *.xyz</div>
+              </div>
+              <input type="file" id="xrd-file-input" style="display:none;" multiple
+                accept=".cif,.cell,.xsd,.castep,.msi,.car,.vasp,.xyz,.extxyz"
+                onchange="handleXrdFilesUpload(event, true, false)" />
+              <input type="file" id="xrd-folder-input" style="display:none;" webkitdirectory directory multiple
+                onchange="handleXrdFilesUpload(event, false, true)" />
+              <input type="file" id="xrd-exp-input" style="display:none;" accept=".xy,.xyd,.dat,.csv,.tsv,.txt"
+                onchange="handleXrdExperimentalUpload(event)" />
+
+              <div class="pd-side-btn-grid">
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                  onclick="document.getElementById('xrd-file-input').click()"
+                  title="Add single or multiple crystal structure files">📂 Add Files</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                  onclick="document.getElementById('xrd-folder-input').click()"
+                  title="Load an entire calculation or CIF folder">📁 Add Folder</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="importXrdFromLibrarySelect()"
+                  title="Load selected crystal from the website Library">💎 From Library</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="importXrdFromCastAn()"
+                  title="Import currently opened crystal structure from CastAn">🔬 From CastAn</button>
+              </div>
+
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="xrd-library-select">Library Crystal</label>
+                <div class="xrd-lib-row">
+                  <select id="xrd-library-select" class="castep-input" title="Pick a crystal from Library">
+                    <option value="">(Select library structure)</option>
+                  </select>
+                  <button type="button" class="pd-side-mini-btn" onclick="importXrdFromLibrarySelect()"
+                    title="Import selected crystal">Load</button>
+                </div>
+              </div>
+
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="xrd-demo-select">Benchmark Crystal / Multi-Phase Demo</label>
+                <div class="xrd-lib-row">
+                  <select id="xrd-demo-select" class="castep-input">
+                    <option value="si_diamond">Si (Fd-3m Standard)</option>
+                    <option value="mos2_2h">2H-MoS₂ (Layered P6₃/mmc)</option>
+                    <option value="tio2_phases">TiO₂ (Anatase vs. Rutile)</option>
+                    <option value="batio3_fe">BaTiO₃ (Pm-3m vs. P4mm)</option>
+                    <option value="al2o3_corundum">α-Al₂O₃ (Corundum Ref.)</option>
+                  </select>
+                  <button type="button" class="pd-side-mini-btn" style="border-color:#b45309; color:#92400e;"
+                    onclick="loadXrdDemoPreset()" title="Load benchmark preset">✨ Demo</button>
+                </div>
+              </div>
+
+              <div class="pd-side-subbox" style="display:flex;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                  <span style="font-size:10.5px; font-weight:700; color:#475569;">Experimental Profile (.xy/.csv)</span>
+                  <button type="button" class="pd-side-mini-btn" onclick="clearXrdExperimental()"
+                    title="Remove experimental curve">✕</button>
+                </div>
+                <div class="xrd-lib-row">
+                  <button type="button" class="btn btn-outline btn-sm pd-tb-btn" style="width:100%;"
+                    onclick="document.getElementById('xrd-exp-input').click()">📉 Load Exp. Pattern</button>
+                  <span id="xrd-exp-status" style="font-size:10.5px; color:#64748b; white-space:nowrap;">None</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 2: Loaded Structures Case Manager -->
+            <div class="pd-side-card">
+              <div class="pd-side-hd">
+                <span>📚 Structures (<span id="xrd-cases-count">0</span>)</span>
+                <div style="display:flex; gap:4px;">
+                  <button type="button" class="pd-side-mini-btn" onclick="setAllXrdCasesChecked(true)"
+                    title="Include all loaded structures in overlay">All</button>
+                  <button type="button" class="pd-side-mini-btn" onclick="sortXrdCasesByParam()"
+                    title="Sort structures by Sweep X value">⇅ X</button>
+                </div>
+              </div>
+              <div id="xrd-cases-list" class="xrd-cases-list">
+                <div style="font-size:11px; color:#64748b; padding:6px 2px;">Load files, a folder, or a Demo preset.</div>
+              </div>
+            </div>
+
+            <!-- Card 3: X-Ray Radiation & Scan Geometry -->
+            <div class="pd-side-card">
+              <div class="pd-side-hd"><span>☢️ Radiation &amp; Scan Range</span></div>
+              <div style="display:grid; grid-template-columns:1.45fr 1fr; gap:6px;">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-anode">X-Ray Source</label>
+                  <select id="xrd-anode" class="castep-input" onchange="onXrdAnodeChange()">
+                    <option value="Cu_Ka1" selected>Cu Kα₁</option>
+                    <option value="Cu_Ka">Cu Kα₁₊₂ (2:1)</option>
+                    <option value="Mo_Ka1">Mo Kα₁</option>
+                    <option value="Co_Ka1">Co Kα₁</option>
+                    <option value="Fe_Ka1">Fe Kα₁</option>
+                    <option value="Cr_Ka1">Cr Kα₁</option>
+                    <option value="Ag_Ka1">Ag Kα₁</option>
+                    <option value="synchrotron">Synchrotron</option>
+                    <option value="custom">Custom λ</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-lambda">λ (Å)</label>
+                  <input type="number" id="xrd-lambda" class="castep-input-sm" value="1.54059" min="0.1" max="5.0"
+                    step="0.00001" onchange="onXrdCustomLambdaChange()" />
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-2t-min">2θ min (°)</label>
+                  <input type="number" id="xrd-2t-min" class="castep-input-sm" value="5" min="1" max="150" step="1"
+                    onchange="recomputeAndRenderXrd()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-2t-max">2θ max (°)</label>
+                  <input type="number" id="xrd-2t-max" class="castep-input-sm" value="90" min="10" max="175" step="1"
+                    onchange="recomputeAndRenderXrd()" />
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-step">Step Δ2θ (°)</label>
+                  <input type="number" id="xrd-step" class="castep-input-sm" value="0.02" min="0.002" max="0.2"
+                    step="0.005" onchange="recomputeAndRenderXrd()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-zero-shift">2θ Offset (°)</label>
+                  <input type="number" id="xrd-zero-shift" class="castep-input-sm" value="0.00" min="-5" max="5"
+                    step="0.01" onchange="recomputeAndRenderXrd()" />
+                </div>
+              </div>
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="xrd-lp-mode">Lorentz–Polarization Geometry</label>
+                <select id="xrd-lp-mode" class="castep-input" onchange="recomputeAndRenderXrd()">
+                  <option value="bragg_brentano" selected>Bragg–Brentano (Unpolarized)</option>
+                  <option value="mono_graphite">Graphite (002) Monochromator</option>
+                  <option value="synchrotron">Synchrotron (Polarized P=0.95)</option>
+                  <option value="none">None (Pure m · |F|²)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Card 4: Peak Profile, Broadening & Texture -->
+            <div class="pd-side-card">
+              <div class="pd-side-hd"><span>📐 Profile, Size &amp; Texture</span></div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-profile-shape">Peak Shape</label>
+                  <select id="xrd-profile-shape" class="castep-input" onchange="recomputeAndRenderXrd()">
+                    <option value="pvoigt" selected>Pseudo-Voigt</option>
+                    <option value="gaussian">Gaussian</option>
+                    <option value="lorentzian">Lorentzian</option>
+                    <option value="caglioti">Caglioti (U,V,W)</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-eta">Mixing η (L frac)</label>
+                  <input type="number" id="xrd-eta" class="castep-input-sm" value="0.50" min="0" max="1" step="0.05"
+                    onchange="recomputeAndRenderXrd()" />
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-fwhm">Inst. FWHM (°)</label>
+                  <input type="number" id="xrd-fwhm" class="castep-input-sm" value="0.18" min="0.02" max="3.0"
+                    step="0.02" onchange="recomputeAndRenderXrd()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-size-nm"
+                    title="0 = instrumental broadening only; >0 adds Scherrer crystallite broadening">Size D_c (nm)</label>
+                  <input type="number" id="xrd-size-nm" class="castep-input-sm" value="0" min="0" max="1000" step="5"
+                    onchange="recomputeAndRenderXrd()" />
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-strain-pct">Microstrain ε (%)</label>
+                  <input type="number" id="xrd-strain-pct" class="castep-input-sm" value="0.00" min="0" max="5.0"
+                    step="0.05" onchange="recomputeAndRenderXrd()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-biso">Thermal B_iso (Å²)</label>
+                  <input type="number" id="xrd-biso" class="castep-input-sm" value="0.50" min="0" max="10" step="0.1"
+                    onchange="recomputeAndRenderXrd()" />
+                </div>
+              </div>
+
+              <details style="margin-top:3px; border-top:1px dashed #cbd5e1; padding-top:5px;">
+                <summary style="cursor:pointer; font-size:10.8px; font-weight:700; color:#475569;">
+                  March–Dollase Texture &amp; Caglioti (U,V,W)
+                </summary>
+                <div style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">
+                  <div class="pd-side-grid-2">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="xrd-pref-hkl">Texture (h₀k₀l₀)</label>
+                      <input type="text" id="xrd-pref-hkl" class="castep-input-sm" value="0,0,1"
+                        onchange="recomputeAndRenderXrd()" />
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="xrd-march-r"
+                        title="r=1 isotropic; r<1 platy (00l) texture; r>1 needle">March r</label>
+                      <input type="number" id="xrd-march-r" class="castep-input-sm" value="1.00" min="0.15" max="3.0"
+                        step="0.05" onchange="recomputeAndRenderXrd()" />
+                    </div>
+                  </div>
+                  <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="xrd-uvw-u">U</label>
+                      <input type="number" id="xrd-uvw-u" class="castep-input-sm" value="0.012" step="0.002"
+                        onchange="recomputeAndRenderXrd()" />
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="xrd-uvw-v">V</label>
+                      <input type="number" id="xrd-uvw-v" class="castep-input-sm" value="-0.015" step="0.002"
+                        onchange="recomputeAndRenderXrd()" />
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="xrd-uvw-w">W</label>
+                      <input type="number" id="xrd-uvw-w" class="castep-input-sm" value="0.032" step="0.002"
+                        onchange="recomputeAndRenderXrd()" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- Card 5: Display Options & Publication Export -->
+            <div class="pd-side-card">
+              <div class="pd-side-hd"><span>🎨 Display &amp; Export</span></div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-xaxis">X-Axis Coordinate</label>
+                  <select id="xrd-xaxis" class="castep-input" onchange="renderXrdPlotAndTables()">
+                    <option value="2theta" selected>2θ (°)</option>
+                    <option value="q">Q (Å⁻¹)</option>
+                    <option value="invd">1/d (Å⁻¹)</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="xrd-yscale">Intensity Scale</label>
+                  <select id="xrd-yscale" class="castep-input" onchange="renderXrdPlotAndTables()">
+                    <option value="linear" selected>Linear (I %)</option>
+                    <option value="sqrt">Sqrt (√I)</option>
+                    <option value="log">Log₁₀ (I)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="xrd-overlay-mode">Multi-Structure Layout</label>
+                <select id="xrd-overlay-mode" class="castep-input" onchange="renderXrdPlotAndTables()">
+                  <option value="stack" selected>Waterfall Stack (Offset)</option>
+                  <option value="superimpose">Superimposed Overlay</option>
+                </select>
+              </div>
+              <div class="pd-side-chk-grid">
+                <label class="castep-chk-lbl"><input type="checkbox" id="xrd-show-sticks" checked
+                    onchange="renderXrdPlotAndTables()" /> Bragg Ticks</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="xrd-show-labels" checked
+                    onchange="renderXrdPlotAndTables()" /> (hkl) Labels</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="xrd-merge-sym" checked
+                    onchange="recomputeAndRenderXrd()" /> Merge {hkl}</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="xrd-show-extinct"
+                    onchange="renderXrdTableOnly()" /> Show Extinct</label>
+              </div>
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="xrd-label-thresh">Label Min Intensity (%): <span
+                    id="xrd-label-thresh-val">5</span>%</label>
+                <input type="range" id="xrd-label-thresh" min="1" max="50" step="1" value="5"
+                  oninput="document.getElementById('xrd-label-thresh-val').textContent=this.value; renderXrdPlotAndTables();" />
+              </div>
+
+              <button type="button" class="btn btn-teal btn-sm pd-tb-btn"
+                style="width:100%; justify-content:center; margin-top:2px;" onclick="copyXrdHD()"
+                title="Copy publication-quality XRD figure (400–600 DPI PNG)">📋 Copy HD Image</button>
+              <div class="pd-side-btn-grid">
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="copyXrdTSV()">📋 TSV</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportXrdPNG()">📷 PNG</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportXrdCSV()">💾 CSV</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" style="border-color:#0f766e; color:#0f766e;"
+                  onclick="exportXrdXLSX()">📗 Excel</button>
+              </div>
+            </div>
+          </aside>
+
+          <!-- RIGHT MAIN STAGE -->
+          <div class="pd-main-stage">
+            <div class="pd-stage-summary-strip">
+              <span>Simulates kinematical powder X-ray diffraction spectra, complex structure factors, systematic absences, and multi-phase comparisons from crystal files or folders.</span>
+            </div>
+
+            <!-- 4-Card Crystallographic KPI Grid -->
+            <div class="xrd-kpi-grid">
+              <div class="tr-kpi-card" style="border-top-color:#b45309;">
+                <div class="tr-kpi-hd">Phase &amp; Symmetry</div>
+                <div id="xrd-kpi-phase" class="tr-kpi-main">—</div>
+                <div id="xrd-kpi-phase-rows" class="tr-kpi-grid-rows">Load a structure to inspect space group &amp; Z.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#0f766e;">
+                <div class="tr-kpi-hd">Lattice &amp; Density</div>
+                <div id="xrd-kpi-cell" class="tr-kpi-main">—</div>
+                <div id="xrd-kpi-cell-rows" class="tr-kpi-grid-rows">Unit cell parameters, volume V &amp; ρ_calc.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#2563eb;">
+                <div class="tr-kpi-hd">Strongest Bragg Peak</div>
+                <div id="xrd-kpi-peak" class="tr-kpi-main">—</div>
+                <div id="xrd-kpi-peak-rows" class="tr-kpi-grid-rows">Dominant (hkl), d-spacing &amp; reflections count.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
+                <div class="tr-kpi-hd">Microstructure &amp; Match</div>
+                <div id="xrd-kpi-match" class="tr-kpi-main">—</div>
+                <div id="xrd-kpi-match-rows" class="tr-kpi-grid-rows">Broadening, March–Dollase texture &amp; R_wp.</div>
+              </div>
+            </div>
+
+            <!-- Interactive XRD Publication Canvas -->
+            <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+              <div class="pd-canvas-toolbar">
+                <div id="xrd-canvas-title" class="pd-canvas-title">
+                  📡 Simulated Powder X-Ray Diffraction Profile
+                </div>
+                <div class="pd-zoom-ctrl">
+                  <select id="xrd-saed-zone" class="pd-zoom-select" style="display:none;"
+                    onchange="renderXrdPlotAndTables()" title="Zone axis for 2D Reciprocal Spot Projection">
+                    <option value="001" selected>SAED [001]*</option>
+                    <option value="100">SAED [100]*</option>
+                    <option value="010">SAED [010]*</option>
+                  </select>
+                  <button type="button" class="pd-zoom-btn" onclick="resetXrdViewport()"
+                    title="Reset zoom &amp; pan viewport">↺ Reset View</button>
+                  <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusXrdPlotFormat()"
+                    title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
+                </div>
+              </div>
+              <div style="width:100%; overflow-x:auto; text-align:center;">
+                <canvas id="xrd-main-canvas"
+                  style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
+              </div>
+              <div id="xrd-plot-readout" class="pd-plot-readout-bar">
+                Hover over the diffraction pattern to inspect 2θ, d-spacing, Q, and nearest Bragg reflection (hkl).
+              </div>
+            </div>
+
+            <!-- Quantitative Reflections Table -->
+            <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <div>
+                  <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Bragg Reflections &amp; Structure Factors</span>
+                  <span id="xrd-hkl-count" class="badge badge-blue" style="margin-left:8px;">0 peaks</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <input type="text" id="xrd-hkl-filter" class="castep-input-sm" style="width:128px; height:26px;"
+                    placeholder="Filter hkl or d..." oninput="renderXrdTableOnly()" />
+                  <select id="xrd-hkl-status-filter" class="castep-input-sm" style="height:26px;"
+                    onchange="renderXrdTableOnly()">
+                    <option value="allowed" selected>Allowed Only</option>
+                    <option value="all">All (incl. Extinct)</option>
+                    <option value="extinct">Systematic Absences</option>
+                  </select>
+                  <button type="button" class="pd-sort-btn" onclick="exportXrdCSV()">💾 Export CSV</button>
+                </div>
+              </div>
+              <div style="overflow-x:auto; max-height:360px; border:1px solid #e2e8f0; border-radius:8px;">
+                <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                  <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                    <tr>
+                      <th class="xrd-th-sort" data-sort="hkl" onclick="sortXrdReflectionsTable('hkl')">hkl</th>
+                      <th class="xrd-th-sort" data-sort="d" onclick="sortXrdReflectionsTable('d')">d (Å)</th>
+                      <th class="xrd-th-sort sorted-asc" data-sort="twoTheta" onclick="sortXrdReflectionsTable('twoTheta')">2θ (°)</th>
+                      <th class="xrd-th-sort" data-sort="q" onclick="sortXrdReflectionsTable('q')">Q (Å⁻¹)</th>
+                      <th class="xrd-th-sort" data-sort="mult" onclick="sortXrdReflectionsTable('mult')">m</th>
+                      <th class="xrd-th-sort" data-sort="absF" onclick="sortXrdReflectionsTable('absF')">|F_hkl|</th>
+                      <th class="xrd-th-sort" data-sort="phaseDeg" onclick="sortXrdReflectionsTable('phaseDeg')">φ (°)</th>
+                      <th class="xrd-th-sort" data-sort="lp" onclick="sortXrdReflectionsTable('lp')">LP</th>
+                      <th class="xrd-th-sort" data-sort="irel" onclick="sortXrdReflectionsTable('irel')">I_rel (%)</th>
+                      <th class="xrd-th-sort" data-sort="status" onclick="sortXrdReflectionsTable('status')">status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="xrd-hkl-tbody">
+                    <tr>
+                      <td colspan="10" style="text-align:center; padding:18px; color:#64748b;">
+                        Load a crystal structure or select a Benchmark Demo to compute Bragg reflections.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Multi-Structure / Folder Comparison Summary Table -->
+            <div class="card" style="padding:14px 16px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <div style="font-size:14px; font-weight:800; color:#0f172a;">
+                  🧭 Multi-Structure &amp; Phase Comparison Summary
+                </div>
+                <span id="xrd-cases-summary-badge" class="badge badge-amber">0 structures</span>
+              </div>
+              <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                  <thead style="background:#f8fafc;">
+                    <tr>
+                      <th>case / file</th>
+                      <th>sweep x</th>
+                      <th>formula</th>
+                      <th>space group</th>
+                      <th>a, b, c (Å)</th>
+                      <th>V (Å³)</th>
+                      <th>top hkl</th>
+                      <th>2θ₁ (°)</th>
+                      <th>d₁ (Å)</th>
+                      <th>shift Δ2θ₁ (°)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="xrd-cases-tbody">
+                    <tr>
+                      <td colspan="10" style="text-align:center; padding:14px; color:#64748b;">
+                        Upload multiple files or a calculation folder to track peak shifts, lattice volume changes, and phase transitions.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div><!-- /.pd-main-stage -->
+        </div><!-- /.pd-workspace-grid -->
+      </section>
+
+      <!-- ================================================================ -->
       <!-- RESEARCH & COMPUTATIONAL LAB LOGBOOK                             -->
       <!-- ================================================================ -->
       <section id="tab-lab-logbook" class="tab-pane">
@@ -11699,8 +12187,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=270"
-    onerror="this.src='/static/matsci_tools.js?v=270'"></script>
+  <script src="matsci_tools.js?v=284"
+    onerror="this.src='/static/matsci_tools.js?v=284'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -11717,11 +12205,13 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
+  <script src="xrd_simulator.js?v=284"
+    onerror="this.src='/static/xrd_simulator.js?v=284'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=283" onerror="this.src='/static/app.js?v=283'"></script>
+  <script src="app.js?v=284" onerror="this.src='/static/app.js?v=284'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

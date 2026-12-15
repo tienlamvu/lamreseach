@@ -23761,5 +23761,261 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   }
 }
 
+/* ============================================================================
+   v284 Nested Navigation Submenu (Computation > Other tools > X-ray diffraction)
+   & X-Ray Diffraction (XRD) Simulator UI
+   ============================================================================ */
+.nav-submenu-wrap {
+  position: relative;
+}
+.nav-dropdown.open > .nav-dropdown-menu {
+  background: #ffffff;
+}
+.nav-drop-subtrigger {
+  width: 100%;
+  background: transparent;
+  border: none;
+  text-align: left;
+  font-family: inherit;
+  justify-content: flex-start;
+}
+.nav-drop-subtrigger.active {
+  background: #fdf3dc;
+  color: #92400e;
+}
+.nav-drop-subtrigger .nav-drop-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.nav-sub-caret {
+  font-size: 11px;
+  opacity: 0.72;
+  transition: transform 0.16s ease;
+}
+.nav-submenu-wrap.open > .nav-drop-subtrigger .nav-sub-caret,
+.nav-submenu-wrap:hover > .nav-drop-subtrigger .nav-sub-caret {
+  transform: translateX(2px);
+  opacity: 1;
+}
+.nav-submenu-panel {
+  display: none;
+  position: absolute;
+  left: calc(100% + 5px);
+  top: -6px;
+  min-width: 282px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e4d8c8;
+  box-shadow: 0 12px 30px rgba(42, 31, 24, 0.14);
+  z-index: 1200;
+}
+.nav-submenu-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -10px;
+  width: 12px;
+  height: 100%;
+}
+.nav-submenu-wrap:hover > .nav-submenu-panel,
+.nav-submenu-wrap.open > .nav-submenu-panel,
+.nav-submenu-wrap:focus-within > .nav-submenu-panel {
+  display: block;
+}
+@media (max-width: 900px) {
+  .nav-submenu-panel {
+    position: static;
+    margin: 4px 0 4px 18px;
+    padding: 4px 0 4px 8px;
+    min-width: 0;
+    border: none;
+    border-left: 2px solid #e4d8c8;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .nav-submenu-panel::before {
+    display: none;
+  }
+  .nav-submenu-wrap:hover > .nav-submenu-panel {
+    display: none;
+  }
+  .nav-submenu-wrap.open > .nav-submenu-panel {
+    display: block;
+  }
+  .nav-submenu-wrap.open > .nav-drop-subtrigger .nav-sub-caret {
+    transform: rotate(90deg);
+  }
+}
+
+.xrd-dropzone {
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 9px;
+  background: #f8fafc;
+  padding: 10px 8px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.xrd-dropzone:hover,
+.xrd-dropzone.pd-drop-active {
+  border-color: var(--primary, #b45309);
+  background: #fffbeb;
+}
+.xrd-drop-main {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1e293b;
+}
+.xrd-drop-sub {
+  font-size: 10.2px;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.xrd-cases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.xrd-case-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) 54px auto;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #fffdf9;
+  font-size: 11px;
+}
+.xrd-case-row.xrd-case-active {
+  border-color: var(--primary, #b45309);
+  background: #fffbeb;
+}
+.xrd-case-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.xrd-case-name {
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xrd-case-sub {
+  font-size: 9.8px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xrd-case-x-inp {
+  width: 100%;
+  height: 23px;
+  padding: 1px 4px;
+  font-size: 10.8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.xrd-case-del {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.xrd-case-del:hover {
+  color: #dc2626;
+  background: #fee2e2;
+}
+.xrd-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+@media (max-width: 1260px) {
+  .xrd-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .xrd-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.xrd-kpi-grid .tr-kpi-main {
+  font-size: 14.5px;
+  word-break: break-word;
+}
+.xrd-kpi-grid .tr-kpi-grid-rows {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5px;
+  font-size: 11px;
+}
+.xrd-th-sort {
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.xrd-th-sort:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.xrd-th-sort.sorted-asc::after {
+  content: " ▲";
+  font-size: 9.5px;
+  color: var(--primary, #b45309);
+}
+.xrd-th-sort.sorted-desc::after {
+  content: " ▼";
+  font-size: 9.5px;
+  color: var(--primary, #b45309);
+}
+.xrd-status-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.xrd-status-allowed {
+  background: #dcfce7;
+  color: #166534;
+}
+.xrd-status-strong {
+  background: #fef3c7;
+  color: #92400e;
+}
+.xrd-status-extinct {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.xrd-lib-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: center;
+}
+
+
 
 

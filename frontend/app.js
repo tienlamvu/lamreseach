@@ -104,6 +104,10 @@ const TAB_TITLES = {
     "Post-Data Processing — Multi-CIF Interlayer & Atomic Distance Analyzer",
     "Batch-measure interlayer spacings (d₁..dₙ) and 3D atomic bond evolution across Electric Fields, Strains, or Pressures"
   ],
+  "xrd": [
+    "X-Ray Diffraction (XRD) Simulator & Crystallographic Phase Analyzer",
+    "Simulate powder XRD spectra, Bragg reflections, systematic absences, preferred orientation & experimental profile matching"
+  ],
   "weekly-report": [
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
@@ -270,7 +274,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -281,6 +285,7 @@ const TAB_META = {
   "structures": ["💎", "Crystal Structures"],
   "castep": ["📊", "Data Analysis"],
   "post-data": ["📐", "Post-Data Processing"],
+  "xrd": ["📡", "X-ray diffraction"],
   "lab-logbook": ["📓", "Lab Logbook"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
@@ -332,6 +337,7 @@ const TAB_GROUP_MAP = {
   "structures": "computation",
   "castep": "computation",
   "post-data": "computation",
+  "xrd": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "literature": "research",
@@ -347,6 +353,7 @@ const TAB_URL_SLUGS = {
   "structures": "computation/structures",
   "castep": "computation/data-analysis",
   "post-data": "computation/post-data-processing",
+  "xrd": "computation/other-tools/x-ray-diffraction",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "literature": "research/references",
@@ -464,6 +471,13 @@ const TAB_SLUG_TO_ID = (() => {
     "piezoelectric": "post-data",
     "computation/post-data-processing/optics": "post-data",
     "computation/post-data-processing/optics-dielectric": "post-data",
+    "xrd": "xrd",
+    "x-ray-diffraction": "xrd",
+    "xray-diffraction": "xrd",
+    "other-tools/x-ray-diffraction": "xrd",
+    "computation/other-tools/x-ray-diffraction": "xrd",
+    "computation/xrd": "xrd",
+    "computation/x-ray-diffraction": "xrd",
     "logbook": "lab-logbook",
     "lab-logbook": "lab-logbook",
     "research/lab-logbook": "lab-logbook",
@@ -916,6 +930,11 @@ window.addEventListener("popstate", () => {
 });
 
 function closeAllNavDropdowns() {
+  document.querySelectorAll(".nav-submenu-wrap.open").forEach(sm => {
+    sm.classList.remove("open");
+    const sb = sm.querySelector(".nav-drop-subtrigger");
+    if (sb) sb.setAttribute("aria-expanded", "false");
+  });
   document.querySelectorAll(".nav-dropdown.open").forEach(dd => {
     dd.classList.remove("open");
     const btn = dd.querySelector(".nav-group-btn");
@@ -923,6 +942,30 @@ function closeAllNavDropdowns() {
   });
 }
 window.closeAllNavDropdowns = closeAllNavDropdowns;
+
+function toggleNavSubmenu(triggerBtn, evt) {
+  if (evt) {
+    evt.preventDefault();
+    evt.stopPropagation();
+  }
+  const wrap = triggerBtn?.closest(".nav-submenu-wrap");
+  if (!wrap) return false;
+  const willOpen = !wrap.classList.contains("open");
+  const parentMenu = wrap.closest(".nav-dropdown-menu");
+  if (parentMenu) {
+    parentMenu.querySelectorAll(".nav-submenu-wrap.open").forEach(sm => {
+      if (sm !== wrap) {
+        sm.classList.remove("open");
+        const sb = sm.querySelector(".nav-drop-subtrigger");
+        if (sb) sb.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+  wrap.classList.toggle("open", willOpen);
+  triggerBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  return false;
+}
+window.toggleNavSubmenu = toggleNavSubmenu;
 
 function toggleNavDropdown(groupBtn, evt) {
   if (evt) {
@@ -983,7 +1026,7 @@ document.addEventListener("keydown", (ev) => {
 
 function switchTab(tabId, btnEl, opts = {}) {
   document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-  document.querySelectorAll(".nav-btn, .nav-drop-item").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".nav-btn, .nav-drop-item, .nav-drop-subtrigger").forEach(b => b.classList.remove("active"));
 
   const target = document.getElementById(`tab-${tabId}`);
   if (target) target.classList.add("active");
@@ -992,6 +1035,11 @@ function switchTab(tabId, btnEl, opts = {}) {
   const matchedItem = btnEl || document.querySelector(`#main-horizontal-nav [data-tab="${tabId}"]`);
   if (matchedItem) {
     matchedItem.classList.add("active");
+    const parentSub = matchedItem.closest(".nav-submenu-wrap");
+    if (parentSub) {
+      const subTrig = parentSub.querySelector(":scope > .nav-drop-subtrigger");
+      if (subTrig) subTrig.classList.add("active");
+    }
     const parentDd = matchedItem.closest(".nav-dropdown");
     if (parentDd) {
       const parentBtn = parentDd.querySelector(".nav-group-btn");
@@ -1032,6 +1080,8 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (targetSub && typeof switchPostDataSubTab === "function") {
       switchPostDataSubTab(targetSub, { skipUrlSync: true });
     }
+  } else if (tabId === "xrd") {
+    if (typeof initXrdSimulatorTab === "function") initXrdSimulatorTab();
   } else if (tabId === "toolkit") {
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
   } else if (tabId === "dft-theory") {
@@ -1065,7 +1115,7 @@ function switchTab(tabId, btnEl, opts = {}) {
     clearDftLectureUrlParam();
   }
   if (typeof syncIndependentSplitHeights === "function") {
-    const isSplitTab = (tabId === "post-data" || tabId === "literature" || tabId === "structures");
+    const isSplitTab = (tabId === "post-data" || tabId === "xrd" || tabId === "literature" || tabId === "structures");
     document.body.classList.toggle("split-scroll-mode", isSplitTab);
     if (isSplitTab && window.innerWidth >= 1025 && window.scrollY > 0) {
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -1082,7 +1132,7 @@ function syncIndependentSplitHeights() {
 
   const activePane = document.querySelector(".tab-pane.active");
   const activeId = activePane ? activePane.id : "";
-  const isSplitTab = (activeId === "tab-post-data" || activeId === "tab-literature" || activeId === "tab-structures");
+  const isSplitTab = (activeId === "tab-post-data" || activeId === "tab-xrd" || activeId === "tab-literature" || activeId === "tab-structures");
   document.body.classList.toggle("split-scroll-mode", isSplitTab);
 
   if (window.innerWidth < 1025) {
@@ -1106,6 +1156,10 @@ function syncIndependentSplitHeights() {
 
   if (activeId === "tab-post-data") {
     const visGrid = Array.from(document.querySelectorAll("#tab-post-data .pd-workspace-grid")).find(g => g.offsetParent !== null);
+    const h = calcVisibleH(visGrid, 12, 480);
+    if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
+  } else if (activeId === "tab-xrd") {
+    const visGrid = document.querySelector("#tab-xrd .pd-workspace-grid");
     const h = calcVisibleH(visGrid, 12, 480);
     if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
   } else if (activeId === "tab-literature") {
