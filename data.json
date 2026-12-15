@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:24:02.292Z",
+  "exported_at": "2026-12-15T07:25:24.947Z",
   "profile": {
     "publications": [
       {
@@ -393,9 +393,9 @@
     "phone": "+82-010-8117-0498",
     "website": "https://tienlamvu.github.io/lamreseach/",
     "location": "86680, N-center",
-    "total_citations": 0,
-    "h_index": 0,
-    "i10_index": 0,
+    "total_citations": 138,
+    "h_index": 6,
+    "i10_index": 5,
     "education": [
       {
         "degree": "Doctor",
