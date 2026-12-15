@@ -24413,6 +24413,35 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border: 1px dashed #cbd5e1;
   border-radius: 10px;
 }
+.pt-lit-filter-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.pt-lit-filter-btn:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.pt-lit-filter-btn.active {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #92400e;
+}
+.pt-lit-card {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fffdf9;
+}
+.pt-lit-card:hover {
+  border-color: #cbd5e1;
+}
 
 
 

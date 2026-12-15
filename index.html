@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=288"
-    onerror="this.href='/static/styles.css?v=288'" />
+  <link rel="stylesheet" href="styles.css?v=289"
+    onerror="this.href='/static/styles.css?v=289'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9800,107 +9800,149 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 1: MATERIALS DISCOVERY & FORMULA SCREENER -->
+        <!-- SUB-TAB 1: LIVE MATERIALS & LITERATURE EXPLORER (ĐÚNG · ĐỦ · SẠCH · SỐNG) -->
         <div id="tk-sub-discover" class="tk-subpane">
+          <!-- Panel A: Existing Material Combinations across Site DB, Ref Atlas & Live OPTIMADE -->
           <div class="card">
             <div class="card-header" style="margin-bottom:10px;">
               <div>
-                <div class="card-title">🧬 Smart Materials Search &amp; New Structure Discovery</div>
+                <div class="card-title">🔬 Verified Material Combinations &amp; Live Crystal Database Search</div>
                 <div style="font-size:12px; color:var(--text-muted);">
-                  Screen saved database entries, curated quantum 2D/3D crystal prototypes, or generate balanced candidate formulas directly from selected Periodic Table elements.
+                  Searches verified existing compounds across your Website DB, Reference Atlas, and live OPTIMADE APIs (Materials Cloud 2D/3D &amp; Alexandria DFT) — zero fabricated structures or synthetic CIFs.
                 </div>
               </div>
               <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                 <span id="pt-discovery-count" class="badge badge-amber">0 matches</span>
-                <button type="button" class="btn btn-outline btn-sm" onclick="queryOnlineOptimadeCod()" title="Query open Crystallography Open Database (COD) OPTIMADE API">🌐 Query Online COD</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="searchLiveMaterialsCombined(true)"
+                  title="Query Site DB + Ref Atlas + Live Materials Cloud (MC2D/MC3D) &amp; Alexandria DFT APIs">🔬 Search Live Crystal DBs</button>
               </div>
             </div>
 
             <!-- Selected Element Basket Bar -->
-            <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; margin-bottom:12px;">
+            <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; margin-bottom:10px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
                   <span style="font-size:12px; font-weight:800; color:#0f172a;">🧪 Element Basket:</span>
                   <div id="pt-basket-chips" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"></div>
                 </div>
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  <select id="pt-el-mode" class="pt-ctrl-select" onchange="runMaterialsDiscovery()" title="How candidate formulas must match selected elements">
-                    <option value="any_selected" selected>Match ANY Selected (OR)</option>
-                    <option value="all_selected">Contains ALL Selected (AND)</option>
-                    <option value="exact_subset">Strict Subset Only (⊆ Basket)</option>
+                  <select id="pt-el-mode" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)" title="How compounds match selected elements">
+                    <option value="all_selected" selected>Contains ALL Selected (AND)</option>
+                    <option value="any_selected">Contains ANY Selected (OR)</option>
+                    <option value="exact_subset">Exact Composition Only (= Basket)</option>
                     <option value="ignore">Ignore Element Basket</option>
                   </select>
-                  <input type="text" id="pt-exclude-el" class="pt-ctrl-input" style="width:140px;"
-                    placeholder="Exclude: Pb, Cd, Hg..." oninput="runMaterialsDiscovery()" title="Comma-separated elements to exclude (e.g. Pb, Cd)" />
+                  <input type="text" id="pt-exclude-el" class="pt-ctrl-input" style="width:130px;"
+                    placeholder="Exclude: Pb, Cd..." oninput="searchLiveMaterialsCombined(false)" title="Comma-separated elements to exclude" />
+                  <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:#334155; cursor:pointer; background:#f8fafc; padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1;" title="Filter out high-energy DFT artifacts (keep E_hull <= 0.15 eV/atom)">
+                    <input type="checkbox" id="pt-hull-only" checked onchange="searchLiveMaterialsCombined(false)" /> Stable E_hull ≤ 0.15
+                  </label>
                 </div>
               </div>
 
-              <!-- Property & Structure Characteristic Filters -->
-              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+              <!-- Formula & Property Filters -->
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
                 <input type="text" id="pt-search-text" class="pt-ctrl-input"
-                  placeholder="Search formula, space group, keyword..." oninput="runMaterialsDiscovery()" />
-                <select id="pt-class-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  placeholder="Formula, SG or keyword..." oninput="searchLiveMaterialsCombined(false)"
+                  onkeydown="if(event.key==='Enter') searchLiveMaterialsCombined(true)" />
+                <select id="pt-class-filter" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)">
                   <option value="all">All Crystal Families</option>
-                  <option value="2D Monolayer">2D Monolayer / Nanosheet</option>
-                  <option value="Janus">Janus Asymmetric (MXY / MA₂Z₂Z'₂)</option>
-                  <option value="MA2Z4">MA₂Z₄ Layered Family</option>
+                  <option value="2D Monolayer">2D Monolayer</option>
+                  <option value="Janus">Janus Asymmetric</option>
+                  <option value="MA2Z4">MA₂Z₄ Layered</option>
                   <option value="TMD">TMD (MX₂)</option>
-                  <option value="MXene">MXene (Mₙ₊₁XₙTₓ)</option>
-                  <option value="Perovskite">Perovskite (ABO₃ / ABX₃)</option>
-                  <option value="Heusler">Heusler / Hard Magnet</option>
-                  <option value="Oxide">Oxide / Battery / Wide-Gap</option>
-                  <option value="Topological">Topological / Semimetal</option>
+                  <option value="MXene">MXene</option>
+                  <option value="Perovskite">Perovskite</option>
+                  <option value="Heusler">Heusler / Magnet</option>
+                  <option value="Oxide">Oxide / Battery</option>
+                  <option value="Topological">Topological / TI</option>
                 </select>
-                <select id="pt-prop-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                <select id="pt-prop-filter" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)">
                   <option value="all">All Target Properties</option>
-                  <option value="Ferroelectric">Ferroelectric / Polar (NCS)</option>
+                  <option value="Ferroelectric">Ferroelectric / Polar</option>
                   <option value="Ferromagnetic">Ferromagnetic / Spin</option>
-                  <option value="High-MAE">High-MAE / Spintronic PMA</option>
-                  <option value="Piezoelectric">Piezoelectric / Valleytronic</option>
-                  <option value="Rashba">Rashba / Strong SOC</option>
-                  <option value="Semiconductor">Semiconductor (Non-Zero E_g)</option>
-                  <option value="Half-Metal">Half-Metal / Metallic</option>
+                  <option value="High-MAE">High-MAE / PMA</option>
+                  <option value="Piezoelectric">Piezoelectric</option>
+                  <option value="Rashba">Rashba / SOC</option>
+                  <option value="Semiconductor">Semiconductor</option>
+                  <option value="Half-Metal">Half-Metal / Metal</option>
                   <option value="Topological">Topological / Weyl</option>
                   <option value="Thermoelectric">Thermoelectric</option>
-                  <option value="Battery">Battery / Ion Conductor</option>
+                  <option value="Battery">Battery / Ion Cond.</option>
                 </select>
-                <select id="pt-dim-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
-                  <option value="all">All Dimensions (2D + 3D)</option>
-                  <option value="2D">2D Layered / Monolayer</option>
-                  <option value="3D">3D Bulk Crystal</option>
+                <select id="pt-dim-filter" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)">
+                  <option value="all">2D + 3D</option>
+                  <option value="2D">2D Only</option>
+                  <option value="3D">3D Only</option>
                 </select>
-                <select id="pt-sym-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                <select id="pt-sym-filter" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)">
                   <option value="all">All Symmetries</option>
-                  <option value="polar">Polar / Non-Centrosymmetric</option>
-                  <option value="centro">Centrosymmetric</option>
+                  <option value="polar">Polar (NCS)</option>
+                  <option value="centro">Non-Polar</option>
                 </select>
-                <select id="pt-eg-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                <select id="pt-eg-filter" class="pt-ctrl-select" onchange="searchLiveMaterialsCombined(false)">
                   <option value="all">All Bandgaps E_g</option>
-                  <option value="metal">Metallic (E_g ≈ 0 eV)</option>
-                  <option value="narrow">Narrow Gap (0–1.5 eV)</option>
-                  <option value="visible">Visible / PV (1.5–3.2 eV)</option>
-                  <option value="wide">Wide-Bandgap (&gt; 3.2 eV)</option>
+                  <option value="metal">Metallic (≈ 0 eV)</option>
+                  <option value="narrow">Narrow (0–1.5 eV)</option>
+                  <option value="visible">Visible (1.5–3.2 eV)</option>
+                  <option value="wide">Wide (&gt; 3.2 eV)</option>
                 </select>
               </div>
             </div>
 
-            <!-- Finder View Switcher: Known/DB Atlas vs Novel Generator -->
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="pd-subtab-btn pt-finder-mode-btn active" data-finder-mode="atlas"
-                  onclick="switchFinderViewMode('atlas', this)">
-                  <span>🗄️ Website DB &amp; Reference Crystal Atlas</span>
-                </button>
-                <button type="button" class="pd-subtab-btn pt-finder-mode-btn" data-finder-mode="novel"
-                  onclick="switchFinderViewMode('novel', this)">
-                  <span>🧬 Discover New Candidate Formulas &amp; Prototypes</span>
-                </button>
+            <!-- Live Source Filter Pills + DB Health -->
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn active" data-src="all" onclick="setPtSourceFilter('all')">All Sources</button>
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn" data-src="site" onclick="setPtSourceFilter('site')">🗄️ Site DB</button>
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn" data-src="atlas" onclick="setPtSourceFilter('atlas')">📘 Ref Atlas</button>
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn" data-src="mc2d" onclick="setPtSourceFilter('mc2d')">🟢 MC2D (2D)</button>
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn" data-src="mc3d" onclick="setPtSourceFilter('mc3d')">🏛️ MC3D (ICSD)</button>
+                <button type="button" class="pt-lit-filter-btn pt-src-pill-btn" data-src="alexandria" onclick="setPtSourceFilter('alexandria')">🧪 Alexandria DFT</button>
               </div>
-              <span style="font-size:11.5px; color:#64748b;">1-click: Build 3D structure in CastAn, Simulate XRD, Weigh Batch or Export .CIF</span>
+              <div id="pt-live-db-status" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"></div>
             </div>
 
-            <div id="pt-cod-status" style="margin-top:8px; font-size:12px; color:#475569;"></div>
             <div id="pt-discovery-results" class="pt-discovery-grid"></div>
+          </div>
+
+          <!-- Panel B: Live Publication Coverage & Research Potential (Experimental vs DFT) -->
+          <div id="pt-literature-section" class="card">
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">📚 Live Publication &amp; Research Potential Analyzer (Experimental vs. DFT)</div>
+                <div style="font-size:12px; color:var(--text-muted);">
+                  Check real published papers from <strong>Crossref</strong>, <strong>OpenAlex</strong>, and your <strong>Site Library</strong>, automatically classified into <strong>Experimental / Synthesis</strong> vs. <strong>DFT / First-Principles</strong> up to the latest year.
+                </div>
+              </div>
+              <div id="pt-lit-sources" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"></div>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+              <input type="text" id="pt-lit-query" class="pt-ctrl-input" style="flex:1.2; min-width:190px; font-weight:700;"
+                value="MoSi2N2P2" placeholder="Formula / Material (e.g. MoSi2N2P2, Fe3GeTe2, CrI3)..."
+                onkeydown="if(event.key==='Enter') runLiveLiteratureCheck()" />
+              <input type="text" id="pt-lit-keywords" class="pt-ctrl-input" style="flex:1; min-width:160px;"
+                placeholder="Optional topic filter (e.g. ferroelectric, MAE, synthesis)..."
+                onkeydown="if(event.key==='Enter') runLiveLiteratureCheck()" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="runLiveLiteratureCheck()">
+                📚 Check Papers &amp; Potential
+              </button>
+            </div>
+
+            <div id="pt-lit-kpis" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:8px; margin-bottom:10px;"></div>
+            <div id="pt-lit-verdict" style="padding:10px 12px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:12.5px; color:#1e3a8a; line-height:1.45; margin-bottom:10px;"></div>
+            <div id="pt-lit-year-hist" style="margin-bottom:12px;"></div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+              <button type="button" class="pt-lit-filter-btn active" data-lit-filter="all" onclick="setPtLitFilter('all')">All Papers</button>
+              <button type="button" class="pt-lit-filter-btn" data-lit-filter="expt" onclick="setPtLitFilter('expt')">🔬 Experimental / Synthesis</button>
+              <button type="button" class="pt-lit-filter-btn" data-lit-filter="dft" onclick="setPtLitFilter('dft')">💻 DFT / First-Principles</button>
+              <button type="button" class="pt-lit-filter-btn" data-lit-filter="recent" onclick="setPtLitFilter('recent')">🆕 Latest (Date Desc)</button>
+              <button type="button" class="pt-lit-filter-btn" data-lit-filter="cited" onclick="setPtLitFilter('cited')">⭐ Most Cited</button>
+            </div>
+
+            <div id="pt-lit-feed" style="display:flex; flex-direction:column; gap:8px; max-height:480px; overflow-y:auto;"></div>
           </div>
         </div>
 
@@ -12872,13 +12914,13 @@
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
     onerror="this.src='/static/mae_analyzer.js?v=287'"></script>
-  <script src="periodic_studio.js?v=288"
-    onerror="this.src='/static/periodic_studio.js?v=288'"></script>
+  <script src="periodic_studio.js?v=289"
+    onerror="this.src='/static/periodic_studio.js?v=289'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=288" onerror="this.src='/static/app.js?v=288'"></script>
+  <script src="app.js?v=289" onerror="this.src='/static/app.js?v=289'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->
