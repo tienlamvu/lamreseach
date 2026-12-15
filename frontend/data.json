@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:19:56.514Z",
+  "exported_at": "2026-12-15T07:20:07.901Z",
   "profile": {
     "publications": [
       {
@@ -394,6 +394,15 @@
     "h_index": 0,
     "i10_index": 0,
     "education": [
+      {
+        "degree": "Doctor",
+        "institution": "Sungkyunkwan University (SKKU)",
+        "period": "2025 – Present",
+        "details": "Department of Energy Science",
+        "visibility": "Public",
+        "allowed_users": [],
+        "allowed_groups": []
+      },
       {
         "degree": "Master of Science",
         "institution": "Hanoi University of Science and Technology, Vietnam",
