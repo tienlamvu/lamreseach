@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:03:30.651Z",
+  "exported_at": "2026-12-15T07:04:02.473Z",
   "profile": {
     "publications": [
       {
@@ -371,6 +371,13 @@
           "awards"
         ],
         "hiddenSections": []
+      },
+      "_cv_pdf": {
+        "filename": "Curriculum Vitae_signed.pdf",
+        "sizeBytes": 336764,
+        "uploadedAt": "2026-12-15T07:03:57.068Z",
+        "path": "cv_document.pdf",
+        "version": 1797318237068
       }
     },
     "full_name": "Vu Tien Lam",
