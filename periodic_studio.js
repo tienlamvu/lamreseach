@@ -1,8 +1,8 @@
 // ============================================================================
-// Periodic Studio v289 — Live Materials Explorer, Literature & Research
-// Potential Intelligence (Experimental vs DFT), and Modern Scientific Calcs
-// Criteria: ĐÚNG (Verified Data Only) · ĐỦ (Multi-DB & Expt/DFT) ·
-//           SẠCH (Zero Fake CIFs & Clean Dedupe) · SỐNG (Live Real-Time APIs)
+// Periodic Studio v290 — Clean Live Materials Explorer, Diverse Multi-Source
+// Literature & Research Potential Analyzer, and Modern Scientific Calculators
+// Criteria: ĐÚNG (Verified Data Only) · ĐỦ (Multi-DB & Diverse Papers) ·
+//           SẠCH (Zero Fake CIFs & Clean Empty State) · SỐNG (Live APIs)
 // ============================================================================
 
 const PT_STUDIO_STATE = {
@@ -10,15 +10,19 @@ const PT_STUDIO_STATE = {
   multiSelectMode: false,
   heatmapMode: "family",    // "family" | "en" | "radius" | "mass" | "mp" | "mag" | "soc"
   searchQuery: "",
-  selectedSymbols: ["Mo", "Si", "N", "P"],
+  selectedSymbols: [],      // Clean start: nothing pre-selected until user picks elements or formula
   sourceFilter: "all",      // "all" | "site" | "atlas" | "mc2d" | "mc3d" | "alexandria"
   liveMatResults: [],
   liveMatStatus: {},
   liveMatLoading: false,
+  litManualQuery: false,
+  litTopicFilter: "all",
+  litDisplayLimit: 50,
+  litDebounceTimer: null,
   litState: {
-    query: "MoSi2N2P2",
+    query: "",
     keywords: "",
-    filter: "all",          // "all" | "expt" | "dft" | "recent" | "cited"
+    filter: "all",          // "all" | "expt" | "dft" | "review" | "recent" | "cited"
     loading: false,
     papers: [],
     totalIndexed: 0,
@@ -222,10 +226,19 @@ function _ptFormatFormulaHtml(raw) {
 function _ptNormalizeTextToken(s) {
   const subMap = { "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9" };
   return String(s || "")
-    .replace(/<[^>]+>/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[$^{}\\_]/g, "")
     .replace(/[₀-₉]/g, m => subMap[m] || m)
+    .replace(/\s+/g, " ")
     .toLowerCase()
     .trim();
+}
+
+function _ptNormalizeCompactToken(s) {
+  return _ptNormalizeTextToken(s)
+    .replace(/([a-z])\s+(\d)/g, "$1$2")
+    .replace(/(\d)\s+([a-z])/g, "$1$2")
+    .replace(/(\d)\s+(\d)/g, "$1$2");
 }
 
 function _ptIsSpaceGroupPolar(sgStr, itNum) {
@@ -395,6 +408,21 @@ function _ptParseOptimadeRecord(dbKey, rec, excludeSet, strictBasket) {
   };
 }
 
+function _ptHasActiveMatCriteria() {
+  const basket = PT_STUDIO_STATE.selectedSymbols || [];
+  const kw = (document.getElementById("pt-search-text")?.value || "").trim();
+  const ex = (document.getElementById("pt-exclude-el")?.value || "").trim();
+  const classF = document.getElementById("pt-class-filter")?.value || "all";
+  const propF = document.getElementById("pt-prop-filter")?.value || "all";
+  const dimF = document.getElementById("pt-dim-filter")?.value || "all";
+  const symF = document.getElementById("pt-sym-filter")?.value || "all";
+  const egF = document.getElementById("pt-eg-filter")?.value || "all";
+  const srcF = PT_STUDIO_STATE.sourceFilter || "all";
+  return basket.length > 0 || kw.length > 0 || ex.length > 0
+    || classF !== "all" || propF !== "all" || dimF !== "all"
+    || symF !== "all" || egF !== "all" || srcF !== "all";
+}
+
 async function searchLiveMaterialsCombined(forceLive = true) {
   const basket = [...PT_STUDIO_STATE.selectedSymbols];
   const elMode = document.getElementById("pt-el-mode")?.value || "all_selected";
@@ -407,6 +435,15 @@ async function searchLiveMaterialsCombined(forceLive = true) {
   const symF = document.getElementById("pt-sym-filter")?.value || "all";
   const egF = document.getElementById("pt-eg-filter")?.value || "all";
   const hullOnly = Boolean(document.getElementById("pt-hull-only")?.checked);
+
+  if (!_ptHasActiveMatCriteria()) {
+    PT_STUDIO_STATE.liveMatLoading = false;
+    PT_STUDIO_STATE.liveMatResults = [];
+    PT_STUDIO_STATE.liveMatStatus = {};
+    updateLiveMatStatusBanner();
+    renderMaterialsDiscoveryCards();
+    return;
+  }
 
   // Instant Local Results First
   const localMatches = _ptGetSiteAndAtlasMatches(basket, elMode, excludeSet, kw, dimF, symF, egF, classF, propF);
@@ -441,6 +478,7 @@ async function searchLiveMaterialsCombined(forceLive = true) {
     PT_STUDIO_STATE.liveMatLoading = false;
     updateLiveMatStatusBanner();
     renderMaterialsDiscoveryCards();
+    _ptRefreshLitSuggestionsAfterLive();
     return;
   }
 
@@ -472,7 +510,6 @@ async function searchLiveMaterialsCombined(forceLive = true) {
       });
       dbStatus[dbKey] = `✓ ${kept}`;
     } catch {
-      // If exact filter failed or timed out on one DB, mark cleanly without crashing
       dbStatus[dbKey] = "offline";
     }
   }));
@@ -492,6 +529,7 @@ async function searchLiveMaterialsCombined(forceLive = true) {
   PT_STUDIO_STATE.liveMatLoading = false;
   updateLiveMatStatusBanner();
   renderMaterialsDiscoveryCards();
+  _ptRefreshLitSuggestionsAfterLive();
 }
 window.searchLiveMaterialsCombined = searchLiveMaterialsCombined;
 
@@ -521,7 +559,11 @@ function setPtSourceFilter(src) {
   document.querySelectorAll(".pt-src-pill-btn").forEach(b => {
     b.classList.toggle("active", b.dataset.src === PT_STUDIO_STATE.sourceFilter);
   });
-  renderMaterialsDiscoveryCards();
+  if (PT_STUDIO_STATE.sourceFilter !== "all" && !PT_STUDIO_STATE.liveMatResults.length) {
+    searchLiveMaterialsCombined(false);
+  } else {
+    renderMaterialsDiscoveryCards();
+  }
 }
 window.setPtSourceFilter = setPtSourceFilter;
 
@@ -547,11 +589,25 @@ function renderMaterialsDiscoveryCards() {
   const countBadge = document.getElementById("pt-discovery-count");
   if (!outEl) return;
 
+  if (!_ptHasActiveMatCriteria()) {
+    if (countBadge) {
+      countBadge.textContent = "Select elements";
+      countBadge.className = "badge badge-slate";
+    }
+    outEl.innerHTML = `<div class="pt-empty-state">
+      Select one or more elements in the Periodic Table above (or type a formula / pick a property filter) to discover verified compounds across Site DB, Reference Atlas, and Live Crystal DBs.
+    </div>`;
+    return;
+  }
+
   const srcF = PT_STUDIO_STATE.sourceFilter || "all";
   const all = PT_STUDIO_STATE.liveMatResults || [];
   const items = srcF === "all" ? all : all.filter(i => i.source === srcF);
 
-  if (countBadge) countBadge.textContent = `${items.length} real match${items.length === 1 ? "" : "es"}`;
+  if (countBadge) {
+    countBadge.textContent = `${items.length} real match${items.length === 1 ? "" : "es"}`;
+    countBadge.className = "badge badge-amber";
+  }
   if (!items.length) {
     outEl.innerHTML = `<div class="pt-empty-state">
       ${PT_STUDIO_STATE.liveMatLoading
@@ -613,14 +669,16 @@ function renderMaterialsDiscoveryCards() {
 }
 
 // ============================================================================
-// Live Scientific Literature & Research Potential Engine (Expt vs DFT)
+// Live Scientific Literature & Research Potential Engine (Expt vs DFT + Multi-Source)
 // ============================================================================
 
-function ptClassifyPaperMethod(title, abstract, venue) {
+function ptClassifyPaperMethod(title, abstract, venue, docType = "") {
   const txt = _ptNormalizeTextToken(`${title || ""} ${abstract || ""} ${venue || ""}`);
-  const isDft = /\b(dft|density functional|first[- ]principles?|ab[- ]initio|vasp|castep|quantum espresso|wien2k|siesta|fhi[- ]aims|kohn[- ]sham|hse06|pbe|gga\+u|hubbard|gw approximation|wannier|band structure|electronic structure|ab initio molecular|aimd|first principles|phonons?|magnetic anisotropy energy|berry curvature|theoretical\w*|computational\w*|predict(?:ed|ing|ion)\b|magnetic anisotropy|spin[- ]orbit|high[- ]throughput|monte carlo|tight[- ]binding|strain[- ]modulated|external electric field|half[- ]metallicity)\b/i.test(txt);
-  const isExpt = /\b(experiment\w*|synthesi[sz]\w*|fabricat\w*|chemical vapor deposition|cvd|pvd|mbe|molecular beam epitaxy|exfoliat\w*|hydrothermal|sol[- ]gel|solid[- ]state reaction|single crystals?|polycrystalline|thin films?|grown(?: on| by| via)?|growth|co[- ]?deposition|deposition|anneal\w*|epitax\w*|magnetotransport|hall bar|hall resistivity|moke|kerr effect|kerr rotation|squid|vsm|vibrating sample|arpes|stm|flakes?|nanoflakes?|bulk crystals?|xrd|x[- ]ray diffraction|tem|hrtem|stem|sem|afm|xps|raman spectro|photoluminescence|hall measurement|transistor|fet|photodetector|supercapacitor|lithium[- ]ion|electrocatal|in situ|measured|measurement\w*|flux[- ]ratio|sapphire|gaas\()\b/i.test(txt);
-  const isRev = /\b(review|recent advances|progress in|perspectives on|overview of)\b/i.test(txt);
+  const isRev = /\b(review|recent advances|progress in|perspectives on|overview of|state of the art|tutorial review)\b/i.test(txt)
+    || /^(review|book-chapter)$/i.test(String(docType || ""));
+  const isExpt = /\b(experiment\w*|synthesi[sz]\w*|fabricat\w*|chemical vapor deposition|cvd|pvd|mbe|molecular beam epitaxy|exfoliat\w*|hydrothermal|sol[- ]gel|solid[- ]state reaction|single crystals?|polycrystalline|thin films?|grown(?: on| by| via)?|growth|co[- ]?deposition|deposition|anneal\w*|epitax\w*|magnetotransport|hall bar|hall resistivity|moke|kerr effect|kerr rotation|squid|vsm|vibrating sample|arpes|stm|flakes?|nanoflakes?|bulk crystals?|xrd|x[- ]ray diffraction|tem|hrtem|stem|sem|afm|xps|raman spectro|photoluminescence|hall measurement|transistor|fet|photodetector|supercapacitor|lithium[- ]ion|electrocatal|in situ|measured|measurement\w*|flux[- ]ratio|sapphire|gaas|cyclic voltammetry|faradaic efficiency|prepared by)\b/i.test(txt);
+  const isDft = /\b(dft|density functional|first[- ]principles?|ab[- ]initio|vasp|castep|quantum espresso|wien2k|siesta|fhi[- ]aims|kohn[- ]sham|hse06|pbe|gga\+u|hubbard|gw approximation|wannier|band structure|electronic structure|ab initio molecular|aimd|first principles|phonons?|magnetic anisotropy energy|berry curvature|theoretical\w*|computational\w*|predict(?:ed|ing|ion)\b|magnetic anisotropy|spin[- ]orbit|high[- ]throughput|monte carlo|tight[- ]binding|strain[- ]modulated|external electric field|half[- ]metallicity|bader charge|quantum capacitance|band alignment|work function|gibbs free energy|adsorbed \d*d transition)\b/i.test(txt)
+    || (!isExpt && /\b(tunable .* properties of .* monolayer|electronic and optical .* monolayer|photocatalytic .* janus monolayer|hydrogen production on .* janus|ohmic contacts)\b/i.test(txt));
   if (isExpt && isDft) return { kind: "both", label: "🔬💻 Expt + DFT" };
   if (isExpt) return { kind: "expt", label: "🔬 Experimental" };
   if (isDft) return { kind: "dft", label: "💻 DFT / Theory" };
@@ -628,13 +686,54 @@ function ptClassifyPaperMethod(title, abstract, venue) {
   return { kind: "general", label: "📄 Article" };
 }
 
-function _ptExtractFormulaMatchRegex(rawQuery) {
+function ptExtractPaperTopics(title, abstract, oaTopics) {
+  const txt = _ptNormalizeTextToken(`${title || ""} ${abstract || ""} ${(oaTopics || []).join(" ")}`);
+  const tags = [];
+  const rules = [
+    ["Magnetism & Spin", /\b(magnet\w*|spin\w*|ferromagnet\w*|antiferro\w*|skyrmion\w*|dzyaloshinskii|dmi\b|anisotropy|curie temperature|spintronic\w*|hall effect|moke)\b/i],
+    ["Ferroelectric & Piezo", /\b(ferroelectric\w*|piezoelectric\w*|polariz\w*|switching|dipole\b|multiferroic\w*|dielectric\w*|rashba)\b/i],
+    ["Electronics & Heterostructure", /\b(electronic structure|band structure|bandgap|band gap|heterostructure\w*|vdw heterostructure|schottky|ohmic|transistor|fet\b|mobility|valley|topological|weyl|dirac|contact)\b/i],
+    ["Optics & Photonics", /\b(optical|optoelectronic|photoluminesc\w*|absorption|exciton\w*|photodetect\w*|photovoltaic\w*|shg\b|nonlinear optic\w*|kerr)\b/i],
+    ["Catalysis & Energy", /\b(cataly\w*|photocataly\w*|hydrogen production|hydrogen evolution|her\b|oer\b|orr\b|water[- ]splitting|battery|batteries|anode|capacitance|co2 reduction|fuel cell)\b/i],
+    ["Growth, Film & Device", /\b(synthesi\w*|grown|growth|epitax\w*|cvd\b|mbe\b|thin film\w*|exfoliat\w*|xrd\b|tem\b|stm\b|device|fabricat\w*)\b/i],
+    ["Strain, Defects & Thermal", /\b(strain\w*|defect\w*|vacanc\w*|doping|dopant|adsorb\w*|adatom|phonon\w*|thermal|thermoelectric|stability|aimd|molecular dynamics)\b/i]
+  ];
+  for (const [label, re] of rules) {
+    if (re.test(txt)) tags.push(label);
+  }
+  return tags.slice(0, 3);
+}
+
+function _ptBuildFormulaSearchVariants(rawQuery) {
   const norm = _ptNormalizeTextToken(rawQuery);
+  const compact = _ptNormalizeCompactToken(rawQuery);
   const tokens = norm.split(/\s+/).filter(Boolean);
+  const compactTokens = compact.split(/\s+/).filter(Boolean);
   if (!tokens.length) return null;
-  // Require main query tokens to actually appear strictly in normalized title+abstract (clean ĐÚNG & SẠCH)
-  const escaped = tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return { norm, tokens, regexes: escaped.map(e => new RegExp(`(?:^|[^a-z0-9])${e}(?:[^a-z0-9]|$)`, "i")) };
+
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Build variant regexes for token sequence AND trailing anion swaps (e.g. MoSi2N2P2 <-> MoSi2P2N2)
+  const regexListPerToken = compactTokens.map(tok => {
+    const alts = [esc(tok)];
+    // Handle trailing swapped pair e.g. ...n2p2 <-> ...p2n2
+    const mSwap = tok.match(/^([a-z0-9]+)([a-z]+\d+)([a-z]+\d+)$/i);
+    if (mSwap && mSwap[2] !== mSwap[3]) {
+      alts.push(esc(`${mSwap[1]}${mSwap[3]}${mSwap[2]}`));
+    }
+    return new RegExp(`(?:^|[^a-z0-9])(?:${alts.join("|")})(?:[^a-z0-9]|$)`, "i");
+  });
+
+  return {
+    norm,
+    compact,
+    tokens,
+    regexes: regexListPerToken,
+    matchesText(titleStr, absStr = "") {
+      const n = _ptNormalizeTextToken(`${titleStr || ""} ${absStr || ""}`);
+      const c = _ptNormalizeCompactToken(`${titleStr || ""} ${absStr || ""}`);
+      return this.regexes.every(re => re.test(n) || re.test(c));
+    }
+  };
 }
 
 function _ptReconstructOpenAlexAbstract(invIdx) {
@@ -645,28 +744,219 @@ function _ptReconstructOpenAlexAbstract(invIdx) {
       positions.forEach(p => { words[p] = word; });
     }
   });
-  return words.filter(Boolean).join(" ").slice(0, 500);
+  return words.filter(Boolean).join(" ").slice(0, 900);
 }
 
+function _ptOpenAireStr(val) {
+  if (!val) return "";
+  if (typeof val === "string") return val.trim();
+  if (Array.isArray(val)) return _ptOpenAireStr(val[0]);
+  if (typeof val === "object" && typeof val.$ === "string") return val.$.trim();
+  return "";
+}
+
+function _ptOrderSymbolsForFormula(syms) {
+  const rank = sym => {
+    const nonMetalOrder = { Si: 55, Ge: 56, B: 60, C: 65, N: 70, P: 71, As: 72, Sb: 73, Bi: 74, O: 80, S: 81, Se: 82, Te: 83, F: 90, Cl: 91, Br: 92, I: 93, H: 99 };
+    if (nonMetalOrder[sym]) return nonMetalOrder[sym];
+    const el = typeof ELEMENT_BY_SYMBOL !== "undefined" ? ELEMENT_BY_SYMBOL[sym] : null;
+    if (!el) return 30;
+    if (el.cat === "alkali" || el.cat === "alkaline") return 10;
+    return 25;
+  };
+  return [...syms].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+function _ptBuildFormulaSuggestionsFromBasket(basket) {
+  if (!Array.isArray(basket) || !basket.length) return { primaryFormula: "", suggestions: [] };
+  const exactHits = [];
+  const supersetHits = [];
+  const seen = new Set();
+
+  const pool = [
+    ...(PT_STUDIO_STATE.liveMatResults || []),
+    ...(typeof PT_MATERIALS_ATLAS !== "undefined" ? PT_MATERIALS_ATLAS : [])
+  ];
+  // Put Site DB / Atlas first, then lowest hull
+  const scoreSource = it => (it.source === "site" ? 0 : (it.source === "atlas" ? 1 : 2));
+  pool.sort((a, b) => scoreSource(a) - scoreSource(b) || ((a.hull ?? 9) - (b.hull ?? 9)));
+
+  pool.forEach(it => {
+    const f = String(it.formula || "").replace(/\s+/g, "").trim();
+    if (!f || seen.has(f)) return;
+    let cnt = {};
+    try { cnt = typeof parseChemicalFormula === "function" ? parseChemicalFormula(f) : {}; } catch {}
+    const syms = Object.keys(cnt);
+    if (!syms.length) return;
+    if (basket.every(b => cnt[b])) {
+      seen.add(f);
+      if (syms.length === basket.length) exactHits.push(f);
+      else supersetHits.push(f);
+    }
+  });
+
+  const combined = [...exactHits, ...supersetHits].slice(0, 7);
+  if (!combined.length && basket.length <= 5) {
+    combined.push(_ptOrderSymbolsForFormula(basket).join(""));
+  }
+  return {
+    primaryFormula: combined[0] || _ptOrderSymbolsForFormula(basket).join(" "),
+    suggestions: combined
+  };
+}
+
+function renderPtLitSuggestions() {
+  const box = document.getElementById("pt-lit-suggestions");
+  if (!box) return;
+  const basket = PT_STUDIO_STATE.selectedSymbols || [];
+  if (!basket.length) {
+    box.innerHTML = "";
+    box.style.display = "none";
+    return;
+  }
+  const { suggestions } = _ptBuildFormulaSuggestionsFromBasket(basket);
+  if (!suggestions.length) {
+    box.innerHTML = "";
+    box.style.display = "none";
+    return;
+  }
+  const currentQ = (document.getElementById("pt-lit-query")?.value || PT_STUDIO_STATE.litState.query || "").trim().toLowerCase();
+  box.style.display = "flex";
+  box.innerHTML = `
+    <span style="font-size:11px; font-weight:700; color:#475569;">From selected elements (${escapeHtml(basket.join(" · "))}):</span>
+    ${suggestions.map(f => `
+      <button type="button" class="pt-sugg-chip ${f.toLowerCase() === currentQ ? "active" : ""}"
+        onclick="ptSelectSuggestedFormula('${escapeHtml(f)}')">${_ptFormatFormulaHtml(f)}</button>
+    `).join("")}
+  `;
+}
+
+function _ptSyncLitFromBasket(triggerLitSearch = false) {
+  if (PT_STUDIO_STATE.litDebounceTimer) {
+    clearTimeout(PT_STUDIO_STATE.litDebounceTimer);
+    PT_STUDIO_STATE.litDebounceTimer = null;
+  }
+  const qEl = document.getElementById("pt-lit-query");
+  const basket = PT_STUDIO_STATE.selectedSymbols || [];
+  renderPtLitSuggestions();
+
+  if (!basket.length) {
+    if (!PT_STUDIO_STATE.litManualQuery) {
+      if (qEl) qEl.value = "";
+      PT_STUDIO_STATE.litState.query = "";
+      PT_STUDIO_STATE.litState.papers = [];
+      PT_STUDIO_STATE.litState.totalIndexed = 0;
+      PT_STUDIO_STATE.litState.sourcesStatus = {};
+      PT_STUDIO_STATE.litState.lastUpdated = "";
+      PT_STUDIO_STATE.litState.loading = false;
+      PT_STUDIO_STATE.litTopicFilter = "all";
+      renderLiveLiteratureReport();
+    }
+    return;
+  }
+
+  const { primaryFormula } = _ptBuildFormulaSuggestionsFromBasket(basket);
+  if (!PT_STUDIO_STATE.litManualQuery && primaryFormula) {
+    if (qEl) qEl.value = primaryFormula;
+    PT_STUDIO_STATE.litState.query = primaryFormula;
+    renderPtLitSuggestions();
+    if (triggerLitSearch) {
+      PT_STUDIO_STATE.litDebounceTimer = setTimeout(() => {
+        const latest = _ptBuildFormulaSuggestionsFromBasket(PT_STUDIO_STATE.selectedSymbols).primaryFormula || primaryFormula;
+        if (!PT_STUDIO_STATE.litManualQuery && latest && qEl) qEl.value = latest;
+        runLiveLiteratureCheck(latest);
+      }, basket.length >= 2 ? 950 : 1250);
+    }
+  }
+}
+
+function _ptRefreshLitSuggestionsAfterLive() {
+  const basket = PT_STUDIO_STATE.selectedSymbols || [];
+  if (!basket.length) return;
+  const { primaryFormula } = _ptBuildFormulaSuggestionsFromBasket(basket);
+  if (!PT_STUDIO_STATE.litManualQuery && primaryFormula) {
+    const qEl = document.getElementById("pt-lit-query");
+    if (qEl && qEl.value !== primaryFormula) {
+      qEl.value = primaryFormula;
+      PT_STUDIO_STATE.litState.query = primaryFormula;
+    }
+  }
+  renderPtLitSuggestions();
+}
+
+function onPtLitManualInput(val) {
+  const trimmed = String(val || "").trim();
+  PT_STUDIO_STATE.litManualQuery = Boolean(trimmed);
+  if (PT_STUDIO_STATE.litDebounceTimer) {
+    clearTimeout(PT_STUDIO_STATE.litDebounceTimer);
+    PT_STUDIO_STATE.litDebounceTimer = null;
+  }
+  if (!trimmed && !(PT_STUDIO_STATE.selectedSymbols || []).length) {
+    PT_STUDIO_STATE.litState.query = "";
+    PT_STUDIO_STATE.litState.papers = [];
+    PT_STUDIO_STATE.litState.totalIndexed = 0;
+    PT_STUDIO_STATE.litState.sourcesStatus = {};
+    PT_STUDIO_STATE.litState.lastUpdated = "";
+    renderLiveLiteratureReport();
+  }
+  renderPtLitSuggestions();
+}
+window.onPtLitManualInput = onPtLitManualInput;
+
+function ptSelectSuggestedFormula(formula) {
+  const f = String(formula || "").trim();
+  if (!f) return;
+  if (PT_STUDIO_STATE.litDebounceTimer) {
+    clearTimeout(PT_STUDIO_STATE.litDebounceTimer);
+    PT_STUDIO_STATE.litDebounceTimer = null;
+  }
+  PT_STUDIO_STATE.litManualQuery = false;
+  const qEl = document.getElementById("pt-lit-query");
+  if (qEl) qEl.value = f;
+  renderPtLitSuggestions();
+  runLiveLiteratureCheck(f);
+}
+window.ptSelectSuggestedFormula = ptSelectSuggestedFormula;
+
 function ptInspectMaterialLiterature(formula) {
+  PT_STUDIO_STATE.litManualQuery = true;
   const inp = document.getElementById("pt-lit-query");
   if (inp) inp.value = formula || "";
+  renderPtLitSuggestions();
   runLiveLiteratureCheck(formula);
   document.getElementById("pt-literature-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 window.ptInspectMaterialLiterature = ptInspectMaterialLiterature;
 
 async function runLiveLiteratureCheck(overrideFormula = null) {
+  if (PT_STUDIO_STATE.litDebounceTimer) {
+    clearTimeout(PT_STUDIO_STATE.litDebounceTimer);
+    PT_STUDIO_STATE.litDebounceTimer = null;
+  }
   const qEl = document.getElementById("pt-lit-query");
   const kwEl = document.getElementById("pt-lit-keywords");
-  const queryRaw = (overrideFormula !== null ? overrideFormula : (qEl?.value || PT_STUDIO_STATE.litState.query || "MoSi2N2P2")).trim();
-  if (qEl && overrideFormula !== null) qEl.value = queryRaw;
+  let queryRaw = (overrideFormula !== null ? overrideFormula : (qEl?.value || PT_STUDIO_STATE.litState.query || "")).trim();
+  if (!queryRaw && PT_STUDIO_STATE.selectedSymbols.length) {
+    queryRaw = _ptBuildFormulaSuggestionsFromBasket(PT_STUDIO_STATE.selectedSymbols).primaryFormula;
+    if (qEl) qEl.value = queryRaw;
+  }
   const extraKw = (kwEl?.value || "").trim();
   const fullQuery = [queryRaw, extraKw].filter(Boolean).join(" ").trim();
-  if (!queryRaw) return;
+  if (!queryRaw) {
+    PT_STUDIO_STATE.litState.query = "";
+    PT_STUDIO_STATE.litState.papers = [];
+    PT_STUDIO_STATE.litState.totalIndexed = 0;
+    PT_STUDIO_STATE.litState.sourcesStatus = {};
+    PT_STUDIO_STATE.litState.loading = false;
+    renderLiveLiteratureReport();
+    return;
+  }
+  if (qEl && overrideFormula !== null) qEl.value = queryRaw;
 
   PT_STUDIO_STATE.litState.query = queryRaw;
   PT_STUDIO_STATE.litState.keywords = extraKw;
+  PT_STUDIO_STATE.litTopicFilter = "all";
+  PT_STUDIO_STATE.litDisplayLimit = 50;
 
   const cacheKey = fullQuery.toLowerCase();
   if (PT_STUDIO_STATE.litCache.has(cacheKey)) {
@@ -676,28 +966,32 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
     PT_STUDIO_STATE.litState.sourcesStatus = c.sourcesStatus;
     PT_STUDIO_STATE.litState.lastUpdated = c.lastUpdated;
     PT_STUDIO_STATE.litState.loading = false;
+    renderPtLitSuggestions();
     renderLiveLiteratureReport();
     return;
   }
 
   PT_STUDIO_STATE.litState.loading = true;
   PT_STUDIO_STATE.litState.totalIndexed = 0;
-  PT_STUDIO_STATE.litState.sourcesStatus = { site: "✓", crossref: "⏳", openalex: "⏳" };
+  PT_STUDIO_STATE.litState.sourcesStatus = { site: "✓", crossref: "⏳", openalex: "⏳", openaire: "⏳", hal: "⏳" };
+  renderPtLitSuggestions();
   renderLiveLiteratureReport();
 
-  const matcher = _ptExtractFormulaMatchRegex(queryRaw);
-  const kwMatcher = extraKw ? _ptExtractFormulaMatchRegex(extraKw) : null;
+  const matcher = _ptBuildFormulaSearchVariants(queryRaw);
+  const kwMatcher = extraKw ? _ptBuildFormulaSearchVariants(extraKw) : null;
   const collected = [];
-  const srcStatus = { site: "✓ 0", crossref: "offline", openalex: "offline" };
+  const srcStatus = { site: "✓ 0", crossref: "offline", openalex: "offline", openaire: "offline", hal: "offline" };
   let openAlexTotal = 0;
 
   // 1) Local Saved Website Papers (STATE.papers)
   if (typeof STATE !== "undefined" && Array.isArray(STATE.papers)) {
     let sCnt = 0;
     STATE.papers.forEach(p => {
-      const hay = _ptNormalizeTextToken(`${p.title || ""} ${p.abstract || ""} ${p.material || ""} ${p.keywords || ""}`);
-      if (matcher && matcher.regexes.every(re => re.test(hay))) {
+      const hayTitle = p.title || "";
+      const hayBody = `${p.abstract || p.notes || ""} ${p.material || ""} ${p.keywords || ""}`;
+      if (matcher && matcher.matchesText(hayTitle, hayBody) && (!kwMatcher || kwMatcher.matchesText(hayTitle, hayBody))) {
         const cls = ptClassifyPaperMethod(p.title, p.abstract || p.notes, p.journal);
+        const topics = ptExtractPaperTopics(p.title, p.abstract || p.notes, []);
         collected.push({
           title: p.title || "Saved Paper",
           authors: p.authors || "Saved Library",
@@ -706,10 +1000,13 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
           citations: Number(p.citations) || 0,
           doi: p.doi || "",
           url: p.doi ? `https://doi.org/${p.doi}` : "",
+          abstractFull: p.abstract || p.notes || "",
           abstract: (p.abstract || p.notes || "").slice(0, 320),
           source: "Site Library",
+          matchScope: "exact",
           method: cls.kind,
-          methodLabel: cls.label
+          methodLabel: cls.label,
+          topics
         });
         sCnt++;
       }
@@ -717,31 +1014,36 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
     srcStatus.site = `✓ ${sCnt}`;
   }
 
-  // 2) Live Crossref Polite Pool (Primary recent feed, strictly verified against exact formula!)
-  const crTitleUrl = `https://api.crossref.org/works?query.title=${encodeURIComponent(fullQuery)}&rows=70&sort=published&order=desc&mailto=lamvt.skku@gmail.com&select=DOI,title,published,is-referenced-by-count,container-title,abstract,author`;
-  // 3) Single-Call OpenAlex landmark enrichment + exact total count (automatic 429 safe)
-  const oaUrl = `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(fullQuery)}&per-page=100&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships`;
+  // 2) Crossref Bibliographic Search (title + abstract + metadata, latest first)
+  const crBibUrl = `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(fullQuery)}&rows=100&sort=published&order=desc&mailto=lamvt.skku@gmail.com&select=DOI,title,subtitle,published,is-referenced-by-count,container-title,abstract,author,type`;
+  // 3) OpenAlex Landmark + Abstract Reconstruction + Subfield Topics (single call, automatic fallback below if niche)
+  const oaUrl = `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(fullQuery)}&per-page=100&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
+  // 4) OpenAIRE Research Graph (European/Asian OA journals, preprints, green repositories)
+  const oaireUrl = `https://api.openaire.eu/search/publications?keywords=${encodeURIComponent(fullQuery)}&format=json&size=50`;
+  // 5) HAL Open Archive (preprints, theses, European condensed-matter green OA)
+  const halUrl = `https://api.archives-ouvertes.fr/search/?q=${encodeURIComponent(fullQuery)}&wt=json&rows=40&fl=title_s,doiId_s,uri_s,producedDateY_i,journalTitle_s,bookTitle_s,docType_s,authFullName_s,abstract_s`;
 
   await Promise.all([
     (async () => {
       try {
-        const json = await _ptFetchJsonWithTimeout(crTitleUrl, 9500);
+        const json = await _ptFetchJsonWithTimeout(crBibUrl, 10000);
         const items = json?.message?.items || [];
         let crKept = 0;
         items.forEach(it => {
-          const titleStr = Array.isArray(it.title) ? it.title[0] : (it.title || "");
-          const absStr = it.abstract || "";
-          const normAll = _ptNormalizeTextToken(`${titleStr} ${absStr}`);
-          // Strict verification: discard Crossref fuzzy matches that don't actually contain the query formula!
-          if (matcher && !matcher.regexes.every(re => re.test(normAll))) return;
-          if (kwMatcher && !kwMatcher.regexes.every(re => re.test(normAll))) return;
+          const titleBase = Array.isArray(it.title) ? it.title[0] : (it.title || "");
+          const subTitle = Array.isArray(it.subtitle) ? it.subtitle[0] : (it.subtitle || "");
+          const titleStr = [titleBase, subTitle].filter(Boolean).join(": ");
+          const absClean = (it.abstract || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          const hasMatch = (!matcher || matcher.matchesText(titleStr, absClean))
+            && (!kwMatcher || kwMatcher.matchesText(titleStr, absClean));
+          if (!hasMatch) return;
           const yr = Number(it.published?.["date-parts"]?.[0]?.[0]) || 0;
           const authors = Array.isArray(it.author)
             ? it.author.slice(0, 3).map(a => `${a.family || ""}`).filter(Boolean).join(", ") + (it.author.length > 3 ? " et al." : "")
             : "";
           const journal = Array.isArray(it["container-title"]) ? it["container-title"][0] : (it["container-title"] || "Crossref");
-          const cleanAbs = absStr.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 320);
-          const cls = ptClassifyPaperMethod(titleStr, cleanAbs, journal);
+          const cls = ptClassifyPaperMethod(titleStr, absClean, journal, it.type);
+          const topics = ptExtractPaperTopics(titleStr, absClean, []);
           collected.push({
             title: titleStr.replace(/<[^>]+>/g, ""),
             authors: authors || "See DOI",
@@ -750,10 +1052,13 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
             citations: Number(it["is-referenced-by-count"]) || 0,
             doi: (it.DOI || "").toLowerCase(),
             url: it.DOI ? `https://doi.org/${it.DOI}` : "",
-            abstract: cleanAbs,
+            abstractFull: absClean,
+            abstract: absClean.slice(0, 320),
             source: "Crossref",
+            matchScope: "exact",
             method: cls.kind,
-            methodLabel: cls.label
+            methodLabel: cls.label,
+            topics
           });
           crKept++;
         });
@@ -763,23 +1068,25 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
       }
     })(),
     (async () => {
-      try {
-        const json = await _ptFetchJsonWithTimeout(oaUrl, 9500);
-        openAlexTotal = Number(json?.meta?.count) || 0;
-        const works = json?.results || [];
-        let oaKept = 0;
+      let oaKept = 0;
+      const parseOaWorks = (works, scope) => {
         works.forEach(w => {
           const titleStr = w.title || "";
           const absText = _ptReconstructOpenAlexAbstract(w.abstract_inverted_index);
-          const normAll = _ptNormalizeTextToken(`${titleStr} ${absText}`);
-          if (matcher && !matcher.regexes.every(re => re.test(normAll))) return;
-          if (kwMatcher && !kwMatcher.regexes.every(re => re.test(normAll))) return;
+          if (scope === "exact") {
+            if (matcher && !matcher.matchesText(titleStr, absText)) return;
+            if (kwMatcher && !kwMatcher.matchesText(titleStr, absText)) return;
+          } else {
+            if (kwMatcher && !kwMatcher.matchesText(titleStr, absText)) return;
+          }
           const cleanDoi = String(w.doi || "").replace(/^https?:\/\/doi\.org\//i, "").toLowerCase();
           const journal = w.primary_location?.source?.display_name || "OpenAlex";
           const authors = Array.isArray(w.authorships)
             ? w.authorships.slice(0, 3).map(a => a.author?.display_name || "").filter(Boolean).join(", ") + (w.authorships.length > 3 ? " et al." : "")
             : "";
-          const cls = ptClassifyPaperMethod(titleStr, absText, journal);
+          const oaTopicNames = Array.isArray(w.topics) ? w.topics.slice(0, 3).map(t => t?.display_name || "").filter(Boolean) : [];
+          const cls = ptClassifyPaperMethod(titleStr, absText, journal, w.type);
+          const topics = ptExtractPaperTopics(titleStr, absText, oaTopicNames);
           collected.push({
             title: titleStr,
             authors: authors || "See DOI",
@@ -788,21 +1095,127 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
             citations: Number(w.cited_by_count) || 0,
             doi: cleanDoi,
             url: cleanDoi ? `https://doi.org/${cleanDoi}` : (w.primary_location?.landing_page_url || ""),
+            abstractFull: absText,
             abstract: absText.slice(0, 320),
             source: "OpenAlex",
+            matchScope: scope,
             method: cls.kind,
-            methodLabel: cls.label
+            methodLabel: cls.label,
+            topics
           });
           oaKept++;
         });
+      };
+      try {
+        const json = await _ptFetchJsonWithTimeout(oaUrl, 10000);
+        openAlexTotal = Number(json?.meta?.count) || 0;
+        parseOaWorks(json?.results || [], "exact");
+        // For niche/emerging formulas (<15 title/abstract hits), pull 1 broad full-text query for derivatives & heterostructures
+        if (oaKept < 15 && !extraKw) {
+          try {
+            const broadUrl = `https://api.openalex.org/works?filter=default.search:${encodeURIComponent(fullQuery)}&per-page=40&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
+            const broadJson = await _ptFetchJsonWithTimeout(broadUrl, 8500);
+            openAlexTotal = Math.max(openAlexTotal, Number(broadJson?.meta?.count) || 0);
+            parseOaWorks(broadJson?.results || [], "related");
+          } catch {}
+        }
         srcStatus.openalex = openAlexTotal > oaKept ? `✓ ${oaKept} / ${openAlexTotal} idx` : `✓ ${oaKept}`;
       } catch {
         srcStatus.openalex = "limit/offline";
       }
+    })(),
+    (async () => {
+      try {
+        const json = await _ptFetchJsonWithTimeout(oaireUrl, 9500);
+        const rawRes = json?.response?.results?.result;
+        const arr = Array.isArray(rawRes) ? rawRes : (rawRes ? [rawRes] : []);
+        let oCnt = 0;
+        arr.forEach(item => {
+          const r = item?.metadata?.["oaf:entity"]?.["oaf:result"];
+          if (!r) return;
+          const titleStr = _ptOpenAireStr(r.title);
+          if (!titleStr) return;
+          const descStr = _ptOpenAireStr(r.description).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          if (matcher && !matcher.matchesText(titleStr, descStr)) return;
+          if (kwMatcher && !kwMatcher.matchesText(titleStr, descStr)) return;
+          const pids = Array.isArray(r.pid) ? r.pid : (r.pid ? [r.pid] : []);
+          const doiPid = pids.find(p => String(p?.["@classid"] || "").toLowerCase() === "doi");
+          const cleanDoi = String(doiPid?.$ || "").replace(/^https?:\/\/doi\.org\//i, "").toLowerCase();
+          const yrMatch = _ptOpenAireStr(r.dateofacceptance).match(/^(\d{4})/);
+          const yr = yrMatch ? Number(yrMatch[1]) : 2024;
+          const crArr = Array.isArray(r.creator) ? r.creator : (r.creator ? [r.creator] : []);
+          const authors = crArr.slice(0, 3).map(c => _ptOpenAireStr(c)).filter(Boolean).join(", ") + (crArr.length > 3 ? " et al." : "");
+          const journal = _ptOpenAireStr(r.journal) || _ptOpenAireStr(r.publisher) || "OpenAIRE";
+          const cls = ptClassifyPaperMethod(titleStr, descStr, journal);
+          const topics = ptExtractPaperTopics(titleStr, descStr, []);
+          collected.push({
+            title: titleStr,
+            authors: authors || "See Link",
+            journal,
+            year: yr,
+            citations: 0,
+            doi: cleanDoi,
+            url: cleanDoi ? `https://doi.org/${cleanDoi}` : "",
+            abstractFull: descStr,
+            abstract: descStr.slice(0, 320),
+            source: "OpenAIRE",
+            matchScope: "exact",
+            method: cls.kind,
+            methodLabel: cls.label,
+            topics
+          });
+          oCnt++;
+        });
+        srcStatus.openaire = `✓ ${oCnt}`;
+      } catch {
+        srcStatus.openaire = "offline";
+      }
+    })(),
+    (async () => {
+      try {
+        const json = await _ptFetchJsonWithTimeout(halUrl, 9000);
+        const docs = Array.isArray(json?.response?.docs) ? json.response.docs : [];
+        let hCnt = 0;
+        docs.forEach(d => {
+          const titleStr = Array.isArray(d.title_s) ? d.title_s[0] : (d.title_s || "");
+          if (!titleStr) return;
+          const absStr = (Array.isArray(d.abstract_s) ? d.abstract_s[0] : (d.abstract_s || "")).replace(/\s+/g, " ").trim();
+          if (matcher && !matcher.matchesText(titleStr, absStr)) return;
+          if (kwMatcher && !kwMatcher.matchesText(titleStr, absStr)) return;
+          const cleanDoi = String(d.doiId_s || "").replace(/^https?:\/\/doi\.org\//i, "").toLowerCase();
+          const journal = d.journalTitle_s || d.bookTitle_s || (d.docType_s === "THESE" ? "PhD Thesis (HAL)" : "HAL Archive");
+          const authors = Array.isArray(d.authFullName_s)
+            ? d.authFullName_s.slice(0, 3).join(", ") + (d.authFullName_s.length > 3 ? " et al." : "")
+            : "";
+          const cls = ptClassifyPaperMethod(titleStr, absStr, journal, d.docType_s);
+          const topics = ptExtractPaperTopics(titleStr, absStr, []);
+          collected.push({
+            title: titleStr,
+            authors: authors || "HAL Author",
+            journal,
+            year: Number(d.producedDateY_i) || 2024,
+            citations: 0,
+            doi: cleanDoi,
+            url: cleanDoi ? `https://doi.org/${cleanDoi}` : (d.uri_s || ""),
+            abstractFull: absStr,
+            abstract: absStr.slice(0, 320),
+            source: "HAL",
+            matchScope: "exact",
+            docType: d.docType_s || "",
+            method: cls.kind,
+            methodLabel: cls.label,
+            topics
+          });
+          hCnt++;
+        });
+        srcStatus.hal = `✓ ${hCnt}`;
+      } catch {
+        srcStatus.hal = "offline";
+      }
     })()
   ]);
 
-  // Deduplicate cleanly by normalized DOI or normalized Title (keeping richer entry with abstract + max citations)
+  // Deduplicate cleanly by normalized DOI or normalized Title (merging full abstracts & diverse sources)
   const deduped = new Map();
   collected.forEach(p => {
     const key = p.doi ? `doi:${p.doi}` : `t:${_ptNormalizeTextToken(p.title).replace(/[^a-z0-9]/g, "")}`;
@@ -811,12 +1224,18 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
       deduped.set(key, p);
     } else {
       prev.citations = Math.max(prev.citations, p.citations);
-      if (!prev.abstract && p.abstract) prev.abstract = p.abstract;
-      if (prev.source === "Crossref" && p.source === "OpenAlex") prev.source = "Crossref + OpenAlex";
-      // Re-classify combined text so Expt + DFT is detected even more accurately
-      const cls = ptClassifyPaperMethod(prev.title, prev.abstract, prev.journal);
+      if ((p.abstractFull || "").length > (prev.abstractFull || "").length) {
+        prev.abstractFull = p.abstractFull;
+        prev.abstract = p.abstract || p.abstractFull.slice(0, 320);
+      }
+      if (!prev.url && p.url) prev.url = p.url;
+      if (prev.matchScope === "related" && p.matchScope === "exact") prev.matchScope = "exact";
+      if (!prev.source.includes(p.source)) prev.source = `${prev.source} + ${p.source}`;
+      // Re-classify on combined full text + merged topics for maximum accuracy
+      const cls = ptClassifyPaperMethod(prev.title, prev.abstractFull || prev.abstract, prev.journal, prev.docType);
       prev.method = cls.kind;
       prev.methodLabel = cls.label;
+      prev.topics = [...new Set([...(prev.topics || []), ...(p.topics || []), ...ptExtractPaperTopics(prev.title, prev.abstractFull || prev.abstract, [])])].slice(0, 3);
     }
   });
 
@@ -836,12 +1255,24 @@ window.runLiveLiteratureCheck = runLiveLiteratureCheck;
 
 function setPtLitFilter(mode) {
   PT_STUDIO_STATE.litState.filter = mode || "all";
-  document.querySelectorAll(".pt-lit-filter-btn").forEach(b => {
+  document.querySelectorAll("#pt-lit-filter-row .pt-lit-filter-btn").forEach(b => {
     b.classList.toggle("active", b.dataset.litFilter === PT_STUDIO_STATE.litState.filter);
   });
   renderLiveLiteratureReport();
 }
 window.setPtLitFilter = setPtLitFilter;
+
+function setPtLitTopicFilter(topic) {
+  PT_STUDIO_STATE.litTopicFilter = PT_STUDIO_STATE.litTopicFilter === topic ? "all" : (topic || "all");
+  renderLiveLiteratureReport();
+}
+window.setPtLitTopicFilter = setPtLitTopicFilter;
+
+function setPtLitShowAll() {
+  PT_STUDIO_STATE.litDisplayLimit = 250;
+  renderLiveLiteratureReport();
+}
+window.setPtLitShowAll = setPtLitShowAll;
 
 function renderLiveLiteratureReport() {
   const ls = PT_STUDIO_STATE.litState;
@@ -850,6 +1281,27 @@ function renderLiveLiteratureReport() {
   const feedEl = document.getElementById("pt-lit-feed");
   const srcEl = document.getElementById("pt-lit-sources");
   const histEl = document.getElementById("pt-lit-year-hist");
+  const topicsEl = document.getElementById("pt-lit-topics");
+  const filterRow = document.getElementById("pt-lit-filter-row");
+
+  // Clean empty state when no formula is entered / no elements selected
+  if (!ls.query && !ls.loading) {
+    if (srcEl) srcEl.innerHTML = "";
+    if (kpiEl) kpiEl.innerHTML = "";
+    if (verdEl) { verdEl.innerHTML = ""; verdEl.style.display = "none"; }
+    if (histEl) histEl.innerHTML = "";
+    if (topicsEl) { topicsEl.innerHTML = ""; topicsEl.style.display = "none"; }
+    if (filterRow) filterRow.style.display = "none";
+    if (feedEl) {
+      feedEl.innerHTML = `<div class="pt-empty-state">
+        Enter a material formula manually (e.g. <strong>MoSi<sub>2</sub>N<sub>2</sub>P<sub>2</sub></strong>, <strong>Fe<sub>3</sub>GeTe<sub>2</sub></strong>) or select elements in the Periodic Table above, then click <strong>Check Papers &amp; Potential</strong>.
+      </div>`;
+    }
+    return;
+  }
+
+  if (filterRow) filterRow.style.display = "flex";
+  if (verdEl) verdEl.style.display = "block";
 
   if (srcEl) {
     const ss = ls.sourcesStatus || {};
@@ -857,7 +1309,7 @@ function renderLiveLiteratureReport() {
       const ok = String(v || "").startsWith("✓");
       return `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid; ${ok ? "background:#ecfdf5; color:#047857; border-color:#a7f3d0;" : "background:#f1f5f9; color:#64748b; border-color:#cbd5e1;"}">${lbl}: ${escapeHtml(v || "ready")}</span>`;
     };
-    srcEl.innerHTML = `${pill("Crossref", ss.crossref)} ${pill("OpenAlex", ss.openalex)} ${pill("Site Library", ss.site)}${ls.lastUpdated ? ` <span style="font-size:11px; color:#64748b;">(Updated ${escapeHtml(ls.lastUpdated)})</span>` : ""}`;
+    srcEl.innerHTML = `${pill("Crossref", ss.crossref)} ${pill("OpenAlex", ss.openalex)} ${pill("OpenAIRE", ss.openaire)} ${pill("HAL", ss.hal)} ${pill("Site Library", ss.site)}${ls.lastUpdated ? ` <span style="font-size:11px; color:#64748b;">(Updated ${escapeHtml(ls.lastUpdated)})</span>` : ""}`;
   }
 
   const papers = ls.papers || [];
@@ -870,7 +1322,7 @@ function renderLiveLiteratureReport() {
 
   if (kpiEl) {
     kpiEl.innerHTML = `
-      <div class="pt-mini-kpi"><span>${totalUniverse > total ? `Indexed Literature (${total} analyzed)` : "Exact Published Works"}</span><strong>${totalUniverse.toLocaleString()}${ls.loading ? " ⏳" : ""}</strong></div>
+      <div class="pt-mini-kpi"><span>${totalUniverse > total ? `Indexed Literature (${total} analyzed)` : "Unique Published Works"}</span><strong>${totalUniverse.toLocaleString()}${ls.loading ? " ⏳" : ""}</strong></div>
       <div class="pt-mini-kpi" style="border-left:3px solid #0f766e;"><span>🔬 Experimental / Synthesis</span><strong>${nExpt} (${total ? Math.round((nExpt / total) * 100) : 0}%)</strong></div>
       <div class="pt-mini-kpi" style="border-left:3px solid #2563eb;"><span>💻 DFT / First-Principles</span><strong>${nDft} (${total ? Math.round((nDft / total) * 100) : 0}%)</strong></div>
       <div class="pt-mini-kpi" style="border-left:3px solid #d97706;"><span>📈 2024–Present · Peak Cit.</span><strong>${nRecent} recent · ${maxCit} cites</strong></div>
@@ -907,16 +1359,41 @@ function renderLiveLiteratureReport() {
     }
   }
 
+  // Diverse Research Subfields / Topic Breakdown
+  if (topicsEl) {
+    if (!papers.length) {
+      topicsEl.innerHTML = "";
+      topicsEl.style.display = "none";
+    } else {
+      const topicCounts = new Map();
+      papers.forEach(p => (p.topics || []).forEach(t => topicCounts.set(t, (topicCounts.get(t) || 0) + 1)));
+      const sortedTopics = [...topicCounts.entries()].sort((a, b) => b[1] - a[1]);
+      if (sortedTopics.length) {
+        topicsEl.style.display = "flex";
+        topicsEl.innerHTML = `
+          <span style="font-size:11px; font-weight:700; color:#475569;">Subfields:</span>
+          <button type="button" class="pt-topic-chip ${PT_STUDIO_STATE.litTopicFilter === "all" ? "active" : ""}" onclick="setPtLitTopicFilter('all')">All (${total})</button>
+          ${sortedTopics.map(([t, cnt]) => `
+            <button type="button" class="pt-topic-chip ${PT_STUDIO_STATE.litTopicFilter === t ? "active" : ""}" onclick="setPtLitTopicFilter('${escapeHtml(t)}')">${escapeHtml(t)} (${cnt})</button>
+          `).join("")}
+        `;
+      } else {
+        topicsEl.innerHTML = "";
+        topicsEl.style.display = "none";
+      }
+    }
+  }
+
   // Research Potential & Gap Verdict
   if (verdEl) {
     if (ls.loading) {
-      verdEl.innerHTML = `⏳ Checking live Crossref, OpenAlex &amp; Website Library for <strong>${escapeHtml(ls.query)}</strong>...`;
+      verdEl.innerHTML = `⏳ Checking live Crossref, OpenAlex, OpenAIRE, HAL &amp; Site Library for <strong>${escapeHtml(ls.query)}</strong>...`;
     } else if (!totalUniverse) {
-      verdEl.innerHTML = `💎 <strong>Untapped / Zero Exact Papers Found for "${escapeHtml(ls.query)}":</strong> Either this exact stoichiometry has never been published with that formula string, or try checking its parent family / stability <i>E</i><sub>hull</sub> in Alexandria above.`;
+      verdEl.innerHTML = `💎 <strong>Untapped / Zero Exact Papers Found for "${escapeHtml(ls.query)}":</strong> Either this exact stoichiometry has never been published with that formula string, or check its stability <i>E</i><sub>hull</sub> in Alexandria above.`;
     } else if (nDft >= 3 && nExpt <= 1 && totalUniverse <= 35) {
-      verdEl.innerHTML = `🔬 <strong>High DFT–Experimental Gap Opportunity (${totalUniverse.toLocaleString()} indexed · sample: ${nDft} DFT vs ${nExpt} Expt):</strong> Strong theoretical literature, almost zero experimental synthesis yet — high opportunity for crystal growth/device verification OR advanced Janus/SOC/MAE follow-up.`;
-    } else if (totalUniverse <= 15) {
-      verdEl.innerHTML = `🌟 <strong>Emerging Research Frontier (${totalUniverse} indexed, ${nRecent} recent 2024+):</strong> Low literature saturation — strong novelty potential for comprehensive DFT + experimental characterization.`;
+      verdEl.innerHTML = `🔬 <strong>High DFT–Experimental Gap Opportunity (${totalUniverse.toLocaleString()} indexed · ${total} analyzed: ${nDft} DFT vs ${nExpt} Expt):</strong> Strong theoretical coverage with virtually zero experimental synthesis yet — prime candidate for crystal growth/device verification OR advanced Janus/SOC/MAE engineering.`;
+    } else if (totalUniverse <= 18) {
+      verdEl.innerHTML = `🌟 <strong>Emerging Research Frontier (${totalUniverse} indexed · ${total} works analyzed, ${nRecent} recent 2024+):</strong> Low literature saturation — strong novelty potential for comprehensive DFT + experimental characterization.`;
     } else if (totalUniverse <= 80) {
       verdEl.innerHTML = `🔥 <strong>Active &amp; Growing Frontier (${totalUniverse} indexed · sample: ${nExpt} Expt / ${nDft} DFT):</strong> Well-active topic with clear benchmarks; strong opportunities in Janus asymmetry, strain, E-field/VCMA, heterostructures &amp; defect engineering.`;
     } else {
@@ -926,32 +1403,41 @@ function renderLiveLiteratureReport() {
 
   if (feedEl) {
     if (ls.loading && !papers.length) {
-      feedEl.innerHTML = `<div class="pt-empty-state">⏳ Querying live scholarly APIs for <strong>${escapeHtml(ls.query)}</strong>...</div>`;
+      feedEl.innerHTML = `<div class="pt-empty-state">⏳ Querying Crossref, OpenAlex, OpenAIRE &amp; HAL for <strong>${escapeHtml(ls.query)}</strong>...</div>`;
       return;
     }
     let shown = [...papers];
     if (ls.filter === "expt") shown = shown.filter(p => p.method === "expt" || p.method === "both");
     else if (ls.filter === "dft") shown = shown.filter(p => p.method === "dft" || p.method === "both");
+    else if (ls.filter === "review") shown = shown.filter(p => p.method === "review");
     else if (ls.filter === "cited") shown.sort((a, b) => (b.citations - a.citations) || (b.year - a.year));
     else if (ls.filter === "recent") shown.sort((a, b) => (b.year - a.year) || (b.citations - a.citations));
 
+    if (PT_STUDIO_STATE.litTopicFilter && PT_STUDIO_STATE.litTopicFilter !== "all") {
+      shown = shown.filter(p => Array.isArray(p.topics) && p.topics.includes(PT_STUDIO_STATE.litTopicFilter));
+    }
+
     if (!shown.length) {
-      feedEl.innerHTML = `<div class="pt-empty-state">No papers matched filter "${escapeHtml(ls.filter)}". Switch to <strong>All Papers</strong> above.</div>`;
+      feedEl.innerHTML = `<div class="pt-empty-state">No papers matched current filter criteria. Switch to <strong>All Papers</strong> or <strong>All Topics</strong> above.</div>`;
       return;
     }
 
-    feedEl.innerHTML = shown.slice(0, 35).map(p => {
+    const lim = PT_STUDIO_STATE.litDisplayLimit || 50;
+    const cardsHtml = shown.slice(0, lim).map(p => {
       const mColor = p.method === "expt" ? "background:#ecfdf5; color:#047857; border-color:#a7f3d0;"
         : (p.method === "dft" ? "background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;"
         : (p.method === "both" ? "background:#fef3c7; color:#92400e; border-color:#fde68a;" : "background:#f1f5f9; color:#334155; border-color:#cbd5e1;"));
+      const topicBadges = (p.topics || []).map(t => `<span style="font-size:10px; padding:1px 6px; border-radius:4px; background:#f8fafc; border:1px solid #e2e8f0; color:#475569;">${escapeHtml(t)}</span>`).join(" ");
       return `
         <div class="pt-lit-card">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
             <div style="font-weight:700; font-size:13.5px; color:#0f172a; line-height:1.35; flex:1;">
               ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener" style="color:#0f172a; text-decoration:none;">${escapeHtml(p.title)}</a>` : escapeHtml(p.title)}
             </div>
-            <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
+            <div style="display:flex; gap:5px; align-items:center; flex-shrink:0; flex-wrap:wrap;">
               <span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:999px; border:1px solid; ${mColor}">${p.methodLabel}</span>
+              ${p.matchScope === "related" ? `<span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:999px; background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe;">🔗 Related</span>` : ""}
+              ${p.docType === "THESE" ? `<span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:999px; background:#fff7ed; color:#9a3412; border:1px solid #fed7aa;">🎓 Thesis</span>` : ""}
               <span class="badge badge-slate" style="font-size:10.5px;">${p.year || "N/A"}</span>
               ${p.citations > 0 ? `<span class="badge badge-amber" style="font-size:10.5px;">${p.citations} cites</span>` : ""}
             </div>
@@ -959,13 +1445,18 @@ function renderLiveLiteratureReport() {
           <div style="font-size:11.5px; color:#475569; margin-top:4px;">
             <strong>${escapeHtml(p.journal)}</strong> · ${escapeHtml(p.authors)} · <span style="color:#64748b;">via ${escapeHtml(p.source)}</span>
           </div>
-          ${p.abstract ? `<div style="font-size:11.5px; color:#64748b; margin-top:5px; line-height:1.45;">${escapeHtml(p.abstract)}...</div>` : ""}
-          <div style="display:flex; gap:8px; align-items:center; margin-top:6px;">
+          ${p.abstract ? `<div style="font-size:11.5px; color:#64748b; margin-top:5px; line-height:1.45;">${escapeHtml(p.abstract)}${(p.abstractFull || p.abstract).length > 320 ? "..." : ""}</div>` : ""}
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
             ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none; font-size:11px; padding:2px 8px;">DOI / Paper ↗</a>` : ""}
+            ${topicBadges}
           </div>
         </div>
       `;
     }).join("");
+    const moreBtn = shown.length > lim
+      ? `<div style="text-align:center; padding-top:4px;"><button type="button" class="btn btn-outline btn-sm" onclick="setPtLitShowAll()">Show All ${shown.length} Loaded Papers (+${shown.length - lim} more)</button></div>`
+      : "";
+    feedEl.innerHTML = cardsHtml + moreBtn;
   }
 }
 
@@ -1026,11 +1517,13 @@ function toggleElementInBasket(sym) {
   const idx = PT_STUDIO_STATE.selectedSymbols.indexOf(s);
   if (idx >= 0) PT_STUDIO_STATE.selectedSymbols.splice(idx, 1);
   else PT_STUDIO_STATE.selectedSymbols.push(s);
+  PT_STUDIO_STATE.litManualQuery = false;
   renderPtBasketAndHighlights();
   if (typeof inspectElement === "function" && typeof STATE !== "undefined" && STATE.selectedElement) {
     enhanceElementInspector(STATE.selectedElement);
   }
-  searchLiveMaterialsCombined(false);
+  searchLiveMaterialsCombined(true);
+  _ptSyncLitFromBasket(PT_STUDIO_STATE.selectedSymbols.length > 0);
 }
 window.toggleElementInBasket = toggleElementInBasket;
 
@@ -1041,23 +1534,48 @@ function ptQuickPickGroup(key) {
     pnict: ["N", "P", "As", "Sb"],
     heavy_soc: ["W", "Pt", "Bi", "Te", "I"],
     janus_demo: ["Mo", "Si", "N", "P"],
+    fgt_demo: ["Fe", "Ge", "Te"],
     perov_demo: ["Ba", "Ti", "O"],
     clear: []
   };
-  if (key === "clear") PT_STUDIO_STATE.selectedSymbols = [];
-  else if (presets[key]) PT_STUDIO_STATE.selectedSymbols = [...presets[key]];
+  PT_STUDIO_STATE.litManualQuery = false;
+  if (key === "clear") {
+    PT_STUDIO_STATE.selectedSymbols = [];
+    PT_STUDIO_STATE.sourceFilter = "all";
+    document.querySelectorAll(".pt-src-pill-btn").forEach(b => b.classList.toggle("active", b.dataset.src === "all"));
+    ["pt-search-text", "pt-exclude-el", "pt-lit-query", "pt-lit-keywords"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    ["pt-el-mode"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = "all_selected";
+    });
+    ["pt-class-filter", "pt-prop-filter", "pt-dim-filter", "pt-sym-filter", "pt-eg-filter"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = "all";
+    });
+  } else if (presets[key]) {
+    PT_STUDIO_STATE.selectedSymbols = [...presets[key]];
+  }
   renderPtBasketAndHighlights();
-  searchLiveMaterialsCombined(false);
+  if (typeof inspectElement === "function" && typeof STATE !== "undefined" && STATE.selectedElement) {
+    enhanceElementInspector(STATE.selectedElement);
+  }
+  searchLiveMaterialsCombined(key !== "clear");
+  _ptSyncLitFromBasket(key !== "clear");
 }
 window.ptQuickPickGroup = ptQuickPickGroup;
 
 function findMaterialsWithElement(sym) {
+  PT_STUDIO_STATE.litManualQuery = false;
   if (!PT_STUDIO_STATE.selectedSymbols.includes(sym)) PT_STUDIO_STATE.selectedSymbols.push(sym);
   const modeEl = document.getElementById("pt-el-mode");
   if (modeEl && PT_STUDIO_STATE.selectedSymbols.length === 1) modeEl.value = "all_selected";
   switchToolkitSubTab("discover");
   renderPtBasketAndHighlights();
   searchLiveMaterialsCombined(true);
+  _ptSyncLitFromBasket(true);
   document.getElementById("tk-sub-discover")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 window.findMaterialsWithElement = findMaterialsWithElement;
@@ -1409,9 +1927,10 @@ window.updateMagneticSpinEstimator = updateMagneticSpinEstimator;
 
 function initPeriodicStudio() {
   renderPtBasketAndHighlights();
+  renderPtLitSuggestions();
   const isActive = Boolean(document.querySelector("#tab-toolkit.active"));
-  searchLiveMaterialsCombined(isActive && PT_STUDIO_STATE.matCache.size === 0);
-  if (isActive && PT_STUDIO_STATE.litCache.size === 0) {
+  searchLiveMaterialsCombined(isActive && _ptHasActiveMatCriteria() && PT_STUDIO_STATE.matCache.size === 0);
+  if (isActive && PT_STUDIO_STATE.litState.query && PT_STUDIO_STATE.litCache.size === 0) {
     runLiveLiteratureCheck();
   } else {
     renderLiveLiteratureReport();

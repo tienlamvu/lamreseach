@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=289"
-    onerror="this.href='/static/styles.css?v=289'" />
+  <link rel="stylesheet" href="styles.css?v=290"
+    onerror="this.href='/static/styles.css?v=290'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9750,6 +9750,7 @@
             <div class="pt-toolbar-group">
               <span style="font-size:11px; font-weight:700; color:#64748b;">Quick Pick:</span>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('janus_demo')">MoSiNP (Janus)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('fgt_demo')">FeGeTe (2D Mag)</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('tm3d')">3d Magnets</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('chalc')">Chalcogens</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('heavy_soc')">Heavy SOC</button>
@@ -9775,28 +9776,16 @@
         </div>
 
         <!-- Workbench Navigation Tabs for Periodic Table Studio -->
-        <div class="pd-subtab-header-row" style="margin-bottom:14px;">
-          <div class="pd-subtab-bar" role="tablist" aria-label="Periodic Studio Workbench">
+        <div class="pd-subtab-header-row pt-workbench-row" style="margin-bottom:14px;">
+          <div class="pd-subtab-bar pt-workbench-bar" role="tablist" aria-label="Periodic Studio Workbench">
             <button type="button" class="pd-subtab-btn tk-subtab-btn active" data-tk-sub="discover"
-              onclick="switchToolkitSubTab('discover', this)">
-              <span>🔍 Materials &amp; Formula Finder</span>
-              <span class="pd-subtab-pill">DB · New Prototypes</span>
-            </button>
+              onclick="switchToolkitSubTab('discover', this)">🔍 Materials &amp; Literature</button>
             <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="dft"
-              onclick="switchToolkitSubTab('dft', this)">
-              <span>🧪 DFT, Crystal &amp; Bonding</span>
-              <span class="pd-subtab-pill">Units · Strain · Goldschmidt</span>
-            </button>
+              onclick="switchToolkitSubTab('dft', this)">🧪 DFT, Crystal &amp; Magnetism</button>
             <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="stoich"
-              onclick="switchToolkitSubTab('stoich', this)">
-              <span>⚖️ Stoichiometry &amp; Precursors</span>
-              <span class="pd-subtab-pill">Molar · Batch Weigher</span>
-            </button>
+              onclick="switchToolkitSubTab('stoich', this)">⚖️ Stoichiometry &amp; Weigher</button>
             <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="spec"
-              onclick="switchToolkitSubTab('spec', this)">
-              <span>🌈 Spectroscopy &amp; XRD Bragg</span>
-              <span class="pd-subtab-pill">eV–nm–cm⁻¹ · Scherrer</span>
-            </button>
+              onclick="switchToolkitSubTab('spec', this)">🌈 Spectroscopy &amp; XRD</button>
           </div>
         </div>
 
@@ -9812,7 +9801,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                <span id="pt-discovery-count" class="badge badge-amber">0 matches</span>
+                <span id="pt-discovery-count" class="badge badge-slate">Select elements</span>
                 <button type="button" class="btn btn-primary btn-sm" onclick="searchLiveMaterialsCombined(true)"
                   title="Query Site DB + Ref Atlas + Live Materials Cloud (MC2D/MC3D) &amp; Alexandria DFT APIs">🔬 Search Live Crystal DBs</button>
               </div>
@@ -9912,32 +9901,36 @@
               <div>
                 <div class="card-title">📚 Live Publication &amp; Research Potential Analyzer (Experimental vs. DFT)</div>
                 <div style="font-size:12px; color:var(--text-muted);">
-                  Check real published papers from <strong>Crossref</strong>, <strong>OpenAlex</strong>, and your <strong>Site Library</strong>, automatically classified into <strong>Experimental / Synthesis</strong> vs. <strong>DFT / First-Principles</strong> up to the latest year.
+                  Check published papers across <strong>Crossref</strong>, <strong>OpenAlex</strong>, <strong>OpenAIRE</strong>, <strong>HAL</strong>, and your <strong>Site Library</strong> — automatically classified into <strong>Experimental / Synthesis</strong> vs. <strong>DFT / First-Principles</strong> across diverse research topics.
                 </div>
               </div>
               <div id="pt-lit-sources" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"></div>
             </div>
 
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-              <input type="text" id="pt-lit-query" class="pt-ctrl-input" style="flex:1.2; min-width:190px; font-weight:700;"
-                value="MoSi2N2P2" placeholder="Formula / Material (e.g. MoSi2N2P2, Fe3GeTe2, CrI3)..."
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+              <input type="text" id="pt-lit-query" class="pt-ctrl-input" style="flex:1.25; min-width:210px; font-weight:700;"
+                value="" placeholder="Enter formula manually (e.g. MoSi2N2P2, Fe3GeTe2, CrI3) or select elements above..."
+                oninput="onPtLitManualInput(this.value)"
                 onkeydown="if(event.key==='Enter') runLiveLiteratureCheck()" />
-              <input type="text" id="pt-lit-keywords" class="pt-ctrl-input" style="flex:1; min-width:160px;"
-                placeholder="Optional topic filter (e.g. ferroelectric, MAE, synthesis)..."
+              <input type="text" id="pt-lit-keywords" class="pt-ctrl-input" style="flex:0.95; min-width:160px;"
+                placeholder="Optional topic filter (e.g. ferroelectric, MAE, CVD)..."
                 onkeydown="if(event.key==='Enter') runLiveLiteratureCheck()" />
               <button type="button" class="btn btn-primary btn-sm" onclick="runLiveLiteratureCheck()">
                 📚 Check Papers &amp; Potential
               </button>
             </div>
+            <div id="pt-lit-suggestions" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;"></div>
 
             <div id="pt-lit-kpis" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:8px; margin-bottom:10px;"></div>
-            <div id="pt-lit-verdict" style="padding:10px 12px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:12.5px; color:#1e3a8a; line-height:1.45; margin-bottom:10px;"></div>
-            <div id="pt-lit-year-hist" style="margin-bottom:12px;"></div>
+            <div id="pt-lit-verdict" style="display:none; padding:10px 12px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:12.5px; color:#1e3a8a; line-height:1.45; margin-bottom:10px;"></div>
+            <div id="pt-lit-year-hist" style="margin-bottom:10px;"></div>
+            <div id="pt-lit-topics" style="display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-bottom:10px;"></div>
 
-            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+            <div id="pt-lit-filter-row" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
               <button type="button" class="pt-lit-filter-btn active" data-lit-filter="all" onclick="setPtLitFilter('all')">All Papers</button>
               <button type="button" class="pt-lit-filter-btn" data-lit-filter="expt" onclick="setPtLitFilter('expt')">🔬 Experimental / Synthesis</button>
               <button type="button" class="pt-lit-filter-btn" data-lit-filter="dft" onclick="setPtLitFilter('dft')">💻 DFT / First-Principles</button>
+              <button type="button" class="pt-lit-filter-btn" data-lit-filter="review" onclick="setPtLitFilter('review')">📖 Reviews</button>
               <button type="button" class="pt-lit-filter-btn" data-lit-filter="recent" onclick="setPtLitFilter('recent')">🆕 Latest (Date Desc)</button>
               <button type="button" class="pt-lit-filter-btn" data-lit-filter="cited" onclick="setPtLitFilter('cited')">⭐ Most Cited</button>
             </div>
@@ -12914,13 +12907,13 @@
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
     onerror="this.src='/static/mae_analyzer.js?v=287'"></script>
-  <script src="periodic_studio.js?v=289"
-    onerror="this.src='/static/periodic_studio.js?v=289'"></script>
+  <script src="periodic_studio.js?v=290"
+    onerror="this.src='/static/periodic_studio.js?v=290'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=289" onerror="this.src='/static/app.js?v=289'"></script>
+  <script src="app.js?v=290" onerror="this.src='/static/app.js?v=290'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->
