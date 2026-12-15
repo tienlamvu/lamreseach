@@ -8267,7 +8267,7 @@
                   <canvas id="fe-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
                 </div>
                 <div id="fe-plot-readout" class="pd-plot-readout-bar">
-                  Hover over the chart to inspect formation energies along μ_X.
+                  Hover over the chart to inspect formation energies along μ<sub>X</sub>.
                 </div>
 
                 <!-- Export Action Footer -->
@@ -8292,8 +8292,9 @@
                   <div class="pd-table-sort-bar">
                     <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(true)">✓ All</button>
                     <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(false)">✗ None</button>
-                    <button type="button" class="pd-sort-btn active" onclick="sortFeCases('min_ef')"><span>⇅ Sort by E<sub>F</sub></span></button>
-                    <button type="button" class="pd-sort-btn" onclick="sortFeCases('name')">🔤 Name</button>
+                    <button type="button" id="fe-sort-ef-btn" class="pd-sort-btn active" onclick="sortFeCases('min_ef')"><span>⇅ Sort by E<sub>F</sub></span></button>
+                    <button type="button" id="fe-sort-name-btn" class="pd-sort-btn" onclick="sortFeCases('name')">🔤 Name</button>
+                    <span id="fe-sort-badge" class="pd-sort-pill"><span>Sorted: E<sub>F</sub> ↑</span></span>
                   </div>
                 </div>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
@@ -8321,26 +8322,28 @@
               </div>
 
               <!-- Table 2: Elemental Chemical Potential References -->
-              <div class="card" style="padding:14px 16px;">
-                <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
-                  ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
-                </div>
-                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
-                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
-                    <thead style="background:#f8fafc;">
-                      <tr>
-                        <th style="text-transform:none;">Element</th>
-                        <th style="text-transform:none;">Reference μ<sub>i</sub>⁰ (eV/at.)</th>
-                        <th style="text-transform:none;">Slope dμ<sub>i</sub>/dμ<sub>X</sub></th>
-                        <th style="text-transform:none;">Offset b<sub>i</sub> (eV)</th>
-                        <th style="text-transform:none;">Δμ<sub>i</sub> Range (eV)</th>
-                        <th style="text-transform:none;">Source</th>
-                      </tr>
-                    </thead>
-                    <tbody id="fe-refs-tbody">
-                      <tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load structures or a demo to configure chemical potentials.</td></tr>
-                    </tbody>
-                  </table>
+              <div class="tr-tables-grid">
+                <div class="card" style="padding:14px 16px;">
+                  <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
+                    ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
+                  </div>
+                  <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                    <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                      <thead style="background:#f8fafc;">
+                        <tr>
+                          <th style="text-transform:none;">Element</th>
+                          <th style="text-transform:none;">Reference μ<sub>i</sub>⁰ (eV/at.)</th>
+                          <th style="text-transform:none;">Slope dμ<sub>i</sub>/dμ<sub>X</sub></th>
+                          <th style="text-transform:none;">Offset b<sub>i</sub> (eV)</th>
+                          <th style="text-transform:none;">Δμ<sub>i</sub> Range (eV)</th>
+                          <th style="text-transform:none;">Source</th>
+                        </tr>
+                      </thead>
+                      <tbody id="fe-refs-tbody">
+                        <tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load structures or a demo to configure chemical potentials.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div><!-- /.pd-main-stage -->
@@ -13417,8 +13420,8 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="formation_energy.js?v=299"
-    onerror="this.src='/static/formation_energy.js?v=299'"></script>
+  <script src="formation_energy.js?v=300"
+    onerror="this.src='/static/formation_energy.js?v=300'"></script>
   <script src="xrd_simulator.js?v=288"
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"

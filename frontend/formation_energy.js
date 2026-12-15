@@ -93,6 +93,13 @@ function _feFmtFixed(v, dec = 3) {
   return _fePubMinus(_feCleanZero(v, dec).toFixed(dec));
 }
 
+function _feFmtSciHtml(v, dec = 2) {
+  if (!Number.isFinite(v) || v <= 0) return v === 0 ? "0" : "—";
+  const exp = Math.floor(Math.log10(v));
+  const man = v / Math.pow(10, exp);
+  return `${man.toFixed(dec)}×10<sup>${_fePubMinus(String(exp))}</sup>`;
+}
+
 function _feFmtSci(v, dec = 2) {
   if (!Number.isFinite(v) || v <= 0) return v === 0 ? "0" : "—";
   const exp = Math.floor(Math.log10(v));
@@ -129,9 +136,9 @@ function _feGetPlotStyle() {
   if (typeof getCastepPlotStyle === "function") return getCastepPlotStyle();
   return {
     fontFamily: '"Times New Roman", Times, Georgia, serif',
-    titleSize: 14, axisLabelSize: 13, tickSize: 11.5, legendSize: 11,
-    borderWidth: 1.6, lineWidth: 2.0, tickDir: "in", gridMode: "subtle",
-    inkColor: "#0f172a", boldAxes: true, exportScale: 4
+    titleSize: 14, axisLabelSize: 13, tickSize: 12, legendSize: 11,
+    borderWidth: 1.8, lineWidth: 1.8, tickDir: "in", gridMode: "subtle",
+    inkColor: "#000000", boldAxes: true, exportScale: 4
   };
 }
 
@@ -921,17 +928,29 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     });
   }
 
+  const atomCountFu = Object.values(hostFuCounts).reduce((a, b) => a + b, 0);
+  const clippedCount = S.cases.filter(c => c.checked && c.xStart > S.muMin + 0.05).length;
+  const fieldVals = S.cases.filter(c => Number.isFinite(c.paramVal)).map(c => c.paramVal);
+  const fieldMin = fieldVals.length ? Math.min(...fieldVals) : null;
+  const fieldMax = fieldVals.length ? Math.max(...fieldVals) : null;
+
   S.summary = {
     hostFormula: refP ? refP.formula : "—",
+    zFu: zFu || 1,
+    atomCountFu,
+    hostElementsCount: els.length,
+    activeCount: S.cases.filter(c => c.checked).length,
+    totalCount: S.cases.length,
+    clippedCount,
     dHfPerFu,
-    dHfPerAtom: (Number.isFinite(dHfPerFu) && Object.keys(hostFuCounts).length)
-      ? dHfPerFu / Object.values(hostFuCounts).reduce((a, b) => a + b, 0)
-      : null,
+    dHfPerAtom: (Number.isFinite(dHfPerFu) && atomCountFu) ? dHfPerFu / atomCountFu : null,
     bestMinEf: Number.isFinite(bestMinEf) ? bestMinEf : null,
     bestCaseLabel,
     bestCond,
     hasFieldSweep,
-    maxDeltaEf
+    maxDeltaEf,
+    fieldMin,
+    fieldMax
   };
 }
 
@@ -1514,33 +1533,89 @@ function renderFormationEnergyAll() {
     }
   }
 
+  const strip = document.getElementById("fe-summary-strip");
   const kpiGrid = document.getElementById("fe-kpi-grid");
   const sum = S.summary;
+  const hasData = Boolean(sum && (S.cases.length || S.pristines.length));
+
+  if (strip) {
+    if (!hasData) {
+      strip.innerHTML = `<span>Computes defect, doping, and electric-field formation energies from CASTEP optimization/energy folders across chemical potential stability regimes.</span>`;
+    } else {
+      const modeCol = sum.hasFieldSweep ? "#3730a3" : "#065f46";
+      const modeBg  = sum.hasFieldSweep ? "#eef2ff" : "#ecfdf5";
+      const modeBdr = sum.hasFieldSweep ? "#c7d2fe" : "#a7f3d0";
+      const modeTxt = sum.hasFieldSweep
+        ? `E-Field Sweep [${_feFmtFixed(sum.fieldMin, 2)}, ${_feFmtFixed(sum.fieldMax, 2)}] ${_feEsc(S.fieldAxisUnit)}`
+        : `${_feEsc(S.leftLabel)}${S.showBoundLine && S.boundLabel ? ` → ${_feEsc(S.boundLabel)}` : ""} → ${_feEsc(S.rightLabel)}`;
+      strip.innerHTML =
+        `<span><strong>Material:</strong> ${_feFormatFormulaHtml(sum.hostFormula)} (${S.pristines.length} pristine, ${S.cases.length} cases)</span>` +
+        `<span>• <strong>Axis:</strong> Δμ<sub>${_feEsc(S.axisElement)}</sub> ∈ [${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] eV</span>` +
+        `<span style="display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11px; color:${modeCol}; background:${modeBg}; border:1px solid ${modeBdr};">${modeTxt}</span>` +
+        `<span>• <strong>Lowest E<sub>F</sub>:</strong> ${sum.bestMinEf !== null ? `${_feFormatDefectHtml(sum.bestCaseLabel)} (${_feFmtFixed(sum.bestMinEf, 3)} eV)` : "—"}</span>`;
+    }
+  }
+
   if (kpiGrid) {
-    if (!sum || (!S.cases.length && !S.pristines.length)) {
+    if (!hasData) {
       kpiGrid.style.display = "none";
+      kpiGrid.innerHTML = "";
     } else {
       kpiGrid.style.display = "grid";
+      const activeList = S.cases.filter(c => c.checked && Number.isFinite(c.efAtRight));
+      const bestCase = activeList.reduce((acc, c) => {
+        const mn = Math.min(c.xStart <= S.muMin + 0.05 && Number.isFinite(c.efAtLeft) ? c.efAtLeft : 9e9, Number.isFinite(c.efAtRight) ? c.efAtRight : 9e9);
+        return (!acc || mn < acc.mn) ? { mn, c } : acc;
+      }, null)?.c || S.cases[0] || null;
+      const ePrefMap = { auto: "Auto (Best)", corrected: "Finite-Basis", zeroK: "Est. 0K", final: "Final E", free: "Free (E−TS)" };
+
       kpiGrid.innerHTML = `
-        <div class="tr-kpi-card" style="border-top:3px solid #1d4ed8;">
-          <div class="tr-kpi-lbl">Lowest Formation Energy</div>
-          <div class="tr-kpi-val">${sum.bestMinEf !== null ? `${_feFmtFixed(sum.bestMinEf, 3)} eV` : "—"}</div>
-          <div class="tr-kpi-sub">${_feFormatDefectHtml(sum.bestCaseLabel)} (${_feEsc(sum.bestCond)})</div>
+        <div class="tr-kpi-card" style="border-top-color:#4f46e5;">
+          <div class="tr-kpi-hd" style="color:#4f46e5;">🏆 Lowest Formation Energy</div>
+          <div class="tr-kpi-main" style="color:#3730a3;">${sum.bestMinEf !== null ? `${_feFmtFixed(sum.bestMinEf, 3)} <span class="tr-unit">eV (${_feFormatDefectHtml(sum.bestCaseLabel)} @ ${_feEsc(sum.bestCond)})</span>` : "—"}</div>
+          <div class="tr-kpi-grid-rows">
+            <span><strong>${_feEsc(S.leftLabel)}:</strong> ${bestCase ? (bestCase.xStart > S.muMin + 0.05 ? "Phase Clipped" : `${_feFmtFixed(bestCase.efAtLeft, 3)} eV`) : "—"}</span>
+            <span><strong>${_feEsc(S.showBoundLine ? S.boundLabel : "Mid")}:</strong> ${bestCase ? `${_feFmtFixed(bestCase.efAtBound, 3)} eV` : "—"}</span>
+            <span><strong>${_feEsc(S.rightLabel)}:</strong> ${bestCase ? `${_feFmtFixed(bestCase.efAtRight, 3)} eV` : "—"}</span>
+            <span><strong>Max c(${S.tempK}K):</strong> ${bestCase ? `${_feFmtSciHtml(bestCase.concMaxCm2, 1)} cm⁻²` : "—"}</span>
+          </div>
+          <div class="tr-kpi-note">Thermodynamically favored defect &amp; Boltzmann density N<sub>sites</sub>·exp(−E<sub>F</sub>/k<sub>B</sub>T)</div>
         </div>
-        <div class="tr-kpi-card" style="border-top:3px solid #0f766e;">
-          <div class="tr-kpi-lbl">Host Enthalpy ΔH<sub>f</sub></div>
-          <div class="tr-kpi-val">${sum.dHfPerFu !== null ? `${_feFmtSigned(sum.dHfPerFu, 2)} eV/f.u.` : "—"}</div>
-          <div class="tr-kpi-sub">${sum.dHfPerAtom !== null ? `${_feFmtSigned(sum.dHfPerAtom, 3)} eV/atom` : "Load Pristine + Refs"}</div>
+
+        <div class="tr-kpi-card" style="border-top-color:#059669;">
+          <div class="tr-kpi-hd" style="color:#059669;">⚛️ Host Enthalpy &amp; Reference State</div>
+          <div class="tr-kpi-main" style="color:#065f46;">ΔH<sub>f</sub> = ${sum.dHfPerFu !== null ? `${_feFmtSigned(sum.dHfPerFu, 2)} <span class="tr-unit">eV/f.u.${sum.dHfPerAtom !== null ? ` • ${_feFmtSigned(sum.dHfPerAtom, 3)} eV/at.` : ""}</span>` : "—"}</div>
+          <div class="tr-kpi-grid-rows">
+            <span><strong>Host Cell:</strong> ${_feFormatFormulaHtml(sum.hostFormula)}</span>
+            <span><strong>Formula Units:</strong> Z = ${sum.zFu} (${sum.atomCountFu || "—"} at./f.u.)</span>
+            <span><strong>Swept Axis:</strong> μ<sub>${_feEsc(S.axisElement)}</sub> (${sum.hostElementsCount} els)</span>
+            <span><strong>CASTEP E:</strong> ${_feEsc(ePrefMap[S.energyPref] || S.energyPref)}</span>
+          </div>
+          <div class="tr-kpi-note">Host formation enthalpy E<sub>host</sub> − Σ n<sub>i</sub> μ<sub>i</sub>⁰ from pristine &amp; elemental references</div>
         </div>
-        <div class="tr-kpi-card" style="border-top:3px solid #b45309;">
-          <div class="tr-kpi-lbl">Chemical Window Δμ<sub>${_feEsc(S.axisElement)}</sub></div>
-          <div class="tr-kpi-val">[${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] eV</div>
-          <div class="tr-kpi-sub">${_feEsc(S.leftLabel)} → ${S.showBoundLine ? `${_feEsc(S.boundLabel)} (${_feFmtFixed(S.boundX, 2)}) → ` : ""}${_feEsc(S.rightLabel)}</div>
+
+        <div class="tr-kpi-card" style="border-top-color:#d97706;">
+          <div class="tr-kpi-hd" style="color:#b45309;">⚖️ Chemical Stability Window</div>
+          <div class="tr-kpi-main" style="color:#b45309;">Δμ<sub>${_feEsc(S.axisElement)}</sub> ∈ [${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] <span class="tr-unit">eV</span></div>
+          <div class="tr-kpi-grid-rows">
+            <span><strong>Left Regime:</strong> ${_feEsc(S.leftLabel)}</span>
+            <span><strong>Phase Bound:</strong> ${S.showBoundLine ? `${_feEsc(S.boundLabel)} (${_feFmtFixed(S.boundX, 2)})` : "None"}</span>
+            <span><strong>Right Regime:</strong> ${_feEsc(S.rightLabel)}</span>
+            <span><strong>Clipped Curves:</strong> ${sum.clippedCount} / ${sum.totalCount} cases</span>
+          </div>
+          <div class="tr-kpi-note">Thermodynamic tie-line constraint Σ n<sub>i</sub><sup>fu</sup> Δμ<sub>i</sub> = ΔH<sub>f</sub> avoiding pure-phase precipitation</div>
         </div>
-        <div class="tr-kpi-card" style="border-top:3px solid #7c3aed;">
-          <div class="tr-kpi-lbl">${sum.hasFieldSweep ? "Max E-Field Shift |ΔE<sub>f</sub>|" : `Active Cases & Regimes`}</div>
-          <div class="tr-kpi-val">${sum.hasFieldSweep ? `${_feFmtFixed(sum.maxDeltaEf, 3)} eV` : `${S.cases.filter(c => c.checked).length} / ${S.cases.length}`}</div>
-          <div class="tr-kpi-sub">${sum.hasFieldSweep ? "Field-tunable stability" : `T = ${S.tempK} K • E<sub>F</sub> = ${_feFmtFixed(S.fermiEv, 2)} eV`}</div>
+
+        <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
+          <div class="tr-kpi-hd" style="color:#7c3aed;">⚡ ${sum.hasFieldSweep ? "Electric-Field &amp; Defect Coupling" : "Active Defects &amp; Conditions"}</div>
+          <div class="tr-kpi-main" style="color:#5b21b6;">${sum.hasFieldSweep ? `|ΔE<sub>F</sub>|<sub>max</sub> = ${_feFmtFixed(sum.maxDeltaEf, 3)} <span class="tr-unit">eV across E<sub>z</sub></span>` : `${sum.activeCount} / ${sum.totalCount} <span class="tr-unit">Active Defects</span>`}</div>
+          <div class="tr-kpi-grid-rows">
+            <span><strong>Temperature:</strong> ${S.tempK} K</span>
+            <span><strong>Fermi Level E<sub>F</sub>:</strong> ${_feFmtFixed(S.fermiEv, 2)} eV</span>
+            <span><strong>${sum.hasFieldSweep ? "Field Span" : "Pristine Host"}:</strong> ${sum.hasFieldSweep ? `[${_feFmtFixed(sum.fieldMin, 2)}, ${_feFmtFixed(sum.fieldMax, 2)}] ${_feEsc(S.fieldAxisUnit)}` : `${S.pristines.length} run${S.pristines.length === 1 ? "" : "s"}`}</span>
+            <span><strong>Table Sort:</strong> ${S.sortMode === "name" ? "Defect Name" : "Lowest E<sub>F</sub>"}</span>
+          </div>
+          <div class="tr-kpi-note">Supports neutral defects, charge state q(E<sub>VBM</sub>+E<sub>F</sub>) &amp; external E<sub>z</sub> field coupling</div>
         </div>
       `;
     }
@@ -1551,12 +1626,19 @@ function renderFormationEnergyAll() {
   // Table 1: Cases & Formation Energies
   const casesBadge = document.getElementById("fe-cases-badge");
   if (casesBadge) casesBadge.textContent = `${S.cases.length} ${S.cases.length === 1 ? "case" : "cases"}`;
+  const sortEfBtn = document.getElementById("fe-sort-ef-btn");
+  const sortNameBtn = document.getElementById("fe-sort-name-btn");
+  const sortPill = document.getElementById("fe-sort-badge");
+  if (sortEfBtn) sortEfBtn.classList.toggle("active", S.sortMode !== "name");
+  if (sortNameBtn) sortNameBtn.classList.toggle("active", S.sortMode === "name");
+  if (sortPill) sortPill.innerHTML = S.sortMode === "name" ? "<span>Sorted: Name ↑</span>" : "<span>Sorted: E<sub>F</sub> ↑</span>";
+
   const thL = document.getElementById("fe-th-left");
   const thB = document.getElementById("fe-th-bound");
   const thR = document.getElementById("fe-th-right");
-  if (thL) thL.textContent = `Ef (${S.leftLabel || "Left"})`;
-  if (thB) thB.textContent = `Ef (${S.boundLabel || "Bound"})`;
-  if (thR) thR.textContent = `Ef (${S.rightLabel || "Right"})`;
+  if (thL) thL.innerHTML = `E<sub>F</sub> (${_feEsc(S.leftLabel || "Left")})`;
+  if (thB) thB.innerHTML = `E<sub>F</sub> (${_feEsc(S.boundLabel || "Bound")})`;
+  if (thR) thR.innerHTML = `E<sub>F</sub> (${_feEsc(S.rightLabel || "Right")})`;
 
   const tb = document.getElementById("fe-cases-tbody");
   if (tb) {
@@ -1566,22 +1648,22 @@ function renderFormationEnergyAll() {
       tb.innerHTML = S.cases.map(c => {
         const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(", ") || "Pristine/Field";
         return `
-          <tr>
+          <tr style="${!c.checked ? "opacity:0.52;" : ""}">
             <td style="text-align:center;"><input type="checkbox" ${c.checked ? "checked" : ""} onchange="toggleFeCaseChecked(${c.id}, this.checked)" /></td>
             <td>
-              <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700;">
+              <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700; color:#0f172a;">
                 <span style="width:18px; height:3px; background:${c.color}; display:inline-block;"></span>
-                ${_feFormatDefectHtml(c.defectLabel)}
+                <span>${_feFormatDefectHtml(c.defectLabel)}</span>
               </span>
             </td>
             <td style="font-size:11.5px; color:#475569;">${_feEsc(c.name)}</td>
-            <td style="font-size:11.5px; font-family:monospace;">${_feEsc(dnText)}</td>
+            <td style="font-size:11.5px; font-variant-numeric:tabular-nums; color:#334155;">${_feEsc(dnText)}</td>
             <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.eDefVal) ? c.eDefVal.toFixed(4) : "—"}</td>
             <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.paramVal) ? `${_feFmtSigned(c.paramVal, 2)} V/Å` : (c.chargeQ ? `q=${c.chargeQ > 0 ? "+" : ""}${c.chargeQ}` : "0")}</td>
             <td style="font-variant-numeric:tabular-nums; font-weight:700;">${c.xStart > S.muMin + 0.05 ? "—" : _feFmtFixed(c.efAtLeft, 3)}</td>
             <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#b45309;">${_feFmtFixed(c.efAtBound, 3)}</td>
             <td style="font-variant-numeric:tabular-nums; font-weight:800; color:#1d4ed8;">${_feFmtFixed(c.efAtRight, 3)}</td>
-            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">${_feFmtSci(c.concMaxCm2, 1)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">${_feFmtSciHtml(c.concMaxCm2, 1)}</td>
             <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFeCaseById(${c.id})" title="Remove">✕</button></td>
           </tr>
         `;
@@ -1743,7 +1825,7 @@ function initFormationEnergyTab() {
     canvas.addEventListener("mousemove", _feHandleCanvasHover);
     canvas.addEventListener("mouseleave", () => {
       const rd = document.getElementById("fe-plot-readout");
-      if (rd && S.cases.length) rd.textContent = "Hover over the chart to inspect formation energies along μ_X.";
+      if (rd && S.cases.length) rd.innerHTML = "Hover over the chart to inspect formation energies along μ<sub>X</sub>.";
     });
     if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["fe-main-canvas"]) {
       CASTEP_PLOT_CTX_SPECS["fe-main-canvas"] = {
@@ -1752,6 +1834,7 @@ function initFormationEnergyTab() {
         dataItems: []
       };
     }
+    canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
     canvas.addEventListener("contextmenu", ev => {
       if (typeof showCastepPlotContextMenu === "function") {
         ev.preventDefault();
@@ -1768,9 +1851,16 @@ function initFormationEnergyTab() {
     }
   }
 
+  let resizeTimer = 0;
   window.addEventListener("resize", () => {
     if (window.TOPO_RASHBA_STATE?.activeSubTab !== "formation") return;
-    _feDrawMainCanvas();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => _feDrawMainCanvas(), 120);
   });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (window.TOPO_RASHBA_STATE?.activeSubTab === "formation") _feDrawMainCanvas();
+    });
+  }
 }
 window.initFormationEnergyTab = initFormationEnergyTab;
