@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T06:51:24.465Z",
+  "exported_at": "2026-12-15T06:51:43.309Z",
   "profile": {
     "publications": [
       {
@@ -400,9 +400,9 @@
         "allowed_groups": []
       },
       {
-        "title": "Intrinsic and Electrically Tunable Spin-Valley Splitting in Janus MoSSe Monolayers",
-        "event": "ELIC 2026, Wuhan, China",
-        "type": "Oral Presentation",
+        "title": "Theoretical Predictions of Valley Hall Transport in 2D Transition-Metal Dichalcogenide MoSSe Monolayers",
+        "event": "ISPSA 2026, Jeju, South Korea",
+        "type": "Poster Presentation",
         "year": 2026,
         "url": "",
         "visibility": "Public",
