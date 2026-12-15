@@ -303,6 +303,58 @@ function _feParseCastepCaseTexts(nameHint, texts) {
   const formula = _feCountsToFormula(counts);
   const totalAtoms = Object.values(counts).reduce((a, b) => a + b, 0);
 
+  // Extract per-element pseudopotential definitions from .cell (%BLOCK SPECIES_POT) and .castep ("Files used for pseudopotentials:")
+  const speciesPots = {};
+  const potBlkM = cellTxt.match(/%BLOCK\s+SPECIES_POT\s*[\r\n]+([\s\S]*?)%ENDBLOCK\s+SPECIES_POT/i);
+  if (potBlkM) {
+    potBlkM[1].split(/\r?\n/).forEach(ln => {
+      const t = ln.trim();
+      if (!t || t.startsWith("#") || t.startsWith("!")) return;
+      const pm = t.match(/^([A-Za-z]{1,2})\s+(.+)$/);
+      if (pm) speciesPots[_feCleanElement(pm[1])] = pm[2].trim();
+    });
+  }
+  const cPotM = cTxt.match(/Files used for pseudopotentials:\s*[\r\n]+([\s\S]*?)(?:\r?\n\s*\r?\n|---|\*\*\*)/i);
+  if (cPotM) {
+    cPotM[1].split(/\r?\n/).forEach(ln => {
+      const t = ln.trim();
+      if (!t) return;
+      const pm = t.match(/^([A-Za-z]{1,2})\s+(.+)$/);
+      if (pm) {
+        const el = _feCleanElement(pm[1]);
+        if (!speciesPots[el]) speciesPots[el] = pm[2].trim();
+      }
+    });
+  }
+
+  // Extract CASTEP .param / runtime parameters for faithful reference input reproduction
+  const pXcM = paramTxt.match(/^\s*xc_functional\s*[:=]\s*([^\r\n#]+)/im);
+  const cXcRaw = logInfo?.functional || polarInfo?.xcFunctional || "";
+  let xcCode = pXcM ? pXcM[1].trim().toUpperCase() : "PBE";
+  if (!pXcM && cXcRaw) {
+    if (/PBESOL/i.test(cXcRaw)) xcCode = "PBESOL";
+    else if (/RPBE/i.test(cXcRaw)) xcCode = "RPBE";
+    else if (/WC/i.test(cXcRaw)) xcCode = "WC";
+    else if (/PW91/i.test(cXcRaw)) xcCode = "PW91";
+    else if (/HSE06/i.test(cXcRaw)) xcCode = "HSE06";
+    else if (/BLYP/i.test(cXcRaw)) xcCode = "BLYP";
+    else if (/LDA|CA-PZ/i.test(cXcRaw)) xcCode = "LDA";
+    else xcCode = "PBE";
+  }
+  const sedcApplyM = paramTxt.match(/^\s*sedc_apply\s*[:=]\s*(true|false)/im);
+  const sedcSchemeM = paramTxt.match(/^\s*sedc_scheme\s*[:=]\s*([^\r\n#]+)/im) || cTxt.match(/SEDC with\s*:\s*([A-Za-z0-9]+)/i);
+  const sedcApply = sedcApplyM ? /true/i.test(sedcApplyM[1]) : /DFT\+D:.*:\s*on/i.test(cTxt);
+  const sedcScheme = sedcSchemeM ? sedcSchemeM[1].trim().replace(/\s+correction.*$/i, "") : (sedcApply ? "G06" : "");
+  const spinM = paramTxt.match(/^\s*spin_polarized\s*[:=]\s*(true|false)/im);
+  const spinPolarized = spinM ? /true/i.test(spinM[1]) : /treating system as (?:spin-polarized|non-collinear)/i.test(cTxt);
+  const socM = paramTxt.match(/^\s*spin_orbit_coupling\s*[:=]\s*(true|false)/im);
+  const soc = socM ? /true/i.test(socM[1]) : /spin-orbit coupling\s*:\s*on/i.test(cTxt);
+  const pCutM = paramTxt.match(/^\s*cut_off_energy\s*[:=]\s*([\d.]+)/im);
+  const cutoffEv = (pCutM ? parseFloat(pCutM[1]) : null) ?? logInfo?.cutoffEv ?? polarInfo?.cutoffEv ?? null;
+  const gridM = paramTxt.match(/^\s*grid_scale\s*[:=]\s*([\d.]+)/im) || cTxt.match(/size of standard grid\s*:\s*([\d.]+)/i);
+  const fGridM = paramTxt.match(/^\s*fine_grid_scale\s*[:=]\s*([\d.]+)/im) || cTxt.match(/size of\s+fine\s+grid\s*:\s*([\d.]+)/i);
+  const fbcM = paramTxt.match(/^\s*finite_basis_corr\s*[:=]\s*([^\r\n#]+)/im) || cTxt.match(/finite basis set correction\s*:\s*([^\r\n]+)/i);
+
   return {
     name: nameHint,
     folder: nameHint,
@@ -316,7 +368,16 @@ function _feParseCastepCaseTexts(nameHint, texts) {
     dispEv: dispE,
     fermiEv: logInfo?.fermiEnergyEv ?? polarInfo?.fermiEv ?? null,
     functional: logInfo?.functional || polarInfo?.xcFunctional || "GGA-PBE",
-    cutoffEv: logInfo?.cutoffEv ?? polarInfo?.cutoffEv ?? null,
+    xcCode,
+    sedcApply,
+    sedcScheme,
+    spinPolarized,
+    soc,
+    cutoffEv,
+    gridScale: gridM ? parseFloat(gridM[1]) : null,
+    fineGridScale: fGridM ? parseFloat(fGridM[1]) : null,
+    finiteBasisCorr: fbcM ? fbcM[1].trim() : "",
+    speciesPots,
     kmesh: logInfo?.kpointGrid || polarInfo?.kmesh || "",
     spaceGroup: logInfo?.spaceGroup || polarInfo?.spaceGroup || "",
     pseudoAtoms,
@@ -1823,9 +1884,12 @@ function renderFormationEnergyAll() {
       if (d.missingRefs.length) {
         const refExamples = d.missingRefs.map(el => `${_feEsc(el)}${FE_COMMON_REF_HINTS[el] ? ` (${_feEsc(FE_COMMON_REF_HINTS[el])})` : ""}`).join(", ");
         lines.push(
-          `<div><strong>⚠️ Missing CASTEP Elemental Bulk/Gas References:</strong> <strong>${d.missingRefs.map(_feEsc).join(", ")}</strong> ` +
+          `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">` +
+          `<span><strong>⚠️ Missing CASTEP Elemental Bulk/Gas References:</strong> <strong>${d.missingRefs.map(_feEsc).join(", ")}</strong> ` +
           `${d.pseudoAtomUsed ? "currently use CASTEP pseudo-atom energy + standard DFT cohesive estimate (±1–4 eV/at. uncertainty)" : "currently use uncalibrated fallback μ⁰"}. ` +
-          `For publication-grade accuracy, upload pure elemental CASTEP runs (<strong>${refExamples}</strong>) using the <strong>same functional, DFT-D, pseudopotential &amp; cutoff</strong> via <strong>⚛️ + Element Refs</strong> (or enter μ<sub>i</sub>⁰ in Table 2).</div>`
+          `Upload pure elemental CASTEP outputs (<strong>${refExamples}</strong>) via <strong>⚛️ + Element Refs</strong>, or generate matched inputs from your structure now.</span>` +
+          `<button type="button" class="pd-sort-btn active" style="padding:3px 10px; font-size:11px; white-space:nowrap;" onclick="openFeRefGeneratorModal()">⚡ Auto-Generate Ref Inputs (.cell/.param)</button>` +
+          `</div>`
         );
       }
       d.paramMismatches.forEach(msg => {
@@ -1963,15 +2027,16 @@ function renderFormationEnergyAll() {
     }
   }
 
-  // Table 2: Elemental Chemical Potential References μ_i^0 + Coupling Slopes
+  // Table 2: Elemental Chemical Potential References μ_i^0 + Coupling Slopes + Auto-Generated Reference Crystal
   const refTb = document.getElementById("fe-refs-tbody");
   if (refTb) {
     const els = Object.keys(S.elementRefs || {});
     if (!els.length) {
-      refTb.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load host/elemental structures or a benchmark demo to configure chemical potentials μ<sub>i</sub><sup>0</sup>.</td></tr>`;
+      refTb.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">Load host/elemental structures or a benchmark demo to configure chemical potentials μ<sub>i</sub><sup>0</sup>.</td></tr>`;
     } else {
       refTb.innerHTML = els.map(el => {
         const ref = S.elementRefs[el];
+        const spec = _feGetElementCrystalSpec(el);
         const dmuMin = ref.slopeA * S.muMin + ref.constB;
         const dmuMax = ref.slopeA * S.muMax + ref.constB;
         const pillCls = (ref.sourceKind === "ca_folder" || ref.sourceKind === "manual" || ref.sourceKind === "demo")
@@ -1980,11 +2045,20 @@ function renderFormationEnergyAll() {
         return `
           <tr>
             <td style="font-weight:800; color:#0f172a;">${_feEsc(el)} ${el === S.axisElement ? '<span class="badge badge-amber" style="font-size:10px; margin-left:4px;">X-Axis</span>' : ""}</td>
+            <td style="font-size:11.5px; color:#334155;">
+              <div style="font-weight:700; color:#0f172a;">${_feEsc(spec.title)}</div>
+              <div style="font-size:10.5px; color:#64748b;">${_feEsc(spec.spaceGroup)} • ${spec.atoms.length} at.</div>
+            </td>
             <td><input type="number" step="0.001" class="castep-input-sm" style="width:110px;" value="${Number(ref.mu0).toFixed(4)}" onchange="_feUpdateElementMu0('${_feEsc(el)}', this.value)" /></td>
             <td><input type="number" step="0.05" class="castep-input-sm" style="width:76px;" value="${Number(ref.slopeA || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'slopeA', this.value)" /></td>
             <td><input type="number" step="0.01" class="castep-input-sm" style="width:76px;" value="${Number(ref.constB || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'constB', this.value)" /></td>
             <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">[${_feFmtFixed(dmuMin, 3)}, ${_feFmtFixed(dmuMax, 3)}]</td>
-            <td style="font-size:11.5px;"><span class="fe-ref-pill ${pillCls}">${_feEsc(ref.source || "Standard")}</span></td>
+            <td style="font-size:11.5px;">
+              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                <span class="fe-ref-pill ${pillCls}">${_feEsc(ref.source || "Standard")}</span>
+                <button type="button" class="pd-side-mini-btn" onclick="openFeRefGeneratorModal('${_feEsc(el)}')" title="Preview or download CASTEP .cell &amp; .param inputs for ${_feEsc(spec.title)}">📄 .cell/.param</button>
+              </div>
+            </td>
           </tr>
         `;
       }).join("");
@@ -2075,8 +2149,8 @@ function exportFeStudioXLSX() {
     Number(x.toFixed(4)),
     ...S.cases.filter(c => c.checked).map(c => (x < c.xStart - 1e-4 ? "" : Number(c.evalAtMuX(x).toFixed(4))))
   ]);
-  const refHeaders = ["Element", "mu0_eV_per_atom", "Slope_a", "Intercept_b", "Source"];
-  const refRows = Object.entries(S.elementRefs).map(([el, r]) => [el, r.mu0, r.slopeA, r.constB, r.source || ""]);
+  const refHeaders = ["Element", "Reference_Phase", "mu0_eV_per_atom", "Slope_a", "Intercept_b", "Source"];
+  const refRows = Object.entries(S.elementRefs).map(([el, r]) => [el, _feGetElementCrystalSpec(el).title, r.mu0, r.slopeA, r.constB, r.source || ""]);
   const blob = buildXlsxBlob([
     { name: "Formation_Energies", ...tbl },
     { name: "Chem_Pot_Curves", headers: curveHeaders, rows: curveRows },
@@ -2159,3 +2233,464 @@ function initFormationEnergyTab() {
   }
 }
 window.initFormationEnergyTab = initFormationEnergyTab;
+
+// ============================================================================
+// 7. Structure-Driven CASTEP Elemental Reference Crystal Database & Generator
+// ============================================================================
+
+const _FE_ATOMIC_MASS = {
+  H: 1.008, He: 4.0026, Li: 6.94, Be: 9.0122, B: 10.81, C: 12.011, N: 14.007, O: 15.999, F: 18.998, Ne: 20.18,
+  Na: 22.99, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974, S: 32.06, Cl: 35.45, Ar: 39.948,
+  K: 39.098, Ca: 40.078, Sc: 44.956, Ti: 47.867, V: 50.942, Cr: 51.996, Mn: 54.938, Fe: 55.845, Co: 58.933,
+  Ni: 58.693, Cu: 63.546, Zn: 65.38, Ga: 69.723, Ge: 72.63, As: 74.922, Se: 78.971, Br: 79.904, Kr: 83.798,
+  Rb: 85.468, Sr: 87.62, Y: 88.906, Zr: 91.224, Nb: 92.906, Mo: 95.95, Tc: 98.0, Ru: 101.07, Rh: 102.91,
+  Pd: 106.42, Ag: 107.87, Cd: 112.41, In: 114.82, Sn: 118.71, Sb: 121.76, Te: 127.6, I: 126.9, Xe: 131.29,
+  Cs: 132.91, Ba: 137.33, La: 138.91, Hf: 178.49, Ta: 180.95, W: 183.84, Re: 186.21, Os: 190.23, Ir: 192.22,
+  Pt: 195.08, Au: 196.97, Hg: 200.59, Tl: 204.38, Pb: 207.2, Bi: 208.98
+};
+
+function _feGetElementCrystalSpec(rawEl) {
+  const el = _feCleanElement(rawEl);
+  const wrap01 = (v) => ((v % 1) + 1) % 1;
+  const bcc = (a, title, mag = false) => ({
+    el, seed: `${el}_BCC`, folder: `Ref_${el}`, title: title || `BCC ${el}`, spaceGroup: "Im-3m (229)",
+    isMolecule: false, isNoble: false, spin: mag, kSpacing: 0.03,
+    latticeCart: [[-a / 2, a / 2, a / 2], [a / 2, -a / 2, a / 2], [a / 2, a / 2, -a / 2]],
+    atoms: [[el, 0, 0, 0]]
+  });
+  const fcc = (a, title, mag = false) => ({
+    el, seed: `${el}_FCC`, folder: `Ref_${el}`, title: title || `FCC ${el}`, spaceGroup: "Fm-3m (225)",
+    isMolecule: false, isNoble: false, spin: mag, kSpacing: 0.03,
+    latticeCart: [[0, a / 2, a / 2], [a / 2, 0, a / 2], [a / 2, a / 2, 0]],
+    atoms: [[el, 0, 0, 0]]
+  });
+  const hcp = (a, c, title, mag = false) => ({
+    el, seed: `${el}_HCP`, folder: `Ref_${el}`, title: title || `HCP ${el}`, spaceGroup: "P63/mmc (194)",
+    isMolecule: false, isNoble: false, spin: mag, kSpacing: 0.03,
+    latticeAbc: [a, a, c, 90, 90, 120],
+    atoms: [[el, 1 / 3, 2 / 3, 0.25], [el, 2 / 3, 1 / 3, 0.75]]
+  });
+  const diam = (a, title) => ({
+    el, seed: `${el}_Diamond`, folder: `Ref_${el}`, title: title || `Diamond ${el}`, spaceGroup: "Fd-3m (227)",
+    isMolecule: false, isNoble: false, spin: false, kSpacing: 0.035,
+    latticeCart: [[0, a / 2, a / 2], [a / 2, 0, a / 2], [a / 2, a / 2, 0]],
+    atoms: [[el, 0, 0, 0], [el, 0.25, 0.25, 0.25]]
+  });
+  const dimer = (d, title, mag = false) => ({
+    el, seed: `${el}2_gas`, folder: `Ref_${el}2`, title: title || `${el}2 Molecule (12 Å Box)`, spaceGroup: "P1 (Box)",
+    isMolecule: true, isNoble: false, spin: mag, kGrid: "1 1 1",
+    latticeCart: [[12.0, 0, 0], [0, 12.0, 0], [0, 0, 12.0]],
+    atoms: [[el, 0.5, 0.5, 0.5 - d / 24.0], [el, 0.5, 0.5, 0.5 + d / 24.0]]
+  });
+  const cmce8 = (a, b, c, u, v, title) => {
+    const base4 = [[0, u, v], [0, -u, -v], [0, 0.5 + u, 0.5 - v], [0, 0.5 - u, 0.5 + v]];
+    const atoms = [];
+    base4.forEach(([x, y, z]) => {
+      atoms.push([el, wrap01(x), wrap01(y), wrap01(z)]);
+      atoms.push([el, wrap01(x + 0.5), wrap01(y + 0.5), wrap01(z)]);
+    });
+    return {
+      el, seed: `${el}_Cmce`, folder: `Ref_${el}`, title, spaceGroup: "Cmce (64)",
+      isMolecule: false, isNoble: false, spin: false, kSpacing: 0.035,
+      latticeAbc: [a, b, c, 90, 90, 90], atoms
+    };
+  };
+  const a7 = (ar, alpha, u, title) => ({
+    el, seed: `${el}_R3m`, folder: `Ref_${el}`, title, spaceGroup: "R-3m (166)",
+    isMolecule: false, isNoble: false, spin: false, kSpacing: 0.035,
+    latticeAbc: [ar, ar, ar, alpha, alpha, alpha],
+    atoms: [[el, u, u, u], [el, 1 - u, 1 - u, 1 - u]]
+  });
+  const trig3 = (a, c, u, title) => ({
+    el, seed: `${el}_Trig`, folder: `Ref_${el}`, title, spaceGroup: "P3121 (152)",
+    isMolecule: false, isNoble: false, spin: false, kSpacing: 0.035,
+    latticeAbc: [a, a, c, 90, 90, 120],
+    atoms: [[el, u, 0, 1 / 3], [el, 0, u, 2 / 3], [el, wrap01(-u), wrap01(-u), 0]]
+  });
+
+  const db = {
+    H: () => dimer(0.7414, "H2 Gas (12 Å Box)"),
+    He: () => ({ el, seed: "He_atom", folder: "Ref_He", title: "He Atom (12 Å Box)", spaceGroup: "P1", isMolecule: true, isNoble: true, spin: false, kGrid: "1 1 1", latticeCart: [[12,0,0],[0,12,0],[0,0,12]], atoms: [[el, 0.5, 0.5, 0.5]] }),
+    Li: () => bcc(3.491, "BCC Li"), Be: () => hcp(2.286, 3.584, "HCP Be"),
+    B: () => {
+      const orb = (u, v) => [[u,u,v],[u,v,u],[v,u,u],[-u,-u,-v],[-u,-v,-u],[-v,-u,-u]].map(p => [el, wrap01(p[0]), wrap01(p[1]), wrap01(p[2])]);
+      return {
+        el, seed: "B_alpha12", folder: "Ref_B", title: "α-B12 (Rhombohedral)", spaceGroup: "R-3m (166)",
+        isMolecule: false, isNoble: false, spin: false, kSpacing: 0.035,
+        latticeAbc: [5.057, 5.057, 5.057, 58.06, 58.06, 58.06],
+        atoms: [...orb(0.0104, -0.3427), ...orb(0.2211, -0.3693)]
+      };
+    },
+    C: () => ({
+      el, seed: "C_Graphite", folder: "Ref_C", title: "Graphite C", spaceGroup: "P63/mmc (194)",
+      isMolecule: false, isNoble: false, spin: false, kSpacing: 0.03,
+      latticeAbc: [2.464, 2.464, 6.711, 90, 90, 120],
+      atoms: [[el, 0, 0, 0.25], [el, 0, 0, 0.75], [el, 1 / 3, 2 / 3, 0.25], [el, 2 / 3, 1 / 3, 0.75]]
+    }),
+    N: () => dimer(1.0977, "N2 Gas (12 Å Box)"),
+    O: () => dimer(1.2075, "O2 Triplet Gas (12 Å Box)", true),
+    F: () => dimer(1.4119, "F2 Gas (12 Å Box)"),
+    Ne: () => ({ el, seed: "Ne_atom", folder: "Ref_Ne", title: "Ne Atom (12 Å Box)", spaceGroup: "P1", isMolecule: true, isNoble: true, spin: false, kGrid: "1 1 1", latticeCart: [[12,0,0],[0,12,0],[0,0,12]], atoms: [[el, 0.5, 0.5, 0.5]] }),
+    Na: () => bcc(4.225, "BCC Na"), Mg: () => hcp(3.209, 5.211, "HCP Mg"), Al: () => fcc(4.049, "FCC Al"),
+    Si: () => diam(5.4309, "Diamond Si"),
+    P: () => cmce8(3.3136, 10.4780, 4.3763, 0.1017, 0.0806, "Black P (Cmce)"),
+    S: () => {
+      // Cyclo-S6 chair in 8.4x8.4x5.6 Å orthorhombic box (d_S-S = 2.057 Å, inter-cell > 4.2 Å)
+      const ax = 8.4, az = 5.6, R = 1.849, dz = 0.451;
+      const atoms = [];
+      for (let k = 0; k < 6; k++) {
+        const ang = (k * Math.PI) / 3;
+        atoms.push([el, wrap01(0.5 + (R * Math.cos(ang)) / ax), wrap01(0.5 + (R * Math.sin(ang)) / ax), wrap01(0.5 + ((k % 2 === 0 ? 1 : -1) * dz) / az)]);
+      }
+      return { el, seed: "S6_ring", folder: "Ref_S", title: "Cyclo-S6 Crystal", spaceGroup: "P1 (Molecular)", isMolecule: false, isNoble: false, spin: false, kSpacing: 0.04, latticeAbc: [ax, ax, az, 90, 90, 90], atoms };
+    },
+    Cl: () => dimer(1.9879, "Cl2 Gas (12 Å Box)"),
+    Ar: () => ({ el, seed: "Ar_atom", folder: "Ref_Ar", title: "Ar Atom (12 Å Box)", spaceGroup: "P1", isMolecule: true, isNoble: true, spin: false, kGrid: "1 1 1", latticeCart: [[12,0,0],[0,12,0],[0,0,12]], atoms: [[el, 0.5, 0.5, 0.5]] }),
+    K: () => bcc(5.225, "BCC K"), Ca: () => fcc(5.588, "FCC Ca"),
+    Sc: () => hcp(3.309, 5.273, "HCP Sc"), Ti: () => hcp(2.9508, 4.6855, "HCP Ti"),
+    V: () => bcc(3.024, "BCC V"), Cr: () => bcc(2.884, "BCC Cr (AFM/Spin)", true),
+    Mn: () => fcc(3.862, "FCC Mn (Spin)", true), Fe: () => bcc(2.8665, "BCC Fe (FM)", true),
+    Co: () => hcp(2.5071, 4.0686, "HCP Co (FM)", true), Ni: () => fcc(3.524, "FCC Ni (FM)", true),
+    Cu: () => fcc(3.6149, "FCC Cu"), Zn: () => hcp(2.6649, 4.9468, "HCP Zn"),
+    Ga: () => cmce8(4.519, 7.657, 4.526, 0.1549, 0.0810, "α-Ga (Cmce)"),
+    Ge: () => diam(5.6578, "Diamond Ge"), As: () => a7(4.131, 54.13, 0.2276, "Rhombohedral As"),
+    Se: () => trig3(4.3662, 4.9536, 0.2254, "Trigonal Se"), Br: () => dimer(2.281, "Br2 (12 Å Box)"),
+    Rb: () => bcc(5.585, "BCC Rb"), Sr: () => fcc(6.085, "FCC Sr"), Y: () => hcp(3.647, 5.731, "HCP Y"),
+    Zr: () => hcp(3.232, 5.147, "HCP Zr"), Nb: () => bcc(3.3004, "BCC Nb"), Mo: () => bcc(3.147, "BCC Mo"),
+    Tc: () => hcp(2.735, 4.388, "HCP Tc"), Ru: () => hcp(2.7059, 4.2815, "HCP Ru"),
+    Rh: () => fcc(3.8034, "FCC Rh"), Pd: () => fcc(3.8907, "FCC Pd"), Ag: () => fcc(4.0853, "FCC Ag"),
+    Cd: () => hcp(2.9794, 5.6186, "HCP Cd"),
+    In: () => ({ el, seed: "In_I4mmm", folder: "Ref_In", title: "Tetragonal In", spaceGroup: "I4/mmm (139)", isMolecule: false, isNoble: false, spin: false, kSpacing: 0.03, latticeAbc: [3.2523, 3.2523, 4.9461, 90, 90, 90], atoms: [[el, 0, 0, 0], [el, 0.5, 0.5, 0.5]] }),
+    Sn: () => ({ el, seed: "Sn_beta", folder: "Ref_Sn", title: "β-Sn (I41/amd)", spaceGroup: "I41/amd (141)", isMolecule: false, isNoble: false, spin: false, kSpacing: 0.03, latticeAbc: [5.8318, 5.8318, 3.1818, 90, 90, 90], atoms: [[el, 0, 0, 0], [el, 0, 0.5, 0.25], [el, 0.5, 0.5, 0.5], [el, 0.5, 0, 0.75]] }),
+    Sb: () => a7(4.5067, 57.11, 0.2335, "Rhombohedral Sb"), Te: () => trig3(4.4572, 5.929, 0.2633, "Trigonal Te"),
+    I: () => dimer(2.666, "I2 (12 Å Box)"),
+    Cs: () => bcc(6.045, "BCC Cs"), Ba: () => bcc(5.023, "BCC Ba"), La: () => hcp(3.770, 6.070, "HCP La"),
+    Hf: () => hcp(3.1946, 5.0511, "HCP Hf"), Ta: () => bcc(3.3013, "BCC Ta"), W: () => bcc(3.1652, "BCC W"),
+    Re: () => hcp(2.7609, 4.4576, "HCP Re"), Os: () => hcp(2.7341, 4.3197, "HCP Os"),
+    Ir: () => fcc(3.8394, "FCC Ir"), Pt: () => fcc(3.9242, "FCC Pt"), Au: () => fcc(4.0782, "FCC Au"),
+    Tl: () => hcp(3.4566, 5.5248, "HCP Tl"), Pb: () => fcc(4.9508, "FCC Pb"), Bi: () => a7(4.7458, 57.23, 0.2340, "Rhombohedral Bi")
+  };
+  return (db[el] ? db[el]() : hcp(3.20, 5.15, `HCP ${el} (Std Ref)`));
+}
+window._feGetElementCrystalSpec = _feGetElementCrystalSpec;
+
+function _feCollectStructureCastepSettings() {
+  const S = window.FE_STUDIO_STATE;
+  const srcList = [...S.pristines, ...S.cases];
+  const pots = {};
+  srcList.forEach(r => {
+    Object.entries(r.speciesPots || {}).forEach(([el, pot]) => {
+      if (el && pot && !pots[el]) pots[el] = pot;
+    });
+  });
+  const ref = S.pristines[0] || S.cases[0] || {};
+  return {
+    hostFormula: S.summary?.hostFormula || ref.formula || "Material",
+    xcCode: ref.xcCode || "PBE",
+    sedcApply: Boolean(ref.sedcApply),
+    sedcScheme: ref.sedcScheme || (ref.sedcApply ? "G06" : ""),
+    spinPolarized: Boolean(ref.spinPolarized),
+    soc: Boolean(ref.soc),
+    cutoffEv: Number.isFinite(ref.cutoffEv) ? ref.cutoffEv : 600,
+    gridScale: Number.isFinite(ref.gridScale) ? ref.gridScale : 2.0,
+    fineGridScale: Number.isFinite(ref.fineGridScale) ? ref.fineGridScale : 3.0,
+    finiteBasisCorr: ref.finiteBasisCorr || "",
+    speciesPots: pots
+  };
+}
+
+function _feGenerateRefInputFilesForElement(rawEl, opts = {}) {
+  const el = _feCleanElement(rawEl);
+  const spec = _feGetElementCrystalSpec(el);
+  const cfg = _feCollectStructureCastepSettings();
+  const task = opts.task || (spec.isNoble ? "SinglePoint" : "GeometryOptimization");
+  const kSpacing = Number.isFinite(opts.kSpacing) ? opts.kSpacing : (spec.kSpacing || 0.03);
+  const cutoffEv = Number.isFinite(opts.cutoffEv) ? opts.cutoffEv : cfg.cutoffEv;
+  const mass = (typeof ELEMENTS_DATA !== "undefined" && ELEMENTS_DATA.find(e => e.s === el)?.m) || _FE_ATOMIC_MASS[el] || 28.085;
+  const potStr = cfg.speciesPots[el] || `${el}_00PBE.usp`;
+  const potMatched = Boolean(cfg.speciesPots[el]);
+
+  // 1) Build <seed>.cell
+  const cellLines = [];
+  cellLines.push(`! Auto-generated CASTEP Elemental Reference for ${cfg.hostFormula}`);
+  cellLines.push(`! Reference Phase: ${spec.title} [${spec.spaceGroup}, ${spec.atoms.length} atom(s)]`);
+  if (spec.latticeCart) {
+    cellLines.push("%BLOCK LATTICE_CART");
+    spec.latticeCart.forEach(v => {
+      cellLines.push(`  ${v[0].toFixed(10).padStart(18, " ")} ${v[1].toFixed(10).padStart(18, " ")} ${v[2].toFixed(10).padStart(18, " ")}`);
+    });
+    cellLines.push("%ENDBLOCK LATTICE_CART");
+  } else if (spec.latticeAbc) {
+    const [a, b, c, al, be, ga] = spec.latticeAbc;
+    cellLines.push("%BLOCK LATTICE_ABC");
+    cellLines.push(`  ${a.toFixed(10)}  ${b.toFixed(10)}  ${c.toFixed(10)}`);
+    cellLines.push(`  ${al.toFixed(6)}  ${be.toFixed(6)}  ${ga.toFixed(6)}`);
+    cellLines.push("%ENDBLOCK LATTICE_ABC");
+  }
+  cellLines.push("");
+  cellLines.push("%BLOCK POSITIONS_FRAC");
+  spec.atoms.forEach(([sp, u, v, w]) => {
+    cellLines.push(`  ${sp.padEnd(3, " ")} ${u.toFixed(10)}  ${v.toFixed(10)}  ${w.toFixed(10)}`);
+  });
+  cellLines.push("%ENDBLOCK POSITIONS_FRAC");
+  cellLines.push("");
+  if (spec.isMolecule) {
+    cellLines.push("FIX_ALL_CELL : true");
+    cellLines.push("FIX_COM : true");
+    cellLines.push(`KPOINT_MP_GRID : ${spec.kGrid || "1 1 1"}`);
+    cellLines.push("KPOINT_MP_OFFSET : 0.000000 0.000000 0.000000");
+  } else {
+    cellLines.push("FIX_ALL_CELL : false");
+    cellLines.push("SYMMETRY_GENERATE");
+    cellLines.push(`KPOINT_MP_SPACING : ${kSpacing}`);
+  }
+  cellLines.push("");
+  cellLines.push("%BLOCK SPECIES_MASS");
+  cellLines.push(`  ${el.padEnd(3, " ")} ${Number(mass).toFixed(8)}`);
+  cellLines.push("%ENDBLOCK SPECIES_MASS");
+  cellLines.push("");
+  cellLines.push("%BLOCK SPECIES_POT");
+  cellLines.push(`  ${el.padEnd(3, " ")} ${potStr}`);
+  cellLines.push("%ENDBLOCK SPECIES_POT");
+
+  // 2) Build <seed>.param (matching XC, DFT-D, cutoff, grid & spin of user's host structure)
+  const useSpin = Boolean(cfg.spinPolarized || spec.spin);
+  const fbcVal = /none/i.test(cfg.finiteBasisCorr) ? "0" : "2";
+  const paramLines = [
+    `task : ${task}`,
+    `comment : CASTEP Element Reference (${spec.title}) auto-matched to ${cfg.hostFormula}`,
+    `xc_functional : ${cfg.xcCode || "PBE"}`,
+    `spin_polarized : ${useSpin ? "true" : "false"}`,
+    `spin_orbit_coupling : ${cfg.soc ? "true" : "false"}`,
+    `cut_off_energy : ${Number(cutoffEv).toFixed(4)} eV`,
+    `grid_scale : ${Number(cfg.gridScale).toFixed(4)}`,
+    `fine_grid_scale : ${Number(cfg.fineGridScale).toFixed(4)}`,
+    `finite_basis_corr : ${fbcVal}`,
+    `elec_energy_tol : 1.0e-7 eV`,
+    `max_scf_cycles : 150`,
+    `fix_occupancy : false`,
+    `smearing_width : 0.05 eV`
+  ];
+  if (cfg.sedcApply && cfg.sedcScheme) {
+    paramLines.splice(3, 0, `sedc_apply : true`, `sedc_scheme : ${cfg.sedcScheme}`);
+  }
+  if (task === "GeometryOptimization") {
+    paramLines.push(
+      `geom_method : LBFGS`,
+      `geom_max_iter : 100`,
+      `geom_energy_tol : 5.0e-6 eV`,
+      `geom_force_tol : 0.01 eV/ang`,
+      `geom_stress_tol : 0.02 GPa`,
+      `calculate_stress : ${spec.isMolecule ? "false" : "true"}`
+    );
+  }
+
+  return {
+    el,
+    seed: spec.seed,
+    folder: spec.folder,
+    spec,
+    potStr,
+    potMatched,
+    cfg,
+    cellText: cellLines.join("\n") + "\n",
+    paramText: paramLines.join("\n") + "\n"
+  };
+}
+window._feGenerateRefInputFilesForElement = _feGenerateRefInputFilesForElement;
+
+function _feCrc32Fallback(u8) {
+  if (typeof _crc32Bytes === "function") return _crc32Bytes(u8);
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < u8.length; i++) {
+    crc ^= u8[i];
+    for (let k = 0; k < 8; k++) crc = (crc & 1) ? ((crc >>> 1) ^ 0xEDB88320) : (crc >>> 1);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function _feBuildZipBlob(entries) {
+  const enc = new TextEncoder();
+  const localChunks = [];
+  const centralChunks = [];
+  let offset = 0;
+  for (const ent of entries) {
+    const nameBytes = enc.encode(String(ent.path || ent.name).replace(/\\/g, "/"));
+    const data = typeof ent.content === "string" ? enc.encode(ent.content) : new Uint8Array(ent.content || []);
+    const crc = _feCrc32Fallback(data);
+
+    const lh = new ArrayBuffer(30);
+    const lhv = new DataView(lh);
+    lhv.setUint32(0, 0x04034b50, true);
+    lhv.setUint16(4, 20, true);
+    lhv.setUint16(6, 0x0800, true);
+    lhv.setUint16(8, 0, true);
+    lhv.setUint32(14, crc, true);
+    lhv.setUint32(18, data.length, true);
+    lhv.setUint32(22, data.length, true);
+    lhv.setUint16(26, nameBytes.length, true);
+    localChunks.push(new Uint8Array(lh), nameBytes, data);
+
+    const ch = new ArrayBuffer(46);
+    const chv = new DataView(ch);
+    chv.setUint32(0, 0x02014b50, true);
+    chv.setUint16(4, 20, true);
+    chv.setUint16(6, 20, true);
+    chv.setUint16(8, 0x0800, true);
+    chv.setUint16(10, 0, true);
+    chv.setUint32(16, crc, true);
+    chv.setUint32(20, data.length, true);
+    chv.setUint32(24, data.length, true);
+    chv.setUint16(28, nameBytes.length, true);
+    chv.setUint32(42, offset, true);
+    centralChunks.push(new Uint8Array(ch), nameBytes);
+
+    offset += 30 + nameBytes.length + data.length;
+  }
+  let cdSize = 0;
+  centralChunks.forEach(c => { cdSize += c.length; });
+  const eocd = new ArrayBuffer(22);
+  const ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  return new Blob([...localChunks, ...centralChunks, new Uint8Array(eocd)], { type: "application/zip" });
+}
+window._feBuildZipBlob = _feBuildZipBlob;
+
+function _feGetRefGenElementsList() {
+  const S = window.FE_STUDIO_STATE;
+  const includeDopants = document.getElementById("fe-refgen-dopants") ? Boolean(document.getElementById("fe-refgen-dopants").checked) : true;
+  const allEls = Object.keys(S.elementRefs || {});
+  if (!allEls.length) return [];
+  if (includeDopants || !S.pristines.length) return allEls;
+  const hostEls = new Set(Object.keys(S.pristines[0].counts || {}));
+  return allEls.filter(el => hostEls.has(el));
+}
+
+function downloadFeRefInputZip(el) {
+  const S = window.FE_STUDIO_STATE;
+  if (!Object.keys(S.elementRefs || {}).length) {
+    if (typeof showToast === "function") showToast("Load a host/defect structure first to auto-generate CASTEP Element Refs.", "warn");
+    return;
+  }
+  const task = document.getElementById("fe-refgen-task")?.value || undefined;
+  const gen = _feGenerateRefInputFilesForElement(el, { task });
+  const blob = _feBuildZipBlob([
+    { path: `${gen.folder}/${gen.seed}.cell`, content: gen.cellText },
+    { path: `${gen.folder}/${gen.seed}.param`, content: gen.paramText }
+  ]);
+  if (typeof triggerBlobDownload === "function") triggerBlobDownload(blob, `${gen.folder}_CASTEP.zip`);
+  if (typeof showToast === "function") showToast(`Generated ${gen.seed}.cell & .param (${gen.spec.title})!`, "success");
+}
+window.downloadFeRefInputZip = downloadFeRefInputZip;
+
+function downloadAllFeRefInputsZip() {
+  const els = _feGetRefGenElementsList();
+  if (!els.length) {
+    if (typeof showToast === "function") showToast("Load structures or a demo first to auto-generate CASTEP Element Refs.", "warn");
+    return;
+  }
+  const cfg = _feCollectStructureCastepSettings();
+  const task = document.getElementById("fe-refgen-task")?.value || undefined;
+  const entries = [];
+  const summaryLines = [
+    `CASTEP Elemental Reference Input Package for ${cfg.hostFormula}`,
+    `Auto-matched settings: XC=${cfg.xcCode}${cfg.sedcApply ? ` + ${cfg.sedcScheme}` : ""}, Cutoff=${cfg.cutoffEv} eV, Spin=${cfg.spinPolarized ? "true" : "false"}`,
+    "",
+    "Folders generated:"
+  ];
+  els.forEach(el => {
+    const gen = _feGenerateRefInputFilesForElement(el, { task });
+    entries.push({ path: `${gen.folder}/${gen.seed}.cell`, content: gen.cellText });
+    entries.push({ path: `${gen.folder}/${gen.seed}.param`, content: gen.paramText });
+    summaryLines.push(`  - ${gen.folder}/ (${gen.spec.title}, ${gen.spec.spaceGroup}, ${gen.spec.atoms.length} atom(s), Pot: ${gen.potStr})`);
+  });
+  summaryLines.push(
+    "",
+    "Workflow:",
+    "1. Run each Ref_* folder in BIOVIA Materials Studio / CASTEP.",
+    "2. Return to Formation E and upload the parent folder containing all finished *.castep runs via '⚛️ + Element Refs'."
+  );
+  entries.push({ path: "README.txt", content: summaryLines.join("\n") + "\n" });
+
+  const blob = _feBuildZipBlob(entries);
+  const safeHost = String(cfg.hostFormula || "Material").replace(/[^A-Za-z0-9_+-]/g, "");
+  if (typeof triggerBlobDownload === "function") triggerBlobDownload(blob, `${safeHost}_Element_Refs_CASTEP.zip`);
+  if (typeof showToast === "function") showToast(`Downloaded ${els.length} CASTEP Element Reference input folder(s) (.zip)!`, "success");
+}
+window.downloadAllFeRefInputsZip = downloadAllFeRefInputsZip;
+
+window._feRefGenActiveEl = "";
+function openFeRefGeneratorModal(initialEl = "") {
+  const els = _feGetRefGenElementsList();
+  if (!els.length) {
+    if (typeof showToast === "function") showToast("Load a structure or demo first so elements can be auto-detected.", "warn");
+    return;
+  }
+  window._feRefGenActiveEl = (initialEl && els.includes(initialEl)) ? initialEl : els[0];
+  _feRenderRefGenModal();
+  if (typeof openModal === "function") openModal("fe-ref-gen-modal");
+  else {
+    const m = document.getElementById("fe-ref-gen-modal");
+    if (m) m.style.display = "flex";
+  }
+}
+window.openFeRefGeneratorModal = openFeRefGeneratorModal;
+
+function selectFeRefGenElement(el) {
+  window._feRefGenActiveEl = el;
+  _feRenderRefGenModal();
+}
+window.selectFeRefGenElement = selectFeRefGenElement;
+
+function _feRenderRefGenModal() {
+  const els = _feGetRefGenElementsList();
+  if (!els.length) return;
+  if (!els.includes(window._feRefGenActiveEl)) window._feRefGenActiveEl = els[0];
+  const activeEl = window._feRefGenActiveEl;
+  const task = document.getElementById("fe-refgen-task")?.value || undefined;
+  const gen = _feGenerateRefInputFilesForElement(activeEl, { task });
+  const cfg = gen.cfg;
+
+  const meta = document.getElementById("fe-refgen-meta");
+  if (meta) {
+    meta.innerHTML =
+      `<span><strong>Host Structure:</strong> ${_feFormatFormulaHtml(cfg.hostFormula)}</span>` +
+      `<span>• <strong>XC:</strong> ${_feEsc(cfg.xcCode)}${cfg.sedcApply ? ` + ${_feEsc(cfg.sedcScheme)}` : ""}</span>` +
+      `<span>• <strong>Cutoff:</strong> ${_feEsc(cfg.cutoffEv)} eV</span>` +
+      `<span class="fe-ref-pill ${gen.potMatched ? "is-ok" : "is-est"}">${gen.potMatched ? "Pseudopotential auto-matched from file" : "Default OTFG/USP name — verify .usp"}</span>`;
+  }
+
+  const tabs = document.getElementById("fe-refgen-el-tabs");
+  if (tabs) {
+    tabs.innerHTML = els.map(el => {
+      const sp = _feGetElementCrystalSpec(el);
+      const act = el === activeEl;
+      return `<button type="button" class="pd-sort-btn ${act ? "active" : ""}" onclick="selectFeRefGenElement('${_feEsc(el)}')"><span>${_feEsc(el)} • ${_feEsc(sp.title)}</span></button>`;
+    }).join("");
+  }
+
+  const cellPre = document.getElementById("fe-refgen-cell-code");
+  const paramPre = document.getElementById("fe-refgen-param-code");
+  const cellLbl = document.getElementById("fe-refgen-cell-fname");
+  const paramLbl = document.getElementById("fe-refgen-param-fname");
+  if (cellLbl) cellLbl.textContent = `${gen.folder}/${gen.seed}.cell`;
+  if (paramLbl) paramLbl.textContent = `${gen.folder}/${gen.seed}.param`;
+  if (cellPre) cellPre.textContent = gen.cellText;
+  if (paramPre) paramPre.textContent = gen.paramText;
+}
+window._feRenderRefGenModal = _feRenderRefGenModal;
+
+async function copyFeRefGenFile(kind = "cell") {
+  const elId = kind === "param" ? "fe-refgen-param-code" : "fe-refgen-cell-code";
+  const txt = document.getElementById(elId)?.textContent || "";
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    if (typeof showToast === "function") showToast(`Copied .${kind} content!`, "success");
+  } catch (_) {}
+}
+window.copyFeRefGenFile = copyFeRefGenFile;

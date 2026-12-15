@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=302"
-    onerror="this.href='/static/styles.css?v=302'" />
+  <link rel="stylesheet" href="styles.css?v=303"
+    onerror="this.href='/static/styles.css?v=303'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8327,23 +8327,32 @@
               <!-- Table 2: Elemental Chemical Potential References -->
               <div class="tr-tables-grid">
                 <div class="card" style="padding:14px 16px;">
-                  <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
-                    ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
+                      ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
+                    </div>
+                    <div class="pd-table-sort-bar">
+                      <button type="button" class="pd-sort-btn" onclick="openFeRefGeneratorModal()"
+                        title="Auto-generate ready-to-run CASTEP elemental reference inputs (.cell/.param) matched to your structure">⚙️ Preview / Edit Refs</button>
+                      <button type="button" class="pd-sort-btn active" onclick="downloadAllFeRefInputsZip()"
+                        title="Download all auto-generated CASTEP Elemental Reference folders (.zip)">📦 Generate Refs (.zip)</button>
+                    </div>
                   </div>
                   <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
                     <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
                       <thead style="background:#f8fafc;">
                         <tr>
                           <th style="text-transform:none;">Element</th>
+                          <th style="text-transform:none;">Reference Structure</th>
                           <th style="text-transform:none;">Reference μ<sub>i</sub>⁰ (eV/at.)</th>
                           <th style="text-transform:none;">Slope dμ<sub>i</sub>/dμ<sub>X</sub></th>
                           <th style="text-transform:none;">Offset b<sub>i</sub> (eV)</th>
                           <th style="text-transform:none;">Δμ<sub>i</sub> Range (eV)</th>
-                          <th style="text-transform:none;">Source</th>
+                          <th style="text-transform:none;">Source / CASTEP Input</th>
                         </tr>
                       </thead>
                       <tbody id="fe-refs-tbody">
-                        <tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load structures or a demo to configure chemical potentials.</td></tr>
+                        <tr><td colspan="7" style="text-align:center; padding:14px; color:#64748b;">Load structures or a demo to configure chemical potentials.</td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -13402,6 +13411,73 @@
     </div>
   </div>
 
+  <!-- ==================================================================== -->
+  <!-- MODAL: AUTO-GENERATED CASTEP ELEMENTAL REFERENCE INPUTS (.cell/.param) -->
+  <!-- ==================================================================== -->
+  <div id="fe-ref-gen-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:860px; width:94%;">
+      <div class="card-header" style="border-bottom:1px solid #e2e8f0; padding-bottom:12px; margin-bottom:12px;">
+        <div>
+          <div class="card-title" style="display:flex; align-items:center; gap:8px; font-size:17px; color:#0f172a;">
+            <span>⚛️</span> Auto-Generated CASTEP Elemental Reference Inputs
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+            Ground-state crystal &amp; molecular reference structures matched to your system's pseudopotentials, XC functional &amp; cutoff
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" type="button" onclick="closeModal('fe-ref-gen-modal')">✕ Close</button>
+      </div>
+
+      <div id="fe-refgen-meta" class="pd-stage-summary-strip" style="margin-bottom:10px;"></div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <div id="fe-refgen-el-tabs" class="pd-table-sort-bar" style="flex:1 1 auto;"></div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:11.5px;">
+          <label class="castep-chk-lbl" style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#334155;">
+            <input type="checkbox" id="fe-refgen-dopants" checked onchange="_feRenderRefGenModal()" />
+            <span>Include Dopants</span>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#334155;">
+            <span>Task:</span>
+            <select id="fe-refgen-task" class="castep-input" style="height:26px; font-size:11.5px; width:155px;" onchange="_feRenderRefGenModal()">
+              <option value="GeometryOptimization" selected>GeometryOptimization</option>
+              <option value="SinglePoint">SinglePoint</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="fe-refgen-grid">
+        <div style="border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; overflow:hidden; display:flex; flex-direction:column;">
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:#f1f5f9; border-bottom:1px solid #e2e8f0;">
+            <span id="fe-refgen-cell-fname" style="font-size:11.5px; font-weight:700; color:#0f172a;">Ref.cell</span>
+            <button type="button" class="pd-side-mini-btn" onclick="copyFeRefGenFile('cell')">📋 Copy .cell</button>
+          </div>
+          <pre id="fe-refgen-cell-code" style="margin:0; padding:10px; font-size:11px; line-height:1.45; max-height:290px; overflow:auto; color:#1e293b; background:#ffffff;"></pre>
+        </div>
+        <div style="border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc; overflow:hidden; display:flex; flex-direction:column;">
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:#f1f5f9; border-bottom:1px solid #e2e8f0;">
+            <span id="fe-refgen-param-fname" style="font-size:11.5px; font-weight:700; color:#0f172a;">Ref.param</span>
+            <button type="button" class="pd-side-mini-btn" onclick="copyFeRefGenFile('param')">📋 Copy .param</button>
+          </div>
+          <pre id="fe-refgen-param-code" style="margin:0; padding:10px; font-size:11px; line-height:1.45; max-height:290px; overflow:auto; color:#1e293b; background:#ffffff;"></pre>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-top:1px solid #e2e8f0; padding-top:12px;">
+        <button class="btn btn-outline btn-sm" type="button" onclick="downloadFeRefInputZip(window._feRefGenActiveEl)">
+          📥 Download Current Element (.zip)
+        </button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline btn-sm" type="button" onclick="closeModal('fe-ref-gen-modal')">Close</button>
+          <button class="btn btn-primary btn-sm" type="button" onclick="downloadAllFeRefInputsZip()">
+            📦 Download All Element Refs (.zip)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
@@ -13423,8 +13499,8 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="formation_energy.js?v=302"
-    onerror="this.src='/static/formation_energy.js?v=302'"></script>
+  <script src="formation_energy.js?v=303"
+    onerror="this.src='/static/formation_energy.js?v=303'"></script>
   <script src="xrd_simulator.js?v=288"
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
