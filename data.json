@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T09:47:42.185Z",
+  "exported_at": "2026-12-15T10:41:06.452Z",
   "profile": {
     "publications": [
       {
@@ -372,16 +372,16 @@
         ],
         "hiddenSections": []
       },
-      "_cv_pdf": {
-        "filename": "Curriculum Vitae_signed.pdf",
-        "sizeBytes": 336764,
-        "uploadedAt": "2026-12-15T07:03:57.068Z",
-        "path": "cv_document.pdf",
-        "version": 1797318237068
-      },
       "synthesis": "CVD, Sol-gel methods",
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS, HR-TEM, XPS, Raman",
-      "computational": "Python, Pymatgen, OriginPro, LaTeX, Linux HPC"
+      "computational": "Python, Pymatgen, OriginPro, LaTeX, Linux HPC",
+      "_cv_pdf": {
+        "filename": "Curriculum Vitae.pdf",
+        "sizeBytes": 369745,
+        "uploadedAt": "2026-12-15T10:41:01.611Z",
+        "path": "cv_document.pdf",
+        "version": 1797331261611
+      }
     },
     "full_name": "Vu Tien Lam",
     "title_role": "Ph.D. Researcher",
