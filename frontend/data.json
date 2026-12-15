@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T00:17:38.309Z",
+  "exported_at": "2026-12-15T00:17:56.322Z",
   "profile": {
     "publications": [
       {
@@ -8570,11 +8570,201 @@
         "mood": "Focused",
         "visibility": "Private",
         "updatedAtMs": 1797293853706
+      },
+      "2026-12-14": {
+        "checkIn": "09:05",
+        "checkOut": "18:40",
+        "checkOutLog": [
+          "18:40"
+        ],
+        "breakMin": 60,
+        "focus": "Janus MoSSe E-field (+0.6 to +1.0 V/Å) CASTEP optical matrix post-processing",
+        "reflection": "Verified Adler-Wiser IR gauge regularization cleanly removes bin-0 singularity.",
+        "mood": "Deep Focus",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      "2026-12-16": {
+        "checkIn": "09:20",
+        "checkOut": "18:10",
+        "checkOutLog": [
+          "18:10"
+        ],
+        "breakMin": 50,
+        "focus": "Optical birefringence Δn & Pockels coefficient fitting + Weekly Group Meeting prep",
+        "reflection": "Synchronized Data Analysis Optical & Post-data Tab 5 solver pipelines.",
+        "mood": "Analytical",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      "2026-12-17": {
+        "checkIn": "09:10",
+        "checkOut": "18:50",
+        "checkOutLog": [
+          "18:50"
+        ],
+        "breakMin": 60,
+        "focus": "HSE06 + SOC band structure comparison against Materials Studio reference",
+        "reflection": "Direct vs indirect gap transition confirmed at +0.4 V/Å.",
+        "mood": "Productive",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      "2026-12-18": {
+        "checkIn": "09:00",
+        "checkOut": "",
+        "checkOutLog": [],
+        "breakMin": 60,
+        "focus": "Finalize Phonon dispersion & manuscript Figures 3-4 for submission",
+        "reflection": "",
+        "mood": "Focused",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
       }
     },
-    "tasks": [],
-    "calcs": [],
-    "updatedAtMs": 1797293853706
+    "tasks": [
+      {
+        "id": "lbt_demo_mxnyd8w2_1",
+        "date": "2026-12-14",
+        "title": "Run +0.8 V/Å CASTEP Optical Tensor (.ome_bin)",
+        "project": "MoSSe Photonics",
+        "category": "DFT Simulation",
+        "status": "Completed",
+        "progress": 100,
+        "hours": 3.5,
+        "notes": "700 eV cutoff, 15x15x1 k-mesh, SOC enabled.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbt_demo_mxnyd8w2_2",
+        "date": "2026-12-14",
+        "title": "Extract 2D Rytova–Keldysh screening length r0",
+        "project": "MoSSe Photonics",
+        "category": "Post-Processing",
+        "status": "Completed",
+        "progress": 100,
+        "hours": 2.5,
+        "notes": "r0 invariant across c=18.75 A and c=35.0 A vacuum cells.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbt_demo_mxnyd8w2_3",
+        "date": "2026-12-15",
+        "title": "Ferroelectric NEB switching pathway (9 images)",
+        "project": "N2Si2P2Mo FE",
+        "category": "DFT Simulation",
+        "status": "Completed",
+        "progress": 100,
+        "hours": 4,
+        "notes": "Converged residual forces < 0.01 eV/A.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbt_demo_mxnyd8w2_4",
+        "date": "2026-12-16",
+        "title": "Prepare 16:9 Group Meeting slide deck",
+        "project": "Group Seminar",
+        "category": "Group Meeting / Admin",
+        "status": "In Progress",
+        "progress": 75,
+        "hours": 2,
+        "notes": "Include E-field Δε and Pockels plots.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbt_demo_mxnyd8w2_5",
+        "date": "2026-12-17",
+        "title": "Check DFPT Proper Piezoelectric e11 & d11 scaling",
+        "project": "MoSSe Photonics",
+        "category": "Analysis & Plotting",
+        "status": "Completed",
+        "progress": 100,
+        "hours": 3,
+        "notes": "e11_2D = 3.74e-10 C/m matches Dong et al.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbt_demo_mxnyd8w2_6",
+        "date": "2026-12-18",
+        "title": "Draft Results Section 3.2 (Dielectric & Electro-Optics)",
+        "project": "MoSSe Paper",
+        "category": "Manuscript Writing",
+        "status": "In Progress",
+        "progress": 45,
+        "hours": 3.5,
+        "notes": "Exported 600 DPI figures for panels (a)-(d).",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      }
+    ],
+    "calcs": [
+      {
+        "id": "lbc_demo_mxnyd8w2_1",
+        "date": "2026-12-14",
+        "jobName": "MoSSe_Ez+0.8_Opt",
+        "code": "CASTEP",
+        "functional": "PBE+SOC",
+        "material": "MoSSe (P3m1)",
+        "calcType": "Optics",
+        "status": "Converged",
+        "cluster": "SKKU-HPC",
+        "cores": 64,
+        "wallHours": 4.2,
+        "ecut": "700 eV",
+        "kmesh": "18x18x1",
+        "resultSummary": "eps_par=18.2, Eg_opt=1.41 eV, r0=51.4 A",
+        "folderPath": "/scratch/mosse/E_+0.8/Optics",
+        "notes": "Clean convergence.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbc_demo_mxnyd8w2_2",
+        "date": "2026-12-15",
+        "jobName": "N2Si2P2Mo_FE_NEB",
+        "code": "VASP",
+        "functional": "PBE-D3",
+        "material": "N2Si2P2Mo",
+        "calcType": "NEB / Barrier",
+        "status": "Converged",
+        "cluster": "KISTI-Neuron",
+        "cores": 128,
+        "wallHours": 7.5,
+        "ecut": "520 eV",
+        "kmesh": "12x12x1",
+        "resultSummary": "Eb=66.4 meV, Ps=11.2 pC/m",
+        "folderPath": "/work/n2si2p2mo/neb",
+        "notes": "Centrosymmetric saddle image 5 verified.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      },
+      {
+        "id": "lbc_demo_mxnyd8w2_3",
+        "date": "2026-12-18",
+        "jobName": "MoSSe_Phonon_DFPT",
+        "code": "CASTEP",
+        "functional": "PBE+TS",
+        "material": "MoSSe",
+        "calcType": "Phonon / DFPT",
+        "status": "Running",
+        "cluster": "SKKU-HPC",
+        "cores": 64,
+        "wallHours": 3,
+        "ecut": "750 eV",
+        "kmesh": "9x9x1",
+        "resultSummary": "4/7 q-points completed, no imag modes so far",
+        "folderPath": "/scratch/mosse/phonon",
+        "notes": "Check LO-TO splitting at Gamma.",
+        "visibility": "Private",
+        "updatedAtMs": 1797293874242
+      }
+    ],
+    "updatedAtMs": 1797293874242
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
