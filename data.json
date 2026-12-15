@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:11:54.054Z",
+  "exported_at": "2026-12-15T07:12:38.451Z",
   "profile": {
     "publications": [
       {
@@ -381,15 +381,15 @@
       }
     },
     "full_name": "Vu Tien Lam",
-    "title_role": "",
-    "affiliation": "",
-    "advisor": "",
+    "title_role": "Ph.D. Researcher",
+    "affiliation": "Energy Transport Lab.",
+    "advisor": "Prof. Seong Chu Lim",
     "orcid_id": "0000-0002-3211-5916",
     "scholar_id": "",
     "email": "lamvt.skku@gmail.com",
-    "phone": "",
-    "website": "",
-    "location": "",
+    "phone": "+82-010-8117-0498",
+    "website": "https://tienlamvu.github.io/lamreseach/",
+    "location": "86680, N-center",
     "total_citations": 0,
     "h_index": 0,
     "i10_index": 0,
