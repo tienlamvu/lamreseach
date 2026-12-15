@@ -24639,14 +24639,19 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   overflow: visible;
   transform-origin: 148px 20px;
   will-change: transform, opacity;
-  animation: cvClickStarSlow 1.65s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation:
+    cvClickStarGlide 0.85s linear forwards,
+    cvClickStarFade 0.85s linear forwards;
 }
-@keyframes cvClickStarSlow {
-  0%   { opacity: 0;    transform: translate3d(-52px, -32.5px, 0) rotate(32deg) scaleX(0.62); }
-  12%  { opacity: 0.96; transform: translate3d(-24px, -15px, 0) rotate(32deg) scaleX(0.92); }
-  40%  { opacity: 0.92; transform: translate3d(12px, 7.5px, 0) rotate(32deg) scaleX(1); }
-  78%  { opacity: 0.48; transform: translate3d(62px, 38.7px, 0) rotate(32deg) scaleX(1.04); }
-  100% { opacity: 0;    transform: translate3d(94px, 58.7px, 0) rotate(32deg) scaleX(0.92); }
+@keyframes cvClickStarGlide {
+  from { transform: translate3d(-44px, -27.5px, 0) rotate(32deg); }
+  to   { transform: translate3d(116px, 72.5px, 0) rotate(32deg); }
+}
+@keyframes cvClickStarFade {
+  0%   { opacity: 0; }
+  12%  { opacity: 0.96; }
+  74%  { opacity: 0.90; }
+  100% { opacity: 0; }
 }
 
 /* Smooth Initial Reveal (zero translateY hop/flicker) */

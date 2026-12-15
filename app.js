@@ -19410,19 +19410,6 @@ function renderAcademicCvPublicationsSection(prof, pubList = []) {
         </div>
       </div>
 
-      <!-- Auto-synced Banner -->
-      <div class="orcid-notice-banner">
-        <div>
-          <span class="orcid-id-icon" style="margin-right:6px;">iD</span>
-          Auto-synced from ORCID · ${totalCount} works · Last updated: ${escapeHtml(lastUpdated)}
-        </div>
-        <div>
-          <a href="https://orcid.org/${encodeURIComponent(orcidId)}" target="_blank">
-            View on ORCID →
-          </a>
-        </div>
-      </div>
-
       <!-- Quick Scroll to Year Selector -->
       <div class="pub-year-jump-bar no-print" id="pub-year-jump-anchor">
         <span class="pub-year-jump-label">📅 Year:</span>

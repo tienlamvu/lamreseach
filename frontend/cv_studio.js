@@ -192,6 +192,8 @@ function _cvSpawnClickShootingStar(clientX, clientY) {
   svg.setAttribute("class", "cv-click-star-svg");
   svg.style.left = `${Math.round(clientX - 148)}px`;
   svg.style.top = `${Math.round(clientY - 20)}px`;
+  svg.style.transform = "translate3d(-44px, -27.5px, 0) rotate(32deg)";
+  svg.style.opacity = "0";
 
   svg.innerHTML = `
     <defs>
@@ -212,10 +214,13 @@ function _cvSpawnClickShootingStar(clientX, clientY) {
     <circle cx="148" cy="20" r="4.1" fill="#fffdf9" stroke="${accentCol}" stroke-width="2.2"/>
   `;
 
+  svg.addEventListener("animationend", ev => {
+    if (ev.animationName === "cvClickStarGlide" && svg.parentNode) svg.remove();
+  });
   layer.appendChild(svg);
   window.setTimeout(() => {
     if (svg.parentNode) svg.remove();
-  }, 1720);
+  }, 960);
 }
 window._cvSpawnClickShootingStar = _cvSpawnClickShootingStar;
 
