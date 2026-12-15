@@ -83,7 +83,7 @@ const CV_DEFAULT_UI = {
 
 const CV_SECTION_LABELS = {
   intro: "Introduction & Biography",
-  timeline_charts: "Career Roadmap & Analytics",
+  timeline_charts: "Research Output & Thematic Footprint",
   education: "Education & Academic Training",
   experiences: "Research & Lab Appointments",
   skills: "Computational & Lab Skills",
@@ -597,7 +597,7 @@ function renderAcademicCvSheet(prof) {
 
   const navLabels = {
     intro: "👤 Intro",
-    timeline_charts: "📊 Timeline",
+    timeline_charts: "📊 Analytics",
     education: "🎓 Education",
     experiences: "🔬 Research",
     skills: "⚡ Skills",
@@ -704,15 +704,8 @@ function renderAcademicCvSheet(prof) {
     timeline_charts: (numStr) => `
       <div id="cv-sec-timeline_charts" class="cv-section cv-sec-anchor cv-reveal">
         <div class="cv-section-title">
-          <span>${numStr}. Career Milestones &amp; Research Trajectory</span>
-          <span class="no-print" style="font-size:11px; font-weight:600; text-transform:none; letter-spacing:0; color:#64748b;">Hover over bars or nodes for details • Click to jump</span>
-        </div>
-        <div class="cv-charts-top-card cv-chart-card cv-glow-card">
-          <div class="cv-chart-hdr">
-            <span>🗓️ Academic Journey, Appointments, Fellowships &amp; Conferences</span>
-            <span class="badge badge-slate" style="font-size:10.5px;">${eduList.length + expList.length + confList.length + awardsList.length} milestones</span>
-          </div>
-          ${_cvBuildCareerRoadmapSvg(eduList, expList, confList, awardsList, pal)}
+          <span>${numStr}. Research Output &amp; Thematic Footprint</span>
+          <span class="no-print" style="font-size:11px; font-weight:600; text-transform:none; letter-spacing:0; color:#64748b;">Hover over bars or topics for details • Click a year bar to jump</span>
         </div>
         <div class="cv-charts-two-col">
           <div class="cv-chart-card cv-glow-card">
