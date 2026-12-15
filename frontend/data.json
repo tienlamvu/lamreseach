@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T10:43:19.990Z",
+  "exported_at": "2026-12-15T10:43:24.940Z",
   "profile": {
     "publications": [
       {
@@ -8829,12 +8829,12 @@
         "title": "Draft Results Section 3.2 (Dielectric & Electro-Optics)",
         "project": "MoSSe Paper",
         "category": "Manuscript Writing",
-        "status": "In Progress",
-        "progress": 45,
+        "status": "Completed",
+        "progress": 100,
         "hours": 3.5,
         "notes": "Exported 600 DPI figures for panels (a)-(d).",
         "visibility": "Private",
-        "updatedAtMs": 1797331399416
+        "updatedAtMs": 1797331404832
       }
     ],
     "calcs": [
@@ -8899,7 +8899,7 @@
         "updatedAtMs": 1797293874242
       }
     ],
-    "updatedAtMs": 1797331399416
+    "updatedAtMs": 1797331404832
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
