@@ -2632,13 +2632,23 @@ function openFeRefGeneratorModal(initialEl = "") {
   }
   window._feRefGenActiveEl = (initialEl && els.includes(initialEl)) ? initialEl : els[0];
   _feRenderRefGenModal();
-  if (typeof openModal === "function") openModal("fe-ref-gen-modal");
-  else {
-    const m = document.getElementById("fe-ref-gen-modal");
-    if (m) m.style.display = "flex";
+  const m = document.getElementById("fe-ref-gen-modal");
+  if (m) {
+    m.style.display = "";
+    m.classList.add("open");
   }
 }
 window.openFeRefGeneratorModal = openFeRefGeneratorModal;
+
+function closeFeRefGeneratorModal() {
+  if (typeof closeModal === "function") closeModal("fe-ref-gen-modal");
+  const m = document.getElementById("fe-ref-gen-modal");
+  if (m) {
+    m.classList.remove("open");
+    m.style.display = "";
+  }
+}
+window.closeFeRefGeneratorModal = closeFeRefGeneratorModal;
 
 function selectFeRefGenElement(el) {
   window._feRefGenActiveEl = el;
