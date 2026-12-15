@@ -24,6 +24,7 @@ const PT_STUDIO_STATE = {
     keywords: "",
     filter: "all",          // "all" | "expt" | "dft" | "review" | "recent" | "cited"
     loading: false,
+    invalidInfo: null,
     papers: [],
     totalIndexed: 0,
     stats: null,
@@ -241,6 +242,192 @@ function _ptNormalizeCompactToken(s) {
     .replace(/(\d)\s+(\d)/g, "$1$2");
 }
 
+function ptParseStrictFormula(rawInput) {
+  const txt = String(rawInput || "").trim();
+  if (!txt) return null;
+  const subMap = { "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9" };
+  let s = txt.replace(/[₀-₉]/g, m => subMap[m] || m).replace(/[−–]/g, "-");
+  // Reject accented/non-ASCII characters & unsupported punctuation immediately (kills "Mó", "Vũ Tiến Lâm", etc.)
+  if (/[^A-Za-z0-9().\[\]*·•+\-,/\s]/.test(s)) return null;
+  s = s.replace(/\s*([/*·•])\s*/g, "$1").trim();
+  if (!s || /\s/.test(s)) return null;
+
+  const crystalAliases = {
+    "h-bn": { elements: ["B", "N"], canonical: "h-BN", isAlias: true },
+    "hbn": { elements: ["B", "N"], canonical: "hBN", isAlias: true },
+    "graphene": { elements: ["C"], canonical: "Graphene", isAlias: true },
+    "silicene": { elements: ["Si"], canonical: "Silicene", isAlias: true },
+    "phosphorene": { elements: ["P"], canonical: "Phosphorene", isAlias: true },
+    "germanene": { elements: ["Ge"], canonical: "Germanene", isAlias: true },
+    "borophene": { elements: ["B"], canonical: "Borophene", isAlias: true }
+  };
+
+  if (s.startsWith("/") || s.endsWith("/")) return null;
+  const parts = s.split("/").filter(Boolean);
+  if (!parts.length) return null;
+
+  const allElems = [];
+  const canonParts = [];
+  const hasDigitAnywhere = /\d/.test(s);
+  let hasAlias = false;
+
+  const parseStrictUnit = seg => {
+    const low = seg.toLowerCase();
+    if (crystalAliases[low]) {
+      hasAlias = true;
+      return crystalAliases[low];
+    }
+    const hasUpper = /[A-Z]/.test(seg);
+    const hasDig = /\d/.test(seg);
+    const isAllCaps = hasUpper && !/[a-z]/.test(seg);
+    // Reject all-lowercase words without digits ("hello", "spin", "test", "none", "in", "as")
+    if (!hasUpper && !hasDig) return null;
+
+    // Only use lowercase/all-caps DP for un-cased formulas WITH digits ("mosi2n2p2", "BATIO3"),
+    // AFTER checking case-sensitive parsing so valid homonuclear molecules like "O2", "C60" pass cleanly!
+    const runStrictDp = () => {
+      const segLow = seg.toLowerCase();
+      if (!/^[a-z0-9.()[\]]+$/.test(segLow)) return null;
+      const memo = new Map();
+      const solve = idx => {
+        if (idx === segLow.length) return { elems: [], parts: [] };
+        if (memo.has(idx)) return memo.get(idx);
+        let best = null;
+        if ("()[]".includes(segLow[idx])) {
+          const tail = solve(idx + 1);
+          if (tail) best = { elems: tail.elems, parts: [segLow[idx], ...tail.parts] };
+        }
+        for (const len of [2, 1]) {
+          if (idx + len <= segLow.length) {
+            const rawSym = segLow.slice(idx, idx + len);
+            if (!/^[a-z]+$/.test(rawSym)) continue;
+            const cap = rawSym[0].toUpperCase() + rawSym.slice(1);
+            if (typeof ELEMENT_BY_SYMBOL !== "undefined" && ELEMENT_BY_SYMBOL[cap]) {
+              const mNum = segLow.slice(idx + len).match(/^\d+(?:\.\d+)?/);
+              const numStr = mNum ? mNum[0] : "";
+              const tail = solve(idx + len + numStr.length);
+              if (tail) {
+                const cand = { elems: [cap, ...tail.elems], parts: [cap + numStr, ...tail.parts] };
+                if (!best || cand.parts.length < best.parts.length) best = cand;
+              }
+            }
+          }
+        }
+        memo.set(idx, best);
+        return best;
+      };
+      const dp = solve(0);
+      const uniqDp = dp ? [...new Set(dp.elems)] : [];
+      if (!dp || uniqDp.length < 2) return null;
+      return { elements: uniqDp, canonical: dp.parts.join("") };
+    };
+
+    if (!hasUpper && hasDig) {
+      return runStrictDp();
+    }
+
+    // Strict case-sensitive parser requiring 100% character consumption across Z=1..118
+    const hydrateParts = seg.split(/[*·•]/);
+    let caseFailed = hydrateParts.some(hp => !hp);
+    const hElems = [];
+    const hCanon = [];
+    if (!caseFailed) {
+      for (const hp of hydrateParts) {
+        let i = 0;
+        let localCanon = "";
+        let depth = 0;
+        let countElems = 0;
+        const mLead = hp.match(/^\d+(?:\.\d+)?(?=[A-Za-z(\[])/);
+        if (mLead) {
+          localCanon += mLead[0];
+          i += mLead[0].length;
+        }
+        while (i < hp.length) {
+          const ch = hp[i];
+          if (ch === "(" || ch === "[") {
+            depth++;
+            localCanon += ch;
+            i++;
+          } else if (ch === ")" || ch === "]") {
+            depth--;
+            if (depth < 0) { caseFailed = true; break; }
+            localCanon += ch;
+            i++;
+            const mAfter = hp.slice(i).match(/^(?:\d+(?:\.\d+)?(?:[-+][xyz\d.]+)?|[xyz](?![a-z]))/);
+            if (mAfter) {
+              localCanon += mAfter[0];
+              i += mAfter[0].length;
+            }
+          } else if (ch === ",") {
+            localCanon += ",";
+            i++;
+          } else if (/[A-Z]/.test(ch)) {
+            let sym = "";
+            if (i + 1 < hp.length && /[a-z]/.test(hp[i + 1])) {
+              const two = hp.slice(i, i + 2);
+              if (typeof ELEMENT_BY_SYMBOL !== "undefined" && ELEMENT_BY_SYMBOL[two]) sym = two;
+            }
+            if (!sym && typeof ELEMENT_BY_SYMBOL !== "undefined" && ELEMENT_BY_SYMBOL[ch]) sym = ch;
+            if (!sym) { caseFailed = true; break; }
+            hElems.push(sym);
+            countElems++;
+            i += sym.length;
+            const mSub = hp.slice(i).match(/^(?:\d+(?:\.\d+)?(?:[-+][xyz\d.]+)?|[xyz](?![a-z]))/);
+            const sub = mSub ? mSub[0] : "";
+            i += sub.length;
+            localCanon += sym + sub;
+          } else {
+            caseFailed = true;
+            break;
+          }
+        }
+        if (caseFailed || depth !== 0 || countElems === 0) {
+          caseFailed = true;
+          break;
+        }
+        hCanon.push(localCanon);
+      }
+    }
+    if (!caseFailed) {
+      return { elements: [...new Set(hElems)], canonical: hCanon.join("*") };
+    }
+    if (isAllCaps && hasDig) {
+      return runStrictDp();
+    }
+    return null;
+  };
+
+  for (const part of parts) {
+    const parsed = parseStrictUnit(part);
+    if (!parsed || !parsed.elements.length) return null;
+    allElems.push(...parsed.elements);
+    canonParts.push(parsed.canonical);
+  }
+
+  return {
+    elements: [...new Set(allElems)],
+    canonical: canonParts.join("/"),
+    hasDigit: hasDigitAnywhere,
+    hasAlias
+  };
+}
+window.ptParseStrictFormula = ptParseStrictFormula;
+
+function ptValidateLiteratureQuery(queryRaw, extraKw) {
+  const raw = String(queryRaw || "").trim();
+  if (!raw) return { ok: false, kind: "empty", raw };
+  const strict = ptParseStrictFormula(raw);
+  if (!strict) {
+    return { ok: false, kind: "invalid", raw };
+  }
+  if (strict.elements.length === 1 && !strict.hasDigit && !strict.hasAlias && String(extraKw || "").trim().length < 3) {
+    const sym = strict.elements[0];
+    const sugg = _ptBuildFormulaSuggestionsFromBasket([sym]).suggestions.filter(f => f !== sym);
+    return { ok: false, kind: "too_broad", sym, raw, suggestions: sugg };
+  }
+  return { ok: true, query: strict.canonical, parsed: strict };
+}
+
 function _ptIsSpaceGroupPolar(sgStr, itNum) {
   const n = Number(itNum);
   const polarITs = new Set([1, 3, 4, 5, 6, 7, 8, 9, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 75, 76, 77, 78, 79, 80, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 143, 144, 145, 146, 156, 157, 158, 159, 160, 161, 168, 169, 170, 171, 172, 173, 183, 184, 185, 186]);
@@ -450,13 +637,13 @@ async function searchLiveMaterialsCombined(forceLive = true) {
   PT_STUDIO_STATE.liveMatResults = localMatches;
   renderMaterialsDiscoveryCards();
 
-  // Check if live OPTIMADE query is requested and elements or formula exist
+  // Check if live OPTIMADE query is requested ONLY from selected basket or strictly valid chemical formula
   let queryElems = [...basket];
   if (!queryElems.length && kw) {
-    try {
-      const parsed = typeof parseChemicalFormula === "function" ? parseChemicalFormula(kw.replace(/\s+/g, "")) : {};
-      queryElems = Object.keys(parsed);
-    } catch {}
+    const strictKw = ptParseStrictFormula(document.getElementById("pt-search-text")?.value || "");
+    if (strictKw && strictKw.elements.length) {
+      queryElems = strictKw.elements;
+    }
   }
   if (!forceLive || !queryElems.length || elMode === "ignore") {
     PT_STUDIO_STATE.liveMatLoading = false;
@@ -609,10 +796,15 @@ function renderMaterialsDiscoveryCards() {
     countBadge.className = "badge badge-amber";
   }
   if (!items.length) {
+    const kwRaw = (document.getElementById("pt-search-text")?.value || "").trim();
+    const hasBasket = (PT_STUDIO_STATE.selectedSymbols || []).length > 0;
+    const msg = (!hasBasket && kwRaw && !ptParseStrictFormula(kwRaw))
+      ? `No verified materials matched "<strong>${escapeHtml(kwRaw)}</strong>". Enter a valid chemical formula (e.g. <strong>MoSi₂N₂P₂</strong>, <strong>Fe₃GeTe₂</strong>, <strong>BaTiO₃</strong>), space group (e.g. <code>P3m1</code>), or select elements above.`
+      : "No verified materials matched these exact criteria across local/live databases. Try switching Element Filter to <strong>Contains ALL</strong> / <strong>Match ANY</strong>, or adjust your formula.";
     outEl.innerHTML = `<div class="pt-empty-state">
       ${PT_STUDIO_STATE.liveMatLoading
         ? "⏳ Querying Materials Cloud (MC2D / MC3D) &amp; Alexandria DFT databases for verified compounds..."
-        : "No verified materials matched these exact criteria across local/live databases. Try switching Element Filter to <strong>Contains ALL</strong> / <strong>Match ANY</strong>, or check Literature directly below."}
+        : msg}
     </div>`;
     return;
   }
@@ -893,6 +1085,7 @@ function onPtLitManualInput(val) {
   }
   if (!trimmed && !(PT_STUDIO_STATE.selectedSymbols || []).length) {
     PT_STUDIO_STATE.litState.query = "";
+    PT_STUDIO_STATE.litState.invalidInfo = null;
     PT_STUDIO_STATE.litState.papers = [];
     PT_STUDIO_STATE.litState.totalIndexed = 0;
     PT_STUDIO_STATE.litState.sourcesStatus = {};
@@ -911,6 +1104,7 @@ function ptSelectSuggestedFormula(formula) {
     PT_STUDIO_STATE.litDebounceTimer = null;
   }
   PT_STUDIO_STATE.litManualQuery = false;
+  PT_STUDIO_STATE.litState.invalidInfo = null;
   const qEl = document.getElementById("pt-lit-query");
   if (qEl) qEl.value = f;
   renderPtLitSuggestions();
@@ -920,6 +1114,7 @@ window.ptSelectSuggestedFormula = ptSelectSuggestedFormula;
 
 function ptInspectMaterialLiterature(formula) {
   PT_STUDIO_STATE.litManualQuery = true;
+  PT_STUDIO_STATE.litState.invalidInfo = null;
   const inp = document.getElementById("pt-lit-query");
   if (inp) inp.value = formula || "";
   renderPtLitSuggestions();
@@ -941,9 +1136,9 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
     if (qEl) qEl.value = queryRaw;
   }
   const extraKw = (kwEl?.value || "").trim();
-  const fullQuery = [queryRaw, extraKw].filter(Boolean).join(" ").trim();
   if (!queryRaw) {
     PT_STUDIO_STATE.litState.query = "";
+    PT_STUDIO_STATE.litState.invalidInfo = null;
     PT_STUDIO_STATE.litState.papers = [];
     PT_STUDIO_STATE.litState.totalIndexed = 0;
     PT_STUDIO_STATE.litState.sourcesStatus = {};
@@ -951,10 +1146,28 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
     renderLiveLiteratureReport();
     return;
   }
+
+  // Strict Chemical Formula Validation BEFORE touching any external scholarly API!
+  const validation = ptValidateLiteratureQuery(queryRaw, extraKw);
+  if (!validation.ok) {
+    PT_STUDIO_STATE.litState.query = queryRaw;
+    PT_STUDIO_STATE.litState.keywords = extraKw;
+    PT_STUDIO_STATE.litState.invalidInfo = validation;
+    PT_STUDIO_STATE.litState.papers = [];
+    PT_STUDIO_STATE.litState.totalIndexed = 0;
+    PT_STUDIO_STATE.litState.sourcesStatus = {};
+    PT_STUDIO_STATE.litState.loading = false;
+    renderLiveLiteratureReport();
+    return;
+  }
+
+  queryRaw = validation.query;
+  const fullQuery = [queryRaw, extraKw].filter(Boolean).join(" ").trim();
   if (qEl && overrideFormula !== null) qEl.value = queryRaw;
 
   PT_STUDIO_STATE.litState.query = queryRaw;
   PT_STUDIO_STATE.litState.keywords = extraKw;
+  PT_STUDIO_STATE.litState.invalidInfo = null;
   PT_STUDIO_STATE.litTopicFilter = "all";
   PT_STUDIO_STATE.litDisplayLimit = 50;
 
@@ -1016,8 +1229,9 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
 
   // 2) Crossref Bibliographic Search (title + abstract + metadata, latest first)
   const crBibUrl = `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(fullQuery)}&rows=100&sort=published&order=desc&mailto=lamvt.skku@gmail.com&select=DOI,title,subtitle,published,is-referenced-by-count,container-title,abstract,author,type`;
-  // 3) OpenAlex Landmark + Abstract Reconstruction + Subfield Topics (single call, automatic fallback below if niche)
-  const oaUrl = `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(fullQuery)}&per-page=100&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
+  // 3) OpenAlex Quoted Exact Formula Search + Abstract Reconstruction + Subfield Topics (Physical Sciences guarded)
+  const oaQueryExpr = extraKw ? `"${queryRaw}" ${extraKw}` : `"${queryRaw}"`;
+  const oaUrl = `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(oaQueryExpr)}&per-page=100&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
   // 4) OpenAIRE Research Graph (European/Asian OA journals, preprints, green repositories)
   const oaireUrl = `https://api.openaire.eu/search/publications?keywords=${encodeURIComponent(fullQuery)}&format=json&size=50`;
   // 5) HAL Open Archive (preprints, theses, European condensed-matter green OA)
@@ -1073,11 +1287,20 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
         works.forEach(w => {
           const titleStr = w.title || "";
           const absText = _ptReconstructOpenAlexAbstract(w.abstract_inverted_index);
+          const primaryDomain = w.topics?.[0]?.domain?.id || "";
+          // Discard off-domain articles (e.g. biomedicine, forestry, social sciences, unrelated CS vision)
+          if (primaryDomain && primaryDomain !== "https://openalex.org/domains/3") return;
           if (scope === "exact") {
             if (matcher && !matcher.matchesText(titleStr, absText)) return;
             if (kwMatcher && !kwMatcher.matchesText(titleStr, absText)) return;
           } else {
+            // Even in broad fallback, require material/backbone or formula match cleanly (never unrelated papers!)
             if (kwMatcher && !kwMatcher.matchesText(titleStr, absText)) return;
+            const normComb = _ptNormalizeCompactToken(`${titleStr} ${absText}`);
+            const hasExact = matcher && matcher.matchesText(titleStr, absText);
+            const isSameFamily = validation.parsed.elements.length >= 2
+              && /\b(monolayer|janus|heterostructure|2d|crystal|dft|first[- ]principles|photocataly|ferroelectric|band|electronic|magnetic|epitax|thin film)\b/i.test(normComb);
+            if (!hasExact && !isSameFamily) return;
           }
           const cleanDoi = String(w.doi || "").replace(/^https?:\/\/doi\.org\//i, "").toLowerCase();
           const journal = w.primary_location?.source?.display_name || "OpenAlex";
@@ -1110,10 +1333,10 @@ async function runLiveLiteratureCheck(overrideFormula = null) {
         const json = await _ptFetchJsonWithTimeout(oaUrl, 10000);
         openAlexTotal = Number(json?.meta?.count) || 0;
         parseOaWorks(json?.results || [], "exact");
-        // For niche/emerging formulas (<15 title/abstract hits), pull 1 broad full-text query for derivatives & heterostructures
+        // For niche/emerging formulas (<15 title/abstract hits), pull 1 strictly quoted Physical-Sciences full-text query
         if (oaKept < 15 && !extraKw) {
           try {
-            const broadUrl = `https://api.openalex.org/works?filter=default.search:${encodeURIComponent(fullQuery)}&per-page=40&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
+            const broadUrl = `https://api.openalex.org/works?filter=default.search:${encodeURIComponent(`"${queryRaw}"`)}&per-page=40&sort=cited_by_count:desc&mailto=lamvt.skku@gmail.com&select=doi,title,publication_year,cited_by_count,primary_location,abstract_inverted_index,authorships,topics,type`;
             const broadJson = await _ptFetchJsonWithTimeout(broadUrl, 8500);
             openAlexTotal = Math.max(openAlexTotal, Number(broadJson?.meta?.count) || 0);
             parseOaWorks(broadJson?.results || [], "related");
@@ -1283,6 +1506,32 @@ function renderLiveLiteratureReport() {
   const histEl = document.getElementById("pt-lit-year-hist");
   const topicsEl = document.getElementById("pt-lit-topics");
   const filterRow = document.getElementById("pt-lit-filter-row");
+
+  // Reject non-formula / nonsense / overly broad inputs cleanly without polluting UI or calling APIs
+  if (ls.invalidInfo) {
+    if (srcEl) srcEl.innerHTML = `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid #fecaca; background:#fef2f2; color:#b91c1c;">⚠ Invalid / Broad Formula</span>`;
+    if (kpiEl) kpiEl.innerHTML = "";
+    if (verdEl) { verdEl.innerHTML = ""; verdEl.style.display = "none"; }
+    if (histEl) histEl.innerHTML = "";
+    if (topicsEl) { topicsEl.innerHTML = ""; topicsEl.style.display = "none"; }
+    if (filterRow) filterRow.style.display = "none";
+    if (feedEl) {
+      if (ls.invalidInfo.kind === "too_broad") {
+        const chips = (ls.invalidInfo.suggestions || []).map(f =>
+          `<button type="button" class="pt-sugg-chip" onclick="ptSelectSuggestedFormula('${escapeHtml(f)}')">${_ptFormatFormulaHtml(f)}</button>`
+        ).join("");
+        feedEl.innerHTML = `<div class="pt-empty-state" style="background:#fffbeb; border-color:#fde68a; color:#92400e;">
+          <div>ℹ️ Single element <strong>"${escapeHtml(ls.invalidInfo.sym)}"</strong> matches millions of generic non-material abbreviations. Please enter a 2+ element compound formula (e.g. <strong>${escapeHtml(ls.invalidInfo.sym)}S₂</strong>, <strong>MoSi₂N₂P₂</strong>) or add a specific topic keyword on the right.</div>
+          ${chips ? `<div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:8px;">${chips}</div>` : ""}
+        </div>`;
+      } else {
+        feedEl.innerHTML = `<div class="pt-empty-state" style="background:#fef2f2; border-color:#fecaca; color:#991b1b;">
+          ❌ "<strong>${escapeHtml(ls.invalidInfo.raw)}</strong>" is not a valid chemical formula. Only real Periodic Table element formulas (e.g. <strong>MoSi₂N₂P₂</strong>, <strong>Fe₃GeTe₂</strong>, <strong>BaTiO₃</strong>, <strong>CrI₃</strong>, <strong>BP/MoSi₂N₂P₂</strong>) are accepted.
+        </div>`;
+      }
+    }
+    return;
+  }
 
   // Clean empty state when no formula is entered / no elements selected
   if (!ls.query && !ls.loading) {
@@ -1518,6 +1767,7 @@ function toggleElementInBasket(sym) {
   if (idx >= 0) PT_STUDIO_STATE.selectedSymbols.splice(idx, 1);
   else PT_STUDIO_STATE.selectedSymbols.push(s);
   PT_STUDIO_STATE.litManualQuery = false;
+  PT_STUDIO_STATE.litState.invalidInfo = null;
   renderPtBasketAndHighlights();
   if (typeof inspectElement === "function" && typeof STATE !== "undefined" && STATE.selectedElement) {
     enhanceElementInspector(STATE.selectedElement);
@@ -1539,6 +1789,7 @@ function ptQuickPickGroup(key) {
     clear: []
   };
   PT_STUDIO_STATE.litManualQuery = false;
+  PT_STUDIO_STATE.litState.invalidInfo = null;
   if (key === "clear") {
     PT_STUDIO_STATE.selectedSymbols = [];
     PT_STUDIO_STATE.sourceFilter = "all";
