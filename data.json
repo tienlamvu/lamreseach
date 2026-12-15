@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:20:58.959Z",
+  "exported_at": "2026-12-15T07:21:22.692Z",
   "profile": {
     "publications": [
       {
@@ -414,6 +414,15 @@
       }
     ],
     "experiences": [
+      {
+        "role": "Researcher",
+        "organization": "Energy Transport Lab.",
+        "period": "2025 – Present",
+        "description": "DFT Calculation",
+        "visibility": "Public",
+        "allowed_users": [],
+        "allowed_groups": []
+      },
       {
         "role": "Researcher",
         "organization": "Multifunctional Multiferroics Lab.",
