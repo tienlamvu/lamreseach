@@ -152,8 +152,17 @@ sup { top: -0.42em; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+.header-upper .quick-doi-bar.strict-admin-only {
+  flex: 0 0 auto;
+  max-width: none;
+}
+@media (max-width: 980px) {
+  .header-upper {
+    flex-wrap: wrap;
+  }
 }
 
 .brand-header {
@@ -6918,35 +6927,41 @@ body.is-admin #cv-exclusive-owner-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 7px 16px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 6px 14px;
   background: #fbf7f1;
   border-bottom: 1px solid #ede3d5;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #5c493c;
 }
 
 .cal-legend-items {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .cal-legend-dot-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 999px;
-  padding: 2px 7px;
-  font-size: 11.5px;
+  padding: 2px 5.5px;
+  font-size: 11px;
   font-weight: 600;
   color: #5c493c;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.12s, border-color 0.12s;
+}
+@media (max-width: 1120px) {
+  .cal-pro-legend-bar {
+    flex-wrap: wrap;
+  }
 }
 
 .cal-legend-dot-btn:hover,
@@ -13215,11 +13230,11 @@ sup {
   max-width: 780px;
 }
 .dft-hero-right {
-  flex: 0 1 350px;
+  flex: 0 1 430px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 260px;
+  min-width: 280px;
 }
 .dft-search-box {
   position: relative;
@@ -13250,9 +13265,20 @@ sup {
 .dft-hero-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.dft-hero-meta .btn {
+  white-space: nowrap;
+  padding: 5px 9px;
+  font-size: 11.8px;
+}
+@media (max-width: 900px) {
+  .dft-hero-meta {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
 }
 .dft-hero-badge {
   font-size: 11.5px;
@@ -25155,6 +25181,55 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border-color: var(--primary, #b45309);
   background: #fffbeb;
 }
+
+/* Single-Row Compact Top Banner Bar on CV & Manuscript Finder Toolbars */
+.cv-top-banner-card {
+  background: linear-gradient(135deg, #2b221c, #453428);
+  color: #ffffff;
+  border: 1px solid #57483f;
+  max-width: 1080px;
+  margin: 0 auto 20px;
+  padding: 16px 20px;
+}
+.cv-banner-info {
+  margin-bottom: 12px;
+}
+.cv-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+}
+.cv-banner-actions .btn {
+  white-space: nowrap;
+  padding: 5.5px 11px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.cv-banner-actions .cv-dl-pin-right {
+  margin-left: auto;
+}
+.ms-sample-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.ms-sample-toolbar .btn {
+  white-space: nowrap;
+  padding: 4px 7.5px;
+  font-size: 11px;
+}
+@media (max-width: 860px) {
+  .cv-banner-actions,
+  .ms-sample-toolbar {
+    flex-wrap: wrap;
+  }
+  .cv-banner-actions .cv-dl-pin-right {
+    margin-left: 0;
+  }
+}
+
 
 
 

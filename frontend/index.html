@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=296"
-    onerror="this.href='/static/styles.css?v=296'" />
+  <link rel="stylesheet" href="styles.css?v=298"
+    onerror="this.href='/static/styles.css?v=298'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -43,19 +43,19 @@
         </div>
       </div>
 
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
         <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
-        <div class="quick-doi-bar strict-admin-only" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div class="quick-doi-bar strict-admin-only header-admin-controls" style="display:flex; align-items:center; gap:7px; flex-wrap:nowrap;">
           <button class="btn btn-outline strict-admin-only"
-            style="background:rgba(194,89,26,0.22); color:#fde68a; border-color:#c26a1b; font-size:13px; font-weight:600; padding:7px 13px; border-radius:8px; display:flex; align-items:center; gap:6px;"
+            style="background:rgba(194,89,26,0.22); color:#fde68a; border-color:#c26a1b; font-size:12.5px; font-weight:600; padding:6px 11px; border-radius:8px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
             onclick="openAdminUsersModal()" title="Inspect Registered Personal User Accounts & Content Updates">
-            👥 User Accounts <span id="header-users-count-badge"
-              style="background:#b45309; color:#fff; border-radius:999px; padding:1px 7px; font-size:11px; font-weight:700;">0</span>
+            👥 Users <span id="header-users-count-badge"
+              style="background:#b45309; color:#fff; border-radius:999px; padding:1px 6px; font-size:11px; font-weight:700;">0</span>
           </button>
           <button class="btn btn-outline strict-admin-only"
-            style="background:rgba(217,119,6,0.18); color:#fde68a; border-color:#d97706; font-size:13px; font-weight:600; padding:7px 14px; border-radius:8px; display:flex; align-items:center; gap:6px;"
+            style="background:rgba(217,119,6,0.18); color:#fde68a; border-color:#d97706; font-size:12.5px; font-weight:600; padding:6px 11px; border-radius:8px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
             onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Export data.json">
-            ☁️ Sync/Export data.json
+            ☁️ Sync data.json
           </button>
         </div>
 
@@ -481,15 +481,15 @@
               <span id="dft-theory-search-status" class="dft-hero-badge" style="display:none;"></span>
               <button type="button" class="btn btn-outline btn-sm strict-admin-only"
                 onclick="openDftQuizScoresModal()"
-                title="Inspect all registered users' DFT quiz scores, pass rates, and attempts (Admin Only)">&#128202; User Scores</button>
+                title="Inspect all registered users' DFT quiz scores, pass rates, and attempts (Admin Only)">&#128202; Scores</button>
               <button type="button" class="btn btn-primary btn-sm strict-admin-only"
                 onclick="openDftLectureEditorModal(null)"
-                title="Create and publish a new DFT Theory lecture (Admin Only)">&#10133; Add Lecture</button>
+                title="Create and publish a new DFT Theory lecture (Admin Only)">&#10133; Lecture</button>
               <button type="button" class="btn btn-outline btn-sm strict-admin-only"
                 onclick="resetDftLecturesToDefault()"
-                title="Restore built-in DFT lectures, quizzes, and references (Admin Only)">&#8634; Reset Defaults</button>
-              <button type="button" class="btn btn-teal btn-sm" onclick="switchTabByName('castep')">&#128202; Launch
-                Data Analysis &rarr;</button>
+                title="Restore built-in DFT lectures, quizzes, and references (Admin Only)">&#8634; Reset</button>
+              <button type="button" class="btn btn-teal btn-sm" onclick="switchTabByName('castep')"
+                title="Launch Data Analysis (CASTEP)">&#128202; Data Analysis &rarr;</button>
             </div>
           </div>
         </div>
@@ -9045,26 +9045,26 @@
                     AIP, IOP, IEEE, AAAS &amp; Cell Press
                   </div>
                 </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <div class="ms-sample-toolbar">
                   <button class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(1)"
-                    title="Load 2D materials &amp; DFT electrocatalysis sample">
-                    📑 Sample 1 (2D/DFT)
+                    title="Sample 1: 2D materials &amp; DFT electrocatalysis">
+                    📑 2D/DFT
                   </button>
                   <button class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(2)"
-                    title="Load perovskite oxide defects &amp; ferroelectric sample">
-                    📑 Sample 2 (Perovskite)
+                    title="Sample 2: Perovskite oxide defects &amp; ferroelectrics">
+                    📑 Perovskite
                   </button>
                   <button class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(3)"
-                    title="Load solid-state garnet battery electrolyte sample">
-                    🔋 Sample 3 (Battery LLZO)
+                    title="Sample 3: Solid-state garnet battery electrolyte (LLZO)">
+                    🔋 LLZO
                   </button>
                   <button class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(4)"
-                    title="Load breakthrough multidisciplinary flagship sample (Science/Nature scope)">
-                    🌟 Sample 4 (Science Flagship)
+                    title="Sample 4: Breakthrough Science/Nature multidisciplinary scope">
+                    🌟 Flagship
                   </button>
                   <button class="btn btn-outline btn-sm" onclick="importFromPlagiarismTab()"
                     title="Pull text from Plagiarism Check tab">
-                    📋 Pull from Plag
+                    📋 From Plag
                   </button>
                 </div>
               </div>
@@ -10212,51 +10212,46 @@
       <!-- TAB 7: ACADEMIC CURRICULUM VITAE (CV)                            -->
       <!-- ================================================================ -->
       <section id="tab-cv" class="tab-pane">
-        <div class="card no-print"
-          style="background: linear-gradient(135deg, #2b221c, #453428); color:#fff; border:1px solid #57483f; max-width:1080px; margin:0 auto 20px;">
-          <div class="card-header" style="margin-bottom:0;">
-            <div>
-              <div class="card-title" style="color:#fff; font-size:17px;">📜 Academic Curriculum Vitae (Scientific CV —
-                Vu Tien Lam)</div>
-              <div style="font-size:12.5px; color:#cbd5e1; margin-top:2px;">
-                Complete Materials Science PhD Academic CV — synced with ORCID &amp; Google Scholar, ready for
-                fellowship applications, conferences &amp; PDF download.
-              </div>
+        <div class="card no-print cv-top-banner-card">
+          <div class="cv-banner-info">
+            <div class="card-title" style="color:#fff; font-size:17px;">📜 Academic Curriculum Vitae (Scientific CV — Vu Tien Lam)</div>
+            <div style="font-size:12.5px; color:#cbd5e1; margin-top:2px;">
+              Complete Materials Science PhD Academic CV — synced with ORCID &amp; Google Scholar, ready for fellowship applications, conferences &amp; PDF download.
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <span class="badge badge-amber no-print" id="cv-exclusive-owner-notice"
-                style="background:rgba(245,158,11,0.2); color:#fde68a; border:1px solid #f59e0b; padding:6px 10px; font-size:11.5px;">
-                🔒 Exclusive to Administrator (Read-Only for Personal Accounts)
-              </span>
-              <button class="btn btn-outline owner-only-btn strict-admin-only"
-                style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
-                onclick="switchTabByName('profile')">
-                🔄 Sync ORCID / Scholar
-              </button>
-              <button class="btn btn-outline owner-only-btn strict-admin-only"
-                style="background:rgba(245,158,11,0.18); color:#fde68a; border-color:#f59e0b;"
-                onclick="openCvCustomizeModal()">
-                🎨 Customize CV UI &amp; Intro
-              </button>
-              <button class="btn btn-outline owner-only-btn strict-admin-only"
-                style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
-                onclick="openCvSkillsModal()">
-                ✏️ Edit Technical Skills
-              </button>
-              <button class="btn btn-outline owner-only-btn strict-admin-only"
-                style="background:rgba(255,255,255,0.12); color:#38bdf8; border-color:#38bdf8;"
-                onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Download data.json">
-                ☁️ Sync/Export data.json
-              </button>
-              <button class="btn btn-outline owner-only-btn strict-admin-only" id="cv-upload-pdf-btn"
-                style="background:rgba(16,185,129,0.18); color:#a7f3d0; border-color:#10b981;"
-                onclick="openUploadCvPdfModal()" title="Upload &amp; attach a downloadable PDF file for Download CV">
-                📤 Upload CV PDF
-              </button>
-              <button class="btn btn-teal" id="cv-download-pdf-btn" onclick="downloadUploadedCvPdf()">
-                📥 Download CV
-              </button>
-            </div>
+          </div>
+          <div class="cv-banner-actions">
+            <span class="badge badge-amber no-print" id="cv-exclusive-owner-notice"
+              style="background:rgba(245,158,11,0.2); color:#fde68a; border:1px solid #f59e0b; padding:5px 10px; font-size:11.5px; white-space:nowrap;">
+              🔒 Exclusive to Administrator (Read-Only for Personal Accounts)
+            </span>
+            <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
+              style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
+              onclick="switchTabByName('profile')" title="Sync publications and profile from ORCID &amp; Google Scholar">
+              🔄 ORCID / Scholar
+            </button>
+            <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
+              style="background:rgba(245,158,11,0.18); color:#fde68a; border-color:#f59e0b;"
+              onclick="openCvCustomizeModal()" title="Customize CV UI theme, layout &amp; introduction">
+              🎨 Customize UI
+            </button>
+            <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
+              style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
+              onclick="openCvSkillsModal()" title="Edit technical skills listed in CV">
+              ✏️ Edit Skills
+            </button>
+            <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
+              style="background:rgba(255,255,255,0.12); color:#38bdf8; border-color:#38bdf8;"
+              onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Download data.json">
+              ☁️ Sync data.json
+            </button>
+            <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only" id="cv-upload-pdf-btn"
+              style="background:rgba(16,185,129,0.18); color:#a7f3d0; border-color:#10b981;"
+              onclick="openUploadCvPdfModal()" title="Upload &amp; attach a downloadable PDF file for Download CV">
+              📤 Upload CV PDF
+            </button>
+            <button class="btn btn-teal btn-sm cv-dl-pin-right" id="cv-download-pdf-btn" onclick="downloadUploadedCvPdf()">
+              📥 Download CV
+            </button>
           </div>
         </div>
 
@@ -13077,8 +13072,8 @@
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="cv_studio.js?v=297"
-    onerror="this.src='/static/cv_studio.js?v=297'"></script>
+  <script src="cv_studio.js?v=298"
+    onerror="this.src='/static/cv_studio.js?v=298'"></script>
   <script src="app.js?v=295" onerror="this.src='/static/app.js?v=295'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
