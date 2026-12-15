@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:21:50.373Z",
+  "exported_at": "2026-12-15T07:22:19.084Z",
   "profile": {
     "publications": [
       {
@@ -379,7 +379,7 @@
         "path": "cv_document.pdf",
         "version": 1797318237068
       },
-      "synthesis": "XRD",
+      "synthesis": "XRD, CVD, Sol-gel methods",
       "characterization": "",
       "computational": ""
     },
