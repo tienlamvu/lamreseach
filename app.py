@@ -5352,6 +5352,11 @@ def serve_mae_analyzer_js():
     return FileResponse(str(FRONTEND_DIR / "mae_analyzer.js"))
 
 
+@app.get("/periodic_studio.js")
+def serve_periodic_studio_js():
+    return FileResponse(str(FRONTEND_DIR / "periodic_studio.js"))
+
+
 @app.get("/index.html")
 def serve_index_html():
     return FileResponse(str(FRONTEND_DIR / "index.html"))

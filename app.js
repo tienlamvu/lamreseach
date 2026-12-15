@@ -178,6 +178,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (typeof runStoichiometryCalc === "function") runStoichiometryCalc();
   if (typeof updateEnergyConverter === "function") updateEnergyConverter("ev");
   if (typeof updateBragg === "function") updateBragg("twotheta");
+  if (typeof initPeriodicStudio === "function") initPeriodicStudio();
 
   // Apply initial tab immediately from URL (?tab=..., ?structure=..., ?lecture=..., ?article=...) to prevent flash
   const earlyRouteTab = resolveInitialTabFromUrl();
@@ -186,6 +187,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   await loadAllData();
+  if (typeof initPeriodicStudio === "function") initPeriodicStudio();
   await autofillReportFromDatabase(true);
 
   handleAppRouteFromUrl({ isInitial: true });
@@ -1099,6 +1101,7 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
   } else if (tabId === "toolkit") {
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
+    if (typeof initPeriodicStudio === "function") initPeriodicStudio();
   } else if (tabId === "dft-theory") {
     if (typeof renderDftTheoryTab === "function") {
       const urlLec = typeof extractDftLectureFromUrl === "function" ? extractDftLectureFromUrl() : null;
@@ -21662,7 +21665,7 @@ function renderPeriodicTable() {
         const enVal = el.en !== null ? el.en.toFixed(1) : "-";
         const enTooltip = el.en !== null ? `Pauling Electronegativity (EN): ${el.en}` : "Electronegativity: N/A";
         html += `
-          <div class="pt-cell cat-${el.cat}" onclick="inspectElement(${el.n})" title="${escapeHtml(el.name)} (${el.s}) — No. ${el.n} | ${enTooltip} | Atomic Mass: ${el.m} g/mol | Crystal: ${el.crys}">
+          <div class="pt-cell cat-${el.cat}" data-sym="${el.s}" data-z="${el.n}" onclick="typeof handlePtCellClick==='function' ? handlePtCellClick(${el.n}, event) : inspectElement(${el.n})" title="${escapeHtml(el.name)} (${el.s}) — No. ${el.n} | ${enTooltip} | Atomic Mass: ${el.m} g/mol | Crystal: ${el.crys} (Ctrl+Click to select)">
             <div class="pt-top-row">
               <span class="pt-num">${el.n}</span>
               <span class="pt-en" title="${enTooltip}">${enVal}</span>
@@ -21683,6 +21686,7 @@ function renderPeriodicTable() {
     }
   }
   grid.innerHTML = html;
+  if (typeof renderPtBasketAndHighlights === "function") renderPtBasketAndHighlights();
 }
 
 function inspectElement(atomicNumber) {
@@ -21747,6 +21751,7 @@ function inspectElement(atomicNumber) {
       </button>
     </div>
   `;
+  if (typeof enhanceElementInspector === "function") enhanceElementInspector(el);
 }
 
 function appendElementToFormula(sym) {
@@ -21754,6 +21759,7 @@ function appendElementToFormula(sym) {
   if (!input) return;
   input.value = (input.value || "") + sym;
   runStoichiometryCalc();
+  if (typeof switchToolkitSubTab === "function") switchToolkitSubTab("stoich");
 }
 
 function setQuickFormula(formula, mass) {

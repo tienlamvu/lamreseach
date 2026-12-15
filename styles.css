@@ -24174,4 +24174,245 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   background: #fffdf0 !important;
 }
 
+/* ============================================================================
+   v288 Periodic Table Studio: Heatmaps, Discovery Grid & Modern Converters
+   ============================================================================ */
+.pt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+.pt-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pt-ctrl-input, .pt-ctrl-select {
+  height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+.pt-heat-bar {
+  display: inline-block;
+  width: 96px;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eff6ff, #fde68a, #f97316, #dc2626);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+.pt-cell {
+  position: relative;
+}
+.pt-cell-selected {
+  box-shadow: 0 0 0 2.5px #b45309, 0 4px 10px rgba(180, 83, 9, 0.25) !important;
+  border-color: #b45309 !important;
+  z-index: 5;
+}
+.pt-cell-selected::after {
+  content: "✓";
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffffff;
+  background: #b45309;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.pt-cell-dim {
+  opacity: 0.24;
+  filter: grayscale(0.65);
+}
+.pt-btn-active {
+  background: #fef3c7 !important;
+  border-color: #d97706 !important;
+  color: #92400e !important;
+  font-weight: 800 !important;
+}
+.pt-el-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pt-el-chip button {
+  border: none;
+  background: transparent;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+.pt-discovery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.pt-mat-card {
+  background: #fffdf9;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pt-mat-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+.pt-mat-sitedb {
+  border-left: 3px solid #d97706;
+}
+.pt-mat-novel {
+  border-left: 3px solid #0f766e;
+  background: linear-gradient(180deg, #f8fffd 0%, #fffdf9 100%);
+}
+.pt-mat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.pt-mat-formula {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+}
+.pt-mat-name {
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+.pt-mat-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #334155;
+}
+.pt-mat-stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f8fafc;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.pt-mat-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.pt-prop-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #dbeafe;
+}
+.pt-mat-note {
+  font-size: 11.2px;
+  color: #475569;
+  line-height: 1.4;
+}
+.pt-mat-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+}
+.pt-mat-actions .btn-sm {
+  font-size: 11px;
+  padding: 3px 8px;
+}
+.pt-score-bar {
+  height: 4px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.pt-score-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+.pt-mini-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+.pt-mini-kpi span {
+  color: #64748b;
+  font-size: 10.5px;
+}
+.pt-mini-kpi strong {
+  color: #0f172a;
+  font-size: 12.5px;
+}
+.pt-cod-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 11.5px;
+  text-decoration: none;
+}
+.pt-cod-pill:hover {
+  background: #d1fae5;
+}
+.pt-empty-state {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 28px 16px;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+}
+
+
 

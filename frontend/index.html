@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=287"
-    onerror="this.href='/static/styles.css?v=287'" />
+  <link rel="stylesheet" href="styles.css?v=288"
+    onerror="this.href='/static/styles.css?v=288'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9713,11 +9713,9 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">⚛️ Interactive Periodic Table of Elements &amp; Electronegativity</div>
+              <div class="card-title">⚛️ Interactive Periodic Table, Property Heatmap &amp; Element Selector</div>
               <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">
-                Each element displays: <strong>Atomic Number Z</strong> (top-left) • <strong>⚡ Pauling Electronegativity
-                  (EN)</strong> (top-right badge) • <strong>Symbol</strong> (center) • <strong>Atomic Mass</strong>
-                (bottom). Click any element to inspect crystallography, bonding character, and electronic properties.
+                Inspect crystallographic &amp; electronic properties, visualize property heatmaps across Z = 1–118, or <strong>Ctrl+Click</strong> / enable <strong>Multi-Select</strong> to discover &amp; screen materials.
               </div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:11px;">
@@ -9733,10 +9731,38 @@
             </div>
           </div>
 
+          <div class="pt-toolbar">
+            <div class="pt-toolbar-group">
+              <input type="text" id="pt-search-input" class="pt-ctrl-input" style="min-width:190px;"
+                placeholder="🔍 Find element (e.g. Mo, Si, 42, HCP)..." oninput="onPtSearchInput(this.value)" />
+              <select id="pt-heatmap-select" class="pt-ctrl-select" onchange="onPtHeatmapChange(this.value)" title="Color periodic table tiles by property">
+                <option value="family" selected>Color: Chemical Family</option>
+                <option value="en">Heatmap: Electronegativity (χ)</option>
+                <option value="radius">Heatmap: Covalent Radius (pm)</option>
+                <option value="mass">Heatmap: Atomic Mass (g/mol)</option>
+                <option value="mp">Heatmap: Melting Point (°C)</option>
+                <option value="mag">Highlight: 3d/4f Spin Elements</option>
+                <option value="soc">Highlight: Strong SOC (Z ≥ 50)</option>
+              </select>
+              <button type="button" id="pt-multiselect-btn" class="btn btn-outline btn-sm"
+                onclick="togglePtMultiSelectMode()" title="Toggle click mode to build an element discovery basket">🎯 Multi-Select Mode</button>
+            </div>
+            <div class="pt-toolbar-group">
+              <span style="font-size:11px; font-weight:700; color:#64748b;">Quick Pick:</span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('janus_demo')">MoSiNP (Janus)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('tm3d')">3d Magnets</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('chalc')">Chalcogens</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('heavy_soc')">Heavy SOC</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('perov_demo')">Perovskite</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('clear')">Clear</button>
+            </div>
+          </div>
+
+          <div id="pt-heatmap-legend" style="display:flex; align-items:center; gap:8px; font-size:11.5px; color:#475569; margin-bottom:8px; flex-wrap:wrap;"></div>
+
           <div class="mobile-only"
             style="font-size:11.5px; color:#475569; background:#f1f5f9; border:1px dashed #cbd5e1; padding:6px 10px; border-radius:6px; margin-bottom:10px; text-align:center;">
-            👉 <strong>Vuốt ngang</strong> để xem toàn bộ 18 nhóm &amp; các nguyên tố (Swipe horizontally to view all 18
-            groups)
+            👉 <strong>Vuốt ngang</strong> để xem toàn bộ 18 nhóm &amp; các nguyên tố (Swipe horizontally to view all 18 groups)
           </div>
 
           <div class="ptable-wrapper">
@@ -9748,8 +9774,257 @@
           </div>
         </div>
 
-        <div class="grid-2">
-          <!-- Calculator 1: Stoichiometry & Precursor Weigher -->
+        <!-- Workbench Navigation Tabs for Periodic Table Studio -->
+        <div class="pd-subtab-header-row" style="margin-bottom:14px;">
+          <div class="pd-subtab-bar" role="tablist" aria-label="Periodic Studio Workbench">
+            <button type="button" class="pd-subtab-btn tk-subtab-btn active" data-tk-sub="discover"
+              onclick="switchToolkitSubTab('discover', this)">
+              <span>🔍 Materials &amp; Formula Finder</span>
+              <span class="pd-subtab-pill">DB · New Prototypes</span>
+            </button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="dft"
+              onclick="switchToolkitSubTab('dft', this)">
+              <span>🧪 DFT, Crystal &amp; Bonding</span>
+              <span class="pd-subtab-pill">Units · Strain · Goldschmidt</span>
+            </button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="stoich"
+              onclick="switchToolkitSubTab('stoich', this)">
+              <span>⚖️ Stoichiometry &amp; Precursors</span>
+              <span class="pd-subtab-pill">Molar · Batch Weigher</span>
+            </button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="spec"
+              onclick="switchToolkitSubTab('spec', this)">
+              <span>🌈 Spectroscopy &amp; XRD Bragg</span>
+              <span class="pd-subtab-pill">eV–nm–cm⁻¹ · Scherrer</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 1: MATERIALS DISCOVERY & FORMULA SCREENER -->
+        <div id="tk-sub-discover" class="tk-subpane">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">🧬 Smart Materials Search &amp; New Structure Discovery</div>
+                <div style="font-size:12px; color:var(--text-muted);">
+                  Screen saved database entries, curated quantum 2D/3D crystal prototypes, or generate balanced candidate formulas directly from selected Periodic Table elements.
+                </div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span id="pt-discovery-count" class="badge badge-amber">0 matches</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="queryOnlineOptimadeCod()" title="Query open Crystallography Open Database (COD) OPTIMADE API">🌐 Query Online COD</button>
+              </div>
+            </div>
+
+            <!-- Selected Element Basket Bar -->
+            <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; margin-bottom:12px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
+                  <span style="font-size:12px; font-weight:800; color:#0f172a;">🧪 Element Basket:</span>
+                  <div id="pt-basket-chips" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"></div>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <select id="pt-el-mode" class="pt-ctrl-select" onchange="runMaterialsDiscovery()" title="How candidate formulas must match selected elements">
+                    <option value="any_selected" selected>Match ANY Selected (OR)</option>
+                    <option value="all_selected">Contains ALL Selected (AND)</option>
+                    <option value="exact_subset">Strict Subset Only (⊆ Basket)</option>
+                    <option value="ignore">Ignore Element Basket</option>
+                  </select>
+                  <input type="text" id="pt-exclude-el" class="pt-ctrl-input" style="width:140px;"
+                    placeholder="Exclude: Pb, Cd, Hg..." oninput="runMaterialsDiscovery()" title="Comma-separated elements to exclude (e.g. Pb, Cd)" />
+                </div>
+              </div>
+
+              <!-- Property & Structure Characteristic Filters -->
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+                <input type="text" id="pt-search-text" class="pt-ctrl-input"
+                  placeholder="Search formula, space group, keyword..." oninput="runMaterialsDiscovery()" />
+                <select id="pt-class-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  <option value="all">All Crystal Families</option>
+                  <option value="2D Monolayer">2D Monolayer / Nanosheet</option>
+                  <option value="Janus">Janus Asymmetric (MXY / MA₂Z₂Z'₂)</option>
+                  <option value="MA2Z4">MA₂Z₄ Layered Family</option>
+                  <option value="TMD">TMD (MX₂)</option>
+                  <option value="MXene">MXene (Mₙ₊₁XₙTₓ)</option>
+                  <option value="Perovskite">Perovskite (ABO₃ / ABX₃)</option>
+                  <option value="Heusler">Heusler / Hard Magnet</option>
+                  <option value="Oxide">Oxide / Battery / Wide-Gap</option>
+                  <option value="Topological">Topological / Semimetal</option>
+                </select>
+                <select id="pt-prop-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  <option value="all">All Target Properties</option>
+                  <option value="Ferroelectric">Ferroelectric / Polar (NCS)</option>
+                  <option value="Ferromagnetic">Ferromagnetic / Spin</option>
+                  <option value="High-MAE">High-MAE / Spintronic PMA</option>
+                  <option value="Piezoelectric">Piezoelectric / Valleytronic</option>
+                  <option value="Rashba">Rashba / Strong SOC</option>
+                  <option value="Semiconductor">Semiconductor (Non-Zero E_g)</option>
+                  <option value="Half-Metal">Half-Metal / Metallic</option>
+                  <option value="Topological">Topological / Weyl</option>
+                  <option value="Thermoelectric">Thermoelectric</option>
+                  <option value="Battery">Battery / Ion Conductor</option>
+                </select>
+                <select id="pt-dim-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  <option value="all">All Dimensions (2D + 3D)</option>
+                  <option value="2D">2D Layered / Monolayer</option>
+                  <option value="3D">3D Bulk Crystal</option>
+                </select>
+                <select id="pt-sym-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  <option value="all">All Symmetries</option>
+                  <option value="polar">Polar / Non-Centrosymmetric</option>
+                  <option value="centro">Centrosymmetric</option>
+                </select>
+                <select id="pt-eg-filter" class="pt-ctrl-select" onchange="runMaterialsDiscovery()">
+                  <option value="all">All Bandgaps E_g</option>
+                  <option value="metal">Metallic (E_g ≈ 0 eV)</option>
+                  <option value="narrow">Narrow Gap (0–1.5 eV)</option>
+                  <option value="visible">Visible / PV (1.5–3.2 eV)</option>
+                  <option value="wide">Wide-Bandgap (&gt; 3.2 eV)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Finder View Switcher: Known/DB Atlas vs Novel Generator -->
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="pd-subtab-btn pt-finder-mode-btn active" data-finder-mode="atlas"
+                  onclick="switchFinderViewMode('atlas', this)">
+                  <span>🗄️ Website DB &amp; Reference Crystal Atlas</span>
+                </button>
+                <button type="button" class="pd-subtab-btn pt-finder-mode-btn" data-finder-mode="novel"
+                  onclick="switchFinderViewMode('novel', this)">
+                  <span>🧬 Discover New Candidate Formulas &amp; Prototypes</span>
+                </button>
+              </div>
+              <span style="font-size:11.5px; color:#64748b;">1-click: Build 3D structure in CastAn, Simulate XRD, Weigh Batch or Export .CIF</span>
+            </div>
+
+            <div id="pt-cod-status" style="margin-top:8px; font-size:12px; color:#475569;"></div>
+            <div id="pt-discovery-results" class="pt-discovery-grid"></div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 2: MODERN DFT, CRYSTAL, STRAIN & BONDING TOOLS -->
+        <div id="tk-sub-dft" class="tk-subpane" style="display:none;">
+          <div class="grid-2">
+            <!-- Tool A: Multi-Domain DFT & Electric Field / MAE Unit Matrix -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">⚡ DFT Energy, Electric Field &amp; MAE Unit Matrix</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Bidirectional CASTEP / VASP energy, E-field bias &amp; magnetic anisotropy conversions</div>
+                </div>
+              </div>
+              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">Energy per Formula Unit / Atom / Mole</div>
+              <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); margin-bottom:12px;">
+                <div class="form-group"><label>eV</label><input type="number" id="dft-u-ev" value="1.0" step="any" oninput="updateDftUnitMatrix('ev')" /></div>
+                <div class="form-group"><label>meV</label><input type="number" id="dft-u-mev" value="1000" step="any" oninput="updateDftUnitMatrix('mev')" /></div>
+                <div class="form-group"><label>Hartree (Ha)</label><input type="number" id="dft-u-ha" value="0.036749" step="any" oninput="updateDftUnitMatrix('ha')" /></div>
+                <div class="form-group"><label>Rydberg (Ry)</label><input type="number" id="dft-u-ry" value="0.073499" step="any" oninput="updateDftUnitMatrix('ry')" /></div>
+                <div class="form-group"><label>kJ / mol</label><input type="number" id="dft-u-kj" value="96.485" step="any" oninput="updateDftUnitMatrix('kj')" /></div>
+                <div class="form-group"><label>kcal / mol</label><input type="number" id="dft-u-kcal" value="23.061" step="any" oninput="updateDftUnitMatrix('kcal')" /></div>
+              </div>
+              <hr style="border:none; border-top:1px solid var(--border-color); margin:10px 0;" />
+              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">Out-of-Plane Electric Field (CASTEP EFIELD / VCMA)</div>
+              <div class="form-grid" style="grid-template-columns:repeat(3, 1fr); margin-bottom:12px;">
+                <div class="form-group"><label>V / Å</label><input type="number" id="dft-ef-va" value="0.50" step="0.05" oninput="updateEfieldMatrix('va')" /></div>
+                <div class="form-group"><label>V / nm</label><input type="number" id="dft-ef-vnm" value="5.0" step="0.5" oninput="updateEfieldMatrix('vnm')" /></div>
+                <div class="form-group"><label>MV / cm</label><input type="number" id="dft-ef-mvcm" value="50.0" step="5" oninput="updateEfieldMatrix('mvcm')" /></div>
+              </div>
+              <hr style="border:none; border-top:1px solid var(--border-color); margin:10px 0;" />
+              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">MAE Unit Converter &amp; 10-nm Thermal Stability Δ</div>
+              <div class="form-grid" style="grid-template-columns:repeat(4, 1fr);">
+                <div class="form-group"><label>MAE (meV/f.u.)</label><input type="number" id="dft-mae-mev" value="1.85" step="0.1" oninput="updateMaeUnitMatrix()" /></div>
+                <div class="form-group"><label>Area A_ab (Å²)</label><input type="number" id="dft-mae-area" value="13.8" step="0.5" oninput="updateMaeUnitMatrix()" /></div>
+                <div class="form-group"><label>Thick t (nm)</label><input type="number" id="dft-mae-thick" value="0.80" step="0.05" oninput="updateMaeUnitMatrix()" /></div>
+                <div class="form-group"><label>Temp T (K)</label><input type="number" id="dft-mae-temp" value="300" step="10" oninput="updateMaeUnitMatrix()" /></div>
+              </div>
+              <div id="dft-mae-out" style="margin-top:8px; padding:9px 11px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:7px; font-size:12px; color:#1e3a8a;"></div>
+            </div>
+
+            <!-- Tool B: Crystal Lattice, Strain & k-Mesh Generator -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">💎 Crystal Cell, Biaxial Strain &amp; DFT k-Mesh</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Computes cell volume, theoretical XRD density, strained lattice &amp; Monkhorst-Pack grid</div>
+                </div>
+              </div>
+              <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
+                <div class="form-group">
+                  <label>Crystal System</label>
+                  <select id="crys-sys" onchange="updateCrystalBuilder()">
+                    <option value="hexagonal" selected>Hexagonal</option>
+                    <option value="cubic">Cubic</option>
+                    <option value="tetragonal">Tetragonal</option>
+                    <option value="orthorhombic">Orthorhombic</option>
+                    <option value="triclinic">General / Triclinic</option>
+                  </select>
+                </div>
+                <div class="form-group"><label>Formula</label><input type="text" id="crys-formula" value="MoSi2N4" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>Formula Units Z</label><input type="number" id="crys-z" value="1" min="1" step="1" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>a (Å)</label><input type="number" id="crys-a" value="2.91" step="0.01" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>b (Å)</label><input type="number" id="crys-b" value="2.91" step="0.01" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>c (Å)</label><input type="number" id="crys-c" value="22.0" step="0.1" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>Biaxial Strain ε (%)</label><input type="number" id="crys-strain" value="0.0" step="0.5" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group"><label>CASTEP Δk (2π·Å⁻¹)</label><input type="number" id="crys-dk" value="0.03" step="0.005" min="0.005" oninput="updateCrystalBuilder()" /></div>
+                <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:6px;">
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" id="crys-is2d" checked onchange="updateCrystalBuilder()" /> 2D Slab (k_z = 1)
+                  </label>
+                </div>
+              </div>
+              <input type="hidden" id="crys-al" value="90" /><input type="hidden" id="crys-be" value="90" /><input type="hidden" id="crys-ga" value="120" /><input type="hidden" id="crys-poisson" value="0.25" />
+              <div id="crys-results-box" style="margin-top:8px;"></div>
+            </div>
+
+            <!-- Tool C: Pauling Bond Character & Perovskite Tolerance Calculator -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🧭 Pauling Bond Ionicity &amp; Goldschmidt Perovskite Factor</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Predict A–B bonding nature (Δχ) and ABX₃ perovskite formability (t, μ)</div>
+                </div>
+              </div>
+              <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+                <div class="form-group"><label>Element A</label><input type="text" id="bond-el-a" value="Mo" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>Element B</label><input type="text" id="bond-el-b" value="S" oninput="updateBondAndPerovskiteCalc()" /></div>
+              </div>
+              <div id="bond-analysis-box" style="padding:8px 10px; border-radius:7px; background:#fefce8; border:1px solid #fde047; font-size:12px; margin-bottom:12px;"></div>
+              <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
+                <div class="form-group"><label>Perovskite A-Site</label><input type="text" id="perov-a" value="Ba" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>B-Site (Octahedral)</label><input type="text" id="perov-b" value="Ti" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>X-Site Anion</label><input type="text" id="perov-x" value="O" oninput="updateBondAndPerovskiteCalc()" /></div>
+              </div>
+              <div id="perov-tol-box" style="padding:8px 10px; border-radius:7px; background:#ecfdf5; border:1px solid #a7f3d0; font-size:12px;"></div>
+            </div>
+
+            <!-- Tool D: Magnetism, VEC & Slater-Pauling Spintronics Estimator -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🧲 Spin Moment, VEC &amp; Slater-Pauling Estimator</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Estimate valence electron concentration, Heusler Slater-Pauling moment &amp; saturation M_s</div>
+                </div>
+              </div>
+              <div class="form-grid" style="grid-template-columns:1.3fr 1fr 1fr;">
+                <div class="form-group"><label>Magnetic Formula</label><input type="text" id="mag-formula" value="Co2MnSi" oninput="updateMagneticSpinEstimator()" /></div>
+                <div class="form-group"><label>Unpaired e⁻ (0 = Auto SP)</label><input type="number" id="mag-unpaired" value="0" min="0" step="0.5" oninput="updateMagneticSpinEstimator()" /></div>
+                <div class="form-group"><label>Cell Volume (Å³)</label><input type="number" id="mag-vol" value="182.0" min="1" step="5" oninput="updateMagneticSpinEstimator()" /></div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('mag-formula').value='Co2MnSi'; document.getElementById('mag-unpaired').value=0; updateMagneticSpinEstimator()">Co₂MnSi</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('mag-formula').value='NiMnSb'; document.getElementById('mag-unpaired').value=0; updateMagneticSpinEstimator()">NiMnSb</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('mag-formula').value='CrI3'; document.getElementById('mag-unpaired').value=3; updateMagneticSpinEstimator()">CrI₃ (Cr³⁺)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('mag-formula').value='Fe3GeTe2'; document.getElementById('mag-unpaired').value=6; updateMagneticSpinEstimator()">Fe₃GeTe₂</button>
+              </div>
+              <div id="mag-results-box" style="padding:10px 12px; border-radius:7px; background:#fff1f2; border:1px solid #fecdd3; font-size:12px; color:#881337;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 3: STOICHIOMETRY & PRECURSORS (All Legacy IDs Preserved) -->
+        <div id="tk-sub-stoich" class="tk-subpane" style="display:none;">
           <div class="card">
             <div class="card-header">
               <div>
@@ -9799,9 +10074,11 @@
             <div id="precursor-rows-container"></div>
             <div id="precursor-summary-table" style="margin-top:12px; overflow-x:auto;"></div>
           </div>
+        </div>
 
-          <!-- Calculator 2: Photon Energy & XRD Bragg/Scherrer -->
-          <div style="display:flex; flex-direction:column; gap:20px;">
+        <!-- SUB-TAB 4: SPECTROSCOPY & XRD BRAGG (All Legacy IDs Preserved) -->
+        <div id="tk-sub-spec" class="tk-subpane" style="display:none;">
+          <div class="grid-2">
             <div class="card" style="margin-bottom:0;">
               <div class="card-header">
                 <div>
@@ -12591,15 +12868,17 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="xrd_simulator.js?v=284"
-    onerror="this.src='/static/xrd_simulator.js?v=284'"></script>
+  <script src="xrd_simulator.js?v=288"
+    onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
     onerror="this.src='/static/mae_analyzer.js?v=287'"></script>
+  <script src="periodic_studio.js?v=288"
+    onerror="this.src='/static/periodic_studio.js?v=288'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=287" onerror="this.src='/static/app.js?v=287'"></script>
+  <script src="app.js?v=288" onerror="this.src='/static/app.js?v=288'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

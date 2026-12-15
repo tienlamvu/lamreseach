@@ -927,6 +927,31 @@ function importXrdFromLibrarySelect() {
 }
 window.importXrdFromLibrarySelect = importXrdFromLibrarySelect;
 
+function importXrdFromCifText(name, cifText) {
+  if (!cifText) return;
+  if (typeof initXrdSimulatorTab === "function") initXrdSimulatorTab();
+  const crystal = parseXrdStructureText(cifText, `${name || "Prototype"}.cif`);
+  if (!crystal) {
+    if (typeof showToast === "function") showToast("Could not parse prototype CIF for XRD simulation.", "warning");
+    return;
+  }
+  if (XRD_SIM_STATE.cases.every(c => c.isDemo)) XRD_SIM_STATE.cases = [];
+  const id = `xrd_${XRD_SIM_STATE.nextId++}`;
+  XRD_SIM_STATE.cases.push({
+    id,
+    name: `${name || crystal.formula}`,
+    xVal: XRD_SIM_STATE.cases.length,
+    checked: true,
+    isDemo: false,
+    crystal,
+    sim: null
+  });
+  XRD_SIM_STATE.activeCaseId = id;
+  recomputeAndRenderXrd();
+  if (typeof showToast === "function") showToast(`📡 Simulating XRD for "${crystal.formula}" (${crystal.spaceGroup}).`, "success");
+}
+window.importXrdFromCifText = importXrdFromCifText;
+
 function importXrdFromCastAn() {
   const studio = window.CASTEP_STUDIO_STATE;
   let crystal = null;
