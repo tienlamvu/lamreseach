@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=284"
-    onerror="this.href='/static/styles.css?v=284'" />
+  <link rel="stylesheet" href="styles.css?v=285"
+    onerror="this.href='/static/styles.css?v=285'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -84,6 +84,7 @@
             <option value="castep">📊 CastAn</option>
             <option value="post-data">📐 Field &amp; Param Post-Processing</option>
             <option value="xrd">📡 X-ray diffraction</option>
+            <option value="mae">🧲 Magnetic Anisotropy Energy</option>
           </optgroup>
           <optgroup label="🎓 Theory &amp; Tools">
             <option value="dft-theory">🎓 DFT Theory</option>
@@ -169,6 +170,15 @@
                   <span class="nav-drop-text">
                     <span class="nav-drop-title">X-ray diffraction</span>
                     <span class="nav-drop-desc">Powder XRD Simulator, Bragg Reflections &amp; Phase Analyzer</span>
+                  </span>
+                </a>
+                <a class="nav-drop-item" role="menuitem" data-tab="mae"
+                  href="?tab=computation/other-tools/magnetic-anisotropy-energy"
+                  onclick="return handleNavTabClick(event, 'mae', this)">
+                  <span class="nav-drop-icon">🧲</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">Magnetic Anisotropy Energy</span>
+                    <span class="nav-drop-desc">Polar &amp; Azimuthal MAE, VCMA E-Field Sweep &amp; Bruno SOC</span>
                   </span>
                 </a>
               </div>
@@ -8450,6 +8460,346 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- TAB: MAGNETIC ANISOTROPY ENERGY (MAE) & VCMA ANALYZER (v285)     -->
+      <!-- ================================================================ -->
+      <section id="tab-mae" class="tab-pane">
+        <div class="pd-subtab-header-row">
+          <div class="pd-subtab-bar" role="tablist" aria-label="Magnetic Anisotropy Energy Views">
+            <button type="button" class="pd-subtab-btn active" data-mae-view="overview"
+              onclick="switchMaeSubView('overview', this)">
+              <span>🧲 Polar &amp; Azim</span>
+              <span class="pd-subtab-pill">2×3 (θ, φ)</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-mae-view="sweep"
+              onclick="switchMaeSubView('sweep', this)">
+              <span>📉 E-Field / VCMA</span>
+              <span class="pd-subtab-pill">Sweep · ξ</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-mae-view="surface3d"
+              onclick="switchMaeSubView('surface3d', this)">
+              <span>🌐 3D Surface</span>
+              <span class="pd-subtab-pill">E(θ, φ)</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-mae-view="orbital"
+              onclick="switchMaeSubView('orbital', this)">
+              <span>⚡ Bruno SOC</span>
+              <span class="pd-subtab-pill">Orbital · Spin</span>
+            </button>
+            <button type="button" class="pd-subtab-btn" data-mae-view="shape"
+              onclick="switchMaeSubView('shape', this)">
+              <span>⚛️ Shape MAE</span>
+              <span class="pd-subtab-pill">E_SOC + E_dip</span>
+            </button>
+          </div>
+          <button type="button" class="pd-subtab-url-btn" onclick="copyMaeToolShareUrl(this)"
+            title="Copy direct URL to Magnetic Anisotropy Energy Analyzer">🔗 Copy Tool Link</button>
+        </div>
+
+        <div class="pd-workspace-grid">
+          <aside class="pd-left-sidebar">
+            <div class="pd-side-card">
+              <div class="pd-side-hd">
+                <span>🧲 CASTEP &amp; MAE Input</span>
+                <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearMaeData()"
+                  title="Clear all loaded calculations">Clear</button>
+              </div>
+              <div id="mae-dropzone" class="xrd-dropzone"
+                onclick="document.getElementById('mae-file-input').click()">
+                <div class="xrd-drop-main">Drop CASTEP Results or Folder</div>
+                <div class="xrd-drop-sub">*.castep, *.param, *.cell, *.cif, *.xsd, *.csv (Multi-angle &amp; E-field)</div>
+              </div>
+              <input type="file" id="mae-file-input" style="display:none;" multiple
+                accept=".castep,.param,.cell,.cif,.xsd,.csv,.tsv,.txt,.json"
+                onchange="handleMaeFilesUpload(event, true, false)" />
+              <input type="file" id="mae-folder-input" style="display:none;" webkitdirectory directory multiple
+                onchange="handleMaeFilesUpload(event, false, true)" />
+
+              <div class="pd-side-btn-grid">
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                  onclick="document.getElementById('mae-file-input').click()"
+                  title="Upload multiple CASTEP files across orientations or electric fields">📂 Add Files</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn"
+                  onclick="document.getElementById('mae-folder-input').click()"
+                  title="Upload parent directory containing field/angle CASTEP subfolders">📁 Add Folder</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="importMaeFromCastAn()"
+                  title="Import loaded jobs from CastAn (Data Analysis)">🔬 From CastAn</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="addMaeManualPoint()"
+                  title="Add a custom (θ, φ, Energy) orientation point">➕ Add Point</button>
+              </div>
+
+              <div class="pd-side-field">
+                <label class="castep-field-lbl" for="mae-demo-select">Benchmark Dataset (Single &amp; Multi-Case)</label>
+                <div class="xrd-lib-row">
+                  <select id="mae-demo-select" class="castep-input">
+                    <option value="janus_efield_doping" selected>±1.0 V/Å × Doping (6-Panel)</option>
+                    <option value="efield_vcma_switch">E-Field VCMA (−1 → +1 V/Å)</option>
+                    <option value="single_case_fegt">Single Case: Fe₃GeTe₂ (2D PMA)</option>
+                    <option value="tetragonal_l10_fept">Tetragonal L1₀-FePt (Bulk PMA)</option>
+                    <option value="cubic_bcc_fe">Cubic BCC Fe ([100]/[110]/[111])</option>
+                  </select>
+                  <button type="button" class="pd-side-mini-btn" style="border-color:#b45309; color:#92400e;"
+                    onclick="loadMaeDemoPreset()" title="Load benchmark MAE dataset">✨ Demo</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="pd-side-card">
+              <div class="pd-side-hd">
+                <span>📚 Conditions (<span id="mae-series-count">0</span>)</span>
+                <div style="display:flex; gap:4px;">
+                  <button type="button" class="pd-side-mini-btn" onclick="setAllMaeSeriesChecked(true)"
+                    title="Enable all condition curves">All</button>
+                  <button type="button" class="pd-side-mini-btn" onclick="autoSplitMaeGroupsBySign()"
+                    title="Split +E / positive sweep into Panel (a,d) Solid and -E / negative into Panel (b,e) Dotted">±E Split</button>
+                  <button type="button" class="pd-side-mini-btn" onclick="sortMaeSeriesByParam()"
+                    title="Sort series by sweep parameter">⇅ X</button>
+                </div>
+              </div>
+              <div id="mae-series-list" class="xrd-cases-list">
+                <div style="font-size:11px; color:#64748b; padding:6px 2px;">Load CASTEP files/folder or select a Demo.</div>
+              </div>
+            </div>
+
+            <div class="pd-side-card">
+              <div class="pd-side-hd"><span>⚛️ Anisotropy Model &amp; Units</span></div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-model">Symmetry Model</label>
+                  <select id="mae-model" class="castep-input" onchange="recomputeAndRenderMae()">
+                    <option value="auto" selected>Auto (Symmetry Fit)</option>
+                    <option value="hex_polar">Hexagonal / Trigonal (6-fold)</option>
+                    <option value="tetragonal">Tetragonal / Square (4-fold)</option>
+                    <option value="orthorhombic">Orthorhombic (2-fold)</option>
+                    <option value="cubic">Cubic (K₁, K₂)</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-energy-type">CASTEP Energy</label>
+                  <select id="mae-energy-type" class="castep-input" onchange="recomputeAndRenderMae()">
+                    <option value="auto" selected>Auto (Best Avail.)</option>
+                    <option value="corrected">Finite-Basis Corr.</option>
+                    <option value="zeroK">Est. 0K (E−0.5TS)</option>
+                    <option value="final">Final Energy E</option>
+                    <option value="free">Free Energy (E−TS)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-polar-unit">Polar Unit (y–z)</label>
+                  <select id="mae-polar-unit" class="castep-input" onchange="renderMaeAll()">
+                    <option value="mev_fu" selected>meV / f.u.</option>
+                    <option value="uev_fu">µeV / f.u.</option>
+                    <option value="uev_atom">µeV / atom</option>
+                    <option value="mj_m2">mJ / m²</option>
+                    <option value="kj_m3">kJ / m³</option>
+                    <option value="mj_m3">MJ / m³</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-azim-unit">In-Plane Unit (x–y)</label>
+                  <select id="mae-azim-unit" class="castep-input" onchange="renderMaeAll()">
+                    <option value="uev_fu" selected>µeV / f.u.</option>
+                    <option value="mev_fu">meV / f.u.</option>
+                    <option value="uev_atom">µeV / atom</option>
+                    <option value="mj_m2">mJ / m²</option>
+                    <option value="kj_m3">kJ / m³</option>
+                  </select>
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-z-fu">Formula Units (Z)</label>
+                  <input type="number" id="mae-z-fu" class="castep-input-sm" value="1" min="0.25" max="64" step="0.25"
+                    onchange="recomputeAndRenderMae()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-area-a2">Area A_ab (Å²)</label>
+                  <input type="number" id="mae-area-a2" class="castep-input-sm" value="13.2" min="1" max="5000" step="0.1"
+                    onchange="recomputeAndRenderMae()" />
+                </div>
+              </div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-thick-nm">Thickness t (nm)</label>
+                  <input type="number" id="mae-thick-nm" class="castep-input-sm" value="0.72" min="0.1" max="100" step="0.05"
+                    onchange="recomputeAndRenderMae()" />
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-temp-k">Temp T (K)</label>
+                  <input type="number" id="mae-temp-k" class="castep-input-sm" value="300" min="1" max="2000" step="10"
+                    onchange="recomputeAndRenderMae()" />
+                </div>
+              </div>
+            </div>
+
+            <div class="pd-side-card">
+              <div class="pd-side-hd"><span>🎨 Display &amp; Export</span></div>
+              <div class="pd-side-grid-2">
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-polar-plane">Out-of-Plane</label>
+                  <select id="mae-polar-plane" class="castep-input" onchange="renderMaeAll()">
+                    <option value="yz" selected>y–z plane (φ=90°)</option>
+                    <option value="xz">x–z plane (φ=0°)</option>
+                  </select>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="mae-ref-zero">Zero Reference</label>
+                  <select id="mae-ref-zero" class="castep-input" onchange="renderMaeAll()">
+                    <option value="theta0" selected>E(θ=0°) / E_min</option>
+                    <option value="global_min">Global Minimum E_min</option>
+                    <option value="ip_zero">E(θ=90°) Ref</option>
+                  </select>
+                </div>
+              </div>
+              <div class="pd-side-chk-grid">
+                <label class="castep-chk-lbl"><input type="checkbox" id="mae-show-points" checked
+                    onchange="renderMaeAll()" /> DFT Markers</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="mae-show-grid" checked
+                    onchange="renderMaeAll()" /> Polar Grid</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="mae-include-shape"
+                    onchange="recomputeAndRenderMae()" /> + Shape E_dip</label>
+                <label class="castep-chk-lbl"><input type="checkbox" id="mae-direct-labels" checked
+                    onchange="renderMaeAll()" /> Rosette Labels</label>
+              </div>
+              <button type="button" class="btn btn-teal btn-sm pd-tb-btn"
+                style="width:100%; justify-content:center; margin-top:2px;" onclick="copyMaeHD()"
+                title="Copy publication-quality MAE figure (400–600 DPI PNG)">📋 Copy HD Image</button>
+              <div class="pd-side-btn-grid">
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="copyMaeTSV()">📋 TSV</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportMaePNG()">📷 PNG</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" onclick="exportMaeCSV()">💾 CSV</button>
+                <button type="button" class="btn btn-outline btn-sm pd-tb-btn" style="border-color:#0f766e; color:#0f766e;"
+                  onclick="exportMaeXLSX()">📗 Excel</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="pd-main-stage">
+            <div class="pd-stage-summary-strip">
+              <span>Analyzes magnetocrystalline anisotropy (MAE), polar/azimuthal angular energy landscapes, electric-field VCMA modulation, Bruno spin-orbit coupling, and dipolar shape anisotropy from CASTEP runs.</span>
+            </div>
+
+            <div class="xrd-kpi-grid">
+              <div class="tr-kpi-card" style="border-top-color:#b45309;">
+                <div class="tr-kpi-hd">Easy Axis &amp; Spin</div>
+                <div id="mae-kpi-easy" class="tr-kpi-main">—</div>
+                <div id="mae-kpi-easy-rows" class="tr-kpi-grid-rows">Load CASTEP MAE outputs or select a Demo.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#0f766e;">
+                <div class="tr-kpi-hd">Polar MAE (θ)</div>
+                <div id="mae-kpi-polar" class="tr-kpi-main">—</div>
+                <div id="mae-kpi-polar-rows" class="tr-kpi-grid-rows">Out-of-plane MAE = E(90°) − E(0°), K₁, K₂.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#2563eb;">
+                <div class="tr-kpi-hd">In-Plane ΔE(φ) &amp; H_k</div>
+                <div id="mae-kpi-azim" class="tr-kpi-main">—</div>
+                <div id="mae-kpi-azim-rows" class="tr-kpi-grid-rows">Azimuthal barrier, C_n symmetry &amp; anisotropy field.</div>
+              </div>
+              <div class="tr-kpi-card" style="border-top-color:#7c3aed;">
+                <div class="tr-kpi-hd">VCMA &amp; Shape Stability</div>
+                <div id="mae-kpi-vcma" class="tr-kpi-main">—</div>
+                <div id="mae-kpi-vcma-rows" class="tr-kpi-grid-rows">VCMA ξ, dipolar E_shape &amp; thermal Δ = KV/k_BT.</div>
+              </div>
+            </div>
+
+            <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+              <div class="pd-canvas-toolbar">
+                <div id="mae-canvas-title" class="pd-canvas-title">
+                  🧲 Polar &amp; Azimuthal Magnetic Anisotropy Energy Landscape
+                </div>
+                <div class="pd-zoom-ctrl">
+                  <button type="button" class="pd-zoom-btn" onclick="resetMaeViewport()"
+                    title="Reset zoom, pan &amp; 3D camera">↺ Reset View</button>
+                  <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusMaePlotFormat()"
+                    title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
+                </div>
+              </div>
+              <div style="width:100%; overflow-x:auto; text-align:center;">
+                <canvas id="mae-main-canvas"
+                  style="display:block; margin:0 auto; border:1px solid #e2e8f0; border-radius:8px; background:#ffffff; cursor:crosshair;"></canvas>
+              </div>
+              <div id="mae-plot-readout" class="pd-plot-readout-bar">
+                Hover over any polar rosette or angular curve to inspect θ, φ, MAE(θ), ΔE(φ), and anisotropy constants.
+              </div>
+            </div>
+
+            <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <div>
+                  <span style="font-size:14px; font-weight:800; color:#0f172a;">🧭 Fitted Anisotropy Constants &amp; Multi-Condition Summary</span>
+                  <span id="mae-series-table-badge" class="badge badge-blue" style="margin-left:8px;">0 conditions</span>
+                </div>
+                <button type="button" class="pd-sort-btn" onclick="exportMaeCSV()">💾 Export CSV</button>
+              </div>
+              <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                  <thead style="background:#f8fafc;">
+                    <tr>
+                      <th>condition / series</th>
+                      <th>group</th>
+                      <th>sweep x</th>
+                      <th>pts</th>
+                      <th>easy axis</th>
+                      <th>MAE_θ</th>
+                      <th>ΔE_φ max</th>
+                      <th>K₁</th>
+                      <th>K₂</th>
+                      <th>K_s (mJ/m²)</th>
+                      <th>M_tot (μ_B)</th>
+                      <th>μ₀H_k (T)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mae-series-tbody">
+                    <tr>
+                      <td colspan="12" style="text-align:center; padding:14px; color:#64748b;">
+                        Load CASTEP outputs or a Demo dataset to inspect fitted K₁, K₂, K_s, and multi-field trends.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" style="padding:14px 16px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <div>
+                  <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Extracted CASTEP Spin-Orientation Energies</span>
+                  <span id="mae-pts-count" class="badge badge-amber" style="margin-left:8px;">0 points</span>
+                </div>
+                <span style="font-size:11px; color:#64748b;">Angles (θ, φ) &amp; sweep series can be edited inline.</span>
+              </div>
+              <div style="overflow-x:auto; max-height:320px; border:1px solid #e2e8f0; border-radius:8px;">
+                <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                  <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                    <tr>
+                      <th>case / file</th>
+                      <th>condition</th>
+                      <th>θ (°)</th>
+                      <th>φ (°)</th>
+                      <th>axis dir</th>
+                      <th>E_tot (eV)</th>
+                      <th>ΔE (polar/azim)</th>
+                      <th>spin (μ_B)</th>
+                      <th>SOC</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="mae-points-tbody">
+                    <tr>
+                      <td colspan="10" style="text-align:center; padding:16px; color:#64748b;">
+                        No orientation points loaded yet.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
       <!-- RESEARCH & COMPUTATIONAL LAB LOGBOOK                             -->
       <!-- ================================================================ -->
       <section id="tab-lab-logbook" class="tab-pane">
@@ -12187,8 +12537,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=284"
-    onerror="this.src='/static/matsci_tools.js?v=284'"></script>
+  <script src="matsci_tools.js?v=285"
+    onerror="this.src='/static/matsci_tools.js?v=285'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -12207,11 +12557,13 @@
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="xrd_simulator.js?v=284"
     onerror="this.src='/static/xrd_simulator.js?v=284'"></script>
+  <script src="mae_analyzer.js?v=285"
+    onerror="this.src='/static/mae_analyzer.js?v=285'"></script>
   <script src="dft_theory.js?v=283"
     onerror="this.src='/static/dft_theory.js?v=283'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
-  <script src="app.js?v=284" onerror="this.src='/static/app.js?v=284'"></script>
+  <script src="app.js?v=285" onerror="this.src='/static/app.js?v=285'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

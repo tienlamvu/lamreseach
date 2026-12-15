@@ -9965,6 +9965,7 @@ function getPlotRendererForCanvas(canvasId) {
     case "pol-main-canvas": return typeof renderPolSweepAll === "function" ? renderPolSweepAll : null;
     case "opt-main-canvas": return typeof renderOptSweepAll === "function" ? renderOptSweepAll : null;
     case "xrd-main-canvas": return typeof renderXrdPlotCanvas === "function" ? renderXrdPlotCanvas : null;
+    case "mae-main-canvas": return typeof renderMaePlotCanvas === "function" ? renderMaePlotCanvas : null;
     default: return null;
   }
 }

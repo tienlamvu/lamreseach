@@ -24016,6 +24016,65 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   align-items: center;
 }
 
+/* ============================================================================
+   v285 Magnetic Anisotropy Energy (MAE) & VCMA UI Styling
+   ============================================================================ */
+.nav-submenu-panel {
+  min-width: 302px;
+  display: none;
+}
+.mae-series-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 44px 48px auto;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #fffdf9;
+  font-size: 11px;
+}
+.mae-series-row.xrd-case-active {
+  border-color: var(--primary, #b45309);
+  background: #fffbeb;
+}
+.mae-grp-btn {
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 4px;
+  font-size: 9.8px;
+  font-weight: 800;
+  cursor: pointer;
+  background: #eff6ff;
+  color: #1d4ed8;
+  text-align: center;
+}
+.mae-grp-btn.grp-b {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #be185d;
+}
+.mae-inline-inp {
+  width: 62px;
+  height: 22px;
+  padding: 1px 4px;
+  font-size: 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.mae-inline-text {
+  width: 112px;
+  height: 22px;
+  padding: 1px 5px;
+  font-size: 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+
 
 
 

@@ -108,6 +108,10 @@ const TAB_TITLES = {
     "X-Ray Diffraction (XRD) Simulator & Crystallographic Phase Analyzer",
     "Simulate powder XRD spectra, Bragg reflections, systematic absences, preferred orientation & experimental profile matching"
   ],
+  "mae": [
+    "Magnetic Anisotropy Energy (MAE) & VCMA Analyzer",
+    "Compute magnetocrystalline & dipolar shape anisotropy, polar/azimuthal energy surfaces, VCMA coefficients & Bruno SOC orbital moments"
+  ],
   "weekly-report": [
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
@@ -274,7 +278,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -286,6 +290,7 @@ const TAB_META = {
   "castep": ["📊", "Data Analysis"],
   "post-data": ["📐", "Post-Data Processing"],
   "xrd": ["📡", "X-ray diffraction"],
+  "mae": ["🧲", "Magnetic Anisotropy Energy"],
   "lab-logbook": ["📓", "Lab Logbook"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
@@ -338,6 +343,7 @@ const TAB_GROUP_MAP = {
   "castep": "computation",
   "post-data": "computation",
   "xrd": "computation",
+  "mae": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "literature": "research",
@@ -354,6 +360,7 @@ const TAB_URL_SLUGS = {
   "castep": "computation/data-analysis",
   "post-data": "computation/post-data-processing",
   "xrd": "computation/other-tools/x-ray-diffraction",
+  "mae": "computation/other-tools/magnetic-anisotropy-energy",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "literature": "research/references",
@@ -478,6 +485,12 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/other-tools/x-ray-diffraction": "xrd",
     "computation/xrd": "xrd",
     "computation/x-ray-diffraction": "xrd",
+    "mae": "mae",
+    "magnetic-anisotropy": "mae",
+    "magnetic-anisotropy-energy": "mae",
+    "other-tools/magnetic-anisotropy-energy": "mae",
+    "computation/other-tools/magnetic-anisotropy-energy": "mae",
+    "computation/mae": "mae",
     "logbook": "lab-logbook",
     "lab-logbook": "lab-logbook",
     "research/lab-logbook": "lab-logbook",
@@ -1082,6 +1095,8 @@ function switchTab(tabId, btnEl, opts = {}) {
     }
   } else if (tabId === "xrd") {
     if (typeof initXrdSimulatorTab === "function") initXrdSimulatorTab();
+  } else if (tabId === "mae") {
+    if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
   } else if (tabId === "toolkit") {
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
   } else if (tabId === "dft-theory") {
@@ -1115,7 +1130,7 @@ function switchTab(tabId, btnEl, opts = {}) {
     clearDftLectureUrlParam();
   }
   if (typeof syncIndependentSplitHeights === "function") {
-    const isSplitTab = (tabId === "post-data" || tabId === "xrd" || tabId === "literature" || tabId === "structures");
+    const isSplitTab = (tabId === "post-data" || tabId === "xrd" || tabId === "mae" || tabId === "literature" || tabId === "structures");
     document.body.classList.toggle("split-scroll-mode", isSplitTab);
     if (isSplitTab && window.innerWidth >= 1025 && window.scrollY > 0) {
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -1132,7 +1147,7 @@ function syncIndependentSplitHeights() {
 
   const activePane = document.querySelector(".tab-pane.active");
   const activeId = activePane ? activePane.id : "";
-  const isSplitTab = (activeId === "tab-post-data" || activeId === "tab-xrd" || activeId === "tab-literature" || activeId === "tab-structures");
+  const isSplitTab = (activeId === "tab-post-data" || activeId === "tab-xrd" || activeId === "tab-mae" || activeId === "tab-literature" || activeId === "tab-structures");
   document.body.classList.toggle("split-scroll-mode", isSplitTab);
 
   if (window.innerWidth < 1025) {
@@ -1160,6 +1175,10 @@ function syncIndependentSplitHeights() {
     if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
   } else if (activeId === "tab-xrd") {
     const visGrid = document.querySelector("#tab-xrd .pd-workspace-grid");
+    const h = calcVisibleH(visGrid, 12, 480);
+    if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
+  } else if (activeId === "tab-mae") {
+    const visGrid = document.querySelector("#tab-mae .pd-workspace-grid");
     const h = calcVisibleH(visGrid, 12, 480);
     if (h) rootStyle.setProperty("--pd-split-h", `${h}px`);
   } else if (activeId === "tab-literature") {

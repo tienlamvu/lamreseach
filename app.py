@@ -5347,6 +5347,11 @@ def serve_xrd_simulator_js():
     return FileResponse(str(FRONTEND_DIR / "xrd_simulator.js"))
 
 
+@app.get("/mae_analyzer.js")
+def serve_mae_analyzer_js():
+    return FileResponse(str(FRONTEND_DIR / "mae_analyzer.js"))
+
+
 @app.get("/index.html")
 def serve_index_html():
     return FileResponse(str(FRONTEND_DIR / "index.html"))
