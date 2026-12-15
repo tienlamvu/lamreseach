@@ -398,26 +398,23 @@ function _feInferDefectLabel(deltaN, rawName) {
 }
 
 function _feFormatDefectCanvasLabel(lbl) {
-  // Parse tokens like "V_N1" -> "V_{N1}", "Mo_P2" -> "Mo_{P2}", "P_N1" -> "P_{N1}"
-  const s = String(lbl || "");
-  if (s.includes("_") && !s.includes("_{")) {
-    const idx = s.indexOf("_");
-    return `${s.slice(0, idx)}_{${s.slice(idx + 1)}}`;
-  }
-  return s;
+  // Support standard & custom renamed defect/legend labels: "V_N1" -> "V_{N1}", "V_S^2+" -> "V_{S}^{2+}"
+  return String(lbl ?? "")
+    .replace(/_(?!\{)([A-Za-z0-9]+)/g, "_{$1}")
+    .replace(/\^(?!\{)([A-Za-z0-9+-]+)/g, "^{$1}");
 }
 
 function _feFormatDefectHtml(lbl) {
-  const s = _feEsc(lbl || "");
-  const m = s.match(/^([A-Za-z0-9]+)_([A-Za-z0-9]+)$/);
-  if (m) {
-    const subM = m[2].match(/^([A-Za-z]+)(\d+)$/);
-    if (subM) {
-      return `${m[1]}<sub>${subM[1]}<sub>${subM[2]}</sub></sub>`;
-    }
-    return `${m[1]}<sub>${m[2]}</sub>`;
+  const esc = _feEsc(lbl || "");
+  const exact = esc.match(/^([A-Za-z0-9]+)_([A-Za-z]+)(\d+)$/);
+  if (exact) {
+    return `${exact[1]}<sub>${exact[2]}<sub>${exact[3]}</sub></sub>`;
   }
-  return s;
+  return esc
+    .replace(/_\{([^}]+)\}/g, "<sub>$1</sub>")
+    .replace(/_([A-Za-z0-9]+)/g, "<sub>$1</sub>")
+    .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+    .replace(/\^([A-Za-z0-9+-]+)/g, "<sup>$1</sup>");
 }
 
 // ============================================================================
@@ -593,6 +590,7 @@ function loadFormationEnergyDemo(mode = "mosi2n2p2") {
           id: S.nextId++,
           name: `${sp.label}_E_${ez >= 0 ? "+" : ""}${ez.toFixed(1)}`,
           defectLabel: sp.label,
+          defaultLabel: sp.label,
           folder: `MoSSe_${sp.label}/E_${ez.toFixed(1)}`,
           formula: _feCountsToFormula(sp.counts),
           counts: { ...sp.counts },
@@ -697,6 +695,7 @@ function loadFormationEnergyDemo(mode = "mosi2n2p2") {
       id: S.nextId++,
       name: item.label,
       defectLabel: item.label,
+      defaultLabel: item.label,
       folder: `MoSi2N2P2_Defects/${item.label}`,
       formula: _feCountsToFormula(counts),
       counts,
@@ -839,7 +838,7 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
       });
     }
     c.deltaN = deltaN;
-    if (!c.isDemo) {
+    if (!c.isDemo && !c.isCustomLabel) {
       c.defectLabel = _feInferDefectLabel(deltaN, c.name);
     }
 
@@ -1124,8 +1123,11 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     width: c.width || st.lineWidth || 2.0
   }));
   ctx.font = `600 ${legFontPx}px ${st.fontFamily}`;
-  const maxLblW = legItems.length ? Math.max(...legItems.map(it => ctx.measureText(it.label).width)) : 60;
-  const legW = Math.min(180, Math.max(92, Math.ceil(maxLblW) + 50));
+  const measureLegW = (it) => (typeof measureSciText === "function"
+    ? measureSciText(ctx, it.sciLabel || it.label)
+    : ctx.measureText(it.label || "").width);
+  const maxLblW = legItems.length ? Math.max(...legItems.map(measureLegW)) : 60;
+  const legW = Math.min(260, Math.max(92, Math.ceil(maxLblW) + 52));
 
   const useRightOutsideLeg = S.legendOutside && (S.activeView === "chem_pot" || S.activeView === "field_sweep" || S.activeView === "conc_temp");
   const padL = 74;
@@ -1497,10 +1499,51 @@ function removeFeCaseById(id) {
 window.removeFeCaseById = removeFeCaseById;
 
 function updateFeCaseLabel(id, val) {
-  const c = window.FE_STUDIO_STATE.cases.find(x => x.id === id);
-  if (c) { c.defectLabel = String(val || "").trim() || c.name; _feDrawMainCanvas(); }
+  const S = window.FE_STUDIO_STATE;
+  const c = S.cases.find(x => x.id === id);
+  if (!c) return;
+  const clean = String(val ?? "").trim();
+  if (clean) {
+    c.defectLabel = clean;
+    c.isCustomLabel = true;
+  } else {
+    c.isCustomLabel = false;
+    c.defectLabel = c.defaultLabel || _feInferDefectLabel(c.deltaN, c.name);
+  }
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  if (S.sortMode === "name") {
+    S.cases.sort((a, b) => a.defectLabel.localeCompare(b.defectLabel));
+  }
+  renderFormationEnergyAll();
 }
 window.updateFeCaseLabel = updateFeCaseLabel;
+
+function startFeLabelEdit(id, btnEl) {
+  const S = window.FE_STUDIO_STATE;
+  const c = S.cases.find(x => x.id === id);
+  if (!c || !btnEl || !btnEl.parentElement) return;
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "castep-input-sm fe-label-edit-input";
+  inp.value = c.defectLabel || "";
+  inp.setAttribute("aria-label", "Rename defect and legend label");
+  let committed = false;
+  const finish = (save) => {
+    if (committed) return;
+    committed = true;
+    if (save) updateFeCaseLabel(id, inp.value);
+    else renderFormationEnergyAll();
+  };
+  inp.addEventListener("keydown", ev => {
+    if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+    else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+  });
+  inp.addEventListener("blur", () => finish(true));
+  btnEl.replaceWith(inp);
+  inp.focus();
+  inp.select();
+}
+window.startFeLabelEdit = startFeLabelEdit;
 
 function toggleAllFeCases(flag) {
   window.FE_STUDIO_STATE.cases.forEach(c => { c.checked = Boolean(flag); });
@@ -1652,8 +1695,13 @@ function renderFormationEnergyAll() {
             <td style="text-align:center;"><input type="checkbox" ${c.checked ? "checked" : ""} onchange="toggleFeCaseChecked(${c.id}, this.checked)" /></td>
             <td>
               <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700; color:#0f172a;">
-                <span style="width:18px; height:3px; background:${c.color}; display:inline-block;"></span>
-                <span>${_feFormatDefectHtml(c.defectLabel)}</span>
+                <span style="width:18px; height:3px; background:${c.color}; display:inline-block; flex-shrink:0;"></span>
+                <button type="button" class="fe-label-edit-btn" data-fe-label-id="${c.id}"
+                  onclick="startFeLabelEdit(${c.id}, this)"
+                  title="Click to rename defect &amp; legend label (e.g. N_P1, N_P2, V_N1 (top))">
+                  <span>${_feFormatDefectHtml(c.defectLabel)}</span>
+                  <span class="fe-label-edit-ico" aria-hidden="true">✎</span>
+                </button>
               </span>
             </td>
             <td style="font-size:11.5px; color:#475569;">${_feEsc(c.name)}</td>

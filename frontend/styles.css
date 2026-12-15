@@ -25230,6 +25230,58 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   }
 }
 
+/* Formation Energy Studio: inline defect & legend label rename (v301) */
+.fe-label-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  text-align: left;
+  line-height: 1.35;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.fe-label-edit-btn:hover,
+.fe-label-edit-btn:focus-visible {
+  background: var(--primary-soft, #fdf3dc);
+  border-color: #f0d7a7;
+  color: var(--primary-hover, #92400e);
+  outline: none;
+}
+.fe-label-edit-ico {
+  font-size: 10.5px;
+  color: #94a3b8;
+  opacity: 0.72;
+  line-height: 1;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+.fe-label-edit-btn:hover .fe-label-edit-ico {
+  opacity: 1;
+  color: var(--primary, #b45309);
+}
+.fe-label-edit-input {
+  width: 118px;
+  max-width: 100%;
+  height: 24px;
+  padding: 2px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1.5px solid var(--primary, #b45309);
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+
 
 
 
