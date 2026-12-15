@@ -15412,14 +15412,14 @@ textarea.dft-ed-code-surface::placeholder {
   background: transparent;
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 11.7px;
+  font-size: 11.4px;
   font-weight: 700;
-  padding: 5.5px 8.5px;
+  padding: 5px 7px;
   border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4.5px;
+  gap: 4px;
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.15s ease;

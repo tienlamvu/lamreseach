@@ -381,14 +381,16 @@ const POST_DATA_SUBTAB_SLUGS = {
   "rashba": "computation/post-data-processing/rashba-topology",
   "valley": "computation/post-data-processing/spin-valley-splitting",
   "polarization": "computation/post-data-processing/polarization",
-  "optics": "computation/post-data-processing/optics"
+  "optics": "computation/post-data-processing/optics",
+  "formation": "computation/post-data-processing/formation-energy"
 };
 const POST_DATA_SUBTAB_TITLES = {
   "distances": "Interlayer & Bond Distances",
   "rashba": "Rashba, Spin Texture & Topology",
   "valley": "Spin & Valley Splitting",
   "polarization": "Polarization & Ferroelectric Studio",
-  "optics": "Optical, Dielectric & Piezoelectric Sweep"
+  "optics": "Optical, Dielectric & Piezoelectric Sweep",
+  "formation": "Formation Energy & Chemical Potential"
 };
 const POST_DATA_SUBTAB_ALIASES = {
   "distances": "distances",
@@ -423,7 +425,12 @@ const POST_DATA_SUBTAB_ALIASES = {
   "piezoelectric": "optics",
   "optics-dielectric": "optics",
   "computation/post-data-processing/optics": "optics",
-  "computation/post-data-processing/optics-dielectric": "optics"
+  "computation/post-data-processing/optics-dielectric": "optics",
+  "formation": "formation",
+  "formation-energy": "formation",
+  "defect-formation": "formation",
+  "computation/post-data-processing/formation-energy": "formation",
+  "computation/post-data-processing/formation": "formation"
 };
 window.POST_DATA_SUBTAB_SLUGS = POST_DATA_SUBTAB_SLUGS;
 
@@ -480,6 +487,11 @@ const TAB_SLUG_TO_ID = (() => {
     "piezoelectric": "post-data",
     "computation/post-data-processing/optics": "post-data",
     "computation/post-data-processing/optics-dielectric": "post-data",
+    "formation": "post-data",
+    "formation-energy": "post-data",
+    "defect-formation": "post-data",
+    "computation/post-data-processing/formation-energy": "post-data",
+    "computation/post-data-processing/formation": "post-data",
     "xrd": "xrd",
     "x-ray-diffraction": "xrd",
     "xray-diffraction": "xrd",

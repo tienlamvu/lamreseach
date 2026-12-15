@@ -1,0 +1,1776 @@
+// ============================================================================
+// POST-DATA PROCESSING — SUB-TAB 6: FORMATION ENERGY & CHEMICAL POTENTIAL STUDIO
+// Parses CASTEP *.castep / *.cell / *.param folders (GeomOpt & Energy runs) for:
+//   1. Defect formation energies E_f vs chemical potential (Δμ_X) with multi-regime
+//      thermodynamic stability bounds (e.g. N-rich / P-rich / Mo-rich)
+//   2. Electric-field-dependent & strain-dependent formation energies ΔE_f(E_z)
+//   3. Charged defect transition levels ε(q/q') vs electronic Fermi level E_F
+//   4. Host formation enthalpy ΔH_f, equilibrium defect concentration c(T),
+//      Publication canvas plots (PlotViewportEngine + PlotLegendPlacer), & XLSX/TSV
+// ============================================================================
+
+window.FE_STUDIO_STATE = {
+  pristines: [],          // [{ id, name, folder, formula, counts, energyEv, corrEv, zeroKEv, freeEv, efieldVec, paramVal, paramUnit, paramSource, isDemo, source }]
+  cases: [],              // [{ id, name, defectLabel, folder, formula, counts, deltaN, energyEv, corrEv, zeroKEv, freeEv, chargeQ, vbmEv, egapEv, efieldVec, paramVal, checked, color, dash, width, isDemo, source }]
+  elementRefs: {},        // Element -> { mu0, slopeA, constB, minMu, maxMu, cutoffActive, source }
+  activeView: "chem_pot", // "chem_pot" | "rich_poor" | "field_sweep" | "conc_temp"
+  energyPref: "auto",     // "auto" | "corrected" | "zeroK" | "final" | "free"
+  axisElement: "Mo",      // Swept element X on x-axis (Δμ_X)
+  muMin: -1.52,
+  muMax: 0.0,
+  boundX: -1.02,
+  boundLabel: "P-rich",
+  leftLabel: "N-rich",
+  rightLabel: "Mo-rich",
+  showBoundLine: true,
+  clipAtBound: true,
+  tempK: 1000,
+  fermiEv: 0.0,
+  legendOutside: true,
+  showZeroRef: false,
+  showFieldDelta: false,
+  fieldAxisName: "Electric field",
+  fieldAxisUnit: "V/Å",
+  sortMode: "min_ef",     // "min_ef" | "name" | "param"
+  bound: false,
+  nextId: 1,
+  activeDemo: "",
+  summary: null
+};
+
+const FE_DEFAULT_LINE_PALETTE = [
+  { color: "#0f172a", dash: [] },
+  { color: "#475569", dash: [8, 4] },
+  { color: "#1d4ed8", dash: [] },
+  { color: "#0ea5e9", dash: [8, 4] },
+  { color: "#15803d", dash: [10, 3, 2, 3] },
+  { color: "#22c55e", dash: [2, 3] },
+  { color: "#dc2626", dash: [2, 3] },
+  { color: "#d946ef", dash: [10, 3, 2, 3] },
+  { color: "#ec4899", dash: [2, 3] },
+  { color: "#6b21a8", dash: [10, 3, 2, 3] },
+  { color: "#581c87", dash: [2, 3] },
+  { color: "#7f1d1d", dash: [10, 3, 2, 3] },
+  { color: "#64748b", dash: [8, 4] },
+  { color: "#0f766e", dash: [8, 4] },
+  { color: "#c2410c", dash: [10, 3, 2, 3] }
+];
+
+// Built-in DFT reference chemical potentials (PBE-style fallback if user doesn't upload bulk ref folders)
+const FE_FALLBACK_MU0 = {
+  H: -15.86, Li: -191.42, B: -78.15, C: -155.82, N: -273.65, O: -435.12, F: -662.40,
+  Na: -1309.50, Mg: -975.20, Al: -107.30, Si: -108.45, P: -183.12, S: -286.30, Cl: -409.10,
+  K: -764.10, Ca: -1005.30, Ti: -1604.20, V: -1956.80, Cr: -2375.60, Mn: -644.10, Fe: -867.20,
+  Co: -1039.50, Ni: -1356.10, Cu: -1336.90, Zn: -1711.20, Ga: -2062.80, Ge: -109.10, As: -179.40,
+  Se: -254.95, Br: -367.20, Zr: -1291.40, Nb: -1564.90, Mo: -1924.80, Ru: -2590.10, Pd: -3460.50,
+  Ag: -1035.70, Sn: -96.50, Sb: -151.30, Te: -222.40, I: -332.50, W: -1868.40, Pt: -718.50,
+  Au: -912.60, Pb: -119.30, Bi: -162.80
+};
+
+function _feEsc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function _feCleanZero(v, dec = 4) {
+  if (!Number.isFinite(v)) return 0;
+  const eps = 0.5 * Math.pow(10, -dec);
+  return Math.abs(v) < eps ? 0 : v;
+}
+
+function _fePubMinus(str) {
+  if (typeof formatPubMinus === "function") return formatPubMinus(str);
+  return String(str ?? "").replace(/-/g, "\u2212");
+}
+
+function _feFmtSigned(v, dec = 3) {
+  if (!Number.isFinite(v)) return "—";
+  const c = _feCleanZero(v, dec);
+  return _fePubMinus((c >= 0 ? "+" : "") + c.toFixed(dec));
+}
+
+function _feFmtFixed(v, dec = 3) {
+  if (!Number.isFinite(v)) return "—";
+  return _fePubMinus(_feCleanZero(v, dec).toFixed(dec));
+}
+
+function _feFmtSci(v, dec = 2) {
+  if (!Number.isFinite(v) || v <= 0) return v === 0 ? "0" : "—";
+  const exp = Math.floor(Math.log10(v));
+  const man = v / Math.pow(10, exp);
+  return `${man.toFixed(dec)}×10^${exp}`;
+}
+
+function _feFormatFormulaHtml(f) {
+  return _feEsc(f || "Material").replace(/([A-Za-z\)])(\d+)/g, "$1<sub>$2</sub>");
+}
+
+function _feCountsToFormula(counts) {
+  const entries = Object.entries(counts || {}).filter(([, n]) => n > 0);
+  if (!entries.length) return "Unknown";
+  const order = (el) => (el === "C" ? "000" : (el === "H" ? "001" : el));
+  entries.sort((a, b) => order(a[0]).localeCompare(order(b[0])));
+  return entries.map(([el, n]) => `${el}${n > 1 ? n : ""}`).join("");
+}
+
+function _feCountsReduceGcd(counts) {
+  const vals = Object.values(counts || {}).filter(v => v > 0);
+  if (!vals.length) return { fu: {}, zFu: 1 };
+  const gcd2 = (a, b) => (b === 0 ? a : gcd2(b, a % b));
+  let g = vals[0];
+  for (let i = 1; i < vals.length; i++) g = gcd2(g, vals[i]);
+  const fu = {};
+  Object.entries(counts).forEach(([el, v]) => {
+    if (v > 0) fu[el] = Math.round(v / g);
+  });
+  return { fu, zFu: g };
+}
+
+function _feGetPlotStyle() {
+  if (typeof getCastepPlotStyle === "function") return getCastepPlotStyle();
+  return {
+    fontFamily: '"Times New Roman", Times, Georgia, serif',
+    titleSize: 14, axisLabelSize: 13, tickSize: 11.5, legendSize: 11,
+    borderWidth: 1.6, lineWidth: 2.0, tickDir: "in", gridMode: "subtle",
+    inkColor: "#0f172a", boldAxes: true, exportScale: 4
+  };
+}
+
+function _feDrawSci(ctx, text, x, y, opts = {}) {
+  if (typeof _polDrawSci === "function") {
+    return _polDrawSci(ctx, text, x, y, opts);
+  }
+  ctx.fillText(String(text ?? ""), x, y);
+}
+
+function _feDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLbl, yLbl, title, st, opts = {}) {
+  if (typeof _polDrawBoxAxes === "function") {
+    return _polDrawBoxAxes(ctx, px, py, pw, ph, xLo, xHi, yLo, yHi, xLbl, yLbl, title, st, opts);
+  }
+  const toX = (x) => px + ((x - xLo) / Math.max(1e-12, xHi - xLo)) * pw;
+  const toY = (y) => py + ph - ((y - yLo) / Math.max(1e-12, yHi - yLo)) * ph;
+  ctx.strokeStyle = st.inkColor; ctx.lineWidth = st.borderWidth;
+  ctx.strokeRect(px, py, pw, ph);
+  return { px, py, pw, ph, xLo, xHi, yLo, yHi, toX, toY };
+}
+
+// ============================================================================
+// 1. CASTEP Folder & File Parser (Energies, Species Counts, Charge, E-Field)
+// ============================================================================
+
+function _feCleanElement(raw) {
+  if (typeof castepCleanElement === "function") return castepCleanElement(raw);
+  const s = String(raw || "").trim().replace(/[^A-Za-z]/g, "");
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
+function _feParseCastepCaseTexts(nameHint, texts) {
+  const cTxt = String(texts.castep || "");
+  const cellTxt = String(texts.cell || "");
+  const paramTxt = String(texts.param || "");
+
+  // Reuse existing CASTEP parsers cleanly where available
+  const logInfo = (cTxt && typeof parseCastepOutputLog === "function") ? parseCastepOutputLog(cTxt) : null;
+  const polarInfo = ((cTxt || cellTxt || paramTxt) && typeof parseCastepPolarizationData === "function")
+    ? parseCastepPolarizationData(cTxt, paramTxt, cellTxt)
+    : null;
+  const cellInfo = (cellTxt && typeof parseCastepCellText === "function")
+    ? parseCastepCellText(cellTxt, nameHint)
+    : null;
+
+  const grabLast = (str, re) => {
+    const m = [...str.matchAll(re)];
+    return m.length ? parseFloat(m[m.length - 1][1]) : null;
+  };
+
+  // 1) Extract all CASTEP energy variants from *.castep
+  const corrE = grabLast(cTxt, /Total energy corrected for finite basis set\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  const zeroKE = grabLast(cTxt, /NB est\.\s*0K energy\s*\(E-0\.5TS\)\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  const freeE = grabLast(cTxt, /Final free energy\s*\(E-TS\)\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  const dispE = polarInfo?.dispEnergyEv ?? grabLast(cTxt, /Dispersion corrected final energy\*,\s*Ecor\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi);
+  let finalE = polarInfo?.finalEnergyEv ?? grabLast(cTxt, /Final energy(?:,\s*E)?\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi) ?? logInfo?.totalEnergyEv;
+  if (!Number.isFinite(finalE) && Array.isArray(logInfo?.scfCycles) && logInfo.scfCycles.length) {
+    finalE = logInfo.scfCycles[logInfo.scfCycles.length - 1].energy;
+  }
+
+  // Fallback energy parsing from simple numeric summary / CSV / DAT / XCD if *.castep omitted
+  if (!Number.isFinite(finalE) && !Number.isFinite(corrE) && !Number.isFinite(zeroKE) && texts.extraTxt) {
+    const m = String(texts.extraTxt).match(/(?:energy|etot|e_tot)\s*[:=,\t]\s*([+-]?[\d.eE+-]+)/i);
+    if (m) finalE = parseFloat(m[1]);
+  }
+
+  // 2) Extract per-species atom counts reliably from Cell Contents, logInfo.atoms, polarInfo.atoms, or cellInfo.atoms
+  const counts = {};
+  const speciesMatches = [...cTxt.matchAll(/Total number of ions in cell\s*=\s*(\d+)/gi)];
+  const cellContentsBlocks = [...cTxt.matchAll(/Cell Contents[\s\S]*?(?:Fractional coordinates|Total number of ions in cell)[\s\S]*?x\s*x+[\s\S]*?(?=Unit Cell|Details of calculation|$)/gi)];
+  if (cellInfo?.atoms?.length) {
+    cellInfo.atoms.forEach(a => {
+      const el = _feCleanElement(a.element);
+      if (el) counts[el] = (counts[el] || 0) + 1;
+    });
+  } else if (polarInfo?.atoms?.length) {
+    polarInfo.atoms.forEach(a => {
+      const el = _feCleanElement(a.el);
+      if (el) counts[el] = (counts[el] || 0) + 1;
+    });
+  } else if (logInfo?.atoms?.length) {
+    logInfo.atoms.forEach(a => {
+      const el = _feCleanElement(a.element);
+      if (el) counts[el] = (counts[el] || 0) + 1;
+    });
+  } else if (cTxt) {
+    // Parse "Total number of species in cell" or "Element   u   v   w" fallback
+    const ionLines = [...cTxt.matchAll(/^\s*x\s+([A-Za-z]{1,2})\s+\d+\s+[+-]?[\d.]+\s+[+-]?[\d.]+\s+[+-]?[\d.]+\s+x/gm)];
+    const seenIdx = new Set();
+    for (const m of ionLines) {
+      const el = _feCleanElement(m[1]);
+      if (el) counts[el] = (counts[el] || 0) + 1;
+    }
+    if (!Object.keys(counts).length && speciesMatches.length) {
+      // Nothing granular; leave empty
+    }
+  }
+
+  // 3) Charge q, E-field [Ex, Ey, Ez], Functional, Convergence, Bandgap / VBM
+  let chargeQ = 0;
+  const qParam = paramTxt.match(/^\s*charge\s*[:=]\s*([+-]?[\d.]+)/im);
+  const qCastep = cTxt.match(/net charge of system\s*:\s*([+-]?[\d.]+)/i)
+    || cTxt.match(/Total charge\s*[:=]\s*([+-]?[\d.]+)/i);
+  if (qParam) chargeQ = Math.round(parseFloat(qParam[1]) * 100) / 100;
+  else if (qCastep) chargeQ = Math.round(parseFloat(qCastep[1]) * 100) / 100;
+
+  let efieldVec = polarInfo?.appliedEfield || null;
+  if (!efieldVec) {
+    const efRe = /%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%endblock\s+external_efield/i;
+    const efM = cellTxt.match(efRe) || paramTxt.match(efRe) || cTxt.match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i);
+    if (efM) efieldVec = [parseFloat(efM[1]), parseFloat(efM[2]), parseFloat(efM[3])];
+  }
+
+  // Extract sweep E_z / numeric tag from folder name if EXTERNAL_EFIELD isn't printed
+  let paramVal = null, paramSource = "name";
+  if (efieldVec && efieldVec.some(v => Number.isFinite(v))) {
+    const ez = Number.isFinite(efieldVec[2]) ? efieldVec[2] : 0;
+    const mag = Math.hypot(efieldVec[0] || 0, efieldVec[1] || 0, ez);
+    paramVal = Math.abs(ez) >= 1e-6 ? ez : mag;
+    paramSource = "EXTERNAL_EFIELD";
+  } else {
+    const nm = String(nameHint || "").match(/(?:^|[_\-\/\s])(?:E|Ef|Ez|field)[_=:\-\s]*([+-]?\d+(?:\.\d+)?)/i)
+      || String(nameHint || "").match(/([+-]\d+(?:\.\d+)?)\s*(?:V|eV|VA)?/i);
+    if (nm) {
+      paramVal = parseFloat(nm[1]);
+      paramSource = "folder_tag";
+    }
+  }
+
+  const scfFailed = /Warning:\s*electronic minimisation did not converge|SCF cycle did not converge/i.test(cTxt);
+  const converged = !scfFailed && (Number.isFinite(corrE) || Number.isFinite(zeroKE) || Number.isFinite(finalE) || /SCF converged|Geometry optimization completed/i.test(cTxt));
+  const formula = _feCountsToFormula(counts);
+  const totalAtoms = Object.values(counts).reduce((a, b) => a + b, 0);
+
+  return {
+    name: nameHint,
+    folder: nameHint,
+    formula,
+    counts,
+    totalAtoms,
+    energyEv: finalE,
+    corrEv: corrE,
+    zeroKEv: zeroKE,
+    freeEv: freeE,
+    dispEv: dispE,
+    fermiEv: logInfo?.fermiEnergyEv ?? polarInfo?.fermiEv ?? null,
+    functional: logInfo?.functional || polarInfo?.xcFunctional || "GGA-PBE",
+    cutoffEv: logInfo?.cutoffEv ?? polarInfo?.cutoffEv ?? null,
+    kmesh: logInfo?.kpointGrid || polarInfo?.kmesh || "",
+    spaceGroup: logInfo?.spaceGroup || polarInfo?.spaceGroup || "",
+    chargeQ: Number.isFinite(chargeQ) ? chargeQ : 0,
+    efieldVec,
+    paramVal,
+    paramSource,
+    converged
+  };
+}
+
+function _feSelectPreferredEnergy(rec, pref = "auto") {
+  if (!rec) return { val: null, kind: "Missing" };
+  const map = {
+    corrected: { val: rec.corrEv, kind: "Finite-Basis Corr." },
+    zeroK:     { val: rec.zeroKEv, kind: "Est. 0K (E−0.5TS)" },
+    disp:      { val: rec.dispEv, kind: "Dispersion Corr. Ecor" },
+    final:     { val: rec.energyEv, kind: "Final Energy E" },
+    free:      { val: rec.freeEv, kind: "Free Energy (E−TS)" }
+  };
+  if (pref !== "auto" && map[pref] && Number.isFinite(map[pref].val)) {
+    return map[pref];
+  }
+  for (const k of ["corrected", "zeroK", "disp", "final", "free"]) {
+    if (Number.isFinite(map[k].val)) return map[k];
+  }
+  if (Number.isFinite(rec.customE)) return { val: rec.customE, kind: "Manual" };
+  return { val: null, kind: "Missing" };
+}
+
+function _feGroupUploadFiles(fileList) {
+  const files = Array.from(fileList || []);
+  const groups = new Map();
+  for (const f of files) {
+    const rel = String(f.webkitRelativePath || f.name || "").replace(/\\/g, "/");
+    const parts = rel.split("/").filter(Boolean);
+    let key = "";
+    if (parts.length >= 2) {
+      // Parent folder / case subfolder
+      key = parts.slice(0, -1).join("/");
+    } else {
+      // Individual files grouped by seed name before extension
+      key = f.name.replace(/\.(castep|cell|param|cif|xsd|txt|dat|csv)$/i, "");
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ file: f, rel, base: f.name });
+  }
+  return groups;
+}
+
+async function _feReadGroupedCastepCases(fileList) {
+  const groups = _feGroupUploadFiles(fileList);
+  const parsed = [];
+  for (const [grpPath, items] of groups.entries()) {
+    const shortName = grpPath.split("/").pop() || grpPath;
+    const buckets = { castep: "", cell: "", param: "", extraTxt: "" };
+    // Sort so main seed files matching folder or largest .castep win cleanly
+    const sorted = [...items].sort((a, b) => (b.file.size || 0) - (a.file.size || 0));
+    for (const it of sorted) {
+      const low = it.base.toLowerCase();
+      if (!/\.(castep|cell|param|txt|dat|csv|log)$/i.test(low)) continue;
+      if (it.file.size > 40 * 1024 * 1024) continue; // skip huge files safely
+      const txt = await it.file.text();
+      if (low.endsWith(".castep") && !buckets.castep) buckets.castep = txt;
+      else if (low.endsWith(".cell") && !buckets.cell) buckets.cell = txt;
+      else if (low.endsWith(".param") && !buckets.param) buckets.param = txt;
+      else if (!buckets.extraTxt) buckets.extraTxt = txt;
+    }
+    if (!buckets.castep && !buckets.cell && !buckets.param && !buckets.extraTxt) continue;
+    const rec = _feParseCastepCaseTexts(shortName, buckets);
+    rec.folder = grpPath;
+    rec.source = buckets.castep ? "CASTEP *.castep" : "CASTEP *.cell/*.param";
+    const eCheck = _feSelectPreferredEnergy(rec, "auto");
+    if (Number.isFinite(eCheck.val) || rec.totalAtoms > 0) {
+      parsed.push(rec);
+    }
+  }
+  return parsed;
+}
+
+// Automatically format readable defect notation from deltaN map + fallback name
+function _feInferDefectLabel(deltaN, rawName) {
+  const cleanName = String(rawName || "").trim();
+  const entries = Object.entries(deltaN || {}).filter(([, v]) => Math.abs(v) > 1e-6);
+  if (!entries.length) {
+    // Same stoichiometry -> Pristine or E-field / Strain case
+    return cleanName || "Pristine";
+  }
+  const removed = entries.filter(([, v]) => v < 0).map(([el, v]) => [el, Math.round(-v)]);
+  const added = entries.filter(([, v]) => v > 0).map(([el, v]) => [el, Math.round(v)]);
+  // Extract optional site suffix like _1, _2, N1, P2 from folder name
+  const siteSuffixM = cleanName.match(/([1-9])\s*$/);
+  const siteIdx = siteSuffixM ? siteSuffixM[1] : "";
+
+  // Single vacancy: 1 atom removed, 0 added -> V_El
+  if (removed.length === 1 && removed[0][1] === 1 && !added.length) {
+    return `V_${removed[0][0]}${siteIdx}`;
+  }
+  // Single antisite / substitution: 1 added, 1 removed -> Add_Rem
+  if (added.length === 1 && added[0][1] === 1 && removed.length === 1 && removed[0][1] === 1) {
+    return `${added[0][0]}_${removed[0][0]}${siteIdx}`;
+  }
+  // Single interstitial / adatom: 1 added, 0 removed -> El_i
+  if (added.length === 1 && added[0][1] === 1 && !removed.length) {
+    return `${added[0][0]}_i${siteIdx}`;
+  }
+  // Multi-defect fallback: keep clean folder name
+  return cleanName || entries.map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(" ");
+}
+
+function _feFormatDefectCanvasLabel(lbl) {
+  // Parse tokens like "V_N1" -> "V_{N1}", "Mo_P2" -> "Mo_{P2}", "P_N1" -> "P_{N1}"
+  const s = String(lbl || "");
+  if (s.includes("_") && !s.includes("_{")) {
+    const idx = s.indexOf("_");
+    return `${s.slice(0, idx)}_{${s.slice(idx + 1)}}`;
+  }
+  return s;
+}
+
+function _feFormatDefectHtml(lbl) {
+  const s = _feEsc(lbl || "");
+  const m = s.match(/^([A-Za-z0-9]+)_([A-Za-z0-9]+)$/);
+  if (m) {
+    const subM = m[2].match(/^([A-Za-z]+)(\d+)$/);
+    if (subM) {
+      return `${m[1]}<sub>${subM[1]}<sub>${subM[2]}</sub></sub>`;
+    }
+    return `${m[1]}<sub>${m[2]}</sub>`;
+  }
+  return s;
+}
+
+// ============================================================================
+// 2. Upload Handlers (Pristine Host, Defects, Elemental Refs, CastAn & Demos)
+// ============================================================================
+
+async function handleFeFolderUpload(evt, role = "defect", append = true) {
+  const files = evt?.target?.files;
+  if (!files || !files.length) return;
+  try {
+    const parsed = await _feReadGroupedCastepCases(files);
+    if (!parsed.length) {
+      if (typeof showToast === "function") showToast("No valid CASTEP *.castep / *.cell files found in selection.", "warn");
+      return;
+    }
+    await _feIngestParsedRecords(parsed, role, append);
+  } finally {
+    if (evt?.target) evt.target.value = "";
+  }
+}
+window.handleFeFolderUpload = handleFeFolderUpload;
+
+async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
+  const S = window.FE_STUDIO_STATE;
+  if (!append) {
+    if (role === "pristine") S.pristines = [];
+    else if (role === "defect") S.cases = [];
+  }
+
+  if (role === "reference") {
+    let addedRefs = 0;
+    parsed.forEach(rec => {
+      const els = Object.keys(rec.counts || {});
+      const eObj = _feSelectPreferredEnergy(rec, S.energyPref);
+      if (els.length === 1 && rec.totalAtoms > 0 && Number.isFinite(eObj.val)) {
+        const el = els[0];
+        const mu0 = eObj.val / rec.totalAtoms;
+        const prev = S.elementRefs[el] || { slopeA: 0, constB: 0, minMu: null, maxMu: 0 };
+        S.elementRefs[el] = { ...prev, mu0, source: `${rec.name} (${rec.totalAtoms} at.)` };
+        addedRefs++;
+      }
+    });
+    _feNormalizeElementRefsAndThermodynamics();
+    renderFormationEnergyAll();
+    if (typeof showToast === "function") showToast(`Loaded ${addedRefs} elemental reference chemical potential(s) μ⁰!`, "success");
+    return;
+  }
+
+  if (role === "pristine") {
+    parsed.forEach(rec => {
+      S.pristines.push({ ...rec, id: S.nextId++, isDemo: false });
+    });
+    _feNormalizeElementRefsAndThermodynamics();
+    renderFormationEnergyAll();
+    if (typeof showToast === "function") showToast(`Loaded ${parsed.length} Pristine host calculation(s).`, "success");
+    return;
+  }
+
+  // role === "defect" (auto-detects whether user dropped Pristine + Defects together!)
+  let addedPrist = 0, addedCases = 0, addedRefs = 0;
+  for (const rec of parsed) {
+    const els = Object.keys(rec.counts || {});
+    if (els.length === 1 && /\b(ref|bulk|elem|gas|n2|mu0)\b/i.test(rec.name) && rec.totalAtoms > 0) {
+      const eObj = _feSelectPreferredEnergy(rec, S.energyPref);
+      if (Number.isFinite(eObj.val)) {
+        const el = els[0];
+        const prev = S.elementRefs[el] || { slopeA: 0, constB: 0, minMu: null, maxMu: 0 };
+        S.elementRefs[el] = { ...prev, mu0: eObj.val / rec.totalAtoms, source: rec.name };
+        addedRefs++;
+        continue;
+      }
+    }
+    if (/^(pristine|perfect|host|pure|ideal|bulk_host)(?:[_\-\s]|$)/i.test(rec.name) && !/defect|vac|v_|sub/i.test(rec.name)) {
+      S.pristines.push({ ...rec, id: S.nextId++, isDemo: false });
+      addedPrist++;
+    } else {
+      const sty = FE_DEFAULT_LINE_PALETTE[S.cases.length % FE_DEFAULT_LINE_PALETTE.length];
+      S.cases.push({
+        ...rec,
+        id: S.nextId++,
+        defectLabel: rec.name,
+        deltaN: {},
+        checked: true,
+        color: sty.color,
+        dash: sty.dash,
+        width: 2.0,
+        vbmEv: 0,
+        egapEv: 1.5,
+        eCorrQ: 0,
+        isDemo: false
+      });
+      addedCases++;
+    }
+  }
+  _feNormalizeElementRefsAndThermodynamics();
+  renderFormationEnergyAll();
+  if (typeof showToast === "function") {
+    showToast(`Loaded ${addedCases} case(s)${addedPrist ? `, ${addedPrist} pristine` : ""}${addedRefs ? `, ${addedRefs} ref(s)` : ""}.`, "success");
+  }
+}
+
+function clearFormationEnergyData() {
+  const S = window.FE_STUDIO_STATE;
+  S.pristines = [];
+  S.cases = [];
+  S.elementRefs = {};
+  S.activeDemo = "";
+  S.summary = null;
+  if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("fe-main-canvas");
+  renderFormationEnergyAll();
+  if (typeof showToast === "function") showToast("Cleared Formation Energy workspace.", "info");
+}
+window.clearFormationEnergyData = clearFormationEnergyData;
+
+function importActiveCastepJobToFe(role = "defect") {
+  const job = typeof getActiveCastepJob === "function" ? getActiveCastepJob() : null;
+  if (!job) {
+    if (typeof showToast === "function") showToast("No active CASTEP job open in Data Analysis.", "warn");
+    return;
+  }
+  const rec = _feParseCastepCaseTexts(job.seed || job.name || "CastAn_Job", {
+    castep: job.castep_text || "",
+    cell: job.cell_text || "",
+    param: job.param_text || ""
+  });
+  rec.source = "CastAn Active Job";
+  _feIngestParsedRecords([rec], role, true);
+}
+window.importActiveCastepJobToFe = importActiveCastepJobToFe;
+
+function loadFormationEnergyDemo(mode = "mosi2n2p2") {
+  const S = window.FE_STUDIO_STATE;
+  S.pristines = [];
+  S.cases = [];
+  S.elementRefs = {};
+  S.nextId = 1;
+  if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("fe-main-canvas");
+
+  if (mode === "mosse_efield") {
+    // 9-point Electric-Field Sweep on Janus MoSSe Vacancy & Pure Sheet (-0.8 to +0.8 V/Å)
+    const fields = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8];
+    const refCounts = { Mo: 16, S: 16, Se: 16 };
+    const ePrist0 = -43520.400;
+    const muMo0 = -1924.800, muS0 = -286.300, muSe0 = -254.950;
+    // Pristine MoSSe sheet response to E_z (intrinsic dipole p_z > 0 + polarizability alpha_z)
+    fields.forEach(ez => {
+      const ePrist = ePrist0 - 0.145 * ez - 0.195 * ez * ez;
+      S.pristines.push({
+        id: S.nextId++, name: `Pristine_MoSSe_Ez_${ez >= 0 ? "+" : ""}${ez.toFixed(1)}`,
+        folder: `MoSSe_Pristine/E_${ez.toFixed(1)}`, formula: "Mo16S16Se16", counts: { ...refCounts },
+        totalAtoms: 48, energyEv: ePrist, corrEv: ePrist, zeroKEv: ePrist, freeEv: ePrist,
+        chargeQ: 0, efieldVec: [0, 0, ez], paramVal: ez, paramSource: "EXTERNAL_EFIELD", converged: true,
+        isDemo: true, source: "Demo (CASTEP)"
+      });
+    });
+
+    // Compare S-vacancy (V_S), Se-vacancy (V_Se), and S->Se antisite (Se_S) across fields
+    const defectSpecs = [
+      { key: "V_S", label: "V_S", counts: { Mo: 16, S: 15, Se: 16 }, ef0MoRich: 1.54, pShift: +0.085, color: "#1d4ed8", dash: [] },
+      { key: "V_Se", label: "V_Se", counts: { Mo: 16, S: 16, Se: 15 }, ef0MoRich: 1.28, pShift: -0.095, color: "#dc2626", dash: [8, 4] },
+      { key: "Se_S", label: "Se_S", counts: { Mo: 16, S: 15, Se: 17 }, ef0MoRich: 0.42, pShift: -0.140, color: "#0f766e", dash: [10, 3, 2, 3] },
+      { key: "V_Mo", label: "V_Mo", counts: { Mo: 15, S: 16, Se: 16 }, ef0MoRich: 4.82, pShift: +0.110, color: "#7c3aed", dash: [2, 3] }
+    ];
+    defectSpecs.forEach(sp => {
+      const dMo = sp.counts.Mo - refCounts.Mo;
+      const dS = sp.counts.S - refCounts.S;
+      const dSe = sp.counts.Se - refCounts.Se;
+      fields.forEach(ez => {
+        const ePrist = ePrist0 - 0.145 * ez - 0.195 * ez * ez;
+        const efVal = sp.ef0MoRich + sp.pShift * ez - 0.042 * ez * ez;
+        const eDef = ePrist + efVal + dMo * muMo0 + dS * muS0 + dSe * muSe0;
+        S.cases.push({
+          id: S.nextId++,
+          name: `${sp.label}_E_${ez >= 0 ? "+" : ""}${ez.toFixed(1)}`,
+          defectLabel: sp.label,
+          folder: `MoSSe_${sp.label}/E_${ez.toFixed(1)}`,
+          formula: _feCountsToFormula(sp.counts),
+          counts: { ...sp.counts },
+          deltaN: { Mo: dMo, S: dS, Se: dSe },
+          energyEv: eDef, corrEv: eDef, zeroKEv: eDef, freeEv: eDef,
+          chargeQ: 0, efieldVec: [0, 0, ez], paramVal: ez, paramSource: "EXTERNAL_EFIELD", converged: true,
+          checked: true, color: sp.color, dash: sp.dash, width: 2.1, vbmEv: 0, egapEv: 1.47, eCorrQ: 0,
+          isDemo: true, source: "Demo (CASTEP E-Field)"
+        });
+      });
+    });
+
+    const dHf = (ePrist0 / 16) - (muMo0 + muS0 + muSe0); // negative formation enthalpy per f.u. (~ -2.4 eV/f.u. benchmark)
+    S.elementRefs = {
+      Mo: { mu0: muMo0, slopeA: 1.0, constB: 0.0, minMu: -1.60, maxMu: 0.0, source: "BCC Mo (Demo)" },
+      S:  { mu0: muS0,  slopeA: -0.5, constB: -0.80, minMu: -0.80, maxMu: 0.0, source: "α-S8 (Demo)" },
+      Se: { mu0: muSe0, slopeA: -0.5, constB: -0.80, minMu: -0.80, maxMu: 0.0, source: "Trigonal Se (Demo)" }
+    };
+    // Make E_f at Mo-rich match sp.ef0MoRich cleanly by setting host dHf consistent or using exact μ_i
+    // Note: E_prist0 matches 16*(muMo0 + muS0 + muSe0 + dHf_fu) if calibrated; calibrate ePrist relative to mu0:
+    const targetDHfFu = -1.60;
+    const calE0 = 16 * (muMo0 + muS0 + muSe0 + targetDHfFu);
+    const shift = calE0 - ePrist0;
+    S.pristines.forEach(p => { p.energyEv += shift; p.corrEv += shift; p.zeroKEv += shift; p.freeEv += shift; });
+    S.cases.forEach(c => { c.energyEv += shift; c.corrEv += shift; c.zeroKEv += shift; c.freeEv += shift; });
+
+    S.axisElement = "Mo";
+    S.muMin = -1.60;
+    S.muMax = 0.00;
+    S.boundX = -0.80;
+    S.boundLabel = "Balanced";
+    S.leftLabel = "S/Se-rich";
+    S.rightLabel = "Mo-rich";
+    S.showBoundLine = false;
+    S.clipAtBound = false;
+    S.activeDemo = "mosse_efield";
+    S.activeView = "field_sweep";
+    _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+    renderFormationEnergyAll();
+    if (typeof showToast === "function") showToast("Loaded Janus MoSSe Electric-Field Formation Energy Demo (−0.8 to +0.8 V/Å)!", "success");
+    return;
+  }
+
+  // Default Benchmark Demo: Janus MoSi2N2P2 Defect Formation Energy Landscape (15 Native Point Defects!)
+  // Matches thermodynamic boundary conditions & exact slopes of MoSi2N2P2 (N-rich -> P-rich boundary -1.02 eV -> Mo-rich 0.00 eV)
+  const muMo0 = -1924.800, muSi0 = -108.450, muN0 = -273.650, muP0 = -183.120;
+  // Thermodynamic tie-line along μ_Mo ∈ [-1.52, 0.00]:
+  //   Δμ_Mo(x) = x, Δμ_Si(x) = x, Δμ_N(x) = -0.75*x - 1.14, Δμ_P(x) = -0.75*x - 0.765
+  // Note sum n_i Δμ_i = (1+2)*x + 2*(-0.75*x - 1.14) + 2*(-0.75*x - 0.765) = -3.81 eV/f.u. = ΔH_f(MoSi2N2P2)!
+  // At x = -1.52 eV -> Δμ_N = 0.00 (N-rich!). At x = -1.02 eV -> Δμ_P = 0.00 (P-rich!). At x = 0.00 -> Δμ_Mo = 0.00 (Mo-rich!).
+  const hostCounts = { Mo: 16, Si: 32, N: 32, P: 32 }; // 4x4 supercell (16 f.u.)
+  const hostDHfPerFu = -3.81;
+  const ePrist = 16 * (muMo0 + 2 * muSi0 + 2 * muN0 + 2 * muP0 + hostDHfPerFu);
+  S.pristines.push({
+    id: S.nextId++,
+    name: "Pristine_MoSi2N2P2_4x4",
+    folder: "MoSi2N2P2_4x4_Pristine",
+    formula: "Mo16Si32N32P32",
+    counts: { ...hostCounts },
+    totalAtoms: 112,
+    energyEv: ePrist, corrEv: ePrist, zeroKEv: ePrist, freeEv: ePrist,
+    chargeQ: 0, efieldVec: [0, 0, 0], paramVal: 0, paramSource: "name", converged: true,
+    isDemo: true, source: "Demo (MoSi2N2P2 Supercell)"
+  });
+
+  S.elementRefs = {
+    Mo: { mu0: muMo0, slopeA: 1.00,  constB: 0.000, minMu: -1.52, maxMu: 0.0, source: "BCC Mo (CASTEP)" },
+    Si: { mu0: muSi0, slopeA: 1.00,  constB: 0.000, minMu: -1.52, maxMu: 0.0, source: "Diamond Si (CASTEP)" },
+    N:  { mu0: muN0,  slopeA: -0.75, constB: -1.140, minMu: -1.52, maxMu: 0.0, source: "α-N2 (CASTEP)" },
+    P:  { mu0: muP0,  slopeA: -0.75, constB: -0.765, minMu: -1.02, maxMu: 0.0, source: "Black P (CASTEP)" }
+  };
+
+  // Evaluate defect energy cleanly so E_f(x) at x=0 matches exact CASTEP values from benchmark plot
+  const defectCatalog = [
+    { label: "V_N1",  delta: { N: -1 },          efAt0: 1.97, validMin: -1.52, color: "#0f172a", dash: [] },
+    { label: "V_N2",  delta: { N: -1 },          efAt0: 2.67, validMin: -1.52, color: "#475569", dash: [8, 4] },
+    { label: "V_P1",  delta: { P: -1 },          efAt0: 1.04, validMin: -1.02, color: "#1d4ed8", dash: [] },
+    { label: "V_P2",  delta: { P: -1 },          efAt0: 1.83, validMin: -1.02, color: "#0ea5e9", dash: [8, 4] },
+    { label: "V_Si1", delta: { Si: -1 },         efAt0: 4.70, validMin: -1.52, color: "#15803d", dash: [10, 3, 2, 3] },
+    { label: "V_Si2", delta: { Si: -1 },         efAt0: 3.80, validMin: -1.02, color: "#22c55e", dash: [2, 3] },
+    { label: "V_Mo",  delta: { Mo: -1 },         efAt0: 5.40, validMin: -1.52, color: "#dc2626", dash: [2, 3] },
+    { label: "P_N1",  delta: { P: +1, N: -1 },   efAt0: 2.06, validMin: -1.02, color: "#d946ef", dash: [10, 3, 2, 3] },
+    { label: "P_N2",  delta: { P: +1, N: -1 },   efAt0: 2.83, validMin: -1.02, color: "#ec4899", dash: [2, 3] },
+    { label: "N_P1",  delta: { N: +1, P: -1 },   efAt0: 2.04, validMin: -1.02, color: "#6b21a8", dash: [10, 3, 2, 3] },
+    { label: "N_P2",  delta: { N: +1, P: -1 },   efAt0: 2.66, validMin: -1.02, color: "#581c87", dash: [2, 3] },
+    { label: "Mo_N2", delta: { Mo: +1, N: -1 },  efAt0: 5.07, validMin: -1.52, color: "#7f1d1d", dash: [10, 3, 2, 3] },
+    { label: "Mo_P2", delta: { Mo: +1, P: -1 },  efAt0: 4.74, validMin: -1.02, color: "#64748b", dash: [8, 4] },
+    { label: "N_Mo",  delta: { N: +1, Mo: -1 },  efAt0: 6.62, validMin: -1.52, color: "#0f766e", dash: [8, 4] },
+    { label: "P_Mo",  delta: { P: +1, Mo: -1 },  efAt0: 6.06, validMin: -1.02, color: "#c2410c", dash: [10, 3, 2, 3] }
+  ];
+
+  defectCatalog.forEach(item => {
+    const counts = { ...hostCounts };
+    let mu0SumAt0 = 0;
+    Object.entries(item.delta).forEach(([el, dn]) => {
+      counts[el] = (counts[el] || 0) + dn;
+      const ref = S.elementRefs[el];
+      mu0SumAt0 += dn * (ref.mu0 + ref.constB);
+    });
+    const eDef = ePrist + item.efAt0 + mu0SumAt0;
+    S.cases.push({
+      id: S.nextId++,
+      name: item.label,
+      defectLabel: item.label,
+      folder: `MoSi2N2P2_Defects/${item.label}`,
+      formula: _feCountsToFormula(counts),
+      counts,
+      deltaN: { ...item.delta },
+      energyEv: eDef, corrEv: eDef, zeroKEv: eDef, freeEv: eDef,
+      chargeQ: 0, efieldVec: [0, 0, 0], paramVal: null, paramSource: "name", converged: true,
+      checked: true, color: item.color, dash: item.dash, width: 2.1,
+      validMinMu: item.validMin,
+      vbmEv: 0, egapEv: 0.72, eCorrQ: 0,
+      isDemo: true, source: "Demo (MoSi2N2P2 Benchmark)"
+    });
+  });
+
+  S.axisElement = "Mo";
+  S.muMin = -1.52;
+  S.muMax = 0.00;
+  S.boundX = -1.02;
+  S.boundLabel = "P-rich";
+  S.leftLabel = "N-rich";
+  S.rightLabel = "Mo-rich";
+  S.showBoundLine = true;
+  S.clipAtBound = true;
+  S.activeDemo = "mosi2n2p2";
+  S.activeView = "chem_pot";
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+  if (typeof showToast === "function") showToast("Loaded Janus MoSi₂N₂P₂ Defect Formation Energy Benchmark (15 Defects)!", "success");
+}
+window.loadFormationEnergyDemo = loadFormationEnergyDemo;
+
+// ============================================================================
+// 3. Core Thermodynamic & Electric-Field Formation Energy Solver
+// ============================================================================
+
+function _feMatchPristineForCase(c) {
+  const S = window.FE_STUDIO_STATE;
+  if (!S.pristines.length) return null;
+  if (S.pristines.length === 1) return S.pristines[0];
+
+  // Match by exact / closest external electric field E_z (or sweep parameter) if multiple pristine runs loaded!
+  if (Number.isFinite(c.paramVal)) {
+    let best = S.pristines[0];
+    let bestD = Infinity;
+    for (const p of S.pristines) {
+      if (!Number.isFinite(p.paramVal)) continue;
+      const d = Math.abs(p.paramVal - c.paramVal);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    if (bestD < 1e9) return best;
+  }
+  return S.pristines[0];
+}
+
+function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
+  const S = window.FE_STUDIO_STATE;
+  const elementsSet = new Set();
+  S.pristines.forEach(p => Object.keys(p.counts || {}).forEach(el => elementsSet.add(el)));
+  S.cases.forEach(c => Object.keys(c.counts || {}).forEach(el => elementsSet.add(el)));
+  const els = Array.from(elementsSet);
+  if (!els.length) {
+    S.summary = null;
+    return;
+  }
+
+  // Ensure every element has an entry in S.elementRefs
+  els.forEach(el => {
+    if (!S.elementRefs[el]) {
+      S.elementRefs[el] = {
+        mu0: FE_FALLBACK_MU0[el] ?? -150.0,
+        slopeA: 0,
+        constB: 0,
+        minMu: null,
+        maxMu: 0,
+        source: FE_FALLBACK_MU0[el] !== undefined ? "PBE Std Ref" : "Custom Ref"
+      };
+    }
+  });
+  if (!S.axisElement || !elementsSet.has(S.axisElement)) {
+    S.axisElement = els[0];
+  }
+
+  // Compute Δn_i and Host Formation Enthalpy ΔH_f per formula unit
+  const refP = S.pristines[0] || null;
+  const hostCounts = refP ? (refP.counts || {}) : {};
+  const { fu: hostFuCounts, zFu } = _feCountsReduceGcd(hostCounts);
+  let dHfPerFu = null;
+  if (refP) {
+    const ePristObj = _feSelectPreferredEnergy(refP, S.energyPref);
+    if (Number.isFinite(ePristObj.val)) {
+      let sumRef = 0;
+      Object.entries(hostFuCounts).forEach(([el, nFu]) => {
+        sumRef += nFu * (S.elementRefs[el]?.mu0 ?? 0);
+      });
+      dHfPerFu = (ePristObj.val / Math.max(1, zFu)) - sumRef;
+    }
+  }
+
+  // If not using preset slopes (user uploaded real CASTEP folders), auto-solve linear Δμ_i(Δμ_X)
+  // so host equilibrium Σ n_i^fu * Δμ_i(x) == ΔH_f^fu holds cleanly:
+  //   axis X: Δμ_X = 1 * x + 0
+  //   other elements j: Δμ_j = (-n_X^fu / ((K-1)*n_j^fu)) * x + (ΔH_f^fu / ((K-1)*n_j^fu)) or simple anion balance
+  const xEl = S.axisElement;
+  if (!opts.preserveCustomSlopes && els.length >= 2 && Number.isFinite(dHfPerFu)) {
+    const xCount = Math.max(1, hostFuCounts[xEl] || 1);
+    const dHfEff = Math.min(-0.10, dHfPerFu); // Guard negative formation energy for stable host
+    const others = els.filter(el => el !== xEl);
+    S.elementRefs[xEl].slopeA = 1.0;
+    S.elementRefs[xEl].constB = 0.0;
+    const share = 1 / Math.max(1, others.length);
+    others.forEach(el => {
+      const nEl = Math.max(1, hostFuCounts[el] || 1);
+      S.elementRefs[el].slopeA = -(xCount * share) / nEl;
+      S.elementRefs[el].constB = (dHfEff * share) / nEl;
+    });
+    S.muMin = Number((dHfEff / xCount).toFixed(3));
+    S.muMax = 0.0;
+  }
+
+  // Recompute Δn_i, neutral E_f(x), charged E_f(q, E_F), slopes & concentrations for all cases
+  const kB_eVK = 8.617333262e-5;
+  const T = Math.max(1, Number(S.tempK) || 1000);
+  const Ef = Number(S.fermiEv) || 0;
+  const muMid = 0.5 * (S.muMin + S.muMax);
+
+  let bestMinEf = Infinity, bestCaseLabel = "—", bestCond = "—";
+  let hasFieldSweep = false;
+  const uniqParams = new Set();
+
+  S.cases.forEach(c => {
+    const prist = _feMatchPristineForCase(c);
+    const eDefObj = _feSelectPreferredEnergy(c, S.energyPref);
+    const ePristObj = prist ? _feSelectPreferredEnergy(prist, S.energyPref) : { val: null };
+
+    // Compute stoichiometry Δn_i
+    const deltaN = {};
+    if (prist) {
+      els.forEach(el => {
+        const dn = (c.counts?.[el] || 0) - (prist.counts?.[el] || 0);
+        if (dn !== 0) deltaN[el] = dn;
+      });
+    }
+    c.deltaN = deltaN;
+    if (!c.isDemo) {
+      c.defectLabel = _feInferDefectLabel(deltaN, c.name);
+    }
+
+    // Check if defect touches a boundary-clipped element (e.g., P at boundX when clipAtBound is enabled)
+    let curveStart = S.muMin;
+    if (c.isDemo && Number.isFinite(c.validMinMu)) {
+      curveStart = Math.max(S.muMin, c.validMinMu);
+    } else if (S.clipAtBound && S.showBoundLine && Number.isFinite(S.boundX)) {
+      // If any element in deltaN has Δμ_i > 0 at muMin, clip strictly where Δμ_i <= 0!
+      for (const [el, dn] of Object.entries(deltaN)) {
+        const ref = S.elementRefs[el];
+        if (!ref) continue;
+        const valAtMin = ref.slopeA * S.muMin + ref.constB;
+        if (valAtMin > 1e-6 && Math.abs(ref.slopeA) > 1e-9) {
+          const xZero = -ref.constB / ref.slopeA;
+          curveStart = Math.max(curveStart, xZero);
+        }
+      }
+    }
+    c.xStart = Math.min(S.muMax, curveStart);
+
+    // Base formation energy E_f0 = E_def - E_prist - sum(Δn_i * μ_i^0) + q*(E_VBM + E_F) + E_corr
+    let efIntercept = null; // E_f at Δμ_X = 0 (plus constB terms!)
+    let efSlopeX = 0;       // d(E_f)/d(Δμ_X) = -sum(Δn_i * slopeA_i)
+    if (Number.isFinite(eDefObj.val) && Number.isFinite(ePristObj.val)) {
+      let sumMu0AndB = 0;
+      Object.entries(deltaN).forEach(([el, dn]) => {
+        const ref = S.elementRefs[el];
+        if (ref) {
+          sumMu0AndB += dn * (ref.mu0 + (ref.constB || 0));
+          efSlopeX -= dn * (ref.slopeA || 0);
+        }
+      });
+      const qTerm = (c.chargeQ || 0) * ((c.vbmEv || 0) + Ef) + (c.eCorrQ || 0);
+      efIntercept = eDefObj.val - ePristObj.val - sumMu0AndB + qTerm;
+    }
+
+    c.eDefVal = eDefObj.val;
+    c.eDefKind = eDefObj.kind;
+    c.ePristVal = ePristObj.val;
+    c.efSlopeX = efSlopeX;
+    c.efAtZero = efIntercept; // E_f(Δμ_X = 0)
+    c.evalAtMuX = (x) => (Number.isFinite(efIntercept) ? (efIntercept + efSlopeX * x) : null);
+    c.efAtLeft = c.evalAtMuX(c.xStart);
+    c.efAtBound = Number.isFinite(S.boundX) ? c.evalAtMuX(Math.max(c.xStart, S.boundX)) : c.evalAtMuX(muMid);
+    c.efAtRight = c.evalAtMuX(S.muMax);
+
+    // Track concentration assuming ~1e15 cm^-2 (2D) or ~5e22 cm^-3 (3D) site density scaled cleanly
+    const nSites = 1e15;
+    const efForConc = Math.min(
+      Number.isFinite(c.efAtLeft) ? c.efAtLeft : 99,
+      Number.isFinite(c.efAtRight) ? c.efAtRight : 99
+    );
+    c.concMaxCm2 = efForConc < 30 ? nSites * Math.exp(-Math.max(-2, efForConc) / (kB_eVK * T)) : 0;
+
+    if (c.checked && Number.isFinite(c.efAtRight) && c.efAtRight < bestMinEf) {
+      bestMinEf = c.efAtRight;
+      bestCaseLabel = c.defectLabel;
+      bestCond = `${S.rightLabel}`;
+    }
+    if (c.checked && Number.isFinite(c.efAtLeft) && c.efAtLeft < bestMinEf) {
+      bestMinEf = c.efAtLeft;
+      bestCaseLabel = c.defectLabel;
+      bestCond = c.xStart > S.muMin + 0.05 ? S.boundLabel : S.leftLabel;
+    }
+    if (Number.isFinite(c.paramVal)) {
+      uniqParams.add(c.paramVal.toFixed(4));
+      if (c.paramSource === "EXTERNAL_EFIELD" || uniqParams.size >= 2) hasFieldSweep = true;
+    }
+  });
+
+  // Reference comparison for zero-ref ΔE_f(E) in field sweep
+  let maxDeltaEf = 0;
+  if (hasFieldSweep) {
+    const byDefect = new Map();
+    S.cases.forEach(c => {
+      if (!c.checked || !Number.isFinite(c.efAtRight)) return;
+      const k = c.defectLabel || c.name;
+      if (!byDefect.has(k)) byDefect.set(k, []);
+      byDefect.get(k).push(c);
+    });
+    byDefect.forEach(arr => {
+      const vals = arr.map(x => x.efAtRight);
+      const span = Math.max(...vals) - Math.min(...vals);
+      if (span > maxDeltaEf) maxDeltaEf = span;
+    });
+  }
+
+  S.summary = {
+    hostFormula: refP ? refP.formula : "—",
+    dHfPerFu,
+    dHfPerAtom: (Number.isFinite(dHfPerFu) && Object.keys(hostFuCounts).length)
+      ? dHfPerFu / Object.values(hostFuCounts).reduce((a, b) => a + b, 0)
+      : null,
+    bestMinEf: Number.isFinite(bestMinEf) ? bestMinEf : null,
+    bestCaseLabel,
+    bestCond,
+    hasFieldSweep,
+    maxDeltaEf
+  };
+}
+
+// ============================================================================
+// 4. Interactive Publication Plots (Chem Pot, Rich/Poor Bars, Field, Conc)
+// ============================================================================
+
+function _feSetView(viewKey) {
+  window.FE_STUDIO_STATE.activeView = viewKey || "chem_pot";
+  document.querySelectorAll("#fe-view-tab-bar .sv-view-tab-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.feView === window.FE_STUDIO_STATE.activeView);
+  });
+  _feDrawMainCanvas();
+}
+window.setFeStudioView = _feSetView;
+
+function onFeControlChange() {
+  const S = window.FE_STUDIO_STATE;
+  const gVal = (id, fb) => document.getElementById(id)?.value ?? fb;
+  const gNum = (id, fb) => { const n = parseFloat(document.getElementById(id)?.value); return Number.isFinite(n) ? n : fb; };
+  const gChk = (id, fb) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fb; };
+
+  S.energyPref = gVal("fe-energy-pref", S.energyPref);
+  S.axisElement = gVal("fe-axis-element", S.axisElement);
+  S.muMin = gNum("fe-mu-min", S.muMin);
+  S.muMax = gNum("fe-mu-max", S.muMax);
+  if (S.muMin >= S.muMax) S.muMin = S.muMax - 0.5;
+  S.boundX = gNum("fe-bound-x", S.boundX);
+  S.boundLabel = gVal("fe-bound-label", S.boundLabel);
+  S.leftLabel = gVal("fe-left-label", S.leftLabel);
+  S.rightLabel = gVal("fe-right-label", S.rightLabel);
+  S.tempK = Math.max(10, gNum("fe-temp-input", S.tempK));
+  S.fermiEv = gNum("fe-fermi-input", S.fermiEv);
+  S.showBoundLine = gChk("fe-show-bound", S.showBoundLine);
+  S.legendOutside = gChk("fe-legend-outside", S.legendOutside);
+  S.showFieldDelta = gChk("fe-show-field-delta", S.showFieldDelta);
+
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.onFeControlChange = onFeControlChange;
+
+function _feSyncControlsFromState() {
+  const S = window.FE_STUDIO_STATE;
+  const elSel = document.getElementById("fe-axis-element");
+  const els = Object.keys(S.elementRefs || {});
+  if (elSel) {
+    elSel.innerHTML = (els.length ? els : ["Mo"]).map(el =>
+      `<option value="${_feEsc(el)}" ${el === S.axisElement ? "selected" : ""}>${_feEsc(el)}</option>`
+    ).join("");
+  }
+  const setV = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = String(val); };
+  const setC = (id, chk) => { const el = document.getElementById(id); if (el) el.checked = Boolean(chk); };
+  setV("fe-energy-pref", S.energyPref);
+  setV("fe-mu-min", S.muMin);
+  setV("fe-mu-max", S.muMax);
+  setV("fe-bound-x", S.boundX);
+  setV("fe-bound-label", S.boundLabel);
+  setV("fe-left-label", S.leftLabel);
+  setV("fe-right-label", S.rightLabel);
+  setV("fe-temp-input", S.tempK);
+  setV("fe-fermi-input", S.fermiEv);
+  setC("fe-show-bound", S.showBoundLine);
+  setC("fe-legend-outside", S.legendOutside);
+  setC("fe-show-field-delta", S.showFieldDelta);
+  document.querySelectorAll("#fe-view-tab-bar .sv-view-tab-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.feView === S.activeView);
+  });
+}
+
+function _feUpdateElementMu0(el, rawVal) {
+  const n = parseFloat(rawVal);
+  if (!Number.isFinite(n)) return;
+  const S = window.FE_STUDIO_STATE;
+  if (!S.elementRefs[el]) S.elementRefs[el] = { slopeA: 0, constB: 0, minMu: null, maxMu: 0 };
+  S.elementRefs[el].mu0 = n;
+  S.elementRefs[el].source = "User Edited";
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window._feUpdateElementMu0 = _feUpdateElementMu0;
+
+function _feUpdateElementSlope(el, field, rawVal) {
+  const n = parseFloat(rawVal);
+  if (!Number.isFinite(n)) return;
+  const S = window.FE_STUDIO_STATE;
+  if (S.elementRefs[el]) {
+    S.elementRefs[el][field] = n;
+    _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+    renderFormationEnergyAll();
+  }
+}
+window._feUpdateElementSlope = _feUpdateElementSlope;
+
+function _feDrawLegendBox(ctx, legX, legY, legW, items, st, px, py, pw, ph) {
+  if (!items.length) return;
+  const legPx = Math.max(9.5, (st.legendSize || 11) - 0.3);
+  const maxAvailH = Math.max(120, (ph || 420) - 16);
+  const rowH = Math.min(Math.max(15, Math.round(legPx * 1.46)), Math.floor((maxAvailH - 10) / Math.max(1, items.length)));
+  const boxH = items.length * rowH + 10;
+  ctx.save();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.strokeStyle = st.inkColor;
+  ctx.lineWidth = Math.max(1.1, (st.borderWidth || 1.6) * 0.75);
+  ctx.fillRect(legX, legY, legW, boxH);
+  ctx.strokeRect(legX, legY, legW, boxH);
+  items.forEach((it, idx) => {
+    const cy = legY + 5 + rowH * (idx + 0.5);
+    ctx.strokeStyle = it.color;
+    ctx.lineWidth = it.width || st.lineWidth || 2.0;
+    ctx.setLineDash(it.dash || []);
+    ctx.beginPath();
+    ctx.moveTo(legX + 8, cy);
+    ctx.lineTo(legX + 34, cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `600 ${legPx}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    _feDrawSci(ctx, it.sciLabel || it.label, legX + 41, cy);
+  });
+  ctx.restore();
+}
+
+function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
+  const canvas = targetCanvas || document.getElementById("fe-main-canvas");
+  if (!canvas) return;
+  const S = window.FE_STUDIO_STATE;
+  const st = _feGetPlotStyle();
+  const active = S.cases.filter(c => c.checked && Number.isFinite(c.efAtRight));
+
+  const parentW = canvas.parentElement ? Math.max(660, canvas.parentElement.clientWidth - 18) : 920;
+  const cssW = targetCanvas ? 980 : Math.min(980, parentW);
+  const cssH = Math.max(460, Math.min(540, Math.round(cssW * 0.58)));
+  const dpr = dprOverride || Math.min(3, window.devicePixelRatio || 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  if (!active.length) {
+    canvas._vpPanels = [];
+    canvas._fePlotMeta = null;
+    ctx.fillStyle = "#64748b";
+    ctx.font = `600 13.5px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Upload Pristine & Defect/Field CASTEP folders — or click ✨ Demo — to plot Formation Energy.", cssW / 2, cssH / 2);
+    return;
+  }
+
+  canvas._logicalW = cssW;
+  canvas._logicalH = cssH;
+  const getVp = (pk) => (typeof PlotViewportEngine !== "undefined" && !targetCanvas)
+    ? PlotViewportEngine.getViewport("fe-main-canvas", S.activeView || "chem_pot", pk)
+    : { x0: 0, x1: 1, y0: 0, y1: 1 };
+
+  const vp = getVp("A");
+  const legFontPx = Math.max(9.5, (st.legendSize || 11) - 0.3);
+  const legItems = active.slice(0, 22).map(c => ({
+    label: c.defectLabel,
+    sciLabel: _feFormatDefectCanvasLabel(c.defectLabel),
+    color: c.color,
+    dash: c.dash,
+    width: c.width || st.lineWidth || 2.0
+  }));
+  ctx.font = `600 ${legFontPx}px ${st.fontFamily}`;
+  const maxLblW = legItems.length ? Math.max(...legItems.map(it => ctx.measureText(it.label).width)) : 60;
+  const legW = Math.min(180, Math.max(92, Math.ceil(maxLblW) + 50));
+
+  const useRightOutsideLeg = S.legendOutside && (S.activeView === "chem_pot" || S.activeView === "field_sweep" || S.activeView === "conc_temp");
+  const padL = 74;
+  const padT = 36;
+  const padB = S.activeView === "chem_pot" ? 72 : 58;
+  const padR = useRightOutsideLeg ? (legW + 26) : 28;
+  const pw = Math.max(220, cssW - padL - padR);
+  const ph = Math.max(240, cssH - padT - padB);
+
+  const panels = [];
+
+  if (S.activeView === "chem_pot") {
+    // 1. E_f vs Chemical Potential (μ_X) — matches publication reference style cleanly!
+    const xBaseLo = S.muMin, xBaseHi = S.muMax;
+    const ysAll = [];
+    active.forEach(c => {
+      if (Number.isFinite(c.efAtLeft)) ysAll.push(c.efAtLeft);
+      if (Number.isFinite(c.efAtRight)) ysAll.push(c.efAtRight);
+    });
+    const yMinRaw = ysAll.length ? Math.min(...ysAll) : 0;
+    const yMaxRaw = ysAll.length ? Math.max(...ysAll) : 8;
+    const yPad = Math.max(0.25, (yMaxRaw - yMinRaw) * 0.08);
+    const yBaseLo = Math.floor((yMinRaw - yPad) * 4) / 4;
+    const yBaseHi = Math.ceil((yMaxRaw + yPad) * 4) / 4;
+
+    const g = _feDrawBoxAxes(
+      ctx, padL, padT, pw, ph, xBaseLo, xBaseHi, yBaseLo, yBaseHi,
+      `μ_{${S.axisElement}} (eV)`, "E_{F} (eV)", "", st, { vp, xTicks: 7, yTicks: 7, zeroXLine: false }
+    );
+    panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
+
+    // Clipped plot interior (lines + optional P-rich stability boundary)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.px, g.py, g.pw, g.ph);
+    ctx.clip();
+
+    if (S.showBoundLine && Number.isFinite(S.boundX) && S.boundX > g.xLo && S.boundX < g.xHi) {
+      const bx = g.toX(S.boundX);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(bx, g.py);
+      ctx.lineTo(bx, g.py + g.ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (S.boundLabel) {
+        ctx.fillStyle = st.inkColor;
+        ctx.font = `700 ${Math.max(10.5, st.tickSize)}px ${st.fontFamily}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillText(S.boundLabel, bx, g.py + 12);
+      }
+    }
+
+    const screenPts = [];
+    active.forEach(c => {
+      const x1 = Math.max(g.xLo, c.xStart);
+      const x2 = Math.min(g.xHi, S.muMax);
+      if (x2 <= x1) return;
+      const y1 = c.evalAtMuX(x1);
+      const y2 = c.evalAtMuX(x2);
+      if (!Number.isFinite(y1) || !Number.isFinite(y2)) return;
+      const sx1 = g.toX(x1), sy1 = g.toY(y1), sx2 = g.toX(x2), sy2 = g.toY(y2);
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = c.width || st.lineWidth || 2.1;
+      ctx.setLineDash(c.dash || []);
+      ctx.beginPath();
+      ctx.moveTo(sx1, sy1);
+      ctx.lineTo(sx2, sy2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (window.PlotLegendPlacer) {
+        PlotLegendPlacer.samplePolyline([[sx1, sy1], [sx2, sy2]], g.px, g.py, g.pw, g.ph, screenPts, 10);
+      }
+    });
+    ctx.restore();
+
+    // Rich regime annotations outside lower corners (e.g. N-rich on left, Mo-rich on right)
+    ctx.save();
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `700 ${Math.max(10.5, st.tickSize)}px ${st.fontFamily}`;
+    ctx.textBaseline = "top";
+    if (S.leftLabel) {
+      ctx.textAlign = "center";
+      ctx.fillText(S.leftLabel, g.px + 12, g.py + g.ph + 44);
+    }
+    if (S.rightLabel) {
+      ctx.textAlign = "center";
+      ctx.fillText(S.rightLabel, g.px + g.pw - 12, g.py + g.ph + 44);
+    }
+    ctx.restore();
+
+    if (useRightOutsideLeg) {
+      const legY = Math.max(g.py, g.py + (g.ph - (legItems.length * Math.min(Math.max(15, Math.round(legFontPx * 1.46)), Math.floor((g.ph - 26) / Math.max(1, legItems.length))) + 10)) * 0.5);
+      _feDrawLegendBox(ctx, g.px + g.pw + 14, legY, legW, legItems, st, g.px, g.py, g.pw, g.ph);
+    } else if (legItems.length && window.PlotLegendPlacer) {
+      const boxH = legItems.length * Math.max(15, Math.round(legFontPx * 1.46)) + 10;
+      const pos = PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, boxH, screenPts, { prefer: "tr", pad: 7 });
+      _feDrawLegendBox(ctx, pos.x, pos.y, legW, legItems, st, g.px, g.py, g.pw, g.ph);
+    }
+
+    canvas._fePlotMeta = { view: "chem_pot", g, active };
+    if (panels[0]) {
+      panels[0].baseX = [xBaseLo, xBaseHi];
+      panels[0].baseY = [yBaseLo, yBaseHi];
+    }
+  } else if (S.activeView === "rich_poor") {
+    // 2. Grouped Column Chart comparing Limits (Left X-poor, Bound, Right X-rich)
+    const shown = [...active].sort((a, b) => (a.efAtRight ?? 99) - (b.efAtRight ?? 99)).slice(0, 14);
+    const ysAll = [0];
+    shown.forEach(c => {
+      if (Number.isFinite(c.efAtLeft)) ysAll.push(c.efAtLeft);
+      if (Number.isFinite(c.efAtBound)) ysAll.push(c.efAtBound);
+      if (Number.isFinite(c.efAtRight)) ysAll.push(c.efAtRight);
+    });
+    const yLo = Math.floor(Math.min(...ysAll) * 2) / 2;
+    const yHi = Math.ceil((Math.max(...ysAll) + 0.6) * 2) / 2;
+    const g = _feDrawBoxAxes(
+      ctx, padL, padT, pw, ph, 0, Math.max(1, shown.length), yLo, yHi,
+      "Defect / Case Index", "E_{F} (eV)", `${S.summary?.hostFormula || "Host"} Formation Energy Across Synthesis Limits`,
+      st, { vp, hideXTicks: true, zoomX: false, zoomY: true }
+    );
+    panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: false, zoomY: true });
+
+    const seriesDefs = [
+      { key: "efAtLeft", name: S.leftLabel || "Left Limit", color: "#0f766e" },
+      ...(S.showBoundLine ? [{ key: "efAtBound", name: S.boundLabel || "Boundary", color: "#d97706" }] : []),
+      { key: "efAtRight", name: S.rightLabel || "Right Limit", color: "#1d4ed8" }
+    ];
+    const slotW = g.pw / Math.max(1, shown.length);
+    const grpW = slotW * 0.74;
+    const barW = grpW / seriesDefs.length;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.px, g.py, g.pw, g.ph);
+    ctx.clip();
+    const y0Px = g.toY(Math.max(g.yLo, Math.min(g.yHi, 0)));
+    shown.forEach((c, idx) => {
+      const startX = g.px + slotW * idx + (slotW - grpW) * 0.5;
+      seriesDefs.forEach((sd, sIdx) => {
+        const val = c[sd.key];
+        if (!Number.isFinite(val)) return;
+        const bx = startX + sIdx * barW + 1;
+        const by = g.toY(val);
+        const bh = Math.abs(y0Px - by);
+        ctx.fillStyle = sd.color;
+        ctx.fillRect(bx, Math.min(y0Px, by), Math.max(4, barW - 2), Math.max(2, bh));
+      });
+    });
+    ctx.restore();
+
+    // X-axis defect labels cleanly below frame
+    ctx.save();
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `700 ${Math.max(9.5, st.tickSize - 0.8)}px ${st.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    shown.forEach((c, idx) => {
+      const cx = g.px + slotW * (idx + 0.5);
+      _feDrawSci(ctx, _feFormatDefectCanvasLabel(c.defectLabel), cx, g.py + g.ph + 7);
+    });
+    ctx.restore();
+
+    // Compact legend for Left / Bound / Right limits
+    const barLeg = seriesDefs.map(sd => ({ label: sd.name, sciLabel: sd.name, color: sd.color, dash: [], width: 4 }));
+    _feDrawLegendBox(ctx, g.px + g.pw - 134, g.py + 8, 126, barLeg, st);
+    canvas._fePlotMeta = { view: "rich_poor", g, shown };
+  } else if (S.activeView === "field_sweep") {
+    // 3. E_f vs External Electric Field (or Parameter X / Fermi level)
+    const fieldPts = active.filter(c => Number.isFinite(c.paramVal));
+    if (!fieldPts.length) {
+      // Fallback: plot Charged Defect E_f vs Electronic Fermi Level E_F (0 to E_g)
+      const eGap = Math.max(0.5, active[0]?.egapEv || 1.5);
+      const ysAll = [];
+      active.forEach(c => {
+        const q = c.chargeQ || 0;
+        const e0 = (c.efAtRight ?? 0) - q * S.fermiEv;
+        ysAll.push(e0, e0 + q * eGap);
+      });
+      const yLo = Math.floor(Math.min(...ysAll) * 4) / 4;
+      const yHi = Math.ceil(Math.max(...ysAll) * 4) / 4;
+      const g = _feDrawBoxAxes(
+        ctx, padL, padT, pw, ph, 0, eGap, yLo, yHi,
+        "Fermi Level E_{F}^{elec} − E_{VBM} (eV)", "E_{F} (eV)",
+        `Defect Formation Energy vs Fermi Level (${S.rightLabel})`, st, { vp, xTicks: 6, yTicks: 6 }
+      );
+      panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
+      const screenPts = [];
+      ctx.save(); ctx.beginPath(); ctx.rect(g.px, g.py, g.pw, g.ph); ctx.clip();
+      active.forEach(c => {
+        const q = c.chargeQ || 0;
+        const e0 = (c.efAtRight ?? 0) - q * S.fermiEv;
+        const sx1 = g.toX(g.xLo), sy1 = g.toY(e0 + q * g.xLo);
+        const sx2 = g.toX(g.xHi), sy2 = g.toY(e0 + q * g.xHi);
+        ctx.strokeStyle = c.color; ctx.lineWidth = c.width || st.lineWidth || 2.0; ctx.setLineDash(c.dash || []);
+        ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke(); ctx.setLineDash([]);
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline([[sx1, sy1], [sx2, sy2]], g.px, g.py, g.pw, g.ph, screenPts, 10);
+      });
+      ctx.restore();
+      if (useRightOutsideLeg) {
+        _feDrawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, legItems, st);
+      } else if (window.PlotLegendPlacer) {
+        const bh = legItems.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+        const pos = PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+        _feDrawLegendBox(ctx, pos.x, pos.y, legW, legItems, st);
+      }
+      canvas._fePlotMeta = { view: "field_sweep", g, active };
+    } else {
+      // Group by defectLabel across E-field sweep
+      const byDef = new Map();
+      fieldPts.forEach(c => {
+        const k = c.defectLabel || "Case";
+        if (!byDef.has(k)) byDef.set(k, []);
+        byDef.get(k).push(c);
+      });
+      const xsAll = fieldPts.map(c => c.paramVal);
+      const xLoIn = Math.min(...xsAll), xHiIn = Math.max(...xsAll);
+      const xPad = Math.max(0.05, (xHiIn - xLoIn) * 0.08);
+      const ysAll = [];
+      const series = [];
+      byDef.forEach((arr, defKey) => {
+        arr.sort((a, b) => a.paramVal - b.paramVal);
+        const refZero = arr.find(a => Math.abs(a.paramVal) < 1e-6) || arr[0];
+        const refE = refZero?.efAtRight ?? 0;
+        const pts = arr.map(a => {
+          const yv = S.showFieldDelta ? (a.efAtRight - refE) : a.efAtRight;
+          ysAll.push(yv);
+          return { x: a.paramVal, y: yv, rec: a };
+        });
+        series.push({ label: defKey, sciLabel: _feFormatDefectCanvasLabel(defKey), color: arr[0].color, dash: arr[0].dash, pts });
+      });
+      const yMinR = Math.min(...ysAll), yMaxR = Math.max(...ysAll);
+      const yPad = Math.max(0.05, (yMaxR - yMinR) * 0.14);
+      const g = _feDrawBoxAxes(
+        ctx, padL, padT, pw, ph, xLoIn - xPad, xHiIn + xPad, yMinR - yPad, yMaxR + yPad,
+        `${S.fieldAxisName} (${S.fieldAxisUnit})`, S.showFieldDelta ? "ΔE_{F} = E_{F}(E) − E_{F}(0) (eV)" : `E_{F} (eV) [${S.rightLabel}]`,
+        "Formation Energy vs Electric Field", st, { vp, xTicks: 6, yTicks: 6, zeroXLine: true }
+      );
+      panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
+      const screenPts = [];
+      ctx.save(); ctx.beginPath(); ctx.rect(g.px, g.py, g.pw, g.ph); ctx.clip();
+      series.forEach(sr => {
+        const poly = sr.pts.map(p => [g.toX(p.x), g.toY(p.y)]);
+        ctx.strokeStyle = sr.color; ctx.lineWidth = st.lineWidth || 2.1; ctx.setLineDash(sr.dash || []);
+        ctx.beginPath();
+        poly.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+        ctx.stroke(); ctx.setLineDash([]);
+        poly.forEach(p => {
+          ctx.fillStyle = sr.color;
+          ctx.beginPath(); ctx.arc(p[0], p[1], 3.8, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.2; ctx.stroke();
+        });
+        if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, g.px, g.py, g.pw, g.ph, screenPts, 10);
+      });
+      ctx.restore();
+      const sLeg = series.map(sr => ({ label: sr.label, sciLabel: sr.sciLabel, color: sr.color, dash: sr.dash }));
+      if (useRightOutsideLeg) {
+        _feDrawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, sLeg, st);
+      } else if (window.PlotLegendPlacer) {
+        const bh = sLeg.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+        const pos = PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+        _feDrawLegendBox(ctx, pos.x, pos.y, legW, sLeg, st);
+      }
+      canvas._fePlotMeta = { view: "field_sweep", g, series };
+    }
+  } else {
+    // 4. Equilibrium Defect Concentration log10(c) vs Chemical Potential Δμ_X at T(K)
+    const kB = 8.617333262e-5;
+    const T = Math.max(10, Number(S.tempK) || 1000);
+    const nSitesLog = 15.0; // log10(1e15 cm^-2)
+    const yAll = [];
+    active.forEach(c => {
+      const l1 = nSitesLog - Math.max(-2, c.efAtLeft ?? 0) / (kB * T * Math.LN10);
+      const l2 = nSitesLog - Math.max(-2, c.efAtRight ?? 0) / (kB * T * Math.LN10);
+      yAll.push(l1, l2);
+    });
+    const yLo = Math.max(-20, Math.floor(Math.min(...yAll) - 1));
+    const yHi = Math.min(18, Math.ceil(Math.max(...yAll) + 1));
+    const g = _feDrawBoxAxes(
+      ctx, padL, padT, pw, ph, S.muMin, S.muMax, yLo, yHi,
+      `μ_{${S.axisElement}} (eV)`, `log_{10} c(T=${T} K) (cm^{-2})`,
+      `Equilibrium Defect Concentration at T = ${T} K`, st, { vp, xTicks: 6, yTicks: 6 }
+    );
+    panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
+    const screenPts = [];
+    ctx.save(); ctx.beginPath(); ctx.rect(g.px, g.py, g.pw, g.ph); ctx.clip();
+    active.forEach(c => {
+      const x1 = Math.max(g.xLo, c.xStart), x2 = Math.min(g.xHi, S.muMax);
+      if (x2 <= x1) return;
+      const f1 = c.evalAtMuX(x1), f2 = c.evalAtMuX(x2);
+      const y1 = nSitesLog - Math.max(-2, f1) / (kB * T * Math.LN10);
+      const y2 = nSitesLog - Math.max(-2, f2) / (kB * T * Math.LN10);
+      const sx1 = g.toX(x1), sy1 = g.toY(y1), sx2 = g.toX(x2), sy2 = g.toY(y2);
+      ctx.strokeStyle = c.color; ctx.lineWidth = c.width || st.lineWidth || 2.0; ctx.setLineDash(c.dash || []);
+      ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke(); ctx.setLineDash([]);
+      if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline([[sx1, sy1], [sx2, sy2]], g.px, g.py, g.pw, g.ph, screenPts, 10);
+    });
+    ctx.restore();
+    if (useRightOutsideLeg) {
+      _feDrawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, legItems, st);
+    } else if (window.PlotLegendPlacer) {
+      const bh = legItems.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+      const pos = PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+      _feDrawLegendBox(ctx, pos.x, pos.y, legW, legItems, st);
+    }
+    canvas._fePlotMeta = { view: "conc_temp", g, active };
+  }
+
+  canvas._vpPanels = panels.map(p => ({
+    ...p,
+    label: "Formation Energy Plot",
+    hitX: 0, hitY: 0, hitW: cssW, hitH: cssH,
+    baseX: p.baseX || [0, 1],
+    baseY: p.baseY || [0, 1]
+  }));
+  canvas._subPanelRects = [{ x: 0, y: 0, w: cssW, h: cssH, label: "Formation Energy Plot", panels: ["A"] }];
+  if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && CASTEP_PLOT_CTX_SPECS["fe-main-canvas"]) {
+    CASTEP_PLOT_CTX_SPECS["fe-main-canvas"].dataItems = [{ label: "📊 Copy Active Plot Data (TSV)", action: copyFeStudioTSV }];
+  }
+}
+
+function _feHandleCanvasHover(ev) {
+  const canvas = document.getElementById("fe-main-canvas");
+  const rd = document.getElementById("fe-plot-readout");
+  const meta = canvas?._fePlotMeta;
+  if (!canvas || !rd || !meta?.g) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = (ev.clientX - rect.left) * (parseFloat(canvas.style.width) || rect.width) / Math.max(1, rect.width);
+  const my = (ev.clientY - rect.top) * (parseFloat(canvas.style.height) || rect.height) / Math.max(1, rect.height);
+  const g = meta.g;
+  if (mx < g.px || mx > g.px + g.pw || my < g.py || my > g.py + g.ph) return;
+  const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
+  const yVal = g.yHi - ((my - g.py) / Math.max(1, g.ph)) * (g.yHi - g.yLo);
+
+  if (meta.view === "chem_pot") {
+    let best = null, bestDy = Infinity;
+    for (const c of meta.active) {
+      if (xVal < c.xStart - 1e-4) continue;
+      const yPred = c.evalAtMuX(xVal);
+      if (Math.abs(yPred - yVal) < bestDy) { bestDy = Math.abs(yPred - yVal); best = { c, yPred }; }
+    }
+    if (best) {
+      rd.innerHTML = `Δμ<sub>${_feEsc(window.FE_STUDIO_STATE.axisElement)}</sub> = <strong>${_feFmtFixed(xVal, 3)} eV</strong> &nbsp;|&nbsp; Nearest: <strong>${_feFormatDefectHtml(best.c.defectLabel)}</strong> → E<sub>F</sub> = <strong style="color:${best.c.color};">${_feFmtFixed(best.yPred, 3)} eV</strong> (slope ${_feFmtSigned(best.c.efSlopeX, 2)})`;
+    }
+  } else {
+    rd.innerHTML = `Cursor: x = <strong>${_feFmtFixed(xVal, 3)}</strong>, y = <strong>${_feFmtFixed(yVal, 3)}</strong>`;
+  }
+}
+
+// ============================================================================
+// 5. Render KPIs, Case Tables, Chemical Potential Table & Export Suite
+// ============================================================================
+
+function toggleFeCaseChecked(id, chk) {
+  const c = window.FE_STUDIO_STATE.cases.find(x => x.id === id);
+  if (c) { c.checked = Boolean(chk); _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true }); renderFormationEnergyAll(); }
+}
+window.toggleFeCaseChecked = toggleFeCaseChecked;
+
+function removeFeCaseById(id) {
+  const S = window.FE_STUDIO_STATE;
+  S.cases = S.cases.filter(x => x.id !== id);
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.removeFeCaseById = removeFeCaseById;
+
+function updateFeCaseLabel(id, val) {
+  const c = window.FE_STUDIO_STATE.cases.find(x => x.id === id);
+  if (c) { c.defectLabel = String(val || "").trim() || c.name; _feDrawMainCanvas(); }
+}
+window.updateFeCaseLabel = updateFeCaseLabel;
+
+function toggleAllFeCases(flag) {
+  window.FE_STUDIO_STATE.cases.forEach(c => { c.checked = Boolean(flag); });
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.toggleAllFeCases = toggleAllFeCases;
+
+function sortFeCases(mode) {
+  const S = window.FE_STUDIO_STATE;
+  S.sortMode = mode || "min_ef";
+  if (mode === "name") S.cases.sort((a, b) => a.defectLabel.localeCompare(b.defectLabel));
+  else if (mode === "param") S.cases.sort((a, b) => (a.paramVal ?? 9e9) - (b.paramVal ?? 9e9));
+  else S.cases.sort((a, b) => (a.efAtRight ?? 9e9) - (b.efAtRight ?? 9e9));
+  renderFormationEnergyAll();
+}
+window.sortFeCases = sortFeCases;
+
+function renderFormationEnergyAll() {
+  const S = window.FE_STUDIO_STATE;
+  _feSyncControlsFromState();
+
+  const ws = document.getElementById("fe-active-workspace");
+  if (ws) {
+    if (!S.pristines.length && !S.cases.length) {
+      ws.style.display = "none";
+    } else {
+      ws.style.display = "block";
+      ws.innerHTML = `<strong>${_feFormatFormulaHtml(S.summary?.hostFormula || "System")}</strong> • ${S.pristines.length} pristine • ${S.cases.length} cases`;
+    }
+  }
+
+  const kpiGrid = document.getElementById("fe-kpi-grid");
+  const sum = S.summary;
+  if (kpiGrid) {
+    if (!sum || (!S.cases.length && !S.pristines.length)) {
+      kpiGrid.style.display = "none";
+    } else {
+      kpiGrid.style.display = "grid";
+      kpiGrid.innerHTML = `
+        <div class="tr-kpi-card" style="border-top:3px solid #1d4ed8;">
+          <div class="tr-kpi-lbl">Lowest Formation Energy</div>
+          <div class="tr-kpi-val">${sum.bestMinEf !== null ? `${_feFmtFixed(sum.bestMinEf, 3)} eV` : "—"}</div>
+          <div class="tr-kpi-sub">${_feFormatDefectHtml(sum.bestCaseLabel)} (${_feEsc(sum.bestCond)})</div>
+        </div>
+        <div class="tr-kpi-card" style="border-top:3px solid #0f766e;">
+          <div class="tr-kpi-lbl">Host Enthalpy ΔH<sub>f</sub></div>
+          <div class="tr-kpi-val">${sum.dHfPerFu !== null ? `${_feFmtSigned(sum.dHfPerFu, 2)} eV/f.u.` : "—"}</div>
+          <div class="tr-kpi-sub">${sum.dHfPerAtom !== null ? `${_feFmtSigned(sum.dHfPerAtom, 3)} eV/atom` : "Load Pristine + Refs"}</div>
+        </div>
+        <div class="tr-kpi-card" style="border-top:3px solid #b45309;">
+          <div class="tr-kpi-lbl">Chemical Window Δμ<sub>${_feEsc(S.axisElement)}</sub></div>
+          <div class="tr-kpi-val">[${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] eV</div>
+          <div class="tr-kpi-sub">${_feEsc(S.leftLabel)} → ${S.showBoundLine ? `${_feEsc(S.boundLabel)} (${_feFmtFixed(S.boundX, 2)}) → ` : ""}${_feEsc(S.rightLabel)}</div>
+        </div>
+        <div class="tr-kpi-card" style="border-top:3px solid #7c3aed;">
+          <div class="tr-kpi-lbl">${sum.hasFieldSweep ? "Max E-Field Shift |ΔE<sub>f</sub>|" : `Active Cases & Regimes`}</div>
+          <div class="tr-kpi-val">${sum.hasFieldSweep ? `${_feFmtFixed(sum.maxDeltaEf, 3)} eV` : `${S.cases.filter(c => c.checked).length} / ${S.cases.length}`}</div>
+          <div class="tr-kpi-sub">${sum.hasFieldSweep ? "Field-tunable stability" : `T = ${S.tempK} K • E<sub>F</sub> = ${_feFmtFixed(S.fermiEv, 2)} eV`}</div>
+        </div>
+      `;
+    }
+  }
+
+  _feDrawMainCanvas();
+
+  // Table 1: Cases & Formation Energies
+  const casesBadge = document.getElementById("fe-cases-badge");
+  if (casesBadge) casesBadge.textContent = `${S.cases.length} ${S.cases.length === 1 ? "case" : "cases"}`;
+  const thL = document.getElementById("fe-th-left");
+  const thB = document.getElementById("fe-th-bound");
+  const thR = document.getElementById("fe-th-right");
+  if (thL) thL.textContent = `Ef (${S.leftLabel || "Left"})`;
+  if (thB) thB.textContent = `Ef (${S.boundLabel || "Bound"})`;
+  if (thR) thR.textContent = `Ef (${S.rightLabel || "Right"})`;
+
+  const tb = document.getElementById("fe-cases-tbody");
+  if (tb) {
+    if (!S.cases.length) {
+      tb.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>`;
+    } else {
+      tb.innerHTML = S.cases.map(c => {
+        const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(", ") || "Pristine/Field";
+        return `
+          <tr>
+            <td style="text-align:center;"><input type="checkbox" ${c.checked ? "checked" : ""} onchange="toggleFeCaseChecked(${c.id}, this.checked)" /></td>
+            <td>
+              <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700;">
+                <span style="width:18px; height:3px; background:${c.color}; display:inline-block;"></span>
+                ${_feFormatDefectHtml(c.defectLabel)}
+              </span>
+            </td>
+            <td style="font-size:11.5px; color:#475569;">${_feEsc(c.name)}</td>
+            <td style="font-size:11.5px; font-family:monospace;">${_feEsc(dnText)}</td>
+            <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.eDefVal) ? c.eDefVal.toFixed(4) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.paramVal) ? `${_feFmtSigned(c.paramVal, 2)} V/Å` : (c.chargeQ ? `q=${c.chargeQ > 0 ? "+" : ""}${c.chargeQ}` : "0")}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700;">${c.xStart > S.muMin + 0.05 ? "—" : _feFmtFixed(c.efAtLeft, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#b45309;">${_feFmtFixed(c.efAtBound, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:800; color:#1d4ed8;">${_feFmtFixed(c.efAtRight, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">${_feFmtSci(c.concMaxCm2, 1)}</td>
+            <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFeCaseById(${c.id})" title="Remove">✕</button></td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  // Table 2: Elemental Chemical Potential References μ_i^0 + Coupling Slopes
+  const refTb = document.getElementById("fe-refs-tbody");
+  if (refTb) {
+    const els = Object.keys(S.elementRefs || {});
+    if (!els.length) {
+      refTb.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load host/elemental structures or a benchmark demo to configure chemical potentials μ<sub>i</sub><sup>0</sup>.</td></tr>`;
+    } else {
+      refTb.innerHTML = els.map(el => {
+        const ref = S.elementRefs[el];
+        const dmuMin = ref.slopeA * S.muMin + ref.constB;
+        const dmuMax = ref.slopeA * S.muMax + ref.constB;
+        return `
+          <tr>
+            <td style="font-weight:800; color:#0f172a;">${_feEsc(el)} ${el === S.axisElement ? '<span class="badge badge-amber" style="font-size:10px; margin-left:4px;">X-Axis</span>' : ""}</td>
+            <td><input type="number" step="0.001" class="castep-input-sm" style="width:110px;" value="${Number(ref.mu0).toFixed(4)}" onchange="_feUpdateElementMu0('${_feEsc(el)}', this.value)" /></td>
+            <td><input type="number" step="0.05" class="castep-input-sm" style="width:76px;" value="${Number(ref.slopeA || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'slopeA', this.value)" /></td>
+            <td><input type="number" step="0.01" class="castep-input-sm" style="width:76px;" value="${Number(ref.constB || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'constB', this.value)" /></td>
+            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">[${_feFmtFixed(dmuMin, 3)}, ${_feFmtFixed(dmuMax, 3)}]</td>
+            <td style="font-size:11.5px; color:#475569;">${_feEsc(ref.source || "Standard")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+}
+window.renderFormationEnergyAll = renderFormationEnergyAll;
+
+function _feBuildExportTables() {
+  const S = window.FE_STUDIO_STATE;
+  const headers = [
+    "Defect_Label", "Folder_Case", "Delta_n", "E_total_eV", "Charge_q", "Param_Val",
+    `Ef_${S.leftLabel}_eV`, `Ef_${S.boundLabel}_eV`, `Ef_${S.rightLabel}_eV`, "Slope_dEf_dMuX", "Conc_cm-2"
+  ];
+  const rows = S.cases.map(c => {
+    const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(" ") || "0";
+    const f = (v, d = 4) => Number.isFinite(v) ? Number(v.toFixed(d)) : "";
+    return [
+      c.defectLabel, c.name, dnText, f(c.eDefVal, 6), c.chargeQ || 0,
+      Number.isFinite(c.paramVal) ? Number(c.paramVal.toFixed(4)) : 0,
+      c.xStart > S.muMin + 0.05 ? "" : f(c.efAtLeft), f(c.efAtBound), f(c.efAtRight),
+      f(c.efSlopeX, 3), c.concMaxCm2 ? Number(c.concMaxCm2.toExponential(2)) : 0
+    ];
+  });
+  return { headers, rows };
+}
+
+async function copyFeStudioImageHD() {
+  const canvas = document.getElementById("fe-main-canvas");
+  if (!canvas || !window.FE_STUDIO_STATE.cases.length) return;
+  try {
+    const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+    if (blob && navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      if (typeof showToast === "function") showToast("Copied High-DPI Formation Energy figure!", "success");
+      return;
+    }
+  } catch (_) {}
+  exportFeStudioPNG();
+}
+window.copyFeStudioImageHD = copyFeStudioImageHD;
+
+async function copyFeStudioTSV() {
+  if (!window.FE_STUDIO_STATE.cases.length) return;
+  const tbl = _feBuildExportTables();
+  const tsv = [tbl.headers.join("\t"), ...tbl.rows.map(r => r.join("\t"))].join("\n");
+  try {
+    await navigator.clipboard.writeText(tsv);
+    if (typeof showToast === "function") showToast(`Copied ${tbl.rows.length} Formation Energy rows (TSV)!`, "success");
+  } catch {
+    if (typeof showToast === "function") showToast(`Prepared ${tbl.rows.length} TSV rows.`, "info");
+  }
+}
+window.copyFeStudioTSV = copyFeStudioTSV;
+
+function exportFeStudioPNG() {
+  const canvas = document.getElementById("fe-main-canvas");
+  const S = window.FE_STUDIO_STATE;
+  if (!canvas || !S.cases.length) return;
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = `${S.summary?.hostFormula || "Material"}_Formation_Energy_${S.activeView}.png`;
+  a.click();
+}
+window.exportFeStudioPNG = exportFeStudioPNG;
+
+function exportFeStudioCSV() {
+  const S = window.FE_STUDIO_STATE;
+  if (!S.cases.length) return;
+  const tbl = _feBuildExportTables();
+  const csv = [tbl.headers.join(","), ...tbl.rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  if (typeof triggerBlobDownload === "function") triggerBlobDownload(blob, `${S.summary?.hostFormula || "Material"}_Formation_Energy.csv`);
+}
+window.exportFeStudioCSV = exportFeStudioCSV;
+
+function exportFeStudioXLSX() {
+  const S = window.FE_STUDIO_STATE;
+  if (!S.cases.length) return;
+  if (typeof buildXlsxBlob !== "function") { exportFeStudioCSV(); return; }
+  const tbl = _feBuildExportTables();
+  const muGrid = [];
+  for (let i = 0; i <= 50; i++) {
+    muGrid.push(S.muMin + (S.muMax - S.muMin) * (i / 50));
+  }
+  const curveHeaders = [`mu_${S.axisElement}_eV`, ...S.cases.filter(c => c.checked).map(c => `Ef_${c.defectLabel}_eV`)];
+  const curveRows = muGrid.map(x => [
+    Number(x.toFixed(4)),
+    ...S.cases.filter(c => c.checked).map(c => (x < c.xStart - 1e-4 ? "" : Number(c.evalAtMuX(x).toFixed(4))))
+  ]);
+  const refHeaders = ["Element", "mu0_eV_per_atom", "Slope_a", "Intercept_b", "Source"];
+  const refRows = Object.entries(S.elementRefs).map(([el, r]) => [el, r.mu0, r.slopeA, r.constB, r.source || ""]);
+  const blob = buildXlsxBlob([
+    { name: "Formation_Energies", ...tbl },
+    { name: "Chem_Pot_Curves", headers: curveHeaders, rows: curveRows },
+    { name: "Element_Chem_Pot", headers: refHeaders, rows: refRows }
+  ]);
+  if (blob && typeof triggerBlobDownload === "function") {
+    triggerBlobDownload(blob, `${S.summary?.hostFormula || "Material"}_Formation_Energy.xlsx`);
+    if (typeof showToast === "function") showToast("Exported multi-sheet Formation Energy Excel workbook!", "success");
+  }
+}
+window.exportFeStudioXLSX = exportFeStudioXLSX;
+
+// ============================================================================
+// 6. Initialization & Interactive Gestures
+// ============================================================================
+
+function initFormationEnergyTab() {
+  const S = window.FE_STUDIO_STATE;
+  if (S.bound) return;
+  S.bound = true;
+
+  const dz = document.getElementById("fe-dropzone");
+  if (dz) {
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag-over"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+    dz.addEventListener("drop", async e => {
+      e.preventDefault();
+      dz.classList.remove("drag-over");
+      const files = typeof _trCollectDroppedFiles === "function"
+        ? await _trCollectDroppedFiles(e.dataTransfer)
+        : Array.from(e.dataTransfer?.files || []);
+      if (files.length) {
+        const parsed = await _feReadGroupedCastepCases(files);
+        if (parsed.length) await _feIngestParsedRecords(parsed, "defect", true);
+      }
+    });
+  }
+
+  const canvas = document.getElementById("fe-main-canvas");
+  if (canvas) {
+    canvas.addEventListener("mousemove", _feHandleCanvasHover);
+    canvas.addEventListener("mouseleave", () => {
+      const rd = document.getElementById("fe-plot-readout");
+      if (rd && S.cases.length) rd.textContent = "Hover over the chart to inspect formation energies along μ_X.";
+    });
+    if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["fe-main-canvas"]) {
+      CASTEP_PLOT_CTX_SPECS["fe-main-canvas"] = {
+        label: "Formation Energy & Chemical Potential Studio",
+        pngName: "Formation_Energy_Diagram.png",
+        dataItems: []
+      };
+    }
+    canvas.addEventListener("contextmenu", ev => {
+      if (typeof showCastepPlotContextMenu === "function") {
+        ev.preventDefault();
+        showCastepPlotContextMenu("fe-main-canvas", ev.clientX, ev.clientY);
+      }
+    });
+    if (typeof PlotViewportEngine !== "undefined") {
+      PlotViewportEngine.attach(canvas, {
+        isActive: () => S.cases.length > 0,
+        getViewKey: () => S.activeView || "chem_pot",
+        getPanels: () => canvas._vpPanels || [],
+        onRender: () => _feDrawMainCanvas()
+      });
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    if (window.TOPO_RASHBA_STATE?.activeSubTab !== "formation") return;
+    _feDrawMainCanvas();
+  });
+}
+window.initFormationEnergyTab = initFormationEnergyTab;

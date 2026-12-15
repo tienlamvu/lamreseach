@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=298"
-    onerror="this.href='/static/styles.css?v=298'" />
+  <link rel="stylesheet" href="styles.css?v=299"
+    onerror="this.href='/static/styles.css?v=299'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5479,6 +5479,10 @@
               onclick="switchPostDataSubTab('optics')" title="Multi-Case CASTEP Optical Spectra, Dielectric Anisotropy, Birefringence &amp; Piezoelectric Sweep">
               <span>🌈 5. Optics &amp; ε<sub>r</sub></span> <span class="pd-subtab-pill">E-Field/Piezo</span>
             </button>
+            <button type="button" id="pd-subtab-btn-formation" class="pd-subtab-btn"
+              onclick="switchPostDataSubTab('formation')" title="CASTEP Defect, Doping &amp; Electric-Field Formation Energy vs Chemical Potential Studio">
+              <span>🧪 6. Formation E</span> <span class="pd-subtab-pill">Defect/μ<sub>X</sub></span>
+            </button>
           </div>
           <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
             onclick="copyActivePostDataSubTabUrl(this)"
@@ -7991,6 +7995,357 @@
             </div><!-- /.pd-main-stage -->
           </div><!-- /.pd-workspace-grid -->
         </div><!-- /#pd-subpane-optics -->
+
+        <!-- ========== SUB-TAB 6: DEFECT & ELECTRIC-FIELD FORMATION ENERGY STUDIO ========== -->
+        <div id="pd-subpane-formation" style="display:none;">
+          <div class="pd-workspace-grid">
+            <!-- LEFT CONTROL SIDEBAR -->
+            <aside class="pd-left-sidebar">
+              <!-- Card 1: CASTEP Defect / Host / Elemental Reference Loader -->
+              <div id="fe-dropzone" class="pd-side-card pd-dropzone">
+                <div class="pd-side-hd">
+                  <span>🧪 CASTEP Folders</span>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearFormationEnergyData()"
+                    title="Clear all Pristine, Defect/Field, and Reference entries">🗑️ Clear</button>
+                </div>
+                <div class="pd-side-btn-grid">
+                  <label class="btn btn-primary btn-sm pd-action-btn"
+                    title="Upload CASTEP defect or electric-field folders (GeomOpt or Energy)">
+                    📁 + Defect/Case
+                    <input type="file" id="fe-defects-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handleFeFolderUpload(event, 'defect', true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Upload Pristine host CASTEP folder(s) — supports multiple E-fields matching cases">
+                    🏠 + Pristine Host
+                    <input type="file" id="fe-pristine-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handleFeFolderUpload(event, 'pristine', true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Upload elemental reference CASTEP folders (BCC Mo, Diamond Si, N2, P...) to extract μᵢ⁰">
+                    ⚛️ + Element Refs
+                    <input type="file" id="fe-ref-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handleFeFolderUpload(event, 'reference', true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Add individual *.castep, *.cell, or *.param files">
+                    📂 + Files
+                    <input type="file" id="fe-files-input" accept=".castep,.cell,.param,.txt,.csv,.dat" multiple
+                      style="display:none;" onchange="handleFeFolderUpload(event, 'defect', true)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#0f766e; color:#0f766e;"
+                    onclick="importActiveCastepJobToFe('defect')"
+                    title="Import active CASTEP job from Data Analysis">🔗 Import Job</button>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    onclick="loadFormationEnergyDemo('mosi2n2p2')"
+                    title="Load 15-defect Janus MoSi2N2P2 Chemical Potential Benchmark">✨ MoSi₂N₂P₂</button>
+                </div>
+                <div class="pd-side-field" style="margin-top:6px;">
+                  <button type="button" class="btn btn-outline btn-sm" style="width:100%; font-size:11.5px;"
+                    onclick="loadFormationEnergyDemo('mosse_efield')"
+                    title="Load 9-point Janus MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)">⚡ Load MoSSe E-Field Demo (−0.8..+0.8 V/Å)</button>
+                </div>
+                <div class="pd-fmt-strip" style="margin-top:5px;">
+                  <span class="pd-fmt-pill">*.castep</span>
+                  <span class="pd-fmt-pill">*.cell</span>
+                  <span class="pd-fmt-pill">*.param</span>
+                  <span class="pd-fmt-pill">E-Field</span>
+                  <span class="pd-fmt-pill">Charge q</span>
+                </div>
+                <div id="fe-active-workspace" class="pd-ws-box" style="display:none;"></div>
+              </div>
+
+              <!-- Card 2: Chemical Potential Axis & Thermodynamic Settings -->
+              <div class="pd-side-card">
+                <div class="pd-side-hd">
+                  <span>⚗️ Chem. Potential Setup</span>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-axis-element">Sweep Axis μ<sub>X</sub></label>
+                    <select id="fe-axis-element" class="castep-input" style="font-weight:700;"
+                      onchange="onFeControlChange()">
+                      <option value="Mo">Mo</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-energy-pref">CASTEP Energy</label>
+                    <select id="fe-energy-pref" class="castep-input" onchange="onFeControlChange()">
+                      <option value="auto" selected>Auto (Best)</option>
+                      <option value="corrected">Finite-Basis Corr.</option>
+                      <option value="zeroK">Est. 0K (E−0.5TS)</option>
+                      <option value="final">Final Energy E</option>
+                      <option value="free">Free (E−TS)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-mu-min">Δμ<sub>X</sub> Min (eV)</label>
+                    <input type="number" id="fe-mu-min" class="castep-input-sm" value="-1.52" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-mu-max">Δμ<sub>X</sub> Max (eV)</label>
+                    <input type="number" id="fe-mu-max" class="castep-input-sm" value="0.00" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-bound-x">Regime Bound (eV)</label>
+                    <input type="number" id="fe-bound-x" class="castep-input-sm" value="-1.02" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-bound-label">Bound Label</label>
+                    <input type="text" id="fe-bound-label" class="castep-input" value="P-rich"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-left-label">Left Regime</label>
+                    <input type="text" id="fe-left-label" class="castep-input" value="N-rich"
+                      onchange="onFeControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-right-label">Right Regime</label>
+                    <input type="text" id="fe-right-label" class="castep-input" value="Mo-rich"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-temp-input">Temp T (K)</label>
+                    <input type="number" id="fe-temp-input" class="castep-input-sm" value="1000" min="10" max="4000" step="50"
+                      onchange="onFeControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-fermi-input">Fermi E<sub>F</sub> (eV)</label>
+                    <input type="number" id="fe-fermi-input" class="castep-input-sm" value="0.00" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-chk-grid" style="margin-top:4px;">
+                  <label class="castep-chk-lbl"><input type="checkbox" id="fe-show-bound" checked onchange="onFeControlChange()" /> <span>Boundary Line</span></label>
+                  <label class="castep-chk-lbl"><input type="checkbox" id="fe-legend-outside" checked onchange="onFeControlChange()" /> <span>Right Legend</span></label>
+                  <label class="castep-chk-lbl"><input type="checkbox" id="fe-show-field-delta" onchange="onFeControlChange()" /> <span>ΔE<sub>F</sub>(E−0)</span></label>
+                </div>
+              </div>
+
+              <!-- Card 3: Plot Format, Style & DPI (Synced across Tabs 1–6!) -->
+              <div id="fe-format-card" class="pd-side-card">
+                <details id="fe-format-details" class="pd-fmt-details">
+                  <summary class="pd-side-hd pd-fmt-summary">
+                    <span>🎨 Plot Format &amp; DPI</span>
+                    <span class="pd-fmt-chevron">▾</span>
+                  </summary>
+                  <div class="pd-fmt-body">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="fe-fmt-preset">Style Preset</label>
+                      <select id="fe-fmt-preset" class="castep-input" onchange="applyPostPlotStylePreset(this.value)">
+                        <option value="journal_tnr" selected>PRB / Journal (Times)</option>
+                        <option value="acs_arial">ACS / Nature (Arial)</option>
+                        <option value="origin_grid">OriginPro (+ Grid)</option>
+                        <option value="presentation">Presentation (Large)</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="fe-fmt-font">Font Family</label>
+                      <select id="fe-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('fe')">
+                        <option value='&quot;Times New Roman&quot;, Times, Georgia, serif'>Times New Roman</option>
+                        <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                        <option value="Georgia, serif">Georgia Serif</option>
+                        <option value="'Inter', system-ui, sans-serif">Inter Clean Sans</option>
+                        <option value="'Calibri', 'Segoe UI', sans-serif">Calibri / Segoe</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-title-size">Title (px)</label>
+                        <input type="number" id="fe-fmt-title-size" class="castep-input-sm" value="14" min="10" max="22" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('fe')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-axis-size">Axis (px)</label>
+                        <input type="number" id="fe-fmt-axis-size" class="castep-input-sm" value="13" min="9" max="20" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('fe')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-tick-size">Ticks (px)</label>
+                        <input type="number" id="fe-fmt-tick-size" class="castep-input-sm" value="12" min="8" max="18" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('fe')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-line-w">Line W (px)</label>
+                        <input type="number" id="fe-fmt-line-w" class="castep-input-sm" value="2.0" min="0.8" max="4.0" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('fe')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-border-w">Frame W</label>
+                        <input type="number" id="fe-fmt-border-w" class="castep-input-sm" value="1.6" min="0.8" max="3.5" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('fe')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-tick-dir">Ticks Dir</label>
+                        <select id="fe-fmt-tick-dir" class="castep-input" onchange="updatePostPlotFormatFromUI('fe')">
+                          <option value="in" selected>Inward</option>
+                          <option value="out">Outward</option>
+                          <option value="none">None</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-grid">Grid</label>
+                        <select id="fe-fmt-grid" class="castep-input" onchange="updatePostPlotFormatFromUI('fe')">
+                          <option value="off">Off</option>
+                          <option value="subtle" selected>Subtle</option>
+                          <option value="normal">Solid</option>
+                        </select>
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="fe-fmt-dpi">Export DPI</label>
+                        <select id="fe-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('fe')">
+                          <option value="3">300 DPI</option>
+                          <option value="4" selected>400 DPI</option>
+                          <option value="5">500 DPI</option>
+                          <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="castep-chk-lbl" style="margin-top:3px;">
+                      <input type="checkbox" id="fe-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('fe')" /> Bold Titles &amp; Axis Labels
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </aside>
+
+            <!-- RIGHT MAIN STAGE -->
+            <div class="pd-main-stage">
+              <div id="fe-summary-strip" class="pd-stage-summary-strip">
+                <span>Computes defect, doping, and electric-field formation energies from CASTEP optimization/energy folders across chemical potential stability regimes.</span>
+              </div>
+
+              <!-- 4-Card KPI Summary -->
+              <div id="fe-kpi-grid" class="tr-kpi-grid" style="display:none;"></div>
+
+              <!-- Interactive Canvas Card -->
+              <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+                <div class="pd-canvas-toolbar">
+                  <div class="pd-canvas-title">
+                    🧪 Formation Energy &amp; Chemical Potential Diagram
+                  </div>
+                  <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('fe')"
+                      title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
+                  </div>
+                </div>
+
+                <!-- 4-View Tabs -->
+                <div class="sv-view-tab-bar" id="fe-view-tab-bar">
+                  <button type="button" class="sv-view-tab-btn active" data-fe-view="chem_pot"
+                    onclick="setFeStudioView('chem_pot')"><span>📈 E<sub>F</sub> vs Chem. Potential (μ<sub>X</sub>)</span></button>
+                  <button type="button" class="sv-view-tab-btn" data-fe-view="rich_poor"
+                    onclick="setFeStudioView('rich_poor')"><span>📊 Rich vs Poor Bars</span></button>
+                  <button type="button" class="sv-view-tab-btn" data-fe-view="field_sweep"
+                    onclick="setFeStudioView('field_sweep')"><span>⚡ E-Field / Fermi E<sub>F</sub></span></button>
+                  <button type="button" class="sv-view-tab-btn" data-fe-view="conc_temp"
+                    onclick="setFeStudioView('conc_temp')"><span>🌡️ Conc. c(T)</span></button>
+                </div>
+
+                <!-- Canvas Container -->
+                <div class="pd-canvas-wrap" style="text-align:center; overflow:auto;">
+                  <canvas id="fe-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
+                </div>
+                <div id="fe-plot-readout" class="pd-plot-readout-bar">
+                  Hover over the chart to inspect formation energies along μ_X.
+                </div>
+
+                <!-- Export Action Footer -->
+                <div class="castep-tb-footer" style="margin-top:8px;">
+                  <div class="castep-tb-footer-right">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="copyFeStudioImageHD()">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyFeStudioTSV()">📋 Copy Data</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioPNG()">📷 PNG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioCSV()">📊 CSV</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioXLSX()">📗 Excel</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Table 1: Loaded Cases, Stoichiometry & Formation Energies -->
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div>
+                    <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Defect / Electric-Field Formation Energies</span>
+                    <span id="fe-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
+                  </div>
+                  <div class="pd-table-sort-bar">
+                    <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(true)">✓ All</button>
+                    <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(false)">✗ None</button>
+                    <button type="button" class="pd-sort-btn active" onclick="sortFeCases('min_ef')"><span>⇅ Sort by E<sub>F</sub></span></button>
+                    <button type="button" class="pd-sort-btn" onclick="sortFeCases('name')">🔤 Name</button>
+                  </div>
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                      <tr>
+                        <th style="width:32px; text-align:center; text-transform:none;">On</th>
+                        <th style="text-transform:none;">Defect</th>
+                        <th style="text-transform:none;">Folder / Case</th>
+                        <th style="text-transform:none;">Δn<sub>i</sub></th>
+                        <th style="text-transform:none;">E<sub>tot</sub> (eV)</th>
+                        <th style="text-transform:none;">E<sub>z</sub> / q</th>
+                        <th id="fe-th-left" style="text-transform:none;">E<sub>F</sub> (Left)</th>
+                        <th id="fe-th-bound" style="text-transform:none;">E<sub>F</sub> (Bound)</th>
+                        <th id="fe-th-right" style="text-transform:none;">E<sub>F</sub> (Right)</th>
+                        <th style="text-transform:none;">c(T) (cm⁻²)</th>
+                        <th style="width:34px; text-align:center; text-transform:none;">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody id="fe-cases-tbody">
+                      <tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Table 2: Elemental Chemical Potential References -->
+              <div class="card" style="padding:14px 16px;">
+                <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
+                  ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="background:#f8fafc;">
+                      <tr>
+                        <th style="text-transform:none;">Element</th>
+                        <th style="text-transform:none;">Reference μ<sub>i</sub>⁰ (eV/at.)</th>
+                        <th style="text-transform:none;">Slope dμ<sub>i</sub>/dμ<sub>X</sub></th>
+                        <th style="text-transform:none;">Offset b<sub>i</sub> (eV)</th>
+                        <th style="text-transform:none;">Δμ<sub>i</sub> Range (eV)</th>
+                        <th style="text-transform:none;">Source</th>
+                      </tr>
+                    </thead>
+                    <tbody id="fe-refs-tbody">
+                      <tr><td colspan="6" style="text-align:center; padding:14px; color:#64748b;">Load structures or a demo to configure chemical potentials.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div><!-- /.pd-main-stage -->
+          </div><!-- /.pd-workspace-grid -->
+        </div><!-- /#pd-subpane-formation -->
       </section>
 
       <!-- ================================================================ -->
@@ -13054,14 +13409,16 @@
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=254"
-    onerror="this.src='/static/topo_rashba.js?v=254'"></script>
+  <script src="topo_rashba.js?v=299"
+    onerror="this.src='/static/topo_rashba.js?v=299'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
   <script src="potential_polar.js?v=278"
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
+  <script src="formation_energy.js?v=299"
+    onerror="this.src='/static/formation_energy.js?v=299'"></script>
   <script src="xrd_simulator.js?v=288"
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
@@ -13074,7 +13431,7 @@
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
   <script src="cv_studio.js?v=298"
     onerror="this.src='/static/cv_studio.js?v=298'"></script>
-  <script src="app.js?v=295" onerror="this.src='/static/app.js?v=295'"></script>
+  <script src="app.js?v=299" onerror="this.src='/static/app.js?v=299'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->

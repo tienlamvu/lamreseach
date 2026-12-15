@@ -5434,6 +5434,11 @@ def serve_cv_studio_js():
     return FileResponse(str(FRONTEND_DIR / "cv_studio.js"))
 
 
+@app.get("/formation_energy.js")
+def serve_formation_energy_js():
+    return FileResponse(str(FRONTEND_DIR / "formation_energy.js"))
+
+
 @app.get("/index.html")
 def serve_index_html():
     return FileResponse(str(FRONTEND_DIR / "index.html"))
