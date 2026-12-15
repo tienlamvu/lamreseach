@@ -1,6 +1,6 @@
 // ============================================================================
-// Academic CV Studio v292 — Interactive Timeline Charts, Introduction Profile,
-// Mouse-Follow Spotlight & Motion Effects, and Admin Visual Customizer
+// Academic CV Studio v294 — Interactive Timeline Charts, Introduction Profile,
+// Theme-Synced Click Shooting-Star FX, World Map & Admin Visual Customizer
 // ============================================================================
 
 const CV_THEME_PALETTES = {
@@ -95,7 +95,8 @@ const CV_SECTION_LABELS = {
 let _cvScrollObs = null;
 let _cvMotionBound = false;
 let _cvScrollSpyBound = false;
-let _cvLastSparkMs = 0;
+let _cvScrollSpyRaf = 0;
+let _cvStarUid = 0;
 
 const CV_CONF_STATE = {
   viewMode: "both",       // "both" | "list" | "map"
@@ -159,7 +160,66 @@ function _cvAnimateNumbers(root) {
   });
 }
 
-function initCvInteractiveEffects() {
+function _cvSpawnClickShootingStar(clientX, clientY) {
+  const sheet = document.getElementById("cv-sheet-container");
+  if (!sheet || sheet.classList.contains("cv-motion-off")) return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+
+  let layer = document.getElementById("cv-click-fx-layer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "cv-click-fx-layer";
+    layer.className = "cv-click-fx-layer no-print";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+  }
+  while (layer.childElementCount >= 4) {
+    layer.firstElementChild?.remove();
+  }
+
+  const prof = typeof STATE !== "undefined" ? STATE.profile : null;
+  const cfg = getCvUiConfig(prof);
+  const pal = CV_THEME_PALETTES[cfg.theme] || CV_THEME_PALETTES.amber;
+  const accentCol = pal.accent || "#b45309";
+  const beamCol = pal.beamRgba || accentCol;
+  const uid = (++_cvStarUid) % 100000;
+
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 168 40");
+  svg.setAttribute("width", "168");
+  svg.setAttribute("height", "40");
+  svg.setAttribute("class", "cv-click-star-svg");
+  svg.style.left = `${Math.round(clientX - 148)}px`;
+  svg.style.top = `${Math.round(clientY - 20)}px`;
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="cv-cs-tail-${uid}" x1="16" y1="20" x2="140" y2="20" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="${beamCol}" stop-opacity="0"/>
+        <stop offset="48%" stop-color="${accentCol}" stop-opacity="0.46"/>
+        <stop offset="88%" stop-color="${accentCol}" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="${accentCol}" stop-opacity="0.96"/>
+      </linearGradient>
+      <radialGradient id="cv-cs-halo-${uid}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${accentCol}" stop-opacity="0.46"/>
+        <stop offset="52%" stop-color="${beamCol}" stop-opacity="0.24"/>
+        <stop offset="100%" stop-color="${beamCol}" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle cx="148" cy="20" r="13" fill="url(#cv-cs-halo-${uid})"/>
+    <polygon points="16,20 139.5,18.7 139.5,21.3" fill="url(#cv-cs-tail-${uid})"/>
+    <circle cx="148" cy="20" r="4.1" fill="#fffdf9" stroke="${accentCol}" stroke-width="2.2"/>
+  `;
+
+  layer.appendChild(svg);
+  window.setTimeout(() => {
+    if (svg.parentNode) svg.remove();
+  }, 1720);
+}
+window._cvSpawnClickShootingStar = _cvSpawnClickShootingStar;
+
+function initCvInteractiveEffects(alreadyRendered) {
   const sheet = document.getElementById("cv-sheet-container");
   if (!sheet) return;
   const prof = typeof STATE !== "undefined" ? STATE.profile : null;
@@ -168,17 +228,18 @@ function initCvInteractiveEffects() {
 
   sheet.classList.toggle("cv-motion-off", !motionOn);
 
-  if (motionOn) {
+  // Only count up KPI numbers on first paint to avoid value-reset jitter on re-renders
+  if (motionOn && !alreadyRendered) {
     _cvAnimateNumbers(sheet);
   }
 
-  // Reveal-on-scroll observer (safe: immediately marks elements already inside viewport visible)
+  // Reveal-on-scroll observer (synchronously marks visible sections & skips reset on re-render)
   if (_cvScrollObs) {
     _cvScrollObs.disconnect();
     _cvScrollObs = null;
   }
   const reveals = Array.from(sheet.querySelectorAll(".cv-reveal"));
-  if (!motionOn || typeof IntersectionObserver === "undefined") {
+  if (!motionOn || alreadyRendered || typeof IntersectionObserver === "undefined") {
     reveals.forEach(el => el.classList.add("cv-in-view"));
   } else {
     _cvScrollObs = new IntersectionObserver(entries => {
@@ -188,12 +249,11 @@ function initCvInteractiveEffects() {
           _cvScrollObs?.unobserve(ent.target);
         }
       });
-    }, { threshold: 0.06, rootMargin: "0px 0px -30px 0px" });
+    }, { threshold: 0.04, rootMargin: "0px 0px 80px 0px" });
 
-    reveals.forEach((el, idx) => {
-      el.style.transitionDelay = `${Math.min(idx % 6, 4) * 45}ms`;
+    reveals.forEach(el => {
       const r = el.getBoundingClientRect();
-      if (r.top < window.innerHeight + 60) {
+      if (r.top < window.innerHeight + 120) {
         el.classList.add("cv-in-view");
       } else {
         _cvScrollObs.observe(el);
@@ -201,78 +261,47 @@ function initCvInteractiveEffects() {
     });
   }
 
-  // Delegated cursor-follow spotlight, shooting-star meteor trail & subtle 3D tilt
+  // Click-only slow theme-synced shooting-star effect inside Academic CV tab
   if (!_cvMotionBound) {
     _cvMotionBound = true;
-    sheet.addEventListener("pointermove", e => {
-      if (sheet.classList.contains("cv-motion-off")) return;
-      const nowMs = performance.now();
-      if (nowMs - _cvLastSparkMs > 68) {
-        _cvLastSparkMs = nowMs;
-        const beamCol = sheet.style.getPropertyValue("--cv-beam") || "rgba(251, 191, 36, 0.78)";
-        if (document.querySelectorAll(".cv-cursor-meteor").length < 7) {
-          const sp = document.createElement("span");
-          sp.className = "cv-cursor-meteor no-print";
-          sp.style.left = `${e.clientX}px`;
-          sp.style.top = `${e.clientY}px`;
-          sp.style.setProperty("--cv-beam", beamCol);
-          document.body.appendChild(sp);
-          setTimeout(() => sp.remove(), 520);
-        }
-      }
-      const card = e.target.closest(".cv-tilt-enabled, .cv-glow-card, .cv-hero-card, .cv-chart-card, .cv-tl-card");
-      if (!card) return;
-      const rect = card.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      card.style.setProperty("--cv-mx", `${x.toFixed(1)}px`);
-      card.style.setProperty("--cv-my", `${y.toFixed(1)}px`);
-
-      if (card.classList.contains("cv-tilt-enabled")) {
-        const px = (x / rect.width - 0.5) * 2;
-        const py = (y / rect.height - 0.5) * 2;
-        card.style.setProperty("--cv-rx", `${(-py * 3.2).toFixed(2)}deg`);
-        card.style.setProperty("--cv-ry", `${(px * 3.2).toFixed(2)}deg`);
-      }
-      const parentHero = card.closest(".cv-hero-card");
-      if (parentHero && parentHero !== card) {
-        const pr = parentHero.getBoundingClientRect();
-        parentHero.style.setProperty("--cv-mx", `${(e.clientX - pr.left).toFixed(1)}px`);
-        parentHero.style.setProperty("--cv-my", `${(e.clientY - pr.top).toFixed(1)}px`);
-      }
-    }, { passive: true });
-
-    sheet.addEventListener("pointerout", e => {
-      const card = e.target.closest(".cv-tilt-enabled");
-      if (card && !card.contains(e.relatedTarget)) {
-        card.style.setProperty("--cv-rx", "0deg");
-        card.style.setProperty("--cv-ry", "0deg");
-      }
+    const cvTab = document.getElementById("tab-cv") || sheet;
+    cvTab.addEventListener("click", e => {
+      const curSheet = document.getElementById("cv-sheet-container");
+      if (!curSheet || curSheet.classList.contains("cv-motion-off")) return;
+      if (e.clientX === 0 && e.clientY === 0) return; // Skip keyboard-only synthesized clicks at (0,0)
+      _cvSpawnClickShootingStar(e.clientX, e.clientY);
     }, { passive: true });
   }
 
-  // Scrollspy for sticky CV section navigation bar & progress bar
+  // rAF-throttled scrollspy for sticky CV navigation bar & reading progress bar
   if (!_cvScrollSpyBound) {
     _cvScrollSpyBound = true;
+    let lastActiveId = "";
     window.addEventListener("scroll", () => {
-      const cvTab = document.getElementById("tab-cv");
-      if (!cvTab || !cvTab.classList.contains("active")) return;
-      const bar = document.getElementById("cv-reading-progress");
-      const sh = document.getElementById("cv-sheet-container");
-      if (bar && sh) {
-        const rect = sh.getBoundingClientRect();
-        const total = Math.max(1, sh.offsetHeight - window.innerHeight * 0.55);
-        const passed = Math.max(0, Math.min(total, -rect.top + 130));
-        bar.style.width = `${Math.round((passed / total) * 100)}%`;
-      }
-      const sections = Array.from(document.querySelectorAll("#cv-sheet-container .cv-sec-anchor"));
-      let activeId = sections[0]?.id || "";
-      for (const sec of sections) {
-        if (sec.getBoundingClientRect().top <= 180) activeId = sec.id;
-      }
-      document.querySelectorAll("#cv-quick-nav .cv-nav-pill").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.cvTarget === activeId);
+      if (_cvScrollSpyRaf) return;
+      _cvScrollSpyRaf = window.requestAnimationFrame(() => {
+        _cvScrollSpyRaf = 0;
+        const cvTab = document.getElementById("tab-cv");
+        if (!cvTab || !cvTab.classList.contains("active")) return;
+        const bar = document.getElementById("cv-reading-progress");
+        const sh = document.getElementById("cv-sheet-container");
+        if (bar && sh) {
+          const rect = sh.getBoundingClientRect();
+          const total = Math.max(1, sh.offsetHeight - window.innerHeight * 0.55);
+          const passed = Math.max(0, Math.min(total, -rect.top + 130));
+          bar.style.width = `${Math.round((passed / total) * 100)}%`;
+        }
+        const sections = Array.from(document.querySelectorAll("#cv-sheet-container .cv-sec-anchor"));
+        let activeId = sections[0]?.id || "";
+        for (const sec of sections) {
+          if (sec.getBoundingClientRect().top <= 180) activeId = sec.id;
+        }
+        if (activeId !== lastActiveId) {
+          lastActiveId = activeId;
+          document.querySelectorAll("#cv-quick-nav .cv-nav-pill").forEach(btn => {
+            btn.classList.toggle("active", btn.dataset.cvTarget === activeId);
+          });
+        }
       });
     }, { passive: true });
   }
@@ -543,6 +572,8 @@ function renderAcademicCvSheet(prof) {
   const confList = rawConf.filter(c => canCurrentViewerSeeItem(c));
   const awardsList = rawAwards.filter(a => canCurrentViewerSeeItem(a));
 
+  const wasRendered = container.dataset.cvEntered === "1";
+
   // Set CSS theme variables scoped cleanly to #cv-sheet-container
   container.style.setProperty("--cv-accent", pal.accent);
   container.style.setProperty("--cv-accent-soft", pal.accentSoft);
@@ -584,7 +615,7 @@ function renderAcademicCvSheet(prof) {
 
   const isClassicHdr = cfg.headerStyle === "editorial";
   const avatarHtml = cfg.avatarShape === "hidden" ? "" : `
-    <div class="cv-avatar-wrap cv-tilt-enabled">
+    <div class="cv-avatar-wrap">
       <img src="profile_photo.jpg" alt="${escapeHtml(prof.full_name || "Vu Tien Lam")}"
         class="cv-avatar-img ${cfg.avatarShape === "circle" ? "cv-avatar-circle" : ""}"
         onerror="if(this.src.indexOf('/static/')===-1){this.src='/static/profile_photo.jpg';}else{this.parentElement.style.display='none';}" />
@@ -593,7 +624,6 @@ function renderAcademicCvSheet(prof) {
 
   const headerHtml = `
     <div class="cv-hero-card cv-header-block cv-header-${cfg.headerStyle} cv-reveal cv-in-view">
-      ${cfg.headerStyle === "hero" ? `<div class="cv-hero-meteors no-print" aria-hidden="true"><span class="cv-hero-star cv-star-1"></span><span class="cv-hero-star cv-star-2"></span></div>` : ""}
       ${avatarHtml}
       <div style="flex:1; min-width:250px;">
         ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
@@ -765,7 +795,7 @@ function renderAcademicCvSheet(prof) {
       const charList = _cvSplitSkillsList(skills.characterization || "Powder & Thin-Film XRD, FE-SEM & EDS, HR-TEM, XPS, Raman");
       const compList = _cvSplitSkillsList(skills.computational || "Python, Pymatgen, OriginPro, LaTeX, Linux HPC");
       const renderSkillCard = (title, borderCol, badgeBg, items) => `
-        <div class="cv-skill-card cv-glow-card cv-tilt-enabled" style="border-top:3px solid ${borderCol};">
+        <div class="cv-skill-card cv-glow-card" style="border-top:3px solid ${borderCol};">
           <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">${title}</div>
           <div class="cv-skill-chips">
             ${items.map(it => `<span class="cv-skill-chip" style="background:${badgeBg};">${escapeHtml(it)}</span>`).join("")}
@@ -833,9 +863,10 @@ function renderAcademicCvSheet(prof) {
   }).join("");
 
   container.innerHTML = `${quickNavHtml}${headerHtml}${sectionsHtml}`;
+  container.dataset.cvEntered = "1";
 
-  // Apply reveal, animations, spotlight tilt & scrollspy cleanly
-  requestAnimationFrame(initCvInteractiveEffects);
+  // Synchronously reveal visible sections immediately before paint to eliminate blank-frame flash
+  initCvInteractiveEffects(wasRendered);
 }
 window._cvStudioRenderSheet = renderAcademicCvSheet;
 window.renderAcademicCvSheet = renderAcademicCvSheet;
@@ -906,21 +937,46 @@ function _cvGeocodeConference(conf) {
   return { city: conf?.event || "International Venue", country: "", iso: "", lon: 127.01, lat: 37.29 };
 }
 
+function _cvRefreshConferencesDom() {
+  const sec = document.getElementById("cv-sec-conferences");
+  const prof = typeof STATE !== "undefined" ? STATE.profile : null;
+  if (!sec || !prof) {
+    if (prof) renderAcademicCvSheet(prof);
+    return;
+  }
+  const cfg = getCvUiConfig(prof);
+  const pal = CV_THEME_PALETTES[cfg.theme] || CV_THEME_PALETTES.amber;
+  const rawConf = prof.conferences || [];
+  const confList = rawConf.filter(c => canCurrentViewerSeeItem(c));
+  const visibleOrder = cfg.sectionOrder.filter(k => {
+    if (cfg.hiddenSections.includes(k)) return false;
+    if (k === "intro" && !cfg.showIntro) return false;
+    if (k === "timeline_charts" && !cfg.showCharts) return false;
+    return true;
+  });
+  const idx = visibleOrder.indexOf("conferences");
+  const numStr = idx >= 0 ? idx + 1 : 7;
+  _cvHideChartTooltip();
+  sec.innerHTML = _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal);
+  sec.classList.add("cv-in-view");
+  sec.querySelectorAll(".cv-reveal").forEach(el => el.classList.add("cv-in-view"));
+}
+
 function setCvConfViewMode(mode) {
   CV_CONF_STATE.viewMode = mode || "both";
-  if (STATE.profile) renderAcademicCvSheet(STATE.profile);
+  _cvRefreshConferencesDom();
 }
 window.setCvConfViewMode = setCvConfViewMode;
 
 function setCvConfMapRegion(region) {
   CV_CONF_STATE.mapRegion = region || "world";
-  if (STATE.profile) renderAcademicCvSheet(STATE.profile);
+  _cvRefreshConferencesDom();
 }
 window.setCvConfMapRegion = setCvConfMapRegion;
 
 function selectCvConfMarker(idx) {
   CV_CONF_STATE.selectedIdx = Number(idx) || 0;
-  if (STATE.profile) renderAcademicCvSheet(STATE.profile);
+  _cvRefreshConferencesDom();
 }
 window.selectCvConfMarker = selectCvConfMarker;
 
@@ -1003,9 +1059,8 @@ function _cvBuildConferenceWorldMapHtml(confList, pal) {
     const lblOffY = (p.idx % 2 === 0 ? -9 : 13) * pinScale;
     return `
       <g class="cv-conf-pin ${isSel ? "active" : ""}" style="cursor:pointer;" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" onclick="selectCvConfMarker(${p.idx})" data-tip="${escapeHtml(tip)}">
-        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${(r * 2.1).toFixed(1)}" fill="${pal.accent}" fill-opacity="${isSel ? "0.28" : "0.14"}">
-          ${isSel ? `<animate attributeName="r" values="${(r * 1.4).toFixed(1)};${(r * 2.7).toFixed(1)};${(r * 1.4).toFixed(1)}" dur="1.8s" repeatCount="indefinite"/>` : ""}
-        </circle>
+        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${(r * (isSel ? 2.3 : 1.9)).toFixed(1)}" fill="${pal.accent}" fill-opacity="${isSel ? "0.24" : "0.12"}"/>
+        ${isSel ? `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${(r * 1.55).toFixed(1)}" fill="none" stroke="${pal.accent}" stroke-opacity="0.72" stroke-width="${(1.15 * Math.max(0.5, pinScale)).toFixed(2)}"/>` : ""}
         <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? pal.accent : "#0d9488"}" stroke="#ffffff" stroke-width="${(1.6 * Math.max(0.5, pinScale)).toFixed(2)}"/>
         <text x="${px.toFixed(1)}" y="${(py + lblOffY).toFixed(1)}" text-anchor="middle" font-size="${(8.5 * Math.max(0.45, pinScale)).toFixed(1)}" font-weight="800" fill="#0f172a" stroke="#ffffff" stroke-width="${(2.2 * Math.max(0.45, pinScale)).toFixed(2)}" paint-order="stroke">${escapeHtml(p.geo.city)} (${p.conf.year || 2026})</text>
       </g>
@@ -1067,7 +1122,7 @@ function _cvBuildConferenceWorldMapHtml(confList, pal) {
   `;
 }
 
-function _cvRenderConferencesSection(numStr, confList, rawConf, pal) {
+function _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal) {
   const mode = CV_CONF_STATE.viewMode || "both";
   const showMap = mode === "both" || mode === "map";
   const showList = mode === "both" || mode === "list";
@@ -1101,20 +1156,26 @@ function _cvRenderConferencesSection(numStr, confList, rawConf, pal) {
       </div>`;
 
   return `
-    <div id="cv-sec-conferences" class="cv-section cv-sec-anchor cv-reveal">
-      <div class="cv-section-title">
-        <span>${numStr}. Conference Presentations &amp; Seminars</span>
-        <div class="no-print" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-          <div class="cv-conf-view-bar">
-            <button type="button" class="cv-conf-view-btn ${mode === "both" ? "active" : ""}" onclick="setCvConfViewMode('both')">◫ List &amp; Map</button>
-            <button type="button" class="cv-conf-view-btn ${mode === "list" ? "active" : ""}" onclick="setCvConfViewMode('list')">📋 List</button>
-            <button type="button" class="cv-conf-view-btn ${mode === "map" ? "active" : ""}" onclick="setCvConfViewMode('map')">🗺️ World Map</button>
-          </div>
-          <button class="btn btn-outline btn-sm owner-only-btn admin-only" onclick="openConferenceModal()">+ Add Presentation</button>
+    <div class="cv-section-title">
+      <span>${numStr}. Conference Presentations &amp; Seminars</span>
+      <div class="no-print" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <div class="cv-conf-view-bar">
+          <button type="button" class="cv-conf-view-btn ${mode === "both" ? "active" : ""}" onclick="setCvConfViewMode('both')">◫ List &amp; Map</button>
+          <button type="button" class="cv-conf-view-btn ${mode === "list" ? "active" : ""}" onclick="setCvConfViewMode('list')">📋 List</button>
+          <button type="button" class="cv-conf-view-btn ${mode === "map" ? "active" : ""}" onclick="setCvConfViewMode('map')">🗺️ World Map</button>
         </div>
+        <button class="btn btn-outline btn-sm owner-only-btn admin-only" onclick="openConferenceModal()">+ Add Presentation</button>
       </div>
-      ${showMap ? _cvBuildConferenceWorldMapHtml(confList, pal) : ""}
-      ${showList ? `<div style="${showMap ? "margin-top:14px;" : ""}">${listHtml}</div>` : ""}
+    </div>
+    ${showMap ? _cvBuildConferenceWorldMapHtml(confList, pal) : ""}
+    ${showList ? `<div style="${showMap ? "margin-top:14px;" : ""}">${listHtml}</div>` : ""}
+  `;
+}
+
+function _cvRenderConferencesSection(numStr, confList, rawConf, pal) {
+  return `
+    <div id="cv-sec-conferences" class="cv-section cv-sec-anchor cv-reveal">
+      ${_cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal)}
     </div>
   `;
 }
