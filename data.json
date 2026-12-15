@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-15T07:22:44.058Z",
+  "exported_at": "2026-12-15T07:23:07.862Z",
   "profile": {
     "publications": [
       {
@@ -381,7 +381,7 @@
       },
       "synthesis": "CVD, Sol-gel methods",
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS, HR-TEM, XPS, Raman",
-      "computational": ""
+      "computational": "Python, Pymatgen, OriginPro, LaTeX, Linux HPC"
     },
     "full_name": "Vu Tien Lam",
     "title_role": "Ph.D. Researcher",
