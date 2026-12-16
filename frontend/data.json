@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:47:58.327Z",
+  "exported_at": "2026-12-16T12:48:39.280Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -12966,6 +12966,42 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797425310914_w5qe7",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec4",
+      "lectureNum": 4,
+      "lectureTitle": "L4: Forces & Catalysis",
+      "quizTitle": "Lecture 4 Mastery Check: Forces, Stress & Catalysis",
+      "attemptNum": 2,
+      "score": 0,
+      "total": 10,
+      "pct": 0,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 5,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "clean",
+        "label": "Serious (Clean)",
+        "totalSwitches": 0,
+        "tabSwitches": 0,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 0,
+        "events": []
+      },
+      "submittedAtIso": "2026-12-16T12:48:36.759Z",
+      "submittedAtLocal": "2026-12-16 21:48:36"
+    },
     {
       "id": "dftq_1797425244458_w6u1f",
       "userEmail": "lamvt.skku@gmail.com",
