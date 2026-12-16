@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:30:52.897Z",
+  "exported_at": "2026-12-16T12:31:08.206Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -12954,6 +12954,334 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797424263079_zbwyx",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec2",
+      "lectureNum": 2,
+      "lectureTitle": "L2: XC, DFT-D & +U",
+      "quizTitle": "Lecture 2 Mastery Check: Functionals, Van der Waals & DFT+U",
+      "attemptNum": 2,
+      "score": 0,
+      "total": 10,
+      "pct": 0,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 2,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "clean",
+        "label": "Serious (Clean)",
+        "totalSwitches": 0,
+        "tabSwitches": 0,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 0,
+        "events": []
+      },
+      "reviewItems": [
+        {
+          "displayNum": 1,
+          "origQIdx": 2,
+          "prompt": "On Perdew's Jacob's Ladder, which ingredient distinguishes meta-GGA functionals (e.g., SCAN, r2SCAN) from standard GGA (PBE)?",
+          "explanation": "Meta-GGAs incorporate $\\tau(\\mathbf{r}) = \\frac{1}{2}\\sum_i |\\nabla\\phi_i|^2$, distinguishing single-bond, metallic, and weak-bond regions.",
+          "options": [
+            {
+              "text": "Unoccupied conduction-band energies only",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "Non-interacting kinetic energy density $\\tau(\\mathbf{r})$ in addition to $n(\\mathbf{r})$ and $\\nabla n(\\mathbf{r})$",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "Empirical spring constants between nearest neighbors",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "Full exact Hartree–Fock exchange in vacuum",
+              "origOptIdx": 2,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 2,
+          "origQIdx": 0,
+          "prompt": "Physically, what two quantum effects make up the Exchange–Correlation functional $E_{\\mathrm{xc}}[n]$ beyond classical Hartree repulsion?",
+          "explanation": "Electrons dig a surrounding exchange-correlation hole via Pauli exclusion and dynamical Coulomb avoidance.",
+          "options": [
+            {
+              "text": "Pauli exchange (same-spin avoidance) and Coulomb correlation (opposite-spin dynamic avoidance)",
+              "origOptIdx": 1,
+              "isCorrect": true
+            },
+            {
+              "text": "Thermal phonon vibration and radiation damping",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "Gravitational attraction and nuclear spin",
+              "origOptIdx": 0,
+              "isCorrect": false
+            },
+            {
+              "text": "Classical capacitance and Joule heating",
+              "origOptIdx": 3,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 3,
+          "origQIdx": 9,
+          "prompt": "Which website module lets you quickly compare interlayer spacing $d_{\\mathrm{int}}$ and bond lengths across relaxed structures using PBE vs. PBE+D3?",
+          "explanation": "The Post-Data Distances tab parses multiple CIF/CELL/CASTEP structures side-by-side to track interlayer spacing and bond trends.",
+          "options": [
+            {
+              "text": "Research -> Weekly Report",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "Data Analysis -> Stoner",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "Field & Param Post-Processing -> 1. Distances",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "Data Analysis -> AIMD RDF",
+              "origOptIdx": 1,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 4,
+          "origQIdx": 3,
+          "prompt": "How does the HSE06 hybrid functional improve band gaps over PBE while keeping periodic crystal calculations tractable?",
+          "explanation": "Short-range screening cuts off the slowly decaying $1/r$ Coulomb exchange tail in solids while restoring part of $\\Delta_{\\mathrm{xc}}$.",
+          "options": [
+            {
+              "text": "It removes all core electrons via classical electrostatics",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "It sets temperature to 10,000 K",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "It mixes 25% exact Hartree–Fock exchange exclusively in the short range (screened by $\\omega$)",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "It drops the electron kinetic energy operator completely",
+              "origOptIdx": 1,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 5,
+          "origQIdx": 7,
+          "prompt": "Which GGA functional is specifically re-parametrized to recover accurate lattice constants and surface energies of densely packed bulk solids?",
+          "explanation": "PBEsol restores the exact second-order gradient expansion coefficient for slowly varying densities in solids, reducing PBE lattice overexpansion.",
+          "options": [
+            {
+              "text": "Thomas–Fermi",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "Hartree-only",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "Random-phase RPA",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "PBEsol",
+              "origOptIdx": 0,
+              "isCorrect": true
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 6,
+          "origQIdx": 8,
+          "prompt": "Why is it invalid to compare $E_{\\mathrm{slab+ads}}^{\\mathrm{HSE06}}$ directly against $E_{\\mathrm{slab}}^{\\mathrm{PBE}} + E_{\\mathrm{gas}}^{\\mathrm{PBE}}$ to get adsorption energy?",
+          "explanation": "Energy differences are only physically meaningful when reactants, products, and references share identical functional, dispersion, $U$, and cutoff settings.",
+          "options": [
+            {
+              "text": "Different XC functionals have vastly different absolute total-energy references, introducing artificial offsets of tens of eV",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "Adsorption energies are independent of total energies",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "HSE06 cannot evaluate gas-phase molecules",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "Slab cells require different Planck constants",
+              "origOptIdx": 3,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 7,
+          "origQIdx": 6,
+          "prompt": "In Dudarev's DFT+$U$ Hamiltonian, what does adding $\\frac{U_{\\mathrm{eff}}}{2}\\mathrm{Tr}[\\mathbf{n}(1-\\mathbf{n})]$ accomplish for localized $3d/4f$ ions?",
+          "explanation": "Since $n(1-n)$ is maximum at $0.5$ and zero at $n=0,1$, Dudarev+$U$ drives localized states toward integer occupancy, opening Mott/CT gaps.",
+          "options": [
+            {
+              "text": "Penalizes fractional orbital occupations $n \\in (0,1)$, favoring integer orbital occupancy ($0$ or $1$) and correcting over-delocalization",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "Forces all $d$ electrons into plane-wave continuum states",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "Reduces cell volume by 50%",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "Cancels spin-orbit coupling to zero",
+              "origOptIdx": 2,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 8,
+          "origQIdx": 1,
+          "prompt": "Why do semilocal functionals like LDA and PBE systematically underestimate semiconductor band gaps by 30–50%?",
+          "explanation": "Smooth semilocal functionals yield $\\Delta_{\\mathrm{xc}} = 0$ and destabilize occupied orbitals via uncancelled self-repulsion.",
+          "options": [
+            {
+              "text": "They freeze nuclear coordinates",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "They vanish the derivative discontinuity $\\Delta_{\\mathrm{xc}}$ and suffer from Self-Interaction Error (SIE)",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "They always set plane-wave cutoff too high",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "They include 100% Hartree–Fock exchange",
+              "origOptIdx": 2,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 9,
+          "origQIdx": 4,
+          "prompt": "When relaxing 2D bilayers or molecular adsorption on surfaces, why must dispersion corrections (DFT-D3 or TS) be activated?",
+          "explanation": "Where electron clouds of adjacent 2D sheets do not overlap, semilocal $E_{\\mathrm{xc}}$ predicts zero binding; DFT-D/TS restores the $-C_6/R^6$ attraction.",
+          "options": [
+            {
+              "text": "TS enforces periodic boundary wrapping",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "Semilocal PBE decays exponentially with density and misses long-range $-C_6/R^6$ London van der Waals attraction",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "Dispersion forces repel graphene layers infinitely apart",
+              "origOptIdx": 1,
+              "isCorrect": false
+            },
+            {
+              "text": "DFT-D3 replaces pseudopotentials for light elements",
+              "origOptIdx": 2,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        },
+        {
+          "displayNum": 10,
+          "origQIdx": 5,
+          "prompt": "What distinguishes Tkatchenko–Scheffler (TS) dispersion from empirical DFT-D2?",
+          "explanation": "TS rescales free-atom polarizabilities and $C_6$ weights continuously using the converged Hirshfeld partitioning density.",
+          "options": [
+            {
+              "text": "TS computes atom-in-molecule $C_6$ coefficients dynamically from Hirshfeld valence density volumes",
+              "origOptIdx": 0,
+              "isCorrect": true
+            },
+            {
+              "text": "TS omits damping functions at short range",
+              "origOptIdx": 3,
+              "isCorrect": false
+            },
+            {
+              "text": "TS only works on 1D nanotubes",
+              "origOptIdx": 2,
+              "isCorrect": false
+            },
+            {
+              "text": "TS uses identical constant $C_6$ for all carbon environments",
+              "origOptIdx": 1,
+              "isCorrect": false
+            }
+          ],
+          "selectedOptIdx": null
+        }
+      ],
+      "submittedAtIso": "2026-12-16T12:31:05.374Z",
+      "submittedAtLocal": "2026-12-16 21:31:05"
+    },
     {
       "id": "dftq_1797424241038_y3ga1",
       "userEmail": "lamvt.skku@gmail.com",
