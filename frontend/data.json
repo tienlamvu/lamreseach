@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:31:08.206Z",
+  "exported_at": "2026-12-16T12:47:08.827Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -10385,6 +10385,7 @@
         "title": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -10610,6 +10611,7 @@
         "title": "Lecture 2 Mastery Check: Functionals, Van der Waals & DFT+U",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -10842,6 +10844,7 @@
         "title": "Lecture 3 Mastery Check: Bloch Waves, Cutoffs & Slab Geometry",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -11067,6 +11070,7 @@
         "title": "Lecture 4 Mastery Check: Forces, Stress & Catalysis",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -11292,6 +11296,7 @@
         "title": "Lecture 5 Mastery Check: Phonons & AIMD Dynamics",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -11510,6 +11515,7 @@
         "title": "Lecture 6 Mastery Check: Band Structure & PDOS",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -11727,6 +11733,7 @@
         "title": "Lecture 7 Mastery Check: Effective Mass, Mobility & Drude Transport",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -11944,6 +11951,7 @@
         "title": "Lecture 8 Mastery Check: Optics, 2D Dielectrics & Piezoelectricity",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -12162,6 +12170,7 @@
         "title": "Lecture 9 Mastery Check: Charge Density Difference, ELF & Charges",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -12380,6 +12389,7 @@
         "title": "Lecture 10 Mastery Check: Potential, Dipole Correction & Ferroelectricity",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -12604,6 +12614,7 @@
         "title": "Lecture 11 Mastery Check: Magnetism, Spin Matrix & Stoner Criterion",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
@@ -12828,6 +12839,7 @@
         "title": "Lecture 12 Mastery Check: SOC, Rashba Splitting, Spin–Valley & Berry Curvature",
         "durationMinutes": 10,
         "passingPct": 70,
+        "answerRevealMode": "none",
         "questions": [
           {
             "id": "q_1",
