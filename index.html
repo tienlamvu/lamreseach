@@ -4517,7 +4517,7 @@
                       onclick="copyCastepPlotData('chdiff', 'full')"
                       title="Copy FULL 1D Planar Δρ(z) &amp; ΔQ(z) + 2D slice data (TSV)">📋 Copy Data</button>
                     <details class="castep-export-menu">
-                      <summary title="Export PNG, 1D/2D CSV, Excel or .charg_frm">⬇ Export</summary>
+                      <summary title="Export PNG, 1D/2D CSV, Excel, .charg_frm, or Structure + CDD (.vesta / .xsf / .cube / .zip)">⬇ Export</summary>
                       <div class="castep-export-popover">
                         <button type="button" onclick="exportCastepCanvasPNG('castep-chdiff-canvas', 'CASTEP_Charge_Density_Difference.png')"><span>📷 Save Figure</span><span class="exp-ext">PNG</span></button>
                         <button type="button" onclick="exportCastepChdiffCSV('1d')"><span>📊 1D Planar Δρ(z)</span><span class="exp-ext">CSV</span></button>
@@ -4525,6 +4525,13 @@
                         <div class="exp-div"></div>
                         <button type="button" onclick="exportCastepChdiffXLSX()"><span>📗 Multi-Tab Workbook</span><span class="exp-ext">XLSX</span></button>
                         <button type="button" onclick="exportCastepChdiffFile('charg_frm')"><span>⬇️ Volumetric Grid</span><span class="exp-ext">.charg_frm</span></button>
+                        <div class="exp-div"></div>
+                        <button type="button" onclick="exportCastepChdiffStructure('vesta_zip')"><span>📦 Structure + CDD Bundle</span><span class="exp-ext">.zip</span></button>
+                        <button type="button" onclick="exportCastepChdiffStructure('vesta')"><span>🧪 Scene Project</span><span class="exp-ext">.vesta</span></button>
+                        <button type="button" onclick="exportCastepChdiffStructure('xsf')"><span>🧊 Crystal + CDD Grid</span><span class="exp-ext">.xsf</span></button>
+                        <button type="button" onclick="exportCastepChdiffStructure('cube')"><span>📐 Crystal + CDD Cube</span><span class="exp-ext">.cube</span></button>
+                        <button type="button" onclick="exportCastepChdiffStructure('vasp')"><span>🔶 VASP Volumetric</span><span class="exp-ext">.vasp</span></button>
+                        <button type="button" onclick="exportCastepChdiffStructure('cif')"><span>💎 Crystal Structure</span><span class="exp-ext">.cif</span></button>
                       </div>
                     </details>
                   </div>
@@ -13499,8 +13506,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=285"
-    onerror="this.src='/static/matsci_tools.js?v=285'"></script>
+  <script src="matsci_tools.js?v=309"
+    onerror="this.src='/static/matsci_tools.js?v=309'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"

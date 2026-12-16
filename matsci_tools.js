@@ -19788,6 +19788,326 @@ function exportCastepChdiffXLSX() {
 window.exportCastepChdiffXLSX = exportCastepChdiffXLSX;
 
 // ============================================================================
+// 11B. Crystal Structure + CDD Volumetric Isosurface Exporters (*.vesta, *.xsf, *.cube, *.vasp, *.cif, .zip)
+// ============================================================================
+
+const _CASTEP_Z_SYMBOLS = [
+  "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne",
+  "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
+  "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
+  "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr",
+  "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn",
+  "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
+  "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
+  "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
+  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th",
+  "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm"
+];
+
+function _castepAtomicNumberZ(el) {
+  const clean = typeof castepCleanElement === "function" ? castepCleanElement(el) : String(el || "X").trim();
+  const idx = _CASTEP_Z_SYMBOLS.indexOf(clean);
+  return idx > 0 ? idx : 1;
+}
+
+function _getCastepChdiffExportContext() {
+  const chGrid = typeof getActiveJobChdiffGrid === "function" ? getActiveJobChdiffGrid() : null;
+  const st = CASTEP_STUDIO_STATE?.structure;
+  if (!chGrid || !st || !Array.isArray(st.atoms) || !st.atoms.length) {
+    if (typeof showToast === "function") showToast("Load both Crystal Structure and Charge Density Difference grid before exporting.", "warning");
+    return null;
+  }
+
+  const lat = st.lattice || castepVectorsToParams(st.vectors);
+  const vecs = (Array.isArray(st.vectors) && st.vectors.length === 3)
+    ? st.vectors
+    : castepParamsToVectors(lat.a, lat.b, lat.c, lat.alpha, lat.beta, lat.gamma);
+  const volA3 = Math.max(1e-3, castepCellVolume(vecs));
+  const atoms = st.atoms.map((at, idx) => {
+    const el = typeof castepCleanElement === "function" ? castepCleanElement(at.element) : String(at.element || "X").trim();
+    const z = _castepAtomicNumberZ(el);
+    const fx = Number(at.x || 0), fy = Number(at.y || 0), fz = Number(at.z || 0);
+    const cart = typeof castepFracToCart === "function"
+      ? castepFracToCart(fx, fy, fz, vecs)
+      : [
+          fx * vecs[0][0] + fy * vecs[1][0] + fz * vecs[2][0],
+          fx * vecs[0][1] + fy * vecs[1][1] + fz * vecs[2][1],
+          fx * vecs[0][2] + fy * vecs[1][2] + fz * vecs[2][2]
+        ];
+    return {
+      idx: idx + 1,
+      el,
+      label: String(at.label || `${el}${idx + 1}`).replace(/\s+/g, "_"),
+      z,
+      fx, fy, fz,
+      cx: cart[0], cy: cart[1], cz: cart[2],
+      occ: (typeof at.occupancy === "number" && isFinite(at.occupancy)) ? at.occupancy : 1.0
+    };
+  });
+
+  // Extract e/A^3 volumetric grid (prefer full-resolution FFT grid when present; auto-stride only if > 900k pts)
+  let nx = 1, ny = 1, nz = 1, ea3 = null;
+  if (chGrid._rawCellGrid && chGrid.ngx && chGrid.ngy && chGrid.ngz && chGrid._rawCellGrid.length === chGrid.ngx * chGrid.ngy * chGrid.ngz) {
+    const raw = chGrid._rawCellGrid;
+    const ox = chGrid.ngx, oy = chGrid.ngy, oz = chGrid.ngz;
+    const total = ox * oy * oz;
+    const step = total > 900000 ? 2 : 1;
+    if (step === 1) {
+      nx = ox; ny = oy; nz = oz;
+      ea3 = new Float64Array(total);
+      for (let i = 0; i < total; i++) ea3[i] = raw[i] / volA3;
+    } else {
+      nx = Math.max(1, Math.floor(ox / step));
+      ny = Math.max(1, Math.floor(oy / step));
+      nz = Math.max(1, Math.floor(oz / step));
+      ea3 = new Float64Array(nx * ny * nz);
+      let ptr = 0;
+      for (let i = 0; i < nx; i++) {
+        for (let j = 0; j < ny; j++) {
+          for (let k = 0; k < nz; k++) {
+            ea3[ptr++] = raw[((i * step) * oy + (j * step)) * oz + (k * step)] / volA3;
+          }
+        }
+      }
+    }
+  } else {
+    const dims = chGrid.sample_dims || [chGrid.ngx || 1, chGrid.ngy || 1, chGrid.ngz || 1];
+    nx = Math.max(1, dims[0]); ny = Math.max(1, dims[1]); nz = Math.max(1, dims[2]);
+    const flat = chGrid.grid3d_flat || [];
+    ea3 = new Float64Array(nx * ny * nz);
+    for (let i = 0; i < ea3.length; i++) ea3[i] = Number(flat[i] || 0);
+  }
+
+  const seed = sanitizeExportSeed(st.formula || st.name || "CASTEP");
+  const isoVal = parseFloat(document.getElementById("castep-chdiff-isoval")?.value) || CASTEP_STUDIO_STATE.chdiffState?.isoval || 0.018;
+  const isoOpacity = parseFloat(document.getElementById("castep-chdiff-opacity")?.value) || CASTEP_STUDIO_STATE.chdiffState?.isoOpacity || 0.88;
+  const palette = document.getElementById("castep-chdiff-palette")?.value || CASTEP_STUDIO_STATE.chdiffState?.palette || "yellow-cyan";
+
+  return { st, lat, vecs, volA3, atoms, nx, ny, nz, ea3, seed, isoVal, isoOpacity, palette, source: chGrid.source_file || "ChargeDiff" };
+}
+
+function generateCastepChdiffXsf(ctx) {
+  const { st, vecs, atoms, nx, ny, nz, ea3, isoVal } = ctx;
+  const fVec = (v) => `  ${Number(v[0]).toFixed(9).padStart(15, " ")} ${Number(v[1]).toFixed(9).padStart(15, " ")} ${Number(v[2]).toFixed(9).padStart(15, " ")}`;
+  const lines = [
+    `# Structure + Charge Density Difference (e/Ang^3) exported from CastAn Studio`,
+    `# System: ${st.formula || "Crystal"} | Isovalue: +- ${isoVal.toFixed(6)} e/Ang^3`,
+    `CRYSTAL`,
+    `PRIMVEC`,
+    fVec(vecs[0]), fVec(vecs[1]), fVec(vecs[2]),
+    `PRIMCOORD`,
+    `  ${atoms.length}  1`
+  ];
+  atoms.forEach(a => {
+    lines.push(`  ${String(a.z).padStart(3, " ")} ${a.cx.toFixed(9).padStart(15, " ")} ${a.cy.toFixed(9).padStart(15, " ")} ${a.cz.toFixed(9).padStart(15, " ")}`);
+  });
+  // XSF General Grid: (nx+1, ny+1, nz+1) Fortran column-major (i fastest, j middle, k slowest)
+  lines.push(`BEGIN_BLOCK_DATAGRID_3D`);
+  lines.push(`  Charge_Density_Difference_e_Ang3`);
+  lines.push(`  BEGIN_DATAGRID_3D_CDD`);
+  lines.push(`    ${nx + 1}  ${ny + 1}  ${nz + 1}`);
+  lines.push(`    0.000000000  0.000000000  0.000000000`);
+  lines.push(fVec(vecs[0])); lines.push(fVec(vecs[1])); lines.push(fVec(vecs[2]));
+  let row = [];
+  for (let k = 0; k <= nz; k++) {
+    const kk = k % nz;
+    for (let j = 0; j <= ny; j++) {
+      const jj = j % ny;
+      for (let i = 0; i <= nx; i++) {
+        const val = ea3[((i % nx) * ny + jj) * nz + kk] || 0;
+        row.push(val.toExponential(6));
+        if (row.length === 6) { lines.push("    " + row.join("  ")); row = []; }
+      }
+    }
+  }
+  if (row.length) lines.push("    " + row.join("  "));
+  lines.push(`  END_DATAGRID_3D`);
+  lines.push(`END_BLOCK_DATAGRID_3D`);
+  return lines.join("\n") + "\n";
+}
+
+function generateCastepChdiffCube(ctx) {
+  const { st, vecs, atoms, nx, ny, nz, ea3, isoVal } = ctx;
+  const BOHR_PER_ANG = 1.0 / 0.529177210903;
+  const EA3_TO_EBOHR3 = Math.pow(0.529177210903, 3);
+  const fVoxel = (v, n) => `  ${String(n).padStart(4, " ")} ${(v[0] * BOHR_PER_ANG / n).toFixed(8).padStart(13, " ")} ${(v[1] * BOHR_PER_ANG / n).toFixed(8).padStart(13, " ")} ${(v[2] * BOHR_PER_ANG / n).toFixed(8).padStart(13, " ")}`;
+  const lines = [
+    `CastAn Studio Charge Density Difference Cube - ${st.formula || "Crystal"}`,
+    `Volumetric grid (e/Bohr^3) | Recommended Isovalue = +- ${(isoVal * EA3_TO_EBOHR3).toExponential(4)} e/Bohr^3 (${isoVal.toFixed(5)} e/A^3)`,
+    `  ${String(atoms.length).padStart(4, " ")}   0.000000   0.000000   0.000000`,
+    fVoxel(vecs[0], nx), fVoxel(vecs[1], ny), fVoxel(vecs[2], nz)
+  ];
+  atoms.forEach(a => {
+    lines.push(`  ${String(a.z).padStart(4, " ")}  ${a.z.toFixed(6).padStart(10, " ")} ${(a.cx * BOHR_PER_ANG).toFixed(8).padStart(13, " ")} ${(a.cy * BOHR_PER_ANG).toFixed(8).padStart(13, " ")} ${(a.cz * BOHR_PER_ANG).toFixed(8).padStart(13, " ")}`);
+  });
+  // Gaussian Cube ordering: ix outermost, iy middle, iz innermost
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const base = (i * ny + j) * nz;
+      let row = [];
+      for (let k = 0; k < nz; k++) {
+        row.push(((ea3[base + k] || 0) * EA3_TO_EBOHR3).toExponential(6));
+        if (row.length === 6) { lines.push(" " + row.join(" ")); row = []; }
+      }
+      if (row.length) lines.push(" " + row.join(" "));
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+function generateCastepChdiffVasp(ctx) {
+  const { nx, ny, nz, ea3, volA3 } = ctx;
+  const poscar = generateCastepPoscarContent().replace(/\s+$/, "");
+  const lines = [poscar, "", `  ${nx}  ${ny}  ${nz}`];
+  let row = [];
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const val = (ea3[(i * ny + j) * nz + k] || 0) * volA3;
+        row.push(val.toExponential(11));
+        if (row.length === 5) { lines.push(" " + row.join(" ")); row = []; }
+      }
+    }
+  }
+  if (row.length) lines.push(" " + row.join(" "));
+  return lines.join("\n") + "\n";
+}
+
+function generateCastepChdiffVesta(ctx, densityRefFile) {
+  const { st, lat, atoms, isoVal, seed } = ctx;
+  const refPath = densityRefFile || `${seed}_CDD.xsf`;
+  const lines = [
+    `#VESTA_FORMAT_VERSION 3.5.4`,
+    ``,
+    `CRYSTAL`,
+    ``,
+    `TITLE`,
+    `${st.formula || seed} Charge Density Difference (Isovalue = ${isoVal.toFixed(5)} e/A^3)`,
+    ``,
+    `IMPORT_DENSITY 1`,
+    `+1.000000 ${refPath}`,
+    ``,
+    `GROUP`,
+    `1 1 P 1`,
+    ``,
+    `SYMOP`,
+    ` 0.000000  0.000000  0.000000  1  0  0   0  1  0   0  0  1  1`,
+    ` -1.0 -1.0 -1.0  0  0  0   0  0  0   0  0  0`,
+    ``,
+    `CELLP`,
+    ` ${Number(lat.a).toFixed(6)} ${Number(lat.b).toFixed(6)} ${Number(lat.c).toFixed(6)} ${Number(lat.alpha).toFixed(6)} ${Number(lat.beta).toFixed(6)} ${Number(lat.gamma).toFixed(6)}`,
+    `  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000`,
+    ``,
+    `STRUC`
+  ];
+  atoms.forEach(a => {
+    lines.push(`${String(a.idx).padStart(3, " ")} ${a.el.padEnd(4, " ")} ${a.label.padEnd(8, " ")} ${a.occ.toFixed(4)}  ${a.fx.toFixed(6)}  ${a.fy.toFixed(6)}  ${a.fz.toFixed(6)}  1a  1`);
+    lines.push(`  0.000000  0.000000  0.000000  0.00`);
+  });
+  lines.push(`  0 0 0 0 0 0 0`);
+  lines.push(``);
+  lines.push(`BOUND`);
+  lines.push(`  0.000000  1.000000  0.000000  1.000000  0.000000  1.000000  0  0  0  0  0`);
+  lines.push(``);
+  return lines.join("\n");
+}
+
+function _buildChdiffZipFallback(entries) {
+  if (typeof window._feBuildZipBlob === "function") return window._feBuildZipBlob(entries);
+  const tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    tbl[i] = c >>> 0;
+  }
+  const crc32 = (u8) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = tbl[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const enc = new TextEncoder();
+  const local = [], central = [];
+  let offset = 0;
+  entries.forEach(ent => {
+    const nameB = enc.encode(ent.path);
+    const dataB = enc.encode(ent.content);
+    const crc = crc32(dataB);
+    const lh = new ArrayBuffer(30 + nameB.length);
+    const lv = new DataView(lh);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, dataB.length, true); lv.setUint32(22, dataB.length, true);
+    lv.setUint16(26, nameB.length, true);
+    new Uint8Array(lh).set(nameB, 30);
+    local.push(new Uint8Array(lh), dataB);
+    const ch = new ArrayBuffer(46 + nameB.length);
+    const cv = new DataView(ch);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, dataB.length, true); cv.setUint32(24, dataB.length, true);
+    cv.setUint16(28, nameB.length, true); cv.setUint32(42, offset, true);
+    new Uint8Array(ch).set(nameB, 46);
+    central.push(new Uint8Array(ch));
+    offset += 30 + nameB.length + dataB.length;
+  });
+  let cdSz = 0; central.forEach(c => { cdSz += c.length; });
+  const eocd = new ArrayBuffer(22);
+  const ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSz, true); ev.setUint32(16, offset, true);
+  return new Blob([...local, ...central, new Uint8Array(eocd)], { type: "application/zip" });
+}
+
+function exportCastepChdiffStructure(fmt = "vesta_zip") {
+  const ctx = _getCastepChdiffExportDataSafe();
+  if (!ctx) return;
+  const seed = ctx.seed;
+  if (fmt === "vesta_zip") {
+    const xsfName = `${seed}_CDD.xsf`;
+    const entries = [
+      { path: `${seed}_CDD.vesta`, content: generateCastepChdiffVesta(ctx, xsfName) },
+      { path: xsfName, content: generateCastepChdiffXsf(ctx) },
+      { path: `${seed}_CDD.cube`, content: generateCastepChdiffCube(ctx) },
+      { path: `${seed}.cif`, content: generateCastepCifContent({ forceP1: true }) },
+      { path: `README.txt`, content: `CastAn Structure + CDD Isosurface Package (${ctx.st.formula || seed})\nGrid: ${ctx.nx} x ${ctx.ny} x ${ctx.nz} (units: e/Ang^3 in .xsf, e/Bohr^3 in .cube)\nActive Isovalue: +- ${ctx.isoVal.toFixed(6)} e/Ang^3\nOpen ${seed}_CDD.vesta or ${xsfName} or ${seed}_CDD.cube directly in VESTA.\n` }
+    ];
+    const blob = _buildChdiffZipFallback(entries);
+    triggerBlobDownload(blob, `${seed}_CDD_VESTA_Package.zip`);
+    if (typeof showToast === "function") showToast(`Exported ${seed}_CDD_VESTA_Package.zip (.vesta + .xsf + .cube + .cif)!`, "success");
+    return;
+  }
+  let text = "", fname = `${seed}_CDD.vesta`;
+  if (fmt === "vesta") {
+    text = generateCastepChdiffVesta(ctx, `${seed}_CDD.xsf`);
+    fname = `${seed}_CDD.vesta`;
+  } else if (fmt === "xsf") {
+    text = generateCastepChdiffXsf(ctx);
+    fname = `${seed}_CDD.xsf`;
+  } else if (fmt === "cube") {
+    text = generateCastepChdiffCube(ctx);
+    fname = `${seed}_CDD.cube`;
+  } else if (fmt === "vasp") {
+    text = generateCastepChdiffVasp(ctx);
+    fname = `${seed}_CHGDIFF.vasp`;
+  } else if (fmt === "cif") {
+    text = generateCastepCifContent({ forceP1: true });
+    fname = `${seed}_Structure.cif`;
+  } else {
+    return;
+  }
+  triggerBlobDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), fname);
+  if (typeof showToast === "function") {
+    const extra = fmt === "vesta" ? ` (place with ${seed}_CDD.xsf, or export .zip bundle)` : ` (${ctx.nx}×${ctx.ny}×${ctx.nz} CDD grid)`;
+    showToast(`Exported ${fname}${fmt === "cif" ? "" : extra}!`, "success");
+  }
+}
+function _getCastepChdiffExportDataSafe() { return _getCastepChdiffExportContext(); }
+window.exportCastepChdiffStructure = exportCastepChdiffStructure;
+window.generateCastepChdiffXsf = generateCastepChdiffXsf;
+window.generateCastepChdiffCube = generateCastepChdiffCube;
+window.generateCastepChdiffVasp = generateCastepChdiffVasp;
+window.generateCastepChdiffVesta = generateCastepChdiffVesta;
+
+// ============================================================================
 // 12. Soft 3D Volumetric Cloud Sprites & Independent Per-Panel 2x2 Zoom / Pan
 // ============================================================================
 
