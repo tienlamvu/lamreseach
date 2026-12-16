@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:27:36.982Z",
+  "exported_at": "2026-12-16T12:28:31.944Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -4735,8 +4735,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-16 20:29:11",
-      "updatedAtMs": 1797420551264,
+      "lastUpdatedAt": "2026-12-16 21:28:29",
+      "updatedAtMs": 1797424109695,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -5530,58 +5530,6 @@
         ],
         "_folderSanitizedV202": true,
         "dft_quiz_attempts": [
-          {
-            "id": "dftq_1797251636508_wis55",
-            "userEmail": "lamvt.sep@gmail.com",
-            "userName": "Tien Lam",
-            "userRole": "User",
-            "lectureId": "lec1",
-            "lectureNum": 1,
-            "lectureTitle": "L1: Quantum & HK/KS",
-            "quizTitle": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
-            "attemptNum": 1,
-            "score": 0,
-            "total": 10,
-            "pct": 0,
-            "passed": false,
-            "passingPct": 70,
-            "durationLimitSec": 600,
-            "timeSpentSec": 3,
-            "autoSubmitted": true,
-            "refreshSubmitted": true,
-            "exitSubmitted": false,
-            "integrity": {
-              "status": "flagged",
-              "label": "Flagged (Page Refresh)",
-              "totalSwitches": 2,
-              "tabSwitches": 1,
-              "windowBlurs": 1,
-              "siteNavLeaves": 0,
-              "copyAttempts": 0,
-              "refreshAttempts": 1,
-              "refreshAbuse": true,
-              "awayTimeSec": 2,
-              "events": [
-                {
-                  "type": "tab",
-                  "label": "Switched browser tab / minimized window",
-                  "atSec": 3
-                },
-                {
-                  "type": "blur",
-                  "label": "Window lost focus (switched application/window)",
-                  "atSec": 4
-                },
-                {
-                  "type": "refresh",
-                  "label": "Page refreshed mid-exam (Auto-Submitted)",
-                  "atSec": 3
-                }
-              ]
-            },
-            "submittedAtIso": "2026-12-14T12:34:00.848Z",
-            "submittedAtLocal": "2026-12-14 21:34:00"
-          },
           {
             "id": "dftq_1797249182730_efa5v",
             "userEmail": "lamvt.sep@gmail.com",
@@ -13015,6 +12963,9 @@
     "dftq_1797246460123_kgcsv": 1,
     "dftq_1797246400635_it9td": 1,
     "dftq_1797249421528_mtd2a": 1797249451495,
-    "dftq_1797249331856_vb0y7": 1797249451495
+    "dftq_1797249331856_vb0y7": 1797249451495,
+    "dftq_1797294478343_q6iz7": 1797424109694,
+    "dftq_1797251636508_wis55": 1797424109694,
+    "dftq_1797250119548_vuj8u": 1797424109694
   }
 }
