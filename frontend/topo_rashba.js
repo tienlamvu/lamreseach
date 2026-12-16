@@ -3510,10 +3510,17 @@ function _trBuildBerryEngine(cfg) {
   //   - Centrosymmetric FM (!pBroken && trsBroken): Inversion P enforces Ω_z(-k) = +Ω_z(k) -> pure Haldane even symmetry!
   //   - Broken P + Broken T: either Trivial Ferrovalley (opposite sign, unequal |Ω|, C=0) or Band-Inverted QAH (same sign, C!=0)!
   const isStrictNm = Boolean(dualSpin?.trsVerified && !dualSpin?.trsBrokenVerified);
+  const reqInv = (invertValleyOverride && invertValleyOverride !== "")
+    ? invertValleyOverride
+    : (topoMode === "qah_invert_kp" ? "kp"
+      : (topoMode === "qah_invert_k" ? "k"
+        : (topoMode === "trivial_avhe" ? "none" : "auto")));
+  const explicitQahReq = Boolean((invertValleyOverride === "kp" || invertValleyOverride === "k") || (topoMode === "qah_invert_kp" || topoMode === "qah_invert_k"));
+  const explicitTrivialReq = (invertValleyOverride === "none" || topoMode === "trivial_avhe");
   let appliedInvertValley = "none"; // "none" | "kp" | "k" | "p_even_fm"
   let topoTag = "Trivial (C=0)";
 
-  if (!pBroken && trsBroken) {
+  if (!pBroken && trsBroken && !explicitQahReq && !explicitTrivialReq) {
     // Pure P-preserved, T-broken Ferromagnet (e.g. 1T-VSe2, CrI3): m_S = 0, Haldane mass t_2 != 0 -> Ω_z(K) === +Ω_z(K')!
     const sgnM = (dualSpin?.mz ?? 1) >= 0 ? 1 : -1;
     const avgUp = 0.5 * (Math.abs(dKUp) + Math.abs(dKpUp));
@@ -3522,25 +3529,19 @@ function _trBuildBerryEngine(cfg) {
     dKDn = sgnM * avgDn; dKpDn = -dKDn;
     appliedInvertValley = "p_even_fm";
     topoTag = "𝒫-Even FM (Same Sign)";
-  } else if (isStrictNm) {
-    // Time-Reversal Symmetry mathematically protects opposite-sign valleys: Δ_K > 0, Δ_K' > 0
+  } else if (isStrictNm && !explicitQahReq) {
+    // Time-Reversal Symmetry mathematically protects opposite-sign valleys in Auto/Trivial modes: Δ_K > 0, Δ_K' > 0
     dKUp = Math.abs(dKUp); dKDn = Math.abs(dKDn);
     dKpUp = Math.abs(dKpUp); dKpDn = Math.abs(dKpDn);
     appliedInvertValley = "none";
     topoTag = "TRS Protected (C=0)";
   } else {
-    const reqInv = (invertValleyOverride && invertValleyOverride !== "")
-      ? invertValleyOverride
-      : (topoMode === "qah_invert_kp" ? "kp"
-        : (topoMode === "qah_invert_k" ? "k"
-          : (topoMode === "trivial_avhe" ? "none" : "auto")));
-
-    if (reqInv === "kp" && trsBroken) {
+    if (reqInv === "kp" && (trsBroken || explicitQahReq)) {
       dKUp = Math.abs(dKUp); dKDn = Math.abs(dKDn);
       dKpUp = -Math.abs(dKpUp); dKpDn = -Math.abs(dKpDn);
       appliedInvertValley = "kp";
       topoTag = "QAH Inverted −K";
-    } else if (reqInv === "k" && trsBroken) {
+    } else if (reqInv === "k" && (trsBroken || explicitQahReq)) {
       dKUp = -Math.abs(dKUp); dKDn = -Math.abs(dKDn);
       dKpUp = Math.abs(dKpUp); dKpDn = Math.abs(dKpDn);
       appliedInvertValley = "k";
@@ -3557,6 +3558,9 @@ function _trBuildBerryEngine(cfg) {
       else { appliedInvertValley = "none"; topoTag = trsBroken ? "Trivial AVHE (C=0)" : "Valley Hall (C=0)"; }
     }
   }
+
+  const effTrsBroken = Boolean(trsBroken || appliedInvertValley === "kp" || appliedInvertValley === "k");
+  const effHasBerrySym = Boolean(pBroken || effTrsBroken);
 
   // Periodic image corners (6 FBZ corners + nearest reciprocal images)
   const corners6 = (fbz.cornersK && fbz.cornersK.length === 6) ? fbz.cornersK : [];
@@ -3618,10 +3622,47 @@ function _trBuildBerryEngine(cfg) {
   };
 
   // Smooth periodic band-branch weights w_↑(k) and w_↓(k) for exact single-band (VBM, VBM-1, CBM, CBM+1) & Fermi-Dirac selection!
-  const mvW = isStrictNm ? 0 : (dualSpin?.mv || 0);
-  const mcW = isStrictNm ? 0 : (dualSpin?.mc || 0);
+  // Under QAH band inversion (qah_invert_kp or qah_invert_k), exchange mass |m_v| overcomes |λ_v| so the inverted valley flips spin to align K & K'!
+  let mvW = (isStrictNm && !explicitQahReq) ? 0 : (dualSpin?.mv || 0);
+  let mcW = (isStrictNm && !explicitQahReq) ? 0 : (dualSpin?.mc || 0);
   const lamVW = dualSpin?.lamV || 0;
   const lamCW = dualSpin?.lamC || 0;
+  let qahVbmSpinK = (lamVW + mvW) >= 0 ? 1 : -1;
+  let qahVbmSpinKp = (-lamVW + mvW) >= 0 ? 1 : -1;
+  let qahSpinSynced = false;
+  if (appliedInvertValley === "kp") {
+    const sKeep = (dualSpin?.vbmSpinK != null) ? dualSpin.vbmSpinK : qahVbmSpinK;
+    if (sKeep !== qahVbmSpinKp || Math.abs(mvW) <= Math.abs(lamVW) + 0.015) {
+      mvW = sKeep * Math.max(Math.abs(mvW), Math.abs(lamVW) + 0.035);
+      if (Math.abs(mcW) <= Math.abs(lamCW) + 0.005) mcW = sKeep * Math.max(Math.abs(mcW), Math.abs(lamCW) + 0.015);
+      qahVbmSpinK = sKeep;
+      qahVbmSpinKp = sKeep;
+      qahSpinSynced = true;
+    }
+  } else if (appliedInvertValley === "k") {
+    const sKeep = (dualSpin?.vbmSpinKp != null) ? dualSpin.vbmSpinKp : qahVbmSpinKp;
+    if (sKeep !== qahVbmSpinK || Math.abs(mvW) <= Math.abs(lamVW) + 0.015) {
+      mvW = sKeep * Math.max(Math.abs(mvW), Math.abs(lamVW) + 0.035);
+      if (Math.abs(mcW) <= Math.abs(lamCW) + 0.005) mcW = sKeep * Math.max(Math.abs(mcW), Math.abs(lamCW) + 0.015);
+      qahVbmSpinK = sKeep;
+      qahVbmSpinKp = sKeep;
+      qahSpinSynced = true;
+    }
+  }
+  const qahSpinTag = qahVbmSpinK > 0 ? "↑" : "↓";
+  const effDualMeta = (appliedInvertValley === "kp" || appliedInvertValley === "k") ? {
+    trsBroken: true,
+    vbmSpinK: qahVbmSpinK,
+    vbmSpinKp: qahVbmSpinKp,
+    mv: mvW,
+    mc: mcW,
+    spinShort: qahSpinSynced || (qahVbmSpinK === qahVbmSpinKp)
+      ? `${qahSpinTag} / ${qahVbmSpinKp > 0 ? "↑" : "↓"}`
+      : (dualSpin?.spinShort || "? / ?"),
+    spinRegime: qahVbmSpinK === qahVbmSpinKp
+      ? `QAH Inverted ${appliedInvertValley === "kp" ? "−K" : "K"} (${qahSpinTag}/${qahSpinTag})`
+      : (dualSpin?.spinRegime || "")
+  } : null;
   const etaSmooth = 0.003; // 3 meV smooth crossing width
   const sigmoid = (x) => (x > 30 ? 1 : (x < -30 ? 0 : 1.0 / (1.0 + Math.exp(-x))));
 
@@ -3685,7 +3726,7 @@ function _trBuildBerryEngine(cfg) {
   // Exact Xiao-Yao-Niu single-spin massive-Dirac + C3 trigonal warping evaluator
   // Preserves exact sign of d1 (so negative inverted gap Δ < 0 flips Berry curvature sign!)
   const makeDiracSpinEval = (gapK_s, gapKp_s) => (kx, ky) => {
-    if (!hasBerrySym || !extCorners.length) return 0;
+    if (!effHasBerrySym || !extCorners.length) return 0;
     let om = 0;
     for (let i = 0; i < extCorners.length; i++) {
       const c = extCorners[i];
@@ -3785,7 +3826,7 @@ function _trBuildBerryEngine(cfg) {
         const u1 = gridU[iu * nInt + iv], u2 = gridU[iu1 * nInt + iv];
         const u3 = gridU[iu1 * nInt + iv1], u4 = gridU[iu * nInt + iv1];
         const prod = cMul(cMul(cDot(u1, u2), cDot(u2, u3)), cMul(cDot(u3, u4), cDot(u4, u1)));
-        const flux = hasBerrySym ? (signFix * orientDet * Math.atan2(prod[1], prod[0])) : 0;
+        const flux = effHasBerrySym ? (signFix * orientDet * Math.atan2(prod[1], prod[0])) : 0;
         const idx = iu * nInt + iv;
         fluxGrid[idx] = flux;
         chernTot += flux;
@@ -3801,7 +3842,7 @@ function _trBuildBerryEngine(cfg) {
       }
     }
     return {
-      evalOmega: (kx, ky) => (hasBerrySym ? signFix * evalPlaquetteRaw(kx, ky, hStep) : 0),
+      evalOmega: (kx, ky) => (effHasBerrySym ? signFix * evalPlaquetteRaw(kx, ky, hStep) : 0),
       chernK: chernK / (2 * Math.PI),
       chernKp: chernKp / (2 * Math.PI),
       chernTot: chernTot / (2 * Math.PI),
@@ -4086,7 +4127,7 @@ function _trBuildBerryEngine(cfg) {
       dKUp, dKDn, dKpUp, dKpDn,
       mv: mvW, mc: mcW, lamV: lamVW, lamC: lamCW,
       alphaR, deltaZ, mStar: cfg.mStar, globalGap: cfg.globalGap,
-      hasBerrySym, pBroken, trsBroken
+      hasBerrySym: effHasBerrySym, pBroken, trsBroken: effTrsBroken
     });
   }
 
@@ -4243,6 +4284,7 @@ function _trBuildBerryEngine(cfg) {
       isSameSignValleys: isSameW,
       effGaps: { dKUp, dKDn, dKpUp, dKpDn },
       activeWannierModel: wm,
+      effDualMeta,
       isNativeWannier90: isNativeW90,
       berryLocked,
       berryLockReason,
@@ -4342,7 +4384,7 @@ function _trBuildBerryEngine(cfg) {
     }
     chernKUp = cKU / (2 * Math.PI); chernKpUp = cKpU / (2 * Math.PI); chernTotUp = chernKUp + chernKpUp;
     chernKDn = cKD / (2 * Math.PI); chernKpDn = cKpD / (2 * Math.PI); chernTotDn = chernKDn + chernKpDn;
-  } else if (!isSingleTrackScalar && hasBerrySym && fbz.isHex && corners6.length === 6) {
+  } else if (!isSingleTrackScalar && effHasBerrySym && fbz.isHex && corners6.length === 6) {
     const cKpt = corners6.find(c => c.tau > 0) || corners6[0];
     const cKppt = corners6.find(c => c.tau < 0) || corners6[1];
     const wK = evalBandWeights(cKpt.xy[0], cKpt.xy[1]);
@@ -4414,6 +4456,7 @@ function _trBuildBerryEngine(cfg) {
     isSameSignValleys,
     effGaps: { dKUp, dKDn, dKpUp, dKpDn },
     activeWannierModel,
+    effDualMeta,
     isNativeWannier90: false,
     berryComp,
     berryLocked,
@@ -4429,7 +4472,7 @@ function _trBuildBerryEngine(cfg) {
     omegaAbsMax, omegaAsym,
     chernK, chernKp, chernTot, valleyChern,
     chernKUp, chernKDn, chernKpUp, chernKpDn,
-    hasActiveMap: !berryLocked && ((method === "direct_berry") || (method === "rashba_kp" && omegaAbsMax > 0.05) || (hasBerrySym && fbz.isHex && corners6.length === 6))
+    hasActiveMap: !berryLocked && ((method === "direct_berry") || (method === "rashba_kp" && omegaAbsMax > 0.05) || (effHasBerrySym && fbz.isHex && corners6.length === 6))
   };
 }
 
@@ -5075,13 +5118,27 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     k0Label
   });
 
+  const effTrsBrokenFinal = Boolean(berryEngine.effDualMeta ? berryEngine.effDualMeta.trsBroken : trsBroken);
+  const dualSpinEff = berryEngine.effDualMeta
+    ? {
+        ...dualSpin,
+        vbmSpinK: berryEngine.effDualMeta.vbmSpinK,
+        vbmSpinKp: berryEngine.effDualMeta.vbmSpinKp,
+        mv: berryEngine.effDualMeta.mv,
+        mc: berryEngine.effDualMeta.mc,
+        spinShort: berryEngine.effDualMeta.spinShort,
+        spinRegime: berryEngine.effDualMeta.spinRegime,
+        trsBrokenVerified: true
+      }
+    : dualSpin;
+
   const omegaPeakK = _trCleanZero(berryEngine.omegaPeakK, 3);
   const omegaPeakKp = _trCleanZero(berryEngine.omegaPeakKp, 3);
   const valleyChern = _trCleanZero(berryEngine.valleyChern, 3);
   const hasQAH = !berryEngine.berryLocked && (berryEngine.isSameSignValleys || Math.abs(berryEngine.chernTot) >= 0.45);
   // True Anomalous Valley Hall Effect (AVHE) strictly requires BOTH broken P and broken T (magnetic / valley-polarized)!
-  const hasAVHE = pBroken && trsBroken && fbz.isHex && !berryEngine.berryLocked
-    && (dualSpin.magPhase === "FM" || dualSpin.magPhase === "AFM" || Math.abs(valleySplitVMeV) > 1.5 || Math.abs(berryEngine.omegaAsym || 0) > 0.25);
+  const hasAVHE = pBroken && effTrsBrokenFinal && fbz.isHex && !berryEngine.berryLocked
+    && (dualSpinEff.magPhase === "FM" || dualSpinEff.magPhase === "AFM" || Math.abs(valleySplitVMeV) > 1.5 || Math.abs(berryEngine.omegaAsym || 0) > 0.25);
   const diracAlert = minDirectGap < 0.06;
 
   return {
@@ -5091,8 +5148,8 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     material: ds.material,
     seed: ds.seed,
     filesLoaded: ds.filesLoaded,
-    pairingStatus: dualSpin.pairingStatus,
-    dualSpin,
+    pairingStatus: dualSpinEff.pairingStatus,
+    dualSpin: dualSpinEff,
     hasSpinFlipFromPrev: false,
     spinFlipNote: "",
     autoInvertedByGapClosing: Boolean(opts.autoInvertedByGapClosing),
@@ -5130,7 +5187,7 @@ function computeTopoRashbaAnalysisForBundle(ds, opts = {}) {
     hsTableRows,
     dEvKMeV, dEcKMeV,
     valleySplitVMeV, valleySplitCMeV,
-    pBroken, trsBroken,
+    pBroken, trsBroken: effTrsBrokenFinal,
     spinModel, dressRatio, eCutUser,
     spinTex,
     hbarVF, hbarVFK, hbarVFKp, warpingEta3,

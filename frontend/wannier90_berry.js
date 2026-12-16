@@ -1592,7 +1592,7 @@
       let vScale = Math.max(0.45, Math.min(2.1, (hvF || 3.45) / (3.45 * (aLen / 3.228))));
       const lamSoc = Math.max(0.0, Math.min(0.26, Math.abs(lamV || 0.084)));
       const tRashba = (pBroken && alphaR && alphaR > 0.008) ? Math.max(0.0, Math.min(0.085, alphaR * 0.065)) : 0.0;
-      const useChiralP = hasBerrySym && (pBroken || trsBroken);
+      const useChiralP = Boolean(hasBerrySym || trsBroken);
 
       let t12Mag = 0.338;
       let t0 = -0.184;
@@ -1622,7 +1622,8 @@
       const dKpU = Number.isFinite(dKpUp) ? dKpUp : dKU;
       const dKpD = Number.isFinite(dKpDn) ? dKpDn : dKD;
       const socDiff = (lamV || 0) - (lamC || 0);
-      const stripSoc = (g, tau, spin) => g + (g >= 0 ? 1 : -1) * (tau * spin * socDiff);
+      // Atomic SOC matrix element ±λ stays unchanged across gap inversion, so Δ_bare = Δ_eff + τ·s·(λ_v − λ_c) for all signs
+      const stripSoc = (g, tau, spin) => g + tau * spin * socDiff;
       const gBareKUp = stripSoc(dKU, +1, +1);
       const gBareKDn = stripSoc(dKD, +1, -1);
       const gBareKpUp = stripSoc(dKpU, -1, +1);
