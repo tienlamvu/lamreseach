@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T10:15:14.696Z",
+  "exported_at": "2026-12-16T10:15:40.035Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -440,7 +440,7 @@
         "showCharts": true,
         "showKpis": true,
         "showContact": true,
-        "density": "comfortable",
+        "density": "compact",
         "introHeading": "About Me & Research Introduction",
         "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
         "introHighlights": [
