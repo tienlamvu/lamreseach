@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T10:04:55.816Z",
+  "exported_at": "2026-12-16T10:05:07.630Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -433,7 +433,7 @@
       "_cv_ui": {
         "theme": "emerald",
         "headerStyle": "hero",
-        "avatarShape": "circle",
+        "avatarShape": "portrait",
         "enableMotion": true,
         "showQuickNav": true,
         "showIntro": true,
