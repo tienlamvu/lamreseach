@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T00:22:53.051Z",
+  "exported_at": "2026-12-16T00:23:13.403Z",
   "profile": {
     "publications": [
       {
@@ -8721,16 +8721,17 @@
       },
       "2026-12-16": {
         "checkIn": "09:20",
-        "checkOut": "18:10",
+        "checkOut": "09:23",
         "checkOutLog": [
-          "18:10"
+          "18:10",
+          "09:23"
         ],
         "breakMin": 50,
         "focus": "Optical birefringence Δn & Pockels coefficient fitting + Weekly Group Meeting prep",
         "reflection": "Synchronized Data Analysis Optical & Post-data Tab 5 solver pipelines.",
         "mood": "Analytical",
         "visibility": "Private",
-        "updatedAtMs": 1797293874242
+        "updatedAtMs": 1797380590442
       },
       "2026-12-17": {
         "checkIn": "09:10",
@@ -8899,7 +8900,7 @@
         "updatedAtMs": 1797293874242
       }
     ],
-    "updatedAtMs": 1797331410815
+    "updatedAtMs": 1797380590442
   },
   "deleted_lab_logbook_map": {
     "lbt_demo_1": 1797230397093,
