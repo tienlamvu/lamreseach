@@ -1810,20 +1810,18 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       key: "A", px: gA.px, py: gA.py, pw: gA.pw, ph: gA.ph,
       hitX: 0, hitY: 0, hitW: hitMidX, hitH: cssH,
       zoomX: false, zoomY: true, baseX: [0, Math.max(1, barsA.length)], baseY: [yLoA, yHiA],
-      label: `(a) Final Energy (${unitA})`
+      label: `Final Energy (${unitA})`
     });
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(gA.px, gA.py, gA.pw, gA.ph);
     ctx.clip();
-    const leftMarginPxA = 26;
-    const innerWA = Math.max(40, gA.pw - leftMarginPxA);
-    const slotWA = innerWA / Math.max(1, barsA.length);
-    const barWA = Math.min(42, slotWA * 0.58);
+    const slotWA = gA.pw / Math.max(1, barsA.length);
+    const barWA = Math.min(44, slotWA * 0.56);
     barsA.forEach((b, idx) => {
       const yv = b.eVal * scaleA;
-      const cx = gA.px + leftMarginPxA + slotWA * (idx + 0.5);
+      const cx = gA.px + slotWA * (idx + 0.5);
       const bx = cx - barWA * 0.5;
       let yStart, yEnd;
       if (allNegA) {
@@ -1871,11 +1869,6 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       }
       ctx.restore();
     });
-    ctx.fillStyle = st.inkColor;
-    ctx.font = `800 ${Math.max(12, (st.axisTitleSize || 13))}px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText("(a)", gA.px + 7, gA.py + 8);
     ctx.restore();
 
     // Panel (b): Formation Energy Curve with Blue Square Markers
@@ -1904,7 +1897,7 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       key: "B", px: gB.px, py: gB.py, pw: gB.pw, ph: gB.ph,
       hitX: hitMidX, hitY: 0, hitW: cssW - hitMidX, hitH: cssH,
       zoomX: true, zoomY: true, baseX: [xLoB, xHiB], baseY: [yLoB, yHiB],
-      label: `(b) Formation Energy (eV)`
+      label: `Formation Energy (eV)`
     });
 
     ctx.save();
@@ -1949,11 +1942,6 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       ctx.textBaseline = "middle";
       _feDrawSci(ctx, p.sciLabel, lx, ly);
     });
-    ctx.fillStyle = st.inkColor;
-    ctx.font = `800 ${Math.max(12, (st.axisTitleSize || 13))}px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText("(b)", gB.px + 10, gB.py + 8);
     ctx.restore();
 
     canvas._fePlotMeta = { view: "stab_profile", gA, gB, barsA, ptsB, unitA, scaleA };
@@ -2192,10 +2180,9 @@ function _feHandleCanvasHover(ev) {
 
   if (meta.view === "stab_profile") {
     if (meta.gA && mx >= meta.gA.px && mx <= meta.gA.px + meta.gA.pw && my >= meta.gA.py && my <= meta.gA.py + meta.gA.ph && meta.barsA.length) {
-      const lm = 26;
-      const idx = Math.max(0, Math.min(meta.barsA.length - 1, Math.floor(((mx - (meta.gA.px + lm)) / Math.max(1, meta.gA.pw - lm)) * meta.barsA.length)));
+      const idx = Math.max(0, Math.min(meta.barsA.length - 1, Math.floor(((mx - meta.gA.px) / Math.max(1, meta.gA.pw)) * meta.barsA.length)));
       const b = meta.barsA[idx];
-      rd.innerHTML = `(a) <strong>${_feFormatDefectHtml(b.label)}</strong> &nbsp;|&nbsp; Final Energy: <strong>${(b.eVal * meta.scaleA).toFixed(4)} ${meta.unitA}</strong> (${b.eVal.toFixed(4)} eV)`;
+      rd.innerHTML = `<strong>${_feFormatDefectHtml(b.label)}</strong> &nbsp;|&nbsp; Final Energy: <strong>${(b.eVal * meta.scaleA).toFixed(4)} ${meta.unitA}</strong> (${b.eVal.toFixed(4)} eV)`;
       return;
     }
     if (meta.gB && mx >= meta.gB.px && mx <= meta.gB.px + meta.gB.pw && my >= meta.gB.py && my <= meta.gB.py + meta.gB.ph && meta.ptsB.length) {
@@ -2207,7 +2194,7 @@ function _feHandleCanvasHover(ev) {
       }
       const feSym = window.FE_STUDIO_STATE.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>F</sub>";
       const rkBadge = bestP.rec.stabRank === 1 ? " • <strong>#1 Most Stable</strong>" : (bestP.rec.stabRank ? ` • #${bestP.rec.stabRank}` : "");
-      rd.innerHTML = `(b) <strong>${_feFormatDefectHtml(bestP.rec.defectLabel)}</strong>${rkBadge} &nbsp;|&nbsp; ${feSym} = <strong style="color:#1d4ed8;">${_feFmtFixed(bestP.y, 4)} eV</strong>`;
+      rd.innerHTML = `<strong>${_feFormatDefectHtml(bestP.rec.defectLabel)}</strong>${rkBadge} &nbsp;|&nbsp; ${feSym} = <strong style="color:#1d4ed8;">${_feFmtFixed(bestP.y, 4)} eV</strong>`;
       return;
     }
     return;

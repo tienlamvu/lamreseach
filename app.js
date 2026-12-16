@@ -650,7 +650,7 @@ function resolvePostDataSubTabFromUrl() {
 window.resolvePostDataSubTabFromUrl = resolvePostDataSubTabFromUrl;
 
 function getPostDataSubTabShareUrl(subKey) {
-  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics") ? subKey : "distances";
+  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation") ? subKey : "distances";
   const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
   const base = `${window.location.origin}${window.location.pathname}`;
   const cleanSlug = encodeURIComponent(slug).replace(/%2F/gi, "/");
@@ -660,7 +660,7 @@ window.getPostDataSubTabShareUrl = getPostDataSubTabShareUrl;
 
 function syncUrlWithPostDataSubTab(subKey, opts = {}) {
   try {
-    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics") ? subKey : "distances";
+    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation") ? subKey : "distances";
     const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
     const urlObj = new URL(window.location.href);
     urlObj.searchParams.set("tab", slug);
