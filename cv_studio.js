@@ -83,6 +83,10 @@ const CV_DEFAULT_UI = {
     "High-throughput crystal screening, phonon stability & optical-field response analysis"
   ],
   customBadge: "Open to Research Collaborations",
+  socialLinkedin: "https://www.linkedin.com/",
+  socialFacebook: "https://www.facebook.com/",
+  socialInstagram: "https://www.instagram.com/",
+  socialScholar: "",
   sectionOrder: ["intro", "timeline_charts", "education", "experiences", "skills", "publications", "conferences", "awards"],
   hiddenSections: []
 };
@@ -642,8 +646,14 @@ function renderAcademicCvSheet(prof) {
 
   const showKpis = cfg.showKpis !== false;
   const showContact = cfg.showContact !== false;
-  const eyebrowRowHtml = (cfg.customBadge || prof.orcid_id) ? `
-        <div class="cv-hero-eyebrow-row">
+  const rawAffil = String(prof.affiliation || "").trim();
+  const currentInstitution = "Sungkyunkwan University";
+  const heroAffilText = !rawAffil
+    ? currentInstitution
+    : (/sungkyunkwan|\bskku\b|university|institute/i.test(rawAffil) ? rawAffil : `${rawAffil} • ${currentInstitution}`);
+
+  const bottomBadgeRowHtml = (cfg.customBadge || prof.orcid_id) ? `
+        <div class="cv-hero-eyebrow-row cv-hero-bottom-badges">
           ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
           ${prof.orcid_id ? `<a href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener" class="cv-orcid-chip">🟢 ORCID: ${escapeHtml(prof.orcid_id)} ↗</a>` : ""}
         </div>` : "";
@@ -666,23 +676,58 @@ function renderAcademicCvSheet(prof) {
             <span class="cv-kpi-lbl">Papers</span>
           </div>
         </div>` : "";
+
+  const scholarFallback = prof.scholar_id ? `https://scholar.google.com/citations?user=${encodeURIComponent(prof.scholar_id)}` : "";
+  const socialDefs = [
+    {
+      key: "linkedin",
+      label: "LinkedIn",
+      url: String(cfg.socialLinkedin ?? "").trim(),
+      svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-4 0v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>`
+    },
+    {
+      key: "facebook",
+      label: "Facebook",
+      url: String(cfg.socialFacebook ?? "").trim(),
+      svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>`
+    },
+    {
+      key: "instagram",
+      label: "Instagram",
+      url: String(cfg.socialInstagram ?? "").trim(),
+      svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>`
+    },
+    {
+      key: "scholar",
+      label: "Google Scholar",
+      url: String(cfg.socialScholar || "").trim() || scholarFallback,
+      svg: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3 1 9l11 6 9-4.91V17h2V9L12 3zm-7 10.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/></svg>`
+    }
+  ].filter(s => /^https?:\/\//i.test(s.url)).slice(0, 4);
+
+  const socialBarHtml = socialDefs.length ? `
+        <div class="cv-contact-socials no-print" aria-label="Social &amp; Academic Profiles">
+          ${socialDefs.map(s => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" class="cv-social-btn cv-soc-${s.key}" title="${escapeHtml(s.label)}" aria-label="${escapeHtml(s.label)}">${s.svg}</a>`).join("")}
+        </div>` : "";
+
   const contactBoxHtml = showContact ? `
       <div class="cv-contact-box cv-glow-card ${isClassicHdr ? "" : "cv-contact-glass"}">
         <div class="cv-contact-line" title="Click to copy email" style="cursor:pointer;" onclick="cvCopyContactChip('${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}', 'Email')"><span class="cv-contact-ico">📧</span> <span class="cv-contact-val">${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📞</span> <span class="cv-contact-val">${escapeHtml(prof.phone || "+82-10-0000-0000")}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📍</span> <span class="cv-contact-val">${escapeHtml(prof.location || "Sungkyunkwan University (SKKU)")}</span></div>
         ${prof.website ? `<div class="cv-contact-line"><span class="cv-contact-ico">🌐</span> <a href="${escapeHtml(prof.website)}" target="_blank" rel="noopener" class="cv-contact-val cv-website-link">${escapeHtml(prof.website)} ↗</a></div>` : ""}
+        ${socialBarHtml}
       </div>` : "";
 
   const headerHtml = `
     <div class="cv-hero-card cv-header-block cv-header-${cfg.headerStyle} cv-reveal cv-in-view">
       ${avatarHtml}
       <div class="cv-hero-main">
-        ${eyebrowRowHtml}
         <div class="cv-name">${escapeHtml(prof.full_name || "Vu Tien Lam")}</div>
         <div class="cv-role">${escapeHtml(prof.title_role || "Ph.D. Researcher in Materials Science & Engineering")}</div>
-        <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")}${prof.advisor ? ` • Advisor: <strong>${escapeHtml(prof.advisor)}</strong>` : ""}</div>
+        <div class="cv-affil">${escapeHtml(heroAffilText)}</div>
         ${kpiStripHtml}
+        ${bottomBadgeRowHtml}
       </div>
       ${contactBoxHtml}
     </div>
@@ -1792,6 +1837,10 @@ function openCvCustomizeModal(focusPane = "") {
   setVal("cvc-intro-bio", bioText);
   setVal("cvc-intro-focus", focusText);
   setVal("cvc-intro-highlights", (_cvWorkingDraft.introHighlights || []).join("\n"));
+  setVal("cvc-soc-linkedin", _cvWorkingDraft.socialLinkedin);
+  setVal("cvc-soc-facebook", _cvWorkingDraft.socialFacebook);
+  setVal("cvc-soc-instagram", _cvWorkingDraft.socialInstagram);
+  setVal("cvc-soc-scholar", _cvWorkingDraft.socialScholar);
 
   _cvRenderSectionOrderEditor();
   _cvSyncPaletteSwatches(_cvWorkingDraft.theme);
@@ -1906,6 +1955,10 @@ function _cvCollectDraftIntoProfile(prof) {
   _cvWorkingDraft.introHeading = gVal("cvc-intro-heading").trim() || CV_DEFAULT_UI.introHeading;
   _cvWorkingDraft.introSubtitle = gVal("cvc-intro-subtitle").trim();
   _cvWorkingDraft.introHighlights = gVal("cvc-intro-highlights").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  _cvWorkingDraft.socialLinkedin = gVal("cvc-soc-linkedin").trim();
+  _cvWorkingDraft.socialFacebook = gVal("cvc-soc-facebook").trim();
+  _cvWorkingDraft.socialInstagram = gVal("cvc-soc-instagram").trim();
+  _cvWorkingDraft.socialScholar = gVal("cvc-soc-scholar").trim();
 
   prof.bio = gVal("cvc-intro-bio").trim() || prof.bio || CV_DEFAULT_BIO;
   prof.research_focus = gVal("cvc-intro-focus").trim() || prof.research_focus || CV_DEFAULT_FOCUS;
