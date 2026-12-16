@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T11:19:19.812Z",
+  "exported_at": "2026-12-16T11:21:33.851Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -431,7 +431,7 @@
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS Mapping, HR-TEM & SAED, XPS Depth Profiling, Raman & FTIR Spectroscopy",
       "computational": "Python (NumPy, SciPy, Matplotlib, Pymatgen), Density Functional Theory (VASP, CASTEP, Quantum ESPRESSO), VESTA 3D Crystal Visualization, OriginPro, ImageJ, LaTeX",
       "_cv_ui": {
-        "theme": "sapphire",
+        "theme": "emerald",
         "headerStyle": "hero",
         "avatarShape": "portrait",
         "enableMotion": true,
