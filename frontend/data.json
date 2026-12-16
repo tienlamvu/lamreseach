@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:50:34.137Z",
+  "exported_at": "2026-12-16T13:00:06.079Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -12315,7 +12315,7 @@
       "subtitle": "Understanding intuitively why electrons feel lighter or heavier in crystals (1/m* = curvature), Parabolic vs. Kane fitting, direct DFT DOS effective mass, scattering channels, and Drude plasma response.",
       "author": "Vu Tien Lam",
       "affiliation": "Sungkyunkwan University",
-      "updatedAt": "December 14, 2026",
+      "updatedAt": "December 16, 2026",
       "keywords": "effective mass parabolic kane non-parabolic dos effective mass conductivity mass mobility bardeen shockley takagi deformation potential frohlich polar optical brooks herring impurity matthiessen drude effective mass relaxation time plasma frequency exciton",
       "objectives": [
         "Derive crystal group velocity v_n(k) and the inverse effective mass tensor from Bloch wavepacket acceleration, including the sign rule making hole mass m*_h > 0.",
@@ -12394,10 +12394,10 @@
         "title": "Lecture 7 Mastery Check: Effective Mass, Mobility & Drude Transport",
         "durationMinutes": 10,
         "passingPct": 70,
-        "answerRevealMode": "none",
+        "answerRevealMode": "after_attempt_2",
         "questions": [
           {
-            "id": "q_1",
+            "id": "q_1_mxq5181g",
             "prompt": "How does band dispersion curvature relate to carrier effective mass $m^*$?",
             "options": [
               "Steep, sharply curved bands give small (light) $m^*$; flat localized bands give large (heavy) $m^*$",
@@ -12409,7 +12409,7 @@
             "explanation": "Since $m^* = \\hbar^2 / (\\partial^2 E/\\partial k^2)$, large curvature corresponds to low inertia and high mobility."
           },
           {
-            "id": "q_2",
+            "id": "q_2_mxq5181g",
             "prompt": "Why is the hole effective mass $m_{\\mathrm{h}}^*$ positive even though $\\partial^2 E / \\partial k^2 < 0$ at the Valence Band Maximum?",
             "options": [
               "Hole inertial mass is defined with a minus sign, $m_{\\mathrm{h}}^* = -\\hbar^2 / (\\partial^2 E_{\\mathrm{VBM}}/\\partial k^2) > 0$",
@@ -12421,7 +12421,7 @@
             "explanation": "Removing a negatively charged electron near a downward-curving band edge accelerates oppositely like a positive charge with mass $-\\hbar^2/E'' > 0$."
           },
           {
-            "id": "q_3",
+            "id": "q_3_mxq5181g",
             "prompt": "When fitting beyond the immediate band tip where bands soften away from $k_0$, which dispersion model captures energy-dependent mass increase?",
             "options": [
               "Kane Non-Parabolic model $\\Delta E(1 + \\alpha_{\\mathrm{K}}\\Delta E) = \\hbar^2 q^2/(2m_0^*)$",
@@ -12433,7 +12433,7 @@
             "explanation": "The non-parabolicity parameter $\\alpha_{\\mathrm{K}} > 0$ describes band flattening at elevated carrier energy/doping."
           },
           {
-            "id": "q_4",
+            "id": "q_4_mxq5181g",
             "prompt": "How can Data Analysis &rarr; m* & Drude compute $m^*_{\\mathrm{DOS}}$ directly from DFT DOS without assuming single isotropic parabolas?",
             "options": [
               "From the cumulative integrated electron/hole state count $N_{\\mathrm{cell}}(\\Delta E)$ normalized by cell area/volume",
@@ -12445,7 +12445,7 @@
             "explanation": "Direct cumulative DOS inversion accounts automatically for multi-valley degeneracy, band anisotropy, and warping."
           },
           {
-            "id": "q_5",
+            "id": "q_5_mxq5181g",
             "prompt": "According to Matthiessen's rule, how do independent scattering channels (ADP, POP, IMP) combine into total carrier mobility $\\mu_{\\mathrm{tot}}$?",
             "options": [
               "Scattering rates add: $1/\\tau_{\\mathrm{tot}} = 1/\\tau_{\\mathrm{ADP}} + 1/\\tau_{\\mathrm{POP}} + 1/\\tau_{\\mathrm{IMP}}$ ($1/\\mu_{\\mathrm{tot}} = \\sum 1/\\mu_i$)",
@@ -12457,7 +12457,7 @@
             "explanation": "The fastest scattering mechanism (smallest $\\tau_i$) limits total transport because rates $1/\\tau_i$ sum."
           },
           {
-            "id": "q_6",
+            "id": "q_6_mxq5181g",
             "prompt": "In 2D acoustic deformation potential (Takagi) theory, which crystal elastic quantity governs $\\mu_{\\mathrm{ADP,2D}}$ alongside effective mass and $E_1$?",
             "options": [
               "2D in-plane stiffness $C_{\\mathrm{2D}} = (1/S_0)(\\partial^2 E/\\partial \\varepsilon^2)$ in N/m",
@@ -12469,7 +12469,7 @@
             "explanation": "Stiffer lattices resist acoustic strain fluctuations, suppressing phonon scattering and raising $\\mu_{\\mathrm{ADP}}$."
           },
           {
-            "id": "q_7",
+            "id": "q_7_mxq5181g",
             "prompt": "Why do polar crystals exhibit stronger Fröhlich Polar Optical Phonon (POP) scattering?",
             "options": [
               "The difference $(1/\\varepsilon_\\infty - 1/\\varepsilon_0)$ couples carriers electrostatically to macroscopic dipole fields of LO phonons",
@@ -12481,7 +12481,7 @@
             "explanation": "Dynamic dipolar polarization created by ionic LO vibrations scatters carriers proportionally to Fröhlich $\\alpha_{\\mathrm{F}} \\propto (\\varepsilon_\\infty^{-1} - \\varepsilon_0^{-1})$."
           },
           {
-            "id": "q_8",
+            "id": "q_8_mxq5181g",
             "prompt": "How does the Drude plasma frequency $\\hbar\\omega_p$ connect to Drude effective mass $m^*_{\\mathrm{Drude}}$ at carrier density $n$?",
             "options": [
               "$m^*_{\\mathrm{Drude}} = n e^2 / (\\varepsilon_0 \\omega_p^2)$",
@@ -12493,7 +12493,7 @@
             "explanation": "Plasma oscillations scale as $\\omega_p^2 = n e^2/(\\varepsilon_0 m^*_{\\mathrm{Drude}})$, measuring carrier inertia integrated over the Fermi surface."
           },
           {
-            "id": "q_9",
+            "id": "q_9_mxq5181g",
             "prompt": "Which relation links Drude optical damping $\\gamma_{\\mathrm{D}}$ (in eV) directly to carrier relaxation time $\\tau$ (in fs)?",
             "options": [
               "$\\tau = \\hbar / \\gamma_{\\mathrm{D}} \\approx 0.65821\\,\\mathrm{eV\\cdot fs} / \\gamma_{\\mathrm{D}}$",
@@ -12505,7 +12505,7 @@
             "explanation": "Since $\\hbar = 0.65821\\,\\mathrm{eV\\cdot fs}$, narrower Drude damping widths correspond directly to longer mean relaxation times $\\tau$."
           },
           {
-            "id": "q_10",
+            "id": "q_10_mxq5181g",
             "prompt": "Inside Data Analysis &rarr; m* & Drude, how do you connect Drude carrier transport directly into optical absorption/reflectivity plots?",
             "options": [
               "Click <code>&#9889; e<sup>&minus;</sup>/h<sup>+</sup> Drude &rarr; Optical</code> to inject computed $\\hbar\\omega_p$ and $\\gamma_{\\mathrm{D}}$ straight into the Optical tab",
