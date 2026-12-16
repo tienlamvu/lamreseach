@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=320"
-    onerror="this.href='/static/styles.css?v=320'" />
+  <link rel="stylesheet" href="styles.css?v=321"
+    onerror="this.href='/static/styles.css?v=321'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13601,8 +13601,8 @@
     onerror="this.src='/static/mae_analyzer.js?v=287'"></script>
   <script src="periodic_studio.js?v=291"
     onerror="this.src='/static/periodic_studio.js?v=291'"></script>
-  <script src="dft_theory.js?v=283"
-    onerror="this.src='/static/dft_theory.js?v=283'"></script>
+  <script src="dft_theory.js?v=321"
+    onerror="this.src='/static/dft_theory.js?v=321'"></script>
   <script src="lab_logbook.js?v=276"
     onerror="this.src='/static/lab_logbook.js?v=276'"></script>
   <script src="cv_studio.js?v=320"
@@ -14963,9 +14963,17 @@
             <label class="form-label" for="dft-qed-duration">Time Limit (minutes) *</label>
             <input type="number" id="dft-qed-duration" class="form-input" min="1" max="180" step="1" value="10" />
           </div>
-          <div class="form-group" style="margin-bottom:0; flex:0 1 150px;">
+          <div class="form-group" style="margin-bottom:0; flex:0 1 130px;">
             <label class="form-label" for="dft-qed-pass">Pass Score (%)</label>
             <input type="number" id="dft-qed-pass" class="form-input" min="10" max="100" step="5" value="70" />
+          </div>
+          <div class="form-group" style="margin-bottom:0; flex:1 1 220px;">
+            <label class="form-label" for="dft-qed-reveal-mode">Answer Disclosure Policy</label>
+            <select id="dft-qed-reveal-mode" class="form-select">
+              <option value="none">Hide Answers (Score Only)</option>
+              <option value="after_attempt_2">Unlock Answers After Attempt 2</option>
+              <option value="always">Show Answers After Every Attempt</option>
+            </select>
           </div>
         </div>
 
@@ -14976,6 +14984,7 @@
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm" onclick="addDftQuizQuestionRow()">&#10133; Add Question</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="applyDftAnswerPolicyToAllLectures()" title="Apply the selected Answer Disclosure Policy across all 12 lectures">&#127760; Apply Policy to All</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="resetCurrentLectureQuizToDefault()">&#8634; Restore Default 10 Qs</button>
           </div>
         </div>
