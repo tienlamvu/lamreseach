@@ -6291,6 +6291,7 @@
                         <label class="castep-field-lbl" for="tr-fmt-cmap">Colormap</label>
                         <select id="tr-fmt-cmap" class="castep-input" onchange="renderTopoRashbaAll()">
                           <option value="rdbu" selected>RdBu Classic</option>
+                          <option value="spin_spectrum">Spin Spectrum (R-Y-G-B)</option>
                           <option value="seismic">Seismic Vivid</option>
                           <option value="coolwarm">Coolwarm</option>
                           <option value="puor">PuOr (CB-Safe)</option>
@@ -6408,14 +6409,16 @@
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <button type="button" class="sv-view-tab-btn active" data-tr-view="studio"
                       onclick="setTopoRashbaView('studio')">🌀 4-Panel Studio</button>
+                    <button type="button" class="sv-view-tab-btn" data-tr-view="spin_bz"
+                      onclick="setTopoRashbaView('spin_bz')">🧭 Spin Band &amp; VBM BZ</button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="berry_focus"
-                      onclick="setTopoRashbaView('berry_focus')"><span>🔷 Berry Ω<sub>z</sub>(k) &amp; Line-Cut</span></button>
+                      onclick="setTopoRashbaView('berry_focus')"><span>🔷 Berry Ω<sub>z</sub> &amp; Cut</span></button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="berry_overlay"
-                      onclick="setTopoRashbaView('berry_overlay')">📊 1D Multi-Case Overlay</button>
+                      onclick="setTopoRashbaView('berry_overlay')">📊 1D Overlay</button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="w90_ahc"
-                      onclick="setTopoRashbaView('w90_ahc')">⚡ Wannier90 AHC / SHC</button>
+                      onclick="setTopoRashbaView('w90_ahc')">⚡ W90 AHC/SHC</button>
                     <button type="button" class="sv-view-tab-btn" data-tr-view="evolution"
-                      onclick="setTopoRashbaView('evolution')">📈 Field / Param Evolution</button>
+                      onclick="setTopoRashbaView('evolution')">📈 Evolution</button>
                   </div>
                   <div id="tr-overlay-preset-bar" class="tr-ov-preset-bar" style="display:none;">
                     <span style="font-size:10.5px; font-weight:700; color:#64748b;">Overlay:</span>
@@ -13516,8 +13519,8 @@
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=238_v116_vesta_viewer"
     onerror="this.src='/static/wannier90_berry.js?v=238_v116_vesta_viewer'"></script>
-  <script src="topo_rashba.js?v=299"
-    onerror="this.src='/static/topo_rashba.js?v=299'"></script>
+  <script src="topo_rashba.js?v=310"
+    onerror="this.src='/static/topo_rashba.js?v=310'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
   <script src="potential_polar.js?v=278"

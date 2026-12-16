@@ -2321,7 +2321,7 @@ function onTopoRashbaParamMetaChange() {
 window.onTopoRashbaParamMetaChange = onTopoRashbaParamMetaChange;
 
 function setTopoRashbaView(viewKey) {
-  const v = (viewKey === "berry_focus" || viewKey === "berry_overlay" || viewKey === "evolution" || viewKey === "w90_ahc") ? viewKey : "studio";
+  const v = (viewKey === "spin_bz" || viewKey === "berry_focus" || viewKey === "berry_overlay" || viewKey === "evolution" || viewKey === "w90_ahc") ? viewKey : "studio";
   TOPO_RASHBA_STATE.activeView = v;
   document.querySelectorAll("[data-tr-view]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.trView === v);
@@ -5416,6 +5416,21 @@ function _trColorMapRGB(val, cmap = "rdbu", perceptualGamma = false) {
     const i = Math.min(stops.length - 2, Math.floor(scaled));
     return lerp(stops[i], stops[i + 1], scaled - i);
   }
+  if (cmap === "spin_spectrum") {
+    const t = 0.5 * (v + 1);
+    const stops = [
+      [244, 67, 54],
+      [251, 146, 20],
+      [246, 212, 34],
+      [188, 228, 42],
+      [42, 194, 72],
+      [14, 165, 233],
+      [16, 68, 235]
+    ];
+    const scaled = t * (stops.length - 1);
+    const i = Math.min(stops.length - 2, Math.floor(scaled));
+    return lerp(stops[i], stops[i + 1], scaled - i);
+  }
   const palettes = {
     rdbu:     { neg: [30, 92, 232],  mid: [255, 255, 255], pos: [216, 32, 38] },
     seismic:  { neg: [15, 35, 165],  mid: [255, 255, 255], pos: [195, 12, 22] },
@@ -5425,6 +5440,12 @@ function _trColorMapRGB(val, cmap = "rdbu", perceptualGamma = false) {
   };
   const pal = palettes[cmap] || palettes.rdbu;
   return v >= 0 ? lerp(pal.mid, pal.pos, av) : lerp(pal.mid, pal.neg, av);
+}
+
+function _trSpinContourRGB(szHalf, cmap = "rdbu") {
+  const u = Math.max(-1, Math.min(1, Number(szHalf || 0) / 0.5));
+  const useSpec = (!cmap || cmap === "rdbu" || cmap === "spin_spectrum");
+  return _trColorMapRGB(u, useSpec ? "spin_spectrum" : cmap, false);
 }
 
 function _trDivergingColor(val, cmap = "rdbu") {
@@ -5890,6 +5911,7 @@ function _trGetCanvasBaseSize() {
   const parentW = cv && cv.parentElement ? (cv.parentElement.clientWidth - 20) : 960;
   const width = Math.max(820, Math.min(1040, Math.floor(parentW || 940)));
   const v = TOPO_RASHBA_STATE.activeView || "studio";
+  if (v === "spin_bz") return { width: Math.max(900, width), height: 530 };
   if (v === "berry_focus") return { width: Math.max(880, width), height: 485 };
   if (v === "berry_overlay") return { width: Math.max(880, width), height: 500 };
   if (v === "w90_ahc") return { width: Math.max(880, width), height: 510 };
@@ -5948,7 +5970,9 @@ function _trDrawMainCanvas(canvas, an, scaleOverride = null, isAnimFrame = false
   ctx.fillRect(0, 0, width, height);
 
   const view = TOPO_RASHBA_STATE.activeView || "studio";
-  if (view === "berry_focus") {
+  if (view === "spin_bz") {
+    _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFrame);
+  } else if (view === "berry_focus") {
     _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame);
   } else if (view === "berry_overlay") {
     _trDrawBerryOverlayView(ctx, width, height, an, st, canvas, isAnimFrame);
@@ -6659,6 +6683,43 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(off, x0, y0, side, side);
     ctx.restore();
+  } else if (!showBerry && (document.getElementById("tr-show-sz-bg")?.checked !== false) && fbz.fbzPoly.length >= 3) {
+    // When Berry Ωz map is unchecked while ⟨Sz⟩ overlay is active, show VBM Spin Composition ⟨Sz(k)⟩ inside the 1st BZ!
+    const spDataD = _trBuildSpinBandAndBzData(an);
+    if (spDataD && spDataD.evalVbmSz) {
+      ctx.save();
+      ctx.beginPath();
+      fbz.fbzPoly.forEach((v, i) => {
+        const px = kxToX(v[0]), py = kyToY(v[1]);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.clip();
+      const bgN = TOPO_RASHBA_STATE.isPlaying ? 96 : 160;
+      const offSp = document.createElement("canvas");
+      offSp.width = bgN; offSp.height = bgN;
+      const octxSp = offSp.getContext("2d");
+      const imgSp = octxSp.createImageData(bgN, bgN);
+      const dSp = imgSp.data;
+      const stepKxS = (kxMaxD - kxMinD) / bgN;
+      const stepKyS = (kyMaxD - kyMinD) / bgN;
+      for (let iy = 0; iy < bgN; iy++) {
+        const ky = kyMaxD - (iy + 0.5) * stepKyS;
+        const rowOff = iy * bgN * 4;
+        for (let ix = 0; ix < bgN; ix++) {
+          const kx = kxMinD + (ix + 0.5) * stepKxS;
+          const szVal = spDataD.evalVbmSz(kx, ky);
+          const [r, g, b] = _trSpinContourRGB(szVal, s.cmap);
+          const idx = rowOff + ix * 4;
+          dSp[idx] = r; dSp[idx + 1] = g; dSp[idx + 2] = b; dSp[idx + 3] = 255;
+        }
+      }
+      octxSp.putImageData(imgSp, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(offSp, x0, y0, side, side);
+      ctx.restore();
+    }
   } else if (fbz.fbzPoly.length >= 3) {
     ctx.fillStyle = "#f8fafc";
     ctx.beginPath();
@@ -6742,8 +6803,8 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
     ctx.beginPath(); ctx.arc(kxToX(k0xy[0]), kyToY(k0xy[1]), 6.5, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // Scientific Verification Guard Overlay when Dual (SOC + Collinear) is required but companion is missing!
-  if (be && be.berryLocked) {
+  // Scientific Verification Guard Overlay when Dual (SOC + Collinear) Berry Map is enabled but companion is missing!
+  if (drawBerryMap && be && be.berryLocked) {
     const bw = Math.min(side - 20, 274), bh = 86;
     const bx = x0 + (side - bw) * 0.5, by = y0 + (side - bh) * 0.5;
     ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
@@ -6804,13 +6865,32 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
     const compSym = (be.berryComp && be.berryComp !== "z") ? be.berryComp : "z";
     if (typeof drawSciText === "function") drawSciText(ctx, `Ω_{${compSym}} (Å^{2})`, cbX - 4, cbY - 13);
     else ctx.fillText(`Ω${compSym} (Å²)`, cbX - 4, cbY - 13);
+  } else if (!drawBerryMap && (document.getElementById("tr-show-sz-bg")?.checked !== false) && fbz.fbzPoly.length >= 3) {
+    const cbX = x0 + side + 10, cbW = 10, cbY = y0 + 14, cbH = side - 28;
+    for (let i = 0; i < cbH; i++) {
+      const szV = 0.50 - 1.00 * (i / Math.max(1, cbH - 1));
+      const [r, g, b] = _trSpinContourRGB(szV, s.cmap);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(cbX, cbY + i, cbW, 1.5);
+    }
+    ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.8; ctx.strokeRect(cbX, cbY, cbW, cbH);
+    ctx.fillStyle = s.inkColor; ctx.font = `700 ${Math.max(8.5, s.tickSize - 1)}px ${ff}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText("+0.50", cbX + cbW + 3, cbY + 2);
+    ctx.fillText("0.00", cbX + cbW + 3, cbY + cbH * 0.5);
+    ctx.fillText("−0.50", cbX + cbW + 3, cbY + cbH - 2);
+    ctx.fillText("Spin (ℏ)", cbX - 4, cbY - 10);
   }
 
   const pfxD = s.panelLetters ? (s.panelLetterOverride || "(d) ") : "";
   const compTitle = (be?.berryComp && be.berryComp !== "z") ? be.berryComp : "z";
   ctx.fillStyle = s.inkColor; ctx.font = `${axWeight}${s.titleSize}px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  if (typeof drawSciText === "function") drawSciText(ctx, `${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ω_{${compTitle}}(k)`, rx + rw / 2, ry + 22);
-  else ctx.fillText(`${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ω${compTitle}(k)`, rx + rw / 2, ry + 22);
+  if (!drawBerryMap && (document.getElementById("tr-show-sz-bg")?.checked !== false)) {
+    if (typeof drawSciText === "function") drawSciText(ctx, `${pfxD}First Brillouin Zone: VBM Spin Composition ⟨S_{z}(k)⟩`, rx + rw / 2, ry + 22);
+    else ctx.fillText(`${pfxD}First Brillouin Zone: VBM Spin Composition ⟨Sz(k)⟩`, rx + rw / 2, ry + 22);
+  } else {
+    if (typeof drawSciText === "function") drawSciText(ctx, `${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ω_{${compTitle}}(k)`, rx + rw / 2, ry + 22);
+    else ctx.fillText(`${pfxD}First Brillouin Zone, k-Path & Berry Curvature Ω${compTitle}(k)`, rx + rw / 2, ry + 22);
+  }
 
   const decD = kLim < 0.25 ? 3 : 2;
   const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 5;
@@ -7028,6 +7108,774 @@ function _trDrawBerryFocusView(ctx, width, height, an, st, canvas, isAnimFrame =
   canvas._subPanelRects = [
     { key: "fbz_berry_hd", label: "2D FBZ Berry Curvature Ω_z(k)", x: 0, y: 0, w: leftW, h: height, pngName: `${an.seed}_FBZ_Berry_2D.png`, buildExactTable: () => _trBuildTableFBZBerry(an) },
     { key: "berry_1d_prof", label: "1D k-Path Berry Curvature Profile", x: leftW, y: 0, w: rightW, h: height, pngName: `${an.seed}_Berry_1D_Profile.png`, buildExactTable: () => ({ title: "1D Berry Profile", headers: ["k_norm", "Omega_z_A2", "Omega_Up_A2", "Omega_Dn_A2"], rows: prof.sNorm.map((sn, i) => [Number(sn.toFixed(5)), Number(prof.vals[i].toFixed(4)), Number((prof.valsUp[i] || 0).toFixed(4)), Number((prof.valsDn[i] || 0).toFixed(4))]) }) }
+  ];
+}
+
+// ---------------- VIEW 1B (v310): Spin-Resolved Band Structure + Separate VBM Brillouin Zone Spin Contour ----------------
+
+function _trFindBundleForAn(an) {
+  if (!an) return null;
+  const list = TOPO_RASHBA_STATE.bundles || [];
+  return list.find(b => b.id === an.bundleId) || TOPO_RASHBA_STATE.dataset || null;
+}
+
+function _trBuildSpinBandAndBzData(an) {
+  if (!an || !an.fbz) return null;
+  const ds = _trFindBundleForAn(an);
+  const bands = an._interpBands || ds?.bands;
+  if (!bands || !bands.kpoints || bands.nk < 2) return null;
+  if (an._spinBzCache && an._spinBzCache.bandsRef === bands && an._spinBzCache.paramVal === an.paramVal) {
+    return an._spinBzCache;
+  }
+
+  const fbz = an.fbz;
+  const kpts = bands.kpoints;
+  const nk = kpts.length;
+  const nb = bands.nb || (kpts[0]?.e?.[0]?.length || 0);
+  const isCol = (bands.ns || 1) >= 2;
+  const vbmIdx = _trDetectVbmIndex(bands);
+  const cbmIdx = Math.min(nb - 1, vbmIdx + 1);
+  const kCartList = fbz.kCartList && fbz.kCartList.length === nk ? fbz.kCartList : kpts.map(() => [0, 0, 0]);
+  const maxB = Math.max(fbz.b1Len || 1, fbz.b2Len || 1, 0.5);
+
+  // 1) Cumulative normalized k-path coordinate + discontinuity flags
+  const dists = [0];
+  const jumpAfter = new Uint8Array(nk);
+  for (let i = 1; i < nk; i++) {
+    const dk = Math.hypot(
+      kCartList[i][0] - kCartList[i - 1][0],
+      kCartList[i][1] - kCartList[i - 1][1],
+      kCartList[i][2] - kCartList[i - 1][2]
+    );
+    const isJmp = dk > 0.6 * maxB;
+    if (isJmp) jumpAfter[i - 1] = 1;
+    dists.push(dists[i - 1] + (isJmp ? 0 : dk));
+  }
+  const totDist = dists[nk - 1] || 1;
+  const sNorm = dists.map(d => d / totDist);
+
+  // Clean high-symmetry ticks along path (deduplicating closely adjacent endpoints & distinguishing M vs M')
+  const rawTicks = (fbz.pathHS || []).map(h => ({
+    label: h.label,
+    pos: sNorm[h.idx] ?? 0,
+    idx: h.idx,
+    frac: h.frac || [0, 0, 0]
+  }));
+  if (fbz.closingHS && fbz.closingHS.label && (!rawTicks.length || rawTicks[rawTicks.length - 1].pos < 0.94)) {
+    rawTicks.push({ label: fbz.closingHS.label, pos: 1.0, idx: nk - 1, frac: fbz.closingHS.frac || [0, 0, 0] });
+  }
+  let sawKp = false;
+  let firstMFrac = null;
+  const ticks = [];
+  rawTicks.forEach(tk => {
+    let lbl = tk.label;
+    if (lbl === "K'" || lbl === "K′") sawKp = true;
+    if (lbl === "M") {
+      if (!firstMFrac) firstMFrac = tk.frac;
+      else if (sawKp) {
+        const df = Math.hypot((tk.frac[0] - firstMFrac[0]), (tk.frac[1] - firstMFrac[1]));
+        if (df > 0.08) lbl = "M′";
+      }
+    }
+    const prev = ticks[ticks.length - 1];
+    if (prev && Math.abs(tk.pos - prev.pos) < 0.015) {
+      if (lbl !== prev.label && prev.label.length <= 2 && !prev.label.includes("|")) {
+        prev.label = `${prev.label}|${lbl}`;
+      }
+    } else {
+      ticks.push({ label: lbl, pos: tk.pos, idx: tk.idx });
+    }
+  });
+
+  // 2) Frontier Energy Bounds (E - E_F directly from bands; robust if VBM/CBM shifts slightly)
+  let eAllMin = 1e9, eAllMax = -1e9;
+  let vbmRaw = -1e9, cbmRaw = 1e9;
+  for (let i = 0; i < nk; i++) {
+    for (let s = 0; s < (bands.ns || 1); s++) {
+      const row = kpts[i].e[s] || [];
+      for (let b = 0; b < nb; b++) {
+        const ev = row[b];
+        if (!Number.isFinite(ev)) continue;
+        if (ev < eAllMin) eAllMin = ev;
+        if (ev > eAllMax) eAllMax = ev;
+        if (b === vbmIdx && ev > vbmRaw) vbmRaw = ev;
+        if (b === cbmIdx && ev < cbmRaw) cbmRaw = ev;
+      }
+    }
+  }
+  if (!Number.isFinite(vbmRaw) || vbmRaw < -1e6) vbmRaw = -0.5;
+  if (!Number.isFinite(cbmRaw) || cbmRaw > 1e6) cbmRaw = 0.5;
+  const eCenter = an.crossesFermi ? 0.0 : 0.5 * (vbmRaw + cbmRaw);
+  const gapSpan = Math.max(0.2, cbmRaw - vbmRaw);
+  const halfWin = Math.max(2.65, Math.min(4.0, gapSpan * 0.5 + 2.05));
+  const eMinBase = Math.max(eAllMin - 0.25, Math.floor((eCenter - halfWin) * 2) * 0.5);
+  const eMaxBase = Math.min(eAllMax + 0.25, Math.ceil((eCenter + halfWin) * 2) * 0.5);
+
+  // 3) Spin-State & VBM Brillouin Zone Spin Composition Evaluator <S_z(k)> in [-0.50, +0.50] hbar
+  const wm = an.berryEngine?.activeWannierModel || ds?.wannierModel || null;
+  const W90 = window.Wannier90BerryEngine;
+  const hasW90Spinor = Boolean(wm && wm.isSpinor && W90 && typeof W90.evaluateWannierKPoint === "function");
+  const dsSpin = an.dualSpin || {};
+
+  // Build reciprocal primitive lattice vectors for exact C3v periodic lattice harmonic fallback
+  const A2 = fbz.vecsA && fbz.vecsA.length === 3 ? fbz.vecsA : [[3.228, 0, 0], [-1.614, 2.7955, 0], [0, 0, 20.0]];
+  const dotA2 = A2[0][0] * A2[1][0] + A2[0][1] * A2[1][1];
+  const sgnA2 = dotA2 > 0 ? -1 : 1;
+  const rVec1 = [A2[0][0], A2[0][1]];
+  const rVec2 = [sgnA2 * A2[1][0], sgnA2 * A2[1][1]];
+  const rVec3 = [-(rVec1[0] + rVec2[0]), -(rVec1[1] + rVec2[1])];
+  const kRefK = (fbz.cornersK && fbz.cornersK.find(c => c.tau > 0)?.xy) || [(fbz.b1[0] + fbz.b2[0]) / 3, (fbz.b1[1] + fbz.b2[1]) / 3];
+  const fHexNorm = (kx, ky) => {
+    const s = Math.sin(kx * rVec1[0] + ky * rVec1[1]) + Math.sin(kx * rVec2[0] + ky * rVec2[1]) + Math.sin(kx * rVec3[0] + ky * rVec3[1]);
+    return s;
+  };
+  const sinRefAtK = fHexNorm(kRefK[0], kRefK[1]) || 2.598076;
+  const fHexUnit = (kx, ky) => Math.max(-1, Math.min(1, fHexNorm(kx, ky) / (Math.abs(sinRefAtK) || 2.598076)));
+  const sgnSinK = sinRefAtK >= 0 ? 1 : -1;
+
+  // Periodic RBF fallback for direct uploaded spin table (kx ky E Sx Sy Sz)
+  let periodicDirectPts = null;
+  if (ds?.directSpin && ds.directSpin.points && ds.directSpin.points.length >= 4) {
+    periodicDirectPts = [];
+    const b1 = fbz.b1 || [2, 0], b2 = fbz.b2 || [0, 2];
+    ds.directSpin.points.forEach(p => {
+      for (let h = -1; h <= 1; h++) {
+        for (let k = -1; k <= 1; k++) {
+          periodicDirectPts.push({ kx: p.kx + h * b1[0] + k * b2[0], ky: p.ky + h * b1[1] + k * b2[1], sz: (p.sz || 0) * 0.5 });
+        }
+      }
+    });
+  }
+
+  let evalVbmSz;
+  if (typeof an._spinBzInterpVbmSz === "function") {
+    evalVbmSz = an._spinBzInterpVbmSz;
+  } else if (periodicDirectPts) {
+    evalVbmSz = (kx, ky) => {
+      let num = 0, den = 0;
+      for (let i = 0; i < periodicDirectPts.length; i++) {
+        const pt = periodicDirectPts[i];
+        const d2 = (kx - pt.kx) ** 2 + (ky - pt.ky) ** 2;
+        const w = Math.exp(-d2 / 0.08);
+        num += w * pt.sz;
+        den += w;
+      }
+      return den > 1e-10 ? Math.max(-0.5, Math.min(0.5, num / den)) : 0;
+    };
+  } else if (hasW90Spinor) {
+    const vW = Math.max(1, Math.min(wm.numWann - 2, (wm.nelecOcc || Math.floor(wm.numWann / 2)) - 1));
+    evalVbmSz = (kx, ky) => {
+      const res = W90.evaluateWannierKPoint(wm, kx, ky, 0, { computeSpinBerry: false });
+      const dE = Math.max(0, (res.evals[vW] || 0) - (res.evals[vW - 1] || 0));
+      const szHi = 0.5 * (res.szBands[vW] || 0);
+      const szAvg = 0.25 * ((res.szBands[vW] || 0) + (res.szBands[vW - 1] || 0));
+      const wDeg = (dE * dE) / (dE * dE + 1e-6);
+      return Math.max(-0.5, Math.min(0.5, wDeg * szHi + (1 - wDeg) * szAvg));
+    };
+  } else {
+    // Analytic symmetry-consistent fallback when Spinor W90 is unavailable
+    const lamAbs = Math.max(0, Math.abs(dsSpin.lamV || 0.08));
+    const mvEff = an.trsBroken ? (dsSpin.mv || (0.12 * (dsSpin.mz >= 0 ? 1 : -1))) : 0;
+    const isCenterZero = !an.pBroken && !an.trsBroken;
+    evalVbmSz = (kx, ky) => {
+      if (isCenterZero) return 0;
+      if (fbz.isHex) {
+        const fh = fHexUnit(kx, ky) * sgnSinK;
+        const hz = mvEff + lamAbs * fh;
+        const hp = (an.alphaR || 0.1) * Math.min(0.5, Math.hypot(kx, ky)) * 0.22;
+        const hm = Math.hypot(hp, hz);
+        return hm > 1e-7 ? Math.max(-0.5, Math.min(0.5, 0.5 * hz / hm)) : 0;
+      }
+      return an.trsBroken ? Math.max(-0.5, Math.min(0.5, 0.5 * (dsSpin.mz >= 0 ? 1 : -1))) : 0;
+    };
+  }
+
+  // 4) Per-k-point Spin-State Polarity for VBM & CBM doublets along the 1D Band Path
+  const vW = hasW90Spinor ? Math.max(1, Math.min(wm.numWann - 2, (wm.nelecOcc || Math.floor(wm.numWann / 2)) - 1)) : 1;
+  const cW = hasW90Spinor ? Math.min(wm.numWann - 2, vW + 1) : 2;
+  const polV = new Float64Array(nk);
+  const polC = new Float64Array(nk);
+  const szVbmPath = new Float64Array(nk);
+
+  if (!isCol) {
+    for (let i = 0; i < nk; i++) {
+      const kc = kCartList[i];
+      if (hasW90Spinor) {
+        const res = W90.evaluateWannierKPoint(wm, kc[0], kc[1], kc[2] || 0, { computeSpinBerry: false });
+        const dEv = Math.max(0, (res.evals[vW] || 0) - (res.evals[vW - 1] || 0));
+        const dEc = Math.max(0, (res.evals[cW + 1] || 0) - (res.evals[cW] || 0));
+        const szTopV = 0.5 * (res.szBands[vW] || 0);
+        const szAvgV = 0.25 * ((res.szBands[vW] || 0) + (res.szBands[vW - 1] || 0));
+        const wV = (dEv * dEv) / (dEv * dEv + 1e-6);
+        szVbmPath[i] = Math.max(-0.5, Math.min(0.5, wV * szTopV + (1 - wV) * szAvgV));
+        polV[i] = 0.5 * ((res.szBands[vW] || 0) - (res.szBands[vW - 1] || 0));
+        polC[i] = 0.5 * ((res.szBands[cW + 1] || 0) - (res.szBands[cW] || 0));
+        if (dEv < 0.002 && !an.trsBroken) polV[i] = 0;
+        if (dEc < 0.002 && !an.trsBroken) polC[i] = 0;
+      } else {
+        const sv = evalVbmSz(kc[0], kc[1]);
+        szVbmPath[i] = sv;
+        polV[i] = sv * 2.0;
+        polC[i] = -sv * 2.0;
+      }
+    }
+    // Smooth helical propagation across TRIM mirror planes (e.g. Γ--M where Sz = 0) without crossing Γ
+    const gammaIdxs = new Set((fbz.pathHS || []).filter(h => h.label === "Γ" || h.label === "A").map(h => h.idx));
+    const fillZeroPol = (arr) => {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 1; i < nk; i++) {
+          if (Math.abs(arr[i]) < 0.04 && !gammaIdxs.has(i) && !jumpAfter[i - 1] && Math.abs(arr[i - 1]) >= 0.04) {
+            arr[i] = arr[i - 1] * 0.9;
+          }
+        }
+        for (let i = nk - 2; i >= 0; i--) {
+          if (Math.abs(arr[i]) < 0.04 && !gammaIdxs.has(i) && !jumpAfter[i] && Math.abs(arr[i + 1]) >= 0.04) {
+            arr[i] = arr[i + 1] * 0.9;
+          }
+        }
+      }
+      // Despike tiny accidental crossing glitches (runs <= 4 pts far from Γ flanked by opposite consistent signs)
+      for (let i = 1; i < nk - 1; i++) {
+        if (gammaIdxs.has(i) || Math.abs(arr[i]) < 0.02) continue;
+        const s0 = arr[i - 1];
+        if (Math.abs(s0) < 0.05 || s0 * arr[i] >= 0) continue;
+        let runEnd = i;
+        while (runEnd + 1 < nk && (runEnd - i) < 5 && !gammaIdxs.has(runEnd + 1) && !jumpAfter[runEnd] && arr[runEnd + 1] * arr[i] > 0) runEnd++;
+        if (runEnd - i < 5 && runEnd + 1 < nk && arr[runEnd + 1] * s0 > 0) {
+          for (let j = i; j <= runEnd; j++) arr[j] = s0;
+          i = runEnd;
+        }
+      }
+      // Subtle helical sign along purely Rashba-only k-paths (where Sz == 0 everywhere)
+      if (arr.every(v => Math.abs(v) < 0.02) && (an.alphaR || 0) > 0.01) {
+        const gIdx = an.k0Idx ?? Math.floor(nk / 2);
+        for (let i = 0; i < nk; i++) arr[i] = (i < gIdx) ? 0.85 : (i > gIdx ? -0.85 : 0);
+      }
+    };
+    fillZeroPol(polV);
+    fillZeroPol(polC);
+  } else {
+    for (let i = 0; i < nk; i++) {
+      szVbmPath[i] = evalVbmSz(kCartList[i][0], kCartList[i][1]);
+      polV[i] = 1.0;
+      polC[i] = 1.0;
+    }
+  }
+
+  // 5) Crisp Hexagon Symmetry Vertex/Midpoint Labels for Separate BZ Contour (Γ, K, M, K′, M′)
+  const bzLabels = [{ label: "Γ", xy: [0, 0], isCenter: true }];
+  if (fbz.isHex && fbz.fbzPoly && fbz.fbzPoly.length === 6 && fbz.cornersK && fbz.cornersK.length === 6) {
+    // Sort polygon vertices CCW by angle while carrying exact Valley tau (+1=K, -1=K')
+    const verts = fbz.fbzPoly.map(v => {
+      let bestTau = 1, bestD = Infinity;
+      fbz.cornersK.forEach(c => {
+        const d = Math.hypot(v[0] - c.xy[0], v[1] - c.xy[1]);
+        if (d < bestD) { bestD = d; bestTau = c.tau; }
+      });
+      return { xy: [v[0], v[1]], tau: bestTau, ang: Math.atan2(v[1], v[0]) };
+    }).sort((a, b) => a.ang - b.ang);
+
+    // Pick upper K vertex (max y, slight left preference so K-M-K'-M' stays away from right Spin colorbar)
+    let bestI = 0, bestScore = -1e9;
+    verts.forEach((v, idx) => {
+      if (v.tau > 0) {
+        const sc = v.xy[1] - 0.18 * v.xy[0];
+        if (sc > bestScore) { bestScore = sc; bestI = idx; }
+      }
+    });
+    const v0 = verts[bestI];
+    const v1 = verts[(bestI + 1) % 6];
+    const v2 = verts[(bestI + 2) % 6];
+    const m01 = [0.5 * (v0.xy[0] + v1.xy[0]), 0.5 * (v0.xy[1] + v1.xy[1])];
+    const m12 = [0.5 * (v1.xy[0] + v2.xy[0]), 0.5 * (v1.xy[1] + v2.xy[1])];
+    bzLabels.push({ label: "K", xy: v0.xy });
+    bzLabels.push({ label: "M", xy: m01 });
+    bzLabels.push({ label: "K′", xy: v1.xy });
+    bzLabels.push({ label: "M′", xy: m12 });
+  } else if (fbz.hsPts) {
+    fbz.hsPts.forEach(h => {
+      if (h.label !== "Γ") bzLabels.push({ label: h.label, xy: h.xy });
+    });
+  }
+
+  const out = {
+    bandsRef: bands,
+    paramVal: an.paramVal,
+    bands,
+    nk, nb, isCol,
+    vbmIdx, cbmIdx,
+    vbmRaw, cbmRaw,
+    sNorm, jumpAfter, ticks,
+    eMinBase, eMaxBase,
+    polV, polC, szVbmPath,
+    evalVbmSz,
+    bzLabels
+  };
+  an._spinBzCache = out;
+  return out;
+}
+
+function _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFrame = false) {
+  const s = st || _trGetPlotStyle();
+  const ff = s.fontFamily;
+  const axWeight = s.boldAxes ? "700 " : "";
+  const spData = _trBuildSpinBandAndBzData(an);
+  if (!spData) {
+    ctx.fillStyle = "#475569";
+    ctx.font = `700 13px Inter, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Load a CASTEP band structure (*_BandStr.bands) to view Spin-Resolved Bands & VBM Brillouin Zone.", width * 0.5, height * 0.5);
+    return;
+  }
+
+  const leftW = Math.floor(width * 0.58);
+  const rightW = width - leftW;
+  const ORANGE_SPIN = "#f97316";
+  const GREEN_SPIN = "#65a30d";
+  const BULK_GRAY = "#404040";
+
+  // ==================== LEFT PANEL (a): Full Spin-Resolved Band Structure (Two Spin States) ====================
+  const padLA = 64, padRA = 18, padTA = 52, padBA = 50;
+  const x0A = padLA, y0A = padTA, wA = leftW - padLA - padRA, hA = height - padTA - padBA;
+  const vpA = (!isAnimFrame && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "spin_bz", "A") : null;
+  const [sMinA, sMaxA] = (vpA && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(0, 1, vpA, "x") : [0, 1];
+  const [eMinA, eMaxA] = (vpA && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(spData.eMinBase, spData.eMaxBase, vpA, "y") : [spData.eMinBase, spData.eMaxBase];
+  const toXA = (sn) => x0A + ((sn - sMinA) / Math.max(1e-9, sMaxA - sMinA)) * wA;
+  const toYA = (ev) => y0A + ((eMaxA - ev) / Math.max(1e-9, eMaxA - eMinA)) * hA;
+
+  // Title + Subtitle for Panel (a)
+  ctx.fillStyle = s.inkColor;
+  ctx.font = `${axWeight}${s.titleSize}px ${ff}`;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  const pfxA = s.panelLetters ? "(a) " : "";
+  ctx.fillText(`${pfxA}Spin-Resolved Electronic Band Structure`, x0A, 22);
+  ctx.fillStyle = "#475569";
+  ctx.font = `600 10px Inter, -apple-system, sans-serif`;
+  const gapStr = an.crossesFermi ? "Metallic" : `E_g = ${an.globalGap.toFixed(2)} eV`;
+  const rInfo = an.alphaR > 0.01 ? ` · Rashba α_R = ${an.alphaR.toFixed(3)} eV·Å` : "";
+  ctx.fillText(`${an.material} · VBM/CBM Two Spin States (${spData.isCol ? "↑/↓ Collinear" : "SOC Spinor"} · ${gapStr}${rInfo})`, x0A, 38);
+
+  // Plot Interior (a)
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0A, y0A, wA, hA); ctx.clip();
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x0A, y0A, wA, hA);
+
+  // Horizontal subtle grid
+  const ySpanA = eMaxA - eMinA;
+  const yStepA = ySpanA > 9 ? 2.0 : (ySpanA > 4.2 ? 1.0 : 0.5);
+  const yFirst = Math.ceil(eMinA / yStepA) * yStepA;
+  const yTickValsA = [];
+  for (let yv = yFirst; yv <= eMaxA + 1e-6; yv += yStepA) yTickValsA.push(Number(yv.toFixed(3)));
+  if (s.gridMode !== "off") {
+    ctx.strokeStyle = s.gridMode === "normal" ? "#cbd5e1" : "#f1f5f9";
+    ctx.lineWidth = s.gridMode === "normal" ? 0.9 : 0.75;
+    yTickValsA.forEach(yv => {
+      if (Math.abs(yv) < 1e-4) return;
+      const py = toYA(yv);
+      ctx.beginPath(); ctx.moveTo(x0A, py); ctx.lineTo(x0A + wA, py); ctx.stroke();
+    });
+  }
+  // Vertical high-symmetry guides
+  ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+  spData.ticks.forEach(tk => {
+    const tx = Math.round(toXA(tk.pos)) + 0.5;
+    if (tx >= x0A - 1 && tx <= x0A + wA + 1) {
+      ctx.beginPath(); ctx.moveTo(tx, y0A); ctx.lineTo(tx, y0A + hA); ctx.stroke();
+    }
+  });
+  // Horizontal dashed E_F = 0.0 line
+  if (0 >= eMinA && 0 <= eMaxA) {
+    const y0Ref = Math.round(toYA(0)) + 0.5;
+    ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.15; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x0A, y0Ref); ctx.lineTo(x0A + wA, y0Ref); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const { bands, nk, nb, isCol, vbmIdx, cbmIdx, sNorm, jumpAfter, polV, polC } = spData;
+  const kpoints = bands.kpoints;
+  const vLoIdx = Math.max(0, vbmIdx - 1), vHiIdx = vbmIdx;
+  const cLoIdx = cbmIdx, cHiIdx = Math.min(nb - 1, cbmIdx + 1);
+  const screenPtsA = [];
+  const recPt = (x, y) => { if (window.PlotLegendPlacer) screenPtsA.push([x, y]); };
+
+  const drawCharcoalBand = (spinCh, bIdx) => {
+    ctx.strokeStyle = BULK_GRAY;
+    ctx.lineWidth = Math.max(1.15, Math.min(1.8, s.lineWidth * 0.78));
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < nk; i++) {
+      const ev = kpoints[i].e[spinCh]?.[bIdx];
+      if (!Number.isFinite(ev)) { started = false; continue; }
+      const px = toXA(sNorm[i]), py = toYA(ev);
+      if (i % 2 === 0 && ev >= eMinA && ev <= eMaxA) recPt(px, py);
+      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+      if (jumpAfter[i]) started = false;
+    }
+    ctx.stroke();
+  };
+
+  if (isCol) {
+    for (let b = 0; b < nb; b++) {
+      if (b === vbmIdx || b === cbmIdx) continue;
+      drawCharcoalBand(0, b);
+      drawCharcoalBand(1, b);
+    }
+    const drawColFront = (spinCh, bIdx, col) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(2.0, s.lineWidth * 1.15);
+      ctx.beginPath();
+      let stC = false;
+      for (let i = 0; i < nk; i++) {
+        const ev = kpoints[i].e[spinCh]?.[bIdx];
+        if (!Number.isFinite(ev)) { stC = false; continue; }
+        const px = toXA(sNorm[i]), py = toYA(ev);
+        if (ev >= eMinA && ev <= eMaxA) recPt(px, py);
+        if (!stC) { ctx.moveTo(px, py); stC = true; } else ctx.lineTo(px, py);
+        if (jumpAfter[i]) stC = false;
+      }
+      ctx.stroke();
+    };
+    drawColFront(0, vbmIdx, ORANGE_SPIN);
+    drawColFront(1, vbmIdx, GREEN_SPIN);
+    if (cbmIdx !== vbmIdx) {
+      drawColFront(0, cbmIdx, ORANGE_SPIN);
+      drawColFront(1, cbmIdx, GREEN_SPIN);
+    }
+  } else {
+    // 1) All non-frontier bands in Charcoal Gray
+    for (let b = 0; b < nb; b++) {
+      if ((b === vLoIdx || b === vHiIdx) && vLoIdx < vHiIdx) continue;
+      if ((b === cLoIdx || b === cHiIdx) && cLoIdx < cHiIdx) continue;
+      drawCharcoalBand(0, b);
+    }
+    // 2) Draw crossing-aware two-spin colored frontier doublets (VBM & CBM)
+    const drawSpinDoublet = (bLo, bHi, polArr) => {
+      if (bLo >= bHi) { drawCharcoalBand(0, bLo); return; }
+      ctx.lineWidth = Math.max(2.0, s.lineWidth * 1.18);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let i = 0; i < nk - 1; i++) {
+        if (jumpAfter[i]) continue;
+        const eLo1 = kpoints[i].e[0]?.[bLo], eHi1 = kpoints[i].e[0]?.[bHi];
+        const eLo2 = kpoints[i + 1].e[0]?.[bLo], eHi2 = kpoints[i + 1].e[0]?.[bHi];
+        if (!Number.isFinite(eLo1) || !Number.isFinite(eHi1) || !Number.isFinite(eLo2) || !Number.isFinite(eHi2)) continue;
+        const p1 = polArr[i], p2 = polArr[i + 1];
+        const x1 = toXA(sNorm[i]), x2 = toXA(sNorm[i + 1]);
+        const yLo1 = toYA(eLo1), yHi1 = toYA(eHi1);
+        const yLo2 = toYA(eLo2), yHi2 = toYA(eHi2);
+        if (Math.min(eLo1, eLo2) <= eMaxA + 0.5 && Math.max(eHi1, eHi2) >= eMinA - 0.5) {
+          recPt(x1, yLo1); recPt(x1, yHi1);
+        }
+
+        if (p1 * p2 < -1e-6) {
+          // Exact Kramers / Spin-Flip X-Crossing midpoint inside segment!
+          const tc = Math.abs(p1) / (Math.abs(p1) + Math.abs(p2));
+          const xc = x1 + tc * (x2 - x1);
+          const eMid1 = 0.5 * (eLo1 + eHi1), eMid2 = 0.5 * (eLo2 + eHi2);
+          const yc = toYA(eMid1 + tc * (eMid2 - eMid1));
+          const upPre = p1 >= 0 ? ORANGE_SPIN : GREEN_SPIN;
+          const dnPre = p1 >= 0 ? GREEN_SPIN : ORANGE_SPIN;
+          const upPost = p2 >= 0 ? ORANGE_SPIN : GREEN_SPIN;
+          const dnPost = p2 >= 0 ? GREEN_SPIN : ORANGE_SPIN;
+          ctx.strokeStyle = upPre; ctx.beginPath(); ctx.moveTo(x1, yHi1); ctx.lineTo(xc, yc); ctx.stroke();
+          ctx.strokeStyle = dnPre; ctx.beginPath(); ctx.moveTo(x1, yLo1); ctx.lineTo(xc, yc); ctx.stroke();
+          ctx.strokeStyle = upPost; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yHi2); ctx.stroke();
+          ctx.strokeStyle = dnPost; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yLo2); ctx.stroke();
+        } else {
+          const pMid = Math.abs(p1) >= Math.abs(p2) ? p1 : p2;
+          const upCol = pMid >= 0 ? ORANGE_SPIN : GREEN_SPIN;
+          const dnCol = pMid >= 0 ? GREEN_SPIN : ORANGE_SPIN;
+          ctx.strokeStyle = upCol; ctx.beginPath(); ctx.moveTo(x1, yHi1); ctx.lineTo(x2, yHi2); ctx.stroke();
+          ctx.strokeStyle = dnCol; ctx.beginPath(); ctx.moveTo(x1, yLo1); ctx.lineTo(x2, yLo2); ctx.stroke();
+        }
+      }
+    };
+    drawSpinDoublet(vLoIdx, vHiIdx, polV);
+    drawSpinDoublet(cLoIdx, cHiIdx, polC);
+  }
+
+  // Crisp "Rashba" Annotation near interior Γ (preferred) or k0 if significant Rashba splitting & clean clearance
+  const interiorGammaTick = (spData.ticks || []).find(t => (t.label === "Γ" || t.label === "G") && t.pos > 0.12 && t.pos < 0.88);
+  const rashbaAnnoIdx = interiorGammaTick ? interiorGammaTick.idx : an.k0Idx;
+  if (an.alphaR > 0.015 && Number.isFinite(rashbaAnnoIdx) && rashbaAnnoIdx >= 0 && rashbaAnnoIdx < nk) {
+    const pxG = toXA(sNorm[rashbaAnnoIdx]);
+    const eTopG = kpoints[rashbaAnnoIdx].e[0]?.[vHiIdx];
+    if (Number.isFinite(eTopG) && pxG >= x0A + 40 && pxG <= x0A + wA - 40) {
+      const pyG = toYA(eTopG);
+      // Check clearance above pyG (must stay inside gap without colliding with CBM!)
+      let minAboveY = y0A;
+      for (let i = Math.max(0, rashbaAnnoIdx - 6); i <= Math.min(nk - 1, rashbaAnnoIdx + 6); i++) {
+        const ec = kpoints[i].e[0]?.[cLoIdx];
+        if (Number.isFinite(ec)) minAboveY = Math.max(minAboveY, toYA(ec));
+      }
+      const gapPx = pyG - minAboveY;
+      if (gapPx >= 42 && pyG >= y0A + 44 && pyG <= y0A + hA - 12) {
+        const arrowTipY = pyG - 5;
+        const arrowTailY = Math.max(y0A + 22, arrowTipY - Math.min(22, gapPx * 0.42));
+        ctx.strokeStyle = "#1d4ed8"; ctx.fillStyle = "#1d4ed8"; ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(pxG, arrowTailY); ctx.lineTo(pxG, arrowTipY); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(pxG, arrowTipY);
+        ctx.lineTo(pxG - 4.2, arrowTipY - 7.5);
+        ctx.lineTo(pxG + 4.2, arrowTipY - 7.5);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = s.inkColor;
+        ctx.font = `700 ${Math.max(10.5, s.legendSize + 0.5)}px ${ff}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        ctx.fillText("Rashba", pxG, arrowTailY - 3);
+        // Protect Rashba label + arrow rectangle from PlotLegendPlacer overlap!
+        for (let gx = pxG - 38; gx <= pxG + 38; gx += 12) {
+          for (let gy = arrowTailY - 22; gy <= arrowTipY + 4; gy += 10) recPt(gx, gy);
+        }
+      }
+    }
+  }
+  ctx.restore();
+
+  const visTicksA = spData.ticks.filter(t => t.pos >= sMinA - 1e-6 && t.pos <= sMaxA + 1e-6);
+  _trDrawAxesBox(ctx, x0A, y0A, wA, hA, visTicksA.map(t => toXA(t.pos)), yTickValsA.map(toYA), s);
+
+  // Smart Interior Legend for Panel (a) using PlotLegendPlacer (automatically avoids lines when zooming!)
+  if (s.showLegends) {
+    ctx.save();
+    const legFs = Math.max(9, s.legendSize - 0.5);
+    const rowStep = Math.round(legFs + 4);
+    const legItems = [
+      { col: ORANGE_SPIN, lbl: isCol ? "Spin ↑ (Frontier)" : "Spin State +", dash: false },
+      { col: GREEN_SPIN, lbl: isCol ? "Spin ↓ (Frontier)" : "Spin State −", dash: false },
+      { col: BULK_GRAY, lbl: "Other Bands", dash: false }
+    ];
+    const boxH = rowStep * legItems.length + 8;
+    const boxW = Math.round(Math.max(114, legFs * 10.8));
+    const posA = _trPickBestLegendPos(x0A, y0A, wA, hA, boxW, boxH, screenPtsA, "tr");
+    ctx.fillStyle = "rgba(255,255,255,0.93)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.85;
+    ctx.fillRect(posA.x, posA.y, boxW, boxH);
+    ctx.strokeRect(posA.x, posA.y, boxW, boxH);
+    ctx.font = `700 ${legFs}px ${ff}`;
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    legItems.forEach((it, idx) => {
+      const ryL = posA.y + 9 + idx * rowStep;
+      ctx.strokeStyle = it.col;
+      ctx.lineWidth = idx < 2 ? 2.4 : 1.5;
+      ctx.setLineDash(it.dash ? [4, 2] : []);
+      ctx.beginPath(); ctx.moveTo(posA.x + 7, ryL); ctx.lineTo(posA.x + 22, ryL); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = s.inkColor;
+      ctx.fillText(it.lbl, posA.x + 27, ryL);
+    });
+    ctx.restore();
+  }
+
+  // Axis Tick Labels for Panel (a)
+  const tickPad = s.tickDir === "out" ? (s.tickLength + 4) : 6;
+  ctx.fillStyle = s.inkColor;
+  ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  visTicksA.forEach(t => ctx.fillText(t.label, toXA(t.pos), y0A + hA + tickPad));
+
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.font = `${s.tickSize}px ${ff}`;
+  yTickValsA.forEach(v => ctx.fillText(v.toFixed(1), x0A - tickPad, toYA(v)));
+  ctx.save(); ctx.translate(18, y0A + hA / 2); ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center"; ctx.font = `${axWeight}${s.axisLabelSize}px ${ff}`;
+  if (typeof drawSciText === "function") drawSciText(ctx, "Energy − E_{F} (eV)", 0, 0);
+  else ctx.fillText("Energy − EF (eV)", 0, 0);
+  ctx.restore();
+
+  // ==================== RIGHT PANEL (b): Separate Hexagonal VBM BZ Spin Composition Contour ====================
+  const rxB = leftW, rwB = rightW;
+  const padLB = 22, padRB = 68, padTB = 68, padBB = 42;
+  const availWB = rwB - padLB - padRB, availHB = height - padTB - padBB;
+  const sideB = Math.max(180, Math.min(availWB, availHB));
+  const x0B = rxB + padLB + Math.floor((availWB - sideB) * 0.5);
+  const y0B = padTB + Math.floor((availHB - sideB) * 0.5);
+  const fbz = an.fbz;
+
+  // Title & Wrapped Descriptive Subtitle for Panel (b)
+  ctx.fillStyle = s.inkColor;
+  ctx.font = `${axWeight}${s.titleSize}px ${ff}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const pfxB = s.panelLetters ? "(b) " : "";
+  if (typeof drawSciText === "function") drawSciText(ctx, `${pfxB}VBM Spin Composition ⟨S_{z}(k)⟩`, rxB + rwB * 0.5, 22);
+  else ctx.fillText(`${pfxB}VBM Spin Composition ⟨Sz(k)⟩`, rxB + rwB * 0.5, 22);
+
+  ctx.fillStyle = "#334155";
+  ctx.font = `600 9.8px Inter, -apple-system, sans-serif`;
+  ctx.fillText("Brillouin zone is color contoured by spin compositions", rxB + rwB * 0.5, 39);
+  ctx.fillText("of the highest valence-band electrons", rxB + rwB * 0.5, 52);
+
+  let fbzMaxR = 0.05;
+  (fbz.fbzPoly || []).forEach(v => { fbzMaxR = Math.max(fbzMaxR, Math.abs(v[0]), Math.abs(v[1])); });
+  const baseKLimB = fbzMaxR > 0.06 ? (fbzMaxR * 1.24) : 1.0;
+  const vpB = (!isAnimFrame && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.getViewport("tr-main-canvas", "spin_bz", "B") : null;
+  const [kxMinB, kxMaxB] = (vpB && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKLimB, baseKLimB, vpB, "x") : [-baseKLimB, baseKLimB];
+  const [kyMinB, kyMaxB] = (vpB && typeof PlotViewportEngine !== "undefined") ? PlotViewportEngine.applyRange(-baseKLimB, baseKLimB, vpB, "y") : [-baseKLimB, baseKLimB];
+  const kxToXB = (kx) => x0B + ((kx - kxMinB) / Math.max(1e-9, kxMaxB - kxMinB)) * sideB;
+  const kyToYB = (ky) => y0B + ((kyMaxB - ky) / Math.max(1e-9, kyMaxB - kyMinB)) * sideB;
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0B, y0B, sideB, sideB); ctx.clip();
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x0B, y0B, sideB, sideB);
+
+  if (fbz.fbzPoly && fbz.fbzPoly.length >= 3) {
+    ctx.save();
+    ctx.beginPath();
+    fbz.fbzPoly.forEach((v, i) => {
+      const px = kxToXB(v[0]), py = kyToYB(v[1]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.clip();
+
+    const isDefaultZoomB = !vpB || (Math.abs(vpB.x0) < 1e-4 && Math.abs(vpB.x1 - 1) < 1e-4 && Math.abs(vpB.y0) < 1e-4 && Math.abs(vpB.y1 - 1) < 1e-4);
+    const isHiDpiExport = Number(window._castepRenderDprOverride || 0) >= 3;
+    const nWann = an.berryEngine?.activeWannierModel?.numWann || 6;
+    let gridNB = isHiDpiExport ? (nWann <= 6 ? 240 : 128) : (TOPO_RASHBA_STATE.isPlaying || isAnimFrame ? (nWann <= 6 ? 96 : 56) : (nWann <= 6 ? 180 : 96));
+    const userRes = parseInt(document.getElementById("tr-bz-res")?.value || "360", 10) || 360;
+    if (!isHiDpiExport && !TOPO_RASHBA_STATE.isPlaying && userRes < 200) gridNB = Math.min(gridNB, userRes);
+
+    const drawIsoSpin = s.isoContours !== false;
+    const cacheKey = `${gridNB}_${s.cmap}_${drawIsoSpin ? 1 : 0}_${kxMinB.toFixed(4)}_${kxMaxB.toFixed(4)}_${kyMinB.toFixed(4)}_${kyMaxB.toFixed(4)}`;
+    let offB = null;
+    if (isDefaultZoomB && !isAnimFrame && spData._bzPixelCacheKey === cacheKey && spData._bzOffscreen) {
+      offB = spData._bzOffscreen;
+    } else {
+      offB = document.createElement("canvas");
+      offB.width = gridNB; offB.height = gridNB;
+      const octxB = offB.getContext("2d");
+      const imgB = octxB.createImageData(gridNB, gridNB);
+      const dataB = imgB.data;
+      const expPoly = fbz.fbzPoly.map(v => [v[0] * 1.05, v[1] * 1.05]);
+      const inPoly = (x, y) => {
+        let inside = false;
+        for (let i = 0, j = expPoly.length - 1; i < expPoly.length; j = i++) {
+          const xi = expPoly[i][0], yi = expPoly[i][1], xj = expPoly[j][0], yj = expPoly[j][1];
+          if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+        }
+        return inside;
+      };
+      const stepKxB = (kxMaxB - kxMinB) / gridNB;
+      const stepKyB = (kyMaxB - kyMinB) / gridNB;
+      for (let iy = 0; iy < gridNB; iy++) {
+        const ky = kyMaxB - (iy + 0.5) * stepKyB;
+        const rOff = iy * gridNB * 4;
+        for (let ix = 0; ix < gridNB; ix++) {
+          const kx = kxMinB + (ix + 0.5) * stepKxB;
+          const idx = rOff + ix * 4;
+          if (!inPoly(kx, ky)) {
+            dataB[idx] = 255; dataB[idx + 1] = 255; dataB[idx + 2] = 255; dataB[idx + 3] = 255;
+            continue;
+          }
+          const szVal = spData.evalVbmSz(kx, ky);
+          let [r, g, b] = _trSpinContourRGB(szVal, s.cmap);
+          if (drawIsoSpin) {
+            const absSz = Math.abs(szVal);
+            if (Math.abs(absSz - 0.125) < 0.008 || Math.abs(absSz - 0.25) < 0.009 || Math.abs(absSz - 0.375) < 0.009) {
+              r = Math.round(r * 0.90); g = Math.round(g * 0.90); b = Math.round(b * 0.90);
+            }
+          }
+          dataB[idx] = r; dataB[idx + 1] = g; dataB[idx + 2] = b; dataB[idx + 3] = 255;
+        }
+      }
+      octxB.putImageData(imgB, 0, 0);
+      if (isDefaultZoomB && !isAnimFrame) {
+        spData._bzPixelCacheKey = cacheKey;
+        spData._bzOffscreen = offB;
+      }
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(offB, x0B, y0B, sideB, sideB);
+    ctx.restore();
+
+    // Crisp Hexagon Boundary
+    ctx.strokeStyle = s.inkColor || "#000000";
+    ctx.lineWidth = Math.max(1.5, s.borderWidth * 1.15);
+    ctx.beginPath();
+    fbz.fbzPoly.forEach((v, i) => {
+      const px = kxToXB(v[0]), py = kyToYB(v[1]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.closePath(); ctx.stroke();
+  }
+
+  // Labels: Center Γ (white pill for high contrast) + Perimeter K, M, K′, M′ outside boundary
+  (spData.bzLabels || []).forEach(lblInfo => {
+    const px = kxToXB(lblInfo.xy[0]), py = kyToYB(lblInfo.xy[1]);
+    ctx.font = `700 ${Math.max(11, s.tickSize)}px ${ff}`;
+    if (lblInfo.isCenter) {
+      const tw = ctx.measureText(lblInfo.label).width;
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.fillRect(px - tw * 0.5 - 3, py - 8, tw + 6, 16);
+      ctx.fillStyle = "#0f172a";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(lblInfo.label, px, py + 0.5);
+    } else {
+      const rLen = Math.hypot(lblInfo.xy[0], lblInfo.xy[1]) || 1;
+      const ux = lblInfo.xy[0] / rLen, uy = lblInfo.xy[1] / rLen;
+      const lx = px + ux * 11, ly = py - uy * 11;
+      ctx.fillStyle = s.inkColor || "#0f172a";
+      ctx.textAlign = Math.abs(ux) < 0.2 ? "center" : (ux > 0 ? "left" : "right");
+      ctx.textBaseline = Math.abs(uy) < 0.2 ? "middle" : (uy > 0 ? "bottom" : "top");
+      ctx.fillText(lblInfo.label, lx, ly);
+    }
+  });
+  ctx.restore();
+
+  // Subtle Outer Framing Box around BZ Panel
+  ctx.save();
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(Math.round(x0B) + 0.5, Math.round(y0B) + 0.5, Math.round(sideB), Math.round(sideB));
+  ctx.restore();
+
+  // Vertical "Spin" Colorbar [-0.50 .. +0.50] matching exact reference scale
+  const cbX = x0B + sideB + 14, cbW = 13, cbY = y0B + 22, cbH = Math.max(120, sideB - 38);
+  for (let i = 0; i < cbH; i++) {
+    const sz = 0.50 - 1.00 * (i / Math.max(1, cbH - 1));
+    const [r, g, b] = _trSpinContourRGB(sz, s.cmap);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(cbX, cbY + i, cbW, 1.5);
+  }
+  ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.9; ctx.strokeRect(cbX, cbY, cbW, cbH);
+  ctx.fillStyle = s.inkColor || "#0f172a";
+  ctx.font = `700 ${Math.max(10.5, s.tickSize)}px ${ff}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.fillText("Spin", cbX + cbW * 0.5, cbY - 6);
+
+  const spTicks = [0.50, 0.25, 0.00, -0.25, -0.50];
+  ctx.font = `${s.tickSize - 0.5}px ${ff}`;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  spTicks.forEach(tv => {
+    const ty = cbY + ((0.50 - tv) / 1.00) * cbH;
+    ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(cbX + cbW, ty); ctx.lineTo(cbX + cbW + 3.5, ty); ctx.stroke();
+    ctx.fillStyle = s.inkColor;
+    ctx.fillText(tv < 0 ? `−${Math.abs(tv).toFixed(2)}` : tv.toFixed(2), cbX + cbW + 5, ty);
+  });
+
+  // Caption pill below BZ panel summarizing range
+  ctx.fillStyle = "#475569";
+  ctx.font = `600 9.5px Inter, -apple-system, sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const dsSpin = an.dualSpin || {};
+  const bzFoot = dsSpin.spinShort && dsSpin.spinShort !== "? / ?" ? `Units: ℏ | VBM K/K′ = ${dsSpin.spinShort}` : "Units: ℏ (VBM Highest Occupied State)";
+  ctx.fillText(bzFoot, x0B + sideB * 0.5, y0B + sideB + 8);
+
+  TOPO_RASHBA_STATE.panelGeoms = [
+    { id: "SPIN_BAND", x0: x0A, y0: y0A, w: wA, h: hA, sMin: sMinA, sMax: sMaxA, eMin: eMinA, eMax: eMaxA, spData },
+    { id: "SPIN_BZ", x0: x0B, y0: y0B, w: sideB, h: sideB, kxMin: kxMinB, kxMax: kxMaxB, kyMin: kyMinB, kyMax: kyMaxB, spData }
+  ];
+  canvas._vpPanels = [
+    { key: "A", label: "(a) Spin-Resolved Band Structure", px: x0A, py: y0A, pw: wA, ph: hA, hitX: 0, hitY: 0, hitW: leftW, hitH: height, baseX: [0, 1], baseY: [spData.eMinBase, spData.eMaxBase] },
+    { key: "B", label: "(b) VBM BZ Spin Composition", px: x0B, py: y0B, pw: sideB, ph: sideB, hitX: leftW, hitY: 0, hitW: rightW, hitH: height, preserveAspect: true, baseX: [-baseKLimB, baseKLimB], baseY: [-baseKLimB, baseKLimB] }
+  ];
+  canvas._subPanelRects = [
+    { key: "spin_band_full", label: "Spin-Resolved Band Structure", x: 0, y: 0, w: leftW, h: height, pngName: `${an.seed}_SpinResolved_Bands.png`, buildExactTable: () => _trBuildTableSpinBand(an) },
+    { key: "vbm_bz_spin", label: "VBM Brillouin Zone Spin Contour", x: leftW, y: 0, w: rightW, h: height, pngName: `${an.seed}_VBM_BZ_Spin_Contour.png`, buildExactTable: () => _trBuildTableVbmBzSpin(an) }
   ];
 }
 
@@ -8285,6 +9133,33 @@ function _trHandleCanvasHover(e) {
     const om = (an.berryEngine && typeof an.berryEngine.evalOmega === "function") ? an.berryEngine.evalOmega(kx, ky) : 0;
     const mShort = an.berryEngine?.methodShort || "Dirac-SOC";
     rd.innerHTML = `<strong>FBZ Berry Curvature (${_trEsc(mShort)})</strong> • (k<sub>x</sub>, k<sub>y</sub>) = (<strong>${kx.toFixed(3)}</strong>, <strong>${ky.toFixed(3)}</strong>) Å⁻¹ | <strong>Ω<sub>z</sub>(k) = ${om >= 0 ? "+" : ""}${om.toFixed(2)} Å²</strong>`;
+  } else if (g.id === "SPIN_BAND" && g.spData) {
+    const sn = Math.max(0, Math.min(1, g.sMin + ((mx - g.x0) / g.w) * (g.sMax - g.sMin)));
+    const eCur = g.eMax - ((my - g.y0) / g.h) * (g.eMax - g.eMin);
+    const sp = g.spData;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < sp.nk; i++) {
+      const d = Math.abs(sp.sNorm[i] - sn);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    const kp = sp.bands.kpoints[bi];
+    let bestB = 0, bestSpin = 0, bestDE = Infinity, bestE = eCur;
+    for (let s = 0; s < (sp.bands.ns || 1); s++) {
+      const row = kp.e[s] || [];
+      for (let b = 0; b < sp.nb; b++) {
+        const d = Math.abs((row[b] ?? 1e9) - eCur);
+        if (d < bestDE) { bestDE = d; bestB = b; bestSpin = s; bestE = row[b]; }
+      }
+    }
+    const nearTk = (sp.ticks || []).reduce((a, b) => Math.abs(b.pos - sn) < Math.abs(a.pos - sn) ? b : a, { label: "k", pos: 0 });
+    const szPt = sp.szVbmPath ? (sp.szVbmPath[bi] || 0) : 0;
+    const chTxt = sp.isCol ? (bestSpin === 0 ? "Spin ↑" : "Spin ↓") : `VBM ⟨S<sub>z</sub>⟩ = ${szPt >= 0 ? "+" : ""}${szPt.toFixed(3)} ℏ`;
+    rd.innerHTML = `<strong>(a) Band #${bestB + 1}</strong> (near <strong>${_trEsc(nearTk.label)}</strong>, k<sub>norm</sub>=${sn.toFixed(3)}) | E − E<sub>F</sub> = <strong>${bestE.toFixed(4)} eV</strong> · ${chTxt}`;
+  } else if (g.id === "SPIN_BZ" && g.spData) {
+    const kx = g.kxMin + ((mx - g.x0) / g.w) * (g.kxMax - g.kxMin);
+    const ky = g.kyMax - ((my - g.y0) / g.h) * (g.kyMax - g.kyMin);
+    const szVal = g.spData.evalVbmSz ? g.spData.evalVbmSz(kx, ky) : 0;
+    rd.innerHTML = `<strong>(b) VBM Brillouin Zone Spin</strong> • (k<sub>x</sub>, k<sub>y</sub>) = (<strong>${kx.toFixed(3)}</strong>, <strong>${ky.toFixed(3)}</strong>) Å⁻¹ | <strong>⟨S<sub>z</sub>(k)⟩ = ${szVal >= 0 ? "+" : ""}${szVal.toFixed(4)} ℏ</strong>`;
   } else if (g.id === "B1D" && g.prof && g.prof.sNorm.length) {
     const sn = Math.max(0, Math.min(1, (mx - g.x0) / g.w));
     let bestI = 0, bestD = Infinity;
@@ -8386,6 +9261,73 @@ function _trBuildTableHighSym(an) {
       Number(_trCleanZero(h.evTop, 5).toFixed(5)), Number(_trCleanZero(h.ecBot, 5).toFixed(5)),
       Number(_trCleanZero(h.dEvMeV, 3).toFixed(3)), Number(_trCleanZero(h.dEcMeV, 3).toFixed(3)), Number(_trCleanZero(h.localGapEv, 4).toFixed(4))
     ])
+  };
+}
+
+function _trBuildTableSpinBand(an) {
+  const sp = _trBuildSpinBandAndBzData(an);
+  if (!sp) return _trBuildTableDispersion(an);
+  const { bands, nk, isCol, vbmIdx, cbmIdx, sNorm, polV, polC } = sp;
+  const kpoints = bands.kpoints;
+  const vLo = Math.max(0, vbmIdx - 1), cHi = Math.min(sp.nb - 1, cbmIdx + 1);
+  const kCart = an.fbz?.kCartList || [];
+  const rows = [];
+  for (let i = 0; i < nk; i++) {
+    const kc = kCart[i] || [0, 0, 0];
+    if (isCol) {
+      rows.push([
+        Number(sNorm[i].toFixed(5)), Number(kc[0].toFixed(5)), Number(kc[1].toFixed(5)),
+        Number((kpoints[i].e[0]?.[vbmIdx] ?? 0).toFixed(6)), Number((kpoints[i].e[1]?.[vbmIdx] ?? 0).toFixed(6)),
+        Number((kpoints[i].e[0]?.[cbmIdx] ?? 0).toFixed(6)), Number((kpoints[i].e[1]?.[cbmIdx] ?? 0).toFixed(6)),
+        Number((sp.szVbmPath?.[i] ?? 0).toFixed(5))
+      ]);
+    } else {
+      rows.push([
+        Number(sNorm[i].toFixed(5)), Number(kc[0].toFixed(5)), Number(kc[1].toFixed(5)),
+        Number((kpoints[i].e[0]?.[vLo] ?? 0).toFixed(6)), Number((kpoints[i].e[0]?.[vbmIdx] ?? 0).toFixed(6)),
+        Number((kpoints[i].e[0]?.[cbmIdx] ?? 0).toFixed(6)), Number((kpoints[i].e[0]?.[cHi] ?? 0).toFixed(6)),
+        Number((polV[i] ?? 0).toFixed(5)), Number((polC[i] ?? 0).toFixed(5))
+      ]);
+    }
+  }
+  return {
+    title: `Spin-Resolved Frontier Bands (${an.material})`,
+    headers: isCol
+      ? ["k_norm", "kx_A-1", "ky_A-1", "VBM_Up_eV", "VBM_Dn_eV", "CBM_Up_eV", "CBM_Dn_eV", "Sz_VBM_hbar"]
+      : ["k_norm", "kx_A-1", "ky_A-1", "VBM_Lo_eV", "VBM_Hi_eV", "CBM_Lo_eV", "CBM_Hi_eV", "SpinPol_VBM", "SpinPol_CBM"],
+    rows
+  };
+}
+
+function _trBuildTableVbmBzSpin(an) {
+  const sp = _trBuildSpinBandAndBzData(an);
+  const fbz = an.fbz;
+  const rows = [];
+  if (sp && sp.evalVbmSz && fbz?.fbzPoly?.length >= 3) {
+    let kLim = 0.05;
+    fbz.fbzPoly.forEach(v => { kLim = Math.max(kLim, Math.abs(v[0]), Math.abs(v[1])); });
+    const nG = 45;
+    const ptInPoly = (x, y, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    for (let iy = 0; iy < nG; iy++) {
+      const ky = -kLim + (iy / (nG - 1)) * 2 * kLim;
+      for (let ix = 0; ix < nG; ix++) {
+        const kx = -kLim + (ix / (nG - 1)) * 2 * kLim;
+        if (!ptInPoly(kx, ky, fbz.fbzPoly)) continue;
+        rows.push([Number(kx.toFixed(5)), Number(ky.toFixed(5)), Number(sp.evalVbmSz(kx, ky).toFixed(5))]);
+      }
+    }
+  }
+  return {
+    title: `1st Brillouin Zone VBM Spin Composition <Sz(kx,ky)> (${an.material})`,
+    headers: ["kx_A-1", "ky_A-1", "Sz_VBM_hbar"],
+    rows
   };
 }
 
@@ -8509,8 +9451,9 @@ window.exportTopoRashbaPNG = exportTopoRashbaPNG;
 async function copyTopoRashbaTSV() {
   const an = TOPO_RASHBA_STATE.analysis;
   if (!an) return;
-  const useSweep = (TOPO_RASHBA_STATE.activeView === "evolution" || (TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && TOPO_RASHBA_STATE.activeView !== "studio");
-  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : _trBuildTableDispersion(an);
+  const av = TOPO_RASHBA_STATE.activeView || "studio";
+  const useSweep = (av === "evolution" || ((TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && av !== "studio" && av !== "spin_bz"));
+  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : (av === "spin_bz" ? _trBuildTableSpinBand(an) : _trBuildTableDispersion(an));
   const tsv = [tbl.headers.join("\t"), ...tbl.rows.map(r => r.join("\t"))].join("\n");
   window._lastTopoRashbaExportInfo = { rows: tbl.rows.length, cols: tbl.headers.length, headers: tbl.headers, title: tbl.title };
   try {
@@ -8525,8 +9468,9 @@ window.copyTopoRashbaTSV = copyTopoRashbaTSV;
 function exportTopoRashbaCSV() {
   const an = TOPO_RASHBA_STATE.analysis;
   if (!an) return;
-  const useSweep = (TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && TOPO_RASHBA_STATE.activeView === "evolution";
-  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : _trBuildTableDispersion(an);
+  const av = TOPO_RASHBA_STATE.activeView || "studio";
+  const useSweep = (TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1 && av === "evolution";
+  const tbl = useSweep ? _trBuildTableMultiCaseSweep() : (av === "spin_bz" ? _trBuildTableSpinBand(an) : _trBuildTableDispersion(an));
   const csv = [tbl.headers.join(","), ...tbl.rows.map(r => r.join(","))].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
@@ -8580,6 +9524,12 @@ function exportTopoRashbaXLSX() {
     { name: "Spin_Texture", headers: spin.headers, rows: spin.rows },
     { name: "HighSym_Splittings", headers: hs.headers, rows: hs.rows }
   ];
+  if (TOPO_RASHBA_STATE.activeView === "spin_bz") {
+    const sb = _trBuildTableSpinBand(an);
+    const bz = _trBuildTableVbmBzSpin(an);
+    sheets.push({ name: "Spin_Band_Path", headers: sb.headers, rows: sb.rows });
+    sheets.push({ name: "VBM_BZ_Spin", headers: bz.headers, rows: bz.rows });
+  }
   if ((TOPO_RASHBA_STATE.caseAnalyses?.length || 0) > 1) {
     const sw = _trBuildTableMultiCaseSweep();
     sheets.unshift({ name: "MultiCase_Sweep", headers: sw.headers, rows: sw.rows });
@@ -8793,9 +9743,31 @@ function _trBuildInterpolatedAnalysis(floatIdx) {
     });
   }
 
+  // Interpolate full Spin-Resolved Band & VBM BZ contour smoothly during Play / GIF / Video export!
+  let _interpBands = null;
+  let _spinBzInterpVbmSz = null;
+  if (TOPO_RASHBA_STATE.activeView === "spin_bz") {
+    const sp0 = _trBuildSpinBandAndBzData(a0);
+    const sp1 = _trBuildSpinBandAndBzData(a1);
+    if (sp0 && sp1 && sp0.bands && sp1.bands && sp0.nk === sp1.nk && sp0.nb === sp1.nb && sp0.isCol === sp1.isCol) {
+      const kptsI = sp0.bands.kpoints.map((kp0, ki) => {
+        const kp1 = sp1.bands.kpoints[ki];
+        const eI = kp0.e.map((arr0, sc) => arr0.map((v, b) => lerp(v, kp1.e[sc]?.[b] ?? v)));
+        return { ...kp0, e: eI };
+      });
+      _interpBands = { ...sp0.bands, kpoints: kptsI };
+    }
+    if (sp0?.evalVbmSz && sp1?.evalVbmSz) {
+      _spinBzInterpVbmSz = (kx, ky) => lerp(sp0.evalVbmSz(kx, ky), sp1.evalVbmSz(kx, ky));
+    }
+  }
+
   return {
     ...a0,
     paramVal,
+    _interpBands,
+    _spinBzInterpVbmSz,
+    _spinBzCache: null,
     dualSpin: dualSpinInterp,
     alphaR, alphaRLeft, alphaRRight, gamma3, deltaZ, e0Avg, quadA, mStar,
     ERDisplay, kRDisplay, fitR2,
