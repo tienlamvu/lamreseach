@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T10:04:39.211Z",
+  "exported_at": "2026-12-16T10:04:46.153Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -3893,6 +3893,44 @@
     }
   ],
   "schedule": [
+    {
+      "title": "People's Sovereignty Day",
+      "event_type": "Google Calendar Sync",
+      "instrument_or_location": "Holidays in South Korea",
+      "start_date": "2026-12-03",
+      "end_date": "2026-12-03",
+      "start_time": "09:00",
+      "end_time": "18:00",
+      "syncedWithGoogle": true,
+      "googleEventId": "20261203_9kto3cmfvjq3d4vvuqjmpna8ig@google.com",
+      "googleCalendarName": "Holidays in South Korea",
+      "priority": "Medium",
+      "status": "Scheduled",
+      "description": "Observance\nTo hide observances, go to Google Calendar Settings > Holidays in South Korea",
+      "visibility": "Private",
+      "allowed_users": [],
+      "in_weekly_report": 0,
+      "id": 1797415487055
+    },
+    {
+      "title": "Day off for Liberation Day",
+      "event_type": "Google Calendar Sync",
+      "instrument_or_location": "Holidays in South Korea",
+      "start_date": "2027-08-16",
+      "end_date": "2027-08-16",
+      "start_time": "09:00",
+      "end_time": "18:00",
+      "syncedWithGoogle": true,
+      "googleEventId": "20270816_tdobcb3l6hhta28ec72c6r0tso@google.com",
+      "googleCalendarName": "Holidays in South Korea",
+      "priority": "Medium",
+      "status": "Scheduled",
+      "description": "Public holiday",
+      "visibility": "Private",
+      "allowed_users": [],
+      "in_weekly_report": 0,
+      "id": 1797415575639
+    },
     {
       "title": "Stay at Wuhan Binhu Hotel",
       "event_type": "Google Calendar Sync",
