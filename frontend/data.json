@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:28:31.944Z",
+  "exported_at": "2026-12-16T12:29:00.223Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -12953,7 +12953,65 @@
       }
     }
   ],
-  "dft_quiz_attempts": [],
+  "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797424115125_4blss",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec1",
+      "lectureNum": 1,
+      "lectureTitle": "L1: Quantum & HK/KS",
+      "quizTitle": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
+      "attemptNum": 1,
+      "score": 0,
+      "total": 10,
+      "pct": 0,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 22,
+      "autoSubmitted": true,
+      "refreshSubmitted": true,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "flagged",
+        "label": "Flagged (Page Refresh)",
+        "totalSwitches": 3,
+        "tabSwitches": 3,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 1,
+        "refreshAbuse": true,
+        "awayTimeSec": 4,
+        "events": [
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 15
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 20
+          },
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 21
+          },
+          {
+            "type": "refresh",
+            "label": "Page refreshed mid-exam (Auto-Submitted)",
+            "atSec": 22
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-16T12:28:57.388Z",
+      "submittedAtLocal": "2026-12-16 21:28:57"
+    }
+  ],
   "deleted_dft_quiz_attempts_map": {
     "dftq_1797246892800_8ynd0": 1,
     "dftq_1797246832024_mfdvo": 1,
