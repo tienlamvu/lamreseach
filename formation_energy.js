@@ -685,6 +685,14 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
     }
   }
   _feNormalizeElementRefsAndThermodynamics();
+  // Auto-select two-panel Final E & Formation E profile (a)(b) when comparing multiple doped/polymorph configurations of the same stoichiometry
+  if (!S.activeDemo && !S.summary?.hasFieldSweep && S.cases.length >= 2) {
+    const firstDnSig = JSON.stringify(Object.entries(S.cases[0].deltaN || {}).sort());
+    const allSameDn = S.cases.every(c => JSON.stringify(Object.entries(c.deltaN || {}).sort()) === firstDnSig);
+    if (allSameDn && firstDnSig !== "[]") {
+      S.activeView = "stab_profile";
+    }
+  }
   renderFormationEnergyAll();
   if (typeof showToast === "function") {
     showToast(`Loaded ${addedCases} case(s)${addedPrist ? `, ${addedPrist} pristine` : ""}${addedRefs ? `, ${addedRefs} ref(s)` : ""}${addedPhases ? `, ${addedPhases} phase(s)` : ""}.`, "success");
@@ -1535,6 +1543,14 @@ function removeFeCompetingPhaseById(id) {
   const S = window.FE_STUDIO_STATE;
   S.competingPhases = (S.competingPhases || []).filter(x => x.id !== id);
   _feNormalizeElementRefsAndThermodynamics();
+  // Auto-select two-panel Final E & Formation E profile (a)(b) when comparing multiple doped/polymorph configurations of the same stoichiometry
+  if (!S.activeDemo && !S.summary?.hasFieldSweep && S.cases.length >= 2) {
+    const firstDnSig = JSON.stringify(Object.entries(S.cases[0].deltaN || {}).sort());
+    const allSameDn = S.cases.every(c => JSON.stringify(Object.entries(c.deltaN || {}).sort()) === firstDnSig);
+    if (allSameDn && firstDnSig !== "[]") {
+      S.activeView = "stab_profile";
+    }
+  }
   renderFormationEnergyAll();
 }
 window.removeFeCompetingPhaseById = removeFeCompetingPhaseById;
@@ -1732,6 +1748,215 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       panels[0].baseX = [xBaseLo, xBaseHi];
       panels[0].baseY = [yBaseLo, yBaseHi];
     }
+  } else if (S.activeView === "stab_profile") {
+    // 2-Panel Publication Profile: (a) Final Energy Bar Chart (Pure + Doped/Cases) & (b) Formation Energy Square-Marker Curve
+    const padLA = 74;
+    const gapMid = 74;
+    const padRB = 24;
+    const panelW = Math.max(150, Math.floor((cssW - padLA - gapMid - padRB) / 2));
+    const xA = padLA;
+    const xB = padLA + panelW + gapMid;
+    const phStab = Math.max(240, cssH - padT - 44);
+    const vpA = getVp("A");
+    const vpB = getVp("B");
+    const hitMidX = xA + panelW + Math.round(gapMid * 0.45);
+
+    // Panel (a): Pure host(s) + checked doped/defect structures total energies
+    const refP = S.pristines[0] || null;
+    const barsA = [];
+    if (refP) {
+      const ePrVal = _feSelectPreferredEnergy(refP, S.resolvedAutoEnergyKey || S.energyPref || "auto").val;
+      if (Number.isFinite(ePrVal)) {
+        const cleanPure = refP.name
+          ? refP.name.replace(/^Pristine[_\-\s]*/i, "").replace(/^Pure[_\-\s]*/i, "").trim()
+          : "";
+        barsA.push({
+          label: cleanPure || refP.formula || "Pure",
+          sciLabel: _feFormatDefectCanvasLabel(cleanPure || refP.formula || "Pure"),
+          eVal: ePrVal,
+          isPure: true
+        });
+      }
+    }
+    active.slice(0, 14).forEach(c => {
+      if (Number.isFinite(c.eDefVal)) {
+        barsA.push({
+          label: c.defectLabel,
+          sciLabel: _feFormatDefectCanvasLabel(c.defectLabel),
+          eVal: c.eDefVal,
+          isPure: false,
+          stabRank: c.stabRank
+        });
+      }
+    });
+
+    const maxAbsA = barsA.length ? Math.max(...barsA.map(b => Math.abs(b.eVal))) : 1;
+    const useKevA = maxAbsA >= 1500;
+    const scaleA = useKevA ? 0.001 : 1.0;
+    const unitA = useKevA ? "keV" : "eV";
+    const scaledValsA = barsA.map(b => b.eVal * scaleA);
+    const minA = scaledValsA.length ? Math.min(...scaledValsA) : -1;
+    const maxA = scaledValsA.length ? Math.max(...scaledValsA) : 0;
+    const spanA = Math.max(useKevA ? 0.12 : 1.0, maxA - minA);
+    const allNegA = maxA < 0;
+    const yLoA = allNegA ? (minA - spanA * 0.24) : Math.min(0, minA - spanA * 0.2);
+    const yHiA = allNegA ? (maxA + spanA * 0.34) : (maxA + spanA * 0.28);
+
+    const gA = _feDrawBoxAxes(
+      ctx, xA, padT, panelW, phStab, 0, Math.max(1, barsA.length), yLoA, yHiA,
+      "", `Final Energy (${unitA})`, "", st, { vp: vpA, hideXTicks: true, zoomX: false, zoomY: true }
+    );
+    panels.push({
+      key: "A", px: gA.px, py: gA.py, pw: gA.pw, ph: gA.ph,
+      hitX: 0, hitY: 0, hitW: hitMidX, hitH: cssH,
+      zoomX: false, zoomY: true, baseX: [0, Math.max(1, barsA.length)], baseY: [yLoA, yHiA],
+      label: `(a) Final Energy (${unitA})`
+    });
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gA.px, gA.py, gA.pw, gA.ph);
+    ctx.clip();
+    const leftMarginPxA = 26;
+    const innerWA = Math.max(40, gA.pw - leftMarginPxA);
+    const slotWA = innerWA / Math.max(1, barsA.length);
+    const barWA = Math.min(42, slotWA * 0.58);
+    barsA.forEach((b, idx) => {
+      const yv = b.eVal * scaleA;
+      const cx = gA.px + leftMarginPxA + slotWA * (idx + 0.5);
+      const bx = cx - barWA * 0.5;
+      let yStart, yEnd;
+      if (allNegA) {
+        yStart = gA.py - 1;
+        yEnd = gA.toY(yv);
+      } else {
+        yStart = gA.toY(Math.max(gA.yLo, 0));
+        yEnd = gA.toY(yv);
+      }
+      const rTop = Math.min(yStart, yEnd);
+      const rH = Math.max(2, Math.abs(yEnd - yStart));
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(bx, rTop, barWA, rH);
+      // Publication diagonal red hatch inside bar
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bx, rTop, barWA, rH);
+      ctx.clip();
+      ctx.strokeStyle = "#991b1b";
+      ctx.lineWidth = 0.85;
+      for (let d = -rH; d < barWA + rH; d += 5) {
+        ctx.beginPath();
+        ctx.moveTo(bx + d, rTop + rH);
+        ctx.lineTo(bx + d + rH * 0.75, rTop);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.15;
+      ctx.strokeRect(bx, rTop, barWA, rH);
+
+      // Clean centered label directly under hanging bar (or above upward bar)
+      const lblY = allNegA ? Math.min(gA.py + gA.ph - 12, rTop + rH + 10) : Math.max(gA.py + 12, rTop - 10);
+      ctx.save();
+      ctx.fillStyle = b.isPure ? "#991b1b" : st.inkColor;
+      ctx.font = `700 ${Math.max(9.5, st.tickSize - 0.5)}px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      if (slotWA < 44 && barsA.length > 6) {
+        ctx.translate(cx, Math.min(gA.py + gA.ph - 8, lblY + 6));
+        ctx.rotate(-Math.PI / 5);
+        _feDrawSci(ctx, b.sciLabel, 0, 0);
+      } else {
+        _feDrawSci(ctx, b.sciLabel, cx, lblY);
+      }
+      ctx.restore();
+    });
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `800 ${Math.max(12, (st.axisTitleSize || 13))}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("(a)", gA.px + 7, gA.py + 8);
+    ctx.restore();
+
+    // Panel (b): Formation Energy Curve with Blue Square Markers
+    const ptsB = active.slice(0, 20).map((c, idx) => ({
+      idx,
+      x: idx,
+      y: c.efAtRight,
+      rec: c,
+      sciLabel: _feFormatDefectCanvasLabel(c.defectLabel)
+    }));
+    const yValsB = ptsB.map(p => p.y);
+    const minB = yValsB.length ? Math.min(...yValsB) : 0;
+    const maxB = yValsB.length ? Math.max(...yValsB) : 1;
+    const spanB = Math.max(0.08, maxB - minB);
+    const yLoB = minB - spanB * 0.22;
+    const yHiB = maxB + spanB * 0.22;
+    const xLoB = -0.45;
+    const xHiB = Math.max(0.55, ptsB.length - 0.55);
+    const yLblB = S.formulaMode === "eq1_paper" ? "Formation Energy E_{defect} (eV)" : "Formation Energy (eV)";
+
+    const gB = _feDrawBoxAxes(
+      ctx, xB, padT, panelW, phStab, xLoB, xHiB, yLoB, yHiB,
+      "", yLblB, "", st, { vp: vpB, hideXTicks: true, zoomX: true, zoomY: true }
+    );
+    panels.push({
+      key: "B", px: gB.px, py: gB.py, pw: gB.pw, ph: gB.ph,
+      hitX: hitMidX, hitY: 0, hitW: cssW - hitMidX, hitH: cssH,
+      zoomX: true, zoomY: true, baseX: [xLoB, xHiB], baseY: [yLoB, yHiB],
+      label: `(b) Formation Energy (eV)`
+    });
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gB.px, gB.py, gB.pw, gB.ph);
+    ctx.clip();
+    const polyB = ptsB.map(p => [gB.toX(p.x), gB.toY(p.y)]);
+    if (polyB.length >= 2) {
+      ctx.strokeStyle = "#0000cc";
+      ctx.lineWidth = Math.max(2.0, st.lineWidth || 2.1);
+      ctx.beginPath();
+      polyB.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
+      ctx.stroke();
+    }
+    const placedB = [];
+    ptsB.forEach((p, i) => {
+      const [sx, sy] = polyB[i];
+      const sz = 7;
+      ctx.fillStyle = "#0000cc";
+      ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.0;
+      ctx.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
+
+      // Place clean point label avoiding top/bottom frame clipping & previous point labels
+      ctx.font = `700 ${Math.max(10, st.tickSize)}px ${st.fontFamily}`;
+      const preferBelow = sy < gB.py + 26;
+      const offsetDir = preferBelow ? 15 : -14;
+      let lx = sx;
+      if (i === 0 && sx < gB.px + 34) lx = sx + 12;
+      else if (i === ptsB.length - 1 && sx > gB.px + gB.pw - 34) lx = sx - 12;
+      let ly = Math.max(gB.py + 12, Math.min(gB.py + gB.ph - 12, sy + offsetDir));
+      for (const prevP of placedB) {
+        if (Math.abs(prevP.x - lx) < 42 && Math.abs(prevP.y - ly) < 14) {
+          ly = Math.max(gB.py + 12, Math.min(gB.py + gB.ph - 12, sy - offsetDir));
+          break;
+        }
+      }
+      placedB.push({ x: lx, y: ly });
+      ctx.fillStyle = st.inkColor;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      _feDrawSci(ctx, p.sciLabel, lx, ly);
+    });
+    ctx.fillStyle = st.inkColor;
+    ctx.font = `800 ${Math.max(12, (st.axisTitleSize || 13))}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("(b)", gB.px + 10, gB.py + 8);
+    ctx.restore();
+
+    canvas._fePlotMeta = { view: "stab_profile", gA, gB, barsA, ptsB, unitA, scaleA };
   } else if (S.activeView === "rich_poor") {
     // 2. Grouped Column Chart comparing Limits (Left X-poor, Bound, Right X-rich), sorted most-stable-first
     const shown = [...active].sort((a, b) => (a.stabRank ?? 9e9) - (b.stabRank ?? 9e9) || (a.efAtRight ?? 99) - (b.efAtRight ?? 99)).slice(0, 14);
@@ -1940,12 +2165,17 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
 
   canvas._vpPanels = panels.map(p => ({
     ...p,
-    label: "Formation Energy Plot",
-    hitX: 0, hitY: 0, hitW: cssW, hitH: cssH,
+    label: p.label || "Formation Energy Plot",
+    hitX: p.hitX ?? 0,
+    hitY: p.hitY ?? 0,
+    hitW: p.hitW ?? cssW,
+    hitH: p.hitH ?? cssH,
     baseX: p.baseX || [0, 1],
     baseY: p.baseY || [0, 1]
   }));
-  canvas._subPanelRects = [{ x: 0, y: 0, w: cssW, h: cssH, label: "Formation Energy Plot", panels: ["A"] }];
+  canvas._subPanelRects = panels.length > 1
+    ? panels.map(p => ({ x: p.hitX, y: p.hitY, w: p.hitW, h: p.hitH, label: p.label, panels: [p.key] }))
+    : [{ x: 0, y: 0, w: cssW, h: cssH, label: panels[0]?.label || "Formation Energy Plot", panels: ["A"] }];
   if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && CASTEP_PLOT_CTX_SPECS["fe-main-canvas"]) {
     CASTEP_PLOT_CTX_SPECS["fe-main-canvas"].dataItems = [{ label: "📊 Copy Active Plot Data (TSV)", action: copyFeStudioTSV }];
   }
@@ -1955,11 +2185,36 @@ function _feHandleCanvasHover(ev) {
   const canvas = document.getElementById("fe-main-canvas");
   const rd = document.getElementById("fe-plot-readout");
   const meta = canvas?._fePlotMeta;
-  if (!canvas || !rd || !meta?.g) return;
+  if (!canvas || !rd || !meta) return;
   const rect = canvas.getBoundingClientRect();
   const mx = (ev.clientX - rect.left) * (parseFloat(canvas.style.width) || rect.width) / Math.max(1, rect.width);
   const my = (ev.clientY - rect.top) * (parseFloat(canvas.style.height) || rect.height) / Math.max(1, rect.height);
+
+  if (meta.view === "stab_profile") {
+    if (meta.gA && mx >= meta.gA.px && mx <= meta.gA.px + meta.gA.pw && my >= meta.gA.py && my <= meta.gA.py + meta.gA.ph && meta.barsA.length) {
+      const lm = 26;
+      const idx = Math.max(0, Math.min(meta.barsA.length - 1, Math.floor(((mx - (meta.gA.px + lm)) / Math.max(1, meta.gA.pw - lm)) * meta.barsA.length)));
+      const b = meta.barsA[idx];
+      rd.innerHTML = `(a) <strong>${_feFormatDefectHtml(b.label)}</strong> &nbsp;|&nbsp; Final Energy: <strong>${(b.eVal * meta.scaleA).toFixed(4)} ${meta.unitA}</strong> (${b.eVal.toFixed(4)} eV)`;
+      return;
+    }
+    if (meta.gB && mx >= meta.gB.px && mx <= meta.gB.px + meta.gB.pw && my >= meta.gB.py && my <= meta.gB.py + meta.gB.ph && meta.ptsB.length) {
+      const xValB = meta.gB.xLo + ((mx - meta.gB.px) / Math.max(1, meta.gB.pw)) * (meta.gB.xHi - meta.gB.xLo);
+      let bestP = meta.ptsB[0], bestDx = Infinity;
+      for (const p of meta.ptsB) {
+        const dx = Math.abs(p.x - xValB);
+        if (dx < bestDx) { bestDx = dx; bestP = p; }
+      }
+      const feSym = window.FE_STUDIO_STATE.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>F</sub>";
+      const rkBadge = bestP.rec.stabRank === 1 ? " • <strong>#1 Most Stable</strong>" : (bestP.rec.stabRank ? ` • #${bestP.rec.stabRank}` : "");
+      rd.innerHTML = `(b) <strong>${_feFormatDefectHtml(bestP.rec.defectLabel)}</strong>${rkBadge} &nbsp;|&nbsp; ${feSym} = <strong style="color:#1d4ed8;">${_feFmtFixed(bestP.y, 4)} eV</strong>`;
+      return;
+    }
+    return;
+  }
+
   const g = meta.g;
+  if (!g) return;
   if (mx < g.px || mx > g.px + g.pw || my < g.py || my > g.py + g.ph) return;
   const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
   const yVal = g.yHi - ((my - g.py) / Math.max(1, g.ph)) * (g.yHi - g.yLo);
@@ -2099,8 +2354,8 @@ function renderFormationEnergyAll() {
         : `${_feEsc(S.leftLabel)}${S.showBoundLine && S.boundLabel ? ` → ${_feEsc(S.boundLabel)}` : ""} → ${_feEsc(S.rightLabel)}`;
       const feLblSym = S.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>F</sub>";
       const eqModePill = S.formulaMode === "eq1_paper"
-        ? `Eq. [1]: E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub>`
-        : `Std DFT: E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub>`;
+        ? `E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub>`
+        : `E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub>`;
       strip.innerHTML =
         `<span><strong>Material:</strong> ${_feFormatFormulaHtml(sum.hostFormula)} (${S.pristines.length} pristine, ${S.cases.length} cases)</span>` +
         `<span>• <strong>Axis:</strong> Δμ<sub>${_feEsc(S.axisElement)}</sub> ∈ [${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] eV</span>` +
@@ -2153,9 +2408,9 @@ function renderFormationEnergyAll() {
         ? `Auto (${ePrefMap[S.resolvedAutoEnergyKey] || "Best"})`
         : (ePrefMap[S.energyPref] || S.energyPref);
       const isEq1 = S.formulaMode === "eq1_paper";
-      const kpi1Title = isEq1 ? "🏆 #1 Most Stable Structure (Eq. [1])" : "🏆 #1 Most Stable / Lowest E<sub>F</sub>";
+      const kpi1Title = "🏆 #1 Most Stable Structure";
       const kpi1Note = isEq1
-        ? `Paper Eq. [1]: E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub> (ranked lowest physical energy E<sub>F</sub><sup>ZN</sup> = ${sum.bestStdEf !== null ? `${_feFmtFixed(sum.bestStdEf, 3)} eV` : "—"})`
+        ? `E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub> (lowest physical energy = ${sum.bestStdEf !== null ? `${_feFmtFixed(sum.bestStdEf, 3)} eV` : "—"})`
         : "Thermodynamically favored defect (lowest formation energy) &amp; Boltzmann c(T)";
 
       kpiGrid.innerHTML = `
@@ -2233,8 +2488,8 @@ function renderFormationEnergyAll() {
   const fBadge = document.getElementById("fe-table-formula-pill");
   if (fBadge) {
     fBadge.innerHTML = S.formulaMode === "eq1_paper"
-      ? `<span>Eq. [1]: E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub></span>`
-      : `<span>Std DFT: E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span>`;
+      ? `<span>E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub></span>`
+      : `<span>E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span>`;
   }
 
   const tb = document.getElementById("fe-cases-tbody");

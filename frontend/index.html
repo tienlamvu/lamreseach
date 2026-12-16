@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=305"
-    onerror="this.href='/static/styles.css?v=305'" />
+  <link rel="stylesheet" href="styles.css?v=306"
+    onerror="this.href='/static/styles.css?v=306'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8065,8 +8065,8 @@
                   <label class="castep-field-lbl" for="fe-formula-mode">Energy Formula</label>
                   <select id="fe-formula-mode" class="castep-input" style="font-weight:700;"
                     onchange="onFeControlChange()">
-                    <option value="zn_std" selected>Std: E_doped − E_pure − ΣΔnᵢμᵢ</option>
-                    <option value="eq1_paper">Eq.[1]: E_pure − E_doped + ΣΔnᵢμᵢ</option>
+                    <option value="zn_std" selected>E_f = E_doped − E_pure − ΣΔnᵢμᵢ</option>
+                    <option value="eq1_paper">E_defect = E_pure − E_doped + ΣΔnᵢμᵢ</option>
                   </select>
                 </div>
                 <div class="pd-side-grid-2">
@@ -8261,12 +8261,14 @@
                   </div>
                 </div>
 
-                <!-- 4-View Tabs -->
+                <!-- 5-View Tabs -->
                 <div class="sv-view-tab-bar" id="fe-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-fe-view="chem_pot"
                     onclick="setFeStudioView('chem_pot')"><span>📈 E<sub>F</sub> vs Chem. Potential (μ<sub>X</sub>)</span></button>
+                  <button type="button" class="sv-view-tab-btn" data-fe-view="stab_profile"
+                    onclick="setFeStudioView('stab_profile')"><span>📊 Final E &amp; E<sub>F</sub> (a)(b)</span></button>
                   <button type="button" class="sv-view-tab-btn" data-fe-view="rich_poor"
-                    onclick="setFeStudioView('rich_poor')"><span>📊 Rich vs Poor Bars</span></button>
+                    onclick="setFeStudioView('rich_poor')"><span>🏛️ Rich vs Poor Bars</span></button>
                   <button type="button" class="sv-view-tab-btn" data-fe-view="field_sweep"
                     onclick="setFeStudioView('field_sweep')"><span>⚡ E-Field / Fermi E<sub>F</sub></span></button>
                   <button type="button" class="sv-view-tab-btn" data-fe-view="conc_temp"
@@ -8299,7 +8301,7 @@
                   <div>
                     <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Defect / Electric-Field Formation Energies</span>
                     <span id="fe-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
-                    <span id="fe-table-formula-pill" class="badge badge-amber" style="margin-left:6px; font-size:10.5px;"><span>Std DFT: E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span></span>
+                    <span id="fe-table-formula-pill" class="badge badge-amber" style="margin-left:6px; font-size:10.5px;"><span>E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span></span>
                   </div>
                   <div class="pd-table-sort-bar">
                     <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(true)">✓ All</button>
@@ -13515,8 +13517,8 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="formation_energy.js?v=305"
-    onerror="this.src='/static/formation_energy.js?v=305'"></script>
+  <script src="formation_energy.js?v=306"
+    onerror="this.src='/static/formation_energy.js?v=306'"></script>
   <script src="xrd_simulator.js?v=288"
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"
