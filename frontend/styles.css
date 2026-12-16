@@ -25462,15 +25462,130 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   padding: 14px 16px;
 }
 .cv-conf-map-viewport {
+  position: relative;
   border-radius: 10px;
-  border: 1px solid #dbeafe;
-  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
+  border: 1px solid #cbdcf0;
+  background: linear-gradient(180deg, #eef6ff 0%, #e1eefb 100%);
   overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+.cv-conf-map-viewport.is-panning {
+  cursor: grabbing;
+}
+.cv-conf-map-viewport.is-boxing {
+  cursor: crosshair;
 }
 .cv-conf-svg {
   width: 100%;
   height: auto;
   display: block;
+}
+.cv-map-country {
+  transition: fill 0.16s ease, stroke-opacity 0.16s ease;
+}
+.cv-map-country:hover {
+  fill: #dfe8f3;
+}
+.cv-map-vietnam-path {
+  transition: filter 0.18s ease, fill 0.18s ease;
+}
+.cv-map-vietnam-group:hover .cv-map-vietnam-path {
+  filter: brightness(1.06);
+}
+.cv-conf-arc {
+  animation: cvMapArcDash 1.8s linear infinite;
+}
+@keyframes cvMapArcDash {
+  from { stroke-dashoffset: 11; }
+  to { stroke-dashoffset: 0; }
+}
+.cv-conf-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cvMapPinPulse 2.4s ease-out infinite;
+}
+@keyframes cvMapPinPulse {
+  0% { transform: scale(0.86); opacity: 0.42; }
+  70% { transform: scale(1.38); opacity: 0.08; }
+  100% { transform: scale(1.52); opacity: 0; }
+}
+.cv-map-box-overlay {
+  position: absolute;
+  display: none;
+  border: 1.5px dashed var(--cv-accent, #b45309);
+  background: rgba(29, 78, 216, 0.10);
+  pointer-events: none;
+  z-index: 6;
+}
+.cv-map-hud-zoom {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.10);
+  z-index: 5;
+}
+.cv-map-hud-btn {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #1e293b;
+  width: 24px;
+  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.cv-map-hud-btn:hover {
+  background: #f8fafc;
+  border-color: var(--cv-accent, #b45309);
+  color: var(--cv-accent, #b45309);
+}
+.cv-map-zoom-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  padding: 0 5px;
+  min-width: 34px;
+  text-align: center;
+}
+@media (max-width: 560px) {
+  .cv-map-hud-zoom {
+    right: 5px;
+    bottom: 5px;
+    padding: 2px 4px;
+    gap: 2px;
+    border-radius: 7px;
+  }
+  .cv-map-hud-btn {
+    width: 19px;
+    height: 18px;
+    min-width: 0;
+    min-height: 0;
+    font-size: 11px;
+    border-radius: 4px;
+  }
+  .cv-map-zoom-badge {
+    font-size: 9.5px;
+    min-width: 26px;
+    padding: 0 3px;
+  }
 }
 .cv-conf-detail-box {
   margin-top: 10px;
