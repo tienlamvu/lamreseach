@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T12:47:08.827Z",
+  "exported_at": "2026-12-16T12:47:58.327Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -12966,6 +12966,48 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797425244458_w6u1f",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec3",
+      "lectureNum": 3,
+      "lectureTitle": "L3: Bloch & PW/PP",
+      "quizTitle": "Lecture 3 Mastery Check: Bloch Waves, Cutoffs & Slab Geometry",
+      "attemptNum": 2,
+      "score": 1,
+      "total": 10,
+      "pct": 10,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 31,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "caution",
+        "label": "Caution (Switched)",
+        "totalSwitches": 1,
+        "tabSwitches": 1,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 8,
+        "events": [
+          {
+            "type": "tab",
+            "label": "Switched browser tab / minimized window",
+            "atSec": 5
+          }
+        ]
+      },
+      "submittedAtIso": "2026-12-16T12:47:56.255Z",
+      "submittedAtLocal": "2026-12-16 21:47:56"
+    },
     {
       "id": "dftq_1797424263079_zbwyx",
       "userEmail": "lamvt.skku@gmail.com",
