@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T07:14:33.451Z",
+  "exported_at": "2026-12-16T07:16:58.376Z",
   "profile": {
     "publications": [
       {
@@ -341,17 +341,20 @@
     "weekly_report_visibility": "Public",
     "weekly_report_allowed_users": [],
     "google_client_id": "973243021804-duchlur7n8hu5lh2f684cid9nufor61v.apps.googleusercontent.com",
-    "bio": "",
-    "research_focus": "",
+    "bio": "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena.",
+    "research_focus": "Solid-State Physics, Multiferroic Materials, 2D Semiconductors",
     "skills": {
       "_cv_ui": {
-        "theme": "amber",
+        "theme": "sapphire",
         "headerStyle": "editorial",
         "avatarShape": "portrait",
         "enableMotion": true,
         "showQuickNav": true,
         "showIntro": true,
         "showCharts": true,
+        "showKpis": true,
+        "showContact": true,
+        "density": "comfortable",
         "introHeading": "About Me & Research Introduction",
         "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
         "introHighlights": [
@@ -370,7 +373,9 @@
           "conferences",
           "awards"
         ],
-        "hiddenSections": []
+        "hiddenSections": [
+          "awards"
+        ]
       },
       "synthesis": "CVD, Sol-gel methods",
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS, HR-TEM, XPS, Raman",
