@@ -105,7 +105,7 @@ let _cvScrollSpyRaf = 0;
 let _cvStarUid = 0;
 
 const CV_CONF_STATE = {
-  viewMode: "both",       // "both" | "list" | "map"
+  viewMode: "list",       // "list" | "map"
   mapRegion: "focus",     // "focus" (auto-zoomed to venues) | "vietnam" | "world"
   selectedIdx: 0,
   customViewBox: null     // { vx, vy, w, h } set interactively via pan/zoom
@@ -633,7 +633,7 @@ function renderAcademicCvSheet(prof) {
 
   const isClassicHdr = cfg.headerStyle === "editorial";
   const avatarHtml = cfg.avatarShape === "hidden" ? "" : `
-    <div class="cv-avatar-wrap">
+    <div class="cv-avatar-wrap ${cfg.avatarShape === "circle" ? "cv-avatar-wrap-circle" : ""}">
       <img src="profile_photo.jpg" alt="${escapeHtml(prof.full_name || "Vu Tien Lam")}"
         class="cv-avatar-img ${cfg.avatarShape === "circle" ? "cv-avatar-circle" : ""}"
         onerror="if(this.src.indexOf('/static/')===-1){this.src='/static/profile_photo.jpg';}else{this.parentElement.style.display='none';}" />
@@ -642,9 +642,13 @@ function renderAcademicCvSheet(prof) {
 
   const showKpis = cfg.showKpis !== false;
   const showContact = cfg.showContact !== false;
-  const kpiStripHtml = (showKpis || prof.orcid_id) ? `
+  const eyebrowRowHtml = (cfg.customBadge || prof.orcid_id) ? `
+        <div class="cv-hero-eyebrow-row">
+          ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
+          ${prof.orcid_id ? `<a href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener" class="cv-orcid-chip">🟢 ORCID: ${escapeHtml(prof.orcid_id)} ↗</a>` : ""}
+        </div>` : "";
+  const kpiStripHtml = showKpis ? `
         <div class="cv-hero-kpi-strip">
-          ${showKpis ? `
           <div class="cv-kpi-chip cv-glow-card">
             <span class="cv-kpi-num cv-count-up" data-target="${Number(prof.total_citations) || 0}">${Number(prof.total_citations) || 0}</span>
             <span class="cv-kpi-lbl">Citations</span>
@@ -660,8 +664,7 @@ function renderAcademicCvSheet(prof) {
           <div class="cv-kpi-chip cv-glow-card">
             <span class="cv-kpi-num cv-count-up" data-target="${pubList.length}">${pubList.length}</span>
             <span class="cv-kpi-lbl">Papers</span>
-          </div>` : ""}
-          ${prof.orcid_id ? `<a href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener" class="cv-orcid-chip">🟢 ORCID: ${escapeHtml(prof.orcid_id)} ↗</a>` : ""}
+          </div>
         </div>` : "";
   const contactBoxHtml = showContact ? `
       <div class="cv-contact-box cv-glow-card ${isClassicHdr ? "" : "cv-contact-glass"}">
@@ -674,8 +677,8 @@ function renderAcademicCvSheet(prof) {
   const headerHtml = `
     <div class="cv-hero-card cv-header-block cv-header-${cfg.headerStyle} cv-reveal cv-in-view">
       ${avatarHtml}
-      <div style="flex:1; min-width:250px;">
-        ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
+      <div class="cv-hero-main">
+        ${eyebrowRowHtml}
         <div class="cv-name">${escapeHtml(prof.full_name || "Vu Tien Lam")}</div>
         <div class="cv-role">${escapeHtml(prof.title_role || "Ph.D. Researcher in Materials Science & Engineering")}</div>
         <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")}${prof.advisor ? ` • Advisor: <strong>${escapeHtml(prof.advisor)}</strong>` : ""}</div>
@@ -1297,7 +1300,7 @@ function _cvRefreshConferencesDom() {
 }
 
 function setCvConfViewMode(mode) {
-  CV_CONF_STATE.viewMode = mode || "both";
+  CV_CONF_STATE.viewMode = mode === "map" ? "map" : "list";
   _cvRefreshConferencesDom();
 }
 window.setCvConfViewMode = setCvConfViewMode;
@@ -1408,14 +1411,14 @@ function _cvBuildConferenceWorldMapHtml(confList, pal) {
 
   const vietnamShowcaseSvg = `
     <g class="cv-map-vietnam-group" style="cursor:pointer;" onclick="setCvConfMapRegion('vietnam')">
-      ${vnCountry ? `<path class="cv-map-country cv-map-vietnam-path" d="${vnCountry.d}" fill="url(#cv-vn-red-grad)" stroke="#991b1b" stroke-width="1.05" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>🇻🇳 Việt Nam (Homeland)</strong><br/>Bao gồm Quần đảo Hoàng Sa &amp; Trường Sa<br/><em>Click to focus Việt Nam</em>"/>` : ""}
+      ${vnCountry ? `<path class="cv-map-country cv-map-vietnam-path" d="${vnCountry.d}" fill="url(#cv-vn-red-grad)" stroke="#991b1b" stroke-width="1.05" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>Việt Nam</strong>"/>` : ""}
       <g class="cv-map-scalable" data-star-mode="1" data-ax="${vnStarPt.x.toFixed(2)}" data-ay="${vnStarPt.y.toFixed(2)}" transform="translate(${vnStarPt.x.toFixed(2)}, ${vnStarPt.y.toFixed(2)}) scale(${starScale.toFixed(4)})" pointer-events="none">
         <polygon points="${vnStarLocalPts}" fill="#ffdf00" stroke="#991b1b" stroke-width="0.14" stroke-linejoin="round"/>
       </g>
-      <g class="cv-vn-hoangsa" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>🇻🇳 Quần đảo Hoàng Sa (Việt Nam)</strong><br/>Paracel Islands">
+      <g class="cv-vn-hoangsa" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>Việt Nam</strong>">
         <path class="cv-map-vietnam-path" d="${hsIslandPath}" fill="url(#cv-vn-red-grad)" stroke="#991b1b" stroke-width="0.65" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
       </g>
-      <g class="cv-vn-truongsa" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>🇻🇳 Quần đảo Trường Sa (Việt Nam)</strong><br/>Spratly Islands">
+      <g class="cv-vn-truongsa" onmousemove="_cvShowChartTooltip(event, this.dataset.tip)" onmouseleave="_cvHideChartTooltip()" data-tip="<strong>Việt Nam</strong>">
         <path class="cv-map-vietnam-path" d="${tsIslandPath}" fill="url(#cv-vn-red-grad)" stroke="#991b1b" stroke-width="0.65" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
       </g>
     </g>
@@ -1608,9 +1611,9 @@ function _cvBuildConferenceWorldMapHtml(confList, pal) {
 }
 
 function _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal) {
-  const mode = CV_CONF_STATE.viewMode || "both";
-  const showMap = mode === "both" || mode === "map";
-  const showList = mode === "both" || mode === "list";
+  const mode = CV_CONF_STATE.viewMode === "map" ? "map" : "list";
+  const showMap = mode === "map";
+  const showList = mode === "list";
 
   const listHtml = confList.length === 0
     ? `<div style="font-size:13px; color:var(--text-muted); font-style:italic;">No conference presentations listed yet.</div>`
@@ -1621,7 +1624,7 @@ function _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal) {
           return `
           <div class="cv-tl-item cv-reveal">
             <div class="cv-tl-marker"></div>
-            <div class="cv-tl-card cv-glow-card ${CV_CONF_STATE.selectedIdx === i && showMap ? "cv-tl-card-focused" : ""}" onclick="if(CV_CONF_STATE.viewMode!=='list') selectCvConfMarker(${i})">
+            <div class="cv-tl-card cv-glow-card ${CV_CONF_STATE.selectedIdx === i && showMap ? "cv-tl-card-focused" : ""}" onclick="if(CV_CONF_STATE.viewMode==='map') selectCvConfMarker(${i})">
               <div class="cv-entry-head">
                 <span>🎤 ${escapeHtml(c.title)}</span>
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -1645,7 +1648,6 @@ function _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal) {
       <span>${numStr}. Conference Presentations &amp; Seminars</span>
       <div class="no-print" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <div class="cv-conf-view-bar">
-          <button type="button" class="cv-conf-view-btn ${mode === "both" ? "active" : ""}" onclick="setCvConfViewMode('both')">◫ List &amp; Map</button>
           <button type="button" class="cv-conf-view-btn ${mode === "list" ? "active" : ""}" onclick="setCvConfViewMode('list')">📋 List</button>
           <button type="button" class="cv-conf-view-btn ${mode === "map" ? "active" : ""}" onclick="setCvConfViewMode('map')">🗺️ World Map</button>
         </div>
@@ -1653,7 +1655,7 @@ function _cvRenderConferencesSectionInnerHtml(numStr, confList, rawConf, pal) {
       </div>
     </div>
     ${showMap ? _cvBuildConferenceWorldMapHtml(confList, pal) : ""}
-    ${showList ? `<div style="${showMap ? "margin-top:14px;" : ""}">${listHtml}</div>` : ""}
+    ${showList ? `<div>${listHtml}</div>` : ""}
   `;
 }
 
