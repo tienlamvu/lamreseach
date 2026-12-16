@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T06:00:45.782Z",
+  "exported_at": "2026-12-16T06:57:46.364Z",
   "profile": {
     "publications": [
       {
@@ -345,7 +345,7 @@
     "research_focus": "",
     "skills": {
       "_cv_ui": {
-        "theme": "emerald",
+        "theme": "amber",
         "headerStyle": "editorial",
         "avatarShape": "portrait",
         "enableMotion": true,
