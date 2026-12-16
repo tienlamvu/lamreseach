@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=303"
-    onerror="this.href='/static/styles.css?v=303'" />
+  <link rel="stylesheet" href="styles.css?v=305"
+    onerror="this.href='/static/styles.css?v=305'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8044,7 +8044,7 @@
                 <div class="pd-side-field" style="margin-top:6px;">
                   <button type="button" class="btn btn-outline btn-sm" style="width:100%; font-size:11.5px;"
                     onclick="loadFormationEnergyDemo('mosse_efield')"
-                    title="Load 9-point Janus MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)">⚡ Load MoSSe E-Field Demo (−0.8..+0.8 V/Å)</button>
+                    title="Load 9-point Janus MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)">⚡ MoSSe E-Field Demo (±0.8 V/Å)</button>
                 </div>
                 <div class="pd-fmt-strip" style="margin-top:5px;">
                   <span class="pd-fmt-pill">*.castep</span>
@@ -8060,6 +8060,14 @@
               <div class="pd-side-card">
                 <div class="pd-side-hd">
                   <span>⚗️ Chem. Potential Setup</span>
+                </div>
+                <div class="pd-side-field" style="margin-bottom:6px;">
+                  <label class="castep-field-lbl" for="fe-formula-mode">Energy Formula</label>
+                  <select id="fe-formula-mode" class="castep-input" style="font-weight:700;"
+                    onchange="onFeControlChange()">
+                    <option value="zn_std" selected>Std: E_doped − E_pure − ΣΔnᵢμᵢ</option>
+                    <option value="eq1_paper">Eq.[1]: E_pure − E_doped + ΣΔnᵢμᵢ</option>
+                  </select>
                 </div>
                 <div class="pd-side-grid-2">
                   <div class="pd-side-field">
@@ -8291,6 +8299,7 @@
                   <div>
                     <span style="font-size:14px; font-weight:800; color:#0f172a;">📋 Defect / Electric-Field Formation Energies</span>
                     <span id="fe-cases-badge" class="badge badge-blue" style="margin-left:8px;">0 cases</span>
+                    <span id="fe-table-formula-pill" class="badge badge-amber" style="margin-left:6px; font-size:10.5px;"><span>Std DFT: E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span></span>
                   </div>
                   <div class="pd-table-sort-bar">
                     <button type="button" class="pd-sort-btn" onclick="toggleAllFeCases(true)">✓ All</button>
@@ -8305,6 +8314,7 @@
                     <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
                       <tr>
                         <th style="width:32px; text-align:center; text-transform:none;">On</th>
+                        <th style="text-transform:none;" title="Thermodynamic stability ranking based on lowest physical energy (rank #1 = most stable)">Stability</th>
                         <th style="text-transform:none;" title="Click any defect name below to rename both table object &amp; plot legend">Defect / Legend</th>
                         <th style="text-transform:none;">Folder / Case</th>
                         <th style="text-transform:none;">Δn<sub>i</sub></th>
@@ -8318,7 +8328,7 @@
                       </tr>
                     </thead>
                     <tbody id="fe-cases-tbody">
-                      <tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>
+                      <tr><td colspan="12" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -8331,7 +8341,12 @@
                     <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
                       ⚛️ Elemental Chemical Potential References (μ<sub>i</sub> = μ<sub>i</sub>⁰ + Δμ<sub>i</sub>)
                     </div>
-                    <div class="pd-table-sort-bar">
+                    <div class="pd-table-sort-bar" style="flex-wrap:wrap; row-gap:6px;">
+                      <input type="text" id="fe-add-el-input" class="castep-input-sm" maxlength="3" placeholder="El (e.g. Ti)"
+                        style="width:90px; padding:2px 7px; font-size:11px;"
+                        onkeydown="if(event.key==='Enter'){event.preventDefault();addFeManualElementRef();}" />
+                      <button type="button" class="pd-sort-btn" onclick="addFeManualElementRef()"
+                        title="Auto-generate μ⁰ chemical potential &amp; crystal reference for any element (H..U)">+ Element</button>
                       <button type="button" class="pd-sort-btn" onclick="openFeRefGeneratorModal()"
                         title="Auto-generate ready-to-run CASTEP elemental reference inputs (.cell/.param) matched to your structure">⚙️ Preview / Edit Refs</button>
                       <button type="button" class="pd-sort-btn active" onclick="downloadAllFeRefInputsZip()"
@@ -8356,6 +8371,7 @@
                       </tbody>
                     </table>
                   </div>
+                  <div id="fe-competing-phases-box" style="display:none;"></div>
                 </div>
               </div>
             </div><!-- /.pd-main-stage -->
@@ -10591,7 +10607,7 @@
           </div>
           <div class="cv-banner-actions">
             <span class="badge badge-amber no-print" id="cv-exclusive-owner-notice"
-              style="background:rgba(245,158,11,0.2); color:#fde68a; border:1px solid #f59e0b; padding:5px 10px; font-size:11.5px; white-space:nowrap;">
+              style="background:rgba(245,158,11,0.2); color:#fde68a; border:1px solid #f59e0b; padding:5px 10px; font-size:11.5px; white-space:normal; line-height:1.35; text-align:left; max-width:100%;">
               🔒 Exclusive to Administrator (Read-Only for Personal Accounts)
             </span>
             <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
@@ -13499,8 +13515,8 @@
     onerror="this.src='/static/potential_polar.js?v=278'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="formation_energy.js?v=304"
-    onerror="this.src='/static/formation_energy.js?v=304'"></script>
+  <script src="formation_energy.js?v=305"
+    onerror="this.src='/static/formation_energy.js?v=305'"></script>
   <script src="xrd_simulator.js?v=288"
     onerror="this.src='/static/xrd_simulator.js?v=288'"></script>
   <script src="mae_analyzer.js?v=287"

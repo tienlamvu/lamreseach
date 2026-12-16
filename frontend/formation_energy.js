@@ -17,6 +17,7 @@ window.FE_STUDIO_STATE = {
   energyPref: "auto",     // "auto" | "disp" | "corrected" | "zeroK" | "final" | "free"
   resolvedAutoEnergyKey: "auto",
   axisElement: "Mo",      // Swept element X on x-axis (Δμ_X)
+  formulaMode: "zn_std",  // "zn_std": E_doped - E_pure - Σ Δn_i μ_i | "eq1_paper": E_pure - E_doped + Σ Δn_i μ_i
   muMin: -1.52,
   muMax: 0.0,
   boundX: -1.02,
@@ -33,6 +34,8 @@ window.FE_STUDIO_STATE = {
   fieldAxisName: "Electric field",
   fieldAxisUnit: "V/Å",
   sortMode: "min_ef",     // "min_ef" | "name" | "param"
+  competingPhases: [],    // Competing binary/ternary CASTEP phases for multiphase equilibrium bounds
+  multiphaseInfo: null,
   bound: false,
   nextId: 1,
   activeDemo: "",
@@ -61,33 +64,45 @@ const FE_DEFAULT_LINE_PALETTE = [
 // Standard approximate cohesive/molecular binding energies per atom relative to isolated pseudo-atom (eV/atom).
 // Used ONLY as a provisional baseline together with each .castep file's exact pseudo-atomic energy when user has not uploaded bulk/gas + Element Refs.
 const FE_COHESIVE_EV = {
-  H: -2.26, Li: -1.65, Be: -3.32, B: -5.81, C: -7.37, N: -4.92, O: -2.60, F: -1.60,
-  Na: -1.11, Mg: -1.51, Al: -3.39, Si: -4.63, P: -3.43, S: -2.85, Cl: -1.40,
+  H: -2.26, He: 0.00, Li: -1.65, Be: -3.32, B: -5.81, C: -7.37, N: -4.92, O: -2.60, F: -1.60, Ne: 0.00,
+  Na: -1.11, Mg: -1.51, Al: -3.39, Si: -4.63, P: -3.43, S: -2.85, Cl: -1.40, Ar: 0.00,
   K: -0.93, Ca: -1.84, Sc: -3.90, Ti: -4.85, V: -5.31, Cr: -4.10, Mn: -2.92, Fe: -4.28,
   Co: -4.39, Ni: -4.44, Cu: -3.49, Zn: -1.35, Ga: -2.81, Ge: -3.85, As: -2.96,
-  Se: -2.46, Br: -1.18, Zr: -6.25, Nb: -7.57, Mo: -6.82, Ru: -6.74, Rh: -5.75, Pd: -3.89,
-  Ag: -2.95, Cd: -1.16, In: -2.52, Sn: -3.14, Sb: -2.75, Te: -2.19, I: -1.11,
+  Se: -2.46, Br: -1.18, Kr: 0.00, Rb: -0.85, Sr: -1.72, Y: -4.37, Zr: -6.25, Nb: -7.57,
+  Mo: -6.82, Tc: -6.85, Ru: -6.74, Rh: -5.75, Pd: -3.89, Ag: -2.95, Cd: -1.16, In: -2.52,
+  Sn: -3.14, Sb: -2.75, Te: -2.19, I: -1.11, Xe: 0.00, Cs: -0.80, Ba: -1.90,
+  La: -4.47, Ce: -4.32, Pr: -3.70, Nd: -3.40, Pm: -3.00, Sm: -2.14, Eu: -1.86, Gd: -4.14,
+  Tb: -4.05, Dy: -3.04, Ho: -3.14, Er: -3.29, Tm: -2.42, Yb: -1.60, Lu: -4.43,
   Hf: -6.44, Ta: -8.10, W: -8.90, Re: -8.03, Os: -8.17, Ir: -6.94, Pt: -5.84, Au: -3.81,
-  Pb: -2.03, Bi: -2.18
+  Hg: -0.67, Tl: -1.88, Pb: -2.03, Bi: -2.18, Th: -6.20, U: -5.55
 };
 
 const FE_ANION_SET = new Set(["C", "N", "O", "F", "P", "S", "Cl", "As", "Se", "Br", "Te", "I"]);
 
 const FE_COMMON_REF_HINTS = {
-  H: "H2 molecule", B: "α-B", C: "Graphite/Diamond", N: "N2 gas (in box)", O: "O2 gas",
-  F: "F2 gas", Si: "Diamond Si", P: "Black P", S: "α-S8", Ti: "HCP Ti",
-  Mo: "BCC Mo", W: "BCC W", Se: "Trigonal Se", Te: "Trigonal Te"
+  H: "H2 gas", B: "α-B12", C: "Graphite", N: "N2 gas", O: "O2 triplet gas", F: "F2 gas",
+  Si: "Diamond Si", P: "Black P", S: "Cyclo-S8/S6", Cl: "Cl2 gas", Ti: "HCP Ti", V: "BCC V",
+  Cr: "BCC Cr", Mn: "FCC Mn", Fe: "BCC Fe", Co: "HCP Co", Ni: "FCC Ni", Cu: "FCC Cu",
+  Zn: "HCP Zn", Ga: "α-Ga", Ge: "Diamond Ge", As: "R-3m As", Se: "Trigonal Se", Br: "Br2 gas",
+  Y: "HCP Y", Zr: "HCP Zr", Nb: "BCC Nb", Mo: "BCC Mo", Ru: "HCP Ru", Rh: "FCC Rh",
+  Pd: "FCC Pd", Ag: "FCC Ag", In: "Tetragonal In", Sn: "β-Sn", Sb: "R-3m Sb", Te: "Trigonal Te",
+  I: "I2 gas", La: "HCP La", Ce: "FCC Ce", Gd: "HCP Gd", Lu: "HCP Lu",
+  Hf: "HCP Hf", Ta: "BCC Ta", W: "BCC W", Re: "HCP Re", Os: "HCP Os", Ir: "FCC Ir", Pt: "FCC Pt", Au: "FCC Au", Bi: "R-3m Bi"
 };
 
-// Built-in DFT reference chemical potentials (last-resort fallback if only *.cell files without .castep pseudo-atom info are provided)
+// Built-in PBE elemental reference energies (eV/atom) covering Z=1..83 + Th, U for automatic fallback when CASTEP pseudo-atom/bulk data is absent
 const FE_FALLBACK_MU0 = {
-  H: -15.86, Li: -191.42, B: -78.15, C: -155.82, N: -273.65, O: -435.12, F: -662.40,
-  Na: -1309.50, Mg: -975.20, Al: -107.30, Si: -108.45, P: -183.12, S: -286.30, Cl: -409.10,
-  K: -764.10, Ca: -1005.30, Ti: -1604.20, V: -1956.80, Cr: -2375.60, Mn: -644.10, Fe: -867.20,
+  H: -15.86, He: -78.90, Li: -191.42, Be: -206.10, B: -78.15, C: -155.82, N: -273.65, O: -435.12, F: -662.40, Ne: -948.20,
+  Na: -1309.50, Mg: -975.20, Al: -107.30, Si: -108.45, P: -183.12, S: -286.30, Cl: -409.10, Ar: -573.40,
+  K: -764.10, Ca: -1005.30, Sc: -1272.40, Ti: -1604.20, V: -1956.80, Cr: -2375.60, Mn: -644.10, Fe: -867.20,
   Co: -1039.50, Ni: -1356.10, Cu: -1336.90, Zn: -1711.20, Ga: -2062.80, Ge: -109.10, As: -179.40,
-  Se: -254.95, Br: -367.20, Zr: -1291.40, Nb: -1564.90, Mo: -1924.80, Ru: -2590.10, Pd: -3460.50,
-  Ag: -1035.70, Sn: -96.50, Sb: -151.30, Te: -222.40, I: -332.50, W: -1868.40, Pt: -718.50,
-  Au: -912.60, Pb: -119.30, Bi: -162.80
+  Se: -254.95, Br: -367.20, Kr: -511.80, Rb: -693.80, Sr: -897.60, Y: -1091.30, Zr: -1291.40, Nb: -1564.90,
+  Mo: -1924.80, Tc: -2175.40, Ru: -2590.10, Rh: -3018.20, Pd: -3460.50, Ag: -1035.70, Cd: -1382.60, In: -128.90,
+  Sn: -96.50, Sb: -151.30, Te: -222.40, I: -332.50, Xe: -438.90, Cs: -632.50, Ba: -822.40,
+  La: -992.40, Ce: -1075.80, Pr: -1158.20, Nd: -1241.60, Pm: -1324.90, Sm: -1408.30, Eu: -1491.70, Gd: -1575.10,
+  Tb: -1658.40, Dy: -1741.80, Ho: -1825.20, Er: -1908.50, Tm: -1991.90, Yb: -2075.30, Lu: -1542.60,
+  Hf: -1220.40, Ta: -1512.80, W: -1868.40, Re: -2224.60, Os: -2630.50, Ir: -3096.20, Pt: -718.50, Au: -912.60,
+  Hg: -1158.40, Tl: -135.20, Pb: -119.30, Bi: -162.80, Th: -1392.00, U: -1462.50
 };
 
 function _feEsc(s) {
@@ -549,7 +564,7 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
   }
 
   if (role === "reference") {
-    let addedRefs = 0;
+    let addedRefs = 0, addedPhases = 0;
     parsed.forEach(rec => {
       const els = Object.keys(rec.counts || {});
       const eObj = _feSelectPreferredEnergy(rec, S.energyPref);
@@ -565,12 +580,31 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
           source: `${rec.name} (${rec.totalAtoms} at.)`
         };
         addedRefs++;
+      } else if (els.length >= 2 && rec.totalAtoms > 0 && Number.isFinite(eObj.val)) {
+        const { fu, zFu } = _feCountsReduceGcd(rec.counts);
+        S.competingPhases = (S.competingPhases || []).filter(p => p.formula !== rec.formula || p.name !== rec.name);
+        S.competingPhases.push({
+          id: S.nextId++,
+          name: rec.name,
+          formula: rec.formula || _feCountsToFormula(fu),
+          counts: { ...rec.counts },
+          fuCounts: fu,
+          zFu: Math.max(1, zFu || 1),
+          totalAtoms: rec.totalAtoms,
+          rec,
+          checked: true,
+          source: rec.name
+        });
+        addedPhases++;
       }
     });
     _feNormalizeElementRefsAndThermodynamics();
     renderFormationEnergyAll();
     if (typeof showToast === "function") {
-      showToast(addedRefs ? `Loaded ${addedRefs} CASTEP elemental reference(s) μ⁰!` : "No single-element CASTEP references detected in selection.", addedRefs ? "success" : "warn");
+      const msg = (addedRefs || addedPhases)
+        ? `Loaded ${addedRefs ? `${addedRefs} elemental ref(s) μ⁰` : ""}${addedRefs && addedPhases ? " & " : ""}${addedPhases ? `${addedPhases} competing phase(s)` : ""}!`
+        : "No single-element refs or competing phase CASTEP runs detected.";
+      showToast(msg, (addedRefs || addedPhases) ? "success" : "warn");
     }
     return;
   }
@@ -585,12 +619,12 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
     return;
   }
 
-  // role === "defect" (auto-detects Pristine + Defects + pure Elemental Refs if dropped together!)
-  let addedPrist = 0, addedCases = 0, addedRefs = 0;
+  // role === "defect" (auto-detects Pristine + Defects + pure Elemental Refs + Competing Phases if dropped together!)
+  let addedPrist = 0, addedCases = 0, addedRefs = 0, addedPhases = 0;
   const hostElCount = S.pristines[0] ? Object.keys(S.pristines[0].counts || {}).length : 0;
   for (const rec of parsed) {
     const els = Object.keys(rec.counts || {});
-    const nameSuggestsRef = /\b(ref|bulk|elem|gas|crystal|alpha|black|bcc|fcc|hcp|diamond|n2|o2|h2|mu0)\b/i.test(rec.name);
+    const nameSuggestsRef = /\b(ref|bulk|elem|gas|crystal|alpha|black|bcc|fcc|hcp|diamond|n2|o2|h2|mu0|phase|competing|secondary)\b/i.test(rec.name);
     const nameSuggestsDef = /defect|vac|v_|sub|inter|dop|\bimp\b/i.test(rec.name);
     if (els.length === 1 && rec.totalAtoms > 0 && !nameSuggestsDef && (nameSuggestsRef || hostElCount >= 2)) {
       const eObj = _feSelectPreferredEnergy(rec, S.energyPref);
@@ -605,6 +639,26 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
           source: `${rec.name} (${rec.totalAtoms} at.)`
         };
         addedRefs++;
+        continue;
+      }
+    }
+    if (els.length >= 2 && rec.totalAtoms > 0 && !nameSuggestsDef && nameSuggestsRef && !/pristine|perfect|host|pure|ideal/i.test(rec.name)) {
+      const eObj = _feSelectPreferredEnergy(rec, S.energyPref);
+      if (Number.isFinite(eObj.val)) {
+        const { fu, zFu } = _feCountsReduceGcd(rec.counts);
+        S.competingPhases.push({
+          id: S.nextId++,
+          name: rec.name,
+          formula: rec.formula || _feCountsToFormula(fu),
+          counts: { ...rec.counts },
+          fuCounts: fu,
+          zFu: Math.max(1, zFu || 1),
+          totalAtoms: rec.totalAtoms,
+          rec,
+          checked: true,
+          source: rec.name
+        });
+        addedPhases++;
         continue;
       }
     }
@@ -633,7 +687,7 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
   _feNormalizeElementRefsAndThermodynamics();
   renderFormationEnergyAll();
   if (typeof showToast === "function") {
-    showToast(`Loaded ${addedCases} case(s)${addedPrist ? `, ${addedPrist} pristine` : ""}${addedRefs ? `, ${addedRefs} ref(s)` : ""}.`, "success");
+    showToast(`Loaded ${addedCases} case(s)${addedPrist ? `, ${addedPrist} pristine` : ""}${addedRefs ? `, ${addedRefs} ref(s)` : ""}${addedPhases ? `, ${addedPhases} phase(s)` : ""}.`, "success");
   }
 }
 
@@ -642,6 +696,8 @@ function clearFormationEnergyData() {
   S.pristines = [];
   S.cases = [];
   S.elementRefs = {};
+  S.competingPhases = [];
+  S.multiphaseInfo = null;
   S.activeDemo = "";
   S.resolvedAutoEnergyKey = "auto";
   S.axisElement = "Mo";
@@ -681,6 +737,8 @@ function loadFormationEnergyDemo(mode = "mosi2n2p2") {
   S.pristines = [];
   S.cases = [];
   S.elementRefs = {};
+  S.competingPhases = [];
+  S.multiphaseInfo = null;
   S.nextId = 1;
   if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("fe-main-canvas");
 
@@ -891,24 +949,32 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
       if (Number.isFinite(val)) pseudoAtomPool[el] = val;
     });
   });
-  Object.values(S.elementRefs || {}).forEach(r => {
+  Object.entries(S.elementRefs || {}).forEach(([el, r]) => {
+    if (r?.sourceKind === "manual") elementsSet.add(el);
     if (r?.sourceKind === "ca_folder" && r.refRec) {
-      Object.entries(r.refRec.pseudoAtoms || {}).forEach(([el, val]) => {
-        if (Number.isFinite(val)) pseudoAtomPool[el] = val;
+      Object.entries(r.refRec.pseudoAtoms || {}).forEach(([pel, val]) => {
+        if (Number.isFinite(val)) pseudoAtomPool[pel] = val;
       });
     }
+  });
+  (S.competingPhases || []).forEach(p => {
+    Object.keys(p.counts || {}).forEach(el => elementsSet.add(el));
+    Object.entries(p.rec?.pseudoAtoms || {}).forEach(([pel, val]) => {
+      if (Number.isFinite(val)) pseudoAtomPool[pel] = val;
+    });
   });
   const els = Array.from(elementsSet);
   if (!els.length) {
     S.diagnostics = null;
     S.summary = null;
+    S.multiphaseInfo = null;
     return;
   }
 
   // Resolve ONE consistent energy convention across ALL runs when energyPref === "auto"
   let effectivePref = S.energyPref || "auto";
   if (effectivePref === "auto") {
-    const checkRecs = [...S.pristines, ...S.cases];
+    const checkRecs = [...S.pristines, ...S.cases, ...(S.competingPhases || []).map(p => p.rec).filter(Boolean)];
     Object.values(S.elementRefs || {}).forEach(r => {
       if (r?.sourceKind === "ca_folder" && r.refRec) checkRecs.push(r.refRec);
     });
@@ -992,7 +1058,21 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     return k === "ca_folder" || k === "manual" || k === "demo";
   });
 
-  // Auto-solve chemical potential tie-line along swept host axis xEl (keeping extrinsic dopants at Δμ=0!)
+  // Always compute ΔH_f for any loaded competing secondary phases
+  const activePhases = (S.competingPhases || []).filter(p => p.checked !== false && p.rec);
+  (S.competingPhases || []).forEach(p => {
+    if (!p.rec) return;
+    const eP = _feSelectPreferredEnergy(p.rec, effectivePref);
+    let sumMu0P = 0;
+    Object.entries(p.fuCounts || {}).forEach(([el, n]) => {
+      sumMu0P += n * (S.elementRefs[el]?.mu0 ?? 0);
+    });
+    p.energyVal = eP.val;
+    p.dHfPerFu = Number.isFinite(eP.val) ? ((eP.val / Math.max(1, p.zFu)) - sumMu0P) : null;
+    p.dHfPerAtom = (Number.isFinite(p.dHfPerFu) && p.totalAtoms) ? (p.dHfPerFu * p.zFu / p.totalAtoms) : null;
+  });
+
+  // Auto-solve chemical potential tie-line along swept host axis xEl (keeping extrinsic dopants at Δμ=0 unless limited by competing phases)
   const xEl = S.axisElement;
   if (!opts.preserveCustomSlopes && hostEls.length >= 2 && Number.isFinite(dHfPerFu)) {
     const xCount = Math.max(1, hostFuCounts[xEl] || 1);
@@ -1005,7 +1085,6 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     const oppPolarity = hostEls.filter(el => FE_ANION_SET.has(el) !== xIsAnion);
 
     if (oppPolarity.length > 0) {
-      // Physically natural cation-vs-anion tie-line (e.g. Mo+Si track +x, N+P balance -3/4 x)
       let sameStoich = 0;
       samePolarity.forEach(el => {
         sameStoich += Math.max(1, hostFuCounts[el] || 1);
@@ -1043,27 +1122,98 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
         S.showBoundLine = false;
       }
     }
-    // Extrinsic dopants (not in host) remain referenced at Δμ_dopant = 0 unless edited
-    els.forEach(el => {
-      if (!hostFuCounts[el] && S.elementRefs[el]) {
-        S.elementRefs[el].slopeA = 0;
-        S.elementRefs[el].constB = 0;
+
+    // Apply Multiphase Equilibrium phase-diagram constraints (pymatgen-style) from competing secondary phases
+    let multiphaseInfo = null;
+    if (activePhases.length) {
+      let xWinLo = S.muMin, xWinHi = S.muMax;
+      const limitingHost = [];
+      const limitingDopants = [];
+      activePhases.forEach(p => {
+        if (!Number.isFinite(p.dHfPerFu)) return;
+        const pEls = Object.keys(p.fuCounts || {});
+        const hostOnly = pEls.every(el => Boolean(hostFuCounts[el]));
+        if (hostOnly && hostEls.length >= 2) {
+          let coefA = 0, constSum = 0;
+          pEls.forEach(el => {
+            const ref = S.elementRefs[el];
+            const nFu = p.fuCounts[el] || 0;
+            coefA += nFu * (ref?.slopeA || 0);
+            constSum += nFu * (ref?.constB || 0);
+          });
+          const rhs = p.dHfPerFu - constSum;
+          if (Math.abs(coefA) > 1e-6) {
+            const xLim = rhs / coefA;
+            if (coefA > 0 && xLim < xWinHi) { xWinHi = xLim; limitingHost.push(`${p.formula} (max ${xLim.toFixed(2)})`); }
+            if (coefA < 0 && xLim > xWinLo) { xWinLo = xLim; limitingHost.push(`${p.formula} (min ${xLim.toFixed(2)})`); }
+          }
+        }
+      });
+      if (xWinHi > xWinLo + 0.02) {
+        if (xWinLo > S.muMin + 1e-3) { S.muMin = Number(xWinLo.toFixed(3)); if (!S.activeDemo && limitingHost.length) S.leftLabel = `${activePhases[0].formula}-eq`; }
+        if (xWinHi < S.muMax - 1e-3) { S.muMax = Number(xWinHi.toFixed(3)); }
       }
-    });
+      const xMidMp = 0.5 * (S.muMin + S.muMax);
+      els.forEach(el => {
+        if (hostFuCounts[el] || !S.elementRefs[el]) return;
+        let bestMid = 0, bestA = 0, bestB = 0, bestPhi = null;
+        activePhases.forEach(p => {
+          const nD = p.fuCounts?.[el] || 0;
+          if (nD <= 0 || !Number.isFinite(p.dHfPerFu)) return;
+          const others = Object.keys(p.fuCounts || {}).filter(k => k !== el);
+          if (!others.every(k => Boolean(hostFuCounts[k]))) return;
+          let sumA = 0, sumB = 0;
+          others.forEach(k => {
+            const nK = p.fuCounts[k] || 0;
+            const ref = S.elementRefs[k];
+            sumA += nK * (ref?.slopeA || 0);
+            sumB += nK * (ref?.constB || 0);
+          });
+          const candA = -sumA / nD;
+          const candB = (p.dHfPerFu - sumB) / nD;
+          const valMid = candA * xMidMp + candB;
+          if (valMid < bestMid) {
+            bestMid = valMid; bestA = candA; bestB = candB; bestPhi = p;
+          }
+        });
+        if (bestPhi && bestMid < -1e-4) {
+          S.elementRefs[el].slopeA = Number(bestA.toFixed(4));
+          S.elementRefs[el].constB = Number(bestB.toFixed(4));
+          S.elementRefs[el].limitingPhase = bestPhi.formula;
+          limitingDopants.push(`${el}←${bestPhi.formula}`);
+        } else {
+          S.elementRefs[el].slopeA = 0;
+          S.elementRefs[el].constB = 0;
+          S.elementRefs[el].limitingPhase = "";
+        }
+      });
+      multiphaseInfo = { activeCount: activePhases.length, limitingHost, limitingDopants };
+    } else {
+      els.forEach(el => {
+        if (!hostFuCounts[el] && S.elementRefs[el]) {
+          S.elementRefs[el].slopeA = 0;
+          S.elementRefs[el].constB = 0;
+          S.elementRefs[el].limitingPhase = "";
+        }
+      });
+    }
+    S.multiphaseInfo = multiphaseInfo;
   } else if (!opts.preserveCustomSlopes && hostEls.length === 1) {
     S.elementRefs[hostEls[0]].slopeA = 1.0;
     S.elementRefs[hostEls[0]].constB = 0.0;
     S.muMin = -1.0;
     S.muMax = 0.0;
+    S.multiphaseInfo = null;
   }
 
-  // Recompute Δn_i, neutral E_f(x), charged E_f(q, E_F), slopes & concentrations for all cases
+  // Recompute Δn_i, Std ZN & Paper Eq.[1] formation energies, slopes & concentrations for all cases
   const kB_eVK = 8.617333262e-5;
   const T = Math.max(1, Number(S.tempK) || 1000);
   const Ef = Number(S.fermiEv) || 0;
   const muMid = 0.5 * (S.muMin + S.muMax);
+  const useEq1 = S.formulaMode === "eq1_paper";
 
-  let bestMinEf = Infinity, bestCaseLabel = "—", bestCond = "—";
+  let bestPhysMin = Infinity, bestDispVal = null, bestCaseLabel = "—", bestCond = "—", bestCaseObj = null;
   let hasFieldSweep = false;
   const uniqParams = new Set();
 
@@ -1072,7 +1222,7 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     const eDefObj = _feSelectPreferredEnergy(c, effectivePref);
     const ePristObj = prist ? _feSelectPreferredEnergy(prist, effectivePref) : { val: null };
 
-    // Compute stoichiometry Δn_i
+    // Compute stoichiometry Δn_i = n_doped - n_pure
     const deltaN = {};
     if (prist) {
       els.forEach(el => {
@@ -1090,8 +1240,7 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     if (c.isDemo && Number.isFinite(c.validMinMu)) {
       curveStart = Math.max(S.muMin, c.validMinMu);
     } else if (S.clipAtBound && S.showBoundLine && Number.isFinite(S.boundX)) {
-      // If any element in deltaN has Δμ_i > 0 at muMin, clip strictly where Δμ_i <= 0!
-      for (const [el, dn] of Object.entries(deltaN)) {
+      for (const [el] of Object.entries(deltaN)) {
         const ref = S.elementRefs[el];
         if (!ref) continue;
         const valAtMin = ref.slopeA * S.muMin + ref.constB;
@@ -1103,55 +1252,82 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     }
     c.xStart = Math.min(S.muMax, curveStart);
 
-    // Base formation energy E_f0 = E_def - E_prist - sum(Δn_i * μ_i^0) + q*(E_VBM + E_F) + E_corr
-    let efIntercept = null; // E_f at Δμ_X = 0 (plus constB terms!)
-    let efSlopeX = 0;       // d(E_f)/d(Δμ_X) = -sum(Δn_i * slopeA_i)
+    // Physical Std DFT (Zhang-Northrup): E_f = E_doped - E_pure - sum(Δn_i * μ_i) + q*(E_VBM + E_F) + E_corr
+    // Paper Eq. [1]:                     E_def = E_pure - E_doped + sum(Δn_i * μ_i) [- q*(E_VBM + E_F) - E_corr]
+    let efStdIntercept = null, efStdSlopeX = 0;
+    let efEq1Intercept = null, efEq1SlopeX = 0;
     if (Number.isFinite(eDefObj.val) && Number.isFinite(ePristObj.val)) {
       let sumMu0AndB = 0;
       Object.entries(deltaN).forEach(([el, dn]) => {
         const ref = S.elementRefs[el];
         if (ref) {
           sumMu0AndB += dn * (ref.mu0 + (ref.constB || 0));
-          efSlopeX -= dn * (ref.slopeA || 0);
+          efStdSlopeX -= dn * (ref.slopeA || 0);
+          efEq1SlopeX += dn * (ref.slopeA || 0);
         }
       });
       const qTerm = (c.chargeQ || 0) * ((c.vbmEv || 0) + Ef) + (c.eCorrQ || 0);
-      efIntercept = eDefObj.val - ePristObj.val - sumMu0AndB + qTerm;
+      efStdIntercept = eDefObj.val - ePristObj.val - sumMu0AndB + qTerm;
+      efEq1Intercept = ePristObj.val - eDefObj.val + sumMu0AndB - qTerm;
     }
 
     c.eDefVal = eDefObj.val;
     c.eDefKind = eDefObj.kind;
     c.ePristVal = ePristObj.val;
-    c.efSlopeX = efSlopeX;
-    c.efAtZero = efIntercept; // E_f(Δμ_X = 0)
-    c.evalAtMuX = (x) => (Number.isFinite(efIntercept) ? (efIntercept + efSlopeX * x) : null);
+
+    c.efStdSlopeX = efStdSlopeX;
+    c.efStdAtZero = efStdIntercept;
+    c.evalStdAtMuX = (x) => (Number.isFinite(efStdIntercept) ? (efStdIntercept + efStdSlopeX * x) : null);
+    c.efStdAtLeft = c.evalStdAtMuX(c.xStart);
+    c.efStdAtBound = Number.isFinite(S.boundX) ? c.evalStdAtMuX(Math.max(c.xStart, S.boundX)) : c.evalStdAtMuX(muMid);
+    c.efStdAtRight = c.evalStdAtMuX(S.muMax);
+
+    c.efEq1SlopeX = efEq1SlopeX;
+    c.efEq1AtZero = efEq1Intercept;
+    c.evalEq1AtMuX = (x) => (Number.isFinite(efEq1Intercept) ? (efEq1Intercept + efEq1SlopeX * x) : null);
+
+    // Active plotted / displayed evaluation according to S.formulaMode
+    c.efSlopeX = useEq1 ? efEq1SlopeX : efStdSlopeX;
+    c.efAtZero = useEq1 ? efEq1Intercept : efStdIntercept;
+    c.evalAtMuX = useEq1 ? c.evalEq1AtMuX : c.evalStdAtMuX;
     c.efAtLeft = c.evalAtMuX(c.xStart);
     c.efAtBound = Number.isFinite(S.boundX) ? c.evalAtMuX(Math.max(c.xStart, S.boundX)) : c.evalAtMuX(muMid);
     c.efAtRight = c.evalAtMuX(S.muMax);
 
-    // Track concentration assuming ~1e15 cm^-2 (2D) or ~5e22 cm^-3 (3D) site density scaled cleanly
-    const nSites = 1e15;
-    const efForConc = Math.min(
-      Number.isFinite(c.efAtLeft) ? c.efAtLeft : 99,
-      Number.isFinite(c.efAtRight) ? c.efAtRight : 99
-    );
-    c.concMaxCm2 = efForConc < 30 ? nSites * Math.exp(-Math.max(-2, efForConc) / (kB_eVK * T)) : 0;
+    // Physical minimum formation energy (lower = thermodynamically MORE STABLE regardless of display formula sign!)
+    const physCands = [];
+    if (c.xStart <= S.muMin + 0.05 && Number.isFinite(c.efStdAtLeft)) physCands.push({ v: c.efStdAtLeft, disp: c.efAtLeft, cond: S.leftLabel });
+    if (Number.isFinite(c.efStdAtBound)) physCands.push({ v: c.efStdAtBound, disp: c.efAtBound, cond: S.showBoundLine ? S.boundLabel : "Mid" });
+    if (Number.isFinite(c.efStdAtRight)) physCands.push({ v: c.efStdAtRight, disp: c.efAtRight, cond: S.rightLabel });
+    const minPhysObj = physCands.length ? physCands.reduce((a, b) => (b.v < a.v ? b : a)) : { v: null, disp: null, cond: "—" };
+    c.efStdMin = minPhysObj.v;
+    c.concMaxCm2 = (Number.isFinite(c.efStdMin) && c.efStdMin < 30) ? (1e15 * Math.exp(-Math.max(-2, c.efStdMin) / (kB_eVK * T))) : 0;
 
-    if (c.checked && Number.isFinite(c.efAtRight) && c.efAtRight < bestMinEf) {
-      bestMinEf = c.efAtRight;
+    if (c.checked && Number.isFinite(c.efStdMin) && c.efStdMin < bestPhysMin) {
+      bestPhysMin = c.efStdMin;
+      bestDispVal = minPhysObj.disp;
       bestCaseLabel = c.defectLabel;
-      bestCond = `${S.rightLabel}`;
-    }
-    if (c.checked && Number.isFinite(c.efAtLeft) && c.efAtLeft < bestMinEf) {
-      bestMinEf = c.efAtLeft;
-      bestCaseLabel = c.defectLabel;
-      bestCond = c.xStart > S.muMin + 0.05 ? S.boundLabel : S.leftLabel;
+      bestCond = minPhysObj.cond;
+      bestCaseObj = c;
     }
     if (Number.isFinite(c.paramVal)) {
       uniqParams.add(c.paramVal.toFixed(4));
       if (c.paramSource === "EXTERNAL_EFIELD" || uniqParams.size >= 2) hasFieldSweep = true;
     }
   });
+
+  // Rank checked structures cleanly by physical thermodynamic stability (#1 Most Stable = lowest energy)
+  const rankable = S.cases
+    .filter(c => c.checked && Number.isFinite(c.efStdMin))
+    .sort((a, b) => (a.efStdMin - b.efStdMin) || ((a.efStdAtRight ?? 9e9) - (b.efStdAtRight ?? 9e9)) || ((a.eDefVal ?? 9e9) - (b.eDefVal ?? 9e9)));
+  S.cases.forEach(c => { c.stabRank = null; c.deltaEStab = null; });
+  if (rankable.length) {
+    const baseBest = rankable[0].efStdMin;
+    rankable.forEach((c, idx) => {
+      c.stabRank = idx + 1;
+      c.deltaEStab = Math.max(0, c.efStdMin - baseBest);
+    });
+  }
 
   // Reference comparison for zero-ref ΔE_f(E) in field sweep
   let maxDeltaEf = 0;
@@ -1214,9 +1390,12 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     clippedCount,
     dHfPerFu,
     dHfPerAtom: (Number.isFinite(dHfPerFu) && atomCountFu) ? dHfPerFu / atomCountFu : null,
-    bestMinEf: Number.isFinite(bestMinEf) ? bestMinEf : null,
+    bestMinEf: Number.isFinite(bestDispVal) ? bestDispVal : null,
+    bestStdEf: Number.isFinite(bestPhysMin) ? bestPhysMin : null,
     bestCaseLabel,
     bestCond,
+    bestCaseObj,
+    formulaMode: S.formulaMode || "zn_std",
     hasFieldSweep,
     maxDeltaEf,
     fieldMin,
@@ -1246,6 +1425,7 @@ function onFeControlChange() {
   const newAxis = gVal("fe-axis-element", S.axisElement);
   const axisChanged = newAxis !== S.axisElement && !S.activeDemo;
   S.energyPref = gVal("fe-energy-pref", S.energyPref);
+  S.formulaMode = gVal("fe-formula-mode", S.formulaMode || "zn_std");
   S.axisElement = newAxis;
   S.muMin = gNum("fe-mu-min", S.muMin);
   S.muMax = gNum("fe-mu-max", S.muMax);
@@ -1277,6 +1457,7 @@ function _feSyncControlsFromState() {
   const setV = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = String(val); };
   const setC = (id, chk) => { const el = document.getElementById(id); if (el) el.checked = Boolean(chk); };
   setV("fe-energy-pref", S.energyPref);
+  setV("fe-formula-mode", S.formulaMode || "zn_std");
   setV("fe-mu-min", S.muMin);
   setV("fe-mu-max", S.muMax);
   setV("fe-bound-x", S.boundX);
@@ -1317,6 +1498,46 @@ function _feUpdateElementSlope(el, field, rawVal) {
   }
 }
 window._feUpdateElementSlope = _feUpdateElementSlope;
+
+function addFeManualElementRef(rawEl) {
+  const S = window.FE_STUDIO_STATE;
+  const inp = document.getElementById("fe-add-el-input");
+  const clean = _feCleanElement(rawEl || inp?.value || "");
+  if (!clean || !FE_FALLBACK_MU0[clean]) {
+    if (typeof showToast === "function") showToast("Enter a valid element symbol (e.g. Ti, Fe, O, La, Se).", "warn");
+    return;
+  }
+  if (!S.elementRefs[clean]) {
+    S.elementRefs[clean] = {
+      mu0: FE_FALLBACK_MU0[clean],
+      slopeA: 0,
+      constB: 0,
+      minMu: null,
+      maxMu: 0,
+      sourceKind: "manual",
+      source: `Auto PBE Ref (${_feGetElementCrystalSpec(clean).title})`
+    };
+  }
+  if (inp) inp.value = "";
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+  if (typeof showToast === "function") showToast(`Added ${clean} chemical potential μ⁰ = ${S.elementRefs[clean].mu0.toFixed(2)} eV/at. (${_feGetElementCrystalSpec(clean).title})!`, "success");
+}
+window.addFeManualElementRef = addFeManualElementRef;
+
+function toggleFeCompetingPhaseChecked(id, chk) {
+  const p = (window.FE_STUDIO_STATE.competingPhases || []).find(x => x.id === id);
+  if (p) { p.checked = Boolean(chk); _feNormalizeElementRefsAndThermodynamics(); renderFormationEnergyAll(); }
+}
+window.toggleFeCompetingPhaseChecked = toggleFeCompetingPhaseChecked;
+
+function removeFeCompetingPhaseById(id) {
+  const S = window.FE_STUDIO_STATE;
+  S.competingPhases = (S.competingPhases || []).filter(x => x.id !== id);
+  _feNormalizeElementRefsAndThermodynamics();
+  renderFormationEnergyAll();
+}
+window.removeFeCompetingPhaseById = removeFeCompetingPhaseById;
 
 function _feDrawLegendBox(ctx, legX, legY, legW, items, st, px, py, pw, ph) {
   if (!items.length) return;
@@ -1427,9 +1648,10 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     const yBaseLo = Math.floor((yMinRaw - yPad) * 4) / 4;
     const yBaseHi = Math.ceil((yMaxRaw + yPad) * 4) / 4;
 
+    const yAxisEqLbl = S.formulaMode === "eq1_paper" ? "E_{defect} (eV)" : "E_{F} (eV)";
     const g = _feDrawBoxAxes(
       ctx, padL, padT, pw, ph, xBaseLo, xBaseHi, yBaseLo, yBaseHi,
-      `μ_{${S.axisElement}} (eV)`, "E_{F} (eV)", "", st, { vp, xTicks: 7, yTicks: 7, zeroXLine: false }
+      `μ_{${S.axisElement}} (eV)`, yAxisEqLbl, "", st, { vp, xTicks: 7, yTicks: 7, zeroXLine: false }
     );
     panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
 
@@ -1511,8 +1733,8 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       panels[0].baseY = [yBaseLo, yBaseHi];
     }
   } else if (S.activeView === "rich_poor") {
-    // 2. Grouped Column Chart comparing Limits (Left X-poor, Bound, Right X-rich)
-    const shown = [...active].sort((a, b) => (a.efAtRight ?? 99) - (b.efAtRight ?? 99)).slice(0, 14);
+    // 2. Grouped Column Chart comparing Limits (Left X-poor, Bound, Right X-rich), sorted most-stable-first
+    const shown = [...active].sort((a, b) => (a.stabRank ?? 9e9) - (b.stabRank ?? 9e9) || (a.efAtRight ?? 99) - (b.efAtRight ?? 99)).slice(0, 14);
     const ysAll = [0];
     shown.forEach(c => {
       if (Number.isFinite(c.efAtLeft)) ysAll.push(c.efAtLeft);
@@ -1521,9 +1743,10 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     });
     const yLo = Math.floor(Math.min(...ysAll) * 2) / 2;
     const yHi = Math.ceil((Math.max(...ysAll) + 0.6) * 2) / 2;
+    const yBarLbl = S.formulaMode === "eq1_paper" ? "E_{defect} (eV)" : "E_{F} (eV)";
     const g = _feDrawBoxAxes(
       ctx, padL, padT, pw, ph, 0, Math.max(1, shown.length), yLo, yHi,
-      "Defect / Case Index", "E_{F} (eV)", `${S.summary?.hostFormula || "Host"} Formation Energy Across Synthesis Limits`,
+      "Defect / Case Index", yBarLbl, `${S.summary?.hostFormula || "Host"} Formation Energy Across Synthesis Limits`,
       st, { vp, hideXTicks: true, zoomX: false, zoomY: true }
     );
     panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: false, zoomY: true });
@@ -1586,9 +1809,10 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       });
       const yLo = Math.floor(Math.min(...ysAll) * 4) / 4;
       const yHi = Math.ceil(Math.max(...ysAll) * 4) / 4;
+      const yFermiLbl = S.formulaMode === "eq1_paper" ? "E_{defect} (eV)" : "E_{F} (eV)";
       const g = _feDrawBoxAxes(
         ctx, padL, padT, pw, ph, 0, eGap, yLo, yHi,
-        "Fermi Level E_{F}^{elec} − E_{VBM} (eV)", "E_{F} (eV)",
+        "Fermi Level E_{F}^{elec} − E_{VBM} (eV)", yFermiLbl,
         `Defect Formation Energy vs Fermi Level (${S.rightLabel})`, st, { vp, xTicks: 6, yTicks: 6 }
       );
       panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
@@ -1638,9 +1862,10 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       });
       const yMinR = Math.min(...ysAll), yMaxR = Math.max(...ysAll);
       const yPad = Math.max(0.05, (yMaxR - yMinR) * 0.14);
+      const yBaseFieldLbl = S.formulaMode === "eq1_paper" ? `E_{defect} (eV) [${S.rightLabel}]` : `E_{F} (eV) [${S.rightLabel}]`;
       const g = _feDrawBoxAxes(
         ctx, padL, padT, pw, ph, xLoIn - xPad, xHiIn + xPad, yMinR - yPad, yMaxR + yPad,
-        `${S.fieldAxisName} (${S.fieldAxisUnit})`, S.showFieldDelta ? "ΔE_{F} = E_{F}(E) − E_{F}(0) (eV)" : `E_{F} (eV) [${S.rightLabel}]`,
+        `${S.fieldAxisName} (${S.fieldAxisUnit})`, S.showFieldDelta ? "ΔE_{F} = E_{F}(E) − E_{F}(0) (eV)" : yBaseFieldLbl,
         "Formation Energy vs Electric Field", st, { vp, xTicks: 6, yTicks: 6, zeroXLine: true }
       );
       panels.push({ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true });
@@ -1747,7 +1972,9 @@ function _feHandleCanvasHover(ev) {
       if (Math.abs(yPred - yVal) < bestDy) { bestDy = Math.abs(yPred - yVal); best = { c, yPred }; }
     }
     if (best) {
-      rd.innerHTML = `Δμ<sub>${_feEsc(window.FE_STUDIO_STATE.axisElement)}</sub> = <strong>${_feFmtFixed(xVal, 3)} eV</strong> &nbsp;|&nbsp; Nearest: <strong>${_feFormatDefectHtml(best.c.defectLabel)}</strong> → E<sub>F</sub> = <strong style="color:${best.c.color};">${_feFmtFixed(best.yPred, 3)} eV</strong> (slope ${_feFmtSigned(best.c.efSlopeX, 2)})`;
+      const feSym = window.FE_STUDIO_STATE.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>F</sub>";
+      const rkBadge = best.c.stabRank === 1 ? " • <strong>#1 Most Stable</strong>" : (best.c.stabRank ? ` • #${best.c.stabRank}` : "");
+      rd.innerHTML = `Δμ<sub>${_feEsc(window.FE_STUDIO_STATE.axisElement)}</sub> = <strong>${_feFmtFixed(xVal, 3)} eV</strong> &nbsp;|&nbsp; Nearest: <strong>${_feFormatDefectHtml(best.c.defectLabel)}</strong>${rkBadge} → ${feSym} = <strong style="color:${best.c.color};">${_feFmtFixed(best.yPred, 3)} eV</strong> (slope ${_feFmtSigned(best.c.efSlopeX, 2)})`;
     }
   } else {
     rd.innerHTML = `Cursor: x = <strong>${_feFmtFixed(xVal, 3)}</strong>, y = <strong>${_feFmtFixed(yVal, 3)}</strong>`;
@@ -1831,7 +2058,7 @@ function sortFeCases(mode) {
   S.sortMode = mode || "min_ef";
   if (mode === "name") S.cases.sort((a, b) => a.defectLabel.localeCompare(b.defectLabel));
   else if (mode === "param") S.cases.sort((a, b) => (a.paramVal ?? 9e9) - (b.paramVal ?? 9e9));
-  else S.cases.sort((a, b) => (a.efAtRight ?? 9e9) - (b.efAtRight ?? 9e9));
+  else S.cases.sort((a, b) => ((a.stabRank ?? 9e9) - (b.stabRank ?? 9e9)) || ((a.efStdAtRight ?? 9e9) - (b.efStdAtRight ?? 9e9)));
   renderFormationEnergyAll();
 }
 window.sortFeCases = sortFeCases;
@@ -1845,8 +2072,13 @@ function renderFormationEnergyAll() {
     if (!S.pristines.length && !S.cases.length) {
       ws.style.display = "none";
     } else {
-      ws.style.display = "block";
-      ws.innerHTML = `<strong>${_feFormatFormulaHtml(S.summary?.hostFormula || "System")}</strong> • ${S.pristines.length} pristine • ${S.cases.length} cases`;
+      ws.style.display = "flex";
+      ws.style.flexWrap = "wrap";
+      ws.style.alignItems = "center";
+      ws.style.justifyContent = "space-between";
+      ws.style.gap = "3px 8px";
+      const caseLbl = S.cases.length === 1 ? "case" : "cases";
+      ws.innerHTML = `<span style="white-space:nowrap;"><strong>${_feFormatFormulaHtml(S.summary?.hostFormula || "System")}</strong></span><span style="white-space:nowrap; font-size:11px; color:var(--text-secondary,#6b5d52);">${S.pristines.length} pristine &middot; ${S.cases.length} ${caseLbl}</span>`;
     }
   }
 
@@ -1865,11 +2097,16 @@ function renderFormationEnergyAll() {
       const modeTxt = sum.hasFieldSweep
         ? `E-Field Sweep [${_feFmtFixed(sum.fieldMin, 2)}, ${_feFmtFixed(sum.fieldMax, 2)}] ${_feEsc(S.fieldAxisUnit)}`
         : `${_feEsc(S.leftLabel)}${S.showBoundLine && S.boundLabel ? ` → ${_feEsc(S.boundLabel)}` : ""} → ${_feEsc(S.rightLabel)}`;
+      const feLblSym = S.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>F</sub>";
+      const eqModePill = S.formulaMode === "eq1_paper"
+        ? `Eq. [1]: E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub>`
+        : `Std DFT: E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub>`;
       strip.innerHTML =
         `<span><strong>Material:</strong> ${_feFormatFormulaHtml(sum.hostFormula)} (${S.pristines.length} pristine, ${S.cases.length} cases)</span>` +
         `<span>• <strong>Axis:</strong> Δμ<sub>${_feEsc(S.axisElement)}</sub> ∈ [${_feFmtFixed(S.muMin, 2)}, ${_feFmtFixed(S.muMax, 2)}] eV</span>` +
-        `<span style="display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11px; color:${modeCol}; background:${modeBg}; border:1px solid ${modeBdr};">${modeTxt}</span>` +
-        `<span>• <strong>Lowest E<sub>F</sub>:</strong> ${sum.bestMinEf !== null ? `${_feFormatDefectHtml(sum.bestCaseLabel)} (${_feFmtFixed(sum.bestMinEf, 3)} eV)` : "—"}</span>`;
+        `<span style="display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11px; color:${modeCol}; background:${modeBg}; border:1px solid ${modeBdr};"><span>${modeTxt}</span></span>` +
+        `<span style="display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11px; color:#92400e; background:#fef3c7; border:1px solid #fcd34d;"><span>${eqModePill}</span></span>` +
+        `<span>• <strong>#1 Most Stable:</strong> ${sum.bestMinEf !== null ? `${_feFormatDefectHtml(sum.bestCaseLabel)} (${feLblSym} = ${_feFmtFixed(sum.bestMinEf, 3)} eV)` : "—"}</span>`;
     }
   }
 
@@ -1910,19 +2147,20 @@ function renderFormationEnergyAll() {
       kpiGrid.innerHTML = "";
     } else {
       kpiGrid.style.display = "grid";
-      const activeList = S.cases.filter(c => c.checked && Number.isFinite(c.efAtRight));
-      const bestCase = activeList.reduce((acc, c) => {
-        const mn = Math.min(c.xStart <= S.muMin + 0.05 && Number.isFinite(c.efAtLeft) ? c.efAtLeft : 9e9, Number.isFinite(c.efAtRight) ? c.efAtRight : 9e9);
-        return (!acc || mn < acc.mn) ? { mn, c } : acc;
-      }, null)?.c || S.cases[0] || null;
+      const bestCase = sum.bestCaseObj || S.cases.find(c => c.checked && c.stabRank === 1) || S.cases[0] || null;
       const ePrefMap = { auto: "Auto", disp: "Dispersion Ecor", corrected: "Finite-Basis", zeroK: "Est. 0K", final: "Final E", free: "Free (E−TS)" };
       const shownEnergyMode = S.energyPref === "auto"
         ? `Auto (${ePrefMap[S.resolvedAutoEnergyKey] || "Best"})`
         : (ePrefMap[S.energyPref] || S.energyPref);
+      const isEq1 = S.formulaMode === "eq1_paper";
+      const kpi1Title = isEq1 ? "🏆 #1 Most Stable Structure (Eq. [1])" : "🏆 #1 Most Stable / Lowest E<sub>F</sub>";
+      const kpi1Note = isEq1
+        ? `Paper Eq. [1]: E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub> (ranked lowest physical energy E<sub>F</sub><sup>ZN</sup> = ${sum.bestStdEf !== null ? `${_feFmtFixed(sum.bestStdEf, 3)} eV` : "—"})`
+        : "Thermodynamically favored defect (lowest formation energy) &amp; Boltzmann c(T)";
 
       kpiGrid.innerHTML = `
         <div class="tr-kpi-card" style="border-top-color:#4f46e5;">
-          <div class="tr-kpi-hd" style="color:#4f46e5;">🏆 Lowest Formation Energy</div>
+          <div class="tr-kpi-hd" style="color:#4f46e5;">${kpi1Title}</div>
           <div class="tr-kpi-main" style="color:#3730a3;">${sum.bestMinEf !== null ? `${_feFmtFixed(sum.bestMinEf, 3)} <span class="tr-unit">eV (${_feFormatDefectHtml(sum.bestCaseLabel)} @ ${_feEsc(sum.bestCond)})</span>` : "—"}</div>
           <div class="tr-kpi-grid-rows">
             <span><strong>${_feEsc(S.leftLabel)}:</strong> ${bestCase ? (bestCase.xStart > S.muMin + 0.05 ? "Phase Clipped" : `${_feFmtFixed(bestCase.efAtLeft, 3)} eV`) : "—"}</span>
@@ -1930,7 +2168,7 @@ function renderFormationEnergyAll() {
             <span><strong>${_feEsc(S.rightLabel)}:</strong> ${bestCase ? `${_feFmtFixed(bestCase.efAtRight, 3)} eV` : "—"}</span>
             <span><strong>Max c(${S.tempK}K):</strong> ${bestCase ? `${_feFmtSciHtml(bestCase.concMaxCm2, 1)} cm⁻²` : "—"}</span>
           </div>
-          <div class="tr-kpi-note">Thermodynamically favored defect &amp; Boltzmann density N<sub>sites</sub>·exp(−E<sub>F</sub>/k<sub>B</sub>T)</div>
+          <div class="tr-kpi-note">${kpi1Note}</div>
         </div>
 
         <div class="tr-kpi-card" style="border-top-color:#059669;">
@@ -1987,20 +2225,35 @@ function renderFormationEnergyAll() {
   const thL = document.getElementById("fe-th-left");
   const thB = document.getElementById("fe-th-bound");
   const thR = document.getElementById("fe-th-right");
-  if (thL) thL.innerHTML = `E<sub>F</sub> (${_feEsc(S.leftLabel || "Left")})`;
-  if (thB) thB.innerHTML = `E<sub>F</sub> (${_feEsc(S.boundLabel || "Bound")})`;
-  if (thR) thR.innerHTML = `E<sub>F</sub> (${_feEsc(S.rightLabel || "Right")})`;
+  const feSymCol = S.formulaMode === "eq1_paper" ? "E<sub>def</sub>" : "E<sub>F</sub>";
+  if (thL) thL.innerHTML = `${feSymCol} (${_feEsc(S.leftLabel || "Left")})`;
+  if (thB) thB.innerHTML = `${feSymCol} (${_feEsc(S.boundLabel || "Bound")})`;
+  if (thR) thR.innerHTML = `${feSymCol} (${_feEsc(S.rightLabel || "Right")})`;
+
+  const fBadge = document.getElementById("fe-table-formula-pill");
+  if (fBadge) {
+    fBadge.innerHTML = S.formulaMode === "eq1_paper"
+      ? `<span>Eq. [1]: E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub></span>`
+      : `<span>Std DFT: E<sub>F</sub> = E<sub>doped</sub> − E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span>`;
+  }
 
   const tb = document.getElementById("fe-cases-tbody");
   if (tb) {
     if (!S.cases.length) {
-      tb.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>`;
+      tb.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>`;
     } else {
       tb.innerHTML = S.cases.map(c => {
         const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(", ") || "Pristine/Field";
+        let stabCell = `<span style="color:#94a3b8;">—</span>`;
+        if (c.stabRank === 1) {
+          stabCell = `<span class="badge badge-green" style="font-size:10.5px; white-space:nowrap;">#1 Most Stable</span>`;
+        } else if (c.stabRank > 1) {
+          stabCell = `<span style="font-size:11px; color:#475569; white-space:nowrap; font-variant-numeric:tabular-nums;">#${c.stabRank} (+${_feFmtFixed(c.deltaEStab, 2)} eV)</span>`;
+        }
         return `
           <tr style="${!c.checked ? "opacity:0.52;" : ""}">
             <td style="text-align:center;"><input type="checkbox" ${c.checked ? "checked" : ""} onchange="toggleFeCaseChecked(${c.id}, this.checked)" /></td>
+            <td>${stabCell}</td>
             <td>
               <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700; color:#0f172a;">
                 <span style="width:18px; height:3px; background:${c.color}; display:inline-block; flex-shrink:0;"></span>
@@ -2055,7 +2308,7 @@ function renderFormationEnergyAll() {
             <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">[${_feFmtFixed(dmuMin, 3)}, ${_feFmtFixed(dmuMax, 3)}]</td>
             <td style="font-size:11.5px;">
               <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                <span class="fe-ref-pill ${pillCls}">${_feEsc(ref.source || "Standard")}</span>
+                <span class="fe-ref-pill ${pillCls}">${_feEsc(ref.source || "Standard")}${ref.limitingPhase ? ` (${_feEsc(ref.limitingPhase)})` : ""}</span>
                 <button type="button" class="pd-side-mini-btn" onclick="openFeRefGeneratorModal('${_feEsc(el)}')" title="Preview or download CASTEP .cell &amp; .param inputs for ${_feEsc(spec.title)}">📄 .cell/.param</button>
               </div>
             </td>
@@ -2064,20 +2317,73 @@ function renderFormationEnergyAll() {
       }).join("");
     }
   }
+
+  // Table 2B: Multiphase Competing Phases (binary/ternary equilibrium constraints)
+  const mpBox = document.getElementById("fe-competing-phases-box");
+  if (mpBox) {
+    const phases = S.competingPhases || [];
+    if (!phases.length) {
+      mpBox.style.display = "none";
+      mpBox.innerHTML = "";
+    } else {
+      mpBox.style.display = "block";
+      const mpSum = S.multiphaseInfo;
+      const limitTags = [
+        ...(mpSum?.limitingHost || []),
+        ...(mpSum?.limitingDopants || [])
+      ];
+      mpBox.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:12px 0 6px;">
+          <div style="font-size:12.5px; font-weight:800; color:#0f172a;">⚖️ Multiphase Equilibrium Competing Phases (${phases.length})</div>
+          ${limitTags.length ? `<span class="badge badge-blue" style="font-size:10.5px;">Active constraints: ${_feEsc(limitTags.join(" • "))}</span>` : ""}
+        </div>
+        <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+          <table class="data-table pd-data-table" style="width:100%; font-size:11.5px; border-collapse:collapse;">
+            <thead style="background:#f8fafc;">
+              <tr>
+                <th style="width:32px; text-align:center; text-transform:none;">On</th>
+                <th style="text-transform:none;">Competing Phase</th>
+                <th style="text-transform:none;">Folder / Source</th>
+                <th style="text-transform:none;">E<sub>total</sub> (eV)</th>
+                <th style="text-transform:none;">ΔH<sub>f</sub> (eV/f.u.)</th>
+                <th style="text-transform:none;">ΔH<sub>f</sub> (eV/at.)</th>
+                <th style="width:34px; text-align:center; text-transform:none;">Del</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${phases.map(p => `
+                <tr style="${p.checked === false ? "opacity:0.5;" : ""}">
+                  <td style="text-align:center;"><input type="checkbox" ${p.checked !== false ? "checked" : ""} onchange="toggleFeCompetingPhaseChecked(${p.id}, this.checked)" /></td>
+                  <td style="font-weight:700; color:#0f172a;">${_feFormatFormulaHtml(p.formula)}</td>
+                  <td style="color:#475569;">${_feEsc(p.name)}</td>
+                  <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(p.energyVal) ? p.energyVal.toFixed(4) : "—"}</td>
+                  <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#065f46;">${Number.isFinite(p.dHfPerFu) ? _feFmtSigned(p.dHfPerFu, 3) : "—"}</td>
+                  <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(p.dHfPerAtom) ? _feFmtSigned(p.dHfPerAtom, 3) : "—"}</td>
+                  <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFeCompetingPhaseById(${p.id})" title="Remove">✕</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+  }
 }
 window.renderFormationEnergyAll = renderFormationEnergyAll;
 
 function _feBuildExportTables() {
   const S = window.FE_STUDIO_STATE;
+  const fMode = S.formulaMode || "zn_std";
   const headers = [
-    "Defect_Label", "Folder_Case", "Delta_n", "E_total_eV", "Charge_q", "Param_Val",
+    "Defect_Label", "Stability_Rank", "Delta_E_Stab_eV", "Formula_Mode", "Folder_Case", "Delta_n", "E_total_eV", "Charge_q", "Param_Val",
     `Ef_${S.leftLabel}_eV`, `Ef_${S.boundLabel}_eV`, `Ef_${S.rightLabel}_eV`, "Slope_dEf_dMuX", "Conc_cm-2"
   ];
   const rows = S.cases.map(c => {
     const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(" ") || "0";
     const f = (v, d = 4) => Number.isFinite(v) ? Number(v.toFixed(d)) : "";
     return [
-      c.defectLabel, c.name, dnText, f(c.eDefVal, 6), c.chargeQ || 0,
+      c.defectLabel, c.stabRank ?? "", Number.isFinite(c.deltaEStab) ? Number(c.deltaEStab.toFixed(4)) : "", fMode,
+      c.name, dnText, f(c.eDefVal, 6), c.chargeQ || 0,
       Number.isFinite(c.paramVal) ? Number(c.paramVal.toFixed(4)) : 0,
       c.xStart > S.muMin + 0.05 ? "" : f(c.efAtLeft), f(c.efAtBound), f(c.efAtRight),
       f(c.efSlopeX, 3), c.concMaxCm2 ? Number(c.concMaxCm2.toExponential(2)) : 0
@@ -2151,11 +2457,19 @@ function exportFeStudioXLSX() {
   ]);
   const refHeaders = ["Element", "Reference_Phase", "mu0_eV_per_atom", "Slope_a", "Intercept_b", "Source"];
   const refRows = Object.entries(S.elementRefs).map(([el, r]) => [el, _feGetElementCrystalSpec(el).title, r.mu0, r.slopeA, r.constB, r.source || ""]);
-  const blob = buildXlsxBlob([
+  const sheets = [
     { name: "Formation_Energies", ...tbl },
     { name: "Chem_Pot_Curves", headers: curveHeaders, rows: curveRows },
     { name: "Element_Chem_Pot", headers: refHeaders, rows: refRows }
-  ]);
+  ];
+  if ((S.competingPhases || []).length) {
+    sheets.push({
+      name: "Competing_Phases",
+      headers: ["Formula", "Folder", "E_total_eV", "dHf_eV_per_fu", "dHf_eV_per_atom"],
+      rows: S.competingPhases.map(p => [p.formula, p.name, p.energyVal ?? "", p.dHfPerFu ?? "", p.dHfPerAtom ?? ""])
+    });
+  }
+  const blob = buildXlsxBlob(sheets);
   if (blob && typeof triggerBlobDownload === "function") {
     triggerBlobDownload(blob, `${S.summary?.hostFormula || "Material"}_Formation_Energy.xlsx`);
     if (typeof showToast === "function") showToast("Exported multi-sheet Formation Energy Excel workbook!", "success");
@@ -2245,8 +2559,10 @@ const _FE_ATOMIC_MASS = {
   Ni: 58.693, Cu: 63.546, Zn: 65.38, Ga: 69.723, Ge: 72.63, As: 74.922, Se: 78.971, Br: 79.904, Kr: 83.798,
   Rb: 85.468, Sr: 87.62, Y: 88.906, Zr: 91.224, Nb: 92.906, Mo: 95.95, Tc: 98.0, Ru: 101.07, Rh: 102.91,
   Pd: 106.42, Ag: 107.87, Cd: 112.41, In: 114.82, Sn: 118.71, Sb: 121.76, Te: 127.6, I: 126.9, Xe: 131.29,
-  Cs: 132.91, Ba: 137.33, La: 138.91, Hf: 178.49, Ta: 180.95, W: 183.84, Re: 186.21, Os: 190.23, Ir: 192.22,
-  Pt: 195.08, Au: 196.97, Hg: 200.59, Tl: 204.38, Pb: 207.2, Bi: 208.98
+  Cs: 132.91, Ba: 137.33, La: 138.91, Ce: 140.12, Pr: 140.91, Nd: 144.24, Pm: 145.0, Sm: 150.36, Eu: 151.96,
+  Gd: 157.25, Tb: 158.93, Dy: 162.50, Ho: 164.93, Er: 167.26, Tm: 168.93, Yb: 173.05, Lu: 174.97,
+  Hf: 178.49, Ta: 180.95, W: 183.84, Re: 186.21, Os: 190.23, Ir: 192.22, Pt: 195.08, Au: 196.97,
+  Hg: 200.59, Tl: 204.38, Pb: 207.2, Bi: 208.98, Th: 232.04, U: 238.03
 };
 
 function _feGetElementCrystalSpec(rawEl) {
@@ -2364,11 +2680,22 @@ function _feGetElementCrystalSpec(rawEl) {
     Sn: () => ({ el, seed: "Sn_beta", folder: "Ref_Sn", title: "β-Sn (I41/amd)", spaceGroup: "I41/amd (141)", isMolecule: false, isNoble: false, spin: false, kSpacing: 0.03, latticeAbc: [5.8318, 5.8318, 3.1818, 90, 90, 90], atoms: [[el, 0, 0, 0], [el, 0, 0.5, 0.25], [el, 0.5, 0.5, 0.5], [el, 0.5, 0, 0.75]] }),
     Sb: () => a7(4.5067, 57.11, 0.2335, "Rhombohedral Sb"), Te: () => trig3(4.4572, 5.929, 0.2633, "Trigonal Te"),
     I: () => dimer(2.666, "I2 (12 Å Box)"),
-    Cs: () => bcc(6.045, "BCC Cs"), Ba: () => bcc(5.023, "BCC Ba"), La: () => hcp(3.770, 6.070, "HCP La"),
+    Kr: () => ({ el, seed: "Kr_atom", folder: "Ref_Kr", title: "Kr Atom (12 Å Box)", spaceGroup: "P1", isMolecule: true, isNoble: true, spin: false, kGrid: "1 1 1", latticeCart: [[12,0,0],[0,12,0],[0,0,12]], atoms: [[el, 0.5, 0.5, 0.5]] }),
+    Xe: () => ({ el, seed: "Xe_atom", folder: "Ref_Xe", title: "Xe Atom (12 Å Box)", spaceGroup: "P1", isMolecule: true, isNoble: true, spin: false, kGrid: "1 1 1", latticeCart: [[12,0,0],[0,12,0],[0,0,12]], atoms: [[el, 0.5, 0.5, 0.5]] }),
+    Cs: () => bcc(6.045, "BCC Cs"), Ba: () => bcc(5.023, "BCC Ba"),
+    La: () => hcp(3.770, 6.070, "HCP La"), Ce: () => fcc(5.161, "FCC Ce"),
+    Pr: () => hcp(3.672, 5.915, "HCP Pr"), Nd: () => hcp(3.658, 5.899, "HCP Nd"),
+    Pm: () => hcp(3.650, 5.880, "HCP Pm"), Sm: () => hcp(3.621, 5.850, "HCP Sm"),
+    Eu: () => bcc(4.581, "BCC Eu", true), Gd: () => hcp(3.636, 5.783, "HCP Gd (FM)", true),
+    Tb: () => hcp(3.601, 5.694, "HCP Tb (FM)", true), Dy: () => hcp(3.593, 5.654, "HCP Dy (FM)", true),
+    Ho: () => hcp(3.577, 5.616, "HCP Ho (FM)", true), Er: () => hcp(3.559, 5.587, "HCP Er (FM)", true),
+    Tm: () => hcp(3.538, 5.554, "HCP Tm"), Yb: () => fcc(5.485, "FCC Yb"), Lu: () => hcp(3.503, 5.551, "HCP Lu"),
     Hf: () => hcp(3.1946, 5.0511, "HCP Hf"), Ta: () => bcc(3.3013, "BCC Ta"), W: () => bcc(3.1652, "BCC W"),
     Re: () => hcp(2.7609, 4.4576, "HCP Re"), Os: () => hcp(2.7341, 4.3197, "HCP Os"),
     Ir: () => fcc(3.8394, "FCC Ir"), Pt: () => fcc(3.9242, "FCC Pt"), Au: () => fcc(4.0782, "FCC Au"),
-    Tl: () => hcp(3.4566, 5.5248, "HCP Tl"), Pb: () => fcc(4.9508, "FCC Pb"), Bi: () => a7(4.7458, 57.23, 0.2340, "Rhombohedral Bi")
+    Hg: () => ({ el, seed: "Hg_R3m", folder: "Ref_Hg", title: "Rhombohedral α-Hg", spaceGroup: "R-3m (166)", isMolecule: false, isNoble: false, spin: false, kSpacing: 0.03, latticeAbc: [3.005, 3.005, 3.005, 70.53, 70.53, 70.53], atoms: [[el, 0, 0, 0]] }), Tl: () => hcp(3.4566, 5.5248, "HCP Tl"),
+    Pb: () => fcc(4.9508, "FCC Pb"), Bi: () => a7(4.7458, 57.23, 0.2340, "Rhombohedral Bi"),
+    Th: () => fcc(5.084, "FCC Th"), U: () => bcc(3.524, "BCC U")
   };
   return (db[el] ? db[el]() : hcp(3.20, 5.15, `HCP ${el} (Std Ref)`));
 }
