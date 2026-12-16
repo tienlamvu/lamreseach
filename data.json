@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T01:34:01.768Z",
+  "exported_at": "2026-12-16T04:40:58.586Z",
   "profile": {
     "publications": [
       {
@@ -3489,6 +3489,25 @@
     }
   ],
   "schedule": [
+    {
+      "title": "People's Sovereignty Day",
+      "event_type": "Google Calendar Sync",
+      "instrument_or_location": "Holidays in South Korea",
+      "start_date": "2026-12-03",
+      "end_date": "2026-12-03",
+      "start_time": "09:00",
+      "end_time": "18:00",
+      "syncedWithGoogle": true,
+      "googleEventId": "20261203_9kto3cmfvjq3d4vvuqjmpna8ig@google.com",
+      "googleCalendarName": "Holidays in South Korea",
+      "priority": "Medium",
+      "status": "Scheduled",
+      "description": "Observance\nTo hide observances, go to Google Calendar Settings > Holidays in South Korea",
+      "visibility": "Private",
+      "allowed_users": [],
+      "in_weekly_report": 0,
+      "id": 1797396108543
+    },
     {
       "title": "Day off for Liberation Day",
       "event_type": "Google Calendar Sync",
