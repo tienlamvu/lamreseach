@@ -1202,44 +1202,13 @@ const CV_WORLD_COUNTRIES = [{"n":"Fiji","i":"FJ","d":"M1000.0,294.6L1000.0,296.0
 
 let _cvWorkingDraft = null;
 let _cvOriginalSnapshot = null;
-let _cvActiveCustomizeTab = "style";
 
-function _cvFocusPreviewSection(tabKey) {
-  if (window.innerWidth < 1024) return;
-  if (tabKey === "intro") {
-    const intro = document.getElementById("cv-sec-intro");
-    if (intro) {
-      intro.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return;
-    }
-  }
-  const sheet = document.getElementById("cv-sheet-container");
-  if (sheet) {
-    const hdr = document.querySelector(".top-app-header");
-    const hdrH = hdr ? hdr.getBoundingClientRect().height : 96;
-    const top = Math.max(0, window.scrollY + sheet.getBoundingClientRect().top - hdrH - 12);
-    window.scrollTo({ top, behavior: "smooth" });
-  }
-}
-
-function cvSwitchCustomizeTab(tabKey = "style", opts = {}) {
-  const valid = ["style", "intro", "sections"].includes(tabKey) ? tabKey : "style";
-  _cvActiveCustomizeTab = valid;
+function cvSetPeekMode(active) {
   const modal = document.getElementById("cv-customize-modal");
   if (!modal) return;
-  modal.querySelectorAll(".cvc-tab-btn").forEach(btn => {
-    const isAct = btn.dataset.cvcTab === valid;
-    btn.classList.toggle("active", isAct);
-    btn.setAttribute("aria-selected", isAct ? "true" : "false");
-  });
-  modal.querySelectorAll(".cvc-tab-pane").forEach(pane => {
-    pane.classList.toggle("active", pane.dataset.cvcPane === valid);
-  });
-  const body = modal.querySelector(".cvc-modal-body");
-  if (body) body.scrollTop = 0;
-  if (!opts.skipScroll) _cvFocusPreviewSection(valid);
+  modal.classList.toggle("cvc-peeking", Boolean(active));
 }
-window.cvSwitchCustomizeTab = cvSwitchCustomizeTab;
+window.cvSetPeekMode = cvSetPeekMode;
 
 const CV_THEME_META_LABELS = {
   amber: "Academic Amber (Warm SKKU)",
@@ -1320,7 +1289,6 @@ function openCvCustomizeModal(focusPane = "") {
   const wasOpen = modal.classList.contains("open");
   const prof = STATE.profile || {};
   if (!wasOpen) {
-    _cvActiveCustomizeTab = focusPane === "intro" ? "intro" : "style";
     _cvOriginalSnapshot = {
       bio: prof.bio || "",
       research_focus: prof.research_focus || "",
@@ -1356,12 +1324,10 @@ function openCvCustomizeModal(focusPane = "") {
   _cvSyncPaletteSwatches(_cvWorkingDraft.theme);
   _cvUpdateIntroCounters();
   _cvRenderCustomizePdfMiniBox();
-  document.body.classList.add("cv-customizing-open");
+  modal.classList.remove("cvc-peeking");
   modal.classList.add("open");
-  cvSwitchCustomizeTab(focusPane === "intro" ? "intro" : (_cvActiveCustomizeTab || "style"), { skipScroll: true });
 
   if (focusPane === "intro") {
-    _cvFocusPreviewSection("intro");
     document.getElementById("cvc-intro-bio")?.focus();
   }
 }
