@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T06:57:46.364Z",
+  "exported_at": "2026-12-16T07:04:55.756Z",
   "profile": {
     "publications": [
       {
@@ -4047,8 +4047,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-14 21:54:05",
-      "updatedAtMs": 1797252845882,
+      "lastUpdatedAt": "2026-12-16 16:04:55",
+      "updatedAtMs": 1797404695192,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -4222,18 +4222,17 @@
     "lamvt@g.skku.edu": {
       "email": "lamvt@g.skku.edu",
       "name": "Vu Tien Lam",
-      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjULCxwxS2rbnSR9hHRM94x1aHFYMW4cluQ9t9V9rhbzBdtQOeJFgWk9EpJ5viqX1_025zeZ2F1fsVZxBUoIz618HCXumwgFeri70NV6D4ailYXcY2y_pB4jIgsEArsTEf9VYvfTWIPWzbiqhlQ_2vlteQmFq50PhSa-RredL_FuXDEUEPTOb2YaDttlhzt1Dt4cTOJNdqXwg1zVkQsFPrynOSindM3S7dxHCj9-z58YPIDvOChsVAk6ZkKOU7L6ve1nth-kCtS0mHcdO6ri8Nek7nPHtTschasCSF2IebHF9cZSB1VNZ_3OpYEjYvhJVr3sCT7WyfheSwlp2UCjN6cbwBmEHKfp1xJWw1H_9gzO2zDps8_-Y-VriyFX2Kjw7V1VUAD3R0GLxOQCvZHWgo7_RYxxeJf1YC9j0XEeOWWCr5TK5EgchFvy1a8eMt0Ykybcs56F_xGmHAG1-tdctS0glAO4IgzeuQOIiaf6jxBS4Tv-0vJMVzn6siXKAvl7EMXAy7m5vocPikre7hdfx_ma2Ji5vpiz8WoR4uYoKRmUweaUqY9enx7307DBrMI1tLaNAYwZ62pAl_AWX56FOgCtZ2XuS3KGYPSaVWMDwZ08oG_GKtZWgKCe6aTYKW0u9npNCSINCc564uVe1AK4BIaAOaYFUPDHQW6pDZvsqvnWgYtzmnIytW_xRGaw5ynqgMClgG_1Iojcc6VM3mCsnbJpnY6jJb46bu6ENLUqslggDHi7MF9e1ygBLPcsFglysrFQ_HvUaNIXL2O9ne0mUp02XwFDowE7RRgyE00WDAfa6jm-Ki-o0E0ymHyCtVizlBBS9qEsTPZJF6wH_awnmXwcASelhxoBVrZusPH37yYFSSJ6LQG7nh4fUyY2YVRfMKWtzjelzDlyDyBniR29K4dx7onBBcfzoVjhncPHHAnRFDbsuExfUjKphAj4vM_dgD_BFoWrZWQe37ZUjx_-eeQ5cxkjXZMhrMrHp4GJAsITyiXC8HCw2IytaV7vHn0vnn9ELjfSUxRqSIuTkbvK8EFQyNKIIkC2-XFv93bt--mAItr-6GzyFkLEdqo=s96-c",
       "affiliation": "Google OAuth Verified Researcher",
       "academicRole": "Student",
       "status": "Active",
-      "emailVerified": true,
-      "verifiedAt": "2026-12-02 14:00:02",
-      "passwordlessGoogle": true,
       "authProvider": "Google OAuth 2.0",
       "googleLinked": true,
       "googleEmail": "lamvt@g.skku.edu",
       "passwordPlainHint": "••••••••",
       "passwordHash": "75bc26912a8e82bf17f9f3a8efb2c1fd8ffc3c7132b83e693a2eceb38d33137a",
+      "groups": [
+        "grp_dft_team_gun1"
+      ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-11 20:37:56",
       "lastUpdatedAt": "2026-12-11 20:38:25",
@@ -6143,9 +6142,10 @@
           "detail": "Vu Tien Lam granted Google OAuth 2.0 permission (name, email, profile picture) for lamvt@g.skku.edu."
         }
       ],
-      "groups": [
-        "grp_dft_team_gun1"
-      ]
+      "picture": "https://lh3.googleusercontent.com/a-/ALV-UjULCxwxS2rbnSR9hHRM94x1aHFYMW4cluQ9t9V9rhbzBdtQOeJFgWk9EpJ5viqX1_025zeZ2F1fsVZxBUoIz618HCXumwgFeri70NV6D4ailYXcY2y_pB4jIgsEArsTEf9VYvfTWIPWzbiqhlQ_2vlteQmFq50PhSa-RredL_FuXDEUEPTOb2YaDttlhzt1Dt4cTOJNdqXwg1zVkQsFPrynOSindM3S7dxHCj9-z58YPIDvOChsVAk6ZkKOU7L6ve1nth-kCtS0mHcdO6ri8Nek7nPHtTschasCSF2IebHF9cZSB1VNZ_3OpYEjYvhJVr3sCT7WyfheSwlp2UCjN6cbwBmEHKfp1xJWw1H_9gzO2zDps8_-Y-VriyFX2Kjw7V1VUAD3R0GLxOQCvZHWgo7_RYxxeJf1YC9j0XEeOWWCr5TK5EgchFvy1a8eMt0Ykybcs56F_xGmHAG1-tdctS0glAO4IgzeuQOIiaf6jxBS4Tv-0vJMVzn6siXKAvl7EMXAy7m5vocPikre7hdfx_ma2Ji5vpiz8WoR4uYoKRmUweaUqY9enx7307DBrMI1tLaNAYwZ62pAl_AWX56FOgCtZ2XuS3KGYPSaVWMDwZ08oG_GKtZWgKCe6aTYKW0u9npNCSINCc564uVe1AK4BIaAOaYFUPDHQW6pDZvsqvnWgYtzmnIytW_xRGaw5ynqgMClgG_1Iojcc6VM3mCsnbJpnY6jJb46bu6ENLUqslggDHi7MF9e1ygBLPcsFglysrFQ_HvUaNIXL2O9ne0mUp02XwFDowE7RRgyE00WDAfa6jm-Ki-o0E0ymHyCtVizlBBS9qEsTPZJF6wH_awnmXwcASelhxoBVrZusPH37yYFSSJ6LQG7nh4fUyY2YVRfMKWtzjelzDlyDyBniR29K4dx7onBBcfzoVjhncPHHAnRFDbsuExfUjKphAj4vM_dgD_BFoWrZWQe37ZUjx_-eeQ5cxkjXZMhrMrHp4GJAsITyiXC8HCw2IytaV7vHn0vnn9ELjfSUxRqSIuTkbvK8EFQyNKIIkC2-XFv93bt--mAItr-6GzyFkLEdqo=s96-c",
+      "emailVerified": true,
+      "verifiedAt": "2026-12-02 14:00:02",
+      "passwordlessGoogle": true
     },
     "lamvt.sep@gmail.com": {
       "email": "lamvt.sep@gmail.com",
@@ -6162,9 +6162,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-15 16:27:25",
-      "lastUpdatedAt": "2026-12-15 16:27:25",
-      "updatedAtMs": 1797319645640,
+      "lastLoginAt": "2026-11-18 21:42",
+      "lastUpdatedAt": "2026-12-16 16:04:55",
+      "updatedAtMs": 1797404695192,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -6957,14 +6957,6 @@
           "Data Analysis / Manuscript Writing"
         ],
         "_folderSanitizedV202": true,
-        "ref_collections": [],
-        "ref_groups": [],
-        "mendeley_dismissed": [],
-        "lab_logbook": {
-          "days": {},
-          "tasks": [],
-          "calcs": []
-        },
         "dft_quiz_attempts": [
           {
             "id": "dftq_1797251636508_wis55",
@@ -8333,18 +8325,6 @@
       },
       "activityLog": [
         {
-          "timestamp": "2026-12-15 16:27:25",
-          "category": "Session",
-          "action": "Signed In (Email & Password)",
-          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
-        },
-        {
-          "timestamp": "2026-12-14 20:05:47",
-          "category": "Session",
-          "action": "Signed In (Email & Password)",
-          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
-        },
-        {
           "timestamp": "2026-11-18 22:01",
           "category": "Crystal Structures",
           "action": "Updated Structure",
@@ -8551,20 +8531,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt@g.skku.edu",
-        "lamvt.sep@gmail.com"
+        "lamvt.sep@gmail.com",
+        "lamvt@g.skku.edu"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
+    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
-    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -8573,13 +8553,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
