@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T11:28:14.137Z",
+  "exported_at": "2026-12-16T11:28:35.146Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -432,7 +432,7 @@
       "computational": "Python (NumPy, SciPy, Matplotlib, Pymatgen), Density Functional Theory (VASP, CASTEP, Quantum ESPRESSO), VESTA 3D Crystal Visualization, OriginPro, ImageJ, LaTeX",
       "_cv_ui": {
         "theme": "crimson",
-        "headerStyle": "split",
+        "headerStyle": "hero",
         "avatarShape": "portrait",
         "enableMotion": true,
         "showQuickNav": true,
