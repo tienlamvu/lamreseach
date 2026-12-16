@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-16T10:52:07.460Z",
+  "exported_at": "2026-12-16T10:52:32.579Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -431,7 +431,7 @@
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS Mapping, HR-TEM & SAED, XPS Depth Profiling, Raman & FTIR Spectroscopy",
       "computational": "Python (NumPy, SciPy, Matplotlib, Pymatgen), Density Functional Theory (VASP, CASTEP, Quantum ESPRESSO), VESTA 3D Crystal Visualization, OriginPro, ImageJ, LaTeX",
       "_cv_ui": {
-        "theme": "crimson",
+        "theme": "sapphire",
         "headerStyle": "hero",
         "avatarShape": "portrait",
         "enableMotion": true,
@@ -440,7 +440,7 @@
         "showCharts": true,
         "showKpis": true,
         "showContact": true,
-        "density": "compact",
+        "density": "comfortable",
         "introHeading": "About Me & Research Introduction",
         "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
         "introHighlights": [
@@ -3893,44 +3893,6 @@
     }
   ],
   "schedule": [
-    {
-      "title": "People's Sovereignty Day",
-      "event_type": "Google Calendar Sync",
-      "instrument_or_location": "Holidays in South Korea",
-      "start_date": "2026-12-03",
-      "end_date": "2026-12-03",
-      "start_time": "09:00",
-      "end_time": "18:00",
-      "syncedWithGoogle": true,
-      "googleEventId": "20261203_9kto3cmfvjq3d4vvuqjmpna8ig@google.com",
-      "googleCalendarName": "Holidays in South Korea",
-      "priority": "Medium",
-      "status": "Scheduled",
-      "description": "Observance\nTo hide observances, go to Google Calendar Settings > Holidays in South Korea",
-      "visibility": "Private",
-      "allowed_users": [],
-      "in_weekly_report": 0,
-      "id": 1797415487055
-    },
-    {
-      "title": "Day off for Liberation Day",
-      "event_type": "Google Calendar Sync",
-      "instrument_or_location": "Holidays in South Korea",
-      "start_date": "2027-08-16",
-      "end_date": "2027-08-16",
-      "start_time": "09:00",
-      "end_time": "18:00",
-      "syncedWithGoogle": true,
-      "googleEventId": "20270816_tdobcb3l6hhta28ec72c6r0tso@google.com",
-      "googleCalendarName": "Holidays in South Korea",
-      "priority": "Medium",
-      "status": "Scheduled",
-      "description": "Public holiday",
-      "visibility": "Private",
-      "allowed_users": [],
-      "in_weekly_report": 0,
-      "id": 1797415575639
-    },
     {
       "title": "Stay at Wuhan Binhu Hotel",
       "event_type": "Google Calendar Sync",
@@ -10315,34 +10277,34 @@
     "news_1796451530013"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1797405687569,
-    "news_1795065626633": 1797405687569,
-    "news_1795064184580": 1797405687569,
-    "news_20261119_001": 1797405687569,
-    "news_1795071397513": 1797405687569,
-    "news_1795072095532": 1797405687569,
-    "news_1795135260574": 1797405687569,
-    "news_1795135298222": 1797405687569,
-    "news_1795135330461": 1797405687569,
-    "news_1795135354485": 1797405687569,
-    "news_1795135680362": 1797405687569,
-    "news_1795077188150": 1797405687569,
-    "news_1795149607560": 1797405687569,
-    "news_20240905_001": 1797405687569,
-    "news_20251015_001": 1797405687569,
-    "news_1795850357516": 1797405687569,
-    "news_1795184933021": 1797405687569,
-    "news_20261118_003": 1797405687569,
-    "news_20261115_002": 1797405687569,
-    "news_1795918510173": 1797405687569,
-    "news_1796451530013": 1797405687569
+    "news_1795065759528": 1797418352577,
+    "news_1795065626633": 1797418352577,
+    "news_1795064184580": 1797418352577,
+    "news_20261119_001": 1797418352577,
+    "news_1795071397513": 1797418352577,
+    "news_1795072095532": 1797418352577,
+    "news_1795135260574": 1797418352577,
+    "news_1795135298222": 1797418352577,
+    "news_1795135330461": 1797418352577,
+    "news_1795135354485": 1797418352577,
+    "news_1795135680362": 1797418352577,
+    "news_1795077188150": 1797418352577,
+    "news_1795149607560": 1797418352577,
+    "news_20240905_001": 1797418352577,
+    "news_20251015_001": 1797418352577,
+    "news_1795850357516": 1797418352577,
+    "news_1795184933021": 1797418352577,
+    "news_20261118_003": 1797418352577,
+    "news_20261115_002": 1797418352577,
+    "news_1795918510173": 1797418352577,
+    "news_1796451530013": 1797418352577
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797405687569
+    "si_1795850581075": 1797418352578
   },
   "news_regular_issues": [
     {
@@ -10367,8 +10329,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797405687569,
-    "ri_2026_1795851986937": 1797405687569
+    "ri_2026_1795851985745_1": 1797418352578,
+    "ri_2026_1795851986937": 1797418352578
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
