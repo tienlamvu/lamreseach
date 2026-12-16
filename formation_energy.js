@@ -1764,15 +1764,13 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     // Panel (a): Pure host(s) + checked doped/defect structures total energies
     const refP = S.pristines[0] || null;
     const barsA = [];
+    const cleanPure = _feGetPristineDisplayLabel(refP);
     if (refP) {
       const ePrVal = _feSelectPreferredEnergy(refP, S.resolvedAutoEnergyKey || S.energyPref || "auto").val;
       if (Number.isFinite(ePrVal)) {
-        const cleanPure = refP.name
-          ? refP.name.replace(/^Pristine[_\-\s]*/i, "").replace(/^Pure[_\-\s]*/i, "").trim()
-          : "";
         barsA.push({
-          label: cleanPure || refP.formula || "Pure",
-          sciLabel: _feFormatDefectCanvasLabel(cleanPure || refP.formula || "Pure"),
+          label: cleanPure,
+          sciLabel: _feFormatDefectCanvasLabel(cleanPure),
           eVal: ePrVal,
           isPure: true
         });
@@ -1798,8 +1796,13 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     const minA = scaledValsA.length ? Math.min(...scaledValsA) : -1;
     const maxA = scaledValsA.length ? Math.max(...scaledValsA) : 0;
     const spanA = Math.max(useKevA ? 0.12 : 1.0, maxA - minA);
+    const slotWEstA = panelW / Math.max(1, barsA.length);
+    const barFontPxA = Math.max(9.5, st.tickSize - 0.5);
+    ctx.font = `700 ${barFontPxA}px ${st.fontFamily}`;
+    const maxBarLblWA = barsA.length ? Math.max(...barsA.map(b => (typeof measureSciText === "function" ? measureSciText(ctx, b.sciLabel) : ctx.measureText(b.label || "").width))) : 20;
+    const tiltBarLabelsA = maxBarLblWA > slotWEstA - 4;
     const allNegA = maxA < 0;
-    const yLoA = allNegA ? (minA - spanA * 0.24) : Math.min(0, minA - spanA * 0.2);
+    const yLoA = allNegA ? (minA - spanA * (tiltBarLabelsA ? 0.36 : 0.24)) : Math.min(0, minA - spanA * 0.2);
     const yHiA = allNegA ? (maxA + spanA * 0.34) : (maxA + spanA * 0.28);
 
     const gA = _feDrawBoxAxes(
@@ -1853,15 +1856,17 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
       ctx.lineWidth = 1.15;
       ctx.strokeRect(bx, rTop, barWA, rH);
 
-      // Clean centered label directly under hanging bar (or above upward bar)
-      const lblY = allNegA ? Math.min(gA.py + gA.ph - 12, rTop + rH + 10) : Math.max(gA.py + 12, rTop - 10);
+      // Clean centered label directly under hanging bar (auto-tilts whenever text exceeds slot width)
+      const lblW = (typeof measureSciText === "function" ? measureSciText(ctx, b.sciLabel) : ctx.measureText(b.label || "").width);
+      const lblY = allNegA ? Math.min(gA.py + gA.ph - 12, rTop + rH + 11) : Math.max(gA.py + 12, rTop - 10);
       ctx.save();
       ctx.fillStyle = b.isPure ? "#991b1b" : st.inkColor;
       ctx.font = `700 ${Math.max(9.5, st.tickSize - 0.5)}px ${st.fontFamily}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      if (slotWA < 44 && barsA.length > 6) {
-        ctx.translate(cx, Math.min(gA.py + gA.ph - 8, lblY + 6));
+      if (lblW > slotWA - 4) {
+        const tiltY = allNegA ? Math.min(gA.py + gA.ph - 14, rTop + rH + 16) : Math.max(gA.py + 16, rTop - 14);
+        ctx.translate(cx, tiltY);
         ctx.rotate(-Math.PI / 5);
         _feDrawSci(ctx, b.sciLabel, 0, 0);
       } else {
@@ -2261,6 +2266,69 @@ function updateFeCaseLabel(id, val) {
 }
 window.updateFeCaseLabel = updateFeCaseLabel;
 
+function _feGetPristineDisplayLabel(p) {
+  if (!p) return "Pure";
+  if (p.isCustomPristineLabel && p.pristineLabel) return p.pristineLabel;
+  const raw = String(p.name || "").trim();
+  if (!raw) return p.formula || "Pure";
+  const stripped = raw.replace(/^(?:pristine|perfect|pure|host|ideal|bulk_host)[_\-\s]*/i, "").trim();
+  if (!stripped || /^(?:castep[\s_-]*energy|geom[\s_-]*opt|energy|scf|singlepoint|opt)$/i.test(stripped) || stripped.length > 12) {
+    return "Pure";
+  }
+  return stripped;
+}
+
+function updateFePristineLabel(id, val) {
+  const S = window.FE_STUDIO_STATE;
+  const p = S.pristines.find(x => x.id === id);
+  if (!p) return;
+  const clean = String(val ?? "").trim();
+  if (clean) {
+    p.pristineLabel = clean;
+    p.isCustomPristineLabel = true;
+  } else {
+    p.isCustomPristineLabel = false;
+    delete p.pristineLabel;
+  }
+  renderFormationEnergyAll();
+}
+window.updateFePristineLabel = updateFePristineLabel;
+
+function startFePristineLabelEdit(id, btnEl) {
+  const S = window.FE_STUDIO_STATE;
+  const p = S.pristines.find(x => x.id === id);
+  if (!p || !btnEl || !btnEl.parentElement) return;
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "castep-input-sm fe-label-edit-input";
+  inp.value = _feGetPristineDisplayLabel(p);
+  inp.setAttribute("aria-label", "Rename pristine host label");
+  let committed = false;
+  const finish = (save) => {
+    if (committed) return;
+    committed = true;
+    if (save) updateFePristineLabel(id, inp.value);
+    else renderFormationEnergyAll();
+  };
+  inp.addEventListener("keydown", ev => {
+    if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+    else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+  });
+  inp.addEventListener("blur", () => finish(true));
+  btnEl.replaceWith(inp);
+  inp.focus();
+  inp.select();
+}
+window.startFePristineLabelEdit = startFePristineLabelEdit;
+
+function removeFePristineById(id) {
+  const S = window.FE_STUDIO_STATE;
+  S.pristines = S.pristines.filter(x => x.id !== id);
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.removeFePristineById = removeFePristineById;
+
 function startFeLabelEdit(id, btnEl) {
   const S = window.FE_STUDIO_STATE;
   const c = S.cases.find(x => x.id === id);
@@ -2481,10 +2549,42 @@ function renderFormationEnergyAll() {
 
   const tb = document.getElementById("fe-cases-tbody");
   if (tb) {
-    if (!S.cases.length) {
+    if (!S.cases.length && !S.pristines.length) {
       tb.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:18px; color:#64748b;">No defect or electric-field cases loaded yet.</td></tr>`;
     } else {
-      tb.innerHTML = S.cases.map(c => {
+      const ePrefActive = S.resolvedAutoEnergyKey || S.energyPref || "auto";
+      const pristRows = S.pristines.map(p => {
+        const pLbl = _feGetPristineDisplayLabel(p);
+        const ePr = _feSelectPreferredEnergy(p, ePrefActive).val;
+        const pEz = Number.isFinite(p.paramVal) ? `${_feFmtSigned(p.paramVal, 2)} V/Å` : "0";
+        return `
+          <tr style="background:#fffbeb;">
+            <td style="text-align:center;"><span style="color:#b45309; font-weight:800;" title="Pristine Host Reference">★</span></td>
+            <td><span class="badge badge-amber" style="font-size:10.5px; white-space:nowrap;">Pure Host</span></td>
+            <td>
+              <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700; color:#991b1b;">
+                <span style="width:18px; height:3px; background:#dc2626; display:inline-block; flex-shrink:0;"></span>
+                <button type="button" class="fe-label-edit-btn" data-fe-prist-label-id="${p.id}"
+                  onclick="startFePristineLabelEdit(${p.id}, this)"
+                  title="Click to rename Pristine / Pure host label for plot &amp; table">
+                  <span>${_feFormatDefectHtml(pLbl)}</span>
+                  <span class="fe-label-edit-ico" aria-hidden="true">✎</span>
+                </button>
+              </span>
+            </td>
+            <td style="font-size:11.5px; color:#475569;">${_feEsc(p.name)}</td>
+            <td style="font-size:11.5px; color:#64748b;">Pure (${_feFormatFormulaHtml(p.formula || "Host")})</td>
+            <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(ePr) ? ePr.toFixed(4) : "—"}</td>
+            <td style="font-variant-numeric:tabular-nums;">${pEz}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#64748b;">0.000</td>
+            <td style="font-variant-numeric:tabular-nums; color:#64748b;">0.000</td>
+            <td style="font-variant-numeric:tabular-nums; color:#64748b;">0.000</td>
+            <td style="font-variant-numeric:tabular-nums; font-size:11.5px; color:#64748b;">—</td>
+            <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFePristineById(${p.id})" title="Remove">✕</button></td>
+          </tr>
+        `;
+      }).join("");
+      const caseRows = S.cases.map(c => {
         const dnText = Object.entries(c.deltaN || {}).map(([el, v]) => `${v > 0 ? "+" : ""}${v}${el}`).join(", ") || "Pristine/Field";
         let stabCell = `<span style="color:#94a3b8;">—</span>`;
         if (c.stabRank === 1) {
@@ -2519,6 +2619,7 @@ function renderFormationEnergyAll() {
           </tr>
         `;
       }).join("");
+      tb.innerHTML = pristRows + caseRows;
     }
   }
 
