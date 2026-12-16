@@ -61,6 +61,9 @@ const CV_THEME_PALETTES = {
   }
 };
 
+const CV_DEFAULT_BIO = "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena.";
+const CV_DEFAULT_FOCUS = "Solid-State Physics, Multiferroic Materials, 2D Semiconductors";
+
 const CV_DEFAULT_UI = {
   theme: "amber",
   headerStyle: "hero",       // "hero" | "editorial" | "split"
@@ -69,6 +72,9 @@ const CV_DEFAULT_UI = {
   showQuickNav: true,
   showIntro: true,
   showCharts: true,
+  showKpis: true,
+  showContact: true,
+  density: "comfortable",    // "comfortable" | "compact"
   introHeading: "About Me & Research Introduction",
   introSubtitle: "Doctoral Researcher · First-Principles Quantum & Energy Materials",
   introHighlights: [
@@ -586,6 +592,7 @@ function renderAcademicCvSheet(prof) {
   container.style.setProperty("--cv-hero-bg", pal.heroBg);
   container.style.setProperty("--cv-glow", pal.glowRgba);
   container.style.setProperty("--cv-beam", pal.beamRgba || pal.glowRgba);
+  container.classList.toggle("cv-density-compact", cfg.density === "compact");
   if (typeof _cvSyncDownloadBtnState === "function") _cvSyncDownloadBtnState(prof);
 
   const visibleOrder = cfg.sectionOrder.filter(k => {
@@ -628,15 +635,11 @@ function renderAcademicCvSheet(prof) {
     </div>
   `;
 
-  const headerHtml = `
-    <div class="cv-hero-card cv-header-block cv-header-${cfg.headerStyle} cv-reveal cv-in-view">
-      ${avatarHtml}
-      <div style="flex:1; min-width:250px;">
-        ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
-        <div class="cv-name">${escapeHtml(prof.full_name || "Vu Tien Lam")}</div>
-        <div class="cv-role">${escapeHtml(prof.title_role || "Ph.D. Researcher in Materials Science & Engineering")}</div>
-        <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")}${prof.advisor ? ` • Advisor: <strong>${escapeHtml(prof.advisor)}</strong>` : ""}</div>
+  const showKpis = cfg.showKpis !== false;
+  const showContact = cfg.showContact !== false;
+  const kpiStripHtml = (showKpis || prof.orcid_id) ? `
         <div class="cv-hero-kpi-strip">
+          ${showKpis ? `
           <div class="cv-kpi-chip cv-glow-card">
             <span class="cv-kpi-num cv-count-up" data-target="${Number(prof.total_citations) || 0}">${Number(prof.total_citations) || 0}</span>
             <span class="cv-kpi-lbl">Citations</span>
@@ -652,21 +655,33 @@ function renderAcademicCvSheet(prof) {
           <div class="cv-kpi-chip cv-glow-card">
             <span class="cv-kpi-num cv-count-up" data-target="${pubList.length}">${pubList.length}</span>
             <span class="cv-kpi-lbl">Papers</span>
-          </div>
+          </div>` : ""}
           ${prof.orcid_id ? `<a href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener" class="cv-orcid-chip">🟢 ORCID: ${escapeHtml(prof.orcid_id)} ↗</a>` : ""}
-        </div>
-      </div>
-
+        </div>` : "";
+  const contactBoxHtml = showContact ? `
       <div class="cv-contact-box cv-glow-card ${isClassicHdr ? "" : "cv-contact-glass"}">
         <div class="cv-contact-line" title="Click to copy email" style="cursor:pointer;" onclick="cvCopyContactChip('${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}', 'Email')"><span class="cv-contact-ico">📧</span> <span class="cv-contact-val">${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📞</span> <span class="cv-contact-val">${escapeHtml(prof.phone || "+82-10-0000-0000")}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📍</span> <span class="cv-contact-val">${escapeHtml(prof.location || "Sungkyunkwan University (SKKU)")}</span></div>
         ${prof.website ? `<div class="cv-contact-line"><span class="cv-contact-ico">🌐</span> <a href="${escapeHtml(prof.website)}" target="_blank" rel="noopener" class="cv-contact-val cv-website-link">${escapeHtml(prof.website)} ↗</a></div>` : ""}
+      </div>` : "";
+
+  const headerHtml = `
+    <div class="cv-hero-card cv-header-block cv-header-${cfg.headerStyle} cv-reveal cv-in-view">
+      ${avatarHtml}
+      <div style="flex:1; min-width:250px;">
+        ${cfg.customBadge ? `<div class="cv-hero-status-pill">${escapeHtml(cfg.customBadge)}</div>` : ""}
+        <div class="cv-name">${escapeHtml(prof.full_name || "Vu Tien Lam")}</div>
+        <div class="cv-role">${escapeHtml(prof.title_role || "Ph.D. Researcher in Materials Science & Engineering")}</div>
+        <div class="cv-affil">${escapeHtml(prof.affiliation || "Sungkyunkwan University (SKKU)")}${prof.advisor ? ` • Advisor: <strong>${escapeHtml(prof.advisor)}</strong>` : ""}</div>
+        ${kpiStripHtml}
       </div>
+      ${contactBoxHtml}
     </div>
   `;
 
-  const focusTags = String(prof.research_focus || "")
+  const effectiveFocus = String(prof.research_focus || "").trim() || (typeof CV_DEFAULT_FOCUS !== "undefined" ? CV_DEFAULT_FOCUS : "Solid-State Physics, Multiferroic Materials, 2D Semiconductors");
+  const focusTags = effectiveFocus
     .split(/[,;]+/)
     .map(t => t.trim())
     .filter(Boolean);
@@ -681,7 +696,7 @@ function renderAcademicCvSheet(prof) {
         <div class="cv-intro-grid">
           <div class="cv-intro-main cv-glow-card">
             ${cfg.introSubtitle ? `<div class="cv-intro-kicker">${escapeHtml(cfg.introSubtitle)}</div>` : ""}
-            <p class="cv-intro-bio">${escapeHtml(prof.bio || "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena.")}</p>
+            <p class="cv-intro-bio">${escapeHtml(String(prof.bio || "").trim() || (typeof CV_DEFAULT_BIO !== "undefined" ? CV_DEFAULT_BIO : "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena."))}</p>
             ${focusTags.length ? `
               <div class="cv-focus-tags">
                 ${focusTags.map(t => `<span class="cv-focus-pill">${escapeHtml(t)}</span>`).join("")}
@@ -1186,33 +1201,119 @@ const CV_WORLD_COUNTRIES = [{"n":"Fiji","i":"FJ","d":"M1000.0,294.6L1000.0,296.0
 // ============================================================================
 
 let _cvWorkingDraft = null;
+let _cvOriginalSnapshot = null;
+
+const CV_THEME_META_LABELS = {
+  amber: "Academic Amber (Warm SKKU)",
+  sapphire: "Quantum Sapphire (Research Blue)",
+  emerald: "Nanoscience Teal (Lab Green)",
+  crimson: "Editorial Burgundy (Deep Accent)",
+  graphite: "Graphite Monochrome (Slate)"
+};
+
+function _cvUpdateIntroCounters() {
+  const bioEl = document.getElementById("cvc-intro-bio");
+  const focusEl = document.getElementById("cvc-intro-focus");
+  const bioCnt = document.getElementById("cvc-bio-count");
+  const focusCnt = document.getElementById("cvc-focus-count");
+  if (bioCnt && bioEl) {
+    const n = bioEl.value.trim().length;
+    bioCnt.textContent = `${n} chars`;
+  }
+  if (focusCnt && focusEl) {
+    const tags = focusEl.value.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+    focusCnt.textContent = `${tags.length} ${tags.length === 1 ? "tag" : "tags"}`;
+  }
+}
+
+function _cvRenderCustomizePdfMiniBox() {
+  const box = document.getElementById("cvc-pdf-mini-box");
+  if (!box) return;
+  const meta = STATE?.profile?.skills?._cv_pdf;
+  const hasPdf = Boolean(meta && (meta.path || meta.inlineDataUrl));
+  const summary = hasPdf
+    ? `<div style="font-size:12px; font-weight:700; color:#0f172a;">${escapeHtml(meta.filename || "cv_document.pdf")}</div>
+       <div style="font-size:11px; color:#64748b;">${_cvFormatFileSize(meta.sizeBytes || 0)} • Ready via Download CV</div>`
+    : `<div style="font-size:12px; font-weight:600; color:#64748b;">No PDF CV attached yet</div>
+       <div style="font-size:11px; color:#94a3b8;">Upload a .pdf file to enable Download CV</div>`;
+  box.innerHTML = `
+    <div style="min-width:0; flex:1 1 160px;">${summary}</div>
+    <button type="button" class="btn btn-outline btn-sm" onclick="cvOpenPdfModalFromCustomizer()">📤 ${hasPdf ? "Replace / Manage" : "Upload PDF CV"}</button>
+  `;
+}
+
+function cvOpenPdfModalFromCustomizer() {
+  _cvOriginalSnapshot = null;
+  closeModal("cv-customize-modal");
+  if (typeof openUploadCvPdfModal === "function") openUploadCvPdfModal();
+}
+window.cvOpenPdfModalFromCustomizer = cvOpenPdfModalFromCustomizer;
+
+function cvOpenProfileSettingsFromCustomizer() {
+  _cvOriginalSnapshot = null;
+  closeModal("cv-customize-modal");
+  if (typeof switchTabByName === "function") switchTabByName("profile");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+window.cvOpenProfileSettingsFromCustomizer = cvOpenProfileSettingsFromCustomizer;
+
+function cvCancelCustomizeModal() {
+  if (_cvOriginalSnapshot && STATE?.profile) {
+    STATE.profile.bio = _cvOriginalSnapshot.bio;
+    STATE.profile.research_focus = _cvOriginalSnapshot.research_focus;
+    if (_cvOriginalSnapshot.ui) {
+      STATE.profile.skills = { ...(STATE.profile.skills || {}), _cv_ui: JSON.parse(JSON.stringify(_cvOriginalSnapshot.ui)) };
+    } else if (STATE.profile.skills) {
+      const nextSkills = { ...STATE.profile.skills };
+      delete nextSkills._cv_ui;
+      STATE.profile.skills = nextSkills;
+    }
+    if (typeof renderAcademicCvSheet === "function") renderAcademicCvSheet(STATE.profile);
+  }
+  _cvOriginalSnapshot = null;
+  closeModal("cv-customize-modal");
+}
+window.cvCancelCustomizeModal = cvCancelCustomizeModal;
 
 function openCvCustomizeModal(focusPane = "") {
   if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
   const modal = document.getElementById("cv-customize-modal");
   if (!modal) return;
   const prof = STATE.profile || {};
+  _cvOriginalSnapshot = {
+    bio: prof.bio || "",
+    research_focus: prof.research_focus || "",
+    ui: prof.skills?._cv_ui ? JSON.parse(JSON.stringify(prof.skills._cv_ui)) : null
+  };
   _cvWorkingDraft = JSON.parse(JSON.stringify(getCvUiConfig(prof)));
 
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
   const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
 
+  const bioText = String(prof.bio || "").trim() || CV_DEFAULT_BIO;
+  const focusText = String(prof.research_focus || "").trim() || CV_DEFAULT_FOCUS;
+
   setVal("cvc-theme", _cvWorkingDraft.theme);
   setVal("cvc-header-style", _cvWorkingDraft.headerStyle);
   setVal("cvc-avatar-shape", _cvWorkingDraft.avatarShape);
+  setVal("cvc-density", _cvWorkingDraft.density || "comfortable");
   setChk("cvc-enable-motion", _cvWorkingDraft.enableMotion);
   setChk("cvc-show-quicknav", _cvWorkingDraft.showQuickNav);
   setChk("cvc-show-intro", _cvWorkingDraft.showIntro);
   setChk("cvc-show-charts", _cvWorkingDraft.showCharts);
+  setChk("cvc-show-kpis", _cvWorkingDraft.showKpis !== false);
+  setChk("cvc-show-contact", _cvWorkingDraft.showContact !== false);
   setVal("cvc-badge", _cvWorkingDraft.customBadge);
   setVal("cvc-intro-heading", _cvWorkingDraft.introHeading);
   setVal("cvc-intro-subtitle", _cvWorkingDraft.introSubtitle);
-  setVal("cvc-intro-bio", prof.bio || "");
-  setVal("cvc-intro-focus", prof.research_focus || "");
+  setVal("cvc-intro-bio", bioText);
+  setVal("cvc-intro-focus", focusText);
   setVal("cvc-intro-highlights", (_cvWorkingDraft.introHighlights || []).join("\n"));
 
   _cvRenderSectionOrderEditor();
   _cvSyncPaletteSwatches(_cvWorkingDraft.theme);
+  _cvUpdateIntroCounters();
+  _cvRenderCustomizePdfMiniBox();
   modal.classList.add("open");
 
   if (focusPane === "intro") {
@@ -1222,9 +1323,16 @@ function openCvCustomizeModal(focusPane = "") {
 window.openCvCustomizeModal = openCvCustomizeModal;
 
 function _cvSyncPaletteSwatches(themeKey) {
+  const pal = CV_THEME_PALETTES[themeKey] || CV_THEME_PALETTES.amber;
   document.querySelectorAll("#cvc-palette-swatches .cvc-swatch").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.cvTheme === themeKey);
+    const active = btn.dataset.cvTheme === themeKey;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-checked", active ? "true" : "false");
   });
+  const dot = document.querySelector("#cvc-active-theme-pill .cvc-active-theme-dot");
+  const lbl = document.getElementById("cvc-active-theme-label");
+  if (dot) dot.style.background = pal.accent || "#b45309";
+  if (lbl) lbl.textContent = CV_THEME_META_LABELS[themeKey] || pal.label || themeKey;
 }
 
 function cvSelectThemeSwatch(themeKey) {
@@ -1241,18 +1349,23 @@ function _cvRenderSectionOrderEditor() {
   const listEl = document.getElementById("cvc-section-order-list");
   if (!listEl || !_cvWorkingDraft) return;
   const hidden = new Set(_cvWorkingDraft.hiddenSections || []);
-  listEl.innerHTML = _cvWorkingDraft.sectionOrder.map((key, idx) => `
-    <div class="cvc-order-row">
-      <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12.5px; font-weight:600; color:#1e293b; flex:1;">
-        <input type="checkbox" ${!hidden.has(key) ? "checked" : ""} onchange="cvToggleSectionVisibility('${key}', this.checked)" />
-        <span>${idx + 1}. ${escapeHtml(CV_SECTION_LABELS[key] || key)}</span>
+  listEl.innerHTML = _cvWorkingDraft.sectionOrder.map((key, idx) => {
+    const visible = !hidden.has(key);
+    return `
+    <div class="cvc-order-row ${visible ? "" : "is-hidden-sec"}">
+      <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; font-weight:600; color:#1e293b; flex:1; margin:0; min-width:0;">
+        <input type="checkbox" ${visible ? "checked" : ""} onchange="cvToggleSectionVisibility('${key}', this.checked)" />
+        <span class="cvc-order-num">${idx + 1}</span>
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(CV_SECTION_LABELS[key] || key)}</span>
       </label>
-      <div style="display:flex; gap:4px;">
-        <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px;" ${idx === 0 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, -1)">↑</button>
-        <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px;" ${idx === _cvWorkingDraft.sectionOrder.length - 1 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, 1)">↓</button>
+      <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+        ${visible ? "" : `<span style="font-size:10px; font-weight:700; color:#64748b; padding:1px 6px; border-radius:999px; background:#e2e8f0;">Hidden</span>`}
+        <button type="button" class="btn btn-outline btn-sm cvc-order-move-btn" title="Move section up" ${idx === 0 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, -1)">▲</button>
+        <button type="button" class="btn btn-outline btn-sm cvc-order-move-btn" title="Move section down" ${idx === _cvWorkingDraft.sectionOrder.length - 1 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, 1)">▼</button>
       </div>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function cvToggleSectionVisibility(key, isShown) {
@@ -1293,24 +1406,34 @@ function _cvCollectDraftIntoProfile(prof) {
   _cvWorkingDraft.theme = gVal("cvc-theme") || _cvWorkingDraft.theme || "amber";
   _cvWorkingDraft.headerStyle = gVal("cvc-header-style") || "hero";
   _cvWorkingDraft.avatarShape = gVal("cvc-avatar-shape") || "portrait";
+  _cvWorkingDraft.density = gVal("cvc-density") || "comfortable";
   _cvWorkingDraft.enableMotion = gChk("cvc-enable-motion");
   _cvWorkingDraft.showQuickNav = gChk("cvc-show-quicknav");
   _cvWorkingDraft.showIntro = gChk("cvc-show-intro");
   _cvWorkingDraft.showCharts = gChk("cvc-show-charts");
+  _cvWorkingDraft.showKpis = gChk("cvc-show-kpis");
+  _cvWorkingDraft.showContact = gChk("cvc-show-contact");
+  const hSet = new Set(_cvWorkingDraft.hiddenSections || []);
+  if (_cvWorkingDraft.showIntro) hSet.delete("intro"); else hSet.add("intro");
+  if (_cvWorkingDraft.showCharts) hSet.delete("timeline_charts"); else hSet.add("timeline_charts");
+  _cvWorkingDraft.hiddenSections = [...hSet];
+
   _cvWorkingDraft.customBadge = gVal("cvc-badge").trim();
   _cvWorkingDraft.introHeading = gVal("cvc-intro-heading").trim() || CV_DEFAULT_UI.introHeading;
   _cvWorkingDraft.introSubtitle = gVal("cvc-intro-subtitle").trim();
   _cvWorkingDraft.introHighlights = gVal("cvc-intro-highlights").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 
-  prof.bio = gVal("cvc-intro-bio").trim() || prof.bio || "";
-  prof.research_focus = gVal("cvc-intro-focus").trim() || prof.research_focus || "";
+  prof.bio = gVal("cvc-intro-bio").trim() || prof.bio || CV_DEFAULT_BIO;
+  prof.research_focus = gVal("cvc-intro-focus").trim() || prof.research_focus || CV_DEFAULT_FOCUS;
   prof.skills = { ...(prof.skills || {}), _cv_ui: { ..._cvWorkingDraft } };
   _cvSyncPaletteSwatches(_cvWorkingDraft.theme);
+  _cvUpdateIntroCounters();
 }
 
 function cvPreviewCustomizeDraft() {
   if (!STATE.profile) return;
   _cvCollectDraftIntoProfile(STATE.profile);
+  _cvRenderSectionOrderEditor();
   renderAcademicCvSheet(STATE.profile);
 }
 window.cvPreviewCustomizeDraft = cvPreviewCustomizeDraft;
@@ -1337,6 +1460,7 @@ async function saveCvCustomizeModal() {
   if (bioInp) bioInp.value = STATE.profile.bio || "";
   if (focusInp) focusInp.value = STATE.profile.research_focus || "";
 
+  _cvOriginalSnapshot = null;
   closeModal("cv-customize-modal");
   renderAcademicCvSheet(STATE.profile);
   if (typeof persistProfileState === "function") await persistProfileState();
