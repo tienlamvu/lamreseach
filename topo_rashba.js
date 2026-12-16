@@ -7334,14 +7334,14 @@ function _trBuildSpinBandAndBzData(an) {
           }
         }
       }
-      // Despike tiny accidental crossing glitches (runs <= 4 pts far from Γ flanked by opposite consistent signs)
+      // Despike tiny accidental crossing glitches (runs <= 5 pts far from Γ flanked by opposite consistent signs)
       for (let i = 1; i < nk - 1; i++) {
         if (gammaIdxs.has(i) || Math.abs(arr[i]) < 0.02) continue;
         const s0 = arr[i - 1];
         if (Math.abs(s0) < 0.05 || s0 * arr[i] >= 0) continue;
         let runEnd = i;
-        while (runEnd + 1 < nk && (runEnd - i) < 5 && !gammaIdxs.has(runEnd + 1) && !jumpAfter[runEnd] && arr[runEnd + 1] * arr[i] > 0) runEnd++;
-        if (runEnd - i < 5 && runEnd + 1 < nk && arr[runEnd + 1] * s0 > 0) {
+        while (runEnd + 1 < nk && (runEnd - i) < 6 && !gammaIdxs.has(runEnd + 1) && !jumpAfter[runEnd] && arr[runEnd + 1] * arr[i] > 0) runEnd++;
+        if (runEnd - i < 6 && runEnd + 1 < nk && arr[runEnd + 1] * s0 > 0) {
           for (let j = i; j <= runEnd; j++) arr[j] = s0;
           i = runEnd;
         }
@@ -7350,6 +7350,14 @@ function _trBuildSpinBandAndBzData(an) {
       if (arr.every(v => Math.abs(v) < 0.02) && (an.alphaR || 0) > 0.01) {
         const gIdx = an.k0Idx ?? Math.floor(nk / 2);
         for (let i = 0; i < nk; i++) arr[i] = (i < gIdx) ? 0.85 : (i > gIdx ? -0.85 : 0);
+      }
+      // Smooth sharp polarity transitions across steep/overlapping bands (preserving TRIM zeros & continuous paths)
+      for (let sm = 0; sm < 2; sm++) {
+        const copy = Float64Array.from(arr);
+        for (let i = 1; i < nk - 1; i++) {
+          if (gammaIdxs.has(i) || jumpAfter[i - 1] || jumpAfter[i]) continue;
+          arr[i] = 0.25 * copy[i - 1] + 0.5 * copy[i] + 0.25 * copy[i + 1];
+        }
       }
     };
     fillZeroPol(polV);
@@ -7549,7 +7557,27 @@ function _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFram
       if ((b === cLoIdx || b === cHiIdx) && cLoIdx < cHiIdx) continue;
       drawCharcoalBand(0, b);
     }
-    // 2) Draw crossing-aware two-spin colored frontier doublets (VBM & CBM)
+    // 2) Draw smooth continuous spin-colored frontier doublets (VBM & CBM) with smooth color gradients — zero jagged kinks!
+    const spinColorForPol = (pol) => {
+      const p = Math.max(-1, Math.min(1, pol));
+      if (p >= 0.42) return ORANGE_SPIN;
+      if (p <= -0.42) return GREEN_SPIN;
+      const t = (p + 0.42) / 0.84; // 0 = GREEN (#65a30d), 0.5 = warm amber transition, 1 = ORANGE (#f97316)
+      // Smooth 2-stop via warm gold-amber (214, 152, 18) so transition stays clean & vibrant
+      let r, g, b;
+      if (t < 0.5) {
+        const u = t * 2;
+        r = Math.round(101 + (214 - 101) * u);
+        g = Math.round(163 + (152 - 163) * u);
+        b = Math.round(13 + (18 - 13) * u);
+      } else {
+        const u = (t - 0.5) * 2;
+        r = Math.round(214 + (249 - 214) * u);
+        g = Math.round(152 + (115 - 152) * u);
+        b = Math.round(18 + (22 - 18) * u);
+      }
+      return `rgb(${r},${g},${b})`;
+    };
     const drawSpinDoublet = (bLo, bHi, polArr) => {
       if (bLo >= bHi) { drawCharcoalBand(0, bLo); return; }
       ctx.lineWidth = Math.max(2.0, s.lineWidth * 1.18);
@@ -7568,26 +7596,37 @@ function _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFram
           recPt(x1, yLo1); recPt(x1, yHi1);
         }
 
-        if (p1 * p2 < -1e-6) {
-          // Exact Kramers / Spin-Flip X-Crossing midpoint inside segment!
+        const dE1 = Math.abs(eHi1 - eLo1), dE2 = Math.abs(eHi2 - eLo2);
+        const trueNearCrossing = (p1 * p2 < -1e-6) && (Math.min(dE1, dE2) <= 0.032) && (Math.abs(x2 - x1) > 0.5);
+
+        if (trueNearCrossing) {
+          // Only perform geometric X-crossing when the DFT eigenvalues genuinely meet/touch (< 32 meV)!
           const tc = Math.abs(p1) / (Math.abs(p1) + Math.abs(p2));
           const xc = x1 + tc * (x2 - x1);
           const eMid1 = 0.5 * (eLo1 + eHi1), eMid2 = 0.5 * (eLo2 + eHi2);
           const yc = toYA(eMid1 + tc * (eMid2 - eMid1));
-          const upPre = p1 >= 0 ? ORANGE_SPIN : GREEN_SPIN;
-          const dnPre = p1 >= 0 ? GREEN_SPIN : ORANGE_SPIN;
-          const upPost = p2 >= 0 ? ORANGE_SPIN : GREEN_SPIN;
-          const dnPost = p2 >= 0 ? GREEN_SPIN : ORANGE_SPIN;
-          ctx.strokeStyle = upPre; ctx.beginPath(); ctx.moveTo(x1, yHi1); ctx.lineTo(xc, yc); ctx.stroke();
-          ctx.strokeStyle = dnPre; ctx.beginPath(); ctx.moveTo(x1, yLo1); ctx.lineTo(xc, yc); ctx.stroke();
-          ctx.strokeStyle = upPost; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yHi2); ctx.stroke();
-          ctx.strokeStyle = dnPost; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yLo2); ctx.stroke();
+          const cUp1 = spinColorForPol(p1), cDn1 = spinColorForPol(-p1);
+          const cUp2 = spinColorForPol(p2), cDn2 = spinColorForPol(-p2);
+          ctx.strokeStyle = cUp1; ctx.beginPath(); ctx.moveTo(x1, yHi1); ctx.lineTo(xc, yc); ctx.stroke();
+          ctx.strokeStyle = cDn1; ctx.beginPath(); ctx.moveTo(x1, yLo1); ctx.lineTo(xc, yc); ctx.stroke();
+          ctx.strokeStyle = cUp2; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yHi2); ctx.stroke();
+          ctx.strokeStyle = cDn2; ctx.beginPath(); ctx.moveTo(xc, yc); ctx.lineTo(x2, yLo2); ctx.stroke();
         } else {
-          const pMid = Math.abs(p1) >= Math.abs(p2) ? p1 : p2;
-          const upCol = pMid >= 0 ? ORANGE_SPIN : GREEN_SPIN;
-          const dnCol = pMid >= 0 ? GREEN_SPIN : ORANGE_SPIN;
-          ctx.strokeStyle = upCol; ctx.beginPath(); ctx.moveTo(x1, yHi1); ctx.lineTo(x2, yHi2); ctx.stroke();
-          ctx.strokeStyle = dnCol; ctx.beginPath(); ctx.moveTo(x1, yLo1); ctx.lineTo(x2, yLo2); ctx.stroke();
+          // Trace EXACT smooth DFT eigenvalue trajectory with seamless linear color gradient across spin-transition zones!
+          const drawGradSeg = (xa, ya, xb, yb, sA, sB) => {
+            const cA = spinColorForPol(sA), cB = spinColorForPol(sB);
+            if (cA === cB || Math.hypot(xb - xa, yb - ya) < 0.8) {
+              ctx.strokeStyle = cA;
+            } else {
+              const grad = ctx.createLinearGradient(xa, ya, xb, yb);
+              grad.addColorStop(0, cA);
+              grad.addColorStop(1, cB);
+              ctx.strokeStyle = grad;
+            }
+            ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, yb); ctx.stroke();
+          };
+          drawGradSeg(x1, yHi1, x2, yHi2, p1, p2);
+          drawGradSeg(x1, yLo1, x2, yLo2, -p1, -p2);
         }
       }
     };
