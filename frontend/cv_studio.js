@@ -635,7 +635,7 @@ function renderAcademicCvSheet(prof) {
     </div>
   ` : "";
 
-  const isClassicHdr = cfg.headerStyle === "editorial";
+  const isDarkHero = cfg.headerStyle === "hero";
   const avatarHtml = cfg.avatarShape === "hidden" ? "" : `
     <div class="cv-avatar-wrap ${cfg.avatarShape === "circle" ? "cv-avatar-wrap-circle" : ""}">
       <img src="profile_photo.jpg" alt="${escapeHtml(prof.full_name || "Vu Tien Lam")}"
@@ -711,7 +711,7 @@ function renderAcademicCvSheet(prof) {
         </div>` : "";
 
   const contactBoxHtml = showContact ? `
-      <div class="cv-contact-box cv-glow-card ${isClassicHdr ? "" : "cv-contact-glass"}">
+      <div class="cv-contact-box cv-glow-card ${isDarkHero ? "cv-contact-glass" : ""}">
         <div class="cv-contact-line" title="Click to copy email" style="cursor:pointer;" onclick="cvCopyContactChip('${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}', 'Email')"><span class="cv-contact-ico">📧</span> <span class="cv-contact-val">${escapeHtml(prof.email || OWNER_GOOGLE_EMAIL)}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📞</span> <span class="cv-contact-val">${escapeHtml(prof.phone || "+82-10-0000-0000")}</span></div>
         <div class="cv-contact-line"><span class="cv-contact-ico">📍</span> <span class="cv-contact-val">${escapeHtml(prof.location || "Sungkyunkwan University (SKKU)")}</span></div>

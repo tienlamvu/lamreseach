@@ -989,11 +989,11 @@ sup { top: -0.42em; }
 .cv-name { font-size: 25px; font-weight: 800; color: #231c17; letter-spacing: -0.35px; line-height: 1.18; }
 .cv-role { font-size: 14.5px; font-weight: 600; color: #b45309; margin-top: 2px; }
 .cv-affil { font-size: 13px; color: #57483f; margin-top: 2px; }
-.cv-contact-box { font-size: 12.2px; color: #57483f; line-height: 1.5; background: #faf7f2; padding: 11px 15px; border-radius: 11px; border: 1px solid #e7dfd5; flex-shrink: 0; max-width: 100%; }
+.cv-contact-box { font-size: 12.2px; color: #334155; line-height: 1.5; background: #faf7f2; padding: 11px 15px; border-radius: 11px; border: 1px solid #e7dfd5; flex-shrink: 0; max-width: 100%; }
 .cv-contact-line { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; white-space: nowrap; }
 .cv-contact-line:last-child { margin-bottom: 0; }
 .cv-contact-ico { flex-shrink: 0; display: inline-block; }
-.cv-contact-val { white-space: nowrap; }
+.cv-contact-val { white-space: nowrap; color: #1e293b; }
 .cv-section { margin-bottom: 24px; }
 .cv-section-title {
   font-size: 14px;
@@ -24728,10 +24728,23 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 .cv-hero-card.cv-header-split {
   background: linear-gradient(180deg, #faf7f2 0%, #ffffff 100%);
+  border: 1px solid #e2e8f0;
   border-top: 5px solid var(--cv-accent);
-  border-bottom: 1.5px solid #e2e8f0;
   border-radius: 14px;
   padding: 20px 24px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+.cv-hero-card.cv-header-split .cv-name,
+.cv-hero-card.cv-header-editorial .cv-name {
+  color: #0f172a;
+}
+.cv-hero-card.cv-header-split .cv-role,
+.cv-hero-card.cv-header-editorial .cv-role {
+  color: var(--cv-accent, #b45309);
+}
+.cv-hero-card.cv-header-split .cv-affil,
+.cv-hero-card.cv-header-editorial .cv-affil {
+  color: #475569;
 }
 .cv-hero-card.cv-header-editorial {
   background: transparent;
@@ -24831,11 +24844,14 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   color: #f8fafc !important;
 }
+.cv-contact-glass .cv-contact-val {
+  color: #f8fafc !important;
+}
 .cv-contact-glass .cv-website-link {
   color: #fde68a !important;
 }
 .cv-website-link {
-  color: var(--cv-accent);
+  color: var(--cv-accent, #b45309);
   text-decoration: none;
   font-weight: 600;
 }
