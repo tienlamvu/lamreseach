@@ -1202,6 +1202,44 @@ const CV_WORLD_COUNTRIES = [{"n":"Fiji","i":"FJ","d":"M1000.0,294.6L1000.0,296.0
 
 let _cvWorkingDraft = null;
 let _cvOriginalSnapshot = null;
+let _cvActiveCustomizeTab = "style";
+
+function _cvFocusPreviewSection(tabKey) {
+  if (window.innerWidth < 1024) return;
+  if (tabKey === "intro") {
+    const intro = document.getElementById("cv-sec-intro");
+    if (intro) {
+      intro.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+  }
+  const sheet = document.getElementById("cv-sheet-container");
+  if (sheet) {
+    const hdr = document.querySelector(".top-app-header");
+    const hdrH = hdr ? hdr.getBoundingClientRect().height : 96;
+    const top = Math.max(0, window.scrollY + sheet.getBoundingClientRect().top - hdrH - 12);
+    window.scrollTo({ top, behavior: "smooth" });
+  }
+}
+
+function cvSwitchCustomizeTab(tabKey = "style", opts = {}) {
+  const valid = ["style", "intro", "sections"].includes(tabKey) ? tabKey : "style";
+  _cvActiveCustomizeTab = valid;
+  const modal = document.getElementById("cv-customize-modal");
+  if (!modal) return;
+  modal.querySelectorAll(".cvc-tab-btn").forEach(btn => {
+    const isAct = btn.dataset.cvcTab === valid;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-selected", isAct ? "true" : "false");
+  });
+  modal.querySelectorAll(".cvc-tab-pane").forEach(pane => {
+    pane.classList.toggle("active", pane.dataset.cvcPane === valid);
+  });
+  const body = modal.querySelector(".cvc-modal-body");
+  if (body) body.scrollTop = 0;
+  if (!opts.skipScroll) _cvFocusPreviewSection(valid);
+}
+window.cvSwitchCustomizeTab = cvSwitchCustomizeTab;
 
 const CV_THEME_META_LABELS = {
   amber: "Academic Amber (Warm SKKU)",
@@ -1279,12 +1317,16 @@ function openCvCustomizeModal(focusPane = "") {
   if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
   const modal = document.getElementById("cv-customize-modal");
   if (!modal) return;
+  const wasOpen = modal.classList.contains("open");
   const prof = STATE.profile || {};
-  _cvOriginalSnapshot = {
-    bio: prof.bio || "",
-    research_focus: prof.research_focus || "",
-    ui: prof.skills?._cv_ui ? JSON.parse(JSON.stringify(prof.skills._cv_ui)) : null
-  };
+  if (!wasOpen) {
+    _cvActiveCustomizeTab = focusPane === "intro" ? "intro" : "style";
+    _cvOriginalSnapshot = {
+      bio: prof.bio || "",
+      research_focus: prof.research_focus || "",
+      ui: prof.skills?._cv_ui ? JSON.parse(JSON.stringify(prof.skills._cv_ui)) : null
+    };
+  }
   _cvWorkingDraft = JSON.parse(JSON.stringify(getCvUiConfig(prof)));
 
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
@@ -1314,9 +1356,12 @@ function openCvCustomizeModal(focusPane = "") {
   _cvSyncPaletteSwatches(_cvWorkingDraft.theme);
   _cvUpdateIntroCounters();
   _cvRenderCustomizePdfMiniBox();
+  document.body.classList.add("cv-customizing-open");
   modal.classList.add("open");
+  cvSwitchCustomizeTab(focusPane === "intro" ? "intro" : (_cvActiveCustomizeTab || "style"), { skipScroll: true });
 
   if (focusPane === "intro") {
+    _cvFocusPreviewSection("intro");
     document.getElementById("cvc-intro-bio")?.focus();
   }
 }
@@ -1353,13 +1398,13 @@ function _cvRenderSectionOrderEditor() {
     const visible = !hidden.has(key);
     return `
     <div class="cvc-order-row ${visible ? "" : "is-hidden-sec"}">
-      <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; font-weight:600; color:#1e293b; flex:1; margin:0; min-width:0;">
+      <label style="display:flex; align-items:center; gap:7px; cursor:pointer; font-size:11.5px; font-weight:600; color:#1e293b; flex:1; margin:0; min-width:0;">
         <input type="checkbox" ${visible ? "checked" : ""} onchange="cvToggleSectionVisibility('${key}', this.checked)" />
         <span class="cvc-order-num">${idx + 1}</span>
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(CV_SECTION_LABELS[key] || key)}</span>
+        <span style="line-height:1.25; white-space:normal; word-break:break-word;">${escapeHtml(CV_SECTION_LABELS[key] || key)}</span>
       </label>
-      <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
-        ${visible ? "" : `<span style="font-size:10px; font-weight:700; color:#64748b; padding:1px 6px; border-radius:999px; background:#e2e8f0;">Hidden</span>`}
+      <div style="display:flex; gap:3px; align-items:center; flex-shrink:0;">
+        ${visible ? "" : `<span style="font-size:10px; font-weight:700; color:#64748b; padding:1px 5px; border-radius:999px; background:#e2e8f0;">Hidden</span>`}
         <button type="button" class="btn btn-outline btn-sm cvc-order-move-btn" title="Move section up" ${idx === 0 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, -1)">▲</button>
         <button type="button" class="btn btn-outline btn-sm cvc-order-move-btn" title="Move section down" ${idx === _cvWorkingDraft.sectionOrder.length - 1 ? "disabled" : ""} onclick="cvMoveSectionOrder(${idx}, 1)">▼</button>
       </div>

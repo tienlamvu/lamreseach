@@ -1130,6 +1130,9 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof renderAcademicCvSheet === "function" && STATE.profile) renderAcademicCvSheet(STATE.profile);
     if (typeof initCvInteractiveEffects === "function") initCvInteractiveEffects();
   }
+  if (tabId !== "cv" && document.body.classList.contains("cv-customizing-open")) {
+    closeModal("cv-customize-modal");
+  }
   if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
     // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
     if (NEWS_STATE._retryTimer) {
@@ -1243,6 +1246,9 @@ function switchTabByName(tabId, opts = {}) {
 function closeModal(modalId, opts = {}) {
   const m = document.getElementById(modalId);
   if (m) m.classList.remove("open");
+  if (modalId === "cv-customize-modal") {
+    document.body.classList.remove("cv-customizing-open");
+  }
   if (modalId === "cif-view-modal") {
     STATE.currentViewingStructure = null;
     window.CURRENT_VIEW_CIF = null;
