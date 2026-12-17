@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-17T00:16:12.728Z",
+  "exported_at": "2026-12-17T00:17:10.468Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -80,17 +80,18 @@
         "source": "ORCID"
       },
       {
-        "title": "First-principles calculation of the impact of interstitial point defects on the Bi<sub>0.5</sub>Na<sub>0.5</sub>TiO<sub>3</sub> (110) surface",
-        "authors": "Vu Tien Lam, Nguyen Huu Lam, Duong Quoc Van, Dang Duc Dung",
+        "title": "First-principles calculation of the impact of interstitial point defects on the Bi₀.₅Na₀.₅TiO₃ (110) surface",
+        "authors": "Tien Lam Vu; Huu Lam Nguyen; Quoc Van Duong; Duc Dung Dang",
         "journal": "Dalat University Journal of Science",
         "year": 2026,
-        "doi": "10.37569/DalatUniversity.16.4S.1620(2026)",
+        "doi": "10.37569/dalatuniversity.16.4s.1620(2026)",
         "citations": 0,
         "volume": "",
         "issue": "",
         "pages": "",
         "source": "ORCID",
-        "visibility": "Public"
+        "visibility": "Public",
+        "id": 1797466627818
       },
       {
         "title": "Ultrafast switching and high-endurance nonvolatile memory enabled by intrinsic switchable polarization in semiconducting Janus monolayers",
