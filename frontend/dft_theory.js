@@ -2581,7 +2581,7 @@
           "options": [
             "Data Analysis &rarr; &#129517; Stoner",
             "Updates &rarr; Scientific News",
-            "Research &rarr; Lab Logbook",
+            "Research &rarr; References",
             "Data Analysis &rarr; &#128267; Charge Diff"
           ],
           "correctIndex": 0,
@@ -2793,7 +2793,7 @@
             "2. Rashba & Ωz AND 3. Spin & Valley",
             "1. Distances AND 5. Optics",
             "4. Polar & FE only",
-            "Research &rarr; Lab Logbook"
+            "Research &rarr; References"
           ],
           "correctIndex": 0,
           "explanation": "Post-Data Tab 2 resolves Rashba splitting, spin textures, and Wannier90 Berry curvature, while Tab 3 quantifies $K/K'$ spin-valley splitting."

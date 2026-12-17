@@ -116,10 +116,6 @@ const TAB_TITLES = {
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
   ],
-  "lab-logbook": [
-    "Research & Computational Lab Logbook",
-    "Daily Lab Check-In/Out, Research Progress & HPC Simulation Logbook (Day · Week · Month)"
-  ],
   "manuscript": [
     "AI Journal Matcher & Manuscript Publishing Suite",
     "Smart Journal Recommender across Wiley, Springer Nature, Elsevier, ACS & APS, Plagiarism Audit & Diff"
@@ -280,7 +276,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "lab-logbook", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -293,7 +289,6 @@ const TAB_META = {
   "post-data": ["📐", "Post-Data Processing"],
   "xrd": ["📡", "X-ray diffraction"],
   "mae": ["🧲", "Magnetic Anisotropy Energy"],
-  "lab-logbook": ["📓", "Lab Logbook"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
@@ -317,7 +312,7 @@ function stepMobileTab(direction) {
   const activePane = document.querySelector(".tab-pane.active");
   const currentTab = activePane ? activePane.id.replace("tab-", "") : "dashboard";
   const isLoggedIn = document.body.classList.contains("is-logged-in");
-  const availableTabs = TABS_ORDER.filter(t => (t !== "weekly-report" && t !== "lab-logbook") || isLoggedIn);
+  const availableTabs = TABS_ORDER.filter(t => t !== "weekly-report" || isLoggedIn);
   
   let idx = availableTabs.indexOf(currentTab);
   if (idx === -1) idx = 0;
@@ -349,7 +344,6 @@ const TAB_GROUP_MAP = {
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "literature": "research",
-  "lab-logbook": "research",
   "manuscript": "research",
   "weekly-report": "research",
   "news": "updates",
@@ -366,7 +360,6 @@ const TAB_URL_SLUGS = {
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "literature": "research/references",
-  "lab-logbook": "research/lab-logbook",
   "manuscript": "research/journal-plagiarism",
   "weekly-report": "research/weekly-report",
   "news": "updates/news",
@@ -505,9 +498,6 @@ const TAB_SLUG_TO_ID = (() => {
     "other-tools/magnetic-anisotropy-energy": "mae",
     "computation/other-tools/magnetic-anisotropy-energy": "mae",
     "computation/mae": "mae",
-    "logbook": "lab-logbook",
-    "lab-logbook": "lab-logbook",
-    "research/lab-logbook": "lab-logbook",
     "report": "weekly-report",
     "journal": "manuscript",
     "plagiarism": "manuscript",
@@ -613,7 +603,6 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "dft-theory": "DFT Theory",
     "news": "News & Publications",
     "literature": "References",
-    "lab-logbook": "Lab Logbook",
     "calendar": "Calendar",
     "structures": "Crystal Structures",
     "castep": "Data Analysis",
@@ -1124,8 +1113,6 @@ function switchTab(tabId, btnEl, opts = {}) {
     window.onDftSiteTabChanged(tabId);
   } else if (tabId === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
-  } else if (tabId === "lab-logbook") {
-    if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   } else if (tabId === "cv") {
     if (typeof renderAcademicCvSheet === "function" && STATE.profile) renderAcademicCvSheet(STATE.profile);
     if (typeof initCvInteractiveEffects === "function") initCvInteractiveEffects();
@@ -4390,10 +4377,6 @@ function applyActiveWorkspaceData() {
     }
     STATE.papers = [...ownPapers];
     STATE.refCollections = Array.isArray(u.workspace.ref_collections) ? [...u.workspace.ref_collections] : [];
-    if (typeof loadLabLogbookFromWorkspace === "function") {
-      loadLabLogbookFromWorkspace();
-      if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") renderLabLogbookTab();
-    }
     STATE.refGroups = Array.isArray(u.workspace.ref_groups) ? [...u.workspace.ref_groups] : [];
     STATE.mendeleyDismissed = Array.isArray(u.workspace.mendeley_dismissed) ? [...u.workspace.mendeley_dismissed] : [];
     STATE.structures = [...sharedMasterStructures, ...ownStructures];
@@ -4458,12 +4441,6 @@ function applyActiveWorkspaceData() {
     }
   }
 
-  if (typeof loadLabLogbookFromWorkspace === "function") {
-    loadLabLogbookFromWorkspace();
-    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
-      renderLabLogbookTab();
-    }
-  }
   if (typeof window.onDftAuthStateChanged === "function") {
     window.onDftAuthStateChanged();
   }
@@ -6806,12 +6783,6 @@ function refreshAllWorkspaceViews() {
   if (typeof renderProfile === "function") renderProfile(STATE.profile);
   if (typeof renderAcademicCvSheet === "function") renderAcademicCvSheet(STATE.profile);
   if (typeof renderNewsTab === "function") renderNewsTab();
-  if (typeof loadLabLogbookFromWorkspace === "function") {
-    loadLabLogbookFromWorkspace();
-    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
-      renderLabLogbookTab();
-    }
-  }
   if (typeof window.onDftAuthStateChanged === "function") {
     window.onDftAuthStateChanged();
   }
@@ -17439,12 +17410,6 @@ async function loadAllData() {
     renderProfile(STATE.profile);
     renderAcademicCvSheet(STATE.profile);
     if (typeof renderNewsTab === "function") renderNewsTab();
-  if (typeof loadLabLogbookFromWorkspace === "function") {
-    loadLabLogbookFromWorkspace();
-    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
-      renderLabLogbookTab();
-    }
-  }
   if (typeof window.onDftAuthStateChanged === "function") {
     window.onDftAuthStateChanged();
   }
@@ -18244,17 +18209,9 @@ async function loadStaticFallbackData() {
   const currentTabName = activeTabEl ? activeTabEl.id.replace("tab-", "") : "";
   if (currentTabName === "news") {
     if (typeof renderNewsTab === "function") renderNewsTab();
-  if (typeof loadLabLogbookFromWorkspace === "function") {
-    loadLabLogbookFromWorkspace();
-    if (document.getElementById("tab-lab-logbook")?.classList.contains("active") && typeof renderLabLogbookTab === "function") {
-      renderLabLogbookTab();
-    }
   }
   if (typeof window.onDftAuthStateChanged === "function") {
     window.onDftAuthStateChanged();
-  }
-  } else if (currentTabName === "lab-logbook") {
-    if (typeof initLabLogbookTab === "function") initLabLogbookTab();
   }
   if (typeof checkAndHandleArticleDeepLink === "function") {
     checkAndHandleArticleDeepLink();

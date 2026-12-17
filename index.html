@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=321"
-    onerror="this.href='/static/styles.css?v=321'" />
+  <link rel="stylesheet" href="styles.css?v=322"
+    onerror="this.href='/static/styles.css?v=322'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -92,7 +92,6 @@
           </optgroup>
           <optgroup label="📚 Research &amp; Writing">
             <option value="literature">📚 References (Literature)</option>
-            <option value="lab-logbook" class="admin-only">📓 Lab Logbook</option>
             <option value="manuscript">🎯 Journal &amp; Plagiarism</option>
             <option value="weekly-report" class="admin-only">📽️ Weekly Report (PPTX)</option>
           </optgroup>
@@ -233,14 +232,6 @@
               <span class="nav-drop-text">
                 <span class="nav-drop-title">Journal &amp; Plagiarism</span>
                 <span class="nav-drop-desc">Journal Finder &amp; Manuscript Checker</span>
-              </span>
-            </a>
-            <a class="nav-drop-item admin-only" role="menuitem" data-tab="lab-logbook"
-              href="?tab=research/lab-logbook" onclick="return handleNavTabClick(event, 'lab-logbook', this)">
-              <span class="nav-drop-icon">📓</span>
-              <span class="nav-drop-text">
-                <span class="nav-drop-title">Lab Logbook</span>
-                <span class="nav-drop-desc">Check-In/Out, Research &amp; Simulation Log</span>
               </span>
             </a>
             <a class="nav-drop-item admin-only" role="menuitem" data-tab="weekly-report"
@@ -9234,13 +9225,6 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- RESEARCH & COMPUTATIONAL LAB LOGBOOK                             -->
-      <!-- ================================================================ -->
-      <section id="tab-lab-logbook" class="tab-pane">
-        <div id="lab-logbook-root"></div>
-      </section>
-
-      <!-- ================================================================ -->
       <!-- TAB 5: WEEKLY REPORT & POWERPOINT (.PPTX) EXPORT                 -->
       <!-- ================================================================ -->
       <section id="tab-weekly-report" class="tab-pane">
@@ -13601,118 +13585,12 @@
     onerror="this.src='/static/mae_analyzer.js?v=287'"></script>
   <script src="periodic_studio.js?v=291"
     onerror="this.src='/static/periodic_studio.js?v=291'"></script>
-  <script src="dft_theory.js?v=321"
-    onerror="this.src='/static/dft_theory.js?v=321'"></script>
-  <script src="lab_logbook.js?v=276"
-    onerror="this.src='/static/lab_logbook.js?v=276'"></script>
+  <script src="dft_theory.js?v=322"
+    onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="app.js?v=315" onerror="this.src='/static/app.js?v=315'"></script>
+  <script src="app.js?v=322" onerror="this.src='/static/app.js?v=322'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
-
-  <!-- Computational Simulation Entry Modal for Lab Logbook (v271) -->
-  <div id="lb-calc-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:680px; background:#fffdf9;">
-      <div class="card-header" style="margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid #e4d8c8;">
-        <div>
-          <div id="lb-calc-modal-title" class="card-title" style="font-size:16px; font-weight:800; color:#2a1f18;">Log New Computational / Simulation Run</div>
-          <div style="font-size:12px; color:#786354; margin-top:2px;">Record DFT/HPC job settings, convergence status, resource usage, and key quantitative outcomes.</div>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('lb-calc-modal')">✕ Close</button>
-      </div>
-      <input type="hidden" id="lb-calc-edit-id" value="" />
-      <div class="lb-modal-grid">
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-date">Date (KST)</label>
-          <input type="date" id="lb-calc-date" class="form-input" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-jobname">Job Name / Run ID *</label>
-          <input type="text" id="lb-calc-jobname" class="form-input" placeholder="e.g., MoSSe_Ez+0.8_Opt" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-code">Simulation Code</label>
-          <select id="lb-calc-code" class="form-input">
-            <option value="CASTEP">CASTEP</option>
-            <option value="VASP">VASP</option>
-            <option value="Wannier90">Wannier90</option>
-            <option value="Quantum ESPRESSO">Quantum ESPRESSO</option>
-            <option value="Phonopy">Phonopy</option>
-            <option value="Python / ML">Python / ML</option>
-            <option value="Other">Other</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-func">Functional / Method</label>
-          <input type="text" id="lb-calc-func" class="form-input" placeholder="e.g., PBE+SOC, HSE06, PBE-D3" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-material">Material / System</label>
-          <input type="text" id="lb-calc-material" class="form-input" placeholder="e.g., Janus MoSSe (P3m1)" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-type">Calculation Type</label>
-          <select id="lb-calc-type" class="form-input">
-            <option value="GeomOpt">GeomOpt</option>
-            <option value="SCF / Band+PDOS">SCF / Band+PDOS</option>
-            <option value="Optics">Optics</option>
-            <option value="Berry Polarization">Berry Polarization</option>
-            <option value="Phonon / DFPT">Phonon / DFPT</option>
-            <option value="AIMD">AIMD</option>
-            <option value="NEB / Barrier">NEB / Barrier</option>
-            <option value="Workflow">Workflow</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-status">Job Status</label>
-          <select id="lb-calc-status" class="form-input">
-            <option value="Planned">Planned</option>
-            <option value="Queued">Queued</option>
-            <option value="Running">Running</option>
-            <option value="Converged">Converged</option>
-            <option value="Warning">Warning</option>
-            <option value="Failed">Failed</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-cluster">HPC Cluster</label>
-          <input type="text" id="lb-calc-cluster" class="form-input" placeholder="e.g., SKKU-HPC, KISTI-Neuron" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-cores">CPU Cores / MPI Ranks</label>
-          <input type="number" id="lb-calc-cores" class="form-input" min="1" step="1" value="32" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-wall">Walltime (hours)</label>
-          <input type="number" id="lb-calc-wall" class="form-input" min="0" step="0.5" value="2.0" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-ecut">Plane-Wave Cutoff</label>
-          <input type="text" id="lb-calc-ecut" class="form-input" placeholder="e.g., 700 eV" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="lb-calc-kmesh">k-Point Mesh</label>
-          <input type="text" id="lb-calc-kmesh" class="form-input" placeholder="e.g., 15x15x1" />
-        </div>
-        <div class="form-group lb-span-2">
-          <label class="form-label" for="lb-calc-result">Key Output / Quantitative Summary</label>
-          <input type="text" id="lb-calc-result" class="form-input" placeholder="e.g., E_tot=-4128.4 eV | Eg=1.41 eV | eps_par=18.2 | Eb=66.4 meV" />
-        </div>
-        <div class="form-group lb-span-2">
-          <label class="form-label" for="lb-calc-folder">HPC Work Directory / Output Seed Path</label>
-          <input type="text" id="lb-calc-folder" class="form-input" placeholder="e.g., /scratch/mosse/E_+0.8/Optics" />
-        </div>
-        <div class="form-group lb-span-2">
-          <label class="form-label" for="lb-calc-notes">Convergence &amp; Troubleshooting Notes</label>
-          <textarea id="lb-calc-notes" rows="2" class="form-input" placeholder="Notes on SCF convergence, smearing, dipole correction, or next parameter sweep..."></textarea>
-        </div>
-      </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px; padding-top:10px; border-top:1px solid #e4d8c8;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('lb-calc-modal')">Cancel</button>
-        <button type="button" class="btn btn-primary btn-sm" onclick="labLogSaveCalcModal()">💾 Save Calculation Log</button>
-      </div>
-    </div>
-  </div>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
   <div id="sv-paste-modal" class="modal-backdrop">
