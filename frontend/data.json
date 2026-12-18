@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-17T11:13:53.033Z",
+  "exported_at": "2026-12-18T00:16:05.300Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -3899,6 +3899,25 @@
     }
   ],
   "schedule": [
+    {
+      "title": "Chuseok Holiday",
+      "event_type": "Google Calendar Sync",
+      "instrument_or_location": "Holidays in South Korea",
+      "start_date": "2027-09-14",
+      "end_date": "2027-09-14",
+      "start_time": "09:00",
+      "end_time": "18:00",
+      "syncedWithGoogle": true,
+      "googleEventId": "20270914_s5vn2jfod3ud8rvk55lrsdmq90@google.com",
+      "googleCalendarName": "Holidays in South Korea",
+      "priority": "Medium",
+      "status": "Scheduled",
+      "description": "Public holiday",
+      "visibility": "Private",
+      "allowed_users": [],
+      "in_weekly_report": 0,
+      "id": 1797553010737
+    },
     {
       "title": "People's Sovereignty Day",
       "event_type": "Google Calendar Sync",
