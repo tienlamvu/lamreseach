@@ -992,24 +992,36 @@ function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
     if (rlen !== rlenEnd) break;
     const pStart = off + 4;
 
-    // Detect grid column records immediately following (nx, ny, nz) header
-    if (inGridBlock > 0 && (rlen === 8 + nz * 16 || rlen === 8 + nz * 8)) {
+    // Detect grid column records immediately following (nx, ny, nz) header (real8, cmplx16, or spin-packed 2x cmplx16)
+    if (inGridBlock > 0 && (rlen === 8 + nz * 32 || rlen === 8 + nz * 16 || rlen === 8 + nz * 8)) {
       const ix = dv.getInt32(pStart, littleEndian);
       const iy = dv.getInt32(pStart + 4, littleEndian);
       if (ix >= 1 && ix <= nx && iy >= 1 && iy <= ny) {
-        const stride = rlen === 8 + nz * 16 ? 16 : 8;
-        const target = inGridBlock === 1 ? gridSumZ1 : gridSumZ2;
-        let q = pStart + 8;
-        for (let iz = 0; iz < nz; iz++) {
-          target[iz] += dv.getFloat64(q, littleEndian);
-          q += stride;
-        }
-        if (inGridBlock === 1) {
-          nCols1++;
-          if (nCols1 === nx * ny) inGridBlock = 2; // probe if 2nd spin channel follows
+        if (rlen === 8 + nz * 32) {
+          let q1 = pStart + 8;
+          let q2 = pStart + 8 + nz * 16;
+          for (let iz = 0; iz < nz; iz++) {
+            gridSumZ1[iz] += dv.getFloat64(q1, littleEndian);
+            gridSumZ2[iz] += dv.getFloat64(q2, littleEndian);
+            q1 += 16; q2 += 16;
+          }
+          nCols1++; nCols2++;
+          if (nCols1 === nx * ny) inGridBlock = 0;
         } else {
-          nCols2++;
-          if (nCols2 === nx * ny) inGridBlock = 0;
+          const stride = rlen === 8 + nz * 16 ? 16 : 8;
+          const target = inGridBlock === 1 ? gridSumZ1 : gridSumZ2;
+          let q = pStart + 8;
+          for (let iz = 0; iz < nz; iz++) {
+            target[iz] += dv.getFloat64(q, littleEndian);
+            q += stride;
+          }
+          if (inGridBlock === 1) {
+            nCols1++;
+            if (nCols1 === nx * ny) inGridBlock = 2; // probe if 2nd spin channel follows
+          } else {
+            nCols2++;
+            if (nCols2 === nx * ny) inGridBlock = 0;
+          }
         }
         off += 8 + rlen;
         continue;
@@ -1020,20 +1032,19 @@ function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
     }
 
     // String tag metadata before wavefunctions/eigenvalues
-    if (!foundEndCellGlobal && (rlen === 10 || rlen === 30 || rlen === 80 || rlen === 256)) {
+    if (!foundEndCellGlobal && rlen >= 8 && rlen <= 256) {
       const rawTag = decAscii(pStart, rlen);
       const cleanTag = rawTag.replace(/\0/g, "").trim();
       if (cleanTag === "END_CELL_GLOBAL") {
         foundEndCellGlobal = true;
         pendingTag = "";
+        off += 8 + rlen;
+        continue;
       } else if (/^(REAL_LATTICE|NUM_IONS_IN_SPECIES|IONIC_POSITIONS|IONIC_CHARGE_REAL|IONIC_CHARGE|SPECIES_SYMBOL|EXTERNAL_EFIELD)$/.test(cleanTag)) {
         pendingTag = cleanTag;
-      } else if (pendingTag === "SPECIES_SYMBOL") {
-        // String record itself (rare); fall through below handles data record
-        pendingTag = "";
+        off += 8 + rlen;
+        continue;
       }
-      off += 8 + rlen;
-      continue;
     }
 
     if (pendingTag) {
@@ -1080,7 +1091,7 @@ function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
           const nrlen = dv.getInt32(nextOff, littleEndian);
           const nix = dv.getInt32(nextOff + 4, littleEndian);
           const niy = dv.getInt32(nextOff + 8, littleEndian);
-          if ((nrlen === 8 + dims[2] * 16 || nrlen === 8 + dims[2] * 8) && nix === 1 && niy === 1) {
+          if ((nrlen === 8 + dims[2] * 32 || nrlen === 8 + dims[2] * 16 || nrlen === 8 + dims[2] * 8) && nix === 1 && niy === 1) {
             [nx, ny, nz] = dims;
             gridSumZ1 = new Float64Array(nz);
             gridSumZ2 = new Float64Array(nz);
@@ -3652,17 +3663,17 @@ function _polFormatFolderDisplayName(relDir, seed) {
   const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
   const isGenericLast = /^(polarization\s+castep\s+energy|castep\s+energy|polarization|energy|polar|pol|berry|scf)$/i.test(last.trim());
   if (isGenericLast && parent) {
-    // Strip noisy Materials Studio suffixes like "CASTEP GeomOpt" on parent for clean short label
     const cleanParent = parent.replace(/\s+CASTEP\s+(?:GeomOpt|Energy|Properties)\b/i, "").trim() || parent;
     return `${cleanParent} / Polarization`;
   }
   if (isGenericLast && !parent) {
     return (seed && !/^polarization$/i.test(seed)) ? seed : "Polarization";
   }
-  if (parts.length >= 2 && last.length < 18 && !parent.toLowerCase().includes(last.toLowerCase())) {
-    return `${parent} / ${last}`;
+  const cleanLast = last.replace(/\s+CASTEP\s+(?:GeomOpt|Energy|Properties)\b/i, "").trim() || last;
+  if (parts.length >= 2 && cleanLast.length < 18 && !parent.toLowerCase().includes(cleanLast.toLowerCase())) {
+    return `${parent} / ${cleanLast}`;
   }
-  return last;
+  return cleanLast;
 }
 
 function _polDisambiguateCaseName(baseName, existingCases, built) {
@@ -5074,7 +5085,13 @@ async function loadPolSweepFileList(fileList, append = true) {
     return;
   }
 
-  // Group files by directory; if one flat directory has multiple .castep files with distinct stems, split by stem!
+  const _isAuxCastepFile = (fn) => /_(?:bandstr|optics|dos|pdos|eels|nmr|magres|popn|phondisp|phondos)\./i.test(fn || "");
+  const _stripAuxStem = (stem) => String(stem || "").replace(/_(?:bandstr|optics|dos|pdos|eels|nmr|magres|popn|phondisp|phondos)$/i, "").trim() || stem;
+
+  // Group files into unified case buckets:
+  //   - Each uploaded folder (`dir !== ""`) stays strictly 1 unified case row combining all files in that folder
+  //     (so Colinear.castep + Colinear_BandStr.castep + Colinear_Optics.castep + .cst_esp merge cleanly into 1 row!).
+  //   - Loose files (`dir === ""` from "+ Files") merge auxiliary suffixes (*_BandStr, *_Optics, *_DOS...) with their base stem!
   const dirGroups = new Map();
   for (const f of relevant) {
     const rel = String(f.webkitRelativePath || f.name).replace(/\\/g, "/");
@@ -5087,10 +5104,11 @@ async function loadPolSweepFileList(fileList, append = true) {
   const caseBuckets = [];
   for (const [dir, items] of dirGroups.entries()) {
     const castepItems = items.filter(it => it.name.toLowerCase().endsWith(".castep"));
-    if (castepItems.length <= 1) {
-      const seed = castepItems[0]
-        ? castepItems[0].name.replace(/\.castep$/i, "")
-        : (items[0].name.replace(/\.[^.]+$/, ""));
+    const primaryCastepItems = castepItems.filter(it => !_isAuxCastepFile(it.name));
+    if (dir !== "" || castepItems.length <= 1) {
+      const rep = primaryCastepItems[0] || castepItems[0] || items[0];
+      const rawSeed = rep ? rep.name.replace(/\.[^.]+$/, "") : "Polarization";
+      const seed = _stripAuxStem(rawSeed);
       caseBuckets.push({
         key: dir || seed,
         dir,
@@ -5099,21 +5117,38 @@ async function loadPolSweepFileList(fileList, append = true) {
         items
       });
     } else {
-      // Multiple .castep files in the same folder -> split by stem!
+      // Loose selection (`+ Files`): group by base stem after stripping Materials Studio task suffixes (_BandStr, _Optics, _DOS...)
+      const stemBuckets = new Map();
       for (const ci of castepItems) {
-        const stem = ci.name.replace(/\.castep$/i, "");
-        const stemLow = stem.toLowerCase();
-        const companions = items.filter(it => {
-          const nLow = it.name.toLowerCase();
-          return nLow === ci.name.toLowerCase() || nLow.startsWith(stemLow + ".") || nLow.startsWith(stemLow + "_");
-        });
+        const rawStem = ci.name.replace(/\.castep$/i, "");
+        const base = _stripAuxStem(rawStem);
+        const baseLow = base.toLowerCase();
+        if (!stemBuckets.has(baseLow)) stemBuckets.set(baseLow, { base, items: [] });
+        stemBuckets.get(baseLow).items.push(ci);
+      }
+      if (stemBuckets.size <= 1) {
+        const only = [...stemBuckets.values()][0];
         caseBuckets.push({
-          key: dir ? `${dir}/${stem}` : stem,
-          dir,
-          seed: stem,
-          displayName: stem,
-          items: companions
+          key: only.base,
+          dir: "",
+          seed: only.base,
+          displayName: only.base,
+          items
         });
+      } else {
+        for (const [baseLow, sb] of stemBuckets.entries()) {
+          const companions = items.filter(it => {
+            const nLow = it.name.toLowerCase();
+            return nLow.startsWith(baseLow + ".") || nLow.startsWith(baseLow + "_");
+          });
+          caseBuckets.push({
+            key: sb.base,
+            dir: "",
+            seed: sb.base,
+            displayName: sb.base,
+            items: companions
+          });
+        }
       }
     }
   }
@@ -5125,25 +5160,47 @@ async function loadPolSweepFileList(fileList, append = true) {
 
   const parsedBatch = [];
   for (const b of caseBuckets) {
-    let castepText = "", cellText = "", paramText = "", potRaw = null, bandsObj = null;
-    let binRhoRaw = null, txtRhoRaw = null;
+    // Prioritize non-auxiliary files first so main SCF/Energy/Berry outputs take precedence over *_BandStr / *_Optics
+    const sortedItems = [...b.items].sort((a, bIt) => Number(_isAuxCastepFile(a.name)) - Number(_isAuxCastepFile(bIt.name)));
+    let castepText = "", castepScore = -1e9;
+    let fallbackExtField = null;
+    let cellText = "", paramText = "", potRaw = null, bandsObj = null;
+    let binRhoRaw = null, binScore = -1e9, txtRhoRaw = null;
     const loadedNames = [];
 
-    for (const it of b.items) {
+    for (const it of sortedItems) {
       const low = it.name.toLowerCase();
+      const isAux = _isAuxCastepFile(it.name);
       loadedNames.push(it.name);
       try {
         if (low.endsWith(".castep")) {
           const t = await it.file.text();
-          if (!castepText || t.includes("Berry phase polarisation")) castepText = t;
+          let score = isAux ? -500 : 200;
+          if (/Berry phase polarisation/i.test(t)) score += 2000;
+          if (/Electronic Spectroscopy/i.test(t)) score -= 300;
+          if (/Final energy,\s*E|Dispersion corrected final energy/i.test(t)) score += 200;
+          if (/Hirshfeld Analysis|Symmetrised Forces|\*{5}\s*Forces/i.test(t)) score += 100;
+          if (/Fractional coordinates of atoms/i.test(t)) score += 50;
+          if (!fallbackExtField) {
+            const ef = _polParseExternalEfieldVector(t, "", "");
+            if (ef) fallbackExtField = ef;
+          }
+          if (!castepText || score > castepScore) {
+            castepText = t;
+            castepScore = score;
+          }
         } else if (low.endsWith(".cell")) {
-          if (!cellText || !low.includes("bandstr")) cellText = await it.file.text();
+          if (!cellText || (!isAux && !low.includes("bandstr"))) cellText = await it.file.text();
         } else if (low.endsWith(".param")) {
-          if (!paramText || !low.includes("bandstr")) paramText = await it.file.text();
+          if (!paramText || (!isAux && !low.includes("bandstr"))) paramText = await it.file.text();
         } else if (low.endsWith(".castep_bin")) {
           const buf = await it.file.arrayBuffer();
           const parsedBin = _polParseCastepBinFile(buf, it.name);
-          if (parsedBin) binRhoRaw = parsedBin;
+          const sc = isAux ? 10 : 100;
+          if (parsedBin && (!binRhoRaw || sc > binScore)) {
+            binRhoRaw = parsedBin;
+            binScore = sc;
+          }
         } else if (low.endsWith(".charg_frm") || low.endsWith(".den_fmt")) {
           const parsedDen = _polParseChargFrmOrDenFmtText(await it.file.text(), it.name);
           if (parsedDen && (!txtRhoRaw || low.endsWith(".charg_frm"))) txtRhoRaw = parsedDen;
@@ -5151,9 +5208,11 @@ async function loadPolSweepFileList(fileList, append = true) {
           const parsedCube = _polParseCubeDensityText(await it.file.text(), it.name);
           if (parsedCube && !txtRhoRaw) txtRhoRaw = parsedCube;
         } else if (low.endsWith(".cst_esp")) {
-          const buf = await it.file.arrayBuffer();
-          const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
-          if (parsed) potRaw = parsed;
+          if (!potRaw || !isAux) {
+            const buf = await it.file.arrayBuffer();
+            const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
+            if (parsed) potRaw = parsed;
+          }
         } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
           if (!potRaw) {
             const parsed = parseCastepPotFmtText(await it.file.text(), it.name, "c");
@@ -5180,8 +5239,10 @@ async function loadPolSweepFileList(fileList, append = true) {
         cellVectors: txtRhoRaw.cellVectors || binRhoRaw.cellVectors,
         atoms: txtRhoRaw.atoms?.length ? txtRhoRaw.atoms : binRhoRaw.atoms,
         valenceMap: { ...(binRhoRaw.valenceMap || {}), ...(txtRhoRaw.valenceMap || {}) },
-        appliedEfield: binRhoRaw.appliedEfield || null
+        appliedEfield: binRhoRaw.appliedEfield || fallbackExtField || null
       };
+    } else if (rhoRaw && !rhoRaw.appliedEfield && fallbackExtField) {
+      rhoRaw.appliedEfield = fallbackExtField;
     }
 
     if (!castepText && !potRaw && !rhoRaw) continue;
@@ -5193,6 +5254,9 @@ async function loadPolSweepFileList(fileList, append = true) {
       filesLoaded: loadedNames,
       castepText, cellText, paramText, potRaw, rhoRaw, bandsObj
     });
+    if (!built.polar.appliedEfield && fallbackExtField) {
+      built.polar.appliedEfield = fallbackExtField;
+    }
     parsedBatch.push(built);
   }
 
