@@ -4188,6 +4188,7 @@
                       <option value="off" selected>Off (Raw)</option>
                       <option value="flat">🧹 Flat + Anti-Ring</option>
                       <option value="linear">📐 Slope + Anti-Ring</option>
+                      <option value="sub_ext">⚡ Sub Ext-E (−E_ext)</option>
                     </select>
                   </span>
                   <span class="castep-ctrl-pill" style="margin-left:auto;">
@@ -7232,11 +7233,13 @@
                   </select>
                 </div>
                 <div class="pd-side-grid-2">
-                  <div class="pd-side-field" title="Subtract linear external-field potential V_ext(z) in vacuum before measuring electrostatic potential step ΔΦ">
-                    <label class="castep-field-lbl" for="pol-vac-sub-select">Vac E-Sub</label>
+                  <div class="pd-side-field" title="Unified CastAn vacuum potential correction: Auto (−E_ext) subtracts uniform external field with Gauss's-law guard (auto-falling back to Flat + Anti-Ring on asymmetric curves), matching CastAn Data Analysis">
+                    <label class="castep-field-lbl" for="pol-vac-sub-select">Vac Pot Fix</label>
                     <select id="pol-vac-sub-select" class="castep-input"
                       onchange="onPolSweepControlChange()">
                       <option value="auto" selected>Auto (−E_ext)</option>
+                      <option value="flat">Flat + De-Ring</option>
+                      <option value="linear">Slope + De-Ring</option>
                       <option value="off">Off (Raw V)</option>
                     </select>
                   </div>
@@ -7249,6 +7252,16 @@
                       <option value="none">Pointwise ΔE</option>
                     </select>
                   </div>
+                </div>
+                <div class="pd-side-field" title="Choose horizontal axis coordinate across all Polarization, Energy, Work Function, Piezo, Charge, and Compare plots">
+                  <label class="castep-field-lbl" for="pol-xcoord-select">X Axis Coordinate</label>
+                  <select id="pol-xcoord-select" class="castep-input" style="font-weight:700;"
+                    onchange="onPolSweepControlChange()">
+                    <option value="param" selected>Input Param X (E / ε)</option>
+                    <option value="lambda_sym">Switching Coord λ [−1, +1]</option>
+                    <option value="lambda_01">Switching Coord λ [0, 1]</option>
+                    <option value="path_s">Atomic Path Dist s (Å)</option>
+                  </select>
                 </div>
                 <div class="pd-side-grid-2">
                   <div class="pd-side-field" title="Effective monolayer / slab thickness d_eff (Å) used for P_eff = P_2D / d_eff and ε_r,eff">
@@ -7422,12 +7435,19 @@
                   </div>
                   <select id="pol-case-select" class="pd-anim-select pd-anim-case-select"
                     onchange="selectPolSweepCaseIdx(this.value)"></select>
-                  <select id="pol-active-left-select" class="pd-anim-select" style="display:none; max-width:170px;"
+                  <select id="pol-active-left-select" class="pd-anim-select" style="display:none; max-width:165px;"
                     onchange="onPolActiveLeftModeChange(this.value)" title="Select Left Panel (a) profile in Active Case view">
                     <option value="auto" selected>Left (a): Auto</option>
                     <option value="rho">Left (a): ρ̄(z) &amp; p_z(z)</option>
                     <option value="berry">Left (a): Berry Basis</option>
                     <option value="slab">Left (a): Slab &amp; Charges</option>
+                  </select>
+                  <select id="pol-pot-zref" class="pd-anim-select" style="display:none; max-width:118px;"
+                    onchange="onPolPotZeroRefChange(this.value)" title="Electrostatic Potential V(z) zero energy reference (synced with CastAn Data Analysis)">
+                    <option value="raw" selected>V: Raw</option>
+                    <option value="fermi">V: E_F = 0</option>
+                    <option value="vac_avg">V: V_vac = 0</option>
+                    <option value="vac_left">V: V_L = 0</option>
                   </select>
                   <input type="range" id="pol-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
                     oninput="selectPolSweepCaseIdx(this.value)" />
@@ -13604,8 +13624,8 @@
     onerror="this.src='/static/topo_rashba.js?v=312'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=325"
-    onerror="this.src='/static/potential_polar.js?v=325'"></script>
+  <script src="potential_polar.js?v=326"
+    onerror="this.src='/static/potential_polar.js?v=326'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=308"

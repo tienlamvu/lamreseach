@@ -1736,13 +1736,10 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     uAtomR = Math.min(0.95, shifted[wellIdx].u + halfU);
   }
 
-  // Electronic exit planes: generous halo guard when external E-field subtraction is active
-  // so Gaussian atomic potential tails never tilt vacuum linear regression!
-  const vacHalfA = Math.max(1.5, 0.5 * (cLen - Math.max(1.0, (uAtomR - uAtomL) * cLen)));
-  const tailPadA = opts.subtractExtField
-    ? Math.min(4.25, Math.max(2.55, vacHalfA - 2.65))
-    : 2.55;
-  const tailPadU = Math.min(opts.subtractExtField ? 0.24 : 0.145, tailPadA / Math.max(4.0, cLen));
+  // Electronic exit planes: unified halo guard across CastAn Data Analysis & Post-Data Processing
+  // so both modules ALWAYS select identical slab exit planes [uSlabL, uSlabR] and vacuum windows!
+  const tailPadA = 2.55;
+  const tailPadU = Math.min(0.145, tailPadA / Math.max(4.0, cLen));
   const uSlabL = Math.max(0.035, uAtomL - tailPadU);
   const uSlabR = Math.min(0.965, uAtomR + tailPadU);
 
@@ -1964,11 +1961,37 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   const deltaPhiFieldSubEv = sharedVac.aL - sharedVac.aR;
   const vacFieldSlopeVA = sharedVac.slope;
 
-  // Apply Vacuum Slope & Sawtooth Rectification when requested ("flat" or "linear"),
-  // OR external E-field linear ramp subtraction ("subtractExtField") preserving vRawUnrect!
-  const fixMode = opts.vacFixMode || "off";
+  // Unified CastAn Vacuum Rectification & External E-Field Subtraction (shared 100% identically by Data Analysis & Post-Data):
+  //   reqFixMode: "off" | "flat" | "linear" | "sub_ext"
+  //   Gauss's Law Guard: A uniform external field MUST yield matching vacuum slopes on BOTH sides (mL ≈ mR).
+  //   If left and right vacuum slopes strongly disagree (e.g., dipole-corrected / field-emission asymmetric curve
+  //   where one side is flat and the other rises steeply), forcing a single shared slope violates Gauss's law and
+  //   artificially explodes ΔΦ; automatically fall back to independent C² Flat + Anti-Ring rectification!
+  const reqFixMode = (opts.vacFixMode === "sub_ext" || (opts.subtractExtField && (!opts.vacFixMode || opts.vacFixMode === "off")))
+    ? "sub_ext"
+    : (opts.vacFixMode || "off");
   const preFixV = shifted.map(p => p.v);
-  const subExtActive = Boolean(opts.subtractExtField && fixMode === "off" && sharedVac.valid);
+  const slopeDiffLR = Math.abs(fitL.slope - fitR.slope);
+  const maxAbsSlopeLR = Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope));
+  const hasKnownEz = Number.isFinite(opts.knownExtFieldVA) && Math.abs(opts.knownExtFieldVA) > 1e-4;
+  const slopeExceedsKnownEz = hasKnownEz && Math.abs(sharedVac.slope) > Math.max(1.45 * Math.abs(opts.knownExtFieldVA) + 0.15, 0.35);
+  const isAsymmetricVac = !sharedVac.valid
+    || (fitL.slope * fitR.slope < -0.04)
+    || (maxAbsSlopeLR > 0.20 && slopeDiffLR > Math.max(0.42 * maxAbsSlopeLR + 0.25, 0.45))
+    || slopeExceedsKnownEz;
+  let subExtFallback = "";
+  let fixMode = reqFixMode;
+  let subExtActive = false;
+  if (reqFixMode === "sub_ext") {
+    if (isAsymmetricVac) {
+      fixMode = "flat";
+      subExtActive = false;
+      subExtFallback = "flat_asym";
+    } else {
+      fixMode = "off";
+      subExtActive = true;
+    }
+  }
   if (subExtActive) {
     const zCleanLimL = shifted[cleanStartL]?.u * cLen ?? zExitL;
     const zCleanLimR = shifted[cleanEndR]?.u * cLen ?? zExitR;
@@ -2172,6 +2195,9 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     deltaPhiFieldSubEv,
     vacFieldSlopeVA,
     subtractExtField: subExtActive,
+    subExtFallback,
+    vacFixRequested: reqFixMode,
+    zeroRef: opts.zeroRef || "raw",
     uSlabL, uSlabR,
     wells: wells.map(w => ({ ...w, vPlot: w.v + vRefOffset })),
     outerWellLeft: outerWellLeft ? { ...outerWellLeft, vPlot: outerWellLeft.v + vRefOffset } : null,
@@ -2242,7 +2268,13 @@ function computeCastepPotPolAnalysis() {
   const bandsRef = _ppExtractFermiRefFromBands(st.overrideBands || job?.dos_bands || job?.bandstr_bands || null);
   const fallbackFermiEv = bandsRef ? bandsRef.refEv : polar.fermiEv;
 
-  const pot = _ppProcessPotentialCurve(rawPot, crys, { ...opts, fallbackFermiEv });
+  const knownExtFieldVA = Array.isArray(polar.appliedEfield) ? polar.appliedEfield[2] : null;
+  const pot = _ppProcessPotentialCurve(rawPot, crys, {
+    ...opts,
+    subtractExtField: opts.vacFixMode === "sub_ext",
+    knownExtFieldVA,
+    fallbackFermiEv
+  });
   if (pot && bandsRef && !Number.isFinite(rawPot?.fermiEv)) {
     pot.fermiRefLabel = bandsRef.refLabel;
   }
@@ -2777,12 +2809,14 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
   });
   ctx.stroke();
 
-  if (pot.subtractExtField && Math.abs(pot.vacFieldSlopeVA || 0) > 1e-4) {
+  if ((pot.subtractExtField && Math.abs(pot.vacFieldSlopeVA || 0) > 1e-4) || pot.subExtFallback === "flat_asym") {
     ctx.save();
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 0.85;
-    const mTxt = `E_{ext} sub: ${pot.vacFieldSlopeVA >= 0 ? "+" : "−"}${Math.abs(pot.vacFieldSlopeVA).toFixed(3)} V/Å`;
+    const mTxt = pot.subtractExtField
+      ? `E_{ext} sub: ${pot.vacFieldSlopeVA >= 0 ? "+" : "−"}${Math.abs(pot.vacFieldSlopeVA).toFixed(3)} V/Å`
+      : `Auto Flat (Asym. Vac: m_{L}=${pot.slopeLeftVA.toFixed(2)}, m_{R}=${pot.slopeRightVA.toFixed(2)})`;
     const bPx = Math.max(9.5, (st.legendSize || 10.5) - 0.5);
     ctx.font = `600 ${bPx}px ${ff}`;
     const mw = _polMeasureSci(ctx, mTxt) + 12;
@@ -3208,11 +3242,13 @@ function renderCastepPotentialPane() {
       ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE=${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
       : "";
     const vacFixTag = an.pot
-      ? (an.pot.vacFixMode && an.pot.vacFixMode !== "off"
-          ? `<span style="color:#0f766e; font-weight:700;">● Vac Rectified: ${an.pot.vacFixMode === "flat" ? "Flat Plateau + De-Ring" : "Smooth E-Slope + De-Ring"} (mL=${an.pot.slopeLeftVA.toFixed(2)}, mR=${an.pot.slopeRightVA.toFixed(2)} eV/Å)</span>`
-          : (an.pot.needsSlopeFixHint
-              ? `<span style="color:#b45309; font-weight:700;">⚠ Vacuum slope/ringing detected (m=${Math.max(Math.abs(an.pot.slopeLeftVA), Math.abs(an.pot.slopeRightVA)).toFixed(2)} eV/Å) — enable Vac Fix</span>`
-              : ""))
+      ? (an.pot.subtractExtField
+          ? `<span style="color:#0f766e; font-weight:700;">● Vac Ext-E Sub: ${an.pot.vacFieldSlopeVA >= 0 ? "+" : "−"}${Math.abs(an.pot.vacFieldSlopeVA).toFixed(3)} V/Å</span>`
+          : (an.pot.vacFixMode && an.pot.vacFixMode !== "off"
+              ? `<span style="color:#0f766e; font-weight:700;">● Vac Rectified: ${an.pot.subExtFallback === "flat_asym" ? "Auto Flat (Asym. Vac)" : (an.pot.vacFixMode === "flat" ? "Flat Plateau + De-Ring" : "Smooth E-Slope + De-Ring")} (mL=${an.pot.slopeLeftVA.toFixed(2)}, mR=${an.pot.slopeRightVA.toFixed(2)} eV/Å)</span>`
+              : (an.pot.needsSlopeFixHint
+                  ? `<span style="color:#b45309; font-weight:700;">⚠ Vacuum slope/ringing detected (m=${Math.max(Math.abs(an.pot.slopeLeftVA), Math.abs(an.pot.slopeRightVA)).toFixed(2)} eV/Å) — enable Vac Fix</span>`
+                  : "")))
       : "";
     strip.innerHTML = `
       <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)</span>
@@ -3640,7 +3676,14 @@ window.POL_SWEEP_STATE = {
   activeCaseIdx: 0,
   activeView: "sweep_p", // "sweep_p" | "fe_switching" | "wf_piezo" | "charges_forces" | "active_case" | "compare"
   methodMode: "auto",    // "auto" | "berry" | "energy_deriv" | "charge_density" | "esp_step"
-  vacSubMode: "auto",    // "auto" | "off"
+  vacSubMode: "auto",    // "auto" ("sub_ext") | "flat" | "linear" | "off" (synced with CastAn Data Analysis)
+  xCoordMode: "param",   // "param" | "lambda_sym" | "lambda_01" | "path_s"
+  potZeroRef: "raw",     // "raw" | "fermi" | "vac_avg" | "vac_left" (synced with CastAn Data Analysis)
+  potAutoCenter: true,
+  potFlipZ: false,
+  potShiftPct: 0,
+  potAnnotMode: "both",
+  potCurveColor: "#7c5cb8",
   activeLeftMode: "auto",// "auto" | "rho" | "berry" | "slab"
   axis: "z",             // "z" | "x" | "y" | "mag"
   unit: "p2d",           // "p2d" | "dipole_d" | "dipole_ea" | "p3d" | "peff"
@@ -3663,6 +3706,67 @@ window.POL_SWEEP_STATE = {
   sweepSummary: null,
   panelGeoms: []
 };
+
+function _polGetXAxisMeta(S) {
+  const mode = S?.xCoordMode || "param";
+  if (mode === "lambda_sym") {
+    return { mode, name: "Switching coord λ", short: "λ", unit: "", axisLabel: "Switching coord λ", isEfield: false };
+  }
+  if (mode === "lambda_01") {
+    return { mode, name: "Switching progress λ", short: "λ", unit: "", axisLabel: "Switching progress λ [0–1]", isEfield: false };
+  }
+  if (mode === "path_s") {
+    return { mode, name: "Atomic path s", short: "s", unit: "Å", axisLabel: "Atomic path distance s (Å)", isEfield: false };
+  }
+  const pName = S?.paramName || "Electric field";
+  const pUnit = S?.paramUnit || "";
+  const isEfield = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(pUnit) || /electric|field/i.test(pName);
+  return { mode: "param", name: pName, short: pName, unit: pUnit, axisLabel: pUnit ? `${pName} (${pUnit})` : pName, isEfield };
+}
+
+function _polGetPlotX(c) {
+  const S = window.POL_SWEEP_STATE;
+  if (!c) return 0;
+  if ((S?.xCoordMode || "param") === "param") return c.paramVal;
+  return Number.isFinite(c.metrics?.plotX) ? c.metrics.plotX : c.paramVal;
+}
+
+function _polResolvePotOpts(S, polar, paramVal, paramSource, isEfieldCtx, fallbackFermiEv) {
+  const mode = S?.vacSubMode || "auto";
+  const isZeroFieldCalc = /prop/i.test(polar?.taskType || "") || Boolean(polar?.hasBerry);
+  const hasNonZeroAppliedEz = Array.isArray(polar?.appliedEfield) && Math.abs(polar.appliedEfield[2] || 0) > 1e-4;
+  const knownEz = hasNonZeroAppliedEz
+    ? polar.appliedEfield[2]
+    : ((!isZeroFieldCalc && isEfieldCtx && Number.isFinite(paramVal) && Math.abs(paramVal) > 1e-4) ? paramVal : null);
+  const hasExtField = Boolean(
+    hasNonZeroAppliedEz ||
+    (!isZeroFieldCalc && (isEfieldCtx || paramSource !== "default") && Math.abs(paramVal || 0) > 1e-4)
+  );
+  let vacFixMode = "off";
+  let subtractExtField = false;
+  if (mode === "flat") {
+    vacFixMode = "flat";
+  } else if (mode === "linear") {
+    vacFixMode = "linear";
+  } else if (mode === "auto" || mode === "sub_ext") {
+    if (hasExtField) {
+      vacFixMode = "sub_ext";
+      subtractExtField = true;
+    } else {
+      vacFixMode = "off";
+    }
+  }
+  return {
+    autoCenter: S?.potAutoCenter !== false,
+    flipZ: Boolean(S?.potFlipZ),
+    shiftPct: Number(S?.potShiftPct) || 0,
+    zeroRef: S?.potZeroRef || "raw",
+    vacFixMode,
+    subtractExtField,
+    knownExtFieldVA: knownEz,
+    fallbackFermiEv
+  };
+}
 
 function _polCleanZero(v, dec = 4) {
   if (!Number.isFinite(v)) return 0;
@@ -3920,18 +4024,10 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
   let pot = null;
   if (potRaw) {
     const bandsRef = _ppExtractFermiRefFromBands(bandsObj || null);
-    const isZeroFieldCalc = /prop/i.test(polar.taskType || "") || Boolean(polar.hasBerry);
-    const hasNonZeroAppliedEz = Array.isArray(polar.appliedEfield) && Math.abs(polar.appliedEfield[2] || 0) > 1e-4;
-    const hasExtField = Boolean(
-      hasNonZeroAppliedEz ||
-      (!isZeroFieldCalc && paramSource !== "default" && Math.abs(paramVal) > 1e-4)
-    );
-    const useVacSub = (window.POL_SWEEP_STATE?.vacSubMode !== "off") && hasExtField;
-    pot = _ppProcessPotentialCurve(potRaw, crys, {
-      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
-      fallbackFermiEv: bandsRef ? bandsRef.refEv : polar.fermiEv,
-      subtractExtField: useVacSub
-    });
+    const Sref = window.POL_SWEEP_STATE;
+    const isEfCtx = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(Sref?.paramUnit || "") || /electric|field/i.test(Sref?.paramName || "");
+    const pOpts = _polResolvePotOpts(Sref, polar, paramVal, paramSource, isEfCtx, bandsRef ? bandsRef.refEv : polar.fermiEv);
+    pot = _ppProcessPotentialCurve(potRaw, crys, pOpts);
   }
 
   return {
@@ -4626,21 +4722,15 @@ function _polRecomputeAll() {
     const p = c.polar;
     const crys = c.crys;
 
-    // Reprocess V(z) live if user toggles Vac E-Sub mode (subtract external E-field ramp only when Ez != 0 inside SCF)
-    const isZeroFieldCalc = /prop/i.test(p.taskType || "") || Boolean(p.hasBerry);
-    const hasNonZeroAppliedEz = Array.isArray(p.appliedEfield) && Math.abs(p.appliedEfield[2] || 0) > 1e-4;
-    const hasExtE = Boolean(
-      hasNonZeroAppliedEz ||
-      (!isZeroFieldCalc && isEfieldCtx && Math.abs(c.paramVal) > 1e-4)
-    );
-    const wantSub = useVacSub && hasExtE;
-    if (c.potRaw && c.pot && Boolean(c.pot.subtractExtField) !== wantSub) {
+    // Reprocess V(z) live identically to CastAn Data Analysis whenever Vac Fix, Zero Ref, Auto-Center, Flip Z, or Shift changes!
+    if (c.potRaw) {
       const bandsRef = _ppExtractFermiRefFromBands(c.bandsObj || null);
-      c.pot = _ppProcessPotentialCurve(c.potRaw, crys, {
-        autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
-        fallbackFermiEv: bandsRef ? bandsRef.refEv : p.fermiEv,
-        subtractExtField: wantSub
-      });
+      const pOpts = _polResolvePotOpts(S, p, c.paramVal, c.paramSource, isEfieldCtx, bandsRef ? bandsRef.refEv : p.fermiEv);
+      const sig = `${pOpts.vacFixMode}|${pOpts.zeroRef}|${pOpts.autoCenter ? 1 : 0}|${pOpts.flipZ ? 1 : 0}|${pOpts.shiftPct}|${pOpts.knownExtFieldVA ?? "n"}`;
+      if (!c.pot || c._potSig !== sig) {
+        c.pot = _ppProcessPotentialCurve(c.potRaw, crys, pOpts);
+        c._potSig = sig;
+      }
     }
 
     const cart = p.cartCm2 || (p.cartBohr ? {
@@ -5023,12 +5113,74 @@ function _polRecomputeAll() {
     }
   }
 
-  // Step 4: Sweep-level Curve Fit, Polarizability α, Susceptibility χ_2D, ε_r & Dynamic Born Z*
-  const fitCases = enabledCases
-    .filter(c => Number.isFinite(c.paramVal) && Number.isFinite(c.metrics.primaryVal))
-    .sort((a, b) => a.paramVal - b.paramVal);
+  // Step 3c: Compute Switching Coordinates (pathS_A, lambda01 [0,1], lambdaSym [-1,+1]) & active plotX for EVERY case!
+  const coordOrdered = (() => {
+    const distinctP = new Set(S.cases.map(c => Number((c.paramVal || 0).toFixed(6)))).size;
+    return distinctP >= 2 ? [...S.cases].sort((a, b) => a.paramVal - b.paramVal) : [...S.cases];
+  })();
+  if (coordOrdered.length >= 2) {
+    const wrapH = (x) => ((x % 1) + 1.5) % 1 - 0.5;
+    const vecs0 = coordOrdered[0].polar?.cellVectors || [[coordOrdered[0].crys.aLen, 0, 0], [0, coordOrdered[0].crys.bLen, 0], [0, 0, coordOrdered[0].crys.cLen]];
+    const cartD = (a, b) => {
+      const du = wrapH(b.u - a.u), dv = wrapH(b.v - a.v), dw = wrapH(b.w - a.w);
+      return Math.hypot(
+        du * vecs0[0][0] + dv * vecs0[1][0] + dw * vecs0[2][0],
+        du * vecs0[0][1] + dv * vecs0[1][1] + dw * vecs0[2][1],
+        du * vecs0[0][2] + dv * vecs0[1][2] + dw * vecs0[2][2]
+      );
+    };
+    const sCum = new Array(coordOrdered.length).fill(0);
+    for (let i = 1; i < coordOrdered.length; i++) {
+      const prev = coordOrdered[i - 1], cur = coordOrdered[i];
+      let sq = 0;
+      const nA = Math.min(prev.crys.atoms.length, cur.crys.atoms.length);
+      for (let k = 0; k < nA; k++) {
+        const d = cartD(prev.crys.atoms[k], cur.crys.atoms[k]);
+        sq += d * d;
+      }
+      sCum[i] = sCum[i - 1] + Math.sqrt(sq);
+    }
+    const sTot = sCum[sCum.length - 1];
+    const pMin0 = coordOrdered[0].paramVal, pMax0 = coordOrdered[coordOrdered.length - 1].paramVal;
+    const pSpan0 = pMax0 - pMin0;
+    const tArr = coordOrdered.map((c, i) => {
+      if (sTot > 1e-3) return sCum[i] / sTot;
+      if (Math.abs(pSpan0) > 1e-9) return (c.paramVal - pMin0) / pSpan0;
+      return i / Math.max(1, coordOrdered.length - 1);
+    });
+    // Anchor symmetric λ = 0 directly at centrosymmetric transition state cTS (if double-well detected), else midpoint 0.5!
+    let tCenter = 0.5;
+    if (feSwitching?.detected && feSwitching.cTS) {
+      const idxTS = coordOrdered.indexOf(feSwitching.cTS);
+      if (idxTS > 0 && idxTS < coordOrdered.length - 1 && tArr[idxTS] > 0.05 && tArr[idxTS] < 0.95) {
+        tCenter = tArr[idxTS];
+      }
+    }
+    coordOrdered.forEach((c, i) => {
+      const t = tArr[i];
+      const lamSym = t <= tCenter
+        ? (-1.0 + t / Math.max(1e-6, tCenter))
+        : ((t - tCenter) / Math.max(1e-6, 1.0 - tCenter));
+      c.metrics.pathS_A = sTot > 1e-4 ? sCum[i] : t;
+      c.metrics.lambda01 = t;
+      c.metrics.lambdaSym = Math.max(-1, Math.min(1, lamSym));
+      c.metrics.plotX = S.xCoordMode === "lambda_sym" ? c.metrics.lambdaSym
+        : (S.xCoordMode === "lambda_01" ? c.metrics.lambda01
+          : (S.xCoordMode === "path_s" ? c.metrics.pathS_A : c.paramVal));
+    });
+  } else if (coordOrdered.length === 1) {
+    const m0 = coordOrdered[0].metrics;
+    m0.pathS_A = 0; m0.lambda01 = 0; m0.lambdaSym = 0;
+    m0.plotX = S.xCoordMode === "param" ? coordOrdered[0].paramVal : 0;
+  }
 
-  const distinctX = new Set(fitCases.map(c => Number(c.paramVal.toFixed(6)))).size;
+  // Step 4: Sweep-level Curve Fit, Polarizability α, Susceptibility χ_2D, ε_r & Dynamic Born Z*
+  const xMeta = _polGetXAxisMeta(S);
+  const fitCases = enabledCases
+    .filter(c => Number.isFinite(_polGetPlotX(c)) && Number.isFinite(c.metrics.primaryVal))
+    .sort((a, b) => _polGetPlotX(a) - _polGetPlotX(b));
+
+  const distinctX = new Set(fitCases.map(c => Number(_polGetPlotX(c).toFixed(6)))).size;
   let eUnitToVA = 1.0;
   if (/v\s*\/\s*nm/i.test(S.paramUnit || "")) eUnitToVA = 0.1;
   else if (/mv\s*\/\s*cm/i.test(S.paramUnit || "")) eUnitToVA = 0.01;
@@ -5039,7 +5191,7 @@ function _polRecomputeAll() {
   const bornZStarEst = [];
 
   if (fitCases.length >= 2 && distinctX >= 2) {
-    const xs = fitCases.map(c => c.paramVal);
+    const xs = fitCases.map(c => _polGetPlotX(c));
     const ys = fitCases.map(c => c.metrics.primaryVal);
     const deg = S.fitMode === "cubic" ? 3 : (S.fitMode === "quad" ? 2 : 1);
     if (S.fitMode !== "none") {
@@ -5054,8 +5206,11 @@ function _polRecomputeAll() {
       r2Primary = linPrimary.r2;
     }
 
-    const muFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.muDAxis), 1);
-    const p2dFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.p2dAxis), 1);
+    // Physical dielectric polarizability α, χ_2D, ε_r always evaluated vs physical E_z (paramVal) when underlying data is an E-field sweep
+    const eFitCases = enabledCases.filter(c => Number.isFinite(c.paramVal) && Number.isFinite(c.metrics.muDAxis)).sort((a, b) => a.paramVal - b.paramVal);
+    const distinctE = new Set(eFitCases.map(c => Number(c.paramVal.toFixed(6)))).size;
+    const muFit = distinctE >= 2 ? _polSolvePolyFit(eFitCases.map(c => c.paramVal), eFitCases.map(c => c.metrics.muDAxis), 1) : null;
+    const p2dFit = distinctE >= 2 ? _polSolvePolyFit(eFitCases.map(c => c.paramVal), eFitCases.map(c => c.metrics.p2dAxis), 1) : null;
     if (isEfield && muFit && p2dFit && axis !== "mag") {
       alphaD_VA = muFit.coeffs[1] / eUnitToVA;
       alphaVolA3 = alphaD_VA * POL_ALPHA_D_VA_TO_A3;
@@ -5072,10 +5227,10 @@ function _polRecomputeAll() {
       }
     }
 
-    if (isEfield && fitCases[0].metrics.atomRows.length) {
-      for (const atomRef of fitCases[0].metrics.atomRows) {
+    if (isEfield && eFitCases.length >= 2 && distinctE >= 2 && eFitCases[0].metrics.atomRows.length) {
+      for (const atomRef of eFitCases[0].metrics.atomRows) {
         const fxPts = [], fzPts = [], hqPts = [];
-        for (const fc of fitCases) {
+        for (const fc of eFitCases) {
           const at = fc.metrics.atomRows.find(a => a.label === atomRef.label);
           if (at && at.fz !== null) { fxPts.push(fc.paramVal * eUnitToVA); fzPts.push(at.fz); }
           if (at && at.hirshfeldQ !== null) { hqPts.push([fc.paramVal * eUnitToVA, at.hirshfeldQ]); }
@@ -5439,6 +5594,25 @@ async function importActiveCastepJobToPolSweep() {
     }
   }
 
+  // Synchronize CastAn Data Analysis Potential settings so imported job produces 100% identical V(z), ΔΦ, Φ_L/Φ_R & P_2D!
+  const daFix = document.getElementById("castep-pot-fix")?.value;
+  if (daFix) S.vacSubMode = daFix === "sub_ext" ? "auto" : daFix;
+  const daZref = document.getElementById("castep-pot-zref")?.value;
+  if (daZref) S.potZeroRef = daZref;
+  const daAc = document.getElementById("castep-pot-autocenter");
+  if (daAc) S.potAutoCenter = daAc.checked !== false;
+  const daFlip = document.getElementById("castep-pot-flipz");
+  if (daFlip) S.potFlipZ = !!daFlip.checked;
+  const daShift = parseFloat(document.getElementById("castep-pot-shift")?.value || "0");
+  if (Number.isFinite(daShift)) S.potShiftPct = daShift;
+  const daAnnot = document.getElementById("castep-pot-annot")?.value;
+  if (daAnnot) S.potAnnotMode = daAnnot;
+  const daCol = document.getElementById("castep-pot-color")?.value;
+  if (daCol) S.potCurveColor = daCol;
+  const daTeff = parseFloat(document.getElementById("castep-pot-teff")?.value || "0");
+  if (Number.isFinite(daTeff) && daTeff >= 0.5) S.dEffA = daTeff;
+  _polSyncControlInputs();
+
   const folderPath = job.folder || job.folder_path || job.title || job.seed || "Active Job";
   const built = _polBuildCaseFromData({
     name: job.title || job.seed || "Active CASTEP Job",
@@ -5459,7 +5633,7 @@ async function importActiveCastepJobToPolSweep() {
   S.activeCaseIdx = S.cases.indexOf(built);
   _polRecomputeAll();
   renderPolSweepAll();
-  if (typeof showToast === "function") showToast(`Imported "${built.name}" into Polarization Sweep!`, "success");
+  if (typeof showToast === "function") showToast(`Imported "${built.name}" synced with CastAn Data Analysis settings!`, "success");
 }
 window.importActiveCastepJobToPolSweep = importActiveCastepJobToPolSweep;
 
@@ -5919,7 +6093,9 @@ function _polSyncControlInputs() {
     else el.value = String(v);
   };
   setV("pol-method-select", S.methodMode || "auto");
-  setV("pol-vac-sub-select", S.vacSubMode || "auto");
+  setV("pol-vac-sub-select", S.vacSubMode === "sub_ext" ? "auto" : (S.vacSubMode || "auto"));
+  setV("pol-xcoord-select", S.xCoordMode || "param");
+  setV("pol-pot-zref", S.potZeroRef || "raw");
   setV("pol-active-left-select", S.activeLeftMode || "auto");
   setV("pol-axis-select", S.axis);
   setV("pol-unit-select", S.unit);
@@ -5938,6 +6114,13 @@ function resetPolSweepSettings() {
   const S = window.POL_SWEEP_STATE;
   S.methodMode = "auto";
   S.vacSubMode = "auto";
+  S.xCoordMode = "param";
+  S.potZeroRef = "raw";
+  S.potAutoCenter = true;
+  S.potFlipZ = false;
+  S.potShiftPct = 0;
+  S.potAnnotMode = "both";
+  S.potCurveColor = "#7c5cb8";
   S.activeLeftMode = "auto";
   S.axis = "z";
   S.unit = "p2d";
@@ -5964,6 +6147,7 @@ function onPolSweepControlChange() {
   const S = window.POL_SWEEP_STATE;
   S.methodMode = document.getElementById("pol-method-select")?.value || "auto";
   S.vacSubMode = document.getElementById("pol-vac-sub-select")?.value || "auto";
+  S.xCoordMode = document.getElementById("pol-xcoord-select")?.value || "param";
   S.axis = document.getElementById("pol-axis-select")?.value || "z";
   S.unit = document.getElementById("pol-unit-select")?.value || "p2d";
   const deff = parseFloat(document.getElementById("pol-deff-input")?.value);
@@ -5978,6 +6162,14 @@ function onPolSweepControlChange() {
   renderPolSweepAll();
 }
 window.onPolSweepControlChange = onPolSweepControlChange;
+
+function onPolPotZeroRefChange(val) {
+  const S = window.POL_SWEEP_STATE;
+  S.potZeroRef = ["raw", "fermi", "vac_avg", "vac_left"].includes(val) ? val : "raw";
+  _polRecomputeAll();
+  renderPolSweepAll();
+}
+window.onPolPotZeroRefChange = onPolPotZeroRefChange;
 
 function onPolActiveLeftModeChange(val) {
   const S = window.POL_SWEEP_STATE;
@@ -6060,6 +6252,8 @@ function setPolSweepView(view) {
   });
   const leftSel = document.getElementById("pol-active-left-select");
   if (leftSel) leftSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
+  const zrefSel = document.getElementById("pol-pot-zref");
+  if (zrefSel) zrefSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
   syncPolSweepZoomUI();
   _polDrawMainCanvas();
 }
@@ -7176,10 +7370,21 @@ function _polDrawMainCanvas() {
   }
 
   const activeCase = S.cases[S.activeCaseIdx] || S.cases[0];
-  const enabledSorted = S.cases.filter(c => c.enabled).sort((a, b) => a.paramVal - b.paramVal);
+  const enabledSorted = S.cases.filter(c => c.enabled).sort((a, b) => _polGetPlotX(a) - _polGetPlotX(b));
   const sum = S.sweepSummary || {};
   const meta = _polMetricMeta(S.unit, S.axis);
-  const xUnitLbl = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  const xMeta = _polGetXAxisMeta(S);
+  const xUnitLbl = xMeta.axisLabel;
+  const xModeIsParam = xMeta.mode === "param";
+  const potDispOpts = {
+    xUnit: "ang",
+    showFermiVac: true,
+    annotMode: S.potAnnotMode || "both",
+    showInset: true,
+    flipZ: Boolean(S.potFlipZ),
+    zeroRef: S.potZeroRef || "raw",
+    curveColor: S.potCurveColor || "#7c5cb8"
+  };
   const halfW = Math.floor(width * 0.5);
 
   if (S.activeView === "sweep_p") {
@@ -7192,18 +7397,18 @@ function _polDrawMainCanvas() {
       const gB = (activeCase.pot && typeof _ppDrawPotentialPanel === "function" && !activeCase.metrics.hasBerry)
         ? _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, {
             crys: activeCase.crys, pot: activeCase.pot, polar: activeCase.polar,
-            opts: { xUnit: "ang", showFermiVac: true, annotMode: "vac", showInset: true, flipZ: false, zeroRef: "raw", curveColor: "#7c5cb8", vpOverride: vpB }
+            opts: { ...potDispOpts, vpOverride: vpB }
           }, st)
         : _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gA, gB);
     } else {
-      // PANEL (a): Primary Polarization / Dipole vs Sweep X
-      const xs = enabledSorted.map(c => c.paramVal);
+      // PANEL (a): Primary Polarization / Dipole vs Active X Coordinate (E / Switching λ / Path s)
+      const xs = enabledSorted.map(c => _polGetPlotX(c));
       const ys = enabledSorted.map(c => c.metrics.primaryVal).filter(Number.isFinite);
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
-      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), enabledSorted[0]);
+      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(_polGetPlotX(c)) < Math.abs(_polGetPlotX(b)) ? c : b), enabledSorted[0]);
       const refSrc = p0Case?.metrics?.decompRefLabel || "";
       const getElVal = (cs) => (cs?.metrics?.decompRefLabel === refSrc && Number.isFinite(cs?.metrics?.dElRefVal)) ? cs.metrics.dElRefVal : NaN;
       const getIonVal = (cs) => (cs?.metrics?.decompRefLabel === refSrc && Number.isFinite(cs?.metrics?.dIonRefVal)) ? cs.metrics.dIonRefVal : NaN;
@@ -7229,7 +7434,7 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
-        methTag ? `(a) ${meta.sci} vs ${S.paramName} [${methTag}]` : `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, vp: vpA }
+        methTag ? `(a) ${meta.sci} vs ${xMeta.name} [${methTag}]` : `(a) ${meta.sci} vs ${xMeta.name}`, st, { zeroXLine: true, vp: vpA }
       );
 
       ctx.save();
@@ -7246,7 +7451,7 @@ function _polDrawMainCanvas() {
           let started = false;
           enabledSorted.forEach((c, idx) => {
             if (!Number.isFinite(vals[idx])) return;
-            const sx = gA.toX(c.paramVal), sy = gA.toY(vals[idx]);
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(vals[idx]);
             poly.push([sx, sy]);
             if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
           });
@@ -7281,7 +7486,7 @@ function _polDrawMainCanvas() {
         let started = false;
         enabledSorted.forEach((c) => {
           if (!Number.isFinite(c.metrics.primaryVal)) return;
-          const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+          const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(c.metrics.primaryVal);
           poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
@@ -7291,7 +7496,7 @@ function _polDrawMainCanvas() {
 
       enabledSorted.forEach(c => {
         if (!Number.isFinite(c.metrics.primaryVal)) return;
-        const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
+        const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(c.metrics.primaryVal);
         sweepAPts.push([sx, sy]);
         const isAct = (c === activeCase);
         if (isAct) {
@@ -7320,7 +7525,7 @@ function _polDrawMainCanvas() {
       berryRefCases.forEach(c => {
         const bVal = _polConvertFromP3d(c.metrics.unwrappedP3dBerryZ ?? c.metrics.p3dBerryZ, c.crys, S.dEffA, S.unit);
         if (!Number.isFinite(bVal)) return;
-        const sx = gA.toX(c.paramVal), sy = gA.toY(bVal);
+        const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(bVal);
         ctx.save();
         ctx.fillStyle = "#f59e0b";
         ctx.strokeStyle = "#78350f";
@@ -7341,17 +7546,22 @@ function _polDrawMainCanvas() {
       ctx.save();
       if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
         const lines = [];
+        const xSym = xMeta.mode === "lambda_sym" || xMeta.mode === "lambda_01" ? "λ" : (xMeta.mode === "path_s" ? "s" : "X");
         if (sum.primaryFit) {
           lines.push(`P_{0} = ${_polFmtSciSigned(sum.p0Primary, Math.min(3, meta.dec))} ${meta.unit}  (R^{2} = ${sum.r2Primary.toFixed(4)})`);
-          lines.push(`d(${meta.sci})/dX = ${_polFmtSciSigned(sum.primaryFit.coeffs[1], 3)}`);
+          lines.push(`d(${meta.sci})/d${xSym} = ${_polFmtSciSigned(sum.primaryFit.coeffs[1], 3)}${xMeta.unit ? ` /(${xMeta.unit})` : ""}`);
         }
-        if (sum.alphaD_VA !== null) {
+        if (xModeIsParam && sum.alphaD_VA !== null) {
           lines.push(`α = ${sum.alphaD_VA.toFixed(3)} D/(V/Å) (${sum.alphaVolA3.toFixed(2)} Å^{3})`);
         }
-        if (sum.chi2dA !== null) {
+        if (xModeIsParam && sum.chi2dA !== null) {
           const epsSci = sum.epsLabel === "ε_⊥" ? "ε_{⊥}" : "ε_{∥}";
           const epsStr = sum.epsEff !== null ? `  •  ${epsSci} = ${sum.epsEff.toFixed(2)}` : "";
           lines.push(`χ_{2D} = ${sum.chi2dA.toFixed(2)} Å${epsStr}`);
+        }
+        if (!xModeIsParam && ys.length >= 2) {
+          const dPSpan = Math.abs(Math.max(...ys) - Math.min(...ys));
+          lines.push(`ΔP_{span} = ${dPSpan.toFixed(2)} ${meta.unit}${sum.feSwitching?.detected ? `  •  E_{b} = ${sum.feSwitching.ebAvgMev.toFixed(1)} meV` : ""}`);
         }
         if (berryRefCases.length) lines.push("★ Star: Berry Phase E = 0");
         if (S.showDecomp) lines.push("Blue dashed: ΔP_{el} • Amber dotted: ΔP_{ion}");
@@ -7404,7 +7614,7 @@ function _polDrawMainCanvas() {
       const bCases = hasE ? eCases : enabledSorted.filter(c => Number.isFinite(c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv));
       const sweepBPts = [];
       const polyB1 = [];
-      if (hasE && sum.energyFit) {
+      if (hasE && sum.energyFit && xModeIsParam) {
         ctx.strokeStyle = "#0f766e";
         ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
@@ -7424,7 +7634,7 @@ function _polDrawMainCanvas() {
         ctx.beginPath();
         bCases.forEach((c, idx) => {
           const yv = hasE ? getEnergyDisp(c) : (c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv);
-          const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+          const sx = gB.toX(_polGetPlotX(c)), sy = gB.toY(yv);
           polyB1.push([sx, sy]);
           if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         });
@@ -7433,7 +7643,7 @@ function _polDrawMainCanvas() {
       if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyB1, gB.px, gB.py, gB.pw, gB.ph, sweepBPts, 9);
       bCases.forEach(c => {
         const yv = hasE ? getEnergyDisp(c) : (c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv);
-        const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+        const sx = gB.toX(_polGetPlotX(c)), sy = gB.toY(yv);
         sweepBPts.push([sx, sy]);
         const isAct = c === activeCase;
         ctx.fillStyle = isAct ? "#b45309" : "#0f766e";
@@ -7459,7 +7669,7 @@ function _polDrawMainCanvas() {
           enabledSorted.forEach((c) => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
             if (!Number.isFinite(pv)) return;
-            const sx = gB.toX(c.paramVal), sy = toYR(pv);
+            const sx = gB.toX(_polGetPlotX(c)), sy = toYR(pv);
             polyB2.push([sx, sy]);
             if (!startedPhi) { ctx.moveTo(sx, sy); startedPhi = true; } else ctx.lineTo(sx, sy);
           });
@@ -7469,7 +7679,7 @@ function _polDrawMainCanvas() {
           enabledSorted.forEach(c => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
             if (!Number.isFinite(pv)) return;
-            const sx = gB.toX(c.paramVal), sy = toYR(pv);
+            const sx = gB.toX(_polGetPlotX(c)), sy = toYR(pv);
             ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.8;
             ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
           });
@@ -7591,7 +7801,7 @@ function _polDrawMainCanvas() {
       });
       S.panelGeoms.push(gA, gB);
     } else {
-      const xs = enabledSorted.map(c => c.paramVal);
+      const xs = enabledSorted.map(c => _polGetPlotX(c));
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
@@ -7607,7 +7817,7 @@ function _polDrawMainCanvas() {
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, qLo - qPad, qHi + qPad,
         xUnitLbl, `${useHirsh ? "Hirshfeld" : "Mulliken"} Charge q (e)`,
-        `(a) Atomic Charge Redistribution q(X)`, st, { zeroXLine: true, vp: vpA }
+        `(a) Atomic Charge Redistribution q(${xMeta.short})`, st, { zeroXLine: true, vp: vpA }
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
@@ -7623,7 +7833,7 @@ function _polDrawMainCanvas() {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
           if (q === null) return;
-          const sx = gA.toX(c.paramVal), sy = gA.toY(q);
+          const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(q);
           poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
@@ -7633,7 +7843,7 @@ function _polDrawMainCanvas() {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
           if (q === null) return;
-          ctx.beginPath(); ctx.arc(gA.toX(c.paramVal), gA.toY(q), 3.8, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(gA.toX(_polGetPlotX(c)), gA.toY(q), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
       ctx.restore();
@@ -7693,7 +7903,7 @@ function _polDrawMainCanvas() {
         enabledSorted.forEach(c => {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           if (!at || at.fz === null) return;
-          const sx = gB.toX(c.paramVal), sy = gB.toY(at.fz);
+          const sx = gB.toX(_polGetPlotX(c)), sy = gB.toY(at.fz);
           poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
@@ -7702,7 +7912,7 @@ function _polDrawMainCanvas() {
         enabledSorted.forEach(c => {
           const at = c.metrics.atomRows.find(a => a.label === lbl);
           if (!at || at.fz === null) return;
-          ctx.beginPath(); ctx.arc(gB.toX(c.paramVal), gB.toY(at.fz), 3.8, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(gB.toX(_polGetPlotX(c)), gB.toY(at.fz), 3.8, 0, Math.PI * 2); ctx.fill();
         });
       });
       ctx.restore();
@@ -7783,12 +7993,12 @@ function _polDrawMainCanvas() {
       const gB = (activeCase.pot && typeof _ppDrawPotentialPanel === "function")
         ? _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, {
             crys: activeCase.crys, pot: activeCase.pot, polar: activeCase.polar,
-            opts: { xUnit: "ang", showFermiVac: true, annotMode: "both", showInset: true, flipZ: false, zeroRef: "raw", curveColor: "#0d9488", vpOverride: vpB }
+            opts: { ...potDispOpts, vpOverride: vpB }
           }, st)
         : _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gB);
     } else {
-      const xs = enabledSorted.map(c => c.paramVal);
+      const xs = enabledSorted.map(c => _polGetPlotX(c));
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
@@ -7810,7 +8020,7 @@ function _polDrawMainCanvas() {
           ctx, 76, 44, halfW - 100, height - 100,
           xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
           xUnitLbl, useWF ? "Work Function Φ (eV)" : "Vacuum Plateau V_{vac} (eV)",
-          useWF ? `(a) Asymmetric Work Functions Φ_{L}(X) & Φ_{R}(X)` : `(a) Left & Right Vacuum Levels V_{vac}(X)`,
+          useWF ? `(a) Asymmetric Work Functions Φ_{L} & Φ_{R}` : `(a) Left & Right Vacuum Levels V_{vac}`,
           st, { zeroXLine: true, vp: vpA }
         );
         ctx.save();
@@ -7820,11 +8030,11 @@ function _polDrawMainCanvas() {
           ctx.fillStyle = "rgba(13, 148, 136, 0.11)";
           ctx.beginPath();
           vCases.forEach((c, idx) => {
-            const sx = gA.toX(c.paramVal), sy = gA.toY(getL(c));
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(getL(c));
             if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           for (let i = vCases.length - 1; i >= 0; i--) {
-            ctx.lineTo(gA.toX(vCases[i].paramVal), gA.toY(getR(vCases[i])));
+            ctx.lineTo(gA.toX(_polGetPlotX(vCases[i])), gA.toY(getR(vCases[i])));
           }
           ctx.closePath();
           ctx.fill();
@@ -7834,14 +8044,14 @@ function _polDrawMainCanvas() {
           ctx.strokeStyle = col; ctx.lineWidth = st.lineWidth;
           ctx.beginPath();
           vCases.forEach((c, i) => {
-            const sx = gA.toX(c.paramVal), sy = gA.toY(getter(c));
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(getter(c));
             poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
           if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, wfPts, 9);
           vCases.forEach(c => {
-            const sx = gA.toX(c.paramVal), sy = gA.toY(getter(c));
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(getter(c));
             const isAct = c === activeCase;
             if (isSq) {
               ctx.fillStyle = "#ffffff"; ctx.strokeStyle = col; ctx.lineWidth = isAct ? 2.4 : 1.8;
@@ -7909,14 +8119,14 @@ function _polDrawMainCanvas() {
           ctx.strokeStyle = col; ctx.lineWidth = st.lineWidth; ctx.setLineDash(dash);
           ctx.beginPath();
           pCases.forEach((c, i) => {
-            const sx = gA.toX(c.paramVal), sy = gA.toY(getter(c));
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(getter(c));
             poly.push([sx, sy]);
             if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.stroke(); ctx.setLineDash([]);
           if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, ptsA, 9);
           pCases.forEach(c => {
-            const sx = gA.toX(c.paramVal), sy = gA.toY(getter(c));
+            const sx = gA.toX(_polGetPlotX(c)), sy = gA.toY(getter(c));
             ctx.fillStyle = c === activeCase ? "#b45309" : col;
             ctx.beginPath(); ctx.arc(sx, sy, c === activeCase ? 5.0 : 3.8, 0, Math.PI * 2); ctx.fill();
           });
@@ -7950,7 +8160,7 @@ function _polDrawMainCanvas() {
       }
 
       const dCases = enabledSorted.filter(c => Number.isFinite(c.crys?.dOuterA) && c.crys.dOuterA > 0);
-      const p0D = dCases.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), dCases[0] || enabledSorted[0]);
+      const p0D = dCases.reduce((b, c) => (Math.abs(_polGetPlotX(c)) < Math.abs(_polGetPlotX(b)) ? c : b), dCases[0] || enabledSorted[0]);
       const d0A = p0D?.crys?.dOuterA || 1;
       const dVals = dCases.map(c => c.crys.dOuterA);
       const dMin = dVals.length ? Math.min(...dVals) : 0, dMax = dVals.length ? Math.max(...dVals) : 5;
@@ -7962,16 +8172,16 @@ function _polDrawMainCanvas() {
         ctx, halfW + 74, 44, width - halfW - (hasEfRight ? 142 : 98), height - 100,
         xMin - xPad, xMax + xPad, dMin - dPad, dMax + dPad,
         xUnitLbl, "Outer Slab Thickness d_{slab} (Å)",
-        hasEfRight ? "(b) Piezoelectric Thickness d_{slab}(X) & Fermi E_{F}" : "(b) Converse Piezoelectric Thickness d_{slab}(X)",
+        hasEfRight ? "(b) Piezoelectric Thickness d_{slab} & Fermi E_{F}" : "(b) Converse Piezoelectric Thickness d_{slab}",
         st, { zeroXLine: true, rightAxis: hasEfRight, vp: vpB }
       );
       ctx.save();
       _polClipPlotBox(ctx, gB);
       const piezoPtsB = [];
-      const isEfieldP = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
+      const isEfieldP = xModeIsParam && xMeta.isEfield;
       let piezoFit = null;
       if (dCases.length >= 2 && (dMax - dMin) > 1e-5) {
-        piezoFit = _polSolvePolyFit(dCases.map(c => c.paramVal), dCases.map(c => c.crys.dOuterA), 1);
+        piezoFit = _polSolvePolyFit(dCases.map(c => _polGetPlotX(c)), dCases.map(c => c.crys.dOuterA), 1);
       }
       if (piezoFit) {
         const polyFit = [];
@@ -7990,14 +8200,14 @@ function _polDrawMainCanvas() {
       ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = st.lineWidth;
       ctx.beginPath();
       dCases.forEach((c, i) => {
-        const sx = gB.toX(c.paramVal), sy = gB.toY(c.crys.dOuterA);
+        const sx = gB.toX(_polGetPlotX(c)), sy = gB.toY(c.crys.dOuterA);
         polyD.push([sx, sy]);
         if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
       });
       ctx.stroke();
       if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyD, gB.px, gB.py, gB.pw, gB.ph, piezoPtsB, 9);
       dCases.forEach(c => {
-        const sx = gB.toX(c.paramVal), sy = gB.toY(c.crys.dOuterA);
+        const sx = gB.toX(_polGetPlotX(c)), sy = gB.toY(c.crys.dOuterA);
         const isAct = c === activeCase;
         ctx.fillStyle = isAct ? "#b45309" : "#7c3aed"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.2 : 4.0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -8015,14 +8225,14 @@ function _polDrawMainCanvas() {
         ctx.strokeStyle = "#0f766e"; ctx.lineWidth = Math.max(1.5, st.lineWidth * 0.9); ctx.setLineDash([5, 3]);
         ctx.beginPath();
         efCases.forEach((c, i) => {
-          const sx = gB.toX(c.paramVal), sy = toYR(c.metrics.fermiEv);
+          const sx = gB.toX(_polGetPlotX(c)), sy = toYR(c.metrics.fermiEv);
           polyEf.push([sx, sy]);
           if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
         });
         ctx.stroke(); ctx.setLineDash([]);
         if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyEf, gB.px, gB.py, gB.pw, gB.ph, piezoPtsB, 9);
         efCases.forEach(c => {
-          const sx = gB.toX(c.paramVal), sy = toYR(c.metrics.fermiEv);
+          const sx = gB.toX(_polGetPlotX(c)), sy = toYR(c.metrics.fermiEv);
           ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1.6;
           ctx.fillRect(sx - 3.3, sy - 3.3, 6.6, 6.6); ctx.strokeRect(sx - 3.3, sy - 3.3, 6.6, 6.6);
         });
@@ -8247,7 +8457,8 @@ function _polDrawMainCanvas() {
       S.panelGeoms.push({ id: "FE_DOUBLEWELL", ...gA, cases: fe.pathPoints.map(pt => pt.caseObj), isPcoord: true });
 
       // PANEL (b): Switching Pathway P(λ) + Electronic/Ionic Decomposition & P_∥ vs P_⊥ Inset
-      const xVals = fe.pathPoints.map(pt => pt.x);
+      const ptX = (pt) => xModeIsParam ? pt.x : _polGetPlotX(pt.caseObj);
+      const xVals = fe.pathPoints.map(ptX);
       const xLo = Math.min(...xVals), xHi = Math.max(...xVals);
       const xP = Math.max(0.05, (xHi - xLo) * 0.10);
       const yPool = [];
@@ -8263,7 +8474,7 @@ function _polDrawMainCanvas() {
         ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
-        `(b) Switching Pathway P(λ) & Electronic / Ionic Share`,
+        `(b) Switching Pathway P(${xMeta.short}) & Electronic / Ionic Share`,
         st, { zeroXLine: true, vp: vpB }
       );
 
@@ -8280,7 +8491,7 @@ function _polDrawMainCanvas() {
         fe.pathPoints.forEach(pt => {
           const yv = getter(pt);
           if (!Number.isFinite(yv)) return;
-          const sx = gB.toX(pt.x), sy = gB.toY(yv);
+          const sx = gB.toX(ptX(pt)), sy = gB.toY(yv);
           poly.push([sx, sy]);
           if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
@@ -8293,7 +8504,7 @@ function _polDrawMainCanvas() {
       drawPathCurve(pt => pt.pPrimary, "#059669", [], Math.max(2.0, st.lineWidth + 0.3));
 
       fe.pathPoints.forEach(pt => {
-        const sx = gB.toX(pt.x), sy = gB.toY(pt.pPrimary);
+        const sx = gB.toX(ptX(pt)), sy = gB.toY(pt.pPrimary);
         const isAct = pt.caseObj === activeCase;
         ctx.fillStyle = isAct ? "#b45309" : "#059669";
         ctx.strokeStyle = "#ffffff";
@@ -8460,8 +8671,9 @@ function _polDrawMainCanvas() {
         S.panelGeoms.push(gA);
       }
 
-      // PANEL (b): Polarization Reversal P(X) + Electronic / Ionic Shifts vs X
-      const xVals = pts.map(pt => pt.x);
+      // PANEL (b): Polarization Reversal P(X) + Electronic / Ionic Shifts vs Active X Coordinate
+      const ptXB = (pt) => xModeIsParam ? pt.x : _polGetPlotX(pt.caseObj);
+      const xVals = pts.map(ptXB);
       const xLo = Math.min(...xVals), xHi = Math.max(...xVals);
       const xP = Math.max(0.05, (xHi - xLo) * 0.10);
       const yPool = [];
@@ -8476,8 +8688,8 @@ function _polDrawMainCanvas() {
       const gB = _polDrawBoxAxes(
         ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xLo - xP, xHi + xP, yLo - yP, yHi + yP,
-        xAxisLblB, `${meta.sci} (${meta.unit})`,
-        `(b) Polarization Reversal & ΔP_{ion} / ΔP_{el} vs ${fe.useIndexCoord ? "Index" : S.paramName}`,
+        (fe.useIndexCoord && xModeIsParam) ? "Case Index" : xUnitLbl, `${meta.sci} (${meta.unit})`,
+        `(b) Polarization Reversal & ΔP_{ion} / ΔP_{el} vs ${(fe.useIndexCoord && xModeIsParam) ? "Index" : xMeta.name}`,
         st, { zeroXLine: true, vp: vpB }
       );
 
@@ -8492,7 +8704,7 @@ function _polDrawMainCanvas() {
         pts.forEach(pt => {
           const yv = getter(pt);
           if (!Number.isFinite(yv)) return;
-          const sx = gB.toX(pt.x), sy = gB.toY(yv);
+          const sx = gB.toX(ptXB(pt)), sy = gB.toY(yv);
           poly.push([sx, sy]);
           if (!stB) { ctx.moveTo(sx, sy); stB = true; } else ctx.lineTo(sx, sy);
         });
@@ -8503,13 +8715,25 @@ function _polDrawMainCanvas() {
       drawCurveB(pt => pt.dElPrimary, "#2563eb", [3, 3], Math.max(1.5, st.lineWidth * 0.9));
       drawCurveB(pt => pt.pPrimary, "#059669", [], Math.max(2.0, st.lineWidth + 0.3));
 
-      // Mark P = 0 compensation field if polarization crosses zero!
-      if (fe.zeroCrossX !== null && fe.zeroCrossX >= xLo && fe.zeroCrossX <= xHi) {
-        const zx = gB.toX(fe.zeroCrossX);
+      // Mark P = 0 compensation point if polarization crosses zero!
+      let zeroCrossDisp = fe.zeroCrossX;
+      if (!xModeIsParam) {
+        zeroCrossDisp = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p1 = pts[i].pPrimary, p2 = pts[i + 1].pPrimary;
+          if (Number.isFinite(p1) && Number.isFinite(p2) && ((p1 <= 0 && p2 >= 0) || (p1 >= 0 && p2 <= 0)) && Math.abs(p2 - p1) > 1e-12) {
+            const t = -p1 / (p2 - p1);
+            zeroCrossDisp = ptXB(pts[i]) + t * (ptXB(pts[i + 1]) - ptXB(pts[i]));
+            break;
+          }
+        }
+      }
+      if (zeroCrossDisp !== null && zeroCrossDisp >= xLo && zeroCrossDisp <= xHi) {
+        const zx = gB.toX(zeroCrossDisp);
         ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.3; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.moveTo(zx, gB.py); ctx.lineTo(zx, gB.py + gB.ph); ctx.stroke();
         ctx.setLineDash([]);
-        _polDrawPillLabel(ctx, `P = 0 @ ${_polFmtSciSigned(fe.zeroCrossX, 2)} ${fe.useIndexCoord ? "" : S.paramUnit}`.trim(), zx, gB.py + gB.ph - 28, {
+        _polDrawPillLabel(ctx, `P = 0 @ ${_polFmtSciSigned(zeroCrossDisp, 2)} ${(fe.useIndexCoord && xModeIsParam) ? "" : xMeta.unit}`.trim(), zx, gB.py + gB.ph - 28, {
           font: `700 ${Math.max(9.8, st.legendSize - 0.8)}px ${st.fontFamily}`,
           fontPx: Math.max(9.8, st.legendSize - 0.8),
           color: "#991b1b", border: "#fca5a5",
@@ -8520,7 +8744,7 @@ function _polDrawMainCanvas() {
 
       pts.forEach(pt => {
         if (!Number.isFinite(pt.pPrimary)) return;
-        const sx = gB.toX(pt.x), sy = gB.toY(pt.pPrimary);
+        const sx = gB.toX(ptXB(pt)), sy = gB.toY(pt.pPrimary);
         const isAct = pt.caseObj === activeCase;
         ctx.fillStyle = isAct ? "#b45309" : "#059669";
         ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.4;
@@ -8652,7 +8876,7 @@ function _polDrawMainCanvas() {
         crys: activeCase.crys,
         pot: activeCase.pot,
         polar: activeCase.polar,
-        opts: { xUnit: "ang", showFermiVac: true, annotMode: "vac", showInset: true, flipZ: false, zeroRef: "raw", curveColor: "#7c5cb8", vpOverride: vpB }
+        opts: { ...potDispOpts, vpOverride: vpB }
       };
       const gB = _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, fakeAn, st);
       S.panelGeoms.push(gB);
@@ -8671,7 +8895,7 @@ function _polDrawMainCanvas() {
       { key: "mull",   name: "Mulliken Ionic",        short: "Mull",  color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
     ];
     if (enabledSorted.length >= 2 && sum.distinctX >= 2) {
-      const xs = enabledSorted.map(c => c.paramVal);
+      const xs = enabledSorted.map(c => _polGetPlotX(c));
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
       const allMu = [];
@@ -8681,14 +8905,14 @@ function _polDrawMainCanvas() {
       const gA = _polDrawBoxAxes(
         ctx, 74, 44, halfW - 98, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
-        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Multi-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, vp: vpA }
+        xUnitLbl, "Dipole Moment μ_{z} (Debye)", `(a) Multi-Method Dipole μ_{z}(${xMeta.short}) Comparison`, st, { zeroXLine: true, vp: vpA }
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
       const cmpPts = [];
       const drawnMethods = [];
       methods.forEach((mt, mi) => {
-        const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
+        const pts = enabledSorted.map(c => ({ x: _polGetPlotX(c), y: mt.get(c) })).filter(p => Number.isFinite(p.y));
         if (!pts.length) return;
         const dash = mi === 1 ? [6, 3] : (mi >= 4 ? [3, 3] : []);
         drawnMethods.push({ ...mt, dash });
@@ -8820,7 +9044,7 @@ function _polDrawMainCanvas() {
       a.fz !== null ? fNum(a.fz, 5) : ""
     ])
   });
-  const xColHdr = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  const xColHdr = xMeta.axisLabel;
   const fTag = activeCase.crys.formula || "Material";
 
   if (S.activeView === "sweep_p") {
@@ -8838,7 +9062,7 @@ function _polDrawMainCanvas() {
         }
       );
     } else {
-      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(c.paramVal) < Math.abs(b.paramVal) ? c : b), enabledSorted[0]);
+      const p0Case = enabledSorted.reduce((b, c) => (Math.abs(_polGetPlotX(c)) < Math.abs(_polGetPlotX(b)) ? c : b), enabledSorted[0]);
       const getElValTbl = (cs) => Number.isFinite(cs?.metrics?.dElRefVal) ? cs.metrics.dElRefVal : cs?.metrics?.elVal;
       const getIonValTbl = (cs) => Number.isFinite(cs?.metrics?.dIonRefVal) ? cs.metrics.dIonRefVal : cs?.metrics?.ionVal;
       const p0ElTbl = getElValTbl(p0Case), p0IonTbl = getIonValTbl(p0Case);
@@ -8846,21 +9070,22 @@ function _polDrawMainCanvas() {
       const hasE = eCases.length >= 2 && sum.eRef !== null;
       subRects.push(
         {
-          key: "pol_sweep_primary", label: `(a) ${meta.short} vs ${S.paramName}`,
+          key: "pol_sweep_primary", label: `(a) ${meta.short} vs ${xMeta.name}`,
           x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_${meta.short}_vs_X.png`,
           buildExactTable: () => {
             const headers = [xColHdr, `${meta.short} (${meta.unit})`];
             if (S.showDecomp) headers.push(`Delta_P_el (${meta.unit})`, `Delta_P_ion (${meta.unit})`);
             if (sum.primaryFit && S.fitMode !== "none") headers.push(`Fit_${S.fitMode} (${meta.unit})`);
             const rows = enabledSorted.map(c => {
-              const r = [fNum(c.paramVal, 6), fNum(c.metrics.primaryVal, 6)];
+              const xv = _polGetPlotX(c);
+              const r = [fNum(xv, 6), fNum(c.metrics.primaryVal, 6)];
               if (S.showDecomp) {
                 r.push(fNum(getElValTbl(c) - p0ElTbl, 6), fNum(getIonValTbl(c) - p0IonTbl, 6));
               }
-              if (sum.primaryFit && S.fitMode !== "none") r.push(fNum(sum.primaryFit.evalFn(c.paramVal), 6));
+              if (sum.primaryFit && S.fitMode !== "none") r.push(fNum(sum.primaryFit.evalFn(xv), 6));
               return r;
             });
-            return { title: `${meta.short} vs ${S.paramName}`, headers, rows };
+            return { title: `${meta.short} vs ${xMeta.name}`, headers, rows };
           }
         },
         {
@@ -8873,9 +9098,9 @@ function _polDrawMainCanvas() {
               if (hasE) {
                 const eTot = c.metrics.eCorEv !== null ? c.metrics.eCorEv : NaN;
                 const dE = c.metrics.eCorEv !== null ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : NaN;
-                return [fNum(c.paramVal, 6), fNum(eTot, 6), fNum(dE, 4), fNum(phi, 5)];
+                return [fNum(_polGetPlotX(c), 6), fNum(eTot, 6), fNum(dE, 4), fNum(phi, 5)];
               }
-              return [fNum(c.paramVal, 6), fNum(phi, 5)];
+              return [fNum(_polGetPlotX(c), 6), fNum(phi, 5)];
             });
             return { title: hasE ? "Total Energy E_tot & Helmholtz ΔΦ" : "Helmholtz Potential Step ΔΦ(X)", headers, rows };
           }
@@ -8912,10 +9137,10 @@ function _polDrawMainCanvas() {
           key: "pol_wf_sweep", label: "(a) Asymmetric Work Functions Φ_L/Φ_R & Components",
           x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_WorkFunctions_vs_X.png`,
           buildExactTable: () => ({
-            title: `Work Functions & Polarization Components vs ${S.paramName}`,
+            title: `Work Functions & Polarization Components vs ${xMeta.name}`,
             headers: [xColHdr, "WF_Left (eV)", "WF_Right (eV)", "Vac_Left (eV)", "Vac_Right (eV)", "DeltaPhi (eV)", "P_perp (pC/m)", "P_par (pC/m)"],
             rows: enabledSorted.map(c => [
-              fNum(c.paramVal, 6),
+              fNum(_polGetPlotX(c), 6),
               fNum(c.metrics.wfLeftEv, 5), fNum(c.metrics.wfRightEv, 5),
               fNum(c.pot?.vacLeftEv, 5), fNum(c.pot?.vacRightEv, 5),
               fNum(c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv, 5),
@@ -8927,10 +9152,10 @@ function _polDrawMainCanvas() {
           key: "pol_piezo_thickness", label: "(b) Converse Piezo Thickness d_slab(X) & Fermi E_F",
           x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_Piezo_Thickness_vs_X.png`,
           buildExactTable: () => ({
-            title: `Converse Piezoelectric Thickness & Fermi Level vs ${S.paramName}`,
+            title: `Converse Piezoelectric Thickness & Fermi Level vs ${xMeta.name}`,
             headers: [xColHdr, "Slab_Thickness_dOuter (A)", "Fermi_Level_EF (eV)", "Total_E_cor (eV)"],
             rows: enabledSorted.map(c => [
-              fNum(c.paramVal, 6),
+              fNum(_polGetPlotX(c), 6),
               fNum(c.crys?.dOuterA, 6),
               fNum(c.metrics.fermiEv, 5),
               fNum(c.metrics.eCorEv, 6)
@@ -9058,7 +9283,7 @@ function _polDrawMainCanvas() {
             title: `Atomic ${qKind} Charges q(X)`,
             headers: [xColHdr, ...atomLabels.map(l => `${l}_${qKind}_q (e)`)],
             rows: enabledSorted.map(c => [
-              fNum(c.paramVal, 6),
+              fNum(_polGetPlotX(c), 6),
               ...atomLabels.map(lbl => {
                 const at = c.metrics.atomRows.find(a => a.label === lbl);
                 const q = at ? (useHirsh ? at.hirshfeldQ : at.mullikenQ) : null;
@@ -9074,7 +9299,7 @@ function _polDrawMainCanvas() {
             title: "Out-of-Plane Forces F_z(X)",
             headers: [xColHdr, ...atomLabels.map(l => `${l}_Fz (eV/A)`)],
             rows: enabledSorted.map(c => [
-              fNum(c.paramVal, 6),
+              fNum(_polGetPlotX(c), 6),
               ...atomLabels.map(lbl => {
                 const at = c.metrics.atomRows.find(a => a.label === lbl);
                 return (at && at.fz !== null) ? fNum(at.fz, 6) : "";
@@ -9144,7 +9369,7 @@ function _polDrawMainCanvas() {
         buildExactTable: () => ({
           title: "Cross-Method Dipole μ_z(X) Comparison",
           headers: [xColHdr, ...activeMethods.map(m => m.name)],
-          rows: enabledSorted.map(c => [fNum(c.paramVal, 6), ...activeMethods.map(m => fNum(m.get(c), 5))])
+          rows: enabledSorted.map(c => [fNum(_polGetPlotX(c), 6), ...activeMethods.map(m => fNum(m.get(c), 5))])
         })
       } : {
         key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
@@ -9218,11 +9443,14 @@ function _polHandleCanvasHover(ev) {
       const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
       const nearest = g.isPcoord
         ? g.cases.reduce((a, b) => (Math.abs(b.metrics.primaryVal - xVal) < Math.abs(a.metrics.primaryVal - xVal) ? b : a))
-        : g.cases.reduce((a, b) => (Math.abs(b.paramVal - xVal) < Math.abs(a.paramVal - xVal) ? b : a));
+        : g.cases.reduce((a, b) => (Math.abs(_polGetPlotX(b) - xVal) < Math.abs(_polGetPlotX(a) - xVal) ? b : a));
       const m = nearest.metrics;
       const meta = _polMetricMeta(S.unit, S.axis);
+      const xMetaH = _polGetXAxisMeta(S);
+      const xDispVal = _polGetPlotX(nearest);
       const fe = S.sweepSummary?.feSwitching;
       const ptE = fe?.detected ? fe.pathPoints.find(p => p.caseObj === nearest) : null;
+      const xHoverTag = `${_ppEsc(xMetaH.name)}: <strong>${_polFmtSigned(xDispVal, 3)}${xMetaH.unit ? ` ${_ppEsc(xMetaH.unit)}` : ""}</strong>`;
       if (g.id === "WF_SWEEP" || g.id === "PIEZO_THICK") {
         const lV = Number.isFinite(m.wfLeftEv) ? m.wfLeftEv : nearest.pot?.vacLeftEv;
         const rV = Number.isFinite(m.wfRightEv) ? m.wfRightEv : nearest.pot?.vacRightEv;
@@ -9230,7 +9458,7 @@ function _polHandleCanvasHover(ev) {
         const ddPm = Number.isFinite(g.d0A) && Number.isFinite(nearest.crys?.dOuterA) ? (nearest.crys.dOuterA - g.d0A) * 100.0 : NaN;
         rd.innerHTML =
           `<strong>${_ppEsc(nearest.name)}</strong> [${_ppEsc(m.activeMethodLabel)}] • ` +
-          `${_ppEsc(S.paramName)}: <strong>${_polFmtSigned(nearest.paramVal, 3)} ${_ppEsc(S.paramUnit)}</strong> • ` +
+          `${xHoverTag} • ` +
           (Number.isFinite(lV) ? `${lSym}<sub>L</sub>: <strong>${lV.toFixed(3)}</strong> / ${lSym}<sub>R</sub>: <strong>${rV.toFixed(3)} eV</strong> • ` : "") +
           (Number.isFinite(m.dPhiEspEv) ? `ΔΦ: <strong>${_polFmtSigned(m.dPhiEspEv, 3)} eV</strong> • ` : "") +
           (Number.isFinite(nearest.crys?.dOuterA) ? `d<sub>slab</sub>: <strong>${nearest.crys.dOuterA.toFixed(4)} Å</strong>` + (Number.isFinite(ddPm) ? ` (${_polFmtSigned(ddPm, 2)} pm)` : "") + ` • ` : "") +
@@ -9239,7 +9467,7 @@ function _polHandleCanvasHover(ev) {
       }
       rd.innerHTML =
         `<strong>${_ppEsc(nearest.name)}</strong> [${_ppEsc(m.activeMethodLabel)}] • ` +
-        `${_ppEsc(S.paramName)}: <strong>${_polFmtSigned(nearest.paramVal, 3)} ${_ppEsc(S.paramUnit)}</strong> • ` +
+        `${xHoverTag} • ` +
         `${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong> • ` +
         (Number.isFinite(m.eCorEv) ? `E<sub>tot</sub>: <strong>${m.eCorEv.toFixed(4)} eV</strong> • ` : "") +
         (Number.isFinite(m.p2dChargeZ) ? `ρ̄(z): <strong>${_polFmtSigned(m.p2dChargeZ, 2)}</strong> • ` : "") +
@@ -9550,6 +9778,7 @@ function _polRenderTables() {
               <input type="number" step="0.05" value="${_polCleanZero(c.paramVal, 5)}"
                 class="castep-input-sm" style="width:72px; padding:2px 5px; font-weight:700; text-align:right;"
                 onchange="updatePolSweepCaseParam(${idx}, this.value)" />
+              ${(S.xCoordMode && S.xCoordMode !== "param") ? `<div style="font-size:9.5px; color:#6d28d9; font-weight:700; text-align:right; margin-top:2px;">${S.xCoordMode === "path_s" ? `s=${(m.pathS_A ?? 0).toFixed(3)} Å` : `λ=${_polFmtSigned(_polGetPlotX(c), 3)}`}</div>` : ""}
             </td>
             <td style="font-variant-numeric:tabular-nums; color:#3730a3; font-weight:700; white-space:nowrap;">${_polFmtSigned(m.primaryVal, meta.dec)} <span style="font-size:9.5px; color:#64748b; font-weight:600;">[${_ppEsc(m.activeMethodLabel)}]</span>${shiftMark}</td>
             <td style="font-variant-numeric:tabular-nums; color:#7c3aed; font-weight:600;">${_polFmtSigned(m.p2dEnergyZ, 3)}</td>
@@ -9832,6 +10061,7 @@ function _polBuildSweepExportTable() {
   const S = window.POL_SWEEP_STATE;
   const headers = [
     "Case", "Task", "Active_Method", `${S.paramName} (${S.paramUnit})`,
+    "Switching_lambda_sym", "Switching_lambda_01", "Atomic_Path_s_A",
     "Pz_Active_Cm2", "P2D_Active_pCm", "P2D_EnergyDeriv_pCm", "P2D_ChargeDensity_pCm", "P2D_PotentialStep_pCm", "P2D_Berry_pCm",
     "Dipole_mu_z_D", "Dipole_mu_z_eA", "Peff_z_uCcm2",
     "Px_Cm2", "Py_Cm2", "DeltaPhi_Berry_eV", "DeltaPhi_ESP_eV", "Vac_Slope_VA",
@@ -9844,6 +10074,9 @@ function _polBuildSweepExportTable() {
       c.polar.taskType || (m.hasBerry ? "Properties" : "Energy"),
       m.activeMethodLabel,
       Number(_polCleanZero(c.paramVal, 6)),
+      Number.isFinite(m.lambdaSym) ? Number(m.lambdaSym.toFixed(5)) : "",
+      Number.isFinite(m.lambda01) ? Number(m.lambda01.toFixed(5)) : "",
+      Number.isFinite(m.pathS_A) ? Number(m.pathS_A.toFixed(5)) : "",
       Number.isFinite(m.unwrappedP3dZ) ? Number(m.unwrappedP3dZ.toFixed(6)) : "",
       Number.isFinite(m.p2dZ) ? Number(m.p2dZ.toFixed(4)) : "",
       Number.isFinite(m.p2dEnergyZ) ? Number(m.p2dEnergyZ.toFixed(4)) : "",
