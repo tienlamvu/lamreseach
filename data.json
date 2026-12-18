@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-18T05:07:36.217Z",
+  "exported_at": "2026-12-18T05:07:43.219Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -10304,7 +10304,7 @@
       "category": "Research Highlight",
       "story_format": "magazine",
       "status": "Published",
-      "is_featured": false,
+      "is_featured": true,
       "special_issue_id": "",
       "regular_issue_id": "",
       "source_name": "Nature Communications",
