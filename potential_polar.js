@@ -114,10 +114,32 @@ function _ppFmtFormulaSci(f) {
 //             & Polarization (.castep Berry Phase, Dipole, Hirshfeld, Mulliken)
 // ============================================================================
 
+function _ppIsPotentialXcdFilename(filename) {
+  const low = String(filename || "").toLowerCase();
+  if (!low.endsWith(".xcd")) return false;
+  const hasExplicitPot = /(?:potential|work[\s_-]*func|electrostat|\besp\b)/i.test(low);
+  const isOtherMsChart = /(?:band[\s_-]*struct|convergence|energ(?:y|ies)|\bdos\b|pdos|optic|dielec|absorp|reflect|phonon|constant|temperature|pressure|stress|volume|enthalpy|force|raman|\bnmr\b)/i.test(low);
+  if (isOtherMsChart && !hasExplicitPot) return false;
+  return true;
+}
+
 function parseCastepPotentialXcdText(xmlText, filename = "Potential Profile.xcd") {
   if (!xmlText || typeof xmlText !== "string") return null;
+  if (filename && filename.toLowerCase().endsWith(".xcd") && !_ppIsPotentialXcdFilename(filename)) return null;
   const trimmed = xmlText.trim();
   if (!trimmed.includes("<SERIES_2D") && !trimmed.includes("<POINT_2D")) return null;
+
+  const titleM = trimmed.match(/<TITLE\b[^>]*Text\s*=\s*"([^"]*)"/i);
+  const titleText = titleM ? titleM[1].replace(/\\n/g, " | ").trim() : "";
+  const xAxisM = trimmed.match(/<AXIS_X\b[^>]*Title\s*=\s*"([^"]*)"/i);
+  const xAxisTitle = xAxisM ? xAxisM[1].trim() : "Fractional coordinate";
+  const yAxisM = trimmed.match(/<AXIS_Y\b[^>]*Title\s*=\s*"([^"]*)"/i);
+  const yAxisTitle = yAxisM ? yAxisM[1].trim() : "";
+
+  // Reject non-potential Materials Studio charts (Band Structure, SCF Energies, Convergence, DOS, Optics, MD, Phonon)
+  const metaBlob = `${titleText} | ${xAxisTitle} | ${yAxisTitle}`;
+  const isNonPotChart = /(?:band[\s_-]*struct|band[\s_-]*energy|scf[\s_-]*energy|total[\s_-]*energy|scf[\s_-]*converg|energy[\s_-]*change|density[\s_-]*of[\s_-]*states|optical|dielectric|absorption|reflectivity|phonon|temperature|hamiltonian|conserved|step[\s_-]*number|iteration|k-?vector|brillouin)/i.test(metaBlob);
+  if (isNonPotChart && !/(?:potential|work[\s_-]*func|electrostat)/i.test(metaBlob)) return null;
 
   const seriesList = [];
   const serRe = /<SERIES_2D\b([^>]*)>([\s\S]*?)<\/SERIES_2D>/gi;
@@ -145,6 +167,19 @@ function parseCastepPotentialXcdText(xmlText, filename = "Potential Profile.xcd"
   }
   if (mainSeries.pts.length < 8) return null;
 
+  // Reject non-potential series names (e.g. "Band energy", "Total Energy", "Energy Change (eV/atom)")
+  if (/(?:band[\s_-]*energy|total[\s_-]*energy|energy[\s_-]*change|scf|convergence|dos\b|temperature|pressure|phonon)/i.test(mainSeries.name || "")
+    && !/(?:potential|electrostat|average|profile)/i.test(mainSeries.name || "")) {
+    return null;
+  }
+
+  // A genuine 1D planar-averaged potential V(z) must be single-valued (monotonic x, never multi-branch like Band Structure)
+  let nonMonoDrops = 0;
+  for (let i = 1; i < mainSeries.pts.length; i++) {
+    if (mainSeries.pts[i][0] < mainSeries.pts[i - 1][0] - 1e-6) nonMonoDrops++;
+  }
+  if (nonMonoDrops > 1) return null;
+
   let fermiEv = null, vacSingleEv = null, vacTopEv = null, vacBotEv = null;
   for (const s of seriesList) {
     if (s === mainSeries) continue;
@@ -156,10 +191,6 @@ function parseCastepPotentialXcdText(xmlText, filename = "Potential Profile.xcd"
     else if (low.includes("vac")) vacSingleEv = yAvg;
   }
 
-  const titleM = trimmed.match(/<TITLE\b[^>]*Text\s*=\s*"([^"]*)"/i);
-  const titleText = titleM ? titleM[1].replace(/\\n/g, " | ").trim() : "";
-  const xAxisM = trimmed.match(/<AXIS_X\b[^>]*Title\s*=\s*"([^"]*)"/i);
-  const xAxisTitle = xAxisM ? xAxisM[1].trim() : "Fractional coordinate";
   const isFractional = /frac/i.test(xAxisTitle) || (Math.abs(mainSeries.pts[mainSeries.pts.length - 1][0] - mainSeries.pts[0][0] - 1.0) < 0.05);
 
   const axisM = titleText.match(/along\s+([ABC])\s+axis/i);
@@ -3873,7 +3904,11 @@ function _polIsRelevantFile(file) {
     return false;
   }
   if (/_dos\.(bands|castep|cell|param|xcd)$/i.test(low)) return false;
-  return /\.(castep|castep_bin|cell|param|charg_frm|den_fmt|cube|cst_esp|pot_fmt|epot_fmt|xcd|bands)$/i.test(low);
+  if (low.endsWith(".xcd")) {
+    // Only ingest Materials Studio Potential Profile *.xcd — NEVER Band Structure / Convergence / Energies / DOS / Optics XCD!
+    return _ppIsPotentialXcdFilename(low) && /(?:potential|work[\s_-]*func|electrostat|profile|\besp\b)/i.test(low);
+  }
+  return /\.(castep|castep_bin|cell|param|charg_frm|den_fmt|cube|cst_esp|pot_fmt|epot_fmt|bands)$/i.test(low);
 }
 
 function _polExtractParamFromText(nameStr) {
@@ -5491,7 +5526,7 @@ async function loadPolSweepFileList(fileList, append = true) {
     const sortedItems = [...b.items].sort((a, bIt) => Number(_isAuxCastepFile(a.name)) - Number(_isAuxCastepFile(bIt.name)));
     let castepText = "", castepScore = -1e9;
     let fallbackExtField = null;
-    let cellText = "", paramText = "", potRaw = null, bandsObj = null;
+    let cellText = "", paramText = "", potRaw = null, potScore = -1e9, bandsObj = null, bandsScore = -1e9;
     let binRhoRaw = null, binScore = -1e9, txtRhoRaw = null;
     const loadedNames = [];
 
@@ -5537,27 +5572,42 @@ async function loadPolSweepFileList(fileList, append = true) {
           const parsedCube = _polParseCubeDensityText(await it.file.text(), it.name);
           if (parsedCube && !txtRhoRaw) txtRhoRaw = parsedCube;
         } else if (low.endsWith(".cst_esp")) {
-          if (!potRaw || (!isAux && /aux/i.test(potRaw._srcTier || ""))) {
+          const sc = isAux ? 10 : 100;
+          if (!potRaw || sc > potScore) {
             const buf = await it.file.arrayBuffer();
             const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
             if (parsed) {
-              parsed._srcTier = isAux ? "aux" : "main";
               potRaw = parsed;
+              potScore = sc;
             }
           }
         } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
-          if (!potRaw) {
+          const sc = isAux ? 8 : 80;
+          if (!potRaw || sc > potScore) {
             const parsed = parseCastepPotFmtText(await it.file.text(), it.name, "c");
-            if (parsed) potRaw = parsed;
+            if (parsed) {
+              potRaw = parsed;
+              potScore = sc;
+            }
           }
-        } else if (low.endsWith(".xcd")) {
-          if (!potRaw) {
+        } else if (low.endsWith(".xcd") && _ppIsPotentialXcdFilename(it.name)) {
+          const sc = 90;
+          if (!potRaw || sc > potScore) {
             const parsed = parseCastepPotentialXcdText(await it.file.text(), it.name);
-            if (parsed) potRaw = parsed;
+            if (parsed) {
+              potRaw = parsed;
+              potScore = sc;
+            }
           }
         } else if (low.endsWith(".bands") && typeof parseCastepBandsTextClient === "function") {
-          const pb = parseCastepBandsTextClient(await it.file.text());
-          if (pb) bandsObj = pb;
+          const sc = isAux ? 10 : 100;
+          if (!bandsObj || sc > bandsScore) {
+            const pb = parseCastepBandsTextClient(await it.file.text());
+            if (pb) {
+              bandsObj = pb;
+              bandsScore = sc;
+            }
+          }
         }
       } catch (err) {
         console.warn("[PolarSweep] Failed reading file:", it.name, err);
@@ -5664,22 +5714,22 @@ async function importActiveCastepJobToPolSweep() {
   if (job.param_file || job.param_text) loadedNames.push(job.param_file || `${job.seed || "Job"}.param`);
 
   let rhoRaw = null;
+  let potScore = potRaw ? 95 : -1e9;
   if (job._fileMap) {
     for (const [k, f] of Object.entries(job._fileMap)) {
       const low = k.toLowerCase();
-      if (!potRaw) {
-        if (low.endsWith(".cst_esp")) {
-          potRaw = parseCastepCstEspArrayBuffer(await f.arrayBuffer(), f.name, "c");
-          if (potRaw) loadedNames.push(f.name);
-        } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
-          potRaw = parseCastepPotFmtText(await f.text(), f.name, "c");
-          if (potRaw) loadedNames.push(f.name);
-        } else if (low.endsWith(".xcd")) {
-          potRaw = parseCastepPotentialXcdText(await f.text(), f.name);
-          if (potRaw) loadedNames.push(f.name);
-        }
+      const isAux = /_(?:bandstr|optics|dos|pdos|eels|nmr|magres|popn|phondisp|phondos)\./i.test(low);
+      if (low.endsWith(".cst_esp") && (isAux ? 10 : 100) > potScore) {
+        const parsed = parseCastepCstEspArrayBuffer(await f.arrayBuffer(), f.name, "c");
+        if (parsed) { potRaw = parsed; potScore = isAux ? 10 : 100; loadedNames.push(f.name); }
+      } else if ((low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) && (isAux ? 8 : 80) > potScore) {
+        const parsed = parseCastepPotFmtText(await f.text(), f.name, "c");
+        if (parsed) { potRaw = parsed; potScore = isAux ? 8 : 80; loadedNames.push(f.name); }
+      } else if (low.endsWith(".xcd") && _ppIsPotentialXcdFilename(f.name) && 90 > potScore) {
+        const parsed = parseCastepPotentialXcdText(await f.text(), f.name);
+        if (parsed) { potRaw = parsed; potScore = 90; loadedNames.push(f.name); }
       }
-      if (!rhoRaw) {
+      if (!rhoRaw && !isAux) {
         if (low.endsWith(".castep_bin")) {
           rhoRaw = _polParseCastepBinFile(await f.arrayBuffer(), f.name);
           if (rhoRaw) loadedNames.push(f.name);
