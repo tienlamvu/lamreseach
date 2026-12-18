@@ -235,14 +235,17 @@ function parseCastepCstEspArrayBuffer(arrayBuffer, filename = "Potential.cst_esp
   if (!headerOk || nx <= 0 || ny <= 0 || nz <= 0) return null;
 
   const nColsPerSpin = nx * ny;
+  // Standard CASTEP .cst_esp stores 1 block (non-spin / SOC total V_eff) or 2 blocks (collinear V_up, V_dn).
+  // Never merge extra spin-component blocks (spinIdx >= 2) into sumZUp!
+  const maxSpinRead = nspins === 2 ? 2 : 1;
   const sumZUp = new Float64Array(nz);
-  const sumZDn = nspins >= 2 ? new Float64Array(nz) : null;
+  const sumZDn = maxSpinRead === 2 ? new Float64Array(nz) : null;
   const sumX = new Float64Array(nx);
   const sumY = new Float64Array(ny);
   let cntSpin0 = 0, cntSpin1 = 0;
 
   let recIdx = 0;
-  const maxRecs = nspins * nColsPerSpin;
+  const maxRecs = maxSpinRead * nColsPerSpin;
   while (offset + 12 <= totalBytes && recIdx < maxRecs) {
     const rlen = dv.getInt32(offset, littleEndian);
     if (rlen < 8 || offset + 8 + rlen > totalBytes) break;
@@ -566,6 +569,7 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
     cartBohr: null,        // { ionic:[x,y,z], elec:[x,y,z], total:[x,y,z] } in e/bohr²
     cartCm2: null,         // { ionic:[x,y,z], elec:[x,y,z], total:[x,y,z] } in C/m²
     dipoleCorrMode: "None",
+    dipoleCorrParsed: false,
     dipoleCorrDir: "",
     dipoleCorrEnergyEv: null,
     appliedEfield: null,   // [Ex, Ey, Ez] in eV/Å/e = V/Å
@@ -618,7 +622,10 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
     if (Number.isFinite(nev) && nev > 0) out.totalElectrons = nev;
   }
   const dipModeM = txt.match(/periodic dipole correction\s*:\s*([^\r\n]+)/i) || ptxt.match(/dipole_correction\s*[:=]\s*([^\r\n#]+)/i);
-  if (dipModeM) out.dipoleCorrMode = dipModeM[1].trim();
+  if (dipModeM) {
+    out.dipoleCorrMode = dipModeM[1].trim();
+    out.dipoleCorrParsed = true;
+  }
   const dipDirM = txt.match(/correcting slab dipole in direction\s*:\s*([XYZxyz])/i) || ptxt.match(/dipole_dir\s*[:=]\s*([XYZxyz])/i);
   if (dipDirM) out.dipoleCorrDir = dipDirM[1].trim().toUpperCase();
   const dipDeMatches = [...txt.matchAll(/Correcting PBC dipole-dipole[^:\n]*:\s*dE\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
@@ -992,12 +999,23 @@ function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
     if (rlen !== rlenEnd) break;
     const pStart = off + 4;
 
-    // Detect grid column records immediately following (nx, ny, nz) header (real8, cmplx16, or spin-packed 2x cmplx16)
-    if (inGridBlock > 0 && (rlen === 8 + nz * 32 || rlen === 8 + nz * 16 || rlen === 8 + nz * 8)) {
+    // Detect grid column records immediately following (nx, ny, nz) header:
+    //   real*8 (8+8*nz), complex*16 (8+16*nz), collinear spin-packed 2×complex*16 (8+32*nz),
+    //   or non-collinear SOC 4-component complex*16 (8+64*nz: ρ_tot, m_x, m_y, m_z)
+    if (inGridBlock > 0 && (rlen === 8 + nz * 64 || rlen === 8 + nz * 32 || rlen === 8 + nz * 16 || rlen === 8 + nz * 8)) {
       const ix = dv.getInt32(pStart, littleEndian);
       const iy = dv.getInt32(pStart + 4, littleEndian);
       if (ix >= 1 && ix <= nx && iy >= 1 && iy <= ny) {
-        if (rlen === 8 + nz * 32) {
+        if (rlen === 8 + nz * 64) {
+          // Non-collinear SOC: 1st complex*16 block (offset +8, stride 16) is exact total electron density ρ_tot
+          let q1 = pStart + 8;
+          for (let iz = 0; iz < nz; iz++) {
+            gridSumZ1[iz] += dv.getFloat64(q1, littleEndian);
+            q1 += 16;
+          }
+          nCols1++;
+          if (nCols1 === nx * ny) inGridBlock = 0;
+        } else if (rlen === 8 + nz * 32) {
           let q1 = pStart + 8;
           let q2 = pStart + 8 + nz * 16;
           for (let iz = 0; iz < nz; iz++) {
@@ -1091,7 +1109,7 @@ function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
           const nrlen = dv.getInt32(nextOff, littleEndian);
           const nix = dv.getInt32(nextOff + 4, littleEndian);
           const niy = dv.getInt32(nextOff + 8, littleEndian);
-          if ((nrlen === 8 + dims[2] * 32 || nrlen === 8 + dims[2] * 16 || nrlen === 8 + dims[2] * 8) && nix === 1 && niy === 1) {
+          if ((nrlen === 8 + dims[2] * 64 || nrlen === 8 + dims[2] * 32 || nrlen === 8 + dims[2] * 16 || nrlen === 8 + dims[2] * 8) && nix === 1 && niy === 1) {
             [nx, ny, nz] = dims;
             gridSumZ1 = new Float64Array(nz);
             gridSumZ2 = new Float64Array(nz);
@@ -1532,6 +1550,11 @@ function _ppExtractCrystalInfo(job, polar) {
   };
 }
 
+function _ppIsDipoleCorrActive(polar) {
+  const dc = String(polar?.dipoleCorrMode || "").trim();
+  return Boolean(dc && !/^none|off|false$/i.test(dc));
+}
+
 function _ppProcessPotentialCurve(rawPot, crys, opts) {
   if (!rawPot || !rawPot.xRaw || rawPot.xRaw.length < 8) return null;
   const cLen = rawPot.axis === "a" ? crys.aLen : (rawPot.axis === "b" ? crys.bLen : crys.cLen);
@@ -1689,11 +1712,15 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
 
   let iCoreL = wellIdx, iCoreR = wellIdx;
   if (crysCtsShifted) {
-    const outerPadU = Math.min(0.04, 0.38 / Math.max(4.0, cLen));
-    const targetLoU = Math.max(0.04, crysCtsShifted.loU - outerPadU);
-    const targetHiU = Math.min(0.96, crysCtsShifted.hiU + outerPadU);
-    while (iCoreL > 1 && shifted[iCoreL - 1].u >= targetLoU) iCoreL--;
-    while (iCoreR < M - 2 && shifted[iCoreR + 1].u <= targetHiU) iCoreR++;
+    // Exact crystal atomic bounds are already known — anchor iCoreL/iCoreR directly to outermost atoms
+    // without letting strong E-field tilts drag uAtomL/uAtomR ±0.8 Å outward into the vacuum!
+    iCoreL = shifted.findIndex(p => p.u >= crysCtsShifted.loU);
+    if (iCoreL < 1) iCoreL = 1;
+    iCoreR = M - 2;
+    for (let i = M - 2; i >= 1; i--) {
+      if (shifted[i].u <= crysCtsShifted.hiU) { iCoreR = i; break; }
+    }
+    if (iCoreR <= iCoreL) { iCoreL = Math.min(wellIdx, M - 2); iCoreR = Math.max(wellIdx, 1); }
   } else {
     {
       let vacRun = 0, hitVacBar = false;
@@ -1720,16 +1747,15 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
       if (shifted[iCoreL].v >= shifted[iCoreR].v) iCoreL++;
       else iCoreR--;
     }
+    // Re-snap iCoreL / iCoreR strictly to actual local deep minima near the atomic edges
+    while (iCoreL > 1 && shifted[iCoreL - 1].u >= 0.01 && shifted[iCoreL - 1].v < shifted[iCoreL].v) iCoreL--;
+    while (iCoreL < wellIdx && shifted[iCoreL + 1].v < shifted[iCoreL].v && shifted[iCoreL + 1].v <= coreWellThresh) iCoreL++;
+    while (iCoreR < M - 2 && shifted[iCoreR + 1].u <= 0.99 && shifted[iCoreR + 1].v < shifted[iCoreR].v) iCoreR++;
+    while (iCoreR > wellIdx && shifted[iCoreR - 1].v < shifted[iCoreR].v && shifted[iCoreR - 1].v <= coreWellThresh) iCoreR--;
   }
-  // Re-snap iCoreL / iCoreR strictly to actual local deep minima near the atomic edges (clamped inside crystal bounds if known)
-  const snapMinU = crysCtsShifted ? Math.max(0.03, crysCtsShifted.loU - 0.80 / Math.max(4.0, cLen)) : 0.01;
-  const snapMaxU = crysCtsShifted ? Math.min(0.97, crysCtsShifted.hiU + 0.80 / Math.max(4.0, cLen)) : 0.99;
-  while (iCoreL > 1 && shifted[iCoreL - 1].u >= snapMinU && shifted[iCoreL - 1].v < shifted[iCoreL].v) iCoreL--;
-  while (iCoreL < wellIdx && shifted[iCoreL + 1].v < shifted[iCoreL].v && shifted[iCoreL + 1].v <= coreWellThresh) iCoreL++;
-  while (iCoreR < M - 2 && shifted[iCoreR + 1].u <= snapMaxU && shifted[iCoreR + 1].v < shifted[iCoreR].v) iCoreR++;
-  while (iCoreR > wellIdx && shifted[iCoreR - 1].v < shifted[iCoreR].v && shifted[iCoreR - 1].v <= coreWellThresh) iCoreR--;
 
-  let uAtomL = shifted[iCoreL].u, uAtomR = shifted[iCoreR].u;
+  let uAtomL = crysCtsShifted ? crysCtsShifted.loU : shifted[iCoreL].u;
+  let uAtomR = crysCtsShifted ? crysCtsShifted.hiU : shifted[iCoreR].u;
   if (uAtomR - uAtomL < 0.04 && crys && crys.dOuterA > 0.5) {
     const halfU = 0.5 * (crys.dOuterA / cLen);
     uAtomL = Math.max(0.05, shifted[wellIdx].u - halfU);
@@ -1737,11 +1763,18 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   }
 
   // Electronic exit planes: unified halo guard across CastAn Data Analysis & Post-Data Processing
-  // so both modules ALWAYS select identical slab exit planes [uSlabL, uSlabR] and vacuum windows!
+  // so both modules ALWAYS select identical slab exit planes [uSlabL, uSlabR] and clean outer-vacuum windows!
   const tailPadA = 2.55;
   const tailPadU = Math.min(0.145, tailPadA / Math.max(4.0, cLen));
   const uSlabL = Math.max(0.035, uAtomL - tailPadU);
   const uSlabR = Math.min(0.965, uAtomR + tailPadU);
+  // On wide-vacuum slabs (vacHalfA > 5.4 Å, e.g. c ≈ 25 Å), push the vacuum regression start outside
+  // the slowly decaying PBE V_xc shoulder (~4.8 Å from outer atoms) while retaining ≥2.6 Å of outer vacuum!
+  const vacHalfA = Math.min(uAtomL * cLen, (1.0 - uAtomR) * cLen);
+  const vacRegPadA = vacHalfA > 5.4 ? Math.min(4.8, vacHalfA - 2.6) : tailPadA;
+  const vacRegPadU = Math.min(0.24, vacRegPadA / Math.max(4.0, cLen));
+  const uVacRegL = Math.max(0.04, uAtomL - vacRegPadU);
+  const uVacRegR = Math.min(0.96, uAtomR + vacRegPadU);
 
   // Precompute grid-invariant kink / sawtooth / ringing metrics across the entire grid
   const chordDev = new Array(M).fill(0);
@@ -1781,6 +1814,10 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   if (idxExitL < 2) idxExitL = Math.min(M - 1, Math.max(2, Math.floor(uSlabL * M)));
   let idxExitR = shifted.findIndex(p => p.u >= uSlabR);
   if (idxExitR < 0) idxExitR = Math.max(2, M - 3);
+  let idxVacRegL = shifted.findIndex(p => p.u >= uVacRegL);
+  if (idxVacRegL < 2) idxVacRegL = Math.min(idxExitL, Math.max(2, Math.floor(uVacRegL * M)));
+  let idxVacRegR = shifted.findIndex(p => p.u >= uVacRegR);
+  if (idxVacRegR < 0) idxVacRegR = Math.max(idxExitR, M - 3);
 
   // Scan IMMEDIATELY outside the lower steep core well wall (starting ~1.05 Å outside uAtomL/R when V >= coreWellThresh)
   // while sparing natural concave-down atomic shoulder rolloff inside distA < 2.65 Å!
@@ -1843,10 +1880,18 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     }
   }
 
-  // Gather smooth, uncorrupted regression points on Left and Right vacuum.
-  // Primary window: [cleanStartL .. idxExitL] (or [idxExitR .. cleanEndR]).
-  // If a localized near-slab kink truncated the primary window (< 1.15 Å), include calm zero-curvature outer vacuum islands so IRLS Huber still recovers the exact vacuum plateau/slope cleanly!
-  const gatherCleanVacuumPts = (iFrom, iTo, iFullLo, iFullHi) => {
+  // Gather smooth outer-vacuum regression points on Left and Right vacuum.
+  // Prefer the full outer-vacuum band [iOuterLo .. iOuterHi] (excluding only sharp sawtooth walls |dV/dz|>=6 V/Å):
+  // IRLS Huber regression naturally downweights isolated FFT/tunneling ripples without prematurely truncating
+  // the outer vacuum window or pulling the fit inward toward the slab's PBE V_xc shoulder!
+  const gatherCleanVacuumPts = (iFrom, iTo, iOuterLo, iOuterHi, iCalmLo, iCalmHi) => {
+    const outer = [];
+    for (let i = Math.max(1, iOuterLo); i <= Math.min(M - 2, iOuterHi); i++) {
+      if (edgeSlopeArr[i] < 15.0) outer.push({ z: shifted[i].u * cLen, v: shifted[i].v });
+    }
+    const outerSpanA = outer.length >= 2 ? Math.abs(outer[outer.length - 1].z - outer[0].z) : 0;
+    if (outer.length >= 6 && outerSpanA >= 1.15) return { pts: outer, spanA: outerSpanA };
+
     const prim = [];
     for (let i = Math.max(0, iFrom); i <= Math.min(M - 1, iTo); i++) {
       prim.push({ z: shifted[i].u * cLen, v: shifted[i].v });
@@ -1854,19 +1899,18 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     const primSpanA = prim.length >= 2 ? Math.abs(prim[prim.length - 1].z - prim[0].z) : 0;
     if (prim.length >= 6 && primSpanA >= 1.15) return { pts: prim, spanA: primSpanA };
 
-    // Collect calm low-curvature points across outer vacuum island(s), excluding any sawtooth spikes
+    // Tight-cell fallback: collect calm low-curvature points across [iCalmLo .. iCalmHi]
     const calm = [];
-    for (let i = Math.max(1, iFullLo); i <= Math.min(M - 2, iFullHi); i++) {
+    for (let i = Math.max(1, iCalmLo); i <= Math.min(M - 2, iCalmHi); i++) {
       if (chordDev[i] < 0.032 && excess5[i] < 0.065 && excessWide[i] < 0.14 && slopeJump[i] < 1.35 && edgeSlopeArr[i] < 3.2) {
         calm.push({ z: shifted[i].u * cLen, v: shifted[i].v });
       }
     }
-    let combined = calm.length >= 6 ? calm : prim;
-    if (combined.length < 4 && iFullHi > iFullLo + 3) {
-      // High-field / tight-vacuum fallback: take clean interior slice of [iFullLo .. iFullHi] away from sawtooth wrap
+    let combined = calm.length >= 6 ? calm : (outer.length > prim.length ? outer : prim);
+    if (combined.length < 4 && iCalmHi > iCalmLo + 3) {
       const fpts = [];
-      const padEdge = Math.max(1, Math.floor((iFullHi - iFullLo) * 0.15));
-      for (let i = Math.max(1, iFullLo + padEdge); i <= Math.min(M - 2, iFullHi - padEdge); i++) {
+      const padEdge = Math.max(1, Math.floor((iCalmHi - iCalmLo) * 0.15));
+      for (let i = Math.max(1, iCalmLo + padEdge); i <= Math.min(M - 2, iCalmHi - padEdge); i++) {
         fpts.push({ z: shifted[i].u * cLen, v: shifted[i].v });
       }
       if (fpts.length > combined.length) combined = fpts;
@@ -1877,8 +1921,10 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
 
   const zExitL = uSlabL * cLen;
   const zExitR = uSlabR * cLen;
-  const vacSampleL = gatherCleanVacuumPts(cleanStartL, Math.min(idxExitL, idxWallScanL), Math.ceil(0.04 * M), idxExitL);
-  const vacSampleR = gatherCleanVacuumPts(Math.max(idxExitR, idxWallScanR), cleanEndR, idxExitR, Math.floor(0.96 * M));
+  const iOuterEdgeL = Math.max(2, Math.ceil(0.045 * M));
+  const iOuterEdgeR = Math.min(M - 3, Math.floor(0.955 * M));
+  const vacSampleL = gatherCleanVacuumPts(cleanStartL, Math.min(idxVacRegL, idxWallScanL), iOuterEdgeL, idxVacRegL, iOuterEdgeL, idxExitL);
+  const vacSampleR = gatherCleanVacuumPts(Math.max(idxVacRegR, idxWallScanR), cleanEndR, idxVacRegR, iOuterEdgeR, idxExitR, iOuterEdgeR);
   const cleanPtsL = vacSampleL.pts;
   const cleanPtsR = vacSampleR.pts;
 
@@ -1958,15 +2004,19 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     return { aL, aR, slope: m, valid: true };
   };
   const sharedVac = fitSharedHuberVacuum(cleanPtsL, cleanPtsR, zMid);
-  const deltaPhiFieldSubEv = sharedVac.aL - sharedVac.aR;
-  const vacFieldSlopeVA = sharedVac.slope;
+  const medianOfVals = (arr) => {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
+  };
 
   // Unified CastAn Vacuum Rectification & External E-Field Subtraction (shared 100% identically by Data Analysis & Post-Data):
   //   reqFixMode: "off" | "flat" | "linear" | "sub_ext"
   //   Gauss's Law Guard: A uniform external field MUST yield matching vacuum slopes on BOTH sides (mL ≈ mR).
-  //   If left and right vacuum slopes strongly disagree (e.g., dipole-corrected / field-emission asymmetric curve
-  //   where one side is flat and the other rises steeply), forcing a single shared slope violates Gauss's law and
-  //   artificially explodes ΔΦ; automatically fall back to independent C² Flat + Anti-Ring rectification!
+  //   If left and right vacuum slopes strongly disagree (e.g., field-emission asymmetric curve where one side
+  //   is flat and the other rises steeply), forcing a single shared slope violates Gauss's law and artificially
+  //   explodes ΔΦ; automatically fall back to independent C² Flat + Anti-Ring rectification!
   const reqFixMode = (opts.vacFixMode === "sub_ext" || (opts.subtractExtField && (!opts.vacFixMode || opts.vacFixMode === "off")))
     ? "sub_ext"
     : (opts.vacFixMode || "off");
@@ -1974,11 +2024,34 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   const slopeDiffLR = Math.abs(fitL.slope - fitR.slope);
   const maxAbsSlopeLR = Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope));
   const hasKnownEz = Number.isFinite(opts.knownExtFieldVA) && Math.abs(opts.knownExtFieldVA) > 1e-4;
-  const slopeExceedsKnownEz = hasKnownEz && Math.abs(sharedVac.slope) > Math.max(1.45 * Math.abs(opts.knownExtFieldVA) + 0.15, 0.35);
+  const oppositeStrongSign = hasKnownEz && Math.abs(opts.knownExtFieldVA) >= 0.20
+    && Math.abs(sharedVac.slope) > 0.35 && (sharedVac.slope * opts.knownExtFieldVA < -0.10);
+  // Under DIPOLE_CORRECTION : NONE (e.g. non-collinear SOC), the periodic depolarization field E_depol = ΔΦ/c
+  // legitimately adds to E_z so |m_vac| can exceed |E_z|. Only enforce an upper ratio cap when dipole correction is active!
+  const slopeExceedsKnownEz = oppositeStrongSign || (
+    Boolean(opts.dipoleCorrActive) && hasKnownEz && Math.abs(sharedVac.slope) > Math.max(1.55 * Math.abs(opts.knownExtFieldVA) + 0.20, 0.45)
+  );
   const isAsymmetricVac = !sharedVac.valid
     || (fitL.slope * fitR.slope < -0.04)
     || (maxAbsSlopeLR > 0.20 && slopeDiffLR > Math.max(0.42 * maxAbsSlopeLR + 0.25, 0.45))
     || slopeExceedsKnownEz;
+
+  // Under self-consistent PBC dipole correction (E_depol = 0), anchor to the exact applied external field E_z
+  // whenever the observed vacuum slope agrees with E_z — eliminating residual PBE V_xc tail slope drift!
+  let effSlopeVA = sharedVac.slope;
+  let effAL = sharedVac.aL;
+  let effAR = sharedVac.aR;
+  if (!isAsymmetricVac && opts.dipoleCorrActive && hasKnownEz && cleanPtsL.length >= 4 && cleanPtsR.length >= 4) {
+    const slopeGap = Math.abs(sharedVac.slope - opts.knownExtFieldVA);
+    if (slopeGap <= Math.max(0.32 * Math.abs(opts.knownExtFieldVA) + 0.18, 0.25)) {
+      effSlopeVA = opts.knownExtFieldVA;
+      effAL = medianOfVals(cleanPtsL.map(p => p.v - effSlopeVA * (p.z - zMid)));
+      effAR = medianOfVals(cleanPtsR.map(p => p.v - effSlopeVA * (p.z - zMid)));
+    }
+  }
+  const deltaPhiFieldSubEv = effAL - effAR;
+  const vacFieldSlopeVA = effSlopeVA;
+
   let subExtFallback = "";
   let fixMode = reqFixMode;
   let subExtActive = false;
@@ -2001,10 +2074,10 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
       const vSub = preFixV[i] - vacFieldSlopeVA * (z - zMid);
       if (z < zCleanLimL) {
         const s = quinticStep((z - Math.max(0, zCleanLimL - edgeSpan)) / edgeSpan);
-        shifted[i].v = (1 - s) * sharedVac.aL + s * vSub;
+        shifted[i].v = (1 - s) * effAL + s * vSub;
       } else if (z > zCleanLimR) {
         const s = quinticStep((Math.min(cLen, zCleanLimR + edgeSpan) - z) / edgeSpan);
-        shifted[i].v = (1 - s) * sharedVac.aR + s * vSub;
+        shifted[i].v = (1 - s) * effAR + s * vSub;
       } else {
         shifted[i].v = vSub;
       }
@@ -2095,12 +2168,12 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     return s[idx];
   };
   let vacLeftEv = subExtActive
-    ? sharedVac.aL
+    ? effAL
     : ((fixMode === "flat" || fixMode === "linear")
       ? fitL.intercept
       : (cleanPtsL.length ? percentile(cleanPtsL.slice(0, Math.max(2, Math.ceil(cleanPtsL.length * 0.65))).map(p => p.v), 0.50) : null));
   let vacRightEv = subExtActive
-    ? sharedVac.aR
+    ? effAR
     : ((fixMode === "flat" || fixMode === "linear")
       ? fitR.intercept
       : (cleanPtsR.length ? percentile(cleanPtsR.slice(-Math.max(2, Math.ceil(cleanPtsR.length * 0.65))).map(p => p.v), 0.50) : null));
@@ -2272,6 +2345,7 @@ function computeCastepPotPolAnalysis() {
   const pot = _ppProcessPotentialCurve(rawPot, crys, {
     ...opts,
     subtractExtField: opts.vacFixMode === "sub_ext",
+    dipoleCorrActive: _ppIsDipoleCorrActive(polar),
     knownExtFieldVA,
     fallbackFermiEv
   });
@@ -3733,8 +3807,13 @@ function _polGetPlotX(c) {
 
 function _polResolvePotOpts(S, polar, paramVal, paramSource, isEfieldCtx, fallbackFermiEv) {
   const mode = S?.vacSubMode || "auto";
-  const isZeroFieldCalc = /prop/i.test(polar?.taskType || "") || Boolean(polar?.hasBerry);
+  const dipoleCorrActive = _ppIsDipoleCorrActive(polar);
+  const explicitNoDipoleCorr = Boolean(polar?.dipoleCorrParsed && !dipoleCorrActive);
   const hasNonZeroAppliedEz = Array.isArray(polar?.appliedEfield) && Math.abs(polar.appliedEfield[2] || 0) > 1e-4;
+  // If CASTEP explicitly declared EXTERNAL_EFIELD = [0, 0, 0] (e.g. Polarization Properties run on field-relaxed geometries),
+  // NEVER hallucinate an applied external electric field from the parent folder name!
+  const hasExplicitZeroEz = Array.isArray(polar?.appliedEfield) && !hasNonZeroAppliedEz;
+  const isZeroFieldCalc = /prop/i.test(polar?.taskType || "") || Boolean(polar?.hasBerry) || hasExplicitZeroEz;
   const knownEz = hasNonZeroAppliedEz
     ? polar.appliedEfield[2]
     : ((!isZeroFieldCalc && isEfieldCtx && Number.isFinite(paramVal) && Math.abs(paramVal) > 1e-4) ? paramVal : null);
@@ -3749,7 +3828,8 @@ function _polResolvePotOpts(S, polar, paramVal, paramSource, isEfieldCtx, fallba
   } else if (mode === "linear") {
     vacFixMode = "linear";
   } else if (mode === "auto" || mode === "sub_ext") {
-    if (hasExtField) {
+    // Also subtract periodic depolarization ramp when CASTEP explicitly ran with DIPOLE_CORRECTION : NONE at E=0!
+    if (hasExtField || explicitNoDipoleCorr) {
       vacFixMode = "sub_ext";
       subtractExtField = true;
     } else {
@@ -3763,6 +3843,7 @@ function _polResolvePotOpts(S, polar, paramVal, paramSource, isEfieldCtx, fallba
     zeroRef: S?.potZeroRef || "raw",
     vacFixMode,
     subtractExtField,
+    dipoleCorrActive,
     knownExtFieldVA: knownEz,
     fallbackFermiEv
   };
@@ -3811,12 +3892,23 @@ function _polExtractParamFromText(nameStr) {
       if (Number.isFinite(val)) return val;
     }
   }
+  // Priority 1b: Sign-tagged structure series (e.g. "J1-4 0.1" -> -0.1, "J1+4 0.5" -> +0.5)
+  const signedSeriesM = s.match(/(?:^|[_\-\s/\\])[A-Za-z]+\d*([+-])\d+\s+(\d+(?:\.\d+)?)(?:\s*(?:v\/?a|ev\/?a|v)?(?:$|[_\-\s/\\),]))/i);
+  if (signedSeriesM) {
+    const mag = parseFloat(signedSeriesM[2]);
+    if (Number.isFinite(mag)) return signedSeriesM[1] === "-" ? -mag : mag;
+  }
   // Priority 2: Pristine / zero markers
   if (/(?:^|[_\-\s/\\])(0|zero|pristine|bare|unstrained|no[_\-]?field)(?:$|[_\-\s/\\])/i.test(s)) {
     return 0;
   }
-  // Priority 3: Standalone number in folder/file name (avoiding space-group/year numbers like 2026)
-  const nums = [...s.matchAll(/([+-]?\d+(?:\.\d+)?)/g)]
+  // Priority 3: Standalone number in folder/file name AFTER stripping structure/formula tags
+  // (e.g. "J1+4", "J1-4", "MoSi2N2P2", "2H", "1T") so "J1+4 CASTEP GeomOpt" cleanly yields null -> 0!
+  const cleaned = s
+    .replace(/(?:^|[_\-\s/\\])[A-Za-z]+\d*[+-]\d+(?=$|[_\-\s/\\),])/g, " ")
+    .replace(/\b(?:[A-Z][a-z]?\d*){2,}\b/g, " ")
+    .replace(/\b\d+[HTR]\b/g, " ");
+  const nums = [...cleaned.matchAll(/(?:^|[_\-\s/\\(])([+-]?\d+(?:\.\d+)?)(?=$|[_\-\s/\\),])/g)]
     .map(m => parseFloat(m[1]))
     .filter(v => Number.isFinite(v) && Math.abs(v) < 500);
   if (nums.length) return nums[nums.length - 1];
@@ -3991,16 +4083,19 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
   }
   const crys = _ppExtractCrystalInfo({ seed, cell_text: cellText }, polar);
 
-  // Determine sweep X parameter value (Priority: override -> non-zero CASTEP EXTERNAL_EFIELD -> folder/filename)
-  // Note: Method 1 (CASTEP Task: Properties / Polarization) sets EXTERNAL_EFIELD : 0 0 0 inside Properties, so
-  // an all-zero [0,0,0] field must NEVER mask the E-field label parsed from the parent/case folder name!
+  // Determine sweep X parameter value (Priority: override -> CASTEP EXTERNAL_EFIELD -> folder/filename)
+  // Note: Method 1 (CASTEP Task: Properties / Polarization) always runs at EXTERNAL_EFIELD = [0,0,0] on relaxed
+  // geometries, so [0,0,0] falls back to folder/case name ONLY for Properties/Polarization tasks; for Energy/GeomOpt
+  // tasks, an explicit [0,0,0] EXTERNAL_EFIELD block (or zero E-field) is trusted directly as X = 0!
   let paramVal = Number.isFinite(paramOverride) ? paramOverride : null;
   let paramSource = "manual";
+  const isZeroFieldPropTask = /prop/i.test(polar.taskType || "") || Boolean(polar.hasBerry)
+    || /\bpolar(?:ization|isation)?\b/i.test(`${folderName || ""} ${seed || ""}`);
   const hasNonZeroAppliedE = Array.isArray(polar.appliedEfield) &&
     (Math.abs(polar.appliedEfield[0] || 0) > 1e-6 ||
      Math.abs(polar.appliedEfield[1] || 0) > 1e-6 ||
      Math.abs(polar.appliedEfield[2] || 0) > 1e-6);
-  if (paramVal === null && hasNonZeroAppliedE) {
+  if (paramVal === null && Array.isArray(polar.appliedEfield) && (hasNonZeroAppliedE || !isZeroFieldPropTask)) {
     const [ex, ey, ez] = polar.appliedEfield;
     if (Math.abs(ez) >= Math.abs(ex) && Math.abs(ez) >= Math.abs(ey)) paramVal = ez;
     else if (Math.abs(ex) >= Math.abs(ey)) paramVal = ex;
@@ -5426,9 +5521,11 @@ async function loadPolSweepFileList(fileList, append = true) {
         } else if (low.endsWith(".param")) {
           if (!paramText || (!isAux && !low.includes("bandstr"))) paramText = await it.file.text();
         } else if (low.endsWith(".castep_bin")) {
+          const sc = isAux ? 10 : 100;
+          // Skip multi-tens-of-MB auxiliary *_BandStr / *_Optics .castep_bin once primary SCF binary is parsed!
+          if (binRhoRaw && sc <= binScore) continue;
           const buf = await it.file.arrayBuffer();
           const parsedBin = _polParseCastepBinFile(buf, it.name);
-          const sc = isAux ? 10 : 100;
           if (parsedBin && (!binRhoRaw || sc > binScore)) {
             binRhoRaw = parsedBin;
             binScore = sc;
@@ -5440,10 +5537,13 @@ async function loadPolSweepFileList(fileList, append = true) {
           const parsedCube = _polParseCubeDensityText(await it.file.text(), it.name);
           if (parsedCube && !txtRhoRaw) txtRhoRaw = parsedCube;
         } else if (low.endsWith(".cst_esp")) {
-          if (!potRaw || !isAux) {
+          if (!potRaw || (!isAux && /aux/i.test(potRaw._srcTier || ""))) {
             const buf = await it.file.arrayBuffer();
             const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
-            if (parsed) potRaw = parsed;
+            if (parsed) {
+              parsed._srcTier = isAux ? "aux" : "main";
+              potRaw = parsed;
+            }
           }
         } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
           if (!potRaw) {
@@ -7216,7 +7316,8 @@ function _polDrawChargeDensityProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
     const rowY = g.py + 13 + (idx % 2) * 14;
-    _polDrawPillLabel(ctx, `${a.label}(${a.zVal})`, ax, rowY, {
+    const pillTxt = `${a.label}(${a.zVal})`;
+    _polDrawPillLabel(ctx, pillTxt, ax, rowY, {
       font: `700 ${Math.max(9.5, st.legendSize - 1)}px ${ff}`,
       fontPx: Math.max(9.5, st.legendSize - 1),
       color: "#0f172a",
@@ -7224,7 +7325,9 @@ function _polDrawChargeDensityProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix
       border: col,
       align: "center", valign: "middle", padX: 3, padY: 1
     });
-    for (let dx = -24; dx <= 24; dx += 12) rhoPtsSamples.push([ax + dx, rowY]);
+    for (let dx = -32; dx <= 32; dx += 10) {
+      for (let dy = -9; dy <= 9; dy += 9) rhoPtsSamples.push([ax + dx, rowY + dy]);
+    }
   });
 
   // Zero reference line for right cumulative dipole axis
