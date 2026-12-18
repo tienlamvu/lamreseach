@@ -69,6 +69,17 @@ const PP_COV_RADII = {
   Nb: 1.64, Mo: 1.54, W: 1.62, Pt: 1.36, Au: 1.36, Bi: 1.48
 };
 
+const PP_DEFAULT_VALENCE = {
+  H:1, He:2, Li:1, Be:2, B:3, C:4, N:5, O:6, F:7, Ne:8,
+  Na:1, Mg:2, Al:3, Si:4, P:5, S:6, Cl:7, Ar:8,
+  K:1, Ca:2, Sc:3, Ti:4, V:5, Cr:6, Mn:7, Fe:8, Co:9, Ni:10, Cu:11, Zn:12, Ga:3, Ge:4, As:5, Se:6, Br:7, Kr:8,
+  Rb:1, Sr:2, Y:3, Zr:4, Nb:5, Mo:6, Tc:7, Ru:8, Rh:9, Pd:10, Ag:11, Cd:12, In:3, Sn:4, Sb:5, Te:6, I:7, Xe:8,
+  Cs:1, Ba:2, La:11, Ce:12, Pr:13, Nd:14, Pm:15, Sm:16, Eu:17, Gd:18, Tb:19, Dy:20, Ho:21, Er:22, Tm:23, Yb:24, Lu:25,
+  Hf:4, Ta:5, W:6, Re:7, Os:8, Ir:9, Pt:10, Au:11, Hg:12, Tl:3, Pb:4, Bi:5, Po:6, At:7, Rn:8, Th:12, U:14
+};
+
+const PP_HA_PER_BOHR_TO_V_ANG = PP_HA_TO_EV / PP_BOHR_TO_ANG; // 51.42206748 V/Å
+
 window.CASTEP_POT_POL_STATE = {
   overridePotential: null,    // manually uploaded Potential file (overrides job's)
   overridePolarCastep: null,  // manually uploaded Polarization .castep text
@@ -461,12 +472,96 @@ function parseGenericPotentialTableText(txt, filename = "Potential.csv") {
   };
 }
 
+function _polParseExternalEfieldVector(castepText, paramText, cellText) {
+  const toVA = (val, unitStr) => {
+    const u = String(unitStr || "").toLowerCase().replace(/\s+/g, "");
+    if (!u || u === "ev/a/e" || u === "v/a" || u === "v/ang" || u === "ev/ang/e") return val;
+    if (u.includes("v/nm")) return val * 0.1;
+    if (u.includes("mv/cm")) return val * 0.01;
+    if (u.includes("v/m") && !u.includes("mv")) return val * 1e-10;
+    if (u.includes("ha") || u.includes("hartree") || u.includes("eh") || u === "au" || u === "a.u.") return val * PP_HA_PER_BOHR_TO_V_ANG;
+    if (u.includes("ev/bohr")) return val / PP_BOHR_TO_ANG;
+    return val;
+  };
+  const parseBlockFromTxt = (sourceTxt) => {
+    if (!sourceTxt) return null;
+    const m = sourceTxt.match(/(?:^|\r?\n)\s*%block\s+external_efield\b[^\r\n]*\r?\n([\s\S]*?)%endblock\s+external_efield/i);
+    if (!m) return null;
+    const lines = m[1].split(/\r?\n/).map(l => l.replace(/[#!;].*$/, "").trim()).filter(Boolean);
+    let unitStr = "";
+    for (const line of lines) {
+      const nums = line.match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g);
+      if (nums && nums.length >= 3 && /^[+-.\d\s eE]+$/.test(line)) {
+        const raw = [parseFloat(nums[0]), parseFloat(nums[1]), parseFloat(nums[2])];
+        if (raw.every(Number.isFinite)) return raw.map(v => toVA(v, unitStr));
+      } else if (!nums || nums.length < 3) {
+        unitStr = line;
+      }
+    }
+    return null;
+  };
+  const fromCell = parseBlockFromTxt(cellText);
+  if (fromCell) return fromCell;
+  const fromParam = parseBlockFromTxt(paramText);
+  if (fromParam) return fromParam;
+  if (castepText) {
+    const cm = castepText.match(/External\s+electric\s+field(?:\s*\(([^)]+)\))?\s*:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i);
+    if (cm) {
+      const raw = [parseFloat(cm[2]), parseFloat(cm[3]), parseFloat(cm[4])];
+      if (raw.every(Number.isFinite)) return raw.map(v => toVA(v, cm[1] || "eV/A/e"));
+    }
+  }
+  return null;
+}
+
+function _polExtractValenceMapFromText(castepText, mullikenCharges = []) {
+  const txt = String(castepText || "");
+  const vmap = {};
+  // 1) Exact CASTEP Pseudopotential report: "Pseudo atomic calculation performed for Mo 4d5 5s1" or "Mo 4s2 4p6 4d5 5s1"
+  const pspRe = /Pseudo\s+atomic\s+calculation\s+performed\s+for\s+([A-Za-z]{1,2})\s+([^\r\n]+)/gi;
+  let pm;
+  while ((pm = pspRe.exec(txt)) !== null) {
+    const el = pm[1].charAt(0).toUpperCase() + pm[1].slice(1).toLowerCase();
+    const toks = pm[2].trim().split(/\s+/);
+    let sum = 0, anySub = false;
+    for (const tk of toks) {
+      const sm = tk.match(/^[1-7][spdfg](\d+(?:\.\d+)?)$/i);
+      if (sm) { sum += parseFloat(sm[1]); anySub = true; }
+    }
+    if (anySub && sum > 0.4 && vmap[el] === undefined) {
+      vmap[el] = Math.abs(sum - Math.round(sum)) < 0.02 ? Math.round(sum) : Number(sum.toFixed(4));
+    }
+  }
+  // 2) Cross-check Mulliken Total + Charge = Z_I (when non-spin table gives total orbital electrons)
+  const mulBlocks = [...txt.matchAll(/Atomic Populations \(Mulliken\)[\s\S]*?={10,}\r?\n([\s\S]*?)={10,}/gi)];
+  if (mulBlocks.length) {
+    const body = mulBlocks[mulBlocks.length - 1][1];
+    for (const line of body.split(/\r?\n/)) {
+      const m = line.trim().match(/^([A-Za-z]{1,2})\s+(\d+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)$/i);
+      if (m) {
+        const el = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+        if (vmap[el] !== undefined) continue;
+        const totOrb = parseFloat(m[7]);
+        const chg = parseFloat(m[8]);
+        if (Number.isFinite(totOrb) && Number.isFinite(chg)) {
+          const zEst = totOrb + chg;
+          if (zEst > 0.5 && Math.abs(zEst - Math.round(zEst)) < 0.08) {
+            vmap[el] = Math.round(zEst);
+          }
+        }
+      }
+    }
+  }
+  return vmap;
+}
+
 function parseCastepPolarizationData(castepText, paramText = "", cellText = "") {
   const txt = String(castepText || "");
   const ptxt = String(paramText || "");
   const ctxt = String(cellText || "");
   const out = {
     hasBerry: false,
+    taskType: "",          // "Properties" | "Energy" | "GeomOpt" | "AIMD" | ...
     recipRows: [],         // [{ label, dir:[a,b,c], elec, ionic, total, quantum }] in C/m²
     cartBohr: null,        // { ionic:[x,y,z], elec:[x,y,z], total:[x,y,z] } in e/bohr²
     cartCm2: null,         // { ionic:[x,y,z], elec:[x,y,z], total:[x,y,z] } in C/m²
@@ -478,6 +573,8 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
     finalEnergyEv: null,
     dispEnergyEv: null,
     sedcCorrectionEv: null,
+    totalElectrons: null,
+    valenceMap: {},        // { El: Z_I } from pseudopotential / Mulliken
     xcFunctional: "",
     cutoffEv: null,
     kmesh: "",
@@ -504,7 +601,22 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
 
   if (!txt && !ptxt && !ctxt) return out;
 
-  // 1) Dipole correction, E-field & calculation metadata
+  // 1) Task, Dipole correction, E-field, Electrons & calculation metadata
+  const taskM = txt.match(/type\s+of\s+calculation\s*:\s*([^\r\n]+)/i) || ptxt.match(/^\s*task\s*[:=]\s*([^\r\n#!]+)/im);
+  if (taskM) {
+    const rawT = taskM[1].trim().toLowerCase();
+    if (/prop/i.test(rawT)) out.taskType = "Properties";
+    else if (/geom/i.test(rawT)) out.taskType = "GeomOpt";
+    else if (/molec|md/i.test(rawT)) out.taskType = "AIMD";
+    else if (/single|energy/i.test(rawT)) out.taskType = "Energy";
+    else if (/phonon/i.test(rawT)) out.taskType = "Phonon";
+    else out.taskType = taskM[1].trim();
+  }
+  const neM = txt.match(/number\s+of\s+electrons\s*:\s*([+-]?[\d.]+)/i);
+  if (neM) {
+    const nev = parseFloat(neM[1]);
+    if (Number.isFinite(nev) && nev > 0) out.totalElectrons = nev;
+  }
   const dipModeM = txt.match(/periodic dipole correction\s*:\s*([^\r\n]+)/i) || ptxt.match(/dipole_correction\s*[:=]\s*([^\r\n#]+)/i);
   if (dipModeM) out.dipoleCorrMode = dipModeM[1].trim();
   const dipDirM = txt.match(/correcting slab dipole in direction\s*:\s*([XYZxyz])/i) || ptxt.match(/dipole_dir\s*[:=]\s*([XYZxyz])/i);
@@ -512,13 +624,8 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
   const dipDeMatches = [...txt.matchAll(/Correcting PBC dipole-dipole[^:\n]*:\s*dE\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
   if (dipDeMatches.length) out.dipoleCorrEnergyEv = parseFloat(dipDeMatches[dipDeMatches.length - 1][1]);
 
-  const efBlockRe = /%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%endblock\s+external_efield/i;
-  const efM = ctxt.match(efBlockRe)
-    || txt.match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i)
-    || ptxt.match(efBlockRe);
-  if (efM) {
-    out.appliedEfield = [parseFloat(efM[1]), parseFloat(efM[2]), parseFloat(efM[3])];
-  }
+  out.appliedEfield = _polParseExternalEfieldVector(txt, ptxt, ctxt);
+  out.valenceMap = _polExtractValenceMapFromText(txt);
 
   const xcM = txt.match(/using functional\s*:\s*([^\r\n]+)/i);
   const sedcM = txt.match(/SEDC with\s*:\s*([^\r\n]+)/i);
@@ -813,9 +920,490 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
     out.formula = Object.entries(cnt).map(([e, n]) => n > 1 ? `${e}${n}` : e).join("");
   }
 
+  // Fallback: if no .castep Final Energy block, extract SCF final energy or Free energy line
+  if (!Number.isFinite(out.finalEnergyEv)) {
+    const altM = [...txt.matchAll(/Total\s+energy\s+corrected\s+for\s+finite\s+basis\s+set\s*=\s*([+-]?[\d.eE+-]+)\s*eV/gi)];
+    if (altM.length) out.finalEnergyEv = parseFloat(altM[altM.length - 1][1]);
+  }
+  // If taskType still unknown, infer from presence of Berry vs SinglePoint energy
+  if (!out.taskType && txt) {
+    if (txt.includes("Berry phase polarisation")) out.taskType = "Properties";
+    else if (Number.isFinite(out.finalEnergyEv)) out.taskType = "Energy";
+  }
+
   return out;
 }
 window.parseCastepPolarizationData = parseCastepPolarizationData;
+
+// ============================================================================
+// Volumetric Electron Density Parsers (*.castep_bin, *.charg_frm, *.den_fmt, *.cube)
+// & Planar-Averaged Charge Density Dipole Engine (v323)
+// ============================================================================
+
+function _polParseCastepBinFile(arrayBuffer, filename = "Run.castep_bin") {
+  if (!arrayBuffer || arrayBuffer.byteLength < 64) return null;
+  const dv = new DataView(arrayBuffer);
+  const len = arrayBuffer.byteLength;
+  let littleEndian = null;
+  for (const le of [false, true]) {
+    const rl0 = dv.getInt32(0, le);
+    if (rl0 >= 6 && rl0 <= 32 && 8 + rl0 <= len && dv.getInt32(4 + rl0, le) === rl0) {
+      let tag = "";
+      for (let k = 0; k < rl0; k++) tag += String.fromCharCode(dv.getUint8(4 + k));
+      if (tag.trim() === "CASTEP_BIN") { littleEndian = le; break; }
+    }
+  }
+  if (littleEndian === null) return null;
+
+  const decAscii = (start, nBytes) => {
+    let s = "";
+    for (let i = 0; i < nBytes; i++) s += String.fromCharCode(dv.getUint8(start + i));
+    return s;
+  };
+  const readDbls = (start, count) => {
+    const arr = new Array(count);
+    for (let i = 0; i < count; i++) arr[i] = dv.getFloat64(start + i * 8, littleEndian);
+    return arr;
+  };
+  const readInts = (start, count) => {
+    const arr = new Array(count);
+    for (let i = 0; i < count; i++) arr[i] = dv.getInt32(start + i * 4, littleEndian);
+    return arr;
+  };
+
+  let cellVectors = null;
+  let speciesSymbols = [];
+  let ionicChargesReal = [];
+  let numIonsInSpecies = [];
+  let ionicPositionsFrac = null;
+  let appliedEfield = null;
+  let foundEndCellGlobal = false;
+  let pendingTag = "";
+  let nx = 0, ny = 0, nz = 0;
+  let gridSumZ1 = null, gridSumZ2 = null;
+  let nCols1 = 0, nCols2 = 0;
+  let inGridBlock = 0; // 1 = reading block1, 2 = reading block2
+
+  let off = 0;
+  while (off + 8 <= len) {
+    const rlen = dv.getInt32(off, littleEndian);
+    if (rlen < 0 || off + 8 + rlen > len) break;
+    const rlenEnd = dv.getInt32(off + 4 + rlen, littleEndian);
+    if (rlen !== rlenEnd) break;
+    const pStart = off + 4;
+
+    // Detect grid column records immediately following (nx, ny, nz) header
+    if (inGridBlock > 0 && (rlen === 8 + nz * 16 || rlen === 8 + nz * 8)) {
+      const ix = dv.getInt32(pStart, littleEndian);
+      const iy = dv.getInt32(pStart + 4, littleEndian);
+      if (ix >= 1 && ix <= nx && iy >= 1 && iy <= ny) {
+        const stride = rlen === 8 + nz * 16 ? 16 : 8;
+        const target = inGridBlock === 1 ? gridSumZ1 : gridSumZ2;
+        let q = pStart + 8;
+        for (let iz = 0; iz < nz; iz++) {
+          target[iz] += dv.getFloat64(q, littleEndian);
+          q += stride;
+        }
+        if (inGridBlock === 1) {
+          nCols1++;
+          if (nCols1 === nx * ny) inGridBlock = 2; // probe if 2nd spin channel follows
+        } else {
+          nCols2++;
+          if (nCols2 === nx * ny) inGridBlock = 0;
+        }
+        off += 8 + rlen;
+        continue;
+      }
+      inGridBlock = 0;
+    } else if (inGridBlock === 2 && nCols2 === 0) {
+      inGridBlock = 0;
+    }
+
+    // String tag metadata before wavefunctions/eigenvalues
+    if (!foundEndCellGlobal && (rlen === 10 || rlen === 30 || rlen === 80 || rlen === 256)) {
+      const rawTag = decAscii(pStart, rlen);
+      const cleanTag = rawTag.replace(/\0/g, "").trim();
+      if (cleanTag === "END_CELL_GLOBAL") {
+        foundEndCellGlobal = true;
+        pendingTag = "";
+      } else if (/^(REAL_LATTICE|NUM_IONS_IN_SPECIES|IONIC_POSITIONS|IONIC_CHARGE_REAL|IONIC_CHARGE|SPECIES_SYMBOL|EXTERNAL_EFIELD)$/.test(cleanTag)) {
+        pendingTag = cleanTag;
+      } else if (pendingTag === "SPECIES_SYMBOL") {
+        // String record itself (rare); fall through below handles data record
+        pendingTag = "";
+      }
+      off += 8 + rlen;
+      continue;
+    }
+
+    if (pendingTag) {
+      if (pendingTag === "REAL_LATTICE" && !cellVectors && rlen === 72) {
+        const d = readDbls(pStart, 9).map(v => v * PP_BOHR_TO_ANG);
+        // CASTEP Fortran stores real_lattice(vec_or_cart) transposed depending on ordering;
+        // verify column vs row lengths & preserve handedness cleanly:
+        cellVectors = [
+          [d[0], d[3], d[6]],
+          [d[1], d[4], d[7]],
+          [d[2], d[5], d[8]]
+        ];
+      } else if (pendingTag === "NUM_IONS_IN_SPECIES" && !numIonsInSpecies.length && rlen >= 4 && rlen % 4 === 0) {
+        numIonsInSpecies = readInts(pStart, rlen / 4);
+      } else if (pendingTag === "IONIC_CHARGE_REAL" && !ionicChargesReal.length && rlen >= 8 && rlen % 8 === 0) {
+        ionicChargesReal = readDbls(pStart, rlen / 8);
+      } else if (pendingTag === "IONIC_CHARGE" && !ionicChargesReal.length && rlen >= 4 && rlen % 4 === 0) {
+        ionicChargesReal = readInts(pStart, rlen / 4);
+      } else if (pendingTag === "SPECIES_SYMBOL" && !speciesSymbols.length && rlen >= 8 && rlen % 8 === 0) {
+        const nSp = rlen / 8;
+        for (let i = 0; i < nSp; i++) {
+          const sym = decAscii(pStart + i * 8, 8).trim();
+          if (sym) speciesSymbols.push(sym.charAt(0).toUpperCase() + sym.slice(1).toLowerCase());
+        }
+      } else if (pendingTag === "IONIC_POSITIONS" && !ionicPositionsFrac && rlen >= 24 && rlen % 24 === 0) {
+        const d = readDbls(pStart, rlen / 8);
+        ionicPositionsFrac = [];
+        for (let i = 0; i < d.length; i += 3) ionicPositionsFrac.push([d[i], d[i + 1], d[i + 2]]);
+      } else if (pendingTag === "EXTERNAL_EFIELD" && !appliedEfield && rlen >= 24 && rlen % 8 === 0) {
+        const d = readDbls(pStart, 3);
+        if (d.every(Number.isFinite)) appliedEfield = d.map(v => v * PP_HA_PER_BOHR_TO_V_ANG);
+      }
+      pendingTag = "";
+      off += 8 + rlen;
+      continue;
+    }
+
+    // Look for 3D charge density grid dimensions record (12 bytes = int32 nx, ny, nz) AFTER END_CELL_GLOBAL
+    if (foundEndCellGlobal && !gridSumZ1 && rlen === 12 && off + 28 < len) {
+      const dims = readInts(pStart, 3);
+      if (dims.every(v => v >= 2 && v <= 2048)) {
+        const nextOff = off + 8 + 12;
+        if (nextOff + 12 <= len) {
+          const nrlen = dv.getInt32(nextOff, littleEndian);
+          const nix = dv.getInt32(nextOff + 4, littleEndian);
+          const niy = dv.getInt32(nextOff + 8, littleEndian);
+          if ((nrlen === 8 + dims[2] * 16 || nrlen === 8 + dims[2] * 8) && nix === 1 && niy === 1) {
+            [nx, ny, nz] = dims;
+            gridSumZ1 = new Float64Array(nz);
+            gridSumZ2 = new Float64Array(nz);
+            inGridBlock = 1;
+          }
+        }
+      }
+    }
+    off += 8 + rlen;
+  }
+
+  if (!gridSumZ1 || nCols1 < 4) return null;
+
+  const valenceMap = {};
+  speciesSymbols.forEach((sym, i) => {
+    if (Number.isFinite(ionicChargesReal[i])) valenceMap[sym] = ionicChargesReal[i];
+  });
+  const atoms = [];
+  if (ionicPositionsFrac && speciesSymbols.length && numIonsInSpecies.length) {
+    let ptr = 0;
+    for (let sIdx = 0; sIdx < speciesSymbols.length; sIdx++) {
+      const sym = speciesSymbols[sIdx];
+      const cnt = numIonsInSpecies[sIdx] || 0;
+      for (let ion = 1; ion <= cnt && ptr < ionicPositionsFrac.length; ion++) {
+        const [u, v, w] = ionicPositionsFrac[ptr++];
+        atoms.push({ el: sym, ion, u, v, w });
+      }
+    }
+  }
+
+  const meanCell1 = new Float64Array(nz);
+  const meanCell2 = nCols2 === nCols1 ? new Float64Array(nz) : null;
+  let sum1 = 0, sum2 = 0;
+  for (let iz = 0; iz < nz; iz++) {
+    meanCell1[iz] = gridSumZ1[iz] / nCols1;
+    sum1 += meanCell1[iz];
+    if (meanCell2) {
+      meanCell2[iz] = gridSumZ2[iz] / nCols2;
+      sum2 += meanCell2[iz];
+    }
+  }
+  const nElec1 = sum1 / nz;
+  const nElec2 = meanCell2 ? (sum2 / nz) : 0;
+  const expectedNe = atoms.reduce((s, a) => s + (valenceMap[a.el] ?? PP_DEFAULT_VALENCE[a.el] ?? 0), 0);
+
+  // If 2nd spin channel exists AND matches (rho_up + rho_dn ≈ N_e) rather than spin-difference (rho_tot ≈ N_e, rho_spin < N_e), add it
+  const rhoCellZ = new Float64Array(nz);
+  const combineSpin = Boolean(meanCell2 && expectedNe > 0 && Math.abs((nElec1 + nElec2) - expectedNe) < Math.abs(nElec1 - expectedNe));
+  for (let iz = 0; iz < nz; iz++) {
+    rhoCellZ[iz] = combineSpin ? (meanCell1[iz] + meanCell2[iz]) : meanCell1[iz];
+  }
+
+  return {
+    sourceFile: filename,
+    sourceFormat: `CASTEP .castep_bin (${nx}×${ny}×${nz}${meanCell2 ? ", Spin" : ""})`,
+    nx, ny, nz,
+    rhoCellZ,
+    rawUnit: "e/cell",
+    cellVectors,
+    atoms,
+    valenceMap,
+    appliedEfield
+  };
+}
+
+function _polParseChargFrmOrDenFmtText(txt, filename = "Density.charg_frm") {
+  if (!txt || txt.length < 20) return null;
+  const lines = txt.split(/\r?\n/);
+  // Pass 1: find ngz cleanly while skipping CASTEP "BEGIN header ... END header" blocks
+  let ngx = 0, ngy = 0, ngz = 0;
+  let inHdr = false;
+  const rows = [];
+  for (let li = 0; li < lines.length; li++) {
+    const s = lines[li].trim();
+    if (!s) continue;
+    if (/^BEGIN\s+header/i.test(s)) { inHdr = true; continue; }
+    if (/^END\s+header/i.test(s)) { inHdr = false; continue; }
+    if (inHdr || s.charCodeAt(0) > 57) continue;
+    const p = s.split(/\s+/);
+    if (p.length >= 4) {
+      const ia = parseInt(p[0], 10), ib = parseInt(p[1], 10), ic = parseInt(p[2], 10), val = parseFloat(p[3]);
+      if (ia > 0 && ib > 0 && ic > 0 && Number.isFinite(val)) {
+        rows.push(ia, ib, ic, val);
+        if (ia > ngx) ngx = ia;
+        if (ib > ngy) ngy = ib;
+        if (ic > ngz) ngz = ic;
+      }
+    }
+  }
+  if (!rows.length || ngz < 4) return null;
+  const sumZ = new Float64Array(ngz);
+  const cntZ = new Int32Array(ngz);
+  for (let i = 0; i < rows.length; i += 4) {
+    const iz = rows[i + 2] - 1;
+    if (iz >= 0 && iz < ngz) {
+      sumZ[iz] += rows[i + 3];
+      cntZ[iz]++;
+    }
+  }
+  const rhoCellZ = new Float64Array(ngz);
+  for (let iz = 0; iz < ngz; iz++) rhoCellZ[iz] = cntZ[iz] > 0 ? (sumZ[iz] / cntZ[iz]) : 0;
+  const isDenFmt = /\.den_fmt$/i.test(filename);
+  return {
+    sourceFile: filename,
+    sourceFormat: `CASTEP ${isDenFmt ? ".den_fmt" : ".charg_frm"} (${ngx}×${ngy}×${ngz})`,
+    nx: ngx, ny: ngy, nz: ngz,
+    rhoCellZ,
+    rawUnit: "auto_e_cell",
+    cellVectors: null,
+    atoms: [],
+    valenceMap: {},
+    appliedEfield: null
+  };
+}
+
+function _polParseCubeDensityText(txt, filename = "Density.cube") {
+  if (!txt || txt.length < 40) return null;
+  const lines = txt.split(/\r?\n/);
+  if (lines.length < 8) return null;
+  const nAtM = lines[2].trim().split(/\s+/);
+  const nAt = Math.abs(parseInt(nAtM[0], 10));
+  const v1 = lines[3].trim().split(/\s+/).map(Number);
+  const v2 = lines[4].trim().split(/\s+/).map(Number);
+  const v3 = lines[5].trim().split(/\s+/).map(Number);
+  const nx = Math.abs(Math.round(v1[0])), ny = Math.abs(Math.round(v2[0])), nz = Math.abs(Math.round(v3[0]));
+  if (!nx || !ny || !nz || nz < 4) return null;
+  const headerEnd = 6 + (Number.isFinite(nAt) ? nAt : 0);
+  const vals = [];
+  for (let i = headerEnd; i < lines.length; i++) {
+    const parts = lines[i].trim().split(/\s+/);
+    for (const tk of parts) {
+      if (!tk) continue;
+      const v = parseFloat(tk);
+      if (Number.isFinite(v)) vals.push(v);
+    }
+  }
+  if (vals.length < nx * ny * nz) return null;
+  const sumZ = new Float64Array(nz);
+  let ptr = 0;
+  for (let ix = 0; ix < nx; ix++) {
+    for (let iy = 0; iy < ny; iy++) {
+      for (let iz = 0; iz < nz; iz++) {
+        sumZ[iz] += vals[ptr++];
+      }
+    }
+  }
+  const rhoCellZ = new Float64Array(nz);
+  const nxy = nx * ny;
+  for (let iz = 0; iz < nz; iz++) rhoCellZ[iz] = sumZ[iz] / nxy;
+  return {
+    sourceFile: filename,
+    sourceFormat: `Volumetric .cube (${nx}×${ny}×${nz})`,
+    nx, ny, nz,
+    rhoCellZ,
+    rawUnit: "e/bohr3",
+    cellVectors: null,
+    atoms: [],
+    valenceMap: {},
+    appliedEfield: null
+  };
+}
+
+function _polComputeChargeDensityPolarization(rhoRaw, crys, valenceMap, totalElectronsHint, dEffA = 6.5) {
+  if (!rhoRaw || !rhoRaw.rhoCellZ || rhoRaw.rhoCellZ.length < 8 || !crys?.atoms?.length) return null;
+  const nz = rhoRaw.rhoCellZ.length;
+  const cLen = Math.max(1e-4, crys.cLen || 18.75);
+  const areaXY = Math.max(1e-4, crys.areaXY || 9.25);
+  const volA3 = Math.max(1e-4, crys.vol || (areaXY * cLen));
+  const volBohr3 = volA3 / Math.pow(PP_BOHR_TO_ANG, 3);
+
+  // Build exact atomic valence list Z_I
+  const effValenceMap = { ...(rhoRaw.valenceMap || {}), ...(valenceMap || {}) };
+  let sumZ = 0;
+  const atomItems = crys.atoms.map(at => {
+    const elClean = at.el.charAt(0).toUpperCase() + at.el.slice(1).toLowerCase();
+    const zVal = effValenceMap[elClean] ?? PP_DEFAULT_VALENCE[elClean] ?? 4;
+    sumZ += zVal;
+    return { el: elClean, ion: at.ion, label: `${elClean}${at.ion}`, wMod: ((at.w % 1) + 1) % 1, zVal };
+  });
+  const targetNe = Number.isFinite(totalElectronsHint) && totalElectronsHint > 0.5 ? totalElectronsHint : sumZ;
+
+  // Compute grid raw mean & auto-detect normalization factor to e/cell (mean == N_e)
+  let rawMean = 0;
+  for (let iz = 0; iz < nz; iz++) rawMean += rhoRaw.rhoCellZ[iz];
+  rawMean /= nz;
+  if (!Number.isFinite(rawMean) || rawMean <= 1e-9) return null;
+
+  let unitFactorToCell = 1.0;
+  let detectedUnit = "e/cell";
+  if (rhoRaw.rawUnit === "e/bohr3") {
+    unitFactorToCell = volBohr3;
+    detectedUnit = "e/bohr³";
+  } else {
+    const cand = [
+      { fac: 1.0, lbl: "e/cell" },
+      { fac: volA3, lbl: "e/Å³" },
+      { fac: volBohr3, lbl: "e/bohr³" }
+    ];
+    let best = cand[0], bestErr = Math.abs(rawMean * cand[0].fac - targetNe);
+    for (const cnd of cand.slice(1)) {
+      const err = Math.abs(rawMean * cnd.fac - targetNe);
+      if (err < bestErr) { bestErr = err; best = cnd; }
+    }
+    unitFactorToCell = best.fac;
+    detectedUnit = best.lbl;
+  }
+
+  const rhoCell = new Float64Array(nz);
+  for (let iz = 0; iz < nz; iz++) rhoCell[iz] = rhoRaw.rhoCellZ[iz] * unitFactorToCell;
+
+  // Synchronously unwrap grid and atoms to largest vacuum gap midpoint (away from sawtooth z=0, L_z!)
+  const sortedW = atomItems.map(a => a.wMod).sort((a, b) => a - b);
+  let maxGap = -1, cutW = 0;
+  for (let i = 0; i < sortedW.length; i++) {
+    const nxt = i + 1 < sortedW.length ? sortedW[i + 1] : sortedW[0] + 1.0;
+    const gap = nxt - sortedW[i];
+    if (gap > maxGap) { maxGap = gap; cutW = ((sortedW[i] + gap * 0.5) % 1 + 1) % 1; }
+  }
+  const kCut = Math.round(cutW * nz) % nz;
+  const shiftW = kCut / nz;
+  const dz = cLen / nz;
+
+  const atomsShifted = atomItems.map(a => {
+    const u = ((a.wMod - shiftW) % 1 + 1) % 1;
+    return { ...a, u, zA: u * cLen };
+  }).sort((a, b) => a.zA - b.zA);
+
+  const rhoShiftedLin = new Float64Array(nz + 1);
+  for (let k = 0; k < nz; k++) {
+    rhoShiftedLin[k] = rhoCell[(k + kCut) % nz] / cLen; // e/Å
+  }
+  rhoShiftedLin[nz] = rhoShiftedLin[0];
+
+  // Exclude small sawtooth boundary band [0..zGuardL] and [zGuardR..cLen] (away from z = 0, L_z)
+  // while keeping all slab valence density (|rhoLin| > 1e-4 or within outermost atom +/- vacTrim)
+  const guardPts = Math.min(Math.floor(nz * 0.08), Math.max(2, Math.round(0.55 / dz)));
+  const zMinAtom = atomsShifted[0].zA, zMaxAtom = atomsShifted[atomsShifted.length - 1].zA;
+  let kL = guardPts, kR = nz - guardPts;
+  while (kL + 4 < nz && (kL * dz) < (zMinAtom - 1.5) && Math.abs(rhoShiftedLin[kL]) < 1e-4) kL++;
+  while (kR - 4 > kL && (kR * dz) > (zMaxAtom + 1.5) && Math.abs(rhoShiftedLin[kR]) < 1e-4) kR--;
+  // Back off 1 pt into true zero vacuum tail to ensure 0 boundary truncation loss
+  kL = Math.max(2, kL - 1);
+  kR = Math.min(nz - 2, kR + 1);
+
+  // Ionic centroid z0 makes integral origin-independent up to numerical neutrality residual
+  const z0 = atomsShifted.reduce((s, a) => s + a.zVal * a.zA, 0) / Math.max(1e-9, sumZ);
+  let muIonEa = 0;
+  for (const a of atomsShifted) muIonEa += a.zVal * (a.zA - z0);
+
+  let qElecInt = 0;
+  let muElecEa = 0;
+  const pts = [];
+  let atomPtr = 0;
+  let cumIon = 0;
+  let cumElec = 0;
+
+  for (let k = 0; k <= nz; k++) {
+    const z = k * dz;
+    const rLin = rhoShiftedLin[k];
+    if (k > 0) {
+      const zPrev = (k - 1) * dz;
+      const rPrev = rhoShiftedLin[k - 1];
+      while (atomPtr < atomsShifted.length && atomsShifted[atomPtr].zA <= z + 1e-9) {
+        const at = atomsShifted[atomPtr++];
+        cumIon += at.zVal * (at.zA - z0);
+      }
+      if (k > kL && k <= kR) {
+        const dQ = 0.5 * (rPrev + rLin) * dz;
+        const dMu = -0.5 * ((zPrev - z0) * rPrev + (z - z0) * rLin) * dz;
+        qElecInt += dQ;
+        muElecEa += dMu;
+        cumElec += dMu;
+      }
+    } else {
+      while (atomPtr < atomsShifted.length && atomsShifted[atomPtr].zA <= 1e-9) {
+        const at = atomsShifted[atomPtr++];
+        cumIon += at.zVal * (at.zA - z0);
+      }
+    }
+    pts.push({
+      u: k / nz,
+      zA: z,
+      rhoLin: rLin,
+      rhoVol: rLin / areaXY,
+      cumDipoleEa: cumIon + cumElec
+    });
+  }
+
+  const muEa = muIonEa + muElecEa;
+  const muDebye = muEa * PP_E_ANG_TO_DEBYE;
+  const p2DpCm = (muEa / areaXY) * 1602.176634;
+  const p3dCm2 = (p2DpCm * 1e-12) / (cLen * 1e-10);
+  const pEff_uCcm2 = p2DpCm / Math.max(0.5, dEffA);
+
+  const uniqueValences = [];
+  const seenEl = new Set();
+  for (const a of atomsShifted) {
+    if (!seenEl.has(a.el)) { seenEl.add(a.el); uniqueValences.push({ el: a.el, Z: a.zVal }); }
+  }
+
+  return {
+    sourceFile: rhoRaw.sourceFile,
+    sourceFormat: rhoRaw.sourceFormat,
+    detectedUnit,
+    nx: rhoRaw.nx, ny: rhoRaw.ny, nz,
+    cLen, areaXY,
+    zIntL: kL * dz, zIntR: kR * dz,
+    zCentroidA: z0,
+    qIonSum: sumZ,
+    qElecInt,
+    neutralityErr: qElecInt - sumZ,
+    valenceList: uniqueValences,
+    atomsShifted,
+    muIonEa,
+    muElecEa,
+    muEa,
+    muDebye,
+    p2DpCm,
+    p3dCm2,
+    pEff_uCcm2,
+    pts
+  };
+}
 
 // ============================================================================
 // 2. Core Physics Engine: Slab Auto-Centering, Work Functions, Potential Wells,
@@ -1084,8 +1672,13 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     uAtomR = Math.min(0.95, shifted[wellIdx].u + halfU);
   }
 
-  // Electronic exit planes (~2.55 Å outside outermost atomic core minima)
-  const tailPadU = Math.min(0.145, 2.55 / Math.max(4.0, cLen));
+  // Electronic exit planes: generous halo guard when external E-field subtraction is active
+  // so Gaussian atomic potential tails never tilt vacuum linear regression!
+  const vacHalfA = Math.max(1.5, 0.5 * (cLen - Math.max(1.0, (uAtomR - uAtomL) * cLen)));
+  const tailPadA = opts.subtractExtField
+    ? Math.min(4.25, Math.max(2.55, vacHalfA - 2.65))
+    : 2.55;
+  const tailPadU = Math.min(opts.subtractExtField ? 0.24 : 0.145, tailPadA / Math.max(4.0, cLen));
   const uSlabL = Math.max(0.035, uAtomL - tailPadU);
   const uSlabR = Math.min(0.965, uAtomR + tailPadU);
 
@@ -1238,10 +1831,89 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   const maxVacSlope = Math.max(Math.abs(fitL.slope), Math.abs(fitR.slope));
   const needsSlopeFixHint = hasLeftRinging || hasRightRinging || maxVacSlope > 0.08;
 
-  // Apply Vacuum Slope & Sawtooth Rectification when requested ("flat" or "linear")
+  // Shared-slope IRLS Huber regression across Left + Right vacuum regions:
+  //   V_L(z) = aL + m_vac * (z - zMid),   V_R(z) = aR + m_vac * (z - zMid)
+  // Exact subtraction of linear external electric-field potential V_ext(z) = m_vac*(z - zMid)
+  // yields true flat vacuum plateaus aL, aR and exact dipole jump ΔΦ = aL - aR!
+  const zMid = 0.5 * (uAtomL + uAtomR) * cLen;
+  const fitSharedHuberVacuum = (ptsL, ptsR, zRef) => {
+    if (!ptsL.length || !ptsR.length) {
+      const m0 = ptsL.length ? fitL.slope : (ptsR.length ? fitR.slope : 0);
+      const a0L = ptsL.length ? fitL.intercept + fitL.slope * (zRef - zExitL) : (ptsR.length ? fitR.intercept + fitR.slope * (zRef - zExitR) : 0);
+      const a0R = ptsR.length ? fitR.intercept + fitR.slope * (zRef - zExitR) : a0L;
+      return { aL: a0L, aR: a0R, slope: m0, valid: false };
+    }
+    const wL = new Array(ptsL.length).fill(1.0);
+    const wR = new Array(ptsR.length).fill(1.0);
+    let aL = 0, aR = 0, m = 0;
+    for (let it = 0; it < 7; it++) {
+      let swL = 0, sxL = 0, svL = 0;
+      for (let i = 0; i < ptsL.length; i++) {
+        const wi = wL[i]; swL += wi; sxL += wi * (ptsL[i].z - zRef); svL += wi * ptsL[i].v;
+      }
+      let swR = 0, sxR = 0, svR = 0;
+      for (let i = 0; i < ptsR.length; i++) {
+        const wi = wR[i]; swR += wi; sxR += wi * (ptsR[i].z - zRef); svR += wi * ptsR[i].v;
+      }
+      const mxL = swL > 0 ? sxL / swL : 0, mvL = swL > 0 ? svL / swL : 0;
+      const mxR = swR > 0 ? sxR / swR : 0, mvR = swR > 0 ? svR / swR : 0;
+      let num = 0, den = 0;
+      for (let i = 0; i < ptsL.length; i++) {
+        const dx = (ptsL[i].z - zRef) - mxL;
+        num += wL[i] * dx * (ptsL[i].v - mvL);
+        den += wL[i] * dx * dx;
+      }
+      for (let i = 0; i < ptsR.length; i++) {
+        const dx = (ptsR[i].z - zRef) - mxR;
+        num += wR[i] * dx * (ptsR[i].v - mvR);
+        den += wR[i] * dx * dx;
+      }
+      m = den > 1e-10 ? (num / den) : 0;
+      aL = mvL - m * mxL;
+      aR = mvR - m * mxR;
+      const res = [];
+      for (let i = 0; i < ptsL.length; i++) res.push(Math.abs(ptsL[i].v - (aL + m * (ptsL[i].z - zRef))));
+      for (let i = 0; i < ptsR.length; i++) res.push(Math.abs(ptsR[i].v - (aR + m * (ptsR[i].z - zRef))));
+      const med = [...res].sort((a, b) => a - b)[Math.floor(res.length / 2)] || 0;
+      const delta = Math.max(0.035, med * 1.7);
+      for (let i = 0; i < ptsL.length; i++) {
+        const r = Math.abs(ptsL[i].v - (aL + m * (ptsL[i].z - zRef)));
+        wL[i] = r <= delta ? 1.0 : (delta / Math.max(1e-9, r));
+      }
+      for (let i = 0; i < ptsR.length; i++) {
+        const r = Math.abs(ptsR[i].v - (aR + m * (ptsR[i].z - zRef)));
+        wR[i] = r <= delta ? 1.0 : (delta / Math.max(1e-9, r));
+      }
+    }
+    return { aL, aR, slope: m, valid: true };
+  };
+  const sharedVac = fitSharedHuberVacuum(cleanPtsL, cleanPtsR, zMid);
+  const deltaPhiFieldSubEv = sharedVac.aL - sharedVac.aR;
+  const vacFieldSlopeVA = sharedVac.slope;
+
+  // Apply Vacuum Slope & Sawtooth Rectification when requested ("flat" or "linear"),
+  // OR external E-field linear ramp subtraction ("subtractExtField") preserving vRawUnrect!
   const fixMode = opts.vacFixMode || "off";
   const preFixV = shifted.map(p => p.v);
-  if (fixMode === "flat" || fixMode === "linear") {
+  const subExtActive = Boolean(opts.subtractExtField && fixMode === "off" && sharedVac.valid);
+  if (subExtActive) {
+    const zCleanLimL = shifted[cleanStartL]?.u * cLen ?? zExitL;
+    const zCleanLimR = shifted[cleanEndR]?.u * cLen ?? zExitR;
+    const edgeSpan = 0.45;
+    for (let i = 0; i < M; i++) {
+      const z = shifted[i].u * cLen;
+      const vSub = preFixV[i] - vacFieldSlopeVA * (z - zMid);
+      if (z < zCleanLimL) {
+        const s = quinticStep((z - Math.max(0, zCleanLimL - edgeSpan)) / edgeSpan);
+        shifted[i].v = (1 - s) * sharedVac.aL + s * vSub;
+      } else if (z > zCleanLimR) {
+        const s = quinticStep((Math.min(cLen, zCleanLimR + edgeSpan) - z) / edgeSpan);
+        shifted[i].v = (1 - s) * sharedVac.aR + s * vSub;
+      } else {
+        shifted[i].v = vSub;
+      }
+    }
+  } else if (fixMode === "flat" || fixMode === "linear") {
     const zAtomLA = uAtomL * cLen;
     const zAtomRA = uAtomR * cLen;
     const zCleanLimL = shifted[cleanStartL].u * cLen;
@@ -1326,20 +1998,24 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     const idx = Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)));
     return s[idx];
   };
-  let vacLeftEv = (fixMode === "flat" || fixMode === "linear")
-    ? fitL.intercept
-    : (cleanPtsL.length ? percentile(cleanPtsL.slice(0, Math.max(2, Math.ceil(cleanPtsL.length * 0.65))).map(p => p.v), 0.50) : null);
-  let vacRightEv = (fixMode === "flat" || fixMode === "linear")
-    ? fitR.intercept
-    : (cleanPtsR.length ? percentile(cleanPtsR.slice(-Math.max(2, Math.ceil(cleanPtsR.length * 0.65))).map(p => p.v), 0.50) : null);
+  let vacLeftEv = subExtActive
+    ? sharedVac.aL
+    : ((fixMode === "flat" || fixMode === "linear")
+      ? fitL.intercept
+      : (cleanPtsL.length ? percentile(cleanPtsL.slice(0, Math.max(2, Math.ceil(cleanPtsL.length * 0.65))).map(p => p.v), 0.50) : null));
+  let vacRightEv = subExtActive
+    ? sharedVac.aR
+    : ((fixMode === "flat" || fixMode === "linear")
+      ? fitR.intercept
+      : (cleanPtsR.length ? percentile(cleanPtsR.slice(-Math.max(2, Math.ceil(cleanPtsR.length * 0.65))).map(p => p.v), 0.50) : null));
 
-  // Respect exact XCD vacuum levels when fixMode is off and XCD provides them (and no severe slope corruption detected)
-  if (fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv) && Number.isFinite(vacLeftEv) && Number.isFinite(vacRightEv)) {
+  // Respect exact XCD vacuum levels only when fixMode & subtractExtField are off and no slope/sawtooth hint exists
+  if (!subExtActive && fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacTopEv) && Number.isFinite(rawPot.vacBotEv) && Number.isFinite(vacLeftEv) && Number.isFinite(vacRightEv)) {
     const hiX = Math.max(rawPot.vacTopEv, rawPot.vacBotEv);
     const loX = Math.min(rawPot.vacTopEv, rawPot.vacBotEv);
     if (vacLeftEv >= vacRightEv) { vacLeftEv = hiX; vacRightEv = loX; }
     else { vacLeftEv = loX; vacRightEv = hiX; }
-  } else if (fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacSingleEv) && (vacLeftEv === null || vacRightEv === null || Math.abs(vacLeftEv - vacRightEv) < 0.28)) {
+  } else if (!subExtActive && fixMode === "off" && !needsSlopeFixHint && Number.isFinite(rawPot.vacSingleEv) && (vacLeftEv === null || vacRightEv === null || Math.abs(vacLeftEv - vacRightEv) < 0.28)) {
     vacLeftEv = rawPot.vacSingleEv;
     vacRightEv = rawPot.vacSingleEv;
   } else if (vacLeftEv === null && vacRightEv === null) {
@@ -1387,11 +2063,12 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
   else if (opts.zeroRef === "vac_avg") { vRefOffset = -vacAvgEv; yRefLabel = "V_vac,avg = 0"; }
   else if (opts.zeroRef === "vac_left") { vRefOffset = -vacLeftEv; yRefLabel = "V_vac,L = 0"; }
 
-  const pts = shifted.map(p => ({
+  const pts = shifted.map((p, idx) => ({
     u: p.u,
     zA: p.u * cLen,
     vRaw: p.v,
-    vPlot: p.v + vRefOffset
+    vPlot: p.v + vRefOffset,
+    vPreSubPlot: preFixV[idx] + vRefOffset
   }));
 
   // Helmholtz 2D Slab Dipole & Polarization directly from ΔΦ!
@@ -1419,6 +2096,9 @@ function _ppProcessPotentialCurve(rawPot, crys, opts) {
     vacRightPlot: vacRightEv + vRefOffset,
     wfLeftEv, wfRightEv,
     deltaPhiEv,
+    deltaPhiFieldSubEv,
+    vacFieldSlopeVA,
+    subtractExtField: subExtActive,
     uSlabL, uSlabR,
     wells: wells.map(w => ({ ...w, vPlot: w.v + vRefOffset })),
     outerWellLeft: outerWellLeft ? { ...outerWellLeft, vPlot: outerWellLeft.v + vRefOffset } : null,
@@ -1996,6 +2676,23 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
     ctx.stroke(); ctx.setLineDash([]);
   }
 
+  // Optional faint dashed raw pre-subtraction tilted V_raw(z) when external E-field ramp was removed
+  if (pot.subtractExtField && Math.abs(pot.vacFieldSlopeVA || 0) > 1e-4) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.48)";
+    ctx.lineWidth = Math.max(1.2, (st.lineWidth || 1.8) * 0.75);
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    pot.pts.forEach((p, i) => {
+      if (!Number.isFinite(p.vPreSubPlot)) return;
+      const px = toX(useAng ? p.zA : p.u), py = toY(p.vPreSubPlot);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   // Smooth Publication Potential Profile V(z) Curve (deep violet #7c5cb8 matching reference Fig. e!)
   ctx.strokeStyle = an.opts.curveColor || "#7c5cb8";
   ctx.lineWidth = Math.max(2.2, (st.lineWidth || 2.0) * 1.25);
@@ -2006,6 +2703,24 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   });
   ctx.stroke();
+
+  if (pot.subtractExtField && Math.abs(pot.vacFieldSlopeVA || 0) > 1e-4) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.85;
+    const mTxt = `E_{ext} sub: ${pot.vacFieldSlopeVA >= 0 ? "+" : "−"}${Math.abs(pot.vacFieldSlopeVA).toFixed(3)} V/Å`;
+    const bPx = Math.max(9.5, (st.legendSize || 10.5) - 0.5);
+    ctx.font = `600 ${bPx}px ${ff}`;
+    const mw = _polMeasureSci(ctx, mTxt) + 12;
+    const mxB = x0 + 8, myB = y0 + 10;
+    ctx.fillRect(mxB, myB, mw, 18);
+    ctx.strokeRect(mxB, myB, mw, 18);
+    ctx.fillStyle = "#334155";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    _polDrawSci(ctx, mTxt, mxB + 6, myB + 9);
+    ctx.restore();
+  }
 
   // Annotations: (1) Outer-Well ΔV_well (like "2.66 eV" in Fig. e!) and/or (2) Vacuum Step ΔΦ!
   const annot = an.opts.annotMode;
@@ -2119,7 +2834,7 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
   ctx.fillText(yLbl, 0, 0);
   ctx.restore();
 
-  return { id: "POT", x0, y0, w, h, xLo, xHi, yMin, yMax, useAng };
+  return { id: "POT", x0, y0, w, h, xLo, xHi, yLo: yMin, yHi: yMax, yMin, yMax, baseX: [0, xFullMax], baseY: [yMinBase, yMaxBase], useAng };
 }
 
 function _ppDrawPolarizationPanel(ctx, rx, ry, rw, rh, an, st) {
@@ -2850,7 +3565,10 @@ const POL_ALPHA_D_VA_TO_A3 = 2.99792458;          // α_vol[Å³] = 2.99792458 *
 window.POL_SWEEP_STATE = {
   cases: [],
   activeCaseIdx: 0,
-  activeView: "sweep_p", // "sweep_p" | "charges_forces" | "active_case" | "compare"
+  activeView: "sweep_p", // "sweep_p" | "fe_switching" | "charges_forces" | "active_case" | "compare"
+  methodMode: "auto",    // "auto" | "berry" | "energy_deriv" | "charge_density" | "esp_step"
+  vacSubMode: "auto",    // "auto" | "off"
+  activeLeftMode: "auto",// "auto" | "rho" | "berry" | "slab"
   axis: "z",             // "z" | "x" | "y" | "mag"
   unit: "p2d",           // "p2d" | "dipole_d" | "dipole_ea" | "p3d" | "peff"
   dEffA: 6.50,
@@ -2892,11 +3610,11 @@ function _polFmtFixed(v, dec = 3) {
 function _polIsRelevantFile(file) {
   const low = String(file?.name || "").toLowerCase();
   if (!low || low.startsWith(".")) return false;
-  if (/\.(check|castep_bin|wvfn|bib|xsd|msi|chdiff|ome_bin|cst_vel|geom|md|png|jpg|jpeg|gif|pdf|zip|rar|7z|xlsx|pptx|docx|trj|phonon|efield_check)$/i.test(low)) {
+  if (/\.(check|wvfn|bib|xsd|msi|chdiff|ome_bin|cst_vel|geom|md|png|jpg|jpeg|gif|pdf|zip|rar|7z|xlsx|pptx|docx|trj|phonon|efield_check)$/i.test(low)) {
     return false;
   }
   if (/_dos\.(bands|castep|cell|param|xcd)$/i.test(low)) return false;
-  return /\.(castep|cell|param|cst_esp|pot_fmt|epot_fmt|xcd|bands)$/i.test(low);
+  return /\.(castep|castep_bin|cell|param|charg_frm|den_fmt|cube|cst_esp|pot_fmt|epot_fmt|xcd|bands)$/i.test(low);
 }
 
 function _polExtractParamFromText(nameStr) {
@@ -3070,18 +3788,30 @@ function _polComputeChargeDipole(chargeArr, crys) {
   return { muEAng: muZ, muDebye, p2DpCm, sumQ };
 }
 
-function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLoaded, castepText, cellText, paramText, potRaw, bandsObj, paramOverride, isDemo }) {
+function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLoaded, castepText, cellText, paramText, potRaw, rhoRaw, bandsObj, paramOverride, isDemo }) {
   const polar = parseCastepPolarizationData(castepText || "", paramText || "", cellText || "");
-  const crys = _ppExtractCrystalInfo({ seed, cell_text: cellText }, polar);
-
-  let pot = null;
-  if (potRaw) {
-    const bandsRef = _ppExtractFermiRefFromBands(bandsObj || null);
-    pot = _ppProcessPotentialCurve(potRaw, crys, {
-      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
-      fallbackFermiEv: bandsRef ? bandsRef.refEv : polar.fermiEv
-    });
+  if (rhoRaw) {
+    if (!polar.cellVectors && Array.isArray(rhoRaw.cellVectors) && rhoRaw.cellVectors.length === 3) {
+      polar.cellVectors = rhoRaw.cellVectors;
+    }
+    if (Array.isArray(rhoRaw.atoms) && rhoRaw.atoms.length) {
+      if (!polar.atoms?.length) {
+        polar.atoms = rhoRaw.atoms;
+      } else if (polar.atoms.length === rhoRaw.atoms.length && /castep_bin/i.test(rhoRaw.sourceFormat || "") && !/Final Configuration/i.test(castepText || "")) {
+        polar.atoms = rhoRaw.atoms;
+      }
+    }
+    if (rhoRaw.valenceMap && Object.keys(rhoRaw.valenceMap).length) {
+      polar.valenceMap = { ...rhoRaw.valenceMap, ...(polar.valenceMap || {}) };
+    }
+    if (!polar.appliedEfield && Array.isArray(rhoRaw.appliedEfield)) {
+      polar.appliedEfield = rhoRaw.appliedEfield;
+    }
+    if (!polar.taskType) {
+      polar.taskType = polar.hasBerry ? "Properties" : "Energy";
+    }
   }
+  const crys = _ppExtractCrystalInfo({ seed, cell_text: cellText }, polar);
 
   // Determine sweep X parameter value (Priority: override -> CASTEP external E-field -> folder/filename)
   let paramVal = Number.isFinite(paramOverride) ? paramOverride : null;
@@ -3104,6 +3834,21 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
     }
   }
 
+  let pot = null;
+  if (potRaw) {
+    const bandsRef = _ppExtractFermiRefFromBands(bandsObj || null);
+    const hasExtField = Boolean(
+      (Array.isArray(polar.appliedEfield) && Math.abs(polar.appliedEfield[2]) > 1e-4) ||
+      (paramSource !== "default" && Math.abs(paramVal) > 1e-4)
+    );
+    const useVacSub = (window.POL_SWEEP_STATE?.vacSubMode !== "off") && hasExtField;
+    pot = _ppProcessPotentialCurve(potRaw, crys, {
+      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
+      fallbackFermiEv: bandsRef ? bandsRef.refEv : polar.fermiEv,
+      subtractExtField: useVacSub
+    });
+  }
+
   return {
     id: id || `pol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: name || seed || "Polarization",
@@ -3118,6 +3863,9 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
     crys,
     potRaw: potRaw || null,
     pot,
+    rhoRaw: rhoRaw || null,
+    rhoProfile: null,
+    bandsObj: bandsObj || null,
     metrics: null,
     isDemo: Boolean(isDemo)
   };
@@ -3656,39 +4404,180 @@ function _polComputeFerroelectricSwitching(enabledCases, S) {
   };
 }
 
+function _polComputeEnergyFieldMethod(enabledCases, S) {
+  const eUnitToVA = /v\s*\/\s*nm/i.test(S.paramUnit || "") ? 0.1 : (/mv\s*\/\s*cm/i.test(S.paramUnit || "") ? 0.01 : 1.0);
+  const allHaveDisp = enabledCases.length > 0 && enabledCases.every(c => Number.isFinite(c.polar?.dispEnergyEv));
+  const eSourceLabel = allHaveDisp ? "Dispersion-corrected E_cor" : "CASTEP Final Energy E_tot";
+  const valid = enabledCases
+    .map(c => {
+      const eEv = allHaveDisp ? c.polar?.dispEnergyEv : c.polar?.finalEnergyEv;
+      const fallbackEv = Number.isFinite(eEv) ? eEv : c.metrics?.eCorEv;
+      return {
+        c,
+        xRaw: c.paramVal,
+        eVA: c.paramVal * eUnitToVA,
+        eEv: fallbackEv
+      };
+    })
+    .filter(pt => Number.isFinite(pt.eVA) && Number.isFinite(pt.eEv))
+    .sort((a, b) => a.eVA - b.eVA);
+
+  const distinctE = new Set(valid.map(v => Number(v.eVA.toFixed(6)))).size;
+  if (valid.length < 2 || distinctE < 2) return null;
+
+  // Group duplicate E_z points if needed for central finite differences
+  const eMean = valid.reduce((s, p) => s + p.eVA, 0) / valid.length;
+  const eMin = valid[0].eVA, eMax = valid[valid.length - 1].eVA;
+  const eScale = Math.max(1e-3, 0.5 * (eMax - eMin));
+  const yRef = valid.reduce((mn, p) => Math.min(mn, p.eEv), Infinity);
+
+  const ts = valid.map(p => (p.eVA - eMean) / eScale);
+  const dYs = valid.map(p => p.eEv - yRef);
+
+  // Derivative p_z = -dE/dE_z is deg d-1 polynomial when E_tot(E_z) is deg d polynomial:
+  // fitMode "linear" -> quad E_tot (deg 2); "quad" -> cubic (deg 3); "cubic" -> quartic (deg 4)
+  const targetDeg = S.fitMode === "cubic" ? 4 : (S.fitMode === "quad" ? 3 : 2);
+  const deg = Math.max(1, Math.min(targetDeg, distinctE - 1));
+  const scaledFit = _polSolvePolyFit(ts, dYs, deg);
+  if (!scaledFit) return null;
+
+  const evalEvFn = (eVA) => {
+    const t = (eVA - eMean) / eScale;
+    return yRef + scaledFit.evalFn(t);
+  };
+  const coeffs = scaledFit.coeffs;
+  const evalDerivMuEaPoly = (eVA) => {
+    const t = (eVA - eMean) / eScale;
+    let dEdT = 0, pPow = 1;
+    for (let k = 1; k < coeffs.length; k++) {
+      dEdT += k * coeffs[k] * pPow;
+      pPow *= t;
+    }
+    return -dEdT / eScale; // e*A directly since eV / (V/A) = e*A
+  };
+  const evalSecondDerivEa = (eVA) => {
+    const t = (eVA - eMean) / eScale;
+    let d2EdT2 = 0, pPow = 1;
+    for (let k = 2; k < coeffs.length; k++) {
+      d2EdT2 += k * (k - 1) * coeffs[k] * pPow;
+      pPow *= t;
+    }
+    return -d2EdT2 / (eScale * eScale); // alpha in e*A/(V/A)
+  };
+
+  // Optional 3-point Lagrange non-uniform derivative when fitMode === "none"
+  const uniqPts = [];
+  for (const pt of valid) {
+    const prev = uniqPts[uniqPts.length - 1];
+    if (prev && Math.abs(pt.eVA - prev.eVA) < 1e-6) {
+      prev.eSum += pt.eEv; prev.cnt += 1; prev.eEv = prev.eSum / prev.cnt;
+    } else {
+      uniqPts.push({ eVA: pt.eVA, eEv: pt.eEv, eSum: pt.eEv, cnt: 1 });
+    }
+  }
+  const finiteDiffMuEaAt = (eVA) => {
+    if (uniqPts.length < 2) return evalDerivMuEaPoly(eVA);
+    if (uniqPts.length === 2) {
+      return -(uniqPts[1].eEv - uniqPts[0].eEv) / Math.max(1e-9, uniqPts[1].eVA - uniqPts[0].eVA);
+    }
+    let idx = 0, bestD = Infinity;
+    for (let i = 0; i < uniqPts.length; i++) {
+      const d = Math.abs(uniqPts[i].eVA - eVA);
+      if (d < bestD) { bestD = d; idx = i; }
+    }
+    const i0 = Math.max(0, Math.min(uniqPts.length - 3, idx - 1));
+    const x0 = uniqPts[i0].eVA, y0 = uniqPts[i0].eEv;
+    const x1 = uniqPts[i0 + 1].eVA, y1 = uniqPts[i0 + 1].eEv;
+    const x2 = uniqPts[i0 + 2].eVA, y2 = uniqPts[i0 + 2].eEv;
+    const x = eVA;
+    const d0 = ((2 * x - x1 - x2) / ((x0 - x1) * (x0 - x2))) * y0;
+    const d1 = ((2 * x - x0 - x2) / ((x1 - x0) * (x1 - x2))) * y1;
+    const d2 = ((2 * x - x0 - x1) / ((x2 - x0) * (x2 - x1))) * y2;
+    return -(d0 + d1 + d2);
+  };
+
+  let ssRes = 0;
+  for (const p of valid) {
+    const res = p.eEv - evalEvFn(p.eVA);
+    ssRes += res * res;
+  }
+  const rmseMev = Math.sqrt(ssRes / valid.length) * 1000.0;
+  const muZeroEa = evalDerivMuEaPoly(0);
+  const alphaZeroEa = evalSecondDerivEa(0);
+  const alphaD_VA = alphaZeroEa * PP_E_ANG_TO_DEBYE;
+  const areaRef = valid[0].c.crys.areaXY || 9.25;
+  const p2dZero = (muZeroEa / Math.max(1e-6, areaRef)) * 1602.176634;
+
+  return {
+    degree: deg,
+    useFiniteDiff: (S.fitMode === "none"),
+    r2: scaledFit.r2,
+    rmseMev,
+    eZeroEv: evalEvFn(0),
+    muZeroEa,
+    muZeroD: muZeroEa * PP_E_ANG_TO_DEBYE,
+    p2dZero,
+    alphaD_VA,
+    alphaVolA3: alphaD_VA * POL_ALPHA_D_VA_TO_A3,
+    eSourceLabel,
+    eUnitToVA,
+    evalEvFn,
+    evalDerivMuEa: (S.fitMode === "none") ? finiteDiffMuEaAt : evalDerivMuEaPoly,
+    nPoints: valid.length
+  };
+}
+
 function _polRecomputeAll() {
   const S = window.POL_SWEEP_STATE;
   const dEffA = Math.max(0.5, parseFloat(S.dEffA) || 6.5);
   const axis = S.axis || "z";
   const unit = S.unit || "p2d";
+  const useVacSub = (S.vacSubMode !== "off");
 
-  // Step 1: Per-case raw metrics
+  const isEfieldCtx = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
+
+  // Step 1: Per-case multi-method metrics (Berry, Planar Charge Density ρ̄(z), Potential Step ΔΦ)
   for (const c of S.cases) {
     const p = c.polar;
     const crys = c.crys;
+
+    // Reprocess V(z) live if user toggles Vac E-Sub mode (subtract external E-field ramp only when Ez != 0)
+    const hasExtE = Boolean(
+      (Array.isArray(p.appliedEfield) && Math.abs(p.appliedEfield[2]) > 1e-4) ||
+      (isEfieldCtx && Math.abs(c.paramVal) > 1e-4)
+    );
+    const wantSub = useVacSub && hasExtE;
+    if (c.potRaw && c.pot && Boolean(c.pot.subtractExtField) !== wantSub) {
+      const bandsRef = _ppExtractFermiRefFromBands(c.bandsObj || null);
+      c.pot = _ppProcessPotentialCurve(c.potRaw, crys, {
+        autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
+        fallbackFermiEv: bandsRef ? bandsRef.refEv : p.fermiEv,
+        subtractExtField: wantSub
+      });
+    }
+
     const cart = p.cartCm2 || (p.cartBohr ? {
       ionic: p.cartBohr.ionic.map(v => v * PP_E_BOHR2_TO_CM2),
       elec:  p.cartBohr.elec.map(v => v * PP_E_BOHR2_TO_CM2),
       total: p.cartBohr.total.map(v => v * PP_E_BOHR2_TO_CM2)
     } : null);
 
-    const hasBerry = Boolean(cart && Array.isArray(cart.total));
-    const px = hasBerry ? cart.total[0] : NaN;
-    const py = hasBerry ? cart.total[1] : NaN;
-    const pz = hasBerry ? cart.total[2] : NaN;
-    const pMag = hasBerry ? Math.hypot(px, py, pz) : NaN;
-
+    const hasBerry = Boolean(p.hasBerry && cart && Array.isArray(cart.total));
     const axIdx = axis === "x" ? 0 : (axis === "y" ? 1 : 2);
-    let rawP3d = hasBerry ? (axis === "mag" ? pMag : cart.total[axIdx]) : NaN;
-    let rawEl3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.elec) : cart.elec[axIdx]) : NaN;
-    let rawIon3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.ionic) : cart.ionic[axIdx]) : NaN;
+    const pzBerry = hasBerry ? cart.total[2] : NaN;
+    const rawP3dBerry = hasBerry ? (axis === "mag" ? Math.hypot(cart.total[0], cart.total[1], cart.total[2]) : cart.total[axIdx]) : NaN;
+    const rawEl3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.elec) : cart.elec[axIdx]) : NaN;
+    const rawIon3d = hasBerry ? (axis === "mag" ? Math.hypot(...cart.ionic) : cart.ionic[axIdx]) : NaN;
 
-    // Fallback to ESP Helmholtz if no Berry block exists
-    const espP3dZ = c.pot?.helmholtz ? c.pot.helmholtz.p3DCellCm2 : NaN;
-    const p3dZ = Number.isFinite(pz) ? pz : espP3dZ;
-    if (!Number.isFinite(rawP3d) && axis === "z" && Number.isFinite(espP3dZ)) {
-      rawP3d = espP3dZ;
-    }
+    // Method 2: Planar-averaged total charge density ρ̄(z) integration
+    c.rhoProfile = c.rhoRaw
+      ? _polComputeChargeDensityPolarization(c.rhoRaw, crys, p.valenceMap, p.totalElectrons, dEffA)
+      : null;
+    const hasRho = Boolean(c.rhoProfile && Number.isFinite(c.rhoProfile.p3dCm2));
+
+    // Method 3: Electrostatic Potential Step ε₀ΔΦ
+    const hasEsp = Boolean(c.pot?.helmholtz && Number.isFinite(c.pot.helmholtz.p3DCellCm2));
+    const espP3dZ = hasEsp ? c.pot.helmholtz.p3DCellCm2 : NaN;
 
     const qAxis = _polAxisQuantumCm2(p, crys, axis === "mag" ? "z" : axis);
     const qZ = _polAxisQuantumCm2(p, crys, "z");
@@ -3696,15 +4585,18 @@ function _polRecomputeAll() {
     const hirshDip = _polComputeChargeDipole(p.hirshfeldCharges, crys);
     const mullDip = _polComputeChargeDipole(p.mullikenCharges, crys);
 
-    // Atomic combined rows sorted by zSlabA
+    // Atomic combined rows sorted by zSlabA (including pseudopotential Z_I)
+    const vMap = { ...(c.rhoRaw?.valenceMap || {}), ...(p.valenceMap || {}) };
     const atomRows = crys.atoms.map(at => {
       const label = `${at.el}${at.ion}`;
+      const elClean = at.el.charAt(0).toUpperCase() + at.el.slice(1).toLowerCase();
+      const zVal = vMap[elClean] ?? PP_DEFAULT_VALENCE[elClean] ?? null;
       const hQ = p.hirshfeldCharges.find(q => q.el === at.el && q.ion === at.ion)?.charge ?? null;
       const mQ = p.mullikenCharges.find(q => q.el === at.el && q.ion === at.ion)?.charge ?? null;
       const frc = p.forces.find(f => f.el === at.el && f.ion === at.ion) || null;
       const bonds = (p.bonds || []).filter(b => b.a === label || b.b === label);
       return {
-        label, el: at.el, ion: at.ion,
+        label, el: at.el, ion: at.ion, zVal,
         u: at.u, v: at.v, w: at.w,
         zSlabA: at.zSlabA, dzRelA: at.dzRelA,
         hirshfeldQ: hQ, mullikenQ: mQ,
@@ -3716,58 +4608,59 @@ function _polRecomputeAll() {
     const maxFz = atomRows.reduce((mx, a) => (a.fz !== null ? Math.max(mx, Math.abs(a.fz)) : mx), 0);
     const symmetry = _polAnalyzeCrystalSymmetry(p, crys);
 
+    const p2dBerryZ = hasBerry ? _polConvertFromP3d(pzBerry, crys, dEffA, "p2d") : NaN;
+    const muDBerryZ = hasBerry ? _polConvertFromP3d(pzBerry, crys, dEffA, "dipole_d") : NaN;
+    const p2dChargeZ = hasRho ? c.rhoProfile.p2DpCm : NaN;
+    const muDChargeZ = hasRho ? c.rhoProfile.muDebye : NaN;
+    const p3dChargeZ = hasRho ? c.rhoProfile.p3dCm2 : NaN;
+    const p2dEspZ = hasEsp ? c.pot.helmholtz.p2DpCm : NaN;
+    const muDEspZ = hasEsp ? c.pot.helmholtz.muDebye : NaN;
+
+    const eFinalEv = Number.isFinite(p.finalEnergyEv) ? p.finalEnergyEv : null;
+    const eCorEv = Number.isFinite(p.dispEnergyEv) ? p.dispEnergyEv : eFinalEv;
+
     c.metrics = {
       hasBerry,
+      hasRho,
+      hasEsp,
+      hasEnergy: Number.isFinite(eCorEv),
       cart,
       symmetry,
       qAxis, qZ,
-      rawP3d, rawEl3d, rawIon3d,
-      unwrappedP3d: rawP3d,
+      // Explicit per-method z metrics
+      p3dBerryZ: pzBerry, p2dBerryZ, muDBerryZ,
+      p3dChargeZ, p2dChargeZ, muDChargeZ,
+      p3dEspZ: espP3dZ, p2dEspZ, muDEspZ,
+      p3dEnergyZ: NaN, p2dEnergyZ: NaN, muDEnergyZ: NaN, muEaEnergyZ: NaN,
+      // Active resolved metrics (populated below after sweep energy derivative fit)
+      activeMethodKey: "none",
+      activeMethodLabel: "—",
+      rawP3d: rawP3dBerry, rawEl3d, rawIon3d,
+      unwrappedP3d: rawP3dBerry,
       branchShiftN: 0,
-      p3dZ,
-      unwrappedP3dZ: p3dZ,
+      p3dZ: NaN,
+      unwrappedP3dZ: NaN,
       branchShiftNZ: 0,
       primaryVal: NaN,
       elVal: NaN,
       ionVal: NaN,
-      p2dAxis: NaN,
-      muDAxis: NaN,
-      muEaAxis: NaN,
-      pEffAxis: NaN,
-      p2dZ: NaN,
-      muDZ: NaN,
-      muEaZ: NaN,
-      pEffZ: NaN,
-      pInPlane3d: NaN,
-      pOutPlane3d: NaN,
-      pMag3d: NaN,
-      pInPlane2d: NaN,
-      pOutPlane2d: NaN,
-      pMag2d: NaN,
-      pInPlaneEff: NaN,
-      pOutPlaneEff: NaN,
-      pMagEff: NaN,
-      muInPlaneD: NaN,
-      muOutPlaneD: NaN,
-      muMagD: NaN,
-      dirVec: [0, 0, 0],
-      tiltDeg: NaN,
-      azimDeg: NaN,
-      polOrientLabel: "—",
-      inPlaneSharePct: NaN,
-      outPlaneSharePct: NaN,
-      dElRefVal: NaN,
-      dIonRefVal: NaN,
-      elSharePct: NaN,
-      ionSharePct: NaN,
-      decompRefLabel: "raw",
+      p2dAxis: NaN, muDAxis: NaN, muEaAxis: NaN, pEffAxis: NaN,
+      p2dZ: NaN, muDZ: NaN, muEaZ: NaN, pEffZ: NaN,
+      pInPlane3d: NaN, pOutPlane3d: NaN, pMag3d: NaN,
+      pInPlane2d: NaN, pOutPlane2d: NaN, pMag2d: NaN,
+      pInPlaneEff: NaN, pOutPlaneEff: NaN, pMagEff: NaN,
+      muInPlaneD: NaN, muOutPlaneD: NaN, muMagD: NaN,
+      dirVec: [0, 0, 0], tiltDeg: NaN, azimDeg: NaN, polOrientLabel: "—",
+      inPlaneSharePct: NaN, outPlaneSharePct: NaN,
+      dElRefVal: NaN, dIonRefVal: NaN, elSharePct: NaN, ionSharePct: NaN, decompRefLabel: "raw",
       dPhiBerryEv: NaN,
       dPhiEspEv: c.pot ? c.pot.deltaPhiEv : null,
+      vacFieldSlopeVA: c.pot?.vacFieldSlopeVA ?? null,
       wfLeftEv: c.pot?.wfLeftEv ?? null,
       wfRightEv: c.pot?.wfRightEv ?? null,
       dipCorrMev: Number.isFinite(p.dipoleCorrEnergyEv) ? p.dipoleCorrEnergyEv * 1000.0 : null,
-      eFinalEv: Number.isFinite(p.finalEnergyEv) ? p.finalEnergyEv : null,
-      eCorEv: Number.isFinite(p.dispEnergyEv) ? p.dispEnergyEv : (Number.isFinite(p.finalEnergyEv) ? p.finalEnergyEv : null),
+      eFinalEv,
+      eCorEv,
       fermiEv: Number.isFinite(p.fermiEv) ? p.fermiEv : null,
       hirshDip,
       mullDip,
@@ -3776,12 +4669,52 @@ function _polRecomputeAll() {
     };
   }
 
-  // Step 2: Berry-phase branch unwrapping (±n·P_Q) along sorted enabled cases
+  const enabledCases = S.cases.filter(c => c.enabled);
+
+  // Step 1b: Sweep-level Method 1 — Total Energy Derivative P_z = -(1/A) ∂E_tot/∂E_z
+  const isEfield = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
+  const energyFit = isEfield ? _polComputeEnergyFieldMethod(enabledCases, S) : null;
+  if (energyFit) {
+    for (const c of S.cases) {
+      const m = c.metrics;
+      if (!Number.isFinite(c.paramVal) || !Number.isFinite(m.eCorEv)) continue;
+      const eVA = c.paramVal * energyFit.eUnitToVA;
+      const muEa = energyFit.evalDerivMuEa(eVA);
+      if (!Number.isFinite(muEa)) continue;
+      const muD = muEa * PP_E_ANG_TO_DEBYE;
+      const p2d = (muEa / Math.max(1e-6, c.crys.areaXY)) * 1602.176634;
+      const p3d = (p2d * 1e-12) / (c.crys.cLen * 1e-10);
+      m.muEaEnergyZ = muEa;
+      m.muDEnergyZ = muD;
+      m.p2dEnergyZ = p2d;
+      m.p3dEnergyZ = p3d;
+    }
+  }
+
+  // Step 1c: Resolve active extraction method across the sweep ("auto" or explicit)
+  const methodCounts = {
+    berry: enabledCases.filter(c => c.metrics.hasBerry).length,
+    energy_deriv: energyFit ? enabledCases.filter(c => Number.isFinite(c.metrics.p3dEnergyZ)).length : 0,
+    charge_density: enabledCases.filter(c => c.metrics.hasRho).length,
+    esp_step: enabledCases.filter(c => c.metrics.hasEsp).length
+  };
+  let resolvedMethod = S.methodMode || "auto";
+  if (resolvedMethod === "auto") {
+    if (enabledCases.length > 0 && methodCounts.berry === enabledCases.length) resolvedMethod = "berry";
+    else if (methodCounts.charge_density >= 2) resolvedMethod = "charge_density";
+    else if (methodCounts.esp_step >= 2) resolvedMethod = "esp_step";
+    else if (methodCounts.energy_deriv >= 2) resolvedMethod = "energy_deriv";
+    else if (methodCounts.berry > 0) resolvedMethod = "berry";
+    else if (methodCounts.charge_density > 0) resolvedMethod = "charge_density";
+    else if (methodCounts.esp_step > 0) resolvedMethod = "esp_step";
+    else resolvedMethod = "berry";
+  }
+
+  // Step 2: Berry-phase branch unwrapping (±n·P_Q) on Berry channel, then assign active method values
   const unwrapSeries = (items, getRaw, getQ, setUnwrapped) => {
     const valid = items.filter(c => Number.isFinite(getRaw(c)) && Number.isFinite(getQ(c)) && getQ(c) > 0);
     if (!valid.length) return 0;
     const sorted = [...valid].sort((a, b) => a.paramVal - b.paramVal);
-    // Anchor on the case closest to X = 0 so the zero-field state remains on branch n = 0
     let anchorIdx = 0, bestAbs = Infinity;
     sorted.forEach((c, idx) => {
       const ab = Math.abs(c.paramVal);
@@ -3808,29 +4741,76 @@ function _polRecomputeAll() {
     return totalShifted;
   };
 
-  const enabledCases = S.cases.filter(c => c.enabled);
   let branchShiftsCount = 0;
   if (axis !== "mag") {
     branchShiftsCount = unwrapSeries(
-      enabledCases,
+      enabledCases.filter(c => c.metrics.hasBerry),
       c => c.metrics.rawP3d,
       c => c.metrics.qAxis,
       (c, unw, n) => { c.metrics.unwrappedP3d = unw; c.metrics.branchShiftN = n; }
     );
   }
   unwrapSeries(
-    enabledCases,
-    c => c.metrics.p3dZ,
+    enabledCases.filter(c => c.metrics.hasBerry),
+    c => c.metrics.p3dBerryZ,
     c => c.metrics.qZ,
-    (c, unw, n) => { c.metrics.unwrappedP3dZ = unw; c.metrics.branchShiftNZ = n; }
+    (c, unw, n) => { c.metrics.unwrappedP3dBerryZ = unw; c.metrics.branchShiftNZ = n; }
   );
 
-  // Step 3: Populate derived physical quantities after unwrapping
+  // Assign active resolved method values per case (supports mixed E=0 Berry + E!=0 Energy gracefully in "auto"!)
+  const methodLabelMap = { berry: "Berry", energy_deriv: "E(Ez)", charge_density: "ρ̄(z)", esp_step: "ΔΦ", none: "—" };
+  for (const c of S.cases) {
+    const m = c.metrics;
+    let useKey = resolvedMethod;
+    if (S.methodMode === "auto") {
+      if (useKey === "berry" && !m.hasBerry) useKey = m.hasRho ? "charge_density" : (m.hasEsp ? "esp_step" : (Number.isFinite(m.p3dEnergyZ) ? "energy_deriv" : "none"));
+      else if (useKey === "charge_density" && !m.hasRho) useKey = m.hasBerry ? "berry" : (m.hasEsp ? "esp_step" : (Number.isFinite(m.p3dEnergyZ) ? "energy_deriv" : "none"));
+      else if (useKey === "esp_step" && !m.hasEsp) useKey = m.hasRho ? "charge_density" : (m.hasBerry ? "berry" : (Number.isFinite(m.p3dEnergyZ) ? "energy_deriv" : "none"));
+      else if (useKey === "energy_deriv" && !Number.isFinite(m.p3dEnergyZ)) useKey = m.hasBerry ? "berry" : (m.hasRho ? "charge_density" : (m.hasEsp ? "esp_step" : "none"));
+    }
+    m.activeMethodKey = useKey;
+    m.activeMethodLabel = methodLabelMap[useKey] || "—";
+
+    if (useKey === "berry" && m.hasBerry) {
+      const unwZ = Number.isFinite(m.unwrappedP3dBerryZ) ? m.unwrappedP3dBerryZ : m.p3dBerryZ;
+      m.p3dZ = m.p3dBerryZ;
+      m.unwrappedP3dZ = unwZ;
+      m.p3dAxisActive = Number.isFinite(m.unwrappedP3d) ? m.unwrappedP3d : unwZ;
+      m.p2dBerryZ = _polConvertFromP3d(unwZ, c.crys, dEffA, "p2d");
+      m.muDBerryZ = _polConvertFromP3d(unwZ, c.crys, dEffA, "dipole_d");
+    } else if (useKey === "charge_density" && m.hasRho) {
+      m.p3dZ = m.p3dChargeZ;
+      m.unwrappedP3dZ = m.p3dChargeZ;
+      m.p3dAxisActive = (axis === "z" || axis === "mag") ? m.p3dChargeZ : (m.hasBerry ? m.unwrappedP3d : NaN);
+    } else if (useKey === "esp_step" && m.hasEsp) {
+      m.p3dZ = m.p3dEspZ;
+      m.unwrappedP3dZ = m.p3dEspZ;
+      m.p3dAxisActive = (axis === "z" || axis === "mag") ? m.p3dEspZ : (m.hasBerry ? m.unwrappedP3d : NaN);
+    } else if (useKey === "energy_deriv" && Number.isFinite(m.p3dEnergyZ)) {
+      m.p3dZ = m.p3dEnergyZ;
+      m.unwrappedP3dZ = m.p3dEnergyZ;
+      m.p3dAxisActive = (axis === "z" || axis === "mag") ? m.p3dEnergyZ : (m.hasBerry ? m.unwrappedP3d : NaN);
+    } else {
+      m.p3dZ = NaN;
+      m.unwrappedP3dZ = NaN;
+      m.p3dAxisActive = NaN;
+      m.branchShiftN = 0;
+      m.branchShiftNZ = 0;
+    }
+    if (m.hasBerry && !Number.isFinite(m.p2dBerryZ)) {
+      const bz = Number.isFinite(m.unwrappedP3dBerryZ) ? m.unwrappedP3dBerryZ : m.p3dBerryZ;
+      m.p2dBerryZ = _polConvertFromP3d(bz, c.crys, dEffA, "p2d");
+      m.muDBerryZ = _polConvertFromP3d(bz, c.crys, dEffA, "dipole_d");
+    }
+  }
+
+  // Step 3: Populate derived physical quantities from resolved active method
   for (const c of S.cases) {
     const m = c.metrics;
     const crys = c.crys;
-    const p3d = m.unwrappedP3d;
+    const p3d = m.p3dAxisActive;
     const p3dZ = m.unwrappedP3dZ;
+    m.unwrappedP3d = p3d;
     m.p2dAxis  = _polConvertFromP3d(p3d, crys, dEffA, "p2d");
     m.muDAxis  = _polConvertFromP3d(p3d, crys, dEffA, "dipole_d");
     m.muEaAxis = _polConvertFromP3d(p3d, crys, dEffA, "dipole_ea");
@@ -3843,21 +4823,21 @@ function _polRecomputeAll() {
     m.muDZ  = _polConvertFromP3d(p3dZ, crys, dEffA, "dipole_d");
     m.muEaZ = _polConvertFromP3d(p3dZ, crys, dEffA, "dipole_ea");
     m.pEffZ = _polConvertFromP3d(p3dZ, crys, dEffA, "peff");
-    m.dPhiBerryEv = Number.isFinite(m.p2dZ) ? (m.p2dZ / PP_EPS0_PC_PER_M_V) : NaN;
+    m.dPhiBerryEv = Number.isFinite(m.p2dBerryZ) ? (m.p2dBerryZ / PP_EPS0_PC_PER_M_V) : (Number.isFinite(m.p2dZ) ? (m.p2dZ / PP_EPS0_PC_PER_M_V) : NaN);
 
     // Spontaneous Polarization Vector Decomposition: In-Plane (P_∥) vs Out-of-Plane (P_⊥), Direction & Angles
     // Apply Neumann's Principle Berry-phase lattice-quantum reduction when c-axis polar symmetry (e.g., 3m/4mm/6mm/mm2)
     // forbids spontaneous in-plane P and raw CASTEP P_xy carries a fractional ±(n/3)·P_Q lattice quantum offset!
-    const pxRaw = m.cart ? m.cart.total[0] : 0;
-    const pyRaw = m.cart ? m.cart.total[1] : 0;
-    const pzV = Number.isFinite(p3dZ) ? p3dZ : (m.cart ? m.cart.total[2] : NaN);
+    const useBerryXY = m.hasBerry && m.cart;
+    const pxRaw = useBerryXY ? m.cart.total[0] : 0;
+    const pyRaw = useBerryXY ? m.cart.total[1] : 0;
+    const pzV = Number.isFinite(p3dZ) ? p3dZ : (useBerryXY ? m.cart.total[2] : NaN);
     if (Number.isFinite(pzV)) {
-      const pParRaw = m.cart ? Math.hypot(pxRaw, pyRaw) : 0;
+      const pParRaw = useBerryXY ? Math.hypot(pxRaw, pyRaw) : 0;
       const qX = _polAxisQuantumCm2(c.polar, crys, "x");
       const ef = c.polar?.appliedEfield;
       const hasInPlaneE = Array.isArray(ef) && (Math.abs(ef[0] || 0) > 1e-4 || Math.abs(ef[1] || 0) > 1e-4);
       const isSymCOnly = (m.symmetry?.polarAxis === "c-axis [001]") && !hasInPlaneE;
-      // In hexagonal/trigonal c-axis polar cells (like MoSSe P3m1), a raw P_xy > 0.25*P_Q,x is a lattice quantum (±1/3 P_Q)!
       const isBerryQuantumXY = isSymCOnly && pParRaw > Math.max(0.05, 0.22 * qX);
       const pxV = isBerryQuantumXY ? 0 : pxRaw;
       const pyV = isBerryQuantumXY ? 0 : pyRaw;
@@ -3899,7 +4879,6 @@ function _polRecomputeAll() {
       }
     }
 
-    // Raw Electronic vs Ionic shares (updated below if a paraelectric saddle reference exists)
     if (Number.isFinite(m.elVal) && Number.isFinite(m.ionVal)) {
       m.dElRefVal = m.elVal;
       m.dIonRefVal = m.ionVal;
@@ -3908,7 +4887,21 @@ function _polRecomputeAll() {
         m.elSharePct = 100 * Math.abs(m.elVal) / totAbs;
         m.ionSharePct = 100 * Math.abs(m.ionVal) / totAbs;
       }
-      m.decompRefLabel = "raw";
+      m.decompRefLabel = "Berry";
+    } else if (c.rhoProfile && Number.isFinite(c.rhoProfile.muIonEa) && Number.isFinite(c.rhoProfile.muElecEa)) {
+      const fU = unit === "p2d" ? (1602.176634 / Math.max(1e-6, crys.areaXY))
+        : (unit === "dipole_d" ? PP_E_ANG_TO_DEBYE
+          : (unit === "dipole_ea" ? 1.0
+            : (unit === "peff" ? (1602.176634 / Math.max(1e-6, crys.areaXY) / Math.max(0.5, dEffA))
+              : ((1602.176634e-12) / Math.max(1e-6, crys.areaXY * crys.cLen * 1e-10)))));
+      m.dElRefVal = c.rhoProfile.muElecEa * fU;
+      m.dIonRefVal = c.rhoProfile.muIonEa * fU;
+      const totAbs = Math.abs(m.dElRefVal) + Math.abs(m.dIonRefVal);
+      if (totAbs > 1e-12) {
+        m.elSharePct = 100 * Math.abs(m.dElRefVal) / totAbs;
+        m.ionSharePct = 100 * Math.abs(m.dIonRefVal) / totAbs;
+      }
+      m.decompRefLabel = "ρ̄(z)";
     }
   }
 
@@ -3932,7 +4925,6 @@ function _polRecomputeAll() {
           m.decompRefLabel = "vs PE saddle";
         }
       }
-      // Also store PE-subtracted ΔP_∥ and ΔP_⊥ for clean lattice-quantum-free decomposition
       if (m.cart) {
         const dpx = m.cart.total[0] - refPx;
         const dpy = m.cart.total[1] - refPy;
@@ -3949,7 +4941,6 @@ function _polRecomputeAll() {
     .sort((a, b) => a.paramVal - b.paramVal);
 
   const distinctX = new Set(fitCases.map(c => Number(c.paramVal.toFixed(6)))).size;
-  const isEfield = /v\s*\/\s*[aå]|ev\s*\/\s*[aå]|v\s*\/\s*nm|mv\s*\/\s*cm/i.test(S.paramUnit || "") || /electric|field/i.test(S.paramName || "");
   let eUnitToVA = 1.0;
   if (/v\s*\/\s*nm/i.test(S.paramUnit || "")) eUnitToVA = 0.1;
   else if (/mv\s*\/\s*cm/i.test(S.paramUnit || "")) eUnitToVA = 0.01;
@@ -3975,14 +4966,13 @@ function _polRecomputeAll() {
       r2Primary = linPrimary.r2;
     }
 
-    // Physical dielectric response from linear slopes vs E (V/Å)
     const muFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.muDAxis), 1);
     const p2dFit = _polSolvePolyFit(xs, fitCases.map(c => c.metrics.p2dAxis), 1);
     if (isEfield && muFit && p2dFit && axis !== "mag") {
       alphaD_VA = muFit.coeffs[1] / eUnitToVA;
       alphaVolA3 = alphaD_VA * POL_ALPHA_D_VA_TO_A3;
-      const dP2d_dE = p2dFit.coeffs[1] / eUnitToVA; // (pC/m) / (V/Å)
-      chi2dA = dP2d_dE / PP_EPS0_PC_PER_M_V;        // Å
+      const dP2d_dE = p2dFit.coeffs[1] / eUnitToVA;
+      chi2dA = dP2d_dE / PP_EPS0_PC_PER_M_V;
       if (axis === "z") {
         epsLabel = "ε_⊥";
         if (chi2dA > -dEffA && chi2dA < 0.98 * dEffA) {
@@ -3994,7 +4984,6 @@ function _polRecomputeAll() {
       }
     }
 
-    // Dynamic Born effective charge Z*_i,zz = dF_i,z / dE_z across sweep
     if (isEfield && fitCases[0].metrics.atomRows.length) {
       for (const atomRef of fitCases[0].metrics.atomRows) {
         const fxPts = [], fzPts = [], hqPts = [];
@@ -4019,7 +5008,6 @@ function _polRecomputeAll() {
     }
   }
 
-  // Reference energy E0 (closest to X = 0)
   let eRef = null;
   if (fitCases.length) {
     let bestC = fitCases[0], bestA = Infinity;
@@ -4030,6 +5018,9 @@ function _polRecomputeAll() {
       }
     }
     eRef = bestC.metrics.eCorEv;
+  } else if (enabledCases.some(c => c.metrics.eCorEv !== null)) {
+    const firstE = enabledCases.find(c => c.metrics.eCorEv !== null);
+    eRef = firstE ? firstE.metrics.eCorEv : null;
   }
 
   S.sweepSummary = {
@@ -4038,6 +5029,9 @@ function _polRecomputeAll() {
     nFit: fitCases.length,
     distinctX,
     isEfield,
+    resolvedMethod,
+    methodCounts,
+    energyFit,
     branchShiftsCount,
     primaryFit,
     p0Primary,
@@ -4132,6 +5126,7 @@ async function loadPolSweepFileList(fileList, append = true) {
   const parsedBatch = [];
   for (const b of caseBuckets) {
     let castepText = "", cellText = "", paramText = "", potRaw = null, bandsObj = null;
+    let binRhoRaw = null, txtRhoRaw = null;
     const loadedNames = [];
 
     for (const it of b.items) {
@@ -4140,12 +5135,21 @@ async function loadPolSweepFileList(fileList, append = true) {
       try {
         if (low.endsWith(".castep")) {
           const t = await it.file.text();
-          // Prefer the .castep containing Berry phase polarisation if multiple ever exist
           if (!castepText || t.includes("Berry phase polarisation")) castepText = t;
         } else if (low.endsWith(".cell")) {
           if (!cellText || !low.includes("bandstr")) cellText = await it.file.text();
         } else if (low.endsWith(".param")) {
           if (!paramText || !low.includes("bandstr")) paramText = await it.file.text();
+        } else if (low.endsWith(".castep_bin")) {
+          const buf = await it.file.arrayBuffer();
+          const parsedBin = _polParseCastepBinFile(buf, it.name);
+          if (parsedBin) binRhoRaw = parsedBin;
+        } else if (low.endsWith(".charg_frm") || low.endsWith(".den_fmt")) {
+          const parsedDen = _polParseChargFrmOrDenFmtText(await it.file.text(), it.name);
+          if (parsedDen && (!txtRhoRaw || low.endsWith(".charg_frm"))) txtRhoRaw = parsedDen;
+        } else if (low.endsWith(".cube")) {
+          const parsedCube = _polParseCubeDensityText(await it.file.text(), it.name);
+          if (parsedCube && !txtRhoRaw) txtRhoRaw = parsedCube;
         } else if (low.endsWith(".cst_esp")) {
           const buf = await it.file.arrayBuffer();
           const parsed = parseCastepCstEspArrayBuffer(buf, it.name, "c");
@@ -4169,33 +5173,53 @@ async function loadPolSweepFileList(fileList, append = true) {
       }
     }
 
-    if (!castepText && !potRaw) continue;
+    let rhoRaw = txtRhoRaw || binRhoRaw;
+    if (txtRhoRaw && binRhoRaw) {
+      rhoRaw = {
+        ...txtRhoRaw,
+        cellVectors: txtRhoRaw.cellVectors || binRhoRaw.cellVectors,
+        atoms: txtRhoRaw.atoms?.length ? txtRhoRaw.atoms : binRhoRaw.atoms,
+        valenceMap: { ...(binRhoRaw.valenceMap || {}), ...(txtRhoRaw.valenceMap || {}) },
+        appliedEfield: binRhoRaw.appliedEfield || null
+      };
+    }
+
+    if (!castepText && !potRaw && !rhoRaw) continue;
     const built = _polBuildCaseFromData({
       name: b.displayName,
       folderName: b.dir ? b.dir.split("/").pop() : "",
       folderPath: b.dir || b.seed,
       seed: b.seed,
       filesLoaded: loadedNames,
-      castepText, cellText, paramText, potRaw, bandsObj
+      castepText, cellText, paramText, potRaw, rhoRaw, bandsObj
     });
     parsedBatch.push(built);
   }
 
-  // If user selected a parent folder containing BOTH GeomOpt-only folders (no Berry/ESP) AND Polarization subfolders,
-  // automatically keep ONLY the Polarization/ESP subfolders so GeomOpt parent .castep files never pollute the sweep!
-  const hasPolarCases = parsedBatch.some(c => c.polar?.hasBerry || c.pot);
-  const filteredBatch = hasPolarCases
-    ? parsedBatch.filter(c => c.polar?.hasBerry || c.pot)
+  // Only suppress an outer GeomOpt parent folder if it strictly contains child Polarization / Field / Density / ESP subfolders
+  const childDirs = parsedBatch.map(c => String(c.folderPath || "").replace(/\\/g, "/"));
+  const hasPolarOrFieldCases = parsedBatch.some(c =>
+    c.polar?.hasBerry || c.pot || c.rhoRaw || /energy|properties/i.test(c.polar?.taskType || "") ||
+    (Array.isArray(c.polar?.appliedEfield) && Math.hypot(...c.polar.appliedEfield) > 1e-6)
+  );
+  const filteredBatch = hasPolarOrFieldCases
+    ? parsedBatch.filter((c, i) => {
+        const fp = childDirs[i];
+        const hasOwnSignal = Boolean(
+          c.polar?.hasBerry || c.pot || c.rhoRaw ||
+          (Array.isArray(c.polar?.appliedEfield) && Math.hypot(...c.polar.appliedEfield) > 1e-6) ||
+          (/energy|properties/i.test(c.polar?.taskType || "") && !/geometry\s*optimisation/i.test(c.polar?.taskType || ""))
+        );
+        if (hasOwnSignal) return true;
+        const isStrictParent = childDirs.some((other, j) => j !== i && other && fp && other.startsWith(fp + "/"));
+        return !isStrictParent;
+      })
     : parsedBatch;
   const skippedNonPolar = parsedBatch.length - filteredBatch.length;
 
   let added = 0;
   for (const built of filteredBatch) {
-    // NEVER overwrite an existing case just because two separately uploaded folders share the same name
-    // (e.g. "Polarization CASTEP Energy" uploaded from MoSSe 0.1/, then MoSSe -0.1/, etc.)!
     built.name = _polDisambiguateCaseName(built.name, S.cases, built);
-    // If no explicit E-field or folder number was detected and cases already exist, assign sequential next X
-    // instead of piling every same-named upload onto X = 0!
     if (built.paramSource === "default" && S.cases.length > 0) {
       built.paramVal = S.cases.length;
     }
@@ -4205,7 +5229,7 @@ async function loadPolSweepFileList(fileList, append = true) {
 
   if (added === 0) {
     if (typeof showToast === "function") {
-      showToast("Selected files did not contain readable CASTEP *.castep or electrostatic potential data.", "warning");
+      showToast("Selected files did not contain readable CASTEP *.castep, *.castep_bin, density, or electrostatic potential data.", "warning");
     }
     return;
   }
@@ -4217,8 +5241,8 @@ async function loadPolSweepFileList(fileList, append = true) {
 
   if (typeof showToast === "function") {
     const notes = [];
-    if (skipped > 0) notes.push(`skipped ${skipped} non-essential aux/binary files`);
-    if (skippedNonPolar > 0) notes.push(`ignored ${skippedNonPolar} non-Polarization GeomOpt folder(s)`);
+    if (skipped > 0) notes.push(`skipped ${skipped} aux binary files`);
+    if (skippedNonPolar > 0) notes.push(`ignored ${skippedNonPolar} outer GeomOpt container folder(s)`);
     const noteTxt = notes.length ? ` (${notes.join("; ")})` : "";
     showToast(`Added ${added} CASTEP Polarization case(s) (${S.cases.length} total)${noteTxt}.`, "success");
   }
@@ -4243,18 +5267,33 @@ async function importActiveCastepJobToPolSweep() {
   if (job.cell_file || job.cell_text) loadedNames.push(job.cell_file || `${job.seed || "Job"}.cell`);
   if (job.param_file || job.param_text) loadedNames.push(job.param_file || `${job.seed || "Job"}.param`);
 
-  if (!potRaw && job._fileMap) {
+  let rhoRaw = null;
+  if (job._fileMap) {
     for (const [k, f] of Object.entries(job._fileMap)) {
       const low = k.toLowerCase();
-      if (low.endsWith(".cst_esp")) {
-        potRaw = parseCastepCstEspArrayBuffer(await f.arrayBuffer(), f.name, "c");
-        if (potRaw) { loadedNames.push(f.name); break; }
-      } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
-        potRaw = parseCastepPotFmtText(await f.text(), f.name, "c");
-        if (potRaw) { loadedNames.push(f.name); break; }
-      } else if (low.endsWith(".xcd")) {
-        potRaw = parseCastepPotentialXcdText(await f.text(), f.name);
-        if (potRaw) { loadedNames.push(f.name); break; }
+      if (!potRaw) {
+        if (low.endsWith(".cst_esp")) {
+          potRaw = parseCastepCstEspArrayBuffer(await f.arrayBuffer(), f.name, "c");
+          if (potRaw) loadedNames.push(f.name);
+        } else if (low.endsWith(".pot_fmt") || low.endsWith(".epot_fmt")) {
+          potRaw = parseCastepPotFmtText(await f.text(), f.name, "c");
+          if (potRaw) loadedNames.push(f.name);
+        } else if (low.endsWith(".xcd")) {
+          potRaw = parseCastepPotentialXcdText(await f.text(), f.name);
+          if (potRaw) loadedNames.push(f.name);
+        }
+      }
+      if (!rhoRaw) {
+        if (low.endsWith(".castep_bin")) {
+          rhoRaw = _polParseCastepBinFile(await f.arrayBuffer(), f.name);
+          if (rhoRaw) loadedNames.push(f.name);
+        } else if (low.endsWith(".charg_frm") || low.endsWith(".den_fmt")) {
+          rhoRaw = _polParseChargFrmOrDenFmtText(await f.text(), f.name);
+          if (rhoRaw) loadedNames.push(f.name);
+        } else if (low.endsWith(".cube")) {
+          rhoRaw = _polParseCubeDensityText(await f.text(), f.name);
+          if (rhoRaw) loadedNames.push(f.name);
+        }
       }
     }
   }
@@ -4270,6 +5309,7 @@ async function importActiveCastepJobToPolSweep() {
     cellText: job.cell_text || "",
     paramText: job.param_text || "",
     potRaw,
+    rhoRaw,
     bandsObj: job.dos_bands || job.bandstr_bands || null
   });
 
@@ -4285,35 +5325,89 @@ window.importActiveCastepJobToPolSweep = importActiveCastepJobToPolSweep;
 function loadPolSweepDemo() {
   const S = window.POL_SWEEP_STATE;
   // 9-point Janus monolayer MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)
-  // Calibrated exactly to CASTEP 2026 PBE+G06 Janus MoSSe Berry-phase output at E_z = 0:
-  //   a = 3.268226 Å, c = 18.752411 Å, V = 173.464986 Å³, A = 9.250276 Å², SG 156 (P3m1)
-  //   P_z(0) = +0.003269 C/m² (P_2D,z = +6.130 pC/m, μ_z = +0.1700 D, ΔΦ = +0.6924 eV)
-  //   Physical out-of-plane polarizability α_zz ≈ 1.27 D/(V/Å) (χ_2D ≈ 5.19 Å, ε_⊥ ≈ 4.96, Laturia et al. 2018)
+  // Models authentic CASTEP workflow:
+  //   E = 0.0 V/Å : CASTEP Properties (Berry-phase P + ρ̄(z) + V(z) + E_tot)
+  //   E != 0.0 V/Å: CASTEP Energy (no Berry block; E_tot(Ez) Stark curve + ρ̄(z) density + field-ramped V(z)!)
   const fields = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8];
   const cLen = 18.752411;
   const vol = 173.464986;
-  const pz0 = 0.003269;          // C/m² at E = 0
-  const dpz_dE = 0.02450;        // C/m² per (V/Å) -> dP_2D/dE = 45.94 pC/m/(V/Å), α_zz = 1.27 D/(V/Å), ε_⊥ ≈ 4.96
-  const dpz2 = -0.0009;          // gentle quadratic hyperpolarizability
+  const areaXY = 9.250276;
+  const pz0 = 0.003269;          // C/m² at E = 0 -> P_2D = 6.130 pC/m, mu_z = 0.1700 D
+  const dpz_dE = 0.02450;        // C/m² per (V/Å) -> alpha_zz = 1.274 D/(V/Å), chi_2D = 5.19 Å, eps_perp = 4.96
+  const dpz2 = -0.0009;          // subtle hyperpolarizability
   const eCor0 = -757.916004;
   const ef0 = -3.844841;
 
+  // Convert P_3D coefficients directly to exact dipole polynomial p(E) [e*A] so Methods 1, 2, 3 & Berry agree!
+  const p3dToEa = (vol * POL_CM2_TO_DEBYE_PER_A3) / PP_E_ANG_TO_DEBYE;
+  const mu0Ea = pz0 * p3dToEa;
+  const mu1Ea = dpz_dE * p3dToEa;
+  const mu2Ea = dpz2 * p3dToEa;
+
+  const wS = 0.416806, wMo = 0.500000, wSe = 0.590948;
+  const zSA = wS * cLen, zSeA = wSe * cLen;
+  const z0Ion = (6 * wS + 6 * wMo + 6 * wSe) / 18 * cLen;
+  const nzRho = 180;
+  const dzRho = cLen / nzRho;
+  const normGauss = (wCenter, sigA) => {
+    const arr = new Float64Array(nzRho);
+    let sum = 0;
+    for (let k = 0; k < nzRho; k++) {
+      let dw = (k / nzRho) - wCenter;
+      dw -= Math.round(dw);
+      const zDiff = dw * cLen;
+      arr[k] = Math.exp(-0.5 * (zDiff / sigA) * (zDiff / sigA));
+      sum += arr[k];
+    }
+    for (let k = 0; k < nzRho; k++) arr[k] = (arr[k] / sum) * cLen; // e/Å per 1 e when divided by cLen? Wait: rhoCell has sum/nz = Ne -> * nz / sum!
+    return arr;
+  };
+  const gCellUnit = (wCenter, sigA) => {
+    const raw = normGauss(wCenter, sigA);
+    let s = 0;
+    for (let k = 0; k < nzRho; k++) s += raw[k];
+    const out = new Float64Array(nzRho);
+    const fac = nzRho / Math.max(1e-12, s); // mean(out) == 1.0 -> rhoCell = Ne * out integrates to Ne!
+    for (let k = 0; k < nzRho; k++) out[k] = raw[k] * fac;
+    return out;
+  };
+  const gS = gCellUnit(wS, 0.58);
+  const gMo = gCellUnit(wMo, 0.72);
+  const gSe = gCellUnit(wSe, 0.62);
+  // Precompute discrete basis dipole moment for 1 e centered on each shell
+  const momOf = (gArr) => {
+    let m = 0;
+    for (let k = 1; k < nzRho; k++) {
+      const zP = (k - 1) * dzRho, zC = k * dzRho;
+      m += 0.5 * (((zP - z0Ion) * gArr[k - 1] + (zC - z0Ion) * gArr[k]) / cLen) * dzRho;
+    }
+    return m;
+  };
+  const mS = momOf(gS), mMo = momOf(gMo), mSe = momOf(gSe);
+  const mIonSum = 6 * (wS * cLen - z0Ion) + 6 * (wMo * cLen - z0Ion) + 6 * (wSe * cLen - z0Ion);
+  const mBaseElec = 6 * mS + 6 * mMo + 6 * mSe;
+
   S.cases = fields.map((Ez) => {
+    const isZeroField = Math.abs(Ez) < 1e-6;
     const pzTot = pz0 + dpz_dE * Ez + dpz2 * Ez * Ez;
     const pzIon = 0.044681 + 0.0046 * Ez;
     const pzEl  = pzTot - pzIon;
-    const pxTot = -0.174279 + 0.0004 * Ez;
-    const pyTot =  0.301860 - 0.0007 * Ez;
+    const pxTot = -0.174279;
+    const pyTot =  0.301860;
     const p2dZ = pzTot * cLen * 100.0;
-    const muEa = (pzTot * vol * POL_CM2_TO_DEBYE_PER_A3) / PP_E_ANG_TO_DEBYE;
-    // Stark shift ΔE = -μ0*E - 0.5*α_eA*E² (in eV)
-    const mu0Ea = 0.03539;
-    const alphaEa = 1.274 / PP_E_ANG_TO_DEBYE;
-    const eCor = eCor0 - mu0Ea * Ez - 0.5 * alphaEa * Ez * Ez;
-    const dipDe = 0.00054 * Math.pow(Math.max(0.05, Math.abs(pzTot / pz0)), 1.9);
+    // Exact Stark integral: E_tot(E) = E_0 - mu0*E - 0.5*mu1*E^2 - (1/3)*mu2*E^3
+    const eCor = eCor0 - mu0Ea * Ez - 0.5 * mu1Ea * Ez * Ez - (1 / 3) * mu2Ea * Ez * Ez * Ez;
+    const muTargetEa = mu0Ea + mu1Ea * Ez + mu2Ea * Ez * Ez;
+    const dipDe = isZeroField ? 0.00054 : 0;
     const ef = ef0 + 0.042 * Ez;
 
-    // Hirshfeld & Mulliken charges + Hellmann-Feynman forces F_i,z ≈ Z*_i,zz * E_z
+    // Construct self-consistent 1D charge density grid ρ̄_cell(z) [mean == 18 e] giving exact μ_z = muTargetEa!
+    const deltaQ = ((mIonSum - mBaseElec) - muTargetEa) / Math.max(1e-6, mSe - mS);
+    const rhoCellZ = new Float64Array(nzRho);
+    for (let k = 0; k < nzRho; k++) {
+      rhoCellZ[k] = (6 - deltaQ) * gS[k] + 6 * gMo[k] + (6 + deltaQ) * gSe[k];
+    }
+
     const qH_S  = -0.330 - 0.058 * Ez;
     const qH_Se = -0.260 + 0.064 * Ez;
     const qH_Mo = -(qH_S + qH_Se);
@@ -4324,47 +5418,50 @@ function loadPolSweepDemo() {
     const fz_S  = -0.00277 - 0.42 * Ez;
     const fz_Se =  0.00358 + 0.39 * Ez;
     const fz_Mo = -(fz_S + fz_Se);
-
-    // Subtle field-induced bond stretch (inverse piezoelectric d33)
     const dSMo = 2.44097 - 0.0035 * Ez;
     const dSeMo = 2.53304 + 0.0042 * Ez;
 
-    // Synthetic smooth V(z) potential profile with accurate Helmholtz ΔΦ = vacLeft - vacRight = P_2D,z / ε0
-    // Deep realistic DFT nuclear wells (~32–40 eV) so |ΔΦ| stays well below the 16% vacuum detection threshold across ±0.8 V/Å
+    // Synthetic V(z) profile INCLUDING realistic external electric-field sawtooth slope (+Ez*(z - zMid)) inside vacuum!
     const dPhiEv = p2dZ / PP_EPS0_PC_PER_M_V;
-    const nZ = 160;
+    const nZ = 180;
     const xRaw = [], vRawEv = [];
     for (let i = 0; i <= nZ; i++) {
       const u = i / nZ;
-      // Slab centered at u = 0.50: S at 0.417, Mo at 0.500, Se at 0.591 (matching user's Polarization.castep!)
-      const gS  = -30.5 * Math.exp(-Math.pow((u - 0.417) / 0.026, 2));
-      const gMo = -42.0 * Math.exp(-Math.pow((u - 0.500) / 0.030, 2));
-      const gSe = -28.5 * Math.exp(-Math.pow((u - 0.591) / 0.027, 2));
-      const step = -0.5 * dPhiEv * Math.tanh((u - 0.50) / 0.052);
-      // Periodic kink smoothly returning at u=0/1 (CASTEP self-consistent dipole plane)
-      const vacBase = 2.0 + step - (u < 0.025 ? (-0.5 * dPhiEv * (1 - u / 0.025)) : (u > 0.975 ? (0.5 * dPhiEv * (1 - (1 - u) / 0.025)) : 0));
+      const zA = u * cLen;
+      const gSp = -30.5 * Math.exp(-Math.pow((u - wS) / 0.025, 2));
+      const gMop = -42.0 * Math.exp(-Math.pow((u - wMo) / 0.029, 2));
+      const gSep = -28.5 * Math.exp(-Math.pow((u - wSe) / 0.026, 2));
+      const step = -0.5 * dPhiEv * Math.tanh((u - 0.50) / 0.048);
+      // CASTEP external electric field ramp across [0.04..0.96], sawtooth wrapping cleanly at boundaries u = 0, 1
+      let uSaw = u - 0.5;
+      if (u < 0.04) uSaw = (u / 0.04) * (-0.46);
+      else if (u > 0.96) uSaw = ((1 - u) / 0.04) * 0.46;
+      const extRamp = Ez * uSaw * cLen * 0.92; // vacuum ramp (partially screened across periodic cell)
       xRaw.push(u);
-      vRawEv.push(vacBase + gS + gMo + gSe);
+      vRawEv.push(2.0 + step + extRamp + gSp + gMop + gSep);
     }
 
     const polar = {
-      hasBerry: true,
-      recipRows: [
-        { label: "G_1", dir: [1, 0, 0], elec: -0.089763, ionic: 0.251226, total: 0.161463 + 0.0002 * Ez, quantum: 0.5228 },
-        { label: "G_2", dir: [0, 1, 0], elec: -0.648735, ionic: 0.675021, total: 0.026286 - 0.0003 * Ez, quantum: 0.6750 },
+      taskType: isZeroField ? "Properties" : "Energy",
+      hasBerry: isZeroField,
+      totalElectrons: 18,
+      valenceMap: { S: 6, Mo: 6, Se: 6 },
+      recipRows: isZeroField ? [
+        { label: "G_1", dir: [1, 0, 0], elec: -0.089763, ionic: 0.251226, total: 0.161463, quantum: 0.5228 },
+        { label: "G_2", dir: [0, 1, 0], elec: -0.648735, ionic: 0.675021, total: 0.026286, quantum: 0.6750 },
         { label: "G_3", dir: [0, 0, 1], elec: pzEl, ionic: pzIon, total: pzTot, quantum: 3.4641 }
-      ],
-      cartCm2: {
+      ] : [],
+      cartCm2: isZeroField ? {
         ionic: [-0.251226, 0.435136, pzIon],
         elec:  [pxTot + 0.251226, pyTot - 0.435136, pzEl],
         total: [pxTot, pyTot, pzTot]
-      },
-      cartBohr: {
+      } : null,
+      cartBohr: isZeroField ? {
         ionic: [-0.251226 / PP_E_BOHR2_TO_CM2, 0.435136 / PP_E_BOHR2_TO_CM2, pzIon / PP_E_BOHR2_TO_CM2],
         elec:  [(pxTot + 0.251226) / PP_E_BOHR2_TO_CM2, (pyTot - 0.435136) / PP_E_BOHR2_TO_CM2, pzEl / PP_E_BOHR2_TO_CM2],
         total: [pxTot / PP_E_BOHR2_TO_CM2, pyTot / PP_E_BOHR2_TO_CM2, pzTot / PP_E_BOHR2_TO_CM2]
-      },
-      dipoleCorrMode: "SELF CONSISTENT",
+      } : null,
+      dipoleCorrMode: isZeroField ? "SELF CONSISTENT" : "NONE",
       dipoleCorrDir: "Z",
       dipoleCorrEnergyEv: dipDe,
       appliedEfield: [0, 0, Ez],
@@ -4379,14 +5476,14 @@ function loadPolSweepDemo() {
       cellVectors: [[3.268226, 0, 0], [-1.634113, 2.830367, 0], [0, 0, cLen]],
       latticeParams: { a: 3.268226, b: 3.268226, c: cLen, alpha: 90, beta: 90, gamma: 120 },
       cellVolA3: vol,
-      cellAreaA2: 9.250276,
+      cellAreaA2: areaXY,
       spaceGroup: "156: P3m1",
       activeSpaceGroup: "156: P3m1",
       formula: "SSeMo",
       atoms: [
-        { el: "S",  ion: 1, u: 0.666667, v: 0.333333, w: 0.416806 },
-        { el: "Mo", ion: 1, u: 0.333333, v: 0.666667, w: 0.500000 },
-        { el: "Se", ion: 1, u: 0.666667, v: 0.333333, w: 0.590948 }
+        { el: "S",  ion: 1, u: 0.666667, v: 0.333333, w: wS },
+        { el: "Mo", ion: 1, u: 0.333333, v: 0.666667, w: wMo },
+        { el: "Se", ion: 1, u: 0.666667, v: 0.333333, w: wSe }
       ],
       forces: [
         { el: "S",  ion: 1, fx: 0, fy: 0, fz: fz_S },
@@ -4419,25 +5516,43 @@ function loadPolSweepDemo() {
       titleText: `Janus MoSSe V(z) at E_z = ${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`
     };
     const pot = _ppProcessPotentialCurve(potRaw, crys, {
-      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw", fallbackFermiEv: ef
+      autoCenter: true, flipZ: false, shiftPct: 0, zeroRef: "raw",
+      fallbackFermiEv: ef, subtractExtField: (S.vacSubMode !== "off")
     });
-    const tag = Ez === 0 ? "E=0.0 (Pristine)" : `E=${Ez > 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`;
+    const rhoRaw = {
+      sourceFile: `MoSSe_E${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}.castep_bin`,
+      sourceFormat: "CASTEP Binary (.castep_bin)",
+      nx: 30, ny: 30, nz: nzRho,
+      rhoCellZ,
+      rawUnit: "e/cell",
+      cellVectors: polar.cellVectors,
+      atoms: polar.atoms,
+      valenceMap: polar.valenceMap,
+      appliedEfield: [0, 0, Ez]
+    };
+    const tag = isZeroField ? "E=0.0 (Berry)" : `E=${Ez > 0 ? "+" : ""}${Ez.toFixed(1)} V/Å`;
     return {
       id: `pol_demo_${Ez}`,
       name: `MoSSe_${tag}`,
       folderName: `MoSSe_Ez_${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}`,
       folderPath: `MoSSe_Efield_Sweep/Ez_${Ez >= 0 ? "+" : ""}${Ez.toFixed(1)}`,
-      seed: "Polarization",
+      seed: isZeroField ? "MoSSe_Properties" : "MoSSe_Energy",
       paramVal: Ez,
       paramSource: "EXTERNAL_EFIELD",
       enabled: true,
-      filesLoaded: ["Polarization.castep", "Polarization.cell", "Polarization.param", `MoSSe_Ez_${Ez.toFixed(1)}.cst_esp`],
-      polar, crys, potRaw, pot, metrics: null, isDemo: true
+      filesLoaded: [
+        isZeroField ? "MoSSe_E0.castep" : `MoSSe_E${Ez.toFixed(1)}.castep`,
+        `MoSSe_E${Ez.toFixed(1)}.castep_bin`,
+        `MoSSe_E${Ez.toFixed(1)}.cst_esp`
+      ],
+      polar, crys, potRaw, pot, rhoRaw, rhoProfile: null, bandsObj: null, metrics: null, isDemo: true
     };
   });
 
   S.paramName = "Electric field";
   S.paramUnit = "V/Å";
+  S.methodMode = "auto";
+  S.vacSubMode = "auto";
   S.axis = "z";
   S.unit = "p2d";
   S.dEffA = 6.50;
@@ -4446,7 +5561,7 @@ function loadPolSweepDemo() {
   _polRecomputeAll();
   renderPolSweepAll();
   if (typeof showToast === "function") {
-    showToast("Loaded 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å, calibrated to CASTEP 2026)!", "success");
+    showToast("Loaded 9-point Janus MoSSe Sweep: E=0 Berry Properties + E≠0 Energy, ρ̄(z) & field-subtracted V(z)!", "success");
   }
 }
 window.loadPolSweepDemo = loadPolSweepDemo;
@@ -4657,6 +5772,9 @@ function _polSyncControlInputs() {
     if (el.type === "checkbox") el.checked = Boolean(v);
     else el.value = String(v);
   };
+  setV("pol-method-select", S.methodMode || "auto");
+  setV("pol-vac-sub-select", S.vacSubMode || "auto");
+  setV("pol-active-left-select", S.activeLeftMode || "auto");
   setV("pol-axis-select", S.axis);
   setV("pol-unit-select", S.unit);
   setV("pol-deff-input", S.dEffA.toFixed(2));
@@ -4671,6 +5789,9 @@ function _polSyncControlInputs() {
 
 function resetPolSweepSettings() {
   const S = window.POL_SWEEP_STATE;
+  S.methodMode = "auto";
+  S.vacSubMode = "auto";
+  S.activeLeftMode = "auto";
   S.axis = "z";
   S.unit = "p2d";
   S.dEffA = 6.50;
@@ -4693,6 +5814,8 @@ window.resetPolSweepSettings = resetPolSweepSettings;
 
 function onPolSweepControlChange() {
   const S = window.POL_SWEEP_STATE;
+  S.methodMode = document.getElementById("pol-method-select")?.value || "auto";
+  S.vacSubMode = document.getElementById("pol-vac-sub-select")?.value || "auto";
   S.axis = document.getElementById("pol-axis-select")?.value || "z";
   S.unit = document.getElementById("pol-unit-select")?.value || "p2d";
   const deff = parseFloat(document.getElementById("pol-deff-input")?.value);
@@ -4706,6 +5829,13 @@ function onPolSweepControlChange() {
   renderPolSweepAll();
 }
 window.onPolSweepControlChange = onPolSweepControlChange;
+
+function onPolActiveLeftModeChange(val) {
+  const S = window.POL_SWEEP_STATE;
+  S.activeLeftMode = ["auto", "rho", "berry", "slab"].includes(val) ? val : "auto";
+  _polDrawMainCanvas();
+}
+window.onPolActiveLeftModeChange = onPolActiveLeftModeChange;
 
 function onPolSweepParamMetaChange() {
   const S = window.POL_SWEEP_STATE;
@@ -4778,6 +5908,8 @@ function setPolSweepView(view) {
   document.querySelectorAll("#pol-view-tab-bar .sv-view-tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-pol-view") === S.activeView);
   });
+  const leftSel = document.getElementById("pol-active-left-select");
+  if (leftSel) leftSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
   syncPolSweepZoomUI();
   _polDrawMainCanvas();
 }
@@ -5639,6 +6771,189 @@ function _polDrawSlabProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(b)",
   return { id: "SLAB_VIEW", px, py, pw, ph, yLo: zLo, yHi: zHi, baseX: [0, 1], baseY: [zLoBase, zHiBase], lockX: true };
 }
 
+function _polDrawChargeDensityProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix = "(a)", vpOrZoom = null) {
+  const rho = c.rhoProfile;
+  const ff = st.fontFamily || '"Times New Roman", Times, serif';
+  if (!rho || !rho.pts?.length) {
+    const gEmpty = _polDrawBoxAxes(
+      ctx, x0 + 68, y0 + 44, w - 136, h - 100,
+      0, c.crys.cLen || 18.0, 0, 10,
+      "Distance z (Å)", "Planar Charge ρ̄(z) (e/Å)",
+      `${titlePrefix} Planar-Averaged Charge Density ρ̄(z)`, st, { vp: vpOrZoom }
+    );
+    ctx.save();
+    ctx.fillStyle = "#475569";
+    ctx.font = `700 12.5px ${ff}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("No density grid loaded (*.castep_bin / *.charg_frm / *.den_fmt / *.cube)", gEmpty.px + gEmpty.pw * 0.5, gEmpty.py + gEmpty.ph * 0.5);
+    ctx.restore();
+    return { id: "RHO_PROFILE", ...gEmpty };
+  }
+
+  let rMax = 0.5;
+  let dMin = 0, dMax = 0;
+  for (const p of rho.pts) {
+    if (p.rhoLin > rMax) rMax = p.rhoLin;
+    if (p.cumDipoleEa < dMin) dMin = p.cumDipoleEa;
+    if (p.cumDipoleEa > dMax) dMax = p.cumDipoleEa;
+  }
+  const yHiBase = rMax * 1.24;
+  const g = _polDrawBoxAxes(
+    ctx, x0 + 68, y0 + 44, w - 136, h - 100,
+    0, rho.cLen, 0, yHiBase,
+    "Distance z (Å)", "Planar Charge ρ̄(z) (e/Å)",
+    `${titlePrefix} Planar Charge ρ̄(z) & Cumulative p_{z}(z)`,
+    st, { rightAxis: true, vp: vpOrZoom, minYFloor: 0 }
+  );
+
+  const dSpan = Math.max(0.05, dMax - dMin);
+  const dLoBase = dMin - dSpan * 0.22;
+  const dHiBase = dMax + dSpan * 0.24;
+  const [dLo, dHi] = (vpOrZoom && typeof vpOrZoom === "object" && typeof PlotViewportEngine !== "undefined")
+    ? PlotViewportEngine.applyRange(dLoBase, dHiBase, vpOrZoom, "y")
+    : [dLoBase, dHiBase];
+  const toYR = (v) => g.py + g.ph - ((v - dLo) / Math.max(1e-9, dHi - dLo)) * g.ph;
+
+  const rhoPtsSamples = [];
+  ctx.save();
+  _polClipPlotBox(ctx, g);
+
+  // Shade excluded sawtooth boundary bands cleanly
+  const xIntL = g.toX(rho.zIntL), xIntR = g.toX(rho.zIntR);
+  ctx.fillStyle = "rgba(217, 119, 6, 0.08)";
+  ctx.fillRect(g.px, g.py, Math.max(0, xIntL - g.px), g.ph);
+  ctx.fillRect(xIntR, g.py, Math.max(0, g.px + g.pw - xIntR), g.ph);
+  ctx.strokeStyle = "rgba(217, 119, 6, 0.55)";
+  ctx.lineWidth = 1.0; ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(xIntL, g.py); ctx.lineTo(xIntL, g.py + g.ph);
+  ctx.moveTo(xIntR, g.py); ctx.lineTo(xIntR, g.py + g.ph);
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Shaded area + blue curve for ρ̄(z)
+  const polyRho = [];
+  ctx.beginPath();
+  ctx.moveTo(g.toX(rho.pts[0].zA), g.toY(0));
+  rho.pts.forEach(p => {
+    const sx = g.toX(p.zA), sy = g.toY(p.rhoLin);
+    polyRho.push([sx, sy]);
+    ctx.lineTo(sx, sy);
+  });
+  ctx.lineTo(g.toX(rho.pts[rho.pts.length - 1].zA), g.toY(0));
+  ctx.closePath();
+  ctx.fillStyle = "rgba(37, 99, 235, 0.14)";
+  ctx.fill();
+
+  ctx.strokeStyle = "#2563eb";
+  ctx.lineWidth = Math.max(1.8, st.lineWidth || 1.8);
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  polyRho.forEach(([sx, sy], idx) => {
+    if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.stroke();
+  if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyRho, g.px, g.py, g.pw, g.ph, rhoPtsSamples, 9);
+
+  // Atom vertical markers & Z_I pills near top of plot (also add obstacle samples so legend never overlaps!)
+  rho.atomsShifted.forEach((a, idx) => {
+    const ax = g.toX(a.zA);
+    if (ax < g.px + 4 || ax > g.px + g.pw - 4) return;
+    const col = (PP_CPK[a.el] || { fill: "#64748b" }).fill;
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath(); ctx.moveTo(ax, g.py + 22); ctx.lineTo(ax, g.py + g.ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    const rowY = g.py + 13 + (idx % 2) * 14;
+    _polDrawPillLabel(ctx, `${a.label}(${a.zVal})`, ax, rowY, {
+      font: `700 ${Math.max(9.5, st.legendSize - 1)}px ${ff}`,
+      fontPx: Math.max(9.5, st.legendSize - 1),
+      color: "#0f172a",
+      bg: "rgba(255,255,255,0.92)",
+      border: col,
+      align: "center", valign: "middle", padX: 3, padY: 1
+    });
+    for (let dx = -24; dx <= 24; dx += 12) rhoPtsSamples.push([ax + dx, rowY]);
+  });
+
+  // Zero reference line for right cumulative dipole axis
+  if (dLo < 0 && dHi > 0) {
+    const py0 = toYR(0);
+    ctx.strokeStyle = "rgba(220, 38, 38, 0.30)";
+    ctx.lineWidth = 1.0; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(g.px, py0); ctx.lineTo(g.px + g.pw, py0); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Crimson curve for cumulative net dipole p_z(z) (e·Å)
+  const polyDip = [];
+  ctx.strokeStyle = "#dc2626";
+  ctx.lineWidth = Math.max(1.8, (st.lineWidth || 1.8) * 1.05);
+  ctx.beginPath();
+  rho.pts.forEach((p, idx) => {
+    const sx = g.toX(p.zA), sy = toYR(p.cumDipoleEa);
+    polyDip.push([sx, sy]);
+    if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.stroke();
+  if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyDip, g.px, g.py, g.pw, g.ph, rhoPtsSamples, 9);
+  ctx.restore();
+
+  // Right Y-axis ticks & label for cumulative p_z(z)
+  ctx.save();
+  const rTk = _polNiceTicks(dLo, dHi, 5);
+  ctx.fillStyle = "#b91c1c";
+  ctx.strokeStyle = "#b91c1c";
+  ctx.font = `${st.tickSize}px ${ff}`;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  for (const rv of rTk.ticks) {
+    const gy = toYR(rv);
+    if (gy < g.py || gy > g.py + g.ph) continue;
+    if (st.tickDir !== "none") {
+      ctx.beginPath(); ctx.moveTo(g.px + g.pw, gy); ctx.lineTo(g.px + g.pw - 5, gy); ctx.stroke();
+    }
+    ctx.fillText(_polFmtTick(rv, rTk.step), g.px + g.pw + 6, gy);
+  }
+  ctx.save();
+  ctx.translate(g.px + g.pw + 50, g.py + g.ph * 0.5);
+  ctx.rotate(Math.PI / 2);
+  ctx.font = `${st.boldAxes ? "700 " : ""}${st.axisLabelSize}px ${ff}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  _polDrawSci(ctx, "Cumulative Dipole p_{z}(z) (e·Å)", 0, 0);
+  ctx.restore();
+  ctx.restore();
+
+  // Smart Legend Callout Box avoiding density, dipole & atom pill obstacles!
+  ctx.save();
+  const lPx = Math.max(9.3, st.legendSize - 0.8);
+  ctx.font = `${lPx}px ${ff}`;
+  const infoLines = [
+    `P_{2D,ρ̄} = ${_polFmtSciSigned(rho.p2DpCm, 2)} pC/m`,
+    `μ_{z} = ${_polFmtSciSigned(rho.muDebye, 4)} D`,
+    `∫ρ̄dz=${rho.qElecInt.toFixed(3)} / ΣZ=${rho.qIonSum} e`,
+    `Blue: ρ̄(z) • Red: p_{z}(z)`
+  ];
+  const bw = Math.min(g.pw * 0.46, Math.max(...infoLines.map(l => _polMeasureSci(ctx, l))) + 14);
+  const lineH = lPx + 4;
+  const bh = infoLines.length * lineH + 7;
+  const pos = window.PlotLegendPlacer
+    ? PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, bw, bh, rhoPtsSamples, { prefer: "tl", pad: 7 })
+    : { x: g.px + 7, y: g.py + 7 };
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 0.95;
+  ctx.fillRect(pos.x, pos.y, bw, bh);
+  ctx.strokeRect(pos.x, pos.y, bw, bh);
+  ctx.fillStyle = st.inkColor;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  infoLines.forEach((l, li) => _polDrawSci(ctx, l, pos.x + 7, pos.y + 3.5 + (li + 0.5) * lineH));
+  ctx.restore();
+
+  return { id: "RHO_PROFILE", ...g, rho };
+}
+
 function _polDrawMainCanvas() {
   const S = window.POL_SWEEP_STATE;
   const canvas = document.getElementById("pol-main-canvas");
@@ -5713,15 +7028,23 @@ function _polDrawMainCanvas() {
   const halfW = Math.floor(width * 0.5);
 
   if (S.activeView === "sweep_p") {
+    const methTag = { berry: "Berry", energy_deriv: "−(1/A)∂E/∂E_{z}", charge_density: "Planar ρ̄(z)", esp_step: "ε_{0}ΔΦ" }[sum.resolvedMethod] || "";
     if (enabledSorted.length < 2 || sum.distinctX < 2) {
-      // Single-case rich Berry + Slab visualization
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
-      const gB = _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
+      // Single-case rich left visualization + Slab/V(z) right panel
+      const gA = (activeCase.metrics.hasRho && !activeCase.metrics.hasBerry)
+        ? _polDrawChargeDensityProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA)
+        : _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
+      const gB = (activeCase.pot && typeof _ppDrawPotentialPanel === "function" && !activeCase.metrics.hasBerry)
+        ? _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, {
+            crys: activeCase.crys, pot: activeCase.pot, polar: activeCase.polar,
+            opts: { xUnit: "ang", showFermiVac: true, annotMode: "vac", showInset: true, flipZ: false, zeroRef: "raw", curveColor: "#7c5cb8", vpOverride: vpB }
+          }, st)
+        : _polDrawSlabProfilePanel(ctx, halfW, 0, width - halfW, height, activeCase, st, "(b)", vpB);
       S.panelGeoms.push(gA, gB);
     } else {
       // PANEL (a): Primary Polarization / Dipole vs Sweep X
       const xs = enabledSorted.map(c => c.paramVal);
-      const ys = enabledSorted.map(c => c.metrics.primaryVal);
+      const ys = enabledSorted.map(c => c.metrics.primaryVal).filter(Number.isFinite);
       const xMin = Math.min(...xs), xMax = Math.max(...xs);
       const xPad = Math.max(0.05, (xMax - xMin) * 0.10);
 
@@ -5735,13 +7058,19 @@ function _polDrawMainCanvas() {
           if (Number.isFinite(dIon)) yPool.push(dIon);
         });
       }
-      const yMin = Math.min(...yPool), yMax = Math.max(...yPool);
+      // Include E=0 Berry reference point on sweep if active method is not pure Berry
+      const berryRefCases = sum.resolvedMethod !== "berry" ? enabledSorted.filter(c => c.metrics.hasBerry && Number.isFinite(c.metrics.p2dBerryZ)) : [];
+      berryRefCases.forEach(c => {
+        const bVal = _polConvertFromP3d(c.metrics.unwrappedP3dBerryZ ?? c.metrics.p3dBerryZ, c.crys, S.dEffA, S.unit);
+        if (Number.isFinite(bVal)) yPool.push(bVal);
+      });
+      const yMin = yPool.length ? Math.min(...yPool) : -1, yMax = yPool.length ? Math.max(...yPool) : 1;
       const yPad = Math.max(1e-4, (yMax - yMin) * 0.16);
       const gA = _polDrawBoxAxes(
         ctx, 76, 44, halfW - 100, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
         xUnitLbl, `${meta.sci} (${meta.unit})`,
-        `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, vp: vpA }
+        methTag ? `(a) ${meta.sci} vs ${S.paramName} [${methTag}]` : `(a) ${meta.sci} vs ${S.paramName}`, st, { zeroXLine: true, vp: vpA }
       );
 
       ctx.save();
@@ -5755,10 +7084,12 @@ function _polDrawMainCanvas() {
           ctx.lineWidth = Math.max(1.4, st.lineWidth * 0.85);
           ctx.setLineDash(dash);
           ctx.beginPath();
+          let started = false;
           enabledSorted.forEach((c, idx) => {
+            if (!Number.isFinite(vals[idx])) return;
             const sx = gA.toX(c.paramVal), sy = gA.toY(vals[idx]);
             poly.push([sx, sy]);
-            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
           ctx.setLineDash([]);
@@ -5788,16 +7119,19 @@ function _polDrawMainCanvas() {
         ctx.strokeStyle = "#4f46e5";
         ctx.lineWidth = st.lineWidth;
         ctx.beginPath();
-        enabledSorted.forEach((c, idx) => {
+        let started = false;
+        enabledSorted.forEach((c) => {
+          if (!Number.isFinite(c.metrics.primaryVal)) return;
           const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
           poly.push([sx, sy]);
-          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
         });
         ctx.stroke();
         if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, sweepAPts, 9);
       }
 
       enabledSorted.forEach(c => {
+        if (!Number.isFinite(c.metrics.primaryVal)) return;
         const sx = gA.toX(c.paramVal), sy = gA.toY(c.metrics.primaryVal);
         sweepAPts.push([sx, sy]);
         const isAct = (c === activeCase);
@@ -5822,6 +7156,26 @@ function _polDrawMainCanvas() {
           });
         }
       });
+
+      // Overlay gold star for E=0 Berry-phase benchmark when active method is Energy/Charge/ESP
+      berryRefCases.forEach(c => {
+        const bVal = _polConvertFromP3d(c.metrics.unwrappedP3dBerryZ ?? c.metrics.p3dBerryZ, c.crys, S.dEffA, S.unit);
+        if (!Number.isFinite(bVal)) return;
+        const sx = gA.toX(c.paramVal), sy = gA.toY(bVal);
+        ctx.save();
+        ctx.fillStyle = "#f59e0b";
+        ctx.strokeStyle = "#78350f";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 7.5 : 3.4;
+          const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+          const px = sx + r * Math.cos(ang), py = sy + r * Math.sin(ang);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      });
       ctx.restore();
 
       // Fit & Dielectric Response Callout Box (auto-avoids curves on zoom/pan!)
@@ -5840,6 +7194,7 @@ function _polDrawMainCanvas() {
           const epsStr = sum.epsEff !== null ? `  •  ${epsSci} = ${sum.epsEff.toFixed(2)}` : "";
           lines.push(`χ_{2D} = ${sum.chi2dA.toFixed(2)} Å${epsStr}`);
         }
+        if (berryRefCases.length) lines.push("★ Star: Berry Phase E = 0");
         if (S.showDecomp) lines.push("Blue dashed: ΔP_{el} • Amber dotted: ΔP_{ion}");
         const boxFontPx = Math.max(10.5, st.legendSize);
         ctx.font = `${boxFontPx}px ${st.fontFamily}`;
@@ -5863,41 +7218,57 @@ function _polDrawMainCanvas() {
       ctx.restore();
       S.panelGeoms.push({ id: "SWEEP_P", ...gA, cases: enabledSorted });
 
-      // PANEL (b): Relative Energy ΔE_cor(X) (meV) & Dipole Step ΔΦ(X) (eV)
+      // PANEL (b): Relative Energy ΔE_tot(X) (meV) + Stark Fit + Dipole Step ΔΦ(X) (eV)
       const eCases = enabledSorted.filter(c => c.metrics.eCorEv !== null);
       const hasE = eCases.length >= 2 && sum.eRef !== null;
       const yB_vals = hasE
         ? eCases.map(c => (c.metrics.eCorEv - sum.eRef) * 1000.0)
-        : enabledSorted.map(c => c.metrics.dPhiBerryEv);
-      const yBMin = Math.min(...yB_vals), yBMax = Math.max(...yB_vals);
+        : enabledSorted.map(c => c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv).filter(Number.isFinite);
+      const yBMin = yB_vals.length ? Math.min(...yB_vals) : -1, yBMax = yB_vals.length ? Math.max(...yB_vals) : 1;
       const yBPad = Math.max(0.5, (yBMax - yBMin) * 0.18);
       const gB = _polDrawBoxAxes(
         ctx, halfW + 70, 44, width - halfW - 138, height - 100,
         xMin - xPad, xMax + xPad, yBMin - yBPad, yBMax + yBPad,
-        xUnitLbl, hasE ? "Relative Energy ΔE_{cor} (meV)" : "Helmholtz Step ΔΦ (eV)",
-        hasE ? "(b) Stark Energy ΔE_{cor} & Helmholtz ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
+        xUnitLbl, hasE ? "Relative Energy ΔE_{tot} (meV)" : "Helmholtz Step ΔΦ (eV)",
+        hasE ? "(b) Stark Energy ΔE_{tot}(E_{z}) & ΔΦ" : "(b) Helmholtz Potential Step ΔΦ(X)",
         st, { zeroXLine: true, rightAxis: hasE, vp: vpB }
       );
 
       ctx.save();
       _polClipPlotBox(ctx, gB);
-      const bCases = hasE ? eCases : enabledSorted;
+      const bCases = hasE ? eCases : enabledSorted.filter(c => Number.isFinite(c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv));
       const sweepBPts = [];
       const polyB1 = [];
-      ctx.strokeStyle = "#0f766e";
-      ctx.lineWidth = st.lineWidth;
-      ctx.beginPath();
-      bCases.forEach((c, idx) => {
-        const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
-        const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
-        polyB1.push([sx, sy]);
-        if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-      });
-      ctx.stroke();
+      if (hasE && sum.energyFit) {
+        ctx.strokeStyle = "#0f766e";
+        ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        const stepsE = 120;
+        for (let i = 0; i <= stepsE; i++) {
+          const xv = xMin + (i / stepsE) * (xMax - xMin);
+          const ev = (sum.energyFit.evalEvFn(xv * sum.energyFit.eUnitToVA) - sum.eRef) * 1000.0;
+          const sx = gB.toX(xv), sy = gB.toY(ev);
+          polyB1.push([sx, sy]);
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      } else if (bCases.length) {
+        ctx.strokeStyle = "#0f766e";
+        ctx.lineWidth = st.lineWidth;
+        ctx.beginPath();
+        bCases.forEach((c, idx) => {
+          const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : (c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv);
+          const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+          polyB1.push([sx, sy]);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+      }
       if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyB1, gB.px, gB.py, gB.pw, gB.ph, sweepBPts, 9);
       bCases.forEach(c => {
-        const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : c.metrics.dPhiBerryEv;
+        const yv = hasE ? (c.metrics.eCorEv - sum.eRef) * 1000.0 : (c.metrics.dPhiEspEv ?? c.metrics.dPhiBerryEv);
         const sx = gB.toX(c.paramVal), sy = gB.toY(yv);
+        sweepBPts.push([sx, sy]);
         const isAct = c === activeCase;
         ctx.fillStyle = isAct ? "#b45309" : "#0f766e";
         ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.4 : 4.2, 0, Math.PI * 2); ctx.fill();
@@ -5918,17 +7289,20 @@ function _polDrawMainCanvas() {
           ctx.lineWidth = Math.max(1.6, st.lineWidth * 0.95);
           ctx.setLineDash([6, 3]);
           ctx.beginPath();
-          enabledSorted.forEach((c, idx) => {
+          let startedPhi = false;
+          enabledSorted.forEach((c) => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
+            if (!Number.isFinite(pv)) return;
             const sx = gB.toX(c.paramVal), sy = toYR(pv);
             polyB2.push([sx, sy]);
-            if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            if (!startedPhi) { ctx.moveTo(sx, sy); startedPhi = true; } else ctx.lineTo(sx, sy);
           });
           ctx.stroke();
           ctx.setLineDash([]);
           if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(polyB2, gB.px, gB.py, gB.pw, gB.ph, sweepBPts, 9);
           enabledSorted.forEach(c => {
             const pv = c.metrics.dPhiEspEv !== null ? c.metrics.dPhiEspEv : c.metrics.dPhiBerryEv;
+            if (!Number.isFinite(pv)) return;
             const sx = gB.toX(c.paramVal), sy = toYR(pv);
             ctx.fillStyle = "#ffffff"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.8;
             ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7); ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
@@ -5937,15 +7311,16 @@ function _polDrawMainCanvas() {
         }
       }
       ctx.restore();
-      if (rightAxisMeta) {
+      if (rightAxisMeta || (hasE && sum.energyFit)) {
         ctx.save();
         const dualLeg = [
-          { col: "#0f766e", dash: [], txt: "ΔE_{cor} (Left)" },
-          { col: "#b45309", dash: [5, 2], txt: "Helmholtz ΔΦ (Right)" }
+          { col: "#0f766e", dash: [], txt: sum.energyFit ? `ΔE_{tot} Fit (R^{2}=${sum.energyFit.r2.toFixed(4)})` : "ΔE_{tot} (Left)" }
         ];
+        if (rightAxisMeta) dualLeg.push({ col: "#b45309", dash: [5, 2], txt: "Potential Step ΔΦ (Right)" });
+        if (sum.energyFit) dualLeg.push({ col: null, dash: [], txt: `−∂E/∂E_{z}|_{0} → ${_polFmtSciSigned(sum.energyFit.p2dZero, 2)} pC/m` });
         const lPx = Math.max(9.8, st.legendSize - 0.6);
         ctx.font = `700 ${lPx}px ${st.fontFamily}`;
-        const bw = Math.min(gB.pw - 16, Math.max(...dualLeg.map(l => _polMeasureSci(ctx, l.txt))) + 30);
+        const bw = Math.min(gB.pw - 16, Math.max(...dualLeg.map(l => _polMeasureSci(ctx, l.txt))) + 32);
         const rowH = lPx + 5;
         const bh = dualLeg.length * rowH + 8;
         const posB = window.PlotLegendPlacer
@@ -5956,9 +7331,13 @@ function _polDrawMainCanvas() {
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         dualLeg.forEach((l, li) => {
           const yr = posB.y + 4 + (li + 0.5) * rowH;
-          ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
-          ctx.beginPath(); ctx.moveTo(posB.x + 7, yr); ctx.lineTo(posB.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
+          if (l.col) {
+            ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
+            ctx.beginPath(); ctx.moveTo(posB.x + 7, yr); ctx.lineTo(posB.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
+          } else {
+            ctx.fillStyle = "#475569"; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
+          }
         });
         ctx.restore();
       }
@@ -6722,14 +8101,25 @@ function _polDrawMainCanvas() {
       S.panelGeoms.push(gB);
     }
   } else if (S.activeView === "active_case") {
-    const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
+    let leftKey = S.activeLeftMode || "auto";
+    if (leftKey === "auto") {
+      if (activeCase.metrics.hasRho && (!activeCase.metrics.hasBerry || activeCase.metrics.activeMethodKey === "charge_density")) leftKey = "rho";
+      else if (activeCase.metrics.hasBerry) leftKey = "berry";
+      else if (activeCase.metrics.hasRho) leftKey = "rho";
+      else leftKey = "slab";
+    }
+    const gA = leftKey === "rho"
+      ? _polDrawChargeDensityProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA)
+      : (leftKey === "berry"
+        ? _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA)
+        : _polDrawSlabProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA));
     S.panelGeoms.push(gA);
     if (activeCase.pot && typeof _ppDrawPotentialPanel === "function") {
       const fakeAn = {
         crys: activeCase.crys,
         pot: activeCase.pot,
         polar: activeCase.polar,
-        opts: { showSlab: true, showFermi: true, showVacuum: true, showDeltaV: true, showFitLine: true, showDipoleArrow: true, flipZ: false, zeroRef: "raw", vpOverride: vpB }
+        opts: { xUnit: "ang", showFermiVac: true, annotMode: "vac", showInset: true, flipZ: false, zeroRef: "raw", curveColor: "#7c5cb8", vpOverride: vpB }
       };
       const gB = _ppDrawPotentialPanel(ctx, halfW, 0, width - halfW, height, fakeAn, st);
       S.panelGeoms.push(gB);
@@ -6738,12 +8128,14 @@ function _polDrawMainCanvas() {
       S.panelGeoms.push(gB);
     }
   } else {
-    // View 4: Multi-Method Quantitative Comparison (Berry vs ESP Helmholtz vs Hirshfeld vs Mulliken)
+    // View 4: Multi-Method Quantitative Comparison (Berry vs -dE/dEz vs Planar rho(z) vs Potential Step vs Hirshfeld vs Mulliken)
     const methods = [
-      { key: "berry", name: "Berry Phase (Exact)", short: "Berry", color: "#4f46e5", get: c => c.metrics.muDZ },
-      { key: "esp",   name: "Helmholtz V(z) ESP",  short: "Helmholtz", color: "#059669", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
-      { key: "hirsh", name: "Hirshfeld Ionic",     short: "Hirshfeld", color: "#d97706", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
-      { key: "mull",  name: "Mulliken Ionic",      short: "Mulliken",  color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
+      { key: "berry",  name: "Berry Phase (E=0)",     short: "Berry", color: "#4f46e5", get: c => c.metrics.muDBerryZ },
+      { key: "edrv",   name: "−∂E_tot/∂Ez Deriv",     short: "E(Ez)", color: "#7c3aed", get: c => c.metrics.muDEnergyZ },
+      { key: "rho",    name: "Planar Charge ρ̄(z)",    short: "ρ̄(z)",  color: "#db2777", get: c => c.metrics.muDChargeZ },
+      { key: "esp",    name: "Potential Step ε₀ΔΦ",   short: "ΔΦ",    color: "#059669", get: c => c.metrics.muDEspZ },
+      { key: "hirsh",  name: "Hirshfeld Ionic",       short: "Hirsh", color: "#d97706", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
+      { key: "mull",   name: "Mulliken Ionic",        short: "Mull",  color: "#0284c7", get: c => c.metrics.mullDip?.muDebye ?? NaN }
     ];
     if (enabledSorted.length >= 2 && sum.distinctX >= 2) {
       const xs = enabledSorted.map(c => c.paramVal);
@@ -6756,7 +8148,7 @@ function _polDrawMainCanvas() {
       const gA = _polDrawBoxAxes(
         ctx, 74, 44, halfW - 98, height - 100,
         xMin - xPad, xMax + xPad, yMin - yPad, yMax + yPad,
-        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Cross-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, vp: vpA }
+        xUnitLbl, "Dipole Moment μ_{z} (Debye)", "(a) Multi-Method Dipole μ_{z}(X) Comparison", st, { zeroXLine: true, vp: vpA }
       );
       ctx.save();
       _polClipPlotBox(ctx, gA);
@@ -6765,21 +8157,22 @@ function _polDrawMainCanvas() {
       methods.forEach((mt, mi) => {
         const pts = enabledSorted.map(c => ({ x: c.paramVal, y: mt.get(c) })).filter(p => Number.isFinite(p.y));
         if (!pts.length) return;
-        drawnMethods.push({ ...mt, dashed: mi >= 2 });
+        const dash = mi === 1 ? [6, 3] : (mi >= 4 ? [3, 3] : []);
+        drawnMethods.push({ ...mt, dash });
         const poly = [];
-        ctx.strokeStyle = mt.color; ctx.fillStyle = mt.color; ctx.lineWidth = mi === 0 ? st.lineWidth + 0.5 : st.lineWidth * 0.9;
-        if (mi >= 2) ctx.setLineDash([5, 3]);
+        ctx.strokeStyle = mt.color; ctx.fillStyle = mt.color; ctx.lineWidth = mi < 4 ? st.lineWidth + 0.3 : st.lineWidth * 0.85;
+        if (dash.length) ctx.setLineDash(dash);
         ctx.beginPath();
         pts.forEach((p, idx) => { const sx = gA.toX(p.x), sy = gA.toY(p.y); poly.push([sx, sy]); if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); });
         ctx.stroke();
         ctx.setLineDash([]);
         if (window.PlotLegendPlacer) PlotLegendPlacer.samplePolyline(poly, gA.px, gA.py, gA.pw, gA.ph, cmpPts, 9);
-        pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 4.4 : 3.4, 0, Math.PI * 2); ctx.fill(); });
+        pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 5.2 : (mi < 4 ? 4.0 : 3.2), 0, Math.PI * 2); ctx.fill(); });
       });
       ctx.restore();
       if (drawnMethods.length) {
         ctx.save();
-        const mPx = Math.max(10, st.legendSize - 0.4);
+        const mPx = Math.max(9.8, st.legendSize - 0.5);
         ctx.font = `700 ${mPx}px ${st.fontFamily}`;
         ctx.textAlign = "left"; ctx.textBaseline = "middle";
         const bwM = Math.min(gA.pw - 18, Math.max(...drawnMethods.map(m => ctx.measureText(m.name).width)) + 32);
@@ -6792,8 +8185,8 @@ function _polDrawMainCanvas() {
         ctx.fillRect(posM.x, posM.y, bwM, bhM); ctx.strokeRect(posM.x, posM.y, bwM, bhM);
         drawnMethods.forEach((mt, idx) => {
           const ly = posM.y + 4 + (idx + 0.5) * rHM;
-          ctx.strokeStyle = mt.color; ctx.lineWidth = 2.2;
-          if (mt.dashed) ctx.setLineDash([4, 2]);
+          ctx.strokeStyle = mt.color; ctx.lineWidth = 2.1;
+          if (mt.dash.length) ctx.setLineDash(mt.dash);
           ctx.beginPath(); ctx.moveTo(posM.x + 7, ly); ctx.lineTo(posM.x + 20, ly); ctx.stroke();
           ctx.setLineDash([]);
           ctx.fillStyle = st.inkColor; ctx.fillText(mt.name, posM.x + 25, ly);
@@ -6802,7 +8195,9 @@ function _polDrawMainCanvas() {
       }
       S.panelGeoms.push({ id: "COMPARE_SWEEP", ...gA, cases: enabledSorted });
     } else {
-      const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
+      const gA = (activeCase.metrics.hasRho && !activeCase.metrics.hasBerry)
+        ? _polDrawChargeDensityProfilePanel(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA)
+        : _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
       S.panelGeoms.push(gA);
     }
 
@@ -6814,10 +8209,11 @@ function _polDrawMainCanvas() {
       ctx, halfW + 70, 44, width - halfW - 94, height - 100,
       -0.6, Math.max(0.6, activeBars.length - 0.4), bMin - bPad, bMax + bPad,
       `Active Case: ${_polShortName(activeCase.name, 22)}`, "Dipole Moment μ_{z} (Debye)",
-      "(b) Active Case Cross-Method Dipole Comparison", st, { hideXTicks: true, vp: vpB, zoomX: false }
+      "(b) Active Case Multi-Method Dipole Comparison", st, { hideXTicks: true, vp: vpB, zoomX: false }
     );
     const y0B = gB.toY(0);
     const cPills = [];
+    const barW = Math.min(42, Math.max(18, gB.pw / Math.max(2, activeBars.length * 1.65)));
     ctx.save();
     _polClipPlotBox(ctx, gB);
     activeBars.forEach((b, i) => {
@@ -6826,13 +8222,13 @@ function _polDrawMainCanvas() {
       const top = b.val >= 0 ? (y0B - bh) : y0B;
       ctx.fillStyle = b.color;
       ctx.globalAlpha = 0.88;
-      ctx.fillRect(cx - 22, top, 44, bh);
+      ctx.fillRect(cx - barW * 0.5, top, barW, bh);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = "#0f172a";
       ctx.lineWidth = 0.9;
-      ctx.strokeRect(cx - 22, top, 44, bh);
+      ctx.strokeRect(cx - barW * 0.5, top, barW, bh);
       cPills.push({
-        text: `${_polFmtSciSigned(b.val, 4)} D`,
+        text: `${_polFmtSciSigned(b.val, 3)} D`,
         x: cx,
         y: b.val >= 0 ? (top - 5) : (top + bh + 5),
         valign: b.val >= 0 ? "bottom" : "top",
@@ -6841,8 +8237,8 @@ function _polDrawMainCanvas() {
     });
     cPills.forEach(p => {
       _polDrawPillLabel(ctx, p.text, p.x, p.y, {
-        font: `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`,
-        fontPx: Math.max(11, st.legendSize),
+        font: `700 ${Math.max(10.5, st.legendSize - 0.5)}px ${st.fontFamily}`,
+        fontPx: Math.max(10.5, st.legendSize - 0.5),
         color: p.color,
         border: "rgba(148, 163, 184, 0.4)",
         align: "center",
@@ -6855,7 +8251,7 @@ function _polDrawMainCanvas() {
     activeBars.forEach((b, i) => {
       const cx = gB.toX(i);
       ctx.fillStyle = st.inkColor;
-      ctx.font = `700 ${Math.max(11, st.legendSize)}px ${st.fontFamily}`;
+      ctx.font = `700 ${Math.max(10.5, st.legendSize - 0.5)}px ${st.fontFamily}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillText(b.short, cx, gB.py + gB.ph + 7);
@@ -7095,21 +8491,40 @@ function _polDrawMainCanvas() {
       );
     }
   } else if (S.activeView === "active_case") {
+    const leftId = S.panelGeoms[0]?.id || "";
+    const leftRect = leftId === "RHO_PROFILE" && activeCase.rhoProfile ? {
+      key: "pol_rho_profile", label: "(a) Planar Charge Density ρ̄(z) & Cumulative p_z(z)",
+      x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Planar_Charge_Rho.png`,
+      buildExactTable: () => ({
+        title: `Planar Charge Density & Cumulative Dipole (${activeCase.name})`,
+        headers: ["z (A)", "z_frac", "rho_lin (e/A)", "rho_vol (e/A3)", "cum_dipole_pz (e*A)"],
+        rows: activeCase.rhoProfile.pts.map(pt => [fNum(pt.zA, 6), fNum(pt.u, 6), fNum(pt.rhoLin, 6), fNum(pt.rhoVol, 6), fNum(pt.cumDipoleEa, 6)])
+      })
+    } : (leftId === "SLAB_VIEW" ? {
+      key: "pol_slab_profile", label: "(a) Slab Dipole, Charges & Bonds",
+      x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Slab_Charges.png`,
+      buildExactTable: () => buildSlabAtomsTable(activeCase)
+    } : {
+      key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
+      x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
+      buildExactTable: () => buildBerryBarsTable(activeCase)
+    });
     subRects.push(
-      {
-        key: "pol_berry_bars", label: "(a) Cartesian Berry-Phase Breakdown",
-        x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_Berry_Breakdown.png`,
-        buildExactTable: () => buildBerryBarsTable(activeCase)
-      },
+      leftRect,
       {
         key: "pol_active_right", label: activeCase.pot ? "(b) Electrostatic Potential Profile V(z)" : "(b) Slab Dipole, Charges & Bonds",
         x: halfW, y: 0, w: width - halfW, h: height, pngName: activeCase.pot ? `${fTag}_Potential_Vz.png` : `${fTag}_Slab_Charges.png`,
         buildExactTable: () => {
           if (activeCase.pot && Array.isArray(activeCase.pot.pts) && activeCase.pot.pts.length) {
+            const headers = activeCase.pot.subtractExtField
+              ? ["z (A)", "z_frac", "V_corr (eV)", "V_raw_tilted (eV)"]
+              : ["z (A)", "z_frac", "V_raw (eV)", "V_plot (eV)"];
             return {
               title: `Electrostatic Potential Profile V(z) (${activeCase.name})`,
-              headers: ["z (A)", "z_frac", "V_raw (eV)", "V_plot (eV)"],
-              rows: activeCase.pot.pts.map(pt => [fNum(pt.zA, 6), fNum(pt.u, 6), fNum(pt.vRaw, 6), fNum(pt.vPlot, 6)])
+              headers,
+              rows: activeCase.pot.pts.map(pt => activeCase.pot.subtractExtField
+                ? [fNum(pt.zA, 6), fNum(pt.u, 6), fNum(pt.vPlot, 6), fNum(pt.vPreSubPlot, 6)]
+                : [fNum(pt.zA, 6), fNum(pt.u, 6), fNum(pt.vRaw, 6), fNum(pt.vPlot, 6)])
             };
           }
           return buildSlabAtomsTable(activeCase);
@@ -7119,8 +8534,10 @@ function _polDrawMainCanvas() {
   } else {
     // View: compare
     const methods = [
-      { name: "Berry_Phase_D", get: c => c.metrics.muDZ },
-      { name: "Helmholtz_ESP_D", get: c => c.pot?.helmholtz?.muDebye ?? NaN },
+      { name: "Berry_Phase_E0_D", get: c => c.metrics.muDBerryZ },
+      { name: "Energy_Deriv_D", get: c => c.metrics.muDEnergyZ },
+      { name: "Charge_Density_Rho_D", get: c => c.metrics.muDChargeZ },
+      { name: "Potential_Step_dPhi_D", get: c => c.metrics.muDEspZ },
       { name: "Hirshfeld_Ionic_D", get: c => c.metrics.hirshDip?.muDebye ?? NaN },
       { name: "Mulliken_Ionic_D", get: c => c.metrics.mullDip?.muDebye ?? NaN }
     ];
@@ -7180,6 +8597,29 @@ function _polHandleCanvasHover(ev) {
   const my = (ev.clientY - br.top) * (logSz.h / Math.max(1, br.height));
 
   for (const g of S.panelGeoms) {
+    if (g.id === "RHO_PROFILE" && g.rho && mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph) {
+      const zVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
+      const nearestPt = g.rho.pts.reduce((a, b) => (Math.abs(b.zA - zVal) < Math.abs(a.zA - zVal) ? b : a));
+      rd.innerHTML =
+        `<strong>Planar Charge ρ̄(z)</strong> • z: <strong>${nearestPt.zA.toFixed(3)} Å</strong> • ` +
+        `ρ̄(z): <strong>${nearestPt.rhoLin.toFixed(4)} e/Å</strong> (${nearestPt.rhoVol.toFixed(5)} e/Å³) • ` +
+        `Cum p<sub>z</sub>(z): <strong>${_polFmtSigned(nearestPt.cumDipoleEa, 5)} e·Å</strong> • ` +
+        `P<sub>2D,ρ̄</sub>: <strong>${_polFmtSigned(g.rho.p2DpCm, 3)} pC/m</strong>`;
+      return;
+    }
+    if (g.id === "POT" && g.xHi > g.xLo && mx >= g.x0 && mx <= g.x0 + g.w && my >= g.y0 && my <= g.y0 + g.h) {
+      const ac = S.cases[S.activeCaseIdx] || S.cases[0];
+      if (ac?.pot?.pts?.length) {
+        const zVal = g.xLo + ((mx - g.x0) / Math.max(1, g.w)) * (g.xHi - g.xLo);
+        const nearestPt = ac.pot.pts.reduce((a, b) => (Math.abs((g.useAng ? b.zA : b.u) - zVal) < Math.abs((g.useAng ? a.zA : a.u) - zVal) ? b : a));
+        rd.innerHTML =
+          `<strong>Electrostatic Potential V(z)</strong> • z: <strong>${nearestPt.zA.toFixed(3)} Å</strong> • ` +
+          `V<sub>corr</sub>: <strong>${nearestPt.vPlot.toFixed(4)} eV</strong>` +
+          (ac.pot.subtractExtField ? ` • V<sub>raw</sub>: <strong>${nearestPt.vPreSubPlot.toFixed(4)} eV</strong>` : "") +
+          ` • ΔΦ: <strong>${_polFmtSigned(ac.pot.deltaPhiEv, 4)} eV</strong> (P<sub>ΔΦ</sub>: <strong>${_polFmtSigned(ac.pot.helmholtz?.p2DpCm ?? NaN, 3)} pC/m</strong>)`;
+        return;
+      }
+    }
     if (mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph && Array.isArray(g.cases) && g.cases.length) {
       const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
       const nearest = g.isPcoord
@@ -7190,11 +8630,13 @@ function _polHandleCanvasHover(ev) {
       const fe = S.sweepSummary?.feSwitching;
       const ptE = fe?.detected ? fe.pathPoints.find(p => p.caseObj === nearest) : null;
       rd.innerHTML =
-        `<strong>${_ppEsc(nearest.name)}</strong> (${_ppEsc(m.symmetry.shortTag)}) • ` +
+        `<strong>${_ppEsc(nearest.name)}</strong> [${_ppEsc(m.activeMethodLabel)}] • ` +
         `${_ppEsc(S.paramName)}: <strong>${_polFmtSigned(nearest.paramVal, 3)} ${_ppEsc(S.paramUnit)}</strong> • ` +
         `${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong> • ` +
-        (ptE ? `ΔE: <strong>${ptE.relE_meV.toFixed(2)} meV/f.u.</strong> • s: <strong>${ptE.sPathA.toFixed(3)} Å</strong> • ` : "") +
-        `P<sub>∥</sub>/P<sub>⊥</sub>: <strong>${_polFmtFixed(m.pInPlane2d, 2)} / ${_polFmtSigned(m.pOutPlane2d, 2)} pC/m</strong> • ` +
+        (Number.isFinite(m.p2dChargeZ) ? `ρ̄(z): <strong>${_polFmtSigned(m.p2dChargeZ, 2)}</strong> • ` : "") +
+        (Number.isFinite(m.p2dEspZ) ? `ΔΦ: <strong>${_polFmtSigned(m.p2dEspZ, 2)}</strong> • ` : "") +
+        (Number.isFinite(m.p2dEnergyZ) ? `−∂E/∂E: <strong>${_polFmtSigned(m.p2dEnergyZ, 2)}</strong> • ` : "") +
+        (ptE ? `ΔE: <strong>${ptE.relE_meV.toFixed(2)} meV/f.u.</strong> • ` : "") +
         `μ<sub>z</sub>: <strong>${_polFmtSigned(m.muDZ, 4)} D</strong>`;
       return;
     }
@@ -7216,22 +8658,32 @@ function _polRenderWorkspaceBox() {
   }
   const c = S.cases[S.activeCaseIdx] || S.cases[0];
   const p = c.polar;
+  const m = c.metrics;
   const sum = S.sweepSummary || {};
   const folderDisplay = c.folderPath || c.folderName || c.name;
   const filesHtml = (c.filesLoaded || []).map(fn => {
     const low = fn.toLowerCase();
-    const tag = low.endsWith(".castep") ? "CASTEP" : (low.endsWith(".cell") ? "CELL" : (low.endsWith(".param") ? "PARAM" : (low.endsWith(".cst_esp") ? "ESP" : (low.endsWith(".xcd") ? "XCD" : "FILE"))));
+    const tag = low.endsWith(".castep_bin") ? "BIN" : (low.endsWith(".castep") ? "CASTEP" : (low.endsWith(".cell") ? "CELL" : (low.endsWith(".param") ? "PARAM" : (low.endsWith(".charg_frm") || low.endsWith(".den_fmt") || low.endsWith(".cube") ? "RHO" : (low.endsWith(".cst_esp") ? "ESP" : (low.endsWith(".xcd") ? "XCD" : "FILE"))))));
     return `<div style="display:flex; align-items:center; gap:5px; padding:2px 6px; background:#fffdf9; border:1px solid #e4d8c8; border-radius:5px; font-size:10.5px;">
       <span style="font-weight:700; color:#b45309; font-size:9.5px;">${tag}</span>
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#2a1f18;" title="${_ppEsc(fn)}">${_ppEsc(fn)}</span>
     </div>`;
   }).join("");
 
+  const taskTag = p.taskType || (m.hasBerry ? "Properties" : "Energy");
+  const badges = [
+    m.hasBerry ? "✅ Berry (E=0)" : "",
+    m.hasRho ? "✅ ρ̄(z) Grid" : "",
+    m.hasEsp ? (c.pot?.subtractExtField && Math.abs(m.vacFieldSlopeVA || 0) > 1e-4 ? "✅ V(z) E-Sub" : "✅ V(z) ESP") : "",
+    sum.energyFit ? "✅ −∂E/∂E_z" : "",
+    sum.branchShiftsCount ? `🔀 ${sum.branchShiftsCount}Q` : ""
+  ].filter(Boolean);
+
   box.style.display = "block";
   box.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
       <strong style="font-size:12.5px; color:#2a1f18;">${_ppFmtFormulaHtml(c.crys.formula)}</strong>
-      <span class="badge badge-blue" style="font-size:10px;">${S.cases.length} case${S.cases.length > 1 ? "s" : ""}${c.isDemo ? " • Demo" : ""}</span>
+      <span class="badge badge-blue" style="font-size:10px;">${_ppEsc(taskTag)} • ${S.cases.length} case${S.cases.length > 1 ? "s" : ""}${c.isDemo ? " • Demo" : ""}</span>
     </div>
     <div style="font-size:10.5px; color:#5c493c; margin-bottom:5px;">
       ${p.spaceGroup ? `SG ${_ppEsc(p.spaceGroup)} • ` : ""}${p.xcFunctional ? `${_ppEsc(p.xcFunctional)} • ` : ""}${p.cutoffEv ? `${p.cutoffEv} eV` : ""}
@@ -7240,8 +8692,8 @@ function _polRenderWorkspaceBox() {
       <span>📁</span>
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${_ppEsc(folderDisplay)}</span>
     </div>
-    <div style="font-size:10.5px; color:#0f766e; font-weight:600; margin-bottom:5px;">
-      ${c.metrics.hasBerry ? "✅ Berry-Phase Polarisation" : "⚠️ No Berry Block"} ${c.pot ? " • ✅ V(z) ESP" : ""} ${sum.branchShiftsCount ? ` • 🔀 ${sum.branchShiftsCount} unwrapped` : ""}
+    <div style="font-size:10.5px; color:#0f766e; font-weight:600; margin-bottom:5px; line-height:1.4;">
+      ${badges.length ? badges.join(" • ") : "⚠️ Partial Case Data"}
     </div>
     <details style="font-size:10.5px;">
       <summary style="cursor:pointer; font-weight:700; color:#334155;">📄 Active Case Files (${c.filesLoaded.length})</summary>
@@ -7257,7 +8709,7 @@ function _polRenderSummaryAndKpis() {
   const scrub = document.getElementById("pol-case-scrub-bar");
   if (!S.cases.length) {
     if (strip) {
-      strip.innerHTML = `<span>Analyzes Berry-phase spontaneous polarization, ferroelectric symmetry, double-well switching barriers, and electrostatic potential.</span>`;
+      strip.innerHTML = `<span>Extracts CASTEP polarization from Berry-phase Properties (E=0) or finite E-field Energy sweeps via −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge density ρ̄(z), and field-subtracted potential step ε<sub>0</sub>ΔΦ.</span>`;
     }
     if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
     if (scrub) scrub.style.display = "none";
@@ -7269,6 +8721,12 @@ function _polRenderSummaryAndKpis() {
   const p = c.polar;
   const sum = S.sweepSummary || {};
   const meta = _polMetricMeta(S.unit, S.axis);
+  const methodDesc = {
+    berry: "Berry Phase (E=0 Exact)",
+    energy_deriv: "−(1/A)∂E_tot/∂Ez",
+    charge_density: "Planar Charge ρ̄(z)",
+    esp_step: "Potential Step ε₀ΔΦ"
+  }[sum.resolvedMethod] || m.activeMethodLabel;
 
   if (strip) {
     const sym = m.symmetry || {};
@@ -7277,9 +8735,9 @@ function _polRenderSummaryAndKpis() {
     const symBdr = sym.isPolar ? "#a7f3d0" : (sym.isCentrosymmetric ? "#cbd5e1" : "#c7d2fe");
     strip.innerHTML =
       `<span><strong>Material:</strong> ${_ppFmtFormulaHtml(c.crys.formula)} (${S.cases.length} case${S.cases.length > 1 ? "s" : ""})</span>` +
+      `<span>• <strong>Method:</strong> <span style="color:#4f46e5; font-weight:700;">${_ppEsc(methodDesc)}</span></span>` +
       `<span>• <strong>Active:</strong> ${_ppEsc(c.name)} (${_ppEsc(S.paramName)} = ${_polFmtSigned(c.paramVal, 3)} ${_ppEsc(S.paramUnit)})</span>` +
       `<span style="display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11px; color:${symCol}; background:${symBg}; border:1px solid ${symBdr};">${_ppEsc(sym.shortTag || "—")} • PG ${_ppEsc(sym.pointGroup || "—")}</span>` +
-      (p.spaceGroup ? `<span>• <strong>SG:</strong> ${_ppEsc(p.spaceGroup)}</span>` : "") +
       `<span>• <strong>Cell:</strong> a=${c.crys.aLen.toFixed(3)} Å, c=${c.crys.cLen.toFixed(3)} Å</span>`;
   }
 
@@ -7287,6 +8745,7 @@ function _polRenderSummaryAndKpis() {
   if (scrub) {
     scrub.style.display = "flex";
     const sel = document.getElementById("pol-case-select");
+    const leftSel = document.getElementById("pol-active-left-select");
     const sld = document.getElementById("pol-case-slider");
     const badge = document.getElementById("pol-active-metric-badge");
     if (sel) {
@@ -7294,13 +8753,17 @@ function _polRenderSummaryAndKpis() {
         `<option value="${i}" ${i === S.activeCaseIdx ? "selected" : ""}>${_ppEsc(cs.name)} (${_polFmtSigned(cs.paramVal, 2)} ${_ppEsc(S.paramUnit)})</option>`
       ).join("");
     }
+    if (leftSel) {
+      leftSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
+      leftSel.value = S.activeLeftMode || "auto";
+    }
     if (sld) {
       sld.min = "0";
       sld.max = String(Math.max(0, S.cases.length - 1));
       sld.value = String(S.activeCaseIdx);
     }
     if (badge) {
-      badge.innerHTML = `${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong>`;
+      badge.innerHTML = `[${_ppEsc(m.activeMethodLabel)}] ${meta.html}: <strong>${_polFmtSigned(m.primaryVal, meta.dec)} ${meta.unit}</strong>`;
     }
   }
 
@@ -7351,26 +8814,28 @@ function _polRenderSummaryAndKpis() {
       : "";
     const shareStr = (Number.isFinite(m.ionSharePct) && Number.isFinite(m.elSharePct))
       ? `Ion ${m.ionSharePct.toFixed(0)}% / El ${m.elSharePct.toFixed(0)}% (${m.decompRefLabel})`
-      : `P<sub>el</sub>/P<sub>ion</sub>: ${_polFmtSigned(m.rawEl3d, 3)}/${_polFmtSigned(m.rawIon3d, 3)}`;
+      : (c.rhoProfile ? `∫ρ̄(z)dz = ${c.rhoProfile.qElecInt.toFixed(3)} e / ΣZ_I = ${c.rhoProfile.qIonSum} e` : `Method: ${m.activeMethodLabel}`);
 
     const symBadgeBg = sym.isPolar ? "#ecfdf5" : (sym.isCentrosymmetric ? "#f1f5f9" : "#eef2ff");
     const symBadgeCol = sym.isPolar ? "#065f46" : (sym.isCentrosymmetric ? "#475569" : "#3730a3");
+    const rhoNote = c.rhoProfile ? ` • ρ̄(z): ${_polFmtSigned(m.p2dChargeZ, 2)} pC/m` : "";
+    const vacNote = (c.pot?.subtractExtField && Math.abs(m.vacFieldSlopeVA || 0) > 1e-4) ? ` (m=${_polFmtSigned(m.vacFieldSlopeVA, 3)} V/Å sub)` : "";
 
     kpi.innerHTML = `
       <div class="tr-kpi-card" style="border-top-color:#4f46e5;">
-        <div class="tr-kpi-hd" style="color:#4f46e5;">🧲 Spontaneous Polarization &amp; Direction (${S.axis.toUpperCase()})</div>
+        <div class="tr-kpi-hd" style="color:#4f46e5;">🧲 Polarization (<span style="text-transform:none;">${S.axis.toUpperCase()} • ${_ppEsc(m.activeMethodLabel)}</span>)</div>
         <div class="tr-kpi-main" style="color:#3730a3;">${_polFmtSigned(m.p2dAxis, 3)} <span class="tr-unit">pC/m</span></div>
         <div class="tr-kpi-grid-rows">
-          <span><strong>P<sub>∥</sub> (In-Plane):</strong> ${_polFmtFixed(m.pInPlane2d, 2)} pC/m</span>
-          <span><strong>P<sub>⊥</sub> (Out-Plane):</strong> ${_polFmtSigned(m.pOutPlane2d, 2)} pC/m</span>
-          <span><strong>P<sub>eff</sub> / |P|:</strong> ${_polFmtSigned(m.pEffAxis, 2)} μC/cm²</span>
+          <span><strong>P<sub>E(Ez)</sub> / P<sub>ρ̄</sub>:</strong> ${_polFmtSigned(m.p2dEnergyZ, 2)} / ${_polFmtSigned(m.p2dChargeZ, 2)}</span>
+          <span><strong>P<sub>ΔΦ</sub> / Berry:</strong> ${_polFmtSigned(m.p2dEspZ, 2)} / ${_polFmtSigned(m.p2dBerryZ, 2)}</span>
+          <span><strong>P<sub>eff</sub> (d=${S.dEffA.toFixed(1)}):</strong> ${_polFmtSigned(m.pEffAxis, 2)} μC/cm²</span>
           <span><strong>Direction / θ:</strong> ${Number.isFinite(m.tiltDeg) ? `${m.tiltDeg.toFixed(1)}°` : "—"} (${_ppEsc(m.polOrientLabel)})</span>
         </div>
         <div class="tr-kpi-note">${shareStr}${m.branchShiftN !== 0 ? ` • 🔀 ${m.branchShiftN > 0 ? "+" : ""}${m.branchShiftN}·P<sub>Q</sub>` : ""}</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#059669;">
-        <div class="tr-kpi-hd" style="color:#059669;">🏛️ Ferroelectric Symmetry, Dipole &amp; ΔΦ</div>
+        <div class="tr-kpi-hd" style="color:#059669;">🏛️ Symmetry, Dipole &amp; Potential Step</div>
         <div class="tr-kpi-main" style="color:${symBadgeCol}; font-size:17px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <span>${_ppEsc(sym.centroLabel || "—")}</span>
           <span style="font-size:11px; padding:2px 7px; border-radius:999px; background:${symBadgeBg}; border:1px solid currentColor;">${_ppEsc(sym.polarLabel || "—")}</span>
@@ -7379,9 +8844,9 @@ function _polRenderSummaryAndKpis() {
           <span><strong>Point Group:</strong> ${_ppEsc(sym.pointGroup || "—")} (${_ppEsc(sym.crystalSystem || "—")})</span>
           <span><strong>Inversion δ<sub>NCS</sub>:</strong> ${sym.deltaNcsRmsA !== null ? `${sym.deltaNcsRmsA.toFixed(3)} Å` : "—"}</span>
           <span><strong>Dipole μ<sub>${S.axis}</sub>:</strong> ${_polFmtSigned(m.muDAxis, 4)} D</span>
-          <span><strong>ΔΦ (Berry/ESP):</strong> ${_polFmtSigned(m.dPhiBerryEv, 3)} / ${m.dPhiEspEv !== null ? _polFmtSigned(m.dPhiEspEv, 3) : "—"} eV</span>
+          <span><strong>ΔΦ (ESP${vacNote}):</strong> ${m.dPhiEspEv !== null ? _polFmtSigned(m.dPhiEspEv, 3) : "—"} eV</span>
         </div>
-        <div class="tr-kpi-note">Piezo: <strong>${sym.isPiezoAllowed ? "Allowed" : "Forbidden"}</strong> • Polar Axis: <strong>${_ppEsc(sym.polarAxis || "—")}</strong> • σ<sub>h</sub>(z): ${sym.mirrorZBroken === null ? "—" : (sym.mirrorZBroken ? "Broken" : "Preserved")}</div>
+        <div class="tr-kpi-note">Piezo: <strong>${sym.isPiezoAllowed ? "Allowed" : "Forbidden"}</strong> • Polar Axis: <strong>${_ppEsc(sym.polarAxis || "—")}</strong>${rhoNote}</div>
       </div>
 
       <div class="tr-kpi-card" style="border-top-color:#d97706;">
@@ -7408,11 +8873,14 @@ function _polRenderTables() {
   const S = window.POL_SWEEP_STATE;
   const badge = document.getElementById("pol-cases-badge");
   const thParam = document.getElementById("pol-th-param");
+  const thActive = document.getElementById("pol-th-active");
   const sortBadge = document.getElementById("pol-sort-badge");
   const btnParam = document.getElementById("pol-sort-param-btn");
   const btnName = document.getElementById("pol-sort-name-btn");
+  const meta = _polMetricMeta(S.unit, S.axis);
   if (badge) badge.textContent = `${S.cases.length} case${S.cases.length === 1 ? "" : "s"}`;
   if (thParam) thParam.textContent = S.paramUnit ? `${S.paramName} (${S.paramUnit})` : S.paramName;
+  if (thActive) thActive.innerHTML = `${meta.html} [Active] (${meta.unit})`;
   if (btnParam) {
     btnParam.classList.toggle("active", S.sortMode === "param");
     btnParam.textContent = `⇅ Sort by X ${S.sortMode === "param" ? (S.sortAsc ? "↑" : "↓") : "↑"}`;
@@ -7425,18 +8893,23 @@ function _polRenderTables() {
     sortBadge.textContent = S.sortMode === "manual" ? "Sorted: Manual" : `Sorted: ${S.sortMode === "param" ? "X" : "Name"} ${S.sortAsc ? "↑" : "↓"}`;
   }
 
-  // Table 1: Multi-Case Sweep Table
+  // Table 1: Multi-Case Sweep Table (15 columns matching index.html thead!)
   const tb1 = document.getElementById("pol-cases-tbody");
   if (tb1) {
     if (!S.cases.length) {
-      tb1.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">No polarization cases loaded yet.</td></tr>`;
+      tb1.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:18px; color:#64748b;">No polarization cases loaded yet.</td></tr>`;
     } else {
       tb1.innerHTML = S.cases.map((c, idx) => {
         const m = c.metrics;
+        const p = c.polar;
         const isAct = idx === S.activeCaseIdx;
         const dPhi = m.dPhiEspEv !== null ? m.dPhiEspEv : m.dPhiBerryEv;
-        const dPhiTag = m.dPhiEspEv !== null ? "ESP" : "Berry";
+        const dPhiTag = m.dPhiEspEv !== null ? (c.pot?.subtractExtField ? "ESP (E_ext subtracted)" : "ESP Raw") : "Berry";
         const shiftMark = m.branchShiftNZ !== 0 ? `<span title="Branch unwrapped by ${m.branchShiftNZ}·P_Q" style="color:#7c3aed; font-size:10px; margin-left:3px;">(${m.branchShiftNZ > 0 ? "+" : ""}${m.branchShiftNZ}Q)</span>` : "";
+        const taskShort = p.taskType ? (_ppEsc(p.taskType).slice(0, 10)) : (m.hasBerry ? "Properties" : "Energy");
+        const taskBg = /prop/i.test(taskShort) ? "#eef2ff" : "#f0fdf4";
+        const taskCol = /prop/i.test(taskShort) ? "#3730a3" : "#166534";
+        const fileTags = `${c.filesLoaded.length}f${m.hasRho ? " +ρ" : ""}${c.pot ? " +V" : ""}`;
         return `
           <tr draggable="true"
               ondragstart="_polRowDragStart(event, ${idx})"
@@ -7454,28 +8927,31 @@ function _polRenderTables() {
               <div style="display:flex; align-items:center; gap:4px;">
                 ${isAct ? '<span style="color:#b45309; font-size:10px;">▶</span>' : ''}
                 <input type="text" value="${_ppEsc(c.name)}"
-                  class="castep-input-sm" style="width:168px; padding:2px 6px; font-weight:700; color:#2a1f18; background:${isAct ? '#fffdf9' : 'transparent'}; border-color:${isAct ? '#d97706' : 'transparent'};"
+                  class="castep-input-sm" style="width:170px; padding:2px 6px; font-weight:700; color:#2a1f18; background:${isAct ? '#fffdf9' : 'transparent'}; border-color:${isAct ? '#d97706' : 'transparent'};"
                   onfocus="this.style.background='#ffffff'; this.style.borderColor='#b45309'; selectPolSweepCaseIdx(${idx});"
                   onblur="this.style.background='${isAct ? '#fffdf9' : 'transparent'}'; this.style.borderColor='${isAct ? '#d97706' : 'transparent'}';"
                   onchange="updatePolSweepCaseName(${idx}, this.value)"
-                  title="Click to rename case (e.g. MoSSe +0.1, MoSSe -0.1)" />
+                  title="Click to rename case" />
               </div>
+            </td>
+            <td style="white-space:nowrap;">
+              <span style="display:inline-block; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700; background:${taskBg}; color:${taskCol};">${taskShort}</span>
             </td>
             <td onclick="event.stopPropagation()">
               <input type="number" step="0.05" value="${_polCleanZero(c.paramVal, 5)}"
-                class="castep-input-sm" style="width:74px; padding:2px 5px; font-weight:700; text-align:right;"
+                class="castep-input-sm" style="width:72px; padding:2px 5px; font-weight:700; text-align:right;"
                 onchange="updatePolSweepCaseParam(${idx}, this.value)" />
             </td>
-            <td style="font-variant-numeric:tabular-nums; color:#3730a3; font-weight:700;">${_polFmtSigned(m.unwrappedP3dZ, 6)}${shiftMark}</td>
-            <td style="font-variant-numeric:tabular-nums; color:#4f46e5; font-weight:700;">${_polFmtSigned(m.p2dZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#3730a3; font-weight:700; white-space:nowrap;">${_polFmtSigned(m.primaryVal, meta.dec)} <span style="font-size:9.5px; color:#64748b; font-weight:600;">[${_ppEsc(m.activeMethodLabel)}]</span>${shiftMark}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#7c3aed; font-weight:600;">${_polFmtSigned(m.p2dEnergyZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#db2777; font-weight:600;">${_polFmtSigned(m.p2dChargeZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#059669; font-weight:600;">${_polFmtSigned(m.p2dEspZ, 3)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:#4f46e5; font-weight:600;">${_polFmtSigned(m.p2dBerryZ, 3)}</td>
             <td style="font-variant-numeric:tabular-nums; color:#065f46; font-weight:700;">${_polFmtSigned(m.muDZ, 4)}</td>
-            <td style="font-variant-numeric:tabular-nums; color:#0f766e;">${_polFmtSigned(m.pEffZ, 3)}</td>
             <td style="font-variant-numeric:tabular-nums; color:#b45309; font-weight:600;" title="${dPhiTag}">${_polFmtSigned(dPhi, 4)}</td>
-            <td style="font-variant-numeric:tabular-nums;">${m.dipCorrMev !== null ? m.dipCorrMev.toFixed(3) : "—"}</td>
             <td style="font-variant-numeric:tabular-nums;">${m.eCorEv !== null ? m.eCorEv.toFixed(4) : "—"}</td>
-            <td style="font-variant-numeric:tabular-nums;">${m.fermiEv !== null ? m.fermiEv.toFixed(3) : "—"}</td>
             <td style="font-size:11px; white-space:nowrap;">
-              <span class="pd-fmt-pill" style="font-size:10px;">${c.filesLoaded.length}f${c.pot ? " +V" : ""}</span>
+              <span class="pd-fmt-pill" style="font-size:10px;">${fileTags}</span>
             </td>
             <td style="text-align:center;" onclick="event.stopPropagation()">
               <button type="button" class="pd-side-mini-btn pd-side-mini-danger" style="padding:1px 6px;" onclick="removePolSweepCase(${idx})" title="Remove case">×</button>
@@ -7556,19 +9032,20 @@ function _polRenderTables() {
     }
   }
 
-  // Table 3: Active Case Atomic Charges (Hirshfeld & Mulliken), Forces & Bonds
+  // Table 3: Active Case Atomic Valence Z_I, Charges (Hirshfeld & Mulliken), Forces & Bonds (10 columns)
   const tb3 = document.getElementById("pol-atoms-tbody");
   const meta3 = document.getElementById("pol-atoms-meta-summary");
   if (tb3) {
     if (!c || !c.metrics.atomRows.length) {
       if (meta3) meta3.textContent = "";
-      tb3.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> file to inspect atomic Hirshfeld/Mulliken charges, forces &amp; bonds.</td></tr>`;
+      tb3.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:14px; color:#64748b;">Load a CASTEP <code>*.castep</code> or <code>*.castep_bin</code> file to inspect pseudopotential valence Z<sub>I</sub>, Hirshfeld/Mulliken charges, forces &amp; bonds.</td></tr>`;
     } else {
       const m = c.metrics;
       const sumH = m.atomRows.reduce((s, a) => s + (a.hirshfeldQ || 0), 0);
       const sumM = m.atomRows.reduce((s, a) => s + (a.mullikenQ || 0), 0);
+      const rhoNote3 = c.rhoProfile ? ` • ΣZ<sub>I</sub> = ${c.rhoProfile.qIonSum} e • ∫ρ̄(z)dz = ${c.rhoProfile.qElecInt.toFixed(4)} e` : "";
       if (meta3) {
-        meta3.innerHTML = `<strong>${_ppEsc(c.name)}</strong> • Σq<sub>H</sub> = ${_polFmtSigned(sumH, 3)} e • Σq<sub>M</sub> = ${_polFmtSigned(sumM, 3)} e • max|F<sub>z</sub>| = ${m.maxFz.toFixed(5)} eV/Å`;
+        meta3.innerHTML = `<strong>${_ppEsc(c.name)}</strong> • Σq<sub>H</sub> = ${_polFmtSigned(sumH, 3)} e • Σq<sub>M</sub> = ${_polFmtSigned(sumM, 3)} e • max|F<sub>z</sub>| = ${m.maxFz.toFixed(5)} eV/Å${rhoNote3}`;
       }
       tb3.innerHTML = m.atomRows.map(a => {
         const dotCol = (PP_CPK[a.el] || { fill: "#64748b" }).fill;
@@ -7581,6 +9058,7 @@ function _polRenderTables() {
             <td style="font-weight:700; white-space:nowrap;">
               <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotCol}; border:1px solid #334155; margin-right:5px;"></span>${_ppEsc(a.label)}
             </td>
+            <td style="font-variant-numeric:tabular-nums; font-weight:700; color:#7c3aed;">${a.zVal !== null ? a.zVal : "—"}</td>
             <td style="font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px;">(${a.u.toFixed(4)}, ${a.v.toFixed(4)}, ${a.w.toFixed(4)})</td>
             <td style="font-variant-numeric:tabular-nums; font-weight:600;">${a.zSlabA.toFixed(4)}</td>
             <td style="font-variant-numeric:tabular-nums; font-weight:700; color:${qColor(a.hirshfeldQ)};">${a.hirshfeldQ !== null ? _polFmtSigned(a.hirshfeldQ, 3) : "—"}</td>
@@ -7632,6 +9110,24 @@ function _polRenderTables() {
         );
       } else {
         feRows.push(["Switching Barrier &amp; Double-Well", `<span style="color:#64748b;">Single structure loaded</span>`, "Load ≥ 2 E-field cases for E(P) landscape, or ≥ 3 zero-field NEB images for double-well E<sub>b</sub>", "—"]);
+      }
+      const mList = [
+        ["−∂E/∂E<sub>z</sub>", m.p2dEnergyZ],
+        ["Planar ρ̄(z)", m.p2dChargeZ],
+        ["Step ε<sub>0</sub>ΔΦ", m.p2dEspZ],
+        ["Berry (E=0)", m.p2dBerryZ]
+      ].filter(([, v]) => Number.isFinite(v));
+      if (mList.length) {
+        const cmpStr = mList.map(([k, v]) => `${k}: <strong>${_polFmtSigned(v, 3)}</strong>`).join(" • ") + " pC/m";
+        const efTxt = S.sweepSummary?.energyFit
+          ? `Fit deg-${S.sweepSummary.energyFit.degree} R²=${S.sweepSummary.energyFit.r2.toFixed(5)} (${S.sweepSummary.energyFit.eSourceLabel})`
+          : (c.rhoProfile ? `Grid ${c.rhoProfile.nx}×${c.rhoProfile.ny}×${c.rhoProfile.nz} (${c.rhoProfile.detectedUnit})` : "Multi-method extraction");
+        feRows.unshift([
+          "Multi-Method P<sub>2D,z</sub> Breakdown",
+          `Active [${_ppEsc(m.activeMethodLabel)}]: <strong>${_polFmtSigned(m.p2dZ, 3)} pC/m</strong>`,
+          cmpStr,
+          `${efTxt}${c.pot?.subtractExtField && Math.abs(m.vacFieldSlopeVA || 0) > 1e-4 ? ` • Removed V<sub>ext</sub> slope m = ${_polFmtSigned(m.vacFieldSlopeVA, 4)} V/Å` : ""}`
+        ]);
       }
       tbFe.innerHTML = feRows.map(([prop, val, det, note]) => `
         <tr>
@@ -7726,18 +9222,25 @@ window.initPolSweepTab = initPolSweepTab;
 function _polBuildSweepExportTable() {
   const S = window.POL_SWEEP_STATE;
   const headers = [
-    "Case", `${S.paramName} (${S.paramUnit})`,
-    "Pz_Cm2", "P2D_z_pCm", "Dipole_mu_z_D", "Dipole_mu_z_eA", "Peff_z_uCcm2",
-    "Px_Cm2", "Py_Cm2", "DeltaPhi_Berry_eV", "DeltaPhi_ESP_eV",
+    "Case", "Task", "Active_Method", `${S.paramName} (${S.paramUnit})`,
+    "Pz_Active_Cm2", "P2D_Active_pCm", "P2D_EnergyDeriv_pCm", "P2D_ChargeDensity_pCm", "P2D_PotentialStep_pCm", "P2D_Berry_pCm",
+    "Dipole_mu_z_D", "Dipole_mu_z_eA", "Peff_z_uCcm2",
+    "Px_Cm2", "Py_Cm2", "DeltaPhi_Berry_eV", "DeltaPhi_ESP_eV", "Vac_Slope_VA",
     "DipoleCorr_meV", "Ecor_eV", "Ef_eV", "Hirshfeld_mu_z_D", "Mulliken_mu_z_D", "Max_Fz_eVA"
   ];
   const rows = S.cases.map(c => {
     const m = c.metrics;
     return [
       c.name,
+      c.polar.taskType || (m.hasBerry ? "Properties" : "Energy"),
+      m.activeMethodLabel,
       Number(_polCleanZero(c.paramVal, 6)),
       Number.isFinite(m.unwrappedP3dZ) ? Number(m.unwrappedP3dZ.toFixed(6)) : "",
       Number.isFinite(m.p2dZ) ? Number(m.p2dZ.toFixed(4)) : "",
+      Number.isFinite(m.p2dEnergyZ) ? Number(m.p2dEnergyZ.toFixed(4)) : "",
+      Number.isFinite(m.p2dChargeZ) ? Number(m.p2dChargeZ.toFixed(4)) : "",
+      Number.isFinite(m.p2dEspZ) ? Number(m.p2dEspZ.toFixed(4)) : "",
+      Number.isFinite(m.p2dBerryZ) ? Number(m.p2dBerryZ.toFixed(4)) : "",
       Number.isFinite(m.muDZ) ? Number(m.muDZ.toFixed(5)) : "",
       Number.isFinite(m.muEaZ) ? Number(m.muEaZ.toFixed(6)) : "",
       Number.isFinite(m.pEffZ) ? Number(m.pEffZ.toFixed(4)) : "",
@@ -7745,6 +9248,7 @@ function _polBuildSweepExportTable() {
       m.cart ? Number(m.cart.total[1].toFixed(6)) : "",
       Number.isFinite(m.dPhiBerryEv) ? Number(m.dPhiBerryEv.toFixed(5)) : "",
       m.dPhiEspEv !== null ? Number(m.dPhiEspEv.toFixed(5)) : "",
+      m.vacFieldSlopeVA !== null ? Number(m.vacFieldSlopeVA.toFixed(5)) : "",
       m.dipCorrMev !== null ? Number(m.dipCorrMev.toFixed(4)) : "",
       m.eCorEv !== null ? Number(m.eCorEv.toFixed(6)) : "",
       m.fermiEv !== null ? Number(m.fermiEv.toFixed(5)) : "",
@@ -7868,8 +9372,15 @@ function exportPolSweepXLSX() {
   if (c.metrics.atomRows.length) {
     sheets.push({
       name: "Active_Atoms_Forces",
-      headers: ["Atom", "u", "v", "w", "z_A", "Hirshfeld_q_e", "Mulliken_q_e", "Fx_eVA", "Fy_eVA", "Fz_eVA"],
-      rows: c.metrics.atomRows.map(a => [a.label, a.u, a.v, a.w, Number(a.zSlabA.toFixed(5)), a.hirshfeldQ ?? "", a.mullikenQ ?? "", a.fx ?? "", a.fy ?? "", a.fz ?? ""])
+      headers: ["Atom", "Z_I_e", "u", "v", "w", "z_A", "Hirshfeld_q_e", "Mulliken_q_e", "Fx_eVA", "Fy_eVA", "Fz_eVA"],
+      rows: c.metrics.atomRows.map(a => [a.label, a.zVal ?? "", a.u, a.v, a.w, Number(a.zSlabA.toFixed(5)), a.hirshfeldQ ?? "", a.mullikenQ ?? "", a.fx ?? "", a.fy ?? "", a.fz ?? ""])
+    });
+  }
+  if (c.rhoProfile?.pts?.length) {
+    sheets.push({
+      name: "Planar_Charge_Density_Rho",
+      headers: ["z_A", "z_frac", "rho_lin_e_per_A", "rho_vol_e_per_A3", "cum_dipole_pz_eA"],
+      rows: c.rhoProfile.pts.map(pt => [Number(pt.zA.toFixed(5)), Number(pt.u.toFixed(6)), Number(pt.rhoLin.toFixed(6)), Number(pt.rhoVol.toFixed(6)), Number(pt.cumDipoleEa.toFixed(6))])
     });
   }
 

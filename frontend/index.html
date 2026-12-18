@@ -7158,20 +7158,20 @@
                 </div>
                 <div class="pd-side-btn-grid">
                   <label class="btn btn-primary btn-sm pd-action-btn"
-                    title="Add one CASTEP Polarization / NEB Switching folder or a parent folder containing multiple subfolders — auto-extracts *.castep, *.cell, *.param, *.cst_esp, *.pot_fmt &amp; *Potential*.xcd">
+                    title="Add CASTEP Properties (E=0 Berry) or Energy (E=0 / E≠0) folders — auto-extracts *.castep, *.castep_bin, *.charg_frm, *.den_fmt, *.cst_esp, *.pot_fmt, *.xcd, *.cell &amp; *.param">
                     📁 + Polar Folders
                     <input type="file" id="pol-folder-input" webkitdirectory directory multiple
                       style="display:none;" onchange="handlePolSweepUpload(event, true)" />
                   </label>
                   <label class="btn btn-outline btn-sm pd-action-btn"
-                    title="Add individual CASTEP Polarization files (*.castep, *.cell, *.param, *.cst_esp, *.pot_fmt, *.xcd)">
+                    title="Add individual CASTEP Polarization, Energy, Charge Density or Potential files">
                     📂 + Files
-                    <input type="file" id="pol-files-input" accept=".castep,.cell,.param,.cst_esp,.pot_fmt,.epot_fmt,.xcd,.bands" multiple
+                    <input type="file" id="pol-files-input" accept=".castep,.castep_bin,.cell,.param,.charg_frm,.den_fmt,.cube,.cst_esp,.pot_fmt,.epot_fmt,.xcd,.bands" multiple
                       style="display:none;" onchange="handlePolSweepUpload(event, true)" />
                   </label>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     onclick="loadPolSweepDemo()"
-                    title="Load 9-point Janus MoSSe Electric-Field Polarization Sweep (−0.8 to +0.8 V/Å)">✨ MoSSe E-Field</button>
+                    title="Load 9-point Janus MoSSe E-Field Sweep (E=0 Berry + E≠0 Energy ∂E_tot/∂Ez, Charge ρ̄(z) &amp; Potential ΔΦ)">✨ MoSSe E-Field</button>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                     style="border-color:#b45309; color:#b45309;"
                     onclick="loadPolFeSwitchingDemo()"
@@ -7182,11 +7182,10 @@
                   onclick="importActiveCastepJobToPolSweep()"
                   title="Import the active CASTEP calculation from Data Analysis into the Polarization &amp; Ferroelectric sweep">🔗 Import Active Job from Data Analysis</button>
                 <div id="pol-fmt-hints" class="pd-fmt-strip" style="margin-top:5px;">
-                  <span class="pd-fmt-pill">*.castep (Berry)</span>
-                  <span class="pd-fmt-pill">.cell (E-field)</span>
-                  <span class="pd-fmt-pill">.param</span>
+                  <span class="pd-fmt-pill">*.castep (Props/Energy)</span>
+                  <span class="pd-fmt-pill">.castep_bin / .charg_frm</span>
                   <span class="pd-fmt-pill">.cst_esp / .pot_fmt</span>
-                  <span class="pd-fmt-pill">Potential.xcd</span>
+                  <span class="pd-fmt-pill">.cell / .param</span>
                 </div>
                 <div id="pol-active-workspace" class="pd-ws-box" style="display:none;"></div>
               </div>
@@ -7222,18 +7221,39 @@
                   </div>
                 </div>
                 <div class="pd-side-grid-2">
+                  <div class="pd-side-field" title="Select polarization extraction engine: Auto, Berry Phase (Properties E=0), Total Energy Derivative −(1/A) ∂E_tot/∂Ez, Planar Charge Density ρ̄(z), or Field-Subtracted Potential Step ε₀ΔΦ">
+                    <label class="castep-field-lbl" for="pol-method-select">P Method</label>
+                    <select id="pol-method-select" class="castep-input" style="font-weight:700;"
+                      onchange="onPolSweepControlChange()">
+                      <option value="auto" selected>Auto (Best)</option>
+                      <option value="berry">Berry Phase (E=0)</option>
+                      <option value="energy_deriv">Energy −(1/A)∂E/∂Ez</option>
+                      <option value="charge_density">Planar Charge ρ̄(z)</option>
+                      <option value="esp_step">Potential Step ε₀ΔΦ</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field" title="Subtract linear external-field potential V_ext(z) in vacuum before measuring electrostatic potential jump ΔΦ">
+                    <label class="castep-field-lbl" for="pol-vac-sub-select">Vac E-Sub</label>
+                    <select id="pol-vac-sub-select" class="castep-input"
+                      onchange="onPolSweepControlChange()">
+                      <option value="auto" selected>Auto Linear Sub</option>
+                      <option value="off">Off (Raw Plateau)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
                   <div class="pd-side-field" title="Effective monolayer / slab thickness d_eff (Å) used for P_eff = P_2D / d_eff and ε_r,eff (0 = auto vdW thickness)">
                     <label class="castep-field-lbl" for="pol-deff-input">d<sub>eff</sub> Slab (Å)</label>
                     <input type="number" id="pol-deff-input" class="castep-input-sm" value="6.50" min="0.5" max="100"
                       step="0.1" onchange="onPolSweepControlChange()" />
                   </div>
-                  <div class="pd-side-field" title="Curve fit model for polarization vs field/parameter">
+                  <div class="pd-side-field" title="Curve fit order for P(X) — automatically corresponds to deg+1 polynomial on E_tot(Ez) when differentiating −∂E_tot/∂Ez">
                     <label class="castep-field-lbl" for="pol-fit-mode">Curve Fit</label>
                     <select id="pol-fit-mode" class="castep-input" onchange="onPolSweepControlChange()">
-                      <option value="linear" selected>Linear (α / χ)</option>
-                      <option value="quad">Quadratic (2nd)</option>
-                      <option value="cubic">Cubic (3rd)</option>
-                      <option value="none">Connect Only</option>
+                      <option value="linear" selected>Linear P (Quad E)</option>
+                      <option value="quad">Quad P (Cubic E)</option>
+                      <option value="cubic">Cubic P (Quartic E)</option>
+                      <option value="none">Connect / Central ΔE</option>
                     </select>
                   </div>
                 </div>
@@ -7360,7 +7380,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="pol-summary-strip" class="pd-stage-summary-strip">
-                <span>Analyzes Berry-phase spontaneous polarization, ferroelectric symmetry, double-well switching barriers, and electrostatic potential.</span>
+                <span>Extracts CASTEP polarization from Berry-phase Properties (E=0) or finite E-field Energy sweeps via −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge density ρ̄(z), and field-subtracted potential step ε<sub>0</sub>ΔΦ.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -7387,7 +7407,7 @@
                   <button type="button" class="sv-view-tab-btn" data-pol-view="charges_forces"
                     onclick="setPolSweepView('charges_forces')">⚛️ Charges &amp; Forces</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="active_case"
-                    onclick="setPolSweepView('active_case')">🧭 Active Case: Berry &amp; V(z)</button>
+                    onclick="setPolSweepView('active_case')">🧭 Active Case: ρ̄(z), V(z) &amp; Berry</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="compare"
                     onclick="setPolSweepView('compare')">🔬 Multi-Method Compare</button>
                 </div>
@@ -7400,6 +7420,13 @@
                   </div>
                   <select id="pol-case-select" class="pd-anim-select pd-anim-case-select"
                     onchange="selectPolSweepCaseIdx(this.value)"></select>
+                  <select id="pol-active-left-select" class="pd-anim-select" style="display:none; max-width:170px;"
+                    onchange="onPolActiveLeftModeChange(this.value)" title="Select Left Panel (a) profile in Active Case view">
+                    <option value="auto" selected>Left (a): Auto</option>
+                    <option value="rho">Left (a): ρ̄(z) &amp; p_z(z)</option>
+                    <option value="berry">Left (a): Berry Basis</option>
+                    <option value="slab">Left (a): Slab &amp; Charges</option>
+                  </select>
                   <input type="range" id="pol-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
                     oninput="selectPolSweepCaseIdx(this.value)" />
                   <span id="pol-active-metric-badge" class="pd-fmt-pill pd-anim-metric-pill">μ<sub>z</sub>: —</span>
@@ -7452,22 +7479,23 @@
                         <th style="width:24px; padding:6px 3px;"></th>
                         <th style="width:28px; text-align:center; padding:6px 3px;">On</th>
                         <th style="text-transform:none;">Folder / Case</th>
+                        <th style="text-transform:none;">Task</th>
                         <th id="pol-th-param" style="text-transform:none;">E-field (V/Å)</th>
-                        <th style="text-transform:none;">P<sub>z</sub> (C/m²)</th>
-                        <th style="text-transform:none;">P<sub>2D,z</sub> (pC/m)</th>
+                        <th id="pol-th-active" style="text-transform:none;">P<sub>2D</sub> [Active]</th>
+                        <th style="text-transform:none;" title="Method 1: -(1/A) dE_tot/dEz (pC/m)">P<sub>E(Ez)</sub> (pC/m)</th>
+                        <th style="text-transform:none;" title="Method 2: Planar-Averaged Charge Density (pC/m)">P<sub>ρ̄(z)</sub> (pC/m)</th>
+                        <th style="text-transform:none;" title="Method 3: Field-Subtracted Potential Step eps0 * DeltaPhi (pC/m)">P<sub>ΔΦ</sub> (pC/m)</th>
+                        <th style="text-transform:none;" title="Method 0: Berry Phase Polarization (pC/m)">P<sub>Berry</sub> (pC/m)</th>
                         <th style="text-transform:none;">μ<sub>z</sub> (D)</th>
-                        <th style="text-transform:none;">P<sub>eff</sub> (μC/cm²)</th>
                         <th style="text-transform:none;">ΔΦ (eV)</th>
-                        <th style="text-transform:none;">dE<sub>dip</sub> (meV)</th>
-                        <th style="text-transform:none;">E<sub>cor</sub> (eV)</th>
-                        <th style="text-transform:none;">E<sub>F</sub> (eV)</th>
+                        <th style="text-transform:none;">E<sub>tot</sub> (eV)</th>
                         <th style="text-transform:none;">Files</th>
                         <th style="width:28px; padding:6px 3px;"></th>
                       </tr>
                     </thead>
                     <tbody id="pol-cases-tbody">
                       <tr>
-                        <td colspan="14" style="text-align:center; padding:18px; color:#64748b;">
+                        <td colspan="15" style="text-align:center; padding:18px; color:#64748b;">
                           No polarization cases loaded yet.
                         </td>
                       </tr>
@@ -7520,6 +7548,7 @@
                       <thead style="position:sticky; top:0; background:#f8fafc;">
                         <tr>
                           <th style="text-transform:none;">Atom</th>
+                          <th style="text-transform:none;">Z<sub>I</sub> (e)</th>
                           <th style="text-transform:none;">Frac (u, v, w)</th>
                           <th style="text-transform:none;">z (Å)</th>
                           <th style="text-transform:none;">Hirshfeld q (e)</th>
@@ -7532,8 +7561,8 @@
                       </thead>
                       <tbody id="pol-atoms-tbody">
                         <tr>
-                          <td colspan="9" style="text-align:center; padding:14px; color:#64748b;">
-                            Load a CASTEP <code>*.castep</code> file to inspect atomic Hirshfeld/Mulliken charges, forces &amp; bonds.
+                          <td colspan="10" style="text-align:center; padding:14px; color:#64748b;">
+                            Load a CASTEP <code>*.castep</code> or <code>*.castep_bin</code> file to inspect pseudopotential valence Z<sub>I</sub>, Hirshfeld/Mulliken charges, forces &amp; bonds.
                           </td>
                         </tr>
                       </tbody>
@@ -13573,8 +13602,8 @@
     onerror="this.src='/static/topo_rashba.js?v=312'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=278"
-    onerror="this.src='/static/potential_polar.js?v=278'"></script>
+  <script src="potential_polar.js?v=323"
+    onerror="this.src='/static/potential_polar.js?v=323'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=308"
