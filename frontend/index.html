@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=322"
-    onerror="this.href='/static/styles.css?v=322'" />
+  <link rel="stylesheet" href="styles.css?v=329"
+    onerror="this.href='/static/styles.css?v=329'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -674,6 +674,8 @@
                 Cite</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="copyNewsShareLink()"
                 title="Copy Link to Article">🔗 Share Link</button>
+              <button type="button" id="news-full-admin-pin-btn" class="btn btn-outline btn-sm admin-only"
+                onclick="toggleCurrentJournalArticleFeatured()" title="Pin or unpin this story as Front-Page Cover">☆ Pin Cover</button>
               <button type="button" id="news-full-admin-edit-btn" class="btn btn-primary btn-sm admin-only"
                 onclick="editCurrentJournalArticle()" title="Edit this article">✏️ Edit Article</button>
             </div>
@@ -13640,7 +13642,7 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="app.js?v=322" onerror="this.src='/static/app.js?v=322'"></script>
+  <script src="app.js?v=329" onerror="this.src='/static/app.js?v=329'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
@@ -13906,7 +13908,7 @@
           </div>
           <div class="news-form-group" style="min-width: 132px;">
             <label class="form-label" for="news-edit-status">Status</label>
-            <select id="news-edit-status" class="form-select">
+            <select id="news-edit-status" class="form-select" onchange="syncNewsEditorPrimaryBtnLabel()">
               <option value="Published">🚀 Published</option>
               <option value="Draft">📝 Draft</option>
             </select>
@@ -13920,7 +13922,9 @@
                 style="font-weight:normal; font-size:11px; color:#8c786a;">(Optional 1-sentence editorial
                 subheadline)</span></label>
             <input type="text" id="news-edit-subtitle" class="form-input"
-              placeholder="e.g. Breakthrough enables scalable, high-precision biosensing applications in life sciences and healthcare.">
+              placeholder="e.g. Published in *Nature Communications* (2026) — supports italics, subscripts &amp; formulas"
+              oninput="updateSubtitleLivePreview(); updateEditorWordStats();">
+            <div id="news-edit-subtitle-preview" class="title-live-preview-box" style="display:none;"></div>
           </div>
           <div class="news-form-group flex-1">
             <label class="form-label" for="news-edit-source-name">Source / Credit <span
@@ -14203,8 +14207,8 @@
                 title="Redo (Ctrl+Y)">↪️</button>
               <button type="button" class="toolbar-btn toolbar-btn-standardize"
                 onclick="standardizeNewsEditorFormatting(false)"
-                title="Normalize entire article to uniform magazine font, spacing & clean paragraphs (keeps headings, bold/italic, sub/sup, tables, figures & links)">✨
-                Standardize Font</button>
+                title="Auto-fix formulas (LaTeX, V/Å, subscripts/superscripts), clean typos &amp; stray spacing, and standardize magazine typography across Title, Subtitle, Abstract &amp; Body">✨
+                Fix Format &amp; Formulas</button>
               <button type="button" class="toolbar-btn" onclick="execEditorCommand('removeFormat')"
                 title="Clear Selection Inline Formatting">⌫</button>
             </div>
@@ -14228,7 +14232,7 @@
             Layout</button>
           <button type="button" class="btn btn-outline" onclick="saveNewsArticleFromEditor('Draft')">💾 Save
             Draft</button>
-          <button type="button" class="btn btn-primary" onclick="saveNewsArticleFromEditor('Published')">🚀 Publish
+          <button type="button" id="news-editor-publish-btn" class="btn btn-primary" onclick="saveNewsArticleFromEditor(null)">🚀 Publish
             Story</button>
         </div>
       </div>

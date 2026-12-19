@@ -2019,7 +2019,9 @@ const _CLOUD_SYNC_K = [
   77, 121, 48, 74, 52, 117, 100, 80
 ];
 let _CLOUD_SYNC_IN_FLIGHT = false;
+let _CLOUD_SYNC_PENDING = null;
 let _LAST_CLOUD_PULL_MS = 0;
+let _LAST_CLOUD_SYNC_OK_MS = 0;
 
 function getBuiltInCloudToken() {
   const customTok = localStorage.getItem("matsci_github_token");
@@ -2704,7 +2706,7 @@ function ensureUsersRegistryInitialized(remoteRegistry = null, remoteDeleted = n
 async function pullCloudDatabaseInstant(silent = true) {
   const token = getBuiltInCloudToken();
   if (!token) return false;
-  if (_CLOUD_SYNC_IN_FLIGHT) return false;
+  if (_CLOUD_SYNC_IN_FLIGHT || _CLOUD_SYNC_PENDING) return false;
   try {
     const repo = "tienlamvu/lamreseach";
     const apiUrl = `https://api.github.com/repos/${repo}/contents/frontend/data.json?ref=main&_t=${Date.now()}`;
@@ -2768,12 +2770,13 @@ async function pullCloudDatabaseInstant(silent = true) {
     // Personal Users & Visitors ALWAYS accept Admin's authoritative masterData from cloud!
     const isStrictAdminNow = Boolean(STATE.auth && STATE.auth.isAdmin && !STATE.adminPreviewUserEmail);
     const localSavedRaw = localStorage.getItem("matsci_static_db_v4");
-    let localMasterUpdatedMs = 0;
+    let localMasterUpdatedMs = Number(STATE._localMasterUpdatedMs || 0);
     if (localSavedRaw) {
       try {
         const lp = JSON.parse(localSavedRaw);
         const masterTsStr = (lp && (lp.master_updated_at || lp.updated_at)) || "";
-        localMasterUpdatedMs = masterTsStr ? new Date(masterTsStr).getTime() : 0;
+        const parsedMs = masterTsStr ? new Date(masterTsStr).getTime() : 0;
+        if (!isNaN(parsedMs) && parsedMs > localMasterUpdatedMs) localMasterUpdatedMs = parsedMs;
       } catch (e) {}
     }
     const cloudExportedMs = cloudDb.exported_at ? new Date(cloudDb.exported_at).getTime() : 0;
@@ -2828,12 +2831,32 @@ async function pullCloudDatabaseInstant(silent = true) {
       if (Array.isArray(cloudDb.news_articles)) {
         const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
         const cleanCloudNews = cloudDb.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
-        STATE.masterData.news_articles = cleanCloudNews;
-        window._SEED_NEWS_ARTICLES = cleanCloudNews;
-        STATE.newsArticles = cleanCloudNews;
-        try {
-          localStorage.setItem("matsci_news_articles_v1", JSON.stringify(cleanCloudNews));
-        } catch (e) {}
+        const hasNewerLocalNewsEdit = Boolean(
+          isStrictAdminNow &&
+          STATE._newsDirtyMs &&
+          (!cloudExportedMs || isNaN(cloudExportedMs) || cloudExportedMs < STATE._newsDirtyMs)
+        );
+        if (!hasNewerLocalNewsEdit) {
+          STATE.masterData.news_articles = cleanCloudNews;
+          if (cloudExportedMs && !isNaN(cloudExportedMs)) {
+            STATE.masterData._exported_at_ms = cloudExportedMs;
+          }
+          window._SEED_NEWS_ARTICLES = cleanCloudNews;
+          STATE.newsArticles = cleanCloudNews;
+          STATE._newsMemoryAuthoritative = false;
+          try {
+            localStorage.setItem("matsci_news_articles_v1", JSON.stringify(cleanCloudNews));
+            localStorage.setItem("matsci_news_articles_ts_v1", String(cloudExportedMs || Date.now()));
+          } catch (e) {
+            // QuotaExceededError safeguard: drop stale cache so loadNewsArticles() NEVER reverts to older snapshot!
+            try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+            try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+            STATE._newsMemoryAuthoritative = true;
+          }
+          if (typeof _newsIdbSaveArticles === "function") {
+            _newsIdbSaveArticles(cleanCloudNews, cloudExportedMs || Date.now());
+          }
+        }
       }
       if (Array.isArray(cloudDb.news_special_issues)) {
         const delSiMap = typeof getDeletedSpecialIssuesMap === "function" ? getDeletedSpecialIssuesMap() : {};
@@ -2929,10 +2952,22 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     return false;
   }
   if (_CLOUD_SYNC_IN_FLIGHT) {
-    setTimeout(() => syncDatabaseToCloudInstant(reason, true, opts), 1200);
+    const prev = _CLOUD_SYNC_PENDING;
+    const nextIsNews = Boolean((prev && prev.opts && prev.opts.isNewsMutation) || (opts && opts.isNewsMutation) || /(Story|Issue|Magazine|News|Category|Cover|Pin|Unpin|Draft|Publish)/i.test(String(reason || "")));
+    _CLOUD_SYNC_PENDING = {
+      reason: nextIsNews && (!prev || !(prev.opts && prev.opts.isNewsMutation)) ? reason : (prev ? prev.reason : reason),
+      silent: Boolean(silent && (!prev || prev.silent)),
+      opts: { ...(prev ? prev.opts : {}), ...(opts || {}), isNewsMutation: nextIsNews }
+    };
     return true;
   }
   _CLOUD_SYNC_IN_FLIGHT = true;
+  const _syncNewsDirtyAtStart = Number(STATE._newsDirtyMs || 0);
+  const _localNewsSnapshotAtStart = Array.isArray(STATE.newsArticles)
+    ? STATE.newsArticles.map(a => ({ ...a }))
+    : ((STATE.masterData && Array.isArray(STATE.masterData.news_articles))
+        ? STATE.masterData.news_articles.map(a => ({ ...a }))
+        : []);
   const isVaultOnlyPush = Boolean(
     (opts && opts.vaultOnly) ||
     /^(Mendeley (Vault|OAuth|Two-Way|Disconnect|Credentials|Sync State)|Sync Existing Mendeley)/i.test(String(reason || ""))
@@ -3135,7 +3170,11 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     // - Non-Admin sessions (Personal Users / Guests / Preview) NEVER overwrite Admin's cloud News/Issues/Settings/Lectures!
     // - Admin News mutations push authoritative local edits (still honoring merged tombstones).
     // - Admin non-News background syncs (Calendar/Papers/Users) prefer fresh remoteDb News so older open Admin tabs never revert Special Issue edits or resurrect deleted stories!
-    const isNewsMutationReason = /(Story|Issue|Magazine|News)/i.test(String(reason || ""));
+    const isNewsMutationReason = Boolean(
+      (opts && opts.isNewsMutation) ||
+      /(Story|Issue|Magazine|News|Category|Cover|Pin|Unpin|Draft|Publish)/i.test(String(reason || "")) ||
+      (isStrictAdmin && _syncNewsDirtyAtStart > (_LAST_CLOUD_SYNC_OK_MS || 0))
+    );
     const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
     const delSiMap = typeof getDeletedSpecialIssuesMap === "function" ? getDeletedSpecialIssuesMap() : {};
     const delRiMap = typeof getDeletedRegularIssuesMap === "function" ? getDeletedRegularIssuesMap() : {};
@@ -3158,16 +3197,26 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       safeDelRiMap = (remoteDb.deleted_news_regular_issues_map && typeof remoteDb.deleted_news_regular_issues_map === "object") ? remoteDb.deleted_news_regular_issues_map : safeDelRiMap;
     } else {
       const remoteArts = (remoteDb && Array.isArray(remoteDb.news_articles)) ? remoteDb.news_articles : [];
-      const localArts = Array.isArray(STATE.newsArticles)
+      const liveLocalArts = Array.isArray(STATE.newsArticles) && STATE.newsArticles.length > 0
         ? STATE.newsArticles
-        : ((STATE.masterData && Array.isArray(STATE.masterData.news_articles)) ? STATE.masterData.news_articles : []);
+        : ((STATE.masterData && Array.isArray(STATE.masterData.news_articles) && STATE.masterData.news_articles.length > 0)
+            ? STATE.masterData.news_articles
+            : _localNewsSnapshotAtStart);
+      const localArts = (Number(STATE._newsDirtyMs || 0) > _syncNewsDirtyAtStart && Array.isArray(STATE.newsArticles))
+        ? STATE.newsArticles
+        : (_localNewsSnapshotAtStart.length > 0 ? _localNewsSnapshotAtStart : liveLocalArts);
       const artMap = new Map();
       if (isNewsMutationReason) {
-        remoteArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), a); });
-        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), a); });
+        const localHasPinned = localArts.some(a => a && a.is_featured);
+        remoteArts.forEach(a => {
+          if (a && a.id) {
+            artMap.set(String(a.id), localHasPinned ? { ...a, is_featured: false } : { ...a });
+          }
+        });
+        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
       } else {
-        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), a); });
-        remoteArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), a); });
+        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
+        remoteArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
       }
       safeNewsArticles = Array.from(artMap.values()).filter(a => a && a.id && !delNewsMap[String(a.id)]);
 
@@ -3323,6 +3372,20 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       throw new Error(`GitHub Cloud Sync HTTP ${putRes.status}`);
     }
 
+    _LAST_CLOUD_SYNC_OK_MS = Date.now();
+    if (isStrictAdmin && (!STATE._newsDirtyMs || STATE._newsDirtyMs <= _syncNewsDirtyAtStart)) {
+      STATE.newsArticles = safeNewsArticles;
+      if (!STATE.masterData) STATE.masterData = {};
+      STATE.masterData.news_articles = safeNewsArticles;
+      window._SEED_NEWS_ARTICLES = safeNewsArticles;
+      if (typeof _newsIdbSaveArticles === "function") {
+        _newsIdbSaveArticles(safeNewsArticles, _LAST_CLOUD_SYNC_OK_MS);
+      }
+    }
+    if (typeof touchLocalNewsMasterTimestamp === "function") {
+      touchLocalNewsMasterTimestamp(exportObj.exported_at);
+    }
+
     // 5. Also PUT to root data.json in background
     fetch(`https://api.github.com/repos/${repo}/contents/data.json?ref=main&_t=${Date.now()}`, {
       headers: {
@@ -3354,9 +3417,17 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     return true;
   } catch (err) {
     console.warn("syncDatabaseToCloudInstant error:", err);
+    if (!silent) {
+      showToast("⚠️ Cloud sync failed right now — changes are saved locally and will retry.", "warn");
+    }
     return false;
   } finally {
     _CLOUD_SYNC_IN_FLIGHT = false;
+    if (_CLOUD_SYNC_PENDING) {
+      const nextSync = _CLOUD_SYNC_PENDING;
+      _CLOUD_SYNC_PENDING = null;
+      setTimeout(() => syncDatabaseToCloudInstant(nextSync.reason, nextSync.silent, nextSync.opts), 180);
+    }
   }
 }
 
@@ -17464,12 +17535,36 @@ async function loadStaticFallbackData() {
         if (!STATE.masterData) STATE.masterData = {};
         const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
         const cleanRemoteNews = remoteData.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
+        const remoteExportMs = remoteData.exported_at ? new Date(remoteData.exported_at).getTime() : 0;
         STATE.masterData.news_articles = cleanRemoteNews;
+        if (remoteExportMs && !isNaN(remoteExportMs)) {
+          STATE.masterData._exported_at_ms = remoteExportMs;
+        }
         window._SEED_NEWS_ARTICLES = cleanRemoteNews;
         if (!localStorage.getItem("matsci_news_articles_v1")) {
           try {
             localStorage.setItem("matsci_news_articles_v1", JSON.stringify(cleanRemoteNews));
-          } catch(e) {}
+            localStorage.setItem("matsci_news_articles_ts_v1", String(remoteExportMs || Date.now()));
+          } catch (e) {
+            try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+            try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+          }
+        }
+        if (typeof _newsIdbLoadArticles === "function" && typeof isStrictAdminSession === "function" && isStrictAdminSession()) {
+          _newsIdbLoadArticles().then(rec => {
+            if (!rec || !Array.isArray(rec.articles) || !rec.articles.length) return;
+            const idbMs = Number(rec.updatedAtMs || 0);
+            if (idbMs > Math.max(remoteExportMs || 0, Number(STATE._newsDirtyMs || 0))) {
+              const delNow = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
+              const cleanIdb = rec.articles.filter(a => a && a.id && !delNow[String(a.id)]);
+              STATE.newsArticles = cleanIdb;
+              STATE.masterData.news_articles = cleanIdb;
+              window._SEED_NEWS_ARTICLES = cleanIdb;
+              STATE._newsMemoryAuthoritative = true;
+              STATE._newsDirtyMs = idbMs;
+              if (typeof renderNewsTab === "function") renderNewsTab({ skipViewsFetch: true });
+            }
+          }).catch(() => {});
         }
       }
       if (remoteData && Array.isArray(remoteData.news_special_issues)) {
@@ -32530,12 +32625,16 @@ function mergeIncomingNewsSettings(remoteSettings) {
   } catch (e) {}
 }
 
-function touchLocalNewsMasterTimestamp() {
+function touchLocalNewsMasterTimestamp(isoOverride = null) {
   if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  const nowIso = isoOverride || new Date().toISOString();
+  const parsedMs = new Date(nowIso).getTime();
+  if (!isNaN(parsedMs)) {
+    STATE._localMasterUpdatedMs = Math.max(Number(STATE._localMasterUpdatedMs || 0), parsedMs);
+  }
   try {
     const raw = localStorage.getItem("matsci_static_db_v4");
     const parsed = raw ? JSON.parse(raw) : {};
-    const nowIso = new Date().toISOString();
     parsed.master_updated_at = nowIso;
     parsed.updated_at = nowIso;
     localStorage.setItem("matsci_static_db_v4", JSON.stringify(parsed));
@@ -33389,9 +33488,75 @@ const DEFAULT_SEED_NEWS_ARTICLES = [
 ];
 window.DEFAULT_SEED_NEWS_ARTICLES = DEFAULT_SEED_NEWS_ARTICLES;
 
+// --- IndexedDB Large-Payload Mirror for News Articles (immune to 5MB localStorage QuotaExceededError) ---
+const NEWS_IDB_NAME = "matsci_news_idb_v1";
+const NEWS_IDB_STORE = "kv";
+let _newsIdbPromise = null;
+
+function _newsIdbOpen() {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (_newsIdbPromise) return _newsIdbPromise;
+  _newsIdbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(NEWS_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(NEWS_IDB_STORE)) {
+            db.createObjectStore(NEWS_IDB_STORE, { keyPath: "key" });
+          }
+        } catch (_) {}
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+  return _newsIdbPromise;
+}
+
+function _newsIdbSaveArticles(articles, updatedAtMs = Date.now()) {
+  if (!Array.isArray(articles)) return;
+  _newsIdbOpen().then((db) => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(NEWS_IDB_STORE, "readwrite");
+      tx.objectStore(NEWS_IDB_STORE).put({
+        key: "articles_v1",
+        articles,
+        updatedAtMs: Number(updatedAtMs) || Date.now()
+      });
+    } catch (_) {}
+  }).catch(() => {});
+}
+
+function _newsIdbLoadArticles() {
+  return _newsIdbOpen().then((db) => new Promise((resolve) => {
+    if (!db) { resolve(null); return; }
+    try {
+      const tx = db.transaction(NEWS_IDB_STORE, "readonly");
+      const req = tx.objectStore(NEWS_IDB_STORE).get("articles_v1");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  })).catch(() => null);
+}
+
 function loadNewsArticles() {
   const deletedMap = getDeletedNewsArticlesMap();
   const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+
+  // CRITICAL: Once Admin has mutated news in memory (or after QuotaExceededError purged localStorage),
+  // NEVER let a stale/frozen localStorage snapshot overwrite live in-memory STATE.newsArticles!
+  if (STATE._newsMemoryAuthoritative && Array.isArray(STATE.newsArticles)) {
+    const filteredMem = STATE.newsArticles.filter(a => a && a.id && !deletedMap[String(a.id)]);
+    STATE.newsArticles = filteredMem;
+    return filteredMem;
+  }
+
   const articlesMap = new Map();
   const hasAuthoritativeRemoteNews = Boolean(STATE.masterData && Array.isArray(STATE.masterData.news_articles));
   let hasLocalNewsKey = false;
@@ -33405,8 +33570,9 @@ function loadNewsArticles() {
   }
 
   const applyRemote = () => {
-    if (STATE.masterData && Array.isArray(STATE.masterData.news_articles)) {
-      STATE.masterData.news_articles.forEach(a => {
+    // Seed first, then authoritative masterData.news_articles overrides seed
+    if (Array.isArray(window._SEED_NEWS_ARTICLES)) {
+      window._SEED_NEWS_ARTICLES.forEach(a => {
         if (a && a.id) {
           const copy = { ...a };
           if (copy.manual_numbering !== true) {
@@ -33417,8 +33583,8 @@ function loadNewsArticles() {
         }
       });
     }
-    if (Array.isArray(window._SEED_NEWS_ARTICLES)) {
-      window._SEED_NEWS_ARTICLES.forEach(a => {
+    if (STATE.masterData && Array.isArray(STATE.masterData.news_articles)) {
+      STATE.masterData.news_articles.forEach(a => {
         if (a && a.id) {
           const copy = { ...a };
           if (copy.manual_numbering !== true) {
@@ -33442,6 +33608,11 @@ function loadNewsArticles() {
               const copy = { ...a };
               const remoteSeed = articlesMap.get(String(copy.id));
               if (remoteSeed) {
+                const remoteTs = Number(remoteSeed.updated_at_ms || 0);
+                const localTs = Number(copy.updated_at_ms || 0);
+                if (remoteTs > 0 && remoteTs > localTs) {
+                  return; // Keep newer authoritative remote edit over stale localStorage copy
+                }
                 if (remoteSeed.received_date === "" && copy.received_date === copy.published_date) {
                   copy.received_date = "";
                 }
@@ -33462,11 +33633,23 @@ function loadNewsArticles() {
   };
 
   // Authoritative precedence:
-  // - Admin: local edits override remote until synced.
+  // - Admin: apply localStorage ONLY if it has a valid timestamp strictly newer than cloud data.json
+  //   (protects against stale/frozen pre-v329 localStorage snapshots left over from 5MB QuotaExceededError!).
   // - Visitors / Incognito / Non-Admins: once live cloud remote data is loaded, ignore stale browser localStorage completely!
+  let localNewsTs = 0;
+  try { localNewsTs = Number(localStorage.getItem("matsci_news_articles_ts_v1") || 0); } catch (e) {}
+  const remoteExportedMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || 0);
+  const localIsFresherThanRemote = !hasAuthoritativeRemoteNews || (localNewsTs > 0 && localNewsTs > remoteExportedMs);
+
   if (isAdmin) {
     applyRemote();
-    applyLocal();
+    if (localIsFresherThanRemote) {
+      applyLocal();
+    } else if (hasLocalNewsKey) {
+      // Drop obsolete pre-v329 or older localStorage cache so it never interferes
+      try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+      try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+    }
   } else if (hasAuthoritativeRemoteNews) {
     applyRemote();
   } else {
@@ -33478,15 +33661,41 @@ function loadNewsArticles() {
   STATE.newsArticles = merged;
   try {
     localStorage.setItem("matsci_news_articles_v1", JSON.stringify(merged));
-  } catch (e) {}
+    const tsToStore = Math.max(remoteExportedMs, localNewsTs);
+    if (tsToStore > 0) {
+      localStorage.setItem("matsci_news_articles_ts_v1", String(tsToStore));
+    }
+  } catch (e) {
+    // QuotaExceededError safeguard: purge stale cache and mark memory authoritative
+    try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+    try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+    STATE._newsMemoryAuthoritative = true;
+  }
 
   return STATE.newsArticles;
 }
 
-function persistNewsArticles() {
+function persistNewsArticles(nextArticles = null) {
+  const list = Array.isArray(nextArticles)
+    ? nextArticles
+    : (Array.isArray(STATE.newsArticles) ? STATE.newsArticles : []);
+  STATE.newsArticles = list;
+  if (!STATE.masterData) STATE.masterData = {};
+  STATE.masterData.news_articles = list;
+  window._SEED_NEWS_ARTICLES = list;
+  const nowMs = Date.now();
+  STATE._newsMemoryAuthoritative = true;
+  STATE._newsDirtyMs = nowMs;
   try {
-    localStorage.setItem("matsci_news_articles_v1", JSON.stringify(STATE.newsArticles || []));
-  } catch (e) {}
+    localStorage.setItem("matsci_news_articles_v1", JSON.stringify(list));
+    localStorage.setItem("matsci_news_articles_ts_v1", String(nowMs));
+  } catch (e) {
+    // CRITICAL: When >5MB QuotaExceededError occurs, remove the stale localStorage key
+    // so subsequent loadNewsArticles() calls can NEVER overwrite fresh edits with old cached data!
+    try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+    try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+  }
+  _newsIdbSaveArticles(list, nowMs);
   touchLocalNewsMasterTimestamp();
 }
 
@@ -33980,7 +34189,7 @@ function renderNewsTab(renderOpts = {}) {
             <h3 class="mag-lead-title" onclick="openNewsJournalModal('${escapeHtml(featuredLead.id)}')">
               ${renderScientificTitleHtml(featuredLead.title)}
             </h3>
-            ${featuredLead.subtitle ? `<p class="mag-lead-subtitle">${escapeHtml(featuredLead.subtitle)}</p>` : ""}
+            ${featuredLead.subtitle ? `<p class="mag-lead-subtitle">${renderScientificRichText(featuredLead.subtitle)}</p>` : ""}
             ${shouldRenderNewsSummary(featuredLead) ? `
               <div class="mag-lead-summary">
                 ${renderScientificRichText(featuredLead.abstract || "")}
@@ -34000,9 +34209,9 @@ function renderNewsTab(renderOpts = {}) {
               </div>
               ${isAdmin ? `
                 <div class="news-card-admin-actions">
-                  <button type="button" class="news-action-icon-btn" onclick="toggleNewsArticleFeatured('${escapeHtml(featuredLead.id)}')" title="Pin/Unpin Cover Story">${featuredLead.is_featured ? "★ Pinned" : "☆ Pin"}</button>
-                  <button type="button" class="news-action-icon-btn" onclick="openNewsEditorModal('${escapeHtml(featuredLead.id)}')" title="Edit story">✏️ Edit</button>
-                  <button type="button" class="news-action-icon-btn btn-delete-article" onclick="deleteNewsArticle('${escapeHtml(featuredLead.id)}')" title="Delete story">🗑️</button>
+                  <button type="button" class="news-action-icon-btn ${featuredLead.is_featured ? "is-pinned" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(featuredLead.id)}', event)" title="${featuredLead.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${featuredLead.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e; font-weight:700;" : ""}">${featuredLead.is_featured ? "★ Pinned" : "☆ Pin"}</button>
+                  <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(featuredLead.id)}')" title="Edit story">✏️ Edit</button>
+                  <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(featuredLead.id)}')" title="Delete story">🗑️</button>
                 </div>
               ` : ""}
             </div>
@@ -34080,9 +34289,9 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
 
     const adminActionsHtml = isAdmin ? `
       <div class="news-card-admin-actions" style="margin-left:auto;">
-        <button type="button" class="news-action-icon-btn" onclick="toggleNewsArticleFeatured('${escapeHtml(article.id)}')" title="Pin/Unpin as Cover Story">${article.is_featured ? "★" : "☆"}</button>
-        <button type="button" class="news-action-icon-btn" onclick="openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit post">✏️ Edit</button>
-        <button type="button" class="news-action-icon-btn btn-delete-article" onclick="deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete post">🗑️ Delete</button>
+        <button type="button" class="news-action-icon-btn ${article.is_featured ? "is-pinned" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(article.id)}', event)" title="${article.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${article.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e; font-weight:700;" : ""}">${article.is_featured ? "★ Pinned" : "☆ Pin"}</button>
+        <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit post">✏️ Edit</button>
+        <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete post">🗑️ Delete</button>
       </div>
     ` : "";
 
@@ -34108,7 +34317,7 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
           <h4 class="news-vol-art-title" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
             ${renderScientificTitleHtml(article.title)}
           </h4>
-          ${article.subtitle ? `<div style="font-size:12.8px; color:#6b4e38; font-weight:600; margin-bottom:5px;">${escapeHtml(article.subtitle)}</div>` : ""}
+          ${article.subtitle ? `<div style="font-size:12.8px; color:#6b4e38; font-weight:600; margin-bottom:5px;">${renderScientificRichText(article.subtitle)}</div>` : ""}
           <div class="news-vol-art-authors">
             ${escapeHtml(formatCleanBylineNames(article, "SKKU Editorial Desk"))}
           </div>
@@ -34179,7 +34388,7 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
           </button>
         </td>
         <td style="text-align:center;">
-          <button type="button" class="mag-desk-star-btn ${a.is_featured ? "is-featured" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(a.id)}')" title="Pin/Unpin as Cover Story">
+          <button type="button" class="mag-desk-star-btn ${a.is_featured ? "is-featured" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(a.id)}', event)" title="${a.is_featured ? "Unpin from Cover Story" : "Pin as Cover Story"}" aria-pressed="${a.is_featured ? "true" : "false"}">
             ${a.is_featured ? "★" : "☆"}
           </button>
         </td>
@@ -34243,15 +34452,13 @@ function quickAssignArticleCategory(articleId, nextCategory) {
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
   item.category = String(nextCategory || "News").trim();
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  persistNewsArticles();
+  item.updated_at_ms = Date.now();
+  persistNewsArticles(articles);
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant(`Update Category (${item.category})`, true);
+    syncDatabaseToCloudInstant(`Update Story Category (${item.category})`, false, { isNewsMutation: true });
   }
   showToast(`Category updated to "${item.category}".`, "success");
-  renderNewsTab();
+  renderNewsTab({ skipViewsFetch: true });
 }
 
 // --- Editorial Desk 1-Click Actions ---
@@ -34261,36 +34468,80 @@ function toggleNewsArticleStatus(articleId) {
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
   item.status = String(item.status || "").toLowerCase() === "published" ? "Draft" : "Published";
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  persistNewsArticles();
+  item.updated_at_ms = Date.now();
+  persistNewsArticles(articles);
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant(`Toggle Story Status (${item.status})`, true);
+    syncDatabaseToCloudInstant(`Toggle Story Status (${item.status})`, false, { isNewsMutation: true });
   }
   showToast(`Story marked as ${item.status}.`, "success");
-  renderNewsTab();
+  renderNewsTab({ skipViewsFetch: true });
 }
 
-function toggleNewsArticleFeatured(articleId) {
+function syncCurrentJournalPinButtons(articleId = null) {
+  const activeId = articleId || (typeof NEWS_STATE !== "undefined" ? NEWS_STATE.currentJournalArticleId : null);
+  const topBtn = document.getElementById("news-full-admin-pin-btn");
+  const sideBtn = document.getElementById("news-sidebar-admin-pin-btn");
+  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+  if (!isAdmin || !activeId || String(activeId) === "preview_temp") {
+    if (topBtn) topBtn.style.display = "none";
+    if (sideBtn) sideBtn.style.display = "none";
+    return;
+  }
+  const articles = loadNewsArticles();
+  const cur = articles.find(a => String(a.id) === String(activeId));
+  const pinned = Boolean(cur && cur.is_featured);
+  if (topBtn) {
+    topBtn.style.display = "inline-flex";
+    topBtn.textContent = pinned ? "★ Unpin Cover" : "☆ Pin Cover";
+    topBtn.title = pinned ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story";
+    topBtn.style.background = pinned ? "#fef3c7" : "";
+    topBtn.style.borderColor = pinned ? "#f59e0b" : "";
+    topBtn.style.color = pinned ? "#92400e" : "";
+  }
+  if (sideBtn) {
+    sideBtn.style.display = "flex";
+    sideBtn.textContent = pinned ? "★ Unpin from Cover" : "☆ Pin as Cover Story";
+    sideBtn.title = pinned ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story";
+    sideBtn.style.background = pinned ? "#fef3c7" : "";
+    sideBtn.style.borderColor = pinned ? "#f59e0b" : "";
+    sideBtn.style.color = pinned ? "#92400e" : "";
+  }
+}
+
+function toggleNewsArticleFeatured(articleId, evt = null) {
+  if (evt && typeof evt.stopPropagation === "function") {
+    evt.stopPropagation();
+    evt.preventDefault();
+  }
   if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
   const articles = loadNewsArticles();
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
-  const nextVal = !item.is_featured;
+  const nextVal = !Boolean(item.is_featured);
+  const nowMs = Date.now();
   if (nextVal) {
-    articles.forEach(a => { a.is_featured = false; });
+    articles.forEach(a => {
+      if (a.is_featured) {
+        a.is_featured = false;
+        a.updated_at_ms = nowMs;
+      }
+    });
   }
   item.is_featured = nextVal;
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  persistNewsArticles();
+  item.updated_at_ms = nowMs;
+  persistNewsArticles(articles);
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant(nextVal ? "Pin Cover Story" : "Unpin Cover Story", true);
+    syncDatabaseToCloudInstant(nextVal ? "Pin Cover Story" : "Unpin Cover Story", false, { isNewsMutation: true });
   }
-  showToast(nextVal ? "★ Pinned as Front-Page Cover Story!" : "Unpinned from Cover Story.", "info");
-  renderNewsTab();
+  showToast(nextVal ? "★ Pinned as Front-Page Cover Story!" : "☆ Unpinned from Cover Story.", "success");
+  renderNewsTab({ skipViewsFetch: true });
+  syncCurrentJournalPinButtons();
+}
+
+function toggleCurrentJournalArticleFeatured() {
+  const targetId = typeof NEWS_STATE !== "undefined" ? NEWS_STATE.currentJournalArticleId : null;
+  if (!targetId || String(targetId) === "preview_temp") return;
+  toggleNewsArticleFeatured(targetId);
 }
 
 function quickAssignArticleIssue(articleId, issueValue) {
@@ -34310,15 +34561,13 @@ function quickAssignArticleIssue(articleId, issueValue) {
     item.special_issue_id = "";
     item.regular_issue_id = "";
   }
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  persistNewsArticles();
+  item.updated_at_ms = Date.now();
+  persistNewsArticles(articles);
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant("Assign Story Issue", true);
+    syncDatabaseToCloudInstant("Assign Story Issue", false, { isNewsMutation: true });
   }
   showToast(val.startsWith("SI:") ? "✨ Moved to Special Issue!" : "📑 Moved to Regular Issue — numbers auto-updated!", "success");
-  renderNewsTab();
+  renderNewsTab({ skipViewsFetch: true });
 }
 function quickAssignArticleSpecialIssue(articleId, siId) {
   quickAssignArticleIssue(articleId, siId ? `SI:${siId}` : "");
@@ -34345,16 +34594,17 @@ function duplicateNewsArticle(articleId) {
   clone.status = "Draft";
   clone.is_featured = false;
   clone.manual_numbering = false;
+  clone.updated_at_ms = Date.now();
   delete clone.volume;
   delete clone.article_number;
   delete clone.views;
   clone.doi = "";
   articles.unshift(clone);
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  persistNewsArticles();
-  renderNewsTab();
+  persistNewsArticles(articles);
+  if (typeof syncDatabaseToCloudInstant === "function") {
+    syncDatabaseToCloudInstant(`Duplicate Story "${clone.title.slice(0, 30)}"`, true, { isNewsMutation: true });
+  }
+  renderNewsTab({ skipViewsFetch: true });
   showToast("📋 Story duplicated as Draft — opening editor.", "info");
   openNewsEditorModal(clone.id);
 }
@@ -34854,42 +35104,282 @@ const CHEM_ELEMENTS_SET = new Set([
 ]);
 
 function autoSubscriptChemicalFormulaToken(token) {
-  // Only format genuine chemical formulas (e.g. Bi0.5Na0.5TiO3, MoSi2N4, Li7La3Zr2O12, TiO2, H2O, CO2)
-  // Never touch normal words/numbers/tech terms (2D, 3D, 5G, 1.5kV, 8-inch, 24th, (110), 2026, VASP6, H200)
-  if (!token || token.length < 3 || !/[A-Z]/.test(token) || !/\d/.test(token)) return token;
+  // Format genuine chemical formulas including parenthesized alloys/solid solutions:
+  // e.g. Bi0.5Na0.5TiO3, MoSi2N4, Li7La3Zr2O12, TiO2, ZrO2, Ba(Zr0.2Ti0.8)O3, Ca(OH)2, H2O, CO2, O2
+  // Never touch normal words/numbers/tech terms (2D, 3D, 5G, 1.5kV, 8-inch, 24th, (110), 2026, VASP6, H200, P4mm, O-2p)
+  if (!token || token.length < 2 || !/[A-Z]/.test(token) || !/\d/.test(token)) return token;
   if (/^[0-9]/.test(token) || /[_^$\\<>]/.test(token)) return token;
-  const parts = [];
+  if (/^P[1-6][a-z0-9]+$/i.test(token)) return token; // Guard Hermann-Mauguin space groups like P4mm, P63mc
+
+  // Handle unmatched trailing ")" when formula sits right before closing prose parenthesis e.g. "(MoS2)" or "(α-In2Se3)"
+  let trailingClose = "";
+  let workTok = token;
+  while (workTok.endsWith(")")) {
+    const opens = (workTok.match(/\(/g) || []).length;
+    const closes = (workTok.match(/\)/g) || []).length;
+    if (closes > opens) {
+      workTok = workTok.slice(0, -1);
+      trailingClose += ")";
+    } else {
+      break;
+    }
+  }
+
+  // Support optional Greek phase prefix like α-In2Se3 or β-Ga2O3
+  let prefixHtml = "";
+  let core = workTok;
+  const phaseMatch = core.match(/^([αβγδεκλμω])-(.+)$/);
+  if (phaseMatch) {
+    prefixHtml = `<i>${phaseMatch[1]}</i>-`;
+    core = phaseMatch[2];
+  }
+
+  let out = "";
   let pos = 0;
   let elemCount = 0;
   let numCount = 0;
-  while (pos < token.length) {
-    const m = token.slice(pos).match(/^([A-Z][a-z]?)(\d+(?:\.\d+)?)?/);
-    if (!m) return token; // Contains non-element chars (e.g. "kV", "inch", "th", "Core")
+  let depth = 0;
+  let lastElem = "";
+  let lastNum = "";
+
+  while (pos < core.length) {
+    const ch = core[pos];
+    if (ch === "(") {
+      depth++;
+      out += "(";
+      pos++;
+      continue;
+    }
+    if (ch === ")") {
+      if (depth <= 0) return token;
+      depth--;
+      pos++;
+      const mCloseNum = core.slice(pos).match(/^(\d+(?:\.\d+)?)/);
+      if (mCloseNum) {
+        const nVal = parseFloat(mCloseNum[1]);
+        if (isNaN(nVal) || nVal > 40) return token;
+        numCount++;
+        out += `)<sub>${mCloseNum[1]}</sub>`;
+        pos += mCloseNum[1].length;
+      } else {
+        out += ")";
+      }
+      continue;
+    }
+    const m = core.slice(pos).match(/^([A-Z][a-z]?)(\d+(?:\.\d+)?)?/);
+    if (!m) return token;
     const el = m[1];
     const num = m[2] || "";
     if (!CHEM_ELEMENTS_SET.has(el)) return token;
     if (num) {
       const nVal = parseFloat(num);
-      if (isNaN(nVal) || nVal > 40) return token; // Guard against model numbers like H200, B2026
+      if (isNaN(nVal) || nVal > 40) return token;
       numCount++;
     }
     elemCount++;
-    parts.push({ el, num });
+    lastElem = el;
+    lastNum = num;
+    out += num ? `${el}<sub>${num}</sub>` : el;
     pos += m[0].length;
   }
-  // Require at least 2 elements (e.g. H2O, MoS2, Bi0.5Na0.5TiO3) OR common diatomic (O2, N2, H2, Cl2, F2)
-  const isDiatomic = elemCount === 1 && numCount === 1 && ["H","N","O","F","Cl","Br","I","S"].includes(parts[0].el) && parts[0].num === "2";
+  if (depth !== 0) return token;
+
+  const isDiatomic = elemCount === 1 && numCount === 1 && ["H","N","O","F","Cl","Br","I","S"].includes(lastElem) && lastNum === "2";
   if ((elemCount >= 2 && numCount >= 1) || isDiatomic) {
-    return parts.map(p => p.num ? `${p.el}<sub>${p.num}</sub>` : p.el).join("");
+    return prefixHtml + out + trailingClose;
   }
   return token;
+}
+
+const LATEX_SYMBOL_PAIRS_SORTED = [
+  ["\\Longleftrightarrow", "⟺"], ["\\Longrightarrow", "⟹"], ["\\Longleftarrow", "⟸"],
+  ["\\longleftrightarrow", "⟷"], ["\\longrightarrow", "⟶"], ["\\longleftarrow", "⟵"],
+  ["\\leftrightarrow", "↔"], ["\\Leftrightarrow", "⇔"], ["\\updownarrow", "↕"],
+  ["\\rightarrow", "→"], ["\\Rightarrow", "⇒"], ["\\leftarrow", "←"], ["\\Leftarrow", "⇐"],
+  ["\\downarrow", "↓"], ["\\uparrow", "↑"], ["\\mapsto", "↦"], ["\\to", "→"],
+  ["\\varepsilon", "ε"], ["\\vartheta", "ϑ"], ["\\varphi", "φ"], ["\\varrho", "ρ"], ["\\varsigma", "ς"],
+  ["\\angstrom", "Å"], ["\\degree", "°"], ["\\approx", "≈"], ["\\propto", "∝"], ["\\parallel", "∥"],
+  ["\\ddagger", "‡"], ["\\dagger", "†"], ["\\partial", "∂"], ["\\Lambda", "Λ"], ["\\Upsilon", "Υ"],
+  ["\\lambda", "λ"], ["\\upsilon", "υ"], ["\\epsilon", "ε"], ["\\otimes", "⊗"], ["\\oplus", "⊕"],
+  ["\\equiv", "≡"], ["\\simeq", "≃"], ["\\infty", "∞"], ["\\nabla", "∇"], ["\\angle", "∠"],
+  ["\\Gamma", "Γ"], ["\\Delta", "Δ"], ["\\Theta", "Θ"], ["\\Sigma", "Σ"], ["\\Omega", "Ω"],
+  ["\\gamma", "γ"], ["\\delta", "δ"], ["\\theta", "θ"], ["\\kappa", "κ"], ["\\sigma", "σ"], ["\\omega", "ω"],
+  ["\\alpha", "α"], ["\\times", "×"], ["\\cdots", "⋯"], ["\\ldots", "…"], ["\\prime", "′"],
+  ["\\hbar", "ℏ"], ["\\beta", "β"], ["\\zeta", "ζ"], ["\\iota", "ι"], ["\\circ", "°"],
+  ["\\cdot", "·"], ["\\cong", "≅"], ["\\perp", "⊥"], ["\\star", "★"], ["\\prod", "∏"],
+  ["\\AA", "Å"], ["\\pm", "±"], ["\\mp", "∓"], ["\\le", "≤"], ["\\leq", "≤"], ["\\ge", "≥"], ["\\geq", "≥"],
+  ["\\ll", "≪"], ["\\gg", "≫"], ["\\ne", "≠"], ["\\neq", "≠"], ["\\sim", "∼"], ["\\div", "÷"],
+  ["\\sum", "∑"], ["\\int", "∫"], ["\\ell", "ℓ"], ["\\ast", "*"], ["\\deg", "°"],
+  ["\\Xi", "Ξ"], ["\\Pi", "Π"], ["\\Phi", "Φ"], ["\\Psi", "Ψ"],
+  ["\\eta", "η"], ["\\mu", "μ"], ["\\nu", "ν"], ["\\xi", "ξ"], ["\\pi", "π"], ["\\rho", "ρ"],
+  ["\\tau", "τ"], ["\\phi", "φ"], ["\\chi", "χ"], ["\\psi", "ψ"]
+];
+
+function _replaceLatexSymbols(str) {
+  let out = String(str || "");
+  out = out.replace(/\\mathring\{A\}/g, "Å");
+  for (let i = 0; i < LATEX_SYMBOL_PAIRS_SORTED.length; i++) {
+    const [cmd, sym] = LATEX_SYMBOL_PAIRS_SORTED[i];
+    if (out.includes(cmd)) {
+      const re = new RegExp(cmd.replace(/\\/g, "\\\\") + "(?![A-Za-z])", "g");
+      out = out.replace(re, sym);
+    }
+  }
+  out = out.replace(/\\(?:quad|qquad)/g, " ");
+  out = out.replace(/\\[,;:]/g, " ");
+  out = out.replace(/\\!/g, "");
+  out = out.replace(/\\%/g, "%");
+  out = out.replace(/\\_/g, "_");
+  return out;
+}
+
+function _formatSimpleMathHtml(rawFormula, displayMode = false) {
+  const rawF = String(rawFormula || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .trim();
+  if (!rawF) return "";
+
+  const needsKatex = displayMode || /\\(frac|dfrac|tfrac|sqrt|sum|int|iint|oint|prod|overline|bar|hat|vec|tilde|mathbb|mathcal|left|right|nabla|hbar|begin|binom|lim|matrix|cases)\b/.test(rawF);
+  if (needsKatex && typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function") {
+    try {
+      const katexReady = rawF.replace(/V\/AA\b/g, "V/\\text{\\AA}").replace(/eV\/AA\b/g, "eV/\\text{\\AA}");
+      return window.katex.renderToString(katexReady, { throwOnError: false, displayMode });
+    } catch (e) {}
+  }
+
+  let f = rawF
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+  // Stash explicit upright text wrappers (\text{}, \mathrm{}, \rm{}, \operatorname{})
+  const innerStash = [];
+  const putInner = (h) => {
+    const k = `\u0001m${innerStash.length}\u0001`;
+    innerStash.push(h);
+    return k;
+  };
+
+  f = f.replace(/\\(?:text|mathrm|rm|operatorname)\{([^{}]+)\}/g, (_, inner) => {
+    const cleaned = _replaceLatexSymbols(inner)
+      .replace(/\b(e?V)\/AA\b/g, "$1/Å")
+      .replace(/(\d+(?:\.\d+)?)--(\d+(?:\.\d+)?)/g, "$1–$2");
+    return putInner(cleaned);
+  });
+  f = f.replace(/\\(?:mathbf|boldsymbol|bf)\{([^{}]+)\}/g, (_, inner) => putInner(`<strong>${_replaceLatexSymbols(inner)}</strong>`));
+  f = f.replace(/\\(?:mathit|it)\{([^{}]+)\}/g, (_, inner) => putInner(`<i>${_replaceLatexSymbols(inner)}</i>`));
+
+  f = _replaceLatexSymbols(f);
+  f = f.replace(/\b(e?V)\/AA\b/g, "$1/Å");
+  f = f.replace(/(\d+)\s*∘/g, "$1°");
+  f = f.replace(/(\d+(?:\.\d+)?)--(\d+(?:\.\d+)?)/g, "$1–$2");
+
+  // Braced & single-token subscripts/superscripts (supports ↓ ↑ arrows, signs, decimals)
+  f = f.replace(/_\{([^{}]+)\}/g, (_, sub) => {
+    const resolved = sub.replace(/\u0001m(\d+)\u0001/g, (__, i) => innerStash[Number(i)] || "")
+      .replace(/([A-Z][a-z]?)-([A-Z][a-z]?)/g, "$1–$2");
+    return `<sub>${resolved}</sub>`;
+  });
+  f = f.replace(/\^\{([^{}]+)\}/g, (_, sup) => {
+    const resolved = sup.replace(/\u0001m(\d+)\u0001/g, (__, i) => innerStash[Number(i)] || "")
+      .replace(/^-(\d)/, "−$1");
+    return `<sup>${resolved}</sup>`;
+  });
+  f = f.replace(/_([0-9]+(?:\.[0-9]+)?|[A-Za-z↓↑*+-])/g, "<sub>$1</sub>");
+  f = f.replace(/\^([0-9]+(?:\.[0-9]+)?|[A-Za-z↓↑*+-])/g, (_, sup) => `<sup>${sup.replace(/^-/, "−")}</sup>`);
+
+  // Restore upright text stashes
+  f = f.replace(/\u0001m(\d+)\u0001/g, (_, idx) => innerStash[Number(idx)] || "");
+
+  // Repair any residual flattened notations (e.g. dMo-S, V-1, cm-2, chemical formulas)
+  f = _repairScientificInlineMarkup(f);
+
+  return `<span class="journal-math-formula">${f}</span>`;
+}
+
+function _repairScientificInlineMarkup(htmlStr) {
+  let f = String(htmlStr || "").trim();
+  if (!f) return "";
+
+  // Fix common unit/symbol typos first
+  f = f.replace(/\b(e?V)\/AA\b/g, "$1/Å");
+  f = f.replace(/\/AA(?![A-Za-z])/g, "/Å");
+  f = f.replace(/(\d+)\s*∘/g, "$1°");
+  f = f.replace(/(\d+(?:\.\d+)?)--(\d+(?:\.\d+)?)/g, "$1–$2");
+  f = f.replace(/⋅/g, "·");
+
+  // Vacancy shorthand inside math spans (e.g. BaV, TiV, OV -> Ba_V, Ti_V, O_V)
+  if (/^(Ba|Ti|O|S|Se|Mo|N|P|C|Si|Zn|Sr|Pb|Bi|Na|K|Li|Mg|Al|Fe|Co|Ni|Cu|Zr)V$/.test(f)) {
+    return `${f.slice(0, -1)}<sub>V</sub>`;
+  }
+  // Orbital shorthand like O-2p, Ti-3d, Mo-4d
+  if (/^([A-Z][a-z]?)-(\d)([spdf])$/.test(f)) {
+    return f.replace(/^([A-Z][a-z]?)-(\d)([spdf])$/, "$1-$2<i>$3</i>");
+  }
+
+  // Bond length / interlayer spacing: dMo-S, dMo-Se, dMo-Se,dMo-S
+  f = f.replace(/\bd([A-Z][a-z]?[-–][A-Z][a-z]?)\b/g, (_, pair) => `<i>d</i><sub>${pair.replace(/-/g, "–")}</sub>`);
+  // Piezoelectric / tensor components: d33, d31, e33
+  f = f.replace(/\b([de])(\d{2})\b/g, "<i>$1</i><sub>$2</sub>");
+  // Polarization arrows & remnant polarization: P↓, P↑, 2Pr, Ps
+  f = f.replace(/P([↓↑])/g, "<i>P</i><sub>$1</sub>");
+  f = f.replace(/(^|[\s(0-9])P([rs])\b/g, "$1<i>P</i><sub>$2</sub>");
+  // Bohr magneton μB
+  f = f.replace(/μB\b/g, "<i>μ</i><sub>B</sub>");
+  // Dielectric & optical functions: ε1(ω), ε2(ω), nω, kω
+  f = f.replace(/ε([12])\(ω\)/g, "<i>ε</i><sub>$1</sub>(<i>ω</i>)");
+  f = f.replace(/^([nk])ω$/, "<i>$1</i>(<i>ω</i>)");
+  // Common energy/temperature subscripts when flattened (Eb, Ef, Eg, Ec, EF, TC, TN, kB)
+  f = f.replace(/(^|[\s(])([ET])([bfgcFCNM])(?=\s*[=≈≤≥<>±,);.]|\s|$)/g, "$1<i>$2</i><sub>$3</sub>");
+  f = f.replace(/(^|[\s(])kB(?=\s*[=≈≤≥<>±,);.]|\s|$)/g, "$1<i>k</i><sub>B</sub>");
+  // Italicize single physical variable immediately before an existing <sub> (e.g. E<sub>f</sub> -> <i>E</i><sub>f</sub>)
+  f = f.replace(/(^|[\s(,0-9])([A-Za-zα-ωμ])(<sub>([^<]+)<\/sub>)/g, (m, pre, ch, fullSub, subInner) => {
+    // Keep chemical element symbols upright before pure numeric stoichiometry (O_2, H_2, P_4) or vacancy label (O_V)
+    if (/^[A-Z]$/.test(ch) && /^(?:H|B|C|N|O|F|P|S|K|V|Y|I|W|U)$/.test(ch)) {
+      if (/^\d+(?:\.\d+)?$/.test(subInner.trim()) || subInner.trim() === "V") {
+        return m;
+      }
+    }
+    return `${pre}<i>${ch}</i>${fullSub}`;
+  });
+  // Clean leading unary ± spacing (e.g. "± 1.0 V/Å" -> "±1.0 V/Å")
+  f = f.replace(/^([±∼≈])\s+(\d)/, "$1$2");
+  // Negative exponents on SI units: V-1, cm-2, nm-1, s-1, K-1, mol-1, Å-1, m-3
+  f = f.replace(/\b(V|cm|nm|pm|mm|m|s|K|mol|Å|eV)-(\d+)\b/g, "$1<sup>−$2</sup>");
+
+  // Auto-subscript chemical formulas inside math span if no <sub> already inside that token
+  f = f.replace(/(?:[αβγδεκλμω]-)?[A-Z](?:[A-Za-z0-9()]|\.\d)*\d(?:[A-Za-z0-9()]|\.\d)*/g, (tok, offset, full) => {
+    const before = full.slice(Math.max(0, offset - 6), offset);
+    if (/<(?:sub|sup|i|em)>?$/i.test(before)) return tok;
+    return autoSubscriptChemicalFormulaToken(tok);
+  });
+
+  // Single standalone math variable (e.g. k, c, p, n, κ, α, h, A) -> italic
+  if (/^[a-zA-Zαβγδεζηθικλμνξπρστυφχψω]$/.test(f)) {
+    f = `<i>${f}</i>`;
+  }
+
+  // Clean operator & comma spacing (without breaking HTML tags!)
+  f = f.replace(/<\/sub>\s*([=≈≤≥↔→])\s*/g, "</sub> $1 ");
+  f = f.replace(/(<\/(?:i|em)>)\s*([=≈≤≥↔→])\s*/g, "$1 $2 ");
+  f = f.replace(/([A-Za-z0-9)])([=≈≤≥↔])([A-Za-z0-9(±∼<])/g, "$1 $2 $3");
+  f = f.replace(/,<\/?([^>]+)>/g, ", <$1>");
+  f = f.replace(/<\/sub>,\s*<(i|em)>/g, "</sub>, <$1>");
+  f = f.replace(/\s{2,}/g, " ").trim();
+
+  return f;
 }
 
 function renderScientificRichText(raw, options = {}) {
   if (!raw) return "";
   let s = String(raw);
 
-  // Preserve ONLY safe inline scientific tags (sub, sup, i, em, b, strong, u, code, span) while escaping anything unsafe
+  // 0. Unescape entity-encoded safe inline tags (e.g. "&lt;i&gt;Nature&lt;/i&gt;" -> "<i>Nature</i>")
+  s = s.replace(/&lt;(\/?)(sub|sup|em|i|strong|b|u|code)&gt;/gi, "<$1$2>");
+
+  // Preserve ONLY safe inline scientific tags while escaping anything unsafe
   const placeholders = [];
   const stash = (html) => {
     const key = `\u0000tok${placeholders.length}\u0000`;
@@ -34897,65 +35387,56 @@ function renderScientificRichText(raw, options = {}) {
     return key;
   };
 
+  // Preserve already-rendered KaTeX spans if present
+  s = s.replace(/<span\b[^>]*class="[^"]*\bkatex\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, (m) => stash(m));
+
+  // Preserve safe inline tags
   s = s.replace(/<(\/?)(sub|sup|em|i|strong|b|u|code)\b[^>]*>/gi, (_, slash, tag) => {
-    return stash(`<${slash}${tag.toLowerCase()}>`);
+    const norm = tag.toLowerCase();
+    return stash(`<${slash}${norm}>`);
   });
 
-  // Escape remaining HTML special chars
+  // Preserve bare URLs so underscores/hyphens/numbers in URLs are never mangled as math
+  s = s.replace(/https?:\/\/[^\s<>"']+/gi, (url) => {
+    const safeUrl = url.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return stash(safeUrl);
+  });
+
+  // Escape remaining HTML special chars (prevents XSS / broken tags)
   s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  // 1. Parse inline LaTeX math expressions: $...$
-  s = s.replace(/\$([^$]+)\$/g, (match, formula) => {
-    const rawF = formula.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-    const needsKatex = /\\(frac|sqrt|sum|int|prod|overline|bar|hat|vec|tilde|mathbf|mathrm|mathbb|mathcal|left|right|cdot|nabla|hbar|mathcal)\b/.test(rawF);
-    if (needsKatex && typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function") {
-      try {
-        return stash(window.katex.renderToString(rawF, { throwOnError: false, displayMode: false }));
-      } catch (e) {}
+  // 1a. Display LaTeX: $$...$$ and \[...\]
+  s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, formula) => stash(_formatSimpleMathHtml(formula, true)));
+  s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, formula) => stash(_formatSimpleMathHtml(formula, true)));
+
+  // 1b. Inline LaTeX: \(...\) and $...$ (guarded against currency like $100 or $5M)
+  s = s.replace(/\\\((.+?)\\\)/g, (_, formula) => stash(_formatSimpleMathHtml(formula, false)));
+  s = s.replace(/\$(?!\s)([^$\n]{1,300}?)(?<!\s)\$/g, (match, formula) => {
+    if (/^\d[\d,.]*(?:\s*(?:k|M|B|million|billion|USD|EUR|KRW))?$/i.test(formula.trim())) {
+      return match;
     }
-    let f = formula;
-    const greekMap = {
-      "\\Delta": "Δ", "\\mu": "μ", "\\alpha": "α", "\\beta": "β",
-      "\\gamma": "γ", "\\lambda": "λ", "\\sigma": "σ", "\\pi": "π",
-      "\\theta": "θ", "\\Omega": "Ω", "\\phi": "φ", "\\omega": "ω",
-      "\\epsilon": "ε", "\\varepsilon": "ε", "\\tau": "τ", "\\chi": "χ",
-      "\\psi": "ψ", "\\Psi": "Ψ", "\\Gamma": "Γ", "\\Sigma": "Σ",
-      "\\approx": "≈", "\\le": "≤", "\\ge": "≥", "\\pm": "±",
-      "\\times": "×", "\\cdot": "·", "\\rightarrow": "→", "\\to": "→",
-      "\\partial": "∂", "\\infty": "∞", "\\int": "∫", "\\sum": "∑",
-      "\\neq": "≠", "\\AA": "Å", "\\circ": "°"
-    };
-    for (const [code, sym] of Object.entries(greekMap)) {
-      f = f.split(code).join(sym);
-    }
-    f = f.replace(/\\(?:text|mathrm|rm)\{([^}]+)\}/g, "$1");
-    f = f.replace(/_\{([^}]+)\}/g, "<sub>$1</sub>");
-    f = f.replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
-    f = f.replace(/_([0-9]+(?:\.[0-9]+)?|[A-Za-z*+-]+)/g, "<sub>$1</sub>");
-    f = f.replace(/\^([0-9]+(?:\.[0-9]+)?|[A-Za-z*+-]+)/g, "<sup>$1</sup>");
-    return stash(`<span class="inline-math-formula">${f}</span>`);
+    return stash(_formatSimpleMathHtml(formula, false));
   });
 
-  // 2. Parse standalone LaTeX Greek/math symbols
-  const standaloneMap = {
-    "\\Delta": "Δ", "\\mu": "μ", "\\alpha": "α", "\\beta": "β", "\\gamma": "γ",
-    "\\lambda": "λ", "\\sigma": "σ", "\\theta": "θ", "\\Omega": "Ω", "\\omega": "ω",
-    "\\pm": "±", "\\times": "×", "\\approx": "≈", "\\le": "≤", "\\ge": "≥", "\\rightarrow": "→"
-  };
-  for (const [code, sym] of Object.entries(standaloneMap)) {
-    s = s.split(code).join(sym);
-  }
+  // 2. Parse standalone LaTeX Greek/math symbols & common typos (V/AA -> V/Å, 180∘ -> 180°)
+  s = _replaceLatexSymbols(s);
+  s = s.replace(/\b(e?V)\/AA\b/g, "$1/Å");
+  s = s.replace(/(\d+)\s*∘/g, "$1°");
 
-  // 3. Parse braced & unbraced chemical/physical notation outside $...$:
-  // e.g. Bi_{0.5}Na_{0.5}TiO_3, Li^{2+}, MoS_2, ΔG_H*
-  s = s.replace(/_\{([^}]+)\}/g, "<sub>$1</sub>");
-  s = s.replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
-  s = s.replace(/([A-Za-z0-9ΔαβγμλσθΩω])_([0-9]+(?:\.[0-9]+)?|[A-Za-z0-9*+-]+)/g, "$1<sub>$2</sub>");
-  s = s.replace(/([A-Za-z0-9ΔαβγμλσθΩω])\^([0-9*+-]+)/g, "$1<sup>$2</sup>");
+  // 3. Safe Markdown inline bold (**...**) & italic (*...*) — never breaks ΔG_H* or multiplication!
+  s = s.replace(/\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*/g, (_, txt) => `${stash("<strong>")}${txt}${stash("</strong>")}`);
+  s = s.replace(/(^|[\s(—–,;:])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?=[\s).,;:!?—–]|$)/g, (_, pre, txt) => `${pre}${stash("<em>")}${txt}${stash("</em>")}`);
 
-  // 4. Optional auto-subscript for plain chemical formulas (e.g. Bi0.5Na0.5TiO3, MoSi2N4)
+  // 4. Parse braced & unbraced chemical/physical notation outside $...$:
+  // e.g. Bi_{0.5}Na_{0.5}TiO_3, Li^{2+}, MoS_2, ΔG_H*, d_{Mo-S} (never mangles snake_case words!)
+  s = s.replace(/_\{([^{}]+)\}/g, (_, sub) => `${stash("<sub>")}${sub.replace(/([A-Z][a-z]?)-([A-Z][a-z]?)/g, "$1–$2")}${stash("</sub>")}`);
+  s = s.replace(/\^\{([^{}]+)\}/g, (_, sup) => `${stash("<sup>")}${sup.replace(/^-(\d)/, "−$1")}${stash("</sup>")}`);
+  s = s.replace(/(^|[\s(\[\/,;:+−–=≈<>±])([A-Za-zΔαβγμλσθΩω]{1,2})_([0-9]+(?:\.[0-9]+)?|[A-Za-z0-9↓↑*+-]{1,3})(?=[\s)\],.;:!?=≈<>±+\-*/]|$)/g, (_, pre, b, sub) => `${pre}${b}${stash("<sub>")}${sub}${stash("</sub>")}`);
+  s = s.replace(/([A-Za-z0-9ΔαβγμλσθΩω)\]])\^([+-]?[0-9]+|[↓↑*+-])/g, (_, b, sup) => `${b}${stash("<sup>")}${sup.replace(/^-(\d)/, "−$1")}${stash("</sup>")}`);
+
+  // 5. Optional auto-subscript for plain & parenthesized chemical formulas (e.g. Bi0.5Na0.5TiO3, Ba(Zr0.2Ti0.8)O3, MoSi2N4)
   if (options.autoChem !== false) {
-    s = s.replace(/\b[A-Z][A-Za-z0-9.]*\d[A-Za-z0-9.]*\b/g, (tok) => autoSubscriptChemicalFormulaToken(tok));
+    s = s.replace(/(?:[αβγδεκλμω]-)?\b[A-Z](?:[A-Za-z0-9()]|\.\d)*\d(?:[A-Za-z0-9()]|\.\d)*/g, (tok) => autoSubscriptChemicalFormulaToken(tok));
   }
 
   // Restore stashed tags/KaTeX
@@ -34963,6 +35444,173 @@ function renderScientificRichText(raw, options = {}) {
   return s;
 }
 window.renderScientificRichText = renderScientificRichText;
+
+function normalizeScientificPlainInput(raw) {
+  if (!raw) return "";
+  return String(raw)
+    .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
+    .replace(/\u00A0+/g, " ")
+    .replace(/\\AA(?![A-Za-z])/g, "Å")
+    .replace(/\\angstrom(?![A-Za-z])/g, "Å")
+    .replace(/\b(e?V)\/AA\b/g, "$1/Å")
+    .replace(/(\d+)\s*∘/g, "$1°")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+window.normalizeScientificPlainInput = normalizeScientificPlainInput;
+
+function normalizeScientificBodyHtml(rawHtml) {
+  if (!rawHtml || typeof rawHtml !== "string") return "";
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<div id="__sci_root">${rawHtml}</div>`, "text/html");
+    const root = doc.getElementById("__sci_root");
+    if (!root) return rawHtml;
+
+    // 1. Remove empty/whitespace-only sub/sup/span artifacts (e.g. "<span>α</span> <sub> </sub>is")
+    Array.from(root.querySelectorAll("sub, sup")).forEach(el => {
+      if (!el.textContent || !el.textContent.trim()) {
+        el.remove();
+      }
+    });
+
+    // 2. Repair legacy flattened .journal-math-formula / .inline-math-formula spans in place
+    Array.from(root.querySelectorAll(".journal-math-formula, .inline-math-formula")).forEach(sp => {
+      if (sp.querySelector(".katex")) return;
+      const rawTxt = (sp.textContent || "").trim();
+      if (!rawTxt) {
+        sp.remove();
+        return;
+      }
+      sp.className = "journal-math-formula";
+      sp.removeAttribute("style");
+      const rawInner = sp.innerHTML.trim();
+      // If span itself contains LaTeX delimiters or backslash commands, render via full LaTeX formatter
+      if (/^(\$\$|\$|\\\(|\\\[)/.test(rawTxt) || /\\[A-Za-z]+|[_^]\{/.test(rawTxt)) {
+        const unwrapped = rawTxt
+          .replace(/^\$\$([\s\S]+)\$\$$/, "$1")
+          .replace(/^\\\(([\s\S]+)\\\)$/, "$1")
+          .replace(/^\\\[([\s\S]+)\\\]$/, "$1")
+          .replace(/^\$([\s\S]+)\$$/, "$1");
+        const rendered = _formatSimpleMathHtml(unwrapped, false);
+        const tmp = doc.createElement("div");
+        tmp.innerHTML = rendered;
+        const innerNode = tmp.firstElementChild;
+        if (innerNode && innerNode.classList && innerNode.classList.contains("journal-math-formula")) {
+          sp.innerHTML = innerNode.innerHTML;
+        } else {
+          sp.innerHTML = rendered;
+        }
+        return;
+      }
+      sp.innerHTML = _repairScientificInlineMarkup(rawInner);
+    });
+
+    // 3. Convert standalone display-math paragraphs (<p>$$...$$</p> or <p>\[...\]</p>) into journal equation blocks
+    Array.from(root.querySelectorAll("p")).forEach(p => {
+      if (p.querySelector("img, figure, table, .katex")) return;
+      const txt = (p.textContent || "").trim();
+      const dispMatch = txt.match(/^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])(?:\s*(\(\d+\)))?$/);
+      if (dispMatch) {
+        const expr = (dispMatch[1] || dispMatch[2] || "").trim();
+        const eqNum = dispMatch[3] || "";
+        const blk = doc.createElement("div");
+        blk.className = "journal-equation-block";
+        blk.innerHTML = `<div class="journal-equation-math">${_formatSimpleMathHtml(expr, true)}</div>${eqNum ? `<div class="journal-equation-num">${escapeHtml(eqNum)}</div>` : ""}`;
+        p.replaceWith(blk);
+      }
+    });
+
+    // 4. Walk plain text nodes outside code/pre/katex/math spans and upgrade inline formulas, LaTeX, Markdown, chemical formulas & escaped safe HTML
+    const textNodes = [];
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        if (p.closest("code, pre, script, style, .katex, .katex-display, .journal-math-formula, .inline-math-formula, .journal-equation-math")) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    let curN;
+    while ((curN = walker.nextNode())) textNodes.push(curN);
+
+    const sciTriggerRe = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|\$(?!\s)[^$\n]{1,300}?(?<!\s)\$|\\(?:AA|angstrom|pm|mp|approx|sim|simeq|neq|leq|le|geq|ge|times|cdot|circ|degree|leftrightarrow|rightarrow|leftarrow|uparrow|downarrow|to|Delta|Gamma|Omega|Sigma|Theta|Lambda|Phi|Psi|alpha|beta|gamma|delta|epsilon|varepsilon|eta|theta|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|varphi|chi|psi|omega|infty|partial|nabla|hbar)\b|\b(?:e?V)\/AA\b|\d+\s*∘|[_^]\{[^{}]+\}|[A-Za-z0-9ΔαβγμλσθΩω]_[0-9]+|[A-Za-z0-9ΔαβγμλσθΩω]\^[+-]?\d+|\*\*[^\s*][^*\n]*?\*\*|(?:^|[\s(—–,;:])\*[^\s*][^*\n]*?\*(?=[\s).,;:!?—–]|$)|<\/?(?:i|em|b|strong|sub|sup|u)>|(?:[αβγδεκλμω]-)?\b[A-Z](?:[A-Za-z0-9()]|\.\d)*\d(?:[A-Za-z0-9()]|\.\d)*)/;
+
+    textNodes.forEach(tn => {
+      const val = tn.nodeValue;
+      if (!sciTriggerRe.test(val)) return;
+      // Preserve leading/trailing single whitespace around transformed fragment
+      const leadWs = (val.match(/^\s+/) || [""])[0];
+      const trailWs = (val.match(/\s+$/) || [""])[0];
+      const core = val.trim();
+      const rendered = renderScientificRichText(core, { autoChem: true });
+      const escapedCore = core.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      if (rendered === escapedCore) return;
+      const tmp = doc.createElement("span");
+      tmp.innerHTML = leadWs + rendered + trailWs;
+      const frag = doc.createDocumentFragment();
+      while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    });
+
+    // 5. Eliminate stray whitespace around math spans & punctuation:
+    //    "( <span>d_Mo-S</span> )" -> "(<span>d_Mo-S</span>)"
+    //    "<span>Eb≈90 meV</span> ." -> "<span>Eb≈90 meV</span>."
+    //    "high- <span>κ</span>" -> "high-<span>κ</span>"
+    //    "<span>p</span> -type" -> "<span>p</span>-type"
+    Array.from(root.querySelectorAll(".journal-math-formula, .inline-math-formula, .katex")).forEach(sp => {
+      const prev = sp.previousSibling;
+      if (prev && prev.nodeType === 3) {
+        if (/^\s+$/.test(prev.nodeValue) && prev.previousSibling && /[(\[“‘\-–—]\s*$/.test(prev.previousSibling.textContent || "")) {
+          prev.nodeValue = "";
+        } else {
+          prev.nodeValue = prev.nodeValue
+            .replace(/([(\[“‘\-–—])\s+$/g, "$1")
+            .replace(/ {2,}$/g, " ");
+        }
+      } else if (prev && prev.nodeType === 1 && prev.lastChild && prev.lastChild.nodeType === 3) {
+        if (/[(\[“‘\-–—]\s*$/.test(prev.lastChild.nodeValue)) {
+          prev.lastChild.nodeValue = prev.lastChild.nodeValue.replace(/([(\[“‘\-–—])\s+$/g, "$1");
+        }
+      }
+      const next = sp.nextSibling;
+      if (next && next.nodeType === 3) {
+        if (/^\s+$/.test(next.nodeValue) && next.nextSibling && /^\s*(?:[)\].,;:!?%”’]|(?:-(?:type|doped|band|orbital|like|state|layer|axis|plane|point|mesh|space)\b))/i.test(next.nextSibling.textContent || "")) {
+          next.nodeValue = "";
+        } else {
+          next.nodeValue = next.nodeValue
+            .replace(/^\s+([)\].,;:!?%”’])/g, "$1")
+            .replace(/^\s+(-type|-doped|-band|-orbital|-like|-state|-layer|-axis|-plane|-point|-mesh|-space)\b/gi, "$1")
+            .replace(/^ {2,}/g, " ");
+        }
+      } else if (next && next.nodeType === 1 && next.firstChild && next.firstChild.nodeType === 3) {
+        if (/^\s*[)\].,;:!?]/.test(next.firstChild.nodeValue)) {
+          next.firstChild.nodeValue = next.firstChild.nodeValue.replace(/^\s+([)\].,;:!?])/g, "$1");
+        }
+      }
+    });
+
+    // Collapse stray double spaces inside plain text nodes (never inside pre/code)
+    const spaceWalker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let sn;
+    while ((sn = spaceWalker.nextNode())) {
+      const p = sn.parentElement;
+      if (p && p.closest("pre, code, .katex")) continue;
+      if (/ {2,}/.test(sn.nodeValue)) {
+        sn.nodeValue = sn.nodeValue.replace(/ {2,}/g, " ");
+      }
+    }
+
+    return root.innerHTML.trim();
+  } catch (err) {
+    console.warn("normalizeScientificBodyHtml fallback:", err);
+    return rawHtml;
+  }
+}
+window.normalizeScientificBodyHtml = normalizeScientificBodyHtml;
 
 function renderScientificTitleHtml(rawTitle) {
   return renderScientificRichText(rawTitle || "", { autoChem: true });
@@ -34987,7 +35635,7 @@ function updateTitleLivePreview() {
   const preview = document.getElementById("news-edit-title-preview");
   if (!input || !preview) return;
   const val = (input.value || "").trim();
-  const hasFormulaSyntax = /<\/?(sub|sup|i|em|b|strong)\b|[$_^\\]|\b[A-Z][a-z]?\d/.test(val);
+  const hasFormulaSyntax = /<\/?(sub|sup|i|em|b|strong)\b|[$_^\\*]|\b[A-Z][a-z]?\d|V\/AA/.test(val);
   if (!val || !hasFormulaSyntax) {
     preview.style.display = "none";
     preview.innerHTML = "";
@@ -34997,6 +35645,22 @@ function updateTitleLivePreview() {
   preview.innerHTML = `<span style="font-family:var(--mag-font-ui); font-size:10.5px; font-weight:700; color:#8b3a1a; text-transform:uppercase; letter-spacing:0.06em; margin-right:6px;">Preview:</span>${renderScientificTitleHtml(val)}`;
 }
 window.updateTitleLivePreview = updateTitleLivePreview;
+
+function updateSubtitleLivePreview() {
+  const input = document.getElementById("news-edit-subtitle");
+  const preview = document.getElementById("news-edit-subtitle-preview");
+  if (!input || !preview) return;
+  const val = (input.value || "").trim();
+  const hasRichSyntax = /<\/?(sub|sup|i|em|b|strong|u)\b|[$_^\\*]|\b[A-Z][a-z]?\d|V\/AA/.test(val);
+  if (!val || !hasRichSyntax) {
+    preview.style.display = "none";
+    preview.innerHTML = "";
+    return;
+  }
+  preview.style.display = "block";
+  preview.innerHTML = `<span style="font-family:var(--mag-font-ui); font-size:10.5px; font-weight:700; color:#8b3a1a; text-transform:uppercase; letter-spacing:0.06em; margin-right:6px;">Preview:</span>${renderScientificRichText(val)}`;
+}
+window.updateSubtitleLivePreview = updateSubtitleLivePreview;
 
 function insertTitleSymbol(before, after = "") {
   const input = document.getElementById("news-edit-title");
@@ -35049,38 +35713,53 @@ function handleAbstractPaste(event) {
   const clipboardData = event.clipboardData || window.clipboardData;
   if (!clipboardData) return;
 
-  const htmlData = clipboardData.getData("text/html");
-  if (htmlData && (htmlData.includes("sub>") || htmlData.includes("sup>") || htmlData.includes("<math") || htmlData.includes("&Delta;") || htmlData.includes("&mu;"))) {
-    // Pasted rich text from Word or web containing sub/super/math tags
+  const htmlData = clipboardData.getData("text/html") || "";
+  const plainData = clipboardData.getData("text/plain") || "";
+  if (!htmlData && !plainData) return;
+
+  if (htmlData && /<(sub|sup|i|em|b|strong|math)\b|vertical-align\s*:\s*(sub|super)|font-style\s*:\s*italic/i.test(htmlData)) {
     event.preventDefault();
-    const tempDiv = document.createElement("div");
-    tempDiv.innerHTML = htmlData;
-    
-    // Extract formatted text preserving <sub>, <sup>, <i>, <b>
-    const allowed = tempDiv.querySelectorAll("b, i, u, sub, sup, strong, em");
-    allowed.forEach(el => {
-      // keep them
-    });
-
-    const cleanHtml = tempDiv.innerHTML
-      .replace(/<p[^>]*>/gi, "")
-      .replace(/<\/p>/gi, "\n\n")
-      .replace(/<br[^>]*>/gi, "\n")
-      .replace(/<span[^>]*>/gi, "")
-      .replace(/<\/span>/gi, "")
-      .trim();
-
+    const parser = new DOMParser();
+    const pDoc = parser.parseFromString(`<div>${htmlData}</div>`, "text/html");
+    const walkAbs = (node) => {
+      if (node.nodeType === 3) return node.nodeValue;
+      if (node.nodeType !== 1) return "";
+      const t = node.tagName.toLowerCase();
+      if (["script", "style", "meta", "link", "title", "xml"].includes(t)) return "";
+      if (t === "br") return "\n";
+      const st = (node.getAttribute("style") || "").toLowerCase();
+      const inner = Array.from(node.childNodes).map(walkAbs).join("");
+      if (t === "p" || t === "div") return inner.trim() ? `${inner.trim()}\n\n` : "";
+      if (t === "sub" || (t === "span" && /vertical-align\s*:\s*sub\b/.test(st))) return inner.trim() ? `<sub>${inner}</sub>` : "";
+      if (t === "sup" || (t === "span" && /vertical-align\s*:\s*super\b/.test(st))) return inner.trim() ? `<sup>${inner}</sup>` : "";
+      if (t === "i" || t === "em" || (t === "span" && /font-style\s*:\s*italic\b/.test(st))) return inner.trim() ? `<i>${inner}</i>` : "";
+      if (t === "b" || t === "strong" || (t === "span" && /font-weight\s*:\s*(bold|bolder|[6-9]00)\b/.test(st))) return inner.trim() ? `<b>${inner}</b>` : "";
+      return inner;
+    };
+    const cleanText = normalizeScientificPlainInput(
+      walkAbs(pDoc.body.firstElementChild).replace(/\n{3,}/g, "\n\n")
+    );
     const textarea = event.target;
     const start = textarea.selectionStart || 0;
     const end = textarea.selectionEnd || 0;
-    textarea.value = textarea.value.substring(0, start) + cleanHtml + textarea.value.substring(end);
-    textarea.setSelectionRange(start + cleanHtml.length, start + cleanHtml.length);
+    textarea.value = textarea.value.substring(0, start) + cleanText + textarea.value.substring(end);
+    textarea.setSelectionRange(start + cleanText.length, start + cleanText.length);
     updateAbstractLivePreview();
     return;
   }
 
-  // Allow default paste for plain text or LaTeX, and update live preview after slight delay
-  setTimeout(updateAbstractLivePreview, 40);
+  // Allow default paste for plain text / LaTeX, then clean stray artifacts & refresh preview
+  setTimeout(() => {
+    const textarea = event.target;
+    if (textarea && typeof textarea.value === "string") {
+      const cleaned = textarea.value
+        .replace(/\u200B|\u200C|\u200D|\uFEFF/g, "")
+        .replace(/\u00A0+/g, " ")
+        .replace(/\b(e?V)\/AA\b/g, "$1/Å");
+      if (cleaned !== textarea.value) textarea.value = cleaned;
+    }
+    updateAbstractLivePreview();
+  }, 40);
 }
 window.handleAbstractPaste = handleAbstractPaste;
 
@@ -35161,6 +35840,88 @@ async function importScientificWordDocument(file) {
     const body = doc.getElementsByTagName("w:body")[0] || doc.getElementsByTagName("body")[0];
     if (!body) throw new Error("Body element not found in Word document");
 
+    function isDocxToggleOn(rPr, tagName) {
+      const el = rPr.getElementsByTagName(tagName)[0];
+      if (!el) return false;
+      const v = (el.getAttribute("w:val") || el.getAttribute("val") || "").toLowerCase();
+      return v !== "0" && v !== "false" && v !== "none";
+    }
+
+    function parseDocxOmmlNode(node) {
+      if (!node) return "";
+      if (node.nodeType === 3) return escapeHtml(node.nodeValue || "");
+      if (node.nodeType !== 1) return "";
+      const local = (node.localName || node.nodeName.split(":").pop() || "").toLowerCase();
+      const childByLocal = (name) => Array.from(node.childNodes).find(c => c.nodeType === 1 && ((c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === name));
+      const walkChildren = (parent) => Array.from(parent ? parent.childNodes : []).map(parseDocxOmmlNode).join("");
+
+      if (local === "t") {
+        return escapeHtml(node.textContent || "");
+      }
+      if (local === "r") {
+        const rPr = childByLocal("rpr");
+        const isNormal = rPr && Array.from(rPr.childNodes).some(c => c.nodeType === 1 && (c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === "nor");
+        const txt = Array.from(node.childNodes)
+          .filter(c => c.nodeType === 1 && (c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === "t")
+          .map(c => escapeHtml(c.textContent || ""))
+          .join("");
+        if (!txt) return "";
+        if (!isNormal && /^[a-zA-Z]$/.test(txt.trim())) return `<i>${txt}</i>`;
+        return txt;
+      }
+      if (local === "ssub") {
+        const base = walkChildren(childByLocal("e"));
+        const sub = walkChildren(childByLocal("sub"));
+        return sub ? `${base}<sub>${sub}</sub>` : base;
+      }
+      if (local === "ssup") {
+        const base = walkChildren(childByLocal("e"));
+        const sup = walkChildren(childByLocal("sup"));
+        return sup ? `${base}<sup>${sup}</sup>` : base;
+      }
+      if (local === "ssubsup") {
+        const base = walkChildren(childByLocal("e"));
+        const sub = walkChildren(childByLocal("sub"));
+        const sup = walkChildren(childByLocal("sup"));
+        return `${base}${sub ? `<sub>${sub}</sub>` : ""}${sup ? `<sup>${sup}</sup>` : ""}`;
+      }
+      if (local === "spre") {
+        const sub = walkChildren(childByLocal("sub"));
+        const sup = walkChildren(childByLocal("sup"));
+        const base = walkChildren(childByLocal("e"));
+        return `${sub ? `<sub>${sub}</sub>` : ""}${sup ? `<sup>${sup}</sup>` : ""}${base}`;
+      }
+      if (local === "f") {
+        const num = walkChildren(childByLocal("num"));
+        const den = walkChildren(childByLocal("den"));
+        return den ? `(${num})/(${den})` : num;
+      }
+      if (local === "rad") {
+        const deg = walkChildren(childByLocal("deg"));
+        const base = walkChildren(childByLocal("e"));
+        return deg ? `<sup>${deg}</sup>√(${base})` : `√(${base})`;
+      }
+      if (local === "d") {
+        const dPr = childByLocal("dpr");
+        let beg = "(";
+        let end = ")";
+        if (dPr) {
+          const begEl = Array.from(dPr.childNodes).find(c => c.nodeType === 1 && (c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === "begchr");
+          const endEl = Array.from(dPr.childNodes).find(c => c.nodeType === 1 && (c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === "endchr");
+          if (begEl) beg = begEl.getAttribute("m:val") || begEl.getAttribute("val") || "(";
+          if (endEl) end = endEl.getAttribute("m:val") || endEl.getAttribute("val") || ")";
+        }
+        const elems = Array.from(node.childNodes)
+          .filter(c => c.nodeType === 1 && (c.localName || c.nodeName.split(":").pop() || "").toLowerCase() === "e")
+          .map(walkChildren);
+        return `${escapeHtml(beg)}${elems.join(", ")}${escapeHtml(end)}`;
+      }
+      if (local === "rpr" || local === "ctrlpr" || local === "dpr" || local === "fpr" || local === "radpr" || local === "ssubpr" || local === "ssuppr") {
+        return "";
+      }
+      return walkChildren(node);
+    }
+
     function parseDocxRun(rNode) {
       let text = "";
       const tEls = rNode.getElementsByTagName("w:t");
@@ -35168,10 +35929,10 @@ async function importScientificWordDocument(file) {
 
       let html = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const rPr = rNode.getElementsByTagName("w:rPr")[0];
-      if (rPr) {
-        if (rPr.getElementsByTagName("w:b").length > 0) html = `<b>${html}</b>`;
-        if (rPr.getElementsByTagName("w:i").length > 0) html = `<i>${html}</i>`;
-        if (rPr.getElementsByTagName("w:u").length > 0) html = `<u>${html}</u>`;
+      if (rPr && html) {
+        if (isDocxToggleOn(rPr, "w:b")) html = `<b>${html}</b>`;
+        if (isDocxToggleOn(rPr, "w:i")) html = `<i>${html}</i>`;
+        if (isDocxToggleOn(rPr, "w:u")) html = `<u>${html}</u>`;
         const vAlign = rPr.getElementsByTagName("w:vertAlign")[0];
         if (vAlign) {
           const v = vAlign.getAttribute("w:val");
@@ -35243,7 +36004,8 @@ async function importScientificWordDocument(file) {
               hasMath = true;
               mathContent += (mathContent ? " " : "") + mText;
               pRaw += (pRaw && !pRaw.endsWith(" ") ? " " : "") + mText;
-              pHtml += ` <span class="journal-math-formula">${escapeHtml(mText)}</span> `;
+              const ommlHtml = _repairScientificInlineMarkup(parseDocxOmmlNode(cNode) || escapeHtml(mText));
+              pHtml += `<span class="journal-math-formula">${ommlHtml}</span>`;
             }
           } else if (cName.endsWith(":omathpara") || cName === "omathpara") {
             isMathPara = true;
@@ -35252,7 +36014,8 @@ async function importScientificWordDocument(file) {
             if (mText) {
               mathContent += (mathContent ? " " : "") + mText;
               pRaw += (pRaw && !pRaw.endsWith(" ") ? " " : "") + mText;
-              pHtml += ` <span class="journal-math-formula">${escapeHtml(mText)}</span> `;
+              const ommlHtml = _repairScientificInlineMarkup(parseDocxOmmlNode(cNode) || escapeHtml(mText));
+              pHtml += `<span class="journal-math-formula">${ommlHtml}</span>`;
             }
           }
         }
@@ -35486,9 +36249,12 @@ async function importScientificWordDocument(file) {
     if (kwInput && detectedKeywords) kwInput.value = detectedKeywords;
     if (editorBody && bodyBlocks.length > 0) {
       const rawDocxHtml = bodyBlocks.join("\n\n");
-      editorBody.innerHTML = typeof sanitizeEditorialHtml === "function"
+      const sanitizedDocx = typeof sanitizeEditorialHtml === "function"
         ? sanitizeEditorialHtml(rawDocxHtml, { preserveAlignment: true })
         : rawDocxHtml;
+      editorBody.innerHTML = typeof normalizeScientificBodyHtml === "function"
+        ? normalizeScientificBodyHtml(sanitizedDocx)
+        : sanitizedDocx;
     }
 
     // If images were extracted, automatically set first figure as cover preview
@@ -35795,9 +36561,12 @@ function openNewsJournalModal(articleId, opts = {}) {
   try {
     const parser = new DOMParser();
     const rawBody = article.content_html || "<p>Article text in preparation.</p>";
-    const normalizedBody = typeof sanitizeEditorialHtml === "function"
+    const sanitizedBody = typeof sanitizeEditorialHtml === "function"
       ? sanitizeEditorialHtml(rawBody, { preserveAlignment: true })
       : rawBody;
+    const normalizedBody = typeof normalizeScientificBodyHtml === "function"
+      ? normalizeScientificBodyHtml(sanitizedBody)
+      : sanitizedBody;
     const doc = parser.parseFromString(`<div>${normalizedBody || "<p>Article text in preparation.</p>"}</div>`, "text/html");
     const container = doc.body.firstElementChild;
     const headings = container ? container.querySelectorAll("h2, h3") : [];
@@ -36162,6 +36931,11 @@ function openNewsJournalModal(articleId, opts = {}) {
                 <button type="button" class="btn-nature-action" onclick="copyNewsShareLink('${escapeHtml(article.id)}')" title="Copy Direct Link">
                   🔗 Copy Link
                 </button>
+                ${isAdmin && String(article.id) !== "preview_temp" ? `
+                  <button type="button" id="news-sidebar-admin-pin-btn" class="btn-nature-action" onclick="toggleCurrentJournalArticleFeatured()" title="${article.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${article.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e;" : ""}">
+                    ${article.is_featured ? "★ Unpin from Cover" : "☆ Pin as Cover Story"}
+                  </button>
+                ` : ""}
                 ${isAdmin ? `
                   <button type="button" class="btn-nature-action btn-nature-admin-edit" onclick="editCurrentJournalArticle()" title="Edit in Composer">
                     ✏️ Edit Post
@@ -36226,6 +37000,9 @@ function openNewsJournalModal(articleId, opts = {}) {
   if (fullPaperBody) fullPaperBody.innerHTML = fullPaperHtml;
   if (breadcrumb) breadcrumb.textContent = `${blogCitationLine} — ${stripScientificTitleToPlainText(article.title)}`;
   if (fullEditBtn) fullEditBtn.style.display = isAdmin ? "inline-flex" : "none";
+  if (typeof syncCurrentJournalPinButtons === "function") {
+    syncCurrentJournalPinButtons(article.id);
+  }
 
   if (catalogView) catalogView.style.display = "none";
   if (fullArticleView) fullArticleView.style.display = "block";
@@ -37063,9 +37840,12 @@ function openNewsEditorModal(articleId = null) {
     }
     syncEditorAbstractVisibilityState();
     if (editorBody) {
-      editorBody.innerHTML = typeof sanitizeEditorialHtml === "function"
+      const sanitizedOpen = typeof sanitizeEditorialHtml === "function"
         ? sanitizeEditorialHtml(existing.content_html || "", { preserveAlignment: true })
         : (existing.content_html || "");
+      editorBody.innerHTML = typeof normalizeScientificBodyHtml === "function"
+        ? normalizeScientificBodyHtml(sanitizedOpen)
+        : sanitizedOpen;
     }
     const existingMeta = getArticlePublicationMeta(existing);
     const existingIssueVal = existing.special_issue_id
@@ -37131,6 +37911,8 @@ function openNewsEditorModal(articleId = null) {
   }
 
   if (typeof updateTitleLivePreview === "function") updateTitleLivePreview();
+  if (typeof updateSubtitleLivePreview === "function") updateSubtitleLivePreview();
+  if (typeof syncNewsEditorPrimaryBtnLabel === "function") syncNewsEditorPrimaryBtnLabel();
   if (typeof bindNewsEditorAutoFormatPaste === "function") {
     bindNewsEditorAutoFormatPaste();
   }
@@ -37139,12 +37921,24 @@ function openNewsEditorModal(articleId = null) {
   modal.classList.add("open");
 }
 
+function syncNewsEditorPrimaryBtnLabel() {
+  const btn = document.getElementById("news-editor-publish-btn");
+  if (!btn) return;
+  const existingId = (document.getElementById("news-edit-article-id")?.value || "").trim();
+  const statusVal = (document.getElementById("news-edit-status")?.value || "Published").trim();
+  if (existingId) {
+    btn.textContent = statusVal === "Draft" ? "💾 Save Draft Changes" : "✅ Save Changes";
+  } else {
+    btn.textContent = statusVal === "Draft" ? "💾 Save Draft" : "🚀 Publish Story";
+  }
+}
+
 function confirmCloseNewsEditor() {
   const modal = document.getElementById("news-editor-modal");
   if (modal) modal.classList.remove("open");
 }
 
-function saveNewsArticleFromEditor(desiredStatus = "Published") {
+function saveNewsArticleFromEditor(desiredStatus = null) {
   const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
   if (!isAdmin) {
     showToast("Admin session required to publish articles.", "error");
@@ -37155,6 +37949,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   const titleInput = document.getElementById("news-edit-title");
   const subtitleInput = document.getElementById("news-edit-subtitle");
   const catInput = document.getElementById("news-edit-category");
+  const statusInput = document.getElementById("news-edit-status");
   const fmtInput = document.getElementById("news-edit-format");
   const featuredCb = document.getElementById("news-edit-featured");
   const siSelect = document.getElementById("news-edit-special-issue");
@@ -37184,12 +37979,16 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
 
   syncAuthorAffiliationsBuilder();
 
-  const title = (titleInput && titleInput.value || "").trim();
+  const title = normalizeScientificPlainInput(titleInput && titleInput.value || "");
   if (!title) {
     showToast("Please provide a Headline / Article Title.", "warn");
     if (titleInput) titleInput.focus();
     return;
   }
+
+  const finalStatus = desiredStatus
+    ? String(desiredStatus)
+    : ((statusInput && statusInput.value) ? statusInput.value : "Published");
 
   const existingId = idInput && idInput.value ? idInput.value.trim() : null;
   const articleId = existingId || `news_${Date.now()}`;
@@ -37202,9 +38001,9 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   const isPaperSave = isNewsResearchPaperFormat({ story_format: fmtValSave, category: catValSave });
   const showAbsCbSave = document.getElementById("news-edit-show-abstract");
   const showAbstractSave = isPaperSave ? true : Boolean(showAbsCbSave ? showAbsCbSave.checked : true);
-  const abstractRawVal = (abstractInput && abstractInput.value || "").trim();
+  const abstractRawVal = normalizeScientificPlainInput(abstractInput && abstractInput.value || "");
 
-  if (isPaperSave && desiredStatus === "Published" && !abstractRawVal) {
+  if (isPaperSave && finalStatus === "Published" && !abstractRawVal) {
     showToast("Research Article / Scientific Journal format requires an Abstract before publishing.", "warn");
     syncEditorAbstractVisibilityState();
     if (abstractInput) abstractInput.focus();
@@ -37213,14 +38012,23 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
 
   const articles = loadNewsArticles();
   const prevSavedArt = existingId ? articles.find(a => String(a.id) === String(existingId)) : null;
+  const nowMs = Date.now();
+
+  const rawEditorHtml = editorBody ? editorBody.innerHTML : "";
+  const sanitizedHtml = typeof sanitizeEditorialHtml === "function"
+    ? sanitizeEditorialHtml(rawEditorHtml, { preserveAlignment: true })
+    : rawEditorHtml;
+  const normalizedHtml = typeof normalizeScientificBodyHtml === "function"
+    ? normalizeScientificBodyHtml(sanitizedHtml)
+    : sanitizedHtml;
 
   const articleObj = {
     id: articleId,
     title: title,
-    subtitle: (subtitleInput && subtitleInput.value || "").trim(),
+    subtitle: normalizeScientificPlainInput(subtitleInput && subtitleInput.value || ""),
     category: catValSave,
     story_format: fmtValSave,
-    status: desiredStatus,
+    status: finalStatus,
     is_featured: isFeatured,
     special_issue_id: parsedIssueSel.special_issue_id,
     regular_issue_id: parsedIssueSel.regular_issue_id,
@@ -37240,7 +38048,7 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     issue_custom: manualOn ? ((issueCustomInput && issueCustomInput.value || "").trim() || undefined) : undefined,
     article_number: manualOn ? ((artNumInput && artNumInput.value || "").trim() || undefined) : undefined,
     cover_image: finalCover,
-    cover_caption: (coverCaptionInput && coverCaptionInput.value || "").trim(),
+    cover_caption: normalizeScientificPlainInput(coverCaptionInput && coverCaptionInput.value || ""),
     keywords: (kwInput && kwInput.value || "").trim(),
     abstract: showAbstractSave ? abstractRawVal : "",
     show_abstract: showAbstractSave,
@@ -37249,11 +38057,8 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     contributions_text: (contribsTextInput && contribsTextInput.value || "").trim(),
     show_corresponding: showCorrCb ? Boolean(showCorrCb.checked) : false,
     views: (prevSavedArt && Number.isFinite(Number(prevSavedArt.views))) ? Number(prevSavedArt.views) : undefined,
-    content_html: editorBody
-      ? (typeof sanitizeEditorialHtml === "function"
-          ? sanitizeEditorialHtml(editorBody.innerHTML, { preserveAlignment: true })
-          : editorBody.innerHTML)
-      : ""
+    updated_at_ms: nowMs,
+    content_html: normalizedHtml
   };
   if (articleObj.views === undefined) delete articleObj.views;
   if (!isPaperSave && showAbstractSave === false && abstractRawVal) {
@@ -37264,7 +38069,10 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
 
   if (isFeatured) {
     articles.forEach(a => {
-      if (String(a.id) !== String(articleId)) a.is_featured = false;
+      if (String(a.id) !== String(articleId) && a.is_featured) {
+        a.is_featured = false;
+        a.updated_at_ms = nowMs;
+      }
     });
   }
   const idx = articles.findIndex(a => String(a.id) === String(articleId));
@@ -37274,16 +38082,13 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
     articles.unshift(articleObj);
   }
 
-  STATE.newsArticles = articles;
-  if (!STATE.masterData) STATE.masterData = {};
-  STATE.masterData.news_articles = articles;
-  window._SEED_NEWS_ARTICLES = articles;
-  persistNewsArticles();
+  persistNewsArticles(articles);
 
   const savedMeta = getArticlePublicationMeta(articleObj);
 
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant(`Save Story "${title.slice(0, 30)}"`, false);
+    const syncActionLabel = existingId ? "Update Story" : "Save Story";
+    syncDatabaseToCloudInstant(`${syncActionLabel} "${title.slice(0, 30)}"`, false, { isNewsMutation: true });
   }
 
   confirmCloseNewsEditor();
@@ -37296,16 +38101,17 @@ function saveNewsArticleFromEditor(desiredStatus = "Published") {
   NEWS_STATE.activeVolume = savedMeta ? savedMeta.volumeLabel : getArticleVolume(articleObj);
   NEWS_STATE.activeIssueKey = "all";
 
-  renderNewsTab();
+  renderNewsTab({ skipViewsFetch: true });
 
-  if (desiredStatus === "Published") {
+  if (finalStatus === "Published") {
     const badgeTxt = savedMeta ? ` (${savedMeta.blogCitationLine})` : "";
-    showToast(`🚀 Published "${title.slice(0, 32)}..."${badgeTxt}!`, "success");
+    const verb = existingId ? "✅ Updated" : "🚀 Published";
+    showToast(`${verb} "${title.slice(0, 32)}${title.length > 32 ? "..." : ""}"${badgeTxt}!`, "success");
     if (typeof openNewsJournalModal === "function") {
       openNewsJournalModal(articleId, { skipViewCount: true });
     }
   } else {
-    showToast(`💾 Story "${title.slice(0, 35)}..." saved as Draft!`, "info");
+    showToast(`💾 Story "${title.slice(0, 35)}${title.length > 35 ? "..." : ""}" saved as Draft!`, "info");
     if (typeof closeNewsFullArticleView === "function") {
       closeNewsFullArticleView();
     }
@@ -37330,17 +38136,15 @@ async function deleteNewsArticle(articleId) {
   if (!ok) return;
 
   recordDeletedNewsArticle(articleId);
-  STATE.newsArticles = articles.filter(a => String(a.id) !== String(articleId));
-  if (STATE.masterData) STATE.masterData.news_articles = STATE.newsArticles;
-  window._SEED_NEWS_ARTICLES = STATE.newsArticles;
-  persistNewsArticles();
+  const remaining = articles.filter(a => String(a.id) !== String(articleId));
+  persistNewsArticles(remaining);
 
   if (typeof syncDatabaseToCloudInstant === "function") {
-    syncDatabaseToCloudInstant(`Delete Story "${article.title.slice(0, 30)}"`, false);
+    syncDatabaseToCloudInstant(`Delete Story "${article.title.slice(0, 30)}"`, false, { isNewsMutation: true });
   }
 
   showToast("Story deleted successfully.", "info");
-  renderNewsTab();
+  renderNewsTab({ skipViewsFetch: true });
 }
 
 function previewCurrentEditorArticle() {
@@ -37391,9 +38195,14 @@ function previewCurrentEditorArticle() {
     received_date: received, revised_date: revised, published_date: published,
     doi, cover_image: cover, cover_caption: coverCaption, keywords, abstract,
     show_abstract: showAbsPrev,
-    content_html: typeof sanitizeEditorialHtml === "function"
-      ? sanitizeEditorialHtml(content, { preserveAlignment: true })
-      : content,
+    content_html: (() => {
+      const san = typeof sanitizeEditorialHtml === "function"
+        ? sanitizeEditorialHtml(content, { preserveAlignment: true })
+        : content;
+      return typeof normalizeScientificBodyHtml === "function"
+        ? normalizeScientificBodyHtml(san)
+        : san;
+    })(),
     show_affiliations: showAffs,
     show_contributions: showContribs,
     show_corresponding: showCorr,
@@ -37405,23 +38214,70 @@ function previewCurrentEditorArticle() {
   openNewsJournalModal("preview_temp");
 }
 
+// --- Automatic Canvas Image Optimizer (keeps News JSON compact & fast) ---
+function compressNewsImageDataUrl(dataUrl, maxDim = 1400, quality = 0.86) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) {
+      resolve(dataUrl);
+      return;
+    }
+    if (dataUrl.startsWith("data:image/svg") || dataUrl.startsWith("data:image/gif") || dataUrl.length < 180000) {
+      resolve(dataUrl);
+      return;
+    }
+    try {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) { resolve(dataUrl); return; }
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) { resolve(dataUrl); return; }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const webp = canvas.toDataURL("image/webp", quality);
+          const jpeg = canvas.toDataURL("image/jpeg", quality);
+          const best = (webp.startsWith("data:image/webp") && webp.length < jpeg.length) ? webp : jpeg;
+          resolve(best.length < dataUrl.length ? best : dataUrl);
+        } catch (_) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    } catch (_) {
+      resolve(dataUrl);
+    }
+  });
+}
+
 // --- Cover Image Upload & Preview ---
 function handleNewsCoverFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
 
-  if (file.size > 8 * 1024 * 1024) {
-    showToast("Cover image must be under 8MB.", "warn");
+  if (file.size > 10 * 1024 * 1024) {
+    showToast("Cover image must be under 10MB.", "warn");
     return;
   }
 
   const reader = new FileReader();
-  reader.onload = (e) => {
-    NEWS_STATE.coverBase64 = e.target.result;
+  reader.onload = async (e) => {
+    const rawData = e.target.result;
+    const optimized = await compressNewsImageDataUrl(rawData, 1400, 0.86);
+    NEWS_STATE.coverBase64 = optimized;
     const coverUrlInput = document.getElementById("news-edit-cover-url");
-  const coverCaptionInput = document.getElementById("news-edit-cover-caption");
     if (coverUrlInput) coverUrlInput.value = "";
-    if (coverCaptionInput) coverCaptionInput.value = "";
     updateNewsCoverPreview(NEWS_STATE.coverBase64);
   };
   reader.readAsDataURL(file);
@@ -37486,11 +38342,58 @@ function plainTextToEditorialHtml(rawText) {
     .replace(/\u00A0+/g, " ")
     .trim();
   if (!normalized) return "";
-  const paragraphs = normalized.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean);
-  return paragraphs.map(p => {
-    const safe = escapeHtml(p).replace(/\n+/g, "<br>");
-    return `<p>${safe}</p>`;
-  }).join("\n");
+
+  const blocks = normalized.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean);
+  const out = [];
+
+  blocks.forEach(block => {
+    // 1. Display LaTeX equation block: $$...$$ or \[...\]
+    const dispMatch = block.match(/^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])(?:\s*(\(\d+\)))?$/);
+    if (dispMatch) {
+      const expr = (dispMatch[1] || dispMatch[2] || "").trim();
+      const eqNum = dispMatch[3] || "";
+      out.push(`<div class="journal-equation-block"><div class="journal-equation-math">${_formatSimpleMathHtml(expr, true)}</div>${eqNum ? `<div class="journal-equation-num">${escapeHtml(eqNum)}</div>` : ""}</div>`);
+      return;
+    }
+
+    const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+
+    // 2. Markdown headings (# / ## / ###)
+    if (lines.length === 1 && /^#{1,4}\s+/.test(lines[0])) {
+      const m = lines[0].match(/^(#{1,4})\s+(.+)$/);
+      const lvl = m[1].length <= 2 ? "h2" : (m[1].length === 3 ? "h3" : "h4");
+      out.push(`<${lvl}>${renderScientificRichText(m[2], { autoChem: true })}</${lvl}>`);
+      return;
+    }
+
+    // 3. Markdown bullet list (- / * / •)
+    if (lines.length >= 1 && lines.every(l => /^[-*•]\s+/.test(l))) {
+      const items = lines.map(l => `<li>${renderScientificRichText(l.replace(/^[-*•]\s+/, ""), { autoChem: true })}</li>`).join("");
+      out.push(`<ul>${items}</ul>`);
+      return;
+    }
+
+    // 4. Markdown numbered list (1. 2. ...)
+    if (lines.length >= 1 && lines.every(l => /^\d+[.)]\s+/.test(l))) {
+      const items = lines.map(l => `<li>${renderScientificRichText(l.replace(/^\d+[.)]\s+/, ""), { autoChem: true })}</li>`).join("");
+      out.push(`<ol>${items}</ol>`);
+      return;
+    }
+
+    // 5. Markdown blockquote (> ...)
+    if (lines.every(l => /^>\s?/.test(l))) {
+      const qHtml = lines.map(l => renderScientificRichText(l.replace(/^>\s?/, ""), { autoChem: true })).join("<br>");
+      out.push(`<blockquote><p>${qHtml}</p></blockquote>`);
+      return;
+    }
+
+    // 6. Standard paragraph with automatic inline LaTeX, Markdown & chemical formula rendering
+    const pHtml = lines.map(l => renderScientificRichText(l, { autoChem: true })).join("<br>");
+    out.push(`<p>${pHtml}</p>`);
+  });
+
+  const combined = out.join("\n");
+  return typeof normalizeScientificBodyHtml === "function" ? normalizeScientificBodyHtml(combined) : combined;
 }
 
 function sanitizeEditorialHtml(rawHtml, options = {}) {
@@ -37831,8 +38734,18 @@ function handleNewsEditorPaste(e) {
   e.preventDefault();
 
   let cleanHtml = "";
-  if (html && html.trim()) {
+  const plainHasMarkdownStructure = plain && (
+    /(^|\n)\s*(?:#{1,4}\s+|[-*•]\s+|\d+[.)]\s+|>\s+|\$\$|\\\[)/m.test(plain)
+  );
+  const htmlIsPlainWrapper = html && !/<(h[1-6]|ul|ol|table|figure|blockquote|sub|sup|em|i|b|strong|img)\b/i.test(html);
+
+  if (plainHasMarkdownStructure && (!html || htmlIsPlainWrapper)) {
+    cleanHtml = plainTextToEditorialHtml(plain);
+  } else if (html && html.trim()) {
     cleanHtml = sanitizeEditorialHtml(html, { preserveAlignment: false });
+    if (cleanHtml && typeof normalizeScientificBodyHtml === "function") {
+      cleanHtml = normalizeScientificBodyHtml(cleanHtml);
+    }
   }
   if (!cleanHtml && plain) {
     cleanHtml = plainTextToEditorialHtml(plain);
@@ -37923,18 +38836,41 @@ function handleNewsEditorPaste(e) {
   const now = Date.now();
   if (now - _lastPasteToastAt > 2500) {
     _lastPasteToastAt = now;
-    showToast("✨ Auto-formatted pasted content to standard magazine font!", "info");
+    showToast("✨ Smart-formatted pasted text & scientific formulas!", "info");
   }
 }
 
 function standardizeNewsEditorFormatting(silent = false) {
+  const titleInput = document.getElementById("news-edit-title");
+  const subtitleInput = document.getElementById("news-edit-subtitle");
+  const abstractInput = document.getElementById("news-edit-abstract");
+  const coverCapInput = document.getElementById("news-edit-cover-caption");
   const editor = document.getElementById("news-editor-body");
-  if (!editor) return;
-  const cleaned = sanitizeEditorialHtml(editor.innerHTML, { preserveAlignment: true });
-  editor.innerHTML = cleaned;
+
+  if (titleInput && titleInput.value) {
+    titleInput.value = normalizeScientificPlainInput(titleInput.value);
+    if (typeof updateTitleLivePreview === "function") updateTitleLivePreview();
+  }
+  if (subtitleInput && subtitleInput.value) {
+    subtitleInput.value = normalizeScientificPlainInput(subtitleInput.value);
+    if (typeof updateSubtitleLivePreview === "function") updateSubtitleLivePreview();
+  }
+  if (abstractInput && abstractInput.value) {
+    abstractInput.value = normalizeScientificPlainInput(abstractInput.value);
+    if (typeof updateAbstractLivePreview === "function") updateAbstractLivePreview();
+  }
+  if (coverCapInput && coverCapInput.value) {
+    coverCapInput.value = normalizeScientificPlainInput(coverCapInput.value);
+  }
+  if (editor) {
+    const sanitized = sanitizeEditorialHtml(editor.innerHTML, { preserveAlignment: true });
+    editor.innerHTML = typeof normalizeScientificBodyHtml === "function"
+      ? normalizeScientificBodyHtml(sanitized)
+      : sanitized;
+  }
   if (typeof updateEditorWordStats === "function") updateEditorWordStats();
   if (!silent) {
-    showToast("✨ Standardized article typography to magazine format (Merriweather + Source Serif 4)!", "success");
+    showToast("✨ Fixed typography, spacing, HTML tags & scientific formulas across the story!", "success");
   }
 }
 
@@ -37981,6 +38917,7 @@ function bindNewsEditorAutoFormatPaste() {
         if (!cleanLine) {
           cleanLine = txt.replace(/\u200B|\u200C|\u200D|\uFEFF/g, "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
         }
+        cleanLine = normalizeScientificPlainInput(cleanLine);
         const start = inp.selectionStart ?? inp.value.length;
         const end = inp.selectionEnd ?? inp.value.length;
         inp.value = inp.value.slice(0, start) + cleanLine + inp.value.slice(end);
@@ -38110,8 +39047,9 @@ function handleNewsFigFileUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = (e) => {
-    NEWS_STATE.figBase64 = e.target.result;
+  reader.onload = async (e) => {
+    const optimized = await compressNewsImageDataUrl(e.target.result, 1400, 0.86);
+    NEWS_STATE.figBase64 = optimized;
     const urlInp = document.getElementById("news-fig-url-input");
     if (urlInp) urlInp.value = "[Local Image Ready to Insert]";
   };
@@ -38245,7 +39183,7 @@ function confirmInsertFormula() {
       </div><p></p>
     `;
   } else {
-    mathHtml = `&nbsp;<span class="journal-equation-math" style="font-size:15px; padding:0 3px;">${renderedMath}</span>&nbsp;`;
+    mathHtml = `<span class="journal-math-formula">${renderedMath}</span>`;
   }
 
   closeSubdialog("news-formula-dialog");
@@ -38270,6 +39208,11 @@ window.handleNewsStatusFilter = handleNewsStatusFilter;
 window.handleNewsSortChange = handleNewsSortChange;
 window.toggleNewsArticleStatus = toggleNewsArticleStatus;
 window.toggleNewsArticleFeatured = toggleNewsArticleFeatured;
+window.toggleCurrentJournalArticleFeatured = toggleCurrentJournalArticleFeatured;
+window.syncCurrentJournalPinButtons = syncCurrentJournalPinButtons;
+window.syncNewsEditorPrimaryBtnLabel = syncNewsEditorPrimaryBtnLabel;
+window.updateSubtitleLivePreview = updateSubtitleLivePreview;
+window.compressNewsImageDataUrl = compressNewsImageDataUrl;
 window.quickAssignArticleIssue = quickAssignArticleIssue;
 window.quickAssignArticleSpecialIssue = quickAssignArticleSpecialIssue;
 window.cutNewRegularIssueForYear = cutNewRegularIssueForYear;

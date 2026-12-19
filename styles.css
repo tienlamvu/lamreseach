@@ -9207,10 +9207,43 @@ body.is-logged-in .visitor-only {
 
 .inline-math-formula,
 .journal-math-formula {
-  font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif;
+  font-family: 'STIX Two Text', 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif;
+  font-style: normal;
+  color: inherit;
+  padding: 0;
+}
+
+.inline-math-formula i,
+.inline-math-formula em,
+.journal-math-formula i,
+.journal-math-formula em {
   font-style: italic;
-  color: #8b3a1a;
-  padding: 0 2px;
+  color: inherit;
+}
+
+.inline-math-formula sub,
+.inline-math-formula sup,
+.journal-math-formula sub,
+.journal-math-formula sup {
+  font-size: 0.74em;
+  line-height: 0;
+  color: inherit;
+}
+
+.nature-body-content .katex,
+.nature-abstract-text .katex,
+.nature-article-title .katex,
+.mag-lead-title .katex,
+.mag-lead-subtitle .katex,
+.mag-lead-summary .katex,
+.news-vol-art-title .katex,
+.news-vol-art-abstract .katex,
+#news-editor-body.news-wysiwyg-surface .katex,
+#news-edit-title-preview .katex,
+#news-edit-subtitle-preview .katex,
+#news-edit-abstract-preview .katex {
+  color: inherit !important;
+  font-size: 1.02em;
 }
 
 .btn-copy-link-inline {
@@ -18209,9 +18242,25 @@ textarea.dft-ed-code-surface::placeholder {
 }
 .nature-body-content .journal-equation-math,
 .nature-body-content .journal-math-formula,
+.nature-body-content .inline-math-formula,
 #news-editor-body.news-wysiwyg-surface .journal-equation-math,
-#news-editor-body.news-wysiwyg-surface .journal-math-formula {
+#news-editor-body.news-wysiwyg-surface .journal-math-formula,
+#news-editor-body.news-wysiwyg-surface .inline-math-formula {
   font-family: 'STIX Two Text', 'Cambria Math', 'Times New Roman', serif !important;
+  font-style: normal !important;
+  color: inherit !important;
+  padding: 0 !important;
+}
+.nature-body-content .journal-math-formula i,
+.nature-body-content .journal-math-formula em,
+.nature-body-content .inline-math-formula i,
+.nature-body-content .inline-math-formula em,
+#news-editor-body.news-wysiwyg-surface .journal-math-formula i,
+#news-editor-body.news-wysiwyg-surface .journal-math-formula em,
+#news-editor-body.news-wysiwyg-surface .inline-math-formula i,
+#news-editor-body.news-wysiwyg-surface .inline-math-formula em {
+  font-style: italic !important;
+  color: inherit !important;
 }
 .nature-body-content .journal-references-list,
 #news-editor-body.news-wysiwyg-surface .journal-references-list {
