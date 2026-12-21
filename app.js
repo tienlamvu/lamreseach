@@ -1117,6 +1117,9 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof renderAcademicCvSheet === "function" && STATE.profile) renderAcademicCvSheet(STATE.profile);
     if (typeof initCvInteractiveEffects === "function") initCvInteractiveEffects();
   }
+  if (typeof window.dashStudioOnTabChanged === "function") {
+    window.dashStudioOnTabChanged(tabId);
+  }
   if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
     // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
     if (NEWS_STATE._retryTimer) {
@@ -18766,6 +18769,9 @@ function syncOrExportDataJson() {
 // ============================================================================
 
 function renderDashboard(dash) {
+  if (typeof window._dashStudioRender === "function") {
+    return window._dashStudioRender(dash);
+  }
   const s = dash.stats || {};
   const kpiEl = document.getElementById("dashboard-kpis");
   if (kpiEl) {
@@ -20811,6 +20817,9 @@ async function persistProfileState() {
     saveStaticDb();
     renderProfile(STATE.profile);
     renderAcademicCvSheet(STATE.profile);
+    if (typeof window._dashStudioRender === "function" && window.DASH_STUDIO_STATE?.lastDashData) {
+      window._dashStudioRender({ ...window.DASH_STUDIO_STATE.lastDashData, profile: STATE.profile });
+    }
 
     // Auto-sync directly to GitHub repository in background so changes persist across all devices
     if (typeof commitDataJsonToGitHub === "function") {

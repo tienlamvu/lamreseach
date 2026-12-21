@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=329"
-    onerror="this.href='/static/styles.css?v=329'" />
+  <link rel="stylesheet" href="styles.css?v=330"
+    onerror="this.href='/static/styles.css?v=330'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -300,149 +300,298 @@
       <div id="workspace-context-banner" class="workspace-context-banner no-print" style="display:none;"></div>
 
       <!-- ================================================================ -->
-      <!-- TAB 1: DASHBOARD OVERVIEW                                        -->
+      <!-- TAB 1: DASHBOARD OVERVIEW (v330 — Scientific Research Portal)    -->
       <!-- ================================================================ -->
-      <section id="tab-dashboard" class="tab-pane active">
-        <div class="kpi-grid" id="dashboard-kpis"></div>
-
-        <!-- Admin Exclusive Overview: Registered Personal User Accounts & Activity -->
-        <div class="card strict-admin-only"
-          style="border-left: 4px solid #b45309; background: linear-gradient(90deg, #faf3e8 0%, #fffdf9 100%); margin-bottom: 18px;">
-          <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-            <div>
-              <div class="card-title" style="color:#78350f;">👥 Registered Personal User Accounts, Groups &amp; Content
-                Updates (Admin View)</div>
-              <div style="font-size:12px; color:var(--text-muted);">Edit user profiles, change/reset passwords, organize
-                users into Groups, and filter content visibility by Group or User</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <button class="btn btn-outline btn-sm" onclick="openAdminEditUserModal(null)"
-                title="Create a new personal user account">➕ Add User</button>
-              <button class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()"
-                title="Create & manage user groups for visibility targeting">🏷️ Manage User Groups</button>
-              <button class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)"
-                title="Pull latest registered users & workspaces from Cloud">🔄 Refresh Live Cloud Users</button>
-              <button class="btn btn-primary btn-sm" onclick="openAdminUsersModal()">🔍 Inspect All Users &amp; Manage
-                →</button>
-            </div>
+      <section id="tab-dashboard" class="tab-pane active dash-studio-root">
+        <!-- Fallback Admin Bar (auto-shown to Admin only when Hero section is hidden so Admin can always customize) -->
+        <div id="dash-admin-mini-bar" class="dash-admin-mini-bar strict-admin-only" style="display:none;">
+          <div style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:#78350f;">
+            <span>⚙️ Dashboard Studio (Admin Mode)</span>
+            <span style="font-weight:500; color:var(--text-muted);">Hero banner is currently hidden</span>
           </div>
-          <div id="dashboard-admin-users-kpi"></div>
-          <div class="admin-dash-users-toolbar">
-            <div class="admin-dash-users-filters">
-              <input type="text" id="admin-dash-users-search" class="admin-dash-users-search"
-                placeholder="Search users by name, email, role, group..."
-                oninput="renderDashboardAdminUsersSummary()" />
-              <select id="admin-dash-users-group-filter" class="admin-dash-users-select"
-                onchange="renderDashboardAdminUsersSummary()" title="Filter users by group">
-                <option value="ALL">All Groups</option>
-              </select>
-              <select id="admin-dash-users-status-filter" class="admin-dash-users-select"
-                onchange="renderDashboardAdminUsersSummary()" title="Filter users by account status or auth method">
-                <option value="ALL">All Statuses</option>
-                <option value="ACTIVE">Active Only</option>
-                <option value="SUSPENDED">Suspended Only</option>
-                <option value="GOOGLE">Google Linked</option>
-                <option value="EMAIL">Email Auth Only</option>
-              </select>
-              <select id="admin-dash-users-sort" class="admin-dash-users-select"
-                onchange="renderDashboardAdminUsersSummary()" title="Sort users">
-                <option value="recent">Sort: Recent Activity</option>
-                <option value="uploads">Sort: Most Uploads</option>
-                <option value="cifs">Sort: Most CIFs</option>
-                <option value="name">Sort: Name (A–Z)</option>
-                <option value="registered">Sort: Newest Joined</option>
-              </select>
-            </div>
-            <div class="admin-dash-users-controls">
-              <span id="admin-dash-users-filter-count" style="font-size:11.5px; font-weight:700; color:#786354;"></span>
-              <div class="mp-view-segmented">
-                <button type="button" class="mp-seg-btn active" id="btn-admin-users-view-cards"
-                  onclick="setAdminDashUsersViewMode('cards')" title="Card Grid View">Cards</button>
-                <button type="button" class="mp-seg-btn" id="btn-admin-users-view-list"
-                  onclick="setAdminDashUsersViewMode('list')" title="Compact Table List View">List</button>
-                <button type="button" class="mp-seg-btn" id="btn-admin-users-view-analytics"
-                  onclick="setAdminDashUsersViewMode('analytics')"
-                  title="User Statistics &amp; Contribution Analytics">Analytics</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="openDashboardCustomizeModal()">🎨 Customize Dashboard</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="syncOrExportDataJson()">☁️ Sync data.json</button>
+          </div>
+        </div>
+
+        <!-- Modular Reorderable & Toggleable Dashboard Sections Host -->
+        <div id="dashboard-sections-host" class="dash-sections-host">
+
+          <!-- SECTION 1: WEBSITE INTRODUCTION & SCIENTIFIC HERO BANNER -->
+          <div id="dash-sec-hero" class="dash-section-wrap" data-dash-section="hero">
+            <div id="dashboard-hero-banner" class="dash-hero dash-hero-scholarly">
+              <div class="dash-hero-main">
+                <div class="dash-hero-top-row">
+                  <span id="dash-hero-eyebrow" class="dash-hero-eyebrow">COMPUTATIONAL MATERIALS SCIENCE PORTAL &bull; SUNGKYUNKWAN UNIVERSITY</span>
+                  <span id="dash-hero-live-pill" class="dash-hero-live-pill">
+                    <span class="dash-live-dot" aria-hidden="true"></span>
+                    <span id="dash-hero-live-text">CastAn &bull; 6 Post-Data Studios &bull; 12 DFT Modules</span>
+                  </span>
+                </div>
+                <h1 id="dash-hero-title" class="dash-hero-title">Computational Materials Database &amp; First-Principles Analytics Portal</h1>
+                <p id="dash-hero-desc" class="dash-hero-desc">
+                  An integrated research platform developed at Sungkyunkwan University combining first-principles DFT analysis (<strong>CastAn</strong> for CASTEP/VASP), six field-dependent Post-Data Studios (distances, Rashba &amp; Berry curvature &Omega;<sub>z</sub>, spin-valley, ferroelectric polarization, optics &amp; defect formation energy), powder XRD &amp; MAE simulators, an interactive 12-module DFT curriculum, and a curated literature &amp; crystal structure archive.
+                </p>
+                <div id="dash-hero-tags" class="dash-hero-tags"></div>
+                <div class="dash-hero-actions">
+                  <button type="button" id="dash-hero-cta-primary" class="dash-hero-btn dash-hero-btn-primary"
+                    onclick="dashStudioHandlePrimaryCta()">📊 Launch CastAn →</button>
+                  <button type="button" class="dash-hero-btn dash-hero-btn-ghost"
+                    onclick="switchTabByName('post-data')">📐 6 Post-Data Studios</button>
+                  <button type="button" class="dash-hero-btn dash-hero-btn-ghost"
+                    onclick="openDftTheoryLecture('lec1')">🎓 DFT Course (12)</button>
+                  <button type="button" class="dash-hero-btn dash-hero-btn-ghost"
+                    onclick="switchTabByName('cv')">📜 Academic CV</button>
+                  <button type="button" class="dash-hero-btn dash-hero-btn-admin strict-admin-only"
+                    onclick="openDashboardCustomizeModal()"
+                    title="Customize Dashboard theme, section visibility, order, website introduction &amp; announcements (Admin Only)">
+                    🎨 Customize Dashboard
+                  </button>
+                </div>
               </div>
-              <button type="button" class="mp-btn-xs" onclick="exportAdminUsersStatsCsv()"
-                title="Export user directory &amp; upload statistics as CSV">Export CSV</button>
-            </div>
-          </div>
-          <div id="dashboard-admin-users-summary"></div>
-          <div id="dashboard-admin-users-pagination-bar" class="mp-pagination-bar standalone" style="display:none;">
-          </div>
-        </div>
 
-        <!-- Featured Academic Curriculum Card: DFT Theory Overview (12 Lectures + Mastery Quizzes Linked to Live Tools) -->
-        <div class="card dft-dash-card">
-          <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-            <div>
-              <div class="card-title" style="color:#78350f;">🎓 Density Functional Theory (DFT): From Quantum
-                Foundations to First-Principles Simulation</div>
-              <div id="dashboard-dft-card-sub" style="font-size:12px; color:var(--text-muted);">Structured step-by-step
-                lectures from quantum basics to phonons, AIMD, Band/PDOS, transport, optics, &Delta;&rho;,
-                potential/ferroelectrics, Stoner magnetism, and Rashba/valley SOC—each with a 10-question mastery test.</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <button type="button" class="btn btn-outline btn-sm strict-admin-only"
-                onclick="openDftQuizScoresModal()"
-                title="View all registered users' DFT lecture test scores (Admin Only)">📊 Quiz Scores</button>
-              <button type="button" class="btn btn-outline btn-sm strict-admin-only"
-                onclick="openDftLectureEditorModal(null)"
-                title="Add a new lecture to the DFT Theory curriculum (Admin Only)">➕ Add Lecture</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="openDftTheoryLecture('lec1')">📖 Open Full
-                DFT Course &rarr;</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="switchTabByName('castep')">📊 Open Data
-                Analysis</button>
-            </div>
-          </div>
-          <div id="dashboard-dft-lectures-pills" class="dft-dash-pills-grid"></div>
-        </div>
-
-        <div class="grid-2">
-          <!-- Upcoming Events & Google Calendar Slots -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">📅 Upcoming Events &amp; Google Calendar Slots</div>
-                <div style="font-size:12px; color:var(--text-muted);">DFT simulation queues, cluster runs, seminars, and
-                  PI meetings</div>
+              <div id="dash-hero-visual-col" class="dash-hero-visual-col">
+                <div class="dash-hero-canvas-card">
+                  <canvas id="dash-hero-canvas" class="dash-hero-canvas" aria-label="Interactive 2D Janus Lattice and Electronic Band Dispersion Visual"></canvas>
+                  <div class="dash-hero-canvas-caption">
+                    <span id="dash-hero-canvas-label">2D Janus Lattice &amp; K/K′ Valley Berry Curvature</span>
+                    <span class="dash-hero-canvas-chip">DFT · SOC · Berry</span>
+                  </div>
+                </div>
+                <div id="dash-hero-researcher-mini" class="dash-hero-researcher-mini"></div>
               </div>
-              <button class="btn btn-outline btn-sm" onclick="switchTabByName('calendar')">Open Full Calendar →</button>
             </div>
-            <div id="dashboard-schedule-list"></div>
           </div>
 
-          <!-- Recent Crystal Structures & Simulations (*.cif) -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">💎 Recent Crystal Structures &amp; Simulations (*.cif)</div>
-                <div style="font-size:12px; color:var(--text-muted);">Lattice parameters, bandgaps, DFT functionals
-                  &amp; VASP inputs</div>
+          <!-- SECTION 2: PINNED LAB SPOTLIGHT / CUSTOM ANNOUNCEMENT -->
+          <div id="dash-sec-announcement" class="dash-section-wrap" data-dash-section="announcement">
+            <div id="dashboard-announcement-banner" class="dash-spotlight-banner"></div>
+          </div>
+
+          <!-- SECTION 3: INTERACTIVE KEY RESEARCH METRICS (KPI STRIP) -->
+          <div id="dash-sec-kpis" class="dash-section-wrap" data-dash-section="kpis">
+            <div class="kpi-grid dash-kpi-grid" id="dashboard-kpis"></div>
+          </div>
+
+          <!-- SECTION 4: COMPLETE WEBSITE ECOSYSTEM & INTERACTIVE TOOLS HUB -->
+          <div id="dash-sec-ecosystem" class="dash-section-wrap" data-dash-section="ecosystem">
+            <div class="card dash-ecosystem-card">
+              <div class="card-header dash-section-hdr" style="margin-bottom:12px;">
+                <div>
+                  <div class="card-title">🧭 Website Research Ecosystem &amp; Interactive Studios</div>
+                  <div class="dash-section-sub">Explore every computational suite, first-principles lecture module, and research workbench available on this portal</div>
+                </div>
+                <div id="dash-eco-filter-bar" class="dash-eco-filter-bar" role="tablist" aria-label="Filter Platform Modules">
+                  <button type="button" class="dash-eco-filter-btn active" data-eco-cat="all" onclick="dashStudioFilterEcosystem('all')">All Modules</button>
+                  <button type="button" class="dash-eco-filter-btn" data-eco-cat="computation" onclick="dashStudioFilterEcosystem('computation')">🔬 Computation</button>
+                  <button type="button" class="dash-eco-filter-btn" data-eco-cat="theory" onclick="dashStudioFilterEcosystem('theory')">🎓 Theory &amp; Tools</button>
+                  <button type="button" class="dash-eco-filter-btn" data-eco-cat="research" onclick="dashStudioFilterEcosystem('research')">📚 Research &amp; News</button>
+                </div>
               </div>
-              <button class="btn btn-outline btn-sm" onclick="switchTabByName('structures')">All Structures →</button>
+              <div id="dashboard-ecosystem-grid" class="dash-ecosystem-grid"></div>
             </div>
-            <div id="dashboard-structures-list"></div>
           </div>
-        </div>
 
-        <!-- Recent Literature Library -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">📚 Recent Literature in Library</div>
-              <div style="font-size:12px; color:var(--text-muted);">Automatically enriched with Crossref, OpenAlex &amp;
-                Materials Science tags (Duplicate DOI Protected)</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn btn-teal btn-sm" onclick="switchTabByName('cv')">📜 View Academic CV</button>
-              <button class="btn btn-outline btn-sm" onclick="switchTabByName('literature')">Open Full Library
-                →</button>
+          <!-- SECTION 5: LIVE SCIENTIFIC ANALYTICS & VISUAL CHARTS -->
+          <div id="dash-sec-analytics" class="dash-section-wrap" data-dash-section="analytics">
+            <div class="card dash-analytics-card">
+              <div class="card-header dash-section-hdr" style="margin-bottom:12px;">
+                <div>
+                  <div class="card-title">📈 Live Scientific Portfolio &amp; Database Analytics</div>
+                  <div id="dash-analytics-sub" class="dash-section-sub">Real-time statistical overview of modeled crystal systems, bandgap regimes, publication output &amp; simulation progress</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="switchTabByName('structures')">💎 Explore Structures</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="switchTabByName('cv')">📜 Publication Metrics</button>
+                </div>
+              </div>
+              <div class="dash-analytics-grid">
+                <div class="dash-chart-panel">
+                  <div class="dash-chart-panel-hdr">
+                    <span class="dash-chart-title">Crystal Structures: Bandgap (E<sub>g</sub>) &amp; DFT Distribution</span>
+                    <span id="dash-chart-struct-badge" class="dash-chart-badge">0 structures</span>
+                  </div>
+                  <canvas id="dash-chart-structures" class="dash-chart-canvas"></canvas>
+                </div>
+                <div class="dash-chart-panel">
+                  <div class="dash-chart-panel-hdr">
+                    <span class="dash-chart-title">Annual Publication Output &amp; Research Impact</span>
+                    <span id="dash-chart-pub-badge" class="dash-chart-badge">0 publications</span>
+                  </div>
+                  <canvas id="dash-chart-publications" class="dash-chart-canvas"></canvas>
+                </div>
+              </div>
             </div>
           </div>
-          <div id="dashboard-papers-list"></div>
-        </div>
+
+          <!-- SECTION 6: ADMIN EXCLUSIVE REGISTERED USERS & GROUPS (100% Preserved) -->
+          <div id="dash-sec-admin-users" class="dash-section-wrap strict-admin-only" data-dash-section="admin_users">
+            <div class="card strict-admin-only"
+              style="border-left: 4px solid #b45309; background: linear-gradient(90deg, #faf3e8 0%, #fffdf9 100%); margin-bottom: 0;">
+              <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <div class="card-title" style="color:#78350f;">👥 Registered Personal User Accounts, Groups &amp; Content
+                    Updates (Admin View)</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Edit user profiles, change/reset passwords, organize
+                    users into Groups, and filter content visibility by Group or User</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <button class="btn btn-outline btn-sm" onclick="openAdminEditUserModal(null)"
+                    title="Create a new personal user account">➕ Add User</button>
+                  <button class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()"
+                    title="Create &amp; manage user groups for visibility targeting">🏷️ Manage User Groups</button>
+                  <button class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)"
+                    title="Pull latest registered users &amp; workspaces from Cloud">🔄 Refresh Live Cloud Users</button>
+                  <button class="btn btn-primary btn-sm" onclick="openAdminUsersModal()">🔍 Inspect All Users &amp; Manage
+                    →</button>
+                </div>
+              </div>
+              <div id="dashboard-admin-users-kpi"></div>
+              <div class="admin-dash-users-toolbar">
+                <div class="admin-dash-users-filters">
+                  <input type="text" id="admin-dash-users-search" class="admin-dash-users-search"
+                    placeholder="Search users by name, email, role, group..."
+                    oninput="renderDashboardAdminUsersSummary()" />
+                  <select id="admin-dash-users-group-filter" class="admin-dash-users-select"
+                    onchange="renderDashboardAdminUsersSummary()" title="Filter users by group">
+                    <option value="ALL">All Groups</option>
+                  </select>
+                  <select id="admin-dash-users-status-filter" class="admin-dash-users-select"
+                    onchange="renderDashboardAdminUsersSummary()" title="Filter users by account status or auth method">
+                    <option value="ALL">All Statuses</option>
+                    <option value="ACTIVE">Active Only</option>
+                    <option value="SUSPENDED">Suspended Only</option>
+                    <option value="GOOGLE">Google Linked</option>
+                    <option value="EMAIL">Email Auth Only</option>
+                  </select>
+                  <select id="admin-dash-users-sort" class="admin-dash-users-select"
+                    onchange="renderDashboardAdminUsersSummary()" title="Sort users">
+                    <option value="recent">Sort: Recent Activity</option>
+                    <option value="uploads">Sort: Most Uploads</option>
+                    <option value="cifs">Sort: Most CIFs</option>
+                    <option value="name">Sort: Name (A–Z)</option>
+                    <option value="registered">Sort: Newest Joined</option>
+                  </select>
+                </div>
+                <div class="admin-dash-users-controls">
+                  <span id="admin-dash-users-filter-count" style="font-size:11.5px; font-weight:700; color:#786354;"></span>
+                  <div class="mp-view-segmented">
+                    <button type="button" class="mp-seg-btn active" id="btn-admin-users-view-cards"
+                      onclick="setAdminDashUsersViewMode('cards')" title="Card Grid View">Cards</button>
+                    <button type="button" class="mp-seg-btn" id="btn-admin-users-view-list"
+                      onclick="setAdminDashUsersViewMode('list')" title="Compact Table List View">List</button>
+                    <button type="button" class="mp-seg-btn" id="btn-admin-users-view-analytics"
+                      onclick="setAdminDashUsersViewMode('analytics')"
+                      title="User Statistics &amp; Contribution Analytics">Analytics</button>
+                  </div>
+                  <button type="button" class="mp-btn-xs" onclick="exportAdminUsersStatsCsv()"
+                    title="Export user directory &amp; upload statistics as CSV">Export CSV</button>
+                </div>
+              </div>
+              <div id="dashboard-admin-users-summary"></div>
+              <div id="dashboard-admin-users-pagination-bar" class="mp-pagination-bar standalone" style="display:none;">
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION 7: FEATURED ACADEMIC CURRICULUM — 12-MODULE DFT COURSE (100% Preserved) -->
+          <div id="dash-sec-dft-course" class="dash-section-wrap" data-dash-section="dft_course">
+            <div class="card dft-dash-card" style="margin-bottom:0;">
+              <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <div class="card-title" style="color:#78350f;">🎓 Density Functional Theory (DFT): From Quantum
+                    Foundations to First-Principles Simulation</div>
+                  <div id="dashboard-dft-card-sub" style="font-size:12px; color:var(--text-muted);">Structured step-by-step
+                    lectures from quantum basics to phonons, AIMD, Band/PDOS, transport, optics, &Delta;&rho;,
+                    potential/ferroelectrics, Stoner magnetism, and Rashba/valley SOC—each with a 10-question mastery test.</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm strict-admin-only"
+                    onclick="openDftQuizScoresModal()"
+                    title="View all registered users' DFT lecture test scores (Admin Only)">📊 Quiz Scores</button>
+                  <button type="button" class="btn btn-outline btn-sm strict-admin-only"
+                    onclick="openDftLectureEditorModal(null)"
+                    title="Add a new lecture to the DFT Theory curriculum (Admin Only)">➕ Add Lecture</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="openDftTheoryLecture('lec1')">📖 Open Full
+                    DFT Course &rarr;</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="switchTabByName('castep')">📊 Open CastAn</button>
+                </div>
+              </div>
+              <div id="dashboard-dft-lectures-pills" class="dft-dash-pills-grid"></div>
+            </div>
+          </div>
+
+          <!-- SECTION 8: UPCOMING SCHEDULE & RECENT CRYSTAL STRUCTURES -->
+          <div id="dash-sec-feeds-pair" class="dash-section-wrap" data-dash-section="feeds_pair">
+            <div id="dashboard-feeds-grid" class="grid-2 dash-feeds-grid">
+              <!-- Upcoming Events & Google Calendar Slots -->
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">📅 Upcoming Events &amp; Google Calendar Slots</div>
+                    <div style="font-size:12px; color:var(--text-muted);">DFT simulation queues, cluster runs, seminars, and
+                      PI meetings</div>
+                  </div>
+                  <button class="btn btn-outline btn-sm" onclick="switchTabByName('calendar')">Open Full Calendar →</button>
+                </div>
+                <div id="dashboard-schedule-list"></div>
+              </div>
+
+              <!-- Recent Crystal Structures & Simulations (*.cif) -->
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">💎 Recent Crystal Structures &amp; Simulations (*.cif)</div>
+                    <div style="font-size:12px; color:var(--text-muted);">Lattice parameters, bandgaps, DFT functionals
+                      &amp; VASP inputs</div>
+                  </div>
+                  <button class="btn btn-outline btn-sm" onclick="switchTabByName('structures')">All Structures →</button>
+                </div>
+                <div id="dashboard-structures-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION 9: LATEST RESEARCH NEWS & MAGAZINE HIGHLIGHTS -->
+          <div id="dash-sec-news" class="dash-section-wrap" data-dash-section="news_spotlight">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">📰 Latest Research News &amp; Scientific Highlights</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Featured materials physics stories, journal special issues &amp; laboratory updates</div>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="switchTabByName('news')">Open News Magazine →</button>
+              </div>
+              <div id="dashboard-news-list"></div>
+            </div>
+          </div>
+
+          <!-- SECTION 10: RECENT LITERATURE LIBRARY -->
+          <div id="dash-sec-literature" class="dash-section-wrap" data-dash-section="literature">
+            <div class="card" style="margin-bottom:0;">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">📚 Recent Literature in Library</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Automatically enriched with Crossref, OpenAlex &amp;
+                    Materials Science tags (Duplicate DOI Protected)</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button class="btn btn-teal btn-sm" onclick="switchTabByName('cv')">📜 View Academic CV</button>
+                  <button class="btn btn-outline btn-sm" onclick="switchTabByName('literature')">Open Full Library
+                    →</button>
+                </div>
+              </div>
+              <div id="dashboard-papers-list"></div>
+            </div>
+          </div>
+
+          <!-- SECTION 11: PRINCIPAL RESEARCHER & LABORATORY PROFILE SPOTLIGHT -->
+          <div id="dash-sec-researcher" class="dash-section-wrap" data-dash-section="researcher">
+            <div id="dashboard-researcher-card" class="card dash-researcher-card" style="margin-bottom:0;"></div>
+          </div>
+
+        </div><!-- /#dashboard-sections-host -->
       </section>
 
       <!-- ================================================================ -->
@@ -11762,6 +11911,221 @@
   </div>
 
   <!-- ==================================================================== -->
+  <!-- MODAL: ADMIN CUSTOMIZE DASHBOARD LAYOUT, THEME & WEBSITE INTRO       -->
+  <!-- ==================================================================== -->
+  <div id="dash-customize-modal" class="modal-backdrop">
+    <div class="modal-box cvc-modal-shell dash-cust-modal-shell">
+      <div class="cvc-modal-header">
+        <div style="min-width:0;">
+          <div class="card-title">🎨 Customize Dashboard Layout, Theme &amp; Content (Admin)</div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-top:1px;">Changes preview live behind this dialog — hold <strong>Peek</strong> to inspect or click <strong>Save &amp; Sync</strong> to publish to all visitors.</div>
+        </div>
+        <div class="cvc-modal-header-actions">
+          <button type="button" class="btn btn-outline btn-sm cvc-peek-btn"
+            title="Press &amp; hold to temporarily fade dialog and inspect live Dashboard behind"
+            onpointerdown="dashSetPeekMode(true)" onpointerup="dashSetPeekMode(false)"
+            onpointerleave="dashSetPeekMode(false)" onpointercancel="dashSetPeekMode(false)">
+            👁️ Hold to Peek
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="dashCancelCustomizeModal()">✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Modal Sub-Tabs -->
+      <div class="dash-cust-tabs" role="tablist">
+        <button type="button" class="dash-cust-tab active" data-dc-tab="layout" onclick="dashSwitchCustomizeTab('layout')">🎨 Theme &amp; Layout</button>
+        <button type="button" class="dash-cust-tab" data-dc-tab="sections" onclick="dashSwitchCustomizeTab('sections')">🧩 Sections &amp; Order</button>
+        <button type="button" class="dash-cust-tab" data-dc-tab="content" onclick="dashSwitchCustomizeTab('content')">✏️ Website Intro &amp; Spotlight</button>
+      </div>
+
+      <div class="cvc-modal-body dash-cust-body">
+        <!-- PANE 1: THEME & LAYOUT -->
+        <div id="dc-pane-layout" class="dc-tab-pane active">
+          <div class="cvc-panel">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">🎛️ Color Theme &amp; Layout Presets</span>
+              <span class="cvc-panel-sub">Synced with website's warm scholarly typography</span>
+            </div>
+            <div class="dash-cust-preset-row">
+              <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('showcase')">🔬 Full Research Showcase</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('compact_lab')">⚡ Compact Lab Workspace</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('academic_teaching')">🎓 Academic &amp; Teaching Focus</button>
+            </div>
+            <div class="cvc-top-grid" style="margin-top:12px;">
+              <div class="cvc-control-box">
+                <label>Color Theme Accent</label>
+                <input type="hidden" id="dc-theme" value="amber" />
+                <div id="dc-palette-swatches" class="dash-swatch-row" role="radiogroup" aria-label="Dashboard Theme">
+                  <button type="button" class="cvc-swatch active" data-dc-theme="amber" style="background:#b45309;" title="Academic Amber (Default SKKU Warm)" onclick="dashSelectThemeSwatch('amber')"></button>
+                  <button type="button" class="cvc-swatch" data-dc-theme="sapphire" style="background:#1d4ed8;" title="Quantum Sapphire" onclick="dashSelectThemeSwatch('sapphire')"></button>
+                  <button type="button" class="cvc-swatch" data-dc-theme="emerald" style="background:#0f766e;" title="Nanoscience Teal" onclick="dashSelectThemeSwatch('emerald')"></button>
+                  <button type="button" class="cvc-swatch" data-dc-theme="crimson" style="background:#991b1b;" title="Editorial Burgundy" onclick="dashSelectThemeSwatch('crimson')"></button>
+                  <button type="button" class="cvc-swatch" data-dc-theme="graphite" style="background:#334155;" title="Graphite Monochrome" onclick="dashSelectThemeSwatch('graphite')"></button>
+                </div>
+                <div id="dc-active-theme-pill" class="cvc-active-theme-pill">Academic Amber</div>
+              </div>
+
+              <div class="cvc-control-box">
+                <label for="dc-hero-style">Hero Banner Style</label>
+                <select id="dc-hero-style" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="scholarly">Scholarly Dark Gradient (Signature)</option>
+                  <option value="editorial">Warm Parchment Editorial</option>
+                  <option value="compact">Compact Slim Header</option>
+                </select>
+              </div>
+
+              <div class="cvc-control-box">
+                <label for="dc-kpi-mode">KPI Strip Mode</label>
+                <select id="dc-kpi-mode" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="6">6 Portal Metrics (Full)</option>
+                  <option value="4">4 Core Research Metrics</option>
+                </select>
+              </div>
+
+              <div class="cvc-control-box">
+                <label for="dc-feeds-layout">Schedule &amp; Structures Grid</label>
+                <select id="dc-feeds-layout" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="two_col">2 Equal Columns (50 / 50)</option>
+                  <option value="wide_left">Asymmetric (58 / 42)</option>
+                  <option value="stacked">1 Wide Column Stacked</option>
+                </select>
+              </div>
+
+              <div class="cvc-control-box">
+                <label for="dc-density">Spacing Density</label>
+                <select id="dc-density" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="comfortable">Comfortable (Editorial)</option>
+                  <option value="compact">Compact (High Density)</option>
+                </select>
+              </div>
+
+              <div class="cvc-control-box">
+                <label for="dc-feed-limit">Items Shown per Feed</label>
+                <select id="dc-feed-limit" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="3">3 items</option>
+                  <option value="4">4 items</option>
+                  <option value="6">6 items</option>
+                  <option value="8">8 items</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="dash-cust-chk-grid">
+              <label class="dash-cust-chk">
+                <input type="checkbox" id="dc-enable-motion" checked onchange="dashPreviewCustomizeDraft()" />
+                <span>Animated 2D Crystal &amp; Berry Visual on Hero</span>
+              </label>
+              <label class="dash-cust-chk">
+                <input type="checkbox" id="dc-show-hero-visual" checked onchange="dashPreviewCustomizeDraft()" />
+                <span>Show Right Visual &amp; Researcher Mini-Card in Hero</span>
+              </label>
+              <label class="dash-cust-chk">
+                <input type="checkbox" id="dc-show-eco-subpills" checked onchange="dashPreviewCustomizeDraft()" />
+                <span>Show Direct Sub-Studio Pills (6 Post-Data Tools)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: SECTIONS VISIBILITY & ORDER -->
+        <div id="dc-pane-sections" class="dc-tab-pane" style="display:none;">
+          <div class="cvc-panel">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">🧩 Dashboard Sections Visibility &amp; Order</span>
+              <span class="cvc-panel-sub">Drag via ⋮⋮ or click ↑ / ↓ to rearrange; toggle switches to show/hide</span>
+            </div>
+            <div id="dc-section-order-list" class="dash-order-list"></div>
+          </div>
+        </div>
+
+        <!-- PANE 3: WEBSITE INTRO & PINNED SPOTLIGHT CONTENT -->
+        <div id="dc-pane-content" class="dc-tab-pane" style="display:none;">
+          <div class="cvc-panel" style="margin-bottom:12px;">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">🌟 Hero Website Introduction</span>
+              <span class="cvc-panel-sub">Shown to all visitors at the top of the Dashboard</span>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-hero-eyebrow">Portal Eyebrow / Affiliation Badge</label>
+                <input type="text" id="dc-hero-eyebrow" class="form-input" oninput="dashPreviewCustomizeDraft()" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-hero-cta-label">Primary Button Text &amp; Target Tab</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="dc-hero-cta-label" class="form-input" style="flex:1;" oninput="dashPreviewCustomizeDraft()" />
+                  <select id="dc-hero-cta-tab" class="form-input" style="width:140px;" onchange="dashPreviewCustomizeDraft()">
+                    <option value="castep">CastAn</option>
+                    <option value="post-data">Post-Data</option>
+                    <option value="structures">Structures</option>
+                    <option value="dft-theory">DFT Course</option>
+                    <option value="xrd">XRD</option>
+                    <option value="mae">MAE</option>
+                    <option value="news">News</option>
+                    <option value="cv">Academic CV</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="dc-hero-title">Main Website Title</label>
+              <input type="text" id="dc-hero-title" class="form-input" oninput="dashPreviewCustomizeDraft()" />
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="dc-hero-desc">Website Overview / Scientific Introduction</label>
+              <textarea id="dc-hero-desc" class="form-input" rows="3" oninput="dashPreviewCustomizeDraft()"></textarea>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="dc-hero-tags">Research Focus Tags (comma-separated)</label>
+              <input type="text" id="dc-hero-tags" class="form-input" oninput="dashPreviewCustomizeDraft()"
+                placeholder="e.g. 2D Janus Semiconductors, Spin-Valleytronics, Ferroelectric Polarization, CASTEP &amp; VASP DFT" />
+            </div>
+          </div>
+
+          <div class="cvc-panel">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">📌 Pinned Spotlight / Lab Announcement</span>
+              <label class="dash-cust-chk" style="margin:0;">
+                <input type="checkbox" id="dc-ann-enabled" onchange="dashPreviewCustomizeDraft()" />
+                <span>Show Spotlight Banner</span>
+              </label>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-ann-badge">Spotlight Badge</label>
+                <input type="text" id="dc-ann-badge" class="form-input" oninput="dashPreviewCustomizeDraft()" placeholder="e.g. Featured Research" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-ann-cta-label">Action Button Label &amp; Link / Tab</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="dc-ann-cta-label" class="form-input" style="flex:1;" oninput="dashPreviewCustomizeDraft()" placeholder="Read More →" />
+                  <input type="text" id="dc-ann-cta-target" class="form-input" style="width:145px;" oninput="dashPreviewCustomizeDraft()" placeholder="cv / news / https://..." title="Enter a tab name (cv, news, castep, post-data, dft-theory, structures) or an https:// URL" />
+                </div>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="dc-ann-title">Spotlight Headline</label>
+              <input type="text" id="dc-ann-title" class="form-input" oninput="dashPreviewCustomizeDraft()" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="dc-ann-body">Spotlight Message</label>
+              <textarea id="dc-ann-body" class="form-input" rows="2" oninput="dashPreviewCustomizeDraft()"></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cvc-modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" onclick="dashResetDefaultUiConfig()">↺ Reset Defaults</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="dashCancelCustomizeModal()">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveDashboardCustomizeModal()">💾 Save &amp; Sync Dashboard</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
   <!-- MODAL: ADMIN CUSTOMIZE ACADEMIC CV APPEARANCE, INTRO & LAYOUT        -->
   <!-- ==================================================================== -->
   <div id="cv-customize-modal" class="modal-backdrop">
@@ -13642,7 +14006,9 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="app.js?v=329" onerror="this.src='/static/app.js?v=329'"></script>
+  <script src="dashboard_studio.js?v=330"
+    onerror="this.src='/static/dashboard_studio.js?v=330'"></script>
+  <script src="app.js?v=330" onerror="this.src='/static/app.js?v=330'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
