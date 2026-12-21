@@ -1354,7 +1354,7 @@ function renderMaeTables() {
         const k2 = units.polar.fromEv(f.k2Ev, f.scaleMeta);
         const ks = MAE_UNIT_META.mj_m2.fromEv(f.maeThetaEv, f.scaleMeta);
         return `
-          <tr style="${s.id === MAE_STATE.activeSeriesId ? "background:#fffbeb;" : ""}" onclick="setMaeActiveSeries('${s.id}')">
+          <tr style="${s.id === MAE_STATE.activeSeriesId ? "background:var(--primary-tint);" : ""}" onclick="setMaeActiveSeries('${s.id}')">
             <td style="font-weight:700;">${escapeHtml(s.name)}</td>
             <td><span class="xrd-status-pill ${s.group === "B" ? "xrd-status-strong" : "xrd-status-allowed"}">${s.group === "B" ? "B (dot)" : "A (solid)"}</span></td>
             <td>${s.xVal}</td>
@@ -2610,7 +2610,7 @@ function initMaeAnalyzerTab() {
         } else if (my >= meta.fY && my <= meta.fY + meta.cH) {
           const ph = fracX * 360;
           const vAz = units.azim.fromEv(f.azimFnEv(ph), f.scaleMeta);
-          readout.innerHTML = `<strong>${escapeHtml(act.name)}</strong> · Azimuthal angle φ = <strong>${ph.toFixed(1)}°</strong> · ΔE(φ) = <strong style="color:#b45309;">${vAz.toFixed(3)} ${units.azim.label}</strong>`;
+          readout.innerHTML = `<strong>${escapeHtml(act.name)}</strong> · Azimuthal angle φ = <strong>${ph.toFixed(1)}°</strong> · ΔE(φ) = <strong style="color:var(--primary);">${vAz.toFixed(3)} ${units.azim.label}</strong>`;
         }
       }
     });

@@ -1404,7 +1404,7 @@ function renderXrdTableOnly() {
       <tr>
         <td style="font-weight:700; font-family:monospace;">${escapeHtml(r.hkl)}</td>
         <td>${r.d.toFixed(4)}</td>
-        <td style="font-weight:700; color:#b45309;">${r.twoTheta.toFixed(3)}</td>
+        <td style="font-weight:700; color:var(--primary);">${r.twoTheta.toFixed(3)}</td>
         <td>${r.q.toFixed(4)}</td>
         <td>${r.mult}</td>
         <td>${r.absF.toFixed(2)}</td>
@@ -1436,7 +1436,7 @@ function renderXrdCasesTable() {
     const dShift = (top && Number.isFinite(refTheta)) ? (top.twoTheta - refTheta) : 0;
     const shiftStr = idx === 0 ? "0.000 (ref)" : `${dShift >= 0 ? "+" : ""}${dShift.toFixed(3)}`;
     return `
-      <tr style="${c.id === XRD_SIM_STATE.activeCaseId ? "background:#fffbeb;" : ""}" onclick="setXrdActiveCase('${c.id}')">
+      <tr style="${c.id === XRD_SIM_STATE.activeCaseId ? "background:var(--primary-tint);" : ""}" onclick="setXrdActiveCase('${c.id}')">
         <td style="font-weight:700;">${escapeHtml(c.name)}</td>
         <td>${c.xVal}</td>
         <td>${escapeHtml(cr.formula)}</td>
@@ -1446,7 +1446,7 @@ function renderXrdCasesTable() {
         <td style="font-family:monospace; font-weight:700;">${top ? escapeHtml(top.hkl) : "—"}</td>
         <td>${top ? top.twoTheta.toFixed(3) : "—"}</td>
         <td>${top ? top.d.toFixed(4) : "—"}</td>
-        <td style="font-weight:700; color:${Math.abs(dShift) > 0.01 ? "#b45309" : "#475569"};">${shiftStr}</td>
+        <td style="font-weight:700; color:${Math.abs(dShift) > 0.01 ? "var(--primary)" : "var(--text-secondary)"};">${shiftStr}</td>
       </tr>`;
   }).join("");
 }
@@ -2280,7 +2280,7 @@ function initXrdSimulatorTab() {
       renderXrdPlotCanvas();
       if (readout) {
         const nearHtml = near && nearDist < 5.0
-          ? `&nbsp;|&nbsp; Nearest Bragg: <strong style="color:#b45309;">${escapeHtml(near.hkl)}</strong> @ <strong>${near.twoTheta.toFixed(3)}°</strong> (d=${near.d.toFixed(4)} Å, |F|=${near.absF.toFixed(2)}, m=${near.mult}, I=${near.irel.toFixed(1)}%)`
+          ? `&nbsp;|&nbsp; Nearest Bragg: <strong style="color:var(--primary);">${escapeHtml(near.hkl)}</strong> @ <strong>${near.twoTheta.toFixed(3)}°</strong> (d=${near.d.toFixed(4)} Å, |F|=${near.absF.toFixed(2)}, m=${near.mult}, I=${near.irel.toFixed(1)}%)`
           : "";
         readout.innerHTML = `2θ = <strong>${twoTheta.toFixed(3)}°</strong> · d = <strong>${Number.isFinite(d) ? d.toFixed(4) : "∞"} Å</strong> · Q = <strong>${q.toFixed(4)} Å⁻¹</strong>${nearHtml}`;
       }

@@ -7557,8 +7557,8 @@ function renderDashboardAdminUsersSummary() {
                     </div>
                   </td>
                   <td>
-                    <div style="font-size:11.5px; font-weight:600; color:#2a1f18; white-space:nowrap;">${escapeHtml(formatToGmt9(x.u.lastUpdatedAt || x.u.lastLoginAt, x.u.updatedAtMs))}</div>
-                    <div style="font-size:11px; color:#786354; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(x.latestAct)}">${escapeHtml(x.latestAct)}</div>
+                    <div style="font-size:11.5px; font-weight:600; color:var(--text-main); white-space:nowrap;">${escapeHtml(formatToGmt9(x.u.lastUpdatedAt || x.u.lastLoginAt, x.u.updatedAtMs))}</div>
+                    <div style="font-size:11px; color:var(--text-muted); max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(x.latestAct)}">${escapeHtml(x.latestAct)}</div>
                   </td>
                   <td style="text-align:right; white-space:nowrap;">
                     <div style="display:inline-flex; gap:4px; align-items:center;">
@@ -7588,17 +7588,17 @@ function renderDashboardAdminUsersSummary() {
         const safeFolder = escapeHtml(x.folderName).replace(/'/g, "\\'");
         const isPreviewing = STATE.adminPreviewUserEmail === normEmail;
         return `
-          <div style="background:#fffdf9; border:1px solid ${isPreviewing ? '#b45309' : (x.isSuspended ? '#e7ada6' : '#e4d8c8')}; border-radius:10px; padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
+          <div style="background:var(--bg-card); border:1px solid ${isPreviewing ? 'var(--primary)' : (x.isSuspended ? '#e7ada6' : 'var(--border-color)')}; border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">
             <div>
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                <div style="font-weight:700; font-size:13.5px; color:#2a1f18;">
+                <div style="font-weight:700; font-size:13.5px; color:var(--text-main);">
                   ${escapeHtml(u.name)}
                   ${x.isSuspended ? `<span class="badge badge-rose" style="font-size:10px; margin-left:4px;">Suspended</span>` : ""}
                 </div>
                 ${u.googleLinked ? `<span class="badge badge-amber" style="font-size:10.5px;">Google Linked</span>` : `<span class="badge badge-slate" style="font-size:10.5px;">Email Auth</span>`}
               </div>
-              <div style="font-size:12px; color:#8c3d0c; font-family:monospace;">${escapeHtml(u.email)}</div>
-              <div style="font-size:11.5px; color:#786354; margin-top:2px;">${escapeHtml(u.affiliation || "Researcher")} (${escapeHtml(u.academicRole || "Member")})</div>
+              <div style="font-size:12px; color:var(--link-color); font-family:monospace;">${escapeHtml(u.email)}</div>
+              <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(u.affiliation || "Researcher")} (${escapeHtml(u.academicRole || "Member")})</div>
               <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:6px;">
                 ${renderUserGroupBadgesHtml(normEmail)}
               </div>
@@ -7607,8 +7607,8 @@ function renderDashboardAdminUsersSummary() {
                 <button type="button" class="admin-count-chip" onclick="adminJumpToUserFolder('literature', '${safeFolder}')" title="Open References filtered to ${escapeHtml(x.folderName)}"><strong>${x.pCount}</strong> Papers</button>
                 <span class="admin-count-chip is-static">${x.evCount} Events · ${x.rCount} Rep</span>
               </div>
-              <div style="font-size:11.5px; color:#5c493c; background:#faf4ea; padding:6px 8px; border-radius:6px; margin-top:8px; border-left:3px solid #b45309;">
-                <strong>Latest (${escapeHtml(formatToGmt9(u.lastUpdatedAt || u.lastLoginAt, u.updatedAtMs))} GMT+9):</strong><br/>
+              <div style="font-size:11.5px; color:var(--text-secondary); background:var(--bg-subtle); padding:7px 9px; border-radius:6px; margin-top:8px; border:1px solid var(--border-color); border-left:3px solid var(--primary); line-height:1.45;">
+                <strong style="color:var(--text-main);">Latest (${escapeHtml(formatToGmt9(u.lastUpdatedAt || u.lastLoginAt, u.updatedAtMs))} GMT+9):</strong><br/>
                 ${escapeHtml(x.latestAct.slice(0, 88))}${x.latestAct.length > 88 ? "..." : ""}
               </div>
             </div>
@@ -34231,7 +34231,7 @@ function renderNewsTab(renderOpts = {}) {
         <aside class="mag-dispatches-panel" aria-label="Latest Stories">
           <div class="mag-dispatches-header">
             <h3 class="mag-dispatches-heading">⚡ Latest Stories</h3>
-            <span style="font-size:11px; font-weight:700; color:#8b3a1a;">${filtered.length} Total</span>
+            <span style="font-size:11px; font-weight:700; color:var(--primary);">${filtered.length} Total</span>
           </div>
           <div class="mag-dispatches-list">
             ${sideBriefsHtml}

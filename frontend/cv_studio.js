@@ -118,12 +118,18 @@ window.CV_CONF_STATE = CV_CONF_STATE;
 
 function getCvUiConfig(prof) {
   const saved = prof?.skills?._cv_ui || {};
+  const siteUi = prof?.skills?._dashboard_ui || (typeof getDashboardUiConfig === "function" ? getDashboardUiConfig(prof) : null);
+  const siteTheme = (siteUi && siteUi.applyThemeSiteWide !== false && CV_THEME_PALETTES[siteUi.theme])
+    ? siteUi.theme
+    : null;
+  const resolvedTheme = siteTheme || (CV_THEME_PALETTES[saved.theme] ? saved.theme : CV_DEFAULT_UI.theme);
   const defaultOrder = [...CV_DEFAULT_UI.sectionOrder];
   let order = Array.isArray(saved.sectionOrder) ? saved.sectionOrder.filter(k => defaultOrder.includes(k)) : [...defaultOrder];
   defaultOrder.forEach(k => { if (!order.includes(k)) order.push(k); });
   return {
     ...CV_DEFAULT_UI,
     ...saved,
+    theme: resolvedTheme,
     sectionOrder: order,
     hiddenSections: Array.isArray(saved.hiddenSections) ? saved.hiddenSections : [],
     introHighlights: Array.isArray(saved.introHighlights) && saved.introHighlights.length
