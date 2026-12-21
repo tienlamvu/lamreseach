@@ -4714,7 +4714,6 @@ function renderAuthHeader() {
       badge.innerHTML = `<span style="color:#64748b; font-weight:600;">👁️ Public Read-Only Mode</span>`;
     }
     bar.innerHTML = `
-      <span class="visitor-pill">👁️ Public View</span>
       <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569; padding:6px 12px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('register')">
         ✨ Register
       </button>
