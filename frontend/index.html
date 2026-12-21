@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=330"
-    onerror="this.href='/static/styles.css?v=330'" />
+  <link rel="stylesheet" href="styles.css?v=331"
+    onerror="this.href='/static/styles.css?v=331'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -44,16 +44,18 @@
       </div>
 
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
-        <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
-        <div class="quick-doi-bar strict-admin-only header-admin-controls" style="display:flex; align-items:center; gap:7px; flex-wrap:nowrap;">
-          <button class="btn btn-outline strict-admin-only"
-            style="background:rgba(194,89,26,0.22); color:#fde68a; border-color:#c26a1b; font-size:12.5px; font-weight:600; padding:6px 11px; border-radius:8px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
-            onclick="openAdminUsersModal()" title="Inspect Registered Personal User Accounts & Content Updates">
-            👥 Users <span id="header-users-count-badge"
-              style="background:#b45309; color:#fff; border-radius:999px; padding:1px 6px; font-size:11px; font-weight:700;">0</span>
+        <!-- Topbar Admin Controls: Site Theme, User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
+        <div class="quick-doi-bar strict-admin-only header-admin-controls" style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap;">
+          <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
+            onclick="openDashboardCustomizeModal('layout')"
+            title="Customize Global Website Theme, Surface, Sharpness &amp; Dashboard Layout (Admin Only)">
+            🎨 Theme
           </button>
-          <button class="btn btn-outline strict-admin-only"
-            style="background:rgba(217,119,6,0.18); color:#fde68a; border-color:#d97706; font-size:12.5px; font-weight:600; padding:6px 11px; border-radius:8px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;"
+          <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
+            onclick="openAdminUsersModal()" title="Inspect Registered Personal User Accounts &amp; Content Updates">
+            👥 Users <span id="header-users-count-badge" class="header-admin-badge">0</span>
+          </button>
+          <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
             onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Export data.json">
             ☁️ Sync data.json
           </button>
@@ -345,8 +347,8 @@
                     onclick="switchTabByName('cv')">📜 Academic CV</button>
                   <button type="button" class="dash-hero-btn dash-hero-btn-admin strict-admin-only"
                     onclick="openDashboardCustomizeModal()"
-                    title="Customize Dashboard theme, section visibility, order, website introduction &amp; announcements (Admin Only)">
-                    🎨 Customize Dashboard
+                    title="Customize Global Website Theme, Dashboard layout, sections &amp; website introduction (Admin Only)">
+                    🎨 Site Theme &amp; Dashboard
                   </button>
                 </div>
               </div>
@@ -412,14 +414,14 @@
                     <span class="dash-chart-title">Crystal Structures: Bandgap (E<sub>g</sub>) &amp; DFT Distribution</span>
                     <span id="dash-chart-struct-badge" class="dash-chart-badge">0 structures</span>
                   </div>
-                  <canvas id="dash-chart-structures" class="dash-chart-canvas"></canvas>
+                  <div id="dash-chart-structures" class="dash-chart-svg-host"></div>
                 </div>
                 <div class="dash-chart-panel">
                   <div class="dash-chart-panel-hdr">
                     <span class="dash-chart-title">Annual Publication Output &amp; Research Impact</span>
                     <span id="dash-chart-pub-badge" class="dash-chart-badge">0 publications</span>
                   </div>
-                  <canvas id="dash-chart-publications" class="dash-chart-canvas"></canvas>
+                  <div id="dash-chart-publications" class="dash-chart-svg-host"></div>
                 </div>
               </div>
             </div>
@@ -427,11 +429,10 @@
 
           <!-- SECTION 6: ADMIN EXCLUSIVE REGISTERED USERS & GROUPS (100% Preserved) -->
           <div id="dash-sec-admin-users" class="dash-section-wrap strict-admin-only" data-dash-section="admin_users">
-            <div class="card strict-admin-only"
-              style="border-left: 4px solid #b45309; background: linear-gradient(90deg, #faf3e8 0%, #fffdf9 100%); margin-bottom: 0;">
+            <div class="card strict-admin-only dash-themed-accent-card" style="margin-bottom: 0;">
               <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                 <div>
-                  <div class="card-title" style="color:#78350f;">👥 Registered Personal User Accounts, Groups &amp; Content
+                  <div class="card-title" style="color:var(--primary-hover);">👥 Registered Personal User Accounts, Groups &amp; Content
                     Updates (Admin View)</div>
                   <div style="font-size:12px; color:var(--text-muted);">Edit user profiles, change/reset passwords, organize
                     users into Groups, and filter content visibility by Group or User</div>
@@ -500,7 +501,7 @@
             <div class="card dft-dash-card" style="margin-bottom:0;">
               <div class="card-header" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                 <div>
-                  <div class="card-title" style="color:#78350f;">🎓 Density Functional Theory (DFT): From Quantum
+                  <div class="card-title" style="color:var(--primary-hover);">🎓 Density Functional Theory (DFT): From Quantum
                     Foundations to First-Principles Simulation</div>
                   <div id="dashboard-dft-card-sub" style="font-size:12px; color:var(--text-muted);">Structured step-by-step
                     lectures from quantum basics to phonons, AIMD, Band/PDOS, transport, optics, &Delta;&rho;,
@@ -11917,12 +11918,12 @@
     <div class="modal-box cvc-modal-shell dash-cust-modal-shell">
       <div class="cvc-modal-header">
         <div style="min-width:0;">
-          <div class="card-title">🎨 Customize Dashboard Layout, Theme &amp; Content (Admin)</div>
-          <div style="font-size:11.5px; color:var(--text-muted); margin-top:1px;">Changes preview live behind this dialog — hold <strong>Peek</strong> to inspect or click <strong>Save &amp; Sync</strong> to publish to all visitors.</div>
+          <div class="card-title">🎨 Site Theme &amp; Dashboard Studio (Admin)</div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Changes preview live across the site — hold <strong>Peek</strong> to inspect or click <strong>Save &amp; Sync</strong> to publish to all visitors.</div>
         </div>
         <div class="cvc-modal-header-actions">
           <button type="button" class="btn btn-outline btn-sm cvc-peek-btn"
-            title="Press &amp; hold to temporarily fade dialog and inspect live Dashboard behind"
+            title="Press &amp; hold to temporarily fade dialog and inspect live page behind"
             onpointerdown="dashSetPeekMode(true)" onpointerup="dashSetPeekMode(false)"
             onpointerleave="dashSetPeekMode(false)" onpointercancel="dashSetPeekMode(false)">
             👁️ Hold to Peek
@@ -11933,43 +11934,110 @@
 
       <!-- Modal Sub-Tabs -->
       <div class="dash-cust-tabs" role="tablist">
-        <button type="button" class="dash-cust-tab active" data-dc-tab="layout" onclick="dashSwitchCustomizeTab('layout')">🎨 Theme &amp; Layout</button>
+        <button type="button" class="dash-cust-tab active" data-dc-tab="layout" onclick="dashSwitchCustomizeTab('layout')">🎨 Site Theme &amp; Layout</button>
         <button type="button" class="dash-cust-tab" data-dc-tab="sections" onclick="dashSwitchCustomizeTab('sections')">🧩 Sections &amp; Order</button>
         <button type="button" class="dash-cust-tab" data-dc-tab="content" onclick="dashSwitchCustomizeTab('content')">✏️ Website Intro &amp; Spotlight</button>
       </div>
 
       <div class="cvc-modal-body dash-cust-body">
-        <!-- PANE 1: THEME & LAYOUT -->
+        <!-- PANE 1: SITE-WIDE THEME & DASHBOARD LAYOUT -->
         <div id="dc-pane-layout" class="dc-tab-pane active">
+          <!-- Panel A: Global Website Theme -->
+          <div class="cvc-panel" style="margin-bottom:12px;">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">🌐 Global Website Color Theme</span>
+              <label class="dash-cust-chk" style="margin:0; font-size:11.5px;">
+                <input type="checkbox" id="dc-apply-site-wide" checked onchange="dashPreviewCustomizeDraft()" />
+                <span>Apply across entire website (Header, Nav &amp; All Tabs)</span>
+              </label>
+            </div>
+            <input type="hidden" id="dc-theme" value="amber" />
+            <div id="dc-palette-swatches" class="dash-theme-card-grid" role="radiogroup" aria-label="Website Color Theme">
+              <button type="button" class="dash-theme-card active" data-dc-theme="amber" onclick="dashSelectThemeSwatch('amber')">
+                <span class="dash-theme-preview">
+                  <span style="background:#241913;"></span>
+                  <span style="background:#b45309;"></span>
+                  <span style="background:#f7f1e8;"></span>
+                </span>
+                <span class="dash-theme-name">Academic Amber</span>
+                <span class="dash-theme-sub">Warm Scholarly</span>
+              </button>
+              <button type="button" class="dash-theme-card" data-dc-theme="sapphire" onclick="dashSelectThemeSwatch('sapphire')">
+                <span class="dash-theme-preview">
+                  <span style="background:#0f172a;"></span>
+                  <span style="background:#1d4ed8;"></span>
+                  <span style="background:#f1f5f9;"></span>
+                </span>
+                <span class="dash-theme-name">Quantum Sapphire</span>
+                <span class="dash-theme-sub">Crisp Slate Blue</span>
+              </button>
+              <button type="button" class="dash-theme-card" data-dc-theme="emerald" onclick="dashSelectThemeSwatch('emerald')">
+                <span class="dash-theme-preview">
+                  <span style="background:#062825;"></span>
+                  <span style="background:#0f766e;"></span>
+                  <span style="background:#f0f7f5;"></span>
+                </span>
+                <span class="dash-theme-name">Nanoscience Teal</span>
+                <span class="dash-theme-sub">Clean Lab Mint</span>
+              </button>
+              <button type="button" class="dash-theme-card" data-dc-theme="crimson" onclick="dashSelectThemeSwatch('crimson')">
+                <span class="dash-theme-preview">
+                  <span style="background:#271216;"></span>
+                  <span style="background:#991b1b;"></span>
+                  <span style="background:#f8f3f2;"></span>
+                </span>
+                <span class="dash-theme-name">Editorial Burgundy</span>
+                <span class="dash-theme-sub">Classic Journal</span>
+              </button>
+              <button type="button" class="dash-theme-card" data-dc-theme="graphite" onclick="dashSelectThemeSwatch('graphite')">
+                <span class="dash-theme-preview">
+                  <span style="background:#111827;"></span>
+                  <span style="background:#334155;"></span>
+                  <span style="background:#f4f5f7;"></span>
+                </span>
+                <span class="dash-theme-name">Graphite Swiss</span>
+                <span class="dash-theme-sub">Minimalist Studio</span>
+              </button>
+            </div>
+            <div class="dash-site-surface-grid">
+              <div class="cvc-control-box">
+                <label for="dc-surface-mode">Page Surface Tone (Site-Wide)</label>
+                <select id="dc-surface-mode" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="theme">Match Theme Default</option>
+                  <option value="crisp">Crisp Pure White (#f8fafc / #fff)</option>
+                  <option value="ivory">Soft Editorial Ivory (#f9f7f3)</option>
+                  <option value="warm">Warm Scholarly Paper (#f7f1e8)</option>
+                </select>
+              </div>
+              <div class="cvc-control-box">
+                <label for="dc-corner-style">UI Sharpness &amp; Corners (Site-Wide)</label>
+                <select id="dc-corner-style" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="refined">Refined Modern (10–14px)</option>
+                  <option value="crisp">Crisp Scientific (6–8px)</option>
+                  <option value="soft">Soft Editorial (12–16px)</option>
+                </select>
+              </div>
+            </div>
+            <span id="dc-active-theme-pill" style="display:none;">Academic Amber</span>
+          </div>
+
+          <!-- Panel B: Dashboard Layout & Presets -->
           <div class="cvc-panel">
             <div class="cvc-panel-hdr">
-              <span class="cvc-panel-title">🎛️ Color Theme &amp; Layout Presets</span>
-              <span class="cvc-panel-sub">Synced with website's warm scholarly typography</span>
+              <span class="cvc-panel-title">🎛️ Dashboard Layout &amp; Quick Presets</span>
+              <span class="cvc-panel-sub">Structure, density &amp; visual modules</span>
             </div>
             <div class="dash-cust-preset-row">
               <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('showcase')">🔬 Full Research Showcase</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('compact_lab')">⚡ Compact Lab Workspace</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="dashApplyLayoutPreset('academic_teaching')">🎓 Academic &amp; Teaching Focus</button>
             </div>
-            <div class="cvc-top-grid" style="margin-top:12px;">
-              <div class="cvc-control-box">
-                <label>Color Theme Accent</label>
-                <input type="hidden" id="dc-theme" value="amber" />
-                <div id="dc-palette-swatches" class="dash-swatch-row" role="radiogroup" aria-label="Dashboard Theme">
-                  <button type="button" class="cvc-swatch active" data-dc-theme="amber" style="background:#b45309;" title="Academic Amber (Default SKKU Warm)" onclick="dashSelectThemeSwatch('amber')"></button>
-                  <button type="button" class="cvc-swatch" data-dc-theme="sapphire" style="background:#1d4ed8;" title="Quantum Sapphire" onclick="dashSelectThemeSwatch('sapphire')"></button>
-                  <button type="button" class="cvc-swatch" data-dc-theme="emerald" style="background:#0f766e;" title="Nanoscience Teal" onclick="dashSelectThemeSwatch('emerald')"></button>
-                  <button type="button" class="cvc-swatch" data-dc-theme="crimson" style="background:#991b1b;" title="Editorial Burgundy" onclick="dashSelectThemeSwatch('crimson')"></button>
-                  <button type="button" class="cvc-swatch" data-dc-theme="graphite" style="background:#334155;" title="Graphite Monochrome" onclick="dashSelectThemeSwatch('graphite')"></button>
-                </div>
-                <div id="dc-active-theme-pill" class="cvc-active-theme-pill">Academic Amber</div>
-              </div>
-
+            <div class="cvc-top-grid" style="margin-top:11px;">
               <div class="cvc-control-box">
                 <label for="dc-hero-style">Hero Banner Style</label>
                 <select id="dc-hero-style" class="form-input" onchange="dashPreviewCustomizeDraft()">
-                  <option value="scholarly">Scholarly Dark Gradient (Signature)</option>
-                  <option value="editorial">Warm Parchment Editorial</option>
+                  <option value="scholarly">Scholarly Dark Gradient</option>
+                  <option value="editorial">Editorial Paper Accent</option>
                   <option value="compact">Compact Slim Header</option>
                 </select>
               </div>
@@ -11985,9 +12053,9 @@
               <div class="cvc-control-box">
                 <label for="dc-feeds-layout">Schedule &amp; Structures Grid</label>
                 <select id="dc-feeds-layout" class="form-input" onchange="dashPreviewCustomizeDraft()">
-                  <option value="two_col">2 Equal Columns (50 / 50)</option>
+                  <option value="two_col">2 Columns (50 / 50)</option>
                   <option value="wide_left">Asymmetric (58 / 42)</option>
-                  <option value="stacked">1 Wide Column Stacked</option>
+                  <option value="stacked">1 Column Stacked</option>
                 </select>
               </div>
 
@@ -12017,7 +12085,7 @@
               </label>
               <label class="dash-cust-chk">
                 <input type="checkbox" id="dc-show-hero-visual" checked onchange="dashPreviewCustomizeDraft()" />
-                <span>Show Right Visual &amp; Researcher Mini-Card in Hero</span>
+                <span>Show Right Visual &amp; Researcher Mini-Card</span>
               </label>
               <label class="dash-cust-chk">
                 <input type="checkbox" id="dc-show-eco-subpills" checked onchange="dashPreviewCustomizeDraft()" />
@@ -12119,7 +12187,7 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="dashResetDefaultUiConfig()">↺ Reset Defaults</button>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-outline btn-sm" onclick="dashCancelCustomizeModal()">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveDashboardCustomizeModal()">💾 Save &amp; Sync Dashboard</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveDashboardCustomizeModal()">💾 Save &amp; Sync Site Theme</button>
         </div>
       </div>
     </div>
@@ -14006,9 +14074,9 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="dashboard_studio.js?v=330"
-    onerror="this.src='/static/dashboard_studio.js?v=330'"></script>
-  <script src="app.js?v=330" onerror="this.src='/static/app.js?v=330'"></script>
+  <script src="dashboard_studio.js?v=331"
+    onerror="this.src='/static/dashboard_studio.js?v=331'"></script>
+  <script src="app.js?v=331" onerror="this.src='/static/app.js?v=331'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

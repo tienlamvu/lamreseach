@@ -1,9 +1,8 @@
 // ============================================================================
-// Scientific Research Portal — Dashboard Studio & Admin Customizer (v330)
-// Modular, vivid, publication-grade Dashboard with Website Introduction Hero,
-// Animated 2D Lattice/Band Visual, 6-Studio Ecosystem Hub, Live Scientific
-// Analytics Charts, News/Schedule/Structures/Literature Feeds & Full Admin
-// Layout/Content Customizer synced to data.json via STATE.profile.skills._dashboard_ui
+// Scientific Research Portal — Site Theme & Dashboard Studio (v331)
+// Global Site-Wide Theme Engine (Header, Nav, Surfaces, Accents & Corners across
+// ALL tabs) + Crisp Vector SVG Analytics + 1:1 HiDPI Hero 2D Lattice/Berry Canvas
+// + Modular 11-Section Dashboard synced to data.json via STATE.profile.skills._dashboard_ui
 // ============================================================================
 
 const DASH_UI_STORAGE_KEY = "matsci_dashboard_ui_v1";
@@ -16,6 +15,30 @@ const DASH_THEME_PALETTES = {
     accentSoft: "#fef3c7",
     heroBg: "linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)",
     glow: "rgba(217, 119, 6, 0.18)",
+    bgBody: "#f7f1e8",
+    bgCard: "#fffdf9",
+    bgSubtle: "#faf6ef",
+    bgHeader: "#241913",
+    bgNav: "#31231a",
+    navBorderBottom: "#1d140e",
+    textMain: "#2a1f18",
+    textSecondary: "#5c493c",
+    textMuted: "#847062",
+    border: "#e4d8c8",
+    primary: "#b45309",
+    primaryHover: "#92400e",
+    primarySoft: "#fdf3dc",
+    accentTeal: "#0f766e",
+    brandGrad: "linear-gradient(135deg, #d97706, #9b3824)",
+    navActiveBg: "linear-gradient(135deg, #c2591a, #b45309)",
+    navActiveShadow: "0 2px 10px rgba(180, 83, 9, 0.42)",
+    navHoverBg: "rgba(253, 230, 138, 0.12)",
+    navDropHoverBg: "#fff7ed",
+    navDropActiveBg: "#ffedd5",
+    navDropActiveFg: "#9a3412",
+    headerChipBg: "rgba(217, 119, 6, 0.20)",
+    headerChipBorder: "rgba(245, 158, 11, 0.55)",
+    headerChipFg: "#fde68a",
     chartPrimary: "#b45309",
     chartSecondary: "#0f766e",
     chartTertiary: "#2563eb",
@@ -32,6 +55,30 @@ const DASH_THEME_PALETTES = {
     accentSoft: "#dbeafe",
     heroBg: "linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #1e40af 100%)",
     glow: "rgba(37, 99, 235, 0.18)",
+    bgBody: "#f1f5f9",
+    bgCard: "#ffffff",
+    bgSubtle: "#f8fafc",
+    bgHeader: "#0f172a",
+    bgNav: "#1e293b",
+    navBorderBottom: "#0b1120",
+    textMain: "#0f172a",
+    textSecondary: "#334155",
+    textMuted: "#64748b",
+    border: "#dbe3ef",
+    primary: "#1d4ed8",
+    primaryHover: "#1e40af",
+    primarySoft: "#dbeafe",
+    accentTeal: "#0d9488",
+    brandGrad: "linear-gradient(135deg, #2563eb, #1e3a8a)",
+    navActiveBg: "linear-gradient(135deg, #2563eb, #1d4ed8)",
+    navActiveShadow: "0 2px 10px rgba(37, 99, 235, 0.42)",
+    navHoverBg: "rgba(191, 219, 254, 0.12)",
+    navDropHoverBg: "#eff6ff",
+    navDropActiveBg: "#dbeafe",
+    navDropActiveFg: "#1e40af",
+    headerChipBg: "rgba(59, 130, 246, 0.22)",
+    headerChipBorder: "rgba(96, 165, 250, 0.55)",
+    headerChipFg: "#dbeafe",
     chartPrimary: "#1d4ed8",
     chartSecondary: "#0d9488",
     chartTertiary: "#7c3aed",
@@ -48,6 +95,30 @@ const DASH_THEME_PALETTES = {
     accentSoft: "#ccfbf1",
     heroBg: "linear-gradient(135deg, #062825 0%, #0f3f3a 54%, #0f766e 100%)",
     glow: "rgba(13, 148, 136, 0.18)",
+    bgBody: "#f0f7f5",
+    bgCard: "#ffffff",
+    bgSubtle: "#f4faf8",
+    bgHeader: "#062825",
+    bgNav: "#0d3b36",
+    navBorderBottom: "#041c1a",
+    textMain: "#0f2926",
+    textSecondary: "#2f534e",
+    textMuted: "#5c7c77",
+    border: "#d0e4e0",
+    primary: "#0f766e",
+    primaryHover: "#115e59",
+    primarySoft: "#ccfbf1",
+    accentTeal: "#0d9488",
+    brandGrad: "linear-gradient(135deg, #14b8a6, #0f766e)",
+    navActiveBg: "linear-gradient(135deg, #0d9488, #0f766e)",
+    navActiveShadow: "0 2px 10px rgba(15, 118, 110, 0.42)",
+    navHoverBg: "rgba(153, 246, 228, 0.12)",
+    navDropHoverBg: "#f0fdfa",
+    navDropActiveBg: "#ccfbf1",
+    navDropActiveFg: "#115e59",
+    headerChipBg: "rgba(20, 184, 166, 0.22)",
+    headerChipBorder: "rgba(45, 212, 191, 0.52)",
+    headerChipFg: "#ccfbf1",
     chartPrimary: "#0f766e",
     chartSecondary: "#b45309",
     chartTertiary: "#2563eb",
@@ -64,6 +135,30 @@ const DASH_THEME_PALETTES = {
     accentSoft: "#fee2e2",
     heroBg: "linear-gradient(135deg, #271216 0%, #4c1d24 54%, #881337 100%)",
     glow: "rgba(190, 24, 93, 0.18)",
+    bgBody: "#f8f3f2",
+    bgCard: "#fffdfd",
+    bgSubtle: "#faf5f5",
+    bgHeader: "#271216",
+    bgNav: "#3c1b22",
+    navBorderBottom: "#1d0c10",
+    textMain: "#2a1418",
+    textSecondary: "#5e3a41",
+    textMuted: "#88676d",
+    border: "#e8d7d6",
+    primary: "#991b1b",
+    primaryHover: "#7f1d1d",
+    primarySoft: "#fee2e2",
+    accentTeal: "#0f766e",
+    brandGrad: "linear-gradient(135deg, #dc2626, #881337)",
+    navActiveBg: "linear-gradient(135deg, #b91c1c, #991b1b)",
+    navActiveShadow: "0 2px 10px rgba(153, 27, 27, 0.42)",
+    navHoverBg: "rgba(254, 202, 202, 0.12)",
+    navDropHoverBg: "#fef2f2",
+    navDropActiveBg: "#fee2e2",
+    navDropActiveFg: "#991b1b",
+    headerChipBg: "rgba(225, 29, 72, 0.22)",
+    headerChipBorder: "rgba(251, 113, 133, 0.52)",
+    headerChipFg: "#ffe4e6",
     chartPrimary: "#991b1b",
     chartSecondary: "#b45309",
     chartTertiary: "#0f766e",
@@ -74,12 +169,36 @@ const DASH_THEME_PALETTES = {
     heroWaveB: "#fbbf24"
   },
   graphite: {
-    name: "Graphite Monochrome",
+    name: "Graphite Swiss",
     accent: "#334155",
     accentDark: "#0f172a",
     accentSoft: "#e2e8f0",
     heroBg: "linear-gradient(135deg, #090d16 0%, #1e293b 58%, #334155 100%)",
     glow: "rgba(71, 85, 105, 0.18)",
+    bgBody: "#f4f5f7",
+    bgCard: "#ffffff",
+    bgSubtle: "#f8fafc",
+    bgHeader: "#111827",
+    bgNav: "#1f2937",
+    navBorderBottom: "#090d16",
+    textMain: "#111827",
+    textSecondary: "#374151",
+    textMuted: "#6b7280",
+    border: "#dde2e8",
+    primary: "#334155",
+    primaryHover: "#1e293b",
+    primarySoft: "#e2e8f0",
+    accentTeal: "#0f766e",
+    brandGrad: "linear-gradient(135deg, #475569, #0f172a)",
+    navActiveBg: "linear-gradient(135deg, #475569, #1e293b)",
+    navActiveShadow: "0 2px 10px rgba(30, 41, 59, 0.42)",
+    navHoverBg: "rgba(226, 232, 240, 0.12)",
+    navDropHoverBg: "#f1f5f9",
+    navDropActiveBg: "#e2e8f0",
+    navDropActiveFg: "#1e293b",
+    headerChipBg: "rgba(148, 163, 184, 0.22)",
+    headerChipBorder: "rgba(203, 213, 225, 0.45)",
+    headerChipFg: "#f1f5f9",
     chartPrimary: "#334155",
     chartSecondary: "#b45309",
     chartTertiary: "#0f766e",
@@ -89,6 +208,18 @@ const DASH_THEME_PALETTES = {
     heroWaveA: "#94a3b8",
     heroWaveB: "#38bdf8"
   }
+};
+
+const DASH_SURFACE_PRESETS = {
+  crisp: { bgBody: "#f4f6f9", bgCard: "#ffffff", bgSubtle: "#f8fafc", border: "#dde4ee" },
+  ivory: { bgBody: "#f8f6f2", bgCard: "#ffffff", bgSubtle: "#faf8f4", border: "#e5dfd5" },
+  warm:  { bgBody: "#f7f1e8", bgCard: "#fffdf9", bgSubtle: "#faf6ef", border: "#e4d8c8" }
+};
+
+const DASH_CORNER_PRESETS = {
+  crisp:   { md: "6px",  lg: "8px"  },
+  refined: { md: "10px", lg: "14px" },
+  soft:    { md: "12px", lg: "16px" }
 };
 
 const DASH_SECTION_META = {
@@ -107,6 +238,9 @@ const DASH_SECTION_META = {
 
 const DASH_DEFAULT_UI = {
   theme: "amber",
+  applyThemeSiteWide: true,
+  surfaceMode: "theme",       // "theme" | "crisp" | "ivory" | "warm"
+  cornerStyle: "refined",     // "refined" | "crisp" | "soft"
   heroStyle: "scholarly",     // "scholarly" | "editorial" | "compact"
   kpiMode: "6",               // "6" | "4"
   feedsLayout: "two_col",     // "two_col" | "wide_left" | "stacked"
@@ -254,7 +388,55 @@ function _dashGetDftLectureCount() {
   return 12;
 }
 
+function applySiteWideTheme(cfg) {
+  const docEl = document.documentElement;
+  if (!docEl) return;
+  const siteWide = cfg.applyThemeSiteWide !== false;
+  const pal = siteWide
+    ? (DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber)
+    : DASH_THEME_PALETTES.amber;
+  const surf = (siteWide && DASH_SURFACE_PRESETS[cfg.surfaceMode]) || null;
+  const corners = DASH_CORNER_PRESETS[siteWide ? cfg.cornerStyle : "refined"] || DASH_CORNER_PRESETS.refined;
+
+  docEl.setAttribute("data-site-theme", siteWide ? (cfg.theme || "amber") : "amber");
+  docEl.setAttribute("data-site-corners", siteWide ? (cfg.cornerStyle || "refined") : "refined");
+
+  docEl.style.setProperty("--bg-body", surf ? surf.bgBody : pal.bgBody);
+  docEl.style.setProperty("--bg-card", surf ? surf.bgCard : pal.bgCard);
+  docEl.style.setProperty("--bg-subtle", surf ? surf.bgSubtle : pal.bgSubtle);
+  docEl.style.setProperty("--border-color", surf ? surf.border : pal.border);
+  docEl.style.setProperty("--bg-header", pal.bgHeader);
+  docEl.style.setProperty("--bg-nav", pal.bgNav);
+  docEl.style.setProperty("--nav-border-bottom", pal.navBorderBottom);
+  docEl.style.setProperty("--text-main", pal.textMain);
+  docEl.style.setProperty("--text-secondary", pal.textSecondary);
+  docEl.style.setProperty("--text-muted", pal.textMuted);
+  docEl.style.setProperty("--primary", pal.primary);
+  docEl.style.setProperty("--primary-hover", pal.primaryHover);
+  docEl.style.setProperty("--primary-soft", pal.primarySoft);
+  docEl.style.setProperty("--accent-teal", pal.accentTeal);
+  docEl.style.setProperty("--brand-grad", pal.brandGrad);
+  docEl.style.setProperty("--nav-active-bg", pal.navActiveBg);
+  docEl.style.setProperty("--nav-active-shadow", pal.navActiveShadow);
+  docEl.style.setProperty("--nav-hover-bg", pal.navHoverBg);
+  docEl.style.setProperty("--nav-drop-hover-bg", pal.navDropHoverBg);
+  docEl.style.setProperty("--nav-drop-active-bg", pal.navDropActiveBg);
+  docEl.style.setProperty("--nav-drop-active-fg", pal.navDropActiveFg);
+  docEl.style.setProperty("--header-chip-bg", pal.headerChipBg);
+  docEl.style.setProperty("--header-chip-border", pal.headerChipBorder);
+  docEl.style.setProperty("--header-chip-fg", pal.headerChipFg);
+  docEl.style.setProperty("--dash-accent", pal.accent);
+  docEl.style.setProperty("--dash-accent-dark", pal.accentDark);
+  docEl.style.setProperty("--dash-accent-soft", pal.accentSoft);
+  docEl.style.setProperty("--dash-hero-bg", pal.heroBg);
+  docEl.style.setProperty("--dash-glow", pal.glow);
+  docEl.style.setProperty("--radius-md", corners.md);
+  docEl.style.setProperty("--radius-lg", corners.lg);
+}
+window.applySiteWideTheme = applySiteWideTheme;
+
 function _dashApplyThemeAndOrder(cfg) {
+  applySiteWideTheme(cfg);
   const root = document.getElementById("tab-dashboard");
   if (!root) return;
   const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
@@ -376,15 +558,22 @@ function _dashDrawHeroFrame(canvas, cfg, phase) {
   if (!canvas) return;
   const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
   const w = 380, h = 162;
-  const dpr = Math.min(2.5, window.devicePixelRatio || 1.5);
-  const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+  const rect = canvas.getBoundingClientRect();
+  const cssW = rect.width > 80 ? rect.width : w;
+  const cssH = rect.height > 40 ? rect.height : (cssW * (h / w));
+  const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+  const bw = Math.round(cssW * dpr), bh = Math.round(cssH * dpr);
   if (canvas.width !== bw || canvas.height !== bh) {
     canvas.width = bw;
     canvas.height = bh;
   }
   const ctx = canvas.getContext("2d");
   ctx.save();
-  ctx.scale(dpr, dpr);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.scale(bw / w, bh / h);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
   // Deep scientific backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, w, h);
@@ -566,6 +755,13 @@ function _dashStartOrDrawHeroCanvas(cfg) {
     canvas.addEventListener("mouseleave", () => {
       DASH_STUDIO_STATE.heroHover.active = false;
     });
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => {
+        const cur = getDashboardUiConfig();
+        _dashDrawHeroFrame(canvas, cur, DASH_STUDIO_STATE.heroPhase);
+      });
+      ro.observe(canvas);
+    }
   }
 
   _dashStopHeroAnimation();
@@ -929,39 +1125,23 @@ function dashStudioFilterEcosystem(cat) {
 window.dashStudioFilterEcosystem = dashStudioFilterEcosystem;
 
 // ============================================================================
-// 5. Live Scientific Analytics Dual-Panel Charts (Crisp HiDPI Inter Canvas)
+// 5. Live Scientific Analytics Dual-Panel Charts (Razor-Sharp HTML + Vector SVG)
 // ============================================================================
 
 function _dashDrawStructuresChart(cfg) {
-  const canvas = document.getElementById("dash-chart-structures");
+  const host = document.getElementById("dash-chart-structures");
   const badge = document.getElementById("dash-chart-struct-badge");
-  if (!canvas) return;
+  if (!host) return;
   const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
   const structs = Array.isArray(window.STATE?.structures) ? window.STATE.structures : [];
   if (badge) badge.textContent = `${structs.length} structure${structs.length === 1 ? "" : "s"}`;
 
-  const w = 480, h = 210;
-  const dpr = Math.min(2.5, window.devicePixelRatio || 1.5);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.save();
-  ctx.scale(dpr, dpr);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, w, h);
-
-  const uiSans = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   if (!structs.length) {
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 13px ${uiSans}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Upload *.cif or CASTEP structures to view bandgap & symmetry analytics", w * 0.5, h * 0.5);
-    ctx.restore();
+    host.innerHTML = `<div style="text-align:center; color:var(--text-muted); font-size:12.8px; padding:26px 12px;">Upload <code>*.cif</code> or CASTEP structures to view bandgap &amp; crystal symmetry analytics.</div>`;
     return;
   }
 
-  // Group 1 (Left): Crystal System horizontal bars
+  // Group 1 (Left): Crystal System horizontal progress bars (crisp HTML)
   const sysCounts = {};
   structs.forEach(st => {
     const k = String(st.crystal_system || "Other").trim() || "Other";
@@ -969,48 +1149,26 @@ function _dashDrawStructuresChart(cfg) {
   });
   const topSys = Object.entries(sysCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxSys = Math.max(1, ...topSys.map(x => x[1]));
-
-  ctx.fillStyle = "#475569";
-  ctx.font = `700 11px ${uiSans}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText("CRYSTAL SYSTEMS", 12, 10);
-
   const barColors = [pal.chartPrimary, pal.chartSecondary, pal.chartTertiary, pal.chartViolet, "#64748b"];
-  topSys.forEach(([sysName, cnt], i) => {
-    const y = 32 + i * 33;
-    ctx.fillStyle = "#1e293b";
-    ctx.font = `600 11.5px ${uiSans}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText(sysName.slice(0, 14), 12, y);
 
-    ctx.fillStyle = "#475569";
-    ctx.font = `700 11px ${uiSans}`;
-    ctx.textAlign = "right";
-    ctx.fillText(`${cnt} (${Math.round((cnt / structs.length) * 100)}%)`, 228, y);
+  const sysHtml = topSys.map(([sysName, cnt], i) => {
+    const share = Math.round((cnt / structs.length) * 100);
+    const barPct = Math.max(5, Math.round((cnt / maxSys) * 100));
+    const col = barColors[i % barColors.length];
+    return `
+      <div class="dash-sys-row">
+        <div class="dash-sys-row-top">
+          <span class="dash-sys-name" title="${_dashEsc(sysName)}">${_dashEsc(sysName)}</span>
+          <span class="dash-sys-val">${cnt} (${share}%)</span>
+        </div>
+        <div class="dash-sys-track">
+          <div class="dash-sys-fill" style="width:${barPct}%; background:${col};"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
 
-    const trackY = y + 16;
-    ctx.fillStyle = "#f1ece3";
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") ctx.roundRect(12, trackY, 216, 8, 4);
-    else ctx.rect(12, trackY, 216, 8);
-    ctx.fill();
-
-    const fillW = Math.max(8, (cnt / maxSys) * 216);
-    ctx.fillStyle = barColors[i % barColors.length];
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") ctx.roundRect(12, trackY, fillW, 8, 4);
-    else ctx.rect(12, trackY, fillW, 8);
-    ctx.fill();
-  });
-
-  // Divider
-  ctx.strokeStyle = "#e4d8c8";
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(246, 12); ctx.lineTo(246, h - 12); ctx.stroke();
-
-  // Group 2 (Right): Bandgap (Eg) Regime Donut + Legend
+  // Group 2 (Right): Bandgap (Eg) Regime Vector SVG Donut + Crisp HTML Legend
   let metallic = 0, narrow = 0, semi = 0, wide = 0;
   structs.forEach(st => {
     const eg = Number(st.bandgap_ev);
@@ -1026,91 +1184,75 @@ function _dashDrawStructuresChart(cfg) {
     { label: "> 2.5 eV", val: wide, col: pal.chartPrimary }
   ].filter(r => r.val > 0);
 
-  ctx.fillStyle = "#475569";
-  ctx.font = `700 11px ${uiSans}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText("BANDGAP (Eg) REGIMES", 262, 10);
+  const r = 38;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+  const segGap = regimes.length > 1 ? 1.8 : 0;
+  const donutSegs = regimes.map(rg => {
+    const len = (rg.val / structs.length) * circ;
+    const dashLen = Math.max(0.5, len - segGap);
+    const seg = `<circle cx="56" cy="56" r="${r}" fill="none" stroke="${rg.col}" stroke-width="18" stroke-dasharray="${dashLen.toFixed(2)} ${(circ - dashLen).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 56 56)" />`;
+    offset += len;
+    return seg;
+  }).join("");
 
-  const dcx = 316, dcy = 104, rOut = 48, rIn = 27;
-  let ang0 = -Math.PI * 0.5;
-  regimes.forEach(r => {
-    const sweep = (r.val / structs.length) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.arc(dcx, dcy, rOut, ang0, ang0 + sweep);
-    ctx.arc(dcx, dcy, rIn, ang0 + sweep, ang0, true);
-    ctx.closePath();
-    ctx.fillStyle = r.col;
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ang0 += sweep;
-  });
+  const legendHtml = regimes.map(rg => `
+    <div class="dash-legend-item">
+      <span class="dash-legend-dot" style="background:${rg.col};"></span>
+      <span class="dash-legend-num">${rg.val}</span>
+      <span class="dash-legend-lbl">${_dashEsc(rg.label)}</span>
+    </div>
+  `).join("");
 
-  // Donut center total
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 16px ${uiSans}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(String(structs.length), dcx, dcy - 5);
-  ctx.fillStyle = "#64748b";
-  ctx.font = `600 9.5px ${uiSans}`;
-  ctx.fillText("CIFs", dcx, dcy + 10);
-
-  // Right Legend
-  regimes.forEach((r, i) => {
-    const ly = 58 + i * 27;
-    ctx.fillStyle = r.col;
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") ctx.roundRect(376, ly, 10, 10, 3);
-    else ctx.rect(376, ly, 10, 10);
-    ctx.fill();
-    ctx.fillStyle = "#1e293b";
-    ctx.font = `700 11px ${uiSans}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText(`${r.val}`, 391, ly - 1);
-    ctx.fillStyle = "#64748b";
-    ctx.font = `500 10.5px ${uiSans}`;
-    ctx.fillText(r.label, 408, ly - 1);
-  });
-
-  // DFT code footer summary
   const codeCounts = {};
   structs.forEach(st => {
     const c = String(st.dft_code || "DFT").trim();
     codeCounts[c] = (codeCounts[c] || 0) + 1;
   });
-  const codeTxt = Object.entries(codeCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k}: ${v}`).join("  •  ");
-  ctx.fillStyle = "#5c493c";
-  ctx.font = `600 10.5px ${uiSans}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(`Codes: ${codeTxt}`, 364, h - 8);
+  const codePills = Object.entries(codeCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([k, v]) => `<span class="dash-code-pill">${_dashEsc(k)}: ${v}</span>`)
+    .join("");
 
-  ctx.restore();
+  host.innerHTML = `
+    <div class="dash-vec-split">
+      <div class="dash-vec-col">
+        <div class="dash-vec-kicker">Crystal Systems</div>
+        <div class="dash-sys-list">${sysHtml}</div>
+      </div>
+      <div class="dash-vec-col dash-vec-col-sep">
+        <div class="dash-vec-kicker">Bandgap (E<sub>g</sub>) Regimes</div>
+        <div class="dash-donut-row">
+          <div class="dash-donut-wrap">
+            <svg class="dash-donut-svg" viewBox="0 0 112 112" aria-label="Bandgap regime distribution">
+              <circle cx="56" cy="56" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="18" />
+              ${donutSegs}
+            </svg>
+            <div class="dash-donut-center">
+              <span class="dash-donut-total">${structs.length}</span>
+              <span class="dash-donut-unit">CIFs</span>
+            </div>
+          </div>
+          <div class="dash-donut-legend">${legendHtml}</div>
+        </div>
+        <div class="dash-codes-strip">
+          <span style="font-weight:700; color:var(--text-muted);">DFT Codes:</span>
+          ${codePills}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function _dashDrawPublicationsChart(cfg, dash, prof) {
-  const canvas = document.getElementById("dash-chart-publications");
+  const host = document.getElementById("dash-chart-publications");
   const badge = document.getElementById("dash-chart-pub-badge");
-  if (!canvas) return;
+  if (!host) return;
   const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
   const pubs = _dashCollectVisiblePublications(prof);
   if (badge) badge.textContent = `${pubs.length} publication${pubs.length === 1 ? "" : "s"}`;
 
-  const w = 480, h = 210;
-  const dpr = Math.min(2.5, window.devicePixelRatio || 1.5);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.save();
-  ctx.scale(dpr, dpr);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, w, h);
-
-  const uiSans = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   const byYear = {};
   pubs.forEach(p => {
     const yr = parseInt(p.year, 10);
@@ -1118,65 +1260,27 @@ function _dashDrawPublicationsChart(cfg, dash, prof) {
   });
   const years = Object.keys(byYear).map(Number).sort((a, b) => a - b).slice(-6);
 
-  ctx.fillStyle = "#475569";
-  ctx.font = `700 11px ${uiSans}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText("PUBLICATIONS PER YEAR", 12, 10);
-
-  if (!years.length) {
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 12.5px ${uiSans}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Sync ORCID / Scholar in Academic CV to populate publication chart", 155, h * 0.52);
-  } else {
-    const px = 28, py = 36, pw = 258, ph = 136;
+  let barsBlock = `<div style="display:flex; align-items:center; justify-content:center; height:152px; color:var(--text-muted); font-size:12.5px; text-align:center;">Sync ORCID / Scholar in Academic CV to populate publication chart</div>`;
+  if (years.length) {
     const maxC = Math.max(1, ...years.map(y => byYear[y]));
-    // Subtle horizontal grid
-    ctx.strokeStyle = "#f1ece3";
-    ctx.lineWidth = 1;
-    for (let k = 0; k <= 3; k++) {
-      const gy = py + ph - (k / 3) * ph;
-      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
-    }
-    const slotW = pw / years.length;
-    const barW = Math.min(28, slotW * 0.56);
-    years.forEach((yr, idx) => {
+    const colsHtml = years.map(yr => {
       const cnt = byYear[yr];
-      const cx = px + (idx + 0.5) * slotW;
-      const bh = Math.max(6, (cnt / maxC) * (ph - 16));
-      const top = py + ph - bh;
-      const grad = ctx.createLinearGradient(0, top, 0, py + ph);
-      grad.addColorStop(0, pal.chartPrimary);
-      grad.addColorStop(1, pal.accentDark);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      if (typeof ctx.roundRect === "function") ctx.roundRect(cx - barW * 0.5, top, barW, bh, [5, 5, 0, 0]);
-      else ctx.rect(cx - barW * 0.5, top, barW, bh);
-      ctx.fill();
-
-      // Count on top
-      ctx.fillStyle = "#0f172a";
-      ctx.font = `800 11.5px ${uiSans}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(String(cnt), cx, top - 4);
-
-      // Year label
-      ctx.fillStyle = "#475569";
-      ctx.font = `600 11px ${uiSans}`;
-      ctx.textBaseline = "top";
-      ctx.fillText(String(yr), cx, py + ph + 7);
-    });
+      const hPct = Math.max(8, Math.round((cnt / maxC) * 100));
+      return `
+        <div class="dash-pub-col" title="${yr}: ${cnt} publication${cnt === 1 ? "" : "s"}">
+          <span class="dash-pub-count">${cnt}</span>
+          <div class="dash-pub-bar" style="height:${hPct}%; background:linear-gradient(180deg, ${pal.chartPrimary} 0%, ${pal.accentDark} 100%);"></div>
+        </div>
+      `;
+    }).join("");
+    const yearsHtml = years.map(yr => `<span class="dash-pub-yr">${yr}</span>`).join("");
+    barsBlock = `
+      <div class="dash-pub-chart-area">${colsHtml}</div>
+      <div class="dash-pub-years">${yearsHtml}</div>
+    `;
   }
 
-  // Vertical divider
-  ctx.strokeStyle = "#e4d8c8";
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(304, 12); ctx.lineTo(304, h - 12); ctx.stroke();
-
-  // Right Panel: Impact Summary + Schedule Completion Ring
+  // Right Panel: Crisp Vector SVG Schedule Completion Ring + Impact Pills
   const cites = Number(dash?.stats?.total_citations ?? prof?.total_citations ?? 0);
   const hIdx = Number(dash?.stats?.h_index ?? prof?.h_index ?? 0);
   const i10 = Number(prof?.i10_index ?? 0);
@@ -1184,59 +1288,48 @@ function _dashDrawPublicationsChart(cfg, dash, prof) {
   const up = Number(dash?.stats?.upcoming_tasks ?? 0);
   const pctDone = (done + up) > 0 ? Math.round((done / (done + up)) * 100) : 0;
 
-  ctx.fillStyle = "#475569";
-  ctx.font = `700 11px ${uiSans}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText("IMPACT & PROGRESS", 320, 10);
+  const rr = 34;
+  const rCirc = 2 * Math.PI * rr;
+  const rDash = (pctDone / 100) * rCirc;
 
-  // Schedule completion progress ring
-  const rcx = 392, rcy = 72, rr = 32;
-  ctx.strokeStyle = "#f1ece3";
-  ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.arc(rcx, rcy, rr, 0, Math.PI * 2); ctx.stroke();
-
-  ctx.strokeStyle = pal.chartSecondary;
-  ctx.lineWidth = 8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(rcx, rcy, rr, -Math.PI * 0.5, -Math.PI * 0.5 + (pctDone / 100) * Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 13.5px ${uiSans}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(`${pctDone}%`, rcx, rcy - 4);
-  ctx.fillStyle = "#64748b";
-  ctx.font = `600 9px ${uiSans}`;
-  ctx.fillText("Tasks Done", rcx, rcy + 10);
-
-  // Compact metric pills below ring
-  const pills = [
-    { k: "Citations", v: String(cites), col: pal.chartViolet },
+  const pillsHtml = [
+    { k: "Citations", v: cites.toLocaleString(), col: pal.chartViolet },
     { k: "h-index", v: String(hIdx), col: pal.chartPrimary },
     { k: "i10-index", v: String(i10), col: pal.chartSecondary }
-  ];
-  pills.forEach((p, i) => {
-    const pyPill = 122 + i * 24;
-    ctx.fillStyle = "#faf6ef";
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") ctx.roundRect(320, pyPill, 146, 19, 5);
-    else ctx.rect(320, pyPill, 146, 19);
-    ctx.fill();
-    ctx.fillStyle = "#475569";
-    ctx.font = `600 10.5px ${uiSans}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(p.k, 328, pyPill + 9.5);
-    ctx.fillStyle = p.col;
-    ctx.font = `800 11.5px ${uiSans}`;
-    ctx.textAlign = "right";
-    ctx.fillText(p.v, 458, pyPill + 9.5);
-  });
+  ].map(p => `
+    <div class="dash-impact-row">
+      <span class="dash-impact-k">${p.k}</span>
+      <span class="dash-impact-v" style="color:${p.col};">${p.v}</span>
+    </div>
+  `).join("");
 
-  ctx.restore();
+  host.innerHTML = `
+    <div class="dash-vec-split dash-vec-split-pub">
+      <div class="dash-vec-col">
+        <div class="dash-vec-kicker">Publications per Year</div>
+        ${barsBlock}
+      </div>
+      <div class="dash-vec-col dash-vec-col-sep">
+        <div class="dash-vec-kicker">Impact &amp; Progress</div>
+        <div class="dash-ring-box">
+          <div class="dash-ring-wrap">
+            <svg class="dash-ring-svg" viewBox="0 0 88 88" aria-label="Simulation tasks completion">
+              <circle cx="44" cy="44" r="${rr}" fill="none" stroke="var(--bg-subtle)" stroke-width="8" />
+              <circle cx="44" cy="44" r="${rr}" fill="none" stroke="${pal.chartSecondary}" stroke-width="8"
+                stroke-linecap="round"
+                stroke-dasharray="${rDash.toFixed(2)} ${(rCirc - rDash).toFixed(2)}"
+                transform="rotate(-90 44 44)" />
+            </svg>
+            <div class="dash-ring-center">
+              <span class="dash-ring-pct">${pctDone}%</span>
+              <span class="dash-ring-lbl">Tasks Done</span>
+            </div>
+          </div>
+          <div class="dash-impact-pills">${pillsHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 // ============================================================================
@@ -1411,7 +1504,7 @@ function _dashRenderFeeds(cfg, dash, prof) {
             <button type="button" class="btn btn-primary btn-sm" onclick="switchTabByName('cv')">📜 Full Academic CV →</button>
             ${prof?.orcid_id ? `<a class="btn btn-outline btn-sm" href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener">🟢 ORCID ↗</a>` : ""}
             ${prof?.scholar_id ? `<a class="btn btn-outline btn-sm" href="https://scholar.google.com/citations?user=${encodeURIComponent(prof.scholar_id)}" target="_blank" rel="noopener">🎓 Google Scholar ↗</a>` : ""}
-            <button type="button" class="btn btn-outline btn-sm strict-admin-only" onclick="openDashboardCustomizeModal()">🎨 Customize Dashboard</button>
+            <button type="button" class="btn btn-outline btn-sm strict-admin-only" onclick="openDashboardCustomizeModal()">🎨 Site Theme &amp; Dashboard</button>
           </div>
         </div>
         ${featuredPub ? `
@@ -1449,8 +1542,10 @@ window.dashStudioOpenNewsArticle = dashStudioOpenNewsArticle;
 
 function _dashStudioRender(dash) {
   const safeDash = dash || DASH_STUDIO_STATE.lastDashData || { stats: {} };
-  DASH_STUDIO_STATE.lastDashData = safeDash;
-  const prof = safeDash.profile || window.STATE?.profile || {};
+  const prof = (window.STATE && window.STATE.profile && Object.keys(window.STATE.profile).length)
+    ? window.STATE.profile
+    : (safeDash.profile || {});
+  DASH_STUDIO_STATE.lastDashData = { ...safeDash, profile: prof };
   const cfg = getDashboardUiConfig(prof);
 
   _dashApplyThemeAndOrder(cfg);
@@ -1510,7 +1605,7 @@ function _dashSyncThemeSwatches(themeKey) {
   const key = DASH_THEME_PALETTES[themeKey] ? themeKey : "amber";
   const inp = document.getElementById("dc-theme");
   if (inp) inp.value = key;
-  document.querySelectorAll("#dc-palette-swatches .cvc-swatch").forEach(btn => {
+  document.querySelectorAll("#dc-palette-swatches [data-dc-theme]").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-dc-theme") === key);
   });
   const pill = document.getElementById("dc-active-theme-pill");
@@ -1632,6 +1727,9 @@ function _dashPopulateModalInputs(cfg) {
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ""); };
   const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
   _dashSyncThemeSwatches(cfg.theme);
+  setC("dc-apply-site-wide", cfg.applyThemeSiteWide !== false);
+  setV("dc-surface-mode", cfg.surfaceMode || "theme");
+  setV("dc-corner-style", cfg.cornerStyle || "refined");
   setV("dc-hero-style", cfg.heroStyle);
   setV("dc-kpi-mode", cfg.kpiMode);
   setV("dc-feeds-layout", cfg.feedsLayout);
@@ -1662,6 +1760,9 @@ function _dashCollectDraftFromInputs() {
   const gC = (id, fb) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fb; };
 
   draft.theme = gV("dc-theme", draft.theme);
+  draft.applyThemeSiteWide = gC("dc-apply-site-wide", true);
+  draft.surfaceMode = gV("dc-surface-mode", draft.surfaceMode || "theme");
+  draft.cornerStyle = gV("dc-corner-style", draft.cornerStyle || "refined");
   draft.heroStyle = gV("dc-hero-style", draft.heroStyle);
   draft.kpiMode = gV("dc-kpi-mode", draft.kpiMode);
   draft.feedsLayout = gV("dc-feeds-layout", draft.feedsLayout);
@@ -1761,7 +1862,7 @@ function dashPreviewCustomizeDraft() {
   if (!window.STATE.profile) window.STATE.profile = {};
   const draft = _dashCollectDraftFromInputs();
   window.STATE.profile.skills = { ...(window.STATE.profile.skills || {}), _dashboard_ui: JSON.parse(JSON.stringify(draft)) };
-  _dashStudioRender(DASH_STUDIO_STATE.lastDashData || { stats: {}, profile: window.STATE.profile });
+  _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
 }
 window.dashPreviewCustomizeDraft = dashPreviewCustomizeDraft;
 
@@ -1770,7 +1871,7 @@ function dashResetDefaultUiConfig() {
   _dashPopulateModalInputs(DASH_STUDIO_STATE.workingDraft);
   _dashRenderSectionOrderEditor();
   dashPreviewCustomizeDraft();
-  if (typeof showToast === "function") showToast("Reset Dashboard settings to defaults (click Save & Sync to persist).", "info");
+  if (typeof showToast === "function") showToast("Reset Site Theme & Dashboard settings to defaults (click Save & Sync to persist).", "info");
 }
 window.dashResetDefaultUiConfig = dashResetDefaultUiConfig;
 
@@ -1783,7 +1884,7 @@ function dashCancelCustomizeModal() {
       delete nextSkills._dashboard_ui;
     }
     window.STATE.profile.skills = nextSkills;
-    _dashStudioRender(DASH_STUDIO_STATE.lastDashData || { stats: {}, profile: window.STATE.profile });
+    _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
   }
   DASH_STUDIO_STATE.originalSnapshot = null;
   DASH_STUDIO_STATE.workingDraft = null;
@@ -1810,7 +1911,7 @@ async function saveDashboardCustomizeModal() {
   if (typeof closeModal === "function") closeModal("dash-customize-modal");
   else document.getElementById("dash-customize-modal")?.classList.remove("open");
 
-  _dashStudioRender(DASH_STUDIO_STATE.lastDashData || { stats: {}, profile: window.STATE.profile });
+  _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
 
   if (typeof persistProfileState === "function") {
     try {
@@ -1822,7 +1923,7 @@ async function saveDashboardCustomizeModal() {
     saveStaticDb();
   }
   if (typeof showToast === "function") {
-    showToast("✅ Saved Dashboard layout, theme & introduction! Syncing to cloud...", "success");
+    showToast("✅ Saved Global Website Theme & Dashboard settings! Syncing to cloud...", "success");
   }
 }
 window.saveDashboardCustomizeModal = saveDashboardCustomizeModal;
@@ -1832,3 +1933,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) _dashStopHeroAnimation();
   else dashStudioOnTabChanged(document.querySelector(".tab-pane.active")?.id?.replace("tab-", "") || "");
 });
+
+// Immediately apply cached Site-Wide Theme on boot (zero flash across all tabs)
+try {
+  applySiteWideTheme(getDashboardUiConfig());
+} catch (_) {}
