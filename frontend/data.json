@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T04:55:30.172Z",
+  "exported_at": "2026-12-21T04:57:06.746Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -13196,6 +13196,42 @@
     }
   ],
   "dft_quiz_attempts": [
+    {
+      "id": "dftq_1797829017600_a20f3",
+      "userEmail": "lamvt.skku@gmail.com",
+      "userName": "Vu Tien Lam",
+      "userRole": "Admin",
+      "lectureId": "lec1",
+      "lectureNum": 1,
+      "lectureTitle": "L1: Quantum & HK/KS",
+      "quizTitle": "Lecture 1 Mastery Check: Quantum Foundations & Kohn–Sham DFT",
+      "attemptNum": 1,
+      "score": 1,
+      "total": 10,
+      "pct": 10,
+      "passed": false,
+      "passingPct": 70,
+      "durationLimitSec": 600,
+      "timeSpentSec": 6,
+      "autoSubmitted": false,
+      "refreshSubmitted": false,
+      "exitSubmitted": false,
+      "integrity": {
+        "status": "clean",
+        "label": "Serious (Clean)",
+        "totalSwitches": 0,
+        "tabSwitches": 0,
+        "windowBlurs": 0,
+        "siteNavLeaves": 0,
+        "copyAttempts": 0,
+        "refreshAttempts": 0,
+        "refreshAbuse": false,
+        "awayTimeSec": 0,
+        "events": []
+      },
+      "submittedAtIso": "2026-12-21T04:57:04.505Z",
+      "submittedAtLocal": "2026-12-21 13:57:04"
+    },
     {
       "id": "dftq_1797425310914_w5qe7",
       "userEmail": "lamvt.skku@gmail.com",
