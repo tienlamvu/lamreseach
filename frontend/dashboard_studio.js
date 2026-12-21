@@ -1,276 +1,33 @@
 // ============================================================================
-// Scientific Research Portal — Site Theme & Dashboard Studio (v331)
-// Global Site-Wide Theme Engine (Header, Nav, Surfaces, Accents & Corners across
-// ALL tabs) + Crisp Vector SVG Analytics + 1:1 HiDPI Hero 2D Lattice/Berry Canvas
-// + Modular 11-Section Dashboard synced to data.json via STATE.profile.skills._dashboard_ui
+// Scientific Research Portal — Dashboard Content & Layout Studio (v335)
+// Unified Signature Academic Amber Website Identity (CV retains independent theme)
+// Comprehensive 4-Tab Admin Dashboard CMS + Crisp Vector SVG Analytics
+// + 1:1 HiDPI Hero 2D Lattice/Berry Canvas + Sync to data.json via _dashboard_ui
 // ============================================================================
 
 const DASH_UI_STORAGE_KEY = "matsci_dashboard_ui_v1";
-const DASH_THEME_CSS_CACHE_KEY = "matsci_site_theme_css_v3";
+const DASH_LEGACY_THEME_KEYS = [
+  "matsci_site_theme_css_v1",
+  "matsci_site_theme_css_v2",
+  "matsci_site_theme_css_v3"
+];
 
-const DASH_THEME_PALETTES = {
-  amber: {
-    name: "Academic Amber",
-    accent: "#b45309",
-    accentDark: "#78350f",
-    accentSoft: "#fef3c7",
-    heroBg: "linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)",
-    glow: "rgba(217, 119, 6, 0.18)",
-    bgBody: "#f7f1e8",
-    bgCard: "#fffdf9",
-    bgSubtle: "#faf6ef",
-    bgMuted: "#f2ebe0",
-    bgHeader: "#241913",
-    bgNav: "#31231a",
-    bgDarkPill: "#332319",
-    navBorderBottom: "#1d140e",
-    textMain: "#2a1f18",
-    textSecondary: "#5c493c",
-    textMuted: "#847062",
-    border: "#e4d8c8",
-    borderStrong: "#d4c3ad",
-    primary: "#b45309",
-    primaryHover: "#92400e",
-    primaryDeep: "#78350f",
-    primaryBright: "#d97706",
-    primarySoft: "#fdf3dc",
-    primaryTint: "#fffbeb",
-    primaryBorder: "#f0c987",
-    primaryRing: "rgba(180, 83, 9, 0.16)",
-    linkColor: "#9a3412",
-    linkHover: "#7c2d12",
-    accentTeal: "#0f766e",
-    brandGrad: "linear-gradient(135deg, #d97706, #9b3824)",
-    navActiveBg: "linear-gradient(135deg, #c2591a, #b45309)",
-    navActiveShadow: "0 2px 10px rgba(180, 83, 9, 0.42)",
-    navHoverBg: "rgba(253, 230, 138, 0.12)",
-    navDropHoverBg: "#fff7ed",
-    navDropActiveBg: "#ffedd5",
-    navDropActiveFg: "#9a3412",
-    headerChipBg: "rgba(217, 119, 6, 0.20)",
-    headerChipBorder: "rgba(245, 158, 11, 0.55)",
-    headerChipFg: "#fde68a",
-    chartPrimary: "#b45309",
-    chartSecondary: "#0f766e",
-    chartTertiary: "#2563eb",
-    chartViolet: "#7c3aed",
-    heroNodeA: "#fbbf24",
-    heroNodeB: "#34d399",
-    heroWaveA: "#f59e0b",
-    heroWaveB: "#38bdf8"
-  },
-  sapphire: {
-    name: "Quantum Sapphire",
-    accent: "#1d4ed8",
-    accentDark: "#1e3a8a",
-    accentSoft: "#dbeafe",
-    heroBg: "linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #1e40af 100%)",
-    glow: "rgba(37, 99, 235, 0.18)",
-    bgBody: "#f1f5f9",
-    bgCard: "#ffffff",
-    bgSubtle: "#f8fafc",
-    bgMuted: "#eef2f7",
-    bgHeader: "#0f172a",
-    bgNav: "#1e293b",
-    bgDarkPill: "#1e293b",
-    navBorderBottom: "#0b1120",
-    textMain: "#0f172a",
-    textSecondary: "#334155",
-    textMuted: "#64748b",
-    border: "#dbe3ef",
-    borderStrong: "#c4d1e3",
-    primary: "#1d4ed8",
-    primaryHover: "#1e40af",
-    primaryDeep: "#1e3a8a",
-    primaryBright: "#2563eb",
-    primarySoft: "#e4edfc",
-    primaryTint: "#f4f8ff",
-    primaryBorder: "#c4d9f8",
-    primaryRing: "rgba(29, 78, 216, 0.16)",
-    linkColor: "#1d4ed8",
-    linkHover: "#1e3a8a",
-    accentTeal: "#0d9488",
-    brandGrad: "linear-gradient(135deg, #2563eb, #1e3a8a)",
-    navActiveBg: "linear-gradient(135deg, #2563eb, #1d4ed8)",
-    navActiveShadow: "0 2px 10px rgba(37, 99, 235, 0.36)",
-    navHoverBg: "rgba(191, 219, 254, 0.12)",
-    navDropHoverBg: "#f4f8ff",
-    navDropActiveBg: "#e4edfc",
-    navDropActiveFg: "#1e40af",
-    headerChipBg: "rgba(59, 130, 246, 0.22)",
-    headerChipBorder: "rgba(96, 165, 250, 0.55)",
-    headerChipFg: "#dbeafe",
-    chartPrimary: "#1d4ed8",
-    chartSecondary: "#0d9488",
-    chartTertiary: "#7c3aed",
-    chartViolet: "#d97706",
-    heroNodeA: "#60a5fa",
-    heroNodeB: "#34d399",
-    heroWaveA: "#38bdf8",
-    heroWaveB: "#f59e0b"
-  },
-  emerald: {
-    name: "Nanoscience Teal",
-    accent: "#0f766e",
-    accentDark: "#115e59",
-    accentSoft: "#dcf2ee",
-    heroBg: "linear-gradient(135deg, #062825 0%, #0f3f3a 54%, #0f766e 100%)",
-    glow: "rgba(15, 118, 110, 0.16)",
-    bgBody: "#f2f7f6",
-    bgCard: "#ffffff",
-    bgSubtle: "#f5faf9",
-    bgMuted: "#e8f2f0",
-    bgHeader: "#062825",
-    bgNav: "#0d3b36",
-    bgDarkPill: "#0f3b36",
-    navBorderBottom: "#041c1a",
-    textMain: "#0f2926",
-    textSecondary: "#2f534e",
-    textMuted: "#52706b",
-    border: "#d3e3e0",
-    borderStrong: "#b4cfc9",
-    primary: "#0f766e",
-    primaryHover: "#115e59",
-    primaryDeep: "#134e4a",
-    primaryBright: "#0f766e",
-    primarySoft: "#dcf2ee",
-    primaryTint: "#f3faf8",
-    primaryBorder: "#a7dcd3",
-    primaryRing: "rgba(15, 118, 110, 0.16)",
-    linkColor: "#0f766e",
-    linkHover: "#134e4a",
-    accentTeal: "#0f766e",
-    brandGrad: "linear-gradient(135deg, #0f766e, #115e59)",
-    navActiveBg: "linear-gradient(135deg, #0f766e, #115e59)",
-    navActiveShadow: "0 2px 10px rgba(15, 118, 110, 0.36)",
-    navHoverBg: "rgba(153, 246, 228, 0.12)",
-    navDropHoverBg: "#f3faf8",
-    navDropActiveBg: "#dcf2ee",
-    navDropActiveFg: "#115e59",
-    headerChipBg: "rgba(20, 184, 166, 0.22)",
-    headerChipBorder: "rgba(45, 212, 191, 0.52)",
-    headerChipFg: "#ccfbf1",
-    chartPrimary: "#0f766e",
-    chartSecondary: "#b45309",
-    chartTertiary: "#2563eb",
-    chartViolet: "#7c3aed",
-    heroNodeA: "#2dd4bf",
-    heroNodeB: "#fbbf24",
-    heroWaveA: "#34d399",
-    heroWaveB: "#fbbf24"
-  },
-  crimson: {
-    name: "Editorial Burgundy",
-    accent: "#991b1b",
-    accentDark: "#7f1d1d",
-    accentSoft: "#f6e4e4",
-    heroBg: "linear-gradient(135deg, #271216 0%, #4c1d24 54%, #881337 100%)",
-    glow: "rgba(153, 27, 27, 0.16)",
-    bgBody: "#f7f3f3",
-    bgCard: "#fffdfd",
-    bgSubtle: "#faf6f6",
-    bgMuted: "#f1e8e8",
-    bgHeader: "#271216",
-    bgNav: "#3c1b22",
-    bgDarkPill: "#3b1720",
-    navBorderBottom: "#1d0c10",
-    textMain: "#2a1418",
-    textSecondary: "#5e3a41",
-    textMuted: "#7d5d63",
-    border: "#e6d8d8",
-    borderStrong: "#d4bcbc",
-    primary: "#991b1b",
-    primaryHover: "#7f1d1d",
-    primaryDeep: "#691418",
-    primaryBright: "#b91c1c",
-    primarySoft: "#f6e4e4",
-    primaryTint: "#fbf5f5",
-    primaryBorder: "#e8c2c2",
-    primaryRing: "rgba(153, 27, 27, 0.16)",
-    linkColor: "#991b1b",
-    linkHover: "#691418",
-    accentTeal: "#0f766e",
-    brandGrad: "linear-gradient(135deg, #b91c1c, #7f1d1d)",
-    navActiveBg: "linear-gradient(135deg, #a81c1c, #881337)",
-    navActiveShadow: "0 2px 10px rgba(153, 27, 27, 0.36)",
-    navHoverBg: "rgba(254, 202, 202, 0.12)",
-    navDropHoverBg: "#fbf5f5",
-    navDropActiveBg: "#f6e4e4",
-    navDropActiveFg: "#881337",
-    headerChipBg: "rgba(225, 29, 72, 0.22)",
-    headerChipBorder: "rgba(251, 113, 133, 0.52)",
-    headerChipFg: "#ffe4e6",
-    chartPrimary: "#991b1b",
-    chartSecondary: "#b45309",
-    chartTertiary: "#0f766e",
-    chartViolet: "#4f46e5",
-    heroNodeA: "#fb7185",
-    heroNodeB: "#fbbf24",
-    heroWaveA: "#f43f5e",
-    heroWaveB: "#fbbf24"
-  },
-  graphite: {
-    name: "Graphite Swiss",
-    accent: "#334155",
-    accentDark: "#0f172a",
-    accentSoft: "#e2e8f0",
-    heroBg: "linear-gradient(135deg, #090d16 0%, #1e293b 58%, #334155 100%)",
-    glow: "rgba(71, 85, 105, 0.18)",
-    bgBody: "#f4f5f7",
-    bgCard: "#ffffff",
-    bgSubtle: "#f8fafc",
-    bgMuted: "#eef0f3",
-    bgHeader: "#111827",
-    bgNav: "#1f2937",
-    bgDarkPill: "#1f2937",
-    navBorderBottom: "#090d16",
-    textMain: "#111827",
-    textSecondary: "#374151",
-    textMuted: "#6b7280",
-    border: "#dde2e8",
-    borderStrong: "#c7cfd9",
-    primary: "#334155",
-    primaryHover: "#1e293b",
-    primaryDeep: "#0f172a",
-    primaryBright: "#475569",
-    primarySoft: "#e2e8f0",
-    primaryTint: "#f1f5f9",
-    primaryBorder: "#cbd5e1",
-    primaryRing: "rgba(51, 65, 85, 0.16)",
-    linkColor: "#1e3a5f",
-    linkHover: "#0f172a",
-    accentTeal: "#0f766e",
-    brandGrad: "linear-gradient(135deg, #475569, #0f172a)",
-    navActiveBg: "linear-gradient(135deg, #475569, #1e293b)",
-    navActiveShadow: "0 2px 10px rgba(30, 41, 59, 0.42)",
-    navHoverBg: "rgba(226, 232, 240, 0.12)",
-    navDropHoverBg: "#f1f5f9",
-    navDropActiveBg: "#e2e8f0",
-    navDropActiveFg: "#1e293b",
-    headerChipBg: "rgba(148, 163, 184, 0.22)",
-    headerChipBorder: "rgba(203, 213, 225, 0.45)",
-    headerChipFg: "#f1f5f9",
-    chartPrimary: "#334155",
-    chartSecondary: "#b45309",
-    chartTertiary: "#0f766e",
-    chartViolet: "#6366f1",
-    heroNodeA: "#cbd5e1",
-    heroNodeB: "#38bdf8",
-    heroWaveA: "#94a3b8",
-    heroWaveB: "#38bdf8"
-  }
-};
-
-const DASH_SURFACE_PRESETS = {
-  crisp: { bgBody: "#f4f6f9", bgCard: "#ffffff", bgSubtle: "#f8fafc", bgMuted: "#eef2f7", border: "#dde4ee", borderStrong: "#c5d1e0" },
-  ivory: { bgBody: "#f8f6f2", bgCard: "#ffffff", bgSubtle: "#faf8f4", bgMuted: "#f1ede5", border: "#e5dfd5", borderStrong: "#d3c9b9" },
-  warm:  { bgBody: "#f7f1e8", bgCard: "#fffdf9", bgSubtle: "#faf6ef", bgMuted: "#f2ebe0", border: "#e4d8c8", borderStrong: "#d4c3ad" }
-};
-
-const DASH_CORNER_PRESETS = {
-  crisp:   { md: "6px",  lg: "8px"  },
-  refined: { md: "10px", lg: "14px" },
-  soft:    { md: "12px", lg: "16px" }
+// Single unified signature palette: Academic Amber
+const DASH_AMBER_PALETTE = {
+  name: "Academic Amber",
+  accent: "#b45309",
+  accentDark: "#78350f",
+  accentSoft: "#fef3c7",
+  heroBg: "linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)",
+  glow: "rgba(217, 119, 6, 0.18)",
+  chartPrimary: "#b45309",
+  chartSecondary: "#0f766e",
+  chartTertiary: "#2563eb",
+  chartViolet: "#7c3aed",
+  heroNodeA: "#fbbf24",
+  heroNodeB: "#34d399",
+  heroWaveA: "#f59e0b",
+  heroWaveB: "#38bdf8"
 };
 
 const DASH_SECTION_META = {
@@ -287,11 +44,130 @@ const DASH_SECTION_META = {
   researcher:     { icon: "👤", label: "Principal Researcher & Lab Spotlight", desc: "Researcher portrait, affiliation, bio, ORCID/Scholar & featured paper" }
 };
 
+const DASH_DEFAULT_HEADINGS = {
+  ecoTitle: "🧭 Website Research Ecosystem & Interactive Studios",
+  ecoSub: "Explore every computational suite, first-principles lecture module, and research workbench available on this portal",
+  anaTitle: "📈 Live Scientific Portfolio & Database Analytics",
+  anaSub: "Real-time statistical overview of modeled crystal systems, bandgap regimes, publication output & simulation progress",
+  schedTitle: "📅 Upcoming Events & Google Calendar Slots",
+  structTitle: "💎 Recent Crystal Structures & Simulations (*.cif)",
+  newsTitle: "📰 Latest Research News & Scientific Highlights",
+  litTitle: "📚 Recent Literature in Library"
+};
+
+const DASH_DEFAULT_QUICK_BUTTONS = [
+  { label: "📐 6 Post-Data Studios", target: "post-data" },
+  { label: "🎓 DFT Course (12)", target: "dft-theory" },
+  { label: "📜 Academic CV", target: "cv" }
+];
+
+const DASH_DEFAULT_ECOSYSTEM_CARDS = [
+  {
+    id: "castan",
+    cat: "computation",
+    icon: "📊",
+    iconBg: "#fef3c7",
+    badge: "CASTEP · VASP",
+    title: "CastAn — DFT Data Analysis",
+    desc: "Publication-grade Band/PDOS, Phonon dispersion, AIMD thermodynamics, Optical spectra, 3D Charge Density Difference Δρ, Electrostatic Potential V(z), Spin Matrix & Mulliken analytics.",
+    action: "Open CastAn →",
+    target: "castep",
+    hidden: false,
+    subpills: [
+      { label: "Band & PDOS", target: "castep" },
+      { label: "Phonon / AIMD", target: "castep" },
+      { label: "Δρ & V(z)", target: "castep" }
+    ]
+  },
+  {
+    id: "post-data",
+    cat: "computation",
+    icon: "📐",
+    iconBg: "#eef2ff",
+    badge: "6 Live Studios",
+    title: "Field & Param Post-Processing",
+    desc: "Multi-folder electric-field, strain & defect sweeps with automatic curve fitting, branch unwrapping, and OriginPro/Excel export.",
+    action: "Open Post-Data →",
+    target: "post-data",
+    hidden: false,
+    subpills: [
+      { label: "1. Distances", target: "post-data:distances" },
+      { label: "2. Rashba & Ωz", target: "post-data:rashba" },
+      { label: "3. Spin-Valley", target: "post-data:valley" },
+      { label: "4. Polar & FE", target: "post-data:polarization" },
+      { label: "5. Optics & εr", target: "post-data:optics" },
+      { label: "6. Formation E", target: "post-data:formation" }
+    ]
+  },
+  {
+    id: "structures",
+    cat: "computation",
+    icon: "💎",
+    iconBg: "#ecfdf5",
+    badge: "{structures} CIFs",
+    title: "Crystal Structures (*.cif / POSCAR)",
+    desc: "Interactive 3D ball-and-stick & polyhedral crystal viewer with space-group detection, lattice geometry, DFT metadata & instant VASP POSCAR export.",
+    action: "Browse Library →",
+    target: "structures",
+    hidden: false,
+    subpills: [
+      { label: "3D Crystal Viewer", target: "structures" },
+      { label: "POSCAR Export", target: "structures" }
+    ]
+  },
+  {
+    id: "xrd-mae",
+    cat: "computation",
+    icon: "📡",
+    iconBg: "#f0f9ff",
+    badge: "XRD · MAE",
+    title: "Diffraction & Magnetism Simulators",
+    desc: "Simulate powder XRD Bragg reflections, 2D Debye–Scherrer rings & experimental Rwp fitting, alongside Polar/Azimuthal Magnetic Anisotropy (MAE), VCMA sweeps & Bruno SOC.",
+    action: "Open XRD Studio →",
+    target: "xrd",
+    hidden: false,
+    subpills: [
+      { label: "📡 Powder XRD", target: "xrd" },
+      { label: "🧲 MAE & VCMA", target: "mae" }
+    ]
+  },
+  {
+    id: "dft-toolkit",
+    cat: "theory",
+    icon: "🎓",
+    iconBg: "#fdf2f8",
+    badge: "{lectures} Modules",
+    title: "DFT Curriculum & Periodic Toolkit",
+    desc: "Step-by-step first-principles physics lectures (each with a timed 10-question mastery test) paired with an interactive Periodic Table, stoichiometry weigher & unit converters.",
+    action: "Start DFT Course →",
+    target: "dft-theory",
+    hidden: false,
+    subpills: [
+      { label: "🎓 {lectures} DFT Lectures", target: "dft-theory" },
+      { label: "⚛️ Periodic & Calc", target: "toolkit" }
+    ]
+  },
+  {
+    id: "research-hub",
+    cat: "research",
+    icon: "📚",
+    iconBg: "#f5f3ff",
+    badge: "{pubs_or_refs} · {news} News",
+    title: "Literature, Plagiarism, News & CV",
+    desc: "DOI-enriched reference manager, AI Journal Finder & manuscript checker, curated Research News magazine, Google Calendar lab scheduler, and interactive Academic CV.",
+    action: "Open References →",
+    target: "literature",
+    hidden: false,
+    subpills: [
+      { label: "📚 References", target: "literature" },
+      { label: "🎯 Journal", target: "manuscript" },
+      { label: "📰 News", target: "news" },
+      { label: "📜 CV", target: "cv" }
+    ]
+  }
+];
+
 const DASH_DEFAULT_UI = {
-  theme: "amber",
-  applyThemeSiteWide: true,
-  surfaceMode: "theme",       // "theme" | "crisp" | "ivory" | "warm"
-  cornerStyle: "refined",     // "refined" | "crisp" | "soft"
   heroStyle: "scholarly",     // "scholarly" | "editorial" | "compact"
   kpiMode: "6",               // "6" | "4"
   feedsLayout: "two_col",     // "two_col" | "wide_left" | "stacked"
@@ -300,7 +176,9 @@ const DASH_DEFAULT_UI = {
   enableMotion: true,
   showHeroVisual: true,
   showEcoSubpills: true,
+  showResearcherPub: true,
   heroEyebrow: "COMPUTATIONAL MATERIALS SCIENCE PORTAL • SUNGKYUNKWAN UNIVERSITY",
+  heroLiveText: "",
   heroTitle: "Computational Materials Database & First-Principles Analytics Studio",
   heroDesc: "An integrated scientific research portal uniting first-principles DFT analysis (CastAn for CASTEP/VASP), six field-dependent Post-Data Studios (distances, Rashba & Berry curvature Ωz, spin-valley, ferroelectric polarization, optics & defect formation energy), powder XRD & MAE simulators, an interactive 12-module DFT curriculum, and a curated materials & literature archive.",
   heroTags: [
@@ -311,14 +189,31 @@ const DASH_DEFAULT_UI = {
     "Multiferroics & MAE",
     "12-Module DFT Course"
   ],
+  heroCanvasLabel: "2D Janus Lattice & K/K′ Valley Berry Curvature",
+  heroCanvasChip: "DFT · SOC · Berry",
   heroCtaLabel: "📊 Launch CastAn →",
   heroCtaTab: "castep",
+  heroQuickButtons: JSON.parse(JSON.stringify(DASH_DEFAULT_QUICK_BUTTONS)),
   announcementEnabled: true,
   announcementBadge: "Featured Research",
   announcementTitle: "Explore Our 6 Field-Dependent Post-Data Studios & Latest Nature Communications (2026) Work",
   announcementBody: "Analyze CASTEP/VASP outputs directly in your browser—from Berry-phase ferroelectric switching, Rashba/valley Berry curvature Ωz, optical anisotropy & defect formation energies to powder XRD and VCMA magnetic anisotropy.",
   announcementCtaLabel: "Open Post-Data Studios →",
   announcementCtaTarget: "post-data",
+  headings: {
+    ecoTitle: "",
+    ecoSub: "",
+    anaTitle: "",
+    anaSub: "",
+    schedTitle: "",
+    structTitle: "",
+    newsTitle: "",
+    litTitle: ""
+  },
+  ecosystemCards: null,
+  researcherBio: "",
+  researcherPubLabel: "🏆 Featured Publication",
+  researcherPubQuery: "",
   sectionOrder: [
     "hero",
     "announcement",
@@ -354,10 +249,82 @@ function _dashEsc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function _dashClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
 function _dashIsStrictAdmin() {
   return typeof isStrictAdminSession === "function"
     ? isStrictAdminSession()
     : Boolean(window.STATE?.auth?.isAdmin && !window.STATE?.adminPreviewUserEmail);
+}
+
+// Clean up any legacy multi-theme overrides so the website is 100% pure Academic Amber
+function _dashCleanLegacySiteTheme() {
+  try {
+    DASH_LEGACY_THEME_KEYS.forEach(k => localStorage.removeItem(k));
+  } catch (_) {}
+  const docEl = document.documentElement;
+  if (!docEl) return;
+  docEl.removeAttribute("data-site-theme");
+  docEl.removeAttribute("data-site-corners");
+  docEl.style.removeProperty("background-color");
+  [
+    "--bg-body", "--bg-card", "--bg-subtle", "--bg-muted",
+    "--border-color", "--border-strong", "--bg-header", "--bg-nav",
+    "--bg-dark-pill", "--nav-border-bottom", "--text-main", "--text-secondary",
+    "--text-muted", "--primary", "--primary-hover", "--primary-deep",
+    "--primary-bright", "--primary-soft", "--primary-tint", "--primary-border",
+    "--primary-ring", "--link-color", "--link-hover", "--accent-teal",
+    "--brand-grad", "--nav-active-bg", "--nav-active-shadow", "--nav-hover-bg",
+    "--nav-drop-hover-bg", "--nav-drop-active-bg", "--nav-drop-active-fg",
+    "--header-chip-bg", "--header-chip-border", "--header-chip-fg",
+    "--dash-accent", "--dash-accent-dark", "--dash-accent-soft",
+    "--dash-hero-bg", "--dash-glow", "--radius-md", "--radius-lg"
+  ].forEach(prop => docEl.style.removeProperty(prop));
+}
+
+function _dashNormalizeQuickButtons(raw) {
+  const src = Array.isArray(raw) ? raw : DASH_DEFAULT_QUICK_BUTTONS;
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const item = src[i];
+    if (item && typeof item === "object") {
+      out.push({
+        label: String(item.label ?? "").trim(),
+        target: String(item.target ?? "").trim()
+      });
+    } else if (!Array.isArray(raw)) {
+      out.push({ ...DASH_DEFAULT_QUICK_BUTTONS[i] });
+    } else {
+      out.push({ label: "", target: "" });
+    }
+  }
+  return out;
+}
+
+function _dashNormalizeEcosystemCards(raw) {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const validCats = new Set(["computation", "theory", "research"]);
+  return raw.filter(c => c && typeof c === "object").map((c, idx) => ({
+    id: String(c.id || `card_${idx + 1}`),
+    cat: validCats.has(c.cat) ? c.cat : "computation",
+    icon: String(c.icon || "🔬").trim() || "🔬",
+    iconBg: String(c.iconBg || "#fef3c7"),
+    badge: String(c.badge ?? "").trim(),
+    title: String(c.title || "Research Module").trim(),
+    desc: String(c.desc ?? "").trim(),
+    action: String(c.action || "Open Module →").trim(),
+    target: String(c.target || "castep").trim(),
+    hidden: Boolean(c.hidden),
+    custom: Boolean(c.custom),
+    subpills: Array.isArray(c.subpills)
+      ? c.subpills.filter(sp => sp && sp.label && sp.target).map(sp => ({
+          label: String(sp.label).trim(),
+          target: String(sp.target).trim()
+        }))
+      : []
+  }));
 }
 
 function getDashboardUiConfig(profOverride = null) {
@@ -376,10 +343,8 @@ function getDashboardUiConfig(profOverride = null) {
 
   let saved = null;
   if (DASH_STUDIO_STATE.workingDraft && profSaved) {
-    // Live Admin preview inside customizer modal always wins immediately
     saved = profSaved;
   } else if (profSaved && lsSaved) {
-    // Reconcile cloud data.json vs local cache by timestamp so stale CDN never flashes old theme right after Save
     const pTs = Number(profSaved._savedAtMs || 0);
     const lTs = Number(lsSaved._savedAtMs || 0);
     if (lTs > pTs && (Date.now() - lTs) < 180000) {
@@ -391,7 +356,6 @@ function getDashboardUiConfig(profOverride = null) {
     saved = profSaved || lsSaved;
   }
 
-  // Auto-cache cloud config into localStorage for instant 0ms pre-paint on future refreshes (for ALL visitors)
   if (!DASH_STUDIO_STATE.workingDraft && profSaved && saved === profSaved) {
     try {
       const nextJson = JSON.stringify(profSaved);
@@ -400,6 +364,7 @@ function getDashboardUiConfig(profOverride = null) {
       }
     } catch (_) {}
   }
+
   const merged = { ...DASH_DEFAULT_UI, ...(saved || {}) };
   const validKeys = Object.keys(DASH_SECTION_META);
   let order = Array.isArray(merged.sectionOrder)
@@ -412,10 +377,18 @@ function getDashboardUiConfig(profOverride = null) {
   const tags = Array.isArray(merged.heroTags) && merged.heroTags.length
     ? merged.heroTags.map(t => String(t).trim()).filter(Boolean)
     : [...DASH_DEFAULT_UI.heroTags];
+  const headings = {
+    ...DASH_DEFAULT_UI.headings,
+    ...(merged.headings && typeof merged.headings === "object" ? merged.headings : {})
+  };
+
   return {
     ...merged,
-    theme: DASH_THEME_PALETTES[merged.theme] ? merged.theme : "amber",
     feedLimit: Math.max(2, Math.min(10, parseInt(merged.feedLimit, 10) || 4)),
+    showResearcherPub: merged.showResearcherPub !== false,
+    heroQuickButtons: _dashNormalizeQuickButtons(saved && Array.isArray(saved.heroQuickButtons) ? saved.heroQuickButtons : null),
+    headings,
+    ecosystemCards: _dashNormalizeEcosystemCards(merged.ecosystemCards),
     sectionOrder: order,
     hiddenSections: hidden,
     heroTags: tags
@@ -465,86 +438,30 @@ function _dashGetDftLectureCount() {
   return 12;
 }
 
-function applySiteWideTheme(cfg) {
-  const docEl = document.documentElement;
-  if (!docEl) return;
-  const siteWide = cfg.applyThemeSiteWide !== false;
-  const themeKey = siteWide ? (DASH_THEME_PALETTES[cfg.theme] ? cfg.theme : "amber") : "amber";
-  const pal = DASH_THEME_PALETTES[themeKey] || DASH_THEME_PALETTES.amber;
-  const surf = (siteWide && DASH_SURFACE_PRESETS[cfg.surfaceMode]) || null;
-  const cornerKey = siteWide ? (cfg.cornerStyle || "refined") : "refined";
-  const corners = DASH_CORNER_PRESETS[cornerKey] || DASH_CORNER_PRESETS.refined;
-  const bgBody = surf ? surf.bgBody : pal.bgBody;
-
-  const vars = {
-    "--bg-body": bgBody,
-    "--bg-card": surf ? surf.bgCard : pal.bgCard,
-    "--bg-subtle": surf ? surf.bgSubtle : pal.bgSubtle,
-    "--bg-muted": surf ? surf.bgMuted : pal.bgMuted,
-    "--border-color": surf ? surf.border : pal.border,
-    "--border-strong": surf ? surf.borderStrong : pal.borderStrong,
-    "--bg-header": pal.bgHeader,
-    "--bg-nav": pal.bgNav,
-    "--bg-dark-pill": pal.bgDarkPill,
-    "--nav-border-bottom": pal.navBorderBottom,
-    "--text-main": pal.textMain,
-    "--text-secondary": pal.textSecondary,
-    "--text-muted": pal.textMuted,
-    "--primary": pal.primary,
-    "--primary-hover": pal.primaryHover,
-    "--primary-deep": pal.primaryDeep,
-    "--primary-bright": pal.primaryBright,
-    "--primary-soft": pal.primarySoft,
-    "--primary-tint": pal.primaryTint,
-    "--primary-border": pal.primaryBorder,
-    "--primary-ring": pal.primaryRing,
-    "--link-color": pal.linkColor,
-    "--link-hover": pal.linkHover,
-    "--accent-teal": pal.accentTeal,
-    "--brand-grad": pal.brandGrad,
-    "--nav-active-bg": pal.navActiveBg,
-    "--nav-active-shadow": pal.navActiveShadow,
-    "--nav-hover-bg": pal.navHoverBg,
-    "--nav-drop-hover-bg": pal.navDropHoverBg,
-    "--nav-drop-active-bg": pal.navDropActiveBg,
-    "--nav-drop-active-fg": pal.navDropActiveFg,
-    "--header-chip-bg": pal.headerChipBg,
-    "--header-chip-border": pal.headerChipBorder,
-    "--header-chip-fg": pal.headerChipFg,
-    "--dash-accent": pal.accent,
-    "--dash-accent-dark": pal.accentDark,
-    "--dash-accent-soft": pal.accentSoft,
-    "--dash-hero-bg": pal.heroBg,
-    "--dash-glow": pal.glow,
-    "--radius-md": corners.md,
-    "--radius-lg": corners.lg
+function _dashApplyCustomHeadings(cfg) {
+  const h = cfg.headings || {};
+  const setTxt = (id, customVal, fallback) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const val = String(customVal || "").trim();
+    el.textContent = val || fallback;
   };
-
-  docEl.setAttribute("data-site-theme", themeKey);
-  docEl.setAttribute("data-site-corners", cornerKey);
-  docEl.style.backgroundColor = bgBody;
-  Object.keys(vars).forEach(k => docEl.style.setProperty(k, vars[k]));
-
-  // Persist flat pre-paint CSS snapshot whenever NOT live-previewing an unsaved draft
-  if (!DASH_STUDIO_STATE.workingDraft) {
-    try {
-      localStorage.setItem(DASH_THEME_CSS_CACHE_KEY, JSON.stringify({
-        theme: themeKey,
-        corners: cornerKey,
-        bgBody,
-        vars
-      }));
-    } catch (_) {}
-  }
+  setTxt("dash-eco-title", h.ecoTitle, DASH_DEFAULT_HEADINGS.ecoTitle);
+  setTxt("dash-eco-sub", h.ecoSub, DASH_DEFAULT_HEADINGS.ecoSub);
+  setTxt("dash-analytics-title", h.anaTitle, DASH_DEFAULT_HEADINGS.anaTitle);
+  setTxt("dash-analytics-sub", h.anaSub, DASH_DEFAULT_HEADINGS.anaSub);
+  setTxt("dash-sched-title", h.schedTitle, DASH_DEFAULT_HEADINGS.schedTitle);
+  setTxt("dash-struct-title", h.structTitle, DASH_DEFAULT_HEADINGS.structTitle);
+  setTxt("dash-news-title", h.newsTitle, DASH_DEFAULT_HEADINGS.newsTitle);
+  setTxt("dash-lit-title", h.litTitle, DASH_DEFAULT_HEADINGS.litTitle);
 }
-window.applySiteWideTheme = applySiteWideTheme;
 
-function _dashApplyThemeAndOrder(cfg) {
-  applySiteWideTheme(cfg);
+function _dashApplyLayoutAndOrder(cfg) {
+  _dashCleanLegacySiteTheme();
   const root = document.getElementById("tab-dashboard");
   if (!root) return;
-  const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
-  root.setAttribute("data-dash-theme", cfg.theme);
+  const pal = DASH_AMBER_PALETTE;
+  root.setAttribute("data-dash-theme", "amber");
   root.style.setProperty("--dash-accent", pal.accent);
   root.style.setProperty("--dash-accent-dark", pal.accentDark);
   root.style.setProperty("--dash-accent-soft", pal.accentSoft);
@@ -566,11 +483,10 @@ function _dashApplyThemeAndOrder(cfg) {
     });
   }
 
-  // Fallback admin mini-bar when Hero is hidden so Admin always has 1-click access to Customize!
+  // Fallback admin mini-bar when Hero is hidden so Admin always has 1-click access to Customize
   const miniBar = document.getElementById("dash-admin-mini-bar");
   if (miniBar) {
-    const heroHidden = hiddenSet.has("hero");
-    miniBar.style.display = heroHidden ? "flex" : "none";
+    miniBar.style.display = hiddenSet.has("hero") ? "flex" : "none";
   }
 
   // Feeds grid layout mode
@@ -580,6 +496,8 @@ function _dashApplyThemeAndOrder(cfg) {
     if (cfg.feedsLayout === "wide_left") feedsGrid.classList.add("dash-feeds-wide-left");
     else if (cfg.feedsLayout === "stacked") feedsGrid.classList.add("dash-feeds-stacked");
   }
+
+  _dashApplyCustomHeadings(cfg);
 }
 
 // ============================================================================
@@ -604,24 +522,50 @@ function _dashRenderHero(cfg, dash, prof) {
   const titleEl = document.getElementById("dash-hero-title");
   const descEl = document.getElementById("dash-hero-desc");
   const tagsEl = document.getElementById("dash-hero-tags");
-  const ctaBtn = document.getElementById("dash-hero-cta-primary");
+  const actionsEl = document.getElementById("dash-hero-actions");
   const liveTxt = document.getElementById("dash-hero-live-text");
+  const canvasLabelEl = document.getElementById("dash-hero-canvas-label");
+  const canvasChipEl = document.getElementById("dash-hero-canvas-chip");
 
   if (eyebrowEl) eyebrowEl.textContent = cfg.heroEyebrow || DASH_DEFAULT_UI.heroEyebrow;
   if (titleEl) titleEl.textContent = cfg.heroTitle || DASH_DEFAULT_UI.heroTitle;
   if (descEl) descEl.textContent = cfg.heroDesc || DASH_DEFAULT_UI.heroDesc;
-  if (ctaBtn) ctaBtn.textContent = cfg.heroCtaLabel || DASH_DEFAULT_UI.heroCtaLabel;
+  if (canvasLabelEl) canvasLabelEl.textContent = cfg.heroCanvasLabel || DASH_DEFAULT_UI.heroCanvasLabel;
+  if (canvasChipEl) canvasChipEl.textContent = cfg.heroCanvasChip || DASH_DEFAULT_UI.heroCanvasChip;
 
   const nLec = _dashGetDftLectureCount();
   const nStruct = (dash?.stats?.total_structures ?? window.STATE?.structures?.length) || 0;
   if (liveTxt) {
-    liveTxt.textContent = `CastAn • 6 Post-Data Studios • ${nLec} DFT Modules • ${nStruct} Structures`;
+    const customLive = String(cfg.heroLiveText || "").trim();
+    liveTxt.textContent = customLive || `CastAn • 6 Studios • ${nLec} Lectures • ${nStruct} CIFs`;
   }
 
   if (tagsEl) {
     tagsEl.innerHTML = (cfg.heroTags || []).map(tag =>
       `<span class="dash-hero-tag">${_dashEsc(tag)}</span>`
     ).join("");
+  }
+
+  // Render clean single-row Hero action buttons (Primary + up to 3 customizable Quick buttons)
+  if (actionsEl) {
+    const btnsHtml = [];
+    const primaryLabel = String(cfg.heroCtaLabel || "").trim();
+    const primaryTarget = String(cfg.heroCtaTab || "castep").trim() || "castep";
+    if (primaryLabel) {
+      btnsHtml.push(
+        `<button type="button" id="dash-hero-cta-primary" class="dash-hero-btn dash-hero-btn-primary" onclick="dashStudioOpenTarget('${_dashEsc(primaryTarget)}')">${_dashEsc(primaryLabel)}</button>`
+      );
+    }
+    const qBtns = Array.isArray(cfg.heroQuickButtons) ? cfg.heroQuickButtons : DASH_DEFAULT_QUICK_BUTTONS;
+    qBtns.forEach((b, i) => {
+      const lbl = String(b?.label || "").trim();
+      const tgt = String(b?.target || "").trim();
+      if (!lbl) return;
+      btnsHtml.push(
+        `<button type="button" id="dash-hero-qbtn-${i + 1}" class="dash-hero-btn dash-hero-btn-ghost" onclick="dashStudioOpenTarget('${_dashEsc(tgt || "dashboard")}')">${_dashEsc(lbl)}</button>`
+      );
+    });
+    actionsEl.innerHTML = btnsHtml.join("");
   }
 
   const miniEl = document.getElementById("dash-hero-researcher-mini");
@@ -660,7 +604,7 @@ function _dashStopHeroAnimation() {
 
 function _dashDrawHeroFrame(canvas, cfg, phase) {
   if (!canvas) return;
-  const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
+  const pal = DASH_AMBER_PALETTE;
   const w = 380, h = 162;
   const rect = canvas.getBoundingClientRect();
   const cssW = rect.width > 80 ? rect.width : w;
@@ -769,14 +713,12 @@ function _dashDrawHeroFrame(canvas, cfg, phase) {
 
   // RIGHT HALF: Spin-Split Valley Bands E(k) + Berry Curvature Ωz(K / K')
   const bx0 = 198, bwPlot = 170, byMid = 82;
-  // Fermi line
   ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
   ctx.lineWidth = 0.9;
   ctx.setLineDash([4, 3]);
   ctx.beginPath(); ctx.moveTo(bx0, byMid); ctx.lineTo(bx0 + bwPlot, byMid); ctx.stroke();
   ctx.setLineDash([]);
 
-  // Berry Curvature Ω_z(k) glowing peaks (+K up, -K' down)
   const drawBerryArea = (peakU, sign, color) => {
     ctx.save();
     ctx.beginPath();
@@ -801,7 +743,6 @@ function _dashDrawHeroFrame(canvas, cfg, phase) {
   drawBerryArea(0.24, +1, pal.heroWaveA);
   drawBerryArea(0.76, -1, pal.heroWaveB);
 
-  // Spin-split conduction & valence bands along K - Γ - K'
   const drawBand = (isCond, spinShift, col) => {
     ctx.strokeStyle = col;
     ctx.lineWidth = 1.6;
@@ -825,7 +766,6 @@ function _dashDrawHeroFrame(canvas, cfg, phase) {
   drawBand(false, +1, pal.heroWaveA);
   drawBand(false, -1, pal.heroWaveB);
 
-  // High-symmetry k-point labels (K, Γ, K')
   ctx.fillStyle = "rgba(255, 253, 249, 0.85)";
   ctx.font = "700 10.5px 'Inter', -apple-system, sans-serif";
   ctx.textAlign = "center";
@@ -894,12 +834,7 @@ function _dashStartOrDrawHeroCanvas(cfg) {
 
 function dashStudioHandlePrimaryCta() {
   const cfg = getDashboardUiConfig();
-  const target = cfg.heroCtaTab || "castep";
-  if (target === "dft-theory" && typeof openDftTheoryLecture === "function") {
-    openDftTheoryLecture("lec1");
-  } else if (typeof switchTabByName === "function") {
-    switchTabByName(target);
-  }
+  dashStudioOpenTarget(cfg.heroCtaTab || "castep");
 }
 window.dashStudioHandlePrimaryCta = dashStudioHandlePrimaryCta;
 
@@ -958,7 +893,7 @@ function dashStudioOpenTarget(target) {
 window.dashStudioOpenTarget = dashStudioOpenTarget;
 
 // ============================================================================
-// 3. Upgraded Interactive KPI Strip (4 or 6 Clickable Cards)
+// 3. Upgraded Interactive KPI Strip (4 or 6 Uniform Single-Line Cards)
 // ============================================================================
 
 function _dashRenderKpis(cfg, dash, prof) {
@@ -981,57 +916,57 @@ function _dashRenderKpis(cfg, dash, prof) {
   const cards = [
     showPubsAsKpi1
       ? {
-          label: "Peer-Reviewed Pubs",
+          label: "Publications",
           val: pubs.length,
           color: "#2563eb",
           bg: "#eff6ff",
           icon: "📚",
           pct: Math.min(100, pubs.length * 4),
-          sub: `<strong>${pubs.filter(p => Number(p.year) >= 2024).length}</strong> Recent (2024–26)`,
+          sub: `<strong>${pubs.filter(p => Number(p.year) >= 2024).length}</strong> Recent (24–26)`,
           go: "CV →",
           tab: "cv"
         }
       : {
-          label: "Literature Library",
+          label: "Literature",
           val: totalPapers,
           color: "#2563eb",
           bg: "#eff6ff",
           icon: "📚",
           pct: totalPapers > 0 ? Math.min(100, Math.round((papersRead / totalPapers) * 100)) : 0,
-          sub: `<strong>${papersRead}</strong> Read / Key Refs`,
+          sub: `<strong>${papersRead}</strong> Read Refs`,
           go: "Open →",
           tab: "literature"
         },
     {
-      label: "Crystal Structures (*.cif)",
+      label: "Crystal CIFs",
       val: totalStructs,
       color: "#0f766e",
       bg: "#f0fdfa",
       icon: "💎",
       pct: Math.min(100, totalStructs * 4),
-      sub: `<strong>${totalStructs}</strong> Modeled &amp; DFT`,
+      sub: `<strong>${totalStructs}</strong> DFT Modeled`,
       go: "Explore →",
       tab: "structures"
     },
     {
-      label: "Simulation Tasks & Cal",
+      label: "Lab Schedule",
       val: upcomingTasks,
       color: "#d97706",
       bg: "#fffbeb",
       icon: "📅",
       pct: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
-      sub: `Upcoming / <strong>${completedTasks}</strong> Done`,
-      go: "Schedule →",
+      sub: `<strong>${completedTasks}</strong> Completed`,
+      go: "Calendar →",
       tab: "calendar"
     },
     {
-      label: "Citation Impact",
+      label: "Citations",
       val: totalCites,
       color: "#7c3aed",
       bg: "#f5f3ff",
       icon: "📈",
       pct: Math.min(100, Math.max(15, hIdx * 12)),
-      sub: `h-index <strong>${hIdx}</strong> · <strong>${pubs.length}</strong> Pubs`,
+      sub: `h=${hIdx} · <strong>${pubs.length}</strong> Pubs`,
       go: "CV →",
       tab: "cv"
     }
@@ -1040,24 +975,24 @@ function _dashRenderKpis(cfg, dash, prof) {
   if (String(cfg.kpiMode) === "6") {
     cards.push(
       {
-        label: "DFT Curriculum",
+        label: "DFT Modules",
         val: nLec,
         color: "#b45309",
         bg: "#fef3c7",
         icon: "🎓",
         pct: 100,
-        sub: `<strong>${nLec * 10}</strong> Quiz Qs · Live Labs`,
+        sub: `<strong>${nLec * 10}</strong> Quiz Qs`,
         go: "Learn →",
         tab: "dft-theory"
       },
       {
-        label: "Research News",
+        label: "Lab News",
         val: visibleNews.length,
         color: "#be123c",
         bg: "#fff1f2",
         icon: "📰",
         pct: Math.min(100, visibleNews.length * 14),
-        sub: `Articles &amp; Highlights`,
+        sub: `Lab Highlights`,
         go: "Read →",
         tab: "news"
       }
@@ -1078,7 +1013,7 @@ function _dashRenderKpis(cfg, dash, prof) {
         <div class="dash-kpi-bar-fill" style="width:${c.pct}%; background:${c.color};"></div>
       </div>
       <div class="dash-kpi-foot">
-        <span>${c.sub}</span>
+        <span class="dash-kpi-sub-txt">${c.sub}</span>
         <span class="dash-kpi-go">${c.go}</span>
       </div>
     </div>
@@ -1086,140 +1021,76 @@ function _dashRenderKpis(cfg, dash, prof) {
 }
 
 // ============================================================================
-// 4. Complete Website Ecosystem & Interactive Studios Hub
+// 4. Complete Website Ecosystem & Interactive Studios Hub (Customizable CMS)
 // ============================================================================
+
+function _dashExpandEcoTokens(text, stats) {
+  return String(text || "")
+    .replace(/\{structures\}/g, String(stats.nStruct))
+    .replace(/\{lectures\}/g, String(stats.nLec))
+    .replace(/\{pubs\}/g, String(stats.nPubs))
+    .replace(/\{papers\}/g, String(stats.nPapers))
+    .replace(/\{news\}/g, String(stats.nNews))
+    .replace(/\{pubs_or_refs\}/g, stats.nPapers > 0 ? `${stats.nPapers} Refs` : `${stats.nPubs} Pubs`);
+}
+
+function _dashGetEffectiveEcosystemCards(cfg) {
+  if (Array.isArray(cfg?.ecosystemCards) && cfg.ecosystemCards.length) {
+    return cfg.ecosystemCards;
+  }
+  return _dashClone(DASH_DEFAULT_ECOSYSTEM_CARDS);
+}
 
 function _dashRenderEcosystem(cfg, dash) {
   const grid = document.getElementById("dashboard-ecosystem-grid");
   if (!grid) return;
-  const nStruct = (dash?.stats?.total_structures ?? window.STATE?.structures?.length) || 0;
-  const nPapers = (dash?.stats?.total_papers ?? window.STATE?.papers?.length) || 0;
-  const nPubs = _dashCollectVisiblePublications(dash?.profile || window.STATE?.profile || {}).length;
-  const nNews = _dashCollectVisibleNews().length;
-  const nLec = _dashGetDftLectureCount();
+  const stats = {
+    nStruct: (dash?.stats?.total_structures ?? window.STATE?.structures?.length) || 0,
+    nPapers: (dash?.stats?.total_papers ?? window.STATE?.papers?.length) || 0,
+    nPubs: _dashCollectVisiblePublications(dash?.profile || window.STATE?.profile || {}).length,
+    nNews: _dashCollectVisibleNews().length,
+    nLec: _dashGetDftLectureCount()
+  };
   const cat = DASH_STUDIO_STATE.ecoCategory || "all";
 
   document.querySelectorAll("#dash-eco-filter-bar .dash-eco-filter-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-eco-cat") === cat);
   });
 
-  const modules = [
-    {
-      cat: "computation",
-      icon: "📊",
-      iconBg: "#fef3c7",
-      badge: "CASTEP · VASP",
-      title: "CastAn — DFT Data Analysis",
-      desc: "Publication-grade Band/PDOS, Phonon dispersion, AIMD thermodynamics, Optical spectra, 3D Charge Density Difference Δρ, Electrostatic Potential V(z), Spin Matrix & Mulliken analytics.",
-      action: "Open CastAn →",
-      target: "castep",
-      subpills: [
-        { label: "Band & PDOS", target: "castep" },
-        { label: "Phonon / AIMD", target: "castep" },
-        { label: "Δρ & V(z)", target: "castep" }
-      ]
-    },
-    {
-      cat: "computation",
-      icon: "📐",
-      iconBg: "#eef2ff",
-      badge: "6 Live Studios",
-      title: "Field & Param Post-Processing",
-      desc: "Multi-folder electric-field, strain & defect sweeps with automatic curve fitting, branch unwrapping, and OriginPro/Excel export.",
-      action: "Open Post-Data →",
-      target: "post-data",
-      subpills: [
-        { label: "1. Distances", target: "post-data:distances" },
-        { label: "2. Rashba & Ωz", target: "post-data:rashba" },
-        { label: "3. Spin-Valley", target: "post-data:valley" },
-        { label: "4. Polar & FE", target: "post-data:polarization" },
-        { label: "5. Optics & εr", target: "post-data:optics" },
-        { label: "6. Formation E", target: "post-data:formation" }
-      ]
-    },
-    {
-      cat: "computation",
-      icon: "💎",
-      iconBg: "#ecfdf5",
-      badge: `${nStruct} CIFs`,
-      title: "Crystal Structures (*.cif / POSCAR)",
-      desc: "Interactive 3D ball-and-stick & polyhedral crystal viewer with space-group detection, lattice geometry, DFT metadata & instant VASP POSCAR export.",
-      action: "Browse Library →",
-      target: "structures",
-      subpills: [
-        { label: "3D Crystal Viewer", target: "structures" },
-        { label: "POSCAR Export", target: "structures" }
-      ]
-    },
-    {
-      cat: "computation",
-      icon: "📡",
-      iconBg: "#f0f9ff",
-      badge: "XRD · MAE",
-      title: "Diffraction & Magnetism Simulators",
-      desc: "Simulate powder XRD Bragg reflections, 2D Debye–Scherrer rings & experimental Rwp fitting, alongside Polar/Azimuthal Magnetic Anisotropy (MAE), VCMA sweeps & Bruno SOC.",
-      action: "Open XRD Studio →",
-      target: "xrd",
-      subpills: [
-        { label: "📡 Powder XRD", target: "xrd" },
-        { label: "🧲 MAE & VCMA", target: "mae" }
-      ]
-    },
-    {
-      cat: "theory",
-      icon: "🎓",
-      iconBg: "#fdf2f8",
-      badge: `${nLec} Modules`,
-      title: "DFT Curriculum & Periodic Toolkit",
-      desc: "Step-by-step first-principles physics lectures (each with a timed 10-question mastery test) paired with an interactive Periodic Table, stoichiometry weigher & unit converters.",
-      action: "Start DFT Course →",
-      target: "dft-theory",
-      subpills: [
-        { label: `🎓 ${nLec} DFT Lectures`, target: "dft-theory" },
-        { label: "⚛️ Periodic & Calc", target: "toolkit" }
-      ]
-    },
-    {
-      cat: "research",
-      icon: "📚",
-      iconBg: "#f5f3ff",
-      badge: `${nPapers > 0 ? `${nPapers} Refs` : `${nPubs} Pubs`} · ${nNews} News`,
-      title: "Literature, Plagiarism, News & CV",
-      desc: "DOI-enriched reference manager, AI Journal Finder & manuscript checker, curated Research News magazine, Google Calendar lab scheduler, and interactive Academic CV.",
-      action: "Open References →",
-      target: "literature",
-      subpills: [
-        { label: "📚 References", target: "literature" },
-        { label: "🎯 Journal & Check", target: "manuscript" },
-        { label: "📰 News", target: "news" },
-        { label: "📜 CV", target: "cv" }
-      ]
-    }
-  ];
-
+  const modules = _dashGetEffectiveEcosystemCards(cfg).filter(m => !m.hidden);
   const visible = cat === "all" ? modules : modules.filter(m => m.cat === cat);
-  grid.innerHTML = visible.map(m => `
-    <div class="dash-eco-card">
-      <div>
-        <div class="dash-eco-top">
-          <span class="dash-eco-icon-badge" style="background:${m.iconBg};">${m.icon}</span>
-          <span class="dash-eco-stat-pill">${_dashEsc(m.badge)}</span>
-        </div>
-        <div class="dash-eco-title">${_dashEsc(m.title)}</div>
-        <div class="dash-eco-desc">${_dashEsc(m.desc)}</div>
-        ${cfg.showEcoSubpills && m.subpills?.length ? `
-          <div class="dash-eco-subpills">
-            ${m.subpills.map(sp => `
-              <button type="button" class="dash-eco-subpill" onclick="dashStudioOpenTarget('${_dashEsc(sp.target)}')">${_dashEsc(sp.label)}</button>
-            `).join("")}
+
+  if (!visible.length) {
+    grid.innerHTML = `<div style="grid-column:1 / -1; text-align:center; color:var(--text-muted); font-size:13px; padding:18px;">No module cards in this category.</div>`;
+    return;
+  }
+
+  grid.innerHTML = visible.map(m => {
+    const badgeTxt = _dashExpandEcoTokens(m.badge || "", stats);
+    const subpills = Array.isArray(m.subpills) ? m.subpills : [];
+    return `
+      <div class="dash-eco-card">
+        <div>
+          <div class="dash-eco-top">
+            <span class="dash-eco-icon-badge" style="background:${_dashEsc(m.iconBg || "#fef3c7")};">${_dashEsc(m.icon || "🔬")}</span>
+            ${badgeTxt ? `<span class="dash-eco-stat-pill">${_dashEsc(badgeTxt)}</span>` : ""}
           </div>
-        ` : ""}
+          <div class="dash-eco-title">${_dashEsc(_dashExpandEcoTokens(m.title, stats))}</div>
+          <div class="dash-eco-desc">${_dashEsc(_dashExpandEcoTokens(m.desc, stats))}</div>
+          ${cfg.showEcoSubpills && subpills.length ? `
+            <div class="dash-eco-subpills">
+              ${subpills.map(sp => `
+                <button type="button" class="dash-eco-subpill" onclick="dashStudioOpenTarget('${_dashEsc(sp.target)}')">${_dashEsc(_dashExpandEcoTokens(sp.label, stats))}</button>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+        <div class="dash-eco-footer">
+          <button type="button" class="dash-eco-launch-btn" onclick="dashStudioOpenTarget('${_dashEsc(m.target)}')">${_dashEsc(m.action || "Open →")}</button>
+        </div>
       </div>
-      <div class="dash-eco-footer">
-        <button type="button" class="dash-eco-launch-btn" onclick="dashStudioOpenTarget('${_dashEsc(m.target)}')">${_dashEsc(m.action)}</button>
-      </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
 }
 
 function dashStudioFilterEcosystem(cat) {
@@ -1232,11 +1103,11 @@ window.dashStudioFilterEcosystem = dashStudioFilterEcosystem;
 // 5. Live Scientific Analytics Dual-Panel Charts (Razor-Sharp HTML + Vector SVG)
 // ============================================================================
 
-function _dashDrawStructuresChart(cfg) {
+function _dashDrawStructuresChart() {
   const host = document.getElementById("dash-chart-structures");
   const badge = document.getElementById("dash-chart-struct-badge");
   if (!host) return;
-  const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
+  const pal = DASH_AMBER_PALETTE;
   const structs = Array.isArray(window.STATE?.structures) ? window.STATE.structures : [];
   if (badge) badge.textContent = `${structs.length} structure${structs.length === 1 ? "" : "s"}`;
 
@@ -1245,7 +1116,6 @@ function _dashDrawStructuresChart(cfg) {
     return;
   }
 
-  // Group 1 (Left): Crystal System horizontal progress bars (crisp HTML)
   const sysCounts = {};
   structs.forEach(st => {
     const k = String(st.crystal_system || "Other").trim() || "Other";
@@ -1272,7 +1142,6 @@ function _dashDrawStructuresChart(cfg) {
     `;
   }).join("");
 
-  // Group 2 (Right): Bandgap (Eg) Regime Vector SVG Donut + Crisp HTML Legend
   let metallic = 0, narrow = 0, semi = 0, wide = 0;
   structs.forEach(st => {
     const eg = Number(st.bandgap_ev);
@@ -1349,11 +1218,11 @@ function _dashDrawStructuresChart(cfg) {
   `;
 }
 
-function _dashDrawPublicationsChart(cfg, dash, prof) {
+function _dashDrawPublicationsChart(dash, prof) {
   const host = document.getElementById("dash-chart-publications");
   const badge = document.getElementById("dash-chart-pub-badge");
   if (!host) return;
-  const pal = DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber;
+  const pal = DASH_AMBER_PALETTE;
   const pubs = _dashCollectVisiblePublications(prof);
   if (badge) badge.textContent = `${pubs.length} publication${pubs.length === 1 ? "" : "s"}`;
 
@@ -1384,7 +1253,6 @@ function _dashDrawPublicationsChart(cfg, dash, prof) {
     `;
   }
 
-  // Right Panel: Crisp Vector SVG Schedule Completion Ring + Impact Pills
   const cites = Number(dash?.stats?.total_citations ?? prof?.total_citations ?? 0);
   const hIdx = Number(dash?.stats?.h_index ?? prof?.h_index ?? 0);
   const i10 = Number(prof?.i10_index ?? 0);
@@ -1454,13 +1322,13 @@ function _dashRenderFeeds(cfg, dash, prof) {
       schedList.innerHTML = items.slice(0, lim).map(item => `
         <div class="item-card" style="padding:12px 14px; margin-bottom:10px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-            <div>
+            <div style="min-width:0; flex:1 1 200px;">
               <div class="item-title" style="font-size:14px;">${_dashEsc(item.title)}</div>
               <div class="item-meta" style="margin-bottom:4px;">
                 📍 ${_dashEsc(item.instrument_or_location || "Lab/Cluster")} &nbsp;|&nbsp; 🕒 ${_dashEsc(item.start_date)} (${_dashEsc(item.start_time)}–${_dashEsc(item.end_time)})
               </div>
             </div>
-            <div style="display:flex; gap:6px; align-items:center;">
+            <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
               <button class="btn btn-outline btn-sm" onclick="pushSingleEventToGoogleCalendar(${item.id})" title="Add to Google Calendar">📅 +GCal</button>
               <span class="badge ${item.status === 'Completed' ? 'badge-green' : item.status === 'In Progress' ? 'badge-amber' : 'badge-blue'}">
                 ${_dashEsc(item.status)}
@@ -1482,8 +1350,8 @@ function _dashRenderFeeds(cfg, dash, prof) {
     } else {
       structList.innerHTML = structs.slice(0, Math.min(lim, 6)).map(st => `
         <div class="item-card" style="padding:12px 14px; margin-bottom:10px;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="display:flex; gap:6px; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               <span class="badge badge-purple">${_dashEsc(st.crystal_system || "Cubic")}</span>
               <span class="badge badge-teal">${_dashEsc(st.dft_code || "VASP")} (${_dashEsc(st.dft_functional || "PBE")})</span>
             </div>
@@ -1591,12 +1459,26 @@ function _dashRenderFeeds(cfg, dash, prof) {
     const role = prof?.title_role || "Ph.D. Researcher in Materials Science & Engineering";
     const affil = prof?.affiliation || "Energy Transport Lab., Sungkyunkwan University";
     const advisor = prof?.advisor ? ` • Advisor: <strong>${_dashEsc(prof.advisor)}</strong>` : "";
-    const bio = String(prof?.bio || "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena.").trim();
-    const shortBio = bio.length > 260 ? bio.slice(0, 257).trim() + "…" : bio;
+    const customBio = String(cfg.researcherBio || "").trim();
+    const rawBio = customBio || String(prof?.bio || "Computational and Solid-State Materials Science researcher specializing in first-principles DFT simulations of 2D quantum materials, ferroelectrics, and spin-orbit phenomena.").trim();
+    const shortBio = !customBio && rawBio.length > 260 ? rawBio.slice(0, 257).trim() + "…" : rawBio;
+
     const pubs = _dashCollectVisiblePublications(prof);
-    const featuredPub = pubs.find(p => /nature/i.test(String(p.journal || ""))) || pubs[0] || null;
+    const pubQuery = String(cfg.researcherPubQuery || "").trim().toLowerCase();
+    let featuredPub = null;
+    if (cfg.showResearcherPub !== false && pubs.length) {
+      if (pubQuery) {
+        featuredPub = pubs.find(p =>
+          `${p.title || ""} ${p.journal || ""} ${p.year || ""} ${p.doi || ""}`.toLowerCase().includes(pubQuery)
+        ) || pubs[0];
+      } else {
+        featuredPub = pubs.find(p => /nature/i.test(String(p.journal || ""))) || pubs[0];
+      }
+    }
+    const pubLabel = String(cfg.researcherPubLabel || "").trim() || "🏆 Featured Publication";
+
     resCard.innerHTML = `
-      <div class="dash-researcher-inner">
+      <div class="dash-researcher-inner ${featuredPub ? "" : "dash-researcher-no-pub"}">
         <img src="profile_photo.jpg" alt="${_dashEsc(fullName)}" class="dash-res-photo"
           onerror="if(this.src.indexOf('/static/')===-1){this.src='/static/profile_photo.jpg';}else{this.style.display='none';}" />
         <div style="min-width:0;">
@@ -1605,16 +1487,16 @@ function _dashRenderFeeds(cfg, dash, prof) {
           <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">🏛️ ${_dashEsc(affil)}${advisor}</div>
           <div class="dash-res-bio">${_dashEsc(shortBio)}</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchTabByName('cv')">📜 Full Academic CV →</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="switchTabByName('cv')">📜 Academic CV →</button>
             ${prof?.orcid_id ? `<a class="btn btn-outline btn-sm" href="https://orcid.org/${encodeURIComponent(prof.orcid_id)}" target="_blank" rel="noopener">🟢 ORCID ↗</a>` : ""}
-            ${prof?.scholar_id ? `<a class="btn btn-outline btn-sm" href="https://scholar.google.com/citations?user=${encodeURIComponent(prof.scholar_id)}" target="_blank" rel="noopener">🎓 Google Scholar ↗</a>` : ""}
-            <button type="button" class="btn btn-outline btn-sm strict-admin-only" onclick="openDashboardCustomizeModal()">🎨 Site Theme &amp; Dashboard</button>
+            ${prof?.scholar_id ? `<a class="btn btn-outline btn-sm" href="https://scholar.google.com/citations?user=${encodeURIComponent(prof.scholar_id)}" target="_blank" rel="noopener">🎓 Scholar ↗</a>` : ""}
+            <button type="button" class="btn btn-outline btn-sm strict-admin-only" onclick="openDashboardCustomizeModal()">⚙️ Customize</button>
           </div>
         </div>
         ${featuredPub ? `
           <div class="dash-res-pub-box">
             <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--dash-accent); margin-bottom:5px;">
-              🏆 Featured Publication (${_dashEsc(String(featuredPub.year || ""))})
+              ${_dashEsc(pubLabel)} (${_dashEsc(String(featuredPub.year || ""))})
             </div>
             <div style="font-family:'Source Serif 4', Georgia, serif; font-size:13.2px; font-weight:700; color:var(--text-main); line-height:1.38;">
               ${typeof renderScientificTitle === "function" ? renderScientificTitle(featuredPub.title) : _dashEsc(featuredPub.title)}
@@ -1652,20 +1534,17 @@ function _dashStudioRender(dash) {
   DASH_STUDIO_STATE.lastDashData = { ...safeDash, profile: prof };
   const cfg = getDashboardUiConfig(prof);
 
-  _dashApplyThemeAndOrder(cfg);
+  _dashApplyLayoutAndOrder(cfg);
   _dashRenderHero(cfg, safeDash, prof);
   _dashRenderAnnouncement(cfg);
   _dashRenderKpis(cfg, safeDash, prof);
   _dashRenderEcosystem(cfg, safeDash);
-  _dashDrawStructuresChart(cfg);
-  _dashDrawPublicationsChart(cfg, safeDash, prof);
+  _dashDrawStructuresChart();
+  _dashDrawPublicationsChart(safeDash, prof);
   _dashRenderFeeds(cfg, safeDash, prof);
 
   if (typeof initDashboardDftCard === "function") {
     initDashboardDftCard();
-  }
-  if (typeof renderAcademicCvSheet === "function" && prof && Object.keys(prof).length) {
-    try { renderAcademicCvSheet(prof); } catch (_) {}
   }
 }
 window._dashStudioRender = _dashStudioRender;
@@ -1676,8 +1555,8 @@ function dashStudioOnTabChanged(tabId) {
     if (cfg.showHeroVisual && cfg.heroStyle !== "compact") {
       _dashStartOrDrawHeroCanvas(cfg);
     }
-    _dashDrawStructuresChart(cfg);
-    _dashDrawPublicationsChart(cfg, DASH_STUDIO_STATE.lastDashData || {}, window.STATE?.profile || {});
+    _dashDrawStructuresChart();
+    _dashDrawPublicationsChart(DASH_STUDIO_STATE.lastDashData || {}, window.STATE?.profile || {});
   } else {
     _dashStopHeroAnimation();
   }
@@ -1685,7 +1564,7 @@ function dashStudioOnTabChanged(tabId) {
 window.dashStudioOnTabChanged = dashStudioOnTabChanged;
 
 // ============================================================================
-// Admin Dashboard Customization Modal (Theme, Layout, Section Order, Content)
+// Admin Comprehensive 4-Tab Dashboard Content & Layout Studio Modal
 // ============================================================================
 
 function dashSetPeekMode(on) {
@@ -1697,33 +1576,17 @@ function dashSetPeekMode(on) {
 window.dashSetPeekMode = dashSetPeekMode;
 
 function dashSwitchCustomizeTab(tabKey) {
-  DASH_STUDIO_STATE.activeCustTab = tabKey || "layout";
+  const validTabs = ["layout", "sections", "content", "modules"];
+  DASH_STUDIO_STATE.activeCustTab = validTabs.includes(tabKey) ? tabKey : "layout";
   document.querySelectorAll("#dash-customize-modal .dash-cust-tab").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-dc-tab") === DASH_STUDIO_STATE.activeCustTab);
   });
-  ["layout", "sections", "content"].forEach(k => {
+  validTabs.forEach(k => {
     const pane = document.getElementById(`dc-pane-${k}`);
     if (pane) pane.style.display = k === DASH_STUDIO_STATE.activeCustTab ? "block" : "none";
   });
 }
 window.dashSwitchCustomizeTab = dashSwitchCustomizeTab;
-
-function _dashSyncThemeSwatches(themeKey) {
-  const key = DASH_THEME_PALETTES[themeKey] ? themeKey : "amber";
-  const inp = document.getElementById("dc-theme");
-  if (inp) inp.value = key;
-  document.querySelectorAll("#dc-palette-swatches [data-dc-theme]").forEach(btn => {
-    btn.classList.toggle("active", btn.getAttribute("data-dc-theme") === key);
-  });
-  const pill = document.getElementById("dc-active-theme-pill");
-  if (pill) pill.textContent = DASH_THEME_PALETTES[key].name;
-}
-
-function dashSelectThemeSwatch(themeKey) {
-  _dashSyncThemeSwatches(themeKey);
-  dashPreviewCustomizeDraft();
-}
-window.dashSelectThemeSwatch = dashSelectThemeSwatch;
 
 function _dashRenderSectionOrderEditor() {
   const listEl = document.getElementById("dc-section-order-list");
@@ -1830,13 +1693,134 @@ window._dashSecDragLeave = _dashSecDragLeave;
 window._dashSecDrop = _dashSecDrop;
 window._dashSecDragEnd = _dashSecDragEnd;
 
+// ---------- Ecosystem Module Cards CMS Editor ----------
+
+function _dashEnsureDraftEcoCards() {
+  const draft = DASH_STUDIO_STATE.workingDraft;
+  if (!draft) return [];
+  if (!Array.isArray(draft.ecosystemCards) || !draft.ecosystemCards.length) {
+    draft.ecosystemCards = _dashClone(DASH_DEFAULT_ECOSYSTEM_CARDS);
+  }
+  return draft.ecosystemCards;
+}
+
+function _dashRenderEcoCardsEditor() {
+  const host = document.getElementById("dc-eco-cards-editor");
+  const draft = DASH_STUDIO_STATE.workingDraft;
+  if (!host || !draft) return;
+  const cards = _dashGetEffectiveEcosystemCards(draft);
+
+  host.innerHTML = cards.map((card, idx) => `
+    <div class="dash-cms-eco-item ${card.hidden ? "is-hidden" : ""}" data-eco-idx="${idx}">
+      <div class="dash-cms-eco-row">
+        <input type="text" class="form-input dash-cms-ico-inp" value="${_dashEsc(card.icon || "🔬")}"
+          title="Emoji Icon" oninput="dashUpdateEcoCardField(${idx}, 'icon', this.value)" />
+        <input type="text" class="form-input" style="flex:1; min-width:140px; font-weight:700;"
+          value="${_dashEsc(card.title || "")}" placeholder="Module Title"
+          oninput="dashUpdateEcoCardField(${idx}, 'title', this.value)" />
+        <select class="form-input" style="width:142px; flex-shrink:0;"
+          onchange="dashUpdateEcoCardField(${idx}, 'cat', this.value)">
+          <option value="computation" ${card.cat === "computation" ? "selected" : ""}>🔬 Computation</option>
+          <option value="theory" ${card.cat === "theory" ? "selected" : ""}>🎓 Theory</option>
+          <option value="research" ${card.cat === "research" ? "selected" : ""}>📚 Research</option>
+        </select>
+        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px;"
+            ${idx === 0 ? "disabled" : ""} onclick="dashMoveEcoCard(${idx}, -1)" title="Move Up">↑</button>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px;"
+            ${idx === cards.length - 1 ? "disabled" : ""} onclick="dashMoveEcoCard(${idx}, 1)" title="Move Down">↓</button>
+          <label class="dash-cust-chk" style="margin:0 2px;">
+            <input type="checkbox" ${!card.hidden ? "checked" : ""}
+              onchange="dashUpdateEcoCardField(${idx}, 'hidden', !this.checked)" />
+            <span style="font-size:11px;">Show</span>
+          </label>
+          ${cards.length > 1 ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px; color:#b91c1c;"
+            onclick="dashDeleteEcoCard(${idx})" title="Remove Card">✕</button>` : ""}
+        </div>
+      </div>
+      <div class="dash-cms-eco-row">
+        <input type="text" class="form-input" style="flex:0.85; min-width:110px;"
+          value="${_dashEsc(card.badge || "")}" placeholder="Badge (e.g. {structures} CIFs)"
+          oninput="dashUpdateEcoCardField(${idx}, 'badge', this.value)" />
+        <input type="text" class="form-input" style="flex:1; min-width:120px;"
+          value="${_dashEsc(card.action || "")}" placeholder="Button label (e.g. Open →)"
+          oninput="dashUpdateEcoCardField(${idx}, 'action', this.value)" />
+        <input type="text" class="form-input" style="flex:1; min-width:120px;"
+          value="${_dashEsc(card.target || "")}" placeholder="Tab ID or https://..."
+          oninput="dashUpdateEcoCardField(${idx}, 'target', this.value)" />
+      </div>
+      <textarea class="form-input" rows="2" placeholder="Concise module description..."
+        oninput="dashUpdateEcoCardField(${idx}, 'desc', this.value)">${_dashEsc(card.desc || "")}</textarea>
+    </div>
+  `).join("");
+}
+
+function dashUpdateEcoCardField(idx, field, value) {
+  const cards = _dashEnsureDraftEcoCards();
+  if (!cards[idx]) return;
+  cards[idx][field] = value;
+  if (field === "hidden") _dashRenderEcoCardsEditor();
+  dashPreviewCustomizeDraft();
+}
+window.dashUpdateEcoCardField = dashUpdateEcoCardField;
+
+function dashMoveEcoCard(idx, delta) {
+  const cards = _dashEnsureDraftEcoCards();
+  const next = idx + delta;
+  if (idx < 0 || next < 0 || next >= cards.length) return;
+  const [moved] = cards.splice(idx, 1);
+  cards.splice(next, 0, moved);
+  _dashRenderEcoCardsEditor();
+  dashPreviewCustomizeDraft();
+}
+window.dashMoveEcoCard = dashMoveEcoCard;
+
+function dashDeleteEcoCard(idx) {
+  const cards = _dashEnsureDraftEcoCards();
+  if (cards.length <= 1 || !cards[idx]) return;
+  cards.splice(idx, 1);
+  _dashRenderEcoCardsEditor();
+  dashPreviewCustomizeDraft();
+}
+window.dashDeleteEcoCard = dashDeleteEcoCard;
+
+function dashAddCustomEcoCard() {
+  const cards = _dashEnsureDraftEcoCards();
+  cards.push({
+    id: `custom_${Date.now()}`,
+    cat: "research",
+    icon: "🧪",
+    iconBg: "#fef3c7",
+    badge: "Custom Link",
+    title: "New Research Resource",
+    desc: "Describe a custom laboratory workflow, external repository, dataset, or tool link.",
+    action: "Open Resource →",
+    target: "literature",
+    hidden: false,
+    custom: true,
+    subpills: []
+  });
+  _dashRenderEcoCardsEditor();
+  dashPreviewCustomizeDraft();
+}
+window.dashAddCustomEcoCard = dashAddCustomEcoCard;
+
+function dashResetEcosystemCards() {
+  if (!DASH_STUDIO_STATE.workingDraft) return;
+  DASH_STUDIO_STATE.workingDraft.ecosystemCards = null;
+  _dashRenderEcoCardsEditor();
+  dashPreviewCustomizeDraft();
+  if (typeof showToast === "function") showToast("Restored the 6 default Ecosystem module cards.", "info");
+}
+window.dashResetEcosystemCards = dashResetEcosystemCards;
+
+// ---------- Modal Input Population & Collection ----------
+
 function _dashPopulateModalInputs(cfg) {
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ""); };
   const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
-  _dashSyncThemeSwatches(cfg.theme);
-  setC("dc-apply-site-wide", cfg.applyThemeSiteWide !== false);
-  setV("dc-surface-mode", cfg.surfaceMode || "theme");
-  setV("dc-corner-style", cfg.cornerStyle || "refined");
+
+  // Tab 1: Layout & Display
   setV("dc-hero-style", cfg.heroStyle);
   setV("dc-kpi-mode", cfg.kpiMode);
   setV("dc-feeds-layout", cfg.feedsLayout);
@@ -1845,13 +1829,24 @@ function _dashPopulateModalInputs(cfg) {
   setC("dc-enable-motion", cfg.enableMotion);
   setC("dc-show-hero-visual", cfg.showHeroVisual);
   setC("dc-show-eco-subpills", cfg.showEcoSubpills);
+  setC("dc-show-res-pub", cfg.showResearcherPub !== false);
 
+  // Tab 3: Hero, Buttons & Spotlight
   setV("dc-hero-eyebrow", cfg.heroEyebrow);
+  setV("dc-hero-live-text", cfg.heroLiveText || "");
   setV("dc-hero-title", cfg.heroTitle);
   setV("dc-hero-desc", cfg.heroDesc);
   setV("dc-hero-tags", (cfg.heroTags || []).join(", "));
+  setV("dc-hero-canvas-label", cfg.heroCanvasLabel || DASH_DEFAULT_UI.heroCanvasLabel);
+  setV("dc-hero-canvas-chip", cfg.heroCanvasChip || DASH_DEFAULT_UI.heroCanvasChip);
   setV("dc-hero-cta-label", cfg.heroCtaLabel);
   setV("dc-hero-cta-tab", cfg.heroCtaTab);
+
+  const qBtns = _dashNormalizeQuickButtons(cfg.heroQuickButtons);
+  for (let i = 0; i < 3; i++) {
+    setV(`dc-hero-q${i + 1}-label`, qBtns[i]?.label || "");
+    setV(`dc-hero-q${i + 1}-target`, qBtns[i]?.target || "");
+  }
 
   setC("dc-ann-enabled", cfg.announcementEnabled);
   setV("dc-ann-badge", cfg.announcementBadge);
@@ -1859,17 +1854,29 @@ function _dashPopulateModalInputs(cfg) {
   setV("dc-ann-body", cfg.announcementBody);
   setV("dc-ann-cta-label", cfg.announcementCtaLabel);
   setV("dc-ann-cta-target", cfg.announcementCtaTarget);
+
+  // Tab 4: Headings, Ecosystem Cards & Researcher Spotlight
+  const h = cfg.headings || {};
+  setV("dc-h-eco-title", h.ecoTitle || "");
+  setV("dc-h-eco-sub", h.ecoSub || "");
+  setV("dc-h-ana-title", h.anaTitle || "");
+  setV("dc-h-ana-sub", h.anaSub || "");
+  setV("dc-h-sched-title", h.schedTitle || "");
+  setV("dc-h-struct-title", h.structTitle || "");
+  setV("dc-h-news-title", h.newsTitle || "");
+  setV("dc-h-lit-title", h.litTitle || "");
+
+  setV("dc-res-bio", cfg.researcherBio || "");
+  setV("dc-res-pub-label", cfg.researcherPubLabel || "🏆 Featured Publication");
+  setV("dc-res-pub-query", cfg.researcherPubQuery || "");
 }
 
 function _dashCollectDraftFromInputs() {
-  const draft = DASH_STUDIO_STATE.workingDraft || JSON.parse(JSON.stringify(DASH_DEFAULT_UI));
+  const draft = DASH_STUDIO_STATE.workingDraft || _dashClone(DASH_DEFAULT_UI);
   const gV = (id, fb) => { const el = document.getElementById(id); return el ? el.value : fb; };
   const gC = (id, fb) => { const el = document.getElementById(id); return el ? Boolean(el.checked) : fb; };
 
-  draft.theme = gV("dc-theme", draft.theme);
-  draft.applyThemeSiteWide = gC("dc-apply-site-wide", true);
-  draft.surfaceMode = gV("dc-surface-mode", draft.surfaceMode || "theme");
-  draft.cornerStyle = gV("dc-corner-style", draft.cornerStyle || "refined");
+  // Tab 1: Layout & Display
   draft.heroStyle = gV("dc-hero-style", draft.heroStyle);
   draft.kpiMode = gV("dc-kpi-mode", draft.kpiMode);
   draft.feedsLayout = gV("dc-feeds-layout", draft.feedsLayout);
@@ -1878,14 +1885,23 @@ function _dashCollectDraftFromInputs() {
   draft.enableMotion = gC("dc-enable-motion", true);
   draft.showHeroVisual = gC("dc-show-hero-visual", true);
   draft.showEcoSubpills = gC("dc-show-eco-subpills", true);
+  draft.showResearcherPub = gC("dc-show-res-pub", true);
 
+  // Tab 3: Hero, Buttons & Spotlight
   draft.heroEyebrow = gV("dc-hero-eyebrow", "").trim() || DASH_DEFAULT_UI.heroEyebrow;
+  draft.heroLiveText = gV("dc-hero-live-text", "").trim();
   draft.heroTitle = gV("dc-hero-title", "").trim() || DASH_DEFAULT_UI.heroTitle;
   draft.heroDesc = gV("dc-hero-desc", "").trim() || DASH_DEFAULT_UI.heroDesc;
   const rawTags = gV("dc-hero-tags", "").split(",").map(s => s.trim()).filter(Boolean);
   draft.heroTags = rawTags.length ? rawTags : [...DASH_DEFAULT_UI.heroTags];
-  draft.heroCtaLabel = gV("dc-hero-cta-label", "").trim() || DASH_DEFAULT_UI.heroCtaLabel;
-  draft.heroCtaTab = gV("dc-hero-cta-tab", "castep");
+  draft.heroCanvasLabel = gV("dc-hero-canvas-label", "").trim() || DASH_DEFAULT_UI.heroCanvasLabel;
+  draft.heroCanvasChip = gV("dc-hero-canvas-chip", "").trim() || DASH_DEFAULT_UI.heroCanvasChip;
+  draft.heroCtaLabel = gV("dc-hero-cta-label", "").trim();
+  draft.heroCtaTab = gV("dc-hero-cta-tab", "castep").trim() || "castep";
+  draft.heroQuickButtons = [0, 1, 2].map(i => ({
+    label: gV(`dc-hero-q${i + 1}-label`, "").trim(),
+    target: gV(`dc-hero-q${i + 1}-target`, "").trim()
+  }));
 
   draft.announcementEnabled = gC("dc-ann-enabled", true);
   draft.announcementBadge = gV("dc-ann-badge", "").trim() || "Spotlight";
@@ -1894,11 +1910,32 @@ function _dashCollectDraftFromInputs() {
   draft.announcementCtaLabel = gV("dc-ann-cta-label", "").trim();
   draft.announcementCtaTarget = gV("dc-ann-cta-target", "").trim();
 
+  // Tab 4: Headings & Researcher Spotlight (ecosystemCards updated live in draft)
+  draft.headings = {
+    ecoTitle: gV("dc-h-eco-title", "").trim(),
+    ecoSub: gV("dc-h-eco-sub", "").trim(),
+    anaTitle: gV("dc-h-ana-title", "").trim(),
+    anaSub: gV("dc-h-ana-sub", "").trim(),
+    schedTitle: gV("dc-h-sched-title", "").trim(),
+    structTitle: gV("dc-h-struct-title", "").trim(),
+    newsTitle: gV("dc-h-news-title", "").trim(),
+    litTitle: gV("dc-h-lit-title", "").trim()
+  };
+  draft.researcherBio = gV("dc-res-bio", "").trim();
+  draft.researcherPubLabel = gV("dc-res-pub-label", "").trim() || "🏆 Featured Publication";
+  draft.researcherPubQuery = gV("dc-res-pub-query", "").trim();
+
   // Keep announcement visibility in sync with checkbox
   const hSet = new Set(draft.hiddenSections || []);
   if (draft.announcementEnabled) hSet.delete("announcement");
   else hSet.add("announcement");
   draft.hiddenSections = Array.from(hSet);
+
+  // Strip obsolete site-theme fields if loaded from an older saved snapshot
+  delete draft.theme;
+  delete draft.applyThemeSiteWide;
+  delete draft.surfaceMode;
+  delete draft.cornerStyle;
 
   DASH_STUDIO_STATE.workingDraft = draft;
   return draft;
@@ -1913,6 +1950,7 @@ function dashApplyLayoutPreset(preset) {
     draft.density = "comfortable";
     draft.showHeroVisual = true;
     draft.showEcoSubpills = true;
+    draft.showResearcherPub = true;
     draft.hiddenSections = [];
     draft.announcementEnabled = true;
     draft.sectionOrder = [...DASH_DEFAULT_UI.sectionOrder];
@@ -1933,6 +1971,7 @@ function dashApplyLayoutPreset(preset) {
     draft.density = "comfortable";
     draft.showHeroVisual = true;
     draft.showEcoSubpills = true;
+    draft.showResearcherPub = true;
     draft.announcementEnabled = true;
     draft.hiddenSections = [];
     draft.sectionOrder = ["hero", "dft_course", "ecosystem", "kpis", "researcher", "analytics", "news_spotlight", "feeds_pair", "literature", "announcement", "admin_users"];
@@ -1952,13 +1991,14 @@ function openDashboardCustomizeModal(initialTab = "layout") {
   if (!window.STATE.profile) window.STATE.profile = {};
   if (!DASH_STUDIO_STATE.originalSnapshot) {
     DASH_STUDIO_STATE.originalSnapshot = window.STATE.profile.skills?._dashboard_ui
-      ? JSON.parse(JSON.stringify(window.STATE.profile.skills._dashboard_ui))
+      ? _dashClone(window.STATE.profile.skills._dashboard_ui)
       : null;
   }
   const cur = getDashboardUiConfig(window.STATE.profile);
-  DASH_STUDIO_STATE.workingDraft = JSON.parse(JSON.stringify(cur));
+  DASH_STUDIO_STATE.workingDraft = _dashClone(cur);
   _dashPopulateModalInputs(DASH_STUDIO_STATE.workingDraft);
   _dashRenderSectionOrderEditor();
+  _dashRenderEcoCardsEditor();
   dashSwitchCustomizeTab(initialTab);
   modal.classList.add("open");
 }
@@ -1968,17 +2008,18 @@ function dashPreviewCustomizeDraft() {
   if (!window.STATE) return;
   if (!window.STATE.profile) window.STATE.profile = {};
   const draft = _dashCollectDraftFromInputs();
-  window.STATE.profile.skills = { ...(window.STATE.profile.skills || {}), _dashboard_ui: JSON.parse(JSON.stringify(draft)) };
+  window.STATE.profile.skills = { ...(window.STATE.profile.skills || {}), _dashboard_ui: _dashClone(draft) };
   _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
 }
 window.dashPreviewCustomizeDraft = dashPreviewCustomizeDraft;
 
 function dashResetDefaultUiConfig() {
-  DASH_STUDIO_STATE.workingDraft = JSON.parse(JSON.stringify(DASH_DEFAULT_UI));
+  DASH_STUDIO_STATE.workingDraft = _dashClone(DASH_DEFAULT_UI);
   _dashPopulateModalInputs(DASH_STUDIO_STATE.workingDraft);
   _dashRenderSectionOrderEditor();
+  _dashRenderEcoCardsEditor();
   dashPreviewCustomizeDraft();
-  if (typeof showToast === "function") showToast("Reset Site Theme & Dashboard settings to defaults (click Save & Sync to persist).", "info");
+  if (typeof showToast === "function") showToast("Reset all Dashboard content & layout settings to defaults (click Save & Sync to persist).", "info");
 }
 window.dashResetDefaultUiConfig = dashResetDefaultUiConfig;
 
@@ -1989,7 +2030,7 @@ function dashCancelCustomizeModal() {
   if (window.STATE?.profile) {
     const nextSkills = { ...(window.STATE.profile.skills || {}) };
     if (orig) {
-      nextSkills._dashboard_ui = JSON.parse(JSON.stringify(orig));
+      nextSkills._dashboard_ui = _dashClone(orig);
     } else {
       delete nextSkills._dashboard_ui;
     }
@@ -2009,7 +2050,7 @@ async function saveDashboardCustomizeModal() {
   draft._savedAtMs = Date.now();
   window.STATE.profile.skills = {
     ...(window.STATE.profile.skills || {}),
-    _dashboard_ui: JSON.parse(JSON.stringify(draft))
+    _dashboard_ui: _dashClone(draft)
   };
   try {
     localStorage.setItem(DASH_UI_STORAGE_KEY, JSON.stringify(draft));
@@ -2032,7 +2073,7 @@ async function saveDashboardCustomizeModal() {
     saveStaticDb();
   }
   if (typeof showToast === "function") {
-    showToast("✅ Saved Global Website Theme & Dashboard settings! Syncing to cloud...", "success");
+    showToast("✅ Saved Dashboard content & layout settings! Syncing to cloud...", "success");
   }
 }
 window.saveDashboardCustomizeModal = saveDashboardCustomizeModal;
@@ -2043,7 +2084,5 @@ document.addEventListener("visibilitychange", () => {
   else dashStudioOnTabChanged(document.querySelector(".tab-pane.active")?.id?.replace("tab-", "") || "");
 });
 
-// Immediately apply cached Site-Wide Theme on boot (zero flash across all tabs)
-try {
-  applySiteWideTheme(getDashboardUiConfig());
-} catch (_) {}
+// Immediately ensure pure Academic Amber on boot (clearing any legacy multi-theme cache)
+_dashCleanLegacySiteTheme();
