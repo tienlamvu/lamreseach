@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T12:35:03.975Z",
+  "exported_at": "2026-12-21T12:53:34.095Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -4700,8 +4700,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-21 21:18:50",
-      "lastUpdatedAt": "2026-12-21 21:35:03",
-      "updatedAtMs": 1797856503010,
+      "lastUpdatedAt": "2026-12-21 21:53:33",
+      "updatedAtMs": 1797857613618,
       "workspace": {
         "papers": [],
         "structures": [],
