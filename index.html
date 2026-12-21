@@ -5,12 +5,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <!-- Zero-Flash Synchronous Pre-Paint Site Theme Hydrator (v332) -->
+  <!-- Zero-Flash Synchronous Pre-Paint Site Theme Hydrator (v333) -->
   <script>
     (function () {
       try {
         var doc = document.documentElement;
-        var rawSnap = localStorage.getItem("matsci_site_theme_css_v1");
+        var rawSnap = localStorage.getItem("matsci_site_theme_css_v2");
         if (rawSnap) {
           var snap = JSON.parse(rawSnap);
           if (snap && snap.vars && typeof snap.vars === "object") {
@@ -30,13 +30,13 @@
         var cfg = JSON.parse(rawCfg);
         if (!cfg || cfg.applyThemeSiteWide === false) return;
         var P = {
-          amber:    { bgBody:"#f7f1e8", bgCard:"#fffdf9", bgSubtle:"#faf6ef", border:"#e4d8c8", bgHeader:"#241913", bgNav:"#31231a", navBorderBottom:"#1d140e", textMain:"#2a1f18", textSecondary:"#5c493c", textMuted:"#847062", primary:"#b45309", primaryHover:"#92400e", primarySoft:"#fdf3dc", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #d97706, #9b3824)", navActiveBg:"linear-gradient(135deg, #c2591a, #b45309)", navActiveShadow:"0 2px 10px rgba(180, 83, 9, 0.42)", navHoverBg:"rgba(253, 230, 138, 0.12)", navDropHoverBg:"#fff7ed", navDropActiveBg:"#ffedd5", navDropActiveFg:"#9a3412", headerChipBg:"rgba(217, 119, 6, 0.20)", headerChipBorder:"rgba(245, 158, 11, 0.55)", headerChipFg:"#fde68a", accent:"#b45309", accentDark:"#78350f", accentSoft:"#fef3c7", heroBg:"linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)", glow:"rgba(217, 119, 6, 0.18)" },
-          sapphire: { bgBody:"#f1f5f9", bgCard:"#ffffff", bgSubtle:"#f8fafc", border:"#dbe3ef", bgHeader:"#0f172a", bgNav:"#1e293b", navBorderBottom:"#0b1120", textMain:"#0f172a", textSecondary:"#334155", textMuted:"#64748b", primary:"#1d4ed8", primaryHover:"#1e40af", primarySoft:"#dbeafe", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #2563eb, #1e3a8a)", navActiveBg:"linear-gradient(135deg, #2563eb, #1d4ed8)", navActiveShadow:"0 2px 10px rgba(37, 99, 235, 0.42)", navHoverBg:"rgba(191, 219, 254, 0.12)", navDropHoverBg:"#eff6ff", navDropActiveBg:"#dbeafe", navDropActiveFg:"#1e40af", headerChipBg:"rgba(59, 130, 246, 0.22)", headerChipBorder:"rgba(96, 165, 250, 0.55)", headerChipFg:"#dbeafe", accent:"#1d4ed8", accentDark:"#1e3a8a", accentSoft:"#dbeafe", heroBg:"linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #1e40af 100%)", glow:"rgba(37, 99, 235, 0.18)" },
-          emerald:  { bgBody:"#f0f7f5", bgCard:"#ffffff", bgSubtle:"#f4faf8", border:"#d0e4e0", bgHeader:"#062825", bgNav:"#0d3b36", navBorderBottom:"#041c1a", textMain:"#0f2926", textSecondary:"#2f534e", textMuted:"#5c7c77", primary:"#0f766e", primaryHover:"#115e59", primarySoft:"#ccfbf1", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #14b8a6, #0f766e)", navActiveBg:"linear-gradient(135deg, #0d9488, #0f766e)", navActiveShadow:"0 2px 10px rgba(15, 118, 110, 0.42)", navHoverBg:"rgba(153, 246, 228, 0.12)", navDropHoverBg:"#f0fdfa", navDropActiveBg:"#ccfbf1", navDropActiveFg:"#115e59", headerChipBg:"rgba(20, 184, 166, 0.22)", headerChipBorder:"rgba(45, 212, 191, 0.52)", headerChipFg:"#ccfbf1", accent:"#0f766e", accentDark:"#134e4a", accentSoft:"#ccfbf1", heroBg:"linear-gradient(135deg, #062825 0%, #0f3f3a 54%, #0f766e 100%)", glow:"rgba(13, 148, 136, 0.18)" },
-          crimson:  { bgBody:"#f8f3f2", bgCard:"#fffdfd", bgSubtle:"#faf5f5", border:"#e8d7d6", bgHeader:"#271216", bgNav:"#3c1b22", navBorderBottom:"#1d0c10", textMain:"#2a1418", textSecondary:"#5e3a41", textMuted:"#88676d", primary:"#991b1b", primaryHover:"#7f1d1d", primarySoft:"#fee2e2", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #dc2626, #881337)", navActiveBg:"linear-gradient(135deg, #b91c1c, #991b1b)", navActiveShadow:"0 2px 10px rgba(153, 27, 27, 0.42)", navHoverBg:"rgba(254, 202, 202, 0.12)", navDropHoverBg:"#fef2f2", navDropActiveBg:"#fee2e2", navDropActiveFg:"#991b1b", headerChipBg:"rgba(225, 29, 72, 0.22)", headerChipBorder:"rgba(251, 113, 133, 0.52)", headerChipFg:"#ffe4e6", accent:"#991b1b", accentDark:"#7f1d1d", accentSoft:"#fee2e2", heroBg:"linear-gradient(135deg, #271216 0%, #4c1d24 54%, #881337 100%)", glow:"rgba(190, 24, 93, 0.18)" },
-          graphite: { bgBody:"#f4f5f7", bgCard:"#ffffff", bgSubtle:"#f8fafc", border:"#dde2e8", bgHeader:"#111827", bgNav:"#1f2937", navBorderBottom:"#090d16", textMain:"#111827", textSecondary:"#374151", textMuted:"#6b7280", primary:"#334155", primaryHover:"#1e293b", primarySoft:"#e2e8f0", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #475569, #0f172a)", navActiveBg:"linear-gradient(135deg, #475569, #1e293b)", navActiveShadow:"0 2px 10px rgba(30, 41, 59, 0.42)", navHoverBg:"rgba(226, 232, 240, 0.12)", navDropHoverBg:"#f1f5f9", navDropActiveBg:"#e2e8f0", navDropActiveFg:"#1e293b", headerChipBg:"rgba(148, 163, 184, 0.22)", headerChipBorder:"rgba(203, 213, 225, 0.45)", headerChipFg:"#f1f5f9", accent:"#334155", accentDark:"#0f172a", accentSoft:"#e2e8f0", heroBg:"linear-gradient(135deg, #090d16 0%, #1e293b 58%, #334155 100%)", glow:"rgba(71, 85, 105, 0.18)" }
+          amber:    { bgBody:"#f7f1e8", bgCard:"#fffdf9", bgSubtle:"#faf6ef", bgMuted:"#f2ebe0", border:"#e4d8c8", borderStrong:"#d4c3ad", bgHeader:"#241913", bgNav:"#31231a", bgDarkPill:"#332319", navBorderBottom:"#1d140e", textMain:"#2a1f18", textSecondary:"#5c493c", textMuted:"#847062", primary:"#b45309", primaryHover:"#92400e", primaryDeep:"#78350f", primaryBright:"#d97706", primarySoft:"#fdf3dc", primaryTint:"#fffbeb", primaryBorder:"#f0c987", primaryRing:"rgba(180, 83, 9, 0.16)", linkColor:"#9a3412", linkHover:"#7c2d12", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #d97706, #9b3824)", navActiveBg:"linear-gradient(135deg, #c2591a, #b45309)", navActiveShadow:"0 2px 10px rgba(180, 83, 9, 0.42)", navHoverBg:"rgba(253, 230, 138, 0.12)", navDropHoverBg:"#fff7ed", navDropActiveBg:"#ffedd5", navDropActiveFg:"#9a3412", headerChipBg:"rgba(217, 119, 6, 0.20)", headerChipBorder:"rgba(245, 158, 11, 0.55)", headerChipFg:"#fde68a", accent:"#b45309", accentDark:"#78350f", accentSoft:"#fef3c7", heroBg:"linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)", glow:"rgba(217, 119, 6, 0.18)" },
+          sapphire: { bgBody:"#f1f5f9", bgCard:"#ffffff", bgSubtle:"#f8fafc", bgMuted:"#eef2f7", border:"#dbe3ef", borderStrong:"#c4d1e3", bgHeader:"#0f172a", bgNav:"#1e293b", bgDarkPill:"#1e293b", navBorderBottom:"#0b1120", textMain:"#0f172a", textSecondary:"#334155", textMuted:"#64748b", primary:"#1d4ed8", primaryHover:"#1e40af", primaryDeep:"#1e3a8a", primaryBright:"#2563eb", primarySoft:"#dbeafe", primaryTint:"#eff6ff", primaryBorder:"#bfdbfe", primaryRing:"rgba(29, 78, 216, 0.16)", linkColor:"#1d4ed8", linkHover:"#1e3a8a", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #2563eb, #1e3a8a)", navActiveBg:"linear-gradient(135deg, #2563eb, #1d4ed8)", navActiveShadow:"0 2px 10px rgba(37, 99, 235, 0.42)", navHoverBg:"rgba(191, 219, 254, 0.12)", navDropHoverBg:"#eff6ff", navDropActiveBg:"#dbeafe", navDropActiveFg:"#1e40af", headerChipBg:"rgba(59, 130, 246, 0.22)", headerChipBorder:"rgba(96, 165, 250, 0.55)", headerChipFg:"#dbeafe", accent:"#1d4ed8", accentDark:"#1e3a8a", accentSoft:"#dbeafe", heroBg:"linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #1e40af 100%)", glow:"rgba(37, 99, 235, 0.18)" },
+          emerald:  { bgBody:"#f0f7f5", bgCard:"#ffffff", bgSubtle:"#f4faf8", bgMuted:"#e7f2ef", border:"#d0e4e0", borderStrong:"#b5d3cd", bgHeader:"#062825", bgNav:"#0d3b36", bgDarkPill:"#0f3b36", navBorderBottom:"#041c1a", textMain:"#0f2926", textSecondary:"#2f534e", textMuted:"#5c7c77", primary:"#0f766e", primaryHover:"#115e59", primaryDeep:"#134e4a", primaryBright:"#0d9488", primarySoft:"#ccfbf1", primaryTint:"#f0fdfa", primaryBorder:"#99f6e4", primaryRing:"rgba(15, 118, 110, 0.16)", linkColor:"#0f766e", linkHover:"#134e4a", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #14b8a6, #0f766e)", navActiveBg:"linear-gradient(135deg, #0d9488, #0f766e)", navActiveShadow:"0 2px 10px rgba(15, 118, 110, 0.42)", navHoverBg:"rgba(153, 246, 228, 0.12)", navDropHoverBg:"#f0fdfa", navDropActiveBg:"#ccfbf1", navDropActiveFg:"#115e59", headerChipBg:"rgba(20, 184, 166, 0.22)", headerChipBorder:"rgba(45, 212, 191, 0.52)", headerChipFg:"#ccfbf1", accent:"#0f766e", accentDark:"#134e4a", accentSoft:"#ccfbf1", heroBg:"linear-gradient(135deg, #062825 0%, #0f3f3a 54%, #0f766e 100%)", glow:"rgba(13, 148, 136, 0.18)" },
+          crimson:  { bgBody:"#f8f3f2", bgCard:"#fffdfd", bgSubtle:"#faf5f5", bgMuted:"#f3e9e9", border:"#e8d7d6", borderStrong:"#d8bdbc", bgHeader:"#271216", bgNav:"#3c1b22", bgDarkPill:"#3b1720", navBorderBottom:"#1d0c10", textMain:"#2a1418", textSecondary:"#5e3a41", textMuted:"#88676d", primary:"#991b1b", primaryHover:"#7f1d1d", primaryDeep:"#691418", primaryBright:"#b91c1c", primarySoft:"#fee2e2", primaryTint:"#fef2f2", primaryBorder:"#fecaca", primaryRing:"rgba(153, 27, 27, 0.16)", linkColor:"#991b1b", linkHover:"#691418", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #dc2626, #881337)", navActiveBg:"linear-gradient(135deg, #b91c1c, #991b1b)", navActiveShadow:"0 2px 10px rgba(153, 27, 27, 0.42)", navHoverBg:"rgba(254, 202, 202, 0.12)", navDropHoverBg:"#fef2f2", navDropActiveBg:"#fee2e2", navDropActiveFg:"#991b1b", headerChipBg:"rgba(225, 29, 72, 0.22)", headerChipBorder:"rgba(251, 113, 133, 0.52)", headerChipFg:"#ffe4e6", accent:"#991b1b", accentDark:"#7f1d1d", accentSoft:"#fee2e2", heroBg:"linear-gradient(135deg, #271216 0%, #4c1d24 54%, #881337 100%)", glow:"rgba(190, 24, 93, 0.18)" },
+          graphite: { bgBody:"#f4f5f7", bgCard:"#ffffff", bgSubtle:"#f8fafc", bgMuted:"#eef0f3", border:"#dde2e8", borderStrong:"#c7cfd9", bgHeader:"#111827", bgNav:"#1f2937", bgDarkPill:"#1f2937", navBorderBottom:"#090d16", textMain:"#111827", textSecondary:"#374151", textMuted:"#6b7280", primary:"#334155", primaryHover:"#1e293b", primaryDeep:"#0f172a", primaryBright:"#475569", primarySoft:"#e2e8f0", primaryTint:"#f1f5f9", primaryBorder:"#cbd5e1", primaryRing:"rgba(51, 65, 85, 0.16)", linkColor:"#1e3a5f", linkHover:"#0f172a", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #475569, #0f172a)", navActiveBg:"linear-gradient(135deg, #475569, #1e293b)", navActiveShadow:"0 2px 10px rgba(30, 41, 59, 0.42)", navHoverBg:"rgba(226, 232, 240, 0.12)", navDropHoverBg:"#f1f5f9", navDropActiveBg:"#e2e8f0", navDropActiveFg:"#1e293b", headerChipBg:"rgba(148, 163, 184, 0.22)", headerChipBorder:"rgba(203, 213, 225, 0.45)", headerChipFg:"#f1f5f9", accent:"#334155", accentDark:"#0f172a", accentSoft:"#e2e8f0", heroBg:"linear-gradient(135deg, #090d16 0%, #1e293b 58%, #334155 100%)", glow:"rgba(71, 85, 105, 0.18)" }
         };
-        var S = { crisp:{bgBody:"#f4f6f9",bgCard:"#ffffff",bgSubtle:"#f8fafc",border:"#dde4ee"}, ivory:{bgBody:"#f8f6f2",bgCard:"#ffffff",bgSubtle:"#faf8f4",border:"#e5dfd5"}, warm:{bgBody:"#f7f1e8",bgCard:"#fffdf9",bgSubtle:"#faf6ef",border:"#e4d8c8"} };
+        var S = { crisp:{bgBody:"#f4f6f9",bgCard:"#ffffff",bgSubtle:"#f8fafc",bgMuted:"#eef2f7",border:"#dde4ee",borderStrong:"#c5d1e0"}, ivory:{bgBody:"#f8f6f2",bgCard:"#ffffff",bgSubtle:"#faf8f4",bgMuted:"#f1ede5",border:"#e5dfd5",borderStrong:"#d3c9b9"}, warm:{bgBody:"#f7f1e8",bgCard:"#fffdf9",bgSubtle:"#faf6ef",bgMuted:"#f2ebe0",border:"#e4d8c8",borderStrong:"#d4c3ad"} };
         var C = { crisp:{md:"6px",lg:"8px"}, refined:{md:"10px",lg:"14px"}, soft:{md:"12px",lg:"16px"} };
         var tk = P[cfg.theme] ? cfg.theme : "amber";
         var p = P[tk], s = S[cfg.surfaceMode] || null, c = C[cfg.cornerStyle] || C.refined;
@@ -45,10 +45,13 @@
         doc.setAttribute("data-site-corners", cfg.cornerStyle || "refined");
         doc.style.backgroundColor = bBg;
         var m = {
-          "--bg-body": bBg, "--bg-card": s ? s.bgCard : p.bgCard, "--bg-subtle": s ? s.bgSubtle : p.bgSubtle, "--border-color": s ? s.border : p.border,
-          "--bg-header": p.bgHeader, "--bg-nav": p.bgNav, "--nav-border-bottom": p.navBorderBottom,
+          "--bg-body": bBg, "--bg-card": s ? s.bgCard : p.bgCard, "--bg-subtle": s ? s.bgSubtle : p.bgSubtle, "--bg-muted": s ? s.bgMuted : p.bgMuted,
+          "--border-color": s ? s.border : p.border, "--border-strong": s ? s.borderStrong : p.borderStrong,
+          "--bg-header": p.bgHeader, "--bg-nav": p.bgNav, "--bg-dark-pill": p.bgDarkPill, "--nav-border-bottom": p.navBorderBottom,
           "--text-main": p.textMain, "--text-secondary": p.textSecondary, "--text-muted": p.textMuted,
-          "--primary": p.primary, "--primary-hover": p.primaryHover, "--primary-soft": p.primarySoft, "--accent-teal": p.accentTeal,
+          "--primary": p.primary, "--primary-hover": p.primaryHover, "--primary-deep": p.primaryDeep, "--primary-bright": p.primaryBright,
+          "--primary-soft": p.primarySoft, "--primary-tint": p.primaryTint, "--primary-border": p.primaryBorder, "--primary-ring": p.primaryRing,
+          "--link-color": p.linkColor, "--link-hover": p.linkHover, "--accent-teal": p.accentTeal,
           "--brand-grad": p.brandGrad, "--nav-active-bg": p.navActiveBg, "--nav-active-shadow": p.navActiveShadow, "--nav-hover-bg": p.navHoverBg,
           "--nav-drop-hover-bg": p.navDropHoverBg, "--nav-drop-active-bg": p.navDropActiveBg, "--nav-drop-active-fg": p.navDropActiveFg,
           "--header-chip-bg": p.headerChipBg, "--header-chip-border": p.headerChipBorder, "--header-chip-fg": p.headerChipFg,
@@ -59,8 +62,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=332"
-    onerror="this.href='/static/styles.css?v=332'" />
+  <link rel="stylesheet" href="styles.css?v=333"
+    onerror="this.href='/static/styles.css?v=333'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -361,7 +364,7 @@
       <section id="tab-dashboard" class="tab-pane active dash-studio-root">
         <!-- Fallback Admin Bar (auto-shown to Admin only when Hero section is hidden so Admin can always customize) -->
         <div id="dash-admin-mini-bar" class="dash-admin-mini-bar strict-admin-only" style="display:none;">
-          <div style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:#78350f;">
+          <div style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:var(--primary-deep);">
             <span>⚙️ Dashboard Studio (Admin Mode)</span>
             <span style="font-weight:500; color:var(--text-muted);">Hero banner is currently hidden</span>
           </div>
@@ -530,7 +533,7 @@
                   </select>
                 </div>
                 <div class="admin-dash-users-controls">
-                  <span id="admin-dash-users-filter-count" style="font-size:11.5px; font-weight:700; color:#786354;"></span>
+                  <span id="admin-dash-users-filter-count" style="font-size:11.5px; font-weight:700; color:var(--text-muted);"></span>
                   <div class="mp-view-segmented">
                     <button type="button" class="mp-seg-btn active" id="btn-admin-users-view-cards"
                       onclick="setAdminDashUsersViewMode('cards')" title="Card Grid View">Cards</button>
@@ -892,7 +895,7 @@
 
           <!-- Bottom Navigation Bar -->
           <div class="news-article-bottom-bar"
-            style="margin-top:28px; padding-top:18px; border-top:1px solid #ebd8c1; display:flex; justify-content:space-between; align-items:center;">
+            style="margin-top:28px; padding-top:18px; border-top:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
             <button type="button" class="btn btn-outline news-back-btn" onclick="closeNewsFullArticleView()">
               ← Back to All Articles
             </button>
@@ -1136,7 +1139,7 @@
                 <option value="ALL">🛡️ All Audiences</option>
               </select>
               <select id="paper-folder-filter" class="strict-admin-only" onchange="renderPapersList()"
-                style="height:28px; padding:2px 8px; border:1px solid #d9bf9f; background:#faf4ea; color:#7c2d12; font-weight:600; border-radius:6px; font-size:11.8px;"
+                style="height:28px; padding:2px 8px; border:1px solid var(--primary-border); background:var(--bg-subtle); color:var(--primary-deep); font-weight:600; border-radius:6px; font-size:11.8px;"
                 title="Filter by Admin Library or User Private Folder">
                 <option value="ALL">All User Folders</option>
               </select>
@@ -1144,7 +1147,7 @@
             </div>
 
             <!-- Context Banner (Duplicates / Trash Actions) -->
-            <div id="rm-context-banner" style="display:none; padding:8px 16px; background:#fffbeb; border-bottom:1px solid #fde68a; font-size:12.2px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;"></div>
+            <div id="rm-context-banner" style="display:none; padding:8px 16px; background:var(--primary-tint); border-bottom:1px solid var(--primary-border); font-size:12.2px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;"></div>
 
             <!-- Reference Table / Detailed Cards Area -->
             <div class="rm-table-wrap">
@@ -1178,7 +1181,7 @@
 
                 <!-- Batch Favorite -->
                 <button type="button" class="btn btn-outline btn-sm admin-only"
-                  style="background:rgba(255,255,255,0.08); color:#fde68a; border-color:#475569;"
+                  style="background:rgba(255,255,255,0.08); color:var(--primary-border); border-color:#475569;"
                   onclick="rmBatchToggleFavorite(true)">⭐ Favorite</button>
 
                 <!-- Batch Status -->
@@ -1322,20 +1325,20 @@
 
         <!-- Live Google Calendar Connection Drawer (Zero-OAuth-403 Direct iCal / Public Email Sync) -->
         <div id="gcal-import-drawer" class="card"
-          style="display:none; background:#faf5ec; border:1px solid #d9bf9f; margin-bottom:14px;">
+          style="display:none; background:var(--bg-subtle); border:1px solid var(--primary-border); margin-bottom:14px;">
           <div class="card-header" style="margin-bottom:8px; flex-wrap:wrap; gap:8px;">
             <div>
-              <div class="card-title" style="font-size:14px; color:#7c2d12;">Connect Personal Google Calendar (<span
+              <div class="card-title" style="font-size:14px; color:var(--primary-deep);">Connect Personal Google Calendar (<span
                   id="gcal-drawer-email-label">lamvt.skku@gmail.com</span>)</div>
-              <div style="font-size:12px; color:#5c493c; line-height:1.45; margin-top:2px;">
+              <div style="font-size:12px; color:var(--text-secondary); line-height:1.45; margin-top:2px;">
                 <strong>Option A (Keep Calendar Private):</strong> Open <a
                   href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener noreferrer"
-                  style="color:#9a3412; font-weight:700; text-decoration:underline;">Google Calendar Settings ↗</a>
+                  style="color:var(--link-color); font-weight:700; text-decoration:underline;">Google Calendar Settings ↗</a>
                 &rarr; click your calendar on the left &rarr; copy <strong>"Secret address in iCal format"</strong> and
                 paste below (saved permanently for auto-sync).<br />
                 <strong>Option B (Sync by Email Alone):</strong> In <a
                   href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank" rel="noopener noreferrer"
-                  style="color:#9a3412; font-weight:700; text-decoration:underline;">Google Calendar Settings ↗</a>,
+                  style="color:var(--link-color); font-weight:700; text-decoration:underline;">Google Calendar Settings ↗</a>,
                 check <strong>"Make available to public"</strong> &rarr; then simply click <strong>Sync Google</strong>.
               </div>
             </div>
@@ -1344,7 +1347,7 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input type="text" id="gcal-ics-url-input"
               placeholder="Paste Google Calendar 'Secret address in iCal format' (https://calendar.google.com/calendar/ical/.../basic.ics)..."
-              style="flex:1; min-width:220px; padding:7px 11px; border:1px solid #d4bfa4; border-radius:6px; font-size:12.5px; background:#fffdf9;"
+              style="flex:1; min-width:220px; padding:7px 11px; border:1px solid var(--border-strong); border-radius:6px; font-size:12.5px; background:var(--bg-card);"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); handleGcalIcsUrlFetch();}" />
             <button type="button" class="btn btn-primary btn-sm" onclick="handleGcalIcsUrlFetch()">Save &amp; Sync
               Live</button>
@@ -1396,7 +1399,7 @@
 
           <div class="cal-pro-legend-bar">
             <div id="cal-legend-items" class="cal-legend-items"></div>
-            <div id="cal-active-count-label" style="font-weight:700; color:#7c2d12; white-space:nowrap;"></div>
+            <div id="cal-active-count-label" style="font-weight:700; color:var(--primary-deep); white-space:nowrap;"></div>
           </div>
 
           <div class="cal-stage-wrap">
@@ -1545,7 +1548,7 @@
 
         <!-- Collapsible CIF Upload Panel (Admin Only — toggled from top bar to keep workspace clutter-free) -->
         <div id="cif-upload-panel" class="card admin-only"
-          style="display:none; background:#faf5ed; border:1px solid #dfd2bf; padding:14px 16px; margin-bottom:12px;">
+          style="display:none; background:#faf5ed; border:1px solid var(--border-color); padding:14px 16px; margin-bottom:12px;">
           <div
             style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
             <div>
@@ -1564,7 +1567,7 @@
               onchange="handleCifFileSelect(event)" />
             <div style="font-weight:600; font-size:13px; color:#3d2b1f;">Drop one or multiple *.cif files here, or click
               to browse</div>
-            <div style="font-size:11.5px; color:#786354; margin-top:2px;">Auto-assigns unique Structure ID (CD-XXXX),
+            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Auto-assigns unique Structure ID (CD-XXXX),
               detects duplicates &amp; classifies folders</div>
           </div>
 
@@ -3594,7 +3597,7 @@
                       onclick="switchCastepStagePane('transport')"
                       title="Analyze Carrier Effective Mass (m*e, m*h), Mobility &amp; Drude Relaxation Time">⚡ m* &amp; Drude →</button>
                     <button type="button" class="btn btn-outline btn-sm"
-                      style="color:#b45309; border-color:#fde68a; background:#fffbeb;"
+                      style="color:var(--primary); border-color:var(--primary-border); background:var(--primary-tint);"
                       onclick="switchCastepStagePane('stoner')"
                       title="Calculate Exchange Splitting (Δex), Spin Polarization P(EF), Magnetic Moment &amp; Stoner Criterion"><span>🧭 Stoner &amp; P(E<sub>F</sub>) →</span></button>
                   </div>
@@ -7380,7 +7383,7 @@
                     onclick="loadPolSweepDemo()"
                     title="Load 9-point Janus MoSSe E-Field Sweep (E=0 Berry + E≠0 Energy ∂E_tot/∂Ez, Charge ρ̄(z) &amp; Potential ΔΦ)">✨ MoSSe E-Field</button>
                   <button type="button" class="btn btn-outline btn-sm pd-action-btn"
-                    style="border-color:#b45309; color:#b45309;"
+                    style="border-color:var(--primary); color:var(--primary);"
                     onclick="loadPolFeSwitchingDemo()"
                     title="Load 11-image 2D Ferroelectric α-In₂Se₃ Double-Well Switching Pathway (−P_s → PE saddle → +P_s, E_b = 66.4 meV/f.u.)">🔄 FE Switch Demo</button>
                 </div>
@@ -8727,7 +8730,7 @@
                     <option value="batio3_fe">BaTiO₃ (Pm-3m vs. P4mm)</option>
                     <option value="al2o3_corundum">α-Al₂O₃ (Corundum Ref.)</option>
                   </select>
-                  <button type="button" class="pd-side-mini-btn" style="border-color:#b45309; color:#92400e;"
+                  <button type="button" class="pd-side-mini-btn" style="border-color:var(--primary); color:var(--primary-hover);"
                     onclick="loadXrdDemoPreset()" title="Load benchmark preset">✨ Demo</button>
                 </div>
               </div>
@@ -8971,7 +8974,7 @@
 
             <!-- 4-Card Crystallographic KPI Grid -->
             <div class="xrd-kpi-grid">
-              <div class="tr-kpi-card" style="border-top-color:#b45309;">
+              <div class="tr-kpi-card" style="border-top-color:var(--primary);">
                 <div class="tr-kpi-hd">Phase &amp; Symmetry</div>
                 <div id="xrd-kpi-phase" class="tr-kpi-main">—</div>
                 <div id="xrd-kpi-phase-rows" class="tr-kpi-grid-rows">Load a structure to inspect space group &amp; Z.</div>
@@ -9202,7 +9205,7 @@
                     <option value="tetragonal_l10_fept">Tetragonal L1₀-FePt (Bulk PMA)</option>
                     <option value="cubic_bcc_fe">Cubic BCC Fe ([100]/[110]/[111])</option>
                   </select>
-                  <button type="button" class="pd-side-mini-btn" style="border-color:#b45309; color:#92400e;"
+                  <button type="button" class="pd-side-mini-btn" style="border-color:var(--primary); color:var(--primary-hover);"
                     onclick="loadMaeDemoPreset()" title="Load benchmark MAE dataset">✨ Demo</button>
                 </div>
               </div>
@@ -9346,10 +9349,10 @@
             <div class="pd-stage-summary-strip">
               <span>Analyzes magnetocrystalline anisotropy (MAE), polar/azimuthal angular energy landscapes, electric-field VCMA modulation, Bruno spin-orbit coupling, and dipolar shape anisotropy from CASTEP runs.</span>
             </div>
-            <div id="mae-diagnostic-banner" style="display:none; margin-bottom:10px; padding:9px 13px; border-radius:9px; border:1px solid #f59e0b; background:#fffbeb; color:#78350f; font-size:12px; line-height:1.48;"></div>
+            <div id="mae-diagnostic-banner" style="display:none; margin-bottom:10px; padding:9px 13px; border-radius:9px; border:1px solid var(--primary-bright); background:var(--primary-tint); color:var(--primary-deep); font-size:12px; line-height:1.48;"></div>
 
             <div class="xrd-kpi-grid">
-              <div class="tr-kpi-card" style="border-top-color:#b45309;">
+              <div class="tr-kpi-card" style="border-top-color:var(--primary);">
                 <div class="tr-kpi-hd">Easy Axis &amp; Spin</div>
                 <div id="mae-kpi-easy" class="tr-kpi-main">—</div>
                 <div id="mae-kpi-easy-rows" class="tr-kpi-grid-rows">Load CASTEP MAE outputs or select a Demo.</div>
@@ -9499,7 +9502,7 @@
         </div>
 
         <div class="card admin-only"
-          style="background: linear-gradient(135deg, #3a2117, #5e311d); color:#fffdf9; border:none;">
+          style="background: var(--dash-hero-bg); color:var(--bg-card); border:none;">
           <div class="card-header" style="margin-bottom:0;">
             <div>
               <div class="card-title" style="color:#fff; font-size:18px;">📽️ Group Meeting Weekly Report Builder &amp;
@@ -9643,7 +9646,7 @@
       <section id="tab-manuscript" class="tab-pane">
         <!-- Sub-Navigation Toggle between Journal Finder, Plagiarism & Word Diff -->
         <div class="card"
-          style="background: linear-gradient(135deg, #2d1e15, #4d3322); color: #fffdf9; border: none; margin-bottom: 16px;">
+          style="background: var(--dash-hero-bg); color: var(--bg-card); border: none; margin-bottom: 16px;">
           <div class="card-header" style="margin-bottom:0;">
             <div>
               <div class="card-title" style="color:#fff; font-size:18px;">🎯 Manuscript Publishing &amp; Research
@@ -9840,7 +9843,7 @@
                   <label
                     style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:#1e293b; cursor:pointer;">
                     <input type="checkbox" id="finder-hide-low-matches" checked onchange="applyJournalFilters()"
-                      style="accent-color:#b45309;" />
+                      style="accent-color:var(--primary);" />
                     <span>Strict Scope Filter: Hide poor matches (&lt; 40%) &amp; extreme desk-rejection risks</span>
                   </label>
                   <span style="font-size:11px; color:#059669; font-weight:600;">✓ Prevents false recommendations</span>
@@ -9852,7 +9855,7 @@
                   🔄 Clear
                 </button>
                 <button class="btn btn-primary" id="btn-run-finder" onclick="runJournalFinderAnalysis()"
-                  style="display:inline-flex; align-items:center; gap:8px; padding:8px 20px; font-weight:700; background:#b45309; border:none; border-radius:8px; box-shadow:0 2px 6px rgba(180,83,9,0.25); cursor:pointer; color:#fff;">
+                  style="display:inline-flex; align-items:center; gap:8px; padding:8px 20px; font-weight:700; background:var(--primary); border:none; border-radius:8px; box-shadow:0 2px 6px rgba(180,83,9,0.25); cursor:pointer; color:#fff;">
                   <span>⚡ Find Matching Journals</span>
                 </button>
               </div>
@@ -9862,7 +9865,7 @@
             <div class="card" id="finder-summary-card">
               <div class="card-header">
                 <div class="card-title">📊 AI Analysis &amp; Keyword Alignment</div>
-                <div id="finder-results-count" style="font-size:12px; font-weight:700; color:#b45309;"></div>
+                <div id="finder-results-count" style="font-size:12px; font-weight:700; color:var(--primary);"></div>
               </div>
 
               <div id="finder-status-initial" style="padding:28px 16px; text-align:center; color:var(--text-muted);">
@@ -9896,7 +9899,7 @@
                   </div>
                   <div class="kpi-card" style="padding:8px 10px; text-align:center;">
                     <div class="kpi-label">Highest IF</div>
-                    <div class="kpi-value" id="finder-kpi-max-if" style="color:#b45309; font-size:18px;">--</div>
+                    <div class="kpi-value" id="finder-kpi-max-if" style="color:var(--primary); font-size:18px;">--</div>
                   </div>
                   <div class="kpi-card" style="padding:8px 10px; text-align:center;">
                     <div class="kpi-label">Fastest Decision</div>
@@ -9972,7 +9975,7 @@
               style="text-align:center; padding:36px 20px; border-radius:12px; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(0,0,0,0.05); max-width:820px; margin:0 auto;">
               <div style="font-size:44px; margin-bottom:12px;">🛡️</div>
               <div
-                style="display:inline-block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; padding:3px 10px; border-radius:12px; background:#fdf4e3; color:#92400e; border:1px solid #e6cda3; margin-bottom:10px;">
+                style="display:inline-block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; padding:3px 10px; border-radius:12px; background:#fdf4e3; color:var(--primary-hover); border:1px solid var(--primary-border); margin-bottom:10px;">
                 🔒 Authenticated Researcher Suite
               </div>
               <h3 style="font-size:22px; font-weight:800; color:#0f172a; margin:0 0 10px 0;">
@@ -10043,7 +10046,7 @@
           <div id="plag-main-content">
             <!-- Active Researcher Session & AI Controls Bar -->
             <div class="card"
-              style="margin-bottom:14px; padding:12px 16px; background:#faf5ed; border:1px solid #dfd2bf; border-radius:10px;">
+              style="margin-bottom:14px; padding:12px 16px; background:#faf5ed; border:1px solid var(--border-color); border-radius:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <div style="display:flex; align-items:center; gap:8px;" id="plag-user-session-pill">
                   <!-- Populated dynamically by updatePlagiarismAuthGateState() -->
@@ -10216,7 +10219,7 @@
 
               <!-- Google Gemini Deep Semantic Analysis Report Container -->
               <div id="plag-gemini-results-container"
-                style="display:none; padding:16px 20px; border-bottom:1px solid var(--border-color); background:linear-gradient(135deg, #faf5ed 0%, #fffdf9 100%);">
+                style="display:none; padding:16px 20px; border-bottom:1px solid var(--border-color); background:linear-gradient(135deg, #faf5ed 0%, var(--bg-card) 100%);">
               </div>
 
               <!-- Top Overlap Sources Summary Bar -->
@@ -10447,7 +10450,7 @@
             </div>
 
             <!-- Selected Element Basket Bar -->
-            <div style="background:#fffdf9; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; margin-bottom:10px;">
+            <div style="background:var(--bg-card); border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; margin-bottom:10px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
                   <span style="font-size:12px; font-weight:800; color:#0f172a;">🧪 Element Basket:</span>
@@ -10862,7 +10865,7 @@
               🔄 ORCID / Scholar
             </button>
             <button class="btn btn-outline btn-sm owner-only-btn strict-admin-only"
-              style="background:rgba(245,158,11,0.18); color:#fde68a; border-color:#f59e0b;"
+              style="background:rgba(245,158,11,0.18); color:var(--primary-border); border-color:var(--primary-bright);"
               onclick="openCvCustomizeModal()" title="Customize CV UI theme, layout &amp; introduction">
               🎨 Customize UI
             </button>
@@ -11231,7 +11234,7 @@
           <div id="reg-unconfigured-relay-notice" style="display:none;"></div>
 
           <div
-            style="background:#faf5ed; border:1px solid #dfd2bf; border-radius:10px; padding:14px; margin-bottom:12px;">
+            style="background:#faf5ed; border:1px solid var(--border-color); border-radius:10px; padding:14px; margin-bottom:12px;">
             <label style="font-size:12.5px; font-weight:700; color:#0f172a; display:block; margin-bottom:6px;">
               🔢 Enter 6-Digit Email Verification Code *
             </label>
@@ -11267,7 +11270,7 @@
             <button type="button" class="g-text-btn" onclick="backToRegistrationFormStep()">← Edit Email /
               Details</button>
             <a href="mailto:lamvt.skku@gmail.com?subject=MatSci%20Nexus%20Email%20Verification%20Support"
-              style="font-size:11.5px; color:#2563eb; text-decoration:none;">Need Help? Contact Admin ↗</a>
+              style="font-size:11.5px; color:var(--link-color); text-decoration:none;">Need Help? Contact Admin ↗</a>
           </div>
         </div>
       </div>
@@ -11280,7 +11283,7 @@
         <div id="reset-step-request">
           <div style="text-align:center; margin-bottom:14px;">
             <div
-              style="width:46px; height:46px; border-radius:50%; background:#fef3c7; color:#b45309; display:inline-flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:6px;">
+              style="width:46px; height:46px; border-radius:50%; background:var(--primary-soft); color:var(--primary); display:inline-flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:6px;">
               🔐</div>
             <h2 class="google-auth-title" style="font-size:21px;">Reset Your Password</h2>
             <p class="google-auth-subtitle" style="font-size:13px;">
@@ -11379,7 +11382,7 @@
             style="margin-top:12px; padding-top:10px; border-top:1px dashed #cbd5e1; font-size:11.5px; color:#64748b; text-align:center;">
             Didn't receive email? <a
               href="mailto:lamvt.skku@gmail.com?subject=MatSci%20Nexus%20Password%20Reset%20Assistance"
-              style="color:#2563eb; font-weight:600;">Contact Administrator for Manual Reset</a> or <a
+              style="color:var(--link-color); font-weight:600;">Contact Administrator for Manual Reset</a> or <a
               href="javascript:void(0)" onclick="triggerGoogleOAuthPopup()" style="color:#16a34a; font-weight:600;">Sign
               in with Google</a>.
           </div>
@@ -11603,7 +11606,7 @@
 
         <!-- User Groups Assignment Section -->
         <div class="form-group full"
-          style="background:#faf5ed; border:1px solid #dfd2bf; border-radius:10px; padding:12px;">
+          style="background:#faf5ed; border:1px solid var(--border-color); border-radius:10px; padding:12px;">
           <div
             style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
             <label style="margin:0; font-size:13px; font-weight:700; color:#1e3a8a;">🏷️ Assign User to Group(s) (Used
@@ -11651,7 +11654,7 @@
               style="background:#fff; color:#1e40af; border-color:#93c5fd; font-weight:600;"
               onclick="generateAdminTempPasswordForUser()">🎲 Generate Temp Password</button>
             <button type="button" class="btn btn-outline btn-sm"
-              style="background:#fff; color:#b45309; border-color:#fcd34d; font-weight:600;"
+              style="background:#fff; color:var(--primary); border-color:var(--primary-border); font-weight:600;"
               onclick="resetAdminUserPasswordToDefault()">🔄 Reset to "skku1234"</button>
           </div>
           <div style="font-size:11px; color:#1e40af; margin-top:6px;">
@@ -11814,12 +11817,12 @@
       </div>
 
       <!-- Option 1: Google Apps Script Free Web App Relay (Native to Gmail) -->
-      <div style="background:#faf5ed; border:1px solid #dfd2bf; border-radius:10px; padding:14px; margin-bottom:14px;">
+      <div style="background:#faf5ed; border:1px solid var(--border-color); border-radius:10px; padding:14px; margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <span style="font-size:13px; font-weight:700; color:#0f172a;">⚡ Option 1: Google Apps Script Webhook (Free,
             Native Gmail Delivery)</span>
           <a href="https://script.google.com" target="_blank" rel="noopener noreferrer"
-            style="font-size:12px; color:#1d4ed8; text-decoration:none; font-weight:600;">Open script.google.com ↗</a>
+            style="font-size:12px; color:var(--link-color); text-decoration:none; font-weight:600;">Open script.google.com ↗</a>
         </div>
         <p style="font-size:12px; color:#475569; margin:0 0 10px; line-height:1.5;">
           Deploy a 100% free serverless email dispatcher under your Google Account (<code>lamvt.skku@gmail.com</code>).
@@ -11887,7 +11890,7 @@
           <strong style="color:#0f172a;">Step 1: Open Google Apps Script</strong>
           <p style="margin:4px 0 0; font-size:12px; color:#64748b;">
             Visit <a href="https://script.google.com" target="_blank" rel="noopener noreferrer"
-              style="color:#2563eb; font-weight:600;">script.google.com ↗</a> and click <strong>New project</strong>.
+              style="color:var(--link-color); font-weight:600;">script.google.com ↗</a> and click <strong>New project</strong>.
           </p>
         </div>
 
@@ -11908,7 +11911,7 @@
             <li>Click <strong>Deploy</strong> (blue button top-right) &rarr; <strong>New deployment</strong>.</li>
             <li>Click the gear icon next to "Select type" &rarr; Choose <strong>Web app</strong>.</li>
             <li>Execute as: <strong>Me (lamvt.skku@gmail.com)</strong>.</li>
-            <li>Who has access: <strong style="color:#b45309;">Anyone</strong> (critical for browser relay).</li>
+            <li>Who has access: <strong style="color:var(--primary);">Anyone</strong> (critical for browser relay).</li>
             <li>Click <strong>Deploy</strong> &rarr; Click <strong>Authorize access</strong> &rarr; Select your Google
               account &rarr; Click <em>Advanced</em> &rarr; <em>Go to Untitled project (unsafe)</em> &rarr;
               <strong>Allow</strong>.
@@ -12010,8 +12013,8 @@
               <button type="button" class="dash-theme-card active" data-dc-theme="amber" onclick="dashSelectThemeSwatch('amber')">
                 <span class="dash-theme-preview">
                   <span style="background:#241913;"></span>
-                  <span style="background:#b45309;"></span>
-                  <span style="background:#f7f1e8;"></span>
+                  <span style="background:var(--primary);"></span>
+                  <span style="background:var(--bg-body);"></span>
                 </span>
                 <span class="dash-theme-name">Academic Amber</span>
                 <span class="dash-theme-sub">Warm Scholarly</span>
@@ -12458,7 +12461,7 @@
         <input type="file" id="cvp-file-input" accept=".pdf,application/pdf" style="display:none;" onchange="cvHandlePdfFileSelected(event)" />
       </div>
 
-      <div id="cvp-picked-info" style="display:none; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:9px 12px; font-size:12.5px; color:#78350f; margin-top:10px;"></div>
+      <div id="cvp-picked-info" style="display:none; background:var(--primary-tint); border:1px solid var(--primary-border); border-radius:8px; padding:9px 12px; font-size:12.5px; color:var(--primary-deep); margin-top:10px;"></div>
 
       <div class="form-group" style="margin-top:12px; margin-bottom:10px;">
         <label>Download Filename Shown to Visitors</label>
@@ -13134,7 +13137,7 @@
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:9px 12px; font-size:11.8px; color:#334155; margin-bottom:10px; line-height:1.55;">
           <div style="font-weight:800; color:#0f172a; margin-bottom:3px;">Connect your live Mendeley / Elsevier Account (3 steps):</div>
           <ol style="margin:0; padding-left:18px;">
-            <li>Open <a href="https://dev.mendeley.com/myapps.html" target="_blank" style="color:#1d4ed8; font-weight:700;">dev.mendeley.com/myapps.html</a> and sign in with the <strong>same email</strong> used in your Mendeley Reference Manager app.</li>
+            <li>Open <a href="https://dev.mendeley.com/myapps.html" target="_blank" style="color:var(--link-color); font-weight:700;">dev.mendeley.com/myapps.html</a> and sign in with the <strong>same email</strong> used in your Mendeley Reference Manager app.</li>
             <li>Set <strong>Redirection URL</strong> to:
               <code id="rm-mend-redirect-uri" style="user-select:all; background:#e2e8f0; padding:1px 5px; border-radius:4px;"></code>
               <button type="button" class="btn btn-outline btn-sm" style="padding:1px 6px; font-size:10.5px; margin-left:4px;" onclick="rmCopyMendeleyRedirectUri()">📋 Copy</button>
@@ -13153,10 +13156,10 @@
           </div>
           <div class="form-group full" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="btn btn-primary" style="flex:1; min-width:210px; height:36px; justify-content:center; font-weight:700;" onclick="rmStartMendeleyOAuthLogin()">🔐 Sign In with Mendeley Account</button>
-            <button type="button" id="rm-mend-swap-btn" class="btn btn-outline btn-sm" style="display:none; height:36px; color:#b45309; border-color:#f59e0b; background:#fffbeb;" onclick="rmSwapMendeleyIdSecret()">⇄ Move Secret to Secret Box</button>
+            <button type="button" id="rm-mend-swap-btn" class="btn btn-outline btn-sm" style="display:none; height:36px; color:var(--primary); border-color:var(--primary-bright); background:var(--primary-tint);" onclick="rmSwapMendeleyIdSecret()">⇄ Move Secret to Secret Box</button>
           </div>
           <div class="form-group full" style="display:block; font-size:11.5px; color:#64748b; margin-top:-4px; line-height:1.45;">
-            Each website account connects to its <strong>own private Mendeley account</strong>. Switching Mendeley accounts on this same browser? <a href="https://www.mendeley.com/logout" target="_blank" style="color:#1d4ed8; font-weight:600;">Sign out of Mendeley web first ↗</a>
+            Each website account connects to its <strong>own private Mendeley account</strong>. Switching Mendeley accounts on this same browser? <a href="https://www.mendeley.com/logout" target="_blank" style="color:var(--link-color); font-weight:600;">Sign out of Mendeley web first ↗</a>
           </div>
           <div class="form-group full">
             <label>OAuth Access Token <span style="font-weight:400; color:#64748b;">(Auto-filled after clicking Sign In — do NOT paste App Secret here)</span></label>
@@ -13248,10 +13251,10 @@
 
       <div class="form-grid">
         <div class="form-group">
-          <label>Structure ID <span style="font-weight:500; font-size:11px; color:#847062;">(Auto ·
+          <label>Structure ID <span style="font-weight:500; font-size:11px; color:var(--text-muted);">(Auto ·
               Read-Only)</span></label>
           <input type="text" id="struct-structural-id" readonly disabled placeholder="Auto-assigned on upload"
-            style="font-family:monospace; font-weight:700; color:#9a3412; background:#f5efe6; border-color:#dfd3c3; cursor:not-allowed;"
+            style="font-family:monospace; font-weight:700; color:var(--primary-hover); background:var(--bg-muted); border-color:var(--border-color); cursor:not-allowed;"
             title="Structure ID is automatically generated on upload and cannot be edited. Deleted IDs are automatically recycled for future uploads." />
         </div>
         <div class="form-group">
@@ -13525,7 +13528,7 @@
         </div>
         <!-- Structure Modification & Audit History (Detailed Provenance) -->
         <div id="struct-edit-history-box" class="form-group full"
-          style="margin-top:14px; background:#fffcf7; border:1px solid #ebd8c1; border-radius:8px; padding:12px 14px;">
+          style="margin-top:14px; background:var(--primary-tint); border:1px solid var(--border-color); border-radius:8px; padding:12px 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <div style="font-weight:700; font-size:13px; color:#4a2c16; display:flex; align-items:center; gap:6px;">
               <span>📜 Structure Modification &amp; Audit History</span>
@@ -13709,7 +13712,7 @@
             <option value="Data Analysis / Manuscript Writing">Data Analysis / Manuscript Writing</option>
           </select>
           <div id="sm-cat-manager-box" class="sm-cat-manager-box admin-only" style="display:none;">
-            <div id="sm-cat-manager-title" style="font-weight:700; color:#7c2d12; margin-bottom:6px;">Manage Event
+            <div id="sm-cat-manager-title" style="font-weight:700; color:var(--primary-deep); margin-bottom:6px;">Manage Event
               Categories</div>
             <div class="sm-cat-add-row">
               <input type="text" id="sm-new-cat-input" placeholder="New category name..."
@@ -13747,7 +13750,7 @@
           <div id="sm-participants-admin-box">
             <label style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
               <span>Participants (Users or User Groups)</span>
-              <span style="font-size:11px; color:#786354; font-weight:500;">Automatically synced to selected
+              <span style="font-size:11px; color:var(--text-muted); font-weight:500;">Automatically synced to selected
                 participants' calendars</span>
             </label>
             <div id="sm-participants-chips" class="sm-participants-chips"></div>
@@ -13773,7 +13776,7 @@
           <div id="sm-participants-user-box" style="display:none;">
             <label style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
               <span>Participants</span>
-              <span style="font-size:11px; color:#786354; font-weight:500;">Enter names separated by commas (personal
+              <span style="font-size:11px; color:var(--text-muted); font-weight:500;">Enter names separated by commas (personal
                 note only)</span>
             </label>
             <input type="text" id="sm-participant-text-input" placeholder="e.g., Prof. Kim, Dr. Park, Research Subgroup"
@@ -13907,7 +13910,7 @@
       </div>
 
       <div
-        style="background:#faf5ed; border:1px solid #dfd2bf; border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:12.5px; color:#334155;">
+        style="background:#faf5ed; border:1px solid var(--border-color); border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:12.5px; color:#334155;">
         <div
           style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
           <span style="font-weight:700; color:#0f172a;">1. Copy into Google Cloud Console:</span>
@@ -14128,9 +14131,9 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="dashboard_studio.js?v=332"
-    onerror="this.src='/static/dashboard_studio.js?v=332'"></script>
-  <script src="app.js?v=332" onerror="this.src='/static/app.js?v=332'"></script>
+  <script src="dashboard_studio.js?v=333"
+    onerror="this.src='/static/dashboard_studio.js?v=333'"></script>
+  <script src="app.js?v=333" onerror="this.src='/static/app.js?v=333'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
@@ -14162,12 +14165,12 @@
   <!-- Google Calendar Authorization Helper Modal (Shown only if Google API blocks 403 / access_denied) -->
   <div id="google-cal-unverified-modal" class="modal-backdrop">
     <div class="modal-box"
-      style="max-width:540px; padding:22px 26px; text-align:left; border-radius:12px; background:#fffdf9;">
+      style="max-width:540px; padding:22px 26px; text-align:left; border-radius:12px; background:var(--bg-card);">
       <div
         style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px; border-bottom:1px solid #e6d9c7; padding-bottom:10px;">
         <div>
-          <h3 style="margin:0; font-size:16.5px; font-weight:800; color:#7c2d12;">Google Calendar Permission Needed</h3>
-          <div style="font-size:12px; color:#786354; margin-top:2px;">Direct sync for <strong
+          <h3 style="margin:0; font-size:16.5px; font-weight:800; color:var(--primary-deep);">Google Calendar Permission Needed</h3>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Direct sync for <strong
               id="gcal-blocked-email-hint">lamvt.skku@gmail.com</strong></div>
         </div>
         <button type="button" class="btn btn-outline btn-sm"
@@ -14178,22 +14181,22 @@
         style="display:none; font-size:12px; color:#9f2b22; background:#fce6e2; border:1px solid #e7ada6; border-radius:6px; padding:8px 10px; margin-bottom:12px; font-family:monospace;">
       </div>
 
-      <div style="font-size:12.5px; line-height:1.55; color:#4a382c; margin-bottom:14px;">
+      <div style="font-size:12.5px; line-height:1.55; color:var(--text-main); margin-bottom:14px;">
         Google blocked direct read access to this account's calendar. Please check the quick steps below, then click
         <strong>Authorize Google Calendar</strong> again:
       </div>
 
       <div
-        style="background:#faf4ea; border:1px solid #dfc9ae; border-radius:8px; padding:12px 14px; margin-bottom:12px;">
-        <div style="font-weight:700; color:#7c2d12; font-size:12.5px; margin-bottom:6px;">
+        style="background:var(--bg-subtle); border:1px solid #dfc9ae; border-radius:8px; padding:12px 14px; margin-bottom:12px;">
+        <div style="font-weight:700; color:var(--primary-deep); font-size:12.5px; margin-bottom:6px;">
           1. Administrator Google Cloud Console Checklist (One-Time Setup)
         </div>
-        <ol style="margin:0 0 0 18px; padding:0; font-size:12px; color:#5c493c; line-height:1.6;">
+        <ol style="margin:0 0 0 18px; padding:0; font-size:12px; color:var(--text-secondary); line-height:1.6;">
           <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank"
-              rel="noopener noreferrer" style="color:#9a3412; font-weight:600; text-decoration:underline;">Google
+              rel="noopener noreferrer" style="color:var(--primary-hover); font-weight:600; text-decoration:underline;">Google
               Calendar API</a> and ensure it is <strong>Enabled</strong>.</li>
           <li>Open <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank"
-              rel="noopener noreferrer" style="color:#9a3412; font-weight:600; text-decoration:underline;">OAuth Consent
+              rel="noopener noreferrer" style="color:var(--primary-hover); font-weight:600; text-decoration:underline;">OAuth Consent
               Screen</a> &rarr; add <code id="gcal-blocked-email-code">lamvt.skku@gmail.com</code> under <strong>Test
               users</strong> (or click <strong>Publish App</strong> so all Google users can sync).</li>
           <li>If Google shows an "unverified app" warning, click <strong>Advanced &rarr; Go to app</strong> and check
@@ -14202,9 +14205,9 @@
       </div>
 
       <div
-        style="background:#f7f1e8; border:1px solid #e4d8c8; border-radius:8px; padding:11px 14px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-        <div style="font-size:12px; color:#5c493c; flex:1; min-width:180px;">
-          <strong style="color:#2a1f18;">Alternative:</strong> Export your calendar as <code>.ics</code> from Google
+        style="background:var(--bg-body); border:1px solid var(--border-color); border-radius:8px; padding:11px 14px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div style="font-size:12px; color:var(--text-secondary); flex:1; min-width:180px;">
+          <strong style="color:var(--text-main);">Alternative:</strong> Export your calendar as <code>.ics</code> from Google
           Calendar Settings and import it directly here.
         </div>
         <button type="button" class="btn btn-outline btn-sm"
@@ -14254,11 +14257,11 @@
   <!-- ================================================================ -->
   <div id="news-editor-modal" class="modal-backdrop">
     <div class="modal-box news-editor-modal-box">
-      <div class="card-header" style="margin-bottom:12px; border-bottom:1px solid #ebd8c1; padding-bottom:10px;">
+      <div class="card-header" style="margin-bottom:12px; border-bottom:1px solid var(--border-color); padding-bottom:10px;">
         <div>
           <div class="card-title" id="news-editor-modal-title" style="font-size:18px; font-weight:800; color:#2b1f17;">
             ✍️ Compose Blog Post &amp; Scientific Article</div>
-          <div style="font-size:12px; color:#786354; margin-top:2px;">Publish news, research highlights, features, or
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Publish news, research highlights, features, or
             scientific articles with continuous annual Volume &amp; Blog numbering.</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
@@ -14429,7 +14432,7 @@
 
         <!-- Authors & Affiliations Structured Dynamic Manager (V110) -->
         <div class="news-authors-affiliations-container"
-          style="background:#fdfaf6; border:1px solid #ebd8c1; border-radius:8px; padding:14px 16px; margin-bottom:14px;">
+          style="background:#fdfaf6; border:1px solid var(--border-color); border-radius:8px; padding:14px 16px; margin-bottom:14px;">
           <!-- 1. Affiliations Section -->
           <div class="news-affiliations-section" style="margin-bottom:14px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -14612,7 +14615,7 @@
               <label
                 style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; color:#5c4738; cursor:pointer; user-select:none;">
                 <input type="checkbox" id="news-auto-format-paste-toggle" checked
-                  style="width:auto !important; accent-color:#8b3a1a;">
+                  style="width:auto !important; accent-color:var(--primary);">
                 <span>Auto-format on paste</span>
               </label>
             </div>
@@ -14712,8 +14715,8 @@
 
       <!-- Action Footer -->
       <div
-        style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:14px; padding-top:12px; border-top:1px solid #ebd8c1; flex-wrap:wrap;">
-        <div id="news-editor-word-stats" style="font-size:12px; color:#786354; font-weight:600;">0 words · ~1 min read
+        style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); flex-wrap:wrap;">
+        <div id="news-editor-word-stats" style="font-size:12px; color:var(--text-muted); font-weight:600;">0 words · ~1 min read
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button type="button" class="btn btn-outline" onclick="previewCurrentEditorArticle()">👁️ Preview
@@ -14733,11 +14736,11 @@
   <div id="news-special-issues-modal" class="modal-backdrop"
     onclick="if(event.target===this) closeSpecialIssuesModal()">
     <div class="modal-box mag-si-modal-box" style="max-width:740px;">
-      <div class="card-header" style="margin-bottom:14px; border-bottom:1px solid #ebd8c1; padding-bottom:10px;">
+      <div class="card-header" style="margin-bottom:14px; border-bottom:1px solid var(--border-color); padding-bottom:10px;">
         <div>
           <div class="card-title" style="font-size:18px; font-weight:800; color:#2b1f17;">⚙️ Blog &amp; Auto-Numbering
             Settings</div>
-          <div style="font-size:12px; color:#786354; margin-top:2px;">Configure masthead branding and continuous annual
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Configure masthead branding and continuous annual
             Volume / Blog numbering (without Issues).</div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="closeSpecialIssuesModal()">✕ Close</button>
@@ -14785,7 +14788,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h4 style="margin:0; color:#2b1f17; font-size:16px;">📊 Insert Academic Booktabs Table</h4>
         <button type="button" class="news-subdialog-close" onclick="closeSubdialog('news-table-dialog')"
-          style="background:none; border:none; font-size:20px; cursor:pointer; color:#78350f;" aria-label="Close">&times;</button>
+          style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--primary-deep);" aria-label="Close">&times;</button>
       </div>
       <div class="form-group" style="margin-bottom:10px;">
         <label class="form-label">Table Caption</label>
@@ -14816,7 +14819,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h4 style="margin:0; color:#2b1f17; font-size:16px;">🖼️ Insert Scientific Figure &amp; Caption</h4>
         <button type="button" class="news-subdialog-close" onclick="closeSubdialog('news-image-dialog')"
-          style="background:none; border:none; font-size:20px; cursor:pointer; color:#78350f;" aria-label="Close">&times;</button>
+          style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--primary-deep);" aria-label="Close">&times;</button>
       </div>
       <div class="form-group" style="margin-bottom:10px;">
         <label class="form-label">Image URL or Local Upload</label>
@@ -14849,7 +14852,7 @@
         <h4 style="margin:0; color:#2b1f17; font-size:16px; font-weight:700;">∑ Insert Scientific Equation &amp; Math
           Formula</h4>
         <button type="button" class="news-subdialog-close" onclick="closeSubdialog('news-formula-dialog')"
-          style="background:none; border:none; font-size:20px; cursor:pointer; color:#78350f;">&times;</button>
+          style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--primary-deep);">&times;</button>
       </div>
 
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
@@ -15124,7 +15127,7 @@
               <button type="button" class="dft-rt-btn" onmousedown="event.preventDefault()"
                 onclick="insertDftInlineCode()" title="Inline Code / CASTEP keyword">&lt;/&gt;</button>
               <label class="dft-rt-btn dft-rt-color" title="Text Color">
-                <span style="font-weight:800; border-bottom:2.5px solid #b45309;">A</span>
+                <span style="font-weight:800; border-bottom:2.5px solid var(--primary);">A</span>
                 <input type="color" value="#1e293b" onchange="execDftVisualCmd('foreColor', this.value)"
                   style="opacity:0; width:0; height:0; position:absolute;" />
               </label>
