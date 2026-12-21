@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T06:14:08.803Z",
+  "exported_at": "2026-12-21T06:15:20.936Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -476,7 +476,7 @@
           "researcher"
         ],
         "hiddenSections": [],
-        "_savedAtMs": 1797833455919
+        "_savedAtMs": 1797833719215
       }
     },
     "awards": [
@@ -6118,20 +6118,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt@g.skku.edu",
-        "lamvt.sep@gmail.com"
+        "lamvt.sep@gmail.com",
+        "lamvt@g.skku.edu"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
+    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
-    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -6140,13 +6140,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
@@ -7273,35 +7273,35 @@
     "news_1797560290591"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1797833457822,
-    "news_1795065626633": 1797833457822,
-    "news_1795064184580": 1797833457822,
-    "news_20261119_001": 1797833457822,
-    "news_1795071397513": 1797833457822,
-    "news_1795072095532": 1797833457822,
-    "news_1795135260574": 1797833457822,
-    "news_1795135298222": 1797833457822,
-    "news_1795135330461": 1797833457822,
-    "news_1795135354485": 1797833457822,
-    "news_1795135680362": 1797833457822,
-    "news_1795077188150": 1797833457822,
-    "news_1795149607560": 1797833457822,
-    "news_20240905_001": 1797833457822,
-    "news_20251015_001": 1797833457822,
-    "news_1795850357516": 1797833457822,
-    "news_1795184933021": 1797833457822,
-    "news_20261118_003": 1797833457822,
-    "news_20261115_002": 1797833457822,
-    "news_1795918510173": 1797833457822,
-    "news_1796451530013": 1797833457822,
-    "news_1797560290591": 1797833457822
+    "news_1795065759528": 1797833720935,
+    "news_1795065626633": 1797833720935,
+    "news_1795064184580": 1797833720935,
+    "news_20261119_001": 1797833720935,
+    "news_1795071397513": 1797833720935,
+    "news_1795072095532": 1797833720935,
+    "news_1795135260574": 1797833720935,
+    "news_1795135298222": 1797833720935,
+    "news_1795135330461": 1797833720935,
+    "news_1795135354485": 1797833720935,
+    "news_1795135680362": 1797833720935,
+    "news_1795077188150": 1797833720935,
+    "news_1795149607560": 1797833720935,
+    "news_20240905_001": 1797833720935,
+    "news_20251015_001": 1797833720935,
+    "news_1795850357516": 1797833720935,
+    "news_1795184933021": 1797833720935,
+    "news_20261118_003": 1797833720935,
+    "news_20261115_002": 1797833720935,
+    "news_1795918510173": 1797833720935,
+    "news_1796451530013": 1797833720935,
+    "news_1797560290591": 1797833720935
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797833457823
+    "si_1795850581075": 1797833720935
   },
   "news_regular_issues": [
     {
@@ -7326,8 +7326,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797833457823,
-    "ri_2026_1795851986937": 1797833457823
+    "ri_2026_1795851985745_1": 1797833720935,
+    "ri_2026_1795851986937": 1797833720935
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
