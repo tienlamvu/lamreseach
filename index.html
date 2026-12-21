@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=338"
-    onerror="this.href='/static/styles.css?v=338'" />
+  <link rel="stylesheet" href="styles.css?v=339"
+    onerror="this.href='/static/styles.css?v=339'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11430,66 +11430,85 @@
   <!-- MODAL: ADMINISTRATOR USER ACCOUNTS DIRECTORY & CONTENT INSPECTOR     -->
   <!-- ==================================================================== -->
   <div id="admin-users-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:1180px; width:96%;">
-      <div class="card-header" style="border-bottom:1px solid #e2e8f0; padding-bottom:12px; margin-bottom:14px;">
-        <div>
-          <div class="card-title" style="font-size:18px; color:#0f172a;">👥 Registered Personal User Accounts, Groups
-            &amp; Content Inspector (Administrator Exclusive)</div>
-          <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-            Edit user profiles, change or reset passwords, organize users into Groups for targeted visibility, and
-            inspect each user's live workspace.
+    <div class="modal-box aum-shell">
+      <!-- Top Header Bar -->
+      <div class="aum-header">
+        <div class="aum-header-left">
+          <div class="aum-title-row">
+            <span class="aum-title">👥 User Accounts &amp; Workspace Manager</span>
+            <span id="aum-header-summary-pill" class="aum-summary-pill">0 users</span>
+          </div>
+          <div class="aum-subtitle">
+            Manage researcher accounts, permissions, groups &amp; passwords — and inspect, export, or moderate every user's workspace content.
           </div>
         </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="openAdminEditUserModal(null)">➕ Add New User</button>
-          <button class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()">🏷️ Manage User Groups</button>
-          <button class="btn btn-outline btn-sm" style="border-color:#3b82f6; color:#1d4ed8; font-weight:600;"
-            onclick="openAdminEmailRelayModal()">📧 Email Relay Config</button>
-          <button class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)">🔄 Refresh Cloud Users</button>
-          <button class="btn btn-outline btn-sm" onclick="syncOrExportDataJson()">☁️ Sync All to GitHub</button>
-          <button class="btn btn-outline btn-sm" onclick="closeModal('admin-users-modal')">✕ Close</button>
+        <div class="aum-header-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openAdminEditUserModal(null)">➕ Add User</button>
+          <button type="button" class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()">🏷️ Groups</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="exportAdminUsersStatsCsv()" title="Export all users &amp; workspace statistics as CSV">📥 CSV</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openAdminEmailRelayModal()" title="Configure Email Verification &amp; OTP Relay">📧 Email Relay</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)" title="Pull latest cloud users &amp; workspaces">🔄 Refresh</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="syncOrExportDataJson()" title="Sync all changes to GitHub data.json">☁️ Sync</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('admin-users-modal')" aria-label="Close modal">✕</button>
         </div>
       </div>
 
-      <!-- KPI Bar for Admin User Inspector -->
-      <div id="admin-users-kpi-bar"
-        style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:12px;">
+      <!-- Compact Unified KPI Strip + Quick Group Pills -->
+      <div class="aum-top-strip">
+        <div id="admin-users-kpi-bar" class="aum-kpi-row"></div>
+        <div id="admin-users-groups-bar" class="aum-groups-strip"></div>
       </div>
 
-      <!-- User Groups Summary & Quick Filter Bar -->
-      <div id="admin-users-groups-bar"
-        style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; margin-bottom:14px;">
-      </div>
+      <!-- Optional Multi-Select Bulk Action Bar (auto-shown when ≥1 user checked) -->
+      <div id="admin-users-bulk-bar" class="aum-bulk-bar" style="display:none;"></div>
 
-      <div class="admin-users-grid">
-        <!-- Left Column: Registered Personal Accounts List -->
-        <div>
-          <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
-            <input type="text" id="admin-user-search-input"
-              placeholder="Search users by name, email, role, or affiliation..." oninput="renderAdminUsersDirectory()"
-              style="width:100%; padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px;" />
-            <div style="display:flex; gap:6px; align-items:center;">
-              <select id="admin-user-group-filter" onchange="renderAdminUsersDirectory()"
-                style="flex:1; padding:6px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; background:#fff; color:#0f172a; font-weight:600;">
-                <option value="ALL">🏷️ All User Groups</option>
+      <!-- Main 2-Column Split Workspace -->
+      <div class="aum-split">
+        <!-- Left Sidebar: Search, Filter, Sort & Scannable Directory -->
+        <aside class="aum-sidebar">
+          <div class="aum-sidebar-controls">
+            <div class="aum-search-wrap">
+              <span class="aum-search-ico" aria-hidden="true">🔍</span>
+              <input type="text" id="admin-user-search-input" class="aum-search-input"
+                placeholder="Search name, email, role, group..." oninput="renderAdminUsersDirectory()" />
+            </div>
+            <div class="aum-filter-row">
+              <select id="admin-user-status-filter" class="aum-select" onchange="renderAdminUsersDirectory()" title="Filter by account status or login provider">
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">🟢 Active</option>
+                <option value="SUSPENDED">🔴 Suspended</option>
+                <option value="GOOGLE">🌐 Google Linked</option>
+                <option value="EMAIL">📧 Email Only</option>
+                <option value="HAS_DATA">📦 Has Content</option>
               </select>
-              <button type="button" class="btn btn-outline btn-sm"
-                style="padding:6px 10px; font-size:11.5px; white-space:nowrap;" onclick="openAdminGroupsModal()">⚙️
-                Groups</button>
+              <select id="admin-user-sort-select" class="aum-select" onchange="renderAdminUsersDirectory()" title="Sort user directory">
+                <option value="recent">Recent Activity</option>
+                <option value="content">Most Content</option>
+                <option value="name">Name (A–Z)</option>
+                <option value="newest">Newest Joined</option>
+              </select>
+              <select id="admin-user-group-filter" onchange="renderAdminUsersDirectory()" style="display:none;" aria-hidden="true">
+                <option value="ALL">All User Groups</option>
+              </select>
+            </div>
+            <div class="aum-list-meta-row">
+              <label class="aum-select-all-lbl">
+                <input type="checkbox" id="aum-select-all-chk" onchange="toggleAdminSelectAllUsers(this.checked)" />
+                <span>Select all</span>
+              </label>
+              <span id="aum-filtered-count-label" class="aum-filtered-count">0 shown</span>
             </div>
           </div>
-          <div class="admin-user-list-panel" id="admin-users-list-panel"></div>
-          <div id="admin-users-modal-pagination-bar" class="mp-pagination-bar standalone compact" style="display:none;">
-          </div>
-        </div>
+          <div class="aum-user-list" id="admin-users-list-panel"></div>
+          <div id="admin-users-modal-pagination-bar" class="mp-pagination-bar standalone compact" style="display:none; margin:6px 10px 8px;"></div>
+        </aside>
 
-        <!-- Right Column: Selected User's Detailed Content & Activity Log -->
-        <div class="admin-user-detail-panel" id="admin-user-detail-panel">
-          <div style="text-align:center; color:#64748b; padding:60px 20px;">
-            Select a user account on the left to inspect or edit their profile, reset their password, assign groups, or
-            view their personal workspace content.
+        <!-- Right Panel: Executive User Profile & Rich Content Inspector -->
+        <section class="aum-detail" id="admin-user-detail-panel">
+          <div class="aum-empty-state">
+            Select a user account on the left to inspect or edit their profile, reset password, manage groups, or explore all workspace content.
           </div>
-        </div>
+        </section>
       </div>
     </div>
   </div>
@@ -14171,7 +14190,7 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=336"
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
-  <script src="app.js?v=337" onerror="this.src='/static/app.js?v=337'"></script>
+  <script src="app.js?v=339" onerror="this.src='/static/app.js?v=339'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

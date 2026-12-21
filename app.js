@@ -37,7 +37,7 @@ let STATE = {
   usersRegistry: {},
   adminPreviewUserEmail: null,
   selectedInspectorUserEmail: null,
-  selectedInspectorTab: "activity",
+  selectedInspectorTab: "overview",
   pendingGoogleEmail: "",
   expReportRows: [],
   litReportRows: [],
@@ -7632,6 +7632,86 @@ function renderDashboardAdminUsersSummary() {
   `;
 }
 
+function _getAdminUserDetailedStats(u) {
+  const norm = normalizeEmail(u?.email || "");
+  const ws = (u && u.workspace && typeof u.workspace === "object") ? u.workspace : {};
+  const schedList = Array.isArray(ws.schedule) ? ws.schedule.filter(Boolean) : [];
+  const rawPapers = Array.isArray(ws.papers) ? ws.papers.filter(Boolean) : [];
+  const activePapers = rawPapers.filter(p => !p.in_trash);
+  const trashedPapers = rawPapers.filter(p => p.in_trash);
+  const structsList = Array.isArray(ws.structures) ? ws.structures.filter(Boolean) : [];
+  const expRows = Array.isArray(ws.expReportRows) ? ws.expReportRows.filter(Boolean) : [];
+  const litRows = Array.isArray(ws.litReportRows) ? ws.litReportRows.filter(Boolean) : [];
+  const logs = Array.isArray(u?.activityLog) ? u.activityLog.filter(Boolean) : [];
+
+  // Accurately collect DFT Quiz attempts from both user workspace & masterData (deduplicated, excluding deleted)
+  const delQuizMap = (typeof getDeletedDftQuizIdsMap === "function") ? (getDeletedDftQuizIdsMap() || {}) : {};
+  const quizById = new Map();
+  const ingestQuiz = (arr) => {
+    if (!Array.isArray(arr)) return;
+    arr.forEach(a => {
+      if (!a || typeof a !== "object") return;
+      const aEmail = normalizeEmail(a.userEmail || a.email || norm);
+      if (aEmail && norm && aEmail !== norm) return;
+      const id = String(a.id || `${a.lectureId || "lec"}_${a.submittedAtMs || a.submittedAt || Math.random()}`);
+      if (delQuizMap[id]) return;
+      if (!quizById.has(id)) quizById.set(id, a);
+    });
+  };
+  ingestQuiz(ws.dft_quiz_attempts);
+  if (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) {
+    ingestQuiz(STATE.masterData.dft_quiz_attempts);
+  }
+  const quizAttempts = Array.from(quizById.values()).sort((a, b) => {
+    const ta = Number(a.submittedAtMs || 0) || Date.parse(a.submittedAtIso || "") || 0;
+    const tb = Number(b.submittedAtMs || 0) || Date.parse(b.submittedAtIso || "") || 0;
+    if (tb !== ta) return tb - ta;
+    return String(b.submittedAtLocal || b.submittedAt || "").localeCompare(String(a.submittedAtLocal || a.submittedAt || ""));
+  });
+
+  let storageBytes = 0;
+  try { storageBytes = new Blob([JSON.stringify(ws)]).size; } catch (_) {
+    try { storageBytes = JSON.stringify(ws).length; } catch (__) {}
+  }
+  const storageLabel = storageBytes >= 1048576
+    ? `${(storageBytes / 1048576).toFixed(2)} MB`
+    : `${Math.max(0.1, storageBytes / 1024).toFixed(1)} KB`;
+
+  const reportCount = expRows.length + litRows.length;
+  const totalContent = schedList.length + activePapers.length + structsList.length + reportCount + quizAttempts.length;
+  const avgQuizPct = quizAttempts.length
+    ? Math.round(quizAttempts.reduce((s, a) => s + Number(a.pct ?? a.scorePct ?? a.percentage ?? 0), 0) / quizAttempts.length)
+    : null;
+
+  return {
+    norm,
+    ws,
+    schedList,
+    activePapers,
+    trashedPapers,
+    structsList,
+    expRows,
+    litRows,
+    reportCount,
+    quizAttempts,
+    avgQuizPct,
+    logs,
+    storageBytes,
+    storageLabel,
+    totalContent
+  };
+}
+
+function _renderAumAvatarHtml(u, large = false) {
+  const name = String(u?.name || u?.email || "U").trim();
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(s => s[0].toUpperCase()).join("") || "U";
+  const cls = large ? "aum-avatar lg" : "aum-avatar";
+  if (u?.picture) {
+    return `<span class="${cls}"><img src="${escapeHtml(u.picture)}" alt="${escapeHtml(name)}" referrerpolicy="no-referrer" onerror="this.parentElement.textContent='${escapeHtml(initials)}'" /></span>`;
+  }
+  return `<span class="${cls}">${escapeHtml(initials)}</span>`;
+}
+
 function openAdminUsersModal(selectEmail = null) {
   if (!requireStrictAdminAuth()) return;
   ensureUserGroupsInitialized();
@@ -7641,7 +7721,14 @@ function openAdminUsersModal(selectEmail = null) {
   } else if (!STATE.selectedInspectorUserEmail || !STATE.usersRegistry[STATE.selectedInspectorUserEmail]) {
     STATE.selectedInspectorUserEmail = usersKeys[0] || null;
   }
-  STATE.selectedInspectorTab = STATE.selectedInspectorTab || "activity";
+  STATE.selectedInspectorTab = STATE.selectedInspectorTab || "overview";
+  STATE.inspectorContentQuery = "";
+  STATE.inspectorActivityCat = "ALL";
+  STATE.inspectorSchedStatus = "ALL";
+  STATE.inspectorPwDrawerOpen = false;
+  if (!(STATE.adminSelectedUserEmails instanceof Set)) {
+    STATE.adminSelectedUserEmails = new Set();
+  }
   renderAdminUsersDirectory();
   document.getElementById("admin-users-modal")?.classList.add("open");
   // Pull latest cloud users in background and refresh view
@@ -7655,150 +7742,526 @@ function openAdminUsersModal(selectEmail = null) {
 
 function filterAdminUsersByGroupPill(groupVal) {
   const sel = document.getElementById("admin-user-group-filter");
-  if (sel) {
-    sel.value = groupVal;
-  }
+  if (sel) sel.value = groupVal;
   renderAdminUsersDirectory();
 }
+
+function filterAdminUsersByStatusQuick(statusVal) {
+  const sel = document.getElementById("admin-user-status-filter");
+  if (sel) sel.value = statusVal;
+  renderAdminUsersDirectory();
+}
+window.filterAdminUsersByStatusQuick = filterAdminUsersByStatusQuick;
+
+function toggleAdminSelectUser(email, checked) {
+  if (!(STATE.adminSelectedUserEmails instanceof Set)) STATE.adminSelectedUserEmails = new Set();
+  const norm = normalizeEmail(email);
+  if (checked) STATE.adminSelectedUserEmails.add(norm);
+  else STATE.adminSelectedUserEmails.delete(norm);
+  renderAdminUsersDirectory();
+}
+window.toggleAdminSelectUser = toggleAdminSelectUser;
+
+function toggleAdminSelectAllUsers(checked) {
+  if (!(STATE.adminSelectedUserEmails instanceof Set)) STATE.adminSelectedUserEmails = new Set();
+  const visible = Array.isArray(STATE._lastFilteredAdminUserEmails) ? STATE._lastFilteredAdminUserEmails : [];
+  if (checked) visible.forEach(em => STATE.adminSelectedUserEmails.add(em));
+  else visible.forEach(em => STATE.adminSelectedUserEmails.delete(em));
+  renderAdminUsersDirectory();
+}
+window.toggleAdminSelectAllUsers = toggleAdminSelectAllUsers;
+
+function clearAdminUserSelection() {
+  STATE.adminSelectedUserEmails = new Set();
+  renderAdminUsersDirectory();
+}
+window.clearAdminUserSelection = clearAdminUserSelection;
+
+async function adminBulkAssignGroup() {
+  if (!requireStrictAdminAuth()) return;
+  const groupId = document.getElementById("aum-bulk-group-select")?.value || "";
+  const g = STATE.userGroups && STATE.userGroups[groupId];
+  const selected = Array.from(STATE.adminSelectedUserEmails || []);
+  if (!g || !selected.length) {
+    showToast("Select at least one user and a target group.", "warn");
+    return;
+  }
+  const nowStr = getGmt9NowStr();
+  g.members = Array.isArray(g.members) ? g.members : [];
+  let addedCount = 0;
+  selected.forEach(em => {
+    const u = STATE.usersRegistry[em];
+    if (!u) return;
+    if (!g.members.includes(em)) {
+      g.members.push(em);
+      addedCount++;
+    }
+    u.groups = Array.isArray(u.groups) ? u.groups : [];
+    if (!u.groups.includes(groupId)) u.groups.push(groupId);
+    u.lastUpdatedAt = nowStr;
+    u.updatedAtMs = Date.now();
+  });
+  g.updatedAt = nowStr;
+  persistUserGroupsLocal();
+  persistUsersRegistryLocal();
+  saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+  STATE.adminSelectedUserEmails = new Set();
+  renderAdminUsersDirectory();
+  if (typeof renderDashboardAdminUsersSummary === "function") renderDashboardAdminUsersSummary();
+  showToast(`🏷️ Assigned ${selected.length} user(s) to "${g.name}" (${addedCount} newly added).`, "success");
+  await syncDatabaseToCloudInstant(`Admin bulk assigned ${selected.length} users to group ${g.name}`, true);
+}
+window.adminBulkAssignGroup = adminBulkAssignGroup;
+
+async function adminBulkSetStatus(targetStatus) {
+  if (!requireStrictAdminAuth()) return;
+  const selected = Array.from(STATE.adminSelectedUserEmails || []);
+  if (!selected.length) return;
+  const statusVal = targetStatus === "Suspended" ? "Suspended" : "Active";
+  const nowStr = getGmt9NowStr();
+  selected.forEach(em => {
+    const u = STATE.usersRegistry[em];
+    if (!u) return;
+    u.status = statusVal;
+    u.lastUpdatedAt = nowStr;
+    u.updatedAtMs = Date.now();
+    u.activityLog = u.activityLog || [];
+    u.activityLog.unshift({
+      timestamp: nowStr,
+      timestampMs: Date.now(),
+      category: "Security",
+      action: `Account ${statusVal} by Administrator`,
+      detail: `Bulk status update applied to ${u.email}.`
+    });
+  });
+  persistUsersRegistryLocal();
+  saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+  STATE.adminSelectedUserEmails = new Set();
+  renderAdminUsersDirectory();
+  if (typeof renderDashboardAdminUsersSummary === "function") renderDashboardAdminUsersSummary();
+  showToast(`✅ Marked ${selected.length} account(s) as ${statusVal}.`, "success");
+  await syncDatabaseToCloudInstant(`Admin bulk set ${selected.length} users to ${statusVal}`, true);
+}
+window.adminBulkSetStatus = adminBulkSetStatus;
+
+async function adminToggleUserStatus(email) {
+  if (!requireStrictAdminAuth()) return;
+  const norm = normalizeEmail(email);
+  const u = STATE.usersRegistry[norm];
+  if (!u) return;
+  const nextStatus = u.status === "Suspended" ? "Active" : "Suspended";
+  const nowStr = getGmt9NowStr();
+  u.status = nextStatus;
+  u.lastUpdatedAt = nowStr;
+  u.updatedAtMs = Date.now();
+  u.activityLog = u.activityLog || [];
+  u.activityLog.unshift({
+    timestamp: nowStr,
+    timestampMs: Date.now(),
+    category: "Security",
+    action: `Account ${nextStatus} by Administrator`,
+    detail: `Administrator changed account status for ${u.email} to ${nextStatus}.`
+  });
+  persistUsersRegistryLocal();
+  saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+  renderAdminUsersDirectory();
+  if (typeof renderDashboardAdminUsersSummary === "function") renderDashboardAdminUsersSummary();
+  showToast(`${nextStatus === "Active" ? "🟢 Activated" : "🔴 Suspended"} account for ${u.name}.`, "success");
+  await syncDatabaseToCloudInstant(`Admin ${nextStatus.toLowerCase()} account ${u.email}`, true);
+}
+window.adminToggleUserStatus = adminToggleUserStatus;
+
+async function adminSaveUserNotes(email) {
+  if (!requireStrictAdminAuth()) return;
+  const norm = normalizeEmail(email);
+  const u = STATE.usersRegistry[norm];
+  if (!u) return;
+  const ta = document.getElementById("aum-admin-notes-input");
+  if (!ta) return;
+  u.adminNotes = ta.value.trim();
+  u.lastUpdatedAt = getGmt9NowStr();
+  u.updatedAtMs = Date.now();
+  persistUsersRegistryLocal();
+  saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+  showToast(`📝 Saved private Admin note for ${u.name}.`, "success");
+  await syncDatabaseToCloudInstant(`Admin updated private note for ${u.email}`, true);
+}
+window.adminSaveUserNotes = adminSaveUserNotes;
+
+function adminExportUserWorkspaceJson(email) {
+  if (!requireStrictAdminAuth()) return;
+  const norm = normalizeEmail(email);
+  const u = STATE.usersRegistry[norm];
+  if (!u) return;
+  const stats = _getAdminUserDetailedStats(u);
+  const payload = {
+    exported_at: getGmt9NowStr(),
+    user: {
+      name: u.name,
+      email: u.email,
+      academicRole: u.academicRole,
+      affiliation: u.affiliation,
+      status: u.status || "Active",
+      authProvider: u.authProvider,
+      googleLinked: Boolean(u.googleLinked),
+      googleEmail: u.googleEmail || "",
+      groups: getGroupsForUserEmail(norm).map(g => g.name),
+      registeredAt: u.registeredAt,
+      lastLoginAt: u.lastLoginAt,
+      lastUpdatedAt: u.lastUpdatedAt,
+      adminNotes: u.adminNotes || ""
+    },
+    counts: {
+      calendar_events: stats.schedList.length,
+      active_papers: stats.activePapers.length,
+      trashed_papers: stats.trashedPapers.length,
+      crystal_structures: stats.structsList.length,
+      weekly_report_rows: stats.reportCount,
+      dft_quiz_attempts: stats.quizAttempts.length,
+      activity_logs: stats.logs.length
+    },
+    workspace: stats.ws,
+    dft_quiz_attempts: stats.quizAttempts,
+    activityLog: stats.logs
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const slug = String(u.name || norm.split("@")[0] || "user").replace(/[^A-Za-z0-9_-]+/g, "_");
+  a.href = url;
+  a.download = `workspace_backup_${slug}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`📦 Exported full workspace backup (${a.download})!`, "success");
+}
+window.adminExportUserWorkspaceJson = adminExportUserWorkspaceJson;
+
+async function adminPromoteUserItemToMain(email, itemType, itemId) {
+  if (!requireStrictAdminAuth()) return;
+  const norm = normalizeEmail(email);
+  const u = STATE.usersRegistry[norm];
+  if (!u || !u.workspace) return;
+  const listKey = itemType === "structures" ? "structures" : "papers";
+  const arr = Array.isArray(u.workspace[listKey]) ? u.workspace[listKey] : [];
+  const item = arr.find(x => Number(x.id) === Number(itemId));
+  if (!item) {
+    showToast("Item not found in user workspace.", "warn");
+    return;
+  }
+  const clone = JSON.parse(JSON.stringify(item));
+  delete clone._fromUserEmail;
+  delete clone._fromUserName;
+  delete clone.owner_email;
+  clone.id = Date.now() + Math.floor(Math.random() * 1000);
+  clone.visibility = "Public";
+  clone.project_folder = clone.project_folder && !String(clone.project_folder).startsWith("User:")
+    ? clone.project_folder
+    : "General";
+
+  if (listKey === "structures") {
+    STATE.structures = Array.isArray(STATE.structures) ? STATE.structures : [];
+    STATE.structures.unshift(clone);
+    if (STATE.masterData) STATE.masterData.structures = STATE.structures;
+    if (typeof renderStructures === "function") renderStructures();
+    showToast(`💎 Copied "${clone.chemical_formula || clone.name}" to Admin main Crystal Structures library!`, "success");
+  } else {
+    STATE.papers = Array.isArray(STATE.papers) ? STATE.papers : [];
+    if (clone.doi && STATE.papers.some(p => !p.in_trash && p.doi && String(p.doi).toLowerCase() === String(clone.doi).toLowerCase())) {
+      showToast("This DOI already exists in Admin's main Literature Library.", "info");
+      return;
+    }
+    clone.in_trash = false;
+    STATE.papers.unshift(clone);
+    if (STATE.masterData) STATE.masterData.papers = STATE.papers;
+    if (typeof renderPapers === "function") renderPapers();
+    showToast(`📚 Copied paper to Admin main Literature Library!`, "success");
+  }
+  saveStaticDb({ skipCloudPush: true });
+  await syncDatabaseToCloudInstant(`Admin copied user ${listKey} item from ${u.email}`, true);
+}
+window.adminPromoteUserItemToMain = adminPromoteUserItemToMain;
+
+async function adminDeleteUserWorkspaceItem(email, itemType, idOrIdx) {
+  if (!requireStrictAdminAuth()) return;
+  const norm = normalizeEmail(email);
+  const u = STATE.usersRegistry[norm];
+  if (!u || !u.workspace) return;
+  const labelMap = {
+    schedule: "calendar event",
+    papers: "reference paper",
+    structures: "crystal structure",
+    expReportRows: "simulation report row",
+    litReportRows: "literature report row"
+  };
+  if (!confirm(`Remove this ${labelMap[itemType] || "item"} from ${u.name}'s personal workspace?`)) return;
+
+  const list = Array.isArray(u.workspace[itemType]) ? u.workspace[itemType] : [];
+  let removedTitle = "";
+  if (itemType === "expReportRows" || itemType === "litReportRows") {
+    const idx = Number(idOrIdx);
+    if (idx < 0 || idx >= list.length) return;
+    removedTitle = list[idx]?.sample_id || list[idx]?.title || `Row #${idx + 1}`;
+    list.splice(idx, 1);
+  } else {
+    const idx = list.findIndex(x => Number(x.id) === Number(idOrIdx));
+    if (idx < 0) return;
+    removedTitle = list[idx]?.title || list[idx]?.name || list[idx]?.chemical_formula || `#${idOrIdx}`;
+    list.splice(idx, 1);
+  }
+  u.workspace[itemType] = list;
+  const nowStr = getGmt9NowStr();
+  u.lastUpdatedAt = nowStr;
+  u.updatedAtMs = Date.now();
+  u.activityLog = u.activityLog || [];
+  u.activityLog.unshift({
+    timestamp: nowStr,
+    timestampMs: Date.now(),
+    category: "Moderation",
+    action: `Admin Removed ${labelMap[itemType] || "Item"}`,
+    detail: `Removed "${String(removedTitle).slice(0, 90)}" from workspace.`
+  });
+  persistUsersRegistryLocal();
+  saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+  renderAdminUsersDirectory();
+  if (typeof renderDashboardAdminUsersSummary === "function") renderDashboardAdminUsersSummary();
+  showToast(`🗑️ Removed ${labelMap[itemType] || "item"} from ${u.name}'s workspace.`, "success");
+  await syncDatabaseToCloudInstant(`Admin moderated ${itemType} for ${u.email}`, true);
+}
+window.adminDeleteUserWorkspaceItem = adminDeleteUserWorkspaceItem;
 
 function renderAdminUsersDirectory() {
   ensureUserGroupsInitialized();
   const kpiBar = document.getElementById("admin-users-kpi-bar");
   const groupsBar = document.getElementById("admin-users-groups-bar");
+  const bulkBar = document.getElementById("admin-users-bulk-bar");
   const groupFilterSel = document.getElementById("admin-user-group-filter");
+  const statusFilterSel = document.getElementById("admin-user-status-filter");
+  const sortSel = document.getElementById("admin-user-sort-select");
   const listPanel = document.getElementById("admin-users-list-panel");
+  const headerPill = document.getElementById("aum-header-summary-pill");
+  const countLabel = document.getElementById("aum-filtered-count-label");
   const query = (document.getElementById("admin-user-search-input")?.value || "").toLowerCase().trim();
+
+  if (!(STATE.adminSelectedUserEmails instanceof Set)) STATE.adminSelectedUserEmails = new Set();
 
   const allUsers = Object.values(STATE.usersRegistry || {});
   const allGroups = Object.values(STATE.userGroups || {});
-  let totalEvents = 0;
-  let totalPapers = 0;
-  let totalStructs = 0;
-  let googleLinked = 0;
 
-  allUsers.forEach(u => {
-    if (u.googleLinked) googleLinked++;
-    const ws = u.workspace || {};
-    totalEvents += (ws.schedule || []).length;
-    totalPapers += (ws.papers || []).length;
-    totalStructs += (ws.structures || []).length;
+  // Precompute accurate stats for every user
+  const enriched = allUsers.map(u => {
+    const stats = _getAdminUserDetailedStats(u);
+    const groups = getGroupsForUserEmail(stats.norm);
+    return { u, stats, groups };
   });
+
+  // Remove stale selections
+  const validEmails = new Set(enriched.map(x => x.stats.norm));
+  Array.from(STATE.adminSelectedUserEmails).forEach(em => {
+    if (!validEmails.has(em)) STATE.adminSelectedUserEmails.delete(em);
+  });
+
+  let activeUsersCnt = 0, suspendedCnt = 0, googleLinked = 0;
+  let totalEvents = 0, totalActivePapers = 0, totalStructs = 0, totalReports = 0, totalQuizzes = 0;
+  enriched.forEach(({ u, stats }) => {
+    if (u.status === "Suspended") suspendedCnt++; else activeUsersCnt++;
+    if (u.googleLinked) googleLinked++;
+    totalEvents += stats.schedList.length;
+    totalActivePapers += stats.activePapers.length;
+    totalStructs += stats.structsList.length;
+    totalReports += stats.reportCount;
+    totalQuizzes += stats.quizAttempts.length;
+  });
+
+  if (headerPill) {
+    headerPill.textContent = `${allUsers.length} account${allUsers.length === 1 ? "" : "s"} · ${activeUsersCnt} active · ${allGroups.length} group${allGroups.length === 1 ? "" : "s"}`;
+  }
 
   if (groupFilterSel) {
     const prevVal = groupFilterSel.value || "ALL";
-    let optsHtml = `<option value="ALL">🏷️ All User Groups (${allUsers.length} users)</option>`;
+    let optsHtml = `<option value="ALL">All User Groups (${allUsers.length})</option>`;
     allGroups.forEach(g => {
-      const mCount = Array.isArray(g.members) ? g.members.length : 0;
-      optsHtml += `<option value="${escapeHtml(g.id)}">🏷️ ${escapeHtml(g.name)} (${mCount})</option>`;
+      const mCount = enriched.filter(x => x.groups.some(ug => ug.id === g.id)).length;
+      optsHtml += `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)} (${mCount})</option>`;
     });
-    optsHtml += `<option value="UNGROUPED">⚪ Ungrouped Users</option>`;
+    optsHtml += `<option value="UNGROUPED">Ungrouped</option>`;
     groupFilterSel.innerHTML = optsHtml;
-    if ([...groupFilterSel.options].some(o => o.value === prevVal)) {
-      groupFilterSel.value = prevVal;
-    }
+    if ([...groupFilterSel.options].some(o => o.value === prevVal)) groupFilterSel.value = prevVal;
   }
 
   const activeGroupFilter = groupFilterSel ? groupFilterSel.value : "ALL";
+  const statusFilter = statusFilterSel ? statusFilterSel.value : "ALL";
+  const sortBy = sortSel ? sortSel.value : "recent";
 
   if (kpiBar) {
     kpiBar.innerHTML = `
-      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px;">
-        <div style="font-size:11.5px; color:#1e40af; font-weight:600;">Registered Personal Accounts</div>
-        <div style="font-size:22px; font-weight:800; color:#1e3a8a;">${allUsers.length}</div>
-        <div style="font-size:11px; color:#3b82f6;">${googleLinked} Linked with Google OAuth</div>
+      <div class="aum-kpi-chip clickable" style="border-top-color:#b45309;" onclick="filterAdminUsersByStatusQuick('ALL')" title="Show all accounts">
+        <div style="min-width:0;">
+          <div class="aum-kpi-label">Accounts</div>
+          <div class="aum-kpi-val">${allUsers.length}</div>
+          <div class="aum-kpi-sub">${activeUsersCnt} active · ${googleLinked} Google${suspendedCnt ? ` · ${suspendedCnt} susp.` : ""}</div>
+        </div>
       </div>
-      <div style="background:#faf5ff; border:1px solid #e9d5ff; border-radius:10px; padding:10px 14px; cursor:pointer;" onclick="openAdminGroupsModal()" title="Click to manage User Groups">
-        <div style="font-size:11.5px; color:#6b21a8; font-weight:600;">Configured User Groups</div>
-        <div style="font-size:22px; font-weight:800; color:#581c87;">${allGroups.length}</div>
-        <div style="font-size:11px; color:#7e22ce;">Click to manage groups &amp; members →</div>
+      <div class="aum-kpi-chip clickable" style="border-top-color:#78350f;" onclick="openAdminGroupsModal()" title="Manage User Groups">
+        <div style="min-width:0;">
+          <div class="aum-kpi-label">User Groups</div>
+          <div class="aum-kpi-val">${allGroups.length}</div>
+          <div class="aum-kpi-sub">Click to manage →</div>
+        </div>
       </div>
-      <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:10px 14px;">
-        <div style="font-size:11.5px; color:#166534; font-weight:600;">Personal Calendar Events</div>
-        <div style="font-size:22px; font-weight:800; color:#14532d;">${totalEvents}</div>
-        <div style="font-size:11px; color:#16a34a;">Across all user schedules</div>
+      <div class="aum-kpi-chip" style="border-top-color:#0f766e;">
+        <div style="min-width:0;">
+          <div class="aum-kpi-label">Calendar Events</div>
+          <div class="aum-kpi-val">${totalEvents}</div>
+          <div class="aum-kpi-sub">Across user schedules</div>
+        </div>
       </div>
-      <div style="background:#fefce8; border:1px solid #fef08a; border-radius:10px; padding:10px 14px;">
-        <div style="font-size:11.5px; color:#854d0e; font-weight:600;">Personal Papers &amp; CIFs</div>
-        <div style="font-size:22px; font-weight:800; color:#713f12;">${totalPapers} / ${totalStructs}</div>
-        <div style="font-size:11px; color:#ca8a04;">Papers / Crystal Structures</div>
+      <div class="aum-kpi-chip" style="border-top-color:#2563eb;">
+        <div style="min-width:0;">
+          <div class="aum-kpi-label">Papers / CIFs</div>
+          <div class="aum-kpi-val">${totalActivePapers} / ${totalStructs}</div>
+          <div class="aum-kpi-sub">Active refs &amp; structures</div>
+        </div>
+      </div>
+      <div class="aum-kpi-chip" style="border-top-color:#7c3aed;">
+        <div style="min-width:0;">
+          <div class="aum-kpi-label">Reports / Quizzes</div>
+          <div class="aum-kpi-val">${totalReports} / ${totalQuizzes}</div>
+          <div class="aum-kpi-sub">Weekly rows &amp; DFT tests</div>
+        </div>
       </div>
     `;
   }
 
   if (groupsBar) {
+    const ungroupedCnt = enriched.filter(x => x.groups.length === 0).length;
     groupsBar.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-          <span style="font-size:12px; font-weight:700; color:#334155; margin-right:4px;">🏷️ Filter by User Group:</span>
-          <button type="button" class="btn btn-sm ${activeGroupFilter === 'ALL' ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px; font-size:11.5px; border-radius:999px;" onclick="filterAdminUsersByGroupPill('ALL')">
-            All Users (${allUsers.length})
-          </button>
-          ${allGroups.map(g => {
-            const mCount = Array.isArray(g.members) ? g.members.length : 0;
-            const isSel = activeGroupFilter === g.id;
-            return `
-              <button type="button" class="btn btn-sm ${isSel ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px; font-size:11.5px; border-radius:999px;" onclick="filterAdminUsersByGroupPill('${escapeHtml(g.id)}')">
-                🏷️ ${escapeHtml(g.name)} (${mCount})
-              </button>
-            `;
-          }).join("")}
-          <button type="button" class="btn btn-sm ${activeGroupFilter === 'UNGROUPED' ? 'btn-primary' : 'btn-outline'}" style="padding:3px 10px; font-size:11.5px; border-radius:999px;" onclick="filterAdminUsersByGroupPill('UNGROUPED')">
-            ⚪ Ungrouped
-          </button>
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:11.5px;" onclick="openAdminGroupsModal()">⚙️ Create / Edit Groups</button>
-        </div>
+      <div class="aum-group-pills">
+        <span style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-right:2px;">🏷️ Group:</span>
+        <button type="button" class="aum-group-pill ${activeGroupFilter === "ALL" ? "active" : ""}" onclick="filterAdminUsersByGroupPill('ALL')">All (${allUsers.length})</button>
+        ${allGroups.map(g => {
+          const mCount = enriched.filter(x => x.groups.some(ug => ug.id === g.id)).length;
+          return `<button type="button" class="aum-group-pill ${activeGroupFilter === g.id ? "active" : ""}" onclick="filterAdminUsersByGroupPill('${escapeHtml(g.id)}')">${escapeHtml(g.name)} (${mCount})</button>`;
+        }).join("")}
+        <button type="button" class="aum-group-pill ${activeGroupFilter === "UNGROUPED" ? "active" : ""}" onclick="filterAdminUsersByGroupPill('UNGROUPED')">Ungrouped (${ungroupedCnt})</button>
       </div>
+      <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:11.2px;" onclick="openAdminGroupsModal()">⚙️ Manage Groups</button>
     `;
   }
 
-  const filtered = allUsers.filter(u => {
-    const normEmail = normalizeEmail(u.email);
-    const userGroups = getGroupsForUserEmail(normEmail);
-    if (activeGroupFilter === "UNGROUPED") {
-      if (userGroups.length > 0) return false;
-    } else if (activeGroupFilter && activeGroupFilter !== "ALL") {
-      if (!userGroups.some(g => g.id === activeGroupFilter)) return false;
+  // Filter & Sort
+  const filtered = enriched.filter(({ u, stats, groups }) => {
+    if (activeGroupFilter === "UNGROUPED" && groups.length > 0) return false;
+    if (activeGroupFilter && activeGroupFilter !== "ALL" && activeGroupFilter !== "UNGROUPED") {
+      if (!groups.some(g => g.id === activeGroupFilter)) return false;
     }
+    if (statusFilter === "ACTIVE" && u.status === "Suspended") return false;
+    if (statusFilter === "SUSPENDED" && u.status !== "Suspended") return false;
+    if (statusFilter === "GOOGLE" && !u.googleLinked) return false;
+    if (statusFilter === "EMAIL" && u.googleLinked) return false;
+    if (statusFilter === "HAS_DATA" && stats.totalContent === 0) return false;
+
     if (!query) return true;
-    const groupNames = userGroups.map(g => g.name).join(" ");
-    const hay = `${u.name} ${u.email} ${u.googleEmail} ${u.affiliation} ${u.academicRole} ${groupNames}`.toLowerCase();
+    const gNames = groups.map(g => g.name).join(" ");
+    const hay = `${u.name || ""} ${u.email || ""} ${u.googleEmail || ""} ${u.affiliation || ""} ${u.academicRole || ""} ${gNames}`.toLowerCase();
     return hay.includes(query);
   });
+
+  filtered.sort((a, b) => {
+    if (sortBy === "content") return b.stats.totalContent - a.stats.totalContent || String(a.u.name || "").localeCompare(String(b.u.name || ""));
+    if (sortBy === "name") return String(a.u.name || a.stats.norm).localeCompare(String(b.u.name || b.stats.norm));
+    if (sortBy === "newest") return String(b.u.registeredAt || "").localeCompare(String(a.u.registeredAt || ""));
+    // default: recent activity
+    return Number(b.u.updatedAtMs || 0) - Number(a.u.updatedAtMs || 0) ||
+      String(b.u.lastUpdatedAt || b.u.lastLoginAt || "").localeCompare(String(a.u.lastUpdatedAt || a.u.lastLoginAt || ""));
+  });
+
+  STATE._lastFilteredAdminUserEmails = filtered.map(x => x.stats.norm);
+
+  if (countLabel) {
+    countLabel.textContent = `${filtered.length} of ${allUsers.length} shown`;
+  }
+  const selAllChk = document.getElementById("aum-select-all-chk");
+  if (selAllChk) {
+    selAllChk.checked = filtered.length > 0 && filtered.every(x => STATE.adminSelectedUserEmails.has(x.stats.norm));
+  }
+
+  // Bulk Action Bar
+  if (bulkBar) {
+    const selCount = STATE.adminSelectedUserEmails.size;
+    if (selCount > 0) {
+      bulkBar.style.display = "flex";
+      bulkBar.innerHTML = `
+        <div style="display:flex; align-items:center; gap:8px; font-weight:700;">
+          <span>☑️ ${selCount} user${selCount === 1 ? "" : "s"} selected</span>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="clearAdminUserSelection()">Clear</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${allGroups.length ? `
+            <select id="aum-bulk-group-select" class="aum-select" style="width:auto; min-width:130px;">
+              ${allGroups.map(g => `<option value="${escapeHtml(g.id)}">🏷️ ${escapeHtml(g.name)}</option>`).join("")}
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11.5px;" onclick="adminBulkAssignGroup()">Assign Group</button>
+          ` : ""}
+          <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11.5px;" onclick="adminBulkSetStatus('Active')">▶️ Activate</button>
+          <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11.5px;" onclick="adminBulkSetStatus('Suspended')">⏸️ Suspend</button>
+        </div>
+      `;
+    } else {
+      bulkBar.style.display = "none";
+      bulkBar.innerHTML = "";
+    }
+  }
+
+  // Auto-select first filtered user if current selection is missing
+  if (filtered.length > 0 && (!STATE.selectedInspectorUserEmail || !STATE.usersRegistry[STATE.selectedInspectorUserEmail])) {
+    STATE.selectedInspectorUserEmail = filtered[0].stats.norm;
+  }
 
   if (listPanel) {
     if (filtered.length === 0) {
       hideUnifiedPaginationBar("inspectorUsers");
-      listPanel.innerHTML = `<div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">No matching user accounts found for this filter.</div>`;
+      listPanel.innerHTML = `<div style="padding:28px 14px; text-align:center; color:var(--text-muted); font-size:12.5px;">No user accounts match the current search or filters.</div>`;
     } else {
-      const pagedInspectorUsers = paginateListSlice("inspectorUsers", filtered);
-      listPanel.innerHTML = pagedInspectorUsers.map(u => {
-        const normEmail = normalizeEmail(u.email);
-        const isActive = STATE.selectedInspectorUserEmail === normEmail;
+      const paged = paginateListSlice("inspectorUsers", filtered);
+      listPanel.innerHTML = paged.map(({ u, stats }) => {
+        const isActive = STATE.selectedInspectorUserEmail === stats.norm;
         const isSuspended = u.status === "Suspended";
-        const ws = u.workspace || {};
+        const isChecked = STATE.adminSelectedUserEmails.has(stats.norm);
+        const safeEm = escapeHtml(stats.norm).replace(/'/g, "\\'");
         return `
-          <div class="admin-user-card ${isActive ? 'active' : ''}" onclick="selectAdminInspectorUser('${escapeHtml(normEmail)}')">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-              <div style="font-weight:700; font-size:13.5px; color:#0f172a;">
-                👤 ${escapeHtml(u.name)}
-                ${isSuspended ? `<span class="badge badge-rose" style="font-size:9.5px;">Suspended</span>` : ""}
+          <div class="aum-user-item ${isActive ? "active" : ""} ${isSuspended ? "is-suspended" : ""}" onclick="selectAdminInspectorUser('${safeEm}')">
+            <div class="aum-user-top">
+              <input type="checkbox" ${isChecked ? "checked" : ""} style="margin-top:9px; flex-shrink:0;"
+                onclick="event.stopPropagation()" onchange="toggleAdminSelectUser('${safeEm}', this.checked)"
+                aria-label="Select ${escapeHtml(u.name)}" />
+              ${_renderAumAvatarHtml(u, false)}
+              <div class="aum-user-info">
+                <div class="aum-user-name-row">
+                  <span class="aum-user-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
+                  <div style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+                    <span class="aum-status-dot ${isSuspended ? "suspended" : "active"}" title="${isSuspended ? "Suspended" : "Active"}"></span>
+                    <span class="badge ${u.googleLinked ? "badge-amber" : "badge-slate"}" style="font-size:9.5px; padding:1px 6px;">${u.googleLinked ? "Google" : "Email"}</span>
+                  </div>
+                </div>
+                <div class="aum-user-email" title="${escapeHtml(u.email)}">${escapeHtml(u.email)}</div>
+                <div class="aum-user-affil">${escapeHtml(u.affiliation || u.academicRole || "Researcher")}</div>
               </div>
-              ${u.googleLinked ? `<span class="badge badge-blue" style="font-size:10px;">🌐 Google</span>` : `<span class="badge badge-slate" style="font-size:10px;">Email</span>`}
             </div>
-            <div style="font-size:12px; color:#2563eb; font-family:monospace; margin-top:2px;">${escapeHtml(u.email)}</div>
-            <div style="font-size:11.5px; color:#475569; margin-top:2px;">${escapeHtml(u.affiliation || "Researcher")}</div>
-            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:5px;">
-              ${renderUserGroupBadgesHtml(normEmail)}
+            <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:6px;">
+              ${renderUserGroupBadgesHtml(stats.norm)}
+              ${isSuspended ? `<span class="badge badge-rose" style="font-size:9.5px; padding:1px 6px;">Suspended</span>` : ""}
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; padding-top:6px; border-top:1px dashed #e2e8f0;">
-              <div style="display:flex; gap:4px; font-size:10.5px;">
-                <span class="badge badge-slate">📅 ${(ws.schedule || []).length}</span>
-                <span class="badge badge-slate">📚 ${(ws.papers || []).length}</span>
-                <span class="badge badge-slate">💎 ${(ws.structures || []).length}</span>
+            <div class="aum-user-counts">
+              <div class="aum-count-strip" title="Events · Active Papers · CIFs · Report Rows · DFT Quizzes">
+                <span>📅 ${stats.schedList.length}</span>
+                <span>📚 ${stats.activePapers.length}</span>
+                <span>💎 ${stats.structsList.length}</span>
+                <span>📽️ ${stats.reportCount}</span>
+                ${stats.quizAttempts.length ? `<span>🎓 ${stats.quizAttempts.length}</span>` : ""}
               </div>
-              <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:10.5px;" onclick="event.stopPropagation(); openAdminEditUserModal('${escapeHtml(normEmail)}')">✏️ Edit / Pass</button>
+              <span style="font-size:10px; color:var(--text-muted);">${stats.storageLabel}</span>
             </div>
           </div>
         `;
@@ -7811,254 +8274,462 @@ function renderAdminUsersDirectory() {
 
 function selectAdminInspectorUser(email) {
   STATE.selectedInspectorUserEmail = normalizeEmail(email);
+  STATE.inspectorContentQuery = "";
+  STATE.inspectorPwDrawerOpen = false;
   renderAdminUsersDirectory();
 }
 
 function switchAdminInspectorTab(tab) {
-  STATE.selectedInspectorTab = tab;
+  STATE.selectedInspectorTab = tab || "overview";
+  STATE.inspectorContentQuery = "";
   renderAdminInspectorContent();
 }
 
-function renderAdminInspectorContent() {
+function toggleAdminInspectorPwDrawer() {
+  STATE.inspectorPwDrawerOpen = !STATE.inspectorPwDrawerOpen;
+  renderAdminInspectorContent();
+  if (STATE.inspectorPwDrawerOpen) {
+    setTimeout(() => document.getElementById("inspector-quick-pw-input")?.focus(), 40);
+  }
+}
+window.toggleAdminInspectorPwDrawer = toggleAdminInspectorPwDrawer;
+
+function updateAdminInspectorContentFilter(val) {
+  STATE.inspectorContentQuery = String(val || "");
+  renderAdminInspectorContent(true);
+}
+window.updateAdminInspectorContentFilter = updateAdminInspectorContentFilter;
+
+function setAdminInspectorActivityCat(cat) {
+  STATE.inspectorActivityCat = cat || "ALL";
+  renderAdminInspectorContent(true);
+}
+window.setAdminInspectorActivityCat = setAdminInspectorActivityCat;
+
+function setAdminInspectorSchedStatus(st) {
+  STATE.inspectorSchedStatus = st || "ALL";
+  renderAdminInspectorContent(true);
+}
+window.setAdminInspectorSchedStatus = setAdminInspectorSchedStatus;
+
+function renderAdminInspectorContent(preserveFocus = false) {
   const detailPanel = document.getElementById("admin-user-detail-panel");
   if (!detailPanel) return;
 
   const email = STATE.selectedInspectorUserEmail;
   const u = email ? STATE.usersRegistry[email] : null;
   if (!u) {
-    detailPanel.innerHTML = `<div style="text-align:center; color:#64748b; padding:60px 20px;">Select a user account on the left to inspect or edit their profile, reset their password, assign groups, or view their personal workspace content.</div>`;
+    detailPanel.innerHTML = `<div class="aum-empty-state">Select a user account on the left to inspect or edit their profile, reset their password, assign groups, or explore all workspace content.</div>`;
     return;
   }
 
-  const ws = u.workspace || {};
-  const schedList = ws.schedule || [];
-  const papersList = ws.papers || [];
-  const structsList = ws.structures || [];
-  const expRows = ws.expReportRows || [];
-  const litRows = ws.litReportRows || [];
-  const logs = u.activityLog || [];
-  const tab = STATE.selectedInspectorTab || "activity";
+  const stats = _getAdminUserDetailedStats(u);
+  const { schedList, activePapers, trashedPapers, structsList, expRows, litRows, reportCount, quizAttempts, avgQuizPct, logs, storageLabel } = stats;
+  const tab = STATE.selectedInspectorTab || "overview";
   const isSuspended = u.status === "Suspended";
-  const currentPw = u.passwordPlainHint || "skku1234";
+  const currentPw = u.passwordPlainHint || "";
+  const safeEmailJs = escapeHtml(email).replace(/'/g, "\\'");
+  const q = String(STATE.inspectorContentQuery || "").toLowerCase().trim();
+  const userFolderName = getPersonalUserFolderName(u);
+  const safeFolderJs = escapeHtml(userFolderName).replace(/'/g, "\\'");
 
   let tabBodyHtml = "";
-  if (tab === "activity") {
-    if (logs.length === 0) {
-      tabBodyHtml = `<div style="padding:20px; text-align:center; color:#64748b;">No activity recorded yet for this user.</div>`;
-    } else {
-      tabBodyHtml = logs.map(item => `
-        <div style="padding:10px 12px; border-bottom:1px solid #f1f5f9; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
-          <div>
-            <span class="badge badge-blue" style="font-size:10.5px; margin-right:6px;">${escapeHtml(item.category)}</span>
-            <strong style="font-size:13px; color:#0f172a;">${escapeHtml(item.action)}</strong>
-            <div style="font-size:12.5px; color:#475569; margin-top:3px;">${escapeHtml(item.detail)}</div>
-          </div>
-          <div style="font-size:11.5px; color:#64748b; white-space:nowrap; font-family:monospace;">${escapeHtml(formatToGmt9(item.timestamp, item.timestampMs))} <span style="font-size:10px; color:#2563eb;">(GMT+9)</span></div>
+
+  const searchInputHtml = (placeholder) => `
+    <input type="text" id="aum-content-search-input" class="aum-content-search"
+      value="${escapeHtml(STATE.inspectorContentQuery || "")}"
+      placeholder="${escapeHtml(placeholder)}"
+      oninput="updateAdminInspectorContentFilter(this.value)" />
+  `;
+
+  if (tab === "overview") {
+    const recentLogs = logs.slice(0, 6);
+    tabBodyHtml = `
+      <div class="aum-overview-grid">
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('schedule')">
+          <div class="aum-ov-top"><span>📅 Calendar Events</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${schedList.length}</div>
+          <div class="aum-ov-foot"><span>${schedList.filter(e => e.status === "Completed").length} completed</span><span>${schedList.filter(e => e.status !== "Completed").length} upcoming</span></div>
         </div>
-      `).join("");
-    }
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('papers')">
+          <div class="aum-ov-top"><span>📚 Reference Papers</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${activePapers.length}</div>
+          <div class="aum-ov-foot"><span>Active library</span><span>${trashedPapers.length ? `${trashedPapers.length} in trash` : "0 trashed"}</span></div>
+        </div>
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('structures')">
+          <div class="aum-ov-top"><span>💎 Crystal Structures</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${structsList.length}</div>
+          <div class="aum-ov-foot"><span>*.cif / POSCAR</span><span>3D &amp; Export</span></div>
+        </div>
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('report')">
+          <div class="aum-ov-top"><span>📽️ Weekly Reports</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${reportCount}</div>
+          <div class="aum-ov-foot"><span>${expRows.length} sim rows</span><span>${litRows.length} lit rows</span></div>
+        </div>
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('quizzes')">
+          <div class="aum-ov-top"><span>🎓 DFT Quiz Tests</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${quizAttempts.length}</div>
+          <div class="aum-ov-foot"><span>${avgQuizPct !== null ? `Avg ${avgQuizPct}%` : "No attempts"}</span><span>12 modules</span></div>
+        </div>
+        <div class="aum-ov-card" onclick="switchAdminInspectorTab('activity')">
+          <div class="aum-ov-top"><span>🕒 Activity Log</span><span style="color:var(--primary);">Open →</span></div>
+          <div class="aum-ov-num">${logs.length}</div>
+          <div class="aum-ov-foot"><span>Workspace ${storageLabel}</span><span>GMT+9 audit</span></div>
+        </div>
+      </div>
+
+      <div class="aum-notes-box" style="margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="font-size:12.5px; color:var(--text-main);">📝 Administrator Private Notes (Only visible to Admin)</strong>
+          <button type="button" class="btn btn-primary btn-sm" style="padding:3px 10px; font-size:11.5px;" onclick="adminSaveUserNotes('${safeEmailJs}')">💾 Save Note</button>
+        </div>
+        <textarea id="aum-admin-notes-input" class="aum-notes-ta" rows="2"
+          placeholder="Add private remarks about this researcher's project, compute quota, permissions, or advising status...">${escapeHtml(u.adminNotes || "")}</textarea>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+          <strong style="font-size:12.8px; color:var(--text-main);">🕒 Most Recent Workspace Activity</strong>
+          ${logs.length > 6 ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 9px; font-size:11px;" onclick="switchAdminInspectorTab('activity')">View all ${logs.length} logs →</button>` : ""}
+        </div>
+        ${recentLogs.length === 0
+          ? `<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:12.5px; background:var(--bg-subtle); border-radius:8px;">No activity recorded yet for this account.</div>`
+          : recentLogs.map(item => `
+            <div class="aum-item-row" style="padding:8px 11px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+              <div style="min-width:0;">
+                <span class="badge badge-amber" style="font-size:10px; margin-right:5px;">${escapeHtml(item.category || "Update")}</span>
+                <strong style="font-size:12.5px; color:var(--text-main);">${escapeHtml(item.action || "Activity")}</strong>
+                <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(item.detail || "")}</div>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); white-space:nowrap; font-family:var(--font-mono);">${escapeHtml(formatToGmt9(item.timestamp, item.timestampMs))}</div>
+            </div>
+          `).join("")}
+      </div>
+    `;
   } else if (tab === "schedule") {
-    if (schedList.length === 0) {
-      tabBodyHtml = `<div style="padding:20px; text-align:center; color:#64748b;">No calendar events added by this user yet.</div>`;
-    } else {
-      tabBodyHtml = schedList.map(ev => {
+    const stFilter = STATE.inspectorSchedStatus || "ALL";
+    const shown = schedList.filter(ev => {
+      if (stFilter === "COMPLETED" && ev.status !== "Completed") return false;
+      if (stFilter === "UPCOMING" && ev.status === "Completed") return false;
+      if (!q) return true;
+      return `${ev.title || ""} ${ev.instrument_or_location || ""} ${ev.event_type || ""} ${ev.description || ""} ${ev.start_date || ""}`.toLowerCase().includes(q);
+    });
+    tabBodyHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <strong style="color:var(--text-main);">Status:</strong>
+          <button type="button" class="aum-group-pill ${stFilter === "ALL" ? "active" : ""}" onclick="setAdminInspectorSchedStatus('ALL')">All (${schedList.length})</button>
+          <button type="button" class="aum-group-pill ${stFilter === "UPCOMING" ? "active" : ""}" onclick="setAdminInspectorSchedStatus('UPCOMING')">Upcoming (${schedList.filter(e => e.status !== "Completed").length})</button>
+          <button type="button" class="aum-group-pill ${stFilter === "COMPLETED" ? "active" : ""}" onclick="setAdminInspectorSchedStatus('COMPLETED')">Completed (${schedList.filter(e => e.status === "Completed").length})</button>
+        </div>
+        <span style="color:var(--text-muted); font-size:11.5px;">Showing ${shown.length}</span>
+        ${searchInputHtml("Filter events...")}
+      </div>
+    ` + (shown.length === 0
+      ? `<div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">No matching calendar events in this workspace.</div>`
+      : shown.map(ev => {
         const partLabels = formatEventParticipantsSummary(ev);
         return `
-        <div class="item-card" style="margin-bottom:8px; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-            <div>
-              <span class="badge badge-blue">${escapeHtml(ev.status || "Scheduled")}</span>
-              <span class="badge badge-slate">${escapeHtml(ev.event_type || "Event")}</span>
-              ${ev._isParticipantSync ? `<span class="badge badge-amber" style="font-size:10px;">Synced from ${escapeHtml(ev._syncedFromName || ev._syncedFromEmail || "Organizer")}</span>` : ""}
-              <strong style="font-size:13.5px; margin-left:6px;">${escapeHtml(ev.title)}</strong>
+          <div class="aum-item-row">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+              <div style="min-width:0; flex:1 1 220px;">
+                <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                  <span class="badge ${ev.status === "Completed" ? "badge-green" : "badge-amber"}" style="font-size:10px;">${escapeHtml(ev.status || "Scheduled")}</span>
+                  <span class="badge badge-slate" style="font-size:10px;">${escapeHtml(ev.event_type || "Event")}</span>
+                  ${ev._isParticipantSync ? `<span class="badge badge-blue" style="font-size:10px;">Synced from ${escapeHtml(ev._syncedFromName || ev._syncedFromEmail || "Organizer")}</span>` : ""}
+                </div>
+                <div style="font-weight:700; font-size:13.5px; color:var(--text-main); margin-top:4px;">${escapeHtml(ev.title)}</div>
+                <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">📍 ${escapeHtml(ev.instrument_or_location || "Lab/Cluster")}${partLabels ? ` &middot; <strong>Participants:</strong> ${escapeHtml(partLabels)}` : ""}</div>
+                ${ev.description ? `<div style="font-size:11.8px; color:var(--text-muted); margin-top:3px;">${escapeHtml(ev.description)}</div>` : ""}
+              </div>
+              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0;">
+                <span style="font-size:11.8px; color:var(--primary-deep); font-weight:700; white-space:nowrap;">📅 ${escapeHtml(ev.start_date || "")} (${escapeHtml(ev.start_time || "09:00")}–${escapeHtml(ev.end_time || "10:00")})</span>
+                <button type="button" class="mp-btn-xs" style="color:#b91c1c;" onclick="adminDeleteUserWorkspaceItem('${safeEmailJs}', 'schedule', ${Number(ev.id)})" title="Remove event from user workspace">🗑️ Remove</button>
+              </div>
             </div>
-            <div style="font-size:12px; color:#8c3d0c; font-weight:600;">📅 ${escapeHtml(ev.start_date)} (${escapeHtml(ev.start_time || "09:00")} – ${escapeHtml(ev.end_time || "10:00")})</div>
           </div>
-          <div style="font-size:12px; color:#5c493c; margin-top:4px;">📍 ${escapeHtml(ev.instrument_or_location || "Lab")} ${partLabels ? `| <strong>Participants:</strong> ${escapeHtml(partLabels)}` : ""}</div>
-          ${ev.description ? `<div style="font-size:12px; color:#786354; margin-top:3px;">${escapeHtml(ev.description)}</div>` : ""}
-        </div>
-      `;
-      }).join("");
-    }
+        `;
+      }).join(""));
   } else if (tab === "papers") {
-    const userFolderName = getPersonalUserFolderName(u);
-    if (papersList.length === 0) {
-      tabBodyHtml = `<div style="padding:20px; text-align:center; color:#786354;">No reference papers uploaded by this user yet.</div>`;
-    } else {
-      const safeEmailJs = escapeHtml(email).replace(/'/g, "\\'");
-      tabBodyHtml = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 10px; background:#faf4ea; border:1px solid #e4d8c8; border-radius:6px; font-size:12px; color:#5c493c;">
-          <span>Dedicated Private Folder: <strong style="color:#7c2d12;">${escapeHtml(userFolderName)}</strong> &middot; <em>Visible to Admin &amp; ${escapeHtml(u.name)} only</em></span>
-          <button type="button" class="mp-btn-xs" onclick="adminJumpToUserFolder('literature', '${escapeHtml(userFolderName).replace(/'/g, "\\'")}')">Filter in References Tab →</button>
+    const shown = activePapers.filter(p => !q || `${p.title || ""} ${p.authors || ""} ${p.journal || ""} ${p.doi || ""} ${p.notes || ""}`.toLowerCase().includes(q));
+    tabBodyHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px; color:var(--text-secondary);">
+        <span>Folder: <strong style="color:var(--primary-deep);">${escapeHtml(userFolderName)}</strong> &middot; <strong>${activePapers.length}</strong> active${trashedPapers.length ? ` (${trashedPapers.length} in user trash)` : ""}</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${searchInputHtml("Filter papers...")}
+          <button type="button" class="mp-btn-xs" onclick="adminJumpToUserFolder('literature', '${safeFolderJs}')">Filter in References →</button>
         </div>
-      ` + papersList.map(p => `
-        <div class="item-card" style="margin-bottom:8px; padding:10px 12px;">
+      </div>
+    ` + (shown.length === 0
+      ? `<div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">No active reference papers matching this filter.</div>`
+      : shown.map(p => `
+        <div class="aum-item-row">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-            <div style="flex:1; min-width:200px;">
-              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:4px;">
-                <span class="badge badge-rose" style="font-size:10.5px;">Private (User &amp; Admin)</span>
-                <span class="badge badge-amber" style="font-size:10.5px;">${escapeHtml(userFolderName)}</span>
-                ${p.status ? `<span class="badge badge-slate" style="font-size:10.5px;">${escapeHtml(p.status)}</span>` : ""}
+            <div style="flex:1; min-width:220px;">
+              <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; margin-bottom:4px;">
+                <span class="badge badge-rose" style="font-size:10px;">Private</span>
+                ${p.status ? `<span class="badge badge-slate" style="font-size:10px;">${escapeHtml(p.status)}</span>` : ""}
+                ${p.year ? `<span class="badge badge-amber" style="font-size:10px;">${escapeHtml(String(p.year))}</span>` : ""}
               </div>
-              <div style="font-weight:700; font-size:13.5px; color:#2a1f18;">${renderScientificTitle(p.title)}</div>
-              <div style="font-size:12px; color:#5c493c; margin-top:3px;">
-                ${escapeHtml(p.authors)} — <strong>${escapeHtml(p.journal)}</strong> (${p.year || ""})
-                ${p.doi ? ` | DOI: <a href="https://doi.org/${encodeURIComponent(p.doi)}" target="_blank" style="color:#9a3412; font-weight:600;">${escapeHtml(p.doi)} ↗</a>` : ""}
+              <div style="font-weight:700; font-size:13.5px; color:var(--text-main);">${renderScientificTitle(p.title)}</div>
+              <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">
+                ${escapeHtml(p.authors)} — <em>${escapeHtml(p.journal)}</em>${p.doi ? ` · <a href="https://doi.org/${encodeURIComponent(p.doi)}" target="_blank" rel="noopener" style="font-weight:700;">DOI ↗</a>` : ""}
               </div>
             </div>
-            <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
-              <button type="button" class="mp-btn-xs" onclick="adminCopyUserPaperBibtex('${safeEmailJs}', ${Number(p.id)})" title="Copy BibTeX citation">BibTeX</button>
-              ${p.doi ? `<a href="https://doi.org/${encodeURIComponent(p.doi)}" target="_blank" class="mp-btn-xs mp-btn-xs-teal" style="text-decoration:none; display:inline-flex; align-items:center;">Open DOI ↗</a>` : ""}
+            <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
+              <button type="button" class="mp-btn-xs" onclick="adminCopyUserPaperBibtex('${safeEmailJs}', ${Number(p.id)})" title="Copy BibTeX">BibTeX</button>
+              <button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="adminPromoteUserItemToMain('${safeEmailJs}', 'papers', ${Number(p.id)})" title="Copy into Admin main Literature Library">📥 Copy to Main</button>
+              <button type="button" class="mp-btn-xs" style="color:#b91c1c;" onclick="adminDeleteUserWorkspaceItem('${safeEmailJs}', 'papers', ${Number(p.id)})" title="Remove paper from user workspace">🗑️</button>
             </div>
           </div>
-          ${p.abstract ? `<details style="margin-top:6px; font-size:12px; color:#5c493c;"><summary style="cursor:pointer; font-weight:600; color:#8c3d0c;">View Abstract</summary><div style="margin-top:4px; line-height:1.45; padding:6px 8px; background:#faf6f0; border-radius:5px;">${renderScientificTitle(cleanScientificPlainText(p.abstract))}</div></details>` : ""}
-          ${p.notes ? `<div style="font-size:12px; color:#5c493c; background:#faf4ea; border-left:3px solid #b45309; padding:6px 8px; border-radius:4px; margin-top:6px;"><strong>User Note:</strong> ${escapeHtml(p.notes)}</div>` : ""}
+          ${p.abstract ? `<details style="margin-top:6px; font-size:12px; color:var(--text-secondary);"><summary style="cursor:pointer; font-weight:700; color:var(--primary-deep);">View Abstract</summary><div style="margin-top:4px; line-height:1.45; padding:7px 9px; background:var(--bg-subtle); border-radius:6px;">${renderScientificTitle(cleanScientificPlainText(p.abstract))}</div></details>` : ""}
+          ${p.notes ? `<div style="font-size:12px; color:var(--text-secondary); background:var(--bg-subtle); border-left:3px solid var(--primary); padding:6px 8px; border-radius:4px; margin-top:6px;"><strong>User Note:</strong> ${escapeHtml(p.notes)}</div>` : ""}
         </div>
-      `).join("");
-    }
+      `).join(""));
   } else if (tab === "structures") {
-    const userFolderName = getPersonalUserFolderName(u);
     ensureStructuralIds(structsList);
-    if (structsList.length === 0) {
-      tabBodyHtml = `<div style="padding:20px; text-align:center; color:#786354;">No crystal structures uploaded by this user yet.</div>`;
-    } else {
-      const safeEmailJs = escapeHtml(email).replace(/'/g, "\\'");
-      tabBodyHtml = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 10px; background:#faf4ea; border:1px solid #e4d8c8; border-radius:6px; font-size:12px; color:#5c493c;">
-          <span>Dedicated Private Folder: <strong style="color:#7c2d12;">${escapeHtml(userFolderName)}</strong> &middot; <em>Visible to Admin &amp; ${escapeHtml(u.name)} only</em></span>
-          <button type="button" class="mp-btn-xs" onclick="adminJumpToUserFolder('structures', '${escapeHtml(userFolderName).replace(/'/g, "\\'")}')">Filter in Structures Tab →</button>
+    const shown = structsList.filter(s => !q || `${s.name || ""} ${s.chemical_formula || ""} ${s.space_group || ""} ${s.crystal_system || ""} ${s.dft_code || ""}`.toLowerCase().includes(q));
+    tabBodyHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px; color:var(--text-secondary);">
+        <span>Folder: <strong style="color:var(--primary-deep);">${escapeHtml(userFolderName)}</strong> &middot; <strong>${structsList.length}</strong> crystal structure${structsList.length === 1 ? "" : "s"}</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${searchInputHtml("Filter structures...")}
+          <button type="button" class="mp-btn-xs" onclick="adminJumpToUserFolder('structures', '${safeFolderJs}')">Filter in Structures →</button>
         </div>
-      ` + structsList.map(s => {
+      </div>
+    ` + (shown.length === 0
+      ? `<div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">No crystal structures matching this filter.</div>`
+      : shown.map(s => {
         const sid = s.structural_id || _formatStructuralIdNum(s.id || 1);
         return `
-        <div class="item-card" style="margin-bottom:8px; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
-            <div style="flex:1; min-width:200px;">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <span class="mp-card-sid" onclick="copyStructuralId('${escapeHtml(sid)}', event)" title="Copy Structure ID">${escapeHtml(sid)}</span>
-                <span class="badge badge-amber">${formatFormulaHtml(s.chemical_formula || s.formula)}</span>
-                <strong style="font-size:13.5px; color:#2a1f18;">${escapeHtml(s.name)}</strong>
-                <span class="badge badge-rose" style="font-size:10px;">Private</span>
+          <div class="aum-item-row">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+              <div style="flex:1; min-width:210px;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="mp-card-sid" onclick="copyStructuralId('${escapeHtml(sid)}', event)" title="Copy Structure ID">${escapeHtml(sid)}</span>
+                  <span class="badge badge-amber">${formatFormulaHtml(s.chemical_formula || s.formula)}</span>
+                  <strong style="font-size:13.5px; color:var(--text-main);">${escapeHtml(s.name)}</strong>
+                </div>
+                <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">
+                  ${escapeHtml(s.crystal_system || "Cubic")} | <code>${escapeHtml(s.space_group || "P1")}</code> &middot;
+                  a=${Number(s.a || 0).toFixed(2)}, b=${Number(s.b || 0).toFixed(2)}, c=${Number(s.c || 0).toFixed(2)} Å &middot;
+                  E<sub>g</sub>: <strong>${Number(s.bandgap_ev || 0).toFixed(2)} eV</strong> (${escapeHtml(s.dft_code || "VASP")}/${escapeHtml(s.dft_functional || "PBE")})
+                </div>
+                ${s.notes ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:3px;">${escapeHtml(s.notes)}</div>` : ""}
               </div>
-              <div style="font-size:12px; color:#5c493c; margin-top:4px;">
-                ${escapeHtml(s.crystal_system || "Cubic")} | <code>${escapeHtml(s.space_group || "P1")}</code> &middot;
-                Lattice: a=${Number(s.a || 0).toFixed(2)}, b=${Number(s.b || 0).toFixed(2)}, c=${Number(s.c || 0).toFixed(2)} Å (${Number(s.volume || 0).toFixed(1)} Å³) &middot;
-                Eg: <strong>${Number(s.bandgap_ev || 0).toFixed(2)} eV</strong> (${escapeHtml(s.dft_code || "VASP")} / ${escapeHtml(s.dft_functional || "PBE")})
+              <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
+                <button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="adminInspectUserStructure('${safeEmailJs}', ${Number(s.id)})">3D / CIF</button>
+                <button type="button" class="mp-btn-xs" onclick="adminDownloadUserCif('${safeEmailJs}', ${Number(s.id)})">.cif</button>
+                <button type="button" class="mp-btn-xs" onclick="adminDownloadUserPoscar('${safeEmailJs}', ${Number(s.id)})">POSCAR</button>
+                <button type="button" class="mp-btn-xs" onclick="adminPromoteUserItemToMain('${safeEmailJs}', 'structures', ${Number(s.id)})" title="Copy to Admin main Structures library">📥 Main</button>
+                <button type="button" class="mp-btn-xs" style="color:#b91c1c;" onclick="adminDeleteUserWorkspaceItem('${safeEmailJs}', 'structures', ${Number(s.id)})" title="Remove structure">🗑️</button>
               </div>
-              ${s.notes ? `<div style="font-size:11.5px; color:#786354; margin-top:3px;">${escapeHtml(s.notes)}</div>` : ""}
-            </div>
-            <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
-              <button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="adminInspectUserStructure('${safeEmailJs}', ${Number(s.id)})" title="Inspect 3D Crystal, POSCAR &amp; CIF directly">3D / CIF</button>
-              <button type="button" class="mp-btn-xs" onclick="adminDownloadUserCif('${safeEmailJs}', ${Number(s.id)})" title="Download *.cif file">.cif</button>
-              <button type="button" class="mp-btn-xs" onclick="adminDownloadUserPoscar('${safeEmailJs}', ${Number(s.id)})" title="Download VASP POSCAR">POSCAR</button>
             </div>
           </div>
-        </div>
-      `;
-      }).join("");
-    }
+        `;
+      }).join(""));
   } else if (tab === "report") {
-    const safeEmailJs = escapeHtml(email).replace(/'/g, "\\'");
+    const shownExp = expRows.map((r, i) => ({ r, i })).filter(({ r }) => !q || `${r.sample_id || ""} ${r.material || ""} ${r.conditions || ""} ${r.findings || r.result || ""}`.toLowerCase().includes(q));
+    const shownLit = litRows.map((r, i) => ({ r, i })).filter(({ r }) => !q || `${r.title || ""} ${r.journal || ""} ${r.takeaway || r.notes || ""}`.toLowerCase().includes(q));
     tabBodyHtml = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 10px; background:#faf4ea; border:1px solid #e4d8c8; border-radius:6px; font-size:12px; color:#5c493c;">
-        <span>Weekly Report Records: <strong>${expRows.length}</strong> simulation rows &middot; <strong>${litRows.length}</strong> literature rows <em>(Private to User &amp; Admin)</em></span>
-        ${(expRows.length + litRows.length) > 0 ? `<button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="adminExportUserReportCsv('${safeEmailJs}')">Export Report (.csv)</button>` : ""}
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px; color:var(--text-secondary);">
+        <span>Weekly Report Records: <strong>${expRows.length}</strong> simulation rows &middot; <strong>${litRows.length}</strong> literature rows</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${searchInputHtml("Filter report rows...")}
+          ${reportCount > 0 ? `<button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="adminExportUserReportCsv('${safeEmailJs}')">📥 Export CSV</button>` : ""}
+        </div>
       </div>
       <div style="margin-bottom:12px;">
-        <div style="font-weight:700; font-size:13px; color:#2a1f18; margin-bottom:6px;">Simulation / Experimental Rows (${expRows.length})</div>
-        ${expRows.length === 0 ? `<div style="font-size:12px; color:#786354;">No simulation report rows added.</div>` : expRows.map(r => `
-          <div style="font-size:12px; background:#fffdf9; border:1px solid #e4d8c8; padding:8px 10px; border-radius:6px; margin-bottom:6px; color:#3d2b1f;">
-            <strong>${escapeHtml(r.sample_id || r.id || "Task")}</strong> — ${escapeHtml(r.material || "")} ${r.conditions ? `(${escapeHtml(r.conditions)})` : ""}: ${escapeHtml(r.findings || r.result || "")}
+        <div style="font-weight:800; font-size:12.5px; color:var(--text-main); margin-bottom:6px;">🔬 Simulation / Experimental Rows (${shownExp.length})</div>
+        ${shownExp.length === 0 ? `<div style="font-size:12px; color:var(--text-muted); padding:8px 0;">No simulation report rows matching filter.</div>` : shownExp.map(({ r, i }) => `
+          <div class="aum-item-row" style="padding:8px 11px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; font-size:12.2px;">
+            <div>
+              <strong>${escapeHtml(r.sample_id || r.id || "Task")}</strong> — ${escapeHtml(r.material || "")} ${r.conditions ? `(${escapeHtml(r.conditions)})` : ""}:
+              <span style="color:var(--text-secondary);">${escapeHtml(r.findings || r.result || "")}</span>
+            </div>
+            <button type="button" class="mp-btn-xs" style="color:#b91c1c; flex-shrink:0;" onclick="adminDeleteUserWorkspaceItem('${safeEmailJs}', 'expReportRows', ${i})" title="Remove row">🗑️</button>
           </div>
         `).join("")}
       </div>
       <div>
-        <div style="font-weight:700; font-size:13px; color:#2a1f18; margin-bottom:6px;">Literature Review Rows (${litRows.length})</div>
-        ${litRows.length === 0 ? `<div style="font-size:12px; color:#786354;">No literature report rows added.</div>` : litRows.map(r => `
-          <div style="font-size:12px; background:#fffdf9; border:1px solid #e4d8c8; padding:8px 10px; border-radius:6px; margin-bottom:6px; color:#3d2b1f;">
-            <strong>${renderScientificTitle(r.title || "")}</strong> ${r.journal ? `(${escapeHtml(r.journal)})` : ""}: ${escapeHtml(r.takeaway || r.notes || "")}
+        <div style="font-weight:800; font-size:12.5px; color:var(--text-main); margin-bottom:6px;">📖 Literature Review Rows (${shownLit.length})</div>
+        ${shownLit.length === 0 ? `<div style="font-size:12px; color:var(--text-muted); padding:8px 0;">No literature report rows matching filter.</div>` : shownLit.map(({ r, i }) => `
+          <div class="aum-item-row" style="padding:8px 11px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; font-size:12.2px;">
+            <div>
+              <strong>${renderScientificTitle(r.title || "")}</strong> ${r.journal ? `<em>(${escapeHtml(r.journal)})</em>` : ""}:
+              <span style="color:var(--text-secondary);">${escapeHtml(r.takeaway || r.notes || "")}</span>
+            </div>
+            <button type="button" class="mp-btn-xs" style="color:#b91c1c; flex-shrink:0;" onclick="adminDeleteUserWorkspaceItem('${safeEmailJs}', 'litReportRows', ${i})" title="Remove row">🗑️</button>
           </div>
         `).join("")}
       </div>
     `;
+  } else if (tab === "quizzes") {
+    const shown = quizAttempts.filter(a => !q || `${a.lectureTitle || ""} ${a.lectureId || ""} ${a.quizTitle || ""}`.toLowerCase().includes(q));
+    tabBodyHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px; color:var(--text-secondary);">
+        <span>DFT Course Mastery Tests: <strong>${quizAttempts.length}</strong> attempt${quizAttempts.length === 1 ? "" : "s"}${avgQuizPct !== null ? ` &middot; Avg Score: <strong style="color:var(--primary-deep);">${avgQuizPct}%</strong>` : ""}</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${searchInputHtml("Filter lectures...")}
+          ${typeof openDftQuizScoresModal === "function" ? `<button type="button" class="mp-btn-xs mp-btn-xs-teal" onclick="closeModal('admin-users-modal'); openDftQuizScoresModal();">Full Gradebook →</button>` : ""}
+        </div>
+      </div>
+    ` + (shown.length === 0
+      ? `<div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">No DFT Curriculum quiz attempts submitted by this user yet.</div>`
+      : `
+        <div style="overflow-x:auto; border:1px solid var(--border-color); border-radius:9px;">
+          <table class="aum-quiz-table">
+            <thead>
+              <tr>
+                <th>Lecture Module</th>
+                <th style="text-align:center;">Try</th>
+                <th>Score</th>
+                <th>Outcome</th>
+                <th>Integrity</th>
+                <th>Time Spent</th>
+                <th>Submitted (GMT+9)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${shown.map(a => {
+                const scoreVal = a.score ?? a.correctCount ?? "?";
+                const totalVal = a.total ?? a.totalQuestions ?? 10;
+                const pct = Number(a.pct ?? a.scorePct ?? a.percentage ?? (Number.isFinite(Number(scoreVal)) && Number(totalVal) > 0 ? Math.round((Number(scoreVal) / Number(totalVal)) * 100) : 0));
+                const passCut = Number(a.passingPct || 70);
+                const passed = a.passed !== undefined ? Boolean(a.passed) : pct >= passCut;
+                const sec = Number(a.timeSpentSec ?? a.elapsedSeconds ?? 0);
+                const dur = sec > 0 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : "—";
+                const subTime = a.submittedAtLocal || (a.submittedAtIso ? formatToGmt9(a.submittedAtIso) : formatToGmt9(a.submittedAt, a.submittedAtMs));
+                const integLbl = a.integrity && a.integrity.label ? a.integrity.label : "Clean";
+                const integBadge = /flag|high/i.test(integLbl) ? "badge-rose" : (/caution|warn|mod/i.test(integLbl) ? "badge-amber" : "badge-slate");
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(a.lectureTitle || a.lectureId || "DFT Lecture")}</strong></td>
+                    <td style="text-align:center; font-variant-numeric:tabular-nums;">#${Number(a.attemptNum || 1)}</td>
+                    <td style="font-variant-numeric:tabular-nums;"><strong>${scoreVal}/${totalVal}</strong> (${pct}%)</td>
+                    <td><span class="badge ${passed ? "badge-green" : "badge-rose"}">${passed ? "Passed" : "Review"}</span></td>
+                    <td><span class="badge ${integBadge}" style="font-size:10.2px;">${escapeHtml(integLbl)}</span></td>
+                    <td style="white-space:nowrap;">${escapeHtml(dur)}${a.autoSubmitted ? " <span style='font-size:10px; color:var(--text-muted);'>(Auto)</span>" : ""}</td>
+                    <td style="font-family:var(--font-mono); font-size:11px; white-space:nowrap;">${escapeHtml(subTime || "—")}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `);
+  } else if (tab === "activity") {
+    const catFilter = STATE.inspectorActivityCat || "ALL";
+    const cats = ["ALL", ...Array.from(new Set(logs.map(l => String(l.category || "Update")))).slice(0, 8)];
+    const shown = logs.filter(item => {
+      if (catFilter !== "ALL" && String(item.category || "Update") !== catFilter) return false;
+      if (!q) return true;
+      return `${item.category || ""} ${item.action || ""} ${item.detail || ""}`.toLowerCase().includes(q);
+    });
+    tabBodyHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:10px; padding:7px 11px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px; font-size:12px;">
+        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+          ${cats.map(c => `<button type="button" class="aum-group-pill ${catFilter === c ? "active" : ""}" onclick="setAdminInspectorActivityCat('${escapeHtml(c).replace(/'/g, "\\'")}')">${c === "ALL" ? `All (${logs.length})` : escapeHtml(c)}</button>`).join("")}
+        </div>
+        ${searchInputHtml("Filter logs...")}
+      </div>
+    ` + (shown.length === 0
+      ? `<div style="padding:24px; text-align:center; color:var(--text-muted); font-size:13px;">No matching activity entries.</div>`
+      : shown.map(item => `
+        <div class="aum-item-row" style="padding:9px 12px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+          <div style="min-width:0;">
+            <span class="badge badge-amber" style="font-size:10px; margin-right:6px;">${escapeHtml(item.category || "Update")}</span>
+            <strong style="font-size:12.8px; color:var(--text-main);">${escapeHtml(item.action || "")}</strong>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(item.detail || "")}</div>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); white-space:nowrap; font-family:var(--font-mono);">${escapeHtml(formatToGmt9(item.timestamp, item.timestampMs))}</div>
+        </div>
+      `).join(""));
   }
 
+  const prevSelStart = preserveFocus ? document.getElementById("aum-content-search-input")?.selectionStart : null;
+
   detailPanel.innerHTML = `
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin-bottom:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
-        <div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <h3 style="font-size:17px; font-weight:800; color:#0f172a; margin:0;">👤 ${escapeHtml(u.name)}</h3>
-            <span class="badge badge-blue">${escapeHtml(u.academicRole || "Researcher")}</span>
-            ${isSuspended ? `<span class="badge badge-rose">🔴 Suspended</span>` : `<span class="badge badge-green">🟢 Active</span>`}
-            ${u.googleLinked ? `<span class="badge badge-blue">🌐 Google Linked (${escapeHtml(u.googleEmail || u.email)})</span>` : `<span class="badge badge-slate">Standard Email Account</span>`}
-          </div>
-          <div style="font-size:12.5px; color:#2563eb; font-family:monospace; margin-top:4px;">
-            Login Email: <strong>${escapeHtml(u.email)}</strong> | Auth Method: ${escapeHtml(u.authProvider || "Email")}
-          </div>
-          <div style="font-size:12px; color:#475569; margin-top:2px;">
-            🏛️ Affiliation: <strong>${escapeHtml(u.affiliation || "Not specified")}</strong>
-          </div>
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px;">
-            <span style="font-size:11.5px; font-weight:700; color:#334155;">🏷️ Assigned Groups:</span>
-            ${renderUserGroupBadgesHtml(email)}
-            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:10.5px;" onclick="openAdminEditUserModal('${escapeHtml(email)}')">+ Assign / Edit Groups</button>
-          </div>
-          <div style="font-size:11.5px; color:#64748b; margin-top:6px;">
-            Registered: <strong>${escapeHtml(formatToGmt9(u.registeredAt))}</strong> &nbsp;|&nbsp; Last Sign-In: <strong>${escapeHtml(formatToGmt9(u.lastLoginAt))}</strong> &nbsp;|&nbsp; Last Update: <strong>${escapeHtml(formatToGmt9(u.lastUpdatedAt, u.updatedAtMs))}</strong> <span style="font-size:10.5px; color:#2563eb; font-weight:700;">(GMT+9)</span>
+    <div class="aum-profile-card">
+      <div class="aum-profile-top">
+        <div class="aum-profile-id">
+          ${_renderAumAvatarHtml(u, true)}
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              <h3 style="font-size:16.5px; font-weight:800; color:var(--text-main); margin:0;">${escapeHtml(u.name)}</h3>
+              <span class="badge badge-slate">${escapeHtml(u.academicRole || "Researcher")}</span>
+              ${isSuspended ? `<span class="badge badge-rose">🔴 Suspended</span>` : `<span class="badge badge-green">🟢 Active</span>`}
+              ${u.googleLinked ? `<span class="badge badge-amber">🌐 Google Linked</span>` : `<span class="badge badge-slate">📧 Email Auth</span>`}
+            </div>
+            <div style="font-size:12.2px; color:var(--link-color); font-family:var(--font-mono); margin-top:3px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="cursor:pointer;" title="Click to copy email" onclick="navigator.clipboard?.writeText('${safeEmailJs}'); showToast('Copied email: ${safeEmailJs}', 'info');"><strong>${escapeHtml(u.email)}</strong> 📋</span>
+              <span style="color:var(--text-muted); font-family:var(--font-ui);">· 🏛️ ${escapeHtml(u.affiliation || "Not specified")}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:6px;">
+              <span style="font-size:11.2px; font-weight:700; color:var(--text-secondary);">Groups:</span>
+              ${renderUserGroupBadgesHtml(email)}
+              <button type="button" class="mp-btn-xs" onclick="openAdminEditUserModal('${safeEmailJs}')">+ Assign</button>
+            </div>
           </div>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" onclick="openAdminEditUserModal('${escapeHtml(email)}')">
-            ✏️ Edit Profile &amp; Groups
-          </button>
-          <button class="btn btn-outline btn-sm" style="border-color:#d97706; color:#b45309; font-weight:700;" onclick="openAdminEditUserModal('${escapeHtml(email)}', true)">
-            🔑 Change / Reset Password
-          </button>
-          <button class="btn btn-primary btn-sm" onclick="startAdminUserPreview('${escapeHtml(email)}')">
-            👁️ Live Workspace
-          </button>
-          <button class="btn btn-danger btn-sm" onclick="deleteUserAccountByAdmin('${escapeHtml(email)}')">
-            🗑️ Delete
-          </button>
+
+        <div class="aum-action-bar">
+          <button type="button" class="btn btn-primary btn-sm" onclick="startAdminUserPreview('${safeEmailJs}')" title="Enter Live Workspace Preview as this user">👁️ Live View</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openAdminEditUserModal('${safeEmailJs}')">✏️ Edit</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="toggleAdminInspectorPwDrawer()">🔑 Password</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="adminToggleUserStatus('${safeEmailJs}')">${isSuspended ? "▶️ Activate" : "⏸️ Suspend"}</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="adminExportUserWorkspaceJson('${safeEmailJs}')" title="Export complete personal workspace backup (.json)">📦 JSON</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteUserAccountByAdmin('${safeEmailJs}')" title="Permanently delete user account">🗑️</button>
         </div>
       </div>
 
-      <!-- Quick Admin Password & Credentials Bar -->
-      <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px;">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-weight:700; color:#1e3a8a;">🔑 Account Password:</span>
-          <code style="background:#fff; border:1px solid #cbd5e1; padding:3px 8px; border-radius:6px; font-weight:700; color:#0f172a;">${(currentPw && currentPw !== "••••••••") ? escapeHtml(currentPw) : "•••••••• (Encrypted SHA-256)"}</code>
-          ${(currentPw && currentPw !== "••••••••") ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="navigator.clipboard?.writeText('${escapeHtml(currentPw)}'); showToast('Copied user password to clipboard!', 'info');">📋 Copy</button>` : ""}
+      <div class="aum-meta-chips">
+        <span>🗓️ Registered: <strong>${escapeHtml(formatToGmt9(u.registeredAt))}</strong></span>
+        <span>🔓 Last Sign-In: <strong>${escapeHtml(formatToGmt9(u.lastLoginAt))}</strong></span>
+        <span>⏱️ Last Update: <strong>${escapeHtml(formatToGmt9(u.lastUpdatedAt, u.updatedAtMs))}</strong> <span style="color:var(--primary-deep); font-weight:700;">(GMT+9)</span></span>
+        <span>💾 Storage: <strong>${storageLabel}</strong></span>
+      </div>
+
+      ${STATE.inspectorPwDrawerOpen ? `
+        <div class="aum-pw-drawer">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <strong style="color:var(--primary-deep);">🔑 Password:</strong>
+            <code style="background:var(--bg-subtle); border:1px solid var(--border-color); padding:2.5px 8px; border-radius:6px; font-weight:700; color:var(--text-main);">${(currentPw && currentPw !== "••••••••") ? escapeHtml(currentPw) : "Encrypted (SHA-256)"}</code>
+            ${(currentPw && currentPw !== "••••••••") ? `<button type="button" class="mp-btn-xs" onclick="navigator.clipboard?.writeText('${escapeHtml(currentPw).replace(/'/g, "\\'")}'); showToast('Copied user password!', 'info');">📋 Copy</button>` : ""}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <input type="text" id="inspector-quick-pw-input" placeholder="New password (min 4 chars)..."
+              style="padding:5px 9px; font-size:12px; border:1px solid var(--border-strong); border-radius:7px; width:185px; background:#fff; font-family:var(--font-mono);"
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); quickSetUserPasswordFromInspector('${safeEmailJs}');}" />
+            <button type="button" class="btn btn-primary btn-sm" onclick="quickSetUserPasswordFromInspector('${safeEmailJs}')">💾 Set Password</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="quickResetUserPasswordFromInspector('${safeEmailJs}')">↺ Reset "skku1234"</button>
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-          <input type="text" id="inspector-quick-pw-input" placeholder="Enter new password..." style="padding:4px 8px; font-size:12px; border:1px solid #93c5fd; border-radius:6px; width:165px; background:#fff; font-family:monospace;" onkeydown="if(event.key==='Enter'){event.preventDefault(); quickSetUserPasswordFromInspector('${escapeHtml(email)}');}" />
-          <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="quickSetUserPasswordFromInspector('${escapeHtml(email)}')">💾 Set Password</button>
-          <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:11.5px; color:#b45309; border-color:#fcd34d;" onclick="quickResetUserPasswordFromInspector('${escapeHtml(email)}')">🔄 Reset to "skku1234"</button>
-        </div>
+      ` : ""}
+    </div>
+
+    <div class="aum-tabs-toolbar">
+      <div class="aum-tabs" role="tablist">
+        <button type="button" class="aum-tab-btn ${tab === "overview" ? "active" : ""}" onclick="switchAdminInspectorTab('overview')">📊 Overview</button>
+        <button type="button" class="aum-tab-btn ${tab === "schedule" ? "active" : ""}" onclick="switchAdminInspectorTab('schedule')">📅 Calendar <span class="aum-tab-cnt">${schedList.length}</span></button>
+        <button type="button" class="aum-tab-btn ${tab === "papers" ? "active" : ""}" onclick="switchAdminInspectorTab('papers')">📚 Papers <span class="aum-tab-cnt">${activePapers.length}</span></button>
+        <button type="button" class="aum-tab-btn ${tab === "structures" ? "active" : ""}" onclick="switchAdminInspectorTab('structures')">💎 CIFs <span class="aum-tab-cnt">${structsList.length}</span></button>
+        <button type="button" class="aum-tab-btn ${tab === "report" ? "active" : ""}" onclick="switchAdminInspectorTab('report')">📽️ Reports <span class="aum-tab-cnt">${reportCount}</span></button>
+        <button type="button" class="aum-tab-btn ${tab === "quizzes" ? "active" : ""}" onclick="switchAdminInspectorTab('quizzes')">🎓 Quizzes <span class="aum-tab-cnt">${quizAttempts.length}</span></button>
+        <button type="button" class="aum-tab-btn ${tab === "activity" ? "active" : ""}" onclick="switchAdminInspectorTab('activity')">🕒 Activity <span class="aum-tab-cnt">${logs.length}</span></button>
       </div>
     </div>
 
-    <div class="inspector-subtabs">
-      <button class="inspector-subtab-btn ${tab === 'activity' ? 'active' : ''}" onclick="switchAdminInspectorTab('activity')">
-        🕒 Activity &amp; Updates Log (${logs.length})
-      </button>
-      <button class="inspector-subtab-btn ${tab === 'schedule' ? 'active' : ''}" onclick="switchAdminInspectorTab('schedule')">
-        📅 Calendar Events (${schedList.length})
-      </button>
-      <button class="inspector-subtab-btn ${tab === 'papers' ? 'active' : ''}" onclick="switchAdminInspectorTab('papers')">
-        📚 Reference Papers (${papersList.length})
-      </button>
-      <button class="inspector-subtab-btn ${tab === 'structures' ? 'active' : ''}" onclick="switchAdminInspectorTab('structures')">
-        💎 Crystal Structures (${structsList.length})
-      </button>
-      <button class="inspector-subtab-btn ${tab === 'report' ? 'active' : ''}" onclick="switchAdminInspectorTab('report')">
-        📽️ Weekly Report (${expRows.length + litRows.length})
-      </button>
-    </div>
-
-    <div>${tabBodyHtml}</div>
+    <div class="aum-tab-body">${tabBodyHtml}</div>
   `;
+
+  if (preserveFocus && prevSelStart !== null) {
+    const inp = document.getElementById("aum-content-search-input");
+    if (inp) {
+      inp.focus();
+      try { inp.setSelectionRange(prevSelStart, prevSelStart); } catch (_) {}
+    }
+  }
 }
 
 async function quickSetUserPasswordFromInspector(email) {
