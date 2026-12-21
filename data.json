@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T06:09:33.372Z",
+  "exported_at": "2026-12-21T06:14:08.803Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -431,7 +431,7 @@
       "characterization": "Powder & Thin-Film XRD, FE-SEM & EDS Mapping, HR-TEM & SAED, XPS Depth Profiling, Raman & FTIR Spectroscopy",
       "computational": "Python (NumPy, SciPy, Matplotlib, Pymatgen), Density Functional Theory (VASP, CASTEP, Quantum ESPRESSO), VESTA 3D Crystal Visualization, OriginPro, ImageJ, LaTeX",
       "_dashboard_ui": {
-        "theme": "amber",
+        "theme": "emerald",
         "applyThemeSiteWide": true,
         "surfaceMode": "theme",
         "cornerStyle": "refined",
@@ -476,42 +476,7 @@
           "researcher"
         ],
         "hiddenSections": [],
-        "_savedAtMs": 1797833372862
-      },
-      "_cv_ui": {
-        "theme": "sapphire",
-        "headerStyle": "hero",
-        "avatarShape": "portrait",
-        "enableMotion": true,
-        "showQuickNav": true,
-        "showIntro": true,
-        "showCharts": true,
-        "showKpis": true,
-        "showContact": true,
-        "density": "comfortable",
-        "introHeading": "About Me & Research Introduction",
-        "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
-        "introHighlights": [
-          "First-principles DFT, non-collinear SOC & magnetic anisotropy (VASP, CASTEP, Quantum ESPRESSO)",
-          "Janus 2D semiconductors, multiferroics, ferroelectrics & valleytronic transport",
-          "High-throughput crystal screening, phonon stability & optical-field response analysis"
-        ],
-        "customBadge": "Open to Research Collaborations",
-        "socialLinkedin": "https://www.linkedin.com/",
-        "socialFacebook": "https://www.facebook.com/",
-        "socialInstagram": "https://www.instagram.com/",
-        "socialScholar": "",
-        "sectionOrder": [
-          "intro",
-          "timeline_charts",
-          "education",
-          "experiences",
-          "skills",
-          "publications",
-          "conferences",
-          "awards"
-        ],
-        "hiddenSections": []
+        "_savedAtMs": 1797833455919
       }
     },
     "awards": [
@@ -1682,8 +1647,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-21 15:06:26",
-      "updatedAtMs": 1797833186690,
+      "lastUpdatedAt": "2026-12-21 15:10:56",
+      "updatedAtMs": 1797833456919,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -3904,8 +3869,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-21 15:06:26",
-      "updatedAtMs": 1797833186690,
+      "lastUpdatedAt": "2026-12-21 15:10:56",
+      "updatedAtMs": 1797833456920,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -6241,6 +6206,7 @@
     "1795140936916",
     "10.1021/acsnano.4c01033",
     "1794980221631",
+    "10.1103/physrevb.104.035409",
     "1794966757448",
     "10.1038/s41524-022-00916-2",
     "1794966735670",
@@ -6264,13 +6230,12 @@
     "1794572062022",
     "10.1038/s41467-026-69635-2",
     "1794572009312",
+    "10.1103/physrevb.105.195410",
     "10.1038/s41467-026-78372-5",
     "10.1016/j.mtcomm.2024.110641",
     "10.1126/science.1249625",
     "10.1038/s41563-019-0431-3",
-    "10.1021/acs.nanolett.5c00628",
-    "10.1103/physrevb.104.035409",
-    "10.1103/physrevb.105.195410"
+    "10.1021/acs.nanolett.5c00628"
   ],
   "deleted_papers_map": {
     "4": 1796177186611,
@@ -6281,6 +6246,7 @@
     "1795140936916": 1796177186611,
     "10.1021/acsnano.4c01033": 1796177186611,
     "1794980221631": 1796177186611,
+    "10.1103/physrevb.104.035409": 1796177186611,
     "1794966757448": 1796177186610,
     "10.1038/s41524-022-00916-2": 1796177186610,
     "1794966735670": 1796177186610,
@@ -6304,13 +6270,12 @@
     "1794572062022": 1796177186610,
     "10.1038/s41467-026-69635-2": 1796177186610,
     "1794572009312": 1796177186610,
+    "10.1103/physrevb.105.195410": 1796177186610,
     "10.1038/s41467-026-78372-5": 1796177186610,
     "10.1016/j.mtcomm.2024.110641": 1796177186611,
     "10.1126/science.1249625": 1796177186611,
     "10.1038/s41563-019-0431-3": 1796177186611,
-    "10.1021/acs.nanolett.5c00628": 1796177186611,
-    "10.1103/physrevb.104.035409": 1796177186611,
-    "10.1103/physrevb.105.195410": 1796177186610
+    "10.1021/acs.nanolett.5c00628": 1796177186611
   },
   "deleted_schedule": [],
   "deleted_schedule_map": {},
@@ -7308,35 +7273,35 @@
     "news_1797560290591"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1797833187717,
-    "news_1795065626633": 1797833187717,
-    "news_1795064184580": 1797833187717,
-    "news_20261119_001": 1797833187717,
-    "news_1795071397513": 1797833187717,
-    "news_1795072095532": 1797833187717,
-    "news_1795135260574": 1797833187717,
-    "news_1795135298222": 1797833187717,
-    "news_1795135330461": 1797833187717,
-    "news_1795135354485": 1797833187717,
-    "news_1795135680362": 1797833187717,
-    "news_1795077188150": 1797833187717,
-    "news_1795149607560": 1797833187717,
-    "news_20240905_001": 1797833187717,
-    "news_20251015_001": 1797833187717,
-    "news_1795850357516": 1797833187717,
-    "news_1795184933021": 1797833187717,
-    "news_20261118_003": 1797833187717,
-    "news_20261115_002": 1797833187717,
-    "news_1795918510173": 1797833187717,
-    "news_1796451530013": 1797833187717,
-    "news_1797560290591": 1797833187717
+    "news_1795065759528": 1797833457822,
+    "news_1795065626633": 1797833457822,
+    "news_1795064184580": 1797833457822,
+    "news_20261119_001": 1797833457822,
+    "news_1795071397513": 1797833457822,
+    "news_1795072095532": 1797833457822,
+    "news_1795135260574": 1797833457822,
+    "news_1795135298222": 1797833457822,
+    "news_1795135330461": 1797833457822,
+    "news_1795135354485": 1797833457822,
+    "news_1795135680362": 1797833457822,
+    "news_1795077188150": 1797833457822,
+    "news_1795149607560": 1797833457822,
+    "news_20240905_001": 1797833457822,
+    "news_20251015_001": 1797833457822,
+    "news_1795850357516": 1797833457822,
+    "news_1795184933021": 1797833457822,
+    "news_20261118_003": 1797833457822,
+    "news_20261115_002": 1797833457822,
+    "news_1795918510173": 1797833457822,
+    "news_1796451530013": 1797833457822,
+    "news_1797560290591": 1797833457822
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797833187717
+    "si_1795850581075": 1797833457823
   },
   "news_regular_issues": [
     {
@@ -7361,8 +7326,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797833187717,
-    "ri_2026_1795851986937": 1797833187717
+    "ri_2026_1795851985745_1": 1797833457823,
+    "ri_2026_1795851986937": 1797833457823
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
