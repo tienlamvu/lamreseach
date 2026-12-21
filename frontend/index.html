@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=339"
-    onerror="this.href='/static/styles.css?v=339'" />
+  <link rel="stylesheet" href="styles.css?v=340"
+    onerror="this.href='/static/styles.css?v=340'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9428,6 +9428,9 @@
       <!-- ================================================================ -->
       <!-- TAB 5: WEEKLY REPORT & POWERPOINT (.PPTX) EXPORT                 -->
       <!-- ================================================================ -->
+      <!-- ================================================================ -->
+      <!-- TAB 5: SKKU DOES VISUAL WEEKLY REPORT STUDIO & PPTX EXPORTER     -->
+      <!-- ================================================================ -->
       <section id="tab-weekly-report" class="tab-pane">
         <!-- Visitor Read-Only Notice -->
         <div class="public-mode-banner visitor-only">
@@ -9442,144 +9445,94 @@
           </div>
         </div>
 
-        <div class="card admin-only"
-          style="background: var(--dash-hero-bg); color:var(--bg-card); border:none;">
-          <div class="card-header" style="margin-bottom:0;">
-            <div>
-              <div class="card-title" style="color:#fff; font-size:18px;">📽️ Group Meeting Weekly Report Builder &amp;
-                PowerPoint (.pptx) Exporter</div>
-              <div style="font-size:13px; color:#cbd5e1; margin-top:4px;">
-                Automatically compiles your weekly completed tasks, synthesis &amp; characterization results, and
-                literature review into a widescreen 16:9 Group Meeting PowerPoint deck.
+        <!-- Visual 16:9 SKKU DOES Slide Studio (Logged-In / Admin Workspace) -->
+        <div id="wr-studio-workspace" class="wr-studio-shell admin-only">
+          <!-- Top Studio Bar -->
+          <div class="wr-top-bar">
+            <div class="wr-top-left">
+              <div class="wr-top-title-row">
+                <span class="wr-top-title">📽️ SKKU DOES Weekly Report Slide Studio</span>
+                <span id="wr-top-date-pill" class="wr-top-pill">📅 Auto GMT+9</span>
+                <span id="wr-top-count-pill" class="wr-top-pill muted">4 slides</span>
+              </div>
+              <div class="wr-top-sub">
+                Official 16:9 SKKU Department of Energy Science template — paste images (<kbd>Ctrl+V</kbd>), auto-align, auto-format chemical formulas &amp; export native <code>.pptx</code>.
               </div>
             </div>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button class="btn btn-outline"
-                style="background:rgba(255,255,255,0.12); color:#fff; border-color:#475569;"
-                onclick="autofillReportFromDatabase()">
-                🔄 Auto-Fill from This Week's Data
-              </button>
-              <button class="btn btn-teal" id="export-pptx-btn" onclick="downloadWeeklyReportPptx()">
-                📥 Export PowerPoint (.pptx)
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid-2 admin-only">
-          <!-- Report Editor Form -->
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">✏️ Customize Report Content &amp; Template Theme</div>
-            </div>
-
-            <div class="form-grid">
-              <div class="form-group">
-                <label>Presentation Title</label>
-                <input type="text" id="rep-title" value="Weekly Research Progress Report"
-                  oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>PowerPoint Template Theme</label>
-                <select id="rep-theme" onchange="updateSlidePreview()">
-                  <option value="oxford_navy">Oxford Navy &amp; Cobalt (Default)</option>
-                  <option value="mit_crimson">MIT / Stanford Crimson &amp; Charcoal</option>
-                  <option value="emerald_lab">Materials Emerald &amp; Forest</option>
-                  <option value="royal_indigo">Royal Indigo &amp; Violet</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Week Start Date</label>
-                <input type="date" id="rep-start" oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>Week End Date</label>
-                <input type="date" id="rep-end" oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>Presenter Name (PhD Candidate)</label>
-                <input type="text" id="rep-presenter" value="Vu Tien Lam" oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>Principal Investigator (PI / Advisor)</label>
-                <input type="text" id="rep-advisor" value="Prof. Advisor" oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>Research Group / Laboratory</label>
-                <input type="text" id="rep-lab" value="Advanced Materials & Energy Laboratory (SKKU)"
-                  oninput="updateSlidePreview()" />
-              </div>
-              <div class="form-group">
-                <label>Department / University</label>
-                <input type="text" id="rep-uni" value="Sungkyunkwan University (SKKU)" oninput="updateSlidePreview()" />
-              </div>
-
-              <!-- Admin Visibility Control for Weekly Report -->
-              <div class="form-group full strict-admin-only visibility-control-box">
-                <label style="color:#1e3a8a; font-weight:700;">🛡️ Administrator Visibility / Audience Access Control
-                  (Weekly Report)</label>
-                <select id="rep-visibility" onchange="handleVisibilitySelectChange('rep'); updateSlidePreview();">
-                  <option value="Public">🌍 Public — Visible to Everyone</option>
-                  <option value="Users">👥 All Logged-In Users — Registered Accounts Only</option>
-                  <option value="Groups">🏷️ User Group(s) — Selected User Groups</option>
-                  <option value="Specific">🎯 Specific User(s) / Group(s) — Custom Selection</option>
-                  <option value="Private">🔒 Private — Administrator Only</option>
-                </select>
-                <div id="rep-specific-box" class="specific-users-picker-wrap" style="display:none; margin-top:8px;">
-                </div>
-              </div>
-
-              <div class="form-group full">
-                <label>Slide 2 — Completed Work &amp; Key Achievements (One bullet per line)</label>
-                <textarea id="rep-achievements" rows="4" oninput="updateSlidePreview()"></textarea>
-              </div>
-
-              <div class="form-group full">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <label>Slide 3 — Experimental / Synthesis &amp; Characterization Table Rows</label>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="addExpResultRow()">+ Add Sample
-                    Row</button>
-                </div>
-                <div id="rep-exp-rows-container" style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
-                </div>
-              </div>
-
-              <div class="form-group full">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <label>Slide 4 — Literature Review Highlights</label>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="addLitReviewRow()">+ Add Paper
-                    Highlight</button>
-                </div>
-                <div id="rep-lit-rows-container" style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
-                </div>
-              </div>
-
-              <div class="form-group full">
-                <label>Slide 5 (Left) — Technical Challenges, Blockers &amp; Troubleshooting</label>
-                <textarea id="rep-blockers" rows="3" oninput="updateSlidePreview()"></textarea>
-              </div>
-
-              <div class="form-group full">
-                <label>Slide 5 (Right) — Next Week Action Plan &amp; Instrument Schedule</label>
-                <textarea id="rep-next-plan" rows="3" oninput="updateSlidePreview()"></textarea>
-              </div>
+            <div class="wr-top-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFillFromDb(false)" title="Compile this week's Crystal Structures, Papers &amp; Schedule into slides">🔄 Auto-Fill DB</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFormatAllSlides()" title="Standardize alignment, spacing, formulas &amp; dates across all slides">✨ Auto-Format All</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrOpenPresentModal()" title="Full-screen 16:9 slideshow preview">📺 Preview</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrResetToTemplate()" title="Reset to clean 4-slide SKKU DOES starter template">↺ Template</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrSaveDeck(true)" title="Save deck &amp; sync to cloud">💾 Save</button>
+              <button type="button" class="btn btn-primary btn-sm" id="export-pptx-btn" onclick="wrExportPptx()">📥 Export .pptx</button>
             </div>
           </div>
 
-          <!-- Live 5-Slide Deck Preview -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">👁️ Live 5-Slide Deck Preview (16:9 Structure)</div>
-                <div style="font-size:12px; color:var(--text-muted);">Matches the PowerPoint (.pptx) slides generated
-                  for Group Meeting</div>
+          <!-- Optional Admin Visibility Control Bar (Strict Admin Only) -->
+          <div class="wr-admin-vis-bar strict-admin-only">
+            <span style="font-size:11.8px; font-weight:700; color:var(--primary-deep);">🛡️ Visibility:</span>
+            <select id="rep-visibility" class="wr-vis-sel" onchange="handleVisibilitySelectChange('rep'); wrSaveDeck(false);">
+              <option value="Public">🌍 Public — Everyone</option>
+              <option value="Users">👥 All Logged-In Users</option>
+              <option value="Groups">🏷️ Selected User Groups</option>
+              <option value="Specific">🎯 Specific Users / Groups</option>
+              <option value="Private">🔒 Private — Admin Only</option>
+            </select>
+            <div id="rep-specific-box" class="specific-users-picker-wrap" style="display:none;"></div>
+          </div>
+
+          <!-- Main 2-Column PowerPoint-Style Workspace -->
+          <div class="wr-main-grid">
+            <!-- Left Panel: 16:9 Slide Filmstrip -->
+            <aside class="wr-filmstrip">
+              <div class="wr-filmstrip-hdr">
+                <span style="font-weight:800; font-size:12px; color:var(--text-main);">Slides</span>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11.5px;" onclick="wrAddSlide('New Section')">➕ Add Slide</button>
               </div>
-              <button class="btn btn-primary btn-sm" onclick="downloadWeeklyReportPptx()">📥 Download .pptx</button>
+              <div id="wr-filmstrip-list" class="wr-filmstrip-list"></div>
+              <div class="wr-filmstrip-presets">
+                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Simulation Models')">+ Blank</button>
+                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Calculated Results', 'table')">+ Table</button>
+                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Discussion', 'discussion')">+ Discussion</button>
+              </div>
+            </aside>
+
+            <!-- Right Area: Active Slide Bar + True 16:9 Visual Stage + Block Inspector -->
+            <div class="wr-stage-col">
+              <div id="wr-stage-action-bar" class="wr-stage-action-bar"></div>
+
+              <div class="wr-stage-frame"
+                ondragover="wrHandleStageDragOver(event)"
+                ondragleave="wrHandleStageDragLeave(event)"
+                ondrop="wrHandleStageDrop(event)">
+                <div id="wr-stage-canvas" class="wr-stage-canvas"></div>
+              </div>
+
+              <div id="wr-contextual-editor" class="wr-contextual-editor"></div>
             </div>
-            <div id="slide-preview-deck" class="slide-preview-container"></div>
           </div>
         </div>
       </section>
+
+      <!-- MODAL: FULL-SCREEN 16:9 WEEKLY REPORT SLIDESHOW PREVIEW -->
+      <div id="wr-present-modal" class="modal-backdrop">
+        <div class="modal-box wr-present-shell">
+          <div class="wr-present-bar">
+            <span style="font-weight:800; color:#fff; font-size:14px;">📽️ SKKU DOES Weekly Report — Full 16:9 Preview</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrStepPresentSlide(-1)">◀ Prev</button>
+              <span id="wr-present-counter" style="color:#fde68a; font-weight:700; font-size:12.5px; min-width:86px; text-align:center;">Slide 1 / 4</span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrStepPresentSlide(1)">Next ▶</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="wrExportPptx()">📥 Export .pptx</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('wr-present-modal').classList.remove('open')">✕ Close</button>
+            </div>
+          </div>
+          <div class="wr-present-stage-wrap">
+            <div id="wr-present-stage" class="wr-present-stage"></div>
+          </div>
+        </div>
+      </div>
 
       <!-- ================================================================ -->
       <!-- TAB 6: MANUSCRIPT PLAGIARISM CHECKER & WORD DOCUMENT DIFF        -->
@@ -14190,7 +14143,9 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=336"
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
-  <script src="app.js?v=339" onerror="this.src='/static/app.js?v=339'"></script>
+  <script src="weekly_report_studio.js?v=340"
+    onerror="this.src='/static/weekly_report_studio.js?v=340'"></script>
+  <script src="app.js?v=340" onerror="this.src='/static/app.js?v=340'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

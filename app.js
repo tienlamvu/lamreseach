@@ -1126,6 +1126,10 @@ function switchTab(tabId, btnEl, opts = {}) {
   if (typeof window.dashStudioOnTabChanged === "function") {
     window.dashStudioOnTabChanged(tabId);
   }
+  if (tabId === "weekly-report" && typeof wrStudioRender === "function") {
+    if (typeof wrLoadDeck === "function") wrLoadDeck();
+    wrStudioRender();
+  }
   if (tabId !== "news" && typeof NEWS_STATE !== "undefined") {
     // v230: Leaving the News tab clears active article reader state so background syncs can NEVER hijack the user back
     if (NEWS_STATE._retryTimer) {
@@ -20947,86 +20951,14 @@ async function saveCvSkillsModal() {
 // ============================================================================
 
 async function autofillReportFromDatabase(silent = false) {
-  try {
-    if (shouldUseBackendApi()) {
-      const res = await fetch("/api/reports/autofill");
-      const data = await res.json();
-      populateReportForm(data);
-    } else {
-      const today = new Date().toISOString().split("T")[0];
-      const activeUserEmail = getActivePersonalWorkspaceEmail();
-      const activeUser = activeUserEmail ? STATE.usersRegistry[activeUserEmail] : null;
-      const presenterName = activeUser ? activeUser.name : (STATE.profile.full_name || "Vu Tien Lam");
-      const labName = activeUser ? (activeUser.affiliation || "Research Laboratory") : (STATE.profile.affiliation || "Sungkyunkwan University (SKKU)");
-
-      const expRows = (activeUser && activeUser.workspace && Array.isArray(activeUser.workspace.expReportRows) && activeUser.workspace.expReportRows.length > 0 && silent)
-        ? activeUser.workspace.expReportRows
-        : STATE.structures.map(s => ({
-            sample_id: s.chemical_formula,
-            material: `${s.dft_code} (${s.dft_functional})`,
-            conditions: `Eg = ${s.bandgap_ev} eV (${s.bandgap_type})`,
-            findings: s.notes || `a=${s.a} Å, Vol=${s.volume} Å³`
-          }));
-
-      const litRows = (activeUser && activeUser.workspace && Array.isArray(activeUser.workspace.litReportRows) && activeUser.workspace.litReportRows.length > 0 && silent)
-        ? activeUser.workspace.litReportRows
-        : STATE.papers.map(p => ({
-            title: p.title,
-            journal: `${p.journal} (${p.year}) | DOI: ${p.doi}`,
-            material: p.material_system,
-            takeaway: p.notes || p.abstract?.slice(0, 120) || ""
-          }));
-
-      const data = {
-        title: "Weekly Research Progress Report",
-        week_start: today,
-        week_end: today,
-        presenter_name: presenterName,
-        advisor_name: STATE.profile.advisor || "Prof. Advisor",
-        lab_name: labName,
-        university: "Computational Materials Science Laboratory",
-        summary_achievements: STATE.structures.map(s => `• [${s.chemical_formula}] ${s.dft_code} (${s.dft_functional}): Eg = ${s.bandgap_ev} eV. ${s.notes || ""}`).join("\n") || "• Ran electronic structure calculations.",
-        experimental_results: expRows,
-        literature_review: litRows,
-        blockers_troubleshooting: "• High cutoff energy convergence tested for transition metal pseudopotentials.",
-        next_week_plan: "• Complete hybrid HSE06 DOS calculation for defect supercells and surface slabs."
-      };
-      populateReportForm(data);
-      saveStaticDb();
-    }
-    if (!silent) {
-      recordUserActivity("Weekly Report", "Auto-Filled Weekly Report", "Compiled structures, schedule & literature into 16:9 slide deck.");
-      showToast("Compiled this week's simulation structures, calendar tasks & papers into report!");
-    }
-  } catch (err) {
-    console.error("Autofill report failed:", err);
+  if (typeof wrAutoFillFromDb === "function") {
+    wrAutoFillFromDb(silent);
+    return;
   }
 }
 
 function populateReportForm(data) {
-  document.getElementById("rep-title").value = data.title || "Weekly Research Progress Report";
-  document.getElementById("rep-start").value = data.week_start || "";
-  document.getElementById("rep-end").value = data.week_end || "";
-  document.getElementById("rep-presenter").value = data.presenter_name || "Vu Tien Lam";
-  document.getElementById("rep-advisor").value = data.advisor_name || "";
-  document.getElementById("rep-lab").value = data.lab_name || "";
-  document.getElementById("rep-uni").value = data.university || "";
-  document.getElementById("rep-achievements").value = data.summary_achievements || "";
-  document.getElementById("rep-blockers").value = data.blockers_troubleshooting || "";
-  document.getElementById("rep-next-plan").value = data.next_week_plan || "";
-
-  setVisibilityControlValues(
-    "rep",
-    data.visibility || (STATE.profile && STATE.profile.weekly_report_visibility) || "Public",
-    data.allowed_users || (STATE.profile && STATE.profile.weekly_report_allowed_users) || []
-  );
-
-  STATE.expReportRows = data.experimental_results || [];
-  STATE.litReportRows = data.literature_review || [];
-
-  renderExpReportRows();
-  renderLitReportRows();
-  updateSlidePreview();
+  if (typeof wrStudioRender === "function") wrStudioRender();
 }
 
 function removeExpReportRow(idx) {
@@ -21128,173 +21060,12 @@ function collectReportPayload() {
 }
 
 function updateSlidePreview() {
-  const data = collectReportPayload();
-  const themeColors = {
-    oxford_navy: { head: "#0f172a", bar: "#2563eb" },
-    mit_crimson: { head: "#18181b", bar: "#a31f34" },
-    emerald_lab: { head: "#064e3b", bar: "#0d9488" },
-    royal_indigo: { head: "#1e1b4b", bar: "#4f46e5" }
-  };
-  const tc = themeColors[data.theme_color] || themeColors.oxford_navy;
-
-  const deck = document.getElementById("slide-preview-deck");
-  if (!deck) return;
-
-  deck.innerHTML = `
-    <div class="slide-mock" style="background:${tc.head}; color:#fff; padding:18px 20px; border-left:8px solid ${tc.bar};">
-      <div style="font-size:11px; text-transform:uppercase; color:#38bdf8; font-weight:700;">${escapeHtml(data.university)} • ${escapeHtml(data.lab_name)}</div>
-      <div style="font-size:19px; font-weight:800; margin-top:6px;">${escapeHtml(data.title)}</div>
-      <div style="font-size:12.5px; color:#cbd5e1; margin-top:4px;">Period: ${escapeHtml(data.week_start)} — ${escapeHtml(data.week_end)}</div>
-      <div style="margin-top:12px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.15); font-size:12px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-        <span><strong>Presenter:</strong> ${escapeHtml(data.presenter_name)}</span>
-        <span><strong>PI / Advisor:</strong> ${escapeHtml(data.advisor_name)}</span>
-        <span>Slide 1 / 5</span>
-      </div>
-    </div>
-
-    <div class="slide-mock">
-      <div class="slide-mock-header" style="background:${tc.head}; border-bottom-color:${tc.bar};">
-        <span>1. Executive Summary &amp; Completed Work</span>
-        <span>Slide 2 / 5</span>
-      </div>
-      <div class="slide-mock-body">
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(100px, 1fr)); gap:8px; margin-bottom:10px;">
-          <div style="background:#fff; padding:6px 10px; border-radius:6px; border:1px solid #e2e8f0;"><strong>${data.metrics.samples_count}</strong> Structures</div>
-          <div style="background:#fff; padding:6px 10px; border-radius:6px; border:1px solid #e2e8f0;"><strong>${data.metrics.characterizations_count}</strong> Calculations</div>
-          <div style="background:#fff; padding:6px 10px; border-radius:6px; border:1px solid #e2e8f0;"><strong>${data.metrics.papers_count}</strong> Papers</div>
-          <div style="background:#fff; padding:6px 10px; border-radius:6px; border:1px solid #e2e8f0;"><strong>${data.metrics.tasks_completed}</strong> Tasks Done</div>
-        </div>
-        <div style="white-space:pre-line; background:#fff; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">${escapeHtml(data.summary_achievements)}</div>
-      </div>
-    </div>
-
-    <div class="slide-mock">
-      <div class="slide-mock-header" style="background:${tc.head}; border-bottom-color:${tc.bar};">
-        <span>2. DFT / Molecular Simulations &amp; Structure Modeling</span>
-        <span>Slide 3 / 5</span>
-      </div>
-      <div class="slide-mock-body">
-        <table class="data-table" style="font-size:11.5px; background:#fff;">
-          <thead>
-            <tr>
-              <th>Formula &amp; Symmetry</th>
-              <th>Computational Setup / Code</th>
-              <th>Calculated Property / Gap</th>
-              <th>Key Findings &amp; Convergence</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${data.experimental_results.map(r => `
-              <tr>
-                <td><strong>${escapeHtml(r.sample_id)}</strong></td>
-                <td>${escapeHtml(r.material)}</td>
-                <td>${escapeHtml(r.conditions)}</td>
-                <td>${escapeHtml(r.findings)}</td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="slide-mock">
-      <div class="slide-mock-header" style="background:${tc.head}; border-bottom-color:${tc.bar};">
-        <span>3. Literature Review &amp; Computational Benchmarking</span>
-        <span>Slide 4 / 5</span>
-      </div>
-      <div class="slide-mock-body">
-        ${data.literature_review.map((p, i) => `
-          <div style="background:#fff; padding:8px 10px; border-radius:6px; border:1px solid #e2e8f0; margin-bottom:6px;">
-            <div style="font-weight:700; color:${tc.head};">[${i + 1}] ${renderScientificTitle(p.title)}</div>
-            <div style="font-size:11px; color:${tc.bar}; font-weight:600;">${escapeHtml(p.journal)}</div>
-            <div style="font-size:11.5px; margin-top:2px;">${escapeHtml(p.takeaway)}</div>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-
-    <div class="slide-mock">
-      <div class="slide-mock-header" style="background:${tc.head}; border-bottom-color:${tc.bar};">
-        <span>4. Computational Blockers, Troubleshooting &amp; Next Plan</span>
-        <span>Slide 5 / 5</span>
-      </div>
-      <div class="slide-mock-body" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
-        <div style="background:#fff; padding:10px; border-radius:6px; border:1px solid #f59e0b;">
-          <div style="font-weight:700; color:#b45309; margin-bottom:4px;">⚠️ Convergence &amp; HPC Challenges</div>
-          <div style="white-space:pre-line; font-size:11.5px;">${escapeHtml(data.blockers_troubleshooting)}</div>
-        </div>
-        <div style="background:#fff; padding:10px; border-radius:6px; border:1px solid ${tc.bar};">
-          <div style="font-weight:700; color:${tc.bar}; margin-bottom:4px;">🚀 Simulation Action Plan for Next Week</div>
-          <div style="white-space:pre-line; font-size:11.5px;">${escapeHtml(data.next_week_plan)}</div>
-        </div>
-      </div>
-    </div>
-  `;
+  if (typeof wrStudioRender === "function") wrStudioRender();
 }
 
 async function downloadWeeklyReportPptx() {
-  const btn = document.getElementById("export-pptx-btn");
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "⏳ Generating .pptx...";
-  }
-  try {
-    const payload = collectReportPayload();
-    if (!STATIC_MODE) {
-      const res = await fetch("/api/reports/export-pptx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      if (!res.ok) throw new Error("Failed to generate PowerPoint presentation");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Weekly_Report_${payload.week_end.replace(/-/g, "_")}.pptx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } else if (window.PptxGenJS) {
-      const pptx = new PptxGenJS();
-      pptx.layout = "LAYOUT_16x9";
-      const s1 = pptx.addSlide();
-      s1.background = { color: "0F172A" };
-      s1.addText(payload.university.toUpperCase(), { x: 0.8, y: 1.0, w: 11, h: 0.4, color: "38BDF8", fontSize: 13, bold: true });
-      s1.addText(payload.title, { x: 0.8, y: 1.8, w: 11, h: 1.2, color: "FFFFFF", fontSize: 32, bold: true });
-      s1.addText(`Period: ${payload.week_start} to ${payload.week_end} | Presenter: ${payload.presenter_name} | PI: ${payload.advisor_name}`, { x: 0.8, y: 3.4, w: 11, h: 0.8, color: "CBD5E1", fontSize: 16 });
-
-      const s2 = pptx.addSlide();
-      s2.addText("1. Executive Summary & Completed Work", { x: 0.5, y: 0.4, w: 12, h: 0.6, fontSize: 22, bold: true, color: "0F172A" });
-      s2.addText(payload.summary_achievements, { x: 0.5, y: 1.3, w: 12, h: 4.8, fontSize: 14, color: "1E293B" });
-
-      const s3 = pptx.addSlide();
-      s3.addText("2. DFT / Molecular Simulations & Structure Modeling", { x: 0.5, y: 0.4, w: 12, h: 0.6, fontSize: 22, bold: true, color: "0F172A" });
-      const rows = [["Formula & Symmetry", "Computational Setup / Code", "Calculated Property / Gap", "Findings & Convergence"]];
-      payload.experimental_results.forEach(r => rows.push([r.sample_id, r.material, r.conditions, r.findings]));
-      s3.addTable(rows, { x: 0.5, y: 1.3, w: 12.3, fontSize: 12, border: { pt: 1, color: "CBD5E1" } });
-
-      const s4 = pptx.addSlide();
-      s4.addText("3. Literature Review & Benchmarking", { x: 0.5, y: 0.4, w: 12, h: 0.6, fontSize: 22, bold: true, color: "0F172A" });
-      const litText = payload.literature_review.map((p, i) => `[${i + 1}] ${p.title} (${p.journal})\nTakeaway: ${p.takeaway}`).join("\n\n");
-      s4.addText(litText || "Literature reviewed this week.", { x: 0.5, y: 1.3, w: 12, h: 4.8, fontSize: 13, color: "1E293B" });
-
-      const s5 = pptx.addSlide();
-      s5.addText("4. Challenges, Troubleshooting & Next Week Plan", { x: 0.5, y: 0.4, w: 12, h: 0.6, fontSize: 22, bold: true, color: "0F172A" });
-      s5.addText("Convergence & Blockers:\n" + payload.blockers_troubleshooting, { x: 0.5, y: 1.3, w: 5.8, h: 4.8, fontSize: 13, color: "92400E" });
-      s5.addText("Next Week Plan:\n" + payload.next_week_plan, { x: 6.7, y: 1.3, w: 5.8, h: 4.8, fontSize: 13, color: "1E40AF" });
-
-      await pptx.writeFile({ fileName: `Weekly_Report_${payload.week_end.replace(/-/g, "_")}.pptx` });
-    }
-    showToast("Downloaded Group Meeting Weekly Report (.pptx)!");
-  } catch (err) {
-    showToast(`Export error: ${err.message}`, "error");
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "📥 Export PowerPoint (.pptx)";
-    }
+  if (typeof wrExportPptx === "function") {
+    return await wrExportPptx();
   }
 }
 
