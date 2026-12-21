@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T06:22:06.165Z",
+  "exported_at": "2026-12-21T06:22:21.700Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -477,6 +477,41 @@
         ],
         "hiddenSections": [],
         "_savedAtMs": 1797834125657
+      },
+      "_cv_ui": {
+        "theme": "amber",
+        "headerStyle": "hero",
+        "avatarShape": "portrait",
+        "enableMotion": true,
+        "showQuickNav": true,
+        "showIntro": true,
+        "showCharts": true,
+        "showKpis": true,
+        "showContact": true,
+        "density": "comfortable",
+        "introHeading": "About Me & Research Introduction",
+        "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
+        "introHighlights": [
+          "First-principles DFT, non-collinear SOC & magnetic anisotropy (VASP, CASTEP, Quantum ESPRESSO)",
+          "Janus 2D semiconductors, multiferroics, ferroelectrics & valleytronic transport",
+          "High-throughput crystal screening, phonon stability & optical-field response analysis"
+        ],
+        "customBadge": "Open to Research Collaborations",
+        "socialLinkedin": "https://www.linkedin.com/",
+        "socialFacebook": "https://www.facebook.com/",
+        "socialInstagram": "https://www.instagram.com/",
+        "socialScholar": "",
+        "sectionOrder": [
+          "intro",
+          "timeline_charts",
+          "education",
+          "experiences",
+          "skills",
+          "publications",
+          "conferences",
+          "awards"
+        ],
+        "hiddenSections": []
       }
     },
     "awards": [
