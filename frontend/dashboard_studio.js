@@ -6,6 +6,7 @@
 // ============================================================================
 
 const DASH_UI_STORAGE_KEY = "matsci_dashboard_ui_v1";
+const DASH_THEME_CSS_CACHE_KEY = "matsci_site_theme_css_v1";
 
 const DASH_THEME_PALETTES = {
   amber: {
@@ -311,15 +312,41 @@ function _dashIsStrictAdmin() {
 
 function getDashboardUiConfig(profOverride = null) {
   const prof = profOverride || window.STATE?.profile || window.STATE?.masterData?.profile || {};
-  let saved = (prof && prof.skills && typeof prof.skills._dashboard_ui === "object" && prof.skills._dashboard_ui)
+  const profSaved = (prof && prof.skills && typeof prof.skills._dashboard_ui === "object" && prof.skills._dashboard_ui)
     ? prof.skills._dashboard_ui
     : null;
-  if (!saved) {
+  let lsSaved = null;
+  try {
+    const raw = localStorage.getItem(DASH_UI_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") lsSaved = parsed;
+    }
+  } catch (_) {}
+
+  let saved = null;
+  if (DASH_STUDIO_STATE.workingDraft && profSaved) {
+    // Live Admin preview inside customizer modal always wins immediately
+    saved = profSaved;
+  } else if (profSaved && lsSaved) {
+    // Reconcile cloud data.json vs local cache by timestamp so stale CDN never flashes old theme right after Save
+    const pTs = Number(profSaved._savedAtMs || 0);
+    const lTs = Number(lsSaved._savedAtMs || 0);
+    if (lTs > pTs && (Date.now() - lTs) < 180000) {
+      saved = lsSaved;
+    } else {
+      saved = profSaved;
+    }
+  } else {
+    saved = profSaved || lsSaved;
+  }
+
+  // Auto-cache cloud config into localStorage for instant 0ms pre-paint on future refreshes (for ALL visitors)
+  if (!DASH_STUDIO_STATE.workingDraft && profSaved && saved === profSaved) {
     try {
-      const raw = localStorage.getItem(DASH_UI_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") saved = parsed;
+      const nextJson = JSON.stringify(profSaved);
+      if (localStorage.getItem(DASH_UI_STORAGE_KEY) !== nextJson) {
+        localStorage.setItem(DASH_UI_STORAGE_KEY, nextJson);
       }
     } catch (_) {}
   }
@@ -392,46 +419,63 @@ function applySiteWideTheme(cfg) {
   const docEl = document.documentElement;
   if (!docEl) return;
   const siteWide = cfg.applyThemeSiteWide !== false;
-  const pal = siteWide
-    ? (DASH_THEME_PALETTES[cfg.theme] || DASH_THEME_PALETTES.amber)
-    : DASH_THEME_PALETTES.amber;
+  const themeKey = siteWide ? (DASH_THEME_PALETTES[cfg.theme] ? cfg.theme : "amber") : "amber";
+  const pal = DASH_THEME_PALETTES[themeKey] || DASH_THEME_PALETTES.amber;
   const surf = (siteWide && DASH_SURFACE_PRESETS[cfg.surfaceMode]) || null;
-  const corners = DASH_CORNER_PRESETS[siteWide ? cfg.cornerStyle : "refined"] || DASH_CORNER_PRESETS.refined;
+  const cornerKey = siteWide ? (cfg.cornerStyle || "refined") : "refined";
+  const corners = DASH_CORNER_PRESETS[cornerKey] || DASH_CORNER_PRESETS.refined;
+  const bgBody = surf ? surf.bgBody : pal.bgBody;
 
-  docEl.setAttribute("data-site-theme", siteWide ? (cfg.theme || "amber") : "amber");
-  docEl.setAttribute("data-site-corners", siteWide ? (cfg.cornerStyle || "refined") : "refined");
+  const vars = {
+    "--bg-body": bgBody,
+    "--bg-card": surf ? surf.bgCard : pal.bgCard,
+    "--bg-subtle": surf ? surf.bgSubtle : pal.bgSubtle,
+    "--border-color": surf ? surf.border : pal.border,
+    "--bg-header": pal.bgHeader,
+    "--bg-nav": pal.bgNav,
+    "--nav-border-bottom": pal.navBorderBottom,
+    "--text-main": pal.textMain,
+    "--text-secondary": pal.textSecondary,
+    "--text-muted": pal.textMuted,
+    "--primary": pal.primary,
+    "--primary-hover": pal.primaryHover,
+    "--primary-soft": pal.primarySoft,
+    "--accent-teal": pal.accentTeal,
+    "--brand-grad": pal.brandGrad,
+    "--nav-active-bg": pal.navActiveBg,
+    "--nav-active-shadow": pal.navActiveShadow,
+    "--nav-hover-bg": pal.navHoverBg,
+    "--nav-drop-hover-bg": pal.navDropHoverBg,
+    "--nav-drop-active-bg": pal.navDropActiveBg,
+    "--nav-drop-active-fg": pal.navDropActiveFg,
+    "--header-chip-bg": pal.headerChipBg,
+    "--header-chip-border": pal.headerChipBorder,
+    "--header-chip-fg": pal.headerChipFg,
+    "--dash-accent": pal.accent,
+    "--dash-accent-dark": pal.accentDark,
+    "--dash-accent-soft": pal.accentSoft,
+    "--dash-hero-bg": pal.heroBg,
+    "--dash-glow": pal.glow,
+    "--radius-md": corners.md,
+    "--radius-lg": corners.lg
+  };
 
-  docEl.style.setProperty("--bg-body", surf ? surf.bgBody : pal.bgBody);
-  docEl.style.setProperty("--bg-card", surf ? surf.bgCard : pal.bgCard);
-  docEl.style.setProperty("--bg-subtle", surf ? surf.bgSubtle : pal.bgSubtle);
-  docEl.style.setProperty("--border-color", surf ? surf.border : pal.border);
-  docEl.style.setProperty("--bg-header", pal.bgHeader);
-  docEl.style.setProperty("--bg-nav", pal.bgNav);
-  docEl.style.setProperty("--nav-border-bottom", pal.navBorderBottom);
-  docEl.style.setProperty("--text-main", pal.textMain);
-  docEl.style.setProperty("--text-secondary", pal.textSecondary);
-  docEl.style.setProperty("--text-muted", pal.textMuted);
-  docEl.style.setProperty("--primary", pal.primary);
-  docEl.style.setProperty("--primary-hover", pal.primaryHover);
-  docEl.style.setProperty("--primary-soft", pal.primarySoft);
-  docEl.style.setProperty("--accent-teal", pal.accentTeal);
-  docEl.style.setProperty("--brand-grad", pal.brandGrad);
-  docEl.style.setProperty("--nav-active-bg", pal.navActiveBg);
-  docEl.style.setProperty("--nav-active-shadow", pal.navActiveShadow);
-  docEl.style.setProperty("--nav-hover-bg", pal.navHoverBg);
-  docEl.style.setProperty("--nav-drop-hover-bg", pal.navDropHoverBg);
-  docEl.style.setProperty("--nav-drop-active-bg", pal.navDropActiveBg);
-  docEl.style.setProperty("--nav-drop-active-fg", pal.navDropActiveFg);
-  docEl.style.setProperty("--header-chip-bg", pal.headerChipBg);
-  docEl.style.setProperty("--header-chip-border", pal.headerChipBorder);
-  docEl.style.setProperty("--header-chip-fg", pal.headerChipFg);
-  docEl.style.setProperty("--dash-accent", pal.accent);
-  docEl.style.setProperty("--dash-accent-dark", pal.accentDark);
-  docEl.style.setProperty("--dash-accent-soft", pal.accentSoft);
-  docEl.style.setProperty("--dash-hero-bg", pal.heroBg);
-  docEl.style.setProperty("--dash-glow", pal.glow);
-  docEl.style.setProperty("--radius-md", corners.md);
-  docEl.style.setProperty("--radius-lg", corners.lg);
+  docEl.setAttribute("data-site-theme", themeKey);
+  docEl.setAttribute("data-site-corners", cornerKey);
+  docEl.style.backgroundColor = bgBody;
+  Object.keys(vars).forEach(k => docEl.style.setProperty(k, vars[k]));
+
+  // Persist flat pre-paint CSS snapshot whenever NOT live-previewing an unsaved draft
+  if (!DASH_STUDIO_STATE.workingDraft) {
+    try {
+      localStorage.setItem(DASH_THEME_CSS_CACHE_KEY, JSON.stringify({
+        theme: themeKey,
+        corners: cornerKey,
+        bgBody,
+        vars
+      }));
+    } catch (_) {}
+  }
 }
 window.applySiteWideTheme = applySiteWideTheme;
 
@@ -1876,18 +1920,19 @@ function dashResetDefaultUiConfig() {
 window.dashResetDefaultUiConfig = dashResetDefaultUiConfig;
 
 function dashCancelCustomizeModal() {
+  const orig = DASH_STUDIO_STATE.originalSnapshot;
+  DASH_STUDIO_STATE.originalSnapshot = null;
+  DASH_STUDIO_STATE.workingDraft = null;
   if (window.STATE?.profile) {
     const nextSkills = { ...(window.STATE.profile.skills || {}) };
-    if (DASH_STUDIO_STATE.originalSnapshot) {
-      nextSkills._dashboard_ui = JSON.parse(JSON.stringify(DASH_STUDIO_STATE.originalSnapshot));
+    if (orig) {
+      nextSkills._dashboard_ui = JSON.parse(JSON.stringify(orig));
     } else {
       delete nextSkills._dashboard_ui;
     }
     window.STATE.profile.skills = nextSkills;
     _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
   }
-  DASH_STUDIO_STATE.originalSnapshot = null;
-  DASH_STUDIO_STATE.workingDraft = null;
   if (typeof closeModal === "function") closeModal("dash-customize-modal");
   else document.getElementById("dash-customize-modal")?.classList.remove("open");
 }
@@ -1898,6 +1943,7 @@ async function saveDashboardCustomizeModal() {
   if (!window.STATE) window.STATE = {};
   if (!window.STATE.profile) window.STATE.profile = {};
   const draft = _dashCollectDraftFromInputs();
+  draft._savedAtMs = Date.now();
   window.STATE.profile.skills = {
     ...(window.STATE.profile.skills || {}),
     _dashboard_ui: JSON.parse(JSON.stringify(draft))

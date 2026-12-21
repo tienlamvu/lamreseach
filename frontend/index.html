@@ -5,8 +5,62 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=331"
-    onerror="this.href='/static/styles.css?v=331'" />
+  <!-- Zero-Flash Synchronous Pre-Paint Site Theme Hydrator (v332) -->
+  <script>
+    (function () {
+      try {
+        var doc = document.documentElement;
+        var rawSnap = localStorage.getItem("matsci_site_theme_css_v1");
+        if (rawSnap) {
+          var snap = JSON.parse(rawSnap);
+          if (snap && snap.vars && typeof snap.vars === "object") {
+            if (snap.theme) doc.setAttribute("data-site-theme", snap.theme);
+            if (snap.corners) doc.setAttribute("data-site-corners", snap.corners);
+            for (var k in snap.vars) {
+              if (Object.prototype.hasOwnProperty.call(snap.vars, k)) {
+                doc.style.setProperty(k, snap.vars[k]);
+              }
+            }
+            if (snap.bgBody) doc.style.backgroundColor = snap.bgBody;
+            return;
+          }
+        }
+        var rawCfg = localStorage.getItem("matsci_dashboard_ui_v1");
+        if (!rawCfg) return;
+        var cfg = JSON.parse(rawCfg);
+        if (!cfg || cfg.applyThemeSiteWide === false) return;
+        var P = {
+          amber:    { bgBody:"#f7f1e8", bgCard:"#fffdf9", bgSubtle:"#faf6ef", border:"#e4d8c8", bgHeader:"#241913", bgNav:"#31231a", navBorderBottom:"#1d140e", textMain:"#2a1f18", textSecondary:"#5c493c", textMuted:"#847062", primary:"#b45309", primaryHover:"#92400e", primarySoft:"#fdf3dc", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #d97706, #9b3824)", navActiveBg:"linear-gradient(135deg, #c2591a, #b45309)", navActiveShadow:"0 2px 10px rgba(180, 83, 9, 0.42)", navHoverBg:"rgba(253, 230, 138, 0.12)", navDropHoverBg:"#fff7ed", navDropActiveBg:"#ffedd5", navDropActiveFg:"#9a3412", headerChipBg:"rgba(217, 119, 6, 0.20)", headerChipBorder:"rgba(245, 158, 11, 0.55)", headerChipFg:"#fde68a", accent:"#b45309", accentDark:"#78350f", accentSoft:"#fef3c7", heroBg:"linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%)", glow:"rgba(217, 119, 6, 0.18)" },
+          sapphire: { bgBody:"#f1f5f9", bgCard:"#ffffff", bgSubtle:"#f8fafc", border:"#dbe3ef", bgHeader:"#0f172a", bgNav:"#1e293b", navBorderBottom:"#0b1120", textMain:"#0f172a", textSecondary:"#334155", textMuted:"#64748b", primary:"#1d4ed8", primaryHover:"#1e40af", primarySoft:"#dbeafe", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #2563eb, #1e3a8a)", navActiveBg:"linear-gradient(135deg, #2563eb, #1d4ed8)", navActiveShadow:"0 2px 10px rgba(37, 99, 235, 0.42)", navHoverBg:"rgba(191, 219, 254, 0.12)", navDropHoverBg:"#eff6ff", navDropActiveBg:"#dbeafe", navDropActiveFg:"#1e40af", headerChipBg:"rgba(59, 130, 246, 0.22)", headerChipBorder:"rgba(96, 165, 250, 0.55)", headerChipFg:"#dbeafe", accent:"#1d4ed8", accentDark:"#1e3a8a", accentSoft:"#dbeafe", heroBg:"linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #1e40af 100%)", glow:"rgba(37, 99, 235, 0.18)" },
+          emerald:  { bgBody:"#f0f7f5", bgCard:"#ffffff", bgSubtle:"#f4faf8", border:"#d0e4e0", bgHeader:"#062825", bgNav:"#0d3b36", navBorderBottom:"#041c1a", textMain:"#0f2926", textSecondary:"#2f534e", textMuted:"#5c7c77", primary:"#0f766e", primaryHover:"#115e59", primarySoft:"#ccfbf1", accentTeal:"#0d9488", brandGrad:"linear-gradient(135deg, #14b8a6, #0f766e)", navActiveBg:"linear-gradient(135deg, #0d9488, #0f766e)", navActiveShadow:"0 2px 10px rgba(15, 118, 110, 0.42)", navHoverBg:"rgba(153, 246, 228, 0.12)", navDropHoverBg:"#f0fdfa", navDropActiveBg:"#ccfbf1", navDropActiveFg:"#115e59", headerChipBg:"rgba(20, 184, 166, 0.22)", headerChipBorder:"rgba(45, 212, 191, 0.52)", headerChipFg:"#ccfbf1", accent:"#0f766e", accentDark:"#134e4a", accentSoft:"#ccfbf1", heroBg:"linear-gradient(135deg, #062825 0%, #0f3f3a 54%, #0f766e 100%)", glow:"rgba(13, 148, 136, 0.18)" },
+          crimson:  { bgBody:"#f8f3f2", bgCard:"#fffdfd", bgSubtle:"#faf5f5", border:"#e8d7d6", bgHeader:"#271216", bgNav:"#3c1b22", navBorderBottom:"#1d0c10", textMain:"#2a1418", textSecondary:"#5e3a41", textMuted:"#88676d", primary:"#991b1b", primaryHover:"#7f1d1d", primarySoft:"#fee2e2", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #dc2626, #881337)", navActiveBg:"linear-gradient(135deg, #b91c1c, #991b1b)", navActiveShadow:"0 2px 10px rgba(153, 27, 27, 0.42)", navHoverBg:"rgba(254, 202, 202, 0.12)", navDropHoverBg:"#fef2f2", navDropActiveBg:"#fee2e2", navDropActiveFg:"#991b1b", headerChipBg:"rgba(225, 29, 72, 0.22)", headerChipBorder:"rgba(251, 113, 133, 0.52)", headerChipFg:"#ffe4e6", accent:"#991b1b", accentDark:"#7f1d1d", accentSoft:"#fee2e2", heroBg:"linear-gradient(135deg, #271216 0%, #4c1d24 54%, #881337 100%)", glow:"rgba(190, 24, 93, 0.18)" },
+          graphite: { bgBody:"#f4f5f7", bgCard:"#ffffff", bgSubtle:"#f8fafc", border:"#dde2e8", bgHeader:"#111827", bgNav:"#1f2937", navBorderBottom:"#090d16", textMain:"#111827", textSecondary:"#374151", textMuted:"#6b7280", primary:"#334155", primaryHover:"#1e293b", primarySoft:"#e2e8f0", accentTeal:"#0f766e", brandGrad:"linear-gradient(135deg, #475569, #0f172a)", navActiveBg:"linear-gradient(135deg, #475569, #1e293b)", navActiveShadow:"0 2px 10px rgba(30, 41, 59, 0.42)", navHoverBg:"rgba(226, 232, 240, 0.12)", navDropHoverBg:"#f1f5f9", navDropActiveBg:"#e2e8f0", navDropActiveFg:"#1e293b", headerChipBg:"rgba(148, 163, 184, 0.22)", headerChipBorder:"rgba(203, 213, 225, 0.45)", headerChipFg:"#f1f5f9", accent:"#334155", accentDark:"#0f172a", accentSoft:"#e2e8f0", heroBg:"linear-gradient(135deg, #090d16 0%, #1e293b 58%, #334155 100%)", glow:"rgba(71, 85, 105, 0.18)" }
+        };
+        var S = { crisp:{bgBody:"#f4f6f9",bgCard:"#ffffff",bgSubtle:"#f8fafc",border:"#dde4ee"}, ivory:{bgBody:"#f8f6f2",bgCard:"#ffffff",bgSubtle:"#faf8f4",border:"#e5dfd5"}, warm:{bgBody:"#f7f1e8",bgCard:"#fffdf9",bgSubtle:"#faf6ef",border:"#e4d8c8"} };
+        var C = { crisp:{md:"6px",lg:"8px"}, refined:{md:"10px",lg:"14px"}, soft:{md:"12px",lg:"16px"} };
+        var tk = P[cfg.theme] ? cfg.theme : "amber";
+        var p = P[tk], s = S[cfg.surfaceMode] || null, c = C[cfg.cornerStyle] || C.refined;
+        var bBg = s ? s.bgBody : p.bgBody;
+        doc.setAttribute("data-site-theme", tk);
+        doc.setAttribute("data-site-corners", cfg.cornerStyle || "refined");
+        doc.style.backgroundColor = bBg;
+        var m = {
+          "--bg-body": bBg, "--bg-card": s ? s.bgCard : p.bgCard, "--bg-subtle": s ? s.bgSubtle : p.bgSubtle, "--border-color": s ? s.border : p.border,
+          "--bg-header": p.bgHeader, "--bg-nav": p.bgNav, "--nav-border-bottom": p.navBorderBottom,
+          "--text-main": p.textMain, "--text-secondary": p.textSecondary, "--text-muted": p.textMuted,
+          "--primary": p.primary, "--primary-hover": p.primaryHover, "--primary-soft": p.primarySoft, "--accent-teal": p.accentTeal,
+          "--brand-grad": p.brandGrad, "--nav-active-bg": p.navActiveBg, "--nav-active-shadow": p.navActiveShadow, "--nav-hover-bg": p.navHoverBg,
+          "--nav-drop-hover-bg": p.navDropHoverBg, "--nav-drop-active-bg": p.navDropActiveBg, "--nav-drop-active-fg": p.navDropActiveFg,
+          "--header-chip-bg": p.headerChipBg, "--header-chip-border": p.headerChipBorder, "--header-chip-fg": p.headerChipFg,
+          "--dash-accent": p.accent, "--dash-accent-dark": p.accentDark, "--dash-accent-soft": p.accentSoft, "--dash-hero-bg": p.heroBg, "--dash-glow": p.glow,
+          "--radius-md": c.md, "--radius-lg": c.lg
+        };
+        for (var kk in m) doc.style.setProperty(kk, m[kk]);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=332"
+    onerror="this.href='/static/styles.css?v=332'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14074,9 +14128,9 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=320"
     onerror="this.src='/static/cv_studio.js?v=320'"></script>
-  <script src="dashboard_studio.js?v=331"
-    onerror="this.src='/static/dashboard_studio.js?v=331'"></script>
-  <script src="app.js?v=331" onerror="this.src='/static/app.js?v=331'"></script>
+  <script src="dashboard_studio.js?v=332"
+    onerror="this.src='/static/dashboard_studio.js?v=332'"></script>
+  <script src="app.js?v=332" onerror="this.src='/static/app.js?v=332'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

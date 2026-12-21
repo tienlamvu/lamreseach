@@ -25215,17 +25215,10 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
 
 
 /* ============================================================================
-   v330: Scientific Dashboard Studio & Admin Layout/Content Customizer
-   Harmonized with Website Warm Scholarly Palette (Inter + Source Serif 4)
+   v332: Scientific Dashboard Studio & Global Site Theme Customizer
+   Inherits theme custom properties directly from :root / documentElement
+   so pre-paint <head> script renders zero-flash from frame 0!
    ============================================================================ */
-
-.dash-studio-root {
-  --dash-accent: #b45309;
-  --dash-accent-dark: #78350f;
-  --dash-accent-soft: #fef3c7;
-  --dash-hero-bg: linear-gradient(135deg, #241913 0%, #3d2619 52%, #6e3b17 100%);
-  --dash-glow: rgba(217, 119, 6, 0.16);
-}
 
 .dash-sections-host {
   display: flex;
