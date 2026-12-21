@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T13:00:01.589Z",
+  "exported_at": "2026-12-21T13:00:08.034Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -4700,8 +4700,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-21 21:18:50",
-      "lastUpdatedAt": "2026-12-21 22:00:01",
-      "updatedAtMs": 1797858001289,
+      "lastUpdatedAt": "2026-12-21 22:00:06",
+      "updatedAtMs": 1797858006449,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -5443,46 +5443,9 @@
             "material": "VASP (PBE)",
             "conditions": "Eg = 3.2 eV (Direct)",
             "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "Na0.5TiBi0.5O3",
-            "material": "VASP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Non-relaxed"
-          },
-          {
-            "sample_id": "J+4",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
-          },
-          {
-            "sample_id": "MoSi2N2P2",
-            "material": "CASTEP (PBE)",
-            "conditions": "Eg = 3.2 eV (Direct)",
-            "findings": "Full-relaxed"
           }
         ],
-        "litReportRows": [
-          {
-            "title": "Antisite defect qubits in monolayer transition metal dichalcogenides",
-            "journal": "Nature Communications (2022) | DOI: 10.1038/s41467-022-28133-x",
-            "material": "Perovskite / 2D Material",
-            "takeaway": "Good reference for antisite defects in TMDs."
-          }
-        ],
+        "litReportRows": [],
         "customFolders": [
           "lam New"
         ],
