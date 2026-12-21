@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T07:12:34.801Z",
+  "exported_at": "2026-12-21T07:12:52.635Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -507,8 +507,10 @@
           "literature",
           "researcher"
         ],
-        "hiddenSections": [],
-        "_savedAtMs": 1797836989350
+        "hiddenSections": [
+          "researcher"
+        ],
+        "_savedAtMs": 1797837172117
       },
       "_cv_ui": {
         "theme": "emerald",
