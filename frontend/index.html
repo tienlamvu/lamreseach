@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=336"
-    onerror="this.href='/static/styles.css?v=336'" />
+  <link rel="stylesheet" href="styles.css?v=338"
+    onerror="this.href='/static/styles.css?v=338'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -35,20 +35,14 @@
   <!-- ==================================================================== -->
   <header class="top-app-header">
     <div class="header-upper">
-      <div class="brand-header-wrap">
-        <a id="site-brand-link" class="brand-header brand-home-link" href="?tab=dashboard"
-          onclick="return handleSiteBrandClick(event)" title="Return to Home (Dashboard)">
-          <div class="brand-icon" id="site-brand-logo">CD</div>
-          <div class="brand-text-col">
-            <div class="brand-title" id="site-brand-title">Computational Database</div>
-            <div class="brand-subtitle" id="header-researcher-sub">Vu Tien Lam | Sungkyunkwan University</div>
-          </div>
-        </a>
-        <button type="button" class="brand-admin-edit-btn strict-admin-only"
-          onclick="openDashboardCustomizeModal('content', 'dc-site-title')"
-          title="Edit Website Name, Subtitle &amp; Logo (Admin Only)"
-          aria-label="Edit Website Name, Subtitle and Logo">✏️</button>
-      </div>
+      <a id="site-brand-link" class="brand-header brand-home-link" href="?tab=dashboard"
+        onclick="return handleSiteBrandClick(event)" title="Return to Home (Dashboard)">
+        <div class="brand-icon" id="site-brand-logo">CD</div>
+        <div class="brand-text-col">
+          <div class="brand-title" id="site-brand-title">Computational Database</div>
+          <div class="brand-subtitle" id="header-researcher-sub">Vu Tien Lam | Sungkyunkwan University</div>
+        </div>
+      </a>
 
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
         <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->

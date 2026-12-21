@@ -210,13 +210,6 @@ sup { top: -0.42em; }
   }
 }
 
-.brand-header-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 .brand-header {
   display: flex;
   align-items: center;
@@ -305,29 +298,6 @@ sup { top: -0.42em; }
 .brand-icon.fit-contain img,
 .brand-icon.fit-contain-white img {
   object-fit: contain;
-}
-
-.brand-admin-edit-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid rgba(245, 158, 11, 0.34);
-  background: rgba(217, 119, 6, 0.14);
-  color: #fde68a;
-  font-size: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-  opacity: 0.78;
-  transition: opacity 0.14s ease, background 0.14s ease, transform 0.14s ease;
-}
-
-.brand-admin-edit-btn:hover {
-  opacity: 1;
-  background: rgba(217, 119, 6, 0.32);
-  transform: translateY(-1px);
 }
 
 .header-admin-chip {
