@@ -168,6 +168,12 @@ const DASH_DEFAULT_ECOSYSTEM_CARDS = [
 ];
 
 const DASH_DEFAULT_UI = {
+  siteTitle: "Computational Database",
+  siteSubtitle: "Vu Tien Lam | Sungkyunkwan University",
+  siteLogoMode: "text",       // "text" | "image"
+  siteLogoText: "CD",
+  siteLogoImage: "",
+  siteLogoFit: "cover",       // "cover" | "contain" | "contain-white"
   heroStyle: "scholarly",     // "scholarly" | "editorial" | "compact"
   kpiMode: "6",               // "6" | "4"
   feedsLayout: "two_col",     // "two_col" | "wide_left" | "stacked"
@@ -456,8 +462,103 @@ function _dashApplyCustomHeadings(cfg) {
   setTxt("dash-lit-title", h.litTitle, DASH_DEFAULT_HEADINGS.litTitle);
 }
 
+function _dashRenderBrandLogoInto(el, cfg) {
+  if (!el) return;
+  const mode = cfg.siteLogoMode === "image" && String(cfg.siteLogoImage || "").trim() ? "image" : "text";
+  const mono = String(cfg.siteLogoText || "").trim() || DASH_DEFAULT_UI.siteLogoText;
+  const fit = cfg.siteLogoFit || "cover";
+
+  el.classList.remove("has-logo-img", "fit-contain", "fit-contain-white", "is-long-monogram");
+  if (mode === "image") {
+    const src = String(cfg.siteLogoImage || "").trim();
+    const safeAlt = _dashEsc(cfg.siteTitle || DASH_DEFAULT_UI.siteTitle);
+    const safeMono = _dashEsc(mono);
+    el.classList.add("has-logo-img");
+    if (fit === "contain") el.classList.add("fit-contain");
+    else if (fit === "contain-white") el.classList.add("fit-contain-white");
+    el.innerHTML = `<img src="${_dashEsc(src)}" alt="${safeAlt}" onerror="var p=this.parentElement;if(p){p.classList.remove('has-logo-img','fit-contain','fit-contain-white');p.textContent='${safeMono}';}" />`;
+  } else {
+    if (Array.from(mono).length >= 3) el.classList.add("is-long-monogram");
+    el.textContent = mono;
+  }
+}
+
+function _dashSyncFavicon(cfg) {
+  try {
+    if (cfg.siteLogoMode === "image" && String(cfg.siteLogoImage || "").trim()) {
+      let link = document.querySelector("link[rel='icon']");
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "icon";
+        document.head.appendChild(link);
+      }
+      link.href = String(cfg.siteLogoImage).trim();
+    }
+  } catch (_) {}
+}
+
+function applySiteBrandHeader(cfgOverride = null) {
+  const cfg = cfgOverride || getDashboardUiConfig();
+  const title = String(cfg.siteTitle || "").trim() || DASH_DEFAULT_UI.siteTitle;
+  const sub = String(cfg.siteSubtitle ?? "").trim();
+  const displaySub = cfg.siteSubtitle === undefined ? DASH_DEFAULT_UI.siteSubtitle : sub;
+
+  const logoEl = document.getElementById("site-brand-logo");
+  const titleEl = document.getElementById("site-brand-title");
+  const subEl = document.getElementById("header-researcher-sub");
+  if (logoEl) _dashRenderBrandLogoInto(logoEl, cfg);
+  if (titleEl) titleEl.textContent = title;
+  if (subEl) {
+    subEl.textContent = displaySub;
+    subEl.style.display = displaySub ? "" : "none";
+  }
+
+  // Mirror into CMS modal live preview strip if present
+  const prevLogo = document.getElementById("dc-site-brand-preview-logo");
+  const prevTitle = document.getElementById("dc-site-brand-preview-title");
+  const prevSub = document.getElementById("dc-site-brand-preview-sub");
+  if (prevLogo) _dashRenderBrandLogoInto(prevLogo, cfg);
+  if (prevTitle) prevTitle.textContent = title;
+  if (prevSub) {
+    prevSub.textContent = displaySub;
+    prevSub.style.display = displaySub ? "" : "none";
+  }
+
+  _dashSyncFavicon(cfg);
+  if (typeof updatePageDocumentTitle === "function") {
+    const activeTab = document.querySelector(".tab-pane.active")?.id?.replace(/^tab-/, "") || "dashboard";
+    try { updatePageDocumentTitle(activeTab); } catch (_) {}
+  }
+}
+window.applySiteBrandHeader = applySiteBrandHeader;
+
+function handleSiteBrandClick(evt) {
+  // Allow Ctrl/Cmd/Shift/Alt/middle-click to open Home in a new browser tab natively
+  if (evt && (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey || evt.button === 1)) {
+    return true;
+  }
+  if (evt) evt.preventDefault();
+  if (typeof closeAllNavDropdowns === "function") closeAllNavDropdowns();
+  const navWrap = document.querySelector(".header-nav-wrapper");
+  if (navWrap && navWrap.classList.contains("mobile-expanded")) {
+    navWrap.classList.remove("mobile-expanded");
+    const ico = document.getElementById("mobile-strip-toggle-icon");
+    if (ico) ico.textContent = "☰";
+  }
+  if (typeof switchTabByName === "function") {
+    switchTabByName("dashboard");
+  }
+  if (typeof syncUrlWithTab === "function") {
+    try { syncUrlWithTab("dashboard"); } catch (_) {}
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  return false;
+}
+window.handleSiteBrandClick = handleSiteBrandClick;
+
 function _dashApplyLayoutAndOrder(cfg) {
   _dashCleanLegacySiteTheme();
+  applySiteBrandHeader(cfg);
   const root = document.getElementById("tab-dashboard");
   if (!root) return;
   const pal = DASH_AMBER_PALETTE;
@@ -1814,6 +1915,85 @@ function dashResetEcosystemCards() {
 }
 window.dashResetEcosystemCards = dashResetEcosystemCards;
 
+// ---------- Website Logo Mode & Image Upload Helpers ----------
+
+function dashToggleSiteLogoModeUI() {
+  const mode = document.getElementById("dc-site-logo-mode")?.value || "text";
+  const isImg = mode === "image";
+  const txtGrp = document.getElementById("dc-site-logo-text-group");
+  const fitGrp = document.getElementById("dc-site-logo-fit-group");
+  const imgCtl = document.getElementById("dc-site-logo-image-controls");
+  if (txtGrp) txtGrp.style.display = isImg ? "none" : "";
+  if (fitGrp) fitGrp.style.display = isImg ? "" : "none";
+  if (imgCtl) imgCtl.style.display = isImg ? "block" : "none";
+}
+window.dashToggleSiteLogoModeUI = dashToggleSiteLogoModeUI;
+
+function dashHandleSiteLogoFile(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  if (!/^image\//i.test(file.type)) {
+    if (typeof showToast === "function") showToast("Please select a valid image file (PNG, JPG, SVG, WebP).", "warn");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const rawDataUrl = String(reader.result || "");
+    if (!rawDataUrl) return;
+    // Keep small SVG logos crisp natively; resize raster images to max 160x160 PNG
+    if (/^data:image\/svg\+xml/i.test(rawDataUrl) && rawDataUrl.length < 32000) {
+      const urlInp = document.getElementById("dc-site-logo-url");
+      if (urlInp) urlInp.value = rawDataUrl;
+      const modeSel = document.getElementById("dc-site-logo-mode");
+      if (modeSel) modeSel.value = "image";
+      dashToggleSiteLogoModeUI();
+      dashPreviewCustomizeDraft();
+      if (typeof showToast === "function") showToast("✅ Loaded vector SVG logo preview!", "success");
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 160;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const cw = Math.max(1, Math.round((img.width || 160) * scale));
+        const ch = Math.max(1, Math.round((img.height || 160) * scale));
+        const c = document.createElement("canvas");
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const optimized = c.toDataURL("image/png");
+        const urlInp = document.getElementById("dc-site-logo-url");
+        if (urlInp) urlInp.value = optimized;
+        const modeSel = document.getElementById("dc-site-logo-mode");
+        if (modeSel) modeSel.value = "image";
+        dashToggleSiteLogoModeUI();
+        dashPreviewCustomizeDraft();
+        if (typeof showToast === "function") showToast(`✅ Logo uploaded & optimized (${cw}×${ch} px)!`, "success");
+      } catch (e) {
+        console.warn("[DashboardStudio] logo optimize fallback:", e);
+      }
+    };
+    img.src = rawDataUrl;
+  };
+  reader.readAsDataURL(file);
+  inputEl.value = "";
+}
+window.dashHandleSiteLogoFile = dashHandleSiteLogoFile;
+
+function dashClearSiteLogoImage() {
+  const urlInp = document.getElementById("dc-site-logo-url");
+  if (urlInp) urlInp.value = "";
+  const modeSel = document.getElementById("dc-site-logo-mode");
+  if (modeSel) modeSel.value = "text";
+  dashToggleSiteLogoModeUI();
+  dashPreviewCustomizeDraft();
+}
+window.dashClearSiteLogoImage = dashClearSiteLogoImage;
+
 // ---------- Modal Input Population & Collection ----------
 
 function _dashPopulateModalInputs(cfg) {
@@ -1831,7 +2011,16 @@ function _dashPopulateModalInputs(cfg) {
   setC("dc-show-eco-subpills", cfg.showEcoSubpills);
   setC("dc-show-res-pub", cfg.showResearcherPub !== false);
 
-  // Tab 3: Hero, Buttons & Spotlight
+  // Tab 3: Website Header Branding + Hero, Buttons & Spotlight
+  setV("dc-site-title", cfg.siteTitle || DASH_DEFAULT_UI.siteTitle);
+  setV("dc-site-subtitle", cfg.siteSubtitle !== undefined ? cfg.siteSubtitle : DASH_DEFAULT_UI.siteSubtitle);
+  setV("dc-site-logo-mode", cfg.siteLogoMode === "image" ? "image" : "text");
+  setV("dc-site-logo-text", cfg.siteLogoText || DASH_DEFAULT_UI.siteLogoText);
+  setV("dc-site-logo-url", cfg.siteLogoImage || "");
+  setV("dc-site-logo-fit", cfg.siteLogoFit || "cover");
+  dashToggleSiteLogoModeUI();
+  applySiteBrandHeader(cfg);
+
   setV("dc-hero-eyebrow", cfg.heroEyebrow);
   setV("dc-hero-live-text", cfg.heroLiveText || "");
   setV("dc-hero-title", cfg.heroTitle);
@@ -1887,7 +2076,14 @@ function _dashCollectDraftFromInputs() {
   draft.showEcoSubpills = gC("dc-show-eco-subpills", true);
   draft.showResearcherPub = gC("dc-show-res-pub", true);
 
-  // Tab 3: Hero, Buttons & Spotlight
+  // Tab 3: Website Header Branding + Hero, Buttons & Spotlight
+  draft.siteTitle = gV("dc-site-title", "").trim() || DASH_DEFAULT_UI.siteTitle;
+  draft.siteSubtitle = gV("dc-site-subtitle", "").trim();
+  draft.siteLogoMode = gV("dc-site-logo-mode", "text") === "image" ? "image" : "text";
+  draft.siteLogoText = gV("dc-site-logo-text", "").trim() || DASH_DEFAULT_UI.siteLogoText;
+  draft.siteLogoImage = gV("dc-site-logo-url", "").trim();
+  draft.siteLogoFit = gV("dc-site-logo-fit", "cover") || "cover";
+
   draft.heroEyebrow = gV("dc-hero-eyebrow", "").trim() || DASH_DEFAULT_UI.heroEyebrow;
   draft.heroLiveText = gV("dc-hero-live-text", "").trim();
   draft.heroTitle = gV("dc-hero-title", "").trim() || DASH_DEFAULT_UI.heroTitle;
@@ -1983,7 +2179,7 @@ function dashApplyLayoutPreset(preset) {
 }
 window.dashApplyLayoutPreset = dashApplyLayoutPreset;
 
-function openDashboardCustomizeModal(initialTab = "layout") {
+function openDashboardCustomizeModal(initialTab = "layout", focusInputId = "") {
   if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
   const modal = document.getElementById("dash-customize-modal");
   if (!modal) return;
@@ -2001,6 +2197,15 @@ function openDashboardCustomizeModal(initialTab = "layout") {
   _dashRenderEcoCardsEditor();
   dashSwitchCustomizeTab(initialTab);
   modal.classList.add("open");
+  if (focusInputId) {
+    setTimeout(() => {
+      const targetInp = document.getElementById(focusInputId);
+      if (targetInp) {
+        targetInp.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetInp.focus();
+      }
+    }, 60);
+  }
 }
 window.openDashboardCustomizeModal = openDashboardCustomizeModal;
 
@@ -2084,5 +2289,8 @@ document.addEventListener("visibilitychange", () => {
   else dashStudioOnTabChanged(document.querySelector(".tab-pane.active")?.id?.replace("tab-", "") || "");
 });
 
-// Immediately ensure pure Academic Amber on boot (clearing any legacy multi-theme cache)
+// Immediately ensure pure Academic Amber & apply cached Site Brand on boot
 _dashCleanLegacySiteTheme();
+try {
+  applySiteBrandHeader(getDashboardUiConfig());
+} catch (_) {}

@@ -597,7 +597,13 @@ function extractStructureTokenFromUrl() {
 window.extractStructureTokenFromUrl = extractStructureTokenFromUrl;
 
 function updatePageDocumentTitle(tabId, itemLabel = "") {
-  const baseTitle = "Computational Database | Vu Tien Lam";
+  const dashCfg = typeof getDashboardUiConfig === "function" ? getDashboardUiConfig() : null;
+  const siteName = (dashCfg && String(dashCfg.siteTitle || "").trim()) || "Computational Database";
+  const siteSub = (dashCfg && String(dashCfg.siteSubtitle || "").trim()) || "Vu Tien Lam";
+  const shortOwner = siteSub.split("|")[0].trim() || siteSub;
+  const baseTitle = shortOwner && shortOwner.toLowerCase() !== siteName.toLowerCase()
+    ? `${siteName} | ${shortOwner}`
+    : siteName;
   const tabShort = {
     "dashboard": "Dashboard",
     "dft-theory": "DFT Theory",
@@ -612,7 +618,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "toolkit": "Periodic Table & Toolkit",
     "cv": "Academic CV",
     "profile": "Profile Settings"
-  }[tabId] || "Computational Database";
+  }[tabId] || siteName;
   document.title = itemLabel ? `${itemLabel} — ${tabShort} | ${baseTitle}` : `${tabShort} | ${baseTitle}`;
 }
 
@@ -20628,9 +20634,11 @@ async function downloadWeeklyReportPptx() {
 
 function renderProfile(prof) {
   if (!prof) return;
-  const subEl = document.getElementById("header-researcher-sub");
-  if (subEl) {
-    subEl.textContent = "Vu Tien Lam | Sungkyunkwan University";
+  if (typeof applySiteBrandHeader === "function") {
+    applySiteBrandHeader(typeof getDashboardUiConfig === "function" ? getDashboardUiConfig(prof) : null);
+  } else {
+    const subEl = document.getElementById("header-researcher-sub");
+    if (subEl) subEl.textContent = "Vu Tien Lam | Sungkyunkwan University";
   }
 
   document.getElementById("prof-name").value = prof.full_name || "Vu Tien Lam";

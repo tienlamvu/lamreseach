@@ -210,12 +210,50 @@ sup { top: -0.42em; }
   }
 }
 
+.brand-header-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .brand-header {
   display: flex;
   align-items: center;
   gap: 12px;
   text-decoration: none;
   color: inherit;
+  min-width: 0;
+}
+
+.brand-home-link {
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 2px 4px 2px 2px;
+  margin: -2px -4px -2px -2px;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.brand-home-link:hover {
+  color: inherit;
+}
+
+.brand-home-link:hover .brand-icon {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.brand-home-link:hover .brand-title {
+  color: #fde68a;
+}
+
+.brand-home-link:focus-visible {
+  outline: 2px solid var(--header-chip-border);
+  outline-offset: 2px;
+}
+
+.brand-text-col {
+  min-width: 0;
 }
 
 .brand-icon {
@@ -231,6 +269,65 @@ sup { top: -0.42em; }
   color: #fff;
   box-shadow: var(--nav-active-shadow);
   flex-shrink: 0;
+  overflow: hidden;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.brand-icon.is-long-monogram {
+  font-size: 13px;
+  letter-spacing: -0.3px;
+}
+
+.brand-icon.has-logo-img {
+  padding: 0;
+}
+
+.brand-icon.has-logo-img.fit-contain {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+  padding: 3px;
+}
+
+.brand-icon.has-logo-img.fit-contain-white {
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 3px;
+}
+
+.brand-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.brand-icon.fit-contain img,
+.brand-icon.fit-contain-white img {
+  object-fit: contain;
+}
+
+.brand-admin-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  background: rgba(217, 119, 6, 0.14);
+  color: #fde68a;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: opacity 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+
+.brand-admin-edit-btn:hover {
+  opacity: 1;
+  background: rgba(217, 119, 6, 0.32);
+  transform: translateY(-1px);
 }
 
 .header-admin-chip {
@@ -26401,6 +26498,39 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
 }
 
 /* Comprehensive 4-Tab Dashboard CMS Controls (v335) */
+.dash-brand-preview-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-header);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dash-cms-logo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-cms-logo-upload-row .form-input {
+  padding: 6.5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  font-size: 12.5px;
+  background: #ffffff;
+  color: var(--text-main);
+  outline: none;
+}
+
+.dash-cms-logo-upload-row .form-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2.5px var(--primary-ring);
+}
+
 .dash-cms-btn-grid {
   display: flex;
   flex-direction: column;

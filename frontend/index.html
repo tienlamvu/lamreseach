@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=335"
-    onerror="this.href='/static/styles.css?v=335'" />
+  <link rel="stylesheet" href="styles.css?v=336"
+    onerror="this.href='/static/styles.css?v=336'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -35,12 +35,19 @@
   <!-- ==================================================================== -->
   <header class="top-app-header">
     <div class="header-upper">
-      <div class="brand-header">
-        <div class="brand-icon">CD</div>
-        <div>
-          <div class="brand-title">Computational Database</div>
-          <div class="brand-subtitle" id="header-researcher-sub">Vu Tien Lam | Sungkyunkwan University</div>
-        </div>
+      <div class="brand-header-wrap">
+        <a id="site-brand-link" class="brand-header brand-home-link" href="?tab=dashboard"
+          onclick="return handleSiteBrandClick(event)" title="Return to Home (Dashboard)">
+          <div class="brand-icon" id="site-brand-logo">CD</div>
+          <div class="brand-text-col">
+            <div class="brand-title" id="site-brand-title">Computational Database</div>
+            <div class="brand-subtitle" id="header-researcher-sub">Vu Tien Lam | Sungkyunkwan University</div>
+          </div>
+        </a>
+        <button type="button" class="brand-admin-edit-btn strict-admin-only"
+          onclick="openDashboardCustomizeModal('content', 'dc-site-title')"
+          title="Edit Website Name, Subtitle &amp; Logo (Admin Only)"
+          aria-label="Edit Website Name, Subtitle and Logo">✏️</button>
       </div>
 
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
@@ -11933,7 +11940,7 @@
       <div class="dash-cust-tabs" role="tablist">
         <button type="button" class="dash-cust-tab active" data-dc-tab="layout" onclick="dashSwitchCustomizeTab('layout')">📐 Layout &amp; Display</button>
         <button type="button" class="dash-cust-tab" data-dc-tab="sections" onclick="dashSwitchCustomizeTab('sections')">🧩 Sections &amp; Order</button>
-        <button type="button" class="dash-cust-tab" data-dc-tab="content" onclick="dashSwitchCustomizeTab('content')">🌟 Hero, Buttons &amp; Spotlight</button>
+        <button type="button" class="dash-cust-tab" data-dc-tab="content" onclick="dashSwitchCustomizeTab('content')">🌟 Brand, Hero &amp; Spotlight</button>
         <button type="button" class="dash-cust-tab" data-dc-tab="modules" onclick="dashSwitchCustomizeTab('modules')">📝 Headings, Cards &amp; Bio</button>
       </div>
 
@@ -12028,8 +12035,69 @@
           </div>
         </div>
 
-        <!-- PANE 3: HERO INTRO, QUICK BUTTONS, VISUAL & PINNED SPOTLIGHT -->
+        <!-- PANE 3: WEBSITE BRANDING, HERO INTRO, QUICK BUTTONS & PINNED SPOTLIGHT -->
         <div id="dc-pane-content" class="dc-tab-pane" style="display:none;">
+          <!-- Website Header Branding (Name, Subtitle & Logo) -->
+          <div class="cvc-panel" style="margin-bottom:12px;">
+            <div class="cvc-panel-hdr">
+              <span class="cvc-panel-title">🏛️ Website Header Branding (Name, Subtitle &amp; Logo)</span>
+              <span class="cvc-panel-sub">Clicking the logo or name always navigates Home (Dashboard)</span>
+            </div>
+            <div class="dash-brand-preview-strip" aria-label="Live Website Header Brand Preview">
+              <div class="brand-icon" id="dc-site-brand-preview-logo">CD</div>
+              <div style="min-width:0;">
+                <div class="brand-title" id="dc-site-brand-preview-title" style="font-size:15.5px;">Computational Database</div>
+                <div class="brand-subtitle" id="dc-site-brand-preview-sub">Vu Tien Lam | Sungkyunkwan University</div>
+              </div>
+            </div>
+            <div class="grid-2" style="gap:10px; margin-top:10px;">
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-site-title">Website Name</label>
+                <input type="text" id="dc-site-title" class="form-input" oninput="dashPreviewCustomizeDraft()"
+                  placeholder="Computational Database" />
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-site-subtitle">Subtitle Below Website Name</label>
+                <input type="text" id="dc-site-subtitle" class="form-input" oninput="dashPreviewCustomizeDraft()"
+                  placeholder="Vu Tien Lam | Sungkyunkwan University" />
+              </div>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-site-logo-mode">Logo Style</label>
+                <select id="dc-site-logo-mode" class="form-input" onchange="dashToggleSiteLogoModeUI(); dashPreviewCustomizeDraft()">
+                  <option value="text">Amber Monogram / Symbol Badge (e.g. CD, SKKU, ⚛️)</option>
+                  <option value="image">Custom Uploaded Image / URL Logo</option>
+                </select>
+              </div>
+              <div class="form-group" id="dc-site-logo-text-group" style="margin-bottom:8px;">
+                <label class="form-label" for="dc-site-logo-text">Logo Monogram / Symbol (1–4 chars)</label>
+                <input type="text" id="dc-site-logo-text" class="form-input" maxlength="6" oninput="dashPreviewCustomizeDraft()"
+                  placeholder="CD" />
+              </div>
+              <div class="form-group" id="dc-site-logo-fit-group" style="margin-bottom:8px; display:none;">
+                <label class="form-label" for="dc-site-logo-fit">Logo Image Framing</label>
+                <select id="dc-site-logo-fit" class="form-input" onchange="dashPreviewCustomizeDraft()">
+                  <option value="cover">Fill Rounded Square (Cover)</option>
+                  <option value="contain">Keep Full Logo Transparent (Contain)</option>
+                  <option value="contain-white">Keep Full Logo on Crisp White Tile</option>
+                </select>
+              </div>
+            </div>
+            <div id="dc-site-logo-image-controls" style="display:none;">
+              <div class="dash-cms-logo-upload-row">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
+                  📁 Upload Logo Image
+                  <input type="file" id="dc-site-logo-file" accept="image/*" style="display:none;" onchange="dashHandleSiteLogoFile(this)" />
+                </label>
+                <input type="text" id="dc-site-logo-url" class="form-input" style="flex:1; min-width:160px;"
+                  oninput="dashPreviewCustomizeDraft()" placeholder="Or paste image URL / path (e.g. profile_photo.jpg or https://...)" />
+                <button type="button" class="btn btn-outline btn-sm" onclick="dashClearSiteLogoImage()" title="Reset logo to monogram">↺ Clear</button>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Uploaded images are automatically optimized (max 160×160 PNG) for instant loading and cloud sync.</div>
+            </div>
+          </div>
+
           <div class="cvc-panel" style="margin-bottom:12px;">
             <div class="cvc-panel-hdr">
               <span class="cvc-panel-title">🌟 Portal Hero Introduction &amp; Visual Labels</span>
@@ -14107,9 +14175,9 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=335"
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
-  <script src="dashboard_studio.js?v=335"
-    onerror="this.src='/static/dashboard_studio.js?v=335'"></script>
-  <script src="app.js?v=335" onerror="this.src='/static/app.js?v=335'"></script>
+  <script src="dashboard_studio.js?v=336"
+    onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
+  <script src="app.js?v=336" onerror="this.src='/static/app.js?v=336'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
