@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-21T05:40:03.460Z",
+  "exported_at": "2026-12-21T05:41:08.457Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -464,6 +464,53 @@
           "publications",
           "conferences",
           "awards"
+        ],
+        "hiddenSections": []
+      },
+      "_dashboard_ui": {
+        "theme": "sapphire",
+        "applyThemeSiteWide": true,
+        "surfaceMode": "crisp",
+        "cornerStyle": "crisp",
+        "heroStyle": "scholarly",
+        "kpiMode": "6",
+        "feedsLayout": "two_col",
+        "density": "comfortable",
+        "feedLimit": 4,
+        "enableMotion": true,
+        "showHeroVisual": true,
+        "showEcoSubpills": true,
+        "heroEyebrow": "COMPUTATIONAL MATERIALS SCIENCE PORTAL • SUNGKYUNKWAN UNIVERSITY",
+        "heroTitle": "Computational Materials Database & First-Principles Analytics Studio",
+        "heroDesc": "An integrated scientific research portal uniting first-principles DFT analysis (CastAn for CASTEP/VASP), six field-dependent Post-Data Studios (distances, Rashba & Berry curvature Ωz, spin-valley, ferroelectric polarization, optics & defect formation energy), powder XRD & MAE simulators, an interactive 12-module DFT curriculum, and a curated materials & literature archive.",
+        "heroTags": [
+          "2D Janus Semiconductors",
+          "Spin-Valleytronics & Berry Ωz",
+          "Ferroelectric Polarization",
+          "CASTEP & VASP DFT",
+          "Multiferroics & MAE",
+          "12-Module DFT Course"
+        ],
+        "heroCtaLabel": "📊 Launch CastAn →",
+        "heroCtaTab": "castep",
+        "announcementEnabled": true,
+        "announcementBadge": "Featured Research",
+        "announcementTitle": "Explore Our 6 Field-Dependent Post-Data Studios & Latest Nature Communications (2026) Work",
+        "announcementBody": "Analyze CASTEP/VASP outputs directly in your browser—from Berry-phase ferroelectric switching, Rashba/valley Berry curvature Ωz, optical anisotropy & defect formation energies to powder XRD and VCMA magnetic anisotropy.",
+        "announcementCtaLabel": "Open Post-Data Studios →",
+        "announcementCtaTarget": "post-data",
+        "sectionOrder": [
+          "hero",
+          "announcement",
+          "kpis",
+          "ecosystem",
+          "analytics",
+          "admin_users",
+          "dft_course",
+          "feeds_pair",
+          "news_spotlight",
+          "literature",
+          "researcher"
         ],
         "hiddenSections": []
       }
@@ -4832,8 +4879,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-21 14:22:03",
-      "updatedAtMs": 1797830523921,
+      "lastUpdatedAt": "2026-12-21 14:40:32",
+      "updatedAtMs": 1797831632205,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -7054,8 +7101,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-21 14:22:03",
-      "updatedAtMs": 1797830523921,
+      "lastUpdatedAt": "2026-12-21 14:40:32",
+      "updatedAtMs": 1797831632205,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -10458,35 +10505,35 @@
     "news_1797560290591"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1797418352577,
-    "news_1795065626633": 1797418352577,
-    "news_1795064184580": 1797418352577,
-    "news_20261119_001": 1797418352577,
-    "news_1795071397513": 1797418352577,
-    "news_1795072095532": 1797418352577,
-    "news_1795135260574": 1797418352577,
-    "news_1795135298222": 1797418352577,
-    "news_1795135330461": 1797418352577,
-    "news_1795135354485": 1797418352577,
-    "news_1795135680362": 1797418352577,
-    "news_1795077188150": 1797418352577,
-    "news_1795149607560": 1797418352577,
-    "news_20240905_001": 1797418352577,
-    "news_20251015_001": 1797418352577,
-    "news_1795850357516": 1797418352577,
-    "news_1795184933021": 1797418352577,
-    "news_20261118_003": 1797418352577,
-    "news_20261115_002": 1797418352577,
-    "news_1795918510173": 1797418352577,
-    "news_1796451530013": 1797418352577,
-    "news_1797560290591": 1797569521306
+    "news_1795065759528": 1797831632327,
+    "news_1795065626633": 1797831632328,
+    "news_1795064184580": 1797831632328,
+    "news_20261119_001": 1797831632328,
+    "news_1795071397513": 1797831632328,
+    "news_1795072095532": 1797831632328,
+    "news_1795135260574": 1797831632328,
+    "news_1795135298222": 1797831632328,
+    "news_1795135330461": 1797831632328,
+    "news_1795135354485": 1797831632328,
+    "news_1795135680362": 1797831632328,
+    "news_1795077188150": 1797831632328,
+    "news_1795149607560": 1797831632328,
+    "news_20240905_001": 1797831632328,
+    "news_20251015_001": 1797831632328,
+    "news_1795850357516": 1797831632328,
+    "news_1795184933021": 1797831632328,
+    "news_20261118_003": 1797831632328,
+    "news_20261115_002": 1797831632328,
+    "news_1795918510173": 1797831632328,
+    "news_1796451530013": 1797831632328,
+    "news_1797560290591": 1797831632328
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1797418352578
+    "si_1795850581075": 1797831632328
   },
   "news_regular_issues": [
     {
@@ -10511,8 +10558,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1797418352578,
-    "ri_2026_1795851986937": 1797418352578
+    "ri_2026_1795851985745_1": 1797831632328,
+    "ri_2026_1795851986937": 1797831632328
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
