@@ -233,7 +233,6 @@ function confirmAction(message, itemDesc = "") {
       if (okBtn) okBtn.removeEventListener("click", onOk);
       if (cancelBtn) cancelBtn.removeEventListener("click", onCancel);
       document.removeEventListener("keydown", onKey);
-      modal.removeEventListener("click", onBackdrop);
     };
 
     const onOk = (e) => {
@@ -260,19 +259,12 @@ function confirmAction(message, itemDesc = "") {
       }
     };
 
-    const onBackdrop = (e) => {
-      if (e.target === modal) {
-        onCancel(e);
-      }
-    };
-
     if (okBtn) okBtn.addEventListener("click", onOk);
     if (cancelBtn) {
       cancelBtn.addEventListener("click", onCancel);
       cancelBtn.focus();
     }
     document.addEventListener("keydown", onKey);
-    modal.addEventListener("click", onBackdrop);
   });
 }
 

@@ -1524,7 +1524,7 @@ const WR_EQ_STRUCT_KEYS = [
   ["d/dx", "\\frac{\\mathrm{d}}{\\mathrm{d}x}", 0, "Derivative", "\\frac{\\mathrm{d}#?}{\\mathrm{d}#?}"],
   ["lim", "\\lim_{x \\to 0} ", 0, "Limit", "\\lim_{#? \\to #?}"],
   ["Ĥ", "\\hat{H}", 0, "Hat Operator", "\\hat{#?}"],
-  ["r⃗", "\\vec{r}", 0, "Vector Arrow", "\\vec{#?}"],
+  ["r→", "\\vec{r}", 0, "Vector Arrow", "\\vec{#?}"],
   ["k (bold)", "\\mathbf{k}", 0, "Bold Vector", "\\mathbf{#?}"],
   ["x̄", "\\overline{x}", 0, "Overline", "\\overline{#?}"],
   ["⟨ψ|H|ψ⟩", "\\langle \\psi | \\hat{H} | \\psi \\rangle", 0, "Bra-Ket", "\\langle #? | #? | #? \\rangle"],
