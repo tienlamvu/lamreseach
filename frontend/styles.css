@@ -29259,6 +29259,106 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   box-shadow: 0 0 0 2px rgba(25, 107, 36, 0.14);
 }
 
+/* v344: OriginPro Graph Copy-Paste Modal & Paste Pad */
+.wr-origin-modal-shell {
+  max-width: 680px !important;
+  width: 94vw !important;
+  padding: 0 !important;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+
+.wr-origin-body {
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wr-origin-paste-pad {
+  border: 2px dashed #8DC63F;
+  background: #f7fbf4;
+  border-radius: 11px;
+  padding: 18px 16px;
+  text-align: center;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wr-origin-paste-pad:focus,
+.wr-origin-paste-pad.is-dragover {
+  border-color: #196B24;
+  background: #ecf7e5;
+  box-shadow: 0 0 0 3px rgba(25, 107, 36, 0.14);
+}
+
+.wr-origin-paste-pad kbd,
+.wr-origin-guide-card kbd {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+.wr-origin-guide-card {
+  background: #fffdf7;
+  border: 1px solid #f0d9a8;
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+
+.wr-origin-guide-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  margin-bottom: 5px;
+}
+
+.wr-origin-guide-note {
+  margin: 0 0 8px;
+  font-size: 12.2px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.wr-origin-steps {
+  margin: 0;
+  padding-left: 19px;
+  font-size: 12.2px;
+  color: var(--text-main);
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wr-origin-steps code {
+  background: #f1f5f9;
+  color: #196B24;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+
+.wr-btn-origin {
+  border-color: #8DC63F !important;
+  background: #f3faee !important;
+  color: #196B24 !important;
+  font-weight: 700 !important;
+}
+
+.wr-btn-origin:hover {
+  background: #e5f5da !important;
+  border-color: #196B24 !important;
+}
+
 /* Contextual Editor Below Stage */
 .wr-editor-card {
   background: var(--bg-card);

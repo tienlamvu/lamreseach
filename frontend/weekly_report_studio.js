@@ -1220,6 +1220,7 @@ function wrStandardizeScientificText(raw) {
     .replace(/\s*<=\s*/g, " ≤ ")
     .replace(/\+\-/g, "±")
     .replace(/\beV\/A\b/g, "eV/Å")
+    .replace(/\bV\/A\b/g, "V/Å")
     .replace(/\bA\^3\b/g, "Å³")
     .replace(/\bA\^2\b/g, "Å²")
     .replace(/\bdegC\b/gi, "°C")
@@ -2650,10 +2651,11 @@ function wrStudioRender() {
         </div>
         <div class="wr-bar-row wr-bar-insert-row">
           <div class="wr-add-content-btns">
-            <label class="btn btn-primary btn-sm" style="cursor:pointer; margin:0;" title="Upload image(s) or press Ctrl+V anywhere">
-              🖼️ + Image (Ctrl+V)
-              <input type="file" accept="image/*" multiple style="display:none;" onchange="wrHandleImageFileInput(${sIdx}, this)" />
+            <label class="btn btn-primary btn-sm" style="cursor:pointer; margin:0;" title="Upload image(s) (.png/.svg/.bmp/.jpg) or press Ctrl+V anywhere">
+              🖼️ + Image
+              <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp" multiple style="display:none;" onchange="wrHandleImageFileInput(${sIdx}, this)" />
             </label>
+            <button type="button" class="btn btn-outline btn-sm wr-btn-origin" onclick="wrPasteFromClipboardBtn(${sIdx})" title="Paste graph directly from OriginPro (DIB / PNG / SVG / HTML) or open Origin Paste Guide">📈 Paste Origin</button>
             <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrAddBlock(${sIdx}, 'equation')" title="Add publication math equation (Visual PowerPoint editor + Native OMML)">∑ + Equation</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'bullets')">📝 + Bullets</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'text')">📄 + Text</button>
@@ -2829,10 +2831,18 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
             : `<input id="${capId}" type="text" value="${_wrEsc(blk.caption || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', this.value)"
                  placeholder="e.g. Fig. 1. Atomic structure &amp; $\\Delta\\rho(z)$ of Janus MoSi2N2P2" />`}
         </div>
-        <div style="display:flex; gap:6px; align-items:flex-end; flex-shrink:0;">
+        <div style="display:flex; gap:6px; align-items:flex-end; flex-wrap:wrap; flex-shrink:0;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrTrimImageBlockMargins(${sIdx}, '${blk.id}')" title="Auto-trim excess blank white margins (great for OriginPro graphs)">
+            ${blk._trimmed ? "↺ Uncrop" : "✂️ Trim Margins"}
+          </button>
+          <select class="wr-vis-sel" style="padding:4px 7px; font-size:11.5px;" title="Figure Frame Style" onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
+            <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>No Border</option>
+            <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Frame</option>
+            <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Frame</option>
+          </select>
           <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
             🔄 Replace
-            <input type="file" accept="image/*" style="display:none;" onchange="wrReplaceImageBlock(${sIdx}, '${blk.id}', this)" />
+            <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="wrReplaceImageBlock(${sIdx}, '${blk.id}', this)" />
           </label>
           <span style="font-size:11px; color:var(--text-muted); padding-bottom:6px;">${blk.wPx || "?"}×${blk.hPx || "?"} px</span>
         </div>
@@ -4034,10 +4044,72 @@ function wrTablePasteTsv(sIdx, blkId) {
 window.wrTablePasteTsv = wrTablePasteTsv;
 
 // ----------------------------------------------------------------------------
-// Image Upload, Drag-and-Drop & Instant Ctrl+V Clipboard Paste
+// OriginPro & Scientific Graph Upload, Auto-Trim, Drag-Drop & Multi-Format Paste
+// Supports: DIB/PNG/BMP/JPEG/WebP, Vector SVG, Origin HTML (<img>/<svg>) & TSV!
 // ----------------------------------------------------------------------------
 
-function _wrOptimizeImageFile(fileOrBlob, cb) {
+function _wrTrimCanvasWhiteMargins(srcCanvas, minMarginRatio = 0.05) {
+  const w = srcCanvas.width, h = srcCanvas.height;
+  if (w < 40 || h < 40) return { canvas: srcCanvas, trimmed: false };
+  const ctx = srcCanvas.getContext("2d", { willReadFrequently: true });
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  // Step by 2px for instant speed on 2200px scientific plots
+  for (let y = 0; y < h; y += 2) {
+    const rowOff = y * w * 4;
+    for (let x = 0; x < w; x += 2) {
+      const i = rowOff + x * 4;
+      const a = data[i + 3];
+      if (a > 16 && (data[i] < 246 || data[i + 1] < 246 || data[i + 2] < 246)) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX <= minX || maxY <= minY) return { canvas: srcCanvas, trimmed: false };
+  const contentW = maxX - minX + 1;
+  const contentH = maxY - minY + 1;
+  if (contentW < w * 0.12 || contentH < h * 0.12) return { canvas: srcCanvas, trimmed: false };
+
+  const pad = Math.min(14, Math.round(Math.min(contentW, contentH) * 0.015) + 4);
+  const cx = Math.max(0, minX - pad);
+  const cy = Math.max(0, minY - pad);
+  const cw = Math.min(w - cx, contentW + pad * 2);
+  const ch = Math.min(h - cy, contentH + pad * 2);
+
+  const savedX = 1 - cw / w;
+  const savedY = 1 - ch / h;
+  if (savedX < minMarginRatio && savedY < minMarginRatio) {
+    return { canvas: srcCanvas, trimmed: false };
+  }
+
+  const out = document.createElement("canvas");
+  out.width = cw; out.height = ch;
+  const octx = out.getContext("2d");
+  octx.drawImage(srcCanvas, cx, cy, cw, ch, 0, 0, cw, ch);
+  return { canvas: out, trimmed: true };
+}
+
+function _wrCanvasToBestDataUrl(canvas) {
+  // Preserve lossless PNG for crisp OriginPro plot curves, ticks & axis labels up to 1.85 MB
+  let dataUrl = canvas.toDataURL("image/png");
+  if (dataUrl.length > 1850000) {
+    const c2 = document.createElement("canvas");
+    c2.width = canvas.width; c2.height = canvas.height;
+    const ctx2 = c2.getContext("2d");
+    ctx2.fillStyle = "#FFFFFF";
+    ctx2.fillRect(0, 0, c2.width, c2.height);
+    ctx2.drawImage(canvas, 0, 0);
+    dataUrl = c2.toDataURL("image/jpeg", 0.94);
+  }
+  return dataUrl;
+}
+
+function _wrOptimizeImageFile(fileOrBlob, cb, opts = {}) {
+  const autoTrim = opts.autoTrim !== false;
+  const isSvg = /svg/i.test(fileOrBlob?.type || "") || /\.svg$/i.test(fileOrBlob?.name || "");
   const reader = new FileReader();
   reader.onload = () => {
     const rawUrl = String(reader.result || "");
@@ -4045,29 +4117,57 @@ function _wrOptimizeImageFile(fileOrBlob, cb) {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1500;
-        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round((img.width || 800) * scale));
-        const h = Math.max(1, Math.round((img.height || 600) * scale));
+        const natW = img.naturalWidth || img.width || 1200;
+        const natH = img.naturalHeight || img.height || 900;
+        // Supersample vector SVG from Origin at 2.5x–3x up to 2200px for 300-DPI sharpness!
+        const maxDim = 2200;
+        let w, h;
+        if (isSvg) {
+          const targetScale = Math.min(3, maxDim / Math.max(natW, natH));
+          w = Math.max(200, Math.round(natW * Math.max(1.5, targetScale)));
+          h = Math.max(150, Math.round(natH * Math.max(1.5, targetScale)));
+        } else {
+          const scale = Math.min(1, maxDim / Math.max(natW, natH));
+          w = Math.max(1, Math.round(natW * scale));
+          h = Math.max(1, Math.round(natH * scale));
+        }
+
         const c = document.createElement("canvas");
         c.width = w; c.height = h;
         const ctx = c.getContext("2d");
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, 0, 0, w, h);
-        let dataUrl = c.toDataURL("image/png");
-        if (dataUrl.length > 520000) {
-          const c2 = document.createElement("canvas");
-          c2.width = w; c2.height = h;
-          const ctx2 = c2.getContext("2d");
-          ctx2.fillStyle = "#FFFFFF";
-          ctx2.fillRect(0, 0, w, h);
-          ctx2.drawImage(c, 0, 0);
-          dataUrl = c2.toDataURL("image/jpeg", 0.90);
+        if (isSvg) {
+          // Crisp white backing for Origin SVG exports so transparent axes stay readable everywhere
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, h);
         }
-        cb({ src: dataUrl, wPx: w, hPx: h });
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const fullUrl = _wrCanvasToBestDataUrl(c);
+        if (autoTrim) {
+          const { canvas: trimmedC, trimmed } = _wrTrimCanvasWhiteMargins(c, 0.06);
+          if (trimmed) {
+            cb({
+              src: _wrCanvasToBestDataUrl(trimmedC),
+              wPx: trimmedC.width,
+              hPx: trimmedC.height,
+              trimmed: true,
+              origSrc: fullUrl,
+              origWPx: w,
+              origHPx: h
+            });
+            return;
+          }
+        }
+        cb({ src: fullUrl, wPx: w, hPx: h, trimmed: false });
       } catch (_) {
-        cb({ src: rawUrl, wPx: img.width || 800, hPx: img.height || 600 });
+        cb({ src: rawUrl, wPx: img.width || 800, hPx: img.height || 600, trimmed: false });
+      }
+    };
+    img.onerror = () => {
+      if (typeof showToast === "function") {
+        showToast("Could not decode image format. For OriginPro graphs, use Ctrl+Alt+J -> Format: DIB or PNG (300 DPI).", "warn");
       }
     };
     img.src = rawUrl;
@@ -4075,7 +4175,110 @@ function _wrOptimizeImageFile(fileOrBlob, cb) {
   reader.readAsDataURL(fileOrBlob);
 }
 
-function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "") {
+function wrTrimImageBlockMargins(sIdx, blkId) {
+  const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
+  if (!blk || !blk.src) return;
+  if (blk._trimmed && blk._origSrc) {
+    _wrPushUndoSnapshot();
+    blk.src = blk._origSrc;
+    blk.wPx = blk._origWPx || blk.wPx;
+    blk.hPx = blk._origHPx || blk.hPx;
+    blk._trimmed = false;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    if (typeof showToast === "function") showToast("↺ Restored full uncropped figure margins.", "info");
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    c.getContext("2d").drawImage(img, 0, 0);
+    const { canvas: trimmedC, trimmed } = _wrTrimCanvasWhiteMargins(c, 0.015);
+    if (!trimmed) {
+      if (typeof showToast === "function") showToast("Margins are already tightly cropped!", "info");
+      return;
+    }
+    _wrPushUndoSnapshot();
+    blk._origSrc = blk.src;
+    blk._origWPx = blk.wPx;
+    blk._origHPx = blk.hPx;
+    blk.src = _wrCanvasToBestDataUrl(trimmedC);
+    blk.wPx = trimmedC.width;
+    blk.hPx = trimmedC.height;
+    blk._trimmed = true;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    if (typeof showToast === "function") showToast(`✂️ Trimmed white margins (${trimmedC.width}×${trimmedC.height} px)!`, "success");
+  };
+  img.src = blk.src;
+}
+window.wrTrimImageBlockMargins = wrTrimImageBlockMargins;
+
+function _wrDataUrlToBlob(dataUrl) {
+  const parts = String(dataUrl || "").split(",");
+  if (parts.length < 2) return null;
+  const mimeMatch = parts[0].match(/data:([^;]+)/i);
+  const mime = mimeMatch ? mimeMatch[1] : "image/png";
+  const isB64 = /;base64$/i.test(parts[0]);
+  if (!isB64) {
+    return new Blob([decodeURIComponent(parts[1])], { type: mime });
+  }
+  const bin = atob(parts[1]);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+function _wrInsertOriginSvgString(svgStr, suggestedCaption = "Origin Graph") {
+  let clean = String(svgStr || "").trim();
+  if (!clean.includes("xmlns=")) {
+    clean = clean.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  const blob = new Blob([clean], { type: "image/svg+xml;charset=utf-8" });
+  wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption, { sourceLabel: "Origin SVG" });
+}
+
+function _wrInsertOriginTsvAsTable(rawTsv) {
+  if (!WR_STUDIO.deck) wrLoadDeck();
+  if (WR_STUDIO.activeSlideIndex === 0) {
+    if (!WR_STUDIO.deck.slides.length) {
+      WR_STUDIO.deck.slides.push({ id: _wrUid("s"), title: "Data Summary", layout: "auto", notes: "", blocks: [] });
+    }
+    WR_STUDIO.activeSlideIndex = 1;
+  }
+  const sIdx = WR_STUDIO.activeSlideIndex - 1;
+  const sl = WR_STUDIO.deck.slides[sIdx];
+  if (!sl) return false;
+  const lines = String(rawTsv || "").trim().split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length < 2) return false;
+  const grid = lines.map(l => l.split("\t").map(c => wrStandardizeScientificText(c)));
+  const maxCols = Math.max(...grid.map(r => r.length));
+  if (maxCols < 2) return false;
+  const headers = grid[0].slice(0, 8);
+  while (headers.length < Math.min(8, maxCols)) headers.push("");
+  const rows = grid.slice(1, 14).map(r => {
+    const row = r.slice(0, headers.length);
+    while (row.length < headers.length) row.push("");
+    return row;
+  });
+  _wrPushUndoSnapshot();
+  const blk = {
+    id: _wrUid("tbl"), type: "table",
+    heading: "Origin Worksheet Data",
+    headers, rows, frame: "none", fontSize: 0, span: "auto"
+  };
+  if (sl.layout === "free") blk.rect = _wrClampRect({ x: 0.35, y: 0.65, w: 7.4, h: 3.6 });
+  sl.blocks.push(blk);
+  WR_STUDIO.selectedBlockId = blk.id;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+  if (typeof showToast === "function") showToast(`📊 Pasted Origin Worksheet table (${rows.length} rows × ${headers.length} cols)!`, "success");
+  return true;
+}
+
+function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "", meta = {}) {
   if (!WR_STUDIO.deck) wrLoadDeck();
   if (WR_STUDIO.activeSlideIndex === 0) {
     if (!WR_STUDIO.deck.slides.length) {
@@ -4086,26 +4289,211 @@ function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "") {
   const sIdx = WR_STUDIO.activeSlideIndex - 1;
   const sl = WR_STUDIO.deck.slides[sIdx];
   if (!sl) return;
-  _wrOptimizeImageFile(blob, ({ src, wPx, hPx }) => {
+  _wrOptimizeImageFile(blob, ({ src, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
     _wrPushUndoSnapshot();
     const figNum = sl.blocks.filter(b => b.type === "image").length + 1;
     const cap = suggestedCaption || `Fig. ${figNum}. ${sl.title || "Result"}`;
-    const blk = { id: _wrUid("img"), type: "image", src, wPx, hPx, caption: cap, span: "auto" };
+    const blk = {
+      id: _wrUid("img"), type: "image", src, wPx, hPx, caption: cap, frame: "none", span: "auto",
+      _trimmed: Boolean(trimmed)
+    };
+    if (trimmed && origSrc && origSrc.length < 400000) {
+      blk._origSrc = origSrc; blk._origWPx = origWPx; blk._origHPx = origHPx;
+    }
     if (sl.layout === "free") {
       blk.rect = _wrClampRect({ x: 0.4, y: 0.65, w: 6.2, h: 4.4 });
     }
     sl.blocks.push(blk);
     WR_STUDIO.selectedBlockId = blk.id;
+    wrCloseOriginHelpModal();
     wrStudioRender();
     _wrScheduleAutoSave();
     if (typeof showToast === "function") {
-      showToast(`🖼️ Added figure to Slide ${sIdx + 2} (${wPx}×${hPx} px) — auto-aligned!`, "success");
+      const srcTag = meta.sourceLabel ? `${meta.sourceLabel} ` : "";
+      const trimTag = trimmed ? " · auto-trimmed margins" : "";
+      showToast(`📈 Added ${srcTag}figure to Slide ${sIdx + 2} (${wPx}×${hPx} px${trimTag})!`, "success");
     }
   });
 }
 
+// Universal Origin / Scientific Graph Clipboard Processor (handles PNG, DIB, BMP, JPEG, SVG, Origin HTML, and Origin TSV!)
+function wrProcessClipboardData(cd, opts = {}) {
+  if (!cd) return false;
+  const inTextInput = Boolean(opts.inTextInput);
+  const items = Array.from(cd.items || []);
+  const files = Array.from(cd.files || []);
+
+  // 1. Direct raster / SVG image files (Windows DIB -> image/png, PNG, BMP, JPEG, WebP, SVG)
+  const imgFiles = [];
+  items.forEach(it => {
+    if (it.kind === "file" && (/^image\//i.test(it.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(it.getAsFile()?.name || ""))) {
+      const f = it.getAsFile();
+      if (f) imgFiles.push(f);
+    }
+  });
+  if (!imgFiles.length && files.length) {
+    files.forEach(f => {
+      if (/^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || "")) imgFiles.push(f);
+    });
+  }
+  if (imgFiles.length) {
+    imgFiles.forEach(f => {
+      const name = (f.name && !/^image\./i.test(f.name)) ? f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") : "";
+      wrInsertImageBlobOntoActiveSlide(f, name, { sourceLabel: "Origin / Clipboard" });
+    });
+    return true;
+  }
+
+  // 2. String SVG item (image/svg+xml)
+  const svgItem = items.find(it => it.type === "image/svg+xml");
+  if (svgItem) {
+    svgItem.getAsString(svgTxt => {
+      if (svgTxt && /<svg[\s>]/i.test(svgTxt)) _wrInsertOriginSvgString(svgTxt, "");
+    });
+    return true;
+  }
+
+  // 3. OriginPro "Copy Graph as Image -> HTML" (text/html containing data:image/* or inline <svg>)
+  const htmlStr = cd.getData ? cd.getData("text/html") : "";
+  if (htmlStr) {
+    try {
+      const doc = new DOMParser().parseFromString(htmlStr, "text/html");
+      const dataImgs = Array.from(doc.querySelectorAll("img[src^='data:image/']"));
+      if (dataImgs.length) {
+        dataImgs.forEach(im => {
+          const blob = _wrDataUrlToBlob(im.getAttribute("src"));
+          if (blob) wrInsertImageBlobOntoActiveSlide(blob, im.getAttribute("alt") || "", { sourceLabel: "Origin HTML" });
+        });
+        return true;
+      }
+      const inlineSvg = doc.querySelector("svg");
+      if (inlineSvg) {
+        _wrInsertOriginSvgString(inlineSvg.outerHTML, "");
+        return true;
+      }
+      // Detect Windows file:/// temp image (Origin/Office OLE copy blocked by Chrome sandbox!)
+      const fileImg = doc.querySelector("img[src^='file:']");
+      if (fileImg && !inTextInput) {
+        wrOpenOriginHelpModal("Detected Windows OLE/file-path image (blocked by browser sandbox). Use Origin Ctrl+Alt+J -> Format: DIB or PNG!");
+        return true;
+      }
+    } catch (_) {}
+  }
+
+  // 4. Plain text raw <svg> or (when NOT inside text box) Origin Worksheet TSV / EMF-only detection
+  const plainStr = cd.getData ? cd.getData("text/plain") : "";
+  if (plainStr && /^\s*<svg[\s>][\s\S]*<\/svg>\s*$/i.test(plainStr)) {
+    _wrInsertOriginSvgString(plainStr, "");
+    return true;
+  }
+
+  if (!inTextInput) {
+    // Origin Worksheet multi-column TSV paste directly on slide -> instant SKKU Table!
+    if (plainStr && plainStr.includes("\t") && plainStr.trim().split(/\r?\n/).length >= 2) {
+      if (_wrInsertOriginTsvAsTable(plainStr)) return true;
+    }
+    // User pressed Ctrl+V directly on slide canvas, but clipboard has NO browser-readable image (classic Origin EMF/OLE-only default!)
+    const looksLikeOriginOle = items.length === 0 || /^Graph\d*$|^Layer\d*$|^Origin/i.test(plainStr.trim()) || !plainStr.trim();
+    if (looksLikeOriginOle) {
+      wrOpenOriginHelpModal("No raster image found on clipboard (Origin defaults to EMF/OLE-only). Press Ctrl+Alt+J in Origin -> set Format = DIB or PNG!");
+      return true;
+    }
+  }
+  return false;
+}
+
+function wrOpenOriginHelpModal(statusMsg = "") {
+  const modal = document.getElementById("wr-origin-help-modal");
+  if (!modal) return;
+  const st = document.getElementById("wr-origin-pad-status");
+  if (st && statusMsg) {
+    st.innerHTML = `<span style="color:#b45309; font-weight:700;">⚠️ ${_wrEsc(statusMsg)}</span>`;
+  }
+  modal.classList.add("open");
+  setTimeout(() => document.getElementById("wr-origin-paste-pad")?.focus(), 40);
+}
+window.wrOpenOriginHelpModal = wrOpenOriginHelpModal;
+
+function wrCloseOriginHelpModal() {
+  document.getElementById("wr-origin-help-modal")?.classList.remove("open");
+}
+window.wrCloseOriginHelpModal = wrCloseOriginHelpModal;
+
+async function wrTryNavigatorClipboardPaste(fromModal = false) {
+  if (navigator.clipboard && typeof navigator.clipboard.read === "function") {
+    try {
+      const clipItems = await navigator.clipboard.read();
+      for (const item of clipItems) {
+        const imgType = item.types.find(t => /^image\/(png|bmp|jpeg|webp|gif|svg\+xml)$/i.test(t));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          wrInsertImageBlobOntoActiveSlide(blob, "", { sourceLabel: "Origin / Clipboard" });
+          return true;
+        }
+        if (item.types.includes("text/html")) {
+          const htmlBlob = await item.getType("text/html");
+          const htmlTxt = await htmlBlob.text();
+          const doc = new DOMParser().parseFromString(htmlTxt, "text/html");
+          const im = doc.querySelector("img[src^='data:image/']");
+          if (im) {
+            const b = _wrDataUrlToBlob(im.getAttribute("src"));
+            if (b) { wrInsertImageBlobOntoActiveSlide(b, im.getAttribute("alt") || "", { sourceLabel: "Origin HTML" }); return true; }
+          }
+          const svg = doc.querySelector("svg");
+          if (svg) { _wrInsertOriginSvgString(svg.outerHTML, ""); return true; }
+        }
+        if (item.types.includes("text/plain")) {
+          const txtBlob = await item.getType("text/plain");
+          const txt = await txtBlob.text();
+          if (/^\s*<svg[\s>][\s\S]*<\/svg>\s*$/i.test(txt)) {
+            _wrInsertOriginSvgString(txt, "");
+            return true;
+          }
+          if (txt.includes("\t") && txt.trim().split(/\r?\n/).length >= 2) {
+            if (_wrInsertOriginTsvAsTable(txt)) { wrCloseOriginHelpModal(); return true; }
+          }
+        }
+      }
+      // Clipboard had no image (likely Origin default EMF/OLE-only!)
+      wrOpenOriginHelpModal("No image detected in clipboard yet. In OriginPro, press Ctrl+Alt+J -> Format: DIB or PNG -> Copy, then press Ctrl+V!");
+      return false;
+    } catch (err) {
+      // Clipboard API permission denied or non-HTTPS -> open interactive Ctrl+V paste pad modal!
+      if (!fromModal) wrOpenOriginHelpModal("Press Ctrl+V inside the box below to paste your OriginPro graph!");
+      else if (typeof showToast === "function") showToast("Click inside the green box and press Ctrl+V to paste directly.", "info");
+      return false;
+    }
+  }
+  wrOpenOriginHelpModal("Click inside the green box below and press Ctrl+V to paste your OriginPro graph!");
+  return false;
+}
+window.wrTryNavigatorClipboardPaste = wrTryNavigatorClipboardPaste;
+
+function wrPasteFromClipboardBtn(sIdx) {
+  if (typeof sIdx === "number") WR_STUDIO.activeSlideIndex = sIdx + 1;
+  wrTryNavigatorClipboardPaste(false);
+}
+window.wrPasteFromClipboardBtn = wrPasteFromClipboardBtn;
+
+function wrHandleOriginModalDrop(ev) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove("is-dragover");
+  const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
+  if (!files.length) return;
+  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), { sourceLabel: "Origin" }));
+}
+window.wrHandleOriginModalDrop = wrHandleOriginModalDrop;
+
+function wrHandleOriginModalFileInput(inputEl) {
+  const files = Array.from(inputEl?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
+  if (!files.length) return;
+  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), { sourceLabel: "Origin" }));
+  inputEl.value = "";
+}
+window.wrHandleOriginModalFileInput = wrHandleOriginModalFileInput;
+
 function wrHandleImageFileInput(sIdx, inputEl) {
-  const files = Array.from(inputEl?.files || []).filter(f => /^image\//i.test(f.type));
+  const files = Array.from(inputEl?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
   if (!files.length) return;
   WR_STUDIO.activeSlideIndex = sIdx + 1;
   files.forEach(f => {
@@ -4120,9 +4508,14 @@ function wrReplaceImageBlock(sIdx, blkId, inputEl) {
   const file = inputEl?.files?.[0];
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!file || !blk) return;
-  _wrOptimizeImageFile(file, ({ src, wPx, hPx }) => {
+  _wrOptimizeImageFile(file, ({ src, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
     _wrPushUndoSnapshot();
-    blk.src = src; blk.wPx = wPx; blk.hPx = hPx;
+    blk.src = src; blk.wPx = wPx; blk.hPx = hPx; blk._trimmed = Boolean(trimmed);
+    if (trimmed && origSrc && origSrc.length < 400000) {
+      blk._origSrc = origSrc; blk._origWPx = origWPx; blk._origHPx = origHPx;
+    } else {
+      delete blk._origSrc;
+    }
     wrStudioRender();
     _wrScheduleAutoSave();
     if (typeof showToast === "function") showToast(`🔄 Replaced figure (${wPx}×${hPx} px)!`, "success");
@@ -4136,7 +4529,7 @@ function wrHandleStageDragLeave(ev) { ev.currentTarget.classList.remove("is-drag
 function wrHandleStageDrop(ev) {
   ev.preventDefault();
   ev.currentTarget.classList.remove("is-dragover");
-  const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type));
+  const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
   if (!files.length) return;
   files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")));
 }
@@ -4149,12 +4542,16 @@ function _wrBindGlobalHandlers() {
     WR_STUDIO.pasteBound = true;
     document.addEventListener("paste", (ev) => {
       const pane = document.getElementById("tab-weekly-report");
-      if (!pane || !pane.classList.contains("active")) return;
-      const items = Array.from(ev.clipboardData?.items || []);
-      const imgItems = items.filter(it => it.kind === "file" && /^image\//i.test(it.type));
-      if (!imgItems.length) return;
-      ev.preventDefault();
-      imgItems.forEach(it => { const blob = it.getAsFile(); if (blob) wrInsertImageBlobOntoActiveSlide(blob, ""); });
+      const originModalOpen = document.getElementById("wr-origin-help-modal")?.classList.contains("open");
+      if ((!pane || !pane.classList.contains("active")) && !originModalOpen) return;
+      const eqModalOpen = document.getElementById("wr-eq-modal")?.classList.contains("open");
+      if (eqModalOpen) return;
+
+      const t = ev.target;
+      const tag = (t?.tagName || "").toUpperCase();
+      const inTextInput = !originModalOpen && (tag === "INPUT" || tag === "TEXTAREA" || tag === "MATH-FIELD" || Boolean(t?.isContentEditable));
+      const handled = wrProcessClipboardData(ev.clipboardData, { inTextInput });
+      if (handled) ev.preventDefault();
     });
   }
   if (!WR_STUDIO.keysBound) {
@@ -4533,8 +4930,8 @@ async function wrExportPptx() {
       rects.forEach(rect => {
         const b = rect.block;
 
-        // Optional subtle/green frame behind bullets/text/table
-        if ((b.type === "bullets" || b.type === "text" || b.type === "table") && b.frame && b.frame !== "none") {
+        // Optional subtle/green frame behind bullets/text/table/image
+        if ((b.type === "bullets" || b.type === "text" || b.type === "table" || b.type === "image") && b.frame && b.frame !== "none") {
           slide.addShape(roundRectShape, {
             x: rect.x, y: rect.y, w: rect.w, h: rect.h,
             rectRadius: 0.06,
