@@ -1625,7 +1625,20 @@ function wrCreateDefaultDeck(overrides = {}) {
   };
 }
 
-function _wrSanitizeDeck(raw) {
+function _wrSafeReportId(rawId, fallbackId = null) {
+  const s = String(rawId || fallbackId || _wrUid("wr"))
+    .replace(/[^A-Za-z0-9_-]/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return s || _wrUid("wr");
+}
+
+function _wrDeterministicLegacyId(ownerKey, legacyObj) {
+  const slug = String(ownerKey || "user").replace(/[^a-z0-9]/gi, "_").slice(0, 20) || "user";
+  const ts = Number(legacyObj?.createdAtMs || legacyObj?._savedAtMs || 0);
+  return `wr_legacy_${slug}${ts ? "_" + ts.toString(36) : ""}`;
+}
+
+function _wrSanitizeDeck(raw, fallbackId = null) {
   const base = wrCreateDefaultDeck();
   if (!raw || typeof raw !== "object") return base;
   const coverTitle = String(raw.coverTitle || "Weekly report").trim() || "Weekly report";
@@ -1638,7 +1651,7 @@ function _wrSanitizeDeck(raw) {
   const d = {
     ...base,
     ...raw,
-    id: String(raw.id || _wrUid("wr")),
+    id: _wrSafeReportId(raw.id, fallbackId),
     name: String(raw.name || `${coverTitle} (${reportDate})`).trim() || `${coverTitle} (${reportDate})`,
     pinned: Boolean(raw.pinned),
     createdAtMs,
@@ -1670,15 +1683,18 @@ function _wrSanitizeDeck(raw) {
 
 function wrLoadLibrary(forceReload = false) {
   const ownerKey = _wrActiveOwnerKey();
-  if (WR_STUDIO.loadedOwnerKey && WR_STUDIO.loadedOwnerKey !== ownerKey) {
+  const ownerChanged = Boolean(WR_STUDIO.loadedOwnerKey && WR_STUDIO.loadedOwnerKey !== ownerKey);
+  if (ownerChanged) {
     // Switched user account -> reset editor state safely to Library Home
     WR_STUDIO.viewMode = "home";
     WR_STUDIO.activeReportId = null;
     WR_STUDIO.deck = null;
     WR_STUDIO.undoStack = [];
     WR_STUDIO.redoStack = [];
+    WR_STUDIO.library = [];
     forceReload = true;
   }
+  const alreadyLoadedForOwner = (!forceReload && WR_STUDIO.loadedOwnerKey === ownerKey && WR_STUDIO.library.length > 0);
   WR_STUDIO.loadedOwnerKey = ownerKey;
 
   const libKey = WR_LIBRARY_PREFIX + ownerKey;
@@ -1701,20 +1717,39 @@ function wrLoadLibrary(forceReload = false) {
     cloudLib = window.STATE.profile.skills._weekly_reports_library;
   }
 
-  // Merge local & cloud libraries cleanly by unique report id (newest updatedAtMs wins)
+  // Merge cloud + local + live in-memory library cleanly by deterministic ID (never clobber unsaved edits or regenerate IDs!)
   const byId = new Map();
-  const ingest = (arr) => {
-    (arr || []).forEach(item => {
+  let needsPersist = false;
+  const ingest = (arr, sourceTag) => {
+    (arr || []).forEach((item, idx) => {
       if (!item || typeof item !== "object") return;
-      const clean = _wrSanitizeDeck(item);
+      const hadId = Boolean(item.id && String(item.id).trim());
+      const fallbackId = hadId
+        ? null
+        : `wr_${sourceTag}_${idx}_${Number(item.createdAtMs || item.updatedAtMs || item._savedAtMs || 0).toString(36)}`;
+      const clean = _wrSanitizeDeck(item, fallbackId);
+      if (!hadId) {
+        item.id = clean.id;
+        needsPersist = true;
+      }
       const prev = byId.get(clean.id);
       if (!prev || Number(clean.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
         byId.set(clean.id, clean);
       }
     });
   };
-  ingest(cloudLib);
-  ingest(localLib);
+  ingest(cloudLib, "c");
+  ingest(localLib, "l");
+  if (alreadyLoadedForOwner) {
+    // Preserve live in-memory edits & object references (e.g. while user is typing before 600ms autosave)
+    WR_STUDIO.library.forEach(memItem => {
+      if (!memItem || !memItem.id) return;
+      const prev = byId.get(memItem.id);
+      if (!prev || Number(memItem.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+        byId.set(memItem.id, memItem);
+      }
+    });
+  }
 
   // Automatic 1-time migration from legacy single-deck storage (v340–v345) if library is empty
   if (byId.size === 0) {
@@ -1733,8 +1768,12 @@ function wrLoadLibrary(forceReload = false) {
       ? (Number(legacyLocal._savedAtMs || 0) >= Number(legacyCloud._savedAtMs || 0) ? legacyLocal : legacyCloud)
       : (legacyLocal || legacyCloud);
     if (chosenLegacy && typeof chosenLegacy === "object") {
-      const migrated = _wrSanitizeDeck(chosenLegacy);
+      // Deterministic legacy ID so repeated loads NEVER mismatch before save!
+      const detId = _wrSafeReportId(chosenLegacy.id, _wrDeterministicLegacyId(ownerKey, chosenLegacy));
+      const migrated = _wrSanitizeDeck({ ...chosenLegacy, id: detId }, detId);
+      chosenLegacy.id = migrated.id;
       byId.set(migrated.id, migrated);
+      needsPersist = true;
     }
   }
 
@@ -1743,6 +1782,13 @@ function wrLoadLibrary(forceReload = false) {
     return Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0);
   });
 
+  // Immediately persist migrated/repaired IDs to localStorage & workspace mirror so first-visit clicks always match!
+  if (needsPersist && WR_STUDIO.library.length > 0) {
+    try {
+      localStorage.setItem(libKey, JSON.stringify(WR_STUDIO.library.map(_wrSanitizeDeckForPersist)));
+    } catch (_) {}
+  }
+
   // Re-bind active deck if currently open in Studio editor
   if (WR_STUDIO.activeReportId) {
     const found = WR_STUDIO.library.find(r => r.id === WR_STUDIO.activeReportId);
@@ -1750,6 +1796,9 @@ function wrLoadLibrary(forceReload = false) {
       if (forceReload || !WR_STUDIO.deck || WR_STUDIO.deck.id !== found.id) {
         WR_STUDIO.deck = found;
       }
+    } else if (WR_STUDIO.deck && WR_STUDIO.deck.id === WR_STUDIO.activeReportId) {
+      // Keep active unsaved in-memory deck instead of booting user back to Library Home!
+      WR_STUDIO.library.unshift(WR_STUDIO.deck);
     } else {
       WR_STUDIO.activeReportId = null;
       WR_STUDIO.deck = WR_STUDIO.library[0] || null;
@@ -1816,25 +1865,41 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
   }
 
   const persistLib = WR_STUDIO.library.map(_wrSanitizeDeckForPersist);
+  const libJson = JSON.stringify(persistLib);
+  let savedLocal = false;
   try {
-    localStorage.setItem(libKey, JSON.stringify(persistLib));
+    localStorage.setItem(libKey, libJson);
+    savedLocal = true;
   } catch (e) {
-    console.warn("[WeeklyReportStudio] localStorage quota notice — pruning older large images:", e);
-    try {
-      const compact = persistLib.map((r, i) =>
-        (r.id === WR_STUDIO.activeReportId || i === 0) ? r : _wrPruneOversizedImages(r, 95000)
-      );
-      localStorage.setItem(libKey, JSON.stringify(compact));
-    } catch (e2) {
-      console.warn("[WeeklyReportStudio] localStorage fallback notice:", e2);
+    // Reclaim space from obsolete legacy single-deck key safely if it was occupying quota
+    let legacyBackup = null;
+    try { legacyBackup = localStorage.getItem(legacyKey); } catch (_) {}
+    if (legacyBackup !== null) {
+      try {
+        localStorage.removeItem(legacyKey);
+        localStorage.setItem(libKey, libJson);
+        savedLocal = true;
+      } catch (_) {
+        try { localStorage.setItem(legacyKey, legacyBackup); } catch (__) {}
+      }
+    }
+    if (!savedLocal) {
+      console.warn("[WeeklyReportStudio] localStorage quota notice — pruning older large images:", e);
+      try {
+        const compact = persistLib.map((r, i) =>
+          (r.id === WR_STUDIO.activeReportId || i === 0) ? r : _wrPruneOversizedImages(r, 95000)
+        );
+        localStorage.setItem(libKey, JSON.stringify(compact));
+        savedLocal = true;
+      } catch (e2) {
+        console.warn("[WeeklyReportStudio] localStorage fallback notice:", e2);
+      }
     }
   }
 
-  // Keep legacy single-deck mirror updated for backwards compatibility
-  if (WR_STUDIO.deck) {
-    try {
-      localStorage.setItem(legacyKey, JSON.stringify(_wrSanitizeDeckForPersist(WR_STUDIO.deck)));
-    } catch (_) {}
+  // Once libKey is cleanly persisted, remove obsolete legacy single-deck duplicate to save 50% quota
+  if (savedLocal) {
+    try { localStorage.removeItem(legacyKey); } catch (_) {}
   }
 
   // Persist to STATE cloud copy (keeping payload safely compact for data.json)
@@ -1849,12 +1914,12 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
       window.STATE.usersRegistry[em].workspace = window.STATE.usersRegistry[em].workspace || {};
       window.STATE.usersRegistry[em].workspace.weeklyReports = cloudLib;
       if (activeCloud) window.STATE.usersRegistry[em].workspace.weeklyReportDeck = activeCloud;
+      else delete window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
     } else if (window.STATE?.profile) {
-      window.STATE.profile.skills = {
-        ...(window.STATE.profile.skills || {}),
-        _weekly_reports_library: cloudLib,
-        ...(activeCloud ? { _weekly_report_deck: activeCloud } : {})
-      };
+      const nextSkills = { ...(window.STATE.profile.skills || {}), _weekly_reports_library: cloudLib };
+      if (activeCloud) nextSkills._weekly_report_deck = activeCloud;
+      else delete nextSkills._weekly_report_deck;
+      window.STATE.profile.skills = nextSkills;
     }
 
     const savePill = document.getElementById("wr-save-status-pill");
@@ -2030,9 +2095,20 @@ function wrUpdateActiveReportName(val) {
 window.wrUpdateActiveReportName = wrUpdateActiveReportName;
 
 function wrOpenReportById(repId, opts = {}) {
-  wrLoadLibrary();
-  const rep = WR_STUDIO.library.find(r => r.id === repId);
-  if (!rep) return;
+  const ownerKey = _wrActiveOwnerKey();
+  if (WR_STUDIO.loadedOwnerKey !== ownerKey || !WR_STUDIO.library.length) {
+    wrLoadLibrary();
+  }
+  let rep = WR_STUDIO.library.find(r => r.id === repId);
+  if (!rep) {
+    wrLoadLibrary(true);
+    rep = WR_STUDIO.library.find(r => r.id === repId);
+  }
+  if (!rep) {
+    if (typeof showToast === "function") showToast("Could not find that report — refreshing your library.", "warn");
+    wrRenderLibraryHome();
+    return;
+  }
   WR_STUDIO.activeReportId = rep.id;
   WR_STUDIO.deck = rep;
   WR_STUDIO.activeSlideIndex = 0;
@@ -3149,7 +3225,10 @@ window.wrToggleLegendExpand = wrToggleLegendExpand;
 function wrStudioRender() {
   const root = document.getElementById("wr-studio-workspace");
   if (!root) return;
-  wrLoadLibrary();
+  const ownerKey = _wrActiveOwnerKey();
+  if (WR_STUDIO.loadedOwnerKey !== ownerKey || (WR_STUDIO.viewMode !== "editor" && WR_STUDIO.library.length === 0)) {
+    wrLoadLibrary();
+  }
 
   const homeEl = document.getElementById("wr-library-home");
   const editorViewEl = document.getElementById("wr-studio-editor-view");
