@@ -2142,6 +2142,53 @@ function onStrainControlChange() {
 }
 window.onStrainControlChange = onStrainControlChange;
 
+function resetStrainAnalyzerSettings() {
+  const S = window.STRAIN_ANALYZER_STATE;
+  const modeWasDifferent = S.strainMode !== "biaxial";
+  S.strainMode = "biaxial";
+  S.strainSource = "auto";
+  S.spectrumQty = "alpha";
+  S.polMode = "inplane";
+  S.emaxEv = 8.0;
+  S.smearingEv = 0.12;
+  S.scissorsEv = 0.0;
+  S.dEffA = 6.50;
+  S.fitMode = "quad";
+  S.use2dRenorm = true;
+  S.showVisibleBand = true;
+  S.showTransitions = true;
+  S.showLabels = false;
+
+  const setV = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+  const setC = (id, chk) => { const el = document.getElementById(id); if (el) el.checked = Boolean(chk); };
+  setV("stn-mode-select", "biaxial");
+  setV("stn-strain-source", "auto");
+  setV("stn-deff-a", "6.50");
+  setV("stn-fit-mode", "quad");
+  setV("stn-pol-mode", "inplane");
+  setV("stn-opt-qty", "alpha");
+  setV("stn-emax-ev", "8.0");
+  setV("stn-smear-ev", "0.12");
+  setV("stn-scissors-ev", "0.00");
+  setC("stn-2d-renorm", true);
+  setC("stn-show-vis", true);
+  setC("stn-show-trans", true);
+
+  if (typeof PlotViewportEngine !== "undefined") {
+    PlotViewportEngine.reset("stn-main-canvas");
+  }
+  if (modeWasDifferent && S.cases.length && S.cases.every(c => c.isDemo)) {
+    loadStrainDemo();
+  } else {
+    _stnRecomputeAll();
+    renderStrainAnalyzerAll();
+  }
+  if (typeof showToast === "function") {
+    showToast("↺ Reset Strain Engineering & Optics settings to defaults.", "info");
+  }
+}
+window.resetStrainAnalyzerSettings = resetStrainAnalyzerSettings;
+
 function setStrainView(viewKey) {
   const S = window.STRAIN_ANALYZER_STATE;
   S.activeView = viewKey;

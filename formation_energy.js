@@ -1453,6 +1453,55 @@ function onFeControlChange() {
 }
 window.onFeControlChange = onFeControlChange;
 
+function resetFeStudioSettings() {
+  const S = window.FE_STUDIO_STATE;
+  S.formulaMode = "zn_std";
+  S.energyPref = "auto";
+  S.tempK = 1000;
+  S.fermiEv = 0.0;
+  S.showBoundLine = true;
+  S.clipAtBound = true;
+  S.legendOutside = true;
+  S.showZeroRef = false;
+  S.showFieldDelta = false;
+
+  if (S.activeDemo === "mosi2n2p2") {
+    S.axisElement = "Mo";
+    S.muMin = -1.52;
+    S.muMax = 0.0;
+    S.boundX = -1.02;
+    S.boundLabel = "P-rich";
+    S.leftLabel = "N-rich";
+    S.rightLabel = "Mo-rich";
+  } else if (S.activeDemo === "mosse_efield") {
+    S.axisElement = "Mo";
+    S.muMin = -1.20;
+    S.muMax = 0.0;
+    S.boundX = -0.60;
+    S.boundLabel = "Se-rich";
+    S.leftLabel = "S-rich";
+    S.rightLabel = "Mo-rich";
+  } else {
+    S.muMin = -1.52;
+    S.muMax = 0.0;
+    S.boundX = -1.02;
+    S.boundLabel = "P-rich";
+    S.leftLabel = "N-rich";
+    S.rightLabel = "Mo-rich";
+  }
+
+  if (typeof PlotViewportEngine !== "undefined") {
+    PlotViewportEngine.reset("fe-main-canvas");
+  }
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: false });
+  _feSyncControlsFromState();
+  renderFormationEnergyAll();
+  if (typeof showToast === "function") {
+    showToast("↺ Reset Formation Energy & Chemical Potential settings to defaults.", "info");
+  }
+}
+window.resetFeStudioSettings = resetFeStudioSettings;
+
 function _feSyncControlsFromState() {
   const S = window.FE_STUDIO_STATE;
   const elSel = document.getElementById("fe-axis-element");
