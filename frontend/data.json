@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-22T12:26:07.578Z",
+  "exported_at": "2026-12-22T12:36:19.406Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -10714,9 +10714,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
-      "lastLoginAt": "2026-12-22 11:16:06",
-      "lastUpdatedAt": "2026-12-22 11:16:41",
-      "updatedAtMs": 1797905801225,
+      "lastLoginAt": "2026-12-22 21:36:17",
+      "lastUpdatedAt": "2026-12-22 21:36:17",
+      "updatedAtMs": 1797942977438,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -11207,6 +11207,12 @@
         }
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-22 21:36:17",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
         {
           "timestamp": "2026-12-22 11:16:06",
           "category": "Session",
