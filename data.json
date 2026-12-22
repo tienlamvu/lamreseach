@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-22T04:39:50.543Z",
+  "exported_at": "2026-12-22T07:05:27.331Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -548,6 +548,123 @@
           }
         ],
         "_savedAtMs": 1797904413392
+      },
+      "_dashboard_ui": {
+        "siteTitle": "Computational Database",
+        "siteSubtitle": "Vu Tien Lam | Sungkyunkwan University",
+        "siteLogoMode": "image",
+        "siteLogoText": "CD",
+        "siteLogoImage": "data:image/webp;base64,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",
+        "siteLogoFit": "cover",
+        "heroStyle": "scholarly",
+        "kpiMode": "6",
+        "feedsLayout": "two_col",
+        "density": "comfortable",
+        "feedLimit": 4,
+        "enableMotion": true,
+        "showHeroVisual": true,
+        "showEcoSubpills": true,
+        "showResearcherPub": true,
+        "heroEyebrow": "COMPUTATIONAL MATERIALS SCIENCE PORTAL • SUNGKYUNKWAN UNIVERSITY",
+        "heroLiveText": "",
+        "heroTitle": "Computational Materials Database & First-Principles Analytics Studio",
+        "heroDesc": "An integrated scientific research portal uniting first-principles DFT analysis (CastAn for CASTEP/VASP), six field-dependent Post-Data Studios (distances, Rashba & Berry curvature Ωz, spin-valley, ferroelectric polarization, optics & defect formation energy), powder XRD & MAE simulators, an interactive 12-module DFT curriculum, and a curated materials & literature archive.",
+        "heroTags": [
+          "Spin-Valleytronics & Berry Ωz",
+          "Ferroelectric Polarization",
+          "CASTEP & VASP DFT",
+          "Multiferroics & MAE"
+        ],
+        "heroCanvasLabel": "2D Janus Lattice & K/K′ Valley Berry Curvature",
+        "heroCanvasChip": "DFT · SOC · Berry",
+        "heroCtaLabel": "📊 Launch CastAn →",
+        "heroCtaTab": "castep",
+        "heroQuickButtons": [
+          {
+            "label": "📐 6 Post-Data Studios",
+            "target": "post-data"
+          },
+          {
+            "label": "🎓 DFT Course (12)",
+            "target": "dft-theory"
+          },
+          {
+            "label": "📜 Academic CV",
+            "target": "cv"
+          }
+        ],
+        "announcementEnabled": true,
+        "announcementBadge": "Featured Research",
+        "announcementTitle": "Explore Our 6 Field-Dependent Post-Data Studios & Latest Nature Communications (2026) Work",
+        "announcementBody": "Analyze CASTEP/VASP outputs directly in your browser—from Berry-phase ferroelectric switching, Rashba/valley Berry curvature Ωz, optical anisotropy & defect formation energies to powder XRD and VCMA magnetic anisotropy.",
+        "announcementCtaLabel": "Open Post-Data Studios →",
+        "announcementCtaTarget": "post-data",
+        "headings": {
+          "ecoTitle": "",
+          "ecoSub": "",
+          "anaTitle": "",
+          "anaSub": "",
+          "schedTitle": "",
+          "structTitle": "",
+          "newsTitle": "",
+          "litTitle": ""
+        },
+        "ecosystemCards": null,
+        "researcherBio": "",
+        "researcherPubLabel": "🏆 Featured Publication",
+        "researcherPubQuery": "",
+        "sectionOrder": [
+          "hero",
+          "announcement",
+          "kpis",
+          "ecosystem",
+          "analytics",
+          "admin_users",
+          "dft_course",
+          "feeds_pair",
+          "news_spotlight",
+          "literature",
+          "researcher"
+        ],
+        "hiddenSections": [
+          "researcher"
+        ],
+        "_savedAtMs": 1797922870981
+      },
+      "_cv_ui": {
+        "theme": "amber",
+        "headerStyle": "split",
+        "avatarShape": "portrait",
+        "enableMotion": true,
+        "showQuickNav": true,
+        "showIntro": true,
+        "showCharts": true,
+        "showKpis": true,
+        "showContact": true,
+        "density": "comfortable",
+        "introHeading": "About Me & Research Introduction",
+        "introSubtitle": "Doctoral Researcher · First-Principles Quantum & Energy Materials",
+        "introHighlights": [
+          "First-principles DFT, non-collinear SOC & magnetic anisotropy (VASP, CASTEP, Quantum ESPRESSO)",
+          "Janus 2D semiconductors, multiferroics, ferroelectrics & valleytronic transport",
+          "High-throughput crystal screening, phonon stability & optical-field response analysis"
+        ],
+        "customBadge": "Open to Research Collaborations",
+        "socialLinkedin": "https://www.linkedin.com/",
+        "socialFacebook": "https://www.facebook.com/",
+        "socialInstagram": "https://www.instagram.com/",
+        "socialScholar": "",
+        "sectionOrder": [
+          "intro",
+          "timeline_charts",
+          "education",
+          "experiences",
+          "skills",
+          "publications",
+          "conferences",
+          "awards"
+        ],
+        "hiddenSections": []
       }
     },
     "awards": [
