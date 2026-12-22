@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-22T00:14:54.406Z",
+  "exported_at": "2026-12-22T00:19:39.333Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -4699,9 +4699,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-21 21:18:50",
-      "lastUpdatedAt": "2026-12-21 22:02:38",
-      "updatedAtMs": 1797858158003,
+      "lastLoginAt": "2026-12-22 09:19:34",
+      "lastUpdatedAt": "2026-12-22 09:19:37",
+      "updatedAtMs": 1797898777002,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -6760,9 +6760,159 @@
           "days": {},
           "tasks": [],
           "calcs": []
+        },
+        "weeklyReportDeck": {
+          "template": "skku_does",
+          "presenter": "Tien Lam",
+          "coverTitle": "Weekly report",
+          "autoDate": true,
+          "reportDate": "2026.12.21",
+          "lastUpdated": "2026.12.21",
+          "coverTopics": [
+            "Mo2Si5N4P3 first-principles DFT investigation & weekly progress."
+          ],
+          "autoSyncCoverOutline": true,
+          "slides": [
+            {
+              "id": "s_mxxaehry_3qyc",
+              "title": "Simulation models",
+              "layout": "auto",
+              "blocks": [
+                {
+                  "id": "b_mxxaehry_j0kx",
+                  "type": "table",
+                  "heading": "Modeled Crystal Structures (25 systems)",
+                  "headers": [
+                    "Formula",
+                    "Space Group",
+                    "Code / Func.",
+                    "a, b, c (Å)",
+                    "E_g (eV)"
+                  ],
+                  "rows": [
+                    [
+                      "Mo2Si5N4P3",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si5N3P4",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si3N4P5",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si4N3P5",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si4N3P5",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si3N5P4",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ],
+                    [
+                      "Mo2Si4N5P3",
+                      "P3M1 (156)",
+                      "VASP (PBE)",
+                      "6.59, 6.59, 25.15",
+                      "3.20"
+                    ]
+                  ],
+                  "span": "auto"
+                }
+              ]
+            },
+            {
+              "id": "s_mxxaehry_8woq",
+              "title": "Formation Energies & Results",
+              "layout": "auto",
+              "blocks": [
+                {
+                  "id": "b_mxxaehry_vgqq",
+                  "type": "bullets",
+                  "heading": "Calculated Energetics & Electronic Structure",
+                  "items": [
+                    "Mo2Si5N4P3: VASP (PBE), E_g = 3.20 eV.",
+                    "Mo2Si5N3P4: VASP (PBE), E_g = 3.20 eV.",
+                    "Mo2Si3N4P5: VASP (PBE), E_g = 3.20 eV.",
+                    "Mo2Si4N3P5: VASP (PBE), E_g = 3.20 eV.",
+                    "Mo2Si4N3P5: VASP (PBE), E_g = 3.20 eV."
+                  ],
+                  "span": "auto"
+                }
+              ]
+            },
+            {
+              "id": "s_mxxaehry_sx4m",
+              "title": "Discussion",
+              "layout": "auto",
+              "blocks": [
+                {
+                  "id": "b_mxxaehry_sv7q",
+                  "type": "bullets",
+                  "heading": "Key Findings & Technical Discussion",
+                  "items": [
+                    "Structural relaxation converged cleanly across all modeled supercells.",
+                    "Compare defect stability and spin-orbit splitting under external electric field."
+                  ],
+                  "span": "auto"
+                },
+                {
+                  "id": "b_mxxaehry_mch3",
+                  "type": "callout",
+                  "heading": "Next Week Plan & Milestones",
+                  "accent": "green",
+                  "body": "• [2026-11-20] Weekly Subgroup & PI Progress Meeting (SKKU Cluster / Office)\n• [2026-11-14] Weekly Subgroup & PI Progress Meeting (SKKU Cluster / Office)\n• [2027-07-19] Day off for Constitution Day (Holidays in South Korea)\n• [2027-02-09] Day off for Seollal (Holidays in South Korea)",
+                  "span": "auto"
+                }
+              ]
+            },
+            {
+              "id": "s_mxxafcjq_gstt",
+              "title": "New Section",
+              "layout": "auto",
+              "blocks": []
+            }
+          ],
+          "_savedAtMs": 1797858358673
         }
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-22 09:19:34",
+          "category": "Session",
+          "action": "Signed In (Email & Password)",
+          "detail": "Authenticated as Tien Lam (lamvt.sep@gmail.com)"
+        },
+        {
+          "timestamp": "2026-12-21 22:04:53",
+          "timestampMs": 1797858293199,
+          "category": "Weekly Report",
+          "action": "Exported SKKU DOES PPTX",
+          "detail": "Exported Weekly_Report_2026_12_21.pptx (4 slides)."
+        },
         {
           "timestamp": "2026-12-21 21:18:50",
           "category": "Session",
@@ -9219,6 +9369,7 @@
     "1795140936916",
     "10.1021/acsnano.4c01033",
     "1794980221631",
+    "10.1103/physrevb.104.035409",
     "1794966757448",
     "10.1038/s41524-022-00916-2",
     "1794966735670",
@@ -9242,13 +9393,12 @@
     "1794572062022",
     "10.1038/s41467-026-69635-2",
     "1794572009312",
+    "10.1103/physrevb.105.195410",
     "10.1038/s41467-026-78372-5",
     "10.1016/j.mtcomm.2024.110641",
     "10.1126/science.1249625",
     "10.1038/s41563-019-0431-3",
-    "10.1021/acs.nanolett.5c00628",
-    "10.1103/physrevb.104.035409",
-    "10.1103/physrevb.105.195410"
+    "10.1021/acs.nanolett.5c00628"
   ],
   "deleted_papers_map": {
     "4": 1796177186611,
@@ -9259,6 +9409,7 @@
     "1795140936916": 1796177186611,
     "10.1021/acsnano.4c01033": 1796177186611,
     "1794980221631": 1796177186611,
+    "10.1103/physrevb.104.035409": 1796177186611,
     "1794966757448": 1796177186610,
     "10.1038/s41524-022-00916-2": 1796177186610,
     "1794966735670": 1796177186610,
@@ -9282,13 +9433,12 @@
     "1794572062022": 1796177186610,
     "10.1038/s41467-026-69635-2": 1796177186610,
     "1794572009312": 1796177186610,
+    "10.1103/physrevb.105.195410": 1796177186610,
     "10.1038/s41467-026-78372-5": 1796177186610,
     "10.1016/j.mtcomm.2024.110641": 1796177186611,
     "10.1126/science.1249625": 1796177186611,
     "10.1038/s41563-019-0431-3": 1796177186611,
-    "10.1021/acs.nanolett.5c00628": 1796177186611,
-    "10.1103/physrevb.104.035409": 1796177186611,
-    "10.1103/physrevb.105.195410": 1796177186610
+    "10.1021/acs.nanolett.5c00628": 1796177186611
   },
   "deleted_schedule": [],
   "deleted_schedule_map": {},
