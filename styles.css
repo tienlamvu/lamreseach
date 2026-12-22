@@ -29851,22 +29851,123 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   line-height: 1.5;
 }
 
-/* Studio Editor Inline Header Controls */
+/* Studio Editor Unified 2-Tier Scientific Command Ribbon (v347) */
 .wr-editor-view {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+.wr-studio-ribbon {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-left: 4px solid #196B24;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.04);
+  display: flex;
+  flex-direction: column;
+}
+
+.wr-rib-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wr-rib-row.is-primary {
+  padding: 8px 14px;
+  background: linear-gradient(90deg, #ffffff 0%, #f8fcf5 62%, #fffcf5 100%);
+  border-radius: 10px 11px 0 0;
+}
+
+.wr-rib-row.is-secondary {
+  padding: 6px 14px;
+  background: #faf9f5;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0 0 11px 10px;
+}
+
+.wr-rib-left,
+.wr-rib-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.wr-rib-row.is-primary .wr-rib-left {
+  flex: 1 1 320px;
+  flex-wrap: nowrap;
+}
+
+.wr-rib-row.is-primary .wr-rib-right {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.wr-rib-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
 .wr-back-btn {
   font-weight: 800 !important;
+  font-size: 12px !important;
+  padding: 5px 10px !important;
   border-color: #8DC63F !important;
   color: #196B24 !important;
-  background: #f5fbf2 !important;
+  background: #f2f9ee !important;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .wr-back-btn:hover {
-  background: #e6f5de !important;
+  background: #e2f2d8 !important;
+  border-color: #196B24 !important;
+}
+
+.wr-title-edit-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 480px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wr-title-edit-box:hover {
+  border-color: var(--border-color);
+  background: #ffffff;
+}
+
+.wr-title-edit-box:focus-within {
+  border-color: #196B24;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(25, 107, 36, 0.13);
+}
+
+.wr-title-edit-ico {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.wr-title-edit-box:hover .wr-title-edit-ico,
+.wr-title-edit-box:focus-within .wr-title-edit-ico {
+  color: #196B24;
+  opacity: 1;
 }
 
 .wr-report-name-inp {
@@ -29874,37 +29975,156 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   font-weight: 800;
   color: var(--text-main);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 3px 8px;
-  flex: 1 1 240px;
-  min-width: 220px;
-  max-width: 460px;
+  border: none;
+  padding: 2px 0;
+  width: 100%;
+  min-width: 0;
   outline: none;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  text-overflow: ellipsis;
 }
 
-.wr-report-name-inp:hover {
-  border-color: var(--border-color);
-  background: #ffffff;
+.wr-rib-btn {
+  padding: 5px 11px !important;
+  font-size: 12.2px !important;
+  white-space: nowrap;
 }
 
-.wr-report-name-inp:focus {
-  border-color: #196B24;
-  background: #ffffff;
-  box-shadow: 0 0 0 2px rgba(25, 107, 36, 0.13);
-}
-
-.wr-save-pill {
+.wr-meta-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
-  background: #dcfce7;
+  font-size: 11.2px;
+  font-weight: 700;
+  background: #ffffff;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  white-space: nowrap;
+}
+
+.wr-meta-chip.is-date {
+  background: #f0f9eb;
+  color: #196B24;
+  border-color: #b7dfa1;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.wr-meta-chip.is-date:hover {
+  background: #e1f3d7;
+  border-color: #196B24;
+}
+
+.wr-meta-chip.is-saved {
+  background: #ecfdf5;
   color: #166534;
-  border: 1px solid #86efac;
-  font-size: 11px;
+  border-color: #86efac;
+}
+
+.wr-rib-vis {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wr-rib-vis-lbl {
+  font-size: 11.4px;
   font-weight: 800;
+  color: var(--primary-deep);
+  white-space: nowrap;
+}
+
+.wr-rib-sel {
+  height: 26px;
+  padding: 0 24px 0 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 11.6px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+
+.wr-rib-sel:hover,
+.wr-rib-sel:focus {
+  border-color: #196B24;
+}
+
+.wr-undo-seg {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #ffffff;
+  overflow: hidden;
+  height: 26px;
+}
+
+.wr-undo-seg button {
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 0 9px;
+  height: 100%;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.wr-undo-seg button + button {
+  border-left: 1px solid var(--border-color);
+}
+
+.wr-undo-seg button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.wr-undo-seg button:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.wr-rib-util-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 11.6px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.wr-rib-util-btn:hover {
+  border-color: #196B24;
+  background: #f5fbf2;
+  color: #196B24;
+}
+
+.wr-rib-specific-drawer {
+  padding: 8px 14px;
+  border-top: 1px dashed var(--border-color);
+  background: #fffdf7;
+  border-radius: 0 0 11px 10px;
+}
+
+@media (max-width: 820px) {
+  .wr-rib-row.is-primary .wr-rib-left,
+  .wr-rib-row.is-primary .wr-rib-right {
+    flex-wrap: wrap;
+  }
 }
 
 /* Create / Rename Report Modal */

@@ -3183,9 +3183,9 @@ function wrStudioRender() {
     savePill.textContent = `✓ Saved ${_wrFormatKstTimestamp(deck.updatedAtMs).slice(-5)}`;
   }
   const dateBadge = document.getElementById("wr-top-date-pill");
-  if (dateBadge) dateBadge.textContent = `📅 ${deck.reportDate}${deck.autoDate ? " (Auto GMT+9)" : ""}`;
+  if (dateBadge) dateBadge.textContent = `📅 ${deck.reportDate}${deck.autoDate ? " · Auto" : ""}`;
   const countBadge = document.getElementById("wr-top-count-pill");
-  if (countBadge) countBadge.textContent = `${deck.slides.length + 1} slides`;
+  if (countBadge) countBadge.textContent = `📑 ${deck.slides.length + 1} slides`;
   const eqModeSel = document.getElementById("wr-eq-export-mode");
   if (eqModeSel && eqModeSel.value !== (deck.eqExportMode || "omml")) {
     eqModeSel.value = deck.eqExportMode || "omml";
