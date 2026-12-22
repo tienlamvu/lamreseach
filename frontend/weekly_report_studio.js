@@ -9,6 +9,7 @@
 // ============================================================================
 
 const WR_STORAGE_PREFIX = "matsci_skku_weekly_report_v2_";
+const WR_LIBRARY_PREFIX = "matsci_skku_weekly_reports_lib_v1_";
 const WR_SLIDE_W = 13.3333;
 const WR_SLIDE_H = 7.5;
 
@@ -28,6 +29,14 @@ const WR_TPL = {
 const WR_LOGOS = {"emblem": "data:image/png;base64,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", "doesFull": "data:image/png;base64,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", "doesShort": "data:image/png;base64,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"};
 
 const WR_STUDIO = {
+  viewMode: "home", // "home" (Saved Reports Library) | "editor" (16:9 Slide Studio)
+  library: [],
+  activeReportId: null,
+  loadedOwnerKey: null,
+  librarySearch: "",
+  librarySort: "updated_desc",
+  libraryLayout: (() => { try { return localStorage.getItem("wr_lib_layout_pref") === "list" ? "list" : "grid"; } catch (_) { return "grid"; } })(),
+  metaModalState: null,
   deck: null,
   activeSlideIndex: 0, // 0 = Cover Slide (Slide 1), 1..N = Content Slides
   selectedBlockId: null,
@@ -1569,17 +1578,44 @@ function _wrDefaultPresenter() {
   return window.STATE?.profile?.full_name || "Vu Tien Lam";
 }
 
-function wrCreateDefaultDeck() {
+function _wrFormatKstTimestamp(ms) {
+  const ts = Number(ms) || Date.now();
+  try {
+    const d = new Date(ts);
+    const kst = new Date(d.getTime() + (d.getTimezoneOffset() + 540) * 60000);
+    const y = kst.getFullYear();
+    const m = String(kst.getMonth() + 1).padStart(2, "0");
+    const day = String(kst.getDate()).padStart(2, "0");
+    const hh = String(kst.getHours()).padStart(2, "0");
+    const mm = String(kst.getMinutes()).padStart(2, "0");
+    return `${y}.${m}.${day} ${hh}:${mm}`;
+  } catch (_) {
+    return _wrTodayDotDate();
+  }
+}
+
+function wrCreateDefaultDeck(overrides = {}) {
   const today = _wrTodayDotDate();
+  const reportDate = overrides.reportDate ? _wrNormalizeDateDot(overrides.reportDate) : today;
+  const coverTitle = String(overrides.coverTitle || "Weekly report").trim() || "Weekly report";
+  const now = Date.now();
   return {
+    id: overrides.id || _wrUid("wr"),
+    name: String(overrides.name || `${coverTitle} (${reportDate})`).trim(),
+    pinned: Boolean(overrides.pinned),
+    createdAtMs: Number(overrides.createdAtMs) || now,
+    updatedAtMs: Number(overrides.updatedAtMs) || now,
+    _savedAtMs: Number(overrides._savedAtMs || overrides.updatedAtMs) || now,
     template: "skku_does",
     eqExportMode: "omml", // "omml" (Native PowerPoint Editable) | "hd_png" (Universal Google Slides/Keynote)
-    presenter: _wrDefaultPresenter(),
-    coverTitle: "Weekly report",
-    autoDate: true,
-    reportDate: today,
+    presenter: overrides.presenter || _wrDefaultPresenter(),
+    coverTitle,
+    autoDate: overrides.autoDate !== undefined ? Boolean(overrides.autoDate) : true,
+    reportDate,
     lastUpdated: today,
-    coverTopics: ["Janus MoSi2N2P2 monolayer with self-defects."],
+    coverTopics: Array.isArray(overrides.coverTopics) && overrides.coverTopics.length
+      ? overrides.coverTopics
+      : ["Janus MoSi2N2P2 monolayer with self-defects."],
     autoSyncCoverOutline: true,
     slides: [
       { id: _wrUid("s"), title: "Simulation models", layout: "auto", notes: "", blocks: [] },
@@ -1592,13 +1628,28 @@ function wrCreateDefaultDeck() {
 function _wrSanitizeDeck(raw) {
   const base = wrCreateDefaultDeck();
   if (!raw || typeof raw !== "object") return base;
+  const coverTitle = String(raw.coverTitle || "Weekly report").trim() || "Weekly report";
+  const autoDate = raw.autoDate !== false;
+  const today = _wrTodayDotDate();
+  const reportDate = autoDate ? today : _wrNormalizeDateDot(raw.reportDate);
+  const lastUpdated = autoDate ? today : _wrNormalizeDateDot(raw.lastUpdated || reportDate);
+  const updatedAtMs = Number(raw.updatedAtMs || raw._savedAtMs || raw.createdAtMs) || Date.now();
+  const createdAtMs = Number(raw.createdAtMs || updatedAtMs) || Date.now();
   const d = {
     ...base,
     ...raw,
+    id: String(raw.id || _wrUid("wr")),
+    name: String(raw.name || `${coverTitle} (${reportDate})`).trim() || `${coverTitle} (${reportDate})`,
+    pinned: Boolean(raw.pinned),
+    createdAtMs,
+    updatedAtMs,
+    _savedAtMs: updatedAtMs,
     eqExportMode: raw.eqExportMode === "hd_png" ? "hd_png" : "omml",
     presenter: String(raw.presenter || base.presenter).trim() || base.presenter,
-    coverTitle: String(raw.coverTitle || "Weekly report").trim() || "Weekly report",
-    autoDate: raw.autoDate !== false,
+    coverTitle,
+    autoDate,
+    reportDate,
+    lastUpdated,
     autoSyncCoverOutline: raw.autoSyncCoverOutline !== false,
     coverTopics: Array.isArray(raw.coverTopics) ? raw.coverTopics.map(x => String(x || "")) : base.coverTopics,
     slides: Array.isArray(raw.slides) && raw.slides.length
@@ -1614,44 +1665,115 @@ function _wrSanitizeDeck(raw) {
         }))
       : base.slides
   };
-  if (d.autoDate) {
-    const today = _wrTodayDotDate();
-    d.reportDate = today;
-    d.lastUpdated = today;
-  } else {
-    d.reportDate = _wrNormalizeDateDot(d.reportDate);
-    d.lastUpdated = _wrNormalizeDateDot(d.lastUpdated || d.reportDate);
-  }
   return d;
 }
 
-function wrLoadDeck() {
-  const key = WR_STORAGE_PREFIX + _wrActiveOwnerKey();
-  let cloudDeck = null;
-  const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
-  if (em && window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReportDeck) {
-    cloudDeck = window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
-  } else if (window.STATE?.profile?.skills?._weekly_report_deck) {
-    cloudDeck = window.STATE.profile.skills._weekly_report_deck;
+function wrLoadLibrary(forceReload = false) {
+  const ownerKey = _wrActiveOwnerKey();
+  if (WR_STUDIO.loadedOwnerKey && WR_STUDIO.loadedOwnerKey !== ownerKey) {
+    // Switched user account -> reset editor state safely to Library Home
+    WR_STUDIO.viewMode = "home";
+    WR_STUDIO.activeReportId = null;
+    WR_STUDIO.deck = null;
+    WR_STUDIO.undoStack = [];
+    WR_STUDIO.redoStack = [];
+    forceReload = true;
   }
-  let localDeck = null;
+  WR_STUDIO.loadedOwnerKey = ownerKey;
+
+  const libKey = WR_LIBRARY_PREFIX + ownerKey;
+  const legacyKey = WR_STORAGE_PREFIX + ownerKey;
+  const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
+
+  let localLib = [];
   try {
-    const raw = localStorage.getItem(key);
-    if (raw) localDeck = JSON.parse(raw);
+    const raw = localStorage.getItem(libKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) localLib = parsed;
+    }
   } catch (_) {}
 
-  let chosen = null;
-  if (localDeck && cloudDeck) {
-    chosen = Number(localDeck._savedAtMs || 0) >= Number(cloudDeck._savedAtMs || 0) ? localDeck : cloudDeck;
-  } else {
-    chosen = localDeck || cloudDeck;
+  let cloudLib = [];
+  if (em && Array.isArray(window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReports)) {
+    cloudLib = window.STATE.usersRegistry[em].workspace.weeklyReports;
+  } else if (Array.isArray(window.STATE?.profile?.skills?._weekly_reports_library)) {
+    cloudLib = window.STATE.profile.skills._weekly_reports_library;
   }
-  WR_STUDIO.deck = _wrSanitizeDeck(chosen);
-  if (WR_STUDIO.activeSlideIndex > WR_STUDIO.deck.slides.length) {
+
+  // Merge local & cloud libraries cleanly by unique report id (newest updatedAtMs wins)
+  const byId = new Map();
+  const ingest = (arr) => {
+    (arr || []).forEach(item => {
+      if (!item || typeof item !== "object") return;
+      const clean = _wrSanitizeDeck(item);
+      const prev = byId.get(clean.id);
+      if (!prev || Number(clean.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+        byId.set(clean.id, clean);
+      }
+    });
+  };
+  ingest(cloudLib);
+  ingest(localLib);
+
+  // Automatic 1-time migration from legacy single-deck storage (v340–v345) if library is empty
+  if (byId.size === 0) {
+    let legacyLocal = null;
+    try {
+      const raw = localStorage.getItem(legacyKey);
+      if (raw) legacyLocal = JSON.parse(raw);
+    } catch (_) {}
+    let legacyCloud = null;
+    if (em && window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReportDeck) {
+      legacyCloud = window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
+    } else if (window.STATE?.profile?.skills?._weekly_report_deck) {
+      legacyCloud = window.STATE.profile.skills._weekly_report_deck;
+    }
+    const chosenLegacy = (legacyLocal && legacyCloud)
+      ? (Number(legacyLocal._savedAtMs || 0) >= Number(legacyCloud._savedAtMs || 0) ? legacyLocal : legacyCloud)
+      : (legacyLocal || legacyCloud);
+    if (chosenLegacy && typeof chosenLegacy === "object") {
+      const migrated = _wrSanitizeDeck(chosenLegacy);
+      byId.set(migrated.id, migrated);
+    }
+  }
+
+  WR_STUDIO.library = Array.from(byId.values()).sort((a, b) => {
+    if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+    return Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0);
+  });
+
+  // Re-bind active deck if currently open in Studio editor
+  if (WR_STUDIO.activeReportId) {
+    const found = WR_STUDIO.library.find(r => r.id === WR_STUDIO.activeReportId);
+    if (found) {
+      if (forceReload || !WR_STUDIO.deck || WR_STUDIO.deck.id !== found.id) {
+        WR_STUDIO.deck = found;
+      }
+    } else {
+      WR_STUDIO.activeReportId = null;
+      WR_STUDIO.deck = WR_STUDIO.library[0] || null;
+      WR_STUDIO.viewMode = "home";
+    }
+  } else if (!WR_STUDIO.deck && WR_STUDIO.library.length) {
+    WR_STUDIO.deck = WR_STUDIO.library[0];
+  }
+
+  return WR_STUDIO.library;
+}
+window.wrLoadLibrary = wrLoadLibrary;
+
+function wrLoadDeck() {
+  wrLoadLibrary();
+  if (!WR_STUDIO.deck && WR_STUDIO.library.length) {
+    WR_STUDIO.deck = WR_STUDIO.library[0];
+  }
+  if (WR_STUDIO.deck && WR_STUDIO.activeSlideIndex > WR_STUDIO.deck.slides.length) {
     WR_STUDIO.activeSlideIndex = 0;
   }
   return WR_STUDIO.deck;
 }
+window.wrLoadDeck = wrLoadDeck;
 
 function _wrSanitizeDeckForPersist(d) {
   return {
@@ -1667,8 +1789,101 @@ function _wrSanitizeDeckForPersist(d) {
   };
 }
 
+function _wrPruneOversizedImages(deckObj, maxSrcLen = 85000) {
+  return {
+    ...deckObj,
+    slides: (deckObj.slides || []).map(sl => ({
+      ...sl,
+      blocks: (sl.blocks || []).map(b =>
+        b && b.type === "image" && String(b.src || "").length > maxSrcLen
+          ? { ...b, src: "", _omittedLargeImg: true }
+          : b
+      )
+    }))
+  };
+}
+
+function wrSaveLibrary(pushCloud = false, customToast = "") {
+  const ownerKey = _wrActiveOwnerKey();
+  const libKey = WR_LIBRARY_PREFIX + ownerKey;
+  const legacyKey = WR_STORAGE_PREFIX + ownerKey;
+
+  // Ensure active deck is synced into library array
+  if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
+    const idx = WR_STUDIO.library.findIndex(r => r.id === WR_STUDIO.activeReportId);
+    if (idx >= 0) WR_STUDIO.library[idx] = WR_STUDIO.deck;
+    else WR_STUDIO.library.unshift(WR_STUDIO.deck);
+  }
+
+  const persistLib = WR_STUDIO.library.map(_wrSanitizeDeckForPersist);
+  try {
+    localStorage.setItem(libKey, JSON.stringify(persistLib));
+  } catch (e) {
+    console.warn("[WeeklyReportStudio] localStorage quota notice — pruning older large images:", e);
+    try {
+      const compact = persistLib.map((r, i) =>
+        (r.id === WR_STUDIO.activeReportId || i === 0) ? r : _wrPruneOversizedImages(r, 95000)
+      );
+      localStorage.setItem(libKey, JSON.stringify(compact));
+    } catch (e2) {
+      console.warn("[WeeklyReportStudio] localStorage fallback notice:", e2);
+    }
+  }
+
+  // Keep legacy single-deck mirror updated for backwards compatibility
+  if (WR_STUDIO.deck) {
+    try {
+      localStorage.setItem(legacyKey, JSON.stringify(_wrSanitizeDeckForPersist(WR_STUDIO.deck)));
+    } catch (_) {}
+  }
+
+  // Persist to STATE cloud copy (keeping payload safely compact for data.json)
+  try {
+    let cloudLib = JSON.parse(JSON.stringify(persistLib));
+    if (JSON.stringify(cloudLib).length > 650000) {
+      cloudLib = cloudLib.map((r, i) => _wrPruneOversizedImages(r, i === 0 ? 85000 : 45000));
+    }
+    const activeCloud = cloudLib.find(r => r.id === WR_STUDIO.activeReportId) || cloudLib[0] || null;
+    const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
+    if (em && window.STATE?.usersRegistry?.[em]) {
+      window.STATE.usersRegistry[em].workspace = window.STATE.usersRegistry[em].workspace || {};
+      window.STATE.usersRegistry[em].workspace.weeklyReports = cloudLib;
+      if (activeCloud) window.STATE.usersRegistry[em].workspace.weeklyReportDeck = activeCloud;
+    } else if (window.STATE?.profile) {
+      window.STATE.profile.skills = {
+        ...(window.STATE.profile.skills || {}),
+        _weekly_reports_library: cloudLib,
+        ...(activeCloud ? { _weekly_report_deck: activeCloud } : {})
+      };
+    }
+
+    const savePill = document.getElementById("wr-save-status-pill");
+    if (savePill) {
+      const hm = _wrFormatKstTimestamp(Date.now()).slice(-5);
+      savePill.textContent = `✓ Saved ${hm}`;
+    }
+
+    if (pushCloud) {
+      if (typeof saveStaticDb === "function") saveStaticDb();
+      if (typeof recordUserActivity === "function") {
+        const d = WR_STUDIO.deck;
+        const summary = d
+          ? `${d.name || d.coverTitle} (${d.reportDate}) — ${d.slides.length + 1} slides (${WR_STUDIO.library.length} reports total)`
+          : `Synced ${WR_STUDIO.library.length} Weekly Reports`;
+        recordUserActivity("Weekly Report", "Saved Weekly Report", summary);
+      }
+      if (typeof showToast === "function") {
+        showToast(customToast || `💾 Saved & synced (${WR_STUDIO.library.length} report${WR_STUDIO.library.length === 1 ? "" : "s"} in library)!`, "success");
+      }
+    }
+  } catch (e) {
+    console.warn("[WeeklyReportStudio] cloud copy notice:", e);
+  }
+}
+window.wrSaveLibrary = wrSaveLibrary;
+
 function wrSaveDeck(pushCloud = false) {
-  if (!WR_STUDIO.deck) return;
+  if (!WR_STUDIO.deck) return wrSaveLibrary(pushCloud);
   const d = WR_STUDIO.deck;
   const today = _wrTodayDotDate();
   if (d.autoDate) {
@@ -1677,49 +1892,14 @@ function wrSaveDeck(pushCloud = false) {
   } else {
     d.lastUpdated = today;
   }
-  d._savedAtMs = Date.now();
-
-  const persistDeck = _wrSanitizeDeckForPersist(d);
-  const key = WR_STORAGE_PREFIX + _wrActiveOwnerKey();
-  try {
-    localStorage.setItem(key, JSON.stringify(persistDeck));
-  } catch (e) {
-    console.warn("[WeeklyReportStudio] localStorage quota notice:", e);
-  }
-
-  try {
-    const rawStr = JSON.stringify(persistDeck);
-    const cloudCopy = rawStr.length <= 650000
-      ? JSON.parse(rawStr)
-      : {
-          ...JSON.parse(rawStr),
-          slides: persistDeck.slides.map(sl => ({
-            ...sl,
-            blocks: (sl.blocks || []).map(b =>
-              b.type === "image" && String(b.src || "").length > 90000
-                ? { ...b, src: "", _omittedLargeImg: true }
-                : b
-            )
-          }))
-        };
-    const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
-    if (em && window.STATE?.usersRegistry?.[em]) {
-      window.STATE.usersRegistry[em].workspace = window.STATE.usersRegistry[em].workspace || {};
-      window.STATE.usersRegistry[em].workspace.weeklyReportDeck = cloudCopy;
-    } else if (window.STATE?.profile) {
-      window.STATE.profile.skills = { ...(window.STATE.profile.skills || {}), _weekly_report_deck: cloudCopy };
-    }
-    if (pushCloud) {
-      if (typeof saveStaticDb === "function") saveStaticDb();
-      if (typeof recordUserActivity === "function") {
-        recordUserActivity("Weekly Report", "Updated Weekly Report Deck", `${d.coverTitle} (${d.reportDate}) — ${d.slides.length + 1} slides`);
-      }
-      if (typeof showToast === "function") showToast("💾 Saved Weekly Report deck & synced!", "success");
-    }
-  } catch (e) {
-    console.warn("[WeeklyReportStudio] cloud copy notice:", e);
-  }
+  const now = Date.now();
+  d.updatedAtMs = now;
+  d._savedAtMs = now;
+  if (!d.id) d.id = _wrUid("wr");
+  if (!WR_STUDIO.activeReportId) WR_STUDIO.activeReportId = d.id;
+  wrSaveLibrary(pushCloud, `💾 Saved "${d.name || d.coverTitle}" & synced!`);
 }
+window.wrSaveDeck = wrSaveDeck;
 
 function _wrScheduleAutoSave() {
   clearTimeout(WR_STUDIO.saveTimer);
@@ -1764,12 +1944,14 @@ function wrImportDeckJson(inputEl) {
       const parsed = JSON.parse(String(reader.result || ""));
       if (!parsed || !Array.isArray(parsed.slides)) throw new Error("Invalid Weekly Report JSON structure.");
       _wrPushUndoSnapshot();
-      WR_STUDIO.deck = _wrSanitizeDeck(parsed);
+      const curId = WR_STUDIO.activeReportId || WR_STUDIO.deck?.id || _wrUid("wr");
+      WR_STUDIO.deck = _wrSanitizeDeck({ ...parsed, id: curId, updatedAtMs: Date.now() });
+      WR_STUDIO.activeReportId = curId;
       WR_STUDIO.activeSlideIndex = 0;
       WR_STUDIO.selectedBlockId = null;
-      wrStudioRender();
       wrSaveDeck(false);
-      if (typeof showToast === "function") showToast(`📂 Loaded deck (${WR_STUDIO.deck.slides.length + 1} slides)!`, "success");
+      wrStudioRender();
+      if (typeof showToast === "function") showToast(`📂 Replaced current report from backup (${WR_STUDIO.deck.slides.length + 1} slides)!`, "success");
     } catch (e) {
       if (typeof showToast === "function") showToast(`Import error: ${e.message}`, "error");
     }
@@ -1778,6 +1960,470 @@ function wrImportDeckJson(inputEl) {
   inputEl.value = "";
 }
 window.wrImportDeckJson = wrImportDeckJson;
+
+function wrImportReportIntoLibrary(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ""));
+      if (!parsed || !Array.isArray(parsed.slides)) throw new Error("Invalid Weekly Report JSON structure.");
+      wrLoadLibrary();
+      const fallbackName = file.name.replace(/\.json$/i, "").replace(/[_-]+/g, " ").trim();
+      const now = Date.now();
+      const newRep = _wrSanitizeDeck({
+        ...parsed,
+        id: _wrUid("wr"),
+        name: parsed.name || fallbackName || `${parsed.coverTitle || "Weekly report"} (${parsed.reportDate || _wrTodayDotDate()})`,
+        createdAtMs: now,
+        updatedAtMs: now
+      });
+      WR_STUDIO.library.unshift(newRep);
+      WR_STUDIO.activeReportId = newRep.id;
+      WR_STUDIO.deck = newRep;
+      WR_STUDIO.viewMode = "editor";
+      WR_STUDIO.activeSlideIndex = 0;
+      WR_STUDIO.selectedBlockId = null;
+      WR_STUDIO.undoStack = [];
+      WR_STUDIO.redoStack = [];
+      wrSaveLibrary(false);
+      wrStudioRender();
+      if (typeof showToast === "function") showToast(`📂 Imported "${newRep.name}" into your Weekly Reports Library!`, "success");
+    } catch (e) {
+      if (typeof showToast === "function") showToast(`Import error: ${e.message}`, "error");
+    }
+  };
+  reader.readAsText(file);
+  inputEl.value = "";
+}
+window.wrImportReportIntoLibrary = wrImportReportIntoLibrary;
+
+// ============================================================================
+// WEEKLY REPORTS LIBRARY HOME — LIST, SEARCH, CREATE, OPEN, READ, RENAME, DELETE (v346)
+// ============================================================================
+
+function wrSetLibrarySearch(val) {
+  WR_STUDIO.librarySearch = String(val || "");
+  wrRenderLibraryHome();
+}
+window.wrSetLibrarySearch = wrSetLibrarySearch;
+
+function wrSetLibrarySort(val) {
+  WR_STUDIO.librarySort = val || "updated_desc";
+  wrRenderLibraryHome();
+}
+window.wrSetLibrarySort = wrSetLibrarySort;
+
+function wrSetLibraryLayout(mode) {
+  WR_STUDIO.libraryLayout = mode === "list" ? "list" : "grid";
+  try { localStorage.setItem("wr_lib_layout_pref", WR_STUDIO.libraryLayout); } catch (_) {}
+  wrRenderLibraryHome();
+}
+window.wrSetLibraryLayout = wrSetLibraryLayout;
+
+function wrUpdateActiveReportName(val) {
+  if (!WR_STUDIO.deck) return;
+  WR_STUDIO.deck.name = String(val || "").trim() || `${WR_STUDIO.deck.coverTitle || "Weekly report"} (${WR_STUDIO.deck.reportDate || _wrTodayDotDate()})`;
+  _wrScheduleAutoSave();
+}
+window.wrUpdateActiveReportName = wrUpdateActiveReportName;
+
+function wrOpenReportById(repId, opts = {}) {
+  wrLoadLibrary();
+  const rep = WR_STUDIO.library.find(r => r.id === repId);
+  if (!rep) return;
+  WR_STUDIO.activeReportId = rep.id;
+  WR_STUDIO.deck = rep;
+  WR_STUDIO.activeSlideIndex = 0;
+  WR_STUDIO.selectedBlockId = null;
+  WR_STUDIO.undoStack = [];
+  WR_STUDIO.redoStack = [];
+
+  if (opts.present) {
+    wrOpenPresentModal(0);
+    return;
+  }
+  WR_STUDIO.viewMode = "editor";
+  wrStudioRender();
+  window.scrollTo?.({ top: 0, behavior: "smooth" });
+}
+window.wrOpenReportById = wrOpenReportById;
+
+function wrBackToLibraryHome() {
+  if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
+    wrSaveDeck(false);
+  }
+  WR_STUDIO.viewMode = "home";
+  wrStudioRender();
+}
+window.wrBackToLibraryHome = wrBackToLibraryHome;
+
+function wrEditFromPresentModal() {
+  document.getElementById("wr-present-modal")?.classList.remove("open");
+  if (WR_STUDIO.deck) {
+    WR_STUDIO.activeReportId = WR_STUDIO.deck.id;
+    WR_STUDIO.activeSlideIndex = WR_STUDIO.presentIndex || 0;
+    WR_STUDIO.viewMode = "editor";
+    wrStudioRender();
+  }
+}
+window.wrEditFromPresentModal = wrEditFromPresentModal;
+
+function wrOpenReportMetaModal(mode = "create", repId = null) {
+  const modal = document.getElementById("wr-report-meta-modal");
+  if (!modal) return;
+  wrLoadLibrary();
+  const todayDot = _wrTodayDotDate();
+  const existing = mode === "rename" ? WR_STUDIO.library.find(r => r.id === repId) : null;
+  WR_STUDIO.metaModalState = { mode: existing ? "rename" : "create", repId: existing?.id || null };
+
+  const titleEl = document.getElementById("wr-meta-modal-title");
+  const btnEl = document.getElementById("wr-meta-confirm-btn");
+  const starterWrap = document.getElementById("wr-meta-starter-wrap");
+  const nameInp = document.getElementById("wr-meta-name");
+  const presInp = document.getElementById("wr-meta-presenter");
+  const dateInp = document.getElementById("wr-meta-date");
+  const topicInp = document.getElementById("wr-meta-topic");
+  const starterSel = document.getElementById("wr-meta-starter");
+
+  if (existing) {
+    if (titleEl) titleEl.textContent = "✎ Edit Report Details";
+    if (btnEl) btnEl.textContent = "✔ Save Changes";
+    if (starterWrap) starterWrap.style.display = "none";
+    if (nameInp) nameInp.value = existing.name || "";
+    if (presInp) presInp.value = existing.presenter || _wrDefaultPresenter();
+    if (dateInp) dateInp.value = _wrDotToIsoDate(existing.reportDate || todayDot);
+    if (topicInp) topicInp.value = (existing.coverTopics && existing.coverTopics[0]) || "";
+  } else {
+    if (titleEl) titleEl.textContent = "➕ Create New Weekly Report";
+    if (btnEl) btnEl.textContent = "✔ Create & Open Studio";
+    if (starterWrap) starterWrap.style.display = "";
+    if (starterSel) starterSel.value = "clean";
+    if (nameInp) nameInp.value = `Weekly Report — ${todayDot}`;
+    if (presInp) presInp.value = _wrDefaultPresenter();
+    if (dateInp) dateInp.value = _wrDotToIsoDate(todayDot);
+    if (topicInp) topicInp.value = "";
+  }
+
+  modal.classList.add("open");
+  setTimeout(() => { nameInp?.focus(); nameInp?.select(); }, 35);
+}
+window.wrOpenReportMetaModal = wrOpenReportMetaModal;
+
+function wrCloseReportMetaModal() {
+  document.getElementById("wr-report-meta-modal")?.classList.remove("open");
+  WR_STUDIO.metaModalState = null;
+}
+window.wrCloseReportMetaModal = wrCloseReportMetaModal;
+
+function wrConfirmReportMetaModal() {
+  const st = WR_STUDIO.metaModalState || { mode: "create" };
+  const nameVal = String(document.getElementById("wr-meta-name")?.value || "").trim();
+  const presVal = String(document.getElementById("wr-meta-presenter")?.value || "").trim() || _wrDefaultPresenter();
+  const dateIso = String(document.getElementById("wr-meta-date")?.value || "").trim();
+  const dateDot = dateIso ? _wrNormalizeDateDot(dateIso) : _wrTodayDotDate();
+  const topicVal = String(document.getElementById("wr-meta-topic")?.value || "").trim();
+  const starter = document.getElementById("wr-meta-starter")?.value || "clean";
+  const todayDot = _wrTodayDotDate();
+
+  if (st.mode === "rename" && st.repId) {
+    const rep = WR_STUDIO.library.find(r => r.id === st.repId);
+    if (rep) {
+      rep.name = nameVal || `${rep.coverTitle || "Weekly report"} (${dateDot})`;
+      rep.presenter = presVal;
+      rep.reportDate = dateDot;
+      rep.autoDate = (dateDot === todayDot);
+      if (topicVal) {
+        rep.coverTopics = [topicVal, ...(rep.coverTopics || []).slice(1)];
+      }
+      rep.updatedAtMs = Date.now();
+      rep._savedAtMs = rep.updatedAtMs;
+      wrSaveLibrary(false);
+      wrCloseReportMetaModal();
+      wrStudioRender();
+      if (typeof showToast === "function") showToast(`✏️ Updated "${rep.name}"!`, "success");
+    }
+    return;
+  }
+
+  // Create new Weekly Report and open immediately in 16:9 Slide Studio
+  const newRep = wrCreateDefaultDeck({
+    name: nameVal || `Weekly Report — ${dateDot}`,
+    presenter: presVal,
+    reportDate: dateDot,
+    autoDate: (dateDot === todayDot),
+    coverTopics: topicVal ? [topicVal] : ["Janus MoSi2N2P2 monolayer with self-defects."]
+  });
+  WR_STUDIO.library.unshift(newRep);
+  WR_STUDIO.activeReportId = newRep.id;
+  WR_STUDIO.deck = newRep;
+  WR_STUDIO.activeSlideIndex = 0;
+  WR_STUDIO.selectedBlockId = null;
+  WR_STUDIO.undoStack = [];
+  WR_STUDIO.redoStack = [];
+  WR_STUDIO.viewMode = "editor";
+  wrCloseReportMetaModal();
+
+  if (starter === "autofill") {
+    wrAutoFillFromDb(false);
+    if (topicVal) newRep.coverTopics = [topicVal];
+  }
+  wrSaveLibrary(false);
+  wrStudioRender();
+  if (typeof showToast === "function") showToast(`✨ Created "${newRep.name}" — ready to edit!`, "success");
+}
+window.wrConfirmReportMetaModal = wrConfirmReportMetaModal;
+
+function wrDuplicateReportInLibrary(repId, openInEditor = false) {
+  wrLoadLibrary();
+  const src = WR_STUDIO.library.find(r => r.id === repId) || WR_STUDIO.deck;
+  if (!src) return;
+  const now = Date.now();
+  const copy = _wrSanitizeDeck(JSON.parse(JSON.stringify(src)));
+  copy.id = _wrUid("wr");
+  copy.name = `${src.name || src.coverTitle || "Weekly Report"} (Copy)`;
+  copy.pinned = false;
+  copy.createdAtMs = now;
+  copy.updatedAtMs = now;
+  copy._savedAtMs = now;
+  WR_STUDIO.library.unshift(copy);
+  if (openInEditor) {
+    WR_STUDIO.activeReportId = copy.id;
+    WR_STUDIO.deck = copy;
+    WR_STUDIO.viewMode = "editor";
+    WR_STUDIO.activeSlideIndex = 0;
+    WR_STUDIO.selectedBlockId = null;
+  }
+  wrSaveLibrary(false);
+  wrStudioRender();
+  if (typeof showToast === "function") showToast(`⧉ Duplicated "${copy.name}"!`, "success");
+}
+window.wrDuplicateReportInLibrary = wrDuplicateReportInLibrary;
+
+function wrTogglePinReport(repId) {
+  wrLoadLibrary();
+  const rep = WR_STUDIO.library.find(r => r.id === repId);
+  if (!rep) return;
+  rep.pinned = !rep.pinned;
+  wrSaveLibrary(false);
+  wrRenderLibraryHome();
+}
+window.wrTogglePinReport = wrTogglePinReport;
+
+async function wrDeleteReportFromLibrary(repId) {
+  wrLoadLibrary();
+  const idx = WR_STUDIO.library.findIndex(r => r.id === repId);
+  if (idx < 0) return;
+  const rep = WR_STUDIO.library[idx];
+  const ok = typeof confirmAction === "function"
+    ? await confirmAction("Delete this Weekly Report permanently?", rep.name || rep.coverTitle)
+    : window.confirm(`Delete Weekly Report "${rep.name || rep.coverTitle}"?`);
+  if (!ok) return;
+  WR_STUDIO.library.splice(idx, 1);
+  if (WR_STUDIO.activeReportId === repId) {
+    WR_STUDIO.activeReportId = null;
+    WR_STUDIO.deck = WR_STUDIO.library[0] || null;
+    WR_STUDIO.viewMode = "home";
+  }
+  wrSaveLibrary(false);
+  wrStudioRender();
+  if (typeof showToast === "function") showToast(`🗑️ Deleted "${rep.name || rep.coverTitle}".`, "info");
+}
+window.wrDeleteReportFromLibrary = wrDeleteReportFromLibrary;
+
+async function wrExportReportPptxFromLibrary(repId) {
+  wrLoadLibrary();
+  const rep = WR_STUDIO.library.find(r => r.id === repId);
+  if (!rep) return;
+  const prevDeck = WR_STUDIO.deck;
+  const prevId = WR_STUDIO.activeReportId;
+  WR_STUDIO.deck = rep;
+  WR_STUDIO.activeReportId = rep.id;
+  try {
+    await wrExportPptx();
+  } finally {
+    WR_STUDIO.deck = prevDeck;
+    WR_STUDIO.activeReportId = prevId;
+  }
+}
+window.wrExportReportPptxFromLibrary = wrExportReportPptxFromLibrary;
+
+function _wrComputeReportStats(rep) {
+  let figCount = 0, eqCount = 0, oleCount = 0;
+  (rep.slides || []).forEach(sl => {
+    (sl.blocks || []).forEach(b => {
+      if (b.type === "image") { figCount++; if (b.originOle) oleCount++; }
+      else if (b.type === "equation") eqCount++;
+    });
+  });
+  return { slideCount: (rep.slides?.length || 0) + 1, figCount, eqCount, oleCount };
+}
+
+function wrRenderLibraryHome() {
+  const host = document.getElementById("wr-lib-list-host");
+  if (!host) return;
+  wrLoadLibrary();
+
+  const total = WR_STUDIO.library.length;
+  const countPill = document.getElementById("wr-lib-count-pill");
+  if (countPill) countPill.textContent = `${total} saved report${total === 1 ? "" : "s"}`;
+
+  const gBtn = document.getElementById("wr-lib-layout-grid");
+  const lBtn = document.getElementById("wr-lib-layout-list");
+  if (gBtn) gBtn.classList.toggle("active", WR_STUDIO.libraryLayout !== "list");
+  if (lBtn) lBtn.classList.toggle("active", WR_STUDIO.libraryLayout === "list");
+
+  const sortSel = document.getElementById("wr-lib-sort");
+  if (sortSel && sortSel.value !== WR_STUDIO.librarySort) sortSel.value = WR_STUDIO.librarySort;
+
+  const q = String(WR_STUDIO.librarySearch || "").trim().toLowerCase();
+  let items = WR_STUDIO.library.slice();
+  if (q) {
+    items = items.filter(r => {
+      const hay = [
+        r.name, r.coverTitle, r.presenter, r.reportDate,
+        ...(r.coverTopics || []),
+        ...(r.slides || []).map(s => s.title)
+      ].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  items.sort((a, b) => {
+    if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+    if (WR_STUDIO.librarySort === "date_desc") {
+      return String(b.reportDate || "").localeCompare(String(a.reportDate || "")) || (Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
+    }
+    if (WR_STUDIO.librarySort === "name_asc") {
+      return String(a.name || a.coverTitle || "").localeCompare(String(b.name || b.coverTitle || ""));
+    }
+    return Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0);
+  });
+
+  if (total === 0) {
+    host.innerHTML = `
+      <div class="wr-lib-empty">
+        <div class="wr-lib-empty-ico">📽️</div>
+        <h3 class="wr-lib-empty-title">No Weekly Reports Saved Yet</h3>
+        <p class="wr-lib-empty-desc">
+          Start your first <strong>SKKU DOES 16:9 Weekly Report</strong> — paste OriginPro editable graphs, write visual PowerPoint equations, and export directly to <code>.pptx</code>.
+        </p>
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:14px;">
+          <button type="button" class="btn btn-primary" onclick="wrOpenReportMetaModal('create')">➕ Create First Weekly Report</button>
+          <label class="btn btn-outline" style="cursor:pointer; margin:0;">
+            📂 Import Existing Backup (.json)
+            <input type="file" accept=".json,application/json" style="display:none;" onchange="wrImportReportIntoLibrary(this)" />
+          </label>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (items.length === 0) {
+    host.innerHTML = `
+      <div class="wr-lib-empty is-compact">
+        <div style="font-size:24px; margin-bottom:6px;">🔍</div>
+        <div style="font-weight:800; color:var(--text-main);">No reports match "${_wrEsc(WR_STUDIO.librarySearch)}"</div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-top:10px;" onclick="document.getElementById('wr-lib-search').value=''; wrSetLibrarySearch('');">Clear Search</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (WR_STUDIO.libraryLayout === "list") {
+    host.innerHTML = `
+      <div class="wr-lib-list">
+        ${items.map(rep => {
+          const st = _wrComputeReportStats(rep);
+          const topic = (wrGetCoverContentItems(rep)[0]?.text || rep.coverTopics?.[0] || "SKKU DOES Weekly Presentation");
+          return `
+            <div class="wr-lib-row ${rep.pinned ? "is-pinned" : ""}" onclick="wrOpenReportById('${rep.id}')">
+              <div class="wr-lib-row-thumb">${wrRenderCoverSlideHtml(rep, { thumb: true })}</div>
+              <div class="wr-lib-row-main">
+                <div class="wr-lib-row-title">
+                  ${rep.pinned ? `<span class="wr-pin-tag" title="Pinned">★</span>` : ""}
+                  <span>${_wrEsc(rep.name || rep.coverTitle)}</span>
+                </div>
+                <div class="wr-lib-row-topic">${wrFormatScientificHtml(topic)}</div>
+                <div class="wr-lib-row-meta">
+                  <span>📅 ${_wrEsc(rep.reportDate)}</span>
+                  <span>📑 ${st.slideCount} slides</span>
+                  ${st.eqCount ? `<span>∑ ${st.eqCount} eq</span>` : ""}
+                  ${st.oleCount ? `<span class="wr-lib-ole-chip">🔗 ${st.oleCount} Origin OLE</span>` : ""}
+                  <span>👤 ${_wrEsc(rep.presenter)}</span>
+                  <span>🕒 Updated ${_wrFormatKstTimestamp(rep.updatedAtMs)}</span>
+                </div>
+              </div>
+              <div class="wr-lib-row-acts" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-primary btn-sm" onclick="wrOpenReportById('${rep.id}')">✏️ Open &amp; Edit</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrOpenReportById('${rep.id}', { present: true })" title="Read full-screen 16:9 slideshow">👁️ Read</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrExportReportPptxFromLibrary('${rep.id}')" title="Export PowerPoint (.pptx)">📥 .pptx</button>
+                <button type="button" class="wr-lib-ico-btn ${rep.pinned ? "is-active" : ""}" onclick="wrTogglePinReport('${rep.id}')" title="${rep.pinned ? "Unpin" : "Pin to top"}">★</button>
+                <button type="button" class="wr-lib-ico-btn" onclick="wrOpenReportMetaModal('rename', '${rep.id}')" title="Rename / Details">✎</button>
+                <button type="button" class="wr-lib-ico-btn" onclick="wrDuplicateReportInLibrary('${rep.id}')" title="Duplicate report">⧉</button>
+                <button type="button" class="wr-lib-ico-btn danger" onclick="wrDeleteReportFromLibrary('${rep.id}')" title="Delete report">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    return;
+  }
+
+  host.innerHTML = `
+    <div class="wr-lib-grid">
+      ${items.map(rep => {
+        const st = _wrComputeReportStats(rep);
+        const topic = (wrGetCoverContentItems(rep)[0]?.text || rep.coverTopics?.[0] || "SKKU DOES Weekly Presentation");
+        return `
+          <article class="wr-lib-card ${rep.pinned ? "is-pinned" : ""}" onclick="wrOpenReportById('${rep.id}')">
+            <div class="wr-lib-thumb-wrap">
+              <div class="wr-lib-thumb-stage">${wrRenderCoverSlideHtml(rep, { thumb: true })}</div>
+              <div class="wr-lib-thumb-badges">
+                <span class="wr-lib-badge-date">📅 ${_wrEsc(rep.reportDate)}</span>
+                <span class="wr-lib-badge-slides">${st.slideCount} slides</span>
+                ${st.oleCount ? `<span class="wr-lib-badge-ole">🔗 OLE</span>` : ""}
+              </div>
+              <div class="wr-lib-thumb-hover">
+                <span class="wr-lib-open-cta">✏️ Open &amp; Edit Report</span>
+              </div>
+            </div>
+
+            <div class="wr-lib-card-body">
+              <div class="wr-lib-card-title" title="${_wrEsc(rep.name || rep.coverTitle)}">
+                ${rep.pinned ? `<span class="wr-pin-tag" title="Pinned">★</span>` : ""}
+                ${_wrEsc(rep.name || rep.coverTitle)}
+              </div>
+              <div class="wr-lib-card-topic">${wrFormatScientificHtml(topic)}</div>
+              <div class="wr-lib-card-meta">
+                <span>👤 ${_wrEsc(rep.presenter)}</span>
+                <span>🕒 ${_wrFormatKstTimestamp(rep.updatedAtMs)}</span>
+              </div>
+            </div>
+
+            <div class="wr-lib-card-actions" onclick="event.stopPropagation()">
+              <div style="display:flex; gap:5px; align-items:center;">
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11.5px;" onclick="wrOpenReportById('${rep.id}')">✏️ Open</button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:11.5px;" onclick="wrOpenReportById('${rep.id}', { present: true })" title="Read full-screen slideshow">👁️ Read</button>
+                <button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:11.5px;" onclick="wrExportReportPptxFromLibrary('${rep.id}')" title="Export directly to PowerPoint (.pptx)">📥 .pptx</button>
+              </div>
+              <div style="display:flex; gap:3px; align-items:center;">
+                <button type="button" class="wr-lib-ico-btn ${rep.pinned ? "is-active" : ""}" onclick="wrTogglePinReport('${rep.id}')" title="${rep.pinned ? "Unpin" : "Pin to top"}">★</button>
+                <button type="button" class="wr-lib-ico-btn" onclick="wrOpenReportMetaModal('rename', '${rep.id}')" title="Rename / Details">✎</button>
+                <button type="button" class="wr-lib-ico-btn" onclick="wrDuplicateReportInLibrary('${rep.id}')" title="Duplicate report">⧉</button>
+                <button type="button" class="wr-lib-ico-btn danger" onclick="wrDeleteReportFromLibrary('${rep.id}')" title="Delete report">🗑️</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+window.wrRenderLibraryHome = wrRenderLibraryHome;
 
 // ----------------------------------------------------------------------------
 // Smart Automatic Layout & Free-Canvas Sizing Engine (Shared 1:1 HTML <-> PPTX)
@@ -2503,7 +3149,22 @@ window.wrToggleLegendExpand = wrToggleLegendExpand;
 function wrStudioRender() {
   const root = document.getElementById("wr-studio-workspace");
   if (!root) return;
-  if (!WR_STUDIO.deck) wrLoadDeck();
+  wrLoadLibrary();
+
+  const homeEl = document.getElementById("wr-library-home");
+  const editorViewEl = document.getElementById("wr-studio-editor-view");
+
+  if (WR_STUDIO.viewMode !== "editor" || !WR_STUDIO.deck) {
+    WR_STUDIO.viewMode = "home";
+    if (homeEl) homeEl.style.display = "";
+    if (editorViewEl) editorViewEl.style.display = "none";
+    wrRenderLibraryHome();
+    return;
+  }
+
+  if (homeEl) homeEl.style.display = "none";
+  if (editorViewEl) editorViewEl.style.display = "";
+
   const deck = WR_STUDIO.deck;
   const isVis = WR_STUDIO.editorMode !== "code";
 
@@ -2513,6 +3174,14 @@ function wrStudioRender() {
     deck.lastUpdated = today;
   }
 
+  const nameInp = document.getElementById("wr-active-report-name");
+  if (nameInp && document.activeElement !== nameInp && nameInp.value !== (deck.name || "")) {
+    nameInp.value = deck.name || `${deck.coverTitle} (${deck.reportDate})`;
+  }
+  const savePill = document.getElementById("wr-save-status-pill");
+  if (savePill && deck.updatedAtMs) {
+    savePill.textContent = `✓ Saved ${_wrFormatKstTimestamp(deck.updatedAtMs).slice(-5)}`;
+  }
   const dateBadge = document.getElementById("wr-top-date-pill");
   if (dateBadge) dateBadge.textContent = `📅 ${deck.reportDate}${deck.autoDate ? " (Auto GMT+9)" : ""}`;
   const countBadge = document.getElementById("wr-top-count-pill");
@@ -5176,8 +5845,10 @@ function _wrBindGlobalHandlers() {
       const pane = document.getElementById("tab-weekly-report");
       const originModalOpen = document.getElementById("wr-origin-help-modal")?.classList.contains("open");
       if ((!pane || !pane.classList.contains("active")) && !originModalOpen) return;
+      if (!originModalOpen && WR_STUDIO.viewMode !== "editor") return;
       const eqModalOpen = document.getElementById("wr-eq-modal")?.classList.contains("open");
-      if (eqModalOpen) return;
+      const metaModalOpen = document.getElementById("wr-report-meta-modal")?.classList.contains("open");
+      if (eqModalOpen || metaModalOpen) return;
 
       const t = ev.target;
       const tag = (t?.tagName || "").toUpperCase();
@@ -5196,13 +5867,18 @@ function _wrBindGlobalHandlers() {
         else if (ev.key === "Escape") presentModal.classList.remove("open");
         return;
       }
+      const metaModal = document.getElementById("wr-report-meta-modal");
+      if (metaModal && metaModal.classList.contains("open")) {
+        if (ev.key === "Escape") wrCloseReportMetaModal();
+        return;
+      }
       const eqModal = document.getElementById("wr-eq-modal");
       if (eqModal && eqModal.classList.contains("open")) {
         if (ev.key === "Escape") wrCloseEquationModal();
         return;
       }
       const pane = document.getElementById("tab-weekly-report");
-      if (!pane || !pane.classList.contains("active")) return;
+      if (!pane || !pane.classList.contains("active") || WR_STUDIO.viewMode !== "editor") return;
       const tag = (ev.target?.tagName || "").toUpperCase();
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.shiftKey) {
@@ -5357,27 +6033,38 @@ function wrAutoFillFromDb(silent = false) {
 }
 window.wrAutoFillFromDb = wrAutoFillFromDb;
 
-function wrResetToTemplate() {
-  if (!confirm("Reset Weekly Report to the clean 4-slide SKKU DOES template?")) return;
+async function wrResetToTemplate() {
+  const ok = typeof confirmAction === "function"
+    ? await confirmAction("Reset this Weekly Report to the clean 4-slide SKKU DOES template?", WR_STUDIO.deck?.name || "")
+    : window.confirm("Reset Weekly Report to the clean 4-slide SKKU DOES template?");
+  if (!ok) return;
   _wrPushUndoSnapshot();
-  WR_STUDIO.deck = wrCreateDefaultDeck();
+  const prevId = WR_STUDIO.activeReportId || WR_STUDIO.deck?.id || _wrUid("wr");
+  const prevName = WR_STUDIO.deck?.name;
+  WR_STUDIO.deck = wrCreateDefaultDeck({ id: prevId, name: prevName });
+  WR_STUDIO.activeReportId = prevId;
   WR_STUDIO.activeSlideIndex = 0;
   WR_STUDIO.selectedBlockId = null;
-  wrStudioRender();
   wrSaveDeck(false);
+  wrStudioRender();
   if (typeof showToast === "function") showToast("↺ Reset to clean 4-slide SKKU DOES Weekly Report template.", "info");
 }
 window.wrResetToTemplate = wrResetToTemplate;
 
 // ----------------------------------------------------------------------------
-// Full-Screen 16:9 Presentation Preview Modal
+// Full-Screen 16:9 Presentation Preview / Reader Modal
 // ----------------------------------------------------------------------------
 
 function wrOpenPresentModal(startIdx = null) {
   if (!WR_STUDIO.deck) wrLoadDeck();
+  if (!WR_STUDIO.deck) return;
   WR_STUDIO.presentIndex = startIdx !== null ? startIdx : WR_STUDIO.activeSlideIndex;
   const modal = document.getElementById("wr-present-modal");
   if (!modal) return;
+  const titleEl = document.getElementById("wr-present-title");
+  if (titleEl) titleEl.textContent = `📽️ ${WR_STUDIO.deck.name || WR_STUDIO.deck.coverTitle || "Weekly Report"} — 16:9 Reader`;
+  const editBtn = document.getElementById("wr-present-edit-btn");
+  if (editBtn) editBtn.style.display = WR_STUDIO.viewMode === "editor" ? "none" : "";
   _wrRenderPresentSlide();
   modal.classList.add("open");
 }
@@ -5848,7 +6535,11 @@ async function wrExportPptx() {
     });
 
     const safeDate = deck.reportDate.replace(/[^0-9]+/g, "_").replace(/^_|_$/g, "") || _wrTodayDotDate().replace(/\./g, "_");
-    const fileName = `Weekly_Report_${safeDate}.pptx`;
+    const slugBase = String(deck.name || deck.coverTitle || "Weekly_Report")
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 48);
+    const fileName = slugBase.includes(safeDate) ? `${slugBase}.pptx` : `${slugBase || "Weekly_Report"}_${safeDate}.pptx`;
 
     // Post-process PPTX archive with JSZip to inject valid Native PowerPoint OMML (<a14:m>) & Editable OriginPro OLE2 Objects (<p:oleObj>)!
     if ((eqEntries.length > 0 || oleEntries.length > 0) && window.JSZip) {

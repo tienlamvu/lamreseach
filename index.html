@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=345"
-    onerror="this.href='/static/styles.css?v=345'" />
+  <link rel="stylesheet" href="styles.css?v=346"
+    onerror="this.href='/static/styles.css?v=346'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9449,105 +9449,208 @@
           </div>
         </div>
 
-        <!-- Visual 16:9 SKKU DOES Slide Studio (Logged-In / Admin Workspace) -->
+        <!-- Visual 16:9 SKKU DOES Weekly Reports Library & Slide Studio (Logged-In / Admin Workspace) -->
         <div id="wr-studio-workspace" class="wr-studio-shell admin-only">
-          <!-- Top Studio Bar -->
-          <div class="wr-top-bar">
-            <div class="wr-top-left">
-              <div class="wr-top-title-row">
-                <span class="wr-top-title">📽️ SKKU DOES Weekly Report Slide Studio</span>
-                <span id="wr-top-date-pill" class="wr-top-pill">📅 Auto GMT+9</span>
-                <span id="wr-top-count-pill" class="wr-top-pill muted">4 slides</span>
-              </div>
-              <div class="wr-top-sub">
-                Official 16:9 SKKU Department of Energy Science template — paste images (<kbd>Ctrl+V</kbd>), insert native PowerPoint equations (<code>∑</code> / <code>$...$</code>), drag &amp; resize freely, and export <code>.pptx</code>.
-              </div>
-            </div>
-            <div class="wr-top-actions">
-              <div class="wr-undo-grp">
-                <button type="button" class="btn btn-outline btn-sm" id="wr-undo-btn" onclick="wrUndo()" title="Undo (Ctrl+Z)" disabled>↶</button>
-                <button type="button" class="btn btn-outline btn-sm" id="wr-redo-btn" onclick="wrRedo()" title="Redo (Ctrl+Y)" disabled>↷</button>
-              </div>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrOpenPresentModal()" title="Full-screen 16:9 slideshow preview">📺 Preview</button>
-              <div class="wr-tools-menu-wrap" id="wr-tools-menu-wrap">
-                <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleToolsMenu(event)" title="Deck utilities: Auto-Fill DB, Format All, JSON Backup, Reset">🧰 Tools ▾</button>
-                <div class="wr-tools-dropdown" id="wr-tools-dropdown">
-                  <button type="button" onclick="wrCloseToolsMenu(); wrAutoFillFromDb(false)">🔄 Auto-Fill from Database</button>
-                  <button type="button" onclick="wrCloseToolsMenu(); wrAutoFormatAllSlides()">✨ Auto-Format All Slides</button>
-                  <div class="wr-tools-sep"></div>
-                  <button type="button" onclick="wrCloseToolsMenu(); wrExportDeckJson()">📤 Export Deck Backup (.json)</button>
-                  <label class="wr-tools-file-item">
-                    📂 Import Deck Backup (.json)
-                    <input type="file" accept=".json,application/json" style="display:none;" onchange="wrCloseToolsMenu(); wrImportDeckJson(this)" />
-                  </label>
-                  <div class="wr-tools-sep"></div>
-                  <button type="button" class="danger" onclick="wrCloseToolsMenu(); wrResetToTemplate()">↺ Reset SKKU Template</button>
+
+          <!-- VIEW 1: WEEKLY REPORTS LIBRARY HOME (DEFAULT VIEW) -->
+          <div id="wr-library-home" class="wr-lib-home">
+            <div class="wr-lib-header">
+              <div class="wr-top-left">
+                <div class="wr-top-title-row">
+                  <span class="wr-top-title">📽️ Weekly Reports Library</span>
+                  <span id="wr-lib-count-pill" class="wr-top-pill">0 reports</span>
+                </div>
+                <div class="wr-top-sub">
+                  Your saved SKKU DOES weekly group meeting presentations. Click any report to open, read, edit slides, or export PowerPoint (<code>.pptx</code>).
                 </div>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrSaveDeck(true)" title="Save deck &amp; sync to cloud">💾 Save</button>
-              <select id="wr-eq-export-mode" class="wr-vis-sel" title="Equation PPTX Compatibility Mode" onchange="wrUpdateDeckSetting('eqExportMode', this.value)">
-                <option value="omml">📐 Native PPTX Math</option>
-                <option value="hd_png">🖼️ HD Image Math</option>
-              </select>
-              <button type="button" class="btn btn-primary btn-sm" id="export-pptx-btn" onclick="wrExportPptx()">📥 Export .pptx</button>
+              <div class="wr-top-actions">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;" title="Import a Weekly Report backup (.json) into your library">
+                  📂 Import (.json)
+                  <input type="file" accept=".json,application/json" style="display:none;" onchange="wrImportReportIntoLibrary(this)" />
+                </label>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrSaveLibrary(true)" title="Sync all saved Weekly Reports to cloud">☁️ Save &amp; Sync All</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="wrOpenReportMetaModal('create')">➕ New Weekly Report</button>
+              </div>
             </div>
+
+            <div class="wr-lib-toolbar">
+              <div class="wr-lib-search-wrap">
+                <span class="wr-lib-search-ico">🔍</span>
+                <input type="text" id="wr-lib-search" class="wr-lib-search-inp"
+                  placeholder="Search reports by name, topic, date, or presenter..."
+                  oninput="wrSetLibrarySearch(this.value)" />
+              </div>
+              <div class="wr-lib-toolbar-right">
+                <select id="wr-lib-sort" class="wr-vis-sel" onchange="wrSetLibrarySort(this.value)" title="Sort Weekly Reports">
+                  <option value="updated_desc">🕒 Recently Updated</option>
+                  <option value="date_desc">📅 Report Date (Newest)</option>
+                  <option value="name_asc">🔤 Title (A → Z)</option>
+                </select>
+                <div class="wr-mode-switch" role="group" aria-label="Library View Mode">
+                  <button type="button" id="wr-lib-layout-grid" class="active" onclick="wrSetLibraryLayout('grid')">▦ Cards</button>
+                  <button type="button" id="wr-lib-layout-list" onclick="wrSetLibraryLayout('list')">☰ List</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="wr-lib-list-host" class="wr-lib-list-host"></div>
           </div>
 
-          <!-- Optional Admin Visibility Control Bar (Strict Admin Only) -->
-          <div class="wr-admin-vis-bar strict-admin-only">
-            <span style="font-size:11.8px; font-weight:700; color:var(--primary-deep);">🛡️ Visibility:</span>
-            <select id="rep-visibility" class="wr-vis-sel" onchange="handleVisibilitySelectChange('rep'); wrSaveDeck(false);">
-              <option value="Public">🌍 Public — Everyone</option>
-              <option value="Users">👥 All Logged-In Users</option>
-              <option value="Groups">🏷️ Selected User Groups</option>
-              <option value="Specific">🎯 Specific Users / Groups</option>
-              <option value="Private">🔒 Private — Admin Only</option>
-            </select>
-            <div id="rep-specific-box" class="specific-users-picker-wrap" style="display:none;"></div>
-          </div>
-
-          <!-- Main 2-Column PowerPoint-Style Workspace -->
-          <div class="wr-main-grid">
-            <!-- Left Panel: 16:9 Slide Filmstrip -->
-            <aside class="wr-filmstrip">
-              <div class="wr-filmstrip-hdr">
-                <span style="font-weight:800; font-size:12px; color:var(--text-main);">Slides</span>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11.5px;" onclick="wrAddSlide('New Section')">➕ Add Slide</button>
+          <!-- VIEW 2: 16:9 SKKU DOES SLIDE STUDIO EDITOR (OPENED WHEN CLICKING A REPORT) -->
+          <div id="wr-studio-editor-view" class="wr-editor-view" style="display:none;">
+            <!-- Top Studio Bar -->
+            <div class="wr-top-bar">
+              <div class="wr-top-left">
+                <div class="wr-top-title-row">
+                  <button type="button" class="btn btn-outline btn-sm wr-back-btn" onclick="wrBackToLibraryHome()" title="Save &amp; return to Weekly Reports Library">← All Reports</button>
+                  <input type="text" id="wr-active-report-name" class="wr-report-name-inp"
+                    oninput="wrUpdateActiveReportName(this.value)"
+                    placeholder="Weekly Report Title..."
+                    title="Click to rename this Weekly Report file" />
+                  <span id="wr-top-date-pill" class="wr-top-pill">📅 Auto GMT+9</span>
+                  <span id="wr-top-count-pill" class="wr-top-pill muted">4 slides</span>
+                  <span id="wr-save-status-pill" class="wr-save-pill">✓ Saved</span>
+                </div>
+                <div class="wr-top-sub">
+                  Official 16:9 SKKU Department of Energy Science template — paste images/Origin graphs (<kbd>Ctrl+V</kbd>), insert native PowerPoint equations (<code>∑</code> / <code>$...$</code>), drag &amp; resize freely, and export <code>.pptx</code>.
+                </div>
               </div>
-              <div id="wr-filmstrip-list" class="wr-filmstrip-list"></div>
-              <div class="wr-filmstrip-presets">
-                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Simulation Models')">+ Blank</button>
-                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Theoretical Formalism', 'equation')">+ Eq.</button>
-                <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Calculated Results', 'table')">+ Table</button>
+              <div class="wr-top-actions">
+                <div class="wr-undo-grp">
+                  <button type="button" class="btn btn-outline btn-sm" id="wr-undo-btn" onclick="wrUndo()" title="Undo (Ctrl+Z)" disabled>↶</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="wr-redo-btn" onclick="wrRedo()" title="Redo (Ctrl+Y)" disabled>↷</button>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrOpenPresentModal()" title="Full-screen 16:9 slideshow preview">📺 Preview</button>
+                <div class="wr-tools-menu-wrap" id="wr-tools-menu-wrap">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleToolsMenu(event)" title="Deck utilities: Save Copy, Auto-Fill DB, Format All, JSON Backup, Reset">🧰 Tools ▾</button>
+                  <div class="wr-tools-dropdown" id="wr-tools-dropdown">
+                    <button type="button" onclick="wrCloseToolsMenu(); wrDuplicateReportInLibrary(WR_STUDIO.activeReportId, true)">⧉ Save Copy as New Report</button>
+                    <button type="button" onclick="wrCloseToolsMenu(); wrAutoFillFromDb(false)">🔄 Auto-Fill from Database</button>
+                    <button type="button" onclick="wrCloseToolsMenu(); wrAutoFormatAllSlides()">✨ Auto-Format All Slides</button>
+                    <div class="wr-tools-sep"></div>
+                    <button type="button" onclick="wrCloseToolsMenu(); wrExportDeckJson()">📤 Export Deck Backup (.json)</button>
+                    <label class="wr-tools-file-item">
+                      📂 Replace from Backup (.json)
+                      <input type="file" accept=".json,application/json" style="display:none;" onchange="wrCloseToolsMenu(); wrImportDeckJson(this)" />
+                    </label>
+                    <div class="wr-tools-sep"></div>
+                    <button type="button" class="danger" onclick="wrCloseToolsMenu(); wrResetToTemplate()">↺ Reset SKKU Template</button>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrSaveDeck(true)" title="Save report &amp; sync to cloud">💾 Save</button>
+                <select id="wr-eq-export-mode" class="wr-vis-sel" title="Equation PPTX Compatibility Mode" onchange="wrUpdateDeckSetting('eqExportMode', this.value)">
+                  <option value="omml">📐 Native PPTX Math</option>
+                  <option value="hd_png">🖼️ HD Image Math</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="export-pptx-btn" onclick="wrExportPptx()">📥 Export .pptx</button>
               </div>
-            </aside>
+            </div>
 
-            <!-- Right Area: Active Slide Bar + True 16:9 Visual Stage + Block Inspector -->
-            <div class="wr-stage-col">
-              <div id="wr-stage-action-bar" class="wr-stage-action-bar"></div>
+            <!-- Optional Admin Visibility Control Bar (Strict Admin Only) -->
+            <div class="wr-admin-vis-bar strict-admin-only">
+              <span style="font-size:11.8px; font-weight:700; color:var(--primary-deep);">🛡️ Visibility:</span>
+              <select id="rep-visibility" class="wr-vis-sel" onchange="handleVisibilitySelectChange('rep'); wrSaveDeck(false);">
+                <option value="Public">🌍 Public — Everyone</option>
+                <option value="Users">👥 All Logged-In Users</option>
+                <option value="Groups">🏷️ Selected User Groups</option>
+                <option value="Specific">🎯 Specific Users / Groups</option>
+                <option value="Private">🔒 Private — Admin Only</option>
+              </select>
+              <div id="rep-specific-box" class="specific-users-picker-wrap" style="display:none;"></div>
+            </div>
 
-              <div class="wr-stage-frame"
-                ondragover="wrHandleStageDragOver(event)"
-                ondragleave="wrHandleStageDragLeave(event)"
-                ondrop="wrHandleStageDrop(event)">
-                <div id="wr-stage-canvas" class="wr-stage-canvas"></div>
+            <!-- Main 2-Column PowerPoint-Style Workspace -->
+            <div class="wr-main-grid">
+              <!-- Left Panel: 16:9 Slide Filmstrip -->
+              <aside class="wr-filmstrip">
+                <div class="wr-filmstrip-hdr">
+                  <span style="font-weight:800; font-size:12px; color:var(--text-main);">Slides</span>
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11.5px;" onclick="wrAddSlide('New Section')">➕ Add Slide</button>
+                </div>
+                <div id="wr-filmstrip-list" class="wr-filmstrip-list"></div>
+                <div class="wr-filmstrip-presets">
+                  <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Simulation Models')">+ Blank</button>
+                  <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Theoretical Formalism', 'equation')">+ Eq.</button>
+                  <button type="button" class="wr-preset-mini" onclick="wrAddSlide('Calculated Results', 'table')">+ Table</button>
+                </div>
+              </aside>
+
+              <!-- Right Area: Active Slide Bar + True 16:9 Visual Stage + Block Inspector -->
+              <div class="wr-stage-col">
+                <div id="wr-stage-action-bar" class="wr-stage-action-bar"></div>
+
+                <div class="wr-stage-frame"
+                  ondragover="wrHandleStageDragOver(event)"
+                  ondragleave="wrHandleStageDragLeave(event)"
+                  ondrop="wrHandleStageDrop(event)">
+                  <div id="wr-stage-canvas" class="wr-stage-canvas"></div>
+                </div>
+
+                <div id="wr-contextual-editor" class="wr-contextual-editor"></div>
               </div>
-
-              <div id="wr-contextual-editor" class="wr-contextual-editor"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- MODAL: FULL-SCREEN 16:9 WEEKLY REPORT SLIDESHOW PREVIEW -->
+      <!-- MODAL: CREATE NEW / RENAME WEEKLY REPORT -->
+      <div id="wr-report-meta-modal" class="modal-backdrop">
+        <div class="modal-box wr-meta-modal-shell">
+          <div class="wr-eqm-header">
+            <div>
+              <div class="wr-eqm-eyebrow">SKKU DOES WEEKLY REPORTS LIBRARY</div>
+              <h3 id="wr-meta-modal-title" class="wr-eqm-title">➕ New Weekly Report</h3>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseReportMetaModal()">✕ Close</button>
+          </div>
+          <div class="wr-meta-modal-body">
+            <div class="form-group">
+              <label for="wr-meta-name">Report File Name</label>
+              <input type="text" id="wr-meta-name" placeholder="e.g. Weekly Report — Janus MoSSe Spin-Valley" />
+            </div>
+            <div class="wr-meta-two-col">
+              <div class="form-group">
+                <label for="wr-meta-presenter">Presenter Name</label>
+                <input type="text" id="wr-meta-presenter" placeholder="Vu Tien Lam" />
+              </div>
+              <div class="form-group">
+                <label for="wr-meta-date">Report Date (GMT+9)</label>
+                <input type="date" id="wr-meta-date" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="wr-meta-topic">Main Research Topic (Slide 1 Outline)</label>
+              <input type="text" id="wr-meta-topic" placeholder="e.g. Janus MoSi2N2P2 monolayer with self-defects." />
+            </div>
+            <div class="form-group" id="wr-meta-starter-wrap">
+              <label for="wr-meta-starter">Initial Template</label>
+              <select id="wr-meta-starter">
+                <option value="clean">📄 Clean SKKU DOES Template (4 slides)</option>
+                <option value="autofill">🔄 Auto-Fill from My Database (Structures, Papers &amp; Schedule)</option>
+              </select>
+            </div>
+          </div>
+          <div class="wr-eqm-footer">
+            <span style="font-size:11.5px; color:var(--text-muted);">Saved automatically to your Weekly Reports Library &amp; ready to export to <code>.pptx</code>.</span>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseReportMetaModal()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" id="wr-meta-confirm-btn" onclick="wrConfirmReportMetaModal()">✔ Create &amp; Open Studio</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL: FULL-SCREEN 16:9 WEEKLY REPORT SLIDESHOW PREVIEW / READER -->
       <div id="wr-present-modal" class="modal-backdrop">
         <div class="modal-box wr-present-shell">
           <div class="wr-present-bar">
-            <span style="font-weight:800; color:#fff; font-size:14px;">📽️ SKKU DOES Weekly Report — Full 16:9 Preview</span>
-            <div style="display:flex; align-items:center; gap:8px;">
+            <span id="wr-present-title" style="font-weight:800; color:#fff; font-size:14px;">📽️ SKKU DOES Weekly Report — Full 16:9 Preview</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-outline btn-sm" onclick="wrStepPresentSlide(-1)">◀ Prev</button>
               <span id="wr-present-counter" style="color:#fde68a; font-weight:700; font-size:12.5px; min-width:86px; text-align:center;">Slide 1 / 4</span>
               <button type="button" class="btn btn-outline btn-sm" onclick="wrStepPresentSlide(1)">Next ▶</button>
+              <button type="button" id="wr-present-edit-btn" class="btn btn-outline btn-sm" onclick="wrEditFromPresentModal()">✏️ Edit Report</button>
               <button type="button" class="btn btn-primary btn-sm" onclick="wrExportPptx()">📥 Export .pptx</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('wr-present-modal').classList.remove('open')">✕ Close</button>
             </div>
@@ -14341,8 +14444,8 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=336"
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
-  <script src="weekly_report_studio.js?v=345"
-    onerror="this.src='/static/weekly_report_studio.js?v=345'"></script>
+  <script src="weekly_report_studio.js?v=346"
+    onerror="this.src='/static/weekly_report_studio.js?v=346'"></script>
   <script src="app.js?v=343" onerror="this.src='/static/app.js?v=343'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
