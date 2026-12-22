@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=355"
-    onerror="this.href='/static/styles.css?v=355'" />
+  <link rel="stylesheet" href="styles.css?v=356"
+    onerror="this.href='/static/styles.css?v=356'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1995,6 +1995,8 @@
               style="display:none;" onchange="handleCastepFilesUpload(event)" />
             <input type="file" id="castep-folder-upload-input" webkitdirectory directory multiple style="display:none;"
               onchange="handleCastepFolderFallbackUpload(event)" />
+            <input type="file" id="castep-tree-fallback-input" webkitdirectory directory multiple style="display:none;"
+              onchange="handleCastepTreeFallbackUpload(event)" />
             <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="mountCastepLocalDirectory()"
               title="Mount a local Materials Studio / CASTEP calculation folder with direct browser read &amp; write access">
               📂 Mount Folder
@@ -2053,64 +2055,100 @@
 
         <!-- Main Full-Page 2-Column Workbench -->
         <div class="castep-studio-workbench">
-          <!-- LEFT SIDEBAR: CASTEP Job & Directory Manager -->
+          <!-- LEFT SIDEBAR: CASTEP Explorer Tree & Job Manager (v356) -->
           <aside class="castep-jobs-sidebar">
             <div class="castep-sidebar-head">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <span style="font-weight:800; font-size:13.5px; color:#0f172a;">📁 Local Machine CASTEP Jobs</span>
+                <span style="font-weight:800; font-size:13.5px; color:#0f172a;">📁 Local Machine CASTEP</span>
                 <span id="castep-jobs-total-badge" class="badge badge-blue">0 jobs</span>
               </div>
-              <!-- Directory Path Bar -->
-              <div style="display:flex; gap:4px; margin-top:8px;">
+
+              <!-- 2-Mode Switcher: Materials Studio Explorer Tree vs Classic Loaded Jobs List -->
+              <div class="castep-sb-mode-tabs" role="tablist" aria-label="CASTEP Sidebar View Mode">
+                <button type="button" id="castep-sb-tab-tree" class="castep-sb-mode-btn active" role="tab"
+                  onclick="switchCastepSidebarMode('tree')" title="Browse mounted root folders &amp; subfolders like Materials Studio Project Explorer">
+                  🌳 Folder Tree <span id="castep-sb-roots-count" class="castep-sb-count-chip">0</span>
+                </button>
+                <button type="button" id="castep-sb-tab-jobs" class="castep-sb-mode-btn" role="tab"
+                  onclick="switchCastepSidebarMode('jobs')" title="View all loaded &amp; scanned CASTEP calculation jobs">
+                  📋 Jobs <span id="castep-sb-jobs-count" class="castep-sb-count-chip">0</span>
+                </button>
+              </div>
+
+              <!-- Directory Path Bar (Local Server Drive / Folder Scan) -->
+              <div style="display:flex; gap:4px; margin-top:7px;">
                 <input type="text" id="castep-root-path-input" class="castep-input" value=""
-                  placeholder="Local folder path (or click Mount)..."
+                  placeholder="Drive / path (e.g. E:\ or Mount)..."
                   style="font-size:11.5px; font-family:monospace;" />
                 <button type="button" class="btn btn-outline btn-sm"
                   style="padding:4px 8px; font-size:11.5px; white-space:nowrap;"
                   onclick="scanCastepLocalMachineJobs()">Scan</button>
               </div>
-              <!-- Project Quick Filters -->
-              <div class="castep-filter-pills" style="margin-top:8px;">
-                <button type="button" class="castep-pill active" data-filter="all"
-                  onclick="filterCastepJobs('all', this)">All</button>
-                <button type="button" class="castep-pill" data-filter="running"
-                  onclick="filterCastepJobs('running', this)">🟢 Active</button>
-                <button type="button" class="castep-pill" data-filter="geom" onclick="filterCastepJobs('geom', this)">📐
-                  GeomOpt</button>
-                <button type="button" class="castep-pill" data-filter="banddos"
-                  onclick="filterCastepJobs('banddos', this)">📈 Band/DOS</button>
-                <button type="button" class="castep-pill" data-filter="optics"
-                  onclick="filterCastepJobs('optics', this)">🌈 Optics</button>
-                <button type="button" class="castep-pill" data-filter="chdiff"
-                  onclick="filterCastepJobs('chdiff', this)">🔋 Δρ</button>
+
+              <!-- TREE EXPLORER MODE TOOLBAR -->
+              <div id="castep-tree-toolbar" class="castep-tree-toolbar">
+                <button type="button" class="btn btn-primary btn-sm castep-tree-mount-btn"
+                  onclick="mountCastepTreeRoot()"
+                  title="Mount any workspace root folder or drive from your computer to browse subfolders lazily on demand">
+                  🌳 + Mount Root
+                </button>
+                <button type="button" class="castep-tree-tool-btn"
+                  onclick="refreshActiveCastepTreeRoots()" title="Refresh expanded folders from disk">↻</button>
+                <button type="button" class="castep-tree-tool-btn"
+                  onclick="collapseAllCastepTreeNodes()" title="Collapse all subfolders">⊟</button>
+                <button type="button" id="castep-tree-filter-btn" class="castep-tree-tool-btn"
+                  onclick="toggleCastepTreeFilesFilter()" title="Showing all files (click to show CASTEP / DFT files only)">DFT</button>
               </div>
+
+              <!-- LOADED JOBS MODE CONTROLS (100% Preserved) -->
+              <div id="castep-jobs-mode-controls" style="display:none;">
+                <div class="castep-filter-pills" style="margin-top:7px;">
+                  <button type="button" class="castep-pill active" data-filter="all"
+                    onclick="filterCastepJobs('all', this)">All</button>
+                  <button type="button" class="castep-pill" data-filter="running"
+                    onclick="filterCastepJobs('running', this)">🟢 Active</button>
+                  <button type="button" class="castep-pill" data-filter="geom" onclick="filterCastepJobs('geom', this)">📐
+                    GeomOpt</button>
+                  <button type="button" class="castep-pill" data-filter="banddos"
+                    onclick="filterCastepJobs('banddos', this)">📈 Band/DOS</button>
+                  <button type="button" class="castep-pill" data-filter="optics"
+                    onclick="filterCastepJobs('optics', this)">🌈 Optics</button>
+                  <button type="button" class="castep-pill" data-filter="chdiff"
+                    onclick="filterCastepJobs('chdiff', this)">🔋 Δρ</button>
+                </div>
+                <div
+                  style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; padding-top:6px; border-top:1px solid #e2e8f0; font-size:11.5px; color:#475569;">
+                  <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
+                    <input type="checkbox" id="castep-select-all-jobs"
+                      onchange="toggleSelectAllCastepJobs(this.checked)" />
+                    Select All Visible
+                  </label>
+                  <div style="display:flex; gap:8px; align-items:center;"><button type="button" class="castep-link-btn"
+                      style="color:#dc2626;" onclick="clearLoadedCastepJobs()"
+                      title="Clear loaded workspace jobs">Clear</button><button type="button" class="castep-link-btn"
+                      onclick="addCurrentCastepStructureToLibrary()">+ Library</button></div>
+                </div>
+              </div>
+
               <button type="button" class="btn btn-outline btn-sm"
                 style="width:100%; margin-top:7px; font-size:11.5px; font-weight:700; color:#0369a1; border-color:#7dd3fc; background:#f0f9ff;"
                 onclick="switchCastepStagePane('gateway')">
                 🖥️ Remote Gateway (<span id="castep-sidebar-gw-count">0</span>)
               </button>
-              <!-- Search & Batch Select -->
-              <div style="display:flex; gap:6px; align-items:center; margin-top:8px;">
+
+              <!-- Unified Search Box (filters Tree in Explorer mode or Jobs in Jobs mode) -->
+              <div style="display:flex; gap:6px; align-items:center; margin-top:7px;">
                 <input type="text" id="castep-job-search" class="castep-input"
-                  placeholder="Search job name, material, folder, file..." oninput="renderCastepJobsList()"
+                  placeholder="Filter loaded folders &amp; files in tree..." oninput="onCastepSidebarSearchInput()"
                   style="font-size:12px;" />
-              </div>
-              <div
-                style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:6px; border-top:1px solid #e2e8f0; font-size:11.5px; color:#475569;">
-                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:600;">
-                  <input type="checkbox" id="castep-select-all-jobs"
-                    onchange="toggleSelectAllCastepJobs(this.checked)" />
-                  Select All Visible
-                </label>
-                <div style="display:flex; gap:8px; align-items:center;"><button type="button" class="castep-link-btn"
-                    style="color:#dc2626;" onclick="clearLoadedCastepJobs()"
-                    title="Clear loaded workspace jobs">Clear</button><button type="button" class="castep-link-btn"
-                    onclick="addCurrentCastepStructureToLibrary()">+ Library</button></div>
               </div>
             </div>
 
+            <!-- Scrollable Materials Studio Explorer Tree -->
+            <div class="castep-tree-container" id="castep-tree-container"></div>
+
             <!-- Scrollable Jobs List -->
-            <div class="castep-jobs-list" id="castep-jobs-list"></div>
+            <div class="castep-jobs-list" id="castep-jobs-list" style="display:none;"></div>
           </aside>
 
           <!-- RIGHT MAIN STAGE: Full-Page Multi-View Workbench (No Popups!) -->
@@ -15079,8 +15117,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=354"
-    onerror="this.src='/static/matsci_tools.js?v=354'"></script>
+  <script src="matsci_tools.js?v=356"
+    onerror="this.src='/static/matsci_tools.js?v=356'"></script>
+  <script src="castep_tree_explorer.js?v=356"
+    onerror="this.src='/static/castep_tree_explorer.js?v=356'"></script>
   <script src="vesta_strain_builder.js?v=354"
     onerror="this.src='/static/vesta_strain_builder.js?v=354'"></script>
   <script src="castep_aimd.js?v=259"

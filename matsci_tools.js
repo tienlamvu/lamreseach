@@ -2814,6 +2814,7 @@ function renderCastepJobsList() {
   const list = getFilteredCastepJobs();
   const totalBadge = document.getElementById("castep-jobs-total-badge");
   if (totalBadge) totalBadge.textContent = `${list.length} jobs`;
+  if (typeof window._syncCastepTreeBadges === "function") window._syncCastepTreeBadges();
 
   const checkedCountEl = document.getElementById("castep-checked-count");
   if (checkedCountEl) checkedCountEl.textContent = String(CASTEP_STUDIO_STATE.selectedJobIds.size);
@@ -9149,6 +9150,17 @@ window.refreshCastepJobFromDisk = refreshCastepJobFromDisk;
 
 async function scanCastepLocalMachineJobs() {
   const rootPath = (document.getElementById("castep-root-path-input")?.value || "").trim();
+  // When user is in Explorer Tree mode (or entered a drive letter like E:\), try mounting directly into lazy backend tree first!
+  if (typeof window.mountCastepBackendTreePath === "function" && (
+    (window.CASTEP_TREE_STATE && window.CASTEP_TREE_STATE.sidebarMode === "tree") ||
+    /^[A-Za-z]:[\\/]?$/.test(rootPath)
+  )) {
+    const mountedTree = await window.mountCastepBackendTreePath(rootPath);
+    if (mountedTree) {
+      updateCastepConnectionPill(true, `Local Server Tree • ${mountedTree.name}`);
+      return;
+    }
+  }
   const bases = getCastepLocalBridgeCandidates();
   for (const base of bases) {
     try {
@@ -9207,6 +9219,32 @@ async function mountCastepLocalDirectory() {
       const mountSeq = ++_castepMountSessionSeq;
       CASTEP_STUDIO_STATE.mountedDirHandle = dirHandle;
       CASTEP_STUDIO_STATE.mountedDirName = dirHandle.name;
+
+      // Smart Lazy Guard: peek level-1 entries first!
+      // If user mounted a large workspace / drive root (many subfolders & no direct CASTEP files at root),
+      // mount lazily into the Materials Studio Folder Tree in <10 ms instead of hanging on a deep scan!
+      let topSubDirs = 0;
+      let topCastepFiles = 0;
+      for await (const entry of dirHandle.values()) {
+        if (entry.kind === "directory" && !CASTEP_SKIP_DIRS.has(entry.name.toLowerCase()) && !entry.name.startsWith(".")) {
+          topSubDirs++;
+        } else if (entry.kind === "file" && (CASTEP_RELEVANT_EXT_RE.test(entry.name) || entry.name.toLowerCase() === "status.txt")) {
+          topCastepFiles++;
+        }
+      }
+
+      if (typeof window.registerCastepDirHandleInTree === "function") {
+        const shouldUseLazyTreeOnly = (topCastepFiles === 0 && topSubDirs >= 6);
+        await window.registerCastepDirHandleInTree(dirHandle, { switchToTree: shouldUseLazyTreeOnly });
+        if (shouldUseLazyTreeOnly) {
+          updateCastepConnectionPill(true, `Tree Mounted: ${dirHandle.name} (${topSubDirs} folders)`);
+          if (typeof showToast === "function") {
+            showToast(`🌳 Mounted workspace "${dirHandle.name}" (${topSubDirs} folders) in Explorer Tree — click [+] to browse subfolders instantly!`, "success");
+          }
+          return;
+        }
+      }
+
       const discovered = [];
       const sbjList = [];
       const gwMeta = { active: [], archived: [], servers: [], gwInfo: null, gwParams: null };

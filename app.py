@@ -4096,6 +4096,93 @@ async def api_castep_ping():
     return {"ok": True, "service": "matsci_castep_bridge"}
 
 
+@app.get("/api/castep/tree")
+def api_castep_tree(path: Optional[str] = ""):
+    """Lazy 1-level local filesystem & drive browser for CastAn Materials Studio Folder Tree."""
+    import string
+    skip_dirs = {
+        ".git", ".svn", ".hg", "node_modules", "__pycache__",
+        "$recycle.bin", "system volume information", "recovery"
+    }
+    castep_exts = (
+        ".cell", ".param", ".castep", ".geom", ".md", ".trj", ".phonon",
+        ".bands", ".xcd", ".xsd", ".cif", ".chdiff", ".charg_frm",
+        ".den_fmt", ".pot_fmt", ".epot_fmt", ".cst_esp", ".cube",
+        ".pdos_bin", ".ome_bin", ".cst_ome", ".xyz"
+    )
+    raw_path = (path or "").strip()
+
+    # Empty path -> list available local drives on Windows (C:\, D:\, E:\...) or root on POSIX
+    if not raw_path:
+        if os.name == "nt":
+            drives = []
+            for letter in string.ascii_uppercase:
+                dp = f"{letter}:\\"
+                if os.path.exists(dp):
+                    drives.append({
+                        "name": f"Local Disk ({letter}:)",
+                        "path": dp,
+                        "is_drive": True,
+                        "has_castep": False,
+                    })
+            return {"name": "This PC (Local Drives)", "path": "", "dirs": drives, "files": []}
+        raw_path = "/"
+
+    # Normalize bare drive letter like "E:" -> "E:\"
+    if os.name == "nt" and len(raw_path) == 2 and raw_path[1] == ":":
+        raw_path += "\\"
+
+    target = os.path.abspath(raw_path)
+    if not os.path.isdir(target):
+        raise HTTPException(status_code=404, detail=f"Directory not found: {raw_path}")
+
+    dirs_out = []
+    files_out = []
+    try:
+        with os.scandir(target) as it:
+            for entry in it:
+                nm = entry.name
+                low = nm.lower()
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if low in skip_dirs or nm.startswith("."):
+                            continue
+                        has_castep = False
+                        try:
+                            with os.scandir(entry.path) as sub_it:
+                                for idx_c, se in enumerate(sub_it):
+                                    if idx_c > 80:
+                                        break
+                                    sl = se.name.lower()
+                                    if sl == "status.txt" or sl.endswith(castep_exts):
+                                        has_castep = True
+                                        break
+                        except Exception:
+                            pass
+                        dirs_out.append({
+                            "name": nm,
+                            "path": entry.path,
+                            "is_drive": False,
+                            "has_castep": has_castep,
+                        })
+                    elif entry.is_file(follow_symlinks=False):
+                        st = entry.stat(follow_symlinks=False)
+                        files_out.append({
+                            "name": nm,
+                            "size": st.st_size,
+                            "mtime": int(st.st_mtime * 1000),
+                        })
+                except Exception:
+                    continue
+    except PermissionError:
+        raise HTTPException(status_code=403, detail=f"Permission denied: {target}")
+
+    dirs_out.sort(key=lambda d: d["name"].lower())
+    files_out.sort(key=lambda f: f["name"].lower())
+    disp_name = target if (len(target) <= 3 and target.endswith("\\")) else (os.path.basename(target.rstrip("\\/")) or target)
+    return {"name": disp_name, "path": target, "dirs": dirs_out, "files": files_out}
+
+
 @app.post("/api/castep/resolve-parent")
 async def api_castep_resolve_parent(request: Request):
     """Resolve the real OS parent & grandparent folders for a browser-mounted leaf folder
