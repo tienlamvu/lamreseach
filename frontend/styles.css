@@ -30799,3 +30799,902 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================================
+   Pro Periodic Table (118 Elements), Calculator Suite & Scholar Search (v357)
+   ============================================================================ */
+
+.pt-cat-legend-chip {
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.pt-cat-legend-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(15, 23, 42, 0.25);
+}
+.pt-cat-legend-chip.is-cat-active {
+  box-shadow: 0 0 0 2px var(--primary);
+  border-color: var(--primary-deep);
+}
+.pt-cell.pt-cell-compared {
+  box-shadow: inset 0 0 0 2px #0f766e, 0 0 0 2px rgba(15, 118, 110, 0.22);
+}
+
+.pt-temp-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+.pt-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.pt-phase-pill.is-solid  { background: #e0e7ff; color: #1e3a8a; border: 1px solid #a5b4fc; }
+.pt-phase-pill.is-liquid { background: #fed7aa; color: #9a3412; border: 1px solid #fb923c; }
+.pt-phase-pill.is-gas    { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
+.pt-phase-pill.is-unk    { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+
+.pt-pro-inspector {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pt-pro-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.pt-pro-tile-lg {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.07);
+  flex-shrink: 0;
+}
+.pt-pro-insp-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pt-pro-insp-card {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pt-pro-insp-sec-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  padding-bottom: 5px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #f1ebe0;
+}
+.pt-pro-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.2px;
+  color: var(--text-secondary);
+}
+.pt-pro-kv strong {
+  color: var(--text-main);
+  text-align: right;
+}
+.pt-ie-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+}
+
+/* Element Comparison Tray */
+.pt-compare-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  font-size: 12.2px;
+}
+.pt-compare-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.pt-compare-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 13px;
+}
+.pt-compare-table th,
+.pt-compare-table td {
+  font-size: 12px !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+
+/* Pro Scientific & Materials Calculator Suite */
+.calc-unit-grid-11 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  gap: 10px;
+}
+.calc-phys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+.calc-phys-box {
+  background: #fbfaf7;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px;
+}
+.calc-phys-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  margin-bottom: 8px;
+}
+.calc-info-strip {
+  padding: 10px 13px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  font-size: 12.5px;
+  color: #78350f;
+}
+.calc-error-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.calc-stoich-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.calc-mass-bar {
+  display: flex;
+  height: 22px;
+  border-radius: 7px;
+  overflow: hidden;
+  margin-bottom: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+.calc-mass-bar > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.calc-el-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.calc-kmesh-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+
+/* Scientific Expression Calculator */
+.sci-calc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.sci-input-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.sci-expr-input {
+  flex: 1;
+  min-width: 220px;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 14.5px !important;
+  font-weight: 600;
+}
+.sci-result-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fbfaf7;
+  border: 1px solid var(--border-color);
+  margin-bottom: 12px;
+}
+.sci-result-box.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.sci-res-main {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  font-family: "Consolas", "Courier New", monospace;
+  word-break: break-all;
+}
+.sci-res-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+.sci-fn-pad {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.sci-key-btn {
+  padding: 7px 6px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.sci-key-btn:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+  color: var(--primary-deep);
+}
+.sci-angle-btn.active {
+  background: var(--primary-deep) !important;
+  border-color: var(--primary-deep) !important;
+  color: #ffffff !important;
+}
+.sci-codata-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.sci-const-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.12s ease;
+}
+.sci-const-btn:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+}
+.sci-const-sym {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-deep);
+}
+.sci-const-val {
+  font-size: 10.5px;
+  font-family: monospace;
+  color: #334155;
+}
+.sci-const-unit {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.sci-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 410px;
+  overflow-y: auto;
+}
+.sci-hist-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fbfaf7;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.sci-hist-row:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+}
+.sci-hist-expr {
+  font-size: 12px;
+  color: #334155;
+  word-break: break-all;
+}
+.sci-hist-val {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--primary-deep);
+}
+.sci-hist-ts {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* ============================================================================
+   Scholar Search (Google Scholar-Style Scientific Discovery Engine — v357)
+   ============================================================================ */
+
+.scholar-hero-card {
+  margin-bottom: 14px;
+}
+.scholar-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.scholar-lib-open-btn {
+  font-weight: 700 !important;
+  border-color: var(--primary-border) !important;
+  color: var(--primary-deep) !important;
+  background: #fffbeb !important;
+}
+.scholar-search-bar-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.scholar-search-input {
+  flex: 1;
+  font-size: 14px !important;
+  padding: 10px 14px !important;
+}
+.scholar-history-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.scholar-hist-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.scholar-hist-chip {
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.scholar-hist-chip:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+  color: var(--primary-deep);
+}
+.scholar-mode-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
+.scholar-mode-btn {
+  border: 1px solid var(--border-color);
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.scholar-mode-btn:hover {
+  border-color: var(--primary-border);
+  color: var(--primary-deep);
+  background: #fffbeb;
+}
+.scholar-mode-btn.active {
+  background: var(--primary-deep);
+  border-color: var(--primary-deep);
+  color: #ffffff;
+}
+
+.scholar-workbench {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.scholar-filter-sidebar {
+  position: sticky;
+  top: 14px;
+}
+.scholar-filter-sec {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f1ebe0;
+}
+.scholar-filter-sec:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.scholar-filter-heading {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-bottom: 7px;
+}
+.scholar-year-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.scholar-year-btn {
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.scholar-year-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-main);
+}
+.scholar-year-btn.active {
+  background: #fef3c7;
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+.scholar-doctype-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.scholar-doctype-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.scholar-doctype-btn.active {
+  background: var(--primary-deep);
+  border-color: var(--primary-deep);
+  color: #ffffff;
+}
+.scholar-oa-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #065f46;
+  cursor: pointer;
+}
+
+.scholar-context-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 12.5px;
+}
+.scholar-results-status {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.scholar-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.scholar-card {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 15px 17px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.scholar-card:hover {
+  border-color: var(--primary-border);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+.scholar-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.scholar-paper-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #1d4ed8;
+  text-decoration: none;
+  line-height: 1.4;
+}
+.scholar-paper-title:hover {
+  text-decoration: underline;
+  color: var(--primary-deep);
+}
+.scholar-meta-line {
+  font-size: 12.5px;
+  color: #475569;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.scholar-author-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: #047857;
+  font-weight: 600;
+  font-size: inherit;
+  cursor: pointer;
+}
+.scholar-author-link:hover {
+  text-decoration: underline;
+  color: #065f46;
+}
+.scholar-venue-txt {
+  font-style: italic;
+  color: #78350f;
+  font-weight: 600;
+}
+.scholar-card-right-badges {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.scholar-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.scholar-pdf-badge:hover {
+  background: #d1fae5;
+}
+.scholar-arxiv-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.scholar-orcid-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f7fee7;
+  border: 1px solid #bef264;
+  color: #3f6212;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.scholar-abstract-wrap {
+  margin-top: 8px;
+}
+.scholar-abstract-text {
+  margin: 0;
+  font-size: 12.8px;
+  color: #334155;
+  line-height: 1.55;
+}
+.scholar-topic-chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.scholar-topic-pill {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.scholar-topic-pill:hover {
+  border-color: var(--primary-border);
+  background: #fffbeb;
+  color: var(--primary-deep);
+}
+.scholar-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #e2e8f0;
+}
+.scholar-act-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.8px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.scholar-act-btn:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+  color: var(--primary-deep);
+}
+.scholar-act-btn.is-saved,
+.scholar-act-btn.active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #78350f;
+  font-weight: 700;
+}
+.scholar-act-link {
+  font-size: 11.8px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+  margin-left: 4px;
+}
+.scholar-act-link:hover {
+  text-decoration: underline;
+}
+.scholar-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.scholar-metric-pill {
+  background: #fbfaf7;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+}
+.scholar-metric-pill span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.scholar-metric-pill strong {
+  font-size: 15px;
+  color: var(--text-main);
+}
+.scholar-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+.scholar-empty-state {
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 28px 18px;
+  text-align: center;
+}
+.scholar-empty-state.is-error {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+/* Skeleton shimmer */
+.scholar-skel-line {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: scholarSkelShimmer 1.3s ease-in-out infinite;
+}
+@keyframes scholarSkelShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Slide-Over Drawers (Author Profile & My Library) */
+.scholar-drawer-backdrop {
+  justify-content: flex-end !important;
+  align-items: stretch !important;
+  padding: 0 !important;
+}
+.scholar-drawer-panel {
+  width: min(640px, 96vw);
+  height: 100%;
+  background: #ffffff;
+  box-shadow: -8px 0 32px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scholar-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+}
+.scholar-lib-toolbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: #ffffff;
+}
+.scholar-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.scholar-drawer-section {
+  background: #fbfaf7;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.scholar-drawer-sec-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  margin-bottom: 8px;
+}
+.scholar-coauthor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-color);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.scholar-coauthor-chip:hover {
+  border-color: var(--primary);
+  background: #fffbeb;
+}
+.scholar-co-cnt {
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+.scholar-lib-item {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #ffffff;
+}
+
+@media (max-width: 980px) {
+  .pt-pro-insp-cols {
+    grid-template-columns: 1fr;
+  }
+  .sci-calc-layout {
+    grid-template-columns: 1fr;
+  }
+  .scholar-workbench {
+    grid-template-columns: 1fr;
+  }
+  .scholar-filter-sidebar {
+    position: static;
+  }
+  .scholar-year-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

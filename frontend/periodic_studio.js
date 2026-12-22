@@ -6,9 +6,13 @@
 // ============================================================================
 
 const PT_STUDIO_STATE = {
-  activeSubTab: "discover", // "discover" | "dft" | "stoich" | "spec"
+  activeSubTab: "discover", // "discover" | "energy" | "stoich" | "crystal" | "scicalc"
   multiSelectMode: false,
-  heatmapMode: "family",    // "family" | "en" | "radius" | "mass" | "mp" | "mag" | "soc"
+  heatmapMode: "family",    // "family" | "rAtom" | "en" | "ie1" | "mpK" | "rho" | "valence" | "radius" | "mag" | "soc"
+  categoryFilter: "all",    // "all" | "alkali" | "alkaline" | "transition" | "post-transition" | "metalloid" | "nonmetal" | "halogen" | "noble" | "lanthanide" | "actinide"
+  tempModeActive: false,
+  tempK: 298,
+  compareSymbols: [],       // Up to 4 pinned elements for side-by-side comparison
   searchQuery: "",
   selectedSymbols: [],      // Clean start: nothing pre-selected until user picks elements or formula
   sourceFilter: "all",      // "all" | "site" | "atlas" | "mc2d" | "mc3d" | "alexandria"
@@ -1714,7 +1718,8 @@ function renderLiveLiteratureReport() {
 // ============================================================================
 
 function switchToolkitSubTab(subId, btnEl) {
-  PT_STUDIO_STATE.activeSubTab = subId || "discover";
+  const aliasMap = { dft: "crystal", spec: "energy" };
+  PT_STUDIO_STATE.activeSubTab = aliasMap[subId] || subId || "discover";
   const root = document.getElementById("tab-toolkit");
   if (!root) return;
   root.querySelectorAll(".tk-subtab-btn").forEach(b => {
@@ -1727,14 +1732,27 @@ function switchToolkitSubTab(subId, btnEl) {
   if (PT_STUDIO_STATE.activeSubTab === "discover") {
     searchLiveMaterialsCombined(false);
     renderLiveLiteratureReport();
-  }
-  if (PT_STUDIO_STATE.activeSubTab === "dft") {
-    updateDftUnitMatrix("ev");
-    updateEfieldMatrix("va");
-    updateMaeUnitMatrix();
-    updateCrystalBuilder();
+  } else if (PT_STUDIO_STATE.activeSubTab === "energy") {
+    if (typeof updateProEnergyConverter === "function") updateProEnergyConverter("ev");
+    if (typeof updateProPhysicalUnit === "function") {
+      ["length", "pressure", "efield", "force", "mag"].forEach((d, idx) => {
+        const bases = ["ang", "gpa", "va", "eva", "tesla"];
+        updateProPhysicalUnit(d, bases[idx]);
+      });
+    }
+    if (typeof updateBragg === "function") updateBragg("twotheta");
+  } else if (PT_STUDIO_STATE.activeSubTab === "stoich") {
+    if (typeof runProStoichiometryDisplay === "function") runProStoichiometryDisplay();
+    else if (typeof runStoichiometryCalc === "function") runStoichiometryCalc();
+  } else if (PT_STUDIO_STATE.activeSubTab === "crystal") {
+    if (typeof updateProCrystallographyCalc === "function") updateProCrystallographyCalc();
+    if (typeof updateProDopingCalc === "function") updateProDopingCalc("ncell");
     updateBondAndPerovskiteCalc();
     updateMagneticSpinEstimator();
+  } else if (PT_STUDIO_STATE.activeSubTab === "scicalc") {
+    if (typeof initProCalcSuite === "function") {
+      if (typeof renderSciCalcHistory === "function") renderSciCalcHistory();
+    }
   }
 }
 window.switchToolkitSubTab = switchToolkitSubTab;
@@ -1749,16 +1767,210 @@ function togglePtMultiSelectMode() {
 }
 window.togglePtMultiSelectMode = togglePtMultiSelectMode;
 
+function _ptGetRichElByZ(z) {
+  if (typeof PRO_ELEMENT_BY_Z !== "undefined" && PRO_ELEMENT_BY_Z[z]) return PRO_ELEMENT_BY_Z[z];
+  if (typeof ELEMENTS_DATA !== "undefined") return ELEMENTS_DATA.find(x => x.n === z) || null;
+  return null;
+}
+
+function _ptGetRichElBySym(sym) {
+  if (typeof PRO_ELEMENT_BY_SYMBOL !== "undefined" && PRO_ELEMENT_BY_SYMBOL[sym]) return PRO_ELEMENT_BY_SYMBOL[sym];
+  if (typeof ELEMENT_BY_SYMBOL !== "undefined" && ELEMENT_BY_SYMBOL[sym]) return ELEMENT_BY_SYMBOL[sym];
+  return null;
+}
+
 function handlePtCellClick(atomicNumber, evt) {
-  if (typeof ELEMENTS_DATA === "undefined") return;
-  const el = ELEMENTS_DATA.find(x => x.n === atomicNumber);
+  const el = _ptGetRichElByZ(atomicNumber);
   if (!el) return;
-  if (PT_STUDIO_STATE.multiSelectMode || (evt && (evt.ctrlKey || evt.metaKey || evt.shiftKey))) {
+  if (evt && evt.altKey) {
+    toggleElementInCompare(el.s);
+  } else if (PT_STUDIO_STATE.multiSelectMode || (evt && (evt.ctrlKey || evt.metaKey || evt.shiftKey))) {
     toggleElementInBasket(el.s);
   }
   if (typeof inspectElement === "function") inspectElement(atomicNumber);
 }
 window.handlePtCellClick = handlePtCellClick;
+
+function setPtCategoryFilter(catKey) {
+  const next = String(catKey || "all");
+  PT_STUDIO_STATE.categoryFilter = (PT_STUDIO_STATE.categoryFilter === next && next !== "all") ? "all" : next;
+  const sel = document.getElementById("pt-category-select");
+  if (sel) sel.value = PT_STUDIO_STATE.categoryFilter;
+  document.querySelectorAll(".pt-cat-legend-chip").forEach(chip => {
+    chip.classList.toggle("is-cat-active", chip.dataset.cat === PT_STUDIO_STATE.categoryFilter);
+  });
+  applyPtGridOverlays();
+}
+window.setPtCategoryFilter = setPtCategoryFilter;
+
+function togglePtTempSliderMode(forceState = null) {
+  PT_STUDIO_STATE.tempModeActive = forceState !== null ? Boolean(forceState) : !PT_STUDIO_STATE.tempModeActive;
+  const btn = document.getElementById("pt-temp-toggle-btn");
+  const bar = document.getElementById("pt-temp-slider-bar");
+  if (btn) {
+    btn.classList.toggle("active", PT_STUDIO_STATE.tempModeActive);
+    btn.textContent = PT_STUDIO_STATE.tempModeActive ? "🌡️ Phase Slider: ON" : "🌡️ Temp Phase (0–6000 K)";
+  }
+  if (bar) bar.style.display = PT_STUDIO_STATE.tempModeActive ? "flex" : "none";
+  applyPtGridOverlays();
+  if (typeof STATE !== "undefined" && STATE.selectedElement) {
+    renderProElementInspector(_ptGetRichElByZ(STATE.selectedElement.n) || STATE.selectedElement);
+  }
+}
+window.togglePtTempSliderMode = togglePtTempSliderMode;
+
+function onPtTempSliderChange(valK) {
+  const t = Math.max(0, Math.min(6000, Math.round(Number(valK) || 0)));
+  PT_STUDIO_STATE.tempK = t;
+  PT_STUDIO_STATE.tempModeActive = true;
+  const btn = document.getElementById("pt-temp-toggle-btn");
+  const bar = document.getElementById("pt-temp-slider-bar");
+  if (btn) { btn.classList.add("active"); btn.textContent = "🌡️ Phase Slider: ON"; }
+  if (bar) bar.style.display = "flex";
+  const rng = document.getElementById("pt-temp-range");
+  const num = document.getElementById("pt-temp-num");
+  const cLbl = document.getElementById("pt-temp-celsius");
+  if (rng && String(rng.value) !== String(t)) rng.value = String(t);
+  if (num && String(num.value) !== String(t)) num.value = String(t);
+  if (cLbl) cLbl.textContent = `${(t - 273.15).toFixed(1)} °C`;
+  applyPtGridOverlays();
+  if (typeof STATE !== "undefined" && STATE.selectedElement) {
+    renderProElementInspector(_ptGetRichElByZ(STATE.selectedElement.n) || STATE.selectedElement);
+  }
+}
+window.onPtTempSliderChange = onPtTempSliderChange;
+
+// ---------- Element Comparison Tray (Pin 2–4 Elements Side-by-Side) ----------
+
+function toggleElementInCompare(sym) {
+  const s = String(sym || "").trim();
+  if (!s || !_ptGetRichElBySym(s)) return;
+  const idx = PT_STUDIO_STATE.compareSymbols.indexOf(s);
+  if (idx >= 0) {
+    PT_STUDIO_STATE.compareSymbols.splice(idx, 1);
+  } else {
+    if (PT_STUDIO_STATE.compareSymbols.length >= 4) {
+      if (typeof showToast === "function") showToast("Comparison tray holds up to 4 elements. Remove one to pin another.", "warn");
+      return;
+    }
+    PT_STUDIO_STATE.compareSymbols.push(s);
+  }
+  renderPtComparisonTray();
+  applyPtGridOverlays();
+  if (typeof STATE !== "undefined" && STATE.selectedElement) {
+    renderProElementInspector(_ptGetRichElByZ(STATE.selectedElement.n) || STATE.selectedElement);
+  }
+}
+window.toggleElementInCompare = toggleElementInCompare;
+
+function loadPtComparePreset(syms) {
+  PT_STUDIO_STATE.compareSymbols = (syms || []).filter(s => Boolean(_ptGetRichElBySym(s))).slice(0, 4);
+  renderPtComparisonTray();
+  applyPtGridOverlays();
+  document.getElementById("pt-compare-tray")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+window.loadPtComparePreset = loadPtComparePreset;
+
+function clearPtCompareTray() {
+  PT_STUDIO_STATE.compareSymbols = [];
+  renderPtComparisonTray();
+  applyPtGridOverlays();
+  if (typeof STATE !== "undefined" && STATE.selectedElement) {
+    renderProElementInspector(_ptGetRichElByZ(STATE.selectedElement.n) || STATE.selectedElement);
+  }
+}
+window.clearPtCompareTray = clearPtCompareTray;
+
+function renderPtComparisonTray() {
+  const tray = document.getElementById("pt-compare-tray");
+  if (!tray) return;
+  const syms = PT_STUDIO_STATE.compareSymbols;
+  if (!syms.length) {
+    tray.innerHTML = `
+      <div class="pt-compare-empty">
+        <div>
+          <strong style="color:var(--text-main);">Element Comparison Tray</strong>
+          <span style="color:var(--text-muted); margin-left:6px;">Pin 2–4 elements (click <strong>Pin to Compare</strong> in the inspector or <strong>Alt+Click</strong> any tile) for side-by-side doping &amp; alloying analysis.</span>
+        </div>
+        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:11px; color:var(--text-muted); font-weight:600;">Presets:</span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadPtComparePreset(['Mo','W','S','Se'])">Mo · W · S · Se</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadPtComparePreset(['Fe','Co','Ni','Mn'])">Fe · Co · Ni · Mn</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadPtComparePreset(['Bi','Na','Ti','O'])">Bi · Na · Ti · O</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadPtComparePreset(['Si','Ge','Sn','Pb'])">Si · Ge · Sn · Pb</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const els = syms.map(s => _ptGetRichElBySym(s)).filter(Boolean);
+  const fmt = (v, unit = "") => (v === null || v === undefined || v === "") ? "—" : `${v}${unit ? " " + unit : ""}`;
+  const propsSpec = [
+    ["Atomic number (Z)", e => e.n],
+    ["Standard atomic weight", e => `${e.m} g/mol`],
+    ["Category", e => e.catLabel || e.cat],
+    ["Group · Period · Block", e => `G${e.g} · P${e.period || e.p} · ${e.block || "—"}-block`],
+    ["Phase at STP", e => e.phaseStp || "—"],
+    ["Electron configuration", e => `<code>${escapeHtml(e.conf || "—")}</code>`],
+    ["Valence electrons", e => fmt(e.valence)],
+    ["Oxidation states", e => escapeHtml(e.ox || "—")],
+    ["Pauling electronegativity (χ)", e => fmt(e.en)],
+    ["Electron affinity", e => e.eaKj !== null && e.eaKj !== undefined ? `${e.eaKj} kJ/mol (${e.eaEv} eV)` : "—"],
+    ["1st / 2nd / 3rd ionization (eV)", e => Array.isArray(e.ie) ? e.ie.map(v => v !== null ? v.toFixed(2) : "—").join(" / ") : "—"],
+    ["Atomic / Covalent / vdW radius", e => `${fmt(e.rAtom)} / ${fmt(e.rCov)} / ${fmt(e.rVdw)} pm`],
+    ["Crystal structure", e => escapeHtml(e.crys || "—")],
+    ["Lattice constants", e => escapeHtml(e.lattice || (e.a ? `a=${e.a} Å` : "—"))],
+    ["Density", e => fmt(e.rho, "g/cm³")],
+    ["Melting point", e => e.mpK !== null ? `${e.mpK} K (${e.mp} °C)` : "—"],
+    ["Boiling point", e => e.bpK !== null ? `${e.bpK} K (${e.bp} °C)` : "—"],
+    ["Thermal conductivity", e => fmt(e.kTherm, "W/(m·K)")],
+    ["Magnetic ordering", e => escapeHtml(e.mag || "—")]
+  ];
+
+  const headerCells = els.map(e => `
+    <th>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+        <span style="display:inline-flex; align-items:center; gap:6px;">
+          <span class="cat-${e.cat}" style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:6px; font-weight:800; font-size:12px;">${e.s}</span>
+          <span>${escapeHtml(e.name)} <small style="color:var(--text-muted); font-weight:500;">(Z=${e.n})</small></span>
+        </span>
+        <button type="button" class="castep-job-icon-btn del" onclick="toggleElementInCompare('${e.s}')" title="Remove ${e.s}">✕</button>
+      </div>
+    </th>
+  `).join("");
+
+  const rowsHtml = propsSpec.map(([label, getter]) => `
+    <tr>
+      <td style="font-weight:600; color:var(--text-secondary); white-space:nowrap;">${label}</td>
+      ${els.map(e => `<td>${getter(e)}</td>`).join("")}
+    </tr>
+  `).join("");
+
+  tray.innerHTML = `
+    <div class="pt-compare-card">
+      <div class="pt-compare-hdr">
+        <div>
+          <strong>Side-by-Side Element Comparison (${els.length}/4)</strong>
+          <span style="font-size:11.5px; color:var(--text-muted); margin-left:6px;">Compare radii, valence, electronegativity &amp; lattice compatibility for doping and heterostructures</span>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="clearPtCompareTray()">Clear tray</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="data-table pt-compare-table">
+          <thead>
+            <tr>
+              <th style="min-width:190px;">Property</th>
+              ${headerCells}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+window.renderPtComparisonTray = renderPtComparisonTray;
 
 function toggleElementInBasket(sym) {
   const s = String(sym || "").trim();
@@ -1855,56 +2067,87 @@ function _ptInterpolateHeatmap(t) {
 
 function applyPtGridOverlays() {
   const grid = document.getElementById("periodic-table-grid");
-  if (!grid || typeof ELEMENTS_DATA === "undefined") return;
+  const dataset = (typeof PRO_ELEMENTS_DATA !== "undefined" && PRO_ELEMENTS_DATA.length)
+    ? PRO_ELEMENTS_DATA
+    : (typeof ELEMENTS_DATA !== "undefined" ? ELEMENTS_DATA : []);
+  if (!grid || !dataset.length) return;
+
   const q = PT_STUDIO_STATE.searchQuery;
   const mode = PT_STUDIO_STATE.heatmapMode;
+  const catF = PT_STUDIO_STATE.categoryFilter || "all";
+  const tempOn = Boolean(PT_STUDIO_STATE.tempModeActive);
+  const tempK = Number(PT_STUDIO_STATE.tempK ?? 298);
   const selSet = new Set(PT_STUDIO_STATE.selectedSymbols);
+  const cmpSet = new Set(PT_STUDIO_STATE.compareSymbols);
   const legendBox = document.getElementById("pt-heatmap-legend");
 
   const modeMeta = {
-    family: { text: "Chemical Family View — Click any tile to inspect, Ctrl+Click (or Multi-Select) to add to Live Material Search.", bar: "" },
-    en:     { min: 0.7, max: 3.98, unit: "χ (Pauling)", get: e => e.en },
-    radius: { min: 28,  max: 250,  unit: "pm (Covalent r)", get: e => getPtExtProp(e.s).rCov },
-    mass:   { min: 1,   max: 244,  unit: "g/mol", get: e => e.m },
-    mp:     { min: -270, max: 3550, unit: "°C (Melting Pt)", get: e => e.mp },
-    mag:    { text: "Spin-Bearing Elements Highlighted: V–Ni (3d) & Nd–Er (4f).", bar: "" },
-    soc:    { text: "Strong Spin–Orbit Coupling Elements Highlighted (Heavy 4d/5d/p-block).", bar: "" }
+    family:  { text: "Chemical category view — Click any element to inspect, Ctrl+Click for Material Basket, Alt+Click to pin to Comparison Tray." },
+    rAtom:   { min: 31,   max: 300,  unit: "Atomic radius (pm)", get: e => e.rAtom },
+    radius:  { min: 28,   max: 250,  unit: "Covalent radius (pm)", get: e => e.rCov ?? getPtExtProp(e.s).rCov },
+    en:      { min: 0.7,  max: 3.98, unit: "Pauling electronegativity (χ)", get: e => e.en },
+    ie1:     { min: 3.89, max: 24.6, unit: "1st ionization energy (eV)", get: e => e.ie1 },
+    mpK:     { min: 14,   max: 3823, unit: "Melting point (K)", get: e => e.mpK },
+    rho:     { min: 0.01, max: 22.6, unit: "Density (g/cm³)", get: e => e.rho, log: true },
+    valence: { min: 1,    max: 16,   unit: "Valence electrons", get: e => e.valence ?? getPtExtProp(e.s).val },
+    mag:     { text: "Spin-bearing elements highlighted: 3d transition metals (V–Ni) and 4f lanthanides (Nd–Er)." },
+    soc:     { text: "Strong spin–orbit coupling elements highlighted (heavy 4d/5d/p-block, Z ≥ 41)." }
   };
 
-  if (legendBox) {
-    const mm = modeMeta[mode] || modeMeta.family;
-    if (Number.isFinite(mm.min)) {
-      legendBox.innerHTML = `<span style="font-weight:700;">Heatmap: ${escapeHtml(mm.unit)}</span>
-        <span style="font-size:10.5px; color:#64748b;">${mm.min}</span>
-        <span class="pt-heat-bar"></span>
-        <span style="font-size:10.5px; color:#64748b;">${mm.max}</span>`;
-    } else {
-      legendBox.textContent = mm.text;
-    }
-  }
+  let solidCnt = 0, liquidCnt = 0, gasCnt = 0, unkCnt = 0;
 
-  const exactSymMatch = q && ELEMENTS_DATA.some(e => e.s.toLowerCase() === q);
+  const exactSymMatch = q && dataset.some(e => e.s.toLowerCase() === q);
   grid.querySelectorAll(".pt-cell[data-sym]").forEach(cell => {
     const sym = cell.dataset.sym;
     const z = parseInt(cell.dataset.z, 10);
-    const el = ELEMENTS_DATA.find(x => x.n === z);
+    const el = _ptGetRichElByZ(z);
     if (!el) return;
     const ex = getPtExtProp(sym);
 
     cell.classList.toggle("pt-cell-selected", selSet.has(sym));
+    cell.classList.toggle("pt-cell-compared", cmpSet.has(sym));
+
+    const matchesCat = catF === "all" || el.cat === catF;
     const matchesQ = !q || (exactSymMatch
       ? (el.s.toLowerCase() === q || el.name.toLowerCase().startsWith(q))
-      : (el.s.toLowerCase().includes(q) || el.name.toLowerCase().includes(q) || String(el.n) === q || el.cat.toLowerCase().includes(q) || el.crys.toLowerCase().includes(q)));
-    cell.classList.toggle("pt-cell-dim", Boolean(q && !matchesQ));
+      : (el.s.toLowerCase().includes(q) || el.name.toLowerCase().includes(q) || String(el.n) === q || (el.catLabel || el.cat).toLowerCase().includes(q) || (el.crys || "").toLowerCase().includes(q)));
+    cell.classList.toggle("pt-cell-dim", Boolean((q && !matchesQ) || !matchesCat));
 
     cell.style.background = "";
     cell.style.color = "";
+    cell.style.borderColor = "";
     const enSpan = cell.querySelector(".pt-en");
 
-    if (mode === "mag") {
+    if (tempOn && typeof getElementPhaseAtTempK === "function") {
+      const ph = getElementPhaseAtTempK(el, tempK);
+      if (ph === "Solid") {
+        solidCnt++;
+        cell.style.background = "#e0e7ff";
+        cell.style.color = "#1e3a8a";
+        cell.style.borderColor = "#a5b4fc";
+        if (enSpan) enSpan.textContent = "S";
+      } else if (ph === "Liquid") {
+        liquidCnt++;
+        cell.style.background = "#fed7aa";
+        cell.style.color = "#9a3412";
+        cell.style.borderColor = "#fb923c";
+        if (enSpan) enSpan.textContent = "L";
+      } else if (ph === "Gas") {
+        gasCnt++;
+        cell.style.background = "#d1fae5";
+        cell.style.color = "#065f46";
+        cell.style.borderColor = "#6ee7b7";
+        if (enSpan) enSpan.textContent = "G";
+      } else {
+        unkCnt++;
+        cell.style.background = "#f1f5f9";
+        cell.style.color = "#64748b";
+        if (enSpan) enSpan.textContent = "?";
+      }
+    } else if (mode === "mag") {
       cell.style.background = ex.isMagnetic ? "linear-gradient(135deg, #fee2e2, #fecaca)" : "#f8fafc";
       cell.style.color = ex.isMagnetic ? "#991b1b" : "#94a3b8";
-      if (enSpan) enSpan.textContent = ex.isMagnetic ? "Spin" : `${ex.val}e`;
+      if (enSpan) enSpan.textContent = ex.isMagnetic ? "Spin" : `${el.valence ?? ex.val}e`;
     } else if (mode === "soc") {
       cell.style.background = ex.isHeavySoc ? "linear-gradient(135deg, #ede9fe, #ddd6fe)" : "#f8fafc";
       cell.style.color = ex.isHeavySoc ? "#5b21b6" : "#94a3b8";
@@ -1912,21 +2155,52 @@ function applyPtGridOverlays() {
     } else if (modeMeta[mode] && Number.isFinite(modeMeta[mode].min)) {
       const mm = modeMeta[mode];
       const v = mm.get(el);
-      if (v === null || !Number.isFinite(v)) {
+      if (v === null || v === undefined || !Number.isFinite(v)) {
         cell.style.background = "#f1f5f9";
         cell.style.color = "#64748b";
         if (enSpan) enSpan.textContent = "—";
       } else {
-        const t = (v - mm.min) / Math.max(1e-6, mm.max - mm.min);
+        let t;
+        if (mm.log) {
+          const lv = Math.log10(Math.max(mm.min, v));
+          t = (lv - Math.log10(mm.min)) / Math.max(1e-6, Math.log10(mm.max) - Math.log10(mm.min));
+        } else {
+          t = (v - mm.min) / Math.max(1e-6, mm.max - mm.min);
+        }
         const col = _ptInterpolateHeatmap(t);
         cell.style.background = col.bg;
         cell.style.color = col.fg;
-        if (enSpan) enSpan.textContent = mode === "radius" ? `${Math.round(v)}` : (Math.abs(v) >= 100 ? `${Math.round(v)}` : v.toFixed(1));
+        if (enSpan) {
+          if (mode === "rAtom" || mode === "radius" || mode === "mpK" || mode === "valence") enSpan.textContent = `${Math.round(v)}`;
+          else enSpan.textContent = Math.abs(v) >= 100 ? `${Math.round(v)}` : v.toFixed(1);
+        }
       }
     } else {
       if (enSpan) enSpan.textContent = el.en !== null ? el.en.toFixed(1) : "-";
     }
   });
+
+  if (legendBox) {
+    if (tempOn) {
+      legendBox.innerHTML = `
+        <span style="font-weight:700; color:#0f172a;">Phase state at ${tempK} K (${(tempK - 273.15).toFixed(1)} °C):</span>
+        <span class="pt-phase-pill is-solid">Solid (${solidCnt})</span>
+        <span class="pt-phase-pill is-liquid">Liquid (${liquidCnt})</span>
+        <span class="pt-phase-pill is-gas">Gas (${gasCnt})</span>
+        ${unkCnt ? `<span class="pt-phase-pill is-unk">Unknown (${unkCnt})</span>` : ""}
+      `;
+    } else {
+      const mm = modeMeta[mode] || modeMeta.family;
+      if (Number.isFinite(mm.min)) {
+        legendBox.innerHTML = `<span style="font-weight:700;">Heatmap: ${escapeHtml(mm.unit)}</span>
+          <span style="font-size:10.5px; color:#64748b;">${mm.min}</span>
+          <span class="pt-heat-bar"></span>
+          <span style="font-size:10.5px; color:#64748b;">${mm.max}</span>`;
+      } else {
+        legendBox.textContent = mm.text;
+      }
+    }
+  }
 }
 
 function renderPtBasketAndHighlights() {
@@ -1944,42 +2218,109 @@ function renderPtBasketAndHighlights() {
     </span>
   `).join("");
 }
+window.renderPtBasketAndHighlights = renderPtBasketAndHighlights;
 
-function enhanceElementInspector(el) {
+function renderProElementInspector(rawEl) {
   const box = document.getElementById("element-inspector");
-  if (!box || !el) return;
+  if (!box || !rawEl) return;
+  const el = _ptGetRichElByZ(rawEl.n) || rawEl;
   const ex = getPtExtProp(el.s);
   const inBasket = PT_STUDIO_STATE.selectedSymbols.includes(el.s);
+  const inCmp = PT_STUDIO_STATE.compareSymbols.includes(el.s);
+  const fmt = (v, u = "") => (v === null || v === undefined || v === "") ? "—" : `${v}${u ? " " + u : ""}`;
+  const phaseNow = PT_STUDIO_STATE.tempModeActive && typeof getElementPhaseAtTempK === "function"
+    ? `${getElementPhaseAtTempK(el, PT_STUDIO_STATE.tempK)} at ${PT_STUDIO_STATE.tempK} K`
+    : (el.phaseStp || "—");
+  const ieList = Array.isArray(el.ie)
+    ? el.ie.map((v, idx) => `<span class="pt-ie-chip">IE<sub>${idx + 1}</sub>: <strong>${v !== null ? v.toFixed(2) + " eV" : "—"}</strong></span>`).join(" ")
+    : "—";
 
-  let extraEl = box.querySelector(".pt-inspector-extras");
-  if (!extraEl) {
-    extraEl = document.createElement("div");
-    extraEl.className = "pt-inspector-extras";
-    box.appendChild(extraEl);
-  }
-  extraEl.innerHTML = `
-    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; width:100%; border-top:1px dashed #cbd5e1; padding-top:10px; margin-top:4px; justify-content:space-between;">
-      <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:12px; color:#334155;">
-        <span><strong>Covalent r:</strong> ${ex.rCov} pm</span>
-        <span>•</span>
-        <span><strong>Ionic r:</strong> ${ex.rIon} pm</span>
-        <span>•</span>
-        <span><strong>Valence e⁻:</strong> ${ex.val}</span>
-        ${ex.isMagnetic ? `<span class="badge badge-amber" style="font-size:10.5px;">🧲 Spin-Bearing</span>` : ""}
-        ${ex.isHeavySoc ? `<span class="badge badge-purple" style="font-size:10.5px; background:#ede9fe; color:#5b21b6; border-color:#ddd6fe;">⚡ Strong SOC (Z=${el.n})</span>` : ""}
+  box.innerHTML = `
+    <div class="pt-pro-inspector">
+      <div class="pt-pro-insp-head">
+        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+          <div class="cat-${el.cat} pt-pro-tile-lg">
+            <div style="font-size:11px; font-weight:700; opacity:0.85;">${el.n}</div>
+            <div style="font-size:26px; font-weight:800; line-height:1;">${el.s}</div>
+            <div style="font-size:10px; font-weight:600; opacity:0.85;">${el.m}</div>
+          </div>
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <h3 style="margin:0; font-size:19px; font-weight:800; color:var(--text-main);">${escapeHtml(el.name)} (${el.s})</h3>
+              <span class="badge cat-${el.cat}" style="font-size:11.5px;">${escapeHtml(el.catLabel || el.cat)}</span>
+              <span class="badge badge-slate" style="font-size:11.5px;">Group ${el.g} · Period ${el.period || el.p} · ${el.block || "—"}-block</span>
+              <span class="badge badge-amber" style="font-size:11.5px;">Phase: ${escapeHtml(phaseNow)}</span>
+              ${ex.isMagnetic ? `<span class="badge badge-amber" style="font-size:11px;">🧲 Spin-bearing</span>` : ""}
+              ${ex.isHeavySoc ? `<span class="badge badge-purple" style="font-size:11px; background:#ede9fe; color:#5b21b6; border-color:#ddd6fe;">⚡ Strong SOC</span>` : ""}
+            </div>
+            <div style="font-size:12.5px; color:var(--text-secondary); margin-top:5px;">
+              <strong>Standard atomic weight:</strong> ${el.m} g/mol &nbsp;·&nbsp;
+              <strong>STP phase:</strong> ${escapeHtml(el.phaseStp || "—")} &nbsp;·&nbsp;
+              <strong>Valence electrons:</strong> ${fmt(el.valence ?? ex.val)} &nbsp;·&nbsp;
+              <strong>Magnetic ordering:</strong> ${escapeHtml(el.mag || "—")}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn btn-outline btn-sm ${inCmp ? "pt-btn-active" : ""}" onclick="toggleElementInCompare('${escapeHtml(el.s)}')" title="Pin up to 4 elements for side-by-side comparison">
+            ${inCmp ? `✓ Pinned (${PT_STUDIO_STATE.compareSymbols.length}/4)` : `📌 Pin to Compare`}
+          </button>
+          <button type="button" class="btn btn-outline btn-sm ${inBasket ? "pt-btn-active" : ""}" onclick="toggleElementInBasket('${escapeHtml(el.s)}')">
+            ${inBasket ? `✓ In Basket` : `+ Material Basket`}
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" style="border-color:#0f766e; color:#0f766e;" onclick="findMaterialsWithElement('${escapeHtml(el.s)}')">
+            🔍 Materials DB
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="appendElementToFormula('${escapeHtml(el.s)}')">
+            + Append to Formula
+          </button>
+        </div>
       </div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-outline btn-sm ${inBasket ? "pt-btn-active" : ""}" onclick="toggleElementInBasket('${escapeHtml(el.s)}')">
-          ${inBasket ? `✓ ${el.s} in Basket` : `+ Add ${el.s} to Search Basket`}
-        </button>
-        <button type="button" class="btn btn-outline btn-sm" style="border-color:#0f766e; color:#0f766e;" onclick="findMaterialsWithElement('${escapeHtml(el.s)}')">
-          🔍 Live DB Search (${escapeHtml(el.s)})
-        </button>
+
+      <div class="pt-pro-insp-cols">
+        <div class="pt-pro-insp-card">
+          <div class="pt-pro-insp-sec-title">Electronic properties</div>
+          <div class="pt-pro-kv"><span>Noble-gas config</span><code>${escapeHtml(el.conf || "—")}</code></div>
+          <div class="pt-pro-kv"><span>Full configuration</span><code style="font-size:11px;">${escapeHtml(el.fullConf || el.conf || "—")}</code></div>
+          <div class="pt-pro-kv"><span>Valence electrons</span><strong>${fmt(el.valence ?? ex.val)}</strong></div>
+          <div class="pt-pro-kv"><span>Oxidation states</span><strong>${escapeHtml(el.ox || "—")}</strong></div>
+          <div class="pt-pro-kv"><span>Pauling electronegativity (χ)</span><strong>${fmt(el.en)}</strong></div>
+          <div class="pt-pro-kv"><span>Electron affinity</span><strong>${el.eaKj !== null && el.eaKj !== undefined ? `${el.eaKj} kJ/mol (${el.eaEv} eV)` : "—"}</strong></div>
+          <div class="pt-pro-kv" style="flex-direction:column; align-items:flex-start; gap:4px;">
+            <span>Ionization energies (1st – 3rd)</span>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">${ieList}</div>
+          </div>
+        </div>
+
+        <div class="pt-pro-insp-card">
+          <div class="pt-pro-insp-sec-title">Structural &amp; atomic radii</div>
+          <div class="pt-pro-kv"><span>Atomic radius</span><strong>${fmt(el.rAtom, "pm")}</strong></div>
+          <div class="pt-pro-kv"><span>Covalent radius</span><strong>${fmt(el.rCov ?? ex.rCov, "pm")}</strong></div>
+          <div class="pt-pro-kv"><span>van der Waals radius</span><strong>${fmt(el.rVdw, "pm")}</strong></div>
+          <div class="pt-pro-kv"><span>Shannon ionic radius (VI)</span><strong>${fmt(ex.rIon, "pm")}</strong></div>
+          <div class="pt-pro-kv"><span>Crystal structure</span><strong>${escapeHtml(el.crys || "—")}</strong></div>
+          <div class="pt-pro-kv"><span>Lattice constants</span><strong>${escapeHtml(el.lattice || (el.a ? `a = ${el.a} Å` : "—"))}</strong></div>
+        </div>
+
+        <div class="pt-pro-insp-card">
+          <div class="pt-pro-insp-sec-title">Physical &amp; thermal properties</div>
+          <div class="pt-pro-kv"><span>Density (STP)</span><strong>${fmt(el.rho, "g/cm³")}</strong></div>
+          <div class="pt-pro-kv"><span>Melting point</span><strong>${el.mpK !== null ? `${el.mpK} K (${el.mp} °C)` : "—"}</strong></div>
+          <div class="pt-pro-kv"><span>Boiling point</span><strong>${el.bpK !== null ? `${el.bpK} K (${el.bp} °C)` : "—"}</strong></div>
+          <div class="pt-pro-kv"><span>Thermal conductivity</span><strong>${fmt(el.kTherm, "W/(m·K)")}</strong></div>
+          <div class="pt-pro-kv"><span>Magnetic ordering</span><strong>${escapeHtml(el.mag || "—")}</strong></div>
+          <div class="pt-pro-kv"><span>Phase at STP</span><strong>${escapeHtml(el.phaseStp || "—")}</strong></div>
+        </div>
       </div>
     </div>
   `;
 }
+
+function enhanceElementInspector(el) {
+  renderProElementInspector(el);
+}
 window.enhanceElementInspector = enhanceElementInspector;
+window.renderProElementInspector = renderProElementInspector;
 
 // ============================================================================
 // Modern Physics, DFT, Crystal, Strain, Goldschmidt & Magnetism Calculators
@@ -2177,8 +2518,13 @@ function updateMagneticSpinEstimator() {
 window.updateMagneticSpinEstimator = updateMagneticSpinEstimator;
 
 function initPeriodicStudio() {
+  if (typeof syncLegacyElementsGlobals === "function") syncLegacyElementsGlobals();
   renderPtBasketAndHighlights();
+  renderPtComparisonTray();
   renderPtLitSuggestions();
+  if (typeof STATE !== "undefined" && !STATE.selectedElement && typeof inspectElement === "function") {
+    inspectElement(42); // Default to Mo (Molybdenum) for instant rich scientific showcase
+  }
   const isActive = Boolean(document.querySelector("#tab-toolkit.active"));
   searchLiveMaterialsCombined(isActive && _ptHasActiveMatCriteria() && PT_STUDIO_STATE.matCache.size === 0);
   if (isActive && PT_STUDIO_STATE.litState.query && PT_STUDIO_STATE.litCache.size === 0) {
@@ -2188,6 +2534,7 @@ function initPeriodicStudio() {
   }
   if (!PT_STUDIO_STATE.initialized) {
     PT_STUDIO_STATE.initialized = true;
+    if (typeof initProCalcSuite === "function") initProCalcSuite();
     updateDftUnitMatrix("ev");
     updateEfieldMatrix("va");
     updateMaeUnitMatrix();

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=356"
-    onerror="this.href='/static/styles.css?v=356'" />
+  <link rel="stylesheet" href="styles.css?v=357"
+    onerror="this.href='/static/styles.css?v=357'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -183,6 +183,7 @@
             <option value="toolkit">⚛️ Periodic Table &amp; Calc</option>
           </optgroup>
           <optgroup label="📚 Research &amp; Writing">
+            <option value="scholar">🔎 Scholar Search</option>
             <option value="literature">📚 References (Literature)</option>
             <option value="manuscript">🎯 Journal &amp; Plagiarism</option>
             <option value="weekly-report" class="admin-only">📽️ Weekly Report (PPTX)</option>
@@ -310,6 +311,14 @@
             <span class="nav-icon">📚</span> Research &amp; Writing <span class="nav-caret">▾</span>
           </button>
           <div class="nav-dropdown-menu" role="menu">
+            <a class="nav-drop-item" role="menuitem" data-tab="scholar" href="?tab=research/scholar"
+              onclick="return handleNavTabClick(event, 'scholar', this)">
+              <span class="nav-drop-icon">🔎</span>
+              <span class="nav-drop-text">
+                <span class="nav-drop-title">Scholar Search</span>
+                <span class="nav-drop-desc">OpenAlex &amp; Crossref Papers, Scientists, Topics &amp; Venues</span>
+              </span>
+            </a>
             <a class="nav-drop-item" role="menuitem" data-tab="literature" href="?tab=research/references"
               onclick="return handleNavTabClick(event, 'literature', this)">
               <span class="nav-drop-icon">📚</span>
@@ -11255,42 +11264,61 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">⚛️ Interactive Periodic Table, Property Heatmap &amp; Element Selector</div>
+              <div class="card-title">⚛️ Interactive Periodic Table, Property Heatmap &amp; Element Inspector (Z = 1–118)</div>
               <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">
-                Inspect crystallographic &amp; electronic properties, visualize property heatmaps across Z = 1–118, or <strong>Ctrl+Click</strong> / enable <strong>Multi-Select</strong> to discover &amp; screen materials.
+                Click any element for full electronic, structural &amp; physical data · <strong>Ctrl+Click</strong> for Materials Search Basket · <strong>Alt+Click</strong> to pin to Comparison Tray.
               </div>
             </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:11px;">
-              <span class="badge cat-alkali">Alkali</span>
-              <span class="badge cat-alkaline">Alkaline</span>
-              <span class="badge cat-transition">Transition Metal</span>
-              <span class="badge cat-metalloid">Metalloid</span>
-              <span class="badge cat-nonmetal">Nonmetal</span>
-              <span class="badge cat-halogen">Halogen</span>
-              <span class="badge cat-noble">Noble Gas</span>
-              <span class="badge cat-lanthanide">Lanthanide</span>
-              <span class="badge cat-actinide">Actinide</span>
+            <div style="display:flex; gap:5px; flex-wrap:wrap; font-size:11px;">
+              <button type="button" class="badge cat-alkali pt-cat-legend-chip" data-cat="alkali" onclick="setPtCategoryFilter('alkali')">Alkali</button>
+              <button type="button" class="badge cat-alkaline pt-cat-legend-chip" data-cat="alkaline" onclick="setPtCategoryFilter('alkaline')">Alkaline</button>
+              <button type="button" class="badge cat-transition pt-cat-legend-chip" data-cat="transition" onclick="setPtCategoryFilter('transition')">Transition metal</button>
+              <button type="button" class="badge cat-post-transition pt-cat-legend-chip" data-cat="post-transition" onclick="setPtCategoryFilter('post-transition')">Post-transition</button>
+              <button type="button" class="badge cat-metalloid pt-cat-legend-chip" data-cat="metalloid" onclick="setPtCategoryFilter('metalloid')">Metalloid</button>
+              <button type="button" class="badge cat-nonmetal pt-cat-legend-chip" data-cat="nonmetal" onclick="setPtCategoryFilter('nonmetal')">Nonmetal</button>
+              <button type="button" class="badge cat-halogen pt-cat-legend-chip" data-cat="halogen" onclick="setPtCategoryFilter('halogen')">Halogen</button>
+              <button type="button" class="badge cat-noble pt-cat-legend-chip" data-cat="noble" onclick="setPtCategoryFilter('noble')">Noble gas</button>
+              <button type="button" class="badge cat-lanthanide pt-cat-legend-chip" data-cat="lanthanide" onclick="setPtCategoryFilter('lanthanide')">Lanthanide</button>
+              <button type="button" class="badge cat-actinide pt-cat-legend-chip" data-cat="actinide" onclick="setPtCategoryFilter('actinide')">Actinide</button>
             </div>
           </div>
 
           <div class="pt-toolbar">
             <div class="pt-toolbar-group">
-              <input type="text" id="pt-search-input" class="pt-ctrl-input" style="min-width:190px;"
-                placeholder="🔍 Find element (e.g. Mo, Si, 42, HCP)..." oninput="onPtSearchInput(this.value)" />
-              <select id="pt-heatmap-select" class="pt-ctrl-select" onchange="onPtHeatmapChange(this.value)" title="Color periodic table tiles by property">
-                <option value="family" selected>Color: Chemical Family</option>
-                <option value="en">Heatmap: Electronegativity (χ)</option>
-                <option value="radius">Heatmap: Covalent Radius (pm)</option>
-                <option value="mass">Heatmap: Atomic Mass (g/mol)</option>
-                <option value="mp">Heatmap: Melting Point (°C)</option>
-                <option value="mag">Highlight: 3d/4f Spin Elements</option>
-                <option value="soc">Highlight: Strong SOC (Z ≥ 50)</option>
+              <input type="text" id="pt-search-input" class="pt-ctrl-input" style="min-width:175px;"
+                placeholder="🔍 Find element (Mo, 42, HCP)..." oninput="onPtSearchInput(this.value)" />
+              <select id="pt-category-select" class="pt-ctrl-select" onchange="setPtCategoryFilter(this.value)" title="Filter elements by chemical group">
+                <option value="all" selected>Group: All categories</option>
+                <option value="alkali">Alkali metals</option>
+                <option value="alkaline">Alkaline earth metals</option>
+                <option value="transition">Transition metals</option>
+                <option value="post-transition">Post-transition metals</option>
+                <option value="metalloid">Metalloids</option>
+                <option value="nonmetal">Reactive nonmetals</option>
+                <option value="halogen">Halogens</option>
+                <option value="noble">Noble gases</option>
+                <option value="lanthanide">Lanthanides</option>
+                <option value="actinide">Actinides</option>
               </select>
+              <select id="pt-heatmap-select" class="pt-ctrl-select" onchange="onPtHeatmapChange(this.value)" title="Color periodic table tiles by property">
+                <option value="family" selected>Color: Category</option>
+                <option value="rAtom">Heatmap: Atomic radius (pm)</option>
+                <option value="en">Heatmap: Electronegativity (χ)</option>
+                <option value="ie1">Heatmap: 1st ionization energy (eV)</option>
+                <option value="mpK">Heatmap: Melting point (K)</option>
+                <option value="rho">Heatmap: Density (g/cm³)</option>
+                <option value="valence">Heatmap: Valence electrons</option>
+                <option value="radius">Heatmap: Covalent radius (pm)</option>
+                <option value="mag">Highlight: 3d/4f spin elements</option>
+                <option value="soc">Highlight: Strong SOC (Z ≥ 41)</option>
+              </select>
+              <button type="button" id="pt-temp-toggle-btn" class="btn btn-outline btn-sm"
+                onclick="togglePtTempSliderMode()" title="Highlight Solid / Liquid / Gas states across 0–6000 K">🌡️ Temp Phase (0–6000 K)</button>
               <button type="button" id="pt-multiselect-btn" class="btn btn-outline btn-sm"
                 onclick="togglePtMultiSelectMode()" title="Toggle click mode to build an element discovery basket">🎯 Multi-Select Mode</button>
             </div>
             <div class="pt-toolbar-group">
-              <span style="font-size:11px; font-weight:700; color:#64748b;">Quick Pick:</span>
+              <span style="font-size:11px; font-weight:700; color:#64748b;">Quick pick:</span>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('janus_demo')">MoSiNP (Janus)</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('fgt_demo')">FeGeTe (2D Mag)</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="ptQuickPickGroup('tm3d')">3d Magnets</button>
@@ -11301,11 +11329,33 @@
             </div>
           </div>
 
+          <!-- Interactive Temperature Phase Slider (0 K – 6000 K) -->
+          <div id="pt-temp-slider-bar" class="pt-temp-bar" style="display:none;">
+            <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:240px;">
+              <label for="pt-temp-range" style="font-size:12px; font-weight:700; color:#78350f; white-space:nowrap;">🌡️ Temperature:</label>
+              <input type="range" id="pt-temp-range" min="0" max="6000" step="1" value="298" style="flex:1; accent-color:var(--primary);"
+                oninput="onPtTempSliderChange(this.value)" />
+              <input type="number" id="pt-temp-num" min="0" max="6000" step="10" value="298" class="pt-ctrl-input" style="width:76px; font-weight:700; text-align:center;"
+                oninput="onPtTempSliderChange(this.value)" />
+              <span style="font-size:12px; font-weight:700; color:#0f172a;">K</span>
+              <span id="pt-temp-celsius" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">(24.9 °C)</span>
+            </div>
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(4)">4 K</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(77)">77 K</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(298)">298 K (STP)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(1000)">1000 K</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(2500)">2500 K</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="onPtTempSliderChange(4500)">4500 K</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="togglePtTempSliderMode(false)" title="Exit temperature phase mode">✕ Off</button>
+            </div>
+          </div>
+
           <div id="pt-heatmap-legend" style="display:flex; align-items:center; gap:8px; font-size:11.5px; color:#475569; margin-bottom:8px; flex-wrap:wrap;"></div>
 
           <div class="mobile-only"
             style="font-size:11.5px; color:#475569; background:#f1f5f9; border:1px dashed #cbd5e1; padding:6px 10px; border-radius:6px; margin-bottom:10px; text-align:center;">
-            👉 <strong>Vuốt ngang</strong> để xem toàn bộ 18 nhóm &amp; các nguyên tố (Swipe horizontally to view all 18 groups)
+            👉 <strong>Swipe horizontally</strong> to view all 18 groups &amp; 118 elements
           </div>
 
           <div class="ptable-wrapper">
@@ -11313,21 +11363,26 @@
           </div>
 
           <div id="element-inspector"
-            style="margin-top:16px; padding:16px; border-radius:10px; background:#f8fafc; border:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+            style="margin-top:16px; padding:16px; border-radius:12px; background:#fbfaf7; border:1px solid var(--border-color);">
           </div>
+
+          <!-- Element Comparison Tray (Pin 2-4 Elements Side-by-Side) -->
+          <div id="pt-compare-tray" style="margin-top:12px;"></div>
         </div>
 
-        <!-- Workbench Navigation Tabs for Periodic Table Studio -->
+        <!-- Workbench Navigation Tabs for Periodic Table & Pro Calculator Suite -->
         <div class="pd-subtab-header-row pt-workbench-row" style="margin-bottom:14px;">
-          <div class="pd-subtab-bar pt-workbench-bar" role="tablist" aria-label="Periodic Studio Workbench">
+          <div class="pd-subtab-bar pt-workbench-bar" role="tablist" aria-label="Periodic &amp; Scientific Calculator Suite">
             <button type="button" class="pd-subtab-btn tk-subtab-btn active" data-tk-sub="discover"
               onclick="switchToolkitSubTab('discover', this)">🔍 Materials &amp; Literature</button>
-            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="dft"
-              onclick="switchToolkitSubTab('dft', this)">🧪 DFT, Crystal &amp; Magnetism</button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="energy"
+              onclick="switchToolkitSubTab('energy', this)">⚡ Energy &amp; Physical Units</button>
             <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="stoich"
-              onclick="switchToolkitSubTab('stoich', this)">⚖️ Stoichiometry &amp; Weigher</button>
-            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="spec"
-              onclick="switchToolkitSubTab('spec', this)">🌈 Spectroscopy &amp; XRD</button>
+              onclick="switchToolkitSubTab('stoich', this)">⚖️ Formula &amp; Stoichiometry</button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="crystal"
+              onclick="switchToolkitSubTab('crystal', this)">💎 Crystallography &amp; DFT</button>
+            <button type="button" class="pd-subtab-btn tk-subtab-btn" data-tk-sub="scicalc"
+              onclick="switchToolkitSubTab('scicalc', this)">🧮 Scientific Calculator</button>
           </div>
         </div>
 
@@ -11481,86 +11536,254 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 2: MODERN DFT, CRYSTAL, STRAIN & BONDING TOOLS -->
-        <div id="tk-sub-dft" class="tk-subpane" style="display:none;">
-          <div class="grid-2">
-            <!-- Tool A: Multi-Domain DFT & Electric Field / MAE Unit Matrix -->
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">⚡ DFT Energy, Electric Field &amp; MAE Unit Matrix</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Bidirectional CASTEP / VASP energy, E-field bias &amp; magnetic anisotropy conversions</div>
+        <!-- SUB-TAB 2: ENERGY & SPECTROSCOPY (11 UNITS) + 5-DOMAIN PHYSICAL UNIT CONVERTER + XRD BRAGG -->
+        <div id="tk-sub-energy" class="tk-subpane" style="display:none;">
+          <!-- Module 1: 11-Unit Energy & Spectroscopy Bidirectional Converter -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">⚡ Energy &amp; Spectroscopy Converter (Live Bidirectional)</div>
+                <div style="font-size:12px; color:var(--text-muted);">
+                  Exact CODATA 2022 conversions across DFT energies, thermochemistry, optics, Raman/FTIR spectroscopy &amp; thermal energy (E = k<sub>B</sub>T)
                 </div>
               </div>
-              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">Energy per Formula Unit / Atom / Mole</div>
-              <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); margin-bottom:12px;">
-                <div class="form-group"><label>eV</label><input type="number" id="dft-u-ev" value="1.0" step="any" oninput="updateDftUnitMatrix('ev')" /></div>
-                <div class="form-group"><label>meV</label><input type="number" id="dft-u-mev" value="1000" step="any" oninput="updateDftUnitMatrix('mev')" /></div>
-                <div class="form-group"><label>Hartree (Ha)</label><input type="number" id="dft-u-ha" value="0.036749" step="any" oninput="updateDftUnitMatrix('ha')" /></div>
-                <div class="form-group"><label>Rydberg (Ry)</label><input type="number" id="dft-u-ry" value="0.073499" step="any" oninput="updateDftUnitMatrix('ry')" /></div>
-                <div class="form-group"><label>kJ / mol</label><input type="number" id="dft-u-kj" value="96.485" step="any" oninput="updateDftUnitMatrix('kj')" /></div>
-                <div class="form-group"><label>kcal / mol</label><input type="number" id="dft-u-kcal" value="23.061" step="any" oninput="updateDftUnitMatrix('kcal')" /></div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="setProEnergyPreset(0.025852)">300 K (25.9 meV)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setProEnergyPreset(1.12)">Si (1.12 eV)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setProEnergyPreset(1.82)">MoS₂ (1.82 eV)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setProEnergyPreset(2.3305)">532 nm green</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setProEnergyPreset(27.211386)">1 Hartree</button>
               </div>
-              <hr style="border:none; border-top:1px solid var(--border-color); margin:10px 0;" />
-              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">Out-of-Plane Electric Field (CASTEP EFIELD / VCMA)</div>
-              <div class="form-grid" style="grid-template-columns:repeat(3, 1fr); margin-bottom:12px;">
-                <div class="form-group"><label>V / Å</label><input type="number" id="dft-ef-va" value="0.50" step="0.05" oninput="updateEfieldMatrix('va')" /></div>
-                <div class="form-group"><label>V / nm</label><input type="number" id="dft-ef-vnm" value="5.0" step="0.5" oninput="updateEfieldMatrix('vnm')" /></div>
-                <div class="form-group"><label>MV / cm</label><input type="number" id="dft-ef-mvcm" value="50.0" step="5" oninput="updateEfieldMatrix('mvcm')" /></div>
-              </div>
-              <hr style="border:none; border-top:1px solid var(--border-color); margin:10px 0;" />
-              <div style="font-weight:700; font-size:12.5px; color:#334155; margin-bottom:6px;">MAE Unit Converter &amp; 10-nm Thermal Stability Δ</div>
-              <div class="form-grid" style="grid-template-columns:repeat(4, 1fr);">
-                <div class="form-group"><label>MAE (meV/f.u.)</label><input type="number" id="dft-mae-mev" value="1.85" step="0.1" oninput="updateMaeUnitMatrix()" /></div>
-                <div class="form-group"><label>Area A_ab (Å²)</label><input type="number" id="dft-mae-area" value="13.8" step="0.5" oninput="updateMaeUnitMatrix()" /></div>
-                <div class="form-group"><label>Thick t (nm)</label><input type="number" id="dft-mae-thick" value="0.80" step="0.05" oninput="updateMaeUnitMatrix()" /></div>
-                <div class="form-group"><label>Temp T (K)</label><input type="number" id="dft-mae-temp" value="300" step="10" oninput="updateMaeUnitMatrix()" /></div>
-              </div>
-              <div id="dft-mae-out" style="margin-top:8px; padding:9px 11px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:7px; font-size:12px; color:#1e3a8a;"></div>
             </div>
 
-            <!-- Tool B: Crystal Lattice, Strain & k-Mesh Generator -->
+            <div class="calc-unit-grid-11">
+              <div class="form-group"><label for="calc-en-ev">Electronvolt (eV)</label><input type="number" id="calc-en-ev" value="1.82" step="any" oninput="updateProEnergyConverter('ev')" /></div>
+              <div class="form-group"><label for="calc-en-mev">Millielectronvolt (meV)</label><input type="number" id="calc-en-mev" value="1820" step="any" oninput="updateProEnergyConverter('mev')" /></div>
+              <div class="form-group"><label for="calc-en-ha">Hartree (Ha)</label><input type="number" id="calc-en-ha" step="any" oninput="updateProEnergyConverter('ha')" /></div>
+              <div class="form-group"><label for="calc-en-ry">Rydberg (Ry)</label><input type="number" id="calc-en-ry" step="any" oninput="updateProEnergyConverter('ry')" /></div>
+              <div class="form-group"><label for="calc-en-j">Joule (J)</label><input type="text" id="calc-en-j" oninput="updateProEnergyConverter('j')" /></div>
+              <div class="form-group"><label for="calc-en-kjmol">Molar energy (kJ/mol)</label><input type="number" id="calc-en-kjmol" step="any" oninput="updateProEnergyConverter('kjmol')" /></div>
+              <div class="form-group"><label for="calc-en-kcalmol">Molar energy (kcal/mol)</label><input type="number" id="calc-en-kcalmol" step="any" oninput="updateProEnergyConverter('kcalmol')" /></div>
+              <div class="form-group"><label for="calc-en-cm1">Wavenumber (cm⁻¹)</label><input type="number" id="calc-en-cm1" step="any" oninput="updateProEnergyConverter('cm1')" /></div>
+              <div class="form-group"><label for="calc-en-thz">Frequency (THz)</label><input type="number" id="calc-en-thz" step="any" oninput="updateProEnergyConverter('thz')" /></div>
+              <div class="form-group"><label for="calc-en-nm">Photon wavelength (nm)</label><input type="number" id="calc-en-nm" step="any" oninput="updateProEnergyConverter('nm')" /></div>
+              <div class="form-group"><label for="calc-en-k">Thermal energy E/k<sub>B</sub> (K)</label><input type="number" id="calc-en-k" step="any" oninput="updateProEnergyConverter('k')" /></div>
+            </div>
+            <div id="calc-en-regime-badge" class="calc-info-strip" style="margin-top:8px;"></div>
+          </div>
+
+          <!-- Module 2: 5-Domain Physical & Condensed-Matter Unit Converter -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">📏 Physical &amp; Condensed-Matter Unit Converter</div>
+                <div style="font-size:12px; color:var(--text-muted);">Live bidirectional conversions for lattice length, stress/pressure, electric bias, atomic forces &amp; magnetic fields</div>
+              </div>
+            </div>
+            <div class="calc-phys-grid">
+              <div class="calc-phys-box">
+                <div class="calc-phys-title">Length</div>
+                <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:8px;">
+                  <div class="form-group"><label>Angstrom (Å)</label><input type="number" id="calc-u-length-ang" value="3.19" step="any" oninput="updateProPhysicalUnit('length','ang')" /></div>
+                  <div class="form-group"><label>Bohr (a₀)</label><input type="number" id="calc-u-length-bohr" step="any" oninput="updateProPhysicalUnit('length','bohr')" /></div>
+                  <div class="form-group"><label>Nanometer (nm)</label><input type="number" id="calc-u-length-nm" step="any" oninput="updateProPhysicalUnit('length','nm')" /></div>
+                  <div class="form-group"><label>Micrometer (µm)</label><input type="text" id="calc-u-length-um" oninput="updateProPhysicalUnit('length','um')" /></div>
+                </div>
+              </div>
+
+              <div class="calc-phys-box">
+                <div class="calc-phys-title">Pressure &amp; stress</div>
+                <div class="form-grid" style="grid-template-columns:repeat(3, 1fr); gap:8px;">
+                  <div class="form-group"><label>GPa</label><input type="number" id="calc-u-pressure-gpa" value="1.0" step="any" oninput="updateProPhysicalUnit('pressure','gpa')" /></div>
+                  <div class="form-group"><label>eV / Å³</label><input type="text" id="calc-u-pressure-eva3" oninput="updateProPhysicalUnit('pressure','eva3')" /></div>
+                  <div class="form-group"><label>kbar</label><input type="number" id="calc-u-pressure-kbar" step="any" oninput="updateProPhysicalUnit('pressure','kbar')" /></div>
+                  <div class="form-group"><label>MPa</label><input type="number" id="calc-u-pressure-mpa" step="any" oninput="updateProPhysicalUnit('pressure','mpa')" /></div>
+                  <div class="form-group"><label>atm</label><input type="number" id="calc-u-pressure-atm" step="any" oninput="updateProPhysicalUnit('pressure','atm')" /></div>
+                </div>
+              </div>
+
+              <div class="calc-phys-box">
+                <div class="calc-phys-title">Electric field</div>
+                <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:8px;">
+                  <div class="form-group"><label>V / Å</label><input type="number" id="calc-u-efield-va" value="0.2" step="any" oninput="updateProPhysicalUnit('efield','va')" /></div>
+                  <div class="form-group"><label>V / nm</label><input type="number" id="calc-u-efield-vnm" step="any" oninput="updateProPhysicalUnit('efield','vnm')" /></div>
+                  <div class="form-group"><label>MV / cm</label><input type="number" id="calc-u-efield-mvcm" step="any" oninput="updateProPhysicalUnit('efield','mvcm')" /></div>
+                  <div class="form-group"><label>V / m</label><input type="text" id="calc-u-efield-vm" oninput="updateProPhysicalUnit('efield','vm')" /></div>
+                </div>
+              </div>
+
+              <div class="calc-phys-box">
+                <div class="calc-phys-title">Atomic force</div>
+                <div class="form-grid" style="grid-template-columns:repeat(3, 1fr); gap:8px;">
+                  <div class="form-group"><label>eV / Å</label><input type="number" id="calc-u-force-eva" value="0.01" step="any" oninput="updateProPhysicalUnit('force','eva')" /></div>
+                  <div class="form-group"><label>Ha / Bohr</label><input type="text" id="calc-u-force-habohr" oninput="updateProPhysicalUnit('force','habohr')" /></div>
+                  <div class="form-group"><label>Nanonewton (nN)</label><input type="text" id="calc-u-force-nn" oninput="updateProPhysicalUnit('force','nn')" /></div>
+                </div>
+              </div>
+
+              <div class="calc-phys-box">
+                <div class="calc-phys-title">Magnetic field</div>
+                <div class="form-grid" style="grid-template-columns:repeat(3, 1fr); gap:8px;">
+                  <div class="form-group"><label>Tesla (T)</label><input type="number" id="calc-u-mag-tesla" value="1.0" step="any" oninput="updateProPhysicalUnit('mag','tesla')" /></div>
+                  <div class="form-group"><label>Gauss (G)</label><input type="number" id="calc-u-mag-gauss" step="any" oninput="updateProPhysicalUnit('mag','gauss')" /></div>
+                  <div class="form-group"><label>Oersted (Oe)</label><input type="number" id="calc-u-mag-oe" step="any" oninput="updateProPhysicalUnit('mag','oe')" /></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Preserved XRD Bragg & Scherrer Crystallite Calculator -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">📐 XRD Bragg's Law (<i>n</i>λ = 2<i>d</i>·sin θ) &amp; Scherrer Crystallite Size</div>
+                <div style="font-size:12px; color:var(--text-muted);">Compute interplanar <i>d</i>-spacing, scattering vector <i>q</i>, and crystallite size <i>D</i> from peak FWHM</div>
+              </div>
+            </div>
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));">
+              <div class="form-group">
+                <label>X-ray source target (λ)</label>
+                <select id="xrd-source" onchange="handleXrdSourceChange()">
+                  <option value="1.54056">Cu Kα₁ (1.54056 Å)</option>
+                  <option value="1.54184">Cu Kα avg (1.54184 Å)</option>
+                  <option value="0.71073">Mo Kα (0.71073 Å)</option>
+                  <option value="1.78897">Co Kα (1.78897 Å)</option>
+                  <option value="2.28970">Cr Kα (2.28970 Å)</option>
+                  <option value="0.55941">Ag Kα (0.55941 Å)</option>
+                </select>
+              </div>
+              <div class="form-group"><label>Wavelength λ (Å)</label><input type="number" id="xrd-lambda" value="1.54056" step="0.0001" oninput="updateBragg('twotheta')" /></div>
+              <div class="form-group"><label>Diffraction angle 2θ (°)</label><input type="number" id="xrd-twotheta" value="30.8" step="0.1" min="0.5" max="179" oninput="updateBragg('twotheta')" /></div>
+              <div class="form-group"><label>Interplanar spacing <i>d</i> (Å)</label><input type="number" id="xrd-d" value="2.899" step="0.001" oninput="updateBragg('d')" /></div>
+              <div class="form-group"><label>Peak FWHM β (° 2θ)</label><input type="number" id="xrd-fwhm" value="0.22" step="0.01" min="0.01" oninput="updateBragg('twotheta')" /></div>
+              <div class="form-group"><label>Shape factor <i>K</i></label><input type="number" id="xrd-k" value="0.90" step="0.01" oninput="updateBragg('twotheta')" /></div>
+            </div>
+            <div id="xrd-results-banner" class="calc-info-strip" style="margin-top:8px;"></div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 3: CHEMICAL FORMULA, STOICHIOMETRY, VALENCE ELECTRONS & PRECURSOR WEIGHER -->
+        <div id="tk-sub-stoich" class="tk-subpane" style="display:none;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">⚖️ Chemical Formula, Stoichiometry &amp; Valence Electron Calculator</div>
+                <div style="font-size:12px; color:var(--text-muted);">
+                  Supports decimals, nested parentheses &amp; hydrates (e.g. <code>MoSSe</code>, <code>Bi0.5Na0.5TiO3</code>, <code>MoSi2N2P2</code>, <code>Al2(SO4)3</code>, <code>Li6.4La3Zr1.4Ta0.6O12</code>)
+                </div>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="calc-formula">Target chemical formula</label>
+                <input type="text" id="calc-formula" value="Bi0.5Na0.5TiO3" oninput="runStoichiometryCalc()" />
+              </div>
+              <div class="form-group">
+                <label for="calc-target-mass">Target product batch mass (g)</label>
+                <input type="number" id="calc-target-mass" value="3.0" step="0.1" min="0.01" oninput="runStoichiometryCalc()" />
+              </div>
+            </div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('MoSSe', 1.0)">MoSSe (Janus)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('Bi0.5Na0.5TiO3', 3.0)">Bi₀.₅Na₀.₅TiO₃ (BNT)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('MoSi2N2P2', 2.0)">MoSi₂N₂P₂</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('Al2(SO4)3', 5.0)">Al₂(SO₄)₃</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('Li6.4La3Zr1.4Ta0.6O12', 3.0)">LLZTO Garnet</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setQuickFormula('CsPb(Br0.5I0.5)3', 2.0)">CsPb(Br₀.₅I₀.₅)₃</button>
+            </div>
+
+            <div id="stoich-results-box" style="overflow-x:auto;"></div>
+
+            <hr style="border:none; border-top:1px solid var(--border-color); margin:16px 0;" />
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+              <div>
+                <div style="font-weight:700; font-size:14px;">🧪 Solid-State / Wet-Chemical Precursor Batch Weigher</div>
+                <div style="font-size:12px; color:var(--text-muted);">Calculate exact grams (g) &amp; milligrams (mg) of precursors for the target batch</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="addPrecursorRow()">+ Add precursor</button>
+            </div>
+            <div id="precursor-rows-container"></div>
+            <div id="precursor-summary-table" style="margin-top:12px; overflow-x:auto;"></div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 4: CRYSTALLOGRAPHY, RECIPROCAL LATTICE, k-GRID, DOPING & DFT HELPERS -->
+        <div id="tk-sub-crystal" class="tk-subpane" style="display:none;">
+          <div class="grid-2">
+            <!-- Module 4A: Unit Cell & Reciprocal Lattice + Monkhorst-Pack k-Grid -->
             <div class="card">
               <div class="card-header">
                 <div>
-                  <div class="card-title">💎 Crystal Cell, Biaxial Strain &amp; DFT k-Mesh</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Computes cell volume, theoretical XRD density, strained lattice &amp; Monkhorst-Pack grid</div>
+                  <div class="card-title">💎 Unit Cell, Reciprocal Lattice &amp; k-Point Grid Calculator</div>
+                  <div style="font-size:12px; color:var(--text-muted);">General triclinic metric tensor: cell volume, 2D in-plane area, reciprocal lengths &amp; Monkhorst-Pack mesh</div>
                 </div>
               </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="applyProCrystalPreset('mosse')">MoSSe (2D Hex)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="applyProCrystalPreset('mosi2n4')">MoSi₂N₄ (2D Hex)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="applyProCrystalPreset('batio3')">BaTiO₃ (Tetragonal)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="applyProCrystalPreset('si')">Si (Cubic)</button>
+              </div>
               <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
+                <div class="form-group"><label for="pro-crys-a">a (Å)</label><input type="number" id="pro-crys-a" value="3.248" step="0.01" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-b">b (Å)</label><input type="number" id="pro-crys-b" value="3.248" step="0.01" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-c">c (Å)</label><input type="number" id="pro-crys-c" value="20.00" step="0.1" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-al">α (°)</label><input type="number" id="pro-crys-al" value="90" step="0.5" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-be">β (°)</label><input type="number" id="pro-crys-be" value="90" step="0.5" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-ga">γ (°)</label><input type="number" id="pro-crys-ga" value="120" step="0.5" oninput="updateProCrystallographyCalc()" /></div>
+                <div class="form-group"><label for="pro-crys-dk">Target k-spacing (Å⁻¹)</label><input type="number" id="pro-crys-dk" value="0.03" step="0.005" min="0.005" oninput="updateProCrystallographyCalc()" /></div>
                 <div class="form-group">
-                  <label>Crystal System</label>
-                  <select id="crys-sys" onchange="updateCrystalBuilder()">
-                    <option value="hexagonal" selected>Hexagonal</option>
-                    <option value="cubic">Cubic</option>
-                    <option value="tetragonal">Tetragonal</option>
-                    <option value="orthorhombic">Orthorhombic</option>
-                    <option value="triclinic">General / Triclinic</option>
+                  <label for="pro-crys-kconv">k-spacing convention</label>
+                  <select id="pro-crys-kconv" onchange="updateProCrystallographyCalc()">
+                    <option value="cryst" selected>CASTEP (1/Å = |b*|/Δk)</option>
+                    <option value="phys">VASP (2π/Å = |b|/KSPACING)</option>
                   </select>
                 </div>
-                <div class="form-group"><label>Formula</label><input type="text" id="crys-formula" value="MoSi2N4" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>Formula Units Z</label><input type="number" id="crys-z" value="1" min="1" step="1" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>a (Å)</label><input type="number" id="crys-a" value="2.91" step="0.01" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>b (Å)</label><input type="number" id="crys-b" value="2.91" step="0.01" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>c (Å)</label><input type="number" id="crys-c" value="22.0" step="0.1" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>Biaxial Strain ε (%)</label><input type="number" id="crys-strain" value="0.0" step="0.5" oninput="updateCrystalBuilder()" /></div>
-                <div class="form-group"><label>CASTEP Δk (2π·Å⁻¹)</label><input type="number" id="crys-dk" value="0.03" step="0.005" min="0.005" oninput="updateCrystalBuilder()" /></div>
                 <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:6px;">
-                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                    <input type="checkbox" id="crys-is2d" checked onchange="updateCrystalBuilder()" /> 2D Slab (k_z = 1)
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px;">
+                    <input type="checkbox" id="pro-crys-is2d" checked onchange="updateProCrystallographyCalc()" /> 2D slab (N<sub>c</sub> = 1)
                   </label>
                 </div>
               </div>
-              <input type="hidden" id="crys-al" value="90" /><input type="hidden" id="crys-be" value="90" /><input type="hidden" id="crys-ga" value="120" /><input type="hidden" id="crys-poisson" value="0.25" />
-              <div id="crys-results-box" style="margin-top:8px;"></div>
+              <div id="pro-crys-output" style="margin-top:8px;"></div>
             </div>
 
-            <!-- Tool C: Pauling Bond Character & Perovskite Tolerance Calculator -->
+            <!-- Module 4B: Carrier / Doping Concentration Converter (2D & 3D) -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🔋 Carrier &amp; Doping Concentration Converter (2D / 3D)</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Convert between carriers per unit cell (e/f.u.), 2D areal density (cm⁻²) &amp; 3D volumetric density (cm⁻³)</div>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="syncDopingFromUnitCell()">⇄ Sync from Unit Cell</button>
+              </div>
+              <div class="form-grid" style="grid-template-columns:1fr 1fr; margin-bottom:10px;">
+                <div class="form-group"><label for="pro-dope-area">2D cell area A<sub>ab</sub> (Å²)</label><input type="number" id="pro-dope-area" value="9.136" step="0.1" oninput="updateProDopingCalc('ncell')" /></div>
+                <div class="form-group"><label for="pro-dope-vol">3D cell volume V (Å³)</label><input type="number" id="pro-dope-vol" value="182.72" step="1" oninput="updateProDopingCalc('ncell')" /></div>
+              </div>
+              <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
+                <div class="form-group"><label for="pro-dope-ncell">Carriers / cell (e/f.u.)</label><input type="text" id="pro-dope-ncell" value="0.05" oninput="updateProDopingCalc('ncell')" /></div>
+                <div class="form-group"><label for="pro-dope-n2d">2D areal density (cm⁻²)</label><input type="text" id="pro-dope-n2d" oninput="updateProDopingCalc('n2d')" /></div>
+                <div class="form-group"><label for="pro-dope-n3d">3D volume density (cm⁻³)</label><input type="text" id="pro-dope-n3d" oninput="updateProDopingCalc('n3d')" /></div>
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pro-dope-n2d').value='1e12'; updateProDopingCalc('n2d')">10¹² cm⁻²</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pro-dope-n2d').value='1e13'; updateProDopingCalc('n2d')">10¹³ cm⁻²</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pro-dope-n2d').value='1e14'; updateProDopingCalc('n2d')">10¹⁴ cm⁻²</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pro-dope-ncell').value='0.1'; updateProDopingCalc('ncell')">0.1 e / cell</button>
+              </div>
+              <div id="pro-dope-summary" class="calc-info-strip" style="margin-top:10px;"></div>
+            </div>
+
+            <!-- Preserved Tool C: Pauling Bond Character & Perovskite Tolerance Calculator -->
             <div class="card">
               <div class="card-header">
                 <div>
                   <div class="card-title">🧭 Pauling Bond Ionicity &amp; Goldschmidt Perovskite Factor</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Predict A–B bonding nature (Δχ) and ABX₃ perovskite formability (t, μ)</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Predict A–B bonding character (Δχ) and ABX₃ perovskite formability (t, μ)</div>
                 </div>
               </div>
               <div class="form-grid" style="grid-template-columns:1fr 1fr;">
@@ -11569,25 +11792,25 @@
               </div>
               <div id="bond-analysis-box" style="padding:8px 10px; border-radius:7px; background:#fefce8; border:1px solid #fde047; font-size:12px; margin-bottom:12px;"></div>
               <div class="form-grid" style="grid-template-columns:repeat(3, 1fr);">
-                <div class="form-group"><label>Perovskite A-Site</label><input type="text" id="perov-a" value="Ba" oninput="updateBondAndPerovskiteCalc()" /></div>
-                <div class="form-group"><label>B-Site (Octahedral)</label><input type="text" id="perov-b" value="Ti" oninput="updateBondAndPerovskiteCalc()" /></div>
-                <div class="form-group"><label>X-Site Anion</label><input type="text" id="perov-x" value="O" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>Perovskite A-site</label><input type="text" id="perov-a" value="Ba" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>B-site (octahedral)</label><input type="text" id="perov-b" value="Ti" oninput="updateBondAndPerovskiteCalc()" /></div>
+                <div class="form-group"><label>X-site anion</label><input type="text" id="perov-x" value="O" oninput="updateBondAndPerovskiteCalc()" /></div>
               </div>
               <div id="perov-tol-box" style="padding:8px 10px; border-radius:7px; background:#ecfdf5; border:1px solid #a7f3d0; font-size:12px;"></div>
             </div>
 
-            <!-- Tool D: Magnetism, VEC & Slater-Pauling Spintronics Estimator -->
+            <!-- Preserved Tool D: Magnetism, VEC & Slater-Pauling Spintronics Estimator -->
             <div class="card">
               <div class="card-header">
                 <div>
                   <div class="card-title">🧲 Spin Moment, VEC &amp; Slater-Pauling Estimator</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Estimate valence electron concentration, Heusler Slater-Pauling moment &amp; saturation M_s</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Estimate valence electron concentration, Heusler Slater-Pauling moment &amp; saturation M<sub>s</sub></div>
                 </div>
               </div>
               <div class="form-grid" style="grid-template-columns:1.3fr 1fr 1fr;">
-                <div class="form-group"><label>Magnetic Formula</label><input type="text" id="mag-formula" value="Co2MnSi" oninput="updateMagneticSpinEstimator()" /></div>
+                <div class="form-group"><label>Magnetic formula</label><input type="text" id="mag-formula" value="Co2MnSi" oninput="updateMagneticSpinEstimator()" /></div>
                 <div class="form-group"><label>Unpaired e⁻ (0 = Auto SP)</label><input type="number" id="mag-unpaired" value="0" min="0" step="0.5" oninput="updateMagneticSpinEstimator()" /></div>
-                <div class="form-group"><label>Cell Volume (Å³)</label><input type="number" id="mag-vol" value="182.0" min="1" step="5" oninput="updateMagneticSpinEstimator()" /></div>
+                <div class="form-group"><label>Cell volume (Å³)</label><input type="number" id="mag-vol" value="182.0" min="1" step="5" oninput="updateMagneticSpinEstimator()" /></div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
                 <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('mag-formula').value='Co2MnSi'; document.getElementById('mag-unpaired').value=0; updateMagneticSpinEstimator()">Co₂MnSi</button>
@@ -11600,155 +11823,219 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 3: STOICHIOMETRY & PRECURSORS (All Legacy IDs Preserved) -->
-        <div id="tk-sub-stoich" class="tk-subpane" style="display:none;">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">⚖️ Stoichiometry, Molar Mass &amp; Precursor Batch Calculator</div>
-                <div style="font-size:12px; color:var(--text-muted);">Supports doped &amp; complex formulas (e.g.,
-                  <code>Li6.4La3Zr1.4Ta0.6O12</code>, <code>La0.7Sr0.3MnO3</code>, <code>CsPb(Br0.5I0.5)3</code>)
-                </div>
-              </div>
-            </div>
-
-            <div class="form-grid">
-              <div class="form-group">
-                <label>Target Chemical Formula</label>
-                <input type="text" id="calc-formula" value="Li6.4La3Zr1.4Ta0.6O12" oninput="runStoichiometryCalc()" />
-              </div>
-              <div class="form-group">
-                <label>Target Product Batch Mass (g)</label>
-                <input type="number" id="calc-target-mass" value="3.0" step="0.1" min="0.01"
-                  oninput="runStoichiometryCalc()" />
-              </div>
-            </div>
-
-            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
-              <button class="btn btn-outline btn-sm" onclick="setQuickFormula('Li6.4La3Zr1.4Ta0.6O12', 3.0)">LLZTO
-                Garnet</button>
-              <button class="btn btn-outline btn-sm" onclick="setQuickFormula('LiFePO4', 2.5)">LiFePO4 Cathode</button>
-              <button class="btn btn-outline btn-sm" onclick="setQuickFormula('La0.7Sr0.3MnO3', 2.0)">LSMO
-                Perovskite</button>
-              <button class="btn btn-outline btn-sm" onclick="setQuickFormula('BaTiO3', 5.0)">BaTiO3
-                Ferroelectric</button>
-              <button class="btn btn-outline btn-sm" onclick="setQuickFormula('Ti3C2O2', 1.5)">Ti3C2O2 MXene</button>
-            </div>
-
-            <div id="stoich-results-box" style="overflow-x:auto;"></div>
-
-            <hr style="border:none; border-top:1px solid var(--border-color); margin:16px 0;" />
-
-            <div
-              style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-              <div>
-                <div style="font-weight:700; font-size:14px;">🧪 Solid-State / Wet-Chemical Precursor Weigher</div>
-                <div style="font-size:12px; color:var(--text-muted);">Calculate exact grams (g) &amp; milligrams (mg) of
-                  precursors for the target batch</div>
-              </div>
-              <button class="btn btn-outline btn-sm" onclick="addPrecursorRow()">+ Add Precursor</button>
-            </div>
-            <div id="precursor-rows-container"></div>
-            <div id="precursor-summary-table" style="margin-top:12px; overflow-x:auto;"></div>
-          </div>
-        </div>
-
-        <!-- SUB-TAB 4: SPECTROSCOPY & XRD BRAGG (All Legacy IDs Preserved) -->
-        <div id="tk-sub-spec" class="tk-subpane" style="display:none;">
-          <div class="grid-2">
+        <!-- SUB-TAB 5: SCIENTIFIC EXPRESSION CALCULATOR + CODATA 2022 CONSTANTS + HISTORY -->
+        <div id="tk-sub-scicalc" class="tk-subpane" style="display:none;">
+          <div class="sci-calc-layout">
             <div class="card" style="margin-bottom:0;">
               <div class="card-header">
                 <div>
-                  <div class="card-title">🌈 Spectroscopy &amp; Photon Energy Converter (eV ↔ nm ↔ cm⁻¹)</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Instant conversion for UV-Vis Bandgap (Tauc),
-                    Photoluminescence, Raman, FTIR &amp; XPS (<i>E</i> = <i>h</i><i>c</i> / λ)</div>
+                  <div class="card-title">🧮 Scientific Expression Calculator &amp; CODATA 2022 Constants</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Supports <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>log</code>, <code>ln</code>, <code>exp</code>, <code>sqrt</code>, <code>^</code>, scientific notation &amp; physical constants</div>
+                </div>
+                <div style="display:flex; gap:4px; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm sci-angle-btn active" data-angle="rad" onclick="setSciCalcAngleMode('rad')">Rad</button>
+                  <button type="button" class="btn btn-outline btn-sm sci-angle-btn" data-angle="deg" onclick="setSciCalcAngleMode('deg')">Deg</button>
                 </div>
               </div>
 
-              <div class="form-grid">
-                <div class="form-group">
-                  <label>Photon Energy <i>E</i> (eV)</label>
-                  <input type="number" id="conv-ev" value="2.33" step="0.01" oninput="updateEnergyConverter('ev')" />
-                </div>
-                <div class="form-group">
-                  <label>Wavelength λ (nm)</label>
-                  <input type="number" id="conv-nm" value="532.1" step="0.5" oninput="updateEnergyConverter('nm')" />
-                </div>
-                <div class="form-group">
-                  <label>Wavelength λ (Å)</label>
-                  <input type="number" id="conv-ang" value="5321.2" step="1" oninput="updateEnergyConverter('ang')" />
-                </div>
-                <div class="form-group">
-                  <label>Wavenumber ν̃ (cm⁻¹)</label>
-                  <input type="number" id="conv-cm" value="18792" step="10" oninput="updateEnergyConverter('cm')" />
-                </div>
-                <div class="form-group">
-                  <label>Frequency ν (THz)</label>
-                  <input type="number" id="conv-thz" value="563.4" step="1" oninput="updateEnergyConverter('thz')" />
-                </div>
-                <div class="form-group">
-                  <label>Thermal Equivalent <i>T</i> = <i>E</i> / <i>k</i><sub>B</sub> (K)</label>
-                  <input type="number" id="conv-kelvin" value="27039" step="10" readonly style="background:#f8fafc;" />
-                </div>
+              <div class="sci-input-row">
+                <input type="text" id="sci-calc-input" class="form-input sci-expr-input"
+                  value="h * c / (532e-9 * e)"
+                  placeholder="Enter expression, e.g. h*c/(532e-9*e) or sqrt(2*m_e*1.5*e)/hbar"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault(); runSciCalcEvaluate();}" />
+                <button type="button" class="btn btn-primary" onclick="runSciCalcEvaluate()">= Evaluate</button>
+                <button type="button" class="btn btn-outline" onclick="clearSciCalcInput()">Clear</button>
               </div>
-              <div id="spectral-regime-badge"
-                style="margin-top:6px; font-size:12.5px; font-weight:600; color:var(--primary);"></div>
+
+              <div id="sci-calc-result" class="sci-result-box">
+                <div class="sci-res-sub">Press <strong>= Evaluate</strong> (or Enter) to compute.</div>
+              </div>
+
+              <div class="sci-fn-pad">
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('sin(')">sin</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('cos(')">cos</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('tan(')">tan</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('log(')">log₁₀</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('ln(')">ln</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('exp(')">exp</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('sqrt(')">√x</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('^')">xʸ</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('(')">(</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken(')')">)</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('pi')">π</button>
+                <button type="button" class="sci-key-btn" onclick="insertSciCalcToken('ans')">ans</button>
+              </div>
+
+              <div style="margin-top:12px;">
+                <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">CODATA 2022 fundamental constants (click to insert)</div>
+                <div id="sci-codata-grid" class="sci-codata-grid"></div>
+              </div>
             </div>
 
             <div class="card" style="margin-bottom:0;">
               <div class="card-header">
                 <div>
-                  <div class="card-title">📐 XRD Bragg's Law (<i>n</i>λ = 2<i>d</i>·sin θ) &amp; Scherrer Crystallite
-                    Size Calculator</div>
-                  <div style="font-size:12px; color:var(--text-muted);">Compute interplanar <i>d</i>-spacing, scattering
-                    vector <i>q</i>, and crystallite size <i>D</i> from peak FWHM</div>
+                  <div class="card-title">🕒 Calculation history</div>
+                  <div style="font-size:12px; color:var(--text-muted);">Saved locally in your browser · click any item to reuse</div>
                 </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="clearSciCalcHistory()">Clear log</button>
               </div>
-
-              <div class="form-grid">
-                <div class="form-group">
-                  <label>X-Ray Source Target (λ)</label>
-                  <select id="xrd-source" onchange="handleXrdSourceChange()">
-                    <option value="1.54056">Cu Kα₁ (1.54056 Å)</option>
-                    <option value="1.54184">Cu Kα avg (1.54184 Å)</option>
-                    <option value="0.71073">Mo Kα (0.71073 Å)</option>
-                    <option value="1.78897">Co Kα (1.78897 Å)</option>
-                    <option value="2.28970">Cr Kα (2.28970 Å)</option>
-                    <option value="0.55941">Ag Kα (0.55941 Å)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Wavelength λ (Å)</label>
-                  <input type="number" id="xrd-lambda" value="1.54056" step="0.0001"
-                    oninput="updateBragg('twotheta')" />
-                </div>
-                <div class="form-group">
-                  <label>Diffraction Angle 2θ (degrees)</label>
-                  <input type="number" id="xrd-twotheta" value="30.8" step="0.1" min="0.5" max="179"
-                    oninput="updateBragg('twotheta')" />
-                </div>
-                <div class="form-group">
-                  <label>Interplanar Spacing <i>d</i> (Å)</label>
-                  <input type="number" id="xrd-d" value="2.899" step="0.001" oninput="updateBragg('d')" />
-                </div>
-                <div class="form-group">
-                  <label>Peak FWHM β (degrees 2θ)</label>
-                  <input type="number" id="xrd-fwhm" value="0.22" step="0.01" min="0.01"
-                    oninput="updateBragg('twotheta')" />
-                </div>
-                <div class="form-group">
-                  <label>Shape Factor <i>K</i> (Scherrer)</label>
-                  <input type="number" id="xrd-k" value="0.90" step="0.01" oninput="updateBragg('twotheta')" />
-                </div>
-              </div>
-
-              <div id="xrd-results-banner"
-                style="padding:12px 14px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:13px; color:#1e3a8a;">
-              </div>
+              <div id="sci-calc-history-list" class="sci-history-list"></div>
             </div>
           </div>
         </div>
       </section>
+
+      <!-- ================================================================ -->
+      <!-- NEW TAB: SCHOLAR SEARCH (OPENALEX + CROSSREF DISCOVERY ENGINE)   -->
+      <!-- ================================================================ -->
+      <section id="tab-scholar" class="tab-pane">
+        <!-- Search Hero & Entity Mode Bar -->
+        <div class="card scholar-hero-card">
+          <div class="scholar-hero-top">
+            <div>
+              <div class="card-title" style="font-size:19px;">🔎 Scholar Search</div>
+              <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
+                Discover peer-reviewed papers, scientists, research topics &amp; journals directly via OpenAlex &amp; Crossref
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm scholar-lib-open-btn" onclick="openScholarLibraryDrawer()">
+              ⭐ My Library (<span id="scholar-library-count">0</span>)
+            </button>
+          </div>
+
+          <div class="scholar-search-bar-row">
+            <input type="search" id="scholar-search-input" class="form-input scholar-search-input"
+              placeholder="Search by keyword, paper title, author name, DOI (10.1038/...), arXiv ID, or ORCID..."
+              oninput="onScholarQueryInput(this.value)"
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); triggerScholarSearchSubmit();}" />
+            <button type="button" class="btn btn-primary" onclick="triggerScholarSearchSubmit()">🔎 Search</button>
+          </div>
+
+          <div id="scholar-history-bar" class="scholar-history-bar"></div>
+
+          <div class="scholar-mode-tabs" role="tablist" aria-label="Scholar Search entity modes">
+            <button type="button" class="scholar-mode-btn active" data-sc-mode="papers" role="tab" onclick="switchScholarMode('papers')">📄 Papers</button>
+            <button type="button" class="scholar-mode-btn" data-sc-mode="authors" role="tab" onclick="switchScholarMode('authors')">👤 Scientists (Authors)</button>
+            <button type="button" class="scholar-mode-btn" data-sc-mode="topics" role="tab" onclick="switchScholarMode('topics')">🧭 Topics &amp; Fields</button>
+            <button type="button" class="scholar-mode-btn" data-sc-mode="sources" role="tab" onclick="switchScholarMode('sources')">📰 Journals / Venues</button>
+          </div>
+        </div>
+
+        <!-- 2-Column Google Scholar Layout: Filters Sidebar + Results Stream -->
+        <div class="scholar-workbench">
+          <aside class="scholar-filter-sidebar">
+            <div class="card" style="margin-bottom:0; padding:14px;">
+              <div class="scholar-filter-sec">
+                <label class="scholar-filter-heading" for="scholar-sort-select">Sort results</label>
+                <select id="scholar-sort-select" class="form-input" style="width:100%; font-size:12.5px;" onchange="setScholarSort(this.value)">
+                  <option value="relevance" selected>Relevance</option>
+                  <option value="cited">Most cited</option>
+                  <option value="newest">Newest first</option>
+                </select>
+              </div>
+
+              <div id="scholar-paper-filters">
+                <div class="scholar-filter-sec">
+                  <div class="scholar-filter-heading">Publication year</div>
+                  <div class="scholar-year-list">
+                    <button type="button" class="scholar-year-btn active" data-yr="any" onclick="setScholarYearPreset('any')">Any time</button>
+                    <button type="button" class="scholar-year-btn" data-yr="2026" onclick="setScholarYearPreset('2026')">Since 2026</button>
+                    <button type="button" class="scholar-year-btn" data-yr="2025" onclick="setScholarYearPreset('2025')">Since 2025</button>
+                    <button type="button" class="scholar-year-btn" data-yr="2022" onclick="setScholarYearPreset('2022')">Since 2022</button>
+                    <button type="button" class="scholar-year-btn" data-yr="custom" onclick="setScholarYearPreset('custom')">Custom range…</button>
+                  </div>
+                  <div id="scholar-custom-year-row" style="display:none; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
+                    <input type="number" id="scholar-year-from" class="form-input" placeholder="From" min="1900" max="2030" style="font-size:12px; padding:5px 7px;" />
+                    <input type="number" id="scholar-year-to" class="form-input" placeholder="To" min="1900" max="2030" style="font-size:12px; padding:5px 7px;" />
+                    <button type="button" class="btn btn-outline btn-sm" style="grid-column:1/-1;" onclick="applyScholarCustomYears()">Apply range</button>
+                  </div>
+                </div>
+
+                <div class="scholar-filter-sec">
+                  <div class="scholar-filter-heading">Document type</div>
+                  <div class="scholar-doctype-pills">
+                    <button type="button" class="scholar-doctype-btn active" data-dt="all" onclick="setScholarDocType('all')">All</button>
+                    <button type="button" class="scholar-doctype-btn" data-dt="article" onclick="setScholarDocType('article')">Article</button>
+                    <button type="button" class="scholar-doctype-btn" data-dt="preprint" onclick="setScholarDocType('preprint')">Preprint</button>
+                    <button type="button" class="scholar-doctype-btn" data-dt="review" onclick="setScholarDocType('review')">Review</button>
+                    <button type="button" class="scholar-doctype-btn" data-dt="book" onclick="setScholarDocType('book')">Book / Chapter</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="scholar-oa-filter-wrap" class="scholar-filter-sec" style="margin-bottom:0;">
+                <label class="scholar-oa-check">
+                  <input type="checkbox" id="scholar-oa-only" onchange="setScholarOaOnly(this.checked)" />
+                  <span>Open Access PDF only</span>
+                </label>
+              </div>
+            </div>
+          </aside>
+
+          <div class="scholar-results-col">
+            <div id="scholar-context-banner" class="scholar-context-banner" style="display:none;"></div>
+            <div id="scholar-results-status" class="scholar-results-status"></div>
+            <div id="scholar-results-host" class="scholar-results-list"></div>
+            <div id="scholar-pagination-bar" class="scholar-pagination-bar"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCHOLAR CITE MODAL (Non-backdrop-closing per v343) -->
+      <div id="scholar-cite-modal" class="modal-backdrop">
+        <div class="modal-box" style="max-width:650px;">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border-color);">
+            <div style="min-width:0;">
+              <div class="card-title" style="font-size:16px;">❞ Cite publication</div>
+              <div id="scholar-cite-paper-title" style="font-size:12px; color:var(--text-muted); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-cite-modal')">✕ Close</button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <button type="button" class="scholar-act-btn scholar-cite-tab active" data-cfmt="bibtex" onclick="switchScholarCiteFormat('bibtex')">BibTeX</button>
+              <button type="button" class="scholar-act-btn scholar-cite-tab" data-cfmt="apa" onclick="switchScholarCiteFormat('apa')">APA</button>
+              <button type="button" class="scholar-act-btn scholar-cite-tab" data-cfmt="ieee" onclick="switchScholarCiteFormat('ieee')">IEEE</button>
+              <button type="button" class="scholar-act-btn scholar-cite-tab" data-cfmt="nature" onclick="switchScholarCiteFormat('nature')">Nature</button>
+            </div>
+            <button type="button" id="scholar-cite-crossref-btn" class="btn btn-outline btn-sm" onclick="enrichActiveCiteWithCrossref()">🔄 Verify via Crossref DOI</button>
+          </div>
+          <textarea id="scholar-cite-textarea" class="form-input" rows="8" readonly style="font-family:monospace; font-size:12.5px; line-height:1.5; background:#fbfaf7;"></textarea>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-cite-modal')">Close</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="copyActiveScholarCitation()">📋 Copy citation</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCHOLAR AUTHOR PROFILE SLIDE-OVER DRAWER (Closes only via X button) -->
+      <div id="scholar-author-drawer" class="modal-backdrop scholar-drawer-backdrop">
+        <div class="scholar-drawer-panel">
+          <div class="scholar-drawer-header">
+            <div class="card-title" style="font-size:16px;">👤 Scientist Profile &amp; Citation Metrics</div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-author-drawer')">✕ Close</button>
+          </div>
+          <div id="scholar-author-drawer-body" class="scholar-drawer-body"></div>
+        </div>
+      </div>
+
+      <!-- SCHOLAR MY LIBRARY SLIDE-OVER DRAWER (Closes only via X button) -->
+      <div id="scholar-library-drawer" class="modal-backdrop scholar-drawer-backdrop">
+        <div class="scholar-drawer-panel">
+          <div class="scholar-drawer-header">
+            <div class="card-title" style="font-size:16px;">⭐ My Reading List (Local Library)</div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-library-drawer')">✕ Close</button>
+          </div>
+          <div class="scholar-lib-toolbar">
+            <input type="search" class="form-input" style="flex:1; font-size:12.5px;" placeholder="Filter saved papers by title, author, tag, or note..."
+              oninput="onScholarLibrarySearch(this.value)" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="exportScholarLibraryFile('bib')">📥 Export .bib</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="exportScholarLibraryFile('csv')">📥 Export .csv</button>
+          </div>
+          <div id="scholar-library-drawer-body" class="scholar-drawer-body"></div>
+        </div>
+      </div>
 
       <!-- ================================================================ -->
       <!-- TAB 7: ACADEMIC CURRICULUM VITAE (CV)                            -->
@@ -15119,6 +15406,8 @@
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
   <script src="matsci_tools.js?v=356"
     onerror="this.src='/static/matsci_tools.js?v=356'"></script>
+  <script src="elementsData.js?v=357"
+    onerror="this.src='/static/elementsData.js?v=357'"></script>
   <script src="castep_tree_explorer.js?v=356"
     onerror="this.src='/static/castep_tree_explorer.js?v=356'"></script>
   <script src="vesta_strain_builder.js?v=354"
@@ -15147,8 +15436,14 @@
     onerror="this.src='/static/xrd_simulator.js?v=334'"></script>
   <script src="mae_analyzer.js?v=334"
     onerror="this.src='/static/mae_analyzer.js?v=334'"></script>
-  <script src="periodic_studio.js?v=291"
-    onerror="this.src='/static/periodic_studio.js?v=291'"></script>
+  <script src="calc_suite.js?v=357"
+    onerror="this.src='/static/calc_suite.js?v=357'"></script>
+  <script src="periodic_studio.js?v=357"
+    onerror="this.src='/static/periodic_studio.js?v=357'"></script>
+  <script src="scholar_service.js?v=357"
+    onerror="this.src='/static/scholar_service.js?v=357'"></script>
+  <script src="scholar_ui.js?v=357"
+    onerror="this.src='/static/scholar_ui.js?v=357'"></script>
   <script src="dft_theory.js?v=322"
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=335"
@@ -15157,7 +15452,7 @@
     onerror="this.src='/static/dashboard_studio.js?v=355'"></script>
   <script src="weekly_report_studio.js?v=348"
     onerror="this.src='/static/weekly_report_studio.js?v=348'"></script>
-  <script src="app.js?v=355" onerror="this.src='/static/app.js?v=355'"></script>
+  <script src="app.js?v=357" onerror="this.src='/static/app.js?v=357'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

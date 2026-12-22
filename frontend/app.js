@@ -88,6 +88,10 @@ const TAB_TITLES = {
     "Literature Library & Automatic DOI Import",
     "Auto-enrich papers with Crossref/OpenAlex and strict Duplicate DOI Prevention"
   ],
+  "scholar": [
+    "Scholar Search — Scientific Discovery Engine",
+    "Search papers, scientists, research topics & journals via OpenAlex and Crossref"
+  ],
   "calendar": [
     "Calendar",
     "Unified PhD Schedule & Two-Way Google Calendar Synchronization (lamvt.skku@gmail.com)"
@@ -268,12 +272,13 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
   "dft-theory": ["🎓", "DFT Theory"],
   "news": ["📰", "News & Articles"],
+  "scholar": ["🔎", "Scholar Search"],
   "literature": ["📚", "References"],
   "calendar": ["📅", "Calendar & GCal"],
   "structures": ["💎", "Crystal Structures"],
@@ -335,6 +340,7 @@ const TAB_GROUP_MAP = {
   "mae": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
+  "scholar": "research",
   "literature": "research",
   "manuscript": "research",
   "weekly-report": "research",
@@ -351,6 +357,7 @@ const TAB_URL_SLUGS = {
   "mae": "computation/other-tools/magnetic-anisotropy-energy",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
+  "scholar": "research/scholar",
   "literature": "research/references",
   "manuscript": "research/journal-plagiarism",
   "weekly-report": "research/weekly-report",
@@ -503,6 +510,9 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/other-tools/magnetic-anisotropy-energy": "mae",
     "computation/mae": "mae",
     "report": "weekly-report",
+    "scholar": "scholar",
+    "scholar-search": "scholar",
+    "research/scholar": "scholar",
     "journal": "manuscript",
     "plagiarism": "manuscript",
     "periodic": "toolkit"
@@ -612,6 +622,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "dashboard": "Dashboard",
     "dft-theory": "DFT Theory",
     "news": "News & Publications",
+    "scholar": "Scholar Search",
     "literature": "References",
     "calendar": "Calendar",
     "structures": "Crystal Structures",
@@ -1111,8 +1122,11 @@ function switchTab(tabId, btnEl, opts = {}) {
   } else if (tabId === "mae") {
     if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
   } else if (tabId === "toolkit") {
+    if (typeof syncLegacyElementsGlobals === "function") syncLegacyElementsGlobals();
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
     if (typeof initPeriodicStudio === "function") initPeriodicStudio();
+  } else if (tabId === "scholar") {
+    if (typeof initScholarSearchTab === "function") initScholarSearchTab();
   } else if (tabId === "dft-theory") {
     if (typeof renderDftTheoryTab === "function") {
       const urlLec = typeof extractDftLectureFromUrl === "function" ? extractDftLectureFromUrl() : null;
@@ -22386,6 +22400,10 @@ function setQuickFormula(formula, mass) {
 }
 
 function runStoichiometryCalc() {
+  if (typeof runProStoichiometryDisplay === "function") {
+    runProStoichiometryDisplay();
+    return;
+  }
   const inputEl = document.getElementById("calc-formula");
   const targetMassEl = document.getElementById("calc-target-mass");
   const outBox = document.getElementById("stoich-results-box");
