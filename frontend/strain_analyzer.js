@@ -2225,7 +2225,24 @@ window.deleteStrainCase = deleteStrainCase;
 
 // ---------------- Publication-Grade 2D Canvas Drawing Engine ----------------
 
+function _stnApplyActiveVp(g, opts = {}) {
+  const S = window.STRAIN_ANALYZER_STATE;
+  g.baseX = [g.xLo, g.xHi];
+  g.baseY = [g.yLo, g.yHi];
+  if (opts.xFloor !== undefined) g.xFloor = opts.xFloor;
+  if (opts.preserveAspect) g.preserveAspect = true;
+  if (typeof PlotViewportEngine !== "undefined" && S._curSlotKey) {
+    const vp = PlotViewportEngine.getViewport("stn-main-canvas", S._curRenderViewKey || S.activeView || "summary_4panel", S._curSlotKey);
+    if (vp) {
+      const [nx0, nx1] = PlotViewportEngine.applyRange(g.baseX[0], g.baseX[1], vp, "x", { minFloor: opts.xFloor });
+      const [ny0, ny1] = PlotViewportEngine.applyRange(g.baseY[0], g.baseY[1], vp, "y", { minFloor: opts.yFloor });
+      g.xLo = nx0; g.xHi = nx1; g.yLo = ny0; g.yHi = ny1;
+    }
+  }
+}
+
 function _stnDrawPanelBox(ctx, g, xLabel, yLabel, title, st, opts = {}) {
+  _stnApplyActiveVp(g, opts);
   const { x, y, w, h, xLo, xHi, yLo, yHi } = g;
   const ink = st.inkColor || "#000000";
   const bw = Number(st.borderWidth) || 1.7;
@@ -2313,6 +2330,7 @@ function _stnDrawPanelBox(ctx, g, xLabel, yLabel, title, st, opts = {}) {
   if (opts.customXTicks) {
     for (const t of opts.customXTicks) {
       const px = sx(t.x);
+      if (px < x - 1 || px > x + w + 1) continue;
       if (tLen) {
         ctx.beginPath(); ctx.moveTo(px, y + h); ctx.lineTo(px, y + h - tLen); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y + tLen); ctx.stroke();
@@ -2322,6 +2340,7 @@ function _stnDrawPanelBox(ctx, g, xLabel, yLabel, title, st, opts = {}) {
   } else {
     for (const tx of xt.ticks) {
       const px = sx(tx);
+      if (px < x - 1 || px > x + w + 1) continue;
       if (tLen) {
         ctx.beginPath(); ctx.moveTo(px, y + h); ctx.lineTo(px, y + h - tLen); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y + tLen); ctx.stroke();
@@ -2335,6 +2354,7 @@ function _stnDrawPanelBox(ctx, g, xLabel, yLabel, title, st, opts = {}) {
   ctx.textBaseline = "middle";
   for (const ty of yt.ticks) {
     const py = sy(ty);
+    if (py < y - 1 || py > y + h + 1) continue;
     if (tLen) {
       ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x + tLen, py); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x + w, py); ctx.lineTo(x + w - tLen, py); ctx.stroke();
@@ -2491,7 +2511,7 @@ function _stnPanelEnergy(ctx, box, cases, sum, st, panelTag) {
   if (qf && window.STRAIN_ANALYZER_STATE.fitMode !== "none") {
     const fxs = [], fys = [];
     for (let i = 0; i <= 80; i++) {
-      const xv = xLo + (xHi - xLo) * (i / 80);
+      const xv = g.xLo + (g.xHi - g.xLo) * (i / 80);
       fxs.push(xv);
       fys.push(qf.coeffs[0] + qf.coeffs[1] * xv + qf.coeffs[2] * xv * xv);
     }
@@ -2550,7 +2570,7 @@ function _stnPanelBandGap(ctx, box, cases, sum, st, panelTag) {
 
   // Mark Direct <-> Indirect / Metallic transition vertical lines
   if (window.STRAIN_ANALYZER_STATE.showTransitions && sum.transitions.length) {
-    const sx = (v) => g.x + ((v - xLo) / (xHi - xLo || 1)) * g.w;
+    const sx = (v) => g.x + ((v - g.xLo) / (g.xHi - g.xLo || 1)) * g.w;
     ctx.save();
     for (const tr of sum.transitions) {
       const px = sx(tr.epsPct);
@@ -3139,16 +3159,19 @@ function _stnPanelAtomicTopView(ctx, box, activeCase, refCase, sum, st, panelTag
 
   // Leave clean 46px margin around crystal for external strain arrows & bottom legend
   const padX = 48, padTop = 42, padBot = 40;
-  const scale = Math.min((w - padX * 2) / spanX, (h - padTop - padBot) / spanY);
+  const scale0 = Math.min((w - padX * 2) / spanX, (h - padTop - padBot) / spanY);
   const midX = 0.5 * (minX + maxX), midY = 0.5 * (minY + maxY);
   const ox = x + w * 0.5, oy = y + padTop + (h - padTop - padBot) * 0.5;
-  const px = (wx) => ox + (wx - midX) * scale;
-  const py = (wy) => oy - (wy - midY) * scale;
 
-  g.xLo = midX - (w * 0.5) / scale;
-  g.xHi = midX + (w * 0.5) / scale;
-  g.yLo = midY - ((y + h - oy)) / scale;
-  g.yHi = midY + ((oy - y)) / scale;
+  g.xLo = midX - (w * 0.5) / scale0;
+  g.xHi = midX + (w * 0.5) / scale0;
+  g.yLo = midY - ((y + h - oy)) / scale0;
+  g.yHi = midY + ((oy - y)) / scale0;
+  _stnApplyActiveVp(g, { preserveAspect: true });
+
+  const scale = w / Math.max(1e-6, g.xHi - g.xLo);
+  const px = (wx) => x + ((wx - g.xLo) / Math.max(1e-6, g.xHi - g.xLo)) * w;
+  const py = (wy) => y + h - ((wy - g.yLo) / Math.max(1e-6, g.yHi - g.yLo)) * h;
 
   ctx.save();
   ctx.beginPath();
@@ -3287,8 +3310,9 @@ function _stnPanelAtomicTopView(ctx, box, activeCase, refCase, sum, st, panelTag
     ctx.fillText(pTxt, x + 14, y + 16);
   }
 
-  // 9. Bottom-Left Scale Bar (2 Å) & Bottom-Right Species Legend
-  const barA = spanX > 9 ? 4 : 2;
+  // 9. Bottom-Left Adaptive Scale Bar (stays clean 36–96px across any zoom level!) & Bottom-Right Species Legend
+  const niceBars = [0.2, 0.5, 1, 2, 4, 6, 10];
+  const barA = niceBars.reduce((best, b) => Math.abs(b * scale - 62) < Math.abs(best * scale - 62) ? b : best, 2);
   const barPx = barA * scale;
   const bx = x + 12, by = y + h - 14;
   ctx.strokeStyle = "#0f172a";
@@ -3397,17 +3421,20 @@ function _stnPanelAtomicSideView(ctx, box, activeCase, refCase, sum, st, panelTa
   const padL = 56, padR = 114, padT = 50, padB = 46;
   const scaleX = (w - padL - padR) / spanX;
   const scaleZ = (h - padT - padB) / spanZ;
-  const scale = Math.min(scaleX, scaleZ * 0.92);
+  const scale0 = Math.min(scaleX, scaleZ * 0.92);
   const midX = 0.5 * (minX + maxX), midZ = 0.5 * (minZ + maxZ);
   const ox = x + padL + (w - padL - padR) * 0.5;
   const oy = y + padT + (h - padT - padB) * 0.5;
-  const px = (wx) => ox + (wx - midX) * scale;
-  const pz = (wz) => oy - (wz - midZ) * scale;
 
-  g.xLo = midX - (ox - x) / scale;
-  g.xHi = midX + (x + w - ox) / scale;
-  g.yLo = midZ - (y + h - oy) / scale;
-  g.yHi = midZ + (oy - y) / scale;
+  g.xLo = midX - (ox - x) / scale0;
+  g.xHi = midX + (x + w - ox) / scale0;
+  g.yLo = midZ - (y + h - oy) / scale0;
+  g.yHi = midZ + (oy - y) / scale0;
+  _stnApplyActiveVp(g, { preserveAspect: true });
+
+  const scale = w / Math.max(1e-6, g.xHi - g.xLo);
+  const px = (wx) => x + ((wx - g.xLo) / Math.max(1e-6, g.xHi - g.xLo)) * w;
+  const pz = (wz) => y + h - ((wz - g.yLo) / Math.max(1e-6, g.yHi - g.yLo)) * h;
 
   ctx.save();
   ctx.beginPath();
@@ -3650,7 +3677,7 @@ function _stnPanelAtomicDeltaZ(ctx, box, cases, activeCase, sum, st, panelTag) {
 
   // Active strain vertical highlight line
   if (activeCase && Number.isFinite(activeCase.strainPct)) {
-    const pxAct = g.x + ((activeCase.strainPct - xLo) / (xHi - xLo || 1)) * g.w;
+    const pxAct = g.x + ((activeCase.strainPct - g.xLo) / (g.xHi - g.xLo || 1)) * g.w;
     if (pxAct > g.x + 2 && pxAct < g.x + g.w - 2) {
       ctx.save();
       ctx.strokeStyle = "rgba(217,119,6,0.65)";
@@ -3698,7 +3725,7 @@ function _stnPanelPairBonds(ctx, box, cases, activeCase, sum, st, panelTag) {
 
   // Active strain vertical highlight line
   if (activeCase && Number.isFinite(activeCase.strainPct)) {
-    const pxAct = g.x + ((activeCase.strainPct - xLo) / (xHi - xLo || 1)) * g.w;
+    const pxAct = g.x + ((activeCase.strainPct - g.xLo) / (g.xHi - g.xLo || 1)) * g.w;
     if (pxAct > g.x + 2 && pxAct < g.x + g.w - 2) {
       ctx.save();
       ctx.strokeStyle = "rgba(217,119,6,0.65)";
@@ -3724,6 +3751,217 @@ function _stnPanelPairBonds(ctx, box, cases, activeCase, sum, st, panelTag) {
   return g;
 }
 
+// ---------------- Sub-Panel Exact Table Builder (Right-Click Copy Data TSV) & Zoom Helpers ----------------
+
+function _stnBuildSubPanelTable(panelKey, cases, activeCase, sum) {
+  const fv = (v, d = 4) => Number.isFinite(v) ? Number(v.toFixed(d)) : "";
+  const S = window.STRAIN_ANALYZER_STATE;
+  if (panelKey === "energy") {
+    return {
+      title: "Strain Energy ΔE(ε)",
+      headers: ["Strain (%)", "dE (meV/atom)", "dE (eV)", "E_tot (eV)"],
+      rows: cases.map(c => [fv(c.strainPct, 3), fv(c.derived?.dE_meV_atom, 3), fv(c.derived?.dE_eV, 6), fv(c.thermo?.totalEnergyEv, 6)])
+    };
+  }
+  if (panelKey === "stress") {
+    return {
+      title: "Stress-Strain Curve σ(ε)",
+      headers: ["Strain (%)", "Stress_CASTEP_2D (N/m)", "Stress_dEdEps_2D (N/m)", "Stress_Eff3D (GPa)"],
+      rows: cases.map(c => [fv(c.strainPct, 3), fv(c.derived?.stress2D_Nm, 3), fv(c.derived?.stressNum2D_Nm, 3), fv(c.derived?.stressEff3D_Gpa, 3)])
+    };
+  }
+  if (panelKey === "bandgap") {
+    return {
+      title: "Band Gap Eg(ε)",
+      headers: ["Strain (%)", "Eg_Fundamental (eV)", "Eg_Direct (eV)", "Gap_Type"],
+      rows: cases.filter(c => c.bandAnalysis).map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.indirectGap, 4), fv(c.bandAnalysis.directGap, 4), c.bandAnalysis.gapType])
+    };
+  }
+  if (panelKey === "edges") {
+    return {
+      title: "VBM & CBM Band Edges",
+      headers: ["Strain (%)", "VBM_relEF (eV)", "CBM_relEF (eV)", "VBM_abs (eV)", "CBM_abs (eV)"],
+      rows: cases.filter(c => c.bandAnalysis).map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.vbmRelEf, 4), fv(c.bandAnalysis.cbmRelEf, 4), fv(c.bandAnalysis.vbmEv, 4), fv(c.bandAnalysis.cbmEv, 4)])
+    };
+  }
+  if (panelKey === "spingap" || panelKey === "effmass") {
+    const bPts = cases.filter(c => c.bandAnalysis);
+    if (panelKey === "spingap") {
+      return {
+        title: "Spin-Resolved Band Gaps",
+        headers: ["Strain (%)", "Eg_Up (eV)", "Eg_Down (eV)"],
+        rows: bPts.map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.gapUpEv, 4), fv(c.bandAnalysis.gapDnEv, 4)])
+      };
+    }
+    return {
+      title: "Effective Masses m*/m0",
+      headers: ["Strain (%)", "m_hole (m0)", "m_elec (m0)"],
+      rows: bPts.map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.mHole, 3), fv(c.bandAnalysis.mElec, 3)])
+    };
+  }
+  if (panelKey === "bandstr") {
+    const prev = activeCase?.bandAnalysis?.preview;
+    if (!prev || !prev.bands?.length) return null;
+    const headers = ["k_dist (1/A)", ...prev.bands.map((b, i) => `Band_${b.bandIdx + 1}_s${b.spin + 1} (eV)`)];
+    const rows = prev.kDist.map((kd, ki) => [fv(kd, 5), ...prev.bands.map(b => fv(b.e[ki], 4))]);
+    return { title: `Active Band Structure (${activeCase.name})`, headers, rows };
+  }
+  if (panelKey === "poisson" || panelKey === "lattice") {
+    return {
+      title: "Lattice & Poisson Response",
+      headers: ["Strain (%)", "a (A)", "b (A)", "gamma (deg)", "eps_x (%)", "eps_y (%)", "eps_z (%)"],
+      rows: cases.map(c => [fv(c.strainPct, 3), fv(c.crys?.a, 4), fv(c.crys?.b, 4), fv(c.crys?.gamma, 3), fv(c.derived?.epsX_pct, 3), fv(c.derived?.epsY_pct, 3), fv(c.derived?.epsZ_pct, 3)])
+    };
+  }
+  if (panelKey === "bonds") {
+    return {
+      title: "Thickness & Bond Lengths",
+      headers: ["Strain (%)", "Thickness_h (A)", "Mean_Bond (A)", "Min_Bond (A)"],
+      rows: cases.map(c => [fv(c.strainPct, 3), fv(c.crys?.thicknessA, 4), fv(c.crys?.meanBondA, 4), fv(c.crys?.minBondA, 4)])
+    };
+  }
+  if (panelKey === "splitting") {
+    return {
+      title: "Spin / SOC Band Splitting",
+      headers: ["Strain (%)", "Split_VBM (meV)", "Split_CBM (meV)"],
+      rows: cases.filter(c => c.bandAnalysis).map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.splitVbmMev, 2), fv(c.bandAnalysis.splitCbmMev, 2)])
+    };
+  }
+  if (panelKey === "valley" || panelKey === "rashba") {
+    return {
+      title: "Valley Splitting & Rashba Coupling",
+      headers: ["Strain (%)", "Valley_VBM (meV)", "Valley_CBM (meV)", "Rashba_alpha (eV*A)"],
+      rows: cases.filter(c => c.bandAnalysis).map(c => [fv(c.strainPct, 3), fv(c.bandAnalysis.valleyVbmMev, 2), fv(c.bandAnalysis.valleyCbmMev, 2), fv(c.bandAnalysis.rashbaAlphaEvA, 4)])
+    };
+  }
+  if (panelKey === "mag") {
+    return {
+      title: "Magnetic Moment M(ε)",
+      headers: ["Strain (%)", "Net_Mag (muB/cell)", "Max_Atom_Spin (muB)"],
+      rows: cases.map(c => [fv(c.strainPct, 3), fv(c.thermo?.netSpinMag, 4), fv(c.thermo?.maxAtomSpin, 4)])
+    };
+  }
+  if (panelKey === "highsym") {
+    const keys = ["Γ", "K", "M", "K′"].filter(k => cases.some(c => c.bandAnalysis?.hsMap?.[k]));
+    const headers = ["Strain (%)", ...keys.flatMap(k => [`${k}_VBM (eV)`, `${k}_CBM (eV)`])];
+    const rows = cases.filter(c => c.bandAnalysis).map(c => [
+      fv(c.strainPct, 3),
+      ...keys.flatMap(k => [fv(c.bandAnalysis.hsMap?.[k]?.vbmRel, 4), fv(c.bandAnalysis.hsMap?.[k]?.cbmRel, 4)])
+    ]);
+    return { title: "High-Symmetry Band Edges", headers, rows };
+  }
+  if (panelKey.startsWith("opt_")) {
+    const qty = panelKey.slice(4);
+    const meta = _stnQtyMeta(qty);
+    const scale = meta.scale || 1;
+    const oPts = cases.filter(c => c.opticsComputed && Array.isArray(c.opticsComputed[qty]));
+    if (!oPts.length) return null;
+    const hw = oPts[0].opticsComputed.hw;
+    return {
+      title: `${meta.label} Across Strains`,
+      headers: ["Photon_Energy (eV)", ...oPts.map(c => `${qty}_${_stnFmtSigned(c.strainPct, 1)}pct`)],
+      rows: hw.map((E, i) => [fv(E, 4), ...oPts.map(c => fv((c.opticsComputed[qty][i] ?? NaN) * scale, 4))])
+    };
+  }
+  if (panelKey === "optshift") {
+    return {
+      title: "Optical Absorption Edge Shift",
+      headers: ["Strain (%)", "E_opt_Onset (eV)", "E_Peak_eps2 (eV)"],
+      rows: cases.filter(c => c.opticsComputed).map(c => [fv(c.strainPct, 3), fv(c.opticsComputed.eOptOnset, 3), fv(c.opticsComputed.ePeakEps2, 3)])
+    };
+  }
+  if (panelKey === "staticopt") {
+    return {
+      title: "Static Dielectric ε1(0) & n(0)",
+      headers: ["Strain (%)", "eps1(0)", "n(0)"],
+      rows: cases.filter(c => c.opticsComputed).map(c => [fv(c.strainPct, 3), fv(c.opticsComputed.eps1Zero, 3), fv(c.opticsComputed.nZero, 3)])
+    };
+  }
+  if (panelKey.startsWith("act_")) {
+    const opt = activeCase?.opticsComputed;
+    if (!opt || !opt.hw) return null;
+    const pairMap = { eps1: ["eps1", "eps2"], alpha: ["alpha", null], n: ["n", "k"], reflectivity: ["reflectivity", "loss"] };
+    const [qA, qB] = pairMap[panelKey.slice(4)] || [panelKey.slice(4), null];
+    const mA = _stnQtyMeta(qA), mB = qB ? _stnQtyMeta(qB) : null;
+    const sA = mA.scale || 1, sB = mB?.scale || 1;
+    const headers = qB ? ["Photon_Energy (eV)", qA, qB] : ["Photon_Energy (eV)", qA];
+    const rows = opt.hw.map((E, i) => qB
+      ? [fv(E, 4), fv((opt[qA]?.[i] ?? NaN) * sA, 4), fv((opt[qB]?.[i] ?? NaN) * sB, 4)]
+      : [fv(E, 4), fv((opt[qA]?.[i] ?? NaN) * sA, 4)]);
+    return { title: `${activeCase.name} Optical Suite (${qA}${qB ? `, ${qB}` : ""})`, headers, rows };
+  }
+  if (panelKey === "atomic_top" || panelKey === "atomic_side") {
+    const disp = activeCase?.atomDisp;
+    if (!disp || !disp.rows.length) return null;
+    return {
+      title: `Atomic Displacements (${activeCase.name} vs 0% Ref)`,
+      headers: ["Atom", "El", "u0", "v0", "w0", "u", "v", "w", "dx (A)", "dy (A)", "dz (A)", "|dr| (A)", "|dr_int| (A)"],
+      rows: disp.rows.map(r => [r.label, r.element, fv(r.u0, 5), fv(r.v0, 5), fv(r.w0, 5), fv(r.u1, 5), fv(r.v1, 5), fv(r.w1, 5), fv(r.dx, 5), fv(r.dy, 5), fv(r.dz, 5), fv(r.dr, 5), fv(r.drInt, 5)])
+    };
+  }
+  if (panelKey === "atom_dz") {
+    const pts = cases.filter(c => c.atomDisp && c.atomDisp.rows.length);
+    if (!pts.length) return null;
+    const refRows = pts[0].atomDisp.rows;
+    return {
+      title: "Per-Atom Vertical Shift Δz(ε)",
+      headers: ["Strain (%)", ...refRows.map(r => `${r.label}_dz (A)`)],
+      rows: pts.map(c => [fv(c.strainPct, 3), ...refRows.map((_, i) => fv(c.atomDisp.rows[i]?.dz, 5))])
+    };
+  }
+  if (panelKey === "pair_bonds") {
+    const pts = cases.filter(c => c.crys?.pairBonds && Object.keys(c.crys.pairBonds).length);
+    const pairKeys = [...new Set(pts.flatMap(c => Object.keys(c.crys.pairBonds)))];
+    return {
+      title: "Species-Pair Covalent Bond Lengths",
+      headers: ["Strain (%)", ...pairKeys.map(k => `${k} (A)`), "Mean_Angle (deg)"],
+      rows: pts.map(c => [fv(c.strainPct, 3), ...pairKeys.map(k => fv(c.crys.pairBonds[k], 4)), fv(c.crys.meanAngleDeg, 2)])
+    };
+  }
+  const full = _stnBuildSummaryRows();
+  return { title: "Strain Summary", headers: full.headers, rows: full.rows };
+}
+
+function _stnSyncZoomButtonState() {
+  const btn = document.getElementById("stn-reset-zoom-btn");
+  if (!btn || typeof PlotViewportEngine === "undefined") return;
+  const S = window.STRAIN_ANALYZER_STATE;
+  const viewKey = S.activeView || "summary_4panel";
+  const anyZoomed = ["A", "B", "C", "D"].some(pk => PlotViewportEngine.isZoomed(PlotViewportEngine.getViewport("stn-main-canvas", viewKey, pk)));
+  btn.classList.toggle("active", anyZoomed);
+}
+
+function stepStrainZoom(dir) {
+  const S = window.STRAIN_ANALYZER_STATE;
+  if (!S.cases.length || typeof PlotViewportEngine === "undefined") return;
+  const viewKey = S.activeView || "summary_4panel";
+  const factor = dir > 0 ? 0.78 : (1 / 0.78);
+  for (const pk of ["A", "B", "C", "D"]) {
+    const vp = PlotViewportEngine.getViewport("stn-main-canvas", viewKey, pk);
+    const cx = 0.5 * (vp.x0 + vp.x1), cy = 0.5 * (vp.y0 + vp.y1);
+    const sx = Math.max(0.03, Math.min(2.5, (vp.x1 - vp.x0) * factor));
+    const sy = Math.max(0.03, Math.min(2.5, (vp.y1 - vp.y0) * factor));
+    PlotViewportEngine.setViewport("stn-main-canvas", viewKey, pk, {
+      x0: cx - 0.5 * sx, x1: cx + 0.5 * sx,
+      y0: cy - 0.5 * sy, y1: cy + 0.5 * sy
+    });
+  }
+  renderStrainCanvas();
+}
+window.stepStrainZoom = stepStrainZoom;
+
+function resetStrainZoom(panelSlot = null) {
+  const S = window.STRAIN_ANALYZER_STATE;
+  if (typeof PlotViewportEngine === "undefined") return;
+  const viewKey = S.activeView || "summary_4panel";
+  const changed = PlotViewportEngine.reset("stn-main-canvas", viewKey, panelSlot);
+  renderStrainCanvas();
+  if (changed && typeof showToast === "function") {
+    showToast("↺ Reset Strain Engineering zoom & pan to 100%.", "info");
+  }
+}
+window.resetStrainZoom = resetStrainZoom;
+
 // ---------------- Master Canvas Renderer ----------------
 
 function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
@@ -3731,16 +3969,20 @@ function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
   const canvas = targetCanvas || document.getElementById("stn-main-canvas");
   if (!canvas) return;
   const st = _stnGetPlotStyle();
-  const dpr = scaleOverride || Math.min(2.5, window.devicePixelRatio || 1.5);
   const W = 1040, H = 740;
+  const dpr = scaleOverride || window._castepRenderDprOverride || (typeof getCastepCanvasDpr === "function" ? getCastepCanvasDpr(W, H) : Math.min(2.5, window.devicePixelRatio || 1.5));
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
+  canvas._logicalW = W;
+  canvas._logicalH = H;
   if (!targetCanvas) {
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
+    canvas.style.width = "100%";
+    canvas.style.maxWidth = `${W}px`;
+    canvas.style.height = "auto";
   }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (typeof applyCrispCanvasQuality === "function") applyCrispCanvasQuality(ctx);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
 
@@ -3758,6 +4000,9 @@ function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
     ctx.fillStyle = "#64748b";
     ctx.fillText("Supports Biaxial, Uniaxial-X/Y, Shear, Vertical & Hydrostatic Strain (*.castep, *.bands, *.ome_bin, *.cell, *.xcd)", W / 2, H / 2 + 14);
     S.panelGeoms = [];
+    canvas._vpPanels = [];
+    canvas._subPanelRects = [];
+    _stnSyncZoomButtonState();
     return;
   }
 
@@ -3770,48 +4015,97 @@ function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
   const bC = { x: padL,            y: padT + ph + gapY, w: pw, h: ph };
   const bD = { x: padL + pw + gapX, y: padT + ph + gapY, w: pw, h: ph };
 
-  const geoms = [];
   const v = S.activeView || "summary_4panel";
+  S._curRenderViewKey = v;
+  const geoms = [];
+  const runSlot = (slotKey, fn) => {
+    S._curSlotKey = slotKey;
+    const res = fn();
+    if (res) res.slotKey = slotKey;
+    return res;
+  };
+
   if (v === "summary_4panel") {
-    geoms.push(_stnPanelEnergy(ctx, bA, cases, sum, st, "(a)"));
-    geoms.push(_stnPanelBandGap(ctx, bB, cases, sum, st, "(b)"));
-    geoms.push(_stnPanelSplitting(ctx, bC, cases, sum, st, "(c)"));
-    geoms.push(_stnPanelOpticsOverlay(ctx, bD, cases, S.spectrumQty || "alpha", sum, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelEnergy(ctx, bA, cases, sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelBandGap(ctx, bB, cases, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelSplitting(ctx, bC, cases, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelOpticsOverlay(ctx, bD, cases, S.spectrumQty || "alpha", sum, st, "(d)")));
   } else if (v === "gap_edges") {
-    geoms.push(_stnPanelBandGap(ctx, bA, cases, sum, st, "(a)"));
-    geoms.push(_stnPanelBandEdges(ctx, bB, cases, sum, st, "(b)"));
-    geoms.push(_stnPanelEffMassOrSpinGap(ctx, bC, cases, sum, st, "(c)"));
-    geoms.push(_stnPanelActiveBandStructure(ctx, bD, activeCase, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelBandGap(ctx, bA, cases, sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelBandEdges(ctx, bB, cases, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelEffMassOrSpinGap(ctx, bC, cases, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelActiveBandStructure(ctx, bD, activeCase, st, "(d)")));
   } else if (v === "energy_mech") {
-    geoms.push(_stnPanelEnergy(ctx, bA, cases, sum, st, "(a)"));
-    geoms.push(_stnPanelStress(ctx, bB, cases, sum, st, "(b)"));
-    geoms.push(_stnPanelPoissonLattice(ctx, bC, cases, sum, st, "(c)"));
-    geoms.push(_stnPanelThicknessBonds(ctx, bD, cases, sum, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelEnergy(ctx, bA, cases, sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelStress(ctx, bB, cases, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelPoissonLattice(ctx, bC, cases, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelThicknessBonds(ctx, bD, cases, sum, st, "(d)")));
   } else if (v === "splitting_mag") {
-    geoms.push(_stnPanelSplitting(ctx, bA, cases, sum, st, "(a)"));
-    geoms.push(_stnPanelValleyRashba(ctx, bB, cases, sum, st, "(b)"));
-    geoms.push(_stnPanelMagnetism(ctx, bC, cases, sum, st, "(c)"));
-    geoms.push(_stnPanelHighSymK(ctx, bD, cases, sum, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelSplitting(ctx, bA, cases, sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelValleyRashba(ctx, bB, cases, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelMagnetism(ctx, bC, cases, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelHighSymK(ctx, bD, cases, sum, st, "(d)")));
   } else if (v === "optics_overlay") {
     const secondQty = S.spectrumQty === "eps2" ? "eps1" : "eps2";
-    geoms.push(_stnPanelOpticsOverlay(ctx, bA, cases, S.spectrumQty || "alpha", sum, st, "(a)"));
-    geoms.push(_stnPanelOpticsOverlay(ctx, bB, cases, secondQty, sum, st, "(b)"));
-    geoms.push(_stnPanelOpticsShift(ctx, bC, cases, sum, st, "(c)"));
-    geoms.push(_stnPanelStaticOptics(ctx, bD, cases, sum, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelOpticsOverlay(ctx, bA, cases, S.spectrumQty || "alpha", sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelOpticsOverlay(ctx, bB, cases, secondQty, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelOpticsShift(ctx, bC, cases, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelStaticOptics(ctx, bD, cases, sum, st, "(d)")));
   } else if (v === "optics_active") {
     const tag = activeCase ? `(${_stnFmtSigned(activeCase.strainPct, 1)}%)` : "";
-    geoms.push(_stnPanelActiveOpticsPair(ctx, bA, activeCase, "eps1", "eps2", `(a) Dielectric ε_{1}, ε_{2} ${tag}`, "Dielectric Function ε(ω)", st));
-    geoms.push(_stnPanelActiveOpticsPair(ctx, bB, activeCase, "alpha", null, `(b) Absorption α(ω) ${tag}`, "Absorption α (10^{4} cm^{-1})", st));
-    geoms.push(_stnPanelActiveOpticsPair(ctx, bC, activeCase, "n", "k", `(c) Optical Constants n, k ${tag}`, "n(ω), k(ω)", st));
-    geoms.push(_stnPanelActiveOpticsPair(ctx, bD, activeCase, "reflectivity", "loss", `(d) Reflectivity R & Loss L ${tag}`, "R (%) / L(ω)", st));
+    geoms.push(runSlot("A", () => _stnPanelActiveOpticsPair(ctx, bA, activeCase, "eps1", "eps2", `(a) Dielectric ε_{1}, ε_{2} ${tag}`, "Dielectric Function ε(ω)", st)));
+    geoms.push(runSlot("B", () => _stnPanelActiveOpticsPair(ctx, bB, activeCase, "alpha", null, `(b) Absorption α(ω) ${tag}`, "Absorption α (10^{4} cm^{-1})", st)));
+    geoms.push(runSlot("C", () => _stnPanelActiveOpticsPair(ctx, bC, activeCase, "n", "k", `(c) Optical Constants n, k ${tag}`, "n(ω), k(ω)", st)));
+    geoms.push(runSlot("D", () => _stnPanelActiveOpticsPair(ctx, bD, activeCase, "reflectivity", "loss", `(d) Reflectivity R & Loss L ${tag}`, "R (%) / L(ω)", st)));
   } else if (v === "atomic_shift") {
     const refCase = S.cases.find(c => c.id === S.refCaseId) || cases[0] || null;
-    geoms.push(_stnPanelAtomicTopView(ctx, bA, activeCase, refCase, sum, st, "(a)"));
-    geoms.push(_stnPanelAtomicSideView(ctx, bB, activeCase, refCase, sum, st, "(b)"));
-    geoms.push(_stnPanelAtomicDeltaZ(ctx, bC, cases, activeCase, sum, st, "(c)"));
-    geoms.push(_stnPanelPairBonds(ctx, bD, cases, activeCase, sum, st, "(d)"));
+    geoms.push(runSlot("A", () => _stnPanelAtomicTopView(ctx, bA, activeCase, refCase, sum, st, "(a)")));
+    geoms.push(runSlot("B", () => _stnPanelAtomicSideView(ctx, bB, activeCase, refCase, sum, st, "(b)")));
+    geoms.push(runSlot("C", () => _stnPanelAtomicDeltaZ(ctx, bC, cases, activeCase, sum, st, "(c)")));
+    geoms.push(runSlot("D", () => _stnPanelPairBonds(ctx, bD, cases, activeCase, sum, st, "(d)")));
   }
-  if (!targetCanvas) S.panelGeoms = geoms;
+  S._curSlotKey = null;
+
+  // Register exact interactive sub-panel boxes for PlotViewportEngine (Ctrl+Scroll, Left-Drag Box-Zoom, Middle/Alt-Drag Pan, DblClick Reset)
+  // AND Right-Click Context Menu (Copy Sub-Plot 400-600 DPI HD Image / Copy Sub-Plot Data TSV / Save Sub-Plot PNG!)
+  const halfW = Math.floor(W / 2), halfH = Math.floor(H / 2);
+  const quadRects = [
+    { x: 0,     y: 0,     w: halfW,     h: halfH },
+    { x: halfW, y: 0,     w: W - halfW, h: halfH },
+    { x: 0,     y: halfH, w: halfW,     h: H - halfH },
+    { x: halfW, y: halfH, w: W - halfW, h: H - halfH }
+  ];
+  const fTag = (sum.formula || "Material").replace(/[^A-Za-z0-9_-]/g, "");
+  const slotNames = ["A", "B", "C", "D"];
+  const subRects = geoms.map((g, idx) => {
+    const qr = quadRects[idx] || quadRects[0];
+    const pk = g?.key || `panel_${idx}`;
+    const pLbl = `(${slotNames[idx].toLowerCase()}) ${g?.label || "Sub-Plot"}`;
+    return {
+      key: `${v}_${slotNames[idx]}_${pk}`,
+      label: pLbl,
+      x: qr.x, y: qr.y, w: qr.w, h: qr.h,
+      pngName: `${fTag}_Strain_${S.strainMode}_${pk}.png`,
+      buildExactTable: () => _stnBuildSubPanelTable(pk, cases, activeCase, sum)
+    };
+  });
+
+  canvas._subPanelRects = subRects;
+  canvas._vpPanels = geoms.map((g, idx) => ({
+    key: slotNames[idx],
+    label: subRects[idx]?.label || `Panel (${slotNames[idx].toLowerCase()})`,
+    px: g.x, py: g.y, pw: g.w, ph: g.h,
+    hitX: subRects[idx]?.x, hitY: subRects[idx]?.y, hitW: subRects[idx]?.w, hitH: subRects[idx]?.h,
+    preserveAspect: Boolean(g.preserveAspect),
+    xFloor: (g.key?.startsWith("opt_") || g.key?.startsWith("act_")) ? 0 : g.xFloor,
+    baseX: g.baseX || [g.xLo, g.xHi],
+    baseY: g.baseY || [g.yLo, g.yHi]
+  }));
+
+  if (!targetCanvas) {
+    S.panelGeoms = geoms;
+    _stnSyncZoomButtonState();
+  }
 }
 
 // ---------------- KPI Grid, Summary Strip, Scrubber & Tables ----------------
@@ -4087,23 +4381,32 @@ function _stnBuildSummaryRows() {
   return { headers, rows };
 }
 
-function exportStrainPNG() {
+async function exportStrainPNG() {
   const S = window.STRAIN_ANALYZER_STATE;
   if (!S.cases.length) return;
+  const fname = `CASTEP_Strain_${S.strainMode}_${S.activeView}.png`;
+  if (typeof exportCastepCanvasPNG === "function") {
+    await exportCastepCanvasPNG("stn-main-canvas", fname);
+    return;
+  }
   const st = _stnGetPlotStyle();
   const off = document.createElement("canvas");
   renderStrainCanvas(off, Number(st.exportScale) || 4);
   const a = document.createElement("a");
   a.href = off.toDataURL("image/png");
-  a.download = `CASTEP_Strain_${S.strainMode}_${S.activeView}.png`;
+  a.download = fname;
   a.click();
-  if (typeof showToast === "function") showToast(`📷 Exported ${a.download} (${(st.exportScale || 4) * 100} DPI)!`, "success");
+  if (typeof showToast === "function") showToast(`📷 Exported ${fname} (${(st.exportScale || 4) * 100} DPI)!`, "success");
 }
 window.exportStrainPNG = exportStrainPNG;
 
 async function copyStrainImageHD() {
   const S = window.STRAIN_ANALYZER_STATE;
   if (!S.cases.length) return;
+  if (typeof copyCastepCanvasHD === "function") {
+    await copyCastepCanvasHD("stn-main-canvas", `Strain Engineering (${STN_MODE_META[S.strainMode]?.shortLabel || S.strainMode})`);
+    return;
+  }
   const st = _stnGetPlotStyle();
   const off = document.createElement("canvas");
   renderStrainCanvas(off, Number(st.exportScale) || 4);
@@ -4121,10 +4424,15 @@ async function copyStrainTSV() {
   const { headers, rows } = _stnBuildSummaryRows();
   if (!rows.length) return;
   const tsv = [headers.join("\t"), ...rows.map(r => r.join("\t"))].join("\n");
-  try {
-    await navigator.clipboard.writeText(tsv);
-    if (typeof showToast === "function") showToast("📋 Copied Strain dataset as TSV (ready to paste into OriginPro / Excel)!", "success");
-  } catch (_) {}
+  const ok = typeof copyTextToClipboardSafe === "function"
+    ? await copyTextToClipboardSafe(tsv)
+    : await navigator.clipboard.writeText(tsv).then(() => true).catch(() => false);
+  if (typeof showToast === "function") {
+    showToast(ok
+      ? `📋 Copied Strain dataset (${rows.length} rows × ${headers.length} cols, TSV) — Ctrl+V into OriginPro / Excel!`
+      : "Browser blocked clipboard write — try CSV or Excel export instead.",
+      ok ? "success" : "warning");
+  }
 }
 window.copyStrainTSV = copyStrainTSV;
 
@@ -4238,18 +4546,109 @@ function initStrainAnalyzerTab() {
 
   const canvas = document.getElementById("stn-main-canvas");
   if (canvas) {
+    const defaultHint = "Ctrl+Scroll: Zoom · Left-Drag: Box Zoom · Middle/Alt-Drag: Pan · Double-Click: Reset Panel · Right-Click: Copy Sub-Plot HD / TSV";
+    canvas.title = "Ctrl+Scroll: Zoom • Left-Drag: Box Zoom • Middle/Alt-Drag: Pan • Double-Click: Reset Sub-Figure • Right-Click: Copy HD/TSV";
+
     canvas.addEventListener("mousemove", (ev) => {
       const readout = document.getElementById("stn-plot-readout");
       if (!readout || !S.panelGeoms?.length) return;
       const rect = canvas.getBoundingClientRect();
-      const mx = (ev.clientX - rect.left) * (1040 / (rect.width || 1));
-      const my = (ev.clientY - rect.top) * (740 / (rect.height || 1));
+      const logSz = typeof getCanvasLogicalSize === "function" ? getCanvasLogicalSize(canvas) : { w: 1040, h: 740 };
+      const mx = (ev.clientX - rect.left) * (logSz.w / (rect.width || 1));
+      const my = (ev.clientY - rect.top) * (logSz.h / (rect.height || 1));
       const hit = S.panelGeoms.find(g => g && mx >= g.x && mx <= g.x + g.w && my >= g.y && my <= g.y + g.h);
       if (!hit) return;
       const xv = hit.xLo + ((mx - hit.x) / (hit.w || 1)) * (hit.xHi - hit.xLo);
       const yv = hit.yHi - ((my - hit.y) / (hit.h || 1)) * (hit.yHi - hit.yLo);
-      readout.innerHTML = `<strong>${_stnEsc(hit.label)}</strong> · X = <code>${_stnFmt(xv, 3)}</code> · Y = <code>${_stnFmt(yv, 3)}</code>`;
+      readout.innerHTML = `<strong>${_stnEsc(hit.label)}</strong> · X = <code>${_stnFmt(xv, 3)}</code> · Y = <code>${_stnFmt(yv, 3)}</code> <span style="color:#64748b; margin-left:10px;">(Ctrl+Scroll: Zoom · Drag: Box-Zoom · Alt/Mid-Drag: Pan · Right-Click: Copy)</span>`;
+    });
+    canvas.addEventListener("mouseleave", () => {
+      const readout = document.getElementById("stn-plot-readout");
+      if (readout && S.cases.length) readout.textContent = defaultHint;
+    });
+
+    // Unified Right-Click Context Menu (Copy Sub-Plot 400-600 DPI HD Image, Copy Sub-Plot TSV, Save Sub-Plot PNG, Copy Full HD)
+    if (typeof CASTEP_PLOT_CTX_SPECS !== "undefined" && !CASTEP_PLOT_CTX_SPECS["stn-main-canvas"]) {
+      CASTEP_PLOT_CTX_SPECS["stn-main-canvas"] = {
+        label: "CASTEP Strain Engineering & Multi-Property Studio",
+        pngName: "CASTEP_Strain_Engineering.png",
+        dataItems: []
+      };
+    }
+    canvas.addEventListener("contextmenu", (ev) => {
+      if (typeof showCastepPlotContextMenu === "function") {
+        ev.preventDefault();
+        showCastepPlotContextMenu("stn-main-canvas", ev.clientX, ev.clientY);
+      }
+    });
+
+    // Unified Site-Wide Interactive Viewport Engine (Ctrl+Scroll Zoom, Left-Drag Box-Zoom, Middle-Drag Pan, Double-Click Reset!)
+    if (typeof PlotViewportEngine !== "undefined") {
+      PlotViewportEngine.attach(canvas, {
+        isActive: () => S.cases.length > 0,
+        getViewKey: () => S.activeView || "summary_4panel",
+        getPanels: () => canvas._vpPanels || [],
+        onRender: () => renderStrainCanvas()
+      });
+
+      // Laptop-friendly Alt + Left-Drag 2D Pan (complements PlotViewportEngine's Middle-Click Pan!)
+      let altPan = null;
+      canvas.addEventListener("mousedown", (ev) => {
+        if (ev.button !== 0 || !ev.altKey || !S.cases.length) return;
+        const panels = canvas._vpPanels || [];
+        const rect = canvas.getBoundingClientRect();
+        const logSz = typeof getCanvasLogicalSize === "function" ? getCanvasLogicalSize(canvas) : { w: 1040, h: 740 };
+        const sx = logSz.w / Math.max(1, rect.width), sy = logSz.h / Math.max(1, rect.height);
+        const mx = (ev.clientX - rect.left) * sx, my = (ev.clientY - rect.top) * sy;
+        const p = panels.find(q => mx >= q.px && mx <= q.px + q.pw && my >= q.py && my <= q.py + q.ph);
+        if (!p) return;
+        ev.preventDefault();
+        const viewKey = S.activeView || "summary_4panel";
+        const vp = PlotViewportEngine.getViewport(canvas, viewKey, p.key);
+        altPan = { panel: p, viewKey, startX: ev.clientX, startY: ev.clientY, sx, sy, startVp: { ...vp } };
+        canvas.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
+      });
+      window.addEventListener("mousemove", (ev) => {
+        if (!altPan) return;
+        const p = altPan.panel;
+        const dxLog = (ev.clientX - altPan.startX) * altPan.sx;
+        const dyLog = (ev.clientY - altPan.startY) * altPan.sy;
+        const spanX = altPan.startVp.x1 - altPan.startVp.x0;
+        const spanY = altPan.startVp.y1 - altPan.startVp.y0;
+        const nextVp = {
+          x0: altPan.startVp.x0 - (dxLog / Math.max(1, p.pw)) * spanX,
+          x1: altPan.startVp.x0 - (dxLog / Math.max(1, p.pw)) * spanX + spanX,
+          y0: altPan.startVp.y0 + (dyLog / Math.max(1, p.ph)) * spanY,
+          y1: altPan.startVp.y0 + (dyLog / Math.max(1, p.ph)) * spanY + spanY
+        };
+        PlotViewportEngine.setViewport(canvas, altPan.viewKey, p.key, nextVp);
+        renderStrainCanvas();
+      });
+      window.addEventListener("mouseup", () => {
+        if (!altPan) return;
+        altPan = null;
+        canvas.style.cursor = "crosshair";
+        document.body.style.userSelect = "";
+      });
+    }
+  }
+
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    if (window.TOPO_RASHBA_STATE?.activeSubTab !== "strain") return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderStrainCanvas(), 120);
+  });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (window.TOPO_RASHBA_STATE?.activeSubTab === "strain") renderStrainCanvas();
     });
   }
 }
 window.initStrainAnalyzerTab = initStrainAnalyzerTab;
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => setTimeout(initStrainAnalyzerTab, 350));
+} else {
+  setTimeout(initStrainAnalyzerTab, 350);
+}

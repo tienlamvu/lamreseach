@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=350"
-    onerror="this.href='/static/styles.css?v=350'" />
+  <link rel="stylesheet" href="styles.css?v=351"
+    onerror="this.href='/static/styles.css?v=351'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8807,6 +8807,10 @@
                     📏 CASTEP Strain Engineering Multi-Property Studio
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn" onclick="stepStrainZoom(-1)" title="Zoom Out all panels">🔍−</button>
+                    <button type="button" class="pd-zoom-btn" onclick="stepStrainZoom(1)" title="Zoom In all panels">🔍+</button>
+                    <button type="button" id="stn-reset-zoom-btn" class="pd-zoom-btn" onclick="resetStrainZoom()"
+                      title="Reset Zoom &amp; Pan on all sub-figures (or Double-Click any panel)">↺ Reset</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('stn')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -8848,14 +8852,14 @@
                   <canvas id="stn-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
                 </div>
                 <div id="stn-plot-readout" class="pd-plot-readout-bar">
-                  Hover over any panel to inspect exact Strain, Energy, Stress, Band Gap, Splitting, or Optical values.
+                  Ctrl+Scroll: Zoom · Left-Drag: Box Zoom · Middle/Alt-Drag: Pan · Double-Click: Reset Panel · Right-Click: Copy Sub-Plot HD / TSV
                 </div>
 
                 <!-- Export Action Bar -->
                 <div class="castep-tb-footer" style="margin-top:8px;">
                   <div class="castep-tb-footer-right">
                     <button type="button" class="btn btn-primary btn-sm" onclick="copyStrainImageHD()"
-                      title="Copy High-DPI PNG figure to clipboard">📋 Copy HD</button>
+                      title="Copy Full 4-Panel High-DPI PNG figure to clipboard (or Right-Click any single panel)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm" onclick="copyStrainTSV()"
                       title="Copy full strain summary dataset as TSV (paste directly into OriginPro / Excel)">📋 Copy Origin TSV</button>
                     <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainPNG()"
@@ -8863,7 +8867,7 @@
                     <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainCSV()"
                       title="Download Strain Sweep Summary CSV">📊 CSV</button>
                     <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainExcel()"
-                      title="Download Multi-Sheet Excel Workbook (Strain Summary + All Optical Spectra)">📗 Excel</button>
+                      title="Download Multi-Sheet Excel Workbook (Strain Summary + Optical Spectra + Atomic Displacements)">📗 Excel</button>
                   </div>
                 </div>
               </div>
@@ -14802,8 +14806,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=309"
-    onerror="this.src='/static/matsci_tools.js?v=309'"></script>
+  <script src="matsci_tools.js?v=351"
+    onerror="this.src='/static/matsci_tools.js?v=351'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"
@@ -14822,8 +14826,8 @@
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=308"
     onerror="this.src='/static/formation_energy.js?v=308'"></script>
-  <script src="strain_analyzer.js?v=350"
-    onerror="this.src='/static/strain_analyzer.js?v=350'"></script>
+  <script src="strain_analyzer.js?v=351"
+    onerror="this.src='/static/strain_analyzer.js?v=351'"></script>
   <script src="xrd_simulator.js?v=334"
     onerror="this.src='/static/xrd_simulator.js?v=334'"></script>
   <script src="mae_analyzer.js?v=334"

@@ -937,6 +937,7 @@ function rerenderAllActiveCastepPlots() {
   if (typeof renderPostDataTab === "function") renderPostDataTab();
   if (typeof renderTopoRashbaAll === "function") renderTopoRashbaAll();
   if (typeof renderSpinValleyAll === "function") renderSpinValleyAll();
+  if (typeof renderStrainCanvas === "function") renderStrainCanvas();
   if (typeof syncPostPlotFormatUI === "function") syncPostPlotFormatUI();
 }
 window.rerenderAllActiveCastepPlots = rerenderAllActiveCastepPlots;
@@ -9964,6 +9965,8 @@ function getPlotRendererForCanvas(canvasId) {
     case "sv-main-canvas": return typeof renderSpinValleyCanvas === "function" ? () => renderSpinValleyCanvas() : null;
     case "pol-main-canvas": return typeof renderPolSweepAll === "function" ? renderPolSweepAll : null;
     case "opt-main-canvas": return typeof renderOptSweepAll === "function" ? renderOptSweepAll : null;
+    case "fe-main-canvas": return typeof renderFeStudioAll === "function" ? renderFeStudioAll : null;
+    case "stn-main-canvas": return typeof renderStrainCanvas === "function" ? () => renderStrainCanvas() : null;
     case "xrd-main-canvas": return typeof renderXrdPlotCanvas === "function" ? renderXrdPlotCanvas : null;
     case "mae-main-canvas": return typeof renderMaePlotCanvas === "function" ? renderMaePlotCanvas : null;
     default: return null;
