@@ -1,6 +1,6 @@
 // ============================================================================
 // POST-DATA PROCESSING — SUB-TAB 7: CASTEP STRAIN ENGINEERING & MULTI-PROPERTY
-// POST-PROCESSING STUDIO (v349)
+// POST-PROCESSING STUDIO (v350)
 // Supports: Biaxial, Uniaxial-X (Zigzag), Uniaxial-Y (Armchair), In-Plane Shear,
 //           Out-of-Plane Vertical (z), and Hydrostatic / Volumetric Strain.
 // Inputs:   Multi-folder CASTEP runs (*.castep, *_BandStr.bands, *_Optics.bands,
@@ -342,8 +342,8 @@ function _stnParseCastepStressAndThermo(castepText) {
     out.totalEnergyEv = out.dispEnergyEv;
   }
 
-  // Spin treatment & SOC detection
-  out.isSoc = /spin_orbit_coupling\s*[:=]\s*true|spin\s+treatment\s*:\s*vector|relativistic\s+treatment\s*:\s*Dirac|non-?collinear/i.test(s);
+  // Spin treatment & SOC detection (handles CASTEP "spin-orbit coupling : on" & param "spin_orbit_coupling : true")
+  out.isSoc = /spin[-_\s]*orbit\s+coupling\s*[:=]\s*(?:on|true)|spin\s+treatment\s*:\s*vector|relativistic\s+treatment\s*:\s*Dirac|non-?collinear/i.test(s);
   out.isSpinPol = out.isSoc || /treat\s+system\s+as\s+spin-?polarized\s*:\s*true|spin\s+polarized\s*:\s*true/i.test(s);
 
   // Integrated Spin Density (mu_B)
@@ -388,6 +388,24 @@ function _stnParseCastepStressAndThermo(castepText) {
     if (Number.isFinite(pv)) out.stressGpa.pressure = pv;
   }
 
+  // Tolerant fallback for CASTEP Fractional coordinates table (takes LAST relaxed configuration!)
+  if (!out.atoms.length) {
+    const fracRe = /Fractional\s+coordinates\s+of\s+atoms[^\n]*\n[^\n]*u\s+v\s+w[^\n]*\n\s*x-+\s*x[^\n]*\n([\s\S]*?)x{20,}/gi;
+    let fm;
+    while ((fm = fracRe.exec(s)) !== null) {
+      const parsed = [];
+      for (const ln of fm[1].split("\n")) {
+        const m = ln.match(/x\s+([A-Za-z]{1,2})\s+(\d+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)/);
+        if (m) {
+          const el = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+          parsed.push({ element: el, label: `${el}${m[2]}`, x: parseFloat(m[3]), y: parseFloat(m[4]), z: parseFloat(m[5]) });
+        }
+      }
+      if (parsed.length) out.atoms = parsed;
+    }
+    if (out.atoms.length && !out.nAtoms) out.nAtoms = out.atoms.length;
+  }
+
   // Total number of ions fallback
   if (!out.nAtoms) {
     const ionM = s.match(/Total\s+number\s+of\s+ions\s+in\s+cell\s*=\s*(\d+)/i);
@@ -400,10 +418,15 @@ function _stnComputeStructureMetrics(vectors, atoms) {
   const res = {
     a: null, b: null, c: null, alpha: 90, beta: 90, gamma: 90,
     areaXY: null, volume: null, thicknessA: null, meanBondA: null, minBondA: null,
+    meanAngleDeg: null, pairBonds: {}, bondsList: [],
+    vectors: null, atoms: [],
     formula: ""
   };
   if (!Array.isArray(vectors) || vectors.length < 3) return res;
-  const vA = vectors[0], vB = vectors[1], vC = vectors[2];
+  const vA = [Number(vectors[0][0]) || 0, Number(vectors[0][1]) || 0, Number(vectors[0][2]) || 0];
+  const vB = [Number(vectors[1][0]) || 0, Number(vectors[1][1]) || 0, Number(vectors[1][2]) || 0];
+  const vC = [Number(vectors[2][0]) || 0, Number(vectors[2][1]) || 0, Number(vectors[2][2]) || 0];
+  res.vectors = [vA, vB, vC];
   const norm = (v) => Math.hypot(v[0], v[1], v[2]);
   const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
   const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -418,60 +441,307 @@ function _stnComputeStructureMetrics(vectors, atoms) {
   res.areaXY = norm(cr);
   res.volume = Math.abs(dot(cr, vC));
 
-  if (Array.isArray(atoms) && atoms.length >= 2) {
+  if (Array.isArray(atoms) && atoms.length >= 1) {
+    // Normalize fractional atoms & preserve clean labels
+    const elCounters = {};
+    res.atoms = atoms.map((at, idx) => {
+      const el = String(at.element || at.el || "X").replace(/[^A-Za-z]/g, "") || "X";
+      elCounters[el] = (elCounters[el] || 0) + 1;
+      const u = Number(at.x ?? 0), v = Number(at.y ?? 0), w = Number(at.z ?? 0);
+      return {
+        idx,
+        element: el,
+        label: at.label || `${el}${elCounters[el]}`,
+        x: ((u % 1) + 1) % 1,
+        y: ((v % 1) + 1) % 1,
+        z: ((w % 1) + 1) % 1
+      };
+    });
+
     // Formula
     const counts = {};
-    atoms.forEach(at => {
-      const el = String(at.element || at.el || "X").replace(/[^A-Za-z]/g, "");
-      if (el) counts[el] = (counts[el] || 0) + 1;
-    });
+    res.atoms.forEach(at => { counts[at.element] = (counts[at.element] || 0) + 1; });
     res.formula = Object.entries(counts).map(([e, n]) => n > 1 ? `${e}${n}` : e).join("");
+  }
 
+  if (res.atoms.length >= 2) {
     // Unwrap slab along c-axis (handles periodic wrapping across z=0/1!)
-    const zs = atoms.map(at => {
-      let fz = Number(at.z ?? at.fz ?? 0);
-      fz = ((fz % 1) + 1) % 1;
-      return fz;
-    }).sort((x, y) => x - y);
-    let maxGap = 0, gapIdx = 0;
+    const zs = res.atoms.map(at => at.z).sort((x, y) => x - y);
+    let maxGap = 0;
     for (let i = 0; i < zs.length; i++) {
       const nxt = i + 1 < zs.length ? zs[i + 1] : zs[0] + 1;
       const g = nxt - zs[i];
-      if (g > maxGap) { maxGap = g; gapIdx = i; }
+      if (g > maxGap) maxGap = g;
     }
     const slabFracSpan = Math.max(0, 1 - maxGap);
-    if (slabFracSpan < 0.72) {
-      res.thicknessA = slabFracSpan * res.c;
-    } else {
-      res.thicknessA = res.c;
+    res.thicknessA = slabFracSpan < 0.72 ? (slabFracSpan * res.c) : res.c;
+
+    // Nearest-neighbor bond lengths, species-pair bond averages & bond angles using minimum-image PBC
+    const nAt = res.atoms.length;
+    const minDistPerAtom = new Array(nAt).fill(Infinity);
+    const pairVectors = Array.from({ length: nAt }, () => []);
+    for (let i = 0; i < nAt; i++) {
+      const ai = res.atoms[i];
+      for (let j = 0; j < nAt; j++) {
+        if (i === j) continue;
+        const aj = res.atoms[j];
+        for (let su = -1; su <= 1; su++) {
+          for (let sv = -1; sv <= 1; sv++) {
+            let dw = aj.z - ai.z;
+            dw -= Math.round(dw);
+            const du = (aj.x - ai.x) + su;
+            const dv = (aj.y - ai.y) + sv;
+            const dx = du * vA[0] + dv * vB[0] + dw * vC[0];
+            const dy = du * vA[1] + dv * vB[1] + dw * vC[1];
+            const dz = du * vA[2] + dv * vB[2] + dw * vC[2];
+            const d = Math.hypot(dx, dy, dz);
+            if (d > 0.7 && d < 3.45) {
+              if (d < minDistPerAtom[i]) minDistPerAtom[i] = d;
+              pairVectors[i].push({ j, dx, dy, dz, d });
+            }
+          }
+        }
+      }
     }
 
-    // Nearest-neighbor bond lengths using minimum-image PBC
     const bonds = [];
-    for (let i = 0; i < atoms.length; i++) {
-      const ai = atoms[i];
-      let minD = Infinity;
-      for (let j = 0; j < atoms.length; j++) {
-        if (i === j) continue;
-        const aj = atoms[j];
-        let du = (ai.x ?? ai.fx ?? 0) - (aj.x ?? aj.fx ?? 0);
-        let dv = (ai.y ?? ai.fy ?? 0) - (aj.y ?? aj.fy ?? 0);
-        let dw = (ai.z ?? ai.fz ?? 0) - (aj.z ?? aj.fz ?? 0);
-        du -= Math.round(du); dv -= Math.round(dv); dw -= Math.round(dw);
-        const dx = du * vA[0] + dv * vB[0] + dw * vC[0];
-        const dy = du * vA[1] + dv * vB[1] + dw * vC[1];
-        const dz = du * vA[2] + dv * vB[2] + dw * vC[2];
-        const d = Math.hypot(dx, dy, dz);
-        if (d > 0.7 && d < minD) minD = d;
+    const pairSums = {};
+    const pairCounts = {};
+    const seenPairs = new Set();
+    const angleVals = [];
+    const canonPair = (e1, e2) => {
+      // Place transition/heavier cation first when possible (e.g., Mo-S, Mo-Se, W-S, Cr-I, Si-C)
+      const nonMetals = new Set(["H", "B", "C", "N", "O", "F", "P", "S", "Cl", "Se", "Br", "Te", "I", "As"]);
+      if (nonMetals.has(e1) && !nonMetals.has(e2)) return `${e2}-${e1}`;
+      if (!nonMetals.has(e1) && nonMetals.has(e2)) return `${e1}-${e2}`;
+      return e1 <= e2 ? `${e1}-${e2}` : `${e2}-${e1}`;
+    };
+
+    // Element covalent radii (Å, Cordero et al. / Alvarez) for exact covalent bond identification (excludes non-bonded S-Se across slab!)
+    const covRad = {
+      H: 0.31, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02,
+      Ti: 1.60, V: 1.53, Cr: 1.39, Mn: 1.50, Fe: 1.42, Co: 1.38, Ni: 1.24, Cu: 1.32, Zn: 1.22,
+      Ga: 1.22, Ge: 1.20, As: 1.19, Se: 1.20, Br: 1.20, Zr: 1.75, Nb: 1.64, Mo: 1.54, Ru: 1.46,
+      Pd: 1.39, Ag: 1.45, Cd: 1.44, In: 1.42, Sn: 1.39, Sb: 1.39, Te: 1.38, I: 1.39,
+      Hf: 1.75, Ta: 1.70, W: 1.62, Re: 1.51, Pt: 1.36, Au: 1.36, Pb: 1.46, Bi: 1.48
+    };
+    const maxCovCut = (e1, e2) => (covRad[e1] || 1.35) + (covRad[e2] || 1.35) + 0.45;
+
+    for (let i = 0; i < nAt; i++) {
+      const dMin = minDistPerAtom[i];
+      if (!Number.isFinite(dMin) || dMin >= 3.45) continue;
+      bonds.push(dMin);
+      const cutBase = Math.min(3.35, dMin * 1.22);
+      const nbrs = pairVectors[i].filter(v => v.d <= Math.min(cutBase, maxCovCut(res.atoms[i].element, res.atoms[v.j].element)));
+      for (const nb of nbrs) {
+        const key = i < nb.j ? `${i}_${nb.j}_${nb.d.toFixed(3)}` : `${nb.j}_${i}_${nb.d.toFixed(3)}`;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          const pName = canonPair(res.atoms[i].element, res.atoms[nb.j].element);
+          pairSums[pName] = (pairSums[pName] || 0) + nb.d;
+          pairCounts[pName] = (pairCounts[pName] || 0) + 1;
+          res.bondsList.push({ i, j: nb.j, pair: pName, distA: nb.d });
+        }
       }
-      if (minD < 3.6) bonds.push(minD);
+      // Compute representative acute/chalcogen bond angles around highest-coordination atoms (>=3 neighbors)
+      if (nbrs.length >= 2 && nbrs.length <= 8) {
+        for (let a1 = 0; a1 < nbrs.length; a1++) {
+          for (let a2 = a1 + 1; a2 < nbrs.length; a2++) {
+            const u = nbrs[a1], w = nbrs[a2];
+            const cosA = clamp((u.dx * w.dx + u.dy * w.dy + u.dz * w.dz) / (u.d * w.d || 1));
+            const deg = Math.acos(cosA) * 180 / Math.PI;
+            if (deg > 50 && deg < 145) angleVals.push(deg);
+          }
+        }
+      }
     }
     if (bonds.length) {
       res.minBondA = Math.min(...bonds);
       res.meanBondA = bonds.reduce((a, b) => a + b, 0) / bonds.length;
     }
+    for (const [k, s] of Object.entries(pairSums)) {
+      res.pairBonds[k] = s / (pairCounts[k] || 1);
+    }
+    if (angleVals.length) {
+      res.meanAngleDeg = angleVals.reduce((a, b) => a + b, 0) / angleVals.length;
+    }
   }
   return res;
+}
+
+function _stnElementStyle(el) {
+  const map = {
+    Mo: { fill: "#4f46e5", hi: "#a5b4fc", rim: "#312e81", r: 10.5, text: "#ffffff" },
+    W:  { fill: "#334155", hi: "#94a3b8", rim: "#0f172a", r: 11.0, text: "#ffffff" },
+    S:  { fill: "#eab308", hi: "#fef08a", rim: "#a16207", r: 7.8,  text: "#1e293b" },
+    Se: { fill: "#ea580c", hi: "#fed7aa", rim: "#9a3412", r: 8.6,  text: "#ffffff" },
+    Te: { fill: "#b45309", hi: "#fde68a", rim: "#78350f", r: 9.4,  text: "#ffffff" },
+    Si: { fill: "#d97706", hi: "#fde68a", rim: "#92400e", r: 8.8,  text: "#ffffff" },
+    C:  { fill: "#475569", hi: "#cbd5e1", rim: "#0f172a", r: 7.4,  text: "#ffffff" },
+    N:  { fill: "#2563eb", hi: "#93c5fd", rim: "#1e3a8a", r: 7.2,  text: "#ffffff" },
+    P:  { fill: "#f97316", hi: "#ffedd5", rim: "#9a3412", r: 8.2,  text: "#ffffff" },
+    O:  { fill: "#dc2626", hi: "#fecaca", rim: "#7f1d1d", r: 7.0,  text: "#ffffff" },
+    B:  { fill: "#ec4899", hi: "#fbcfe8", rim: "#831843", r: 7.4,  text: "#ffffff" },
+    Cr: { fill: "#0284c7", hi: "#7dd3fc", rim: "#0c4a6e", r: 10.0, text: "#ffffff" },
+    Fe: { fill: "#c2410c", hi: "#fdba74", rim: "#7c2d12", r: 10.0, text: "#ffffff" },
+    Co: { fill: "#1d4ed8", hi: "#93c5fd", rim: "#1e3a8a", r: 9.8,  text: "#ffffff" },
+    Ni: { fill: "#16a34a", hi: "#86efac", rim: "#14532d", r: 9.6,  text: "#ffffff" },
+    Mn: { fill: "#7c3aed", hi: "#ddd6fe", rim: "#4c1d95", r: 10.0, text: "#ffffff" },
+    V:  { fill: "#0891b2", hi: "#67e8f9", rim: "#164e63", r: 10.0, text: "#ffffff" },
+    Ti: { fill: "#64748b", hi: "#e2e8f0", rim: "#334155", r: 10.2, text: "#ffffff" },
+    I:  { fill: "#7e22ce", hi: "#e9d5ff", rim: "#581c87", r: 9.4,  text: "#ffffff" },
+    Br: { fill: "#991b1b", hi: "#fca5a5", rim: "#450a0a", r: 8.6,  text: "#ffffff" },
+    Cl: { fill: "#15803d", hi: "#86efac", rim: "#14532d", r: 8.0,  text: "#ffffff" },
+    F:  { fill: "#10b981", hi: "#a7f3d0", rim: "#065f46", r: 6.8,  text: "#ffffff" },
+    H:  { fill: "#e2e8f0", hi: "#ffffff", rim: "#64748b", r: 5.5,  text: "#0f172a" },
+    In: { fill: "#6366f1", hi: "#c7d2fe", rim: "#3730a3", r: 10.2, text: "#ffffff" },
+    Ga: { fill: "#0d9488", hi: "#99f6e4", rim: "#115e59", r: 9.6,  text: "#ffffff" },
+    Ge: { fill: "#0f766e", hi: "#99f6e4", rim: "#134e4a", r: 9.4,  text: "#ffffff" },
+    Sn: { fill: "#475569", hi: "#cbd5e1", rim: "#1e293b", r: 10.4, text: "#ffffff" },
+    Bi: { fill: "#9333ea", hi: "#e9d5ff", rim: "#581c87", r: 10.8, text: "#ffffff" },
+    As: { fill: "#a855f7", hi: "#f3e8ff", rim: "#581c87", r: 8.8,  text: "#ffffff" }
+  };
+  return map[el] || { fill: "#0284c7", hi: "#bae6fd", rim: "#0369a1", r: 8.8, text: "#ffffff" };
+}
+
+function _stnUnwrapSlabZ(atoms) {
+  if (!atoms || !atoms.length) return [];
+  const sorted = atoms.map((a, i) => ({ i, z: ((a.z % 1) + 1) % 1 })).sort((p, q) => p.z - q.z);
+  let maxGap = -1, cutAfter = sorted[sorted.length - 1].z;
+  for (let k = 0; k < sorted.length; k++) {
+    const nxt = k + 1 < sorted.length ? sorted[k + 1].z : sorted[0].z + 1;
+    const g = nxt - sorted[k].z;
+    if (g > maxGap) { maxGap = g; cutAfter = sorted[k].z; }
+  }
+  // Shift atoms above cutAfter down by 1 so the slab forms one contiguous cluster in z
+  const unwrapped = atoms.map(a => {
+    let w = ((a.z % 1) + 1) % 1;
+    if (maxGap > 0.28 && w > cutAfter + 1e-6) w -= 1;
+    return w;
+  });
+  const meanW = unwrapped.reduce((s, v) => s + v, 0) / unwrapped.length;
+  return unwrapped.map(w => w - meanW);
+}
+
+function _stnComputeAtomicDisplacements(caseObj, refCase) {
+  const cCrys = caseObj?.crys;
+  const rCrys = refCase?.crys;
+  if (!cCrys?.vectors || !cCrys?.atoms?.length || !rCrys?.vectors || !rCrys?.atoms?.length) return null;
+
+  const rAtoms = rCrys.atoms;
+  const cAtoms = cCrys.atoms;
+  const rVec = rCrys.vectors;
+  const cVec = cCrys.vectors;
+
+  const rZUnw = _stnUnwrapSlabZ(rAtoms);
+  const cZUnw = _stnUnwrapSlabZ(cAtoms);
+  const wrapHalf = (d) => d - Math.round(d);
+
+  // Match atoms 1-to-1 (prefer identical index + element, fallback nearest minimum-image same-element)
+  const usedC = new Set();
+  const matched = [];
+  for (let i = 0; i < rAtoms.length; i++) {
+    const ra = rAtoms[i];
+    let pick = -1;
+    if (i < cAtoms.length && !usedC.has(i) && cAtoms[i].element === ra.element) {
+      pick = i;
+    } else {
+      let bestD = Infinity;
+      for (let j = 0; j < cAtoms.length; j++) {
+        if (usedC.has(j) || cAtoms[j].element !== ra.element) continue;
+        const d = Math.hypot(wrapHalf(cAtoms[j].x - ra.x), wrapHalf(cAtoms[j].y - ra.y), cZUnw[j] - rZUnw[i]);
+        if (d < bestD) { bestD = d; pick = j; }
+      }
+    }
+    if (pick >= 0) {
+      usedC.add(pick);
+      matched.push({ rIdx: i, cIdx: pick, ra, ca: cAtoms[pick], rzFrac: rZUnw[i], czFrac: cZUnw[pick] });
+    }
+  }
+  if (!matched.length) return null;
+
+  // Remove uniform in-plane DFT rigid-body translation (mean fractional drift) so genuine strain displacements stand out cleanly!
+  const meanDu = matched.reduce((s, m) => s + wrapHalf(m.ca.x - m.ra.x), 0) / matched.length;
+  const meanDv = matched.reduce((s, m) => s + wrapHalf(m.ca.y - m.ra.y), 0) / matched.length;
+
+  const toCart = (vec, u, v, w) => [
+    u * vec[0][0] + v * vec[1][0] + w * vec[2][0],
+    u * vec[0][1] + v * vec[1][1] + w * vec[2][1],
+    u * vec[0][2] + v * vec[1][2] + w * vec[2][2]
+  ];
+
+  // Anchor slab Cartesian center of geometry to origin (0,0,0) for clean symmetric top & side views!
+  const rRawPts = matched.map(m => toCart(rVec, m.ra.x, m.ra.y, m.rzFrac));
+  const cRawPts = matched.map(m => {
+    const uAligned = m.ra.x + wrapHalf(m.ca.x - m.ra.x) - meanDu;
+    const vAligned = m.ra.y + wrapHalf(m.ca.y - m.ra.y) - meanDv;
+    return {
+      uAligned, vAligned,
+      cart: toCart(cVec, uAligned, vAligned, m.czFrac),
+      affine: toCart(cVec, m.ra.x, m.ra.y, m.rzFrac)
+    };
+  });
+
+  // Compute exact cell center in XY for symmetric strain expansion around cell midpoint (0.5, 0.5)
+  const rMidXY = [0.5 * (rVec[0][0] + rVec[1][0]), 0.5 * (rVec[0][1] + rVec[1][1])];
+  const cMidXY = [0.5 * (cVec[0][0] + cVec[1][0]), 0.5 * (cVec[0][1] + cVec[1][1])];
+
+  const rows = [];
+  let sumR2 = 0, sumInt2 = 0, maxDispA = 0, maxDispAtom = "", maxDzAbs = 0, maxDzSigned = 0, maxDzAtom = "";
+  for (let k = 0; k < matched.length; k++) {
+    const m = matched[k];
+    const r0 = [rRawPts[k][0] - rMidXY[0], rRawPts[k][1] - rMidXY[1], rRawPts[k][2]];
+    const r1 = [cRawPts[k].cart[0] - cMidXY[0], cRawPts[k].cart[1] - cMidXY[1], cRawPts[k].cart[2]];
+    const rAff = [cRawPts[k].affine[0] - cMidXY[0], cRawPts[k].affine[1] - cMidXY[1], cRawPts[k].affine[2]];
+
+    const dx = r1[0] - r0[0];
+    const dy = r1[1] - r0[1];
+    const dz = r1[2] - r0[2];
+    const dr = Math.hypot(dx, dy, dz);
+    const drInt = Math.hypot(r1[0] - rAff[0], r1[1] - rAff[1], r1[2] - rAff[2]);
+
+    sumR2 += dr * dr;
+    sumInt2 += drInt * drInt;
+    if (dr >= maxDispA) { maxDispA = dr; maxDispAtom = m.ra.label; }
+    if (Math.abs(dz) >= maxDzAbs) { maxDzAbs = Math.abs(dz); maxDzSigned = dz; maxDzAtom = m.ra.label; }
+
+    rows.push({
+      idx: k,
+      label: m.ra.label,
+      element: m.ra.element,
+      u0: m.ra.x, v0: m.ra.y, w0: m.ra.z,
+      u1: m.ca.x, v1: m.ca.y, w1: m.ca.z,
+      du: wrapHalf(m.ca.x - m.ra.x) - meanDu,
+      dv: wrapHalf(m.ca.y - m.ra.y) - meanDv,
+      dw: m.czFrac - m.rzFrac,
+      x0: r0[0], y0: r0[1], z0: r0[2],
+      x1: r1[0], y1: r1[1], z1: r1[2],
+      dx, dy, dz,
+      dr,
+      drInt
+    });
+  }
+
+  const h0 = rCrys.thicknessA;
+  const h1 = cCrys.thicknessA;
+  const deltaThicknessA = (Number.isFinite(h0) && Number.isFinite(h1)) ? (h1 - h0) : null;
+  const deltaThicknessPct = (Number.isFinite(deltaThicknessA) && h0 > 0) ? (deltaThicknessA / h0) * 100 : null;
+
+  return {
+    refName: refCase.name,
+    refVectors: rVec,
+    curVectors: cVec,
+    rows,
+    nAtoms: rows.length,
+    rmsDispA: Math.sqrt(sumR2 / rows.length),
+    rmsInternalA: Math.sqrt(sumInt2 / rows.length),
+    maxDispA,
+    maxDispAtom,
+    maxDzAbs,
+    maxDzSigned,
+    maxDzAtom,
+    h0, h1, deltaThicknessA, deltaThicknessPct
+  };
 }
 
 function _stnComputeKPathDist(kpoints, vectorsA) {
@@ -532,30 +802,39 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
   const nk = kpts.length;
   const ns = Math.max(1, bandsObj.ns || 1);
   const kDist = _stnComputeKPathDist(kpts, vectorsA);
-  const efEv = Number.isFinite(gapInfo?.efEv) ? gapInfo.efEv
-    : (Number.isFinite(bandsObj.fermi_ev) ? bandsObj.fermi_ev : 0);
+  // NOTE: parseCastepBandsTextClient ALREADY shifts kpts[k].e[s] relative to E_F = 0!
+  // rawEfEv holds the raw absolute Fermi level (eV) for absolute deformation-potential comparisons.
+  const rawEfEv = Number.isFinite(bandsObj.ef_ev) ? bandsObj.ef_ev : 0;
 
-  // Extract raw band arrays relative to E_F
+  // Extract band arrays (already relative to E_F = 0)
   const getE = (s, ki) => (kpts[ki].e && kpts[ki].e[s]) ? kpts[ki].e[s] : [];
   const nb = getE(0, 0).length;
   if (!nb) return null;
 
-  // Determine VBM / CBM band indices per spin
+  // Authoritative SOC detection (handles CASTEP "spin-orbit coupling : on", g_spin === 1, and gapInfo.gSpin === 1)
   const nelec = Number(bandsObj.nelec) || 0;
-  const isSoc = isSocHint || (ns === 1 && /spin_orbit_coupling\s*[:=]\s*true|spin\s+treatment\s*:\s*vector/i.test(castepText || ""));
+  const isSoc = Boolean(
+    isSocHint ||
+    (ns === 1 && (bandsObj.g_spin === 1 || gapInfo?.gSpin === 1)) ||
+    /spin[-_\s]*orbit\s+coupling\s*[:=]\s*(?:on|true)|spin\s+treatment\s*:\s*vector|relativistic\s+treatment\s*:\s*Dirac|non-?collinear/i.test(castepText || "")
+  );
   const spinDeg = (ns === 1 && !isSoc) ? 2 : 1;
 
   const analyzeSpin = (sIdx) => {
     let vbmBand = -1;
-    if (Array.isArray(bandsObj.nelec_spins) && Number.isFinite(bandsObj.nelec_spins[sIdx])) {
+    // Priority 1: authoritative band index from resolveCastepBandsVbmAndGap
+    const chGap = (ns === 1) ? gapInfo : (sIdx === 0 ? gapInfo?.up : gapInfo?.dn);
+    if (chGap && Number.isInteger(chGap.vbmBand) && chGap.vbmBand >= 0 && chGap.vbmBand < nb - 1) {
+      vbmBand = chGap.vbmBand;
+    } else if (Array.isArray(bandsObj.nelec_spins) && bandsObj.nelec_spins.length >= 2 && Number.isFinite(bandsObj.nelec_spins[sIdx])) {
       vbmBand = Math.round(bandsObj.nelec_spins[sIdx]) - 1;
     } else if (nelec > 0) {
       vbmBand = Math.round(nelec / (ns === 2 ? 2 : spinDeg)) - 1;
     } else {
-      // Fallback: highest band with median <= efEv + 0.05
+      // Fallback: highest band with median <= 0.05 eV (since eigenvalues are already E - E_F)
       for (let b = 0; b < nb; b++) {
         let below = 0;
-        for (let k = 0; k < nk; k++) if ((getE(sIdx, k)[b] ?? 99) <= efEv + 0.05) below++;
+        for (let k = 0; k < nk; k++) if ((getE(sIdx, k)[b] ?? 99) <= 0.05) below++;
         if (below > nk * 0.5) vbmBand = b;
       }
     }
@@ -581,7 +860,7 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
   const sp0 = analyzeSpin(0);
   const sp1 = ns >= 2 ? analyzeSpin(1) : null;
 
-  // Overall gap & band edges
+  // Overall gap & band edges (vbmE, cbmE are relative to E_F = 0)
   let vbmE = sp0.vbmE, vbmKi = sp0.vbmKi, cbmE = sp0.cbmE, cbmKi = sp0.cbmKi;
   let vbmSpin = 0, cbmSpin = 0;
   if (sp1) {
@@ -599,24 +878,6 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
   const isMetal = indirectGap <= 0.015;
   const isDirect = !isMetal && (gapInfo ? Boolean(gapInfo.isDirect) : (dkEdge < 0.03 || Math.abs(directGap - indirectGap) < 0.012));
   const gapType = isMetal ? "Metal" : (isDirect ? "Direct" : "Indirect");
-
-  // Splittings:
-  // 1) Collinear spin splitting (ns == 2): |VBM_up - VBM_dn| and |CBM_up - CBM_dn| in meV
-  // 2) SOC / Non-collinear splitting (ns == 1 & SOC): |E_vbm - E_{vbm-1}| at VBM (and K point) in meV
-  let splitVbmMev = null, splitCbmMev = null, splitKind = "None";
-  if (sp1) {
-    splitVbmMev = Math.abs(sp0.vbmE - sp1.vbmE) * 1000;
-    splitCbmMev = Math.abs(sp0.cbmE - sp1.cbmE) * 1000;
-    splitKind = "Spin (↑↓)";
-  } else if (isSoc && sp0.vbmBand >= 1 && sp0.cbmBand + 1 < nb) {
-    const evTop = getE(0, sp0.vbmKi)[sp0.vbmBand];
-    const evSub = getE(0, sp0.vbmKi)[sp0.vbmBand - 1];
-    const ecBot = getE(0, sp0.cbmKi)[sp0.cbmBand];
-    const ecSup = getE(0, sp0.cbmKi)[sp0.cbmBand + 1];
-    if (Number.isFinite(evTop) && Number.isFinite(evSub)) splitVbmMev = Math.abs(evTop - evSub) * 1000;
-    if (Number.isFinite(ecBot) && Number.isFinite(ecSup)) splitCbmMev = Math.abs(ecSup - ecBot) * 1000;
-    splitKind = "SOC";
-  }
 
   // High-symmetry k-point tracking (Γ, M, K, K') for VBM & CBM + Valley Splitting ΔE_KK' + Rashba α_R
   const hsMap = {}; // label -> { ki, kFrac, vbmRel, cbmRel, splitVbmMev, splitCbmMev }
@@ -641,12 +902,48 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
     hsMap[lbl] = {
       ki: k,
       kFrac: kpts[k].k,
-      vbmRel: vTop - efEv,
-      cbmRel: cBot - efEv,
+      vbmRel: vTop,
+      cbmRel: cBot,
       gapEv: Math.max(0, cBot - vTop),
       splitVbmMev: sv,
       splitCbmMev: sc
     };
+  }
+
+  // Splittings:
+  // 1) Collinear spin splitting (ns == 2): |VBM_up - VBM_dn| and |CBM_up - CBM_dn| in meV
+  // 2) SOC / Non-collinear splitting (ns == 1 & SOC): |E_vbm - E_{vbm-1}| at VBM (if Kramers-degenerate at TRIM Γ/M, fallback to K or max-k SOC splitting!)
+  let splitVbmMev = null, splitCbmMev = null, splitKind = "None";
+  if (sp1) {
+    splitVbmMev = Math.abs(sp0.vbmE - sp1.vbmE) * 1000;
+    splitCbmMev = Math.abs(sp0.cbmE - sp1.cbmE) * 1000;
+    splitKind = "Spin (↑↓)";
+  } else if (isSoc && sp0.vbmBand >= 1 && sp0.cbmBand + 1 < nb) {
+    const evTop = getE(0, sp0.vbmKi)[sp0.vbmBand];
+    const evSub = getE(0, sp0.vbmKi)[sp0.vbmBand - 1];
+    const ecBot = getE(0, sp0.cbmKi)[sp0.cbmBand];
+    const ecSup = getE(0, sp0.cbmKi)[sp0.cbmBand + 1];
+    if (Number.isFinite(evTop) && Number.isFinite(evSub)) splitVbmMev = Math.abs(evTop - evSub) * 1000;
+    if (Number.isFinite(ecBot) && Number.isFinite(ecSup)) splitCbmMev = Math.abs(ecSup - ecBot) * 1000;
+    splitKind = "SOC";
+    // If VBM sits at a Kramers TRIM (Γ/M) where splitting vanishes, report K-valley or peak SOC splitting!
+    if ((splitVbmMev === null || splitVbmMev < 1.0)) {
+      if (hsMap["K"] && Number.isFinite(hsMap["K"].splitVbmMev) && hsMap["K"].splitVbmMev > 1.5) {
+        splitVbmMev = hsMap["K"].splitVbmMev;
+        if (Number.isFinite(hsMap["K"].splitCbmMev)) splitCbmMev = hsMap["K"].splitCbmMev;
+        splitKind = "SOC (K)";
+      } else {
+        let maxSv = 0, maxSc = 0;
+        for (let k = 0; k < nk; k++) {
+          const ek = getE(0, k);
+          const sv = Math.abs((ek[sp0.vbmBand] ?? 0) - (ek[sp0.vbmBand - 1] ?? 0)) * 1000;
+          const sc = Math.abs((ek[sp0.cbmBand + 1] ?? 0) - (ek[sp0.cbmBand] ?? 0)) * 1000;
+          if (sv > maxSv) maxSv = sv;
+          if (sc > maxSc) maxSc = sc;
+        }
+        if (maxSv > 1.5) { splitVbmMev = maxSv; splitCbmMev = maxSc; splitKind = "SOC (max)"; }
+      }
+    }
   }
 
   let valleyVbmMev = null, valleyCbmMev = null;
@@ -699,8 +996,8 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
   const mHole = !isMetal ? fitEffMass(vbmSpin, vbmSpin === 1 ? sp1.vbmBand : sp0.vbmBand, vbmKi, true) : null;
   const mElec = !isMetal ? fitEffMass(cbmSpin, cbmSpin === 1 ? sp1.cbmBand : sp0.cbmBand, cbmKi, false) : null;
 
-  // Compact band preview curves (±3.5 eV around E_F) for interactive Band Structure panel
-  const eZero = isMetal ? efEv : vbmE;
+  // Compact band preview curves (±3.5 eV around VBM / E_F) for interactive Band Structure panel
+  const eZero = isMetal ? 0 : vbmE;
   const compactBands = [];
   for (let s = 0; s < ns; s++) {
     for (let b = 0; b < nb; b++) {
@@ -728,11 +1025,11 @@ function _stnAnalyzeBandsDetailed(bandsObj, castepText, vectorsA, isSocHint = fa
   return {
     ns,
     isSoc,
-    efEv,
-    vbmEv: vbmE,
-    cbmEv: cbmE,
-    vbmRelEf: vbmE - efEv,
-    cbmRelEf: cbmE - efEv,
+    efEv: rawEfEv,
+    vbmEv: vbmE + rawEfEv,
+    cbmEv: cbmE + rawEfEv,
+    vbmRelEf: vbmE,
+    cbmRelEf: cbmE,
     indirectGap,
     directGap,
     gapType,
@@ -836,8 +1133,8 @@ function _stnIsRelevantFile(file) {
 
 function _stnIsTaskSubfolderName(folderName) {
   const s = String(folderName || "").trim();
-  return /^(?:castep\s*)?(?:geomopt|geom[_\s-]*opt|opt|relax|energy|scf|bandstr|bands?|dos|optics?|polar(?:ization)?|soc|collinear|noncollinear|elastic|stress|pdos)$/i.test(s)
-    || /\bcastep\s+(?:geomopt|energy|bandstr|optics|dos|polarization)\b/i.test(s);
+  return /^(?:castep\s*)?(?:geomopt|geom[_\s-]*opt|opt|relax|energy|scf|bandstr|bands?|dos|optical|optics?|polar(?:ization)?|soc|collinear|noncollinear|elastic|stress|pdos)(?:[_\s-]+(?:soc|nosoc|noncol|col|spin|pbe|hse|gga|lda|scf|opt|calc|run))*$/i.test(s)
+    || /\bcastep\s+(?:geomopt|energy|bandstr|optical|optics|dos|polarization)\b/i.test(s);
 }
 
 function _stnResolveStrainGroupKey(relPath, batchTag) {
@@ -982,12 +1279,22 @@ async function loadStrainFileList(files, append = true) {
       if (!vectors) vectors = grp._cifParsed.vectors;
       if (!atoms.length) atoms = grp._cifParsed.atoms || [];
     }
-    const crys = _stnComputeStructureMetrics(vectors, atoms);
-    if (!crys.formula) crys.formula = seed || "Material";
-    const nAtoms = thermo.nAtoms || atoms.length || null;
-
     // Parse Band Structure (prefer *_BandStr.bands for dispersion/splitting, *_Optics.bands for ome_bin!)
     let bandStrObj = null, opticsBandsObj = null;
+    const parsedBandsCache = new Map();
+    const parseBandEntry = async (entry) => {
+      if (!entry) return null;
+      if (parsedBandsCache.has(entry.name)) return parsedBandsCache.get(entry.name);
+      try {
+        const obj = parseCastepBandsTextClient(await entry.file.text());
+        parsedBandsCache.set(entry.name, obj);
+        return obj;
+      } catch (_) {
+        parsedBandsCache.set(entry.name, null);
+        return null;
+      }
+    };
+    let sortedOpt = [];
     if (bandsEntries.length && typeof parseCastepBandsTextClient === "function") {
       const bandRank = (nm) => {
         const l = nm.toLowerCase();
@@ -1000,35 +1307,45 @@ async function loadStrainFileList(files, append = true) {
         const l = nm.toLowerCase();
         if (l.endsWith("_optics.bands")) return 0;
         if (l.endsWith("_dos.bands")) return 1;
-        return 2;
+        if (!l.endsWith("_bandstr.bands")) return 2;
+        return 3;
       };
       const sortedBand = bandsEntries.slice().sort((a, b) => bandRank(a.name) - bandRank(b.name));
-      try {
-        bandStrObj = parseCastepBandsTextClient(await sortedBand[0].file.text());
-        if (!seed) seed = sortedBand[0].name.replace(/_?(BandStr|Optics|DOS)?\.bands$/i, "");
-      } catch (_) {}
-      const sortedOpt = bandsEntries.slice().sort((a, b) => optRank(a.name) - optRank(b.name));
-      if (sortedOpt[0] === sortedBand[0]) {
-        opticsBandsObj = bandStrObj;
-      } else {
-        try { opticsBandsObj = parseCastepBandsTextClient(await sortedOpt[0].file.text()); } catch (_) {}
-      }
+      sortedOpt = bandsEntries.slice().sort((a, b) => optRank(a.name) - optRank(b.name));
+      bandStrObj = await parseBandEntry(sortedBand[0]);
+      if (bandStrObj && !seed) seed = sortedBand[0].name.replace(/_?(BandStr|Optics|DOS)?\.bands$/i, "");
+      opticsBandsObj = (sortedOpt[0] === sortedBand[0]) ? bandStrObj : await parseBandEntry(sortedOpt[0]);
     }
+
+    // Fallback lattice vectors from *.bands header (vecs_bohr -> Angstrom) when no .castep/.cell exists!
+    const refBandsForCell = opticsBandsObj || bandStrObj;
+    if (!vectors && Array.isArray(refBandsForCell?.vecs_bohr) && refBandsForCell.vecs_bohr.length === 3) {
+      const BOHR_A = 0.529177210903;
+      vectors = refBandsForCell.vecs_bohr.map(v => [v[0] * BOHR_A, v[1] * BOHR_A, v[2] * BOHR_A]);
+    }
+    const crys = _stnComputeStructureMetrics(vectors, atoms);
+    if (!crys.formula) crys.formula = seed || "Material";
+    const nAtoms = thermo.nAtoms || atoms.length || null;
+
     const bandAnalysis = bandStrObj
-      ? _stnAnalyzeBandsDetailed(bandStrObj, [bandCastep, mainCastep, paramText].filter(Boolean).join("\n"), vectors, thermo.isSoc)
+      ? _stnAnalyzeBandsDetailed(bandStrObj, [bandCastep, optCastep, mainCastep, paramText].filter(Boolean).join("\n"), vectors, thermo.isSoc)
       : null;
 
-    // Parse Optical Tensor (*.ome_bin + *_Optics.bands)
+    // Parse Optical Tensor (*.ome_bin + matching *.bands — tries _Optics.bands first, then fallbacks!)
     let opticalTensor = null;
-    if (omeEntry && opticsBandsObj && typeof parseCastepOmeBinArrayBuffer === "function") {
+    if (omeEntry && sortedOpt.length && typeof parseCastepOmeBinArrayBuffer === "function") {
       try {
         const ab = await omeEntry.file.arrayBuffer();
-        opticalTensor = parseCastepOmeBinArrayBuffer(
-          ab, opticsBandsObj, optCell || mainCell,
-          [optCastep, mainCastep, paramText].filter(Boolean).join("\n"),
-          omeEntry.name, omeEntry.name
-        );
-      } catch (_) {}
+        const optCtxText = [optCastep, mainCastep, bandCastep, paramText].filter(Boolean).join("\n");
+        for (const bEntry of sortedOpt) {
+          const bObj = await parseBandEntry(bEntry);
+          if (!bObj) continue;
+          const ten = parseCastepOmeBinArrayBuffer(ab, bObj, optCell || mainCell, optCtxText, omeEntry.name, omeEntry.name);
+          if (ten && ten.t6) { opticalTensor = ten; break; }
+        }
+      } catch (err) {
+        console.warn("[StrainAnalyzer] .ome_bin parse error:", err);
+      }
     }
 
     // Parse companion Polarization / Dielectric / Piezo metadata when present
@@ -1155,53 +1472,78 @@ function _stnNormalizeOpticsSpec(rawSpec, hwFallback) {
 function _stnComputeOpticsForCase(c) {
   const S = window.STRAIN_ANALYZER_STATE;
   if (c.demoOptics) return c.demoOptics;
-  const hasOme = Boolean(c.opticalTensor && typeof computeCastepOpticsFromOmeBin === "function");
+  const hasOme = Boolean(
+    c.opticalTensor &&
+    c.opticalTensor.t6 &&
+    typeof projectOpticalTensor6 === "function" &&
+    typeof solveOpticsFromRawHist === "function"
+  );
   const hasXcd = Array.isArray(c.opticalXcds) && c.opticalXcds.length > 0 && typeof _optSolveFromXcds === "function";
   if (!hasOme && !hasXcd) return null;
 
   const emax = Math.max(3, Math.min(20, Number(S.emaxEv) || 8.0));
+  const smearingEv = Math.max(0.02, Math.min(2.0, Number(S.smearingEv) || 0.12));
+  const scissorsEv = Number(S.scissorsEv) || 0.0;
   const nGrid = 360;
-  const hw = Array.from({ length: nGrid }, (_, i) => (emax * i) / (nGrid - 1));
-  const cLenA = c.crys?.c || 18.0;
-  const dEffA = Number(S.dEffA) || 6.5;
-  const volA3 = c.crys?.volume || ((c.crys?.areaXY || 9.2) * cLenA);
+  // Start at 0.02 eV (matching optics_sweep.js) to prevent 1/w singularity at hw = 0
+  const hw = Array.from({ length: nGrid }, (_, i) => 0.02 + (emax - 0.02) * (i / (nGrid - 1)));
+  const cLenA = c.crys?.c || 18.75;
+  const dEffA = Math.max(0.5, Number(S.dEffA) || 6.5);
+  const volA3 = c.crys?.volume || ((c.crys?.areaXY || 9.25) * cLenA);
+  const ctxGeom = { cLenA, dEffA, volA3 };
 
-  let spec = null;
   if (hasOme) {
     try {
-      const raw = computeCastepOpticsFromOmeBin(c.opticalTensor, {
-        emaxEv: emax,
-        nPoints: nGrid,
-        smearingEv: Number(S.smearingEv) || 0.12,
-        scissorsEv: Number(S.scissorsEv) || 0
-      });
-      if (raw && raw.hw && raw.eps1_par) {
-        const useRen = Boolean(S.use2dRenorm && cLenA > dEffA * 1.15);
-        if (useRen && typeof _optRenorm2dSpectra === "function" && typeof _optDeriveFullConstantsFromEps === "function") {
-          const cellPar = _optDeriveFullConstantsFromEps(raw.hw, raw.eps1_par, raw.eps2_par, STN_ALPHA_MS_CONST, { cLenA, dEffA, volA3 });
-          const cellPerp = _optDeriveFullConstantsFromEps(raw.hw, raw.eps1_perp || raw.eps1_par, raw.eps2_perp || raw.eps2_par, STN_ALPHA_MS_CONST, { cLenA, dEffA, volA3 });
-          const ren = _optRenorm2dSpectra(cellPar, cellPerp, raw.hw, cLenA, dEffA, volA3, STN_ALPHA_MS_CONST);
-          const par2D = ren.dirPar2D || ren.par || cellPar;
-          const perp2D = ren.dirPerp2D || ren.perp || cellPerp;
-          if (S.polMode === "outplane") spec = perp2D;
-          else if (S.polMode === "poly") {
-            const e1P = raw.hw.map((_, i) => (2 * (par2D.eps1?.[i] ?? 1) + (perp2D.eps1?.[i] ?? 1)) / 3);
-            const e2P = raw.hw.map((_, i) => (2 * (par2D.eps2?.[i] ?? 0) + (perp2D.eps2?.[i] ?? 0)) / 3);
-            spec = _optDeriveFullConstantsFromEps(raw.hw, e1P, e2P, STN_ALPHA_MS_CONST, { cLenA, dEffA, volA3 });
-          } else spec = par2D;
-        } else if (typeof _optDeriveFullConstantsFromEps === "function") {
-          const e1 = S.polMode === "outplane" ? (raw.eps1_perp || raw.eps1_par) : raw.eps1_par;
-          const e2 = S.polMode === "outplane" ? (raw.eps2_perp || raw.eps2_par) : raw.eps2_par;
-          spec = _optDeriveFullConstantsFromEps(raw.hw, e1, e2, STN_ALPHA_MS_CONST, { cLenA, dEffA, volA3 });
+      const T = c.opticalTensor;
+      const hPar  = projectOpticalTensor6(T.t6, "unpolarized", 0, 0, 1);     // In-plane (xx + yy)/2
+      const hPerp = projectOpticalTensor6(T.t6, "polarized", 0, 0, 1);       // Out-of-plane zz
+      const hPoly = projectOpticalTensor6(T.t6, "polycrystalline", 0, 0, 1); // Polycrystalline average
+
+      const sPar  = solveOpticsFromRawHist(hPar,  T.dE || 0.05, T.e_max || 80.0, hw, smearingEv, scissorsEv, false, 0, 0.05, STN_ALPHA_MS_CONST);
+      const sPerp = solveOpticsFromRawHist(hPerp, T.dE || 0.05, T.e_max || 80.0, hw, smearingEv, scissorsEv, false, 0, 0.05, STN_ALPHA_MS_CONST);
+      const sPoly = solveOpticsFromRawHist(hPoly, T.dE || 0.05, T.e_max || 80.0, hw, smearingEv, scissorsEv, false, 0, 0.05, STN_ALPHA_MS_CONST);
+
+      if (sPar && Array.isArray(sPar.eps1) && typeof _optDeriveFullConstantsFromEps === "function") {
+        const cellPar  = _optDeriveFullConstantsFromEps(hw, sPar.eps1,  sPar.eps2,  STN_ALPHA_MS_CONST, ctxGeom);
+        const cellPerp = _optDeriveFullConstantsFromEps(hw, sPerp.eps1, sPerp.eps2, STN_ALPHA_MS_CONST, ctxGeom);
+        const cellPoly = _optDeriveFullConstantsFromEps(hw, sPoly.eps1, sPoly.eps2, STN_ALPHA_MS_CONST, ctxGeom);
+
+        const useRen = Boolean(S.use2dRenorm && cLenA > dEffA * 1.15 && typeof _optRenorm2dSpectra === "function");
+        let spec = cellPar;
+        if (useRen) {
+          const ren = _optRenorm2dSpectra(cellPar, cellPerp, hw, cLenA, dEffA, volA3, STN_ALPHA_MS_CONST);
+          const par2D = ren?.dirPar2D || cellPar;
+          const perp2D = ren?.dirPerp2D || cellPerp;
+          if (S.polMode === "outplane") {
+            spec = perp2D;
+          } else if (S.polMode === "poly") {
+            const e1P = hw.map((_, i) => (2 * (par2D.eps1?.[i] ?? 1) + (perp2D.eps1?.[i] ?? 1)) / 3);
+            const e2P = hw.map((_, i) => (2 * (par2D.eps2?.[i] ?? 0) + (perp2D.eps2?.[i] ?? 0)) / 3);
+            spec = _optDeriveFullConstantsFromEps(hw, e1P, e2P, STN_ALPHA_MS_CONST, ctxGeom);
+          } else {
+            spec = par2D;
+          }
+        } else {
+          if (S.polMode === "outplane") spec = cellPerp;
+          else if (S.polMode === "poly") spec = cellPoly;
+          else spec = cellPar;
         }
-        return _stnNormalizeOpticsSpec(spec, raw.hw);
+        return _stnNormalizeOpticsSpec(spec, hw);
       }
-    } catch (_) {}
-  } else if (hasXcd) {
+    } catch (err) {
+      console.warn("[StrainAnalyzer] Optical tensor solve error:", err);
+    }
+  }
+  if (hasXcd) {
     try {
-      const solved = _optSolveFromXcds(c.opticalXcds, hw, Number(S.scissorsEv) || 0, { cLenA, dEffA, volA3 }, STN_ALPHA_MS_CONST);
+      const zXcds = c.opticalXcds.filter(x => /(?:^|[_\-\s(])(z|zz|out|perp|001)(?:$|[_\-\s.)])/i.test(`${x.filename} ${x.title}`));
+      const xyXcds = c.opticalXcds.filter(x => !zXcds.includes(x));
+      const pick = (S.polMode === "outplane" && zXcds.length) ? zXcds : (xyXcds.length ? xyXcds : c.opticalXcds);
+      const solved = _optSolveFromXcds(pick, hw, scissorsEv, ctxGeom, STN_ALPHA_MS_CONST);
       return _stnNormalizeOpticsSpec(solved, hw);
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[StrainAnalyzer] XCD optical solve error:", err);
+    }
   }
   return null;
 }
@@ -1291,8 +1633,9 @@ function _stnRecomputeAll() {
       }
     }
 
-    // Optical spectra
+    // Optical spectra & Atomic Displacements vs 0% Reference
     c.opticsComputed = _stnComputeOpticsForCase(c);
+    c.atomDisp = refCase ? _stnComputeAtomicDisplacements(c, refCase) : null;
 
     // Polarization Pz if present
     if (c.polar && Number.isFinite(c.polar.pOutPlane_uCcm2)) {
@@ -1539,8 +1882,11 @@ function loadStrainDemo() {
       dE_eV = 0.5 * A0 * (Y2D / STN_EV_A2_TO_NM) * (e * e - 2.4 * e * e * e);
       sig2D_Nm = Y2D * (e - 3.6 * e * e);
     } else if (mode === "shear_xy") {
-      gamma = 120.0 - (e * 180 / Math.PI) * 0.866;
-      h = h0 * (1 - 0.12 * e * e);
+      // Exact inverse of engineering shear strain γ_xy = (cos(γ0) - cos(γ)) / sin(γ0)
+      const g0Rad = (120.0 * Math.PI) / 180;
+      const cosG = Math.max(-0.95, Math.min(0.95, Math.cos(g0Rad) - e * Math.sin(g0Rad)));
+      gamma = (Math.acos(cosG) * 180) / Math.PI;
+      h = h0 * (1 - 0.14 * e * e);
       dBond = dBond0 * (1 + 0.35 * e * e);
       dE_eV = 0.5 * A0 * (Y2D / STN_EV_A2_TO_NM) * (e * e - 1.8 * e * e * e);
       sig2D_Nm = Y2D * (e - 2.7 * e * e);
@@ -1561,6 +1907,29 @@ function loadStrainDemo() {
     const areaXY = a * b * Math.sin(gamma * Math.PI / 180);
     const volume = areaXY * c0;
     const sigGpa = sig2D_Nm / (0.1 * c0);
+
+    // Build exact 3D Janus MoSSe lattice vectors & relaxed atomic coordinates (asymmetric S vs Se buckling!)
+    const gRad = gamma * Math.PI / 180;
+    const demoVectors = [
+      [a, 0, 0],
+      [b * Math.cos(gRad), b * Math.sin(gRad), 0],
+      [0, 0, c0]
+    ];
+    // Equilibrium heights: S sits +1.540 Å above Mo, Se sits -1.685 Å below Mo (total h0 = 3.225 Å).
+    // Under strain, softer Mo-Se layer relaxes ~15% more vertically than stiffer Mo-S layer!
+    const hRatio = h / h0;
+    const hS  = 1.540 * (1 + (hRatio - 1) * 0.93);
+    const hSe = 1.685 * (1 + (hRatio - 1) * 1.064);
+    // Subtle internal non-affine in-plane shuffling under symmetry-breaking uniaxial / shear strains
+    const duInt = (mode === "uniaxial_x" || mode === "shear_xy") ? 0.008 * e : 0;
+    const dvInt = (mode === "uniaxial_y" || mode === "shear_xy") ? -0.007 * e : 0;
+    const demoAtoms = [
+      { element: "Mo", label: "Mo1", x: 1 / 3, y: 2 / 3, z: 0.500 },
+      { element: "S",  label: "S1",  x: 2 / 3 + duInt, y: 1 / 3 + dvInt, z: 0.500 + hS / c0 },
+      { element: "Se", label: "Se1", x: 2 / 3 - duInt * 0.8, y: 1 / 3 - dvInt * 0.8, z: 0.500 - hSe / c0 }
+    ];
+    const demoCrys = _stnComputeStructureMetrics(demoVectors, demoAtoms);
+    demoCrys.formula = "MoSSe";
 
     // Realistic Janus MoSSe Electronic Band Edges vs Strain (Direct K-K near 0% -> Indirect Γ-K at tensile/compressive!)
     const eVbmK = -0.35 - 3.1 * e;
@@ -1679,7 +2048,7 @@ function loadStrainDemo() {
         spaceGroup: mode === "biaxial" ? "P3m1 (156)" : "Cm (8)",
         functional: "PBE+SOC (Demo)"
       },
-      crys: { a, b, c: c0, alpha: 90, beta: 90, gamma, areaXY, volume, thicknessA: h, meanBondA: dBond, minBondA: dBond - 0.04, formula: "MoSSe" },
+      crys: demoCrys,
       bandAnalysis: {
         ns: 1, isSoc: true, efEv: 0,
         vbmEv, cbmEv, vbmRelEf: vbmEv, cbmRelEf: cbmEv,
@@ -2551,6 +2920,810 @@ function _stnPanelActiveOpticsPair(ctx, box, activeCase, qtyA, qtyB, title, yLab
   return g;
 }
 
+// ---------------- View 7: Scientific Atomic Position & Strain Displacement Panels ----------------
+
+function _stnDrawArrowHead(ctx, x1, y1, x2, y2, color, lineW = 2.0, headLen = 8, dash = null) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1.5) return;
+  const ang = Math.atan2(dy, dx);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.lineCap = "round";
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2 - Math.cos(ang) * (headLen * 0.65), y2 - Math.sin(ang) * (headLen * 0.65));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - headLen * Math.cos(ang - 0.42), y2 - headLen * Math.sin(ang - 0.42));
+  ctx.lineTo(x2 - headLen * Math.cos(ang + 0.42), y2 - headLen * Math.sin(ang + 0.42));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function _stnDrawShadedAtom(ctx, px, py, radius, el, labelText = "", alpha = 1.0) {
+  const st = _stnElementStyle(el);
+  const r = radius || st.r;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const grad = ctx.createRadialGradient(px - r * 0.32, py - r * 0.32, r * 0.12, px, py, r);
+  grad.addColorStop(0, st.hi);
+  grad.addColorStop(0.65, st.fill);
+  grad.addColorStop(1, st.rim);
+  ctx.beginPath();
+  ctx.arc(px, py, r, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = st.rim;
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+  if (labelText && r >= 6.5) {
+    ctx.fillStyle = st.text;
+    ctx.font = `700 ${Math.max(7.5, Math.min(9.5, r * 0.92)).toFixed(1)}px 'Inter', sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(labelText, px, py + 0.3);
+  }
+  ctx.restore();
+}
+
+function _stnDrawExternalStrainArrowsTop(ctx, box, mode, epsPct) {
+  const { x, y, w, h } = box;
+  const cx = x + w * 0.5, cy = y + h * 0.5;
+  const isZero = Math.abs(epsPct) < 0.05;
+  const tensile = epsPct >= 0;
+  const priCol = isZero ? "#64748b" : (tensile ? "#ea580c" : "#2563eb");
+  const poiCol = "#0d9488"; // Poisson transverse response arrow color
+  const len = 22;
+
+  ctx.save();
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  if (isZero) {
+    // Neat equilibrium pill at top-right
+    const txt = "0% Unstrained Reference";
+    const tw = ctx.measureText(txt).width + 14;
+    ctx.fillStyle = "rgba(241,245,249,0.94)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    ctx.fillRect(x + w - tw - 8, y + 7, tw, 18);
+    ctx.strokeRect(x + w - tw - 8, y + 7, tw, 18);
+    ctx.fillStyle = "#334155";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(txt, x + w - tw * 0.5 - 8, y + 16);
+    ctx.restore();
+    return;
+  }
+
+  const drawPairLR = (col, outward, lbl) => {
+    const lx0 = x + 32, lx1 = x + 10;
+    const rx0 = x + w - 32, rx1 = x + w - 10;
+    if (outward) {
+      _stnDrawArrowHead(ctx, lx0, cy, lx1, cy, col, 2.4, 8);
+      _stnDrawArrowHead(ctx, rx0, cy, rx1, cy, col, 2.4, 8);
+    } else {
+      _stnDrawArrowHead(ctx, lx1, cy, lx0, cy, col, 2.4, 8);
+      _stnDrawArrowHead(ctx, rx1, cy, rx0, cy, col, 2.4, 8);
+    }
+    if (lbl) {
+      ctx.fillStyle = col;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(lbl, x + w - 21, cy - 7);
+    }
+  };
+  const drawPairTB = (col, outward, lbl) => {
+    const ty0 = y + 32, ty1 = y + 10;
+    const by0 = y + h - 34, by1 = y + h - 12;
+    if (outward) {
+      _stnDrawArrowHead(ctx, cx, ty0, cx, ty1, col, 2.4, 8);
+      _stnDrawArrowHead(ctx, cx, by0, cx, by1, col, 2.4, 8);
+    } else {
+      _stnDrawArrowHead(ctx, cx, ty1, cx, ty0, col, 2.4, 8);
+      _stnDrawArrowHead(ctx, cx, by1, cx, by0, col, 2.4, 8);
+    }
+    if (lbl) {
+      ctx.fillStyle = col;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lbl, cx + 8, y + 20);
+    }
+  };
+
+  if (mode === "biaxial") {
+    drawPairLR(priCol, tensile, "εx");
+    drawPairTB(priCol, tensile, "εy");
+  } else if (mode === "uniaxial_x") {
+    drawPairLR(priCol, tensile, "εxx");
+    drawPairTB(poiCol, !tensile, "ν·εyy");
+  } else if (mode === "uniaxial_y") {
+    drawPairTB(priCol, tensile, "εyy");
+    drawPairLR(poiCol, !tensile, "ν·εxx");
+  } else if (mode === "shear_xy") {
+    const dir = tensile ? 1 : -1;
+    // Anti-parallel tangential shear couple arrows on all 4 sides
+    _stnDrawArrowHead(ctx, cx - 20 * dir, y + 14, cx + 20 * dir, y + 14, priCol, 2.4, 8);
+    _stnDrawArrowHead(ctx, cx + 20 * dir, y + h - 16, cx - 20 * dir, y + h - 16, priCol, 2.4, 8);
+    _stnDrawArrowHead(ctx, x + w - 14, cy + 18 * dir, x + w - 14, cy - 18 * dir, priCol, 2.2, 7.5);
+    _stnDrawArrowHead(ctx, x + 14, cy - 18 * dir, x + 14, cy + 18 * dir, priCol, 2.2, 7.5);
+    ctx.fillStyle = priCol;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("γxy", cx + 26, y + 14);
+  } else if (mode === "hydrostatic") {
+    drawPairLR(priCol, tensile, "");
+    drawPairTB(priCol, tensile, "");
+    const diag = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    for (const [sx, sy] of diag) {
+      const ix = cx + sx * (w * 0.37), iy = cy + sy * (h * 0.37);
+      const ox = ix + sx * (len * 0.72), oy = iy + sy * (len * 0.72);
+      if (tensile) _stnDrawArrowHead(ctx, ix, iy, ox, oy, priCol, 2.0, 7);
+      else _stnDrawArrowHead(ctx, ox, oy, ix, iy, priCol, 2.0, 7);
+    }
+  } else if (mode === "vertical_z") {
+    drawPairLR(poiCol, !tensile, "ν·εx");
+    drawPairTB(poiCol, !tensile, "ν·εy");
+  }
+
+  // Status tag pill in top-right (Tensile vs Compressive)
+  const tag = mode === "shear_xy"
+    ? `Shear ${_stnFmtSigned(epsPct, 1)}%`
+    : `${tensile ? "Tensile" : "Compressive"} ${_stnFmtSigned(epsPct, 1)}%`;
+  const tw = ctx.measureText(tag).width + 14;
+  ctx.fillStyle = tensile ? "rgba(255,247,237,0.95)" : "rgba(239,246,255,0.95)";
+  ctx.strokeStyle = priCol;
+  ctx.lineWidth = 1.1;
+  ctx.fillRect(x + w - tw - 8, y + 7, tw, 18);
+  ctx.strokeRect(x + w - tw - 8, y + 7, tw, 18);
+  ctx.fillStyle = priCol;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(tag, x + w - tw * 0.5 - 8, y + 16);
+  ctx.restore();
+}
+
+function _stnPanelAtomicTopView(ctx, box, activeCase, refCase, sum, st, panelTag) {
+  const { x, y, w, h } = box;
+  const ink = st.inkColor || "#000000";
+  const fontFam = st.fontFamily || '"Times New Roman", Times, Georgia, serif';
+  const epsPct = activeCase?.strainPct ?? 0;
+  const title = `${panelTag} Top View (ab, 2×2): 0% Ref vs ${_stnFmtSigned(epsPct, 1)}%`;
+  const g = { ...box, xLo: -1, xHi: 1, yLo: -1, yHi: 1, key: "atomic_top", label: "Top View (ab-plane, Å)" };
+
+  // Clean box frame + title
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = Number(st.borderWidth) || 1.7;
+  ctx.strokeRect(x, y, w, h);
+  ctx.font = `${st.boldAxes ? "700" : "600"} ${Number(st.titleSize) || 14}px ${fontFam}`;
+  ctx.fillStyle = ink;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  _stnDrawSci(ctx, title, x, y - 7);
+  ctx.restore();
+
+  const disp = activeCase?.atomDisp;
+  if (!disp || !disp.rows.length || !disp.curVectors) {
+    _stnDrawNoData(ctx, g, "Requires atomic coordinates (*.castep / *.cell / *.cif)");
+    return g;
+  }
+
+  const rV = disp.refVectors, cV = disp.curVectors;
+  const tilePts = [];
+  const toXY = (vec, u, v) => [u * vec[0][0] + v * vec[1][0], u * vec[0][1] + v * vec[1][1]];
+  // Center 2x2 supercell around (1, 1)
+  const rCen = toXY(rV, 1, 1), cCen = toXY(cV, 1, 1);
+
+  const cellPoly = (vec, cen, nx, ny) => [
+    toXY(vec, 0, 0), toXY(vec, nx, 0), toXY(vec, nx, ny), toXY(vec, 0, ny)
+  ].map(p => [p[0] - cen[0], p[1] - cen[1]]);
+
+  const rPoly2 = cellPoly(rV, rCen, 2, 2);
+  const cPoly2 = cellPoly(cV, cCen, 2, 2);
+  const rPoly1 = [toXY(rV, 0.5, 0.5), toXY(rV, 1.5, 0.5), toXY(rV, 1.5, 1.5), toXY(rV, 0.5, 1.5)].map(p => [p[0] - rCen[0], p[1] - rCen[1]]);
+  const cPoly1 = [toXY(cV, 0.5, 0.5), toXY(cV, 1.5, 0.5), toXY(cV, 1.5, 1.5), toXY(cV, 0.5, 1.5)].map(p => [p[0] - cCen[0], p[1] - cCen[1]]);
+
+  const allCorners = [...rPoly2, ...cPoly2];
+  const minX = Math.min(...allCorners.map(p => p[0])), maxX = Math.max(...allCorners.map(p => p[0]));
+  const minY = Math.min(...allCorners.map(p => p[1])), maxY = Math.max(...allCorners.map(p => p[1]));
+  const spanX = Math.max(2.0, maxX - minX);
+  const spanY = Math.max(2.0, maxY - minY);
+
+  // Leave clean 46px margin around crystal for external strain arrows & bottom legend
+  const padX = 48, padTop = 42, padBot = 40;
+  const scale = Math.min((w - padX * 2) / spanX, (h - padTop - padBot) / spanY);
+  const midX = 0.5 * (minX + maxX), midY = 0.5 * (minY + maxY);
+  const ox = x + w * 0.5, oy = y + padTop + (h - padTop - padBot) * 0.5;
+  const px = (wx) => ox + (wx - midX) * scale;
+  const py = (wy) => oy - (wy - midY) * scale;
+
+  g.xLo = midX - (w * 0.5) / scale;
+  g.xHi = midX + (w * 0.5) / scale;
+  g.yLo = midY - ((y + h - oy)) / scale;
+  g.yHi = midY + ((oy - y)) / scale;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 1, y + 1, w - 2, h - 2);
+  ctx.clip();
+
+  // 1. Draw 2x2 Reference Lattice (dashed slate) & 2x2 Strained Lattice (soft fill + border)
+  const drawPoly = (poly, stroke, lw, dash, fill) => {
+    ctx.beginPath();
+    poly.forEach((p, i) => i === 0 ? ctx.moveTo(px(p[0]), py(p[1])) : ctx.lineTo(px(p[0]), py(p[1])));
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    ctx.setLineDash(dash || []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  drawPoly(rPoly2, "rgba(148,163,184,0.65)", 1.2, [4, 3], null);
+  drawPoly(cPoly2, "rgba(30,58,138,0.35)", 1.2, null, "rgba(248,250,252,0.55)");
+  // Highlight central 1x1 unit cell clearly (dashed 0% vs solid strained)
+  drawPoly(rPoly1, "#94a3b8", 1.5, [5, 3], null);
+  drawPoly(cPoly1, "#1d4ed8", 1.8, null, "rgba(219,234,254,0.22)");
+
+  // 2. Build 2x2 supercell atoms (both 0% ref & strained)
+  const superAtoms = [];
+  for (let iu = 0; iu < 2; iu++) {
+    for (let iv = 0; iv < 2; iv++) {
+      for (const row of disp.rows) {
+        const rPos = toXY(rV, row.u0 + iu, row.v0 + iv);
+        const cPos = toXY(cV, row.u0 + row.du + iu, row.v0 + row.dv + iv);
+        const rx = rPos[0] - rCen[0], ry = rPos[1] - rCen[1];
+        const cx = cPos[0] - cCen[0], cy = cPos[1] - cCen[1];
+        superAtoms.push({
+          ...row,
+          rx, ry, cx, cy,
+          dXY_x: cx - rx,
+          dXY_y: cy - ry,
+          dXY: Math.hypot(cx - rx, cy - ry),
+          isCentral: (iu === 0 && iv === 0)
+        });
+      }
+    }
+  }
+
+  // 3. Draw Strained Covalent Bonds across 2x2 supercell
+  const dMin = activeCase.crys?.minBondA || 2.4;
+  const bondCut = Math.min(3.35, dMin * 1.24);
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 2.0;
+  for (let i = 0; i < superAtoms.length; i++) {
+    const a = superAtoms[i];
+    for (let j = i + 1; j < superAtoms.length; j++) {
+      const b = superAtoms[j];
+      const d3 = Math.hypot(a.cx - b.cx, a.cy - b.cy, a.z1 - b.z1);
+      if (d3 > 0.7 && d3 <= bondCut) {
+        ctx.beginPath();
+        ctx.moveTo(px(a.cx), py(a.cy));
+        ctx.lineTo(px(b.cx), py(b.cy));
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 4. Draw 0% Reference Ghost Atoms (dashed pale rings)
+  for (const a of superAtoms) {
+    const rAtom = Math.max(5.2, Math.min(9.5, _stnElementStyle(a.element).r * 0.85));
+    ctx.beginPath();
+    ctx.arc(px(a.rx), py(a.ry), rAtom, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(148,163,184,0.16)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(100,116,139,0.72)";
+    ctx.lineWidth = 1.15;
+    ctx.setLineDash([2.5, 2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 5. Draw Strained 3D-shaded CPK Atoms sorted bottom-to-top (z1 ascending)
+  // If two atoms overlap in XY (like S directly above Se in 1H-MoSSe), give the lower atom a slightly larger halo ring so both are unmistakable!
+  const sortedAtoms = superAtoms.slice().sort((a, b) => a.z1 - b.z1);
+  const xyBuckets = new Map();
+  for (const a of sortedAtoms) {
+    const k = `${Math.round(a.cx * 4)}_${Math.round(a.cy * 4)}`;
+    xyBuckets.set(k, (xyBuckets.get(k) || 0) + 1);
+  }
+  const xySeen = new Map();
+  for (const a of sortedAtoms) {
+    const k = `${Math.round(a.cx * 4)}_${Math.round(a.cy * 4)}`;
+    const totStack = xyBuckets.get(k) || 1;
+    const rank = xySeen.get(k) || 0;
+    xySeen.set(k, rank + 1);
+    const baseR = Math.max(6.2, Math.min(10.5, _stnElementStyle(a.element).r * (superAtoms.length > 24 ? 0.72 : 0.92)));
+    const drawR = totStack > 1 ? (rank === 0 ? baseR + 2.6 : baseR - 1.2) : baseR;
+    const showLbl = (rank === totStack - 1) && superAtoms.length <= 28;
+    _stnDrawShadedAtom(ctx, px(a.cx), py(a.cy), drawR, a.element, showLbl ? a.element : "", 1.0);
+  }
+
+  // 6. Draw Magnified Atomic Displacement Vectors Δr_xy (crimson arrows from 0% ghost -> strained)
+  const maxDxy = Math.max(0, ...superAtoms.map(a => a.dXY));
+  let magFactor = 1;
+  if (maxDxy > 0.002) {
+    const targetPx = 22;
+    const rawMag = targetPx / Math.max(1e-4, maxDxy * scale);
+    const niceMags = [1, 2, 3, 4, 5, 6, 8, 10, 12];
+    magFactor = niceMags.reduce((best, m) => Math.abs(m - rawMag) < Math.abs(best - rawMag) ? m : best, 1);
+    // Avoid overlapping duplicate arrows for vertically stacked atoms
+    const drawnArrKeys = new Set();
+    for (const a of superAtoms) {
+      if (a.dXY < 0.0015) continue;
+      const ak = `${Math.round(a.rx * 4)}_${Math.round(a.ry * 4)}`;
+      if (drawnArrKeys.has(ak)) continue;
+      drawnArrKeys.add(ak);
+      const sx0 = px(a.rx), sy0 = py(a.ry);
+      const sx1 = px(a.rx + a.dXY_x * magFactor), sy1 = py(a.ry + a.dXY_y * magFactor);
+      _stnDrawArrowHead(ctx, sx0, sy0, sx1, sy1, "#dc2626", 1.9, 6.5);
+    }
+  }
+
+  // 7. External Strain Force Arrows around supercell boundary
+  _stnDrawExternalStrainArrowsTop(ctx, box, sum.mode, epsPct);
+
+  // 8. Top-Left Vector Magnification Pill
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  if (maxDxy > 0.002) {
+    const pTxt = `Δr arrows ×${magFactor} (max ${_stnFmt(disp.maxDispA, 3)} Å)`;
+    const pw2 = ctx.measureText(pTxt).width + 12;
+    ctx.fillStyle = "rgba(254,242,242,0.94)";
+    ctx.strokeStyle = "rgba(220,38,38,0.55)";
+    ctx.lineWidth = 1;
+    ctx.fillRect(x + 8, y + 7, pw2, 18);
+    ctx.strokeRect(x + 8, y + 7, pw2, 18);
+    ctx.fillStyle = "#b91c1c";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(pTxt, x + 14, y + 16);
+  }
+
+  // 9. Bottom-Left Scale Bar (2 Å) & Bottom-Right Species Legend
+  const barA = spanX > 9 ? 4 : 2;
+  const barPx = barA * scale;
+  const bx = x + 12, by = y + h - 14;
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx, by - 3); ctx.lineTo(bx, by + 3); ctx.moveTo(bx + barPx, by - 3); ctx.lineTo(bx + barPx, by + 3); ctx.stroke();
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(`${barA} Å`, bx + barPx * 0.5, by - 3);
+
+  const uniqEls = [...new Set(disp.rows.map(r => r.element))].slice(0, 5);
+  let lx = x + w - 10;
+  ctx.textBaseline = "middle";
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  // Dashed 0% ref swatch on far right
+  const refLbl = "0% Ref";
+  lx -= ctx.measureText(refLbl).width;
+  ctx.fillStyle = "#475569";
+  ctx.textAlign = "left";
+  ctx.fillText(refLbl, lx, y + h - 14);
+  lx -= 18;
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([3, 2]);
+  ctx.beginPath(); ctx.moveTo(lx, y + h - 14); ctx.lineTo(lx + 14, y + h - 14); ctx.stroke();
+  ctx.setLineDash([]);
+  lx -= 10;
+  for (let i = uniqEls.length - 1; i >= 0; i--) {
+    const el = uniqEls[i];
+    const ew = ctx.measureText(el).width;
+    lx -= ew;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillText(el, lx, y + h - 14);
+    lx -= 10;
+    _stnDrawShadedAtom(ctx, lx, y + h - 14, 4.8, el, "", 1.0);
+    lx -= 11;
+  }
+
+  ctx.restore();
+  return g;
+}
+
+function _stnPanelAtomicSideView(ctx, box, activeCase, refCase, sum, st, panelTag) {
+  const { x, y, w, h } = box;
+  const ink = st.inkColor || "#000000";
+  const fontFam = st.fontFamily || '"Times New Roman", Times, Georgia, serif';
+  const epsPct = activeCase?.strainPct ?? 0;
+  const title = `${panelTag} Side View (xz): Vertical Buckling Δz & Thickness h`;
+  const g = { ...box, xLo: -1, xHi: 1, yLo: -1, yHi: 1, key: "atomic_side", label: "Side View (xz-plane, Å)" };
+
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = Number(st.borderWidth) || 1.7;
+  ctx.strokeRect(x, y, w, h);
+  ctx.font = `${st.boldAxes ? "700" : "600"} ${Number(st.titleSize) || 14}px ${fontFam}`;
+  ctx.fillStyle = ink;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  _stnDrawSci(ctx, title, x, y - 7);
+  ctx.restore();
+
+  const disp = activeCase?.atomDisp;
+  if (!disp || !disp.rows.length || !disp.curVectors) {
+    _stnDrawNoData(ctx, g, "Requires atomic coordinates (*.castep / *.cell / *.cif)");
+    return g;
+  }
+
+  const rV = disp.refVectors, cV = disp.curVectors;
+  const a0Len = Math.hypot(rV[0][0], rV[0][1]) || 3.2;
+  const nTileX = a0Len < 5.5 ? 3 : 2;
+  const xHalfSpan = (nTileX * 0.5);
+  const toXYZ = (vec, u, v, zCart) => [
+    u * vec[0][0] + v * vec[1][0],
+    u * vec[0][1] + v * vec[1][1],
+    zCart
+  ];
+  const rMidX = xHalfSpan * rV[0][0] + 0.5 * rV[1][0];
+  const cMidX = xHalfSpan * cV[0][0] + 0.5 * cV[1][0];
+
+  const sideAtoms = [];
+  for (let iu = 0; iu < nTileX; iu++) {
+    for (const row of disp.rows) {
+      const rp = toXYZ(rV, row.u0 + iu, row.v0, row.z0);
+      const cp = toXYZ(cV, row.u0 + row.du + iu, row.v0 + row.dv, row.z1);
+      sideAtoms.push({
+        ...row,
+        rx: rp[0] - rMidX, ry: rp[1], rz: rp[2],
+        cx: cp[0] - cMidX, cy: cp[1], cz: cp[2],
+        tile: iu
+      });
+    }
+  }
+
+  const allX = [...sideAtoms.map(a => a.rx), ...sideAtoms.map(a => a.cx)];
+  const allZ = [...sideAtoms.map(a => a.rz), ...sideAtoms.map(a => a.cz)];
+  const minX = Math.min(...allX), maxX = Math.max(...allX);
+  const minZ = Math.min(...allZ), maxZ = Math.max(...allZ);
+  const spanX = Math.max(3.5, maxX - minX);
+  const spanZ = Math.max(2.6, maxZ - minZ);
+
+  // Reserve clean right margin for thickness caliper h0 -> h(ε), left margin for strain arrows (clear of left-most atom!)
+  const padL = 56, padR = 114, padT = 50, padB = 46;
+  const scaleX = (w - padL - padR) / spanX;
+  const scaleZ = (h - padT - padB) / spanZ;
+  const scale = Math.min(scaleX, scaleZ * 0.92);
+  const midX = 0.5 * (minX + maxX), midZ = 0.5 * (minZ + maxZ);
+  const ox = x + padL + (w - padL - padR) * 0.5;
+  const oy = y + padT + (h - padT - padB) * 0.5;
+  const px = (wx) => ox + (wx - midX) * scale;
+  const pz = (wz) => oy - (wz - midZ) * scale;
+
+  g.xLo = midX - (ox - x) / scale;
+  g.xHi = midX + (x + w - ox) / scale;
+  g.yLo = midZ - (y + h - oy) / scale;
+  g.yHi = midZ + (oy - y) / scale;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 1, y + 1, w - 2, h - 2);
+  ctx.clip();
+
+  // 1. Horizontal 0% Reference Top/Bottom Atomic Planes (dashed slate)
+  const rTopZ = Math.max(...disp.rows.map(r => r.z0));
+  const rBotZ = Math.min(...disp.rows.map(r => r.z0));
+  const cTopZ = Math.max(...disp.rows.map(r => r.z1));
+  const cBotZ = Math.min(...disp.rows.map(r => r.z1));
+  const slabLeftPx = px(minX) - 14, slabRightPx = px(maxX) + 14;
+
+  ctx.strokeStyle = "rgba(148,163,184,0.75)";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(slabLeftPx, pz(rTopZ)); ctx.lineTo(slabRightPx + 18, pz(rTopZ));
+  ctx.moveTo(slabLeftPx, pz(rBotZ)); ctx.lineTo(slabRightPx + 18, pz(rBotZ));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 2. Strained Covalent Bonds in Side Projection
+  const dMin = activeCase.crys?.minBondA || 2.4;
+  const bondCut = Math.min(3.35, dMin * 1.24);
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i < sideAtoms.length; i++) {
+    const a = sideAtoms[i];
+    for (let j = i + 1; j < sideAtoms.length; j++) {
+      const b = sideAtoms[j];
+      const d3 = Math.hypot(a.cx - b.cx, a.cy - b.cy, a.cz - b.cz);
+      if (d3 > 0.7 && d3 <= bondCut) {
+        ctx.beginPath();
+        ctx.moveTo(px(a.cx), pz(a.cz));
+        ctx.lineTo(px(b.cx), pz(b.cz));
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 3. Draw 0% Reference Ghost Atoms
+  for (const a of sideAtoms) {
+    const rAtom = Math.max(5.5, Math.min(9.5, _stnElementStyle(a.element).r * 0.85));
+    ctx.beginPath();
+    ctx.arc(px(a.rx), pz(a.rz), rAtom, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(148,163,184,0.16)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(100,116,139,0.75)";
+    ctx.lineWidth = 1.15;
+    ctx.setLineDash([2.5, 2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 4. Draw Strained CPK Atoms (sorted back-to-front by cy)
+  const sortedSide = sideAtoms.slice().sort((a, b) => a.cy - b.cy);
+  for (const a of sortedSide) {
+    const rAtom = Math.max(6.8, Math.min(11.2, _stnElementStyle(a.element).r * (sideAtoms.length > 24 ? 0.76 : 0.96)));
+    _stnDrawShadedAtom(ctx, px(a.cx), pz(a.cz), rAtom, a.element, sideAtoms.length <= 24 ? a.element : "", 1.0);
+  }
+
+  // 5. Magnified Vertical Buckling Arrows Δz (crimson) on central tile
+  const maxDz = disp.maxDzAbs || 0;
+  let zMag = 1;
+  if (maxDz > 0.0015) {
+    const targetPx = 22;
+    const rawMag = targetPx / Math.max(1e-4, maxDz * scale);
+    const niceMags = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20];
+    zMag = niceMags.reduce((best, m) => Math.abs(m - rawMag) < Math.abs(best - rawMag) ? m : best, 1);
+    const midTile = Math.floor(nTileX / 2);
+    for (const a of sideAtoms) {
+      if (a.tile !== midTile || Math.abs(a.dz) < 0.001) continue;
+      const ax = px(a.cx);
+      const y0 = pz(a.rz);
+      const y1 = pz(a.rz + a.dz * zMag);
+      _stnDrawArrowHead(ctx, ax, y0, ax, y1, "#dc2626", 2.1, 7);
+    }
+  }
+
+  // 6. Scientific Thickness Caliper on Right Side: h0 (dashed) vs h(ε) (solid bold)
+  const calX = slabRightPx + 18;
+  const topY = pz(cTopZ), botY = pz(cBotZ);
+  if (Math.abs(botY - topY) > 10) {
+    ctx.strokeStyle = "#0f766e";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(slabRightPx + 4, topY); ctx.lineTo(calX + 6, topY);
+    ctx.moveTo(slabRightPx + 4, botY); ctx.lineTo(calX + 6, botY);
+    ctx.stroke();
+    _stnDrawArrowHead(ctx, calX, (topY + botY) * 0.5, calX, topY, "#0f766e", 1.7, 6.5);
+    _stnDrawArrowHead(ctx, calX, (topY + botY) * 0.5, calX, botY, "#0f766e", 1.7, 6.5);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "700 10px 'Inter', sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(`h = ${_stnFmt(disp.h1, 3)} Å`, calX + 9, (topY + botY) * 0.5 - 1);
+    ctx.font = "600 9.5px 'Inter', sans-serif";
+    ctx.fillStyle = Number.isFinite(disp.deltaThicknessA) && disp.deltaThicknessA < -0.0005 ? "#2563eb" : (disp.deltaThicknessA > 0.0005 ? "#ea580c" : "#64748b");
+    ctx.textBaseline = "top";
+    const dhStr = Number.isFinite(disp.deltaThicknessA)
+      ? `Δh = ${_stnFmtSigned(disp.deltaThicknessA, 3)} Å`
+      : "0% Ref";
+    ctx.fillText(dhStr, calX + 9, (topY + botY) * 0.5 + 2);
+    if (Number.isFinite(disp.deltaThicknessPct) && Math.abs(disp.deltaThicknessPct) > 0.01) {
+      ctx.fillText(`(${_stnFmtSigned(disp.deltaThicknessPct, 2)}%)`, calX + 9, (topY + botY) * 0.5 + 14);
+    }
+  }
+
+  // 7. Side-View External Strain Arrows (In-Plane vs Out-of-Plane Poisson response!)
+  if (Math.abs(epsPct) >= 0.05) {
+    const tensile = epsPct > 0;
+    const priCol = tensile ? "#ea580c" : "#2563eb";
+    const poiCol = "#0d9488";
+    const midSlabY = oy;
+    if (sum.mode === "vertical_z" || sum.mode === "hydrostatic") {
+      // Primary vertical arrows above & below slab
+      const ty0 = y + 34, ty1 = y + 12, by0 = y + h - 34, by1 = y + h - 12;
+      if (tensile) {
+        _stnDrawArrowHead(ctx, ox, ty0, ox, ty1, priCol, 2.4, 8);
+        _stnDrawArrowHead(ctx, ox, by0, ox, by1, priCol, 2.4, 8);
+      } else {
+        _stnDrawArrowHead(ctx, ox, ty1, ox, ty0, priCol, 2.4, 8);
+        _stnDrawArrowHead(ctx, ox, by1, ox, by0, priCol, 2.4, 8);
+      }
+      ctx.fillStyle = priCol;
+      ctx.font = "700 9.5px 'Inter', sans-serif";
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText("εzz", ox + 8, y + 22);
+    } else if (sum.mode !== "shear_xy") {
+      // In-plane pull/push arrows on left side + Poisson vertical thinning/thickening arrows top & bottom!
+      const lx0 = x + 32, lx1 = x + 10;
+      if (tensile) _stnDrawArrowHead(ctx, lx0, midSlabY, lx1, midSlabY, priCol, 2.4, 8);
+      else _stnDrawArrowHead(ctx, lx1, midSlabY, lx0, midSlabY, priCol, 2.4, 8);
+      ctx.fillStyle = priCol;
+      ctx.font = "700 9.5px 'Inter', sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+      ctx.fillText("ε∥", x + 21, midSlabY - 6);
+
+      // Vertical Poisson response arrows (inward thinning under tension, outward thickening under compression)
+      const thins = (disp.deltaThicknessA ?? -epsPct) < 0;
+      const tyOut = y + 12, tyIn = y + 32;
+      const byOut = y + h - 14, byIn = y + h - 34;
+      if (thins) {
+        _stnDrawArrowHead(ctx, ox, tyOut, ox, tyIn, poiCol, 2.1, 7);
+        _stnDrawArrowHead(ctx, ox, byOut, ox, byIn, poiCol, 2.1, 7);
+      } else {
+        _stnDrawArrowHead(ctx, ox, tyIn, ox, tyOut, poiCol, 2.1, 7);
+        _stnDrawArrowHead(ctx, ox, byIn, ox, byOut, poiCol, 2.1, 7);
+      }
+      ctx.fillStyle = poiCol;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(thins ? "Poisson thin" : "Poisson thick", ox + 8, y + 21);
+    }
+  }
+
+  // 8. Top-Left Δz Arrow Scale Pill
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  if (maxDz > 0.0015) {
+    const pTxt = `Δz arrows ×${zMag} (max ${_stnFmtSigned(disp.maxDzSigned, 3)} Å)`;
+    const pw2 = ctx.measureText(pTxt).width + 12;
+    ctx.fillStyle = "rgba(254,242,242,0.94)";
+    ctx.strokeStyle = "rgba(220,38,38,0.55)";
+    ctx.lineWidth = 1;
+    ctx.fillRect(x + 8, y + 7, pw2, 18);
+    ctx.strokeRect(x + 8, y + 7, pw2, 18);
+    ctx.fillStyle = "#b91c1c";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(pTxt, x + 14, y + 16);
+  }
+
+  // Bottom coordinate axes triad (x ->, z ^)
+  const tx = x + 14, ty = y + h - 12;
+  _stnDrawArrowHead(ctx, tx, ty, tx + 22, ty, "#334155", 1.5, 5.5);
+  _stnDrawArrowHead(ctx, tx, ty, tx, ty - 22, "#334155", 1.5, 5.5);
+  ctx.fillStyle = "#334155";
+  ctx.font = "700 9.5px 'Inter', sans-serif";
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText("x", tx + 25, ty);
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.fillText("z", tx, ty - 24);
+
+  ctx.restore();
+  return g;
+}
+
+function _stnPanelAtomicDeltaZ(ctx, box, cases, activeCase, sum, st, panelTag) {
+  const pts = cases.filter(c => c.atomDisp && c.atomDisp.rows.length);
+  const [xLo, xHi] = _stnPadRange(cases.map(c => c.strainPct), 2, 0.08);
+  const pal = typeof getPostDataColorPalette === "function" ? getPostDataColorPalette() : ["#1d4ed8", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2"];
+
+  // Group atoms cleanly by (species + equilibrium z-plane within 0.15 Å) if > 6 atoms so supercells stay crisp & uncluttered!
+  const refRows = pts[0]?.atomDisp?.rows || [];
+  let seriesDefs = [];
+  if (refRows.length <= 6) {
+    seriesDefs = refRows.map((r, idx) => ({
+      name: `${r.label} (z₀=${_stnFmtSigned(r.z0, 2)} Å)`,
+      shortName: r.label,
+      indices: [idx]
+    }));
+  } else {
+    const groups = [];
+    for (let i = 0; i < refRows.length; i++) {
+      const r = refRows[i];
+      let gMatch = groups.find(gr => gr.el === r.element && Math.abs(gr.zRef - r.z0) < 0.18);
+      if (!gMatch) {
+        gMatch = { el: r.element, zRef: r.z0, indices: [] };
+        groups.push(gMatch);
+      }
+      gMatch.indices.push(i);
+    }
+    groups.sort((a, b) => b.zRef - a.zRef);
+    seriesDefs = groups.slice(0, 6).map(gr => ({
+      name: `${gr.el} layer (z₀=${_stnFmtSigned(gr.zRef, 2)} Å)`,
+      shortName: `${gr.el} (${gr.zRef > 0.2 ? "top" : (gr.zRef < -0.2 ? "bot" : "mid")})`,
+      indices: gr.indices
+    }));
+  }
+
+  const allY = [];
+  const curves = seriesDefs.map((sd, sIdx) => {
+    const ys = pts.map(c => {
+      const vals = sd.indices.map(i => c.atomDisp.rows[i]?.dz).filter(Number.isFinite);
+      if (!vals.length) return NaN;
+      const m = vals.reduce((a, b) => a + b, 0) / vals.length;
+      allY.push(m);
+      return m;
+    });
+    return { ...sd, ys, color: pal[sIdx % pal.length] };
+  });
+
+  const [yLo, yHi] = allY.length ? _stnPadRange(allY, 0.04, 0.18) : [-0.1, 0.1];
+  const g = { ...box, xLo, xHi, yLo, yHi, key: "atom_dz", label: "Atomic Shift Δz (Å)" };
+  _stnDrawPanelBox(ctx, g, sum.modeMeta.axisLabel, "Out-of-Plane Shift Δz_{i} (Å)", `${panelTag} Per-Atom Vertical Shift Δz_{i}(ε)`, st, { zeroX: true, zeroY: true });
+  if (!pts.length || !curves.length) {
+    _stnDrawNoData(ctx, g, "Requires atomic coordinates across ≥2 strains");
+    return g;
+  }
+
+  // Active strain vertical highlight line
+  if (activeCase && Number.isFinite(activeCase.strainPct)) {
+    const pxAct = g.x + ((activeCase.strainPct - xLo) / (xHi - xLo || 1)) * g.w;
+    if (pxAct > g.x + 2 && pxAct < g.x + g.w - 2) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(217,119,6,0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(pxAct, g.y); ctx.lineTo(pxAct, g.y + g.h); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  const shapes = ["circle", "square", "triangle", "diamond"];
+  const xs = pts.map(c => c.strainPct);
+  const leg = [];
+  curves.forEach((cv, idx) => {
+    _stnDrawCurve(ctx, g, xs, cv.ys, cv.color, { lineWidth: st.lineWidth || 2.0, markers: true, shape: shapes[idx % shapes.length], radius: 4.0 });
+    leg.push({ color: cv.color, label: cv.shortName });
+  });
+  _stnDrawLegend(ctx, g, leg, "tr");
+  return g;
+}
+
+function _stnPanelPairBonds(ctx, box, cases, activeCase, sum, st, panelTag) {
+  const pts = cases.filter(c => c.crys && c.crys.pairBonds && Object.keys(c.crys.pairBonds).length);
+  const [xLo, xHi] = _stnPadRange(cases.map(c => c.strainPct), 2, 0.08);
+  const pal = typeof getPostDataColorPalette === "function" ? getPostDataColorPalette() : ["#1d4ed8", "#dc2626", "#059669", "#d97706", "#7c3aed"];
+
+  const pairKeys = [...new Set(pts.flatMap(c => Object.keys(c.crys.pairBonds)))].slice(0, 5);
+  const allY = [];
+  const curves = pairKeys.map((pk, idx) => {
+    const ys = pts.map(c => {
+      const v = c.crys.pairBonds[pk];
+      if (Number.isFinite(v)) allY.push(v);
+      return Number.isFinite(v) ? v : NaN;
+    });
+    return { key: pk, ys, color: pal[idx % pal.length] };
+  });
+
+  const [yLo, yHi] = allY.length ? _stnPadRange(allY, 0.08, 0.18) : [2.0, 2.8];
+  const g = { ...box, xLo, xHi, yLo, yHi, key: "pair_bonds", label: "Bond Length d_ij (Å)" };
+  _stnDrawPanelBox(ctx, g, sum.modeMeta.axisLabel, "Covalent Bond Length d_{ij} (Å)", `${panelTag} Species-Pair Bonds d_{ij}(ε) & Bond Angle`, st, { zeroX: true });
+  if (!pts.length || !curves.length) {
+    _stnDrawNoData(ctx, g, "Requires relaxed atomic coordinates (*.castep / *.cell)");
+    return g;
+  }
+
+  // Active strain vertical highlight line
+  if (activeCase && Number.isFinite(activeCase.strainPct)) {
+    const pxAct = g.x + ((activeCase.strainPct - xLo) / (xHi - xLo || 1)) * g.w;
+    if (pxAct > g.x + 2 && pxAct < g.x + g.w - 2) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(217,119,6,0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(pxAct, g.y); ctx.lineTo(pxAct, g.y + g.h); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  const shapes = ["circle", "square", "diamond", "triangle"];
+  const xs = pts.map(c => c.strainPct);
+  const leg = [];
+  curves.forEach((cv, idx) => {
+    _stnDrawCurve(ctx, g, xs, cv.ys, cv.color, { lineWidth: st.lineWidth || 2.1, markers: true, shape: shapes[idx % shapes.length], radius: 4.2 });
+    const actV = activeCase?.crys?.pairBonds?.[cv.key];
+    leg.push({ color: cv.color, label: `${cv.key.replace("-", "–")}${Number.isFinite(actV) ? `: ${_stnFmt(actV, 3)} Å` : ""}` });
+  });
+  if (Number.isFinite(activeCase?.crys?.meanAngleDeg)) {
+    leg.push({ color: "#64748b", dash: [3, 3], label: `Mean ∠θ = ${_stnFmt(activeCase.crys.meanAngleDeg, 1)}°` });
+  }
+  _stnDrawLegend(ctx, g, leg, "tl");
+  return g;
+}
+
 // ---------------- Master Canvas Renderer ----------------
 
 function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
@@ -2631,11 +3804,58 @@ function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
     geoms.push(_stnPanelActiveOpticsPair(ctx, bB, activeCase, "alpha", null, `(b) Absorption α(ω) ${tag}`, "Absorption α (10^{4} cm^{-1})", st));
     geoms.push(_stnPanelActiveOpticsPair(ctx, bC, activeCase, "n", "k", `(c) Optical Constants n, k ${tag}`, "n(ω), k(ω)", st));
     geoms.push(_stnPanelActiveOpticsPair(ctx, bD, activeCase, "reflectivity", "loss", `(d) Reflectivity R & Loss L ${tag}`, "R (%) / L(ω)", st));
+  } else if (v === "atomic_shift") {
+    const refCase = S.cases.find(c => c.id === S.refCaseId) || cases[0] || null;
+    geoms.push(_stnPanelAtomicTopView(ctx, bA, activeCase, refCase, sum, st, "(a)"));
+    geoms.push(_stnPanelAtomicSideView(ctx, bB, activeCase, refCase, sum, st, "(b)"));
+    geoms.push(_stnPanelAtomicDeltaZ(ctx, bC, cases, activeCase, sum, st, "(c)"));
+    geoms.push(_stnPanelPairBonds(ctx, bD, cases, activeCase, sum, st, "(d)"));
   }
   if (!targetCanvas) S.panelGeoms = geoms;
 }
 
 // ---------------- KPI Grid, Summary Strip, Scrubber & Tables ----------------
+
+function _stnRenderAtomicTable() {
+  const S = window.STRAIN_ANALYZER_STATE;
+  const tbody = document.getElementById("stn-atoms-tbody");
+  const sub = document.getElementById("stn-atoms-subtitle");
+  if (!tbody) return;
+  const cur = S.cases[S.activeCaseIdx] || S.cases[0] || null;
+  const disp = cur?.atomDisp;
+  if (!cur || !disp || !disp.rows.length) {
+    if (sub) sub.textContent = "Upload *.castep / *.cell / *.cif structures across strains (or load Demo) to compare per-atom coordinates & displacements.";
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:14px; color:#64748b;">No atomic position data available for the active strain case.</td></tr>`;
+    return;
+  }
+  if (sub) {
+    const dhTxt = Number.isFinite(disp.deltaThicknessA)
+      ? ` · Δh = ${_stnFmtSigned(disp.deltaThicknessA, 3)} Å (${_stnFmtSigned(disp.deltaThicknessPct, 2)}%)`
+      : "";
+    sub.innerHTML = `Active: <strong>${_stnEsc(cur.name)} (${_stnFmtSigned(cur.strainPct, 2)}%)</strong> vs 0% Ref (<code>${_stnEsc(disp.refName)}</code>) · RMS |Δr| = <strong>${_stnFmt(disp.rmsDispA, 4)} Å</strong> · Max |Δz| = <strong>${_stnFmtSigned(disp.maxDzSigned, 4)} Å</strong> (${_stnEsc(disp.maxDzAtom || "—")})${dhTxt}`;
+  }
+  tbody.innerHTML = disp.rows.map(r => {
+    const stEl = _stnElementStyle(r.element);
+    const dzCol = Math.abs(r.dz) < 0.0005 ? "#64748b" : (r.dz > 0 ? "#c2410c" : "#1d4ed8");
+    const drCol = r.dr >= 0.05 ? "#b91c1c" : (r.dr >= 0.01 ? "#b45309" : "#334155");
+    return `
+      <tr>
+        <td style="font-weight:800; white-space:nowrap;">
+          <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${stEl.fill}; border:1px solid ${stEl.rim}; margin-right:5px; vertical-align:middle;"></span>${_stnEsc(r.label)}
+        </td>
+        <td style="font-weight:700; color:#475569;">${_stnEsc(r.element)}</td>
+        <td style="font-family:var(--font-mono); font-size:11px; white-space:nowrap;">(${_stnFmt(r.u0, 4)}, ${_stnFmt(r.v0, 4)}, ${_stnFmt(r.w0, 4)})</td>
+        <td style="font-family:var(--font-mono); font-size:11px; white-space:nowrap;">(${_stnFmt(r.u1, 4)}, ${_stnFmt(r.v1, 4)}, ${_stnFmt(r.w1, 4)})</td>
+        <td style="font-family:var(--font-mono);">${_stnFmtSigned(r.dx, 4)}</td>
+        <td style="font-family:var(--font-mono);">${_stnFmtSigned(r.dy, 4)}</td>
+        <td style="font-family:var(--font-mono); font-weight:700; color:${dzCol};">${_stnFmtSigned(r.dz, 4)}</td>
+        <td style="font-family:var(--font-mono); font-weight:800; color:${drCol};">${_stnFmt(r.dr, 4)}</td>
+        <td style="font-family:var(--font-mono); color:#475569;">${_stnFmt(r.drInt, 4)}</td>
+        <td style="font-family:var(--font-mono); white-space:nowrap;">${_stnFmtSigned(r.z0, 3)} → ${_stnFmtSigned(r.z1, 3)}</td>
+      </tr>
+    `;
+  }).join("");
+}
 
 function _stnSyncScrubBar() {
   const S = window.STRAIN_ANALYZER_STATE;
@@ -2644,7 +3864,11 @@ function _stnSyncScrubBar() {
   const rng = document.getElementById("stn-case-slider");
   const badge = document.getElementById("stn-active-metric-badge");
   if (!bar) return;
-  if (!S.cases.length) { bar.style.display = "none"; return; }
+  if (!S.cases.length) {
+    bar.style.display = "none";
+    _stnRenderAtomicTable();
+    return;
+  }
   bar.style.display = "flex";
   if (sel) {
     sel.innerHTML = S.cases.map((c, i) =>
@@ -2659,8 +3883,10 @@ function _stnSyncScrubBar() {
   if (badge && cur) {
     const eg = cur.bandAnalysis ? `${cur.bandAnalysis.gapType} ${_stnFmt(cur.bandAnalysis.indirectGap, 3)} eV` : "No bands";
     const sp = cur.bandAnalysis?.splitVbmMev ? ` · Δ=${_stnFmt(cur.bandAnalysis.splitVbmMev, 1)} meV` : "";
-    badge.innerHTML = `ε = ${_stnFmtSigned(cur.strainPct, 2)}% · ${eg}${sp}`;
+    const opt = cur.opticsComputed ? ` · Opt ✓` : "";
+    badge.innerHTML = `ε = ${_stnFmtSigned(cur.strainPct, 2)}% · ${eg}${sp}${opt}`;
   }
+  _stnRenderAtomicTable();
 }
 
 function renderStrainAnalyzerAll() {
@@ -2949,6 +4175,30 @@ function exportStrainExcel() {
       ])
     ]);
     sheets.push(makeSheet("Optical_Spectra", oHdrs, oRows));
+  }
+
+  // Sheet 3: Per-Atom Coordinates & Strain Displacements across all enabled strains
+  const atomCases = S.cases.filter(c => c.enabled && c.atomDisp && c.atomDisp.rows.length);
+  if (atomCases.length) {
+    const aHdrs = [
+      "Strain_pct", "Case_Name", "Atom", "Species",
+      "Ref_u0", "Ref_v0", "Ref_w0", "Strained_u", "Strained_v", "Strained_w",
+      "dx_A", "dy_A", "dz_A", "dr_Total_A", "dr_Internal_A", "z0_A", "z1_A"
+    ];
+    const aRows = [];
+    for (const c of atomCases) {
+      for (const r of c.atomDisp.rows) {
+        aRows.push([
+          Number(c.strainPct.toFixed(3)), c.name, r.label, r.element,
+          Number(r.u0.toFixed(5)), Number(r.v0.toFixed(5)), Number(r.w0.toFixed(5)),
+          Number(r.u1.toFixed(5)), Number(r.v1.toFixed(5)), Number(r.w1.toFixed(5)),
+          Number(r.dx.toFixed(5)), Number(r.dy.toFixed(5)), Number(r.dz.toFixed(5)),
+          Number(r.dr.toFixed(5)), Number(r.drInt.toFixed(5)),
+          Number(r.z0.toFixed(4)), Number(r.z1.toFixed(4))
+        ]);
+      }
+    }
+    sheets.push(makeSheet("Atomic_Displacements", aHdrs, aRows));
   }
 
   const wb = `<?xml version="1.0" encoding="UTF-8"?>` +

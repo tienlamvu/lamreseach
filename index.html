@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=349"
-    onerror="this.href='/static/styles.css?v=349'" />
+  <link rel="stylesheet" href="styles.css?v=350"
+    onerror="this.href='/static/styles.css?v=350'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8812,7 +8812,7 @@
                   </div>
                 </div>
 
-                <!-- 6-View Analytical Switcher Bar -->
+                <!-- 7-View Analytical Switcher Bar -->
                 <div class="sv-view-tab-bar" id="stn-view-tab-bar" style="flex-wrap:wrap;">
                   <button type="button" class="sv-view-tab-btn active" data-stn-view="summary_4panel"
                     onclick="setStrainView('summary_4panel')">📊 1. Full Summary (4-in-1)</button>
@@ -8826,6 +8826,8 @@
                     onclick="setStrainView('optics_overlay')">🌈 5. Absorption &amp; Optical Shift</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="optics_active"
                     onclick="setStrainView('optics_active')">🔬 6. Active Optical Suite</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="atomic_shift"
+                    onclick="setStrainView('atomic_shift')">⚛️ 7. Atomic Shift &amp; Strain Map</button>
                 </div>
 
                 <!-- Active Strain Scrubber Bar -->
@@ -8903,7 +8905,7 @@
               </div>
 
               <!-- Table 2: Derived Mechanical, Electronic & Optical Engineering Constants -->
-              <div class="card" style="padding:14px 16px;">
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
                 <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
                   📐 Derived Strain-Engineering Moduli, Deformation Potentials &amp; Optical Shifts
                 </div>
@@ -8919,6 +8921,41 @@
                     </thead>
                     <tbody id="stn-constants-tbody">
                       <tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">Load strain folders or demo to compute elastic moduli, deformation potentials &amp; optical edge shifts.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Table 3: Per-Atom Position & Strain Displacement Comparison (Active ε vs 0% Reference) -->
+              <div class="card" style="padding:14px 16px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
+                    ⚛️ Atomic Positions &amp; Strain Displacement Comparison (Active ε vs 0% Reference)
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="setStrainView('atomic_shift')"
+                    title="Jump to 2×2 Top/Side Atomic Displacement &amp; Strain Schematic Map">⚛️ Open Strain Map</button>
+                </div>
+                <div id="stn-atoms-subtitle" style="font-size:11.5px; color:#475569; margin-bottom:8px;">
+                  Upload <code>*.castep</code> / <code>*.cell</code> / <code>*.cif</code> structures across strains (or load Demo) to compare per-atom coordinates &amp; displacements.
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:11.8px; border-collapse:collapse;">
+                    <thead style="background:#f8fafc;">
+                      <tr>
+                        <th style="text-transform:none;">Atom</th>
+                        <th style="text-transform:none;">El</th>
+                        <th style="text-transform:none;">Ref Frac (u₀, v₀, w₀)</th>
+                        <th style="text-transform:none;">Strained Frac (u, v, w)</th>
+                        <th style="text-transform:none;">Δx (Å)</th>
+                        <th style="text-transform:none;">Δy (Å)</th>
+                        <th style="text-transform:none;">Δz (Å)</th>
+                        <th style="text-transform:none;">|Δr| Total (Å)</th>
+                        <th style="text-transform:none;">|Δr<sub>int</sub>| Relax (Å)</th>
+                        <th style="text-transform:none;">Layer z₀ → z (Å)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stn-atoms-tbody">
+                      <tr><td colspan="10" style="text-align:center; padding:14px; color:#64748b;">No atomic position data loaded yet.</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -14785,8 +14822,8 @@
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=308"
     onerror="this.src='/static/formation_energy.js?v=308'"></script>
-  <script src="strain_analyzer.js?v=349"
-    onerror="this.src='/static/strain_analyzer.js?v=349'"></script>
+  <script src="strain_analyzer.js?v=350"
+    onerror="this.src='/static/strain_analyzer.js?v=350'"></script>
   <script src="xrd_simulator.js?v=334"
     onerror="this.src='/static/xrd_simulator.js?v=334'"></script>
   <script src="mae_analyzer.js?v=334"
