@@ -28965,6 +28965,300 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   border-top: 1px solid var(--border-color);
 }
 
+/* ============================================================================
+   v342: Visual (PowerPoint-style) <-> Code Dual Mode Editors & Tidy Tools Menu
+   ============================================================================ */
+
+.wr-undo-grp {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.wr-tools-menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.wr-tools-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 224px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  padding: 5px;
+  z-index: 60;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wr-tools-dropdown.open {
+  display: flex;
+}
+
+.wr-tools-dropdown button,
+.wr-tools-file-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.wr-tools-dropdown button:hover,
+.wr-tools-file-item:hover {
+  background: var(--bg-subtle);
+  color: var(--primary-deep);
+}
+
+.wr-tools-dropdown button.danger {
+  color: #b91c1c;
+}
+
+.wr-tools-dropdown button.danger:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.wr-tools-sep {
+  height: 1px;
+  background: var(--border-color);
+  margin: 3px 6px;
+}
+
+/* Segmented [Visual | Code] Mode Switch */
+.wr-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.wr-mode-switch button {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 3.5px 9px;
+  border-radius: 6px;
+  font-size: 11.3px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.wr-mode-switch button.active {
+  background: #196B24;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(25, 107, 36, 0.25);
+}
+
+.wr-mode-switch button:hover:not(.active) {
+  color: var(--text-main);
+  background: rgba(25, 107, 36, 0.08);
+}
+
+/* Inspector Secondary Style Sub-bar */
+.wr-editor-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 6px 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+/* Visual PowerPoint-Style Rich Text Editor (contenteditable) */
+.wr-vis-rte {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-color);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-main);
+  padding: 8px 11px;
+  font-family: Arial, 'Inter', sans-serif;
+  font-size: 13.5px;
+  line-height: 1.55;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  overflow-y: auto;
+}
+
+.wr-vis-rte:focus {
+  border-color: #196B24;
+  box-shadow: 0 0 0 3px rgba(25, 107, 36, 0.11);
+}
+
+.wr-vis-rte.is-single {
+  min-height: 38px;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.wr-vis-rte.is-multiline {
+  min-height: 82px;
+  resize: vertical;
+}
+
+.wr-vis-rte.is-bullets {
+  min-height: 98px;
+  resize: vertical;
+}
+
+.wr-vis-rte.is-bullets > div {
+  position: relative;
+  padding-left: 16px;
+  margin-bottom: 3px;
+}
+
+.wr-vis-rte.is-bullets > div::before {
+  content: "▪";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  color: #196B24;
+  font-weight: 800;
+}
+
+.wr-vis-rte:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+/* Clickable Inline Rendered Formula Pill inside Visual Editors */
+.wr-vis-math {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  background: #eef8e8;
+  border: 1px solid #b5dc94;
+  color: #111827;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  user-select: none;
+}
+
+.wr-vis-math:hover {
+  background: #dcf2ce;
+  border-color: #196B24;
+}
+
+.wr-vis-math .katex {
+  font-size: 1.02em;
+}
+
+/* Visual MathLive PowerPoint Equation Field */
+.wr-mathfield-host {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.wr-mathfield-host math-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 64px;
+  padding: 10px 14px;
+  font-size: 20px;
+  color: #111827;
+  background: #ffffff;
+  border: 1.5px solid #8DC63F;
+  border-radius: 9px;
+  outline: none;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.04);
+  --caret-color: #196B24;
+  --selection-background-color: #d9f2ca;
+  --contains-highlight-background-color: rgba(141, 198, 63, 0.14);
+}
+
+.wr-mathfield-host math-field:focus-within {
+  border-color: #196B24;
+  box-shadow: 0 0 0 3px rgba(25, 107, 36, 0.13);
+}
+
+.wr-mathfield-host math-field::part(virtual-keyboard-toggle),
+.wr-mathfield-host math-field::part(menu-toggle) {
+  display: none;
+}
+
+/* Expandable Variable Definitions & Rendered Legend Preview */
+.wr-expandable-ta {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 70px;
+  line-height: 1.48;
+  font-size: 13px;
+}
+
+.wr-legend-dual-wrap.is-expanded .wr-vis-rte,
+.wr-legend-dual-wrap.is-expanded .wr-expandable-ta {
+  min-height: 155px;
+}
+
+.wr-eqm-legend-preview {
+  margin-top: 6px;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border-top: 1px dashed #c8e3b2;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-style: italic;
+  color: #374151;
+  text-align: center;
+  line-height: 1.45;
+}
+
+.wr-eqm-preset.is-active {
+  background: #196B24;
+  border-color: #14532d;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(25, 107, 36, 0.25);
+}
+
+/* Visual Table Cells (with inline math support) */
+.wr-tbl-vis-cell {
+  min-height: 28px;
+  padding: 4px 7px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  outline: none;
+  color: var(--text-main);
+}
+
+.wr-tbl-vis-cell:focus {
+  border-color: #196B24;
+  box-shadow: 0 0 0 2px rgba(25, 107, 36, 0.14);
+}
+
 /* Contextual Editor Below Stage */
 .wr-editor-card {
   background: var(--bg-card);

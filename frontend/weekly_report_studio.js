@@ -38,7 +38,10 @@ const WR_STUDIO = {
   undoStack: [],
   redoStack: [],
   dragState: null,
-  eqModalState: null
+  eqModalState: null,
+  editorMode: (() => { try { return localStorage.getItem("wr_editor_mode_pref") === "code" ? "code" : "visual"; } catch (_) { return "visual"; } })(),
+  savedVisRange: null,
+  activeTableCellId: null
 };
 window.WR_STUDIO = WR_STUDIO;
 
@@ -196,9 +199,10 @@ const WR_LATEX_SYMBOLS = {
   uparrow: "↑", downarrow: "↓", updownarrow: "↕", Uparrow: "⇑", Downarrow: "⇓",
   mapsto: "↦", longrightarrow: "⟶", longleftarrow: "⟵", rightleftharpoons: "⇌",
   nearrow: "↗", searrow: "↘", swarrow: "↙", nwarrow: "↖",
-  // Delimiters as standalone symbols
+  // Delimiters & MathLive semantic macros
   langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
-  vert: "|", Vert: "‖", backslash: "\\"
+  vert: "|", Vert: "‖", backslash: "\\",
+  exponentialE: "e", imaginaryI: "i", differentialD: "d"
 };
 
 const WR_UPRIGHT_FUNCS = new Set([
@@ -471,6 +475,10 @@ function wrParseLatexToAst(tex) {
       // Spacing / sizing no-ops
       if (cmd === "quad") return { type: "run", text: "   ", style: "p" };
       if (cmd === "qquad") return { type: "run", text: "     ", style: "p" };
+      if (cmd === "placeholder") {
+        if (peek() && peek().t === "{") readBracedRawText();
+        return null;
+      }
       if (cmd === "limits" || cmd === "nolimits" || cmd === "displaystyle" || cmd === "textstyle" || cmd === "scriptstyle" || cmd === "big" || cmd === "Big" || cmd === "bigg" || cmd === "Bigg" || cmd === "bigl" || cmd === "bigr" || cmd === "Bigl" || cmd === "Bigr") {
         return null;
       }
@@ -494,18 +502,18 @@ function wrParseLatexToAst(tex) {
         return { type: "rad", deg, body };
       }
 
-      // Paired delimiters \left ... \right
-      if (cmd === "left") {
+      // Paired delimiters \left ... \right (and MathLive \mleft ... \mright)
+      if (cmd === "left" || cmd === "mleft") {
         const beg = readDelimChar();
-        const body = parseGroup(t => t.t === "cmd" && t.v === "right");
+        const body = parseGroup(t => t.t === "cmd" && (t.v === "right" || t.v === "mright"));
         let end = "";
-        if (peek() && peek().t === "cmd" && peek().v === "right") {
+        if (peek() && peek().t === "cmd" && (peek().v === "right" || peek().v === "mright")) {
           next();
           end = readDelimChar();
         }
         return { type: "delim", beg, end, body };
       }
-      if (cmd === "right") {
+      if (cmd === "right" || cmd === "mright") {
         // Unmatched \right guard
         readDelimChar();
         return null;
@@ -1504,29 +1512,29 @@ const WR_EQ_PRESETS = [
 ];
 
 const WR_EQ_STRUCT_KEYS = [
-  ["a/b", "\\frac{}{}", 3, "Fraction"],
-  ["xᵢ", "_{i}", 0, "Subscript"],
-  ["x²", "^{2}", 0, "Superscript"],
-  ["xᵢ²", "_{i}^{2}", 0, "Sub + Sup"],
-  ["√x", "\\sqrt{}", 1, "Square Root"],
-  ["ⁿ√x", "\\sqrt[n]{}", 1, "Nth Root"],
-  ["∑", "\\sum_{i=1}^{N} ", 0, "Summation"],
-  ["∫", "\\int_{0}^{\\infty} ", 0, "Integral"],
-  ["∂/∂x", "\\frac{\\partial }{\\partial x}", 12, "Partial Derivative"],
-  ["d/dx", "\\frac{\\mathrm{d}}{\\mathrm{d}x}", 0, "Derivative"],
-  ["lim", "\\lim_{x \\to 0} ", 0, "Limit"],
-  ["Ĥ", "\\hat{H}", 0, "Hat Operator"],
-  ["r⃗", "\\vec{r}", 0, "Vector Arrow"],
-  ["k (bold)", "\\mathbf{k}", 0, "Bold Vector"],
-  ["x̄", "\\overline{x}", 0, "Overline"],
-  ["⟨ψ|H|ψ⟩", "\\langle \\psi | \\hat{H} | \\psi \\rangle", 0, "Bra-Ket"],
-  ["( )", "\\left(  \\right)", 8, "Auto Parentheses"],
-  ["[ ]", "\\left[  \\right]", 8, "Auto Brackets"],
-  ["|x|", "\\left|  \\right|", 8, "Absolute Value"],
-  ["[2×2]", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", 0, "2x2 Matrix"],
-  ["{cases}", "\\begin{cases} a, & x > 0 \\\\ b, & x \\le 0 \\end{cases}", 0, "Piecewise Cases"],
-  ["→Δ", "\\xrightarrow{\\Delta} ", 0, "Reaction Arrow"],
-  ["Text", "\\mathrm{}", 1, "Upright Text"]
+  ["a/b", "\\frac{}{}", 3, "Fraction", "\\frac{#@}{#?}"],
+  ["xᵢ", "_{i}", 0, "Subscript", "_{#?}"],
+  ["x²", "^{2}", 0, "Superscript", "^{#?}"],
+  ["xᵢ²", "_{i}^{2}", 0, "Sub + Sup", "_{#?}^{#?}"],
+  ["√x", "\\sqrt{}", 1, "Square Root", "\\sqrt{#?}"],
+  ["ⁿ√x", "\\sqrt[n]{}", 1, "Nth Root", "\\sqrt[#?]{#?}"],
+  ["∑", "\\sum_{i=1}^{N} ", 0, "Summation", "\\sum_{#?}^{#?}"],
+  ["∫", "\\int_{0}^{\\infty} ", 0, "Integral", "\\int_{#?}^{#?}"],
+  ["∂/∂x", "\\frac{\\partial }{\\partial x}", 12, "Partial Derivative", "\\frac{\\partial #?}{\\partial #?}"],
+  ["d/dx", "\\frac{\\mathrm{d}}{\\mathrm{d}x}", 0, "Derivative", "\\frac{\\mathrm{d}#?}{\\mathrm{d}#?}"],
+  ["lim", "\\lim_{x \\to 0} ", 0, "Limit", "\\lim_{#? \\to #?}"],
+  ["Ĥ", "\\hat{H}", 0, "Hat Operator", "\\hat{#?}"],
+  ["r⃗", "\\vec{r}", 0, "Vector Arrow", "\\vec{#?}"],
+  ["k (bold)", "\\mathbf{k}", 0, "Bold Vector", "\\mathbf{#?}"],
+  ["x̄", "\\overline{x}", 0, "Overline", "\\overline{#?}"],
+  ["⟨ψ|H|ψ⟩", "\\langle \\psi | \\hat{H} | \\psi \\rangle", 0, "Bra-Ket", "\\langle #? | #? | #? \\rangle"],
+  ["( )", "\\left(  \\right)", 8, "Auto Parentheses", "\\left(#@\\right)"],
+  ["[ ]", "\\left[  \\right]", 8, "Auto Brackets", "\\left[#@\\right]"],
+  ["|x|", "\\left|  \\right|", 8, "Absolute Value", "\\left|#@\\right|"],
+  ["[2×2]", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", 0, "2x2 Matrix", "\\begin{pmatrix}#? & #? \\\\ #? & #?\\end{pmatrix}"],
+  ["{cases}", "\\begin{cases} a, & x > 0 \\\\ b, & x \\le 0 \\end{cases}", 0, "Piecewise Cases", "\\begin{cases}#?, & #? \\\\ #?, & #?\\end{cases}"],
+  ["→Δ", "\\xrightarrow{\\Delta} ", 0, "Reaction Arrow", "\\xrightarrow{#?}"],
+  ["Text", "\\mathrm{}", 1, "Upright Text", "\\mathrm{#?}"]
 ];
 
 const WR_EQ_SYMBOL_KEYS = [
@@ -2228,7 +2236,246 @@ function wrRenderContentSlideHtml(slide, slideNum, slideIdx, opts = {}) {
 }
 
 // ----------------------------------------------------------------------------
-// Master Studio UI Render (Filmstrip + 16:9 Stage + Comprehensive Block Editor)
+// Tidy Tools Dropdown, Dual-Mode (Visual <-> Code) Switch & MathLive / Visual RTE
+// ----------------------------------------------------------------------------
+
+function wrToggleToolsMenu(ev) {
+  if (ev) ev.stopPropagation();
+  document.getElementById("wr-tools-dropdown")?.classList.toggle("open");
+}
+window.wrToggleToolsMenu = wrToggleToolsMenu;
+
+function wrCloseToolsMenu() {
+  document.getElementById("wr-tools-dropdown")?.classList.remove("open");
+}
+window.wrCloseToolsMenu = wrCloseToolsMenu;
+
+document.addEventListener("click", (ev) => {
+  const wrap = document.getElementById("wr-tools-menu-wrap");
+  if (wrap && !wrap.contains(ev.target)) wrCloseToolsMenu();
+});
+
+function wrSetEditorMode(mode) {
+  WR_STUDIO.editorMode = mode === "code" ? "code" : "visual";
+  try { localStorage.setItem("wr_editor_mode_pref", WR_STUDIO.editorMode); } catch (_) {}
+  wrStudioRender();
+}
+window.wrSetEditorMode = wrSetEditorMode;
+
+function _wrModeSwitchHtml(curMode = WR_STUDIO.editorMode) {
+  return `
+    <div class="wr-mode-switch" role="group" aria-label="Editor Mode" title="Switch between PowerPoint-style Visual editing and LaTeX/Markdown Code">
+      <button type="button" class="${curMode === "visual" ? "active" : ""}" onclick="wrSetEditorMode('visual')">👁️ Visual</button>
+      <button type="button" class="${curMode === "code" ? "active" : ""}" onclick="wrSetEditorMode('code')">&lt;/&gt; Code</button>
+    </div>
+  `;
+}
+
+// Convert multi-line equation <-> MathLive gathered syntax seamlessly
+function _wrTexForMathField(tex) {
+  const clean = String(tex || "").trim();
+  if (!clean) return "";
+  const lines = wrSplitDisplayEquations(clean);
+  if (lines.length > 1) return `\\begin{gathered} ${lines.join(" \\\\ ")} \\end{gathered}`;
+  return clean;
+}
+
+function _wrTexFromMathField(val) {
+  let s = String(val || "").replace(/\\placeholder\{[^}]*\}/g, "").trim();
+  const gm = s.match(/^\\begin\{gathered\}([\s\S]*)\\end\{gathered\}$/);
+  if (gm) s = gm[1].trim();
+  return s;
+}
+
+function _wrMountMathField(hostId, initTex, onChangeCb) {
+  const host = document.getElementById(hostId);
+  if (!host) return null;
+  host.innerHTML = `<math-field id="${hostId}-mf" class="wr-mathfield"></math-field>`;
+  const mf = host.querySelector("math-field");
+  if (!mf) return null;
+
+  const configure = () => {
+    try {
+      mf.mathVirtualKeyboardPolicy = "manual";
+      mf.smartFence = true;
+      mf.smartSuperscript = true;
+      if ("menuItems" in mf) mf.menuItems = [];
+      const targetVal = _wrTexForMathField(initTex);
+      if (mf.value !== targetVal) mf.value = targetVal;
+    } catch (_) {}
+  };
+
+  configure();
+  if (window.customElements && !window.customElements.get("math-field")) {
+    window.customElements.whenDefined("math-field").then(configure).catch(() => {});
+  }
+
+  mf.addEventListener("input", () => {
+    const clean = _wrTexFromMathField(mf.value);
+    if (typeof onChangeCb === "function") onChangeCb(clean);
+  });
+  return mf;
+}
+
+// Render markup line -> Visual PowerPoint-style editable HTML (clickable KaTeX chips + real bold/italic/sub/sup)
+function _wrMakeVisMathChipHtml(tex) {
+  const clean = String(tex || "").trim();
+  return `<span class="wr-vis-math" contenteditable="false" data-tex="${_wrEsc(clean)}" title="Click to edit formula visually">${wrRenderLatexHtml(clean, false)}</span>`;
+}
+
+function _wrMarkupLineToVisualHtml(line) {
+  const src = String(line ?? "");
+  if (!src) return "";
+  return wrParseRichSegments(src).map(seg => {
+    if (seg.kind === "math") return _wrMakeVisMathChipHtml(seg.tex);
+    // Distinguish explicit _{...}/^{...} from auto-detected chemical formula subscripts so Code stays clean!
+    const raw = seg.text;
+    const tokenRe = /_\{([^}]+)\}|\^\{([^}]+)\}|_([A-Za-z0-9+\-]+)|\^([0-9+\-]+)|(\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b)/g;
+    let out = "", last = 0, m;
+    while ((m = tokenRe.exec(raw)) !== null) {
+      if (m.index > last) out += _wrEsc(raw.slice(last, m.index));
+      if (m[1] !== undefined) out += `<sub>${_wrEsc(m[1])}</sub>`;
+      else if (m[2] !== undefined) out += `<sup>${_wrEsc(m[2])}</sup>`;
+      else if (m[3] !== undefined) out += `<sub>${_wrEsc(m[3])}</sub>`;
+      else if (m[4] !== undefined) out += `<sup>${_wrEsc(m[4])}</sup>`;
+      else if (m[5] !== undefined) {
+        const tok = m[5];
+        const isCode = /^(HSE06|PBE0|SCAN|GGA|LDA|VASP|CASTEP|DFT|SOC|XRD|MAE|DOS|PDOS|AIMD|KST|GMT|SKKU|DOES|D2|D3|D4|L\d+|CD\d+|P\d[a-z0-9]*|SG\d+|2D|3D|1H|1T|2H)$/i.test(tok);
+        if (!isCode && /[A-Z][a-z]?\d/.test(tok)) {
+          out += tok.replace(/([A-Za-z]+)|(\d+)/g, (_, a, d) => a ? _wrEsc(a) : `<sub data-auto="1">${_wrEsc(d)}</sub>`);
+        } else {
+          out += _wrEsc(tok);
+        }
+      }
+      last = tokenRe.lastIndex;
+    }
+    if (last < raw.length) out += _wrEsc(raw.slice(last));
+    if (seg.bold) out = `<strong>${out}</strong>`;
+    if (seg.italic) out = `<em>${out}</em>`;
+    return out;
+  }).join("");
+}
+
+function wrMarkupToVisualEditorHtml(text, isMultiline = true) {
+  const s = String(text ?? "");
+  if (!isMultiline) return _wrMarkupLineToVisualHtml(s);
+  const lines = s.split(/\r?\n/);
+  if (!lines.length || (lines.length === 1 && !lines[0])) return "";
+  return lines.map(l => `<div>${_wrMarkupLineToVisualHtml(l) || "<br>"}</div>`).join("");
+}
+
+// Serialize PowerPoint-style Visual contenteditable DOM back to exact lossless markup ($...$, **...**, *...*, _{}, ^{})
+function wrSerializeVisualEditor(el, isMultiline = true) {
+  if (!el) return "";
+  const walkInline = (node) => {
+    if (!node) return "";
+    if (node.nodeType === 3) {
+      return String(node.nodeValue || "").replace(/\u200B/g, "").replace(/\u00A0/g, " ");
+    }
+    if (node.nodeType !== 1) return "";
+    if (node.classList?.contains("wr-vis-math")) {
+      const tex = (node.dataset.tex || "").trim();
+      return tex ? `$${tex}$` : "";
+    }
+    const tag = node.tagName.toUpperCase();
+    if (tag === "BR") return isMultiline ? "\n" : " ";
+    const inner = Array.from(node.childNodes).map(walkInline).join("");
+    if (tag === "STRONG" || tag === "B") return inner.trim() ? `**${inner}**` : inner;
+    if (tag === "EM" || tag === "I") return inner.trim() ? `*${inner}*` : inner;
+    if (tag === "SUB") {
+      if (node.dataset?.auto === "1") return inner;
+      return inner ? `_{${inner}}` : "";
+    }
+    if (tag === "SUP") return inner ? `^{${inner}}` : "";
+    return inner;
+  };
+
+  if (!isMultiline) {
+    return Array.from(el.childNodes).map(walkInline).join("").replace(/\s+/g, " ").trim();
+  }
+
+  const lines = [];
+  let inlineBuf = "";
+  const flushBuf = () => {
+    if (inlineBuf !== "") { lines.push(inlineBuf); inlineBuf = ""; }
+  };
+  Array.from(el.childNodes).forEach(child => {
+    if (child.nodeType === 1 && /^(DIV|P|LI)$/.test(child.tagName.toUpperCase())) {
+      flushBuf();
+      const onlyBr = child.childNodes.length === 1 && child.firstChild.tagName === "BR";
+      if (onlyBr) lines.push("");
+      else {
+        const lineStr = Array.from(child.childNodes).map(walkInline).join("").replace(/\n+$/, "");
+        lines.push(lineStr);
+      }
+    } else if (child.nodeType === 1 && child.tagName.toUpperCase() === "BR") {
+      flushBuf();
+      lines.push("");
+    } else {
+      inlineBuf += walkInline(child);
+    }
+  });
+  flushBuf();
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
+function wrHandleVisualEditorClick(ev, hostId) {
+  const chip = ev.target?.closest?.(".wr-vis-math");
+  if (chip) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    wrOpenEquationModal({ mode: "inline", targetId: hostId, chipEl: chip });
+  }
+}
+window.wrHandleVisualEditorClick = wrHandleVisualEditorClick;
+
+function wrSaveVisualRange(elId) {
+  const el = document.getElementById(elId);
+  const sel = window.getSelection?.();
+  if (!el || !sel || sel.rangeCount === 0) return;
+  const rng = sel.getRangeAt(0);
+  if (el.contains(rng.commonAncestorContainer)) {
+    WR_STUDIO.savedVisRange = { elId, range: rng.cloneRange() };
+  }
+}
+window.wrSaveVisualRange = wrSaveVisualRange;
+
+function wrVisualFormatCmd(elId, cmd, arg = "") {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (el.isContentEditable) {
+    el.focus();
+    if (WR_STUDIO.savedVisRange && WR_STUDIO.savedVisRange.elId === elId) {
+      try {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(WR_STUDIO.savedVisRange.range);
+      } catch (_) {}
+    }
+    if (cmd === "bold") document.execCommand("bold");
+    else if (cmd === "italic") document.execCommand("italic");
+    else if (cmd === "sub") document.execCommand("subscript");
+    else if (cmd === "sup") document.execCommand("superscript");
+    else if (cmd === "insert") document.execCommand("insertText", false, arg);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    wrSaveVisualRange(elId);
+  } else {
+    if (cmd === "bold") wrWrapSelection(elId, "**", "**");
+    else if (cmd === "italic") wrWrapSelection(elId, "*", "*");
+    else if (cmd === "sub") wrWrapSelection(elId, "_{", "}");
+    else if (cmd === "sup") wrWrapSelection(elId, "^{", "}");
+    else if (cmd === "insert") wrInsertAtCursor(elId, arg);
+  }
+}
+window.wrVisualFormatCmd = wrVisualFormatCmd;
+
+function wrToggleLegendExpand(boxId) {
+  document.getElementById(boxId)?.classList.toggle("is-expanded");
+}
+window.wrToggleLegendExpand = wrToggleLegendExpand;
+
+// ----------------------------------------------------------------------------
+// Master Studio UI Render (Filmstrip + 16:9 Stage + Dual-Mode Block Editor)
 // ----------------------------------------------------------------------------
 
 function wrStudioRender() {
@@ -2236,6 +2483,7 @@ function wrStudioRender() {
   if (!root) return;
   if (!WR_STUDIO.deck) wrLoadDeck();
   const deck = WR_STUDIO.deck;
+  const isVis = WR_STUDIO.editorMode !== "code";
 
   if (deck.autoDate) {
     const today = _wrTodayDotDate();
@@ -2310,14 +2558,18 @@ function wrStudioRender() {
     }
     if (stageEl) stageEl.innerHTML = wrRenderCoverSlideHtml(deck, { thumb: false });
     if (editorEl) {
+      const covId = isVis ? "wr-cover-topics-vis" : "wr-cover-topics-ta";
       editorEl.innerHTML = `
         <div class="wr-editor-card">
           <div class="wr-editor-hdr">
             <span style="font-weight:800; font-size:13.5px; color:var(--text-main);">📋 Slide 1 — Cover Information, Auto-Date &amp; Content Overview</span>
-            <label class="dash-cust-chk" style="margin:0;">
-              <input type="checkbox" ${deck.autoDate ? "checked" : ""} onchange="wrUpdateCoverField('autoDate', this.checked)" />
-              <span style="font-size:12px;">Auto-Update Date Today (GMT+9)</span>
-            </label>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              ${_wrModeSwitchHtml()}
+              <label class="dash-cust-chk" style="margin:0;">
+                <input type="checkbox" ${deck.autoDate ? "checked" : ""} onchange="wrUpdateCoverField('autoDate', this.checked)" />
+                <span style="font-size:12px;">Auto-Update Date Today (GMT+9)</span>
+              </label>
+            </div>
           </div>
           <div class="wr-cover-form-grid">
             <div class="form-group" style="margin-bottom:0;">
@@ -2336,17 +2588,23 @@ function wrStudioRender() {
           </div>
           <div class="form-group" style="margin-top:10px; margin-bottom:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-              <label style="margin:0;">Main Research Topic(s) in "Content:" Box (supports <code>MoSi2N2P2</code> &amp; inline <code>$...$</code> math)</label>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'wr-cover-topics-ta' })">∑ Insert Formula</button>
+              <label style="margin:0;">Main Research Topic(s) in "Content:" Box ${isVis ? "(Visual — click any formula to edit)" : "(Code — supports MoSi2N2P2 &amp; $...$)"}</label>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="wr-mini-math-btn" onmousedown="wrSaveVisualRange('${covId}')" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${covId}' })">∑ Insert Formula</button>
                 <label class="dash-cust-chk" style="margin:0;">
                   <input type="checkbox" ${deck.autoSyncCoverOutline ? "checked" : ""} onchange="wrUpdateCoverField('autoSyncCoverOutline', this.checked)" />
                   <span style="font-size:11.8px;">Auto-sync slide titles</span>
                 </label>
               </div>
             </div>
-            <textarea id="wr-cover-topics-ta" rows="2" oninput="wrUpdateCoverTopics(this.value)"
-              placeholder="e.g. Janus MoSi2N2P2 monolayer with self-defects.">${_wrEsc((deck.coverTopics || []).join("\n"))}</textarea>
+            ${isVis
+              ? `<div id="${covId}" class="wr-vis-rte is-multiline" contenteditable="true"
+                   data-placeholder="e.g. Janus MoSi2N2P2 monolayer with self-defects."
+                   onkeyup="wrSaveVisualRange('${covId}')" onmouseup="wrSaveVisualRange('${covId}')"
+                   onclick="wrHandleVisualEditorClick(event, '${covId}')"
+                   oninput="wrUpdateCoverTopics(wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml((deck.coverTopics || []).join("\n"), true)}</div>`
+              : `<textarea id="${covId}" rows="2" class="wr-expandable-ta" oninput="wrUpdateCoverTopics(this.value)"
+                   placeholder="e.g. Janus MoSi2N2P2 monolayer with self-defects.">${_wrEsc((deck.coverTopics || []).join("\n"))}</textarea>`}
           </div>
         </div>
       `;
@@ -2365,8 +2623,10 @@ function wrStudioRender() {
           <div class="wr-stage-title-wrap">
             <span class="badge badge-green" style="flex-shrink:0;">Slide ${sIdx + 2}</span>
             <input type="text" id="wr-active-slide-title-inp" class="wr-slide-title-inp"
-              value="${_wrEsc(sl.title)}" placeholder="Slide title (supports formulas e.g. Berry Curvature $\\Omega_z$)"
+              value="${_wrEsc(sl.title)}" placeholder="Slide title (click ∑ to insert inline math)"
               oninput="wrUpdateSlideTitle(${sIdx}, this.value)" />
+            <button type="button" class="wr-fmt-chip" title="Insert formula into Slide Title"
+              onclick="wrOpenEquationModal({ mode:'inline', targetId:'wr-active-slide-title-inp' })">∑ Title</button>
           </div>
           <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
             <select class="wr-layout-sel" title="Slide Layout & Positioning Mode" onchange="wrUpdateSlideLayout(${sIdx}, this.value)">
@@ -2394,7 +2654,7 @@ function wrStudioRender() {
               🖼️ + Image (Ctrl+V)
               <input type="file" accept="image/*" multiple style="display:none;" onchange="wrHandleImageFileInput(${sIdx}, this)" />
             </label>
-            <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrAddBlock(${sIdx}, 'equation')" title="Add publication math equation (native PowerPoint OMML)">∑ + Equation</button>
+            <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrAddBlock(${sIdx}, 'equation')" title="Add publication math equation (Visual PowerPoint editor + Native OMML)">∑ + Equation</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'bullets')">📝 + Bullets</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'text')">📄 + Text</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'table')">📊 + Table</button>
@@ -2413,6 +2673,14 @@ function wrStudioRender() {
         WR_STUDIO.selectedBlockId = selBlk.id;
       }
       editorEl.innerHTML = _wrRenderBlockEditorHtml(sIdx, sl, selBlk);
+      // Mount live PowerPoint-style Visual MathField directly inside the Equation Block Inspector when in Visual mode!
+      if (isVis && selBlk && selBlk.type === "equation") {
+        _wrMountMathField(`wr-blk-mf-host-${selBlk.id}`, selBlk.tex || "", (cleanTex) => {
+          selBlk.tex = cleanTex;
+          _wrRefreshStageOnly(sIdx);
+          _wrScheduleAutoSave();
+        });
+      }
     }
   }
 }
@@ -2421,28 +2689,49 @@ window.wrStudioRender = wrStudioRender;
 function _wrInlineFormatToolbar(targetId) {
   return `
     <div class="wr-inline-fmt-bar">
-      <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${targetId}' })" title="Open Equation Composer &amp; insert inline $...$ formula">∑ Insert Inline Formula</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '**', '**')" title="Bold (**text**)"><strong>B</strong></button>
-      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '*', '*')" title="Italic (*text*)"><em>I</em></button>
-      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '_{', '}')" title="Subscript">x<sub>i</sub></button>
-      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '^{', '}')" title="Superscript">x<sup>2</sup></button>
+      <button type="button" class="wr-mini-math-btn" onmousedown="wrSaveVisualRange('${targetId}')" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${targetId}' })" title="Insert inline math equation visually">∑ Formula</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'bold')" title="Bold"><strong>B</strong></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'italic')" title="Italic"><em>I</em></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'sub')" title="Subscript">x<sub>i</sub></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'sup')" title="Superscript">x<sup>2</sup></button>
       <span class="wr-fmt-sep"></span>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', ' → ')">→</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Å')">Å</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '±')">±</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '≤')">≤</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '≥')">≥</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Δ')">Δ</button>
-      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Ω')">Ω</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', ' → ')">→</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Å')">Å</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '±')">±</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≤')">≤</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≥')">≥</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Δ')">Δ</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Ω')">Ω</button>
     </div>
   `;
 }
 
+function wrInsertBlockEqToken(sIdx, blkId, codeTok, backOff, visualTok) {
+  const isVis = WR_STUDIO.editorMode !== "code";
+  if (isVis) {
+    const mf = document.getElementById(`wr-blk-mf-host-${blkId}-mf`);
+    if (mf && typeof mf.executeCommand === "function") {
+      mf.focus();
+      mf.executeCommand(["insert", visualTok || codeTok]);
+      const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
+      if (blk) {
+        blk.tex = _wrTexFromMathField(mf.value);
+        _wrRefreshStageOnly(sIdx);
+        _wrScheduleAutoSave();
+      }
+      return;
+    }
+  }
+  wrInsertTexToken(`wr-eq-tex-${blkId}`, codeTok, backOff);
+}
+window.wrInsertBlockEqToken = wrInsertBlockEqToken;
+
 function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
+  const isVis = WR_STUDIO.editorMode !== "code";
   const notesHtml = `
     <details class="wr-notes-drawer" ${sl.notes ? "open" : ""}>
       <summary>🎤 Speaker Notes for Slide ${sIdx + 2} <span style="font-weight:500; color:var(--text-muted);">(exported directly to PowerPoint Presenter Notes)</span></summary>
-      <textarea rows="2" style="margin-top:6px;" oninput="wrUpdateSlideNotes(${sIdx}, this.value)"
+      <textarea rows="2" style="margin-top:6px;" class="wr-expandable-ta" oninput="wrUpdateSlideNotes(${sIdx}, this.value)"
         placeholder="Add talking points, DFT run IDs, or questions to discuss with advisor...">${_wrEsc(sl.notes || "")}</textarea>
     </details>
   `;
@@ -2462,73 +2751,87 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
   const pills = sl.blocks.map((b, i) => {
     const ico = iconMap[b.type] || "▪";
     const lbl = b.heading || b.caption || (b.type === "equation" ? `Eq. ${b.eqNumber || (i + 1)}` : `${b.type.charAt(0).toUpperCase() + b.type.slice(1)} ${i + 1}`);
-    return `<button type="button" class="wr-blk-pill ${b.id === blk.id ? "active" : ""}" onclick="wrSelectBlock('${b.id}')">${ico} ${_wrEsc(lbl.slice(0, 24))}</button>`;
+    return `<button type="button" class="wr-blk-pill ${b.id === blk.id ? "active" : ""}" onclick="wrSelectBlock('${b.id}')">${ico} ${_wrEsc(lbl.slice(0, 22))}</button>`;
   }).join("");
 
-  // Optional Free-Canvas X/Y/W/H fine control strip
   const freeGeomStrip = isFree ? (() => {
     const r = _wrClampRect(blk.rect || wrComputeBlockRects(sl).find(x => x.block.id === blk.id) || { x: 0.3, y: 0.6, w: 6, h: 2.8 });
     return `
       <div class="wr-free-geom-bar">
-        <span style="font-size:11px; font-weight:800; color:#196B24;">🎯 Position &amp; Size (inches · 13.33" × 7.5"):</span>
+        <span style="font-size:11px; font-weight:800; color:#196B24;">🎯 Geometry (in):</span>
         <label>X <input type="number" step="0.1" min="0.16" max="11.5" value="${r.x}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'x', this.value)" /></label>
         <label>Y <input type="number" step="0.1" min="0.48" max="6.1" value="${r.y}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'y', this.value)" /></label>
         <label>W <input type="number" step="0.1" min="1.4" max="13.0" value="${r.w}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'w', this.value)" /></label>
         <label>H <input type="number" step="0.1" min="0.72" max="6.36" value="${r.h}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'h', this.value)" /></label>
-        <span style="font-size:11px; color:var(--text-muted);">or drag <strong>⋮⋮ Move</strong> &amp; corner handles directly on the slide</span>
+        <span style="font-size:11px; color:var(--text-muted);">or drag <strong>⋮⋮ Move</strong> &amp; resize handles on the slide</span>
       </div>
     `;
   })() : "";
 
-  // Universal Style Controls (Font Size, Alignment, Frame)
-  const styleControls = blk.type !== "image" ? `
-    <div class="wr-style-strip">
-      <label class="wr-mini-field">
-        <span>Font</span>
-        <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'fontSize', Number(this.value) || 0, true)">
-          <option value="0" ${!blk.fontSize ? "selected" : ""}>Auto</option>
-          ${[11, 12, 13.5, 15, 16.5, 18, 20, 22, 24, 28].map(sz => `<option value="${sz}" ${Number(blk.fontSize) === sz ? "selected" : ""}>${sz} pt</option>`).join("")}
-        </select>
-      </label>
-      ${blk.type !== "table" ? `
+  const styleSubbar = blk.type !== "image" ? `
+    <div class="wr-editor-subbar">
+      <div class="wr-style-strip">
         <label class="wr-mini-field">
-          <span>Align</span>
-          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', this.value, true)">
-            <option value="left" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "left" ? "selected" : ""}>Left</option>
-            <option value="center" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "center" ? "selected" : ""}>Center</option>
-            <option value="right" ${blk.align === "right" ? "selected" : ""}>Right</option>
+          <span>Font</span>
+          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'fontSize', Number(this.value) || 0, true)">
+            <option value="0" ${!blk.fontSize ? "selected" : ""}>Auto</option>
+            ${[11, 12, 13.5, 15, 16.5, 18, 20, 22, 24, 28].map(sz => `<option value="${sz}" ${Number(blk.fontSize) === sz ? "selected" : ""}>${sz} pt</option>`).join("")}
           </select>
         </label>
-      ` : ""}
-      ${(blk.type === "bullets" || blk.type === "text" || blk.type === "table") ? `
-        <label class="wr-mini-field">
-          <span>Frame</span>
-          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
-            <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>Clean Borderless</option>
-            <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Card</option>
-            <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Green Frame</option>
-          </select>
-        </label>
-      ` : ""}
+        ${blk.type !== "table" ? `
+          <label class="wr-mini-field">
+            <span>Align</span>
+            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', this.value, true)">
+              <option value="left" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "left" ? "selected" : ""}>Left</option>
+              <option value="center" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "center" ? "selected" : ""}>Center</option>
+              <option value="right" ${blk.align === "right" ? "selected" : ""}>Right</option>
+            </select>
+          </label>
+        ` : ""}
+        ${(blk.type === "bullets" || blk.type === "text" || blk.type === "table") ? `
+          <label class="wr-mini-field">
+            <span>Frame</span>
+            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
+              <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>Clean Borderless</option>
+              <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Card</option>
+              <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Green Frame</option>
+            </select>
+          </label>
+        ` : ""}
+      </div>
+      <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+        ${!isFree ? `
+          <button type="button" class="wr-fmt-chip" ${bIdx <= 0 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', -1)" title="Move Left">←</button>
+          <button type="button" class="wr-fmt-chip" ${bIdx >= sl.blocks.length - 1 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', 1)" title="Move Right">→</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrToggleBlockSpan(${sIdx}, '${blk.id}')">${blk.span === "full" ? "Width: Full" : "Width: Auto"}</button>
+        ` : ""}
+        <button type="button" class="wr-fmt-chip" onclick="wrDuplicateBlock(${sIdx}, '${blk.id}')" title="Duplicate Block">⧉ Copy</button>
+      </div>
     </div>
   ` : "";
 
   let bodyHtml = "";
   if (blk.type === "image") {
-    const capId = `wr-cap-inp-${blk.id}`;
+    const capId = isVis ? `wr-cap-vis-${blk.id}` : `wr-cap-inp-${blk.id}`;
     bodyHtml = `
       <div class="wr-img-editor-row">
         <div class="form-group" style="flex:1; margin-bottom:0;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px;">
-            <label style="margin:0;">Figure Caption (supports chemical formulas &amp; inline <code>$...$</code> math)</label>
-            <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${capId}' })">∑ Insert Formula</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <label style="margin:0;">Figure Caption ${isVis ? "(Visual — click formulas to edit)" : "(Code — supports MoSi2N2P2 &amp; $...$)"}</label>
+            <button type="button" class="wr-mini-math-btn" onmousedown="wrSaveVisualRange('${capId}')" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${capId}' })">∑ Formula</button>
           </div>
-          <input id="${capId}" type="text" value="${_wrEsc(blk.caption || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', this.value)"
-            placeholder="e.g. Fig. 1. Atomic structure &amp; $\\Delta\\rho(z)$ of Janus MoSi2N2P2" />
+          ${isVis
+            ? `<div id="${capId}" class="wr-vis-rte is-single" contenteditable="true"
+                 data-placeholder="Fig. 1. Atomic structure of Janus MoSi2N2P2"
+                 onkeyup="wrSaveVisualRange('${capId}')" onmouseup="wrSaveVisualRange('${capId}')"
+                 onclick="wrHandleVisualEditorClick(event, '${capId}')"
+                 oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', wrSerializeVisualEditor(this, false))">${wrMarkupToVisualEditorHtml(blk.caption || "", false)}</div>`
+            : `<input id="${capId}" type="text" value="${_wrEsc(blk.caption || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', this.value)"
+                 placeholder="e.g. Fig. 1. Atomic structure &amp; $\\Delta\\rho(z)$ of Janus MoSi2N2P2" />`}
         </div>
         <div style="display:flex; gap:6px; align-items:flex-end; flex-shrink:0;">
           <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
-            🔄 Replace Image
+            🔄 Replace
             <input type="file" accept="image/*" style="display:none;" onchange="wrReplaceImageBlock(${sIdx}, '${blk.id}', this)" />
           </label>
           <span style="font-size:11px; color:var(--text-muted); padding-bottom:6px;">${blk.wPx || "?"}×${blk.hPx || "?"} px</span>
@@ -2537,7 +2840,20 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
     `;
   } else if (blk.type === "equation") {
     const texId = `wr-eq-tex-${blk.id}`;
-    const legId = `wr-eq-leg-${blk.id}`;
+    const legId = isVis ? `wr-eq-leg-vis-${blk.id}` : `wr-eq-leg-${blk.id}`;
+    const legBoxId = `wr-eq-leg-box-${blk.id}`;
+    const quickKeys = [
+      ["a/b", "\\\\frac{}{}", 3, "\\\\frac{#@}{#?}"],
+      ["xᵢ", "_{i}", 0, "_{#?}"],
+      ["x²", "^{2}", 0, "^{#?}"],
+      ["√x", "\\\\sqrt{}", 1, "\\\\sqrt{#?}"],
+      ["∑", "\\\\sum_{i} ", 0, "\\\\sum_{#?}^{#?}"],
+      ["∫", "\\\\int_{0}^{\\\\infty} ", 0, "\\\\int_{#?}^{#?}"],
+      ["∂/∂x", "\\\\frac{\\\\partial }{\\\\partial }", 11, "\\\\frac{\\\\partial #?}{\\\\partial #?}"],
+      ["k", "\\\\mathbf{k}", 0, "\\\\mathbf{k}"],
+      ["Δ", "\\\\Delta ", 0, "\\\\Delta"],
+      ["Ω", "\\\\Omega ", 0, "\\\\Omega"]
+    ];
     bodyHtml = `
       <div class="wr-eq-editor-top">
         <div class="form-group" style="flex:2 1 200px; margin-bottom:0;">
@@ -2563,38 +2879,49 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
 
       <div class="wr-eq-quick-bar">
         <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrOpenEquationModal({ mode:'block', slideIdx:${sIdx}, blkId:'${blk.id}' })">🧮 Full Equation Builder &amp; DFT Presets</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\frac{}{}', 3)">a/b</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '_{i}', 0)">xᵢ</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '^{2}', 0)">x²</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\sqrt{}', 1)">√x</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\sum_{i} ', 0)">∑</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\int_{0}^{\\\\infty} ', 0)">∫</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\frac{\\\\partial }{\\\\partial }', 11)">∂/∂x</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\mathbf{k}', 0)"><b>k</b></button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\Delta ', 0)">Δ</button>
-          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\Omega ', 0)">Ω</button>
+          <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrOpenEquationModal({ mode:'block', slideIdx:${sIdx}, blkId:'${blk.id}' })">🧮 Full Builder &amp; 11 DFT Presets</button>
+          ${quickKeys.map(([lbl, cTok, back, vTok]) =>
+            `<button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault()" onclick="wrInsertBlockEqToken(${sIdx}, '${blk.id}', '${cTok}', ${back}, '${vTok}')">${lbl === "k" ? "<b>k</b>" : lbl}</button>`
+          ).join("")}
         </div>
-        <span class="wr-omml-badge" title="Exports as native editable PowerPoint OMML (<a14:m><m:oMath>) with Cambria Math">✅ Native PPTX OMML Compatible</span>
+        <span class="wr-omml-badge" title="Exports directly as native editable PowerPoint Equation (OMML)">✅ Native PPTX OMML</span>
       </div>
 
-      <div class="form-group" style="margin-bottom:8px;">
-        <label>LaTeX Equation Source (press Enter or use <code>\\\\</code> for multiple stacked equations)</label>
-        <textarea id="${texId}" rows="3" class="wr-code-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'tex', this.value)"
-          placeholder="e.g. E_f[X^q] = E_{\\mathrm{tot}}[X^q] - E_{\\mathrm{tot}}[\\mathrm{bulk}] - \\sum_i n_i \\mu_i">${_wrEsc(blk.tex || "")}</textarea>
-      </div>
+      ${isVis ? `
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>Visual Equation Editor (click inside fractions, subscripts &amp; matrices — type <code>/</code>, <code>_</code>, <code>^</code> like PowerPoint)</label>
+          <div id="wr-blk-mf-host-${blk.id}" class="wr-mathfield-host"></div>
+        </div>
+      ` : `
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>LaTeX Equation Source (press Enter or use <code>\\\\</code> for multiple stacked equations)</label>
+          <textarea id="${texId}" rows="3" class="wr-code-ta wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'tex', this.value)"
+            placeholder="e.g. E_f[X^q] = E_{\\mathrm{tot}}[X^q] - E_{\\mathrm{tot}}[\\mathrm{bulk}] - \\sum_i n_i \\mu_i">${_wrEsc(blk.tex || "")}</textarea>
+        </div>
+      `}
 
       <div class="form-group" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px;">
-          <label style="margin:0;">Variable Legend / Physical Explanation (Optional — supports inline <code>$...$</code>)</label>
-          <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${legId}' })">∑ Insert Inline Formula</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+          <label style="margin:0;">Variable Definitions / Physical Legend <span style="font-weight:500; color:var(--text-muted);">(expandable)</span></label>
+          <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+            <button type="button" class="wr-mini-math-btn" onmousedown="wrSaveVisualRange('${legId}')" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${legId}' })">∑ Formula</button>
+            <button type="button" class="wr-fmt-chip" onclick="wrToggleLegendExpand('${legBoxId}')" title="Expand / collapse">⤢ Expand</button>
+          </div>
         </div>
-        <input id="${legId}" type="text" value="${_wrEsc(blk.legend || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'legend', this.value)"
-          placeholder="e.g. where $\\mu_i$ is the atomic chemical potential and $q$ is the charge state." />
+        <div id="${legBoxId}" class="wr-legend-dual-wrap">
+          ${isVis
+            ? `<div id="${legId}" class="wr-vis-rte is-multiline" style="min-height:60px;" contenteditable="true"
+                 data-placeholder="Describe variables and units (click ∑ Formula to insert inline math)..."
+                 onkeyup="wrSaveVisualRange('${legId}')" onmouseup="wrSaveVisualRange('${legId}')"
+                 onclick="wrHandleVisualEditorClick(event, '${legId}')"
+                 oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'legend', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml(blk.legend || "", true)}</div>`
+            : `<textarea id="${legId}" rows="2" class="wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'legend', this.value)"
+                 placeholder="where $\\mu_i$ is the atomic chemical potential and $q$ is the charge state.">${_wrEsc(blk.legend || "")}</textarea>`}
+        </div>
       </div>
     `;
   } else if (blk.type === "text") {
-    const taId = `wr-txt-ta-${blk.id}`;
+    const taId = isVis ? `wr-txt-vis-${blk.id}` : `wr-txt-ta-${blk.id}`;
     bodyHtml = `
       <div class="form-group" style="margin-bottom:8px;">
         <label>Heading (Optional)</label>
@@ -2603,15 +2930,21 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Rich Text Paragraphs (supports <code>**bold**</code>, <code>*italic*</code> &amp; inline <code>$...$</code> equations)</label>
+          <label style="margin:0;">Rich Text ${isVis ? "(Visual PowerPoint mode — click any formula chip to edit)" : "(Code — **bold**, *italic* &amp; $...$)"}</label>
           ${_wrInlineFormatToolbar(taId)}
         </div>
-        <textarea id="${taId}" rows="4" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
-          placeholder="Write concise paragraphs or annotations. Use $E_g = 0.62\\text{ eV}$ for native PowerPoint inline math.">${_wrEsc(blk.body || "")}</textarea>
+        ${isVis
+          ? `<div id="${taId}" class="wr-vis-rte is-multiline" contenteditable="true"
+               data-placeholder="Write paragraphs or annotations — click ∑ Formula to insert native PowerPoint math..."
+               onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
+               onclick="wrHandleVisualEditorClick(event, '${taId}')"
+               oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml(blk.body || "", true)}</div>`
+          : `<textarea id="${taId}" rows="4" class="wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+               placeholder="Write concise paragraphs. Use $E_g = 0.62\\text{ eV}$ for native PowerPoint inline math.">${_wrEsc(blk.body || "")}</textarea>`}
       </div>
     `;
   } else if (blk.type === "bullets") {
-    const taId = `wr-bul-ta-${blk.id}`;
+    const taId = isVis ? `wr-bul-vis-${blk.id}` : `wr-bul-ta-${blk.id}`;
     bodyHtml = `
       <div class="form-group" style="margin-bottom:8px;">
         <label>Block Heading (Optional)</label>
@@ -2620,15 +2953,21 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Bullet Points (one bullet per line — supports <code>**bold**</code> &amp; inline <code>$...$</code> math)</label>
+          <label style="margin:0;">Bullet Points ${isVis ? "(Visual — press Enter for new bullet, click formulas to edit)" : "(Code — one bullet per line)"}</label>
           ${_wrInlineFormatToolbar(taId)}
         </div>
-        <textarea id="${taId}" rows="4" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
-          placeholder="4×4×1 Janus MoSi2N2P2 supercell with 20 Å vacuum&#10;Rashba parameter $\\alpha_R = 2E_R / k_R$ increases under $E_z > 0$">${_wrEsc((blk.items || []).join("\n"))}</textarea>
+        ${isVis
+          ? `<div id="${taId}" class="wr-vis-rte is-bullets" contenteditable="true"
+               data-placeholder="Press Enter to add bullet points..."
+               onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
+               onclick="wrHandleVisualEditorClick(event, '${taId}')"
+               oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml((blk.items || []).join("\n"), true)}</div>`
+          : `<textarea id="${taId}" rows="4" class="wr-expandable-ta" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
+               placeholder="4×4×1 Janus MoSi2N2P2 supercell with 20 Å vacuum">${_wrEsc((blk.items || []).join("\n"))}</textarea>`}
       </div>
     `;
   } else if (blk.type === "callout") {
-    const taId = `wr-cal-ta-${blk.id}`;
+    const taId = isVis ? `wr-cal-vis-${blk.id}` : `wr-cal-ta-${blk.id}`;
     bodyHtml = `
       <div class="grid-2" style="gap:10px; margin-bottom:8px;">
         <div class="form-group" style="margin-bottom:0;">
@@ -2647,51 +2986,71 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Highlight Content (supports <code>**bold**</code> &amp; inline <code>$...$</code> math)</label>
+          <label style="margin:0;">Highlight Content ${isVis ? "(Visual — click formulas to edit)" : "(Code — **bold** &amp; $...$)"}</label>
           ${_wrInlineFormatToolbar(taId)}
         </div>
-        <textarea id="${taId}" rows="3" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
-          placeholder="Summarize key conclusion or next-week plan...">${_wrEsc(blk.body || "")}</textarea>
+        ${isVis
+          ? `<div id="${taId}" class="wr-vis-rte is-multiline" contenteditable="true"
+               data-placeholder="Summarize key conclusion or next-week plan..."
+               onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
+               onclick="wrHandleVisualEditorClick(event, '${taId}')"
+               oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml(blk.body || "", true)}</div>`
+          : `<textarea id="${taId}" rows="3" class="wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+               placeholder="Summarize key conclusion or next-week plan...">${_wrEsc(blk.body || "")}</textarea>`}
       </div>
     `;
   } else if (blk.type === "table") {
-    const headers = Array.isArray(blk.headers) ? blk.headers : ["System", "E_g (eV)", "E_f (eV)"];
+    const headers = Array.isArray(blk.headers) ? blk.headers : ["System", "$E_g$ (eV)", "$E_f$ (eV)"];
     const rows = Array.isArray(blk.rows) ? blk.rows : [];
     bodyHtml = `
       <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
         <div class="form-group" style="flex:1; min-width:200px; margin-bottom:0;">
-          <label>Table Caption / Heading (Optional — cells support <code>MoSi2N2P2</code> &amp; <code>$...$</code> math)</label>
+          <label>Table Caption / Heading (Optional)</label>
           <input type="text" value="${_wrEsc(blk.heading || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'heading', this.value)"
             placeholder="e.g. Table 1. Calculated defect formation energies" />
         </div>
         <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          ${isVis ? `<button type="button" class="wr-mini-math-btn" onmousedown="event.preventDefault()" onclick="wrInsertFormulaIntoActiveTableCell('${blk.id}')" title="Insert formula into focused cell">∑ Cell Formula</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTableAddRow(${sIdx}, '${blk.id}')">+ Row</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTableAddCol(${sIdx}, '${blk.id}')">+ Col</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrTableImportStructures(${sIdx}, '${blk.id}')">💎 Import CIFs</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrTablePasteTsv(${sIdx}, '${blk.id}')">📋 Paste TSV</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrTableImportStructures(${sIdx}, '${blk.id}')">💎 CIFs</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrTablePasteTsv(${sIdx}, '${blk.id}')">📋 TSV</button>
         </div>
       </div>
       <div style="overflow-x:auto;">
         <table class="wr-edit-table">
           <thead>
             <tr>
-              ${headers.map((h, ci) => `
-                <th>
-                  <div style="display:flex; gap:3px; align-items:center;">
-                    <input type="text" value="${_wrEsc(h)}" oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', -1, ${ci}, this.value)" />
-                    ${headers.length > 1 ? `<button type="button" class="wr-tbl-del-btn" title="Remove column" onclick="wrTableDelCol(${sIdx}, '${blk.id}', ${ci})">✕</button>` : ""}
-                  </div>
-                </th>
-              `).join("")}
+              ${headers.map((h, ci) => {
+                const cid = `wr-tbl-c-${blk.id}-h-${ci}`;
+                return `
+                  <th>
+                    <div style="display:flex; gap:3px; align-items:center;">
+                      ${isVis
+                        ? `<div id="${cid}" class="wr-tbl-vis-cell" style="flex:1; font-weight:700;" contenteditable="true"
+                             onfocus="WR_STUDIO.activeTableCellId='${cid}'" onkeyup="wrSaveVisualRange('${cid}')" onmouseup="wrSaveVisualRange('${cid}')"
+                             onclick="wrHandleVisualEditorClick(event, '${cid}')"
+                             oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', -1, ${ci}, wrSerializeVisualEditor(this, false))">${wrMarkupToVisualEditorHtml(h, false)}</div>`
+                        : `<input type="text" value="${_wrEsc(h)}" oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', -1, ${ci}, this.value)" />`}
+                      ${headers.length > 1 ? `<button type="button" class="wr-tbl-del-btn" title="Remove column" onclick="wrTableDelCol(${sIdx}, '${blk.id}', ${ci})">✕</button>` : ""}
+                    </div>
+                  </th>`;
+              }).join("")}
               <th style="width:28px;"></th>
             </tr>
           </thead>
           <tbody>
             ${rows.map((r, ri) => `
               <tr>
-                ${headers.map((_, ci) => `
-                  <td><input type="text" value="${_wrEsc(r[ci] ?? "")}" oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', ${ri}, ${ci}, this.value)" /></td>
-                `).join("")}
+                ${headers.map((_, ci) => {
+                  const cid = `wr-tbl-c-${blk.id}-${ri}-${ci}`;
+                  return `<td>${isVis
+                    ? `<div id="${cid}" class="wr-tbl-vis-cell" contenteditable="true"
+                         onfocus="WR_STUDIO.activeTableCellId='${cid}'" onkeyup="wrSaveVisualRange('${cid}')" onmouseup="wrSaveVisualRange('${cid}')"
+                         onclick="wrHandleVisualEditorClick(event, '${cid}')"
+                         oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', ${ri}, ${ci}, wrSerializeVisualEditor(this, false))">${wrMarkupToVisualEditorHtml(r[ci] ?? "", false)}</div>`
+                    : `<input type="text" value="${_wrEsc(r[ci] ?? "")}" oninput="wrTableUpdateCell(${sIdx}, '${blk.id}', ${ri}, ${ci}, this.value)" />`}</td>`;
+                }).join("")}
                 <td><button type="button" class="wr-tbl-del-btn" title="Remove row" onclick="wrTableDelRow(${sIdx}, '${blk.id}', ${ri})">✕</button></td>
               </tr>
             `).join("")}
@@ -2705,20 +3064,15 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
     <div class="wr-editor-card">
       <div class="wr-editor-hdr">
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-          <span style="font-size:12px; font-weight:800; color:var(--text-secondary);">Blocks on Slide ${sIdx + 2}:</span>
+          <span style="font-size:12px; font-weight:800; color:var(--text-secondary);">Slide ${sIdx + 2} Blocks:</span>
           ${pills}
         </div>
-        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; flex-shrink:0;">
-          ${styleControls}
-          ${!isFree ? `
-            <button type="button" class="btn btn-outline btn-sm" ${bIdx <= 0 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', -1)" title="Move Left">←</button>
-            <button type="button" class="btn btn-outline btn-sm" ${bIdx >= sl.blocks.length - 1 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', 1)" title="Move Right">→</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleBlockSpan(${sIdx}, '${blk.id}')">${blk.span === "full" ? "Width: Full" : "Width: Auto"}</button>
-          ` : ""}
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrDuplicateBlock(${sIdx}, '${blk.id}')" title="Duplicate Block">⧉</button>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-shrink:0;">
+          ${_wrModeSwitchHtml()}
           <button type="button" class="btn btn-danger btn-sm" onclick="wrDeleteBlock(${sIdx}, '${blk.id}')">🗑️ Delete</button>
         </div>
       </div>
+      ${styleSubbar}
       ${freeGeomStrip}
       <div style="margin-top:8px;">${bodyHtml}</div>
     </div>
@@ -2726,8 +3080,19 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
   `;
 }
 
+function wrInsertFormulaIntoActiveTableCell(blkId) {
+  const cid = WR_STUDIO.activeTableCellId && WR_STUDIO.activeTableCellId.includes(blkId)
+    ? WR_STUDIO.activeTableCellId
+    : `wr-tbl-c-${blkId}-h-0`;
+  const cell = document.getElementById(cid);
+  if (!cell) return;
+  wrSaveVisualRange(cid);
+  wrOpenEquationModal({ mode: "inline", targetId: cid });
+}
+window.wrInsertFormulaIntoActiveTableCell = wrInsertFormulaIntoActiveTableCell;
+
 // ----------------------------------------------------------------------------
-// Inline Cursor Formatting Helpers & Scientific Equation Composer Modal
+// Inline Cursor Formatting Helpers & Dual-Mode Scientific Equation Composer
 // ----------------------------------------------------------------------------
 
 function wrInsertAtCursor(elId, snippet) {
@@ -2769,11 +3134,113 @@ function wrInsertTexToken(elId, snippet, backOff = 0) {
 }
 window.wrInsertTexToken = wrInsertTexToken;
 
+function wrInsertModalSymbol(codeTok, backOff = 0, visualTok = "") {
+  const st = WR_STUDIO.eqModalState;
+  if (st && st.uiMode === "visual") {
+    const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+    if (mf && typeof mf.executeCommand === "function") {
+      mf.focus();
+      mf.executeCommand(["insert", visualTok || codeTok]);
+      const tex = _wrTexFromMathField(mf.value);
+      const texEl = document.getElementById("wr-eqm-tex");
+      if (texEl) texEl.value = tex;
+      wrUpdateEqModalPreview();
+      return;
+    }
+  }
+  wrInsertTexToken("wr-eqm-tex", codeTok, backOff);
+}
+window.wrInsertModalSymbol = wrInsertModalSymbol;
+
+function wrAddEquationLine() {
+  const texEl = document.getElementById("wr-eqm-tex");
+  const cur = (texEl?.value || "").trim();
+  const nextTex = cur ? `${cur} \\\\ E = ` : "E = ";
+  if (texEl) texEl.value = nextTex;
+  const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+  if (mf) {
+    try { mf.value = _wrTexForMathField(nextTex); mf.focus(); } catch (_) {}
+  }
+  wrUpdateEqModalPreview();
+}
+window.wrAddEquationLine = wrAddEquationLine;
+
+function wrSetEqModalMode(uiMode) {
+  if (!WR_STUDIO.eqModalState) return;
+  const next = uiMode === "code" ? "code" : "visual";
+  WR_STUDIO.eqModalState.uiMode = next;
+  WR_STUDIO.editorMode = next;
+  try { localStorage.setItem("wr_editor_mode_pref", next); } catch (_) {}
+
+  document.getElementById("wr-eqm-mode-visual")?.classList.toggle("active", next === "visual");
+  document.getElementById("wr-eqm-mode-code")?.classList.toggle("active", next === "code");
+
+  const visWrap = document.getElementById("wr-eqm-visual-wrap");
+  const codeWrap = document.getElementById("wr-eqm-code-wrap");
+  const legVis = document.getElementById("wr-eqm-legend-vis");
+  const legCode = document.getElementById("wr-eqm-legend");
+  const texEl = document.getElementById("wr-eqm-tex");
+
+  if (visWrap) visWrap.style.display = next === "visual" ? "block" : "none";
+  if (codeWrap) codeWrap.style.display = next === "code" ? "block" : "none";
+  if (legVis) legVis.style.display = next === "visual" ? "block" : "none";
+  if (legCode) legCode.style.display = next === "code" ? "block" : "none";
+
+  if (next === "visual") {
+    const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+    const curTex = texEl?.value || "";
+    if (mf) {
+      try { mf.value = _wrTexForMathField(curTex); } catch (_) {}
+    } else {
+      _wrMountMathField("wr-eqm-mathfield-host", curTex, (clean) => {
+        if (texEl) texEl.value = clean;
+        wrUpdateEqModalPreview();
+      });
+    }
+    if (legVis && legCode) legVis.innerHTML = wrMarkupToVisualEditorHtml(legCode.value || "", true);
+  } else {
+    if (legCode && legVis) legCode.value = wrSerializeVisualEditor(legVis, true);
+  }
+  wrUpdateEqModalPreview();
+}
+window.wrSetEqModalMode = wrSetEqModalMode;
+
+function wrSyncEqModalFromCode() {
+  const tex = document.getElementById("wr-eqm-tex")?.value || "";
+  const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+  if (mf) { try { mf.value = _wrTexForMathField(tex); } catch (_) {} }
+  wrUpdateEqModalPreview();
+}
+window.wrSyncEqModalFromCode = wrSyncEqModalFromCode;
+
+function wrSyncModalLegendFromVisual() {
+  const legVis = document.getElementById("wr-eqm-legend-vis");
+  const legCode = document.getElementById("wr-eqm-legend");
+  if (legVis && legCode) legCode.value = wrSerializeVisualEditor(legVis, true);
+  wrUpdateEqModalPreview();
+}
+window.wrSyncModalLegendFromVisual = wrSyncModalLegendFromVisual;
+
+function wrSyncModalLegendFromCode() {
+  const legVis = document.getElementById("wr-eqm-legend-vis");
+  const legCode = document.getElementById("wr-eqm-legend");
+  if (legVis && legCode) legVis.innerHTML = wrMarkupToVisualEditorHtml(legCode.value || "", true);
+  wrUpdateEqModalPreview();
+}
+window.wrSyncModalLegendFromCode = wrSyncModalLegendFromCode;
+
+function wrModalLegendFmt(cmd) {
+  const isVis = WR_STUDIO.eqModalState?.uiMode !== "code";
+  wrVisualFormatCmd(isVis ? "wr-eqm-legend-vis" : "wr-eqm-legend", cmd);
+}
+window.wrModalLegendFmt = wrModalLegendFmt;
+
 function wrOpenEquationModal(cfg = {}) {
   const modal = document.getElementById("wr-eq-modal");
   if (!modal) return;
   const mode = cfg.mode === "inline" ? "inline" : "block";
-  WR_STUDIO.eqModalState = { ...cfg, mode };
+  const uiMode = WR_STUDIO.editorMode === "code" ? "code" : "visual";
+  WR_STUDIO.eqModalState = { ...cfg, mode, uiMode, activePresetIdx: -1 };
 
   const titleEl = document.getElementById("wr-eqm-title");
   const blkMetaEl = document.getElementById("wr-eqm-block-meta");
@@ -2782,6 +3249,7 @@ function wrOpenEquationModal(cfg = {}) {
   const numEl = document.getElementById("wr-eqm-num");
   const hdrEl = document.getElementById("wr-eqm-heading");
   const legEl = document.getElementById("wr-eqm-legend");
+  const legVis = document.getElementById("wr-eqm-legend-vis");
 
   let initTex = "";
   let initNum = "";
@@ -2801,52 +3269,74 @@ function wrOpenEquationModal(cfg = {}) {
     if (blkMetaEl) blkMetaEl.style.display = "grid";
     if (applyBtn) applyBtn.textContent = "✔ Apply Equation to Slide";
   } else {
-    // Inline mode: check if selection inside target input is already wrapped in $...$
-    const target = document.getElementById(cfg.targetId);
-    if (target) {
-      WR_STUDIO.eqModalState.selStart = target.selectionStart ?? target.value.length;
-      WR_STUDIO.eqModalState.selEnd = target.selectionEnd ?? target.value.length;
-      const sel = target.value.slice(WR_STUDIO.eqModalState.selStart, WR_STUDIO.eqModalState.selEnd).trim();
-      if (sel.startsWith("$") && sel.endsWith("$")) initTex = sel.replace(/^\$+|\$+$/g, "").trim();
-      else if (sel) initTex = sel;
+    if (cfg.chipEl) {
+      initTex = cfg.chipEl.dataset?.tex || "";
+      if (titleEl) titleEl.textContent = "∑ Edit Inline Formula Visually";
+      if (applyBtn) applyBtn.textContent = "✔ Update Inline Formula";
+    } else {
+      const target = document.getElementById(cfg.targetId);
+      if (target && !target.isContentEditable) {
+        WR_STUDIO.eqModalState.selStart = target.selectionStart ?? target.value.length;
+        WR_STUDIO.eqModalState.selEnd = target.selectionEnd ?? target.value.length;
+        const sel = target.value.slice(WR_STUDIO.eqModalState.selStart, WR_STUDIO.eqModalState.selEnd).trim();
+        if (sel.startsWith("$") && sel.endsWith("$")) initTex = sel.replace(/^\$+|\$+$/g, "").trim();
+        else if (sel) initTex = sel;
+      }
+      if (titleEl) titleEl.textContent = "∑ Insert Inline Scientific Formula";
+      if (applyBtn) applyBtn.textContent = "✔ Insert Formula";
     }
-    if (titleEl) titleEl.textContent = "∑ Insert Inline Scientific Formula ($...$)";
     if (blkMetaEl) blkMetaEl.style.display = "none";
-    if (applyBtn) applyBtn.textContent = "✔ Insert Inline Formula ($...$)";
   }
 
-  if (texEl) texEl.value = initTex || (mode === "block" ? WR_EQ_PRESETS[0].tex : "\\alpha_R = \\frac{2E_R}{k_R}");
+  const finalTex = initTex || (mode === "block" ? WR_EQ_PRESETS[0].tex : "\\alpha_R = \\frac{2E_R}{k_R}");
+  if (texEl) texEl.value = finalTex;
   if (numEl) numEl.value = initNum;
   if (hdrEl) hdrEl.value = initHdr;
   if (legEl) legEl.value = initLeg;
+  if (legVis) legVis.innerHTML = wrMarkupToVisualEditorHtml(initLeg, true);
+
+  // Mount fresh MathLive PowerPoint-style editor
+  _wrMountMathField("wr-eqm-mathfield-host", finalTex, (clean) => {
+    if (texEl) texEl.value = clean;
+    wrUpdateEqModalPreview();
+  });
 
   // Populate palettes once
   const stHost = document.getElementById("wr-eqm-pal-structures");
   if (stHost && !stHost.dataset.built) {
     stHost.dataset.built = "1";
-    stHost.innerHTML = WR_EQ_STRUCT_KEYS.map(([lbl, tok, back, tip]) =>
-      `<button type="button" class="wr-eqm-key" title="${_wrEsc(tip)}" onclick="wrInsertTexToken('wr-eqm-tex', '${tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}', ${back})">${_wrEsc(lbl)}</button>`
-    ).join("");
+    stHost.innerHTML = WR_EQ_STRUCT_KEYS.map(([lbl, tok, back, tip, vTok]) => {
+      const escC = tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const escV = (vTok || tok).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      return `<button type="button" class="wr-eqm-key" title="${_wrEsc(tip)}" onmousedown="event.preventDefault()" onclick="wrInsertModalSymbol('${escC}', ${back}, '${escV}')">${_wrEsc(lbl)}</button>`;
+    }).join("");
   }
   const syHost = document.getElementById("wr-eqm-pal-symbols");
   if (syHost && !syHost.dataset.built) {
     syHost.dataset.built = "1";
-    syHost.innerHTML = WR_EQ_SYMBOL_KEYS.map(([lbl, tok]) =>
-      `<button type="button" class="wr-eqm-key" title="${_wrEsc(tok)}" onclick="wrInsertTexToken('wr-eqm-tex', '${tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}', 0)">${_wrEsc(lbl)}</button>`
-    ).join("");
+    syHost.innerHTML = WR_EQ_SYMBOL_KEYS.map(([lbl, tok]) => {
+      const escC = tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      return `<button type="button" class="wr-eqm-key" title="${_wrEsc(tok)}" onmousedown="event.preventDefault()" onclick="wrInsertModalSymbol('${escC}', 0, '${escC}')">${_wrEsc(lbl)}</button>`;
+    }).join("");
   }
   const prHost = document.getElementById("wr-eqm-pal-presets");
   if (prHost && !prHost.dataset.built) {
     prHost.dataset.built = "1";
     prHost.innerHTML = WR_EQ_PRESETS.map((p, idx) =>
-      `<button type="button" class="wr-eqm-preset" onclick="wrApplyEqPreset(${idx})">${_wrEsc(p.name)}</button>`
+      `<button type="button" class="wr-eqm-preset" data-preset-idx="${idx}" onclick="wrApplyEqPreset(${idx})">${_wrEsc(p.name)}</button>`
     ).join("");
   }
+  // Highlight matching preset if current tex matches one
+  const matchedIdx = WR_EQ_PRESETS.findIndex(p => p.tex.trim() === finalTex.trim());
+  document.querySelectorAll("#wr-eqm-pal-presets .wr-eqm-preset").forEach((b, i) => b.classList.toggle("is-active", i === matchedIdx));
 
   wrSwitchEqPaletteTab("structures");
-  wrUpdateEqModalPreview();
+  wrSetEqModalMode(uiMode);
   modal.classList.add("open");
-  setTimeout(() => texEl?.focus(), 40);
+  setTimeout(() => {
+    if (uiMode === "visual") document.getElementById("wr-eqm-mathfield-host-mf")?.focus();
+    else texEl?.focus();
+  }, 50);
 }
 window.wrOpenEquationModal = wrOpenEquationModal;
 
@@ -2865,19 +3355,28 @@ function wrSwitchEqPaletteTab(tabId) {
 }
 window.wrSwitchEqPaletteTab = wrSwitchEqPaletteTab;
 
+// Selecting ANY preset ALWAYS auto-fills Equation + Heading + Variable Definitions (Visual & Code)!
 function wrApplyEqPreset(idx) {
   const p = WR_EQ_PRESETS[idx];
   if (!p) return;
   const texEl = document.getElementById("wr-eqm-tex");
   const hdrEl = document.getElementById("wr-eqm-heading");
   const legEl = document.getElementById("wr-eqm-legend");
+  const legVis = document.getElementById("wr-eqm-legend-vis");
   const numEl = document.getElementById("wr-eqm-num");
+  const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+
   if (texEl) texEl.value = p.tex;
+  if (mf) { try { mf.value = _wrTexForMathField(p.tex); } catch (_) {} }
+
   if (WR_STUDIO.eqModalState?.mode === "block") {
-    if (hdrEl && !hdrEl.value.trim()) hdrEl.value = p.name;
-    if (legEl && !legEl.value.trim()) legEl.value = p.legend;
+    if (hdrEl) hdrEl.value = p.name;
+    if (legEl) legEl.value = p.legend;
+    if (legVis) legVis.innerHTML = wrMarkupToVisualEditorHtml(p.legend, true);
     if (numEl && !numEl.value.trim()) numEl.value = p.tag;
   }
+
+  document.querySelectorAll("#wr-eqm-pal-presets .wr-eqm-preset").forEach((b, i) => b.classList.toggle("is-active", i === idx));
   wrUpdateEqModalPreview();
 }
 window.wrApplyEqPreset = wrApplyEqPreset;
@@ -2885,8 +3384,10 @@ window.wrApplyEqPreset = wrApplyEqPreset;
 function wrUpdateEqModalPreview() {
   const tex = document.getElementById("wr-eqm-tex")?.value || "";
   const num = (document.getElementById("wr-eqm-num")?.value || "").trim();
+  const leg = (document.getElementById("wr-eqm-legend")?.value || "").trim();
   const prevEl = document.getElementById("wr-eqm-preview-math");
   const numPrev = document.getElementById("wr-eqm-preview-num");
+  const legPrev = document.getElementById("wr-eqm-preview-legend");
   const ommlStat = document.getElementById("wr-eqm-omml-status");
   const isDisp = WR_STUDIO.eqModalState?.mode !== "inline";
 
@@ -2894,11 +3395,19 @@ function wrUpdateEqModalPreview() {
     const lines = isDisp ? wrSplitDisplayEquations(tex) : [tex];
     prevEl.innerHTML = lines.length
       ? lines.map(l => `<div>${wrRenderLatexHtml(l, isDisp)}</div>`).join("")
-      : `<span style="color:#94a3b8; font-size:13px;">Type LaTeX or click a symbol above...</span>`;
+      : `<span style="color:#94a3b8; font-size:13px;">Type math or click a symbol/preset below...</span>`;
   }
   if (numPrev) {
     numPrev.textContent = (isDisp && num) ? `(${num.replace(/^\(|\)$/g, "")})` : "";
     numPrev.style.display = (isDisp && num) ? "block" : "none";
+  }
+  if (legPrev) {
+    if (isDisp && leg) {
+      legPrev.innerHTML = wrFormatScientificHtml(leg);
+      legPrev.style.display = "block";
+    } else {
+      legPrev.style.display = "none";
+    }
   }
   if (ommlStat) {
     try {
@@ -2920,11 +3429,17 @@ window.wrUpdateEqModalPreview = wrUpdateEqModalPreview;
 
 function wrConfirmEquationModal() {
   const st = WR_STUDIO.eqModalState;
-  const tex = (document.getElementById("wr-eqm-tex")?.value || "").trim();
+  const mf = document.getElementById("wr-eqm-mathfield-host-mf");
+  const texEl = document.getElementById("wr-eqm-tex");
+  if (st?.uiMode === "visual" && mf && mf.value) {
+    if (texEl) texEl.value = _wrTexFromMathField(mf.value);
+  }
+  const tex = (texEl?.value || "").trim();
   if (!st || !tex) {
     if (typeof showToast === "function") showToast("Please enter a formula or choose a preset.", "warn");
     return;
   }
+
   if (st.mode === "block") {
     const sl = WR_STUDIO.deck?.slides?.[st.slideIdx];
     const blk = sl?.blocks?.find(b => b.id === st.blkId);
@@ -2933,16 +3448,49 @@ function wrConfirmEquationModal() {
       blk.tex = tex;
       blk.eqNumber = (document.getElementById("wr-eqm-num")?.value || "").trim();
       blk.heading = (document.getElementById("wr-eqm-heading")?.value || "").trim();
-      blk.legend = (document.getElementById("wr-eqm-legend")?.value || "").trim();
+      const legVal = st.uiMode === "visual"
+        ? wrSerializeVisualEditor(document.getElementById("wr-eqm-legend-vis"), true)
+        : (document.getElementById("wr-eqm-legend")?.value || "");
+      blk.legend = legVal.trim();
       wrStudioRender();
       _wrScheduleAutoSave();
     }
   } else {
+    const cleanInlineTex = tex.replace(/\s*\n\s*/g, " ");
     const target = document.getElementById(st.targetId);
-    if (target) {
+    if (st.chipEl && target && target.contains(st.chipEl)) {
+      st.chipEl.dataset.tex = cleanInlineTex;
+      st.chipEl.innerHTML = wrRenderLatexHtml(cleanInlineTex, false);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (target && target.isContentEditable) {
+      target.focus();
+      const sel = window.getSelection();
+      let rng = null;
+      if (WR_STUDIO.savedVisRange && WR_STUDIO.savedVisRange.elId === st.targetId) {
+        rng = WR_STUDIO.savedVisRange.range;
+      } else {
+        rng = document.createRange();
+        rng.selectNodeContents(target);
+        rng.collapse(false);
+      }
+      sel.removeAllRanges();
+      sel.addRange(rng);
+      rng.deleteContents();
+      const tmp = document.createElement("span");
+      tmp.innerHTML = _wrMakeVisMathChipHtml(cleanInlineTex);
+      const chipNode = tmp.firstChild;
+      const spaceNode = document.createTextNode(" ");
+      rng.insertNode(spaceNode);
+      rng.insertNode(chipNode);
+      rng.setStartAfter(spaceNode);
+      rng.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(rng);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (target) {
       const s = st.selStart ?? target.value.length;
       const e = st.selEnd ?? target.value.length;
-      const wrapped = `$${tex.replace(/\s*\n\s*/g, " ")}$`;
+      const wrapped = `$${cleanInlineTex}$`;
       target.value = target.value.slice(0, s) + wrapped + target.value.slice(e);
       target.focus();
       const pos = s + wrapped.length;

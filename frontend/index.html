@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=341"
-    onerror="this.href='/static/styles.css?v=341'" />
+  <link rel="stylesheet" href="styles.css?v=342"
+    onerror="this.href='/static/styles.css?v=342'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -16,6 +16,10 @@
     onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css';" />
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
     onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js';document.head.appendChild(s);"></script>
+  <!-- MathLive Visual PowerPoint-Style Equation Editor (for Weekly Report Slide Studio) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mathlive@0.101.2/dist/mathlive-static.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/mathlive@0.101.2/dist/mathlive.min.js"
+    onerror="var s=document.createElement('script');s.src='https://unpkg.com/mathlive/dist/mathlive.min.js';document.head.appendChild(s);"></script>
   <!-- Google Identity Services for OAuth 2.0 Sign-In & Google Calendar API -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Client-side PptxGenJS fallback when hosted on GitHub Pages -->
@@ -9460,21 +9464,30 @@
               </div>
             </div>
             <div class="wr-top-actions">
-              <button type="button" class="btn btn-outline btn-sm" id="wr-undo-btn" onclick="wrUndo()" title="Undo (Ctrl+Z)" disabled>↶</button>
-              <button type="button" class="btn btn-outline btn-sm" id="wr-redo-btn" onclick="wrRedo()" title="Redo (Ctrl+Y)" disabled>↷</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFillFromDb(false)" title="Compile this week's Crystal Structures, Papers &amp; Schedule into slides">🔄 Auto-Fill DB</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFormatAllSlides()" title="Standardize alignment, spacing, formulas &amp; dates across all slides">✨ Format All</button>
+              <div class="wr-undo-grp">
+                <button type="button" class="btn btn-outline btn-sm" id="wr-undo-btn" onclick="wrUndo()" title="Undo (Ctrl+Z)" disabled>↶</button>
+                <button type="button" class="btn btn-outline btn-sm" id="wr-redo-btn" onclick="wrRedo()" title="Redo (Ctrl+Y)" disabled>↷</button>
+              </div>
               <button type="button" class="btn btn-outline btn-sm" onclick="wrOpenPresentModal()" title="Full-screen 16:9 slideshow preview">📺 Preview</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrExportDeckJson()" title="Download deck backup (.json)">📤 JSON</button>
-              <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;" title="Import saved deck backup (.json)">
-                📂 Load
-                <input type="file" accept=".json,application/json" style="display:none;" onchange="wrImportDeckJson(this)" />
-              </label>
-              <button type="button" class="btn btn-outline btn-sm" onclick="wrResetToTemplate()" title="Reset to clean 4-slide SKKU DOES starter template">↺ Reset</button>
+              <div class="wr-tools-menu-wrap" id="wr-tools-menu-wrap">
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleToolsMenu(event)" title="Deck utilities: Auto-Fill DB, Format All, JSON Backup, Reset">🧰 Tools ▾</button>
+                <div class="wr-tools-dropdown" id="wr-tools-dropdown">
+                  <button type="button" onclick="wrCloseToolsMenu(); wrAutoFillFromDb(false)">🔄 Auto-Fill from Database</button>
+                  <button type="button" onclick="wrCloseToolsMenu(); wrAutoFormatAllSlides()">✨ Auto-Format All Slides</button>
+                  <div class="wr-tools-sep"></div>
+                  <button type="button" onclick="wrCloseToolsMenu(); wrExportDeckJson()">📤 Export Deck Backup (.json)</button>
+                  <label class="wr-tools-file-item">
+                    📂 Import Deck Backup (.json)
+                    <input type="file" accept=".json,application/json" style="display:none;" onchange="wrCloseToolsMenu(); wrImportDeckJson(this)" />
+                  </label>
+                  <div class="wr-tools-sep"></div>
+                  <button type="button" class="danger" onclick="wrCloseToolsMenu(); wrResetToTemplate()">↺ Reset SKKU Template</button>
+                </div>
+              </div>
               <button type="button" class="btn btn-outline btn-sm" onclick="wrSaveDeck(true)" title="Save deck &amp; sync to cloud">💾 Save</button>
               <select id="wr-eq-export-mode" class="wr-vis-sel" title="Equation PPTX Compatibility Mode" onchange="wrUpdateDeckSetting('eqExportMode', this.value)">
-                <option value="omml">📐 Native PPTX Math (Editable)</option>
-                <option value="hd_png">🖼️ HD 300-DPI Math (Google Slides)</option>
+                <option value="omml">📐 Native PPTX Math</option>
+                <option value="hd_png">🖼️ HD Image Math</option>
               </select>
               <button type="button" class="btn btn-primary btn-sm" id="export-pptx-btn" onclick="wrExportPptx()">📥 Export .pptx</button>
             </div>
@@ -9545,19 +9558,25 @@
         </div>
       </div>
 
-      <!-- MODAL: SCIENTIFIC EQUATION COMPOSER (NATIVE POWERPOINT OMML & KATEX) -->
+      <!-- MODAL: SCIENTIFIC EQUATION COMPOSER (VISUAL POWERPOINT + CODE MODES) -->
       <div id="wr-eq-modal" class="modal-backdrop" onclick="if(event.target===this) wrCloseEquationModal()">
         <div class="modal-box wr-eqm-shell">
           <div class="wr-eqm-header">
             <div>
-              <div class="wr-eqm-eyebrow">SKKU DOES WEEKLY REPORT • KATEX + NATIVE POWERPOINT OMML ENGINE</div>
+              <div class="wr-eqm-eyebrow">SKKU DOES WEEKLY REPORT • VISUAL MATH + NATIVE POWERPOINT OMML</div>
               <h3 id="wr-eqm-title" class="wr-eqm-title">∑ Scientific Equation Composer</h3>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseEquationModal()">✕ Close</button>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div class="wr-mode-switch" role="group" aria-label="Equation Editor Mode">
+                <button type="button" id="wr-eqm-mode-visual" class="active" onclick="wrSetEqModalMode('visual')">👁️ Visual</button>
+                <button type="button" id="wr-eqm-mode-code" onclick="wrSetEqModalMode('code')">&lt;/&gt; Code</button>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseEquationModal()">✕ Close</button>
+            </div>
           </div>
 
           <div class="wr-eqm-body">
-            <!-- Live Preview Box -->
+            <!-- Live Preview Box (Equation + Number + Rendered Variable Definitions) -->
             <div class="wr-eqm-preview-card">
               <div class="wr-eqm-preview-top">
                 <span style="font-size:11px; font-weight:800; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em;">Live Slide &amp; PowerPoint Math Preview</span>
@@ -9567,24 +9586,33 @@
                 <div id="wr-eqm-preview-math" class="wr-eqm-preview-math"></div>
                 <div id="wr-eqm-preview-num" class="wr-eqm-preview-num"></div>
               </div>
+              <div id="wr-eqm-preview-legend" class="wr-eqm-legend-preview" style="display:none;"></div>
             </div>
 
             <!-- Palette Tabs -->
             <div class="wr-eqm-pal-wrap">
               <div class="wr-eqm-tabs">
                 <button type="button" id="wr-eqm-tab-structures" class="wr-eqm-tab active" onclick="wrSwitchEqPaletteTab('structures')">📐 Structures &amp; Matrices</button>
-                <button type="button" id="wr-eqm-tab-symbols" class="wr-eqm-tab" onclick="wrSwitchEqPaletteTab('symbols')">αΩ Greek &amp; Physics Operators</button>
-                <button type="button" id="wr-eqm-tab-presets" class="wr-eqm-tab" onclick="wrSwitchEqPaletteTab('presets')">⚛️ DFT &amp; Materials Science Presets (11)</button>
+                <button type="button" id="wr-eqm-tab-symbols" class="wr-eqm-tab" onclick="wrSwitchEqPaletteTab('symbols')">αΩ Greek &amp; Operators</button>
+                <button type="button" id="wr-eqm-tab-presets" class="wr-eqm-tab" onclick="wrSwitchEqPaletteTab('presets')">⚛️ DFT &amp; Science Presets (11)</button>
               </div>
               <div id="wr-eqm-pal-structures" class="wr-eqm-palette"></div>
               <div id="wr-eqm-pal-symbols" class="wr-eqm-palette" style="display:none;"></div>
               <div id="wr-eqm-pal-presets" class="wr-eqm-palette" style="display:none;"></div>
             </div>
 
-            <!-- LaTeX Source -->
-            <div class="form-group" style="margin-bottom:0;">
+            <!-- Dual Equation Editor: Visual PowerPoint MathField <-> LaTeX Code -->
+            <div id="wr-eqm-visual-wrap" class="form-group" style="margin-bottom:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                <label style="margin:0;">Visual Equation Editor (click inside fractions/subscripts — type <code>/</code>, <code>_</code>, <code>^</code> just like PowerPoint)</label>
+                <button type="button" class="wr-fmt-chip" onclick="wrAddEquationLine()" title="Add a second stacked equation line">+ New Equation Line</button>
+              </div>
+              <div id="wr-eqm-mathfield-host" class="wr-mathfield-host"></div>
+            </div>
+
+            <div id="wr-eqm-code-wrap" class="form-group" style="margin-bottom:0; display:none;">
               <label>LaTeX Equation Source (press Enter or use <code>\\</code> for multiple equations)</label>
-              <textarea id="wr-eqm-tex" rows="3" class="wr-code-ta" oninput="wrUpdateEqModalPreview()"
+              <textarea id="wr-eqm-tex" rows="3" class="wr-code-ta" oninput="wrSyncEqModalFromCode()"
                 placeholder="e.g. \left[-\frac{\hbar^2}{2m_e}\nabla^2 + V_{\mathrm{eff}}(\mathbf{r})\right]\psi_i(\mathbf{r}) = \varepsilon_i \psi_i(\mathbf{r})"></textarea>
             </div>
 
@@ -9592,21 +9620,37 @@
             <div id="wr-eqm-block-meta" class="wr-eqm-meta-grid">
               <div class="form-group" style="margin-bottom:0;">
                 <label>Block Heading (Optional)</label>
-                <input type="text" id="wr-eqm-heading" placeholder="e.g. Defect Formation Energy" />
+                <input type="text" id="wr-eqm-heading" placeholder="e.g. Berry Curvature (Kubo)" />
               </div>
               <div class="form-group" style="margin-bottom:0;">
                 <label>Equation Number (Optional)</label>
                 <input type="text" id="wr-eqm-num" placeholder="e.g. 1 or 2.1" oninput="wrUpdateEqModalPreview()" />
               </div>
               <div class="form-group" style="margin-bottom:0; grid-column: 1 / -1;">
-                <label>Physical Legend / Variable Definitions (Optional — supports inline <code>$...$</code>)</label>
-                <input type="text" id="wr-eqm-legend" placeholder="e.g. where $\mu_i$ is chemical potential and $q$ is charge state." />
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+                  <label style="margin:0;">Physical Legend / Variable Definitions <span style="font-weight:500; color:var(--text-muted);">(auto-filled with presets · expandable)</span></label>
+                  <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                    <button type="button" class="wr-fmt-chip" onclick="wrModalLegendFmt('bold')" title="Bold"><strong>B</strong></button>
+                    <button type="button" class="wr-fmt-chip" onclick="wrModalLegendFmt('italic')" title="Italic"><em>I</em></button>
+                    <button type="button" class="wr-fmt-chip" onclick="wrModalLegendFmt('sub')" title="Subscript">x<sub>i</sub></button>
+                    <button type="button" class="wr-fmt-chip" onclick="wrModalLegendFmt('sup')" title="Superscript">x<sup>2</sup></button>
+                    <button type="button" class="wr-fmt-chip" onclick="wrToggleLegendExpand('wr-eqm-legend-box')" title="Expand / collapse editor height">⤢ Expand</button>
+                  </div>
+                </div>
+                <div id="wr-eqm-legend-box" class="wr-legend-dual-wrap">
+                  <div id="wr-eqm-legend-vis" class="wr-vis-rte is-multiline" contenteditable="true"
+                    data-placeholder="Describe variables and units (e.g. where μᵢ is chemical potential, q is charge state)..."
+                    oninput="wrSyncModalLegendFromVisual()"></div>
+                  <textarea id="wr-eqm-legend" rows="3" class="wr-expandable-ta" style="display:none;"
+                    oninput="wrSyncModalLegendFromCode()"
+                    placeholder="where $\mu_i$ is the chemical potential of species $i$, $q$ is the charge state..."></textarea>
+                </div>
               </div>
             </div>
           </div>
 
           <div class="wr-eqm-footer">
-            <span style="font-size:11.5px; color:var(--text-muted);">Exports directly as <strong>editable PowerPoint Equation (Cambria Math OMML)</strong> or <strong>HD 300-DPI PNG</strong>.</span>
+            <span style="font-size:11.5px; color:var(--text-muted);">Exports cleanly as <strong>editable PowerPoint Equation (OMML)</strong> or <strong>HD 300-DPI PNG</strong>.</span>
             <div style="display:flex; gap:8px;">
               <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseEquationModal()">Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" id="wr-eqm-apply-btn" onclick="wrConfirmEquationModal()">✔ Apply Equation</button>
@@ -14224,8 +14268,8 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=336"
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
-  <script src="weekly_report_studio.js?v=341"
-    onerror="this.src='/static/weekly_report_studio.js?v=341'"></script>
+  <script src="weekly_report_studio.js?v=342"
+    onerror="this.src='/static/weekly_report_studio.js?v=342'"></script>
   <script src="app.js?v=340" onerror="this.src='/static/app.js?v=340'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
