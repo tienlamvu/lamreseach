@@ -1653,6 +1653,20 @@ function wrLoadDeck() {
   return WR_STUDIO.deck;
 }
 
+function _wrSanitizeDeckForPersist(d) {
+  return {
+    ...d,
+    slides: (d.slides || []).map(sl => ({
+      ...sl,
+      blocks: (sl.blocks || []).map(b => {
+        if (!b || !b.originOle) return b;
+        const { oleB64, rawB64, emfB64, ...lightOle } = b.originOle;
+        return { ...b, originOle: lightOle };
+      })
+    }))
+  };
+}
+
 function wrSaveDeck(pushCloud = false) {
   if (!WR_STUDIO.deck) return;
   const d = WR_STUDIO.deck;
@@ -1665,20 +1679,21 @@ function wrSaveDeck(pushCloud = false) {
   }
   d._savedAtMs = Date.now();
 
+  const persistDeck = _wrSanitizeDeckForPersist(d);
   const key = WR_STORAGE_PREFIX + _wrActiveOwnerKey();
   try {
-    localStorage.setItem(key, JSON.stringify(d));
+    localStorage.setItem(key, JSON.stringify(persistDeck));
   } catch (e) {
     console.warn("[WeeklyReportStudio] localStorage quota notice:", e);
   }
 
   try {
-    const rawStr = JSON.stringify(d);
+    const rawStr = JSON.stringify(persistDeck);
     const cloudCopy = rawStr.length <= 650000
       ? JSON.parse(rawStr)
       : {
           ...JSON.parse(rawStr),
-          slides: d.slides.map(sl => ({
+          slides: persistDeck.slides.map(sl => ({
             ...sl,
             blocks: (sl.blocks || []).map(b =>
               b.type === "image" && String(b.src || "").length > 90000
@@ -2088,8 +2103,14 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
   let innerHtml = "";
   if (b.type === "image") {
     const hasCap = Boolean(String(b.caption || "").trim());
+    const oleBadge = (!isThumb && !isPresent && b.originOle)
+      ? `<div class="wr-ole-stage-badge">${b.originOle.kind === "native_ole"
+          ? `⚡ Origin OLE · ${_wrEsc(b.originOle.progId || "Origin.Graph")}`
+          : `📎 Origin · ${_wrEsc(String(b.originOle.fileName || "Source").slice(0, 26))}`}</div>`
+      : "";
     innerHtml = `
       <div class="wr-blk-img-wrap ${hasCap ? "has-cap" : ""} ${frameCls}">
+        ${oleBadge}
         ${b.src
           ? `<img src="${b.src}" alt="${_wrEsc(b.caption || "Figure")}" class="wr-blk-img" draggable="false" />`
           : `<div class="wr-blk-img-missing">🖼️ Image placeholder (paste or upload image)</div>`}
@@ -2832,6 +2853,17 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
                  placeholder="e.g. Fig. 1. Atomic structure &amp; $\\Delta\\rho(z)$ of Janus MoSi2N2P2" />`}
         </div>
         <div style="display:flex; gap:6px; align-items:flex-end; flex-wrap:wrap; flex-shrink:0;">
+          ${blk.originOle
+            ? `<span class="wr-ole-linked-pill" title="Embedded as a double-click-editable OLE object inside exported .pptx">
+                 ${blk.originOle.kind === "native_ole" ? "⚡ Origin OLE" : "📎 Origin"}:
+                 <strong>${_wrEsc(blk.originOle.kind === "native_ole" ? (blk.originOle.progId || "Origin.Graph") : (String(blk.originOle.fileName || "Source").length > 28 ? String(blk.originOle.fileName).slice(0, 27) + "…" : String(blk.originOle.fileName || "Source")))}</strong>
+                 <span style="opacity:0.75;">(${_wrFmtBytes(blk.originOle.sizeBytes)})</span>
+                 <button type="button" onclick="wrDetachOriginSource(${sIdx}, '${blk.id}')" title="Unlink Origin source file">✕</button>
+               </span>`
+            : `<label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0; border-color:#8DC63F; color:#196B24;" title="Attach Origin source (.opju / .oggu / .opj) so double-clicking this figure in PowerPoint opens it in OriginPro">
+                 📎 Attach Origin (.opju/.oggu)
+                 <input type="file" accept=".opju,.opj,.oggu,.ogw,.ogwu,.otpu,.otp" style="display:none;" onchange="wrAttachOriginSourceInput(${sIdx}, '${blk.id}', this)" />
+               </label>`}
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTrimImageBlockMargins(${sIdx}, '${blk.id}')" title="Auto-trim excess blank white margins (great for OriginPro graphs)">
             ${blk._trimmed ? "↺ Uncrop" : "✂️ Trim Margins"}
           </button>
@@ -4278,6 +4310,584 @@ function _wrInsertOriginTsvAsTable(rawTsv) {
   return true;
 }
 
+// ============================================================================
+// ORIGINPRO HYBRID EDITABLE OLE2 ENGINE (v345)
+//   Mode 1: Pure-JS MS-CFB (OLE2) Package Builder (.opju/.oggu/.opj/.ogwu)
+//   Mode 2: Local Windows Win32 COM Bridge (http://127.0.0.1:8765) for Ctrl+J
+// ============================================================================
+
+const WR_ORIGIN_BRIDGE_URL = "http://127.0.0.1:8765";
+const WR_OLE_IDB_NAME = "matsci_wr_origin_ole_db";
+const WR_OLE_IDB_STORE = "ole_blobs";
+const WR_OLE_MEM_CACHE = new Map();
+
+function _wrFmtBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / 1048576).toFixed(2)} MB`;
+}
+
+function _wrIsOriginSourceFile(file) {
+  return Boolean(file && /\.(opju|opj|oggu|ogw|ogwu|otpu|otp)$/i.test(file.name || ""));
+}
+
+function _wrBytesToBase64(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < u8.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function _wrBase64ToBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function _wrDataUrlToBytesAndExt(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([\s\S]+)$/);
+  if (!m) return null;
+  const rawExt = m[1].toLowerCase();
+  const ext = rawExt.includes("jpeg") || rawExt === "jpg" ? "jpg" : "png";
+  return { bytes: _wrBase64ToBytes(m[2]), ext };
+}
+
+function _wrOpenOleIdb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    try {
+      const req = indexedDB.open(WR_OLE_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(WR_OLE_IDB_STORE)) {
+          db.createObjectStore(WR_OLE_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function wrOleIdbPut(key, obj) {
+  if (!key || !obj) return;
+  WR_OLE_MEM_CACHE.set(key, obj);
+  const db = await _wrOpenOleIdb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WR_OLE_IDB_STORE, "readwrite");
+      tx.objectStore(WR_OLE_IDB_STORE).put({ ...obj, updatedAt: Date.now() }, key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    } catch (_) {
+      try { db.close(); } catch (__) {}
+      resolve();
+    }
+  });
+}
+
+async function wrOleIdbGet(key) {
+  if (!key) return null;
+  if (WR_OLE_MEM_CACHE.has(key)) return WR_OLE_MEM_CACHE.get(key);
+  const db = await _wrOpenOleIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WR_OLE_IDB_STORE, "readonly");
+      const req = tx.objectStore(WR_OLE_IDB_STORE).get(key);
+      req.onsuccess = () => {
+        const val = req.result || null;
+        if (val) WR_OLE_MEM_CACHE.set(key, val);
+        db.close();
+        resolve(val);
+      };
+      req.onerror = () => { db.close(); resolve(null); };
+    } catch (_) {
+      try { db.close(); } catch (__) {}
+      resolve(null);
+    }
+  });
+}
+
+async function wrOleIdbDelete(key) {
+  if (!key) return;
+  WR_OLE_MEM_CACHE.delete(key);
+  const db = await _wrOpenOleIdb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WR_OLE_IDB_STORE, "readwrite");
+      tx.objectStore(WR_OLE_IDB_STORE).delete(key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    } catch (_) {
+      try { db.close(); } catch (__) {}
+      resolve();
+    }
+  });
+}
+
+/**
+ * Pure-JS MS-CFB v3 (OLE2 Compound File Binary) OLE Package Builder.
+ * Supports multi-FAT & chained DIFAT sectors so any .opju/.oggu (1 KB .. 50 MB+)
+ * embeds cleanly in PowerPoint (.pptx) and opens directly in OriginPro on double-click!
+ */
+function wrBuildOle2PackageBin(filename, payloadInput) {
+  const payload = payloadInput instanceof Uint8Array ? payloadInput : new Uint8Array(payloadInput);
+  const safeName = String(filename || "Origin_Graph.opju")
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .replace(/[^\x20-\x7E]/g, "_")
+    .trim() || "Origin_Graph.opju";
+
+  const encAsciiNull = (s) => {
+    const out = new Uint8Array(s.length + 1);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0x7F;
+    out[s.length] = 0;
+    return out;
+  };
+  const concatU8 = (parts) => {
+    let total = 0;
+    for (const p of parts) total += p.length;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  };
+  const u16 = (v) => new Uint8Array([v & 0xFF, (v >>> 8) & 0xFF]);
+  const u32 = (v) => new Uint8Array([v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]);
+  const padTo = (arr, align) => {
+    const rem = arr.length % align;
+    if (!rem) return arr;
+    const out = new Uint8Array(arr.length + (align - rem));
+    out.set(arr, 0);
+    return out;
+  };
+
+  // 1. [MS-OLEDS] \x01Ole10Native stream
+  const fnB = encAsciiNull(safeName);
+  const tmpPathB = encAsciiNull(`C:\\Temp\\${safeName}`);
+  const inner = concatU8([
+    u16(2), fnB, fnB, u16(0), u16(3),
+    u32(tmpPathB.length), tmpPathB,
+    u32(payload.length), payload
+  ]);
+  const ole10Native = concatU8([u32(inner.length), inner]);
+
+  // 2. \x01Ole stream (20 bytes)
+  const oleStream = concatU8([u32(0x02000001), u32(0), u32(0), u32(0), u32(0)]);
+
+  // 3. \x01CompObj stream (CLSID_Package {0003000C-0000-0000-C000-000000000046})
+  const clsidPkg = new Uint8Array([
+    0x0C, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46
+  ]);
+  const userType = encAsciiNull("OLE Package");
+  const progIdB = encAsciiNull("Package");
+  const compObj = concatU8([
+    u16(1), u16(0xFFFE), u32(0x00000A03),
+    u32(0xFFFFFFFF),
+    clsidPkg,
+    u32(userType.length), userType,
+    u32(0),
+    u32(progIdB.length), progIdB,
+    u32(0x71B239F4),
+    u32(0), u32(0), u32(0)
+  ]);
+
+  const ENDOFCHAIN = 0xFFFFFFFE;
+  const FREESECT = 0xFFFFFFFF;
+  const FATSECT = 0xFFFFFFFD;
+  const DIFSECT = 0xFFFFFFFC;
+
+  // 4. MiniStream (streams < 4096 bytes)
+  const miniChunks = [];
+  const miniFat = [];
+  const addMini = (data) => {
+    const start = miniFat.length;
+    const padded = padTo(data, 64);
+    const n = Math.max(1, padded.length / 64);
+    for (let i = 0; i < n; i++) {
+      miniChunks.push(padded.subarray(i * 64, (i + 1) * 64));
+      miniFat.push(i < n - 1 ? start + i + 1 : ENDOFCHAIN);
+    }
+    return { start, len: data.length };
+  };
+
+  const oleMini = addMini(oleStream);
+  const compMini = addMini(compObj);
+  let natStart = 0;
+  let natLen = ole10Native.length;
+  let natInMini = false;
+  if (ole10Native.length < 4096) {
+    const nm = addMini(ole10Native);
+    natStart = nm.start;
+    natLen = nm.len;
+    natInMini = true;
+  }
+  const miniStreamBytes = concatU8(miniChunks);
+
+  // 5. Regular 512-byte sectors
+  const sectors = [];
+  const fat = [];
+  const addRegStream = (data) => {
+    const start = sectors.length;
+    const padded = padTo(data, 512);
+    const n = Math.max(1, padded.length / 512);
+    for (let i = 0; i < n; i++) {
+      sectors.push(padded.subarray(i * 512, (i + 1) * 512));
+      fat.push(i < n - 1 ? start + i + 1 : ENDOFCHAIN);
+    }
+    return start;
+  };
+
+  // Sector 0: Directory
+  const dirSec = sectors.length;
+  sectors.push(new Uint8Array(512));
+  fat.push(ENDOFCHAIN);
+
+  // Sector 1: MiniFAT (<= 67 entries fits easily in 1 sector of 128 uint32s)
+  const mfatSec = sectors.length;
+  const mfatBuf = new Uint8Array(512);
+  const mfatView = new DataView(mfatBuf.buffer);
+  for (let i = 0; i < 128; i++) {
+    mfatView.setUint32(i * 4, i < miniFat.length ? miniFat[i] : FREESECT, true);
+  }
+  sectors.push(mfatBuf);
+  fat.push(ENDOFCHAIN);
+
+  // Sector 2+: MiniStream
+  const mstreamSec = miniStreamBytes.length ? addRegStream(miniStreamBytes) : ENDOFCHAIN;
+
+  // Ole10Native regular sectors if >= 4096 bytes
+  if (!natInMini) {
+    natStart = addRegStream(ole10Native);
+  }
+
+  // 6. Solve exact FAT & extra DIFAT sector counts via fixed-point iteration
+  const dataSecCount = sectors.length;
+  let nFat = 1;
+  let nDifat = 0;
+  for (let it = 0; it < 10; it++) {
+    const total = dataSecCount + nFat + nDifat;
+    const nextFat = Math.ceil(total / 128);
+    const nextDifat = nextFat > 109 ? Math.ceil((nextFat - 109) / 127) : 0;
+    if (nextFat === nFat && nextDifat === nDifat) break;
+    nFat = nextFat;
+    nDifat = nextDifat;
+  }
+
+  // Allocate DIFAT sector IDs first (if any), then FAT sector IDs
+  const difatSecIds = [];
+  for (let i = 0; i < nDifat; i++) {
+    difatSecIds.push(sectors.length);
+    sectors.push(new Uint8Array(512));
+    fat.push(DIFSECT);
+  }
+  const fatSecIds = [];
+  for (let i = 0; i < nFat; i++) {
+    fatSecIds.push(sectors.length);
+    sectors.push(new Uint8Array(512));
+    fat.push(FATSECT);
+  }
+
+  // Populate extra DIFAT sectors (127 FAT sector pointers + 1 next-DIFAT pointer per sector)
+  for (let d = 0; d < nDifat; d++) {
+    const secBuf = sectors[difatSecIds[d]];
+    const dv = new DataView(secBuf.buffer);
+    const baseIdx = 109 + d * 127;
+    for (let j = 0; j < 127; j++) {
+      const idx = baseIdx + j;
+      dv.setUint32(j * 4, idx < fatSecIds.length ? fatSecIds[idx] : FREESECT, true);
+    }
+    dv.setUint32(127 * 4, d < nDifat - 1 ? difatSecIds[d + 1] : ENDOFCHAIN, true);
+  }
+
+  // Populate FAT sectors (128 uint32 entries per sector)
+  for (let f = 0; f < nFat; f++) {
+    const secBuf = sectors[fatSecIds[f]];
+    const dv = new DataView(secBuf.buffer);
+    const baseIdx = f * 128;
+    for (let j = 0; j < 128; j++) {
+      const idx = baseIdx + j;
+      dv.setUint32(j * 4, idx < fat.length ? fat[idx] : FREESECT, true);
+    }
+  }
+
+  // 7. Populate Directory Sector (4 entries × 128 bytes = 512 bytes)
+  const makeDirEntry = (name, objType, color, left, right, child, clsid, startSec, size) => {
+    const entry = new Uint8Array(128);
+    const dv = new DataView(entry.buffer);
+    const maxChars = Math.min(31, name.length);
+    for (let i = 0; i < maxChars; i++) {
+      dv.setUint16(i * 2, name.charCodeAt(i), true);
+    }
+    dv.setUint16(maxChars * 2, 0, true);
+    dv.setUint16(64, (maxChars + 1) * 2, true);
+    entry[66] = objType;
+    entry[67] = color;
+    dv.setUint32(68, left, true);
+    dv.setUint32(72, right, true);
+    dv.setUint32(76, child, true);
+    if (clsid) entry.set(clsid, 80);
+    dv.setUint32(116, startSec, true);
+    dv.setUint32(120, size >>> 0, true);
+    return entry;
+  };
+
+  const NO = 0xFFFFFFFF;
+  const zeroClsid = new Uint8Array(16);
+  const dirBuf = concatU8([
+    makeDirEntry("Root Entry", 5, 1, NO, NO, 2, clsidPkg, mstreamSec, miniStreamBytes.length),
+    makeDirEntry("\x01CompObj", 2, 0, NO, NO, NO, zeroClsid, compMini.start, compMini.len),
+    makeDirEntry("\x01Ole", 2, 1, 1, 3, NO, zeroClsid, oleMini.start, oleMini.len),
+    makeDirEntry("\x01Ole10Native", 2, 0, NO, NO, NO, zeroClsid, natStart, natLen)
+  ]);
+  sectors[dirSec] = dirBuf;
+
+  // 8. 512-byte MS-CFB v3 Header
+  const hdr = new Uint8Array(512);
+  const hdv = new DataView(hdr.buffer);
+  hdr.set([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1], 0);
+  hdv.setUint16(24, 0x003E, true);
+  hdv.setUint16(26, 0x0003, true);
+  hdv.setUint16(28, 0xFFFE, true);
+  hdv.setUint16(30, 9, true);
+  hdv.setUint16(32, 6, true);
+  hdv.setUint32(40, 0, true);                                      // Directory sector count (0 for v3)
+  hdv.setUint32(44, nFat, true);                                   // Total FAT sectors
+  hdv.setUint32(48, dirSec, true);                                 // First Directory sector
+  hdv.setUint32(52, 0, true);                                      // Transaction signature
+  hdv.setUint32(56, 4096, true);                                   // MiniStream cutoff
+  hdv.setUint32(60, mfatSec, true);                                // First MiniFAT sector
+  hdv.setUint32(64, 1, true);                                      // Total MiniFAT sectors
+  hdv.setUint32(68, nDifat > 0 ? difatSecIds[0] : ENDOFCHAIN, true); // First DIFAT sector
+  hdv.setUint32(72, nDifat, true);                                 // Total DIFAT sectors
+  for (let i = 0; i < 109; i++) {
+    hdv.setUint32(76 + i * 4, i < fatSecIds.length ? fatSecIds[i] : FREESECT, true);
+  }
+
+  return concatU8([hdr, ...sectors]);
+}
+window.wrBuildOle2PackageBin = wrBuildOle2PackageBin;
+
+// Attach an Origin source file (.opju / .oggu / .opj / .ogwu) to an existing figure block (Mode 1: Pure Web)
+async function wrAttachOriginSourceFile(sIdx, blkId, file) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  const blk = sl?.blocks?.find(b => b.id === blkId && b.type === "image");
+  if (!blk || !file) return false;
+  try {
+    const ab = typeof file.arrayBuffer === "function"
+      ? await file.arrayBuffer()
+      : await new Promise((res, rej) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result);
+          fr.onerror = rej;
+          fr.readAsArrayBuffer(file);
+        });
+    const bytes = new Uint8Array(ab);
+    const rawB64 = _wrBytesToBase64(bytes);
+    const idbKey = `ole_${blk.id}_${Date.now()}`;
+    await wrOleIdbPut(idbKey, { rawB64 });
+    _wrPushUndoSnapshot();
+    blk.originOle = {
+      kind: "package",
+      progId: "Package",
+      fileName: file.name || "Origin_Graph.opju",
+      sizeBytes: bytes.length,
+      idbKey
+    };
+    WR_STUDIO.selectedBlockId = blk.id;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    if (typeof showToast === "function") {
+      showToast(`📎 Linked Origin source "${file.name}" (${_wrFmtBytes(bytes.length)}) — double-click figure in exported .pptx to open in OriginPro!`, "success");
+    }
+    return true;
+  } catch (err) {
+    console.error("[WeeklyReportStudio] Origin source attach error:", err);
+    if (typeof showToast === "function") showToast(`Could not attach Origin file: ${err.message}`, "error");
+    return false;
+  }
+}
+window.wrAttachOriginSourceFile = wrAttachOriginSourceFile;
+
+function wrAttachOriginSourceInput(sIdx, blkId, inputEl) {
+  const file = inputEl?.files?.[0];
+  if (file) wrAttachOriginSourceFile(sIdx, blkId, file);
+  if (inputEl) inputEl.value = "";
+}
+window.wrAttachOriginSourceInput = wrAttachOriginSourceInput;
+
+function wrDetachOriginSource(sIdx, blkId) {
+  const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
+  if (!blk || !blk.originOle) return;
+  _wrPushUndoSnapshot();
+  delete blk.originOle;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+  if (typeof showToast === "function") showToast("Unlinked Origin source from figure.", "info");
+}
+window.wrDetachOriginSource = wrDetachOriginSource;
+
+function _wrAttachDroppedOriginSourceToActiveSlide(file) {
+  if (!WR_STUDIO.deck) wrLoadDeck();
+  if (WR_STUDIO.activeSlideIndex === 0) {
+    if (typeof showToast === "function") showToast("Select a content slide with a figure first, then attach the .opju/.oggu file.", "info");
+    return false;
+  }
+  const sIdx = WR_STUDIO.activeSlideIndex - 1;
+  const sl = WR_STUDIO.deck.slides[sIdx];
+  if (!sl) return false;
+  let target = sl.blocks.find(b => b.id === WR_STUDIO.selectedBlockId && b.type === "image");
+  if (!target) {
+    const imgs = sl.blocks.filter(b => b.type === "image");
+    target = imgs[imgs.length - 1];
+  }
+  if (!target) {
+    if (typeof showToast === "function") {
+      showToast(`Paste or add a graph image on Slide ${sIdx + 2} first, then drop "${file.name}" to link it as editable Origin OLE!`, "info");
+    }
+    return false;
+  }
+  wrCloseOriginHelpModal();
+  wrAttachOriginSourceFile(sIdx, target.id, file);
+  return true;
+}
+
+// Mode 2: Local Windows Win32 COM Bridge Status & Live Native Origin.Graph OLE Capture
+async function wrCheckOriginBridgeStatus(showNotify = false) {
+  const pill = document.getElementById("wr-origin-bridge-pill");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 650);
+  try {
+    const res = await fetch(`${WR_ORIGIN_BRIDGE_URL}/status`, {
+      mode: "cors",
+      cache: "no-store",
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (pill) {
+      pill.className = "wr-bridge-pill is-on";
+      pill.textContent = data.hasOle ? "🟢 Origin OLE Ready" : "🟢 Bridge Connected";
+    }
+    if (showNotify && typeof showToast === "function") {
+      showToast(data.hasOle
+        ? "🟢 Origin OLE Bridge connected — native Origin.Graph detected on clipboard!"
+        : "🟢 Origin OLE Bridge connected (127.0.0.1:8765). Press Ctrl+J in OriginPro then click Paste!", "success");
+    }
+    return { online: true, ...data };
+  } catch (_) {
+    clearTimeout(timer);
+    if (pill) {
+      pill.className = "wr-bridge-pill is-off";
+      pill.textContent = "⚪ Bridge Offline";
+    }
+    if (showNotify && typeof showToast === "function") {
+      showToast("Origin OLE Bridge is offline. Run origin_ole_bridge.py (or use Mode 1: attach .opju/.oggu directly!).", "info");
+    }
+    return { online: false };
+  }
+}
+window.wrCheckOriginBridgeStatus = wrCheckOriginBridgeStatus;
+
+async function wrPasteFromOriginBridge(fromModal = false) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const res = await fetch(`${WR_ORIGIN_BRIDGE_URL}/clipboard`, {
+      mode: "cors",
+      cache: "no-store",
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const pill = document.getElementById("wr-origin-bridge-pill");
+    if (pill) {
+      pill.className = "wr-bridge-pill is-on";
+      pill.textContent = data.hasOle ? "🟢 Origin OLE Ready" : "🟢 Bridge Connected";
+    }
+
+    if (!data.ok || (!data.hasPng && !data.hasOle)) {
+      const msg = "Bridge connected, but Windows clipboard has no Origin graph yet. In OriginPro press Ctrl+J (Copy Page), then click Paste!";
+      if (fromModal) {
+        const st = document.getElementById("wr-origin-pad-status");
+        if (st) st.innerHTML = `<span style="color:#b45309; font-weight:700;">⚠️ ${_wrEsc(msg)}</span>`;
+      } else {
+        wrOpenOriginHelpModal(msg);
+      }
+      return false;
+    }
+
+    const blob = data.pngDataUrl ? _wrDataUrlToBlob(data.pngDataUrl) : null;
+    if (!blob) {
+      wrOpenOriginHelpModal("Captured OLE object, but no preview image was returned. Try Ctrl+J in OriginPro again.");
+      return false;
+    }
+
+    let originOle = null;
+    let olePayload = null;
+    if (data.hasOle && data.oleB64) {
+      const idbKey = `ole_native_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      originOle = {
+        kind: "native_ole",
+        progId: data.progId || "Origin.Graph",
+        fileName: data.name || "Origin Graph",
+        sizeBytes: Number(data.oleBytesLen) || Math.floor((data.oleB64.length * 3) / 4),
+        idbKey
+      };
+      olePayload = {
+        oleB64: data.oleB64,
+        emfB64: data.emfB64 || ""
+      };
+      await wrOleIdbPut(idbKey, olePayload);
+    }
+
+    const captionHint = (data.name && !/^Origin Graph$/i.test(data.name)) ? String(data.name).replace(/[_-]+/g, " ").trim() : "";
+    wrInsertImageBlobOntoActiveSlide(blob, captionHint, {
+      sourceLabel: originOle ? `Origin Native OLE (${originOle.progId})` : "Origin Bridge",
+      originOle
+    });
+    return true;
+  } catch (_) {
+    clearTimeout(timer);
+    const pill = document.getElementById("wr-origin-bridge-pill");
+    if (pill) {
+      pill.className = "wr-bridge-pill is-off";
+      pill.textContent = "⚪ Bridge Offline";
+    }
+    if (fromModal) {
+      const st = document.getElementById("wr-origin-pad-status");
+      if (st) {
+        st.innerHTML = `<span style="color:#b45309; font-weight:700;">⚠️ Local Origin Bridge (127.0.0.1:8765) is not running. Download &amp; run <code>origin_ole_bridge.py</code> for live <code>Ctrl+J</code> OLE — or use Mode 1 (paste graph + attach <code>.opju/.oggu</code>)!</span>`;
+      }
+    }
+    return false;
+  }
+}
+window.wrPasteFromOriginBridge = wrPasteFromOriginBridge;
+
+async function wrTryLiveOriginBridgeOrClipboard(fromModal = false) {
+  const st = await wrCheckOriginBridgeStatus(false);
+  if (st.online && (st.hasOle || st.hasImage)) {
+    const ok = await wrPasteFromOriginBridge(fromModal);
+    if (ok) return true;
+  }
+  return wrTryNavigatorClipboardPaste(fromModal);
+}
+window.wrTryLiveOriginBridgeOrClipboard = wrTryLiveOriginBridgeOrClipboard;
+
 function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "", meta = {}) {
   if (!WR_STUDIO.deck) wrLoadDeck();
   if (WR_STUDIO.activeSlideIndex === 0) {
@@ -4297,6 +4907,9 @@ function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "", meta = {}
       id: _wrUid("img"), type: "image", src, wPx, hPx, caption: cap, frame: "none", span: "auto",
       _trimmed: Boolean(trimmed)
     };
+    if (meta.originOle) {
+      blk.originOle = meta.originOle;
+    }
     if (trimmed && origSrc && origSrc.length < 400000) {
       blk._origSrc = origSrc; blk._origWPx = origWPx; blk._origHPx = origHPx;
     }
@@ -4308,10 +4921,12 @@ function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "", meta = {}
     wrCloseOriginHelpModal();
     wrStudioRender();
     _wrScheduleAutoSave();
+    if (typeof meta.onCreated === "function") meta.onCreated(sIdx, blk);
     if (typeof showToast === "function") {
       const srcTag = meta.sourceLabel ? `${meta.sourceLabel} ` : "";
       const trimTag = trimmed ? " · auto-trimmed margins" : "";
-      showToast(`📈 Added ${srcTag}figure to Slide ${sIdx + 2} (${wPx}×${hPx} px${trimTag})!`, "success");
+      const oleTag = blk.originOle ? " · Double-click editable in .pptx!" : "";
+      showToast(`📈 Added ${srcTag}figure to Slide ${sIdx + 2} (${wPx}×${hPx} px${trimTag}${oleTag})`, "success");
     }
   });
 }
@@ -4374,7 +4989,9 @@ function wrProcessClipboardData(cd, opts = {}) {
       // Detect Windows file:/// temp image (Origin/Office OLE copy blocked by Chrome sandbox!)
       const fileImg = doc.querySelector("img[src^='file:']");
       if (fileImg && !inTextInput) {
-        wrOpenOriginHelpModal("Detected Windows OLE/file-path image (blocked by browser sandbox). Use Origin Ctrl+Alt+J -> Format: DIB or PNG!");
+        wrPasteFromOriginBridge(false).then(ok => {
+          if (!ok) wrOpenOriginHelpModal("Detected Windows Origin/OLE clipboard (blocked by browser sandbox). Run origin_ole_bridge.py for live Ctrl+J OLE, OR use Origin Ctrl+Alt+J -> Format: DIB/PNG + attach .opju!");
+        });
         return true;
       }
     } catch (_) {}
@@ -4395,7 +5012,9 @@ function wrProcessClipboardData(cd, opts = {}) {
     // User pressed Ctrl+V directly on slide canvas, but clipboard has NO browser-readable image (classic Origin EMF/OLE-only default!)
     const looksLikeOriginOle = items.length === 0 || /^Graph\d*$|^Layer\d*$|^Origin/i.test(plainStr.trim()) || !plainStr.trim();
     if (looksLikeOriginOle) {
-      wrOpenOriginHelpModal("No raster image found on clipboard (Origin defaults to EMF/OLE-only). Press Ctrl+Alt+J in Origin -> set Format = DIB or PNG!");
+      wrPasteFromOriginBridge(false).then(ok => {
+        if (!ok) wrOpenOriginHelpModal("No browser-readable image found (Origin Ctrl+J puts Windows OLE/EMF). Start origin_ole_bridge.py for live in-place OLE, or press Ctrl+Alt+J -> DIB/PNG + attach .opju!");
+      });
       return true;
     }
   }
@@ -4410,6 +5029,7 @@ function wrOpenOriginHelpModal(statusMsg = "") {
     st.innerHTML = `<span style="color:#b45309; font-weight:700;">⚠️ ${_wrEsc(statusMsg)}</span>`;
   }
   modal.classList.add("open");
+  wrCheckOriginBridgeStatus(false);
   setTimeout(() => document.getElementById("wr-origin-paste-pad")?.focus(), 40);
 }
 window.wrOpenOriginHelpModal = wrOpenOriginHelpModal;
@@ -4471,24 +5091,38 @@ window.wrTryNavigatorClipboardPaste = wrTryNavigatorClipboardPaste;
 
 function wrPasteFromClipboardBtn(sIdx) {
   if (typeof sIdx === "number") WR_STUDIO.activeSlideIndex = sIdx + 1;
-  wrTryNavigatorClipboardPaste(false);
+  wrTryLiveOriginBridgeOrClipboard(false);
 }
 window.wrPasteFromClipboardBtn = wrPasteFromClipboardBtn;
+
+function _wrIngestDroppedFiles(allFiles, sourceLabel = "Origin") {
+  const imgFiles = allFiles.filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
+  const originFiles = allFiles.filter(_wrIsOriginSourceFile);
+  if (imgFiles.length) {
+    imgFiles.forEach((f, idx) => {
+      const matchedOrigin = originFiles[idx] || (imgFiles.length === 1 ? originFiles[0] : null);
+      wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), {
+        sourceLabel,
+        onCreated: matchedOrigin ? (sIdx, blk) => wrAttachOriginSourceFile(sIdx, blk.id, matchedOrigin) : undefined
+      });
+    });
+    return;
+  }
+  if (originFiles.length) {
+    _wrAttachDroppedOriginSourceToActiveSlide(originFiles[0]);
+  }
+}
 
 function wrHandleOriginModalDrop(ev) {
   ev.preventDefault();
   ev.currentTarget.classList.remove("is-dragover");
-  const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
-  if (!files.length) return;
-  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), { sourceLabel: "Origin" }));
+  _wrIngestDroppedFiles(Array.from(ev.dataTransfer?.files || []), "Origin");
 }
 window.wrHandleOriginModalDrop = wrHandleOriginModalDrop;
 
 function wrHandleOriginModalFileInput(inputEl) {
-  const files = Array.from(inputEl?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
-  if (!files.length) return;
-  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), { sourceLabel: "Origin" }));
-  inputEl.value = "";
+  _wrIngestDroppedFiles(Array.from(inputEl?.files || []), "Origin");
+  if (inputEl) inputEl.value = "";
 }
 window.wrHandleOriginModalFileInput = wrHandleOriginModalFileInput;
 
@@ -4529,9 +5163,7 @@ function wrHandleStageDragLeave(ev) { ev.currentTarget.classList.remove("is-drag
 function wrHandleStageDrop(ev) {
   ev.preventDefault();
   ev.currentTarget.classList.remove("is-dragover");
-  const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type) || /\.(png|jpe?g|bmp|webp|gif|svg)$/i.test(f.name || ""));
-  if (!files.length) return;
-  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")));
+  _wrIngestDroppedFiles(Array.from(ev.dataTransfer?.files || []), "");
 }
 window.wrHandleStageDragOver = wrHandleStageDragOver;
 window.wrHandleStageDragLeave = wrHandleStageDragLeave;
@@ -4826,8 +5458,9 @@ async function wrExportPptx() {
     wrStudioRender();
     wrSaveDeck(false);
 
-    // Registry for Native PowerPoint OMML tokens injected via JSZip post-processing
+    // Registry for Native PowerPoint OMML equations & Editable OriginPro OLE2 objects
     const eqEntries = [];
+    const oleEntries = [];
     const eqCtx = {
       mode: eqMode,
       register(tex, opts = {}) {
@@ -4840,6 +5473,17 @@ async function wrExportPptx() {
         return tok;
       }
     };
+
+    // Preload any IndexedDB-backed Origin OLE binary payloads across all slides before synchronous slide generation
+    const olePayloadMap = new Map();
+    for (const sl of deck.slides) {
+      for (const b of (sl.blocks || [])) {
+        if (b.type === "image" && b.originOle && b.originOle.idbKey) {
+          const pl = await wrOleIdbGet(b.originOle.idbKey);
+          if (pl) olePayloadMap.set(b.id, pl);
+        }
+      }
+    }
 
     const pptx = new window.PptxGenJS();
     pptx.layout = "LAYOUT_WIDE"; // Exact 13.3333" × 7.5000"
@@ -4943,7 +5587,56 @@ async function wrExportPptx() {
         if (b.type === "image" && b.src) {
           const hasCap = Boolean(String(b.caption || "").trim());
           const fit = wrFitImageRect(rect, b.wPx, b.hPx, hasCap);
-          slide.addImage({ data: b.src, x: fit.x, y: fit.y, w: fit.w, h: fit.h });
+          const olePl = b.originOle ? olePayloadMap.get(b.id) : null;
+          let injectedOle = false;
+          if (b.originOle && olePl && window.JSZip) {
+            try {
+              let oleBinBytes = null;
+              if (b.originOle.kind === "native_ole" && olePl.oleB64) {
+                const rawOle = _wrBase64ToBytes(olePl.oleB64);
+                // Verify valid MS-CFB magic header D0 CF 11 E0
+                if (rawOle.length >= 512 && rawOle[0] === 0xD0 && rawOle[1] === 0xCF && rawOle[2] === 0x11 && rawOle[3] === 0xE0) {
+                  oleBinBytes = rawOle;
+                }
+              } else if (olePl.rawB64) {
+                const rawSrc = _wrBase64ToBytes(olePl.rawB64);
+                oleBinBytes = wrBuildOle2PackageBin(b.originOle.fileName || "Origin_Graph.opju", rawSrc);
+              }
+              let previewBytes = null;
+              let previewExt = "png";
+              if (b.originOle.kind === "native_ole" && olePl.emfB64 && !b._trimmed) {
+                previewBytes = _wrBase64ToBytes(olePl.emfB64);
+                previewExt = "emf";
+              } else {
+                const prev = _wrDataUrlToBytesAndExt(b.src);
+                if (prev) { previewBytes = prev.bytes; previewExt = prev.ext; }
+              }
+              if (oleBinBytes && previewBytes) {
+                const oleId = oleEntries.length + 1;
+                const tok = `%%WROLE_${oleId}%%`;
+                oleEntries.push({
+                  id: oleId,
+                  tok,
+                  xEmu: Math.round(fit.x * 914400),
+                  yEmu: Math.round(fit.y * 914400),
+                  wEmu: Math.round(fit.w * 914400),
+                  hEmu: Math.round(fit.h * 914400),
+                  progId: b.originOle.progId || "Package",
+                  objName: b.originOle.fileName || `Origin_Graph_${oleId}.opju`,
+                  oleBinBytes,
+                  previewBytes,
+                  previewExt
+                });
+                slide.addText(tok, { x: fit.x, y: fit.y, w: fit.w, h: fit.h, fontSize: 6, color: "FFFFFF" });
+                injectedOle = true;
+              }
+            } catch (oleErr) {
+              console.warn("[WeeklyReportStudio] OLE embed fallback to static image:", oleErr);
+            }
+          }
+          if (!injectedOle) {
+            slide.addImage({ data: b.src, x: fit.x, y: fit.y, w: fit.w, h: fit.h });
+          }
           if (hasCap) {
             slide.addText(wrToPptxRuns(b.caption, {
               fontFace: "Arial", fontSize: 11.5, italic: true, color: "374151"
@@ -5157,22 +5850,125 @@ async function wrExportPptx() {
     const safeDate = deck.reportDate.replace(/[^0-9]+/g, "_").replace(/^_|_$/g, "") || _wrTodayDotDate().replace(/\./g, "_");
     const fileName = `Weekly_Report_${safeDate}.pptx`;
 
-    // Post-process PPTX archive with JSZip to inject valid Native PowerPoint OMML (<a14:m><m:oMath>)!
-    if (eqEntries.length > 0 && window.JSZip) {
+    // Post-process PPTX archive with JSZip to inject valid Native PowerPoint OMML (<a14:m>) & Editable OriginPro OLE2 Objects (<p:oleObj>)!
+    if ((eqEntries.length > 0 || oleEntries.length > 0) && window.JSZip) {
       const ab = await pptx.write({ outputType: "arraybuffer" });
       const zip = await window.JSZip.loadAsync(ab);
       const slideNames = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/i.test(n));
       const eqById = new Map(eqEntries.map(e => [String(e.id), e]));
+      const oleById = new Map(oleEntries.map(e => [String(e.id), e]));
+
+      // Ensure [Content_Types].xml declares oleObject (.bin) and preview image extensions
+      if (oleEntries.length > 0 && zip.file("[Content_Types].xml")) {
+        let ct = await zip.file("[Content_Types].xml").async("string");
+        const ensureExt = (ext, mime) => {
+          if (!new RegExp(`Extension="${ext}"`, "i").test(ct)) {
+            ct = ct.replace("</Types>", `<Default Extension="${ext}" ContentType="${mime}"/></Types>`);
+          }
+        };
+        ensureExt("bin", "application/vnd.openxmlformats-officedocument.oleObject");
+        if (oleEntries.some(e => e.previewExt === "emf")) ensureExt("emf", "image/x-emf");
+        if (oleEntries.some(e => e.previewExt === "png")) ensureExt("png", "image/png");
+        if (oleEntries.some(e => e.previewExt === "jpg")) ensureExt("jpg", "image/jpeg");
+        zip.file("[Content_Types].xml", ct);
+
+        for (const e of oleEntries) {
+          zip.file(`ppt/embeddings/oleObject${e.id}.bin`, e.oleBinBytes);
+          zip.file(`ppt/media/wr_ole_prev_${e.id}.${e.previewExt}`, e.previewBytes);
+        }
+      }
+
+      const xmlAttrEsc = (s) => String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+      const buildOleAlternateContentXml = (e, rIdOle, rIdImg) => {
+        const frameId = 81000 + e.id * 2;
+        const picId = 81001 + e.id * 2;
+        const safeName = xmlAttrEsc(e.objName);
+        const safeProg = xmlAttrEsc(e.progId);
+        const graphicFrame =
+          `<p:graphicFrame>` +
+            `<p:nvGraphicFramePr>` +
+              `<p:cNvPr id="${frameId}" name="Origin Graph OLE ${e.id}"/>` +
+              `<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr>` +
+              `<p:nvPr/>` +
+            `</p:nvGraphicFramePr>` +
+            `<p:xfrm><a:off x="${e.xEmu}" y="${e.yEmu}"/><a:ext cx="${e.wEmu}" cy="${e.hEmu}"/></p:xfrm>` +
+            `<a:graphic>` +
+              `<a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">` +
+                `<p:oleObj name="${safeName}" r:id="${rIdOle}" imgW="${e.wEmu}" imgH="${e.hEmu}" progId="${safeProg}">` +
+                  `<p:embed/>` +
+                  `<p:pic>` +
+                    `<p:nvPicPr>` +
+                      `<p:cNvPr id="${picId}" name="Origin Graph Preview ${e.id}"/>` +
+                      `<p:cNvPicPr/>` +
+                      `<p:nvPr/>` +
+                    `</p:nvPicPr>` +
+                    `<p:blipFill>` +
+                      `<a:blip r:embed="${rIdImg}"/>` +
+                      `<a:stretch><a:fillRect/></a:stretch>` +
+                    `</p:blipFill>` +
+                    `<p:spPr>` +
+                      `<a:xfrm><a:off x="${e.xEmu}" y="${e.yEmu}"/><a:ext cx="${e.wEmu}" cy="${e.hEmu}"/></a:xfrm>` +
+                      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+                    `</p:spPr>` +
+                  `</p:pic>` +
+                `</p:oleObj>` +
+              `</a:graphicData>` +
+            `</a:graphic>` +
+          `</p:graphicFrame>`;
+        return (
+          `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+            `<mc:Choice xmlns:v="urn:schemas-microsoft-com:vml" Requires="v">${graphicFrame}</mc:Choice>` +
+            `<mc:Fallback>${graphicFrame}</mc:Fallback>` +
+          `</mc:AlternateContent>`
+        );
+      };
 
       for (const sName of slideNames) {
         let xml = await zip.file(sName).async("string");
-        if (!xml.includes("%%WREQ_")) continue;
-        // Replace each isolated <a:r>...<a:t>%%WREQ_id%%</a:t></a:r> with valid <mc:AlternateContent><mc:Choice Requires="a14"><a14:m>...</a14:m></mc:Choice><mc:Fallback>...</mc:Fallback></mc:AlternateContent>
-        xml = xml.replace(
-          /<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t(?:\s[^>]*)?>%%WREQ_(\d+)%%<\/a:t><\/a:r>/g,
-          (full, id) => eqById.get(id)?.xml || full
-        );
-        zip.file(sName, xml);
+        let modified = false;
+
+        if (xml.includes("%%WREQ_")) {
+          xml = xml.replace(
+            /<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t(?:\s[^>]*)?>%%WREQ_(\d+)%%<\/a:t><\/a:r>/g,
+            (full, id) => eqById.get(id)?.xml || full
+          );
+          modified = true;
+        }
+
+        if (xml.includes("%%WROLE_")) {
+          const slideFile = sName.split("/").pop();
+          const relsPath = `ppt/slides/_rels/${slideFile}.rels`;
+          let relsXml = zip.file(relsPath)
+            ? await zip.file(relsPath).async("string")
+            : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+          const addedRels = [];
+          xml = xml.replace(
+            /<p:sp>(?:(?!<\/p:sp>)[\s\S])*?%%WROLE_(\d+)%%[\s\S]*?<\/p:sp>/g,
+            (full, id) => {
+              const e = oleById.get(id);
+              if (!e) return full;
+              const rIdOle = `rIdWrOle${e.id}`;
+              const rIdImg = `rIdWrOleImg${e.id}`;
+              addedRels.push(
+                `<Relationship Id="${rIdOle}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../embeddings/oleObject${e.id}.bin"/>` +
+                `<Relationship Id="${rIdImg}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/wr_ole_prev_${e.id}.${e.previewExt}"/>`
+              );
+              return buildOleAlternateContentXml(e, rIdOle, rIdImg);
+            }
+          );
+          if (addedRels.length) {
+            relsXml = relsXml.replace("</Relationships>", `${addedRels.join("")}</Relationships>`);
+            zip.file(relsPath, relsXml);
+          }
+          modified = true;
+        }
+
+        if (modified) zip.file(sName, xml);
       }
 
       const finalBlob = await zip.generateAsync({
@@ -5193,13 +5989,15 @@ async function wrExportPptx() {
     }
 
     if (typeof recordUserActivity === "function") {
-      recordUserActivity("Weekly Report", "Exported SKKU DOES PPTX", `Exported ${fileName} (${deck.slides.length + 1} slides, ${eqEntries.length} native OMML equations).`);
+      recordUserActivity("Weekly Report", "Exported SKKU DOES PPTX", `Exported ${fileName} (${deck.slides.length + 1} slides, ${eqEntries.length} native OMML equations, ${oleEntries.length} editable Origin OLE graphs).`);
     }
     if (typeof showToast === "function") {
-      const eqNote = eqMode === "hd_png"
-        ? "HD 300-DPI Math PNGs"
-        : (eqEntries.length ? `${eqEntries.length} Native Editable PowerPoint Equations` : "SKKU DOES template");
-      showToast(`📥 Exported ${fileName} (${deck.slides.length + 1} slides · ${eqNote})!`, "success");
+      const notes = [];
+      if (eqMode === "hd_png") notes.push("HD 300-DPI Math PNGs");
+      else if (eqEntries.length) notes.push(`${eqEntries.length} Native Editable Equations`);
+      if (oleEntries.length) notes.push(`${oleEntries.length} Editable Origin OLE Graph${oleEntries.length > 1 ? "s" : ""}`);
+      if (!notes.length) notes.push("SKKU DOES template");
+      showToast(`📥 Exported ${fileName} (${deck.slides.length + 1} slides · ${notes.join(" · ")})!`, "success");
     }
   } catch (err) {
     console.error("[WeeklyReportStudio] Export error:", err);

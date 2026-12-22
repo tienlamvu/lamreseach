@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=344"
-    onerror="this.href='/static/styles.css?v=344'" />
+  <link rel="stylesheet" href="styles.css?v=345"
+    onerror="this.href='/static/styles.css?v=345'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9659,13 +9659,13 @@
         </div>
       </div>
 
-      <!-- MODAL: ORIGINPRO GRAPH COPY-PASTE HELPER & DIRECT PASTE ZONE -->
+      <!-- MODAL: ORIGINPRO GRAPH COPY-PASTE & DOUBLE-CLICK EDITABLE OLE SOURCE BRIDGE -->
       <div id="wr-origin-help-modal" class="modal-backdrop">
         <div class="modal-box wr-origin-modal-shell">
           <div class="wr-eqm-header">
             <div>
-              <div class="wr-eqm-eyebrow">ORIGINPRO / SCIENTIFIC GRAPH CLIPBOARD BRIDGE</div>
-              <h3 class="wr-eqm-title">📈 Paste Graph from Origin / OriginPro</h3>
+              <div class="wr-eqm-eyebrow">ORIGINPRO EDITABLE OLE SOURCE &amp; CLIPBOARD ENGINE</div>
+              <h3 class="wr-eqm-title">📈 Paste Origin Graph — Editable in PowerPoint</h3>
             </div>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseOriginHelpModal()">✕ Close</button>
           </div>
@@ -9676,36 +9676,58 @@
               ondragover="event.preventDefault(); this.classList.add('is-dragover')"
               ondragleave="this.classList.remove('is-dragover')"
               ondrop="wrHandleOriginModalDrop(event)">
-              <div style="font-size:28px; margin-bottom:4px;">📈 📋</div>
-              <div style="font-weight:800; font-size:14px; color:#196B24;">Click here &amp; press <kbd>Ctrl+V</kbd> — or Drop Origin exported files (.png / .svg / .bmp / .jpg)</div>
-              <div id="wr-origin-pad-status" style="font-size:12px; color:var(--text-muted); margin-top:4px;">
-                Supports <strong>DIB, PNG, BMP, SVG, HTML</strong> graphs &amp; <strong>Origin Worksheet TSV</strong> tables · Auto-trims blank Origin page margins in lossless HD!
+              <div style="font-size:26px; margin-bottom:4px;">📈 🔗 📋</div>
+              <div style="font-weight:800; font-size:13.8px; color:#196B24;">Click here &amp; press <kbd>Ctrl+V</kbd> — or Drop Origin Graph Images &amp; Source Files (<code>.opju</code> / <code>.oggu</code>)</div>
+              <div id="wr-origin-pad-status" style="font-size:11.8px; color:var(--text-muted); margin-top:4px;">
+                Supports <strong>Live Native Origin OLE</strong> (<code>Ctrl+J</code> via Bridge), <strong>Pure-Web <code>.opju/.oggu</code> OLE Package</strong>, DIB/PNG/SVG &amp; Worksheet TSV!
               </div>
-              <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="wrTryNavigatorClipboardPaste(true)">📋 Read Clipboard Now</button>
+              <div style="display:flex; justify-content:center; gap:7px; flex-wrap:wrap; margin-top:10px;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="wrPasteFromOriginBridge(true)">⚡ Paste Live Origin OLE</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="wrTryNavigatorClipboardPaste(true)">📋 Read Browser Clipboard</button>
                 <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
-                  📂 Choose Origin Image (.png / .svg / .bmp)
-                  <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp" multiple style="display:none;" onchange="wrHandleOriginModalFileInput(this)" />
+                  📂 Image / Origin File
+                  <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp,.opju,.opj,.oggu,.ogw,.ogwu,.otpu,.otp" multiple style="display:none;" onchange="wrHandleOriginModalFileInput(this)" />
                 </label>
               </div>
             </div>
 
-            <!-- 1-Time OriginPro Setup Tip (for EMF/OLE-only default clipboard) -->
-            <div class="wr-origin-guide-card">
-              <div class="wr-origin-guide-title">💡 Quick 1-Time OriginPro Setting (so <kbd>Ctrl+V</kbd> works directly in Chrome/Edge)</div>
-              <p class="wr-origin-guide-note">
-                By default, Origin copies graphs using Windows <strong>EMF / OLE</strong> only (which web browsers block for security). Enable <strong>DIB / PNG</strong> once in Origin:
-              </p>
-              <ol class="wr-origin-steps">
-                <li>In <strong>Origin / OriginPro</strong>, select your graph and press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd> (or menu <strong>Edit → Copy Graph as Image...</strong>).</li>
-                <li>Set <strong>Format</strong> = <code>DIB</code> or <code>PNG</code> (or <code>HTML</code>), <strong>DPI</strong> = <code>300</code>, then click <strong>Copy</strong> (Origin remembers this setting automatically!).</li>
-                <li>Switch back to Weekly Report and press <kbd>Ctrl</kbd> + <kbd>V</kbd> anywhere on the slide — excess white page borders are trimmed automatically &amp; exported losslessly to <code>.pptx</code>!</li>
-              </ol>
+            <!-- Dual Hybrid Modes: Mode 1 (Pure Web Zero-Install) + Mode 2 (Live Ctrl+J Native In-Place OLE Bridge) -->
+            <div class="wr-origin-dual-grid">
+              <div class="wr-origin-guide-card">
+                <div class="wr-origin-guide-title">📎 Mode 1: Pure Web OLE Package (Zero Install)</div>
+                <p class="wr-origin-guide-note">
+                  Works directly on GitHub Pages with <strong>no local software needed</strong>:
+                </p>
+                <ol class="wr-origin-steps">
+                  <li>In OriginPro, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>J</kbd> → set <strong>Format</strong> = <code>DIB</code> or <code>PNG</code> (<code>300 DPI</code>) → Copy, then press <kbd>Ctrl+V</kbd> here.</li>
+                  <li>Click <strong>📎 Attach Origin (.opju/.oggu)</strong> below the figure (or drop <code>.opju/.oggu</code> onto the slide).</li>
+                  <li>Export <code>.pptx</code> → <strong>double-click the graph in PowerPoint</strong> to open the embedded Origin source directly in OriginPro!</li>
+                </ol>
+              </div>
+
+              <div class="wr-origin-guide-card is-ole">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                  <div class="wr-origin-guide-title" style="margin-bottom:0;">⚡ Mode 2: Live Ctrl+J In-Place OLE (Windows)</div>
+                  <span id="wr-origin-bridge-pill" class="wr-bridge-pill is-off">⚪ Bridge Offline</span>
+                </div>
+                <p class="wr-origin-guide-note">
+                  Captures native Windows <code>Origin.Graph</code> OLE + vector EMF straight from <kbd>Ctrl+J</kbd> so PowerPoint edits graphs <strong>live in-place</strong>:
+                </p>
+                <ol class="wr-origin-steps">
+                  <li>Download &amp; run <code>origin_ole_bridge.py</code> (pure Python 3 stdlib, <strong>no pip install</strong>) on <code>127.0.0.1:8765</code>.</li>
+                  <li>In OriginPro press <kbd>Ctrl+J</kbd> (<strong>Copy Page</strong>) → click <strong>⚡ Paste Live Origin OLE</strong> (or <strong>📈 Paste Origin</strong>).</li>
+                </ol>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                  <a href="origin_ole_bridge.py" download="origin_ole_bridge.py" class="btn btn-outline btn-sm" style="text-decoration:none; font-size:11.5px;">📥 Bridge (.py)</a>
+                  <a href="start_origin_bridge.bat" download="start_origin_bridge.bat" class="btn btn-outline btn-sm" style="text-decoration:none; font-size:11.5px;">▶ Launcher (.bat)</a>
+                  <button type="button" class="btn btn-outline btn-sm" style="font-size:11.5px;" onclick="wrCheckOriginBridgeStatus(true)">🔄 Check</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="wr-eqm-footer">
-            <span style="font-size:11.5px; color:var(--text-muted);">Tip: Copying multi-column cells from an <strong>Origin Worksheet</strong> &amp; pressing <kbd>Ctrl+V</kbd> on a slide also creates a formatted table!</span>
+            <span style="font-size:11.5px; color:var(--text-muted);">Both modes embed valid <strong>MS-CFB OLE2</strong> objects inside exported <code>.pptx</code> — double-clicking opens OriginPro!</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="wrCloseOriginHelpModal()">✕ Close</button>
           </div>
         </div>
@@ -14319,8 +14341,8 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=336"
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
-  <script src="weekly_report_studio.js?v=344"
-    onerror="this.src='/static/weekly_report_studio.js?v=344'"></script>
+  <script src="weekly_report_studio.js?v=345"
+    onerror="this.src='/static/weekly_report_studio.js?v=345'"></script>
   <script src="app.js?v=343" onerror="this.src='/static/app.js?v=343'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
