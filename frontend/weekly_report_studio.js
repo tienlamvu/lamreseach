@@ -1,8 +1,11 @@
 // ============================================================================
-// SKKU DOES Weekly Report Visual Slide Studio & PowerPoint (.pptx) Exporter (v340)
+// SKKU DOES Weekly Report Visual Slide Studio & PowerPoint (.pptx) Exporter (v341)
 // Pixel-Faithful 16:9 (13.333" × 7.5") SKKU Department of Energy Science Template
-// Interactive Visual Editor + Ctrl+V / Drag-Drop Image Paste + Smart Auto-Layout
-// + Scientific Auto-Formatter (Chemical Subscripts) + Auto-Date & Cover Auto-Sync
+// + Native PowerPoint Editable OMML Math Engine (<a14:m><m:oMath> + <mc:Fallback>)
+// + Optional HD 300-DPI Math PNG Mode (Google Slides / Keynote Compatibility)
+// + Interactive Scientific Equation Composer (Structures, Greek & DFT Presets)
+// + Inline $...$ Math & Bold/Italic Everywhere + Flexible Free Drag/Resize Canvas
+// + Undo/Redo History, Speaker Notes (PPTX Notes) & Deck JSON Backup/Restore
 // ============================================================================
 
 const WR_STORAGE_PREFIX = "matsci_skku_weekly_report_v2_";
@@ -26,16 +29,21 @@ const WR_LOGOS = {"emblem": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAA
 
 const WR_STUDIO = {
   deck: null,
-  activeSlideIndex: 0, // 0 = Cover Slide (Slide 1), 1..N = Content Slides (Slides 2..N+1)
+  activeSlideIndex: 0, // 0 = Cover Slide (Slide 1), 1..N = Content Slides
   selectedBlockId: null,
   presentIndex: 0,
   pasteBound: false,
-  saveTimer: 0
+  keysBound: false,
+  saveTimer: 0,
+  undoStack: [],
+  redoStack: [],
+  dragState: null,
+  eqModalState: null
 };
 window.WR_STUDIO = WR_STUDIO;
 
 // ----------------------------------------------------------------------------
-// Helpers: Date (GMT+9), Escaping, Scientific Text & Subscript Normalization
+// Helpers: Date (GMT+9), Escaping, XML Escaping, Undo/Redo History
 // ----------------------------------------------------------------------------
 
 function _wrEsc(s) {
@@ -47,6 +55,15 @@ function _wrEsc(s) {
     .replace(/"/g, "&quot;");
 }
 
+function _wrXmlEsc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function _wrTodayDotDate() {
   try {
     const now = new Date();
@@ -56,8 +73,7 @@ function _wrTodayDotDate() {
     const d = String(kst.getDate()).padStart(2, "0");
     return `${y}.${m}.${d}`;
   } catch (_) {
-    const iso = new Date().toISOString().slice(0, 10);
-    return iso.replace(/-/g, ".");
+    return new Date().toISOString().slice(0, 10).replace(/-/g, ".");
   }
 }
 
@@ -80,9 +96,1113 @@ function _wrUid(prefix = "blk") {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-// Auto-standardize common scientific symbols & spacing
+function _wrPushUndoSnapshot() {
+  if (!WR_STUDIO.deck) return;
+  try {
+    const snap = JSON.stringify({
+      deck: WR_STUDIO.deck,
+      activeSlideIndex: WR_STUDIO.activeSlideIndex,
+      selectedBlockId: WR_STUDIO.selectedBlockId
+    });
+    const last = WR_STUDIO.undoStack[WR_STUDIO.undoStack.length - 1];
+    if (last === snap) return;
+    WR_STUDIO.undoStack.push(snap);
+    if (WR_STUDIO.undoStack.length > 30) WR_STUDIO.undoStack.shift();
+    WR_STUDIO.redoStack = [];
+    _wrUpdateUndoButtons();
+  } catch (_) {}
+}
+
+function _wrUpdateUndoButtons() {
+  const uBtn = document.getElementById("wr-undo-btn");
+  const rBtn = document.getElementById("wr-redo-btn");
+  if (uBtn) uBtn.disabled = WR_STUDIO.undoStack.length === 0;
+  if (rBtn) rBtn.disabled = WR_STUDIO.redoStack.length === 0;
+}
+
+function wrUndo() {
+  if (!WR_STUDIO.undoStack.length) return;
+  try {
+    WR_STUDIO.redoStack.push(JSON.stringify({
+      deck: WR_STUDIO.deck,
+      activeSlideIndex: WR_STUDIO.activeSlideIndex,
+      selectedBlockId: WR_STUDIO.selectedBlockId
+    }));
+    const prev = JSON.parse(WR_STUDIO.undoStack.pop());
+    WR_STUDIO.deck = _wrSanitizeDeck(prev.deck);
+    WR_STUDIO.activeSlideIndex = Math.min(prev.activeSlideIndex || 0, WR_STUDIO.deck.slides.length);
+    WR_STUDIO.selectedBlockId = prev.selectedBlockId || null;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    _wrUpdateUndoButtons();
+    if (typeof showToast === "function") showToast("↶ Undid last change", "info");
+  } catch (_) {}
+}
+window.wrUndo = wrUndo;
+
+function wrRedo() {
+  if (!WR_STUDIO.redoStack.length) return;
+  try {
+    WR_STUDIO.undoStack.push(JSON.stringify({
+      deck: WR_STUDIO.deck,
+      activeSlideIndex: WR_STUDIO.activeSlideIndex,
+      selectedBlockId: WR_STUDIO.selectedBlockId
+    }));
+    const next = JSON.parse(WR_STUDIO.redoStack.pop());
+    WR_STUDIO.deck = _wrSanitizeDeck(next.deck);
+    WR_STUDIO.activeSlideIndex = Math.min(next.activeSlideIndex || 0, WR_STUDIO.deck.slides.length);
+    WR_STUDIO.selectedBlockId = next.selectedBlockId || null;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    _wrUpdateUndoButtons();
+    if (typeof showToast === "function") showToast("↷ Redid change", "info");
+  } catch (_) {}
+}
+window.wrRedo = wrRedo;
+
+// ============================================================================
+// SCIENTIFIC LATEX MATH ENGINE:
+//   1. Pure-JS LaTeX -> AST Parser (wrParseLatexToAst)
+//   2. AST -> Valid Native PowerPoint OMML (<m:oMath>) + <mc:Fallback> Unicode
+//   3. AST -> 4x High-DPI Transparent PNG Canvas Renderer (Google Slides/Keynote)
+//   4. Inline $...$ + Bold/Italic + Chemical Formula Segmenter
+// ============================================================================
+
+const WR_LATEX_SYMBOLS = {
+  // Lowercase Greek
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+  zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ", varkappa: "ϰ",
+  lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ", rho: "ρ", varrho: "ϱ",
+  sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ", phi: "ϕ", varphi: "φ",
+  chi: "χ", psi: "ψ", omega: "ω",
+  // Uppercase Greek
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+  Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+  // Operators & Relations (upright)
+  pm: "±", mp: "∓", times: "×", div: "÷", cdot: "·", ast: "∗", star: "⋆",
+  circ: "∘", bullet: "•", oplus: "⊕", otimes: "⊗", odot: "⊙",
+  leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠",
+  approx: "≈", equiv: "≡", sim: "∼", simeq: "≃", cong: "≅", propto: "∝",
+  ll: "≪", gg: "≫", in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆",
+  supset: "⊃", supseteq: "⊇", cup: "∪", cap: "∩", setminus: "∖",
+  forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨",
+  perp: "⊥", parallel: "∥", angle: "∠", triangle: "△", nabla: "∇", partial: "∂",
+  infty: "∞", hbar: "ℏ", ell: "ℓ", Re: "ℜ", Im: "ℑ", aleph: "ℵ", wp: "℘",
+  dagger: "†", ddagger: "‡", prime: "′", degree: "°", AA: "Å", angstrom: "Å",
+  dots: "…", ldots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱",
+  // Arrows
+  to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔",
+  Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", implies: "⇒", iff: "⇔",
+  uparrow: "↑", downarrow: "↓", updownarrow: "↕", Uparrow: "⇑", Downarrow: "⇓",
+  mapsto: "↦", longrightarrow: "⟶", longleftarrow: "⟵", rightleftharpoons: "⇌",
+  nearrow: "↗", searrow: "↘", swarrow: "↙", nwarrow: "↖",
+  // Delimiters as standalone symbols
+  langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+  vert: "|", Vert: "‖", backslash: "\\"
+};
+
+const WR_UPRIGHT_FUNCS = new Set([
+  "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+  "sinh", "cosh", "tanh", "coth", "ln", "log", "exp", "det", "dim", "ker",
+  "arg", "deg", "gcd", "max", "min", "sup", "inf", "lim", "limsup", "liminf",
+  "Tr", "tr", "diag", "sgn", "mod", "Pr", "hom", "Im", "Re"
+]);
+
+const WR_NARY_MAP = {
+  sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭",
+  oint: "∮", bigcup: "⋃", bigcap: "⋂", bigoplus: "⨁", bigotimes: "⨂"
+};
+
+const WR_ACCENT_MAP = {
+  hat: "\u0302", widehat: "\u0302",
+  vec: "\u20D7", overrightarrow: "\u20D7",
+  bar: "\u0304", tilde: "\u0303", widetilde: "\u0303",
+  dot: "\u0307", ddot: "\u0308", check: "\u030C", breve: "\u0306", acute: "\u0301"
+};
+
+const WR_BLACKBOARD = {
+  A: "𝔸", B: "𝔹", C: "ℂ", D: "𝔻", E: "𝔼", F: "𝔽", G: "𝔾", H: "ℍ", I: "𝕀",
+  J: "𝕁", K: "𝕂", L: "𝕃", M: "𝕄", N: "ℕ", O: "𝕆", P: "ℙ", Q: "ℚ", R: "ℝ",
+  S: "𝕊", T: "𝕋", U: "𝕌", V: "𝕍", W: "𝕎", X: "𝕏", Y: "𝕐", Z: "ℤ"
+};
+
+const WR_CALLIGRAPHIC = {
+  A: "𝒜", B: "ℬ", C: "𝒞", D: "𝒟", E: "ℰ", F: "ℱ", G: "𝒢", H: "ℋ", I: "ℐ",
+  J: "𝒥", K: "𝒦", L: "ℒ", M: "ℳ", N: "𝒩", O: "𝒪", P: "𝒫", Q: "𝒬", R: "ℛ",
+  S: "𝒮", T: "𝒯", U: "𝒰", V: "𝒱", W: "𝒲", X: "𝒳", Y: "𝒴", Z: "𝒵"
+};
+
+const WR_ENV_DELIMS = {
+  pmatrix: ["(", ")"],
+  bmatrix: ["[", "]"],
+  Bmatrix: ["{", "}"],
+  vmatrix: ["|", "|"],
+  Vmatrix: ["‖", "‖"],
+  matrix: ["", ""],
+  smallmatrix: ["(", ")"],
+  cases: ["{", ""]
+};
+
+// Expand simple chemistry \ce{MoSi2N2P2} or \ce{Fe^{3+}} into standard math AST sequence
+function _wrExpandChemToLatex(chemStr) {
+  let s = String(chemStr || "").trim();
+  s = s.replace(/\s*<->\s*/g, " \\rightleftharpoons ")
+       .replace(/\s*->\s*/g, " \\rightarrow ")
+       .replace(/\s*<-\s*/g, " \\leftarrow ");
+  // Convert stoichiometric digits right after element symbols (e.g. MoSi2N2P2 -> \mathrm{MoSi}_{2}\mathrm{N}_{2}\mathrm{P}_{2})
+  return s.replace(/([A-Za-z)\]])(\d+)/g, "\\mathrm{$1}_{$2}")
+          .replace(/(^|\s)([A-Za-z]+)(?=\s|$|[+\-^_\\])/g, "$1\\mathrm{$2}");
+}
+
+// Tokenizer for LaTeX math
+function _wrTokenizeLatex(src) {
+  const tokens = [];
+  let i = 0;
+  const s = String(src || "");
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === "%") {
+      while (i < s.length && s[i] !== "\n") i++;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "\\") {
+      if (i + 1 < s.length) {
+        const nxt = s[i + 1];
+        if (nxt === "\\") {
+          tokens.push({ t: "nl", v: "\\\\" });
+          i += 2;
+          continue;
+        }
+        if (/[A-Za-z]/.test(nxt)) {
+          let j = i + 1;
+          while (j < s.length && /[A-Za-z]/.test(s[j])) j++;
+          const cmdName = s.slice(i + 1, j);
+          if (cmdName === "text" || cmdName === "textrm" || cmdName === "textup" || cmdName === "mbox") {
+            let k = j;
+            while (k < s.length && /\s/.test(s[k])) k++;
+            if (s[k] === "{") {
+              k++;
+              let depth = 1, raw = "";
+              while (k < s.length && depth > 0) {
+                const c = s[k++];
+                if (c === "\\" && k < s.length) {
+                  const nx = s[k++];
+                  if (nx === "A" && s[k] === "A") { raw += "Å"; k++; }
+                  else raw += nx;
+                } else if (c === "{") { depth++; raw += "{"; }
+                else if (c === "}") { depth--; if (depth > 0) raw += "}"; }
+                else raw += c;
+              }
+              tokens.push({ t: "rawtext", v: raw });
+              i = k;
+              continue;
+            }
+          }
+          tokens.push({ t: "cmd", v: cmdName });
+          i = j;
+          continue;
+        }
+        // Single-char escaped command: \, \; \: \! \  \{ \} \| \% \_
+        tokens.push({ t: "esc", v: nxt });
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if ("{}[]()^_&'".includes(ch)) {
+      tokens.push({ t: ch, v: ch });
+      i++;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < s.length && /[0-9.]/.test(s[j])) j++;
+      tokens.push({ t: "num", v: s.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z]/.test(ch)) {
+      tokens.push({ t: "id", v: ch });
+      i++;
+      continue;
+    }
+    tokens.push({ t: "op", v: ch });
+    i++;
+  }
+  return tokens;
+}
+
+function wrParseLatexToAst(tex) {
+  const tokens = _wrTokenizeLatex(tex);
+  let pos = 0;
+  const peek = (off = 0) => tokens[pos + off] || null;
+  const next = () => tokens[pos++] || null;
+
+  function readBracedRawText() {
+    // Used for \text{...}, \mathrm{...}, \begin{env}, \color{...}
+    if (!peek() || peek().t !== "{") {
+      const tk = next();
+      return tk ? tk.v : "";
+    }
+    next(); // consume '{'
+    let depth = 1;
+    let out = "";
+    while (pos < tokens.length && depth > 0) {
+      const tk = next();
+      if (tk.t === "{") { depth++; out += "{"; }
+      else if (tk.t === "}") { depth--; if (depth > 0) out += "}"; }
+      else if (tk.t === "cmd") {
+        out += WR_LATEX_SYMBOLS[tk.v] || (tk.v === "quad" ? "  " : tk.v);
+      } else if (tk.t === "esc") {
+        out += tk.v === " " || tk.v === "," || tk.v === ";" ? " " : tk.v;
+      } else {
+        out += tk.v;
+      }
+    }
+    return out;
+  }
+
+  function parseGroup(stopAt = null) {
+    const items = [];
+    while (pos < tokens.length) {
+      const tk = peek();
+      if (!tk) break;
+      if (stopAt && stopAt(tk)) break;
+      if (tk.t === "}") break;
+      const node = parseAtomWithScripts();
+      if (node) items.push(node);
+    }
+    return { type: "seq", items };
+  }
+
+  function parseRequiredArg() {
+    const tk = peek();
+    if (!tk) return { type: "seq", items: [] };
+    if (tk.t === "{") {
+      next();
+      const g = parseGroup();
+      if (peek() && peek().t === "}") next();
+      return g;
+    }
+    const atom = parsePrimary();
+    return { type: "seq", items: atom ? [atom] : [] };
+  }
+
+  function parseOptionalBracketArg() {
+    if (!peek() || peek().t !== "[") return null;
+    next();
+    const g = parseGroup(t => t.t === "]");
+    if (peek() && peek().t === "]") next();
+    return g;
+  }
+
+  function readDelimChar() {
+    const tk = next();
+    if (!tk) return "";
+    if (tk.t === "op" && tk.v === ".") return "";
+    if (tk.t === "esc") {
+      if (tk.v === "{") return "{";
+      if (tk.v === "}") return "}";
+      if (tk.v === "|") return "‖";
+      return tk.v;
+    }
+    if (tk.t === "cmd") return WR_LATEX_SYMBOLS[tk.v] || tk.v;
+    return tk.v;
+  }
+
+  function parsePrimary() {
+    const tk = peek();
+    if (!tk) return null;
+
+    if (tk.t === "{") {
+      next();
+      const g = parseGroup();
+      if (peek() && peek().t === "}") next();
+      return g;
+    }
+    if (tk.t === "rawtext") {
+      next();
+      return { type: "run", text: tk.v, style: "p" };
+    }
+    if (tk.t === "num") {
+      next();
+      return { type: "run", text: tk.v, style: "p" };
+    }
+    if (tk.t === "id") {
+      next();
+      return { type: "run", text: tk.v, style: "i" };
+    }
+    if (tk.t === "'") {
+      let primes = "";
+      while (peek() && peek().t === "'") { next(); primes += "′"; }
+      return { type: "run", text: primes, style: "p" };
+    }
+    if (tk.t === "(" || tk.t === ")" || tk.t === "[" || tk.t === "]" || tk.t === "op") {
+      next();
+      const v = tk.v === "-" ? "−" : tk.v;
+      return { type: "run", text: v, style: "p" };
+    }
+    if (tk.t === "nl") {
+      next();
+      return { type: "nl" };
+    }
+    if (tk.t === "&") {
+      next();
+      return { type: "amp" };
+    }
+    if (tk.t === "esc") {
+      next();
+      if (tk.v === "!") return null;
+      if (tk.v === "," || tk.v === ";" || tk.v === ":" || tk.v === " ") {
+        return { type: "run", text: " ", style: "p" };
+      }
+      if (tk.v === "|") return { type: "run", text: "‖", style: "p" };
+      return { type: "run", text: tk.v, style: "p" };
+    }
+    if (tk.t === "cmd") {
+      next();
+      const cmd = tk.v;
+
+      // Spacing / sizing no-ops
+      if (cmd === "quad") return { type: "run", text: "   ", style: "p" };
+      if (cmd === "qquad") return { type: "run", text: "     ", style: "p" };
+      if (cmd === "limits" || cmd === "nolimits" || cmd === "displaystyle" || cmd === "textstyle" || cmd === "scriptstyle" || cmd === "big" || cmd === "Big" || cmd === "bigg" || cmd === "Bigg" || cmd === "bigl" || cmd === "bigr" || cmd === "Bigl" || cmd === "Bigr") {
+        return null;
+      }
+
+      // Fractions & Binomial
+      if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac" || cmd === "cfrac") {
+        const num = parseRequiredArg();
+        const den = parseRequiredArg();
+        return { type: "frac", num, den };
+      }
+      if (cmd === "binom") {
+        const num = parseRequiredArg();
+        const den = parseRequiredArg();
+        return { type: "delim", beg: "(", end: ")", body: { type: "seq", items: [{ type: "frac", num, den, noBar: true }] } };
+      }
+
+      // Radicals
+      if (cmd === "sqrt") {
+        const deg = parseOptionalBracketArg();
+        const body = parseRequiredArg();
+        return { type: "rad", deg, body };
+      }
+
+      // Paired delimiters \left ... \right
+      if (cmd === "left") {
+        const beg = readDelimChar();
+        const body = parseGroup(t => t.t === "cmd" && t.v === "right");
+        let end = "";
+        if (peek() && peek().t === "cmd" && peek().v === "right") {
+          next();
+          end = readDelimChar();
+        }
+        return { type: "delim", beg, end, body };
+      }
+      if (cmd === "right") {
+        // Unmatched \right guard
+        readDelimChar();
+        return null;
+      }
+
+      // Accents & Bars
+      if (WR_ACCENT_MAP[cmd]) {
+        const body = parseRequiredArg();
+        return { type: "acc", chr: WR_ACCENT_MAP[cmd], body };
+      }
+      if (cmd === "overline") {
+        return { type: "bar", pos: "top", body: parseRequiredArg() };
+      }
+      if (cmd === "underline") {
+        return { type: "bar", pos: "bot", body: parseRequiredArg() };
+      }
+
+      // Overset / Underset / Chemical reaction arrows
+      if (cmd === "overset") {
+        const top = parseRequiredArg();
+        const base = parseRequiredArg();
+        return { type: "limUpp", base, lim: top };
+      }
+      if (cmd === "underset") {
+        const bot = parseRequiredArg();
+        const base = parseRequiredArg();
+        return { type: "limLow", base, lim: bot };
+      }
+      if (cmd === "xrightarrow" || cmd === "xleftarrow" || cmd === "xrightleftharpoons") {
+        const bot = parseOptionalBracketArg();
+        const top = parseRequiredArg();
+        const arrowChr = cmd === "xleftarrow" ? "⟵" : (cmd === "xrightleftharpoons" ? "⇌" : "⟶");
+        let node = { type: "run", text: arrowChr, style: "p" };
+        if (top && top.items.length) node = { type: "limUpp", base: { type: "seq", items: [node] }, lim: top };
+        if (bot && bot.items.length) node = { type: "limLow", base: { type: "seq", items: [node] }, lim: bot };
+        return node;
+      }
+
+      // Quantum Bra-Ket shortcuts
+      if (cmd === "bra") {
+        return { type: "delim", beg: "⟨", end: "|", body: parseRequiredArg() };
+      }
+      if (cmd === "ket") {
+        return { type: "delim", beg: "|", end: "⟩", body: parseRequiredArg() };
+      }
+
+      // Chemistry \ce{...}
+      if (cmd === "ce") {
+        const raw = readBracedRawText();
+        return wrParseLatexToAst(_wrExpandChemToLatex(raw));
+      }
+
+      // Text / Roman / Operator / Bold / Blackboard / Calligraphic
+      if (cmd === "text" || cmd === "textrm" || cmd === "textup" || cmd === "mbox") {
+        const raw = readBracedRawText();
+        return { type: "run", text: raw, style: "p" };
+      }
+      if (cmd === "mathrm" || cmd === "operatorname" || cmd === "rm") {
+        const arg = parseRequiredArg();
+        return { type: "style", style: "p", body: arg };
+      }
+      if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm" || cmd === "textbf") {
+        const arg = parseRequiredArg();
+        return { type: "style", style: "b", body: arg };
+      }
+      if (cmd === "mathit" || cmd === "textit") {
+        const arg = parseRequiredArg();
+        return { type: "style", style: "i", body: arg };
+      }
+      if (cmd === "mathbb") {
+        const raw = readBracedRawText();
+        const mapped = raw.split("").map(c => WR_BLACKBOARD[c] || c).join("");
+        return { type: "run", text: mapped, style: "p" };
+      }
+      if (cmd === "mathcal" || cmd === "mathscr") {
+        const raw = readBracedRawText();
+        const mapped = raw.split("").map(c => WR_CALLIGRAPHIC[c] || c).join("");
+        return { type: "run", text: mapped, style: "p" };
+      }
+      if (cmd === "textcolor" || cmd === "color") {
+        const clr = readBracedRawText();
+        if (cmd === "textcolor") {
+          const arg = parseRequiredArg();
+          return { type: "color", color: clr, body: arg };
+        }
+        return null;
+      }
+
+      // Big N-ary operators (\sum, \int, \prod, \oint, ...)
+      if (WR_NARY_MAP[cmd]) {
+        return { type: "naryHead", chr: WR_NARY_MAP[cmd], isIntegral: cmd.includes("int") };
+      }
+
+      // Standard upright math functions (\sin, \ln, \lim, \exp, ...)
+      if (WR_UPRIGHT_FUNCS.has(cmd)) {
+        return { type: "funcName", text: cmd };
+      }
+
+      // Environments: matrices, cases, aligned
+      if (cmd === "begin") {
+        const env = readBracedRawText().trim();
+        const rows = [];
+        let curRow = [];
+        let curCell = [];
+        while (pos < tokens.length) {
+          const t = peek();
+          if (t.t === "cmd" && t.v === "end") {
+            next();
+            readBracedRawText();
+            break;
+          }
+          if (t.t === "nl") {
+            next();
+            curRow.push({ type: "seq", items: curCell });
+            rows.push(curRow);
+            curRow = [];
+            curCell = [];
+            continue;
+          }
+          if (t.t === "&") {
+            next();
+            curRow.push({ type: "seq", items: curCell });
+            curCell = [];
+            continue;
+          }
+          const node = parseAtomWithScripts();
+          if (node) curCell.push(node);
+        }
+        if (curCell.length || curRow.length) {
+          curRow.push({ type: "seq", items: curCell });
+          rows.push(curRow);
+        }
+        if (env === "aligned" || env === "align" || env === "align*" || env === "gathered") {
+          return { type: "aligned", rows };
+        }
+        const delims = WR_ENV_DELIMS[env] || ["", ""];
+        const matNode = { type: "matrix", rows };
+        if (delims[0] || delims[1]) {
+          return { type: "delim", beg: delims[0], end: delims[1], body: { type: "seq", items: [matNode] } };
+        }
+        return matNode;
+      }
+
+      // Known Greek/Physics/Relation symbols
+      if (WR_LATEX_SYMBOLS[cmd]) {
+        const sym = WR_LATEX_SYMBOLS[cmd];
+        const isGreekLower = /^[α-ωϵεϑϰϖϱςϕφ]$/.test(sym);
+        return { type: "run", text: sym, style: isGreekLower ? "i" : "p" };
+      }
+
+      // Unknown command fallback -> upright text
+      return { type: "run", text: cmd, style: "p" };
+    }
+    // Safety consume
+    next();
+    return null;
+  }
+
+  function parseAtomWithScripts() {
+    let base = parsePrimary();
+    if (!base) return null;
+
+    // Consume any optional \limits / \nolimits right after n-ary or funcName
+    while (peek() && peek().t === "cmd" && (peek().v === "limits" || peek().v === "nolimits")) {
+      next();
+    }
+
+    let sub = null, sup = null;
+    while (peek() && (peek().t === "_" || peek().t === "^" || peek().t === "'")) {
+      const tk = peek();
+      if (tk.t === "_") {
+        next();
+        sub = parseRequiredArg();
+      } else if (tk.t === "^") {
+        next();
+        sup = parseRequiredArg();
+      } else if (tk.t === "'") {
+        let primes = "";
+        while (peek() && peek().t === "'") { next(); primes += "′"; }
+        const pNode = { type: "run", text: primes, style: "p" };
+        if (sup) sup.items.push(pNode);
+        else sup = { type: "seq", items: [pNode] };
+      }
+    }
+
+    if (base.type === "naryHead") {
+      // Grab the summand/integrand term up to next top-level separator (+, -, =, comma, relation, nl, end)
+      const bodyItems = [];
+      while (pos < tokens.length) {
+        const t = peek();
+        if (!t || t.t === "}" || t.t === "nl" || t.t === "&" || t.t === "]") break;
+        if (t.t === "cmd" && (t.v === "right" || t.v === "end")) break;
+        if (t.t === "op" && "+-=,;<>".includes(t.v)) break;
+        if (t.t === "cmd" && /^(pm|mp|leq|le|geq|ge|neq|ne|approx|equiv|sim|propto|to|rightarrow|Rightarrow|implies|iff|quad|qquad)$/.test(t.v)) break;
+        const nextItem = parseAtomWithScripts();
+        if (nextItem) bodyItems.push(nextItem);
+        else break;
+      }
+      return {
+        type: "nary",
+        chr: base.chr,
+        isIntegral: base.isIntegral,
+        sub,
+        sup,
+        body: { type: "seq", items: bodyItems }
+      };
+    }
+
+    if (base.type === "funcName" && (base.text === "lim" || base.text === "max" || base.text === "min" || base.text === "sup" || base.text === "inf") && sub && !sup) {
+      return { type: "limLow", base: { type: "seq", items: [{ type: "run", text: base.text, style: "p" }] }, lim: sub };
+    }
+
+    if (base.type === "funcName") {
+      base = { type: "run", text: base.text, style: "p" };
+    }
+
+    if (sub && sup) return { type: "subSup", base, sub, sup };
+    if (sub) return { type: "sub", base, sub };
+    if (sup) return { type: "sup", base, sup };
+    return base;
+  }
+
+  return parseGroup();
+}
+
+// Convert AST -> Valid PowerPoint OMML XML (<m:oMath> inner elements)
+function wrAstToOmmlInner(node, ctx = {}) {
+  const sz = Math.round((ctx.fontSizePt || 20) * 100);
+  const color = String(ctx.color || "111827").replace(/^#/, "").toUpperCase();
+  const forceStyle = ctx.forceStyle || null;
+
+  const emitRun = (text, style = "i") => {
+    const s = String(text ?? "");
+    if (!s) return "";
+    const st = forceStyle || style;
+    const styXml = st === "p" ? '<m:rPr><m:sty m:val="p"/></m:rPr>'
+      : (st === "b" ? '<m:rPr><m:sty m:val="b"/></m:rPr>'
+      : (st === "bi" ? '<m:rPr><m:sty m:val="bi"/></m:rPr>' : ""));
+    const bAttr = (st === "b" || st === "bi") ? ' b="1"' : "";
+    return (
+      `<m:r>${styXml}` +
+      `<a:rPr lang="en-US" sz="${sz}"${bAttr} dirty="0">` +
+      `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` +
+      `<a:latin typeface="Cambria Math"/><a:cs typeface="Cambria Math"/>` +
+      `</a:rPr><m:t xml:space="preserve">${_wrXmlEsc(s)}</m:t></m:r>`
+    );
+  };
+
+  const nonEmpty = (xml) => xml && xml.trim().length > 0 ? xml : `<m:r><m:t/></m:r>`;
+
+  if (!node) return "";
+  switch (node.type) {
+    case "seq":
+      return (node.items || []).map(it => wrAstToOmmlInner(it, ctx)).join("");
+    case "run":
+      return emitRun(node.text, node.style || "i");
+    case "style":
+      return wrAstToOmmlInner(node.body, { ...ctx, forceStyle: node.style });
+    case "color": {
+      const cmap = { green: "196B24", red: "B91C1C", blue: "0369A1", amber: "B45309", orange: "C2410C", gray: "4B5563" };
+      const hex = cmap[String(node.color || "").toLowerCase()] || String(node.color || "").replace(/^#/, "");
+      const validHex = /^[0-9A-Fa-f]{6}$/.test(hex) ? hex.toUpperCase() : color;
+      return wrAstToOmmlInner(node.body, { ...ctx, color: validHex });
+    }
+    case "frac": {
+      const fPr = node.noBar ? '<m:fPr><m:type m:val="noBar"/></m:fPr>' : "";
+      const nXml = nonEmpty(wrAstToOmmlInner(node.num, ctx));
+      const dXml = nonEmpty(wrAstToOmmlInner(node.den, ctx));
+      return `<m:f>${fPr}<m:num>${nXml}</m:num><m:den>${dXml}</m:den></m:f>`;
+    }
+    case "rad": {
+      const hasDeg = Boolean(node.deg && node.deg.items && node.deg.items.length);
+      const radPr = `<m:radPr><m:degHide m:val="${hasDeg ? "0" : "1"}"/></m:radPr>`;
+      const degXml = hasDeg ? `<m:deg>${nonEmpty(wrAstToOmmlInner(node.deg, ctx))}</m:deg>` : "<m:deg/>";
+      const eXml = nonEmpty(wrAstToOmmlInner(node.body, ctx));
+      return `<m:rad>${radPr}${degXml}<m:e>${eXml}</m:e></m:rad>`;
+    }
+    case "sub":
+      return `<m:sSub><m:e>${nonEmpty(wrAstToOmmlInner(node.base, ctx))}</m:e><m:sub>${nonEmpty(wrAstToOmmlInner(node.sub, ctx))}</m:sub></m:sSub>`;
+    case "sup":
+      return `<m:sSup><m:e>${nonEmpty(wrAstToOmmlInner(node.base, ctx))}</m:e><m:sup>${nonEmpty(wrAstToOmmlInner(node.sup, ctx))}</m:sup></m:sSup>`;
+    case "subSup":
+      return `<m:sSubSup><m:e>${nonEmpty(wrAstToOmmlInner(node.base, ctx))}</m:e><m:sub>${nonEmpty(wrAstToOmmlInner(node.sub, ctx))}</m:sub><m:sup>${nonEmpty(wrAstToOmmlInner(node.sup, ctx))}</m:sup></m:sSubSup>`;
+    case "nary": {
+      const hasSub = Boolean(node.sub && node.sub.items && node.sub.items.length);
+      const hasSup = Boolean(node.sup && node.sup.items && node.sup.items.length);
+      const limLoc = node.isIntegral ? "subSup" : "undOvr";
+      const pr = `<m:naryPr><m:chr m:val="${_wrXmlEsc(node.chr)}"/><m:limLoc m:val="${limLoc}"/><m:subHide m:val="${hasSub ? "0" : "1"}"/><m:supHide m:val="${hasSup ? "0" : "1"}"/></m:naryPr>`;
+      const subXml = hasSub ? `<m:sub>${nonEmpty(wrAstToOmmlInner(node.sub, ctx))}</m:sub>` : "<m:sub/>";
+      const supXml = hasSup ? `<m:sup>${nonEmpty(wrAstToOmmlInner(node.sup, ctx))}</m:sup>` : "<m:sup/>";
+      const eXml = nonEmpty(wrAstToOmmlInner(node.body, ctx));
+      return `<m:nary>${pr}${subXml}${supXml}<m:e>${eXml}</m:e></m:nary>`;
+    }
+    case "delim": {
+      const pr = `<m:dPr><m:begChr m:val="${_wrXmlEsc(node.beg || "")}"/><m:endChr m:val="${_wrXmlEsc(node.end || "")}"/></m:dPr>`;
+      return `<m:d>${pr}<m:e>${nonEmpty(wrAstToOmmlInner(node.body, ctx))}</m:e></m:d>`;
+    }
+    case "acc":
+      return `<m:acc><m:accPr><m:chr m:val="${_wrXmlEsc(node.chr)}"/></m:accPr><m:e>${nonEmpty(wrAstToOmmlInner(node.body, ctx))}</m:e></m:acc>`;
+    case "bar":
+      return `<m:bar><m:barPr><m:pos m:val="${node.pos === "bot" ? "bot" : "top"}"/></m:barPr><m:e>${nonEmpty(wrAstToOmmlInner(node.body, ctx))}</m:e></m:bar>`;
+    case "limLow":
+      return `<m:limLow><m:e>${nonEmpty(wrAstToOmmlInner(node.base, ctx))}</m:e><m:lim>${nonEmpty(wrAstToOmmlInner(node.lim, ctx))}</m:lim></m:limLow>`;
+    case "limUpp":
+      return `<m:limUpp><m:e>${nonEmpty(wrAstToOmmlInner(node.base, ctx))}</m:e><m:lim>${nonEmpty(wrAstToOmmlInner(node.lim, ctx))}</m:lim></m:limUpp>`;
+    case "matrix": {
+      const rows = Array.isArray(node.rows) && node.rows.length ? node.rows : [[{ type: "seq", items: [] }]];
+      const maxCols = Math.max(1, ...rows.map(r => r.length));
+      const mPr = `<m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="${maxCols}"/><m:mcJc m:val="center"/></m:mcPr></m:mc></m:mcs></m:mPr>`;
+      const mrXml = rows.map(r => {
+        const cells = [];
+        for (let c = 0; c < maxCols; c++) {
+          cells.push(`<m:e>${nonEmpty(r[c] ? wrAstToOmmlInner(r[c], ctx) : "")}</m:e>`);
+        }
+        return `<m:mr>${cells.join("")}</m:mr>`;
+      }).join("");
+      return `<m:m>${mPr}${mrXml}</m:m>`;
+    }
+    case "aligned": {
+      const rows = Array.isArray(node.rows) ? node.rows : [];
+      const mrXml = rows.map(r => {
+        const merged = { type: "seq", items: r.flatMap(c => c.items || []) };
+        return `<m:mr><m:e>${nonEmpty(wrAstToOmmlInner(merged, ctx))}</m:e></m:mr>`;
+      }).join("");
+      return `<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="left"/></m:mcPr></m:mc></m:mcs></m:mPr>${mrXml}</m:m>`;
+    }
+    default:
+      return "";
+  }
+}
+
+// Clean Unicode Fallback string (used in <mc:Fallback> for viewers without a14:m!)
+function wrAstToUnicodeFallback(node) {
+  if (!node) return "";
+  switch (node.type) {
+    case "seq": return (node.items || []).map(wrAstToUnicodeFallback).join("");
+    case "run": return node.text || "";
+    case "style":
+    case "color": return wrAstToUnicodeFallback(node.body);
+    case "frac": return `(${wrAstToUnicodeFallback(node.num)})/(${wrAstToUnicodeFallback(node.den)})`;
+    case "rad": return `${node.deg ? `[${wrAstToUnicodeFallback(node.deg)}]` : ""}√(${wrAstToUnicodeFallback(node.body)})`;
+    case "sub": return `${wrAstToUnicodeFallback(node.base)}_${wrAstToUnicodeFallback(node.sub)}`;
+    case "sup": return `${wrAstToUnicodeFallback(node.base)}^${wrAstToUnicodeFallback(node.sup)}`;
+    case "subSup": return `${wrAstToUnicodeFallback(node.base)}_${wrAstToUnicodeFallback(node.sub)}^${wrAstToUnicodeFallback(node.sup)}`;
+    case "nary": {
+      const lo = node.sub ? `_${wrAstToUnicodeFallback(node.sub)}` : "";
+      const hi = node.sup ? `^${wrAstToUnicodeFallback(node.sup)}` : "";
+      return `${node.chr}${lo}${hi} ${wrAstToUnicodeFallback(node.body)}`;
+    }
+    case "delim": return `${node.beg || ""}${wrAstToUnicodeFallback(node.body)}${node.end || ""}`;
+    case "acc": return `${wrAstToUnicodeFallback(node.body)}${node.chr}`;
+    case "bar": return wrAstToUnicodeFallback(node.body);
+    case "limLow": return `${wrAstToUnicodeFallback(node.base)}_(${wrAstToUnicodeFallback(node.lim)})`;
+    case "limUpp": return `${wrAstToUnicodeFallback(node.base)}^(${wrAstToUnicodeFallback(node.lim)})`;
+    case "matrix":
+    case "aligned":
+      return (node.rows || []).map(r => r.map(wrAstToUnicodeFallback).join("  ")).join(" ; ");
+    default: return "";
+  }
+}
+
+function wrBuildAlternateContentOmmlXml(tex, opts = {}) {
+  const ast = wrParseLatexToAst(tex);
+  const inner = wrAstToOmmlInner(ast, {
+    fontSizePt: opts.fontSizePt || 20,
+    color: opts.color || "111827"
+  }) || `<m:r><m:t/></m:r>`;
+  const fallback = _wrXmlEsc(wrAstToUnicodeFallback(ast) || tex);
+  const sz = Math.round((opts.fontSizePt || 20) * 100);
+  const color = String(opts.color || "111827").replace(/^#/, "").toUpperCase();
+  const omathBody = opts.isDisplay
+    ? `<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath>${inner}</m:oMath></m:oMathPara>`
+    : `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${inner}</m:oMath>`;
+
+  return (
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+    `<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">` +
+    `<a14:m>${omathBody}</a14:m>` +
+    `</mc:Choice>` +
+    `<mc:Fallback>` +
+    `<a:r><a:rPr lang="en-US" sz="${sz}" dirty="0">` +
+    `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` +
+    `<a:latin typeface="Cambria Math"/>` +
+    `</a:rPr><a:t xml:space="preserve">${fallback}</a:t></a:r>` +
+    `</mc:Fallback>` +
+    `</mc:AlternateContent>`
+  );
+}
+
+// Split a multi-line display equation at top-level \\ or newline (outside \begin{...}...\end{...})
+function wrSplitDisplayEquations(tex) {
+  const s = String(tex || "").trim();
+  if (!s) return [];
+  const out = [];
+  let cur = "";
+  let envDepth = 0;
+  let i = 0;
+  while (i < s.length) {
+    if (s.startsWith("\\begin{", i)) { envDepth++; cur += "\\begin{"; i += 7; continue; }
+    if (s.startsWith("\\end{", i)) { envDepth = Math.max(0, envDepth - 1); cur += "\\end{"; i += 5; continue; }
+    if (envDepth === 0 && s.startsWith("\\\\", i)) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = "";
+      i += 2;
+      continue;
+    }
+    if (envDepth === 0 && s[i] === "\n") {
+      if (cur.trim()) out.push(cur.trim());
+      cur = "";
+      i++;
+      continue;
+    }
+    cur += s[i++];
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+// ============================================================================
+// HIGH-DPI 4x CANVAS EQUATION RENDERER (Zero-CORS HD PNG Mode for Google Slides)
+// ============================================================================
+
+function wrRenderLatexToPngDataUrl(tex, opts = {}) {
+  const basePx = (opts.fontSizePt || 22) * 3.6; // ~300+ DPI crispness
+  const color = opts.color || "#111827";
+  const fontFam = '"Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif';
+  const lines = wrSplitDisplayEquations(tex);
+  if (!lines.length) return null;
+
+  const scratch = document.createElement("canvas");
+  const mctx = scratch.getContext("2d");
+
+  const fontStr = (sz, style) => {
+    const wt = (style === "b" || style === "bi") ? "bold " : "";
+    const sl = (style === "i" || style === "bi") ? "italic " : "";
+    return `${sl}${wt}${sz}px ${fontFam}`;
+  };
+
+  function layoutNode(node, sz, forceStyle = null) {
+    if (!node) return { w: 0, asc: sz * 0.7, desc: sz * 0.25, draw: () => {} };
+    switch (node.type) {
+      case "seq": {
+        const kids = (node.items || []).map(it => layoutNode(it, sz, forceStyle));
+        const w = kids.reduce((a, k) => a + k.w, 0);
+        const asc = Math.max(sz * 0.7, ...kids.map(k => k.asc));
+        const desc = Math.max(sz * 0.22, ...kids.map(k => k.desc));
+        return {
+          w, asc, desc,
+          draw(ctx, x, y) {
+            let cx = x;
+            kids.forEach(k => { k.draw(ctx, cx, y); cx += k.w; });
+          }
+        };
+      }
+      case "run": {
+        const st = forceStyle || node.style || "i";
+        const t = node.text || "";
+        const isBinOp = /^[+\-−=<>≤≥≠≈≡∼∝→←↔⇒⇔±×÷·]$/.test(t);
+        const pad = isBinOp ? sz * 0.22 : 0;
+        mctx.font = fontStr(sz, st);
+        const tw = mctx.measureText(t).width;
+        return {
+          w: tw + pad * 2, asc: sz * 0.78, desc: sz * 0.24,
+          draw(ctx, x, y) {
+            ctx.font = fontStr(sz, st);
+            ctx.fillStyle = color;
+            ctx.textBaseline = "alphabetic";
+            ctx.fillText(t, x + pad, y);
+          }
+        };
+      }
+      case "style": return layoutNode(node.body, sz, node.style);
+      case "color": return layoutNode(node.body, sz, forceStyle);
+      case "frac": {
+        const subSz = sz * 0.78;
+        const numL = layoutNode(node.num, subSz, forceStyle);
+        const denL = layoutNode(node.den, subSz, forceStyle);
+        const w = Math.max(numL.w, denL.w) + sz * 0.26;
+        const axis = sz * 0.28;
+        const gap = sz * 0.14;
+        const asc = axis + gap + numL.desc + numL.asc;
+        const desc = Math.max(sz * 0.24, -axis + gap + denL.asc + denL.desc);
+        return {
+          w, asc, desc,
+          draw(ctx, x, y) {
+            const barY = y - axis;
+            numL.draw(ctx, x + (w - numL.w) / 2, barY - gap - numL.desc);
+            if (!node.noBar) {
+              ctx.strokeStyle = color;
+              ctx.lineWidth = Math.max(1.5, sz * 0.055);
+              ctx.beginPath();
+              ctx.moveTo(x + sz * 0.06, barY);
+              ctx.lineTo(x + w - sz * 0.06, barY);
+              ctx.stroke();
+            }
+            denL.draw(ctx, x + (w - denL.w) / 2, barY + gap + denL.asc);
+          }
+        };
+      }
+      case "sub":
+      case "sup":
+      case "subSup": {
+        const bL = layoutNode(node.base, sz, forceStyle);
+        const sSz = sz * 0.64;
+        const loL = node.sub ? layoutNode(node.sub, sSz, forceStyle) : null;
+        const hiL = node.sup ? layoutNode(node.sup, sSz, forceStyle) : null;
+        const scrW = Math.max(loL ? loL.w : 0, hiL ? hiL.w : 0);
+        const asc = Math.max(bL.asc, hiL ? sz * 0.44 + hiL.asc : 0);
+        const desc = Math.max(bL.desc, loL ? sz * 0.24 + loL.desc : 0);
+        return {
+          w: bL.w + scrW + sz * 0.04, asc, desc,
+          draw(ctx, x, y) {
+            bL.draw(ctx, x, y);
+            if (hiL) hiL.draw(ctx, x + bL.w + sz * 0.02, y - sz * 0.44);
+            if (loL) loL.draw(ctx, x + bL.w + sz * 0.02, y + sz * 0.24);
+          }
+        };
+      }
+      case "rad": {
+        const bL = layoutNode(node.body, sz, forceStyle);
+        const dL = node.deg ? layoutNode(node.deg, sz * 0.55, forceStyle) : null;
+        const hookW = sz * 0.52;
+        const degW = dL ? Math.max(0, dL.w - hookW * 0.4) : 0;
+        const topPad = sz * 0.16;
+        return {
+          w: degW + hookW + bL.w + sz * 0.1, asc: bL.asc + topPad, desc: bL.desc,
+          draw(ctx, x, y) {
+            const sx = x + degW;
+            const topY = y - bL.asc - topPad * 0.6;
+            const botY = y + bL.desc * 0.65;
+            if (dL) dL.draw(ctx, x, y - bL.asc * 0.45);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = Math.max(1.5, sz * 0.055);
+            ctx.beginPath();
+            ctx.moveTo(sx + hookW * 0.08, y - sz * 0.12);
+            ctx.lineTo(sx + hookW * 0.42, botY);
+            ctx.lineTo(sx + hookW * 0.92, topY);
+            ctx.lineTo(sx + hookW + bL.w + sz * 0.06, topY);
+            ctx.stroke();
+            bL.draw(ctx, sx + hookW, y);
+          }
+        };
+      }
+      case "nary": {
+        const symSz = sz * 1.48;
+        mctx.font = fontStr(symSz, "p");
+        const symW = mctx.measureText(node.chr).width;
+        const loL = node.sub ? layoutNode(node.sub, sz * 0.62, forceStyle) : null;
+        const hiL = node.sup ? layoutNode(node.sup, sz * 0.62, forceStyle) : null;
+        const bodyL = layoutNode(node.body, sz, forceStyle);
+        const opW = Math.max(symW, loL ? loL.w : 0, hiL ? hiL.w : 0) + sz * 0.16;
+        const opAsc = sz * 0.9 + (hiL ? hiL.asc + hiL.desc + sz * 0.1 : 0);
+        const opDesc = sz * 0.42 + (loL ? loL.asc + loL.desc + sz * 0.1 : 0);
+        return {
+          w: opW + sz * 0.1 + bodyL.w,
+          asc: Math.max(opAsc, bodyL.asc),
+          desc: Math.max(opDesc, bodyL.desc),
+          draw(ctx, x, y) {
+            ctx.font = fontStr(symSz, "p");
+            ctx.fillStyle = color;
+            ctx.fillText(node.chr, x + (opW - symW) / 2, y + sz * 0.16);
+            if (hiL) hiL.draw(ctx, x + (opW - hiL.w) / 2, y - sz * 0.92 - hiL.desc);
+            if (loL) loL.draw(ctx, x + (opW - loL.w) / 2, y + sz * 0.42 + loL.asc);
+            bodyL.draw(ctx, x + opW + sz * 0.1, y);
+          }
+        };
+      }
+      case "delim": {
+        const bL = layoutNode(node.body, sz, forceStyle);
+        const totH = bL.asc + bL.desc;
+        const dSz = Math.max(sz, totH * 0.92);
+        mctx.font = fontStr(dSz, "p");
+        const wL = node.beg ? mctx.measureText(node.beg).width + sz * 0.08 : 0;
+        const wR = node.end ? mctx.measureText(node.end).width + sz * 0.08 : 0;
+        return {
+          w: wL + bL.w + wR, asc: bL.asc, desc: bL.desc,
+          draw(ctx, x, y) {
+            const midY = y - (bL.asc - bL.desc) / 2;
+            ctx.font = fontStr(dSz, "p");
+            ctx.fillStyle = color;
+            ctx.textBaseline = "middle";
+            if (node.beg) ctx.fillText(node.beg, x, midY);
+            bL.draw(ctx, x + wL, y);
+            ctx.font = fontStr(dSz, "p");
+            ctx.fillStyle = color;
+            ctx.textBaseline = "middle";
+            if (node.end) ctx.fillText(node.end, x + wL + bL.w + sz * 0.04, midY);
+            ctx.textBaseline = "alphabetic";
+          }
+        };
+      }
+      case "acc":
+      case "bar": {
+        const bL = layoutNode(node.body, sz, forceStyle);
+        return {
+          w: bL.w, asc: bL.asc + sz * 0.24, desc: bL.desc,
+          draw(ctx, x, y) {
+            bL.draw(ctx, x, y);
+            if (node.type === "bar") {
+              ctx.strokeStyle = color;
+              ctx.lineWidth = Math.max(1.5, sz * 0.05);
+              const ly = node.pos === "bot" ? y + bL.desc + sz * 0.06 : y - bL.asc - sz * 0.08;
+              ctx.beginPath(); ctx.moveTo(x, ly); ctx.lineTo(x + bL.w, ly); ctx.stroke();
+            } else {
+              const mark = node.chr === "\u0302" ? "^" : (node.chr === "\u20D7" ? "→" : (node.chr === "\u0303" ? "~" : (node.chr === "\u0307" ? "·" : "¯")));
+              ctx.font = fontStr(sz * 0.72, "p");
+              ctx.fillStyle = color;
+              const mw = ctx.measureText(mark).width;
+              ctx.fillText(mark, x + (bL.w - mw) / 2, y - bL.asc + sz * 0.06);
+            }
+          }
+        };
+      }
+      case "limLow":
+      case "limUpp": {
+        const bL = layoutNode(node.base, sz, forceStyle);
+        const lL = layoutNode(node.lim, sz * 0.62, forceStyle);
+        const w = Math.max(bL.w, lL.w);
+        const isUp = node.type === "limUpp";
+        return {
+          w,
+          asc: isUp ? bL.asc + lL.asc + lL.desc + sz * 0.1 : bL.asc,
+          desc: isUp ? bL.desc : bL.desc + lL.asc + lL.desc + sz * 0.1,
+          draw(ctx, x, y) {
+            bL.draw(ctx, x + (w - bL.w) / 2, y);
+            if (isUp) lL.draw(ctx, x + (w - lL.w) / 2, y - bL.asc - lL.desc - sz * 0.06);
+            else lL.draw(ctx, x + (w - lL.w) / 2, y + bL.desc + lL.asc + sz * 0.06);
+          }
+        };
+      }
+      case "matrix":
+      case "aligned": {
+        const rows = (node.rows || []).map(r => r.map(c => layoutNode(c, sz * 0.9, forceStyle)));
+        const maxCols = Math.max(1, ...rows.map(r => r.length));
+        const colW = Array(maxCols).fill(0);
+        rows.forEach(r => r.forEach((c, ci) => { colW[ci] = Math.max(colW[ci], c.w); }));
+        const colGap = sz * 0.65, rowGap = sz * 0.35;
+        const totalW = colW.reduce((a, b) => a + b, 0) + colGap * (maxCols - 1);
+        const rowHs = rows.map(r => ({
+          asc: Math.max(sz * 0.7, ...r.map(c => c.asc)),
+          desc: Math.max(sz * 0.25, ...r.map(c => c.desc))
+        }));
+        const totalH = rowHs.reduce((a, h) => a + h.asc + h.desc, 0) + rowGap * Math.max(0, rows.length - 1);
+        return {
+          w: totalW, asc: totalH / 2 + sz * 0.26, desc: totalH / 2 - sz * 0.26,
+          draw(ctx, x, y) {
+            let cy = y - (totalH / 2 + sz * 0.26);
+            rows.forEach((r, ri) => {
+              const baseY = cy + rowHs[ri].asc;
+              let cx = x;
+              r.forEach((c, ci) => {
+                c.draw(ctx, cx + (colW[ci] - c.w) / 2, baseY);
+                cx += colW[ci] + colGap;
+              });
+              cy += rowHs[ri].asc + rowHs[ri].desc + rowGap;
+            });
+          }
+        };
+      }
+      default:
+        return { w: 0, asc: sz * 0.7, desc: sz * 0.25, draw: () => {} };
+    }
+  }
+
+  const layouts = lines.map(l => layoutNode(wrParseLatexToAst(l), basePx));
+  const padX = basePx * 0.45, padY = basePx * 0.35, lineGap = basePx * 0.45;
+  const wPx = Math.ceil(Math.max(40, ...layouts.map(l => l.w)) + padX * 2);
+  const hPx = Math.ceil(layouts.reduce((a, l) => a + l.asc + l.desc, 0) + lineGap * Math.max(0, layouts.length - 1) + padY * 2);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = wPx;
+  canvas.height = hPx;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, wPx, hPx);
+
+  let cy = padY;
+  layouts.forEach(l => {
+    l.draw(ctx, (wPx - l.w) / 2, cy + l.asc);
+    cy += l.asc + l.desc + lineGap;
+  });
+
+  return { dataUrl: canvas.toDataURL("image/png"), wPx, hPx };
+}
+
+// ============================================================================
+// SCIENTIFIC TEXT, INLINE $...$ MATH & RICH FORMATTING PARSER
+// ============================================================================
+
 function wrStandardizeScientificText(raw) {
   let s = String(raw ?? "");
+  // Preserve inline $...$ blocks untouched during text standardization!
+  const mathHold = [];
+  s = s.replace(/\$\$[\s\S]+?\$\$|\$(?:\\.|[^\s$](?:[^$]*[^\s$])?)\$/g, (m) => {
+    const idx = mathHold.length;
+    mathHold.push(m);
+    return `\uE000MATH${idx}\uE001`;
+  });
   s = s
     .replace(/[ \t]+/g, " ")
     .replace(/\s*->\s*/g, " → ")
@@ -98,10 +1218,31 @@ function wrStandardizeScientificText(raw) {
     .replace(/\bDelta\s*E\b/g, "ΔE")
     .replace(/\bDelta\s*rho\b/gi, "Δρ")
     .replace(/\bOmega_z\b/g, "Ω_z");
+  s = s.replace(/\uE000MATH(\d+)\uE001/g, (_, idx) => mathHold[Number(idx)] || "");
   return s.trim();
 }
 
-// Parse text into rich runs with real sub/sup flags (handles MoSi2N2P2, H2O, E_g, Ω_z, x^2, Fe^{3+})
+// Render LaTeX to crisp HTML via KaTeX (with clean Unicode fallback if KaTeX unavailable)
+function wrRenderLatexHtml(tex, displayMode = false) {
+  const clean = String(tex || "").trim()
+    .replace(/\\mathrm\{\\AA\}/g, "\\text{Å}")
+    .replace(/\\AA\b/g, "\\text{Å}");
+  if (!clean) return "";
+  if (window.katex && typeof window.katex.renderToString === "function") {
+    try {
+      return window.katex.renderToString(clean, {
+        displayMode: Boolean(displayMode),
+        throwOnError: false,
+        strict: "ignore",
+        trust: false
+      });
+    } catch (_) {}
+  }
+  const fb = wrAstToUnicodeFallback(wrParseLatexToAst(clean)) || clean;
+  return `<span class="wr-math-fallback">${_wrEsc(fb)}</span>`;
+}
+
+// Parse plain (non-math) text into runs with sub/sup flags (handles MoSi2N2P2, H2O, E_g, V_Mo, Fe^{3+})
 function wrParseScientificRuns(text) {
   const src = String(text ?? "");
   if (!src) return [];
@@ -113,23 +1254,17 @@ function wrParseScientificRuns(text) {
     else runs.push({ text: t, style });
   };
 
-  // Tokenize explicit _{...}, ^{...}, _x, ^x, AND chemical formula patterns like MoSi2N2P2 / MoS2 / Al2O3 / V_Mo
   const tokenRe = /_\{([^}]+)\}|\^\{([^}]+)\}|_([A-Za-z0-9+\-]+)|\^([0-9+\-]+)|(\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b)/g;
   let lastIdx = 0;
   let m;
   while ((m = tokenRe.exec(src)) !== null) {
     if (m.index > lastIdx) pushRun(src.slice(lastIdx, m.index), null);
-    if (m[1] !== undefined) {
-      pushRun(m[1], "sub");
-    } else if (m[2] !== undefined) {
-      pushRun(m[2], "sup");
-    } else if (m[3] !== undefined) {
-      pushRun(m[3], "sub");
-    } else if (m[4] !== undefined) {
-      pushRun(m[4], "sup");
-    } else if (m[5] !== undefined) {
+    if (m[1] !== undefined) pushRun(m[1], "sub");
+    else if (m[2] !== undefined) pushRun(m[2], "sup");
+    else if (m[3] !== undefined) pushRun(m[3], "sub");
+    else if (m[4] !== undefined) pushRun(m[4], "sup");
+    else if (m[5] !== undefined) {
       const tok = m[5];
-      // Only treat as chemical formula if it contains at least one element + digit (avoid plain words or dates/codes like P1/L12/HSE06)
       const isCodeWord = /^(HSE06|PBE0|SCAN|GGA|LDA|VASP|CASTEP|DFT|SOC|XRD|MAE|DOS|PDOS|AIMD|KST|GMT|SKKU|DOES|D2|D3|D4|L\d+|CD\d+|P\d[a-z0-9]*|SG\d+|2D|3D|1H|1T|2H)$/i.test(tok);
       if (!isCodeWord && /[A-Z][a-z]?\d/.test(tok)) {
         const subRe = /([A-Za-z]+)|(\d+)/g;
@@ -148,25 +1283,265 @@ function wrParseScientificRuns(text) {
   return runs;
 }
 
+// Segment string into: math ($...$ / $$...$$), bold (**...**), italic (*...*), and plain scientific text
+function wrParseRichSegments(text) {
+  const src = String(text ?? "");
+  if (!src) return [];
+  const segs = [];
+  // Step 1: Split out $$...$$ and $...$ math FIRST so '*' inside $m^*$ never conflicts with markdown!
+  const mathRe = /\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$]*[^\s$])?)\$/g;
+  let last = 0, m;
+  const pushPlainWithMd = (chunk) => {
+    if (!chunk) return;
+    const mdRe = /\*\*([^*]+)\*\*|\*([^*\n]+)\*/g;
+    let ml = 0, mm;
+    while ((mm = mdRe.exec(chunk)) !== null) {
+      if (mm.index > ml) segs.push({ kind: "text", text: chunk.slice(ml, mm.index) });
+      if (mm[1] !== undefined) segs.push({ kind: "text", text: mm[1], bold: true });
+      else if (mm[2] !== undefined) segs.push({ kind: "text", text: mm[2], italic: true });
+      ml = mdRe.lastIndex;
+    }
+    if (ml < chunk.length) segs.push({ kind: "text", text: chunk.slice(ml) });
+  };
+  while ((m = mathRe.exec(src)) !== null) {
+    if (m.index > last) pushPlainWithMd(src.slice(last, m.index));
+    if (m[1] !== undefined) segs.push({ kind: "math", tex: m[1].trim(), display: true });
+    else if (m[2] !== undefined) segs.push({ kind: "math", tex: m[2].trim(), display: false });
+    last = mathRe.lastIndex;
+  }
+  if (last < src.length) pushPlainWithMd(src.slice(last));
+  return segs;
+}
+
 function wrFormatScientificHtml(text) {
-  return wrParseScientificRuns(text).map(r => {
-    const safe = _wrEsc(r.text);
-    if (r.style === "sub") return `<sub>${safe}</sub>`;
-    if (r.style === "sup") return `<sup>${safe}</sup>`;
-    return safe;
+  return wrParseRichSegments(text).map(seg => {
+    if (seg.kind === "math") {
+      return `<span class="wr-inline-math ${seg.display ? "is-disp" : ""}">${wrRenderLatexHtml(seg.tex, seg.display)}</span>`;
+    }
+    let html = wrParseScientificRuns(seg.text).map(r => {
+      const safe = _wrEsc(r.text);
+      if (r.style === "sub") return `<sub>${safe}</sub>`;
+      if (r.style === "sup") return `<sup>${safe}</sup>`;
+      return safe;
+    }).join("");
+    if (seg.bold) html = `<strong>${html}</strong>`;
+    if (seg.italic) html = `<em>${html}</em>`;
+    return html;
   }).join("");
 }
 
-function wrToPptxRuns(text, baseOpts = {}) {
-  const parsed = wrParseScientificRuns(text);
-  if (!parsed.length) return [{ text: "", options: { ...baseOpts } }];
-  return parsed.map(r => {
-    const opts = { ...baseOpts };
-    if (r.style === "sub") opts.subscript = true;
-    else if (r.style === "sup") opts.superscript = true;
-    return { text: r.text, options: opts };
-  });
+// Convert AST into formatted PptxGenJS runs with real subscript/superscript (for HD-PNG / Google Slides inline fallback!)
+function wrAstToPptxFormattedRuns(node, baseOpts = {}, mode = null) {
+  const out = [];
+  const push = (t, extra = {}) => {
+    if (!t) return;
+    const opts = { ...baseOpts, fontFace: "Cambria Math", ...extra };
+    if (mode === "sub") opts.subscript = true;
+    else if (mode === "sup") opts.superscript = true;
+    out.push({ text: t, options: opts });
+  };
+  const walk = (n, curMode = mode, forceStyle = null) => {
+    if (!n) return;
+    switch (n.type) {
+      case "seq": (n.items || []).forEach(it => walk(it, curMode, forceStyle)); break;
+      case "run": {
+        const st = forceStyle || n.style || "i";
+        const extra = {};
+        if (st === "i") extra.italic = true;
+        if (st === "b" || st === "bi") extra.bold = true;
+        if (st === "p") extra.italic = false;
+        const opts = { ...baseOpts, fontFace: "Cambria Math", ...extra };
+        if (curMode === "sub") opts.subscript = true;
+        else if (curMode === "sup") opts.superscript = true;
+        out.push({ text: n.text || "", options: opts });
+        break;
+      }
+      case "style": walk(n.body, curMode, n.style); break;
+      case "color": walk(n.body, curMode, forceStyle); break;
+      case "sub": walk(n.base, curMode, forceStyle); walk(n.sub, "sub", forceStyle); break;
+      case "sup": walk(n.base, curMode, forceStyle); walk(n.sup, "sup", forceStyle); break;
+      case "subSup": walk(n.base, curMode, forceStyle); walk(n.sub, "sub", forceStyle); walk(n.sup, "sup", forceStyle); break;
+      case "frac":
+        push("(", { italic: false }); walk(n.num, curMode, forceStyle); push(")/(", { italic: false });
+        walk(n.den, curMode, forceStyle); push(")", { italic: false }); break;
+      case "rad":
+        push("√(", { italic: false }); walk(n.body, curMode, forceStyle); push(")", { italic: false }); break;
+      case "delim":
+        if (n.beg) push(n.beg, { italic: false });
+        walk(n.body, curMode, forceStyle);
+        if (n.end) push(n.end, { italic: false });
+        break;
+      case "nary":
+        push(n.chr, { italic: false });
+        if (n.sub) walk(n.sub, "sub", forceStyle);
+        if (n.sup) walk(n.sup, "sup", forceStyle);
+        push(" ", { italic: false });
+        walk(n.body, curMode, forceStyle);
+        break;
+      case "limLow":
+        walk(n.base, curMode, forceStyle); walk(n.lim, "sub", forceStyle); break;
+      case "limUpp":
+        walk(n.base, curMode, forceStyle); walk(n.lim, "sup", forceStyle); break;
+      case "acc":
+        walk(n.body, curMode, forceStyle); push(n.chr, { italic: false }); break;
+      case "bar":
+        walk(n.body, curMode, forceStyle); break;
+      default:
+        push(wrAstToUnicodeFallback(n), { italic: false });
+    }
+  };
+  walk(node, mode, null);
+  return out;
 }
+
+// Convert rich text (with optional inline $...$ equations + bold/italic + sub/sup) to PptxGenJS runs!
+// When eqCtx is provided & mode === "omml", inline $...$ becomes a dedicated OMML token run!
+function wrToPptxRuns(text, baseOpts = {}, eqCtx = null) {
+  const segs = wrParseRichSegments(text);
+  if (!segs.length) return [{ text: "", options: { ...baseOpts } }];
+  const out = [];
+  segs.forEach(seg => {
+    if (seg.kind === "math") {
+      if (eqCtx && eqCtx.mode === "omml") {
+        const tok = eqCtx.register(seg.tex, {
+          isDisplay: false,
+          fontSizePt: baseOpts.fontSize || 14,
+          color: baseOpts.color || "111827"
+        });
+        out.push({ text: tok, options: { ...baseOpts, fontFace: "Cambria Math" } });
+      } else {
+        // Formatted Cambria Math runs with real PowerPoint subscript/superscript for HD-PNG / Google Slides mode
+        const fmtRuns = wrAstToPptxFormattedRuns(wrParseLatexToAst(seg.tex), baseOpts);
+        if (fmtRuns.length) out.push(...fmtRuns);
+        else out.push({ text: seg.tex, options: { ...baseOpts, fontFace: "Cambria Math" } });
+      }
+    } else {
+      const runBase = { ...baseOpts };
+      if (seg.bold) runBase.bold = true;
+      if (seg.italic) runBase.italic = true;
+      wrParseScientificRuns(seg.text).forEach(r => {
+        const opts = { ...runBase };
+        if (r.style === "sub") opts.subscript = true;
+        else if (r.style === "sup") opts.superscript = true;
+        out.push({ text: r.text, options: opts });
+      });
+    }
+  });
+  return out.length ? out : [{ text: "", options: { ...baseOpts } }];
+}
+
+// ============================================================================
+// DFT / MATERIALS SCIENCE / PHYSICS EQUATION PRESETS & SYMBOL PALETTES
+// ============================================================================
+
+const WR_EQ_PRESETS = [
+  {
+    name: "Defect Formation Energy",
+    tag: "1",
+    tex: "E_f[X^q] = E_{\\mathrm{tot}}[X^q] - E_{\\mathrm{tot}}[\\mathrm{bulk}] - \\sum_{i} n_i \\mu_i + q(E_{\\mathrm{VBM}} + E_F) + E_{\\mathrm{corr}}",
+    legend: "where $\\mu_i$ is the chemical potential of species $i$, $q$ is the charge state, and $E_{\\mathrm{corr}}$ is the finite-size correction."
+  },
+  {
+    name: "Kohn–Sham Equation",
+    tag: "2",
+    tex: "\\left[-\\frac{\\hbar^2}{2m_e}\\nabla^2 + V_{\\mathrm{eff}}(\\mathbf{r})\\right]\\psi_i(\\mathbf{r}) = \\varepsilon_i \\psi_i(\\mathbf{r})",
+    legend: "Effective single-particle Hamiltonian with $V_{\\mathrm{eff}} = V_{\\mathrm{ext}} + V_H + V_{\\mathrm{xc}}$."
+  },
+  {
+    name: "Berry Curvature (Kubo)",
+    tag: "3",
+    tex: "\\Omega_z(\\mathbf{k}) = -2\\hbar^2 \\sum_{n \\in \\mathrm{occ}} \\sum_{m \\neq n} \\frac{\\mathrm{Im}\\langle u_{n\\mathbf{k}} | v_x | u_{m\\mathbf{k}} \\rangle \\langle u_{m\\mathbf{k}} | v_y | u_{n\\mathbf{k}} \\rangle}{(\\varepsilon_{n\\mathbf{k}} - \\varepsilon_{m\\mathbf{k}})^2}",
+    legend: "Out-of-plane Berry curvature evaluated across occupied Bloch states $|u_{n\\mathbf{k}}\\rangle$."
+  },
+  {
+    name: "Rashba Spin Splitting",
+    tag: "4",
+    tex: "E_{\\pm}(k) = \\frac{\\hbar^2 k^2}{2m^*} \\pm \\alpha_R k, \\quad \\alpha_R = \\frac{2E_R}{k_R}",
+    legend: "Rashba coefficient $\\alpha_R$ extracted from energy offset $E_R$ and momentum shift $k_R$."
+  },
+  {
+    name: "Effective Mass Tensor",
+    tag: "5",
+    tex: "\\frac{1}{m^*_{\\alpha\\beta}} = \\frac{1}{\\hbar^2}\\frac{\\partial^2 E_n(\\mathbf{k})}{\\partial k_\\alpha \\partial k_\\beta}",
+    legend: "Parabolic band curvature evaluated near VBM / CBM."
+  },
+  {
+    name: "Charge Density Difference",
+    tag: "6",
+    tex: "\\Delta\\rho(\\mathbf{r}) = \\rho_{\\mathrm{AB}}(\\mathbf{r}) - \\rho_{\\mathrm{A}}(\\mathbf{r}) - \\rho_{\\mathrm{B}}(\\mathbf{r})",
+    legend: "Planar-averaged $\\Delta\\rho(z)$ highlights interfacial charge accumulation and depletion."
+  },
+  {
+    name: "Out-of-Plane Polarization",
+    tag: "7",
+    tex: "P_z = \\frac{1}{A}\\int z\\,\\Delta\\rho(z)\\,\\mathrm{d}z = \\frac{p_z}{A}",
+    legend: "Intrinsic dipole moment $p_z$ and 2D polarization $P_z$ under external electric field $E_z$."
+  },
+  {
+    name: "2D Carrier Mobility (DP)",
+    tag: "8",
+    tex: "\\mu_{2\\mathrm{D}} = \\frac{e\\hbar^3 C_{2\\mathrm{D}}}{k_{\\mathrm{B}} T\\, m^* m_d\\, E_1^2}",
+    legend: "Deformation potential mobility from elastic modulus $C_{2\\mathrm{D}}$ and DP constant $E_1$."
+  },
+  {
+    name: "Phonon Free Energy",
+    tag: "9",
+    tex: "F_{\\mathrm{vib}}(T) = \\frac{1}{2}\\sum_{\\mathbf{q},\\nu}\\hbar\\omega_{\\mathbf{q}\\nu} + k_{\\mathrm{B}}T\\sum_{\\mathbf{q},\\nu}\\ln\\left(1 - e^{-\\hbar\\omega_{\\mathbf{q}\\nu}/k_{\\mathrm{B}}T}\\right)",
+    legend: "Harmonic vibrational Helmholtz free energy across phonon modes $(\\mathbf{q},\\nu)$."
+  },
+  {
+    name: "2×2 Dirac / TB Matrix",
+    tag: "10",
+    tex: "H(\\mathbf{k}) = \\begin{pmatrix} \\Delta/2 & \\hbar v_F(k_x - i k_y) \\\\ \\hbar v_F(k_x + i k_y) & -\\Delta/2 \\end{pmatrix}",
+    legend: "Low-energy effective two-band $k\\cdot p$ Hamiltonian around the $K/K'$ valleys."
+  },
+  {
+    name: "Chemical Reaction",
+    tag: "11",
+    tex: "\\mathrm{MoS_2} + \\mathrm{Se} \\xrightarrow{\\Delta} \\mathrm{MoSSe} + \\mathrm{S}",
+    legend: "Selective top-layer chalcogen substitution pathway for Janus MoSSe."
+  }
+];
+
+const WR_EQ_STRUCT_KEYS = [
+  ["a/b", "\\frac{}{}", 3, "Fraction"],
+  ["xᵢ", "_{i}", 0, "Subscript"],
+  ["x²", "^{2}", 0, "Superscript"],
+  ["xᵢ²", "_{i}^{2}", 0, "Sub + Sup"],
+  ["√x", "\\sqrt{}", 1, "Square Root"],
+  ["ⁿ√x", "\\sqrt[n]{}", 1, "Nth Root"],
+  ["∑", "\\sum_{i=1}^{N} ", 0, "Summation"],
+  ["∫", "\\int_{0}^{\\infty} ", 0, "Integral"],
+  ["∂/∂x", "\\frac{\\partial }{\\partial x}", 12, "Partial Derivative"],
+  ["d/dx", "\\frac{\\mathrm{d}}{\\mathrm{d}x}", 0, "Derivative"],
+  ["lim", "\\lim_{x \\to 0} ", 0, "Limit"],
+  ["Ĥ", "\\hat{H}", 0, "Hat Operator"],
+  ["r⃗", "\\vec{r}", 0, "Vector Arrow"],
+  ["k (bold)", "\\mathbf{k}", 0, "Bold Vector"],
+  ["x̄", "\\overline{x}", 0, "Overline"],
+  ["⟨ψ|H|ψ⟩", "\\langle \\psi | \\hat{H} | \\psi \\rangle", 0, "Bra-Ket"],
+  ["( )", "\\left(  \\right)", 8, "Auto Parentheses"],
+  ["[ ]", "\\left[  \\right]", 8, "Auto Brackets"],
+  ["|x|", "\\left|  \\right|", 8, "Absolute Value"],
+  ["[2×2]", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", 0, "2x2 Matrix"],
+  ["{cases}", "\\begin{cases} a, & x > 0 \\\\ b, & x \\le 0 \\end{cases}", 0, "Piecewise Cases"],
+  ["→Δ", "\\xrightarrow{\\Delta} ", 0, "Reaction Arrow"],
+  ["Text", "\\mathrm{}", 1, "Upright Text"]
+];
+
+const WR_EQ_SYMBOL_KEYS = [
+  ["α", "\\alpha"], ["β", "\\beta"], ["γ", "\\gamma"], ["δ", "\\delta"],
+  ["ε", "\\varepsilon"], ["θ", "\\theta"], ["λ", "\\lambda"], ["μ", "\\mu"],
+  ["ν", "\\nu"], ["π", "\\pi"], ["ρ", "\\rho"], ["σ", "\\sigma"],
+  ["τ", "\\tau"], ["φ", "\\phi"], ["ψ", "\\psi"], ["ω", "\\omega"],
+  ["Γ", "\\Gamma"], ["Δ", "\\Delta"], ["Θ", "\\Theta"], ["Λ", "\\Lambda"],
+  ["Σ", "\\Sigma"], ["Φ", "\\Phi"], ["Ψ", "\\Psi"], ["Ω", "\\Omega"],
+  ["ℏ", "\\hbar"], ["∇", "\\nabla"], ["∂", "\\partial"], ["∞", "\\infty"],
+  ["±", "\\pm "], ["×", "\\times "], ["·", "\\cdot "], ["≤", "\\le "],
+  ["≥", "\\ge "], ["≠", "\\neq "], ["≈", "\\approx "], ["≡", "\\equiv "],
+  ["∝", "\\propto "], ["→", "\\to "], ["↔", "\\leftrightarrow "], ["⇒", "\\Rightarrow "],
+  ["⇌", "\\rightleftharpoons "], ["⊥", "\\perp "], ["∥", "\\parallel "], ["Å", "\\text{Å}"]
+];
 
 // ----------------------------------------------------------------------------
 // Default SKKU DOES 4-Slide Starter Deck & Storage Persistence
@@ -189,6 +1564,7 @@ function wrCreateDefaultDeck() {
   const today = _wrTodayDotDate();
   return {
     template: "skku_does",
+    eqExportMode: "omml", // "omml" (Native PowerPoint Editable) | "hd_png" (Universal Google Slides/Keynote)
     presenter: _wrDefaultPresenter(),
     coverTitle: "Weekly report",
     autoDate: true,
@@ -197,9 +1573,9 @@ function wrCreateDefaultDeck() {
     coverTopics: ["Janus MoSi2N2P2 monolayer with self-defects."],
     autoSyncCoverOutline: true,
     slides: [
-      { id: _wrUid("s"), title: "Simulation models", layout: "auto", blocks: [] },
-      { id: _wrUid("s"), title: "Formation Energies", layout: "auto", blocks: [] },
-      { id: _wrUid("s"), title: "Discussion", layout: "auto", blocks: [] }
+      { id: _wrUid("s"), title: "Simulation models", layout: "auto", notes: "", blocks: [] },
+      { id: _wrUid("s"), title: "Formation Energies", layout: "auto", notes: "", blocks: [] },
+      { id: _wrUid("s"), title: "Discussion", layout: "auto", notes: "", blocks: [] }
     ]
   };
 }
@@ -210,6 +1586,7 @@ function _wrSanitizeDeck(raw) {
   const d = {
     ...base,
     ...raw,
+    eqExportMode: raw.eqExportMode === "hd_png" ? "hd_png" : "omml",
     presenter: String(raw.presenter || base.presenter).trim() || base.presenter,
     coverTitle: String(raw.coverTitle || "Weekly report").trim() || "Weekly report",
     autoDate: raw.autoDate !== false,
@@ -220,6 +1597,7 @@ function _wrSanitizeDeck(raw) {
           id: String(sl.id || _wrUid("s")),
           title: String(sl.title || `Slide ${i + 2}`),
           layout: sl.layout || "auto",
+          notes: String(sl.notes || ""),
           blocks: Array.isArray(sl.blocks) ? sl.blocks.filter(b => b && b.type).map(b => ({
             id: String(b.id || _wrUid("b")),
             ...b
@@ -285,7 +1663,6 @@ function wrSaveDeck(pushCloud = false) {
     console.warn("[WeeklyReportStudio] localStorage quota notice:", e);
   }
 
-  // Keep lightweight summary synced to STATE workspace / profile skills (avoid bloating cloud JSON if > 650 KB)
   try {
     const rawStr = JSON.stringify(d);
     const cloudCopy = rawStr.length <= 650000
@@ -325,9 +1702,77 @@ function _wrScheduleAutoSave() {
   WR_STUDIO.saveTimer = setTimeout(() => wrSaveDeck(false), 600);
 }
 
+function wrUpdateDeckSetting(key, val) {
+  if (!WR_STUDIO.deck) wrLoadDeck();
+  WR_STUDIO.deck[key] = val;
+  _wrScheduleAutoSave();
+  if (key === "eqExportMode" && typeof showToast === "function") {
+    showToast(
+      val === "omml"
+        ? "📐 Export set to Native Editable PowerPoint Equations (OMML)"
+        : "🖼️ Export set to HD 300-DPI Equation Images (Google Slides / Keynote)",
+      "info"
+    );
+  }
+}
+window.wrUpdateDeckSetting = wrUpdateDeckSetting;
+
+// Export / Import Deck JSON Backup
+function wrExportDeckJson() {
+  if (!WR_STUDIO.deck) wrLoadDeck();
+  const safeDate = (WR_STUDIO.deck.reportDate || _wrTodayDotDate()).replace(/[^0-9]+/g, "_");
+  const blob = new Blob([JSON.stringify(WR_STUDIO.deck, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `SKKU_Weekly_Report_Deck_${safeDate}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  if (typeof showToast === "function") showToast("💾 Exported Weekly Report deck (.json backup)!", "success");
+}
+window.wrExportDeckJson = wrExportDeckJson;
+
+function wrImportDeckJson(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ""));
+      if (!parsed || !Array.isArray(parsed.slides)) throw new Error("Invalid Weekly Report JSON structure.");
+      _wrPushUndoSnapshot();
+      WR_STUDIO.deck = _wrSanitizeDeck(parsed);
+      WR_STUDIO.activeSlideIndex = 0;
+      WR_STUDIO.selectedBlockId = null;
+      wrStudioRender();
+      wrSaveDeck(false);
+      if (typeof showToast === "function") showToast(`📂 Loaded deck (${WR_STUDIO.deck.slides.length + 1} slides)!`, "success");
+    } catch (e) {
+      if (typeof showToast === "function") showToast(`Import error: ${e.message}`, "error");
+    }
+  };
+  reader.readAsText(file);
+  inputEl.value = "";
+}
+window.wrImportDeckJson = wrImportDeckJson;
+
 // ----------------------------------------------------------------------------
-// Smart Automatic Layout & Sizing Engine (Shared 1:1 by HTML Preview & PPTX!)
+// Smart Automatic Layout & Free-Canvas Sizing Engine (Shared 1:1 HTML <-> PPTX)
 // ----------------------------------------------------------------------------
+
+function _wrClampRect(r) {
+  const minW = 1.4, minH = 0.72;
+  const maxRight = WR_SLIDE_W - 0.16, maxBot = 6.86;
+  let w = Math.max(minW, Math.min(WR_SLIDE_W - 0.32, Number(r.w) || 5.5));
+  let h = Math.max(minH, Math.min(6.36, Number(r.h) || 2.6));
+  let x = Math.max(0.16, Math.min(maxRight - w, Number(r.x) || 0.28));
+  let y = Math.max(0.48, Math.min(maxBot - h, Number(r.y) || 0.54));
+  return {
+    x: Math.round(x * 100) / 100,
+    y: Math.round(y * 100) / 100,
+    w: Math.round(w * 100) / 100,
+    h: Math.round(h * 100) / 100
+  };
+}
 
 function wrComputeBlockRects(slide) {
   const blocks = Array.isArray(slide?.blocks) ? slide.blocks : [];
@@ -337,7 +1782,21 @@ function wrComputeBlockRects(slide) {
   const X0 = 0.28, Y0 = 0.54, W = 12.773, H = 6.24, GAP = 0.22;
   const layout = slide.layout || "auto";
 
-  // Helper: distribute items in rows of column counts e.g. [2, 2] or [3, 2]
+  // FREE DRAG & RESIZE CANVAS MODE
+  if (layout === "free") {
+    return blocks.map((b, i) => {
+      const def = b.rect && typeof b.rect.x === "number"
+        ? _wrClampRect(b.rect)
+        : _wrClampRect({
+            x: 0.32 + (i % 2) * 6.3,
+            y: 0.58 + Math.floor(i / 2) * 2.95,
+            w: b.type === "equation" ? 7.8 : 6.0,
+            h: b.type === "equation" ? 2.1 : (b.type === "callout" ? 1.85 : 2.8)
+          });
+      return { x: def.x, y: def.y, w: def.w, h: def.h, block: b };
+    });
+  }
+
   const makeGrid = (rowSizes, rowWeights = null) => {
     const rows = rowSizes.length;
     const totalH = H - GAP * (rows - 1);
@@ -360,10 +1819,15 @@ function wrComputeBlockRects(slide) {
   };
 
   if (n === 1) {
+    if (blocks[0].type === "equation") {
+      // Center single equation comfortably on slide
+      const eqH = Math.min(4.6, Math.max(2.6, 2.2 + wrSplitDisplayEquations(blocks[0].tex).length * 0.85));
+      return [{ x: X0 + 0.55, y: Y0 + (H - eqH) / 2, w: W - 1.1, h: eqH, block: blocks[0] }];
+    }
     return [{ x: X0, y: Y0, w: W, h: H, block: blocks[0] }];
   }
 
-  // Respect explicit full-width span blocks first
+  // Respect explicit full-width span blocks in auto mode
   const hasFullSpan = blocks.some(b => b.span === "full");
   if (hasFullSpan && layout === "auto") {
     const groups = [];
@@ -378,12 +1842,14 @@ function wrComputeBlockRects(slide) {
       }
     });
     if (buf.length) groups.push(buf);
-    const rowWeights = groups.map(g => (g.length === 1 && g[0].type === "callout") ? 0.52 : 1);
+    const rowWeights = groups.map(g =>
+      g.length === 1 && (g[0].type === "callout" || g[0].type === "equation") ? 0.56 : 1
+    );
     return makeGrid(groups.map(g => g.length), rowWeights);
   }
 
   if (layout === "top_bottom") {
-    const weights = blocks.map(b => b.type === "callout" ? 0.5 : 1);
+    const weights = blocks.map(b => (b.type === "callout" || b.type === "equation") ? 0.56 : 1);
     return makeGrid(blocks.map(() => 1), weights);
   }
 
@@ -393,9 +1859,38 @@ function wrComputeBlockRects(slide) {
     return makeGrid(rowSizes);
   }
 
+  if (layout === "three_col") {
+    const rowSizes = [];
+    for (let i = 0; i < n; i += 3) rowSizes.push(Math.min(3, n - i));
+    return makeGrid(rowSizes);
+  }
+
   if (layout === "left_img_right_text" && n === 2) {
-    const wL = (W - GAP) * 0.56;
-    const wR = (W - GAP) * 0.44;
+    const wL = (W - GAP) * 0.56, wR = (W - GAP) * 0.44;
+    return [
+      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
+      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
+    ];
+  }
+
+  if (layout === "left_text_right_img" && n === 2) {
+    const wL = (W - GAP) * 0.44, wR = (W - GAP) * 0.56;
+    return [
+      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
+      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
+    ];
+  }
+
+  if (layout === "sidebar_35_65" && n === 2) {
+    const wL = (W - GAP) * 0.35, wR = (W - GAP) * 0.65;
+    return [
+      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
+      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
+    ];
+  }
+
+  if (layout === "wide_65_35" && n === 2) {
+    const wL = (W - GAP) * 0.65, wR = (W - GAP) * 0.35;
     return [
       { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
       { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
@@ -411,9 +1906,19 @@ function wrComputeBlockRects(slide) {
   // SMART AUTO LAYOUT
   if (n === 2) {
     const t0 = blocks[0].type, t1 = blocks[1].type;
-    // Callout / compact text below full visual
     if (t0 === "callout" || t1 === "callout") {
-      return makeGrid([1, 1], t0 === "callout" ? [0.34, 1] : [1, 0.34]);
+      return makeGrid([1, 1], t0 === "callout" ? [0.36, 1] : [1, 0.36]);
+    }
+    if (t0 === "equation" || t1 === "equation") {
+      // Equation stacked cleanly above/below table/bullets, or beside image
+      if (t0 === "image" || t1 === "image") {
+        const w0 = (W - GAP) * (t0 === "image" ? 0.52 : 0.48);
+        return [
+          { x: X0, y: Y0, w: w0, h: H, block: blocks[0] },
+          { x: X0 + w0 + GAP, y: Y0, w: (W - GAP) - w0, h: H, block: blocks[1] }
+        ];
+      }
+      return makeGrid([1, 1], t0 === "equation" ? [0.46, 1] : [1, 0.46]);
     }
     if ((t0 === "image" && t1 !== "image") || (t0 !== "image" && t1 === "image")) {
       const w0 = (W - GAP) * (t0 === "image" ? 0.56 : 0.44);
@@ -423,22 +1928,18 @@ function wrComputeBlockRects(slide) {
         { x: X0 + w0 + GAP, y: Y0, w: w1, h: H, block: blocks[1] }
       ];
     }
-    if (t0 === "table" && t1 === "table") {
-      return makeGrid([1, 1]);
-    }
+    if (t0 === "table" && t1 === "table") return makeGrid([1, 1]);
     return makeGrid([2]);
   }
 
   if (n === 3) {
     const imgCount = blocks.filter(b => b.type === "image").length;
     if (imgCount === 3) return makeGrid([3]);
-    if (blocks[2].type === "callout") return makeGrid([2, 1], [1.45, 0.55]);
+    if (blocks[0].type === "equation") return makeGrid([1, 2], [0.48, 1.32]);
+    if (blocks[2].type === "callout" || blocks[2].type === "equation") return makeGrid([2, 1], [1.4, 0.58]);
     if (blocks[0].type === "callout") return makeGrid([1, 2], [0.55, 1.45]);
     if (blocks[0].type !== "image" && blocks[1].type === "image" && blocks[2].type === "image") {
-      // Text left (42%), 2 images stacked right (58%)
-      const wL = (W - GAP) * 0.42;
-      const wR = (W - GAP) * 0.58;
-      const hHalf = (H - GAP) / 2;
+      const wL = (W - GAP) * 0.42, wR = (W - GAP) * 0.58, hHalf = (H - GAP) / 2;
       return [
         { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
         { x: X0 + wL + GAP, y: Y0, w: wR, h: hHalf, block: blocks[1] },
@@ -475,7 +1976,8 @@ function wrFitImageRect(box, wPx, hPx, hasCaption) {
 }
 
 function wrAutoBulletFontPt(block, box) {
-  const items = Array.isArray(block.items) ? block.items : [];
+  if (Number(block.fontSize) > 0) return Number(block.fontSize);
+  const items = Array.isArray(block.items) ? block.items : String(block.body || "").split(/\r?\n/).filter(Boolean);
   const totalChars = items.reduce((s, t) => s + String(t || "").length, 0);
   const linesEst = items.reduce((s, t) => s + Math.max(1, Math.ceil(String(t || "").length / Math.max(24, box.w * 7.8))), 0);
   const area = box.w * box.h;
@@ -485,7 +1987,16 @@ function wrAutoBulletFontPt(block, box) {
   return 12;
 }
 
-// Compute effective Slide 1 ("Content:") items automatically
+function wrAutoEqFontPt(block, box) {
+  if (Number(block.fontSize) > 0) return Number(block.fontSize);
+  const lines = wrSplitDisplayEquations(block.tex);
+  const maxLen = Math.max(1, ...lines.map(l => l.length));
+  if (box.w >= 10 && maxLen < 65 && lines.length <= 2) return 22;
+  if (box.w >= 7.5 && maxLen < 95 && lines.length <= 2) return 19;
+  if (box.w >= 5.5 && maxLen < 120) return 16.5;
+  return 14.5;
+}
+
 function wrGetCoverContentItems(deck) {
   const topics = (deck.coverTopics || []).map(s => String(s || "").trim()).filter(Boolean);
   const out = [];
@@ -522,7 +2033,6 @@ function wrRenderCoverSlideHtml(deck, opts = {}) {
 
   return `
     <div class="wr-slide-inner wr-cover-slide ${isThumb ? "is-thumb" : ""}" style="background:${WR_TPL.coverBg};">
-      <!-- Left SKKU Lime Green Sidebar -->
       <div class="wr-cover-left" style="width:${_pctX(4.835)}; background:${WR_TPL.limeGreen};">
         <div class="wr-cover-presenter" style="color:${WR_TPL.nameYellow};">${_wrEsc(deck.presenter)}</div>
         <div class="wr-cover-title" style="color:${WR_TPL.titleWhite};">
@@ -530,7 +2040,6 @@ function wrRenderCoverSlideHtml(deck, opts = {}) {
         </div>
       </div>
 
-      <!-- Right Content Area -->
       <div class="wr-cover-right" style="left:${_pctX(4.835)}; width:${_pctX(WR_SLIDE_W - 4.835)};">
         <div class="wr-cover-content-hdr" style="top:${_pctY(0.72)};">Content:</div>
         <div class="wr-cover-content-box" style="left:2.0%; width:94.5%; top:${_pctY(1.129)}; min-height:${_pctY(boxHeightIn)}; border-color:${WR_TPL.limeGreen};">
@@ -542,7 +2051,6 @@ function wrRenderCoverSlideHtml(deck, opts = {}) {
           `).join("") : `<div class="wr-cover-bullet"><span class="wr-bullet-mark">▪</span><span style="opacity:0.5;">Add research topics or slides...</span></div>`}
         </div>
 
-        <!-- Exact SKKU DOES Footer -->
         <div class="wr-cover-footer">
           <div class="wr-cover-logos">
             <img src="${WR_LOGOS.emblem}" alt="SKKU" class="wr-logo-emblem" />
@@ -560,29 +2068,61 @@ function wrRenderCoverSlideHtml(deck, opts = {}) {
   `;
 }
 
-function wrRenderContentBlockHtml(rect, slideIdx, opts = {}) {
+function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
   const b = rect.block;
   const isThumb = Boolean(opts.thumb);
   const isPresent = Boolean(opts.present);
   const isSelected = !isThumb && !isPresent && WR_STUDIO.selectedBlockId === b.id;
   const stylePos = `left:${_pctX(rect.x)}; top:${_pctY(rect.y)}; width:${_pctX(rect.w)}; height:${_pctY(rect.h)};`;
+  const frameCls = b.frame && b.frame !== "none" ? `wr-frame-${b.frame}` : "";
 
   let innerHtml = "";
   if (b.type === "image") {
     const hasCap = Boolean(String(b.caption || "").trim());
     innerHtml = `
-      <div class="wr-blk-img-wrap ${hasCap ? "has-cap" : ""}">
+      <div class="wr-blk-img-wrap ${hasCap ? "has-cap" : ""} ${frameCls}">
         ${b.src
           ? `<img src="${b.src}" alt="${_wrEsc(b.caption || "Figure")}" class="wr-blk-img" draggable="false" />`
           : `<div class="wr-blk-img-missing">🖼️ Image placeholder (paste or upload image)</div>`}
         ${hasCap ? `<div class="wr-blk-img-cap">${wrFormatScientificHtml(b.caption)}</div>` : ""}
       </div>
     `;
+  } else if (b.type === "equation") {
+    const eqPt = wrAutoEqFontPt(b, rect);
+    const eqLines = wrSplitDisplayEquations(b.tex || "E = mc^2");
+    const boxStyle = b.eqStyle || "green";
+    const align = b.align || "center";
+    const tagStr = String(b.eqNumber || "").trim();
+    innerHtml = `
+      <div class="wr-blk-eq-card eq-style-${boxStyle}" style="--wr-eq-pt:${eqPt};">
+        ${b.heading ? `<div class="wr-blk-heading" style="margin-bottom:0.35cqw;">${wrFormatScientificHtml(b.heading)}</div>` : ""}
+        <div class="wr-eq-stage-row align-${align}">
+          <div class="wr-eq-math-wrap">
+            ${eqLines.map(line => `<div class="wr-eq-line">${wrRenderLatexHtml(line, true)}</div>`).join("")}
+          </div>
+          ${tagStr ? `<div class="wr-eq-tag">(${_wrEsc(tagStr.replace(/^\(|\)$/g, ""))})</div>` : ""}
+        </div>
+        ${b.legend ? `<div class="wr-eq-legend">${wrFormatScientificHtml(b.legend)}</div>` : ""}
+      </div>
+    `;
+  } else if (b.type === "text") {
+    const pt = wrAutoBulletFontPt(b, rect);
+    const align = b.align || "left";
+    const lines = String(b.body || "").split(/\r?\n/);
+    innerHtml = `
+      <div class="wr-blk-text-box wr-blk-rich-text ${frameCls}" style="--wr-pt:${pt}; text-align:${align};">
+        ${b.heading ? `<div class="wr-blk-heading">${wrFormatScientificHtml(b.heading)}</div>` : ""}
+        <div class="wr-blk-paragraphs">
+          ${lines.map(l => l.trim() ? `<p>${wrFormatScientificHtml(l)}</p>` : `<p class="is-blank">&nbsp;</p>`).join("")}
+        </div>
+      </div>
+    `;
   } else if (b.type === "bullets") {
     const pt = wrAutoBulletFontPt(b, rect);
+    const align = b.align || "left";
     const items = Array.isArray(b.items) ? b.items : [];
     innerHtml = `
-      <div class="wr-blk-text-box" style="--wr-pt:${pt};">
+      <div class="wr-blk-text-box ${frameCls}" style="--wr-pt:${pt}; text-align:${align};">
         ${b.heading ? `<div class="wr-blk-heading">${wrFormatScientificHtml(b.heading)}</div>` : ""}
         <ul class="wr-blk-bullets">
           ${items.map(it => `<li>${wrFormatScientificHtml(it)}</li>`).join("")}
@@ -592,8 +2132,9 @@ function wrRenderContentBlockHtml(rect, slideIdx, opts = {}) {
   } else if (b.type === "table") {
     const headers = Array.isArray(b.headers) ? b.headers : [];
     const rows = Array.isArray(b.rows) ? b.rows : [];
+    const tPt = Number(b.fontSize) > 0 ? Number(b.fontSize) : 11.5;
     innerHtml = `
-      <div class="wr-blk-table-box">
+      <div class="wr-blk-table-box ${frameCls}" style="--wr-tbl-pt:${tPt};">
         ${b.heading ? `<div class="wr-blk-heading">${wrFormatScientificHtml(b.heading)}</div>` : ""}
         <table class="wr-blk-table">
           ${headers.length ? `<thead><tr>${headers.map(h => `<th>${wrFormatScientificHtml(h)}</th>`).join("")}</tr></thead>` : ""}
@@ -605,8 +2146,9 @@ function wrRenderContentBlockHtml(rect, slideIdx, opts = {}) {
     `;
   } else if (b.type === "callout") {
     const acc = b.accent || "green";
+    const pt = Number(b.fontSize) > 0 ? Number(b.fontSize) : 13;
     innerHtml = `
-      <div class="wr-blk-callout acc-${acc}">
+      <div class="wr-blk-callout acc-${acc}" style="--wr-call-pt:${pt}; text-align:${b.align || "left"};">
         ${b.heading ? `<div class="wr-blk-callout-hdr">${wrFormatScientificHtml(b.heading)}</div>` : ""}
         <div class="wr-blk-callout-body">${String(b.body || "").split(/\r?\n/).map(l => `<div>${wrFormatScientificHtml(l)}</div>`).join("")}</div>
       </div>
@@ -615,16 +2157,32 @@ function wrRenderContentBlockHtml(rect, slideIdx, opts = {}) {
 
   const controlsHtml = (!isThumb && !isPresent) ? `
     <div class="wr-blk-quickbar" onclick="event.stopPropagation()">
-      <button type="button" title="Move left / earlier" onclick="wrMoveBlock(${slideIdx}, '${b.id}', -1)">←</button>
-      <button type="button" title="Move right / later" onclick="wrMoveBlock(${slideIdx}, '${b.id}', 1)">→</button>
-      <button type="button" title="Toggle Auto vs Full-Width Span" onclick="wrToggleBlockSpan(${slideIdx}, '${b.id}')">${b.span === "full" ? "◧ Auto" : "▭ Full"}</button>
+      ${isFreeMode
+        ? `<button type="button" class="wr-drag-grip" title="Drag to move block" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'move')">⋮⋮ Move</button>`
+        : `<button type="button" title="Move left / earlier" onclick="wrMoveBlock(${slideIdx}, '${b.id}', -1)">←</button>
+           <button type="button" title="Move right / later" onclick="wrMoveBlock(${slideIdx}, '${b.id}', 1)">→</button>
+           <button type="button" title="Toggle Auto vs Full-Width Span" onclick="wrToggleBlockSpan(${slideIdx}, '${b.id}')">${b.span === "full" ? "◧ Auto" : "▭ Full"}</button>`}
+      ${b.type === "equation" ? `<button type="button" title="Open Equation Composer" onclick="wrOpenEquationModal({ mode:'block', slideIdx:${slideIdx}, blkId:'${b.id}' })">∑ Edit</button>` : ""}
+      <button type="button" title="Duplicate block" onclick="wrDuplicateBlock(${slideIdx}, '${b.id}')">⧉</button>
       <button type="button" title="Delete block" class="danger" onclick="wrDeleteBlock(${slideIdx}, '${b.id}')">✕</button>
     </div>
+    ${isFreeMode ? `
+      <div class="wr-resize-handle is-se" title="Drag to resize" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'se')"></div>
+      <div class="wr-resize-handle is-e" title="Drag right edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'e')"></div>
+      <div class="wr-resize-handle is-s" title="Drag bottom edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 's')"></div>
+    ` : ""}
   ` : "";
 
+  const dblClickAttr = (!isThumb && !isPresent)
+    ? (b.type === "equation"
+        ? `ondblclick="event.stopPropagation(); wrOpenEquationModal({ mode:'block', slideIdx:${slideIdx}, blkId:'${b.id}' })"`
+        : `ondblclick="event.stopPropagation(); wrFocusSelectedBlockEditor('${b.id}')"`)
+    : "";
+
   return `
-    <div class="wr-blk-slot ${isSelected ? "is-selected" : ""}" style="${stylePos}"
-      ${(!isThumb && !isPresent) ? `onclick="event.stopPropagation(); wrSelectBlock('${b.id}')"` : ""}>
+    <div class="wr-blk-slot ${isSelected ? "is-selected" : ""} ${isFreeMode ? "is-free-mode" : ""}"
+      data-blk-id="${b.id}" style="${stylePos}"
+      ${(!isThumb && !isPresent) ? `onclick="event.stopPropagation(); wrSelectBlock('${b.id}')" ${dblClickAttr}` : ""}>
       ${controlsHtml}
       ${innerHtml}
     </div>
@@ -634,31 +2192,29 @@ function wrRenderContentBlockHtml(rect, slideIdx, opts = {}) {
 function wrRenderContentSlideHtml(slide, slideNum, slideIdx, opts = {}) {
   const isThumb = Boolean(opts.thumb);
   const isPresent = Boolean(opts.present);
+  const isFree = slide.layout === "free";
   const rects = wrComputeBlockRects(slide);
 
   return `
-    <div class="wr-slide-inner wr-content-slide ${isThumb ? "is-thumb" : ""}"
+    <div class="wr-slide-inner wr-content-slide ${isThumb ? "is-thumb" : ""} ${isFree ? "is-free-canvas" : ""}"
       ${(!isThumb && !isPresent) ? `onclick="wrSelectBlock(null)"` : ""}>
-      <!-- Top SKKU Forest Green Header Bar + Golden Yellow Strip -->
       <div class="wr-content-hdr" style="height:${_pctY(0.357)}; background:${WR_TPL.headerGreen};">
         <span class="wr-content-hdr-title">${wrFormatScientificHtml(slide.title || `Slide ${slideNum}`)}</span>
       </div>
       <div class="wr-content-gold" style="top:${_pctY(0.357)}; height:${_pctY(0.042)}; background:${WR_TPL.goldBar};"></div>
 
-      <!-- Auto-Aligned Content Blocks -->
       <div class="wr-content-body">
-        ${rects.length ? rects.map(r => wrRenderContentBlockHtml(r, slideIdx, opts)).join("") : (
+        ${rects.length ? rects.map(r => wrRenderContentBlockHtml(r, slideIdx, isFree, opts)).join("") : (
           (!isThumb && !isPresent) ? `
             <div class="wr-slide-empty-drop">
-              <div style="font-size:26px; margin-bottom:6px;">🖼️ 📝 📊</div>
-              <div style="font-weight:800; font-size:14px; color:#196B24;">Click a button above to add content — or press <kbd>Ctrl+V</kbd> / Drop images directly here</div>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">Images, text bullets, tables &amp; takeaways are automatically aligned, proportioned, and formatted to match the SKKU DOES template.</div>
+              <div style="font-size:24px; margin-bottom:6px;">🖼️ ∑ 📝 📄 📊</div>
+              <div style="font-weight:800; font-size:13.5px; color:#196B24;">Click a button above to add Figures, Equations, Bullets, Text or Tables — or press <kbd>Ctrl+V</kbd> to paste images</div>
+              <div style="font-size:11.8px; color:#64748b; margin-top:4px;">Supports native PowerPoint editable equations (OMML), inline <code>$...$</code> formulas &amp; Free Drag/Resize mode.</div>
             </div>
           ` : ""
         )}
       </div>
 
-      <!-- Exact SKKU DOES Content Slide Footer -->
       <div class="wr-content-footer">
         <img src="${WR_LOGOS.emblem}" alt="SKKU" class="wr-cf-emblem" />
         <div class="wr-cf-line-wrap">
@@ -672,7 +2228,7 @@ function wrRenderContentSlideHtml(slide, slideNum, slideIdx, opts = {}) {
 }
 
 // ----------------------------------------------------------------------------
-// Master Studio UI Render (Filmstrip + 16:9 Stage + Contextual Block Editor)
+// Master Studio UI Render (Filmstrip + 16:9 Stage + Comprehensive Block Editor)
 // ----------------------------------------------------------------------------
 
 function wrStudioRender() {
@@ -687,17 +2243,20 @@ function wrStudioRender() {
     deck.lastUpdated = today;
   }
 
-  // Update top studio pills
   const dateBadge = document.getElementById("wr-top-date-pill");
   if (dateBadge) dateBadge.textContent = `📅 ${deck.reportDate}${deck.autoDate ? " (Auto GMT+9)" : ""}`;
   const countBadge = document.getElementById("wr-top-count-pill");
   if (countBadge) countBadge.textContent = `${deck.slides.length + 1} slides`;
+  const eqModeSel = document.getElementById("wr-eq-export-mode");
+  if (eqModeSel && eqModeSel.value !== (deck.eqExportMode || "omml")) {
+    eqModeSel.value = deck.eqExportMode || "omml";
+  }
+  _wrUpdateUndoButtons();
 
   // 1. Filmstrip Thumbnails
   const filmEl = document.getElementById("wr-filmstrip-list");
   if (filmEl) {
     const thumbs = [];
-    // Slide 1 Cover
     thumbs.push(`
       <div class="wr-thumb-card ${WR_STUDIO.activeSlideIndex === 0 ? "active" : ""}" onclick="wrSelectSlide(0)">
         <div class="wr-thumb-top">
@@ -708,7 +2267,6 @@ function wrStudioRender() {
         <div class="wr-thumb-title">${_wrEsc(deck.coverTitle)} (${_wrEsc(deck.reportDate)})</div>
       </div>
     `);
-    // Slides 2..N
     deck.slides.forEach((sl, sIdx) => {
       const slideIdx = sIdx + 1;
       const isActive = WR_STUDIO.activeSlideIndex === slideIdx;
@@ -724,7 +2282,7 @@ function wrStudioRender() {
             </div>
           </div>
           <div class="wr-thumb-stage">${wrRenderContentSlideHtml(sl, slideIdx + 1, sIdx, { thumb: true })}</div>
-          <div class="wr-thumb-title">${_wrEsc(sl.title || `Slide ${slideIdx + 1}`)} <span style="opacity:0.65;">(${sl.blocks.length})</span></div>
+          <div class="wr-thumb-title">${wrFormatScientificHtml(sl.title || `Slide ${slideIdx + 1}`)} <span style="opacity:0.65;">(${sl.blocks.length})</span></div>
         </div>
       `);
     });
@@ -737,21 +2295,20 @@ function wrStudioRender() {
   const editorEl = document.getElementById("wr-contextual-editor");
 
   if (WR_STUDIO.activeSlideIndex === 0) {
-    // COVER SLIDE
     if (barEl) {
       barEl.innerHTML = `
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="badge badge-amber">Slide 1 / ${deck.slides.length + 1} · Cover &amp; Table of Contents</span>
-          <span style="font-size:12px; color:var(--text-muted);">Automatically syncs date &amp; slide outline in SKKU DOES format</span>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="wrAddSlide('New Section')">➕ Add Content Slide</button>
+        <div class="wr-bar-row">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="badge badge-amber">Slide 1 / ${deck.slides.length + 1} · Cover &amp; Table of Contents</span>
+            <span style="font-size:12px; color:var(--text-muted);">Auto-syncs date, chemical formulas &amp; slide outline in SKKU DOES format</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="wrAddSlide('New Section')">➕ Add Content Slide</button>
+          </div>
         </div>
       `;
     }
-    if (stageEl) {
-      stageEl.innerHTML = wrRenderCoverSlideHtml(deck, { thumb: false });
-    }
+    if (stageEl) stageEl.innerHTML = wrRenderCoverSlideHtml(deck, { thumb: false });
     if (editorEl) {
       editorEl.innerHTML = `
         <div class="wr-editor-card">
@@ -779,56 +2336,77 @@ function wrStudioRender() {
           </div>
           <div class="form-group" style="margin-top:10px; margin-bottom:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-              <label style="margin:0;">Main Research Topic(s) in "Content:" Box (one bullet per line — chemical formulas like <code>MoSi2N2P2</code> auto-format!)</label>
-              <label class="dash-cust-chk" style="margin:0;">
-                <input type="checkbox" ${deck.autoSyncCoverOutline ? "checked" : ""} onchange="wrUpdateCoverField('autoSyncCoverOutline', this.checked)" />
-                <span style="font-size:11.8px;">Auto-sync slide titles below topics</span>
-              </label>
+              <label style="margin:0;">Main Research Topic(s) in "Content:" Box (supports <code>MoSi2N2P2</code> &amp; inline <code>$...$</code> math)</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'wr-cover-topics-ta' })">∑ Insert Formula</button>
+                <label class="dash-cust-chk" style="margin:0;">
+                  <input type="checkbox" ${deck.autoSyncCoverOutline ? "checked" : ""} onchange="wrUpdateCoverField('autoSyncCoverOutline', this.checked)" />
+                  <span style="font-size:11.8px;">Auto-sync slide titles</span>
+                </label>
+              </div>
             </div>
-            <textarea rows="2" oninput="wrUpdateCoverTopics(this.value)"
+            <textarea id="wr-cover-topics-ta" rows="2" oninput="wrUpdateCoverTopics(this.value)"
               placeholder="e.g. Janus MoSi2N2P2 monolayer with self-defects.">${_wrEsc((deck.coverTopics || []).join("\n"))}</textarea>
           </div>
         </div>
       `;
     }
   } else {
-    // CONTENT SLIDE (2..N)
     const sIdx = WR_STUDIO.activeSlideIndex - 1;
     const sl = deck.slides[sIdx];
     if (!sl) {
       WR_STUDIO.activeSlideIndex = 0;
       return wrStudioRender();
     }
+    const isFree = sl.layout === "free";
     if (barEl) {
       barEl.innerHTML = `
-        <div class="wr-stage-title-wrap">
-          <span class="badge badge-green" style="flex-shrink:0;">Slide ${sIdx + 2}</span>
-          <input type="text" id="wr-active-slide-title-inp" class="wr-slide-title-inp"
-            value="${_wrEsc(sl.title)}" placeholder="Slide title (e.g. Simulation models)"
-            oninput="wrUpdateSlideTitle(${sIdx}, this.value)" />
-          <select class="wr-layout-sel" title="Slide Auto-Layout Mode" onchange="wrUpdateSlideLayout(${sIdx}, this.value)">
-            <option value="auto" ${sl.layout === "auto" ? "selected" : ""}>✨ Auto</option>
-            <option value="two_col" ${sl.layout === "two_col" ? "selected" : ""}>◫ 2 Cols</option>
-            <option value="left_img_right_text" ${sl.layout === "left_img_right_text" ? "selected" : ""}>🖼️ Img + Text</option>
-            <option value="top_bottom" ${sl.layout === "top_bottom" ? "selected" : ""}>☰ Stacked</option>
-            <option value="grid" ${sl.layout === "grid" ? "selected" : ""}>⊞ Grid</option>
-          </select>
+        <div class="wr-bar-row">
+          <div class="wr-stage-title-wrap">
+            <span class="badge badge-green" style="flex-shrink:0;">Slide ${sIdx + 2}</span>
+            <input type="text" id="wr-active-slide-title-inp" class="wr-slide-title-inp"
+              value="${_wrEsc(sl.title)}" placeholder="Slide title (supports formulas e.g. Berry Curvature $\\Omega_z$)"
+              oninput="wrUpdateSlideTitle(${sIdx}, this.value)" />
+          </div>
+          <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            <select class="wr-layout-sel" title="Slide Layout & Positioning Mode" onchange="wrUpdateSlideLayout(${sIdx}, this.value)">
+              <option value="auto" ${sl.layout === "auto" ? "selected" : ""}>✨ Auto Layout</option>
+              <option value="two_col" ${sl.layout === "two_col" ? "selected" : ""}>◫ 2 Columns</option>
+              <option value="three_col" ${sl.layout === "three_col" ? "selected" : ""}>⫴ 3 Columns</option>
+              <option value="left_img_right_text" ${sl.layout === "left_img_right_text" ? "selected" : ""}>🖼️ Img + Text (56/44)</option>
+              <option value="left_text_right_img" ${sl.layout === "left_text_right_img" ? "selected" : ""}>📝 Text + Img (44/56)</option>
+              <option value="sidebar_35_65" ${sl.layout === "sidebar_35_65" ? "selected" : ""}>◧ Sidebar (35/65)</option>
+              <option value="wide_65_35" ${sl.layout === "wide_65_35" ? "selected" : ""}>◨ Wide Left (65/35)</option>
+              <option value="top_bottom" ${sl.layout === "top_bottom" ? "selected" : ""}>☰ Stacked</option>
+              <option value="grid" ${sl.layout === "grid" ? "selected" : ""}>⊞ Grid</option>
+              <option value="free" ${sl.layout === "free" ? "selected" : ""}>🎯 Free Drag &amp; Resize</option>
+            </select>
+            <button type="button" class="btn btn-sm ${isFree ? "btn-primary" : "btn-outline"}"
+              onclick="wrUpdateSlideLayout(${sIdx}, '${isFree ? "auto" : "free"}')"
+              title="${isFree ? "Return to automatic alignment" : "Unlock free drag-to-move & resize handles on slide"}">
+              ${isFree ? "✨ Snap Auto" : "🎯 Free Drag"}
+            </button>
+          </div>
         </div>
-        <div class="wr-add-content-btns">
-          <label class="btn btn-primary btn-sm" style="cursor:pointer; margin:0;" title="Upload image(s) or press Ctrl+V to paste directly">
-            🖼️ + Image (Ctrl+V)
-            <input type="file" accept="image/*" multiple style="display:none;" onchange="wrHandleImageFileInput(${sIdx}, this)" />
-          </label>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'bullets')">📝 + Bullets</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'table')">📊 + Table</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'callout')">💡 + Highlight</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFormatSlide(${sIdx})" title="Standardize chemical formulas, symbols &amp; spacing">✨ Format</button>
+        <div class="wr-bar-row wr-bar-insert-row">
+          <div class="wr-add-content-btns">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer; margin:0;" title="Upload image(s) or press Ctrl+V anywhere">
+              🖼️ + Image (Ctrl+V)
+              <input type="file" accept="image/*" multiple style="display:none;" onchange="wrHandleImageFileInput(${sIdx}, this)" />
+            </label>
+            <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrAddBlock(${sIdx}, 'equation')" title="Add publication math equation (native PowerPoint OMML)">∑ + Equation</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'bullets')">📝 + Bullets</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'text')">📄 + Text</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'table')">📊 + Table</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrAddBlock(${sIdx}, 'callout')">💡 + Highlight</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:5px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFormatSlide(${sIdx})" title="Standardize layout, chemical formulas, symbols &amp; spacing">✨ Format Slide</button>
+          </div>
         </div>
       `;
     }
-    if (stageEl) {
-      stageEl.innerHTML = wrRenderContentSlideHtml(sl, sIdx + 2, sIdx, { thumb: false });
-    }
+    if (stageEl) stageEl.innerHTML = wrRenderContentSlideHtml(sl, sIdx + 2, sIdx, { thumb: false });
     if (editorEl) {
       const selBlk = sl.blocks.find(b => b.id === WR_STUDIO.selectedBlockId) || sl.blocks[0] || null;
       if (selBlk && WR_STUDIO.selectedBlockId !== selBlk.id) {
@@ -840,29 +2418,113 @@ function wrStudioRender() {
 }
 window.wrStudioRender = wrStudioRender;
 
+function _wrInlineFormatToolbar(targetId) {
+  return `
+    <div class="wr-inline-fmt-bar">
+      <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${targetId}' })" title="Open Equation Composer &amp; insert inline $...$ formula">∑ Insert Inline Formula</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '**', '**')" title="Bold (**text**)"><strong>B</strong></button>
+      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '*', '*')" title="Italic (*text*)"><em>I</em></button>
+      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '_{', '}')" title="Subscript">x<sub>i</sub></button>
+      <button type="button" class="wr-fmt-chip" onclick="wrWrapSelection('${targetId}', '^{', '}')" title="Superscript">x<sup>2</sup></button>
+      <span class="wr-fmt-sep"></span>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', ' → ')">→</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Å')">Å</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '±')">±</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '≤')">≤</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', '≥')">≥</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Δ')">Δ</button>
+      <button type="button" class="wr-fmt-chip" onclick="wrInsertAtCursor('${targetId}', 'Ω')">Ω</button>
+    </div>
+  `;
+}
+
 function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
+  const notesHtml = `
+    <details class="wr-notes-drawer" ${sl.notes ? "open" : ""}>
+      <summary>🎤 Speaker Notes for Slide ${sIdx + 2} <span style="font-weight:500; color:var(--text-muted);">(exported directly to PowerPoint Presenter Notes)</span></summary>
+      <textarea rows="2" style="margin-top:6px;" oninput="wrUpdateSlideNotes(${sIdx}, this.value)"
+        placeholder="Add talking points, DFT run IDs, or questions to discuss with advisor...">${_wrEsc(sl.notes || "")}</textarea>
+    </details>
+  `;
+
   if (!blk) {
     return `
       <div class="wr-editor-card wr-editor-empty-hint">
-        <span>💡 Tip: Click <strong>🖼️ + Image</strong>, <strong>📝 + Bullets</strong>, <strong>📊 + Table</strong>, or press <strong>Ctrl+V</strong> anywhere to paste screenshots from VESTA, Materials Studio, Origin, or CastAn — they automatically align &amp; resize!</span>
+        <span>💡 Click <strong>🖼️ + Image</strong>, <strong>∑ + Equation</strong>, <strong>📝 + Bullets</strong>, <strong>📄 + Text</strong>, or <strong>📊 + Table</strong> — or press <strong>Ctrl+V</strong> to paste screenshots directly onto the slide.</span>
       </div>
+      ${notesHtml}
     `;
   }
+
   const bIdx = sl.blocks.findIndex(x => x.id === blk.id);
+  const isFree = sl.layout === "free";
+  const iconMap = { image: "🖼️", equation: "∑", bullets: "📝", text: "📄", table: "📊", callout: "💡" };
   const pills = sl.blocks.map((b, i) => {
-    const ico = b.type === "image" ? "🖼️" : (b.type === "table" ? "📊" : (b.type === "callout" ? "💡" : "📝"));
-    const lbl = b.heading || b.caption || `${b.type.charAt(0).toUpperCase() + b.type.slice(1)} ${i + 1}`;
-    return `<button type="button" class="wr-blk-pill ${b.id === blk.id ? "active" : ""}" onclick="wrSelectBlock('${b.id}')">${ico} ${_wrEsc(lbl.slice(0, 26))}</button>`;
+    const ico = iconMap[b.type] || "▪";
+    const lbl = b.heading || b.caption || (b.type === "equation" ? `Eq. ${b.eqNumber || (i + 1)}` : `${b.type.charAt(0).toUpperCase() + b.type.slice(1)} ${i + 1}`);
+    return `<button type="button" class="wr-blk-pill ${b.id === blk.id ? "active" : ""}" onclick="wrSelectBlock('${b.id}')">${ico} ${_wrEsc(lbl.slice(0, 24))}</button>`;
   }).join("");
+
+  // Optional Free-Canvas X/Y/W/H fine control strip
+  const freeGeomStrip = isFree ? (() => {
+    const r = _wrClampRect(blk.rect || wrComputeBlockRects(sl).find(x => x.block.id === blk.id) || { x: 0.3, y: 0.6, w: 6, h: 2.8 });
+    return `
+      <div class="wr-free-geom-bar">
+        <span style="font-size:11px; font-weight:800; color:#196B24;">🎯 Position &amp; Size (inches · 13.33" × 7.5"):</span>
+        <label>X <input type="number" step="0.1" min="0.16" max="11.5" value="${r.x}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'x', this.value)" /></label>
+        <label>Y <input type="number" step="0.1" min="0.48" max="6.1" value="${r.y}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'y', this.value)" /></label>
+        <label>W <input type="number" step="0.1" min="1.4" max="13.0" value="${r.w}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'w', this.value)" /></label>
+        <label>H <input type="number" step="0.1" min="0.72" max="6.36" value="${r.h}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'h', this.value)" /></label>
+        <span style="font-size:11px; color:var(--text-muted);">or drag <strong>⋮⋮ Move</strong> &amp; corner handles directly on the slide</span>
+      </div>
+    `;
+  })() : "";
+
+  // Universal Style Controls (Font Size, Alignment, Frame)
+  const styleControls = blk.type !== "image" ? `
+    <div class="wr-style-strip">
+      <label class="wr-mini-field">
+        <span>Font</span>
+        <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'fontSize', Number(this.value) || 0, true)">
+          <option value="0" ${!blk.fontSize ? "selected" : ""}>Auto</option>
+          ${[11, 12, 13.5, 15, 16.5, 18, 20, 22, 24, 28].map(sz => `<option value="${sz}" ${Number(blk.fontSize) === sz ? "selected" : ""}>${sz} pt</option>`).join("")}
+        </select>
+      </label>
+      ${blk.type !== "table" ? `
+        <label class="wr-mini-field">
+          <span>Align</span>
+          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', this.value, true)">
+            <option value="left" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "left" ? "selected" : ""}>Left</option>
+            <option value="center" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "center" ? "selected" : ""}>Center</option>
+            <option value="right" ${blk.align === "right" ? "selected" : ""}>Right</option>
+          </select>
+        </label>
+      ` : ""}
+      ${(blk.type === "bullets" || blk.type === "text" || blk.type === "table") ? `
+        <label class="wr-mini-field">
+          <span>Frame</span>
+          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
+            <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>Clean Borderless</option>
+            <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Card</option>
+            <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Green Frame</option>
+          </select>
+        </label>
+      ` : ""}
+    </div>
+  ` : "";
 
   let bodyHtml = "";
   if (blk.type === "image") {
+    const capId = `wr-cap-inp-${blk.id}`;
     bodyHtml = `
       <div class="wr-img-editor-row">
         <div class="form-group" style="flex:1; margin-bottom:0;">
-          <label>Figure Caption (auto-centered below image; supports formulas like MoSi2N2P2)</label>
-          <input type="text" value="${_wrEsc(blk.caption || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', this.value)"
-            placeholder="e.g. Fig. 1. Atomic structure of Janus MoSi2N2P2 with V_Mo defect" />
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px;">
+            <label style="margin:0;">Figure Caption (supports chemical formulas &amp; inline <code>$...$</code> math)</label>
+            <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${capId}' })">∑ Insert Formula</button>
+          </div>
+          <input id="${capId}" type="text" value="${_wrEsc(blk.caption || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'caption', this.value)"
+            placeholder="e.g. Fig. 1. Atomic structure &amp; $\\Delta\\rho(z)$ of Janus MoSi2N2P2" />
         </div>
         <div style="display:flex; gap:6px; align-items:flex-end; flex-shrink:0;">
           <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
@@ -873,7 +2535,83 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
         </div>
       </div>
     `;
+  } else if (blk.type === "equation") {
+    const texId = `wr-eq-tex-${blk.id}`;
+    const legId = `wr-eq-leg-${blk.id}`;
+    bodyHtml = `
+      <div class="wr-eq-editor-top">
+        <div class="form-group" style="flex:2 1 200px; margin-bottom:0;">
+          <label>Equation Block Heading (Optional)</label>
+          <input type="text" value="${_wrEsc(blk.heading || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'heading', this.value)"
+            placeholder="e.g. Defect Formation Energy Formalism" />
+        </div>
+        <div class="form-group" style="flex:0 0 110px; margin-bottom:0;">
+          <label>Eq. Number</label>
+          <input type="text" value="${_wrEsc(blk.eqNumber || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'eqNumber', this.value)"
+            placeholder="e.g. 1" />
+        </div>
+        <div class="form-group" style="flex:0 0 165px; margin-bottom:0;">
+          <label>Box Style</label>
+          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'eqStyle', this.value, true)">
+            <option value="green" ${(blk.eqStyle || "green") === "green" ? "selected" : ""}>SKKU Soft Green</option>
+            <option value="white" ${blk.eqStyle === "white" ? "selected" : ""}>Clean White Card</option>
+            <option value="amber" ${blk.eqStyle === "amber" ? "selected" : ""}>Warm Amber Card</option>
+            <option value="bare" ${blk.eqStyle === "bare" ? "selected" : ""}>Borderless Transparent</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="wr-eq-quick-bar">
+        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm wr-btn-eq" onclick="wrOpenEquationModal({ mode:'block', slideIdx:${sIdx}, blkId:'${blk.id}' })">🧮 Full Equation Builder &amp; DFT Presets</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\frac{}{}', 3)">a/b</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '_{i}', 0)">xᵢ</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '^{2}', 0)">x²</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\sqrt{}', 1)">√x</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\sum_{i} ', 0)">∑</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\int_{0}^{\\\\infty} ', 0)">∫</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\frac{\\\\partial }{\\\\partial }', 11)">∂/∂x</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\mathbf{k}', 0)"><b>k</b></button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\Delta ', 0)">Δ</button>
+          <button type="button" class="wr-fmt-chip" onclick="wrInsertTexToken('${texId}', '\\\\Omega ', 0)">Ω</button>
+        </div>
+        <span class="wr-omml-badge" title="Exports as native editable PowerPoint OMML (<a14:m><m:oMath>) with Cambria Math">✅ Native PPTX OMML Compatible</span>
+      </div>
+
+      <div class="form-group" style="margin-bottom:8px;">
+        <label>LaTeX Equation Source (press Enter or use <code>\\\\</code> for multiple stacked equations)</label>
+        <textarea id="${texId}" rows="3" class="wr-code-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'tex', this.value)"
+          placeholder="e.g. E_f[X^q] = E_{\\mathrm{tot}}[X^q] - E_{\\mathrm{tot}}[\\mathrm{bulk}] - \\sum_i n_i \\mu_i">${_wrEsc(blk.tex || "")}</textarea>
+      </div>
+
+      <div class="form-group" style="margin-bottom:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px;">
+          <label style="margin:0;">Variable Legend / Physical Explanation (Optional — supports inline <code>$...$</code>)</label>
+          <button type="button" class="wr-mini-math-btn" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${legId}' })">∑ Insert Inline Formula</button>
+        </div>
+        <input id="${legId}" type="text" value="${_wrEsc(blk.legend || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'legend', this.value)"
+          placeholder="e.g. where $\\mu_i$ is the atomic chemical potential and $q$ is the charge state." />
+      </div>
+    `;
+  } else if (blk.type === "text") {
+    const taId = `wr-txt-ta-${blk.id}`;
+    bodyHtml = `
+      <div class="form-group" style="margin-bottom:8px;">
+        <label>Heading (Optional)</label>
+        <input type="text" value="${_wrEsc(blk.heading || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'heading', this.value)"
+          placeholder="e.g. Methodology Overview" />
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+          <label style="margin:0;">Rich Text Paragraphs (supports <code>**bold**</code>, <code>*italic*</code> &amp; inline <code>$...$</code> equations)</label>
+          ${_wrInlineFormatToolbar(taId)}
+        </div>
+        <textarea id="${taId}" rows="4" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+          placeholder="Write concise paragraphs or annotations. Use $E_g = 0.62\\text{ eV}$ for native PowerPoint inline math.">${_wrEsc(blk.body || "")}</textarea>
+      </div>
+    `;
   } else if (blk.type === "bullets") {
+    const taId = `wr-bul-ta-${blk.id}`;
     bodyHtml = `
       <div class="form-group" style="margin-bottom:8px;">
         <label>Block Heading (Optional)</label>
@@ -881,22 +2619,26 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           placeholder="e.g. Key Simulation Parameters" />
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <label>Bullet Points (one bullet per line — formulas &amp; arrows auto-standardize)</label>
-        <textarea rows="4" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
-          placeholder="4×4×1 supercell with 20 Å vacuum&#10;PBE + DFT-D3 + SOC (cutoff 500 eV)&#10;Defect formation energy E_f depends on chemical potential">${_wrEsc((blk.items || []).join("\n"))}</textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+          <label style="margin:0;">Bullet Points (one bullet per line — supports <code>**bold**</code> &amp; inline <code>$...$</code> math)</label>
+          ${_wrInlineFormatToolbar(taId)}
+        </div>
+        <textarea id="${taId}" rows="4" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
+          placeholder="4×4×1 Janus MoSi2N2P2 supercell with 20 Å vacuum&#10;Rashba parameter $\\alpha_R = 2E_R / k_R$ increases under $E_z > 0$">${_wrEsc((blk.items || []).join("\n"))}</textarea>
       </div>
     `;
   } else if (blk.type === "callout") {
+    const taId = `wr-cal-ta-${blk.id}`;
     bodyHtml = `
       <div class="grid-2" style="gap:10px; margin-bottom:8px;">
         <div class="form-group" style="margin-bottom:0;">
           <label>Highlight Heading</label>
           <input type="text" value="${_wrEsc(blk.heading || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'heading', this.value)"
-            placeholder="e.g. Key Finding / Next Week Plan" />
+            placeholder="e.g. Key Physical Conclusion" />
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label>Accent Style</label>
-          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'accent', this.value)">
+          <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'accent', this.value, true)">
             <option value="green" ${(blk.accent || "green") === "green" ? "selected" : ""}>SKKU Green (Primary Finding)</option>
             <option value="amber" ${blk.accent === "amber" ? "selected" : ""}>Warm Amber (Note / Caution)</option>
             <option value="blue" ${blk.accent === "blue" ? "selected" : ""}>Slate Blue (Next Step)</option>
@@ -904,8 +2646,11 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
         </div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <label>Highlight Content</label>
-        <textarea rows="3" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+          <label style="margin:0;">Highlight Content (supports <code>**bold**</code> &amp; inline <code>$...$</code> math)</label>
+          ${_wrInlineFormatToolbar(taId)}
+        </div>
+        <textarea id="${taId}" rows="3" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
           placeholder="Summarize key conclusion or next-week plan...">${_wrEsc(blk.body || "")}</textarea>
       </div>
     `;
@@ -915,15 +2660,15 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
     bodyHtml = `
       <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
         <div class="form-group" style="flex:1; min-width:200px; margin-bottom:0;">
-          <label>Table Caption / Heading (Optional)</label>
+          <label>Table Caption / Heading (Optional — cells support <code>MoSi2N2P2</code> &amp; <code>$...$</code> math)</label>
           <input type="text" value="${_wrEsc(blk.heading || "")}" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'heading', this.value)"
             placeholder="e.g. Table 1. Calculated defect formation energies" />
         </div>
         <div style="display:flex; gap:5px; flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTableAddRow(${sIdx}, '${blk.id}')">+ Row</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTableAddCol(${sIdx}, '${blk.id}')">+ Col</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrTableImportStructures(${sIdx}, '${blk.id}')" title="Fill table from Crystal Structures DB">💎 Import CIFs</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrTablePasteTsv(${sIdx}, '${blk.id}')" title="Paste Excel / Origin TSV">📋 Paste TSV</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrTableImportStructures(${sIdx}, '${blk.id}')">💎 Import CIFs</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrTablePasteTsv(${sIdx}, '${blk.id}')">📋 Paste TSV</button>
         </div>
       </div>
       <div style="overflow-x:auto;">
@@ -963,20 +2708,333 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           <span style="font-size:12px; font-weight:800; color:var(--text-secondary);">Blocks on Slide ${sIdx + 2}:</span>
           ${pills}
         </div>
-        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-          <button type="button" class="btn btn-outline btn-sm" ${bIdx <= 0 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', -1)">← Left</button>
-          <button type="button" class="btn btn-outline btn-sm" ${bIdx >= sl.blocks.length - 1 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', 1)">Right →</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleBlockSpan(${sIdx}, '${blk.id}')">${blk.span === "full" ? "Width: Full" : "Width: Auto"}</button>
+        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; flex-shrink:0;">
+          ${styleControls}
+          ${!isFree ? `
+            <button type="button" class="btn btn-outline btn-sm" ${bIdx <= 0 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', -1)" title="Move Left">←</button>
+            <button type="button" class="btn btn-outline btn-sm" ${bIdx >= sl.blocks.length - 1 ? "disabled" : ""} onclick="wrMoveBlock(${sIdx}, '${blk.id}', 1)" title="Move Right">→</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="wrToggleBlockSpan(${sIdx}, '${blk.id}')">${blk.span === "full" ? "Width: Full" : "Width: Auto"}</button>
+          ` : ""}
+          <button type="button" class="btn btn-outline btn-sm" onclick="wrDuplicateBlock(${sIdx}, '${blk.id}')" title="Duplicate Block">⧉</button>
           <button type="button" class="btn btn-danger btn-sm" onclick="wrDeleteBlock(${sIdx}, '${blk.id}')">🗑️ Delete</button>
         </div>
       </div>
+      ${freeGeomStrip}
       <div style="margin-top:8px;">${bodyHtml}</div>
     </div>
+    ${notesHtml}
   `;
 }
 
 // ----------------------------------------------------------------------------
-// Slide & Block Mutations (Live Re-Render + Auto-Save)
+// Inline Cursor Formatting Helpers & Scientific Equation Composer Modal
+// ----------------------------------------------------------------------------
+
+function wrInsertAtCursor(elId, snippet) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const s = el.selectionStart ?? el.value.length;
+  const e = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, s) + snippet + el.value.slice(e);
+  const pos = s + snippet.length;
+  el.focus();
+  el.setSelectionRange(pos, pos);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+window.wrInsertAtCursor = wrInsertAtCursor;
+
+function wrWrapSelection(elId, prefix, suffix) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const s = el.selectionStart ?? el.value.length;
+  const e = el.selectionEnd ?? el.value.length;
+  const sel = el.value.slice(s, e) || "text";
+  el.value = el.value.slice(0, s) + prefix + sel + suffix + el.value.slice(e);
+  el.focus();
+  el.setSelectionRange(s + prefix.length, s + prefix.length + sel.length);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+window.wrWrapSelection = wrWrapSelection;
+
+function wrInsertTexToken(elId, snippet, backOff = 0) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const s = el.selectionStart ?? el.value.length;
+  const e = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, s) + snippet + el.value.slice(e);
+  const pos = Math.max(0, s + snippet.length - backOff);
+  el.focus();
+  el.setSelectionRange(pos, pos);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+window.wrInsertTexToken = wrInsertTexToken;
+
+function wrOpenEquationModal(cfg = {}) {
+  const modal = document.getElementById("wr-eq-modal");
+  if (!modal) return;
+  const mode = cfg.mode === "inline" ? "inline" : "block";
+  WR_STUDIO.eqModalState = { ...cfg, mode };
+
+  const titleEl = document.getElementById("wr-eqm-title");
+  const blkMetaEl = document.getElementById("wr-eqm-block-meta");
+  const applyBtn = document.getElementById("wr-eqm-apply-btn");
+  const texEl = document.getElementById("wr-eqm-tex");
+  const numEl = document.getElementById("wr-eqm-num");
+  const hdrEl = document.getElementById("wr-eqm-heading");
+  const legEl = document.getElementById("wr-eqm-legend");
+
+  let initTex = "";
+  let initNum = "";
+  let initHdr = "";
+  let initLeg = "";
+
+  if (mode === "block") {
+    const sl = WR_STUDIO.deck?.slides?.[cfg.slideIdx];
+    const blk = sl?.blocks?.find(b => b.id === cfg.blkId);
+    if (blk) {
+      initTex = blk.tex || "";
+      initNum = blk.eqNumber || "";
+      initHdr = blk.heading || "";
+      initLeg = blk.legend || "";
+    }
+    if (titleEl) titleEl.textContent = "∑ Scientific Equation Composer — Display Equation Block";
+    if (blkMetaEl) blkMetaEl.style.display = "grid";
+    if (applyBtn) applyBtn.textContent = "✔ Apply Equation to Slide";
+  } else {
+    // Inline mode: check if selection inside target input is already wrapped in $...$
+    const target = document.getElementById(cfg.targetId);
+    if (target) {
+      WR_STUDIO.eqModalState.selStart = target.selectionStart ?? target.value.length;
+      WR_STUDIO.eqModalState.selEnd = target.selectionEnd ?? target.value.length;
+      const sel = target.value.slice(WR_STUDIO.eqModalState.selStart, WR_STUDIO.eqModalState.selEnd).trim();
+      if (sel.startsWith("$") && sel.endsWith("$")) initTex = sel.replace(/^\$+|\$+$/g, "").trim();
+      else if (sel) initTex = sel;
+    }
+    if (titleEl) titleEl.textContent = "∑ Insert Inline Scientific Formula ($...$)";
+    if (blkMetaEl) blkMetaEl.style.display = "none";
+    if (applyBtn) applyBtn.textContent = "✔ Insert Inline Formula ($...$)";
+  }
+
+  if (texEl) texEl.value = initTex || (mode === "block" ? WR_EQ_PRESETS[0].tex : "\\alpha_R = \\frac{2E_R}{k_R}");
+  if (numEl) numEl.value = initNum;
+  if (hdrEl) hdrEl.value = initHdr;
+  if (legEl) legEl.value = initLeg;
+
+  // Populate palettes once
+  const stHost = document.getElementById("wr-eqm-pal-structures");
+  if (stHost && !stHost.dataset.built) {
+    stHost.dataset.built = "1";
+    stHost.innerHTML = WR_EQ_STRUCT_KEYS.map(([lbl, tok, back, tip]) =>
+      `<button type="button" class="wr-eqm-key" title="${_wrEsc(tip)}" onclick="wrInsertTexToken('wr-eqm-tex', '${tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}', ${back})">${_wrEsc(lbl)}</button>`
+    ).join("");
+  }
+  const syHost = document.getElementById("wr-eqm-pal-symbols");
+  if (syHost && !syHost.dataset.built) {
+    syHost.dataset.built = "1";
+    syHost.innerHTML = WR_EQ_SYMBOL_KEYS.map(([lbl, tok]) =>
+      `<button type="button" class="wr-eqm-key" title="${_wrEsc(tok)}" onclick="wrInsertTexToken('wr-eqm-tex', '${tok.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}', 0)">${_wrEsc(lbl)}</button>`
+    ).join("");
+  }
+  const prHost = document.getElementById("wr-eqm-pal-presets");
+  if (prHost && !prHost.dataset.built) {
+    prHost.dataset.built = "1";
+    prHost.innerHTML = WR_EQ_PRESETS.map((p, idx) =>
+      `<button type="button" class="wr-eqm-preset" onclick="wrApplyEqPreset(${idx})">${_wrEsc(p.name)}</button>`
+    ).join("");
+  }
+
+  wrSwitchEqPaletteTab("structures");
+  wrUpdateEqModalPreview();
+  modal.classList.add("open");
+  setTimeout(() => texEl?.focus(), 40);
+}
+window.wrOpenEquationModal = wrOpenEquationModal;
+
+function wrCloseEquationModal() {
+  document.getElementById("wr-eq-modal")?.classList.remove("open");
+}
+window.wrCloseEquationModal = wrCloseEquationModal;
+
+function wrSwitchEqPaletteTab(tabId) {
+  ["structures", "symbols", "presets"].forEach(k => {
+    const btn = document.getElementById(`wr-eqm-tab-${k}`);
+    const pane = document.getElementById(`wr-eqm-pal-${k}`);
+    if (btn) btn.classList.toggle("active", k === tabId);
+    if (pane) pane.style.display = k === tabId ? "flex" : "none";
+  });
+}
+window.wrSwitchEqPaletteTab = wrSwitchEqPaletteTab;
+
+function wrApplyEqPreset(idx) {
+  const p = WR_EQ_PRESETS[idx];
+  if (!p) return;
+  const texEl = document.getElementById("wr-eqm-tex");
+  const hdrEl = document.getElementById("wr-eqm-heading");
+  const legEl = document.getElementById("wr-eqm-legend");
+  const numEl = document.getElementById("wr-eqm-num");
+  if (texEl) texEl.value = p.tex;
+  if (WR_STUDIO.eqModalState?.mode === "block") {
+    if (hdrEl && !hdrEl.value.trim()) hdrEl.value = p.name;
+    if (legEl && !legEl.value.trim()) legEl.value = p.legend;
+    if (numEl && !numEl.value.trim()) numEl.value = p.tag;
+  }
+  wrUpdateEqModalPreview();
+}
+window.wrApplyEqPreset = wrApplyEqPreset;
+
+function wrUpdateEqModalPreview() {
+  const tex = document.getElementById("wr-eqm-tex")?.value || "";
+  const num = (document.getElementById("wr-eqm-num")?.value || "").trim();
+  const prevEl = document.getElementById("wr-eqm-preview-math");
+  const numPrev = document.getElementById("wr-eqm-preview-num");
+  const ommlStat = document.getElementById("wr-eqm-omml-status");
+  const isDisp = WR_STUDIO.eqModalState?.mode !== "inline";
+
+  if (prevEl) {
+    const lines = isDisp ? wrSplitDisplayEquations(tex) : [tex];
+    prevEl.innerHTML = lines.length
+      ? lines.map(l => `<div>${wrRenderLatexHtml(l, isDisp)}</div>`).join("")
+      : `<span style="color:#94a3b8; font-size:13px;">Type LaTeX or click a symbol above...</span>`;
+  }
+  if (numPrev) {
+    numPrev.textContent = (isDisp && num) ? `(${num.replace(/^\(|\)$/g, "")})` : "";
+    numPrev.style.display = (isDisp && num) ? "block" : "none";
+  }
+  if (ommlStat) {
+    try {
+      const lines = isDisp ? wrSplitDisplayEquations(tex) : [tex];
+      let nodes = 0;
+      lines.forEach(l => {
+        const xml = wrAstToOmmlInner(wrParseLatexToAst(l), { fontSizePt: 20 });
+        nodes += (xml.match(/<m:/g) || []).length;
+      });
+      ommlStat.textContent = `✅ Native PowerPoint OMML Ready (${nodes} XML math nodes · Editable in PowerPoint)`;
+      ommlStat.style.color = "#196B24";
+    } catch (e) {
+      ommlStat.textContent = `⚠️ Check syntax: ${e.message}`;
+      ommlStat.style.color = "#b45309";
+    }
+  }
+}
+window.wrUpdateEqModalPreview = wrUpdateEqModalPreview;
+
+function wrConfirmEquationModal() {
+  const st = WR_STUDIO.eqModalState;
+  const tex = (document.getElementById("wr-eqm-tex")?.value || "").trim();
+  if (!st || !tex) {
+    if (typeof showToast === "function") showToast("Please enter a formula or choose a preset.", "warn");
+    return;
+  }
+  if (st.mode === "block") {
+    const sl = WR_STUDIO.deck?.slides?.[st.slideIdx];
+    const blk = sl?.blocks?.find(b => b.id === st.blkId);
+    if (blk) {
+      _wrPushUndoSnapshot();
+      blk.tex = tex;
+      blk.eqNumber = (document.getElementById("wr-eqm-num")?.value || "").trim();
+      blk.heading = (document.getElementById("wr-eqm-heading")?.value || "").trim();
+      blk.legend = (document.getElementById("wr-eqm-legend")?.value || "").trim();
+      wrStudioRender();
+      _wrScheduleAutoSave();
+    }
+  } else {
+    const target = document.getElementById(st.targetId);
+    if (target) {
+      const s = st.selStart ?? target.value.length;
+      const e = st.selEnd ?? target.value.length;
+      const wrapped = `$${tex.replace(/\s*\n\s*/g, " ")}$`;
+      target.value = target.value.slice(0, s) + wrapped + target.value.slice(e);
+      target.focus();
+      const pos = s + wrapped.length;
+      target.setSelectionRange(pos, pos);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+  wrCloseEquationModal();
+}
+window.wrConfirmEquationModal = wrConfirmEquationModal;
+
+// ----------------------------------------------------------------------------
+// Free-Canvas Direct Drag-to-Move & Corner/Edge Resize Handles
+// ----------------------------------------------------------------------------
+
+function wrStartBlockDrag(ev, sIdx, blkId, mode) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  const blk = sl?.blocks?.find(b => b.id === blkId);
+  const stageEl = document.getElementById("wr-stage-canvas");
+  if (!sl || !blk || !stageEl) return;
+
+  _wrPushUndoSnapshot();
+  WR_STUDIO.selectedBlockId = blkId;
+  const stageRect = stageEl.getBoundingClientRect();
+  const curRect = _wrClampRect(blk.rect || wrComputeBlockRects(sl).find(r => r.block.id === blkId) || { x: 0.3, y: 0.6, w: 6, h: 2.8 });
+  blk.rect = { ...curRect };
+
+  const slotEl = stageEl.querySelector(`.wr-blk-slot[data-blk-id="${blkId}"]`);
+  const startX = ev.clientX, startY = ev.clientY;
+  const orig = { ...curRect };
+
+  const onMove = (me) => {
+    const dxIn = ((me.clientX - startX) / stageRect.width) * WR_SLIDE_W;
+    const dyIn = ((me.clientY - startY) / stageRect.height) * WR_SLIDE_H;
+    const step = me.shiftKey ? 0.01 : 0.05;
+    const snap = (v) => Math.round(v / step) * step;
+
+    let next = { ...orig };
+    if (mode === "move") {
+      next.x = snap(orig.x + dxIn);
+      next.y = snap(orig.y + dyIn);
+    } else {
+      if (mode === "se" || mode === "e") next.w = snap(orig.w + dxIn);
+      if (mode === "se" || mode === "s") next.h = snap(orig.h + dyIn);
+    }
+    next = _wrClampRect(next);
+    blk.rect = next;
+    if (slotEl) {
+      slotEl.style.left = _pctX(next.x);
+      slotEl.style.top = _pctY(next.y);
+      slotEl.style.width = _pctX(next.w);
+      slotEl.style.height = _pctY(next.h);
+    }
+  };
+
+  const onUp = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    wrStudioRender();
+    _wrScheduleAutoSave();
+  };
+
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+window.wrStartBlockDrag = wrStartBlockDrag;
+
+function wrUpdateBlockRect(sIdx, blkId, prop, val) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  const blk = sl?.blocks?.find(b => b.id === blkId);
+  if (!blk) return;
+  const base = blk.rect || wrComputeBlockRects(sl).find(r => r.block.id === blkId) || { x: 0.3, y: 0.6, w: 6, h: 2.8 };
+  blk.rect = _wrClampRect({ ...base, [prop]: Number(val) });
+  _wrRefreshStageOnly(sIdx);
+  _wrScheduleAutoSave();
+}
+window.wrUpdateBlockRect = wrUpdateBlockRect;
+
+function wrFocusSelectedBlockEditor(blkId) {
+  WR_STUDIO.selectedBlockId = blkId;
+  wrStudioRender();
+  setTimeout(() => {
+    const ed = document.querySelector("#wr-contextual-editor textarea, #wr-contextual-editor input[type='text']");
+    ed?.focus();
+  }, 30);
+}
+window.wrFocusSelectedBlockEditor = wrFocusSelectedBlockEditor;
+
+// ----------------------------------------------------------------------------
+// Slide & Block Mutations (Live Re-Render + Auto-Save + Undo Stack)
 // ----------------------------------------------------------------------------
 
 function wrSelectSlide(idx) {
@@ -1005,7 +3063,6 @@ function wrUpdateCoverField(field, val) {
     WR_STUDIO.deck.reportDate = today;
     WR_STUDIO.deck.lastUpdated = today;
   }
-  // Live update stage & thumbnail without losing input focus for text fields
   if (field === "presenter" || field === "coverTitle") {
     const stageEl = document.getElementById("wr-stage-canvas");
     if (stageEl) stageEl.innerHTML = wrRenderCoverSlideHtml(WR_STUDIO.deck, { thumb: false });
@@ -1033,31 +3090,31 @@ window.wrUpdateCoverTopics = wrUpdateCoverTopics;
 
 function wrAddSlide(defaultTitle = "New Section", preset = null) {
   if (!WR_STUDIO.deck) wrLoadDeck();
+  _wrPushUndoSnapshot();
   const blocks = [];
   if (preset === "table") {
     blocks.push({
-      id: _wrUid("b"),
-      type: "table",
-      heading: "Summary Table",
+      id: _wrUid("b"), type: "table", heading: "Summary Table",
       headers: ["System / Model", "Method", "Key Result", "Notes"],
-      rows: [["MoSi2N2P2 (Pristine)", "PBE + SOC", "E_g = 0.62 eV", "Reference monolayer"]]
+      rows: [["MoSi2N2P2 (Pristine)", "PBE + SOC", "$E_g = 0.62\\text{ eV}$", "Reference monolayer"]]
+    });
+  } else if (preset === "equation") {
+    const p0 = WR_EQ_PRESETS[0];
+    blocks.push({
+      id: _wrUid("b"), type: "equation", heading: p0.name, tex: p0.tex, eqNumber: "1",
+      legend: p0.legend, eqStyle: "green", align: "center", span: "auto"
     });
   } else if (preset === "discussion") {
     blocks.push({
-      id: _wrUid("b"),
-      type: "bullets",
-      heading: "Key Findings & Interpretation",
+      id: _wrUid("b"), type: "bullets", heading: "Key Findings & Interpretation",
       items: ["Summarize major physical trends observed this week.", "Compare calculated properties with literature benchmarks."]
     });
     blocks.push({
-      id: _wrUid("b"),
-      type: "callout",
-      heading: "Next Week Plan",
-      accent: "green",
-      body: "Complete convergence checks and run SOC band/Berry curvature analysis."
+      id: _wrUid("b"), type: "callout", heading: "Next Week Plan", accent: "green",
+      body: "Complete convergence checks and run SOC band & Berry curvature $\\Omega_z(\\mathbf{k})$ analysis."
     });
   }
-  const sl = { id: _wrUid("s"), title: defaultTitle, layout: "auto", blocks };
+  const sl = { id: _wrUid("s"), title: defaultTitle, layout: "auto", notes: "", blocks };
   WR_STUDIO.deck.slides.push(sl);
   WR_STUDIO.activeSlideIndex = WR_STUDIO.deck.slides.length;
   WR_STUDIO.selectedBlockId = blocks[0]?.id || null;
@@ -1071,6 +3128,7 @@ function wrMoveSlide(sIdx, delta) {
   const arr = WR_STUDIO.deck.slides;
   const next = sIdx + delta;
   if (next < 0 || next >= arr.length) return;
+  _wrPushUndoSnapshot();
   const [moved] = arr.splice(sIdx, 1);
   arr.splice(next, 0, moved);
   if (WR_STUDIO.activeSlideIndex === sIdx + 1) WR_STUDIO.activeSlideIndex = next + 1;
@@ -1082,6 +3140,7 @@ window.wrMoveSlide = wrMoveSlide;
 function wrDuplicateSlide(sIdx) {
   const arr = WR_STUDIO.deck.slides;
   if (!arr[sIdx]) return;
+  _wrPushUndoSnapshot();
   const clone = JSON.parse(JSON.stringify(arr[sIdx]));
   clone.id = _wrUid("s");
   clone.title = `${clone.title} (Copy)`;
@@ -1100,6 +3159,7 @@ function wrDeleteSlide(sIdx) {
     if (typeof showToast === "function") showToast("Keep at least 1 content slide in the deck.", "warn");
     return;
   }
+  _wrPushUndoSnapshot();
   arr.splice(sIdx, 1);
   if (WR_STUDIO.activeSlideIndex > arr.length) WR_STUDIO.activeSlideIndex = arr.length;
   WR_STUDIO.selectedBlockId = null;
@@ -1114,12 +3174,11 @@ function wrUpdateSlideTitle(sIdx, title) {
   sl.title = title;
   const hdrTitle = document.querySelector("#wr-stage-canvas .wr-content-hdr-title");
   if (hdrTitle) hdrTitle.innerHTML = wrFormatScientificHtml(title || `Slide ${sIdx + 2}`);
-  // Also sync Slide 1 thumbnail live when Cover auto-sync is ON
   const thumbs = document.querySelectorAll("#wr-filmstrip-list .wr-thumb-card");
   if (thumbs[0]) thumbs[0].querySelector(".wr-thumb-stage").innerHTML = wrRenderCoverSlideHtml(WR_STUDIO.deck, { thumb: true });
   if (thumbs[sIdx + 1]) {
     const tEl = thumbs[sIdx + 1].querySelector(".wr-thumb-title");
-    if (tEl) tEl.innerHTML = `${_wrEsc(title || `Slide ${sIdx + 2}`)} <span style="opacity:0.65;">(${sl.blocks.length})</span>`;
+    if (tEl) tEl.innerHTML = `${wrFormatScientificHtml(title || `Slide ${sIdx + 2}`)} <span style="opacity:0.65;">(${sl.blocks.length})</span>`;
     const stEl = thumbs[sIdx + 1].querySelector(".wr-thumb-stage .wr-content-hdr-title");
     if (stEl) stEl.innerHTML = wrFormatScientificHtml(title || `Slide ${sIdx + 2}`);
   }
@@ -1127,25 +3186,79 @@ function wrUpdateSlideTitle(sIdx, title) {
 }
 window.wrUpdateSlideTitle = wrUpdateSlideTitle;
 
+function wrUpdateSlideNotes(sIdx, notes) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  if (!sl) return;
+  sl.notes = notes;
+  _wrScheduleAutoSave();
+}
+window.wrUpdateSlideNotes = wrUpdateSlideNotes;
+
 function wrUpdateSlideLayout(sIdx, layout) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   if (!sl) return;
+  _wrPushUndoSnapshot();
+  if (layout === "free" && sl.layout !== "free") {
+    // Snapshot current exact auto-layout coordinates into block.rect so nothing jumps!
+    const current = wrComputeBlockRects(sl);
+    current.forEach(r => {
+      r.block.rect = _wrClampRect({ x: r.x, y: r.y, w: r.w, h: r.h });
+    });
+  }
   sl.layout = layout || "auto";
   wrStudioRender();
   _wrScheduleAutoSave();
+  if (layout === "free" && typeof showToast === "function") {
+    showToast("🎯 Free Drag & Resize unlocked — drag ⋮⋮ Move or corner handles to customize layout!", "info");
+  }
 }
 window.wrUpdateSlideLayout = wrUpdateSlideLayout;
 
 function wrAddBlock(sIdx, type, extra = {}) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   if (!sl) return;
+  _wrPushUndoSnapshot();
   let blk = { id: _wrUid("b"), type, span: "auto", ...extra };
-  if (type === "bullets") {
+  if (type === "equation") {
+    const eqCount = sl.blocks.filter(b => b.type === "equation").length + 1;
+    const preset = WR_EQ_PRESETS[(eqCount - 1) % WR_EQ_PRESETS.length];
+    blk = {
+      id: _wrUid("eq"),
+      type: "equation",
+      heading: preset.name,
+      tex: preset.tex,
+      eqNumber: String(eqCount),
+      legend: preset.legend,
+      eqStyle: "green",
+      align: "center",
+      fontSize: 0,
+      span: "auto",
+      ...extra
+    };
+  } else if (type === "bullets") {
     blk = {
       id: _wrUid("b"),
       type: "bullets",
       heading: "Key Points",
-      items: ["First-principles DFT setup (CASTEP / VASP, PBE + SOC)", "Key physical trend observed in this calculation"],
+      items: [
+        "First-principles DFT setup (CASTEP / VASP, PBE + DFT-D3 + SOC)",
+        "Band gap $E_g$ and formation energy $E_f$ benchmarked against literature"
+      ],
+      align: "left",
+      frame: "none",
+      fontSize: 0,
+      span: "auto",
+      ...extra
+    };
+  } else if (type === "text") {
+    blk = {
+      id: _wrUid("txt"),
+      type: "text",
+      heading: "Physical Analysis",
+      body: "Under out-of-plane electric field $E_z$, the broken inversion symmetry induces a strong Rashba splitting $\\alpha_R = 2E_R / k_R$ and finite Berry curvature $\\Omega_z(\\mathbf{k})$.",
+      align: "left",
+      frame: "soft",
+      fontSize: 0,
       span: "auto",
       ...extra
     };
@@ -1154,11 +3267,13 @@ function wrAddBlock(sIdx, type, extra = {}) {
       id: _wrUid("b"),
       type: "table",
       heading: "Calculated Parameters",
-      headers: ["Structure / Defect", "E_g (eV)", "E_f (eV)", "Remarks"],
+      headers: ["Structure / Defect", "$E_g$ (eV)", "$E_f$ (eV)", "Remarks"],
       rows: [
-        ["Pristine MoSi2N2P2", "0.62", "0.00", "Direct gap at K"],
-        ["V_Mo defect", "0.48", "2.15", "Defect states near VBM"]
+        ["Pristine MoSi2N2P2", "0.62", "0.00", "Direct gap at $K$"],
+        ["$V_{\\mathrm{Mo}}$ defect", "0.48", "2.15", "Defect states near VBM"]
       ],
+      frame: "none",
+      fontSize: 0,
       span: "auto",
       ...extra
     };
@@ -1169,9 +3284,20 @@ function wrAddBlock(sIdx, type, extra = {}) {
       heading: "Key Takeaway",
       body: "Summarize the primary scientific conclusion or next-week calculation milestone.",
       accent: "green",
+      align: "left",
+      fontSize: 0,
       span: "auto",
       ...extra
     };
+  }
+  if (sl.layout === "free" && !blk.rect) {
+    const off = (sl.blocks.length % 4) * 0.35;
+    blk.rect = _wrClampRect({
+      x: 0.45 + off,
+      y: 0.72 + off,
+      w: type === "equation" ? 8.2 : 5.8,
+      h: type === "equation" ? 2.2 : (type === "callout" ? 1.85 : 3.0)
+    });
   }
   sl.blocks.push(blk);
   WR_STUDIO.selectedBlockId = blk.id;
@@ -1180,12 +3306,29 @@ function wrAddBlock(sIdx, type, extra = {}) {
 }
 window.wrAddBlock = wrAddBlock;
 
+function wrDuplicateBlock(sIdx, blkId) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  if (!sl) return;
+  const idx = sl.blocks.findIndex(b => b.id === blkId);
+  if (idx < 0) return;
+  _wrPushUndoSnapshot();
+  const clone = JSON.parse(JSON.stringify(sl.blocks[idx]));
+  clone.id = _wrUid("b");
+  if (clone.rect) clone.rect = _wrClampRect({ ...clone.rect, x: clone.rect.x + 0.35, y: clone.rect.y + 0.35 });
+  sl.blocks.splice(idx + 1, 0, clone);
+  WR_STUDIO.selectedBlockId = clone.id;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+}
+window.wrDuplicateBlock = wrDuplicateBlock;
+
 function wrMoveBlock(sIdx, blkId, delta) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   if (!sl) return;
   const i = sl.blocks.findIndex(b => b.id === blkId);
   const next = i + delta;
   if (i < 0 || next < 0 || next >= sl.blocks.length) return;
+  _wrPushUndoSnapshot();
   const [moved] = sl.blocks.splice(i, 1);
   sl.blocks.splice(next, 0, moved);
   wrStudioRender();
@@ -1197,6 +3340,7 @@ function wrToggleBlockSpan(sIdx, blkId) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   const blk = sl?.blocks?.find(b => b.id === blkId);
   if (!blk) return;
+  _wrPushUndoSnapshot();
   blk.span = blk.span === "full" ? "auto" : "full";
   wrStudioRender();
   _wrScheduleAutoSave();
@@ -1206,6 +3350,7 @@ window.wrToggleBlockSpan = wrToggleBlockSpan;
 function wrDeleteBlock(sIdx, blkId) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   if (!sl) return;
+  _wrPushUndoSnapshot();
   sl.blocks = sl.blocks.filter(b => b.id !== blkId);
   if (WR_STUDIO.selectedBlockId === blkId) WR_STUDIO.selectedBlockId = sl.blocks[0]?.id || null;
   wrStudioRender();
@@ -1224,11 +3369,12 @@ function _wrRefreshStageOnly(sIdx) {
   }
 }
 
-function wrUpdateBlockField(sIdx, blkId, field, value) {
+function wrUpdateBlockField(sIdx, blkId, field, value, fullRender = false) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk) return;
   blk[field] = value;
-  _wrRefreshStageOnly(sIdx);
+  if (fullRender) wrStudioRender();
+  else _wrRefreshStageOnly(sIdx);
   _wrScheduleAutoSave();
 }
 window.wrUpdateBlockField = wrUpdateBlockField;
@@ -1256,6 +3402,7 @@ window.wrTableUpdateCell = wrTableUpdateCell;
 function wrTableAddRow(sIdx, blkId) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk) return;
+  _wrPushUndoSnapshot();
   blk.rows.push((blk.headers || []).map(() => ""));
   wrStudioRender();
   _wrScheduleAutoSave();
@@ -1265,6 +3412,7 @@ window.wrTableAddRow = wrTableAddRow;
 function wrTableDelRow(sIdx, blkId, rIdx) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk) return;
+  _wrPushUndoSnapshot();
   blk.rows.splice(rIdx, 1);
   wrStudioRender();
   _wrScheduleAutoSave();
@@ -1274,6 +3422,7 @@ window.wrTableDelRow = wrTableDelRow;
 function wrTableAddCol(sIdx, blkId) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk) return;
+  _wrPushUndoSnapshot();
   blk.headers.push(`Col ${blk.headers.length + 1}`);
   blk.rows.forEach(r => r.push(""));
   wrStudioRender();
@@ -1284,6 +3433,7 @@ window.wrTableAddCol = wrTableAddCol;
 function wrTableDelCol(sIdx, blkId, cIdx) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk || blk.headers.length <= 1) return;
+  _wrPushUndoSnapshot();
   blk.headers.splice(cIdx, 1);
   blk.rows.forEach(r => r.splice(cIdx, 1));
   wrStudioRender();
@@ -1298,8 +3448,9 @@ function wrTableImportStructures(sIdx, blkId) {
     if (typeof showToast === "function") showToast("No crystal structures available in your library yet.", "warn");
     return;
   }
+  _wrPushUndoSnapshot();
   blk.heading = "DFT Calculated Crystal Structures";
-  blk.headers = ["Formula", "Space Group", "Code / Func.", "a, b, c (Å)", "E_g (eV)"];
+  blk.headers = ["Formula", "Space Group", "Code / Func.", "a, b, c (Å)", "$E_g$ (eV)"];
   blk.rows = structs.slice(0, 8).map(s => [
     String(s.chemical_formula || s.name || ""),
     String(s.space_group || s.crystal_system || ""),
@@ -1320,6 +3471,7 @@ function wrTablePasteTsv(sIdx, blkId) {
   if (!raw || !raw.trim()) return;
   const lines = raw.trim().split(/\r?\n/).map(l => l.includes("\t") ? l.split("\t") : l.split(","));
   if (lines.length < 1) return;
+  _wrPushUndoSnapshot();
   const cols = Math.max(...lines.map(r => r.length));
   blk.headers = lines[0].map(c => wrStandardizeScientificText(c));
   while (blk.headers.length < cols) blk.headers.push("");
@@ -1334,7 +3486,7 @@ function wrTablePasteTsv(sIdx, blkId) {
 window.wrTablePasteTsv = wrTablePasteTsv;
 
 // ----------------------------------------------------------------------------
-// Image Upload, Drag-and-Drop & Instant Ctrl+V Clipboard Paste (Auto-Sized!)
+// Image Upload, Drag-and-Drop & Instant Ctrl+V Clipboard Paste
 // ----------------------------------------------------------------------------
 
 function _wrOptimizeImageFile(fileOrBlob, cb) {
@@ -1350,16 +3502,13 @@ function _wrOptimizeImageFile(fileOrBlob, cb) {
         const w = Math.max(1, Math.round((img.width || 800) * scale));
         const h = Math.max(1, Math.round((img.height || 600) * scale));
         const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
+        c.width = w; c.height = h;
         const ctx = c.getContext("2d");
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, w, h);
-        // Preserve PNG transparency for diagrams/screenshots unless very large (> 450 KB)
         let dataUrl = c.toDataURL("image/png");
         if (dataUrl.length > 520000) {
-          // Fill white background before JPEG fallback so transparent PNGs don't turn black
           const c2 = document.createElement("canvas");
           c2.width = w; c2.height = h;
           const ctx2 = c2.getContext("2d");
@@ -1369,7 +3518,7 @@ function _wrOptimizeImageFile(fileOrBlob, cb) {
           dataUrl = c2.toDataURL("image/jpeg", 0.90);
         }
         cb({ src: dataUrl, wPx: w, hPx: h });
-      } catch (e) {
+      } catch (_) {
         cb({ src: rawUrl, wPx: img.width || 800, hPx: img.height || 600 });
       }
     };
@@ -1380,10 +3529,9 @@ function _wrOptimizeImageFile(fileOrBlob, cb) {
 
 function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "") {
   if (!WR_STUDIO.deck) wrLoadDeck();
-  // If user pastes while on Slide 1 (Cover), jump smoothly to Slide 2!
   if (WR_STUDIO.activeSlideIndex === 0) {
     if (!WR_STUDIO.deck.slides.length) {
-      WR_STUDIO.deck.slides.push({ id: _wrUid("s"), title: "Simulation Results", layout: "auto", blocks: [] });
+      WR_STUDIO.deck.slides.push({ id: _wrUid("s"), title: "Simulation Results", layout: "auto", notes: "", blocks: [] });
     }
     WR_STUDIO.activeSlideIndex = 1;
   }
@@ -1391,9 +3539,13 @@ function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "") {
   const sl = WR_STUDIO.deck.slides[sIdx];
   if (!sl) return;
   _wrOptimizeImageFile(blob, ({ src, wPx, hPx }) => {
+    _wrPushUndoSnapshot();
     const figNum = sl.blocks.filter(b => b.type === "image").length + 1;
     const cap = suggestedCaption || `Fig. ${figNum}. ${sl.title || "Result"}`;
     const blk = { id: _wrUid("img"), type: "image", src, wPx, hPx, caption: cap, span: "auto" };
+    if (sl.layout === "free") {
+      blk.rect = _wrClampRect({ x: 0.4, y: 0.65, w: 6.2, h: 4.4 });
+    }
     sl.blocks.push(blk);
     WR_STUDIO.selectedBlockId = blk.id;
     wrStudioRender();
@@ -1421,9 +3573,8 @@ function wrReplaceImageBlock(sIdx, blkId, inputEl) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!file || !blk) return;
   _wrOptimizeImageFile(file, ({ src, wPx, hPx }) => {
-    blk.src = src;
-    blk.wPx = wPx;
-    blk.hPx = hPx;
+    _wrPushUndoSnapshot();
+    blk.src = src; blk.wPx = wPx; blk.hPx = hPx;
     wrStudioRender();
     _wrScheduleAutoSave();
     if (typeof showToast === "function") showToast(`🔄 Replaced figure (${wPx}×${hPx} px)!`, "success");
@@ -1432,43 +3583,58 @@ function wrReplaceImageBlock(sIdx, blkId, inputEl) {
 }
 window.wrReplaceImageBlock = wrReplaceImageBlock;
 
-function wrHandleStageDragOver(ev) {
-  ev.preventDefault();
-  ev.currentTarget.classList.add("is-dragover");
-}
-function wrHandleStageDragLeave(ev) {
-  ev.currentTarget.classList.remove("is-dragover");
-}
+function wrHandleStageDragOver(ev) { ev.preventDefault(); ev.currentTarget.classList.add("is-dragover"); }
+function wrHandleStageDragLeave(ev) { ev.currentTarget.classList.remove("is-dragover"); }
 function wrHandleStageDrop(ev) {
   ev.preventDefault();
   ev.currentTarget.classList.remove("is-dragover");
   const files = Array.from(ev.dataTransfer?.files || []).filter(f => /^image\//i.test(f.type));
   if (!files.length) return;
-  files.forEach(f => {
-    const cleanName = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
-    wrInsertImageBlobOntoActiveSlide(f, cleanName);
-  });
+  files.forEach(f => wrInsertImageBlobOntoActiveSlide(f, f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")));
 }
 window.wrHandleStageDragOver = wrHandleStageDragOver;
 window.wrHandleStageDragLeave = wrHandleStageDragLeave;
 window.wrHandleStageDrop = wrHandleStageDrop;
 
-// Global Ctrl+V Image Paste Listener when Weekly Report tab is active
-function _wrBindGlobalPaste() {
-  if (WR_STUDIO.pasteBound) return;
-  WR_STUDIO.pasteBound = true;
-  document.addEventListener("paste", (ev) => {
-    const pane = document.getElementById("tab-weekly-report");
-    if (!pane || !pane.classList.contains("active")) return;
-    const items = Array.from(ev.clipboardData?.items || []);
-    const imgItems = items.filter(it => it.kind === "file" && /^image\//i.test(it.type));
-    if (!imgItems.length) return; // Allow normal text pasting inside inputs/textareas!
-    ev.preventDefault();
-    imgItems.forEach(it => {
-      const blob = it.getAsFile();
-      if (blob) wrInsertImageBlobOntoActiveSlide(blob, "");
+function _wrBindGlobalHandlers() {
+  if (!WR_STUDIO.pasteBound) {
+    WR_STUDIO.pasteBound = true;
+    document.addEventListener("paste", (ev) => {
+      const pane = document.getElementById("tab-weekly-report");
+      if (!pane || !pane.classList.contains("active")) return;
+      const items = Array.from(ev.clipboardData?.items || []);
+      const imgItems = items.filter(it => it.kind === "file" && /^image\//i.test(it.type));
+      if (!imgItems.length) return;
+      ev.preventDefault();
+      imgItems.forEach(it => { const blob = it.getAsFile(); if (blob) wrInsertImageBlobOntoActiveSlide(blob, ""); });
     });
-  });
+  }
+  if (!WR_STUDIO.keysBound) {
+    WR_STUDIO.keysBound = true;
+    document.addEventListener("keydown", (ev) => {
+      const presentModal = document.getElementById("wr-present-modal");
+      if (presentModal && presentModal.classList.contains("open")) {
+        if (ev.key === "ArrowRight" || ev.key === "PageDown" || ev.key === " ") { ev.preventDefault(); wrStepPresentSlide(1); }
+        else if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); wrStepPresentSlide(-1); }
+        else if (ev.key === "Escape") presentModal.classList.remove("open");
+        return;
+      }
+      const eqModal = document.getElementById("wr-eq-modal");
+      if (eqModal && eqModal.classList.contains("open")) {
+        if (ev.key === "Escape") wrCloseEquationModal();
+        return;
+      }
+      const pane = document.getElementById("tab-weekly-report");
+      if (!pane || !pane.classList.contains("active")) return;
+      const tag = (ev.target?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.shiftKey) {
+        ev.preventDefault(); wrUndo();
+      } else if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === "y" || (ev.key.toLowerCase() === "z" && ev.shiftKey))) {
+        ev.preventDefault(); wrRedo();
+      }
+    });
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -1478,15 +3644,17 @@ function _wrBindGlobalPaste() {
 function wrAutoFormatSlide(sIdx, silent = false) {
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
   if (!sl) return;
+  if (!silent) _wrPushUndoSnapshot();
   sl.title = wrStandardizeScientificText(sl.title || `Slide ${sIdx + 2}`);
-  sl.layout = "auto";
+  if (sl.layout !== "free") sl.layout = "auto";
   (sl.blocks || []).forEach(b => {
-    b.span = "auto";
+    if (sl.layout !== "free") b.span = "auto";
     if (b.heading) b.heading = wrStandardizeScientificText(b.heading);
     if (b.caption) b.caption = wrStandardizeScientificText(b.caption);
+    if (b.legend) b.legend = wrStandardizeScientificText(b.legend);
     if (b.type === "bullets" && Array.isArray(b.items)) {
       b.items = b.items.map(it => wrStandardizeScientificText(it.replace(/^[•▪\-*]\s*/, ""))).filter(Boolean);
-    } else if (b.type === "callout" && b.body) {
+    } else if ((b.type === "callout" || b.type === "text") && b.body) {
       b.body = String(b.body).split(/\r?\n/).map(l => wrStandardizeScientificText(l)).filter(Boolean).join("\n");
     } else if (b.type === "table") {
       b.headers = (b.headers || []).map(h => wrStandardizeScientificText(h));
@@ -1503,6 +3671,7 @@ window.wrAutoFormatSlide = wrAutoFormatSlide;
 
 function wrAutoFormatAllSlides() {
   if (!WR_STUDIO.deck) return;
+  _wrPushUndoSnapshot();
   const d = WR_STUDIO.deck;
   d.coverTitle = wrStandardizeScientificText(d.coverTitle || "Weekly report");
   d.coverTopics = (d.coverTopics || []).map(t => wrStandardizeScientificText(t)).filter(Boolean);
@@ -1534,19 +3703,17 @@ function wrAutoFillFromDb(silent = false) {
   const sched = Array.isArray(window.STATE?.schedule) ? window.STATE.schedule : [];
 
   if (!silent) {
-    // Build fresh structured scientific slides from live database
+    _wrPushUndoSnapshot();
     const topFormula = structs[0]?.chemical_formula || "Janus MoSi2N2P2";
     d.coverTopics = [`${topFormula} first-principles DFT investigation & weekly progress.`];
     const nextSlides = [];
 
-    // Slide 2: Simulation models & Structures table
     const s2Blocks = [];
     if (structs.length) {
       s2Blocks.push({
-        id: _wrUid("b"),
-        type: "table",
+        id: _wrUid("b"), type: "table",
         heading: `Modeled Crystal Structures (${structs.length} systems)`,
-        headers: ["Formula", "Space Group", "Code / Func.", "a, b, c (Å)", "E_g (eV)"],
+        headers: ["Formula", "Space Group", "Code / Func.", "a, b, c (Å)", "$E_g$ (eV)"],
         rows: structs.slice(0, 7).map(s => [
           String(s.chemical_formula || s.name || ""),
           String(s.space_group || s.crystal_system || ""),
@@ -1557,54 +3724,44 @@ function wrAutoFillFromDb(silent = false) {
         span: "auto"
       });
     }
-    nextSlides.push({ id: _wrUid("s"), title: "Simulation models", layout: "auto", blocks: s2Blocks });
+    nextSlides.push({ id: _wrUid("s"), title: "Simulation models", layout: "auto", notes: "", blocks: s2Blocks });
 
-    // Slide 3: Key Results & Literature Benchmark
-    const s3Blocks = [];
+    const p0 = WR_EQ_PRESETS[0];
+    const s3Blocks = [
+      { id: _wrUid("eq"), type: "equation", heading: p0.name, tex: p0.tex, eqNumber: "1", legend: p0.legend, eqStyle: "green", align: "center", span: "auto" }
+    ];
     if (papers.length) {
       s3Blocks.push({
-        id: _wrUid("b"),
-        type: "bullets",
-        heading: "Literature Benchmarking & References",
+        id: _wrUid("b"), type: "bullets", heading: "Literature Benchmarking & References",
         items: papers.slice(0, 5).map(p => `${p.title} — ${p.journal || ""} (${p.year || ""})`),
         span: "auto"
       });
     } else {
       s3Blocks.push({
-        id: _wrUid("b"),
-        type: "bullets",
-        heading: "Calculated Energetics & Electronic Structure",
-        items: structs.slice(0, 5).map(s => `${s.chemical_formula}: ${s.dft_code || "DFT"} (${s.dft_functional || "PBE"}), E_g = ${Number(s.bandgap_ev || 0).toFixed(2)} eV. ${s.notes || ""}`.trim()),
+        id: _wrUid("b"), type: "bullets", heading: "Calculated Energetics & Electronic Structure",
+        items: structs.slice(0, 5).map(s => `${s.chemical_formula}: ${s.dft_code || "DFT"} (${s.dft_functional || "PBE"}), $E_g = ${Number(s.bandgap_ev || 0).toFixed(2)}\\text{ eV}$. ${s.notes || ""}`.trim()),
         span: "auto"
       });
     }
-    nextSlides.push({ id: _wrUid("s"), title: "Formation Energies & Results", layout: "auto", blocks: s3Blocks });
+    nextSlides.push({ id: _wrUid("s"), title: "Formation Energies & Results", layout: "auto", notes: "", blocks: s3Blocks });
 
-    // Slide 4: Discussion & Next Week Schedule
     const upcoming = sched.filter(e => e.status !== "Completed").slice(0, 4);
     nextSlides.push({
-      id: _wrUid("s"),
-      title: "Discussion",
-      layout: "auto",
+      id: _wrUid("s"), title: "Discussion", layout: "auto", notes: "",
       blocks: [
         {
-          id: _wrUid("b"),
-          type: "bullets",
-          heading: "Key Findings & Technical Discussion",
+          id: _wrUid("b"), type: "bullets", heading: "Key Findings & Technical Discussion",
           items: [
             "Structural relaxation converged cleanly across all modeled supercells.",
-            "Compare defect stability and spin-orbit splitting under external electric field."
+            "Compare defect stability and spin-orbit splitting $\\alpha_R$ under external electric field $E_z$."
           ],
           span: "auto"
         },
         {
-          id: _wrUid("b"),
-          type: "callout",
-          heading: "Next Week Plan & Milestones",
-          accent: "green",
+          id: _wrUid("b"), type: "callout", heading: "Next Week Plan & Milestones", accent: "green",
           body: upcoming.length
             ? upcoming.map(e => `• [${e.start_date}] ${e.title} (${e.instrument_or_location || "Lab"})`).join("\n")
-            : "• Complete hybrid functional / SOC band & Berry curvature calculations.\n• Prepare publication-grade figures for manuscript.",
+            : "• Complete hybrid functional / SOC band & Berry curvature $\\Omega_z(\\mathbf{k})$ calculations.\n• Prepare publication-grade figures for manuscript.",
           span: "auto"
         }
       ]
@@ -1615,7 +3772,7 @@ function wrAutoFillFromDb(silent = false) {
     WR_STUDIO.selectedBlockId = null;
     wrAutoFormatAllSlides();
     if (typeof showToast === "function") {
-      showToast("🔄 Auto-filled Weekly Report from Crystal Structures, Literature & Schedule!", "success");
+      showToast("🔄 Auto-filled Weekly Report with structures, equations & schedule!", "success");
     }
   } else {
     wrStudioRender();
@@ -1625,6 +3782,7 @@ window.wrAutoFillFromDb = wrAutoFillFromDb;
 
 function wrResetToTemplate() {
   if (!confirm("Reset Weekly Report to the clean 4-slide SKKU DOES template?")) return;
+  _wrPushUndoSnapshot();
   WR_STUDIO.deck = wrCreateDefaultDeck();
   WR_STUDIO.activeSlideIndex = 0;
   WR_STUDIO.selectedBlockId = null;
@@ -1664,44 +3822,27 @@ function _wrRenderPresentSlide() {
   const idx = WR_STUDIO.presentIndex;
   const total = deck.slides.length + 1;
   if (ind) ind.textContent = `Slide ${idx + 1} / ${total}`;
-  if (idx === 0) {
-    host.innerHTML = wrRenderCoverSlideHtml(deck, { present: true });
-  } else {
+  if (idx === 0) host.innerHTML = wrRenderCoverSlideHtml(deck, { present: true });
+  else {
     const sl = deck.slides[idx - 1];
     host.innerHTML = sl ? wrRenderContentSlideHtml(sl, idx + 1, idx - 1, { present: true }) : "";
   }
 }
 
-document.addEventListener("keydown", (ev) => {
-  const modal = document.getElementById("wr-present-modal");
-  if (!modal || !modal.classList.contains("open")) return;
-  if (ev.key === "ArrowRight" || ev.key === "PageDown" || ev.key === " ") {
-    ev.preventDefault(); wrStepPresentSlide(1);
-  } else if (ev.key === "ArrowLeft" || ev.key === "PageUp") {
-    ev.preventDefault(); wrStepPresentSlide(-1);
-  } else if (ev.key === "Escape") {
-    modal.classList.remove("open");
-  }
-});
-
 // ----------------------------------------------------------------------------
-// Pixel-Faithful SKKU DOES PowerPoint (.pptx) Export via PptxGenJS (LAYOUT_WIDE)
+// Pixel-Faithful SKKU DOES PowerPoint (.pptx) Export with Native OMML Math!
 // ----------------------------------------------------------------------------
 
-function _wrEnsurePptxGenJS() {
-  if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
-  const urls = [
-    "https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
-    "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"
-  ];
+function _wrLoadScript(urls, checkFn) {
+  if (checkFn()) return Promise.resolve();
   return new Promise((resolve, reject) => {
     let idx = 0;
     const tryNext = () => {
-      if (window.PptxGenJS) return resolve(window.PptxGenJS);
-      if (idx >= urls.length) return reject(new Error("PptxGenJS library could not be loaded."));
+      if (checkFn()) return resolve();
+      if (idx >= urls.length) return reject(new Error("Required export library could not be loaded."));
       const s = document.createElement("script");
       s.src = urls[idx++];
-      s.onload = () => window.PptxGenJS ? resolve(window.PptxGenJS) : tryNext();
+      s.onload = () => checkFn() ? resolve() : tryNext();
       s.onerror = tryNext;
       document.head.appendChild(s);
     };
@@ -1709,16 +3850,27 @@ function _wrEnsurePptxGenJS() {
   });
 }
 
+async function _wrEnsureExportLibs() {
+  await _wrLoadScript([
+    "https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js",
+    "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"
+  ], () => Boolean(window.PptxGenJS));
+  await _wrLoadScript([
+    "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js",
+    "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
+  ], () => Boolean(window.JSZip));
+}
+
 async function wrExportPptx() {
   const btn = document.getElementById("export-pptx-btn");
   const prevLabel = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.innerHTML = "⏳ Generating SKKU .pptx..."; }
   try {
-    const PptxGen = await _wrEnsurePptxGenJS();
+    await _wrEnsureExportLibs();
     if (!WR_STUDIO.deck) wrLoadDeck();
     const deck = WR_STUDIO.deck;
+    const eqMode = deck.eqExportMode === "hd_png" ? "hd_png" : "omml";
 
-    // Auto-update date immediately before export when enabled
     const today = _wrTodayDotDate();
     if (deck.autoDate) {
       deck.reportDate = today;
@@ -1729,8 +3881,23 @@ async function wrExportPptx() {
     wrStudioRender();
     wrSaveDeck(false);
 
-    const pptx = new PptxGen();
-    pptx.layout = "LAYOUT_WIDE"; // Exact 13.3333" × 7.5000" matching uploaded SKKU template!
+    // Registry for Native PowerPoint OMML tokens injected via JSZip post-processing
+    const eqEntries = [];
+    const eqCtx = {
+      mode: eqMode,
+      register(tex, opts = {}) {
+        const id = eqEntries.length;
+        const tok = `%%WREQ_${id}%%`;
+        eqEntries.push({
+          id, tok,
+          xml: wrBuildAlternateContentOmmlXml(tex, opts)
+        });
+        return tok;
+      }
+    };
+
+    const pptx = new window.PptxGenJS();
+    pptx.layout = "LAYOUT_WIDE"; // Exact 13.3333" × 7.5000"
     pptx.author = deck.presenter;
     pptx.company = "SKKU Department of Energy Science (DOES)";
     pptx.title = `${deck.coverTitle} (${deck.reportDate})`;
@@ -1745,42 +3912,25 @@ async function wrExportPptx() {
     const s1 = pptx.addSlide();
     s1.background = { color: "FAF9F5" };
 
-    // Left Lime Green Sidebar (x=0, y=0, w=4.835, h=7.500, #8DC63F)
-    s1.addShape(rectShape, {
-      x: 0, y: 0, w: 4.835, h: 7.5,
-      fill: { color: "8DC63F" },
-      line: { type: "none" }
-    });
-
-    // Presenter Name (Bold 28pt Yellow #FFFF00)
+    s1.addShape(rectShape, { x: 0, y: 0, w: 4.835, h: 7.5, fill: { color: "8DC63F" }, line: { type: "none" } });
     s1.addText(deck.presenter, {
       x: 0.16, y: 2.507, w: 4.405, h: 0.55,
-      fontFace: "Arial", fontSize: 28, bold: true, color: "FFFF00",
-      align: "center", valign: "middle"
+      fontFace: "Arial", fontSize: 28, bold: true, color: "FFFF00", align: "center", valign: "middle"
     });
-
-    // Title + Auto Date (Bold 36pt White #FFFFFF)
     s1.addText(`${deck.coverTitle}\n(${deck.reportDate})`, {
       x: 0.16, y: 3.12, w: 4.405, h: 1.98,
-      fontFace: "Arial", fontSize: 36, bold: true, color: "FFFFFF",
-      align: "center", valign: "middle", lineSpacingMultiple: 1.08
+      fontFace: "Arial", fontSize: 36, bold: true, color: "FFFFFF", align: "center", valign: "middle", lineSpacingMultiple: 1.08
     });
-
-    // Right "Content:" Label
     s1.addText("Content:", {
       x: 5.002, y: 0.72, w: 8.025, h: 0.35,
-      fontFace: "Arial", fontSize: 14, bold: true, color: "000000",
-      align: "center", valign: "middle"
+      fontFace: "Arial", fontSize: 14, bold: true, color: "000000", align: "center", valign: "middle"
     });
 
-    // Rounded Outline Green Content Box
     const coverItems = wrGetCoverContentItems(deck);
     const boxH = Math.min(5.25, Math.max(2.55, 0.72 + coverItems.length * 0.44));
     s1.addShape(roundRectShape, {
       x: 5.002, y: 1.129, w: 8.025, h: boxH,
-      rectRadius: 0.14,
-      fill: { color: "FAF9F5" },
-      line: { color: "8DC63F", width: 1.5 }
+      rectRadius: 0.14, fill: { color: "FAF9F5" }, line: { color: "8DC63F", width: 1.5 }
     });
 
     if (coverItems.length) {
@@ -1788,55 +3938,29 @@ async function wrExportPptx() {
       coverItems.forEach((it, idx) => {
         const isSub = it.level === 1;
         const prefix = isSub ? "      –  " : "▪  ";
-        const base = {
-          fontFace: "Arial",
-          fontSize: isSub ? 14 : 16,
-          color: isSub ? "374151" : "000000",
-          bold: false
-        };
+        const base = { fontFace: "Arial", fontSize: isSub ? 14 : 16, color: isSub ? "374151" : "000000", bold: false };
         contentRuns.push({ text: prefix, options: { ...base, bold: !isSub, color: isSub ? "4EA72E" : "000000" } });
-        const lineRuns = wrToPptxRuns(it.text, base);
-        if (idx < coverItems.length - 1) {
-          lineRuns[lineRuns.length - 1].options.breakLine = true;
-        }
+        const lineRuns = wrToPptxRuns(it.text, base, eqCtx);
+        if (idx < coverItems.length - 1) lineRuns[lineRuns.length - 1].options.breakLine = true;
         contentRuns.push(...lineRuns);
       });
       s1.addText(contentRuns, {
         x: 5.26, y: 1.32, w: 7.52, h: boxH - 0.34,
-        valign: "top",
-        paraSpaceAfter: 6,
-        lineSpacingMultiple: 1.22
+        valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.22
       });
     }
 
-    // Slide 1 Footer: SKKU Emblem + Gray Divider + SKKU DOES Full Logo + Green Rule + Last Updated + Page "1"
     s1.addImage({ data: WR_LOGOS.emblem, x: 4.923, y: 6.783, w: 0.699, h: 0.646 });
-    s1.addShape(lineShape, {
-      x: 5.69, y: 6.835, w: 0, h: 0.54,
-      line: { color: "7F7F7F", width: 1 }
-    });
+    s1.addShape(lineShape, { x: 5.69, y: 6.835, w: 0, h: 0.54, line: { color: "7F7F7F", width: 1 } });
     s1.addImage({ data: WR_LOGOS.doesFull, x: 5.775, y: 6.835, w: 2.86, h: 0.558 });
-
-    // Horizontal Green Footer Line
-    s1.addShape(lineShape, {
-      x: 8.75, y: 6.981, w: 4.18, h: 0,
-      line: { color: "4EA72E", width: 1 }
-    });
-
-    // Last updated: YYYY.MM.DD
+    s1.addShape(lineShape, { x: 8.75, y: 6.981, w: 4.18, h: 0, line: { color: "4EA72E", width: 1 } });
     s1.addText([
       { text: "Last updated", options: { fontFace: "Arial", fontSize: 10, italic: true, color: "000000" } },
       { text: `: ${deck.lastUpdated}`, options: { fontFace: "Arial", fontSize: 10, italic: false, color: "000000" } }
-    ], {
-      x: 10.45, y: 6.71, w: 2.48, h: 0.26,
-      align: "right", valign: "bottom"
-    });
-
-    // Slide Number "1"
+    ], { x: 10.45, y: 6.71, w: 2.48, h: 0.26, align: "right", valign: "bottom" });
     s1.addText("1", {
       x: 12.05, y: 7.01, w: 0.88, h: 0.34,
-      fontFace: "Arial", fontSize: 12, color: "595959",
-      align: "right", valign: "middle"
+      fontFace: "Arial", fontSize: 12, color: "595959", align: "right", valign: "middle"
     });
 
     // ========================================================================
@@ -1847,60 +3971,151 @@ async function wrExportPptx() {
       const slide = pptx.addSlide();
       slide.background = { color: "FFFFFF" };
 
-      // Top Forest Green Header Bar (#196B24, h=0.357")
-      slide.addShape(rectShape, {
-        x: 0, y: 0, w: WR_SLIDE_W, h: 0.357,
-        fill: { color: "196B24" },
-        line: { type: "none" }
-      });
+      if (sl.notes && sl.notes.trim() && typeof slide.addNotes === "function") {
+        slide.addNotes(sl.notes.trim());
+      }
 
-      // Header Title (Bold 20pt White)
+      slide.addShape(rectShape, { x: 0, y: 0, w: WR_SLIDE_W, h: 0.357, fill: { color: "196B24" }, line: { type: "none" } });
       slide.addText(wrToPptxRuns(sl.title || `Slide ${slideNum}`, {
         fontFace: "Arial", fontSize: 20, bold: true, color: "FFFFFF"
-      }), {
-        x: 0.16, y: 0.015, w: 12.6, h: 0.33,
-        align: "left", valign: "middle", margin: 0
-      });
+      }, eqCtx), { x: 0.16, y: 0.015, w: 12.6, h: 0.33, align: "left", valign: "middle", margin: 0 });
+      slide.addShape(rectShape, { x: 0, y: 0.357, w: WR_SLIDE_W, h: 0.042, fill: { color: "FFC000" }, line: { type: "none" } });
 
-      // Golden-Yellow Accent Line (#FFC000, 3pt)
-      slide.addShape(rectShape, {
-        x: 0, y: 0.357, w: WR_SLIDE_W, h: 0.042,
-        fill: { color: "FFC000" },
-        line: { type: "none" }
-      });
-
-      // Render Auto-Aligned Blocks using EXACT same coordinate engine as live preview!
       const rects = wrComputeBlockRects(sl);
       rects.forEach(rect => {
         const b = rect.block;
+
+        // Optional subtle/green frame behind bullets/text/table
+        if ((b.type === "bullets" || b.type === "text" || b.type === "table") && b.frame && b.frame !== "none") {
+          slide.addShape(roundRectShape, {
+            x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+            rectRadius: 0.06,
+            fill: { color: b.frame === "green" ? "F8FCF5" : "FAF9F7" },
+            line: { color: b.frame === "green" ? "8DC63F" : "E2E8F0", width: 1.1 }
+          });
+        }
+
         if (b.type === "image" && b.src) {
           const hasCap = Boolean(String(b.caption || "").trim());
           const fit = wrFitImageRect(rect, b.wPx, b.hPx, hasCap);
-          slide.addImage({
-            data: b.src,
-            x: fit.x, y: fit.y, w: fit.w, h: fit.h
-          });
+          slide.addImage({ data: b.src, x: fit.x, y: fit.y, w: fit.w, h: fit.h });
           if (hasCap) {
             slide.addText(wrToPptxRuns(b.caption, {
               fontFace: "Arial", fontSize: 11.5, italic: true, color: "374151"
-            }), {
-              x: rect.x, y: fit.capY, w: rect.w, h: fit.capH,
-              align: "center", valign: "middle", margin: 0
+            }, eqCtx), { x: rect.x, y: fit.capY, w: rect.w, h: fit.capH, align: "center", valign: "middle", margin: 0 });
+          }
+        } else if (b.type === "equation") {
+          const stylePal = {
+            green: { bg: "F7FBF4", border: "8DC63F" },
+            white: { bg: "FFFFFF", border: "CBD5E1" },
+            amber: { bg: "FFFDF5", border: "F59E0B" },
+            bare:  null
+          }[b.eqStyle || "green"];
+          if (stylePal) {
+            slide.addShape(roundRectShape, {
+              x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+              rectRadius: 0.08,
+              fill: { color: stylePal.bg },
+              line: { color: stylePal.border, width: 1.4 }
+            });
+          }
+          const padX = 0.16;
+          let curY = rect.y + 0.10;
+          const hasLeg = Boolean(String(b.legend || "").trim());
+          const legH = hasLeg ? 0.36 : 0;
+
+          if (b.heading) {
+            slide.addText(wrToPptxRuns(b.heading, {
+              fontFace: "Arial", fontSize: 13.5, bold: true, color: "196B24"
+            }, eqCtx), { x: rect.x + padX, y: curY, w: rect.w - padX * 2, h: 0.32, valign: "middle", margin: 0 });
+            curY += 0.34;
+          }
+
+          const eqBoxH = Math.max(0.55, rect.y + rect.h - curY - legH - 0.10);
+          const tagStr = String(b.eqNumber || "").trim();
+          const eqW = rect.w - padX * 2 - (tagStr ? 0.72 : 0);
+          const eqPt = wrAutoEqFontPt(b, rect);
+
+          if (eqMode === "hd_png") {
+            const png = wrRenderLatexToPngDataUrl(b.tex || "", { fontSizePt: eqPt, color: "#111827" });
+            if (png) {
+              const fit = wrFitImageRect({ x: rect.x + padX, y: curY, w: eqW, h: eqBoxH }, png.wPx, png.hPx, false);
+              slide.addImage({ data: png.dataUrl, x: fit.x, y: fit.y, w: fit.w, h: fit.h });
+            }
+          } else {
+            // NATIVE POWERPOINT EDITABLE OMML (<a14:m><m:oMathPara><m:oMath>...)
+            const lines = wrSplitDisplayEquations(b.tex || "");
+            if (lines.length) {
+              const runs = [];
+              lines.forEach((line, li) => {
+                const tok = eqCtx.register(line, { isDisplay: true, fontSizePt: eqPt, color: "111827" });
+                runs.push({
+                  text: tok,
+                  options: {
+                    fontFace: "Cambria Math", fontSize: eqPt, color: "111827",
+                    breakLine: li < lines.length - 1
+                  }
+                });
+              });
+              slide.addText(runs, {
+                x: rect.x + padX, y: curY, w: eqW, h: eqBoxH,
+                align: b.align || "center", valign: "middle", paraSpaceAfter: 8
+              });
+            }
+          }
+
+          if (tagStr) {
+            slide.addText(`(${tagStr.replace(/^\(|\)$/g, "")})`, {
+              x: rect.x + rect.w - padX - 0.68, y: curY, w: 0.68, h: eqBoxH,
+              fontFace: "Cambria Math", fontSize: Math.min(16, eqPt * 0.85), color: "374151",
+              align: "right", valign: "middle", margin: 0
+            });
+          }
+
+          if (hasLeg) {
+            slide.addText(wrToPptxRuns(b.legend, {
+              fontFace: "Arial", fontSize: 11, italic: true, color: "4B5563"
+            }, eqCtx), {
+              x: rect.x + padX, y: rect.y + rect.h - legH - 0.06, w: rect.w - padX * 2, h: legH,
+              align: b.align || "center", valign: "middle", margin: 0
+            });
+          }
+        } else if (b.type === "text") {
+          const pt = wrAutoBulletFontPt(b, rect);
+          const pad = (b.frame && b.frame !== "none") ? 0.14 : 0.04;
+          let curY = rect.y + pad;
+          let availH = Math.max(0.4, rect.h - pad * 2);
+          if (b.heading) {
+            slide.addText(wrToPptxRuns(b.heading, {
+              fontFace: "Arial", fontSize: Math.min(18, pt + 2), bold: true, color: "196B24"
+            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.36, align: b.align || "left", valign: "middle", margin: 0 });
+            curY += 0.38;
+            availH = Math.max(0.4, rect.y + rect.h - curY - pad);
+          }
+          const lines = String(b.body || "").split(/\r?\n/);
+          const runs = [];
+          lines.forEach((l, li) => {
+            const lr = wrToPptxRuns(l || " ", { fontFace: "Arial", fontSize: pt, color: "111827" }, eqCtx);
+            if (li < lines.length - 1) lr[lr.length - 1].options.breakLine = true;
+            runs.push(...lr);
+          });
+          if (runs.length) {
+            slide.addText(runs, {
+              x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: availH,
+              align: b.align || "left", valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.2
             });
           }
         } else if (b.type === "bullets") {
           const pt = wrAutoBulletFontPt(b, rect);
-          let curY = rect.y;
-          let availH = rect.h;
+          const pad = (b.frame && b.frame !== "none") ? 0.14 : 0.04;
+          let curY = rect.y + pad;
+          let availH = Math.max(0.4, rect.h - pad * 2);
           if (b.heading) {
             slide.addText(wrToPptxRuns(b.heading, {
               fontFace: "Arial", fontSize: Math.min(18, pt + 2), bold: true, color: "196B24"
-            }), {
-              x: rect.x, y: curY, w: rect.w, h: 0.38,
-              valign: "middle", margin: 2
-            });
+            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.38, align: b.align || "left", valign: "middle", margin: 2 });
             curY += 0.40;
-            availH = Math.max(0.5, rect.h - 0.40);
+            availH = Math.max(0.5, rect.y + rect.h - curY - pad);
           }
           const items = Array.isArray(b.items) ? b.items : [];
           if (items.length) {
@@ -1908,48 +4123,45 @@ async function wrExportPptx() {
             items.forEach((it, idx) => {
               const base = { fontFace: "Arial", fontSize: pt, color: "111827" };
               runs.push({ text: "▪  ", options: { ...base, color: "196B24", bold: true } });
-              const lineRuns = wrToPptxRuns(it, base);
+              const lineRuns = wrToPptxRuns(it, base, eqCtx);
               if (idx < items.length - 1) lineRuns[lineRuns.length - 1].options.breakLine = true;
               runs.push(...lineRuns);
             });
             slide.addText(runs, {
-              x: rect.x + 0.04, y: curY, w: rect.w - 0.08, h: availH,
-              valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.18
+              x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: availH,
+              align: b.align || "left", valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.18
             });
           }
         } else if (b.type === "table") {
-          let curY = rect.y;
+          const pad = (b.frame && b.frame !== "none") ? 0.10 : 0;
+          let curY = rect.y + pad;
           if (b.heading) {
             slide.addText(wrToPptxRuns(b.heading, {
               fontFace: "Arial", fontSize: 13.5, bold: true, color: "196B24"
-            }), {
-              x: rect.x, y: curY, w: rect.w, h: 0.34,
-              valign: "middle", margin: 2
-            });
+            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.34, valign: "middle", margin: 2 });
             curY += 0.36;
           }
           const headers = Array.isArray(b.headers) ? b.headers : [];
           const rows = Array.isArray(b.rows) ? b.rows : [];
-          const tblFont = (headers.length >= 5 || rows.length >= 6) ? 10.5 : 12;
+          const tblFont = Number(b.fontSize) > 0 ? Number(b.fontSize) : ((headers.length >= 5 || rows.length >= 6) ? 10.5 : 12);
           const tblRows = [];
           if (headers.length) {
             tblRows.push(headers.map(h => ({
-              text: wrToPptxRuns(h, { fontFace: "Arial", fontSize: tblFont, bold: true, color: "FFFFFF" }),
+              text: wrToPptxRuns(h, { fontFace: "Arial", fontSize: tblFont, bold: true, color: "FFFFFF" }, eqCtx),
               options: { fill: { color: "196B24" }, valign: "middle", align: "center" }
             })));
           }
           rows.forEach((r, ri) => {
             tblRows.push(headers.map((_, ci) => ({
-              text: wrToPptxRuns(r[ci] ?? "", { fontFace: "Arial", fontSize: tblFont, color: "111827" }),
+              text: wrToPptxRuns(r[ci] ?? "", { fontFace: "Arial", fontSize: tblFont, color: "111827" }, eqCtx),
               options: { fill: { color: ri % 2 === 0 ? "FFFFFF" : "F4F8F2" }, valign: "middle" }
             })));
           });
           if (tblRows.length) {
             slide.addTable(tblRows, {
-              x: rect.x, y: curY, w: rect.w,
+              x: rect.x + pad, y: curY, w: rect.w - pad * 2,
               border: { pt: 0.75, color: "CBD5E1" },
-              margin: [4, 6, 4, 6],
-              autoPage: false
+              margin: [4, 6, 4, 6], autoPage: false
             });
           }
         } else if (b.type === "callout") {
@@ -1959,33 +4171,29 @@ async function wrExportPptx() {
             blue:  { bg: "F0F9FF", border: "0284C7", hdr: "0369A1" }
           };
           const pal = palMap[b.accent || "green"] || palMap.green;
+          const pt = Number(b.fontSize) > 0 ? Number(b.fontSize) : 13;
           slide.addShape(roundRectShape, {
             x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-            rectRadius: 0.08,
-            fill: { color: pal.bg },
-            line: { color: pal.border, width: 1.5 }
+            rectRadius: 0.08, fill: { color: pal.bg }, line: { color: pal.border, width: 1.5 }
           });
           let cy = rect.y + 0.12;
           if (b.heading) {
             slide.addText(wrToPptxRuns(b.heading, {
               fontFace: "Arial", fontSize: 14, bold: true, color: pal.hdr
-            }), {
-              x: rect.x + 0.18, y: cy, w: rect.w - 0.36, h: 0.34,
-              valign: "middle", margin: 0
-            });
+            }, eqCtx), { x: rect.x + 0.18, y: cy, w: rect.w - 0.36, h: 0.34, align: b.align || "left", valign: "middle", margin: 0 });
             cy += 0.38;
           }
           const lines = String(b.body || "").split(/\r?\n/).filter(Boolean);
           if (lines.length) {
             const runs = [];
             lines.forEach((l, li) => {
-              const r = wrToPptxRuns(l, { fontFace: "Arial", fontSize: 13, color: "1F2937" });
+              const r = wrToPptxRuns(l, { fontFace: "Arial", fontSize: pt, color: "1F2937" }, eqCtx);
               if (li < lines.length - 1) r[r.length - 1].options.breakLine = true;
               runs.push(...r);
             });
             slide.addText(runs, {
               x: rect.x + 0.18, y: cy, w: rect.w - 0.36, h: Math.max(0.4, rect.y + rect.h - cy - 0.12),
-              valign: "top", paraSpaceAfter: 4, lineSpacingMultiple: 1.18
+              align: b.align || "left", valign: "top", paraSpaceAfter: 4, lineSpacingMultiple: 1.18
             });
           }
         }
@@ -1993,26 +4201,60 @@ async function wrExportPptx() {
 
       // Exact SKKU DOES Content Slide Footer
       slide.addImage({ data: WR_LOGOS.emblem, x: 0.04, y: 6.951, w: 0.549, h: 0.510 });
-      slide.addShape(lineShape, {
-        x: 0.722, y: 7.351, w: 11.709, h: 0,
-        line: { color: "4EA72E", width: 1 }
-      });
+      slide.addShape(lineShape, { x: 0.722, y: 7.351, w: 11.709, h: 0, line: { color: "4EA72E", width: 1 } });
       slide.addText(String(slideNum), {
         x: 11.65, y: 7.355, w: 0.78, h: 0.145,
-        fontFace: "Arial", fontSize: 10.5, color: "262626",
-        align: "right", valign: "middle", margin: 0
+        fontFace: "Arial", fontSize: 10.5, color: "262626", align: "right", valign: "middle", margin: 0
       });
       slide.addImage({ data: WR_LOGOS.doesShort, x: 12.557, y: 7.069, w: 0.766, h: 0.412 });
     });
 
     const safeDate = deck.reportDate.replace(/[^0-9]+/g, "_").replace(/^_|_$/g, "") || _wrTodayDotDate().replace(/\./g, "_");
     const fileName = `Weekly_Report_${safeDate}.pptx`;
-    await pptx.writeFile({ fileName });
+
+    // Post-process PPTX archive with JSZip to inject valid Native PowerPoint OMML (<a14:m><m:oMath>)!
+    if (eqEntries.length > 0 && window.JSZip) {
+      const ab = await pptx.write({ outputType: "arraybuffer" });
+      const zip = await window.JSZip.loadAsync(ab);
+      const slideNames = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/i.test(n));
+      const eqById = new Map(eqEntries.map(e => [String(e.id), e]));
+
+      for (const sName of slideNames) {
+        let xml = await zip.file(sName).async("string");
+        if (!xml.includes("%%WREQ_")) continue;
+        // Replace each isolated <a:r>...<a:t>%%WREQ_id%%</a:t></a:r> with valid <mc:AlternateContent><mc:Choice Requires="a14"><a14:m>...</a14:m></mc:Choice><mc:Fallback>...</mc:Fallback></mc:AlternateContent>
+        xml = xml.replace(
+          /<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t(?:\s[^>]*)?>%%WREQ_(\d+)%%<\/a:t><\/a:r>/g,
+          (full, id) => eqById.get(id)?.xml || full
+        );
+        zip.file(sName, xml);
+      }
+
+      const finalBlob = await zip.generateAsync({
+        type: "blob",
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        compression: "DEFLATE"
+      });
+      const url = URL.createObjectURL(finalBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+    } else {
+      await pptx.writeFile({ fileName });
+    }
+
     if (typeof recordUserActivity === "function") {
-      recordUserActivity("Weekly Report", "Exported SKKU DOES PPTX", `Exported ${fileName} (${deck.slides.length + 1} slides).`);
+      recordUserActivity("Weekly Report", "Exported SKKU DOES PPTX", `Exported ${fileName} (${deck.slides.length + 1} slides, ${eqEntries.length} native OMML equations).`);
     }
     if (typeof showToast === "function") {
-      showToast(`📥 Exported ${fileName} (${deck.slides.length + 1} slides in exact SKKU DOES template)!`, "success");
+      const eqNote = eqMode === "hd_png"
+        ? "HD 300-DPI Math PNGs"
+        : (eqEntries.length ? `${eqEntries.length} Native Editable PowerPoint Equations` : "SKKU DOES template");
+      showToast(`📥 Exported ${fileName} (${deck.slides.length + 1} slides · ${eqNote})!`, "success");
     }
   } catch (err) {
     console.error("[WeeklyReportStudio] Export error:", err);
@@ -2023,5 +4265,5 @@ async function wrExportPptx() {
 }
 window.wrExportPptx = wrExportPptx;
 
-// Boot listener
-_wrBindGlobalPaste();
+// Boot global paste & keyboard handlers
+_wrBindGlobalHandlers();
