@@ -19644,7 +19644,7 @@ function initCastepChdiffCanvasEvents() {
         const valStr = val >= 0 ? `+${val.toFixed(5)}` : `\u2212${Math.abs(val).toFixed(5)}`;
         readout.innerHTML =
           `<strong>2D Slice (${geom.plane.toUpperCase()}):</strong> ` +
-          `<strong>${xAxisName} = ${xCoord.toFixed(2)} Å</strong>, <strong>${yAxisName} = ${yCoord.toFixed(2)} Å</strong> • ` +
+          `<strong>${xAxisName} = ${xCoord.toFixed(2)} Å</strong>, <strong>${yAxisName} = ${yCoord.toFixed(2)} Å</strong> · ` +
           `<strong style="color:${signCol};">Δρ(r) = ${valStr} ${geom.unit}</strong> ` +
           `(${val >= 0 ? "Electron Accumulation" : "Electron Depletion"})`;
         return;
@@ -19672,12 +19672,12 @@ function initCastepChdiffCanvasEvents() {
             const d = Math.abs(ly.z - zVal);
             if (d < bestD) { bestD = d; best = ly; }
           });
-          if (best && bestD < 0.85) nearLbl = ` • Nearest Layer: <strong>${best.label}</strong> (${best.z.toFixed(2)} Å)`;
+          if (best && bestD < 0.85) nearLbl = ` · Nearest: <strong>${best.label}</strong> (${best.z.toFixed(2)} Å)`;
         }
         readout.innerHTML =
-          `<strong>z = ${zVal.toFixed(2)} Å</strong> (w=${zFrac.toFixed(3)}) • ` +
-          `<strong>━━ Δρ(z) = ${formatChdiffSciTick(pv, 3)} ${geom.unit}</strong> (${plv >= 0 ? "+" : "\u2212"}${Math.abs(plv).toFixed(4)} e/Å) • ` +
-          `<strong style="color:#6d28d9;">┄┄ ΔQ(z) = ${qv >= 0 ? "+" : "\u2212"}${Math.abs(qv).toFixed(4)} e</strong>${nearLbl}`;
+          `<strong>z = ${zVal.toFixed(2)} Å</strong> (w=${zFrac.toFixed(3)}) · ` +
+          `<span class="chdiff-line-swatch is-solid"></span><strong>Δρ(z) = ${formatChdiffSciTick(pv, 3)} ${geom.unit}</strong> (${plv >= 0 ? "+" : "\u2212"}${Math.abs(plv).toFixed(4)} e/Å) · ` +
+          `<span class="chdiff-line-swatch is-dashed"></span><strong style="color:#6d28d9;">ΔQ(z) = ${qv >= 0 ? "+" : "\u2212"}${Math.abs(qv).toFixed(4)} e</strong>${nearLbl}`;
       }
     });
   });

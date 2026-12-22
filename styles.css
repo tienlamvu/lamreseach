@@ -32940,3 +32940,87 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
     display: none;
   }
 }
+
+
+/* ============================================================================
+   v361: Zero-Jitter Fixed-Height Scientific Plot Readout Bars (All 13 Studios)
+   Prevents vertical/horizontal layout shifts when hovering across plot panels
+   with mixed symbols, box-drawing chars, superscripts/subscripts, or long text.
+   ============================================================================ */
+.castep-plot-readout,
+.pd-plot-readout-bar {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px !important;
+  line-height: 34px !important;
+  padding: 0 12px !important;
+  margin-top: 8px !important;
+  border-radius: 7px !important;
+  background: #fdfaf5 !important;
+  border: 1px solid var(--border-color, #e4d8c8) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace !important;
+  font-size: 11.6px !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #1f1712 !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  box-sizing: border-box !important;
+  contain: layout style !important;
+  overflow-anchor: none !important;
+}
+.castep-plot-readout::-webkit-scrollbar,
+.pd-plot-readout-bar::-webkit-scrollbar {
+  display: none;
+}
+.castep-plot-readout sup,
+.castep-plot-readout sub,
+.pd-plot-readout-bar sup,
+.pd-plot-readout-bar sub,
+.castep-ctrl-pill sup,
+.castep-ctrl-pill sub,
+.castep-elec-summary-strip sup,
+.castep-elec-summary-strip sub {
+  line-height: 0 !important;
+  font-size: 0.76em !important;
+  vertical-align: baseline !important;
+  position: relative !important;
+}
+.castep-plot-readout sup,
+.pd-plot-readout-bar sup,
+.castep-ctrl-pill sup,
+.castep-elec-summary-strip sup {
+  top: -0.35em;
+}
+.castep-plot-readout sub,
+.pd-plot-readout-bar sub,
+.castep-ctrl-pill sub,
+.castep-elec-summary-strip sub {
+  top: 0.22em;
+}
+.castep-plot-readout code,
+.pd-plot-readout-bar code {
+  font-size: inherit !important;
+  line-height: 1 !important;
+  padding: 1px 4px !important;
+  border-radius: 4px;
+  background: rgba(180, 83, 9, 0.08);
+}
+.chdiff-line-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  vertical-align: middle;
+  margin: 0 5px 1px 0;
+}
+.chdiff-line-swatch.is-solid {
+  border-top: 2.2px solid #0f172a;
+}
+.chdiff-line-swatch.is-dashed {
+  border-top: 2.2px dashed #6d28d9;
+}
