@@ -5982,7 +5982,7 @@ function openGoogleCalendarVerificationHelperModal(emailHint = "", errorDetail =
 }
 window.openGoogleCalendarVerificationHelperModal = openGoogleCalendarVerificationHelperModal;
 
-function requestGoogleCalendarToken(targetEmail = "", forceConsent = false) {
+function requestGoogleCalendarToken(targetEmail = "", forceConsent = false, scopeOverride = null) {
   return new Promise((resolve, reject) => {
     const clientId = getGoogleOAuthClientId();
     if (!clientId) {
@@ -5997,7 +5997,7 @@ function requestGoogleCalendarToken(targetEmail = "", forceConsent = false) {
       typeof window.google.accounts.oauth2.initTokenClient === "function"
     ) {
       try {
-        const calScopes = (GOOGLE_OAUTH_CONFIG && GOOGLE_OAUTH_CONFIG.CALENDAR_SCOPES) ? GOOGLE_OAUTH_CONFIG.CALENDAR_SCOPES : "https://www.googleapis.com/auth/calendar.readonly";
+        const calScopes = scopeOverride || ((GOOGLE_OAUTH_CONFIG && GOOGLE_OAUTH_CONFIG.CALENDAR_SCOPES) ? GOOGLE_OAUTH_CONFIG.CALENDAR_SCOPES : "https://www.googleapis.com/auth/calendar");
         const tokenClient = window.google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: calScopes,
@@ -6116,7 +6116,7 @@ const GOOGLE_OAUTH_CONFIG = {
   REVOKE_ENDPOINT: "https://oauth2.googleapis.com/revoke",
   BASIC_SCOPES: "openid email profile",
   SCOPES: "openid email profile",
-  CALENDAR_SCOPES: "https://www.googleapis.com/auth/calendar.readonly",
+  CALENDAR_SCOPES: "https://www.googleapis.com/auth/calendar",
   PROMPT: "select_account"
 };
 
@@ -17023,17 +17023,25 @@ function renderScheduleList() {
             <div class="item-title">${escapeHtml(s.title)}</div>
             <div class="item-meta">
               ${(() => {
+                const isAllDay = typeof CalDateUtils !== "undefined" ? CalDateUtils.isLegacyCorruptedAllDay(s) : Boolean(s.all_day);
                 const isMulti = Boolean(s.end_date && s.end_date !== s.start_date);
+                if (isAllDay && isMulti) {
+                  const diff = typeof CalDateUtils !== "undefined" ? (CalDateUtils.diffDaysIso(s.start_date, s.end_date) + 1) : 2;
+                  return `📅 <strong>${escapeHtml(s.start_date)}</strong> &rarr; <strong>${escapeHtml(s.end_date)}</strong> <span class="badge badge-amber" style="font-size:10px; margin-left:4px;">All day · ${diff} days</span>`;
+                }
+                if (isAllDay) {
+                  return `📅 <strong>${escapeHtml(s.start_date)}</strong> <span class="badge badge-amber" style="font-size:10px; margin-left:4px;">All day</span>`;
+                }
                 if (isMulti) {
                   const d1 = new Date(s.start_date + "T00:00:00");
                   const d2 = new Date(s.end_date + "T00:00:00");
                   const diff = Math.round((d2 - d1) / 86400000) + 1;
-                  return `📅 <strong>${escapeHtml(s.start_date)}</strong> (${escapeHtml(s.start_time || "09:00")}) &rarr; <strong>${escapeHtml(s.end_date)}</strong> (${escapeHtml(s.end_time || "18:00")}) <span class="badge badge-purple" style="font-size:10px; margin-left:4px;">⚡ Multi-Day (${diff} Days)</span>`;
+                  return `📅 <strong>${escapeHtml(s.start_date)}</strong> (${escapeHtml(s.start_time || "09:00")}) &rarr; <strong>${escapeHtml(s.end_date)}</strong> (${escapeHtml(s.end_time || "18:00")}) <span class="badge badge-purple" style="font-size:10px; margin-left:4px;">Multi-day (${diff} days)</span>`;
                 }
                 return `📅 <strong>${escapeHtml(s.start_date)}</strong> (${escapeHtml(s.start_time || "09:00")} – ${escapeHtml(s.end_time || "11:30")})`;
               })()}
               &nbsp;|&nbsp; 📍 ${escapeHtml(s.instrument_or_location || "Lab")}
-              ${(s.syncedWithGoogle || s.googleEventId || (s.event_type || "").includes("Google Calendar")) ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:10px; margin-left:6px;">🌐 Google Calendar Event</span>` : ""}
+              ${(s.syncedWithGoogle || s.googleEventId || (s.event_type || "").includes("Google Calendar")) ? `<span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:10px; margin-left:6px;">🌐 ${escapeHtml(s.googleCalendarName || "Google Calendar")}</span>` : ""}
             </div>
             ${s.description ? `<div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px;">${escapeHtml(s.description)}</div>` : ""}
           </div>
@@ -17541,6 +17549,16 @@ function setScheduleModalParticipants(list) {
   const sug = document.getElementById("sm-participant-suggestions");
   if (sug) sug.style.display = "none";
 }
+
+function getSelectedScheduleParticipantsForSave() {
+  const participants = _smSelectedParticipants.map(p => ({ ...p }));
+  return {
+    participants,
+    emails: resolveParticipantEmails(participants),
+    groups: participants.filter(p => p.type === "group").map(p => p.id)
+  };
+}
+window.getSelectedScheduleParticipantsForSave = getSelectedScheduleParticipantsForSave;
 
 function renderScheduleParticipantsChips() {
   const wrap = document.getElementById("sm-participants-chips");

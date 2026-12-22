@@ -1567,7 +1567,7 @@ function _dashRenderFeeds(cfg, dash, prof) {
             <div style="min-width:0; flex:1 1 200px;">
               <div class="item-title" style="font-size:14px;">${_dashEsc(item.title)}</div>
               <div class="item-meta" style="margin-bottom:4px;">
-                📍 ${_dashEsc(item.instrument_or_location || "Lab/Cluster")} &nbsp;|&nbsp; 🕒 ${_dashEsc(item.start_date)} (${_dashEsc(item.start_time)}–${_dashEsc(item.end_time)})
+                📍 ${_dashEsc(item.instrument_or_location || "Lab/Cluster")} &nbsp;|&nbsp; 🕒 ${_dashEsc(item.start_date)} (${item.all_day ? "All day" : `${_dashEsc(item.start_time || "09:00")}–${_dashEsc(item.end_time || "10:00")}`})
               </div>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
