@@ -20602,6 +20602,13 @@ textarea.dft-ed-code-surface::placeholder {
   background: rgba(255, 255, 255, 0.85);
   color: var(--text-main, #2a1f18);
 }
+#stn-view-tab-bar {
+  gap: 3px;
+}
+#stn-view-tab-bar .sv-view-tab-btn {
+  padding: 5px 8.5px;
+  font-size: 11.2px;
+}
 .sv-view-tab-btn.active {
   background: #ffffff;
   color: var(--primary-hover, #92400e);

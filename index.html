@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=351"
-    onerror="this.href='/static/styles.css?v=351'" />
+  <link rel="stylesheet" href="styles.css?v=352"
+    onerror="this.href='/static/styles.css?v=352'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -8816,22 +8816,29 @@
                   </div>
                 </div>
 
-                <!-- 7-View Analytical Switcher Bar -->
-                <div class="sv-view-tab-bar" id="stn-view-tab-bar" style="flex-wrap:wrap;">
+                <!-- 7-View Analytical Switcher Bar (Clean Single-Row, Unified with Other Tabs) -->
+                <div class="sv-view-tab-bar" id="stn-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-stn-view="summary_4panel"
-                    onclick="setStrainView('summary_4panel')">📊 1. Full Summary (4-in-1)</button>
+                    onclick="setStrainView('summary_4panel')"
+                    title="Full 4-in-1 Summary: Strain Energy, Band Gap, Splitting &amp; Optical Absorption">📊 Summary</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="gap_edges"
-                    onclick="setStrainView('gap_edges')">⚡ 2. Band Gap, Edges &amp; m*</button>
+                    onclick="setStrainView('gap_edges')"
+                    title="Band Gap Eg(ε), Direct/Indirect Transitions, VBM/CBM Deformation Potentials &amp; Effective Mass m*">⚡ Band Gap &amp; m*</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="energy_mech"
-                    onclick="setStrainView('energy_mech')">⚖️ 3. Energy, Stress &amp; Poisson</button>
+                    onclick="setStrainView('energy_mech')"
+                    title="Strain Energy ΔE(ε), Stress–Strain σ(ε), Poisson's Ratio ν &amp; Layer Thickness">⚖️ Energy &amp; Stress</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="splitting_mag"
-                    onclick="setStrainView('splitting_mag')">🌀 4. Splitting, Valley &amp; Mag</button>
+                    onclick="setStrainView('splitting_mag')"
+                    title="Spin/SOC Band Splitting, Valley Polarization, Rashba α_R, Magnetism M(ε) &amp; Γ/K/M Crossover">🌀 Splitting &amp; Mag</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="optics_overlay"
-                    onclick="setStrainView('optics_overlay')">🌈 5. Absorption &amp; Optical Shift</button>
+                    onclick="setStrainView('optics_overlay')"
+                    title="Optical Absorption α(ω), ε₂(ω), Redshift/Blueshift &amp; Static Dielectric Across Strains">🌈 Optics Sweep</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="optics_active"
-                    onclick="setStrainView('optics_active')">🔬 6. Active Optical Suite</button>
+                    onclick="setStrainView('optics_active')"
+                    title="Active Strain 4-Panel Optical Suite: ε₁/ε₂, α(ω), n/k, Reflectivity R &amp; Loss L">🔬 Active Optics</button>
                   <button type="button" class="sv-view-tab-btn" data-stn-view="atomic_shift"
-                    onclick="setStrainView('atomic_shift')">⚛️ 7. Atomic Shift &amp; Strain Map</button>
+                    onclick="setStrainView('atomic_shift')"
+                    title="2×2 Top/Side Atomic Shift &amp; Strain Schematic Map, Per-Atom Δz(ε) &amp; Covalent Pair Bonds">⚛️ Atomic Shift</button>
                 </div>
 
                 <!-- Active Strain Scrubber Bar -->
