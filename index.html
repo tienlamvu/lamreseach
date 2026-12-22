@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=357"
-    onerror="this.href='/static/styles.css?v=357'" />
+  <link rel="stylesheet" href="styles.css?v=358"
+    onerror="this.href='/static/styles.css?v=358'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11899,9 +11899,15 @@
                 Discover peer-reviewed papers, scientists, research topics &amp; journals directly via OpenAlex &amp; Crossref
               </div>
             </div>
-            <button type="button" class="btn btn-outline btn-sm scholar-lib-open-btn" onclick="openScholarLibraryDrawer()">
-              ⭐ My Library (<span id="scholar-library-count">0</span>)
-            </button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleScholarAlertsPanel()"
+                title="Track watched research topics for newly published papers">
+                🔔 Alerts (<span id="scholar-alerts-badge">0</span>)
+              </button>
+              <button type="button" class="btn btn-outline btn-sm scholar-lib-open-btn" onclick="openScholarLibraryDrawer()">
+                ⭐ My Library (<span id="scholar-library-count">0</span>)
+              </button>
+            </div>
           </div>
 
           <div class="scholar-search-bar-row">
@@ -11910,9 +11916,33 @@
               oninput="onScholarQueryInput(this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); triggerScholarSearchSubmit();}" />
             <button type="button" class="btn btn-primary" onclick="triggerScholarSearchSubmit()">🔎 Search</button>
+            <button type="button" class="btn btn-outline" onclick="watchCurrentScholarQuery()" title="Save this query to Live Research Alerts to track newly published papers">🔔 Watch</button>
           </div>
 
           <div id="scholar-history-bar" class="scholar-history-bar"></div>
+
+          <!-- Real-Time Live Sync Bar (Bypass Cache, Auto-Refresh & Crossref Live Merge) -->
+          <div id="scholar-live-strip" class="scholar-live-strip">
+            <span id="scholar-live-indicator" class="scholar-live-pill">
+              <span class="scholar-live-dot"></span><strong>Live API</strong> · Ready · OpenAlex + Crossref Live
+            </span>
+            <div class="scholar-live-controls">
+              <label class="scholar-live-chk" title="Merge newly registered DOIs from Crossref Live alongside OpenAlex">
+                <input type="checkbox" id="scholar-cr-live-chk" checked onchange="setScholarLiveMultiSource(this.checked)" />
+                <span>⚡ Crossref Live</span>
+              </label>
+              <select id="scholar-autorefresh-select" class="form-input scholar-live-select" onchange="setScholarAutoRefresh(this.value)" title="Automatically poll live scholarly APIs for new papers & updated citations">
+                <option value="0" selected>Auto-refresh: Off</option>
+                <option value="60">Auto-refresh: 1 min</option>
+                <option value="300">Auto-refresh: 5 min</option>
+                <option value="900">Auto-refresh: 15 min</option>
+              </select>
+              <button type="button" id="scholar-live-refresh-btn" class="btn btn-outline btn-sm" onclick="forceRefreshScholarLive()"
+                title="Bypass cache and fetch freshest live results from OpenAlex & Crossref">
+                🔄 Refresh Live
+              </button>
+            </div>
+          </div>
 
           <div class="scholar-mode-tabs" role="tablist" aria-label="Scholar Search entity modes">
             <button type="button" class="scholar-mode-btn active" data-sc-mode="papers" role="tab" onclick="switchScholarMode('papers')">📄 Papers</button>
@@ -11920,6 +11950,21 @@
             <button type="button" class="scholar-mode-btn" data-sc-mode="topics" role="tab" onclick="switchScholarMode('topics')">🧭 Topics &amp; Fields</button>
             <button type="button" class="scholar-mode-btn" data-sc-mode="sources" role="tab" onclick="switchScholarMode('sources')">📰 Journals / Venues</button>
           </div>
+        </div>
+
+        <!-- Collapsible Live Research Alerts / Topic Watchlist -->
+        <div id="scholar-alerts-panel" class="card scholar-alerts-card" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <strong style="font-size:14px; color:var(--text-main);">🔔 Live Research Alerts (Topic Watchlist)</strong>
+              <span style="font-size:12px; color:var(--text-muted); margin-left:6px;">Automatically checks OpenAlex live for newly published papers matching your watched queries</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="refreshAllScholarAlerts()">↻ Check all now</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleScholarAlertsPanel(false)">✕ Hide</button>
+            </div>
+          </div>
+          <div id="scholar-alerts-list" style="display:flex; flex-direction:column; gap:7px;"></div>
         </div>
 
         <!-- 2-Column Google Scholar Layout: Filters Sidebar + Results Stream -->
@@ -11937,9 +11982,12 @@
 
               <div id="scholar-paper-filters">
                 <div class="scholar-filter-sec">
-                  <div class="scholar-filter-heading">Publication year</div>
+                  <div class="scholar-filter-heading">Publication date</div>
                   <div class="scholar-year-list">
                     <button type="button" class="scholar-year-btn active" data-yr="any" onclick="setScholarYearPreset('any')">Any time</button>
+                    <button type="button" class="scholar-year-btn" data-yr="7d" onclick="setScholarYearPreset('7d')">⚡ Last 7 days</button>
+                    <button type="button" class="scholar-year-btn" data-yr="30d" onclick="setScholarYearPreset('30d')">⚡ Last 30 days</button>
+                    <button type="button" class="scholar-year-btn" data-yr="90d" onclick="setScholarYearPreset('90d')">⚡ Last 90 days</button>
                     <button type="button" class="scholar-year-btn" data-yr="2026" onclick="setScholarYearPreset('2026')">Since 2026</button>
                     <button type="button" class="scholar-year-btn" data-yr="2025" onclick="setScholarYearPreset('2025')">Since 2025</button>
                     <button type="button" class="scholar-year-btn" data-yr="2022" onclick="setScholarYearPreset('2022')">Since 2022</button>
@@ -15440,10 +15488,10 @@
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"
     onerror="this.src='/static/periodic_studio.js?v=357'"></script>
-  <script src="scholar_service.js?v=357"
-    onerror="this.src='/static/scholar_service.js?v=357'"></script>
-  <script src="scholar_ui.js?v=357"
-    onerror="this.src='/static/scholar_ui.js?v=357'"></script>
+  <script src="scholar_service.js?v=358"
+    onerror="this.src='/static/scholar_service.js?v=358'"></script>
+  <script src="scholar_ui.js?v=358"
+    onerror="this.src='/static/scholar_ui.js?v=358'"></script>
   <script src="dft_theory.js?v=322"
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=335"

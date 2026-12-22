@@ -31698,3 +31698,122 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
     flex-wrap: wrap;
   }
 }
+
+
+/* ---------- Scholar Search Real-Time Live Sync & Research Alerts (v358) ---------- */
+.scholar-live-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: #fbfaf7;
+  border: 1px solid var(--border-color);
+}
+.scholar-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.8px;
+  color: #334155;
+}
+.scholar-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.22);
+  flex-shrink: 0;
+}
+.scholar-live-dot.is-auto {
+  animation: scholarLivePulse 1.8s ease-in-out infinite;
+}
+@keyframes scholarLivePulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.06); }
+}
+.scholar-live-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scholar-live-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.8px;
+  font-weight: 700;
+  color: #78350f;
+  cursor: pointer;
+}
+.scholar-live-select {
+  width: auto !important;
+  font-size: 11.8px !important;
+  padding: 4px 8px !important;
+  height: 29px;
+}
+.scholar-alerts-card {
+  margin-bottom: 14px;
+  background: #fffbeb !important;
+  border-color: #fcd34d !important;
+}
+.scholar-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #f1ebe0;
+}
+.scholar-alert-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.scholar-alert-count-pill.has-new {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.scholar-card.is-live-new {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.14);
+}
+.scholar-new-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 10.5px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+.scholar-cr-live-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+#scholar-alerts-badge.has-unread {
+  color: #15803d;
+  font-weight: 800;
+}

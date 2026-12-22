@@ -10,12 +10,31 @@
   "use strict";
 
   const OA_BASE = "https://api.openalex.org";
+  const CR_BASE = "https://api.crossref.org";
   const OA_MAILTO = "lamvt.skku@gmail.com";
   const LIB_STORAGE_KEY = "matsci_scholar_library_v1";
   const HIST_STORAGE_KEY = "matsci_scholar_history_v1";
+  const ALERTS_STORAGE_KEY = "matsci_scholar_alerts_v1";
 
   const _cache = new Map();
-  const CACHE_TTL_MS = 5 * 60 * 1000;
+  const CACHE_TTL_MS = 2 * 60 * 1000; // Shorter 2-min TTL; bypassed completely when forceLive=true
+
+  function _isoDaysAgo(days) {
+    const d = new Date(Date.now() - days * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function _decodeHtmlEntities(str) {
+    return String(str || "")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
 
   function _cleanOaId(raw) {
     const s = String(raw || "").trim();
@@ -46,20 +65,23 @@
     return pairs.map(p => p[1]).join(" ").replace(/\s+/g, " ").trim();
   }
 
-  async function _fetchJson(url, timeoutMs = 12000) {
+  async function _fetchJson(url, timeoutMs = 12000, forceLive = false) {
     const now = Date.now();
-    const hit = _cache.get(url);
-    if (hit && (now - hit.ts) < CACHE_TTL_MS) return hit.data;
+    if (!forceLive) {
+      const hit = _cache.get(url);
+      if (hit && (now - hit.ts) < CACHE_TTL_MS) return hit.data;
+    }
 
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       const resp = await fetch(url, {
         headers: { "Accept": "application/json" },
+        cache: forceLive ? "no-store" : "default",
         signal: ctrl ? ctrl.signal : undefined
       });
       if (resp.status === 429) {
-        throw new Error("OpenAlex rate limit temporarily reached. Please wait a few seconds and retry.");
+        throw new Error("Scholar API rate limit temporarily reached. Please wait a few seconds and retry.");
       }
       if (resp.status === 404) {
         return null;
@@ -84,6 +106,103 @@
       throw err;
     } finally {
       if (timer) clearTimeout(timer);
+    }
+  }
+
+  function normalizeCrossrefWork(item) {
+    if (!item || typeof item !== "object") return null;
+    const doi = _cleanDoi(item.DOI || "");
+    const title = _decodeHtmlEntities((item.title || [])[0] || "");
+    if (!title) return null;
+    const dp = (item["published-online"]?.["date-parts"]?.[0])
+      || (item["published-print"]?.["date-parts"]?.[0])
+      || (item.published?.["date-parts"]?.[0])
+      || (item.issued?.["date-parts"]?.[0])
+      || (item.created?.["date-parts"]?.[0])
+      || [];
+    const year = dp[0] ? Number(dp[0]) : null;
+    const pad2 = n => String(n).padStart(2, "0");
+    const pubDate = dp[0]
+      ? `${dp[0]}${dp[1] ? "-" + pad2(dp[1]) : ""}${dp[2] ? "-" + pad2(dp[2]) : ""}`
+      : (item.created?.["date-time"] ? String(item.created["date-time"]).slice(0, 10) : "");
+    const authors = (item.author || []).map(a => ({
+      id: "",
+      name: [a.given, a.family].filter(Boolean).join(" ") || a.name || "Author",
+      orcid: a.ORCID ? String(a.ORCID).replace(/^https?:\/\/orcid\.org\//i, "") : "",
+      institution: a.affiliation?.[0]?.name || ""
+    }));
+    const venue = _decodeHtmlEntities((item["container-title"] || [])[0] || "");
+    const abstract = _decodeHtmlEntities(item.abstract || "");
+    const linkPdf = (item.link || []).find(l => l && /pdf/i.test(l["content-type"] || "") && l.URL);
+    const typeMap = {
+      "journal-article": "article",
+      "posted-content": "preprint",
+      "proceedings-article": "article",
+      "book-chapter": "book-chapter",
+      "book": "book"
+    };
+    return {
+      id: doi ? `CR_${doi.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48)}` : `CR_${Date.now()}`,
+      oaUrl: "",
+      doi,
+      arxivId: doi && /^10\.48550\/arxiv\.(\d{4}\.\d{4,5})/i.test(doi) ? doi.replace(/^10\.48550\/arxiv\./i, "") : "",
+      title,
+      year,
+      pubDate,
+      type: typeMap[item.type] || item.type || "article",
+      authors,
+      venue,
+      venueId: "",
+      volume: item.volume || "",
+      issue: item.issue || "",
+      pages: item.page || "",
+      citedByCount: Number(item["is-referenced-by-count"] || 0),
+      isOa: Boolean(linkPdf),
+      pdfUrl: linkPdf ? linkPdf.URL : "",
+      landingUrl: doi ? `https://doi.org/${doi}` : (item.URL || ""),
+      abstract,
+      topics: [],
+      relatedIds: [],
+      sourceTag: "Crossref Live"
+    };
+  }
+
+  async function searchCrossrefLiveWorks(opts = {}) {
+    const { query = "", dateFromIso = null, sort = "newest", rows = 15, forceLive = false } = opts;
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const params = new URLSearchParams();
+    params.set("query.bibliographic", q);
+    params.set("rows", String(Math.min(20, Math.max(10, rows))));
+    params.set("mailto", OA_MAILTO);
+    // Keep Crossref focused on newly minted DOIs (at most last 45 days, since OpenAlex already
+    // covers older literature completely) and let Crossref rank by relevance FIRST.
+    const capFrom = _isoDaysAgo(45);
+    const effectiveFrom = (dateFromIso && dateFromIso > capFrom) ? dateFromIso : capFrom;
+    params.set("filter", `from-created-date:${effectiveFrom}`);
+    try {
+      const data = await _fetchJson(`${CR_BASE}/works?${params.toString()}`, 12000, forceLive);
+      const rawItems = (data?.message?.items || []).filter(it => it && it.type !== "component");
+      const norm = rawItems.map(normalizeCrossrefWork).filter(Boolean);
+      // Strict on-topic filter so Crossref's loose OR matching never injects unrelated articles
+      const tokens = q.toLowerCase().split(/\s+/).filter(t => t.length >= 3 && !["the", "and", "for", "with", "from", "using"].includes(t));
+      let filtered = norm;
+      if (tokens.length) {
+        const minMatch = tokens.length <= 2 ? tokens.length : Math.ceil(tokens.length * 0.65);
+        filtered = norm.filter(w => {
+          const hay = `${w.title} ${w.abstract} ${w.venue}`.toLowerCase();
+          const hits = tokens.filter(t => hay.includes(t)).length;
+          return hits >= minMatch;
+        });
+      }
+      if (sort === "newest") {
+        filtered.sort((a, b) => String(b.pubDate || b.year || "").localeCompare(String(a.pubDate || a.year || "")));
+      } else if (sort === "cited") {
+        filtered.sort((a, b) => (b.citedByCount || 0) - (a.citedByCount || 0));
+      }
+      return filtered.slice(0, 8);
+    } catch (_) {
+      return [];
     }
   }
 
@@ -253,9 +372,12 @@
       sort = "relevance",   // "relevance" | "cited" | "newest"
       yearFrom = null,
       yearTo = null,
+      dateWindow = null,    // "7d" | "30d" | "90d" | null
       oaOnly = false,
       docType = "all",      // "all" | "article" | "preprint" | "review" | "book"
-      contextFilter = null  // { kind: "cites"|"related"|"author"|"topic"|"source", id, ids?, label }
+      contextFilter = null, // { kind: "cites"|"related"|"author"|"topic"|"source", id, ids?, label }
+      forceLive = false,
+      liveMultiSource = true
     } = opts;
 
     const params = new URLSearchParams();
@@ -265,12 +387,19 @@
 
     const filters = [];
     const ident = detectQueryIdentifier(query);
+    let dateFromIso = null;
 
     // Direct DOI lookup shortcut
     if (!contextFilter && ident.kind === "doi") {
-      const single = await _fetchJson(`${OA_BASE}/works/https://doi.org/${encodeURIComponent(ident.value)}?mailto=${encodeURIComponent(OA_MAILTO)}`);
+      const single = await _fetchJson(`${OA_BASE}/works/https://doi.org/${encodeURIComponent(ident.value)}?mailto=${encodeURIComponent(OA_MAILTO)}`, 12000, forceLive);
       if (single && single.id) {
-        return { results: [normalizeWork(single)], count: 1, page: 1, perPage };
+        return { results: [normalizeWork(single)], count: 1, page: 1, perPage, fetchedAt: new Date().toISOString(), liveSources: ["OpenAlex"] };
+      }
+      // Fallback to live Crossref immediately if DOI was just minted minutes ago!
+      const crSingle = await _fetchJson(`${CR_BASE}/works/${encodeURIComponent(ident.value)}?mailto=${encodeURIComponent(OA_MAILTO)}`, 9000, forceLive);
+      if (crSingle && crSingle.message) {
+        const crNorm = normalizeCrossrefWork(crSingle.message);
+        if (crNorm) return { results: [crNorm], count: 1, page: 1, perPage, fetchedAt: new Date().toISOString(), liveSources: ["Crossref Live"] };
       }
       filters.push(`doi:https://doi.org/${ident.value}`);
     } else if (!contextFilter && ident.kind === "arxiv") {
@@ -296,15 +425,23 @@
       }
     }
 
-    // Year filter
-    const yf = parseInt(yearFrom, 10);
-    const yt = parseInt(yearTo, 10);
-    if (Number.isFinite(yf) && Number.isFinite(yt)) {
-      filters.push(`publication_year:${Math.min(yf, yt)}-${Math.max(yf, yt)}`);
-    } else if (Number.isFinite(yf)) {
-      filters.push(`publication_year:>=${yf}`);
-    } else if (Number.isFinite(yt)) {
-      filters.push(`publication_year:<=${yt}`);
+    // Exact date window filter (Last 7 / 30 / 90 days) OR Year filter
+    if (dateWindow === "7d" || dateWindow === "30d" || dateWindow === "90d") {
+      const days = dateWindow === "7d" ? 7 : (dateWindow === "30d" ? 30 : 90);
+      dateFromIso = _isoDaysAgo(days);
+      filters.push(`from_publication_date:${dateFromIso}`);
+    } else {
+      const yf = parseInt(yearFrom, 10);
+      const yt = parseInt(yearTo, 10);
+      if (Number.isFinite(yf) && Number.isFinite(yt)) {
+        filters.push(`publication_year:${Math.min(yf, yt)}-${Math.max(yf, yt)}`);
+        dateFromIso = `${Math.min(yf, yt)}-01-01`;
+      } else if (Number.isFinite(yf)) {
+        filters.push(`publication_year:>=${yf}`);
+        dateFromIso = `${yf}-01-01`;
+      } else if (Number.isFinite(yt)) {
+        filters.push(`publication_year:<=${yt}`);
+      }
     }
 
     if (oaOnly) filters.push("is_oa:true");
@@ -322,18 +459,66 @@
     else if (params.has("search")) params.set("sort", "relevance_score:desc");
     else params.set("sort", "cited_by_count:desc");
 
-    const data = await _fetchJson(`${OA_BASE}/works?${params.toString()}`);
-    if (!data) return { results: [], count: 0, page, perPage };
+    const currentYear = new Date().getFullYear();
+    const shouldMergeCrossref = Boolean(
+      liveMultiSource &&
+      page === 1 &&
+      !contextFilter &&
+      ident.kind === "text" &&
+      ident.value &&
+      !oaOnly &&
+      docType === "all" &&
+      (sort === "newest" || Boolean(dateWindow) || (parseInt(yearFrom, 10) >= currentYear) || forceLive)
+    );
+
+    const [oaData, crResults] = await Promise.all([
+      _fetchJson(`${OA_BASE}/works?${params.toString()}`, 12000, forceLive),
+      shouldMergeCrossref
+        ? searchCrossrefLiveWorks({ query: ident.value, dateFromIso, sort, rows: 15, forceLive })
+        : Promise.resolve([])
+    ]);
+
+    const oaWorks = oaData ? (oaData.results || []).map(normalizeWork).filter(Boolean) : [];
+    const seenDoi = new Set(oaWorks.map(w => (w.doi || "").toLowerCase()).filter(Boolean));
+    const seenTitle = new Set(oaWorks.map(w => w.title.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean));
+
+    // Merge brand-new Crossref-only works & freshest citation counts without duplicates
+    let crAdded = 0;
+    const extras = [];
+    for (const cw of crResults) {
+      const dKey = (cw.doi || "").toLowerCase();
+      const tKey = cw.title.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (dKey && seenDoi.has(dKey)) {
+        const match = oaWorks.find(w => (w.doi || "").toLowerCase() === dKey);
+        if (match && cw.citedByCount > match.citedByCount) match.citedByCount = cw.citedByCount;
+        continue;
+      }
+      if (tKey && seenTitle.has(tKey)) continue;
+      if (dKey) seenDoi.add(dKey);
+      if (tKey) seenTitle.add(tKey);
+      extras.push(cw);
+      crAdded++;
+    }
+
+    let combined = [...extras, ...oaWorks];
+    if (sort === "newest" && extras.length) {
+      combined.sort((a, b) => String(b.pubDate || b.year || "").localeCompare(String(a.pubDate || a.year || "")));
+    }
+    const liveSources = ["OpenAlex"];
+    if (shouldMergeCrossref) liveSources.push(crAdded > 0 ? `Crossref Live (+${crAdded})` : "Crossref Live");
+
     return {
-      results: (data.results || []).map(normalizeWork).filter(Boolean),
-      count: Number(data.meta?.count || 0),
+      results: combined,
+      count: Number(oaData?.meta?.count || 0) + crAdded,
       page,
-      perPage
+      perPage,
+      fetchedAt: new Date().toISOString(),
+      liveSources
     };
   }
 
   async function searchAuthors(opts = {}) {
-    const { query = "", page = 1, perPage = 15, sort = "relevance", topicId = null } = opts;
+    const { query = "", page = 1, perPage = 15, sort = "relevance", topicId = null, forceLive = false } = opts;
     const params = new URLSearchParams();
     params.set("mailto", OA_MAILTO);
     params.set("page", String(Math.max(1, page)));
@@ -341,9 +526,9 @@
 
     const ident = detectQueryIdentifier(query);
     if (ident.kind === "orcid") {
-      const single = await _fetchJson(`${OA_BASE}/authors/https://orcid.org/${encodeURIComponent(ident.value)}?mailto=${encodeURIComponent(OA_MAILTO)}`);
+      const single = await _fetchJson(`${OA_BASE}/authors/https://orcid.org/${encodeURIComponent(ident.value)}?mailto=${encodeURIComponent(OA_MAILTO)}`, 12000, forceLive);
       if (single && single.id) {
-        return { results: [normalizeAuthor(single)], count: 1, page: 1, perPage };
+        return { results: [normalizeAuthor(single)], count: 1, page: 1, perPage, fetchedAt: new Date().toISOString(), liveSources: ["OpenAlex"] };
       }
       params.set("filter", `orcid:${ident.value}`);
     } else {
@@ -356,13 +541,15 @@
     else if (params.has("search")) params.set("sort", "relevance_score:desc");
     else params.set("sort", "cited_by_count:desc");
 
-    const data = await _fetchJson(`${OA_BASE}/authors?${params.toString()}`);
-    if (!data) return { results: [], count: 0, page, perPage };
+    const data = await _fetchJson(`${OA_BASE}/authors?${params.toString()}`, 12000, forceLive);
+    if (!data) return { results: [], count: 0, page, perPage, fetchedAt: new Date().toISOString(), liveSources: ["OpenAlex"] };
     return {
       results: (data.results || []).map(normalizeAuthor).filter(Boolean),
       count: Number(data.meta?.count || 0),
       page,
-      perPage
+      perPage,
+      fetchedAt: new Date().toISOString(),
+      liveSources: ["OpenAlex"]
     };
   }
 
@@ -402,7 +589,7 @@
   }
 
   async function searchTopics(opts = {}) {
-    const { query = "", page = 1, perPage = 15, sort = "relevance" } = opts;
+    const { query = "", page = 1, perPage = 15, sort = "relevance", forceLive = false } = opts;
     const params = new URLSearchParams();
     params.set("mailto", OA_MAILTO);
     params.set("page", String(Math.max(1, page)));
@@ -413,18 +600,20 @@
     else if (params.has("search")) params.set("sort", "relevance_score:desc");
     else params.set("sort", "cited_by_count:desc");
 
-    const data = await _fetchJson(`${OA_BASE}/topics?${params.toString()}`);
-    if (!data) return { results: [], count: 0, page, perPage };
+    const data = await _fetchJson(`${OA_BASE}/topics?${params.toString()}`, 12000, forceLive);
+    if (!data) return { results: [], count: 0, page, perPage, fetchedAt: new Date().toISOString(), liveSources: ["OpenAlex"] };
     return {
       results: (data.results || []).map(normalizeTopic).filter(Boolean),
       count: Number(data.meta?.count || 0),
       page,
-      perPage
+      perPage,
+      fetchedAt: new Date().toISOString(),
+      liveSources: ["OpenAlex"]
     };
   }
 
   async function searchSources(opts = {}) {
-    const { query = "", page = 1, perPage = 15, sort = "relevance", oaOnly = false } = opts;
+    const { query = "", page = 1, perPage = 15, sort = "relevance", oaOnly = false, forceLive = false } = opts;
     const params = new URLSearchParams();
     params.set("mailto", OA_MAILTO);
     params.set("page", String(Math.max(1, page)));
@@ -436,13 +625,15 @@
     else if (params.has("search")) params.set("sort", "relevance_score:desc");
     else params.set("sort", "cited_by_count:desc");
 
-    const data = await _fetchJson(`${OA_BASE}/sources?${params.toString()}`);
-    if (!data) return { results: [], count: 0, page, perPage };
+    const data = await _fetchJson(`${OA_BASE}/sources?${params.toString()}`, 12000, forceLive);
+    if (!data) return { results: [], count: 0, page, perPage, fetchedAt: new Date().toISOString(), liveSources: ["OpenAlex"] };
     return {
       results: (data.results || []).map(normalizeSource).filter(Boolean),
       count: Number(data.meta?.count || 0),
       page,
-      perPage
+      perPage,
+      fetchedAt: new Date().toISOString(),
+      liveSources: ["OpenAlex"]
     };
   }
 
@@ -679,15 +870,108 @@
     return [];
   }
 
+  // ---------- Live Research Alerts / Topic Watchlist (Google Scholar Alerts) ----------
+
+  function loadAlerts() {
+    try {
+      const raw = localStorage.getItem(ALERTS_STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function _saveAlerts(alerts) {
+    try { localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(alerts)); } catch (_) {}
+  }
+
+  function addOrUpdateAlert(query, { latestWorkId = "", totalCount = 0 } = {}) {
+    const q = String(query || "").trim();
+    if (!q) return { added: false, alerts: loadAlerts() };
+    const alerts = loadAlerts();
+    const existing = alerts.find(a => a.query.toLowerCase() === q.toLowerCase());
+    if (existing) return { added: false, alerts };
+    alerts.unshift({
+      id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      query: q,
+      createdAt: new Date().toISOString(),
+      lastCheckedIso: new Date().toISOString(),
+      sinceDate: _isoDaysAgo(30), // Track brand-new papers published in last 30 days on first watch
+      lastLatestId: latestWorkId || "",
+      lastTotalCount: Number(totalCount || 0),
+      recentCount: 0,
+      topRecentTitle: "",
+      topRecentDate: ""
+    });
+    _saveAlerts(alerts.slice(0, 20));
+    return { added: true, alerts: loadAlerts() };
+  }
+
+  function removeAlert(alertId) {
+    const next = loadAlerts().filter(a => a.id !== alertId);
+    _saveAlerts(next);
+    return next;
+  }
+
+  function markAlertRead(alertId) {
+    const alerts = loadAlerts();
+    const item = alerts.find(a => a.id === alertId);
+    if (item) {
+      item.recentCount = 0;
+      item.sinceDate = new Date().toISOString().slice(0, 10);
+      item.lastCheckedIso = new Date().toISOString();
+      _saveAlerts(alerts);
+    }
+    return alerts;
+  }
+
+  async function checkAllAlertsLive() {
+    const alerts = loadAlerts();
+    if (!alerts.length) return [];
+    const updated = await Promise.all(alerts.map(async (al) => {
+      try {
+        const since = al.sinceDate || _isoDaysAgo(30);
+        const params = new URLSearchParams();
+        params.set("mailto", OA_MAILTO);
+        params.set("search", al.query);
+        params.set("filter", `from_publication_date:${since}`);
+        params.set("sort", "publication_date:desc");
+        params.set("per-page", "3");
+        const data = await _fetchJson(`${OA_BASE}/works?${params.toString()}`, 10000, true);
+        const cnt = Number(data?.meta?.count || 0);
+        const top = data?.results?.[0] ? normalizeWork(data.results[0]) : null;
+        return {
+          ...al,
+          lastCheckedIso: new Date().toISOString(),
+          recentCount: cnt,
+          topRecentTitle: top ? top.title : al.topRecentTitle,
+          topRecentDate: top ? (top.pubDate || String(top.year || "")) : al.topRecentDate
+        };
+      } catch (_) {
+        return al;
+      }
+    }));
+    _saveAlerts(updated);
+    return updated;
+  }
+
+  function clearCache() {
+    _cache.clear();
+  }
+
   global.ScholarService = {
     OA_BASE,
+    CR_BASE,
     reconstructAbstract,
     detectQueryIdentifier,
     normalizeWork,
+    normalizeCrossrefWork,
     normalizeAuthor,
     normalizeTopic,
     normalizeSource,
     searchWorks,
+    searchCrossrefLiveWorks,
     searchAuthors,
     getAuthorProfile,
     searchTopics,
@@ -702,6 +986,12 @@
     exportLibraryCsv,
     loadSearchHistory,
     pushSearchHistory,
-    clearSearchHistory
+    clearSearchHistory,
+    loadAlerts,
+    addOrUpdateAlert,
+    removeAlert,
+    markAlertRead,
+    checkAllAlertsLive,
+    clearCache
   };
 })(typeof window !== "undefined" ? window : globalThis);
