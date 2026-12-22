@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=352"
-    onerror="this.href='/static/styles.css?v=352'" />
+  <link rel="stylesheet" href="styles.css?v=354"
+    onerror="this.href='/static/styles.css?v=354'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2340,7 +2340,9 @@
                     <button type="button" class="vesta-dock-tab active" data-dock="style"
                       onclick="switchVestaDockTab('style', this)">Style</button>
                     <button type="button" class="vesta-dock-tab" data-dock="cell"
-                      onclick="switchVestaDockTab('cell', this)">Cell &amp; Slab</button>
+                      onclick="switchVestaDockTab('cell', this)" title="Boundary, Supercell, Lattice &amp; Slab Cutter">Cell</button>
+                    <button type="button" class="vesta-dock-tab" data-dock="strain"
+                      onclick="switchVestaDockTab('strain', this)" title="Generate Strained Crystal Structures (Biaxial, Uniaxial, Shear, Vertical, Hydrostatic) for DFT">Strain</button>
                     <button type="button" class="vesta-dock-tab" data-dock="adsorb"
                       onclick="switchVestaDockTab('adsorb', this)">Adsorb</button>
                     <button type="button" class="vesta-dock-tab" data-dock="objects"
@@ -2703,7 +2705,176 @@
                     </fieldset>
                   </div>
 
-                  <!-- DOCK TAB 3: ADSORPTION (TOP / BRIDGE / HOLLOW) & DEFECTS / JANUS -->
+                  <!-- DOCK TAB 3: STRAIN ENGINEERING STRUCTURE GENERATOR (FOR DFT) -->
+                  <div id="vesta-dock-strain" class="vesta-dock-pane">
+                    <!-- Reference Structure Pin Bar -->
+                    <div class="vesta-strain-ref-bar">
+                      <div id="vesta-strain-ref-badge" class="vesta-strain-ref-txt">0% Ref: Ready</div>
+                      <div style="display:flex; gap:3px; flex-shrink:0;">
+                        <button type="button" class="castep-preset-chip" style="padding:2px 5px; font-size:9.8px;"
+                          onclick="pinCurrentStructureAsStrainRef()" title="Pin current 3D structure as 0% unstrained reference">📌 Pin 0%</button>
+                        <button type="button" class="castep-preset-chip" style="padding:2px 5px; font-size:9.8px;"
+                          onclick="restoreVestaStrainReference()" title="Restore 0% unstrained reference structure">↺ 0%</button>
+                      </div>
+                    </div>
+
+                    <!-- Strain Type Selector + Live SVG Deformation Schematic & Definition -->
+                    <fieldset class="vesta-fieldset">
+                      <legend>Strain Type &amp; Illustration</legend>
+                      <select id="vesta-strain-mode" class="vesta-dock-select" style="width:100%; font-weight:700;"
+                        onchange="onVestaStrainModeChange(this.value)">
+                        <option value="biaxial" selected>Biaxial In-Plane (εxx = εyy)</option>
+                        <option value="uniaxial_x">Uniaxial-X / Zigzag (εxx)</option>
+                        <option value="uniaxial_y">Uniaxial-Y / Armchair (εyy)</option>
+                        <option value="uniaxial_z">Out-of-Plane / Vertical (εzz)</option>
+                        <option value="shear_xy">In-Plane Shear (γxy)</option>
+                        <option value="hydrostatic">Hydrostatic / Volumetric (εV)</option>
+                        <option value="custom">Custom 3×3 Voigt Tensor</option>
+                      </select>
+
+                      <div class="vesta-strain-svg-wrap">
+                        <svg id="vesta-strain-svg" viewBox="0 0 236 114" width="100%" height="114"></svg>
+                      </div>
+                      <div id="vesta-strain-formula" class="vesta-strain-formula"></div>
+                      <div id="vesta-strain-desc" class="vesta-strain-desc"></div>
+                    </fieldset>
+
+                    <!-- Single Strain Magnitude, Live 3D Preview & Quick Export -->
+                    <fieldset class="vesta-fieldset">
+                      <legend>Interactive Strain &amp; Live 3D</legend>
+                      <div id="vesta-strain-single-row">
+                        <div class="vesta-prop-row" style="margin-bottom:4px;">
+                          <span style="font-weight:700;">Strain ε (%):</span>
+                          <input type="number" id="vesta-strain-val" class="vesta-dock-input vesta-num-center"
+                            value="0.0" step="0.5" min="-25" max="25" style="width:62px;"
+                            oninput="onVestaStrainValueInput(this.value, false)" />
+                        </div>
+                        <input type="range" id="vesta-strain-slider" class="vesta-slider" min="-10" max="10" step="0.5" value="0"
+                          oninput="onVestaStrainValueInput(this.value, true)" />
+                        <div class="vesta-strain-chips">
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(-6)">-6%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(-4)">-4%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(-2)">-2%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(0)">0%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(2)">+2%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(4)">+4%</button>
+                          <button type="button" class="castep-preset-chip" onclick="setVestaStrainQuickPct(6)">+6%</button>
+                        </div>
+                      </div>
+
+                      <!-- Uniaxial Poisson Guess -->
+                      <div id="vesta-strain-poisson-row" class="vesta-prop-row vesta-strain-hidden" style="margin-top:6px;">
+                        <span title="Initial transverse Poisson guess ν (0 = fixed perpendicular lattice; ~0.25 = pre-relaxed)">Poisson guess ν:</span>
+                        <input type="number" id="vesta-strain-poisson" class="vesta-dock-input vesta-num-center"
+                          value="0.00" step="0.05" min="-0.5" max="0.6" style="width:60px;"
+                          onchange="onVestaStrainOptionChange()" />
+                      </div>
+
+                      <!-- Out-of-Plane Z Mode -->
+                      <div id="vesta-strain-zmode-row" class="vesta-prop-row vesta-strain-hidden" style="margin-top:6px;">
+                        <span>Apply ε<sub>zz</sub> to:</span>
+                        <select id="vesta-strain-zmode" class="vesta-dock-select" style="width:128px;" onchange="onVestaStrainOptionChange()">
+                          <option value="cell_c" selected>Cell c-axis (Bulk/vdW)</option>
+                          <option value="slab_atoms">Slab Atoms (Keep Vac)</option>
+                        </select>
+                      </div>
+
+                      <!-- Shear Convention -->
+                      <div id="vesta-strain-shearkind-row" class="vesta-prop-row vesta-strain-hidden" style="margin-top:6px;">
+                        <span>Shear Matrix:</span>
+                        <select id="vesta-strain-shearkind" class="vesta-dock-select" style="width:128px;" onchange="onVestaStrainOptionChange()">
+                          <option value="pure" selected>Pure Sym. (γ/2, γ/2)</option>
+                          <option value="simple">Simple (F_xy = γ)</option>
+                        </select>
+                      </div>
+
+                      <!-- Custom 6-Component Voigt Tensor -->
+                      <div id="vesta-strain-custom-box" class="vesta-strain-hidden" style="margin-top:4px;">
+                        <div class="vesta-lat-grid">
+                          <div><label class="castep-field-lbl">ε<sub>xx</sub> (%)</label><input type="number" id="vesta-st-exx" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                          <div><label class="castep-field-lbl">ε<sub>yy</sub> (%)</label><input type="number" id="vesta-st-eyy" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                          <div><label class="castep-field-lbl">ε<sub>zz</sub> (%)</label><input type="number" id="vesta-st-ezz" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                          <div><label class="castep-field-lbl">γ<sub>xy</sub> (%)</label><input type="number" id="vesta-st-gxy" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                          <div><label class="castep-field-lbl">γ<sub>xz</sub> (%)</label><input type="number" id="vesta-st-gxz" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                          <div><label class="castep-field-lbl">γ<sub>yz</sub> (%)</label><input type="number" id="vesta-st-gyz" class="vesta-dock-input" step="0.5" value="0.0" oninput="onVestaStrainOptionChange()" /></div>
+                        </div>
+                      </div>
+
+                      <label class="vesta-chk-row" style="margin-top:6px;">
+                        <input type="checkbox" id="vesta-strain-live-preview" checked onchange="onVestaStrainOptionChange()" />
+                        <span>Live 3D crystal preview</span>
+                      </label>
+
+                      <!-- Live Strained Lattice Metrics -->
+                      <div id="vesta-strain-lattice-preview" class="vesta-strain-lat-box"></div>
+
+                      <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:6px;">
+                        <button type="button" class="btn btn-primary btn-sm" style="font-size:10.5px; padding:4px 6px;"
+                          onclick="applyVestaStrainTo3D()" title="Commit strained lattice to active 3D structure (supports Undo)">✓ Apply to 3D</button>
+                        <button type="button" class="btn btn-outline btn-sm" style="font-size:10.5px; padding:4px 6px;"
+                          onclick="addVestaStrainedToLibrary()" title="Add this strained structure to Crystal Structures Library">💎 + Library</button>
+                      </div>
+                      <div class="vesta-strain-dl-grid">
+                        <button type="button" class="castep-preset-chip" onclick="downloadVestaStrainedFile('cell')" title="Download CASTEP .cell with strained lattice &amp; constraint">⬇ .cell</button>
+                        <button type="button" class="castep-preset-chip" onclick="downloadVestaStrainedFile('xsd')" title="Download Materials Studio .xsd">⬇ .xsd</button>
+                        <button type="button" class="castep-preset-chip" onclick="downloadVestaStrainedFile('cif')" title="Download CIF structure">⬇ .cif</button>
+                        <button type="button" class="castep-preset-chip" onclick="downloadVestaStrainedFile('poscar')" title="Download VASP POSCAR">⬇ POSCAR</button>
+                      </div>
+                    </fieldset>
+
+                    <!-- Batch Strain Series Generator for DFT Calculations -->
+                    <fieldset id="vesta-strain-batch-fieldset" class="vesta-fieldset">
+                      <legend>Batch DFT Strain Series (.zip)</legend>
+                      <div class="vesta-lat-grid">
+                        <div><label class="castep-field-lbl">Min (%)</label><input type="number" id="vesta-strain-bmin" class="vesta-dock-input" step="0.5" value="-6" oninput="onVestaStrainOptionChange()" /></div>
+                        <div><label class="castep-field-lbl">Max (%)</label><input type="number" id="vesta-strain-bmax" class="vesta-dock-input" step="0.5" value="6" oninput="onVestaStrainOptionChange()" /></div>
+                        <div><label class="castep-field-lbl">Step (%)</label><input type="number" id="vesta-strain-bstep" class="vesta-dock-input" step="0.5" min="0.1" value="2" oninput="onVestaStrainOptionChange()" /></div>
+                      </div>
+                      <div id="vesta-strain-batch-summary" class="vesta-strain-batch-pill">7 strained structures: -6%, -4%, -2%, 0%, +2%, +4%, +6%</div>
+
+                      <div class="vesta-vac-grid" style="margin-top:5px;">
+                        <div>
+                          <label class="castep-field-lbl">CASTEP Task</label>
+                          <select id="vesta-strain-btask" class="vesta-dock-select" onchange="onVestaStrainOptionChange()">
+                            <option value="GeometryOptimization" selected>GeomOpt (Relax Ions)</option>
+                            <option value="SinglePoint">Energy (SinglePoint)</option>
+                            <option value="BandStructure">BandStructure</option>
+                            <option value="Optics">Optics</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label class="castep-field-lbl">Export Bundle</label>
+                          <select id="vesta-strain-bfmt" class="vesta-dock-select" onchange="onVestaStrainOptionChange()">
+                            <option value="castep_bundle" selected>.cell + .param</option>
+                            <option value="ms_bundle">.xsd + .cell + .param</option>
+                            <option value="poscar">VASP POSCAR</option>
+                            <option value="cif">CIF Files (.cif)</option>
+                            <option value="all">All Formats</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div style="margin-top:5px;">
+                        <label class="castep-field-lbl">Cell Constraint in .cell</label>
+                        <select id="vesta-strain-cell-constraint" class="vesta-dock-select" style="width:100%;" onchange="onVestaStrainOptionChange()">
+                          <option value="fix_all" selected>FIX_ALL_CELL : true (Ionic Relax Only)</option>
+                          <option value="uniaxial_relax">Uniaxial Relax ⊥ (Free Transverse Axis)</option>
+                          <option value="free">Free Cell (No Lattice Constraint)</option>
+                        </select>
+                      </div>
+                      <button type="button" class="btn btn-teal btn-sm"
+                        style="width:100%; margin-top:7px; font-size:11px; padding:5px 8px;"
+                        onclick="exportVestaStrainSeriesZip()">
+                        📦 Export Strain Series (.zip)
+                      </button>
+                      <button type="button" class="btn btn-outline btn-sm"
+                        style="width:100%; margin-top:4px; font-size:10.5px; padding:4px 8px;"
+                        onclick="saveVestaStrainSeriesToFolder()" title="Write all Strain_X%/ subfolders directly into a chosen local folder">
+                        💾 Save Series to Local Folder
+                      </button>
+                    </fieldset>
+                  </div>
+
+                  <!-- DOCK TAB 4: ADSORPTION (TOP / BRIDGE / HOLLOW) & DEFECTS / JANUS -->
                   <div id="vesta-dock-adsorb" class="vesta-dock-pane">
                     <fieldset class="vesta-fieldset">
                       <legend>Surface Adsorption (Top / Bridge / Hollow)</legend>
@@ -14817,8 +14988,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=351"
-    onerror="this.src='/static/matsci_tools.js?v=351'"></script>
+  <script src="matsci_tools.js?v=354"
+    onerror="this.src='/static/matsci_tools.js?v=354'"></script>
+  <script src="vesta_strain_builder.js?v=354"
+    onerror="this.src='/static/vesta_strain_builder.js?v=354'"></script>
   <script src="castep_aimd.js?v=259"
     onerror="this.src='/static/castep_aimd.js?v=259'"></script>
   <script src="castep_phonon.js?v=261"

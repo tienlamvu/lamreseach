@@ -3970,6 +3970,7 @@ function switchVestaSideTab(tabKey, btnEl) {
   const pane = document.getElementById(`vesta-dock-${tabKey}`);
   if (pane) pane.classList.add("active");
   if (tabKey === "objects") renderVestaObjectsTab();
+  if (tabKey === "strain" && typeof syncVestaStrainTabUI === "function") syncVestaStrainTabUI();
 }
 window.switchVestaSideTab = switchVestaSideTab;
 window.switchVestaDockTab = switchVestaSideTab;
