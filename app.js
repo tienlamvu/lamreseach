@@ -367,7 +367,8 @@ const POST_DATA_SUBTAB_SLUGS = {
   "valley": "computation/post-data-processing/spin-valley-splitting",
   "polarization": "computation/post-data-processing/polarization",
   "optics": "computation/post-data-processing/optics",
-  "formation": "computation/post-data-processing/formation-energy"
+  "formation": "computation/post-data-processing/formation-energy",
+  "strain": "computation/post-data-processing/strain-engineering"
 };
 const POST_DATA_SUBTAB_TITLES = {
   "distances": "Interlayer & Bond Distances",
@@ -375,7 +376,8 @@ const POST_DATA_SUBTAB_TITLES = {
   "valley": "Spin & Valley Splitting",
   "polarization": "Polarization & Ferroelectric Studio",
   "optics": "Optical, Dielectric & Piezoelectric Sweep",
-  "formation": "Formation Energy & Chemical Potential"
+  "formation": "Formation Energy & Chemical Potential",
+  "strain": "Strain Engineering Multi-Property Studio"
 };
 const POST_DATA_SUBTAB_ALIASES = {
   "distances": "distances",
@@ -415,7 +417,13 @@ const POST_DATA_SUBTAB_ALIASES = {
   "formation-energy": "formation",
   "defect-formation": "formation",
   "computation/post-data-processing/formation-energy": "formation",
-  "computation/post-data-processing/formation": "formation"
+  "computation/post-data-processing/formation": "formation",
+  "strain": "strain",
+  "strain-engineering": "strain",
+  "biaxial": "strain",
+  "uniaxial": "strain",
+  "computation/post-data-processing/strain-engineering": "strain",
+  "computation/post-data-processing/strain": "strain"
 };
 window.POST_DATA_SUBTAB_SLUGS = POST_DATA_SUBTAB_SLUGS;
 
@@ -477,6 +485,10 @@ const TAB_SLUG_TO_ID = (() => {
     "defect-formation": "post-data",
     "computation/post-data-processing/formation-energy": "post-data",
     "computation/post-data-processing/formation": "post-data",
+    "strain": "post-data",
+    "strain-engineering": "post-data",
+    "computation/post-data-processing/strain-engineering": "post-data",
+    "computation/post-data-processing/strain": "post-data",
     "xrd": "xrd",
     "x-ray-diffraction": "xrd",
     "xray-diffraction": "xrd",
@@ -637,7 +649,7 @@ function resolvePostDataSubTabFromUrl() {
 window.resolvePostDataSubTabFromUrl = resolvePostDataSubTabFromUrl;
 
 function getPostDataSubTabShareUrl(subKey) {
-  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation") ? subKey : "distances";
+  const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation" || subKey === "strain") ? subKey : "distances";
   const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
   const base = `${window.location.origin}${window.location.pathname}`;
   const cleanSlug = encodeURIComponent(slug).replace(/%2F/gi, "/");
@@ -647,7 +659,7 @@ window.getPostDataSubTabShareUrl = getPostDataSubTabShareUrl;
 
 function syncUrlWithPostDataSubTab(subKey, opts = {}) {
   try {
-    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation") ? subKey : "distances";
+    const key = (subKey === "rashba" || subKey === "valley" || subKey === "polarization" || subKey === "optics" || subKey === "formation" || subKey === "strain") ? subKey : "distances";
     const slug = POST_DATA_SUBTAB_SLUGS[key] || POST_DATA_SUBTAB_SLUGS.distances;
     const urlObj = new URL(window.location.href);
     urlObj.searchParams.set("tab", slug);

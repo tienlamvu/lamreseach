@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=348"
-    onerror="this.href='/static/styles.css?v=348'" />
+  <link rel="stylesheet" href="styles.css?v=349"
+    onerror="this.href='/static/styles.css?v=349'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -5614,11 +5614,11 @@
           <div class="pd-subtab-bar">
             <button type="button" id="pd-subtab-btn-distances" class="pd-subtab-btn active"
               onclick="switchPostDataSubTab('distances')" title="Multi-Structure Interlayer &amp; Bond Distances">
-              <span>📐 1. Distances</span> <span class="pd-subtab-pill">CIF/CASTEP</span>
+              <span>📐 1. Distances</span> <span class="pd-subtab-pill">CIF</span>
             </button>
             <button type="button" id="pd-subtab-btn-rashba" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('rashba')" title="Rashba Splitting, Spin Texture, FBZ &amp; Berry Curvature">
-              <span>🌀 2. Rashba &amp; Ω<sub>z</sub></span> <span class="pd-subtab-pill">SOC/Col</span>
+              <span>🌀 2. Rashba &amp; Ω<sub>z</sub></span> <span class="pd-subtab-pill">SOC</span>
             </button>
             <button type="button" id="pd-subtab-btn-valley" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('valley')" title="Spin &amp; Valley Splitting Analysis (K / K')">
@@ -5626,15 +5626,19 @@
             </button>
             <button type="button" id="pd-subtab-btn-polarization" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('polarization')" title="Ferroelectric Symmetry, Berry-Phase Polarization, Dipole &amp; Double-Well Switching Barrier Studio">
-              <span>🧲 4. Polar &amp; FE</span> <span class="pd-subtab-pill">Berry/Switch</span>
+              <span>🧲 4. Polar &amp; FE</span> <span class="pd-subtab-pill">Berry</span>
             </button>
             <button type="button" id="pd-subtab-btn-optics" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('optics')" title="Multi-Case CASTEP Optical Spectra, Dielectric Anisotropy, Birefringence &amp; Piezoelectric Sweep">
-              <span>🌈 5. Optics &amp; ε<sub>r</sub></span> <span class="pd-subtab-pill">E-Field/Piezo</span>
+              <span>🌈 5. Optics &amp; ε<sub>r</sub></span> <span class="pd-subtab-pill">Piezo</span>
             </button>
             <button type="button" id="pd-subtab-btn-formation" class="pd-subtab-btn"
               onclick="switchPostDataSubTab('formation')" title="CASTEP Defect, Doping &amp; Electric-Field Formation Energy vs Chemical Potential Studio">
-              <span>🧪 6. Formation E</span> <span class="pd-subtab-pill">Defect/μ<sub>X</sub></span>
+              <span>🧪 6. Formation E</span> <span class="pd-subtab-pill">μ<sub>X</sub></span>
+            </button>
+            <button type="button" id="pd-subtab-btn-strain" class="pd-subtab-btn"
+              onclick="switchPostDataSubTab('strain')" title="CASTEP Strain Engineering: Biaxial, Uniaxial, Shear, Vertical &amp; Hydrostatic Multi-Property Analyzer">
+              <span>📏 7. Strain Eng.</span> <span class="pd-subtab-pill">ε/Opt</span>
             </button>
           </div>
           <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
@@ -8585,6 +8589,343 @@
             </div><!-- /.pd-main-stage -->
           </div><!-- /.pd-workspace-grid -->
         </div><!-- /#pd-subpane-formation -->
+
+        <!-- ========== SUB-TAB 7: CASTEP STRAIN ENGINEERING & MULTI-PROPERTY ANALYZER ========== -->
+        <div id="pd-subpane-strain" style="display:none;">
+          <div class="pd-workspace-grid">
+            <!-- LEFT CONTROL SIDEBAR -->
+            <aside class="pd-left-sidebar">
+              <!-- Card 1: Multi-Folder CASTEP Strain Loader -->
+              <div id="stn-dropzone" class="pd-side-card pd-dropzone">
+                <div class="pd-side-hd">
+                  <span>📏 CASTEP Strain Folders</span>
+                  <button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="clearStrainAnalyzer()"
+                    title="Clear all loaded strain cases">🗑️ Clear</button>
+                </div>
+                <div class="pd-side-btn-grid">
+                  <label class="btn btn-primary btn-sm pd-action-btn"
+                    title="Upload a parent folder containing multiple strain subfolders (-6%, -4%, ..., +6%) OR upload individual strain folders one by one (auto-merges GeomOpt/BandStr/Optics subfolders &amp; handles identical leaf names!)">
+                    📁 + Add Folder
+                    <input type="file" id="stn-folder-input" webkitdirectory directory multiple style="display:none;"
+                      onchange="handleStrainUpload(event, true)" />
+                  </label>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    title="Upload individual CASTEP files (*.castep, *_BandStr.bands, *_Optics.bands, *.ome_bin, *.cell, *.xcd, *.cif)">
+                    📄 + Add Files
+                    <input type="file" id="stn-files-input"
+                      accept=".castep,.bands,.ome_bin,.cst_ome,.cell,.param,.xcd,.cif,.csv,.dat,.txt" multiple style="display:none;"
+                      onchange="handleStrainUpload(event, true)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn" style="grid-column:1 / -1;"
+                    onclick="loadStrainDemo()" title="Load realistic Janus MoSSe CASTEP strain dataset (energy, stress, band gap, transitions, SOC/valley splitting &amp; optical spectra)">
+                    🧪 Load Realistic MoSSe Strain Demo
+                  </button>
+                </div>
+                <div class="pd-side-hint">
+                  Drop a parent folder (e.g. <code>-6%..+6%</code>) or add individual CASTEP folders. Auto-parses <code>*.castep</code>, <code>*_BandStr.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code> &amp; <code>*.xcd</code>.
+                </div>
+              </div>
+
+              <!-- Card 2: Strain Type & Mechanical Configuration -->
+              <div class="pd-side-card">
+                <div class="pd-side-hd">
+                  <span>⚙️ Strain Mode &amp; Physics</span>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="stn-mode-select">Strain Type Under Study</label>
+                  <select id="stn-mode-select" class="castep-input" onchange="onStrainModeChange(this.value)">
+                    <option value="biaxial" selected>Biaxial In-Plane (ε_xx = ε_yy)</option>
+                    <option value="uniaxial_x">Uniaxial-X / Zigzag (ε_xx)</option>
+                    <option value="uniaxial_y">Uniaxial-Y / Armchair (ε_yy)</option>
+                    <option value="shear_xy">In-Plane Shear Strain (γ_xy)</option>
+                    <option value="vertical_z">Out-of-Plane / Interlayer (ε_zz)</option>
+                    <option value="hydrostatic">Hydrostatic / Volumetric (ε_V)</option>
+                  </select>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-strain-source">ε Source</label>
+                    <select id="stn-strain-source" class="castep-input" onchange="onStrainControlChange()">
+                      <option value="auto" selected>Auto (Lattice→Path)</option>
+                      <option value="lattice">Exact Lattice vs 0%</option>
+                      <option value="folder">Folder / File Name</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-deff-a">2D d<sub>eff</sub> (Å)</label>
+                    <input type="number" id="stn-deff-a" class="castep-input-sm" value="6.50" min="1.5" max="30" step="0.1"
+                      onchange="onStrainControlChange()" title="Effective 2D layer vdW thickness for 3D GPa &amp; 2D dielectric renormalization" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-fit-mode">Energy Fit</label>
+                    <select id="stn-fit-mode" class="castep-input" onchange="onStrainControlChange()">
+                      <option value="quad" selected>Quadratic (Elastic)</option>
+                      <option value="linear">Linear Slope</option>
+                      <option value="none">No Fit Curve</option>
+                    </select>
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-pol-mode">Optics Pol.</label>
+                    <select id="stn-pol-mode" class="castep-input" onchange="onStrainControlChange()">
+                      <option value="inplane" selected>In-Plane (E∥xy)</option>
+                      <option value="outplane">Out-of-Plane (E∥z)</option>
+                      <option value="poly">Polycrystalline</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="stn-opt-qty">Primary Optical Spectrum</label>
+                  <select id="stn-opt-qty" class="castep-input" onchange="onStrainControlChange()">
+                    <option value="alpha" selected>Absorption Coefficient α(ω)</option>
+                    <option value="abs2d">2D Sheet Absorbance A₂D(ω) (%)</option>
+                    <option value="eps2">Imaginary Dielectric ε₂(ω)</option>
+                    <option value="eps1">Real Dielectric ε₁(ω)</option>
+                    <option value="n">Refractive Index n(ω)</option>
+                    <option value="k">Extinction Coefficient k(ω)</option>
+                    <option value="reflectivity">Reflectivity R(ω) (%)</option>
+                    <option value="loss">Energy-Loss Function L(ω)</option>
+                    <option value="sigma1">Optical Conductivity σ₁(ω)</option>
+                  </select>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-emax-ev">E<sub>max</sub> (eV)</label>
+                    <input type="number" id="stn-emax-ev" class="castep-input-sm" value="8.0" min="3" max="20" step="0.5"
+                      onchange="onStrainControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="stn-smear-ev">Broadening (eV)</label>
+                    <input type="number" id="stn-smear-ev" class="castep-input-sm" value="0.12" min="0.02" max="0.6" step="0.02"
+                      onchange="onStrainControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-field">
+                  <label class="castep-field-lbl" for="stn-scissors-ev">Scissors Shift Δ<sub>sc</sub> (eV)</label>
+                  <input type="number" id="stn-scissors-ev" class="castep-input-sm" value="0.00" min="-2" max="5" step="0.05"
+                    onchange="onStrainControlChange()" />
+                </div>
+                <label class="castep-chk-lbl" style="margin-top:4px;">
+                  <input type="checkbox" id="stn-2d-renorm" checked onchange="onStrainControlChange()" /> 2D Vacuum Dielectric Renormalization
+                </label>
+                <label class="castep-chk-lbl">
+                  <input type="checkbox" id="stn-show-vis" checked onchange="onStrainControlChange()" /> Highlight Visible Spectrum (1.65–3.10 eV)
+                </label>
+                <label class="castep-chk-lbl">
+                  <input type="checkbox" id="stn-show-trans" checked onchange="onStrainControlChange()" /> Mark Direct↔Indirect / S↔M Transitions
+                </label>
+              </div>
+
+              <!-- Card 3: Publication Plot Format (Unified with Sub-tabs 1–6!) -->
+              <div id="stn-format-card" class="pd-side-card">
+                <details id="stn-format-details">
+                  <summary class="pd-side-hd" style="cursor:pointer; margin-bottom:0;">
+                    <span>🎨 Publication Plot Format</span>
+                  </summary>
+                  <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="stn-fmt-preset">Style Preset</label>
+                      <select id="stn-fmt-preset" class="castep-input" onchange="applyPostPlotStylePreset(this.value)">
+                        <option value="journal_tnr">Nature / PRB (Times New Roman)</option>
+                        <option value="acs_arial">ACS / Wiley (Arial Bold)</option>
+                        <option value="presentation">Presentation (Large)</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-field">
+                      <label class="castep-field-lbl" for="stn-fmt-font">Font Family</label>
+                      <select id="stn-fmt-font" class="castep-input" onchange="updatePostPlotFormatFromUI('stn')">
+                        <option value='&quot;Times New Roman&quot;, Times, Georgia, serif'>Times New Roman</option>
+                        <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+                        <option value="Georgia, serif">Georgia Serif</option>
+                        <option value="'Inter', system-ui, sans-serif">Inter Clean Sans</option>
+                      </select>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-title-size">Title (px)</label>
+                        <input type="number" id="stn-fmt-title-size" class="castep-input-sm" value="14" min="10" max="22" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('stn')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-axis-size">Axis (px)</label>
+                        <input type="number" id="stn-fmt-axis-size" class="castep-input-sm" value="13" min="9" max="20" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('stn')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-tick-size">Ticks (px)</label>
+                        <input type="number" id="stn-fmt-tick-size" class="castep-input-sm" value="11.5" min="8" max="18" step="0.5"
+                          onchange="updatePostPlotFormatFromUI('stn')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-line-w">Line W (px)</label>
+                        <input type="number" id="stn-fmt-line-w" class="castep-input-sm" value="2.0" min="0.8" max="4.0" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('stn')" />
+                      </div>
+                    </div>
+                    <div class="pd-side-grid-2">
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-border-w">Frame W</label>
+                        <input type="number" id="stn-fmt-border-w" class="castep-input-sm" value="1.7" min="0.8" max="3.5" step="0.2"
+                          onchange="updatePostPlotFormatFromUI('stn')" />
+                      </div>
+                      <div class="pd-side-field">
+                        <label class="castep-field-lbl" for="stn-fmt-dpi">Export DPI</label>
+                        <select id="stn-fmt-dpi" class="castep-input" onchange="updatePostPlotFormatFromUI('stn')">
+                          <option value="3">300 DPI</option>
+                          <option value="4" selected>400 DPI</option>
+                          <option value="5">500 DPI</option>
+                          <option value="6">600 DPI</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label class="castep-chk-lbl" style="margin-top:2px;">
+                      <input type="checkbox" id="stn-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('stn')" /> Bold Titles &amp; Axis Labels
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </aside>
+
+            <!-- RIGHT MAIN STAGE -->
+            <div class="pd-main-stage">
+              <!-- Summary Strip -->
+              <div id="stn-summary-strip" class="pd-stage-summary-strip">
+                <span>Upload CASTEP strain folders (<code>*.castep</code>, <code>*_BandStr.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code>, <code>*.xcd</code>) or load the realistic Janus MoSSe demo to analyze mechanical, electronic, splitting &amp; optical properties.</span>
+              </div>
+
+              <!-- 4-Card Quantitative KPI Grid -->
+              <div id="stn-kpi-grid" class="tr-kpi-grid" style="display:none;"></div>
+
+              <!-- Main Interactive 6-View Strain Engineering Canvas Card -->
+              <div class="card" style="padding:12px 14px; margin-bottom:14px;">
+                <div class="pd-canvas-toolbar">
+                  <div class="pd-canvas-title">
+                    📏 CASTEP Strain Engineering Multi-Property Studio
+                  </div>
+                  <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('stn')"
+                      title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
+                  </div>
+                </div>
+
+                <!-- 6-View Analytical Switcher Bar -->
+                <div class="sv-view-tab-bar" id="stn-view-tab-bar" style="flex-wrap:wrap;">
+                  <button type="button" class="sv-view-tab-btn active" data-stn-view="summary_4panel"
+                    onclick="setStrainView('summary_4panel')">📊 1. Full Summary (4-in-1)</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="gap_edges"
+                    onclick="setStrainView('gap_edges')">⚡ 2. Band Gap, Edges &amp; m*</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="energy_mech"
+                    onclick="setStrainView('energy_mech')">⚖️ 3. Energy, Stress &amp; Poisson</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="splitting_mag"
+                    onclick="setStrainView('splitting_mag')">🌀 4. Splitting, Valley &amp; Mag</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="optics_overlay"
+                    onclick="setStrainView('optics_overlay')">🌈 5. Absorption &amp; Optical Shift</button>
+                  <button type="button" class="sv-view-tab-btn" data-stn-view="optics_active"
+                    onclick="setStrainView('optics_active')">🔬 6. Active Optical Suite</button>
+                </div>
+
+                <!-- Active Strain Scrubber Bar -->
+                <div id="stn-case-scrub-bar" class="pd-anim-bar" style="display:none;">
+                  <div class="pd-anim-grp">
+                    <button type="button" class="pd-anim-step-btn" onclick="stepStrainCase(-1)" title="Previous Strain">⏮</button>
+                    <button type="button" class="pd-anim-step-btn" onclick="stepStrainCase(1)" title="Next Strain">⏭</button>
+                  </div>
+                  <select id="stn-case-select" class="pd-anim-select pd-anim-case-select"
+                    onchange="selectStrainCaseIdx(this.value)"></select>
+                  <input type="range" id="stn-case-slider" class="pd-anim-slider" min="0" max="0" step="1" value="0"
+                    oninput="selectStrainCaseIdx(this.value)" />
+                  <span id="stn-active-metric-badge" class="pd-fmt-pill pd-anim-metric-pill">ε = 0.00%</span>
+                </div>
+
+                <!-- Canvas Stage -->
+                <div class="pd-canvas-wrap" style="text-align:center; overflow:auto;">
+                  <canvas id="stn-main-canvas" style="display:block; margin:0 auto; max-width:100%; cursor:crosshair;"></canvas>
+                </div>
+                <div id="stn-plot-readout" class="pd-plot-readout-bar">
+                  Hover over any panel to inspect exact Strain, Energy, Stress, Band Gap, Splitting, or Optical values.
+                </div>
+
+                <!-- Export Action Bar -->
+                <div class="castep-tb-footer" style="margin-top:8px;">
+                  <div class="castep-tb-footer-right">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="copyStrainImageHD()"
+                      title="Copy High-DPI PNG figure to clipboard">📋 Copy HD</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyStrainTSV()"
+                      title="Copy full strain summary dataset as TSV (paste directly into OriginPro / Excel)">📋 Copy Origin TSV</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainPNG()"
+                      title="Download High-DPI PNG figure">📷 PNG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainCSV()"
+                      title="Download Strain Sweep Summary CSV">📊 CSV</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportStrainExcel()"
+                      title="Download Multi-Sheet Excel Workbook (Strain Summary + All Optical Spectra)">📗 Excel</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Table 1: Master Strain Cases & All Extracted Properties -->
+              <div class="card" style="padding:14px 16px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div style="font-size:13.5px; font-weight:800; color:#0f172a;">
+                    📋 Loaded CASTEP Strain Series (Editable ε %, 0% Reference Selector &amp; Multi-Property Summary)
+                  </div>
+                  <span style="font-size:11.5px; color:#64748b;">Click any row to scrub Active Band Structure &amp; Active Optical Suite</span>
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:11.8px; border-collapse:collapse;">
+                    <thead style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                      <tr>
+                        <th style="width:30px; text-align:center; text-transform:none;">On</th>
+                        <th style="text-transform:none;">Strain ε (%)</th>
+                        <th style="text-transform:none;">Folder / Case</th>
+                        <th style="text-transform:none;">a / b (Å)</th>
+                        <th style="text-transform:none;">γ (°)</th>
+                        <th style="text-transform:none;">h (Å)</th>
+                        <th style="text-transform:none;">E<sub>tot</sub> (eV)</th>
+                        <th style="text-transform:none;">ΔE (meV/at)</th>
+                        <th style="text-transform:none;">σ<sub>2D</sub> (N/m)</th>
+                        <th style="text-transform:none;">E<sub>g</sub> ind / dir (eV)</th>
+                        <th style="text-transform:none;">Type</th>
+                        <th style="text-transform:none;">Δ<sub>VBM/CBM</sub> (meV)</th>
+                        <th style="text-transform:none;">M<sub>tot</sub> (μ<sub>B</sub>)</th>
+                        <th style="text-transform:none;">Optics (E<sub>opt</sub> · ε<sub>1</sub>)</th>
+                        <th style="width:32px; text-align:center; text-transform:none;">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stn-cases-tbody">
+                      <tr><td colspan="15" style="text-align:center; padding:18px; color:#64748b;">No CASTEP strain folders loaded yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Table 2: Derived Mechanical, Electronic & Optical Engineering Constants -->
+              <div class="card" style="padding:14px 16px;">
+                <div style="font-size:13.5px; font-weight:800; color:#0f172a; margin-bottom:8px;">
+                  📐 Derived Strain-Engineering Moduli, Deformation Potentials &amp; Optical Shifts
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                  <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                    <thead style="background:#f8fafc;">
+                      <tr>
+                        <th style="text-transform:none;">Physical Parameter</th>
+                        <th style="text-transform:none;">Calculated Value</th>
+                        <th style="text-transform:none;">Fit Quality / Metric</th>
+                        <th style="text-transform:none;">Physical Meaning / Method</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stn-constants-tbody">
+                      <tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">Load strain folders or demo to compute elastic moduli, deformation potentials &amp; optical edge shifts.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div><!-- /.pd-main-stage -->
+          </div><!-- /.pd-workspace-grid -->
+        </div><!-- /#pd-subpane-strain -->
       </section>
 
       <!-- ================================================================ -->
@@ -14434,8 +14775,8 @@
     onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
   <script src="wannier90_berry.js?v=312"
     onerror="this.src='/static/wannier90_berry.js?v=312'"></script>
-  <script src="topo_rashba.js?v=312"
-    onerror="this.src='/static/topo_rashba.js?v=312'"></script>
+  <script src="topo_rashba.js?v=349"
+    onerror="this.src='/static/topo_rashba.js?v=349'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
   <script src="potential_polar.js?v=328"
@@ -14444,6 +14785,8 @@
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=308"
     onerror="this.src='/static/formation_energy.js?v=308'"></script>
+  <script src="strain_analyzer.js?v=349"
+    onerror="this.src='/static/strain_analyzer.js?v=349'"></script>
   <script src="xrd_simulator.js?v=334"
     onerror="this.src='/static/xrd_simulator.js?v=334'"></script>
   <script src="mae_analyzer.js?v=334"
@@ -14458,7 +14801,7 @@
     onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
   <script src="weekly_report_studio.js?v=348"
     onerror="this.src='/static/weekly_report_studio.js?v=348'"></script>
-  <script src="app.js?v=343" onerror="this.src='/static/app.js?v=343'"></script>
+  <script src="app.js?v=349" onerror="this.src='/static/app.js?v=349'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

@@ -16379,13 +16379,12 @@ textarea.dft-ed-code-surface::placeholder {
 .pd-subtab-bar {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2.5px;
   padding: 3px;
   background: var(--bg-card, #fffdf9);
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 10px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
   max-width: 100%;
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(42, 31, 24, 0.06));
 }
@@ -16394,14 +16393,14 @@ textarea.dft-ed-code-surface::placeholder {
   background: transparent;
   color: var(--text-secondary, #5c493c);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 11.4px;
+  font-size: 10.7px;
   font-weight: 700;
-  padding: 5px 7px;
+  padding: 4.5px 5.5px;
   border-radius: 7px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   white-space: nowrap;
   flex-shrink: 0;
   transition: all 0.15s ease;
@@ -16448,9 +16447,58 @@ textarea.dft-ed-code-surface::placeholder {
   white-space: nowrap;
   flex-shrink: 0;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1340px) {
   .pd-subtab-header-row { flex-wrap: wrap; }
   .pd-subtab-bar { flex-wrap: wrap; }
+}
+/* v349: Strain Engineering Sub-Tab Badges, Compact KPI Strip & Sidebar Hint */
+#stn-kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+@media (max-width: 1120px) {
+  #stn-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  #stn-kpi-grid { grid-template-columns: 1fr; }
+}
+#pd-subpane-strain .pd-side-hint {
+  margin-top: 7px;
+  font-size: 11.2px;
+  color: var(--text-muted, #64748b);
+  line-height: 1.42;
+}
+#pd-subpane-strain .pd-side-hint code {
+  font-size: 10.5px;
+  background: var(--bg-subtle, #f8fafc);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.stn-gap-pill {
+  display: inline-block;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.stn-pill-dir {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.stn-pill-ind {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+.stn-pill-metal {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+.stn-row-ref {
+  background: #fffbeb !important;
 }
 .pd-subtab-url-btn:hover {
   border-color: var(--primary, #b45309);
