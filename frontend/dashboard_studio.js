@@ -6,11 +6,67 @@
 // ============================================================================
 
 const DASH_UI_STORAGE_KEY = "matsci_dashboard_ui_v1";
+const SITE_BRAND_FAST_STORAGE_KEY = "matsci_site_brand_fast_v1";
+const DASH_BRAND_FRESH_MS = 600000; // 10 min CDN propagation grace window
 const DASH_LEGACY_THEME_KEYS = [
   "matsci_site_theme_css_v1",
   "matsci_site_theme_css_v2",
   "matsci_site_theme_css_v3"
 ];
+
+function _dashExtractBrandPayload(cfg) {
+  const src = cfg && typeof cfg === "object" ? cfg : {};
+  return {
+    siteTitle: String(src.siteTitle || "").trim() || "Computational Database",
+    siteSubtitle: src.siteSubtitle !== undefined ? String(src.siteSubtitle).trim() : "Vu Tien Lam | Sungkyunkwan University",
+    siteLogoMode: src.siteLogoMode === "image" && String(src.siteLogoImage || "").trim() ? "image" : "text",
+    siteLogoText: String(src.siteLogoText || "").trim() || "CD",
+    siteLogoImage: String(src.siteLogoImage || "").trim(),
+    siteLogoFit: src.siteLogoFit || "cover",
+    _savedAtMs: Number(src._savedAtMs || 0) || Date.now()
+  };
+}
+
+function _dashLoadFastBrandCache() {
+  try {
+    const raw = localStorage.getItem(SITE_BRAND_FAST_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function _dashSafeStorageSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+    return true;
+  } catch (err) {
+    // QuotaExceededError recovery: evict bulky re-fetchable news cache (already stored in IndexedDB + Cloud)
+    try {
+      ["matsci_news_articles_v1", "matsci_news_articles_ts_v1", ...DASH_LEGACY_THEME_KEYS].forEach(k => {
+        try { localStorage.removeItem(k); } catch (_) {}
+      });
+      localStorage.setItem(key, val);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+function _dashSaveFastBrandCache(cfg) {
+  const payload = _dashExtractBrandPayload(cfg);
+  const json = JSON.stringify(payload);
+  try {
+    if (localStorage.getItem(SITE_BRAND_FAST_STORAGE_KEY) === json) return true;
+  } catch (_) {}
+  return _dashSafeStorageSet(SITE_BRAND_FAST_STORAGE_KEY, json);
+}
+window._dashSaveFastBrandCache = _dashSaveFastBrandCache;
+window._dashLoadFastBrandCache = _dashLoadFastBrandCache;
+window._dashExtractBrandPayload = _dashExtractBrandPayload;
 
 // Single unified signature palette: Academic Amber
 const DASH_AMBER_PALETTE = {
@@ -346,14 +402,20 @@ function getDashboardUiConfig(profOverride = null) {
       if (parsed && typeof parsed === "object") lsSaved = parsed;
     }
   } catch (_) {}
+  const fastBrand = _dashLoadFastBrandCache();
+
+  const nowMs = Date.now();
+  const isValidTs = (ts) => ts > 0 && ts <= nowMs + 300000;
 
   let saved = null;
-  if (DASH_STUDIO_STATE.workingDraft && profSaved) {
-    saved = profSaved;
+  // CRITICAL: While Admin is actively editing inside Customize Dashboard modal,
+  // workingDraft is ALWAYS the single source of truth — never let background cloud pulls revert it!
+  if (DASH_STUDIO_STATE.workingDraft) {
+    saved = DASH_STUDIO_STATE.workingDraft;
   } else if (profSaved && lsSaved) {
     const pTs = Number(profSaved._savedAtMs || 0);
     const lTs = Number(lsSaved._savedAtMs || 0);
-    if (lTs > pTs && (Date.now() - lTs) < 180000) {
+    if (isValidTs(lTs) && lTs > pTs) {
       saved = lsSaved;
     } else {
       saved = profSaved;
@@ -362,13 +424,34 @@ function getDashboardUiConfig(profOverride = null) {
     saved = profSaved || lsSaved;
   }
 
+  // If fastBrand cache (from local save or fast site_brand.json) is strictly newer than saved, overlay its brand fields
+  if (!DASH_STUDIO_STATE.workingDraft && fastBrand) {
+    const curTs = Number((saved && saved._savedAtMs) || 0);
+    const fbTs = Number(fastBrand._savedAtMs || 0);
+    if (!saved || (isValidTs(fbTs) && fbTs > curTs)) {
+      saved = {
+        ...(saved || {}),
+        siteTitle: fastBrand.siteTitle,
+        siteSubtitle: fastBrand.siteSubtitle,
+        siteLogoMode: fastBrand.siteLogoMode,
+        siteLogoText: fastBrand.siteLogoText,
+        siteLogoImage: fastBrand.siteLogoImage,
+        siteLogoFit: fastBrand.siteLogoFit,
+        _savedAtMs: fbTs
+      };
+    }
+  }
+
   if (!DASH_STUDIO_STATE.workingDraft && profSaved && saved === profSaved) {
     try {
       const nextJson = JSON.stringify(profSaved);
       if (localStorage.getItem(DASH_UI_STORAGE_KEY) !== nextJson) {
-        localStorage.setItem(DASH_UI_STORAGE_KEY, nextJson);
+        _dashSafeStorageSet(DASH_UI_STORAGE_KEY, nextJson);
       }
     } catch (_) {}
+    _dashSaveFastBrandCache(profSaved);
+  } else if (!DASH_STUDIO_STATE.workingDraft && saved) {
+    _dashSaveFastBrandCache(saved);
   }
 
   const merged = { ...DASH_DEFAULT_UI, ...(saved || {}) };
@@ -462,37 +545,95 @@ function _dashApplyCustomHeadings(cfg) {
   setTxt("dash-lit-title", h.litTitle, DASH_DEFAULT_HEADINGS.litTitle);
 }
 
-function _dashRenderBrandLogoInto(el, cfg) {
+function _dashRenderBrandLogoInto(el, cfg, opts = {}) {
   if (!el) return;
   const mode = cfg.siteLogoMode === "image" && String(cfg.siteLogoImage || "").trim() ? "image" : "text";
   const mono = String(cfg.siteLogoText || "").trim() || DASH_DEFAULT_UI.siteLogoText;
   const fit = cfg.siteLogoFit || "cover";
+  const altText = String(cfg.siteTitle || "").trim() || DASH_DEFAULT_UI.siteTitle;
 
-  el.classList.remove("has-logo-img", "fit-contain", "fit-contain-white", "is-long-monogram");
+  el.classList.remove("is-brand-pending");
+
   if (mode === "image") {
     const src = String(cfg.siteLogoImage || "").trim();
-    const safeAlt = _dashEsc(cfg.siteTitle || DASH_DEFAULT_UI.siteTitle);
-    const safeMono = _dashEsc(mono);
-    el.classList.add("has-logo-img");
-    if (fit === "contain") el.classList.add("fit-contain");
-    else if (fit === "contain-white") el.classList.add("fit-contain-white");
-    el.innerHTML = `<img src="${_dashEsc(src)}" alt="${safeAlt}" onerror="var p=this.parentElement;if(p){p.classList.remove('has-logo-img','fit-contain','fit-contain-white');p.textContent='${safeMono}';}" />`;
+    const existingImg = el.querySelector(":scope > img");
+    // IDEMPOTENT ZERO-BLINK CHECK: if the exact same logo <img> is already painted
+    // (including from the synchronous inline pre-paint boot script), NEVER destroy/recreate it!
+    if (existingImg && existingImg.getAttribute("data-brand-src") === src && existingImg.dataset.brandFailed !== "1") {
+      el.classList.remove("is-long-monogram");
+      el.classList.add("has-logo-img");
+      el.classList.toggle("fit-contain", fit === "contain");
+      el.classList.toggle("fit-contain-white", fit === "contain-white");
+      if (existingImg.alt !== altText) existingImg.alt = altText;
+      return;
+    }
+
+    const applyImgNode = (fadeIn) => {
+      const img = document.createElement("img");
+      img.decoding = "sync";
+      try { img.fetchPriority = "high"; } catch (_) {}
+      img.alt = altText;
+      img.setAttribute("data-brand-src", src);
+      if (fadeIn) img.className = "brand-logo-fade-in";
+      img.onerror = () => {
+        img.dataset.brandFailed = "1";
+        el.classList.remove("has-logo-img", "fit-contain", "fit-contain-white");
+        if (Array.from(mono).length >= 3) el.classList.add("is-long-monogram");
+        el.textContent = mono;
+      };
+      img.src = src;
+      el.classList.remove("is-long-monogram");
+      el.classList.add("has-logo-img");
+      el.classList.toggle("fit-contain", fit === "contain");
+      el.classList.toggle("fit-contain-white", fit === "contain-white");
+      el.replaceChildren(img);
+    };
+
+    // Data URIs are already in memory -> swap synchronously in 1 frame with zero flash
+    if (/^data:image\//i.test(src)) {
+      applyImgNode(Boolean(opts.animate));
+      return;
+    }
+
+    // Remote/relative URL -> preload offscreen so the badge never flashes blank or broken
+    const reqToken = String(Date.now()) + "_" + Math.random().toString(36).slice(2, 7);
+    el.dataset.brandReqToken = reqToken;
+    const pre = new Image();
+    pre.onload = () => {
+      if (el.dataset.brandReqToken !== reqToken) return;
+      applyImgNode(true);
+    };
+    pre.onerror = () => {
+      if (el.dataset.brandReqToken !== reqToken) return;
+      el.classList.remove("has-logo-img", "fit-contain", "fit-contain-white");
+      if (Array.from(mono).length >= 3) el.classList.add("is-long-monogram");
+      el.textContent = mono;
+    };
+    pre.src = src;
   } else {
-    if (Array.from(mono).length >= 3) el.classList.add("is-long-monogram");
-    el.textContent = mono;
+    delete el.dataset.brandReqToken;
+    el.classList.remove("has-logo-img", "fit-contain", "fit-contain-white");
+    el.classList.toggle("is-long-monogram", Array.from(mono).length >= 3);
+    if (el.children.length > 0 || el.textContent !== mono) {
+      el.textContent = mono;
+    }
   }
 }
 
 function _dashSyncFavicon(cfg) {
   try {
     if (cfg.siteLogoMode === "image" && String(cfg.siteLogoImage || "").trim()) {
+      const nextHref = String(cfg.siteLogoImage).trim();
       let link = document.querySelector("link[rel='icon']");
       if (!link) {
         link = document.createElement("link");
         link.rel = "icon";
         document.head.appendChild(link);
       }
-      link.href = String(cfg.siteLogoImage).trim();
+      if (link.getAttribute("data-brand-href") !== nextHref) {
+        link.setAttribute("data-brand-href", nextHref);
+        link.href = nextHref;
+      }
     }
   } catch (_) {}
 }
@@ -1929,35 +2070,72 @@ function dashToggleSiteLogoModeUI() {
 }
 window.dashToggleSiteLogoModeUI = dashToggleSiteLogoModeUI;
 
+function _dashSetLogoStatusPill(msg, state = "") {
+  const pill = document.getElementById("dc-site-logo-status");
+  if (!pill) return;
+  if (!msg) {
+    pill.style.display = "none";
+    pill.textContent = "";
+    pill.className = "dash-logo-status-pill";
+    return;
+  }
+  pill.style.display = "inline-flex";
+  pill.className = "dash-logo-status-pill" + (state === "ready" ? " is-ready" : state === "error" ? " is-error" : "");
+  pill.textContent = msg;
+}
+
+function _dashApplyUploadedLogoDataUrl(dataUrl, labelInfo) {
+  const urlInp = document.getElementById("dc-site-logo-url");
+  if (urlInp) urlInp.value = dataUrl;
+  const modeSel = document.getElementById("dc-site-logo-mode");
+  if (modeSel) modeSel.value = "image";
+  if (DASH_STUDIO_STATE.workingDraft) {
+    DASH_STUDIO_STATE.workingDraft.siteLogoMode = "image";
+    DASH_STUDIO_STATE.workingDraft.siteLogoImage = dataUrl;
+  }
+  dashToggleSiteLogoModeUI();
+  dashPreviewCustomizeDraft();
+  const kb = (dataUrl.length / 1024).toFixed(1);
+  _dashSetLogoStatusPill(`✅ New logo loaded (${labelInfo}, ${kb} KB) — click "💾 Save & Sync Dashboard" below to publish!`, "ready");
+  if (typeof showToast === "function") {
+    showToast(`✅ Logo ready (${labelInfo}, ${kb} KB)! Click "Save & Sync Dashboard" to publish.`, "success");
+  }
+}
+
 function dashHandleSiteLogoFile(inputEl) {
   const file = inputEl?.files?.[0];
   if (!file) return;
-  if (!/^image\//i.test(file.type)) {
-    if (typeof showToast === "function") showToast("Please select a valid image file (PNG, JPG, SVG, WebP).", "warn");
+  const looksLikeImage = /^image\//i.test(file.type || "")
+    || /\.(png|jpe?g|webp|svg|gif|ico|bmp|avif)$/i.test(file.name || "");
+  if (!looksLikeImage) {
+    _dashSetLogoStatusPill("⚠️ Unsupported file type. Please choose a PNG, JPG, SVG, WebP, or ICO image.", "error");
+    if (typeof showToast === "function") showToast("Please select a valid image file (PNG, JPG, SVG, WebP, ICO).", "warn");
+    inputEl.value = "";
     return;
   }
+  _dashSetLogoStatusPill(`⏳ Processing "${file.name}"...`, "");
   const reader = new FileReader();
+  reader.onerror = () => {
+    _dashSetLogoStatusPill("⚠️ Could not read the selected image file. Please try another file.", "error");
+    if (typeof showToast === "function") showToast("Could not read logo image file.", "error");
+  };
   reader.onload = () => {
     const rawDataUrl = String(reader.result || "");
     if (!rawDataUrl) return;
-    // Keep small SVG logos crisp natively; resize raster images to max 160x160 PNG
-    if (/^data:image\/svg\+xml/i.test(rawDataUrl) && rawDataUrl.length < 32000) {
-      const urlInp = document.getElementById("dc-site-logo-url");
-      if (urlInp) urlInp.value = rawDataUrl;
-      const modeSel = document.getElementById("dc-site-logo-mode");
-      if (modeSel) modeSel.value = "image";
-      dashToggleSiteLogoModeUI();
-      dashPreviewCustomizeDraft();
-      if (typeof showToast === "function") showToast("✅ Loaded vector SVG logo preview!", "success");
+    // Keep small vector SVG logos crisp natively
+    if (/^data:image\/svg\+xml/i.test(rawDataUrl) && rawDataUrl.length < 48000) {
+      _dashApplyUploadedLogoDataUrl(rawDataUrl, "Vector SVG");
       return;
     }
     const img = new Image();
     img.onload = () => {
       try {
+        const natW = img.naturalWidth || img.width || 160;
+        const natH = img.naturalHeight || img.height || 160;
         const maxDim = 160;
-        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-        const cw = Math.max(1, Math.round((img.width || 160) * scale));
-        const ch = Math.max(1, Math.round((img.height || 160) * scale));
+        const scale = Math.min(1, maxDim / Math.max(natW, natH));
+        const cw = Math.max(1, Math.round(natW * scale));
+        const ch = Math.max(1, Math.round(natH * scale));
         const c = document.createElement("canvas");
         c.width = cw;
         c.height = ch;
@@ -1965,16 +2143,35 @@ function dashHandleSiteLogoFile(inputEl) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, cw, ch);
-        const optimized = c.toDataURL("image/png");
-        const urlInp = document.getElementById("dc-site-logo-url");
-        if (urlInp) urlInp.value = optimized;
-        const modeSel = document.getElementById("dc-site-logo-mode");
-        if (modeSel) modeSel.value = "image";
-        dashToggleSiteLogoModeUI();
-        dashPreviewCustomizeDraft();
-        if (typeof showToast === "function") showToast(`✅ Logo uploaded & optimized (${cw}×${ch} px)!`, "success");
+        let optimized = c.toDataURL("image/png");
+        let fmtLabel = `${cw}×${ch} PNG`;
+        // If PNG is bulky (>20 KB), try lossless-looking high-quality WebP (preserves alpha!) for ultra-fast load
+        if (optimized.length > 20000) {
+          try {
+            const webp = c.toDataURL("image/webp", 0.90);
+            if (webp && /^data:image\/webp/i.test(webp) && webp.length < optimized.length * 0.88) {
+              optimized = webp;
+              fmtLabel = `${cw}×${ch} WebP`;
+            }
+          } catch (_) {}
+        }
+        _dashApplyUploadedLogoDataUrl(optimized, fmtLabel);
       } catch (e) {
         console.warn("[DashboardStudio] logo optimize fallback:", e);
+        if (rawDataUrl.length <= 80000) {
+          _dashApplyUploadedLogoDataUrl(rawDataUrl, "Original Image");
+        } else {
+          _dashSetLogoStatusPill("⚠️ Image optimization failed. Please try a smaller PNG/JPG logo.", "error");
+          if (typeof showToast === "function") showToast("Failed to optimize logo image.", "error");
+        }
+      }
+    };
+    img.onerror = () => {
+      if (rawDataUrl.length <= 64000) {
+        _dashApplyUploadedLogoDataUrl(rawDataUrl, "Direct Image");
+      } else {
+        _dashSetLogoStatusPill("⚠️ Browser could not decode this image. Please try PNG, JPG, WebP, or SVG.", "error");
+        if (typeof showToast === "function") showToast("Browser could not decode this logo image format.", "error");
       }
     };
     img.src = rawDataUrl;
@@ -1989,10 +2186,86 @@ function dashClearSiteLogoImage() {
   if (urlInp) urlInp.value = "";
   const modeSel = document.getElementById("dc-site-logo-mode");
   if (modeSel) modeSel.value = "text";
+  if (DASH_STUDIO_STATE.workingDraft) {
+    DASH_STUDIO_STATE.workingDraft.siteLogoMode = "text";
+    DASH_STUDIO_STATE.workingDraft.siteLogoImage = "";
+  }
+  _dashSetLogoStatusPill("");
   dashToggleSiteLogoModeUI();
   dashPreviewCustomizeDraft();
 }
 window.dashClearSiteLogoImage = dashClearSiteLogoImage;
+
+async function syncSiteBrandJsonToCloud(brandPayload) {
+  const token = (typeof localStorage !== "undefined" && localStorage.getItem("matsci_github_token"))
+    || (typeof getBuiltInCloudToken === "function" ? getBuiltInCloudToken() : "");
+  if (!token) return false;
+  const repo = "tienlamvu/lamreseach";
+  const payload = _dashExtractBrandPayload(brandPayload);
+  const jsonStr = JSON.stringify(payload, null, 2);
+  const b64 = typeof encodeUtf8Base64 === "function"
+    ? encodeUtf8Base64(jsonStr)
+    : btoa(unescape(encodeURIComponent(jsonStr)));
+
+  const putOne = async (path) => {
+    const fetchSha = async () => {
+      try {
+        const gr = await fetch(`https://api.github.com/repos/${repo}/contents/${path}?ref=main&_t=${Date.now()}`, {
+          headers: { "Authorization": `token ${token}`, "Accept": "application/vnd.github.v3+json" },
+          cache: "no-store"
+        });
+        if (gr.ok) {
+          const meta = await gr.json();
+          return meta && meta.sha ? meta.sha : "";
+        }
+      } catch (_) {}
+      return "";
+    };
+    let sha = await fetchSha();
+    let res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+      method: "PUT",
+      headers: {
+        "Authorization": `token ${token}`,
+        "Accept": "application/vnd.github.v3+json",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: `Fast Brand Sync (${path}) [${new Date().toISOString()}]`,
+        content: b64,
+        sha: sha || undefined
+      })
+    });
+    if (!res.ok && res.status === 409) {
+      sha = await fetchSha();
+      res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
+        method: "PUT",
+        headers: {
+          "Authorization": `token ${token}`,
+          "Accept": "application/vnd.github.v3+json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message: `Fast Brand Sync Retry (${path}) [${new Date().toISOString()}]`,
+          content: b64,
+          sha: sha || undefined
+        })
+      });
+    }
+    return res.ok;
+  };
+
+  try {
+    const [okFront, okRoot] = await Promise.all([
+      putOne("frontend/site_brand.json"),
+      putOne("site_brand.json")
+    ]);
+    return Boolean(okFront || okRoot);
+  } catch (e) {
+    console.warn("[DashboardStudio] syncSiteBrandJsonToCloud notice:", e);
+    return false;
+  }
+}
+window.syncSiteBrandJsonToCloud = syncSiteBrandJsonToCloud;
 
 // ---------- Modal Input Population & Collection ----------
 
@@ -2018,6 +2291,15 @@ function _dashPopulateModalInputs(cfg) {
   setV("dc-site-logo-text", cfg.siteLogoText || DASH_DEFAULT_UI.siteLogoText);
   setV("dc-site-logo-url", cfg.siteLogoImage || "");
   setV("dc-site-logo-fit", cfg.siteLogoFit || "cover");
+  if (cfg.siteLogoMode === "image" && String(cfg.siteLogoImage || "").trim()) {
+    const imgStr = String(cfg.siteLogoImage).trim();
+    const desc = /^data:image\//i.test(imgStr)
+      ? `Current custom logo active (${(imgStr.length / 1024).toFixed(1)} KB embedded)`
+      : `Current logo URL: ${imgStr.slice(0, 64)}`;
+    _dashSetLogoStatusPill(desc, "");
+  } else {
+    _dashSetLogoStatusPill("");
+  }
   dashToggleSiteLogoModeUI();
   applySiteBrandHeader(cfg);
 
@@ -2251,34 +2533,71 @@ async function saveDashboardCustomizeModal() {
   if (typeof requireStrictAdminAuth === "function" && !requireStrictAdminAuth()) return;
   if (!window.STATE) window.STATE = {};
   if (!window.STATE.profile) window.STATE.profile = {};
-  const draft = _dashCollectDraftFromInputs();
-  draft._savedAtMs = Date.now();
-  window.STATE.profile.skills = {
-    ...(window.STATE.profile.skills || {}),
-    _dashboard_ui: _dashClone(draft)
-  };
-  try {
-    localStorage.setItem(DASH_UI_STORAGE_KEY, JSON.stringify(draft));
-  } catch (_) {}
-
-  DASH_STUDIO_STATE.originalSnapshot = null;
-  DASH_STUDIO_STATE.workingDraft = null;
-  if (typeof closeModal === "function") closeModal("dash-customize-modal");
-  else document.getElementById("dash-customize-modal")?.classList.remove("open");
-
-  _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
-
-  if (typeof persistProfileState === "function") {
-    try {
-      await persistProfileState();
-    } catch (e) {
-      console.warn("[DashboardStudio] persistProfileState notice:", e);
-    }
-  } else if (typeof saveStaticDb === "function") {
-    saveStaticDb();
+  const saveBtn = document.getElementById("dc-save-sync-btn");
+  const prevBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = "⏳ Saving &amp; Syncing...";
   }
-  if (typeof showToast === "function") {
-    showToast("✅ Saved Dashboard content & layout settings! Syncing to cloud...", "success");
+
+  try {
+    const draft = _dashCollectDraftFromInputs();
+    draft._savedAtMs = Date.now();
+    const clonedDraft = _dashClone(draft);
+    window.STATE.profile.skills = {
+      ...(window.STATE.profile.skills || {}),
+      _dashboard_ui: clonedDraft
+    };
+    if (window.STATE.masterData) {
+      window.STATE.masterData.profile = {
+        ...(window.STATE.masterData.profile || window.STATE.profile || {}),
+        skills: {
+          ...((window.STATE.masterData.profile && window.STATE.masterData.profile.skills) || window.STATE.profile.skills || {}),
+          _dashboard_ui: _dashClone(draft)
+        }
+      };
+    }
+    window.STATE._localMasterUpdatedMs = Date.now();
+
+    // Always write BOTH tiny fast-boot brand key (~10-20 KB) AND full UI config key
+    _dashSaveFastBrandCache(draft);
+    _dashSafeStorageSet(DASH_UI_STORAGE_KEY, JSON.stringify(draft));
+
+    DASH_STUDIO_STATE.originalSnapshot = null;
+    DASH_STUDIO_STATE.workingDraft = null;
+    if (typeof closeModal === "function") closeModal("dash-customize-modal");
+    else document.getElementById("dash-customize-modal")?.classList.remove("open");
+
+    _dashStudioRender({ ...(DASH_STUDIO_STATE.lastDashData || { stats: {} }), profile: window.STATE.profile });
+
+    if (typeof showToast === "function") {
+      showToast("💾 Saved locally — syncing logo & dashboard to GitHub Cloud...", "info");
+    }
+
+    // Push BOTH fast site_brand.json (~18 KB) AND full data.json via serialized cloud sync
+    const tasks = [syncSiteBrandJsonToCloud(draft).catch(() => false)];
+    if (typeof persistProfileState === "function") {
+      tasks.push(persistProfileState().catch(e => {
+        console.warn("[DashboardStudio] persistProfileState notice:", e);
+        return false;
+      }));
+    } else if (typeof saveStaticDb === "function") {
+      saveStaticDb();
+    }
+    const results = await Promise.all(tasks);
+    const cloudSynced = results.some(Boolean);
+    if (typeof showToast === "function") {
+      if (cloudSynced) {
+        showToast("✅ Saved & synced logo and Dashboard settings to GitHub Cloud!", "success");
+      } else {
+        showToast("⚠️ Saved locally on this device (cloud sync skipped/offline — click Sync data.json when online).", "warn");
+      }
+    }
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = prevBtnHtml || "💾 Save &amp; Sync Dashboard";
+    }
   }
 }
 window.saveDashboardCustomizeModal = saveDashboardCustomizeModal;

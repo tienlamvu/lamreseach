@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=354"
-    onerror="this.href='/static/styles.css?v=354'" />
+  <link rel="stylesheet" href="styles.css?v=355"
+    onerror="this.href='/static/styles.css?v=355'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -41,12 +41,102 @@
     <div class="header-upper">
       <a id="site-brand-link" class="brand-header brand-home-link" href="?tab=dashboard"
         onclick="return handleSiteBrandClick(event)" title="Return to Home (Dashboard)">
-        <div class="brand-icon" id="site-brand-logo">CD</div>
+        <div class="brand-icon is-brand-pending" id="site-brand-logo" aria-label="Site Logo">CD</div>
         <div class="brand-text-col">
           <div class="brand-title" id="site-brand-title">Computational Database</div>
           <div class="brand-subtitle" id="header-researcher-sub">Vu Tien Lam | Sungkyunkwan University</div>
         </div>
       </a>
+      <script>
+        (function () {
+          var logoEl = document.getElementById("site-brand-logo");
+          var titleEl = document.getElementById("site-brand-title");
+          var subEl = document.getElementById("header-researcher-sub");
+          function paintBrand(b, fadeIn) {
+            if (!logoEl) return;
+            logoEl.classList.remove("is-brand-pending");
+            if (!b || typeof b !== "object") return;
+            var title = (b.siteTitle || "").trim();
+            if (title && titleEl) titleEl.textContent = title;
+            if (b.siteSubtitle !== undefined && subEl) {
+              var sub = String(b.siteSubtitle || "").trim();
+              subEl.textContent = sub;
+              subEl.style.display = sub ? "" : "none";
+            }
+            var src = (b.siteLogoMode === "image" && typeof b.siteLogoImage === "string") ? b.siteLogoImage.trim() : "";
+            var mono = (b.siteLogoText || "").trim() || "CD";
+            var fit = b.siteLogoFit || "cover";
+            if (src) {
+              var img = document.createElement("img");
+              img.decoding = "sync";
+              try { img.fetchPriority = "high"; } catch (e) {}
+              img.alt = title || "Computational Database";
+              img.setAttribute("data-brand-src", src);
+              if (fadeIn) img.className = "brand-logo-fade-in";
+              img.onerror = function () {
+                img.dataset.brandFailed = "1";
+                logoEl.classList.remove("has-logo-img", "fit-contain", "fit-contain-white");
+                logoEl.textContent = mono;
+              };
+              img.src = src;
+              logoEl.classList.remove("is-long-monogram");
+              logoEl.classList.add("has-logo-img");
+              logoEl.classList.toggle("fit-contain", fit === "contain");
+              logoEl.classList.toggle("fit-contain-white", fit === "contain-white");
+              logoEl.replaceChildren(img);
+              try {
+                var fav = document.querySelector("link[rel='icon']");
+                if (!fav) { fav = document.createElement("link"); fav.rel = "icon"; document.head.appendChild(fav); }
+                fav.setAttribute("data-brand-href", src);
+                fav.href = src;
+              } catch (e) {}
+            } else {
+              logoEl.classList.remove("has-logo-img", "fit-contain", "fit-contain-white");
+              logoEl.classList.toggle("is-long-monogram", Array.from(mono).length >= 3);
+              logoEl.textContent = mono;
+            }
+          }
+          var cached = null;
+          try {
+            var rawFast = localStorage.getItem("matsci_site_brand_fast_v1");
+            if (rawFast) cached = JSON.parse(rawFast);
+            if (!cached) {
+              var rawUi = localStorage.getItem("matsci_dashboard_ui_v1");
+              if (rawUi) cached = JSON.parse(rawUi);
+            }
+          } catch (e) {}
+          if (cached && typeof cached === "object") {
+            paintBrand(cached, false);
+            return;
+          }
+          // First-time / Incognito visitor: fetch tiny site_brand.json (~15 KB) immediately instead of waiting for 7 MB data.json
+          var settled = false;
+          var fallbackTimer = setTimeout(function () {
+            if (!settled && logoEl) logoEl.classList.remove("is-brand-pending");
+          }, 480);
+          try {
+            fetch("site_brand.json", { cache: "no-cache", priority: "high" }).then(function (r) {
+              if (r.ok) return r.json();
+              return fetch("/static/site_brand.json", { cache: "no-cache" }).then(function (r2) { return r2.ok ? r2.json() : null; });
+            }).then(function (remoteBrand) {
+              settled = true;
+              clearTimeout(fallbackTimer);
+              if (remoteBrand && typeof remoteBrand === "object") {
+                paintBrand(remoteBrand, true);
+                try { localStorage.setItem("matsci_site_brand_fast_v1", JSON.stringify(remoteBrand)); } catch (e) {}
+              } else if (logoEl) {
+                logoEl.classList.remove("is-brand-pending");
+              }
+            }).catch(function () {
+              settled = true;
+              clearTimeout(fallbackTimer);
+              if (logoEl) logoEl.classList.remove("is-brand-pending");
+            });
+          } catch (e) {
+            if (logoEl) logoEl.classList.remove("is-brand-pending");
+          }
+        })();
+      </script>
 
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
         <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
@@ -12938,7 +13028,8 @@
                   oninput="dashPreviewCustomizeDraft()" placeholder="Or paste image URL / path (e.g. profile_photo.jpg or https://...)" />
                 <button type="button" class="btn btn-outline btn-sm" onclick="dashClearSiteLogoImage()" title="Reset logo to monogram">↺ Clear</button>
               </div>
-              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Uploaded images are automatically optimized (max 160×160 PNG) for instant loading and cloud sync.</div>
+              <div id="dc-site-logo-status" class="dash-logo-status-pill" style="display:none;"></div>
+              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Uploaded images are automatically optimized (max 160×160 PNG/WebP or SVG) for instant zero-delay loading and GitHub Cloud sync.</div>
             </div>
           </div>
 
@@ -13132,7 +13223,7 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="dashResetDefaultUiConfig()">↺ Reset Defaults</button>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-outline btn-sm" onclick="dashCancelCustomizeModal()">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveDashboardCustomizeModal()">💾 Save &amp; Sync Dashboard</button>
+          <button type="button" id="dc-save-sync-btn" class="btn btn-primary btn-sm" onclick="saveDashboardCustomizeModal()">💾 Save &amp; Sync Dashboard</button>
         </div>
       </div>
     </div>
@@ -15022,11 +15113,11 @@
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=335"
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
-  <script src="dashboard_studio.js?v=336"
-    onerror="this.src='/static/dashboard_studio.js?v=336'"></script>
+  <script src="dashboard_studio.js?v=355"
+    onerror="this.src='/static/dashboard_studio.js?v=355'"></script>
   <script src="weekly_report_studio.js?v=348"
     onerror="this.src='/static/weekly_report_studio.js?v=348'"></script>
-  <script src="app.js?v=349" onerror="this.src='/static/app.js?v=349'"></script>
+  <script src="app.js?v=355" onerror="this.src='/static/app.js?v=355'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->

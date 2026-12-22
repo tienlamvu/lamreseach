@@ -2911,6 +2911,42 @@ async function pullCloudDatabaseInstant(silent = true) {
         } else if (localCid) {
           cloudDb.profile.google_client_id = localCid;
         }
+        // Protect active Customize Dashboard draft & freshly saved branding from being reverted by background cloud pulls!
+        const activeDraft = window.DASH_STUDIO_STATE && window.DASH_STUDIO_STATE.workingDraft;
+        const incomingUi = cloudDb.profile.skills && typeof cloudDb.profile.skills._dashboard_ui === "object"
+          ? cloudDb.profile.skills._dashboard_ui
+          : null;
+        const localUi = STATE.profile && STATE.profile.skills && typeof STATE.profile.skills._dashboard_ui === "object"
+          ? STATE.profile.skills._dashboard_ui
+          : null;
+        const fastBrand = typeof window._dashLoadFastBrandCache === "function" ? window._dashLoadFastBrandCache() : null;
+        const remoteUiTs = Number((incomingUi && incomingUi._savedAtMs) || 0);
+        const localUiTs = Number((localUi && localUi._savedAtMs) || 0);
+        const fastBrandTs = Number((fastBrand && fastBrand._savedAtMs) || 0);
+
+        const nowBrandMs = Date.now();
+        if (activeDraft) {
+          cloudDb.profile.skills = { ...(cloudDb.profile.skills || {}), _dashboard_ui: JSON.parse(JSON.stringify(activeDraft)) };
+        } else if (localUi && localUiTs > remoteUiTs && localUiTs <= nowBrandMs + 300000) {
+          cloudDb.profile.skills = { ...(cloudDb.profile.skills || {}), _dashboard_ui: localUi };
+        } else if (fastBrand && fastBrandTs > remoteUiTs && fastBrandTs <= nowBrandMs + 300000) {
+          cloudDb.profile.skills = {
+            ...(cloudDb.profile.skills || {}),
+            _dashboard_ui: {
+              ...(incomingUi || {}),
+              siteTitle: fastBrand.siteTitle,
+              siteSubtitle: fastBrand.siteSubtitle,
+              siteLogoMode: fastBrand.siteLogoMode,
+              siteLogoText: fastBrand.siteLogoText,
+              siteLogoImage: fastBrand.siteLogoImage,
+              siteLogoFit: fastBrand.siteLogoFit,
+              _savedAtMs: fastBrandTs
+            }
+          };
+        } else if (incomingUi && typeof window._dashSaveFastBrandCache === "function") {
+          window._dashSaveFastBrandCache(incomingUi);
+        }
+
         STATE.masterData.profile = cloudDb.profile;
         STATE.profile = cloudDb.profile;
       }
@@ -3457,7 +3493,13 @@ async function refreshCloudUsersNow(showToastMsg = true) {
 }
 
 // Automatically pull fresh cloud user registrations when Administrator focuses the browser tab
+// CRITICAL: Skip focus-pull while Customize Dashboard modal is open (clicking Upload Logo opens OS file picker,
+// which blurs & refocuses the browser window and would otherwise revert the newly uploaded logo preview!)
 window.addEventListener("focus", () => {
+  const dashModal = document.getElementById("dash-customize-modal");
+  if ((dashModal && dashModal.classList.contains("open")) || (window.DASH_STUDIO_STATE && window.DASH_STUDIO_STATE.workingDraft)) {
+    return;
+  }
   if (Date.now() - _LAST_CLOUD_PULL_MS > 4000) {
     pullCloudDatabaseInstant(true);
   }
@@ -18379,6 +18421,29 @@ async function loadStaticFallbackData() {
             STATE.labLogbook = remoteData.lab_logbook;
           }
           STATE.profile = remoteData.profile || {};
+          // Preserve freshly saved branding (within 10 min) against stale GitHub Pages CDN data.json
+          try {
+            const fbRaw = localStorage.getItem("matsci_site_brand_fast_v1");
+            const fb = fbRaw ? JSON.parse(fbRaw) : null;
+            const remUi = STATE.profile && STATE.profile.skills && STATE.profile.skills._dashboard_ui;
+            const remTs = Number((remUi && remUi._savedAtMs) || 0);
+            const fbTs = Number((fb && fb._savedAtMs) || 0);
+            if (fb && fbTs > remTs && fbTs <= Date.now() + 300000) {
+              STATE.profile.skills = {
+                ...(STATE.profile.skills || {}),
+                _dashboard_ui: {
+                  ...(remUi || {}),
+                  siteTitle: fb.siteTitle,
+                  siteSubtitle: fb.siteSubtitle,
+                  siteLogoMode: fb.siteLogoMode,
+                  siteLogoText: fb.siteLogoText,
+                  siteLogoImage: fb.siteLogoImage,
+                  siteLogoFit: fb.siteLogoFit,
+                  _savedAtMs: fbTs
+                }
+              };
+            }
+          } catch (_) {}
           if (!STATE.masterData) STATE.masterData = {};
           if (remoteData.mendeley_cloud_vault) {
             STATE.masterData.mendeley_cloud_vault = pickNewerMendeleyVault(STATE.masterData.mendeley_cloud_vault, remoteData.mendeley_cloud_vault);
@@ -19160,6 +19225,7 @@ function saveStaticDb(options = {}) {
   if (!masterUpdatedAt) {
     if (isStrictAdminSave && !options.preserveMasterTimestamp) {
       masterUpdatedAt = nowIso;
+      STATE._localMasterUpdatedMs = Date.now();
     } else {
       try {
         const prevRaw = localStorage.getItem("matsci_static_db_v4");
@@ -19171,7 +19237,7 @@ function saveStaticDb(options = {}) {
     }
   }
 
-  localStorage.setItem("matsci_static_db_v4", JSON.stringify({
+  const staticDbPayload = JSON.stringify({
     papers: (STATE.masterData && STATE.masterData.papers) || STATE.papers,
     ref_collections: (STATE.masterData && STATE.masterData.ref_collections) || [],
     ref_groups: (STATE.masterData && STATE.masterData.ref_groups) || [],
@@ -19197,11 +19263,30 @@ function saveStaticDb(options = {}) {
     deleted_dft_quiz_attempts_map: getDeletedDftQuizMap(),
     master_updated_at: masterUpdatedAt,
     updated_at: nowIso
-  }));
+  });
+
+  // Safe localStorage persistence: NEVER throw uncaught QuotaExceededError that would abort Cloud Sync!
+  try {
+    localStorage.setItem("matsci_static_db_v4", staticDbPayload);
+  } catch (quotaErr) {
+    console.warn("[saveStaticDb] localStorage quota tight — evicting bulky news cache & retrying:", quotaErr);
+    try {
+      localStorage.removeItem("matsci_news_articles_v1");
+      localStorage.removeItem("matsci_news_articles_ts_v1");
+      localStorage.setItem("matsci_static_db_v4", staticDbPayload);
+    } catch (retryErr) {
+      console.warn("[saveStaticDb] Continuing with in-memory + cloud sync despite localStorage quota:", retryErr);
+    }
+  }
 
   renderDashboardAdminUsersSummary();
 
-  if (!skipCloudPush) {
+  if (skipCloudPush) {
+    if (_cloudPushTimer) {
+      clearTimeout(_cloudPushTimer);
+      _cloudPushTimer = null;
+    }
+  } else {
     if (_cloudPushTimer) clearTimeout(_cloudPushTimer);
     _cloudPushTimer = setTimeout(() => {
       syncDatabaseToCloudInstant("Auto-Sync Workspace Update", true);
@@ -19353,12 +19438,7 @@ async function commitDataJsonToGitHub(options = {}) {
     };
 
     const contentUtf8 = JSON.stringify(exportObj, null, 2);
-    const bytes = new TextEncoder().encode(contentUtf8);
-    let binary = "";
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    const base64Content = btoa(binary);
+    const base64Content = encodeUtf8Base64(contentUtf8);
 
     const putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
       method: "PUT",
@@ -19418,6 +19498,7 @@ async function commitDataJsonToGitHub(options = {}) {
       const prevObj = prevRaw ? JSON.parse(prevRaw) : {};
       prevObj.master_updated_at = exportObj.exported_at;
       prevObj.updated_at = exportObj.exported_at;
+      prevObj.profile = exportObj.profile;
       prevObj.structures = exportObj.structures;
       prevObj.papers = exportObj.papers;
       prevObj.schedule = exportObj.schedule;
@@ -19425,6 +19506,9 @@ async function commitDataJsonToGitHub(options = {}) {
       prevObj.deleted_structures_map = exportObj.deleted_structures_map;
       localStorage.setItem("matsci_static_db_v4", JSON.stringify(prevObj));
     } catch (e) {}
+    if (exportObj.profile && exportObj.profile.skills && exportObj.profile.skills._dashboard_ui && typeof window.syncSiteBrandJsonToCloud === "function") {
+      window.syncSiteBrandJsonToCloud(exportObj.profile.skills._dashboard_ui).catch(() => {});
+    }
 
     if (!silent) {
       showToast("🎉 Successfully synced directly to GitHub! Changes will appear live across all devices in ~1 minute.", "success");
@@ -21264,22 +21348,32 @@ async function persistProfileState() {
     });
     const updated = await res.json();
     STATE.profile = updated;
+    if (STATE.masterData) STATE.masterData.profile = updated;
     await loadAllData();
+    return true;
   } else {
     STATE.profile = { ...STATE.profile, ...payload };
-    saveStaticDb();
+    if (STATE.masterData) {
+      STATE.masterData.profile = STATE.profile;
+    }
+    STATE._localMasterUpdatedMs = Date.now();
+    // Save locally WITHOUT scheduling a competing debounced push; immediately run one serialized 409-safe cloud sync!
+    saveStaticDb({ skipCloudPush: true });
     renderProfile(STATE.profile);
     renderAcademicCvSheet(STATE.profile);
     if (typeof window._dashStudioRender === "function" && window.DASH_STUDIO_STATE?.lastDashData) {
       window._dashStudioRender({ ...window.DASH_STUDIO_STATE.lastDashData, profile: STATE.profile });
     }
 
-    // Auto-sync directly to GitHub repository in background so changes persist across all devices
-    if (typeof commitDataJsonToGitHub === "function") {
-      commitDataJsonToGitHub({ silent: true }).catch(err => {
+    if (typeof syncDatabaseToCloudInstant === "function") {
+      try {
+        return await syncDatabaseToCloudInstant("Profile & Site Brand Update", true);
+      } catch (err) {
         console.warn("Background GitHub auto-sync notice:", err);
-      });
+        return false;
+      }
     }
+    return false;
   }
 }
 
