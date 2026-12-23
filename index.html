@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=362"
-    onerror="this.href='/static/styles.css?v=362'" />
+  <link rel="stylesheet" href="styles.css?v=363"
+    onerror="this.href='/static/styles.css?v=363'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -7944,16 +7944,16 @@
                     <label class="castep-field-lbl" for="pol-cineb-submode">View</label>
                     <select id="pol-cineb-submode" class="castep-input" onchange="onPolCinebControlChange()">
                       <option value="mep_forces" selected>MEP + Forces</option>
-                      <option value="mep_polar">MEP + Polarization</option>
-                      <option value="atoms_struct">Atoms &amp; Crystal</option>
+                      <option value="mep_polar">MEP + Polar</option>
+                      <option value="atoms_struct">Atoms &amp; Path</option>
                     </select>
                   </div>
                   <div class="pol-cineb-ctrl-grp">
                     <label class="castep-field-lbl" for="pol-cineb-xmode">X</label>
                     <select id="pol-cineb-xmode" class="castep-input" onchange="onPolCinebControlChange()">
-                      <option value="path_s" selected>Path s (Å)</option>
-                      <option value="xi">Norm ξ [0–1]</option>
-                      <option value="index">Image #</option>
+                      <option value="path_s" selected>s (Å)</option>
+                      <option value="xi">ξ [0–1]</option>
+                      <option value="index">Img #</option>
                     </select>
                   </div>
                   <div class="pol-cineb-ctrl-grp">
@@ -7961,26 +7961,33 @@
                     <select id="pol-cineb-eunit" class="castep-input" onchange="onPolCinebControlChange()">
                       <option value="mev" selected>meV/f.u.</option>
                       <option value="ev">eV</option>
-                      <option value="mev_atom">meV/atom</option>
+                      <option value="mev_atom">meV/at</option>
                       <option value="kjmol">kJ/mol</option>
                     </select>
                   </div>
                   <div class="pol-cineb-ctrl-grp" title="NEB spring constant k (eV/Å²) used to evaluate spring force F_spring">
                     <label class="castep-field-lbl" for="pol-cineb-kspring">k<sub>sp</sub></label>
                     <input type="number" id="pol-cineb-kspring" class="castep-input-sm" value="5.0" min="0" max="50" step="0.5"
-                      style="width:46px;" onchange="onPolCinebControlChange()" />
+                      style="width:48px;" onchange="onPolCinebControlChange()" />
                   </div>
                   <div class="pol-cineb-ctrl-grp" title="Temperature T (K) for Transition State Theory Arrhenius/Eyring rate k(T) and half-life t_1/2">
                     <label class="castep-field-lbl" for="pol-cineb-temp">T(K)</label>
                     <input type="number" id="pol-cineb-temp" class="castep-input-sm" value="300" min="10" max="3000" step="10"
-                      style="width:50px;" onchange="onPolCinebControlChange()" />
+                      style="width:56px;" onchange="onPolCinebControlChange()" />
                   </div>
+                  <span class="pol-cineb-sep" aria-hidden="true"></span>
                   <label class="castep-chk-lbl" title="Use force-informed Cubic Hermite Spline (dE/ds = -F_tangent); uncheck for monotone PCHIP spline">
                     <input type="checkbox" id="pol-cineb-hermite" checked onchange="onPolCinebControlChange()" /> <span>Hermite</span>
                   </label>
+                  <label class="castep-chk-lbl" title="Show or hide the diagnostics summary box inside Panel (a)">
+                    <input type="checkbox" id="pol-cineb-infobox" checked onchange="onPolCinebControlChange()" /> <span>Info Box</span>
+                  </label>
+                  <label class="castep-chk-lbl" title="Show or hide barrier arrows (E_a→ / E_a←) and CI-TS callout pills on Panel (a)">
+                    <input type="checkbox" id="pol-cineb-labels" checked onchange="onPolCinebControlChange()" /> <span>Arrows</span>
+                  </label>
                   <button type="button" id="pol-cineb-play-btn" class="btn btn-outline btn-sm"
-                    style="margin-left:auto; border-color:var(--primary); color:var(--primary); height:26px; padding:0 10px; font-size:11px; white-space:nowrap;"
-                    onclick="togglePolCinebPlay()" title="Animate progression through IS → intermediate images → CI-TS → FS">▶ Play MEP</button>
+                    style="margin-left:auto; border-color:var(--primary); color:var(--primary); height:26px; padding:0 9px; font-size:11px; white-space:nowrap;"
+                    onclick="togglePolCinebPlay()" title="Animate progression through IS → intermediate images → CI-TS → FS">▶ Play</button>
                 </div>
 
                 <!-- Active Case Selector / Scrubber Bar -->
@@ -15826,8 +15833,8 @@
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
   <script src="potential_polar.js?v=362"
     onerror="this.src='/static/potential_polar.js?v=362'"></script>
-  <script src="cineb_analyzer.js?v=362"
-    onerror="this.src='/static/cineb_analyzer.js?v=362'"></script>
+  <script src="cineb_analyzer.js?v=363"
+    onerror="this.src='/static/cineb_analyzer.js?v=363'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=353"

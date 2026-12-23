@@ -54,6 +54,8 @@
         attemptFreqHz: 1e13,   // Attempt frequency ν_0 (Hz)
         forceTolEvA: 0.05,     // Convergence tolerance (eV/Å)
         useHermite: true,      // Force-informed cubic Hermite spline vs PCHIP
+        showSummaryBox: true,  // Toggle Panel (a) diagnostics callout box
+        showBarrierLabels: true, // Toggle Panel (a) barrier arrows & TS/Ea pills
         playing: false,
         playTimer: null
       };
@@ -803,14 +805,16 @@
       const ys = neb.imageRows.map(r => toE(r.relEv)).filter(Number.isFinite);
       const spYs = neb.splineCurve.map(pt => toE(pt.relEv)).filter(Number.isFinite);
       const xLo = Math.min(...xs), xHi = Math.max(...xs);
-      const xPad = Math.max(0.06, (xHi - xLo) * 0.11);
+      const xSpan = Math.max(1e-6, xHi - xLo);
+      const xPad = xSpan * 0.12;
       const yMinAll = Math.min(0, ...ys, ...spYs);
       const yMaxAll = Math.max(1e-3, ...ys, ...spYs);
       const ySpan = Math.max(1e-3, yMaxAll - yMinAll);
+      const topHeadroom = (opts.showSummaryBox !== false) ? 0.44 : (opts.showBarrierLabels !== false ? 0.28 : 0.16);
 
       const gA = global._polDrawBoxAxes(
         ctx, x0, y0, pw, ph,
-        xLo - xPad, xHi + xPad, yMinAll - ySpan * 0.14, yMaxAll + ySpan * 0.34,
+        xLo - xPad, xHi + xPad, yMinAll - ySpan * 0.14, yMaxAll + ySpan * topHeadroom,
         xAxisLbl, eMeta.axis, titleStr, st, { zeroYLine: true, vp }
       );
 
@@ -865,40 +869,45 @@
 
       // Vertical Forward & Reverse Barrier Arrows at Climbing Image (CI-TS)
       const ciR = neb.imageRows[neb.tsIdx];
-      if (ciR && Number.isFinite(ciR.relEv)) {
+      if (opts.showBarrierLabels !== false && ciR && Number.isFinite(ciR.relEv)) {
         const sxTS = gA.toX(getX(ciR));
         const syTS = gA.toY(toE(ciR.relEv));
         const syIS = gA.toY(0);
         const syFS = gA.toY(toE(neb.dErxnEv));
+        const hasAsym = Math.abs(neb.dErxnMev) > 2.0;
+        const xArrFwd = hasAsym ? sxTS - 10 : sxTS;
+        const xArrRev = hasAsym ? sxTS + 10 : sxTS;
 
-        // Subtle horizontal reference dashed lines from IS & FS
+        // Subtle horizontal reference dashed lines from IS, FS & TS apex cap
         ctx.strokeStyle = "#94a3b8";
         ctx.lineWidth = 1.0;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.moveTo(gA.toX(xs[0]), syIS); ctx.lineTo(sxTS, syIS);
-        ctx.moveTo(sxTS, syFS); ctx.lineTo(gA.toX(xs[xs.length - 1]), syFS);
+        ctx.moveTo(gA.toX(xs[0]), syIS); ctx.lineTo(xArrFwd, syIS);
+        ctx.moveTo(xArrRev, syFS); ctx.lineTo(gA.toX(xs[xs.length - 1]), syFS);
+        if (hasAsym) {
+          ctx.moveTo(xArrFwd - 4, syTS); ctx.lineTo(xArrRev + 4, syTS);
+        }
         ctx.stroke();
         ctx.setLineDash([]);
 
         // Forward barrier double arrow (slightly left of TS if ΔE_rxn != 0)
-        const hasAsym = Math.abs(neb.dErxnMev) > 2.0;
-        const xArrFwd = hasAsym ? sxTS - 9 : sxTS;
         ctx.strokeStyle = "#dc2626";
         ctx.lineWidth = 1.8;
         ctx.beginPath(); ctx.moveTo(xArrFwd, syIS - 2); ctx.lineTo(xArrFwd, syTS + 2); ctx.stroke();
         ctx.fillStyle = "#dc2626";
         ctx.beginPath(); ctx.moveTo(xArrFwd, syTS + 1); ctx.lineTo(xArrFwd - 3.5, syTS + 7); ctx.lineTo(xArrFwd + 3.5, syTS + 7); ctx.closePath(); ctx.fill();
         ctx.beginPath(); ctx.moveTo(xArrFwd, syIS - 1); ctx.lineTo(xArrFwd - 3.5, syIS - 7); ctx.lineTo(xArrFwd + 3.5, syIS - 7); ctx.closePath(); ctx.fill();
+        if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline([[xArrFwd, syTS], [xArrFwd, syIS]], gA.px, gA.py, gA.pw, gA.ph, ptsAvoid, 9);
 
         if (hasAsym) {
-          const xArrRev = sxTS + 9;
           ctx.strokeStyle = "#2563eb";
           ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.moveTo(xArrRev, syFS - 2); ctx.lineTo(xArrRev, syTS + 2); ctx.stroke();
           ctx.fillStyle = "#2563eb";
           ctx.beginPath(); ctx.moveTo(xArrRev, syTS + 1); ctx.lineTo(xArrRev - 3.2, syTS + 7); ctx.lineTo(xArrRev + 3.2, syTS + 7); ctx.closePath(); ctx.fill();
           ctx.beginPath(); ctx.moveTo(xArrRev, syFS - 1); ctx.lineTo(xArrRev - 3.2, syFS - 7); ctx.lineTo(xArrRev + 3.2, syFS - 7); ctx.closePath(); ctx.fill();
+          if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline([[xArrRev, syTS], [xArrRev, syFS]], gA.px, gA.py, gA.pw, gA.ph, ptsAvoid, 9);
         }
 
         const eaTxt = `E_{a}^{→} = ${toE(neb.eaFwdEv).toFixed(eMeta.dec)} ${eMeta.label}`;
@@ -916,7 +925,8 @@
         obs.push({ x: sxTS - 68, y: syMid - 12, w: 136, h: 24 });
 
         // TS Crown Pill above saddle point
-        global._polDrawPillLabel(ctx, `CI-TS (${ciR.caseObj.name.slice(0, 14)})`, sxTS, syTS - 11, {
+        const tsPillTxt = `CI-TS (${ciR.caseObj.name.slice(0, 14)})`;
+        global._polDrawPillLabel(ctx, tsPillTxt, sxTS, syTS - 11, {
           font: `700 ${Math.max(9.8, st.legendSize - 1)}px ${st.fontFamily}`,
           fontPx: Math.max(9.8, st.legendSize - 1),
           color: "#7f1d1d",
@@ -926,7 +936,12 @@
           minX: gA.px + 6,
           maxX: gA.px + gA.pw - 6
         });
-        obs.push({ x: sxTS - 64, y: syTS - 32, w: 128, h: 22 });
+        obs.push({ x: sxTS - 72, y: syTS - 36, w: 144, h: 42 });
+        if (global.PlotLegendPlacer) {
+          for (let dx = -66; dx <= 66; dx += 14) {
+            ptsAvoid.push([sxTS + dx, syTS - 24], [sxTS + dx, syTS - 12], [sxTS + dx, syMid]);
+          }
+        }
       }
 
       // Discrete Image Nodes (IS green, FS blue, CI-TS red diamond/circle, Active amber halo)
@@ -954,46 +969,50 @@
           ctx.lineWidth = isAct ? 2.4 : 2.0;
           ctx.beginPath(); ctx.arc(sx, sy, isAct ? 5.6 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
-        // Subtle IS / FS endpoint tags
+        // Subtle IS / FS endpoint tags (also register as obstacles so Info Box never covers them!)
         if (r.isIS || r.isFS) {
           ctx.fillStyle = r.isIS ? "#065f46" : "#1e40af";
           ctx.font = `800 10.5px ${st.fontFamily}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
           ctx.fillText(r.isIS ? "IS" : "FS", sx, sy + 8);
+          obs.push({ x: sx - 16, y: sy - 10, w: 32, h: 34 });
         }
       });
 
       ctx.restore();
 
-      // Summary Diagnostics Box (auto-placed cleanly)
-      ctx.save();
-      const diagLines = [
-        `${neb.interpolationMethod}`,
-        `E_{a}^{→} / E_{a}^{←} = ${toE(neb.eaFwdEv).toFixed(eMeta.dec)} / ${toE(neb.eaRevEv).toFixed(eMeta.dec)} ${eMeta.label}`,
-        `ΔE_{rxn} = ${global._polFmtSciSigned(toE(neb.dErxnEv), eMeta.dec)} ${eMeta.label}  •  s = ${neb.totalPathA.toFixed(2)} Å`
-      ];
-      if (Number.isFinite(neb.imagFreqCm1)) {
-        diagLines.push(`ν^{‡} ≈ ${neb.imagFreqCm1.toFixed(0)}i cm^{-1}  •  t_{1/2}(${neb.tempK}K) = ${formatHalfLife(neb.halfLifeFwdSec)}`);
+      // Summary Diagnostics Box (toggleable via Info Box checkbox; auto-placed cleanly avoiding curves, CI-TS & IS/FS!)
+      if (opts.showSummaryBox !== false) {
+        ctx.save();
+        const sFmt = neb.totalPathA < 0.5 ? neb.totalPathA.toFixed(3) : neb.totalPathA.toFixed(2);
+        const diagLines = [
+          `${neb.useForceSlopes ? "Hermite MEP" : "PCHIP MEP"}  •  s = ${sFmt} Å`,
+          `E_{a}^{→} / E_{a}^{←} = ${toE(neb.eaFwdEv).toFixed(eMeta.dec)} / ${toE(neb.eaRevEv).toFixed(eMeta.dec)} ${eMeta.label}`,
+          `ΔE_{rxn} = ${global._polFmtSciSigned(toE(neb.dErxnEv), eMeta.dec)} ${eMeta.label}${Number.isFinite(neb.imagFreqCm1) ? `  •  ν^{‡}≈${neb.imagFreqCm1.toFixed(0)}i` : ""}`
+        ];
+        if (Number.isFinite(neb.halfLifeFwdSec)) {
+          diagLines.push(`t_{1/2}(${neb.tempK}K) = ${formatHalfLife(neb.halfLifeFwdSec)}  •  ${neb.convStatus === "converged" ? "Conv." : "Check F"}`);
+        }
+        const boxPx = Math.max(9.2, st.legendSize - 1.3);
+        ctx.font = `${boxPx}px ${st.fontFamily}`;
+        const bw = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => global._polMeasureSci(ctx, l))) + 14);
+        const lH = boxPx + 3.8;
+        const bh = diagLines.length * lH + 6;
+        const pos = global.PlotLegendPlacer
+          ? global.PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, ptsAvoid, { prefer: "tl", pad: 6, obstacles: obs })
+          : { x: gA.px + 7, y: gA.py + 7 };
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 0.95;
+        ctx.fillRect(pos.x, pos.y, bw, bh);
+        ctx.strokeRect(pos.x, pos.y, bw, bh);
+        ctx.fillStyle = st.inkColor;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        diagLines.forEach((l, li) => global._polDrawSci(ctx, l, pos.x + 7, pos.y + 3 + (li + 0.5) * lH - 1.5));
+        ctx.restore();
       }
-      const boxPx = Math.max(9.8, st.legendSize - 0.8);
-      ctx.font = `${boxPx}px ${st.fontFamily}`;
-      const bw = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => global._polMeasureSci(ctx, l))) + 16);
-      const lH = boxPx + 4.5;
-      const bh = diagLines.length * lH + 8;
-      const pos = global.PlotLegendPlacer
-        ? global.PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, ptsAvoid, { prefer: "tl", pad: 6, obstacles: obs })
-        : { x: gA.px + 7, y: gA.py + 7 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)";
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1.0;
-      ctx.fillRect(pos.x, pos.y, bw, bh);
-      ctx.strokeRect(pos.x, pos.y, bw, bh);
-      ctx.fillStyle = st.inkColor;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      diagLines.forEach((l, li) => global._polDrawSci(ctx, l, pos.x + 8, pos.y + 4 + (li + 0.5) * lH - 2));
-      ctx.restore();
 
       S.panelGeoms.push({ id: "CINEB_MEP", ...gA, neb, getX, toE, eMeta });
     };
@@ -1004,7 +1023,7 @@
       // PANEL (b): CI-NEB Force Projections (Tangential F_|| = -dE/ds, Perpendicular max|F_⊥|, & Climbing Image |F_CI|)
       const xs = neb.imageRows.map(getX);
       const xLo = Math.min(...xs), xHi = Math.max(...xs);
-      const xPad = Math.max(0.06, (xHi - xLo) * 0.11);
+      const xPad = Math.max(1e-6, xHi - xLo) * 0.12;
 
       const fParVals = neb.imageRows.map(r => r.fPar).filter(Number.isFinite);
       const fPerpVals = neb.imageRows.map(r => r.fPerpMaxAtom).filter(Number.isFinite);
@@ -1135,22 +1154,29 @@
       const meta = global._polMetricMeta(S.unit, S.axis);
       const xs = neb.imageRows.map(getX);
       const xLo = Math.min(...xs), xHi = Math.max(...xs);
-      const xPad = Math.max(0.06, (xHi - xLo) * 0.11);
+      const xPad = Math.max(1e-6, xHi - xLo) * 0.12;
+      const ionVals = neb.imageRows.map(r => r.dIonPrimary).filter(Number.isFinite);
+      const elVals  = neb.imageRows.map(r => r.dElPrimary).filter(Number.isFinite);
+      const hasIonDecomp = ionVals.length >= 2 && Math.max(...ionVals.map(Math.abs)) > 1e-4;
+      const hasElDecomp  = elVals.length >= 2  && Math.max(...elVals.map(Math.abs)) > 1e-4;
       const yPool = [];
       neb.imageRows.forEach(r => {
         if (Number.isFinite(r.pPrimary)) yPool.push(r.pPrimary);
-        if (Number.isFinite(r.dElPrimary)) yPool.push(r.dElPrimary);
-        if (Number.isFinite(r.dIonPrimary)) yPool.push(r.dIonPrimary);
+        if (hasElDecomp && Number.isFinite(r.dElPrimary)) yPool.push(r.dElPrimary);
+        if (hasIonDecomp && Number.isFinite(r.dIonPrimary)) yPool.push(r.dIonPrimary);
       });
       const yLo = yPool.length ? Math.min(...yPool) : -10;
       const yHi = yPool.length ? Math.max(...yPool) : 10;
       const yPad = Math.max(0.5, (yHi - yLo) * 0.18);
+      const bTitle = (hasIonDecomp || hasElDecomp)
+        ? `(b) Polarization ${meta.sci} & Ionic / Electronic Share Along CI-NEB`
+        : `(b) Polarization ${meta.sci} Evolution Along CI-NEB Pathway`;
 
       const gB = global._polDrawBoxAxes(
         ctx, halfW + 70, 44, width - halfW - 94, height - 100,
         xLo - xPad, xHi + xPad, yLo - yPad, yHi + yPad,
         xAxisLbl, `${meta.sci} (${meta.unit})`,
-        `(b) Polarization ${meta.sci} & Ionic / Electronic Share Along CI-NEB`,
+        bTitle,
         st, { zeroYLine: true, vp: vpB }
       );
       ctx.save();
@@ -1171,8 +1197,8 @@
         ctx.stroke(); ctx.setLineDash([]);
         if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline(poly, gB.px, gB.py, gB.pw, gB.ph, pPts, 9);
       };
-      drawP(r => r.dIonPrimary, "#d97706", [5, 3], 1.6);
-      drawP(r => r.dElPrimary, "#2563eb", [3, 3], 1.6);
+      if (hasIonDecomp) drawP(r => r.dIonPrimary, "#d97706", [5, 3], 1.6);
+      if (hasElDecomp)  drawP(r => r.dElPrimary, "#2563eb", [3, 3], 1.6);
       drawP(r => r.pPrimary, "#059669", [], Math.max(2.2, st.lineWidth + 0.3));
       neb.imageRows.forEach(r => {
         if (!Number.isFinite(r.pPrimary)) return;
@@ -1185,11 +1211,9 @@
       ctx.restore();
 
       ctx.save();
-      const leg = [
-        { col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` },
-        { col: "#d97706", txt: "Ionic ΔP_{ion}" },
-        { col: "#2563eb", txt: "Electronic ΔP_{el}" }
-      ];
+      const leg = [{ col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` }];
+      if (hasIonDecomp) leg.push({ col: "#d97706", txt: "Ionic ΔP_{ion}" });
+      if (hasElDecomp)  leg.push({ col: "#2563eb", txt: "Electronic ΔP_{el}" });
       const lPx = Math.max(9.8, st.legendSize - 0.6);
       ctx.font = `700 ${lPx}px ${st.fontFamily}`;
       const lwB = Math.min(gB.pw - 14, Math.max(...leg.map(l => global._polMeasureSci(ctx, l.txt))) + 30);
@@ -1214,9 +1238,9 @@
       // PANEL (a): Per-Atom Cumulative Displacement Δr_a(s) along CI-NEB Pathway
       const xs = neb.imageRows.map(getX);
       const xLo = Math.min(...xs), xHi = Math.max(...xs);
-      const xPad = Math.max(0.06, (xHi - xLo) * 0.11);
+      const xPad = Math.max(1e-6, xHi - xLo) * 0.12;
       const topAtoms = neb.atomTrajectories.slice(0, 7);
-      const maxDisp = Math.max(0.1, ...topAtoms.flatMap(a => a.perImgDispFromIS));
+      const maxDisp = Math.max(0.01, ...topAtoms.flatMap(a => a.perImgDispFromIS));
       const gA = global._polDrawBoxAxes(
         ctx, 76, 44, halfW - 98, height - 100,
         xLo - xPad, xHi + xPad, -maxDisp * 0.05, maxDisp * 1.25,
@@ -1554,8 +1578,12 @@
     setV("pol-cineb-temp", opts.tempK);
     const hCb = document.getElementById("pol-cineb-hermite");
     if (hCb) hCb.checked = Boolean(opts.useHermite);
+    const boxCb = document.getElementById("pol-cineb-infobox");
+    if (boxCb) boxCb.checked = opts.showSummaryBox !== false;
+    const lblCb = document.getElementById("pol-cineb-labels");
+    if (lblCb) lblCb.checked = opts.showBarrierLabels !== false;
     const playBtn = document.getElementById("pol-cineb-play-btn");
-    if (playBtn) playBtn.textContent = opts.playing ? "⏸ Pause" : "▶ Play MEP";
+    if (playBtn) playBtn.textContent = opts.playing ? "⏸ Pause" : "▶ Play";
   }
 
   function onPolCinebControlChange() {
@@ -1569,6 +1597,10 @@
     const tk = parseFloat(document.getElementById("pol-cineb-temp")?.value);
     if (Number.isFinite(tk) && tk >= 1) opts.tempK = tk;
     opts.useHermite = Boolean(document.getElementById("pol-cineb-hermite")?.checked);
+    const boxCb = document.getElementById("pol-cineb-infobox");
+    if (boxCb) opts.showSummaryBox = Boolean(boxCb.checked);
+    const lblCb = document.getElementById("pol-cineb-labels");
+    if (lblCb) opts.showBarrierLabels = Boolean(lblCb.checked);
     if (typeof global._polRecomputeAll === "function") global._polRecomputeAll();
     if (typeof global.renderPolSweepAll === "function") global.renderPolSweepAll();
   }
@@ -1593,7 +1625,7 @@
     opts.playing = false;
     if (opts.playTimer) { clearInterval(opts.playTimer); opts.playTimer = null; }
     const playBtn = document.getElementById("pol-cineb-play-btn");
-    if (playBtn) playBtn.textContent = "▶ Play MEP";
+    if (playBtn) playBtn.textContent = "▶ Play";
   }
 
   function togglePolCinebPlay() {
