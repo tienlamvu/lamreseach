@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=361"
-    onerror="this.href='/static/styles.css?v=361'" />
+  <link rel="stylesheet" href="styles.css?v=362"
+    onerror="this.href='/static/styles.css?v=362'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -7675,6 +7675,17 @@
                     style="border-color:var(--primary); color:var(--primary);"
                     onclick="loadPolFeSwitchingDemo()"
                     title="Load 11-image 2D Ferroelectric α-In₂Se₃ Double-Well Switching Pathway (−P_s → PE saddle → +P_s, E_b = 66.4 meV/f.u.)">🔄 FE Switch Demo</button>
+                  <label class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#b91c1c; color:#b91c1c; background:#fef2f2;"
+                    title="Load CASTEP CI-NEB calculation folders (parent folder containing IS / 00, intermediate images 01..0N, CI/TS, and FS / Final — or upload them one by one)">
+                    ⛰️ + CI-NEB
+                    <input type="file" id="pol-cineb-folder-input" webkitdirectory directory multiple
+                      style="display:none;" onchange="handlePolCinebFolderUpload(event)" />
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm pd-action-btn"
+                    style="border-color:#9a3412; color:#9a3412;"
+                    onclick="loadPolCinebDemo()"
+                    title="Load 9-image CASTEP CI-NEB Demo (IS → 01..03 → CI-TS → 05..07 → FS) with exact Hermite MEP, tangent/perpendicular forces &amp; TST kinetics">⛰️ CI-NEB Demo</button>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm pd-action-btn"
                   style="width:100%; margin-top:5px; border-color:#0f766e; color:#0f766e;"
@@ -7909,20 +7920,67 @@
                   </div>
                 </div>
 
-                <!-- 6-View Switcher Bar -->
-                <div class="sv-view-tab-bar" id="pol-view-tab-bar">
+                <!-- 7-View Switcher Bar -->
+                <div class="sv-view-tab-bar pol-view-tab-bar-compact" id="pol-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-pol-view="sweep_p"
                     onclick="setPolSweepView('sweep_p')">📊 P, E<sub>tot</sub> &amp; ΔΦ</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="fe_switching"
-                    onclick="setPolSweepView('fe_switching')">🔄 FE Switching</button>
+                    onclick="setPolSweepView('fe_switching')">🔄 FE Switch</button>
+                  <button type="button" class="sv-view-tab-btn" data-pol-view="ci_neb"
+                    onclick="setPolSweepView('ci_neb')" title="Climbing-Image Nudged Elastic Band (CI-NEB) Minimum Energy Path, Force Projections, Saddle Kinetics &amp; Atomic Trajectories">⛰️ CI-NEB</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="wf_piezo"
-                    onclick="setPolSweepView('wf_piezo')">📐 Work Fn &amp; Piezo</button>
+                    onclick="setPolSweepView('wf_piezo')">📐 Work Fn</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="charges_forces"
-                    onclick="setPolSweepView('charges_forces')">⚛️ Charges &amp; Forces</button>
+                    onclick="setPolSweepView('charges_forces')">⚛️ Charges &amp; F</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="active_case"
-                    onclick="setPolSweepView('active_case')">🧭 Active: ρ̄(z) &amp; V(z)</button>
+                    onclick="setPolSweepView('active_case')">🧭 Active ρ/V</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="compare"
-                    onclick="setPolSweepView('compare')">🔬 Compare Methods</button>
+                    onclick="setPolSweepView('compare')">🔬 Compare</button>
+                </div>
+
+                <!-- CI-NEB Analysis Controls Bar (visible in CI-NEB Pathway view) -->
+                <div id="pol-cineb-ctrl-bar" class="pol-cineb-ctrl-bar" style="display:none;">
+                  <div class="pol-cineb-ctrl-grp">
+                    <label class="castep-field-lbl" for="pol-cineb-submode">View</label>
+                    <select id="pol-cineb-submode" class="castep-input" onchange="onPolCinebControlChange()">
+                      <option value="mep_forces" selected>MEP + Forces</option>
+                      <option value="mep_polar">MEP + Polarization</option>
+                      <option value="atoms_struct">Atoms &amp; Crystal</option>
+                    </select>
+                  </div>
+                  <div class="pol-cineb-ctrl-grp">
+                    <label class="castep-field-lbl" for="pol-cineb-xmode">X</label>
+                    <select id="pol-cineb-xmode" class="castep-input" onchange="onPolCinebControlChange()">
+                      <option value="path_s" selected>Path s (Å)</option>
+                      <option value="xi">Norm ξ [0–1]</option>
+                      <option value="index">Image #</option>
+                    </select>
+                  </div>
+                  <div class="pol-cineb-ctrl-grp">
+                    <label class="castep-field-lbl" for="pol-cineb-eunit">Unit</label>
+                    <select id="pol-cineb-eunit" class="castep-input" onchange="onPolCinebControlChange()">
+                      <option value="mev" selected>meV/f.u.</option>
+                      <option value="ev">eV</option>
+                      <option value="mev_atom">meV/atom</option>
+                      <option value="kjmol">kJ/mol</option>
+                    </select>
+                  </div>
+                  <div class="pol-cineb-ctrl-grp" title="NEB spring constant k (eV/Å²) used to evaluate spring force F_spring">
+                    <label class="castep-field-lbl" for="pol-cineb-kspring">k<sub>sp</sub></label>
+                    <input type="number" id="pol-cineb-kspring" class="castep-input-sm" value="5.0" min="0" max="50" step="0.5"
+                      style="width:46px;" onchange="onPolCinebControlChange()" />
+                  </div>
+                  <div class="pol-cineb-ctrl-grp" title="Temperature T (K) for Transition State Theory Arrhenius/Eyring rate k(T) and half-life t_1/2">
+                    <label class="castep-field-lbl" for="pol-cineb-temp">T(K)</label>
+                    <input type="number" id="pol-cineb-temp" class="castep-input-sm" value="300" min="10" max="3000" step="10"
+                      style="width:50px;" onchange="onPolCinebControlChange()" />
+                  </div>
+                  <label class="castep-chk-lbl" title="Use force-informed Cubic Hermite Spline (dE/ds = -F_tangent); uncheck for monotone PCHIP spline">
+                    <input type="checkbox" id="pol-cineb-hermite" checked onchange="onPolCinebControlChange()" /> <span>Hermite</span>
+                  </label>
+                  <button type="button" id="pol-cineb-play-btn" class="btn btn-outline btn-sm"
+                    style="margin-left:auto; border-color:var(--primary); color:var(--primary); height:26px; padding:0 10px; font-size:11px; white-space:nowrap;"
+                    onclick="togglePolCinebPlay()" title="Animate progression through IS → intermediate images → CI-TS → FS">▶ Play MEP</button>
                 </div>
 
                 <!-- Active Case Selector / Scrubber Bar -->
@@ -8026,6 +8084,75 @@
 
               <!-- Bottom Stacked Quantitative Tables (Full-Width Vertical Stack) -->
               <div class="tr-tables-grid">
+                <!-- CI-NEB Pathway Quantitative Tables (Tables 5 & 6 — visible whenever CI-NEB pathway has ≥ 2 images) -->
+                <div id="pol-cineb-tables-wrap" style="display:none; flex-direction:column; gap:14px;">
+                  <div class="card" style="padding:14px 16px;">
+                    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                      <div style="font-size:13.5px; font-weight:800; color:#0f172a;">⛰️ CI-NEB Image-by-Image Pathway, Forces &amp; Convergence</div>
+                      <div id="pol-cineb-meta-summary" style="font-size:11px; color:#475569;"></div>
+                    </div>
+                    <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                      <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                        <thead style="position:sticky; top:0; background:#f8fafc;">
+                          <tr>
+                            <th style="text-transform:none; text-align:center;">#</th>
+                            <th style="text-transform:none;">Role</th>
+                            <th style="text-transform:none;">Folder / Case</th>
+                            <th style="text-transform:none;">s (Å)</th>
+                            <th style="text-transform:none;">ξ</th>
+                            <th style="text-transform:none;">Δs (Å)</th>
+                            <th style="text-transform:none;">E<sub>tot</sub> (eV)</th>
+                            <th style="text-transform:none;">ΔE</th>
+                            <th style="text-transform:none;" title="Force projected along improved upwind NEB tangent">F<sub>∥</sub> (eV/Å)</th>
+                            <th style="text-transform:none;" title="Max atomic force perpendicular to NEB path">max|F<sub>⊥</sub>|</th>
+                            <th style="text-transform:none;" title="Max atomic total Cartesian force (exact CI-TS criterion)">max|F<sub>tot</sub>|</th>
+                            <th style="text-transform:none;" title="Parallel spring force k*(|R_{i+1}-R_i| - |R_i-R_{i-1}|)">F<sub>spring</sub></th>
+                            <th style="text-transform:none;">P<sub>2D</sub> (pC/m)</th>
+                            <th style="text-transform:none;">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody id="pol-cineb-images-tbody">
+                          <tr>
+                            <td colspan="14" style="text-align:center; padding:14px; color:#64748b;">
+                              Load Initial State (IS), intermediate images, and Final State (FS) CASTEP folders to run CI-NEB analysis.
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="card" style="padding:14px 16px;">
+                    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                      <div style="font-size:13.5px; font-weight:800; color:#0f172a;">⚛️ CI-NEB Atomic Displacement &amp; Transition-Mode Participation</div>
+                      <div id="pol-cineb-atoms-meta" style="font-size:11px; color:#475569;"></div>
+                    </div>
+                    <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px;">
+                      <table class="data-table pd-data-table" style="width:100%; font-size:12px; border-collapse:collapse;">
+                        <thead style="position:sticky; top:0; background:#f8fafc;">
+                          <tr>
+                            <th style="text-transform:none;">Atom</th>
+                            <th style="text-transform:none;">Mass (amu)</th>
+                            <th style="text-transform:none;">Net IS→FS (Å)</th>
+                            <th style="text-transform:none;">Δ(x, y, z) (Å)</th>
+                            <th style="text-transform:none;">Shift @ TS (Å)</th>
+                            <th style="text-transform:none;">Cum. Path (Å)</th>
+                            <th style="text-transform:none;">|F| @ TS (eV/Å)</th>
+                            <th style="text-transform:none;">Mode Participation</th>
+                          </tr>
+                        </thead>
+                        <tbody id="pol-cineb-atoms-tbody">
+                          <tr>
+                            <td colspan="8" style="text-align:center; padding:14px; color:#64748b;">
+                              Load aligned CASTEP CI-NEB images to inspect per-atom motion and transition-state mode weights.
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Table 2: Active Case Berry-Phase Reciprocal Basis & Cartesian Polarization -->
                 <div class="card" style="padding:14px 16px;">
                   <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
@@ -15697,8 +15824,10 @@
     onerror="this.src='/static/topo_rashba.js?v=349'"></script>
   <script src="spin_valley.js?v=254"
     onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=328"
-    onerror="this.src='/static/potential_polar.js?v=328'"></script>
+  <script src="potential_polar.js?v=362"
+    onerror="this.src='/static/potential_polar.js?v=362'"></script>
+  <script src="cineb_analyzer.js?v=362"
+    onerror="this.src='/static/cineb_analyzer.js?v=362'"></script>
   <script src="optics_sweep.js?v=270"
     onerror="this.src='/static/optics_sweep.js?v=270'"></script>
   <script src="formation_energy.js?v=353"

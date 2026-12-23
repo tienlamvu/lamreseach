@@ -59,6 +59,7 @@ const PP_CPK = {
   Au: { fill: "#eab308", stroke: "#854d0e", r: 1.18 },
   Bi: { fill: "#9333ea", stroke: "#581c87", r: 1.20 }
 };
+window.PP_CPK = PP_CPK;
 
 // Covalent radii (Å, Cordero et al. Dalton Trans. 2008) for exact real-3D crystallographic bonding
 const PP_COV_RADII = {
@@ -631,7 +632,11 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
     staticEps: null,       // 3x3 static/DC dielectric (f = 0) if present
     piezoTensor: null,     // 3x6 piezoelectric stress e_ij (C/m^2) if present
     elasticStiffness: null,// 6x6 elastic stiffness C_ij (GPa) if present
-    piezoStrainD: null     // 3x6 piezoelectric strain d_ij (pC/N) if present/derived
+    piezoStrainD: null,    // 3x6 piezoelectric strain d_ij (pC/N) if present/derived
+    scfConverged: null,    // boolean|null from CASTEP SCF / Geometry completion
+    geomConverged: null,   // boolean|null from BFGS/LBFGS/TPSD completion
+    geomMaxForceEvA: null, // fallback max|F| from BFGS table if Symmetrised Forces absent
+    fixedAtomKeys: new Set() // "El_ion" keys with 3-axis IONIC_CONSTRAINTS in *.cell
   };
 
   if (!txt && !ptxt && !ctxt) return out;
@@ -640,12 +645,51 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
   const taskM = txt.match(/type\s+of\s+calculation\s*:\s*([^\r\n]+)/i) || ptxt.match(/^\s*task\s*[:=]\s*([^\r\n#!]+)/im);
   if (taskM) {
     const rawT = taskM[1].trim().toLowerCase();
-    if (/prop/i.test(rawT)) out.taskType = "Properties";
+    if (/transition\s*state|lst|qst/i.test(rawT)) out.taskType = "TS Search";
+    else if (/prop/i.test(rawT)) out.taskType = "Properties";
     else if (/geom/i.test(rawT)) out.taskType = "GeomOpt";
     else if (/molec|md/i.test(rawT)) out.taskType = "AIMD";
     else if (/single|energy/i.test(rawT)) out.taskType = "Energy";
     else if (/phonon/i.test(rawT)) out.taskType = "Phonon";
     else out.taskType = taskM[1].trim();
+  }
+  if (/Geometry\s+optimization\s+completed\s+successfully|BFGS:\s*Geometry\s+optimization\s+completed|LBFGS:\s*Geometry\s+optimization\s+completed/i.test(txt)) {
+    out.geomConverged = true;
+    out.scfConverged = true;
+  } else if (/WARNING\s*-\s*Geometry\s+optimization\s+failed\s+to\s+converge/i.test(txt)) {
+    out.geomConverged = false;
+  }
+  if (out.scfConverged === null) {
+    if (/Warning:\s*electronic\s+minimization\s+did\s+not\s+converge/i.test(txt)) out.scfConverged = false;
+    else if (/<--\s*SCF/i.test(txt) || /Final\s+energy,\s*E\s*=/i.test(txt)) out.scfConverged = true;
+  }
+  const bfgsFMatches = [...txt.matchAll(/\|\s*F\s*\|\s*max\s*\|\s*([+-]?[\d.eE+-]+)/gi)];
+  if (bfgsFMatches.length) {
+    const fv = parseFloat(bfgsFMatches[bfgsFMatches.length - 1][1]);
+    if (Number.isFinite(fv)) out.geomMaxForceEvA = fv;
+  }
+  // Parse CASTEP .cell %BLOCK IONIC_CONSTRAINTS (3 constrained axes => fixed atom in CI-NEB force checks)
+  if (ctxt) {
+    const icM = ctxt.match(/%BLOCK\s+IONIC_CONSTRAINTS\b([\s\S]*?)%ENDBLOCK\s+IONIC_CONSTRAINTS/i);
+    if (icM) {
+      const cntMap = {};
+      for (const line of icM[1].split(/\r?\n/)) {
+        const clean = line.replace(/[!#].*$/, "").trim();
+        if (!clean) continue;
+        const parts = clean.split(/\s+/);
+        if (parts.length >= 6) {
+          const el = parts[1];
+          const ion = parseInt(parts[2], 10);
+          if (el && Number.isFinite(ion)) {
+            const key = `${el}_${ion}`;
+            cntMap[key] = (cntMap[key] || 0) + 1;
+          }
+        }
+      }
+      for (const [k, cnt] of Object.entries(cntMap)) {
+        if (cnt >= 3) out.fixedAtomKeys.add(k);
+      }
+    }
   }
   const neM = txt.match(/number\s+of\s+electrons\s*:\s*([+-]?[\d.]+)/i);
   if (neM) {
@@ -734,6 +778,64 @@ function parseCastepPolarizationData(castepText, paramText = "", cellText = "") 
           el: am[1], ion: parseInt(am[2], 10),
           u: parseFloat(am[3]), v: parseFloat(am[4]), w: parseFloat(am[5])
         });
+      }
+    }
+  }
+  // Fallback: extract Lattice & Atomic Coordinates from CASTEP *.cell if *.castep omitted them (common in minimal NEB image folders)
+  if (!out.cellVectors && ctxt) {
+    const latM = ctxt.match(/%BLOCK\s+LATTICE_CART\b([\s\S]*?)%ENDBLOCK\s+LATTICE_CART/i);
+    if (latM) {
+      const lines = latM[1].split(/\r?\n/).map(l => l.replace(/[!#].*$/, "").trim()).filter(Boolean);
+      const isBohr = lines.length && /^bohr/i.test(lines[0]);
+      const vecRows = lines.map(l => l.split(/\s+/).map(Number)).filter(arr => arr.length >= 3 && arr.slice(0, 3).every(Number.isFinite));
+      if (vecRows.length >= 3) {
+        const scale = isBohr ? PP_BOHR_TO_ANG : 1.0;
+        out.cellVectors = vecRows.slice(0, 3).map(r => [r[0] * scale, r[1] * scale, r[2] * scale]);
+      }
+    }
+  }
+  if (!out.atoms.length && ctxt) {
+    const pfM = ctxt.match(/%BLOCK\s+POSITIONS_FRAC\b([\s\S]*?)%ENDBLOCK\s+POSITIONS_FRAC/i);
+    if (pfM) {
+      const elCnt = {};
+      for (const line of pfM[1].split(/\r?\n/)) {
+        const clean = line.replace(/[!#].*$/, "").trim();
+        const m = clean.match(/^([A-Za-z]{1,2})\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/);
+        if (m) {
+          const el = m[1];
+          elCnt[el] = (elCnt[el] || 0) + 1;
+          out.atoms.push({ el, ion: elCnt[el], u: parseFloat(m[2]), v: parseFloat(m[3]), w: parseFloat(m[4]) });
+        }
+      }
+    } else if (out.cellVectors) {
+      const paM = ctxt.match(/%BLOCK\s+POSITIONS_ABS\b([\s\S]*?)%ENDBLOCK\s+POSITIONS_ABS/i);
+      if (paM) {
+        const rawLines = paM[1].split(/\r?\n/).map(l => l.replace(/[!#].*$/, "").trim()).filter(Boolean);
+        const isBohr = rawLines.length && /^bohr/i.test(rawLines[0]);
+        const scale = isBohr ? PP_BOHR_TO_ANG : 1.0;
+        const [a1, a2, a3] = out.cellVectors;
+        const det = a1[0] * (a2[1] * a3[2] - a2[2] * a3[1]) - a1[1] * (a2[0] * a3[2] - a2[2] * a3[0]) + a1[2] * (a2[0] * a3[1] - a2[1] * a3[0]);
+        if (Math.abs(det) > 1e-8) {
+          const invT = [
+            [(a2[1] * a3[2] - a2[2] * a3[1]) / det, (a2[2] * a3[0] - a2[0] * a3[2]) / det, (a2[0] * a3[1] - a2[1] * a3[0]) / det],
+            [(a3[1] * a1[2] - a3[2] * a1[1]) / det, (a3[2] * a1[0] - a3[0] * a1[2]) / det, (a3[0] * a1[1] - a3[1] * a1[0]) / det],
+            [(a1[1] * a2[2] - a1[2] * a2[1]) / det, (a1[2] * a2[0] - a1[0] * a2[2]) / det, (a1[0] * a2[1] - a1[1] * a2[0]) / det]
+          ];
+          const elCnt = {};
+          for (const line of rawLines) {
+            const m = line.match(/^([A-Za-z]{1,2})\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/);
+            if (m) {
+              const el = m[1], x = parseFloat(m[2]) * scale, y = parseFloat(m[3]) * scale, z = parseFloat(m[4]) * scale;
+              elCnt[el] = (elCnt[el] || 0) + 1;
+              out.atoms.push({
+                el, ion: elCnt[el],
+                u: x * invT[0][0] + y * invT[0][1] + z * invT[0][2],
+                v: x * invT[1][0] + y * invT[1][1] + z * invT[1][2],
+                w: x * invT[2][0] + y * invT[2][1] + z * invT[2][2]
+              });
+            }
+          }
+        }
       }
     }
   }
@@ -3964,6 +4066,10 @@ function _polFormatFolderDisplayName(relDir, seed) {
     return (seed && !/^polarization$/i.test(seed)) ? seed : "Polarization";
   }
   const cleanLast = last.replace(/\s+CASTEP\s+(?:GeomOpt|Energy|Properties)\b/i, "").trim() || last;
+  // Preserve concise CASTEP CI-NEB image folder names (00, 01, IS, FS, img03, CI_TS) cleanly without noisy parent prefix!
+  if (/^(?:\d{1,2}|is|fs|ts|ci|initial|final|reactant|product|saddle|(?:0?\d[_\-\s]*)?(?:is|fs|ts|ci|img|image|neb|state)\w*)$/i.test(cleanLast)) {
+    return cleanLast;
+  }
   if (parts.length >= 2 && cleanLast.length < 18 && !parent.toLowerCase().includes(cleanLast.toLowerCase())) {
     return `${parent} / ${cleanLast}`;
   }
@@ -4137,6 +4243,19 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
     else paramVal = ey;
     paramSource = "EXTERNAL_EFIELD";
   }
+  // Detect CASTEP CI-NEB image role & ordering from folder/seed name (IS, 00..0N, img*, CI/TS, FS)
+  const nebDet = window.PolCinebEngine?.detectCastepNebRoleAndOrder
+    ? window.PolCinebEngine.detectCastepNebRoleAndOrder(folderPath || folderName || name || seed, name, seed)
+    : null;
+  const isExpNeb = Boolean(nebDet?.isExplicitNeb || nebDet?.hasExplicitNebTag);
+  let nebRole = "AUTO";
+  if (isExpNeb && nebDet.role && nebDet.role !== "IMG") {
+    nebRole = nebDet.role;
+  }
+  if (paramVal === null && !hasNonZeroAppliedE && isExpNeb && Number.isFinite(nebDet.orderKey)) {
+    paramVal = nebDet.orderKey;
+    paramSource = "neb_index";
+  }
   if (paramVal === null) {
     const parsedFromName = _polExtractParamFromText(folderPath || folderName || name || seed);
     if (Number.isFinite(parsedFromName)) {
@@ -4168,6 +4287,8 @@ function _polBuildCaseFromData({ id, name, folderName, folderPath, seed, filesLo
     seed: seed || polar.formula || "Polarization",
     paramVal,
     paramSource,
+    nebRole,
+    nebAutoTag: isExpNeb,
     enabled: true,
     filesLoaded: Array.isArray(filesLoaded) ? filesLoaded : [],
     polar,
@@ -5396,6 +5517,10 @@ function _polRecomputeAll() {
     eRef = firstE ? firstE.metrics.eCorEv : null;
   }
 
+  const ciNeb = (window.PolCinebEngine && typeof window.PolCinebEngine.computePolCinebAnalysis === "function")
+    ? window.PolCinebEngine.computePolCinebAnalysis(enabledCases, S)
+    : null;
+
   S.sweepSummary = {
     nTotal: S.cases.length,
     nEnabled: enabledCases.length,
@@ -5416,7 +5541,8 @@ function _polRecomputeAll() {
     epsLabel,
     bornZStarEst,
     eRef,
-    feSwitching
+    feSwitching,
+    ciNeb
   };
 
   if (S.activeCaseIdx >= S.cases.length) S.activeCaseIdx = Math.max(0, S.cases.length - 1);
@@ -5435,7 +5561,7 @@ async function handlePolSweepUpload(event, append = true) {
 }
 window.handlePolSweepUpload = handlePolSweepUpload;
 
-async function loadPolSweepFileList(fileList, append = true) {
+async function loadPolSweepFileList(fileList, append = true, opts = {}) {
   const S = window.POL_SWEEP_STATE;
   const allFiles = Array.from(fileList || []);
   const relevant = allFiles.filter(_polIsRelevantFile);
@@ -5680,17 +5806,53 @@ async function loadPolSweepFileList(fileList, append = true) {
     return;
   }
 
-  if (S.sortMode === "param") _polApplySort(false);
-  S.activeCaseIdx = Math.max(0, S.cases.length - 1);
-  _polRecomputeAll();
-  renderPolSweepAll();
+  // Auto-detect CASTEP CI-NEB reaction pathway series (IS -> 01..0N -> FS) when uploaded via CI-NEB button or explicit NEB folder naming
+  const hasNonZeroEfieldAny = S.cases.some(c => Array.isArray(c.polar?.appliedEfield) && Math.hypot(...c.polar.appliedEfield) > 1e-4);
+  const explicitNebCnt = filteredBatch.filter(c => c.nebAutoTag).length;
+  const isCinebUpload = Boolean(opts?.autoSwitchCineb) || (!hasNonZeroEfieldAny && filteredBatch.length >= 3 && explicitNebCnt >= Math.ceil(filteredBatch.length * 0.65));
+
+  if (isCinebUpload) {
+    S.paramName = "CI-NEB Image";
+    S.paramUnit = "";
+    S.sortMode = "param";
+    S.sortAsc = true;
+    // Re-normalize IS (-1000 -> 0) and FS (100000 -> sequential max+1) cleanly for display & sorting in Table 1!
+    const interNums = S.cases.filter(c => c.nebRole !== "IS" && c.nebRole !== "FS" && c.paramVal > -500 && c.paramVal < 9000).map(c => c.paramVal);
+    const minInter = interNums.length ? Math.min(...interNums) : 1;
+    const maxInter = interNums.length ? Math.max(...interNums) : S.cases.length - 2;
+    S.cases.forEach(c => {
+      if (c.nebRole === "IS" && c.paramVal <= -500) c.paramVal = Math.min(0, minInter - 1);
+      if (c.nebRole === "FS" && c.paramVal >= 9000) c.paramVal = maxInter + 1;
+    });
+    _polApplySort(false);
+    S.activeView = "ci_neb";
+    _polSyncControlInputs();
+    _polRecomputeAll();
+    const tsCase = S.sweepSummary?.ciNeb?.ciRow?.caseObj;
+    const tsIdxInS = tsCase ? S.cases.indexOf(tsCase) : -1;
+    S.activeCaseIdx = tsIdxInS >= 0 ? tsIdxInS : Math.max(0, S.cases.length - 1);
+    document.querySelectorAll("#pol-view-tab-bar .sv-view-tab-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-pol-view") === "ci_neb");
+    });
+    renderPolSweepAll();
+  } else {
+    if (S.sortMode === "param") _polApplySort(false);
+    S.activeCaseIdx = Math.max(0, S.cases.length - 1);
+    _polRecomputeAll();
+    renderPolSweepAll();
+  }
 
   if (typeof showToast === "function") {
     const notes = [];
     if (skipped > 0) notes.push(`skipped ${skipped} aux binary files`);
     if (skippedNonPolar > 0) notes.push(`ignored ${skippedNonPolar} outer GeomOpt container folder(s)`);
     const noteTxt = notes.length ? ` (${notes.join("; ")})` : "";
-    showToast(`Added ${added} CASTEP Polarization case(s) (${S.cases.length} total)${noteTxt}.`, "success");
+    if (isCinebUpload && S.sweepSummary?.ciNeb) {
+      const neb = S.sweepSummary.ciNeb;
+      showToast(`Loaded ${added} CASTEP CI-NEB image(s) (${neb.nImages} total, E_a→ = ${neb.eaFwdMev.toFixed(1)} meV/f.u., TS: ${neb.ciRow?.caseObj?.name || "—"})${noteTxt}.`, "success");
+    } else {
+      showToast(`Added ${added} CASTEP Polarization case(s) (${S.cases.length} total)${noteTxt}.`, "success");
+    }
   }
 }
 window.loadPolSweepFileList = loadPolSweepFileList;
@@ -6225,6 +6387,7 @@ window.loadPolFeSwitchingDemo = loadPolFeSwitchingDemo;
 
 function clearPolSweepData() {
   const S = window.POL_SWEEP_STATE;
+  if (window.PolCinebEngine?.stopPolCinebPlay) window.PolCinebEngine.stopPolCinebPlay();
   S.cases = [];
   S.activeCaseIdx = 0;
   S.sweepSummary = null;
@@ -6262,6 +6425,7 @@ function _polSyncControlInputs() {
 
 function resetPolSweepSettings() {
   const S = window.POL_SWEEP_STATE;
+  if (window.PolCinebEngine?.stopPolCinebPlay) window.PolCinebEngine.stopPolCinebPlay();
   S.methodMode = "auto";
   S.vacSubMode = "auto";
   S.xCoordMode = "param";
@@ -6373,6 +6537,7 @@ function syncPolSweepZoomUI() {
     const labelMap = {
       sweep_p:        ["(a) Polarization vs X", "(b) Energy & ΔΦ"],
       fe_switching:   ["(a) Double-Well ΔE(P)", "(b) Switching Path P"],
+      ci_neb:         ["(a) CI-NEB Pathway",    "(b) Forces / Polar / Struct"],
       wf_piezo:       ["(a) Work Functions Φ(X)", "(b) Piezo Thickness d(X)"],
       charges_forces: ["(a) Atomic Charges",    "(b) Forces Fz"],
       active_case:    ["(a) Berry Breakdown",   "(b) Slab / V(z)"],
@@ -6397,6 +6562,9 @@ window.setPolSweepZoomTarget = setPolSweepZoomTarget;
 function setPolSweepView(view) {
   const S = window.POL_SWEEP_STATE;
   S.activeView = view || "sweep_p";
+  if (S.activeView !== "ci_neb" && window.PolCinebEngine?.stopPolCinebPlay) {
+    window.PolCinebEngine.stopPolCinebPlay();
+  }
   document.querySelectorAll("#pol-view-tab-bar .sv-view-tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-pol-view") === S.activeView);
   });
@@ -6404,8 +6572,11 @@ function setPolSweepView(view) {
   if (leftSel) leftSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
   const zrefSel = document.getElementById("pol-pot-zref");
   if (zrefSel) zrefSel.style.display = (S.activeView === "active_case") ? "inline-block" : "none";
+  if (window.PolCinebEngine?.syncPolCinebControlsBar) window.PolCinebEngine.syncPolCinebControlsBar();
   syncPolSweepZoomUI();
+  _polRenderSummaryAndKpis();
   _polDrawMainCanvas();
+  if (window.PolCinebEngine?.renderPolCinebTables) window.PolCinebEngine.renderPolCinebTables();
 }
 window.setPolSweepView = setPolSweepView;
 
@@ -6801,8 +6972,10 @@ function _polDrawBoxAxes(ctx, px, py, pw, ph, xLoIn, xHiIn, yLoIn, yHiIn, xLabel
     _polDrawSci(ctx, title, px + pw * 0.5, py - 11);
   }
 
+  const fromX = (sx) => xLo + ((sx - px) / Math.max(1, pw)) * (xHi - xLo);
+  const fromY = (sy) => yLo + ((py + ph - sy) / Math.max(1, ph)) * (yHi - yLo);
   ctx.restore();
-  return { px, py, pw, ph, xLo, xHi, yLo, yHi, baseX: [xLoIn, xHiIn], baseY: [yLoIn, yHiIn], lockX: !doZoomX, toX, toY };
+  return { px, py, pw, ph, xLo, xHi, yLo, yHi, baseX: [xLoIn, xHiIn], baseY: [yLoIn, yHiIn], lockX: !doZoomX, toX, toY, fromX, fromY };
 }
 
 function _polShortName(s, maxLen = 22) {
@@ -8455,6 +8628,8 @@ function _polDrawMainCanvas() {
       }
       S.panelGeoms.push({ id: "PIEZO_THICK", ...gB, cases: dCases, d0A });
     }
+  } else if (S.activeView === "ci_neb" && window.PolCinebEngine?.drawPolCinebCanvas) {
+    window.PolCinebEngine.drawPolCinebCanvas(ctx, width, height, S, st, activeCase, vpA, vpB);
   } else if (S.activeView === "fe_switching") {
     // View 5: Ferroelectric Double-Well Switching, LGD Fit & Spontaneous Polarization Vector Breakdown
     const fe = sum.feSwitching;
@@ -9317,6 +9492,25 @@ function _polDrawMainCanvas() {
         }
       );
     }
+  } else if (S.activeView === "ci_neb") {
+    const nebSheets = window.PolCinebEngine?.buildCinebExportSheets ? window.PolCinebEngine.buildCinebExportSheets() : [];
+    const subMode = S.cinebOpts?.subMode || "mep_forces";
+    subRects.push(
+      {
+        key: "pol_cineb_left", label: "(a) CI-NEB Minimum Energy Path & Hermite Spline",
+        x: 0, y: 0, w: halfW, h: height, pngName: `${fTag}_CINEB_MEP.png`,
+        buildExactTable: () => nebSheets[0] ? { title: "CI-NEB Minimum Energy Path & Forces", headers: nebSheets[0].headers, rows: nebSheets[0].rows } : { title: "CI-NEB MEP", headers: [], rows: [] }
+      },
+      {
+        key: "pol_cineb_right",
+        label: subMode === "mep_polar" ? "(b) Polarization Along CI-NEB Pathway" : (subMode === "atoms_struct" ? "(b) Atomic Displacement & Trajectory" : "(b) CI-NEB Tangent & Perpendicular Forces"),
+        x: halfW, y: 0, w: width - halfW, h: height, pngName: `${fTag}_CINEB_${subMode}.png`,
+        buildExactTable: () => {
+          const sh = (subMode === "atoms_struct" && nebSheets[2]) ? nebSheets[2] : (nebSheets[0] || { headers: [], rows: [] });
+          return { title: `CI-NEB ${subMode}`, headers: sh.headers, rows: sh.rows };
+        }
+      }
+    );
   } else if (S.activeView === "fe_switching") {
     const fe = sum.feSwitching;
     if (fe?.detected && fe.pathPoints?.length >= 3) {
@@ -9569,6 +9763,9 @@ function _polHandleCanvasHover(ev) {
   const my = (ev.clientY - br.top) * (logSz.h / Math.max(1, br.height));
 
   for (const g of S.panelGeoms) {
+    if (g.id && g.id.startsWith("CINEB_") && mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph && window.PolCinebEngine?.handlePolCinebHover) {
+      if (window.PolCinebEngine.handlePolCinebHover(g, mx, my, rd)) return;
+    }
     if (g.id === "RHO_PROFILE" && g.rho && mx >= g.px && mx <= g.px + g.pw && my >= g.py && my <= g.py + g.ph) {
       const zVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
       const nearestPt = g.rho.pts.reduce((a, b) => (Math.abs(b.zA - zVal) < Math.abs(a.zA - zVal) ? b : a));
@@ -9666,6 +9863,8 @@ function _polRenderWorkspaceBox() {
     m.hasRho ? "✅ ρ̄(z) Grid" : "",
     m.hasEsp ? (c.pot?.subtractExtField && Math.abs(m.vacFieldSlopeVA || 0) > 1e-4 ? "✅ V(z) E-Sub" : "✅ V(z) ESP") : "",
     sum.energyFit ? "✅ −∂E/∂E_z" : "",
+    (p.forces?.length && Number.isFinite(m.eCorEv)) ? "✅ CI-NEB E+F" : "",
+    (p.fixedAtomKeys?.size > 0) ? `🔒 ${p.fixedAtomKeys.size} Fixed` : "",
     sum.branchShiftsCount ? `🔀 ${sum.branchShiftsCount}Q` : ""
   ].filter(Boolean);
 
@@ -9764,12 +9963,28 @@ function _polRenderSummaryAndKpis() {
     const qBot = m.atomRows.length ? m.atomRows[0] : null;
     const sym = m.symmetry || {};
     const fe = sum.feSwitching;
+    const neb = sum.ciNeb;
+    const showCinebKpi = Boolean(neb && (S.activeView === "ci_neb" || (!fe?.detected && neb.nImages >= 3 && !sum.isEfield)));
+    const nebOpts = window.PolCinebEngine?.ensureCinebState ? window.PolCinebEngine.ensureCinebState() : { eUnit: "mev", tempK: 300 };
+    const nebEMeta = window.PolCinebEngine?.getEnergyUnitMeta ? window.PolCinebEngine.getEnergyUnitMeta(nebOpts.eUnit) : { label: "meV/f.u.", dec: 1 };
+    const nebToE = (ev) => window.PolCinebEngine?.convertEnergyFromEv ? window.PolCinebEngine.convertEnergyFromEv(ev, nebOpts.eUnit, neb?.nAtoms || 1) : ev * 1000;
 
-    const card3Title = fe?.detected
-      ? "🔄 Ferroelectric Switching &amp; Barrier"
-      : (sum.nFit >= 2 && sum.distinctX >= 2 ? "📈 Dielectric &amp; Field Response" : "📐 Energetics &amp; Cell Parameters");
+    const card3Title = showCinebKpi
+      ? "⛰️ CI-NEB Transition State &amp; Kinetics"
+      : (fe?.detected
+        ? "🔄 Ferroelectric Switching &amp; Barrier"
+        : (sum.nFit >= 2 && sum.distinctX >= 2 ? "📈 Dielectric &amp; Field Response" : "📐 Energetics &amp; Cell Parameters"));
 
-    const card3Body = fe?.detected ? `
+    const card3Body = showCinebKpi ? `
+      <div class="tr-kpi-main" style="color:#b91c1c;">E<sub>a</sub><sup>→</sup> = ${nebToE(neb.eaFwdEv).toFixed(nebEMeta.dec)} <span class="tr-unit">${nebEMeta.label}</span></div>
+      <div class="tr-kpi-grid-rows">
+        <span><strong>Reverse E<sub>a</sub><sup>←</sup>:</strong> ${nebToE(neb.eaRevEv).toFixed(nebEMeta.dec)} ${nebEMeta.label}</span>
+        <span><strong>Reaction ΔE:</strong> ${_polFmtSigned(nebToE(neb.dErxnEv), nebEMeta.dec)} ${nebEMeta.label}</span>
+        <span><strong>max|F<sub>CI</sub>| / |F<sub>⊥</sub>|:</strong> ${Number.isFinite(neb.ciMaxF) ? neb.ciMaxF.toFixed(3) : "—"} / ${Number.isFinite(neb.maxPerpForceImages) ? neb.maxPerpForceImages.toFixed(3) : "—"} eV/Å</span>
+        <span><strong>TS Mode / t<sub>1/2</sub>:</strong> ${Number.isFinite(neb.imagFreqCm1) ? `${neb.imagFreqCm1.toFixed(0)}i cm⁻¹` : "—"} · ${window.PolCinebEngine?.formatHalfLife ? window.PolCinebEngine.formatHalfLife(neb.halfLifeFwdS) : "—"}</span>
+      </div>
+      <div class="tr-kpi-note"><strong style="color:${neb.convColor};">${_ppEsc(neb.convLabel)}</strong> • TS: <strong>${_ppEsc(neb.ciRow?.caseObj?.name || "—")}</strong> • s = ${neb.totalPathA.toFixed(2)} Å (${neb.nImages} img)</div>
+    ` : (fe?.detected ? `
       <div class="tr-kpi-main" style="color:#b45309;">E<sub>b</sub> = ${fe.ebAvgMev.toFixed(1)} <span class="tr-unit">meV/f.u.</span></div>
       <div class="tr-kpi-grid-rows">
         <span><strong>E<sub>b</sub> / atom:</strong> ${fe.ebPerAtomMev.toFixed(2)} meV</span>
@@ -9795,8 +10010,8 @@ function _polRenderSummaryAndKpis() {
         <span><strong>XC:</strong> ${_ppEsc(p.xcFunctional || "—")}</span>
         <span><strong>V / A:</strong> ${c.crys.vol.toFixed(1)} Å³ / ${c.crys.areaXY.toFixed(2)} Å²</span>
       </div>
-      <div class="tr-kpi-note">Add ≥ 2 E-field folders for α/ε<sub>r</sub>, or NEB images (or <strong>🔄 FE Switch Demo</strong>) for double-well E<sub>b</sub>.</div>
-    `);
+      <div class="tr-kpi-note">Add ≥ 2 E-field folders for α/ε<sub>r</sub>, or CASTEP CI-NEB folders (IS → 01..0N → FS) for reaction barriers.</div>
+    `));
 
     const bondTxt = (p.bonds || []).slice(0, 2).map(b => `${b.a}–${b.b}: ${b.lengthA.toFixed(3)} Å (${b.pop.toFixed(2)})`).join(" • ");
     const zStarTxt = sum.bornZStarEst?.length
@@ -10136,10 +10351,12 @@ function renderPolSweepAll() {
   if (window.POL_SWEEP_STATE.cases.length && !window.POL_SWEEP_STATE.cases[0].metrics) {
     _polRecomputeAll();
   }
+  if (window.PolCinebEngine?.syncPolCinebControlsBar) window.PolCinebEngine.syncPolCinebControlsBar();
   _polRenderWorkspaceBox();
   _polRenderSummaryAndKpis();
   _polDrawMainCanvas();
   _polRenderTables();
+  if (window.PolCinebEngine?.renderPolCinebTables) window.PolCinebEngine.renderPolCinebTables();
 }
 window.renderPolSweepAll = renderPolSweepAll;
 
@@ -10271,12 +10488,14 @@ async function copyPolSweepImageHD() {
 window.copyPolSweepImageHD = copyPolSweepImageHD;
 
 async function copyPolSweepTSV() {
-  if (!window.POL_SWEEP_STATE.cases.length) return;
-  const tbl = _polBuildSweepExportTable();
+  const S = window.POL_SWEEP_STATE;
+  if (!S.cases.length) return;
+  const cinebSheets = (S.activeView === "ci_neb" && window.PolCinebEngine?.buildCinebExportSheets) ? window.PolCinebEngine.buildCinebExportSheets() : [];
+  const tbl = cinebSheets.length ? cinebSheets[0] : _polBuildSweepExportTable();
   const tsv = [tbl.headers.join("\t"), ...tbl.rows.map(r => r.join("\t"))].join("\n");
   try {
     await navigator.clipboard.writeText(tsv);
-    if (typeof showToast === "function") showToast(`Copied ${tbl.rows.length} Polarization sweep rows (TSV)!`, "success");
+    if (typeof showToast === "function") showToast(`Copied ${tbl.rows.length} ${cinebSheets.length ? "CI-NEB" : "Polarization"} rows (TSV)!`, "success");
   } catch {
     if (typeof showToast === "function") showToast(`Prepared ${tbl.rows.length} rows.`, "info");
   }
@@ -10299,15 +10518,17 @@ function exportPolSweepCSV() {
   const S = window.POL_SWEEP_STATE;
   if (!S.cases.length) return;
   const c = S.cases[S.activeCaseIdx] || S.cases[0];
-  const tbl = _polBuildSweepExportTable();
+  const cinebSheets = (S.activeView === "ci_neb" && window.PolCinebEngine?.buildCinebExportSheets) ? window.PolCinebEngine.buildCinebExportSheets() : [];
+  const tbl = cinebSheets.length ? cinebSheets[0] : _polBuildSweepExportTable();
   const csv = [tbl.headers.join(","), ...tbl.rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const fname = cinebSheets.length ? `${c.crys.formula}_CI_NEB_Pathway.csv` : `${c.crys.formula}_Polarization_Sweep.csv`;
   if (typeof triggerBlobDownload === "function") {
-    triggerBlobDownload(blob, `${c.crys.formula}_Polarization_Sweep.csv`);
+    triggerBlobDownload(blob, fname);
   } else {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${c.crys.formula}_Polarization_Sweep.csv`;
+    a.download = fname;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
@@ -10377,6 +10598,10 @@ function exportPolSweepXLSX() {
       headers: ["z_A", "z_frac", "rho_lin_e_per_A", "rho_vol_e_per_A3", "cum_dipole_pz_eA"],
       rows: c.rhoProfile.pts.map(pt => [Number(pt.zA.toFixed(5)), Number(pt.u.toFixed(6)), Number(pt.rhoLin.toFixed(6)), Number(pt.rhoVol.toFixed(6)), Number(pt.cumDipoleEa.toFixed(6))])
     });
+  }
+  if (window.PolCinebEngine?.buildCinebExportSheets) {
+    const cinebSheets = window.PolCinebEngine.buildCinebExportSheets();
+    for (const cs of cinebSheets) sheets.push(cs);
   }
 
   const blob = buildXlsxBlob(sheets);

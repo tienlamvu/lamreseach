@@ -33024,3 +33024,64 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
 .chdiff-line-swatch.is-dashed {
   border-top: 2.2px dashed #6d28d9;
 }
+
+/* ============================================================================
+   v362: CASTEP CI-NEB Pathway Controls Bar (Polarization & FE Studio)
+   ============================================================================ */
+.pol-cineb-ctrl-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 9px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  background: #fdf9f2;
+  border: 1px solid #e6d7c3;
+  border-radius: 8px;
+}
+.pol-view-tab-bar-compact {
+  gap: 4px !important;
+}
+.pol-view-tab-bar-compact .sv-view-tab-btn {
+  padding: 5px 8px !important;
+  font-size: 11.4px !important;
+  white-space: nowrap;
+}
+.pol-cineb-ctrl-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.pol-cineb-ctrl-bar .castep-field-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b5442;
+  margin: 0;
+}
+.pol-cineb-ctrl-bar select.castep-input,
+.pol-cineb-ctrl-bar input.castep-input-sm {
+  height: 26px;
+  padding: 1px 6px;
+  font-size: 11.2px;
+  font-weight: 600;
+  color: #1f1712;
+  background: #ffffff;
+  border: 1px solid #d6c5ae;
+  border-radius: 6px;
+}
+.pol-cineb-ctrl-bar .castep-chk-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.2px;
+  font-weight: 600;
+  color: #3f2e22;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pol-cineb-ctrl-bar .castep-chk-lbl input[type="checkbox"] {
+  accent-color: var(--primary, #9a4412);
+  margin: 0;
+}
