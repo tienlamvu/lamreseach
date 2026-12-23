@@ -2215,6 +2215,7 @@
   }
 
   function drawSmartLegend(ctx, px, py, pw, ph, items, screenPts, st, prefer = "tr") {
+    if (typeof isPlotLegendVisible === "function" && !isPlotLegendVisible("castep-phonon-main-canvas")) return null;
     if (!items || !items.length) return null;
     const font = st.fontFamily || "Times New Roman, Times, serif";
     const fSize = Math.max(9.5, (st.legendSize || 10.5));

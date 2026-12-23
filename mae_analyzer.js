@@ -2111,7 +2111,7 @@ function renderMaePlotCanvas(targetCanvas = null, dprOverride = null) {
     ctx.restore();
 
     // Draw compact 1-col or 2-col smart legend inside Panel (c) using PlotLegendPlacer
-    if (cLegItems.length) {
+    if ((typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("mae-main-canvas")) && cLegItems.length) {
       const legItems = cLegItems.slice(0, 10);
       const twoCol = legItems.length > 4;
       const nCols = twoCol ? 2 : 1;
@@ -2395,22 +2395,24 @@ function renderMaePlotCanvas(targetCanvas = null, dprOverride = null) {
     ctx.restore();
 
     // Smart legend
-    const legItems = [{ label: "MCA (SOC Only)", color: "#2563eb", dash: false }, { label: "Shape (Dipolar)", color: "#d97706", dash: true }, { label: "Effective Total", color: "#0f766e", dash: false }];
-    ctx.save(); ctx.font = `600 11px ${st.fontFamily}`;
-    let lx = px + 14, ly = py + 12;
-    if (window.PlotLegendPlacer) {
-      const pos = PlotLegendPlacer.findBestPos(px, py, pw, ph, 150, 62, legPts, { prefer: "tl", pad: 8 });
-      if (pos) { lx = pos.x; ly = pos.y; }
+    if (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("mae-main-canvas")) {
+      const legItems = [{ label: "MCA (SOC Only)", color: "#2563eb", dash: false }, { label: "Shape (Dipolar)", color: "#d97706", dash: true }, { label: "Effective Total", color: "#0f766e", dash: false }];
+      ctx.save(); ctx.font = `600 11px ${st.fontFamily}`;
+      let lx = px + 14, ly = py + 12;
+      if (window.PlotLegendPlacer) {
+        const pos = PlotLegendPlacer.findBestPos(px, py, pw, ph, 150, 62, legPts, { prefer: "tl", pad: 8 });
+        if (pos) { lx = pos.x; ly = pos.y; }
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+      ctx.fillRect(lx, ly, 150, 62); ctx.strokeRect(lx, ly, 150, 62);
+      legItems.forEach((it, idx) => {
+        const ry = ly + 17 + idx * 17;
+        ctx.strokeStyle = it.color; ctx.lineWidth = 2; ctx.setLineDash(it.dash ? [4, 3] : []);
+        ctx.beginPath(); ctx.moveTo(lx + 8, ry - 4); ctx.lineTo(lx + 28, ry - 4); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = "#0f172a"; ctx.textAlign = "left"; ctx.fillText(it.label, lx + 34, ry);
+      });
+      ctx.restore();
     }
-    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
-    ctx.fillRect(lx, ly, 150, 62); ctx.strokeRect(lx, ly, 150, 62);
-    legItems.forEach((it, idx) => {
-      const ry = ly + 17 + idx * 17;
-      ctx.strokeStyle = it.color; ctx.lineWidth = 2; ctx.setLineDash(it.dash ? [4, 3] : []);
-      ctx.beginPath(); ctx.moveTo(lx + 8, ry - 4); ctx.lineTo(lx + 28, ry - 4); ctx.stroke();
-      ctx.setLineDash([]); ctx.fillStyle = "#0f172a"; ctx.textAlign = "left"; ctx.fillText(it.label, lx + 34, ry);
-    });
-    ctx.restore();
 
     canvas._vpPanels = [{ key: "A", label: "SOC vs Shape MAE", px, py, pw, ph, hitX: 0, hitY: 0, hitW: width, hitH: height, baseX: [0, 180], baseY: [yLo - pad, yHi + pad] }];
     canvas._subPanelRects = [];

@@ -8046,7 +8046,7 @@ function renderCastepElectronicPlots() {
 
     if (pdosCurves.length && typeof drawCastepPdosLegendBox === "function") {
       drawCastepPdosLegendBox(ctx, pdosCurves, { dosX0, padT, dosW, plotH, useMirror, layout }, st, pdosScreenPts);
-    } else if (pdosCurves.length) {
+    } else if (pdosCurves.length && isPlotLegendVisible("castep-electronic-canvas")) {
       const legX = dosX0 + dosW - 9;
       let legY = padT + (useMirror && layout === "joint" ? 32 : 16);
       ctx.font = castepPlotFont("legend", 1.0, st.boldAxes ? "bold" : "");
@@ -8479,8 +8479,10 @@ function drawSimpleLineChart2D(canvas, points, opts = {}) {
     ctx.beginPath(); ctx.moveTo(padL, ty); ctx.lineTo(padL + pw, ty);
     ctx.setLineDash([5, 4]); ctx.strokeStyle = "#16a34a"; ctx.lineWidth = Math.max(1.1, st.lineWidth * 0.75); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#16a34a"; ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "left";
-    ctx.fillText("Convergence Tol.", padL + 8, ty - 6);
+    if (isPlotLegendVisible("castep-conv-chart-canvas")) {
+      ctx.fillStyle = "#16a34a"; ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "left";
+      ctx.fillText("Convergence Tol.", padL + 8, ty - 6);
+    }
   }
 
   ctx.beginPath();
@@ -9999,12 +10001,14 @@ function getPlotRendererForCanvas(canvasId) {
     case "castep-conv-chart-canvas": return typeof renderCastepConvergencePlots === "function" ? renderCastepConvergencePlots : null;
     case "castep-3d-canvas": return typeof renderCastep3DScene === "function" ? renderCastep3DScene : null;
     case "castep-potential-canvas": return typeof renderCastepPotentialPane === "function" ? renderCastepPotentialPane : null;
+    case "castep-aimd-main-canvas": return typeof renderCastepAimdPane === "function" ? renderCastepAimdPane : null;
+    case "castep-phonon-main-canvas": return typeof renderCastepPhononPane === "function" ? renderCastepPhononPane : null;
     case "post-data-main-canvas": return typeof renderPostDataTab === "function" ? renderPostDataTab : null;
     case "tr-main-canvas": return typeof renderTopoRashbaAll === "function" ? renderTopoRashbaAll : null;
     case "sv-main-canvas": return typeof renderSpinValleyCanvas === "function" ? () => renderSpinValleyCanvas() : null;
     case "pol-main-canvas": return typeof renderPolSweepAll === "function" ? renderPolSweepAll : null;
     case "opt-main-canvas": return typeof renderOptSweepAll === "function" ? renderOptSweepAll : null;
-    case "fe-main-canvas": return typeof renderFeStudioAll === "function" ? renderFeStudioAll : null;
+    case "fe-main-canvas": return typeof renderFormationEnergyAll === "function" ? renderFormationEnergyAll : null;
     case "stn-main-canvas": return typeof renderStrainCanvas === "function" ? () => renderStrainCanvas() : null;
     case "xrd-main-canvas": return typeof renderXrdPlotCanvas === "function" ? renderXrdPlotCanvas : null;
     case "mae-main-canvas": return typeof renderMaePlotCanvas === "function" ? renderMaePlotCanvas : null;
@@ -10600,6 +10604,114 @@ const PlotLegendPlacer = (() => {
   return { findBestPos, samplePolyline, sampleRect };
 })();
 window.PlotLegendPlacer = PlotLegendPlacer;
+
+// ============================================================================
+// Unified Per-Plot Legend Visibility Controller (v364)
+// Shared by ALL 19 scientific plot studios (Post-Data Tabs 1–7, XRD, MAE, and
+// CastAn Data Analysis panes). Persists preferences cleanly in localStorage,
+// syncs toolbar buttons + right-click menu + legacy studio checkboxes, and
+// triggers an instant re-render of the target studio.
+// ============================================================================
+const PlotLegendManager = (() => {
+  const STORAGE_KEY = "castep_plot_legend_vis_v1";
+  const PAIRED_GROUPS = [
+    ["castep-transport-fit-canvas", "castep-transport-drude-canvas"],
+    ["castep-stoner-dos-canvas", "castep-stoner-criterion-canvas"],
+    ["castep-mulliken-mag-canvas", "castep-mulliken-bond-canvas"],
+    ["castep-energy-chart-canvas", "castep-conv-chart-canvas"]
+  ];
+  let _map = null;
+
+  function _load() {
+    if (_map) return _map;
+    _map = {};
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") _map = parsed;
+      }
+    } catch (_) {}
+    return _map;
+  }
+
+  function _save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(_load())); } catch (_) {}
+  }
+
+  function _groupIds(canvasId) {
+    if (!canvasId) return [];
+    for (const grp of PAIRED_GROUPS) {
+      if (grp.includes(canvasId)) return grp;
+    }
+    return [canvasId];
+  }
+
+  function isVisible(canvasId) {
+    if (!canvasId) return true;
+    const m = _load();
+    return m[canvasId] !== false;
+  }
+
+  function syncButtons(targetId = null) {
+    const sel = targetId ? `[data-legend-canvas="${targetId}"]` : "[data-legend-canvas]";
+    document.querySelectorAll(sel).forEach(btn => {
+      const cid = btn.getAttribute("data-legend-canvas");
+      const vis = isVisible(cid);
+      btn.classList.toggle("is-on", vis);
+      btn.classList.toggle("is-off", !vis);
+      btn.setAttribute("aria-pressed", vis ? "true" : "false");
+      btn.title = vis
+        ? "Legends visible — click to hide legends & callout boxes on this plot"
+        : "Legends hidden — click to show legends & callout boxes on this plot";
+    });
+    const trCb = document.getElementById("tr-fmt-show-legends");
+    if (trCb && (!targetId || targetId === "tr-main-canvas")) {
+      trCb.checked = isVisible("tr-main-canvas");
+    }
+  }
+
+  function setVisible(canvasId, visible, opts = {}) {
+    if (!canvasId) return;
+    const vis = Boolean(visible);
+    const m = _load();
+    const ids = _groupIds(canvasId);
+    ids.forEach(id => { m[id] = vis; });
+    _save();
+
+    if (canvasId === "pol-main-canvas" && window.POL_SWEEP_STATE?.cinebOpts && !opts.skipCinebSync) {
+      window.POL_SWEEP_STATE.cinebOpts.showSummaryBox = vis;
+      const boxCb = document.getElementById("pol-cineb-infobox");
+      if (boxCb) boxCb.checked = vis;
+    }
+
+    ids.forEach(id => syncButtons(id));
+
+    if (!opts.silent) {
+      const fn = typeof getPlotRendererForCanvas === "function" ? getPlotRendererForCanvas(canvasId) : null;
+      if (typeof fn === "function") fn();
+    }
+  }
+
+  function toggle(canvasId) {
+    const next = !isVisible(canvasId);
+    setVisible(canvasId, next);
+    return next;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(() => syncButtons(), 120));
+  } else {
+    setTimeout(() => syncButtons(), 120);
+  }
+
+  return { isVisible, setVisible, toggle, syncButtons };
+})();
+window.PlotLegendManager = PlotLegendManager;
+window.isPlotLegendVisible = (cid) => PlotLegendManager.isVisible(cid);
+window.setPlotLegendVisible = (cid, vis, opts) => PlotLegendManager.setVisible(cid, vis, opts);
+window.togglePlotLegend = (cid) => PlotLegendManager.toggle(cid);
+window.syncPlotLegendButtons = () => PlotLegendManager.syncButtons();
 
 async function renderCanvasToHighResPngBlob(canvasId, scaleOverride = null, subPanelKey = null) {
   const canvas = document.getElementById(canvasId);
@@ -11445,9 +11557,11 @@ function showCastepPlotContextMenu(canvasId, clientX, clientY) {
       );
     });
   }
+  const legIsOn = isPlotLegendVisible(canvasId);
   itemsHtml.push(
     `<button type="button" style="${btnCss}" onmouseenter="this.style.background='#f8fafc'" onmouseleave="this.style.background='transparent'" onclick="hideCastepPlotContextMenu(); exportCastepCanvasPNG('${canvasId}', '${safeAttr(spec.pngName)}')">💾 Save Full PNG (${dpi} DPI)</button>`,
     `<div style="height:1px; background:#e2e8f0; margin:4px 6px;"></div>`,
+    `<button type="button" style="${btnCss} color:${legIsOn ? "#9a3412" : "#0f766e"};" onmouseenter="this.style.background='#fff7ed'" onmouseleave="this.style.background='transparent'" onclick="hideCastepPlotContextMenu(); togglePlotLegend('${canvasId}')">🏷️ ${legIsOn ? "Hide Plot Legend" : "Show Plot Legend"}</button>`,
     `<button type="button" style="${btnCss}" onmouseenter="this.style.background='#f8fafc'" onmouseleave="this.style.background='transparent'" onclick="hideCastepPlotContextMenu(); toggleCastepPlotStyleBar(true)">🎨 Plot Format &amp; DPI Quality...</button>`
   );
 
@@ -14600,8 +14714,9 @@ function renderCastepOpticalPlots() {
     const zoomFactorDisp = Math.max(fullSpanX / Math.max(1e-6, xMax - xMin), 1 / Math.max(1e-6, vp.y1 - vp.y0));
 
     const hasRightAxis = cfg.series.some(s => s.axis === "right");
+    const optLegOn = isPlotLegendVisible("castep-optics-canvas");
     const estChars = String(cfg.title || "").length + cfg.series.reduce((acc, s) => acc + String(s.label || "").length + 4, 0);
-    const multiRowLegend = cfg.series.length >= 3 || estChars * 7.2 > Math.max(200, boxW - 110);
+    const multiRowLegend = optLegOn && (cfg.series.length >= 3 || estChars * 7.2 > Math.max(200, boxW - 110));
     const extraTickPad = Math.max(0, (st.tickSize - 12) * 1.6);
     const padL = Math.round(58 + extraTickPad + outTickExtra);
     const padR = hasRightAxis ? Math.round(56 + extraTickPad + outTickExtra) : Math.round(24 + extraTickPad * 0.6 + outTickExtra);
@@ -14785,28 +14900,30 @@ function renderCastepOpticalPlots() {
       ctx.restore();
     }
 
-    const legY = multiRowLegend ? (boxY + padT - 8) : (boxY + padT - 9);
-    ctx.font = castepPlotFont("legend", fontScale, st.boldAxes ? "bold" : "");
-    ctx.textBaseline = "alphabetic";
-    if (multiRowLegend) {
-      let lx = px0;
-      ctx.textAlign = "left";
-      for (let i = 0; i < cfg.series.length; i++) {
-        const s = cfg.series[i];
-        ctx.fillStyle = s.color;
-        const lbl = `● ${s.label}`;
-        drawSciText(ctx, lbl, lx, legY);
-        lx += measureSciText(ctx, lbl) + 10;
-      }
-    } else {
-      let lx = px0 + pw;
-      ctx.textAlign = "right";
-      for (let i = cfg.series.length - 1; i >= 0; i--) {
-        const s = cfg.series[i];
-        ctx.fillStyle = s.color;
-        const lbl = `● ${s.label}`;
-        drawSciText(ctx, lbl, lx, legY);
-        lx -= measureSciText(ctx, lbl) + 10;
+    if (optLegOn) {
+      const legY = multiRowLegend ? (boxY + padT - 8) : (boxY + padT - 9);
+      ctx.font = castepPlotFont("legend", fontScale, st.boldAxes ? "bold" : "");
+      ctx.textBaseline = "alphabetic";
+      if (multiRowLegend) {
+        let lx = px0;
+        ctx.textAlign = "left";
+        for (let i = 0; i < cfg.series.length; i++) {
+          const s = cfg.series[i];
+          ctx.fillStyle = s.color;
+          const lbl = `● ${s.label}`;
+          drawSciText(ctx, lbl, lx, legY);
+          lx += measureSciText(ctx, lbl) + 10;
+        }
+      } else {
+        let lx = px0 + pw;
+        ctx.textAlign = "right";
+        for (let i = cfg.series.length - 1; i >= 0; i--) {
+          const s = cfg.series[i];
+          ctx.fillStyle = s.color;
+          const lbl = `● ${s.label}`;
+          drawSciText(ctx, lbl, lx, legY);
+          lx -= measureSciText(ctx, lbl) + 10;
+        }
       }
     }
 
@@ -18390,36 +18507,38 @@ function renderCastepChdiffPlots(opts = {}) {
     ctx.restore();
 
     // Subtle floating Legend Pill at bottom of 3D panel
-    const legH = 22;
-    const legY = frameY + frameH - legH - 6;
-    const legX = frameX + 62;
-    const legW = Math.max(120, frameW - 68);
-    ctx.save();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-    ctx.strokeStyle = "rgba(203, 213, 225, 0.85)";
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(legX, legY, legW, legH, 6);
-    else ctx.rect(legX, legY, legW, legH);
-    ctx.fill();
-    ctx.stroke();
+    if (isPlotLegendVisible("castep-chdiff-canvas")) {
+      const legH = 22;
+      const legY = frameY + frameH - legH - 6;
+      const legX = frameX + 62;
+      const legW = Math.max(120, frameW - 68);
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.strokeStyle = "rgba(203, 213, 225, 0.85)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(legX, legY, legW, legH, 6);
+      else ctx.rect(legX, legY, legW, legH);
+      ctx.fill();
+      ctx.stroke();
 
-    const midLeg = legX + legW * 0.5;
-    ctx.font = "700 10.5px Inter, system-ui, sans-serif";
-    ctx.textBaseline = "middle";
-    // +Δρ swatch + label
-    ctx.fillStyle = `rgb(${palSpec.meshPos.base.join(",")})`;
-    ctx.beginPath(); ctx.arc(legX + 11, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = palSpec.posHex; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.fillStyle = "#1e293b"; ctx.textAlign = "left";
-    ctx.fillText("+Δρ Gain", legX + 19, legY + legH / 2 + 0.5);
-    // −Δρ swatch + label
-    ctx.fillStyle = `rgb(${palSpec.meshNeg.base.join(",")})`;
-    ctx.beginPath(); ctx.arc(midLeg + 6, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = palSpec.negHex; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.fillStyle = "#1e293b";
-    ctx.fillText("\u2212Δρ Loss", midLeg + 14, legY + legH / 2 + 0.5);
-    ctx.restore();
+      const midLeg = legX + legW * 0.5;
+      ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      // +Δρ swatch + label
+      ctx.fillStyle = `rgb(${palSpec.meshPos.base.join(",")})`;
+      ctx.beginPath(); ctx.arc(legX + 11, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = palSpec.posHex; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.fillStyle = "#1e293b"; ctx.textAlign = "left";
+      ctx.fillText("+Δρ Gain", legX + 19, legY + legH / 2 + 0.5);
+      // −Δρ swatch + label
+      ctx.fillStyle = `rgb(${palSpec.meshNeg.base.join(",")})`;
+      ctx.beginPath(); ctx.arc(midLeg + 6, legY + legH / 2, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = palSpec.negHex; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.fillStyle = "#1e293b";
+      ctx.fillText("\u2212Δρ Loss", midLeg + 14, legY + legH / 2 + 0.5);
+      ctx.restore();
+    }
 
     ctx.restore(); // unclip
     drawPubAxisBox(ctx, frameX, frameY, frameW, frameH, stP, { compact: true });
@@ -21082,14 +21201,16 @@ function renderCastepMullikenPane() {
       ctx.fillText(`+${maxAbs.toFixed(2)}`, padL - 6 - outTickM, padT + 4);
       ctx.fillText("0.00", padL - 6 - outTickM, y0);
       ctx.fillText(formatPubMinus(`-${maxAbs.toFixed(2)}`), padL - 6 - outTickM, padT + ph - 4);
-      ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-      const lblDn = "■ \u2212μ_{B} (↓)";
-      const lblUp = "■ +μ_{B} (↑)";
-      const wDn = measureSciText(ctx, lblDn);
-      ctx.fillStyle = "#2563eb";
-      drawSciText(ctx, lblDn, padL + pw, padT - 9);
-      ctx.fillStyle = "#dc2626";
-      drawSciText(ctx, lblUp, padL + pw - wDn - 14, padT - 9);
+      if (isPlotLegendVisible("castep-mulliken-mag-canvas")) {
+        ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+        const lblDn = "■ \u2212μ_{B} (↓)";
+        const lblUp = "■ +μ_{B} (↑)";
+        const wDn = measureSciText(ctx, lblDn);
+        ctx.fillStyle = "#2563eb";
+        drawSciText(ctx, lblDn, padL + pw, padT - 9);
+        ctx.fillStyle = "#dc2626";
+        drawSciText(ctx, lblUp, padL + pw - wDn - 14, padT - 9);
+      }
     } else if (chartMode === "spin_orbital" || chartMode === "elec_orbital") {
       const isMag = chartMode === "spin_orbital";
       if (titleEl) titleEl.innerHTML = isMag ? "Orbital Magnetic Contribution (μ<sub>s</sub>, μ<sub>p</sub>, μ<sub>d</sub>, μ<sub>f</sub>) by Element" : "Avg Orbital Electron Population (s, p, d, f) by Element";
@@ -21141,13 +21262,15 @@ function renderCastepMullikenPane() {
       ctx.fillText(absMax.toFixed(2), padL - 6 - outTickM, padT + 4);
       ctx.fillText("0.00", padL - 6 - outTickM, y0);
       if (isMag) ctx.fillText(formatPubMinus((-absMax).toFixed(2)), padL - 6 - outTickM, padT + ph - 4);
-      let lx = padL + pw;
-      ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-      for (let oi = 3; oi >= 0; oi--) {
-        ctx.fillStyle = orbCols[oi];
-        const t = `■ ${orbLbls[oi]}`;
-        drawSciText(ctx, t, lx, padT - 9);
-        lx -= measureSciText(ctx, t) + 12;
+      if (isPlotLegendVisible("castep-mulliken-mag-canvas")) {
+        let lx = padL + pw;
+        ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+        for (let oi = 3; oi >= 0; oi--) {
+          ctx.fillStyle = orbCols[oi];
+          const t = `■ ${orbLbls[oi]}`;
+          drawSciText(ctx, t, lx, padT - 9);
+          lx -= measureSciText(ctx, t) + 12;
+        }
       }
     } else {
       if (titleEl) titleEl.textContent = "Atomic Charge Comparison: Mulliken vs. Hirshfeld (e)";
@@ -21187,9 +21310,11 @@ function renderCastepMullikenPane() {
       ctx.fillText(`+${absMax.toFixed(2)}`, padL - 6 - outTickM, padT + 4);
       ctx.fillText("0.00", padL - 6 - outTickM, y0);
       ctx.fillText(formatPubMinus(`-${absMax.toFixed(2)}`), padL - 6 - outTickM, padT + ph - 4);
-      ctx.fillStyle = "#2563eb"; ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-      ctx.fillText("■ Mulliken   ", padL + pw - 68, padT - 9);
-      ctx.fillStyle = "#ea580c"; ctx.fillText("■ Hirshfeld", padL + pw, padT - 9);
+      if (isPlotLegendVisible("castep-mulliken-mag-canvas")) {
+        ctx.fillStyle = "#2563eb"; ctx.font = castepPlotFont("legend", 0.92, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+        ctx.fillText("■ Mulliken   ", padL + pw - 68, padT - 9);
+        ctx.fillStyle = "#ea580c"; ctx.fillText("■ Hirshfeld", padL + pw, padT - 9);
+      }
     }
     ctx.restore();
   }
@@ -21265,17 +21390,19 @@ function renderCastepMullikenPane() {
       drawPubAxisBox(ctx, padL, padT, pw, ph, stM, { compact: true, xTicks: xTicksPx, yTicks: yTicksPx, mirrorTop: true, mirrorRight: true });
 
       // Legend for bond pairs
-      const pairTypesLeg = [...new Set(visBonds.map(b => b.pairType))];
-      const pairColLeg = {};
-      pairTypesLeg.forEach((pt, idx) => { pairColLeg[pt] = PDOS_CURVE_PALETTE[idx % PDOS_CURVE_PALETTE.length]; });
-      let lx = padL + pw;
-      ctx.font = castepPlotFont("legend", 0.90, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
-      for (let i = Math.min(pairTypesLeg.length - 1, 5); i >= 0; i--) {
-        const pt = pairTypesLeg[i];
-        ctx.fillStyle = pairColLeg[pt];
-        const lbl = `● ${pt}`;
-        ctx.fillText(lbl, lx, padT - 9);
-        lx -= ctx.measureText(lbl).width + 9;
+      if (isPlotLegendVisible("castep-mulliken-bond-canvas")) {
+        const pairTypesLeg = [...new Set(visBonds.map(b => b.pairType))];
+        const pairColLeg = {};
+        pairTypesLeg.forEach((pt, idx) => { pairColLeg[pt] = PDOS_CURVE_PALETTE[idx % PDOS_CURVE_PALETTE.length]; });
+        let lx = padL + pw;
+        ctx.font = castepPlotFont("legend", 0.90, "bold"); ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+        for (let i = Math.min(pairTypesLeg.length - 1, 5); i >= 0; i--) {
+          const pt = pairTypesLeg[i];
+          ctx.fillStyle = pairColLeg[pt];
+          const lbl = `● ${pt}`;
+          ctx.fillText(lbl, lx, padT - 9);
+          lx -= ctx.measureText(lbl).width + 9;
+        }
       }
 
       // Ticks & axis label
@@ -25346,37 +25473,39 @@ function drawTransportBandFitCanvas(res) {
     ctx.restore();
 
     // Compact legend box inside panel (auto-avoids curves!)
-    const legH = 15 * plotted.length + 8;
-    const legW = Math.min(pw - 16, 236);
-    const mStarPts = [];
-    if (window.PlotLegendPlacer) {
-      exactBranchSeries.forEach(bs => {
-        const poly = (bs.pts || []).map(([qv, mv]) => [toX(qv), toY(mv)]);
-        PlotLegendPlacer.samplePolyline(poly, px, py, pw, ph, mStarPts, 10);
+    if (isPlotLegendVisible("castep-transport-fit-canvas")) {
+      const legH = 15 * plotted.length + 8;
+      const legW = Math.min(pw - 16, 236);
+      const mStarPts = [];
+      if (window.PlotLegendPlacer) {
+        exactBranchSeries.forEach(bs => {
+          const poly = (bs.pts || []).map(([qv, mv]) => [toX(qv), toY(mv)]);
+          PlotLegendPlacer.samplePolyline(poly, px, py, pw, ph, mStarPts, 10);
+        });
+      }
+      const legPos = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, mStarPts, { prefer: isE ? "tl" : "bl", pad: 7 })
+        : { x: px + 8, y: isE ? (py + 6) : (py + ph - legH - 6) };
+      const legX = legPos.x, legY = legPos.y;
+      ctx.save();
+      ctx.fillStyle = "rgba(255,255,255,0.93)";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 0.9;
+      ctx.fillRect(legX, legY, legW, legH);
+      ctx.strokeRect(legX, legY, legW, legH);
+      ctx.font = `600 ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      ctx.textAlign = "left";
+      plotted.forEach((item, idx) => {
+        const ly = legY + 13 + idx * 15;
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(legX + 5, ly - 3); ctx.lineTo(legX + 18, ly - 3); ctx.stroke();
+        ctx.fillStyle = st.inkColor;
+        const roleTag = item.br.subBandRole && item.br.subBandRole !== "CBM" && item.br.subBandRole !== "VBM" ? ` [${item.br.subBandRole.replace("VBM ", "")}]` : "";
+        drawSciText(ctx, `${item.br.dirLabel}${roleTag}: m*=${item.br.mStar.toFixed(3)} m_{0} (R^{2}=${item.br.r2.toFixed(3)})`, legX + 22, ly);
       });
+      ctx.restore();
     }
-    const legPos = window.PlotLegendPlacer
-      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, mStarPts, { prefer: isE ? "tl" : "bl", pad: 7 })
-      : { x: px + 8, y: isE ? (py + 6) : (py + ph - legH - 6) };
-    const legX = legPos.x, legY = legPos.y;
-    ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.93)";
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 0.9;
-    ctx.fillRect(legX, legY, legW, legH);
-    ctx.strokeRect(legX, legY, legW, legH);
-    ctx.font = `600 ${Math.max(10, st.legendSize - 0.5)}px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    plotted.forEach((item, idx) => {
-      const ly = legY + 13 + idx * 15;
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 2.0;
-      ctx.beginPath(); ctx.moveTo(legX + 5, ly - 3); ctx.lineTo(legX + 18, ly - 3); ctx.stroke();
-      ctx.fillStyle = st.inkColor;
-      const roleTag = item.br.subBandRole && item.br.subBandRole !== "CBM" && item.br.subBandRole !== "VBM" ? ` [${item.br.subBandRole.replace("VBM ", "")}]` : "";
-      drawSciText(ctx, `${item.br.dirLabel}${roleTag}: m*=${item.br.mStar.toFixed(3)} m_{0} (R^{2}=${item.br.r2.toFixed(3)})`, legX + 22, ly);
-    });
-    ctx.restore();
   };
 
   const eTitlePrefix = res.isMetallic
@@ -25663,7 +25792,7 @@ function drawTransportDrudeCanvas(res) {
 
     // Legend (auto-avoids curves!)
     const legSeries = series.filter(s => s.label);
-    if (legSeries.length) {
+    if (legSeries.length && isPlotLegendVisible("castep-transport-drude-canvas")) {
       const legH = 14.5 * legSeries.length + 7;
       const legW = Math.min(pw - 14, cfg.legW || 195);
       const drvPts = [];
@@ -27815,33 +27944,35 @@ function drawCastepStonerDosCanvas(res) {
     ctx.restore();
 
     // Compact legend (auto-avoids DOS peaks & Δ_ex arrow!)
-    const legW = 114, legH = 34;
-    const stonerDosPts = [];
-    if (window.PlotLegendPlacer && res.eGrid && ch) {
-      const pUp = [], pDn = [];
-      for (let i = 0; i < res.eGrid.length; i += 2) {
-        const ex = toX(res.eGrid[i]);
-        if (ch.up) pUp.push([ex, toY(ch.up[i])]);
-        if (ch.dn) pDn.push([ex, toY(-ch.dn[i])]);
+    if (isPlotLegendVisible("castep-stoner-dos-canvas")) {
+      const legW = 114, legH = 34;
+      const stonerDosPts = [];
+      if (window.PlotLegendPlacer && res.eGrid && ch) {
+        const pUp = [], pDn = [];
+        for (let i = 0; i < res.eGrid.length; i += 2) {
+          const ex = toX(res.eGrid[i]);
+          if (ch.up) pUp.push([ex, toY(ch.up[i])]);
+          if (ch.dn) pDn.push([ex, toY(-ch.dn[i])]);
+        }
+        PlotLegendPlacer.samplePolyline(pUp, px, py, pw, ph, stonerDosPts, 10);
+        PlotLegendPlacer.samplePolyline(pDn, px, py, pw, ph, stonerDosPts, 10);
       }
-      PlotLegendPlacer.samplePolyline(pUp, px, py, pw, ph, stonerDosPts, 10);
-      PlotLegendPlacer.samplePolyline(pDn, px, py, pw, ph, stonerDosPts, 10);
+      const stonerPos = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerDosPts, { prefer: "tr", pad: 7, topSafePad: 32 })
+        : { x: px + pw - legW - 7, y: py + 7 };
+      const legX = stonerPos.x, legY = stonerPos.y;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+      ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
+      ctx.font = `600 ${Math.max(9.5, st.legendSize - 0.5)}px ${st.fontFamily}`;
+      ctx.textAlign = "left";
+      ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(legX + 6, legY + 10); ctx.lineTo(legX + 20, legY + 10); ctx.stroke();
+      ctx.fillStyle = st.inkColor; drawSciText(ctx, "Spin-Up D_{↑}", legX + 24, legY + 13);
+      ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(legX + 6, legY + 24); ctx.lineTo(legX + 20, legY + 24); ctx.stroke();
+      ctx.fillStyle = st.inkColor; drawSciText(ctx, "Spin-Down D_{↓}", legX + 24, legY + 27);
     }
-    const stonerPos = window.PlotLegendPlacer
-      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerDosPts, { prefer: "tr", pad: 7, topSafePad: 32 })
-      : { x: px + pw - legW - 7, y: py + 7 };
-    const legX = stonerPos.x, legY = stonerPos.y;
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
-    ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
-    ctx.font = `600 ${Math.max(9.5, st.legendSize - 0.5)}px ${st.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.moveTo(legX + 6, legY + 10); ctx.lineTo(legX + 20, legY + 10); ctx.stroke();
-    ctx.fillStyle = st.inkColor; drawSciText(ctx, "Spin-Up D_{↑}", legX + 24, legY + 13);
-    ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.moveTo(legX + 6, legY + 24); ctx.lineTo(legX + 20, legY + 24); ctx.stroke();
-    ctx.fillStyle = st.inkColor; drawSciText(ctx, "Spin-Down D_{↓}", legX + 24, legY + 27);
   }
 
   // ---- RIGHT PANEL: Spin Polarization P(E) | Cumulative M(E) | Spin Asymmetry ΔD(E) ----
@@ -28224,32 +28355,34 @@ function drawCastepStonerCriterionCanvas(res) {
     ctx.restore();
 
     // Compact legend (auto-avoids Stoner curves!)
-    const hasUnsplit = res.isSpinPolarized && res.opts.dConv !== "unsplit_nm";
-    const legW = hasUnsplit ? 148 : 112, legH = hasUnsplit ? 34 : 20;
-    const stonerProdPts = [];
-    if (window.PlotLegendPlacer && xArr && res.stonerActiveCurve) {
-      const polyA = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerActiveCurve[i]))]);
-      PlotLegendPlacer.samplePolyline(polyA, px, py, pw, ph, stonerProdPts, 10);
-      if (hasUnsplit && res.stonerUnsplitCurve) {
-        const polyU = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerUnsplitCurve[i]))]);
-        PlotLegendPlacer.samplePolyline(polyU, px, py, pw, ph, stonerProdPts, 10);
+    if (isPlotLegendVisible("castep-stoner-criterion-canvas")) {
+      const hasUnsplit = res.isSpinPolarized && res.opts.dConv !== "unsplit_nm";
+      const legW = hasUnsplit ? 148 : 112, legH = hasUnsplit ? 34 : 20;
+      const stonerProdPts = [];
+      if (window.PlotLegendPlacer && xArr && res.stonerActiveCurve) {
+        const polyA = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerActiveCurve[i]))]);
+        PlotLegendPlacer.samplePolyline(polyA, px, py, pw, ph, stonerProdPts, 10);
+        if (hasUnsplit && res.stonerUnsplitCurve) {
+          const polyU = xArr.map((x, i) => [toX(x), toY(Math.min(yMax * 1.15, res.stonerUnsplitCurve[i]))]);
+          PlotLegendPlacer.samplePolyline(polyU, px, py, pw, ph, stonerProdPts, 10);
+        }
       }
-    }
-    const stPos2 = window.PlotLegendPlacer
-      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerProdPts, { prefer: "tl", pad: 7 })
-      : { x: px + 7, y: py + 7 };
-    const legX = stPos2.x, legY = stPos2.y;
-    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
-    ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
-    ctx.font = `600 ${Math.max(9.5, st.legendSize - 0.5)}px ${st.fontFamily}`; ctx.textAlign = "left";
-    ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.moveTo(legX + 6, legY + 10); ctx.lineTo(legX + 20, legY + 10); ctx.stroke();
-    ctx.fillStyle = st.inkColor; drawSciText(ctx, `I·D(E_{F}) = ${res.stonerProduct.toFixed(2)}`, legX + 24, legY + 13);
-    if (hasUnsplit) {
-      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(legX + 6, legY + 24); ctx.lineTo(legX + 20, legY + 24); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = st.inkColor; drawSciText(ctx, `Unsplit = ${res.stonerProductUnsplit.toFixed(2)}`, legX + 24, legY + 27);
+      const stPos2 = window.PlotLegendPlacer
+        ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legW, legH, stonerProdPts, { prefer: "tl", pad: 7 })
+        : { x: px + 7, y: py + 7 };
+      const legX = stPos2.x, legY = stPos2.y;
+      ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+      ctx.fillRect(legX, legY, legW, legH); ctx.strokeRect(legX, legY, legW, legH);
+      ctx.font = `600 ${Math.max(9.5, st.legendSize - 0.5)}px ${st.fontFamily}`; ctx.textAlign = "left";
+      ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(legX + 6, legY + 10); ctx.lineTo(legX + 20, legY + 10); ctx.stroke();
+      ctx.fillStyle = st.inkColor; drawSciText(ctx, `I·D(E_{F}) = ${res.stonerProduct.toFixed(2)}`, legX + 24, legY + 13);
+      if (hasUnsplit) {
+        ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(legX + 6, legY + 24); ctx.lineTo(legX + 20, legY + 24); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = st.inkColor; drawSciText(ctx, `Unsplit = ${res.stonerProductUnsplit.toFixed(2)}`, legX + 24, legY + 27);
+      }
     }
   }
 
@@ -29845,6 +29978,7 @@ function buildCastepFatBandOverlay(job, opts) {
 window.buildCastepFatBandOverlay = buildCastepFatBandOverlay;
 
 function drawCastepBandSpinLegend(ctx, geom, st, showUp, showDn, screenPts) {
+  if (!isPlotLegendVisible("castep-electronic-canvas")) return;
   if (!showUp && !showDn) return;
   const { bandX0, padT, bandW, plotH, emin, emax, eToY } = geom;
   ctx.save();
@@ -29975,7 +30109,7 @@ function drawCastepFatBandOverlay(ctx, overlay, geom, st) {
   });
 
   // 3) Draw crisp Publication Legend Box (Total ↑ Red, Total ↓ Blue + colored circles ○ in unified Total, s, p, d, f order)
-  if (showLegend && (visibleGrpIndices.length || showTotalLine)) {
+  if (showLegend && isPlotLegendVisible("castep-electronic-canvas") && (visibleGrpIndices.length || showTotalLine)) {
     ctx.save();
     const legFont = castepPlotFont("legend", bandW < 280 ? 0.84 : 0.94, "bold");
     ctx.font = legFont;
@@ -30315,6 +30449,7 @@ function buildSubOrbitalPdosGroups(pb, eGrid, sigma, mode, targetVal, flags, ene
 window.buildSubOrbitalPdosGroups = buildSubOrbitalPdosGroups;
 
 function drawCastepPdosLegendBox(ctx, pdosCurves, geom, st, screenPts = null) {
+  if (!isPlotLegendVisible("castep-electronic-canvas")) return;
   if (!pdosCurves || !pdosCurves.length) return;
   const { dosX0, padT, dosW, plotH, useMirror, layout } = geom;
   ctx.save();

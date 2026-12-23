@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=363"
-    onerror="this.href='/static/styles.css?v=363'" />
+  <link rel="stylesheet" href="styles.css?v=364"
+    onerror="this.href='/static/styles.css?v=364'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -3679,6 +3679,9 @@
                 <!-- Row 3: Slim Utility Footer — Copy / Export Menu -->
                 <div class="castep-tb-row castep-tb-footer">
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-optics-canvas" onclick="togglePlotLegend('castep-optics-canvas')"
+                      title="Show or hide plot legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-optics-canvas', 'Optical Properties (Full)')"
                       title="Copy FULL Optical Plot Image (400–600 DPI) to Clipboard">📋 Copy HD</button>
@@ -3887,6 +3890,9 @@
                       title="Calculate Exchange Splitting (Δex), Spin Polarization P(EF), Magnetic Moment &amp; Stoner Criterion"><span>🧭 Stoner &amp; P(E<sub>F</sub>) →</span></button>
                   </div>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-electronic-canvas" onclick="togglePlotLegend('castep-electronic-canvas')"
+                      title="Show or hide Band &amp; PDOS legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-electronic-canvas', 'Band & PDOS (Full)')"
                       title="Copy FULL Band &amp; PDOS Image (400–600 DPI)">📋 Copy HD</button>
@@ -4072,6 +4078,9 @@
                       min="0.12" max="1.20" style="width:42px;" onchange="renderCastepTransportPane()" />
                   </span>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-transport-fit-canvas" onclick="togglePlotLegend('castep-transport-fit-canvas')"
+                      title="Show or hide Effective Mass &amp; Mobility legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-transport-fit-canvas', 'Band-Edge Effective Mass Fits')"
                       title="Copy FULL Band-Edge Effective Mass Fit Figure (400–600 DPI)">📋 Copy HD</button>
@@ -4111,6 +4120,9 @@
                     <button type="button" class="castep-tr-mode-pill" data-mode="drude_opt" onclick="setCastepTrChartMode('drude_opt')">ε(ω) &amp; σ₁(ω)</button>
                   </div>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-transport-drude-canvas" onclick="togglePlotLegend('castep-transport-drude-canvas')"
+                      title="Show or hide Mobility &amp; Drude legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-transport-drude-canvas', 'Boltzmann-Drude Carrier Mobility & Relaxation Time')"
                       title="Copy FULL Transport &amp; Drude Figure (400–600 DPI)">📋 Copy HD</button>
@@ -4425,6 +4437,9 @@
                     </span>
                   </span>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-stoner-dos-canvas" onclick="togglePlotLegend('castep-stoner-dos-canvas')"
+                      title="Show or hide Stoner plot legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-stoner-dos-canvas', 'Spin DOS & Polarization')"
                       title="Copy FULL Spin DOS &amp; Polarization Figure (400–600 DPI)">📋 Copy HD</button>
@@ -4511,6 +4526,9 @@
                     </span>
                   </span>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-stoner-criterion-canvas" onclick="togglePlotLegend('castep-stoner-criterion-canvas')"
+                      title="Show or hide Stoner criterion legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-stoner-criterion-canvas', 'Stoner Criterion & Energy Landscape')"
                       title="Copy FULL Stoner Criterion &amp; E(m) Figure (400–600 DPI)">📋 Copy HD</button>
@@ -4704,6 +4722,9 @@
                 <!-- Row 3: Slim Utility Footer — Copy / Export Menu -->
                 <div class="castep-tb-row castep-tb-footer pot-tb-row">
                   <div class="castep-tb-actions pot-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-potential-canvas" onclick="togglePlotLegend('castep-potential-canvas')"
+                      title="Show or hide Potential &amp; Slab legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-potential-canvas', 'Electrostatic Potential &amp; Polarization')"
                       title="Copy HD Publication Figure (400–600 DPI)">📋 Copy HD</button>
@@ -4996,6 +5017,9 @@
                     </span>
                   </span>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-chdiff-canvas" onclick="togglePlotLegend('castep-chdiff-canvas')"
+                      title="Show or hide Charge Difference legend pill">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-chdiff-canvas', 'Charge Density Difference (Full)')"
                       title="Copy FULL Charge Difference Plot Image (400–600 DPI) to Clipboard">📋 Copy HD</button>
@@ -5206,6 +5230,9 @@
                 </div>
                 <div class="castep-tb-row castep-tb-footer">
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-mulliken-mag-canvas" onclick="togglePlotLegend('castep-mulliken-mag-canvas')"
+                      title="Show or hide Mulliken chart legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasPairHD(['castep-mulliken-mag-canvas', 'castep-mulliken-bond-canvas'], 'Mulliken Magnetism & Bonds')"
                       title="Copy BOTH Mulliken Charts side-by-side (400–600 DPI)">📋 Copy HD</button>
@@ -5314,6 +5341,9 @@
                 <div class="castep-tb-row">
                   <span class="castep-dock-title">⚡ SCF Energy, Enthalpy &amp; Force Convergence</span>
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-conv-chart-canvas" onclick="togglePlotLegend('castep-conv-chart-canvas')"
+                      title="Show or hide Convergence plot legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasPairHD(['castep-energy-chart-canvas', 'castep-conv-chart-canvas'], 'Energy & Convergence')"
                       title="Copy BOTH Energy Profile &amp; Convergence Charts side-by-side (400–600 DPI)">📋 Copy HD</button>
@@ -5477,6 +5507,9 @@
                   </div>
 
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-aimd-main-canvas" onclick="togglePlotLegend('castep-aimd-main-canvas')"
+                      title="Show or hide AIMD plot legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-aimd-main-canvas', 'CASTEP AIMD Analysis')"
                       title="Copy full AIMD figure (400–600 DPI PNG)">📋 Copy HD</button>
@@ -5705,6 +5738,9 @@
                   </div>
 
                   <div class="castep-tb-actions">
+                    <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
+                      data-legend-canvas="castep-phonon-main-canvas" onclick="togglePlotLegend('castep-phonon-main-canvas')"
+                      title="Show or hide Phonon plot legends">🏷️ Legend</button>
                     <button type="button" class="btn btn-teal btn-sm"
                       onclick="copyCastepCanvasHD('castep-phonon-main-canvas', 'CASTEP Phonon Analysis')"
                       title="Copy full Phonon figure (400–600 DPI PNG)">📋 Copy HD</button>
@@ -6326,6 +6362,9 @@
                     📈 Interlayer Distance Evolution &amp; Side-View Atomic Layer Schematic
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="post-data-main-canvas" onclick="togglePlotLegend('post-data-main-canvas')"
+                      title="Show or hide plot legend">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pd')"
                       title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -6824,7 +6863,7 @@
                           type="checkbox" id="tr-fmt-panel-letters" checked onchange="renderTopoRashbaAll()" /> (a)–(d)
                         Labels</label>
                       <label class="castep-chk-lbl" title="Show legend and Rashba fit callout boxes"><input
-                          type="checkbox" id="tr-fmt-show-legends" checked onchange="renderTopoRashbaAll()" />
+                          type="checkbox" id="tr-fmt-show-legends" checked onchange="setPlotLegendVisible('tr-main-canvas', this.checked)" />
                         Legends</label>
                       <label class="castep-chk-lbl" title="Show subtle iso-curvature contour lines inside BZ"><input
                           type="checkbox" id="tr-fmt-iso-contours" checked onchange="renderTopoRashbaAll()" />
@@ -6889,6 +6928,9 @@
                     🌀 Rashba, Spin &amp; Berry Studio
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="tr-main-canvas" onclick="togglePlotLegend('tr-main-canvas')"
+                      title="Show or hide Rashba, Spin &amp; Berry legends">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('tr')"
                       title="Customize Plot Format, Colormap, Fonts &amp; DPI">🎨 Format</button>
                   </div>
@@ -7493,6 +7535,9 @@
                     ⚡ Spin &amp; Valley Splitting Analysis
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="sv-main-canvas" onclick="togglePlotLegend('sv-main-canvas')"
+                      title="Show or hide Spin &amp; Valley legends">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('sv')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -7915,6 +7960,9 @@
                     🧲 Polarization, Ferroelectric &amp; Switching Studio
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="pol-main-canvas" onclick="togglePlotLegend('pol-main-canvas')"
+                      title="Show or hide Polarization, FE &amp; CI-NEB legends and info boxes">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('pol')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -8512,6 +8560,9 @@
                     🌈 Optical Spectra, Dielectric Anisotropy &amp; Piezoelectric Studio
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="opt-main-canvas" onclick="togglePlotLegend('opt-main-canvas')"
+                      title="Show or hide Optical &amp; Dielectric legends">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('opt')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -8942,6 +8993,9 @@
                     🧪 Formation Energy &amp; Chemical Potential Diagram
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="fe-main-canvas" onclick="togglePlotLegend('fe-main-canvas')"
+                      title="Show or hide Formation Energy legends">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('fe')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -9285,10 +9339,11 @@
                     📏 CASTEP Strain Engineering Multi-Property Studio
                   </div>
                   <div class="pd-zoom-ctrl">
-                    <button type="button" class="pd-zoom-btn" onclick="stepStrainZoom(-1)" title="Zoom Out all panels">🔍−</button>
-                    <button type="button" class="pd-zoom-btn" onclick="stepStrainZoom(1)" title="Zoom In all panels">🔍+</button>
                     <button type="button" id="stn-reset-zoom-btn" class="pd-zoom-btn" onclick="resetStrainZoom()"
                       title="Reset Zoom &amp; Pan on all sub-figures (or Double-Click any panel)">↺ Reset</button>
+                    <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      data-legend-canvas="stn-main-canvas" onclick="togglePlotLegend('stn-main-canvas')"
+                      title="Show or hide Strain plot legends">🏷️ Legend</button>
                     <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusPostPlotFormatCard('stn')"
                       title="Customize Plot Font, Size, Borders, Ticks &amp; DPI">🎨 Format</button>
                   </div>
@@ -9823,6 +9878,9 @@
                   </select>
                   <button type="button" class="pd-zoom-btn" onclick="resetXrdViewport()"
                     title="Reset zoom &amp; pan viewport">↺ Reset View</button>
+                  <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                    data-legend-canvas="xrd-main-canvas" onclick="togglePlotLegend('xrd-main-canvas')"
+                    title="Show or hide XRD plot legends">🏷️ Legend</button>
                   <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusXrdPlotFormat()"
                     title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
                 </div>
@@ -10194,6 +10252,9 @@
                 <div class="pd-zoom-ctrl">
                   <button type="button" class="pd-zoom-btn" onclick="resetMaeViewport()"
                     title="Reset zoom, pan &amp; 3D camera">↺ Reset View</button>
+                  <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                    data-legend-canvas="mae-main-canvas" onclick="togglePlotLegend('mae-main-canvas')"
+                    title="Show or hide MAE plot legends">🏷️ Legend</button>
                   <button type="button" class="pd-zoom-btn pd-zoom-fmt-btn" onclick="focusMaePlotFormat()"
                     title="Customize Plot Font, Size, Ticks &amp; DPI">🎨 Format</button>
                 </div>
@@ -15811,40 +15872,40 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=361"
-    onerror="this.src='/static/matsci_tools.js?v=361'"></script>
+  <script src="matsci_tools.js?v=364"
+    onerror="this.src='/static/matsci_tools.js?v=364'"></script>
   <script src="elementsData.js?v=357"
     onerror="this.src='/static/elementsData.js?v=357'"></script>
   <script src="castep_tree_explorer.js?v=356"
     onerror="this.src='/static/castep_tree_explorer.js?v=356'"></script>
   <script src="vesta_strain_builder.js?v=354"
     onerror="this.src='/static/vesta_strain_builder.js?v=354'"></script>
-  <script src="castep_aimd.js?v=259"
-    onerror="this.src='/static/castep_aimd.js?v=259'"></script>
-  <script src="castep_phonon.js?v=261"
-    onerror="this.src='/static/castep_phonon.js?v=261'"></script>
-  <script src="post_data.js?v=251_v116_vesta_viewer"
-    onerror="this.src='/static/post_data.js?v=251_v116_vesta_viewer'"></script>
+  <script src="castep_aimd.js?v=364"
+    onerror="this.src='/static/castep_aimd.js?v=364'"></script>
+  <script src="castep_phonon.js?v=364"
+    onerror="this.src='/static/castep_phonon.js?v=364'"></script>
+  <script src="post_data.js?v=364"
+    onerror="this.src='/static/post_data.js?v=364'"></script>
   <script src="wannier90_berry.js?v=312"
     onerror="this.src='/static/wannier90_berry.js?v=312'"></script>
-  <script src="topo_rashba.js?v=349"
-    onerror="this.src='/static/topo_rashba.js?v=349'"></script>
-  <script src="spin_valley.js?v=254"
-    onerror="this.src='/static/spin_valley.js?v=254'"></script>
-  <script src="potential_polar.js?v=362"
-    onerror="this.src='/static/potential_polar.js?v=362'"></script>
-  <script src="cineb_analyzer.js?v=363"
-    onerror="this.src='/static/cineb_analyzer.js?v=363'"></script>
-  <script src="optics_sweep.js?v=270"
-    onerror="this.src='/static/optics_sweep.js?v=270'"></script>
-  <script src="formation_energy.js?v=353"
-    onerror="this.src='/static/formation_energy.js?v=353'"></script>
-  <script src="strain_analyzer.js?v=353"
-    onerror="this.src='/static/strain_analyzer.js?v=353'"></script>
-  <script src="xrd_simulator.js?v=334"
-    onerror="this.src='/static/xrd_simulator.js?v=334'"></script>
-  <script src="mae_analyzer.js?v=334"
-    onerror="this.src='/static/mae_analyzer.js?v=334'"></script>
+  <script src="topo_rashba.js?v=364"
+    onerror="this.src='/static/topo_rashba.js?v=364'"></script>
+  <script src="spin_valley.js?v=364"
+    onerror="this.src='/static/spin_valley.js?v=364'"></script>
+  <script src="potential_polar.js?v=364"
+    onerror="this.src='/static/potential_polar.js?v=364'"></script>
+  <script src="cineb_analyzer.js?v=364"
+    onerror="this.src='/static/cineb_analyzer.js?v=364'"></script>
+  <script src="optics_sweep.js?v=364"
+    onerror="this.src='/static/optics_sweep.js?v=364'"></script>
+  <script src="formation_energy.js?v=364"
+    onerror="this.src='/static/formation_energy.js?v=364'"></script>
+  <script src="strain_analyzer.js?v=364"
+    onerror="this.src='/static/strain_analyzer.js?v=364'"></script>
+  <script src="xrd_simulator.js?v=364"
+    onerror="this.src='/static/xrd_simulator.js?v=364'"></script>
+  <script src="mae_analyzer.js?v=364"
+    onerror="this.src='/static/mae_analyzer.js?v=364'"></script>
   <script src="calc_suite.js?v=357"
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"

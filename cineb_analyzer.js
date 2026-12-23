@@ -798,6 +798,7 @@
       : (opts.xMode === "index" ? "NEB Image Index" : "Reaction Coordinate s (Å)");
 
     const subMode = opts.subMode || "mep_forces";
+    const polLegOn = typeof global.isPlotLegendVisible !== "function" || global.isPlotLegendVisible("pol-main-canvas");
 
     // Helper: Panel (a) CI-NEB Minimum Energy Path ΔE(s) with Hermite Spline + Barrier Arrows
     const drawMepPanel = (x0, y0, pw, ph, titleStr, vp) => {
@@ -982,8 +983,8 @@
 
       ctx.restore();
 
-      // Summary Diagnostics Box (toggleable via Info Box checkbox; auto-placed cleanly avoiding curves, CI-TS & IS/FS!)
-      if (opts.showSummaryBox !== false) {
+      // Summary Diagnostics Box (toggleable via Info Box checkbox or top Legend button; auto-placed cleanly avoiding curves, CI-TS & IS/FS!)
+      if (polLegOn && opts.showSummaryBox !== false) {
         ctx.save();
         const sFmt = neb.totalPathA < 0.5 ? neb.totalPathA.toFixed(3) : neb.totalPathA.toFixed(2);
         const diagLines = [
@@ -1114,7 +1115,7 @@
       ctx.restore();
 
       // Legend for Panel (b)
-      if (hasAnyForce) {
+      if (polLegOn && hasAnyForce) {
         ctx.save();
         const leg = [
           { col: "#2563eb", txt: "F_{∥} = F·τ̂ (Tangent, = −dE/ds)" },
@@ -1210,27 +1211,29 @@
       });
       ctx.restore();
 
-      ctx.save();
-      const leg = [{ col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` }];
-      if (hasIonDecomp) leg.push({ col: "#d97706", txt: "Ionic ΔP_{ion}" });
-      if (hasElDecomp)  leg.push({ col: "#2563eb", txt: "Electronic ΔP_{el}" });
-      const lPx = Math.max(9.8, st.legendSize - 0.6);
-      ctx.font = `700 ${lPx}px ${st.fontFamily}`;
-      const lwB = Math.min(gB.pw - 14, Math.max(...leg.map(l => global._polMeasureSci(ctx, l.txt))) + 30);
-      const lhB = lPx + 4.5;
-      const bhB = leg.length * lhB + 8;
-      const posB = global.PlotLegendPlacer
-        ? global.PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, pPts, { prefer: "tl", pad: 6 })
-        : { x: gB.px + 7, y: gB.py + 7 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-      ctx.fillRect(posB.x, posB.y, lwB, bhB); ctx.strokeRect(posB.x, posB.y, lwB, bhB);
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      leg.forEach((l, li) => {
-        const yr = posB.y + 4 + (li + 0.5) * lhB - 2;
-        ctx.fillStyle = l.col; ctx.fillRect(posB.x + 7, yr - 2, 11, 3.5);
-        ctx.fillStyle = st.inkColor; global._polDrawSci(ctx, l.txt, posB.x + 22, yr);
-      });
-      ctx.restore();
+      if (polLegOn) {
+        ctx.save();
+        const leg = [{ col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` }];
+        if (hasIonDecomp) leg.push({ col: "#d97706", txt: "Ionic ΔP_{ion}" });
+        if (hasElDecomp)  leg.push({ col: "#2563eb", txt: "Electronic ΔP_{el}" });
+        const lPx = Math.max(9.8, st.legendSize - 0.6);
+        ctx.font = `700 ${lPx}px ${st.fontFamily}`;
+        const lwB = Math.min(gB.pw - 14, Math.max(...leg.map(l => global._polMeasureSci(ctx, l.txt))) + 30);
+        const lhB = lPx + 4.5;
+        const bhB = leg.length * lhB + 8;
+        const posB = global.PlotLegendPlacer
+          ? global.PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, pPts, { prefer: "tl", pad: 6 })
+          : { x: gB.px + 7, y: gB.py + 7 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+        ctx.fillRect(posB.x, posB.y, lwB, bhB); ctx.strokeRect(posB.x, posB.y, lwB, bhB);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        leg.forEach((l, li) => {
+          const yr = posB.y + 4 + (li + 0.5) * lhB - 2;
+          ctx.fillStyle = l.col; ctx.fillRect(posB.x + 7, yr - 2, 11, 3.5);
+          ctx.fillStyle = st.inkColor; global._polDrawSci(ctx, l.txt, posB.x + 22, yr);
+        });
+        ctx.restore();
+      }
       S.panelGeoms.push({ id: "CINEB_POLAR", ...gB, neb, getX, meta });
 
     } else {
@@ -1273,25 +1276,27 @@
       });
       ctx.restore();
 
-      ctx.save();
-      const lPx = Math.max(9.5, st.legendSize - 1);
-      ctx.font = `700 ${lPx}px ${st.fontFamily}`;
-      const legA = topAtoms.map((at, ai) => ({ col: PAL[ai % PAL.length], txt: `${at.label} (${at.modeWeightPct.toFixed(0)}%)` }));
-      const lwA = Math.min(gA.pw - 14, Math.max(90, ...legA.map(l => ctx.measureText(l.txt).width)) + 26);
-      const lhA = lPx + 4.5;
-      const bhA = legA.length * lhA + 8;
-      const posA = global.PlotLegendPlacer
-        ? global.PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, lwA, bhA, aPts, { prefer: "tl", pad: 6 })
-        : { x: gA.px + 7, y: gA.py + 7 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-      ctx.fillRect(posA.x, posA.y, lwA, bhA); ctx.strokeRect(posA.x, posA.y, lwA, bhA);
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      legA.forEach((l, li) => {
-        const yr = posA.y + 4 + (li + 0.5) * lhA;
-        ctx.fillStyle = l.col; ctx.fillRect(posA.x + 7, yr - 2, 10, 3.5);
-        ctx.fillStyle = st.inkColor; ctx.fillText(l.txt, posA.x + 21, yr);
-      });
-      ctx.restore();
+      if (polLegOn && topAtoms.length) {
+        ctx.save();
+        const lPx = Math.max(9.5, st.legendSize - 1);
+        ctx.font = `700 ${lPx}px ${st.fontFamily}`;
+        const legA = topAtoms.map((at, ai) => ({ col: PAL[ai % PAL.length], txt: `${at.label} (${at.modeWeightPct.toFixed(0)}%)` }));
+        const lwA = Math.min(gA.pw - 14, Math.max(90, ...legA.map(l => ctx.measureText(l.txt).width)) + 26);
+        const lhA = lPx + 4.5;
+        const bhA = legA.length * lhA + 8;
+        const posA = global.PlotLegendPlacer
+          ? global.PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, lwA, bhA, aPts, { prefer: "tl", pad: 6 })
+          : { x: gA.px + 7, y: gA.py + 7 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+        ctx.fillRect(posA.x, posA.y, lwA, bhA); ctx.strokeRect(posA.x, posA.y, lwA, bhA);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        legA.forEach((l, li) => {
+          const yr = posA.y + 4 + (li + 0.5) * lhA;
+          ctx.fillStyle = l.col; ctx.fillRect(posA.x + 7, yr - 2, 10, 3.5);
+          ctx.fillStyle = st.inkColor; ctx.fillText(l.txt, posA.x + 21, yr);
+        });
+        ctx.restore();
+      }
       S.panelGeoms.push({ id: "CINEB_ATOMS", ...gA, neb, getX });
 
       // PANEL (b): Live Side-View Crystal Trajectory Overlay (IS ghost -> Active Image -> FS target + motion arrows!)

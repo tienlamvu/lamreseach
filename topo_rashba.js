@@ -5464,7 +5464,7 @@ function _trGetPlotStyle() {
     isoContours: chk("tr-fmt-iso-contours", true),
     showBasis: chk("tr-fmt-show-basis", true),
     showKPath: chk("tr-fmt-show-kpath", true),
-    showLegends: chk("tr-fmt-show-legends", true)
+    showLegends: typeof isPlotLegendVisible === "function" ? isPlotLegendVisible("tr-main-canvas") : chk("tr-fmt-show-legends", true)
   };
 }
 
@@ -8996,7 +8996,7 @@ function _trDrawEvolutionView(ctx, width, height, activeAn, st, canvas, isAnimFr
     else ctx.fillText(title.replace(/[_^]\{([^}]+)\}/g, "$1"), x0, ry + 18);
 
     // Outside-Top Horizontal Legend Bar (Row 2 — ZERO overlap with curves!)
-    {
+    if (s.showLegends) {
       const legFs = Math.max(9.2, Math.min(11, s.legendSize - 0.4));
       const by = ry + 32, bh = 22, cy = by + bh * 0.5;
       const plainLbl = (str) => String(str || "").replace(/[_^]\{([^}]+)\}/g, "$1");

@@ -2834,26 +2834,28 @@ function _ppDrawSlabInset(ctx, xBox, yBox, wBox, hBox, an, st) {
   });
 
   // 6) Crisp clean element color legend row ABOVE the structure (ZERO colliding labels on spheres!)
-  const uniqueEls = [];
-  visAtoms.slice().sort((a, b) => a.sx - b.sx).forEach(p => {
-    if (!uniqueEls.includes(p.el)) uniqueEls.push(p.el);
-  });
-  const legFont = `700 9.5px ${st.fontFamily || "Arial, sans-serif"}`;
-  ctx.font = legFont;
-  const itemW = uniqueEls.map(el => 12 + ctx.measureText(el).width + 6);
-  const totalLegW = itemW.reduce((s, v) => s + v, 0) - 6;
-  let lx = cx - totalLegW * 0.5;
-  const ly = yBox + 8;
-  uniqueEls.forEach((el, idx) => {
-    const cpk = PP_CPK[el] || { fill: "#94a3b8", stroke: "#334155", r: 0.9 };
-    _ppDrawGlossyAtom(ctx, lx + 4, ly, 3.8, cpk.fill, cpk.stroke);
-    ctx.fillStyle = "#1e293b";
+  if (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("castep-potential-canvas")) {
+    const uniqueEls = [];
+    visAtoms.slice().sort((a, b) => a.sx - b.sx).forEach(p => {
+      if (!uniqueEls.includes(p.el)) uniqueEls.push(p.el);
+    });
+    const legFont = `700 9.5px ${st.fontFamily || "Arial, sans-serif"}`;
     ctx.font = legFont;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(el, lx + 10, ly + 0.5);
-    lx += itemW[idx];
-  });
+    const itemW = uniqueEls.map(el => 12 + ctx.measureText(el).width + 6);
+    const totalLegW = itemW.reduce((s, v) => s + v, 0) - 6;
+    let lx = cx - totalLegW * 0.5;
+    const ly = yBox + 8;
+    uniqueEls.forEach((el, idx) => {
+      const cpk = PP_CPK[el] || { fill: "#94a3b8", stroke: "#334155", r: 0.9 };
+      _ppDrawGlossyAtom(ctx, lx + 4, ly, 3.8, cpk.fill, cpk.stroke);
+      ctx.fillStyle = "#1e293b";
+      ctx.font = legFont;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(el, lx + 10, ly + 0.5);
+      lx += itemW[idx];
+    });
+  }
 
   // 7) Draw real 3D bonds + spheres sorted cleanly back-to-front by depthA!
   const bondLw = Math.max(1.8, Math.min(3.4, pxPerAng * 0.17));
@@ -7154,30 +7156,32 @@ function _polDrawSingleCaseBerryBars(ctx, x0, y0, w, h, c, st, titlePrefix = "(a
   _polDrawSci(ctx, `${titlePrefix} Cartesian Berry-Phase Breakdown (${_ppFmtFormulaSci(c.crys.formula)})`, px + pw * 0.5, py - 11);
 
   // Legend (auto-avoids tall bars on zoom/pan!)
-  ctx.font = `${st.legendSize}px ${st.fontFamily}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  const legTotalW = Math.min(pw - 12, colors.reduce((acc, col) => acc + ctx.measureText(col.name).width + 26, 8));
-  const legBarH = 20;
-  const barLegPos = window.PlotLegendPlacer
-    ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legTotalW, legBarH, barSamplePts, { prefer: "tl", pad: 5 })
-    : { x: px + 5, y: py + 4 };
-  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.lineWidth = 0.85;
-  ctx.fillRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
-  ctx.strokeRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
-  let lx = barLegPos.x + 6, ly = barLegPos.y + legBarH * 0.5;
-  colors.forEach(col => {
-    ctx.fillStyle = col.fill;
-    ctx.fillRect(lx, ly - 5, 11, 10);
-    ctx.strokeStyle = col.stroke;
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(lx, ly - 5, 11, 10);
-    ctx.fillStyle = st.inkColor;
-    ctx.fillText(col.name, lx + 15, ly);
-    lx += ctx.measureText(col.name).width + 26;
-  });
+  if (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("pol-main-canvas")) {
+    ctx.font = `${st.legendSize}px ${st.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const legTotalW = Math.min(pw - 12, colors.reduce((acc, col) => acc + ctx.measureText(col.name).width + 26, 8));
+    const legBarH = 20;
+    const barLegPos = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(px, py, pw, ph, legTotalW, legBarH, barSamplePts, { prefer: "tl", pad: 5 })
+      : { x: px + 5, y: py + 4 };
+    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.85;
+    ctx.fillRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
+    ctx.strokeRect(barLegPos.x, barLegPos.y, legTotalW, legBarH);
+    let lx = barLegPos.x + 6, ly = barLegPos.y + legBarH * 0.5;
+    colors.forEach(col => {
+      ctx.fillStyle = col.fill;
+      ctx.fillRect(lx, ly - 5, 11, 10);
+      ctx.strokeStyle = col.stroke;
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(lx, ly - 5, 11, 10);
+      ctx.fillStyle = st.inkColor;
+      ctx.fillText(col.name, lx + 15, ly);
+      lx += ctx.measureText(col.name).width + 26;
+    });
+  }
 
   // Out-of-plane physical summary caption (with crisp drawSciText subscripts!)
   const callTxt = `P_{2D,z} = ${_polFmtSciSigned(m.p2dZ, 3)} pC/m  •  μ_{z} = ${_polFmtSciSigned(m.muDZ, 4)} D  •  ΔΦ = ${_polFmtSciSigned(m.dPhiBerryEv, 3)} eV`;
@@ -7601,30 +7605,32 @@ function _polDrawChargeDensityProfilePanel(ctx, x0, y0, w, h, c, st, titlePrefix
   ctx.restore();
 
   // Smart Legend Callout Box avoiding density, dipole & atom pill obstacles!
-  ctx.save();
-  const lPx = Math.max(9.3, st.legendSize - 0.8);
-  ctx.font = `${lPx}px ${ff}`;
-  const infoLines = [
-    `P_{2D,ρ̄} = ${_polFmtSciSigned(rho.p2DpCm, 2)} pC/m`,
-    `μ_{z} = ${_polFmtSciSigned(rho.muDebye, 4)} D`,
-    `∫ρ̄dz=${rho.qElecInt.toFixed(3)} / ΣZ=${rho.qIonSum} e`,
-    `Blue: ρ̄(z) • Red: p_{z}(z)`
-  ];
-  const bw = Math.min(g.pw * 0.46, Math.max(...infoLines.map(l => _polMeasureSci(ctx, l))) + 14);
-  const lineH = lPx + 4;
-  const bh = infoLines.length * lineH + 7;
-  const pos = window.PlotLegendPlacer
-    ? PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, bw, bh, rhoPtsSamples, { prefer: "tl", pad: 7 })
-    : { x: g.px + 7, y: g.py + 7 };
-  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.lineWidth = 0.95;
-  ctx.fillRect(pos.x, pos.y, bw, bh);
-  ctx.strokeRect(pos.x, pos.y, bw, bh);
-  ctx.fillStyle = st.inkColor;
-  ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  infoLines.forEach((l, li) => _polDrawSci(ctx, l, pos.x + 7, pos.y + 3.5 + (li + 0.5) * lineH));
-  ctx.restore();
+  if (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("pol-main-canvas")) {
+    ctx.save();
+    const lPx = Math.max(9.3, st.legendSize - 0.8);
+    ctx.font = `${lPx}px ${ff}`;
+    const infoLines = [
+      `P_{2D,ρ̄} = ${_polFmtSciSigned(rho.p2DpCm, 2)} pC/m`,
+      `μ_{z} = ${_polFmtSciSigned(rho.muDebye, 4)} D`,
+      `∫ρ̄dz=${rho.qElecInt.toFixed(3)} / ΣZ=${rho.qIonSum} e`,
+      `Blue: ρ̄(z) • Red: p_{z}(z)`
+    ];
+    const bw = Math.min(g.pw * 0.46, Math.max(...infoLines.map(l => _polMeasureSci(ctx, l))) + 14);
+    const lineH = lPx + 4;
+    const bh = infoLines.length * lineH + 7;
+    const pos = window.PlotLegendPlacer
+      ? PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, bw, bh, rhoPtsSamples, { prefer: "tl", pad: 7 })
+      : { x: g.px + 7, y: g.py + 7 };
+    ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 0.95;
+    ctx.fillRect(pos.x, pos.y, bw, bh);
+    ctx.strokeRect(pos.x, pos.y, bw, bh);
+    ctx.fillStyle = st.inkColor;
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    infoLines.forEach((l, li) => _polDrawSci(ctx, l, pos.x + 7, pos.y + 3.5 + (li + 0.5) * lineH));
+    ctx.restore();
+  }
 
   return { id: "RHO_PROFILE", ...g, rho };
 }
@@ -7677,6 +7683,7 @@ function _polDrawMainCanvas() {
 
   S.panelGeoms = [];
   const subRects = [];
+  const polLegOn = typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("pol-main-canvas");
 
   if (isEmpty) {
     // 100% identical clean UI font & palette as Tabs 1, 2 & 3 empty canvas placeholders (Inter sans-serif!)
@@ -7870,7 +7877,7 @@ function _polDrawMainCanvas() {
 
       // Fit & Dielectric Response Callout Box (auto-avoids curves on zoom/pan!)
       ctx.save();
-      if (S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
+      if (polLegOn && S.showFit && (sum.primaryFit || sum.alphaD_VA !== null)) {
         const lines = [];
         const xSym = xMeta.mode === "lambda_sym" || xMeta.mode === "lambda_01" ? "λ" : (xMeta.mode === "path_s" ? "s" : "X");
         if (sum.primaryFit) {
@@ -8013,7 +8020,7 @@ function _polDrawMainCanvas() {
         }
       }
       ctx.restore();
-      if (rightAxisMeta || hasE) {
+      if (polLegOn && (rightAxisMeta || hasE)) {
         ctx.save();
         const dualLeg = [
           { col: "#0f766e", dash: [], txt: sum.energyFit ? `${showAbsE ? "E_{tot}" : "ΔE_{tot}"} Fit (R^{2}=${sum.energyFit.r2.toFixed(4)})` : `${showAbsE ? "E_{tot}" : "ΔE_{tot}"} (Left)` }
@@ -8173,7 +8180,7 @@ function _polDrawMainCanvas() {
         });
       });
       ctx.restore();
-      if (qLabels.length) {
+      if (polLegOn && qLabels.length) {
         ctx.save();
         const qLegPx = Math.max(10, st.legendSize - 0.5);
         ctx.font = `700 ${qLegPx}px ${st.fontFamily}`;
@@ -8242,7 +8249,7 @@ function _polDrawMainCanvas() {
         });
       });
       ctx.restore();
-      if (sum.bornZStarEst?.length) {
+      if (polLegOn && sum.bornZStarEst?.length) {
         const zLines = sum.bornZStarEst.slice(0, 6).map(z => `${z.label}: Z*_{zz} = ${_polFmtSciSigned(z.zStarZZ, 2)} e`);
         const zPx = Math.max(10.5, st.legendSize);
         ctx.font = `700 ${zPx}px ${st.fontFamily}`;
@@ -8392,36 +8399,38 @@ function _polDrawMainCanvas() {
         drawWfSeries(getL, "#0d9488", false);
         drawWfSeries(getR, "#d97706", true);
         ctx.restore();
-        const lA = getL(activeCase), rA = getR(activeCase);
-        const legItems = [
-          { col: "#0d9488", txt: `${useWF ? "Φ_{Left}" : "V_{Left}"} (${Number.isFinite(lA) ? lA.toFixed(2) : "—"} eV)` },
-          { col: "#d97706", txt: `${useWF ? "Φ_{Right}" : "V_{Right}"} (${Number.isFinite(rA) ? rA.toFixed(2) : "—"} eV)` }
-        ];
-        if (Number.isFinite(lA) && Number.isFinite(rA)) {
-          legItems.push({ col: null, txt: `Shaded ΔΦ = ${_polFmtSigned(lA - rA, 3)} eV` });
-        }
-        const lPx = Math.max(9.8, st.legendSize - 0.5);
-        ctx.save();
-        ctx.font = `700 ${lPx}px ${st.fontFamily}`;
-        const bw = Math.min(gA.pw - 16, Math.max(...legItems.map(l => _polMeasureSci(ctx, l.txt))) + 32);
-        const rowH = lPx + 5, bh = legItems.length * rowH + 8;
-        const posA = window.PlotLegendPlacer
-          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, wfPts, { prefer: "tl", pad: 7 })
-          : { x: gA.px + 8, y: gA.py + 8 };
-        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.95;
-        ctx.fillRect(posA.x, posA.y, bw, bh); ctx.strokeRect(posA.x, posA.y, bw, bh);
-        ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        legItems.forEach((l, li) => {
-          const yr = posA.y + 4 + (li + 0.5) * rowH;
-          if (l.col) {
-            ctx.strokeStyle = l.col; ctx.lineWidth = 2.2;
-            ctx.beginPath(); ctx.moveTo(posA.x + 7, yr); ctx.lineTo(posA.x + 20, yr); ctx.stroke();
-            ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posA.x + 25, yr);
-          } else {
-            ctx.fillStyle = "#475569"; _polDrawSci(ctx, l.txt, posA.x + 9, yr);
+        if (polLegOn) {
+          const lA = getL(activeCase), rA = getR(activeCase);
+          const legItems = [
+            { col: "#0d9488", txt: `${useWF ? "Φ_{Left}" : "V_{Left}"} (${Number.isFinite(lA) ? lA.toFixed(2) : "—"} eV)` },
+            { col: "#d97706", txt: `${useWF ? "Φ_{Right}" : "V_{Right}"} (${Number.isFinite(rA) ? rA.toFixed(2) : "—"} eV)` }
+          ];
+          if (Number.isFinite(lA) && Number.isFinite(rA)) {
+            legItems.push({ col: null, txt: `Shaded ΔΦ = ${_polFmtSigned(lA - rA, 3)} eV` });
           }
-        });
-        ctx.restore();
+          const lPx = Math.max(9.8, st.legendSize - 0.5);
+          ctx.save();
+          ctx.font = `700 ${lPx}px ${st.fontFamily}`;
+          const bw = Math.min(gA.pw - 16, Math.max(...legItems.map(l => _polMeasureSci(ctx, l.txt))) + 32);
+          const rowH = lPx + 5, bh = legItems.length * rowH + 8;
+          const posA = window.PlotLegendPlacer
+            ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, wfPts, { prefer: "tl", pad: 7 })
+            : { x: gA.px + 8, y: gA.py + 8 };
+          ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.95;
+          ctx.fillRect(posA.x, posA.y, bw, bh); ctx.strokeRect(posA.x, posA.y, bw, bh);
+          ctx.textAlign = "left"; ctx.textBaseline = "middle";
+          legItems.forEach((l, li) => {
+            const yr = posA.y + 4 + (li + 0.5) * rowH;
+            if (l.col) {
+              ctx.strokeStyle = l.col; ctx.lineWidth = 2.2;
+              ctx.beginPath(); ctx.moveTo(posA.x + 7, yr); ctx.lineTo(posA.x + 20, yr); ctx.stroke();
+              ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posA.x + 25, yr);
+            } else {
+              ctx.fillStyle = "#475569"; _polDrawSci(ctx, l.txt, posA.x + 9, yr);
+            }
+          });
+          ctx.restore();
+        }
         S.panelGeoms.push({ id: "WF_SWEEP", ...gA, cases: vCases, useWF });
       } else {
         const getPar = (c) => _polConvertFromP3d(c.metrics.pInPlane3d ?? 0, c.crys, S.dEffA, S.unit);
@@ -8460,28 +8469,30 @@ function _polDrawMainCanvas() {
         drawComp(getPerp, "#4f46e5", []);
         drawComp(getPar, "#059669", [5, 3]);
         ctx.restore();
-        const lPx = Math.max(9.8, st.legendSize - 0.5);
-        ctx.save();
-        ctx.font = `700 ${lPx}px ${st.fontFamily}`;
-        const legC = [
-          { col: "#4f46e5", dash: [], txt: `Out-of-Plane P_{⊥} (${_polFmtSigned(getPerp(activeCase), 2)})` },
-          { col: "#059669", dash: [5, 2], txt: `In-Plane P_{∥} (${_polFmtSigned(getPar(activeCase), 2)})` }
-        ];
-        const bw = Math.min(gA.pw - 16, Math.max(...legC.map(l => _polMeasureSci(ctx, l.txt))) + 32);
-        const rowH = lPx + 5, bh = legC.length * rowH + 8;
-        const posC = window.PlotLegendPlacer
-          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, ptsA, { prefer: "tl", pad: 7 })
-          : { x: gA.px + 8, y: gA.py + 8 };
-        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1";
-        ctx.fillRect(posC.x, posC.y, bw, bh); ctx.strokeRect(posC.x, posC.y, bw, bh);
-        ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        legC.forEach((l, li) => {
-          const yr = posC.y + 4 + (li + 0.5) * rowH;
-          ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
-          ctx.beginPath(); ctx.moveTo(posC.x + 7, yr); ctx.lineTo(posC.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posC.x + 25, yr);
-        });
-        ctx.restore();
+        if (polLegOn) {
+          const lPx = Math.max(9.8, st.legendSize - 0.5);
+          ctx.save();
+          ctx.font = `700 ${lPx}px ${st.fontFamily}`;
+          const legC = [
+            { col: "#4f46e5", dash: [], txt: `Out-of-Plane P_{⊥} (${_polFmtSigned(getPerp(activeCase), 2)})` },
+            { col: "#059669", dash: [5, 2], txt: `In-Plane P_{∥} (${_polFmtSigned(getPar(activeCase), 2)})` }
+          ];
+          const bw = Math.min(gA.pw - 16, Math.max(...legC.map(l => _polMeasureSci(ctx, l.txt))) + 32);
+          const rowH = lPx + 5, bh = legC.length * rowH + 8;
+          const posC = window.PlotLegendPlacer
+            ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, ptsA, { prefer: "tl", pad: 7 })
+            : { x: gA.px + 8, y: gA.py + 8 };
+          ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1";
+          ctx.fillRect(posC.x, posC.y, bw, bh); ctx.strokeRect(posC.x, posC.y, bw, bh);
+          ctx.textAlign = "left"; ctx.textBaseline = "middle";
+          legC.forEach((l, li) => {
+            const yr = posC.y + 4 + (li + 0.5) * rowH;
+            ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
+            ctx.beginPath(); ctx.moveTo(posC.x + 7, yr); ctx.lineTo(posC.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posC.x + 25, yr);
+          });
+          ctx.restore();
+        }
         S.panelGeoms.push({ id: "WF_PAR_PERP", ...gA, cases: pCases });
       }
 
@@ -8581,28 +8592,30 @@ function _polDrawMainCanvas() {
       }
       if (hasEfRight) pzLeg.push({ col: "#0f766e", dash: [5, 2], txt: `Fermi E_{F} (Right Axis)` });
 
-      const lPxB = Math.max(9.6, st.legendSize - 0.6);
-      ctx.save();
-      ctx.font = `700 ${lPxB}px ${st.fontFamily}`;
-      const bwB = Math.min(gB.pw - 16, Math.max(...pzLeg.map(l => _polMeasureSci(ctx, l.txt))) + 32);
-      const rowHB = lPxB + 5, bhB = pzLeg.length * rowHB + 8;
-      const posB = window.PlotLegendPlacer
-        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bwB, bhB, piezoPtsB, { prefer: "tl", pad: 7 })
-        : { x: gB.px + 8, y: gB.py + 8 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1";
-      ctx.fillRect(posB.x, posB.y, bwB, bhB); ctx.strokeRect(posB.x, posB.y, bwB, bhB);
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      pzLeg.forEach((l, li) => {
-        const yr = posB.y + 4 + (li + 0.5) * rowHB;
-        if (l.col) {
-          ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
-          ctx.beginPath(); ctx.moveTo(posB.x + 7, yr); ctx.lineTo(posB.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
-        } else {
-          ctx.fillStyle = "#475569"; _polDrawSci(ctx, l.txt, posB.x + 9, yr);
-        }
-      });
-      ctx.restore();
+      if (polLegOn) {
+        const lPxB = Math.max(9.6, st.legendSize - 0.6);
+        ctx.save();
+        ctx.font = `700 ${lPxB}px ${st.fontFamily}`;
+        const bwB = Math.min(gB.pw - 16, Math.max(...pzLeg.map(l => _polMeasureSci(ctx, l.txt))) + 32);
+        const rowHB = lPxB + 5, bhB = pzLeg.length * rowHB + 8;
+        const posB = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, bwB, bhB, piezoPtsB, { prefer: "tl", pad: 7 })
+          : { x: gB.px + 8, y: gB.py + 8 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1";
+        ctx.fillRect(posB.x, posB.y, bwB, bhB); ctx.strokeRect(posB.x, posB.y, bwB, bhB);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        pzLeg.forEach((l, li) => {
+          const yr = posB.y + 4 + (li + 0.5) * rowHB;
+          if (l.col) {
+            ctx.strokeStyle = l.col; ctx.lineWidth = 2.0; ctx.setLineDash(l.dash);
+            ctx.beginPath(); ctx.moveTo(posB.x + 7, yr); ctx.lineTo(posB.x + 20, yr); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posB.x + 25, yr);
+          } else {
+            ctx.fillStyle = "#475569"; _polDrawSci(ctx, l.txt, posB.x + 9, yr);
+          }
+        });
+        ctx.restore();
+      }
 
       if (rightMetaB) {
         const { rLo, rHi, toYR } = rightMetaB;
@@ -8756,32 +8769,34 @@ function _polDrawMainCanvas() {
 
       // LGD diagnostics box (auto-avoids double-well curve & saddle labels on zoom/pan!)
       ctx.restore();
-      ctx.save();
-      const lgdLines = [
-        `E_{b} = ${fe.ebAvgMev.toFixed(1)} meV/f.u. (${fe.ebPerAtomMev.toFixed(1)} meV/at)`,
-        `ΔP_{s} = ${fe.deltaPs_primary.toFixed(2)} ${meta.unit}  •  s = ${fe.totalPathDistA.toFixed(2)} Å`
-      ];
-      if (fe.lgd) {
-        lgdLines.push(`E_{c}^{LGD} = ${fe.lgd.ecMVcm.toFixed(2)} MV/cm  (R^{2} = ${fe.lgd.r2.toFixed(4)})`);
+      if (polLegOn) {
+        ctx.save();
+        const lgdLines = [
+          `E_{b} = ${fe.ebAvgMev.toFixed(1)} meV/f.u. (${fe.ebPerAtomMev.toFixed(1)} meV/at)`,
+          `ΔP_{s} = ${fe.deltaPs_primary.toFixed(2)} ${meta.unit}  •  s = ${fe.totalPathDistA.toFixed(2)} Å`
+        ];
+        if (fe.lgd) {
+          lgdLines.push(`E_{c}^{LGD} = ${fe.lgd.ecMVcm.toFixed(2)} MV/cm  (R^{2} = ${fe.lgd.r2.toFixed(4)})`);
+        }
+        const boxPx = Math.max(10, st.legendSize - 0.5);
+        ctx.font = `${boxPx}px ${st.fontFamily}`;
+        const bw = Math.min(gA.pw - 18, Math.max(...lgdLines.map(l => _polMeasureSci(ctx, l))) + 16);
+        const lH = boxPx + 5;
+        const bh = lgdLines.length * lH + 8;
+        const dwPos = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, dwPts, { prefer: "tl", pad: 7, obstacles: dwObs })
+          : { x: gA.px + 8, y: gA.py + 8 };
+        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1.0;
+        ctx.fillRect(dwPos.x, dwPos.y, bw, bh);
+        ctx.strokeRect(dwPos.x, dwPos.y, bw, bh);
+        ctx.fillStyle = st.inkColor;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        lgdLines.forEach((l, li) => _polDrawSci(ctx, l, dwPos.x + 8, dwPos.y + 4 + (li + 0.5) * lH - 3));
+        ctx.restore();
       }
-      const boxPx = Math.max(10, st.legendSize - 0.5);
-      ctx.font = `${boxPx}px ${st.fontFamily}`;
-      const bw = Math.min(gA.pw - 18, Math.max(...lgdLines.map(l => _polMeasureSci(ctx, l))) + 16);
-      const lH = boxPx + 5;
-      const bh = lgdLines.length * lH + 8;
-      const dwPos = window.PlotLegendPlacer
-        ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bw, bh, dwPts, { prefer: "tl", pad: 7, obstacles: dwObs })
-        : { x: gA.px + 8, y: gA.py + 8 };
-      ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1.0;
-      ctx.fillRect(dwPos.x, dwPos.y, bw, bh);
-      ctx.strokeRect(dwPos.x, dwPos.y, bw, bh);
-      ctx.fillStyle = st.inkColor;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      lgdLines.forEach((l, li) => _polDrawSci(ctx, l, dwPos.x + 8, dwPos.y + 4 + (li + 0.5) * lH - 3));
-      ctx.restore();
       S.panelGeoms.push({ id: "FE_DOUBLEWELL", ...gA, cases: fe.pathPoints.map(pt => pt.caseObj), isPcoord: true });
 
       // PANEL (b): Switching Pathway P(λ) + Electronic/Ionic Decomposition & P_∥ vs P_⊥ Inset
@@ -8842,57 +8857,59 @@ function _polDrawMainCanvas() {
 
       // Legend + Active In-Plane vs Out-of-Plane + Ionic/Electronic Share Summary Box (auto-avoids curves!)
       ctx.restore();
-      ctx.save();
-      const actM = activeCase.metrics;
-      const legLines = [
-        { col: "#059669", txt: `Total ΔP (${meta.unit})` },
-        { col: "#d97706", txt: `Ionic ΔP_{ion}${Number.isFinite(actM.ionSharePct) ? ` (${actM.ionSharePct.toFixed(0)}%)` : ""}` },
-        { col: "#2563eb", txt: `Electronic ΔP_{el}${Number.isFinite(actM.elSharePct) ? ` (${actM.elSharePct.toFixed(0)}%)` : ""}` }
-      ];
-      const legPx = Math.max(10, st.legendSize - 0.5);
-      ctx.font = `700 ${legPx}px ${st.fontFamily}`;
-      const lwB = Math.min(gB.pw - 18, Math.max(...legLines.map(l => _polMeasureSci(ctx, l.txt))) + 32);
-      const lhB = legPx + 5;
-      const bhB = legLines.length * lhB + 8;
-      const posB = window.PlotLegendPlacer
-        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, pathPtsB, { prefer: "tl", pad: 7 })
-        : { x: gB.px + 8, y: gB.py + 8 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)";
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1.0;
-      ctx.fillRect(posB.x, posB.y, lwB, bhB);
-      ctx.strokeRect(posB.x, posB.y, lwB, bhB);
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      legLines.forEach((l, li) => {
-        const yRow = posB.y + 4 + (li + 0.5) * lhB - 3;
-        ctx.fillStyle = l.col;
-        ctx.fillRect(posB.x + 7, yRow - 2, 11, 4);
-        ctx.fillStyle = st.inkColor;
-        _polDrawSci(ctx, l.txt, posB.x + 22, yRow);
-      });
-
-      // In-plane vs Out-of-plane pill badge (auto-avoids curves & legend!)
-      if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
-        const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
-        const ipPx = Math.max(10, st.legendSize - 0.5);
-        ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
-        const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
-        const ipH = ipPx + 10;
-        const ipPos = window.PlotLegendPlacer
-          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, pathPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posB.x, y: posB.y, w: lwB, h: bhB }] })
-          : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
-        _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
-          font: `700 ${ipPx}px ${st.fontFamily}`,
-          fontPx: ipPx,
-          color: "#0f172a",
-          border: "#cbd5e1",
-          align: "center",
-          valign: "middle",
-          minX: gB.px + 6,
-          maxX: gB.px + gB.pw - 6
+      if (polLegOn) {
+        ctx.save();
+        const actM = activeCase.metrics;
+        const legLines = [
+          { col: "#059669", txt: `Total ΔP (${meta.unit})` },
+          { col: "#d97706", txt: `Ionic ΔP_{ion}${Number.isFinite(actM.ionSharePct) ? ` (${actM.ionSharePct.toFixed(0)}%)` : ""}` },
+          { col: "#2563eb", txt: `Electronic ΔP_{el}${Number.isFinite(actM.elSharePct) ? ` (${actM.elSharePct.toFixed(0)}%)` : ""}` }
+        ];
+        const legPx = Math.max(10, st.legendSize - 0.5);
+        ctx.font = `700 ${legPx}px ${st.fontFamily}`;
+        const lwB = Math.min(gB.pw - 18, Math.max(...legLines.map(l => _polMeasureSci(ctx, l.txt))) + 32);
+        const lhB = legPx + 5;
+        const bhB = legLines.length * lhB + 8;
+        const posB = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, pathPtsB, { prefer: "tl", pad: 7 })
+          : { x: gB.px + 8, y: gB.py + 8 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)";
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1.0;
+        ctx.fillRect(posB.x, posB.y, lwB, bhB);
+        ctx.strokeRect(posB.x, posB.y, lwB, bhB);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        legLines.forEach((l, li) => {
+          const yRow = posB.y + 4 + (li + 0.5) * lhB - 3;
+          ctx.fillStyle = l.col;
+          ctx.fillRect(posB.x + 7, yRow - 2, 11, 4);
+          ctx.fillStyle = st.inkColor;
+          _polDrawSci(ctx, l.txt, posB.x + 22, yRow);
         });
+
+        // In-plane vs Out-of-plane pill badge (auto-avoids curves & legend!)
+        if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
+          const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
+          const ipPx = Math.max(10, st.legendSize - 0.5);
+          ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
+          const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
+          const ipH = ipPx + 10;
+          const ipPos = window.PlotLegendPlacer
+            ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, pathPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posB.x, y: posB.y, w: lwB, h: bhB }] })
+            : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
+          _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
+            font: `700 ${ipPx}px ${st.fontFamily}`,
+            fontPx: ipPx,
+            color: "#0f172a",
+            border: "#cbd5e1",
+            align: "center",
+            valign: "middle",
+            minX: gB.px + 6,
+            maxX: gB.px + gB.pw - 6
+          });
+        }
+        ctx.restore();
       }
-      ctx.restore();
       S.panelGeoms.push({ id: "FE_PATH_P", ...gB, cases: fe.pathPoints.map(pt => pt.caseObj) });
     } else if (fe?.mode === "field_landscape" && fe.landscapePoints?.length >= 2) {
       // Scenario B: Multi-Case Energy–Polarization Landscape ΔE(P) & Polarization Reversal P(X)
@@ -8966,33 +8983,35 @@ function _polDrawMainCanvas() {
 
         // Diagnostic callout box (auto-avoids ΔE(P) curve!)
         ctx.restore();
-        ctx.save();
-        const diagLines = [
-          fe.regimeLabel,
-          `ΔE_{span} = ${fe.eSpanMev.toFixed(1)} meV/f.u.  •  ${epPts.length} cases${fe.landFit ? ` (R^{2} = ${fe.landFit.r2.toFixed(4)})` : ""}`,
-          fe.zeroCrossX !== null
-            ? `P = 0 Crossing: X_{comp} = ${_polFmtSciSigned(fe.zeroCrossX, 3)} ${fe.useIndexCoord ? "" : S.paramUnit}`.trim()
-            : `No double-well barrier (load zero-field NEB path for E_{b})`
-        ];
-        const bPx = Math.max(9.8, st.legendSize - 0.8);
-        ctx.font = `${bPx}px ${st.fontFamily}`;
-        const bwA = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => _polMeasureSci(ctx, l))) + 14);
-        const lhA = bPx + 5;
-        const bhA = diagLines.length * lhA + 8;
-        const posLA = window.PlotLegendPlacer
-          ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwA, bhA, landPtsA, { prefer: "tl", pad: 7 })
-          : { x: gA.px + 7, y: gA.py + 7 };
-        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-        ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-        ctx.fillRect(posLA.x, posLA.y, bwA, bhA);
-        ctx.strokeRect(posLA.x, posLA.y, bwA, bhA);
-        ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        diagLines.forEach((l, li) => {
-          ctx.fillStyle = li === 0 ? "#92400e" : st.inkColor;
-          ctx.font = `${li === 0 ? "700 " : ""}${bPx}px ${st.fontFamily}`;
-          _polDrawSci(ctx, l, posLA.x + 7, posLA.y + 4 + (li + 0.5) * lhA - 3);
-        });
-        ctx.restore();
+        if (polLegOn) {
+          ctx.save();
+          const diagLines = [
+            fe.regimeLabel,
+            `ΔE_{span} = ${fe.eSpanMev.toFixed(1)} meV/f.u.  •  ${epPts.length} cases${fe.landFit ? ` (R^{2} = ${fe.landFit.r2.toFixed(4)})` : ""}`,
+            fe.zeroCrossX !== null
+              ? `P = 0 Crossing: X_{comp} = ${_polFmtSciSigned(fe.zeroCrossX, 3)} ${fe.useIndexCoord ? "" : S.paramUnit}`.trim()
+              : `No double-well barrier (load zero-field NEB path for E_{b})`
+          ];
+          const bPx = Math.max(9.8, st.legendSize - 0.8);
+          ctx.font = `${bPx}px ${st.fontFamily}`;
+          const bwA = Math.min(gA.pw - 14, Math.max(...diagLines.map(l => _polMeasureSci(ctx, l))) + 14);
+          const lhA = bPx + 5;
+          const bhA = diagLines.length * lhA + 8;
+          const posLA = window.PlotLegendPlacer
+            ? PlotLegendPlacer.findBestPos(gA.px, gA.py, gA.pw, gA.ph, bwA, bhA, landPtsA, { prefer: "tl", pad: 7 })
+            : { x: gA.px + 7, y: gA.py + 7 };
+          ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+          ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+          ctx.fillRect(posLA.x, posLA.y, bwA, bhA);
+          ctx.strokeRect(posLA.x, posLA.y, bwA, bhA);
+          ctx.textAlign = "left"; ctx.textBaseline = "middle";
+          diagLines.forEach((l, li) => {
+            ctx.fillStyle = li === 0 ? "#92400e" : st.inkColor;
+            ctx.font = `${li === 0 ? "700 " : ""}${bPx}px ${st.fontFamily}`;
+            _polDrawSci(ctx, l, posLA.x + 7, posLA.y + 4 + (li + 0.5) * lhA - 3);
+          });
+          ctx.restore();
+        }
         S.panelGeoms.push({ id: "FE_LANDSCAPE", ...gA, cases: epPts.map(pt => pt.caseObj), isPcoord: true });
       } else {
         const gA = _polDrawSingleCaseBerryBars(ctx, 0, 0, halfW, height, activeCase, st, "(a)", vpA);
@@ -9080,49 +9099,51 @@ function _polDrawMainCanvas() {
       });
 
       ctx.restore();
-      ctx.save();
-      const legB = [
-        { col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` },
-        { col: "#d97706", txt: `Ionic shift ΔP_{ion} (vs X≈0)` },
-        { col: "#2563eb", txt: `Electronic shift ΔP_{el} (vs X≈0)` }
-      ];
-      const legPx = Math.max(10, st.legendSize - 0.6);
-      ctx.font = `700 ${legPx}px ${st.fontFamily}`;
-      const lwB = Math.min(gB.pw - 18, Math.max(...legB.map(l => _polMeasureSci(ctx, l.txt))) + 30);
-      const lhB = legPx + 5;
-      const bhB = legB.length * lhB + 8;
-      const posRB = window.PlotLegendPlacer
-        ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, revPtsB, { prefer: "tl", pad: 7 })
-        : { x: gB.px + 8, y: gB.py + 8 };
-      ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
-      ctx.fillRect(posRB.x, posRB.y, lwB, bhB);
-      ctx.strokeRect(posRB.x, posRB.y, lwB, bhB);
-      ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      legB.forEach((l, li) => {
-        const yRow = posRB.y + 4 + (li + 0.5) * lhB - 3;
-        ctx.fillStyle = l.col; ctx.fillRect(posRB.x + 7, yRow - 2, 11, 4);
-        ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posRB.x + 22, yRow);
-      });
-
-      const actM = activeCase.metrics;
-      if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
-        const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
-        const ipPx = Math.max(9.8, st.legendSize - 0.6);
-        ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
-        const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
-        const ipH = ipPx + 10;
-        const ipPos = window.PlotLegendPlacer
-          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, revPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posRB.x, y: posRB.y, w: lwB, h: bhB }] })
-          : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
-        _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
-          font: `700 ${ipPx}px ${st.fontFamily}`,
-          fontPx: ipPx,
-          color: "#0f172a", border: "#cbd5e1",
-          align: "center", valign: "middle",
-          minX: gB.px + 6, maxX: gB.px + gB.pw - 6
+      if (polLegOn) {
+        ctx.save();
+        const legB = [
+          { col: "#059669", txt: `Total ${meta.sci} (${meta.unit})` },
+          { col: "#d97706", txt: `Ionic shift ΔP_{ion} (vs X≈0)` },
+          { col: "#2563eb", txt: `Electronic shift ΔP_{el} (vs X≈0)` }
+        ];
+        const legPx = Math.max(10, st.legendSize - 0.6);
+        ctx.font = `700 ${legPx}px ${st.fontFamily}`;
+        const lwB = Math.min(gB.pw - 18, Math.max(...legB.map(l => _polMeasureSci(ctx, l.txt))) + 30);
+        const lhB = legPx + 5;
+        const bhB = legB.length * lhB + 8;
+        const posRB = window.PlotLegendPlacer
+          ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, lwB, bhB, revPtsB, { prefer: "tl", pad: 7 })
+          : { x: gB.px + 8, y: gB.py + 8 };
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.0;
+        ctx.fillRect(posRB.x, posRB.y, lwB, bhB);
+        ctx.strokeRect(posRB.x, posRB.y, lwB, bhB);
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        legB.forEach((l, li) => {
+          const yRow = posRB.y + 4 + (li + 0.5) * lhB - 3;
+          ctx.fillStyle = l.col; ctx.fillRect(posRB.x + 7, yRow - 2, 11, 4);
+          ctx.fillStyle = st.inkColor; _polDrawSci(ctx, l.txt, posRB.x + 22, yRow);
         });
+
+        const actM = activeCase.metrics;
+        if (Number.isFinite(actM.pInPlane2d) && Number.isFinite(actM.pOutPlane2d)) {
+          const ipTxt = `P_{∥} = ${actM.pInPlane2d.toFixed(2)} • P_{⊥} = ${_polFmtSciSigned(actM.pOutPlane2d, 2)} pC/m  (θ = ${actM.tiltDeg.toFixed(1)}°)`;
+          const ipPx = Math.max(9.8, st.legendSize - 0.6);
+          ctx.font = `700 ${ipPx}px ${st.fontFamily}`;
+          const ipW = Math.min(gB.pw - 14, _polMeasureSci(ctx, ipTxt) + 14);
+          const ipH = ipPx + 10;
+          const ipPos = window.PlotLegendPlacer
+            ? PlotLegendPlacer.findBestPos(gB.px, gB.py, gB.pw, gB.ph, ipW, ipH, revPtsB, { prefer: "br", pad: 7, obstacles: [{ x: posRB.x, y: posRB.y, w: lwB, h: bhB }] })
+            : { x: gB.px + gB.pw - ipW - 8, y: gB.py + gB.ph - ipH - 8 };
+          _polDrawPillLabel(ctx, ipTxt, ipPos.x + ipW * 0.5, ipPos.y + ipH * 0.5, {
+            font: `700 ${ipPx}px ${st.fontFamily}`,
+            fontPx: ipPx,
+            color: "#0f172a", border: "#cbd5e1",
+            align: "center", valign: "middle",
+            minX: gB.px + 6, maxX: gB.px + gB.pw - 6
+          });
+        }
+        ctx.restore();
       }
-      ctx.restore();
       S.panelGeoms.push({ id: "FE_REVERSAL_P", ...gB, cases: pts.map(pt => pt.caseObj) });
     } else {
       // Single-case fallback (< 2 enabled cases):
@@ -9255,7 +9276,7 @@ function _polDrawMainCanvas() {
         pts.forEach(p => { ctx.beginPath(); ctx.arc(gA.toX(p.x), gA.toY(p.y), mi === 0 ? 5.2 : (mi < 4 ? 4.0 : 3.2), 0, Math.PI * 2); ctx.fill(); });
       });
       ctx.restore();
-      if (drawnMethods.length) {
+      if (polLegOn && drawnMethods.length) {
         ctx.save();
         const mPx = Math.max(9.8, st.legendSize - 0.5);
         ctx.font = `700 ${mPx}px ${st.fontFamily}`;

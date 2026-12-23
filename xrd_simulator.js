@@ -1515,6 +1515,7 @@ function _xrdDrawSciOrText(ctx, text, x, y) {
 }
 
 function _xrdDrawSmartLegend(ctx, items, px, py, pw, ph, sampledPts, st) {
+  if (typeof isPlotLegendVisible === "function" && !isPlotLegendVisible("xrd-main-canvas")) return;
   if (!items.length) return;
   const fPx = Math.max(10, Math.min(12.2, st.legendSize || 11.2));
   ctx.save();

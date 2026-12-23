@@ -33093,3 +33093,36 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   accent-color: var(--primary, #9a4412);
   margin: 0;
 }
+
+/* ============================================================================
+   v364: Unified 1-Click Plot Legend Toggle Pill (All 19 Plot Studios)
+   ============================================================================ */
+.pd-legend-toggle-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  white-space: nowrap !important;
+  font-weight: 700 !important;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease !important;
+}
+.pd-legend-toggle-btn.is-on {
+  color: var(--primary, #9a4412) !important;
+  background: #fff7ed !important;
+  border: 1px solid #d97706 !important;
+}
+.pd-legend-toggle-btn.is-on:hover {
+  background: #ffedd5 !important;
+  border-color: var(--primary, #9a4412) !important;
+}
+.pd-legend-toggle-btn.is-off {
+  color: #64748b !important;
+  background: #ffffff !important;
+  border: 1px dashed #94a3b8 !important;
+  opacity: 0.88;
+}
+.pd-legend-toggle-btn.is-off:hover {
+  color: #1f1712 !important;
+  border-color: #64748b !important;
+  opacity: 1;
+}

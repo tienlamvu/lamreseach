@@ -3171,6 +3171,7 @@
 
   // Crisp Outside-Top Horizontal Legend Bar (placed cleanly between Panel Title and Top Axis Frame -> ZERO overlap!)
   function _svDrawOutsideLegendBar(ctx, x0, topY, maxW, seriesList, st, ink) {
+    if (typeof isPlotLegendVisible === "function" && !isPlotLegendVisible("sv-main-canvas")) return;
     if (!seriesList || !seriesList.length) return;
     const ff = st.fontFamily;
     const showLine = (SV_STATE.fitMode || "connect") !== "scatter";
@@ -3381,7 +3382,8 @@
     const wLo = ctx.measureText("Lower band").width;
     ctx.restore();
     const legTotalW = 22 + wUp + 16 + 22 + wLo;
-    const stackTitleAndLeg = (titleW + 16 + legTotalW) > pw;
+    const svLegOnBand = typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("sv-main-canvas");
+    const stackTitleAndLeg = svLegOnBand && ((titleW + 16 + legTotalW) > pw);
 
     const padT = stackTitleAndLeg ? 66 : 46;
     const ph = Math.max(200, H - padT - padB);
@@ -3412,7 +3414,7 @@
     _drawRichTextSt(ctx, titleSegs, padL, stackTitleAndLeg ? 20 : (padT - 18), "left", titleSz, st, ink);
 
     // Clean outside-top horizontal legend (Upper band / Lower band) — ZERO overlap with title or curves!
-    {
+    if (svLegOnBand) {
       const ly = stackTitleAndLeg ? 45 : (padT - 18);
       ctx.save();
       ctx.font = `bold ${legSz}px ${ff}`;
@@ -4568,7 +4570,7 @@
     drawSingleValleyPanel(1, padL + panelW + gapX, v2, "c2Hi", "c2Lo", "v2Hi", "v2Lo");
 
     // Clean OUTSIDE-TOP Horizontal Legend above Panel 1 (ZERO overlap with any curve or data point!)
-    {
+    if (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("sv-main-canvas")) {
       const legSz = Math.max(11, st.legendSize || 11.5);
       const ly = padT - 19;
       const showLegLine = (SV_STATE.fitMode || "connect") !== "scatter";
@@ -4739,7 +4741,7 @@
       }
 
       // When Outside Legend is unchecked, use 25-point dense collision-aware interior scanner!
-      if (!legOutside) {
+      if (!legOutside && (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("sv-main-canvas"))) {
         const plottedPts = _svCollectSeriesScreenSamples(rawXs, seriesList, toX, toY);
         const legFs = st.legendSize || 11;
         let maxLblW = 90;
@@ -4964,7 +4966,7 @@
     }
 
     // When Outside Legend is unchecked, use 25-point dense collision-aware interior scanner!
-    if (!legOutside) {
+    if (!legOutside && (typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("sv-main-canvas"))) {
       const plottedPts = _svCollectSeriesScreenSamples(rawXs, series, toX, toY);
       const legFs = st.legendSize || 11;
       const legW = 174, legH = series.length * 20 + 10;

@@ -1625,12 +1625,14 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
     }
     return base;
   });
+  const showPdLeg = typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("post-data-main-canvas");
+  const effectiveLegOut = showPdLeg && legendOutside;
   const maxLegTxtW = legendLabels.length ? Math.max(...legendLabels.map(t => ctx.measureText(t).width)) : 0;
   const legW = legendLabels.length ? Math.min(230, Math.max(76, Math.ceil(maxLegTxtW) + 42)) : 0;
 
   // Balance split between Left Panel (Plot + Outside Legend) and Right Panel (Schematic + Nested Custom Brackets)
   const customPack = _pdPackCustomLayerLanes((res.seriesStats || []).filter(s => s.kind === "custom_layer"));
-  const baseSplit = legendOutside
+  const baseSplit = effectiveLegOut
     ? (customPack.nLanes >= 4 ? 0.61 : (legW > 145 ? 0.66 : 0.64))
     : (customPack.nLanes >= 4 ? 0.57 : 0.62);
   const splitX = Math.round(width * baseSplit);
@@ -1638,7 +1640,7 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
   const padT = 36;
   const padB = 56;
   const padL = 74;
-  const padRPlot = (legendOutside && visibleSeries.length) ? (legW + 26) : 22;
+  const padRPlot = (effectiveLegOut && visibleSeries.length) ? (legW + 26) : 22;
   const pw = Math.max(240, splitX - padL - padRPlot);
   const ph = height - padT - padB;
   const px = padL, py = padT;
@@ -1901,7 +1903,7 @@ function drawPostDataCanvas(res, targetCanvas = null, dprOverride = null, floatF
   ctx.restore();
 
   // OriginPro-Style Bordered Legend Box (Default: Clean Outside-Right of Axes; optional Inside Auto-Corner!)
-  if (visibleSeries.length) {
+  if (showPdLeg && visibleSeries.length) {
     ctx.save();
     ctx.font = `600 ${legFontPx}px ${st.fontFamily}`;
     let legX, legY;

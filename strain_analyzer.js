@@ -2484,6 +2484,7 @@ function _stnDrawCurve(ctx, g, xs, ys, color, opts = {}) {
 }
 
 function _stnDrawLegend(ctx, g, items, pos = "tr") {
+  if (typeof isPlotLegendVisible === "function" && !isPlotLegendVisible("stn-main-canvas")) return;
   if (!items || !items.length) return;
   ctx.save();
   ctx.font = "600 10.5px 'Inter', sans-serif";

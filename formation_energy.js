@@ -1605,6 +1605,7 @@ function removeFeCompetingPhaseById(id) {
 window.removeFeCompetingPhaseById = removeFeCompetingPhaseById;
 
 function _feDrawLegendBox(ctx, legX, legY, legW, items, st, px, py, pw, ph) {
+  if (typeof isPlotLegendVisible === "function" && !isPlotLegendVisible("fe-main-canvas")) return;
   if (!items.length) return;
   const legPx = Math.max(9.5, (st.legendSize || 11) - 0.3);
   const maxAvailH = Math.max(120, (ph || 420) - 16);
@@ -1689,7 +1690,8 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
   const maxLblW = legItems.length ? Math.max(...legItems.map(measureLegW)) : 60;
   const legW = Math.min(260, Math.max(92, Math.ceil(maxLblW) + 52));
 
-  const useRightOutsideLeg = S.legendOutside && (S.activeView === "chem_pot" || S.activeView === "field_sweep" || S.activeView === "conc_temp");
+  const feLegOn = typeof isPlotLegendVisible !== "function" || isPlotLegendVisible("fe-main-canvas");
+  const useRightOutsideLeg = feLegOn && S.legendOutside && (S.activeView === "chem_pot" || S.activeView === "field_sweep" || S.activeView === "conc_temp");
   const padL = 74;
   const padT = 36;
   const padB = S.activeView === "chem_pot" ? 72 : 58;
