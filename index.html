@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=367"
-    onerror="this.href='/static/styles.css?v=367'" />
+  <link rel="stylesheet" href="styles.css?v=368"
+    onerror="this.href='/static/styles.css?v=368'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12136,10 +12136,14 @@
             <div>
               <div class="card-title" style="font-size:19px;">🔎 Scholar Search</div>
               <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">
-                Discover peer-reviewed papers, scientists, research topics &amp; journals directly via OpenAlex &amp; Crossref
+                Federated discovery across OpenAlex, Crossref, Europe PMC &amp; ORCID with automatic failover
               </div>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openScholarApiSettingsModal()"
+                title="Configure optional OpenAlex API key, polite email &amp; test live API connectivity">
+                ⚙️ API Settings
+              </button>
               <button type="button" class="btn btn-outline btn-sm" onclick="toggleScholarAlertsPanel()"
                 title="Track watched research topics for newly published papers">
                 🔔 Alerts (<span id="scholar-alerts-badge">0</span>)
@@ -12161,24 +12165,22 @@
 
           <div id="scholar-history-bar" class="scholar-history-bar"></div>
 
-          <!-- Real-Time Live Sync Bar (Bypass Cache, Auto-Refresh & Crossref Live Merge) -->
+          <!-- Real-Time Per-Provider Live Status Strip -->
           <div id="scholar-live-strip" class="scholar-live-strip">
-            <span id="scholar-live-indicator" class="scholar-live-pill">
-              <span class="scholar-live-dot"></span><strong>Live API</strong> · Ready · OpenAlex + Crossref Live
-            </span>
+            <div id="scholar-live-indicator" class="scholar-live-providers"></div>
             <div class="scholar-live-controls">
-              <label class="scholar-live-chk" title="Merge newly registered DOIs from Crossref Live alongside OpenAlex">
+              <label class="scholar-live-chk" title="Merge live metadata from Crossref &amp; Europe PMC alongside OpenAlex">
                 <input type="checkbox" id="scholar-cr-live-chk" checked onchange="setScholarLiveMultiSource(this.checked)" />
-                <span>⚡ Crossref Live</span>
+                <span>⚡ Multi-Source Live</span>
               </label>
-              <select id="scholar-autorefresh-select" class="form-input scholar-live-select" onchange="setScholarAutoRefresh(this.value)" title="Automatically poll live scholarly APIs for new papers & updated citations">
+              <select id="scholar-autorefresh-select" class="form-input scholar-live-select" onchange="setScholarAutoRefresh(this.value)" title="Automatically poll live scholarly APIs for new papers &amp; updated citations">
                 <option value="0" selected>Auto-refresh: Off</option>
                 <option value="60">Auto-refresh: 1 min</option>
                 <option value="300">Auto-refresh: 5 min</option>
                 <option value="900">Auto-refresh: 15 min</option>
               </select>
               <button type="button" id="scholar-live-refresh-btn" class="btn btn-outline btn-sm" onclick="forceRefreshScholarLive()"
-                title="Bypass cache and fetch freshest live results from OpenAlex & Crossref">
+                title="Bypass cache and fetch freshest live results across all providers">
                 🔄 Refresh Live
               </button>
             </div>
@@ -12262,6 +12264,7 @@
           </aside>
 
           <div class="scholar-results-col">
+            <div id="scholar-fallback-banner" class="scholar-fallback-banner" style="display:none;"></div>
             <div id="scholar-context-banner" class="scholar-context-banner" style="display:none;"></div>
             <div id="scholar-results-status" class="scholar-results-status"></div>
             <div id="scholar-results-host" class="scholar-results-list"></div>
@@ -12269,6 +12272,48 @@
           </div>
         </div>
       </section>
+
+      <!-- SCHOLAR API SETTINGS MODAL (Non-backdrop-closing per v343) -->
+      <div id="scholar-api-settings-modal" class="modal-backdrop">
+        <div class="modal-box" style="max-width:560px;">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border-color);">
+            <div>
+              <div class="card-title" style="font-size:16px;">⚙️ Scholar API Settings &amp; Live Diagnostics</div>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                Works out-of-the-box via Crossref, Europe PMC &amp; ORCID. Add a free OpenAlex API key for dedicated campus quota.
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-api-settings-modal')">✕ Close</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div>
+              <label for="scholar-api-oa-key" style="display:block; font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+                OpenAlex API Key <span style="font-weight:400; color:var(--text-muted);">(optional — free at <a href="https://openalex.org/settings/api" target="_blank" rel="noopener noreferrer" style="color:var(--primary);">openalex.org/settings/api ↗</a>)</span>
+              </label>
+              <input type="password" id="scholar-api-oa-key" class="form-input" style="width:100%; font-family:monospace; font-size:12.5px;"
+                placeholder="Paste your free OpenAlex API key (stored locally in your browser)" autocomplete="off" />
+            </div>
+            <div>
+              <label for="scholar-api-mailto" style="display:block; font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+                Polite Pool Email (<code>mailto</code> for Crossref &amp; OpenAlex)
+              </label>
+              <input type="email" id="scholar-api-mailto" class="form-input" style="width:100%; font-size:12.5px;"
+                placeholder="your.email@university.edu" />
+            </div>
+            <div style="background:#fbfaf7; border:1px solid var(--border-color); border-radius:9px; padding:10px 12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                <strong style="font-size:12.5px; color:var(--text-main);">Live Provider Health</strong>
+                <button type="button" id="scholar-api-test-btn" class="btn btn-outline btn-sm" onclick="runScholarConnectionTest()">🧪 Test Connections</button>
+              </div>
+              <div id="scholar-api-test-output" style="display:flex; flex-direction:column; gap:5px;"></div>
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeScholarDrawer('scholar-api-settings-modal')">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveScholarApiSettingsFromUI()">💾 Save &amp; Apply</button>
+          </div>
+        </div>
+      </div>
 
       <!-- SCHOLAR CITE MODAL (Non-backdrop-closing per v343) -->
       <div id="scholar-cite-modal" class="modal-backdrop">
@@ -15923,10 +15968,10 @@
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"
     onerror="this.src='/static/periodic_studio.js?v=357'"></script>
-  <script src="scholar_service.js?v=358"
-    onerror="this.src='/static/scholar_service.js?v=358'"></script>
-  <script src="scholar_ui.js?v=358"
-    onerror="this.src='/static/scholar_ui.js?v=358'"></script>
+  <script src="scholar_service.js?v=368"
+    onerror="this.src='/static/scholar_service.js?v=368'"></script>
+  <script src="scholar_ui.js?v=368"
+    onerror="this.src='/static/scholar_ui.js?v=368'"></script>
   <script src="dft_theory.js?v=322"
     onerror="this.src='/static/dft_theory.js?v=322'"></script>
   <script src="cv_studio.js?v=335"

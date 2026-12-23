@@ -1,8 +1,12 @@
 // ============================================================================
-// Scholar Search — Google Scholar-Style Interactive Discovery UI (v357)
+// Scholar Search — Google Scholar-Style Interactive Discovery UI (v368)
+// Pillars: Accurate · Complete · Clean · Live
 // Modes: Papers | Scientists (Authors) | Topics & Fields | Journals / Venues
-// Features: Filters, Pagination, Loading Skeletons, Cite Modal (BibTeX/APA/IEEE/Nature),
-// Cited-By & Related Works, Author Profile Drawer + SVG Trend Chart, My Library Drawer
+// Features: Truthful Per-Provider Live Status Bar, Seamless Failover Banner,
+// API Settings Modal (optional OpenAlex API key), Matching Scientist Profiles
+// Banner, AbortController Cancellation, Rich Chemical Formula Sanitization,
+// On-Demand Abstract Enrichment, Cite Modal (BibTeX/APA/IEEE/Nature),
+// Author Profile Drawer (OpenAlex + ORCID), My Library Drawer & Live Alerts
 // ============================================================================
 
 (function (global) {
@@ -21,28 +25,33 @@
     yearTo: null,
     oaOnly: false,
     docType: "all",         // "all" | "article" | "preprint" | "review" | "book"
-    liveMultiSource: true,  // Parallel OpenAlex + Crossref Live DOI merge
-    autoRefreshSec: 0,      // 0 (off) | 60 | 300 | 900
+    liveMultiSource: true,  // Federated Crossref + Europe PMC live enrichment/failover
+    autoRefreshSec: 0,
     autoRefreshTimer: null,
     lastSyncIso: "",
-    lastLiveSources: ["OpenAlex"],
+    lastLiveSources: [],
+    fallbackUsed: false,
+    fallbackNotice: "",
+    matchingProfiles: [],
     newIdsInLastRefresh: new Set(),
-    citeDeltas: new Map(),  // workId -> +delta since previous check
+    citeDeltas: new Map(),
     alertsOpen: false,
     alertsChecking: false,
-    contextFilter: null,    // { kind, id, ids?, label }
+    contextFilter: null,    // { kind, id, ids?, issn?, label }
     authorTopicId: null,
     loading: false,
     error: null,
     results: [],
     resultsById: new Map(),
     expandedAbstracts: new Set(),
+    expandedAuthors: new Set(),
     activeCiteWork: null,
     activeCiteFmt: "bibtex",
     activeAuthorProfile: null,
-    authorPapersTab: "top", // "top" | "recent"
+    authorPapersTab: "top",
     librarySearch: "",
     debounceTimer: null,
+    activeAbortCtrl: null,
     reqSeq: 0,
     initialized: false
   };
@@ -58,11 +67,51 @@
       .replace(/'/g, "&#39;");
   }
 
+  function _richHtml(s) {
+    if (ScholarService && typeof ScholarService.formatSafeRichHtml === "function") {
+      return ScholarService.formatSafeRichHtml(s);
+    }
+    return _esc(s);
+  }
+
   function _fmtInt(n) {
     return Number(n || 0).toLocaleString("en-US");
   }
 
-  // ---------- Search Execution & History ----------
+  function _domKey(id) {
+    return String(id || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+  }
+
+  // ---------- Truthful Per-Provider Live Status Bar ----------
+
+  function _updateLiveSyncBadge(statuses = null) {
+    const el = document.getElementById("scholar-live-indicator");
+    if (!el) return;
+    const stMap = statuses || (ScholarService.getProviderStatuses ? ScholarService.getProviderStatuses() : {});
+    const order = ["openalex", "crossref", "europepmc", "orcid"];
+
+    const pills = order.map(pid => {
+      const p = stMap[pid] || { name: pid, state: "ready", message: "Ready", cooldownRemainingSec: 0 };
+      let cls = "is-ready";
+      let shortState = "Ready";
+      if (p.state === "live") { cls = "is-live"; shortState = "Live"; }
+      else if (p.state === "rate_limited") {
+        cls = "is-warn";
+        shortState = p.cooldownRemainingSec > 0 ? `429 (${p.cooldownRemainingSec}s)` : "429";
+      } else if (p.state === "auth_error") { cls = "is-err"; shortState = "Key err"; }
+      else if (p.state === "offline" || p.state === "error") { cls = "is-err"; shortState = p.state === "offline" ? "Offline" : "Err"; }
+
+      return `<span class="scholar-prov-chip ${cls}" title="${_esc(p.name)}: ${_esc(p.message || shortState)}"><span class="scholar-prov-dot"></span>${_esc(p.name)}<em>${_esc(shortState)}</em></span>`;
+    }).join("");
+
+    const ts = SCHOLAR_STATE.lastSyncIso
+      ? `Synced ${new Date(SCHOLAR_STATE.lastSyncIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+      : "Idle";
+    const autoTxt = SCHOLAR_STATE.autoRefreshSec > 0 ? ` · Auto ${SCHOLAR_STATE.autoRefreshSec / 60}m` : "";
+    el.innerHTML = `${pills}<span class="scholar-sync-ts">${_esc(ts)}${_esc(autoTxt)}</span>`;
+  }
+
+  // ---------- Search Execution, AbortController & History ----------
 
   function onScholarQueryInput(val) {
     SCHOLAR_STATE.query = String(val || "");
@@ -70,7 +119,7 @@
     if (!SCHOLAR_STATE.query.trim() && !SCHOLAR_STATE.contextFilter) return;
     SCHOLAR_STATE.debounceTimer = setTimeout(() => {
       runScholarSearch({ page: 1, recordHistory: false });
-    }, 420);
+    }, 480);
   }
 
   function triggerScholarSearchSubmit(overrideQuery = null) {
@@ -82,16 +131,16 @@
     } else if (inp) {
       SCHOLAR_STATE.query = inp.value;
     }
-    // Auto-switch to Scientists tab if user enters an ORCID directly
     const ident = ScholarService.detectQueryIdentifier(SCHOLAR_STATE.query);
     if (ident.kind === "orcid" && SCHOLAR_STATE.mode !== "authors") {
       SCHOLAR_STATE.mode = "authors";
       _syncScholarModeTabs();
-    }
-    if (ident.kind === "doi" || ident.kind === "arxiv") {
+      _syncScholarFilterVisibility();
+    } else if (ident.kind === "doi" || ident.kind === "arxiv") {
       SCHOLAR_STATE.mode = "papers";
       SCHOLAR_STATE.contextFilter = null;
       _syncScholarModeTabs();
+      _syncScholarFilterVisibility();
     }
     runScholarSearch({ page: 1, recordHistory: true });
   }
@@ -132,7 +181,6 @@
       SCHOLAR_STATE.yearFrom = null;
       SCHOLAR_STATE.yearTo = null;
       if (custBox) custBox.style.display = "none";
-      // Auto-select Newest first for ultra-fresh date windows so newest papers rise to the top!
       if (SCHOLAR_STATE.sort === "relevance") {
         SCHOLAR_STATE.sort = "newest";
         const sel = document.getElementById("scholar-sort-select");
@@ -201,7 +249,10 @@
     if (SCHOLAR_STATE.query.trim()) runScholarSearch({ page: 1 });
     else {
       SCHOLAR_STATE.results = [];
+      SCHOLAR_STATE.matchingProfiles = [];
       SCHOLAR_STATE.totalCount = 0;
+      SCHOLAR_STATE.fallbackUsed = false;
+      SCHOLAR_STATE.fallbackNotice = "";
       renderScholarResultsArea();
     }
   }
@@ -229,7 +280,7 @@
           runScholarSearch({ page: SCHOLAR_STATE.page, forceLive: true, silentRefresh: true });
         }
         if (ScholarService.loadAlerts().length) {
-          refreshAllScholarAlerts({ silent: true });
+          refreshAllScholarAlerts({ silent: true, autoTriggered: true });
         }
       }, sec * 1000);
       if (typeof showToast === "function") {
@@ -244,9 +295,10 @@
     const btn = document.getElementById("scholar-live-refresh-btn");
     if (btn) { btn.disabled = true; btn.textContent = "⏳ Syncing…"; }
     try {
+      ScholarService.clearCache();
       const tasks = [];
       if (hasQuery) tasks.push(runScholarSearch({ page: SCHOLAR_STATE.page, forceLive: true, silentRefresh: true }));
-      if (ScholarService.loadAlerts().length) tasks.push(refreshAllScholarAlerts({ silent: true }));
+      if (ScholarService.loadAlerts().length) tasks.push(refreshAllScholarAlerts({ silent: true, autoTriggered: false }));
       if (!tasks.length) {
         if (typeof showToast === "function") showToast("Enter a search query or add a watched topic first.", "info");
         return;
@@ -257,7 +309,7 @@
         showToast(
           newCnt > 0
             ? `🆕 Live sync complete: ${newCnt} newly arrived paper(s) highlighted!`
-            : `✅ Live sync complete — results are up to date (${new Date().toLocaleTimeString()}).`,
+            : `✅ Live sync complete (${SCHOLAR_STATE.lastLiveSources.join(" + ") || "Live API"}).`,
           "success"
         );
       }
@@ -266,25 +318,15 @@
     }
   }
 
-  function _updateLiveSyncBadge() {
-    const el = document.getElementById("scholar-live-indicator");
-    if (!el) return;
-    const ts = SCHOLAR_STATE.lastSyncIso
-      ? new Date(SCHOLAR_STATE.lastSyncIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-      : "Ready";
-    const srcs = (SCHOLAR_STATE.lastLiveSources || ["OpenAlex"]).join(" + ");
-    const autoTxt = SCHOLAR_STATE.autoRefreshSec > 0
-      ? ` · Auto ${SCHOLAR_STATE.autoRefreshSec / 60}m`
-      : "";
-    el.innerHTML = `<span class="scholar-live-dot ${SCHOLAR_STATE.autoRefreshSec > 0 ? "is-auto" : ""}"></span><strong>Live API</strong> · ${ts} · ${_esc(srcs)}${autoTxt}`;
-  }
-
   async function runScholarSearch({ page = 1, recordHistory = false, forceLive = false, silentRefresh = false } = {}) {
     const q = (SCHOLAR_STATE.query || "").trim();
     if (!q && !SCHOLAR_STATE.contextFilter && !SCHOLAR_STATE.authorTopicId) {
       SCHOLAR_STATE.results = [];
+      SCHOLAR_STATE.matchingProfiles = [];
       SCHOLAR_STATE.totalCount = 0;
       SCHOLAR_STATE.error = null;
+      SCHOLAR_STATE.fallbackUsed = false;
+      SCHOLAR_STATE.fallbackNotice = "";
       renderScholarResultsArea();
       return;
     }
@@ -294,6 +336,13 @@
       renderScholarHistoryChips();
     }
 
+    // Cancel any superseded in-flight search immediately via AbortController!
+    if (SCHOLAR_STATE.activeAbortCtrl) {
+      try { SCHOLAR_STATE.activeAbortCtrl.abort(); } catch (_) {}
+    }
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    SCHOLAR_STATE.activeAbortCtrl = abortCtrl;
+
     const prevMap = silentRefresh ? new Map(SCHOLAR_STATE.resultsById) : null;
     const seq = ++SCHOLAR_STATE.reqSeq;
     SCHOLAR_STATE.page = Math.max(1, page);
@@ -301,12 +350,16 @@
       SCHOLAR_STATE.loading = true;
       SCHOLAR_STATE.newIdsInLastRefresh.clear();
       SCHOLAR_STATE.citeDeltas.clear();
+      SCHOLAR_STATE.fallbackUsed = false;
+      SCHOLAR_STATE.fallbackNotice = "";
+      SCHOLAR_STATE.matchingProfiles = [];
       renderScholarResultsArea();
     }
     SCHOLAR_STATE.error = null;
 
     try {
       let res;
+      const sig = abortCtrl ? abortCtrl.signal : null;
       if (SCHOLAR_STATE.mode === "papers") {
         res = await ScholarService.searchWorks({
           query: q,
@@ -320,7 +373,8 @@
           docType: SCHOLAR_STATE.docType,
           contextFilter: SCHOLAR_STATE.contextFilter,
           forceLive,
-          liveMultiSource: SCHOLAR_STATE.liveMultiSource
+          liveMultiSource: SCHOLAR_STATE.liveMultiSource,
+          signal: sig
         });
       } else if (SCHOLAR_STATE.mode === "authors") {
         res = await ScholarService.searchAuthors({
@@ -329,7 +383,8 @@
           perPage: SCHOLAR_STATE.perPage,
           sort: SCHOLAR_STATE.sort,
           topicId: SCHOLAR_STATE.authorTopicId,
-          forceLive
+          forceLive,
+          signal: sig
         });
       } else if (SCHOLAR_STATE.mode === "topics") {
         res = await ScholarService.searchTopics({
@@ -337,7 +392,8 @@
           page: SCHOLAR_STATE.page,
           perPage: SCHOLAR_STATE.perPage,
           sort: SCHOLAR_STATE.sort,
-          forceLive
+          forceLive,
+          signal: sig
         });
       } else {
         res = await ScholarService.searchSources({
@@ -346,7 +402,8 @@
           perPage: SCHOLAR_STATE.perPage,
           sort: SCHOLAR_STATE.sort,
           oaOnly: SCHOLAR_STATE.oaOnly,
-          forceLive
+          forceLive,
+          signal: sig
         });
       }
 
@@ -358,27 +415,35 @@
         nextResults.forEach(item => {
           if (!item || !item.id) return;
           const old = prevMap.get(item.id);
-          if (!old) {
-            SCHOLAR_STATE.newIdsInLastRefresh.add(item.id);
-          } else if (Number(item.citedByCount || 0) > Number(old.citedByCount || 0)) {
+          if (!old) SCHOLAR_STATE.newIdsInLastRefresh.add(item.id);
+          else if (Number(item.citedByCount || 0) > Number(old.citedByCount || 0)) {
             SCHOLAR_STATE.citeDeltas.set(item.id, Number(item.citedByCount) - Number(old.citedByCount));
           }
         });
       }
       SCHOLAR_STATE.results = nextResults;
+      SCHOLAR_STATE.matchingProfiles = Array.isArray(res.matchingProfiles) ? res.matchingProfiles : [];
       SCHOLAR_STATE.totalCount = Number(res.count || 0);
       SCHOLAR_STATE.lastSyncIso = res.fetchedAt || new Date().toISOString();
-      SCHOLAR_STATE.lastLiveSources = res.liveSources || ["OpenAlex"];
+      SCHOLAR_STATE.lastLiveSources = res.liveSources || [];
+      SCHOLAR_STATE.fallbackUsed = Boolean(res.fallbackUsed);
+      SCHOLAR_STATE.fallbackNotice = res.fallbackNotice || "";
       SCHOLAR_STATE.resultsById.clear();
       SCHOLAR_STATE.results.forEach(item => {
         if (item && item.id) SCHOLAR_STATE.resultsById.set(item.id, item);
       });
+      SCHOLAR_STATE.matchingProfiles.forEach(p => {
+        if (p && p.id) SCHOLAR_STATE.resultsById.set(p.id, p);
+      });
       _updateLiveSyncBadge();
     } catch (err) {
+      if (err && err.name === "AbortError") return;
       if (seq !== SCHOLAR_STATE.reqSeq) return;
+      _updateLiveSyncBadge();
       if (!silentRefresh) {
-        SCHOLAR_STATE.error = err?.message || "Search failed. Please try again.";
+        SCHOLAR_STATE.error = err?.message || "All scholarly API providers are currently unavailable.";
         SCHOLAR_STATE.results = [];
+        SCHOLAR_STATE.matchingProfiles = [];
         SCHOLAR_STATE.totalCount = 0;
       }
     } finally {
@@ -386,6 +451,68 @@
         SCHOLAR_STATE.loading = false;
         renderScholarResultsArea();
       }
+    }
+  }
+
+  // ---------- API Settings Modal (Optional OpenAlex API Key & Live Connection Test) ----------
+
+  function openScholarApiSettingsModal() {
+    const s = ScholarService.getApiSettings();
+    const mailEl = document.getElementById("scholar-api-mailto");
+    const keyEl = document.getElementById("scholar-api-oa-key");
+    const diagEl = document.getElementById("scholar-api-test-output");
+    if (mailEl) mailEl.value = s.mailto || "";
+    if (keyEl) keyEl.value = s.openAlexApiKey || "";
+    if (diagEl) diagEl.innerHTML = _renderCurrentProviderDiagnostics();
+    document.getElementById("scholar-api-settings-modal")?.classList.add("open");
+  }
+
+  function _renderCurrentProviderDiagnostics(probeResults = null) {
+    const st = ScholarService.getProviderStatuses();
+    return ["openalex", "crossref", "europepmc", "orcid"].map(pid => {
+      const p = st[pid];
+      const pr = probeResults && probeResults[pid];
+      const ok = pr ? pr.ok : (p.state === "live");
+      const badgeCls = ok ? "badge-green" : (p.state === "ready" ? "badge-slate" : (p.state === "rate_limited" ? "badge-amber" : "badge-red"));
+      const msg = pr ? `${pr.message} (${pr.ms} ms)` : (p.message || "Ready");
+      return `
+        <div class="scholar-diag-row">
+          <strong>${_esc(p.name)}</strong>
+          <span class="badge ${badgeCls}" style="font-size:11px;">${_esc(msg)}</span>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function saveScholarApiSettingsFromUI() {
+    const mailto = document.getElementById("scholar-api-mailto")?.value || "";
+    const openAlexApiKey = document.getElementById("scholar-api-oa-key")?.value || "";
+    ScholarService.saveApiSettings({ mailto, openAlexApiKey });
+    _updateLiveSyncBadge();
+    closeScholarDrawer("scholar-api-settings-modal");
+    if (typeof showToast === "function") {
+      showToast(openAlexApiKey.trim() ? "✅ Saved OpenAlex API key & settings!" : "✅ Saved API settings.", "success");
+    }
+    if (SCHOLAR_STATE.query.trim() || SCHOLAR_STATE.contextFilter || SCHOLAR_STATE.authorTopicId) {
+      runScholarSearch({ page: 1, forceLive: true });
+    }
+  }
+
+  async function runScholarConnectionTest() {
+    const btn = document.getElementById("scholar-api-test-btn");
+    const diagEl = document.getElementById("scholar-api-test-output");
+    // Save current input values first so test uses the key the user just typed
+    const mailto = document.getElementById("scholar-api-mailto")?.value || "";
+    const openAlexApiKey = document.getElementById("scholar-api-oa-key")?.value || "";
+    ScholarService.saveApiSettings({ mailto, openAlexApiKey });
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Testing 4 APIs…"; }
+    if (diagEl) diagEl.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:6px;">Probing OpenAlex, Crossref, Europe PMC &amp; ORCID live…</div>`;
+    try {
+      const res = await ScholarService.testProviderConnections();
+      if (diagEl) diagEl.innerHTML = _renderCurrentProviderDiagnostics(res);
+      _updateLiveSyncBadge();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🧪 Test Connections"; }
     }
   }
 
@@ -412,7 +539,7 @@
     const inp = document.getElementById("scholar-search-input");
     const q = (inp ? inp.value : SCHOLAR_STATE.query || "").trim();
     if (!q) {
-      if (typeof showToast === "function") showToast("Type a research topic or query first, then click Watch query.", "warn");
+      if (typeof showToast === "function") showToast("Type a research topic or query first, then click Watch.", "warn");
       return;
     }
     const { added } = ScholarService.addOrUpdateAlert(q, {
@@ -422,19 +549,19 @@
     _syncAlertsBadge();
     toggleScholarAlertsPanel(true);
     if (added) {
-      if (typeof showToast === "function") showToast(`🔔 Added "${q}" to Live Research Alerts — checking latest papers…`, "success");
-      await refreshAllScholarAlerts({ silent: true });
+      if (typeof showToast === "function") showToast(`🔔 Added "${q}" to Live Research Alerts.`, "success");
+      await refreshAllScholarAlerts({ silent: true, autoTriggered: false });
     } else if (typeof showToast === "function") {
       showToast(`Already watching "${q}" in Live Research Alerts.`, "info");
     }
   }
 
-  async function refreshAllScholarAlerts({ silent = false } = {}) {
+  async function refreshAllScholarAlerts({ silent = false, autoTriggered = false } = {}) {
     if (SCHOLAR_STATE.alertsChecking) return;
     SCHOLAR_STATE.alertsChecking = true;
     renderScholarAlertsPanel();
     try {
-      const updated = await ScholarService.checkAllAlertsLive();
+      const updated = await ScholarService.checkAllAlertsLive({ autoTriggered });
       _syncAlertsBadge();
       if (!silent && typeof showToast === "function") {
         const sumNew = updated.reduce((s, a) => s + Number(a.recentCount || 0), 0);
@@ -479,7 +606,7 @@
     if (!listEl) return;
     const alerts = ScholarService.loadAlerts();
     if (!alerts.length) {
-      listEl.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 2px;">No watched queries yet. Search any topic (e.g. <em>Janus MoSSe</em>, <em>MoSi2N4</em>) and click <strong>🔔 Watch query</strong> to track new publications automatically.</div>`;
+      listEl.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:6px 2px;">No watched queries yet. Search any topic (e.g. <em>Janus MoSSe</em>, <em>MoSi2N4</em>) and click <strong>🔔 Watch</strong> to track new publications automatically.</div>`;
       return;
     }
     listEl.innerHTML = alerts.map(a => {
@@ -493,7 +620,7 @@
               <span class="scholar-alert-count-pill ${cnt > 0 ? "has-new" : ""}">${cnt > 0 ? `+${_fmtInt(cnt)} since ${_esc(a.sinceDate)}` : "Up to date"}</span>
               ${checkedTs ? `<span style="font-size:11px; color:var(--text-muted);">Checked ${checkedTs}</span>` : ""}
             </div>
-            ${a.topRecentTitle ? `<div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Latest: ${_esc(a.topRecentTitle)} ${a.topRecentDate ? `(${_esc(a.topRecentDate)})` : ""}</div>` : ""}
+            ${a.topRecentTitle ? `<div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Latest: ${_richHtml(a.topRecentTitle)} ${a.topRecentDate ? `(${_esc(a.topRecentDate)})` : ""}</div>` : ""}
           </div>
           <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
             <button type="button" class="btn btn-outline btn-sm" onclick="openScholarAlertQuery('${_esc(a.id)}')">View latest →</button>
@@ -508,12 +635,17 @@
 
   function openScholarCitedBy(workId) {
     const w = SCHOLAR_STATE.resultsById.get(workId) || ScholarService.loadLibrary().find(x => x.id === workId);
-    const label = w ? `Papers citing "${w.title.slice(0, 72)}${w.title.length > 72 ? "…" : ""}"` : `Papers citing ${workId}`;
+    const oaId = w?.oaId || (String(workId).startsWith("W") ? workId : "");
+    if (!oaId) {
+      if (w?.doi) window.open(`https://scholar.google.com/scholar?q=${encodeURIComponent(w.doi)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const label = w ? `Papers citing "${w.title.slice(0, 72)}${w.title.length > 72 ? "…" : ""}"` : `Papers citing ${oaId}`;
     SCHOLAR_STATE.mode = "papers";
     SCHOLAR_STATE.query = "";
     const inp = document.getElementById("scholar-search-input");
     if (inp) inp.value = "";
-    SCHOLAR_STATE.contextFilter = { kind: "cites", id: workId, label };
+    SCHOLAR_STATE.contextFilter = { kind: "cites", id: oaId, label };
     SCHOLAR_STATE.sort = "cited";
     const sel = document.getElementById("scholar-sort-select");
     if (sel) sel.value = "cited";
@@ -528,24 +660,27 @@
     const w = SCHOLAR_STATE.resultsById.get(workId) || ScholarService.loadLibrary().find(x => x.id === workId);
     if (!w) return;
     SCHOLAR_STATE.mode = "papers";
-    SCHOLAR_STATE.query = "";
     const inp = document.getElementById("scholar-search-input");
-    if (inp) inp.value = "";
     if (w.relatedIds && w.relatedIds.length) {
+      SCHOLAR_STATE.query = "";
+      if (inp) inp.value = "";
       SCHOLAR_STATE.contextFilter = {
         kind: "related",
         ids: w.relatedIds,
         label: `Related works for "${w.title.slice(0, 68)}${w.title.length > 68 ? "…" : ""}"`
       };
-    } else if (w.topics && w.topics.length) {
+    } else if (w.topics && w.topics.length && w.topics[0].id) {
+      SCHOLAR_STATE.query = "";
+      if (inp) inp.value = "";
       SCHOLAR_STATE.contextFilter = {
         kind: "topic",
         id: w.topics[0].id,
         label: `Related topic: ${w.topics[0].name}`
       };
     } else {
-      SCHOLAR_STATE.query = w.title.split(/\s+/).slice(0, 6).join(" ");
-      if (inp) inp.value = SCHOLAR_STATE.query;
+      const kw = (w.topics?.[0]?.name) || w.title.split(/\s+/).slice(0, 7).join(" ");
+      SCHOLAR_STATE.query = kw;
+      if (inp) inp.value = kw;
       SCHOLAR_STATE.contextFilter = null;
     }
     _syncScholarModeTabs();
@@ -554,8 +689,20 @@
   }
 
   function drillDownScholarTopic(topicId, topicName, targetMode = "papers") {
-    SCHOLAR_STATE.query = "";
     const inp = document.getElementById("scholar-search-input");
+    if (!topicId) {
+      // Synthesized topic from Crossref/EPMC — search directly by topic name
+      SCHOLAR_STATE.mode = targetMode === "authors" ? "authors" : "papers";
+      SCHOLAR_STATE.contextFilter = null;
+      SCHOLAR_STATE.authorTopicId = null;
+      SCHOLAR_STATE.query = topicName || "";
+      if (inp) inp.value = SCHOLAR_STATE.query;
+      _syncScholarModeTabs();
+      _syncScholarFilterVisibility();
+      runScholarSearch({ page: 1 });
+      return;
+    }
+    SCHOLAR_STATE.query = "";
     if (inp) inp.value = "";
     if (targetMode === "authors") {
       SCHOLAR_STATE.mode = "authors";
@@ -575,12 +722,17 @@
     runScholarSearch({ page: 1 });
   }
 
-  function drillDownScholarSource(sourceId, sourceName) {
+  function drillDownScholarSource(sourceId, sourceName, issn = "") {
     SCHOLAR_STATE.mode = "papers";
     SCHOLAR_STATE.query = "";
     const inp = document.getElementById("scholar-search-input");
     if (inp) inp.value = "";
-    SCHOLAR_STATE.contextFilter = { kind: "source", id: sourceId, label: `Papers published in ${sourceName}` };
+    if (String(sourceId || "").startsWith("ISSN:") || (!String(sourceId || "").startsWith("S") && issn)) {
+      const cleanIssn = issn || String(sourceId).replace(/^ISSN:/, "");
+      SCHOLAR_STATE.contextFilter = { kind: "issn", issn: cleanIssn, label: `Papers published in ${sourceName}` };
+    } else {
+      SCHOLAR_STATE.contextFilter = { kind: "source", id: sourceId, label: `Papers published in ${sourceName}` };
+    }
     SCHOLAR_STATE.sort = "cited";
     const sel = document.getElementById("scholar-sort-select");
     if (sel) sel.value = "cited";
@@ -589,7 +741,7 @@
     runScholarSearch({ page: 1 });
   }
 
-  // ---------- Rendering: History, Skeletons, Papers, Authors, Topics, Sources ----------
+  // ---------- Rendering: History, Skeletons, Papers, Profiles Banner, Authors, Topics, Sources ----------
 
   function renderScholarHistoryChips() {
     const host = document.getElementById("scholar-history-bar");
@@ -629,13 +781,71 @@
   function toggleScholarAbstract(workId) {
     if (SCHOLAR_STATE.expandedAbstracts.has(workId)) SCHOLAR_STATE.expandedAbstracts.delete(workId);
     else SCHOLAR_STATE.expandedAbstracts.add(workId);
-    const el = document.getElementById(`sc-abs-${workId}`);
-    const btn = document.getElementById(`sc-abs-btn-${workId}`);
+    const key = _domKey(workId);
+    const el = document.getElementById(`sc-abs-${key}`);
+    const btn = document.getElementById(`sc-abs-btn-${key}`);
     const w = SCHOLAR_STATE.resultsById.get(workId);
     if (!el || !w) return;
     const expanded = SCHOLAR_STATE.expandedAbstracts.has(workId);
-    el.textContent = expanded ? w.abstract : (w.abstract.length > 260 ? w.abstract.slice(0, 260) + "…" : w.abstract);
+    const txt = expanded ? w.abstract : (w.abstract.length > 270 ? w.abstract.slice(0, 270) + "…" : w.abstract);
+    el.innerHTML = _richHtml(txt);
     if (btn) btn.textContent = expanded ? "Show less" : "Read full abstract";
+  }
+
+  function toggleScholarMoreAuthors(workId) {
+    if (SCHOLAR_STATE.expandedAuthors.has(workId)) SCHOLAR_STATE.expandedAuthors.delete(workId);
+    else SCHOLAR_STATE.expandedAuthors.add(workId);
+    const w = SCHOLAR_STATE.resultsById.get(workId);
+    const span = document.getElementById(`sc-auths-${_domKey(workId)}`);
+    if (!w || !span) return;
+    span.innerHTML = _renderAuthorsInlineHtml(w);
+  }
+
+  async function fetchScholarCardAbstract(workId) {
+    const w = SCHOLAR_STATE.resultsById.get(workId);
+    if (!w || !w.doi) return;
+    const key = _domKey(workId);
+    const btn = document.getElementById(`sc-fetch-abs-${key}`);
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Fetching…"; }
+    try {
+      const enriched = await ScholarService.enrichWorkViaCrossref(w);
+      SCHOLAR_STATE.resultsById.set(workId, enriched);
+      const idx = SCHOLAR_STATE.results.findIndex(x => x.id === workId);
+      if (idx >= 0) SCHOLAR_STATE.results[idx] = enriched;
+      if (enriched.abstract) {
+        SCHOLAR_STATE.expandedAbstracts.add(workId);
+        renderScholarResultsArea();
+      } else {
+        if (btn) { btn.textContent = "No abstract indexed"; btn.disabled = true; }
+      }
+    } catch (_) {
+      if (btn) { btn.disabled = false; btn.textContent = "📄 Fetch abstract"; }
+    }
+  }
+
+  function _renderAuthorsInlineHtml(w) {
+    const list = w.authors || [];
+    if (!list.length) return `<span style="color:var(--text-muted);">Authors listed at publisher</span>`;
+    const exp = SCHOLAR_STATE.expandedAuthors.has(w.id);
+    const shown = exp ? list : list.slice(0, 6);
+    const html = shown.map(a => {
+      const targetId = a.id || (a.orcid ? `ORCID:${a.orcid}` : "");
+      return targetId
+        ? `<button type="button" class="scholar-author-link" onclick="openScholarAuthorProfile('${_esc(targetId)}')">${_esc(a.name)}</button>`
+        : `<button type="button" class="scholar-author-link is-plain" onclick="triggerScholarSearchSubmit('${_esc(a.name)}')" title="Search papers by ${_esc(a.name)}">${_esc(a.name)}</button>`;
+    }).join(", ");
+    if (list.length > 6) {
+      return `${html} <button type="button" class="castep-link-btn" style="font-size:11.2px;" onclick="toggleScholarMoreAuthors('${_esc(w.id)}')">${exp ? "Show fewer" : `+${list.length - 6} more`}</button>`;
+    }
+    return html;
+  }
+
+  function _renderSourceAttributionBadges(w) {
+    const srcs = Array.isArray(w.sources) && w.sources.length ? w.sources : [w.sourceTag || "OpenAlex"];
+    return srcs.map(s => {
+      const cls = s === "OpenAlex" ? "is-oa" : (s === "Crossref" ? "is-cr" : (s === "Europe PMC" ? "is-epmc" : "is-orcid"));
+      return `<span class="scholar-src-badge ${cls}">${_esc(s)}</span>`;
+    }).join("");
   }
 
   function _renderPaperCard(w) {
@@ -645,15 +855,15 @@
     const citeDelta = SCHOLAR_STATE.citeDeltas.get(w.id) || 0;
     const gsUrl = `https://scholar.google.com/scholar?q=${encodeURIComponent(w.doi || w.title)}`;
     const dateLabel = w.pubDate && w.pubDate.length >= 7 ? w.pubDate : (w.year ? String(w.year) : "");
-    const authorsHtml = (w.authors || []).slice(0, 7).map(a =>
-      a.id
-        ? `<button type="button" class="scholar-author-link" onclick="openScholarAuthorProfile('${_esc(a.id)}')">${_esc(a.name)}</button>`
-        : `<span>${_esc(a.name)}</span>`
-    ).join(", ") + ((w.authors || []).length > 7 ? `, <span style="color:var(--text-muted);">+${w.authors.length - 7} more</span>` : "");
+    const bibDetails = [w.volume ? `Vol. ${w.volume}${w.issue ? `(${w.issue})` : ""}` : "", w.pages ? `pp. ${w.pages}` : ""].filter(Boolean).join(", ");
+    const key = _domKey(w.id);
 
     const absShort = w.abstract
-      ? (isExp || w.abstract.length <= 260 ? w.abstract : w.abstract.slice(0, 260) + "…")
+      ? (isExp || w.abstract.length <= 270 ? w.abstract : w.abstract.slice(0, 270) + "…")
       : "";
+
+    const hasCitedCount = w.citedByCount !== null && w.citedByCount !== undefined;
+    const canDrillCites = Boolean(w.oaId);
 
     return `
       <article class="scholar-card ${isFreshNew ? "is-live-new" : ""}">
@@ -661,26 +871,28 @@
           <div style="flex:1; min-width:0;">
             <div class="scholar-title-row">
               ${isFreshNew ? `<span class="scholar-new-pill">🆕 New</span> ` : ""}
-              <a class="scholar-paper-title" href="${_esc(w.landingUrl || gsUrl)}" target="_blank" rel="noopener noreferrer">${_esc(w.title)}</a>
+              <a class="scholar-paper-title" href="${_esc(w.landingUrl || gsUrl)}" target="_blank" rel="noopener noreferrer">${_richHtml(w.rawTitle || w.title)}</a>
             </div>
             <div class="scholar-meta-line">
-              <span class="scholar-authors-line">${authorsHtml || "Unknown authors"}</span>
+              <span class="scholar-authors-line" id="sc-auths-${key}">${_renderAuthorsInlineHtml(w)}</span>
               ${w.venue ? ` &nbsp;·&nbsp; <span class="scholar-venue-txt">${_esc(w.venue)}</span>` : ""}
+              ${bibDetails ? ` &nbsp;·&nbsp; <span style="color:var(--text-muted);">${_esc(bibDetails)}</span>` : ""}
               ${dateLabel ? ` &nbsp;·&nbsp; <strong>${_esc(dateLabel)}</strong>` : ""}
-              ${w.sourceTag === "Crossref Live" ? ` &nbsp;<span class="scholar-cr-live-badge">⚡ Crossref Live</span>` : ""}
               ${w.type && w.type !== "article" ? ` &nbsp;<span class="badge badge-slate" style="font-size:10.5px;">${_esc(w.type)}</span>` : ""}
             </div>
           </div>
           <div class="scholar-card-right-badges">
-            ${w.pdfUrl ? `<a class="scholar-pdf-badge" href="${_esc(w.pdfUrl)}" target="_blank" rel="noopener noreferrer" title="Open Access PDF">[PDF]</a>` : ""}
+            ${w.pdfUrl
+              ? `<a class="scholar-pdf-badge" href="${_esc(w.pdfUrl)}" target="_blank" rel="noopener noreferrer" title="Verified Open Access PDF">[PDF]</a>`
+              : (w.doi ? `<a class="scholar-doi-pill" href="https://doi.org/${_esc(w.doi)}" target="_blank" rel="noopener noreferrer" title="Open publisher DOI landing page">Publisher / DOI</a>` : "")}
             ${w.arxivId ? `<a class="scholar-arxiv-badge" href="https://arxiv.org/abs/${_esc(w.arxivId)}" target="_blank" rel="noopener noreferrer">arXiv</a>` : ""}
           </div>
         </div>
 
         ${absShort ? `
           <div class="scholar-abstract-wrap">
-            <p class="scholar-abstract-text" id="sc-abs-${_esc(w.id)}">${_esc(absShort)}</p>
-            ${w.abstract.length > 260 ? `<button type="button" id="sc-abs-btn-${_esc(w.id)}" class="castep-link-btn" style="font-size:11.5px; margin-top:2px;" onclick="toggleScholarAbstract('${_esc(w.id)}')">${isExp ? "Show less" : "Read full abstract"}</button>` : ""}
+            <p class="scholar-abstract-text" id="sc-abs-${key}">${_richHtml(absShort)}</p>
+            ${w.abstract.length > 270 ? `<button type="button" id="sc-abs-btn-${key}" class="castep-link-btn" style="font-size:11.5px; margin-top:2px;" onclick="toggleScholarAbstract('${_esc(w.id)}')">${isExp ? "Show less" : "Read full abstract"}</button>` : ""}
           </div>
         ` : ""}
 
@@ -692,19 +904,58 @@
 
         <div class="scholar-action-bar">
           <button type="button" class="scholar-act-btn" onclick="openScholarCiteModal('${_esc(w.id)}')">❞ Cite</button>
-          ${w.sourceTag === "Crossref Live" ? `<span class="scholar-act-btn" style="cursor:default;">Cited by <strong>${_fmtInt(w.citedByCount)}</strong></span>` : `<button type="button" class="scholar-act-btn" onclick="openScholarCitedBy('${_esc(w.id)}')">Cited by <strong>${_fmtInt(w.citedByCount)}</strong>${citeDelta > 0 ? ` <span style="color:#15803d;">+${citeDelta}</span>` : ""}</button>`}
-          ${w.sourceTag === "Crossref Live" ? "" : `<button type="button" class="scholar-act-btn" onclick="openScholarRelatedWorks('${_esc(w.id)}')">Related works</button>`}
-          <button type="button" class="scholar-act-btn ${saved ? "is-saved" : ""}" id="sc-save-btn-${_esc(w.id)}" onclick="handleToggleSaveScholarWork('${_esc(w.id)}')">
+          ${canDrillCites
+            ? `<button type="button" class="scholar-act-btn" onclick="openScholarCitedBy('${_esc(w.id)}')">Cited by <strong>${hasCitedCount ? _fmtInt(w.citedByCount) : "—"}</strong>${citeDelta > 0 ? ` <span style="color:#15803d;">+${citeDelta}</span>` : ""}</button>`
+            : (hasCitedCount ? `<span class="scholar-act-btn" style="cursor:default;" title="Verified citation count">Cited by <strong>${_fmtInt(w.citedByCount)}</strong></span>` : "")}
+          ${w.oaId ? `<button type="button" class="scholar-act-btn" onclick="openScholarRelatedWorks('${_esc(w.id)}')">Related works</button>` : ""}
+          ${!w.abstract && w.doi ? `<button type="button" class="scholar-act-btn" id="sc-fetch-abs-${key}" onclick="fetchScholarCardAbstract('${_esc(w.id)}')">📄 Fetch abstract</button>` : ""}
+          <button type="button" class="scholar-act-btn ${saved ? "is-saved" : ""}" id="sc-save-btn-${key}" onclick="handleToggleSaveScholarWork('${_esc(w.id)}')">
             ${saved ? "★ Saved" : "☆ Save to Library"}
           </button>
           ${w.doi ? `<a class="scholar-act-link" href="https://doi.org/${_esc(w.doi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : ""}
           <a class="scholar-act-link" href="${_esc(gsUrl)}" target="_blank" rel="noopener noreferrer">Google Scholar ↗</a>
+          <span class="scholar-src-badges-wrap">${_renderSourceAttributionBadges(w)}</span>
         </div>
       </article>
     `;
   }
 
+  function _renderMatchingProfilesBanner(profiles) {
+    if (!profiles || !profiles.length) return "";
+    return `
+      <div class="scholar-profiles-banner">
+        <div class="scholar-profiles-hd">
+          <span>👤 <strong>Matching Scientist Profiles</strong></span>
+          <button type="button" class="castep-link-btn" style="font-size:11.5px;" onclick="switchScholarMode('authors')">See all matching scientists →</button>
+        </div>
+        <div class="scholar-profiles-grid">
+          ${profiles.map(p => `
+            <div class="scholar-profile-mini" onclick="openScholarAuthorProfile('${_esc(p.id)}')">
+              <div style="min-width:0; flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <strong style="font-size:13.5px; color:#1d4ed8;">${_esc(p.name)}</strong>
+                  ${p.orcid ? `<span class="scholar-orcid-badge" style="font-size:10px;">ORCID ${_esc(p.orcid)}</span>` : ""}
+                  <span class="scholar-src-badge ${p.sourceTag === "OpenAlex" ? "is-oa" : "is-orcid"}">${_esc(p.sourceTag || "ORCID")}</span>
+                </div>
+                <div style="font-size:11.8px; color:var(--text-secondary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                  ${p.institution ? `🏛️ ${_esc(p.institution)}` : "Click to inspect verified publications &amp; affiliation"}
+                  ${p.worksCount !== null ? ` · ${_fmtInt(p.worksCount)} works` : ""}${p.hIndex !== null ? ` · h-index ${p.hIndex}` : ""}
+                </div>
+              </div>
+              <span class="btn btn-outline btn-sm" style="flex-shrink:0;">Profile →</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function _renderAuthorCard(a) {
+    const instLine = a.institution
+      ? `🏛️ <strong>${_esc(a.institution)}</strong>${a.allInstitutions?.length > 1 ? ` <span style="color:var(--text-muted);">(${_esc(a.allInstitutions.slice(1, 3).join("; "))})</span>` : ""}`
+      : "Affiliation not listed";
+    const hasMetrics = a.worksCount !== null || a.citedByCount !== null || a.hIndex !== null;
+
     return `
       <article class="scholar-card scholar-author-card">
         <div class="scholar-card-top">
@@ -712,20 +963,23 @@
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" class="scholar-paper-title" style="background:none; border:none; padding:0; text-align:left; cursor:pointer;" onclick="openScholarAuthorProfile('${_esc(a.id)}')">${_esc(a.name)}</button>
               ${a.orcid ? `<a class="scholar-orcid-badge" href="https://orcid.org/${_esc(a.orcid)}" target="_blank" rel="noopener noreferrer">ORCID ${_esc(a.orcid)}</a>` : ""}
+              <span class="scholar-src-badge ${a.sourceTag === "OpenAlex" ? "is-oa" : "is-orcid"}">${_esc(a.sourceTag || "OpenAlex")}</span>
             </div>
             <div class="scholar-meta-line" style="margin-top:4px;">
-              ${a.institution ? `🏛️ <strong>${_esc(a.institution)}</strong>` : "Affiliation not listed"}${a.country ? ` (${_esc(a.country)})` : ""}
+              ${instLine}${a.country ? ` (${_esc(a.country)})` : ""}
             </div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" onclick="openScholarAuthorProfile('${_esc(a.id)}')">View profile →</button>
         </div>
 
-        <div class="scholar-metrics-strip">
-          <div class="scholar-metric-pill"><span>Publications</span><strong>${_fmtInt(a.worksCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>Citations</span><strong>${_fmtInt(a.citedByCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>h-index</span><strong>${a.hIndex}</strong></div>
-          <div class="scholar-metric-pill"><span>i10-index</span><strong>${a.i10Index}</strong></div>
-        </div>
+        ${hasMetrics ? `
+          <div class="scholar-metrics-strip">
+            <div class="scholar-metric-pill"><span>Publications</span><strong>${a.worksCount !== null ? _fmtInt(a.worksCount) : "—"}</strong></div>
+            <div class="scholar-metric-pill"><span>Citations</span><strong>${a.citedByCount !== null ? _fmtInt(a.citedByCount) : "—"}</strong></div>
+            <div class="scholar-metric-pill"><span>h-index</span><strong>${a.hIndex !== null ? a.hIndex : "—"}</strong></div>
+            <div class="scholar-metric-pill"><span>i10-index</span><strong>${a.i10Index !== null ? a.i10Index : "—"}</strong></div>
+          </div>
+        ` : `<div style="font-size:12px; color:var(--text-muted); margin-top:8px;">Click <strong>View profile →</strong> to load verified publications, citation counts &amp; co-authors from ORCID + Crossref.</div>`}
 
         ${a.topics.length ? `
           <div class="scholar-topic-chips" style="margin-top:8px;">
@@ -745,9 +999,10 @@
             ${hierarchy ? `<div style="font-size:11.5px; color:var(--primary); font-weight:700; margin-bottom:2px;">${_esc(hierarchy)}</div>` : ""}
             <div class="scholar-paper-title" style="cursor:pointer;" onclick="drillDownScholarTopic('${_esc(t.id)}', '${_esc(t.name)}', 'papers')">${_esc(t.name)}</div>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <span class="badge badge-blue">${_fmtInt(t.worksCount)} works</span>
-            <span class="badge badge-amber">${_fmtInt(t.citedByCount)} citations</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${t.worksCount !== null ? `<span class="badge badge-blue">${_fmtInt(t.worksCount)} works</span>` : ""}
+            ${t.citedByCount !== null ? `<span class="badge badge-amber">${_fmtInt(t.citedByCount)} citations</span>` : ""}
+            <span class="scholar-src-badge ${t.sourceTag === "OpenAlex" ? "is-oa" : "is-cr"}">${_esc(t.sourceTag || "OpenAlex")}</span>
           </div>
         </div>
         ${t.description ? `<p class="scholar-abstract-text" style="margin-top:6px;">${_esc(t.description)}</p>` : ""}
@@ -770,24 +1025,25 @@
         <div class="scholar-card-top">
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="scholar-paper-title" style="cursor:pointer;" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}')">${_esc(s.name)}</span>
+              <span class="scholar-paper-title" style="cursor:pointer;" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}', '${_esc(s.issn || "")}')">${_esc(s.name)}</span>
               ${s.isOa ? `<span class="scholar-pdf-badge">Open Access</span>` : ""}
               <span class="badge badge-slate" style="font-size:11px;">${_esc(s.type)}</span>
+              <span class="scholar-src-badge ${s.sourceTag === "OpenAlex" ? "is-oa" : "is-cr"}">${_esc(s.sourceTag || "OpenAlex")}</span>
             </div>
             <div class="scholar-meta-line" style="margin-top:3px;">
               ${s.publisher ? `Publisher: <strong>${_esc(s.publisher)}</strong>` : ""}${s.issn ? ` &nbsp;·&nbsp; ISSN: <code>${_esc(s.issn)}</code>` : ""}${s.country ? ` &nbsp;·&nbsp; ${_esc(s.country)}` : ""}
             </div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}')">Browse papers →</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}', '${_esc(s.issn || "")}')">Browse papers →</button>
         </div>
         <div class="scholar-metrics-strip">
-          <div class="scholar-metric-pill"><span>Indexed works</span><strong>${_fmtInt(s.worksCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>Total citations</span><strong>${_fmtInt(s.citedByCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>h-index</span><strong>${s.hIndex}</strong></div>
-          <div class="scholar-metric-pill"><span>2-yr mean citedness</span><strong>${s.meanCited2yr.toFixed(2)}</strong></div>
+          <div class="scholar-metric-pill"><span>Indexed works</span><strong>${s.worksCount !== null ? _fmtInt(s.worksCount) : "—"}</strong></div>
+          <div class="scholar-metric-pill"><span>${s.sourceTag === "Crossref" ? "Recent DOIs" : "Total citations"}</span><strong>${s.sourceTag === "Crossref" ? _fmtInt(s.currentDois || 0) : (s.citedByCount !== null ? _fmtInt(s.citedByCount) : "—")}</strong></div>
+          ${s.hIndex !== null ? `<div class="scholar-metric-pill"><span>h-index</span><strong>${s.hIndex}</strong></div>` : ""}
+          ${s.meanCited2yr > 0 ? `<div class="scholar-metric-pill"><span>2-yr mean citedness</span><strong>${s.meanCited2yr.toFixed(2)}</strong></div>` : ""}
         </div>
         <div class="scholar-action-bar">
-          <button type="button" class="scholar-act-btn" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}')">📄 Top papers in venue</button>
+          <button type="button" class="scholar-act-btn" onclick="drillDownScholarSource('${_esc(s.id)}', '${_esc(s.name)}', '${_esc(s.issn || "")}')">📄 Top papers in venue</button>
           ${s.homepage ? `<a class="scholar-act-link" href="${_esc(s.homepage)}" target="_blank" rel="noopener noreferrer">Venue homepage ↗</a>` : ""}
         </div>
       </article>
@@ -798,6 +1054,7 @@
     const host = document.getElementById("scholar-results-host");
     const statusEl = document.getElementById("scholar-results-status");
     const ctxEl = document.getElementById("scholar-context-banner");
+    const fbEl = document.getElementById("scholar-fallback-banner");
     const pagEl = document.getElementById("scholar-pagination-bar");
     if (!host) return;
 
@@ -820,21 +1077,37 @@
       }
     }
 
+    // Subtle non-blocking Failover Notice Banner (when OpenAlex throttled and backup APIs served live data!)
+    if (fbEl) {
+      if (SCHOLAR_STATE.fallbackUsed && SCHOLAR_STATE.fallbackNotice && !SCHOLAR_STATE.loading && !SCHOLAR_STATE.error) {
+        fbEl.style.display = "flex";
+        fbEl.innerHTML = `
+          <span>⚡ ${_esc(SCHOLAR_STATE.fallbackNotice)}</span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openScholarApiSettingsModal()">⚙️ API Settings</button>
+        `;
+      } else {
+        fbEl.style.display = "none";
+      }
+    }
+
     if (SCHOLAR_STATE.loading) {
-      if (statusEl) statusEl.textContent = "Searching OpenAlex scholarly index…";
+      if (statusEl) statusEl.textContent = "Querying live scholarly indexes (OpenAlex · Crossref · Europe PMC · ORCID)…";
       host.innerHTML = _renderSkeletonCards(5);
       if (pagEl) pagEl.innerHTML = "";
       return;
     }
 
     if (SCHOLAR_STATE.error) {
-      if (statusEl) statusEl.textContent = "Search unavailable";
+      if (statusEl) statusEl.textContent = "All providers unreachable";
       host.innerHTML = `
         <div class="scholar-empty-state is-error">
           <div style="font-size:28px; margin-bottom:6px;">⚠️</div>
-          <div style="font-weight:800; font-size:15px; color:#991b1b;">Unable to reach scholarly API</div>
-          <p style="font-size:13px; color:#7f1d1d; margin:6px 0 12px;">${_esc(SCHOLAR_STATE.error)}</p>
-          <button type="button" class="btn btn-primary btn-sm" onclick="runScholarSearch({ page: SCHOLAR_STATE.page })">↻ Retry search</button>
+          <div style="font-weight:800; font-size:15px; color:#991b1b;">Unable to reach scholarly APIs</div>
+          <p style="font-size:13px; color:#7f1d1d; margin:6px auto 14px; max-width:560px;">${_esc(SCHOLAR_STATE.error)}</p>
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="runScholarSearch({ page: SCHOLAR_STATE.page, forceLive: true })">↻ Retry live</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="openScholarApiSettingsModal()">⚙️ API Settings / Test</button>
+          </div>
         </div>
       `;
       if (pagEl) pagEl.innerHTML = "";
@@ -843,20 +1116,19 @@
 
     const hasQuery = Boolean(SCHOLAR_STATE.query.trim() || SCHOLAR_STATE.contextFilter || SCHOLAR_STATE.authorTopicId);
     if (!hasQuery) {
-      if (statusEl) statusEl.textContent = "Ready · Powered by OpenAlex & Crossref (250M+ indexed scholarly works)";
+      if (statusEl) statusEl.textContent = "Ready · Federated search across OpenAlex, Crossref, Europe PMC & ORCID";
       host.innerHTML = `
         <div class="scholar-empty-state">
           <div style="font-size:34px; margin-bottom:6px;">🔎</div>
           <div style="font-weight:800; font-size:16px; color:var(--text-main);">Discover Papers, Scientists, Research Topics &amp; Journals</div>
-          <p style="font-size:13px; color:var(--text-secondary); max-width:560px; margin:6px auto 14px; line-height:1.55;">
-            Search by keyword, paper title, <strong>DOI</strong> (e.g. <code>10.1038/s41467-026-73279-7</code>), <strong>arXiv ID</strong>, <strong>ORCID</strong>, or researcher name. Explore citation graphs, copy formatted BibTeX/APA/IEEE/Nature citations, and build your personal reading list.
+          <p style="font-size:13px; color:var(--text-secondary); max-width:580px; margin:6px auto 14px; line-height:1.55;">
+            Search by keyword, paper title, chemical formula (e.g. <code>Bi0.5Na0.5TiO3</code>), <strong>DOI</strong>, <strong>arXiv ID</strong>, <strong>ORCID</strong>, or scientist name. Multi-API automatic failover keeps results live across OpenAlex, Crossref, Europe PMC &amp; ORCID.
           </p>
           <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="triggerScholarSearchSubmit('Vu Tien Lam')">👤 Vu Tien Lam</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="triggerScholarSearchSubmit('Janus MoSSe monolayer')">Janus MoSSe monolayer</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="triggerScholarSearchSubmit('2D ferroelectric polarization Berry phase')">2D ferroelectric Berry phase</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="switchScholarMode('authors'); triggerScholarSearchSubmit('Seong Chu Lim')">👤 Scientist: Seong Chu Lim</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="switchScholarMode('topics'); triggerScholarSearchSubmit('Two-dimensional materials')">🧭 Topic: 2D Materials</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="switchScholarMode('sources'); triggerScholarSearchSubmit('Nature Communications')">📰 Venue: Nature Communications</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="triggerScholarSearchSubmit('First-principles calculation of the impact of interstitial point defects on the Bi0.5Na0.5TiO3 (110) surface')">Bi0.5Na0.5TiO3 (110) DFT</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchScholarMode('sources'); triggerScholarSearchSubmit('Applied Surface Science')">📰 Journal: Applied Surface Science</button>
           </div>
         </div>
       `;
@@ -864,13 +1136,13 @@
       return;
     }
 
-    if (!SCHOLAR_STATE.results.length) {
+    if (!SCHOLAR_STATE.results.length && !SCHOLAR_STATE.matchingProfiles.length) {
       if (statusEl) statusEl.textContent = "0 results found";
       host.innerHTML = `
         <div class="scholar-empty-state">
           <div style="font-size:28px; margin-bottom:6px;">📭</div>
           <div style="font-weight:800; font-size:15px; color:var(--text-main);">No matching results found</div>
-          <p style="font-size:13px; color:var(--text-secondary); margin:6px 0 12px;">Try broader keywords, switch entity tabs, or relax the year / Open Access filters.</p>
+          <p style="font-size:13px; color:var(--text-secondary); margin:6px 0 12px;">Try broader keywords, switch entity tabs, or relax the date / Open Access filters.</p>
           <button type="button" class="btn btn-outline btn-sm" onclick="setScholarYearPreset('any'); setScholarOaOnly(false); setScholarDocType('all');">Reset filters</button>
         </div>
       `;
@@ -881,14 +1153,16 @@
     const totalPages = Math.max(1, Math.min(200, Math.ceil(SCHOLAR_STATE.totalCount / SCHOLAR_STATE.perPage)));
     if (statusEl) {
       const qVal = SCHOLAR_STATE.query.trim();
+      const srcStr = SCHOLAR_STATE.lastLiveSources.length ? ` · Sources: <strong>${_esc(SCHOLAR_STATE.lastLiveSources.join(", "))}</strong>` : "";
       const arxivLink = qVal && SCHOLAR_STATE.mode === "papers"
-        ? ` &nbsp;·&nbsp; <a href="https://arxiv.org/search/?query=${encodeURIComponent(qVal)}&searchtype=all&order=-announced_date_first" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:700; text-decoration:none;">arXiv latest preprints ↗</a>`
+        ? ` &nbsp;·&nbsp; <a href="https://arxiv.org/search/?query=${encodeURIComponent(qVal)}&searchtype=all&order=-announced_date_first" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:700; text-decoration:none;">arXiv preprints ↗</a>`
         : "";
-      statusEl.innerHTML = `About <strong>${_fmtInt(SCHOLAR_STATE.totalCount)}</strong> results &nbsp;·&nbsp; Page <strong>${SCHOLAR_STATE.page}</strong> of ${_fmtInt(totalPages)}${arxivLink}`;
+      statusEl.innerHTML = `About <strong>${_fmtInt(SCHOLAR_STATE.totalCount)}</strong> results &nbsp;·&nbsp; Page <strong>${SCHOLAR_STATE.page}</strong> of ${_fmtInt(totalPages)}${srcStr}${arxivLink}`;
     }
 
     if (SCHOLAR_STATE.mode === "papers") {
-      host.innerHTML = SCHOLAR_STATE.results.map(_renderPaperCard).join("");
+      const profHtml = _renderMatchingProfilesBanner(SCHOLAR_STATE.matchingProfiles);
+      host.innerHTML = profHtml + SCHOLAR_STATE.results.map(_renderPaperCard).join("");
     } else if (SCHOLAR_STATE.mode === "authors") {
       host.innerHTML = SCHOLAR_STATE.results.map(_renderAuthorCard).join("");
     } else if (SCHOLAR_STATE.mode === "topics") {
@@ -976,7 +1250,7 @@
     }
   }
 
-  // ---------- Author Profile Slide-Over Drawer + Yearly Trend SVG Chart ----------
+  // ---------- Author Profile Slide-Over Drawer (OpenAlex + ORCID Fallback) ----------
 
   async function openScholarAuthorProfile(authorId) {
     const drawer = document.getElementById("scholar-author-drawer");
@@ -984,15 +1258,15 @@
     if (!drawer || !body) return;
     drawer.classList.add("open");
     body.innerHTML = `<div style="padding:20px;">${_renderSkeletonCards(3)}</div>`;
+    const hintAuthor = SCHOLAR_STATE.resultsById.get(authorId) || null;
     try {
-      const profile = await ScholarService.getAuthorProfile(authorId);
+      const profile = await ScholarService.getAuthorProfile(authorId, hintAuthor);
       if (!profile) {
-        body.innerHTML = `<div class="scholar-empty-state">Author profile not found.</div>`;
+        body.innerHTML = `<div class="scholar-empty-state">Author profile could not be loaded.</div>`;
         return;
       }
       SCHOLAR_STATE.activeAuthorProfile = profile;
-      SCHOLAR_STATE.authorPapersTab = "top";
-      // Cache author's works so Cite & Save buttons work seamlessly
+      SCHOLAR_STATE.authorPapersTab = profile.author.sourceTag === "ORCID" ? "recent" : "top";
       [...profile.topWorks, ...profile.recentWorks].forEach(w => {
         if (w && w.id) SCHOLAR_STATE.resultsById.set(w.id, w);
       });
@@ -1007,24 +1281,25 @@
     _renderAuthorProfileDrawer();
   }
 
-  function _renderAuthorTrendSvg(countsByYear) {
+  function _renderAuthorTrendSvg(countsByYear, mode = "citations") {
     const rows = (countsByYear || []).slice(-10);
-    if (!rows.length) return `<div style="font-size:12px; color:var(--text-muted);">No yearly citation trend data available.</div>`;
+    if (!rows.length) return `<div style="font-size:12px; color:var(--text-muted);">No yearly trend data available.</div>`;
+    const field = mode === "publications" ? "works_count" : "cited_by_count";
     const W = 520, H = 148, padL = 42, padR = 14, padT = 16, padB = 26;
     const plotW = W - padL - padR, plotH = H - padT - padB;
-    const maxC = Math.max(1, ...rows.map(r => Number(r.cited_by_count || 0)));
+    const maxV = Math.max(1, ...rows.map(r => Number(r[field] || 0)));
     const barW = Math.max(12, Math.min(34, (plotW / rows.length) * 0.62));
     const step = plotW / rows.length;
 
     const bars = rows.map((r, i) => {
-      const c = Number(r.cited_by_count || 0);
-      const h = (c / maxC) * plotH;
+      const c = Number(r[field] || 0);
+      const h = (c / maxV) * plotH;
       const x = padL + i * step + (step - barW) / 2;
       const y = padT + plotH - h;
       return `
         <g>
           <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1.5, h).toFixed(1)}" rx="3" fill="#b45309" opacity="0.86">
-            <title>${r.year}: ${_fmtInt(c)} citations, ${r.works_count || 0} publications</title>
+            <title>${r.year}: ${_fmtInt(r.works_count || 0)} publications, ${_fmtInt(r.cited_by_count || 0)} citations</title>
           </rect>
           <text x="${(x + barW / 2).toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="middle" font-size="10" fill="#64748b">${r.year}</text>
           ${c > 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(11, y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#78350f">${c >= 1000 ? (c / 1000).toFixed(1) + "k" : c}</text>` : ""}
@@ -1033,10 +1308,10 @@
     }).join("");
 
     return `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%; max-width:540px; height:auto; display:block;" role="img" aria-label="Yearly citations bar chart">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%; max-width:540px; height:auto; display:block;" role="img" aria-label="Yearly scholarly trend chart">
         <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
         <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1"/>
-        <text x="${padL - 5}" y="${padT + 8}" text-anchor="end" font-size="9.5" fill="#64748b">${maxC >= 1000 ? (maxC / 1000).toFixed(1) + "k" : maxC}</text>
+        <text x="${padL - 5}" y="${padT + 8}" text-anchor="end" font-size="9.5" fill="#64748b">${maxV >= 1000 ? (maxV / 1000).toFixed(1) + "k" : maxV}</text>
         <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" font-size="9.5" fill="#64748b">0</text>
         ${bars}
       </svg>
@@ -1047,37 +1322,43 @@
     const body = document.getElementById("scholar-author-drawer-body");
     const prof = SCHOLAR_STATE.activeAuthorProfile;
     if (!body || !prof) return;
-    const { author, topWorks, recentWorks, coAuthors } = prof;
+    const { author, topWorks, recentWorks, coAuthors, metricChartMode } = prof;
     const worksList = SCHOLAR_STATE.authorPapersTab === "recent" ? recentWorks : topWorks;
+    const chartTitle = metricChartMode === "publications" ? "Publications per year (ORCID verified)" : "Citations per year (last 10 years)";
 
     body.innerHTML = `
       <div class="scholar-author-prof-head">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <h3 style="margin:0; font-size:19px; font-weight:800; color:var(--text-main);">${_esc(author.name)}</h3>
           ${author.orcid ? `<a class="scholar-orcid-badge" href="https://orcid.org/${_esc(author.orcid)}" target="_blank" rel="noopener noreferrer">ORCID ${_esc(author.orcid)} ↗</a>` : ""}
+          <span class="scholar-src-badge ${author.sourceTag === "OpenAlex" ? "is-oa" : "is-orcid"}">${_esc(author.sourceTag || "OpenAlex")}</span>
         </div>
         <div style="font-size:13px; color:var(--text-secondary); margin-top:4px;">
           ${author.institution ? `🏛️ ${_esc(author.institution)}` : "Institution not listed"}${author.country ? ` (${_esc(author.country)})` : ""}
         </div>
         <div class="scholar-metrics-strip" style="margin-top:10px;">
-          <div class="scholar-metric-pill"><span>Publications</span><strong>${_fmtInt(author.worksCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>Total citations</span><strong>${_fmtInt(author.citedByCount)}</strong></div>
-          <div class="scholar-metric-pill"><span>h-index</span><strong>${author.hIndex}</strong></div>
-          <div class="scholar-metric-pill"><span>i10-index</span><strong>${author.i10Index}</strong></div>
+          <div class="scholar-metric-pill"><span>Publications</span><strong>${author.worksCount !== null ? _fmtInt(author.worksCount) : "—"}</strong></div>
+          <div class="scholar-metric-pill"><span>Total citations</span><strong>${author.citedByCount !== null ? _fmtInt(author.citedByCount) : "—"}</strong></div>
+          <div class="scholar-metric-pill"><span>h-index</span><strong>${author.hIndex !== null ? author.hIndex : "—"}</strong></div>
+          <div class="scholar-metric-pill"><span>i10-index</span><strong>${author.i10Index !== null ? author.i10Index : "—"}</strong></div>
         </div>
       </div>
 
       <div class="scholar-drawer-section">
-        <div class="scholar-drawer-sec-title">Citations per year (last 10 years)</div>
-        ${_renderAuthorTrendSvg(author.countsByYear)}
+        <div class="scholar-drawer-sec-title">${chartTitle}</div>
+        ${_renderAuthorTrendSvg(author.countsByYear, metricChartMode)}
       </div>
 
       ${coAuthors.length ? `
         <div class="scholar-drawer-section">
           <div class="scholar-drawer-sec-title">Frequent co-authors</div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            ${coAuthors.map(c => `
+            ${coAuthors.map(c => c.id ? `
               <button type="button" class="scholar-coauthor-chip" onclick="openScholarAuthorProfile('${_esc(c.id)}')" title="${_esc(c.institution || "")}">
+                ${_esc(c.name)} <span class="scholar-co-cnt">${c.count}</span>
+              </button>
+            ` : `
+              <button type="button" class="scholar-coauthor-chip" onclick="closeScholarDrawer('scholar-author-drawer'); triggerScholarSearchSubmit('${_esc(c.name)}')">
                 ${_esc(c.name)} <span class="scholar-co-cnt">${c.count}</span>
               </button>
             `).join("")}
@@ -1087,7 +1368,7 @@
 
       <div class="scholar-drawer-section">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
-          <div class="scholar-drawer-sec-title" style="margin:0;">Publications</div>
+          <div class="scholar-drawer-sec-title" style="margin:0;">Publications (${worksList.length})</div>
           <div style="display:flex; gap:5px;">
             <button type="button" class="scholar-act-btn ${SCHOLAR_STATE.authorPapersTab === "top" ? "is-saved" : ""}" onclick="switchScholarAuthorWorksTab('top')">Most cited</button>
             <button type="button" class="scholar-act-btn ${SCHOLAR_STATE.authorPapersTab === "recent" ? "is-saved" : ""}" onclick="switchScholarAuthorWorksTab('recent')">Most recent</button>
@@ -1113,7 +1394,7 @@
     if (!w) return;
     const { saved } = ScholarService.toggleSaveWork(w);
     _syncLibraryCountBadge();
-    const btn = document.getElementById(`sc-save-btn-${workId}`);
+    const btn = document.getElementById(`sc-save-btn-${_domKey(workId)}`);
     if (btn) {
       btn.classList.toggle("is-saved", saved);
       btn.textContent = saved ? "★ Saved" : "☆ Save to Library";
@@ -1141,8 +1422,9 @@
   }
 
   function saveScholarLibraryNote(workId) {
-    const noteEl = document.getElementById(`sclib-note-${workId}`);
-    const tagsEl = document.getElementById(`sclib-tags-${workId}`);
+    const key = _domKey(workId);
+    const noteEl = document.getElementById(`sclib-note-${key}`);
+    const tagsEl = document.getElementById(`sclib-tags-${key}`);
     ScholarService.updateLibraryMeta(workId, {
       note: noteEl ? noteEl.value : "",
       tags: tagsEl ? tagsEl.value : ""
@@ -1205,30 +1487,33 @@
       return;
     }
 
-    body.innerHTML = filtered.map(w => `
-      <div class="scholar-lib-item">
-        <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
-          <a class="scholar-paper-title" style="font-size:14px;" href="${_esc(w.landingUrl || "#")}" target="_blank" rel="noopener noreferrer">${_esc(w.title)}</a>
-          <button type="button" class="castep-job-icon-btn del" onclick="handleToggleSaveScholarWork('${_esc(w.id)}')" title="Remove from library">✕</button>
-        </div>
-        <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">
-          ${_esc((w.authors || []).slice(0, 4).map(a => a.name).join(", "))}${w.venue ? ` · <em>${_esc(w.venue)}</em>` : ""}${w.year ? ` (${w.year})` : ""}
-        </div>
-        <div style="display:grid; grid-template-columns:1fr; gap:6px; margin-top:8px;">
-          <input type="text" id="sclib-tags-${_esc(w.id)}" class="form-input" style="font-size:12px; padding:5px 8px;"
-            value="${_esc((w.tags || []).join(", "))}" placeholder="Tags (comma-separated, e.g. 2D, DFT, Ferroelectric)" />
-          <textarea id="sclib-note-${_esc(w.id)}" class="form-input" rows="2" style="font-size:12px; padding:5px 8px;"
-            placeholder="Personal reading notes...">${_esc(w.note || "")}</textarea>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:7px; flex-wrap:wrap;">
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="scholar-act-btn" onclick="openScholarCiteModal('${_esc(w.id)}')">❞ Cite</button>
-            ${w.pdfUrl ? `<a class="scholar-pdf-badge" href="${_esc(w.pdfUrl)}" target="_blank" rel="noopener noreferrer">[PDF]</a>` : ""}
+    body.innerHTML = filtered.map(w => {
+      const key = _domKey(w.id);
+      return `
+        <div class="scholar-lib-item">
+          <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+            <a class="scholar-paper-title" style="font-size:14px;" href="${_esc(w.landingUrl || "#")}" target="_blank" rel="noopener noreferrer">${_richHtml(w.rawTitle || w.title)}</a>
+            <button type="button" class="castep-job-icon-btn del" onclick="handleToggleSaveScholarWork('${_esc(w.id)}')" title="Remove from library">✕</button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveScholarLibraryNote('${_esc(w.id)}')">Save note</button>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">
+            ${_esc((w.authors || []).slice(0, 4).map(a => a.name).join(", "))}${w.venue ? ` · <em>${_esc(w.venue)}</em>` : ""}${w.year ? ` (${w.year})` : ""}
+          </div>
+          <div style="display:grid; grid-template-columns:1fr; gap:6px; margin-top:8px;">
+            <input type="text" id="sclib-tags-${key}" class="form-input" style="font-size:12px; padding:5px 8px;"
+              value="${_esc((w.tags || []).join(", "))}" placeholder="Tags (comma-separated, e.g. 2D, DFT, Ferroelectric)" />
+            <textarea id="sclib-note-${key}" class="form-input" rows="2" style="font-size:12px; padding:5px 8px;"
+              placeholder="Personal reading notes...">${_esc(w.note || "")}</textarea>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:7px; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="scholar-act-btn" onclick="openScholarCiteModal('${_esc(w.id)}')">❞ Cite</button>
+              ${w.pdfUrl ? `<a class="scholar-pdf-badge" href="${_esc(w.pdfUrl)}" target="_blank" rel="noopener noreferrer">[PDF]</a>` : ""}
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveScholarLibraryNote('${_esc(w.id)}')">Save note</button>
+          </div>
         </div>
-      </div>
-    `).join("");
+      `;
+    }).join("");
   }
 
   function initScholarSearchTab() {
@@ -1240,10 +1525,13 @@
     renderScholarHistoryChips();
     if (!SCHOLAR_STATE.initialized) {
       SCHOLAR_STATE.initialized = true;
+      if (ScholarService && typeof ScholarService.onProviderStatusChange === "function") {
+        ScholarService.onProviderStatusChange(_updateLiveSyncBadge);
+      }
       renderScholarResultsArea();
-      // Background check any saved research alerts on first visit to Scholar Search!
+      // Throttled background alert check (15-min cooldown, never bursts parallel requests!)
       if (ScholarService.loadAlerts().length) {
-        refreshAllScholarAlerts({ silent: true });
+        refreshAllScholarAlerts({ silent: true, autoTriggered: true });
       }
     }
   }
@@ -1260,6 +1548,9 @@
   global.setScholarLiveMultiSource = setScholarLiveMultiSource;
   global.setScholarAutoRefresh = setScholarAutoRefresh;
   global.forceRefreshScholarLive = forceRefreshScholarLive;
+  global.openScholarApiSettingsModal = openScholarApiSettingsModal;
+  global.saveScholarApiSettingsFromUI = saveScholarApiSettingsFromUI;
+  global.runScholarConnectionTest = runScholarConnectionTest;
   global.toggleScholarAlertsPanel = toggleScholarAlertsPanel;
   global.watchCurrentScholarQuery = watchCurrentScholarQuery;
   global.refreshAllScholarAlerts = refreshAllScholarAlerts;
@@ -1273,6 +1564,8 @@
   global.drillDownScholarSource = drillDownScholarSource;
   global.renderScholarHistoryChips = renderScholarHistoryChips;
   global.toggleScholarAbstract = toggleScholarAbstract;
+  global.toggleScholarMoreAuthors = toggleScholarMoreAuthors;
+  global.fetchScholarCardAbstract = fetchScholarCardAbstract;
   global.openScholarCiteModal = openScholarCiteModal;
   global.switchScholarCiteFormat = switchScholarCiteFormat;
   global.enrichActiveCiteWithCrossref = enrichActiveCiteWithCrossref;
