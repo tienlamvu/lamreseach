@@ -22689,8 +22689,15 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 720px) {
+  .castep-tb-row.castep-tb-footer .castep-tb-actions,
+  .castep-tb-footer .castep-tb-footer-right {
+    flex-wrap: wrap;
+  }
 }
 .castep-plot-toolbar:not(.castep-plot-dock) .castep-tb-row.castep-tb-footer {
   border-bottom-left-radius: 9px;
@@ -22771,7 +22778,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 #castep-spin-matrix-card .btn-sm,
 .castep-adv-toggle-btn {
   height: 28px !important;
-  padding: 0 8px !important;
+  padding: 0 7px !important;
   font-size: 11px !important;
   font-weight: 700 !important;
   border-radius: 6px !important;
@@ -22780,6 +22787,10 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   gap: 3px !important;
   line-height: 1 !important;
   white-space: nowrap;
+}
+#castep-tr-adv-drawer .castep-ctrl-pill {
+  padding: 2px 5px !important;
+  gap: 3px !important;
 }
 .castep-plot-toolbar .castep-ctrl-pill .btn-sm {
   height: 24px !important;
@@ -23154,24 +23165,29 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 .castep-aimd-view-bar {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding: 2px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .castep-aimd-view-btn {
   border: 1px solid transparent;
   background: transparent;
   color: #475569;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: 6px;
-  font-size: 11.4px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.14s ease;
+}
+@media (max-width: 920px) {
+  .castep-aimd-view-bar {
+    flex-wrap: wrap;
+  }
 }
 .castep-aimd-view-btn:hover {
   color: #0f172a;

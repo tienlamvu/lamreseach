@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=364"
-    onerror="this.href='/static/styles.css?v=364'" />
+  <link rel="stylesheet" href="styles.css?v=365"
+    onerror="this.href='/static/styles.css?v=365'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2314,6 +2314,22 @@
                     class="castep-input-sm" style="width:40px;" oninput="updateCastepPlotStyleFromUI()" />
                 </span>
                 <span class="castep-ctrl-pill">
+                  <label class="castep-field-lbl">DPI:</label>
+                  <select id="castep-ps-dpi" class="castep-input" style="font-weight:700;"
+                    onchange="updateCastepPlotStyleFromUI()"
+                    title="Native resolution for Copy HD Image &amp; PNG Export">
+                    <option value="3">300 DPI</option>
+                    <option value="4" selected>400 DPI</option>
+                    <option value="6">600 DPI</option>
+                  </select>
+                  <label class="castep-chk-lbl">
+                    <input id="castep-ps-bold-axes" type="checkbox" checked onchange="updateCastepPlotStyleFromUI()" />
+                    Bold
+                  </label>
+                </span>
+              </div>
+              <div class="castep-tb-row">
+                <span class="castep-ctrl-pill">
                   <label class="castep-field-lbl">Border:</label>
                   <input id="castep-ps-border-w" type="number" min="0.8" max="3.5" step="0.2" value="1.8"
                     class="castep-input-sm" style="width:40px;" oninput="updateCastepPlotStyleFromUI()" />
@@ -2338,20 +2354,6 @@
                     <option value="#000000">Black</option>
                     <option value="#1e293b">Slate</option>
                   </select>
-                </span>
-                <span class="castep-ctrl-pill">
-                  <label class="castep-field-lbl">DPI:</label>
-                  <select id="castep-ps-dpi" class="castep-input" style="font-weight:700;"
-                    onchange="updateCastepPlotStyleFromUI()"
-                    title="Native resolution for Copy HD Image &amp; PNG Export">
-                    <option value="3">300 DPI</option>
-                    <option value="4" selected>400 DPI</option>
-                    <option value="6">600 DPI</option>
-                  </select>
-                  <label class="castep-chk-lbl">
-                    <input id="castep-ps-bold-axes" type="checkbox" checked onchange="updateCastepPlotStyleFromUI()" />
-                    Bold
-                  </label>
                 </span>
               </div>
             </div>
@@ -4041,23 +4043,23 @@
               <!-- PLOT 1 DOCK: Band-Edge Effective Mass Fits (All Fit Controls on 1 Single Line Directly Above Plot 1!) -->
               <div class="castep-plot-toolbar castep-plot-dock">
                 <div class="castep-tb-row">
-                  <span class="castep-dock-title" style="font-size:11.5px;">📈 m* Fit</span>
+                  <span class="castep-dock-title" style="font-size:11.5px;" title="Band-Edge Effective Mass Fits">📈 m*</span>
                   <span class="castep-ctrl-pill">
                     <label class="castep-field-lbl">Dim:</label>
-                    <select id="castep-tr-dim" class="castep-input" style="font-weight:700; max-width:66px;"
+                    <select id="castep-tr-dim" class="castep-input" style="font-weight:700; max-width:52px;"
                       onchange="renderCastepTransportPane()">
                       <option value="auto" selected>Auto</option>
                       <option value="2d">2D Slab</option>
                       <option value="3d">3D Bulk</option>
                     </select>
                     <label class="castep-field-lbl">Spin:</label>
-                    <select id="castep-tr-spin" class="castep-input" style="max-width:56px;" onchange="renderCastepTransportPane()">
+                    <select id="castep-tr-spin" class="castep-input" style="max-width:46px;" onchange="renderCastepTransportPane()">
                       <option value="auto" selected>Auto</option>
                       <option value="0">↑(α)</option>
                       <option value="1">↓(β)</option>
                     </select>
                     <label class="castep-field-lbl">Fit:</label>
-                    <select id="castep-tr-fit-model" class="castep-input" style="font-weight:700; max-width:80px;"
+                    <select id="castep-tr-fit-model" class="castep-input" style="font-weight:700; max-width:68px;"
                       onchange="renderCastepTransportPane()">
                       <option value="auto" selected>Parabolic</option>
                       <option value="parabolic_sym">Sym Parab.</option>
@@ -4068,14 +4070,14 @@
                   <span class="castep-ctrl-pill">
                     <label class="castep-field-lbl" title="k-space fitting window Δk (Å⁻¹) around CBM/VBM">Δk:</label>
                     <input type="number" id="castep-tr-fit-dk" class="castep-input-sm" value="0.16" step="0.02"
-                      min="0.04" max="0.50" style="width:42px;" onchange="renderCastepTransportPane()" />
+                      min="0.04" max="0.50" style="width:34px;" onchange="renderCastepTransportPane()" />
                     <label class="castep-field-lbl" title="Minimum DFT k-points per branch fit">Pts:</label>
                     <input type="number" id="castep-tr-fit-pts" class="castep-input-sm" value="4" step="1" min="3"
-                      max="10" style="width:34px;" onchange="renderCastepTransportPane()" />
+                      max="10" style="width:28px;" onchange="renderCastepTransportPane()" />
                     <label class="castep-field-lbl"
                       title="Energy window ΔE (eV) above CBM / below VBM for Direct DFT DOS Effective Mass integration">ΔE:</label>
                     <input type="number" id="castep-tr-dos-win" class="castep-input-sm" value="0.40" step="0.05"
-                      min="0.12" max="1.20" style="width:42px;" onchange="renderCastepTransportPane()" />
+                      min="0.12" max="1.20" style="width:34px;" onchange="renderCastepTransportPane()" />
                   </span>
                   <div class="castep-tb-actions">
                     <button type="button" class="btn btn-outline btn-sm pd-legend-toggle-btn is-on"
@@ -4128,7 +4130,7 @@
                       title="Copy FULL Transport &amp; Drude Figure (400–600 DPI)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="copyCastepPlotData('transport', 'full')"
-                      title="Copy FULL Effective Mass, Mobility &amp; Drude Report (TSV → Excel / OriginPro)">📋 Copy Data</button>
+                      title="Copy FULL Effective Mass, Mobility &amp; Drude Report (TSV → Excel / OriginPro)">📋 Data</button>
                     <details class="castep-export-menu">
                       <summary title="Export PNG, CSV or Multi-Tab Excel">⬇ Export</summary>
                       <div class="castep-export-popover">
@@ -4180,19 +4182,19 @@
                     <span id="castep-tr-c2d-wrap" class="castep-ctrl-pill">
                       <label class="castep-field-lbl" title="2D In-plane Elastic Modulus C2D (N/m = J/m²)">C<sub>2D</sub>:</label>
                       <input type="number" id="castep-tr-c2d" class="castep-input-sm" value="240" step="10" min="5"
-                        max="2000" style="width:54px;" onchange="renderCastepTransportPane()" />
+                        max="2000" style="width:44px;" onchange="renderCastepTransportPane()" />
                     </span>
                     <span id="castep-tr-c3d-wrap" class="castep-ctrl-pill" style="display:none;">
                       <label class="castep-field-lbl" title="3D Longitudinal Elastic Constant C3D (GPa)">C<sub>3D</sub>:</label>
                       <input type="number" id="castep-tr-c3d" class="castep-input-sm" value="160" step="10" min="5"
-                        max="1500" style="width:54px;" onchange="renderCastepTransportPane()" />
+                        max="1500" style="width:44px;" onchange="renderCastepTransportPane()" />
                     </span>
                     <span class="castep-ctrl-pill">
                       <label class="castep-field-lbl" title="Acoustic Deformation Potential E1,e / E1,h (eV)">E<sub>1</sub> e/h:</label>
                       <input type="number" id="castep-tr-e1e" class="castep-input-sm" value="5.5" step="0.5" min="0.2"
-                        max="40" style="width:54px;" title="Electron E1,e (eV)" onchange="renderCastepTransportPane()" />
+                        max="40" style="width:42px;" title="Electron E1,e (eV)" onchange="renderCastepTransportPane()" />
                       <input type="number" id="castep-tr-e1h" class="castep-input-sm" value="4.5" step="0.5" min="0.2"
-                        max="40" style="width:54px;" title="Hole E1,h (eV)" onchange="renderCastepTransportPane()" />
+                        max="40" style="width:42px;" title="Hole E1,h (eV)" onchange="renderCastepTransportPane()" />
                     </span>
                     <span class="castep-ctrl-pill">
                       <label class="castep-chk-lbl"
@@ -4200,23 +4202,23 @@
                         <input type="checkbox" id="castep-tr-use-odp" checked onchange="renderCastepTransportPane()" /> ODP:
                       </label>
                       <input type="number" id="castep-tr-dope" class="castep-input-sm" value="4.2" step="0.3" min="0"
-                        max="40" style="width:54px;" title="Electron Optical Deformation Potential D_op,e (eV/Å)"
+                        max="40" style="width:42px;" title="Electron Optical Deformation Potential D_op,e (eV/Å)"
                         onchange="renderCastepTransportPane()" />
                       <input type="number" id="castep-tr-doph" class="castep-input-sm" value="5.5" step="0.3" min="0"
-                        max="40" style="width:54px;" title="Hole Optical Deformation Potential D_op,h (eV/Å)"
+                        max="40" style="width:42px;" title="Hole Optical Deformation Potential D_op,h (eV/Å)"
                         onchange="renderCastepTransportPane()" />
                     </span>
                     <span class="castep-ctrl-pill">
                       <label class="castep-field-lbl" title="Static &amp; High-Freq Dielectric Constants">ε<sub>0</sub>/ε<sub>∞</sub>:</label>
                       <input type="number" id="castep-tr-eps0" class="castep-input-sm" value="12.0" step="0.5" min="1.1"
-                        max="300" style="width:50px;" title="Static ε0"
+                        max="300" style="width:42px;" title="Static ε0"
                         onchange="window._castepTransportCustomState.userEditedEps=true; renderCastepTransportPane()" />
                       <input type="number" id="castep-tr-eps-inf" class="castep-input-sm" value="10.5" step="0.5"
-                        min="1.0" max="200" style="width:50px;" title="Optical ε∞"
+                        min="1.0" max="200" style="width:42px;" title="Optical ε∞"
                         onchange="window._castepTransportCustomState.userEditedEps=true; renderCastepTransportPane()" />
                       <label class="castep-field-lbl" title="LO Phonon Energy ħωLO (eV)">ħω<sub>LO</sub>:</label>
                       <input type="number" id="castep-tr-wlo" class="castep-input-sm" value="0.048" step="0.005"
-                        min="0.008" max="0.25" style="width:56px;" onchange="renderCastepTransportPane()" />
+                        min="0.008" max="0.25" style="width:46px;" onchange="renderCastepTransportPane()" />
                     </span>
                     <span class="castep-ctrl-pill">
                       <label class="castep-chk-lbl" title="Polar Optical Phonon (Fröhlich) scattering">
@@ -4227,7 +4229,7 @@
                       </label>
                       <label class="castep-field-lbl" title="log10 Ionized Impurity density Ni">logN<sub>i</sub>:</label>
                       <input type="number" id="castep-tr-ni-exp" class="castep-input-sm" value="11.0" step="0.5" min="8"
-                        max="21" style="width:48px;" onchange="renderCastepTransportPane()" />
+                        max="21" style="width:40px;" onchange="renderCastepTransportPane()" />
                     </span>
                   </div>
                   <div class="castep-tb-row">
@@ -4445,7 +4447,7 @@
                       title="Copy FULL Spin DOS &amp; Polarization Figure (400–600 DPI)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="copyCastepPlotData('stoner', 'dos')"
-                      title="Copy Spin DOS, P(E), M(E) &amp; I·D(E) Data (TSV)">📋 Copy Data</button>
+                      title="Copy Spin DOS, P(E), M(E) &amp; I·D(E) Data (TSV)">📋 Data</button>
                     <details class="castep-export-menu">
                       <summary title="Export PNG figure">⬇ Export</summary>
                       <div class="castep-export-popover">
@@ -4686,8 +4688,7 @@
                         id="castep-pot-flipz" onchange="renderCastepPotentialPane()" /> Flip z</label>
                     <label class="castep-chk-lbl"
                       title="Draw atomic slab side-view schematic &amp; built-in electric field E_in arrow"><input
-                        type="checkbox" id="castep-pot-inset" checked onchange="renderCastepPotentialPane()" /> <span>Crystal
-                      Inset &amp; E<sub>in</sub></span></label>
+                        type="checkbox" id="castep-pot-inset" checked onchange="renderCastepPotentialPane()" /> <span>Slab &amp; E<sub>in</sub></span></label>
                     <label class="castep-chk-lbl"
                       title="Show Fermi level E_F and left/right vacuum level guidelines"><input type="checkbox"
                         id="castep-pot-guides" checked onchange="renderCastepPotentialPane()" /> <span>E<sub>F</sub> &amp;
@@ -4695,7 +4696,7 @@
                     <span class="castep-pill-sep"></span>
                     <label class="castep-field-lbl" for="castep-pot-fix"
                       title="Correct residual electric-field vacuum slopes & remove periodic sawtooth / Gibbs ringing near boundaries">Vac Fix:</label>
-                    <select id="castep-pot-fix" class="castep-input" style="max-width:154px; font-weight:600;"
+                    <select id="castep-pot-fix" class="castep-input" style="max-width:128px; font-weight:600;"
                       onchange="renderCastepPotentialPane()">
                       <option value="off" selected>Off (Raw)</option>
                       <option value="flat">🧹 Flat + Anti-Ring</option>
@@ -4704,13 +4705,13 @@
                     </select>
                   </span>
                   <span class="castep-ctrl-pill" style="margin-left:auto;">
-                    <label class="castep-field-lbl" for="castep-pot-shift" title="Manual circular phase shift along z (%)">Shift Δz (%):</label>
+                    <label class="castep-field-lbl" for="castep-pot-shift" title="Manual circular phase shift along z (%)">Δz (%):</label>
                     <input type="number" id="castep-pot-shift" class="castep-input-sm" value="0" min="-100" max="100"
-                      step="5" style="width:46px;" onchange="renderCastepPotentialPane()" />
+                      step="5" style="width:42px;" onchange="renderCastepPotentialPane()" />
                     <span class="castep-pill-sep"></span>
                     <label class="castep-field-lbl" for="castep-pot-teff" title="Effective 2D slab thickness t_eff (Å)">t<sub>eff</sub> (Å):</label>
                     <input type="number" id="castep-pot-teff" class="castep-input-sm" step="0.1" min="0.5" max="100"
-                      placeholder="Auto" style="width:54px;" onchange="renderCastepPotentialPane()" />
+                      placeholder="Auto" style="width:46px;" onchange="renderCastepPotentialPane()" />
                     <span class="castep-pill-sep"></span>
                     <label class="castep-field-lbl" for="castep-pot-color">Color:</label>
                     <input type="color" id="castep-pot-color" value="#7c5cb8"
@@ -4729,7 +4730,7 @@
                       onclick="copyCastepCanvasHD('castep-potential-canvas', 'Electrostatic Potential &amp; Polarization')"
                       title="Copy HD Publication Figure (400–600 DPI)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm"
-                      onclick="copyCastepPotentialTSV()" title="Copy V(z) / Polarization table as TSV">📋 Copy Data</button>
+                      onclick="copyCastepPotentialTSV()" title="Copy V(z) / Polarization table as TSV">📋 Data</button>
                     <details class="castep-export-menu">
                       <summary title="Export PNG, CSV or Multi-Tab Excel">⬇ Export</summary>
                       <div class="castep-export-popover">
@@ -4930,16 +4931,16 @@
                     <span class="castep-pair">
                       <label class="castep-field-lbl" title="Isovalue (e/Å³)">Iso:</label>
                       <input type="number" id="castep-chdiff-isoval" class="castep-input-sm" value="0.018" min="0.0005"
-                        max="1.500" step="0.002" style="width:50px;" onchange="syncChdiffIsoval(this.value)" />
+                        max="1.500" step="0.002" style="width:42px;" onchange="syncChdiffIsoval(this.value)" />
                     </span>
                     <span class="castep-pill-sep"></span>
-                    <select id="castep-chdiff-cloud-style" class="castep-input" style="max-width:102px;"
+                    <select id="castep-chdiff-cloud-style" class="castep-input" style="max-width:86px;"
                       onchange="syncChdiffCloudStyle(this.value)" title="3D Isosurface rendering style">
                       <option value="mesh">💎 Smooth 3D</option>
                       <option value="shaded">🫧 Shaded Iso</option>
                       <option value="clouds">☁️ Soft Clouds</option>
                     </select>
-                    <select id="castep-chdiff-supercell" class="castep-input" style="max-width:74px;"
+                    <select id="castep-chdiff-supercell" class="castep-input" style="max-width:62px;"
                       onchange="CASTEP_STUDIO_STATE.chdiffState.supercell=this.value; renderCastepChdiffPlots();"
                       title="In-plane supercell repeat">
                       <option value="auto">Auto</option>
@@ -4951,7 +4952,7 @@
                     <span class="castep-pair">
                       <label class="castep-field-lbl" title="3D Isosurface opacity">α:</label>
                       <input type="range" id="castep-chdiff-opacity" min="0.30" max="1.00" step="0.02" value="0.88"
-                        style="width:42px;"
+                        style="width:34px;"
                         oninput="document.getElementById('castep-chdiff-op-lbl').textContent=Math.round(this.value*100)+'%'; scheduleChdiffRender({ interactive: true, only3D: true });" />
                       <span id="castep-chdiff-op-lbl"
                         style="font-size:10.5px; font-weight:700; font-family:monospace; color:#334155; min-width:25px;">88%</span>
@@ -4961,7 +4962,7 @@
                   <span class="castep-ctrl-pill">
                     <span class="castep-pair">
                       <label class="castep-field-lbl">Slice:</label>
-                      <select id="castep-chdiff-plane" class="castep-input" style="max-width:78px;" onchange="renderCastepChdiffPlots()">
+                      <select id="castep-chdiff-plane" class="castep-input" style="max-width:68px;" onchange="renderCastepChdiffPlots()">
                         <option value="xz">(010) a–c</option>
                         <option value="yz">(100) b–c</option>
                         <option value="xy">(001) a–b</option>
@@ -4969,7 +4970,7 @@
                     </span>
                     <span class="castep-pair">
                       <input type="range" id="castep-chdiff-slice-pos" min="0.0" max="1.0" step="0.02" value="0.50"
-                        style="width:46px;"
+                        style="width:38px;"
                         oninput="document.getElementById('castep-chdiff-pos-lbl').textContent=Number(this.value).toFixed(2); scheduleChdiffRender({ interactive: true, only2D1D: true });" />
                       <span id="castep-chdiff-pos-lbl"
                         style="font-size:10.5px; font-weight:700; font-family:monospace; color:#1e40af; min-width:25px;">0.50</span>
@@ -5102,7 +5103,7 @@
                     <span class="castep-ctrl-pill">
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Element:</label>
-                        <select id="castep-spinmat-element" class="castep-input" style="font-weight:700; max-width:132px;"
+                        <select id="castep-spinmat-element" class="castep-input" style="font-weight:700; max-width:116px;"
                           onchange="onCastepSpinMatrixElementChange()">
                           <option value="all_grid">All Elements</option>
                         </select>
@@ -5110,7 +5111,7 @@
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Atom:</label>
-                        <select id="castep-spinmat-atom" class="castep-input" style="max-width:98px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-atom" class="castep-input" style="max-width:88px;" onchange="renderCastepSpinMatrix()">
                           <option value="avg">Average</option>
                           <option value="sum">Total (Sum)</option>
                         </select>
@@ -5118,7 +5119,7 @@
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Orbitals:</label>
-                        <select id="castep-spinmat-shell" class="castep-input" style="max-width:88px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-shell" class="castep-input" style="max-width:80px;" onchange="renderCastepSpinMatrix()">
                           <option value="auto">Auto Shell</option>
                           <option value="d">d (5×5)</option>
                           <option value="p">p (3×3)</option>
@@ -5133,7 +5134,7 @@
                     <span class="castep-ctrl-pill">
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Qty:</label>
-                        <select id="castep-spinmat-qty" class="castep-input" style="max-width:108px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-qty" class="castep-input" style="max-width:98px;" onchange="renderCastepSpinMatrix()">
                           <option value="spin">Spin (n↑ − n↓)</option>
                           <option value="up">Spin Up (n↑)</option>
                           <option value="dn">Spin Down (n↓)</option>
@@ -5143,7 +5144,7 @@
                       <span class="castep-pill-sep"></span>
                       <span class="castep-pair">
                         <label class="castep-field-lbl">Style:</label>
-                        <select id="castep-spinmat-palette" class="castep-input" style="max-width:94px;" onchange="renderCastepSpinMatrix()">
+                        <select id="castep-spinmat-palette" class="castep-input" style="max-width:86px;" onchange="renderCastepSpinMatrix()">
                           <option value="journal_green">Pale Green</option>
                           <option value="diverging_rb">Red / Blue</option>
                           <option value="blue_orange">Teal / Amber</option>
@@ -5437,18 +5438,20 @@
                     accept=".castep,.md,.xcd,.param,.cell,.trj" style="display:none;"
                     onchange="handleCastepAimdFilesUpload(event)" />
                   <button type="button" class="btn btn-primary btn-sm"
-                    onclick="document.getElementById('castep-aimd-file-input').click()">
-                    📂 Load AIMD Files
+                    onclick="document.getElementById('castep-aimd-file-input').click()"
+                    title="Load CASTEP AIMD files (.castep, .md, .xcd, .param, .cell, .trj)">
+                    📂 Load AIMD
                   </button>
                   <button type="button" class="btn btn-outline btn-sm"
-                    onclick="loadCastepAimdDemo()">
-                    ✨ MoSSe 300 K Demo
+                    onclick="loadCastepAimdDemo()"
+                    title="Load MoSSe 300 K AIMD demonstration dataset">
+                    ✨ 300 K Demo
                   </button>
 
                   <span class="castep-ctrl-pill">
                     <label class="castep-field-lbl" for="castep-aimd-teq" title="Equilibration burn-in time excluded from production statistics (ps)">t<sub>eq</sub> (ps):</label>
                     <input type="number" id="castep-aimd-teq" class="castep-input-sm" value="0.50" step="0.10" min="0"
-                      style="width:52px;" onchange="updateCastepAimdOptionsFromUI()" />
+                      style="width:48px;" onchange="updateCastepAimdOptionsFromUI()" />
                     <span class="castep-seg-bar">
                       <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0)">0%</button>
                       <button type="button" class="castep-preset-chip" onclick="setCastepAimdTeqFrac(0.1)">10%</button>
@@ -5459,7 +5462,7 @@
 
                   <span id="castep-aimd-emode-wrap" class="castep-ctrl-pill">
                     <label class="castep-field-lbl" for="castep-aimd-emode">Energy:</label>
-                    <select id="castep-aimd-emode" class="castep-input" style="font-weight:700; max-width:136px;"
+                    <select id="castep-aimd-emode" class="castep-input" style="font-weight:700; max-width:120px;"
                       onchange="updateCastepAimdOptionsFromUI()">
                       <option value="rel_mev_atom" selected>ΔE (meV/atom)</option>
                       <option value="rel_ev">ΔE (eV)</option>
@@ -5497,13 +5500,13 @@
                 <div class="castep-tb-row castep-tb-footer">
                   <div id="castep-aimd-view-bar" class="castep-aimd-view-bar">
                     <button type="button" class="castep-aimd-view-btn active" data-view="overview"
-                      onclick="setCastepAimdView('overview')">📈 Energy &amp; Temp.</button>
+                      onclick="setCastepAimdView('overview')" title="Potential/Total Energy &amp; Temperature trajectory">📈 Energy &amp; T</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="conservation"
-                      onclick="setCastepAimdView('conservation')">⚖️ Conservation &amp; Phase</button>
+                      onclick="setCastepAimdView('conservation')" title="Hamiltonian Energy Conservation &amp; Phase Space">⚖️ Conservation</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="structure"
-                      onclick="setCastepAimdView('structure')">🧬 Structure &amp; Bonds</button>
+                      onclick="setCastepAimdView('structure')" title="Structure RMSD, MSD &amp; Bond Lengths">🧬 Structure</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="dynamics"
-                      onclick="setCastepAimdView('dynamics')">🎵 Forces &amp; VDOS</button>
+                      onclick="setCastepAimdView('dynamics')" title="Atomic Forces &amp; Vibrational DOS (VDOS)">🎵 Forces &amp; VDOS</button>
                   </div>
 
                   <div class="castep-tb-actions">
@@ -5515,7 +5518,7 @@
                       title="Copy full AIMD figure (400–600 DPI PNG)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="copyCastepAimdData('active')"
-                      title="Copy numerical data for the active AIMD view (TSV)">📋 Copy Data</button>
+                      title="Copy numerical data for the active AIMD view (TSV)">📋 Data</button>
                     <details class="castep-export-menu">
                       <summary title="Export PNG or CSV">⬇ Export</summary>
                       <div class="castep-export-popover">
@@ -5634,12 +5637,14 @@
                     accept=".phonon,.castep,.param,.cell,.xcd" style="display:none;"
                     onchange="handleCastepPhononFilesUpload(event)" />
                   <button type="button" class="btn btn-primary btn-sm"
-                    onclick="document.getElementById('castep-phonon-file-input').click()">
-                    📂 Load Phonon Files
+                    onclick="document.getElementById('castep-phonon-file-input').click()"
+                    title="Load CASTEP Phonon files (.phonon, .castep, .param, .cell, .xcd)">
+                    📂 Load Phonon
                   </button>
                   <button type="button" class="btn btn-outline btn-sm"
-                    onclick="loadCastepPhononDemo()">
-                    ✨ MoSSe Phonon Demo
+                    onclick="loadCastepPhononDemo()"
+                    title="Load MoSSe Phonon demonstration dataset">
+                    ✨ Phonon Demo
                   </button>
 
                   <span class="castep-ctrl-pill">
@@ -5728,13 +5733,13 @@
                 <div class="castep-tb-row castep-tb-footer">
                   <div id="castep-phonon-view-bar" class="castep-aimd-view-bar">
                     <button type="button" class="castep-aimd-view-btn active" data-view="dispersion"
-                      onclick="setCastepPhononView('dispersion')">📈 Dispersion &amp; PDOS</button>
+                      onclick="setCastepPhononView('dispersion')" title="Phonon Dispersion &amp; PDOS">📈 Dispersion &amp; PDOS</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="thermo"
-                      onclick="setCastepPhononView('thermo')">🔥 Thermodynamics</button>
+                      onclick="setCastepPhononView('thermo')" title="Helmholtz Free Energy, Entropy &amp; Heat Capacity">🔥 Thermo</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="velocity"
-                      onclick="setCastepPhononView('velocity')">⚡ Group Velocity</button>
+                      onclick="setCastepPhononView('velocity')" title="Phonon Group Velocity v_g">⚡ Velocity</button>
                     <button type="button" class="castep-aimd-view-btn" data-view="ir_modes"
-                      onclick="setCastepPhononView('ir_modes')">🔦 IR &amp; Γ-Modes</button>
+                      onclick="setCastepPhononView('ir_modes')" title="IR Activity &amp; Γ-Point Modes">🔦 IR &amp; Γ-Modes</button>
                   </div>
 
                   <div class="castep-tb-actions">
@@ -5746,7 +5751,7 @@
                       title="Copy full Phonon figure (400–600 DPI PNG)">📋 Copy HD</button>
                     <button type="button" class="btn btn-outline btn-sm"
                       onclick="copyCastepPhononData('active')"
-                      title="Copy numerical data for the active Phonon view (TSV)">📋 Copy Data</button>
+                      title="Copy numerical data for the active Phonon view (TSV)">📋 Data</button>
                     <details class="castep-export-menu">
                       <summary title="Export PNG or CSV">⬇ Export</summary>
                       <div class="castep-export-popover">
@@ -15872,8 +15877,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=364"
-    onerror="this.src='/static/matsci_tools.js?v=364'"></script>
+  <script src="matsci_tools.js?v=365"
+    onerror="this.src='/static/matsci_tools.js?v=365'"></script>
   <script src="elementsData.js?v=357"
     onerror="this.src='/static/elementsData.js?v=357'"></script>
   <script src="castep_tree_explorer.js?v=356"

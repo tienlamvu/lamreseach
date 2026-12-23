@@ -14715,14 +14715,27 @@ function renderCastepOpticalPlots() {
 
     const hasRightAxis = cfg.series.some(s => s.axis === "right");
     const optLegOn = isPlotLegendVisible("castep-optics-canvas");
-    const estChars = String(cfg.title || "").length + cfg.series.reduce((acc, s) => acc + String(s.label || "").length + 4, 0);
-    const multiRowLegend = optLegOn && (cfg.series.length >= 3 || estChars * 7.2 > Math.max(200, boxW - 110));
     const extraTickPad = Math.max(0, (st.tickSize - 12) * 1.6);
     const padL = Math.round(58 + extraTickPad + outTickExtra);
     const padR = hasRightAxis ? Math.round(56 + extraTickPad + outTickExtra) : Math.round(24 + extraTickPad * 0.6 + outTickExtra);
+    const pw = Math.max(60, boxW - padL - padR);
+    // v365: Measure actual title + legend pixel widths instead of char heuristic so
+    // 2-series panels like "Reflectivity R & EELS L" stay right-aligned on the title row!
+    let multiRowLegend = false;
+    if (optLegOn && cfg.series.length > 0) {
+      ctx.save();
+      ctx.font = castepPlotFont("title", fontScale);
+      const titleW = measureSciText(ctx, cfg.title || "");
+      ctx.font = castepPlotFont("legend", fontScale, st.boldAxes ? "bold" : "");
+      let legW = 0;
+      for (let i = 0; i < cfg.series.length; i++) {
+        legW += measureSciText(ctx, `● ${cfg.series[i].label || ""}`) + (i > 0 ? 10 : 0);
+      }
+      ctx.restore();
+      multiRowLegend = (titleW + legW + 12 > pw);
+    }
     const padT = Math.round((multiRowLegend ? 46 : 30) + Math.max(0, st.titleSize - 14));
     const padB = Math.round(38 + Math.max(0, (st.tickSize - 12) * 1.2 + (st.axisLabelSize - 13) * 1.1) + outTickExtra);
-    const pw = Math.max(60, boxW - padL - padR);
     const ph = Math.max(50, boxH - padT - padB);
     const px0 = boxX + padL;
     const py0 = boxY + padT;
@@ -14904,7 +14917,7 @@ function renderCastepOpticalPlots() {
       const legY = multiRowLegend ? (boxY + padT - 8) : (boxY + padT - 9);
       ctx.font = castepPlotFont("legend", fontScale, st.boldAxes ? "bold" : "");
       ctx.textBaseline = "alphabetic";
-      if (multiRowLegend) {
+      if (multiRowLegend && cfg.series.length >= 3) {
         let lx = px0;
         ctx.textAlign = "left";
         for (let i = 0; i < cfg.series.length; i++) {
