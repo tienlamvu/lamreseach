@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-23T06:42:24.127Z",
+  "exported_at": "2026-12-23T06:42:31.377Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -11291,8 +11291,8 @@
       ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-23 15:42:21",
-      "lastUpdatedAt": "2026-12-23 15:42:23",
-      "updatedAtMs": 1798008143684,
+      "lastUpdatedAt": "2026-12-23 15:42:24",
+      "updatedAtMs": 1798008144863,
       "workspace": {
         "schedule": [
           {
