@@ -33114,13 +33114,16 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
    v364: Unified 1-Click Plot Legend Toggle Pill (All 19 Plot Studios)
    ============================================================================ */
 .pd-legend-toggle-btn {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center !important;
   gap: 4px !important;
   white-space: nowrap !important;
   font-weight: 700 !important;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease !important;
+}
+.pd-legend-toggle-btn[hidden] {
+  display: none !important;
 }
 .pd-legend-toggle-btn.is-on {
   color: var(--primary, #9a4412) !important;

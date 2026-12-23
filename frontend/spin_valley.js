@@ -209,6 +209,7 @@
     showCbmInsets: true,
     syncInsetY: true,
     showInsets: true,
+    showBzLabels: (() => { try { const v = localStorage.getItem("castep_sv_bz_klabels_v1"); return !(v === "0" || v === "false"); } catch (_) { return true; } })(),
     legendOutside: true,
     zoom: 1.0,
     zoomTarget: "all", // "all" | "A" | "B" | "C"
@@ -2528,6 +2529,9 @@
     SV_STATE.showCbmInsets = true;
     SV_STATE.syncInsetY = true;
     SV_STATE.showInsets = true;
+    SV_STATE.showBzLabels = true;
+    try { localStorage.setItem("castep_sv_bz_klabels_v1", "1"); } catch (_) {}
+    _syncSpinValleyBzLabelsUI();
     SV_STATE.legendOutside = true;
     SV_STATE.zoom = 1.0;
     SV_STATE.zoomTarget = "all";
@@ -2557,6 +2561,33 @@
     renderSpinValleyCanvas();
   };
 
+  function _syncSpinValleyBzLabelsUI() {
+    const btn = document.getElementById("sv-bz-labels-btn");
+    if (!btn) return;
+    const vis = SV_STATE.showBzLabels !== false;
+    const hasBz = SV_STATE.activeView === "polarization";
+    btn.hidden = !hasBz;
+    btn.style.display = hasBz ? "inline-flex" : "none";
+    btn.classList.toggle("is-on", vis);
+    btn.classList.toggle("is-off", !vis);
+    btn.setAttribute("aria-pressed", vis ? "true" : "false");
+    btn.title = vis
+      ? "Hide high-symmetry k-point text labels (Γ, K, K′, M) on the Brillouin Zone map"
+      : "Show high-symmetry k-point text labels (Γ, K, K′, M) on the Brillouin Zone map";
+  }
+
+  window.setSpinValleyBzLabelsVisible = function (visible) {
+    SV_STATE.showBzLabels = Boolean(visible);
+    try { localStorage.setItem("castep_sv_bz_klabels_v1", SV_STATE.showBzLabels ? "1" : "0"); } catch (_) {}
+    _syncSpinValleyBzLabelsUI();
+    renderSpinValleyCanvas();
+    return SV_STATE.showBzLabels;
+  };
+
+  window.toggleSpinValleyBzLabels = function () {
+    return window.setSpinValleyBzLabelsVisible(SV_STATE.showBzLabels === false);
+  };
+
   window.setSpinValleyView = function (viewKey) {
     SV_STATE.activeView = viewKey || "dual_edge";
     document.querySelectorAll("[data-sv-view]").forEach(btn => {
@@ -2564,6 +2595,7 @@
     });
     const inlineBar = document.getElementById("sv-band-inset-inline");
     if (inlineBar) inlineBar.style.display = SV_STATE.activeView === "band" ? "inline-flex" : "none";
+    _syncSpinValleyBzLabelsUI();
     const caseBar = document.getElementById("sv-case-scrub-bar");
     if (caseBar) caseBar.style.display = SV_STATE.cases.length ? "flex" : "none";
     _syncSpinValleyZoomUI();
@@ -5104,24 +5136,32 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
+      const showBzKLabels = SV_STATE.showBzLabels !== false;
       for (let i = 0; i < 6; i++) {
         const ang = (Math.PI / 3) * i;
         const vx = cx + R * Math.cos(ang), vy = cy + R * Math.sin(ang);
         const isK = i % 2 === 0;
         _drawGlossySphere(ctx, vx, vy, 7, isK ? "red" : "blue");
-        ctx.fillStyle = isK ? "#991b1b" : "#075985";
-        ctx.font = `bold 12px ${ff}`;
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        const lx = cx + (R + 18) * Math.cos(ang), ly = cy + (R + 18) * Math.sin(ang);
-        ctx.fillText(isK ? "K" : "K'", lx, ly);
+        if (showBzKLabels) {
+          ctx.fillStyle = isK ? "#991b1b" : "#075985";
+          ctx.font = `bold 12px ${ff}`;
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          const lx = cx + (R + 18) * Math.cos(ang), ly = cy + (R + 18) * Math.sin(ang);
+          ctx.fillText(isK ? "K" : "K'", lx, ly);
+        }
       }
       _drawGlossySphere(ctx, cx, cy, 5, "purple");
-      ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("Γ", cx, cy + 16);
+      if (showBzKLabels) {
+        ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("Γ", cx, cy + 16);
+      }
       _drawGlossySphere(ctx, mPt[0], mPt[1], 4.5, "green");
-      ctx.fillStyle = "#b45309";
-      ctx.fillText("M", mPt[0] + 15, mPt[1] - 8);
+      if (showBzKLabels) {
+        ctx.fillStyle = "#b45309";
+        ctx.fillText("M", mPt[0] + 15, mPt[1] - 8);
+      }
     } else {
+      const showBzKLabels = SV_STATE.showBzLabels !== false;
       const rw = R * 1.65, rh = preset.bzType === "rectangular" ? R * 1.15 : R * 1.65;
       ctx.fillStyle = "rgba(180, 83, 9, 0.06)";
       ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh);
@@ -5130,10 +5170,12 @@
       _drawGlossySphere(ctx, cx, cy, 5.5, "purple");
       _drawGlossySphere(ctx, cx + rw / 2, cy, 7, "red");
       _drawGlossySphere(ctx, cx, cy - rh / 2, 7, "blue");
-      ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center";
-      ctx.fillText("Γ", cx, cy + 15);
-      ctx.fillStyle = "#991b1b"; ctx.fillText(SV_STATE.valley1Label, cx + rw / 2 + 14, cy);
-      ctx.fillStyle = "#075985"; ctx.fillText(SV_STATE.valley2Label, cx, cy - rh / 2 - 14);
+      if (showBzKLabels) {
+        ctx.fillStyle = ink; ctx.font = `bold 12px ${ff}`; ctx.textAlign = "center";
+        ctx.fillText("Γ", cx, cy + 15);
+        ctx.fillStyle = "#991b1b"; ctx.fillText(SV_STATE.valley1Label, cx + rw / 2 + 14, cy);
+        ctx.fillStyle = "#075985"; ctx.fillText(SV_STATE.valley2Label, cx, cy - rh / 2 - 14);
+      }
     }
     ctx.restore();
 

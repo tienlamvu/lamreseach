@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=365"
-    onerror="this.href='/static/styles.css?v=365'" />
+  <link rel="stylesheet" href="styles.css?v=367"
+    onerror="this.href='/static/styles.css?v=367'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -6878,6 +6878,8 @@
                         Vecs</label>
                       <label class="castep-chk-lbl" title="Show DFT high-symmetry k-path in BZ"><input type="checkbox"
                           id="tr-fmt-show-kpath" checked onchange="renderTopoRashbaAll()" /> DFT k-Path</label>
+                      <label class="castep-chk-lbl" title="Show high-symmetry k-point text labels (Γ, K, M, K′, M′) on Brillouin Zone maps"><input type="checkbox"
+                          id="tr-fmt-bz-klabels" checked onchange="setTopoBzLabelsVisible(this.checked)" /> BZ k-Labels</label>
                       <label class="castep-chk-lbl" title="Bold figure titles &amp; axis labels"><input type="checkbox"
                           id="tr-fmt-bold-axes" checked onchange="updatePostPlotFormatFromUI('tr')" /> Bold Axes</label>
                     </div>
@@ -6933,6 +6935,9 @@
                     🌀 Rashba, Spin &amp; Berry Studio
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" id="tr-bz-labels-btn" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      onclick="toggleTopoBzLabels()"
+                      title="Show or hide high-symmetry k-point text labels (Γ, K, M, K′, M′) on Brillouin Zone maps">📍 k-Labels</button>
                     <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
                       data-legend-canvas="tr-main-canvas" onclick="togglePlotLegend('tr-main-canvas')"
                       title="Show or hide Rashba, Spin &amp; Berry legends">🏷️ Legend</button>
@@ -7540,6 +7545,9 @@
                     ⚡ Spin &amp; Valley Splitting Analysis
                   </div>
                   <div class="pd-zoom-ctrl">
+                    <button type="button" id="sv-bz-labels-btn" class="pd-zoom-btn pd-legend-toggle-btn is-on"
+                      hidden onclick="toggleSpinValleyBzLabels()"
+                      title="Show or hide high-symmetry k-point text labels (Γ, K, K′, M) on the Brillouin Zone map">📍 k-Labels</button>
                     <button type="button" class="pd-zoom-btn pd-legend-toggle-btn is-on"
                       data-legend-canvas="sv-main-canvas" onclick="togglePlotLegend('sv-main-canvas')"
                       title="Show or hide Spin &amp; Valley legends">🏷️ Legend</button>
@@ -15893,10 +15901,10 @@
     onerror="this.src='/static/post_data.js?v=364'"></script>
   <script src="wannier90_berry.js?v=312"
     onerror="this.src='/static/wannier90_berry.js?v=312'"></script>
-  <script src="topo_rashba.js?v=366"
-    onerror="this.src='/static/topo_rashba.js?v=366'"></script>
-  <script src="spin_valley.js?v=364"
-    onerror="this.src='/static/spin_valley.js?v=364'"></script>
+  <script src="topo_rashba.js?v=367"
+    onerror="this.src='/static/topo_rashba.js?v=367'"></script>
+  <script src="spin_valley.js?v=367"
+    onerror="this.src='/static/spin_valley.js?v=367'"></script>
   <script src="potential_polar.js?v=364"
     onerror="this.src='/static/potential_polar.js?v=364'"></script>
   <script src="cineb_analyzer.js?v=364"

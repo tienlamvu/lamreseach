@@ -2327,6 +2327,59 @@ function onTopoRashbaParamMetaChange() {
 }
 window.onTopoRashbaParamMetaChange = onTopoRashbaParamMetaChange;
 
+const TR_BZ_LABELS_STORAGE_KEY = "castep_tr_bz_klabels_v1";
+
+function isTopoBzLabelsVisible() {
+  try {
+    const raw = localStorage.getItem(TR_BZ_LABELS_STORAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+    if (raw === "1" || raw === "true") return true;
+  } catch (_) {}
+  const el = document.getElementById("tr-fmt-bz-klabels");
+  return el ? !!el.checked : true;
+}
+window.isTopoBzLabelsVisible = isTopoBzLabelsVisible;
+
+function syncTopoBzLabelsUI() {
+  const vis = isTopoBzLabelsVisible();
+  const chk = document.getElementById("tr-fmt-bz-klabels");
+  if (chk) chk.checked = vis;
+  const btn = document.getElementById("tr-bz-labels-btn");
+  if (btn) {
+    const v = TOPO_RASHBA_STATE.activeView || "studio";
+    const hasBzMap = (v === "studio" || v === "spin_bz" || v === "berry_focus");
+    btn.hidden = !hasBzMap;
+    btn.style.display = hasBzMap ? "inline-flex" : "none";
+    btn.classList.toggle("is-on", vis);
+    btn.classList.toggle("is-off", !vis);
+    btn.setAttribute("aria-pressed", vis ? "true" : "false");
+    btn.title = vis
+      ? "Hide high-symmetry k-point text labels (Γ, K, M, K′, M′) on Brillouin Zone maps"
+      : "Show high-symmetry k-point text labels (Γ, K, M, K′, M′) on Brillouin Zone maps";
+  }
+}
+window.syncTopoBzLabelsUI = syncTopoBzLabelsUI;
+
+function setTopoBzLabelsVisible(visible, opts = {}) {
+  const v = Boolean(visible);
+  try { localStorage.setItem(TR_BZ_LABELS_STORAGE_KEY, v ? "1" : "0"); } catch (_) {}
+  syncTopoBzLabelsUI();
+  if (!opts.silent) renderTopoRashbaCanvasOnly();
+  return v;
+}
+window.setTopoBzLabelsVisible = setTopoBzLabelsVisible;
+
+function toggleTopoBzLabels() {
+  return setTopoBzLabelsVisible(!isTopoBzLabelsVisible());
+}
+window.toggleTopoBzLabels = toggleTopoBzLabels;
+
+function _trAutoContrastInk(rgb, darkInk) {
+  if (!Array.isArray(rgb) || rgb.length < 3) return darkInk || "#0f172a";
+  const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+  return lum < 135 ? "#ffffff" : (darkInk || "#0f172a");
+}
+
 function setTopoRashbaView(viewKey) {
   const v = (viewKey === "spin_bz" || viewKey === "berry_focus" || viewKey === "berry_overlay" || viewKey === "evolution" || viewKey === "w90_ahc") ? viewKey : "studio";
   TOPO_RASHBA_STATE.activeView = v;
@@ -2335,6 +2388,7 @@ function setTopoRashbaView(viewKey) {
   });
   const ovBar = document.getElementById("tr-overlay-preset-bar");
   if (ovBar) ovBar.style.display = (v === "berry_overlay") ? "inline-flex" : "none";
+  syncTopoBzLabelsUI();
   renderTopoRashbaCanvasOnly();
 }
 window.setTopoRashbaView = setTopoRashbaView;
@@ -2372,6 +2426,7 @@ function resetTopoRashbaSettings() {
   setVal("tr-fmt-iso-contours", true);
   setVal("tr-fmt-show-basis", true);
   setVal("tr-fmt-show-kpath", true);
+  setTopoBzLabelsVisible(true, { silent: true });
   setVal("tr-fmt-show-legends", true);
   TOPO_RASHBA_STATE.zoom = { A: 1.0, B: 1.0, C: 1.0, D: 1.0 };
   TOPO_RASHBA_STATE.zoomTarget = "all";
@@ -5464,6 +5519,7 @@ function _trGetPlotStyle() {
     isoContours: chk("tr-fmt-iso-contours", true),
     showBasis: chk("tr-fmt-show-basis", true),
     showKPath: chk("tr-fmt-show-kpath", true),
+    showBzLabels: isTopoBzLabelsVisible(),
     showLegends: typeof isPlotLegendVisible === "function" ? isPlotLegendVisible("tr-main-canvas") : chk("tr-fmt-show-legends", true)
   };
 }
@@ -6845,20 +6901,37 @@ function _trDrawPanelD_FBZAndBerry(ctx, rx, ry, rw, rh, an, st, isFastAnim = fal
   }
 
   const dsSpin = an.dualSpin || {};
+  const showBzLabels = s.showBzLabels !== false;
+  let gammaInkD = s.inkColor || "#0f172a";
+  if (showBzLabels) {
+    if (drawBerryMap && be && !be.berryLocked && typeof be.evalOmega === "function") {
+      const omG = be.evalOmega(0, 0);
+      const vG = Math.max(-1, Math.min(1, omG / Math.max(1e-3, be.omegaAbsMax || 1)));
+      gammaInkD = _trAutoContrastInk(_trColorMapRGB(vG, s.cmap || "rdbu", true), s.inkColor);
+    } else if (!showBerry && (document.getElementById("tr-show-sz-bg")?.checked !== false)) {
+      const spD = _trBuildSpinBandAndBzData(an);
+      if (spD && spD.evalVbmSz) {
+        gammaInkD = _trAutoContrastInk(_trSpinContourRGB(spD.evalVbmSz(0, 0), s.cmap), s.inkColor);
+      }
+    }
+  }
   fbz.hsPts.forEach(p => {
     const px = kxToX(p.xy[0]), py = kyToY(p.xy[1]);
     ctx.fillStyle = "#ffffff"; ctx.strokeStyle = s.inkColor; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = s.inkColor; ctx.font = `700 ${Math.max(10.5, s.tickSize + 0.5)}px ${ff}`;
+    if (!showBzLabels) return;
+    ctx.font = `700 ${Math.max(10.5, s.tickSize + 0.5)}px ${ff}`;
     let pLbl = p.label;
     if ((dsSpin.pairingStatus === "dual" || dsSpin.pairingStatus === "wannier90") && (p.label === "K" || p.label === "K'")) {
       const spSym = p.label === "K" ? (dsSpin.vbmSpinK > 0 ? "↑" : "↓") : (dsSpin.vbmSpinKp > 0 ? "↑" : "↓");
       pLbl = `${p.label}(${spSym})`;
     }
     if (p.label === "Γ") {
+      ctx.fillStyle = gammaInkD;
       ctx.textAlign = "right"; ctx.textBaseline = "top";
       ctx.fillText("Γ", px - 8, py + 7);
     } else {
+      ctx.fillStyle = s.inkColor;
       ctx.textAlign = p.xy[0] >= 0 ? "left" : "right";
       ctx.textBaseline = p.xy[1] >= 0 ? "bottom" : "top";
       ctx.fillText(pLbl, px + (p.xy[0] >= 0 ? 6 : -6), py + (p.xy[1] >= 0 ? -4 : 4));
@@ -7909,24 +7982,28 @@ function _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFram
     ctx.closePath(); ctx.stroke();
   }
 
-  // Labels: Center Γ (transparent background, matching perimeter ink) + Perimeter K, M, K′, M′ outside boundary
-  (spData.bzLabels || []).forEach(lblInfo => {
-    const px = kxToXB(lblInfo.xy[0]), py = kyToYB(lblInfo.xy[1]);
-    ctx.font = `700 ${Math.max(11, s.tickSize)}px ${ff}`;
-    if (lblInfo.isCenter) {
-      ctx.fillStyle = s.inkColor || "#0f172a";
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(lblInfo.label, px, py + 0.5);
-    } else {
-      const rLen = Math.hypot(lblInfo.xy[0], lblInfo.xy[1]) || 1;
-      const ux = lblInfo.xy[0] / rLen, uy = lblInfo.xy[1] / rLen;
-      const lx = px + ux * 11, ly = py - uy * 11;
-      ctx.fillStyle = s.inkColor || "#0f172a";
-      ctx.textAlign = Math.abs(ux) < 0.2 ? "center" : (ux > 0 ? "left" : "right");
-      ctx.textBaseline = Math.abs(uy) < 0.2 ? "middle" : (uy > 0 ? "bottom" : "top");
-      ctx.fillText(lblInfo.label, lx, ly);
-    }
-  });
+  // Labels: Center Γ (transparent + auto-contrast ink on dark contours) + Perimeter K, M, K′, M′ (toggleable via 📍 k-Labels)
+  if (s.showBzLabels !== false) {
+    (spData.bzLabels || []).forEach(lblInfo => {
+      const px = kxToXB(lblInfo.xy[0]), py = kyToYB(lblInfo.xy[1]);
+      ctx.font = `700 ${Math.max(11, s.tickSize)}px ${ff}`;
+      if (lblInfo.isCenter) {
+        const szAt0 = (typeof spData.evalVbmSz === "function") ? spData.evalVbmSz(0, 0) : 0;
+        const cRgb = _trSpinContourRGB(szAt0, s.cmap);
+        ctx.fillStyle = _trAutoContrastInk(cRgb, s.inkColor || "#0f172a");
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(lblInfo.label, px, py + 0.5);
+      } else {
+        const rLen = Math.hypot(lblInfo.xy[0], lblInfo.xy[1]) || 1;
+        const ux = lblInfo.xy[0] / rLen, uy = lblInfo.xy[1] / rLen;
+        const lx = px + ux * 11, ly = py - uy * 11;
+        ctx.fillStyle = s.inkColor || "#0f172a";
+        ctx.textAlign = Math.abs(ux) < 0.2 ? "center" : (ux > 0 ? "left" : "right");
+        ctx.textBaseline = Math.abs(uy) < 0.2 ? "middle" : (uy > 0 ? "bottom" : "top");
+        ctx.fillText(lblInfo.label, lx, ly);
+      }
+    });
+  }
   ctx.restore();
 
   // Subtle Outer Framing Box around BZ Panel
@@ -10093,6 +10170,13 @@ async function exportTopoRashbaVideo() {
   }
 }
 window.exportTopoRashbaVideo = exportTopoRashbaVideo;
+
+// Sync persisted BZ k-Labels toggle state on page load
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", syncTopoBzLabelsUI, { once: true });
+} else {
+  syncTopoBzLabelsUI();
+}
 
 // Automated verification hooks
 window._trTestHooks = {
