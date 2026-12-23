@@ -7909,15 +7909,12 @@ function _trDrawSpinBandAndBzView(ctx, width, height, an, st, canvas, isAnimFram
     ctx.closePath(); ctx.stroke();
   }
 
-  // Labels: Center Γ (white pill for high contrast) + Perimeter K, M, K′, M′ outside boundary
+  // Labels: Center Γ (transparent background, matching perimeter ink) + Perimeter K, M, K′, M′ outside boundary
   (spData.bzLabels || []).forEach(lblInfo => {
     const px = kxToXB(lblInfo.xy[0]), py = kyToYB(lblInfo.xy[1]);
     ctx.font = `700 ${Math.max(11, s.tickSize)}px ${ff}`;
     if (lblInfo.isCenter) {
-      const tw = ctx.measureText(lblInfo.label).width;
-      ctx.fillStyle = "rgba(255,255,255,0.88)";
-      ctx.fillRect(px - tw * 0.5 - 3, py - 8, tw + 6, 16);
-      ctx.fillStyle = "#0f172a";
+      ctx.fillStyle = s.inkColor || "#0f172a";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(lblInfo.label, px, py + 0.5);
     } else {
