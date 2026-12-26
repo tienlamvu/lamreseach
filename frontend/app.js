@@ -32230,38 +32230,25 @@ document.addEventListener("DOMContentLoaded", () => {
 // ============================================================================
 
 function updatePlagiarismAuthGateState() {
+  // v369: Built-In On-Device Browser AI runs 100% locally in a Web Worker (zero external LLM/Gemini keys),
+  // so the Plagiarism Audit Studio is directly accessible to all users without an auth gate!
   const gate = document.getElementById("plag-auth-gate");
   const content = document.getElementById("plag-main-content");
   const userPill = document.getElementById("plag-user-session-pill");
-  const geminiStatusBadge = document.getElementById("gemini-key-status-badge");
 
-  const isLoggedIn = Boolean(STATE.auth && STATE.auth.isLoggedIn);
+  if (gate) gate.style.display = "none";
+  if (content) content.style.display = "block";
 
-  if (gate) gate.style.display = isLoggedIn ? "none" : "block";
-  if (content) content.style.display = isLoggedIn ? "block" : "none";
-
-  if (isLoggedIn) {
-    if (userPill) {
+  if (userPill) {
+    const isLoggedIn = Boolean(STATE.auth && STATE.auth.isLoggedIn);
+    if (isLoggedIn) {
       const uName = STATE.auth.name || STATE.auth.email || "Researcher";
-      const uEmail = STATE.auth.email || "";
-      const isGoogle = Boolean(STATE.auth.googleLinked || (STATE.auth.googleEmail && STATE.auth.googleEmail.includes("@")));
-      userPill.innerHTML = `
-        <span style="font-weight:700; color:#0f172a; font-size:13px; display:inline-flex; align-items:center; gap:5px;">
-          <span>👤</span> <strong>${escapeHtml(uName)}</strong>
-        </span>
-        <code style="font-size:11px; color:#475569; background:#e2e8f0; padding:2px 6px; border-radius:4px;">${escapeHtml(uEmail)}</code>
-        ${isGoogle ? `<span style="font-size:11px; padding:2px 7px; border-radius:12px; background:#eff6ff; color:#1d4ed8; font-weight:700; border:1px solid #bfdbfe;">🌐 Google Account Connected</span>` : ""}
-      `;
-    }
-    const hasKey = Boolean(getGeminiApiKey());
-    if (geminiStatusBadge) {
-      if (hasKey) {
-        geminiStatusBadge.innerHTML = `<span style="color:#16a34a; font-weight:700; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; background:#f0fdf4; border:1px solid #bbf7d0;" title="Google Gemini API Key Configured">✨ Gemini Key Active</span>`;
-      } else {
-        geminiStatusBadge.innerHTML = `<span style="color:#2563eb; font-weight:600; font-size:11.5px; cursor:pointer; text-decoration:underline;" onclick="openGeminiConfigModal()" title="Click to configure free Gemini Key">🔑 Setup Free Gemini Key (10s)</span>`;
-      }
+      userPill.innerHTML = `<span style="font-size:11.5px; color:var(--text-secondary); font-weight:700;">👤 ${escapeHtml(uName)}</span>`;
+    } else {
+      userPill.innerHTML = "";
     }
   }
+  if (typeof initPlagiarismStudioV2 === "function") initPlagiarismStudioV2();
 }
 
 function getGeminiApiKey() {
