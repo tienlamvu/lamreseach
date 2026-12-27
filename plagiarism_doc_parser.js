@@ -13,9 +13,36 @@
 (function (global) {
   "use strict";
 
+  function _cleanPdfLigatures(s) {
+    return String(s || "")
+      .replace(/\uFB00/g, "ff")
+      .replace(/\uFB01/g, "fi")
+      .replace(/\uFB02/g, "fl")
+      .replace(/\uFB03/g, "ffi")
+      .replace(/\uFB04/g, "ffl")
+      .replace(/\uFB05|\uFB06/g, "st")
+      .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "");
+  }
+
+  function extractEmbeddedIdentifiers(text) {
+    // Only scan front-matter / first ~2,400 chars (never References at the end!)
+    const head = _cleanPdfLigatures(String(text || "")).slice(0, 2400);
+    let doi = "";
+    let arxivId = "";
+    const doiM = head.match(/\b(?:doi\s*[:\s]*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/[^\s"'<>\]\),;]+)/i);
+    if (doiM && doiM[1]) {
+      doi = doiM[1].replace(/[.,;:\]\)]+$/, "").trim();
+    }
+    const arxM = head.match(/\barXiv\s*:\s*(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)/i);
+    if (arxM && arxM[1]) {
+      arxivId = arxM[1].replace(/v\d+$/i, "").trim();
+    }
+    return { doi, arxivId };
+  }
+
   // ---------- 1. PDF Multi-Column Reading-Order Extractor ----------
 
-  async function _extractPdfStructuredText(arrayBuffer) {
+  async function _extractPdfStructuredText(arrayBuffer, opts = {}) {
     if (!global.pdfjsLib) {
       throw new Error("PDF.js library not loaded.");
     }
@@ -24,9 +51,11 @@
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
     const pdf = await global.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const maxPages = opts.maxPages ? Math.min(pdf.numPages, opts.maxPages) : pdf.numPages;
     const rawPages = [];
+    let page1RawHeader = "";
 
-    for (let p = 1; p <= pdf.numPages; p++) {
+    for (let p = 1; p <= maxPages; p++) {
       const page = await pdf.getPage(p);
       const vp = page.getViewport({ scale: 1.0 });
       const pageW = vp.width || 612;
@@ -99,6 +128,10 @@
         orderedLines = buildLines(items);
       }
 
+      if (p === 1) {
+        page1RawHeader = orderedLines.slice(0, 12).map(l => l.text).join(" ") + " " + orderedLines.slice(-6).map(l => l.text).join(" ");
+      }
+
       const filtered = orderedLines.filter((ln, idx) => {
         const nearEdge = ln.y > pageH * 0.93 || ln.y < pageH * 0.065;
         if (nearEdge && /^\s*(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*$/i.test(ln.text)) return false;
@@ -152,7 +185,15 @@
         allParas.push(pr);
       }
     }
-    return allParas.join("\n\n");
+    const fullText = _cleanPdfLigatures(allParas.join("\n\n"));
+    if (opts.returnMeta) {
+      return { text: fullText, identifiers: extractEmbeddedIdentifiers(page1RawHeader + "\n" + fullText.slice(0, 1800)) };
+    }
+    return fullText;
+  }
+
+  async function extractPdfTextFromArrayBuffer(arrayBuffer, maxPages = 35) {
+    return await _extractPdfStructuredText(arrayBuffer, { maxPages });
   }
 
   // ---------- 2. LaTeX (.tex) & Markdown (.md) Extractors ----------
@@ -211,30 +252,40 @@
     let raw = "";
     let format = "txt";
 
+    let embeddedIds = { doi: "", arxivId: "" };
+
     if (lower.endsWith(".docx") && global.mammoth) {
       format = "docx";
       const ab = await file.arrayBuffer();
       const res = await global.mammoth.extractRawText({ arrayBuffer: ab });
       raw = res.value || "";
+      embeddedIds = extractEmbeddedIdentifiers(raw);
     } else if (lower.endsWith(".pdf") && global.pdfjsLib) {
       format = "pdf";
       const ab = await file.arrayBuffer();
-      raw = await _extractPdfStructuredText(ab);
+      const pdfRes = await _extractPdfStructuredText(ab, { returnMeta: true });
+      raw = pdfRes.text || "";
+      embeddedIds = pdfRes.identifiers || { doi: "", arxivId: "" };
     } else if (lower.endsWith(".tex") || lower.endsWith(".latex")) {
       format = "tex";
       raw = _extractLatexText(await file.text());
+      embeddedIds = extractEmbeddedIdentifiers(raw);
     } else if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
       format = "md";
       raw = _extractMarkdownText(await file.text());
+      embeddedIds = extractEmbeddedIdentifiers(raw);
     } else {
       format = "txt";
       raw = await file.text();
+      embeddedIds = extractEmbeddedIdentifiers(raw);
     }
 
     return {
       name,
       format,
       sizeBytes: file.size || raw.length,
+      embeddedDoi: embeddedIds.doi || "",
+      embeddedArxivId: embeddedIds.arxivId || "",
       text: normalizeRawManuscriptText(raw)
     };
   }
@@ -313,8 +364,8 @@
   }
 
   function normalizeRawManuscriptText(raw) {
-    let s = String(raw || "").replace(/\r\n?/g, "\n");
-    s = s.replace(/([a-z])-\n([a-z])/g, "$1$2");
+    let s = _cleanPdfLigatures(String(raw || "")).replace(/\r\n?/g, "\n");
+    s = s.replace(/([a-z])-\s*\n\s*([a-z])/g, "$1$2");
     const blocks = s.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
     const out = [];
     for (const blk of blocks) {
@@ -589,9 +640,13 @@
       }
     }
 
+    const embedded = extractEmbeddedIdentifiers(rawText);
+
     return {
       docName,
       title: titleText,
+      embeddedDoi: embedded.doi || "",
+      embeddedArxivId: embedded.arxivId || "",
       fullText: cleanText,
       paragraphs,
       sentences,
@@ -602,6 +657,8 @@
 
   global.PlagiarismDocParser = {
     extractDocumentFromFile,
+    extractPdfTextFromArrayBuffer,
+    extractEmbeddedIdentifiers,
     normalizeRawManuscriptText,
     splitScientificSentences,
     tokenizeWithMetadata,

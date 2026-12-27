@@ -79,7 +79,7 @@
 
   function _ensureWorker() {
     if (PLAG_STATE.worker) return PLAG_STATE.worker;
-    const w = new Worker("plagiarism_worker.js?v=371", { type: "module" });
+    const w = new Worker("plagiarism_worker.js?v=372", { type: "module" });
     w.onmessage = _handleWorkerMessage;
     w.onerror = (err) => {
       console.error("[PlagiarismWorker]", err);
@@ -424,6 +424,12 @@ References
       _setProgressUI(true, 1, 10, "Parsing body sections and auto-excluding front-matter (authors, affiliations, emails) & back-matter…");
       const docName = PLAG_STATE.targetDoc?.name || "Pasted Manuscript";
       const manuscript = PlagiarismDocParser.parseManuscriptStructure(rawText, docName);
+      if (!manuscript.embeddedDoi && PLAG_STATE.targetDoc?.embeddedDoi) {
+        manuscript.embeddedDoi = PLAG_STATE.targetDoc.embeddedDoi;
+      }
+      if (!manuscript.embeddedArxivId && PLAG_STATE.targetDoc?.embeddedArxivId) {
+        manuscript.embeddedArxivId = PLAG_STATE.targetDoc.embeddedArxivId;
+      }
       PLAG_STATE.manuscript = manuscript;
       global.currentPlagFile = { name: docName, text: manuscript.fullText };
 
@@ -599,11 +605,37 @@ References
     const showAdv = Boolean(r.exclusions?.showSemanticAdvisory);
 
     const provBadges = Object.entries(meta.providerStats || {}).map(([k, st]) => {
-      if (st.skipped) return `<span class="plag-prov-mini is-muted" title="Skipped automatically for non-biomedical manuscript">Europe PMC: skipped (non-biomed)</span>`;
-      const label = k === "openalex" ? "OpenAlex" : (k === "crossref" ? "Crossref" : (k === "arxiv" ? "arXiv" : "Europe PMC"));
+      if (k === "unpaywall") return "";
+      if (st.skipped) return `<span class="plag-prov-mini is-muted" title="Skipped automatically for non-biomedical manuscript">Europe PMC: skipped</span>`;
+      const label = k === "openalex" ? "OpenAlex" : (k === "crossref" ? "Crossref" : (k === "arxiv" ? "arXiv" : (st.mode === "targeted_oa" ? "Europe PMC (OA)" : "Europe PMC")));
       const cls = st.ok > 0 ? "is-ok" : (st.throttled ? "is-warn" : "is-muted");
       return `<span class="plag-prov-mini ${cls}">${label}: ${st.ok > 0 ? `${st.ok} ok` : (st.throttled ? "429" : "0")}</span>`;
     }).join("");
+
+    const fullTextBadge = meta.fullTextFetched
+      ? `<span class="plag-prov-mini is-ok" title="Full-body XML / HTML / PDF fetched via Open-Access repositories">Full-Text OA: ${meta.fullTextFetched}</span>`
+      : "";
+
+    const exactMatches = meta.exactPublishedMatches || [];
+    const paywallMatch = exactMatches.find(m => m.paywallAbstractOnly);
+    const fullTextExactMatch = exactMatches.find(m => m.fullTextFetched);
+    let publishedBannerHtml = "";
+    if (paywallMatch) {
+      const doiLink = paywallMatch.doi ? ` (<a href="https://doi.org/${_esc(paywallMatch.doi)}" target="_blank" rel="noopener noreferrer" style="color:#92400e; text-decoration:underline;">DOI: ${_esc(paywallMatch.doi)} ↗</a>)` : "";
+      publishedBannerHtml = `
+        <div style="margin-top:10px; padding:10px 12px; border-radius:9px; background:#fffbeb; border:1px solid #fcd34d; font-size:12.2px; color:#78350f; line-height:1.45;">
+          <strong>🔒 Exact Published Paper Detected (Paywalled — Abstract-Only Public Coverage):</strong>
+          "<em>${_esc(paywallMatch.title)}</em>"${doiLink} was matched in scholarly registries, but its full body text is behind a publisher paywall (no public PMC XML or arXiv OA full-text copy exists). Only its public abstract (~150–250 words) can be audited on the open web, which yields a smaller % on a multi-thousand-word manuscript. For 100% full-body verification against a paywalled paper, upload the published PDF into <strong>Local Reference Corpus</strong> above.
+        </div>
+      `;
+    } else if (fullTextExactMatch) {
+      publishedBannerHtml = `
+        <div style="margin-top:10px; padding:8px 12px; border-radius:9px; background:#f0fdf4; border:1px solid #86efac; font-size:12px; color:#166534; line-height:1.4;">
+          <strong>📄 Exact Published Full-Text Audited (${_esc(fullTextExactMatch.fullTextSource)}):</strong>
+          Full body text of "<em>${_esc(fullTextExactMatch.title)}</em>" was retrieved and compared across all sections.
+        </div>
+      `;
+    }
 
     host.innerHTML = `
       <div class="plag-exec-grid">
@@ -659,6 +691,7 @@ References
           </div>
           <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
             ${provBadges}
+            ${fullTextBadge}
             ${meta.discardedOffDomain ? `<span class="plag-prov-mini is-ok">Off-domain filtered: ${meta.discardedOffDomain}</span>` : ""}
           </div>
         </div>
@@ -667,6 +700,7 @@ References
           <div class="plag-dist-seg is-mos" style="width:${Math.min(100, bd.mosaicPct || 0)}%;" title="Strict Local Mosaic: ${bd.mosaicPct || 0}%"></div>
           <div class="plag-dist-seg is-self" style="width:${Math.min(100, bd.selfPct || 0)}%;" title="Internal Self-Overlap: ${bd.selfPct || 0}%"></div>
         </div>
+        ${publishedBannerHtml}
       </div>
     `;
   }
@@ -770,6 +804,7 @@ References
                     <div class="plag-src-title">${_esc(src.title)}</div>
                     <div class="plag-src-meta">
                       <span class="plag-chan-badge">${_esc(src.channel)}</span>
+                      ${src.fullTextFetched ? `<span class="plag-prov-mini is-ok" style="padding:1px 6px; font-size:10px;">📄 ${_esc(src.fullTextSource || "Full-Text")}</span>` : (src.paywallAbstractOnly ? `<span class="plag-prov-mini is-warn" style="padding:1px 6px; font-size:10px;">🔒 Abstract-Only</span>` : "")}
                       ${src.year ? `<span>${_esc(src.year)}</span>` : ""}
                       <span>${src.matchCount} phrase${src.matchCount === 1 ? "" : "s"} · ${src.matchedWords}w</span>
                     </div>

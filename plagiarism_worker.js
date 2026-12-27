@@ -194,12 +194,16 @@ function _fnv1a(str) {
 }
 
 function _normTokensFromText(text) {
+  const cleaned = String(text || "")
+    .replace(/\uFB00/g, "ff").replace(/\uFB01/g, "fi").replace(/\uFB02/g, "fl")
+    .replace(/\uFB03/g, "ffi").replace(/\uFB04/g, "ffl").replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\[\s*\d+(?:\s*[-–,;\s]\s*\d+)*\s*\]/g, " ");
   const out = [];
   const re = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF]+(?:['’-][A-Za-z0-9\u00C0-\u024F]+)*/g;
   let m;
-  while ((m = re.exec(String(text || ""))) !== null) {
+  while ((m = re.exec(cleaned)) !== null) {
     const raw = m[0];
-    const norm = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const norm = raw.normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (norm) out.push({ raw, norm, start: m.index, end: m.index + raw.length });
   }
   return out;
@@ -577,9 +581,8 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
   const droppedSmallSources = new Set();
   if (smallSourceMode !== "none" && auditableWordCount > 0) {
     tentativeSourceWords.forEach((wSet, srcId) => {
-      // Never drop user-uploaded Local Corpus or Self-Match if user explicitly uploaded small demo refs?
-      // Wait: Turnitin rule applies to ALL sources unless user switches Small Source Filter to Off,
-      // EXCEPT if manuscript itself is very short (< 600w), use proportional word floor (min 15w vs 1% rule)!
+      // Never silently hide an exact published match (e.g. paywalled paper where only abstract matched!)
+      if (sourceRegistry[srcId]?.exactPublishedMatch) return;
       const pct = (wSet.size / auditableWordCount) * 100;
       const wordFloor = auditableWordCount >= 1200 ? 15 : Math.min(15, Math.max(effMinWords, Math.round(auditableWordCount * 0.015)));
       if (smallSourceMode === "turnitin" && (pct < 1.0 && wSet.size < wordFloor)) droppedSmallSources.add(srcId);
@@ -892,17 +895,22 @@ async function runFullPlagiarismPipeline(payload) {
       doi: doc.doi || "",
       url: doc.url || "",
       channel: doc.channel || "Scholarly API",
-      localDocIndex: doc.localDocIndex ?? null
+      localDocIndex: doc.localDocIndex ?? null,
+      fullTextFetched: Boolean(doc.fullTextFetched),
+      fullTextSource: doc.fullTextSource || "",
+      exactPublishedMatch: Boolean(doc.exactPublishedMatch),
+      paywallAbstractOnly: Boolean(doc.paywallAbstractOnly)
     };
 
     // Measure document-level rare domain term overlap for AI Semantic Domain Gate
-    const docRare = extractRareContentWords(_normTokensFromText(doc.text.slice(0, 2600)).map(t => t.norm));
+    const docRare = extractRareContentWords(_normTokensFromText(doc.text.slice(0, 3200)).map(t => t.norm));
     let docSharedRare = 0;
     manuscriptDomainTerms.forEach(w => { if (docRare.has(w)) docSharedRare++; });
     sourceDomainOverlap.set(doc.id, docSharedRare);
 
     const sents = splitCandidateSentences(doc.text);
-    for (const st of sents.slice(0, 95)) {
+    const maxSents = (doc.fullTextFetched || doc.channel === "Local Corpus") ? 520 : 120;
+    for (const st of sents.slice(0, maxSents)) {
       const toks = _normTokensFromText(st);
       if (toks.length < 5) continue;
       const norms = toks.map(t => t.norm);
@@ -1010,13 +1018,17 @@ async function runFullPlagiarismPipeline(payload) {
   }
 
   if (enableNeuralAI && _extractor && activeBodyIndices.length > 0 && candSentRecords.length > 0) {
-    // Only embed candidate sentences from domain-relevant sources (or Local Corpus) that share >= 2 rare words!
+    // Only embed candidate sentences from domain-relevant sources (stratified <= 12 per doc so full-text papers don't monopolize the 220-segment AI budget!)
     const eligibleCandIdx = [];
+    const perSourceEmbCnt = new Map();
     for (let ci = 0; ci < candSentRecords.length; ci++) {
       const rec = candSentRecords[ci];
       if (rec.norms.length < 10) continue;
       const isLocal = sourceRegistry[rec.sourceId]?.channel === "Local Corpus";
       if (!isLocal && (sourceDomainOverlap.get(rec.sourceId) || 0) < 2) continue;
+      const curCnt = perSourceEmbCnt.get(rec.sourceId) || 0;
+      if (curCnt >= 12) continue;
+      perSourceEmbCnt.set(rec.sourceId, curCnt + 1);
       eligibleCandIdx.push(ci);
     }
 
