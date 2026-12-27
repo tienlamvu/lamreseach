@@ -1,7 +1,10 @@
 // ============================================================================
-// Plagiarism Studio — Turnitin-Grade Interactive Audit Workspace UI (v369)
-// 100% Built-In On-Site Browser AI (Transformers.js v3 Web Worker — WebGPU/WASM)
-// Zero External LLM / Gemini Keys — Preserves Warm Editorial Academic Amber Theme
+// Plagiarism Studio — Turnitin / iThenticate-Standard Audit Workspace UI (v371)
+//   - Primary Similarity % = STRICT contiguous lexical overlaps ONLY (Verbatim + Strict Mosaic)
+//   - Exact Span-Level Highlighting (NEVER highlights unmatched words in a sentence!)
+//   - Auto-Excludes Academic Front-Matter (Authors, Affiliations, Emails) & Back-Matter
+//   - Separate Opt-In Calibrated AI Paraphrase Advisory (BGE >= 0.90 / MiniLM >= 0.86 + z-score)
+//   - Zero External LLM / Gemini Keys — 100% Built-In On-Site Browser AI
 // ============================================================================
 
 (function (global) {
@@ -11,16 +14,16 @@
     worker: null,
     workerReady: false,
     aiStatus: {
-      status: "idle", // "idle" | "loading" | "ready" | "fallback"
+      status: "idle",
       modelId: "Xenova/all-MiniLM-L6-v2",
       backend: "not_loaded",
       progress: 0,
-      message: "Built-In Neural AI: Ready to initialize (On-Device WebGPU / WASM)"
+      message: "Built-In Neural AI: Ready (Optional Paraphrase Advisory)"
     },
-    targetDoc: null,        // { name, format, sizeBytes, text }
-    manuscript: null,       // Parsed structured manuscript
-    localCorpus: [],        // Array<{ id, name, format, sizeBytes, text }>
-    scanDepth: "standard",  // "standard" | "deep" | "ultradeep"
+    targetDoc: null,
+    manuscript: null,
+    localCorpus: [],
+    scanDepth: "standard",
     channels: {
       scholarly: true,
       localCorpus: true,
@@ -29,23 +32,26 @@
       neuralAI: true
     },
     exclusions: {
+      excludeFrontMatter: true,
+      excludeBackMatter: true,
       excludeReferences: true,
       excludeQuotes: true,
       excludeFormulas: true,
       excludeMethodsBoilerplate: false,
       minMatchWords: 7,
-      minSourcePct: 0,
-      semanticThreshold: 0.76,
+      smallSourceMode: "turnitin", // "turnitin" (<1% & <15w) | "none" | "1pct" | "2pct"
+      showSemanticAdvisory: false, // Decoupled from Turnitin Overall Similarity %!
+      semanticThreshold: 0.86,     // Auto-calibrates to 0.90 for bge-small-en-v1.5!
       excludedSourceIds: []
     },
     running: false,
     runSeq: 0,
     abortCtrl: null,
     activeInspectorTab: "sources", // "sources" | "sections" | "matrix" | "settings"
-    activeMatchFilter: "all",      // "all" | "verbatim" | "mosaic" | "semantic" | "self"
+    activeMatchFilter: "all",      // "all" | "verbatim" | "mosaic" | "self" | "advisory"
     report: null,
     matrix: null,
-    selectedSentenceIdx: null,
+    selectedSpanId: null,
     selectedMatrixPair: null,
     initialized: false
   };
@@ -65,11 +71,15 @@
     if (typeof showToast === "function") showToast(msg, kind);
   }
 
+  function _defaultThresholdForModel(modelId) {
+    return String(modelId || "").toLowerCase().includes("bge") ? 0.90 : 0.86;
+  }
+
   // ---------- 1. Dedicated ES Module Web Worker Management ----------
 
   function _ensureWorker() {
     if (PLAG_STATE.worker) return PLAG_STATE.worker;
-    const w = new Worker("plagiarism_worker.js?v=369", { type: "module" });
+    const w = new Worker("plagiarism_worker.js?v=371", { type: "module" });
     w.onmessage = _handleWorkerMessage;
     w.onerror = (err) => {
       console.error("[PlagiarismWorker]", err);
@@ -97,7 +107,6 @@
       if (msg.runId !== PLAG_STATE.runSeq) return;
       PLAG_STATE.running = false;
       PLAG_STATE.report = msg.report;
-      // Keep backward compatibility with "📋 From Plag" in AI Journal Finder!
       global.currentPlagResults = {
         fullText: PLAG_STATE.manuscript?.fullText || "",
         overall_similarity: msg.report.overallSimilarityPct,
@@ -105,7 +114,8 @@
       };
       _setProgressUI(false);
       renderPlagAuditWorkspace();
-      _toast(`✅ Audit complete: ${msg.report.overallSimilarityPct.toFixed(1)}% overall similarity (${msg.report.uniqueSourcesCount} unique source${msg.report.uniqueSourcesCount === 1 ? "" : "s"}).`, "success");
+      const advN = (msg.report.semanticAdvisories || []).length;
+      _toast(`✅ Turnitin Audit Complete: ${msg.report.overallSimilarityPct.toFixed(1)}% Similarity Index (${msg.report.uniqueSourcesCount} source${msg.report.uniqueSourcesCount === 1 ? "" : "s"}${advN ? ` · ${advN} AI advisory` : ""}).`, "success");
       return;
     }
     if (msg.type === "RECOMPUTE_RESULT") {
@@ -168,25 +178,28 @@
 
   function setPlagNeuralModel(modelId) {
     PLAG_STATE.aiStatus.modelId = modelId || "Xenova/all-MiniLM-L6-v2";
+    // Auto-calibrate AI advisory floor to match model embedding geometry (0.90 for BGE, 0.86 for MiniLM!)
+    PLAG_STATE.exclusions.semanticThreshold = _defaultThresholdForModel(PLAG_STATE.aiStatus.modelId);
     const s1 = document.getElementById("plag-model-select-top");
     const s2 = document.getElementById("plag-model-select-tab");
     if (s1) s1.value = PLAG_STATE.aiStatus.modelId;
     if (s2) s2.value = PLAG_STATE.aiStatus.modelId;
     _updateAiPill({
       status: "idle",
-      message: `Built-In Neural AI: ${PLAG_STATE.aiStatus.modelId.split("/").pop()} selected (click Preload or Run Audit)`
+      message: `Built-In Neural AI: ${PLAG_STATE.aiStatus.modelId.split("/").pop()} (calibrated ≥ ${PLAG_STATE.exclusions.semanticThreshold.toFixed(2)})`
     });
+    if (PLAG_STATE.activeInspectorTab === "settings") renderPlagInspectorPanel();
   }
 
   // ---------- 2. Multi-Stage Live Progress Bar & Abort ----------
 
   const STAGE_NAMES = [
-    "1. Parsing",
+    "1. Front/Back-Matter Parse",
     "2. Built-In AI",
-    "3. Fingerprints",
-    "4. Literature APIs",
-    "5. Neural Embeddings",
-    "6. Alignment & Index"
+    "3. Phrase Index",
+    "4. Domain-Filtered APIs",
+    "5. Contiguous Alignment",
+    "6. Turnitin Index"
   ];
 
   function _setProgressUI(visible, activeStage = 1, pct = 0, label = "") {
@@ -222,15 +235,13 @@
       try { PLAG_STATE.abortCtrl.abort(); } catch (_) {}
       PLAG_STATE.abortCtrl = null;
     }
-    if (PLAG_STATE.worker) {
-      PLAG_STATE.worker.postMessage({ type: "ABORT", runId: PLAG_STATE.runSeq });
-    }
+    if (PLAG_STATE.worker) PLAG_STATE.worker.postMessage({ type: "ABORT", runId: PLAG_STATE.runSeq });
     PLAG_STATE.running = false;
     _setProgressUI(false);
     _toast("Cancelled active plagiarism scan.", "info");
   }
 
-  // ---------- 3. Target Manuscript & Multi-File Local Corpus Ingestion ----------
+  // ---------- 3. Target Manuscript & Local Reference Corpus Ingestion ----------
 
   async function handlePlagTargetFileUpload(e) {
     const file = e?.target?.files?.[0];
@@ -239,36 +250,41 @@
       _toast(`Parsing ${file.name}…`, "info");
       const doc = await PlagiarismDocParser.extractDocumentFromFile(file);
       PLAG_STATE.targetDoc = doc;
-      global.currentPlagFile = { name: doc.name, text: doc.text };
       const ta = document.getElementById("plag-text-input");
       if (ta) ta.value = doc.text;
+      global.currentPlagFile = { name: doc.name, text: doc.text };
       _updateTargetFileBadge();
-      _toast(`✅ Extracted ${doc.text.split(/\s+/).filter(Boolean).length.toLocaleString()} words from ${doc.name} (${doc.format.toUpperCase()}).`, "success");
+      _toast(`✅ Loaded ${doc.name} (${doc.text.split(/\s+/).filter(Boolean).length.toLocaleString()} words).`, "success");
     } catch (err) {
-      _toast(`Failed to parse ${file.name}: ${err.message}`, "error");
+      _toast(`Could not parse ${file.name}: ${err.message}`, "error");
     } finally {
       if (e?.target) e.target.value = "";
     }
   }
 
-  async function handlePlagLocalCorpusUpload(e) {
+  async function handlePlagCorpusFilesUpload(e) {
     const files = Array.from(e?.target?.files || []);
     if (!files.length) return;
     let added = 0;
-    for (const file of files) {
+    for (const f of files) {
       try {
-        const doc = await PlagiarismDocParser.extractDocumentFromFile(file);
-        if (!doc.text || doc.text.length < 20) continue;
-        const id = `LOC_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        PLAG_STATE.localCorpus.push({ id, ...doc });
+        const doc = await PlagiarismDocParser.extractDocumentFromFile(f);
+        if (!doc.text || doc.text.length < 30) continue;
+        PLAG_STATE.localCorpus.push({
+          id: `LOC_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: doc.name,
+          format: doc.format,
+          sizeBytes: doc.sizeBytes,
+          text: doc.text
+        });
         added++;
       } catch (err) {
-        console.warn("Skipped corpus file:", file.name, err);
+        console.warn("Skipped corpus file:", f.name, err);
       }
     }
-    if (e?.target) e.target.value = "";
     renderLocalCorpusChips();
-    _toast(`📂 Added ${added} reference file(s) to Local Corpus (${PLAG_STATE.localCorpus.length} total).`, "success");
+    _toast(`📚 Added ${added} reference file${added === 1 ? "" : "s"} to Local Corpus (${PLAG_STATE.localCorpus.length} total).`, "success");
+    if (e?.target) e.target.value = "";
   }
 
   function removeLocalCorpusDoc(docId) {
@@ -280,13 +296,14 @@
     PLAG_STATE.localCorpus = [];
     PLAG_STATE.matrix = null;
     renderLocalCorpusChips();
+    if (PLAG_STATE.activeInspectorTab === "matrix") renderPlagInspectorPanel();
   }
 
   function renderLocalCorpusChips() {
-    const host = document.getElementById("plag-local-corpus-list");
-    const cntEl = document.getElementById("plag-local-corpus-count");
+    const host = document.getElementById("plag-local-corpus-chips");
+    const cnt = document.getElementById("plag-local-count");
     const matBtn = document.getElementById("btn-run-plag-matrix");
-    if (cntEl) cntEl.textContent = String(PLAG_STATE.localCorpus.length);
+    if (cnt) cnt.textContent = String(PLAG_STATE.localCorpus.length);
     const totalBatchDocs = PLAG_STATE.localCorpus.length + ((document.getElementById("plag-text-input")?.value || "").trim().length > 40 ? 1 : 0);
     if (matBtn) matBtn.style.display = (PLAG_STATE.localCorpus.length >= 2 || totalBatchDocs >= 3) ? "inline-flex" : "none";
     if (!host) return;
@@ -313,37 +330,43 @@
     const words = (ta?.value || "").trim().split(/\s+/).filter(Boolean).length;
     if (PLAG_STATE.targetDoc) {
       if (titleEl) titleEl.textContent = `Loaded: ${PLAG_STATE.targetDoc.name}`;
-      if (subEl) subEl.textContent = `${PLAG_STATE.targetDoc.format.toUpperCase()} · ${(PLAG_STATE.targetDoc.sizeBytes / 1024).toFixed(1)} KB · ${words.toLocaleString()} words ready for audit`;
+      if (subEl) subEl.textContent = `${PLAG_STATE.targetDoc.format.toUpperCase()} · ${(PLAG_STATE.targetDoc.sizeBytes / 1024).toFixed(1)} KB · ${words.toLocaleString()} total words`;
     } else if (words > 0) {
       if (titleEl) titleEl.textContent = "Custom Pasted Manuscript Draft";
       if (subEl) subEl.textContent = `${words.toLocaleString()} words ready for audit`;
     } else {
       if (titleEl) titleEl.textContent = "Drop target manuscript (.docx, .pdf, .tex, .md, .txt)";
-      if (subEl) subEl.textContent = "Multi-column PDF reading order · LaTeX equation preservation · Auto sectioning";
+      if (subEl) subEl.textContent = "Auto-excludes authors, affiliations, emails, back-matter & references";
     }
     renderLocalCorpusChips();
   }
 
   function loadScientificPlagDemo() {
-    // Rich realistic multi-section scientific manuscript + 3 local reference docs demonstrating:
-    //  1) Verbatim overlap, 2) Mosaic patchwriting, 3) Heavily reworded Semantic Paraphrase (caught by Built-In Neural AI!),
-    //  4) Chemical formulas (Bi0.5Na0.5TiO3, MoSSe), 5) Quoted text, 6) Internal self-repeat, 7) References section!
-    const sampleManuscript = `First-Principles Investigation of Interstitial Point Defects and Valley Polarization in Bi0.5Na0.5TiO3 and Janus MoSSe
+    const sampleManuscript = `Electrically tunable Stoner magnetism and valley Hall transport in Janus MoSSe
+
+Vu Tien Lam1, Seong Chu Lim1,3,4*
+1Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea
+3Department of Smart Fabrication Technology, Sungkyunkwan University, Suwon 16419, Republic of Korea
+4Post-Silicon Core Facility Center, Sungkyunkwan University, Suwon 16419, Republic of Korea
+* Correspondence should be mailed to seonglim@skku.edu
 
 Abstract
-Lead-free piezoelectric oxides and two-dimensional Janus transition metal dichalcogenides have attracted intense interest for next-generation nonvolatile memory and valleytronic devices. This study explores how intrinsic interstitial defects can be used to modulate the electronic and optical properties of the Bi0.5Na0.5TiO3 (110) surface, a promising lead-free piezoelectric material. Furthermore, breaking out-of-plane mirror symmetry in Janus MoSSe monolayers induces an intrinsic perpendicular dipole that couples strongly with relativistic spin-orbit interactions at the K and K' valleys.
+Electrical control of magnetism and valley states in two-dimensional semiconductors has been sought for low-power spintronic and valleytronic devices. Because a non-magnetic Janus MoSSe monolayer possesses an inherent out-of-plane electric dipole, applying a vertical electric field modulates its spin-orbit splitting and electronic dispersion. This study explores how intrinsic interstitial defects can be used to modulate the electronic and optical properties of the Bi0.5Na0.5TiO3 (110) surface, a promising lead-free piezoelectric material. Here, using first-principles calculations, we show that a vertically applied electric field of Ez ≈ ±1.0 V/Å triggers a giant Stark shift that pulls a nearly free-electron (NFE) state below the Fermi level, inducing an insulator-to-metal transition and itinerant Stoner ferromagnetism.
 
 1. Introduction
-Two-dimensional semiconductors lacking spatial inversion symmetry exhibit contrasting Berry curvature peaks at inequivalent Brillouin zone corners, enabling optical valley control. Recent theoretical work has established that introducing light-element interstitial atoms into perovskite surfaces narrows the optical band gap and creates localized mid-gap defect states. As previously noted in the literature, "the interplay between structural asymmetry and spin-orbit coupling unlocks robust valley-contrasting transport phenomena in atomically thin crystals."
+Two-dimensional transition metal dichalcogenides lacking spatial inversion symmetry exhibit contrasting Berry curvature peaks at inequivalent Brillouin zone corners, enabling optical and electrical valley control. Recent theoretical work has established that inserting light-element interstitial atoms into perovskite oxide surfaces strongly narrows the optical band gap while generating localized mid-gap electronic defect states. As previously noted in the literature, "the interplay between structural asymmetry and spin-orbit coupling unlocks robust valley-contrasting transport phenomena in atomically thin crystals."
 
 2. Computational Details
 First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional implemented in CASTEP and VASP. A plane-wave kinetic energy cutoff was set to 550 eV and Brillouin zone sampling used a 12x12x1 Monkhorst-Pack k-point grid with a vacuum layer of 20 Å along the z-axis.
 
 3. Results and Discussion
-Our calculations demonstrate that introducing oxygen and titanium interstitial point defects near the Bi0.5Na0.5TiO3 (110) termination shifts the Fermi level and induces spin-polarized impurity levels inside the band gap. For Janus MoSSe, an applied out-of-plane electric field linearly tunes the Rashba spin splitting parameter while preserving valley stability.
+Our calculations reveal that under an out-of-plane electric field exceeding 0.92 V/Å, the elevated density of states at the Fermi level satisfies the Stoner criterion and spontaneously polarizes the conduction electrons in monolayer Janus MoSSe. Simultaneously, the broken horizontal mirror symmetry couples the perpendicular dipole to relativistic spin-orbit interactions near the K and K' valleys, yielding a gate-switchable anomalous valley Hall conductivity.
 
 4. Conclusion
-In summary, intrinsic interstitial defects modulate the electronic and optical properties of the Bi0.5Na0.5TiO3 (110) surface effectively. Our calculations demonstrate that introducing oxygen and titanium interstitial point defects near the Bi0.5Na0.5TiO3 (110) termination shifts the Fermi level and induces spin-polarized impurity levels inside the band gap.
+In summary, applying a perpendicular electric field drives a clean transition from a non-magnetic semiconductor into a spin-polarized valley-Hall metal in Janus MoSSe. Under an out-of-plane electric field exceeding 0.92 V/Å, the elevated density of states at the Fermi level satisfies the Stoner criterion and spontaneously polarizes the conduction electrons in monolayer Janus MoSSe.
+
+Acknowledgements
+This work was supported by the National Research Foundation of Korea (NRF) grant funded by the Korea government (MSIT).
 
 References
 [1] T. L. Vu et al., Dalat University Journal of Science 16, 1620 (2026). doi:10.37569/DalatUniversity.16.4S.1620(2026)
@@ -358,29 +381,22 @@ References
     };
     const ref2 = {
       id: "DEMO_REF_2",
-      name: "Chen_2025_Janus_MoSSe_Valley.docx",
-      format: "docx",
-      sizeBytes: 14200,
-      text: "Valleytronics and Rashba physics in asymmetric two-dimensional chalcogenide sheets. Removing vertical mirror symmetry within single-layer Janus MoSSe generates a built-in normal electric dipole coupled directly to spin-orbit effects around the K and K' valley points. Applying a vertical external electrostatic bias modulates the Rashba splitting strength in monolayer MoSSe in a linear manner without destabilizing its valleys."
-    };
-    const ref3 = {
-      id: "DEMO_REF_3",
       name: "Kim_2024_Perovskite_Defect_Review.pdf",
       format: "pdf",
-      sizeBytes: 11800,
-      text: "Review of point defects in lead-free perovskite oxide surfaces. Recent theoretical studies have demonstrated that incorporating interstitial atoms into perovskite oxide surfaces reduces the fundamental optical band gap and generates localized mid-gap electronic defect states. First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional."
+      sizeBytes: 12100,
+      text: "Review of point defects in lead-free perovskite oxide surfaces. Recent theoretical studies have demonstrated that introducing interstitial atoms into perovskite oxide surfaces narrows the optical band gap and creates localized mid-gap electronic defect states. First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional."
     };
 
     const ta = document.getElementById("plag-text-input");
     if (ta) ta.value = sampleManuscript;
-    PLAG_STATE.targetDoc = { name: "Demo_BNT_MoSSe_Manuscript.tex", format: "tex", sizeBytes: sampleManuscript.length, text: sampleManuscript };
+    PLAG_STATE.targetDoc = { name: "Demo_Janus_MoSSe_Manuscript.docx", format: "docx", sizeBytes: sampleManuscript.length, text: sampleManuscript };
     global.currentPlagFile = { name: PLAG_STATE.targetDoc.name, text: sampleManuscript };
-    PLAG_STATE.localCorpus = [ref1, ref2, ref3];
+    PLAG_STATE.localCorpus = [ref1, ref2];
     _updateTargetFileBadge();
-    _toast("📑 Loaded Demo Manuscript + 3 Local Reference Docs (Verbatim + Mosaic + Neural Paraphrase + Formulas + References). Click Run Comprehensive Audit!", "success");
+    _toast("📑 Loaded Janus MoSSe Demo Manuscript (with SKKU front-matter, Acknowledgements, References + Verbatim & Strict Mosaic samples).", "success");
   }
 
-  // ---------- 4. Execute Full Multi-Channel Built-In AI Plagiarism Audit ----------
+  // ---------- 4. Execute Turnitin-Standard Audit Pipeline ----------
 
   async function runPlagiarismAuditV2() {
     if (PLAG_STATE.running) return;
@@ -393,9 +409,9 @@ References
     const runId = ++PLAG_STATE.runSeq;
     PLAG_STATE.running = true;
     PLAG_STATE.abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    PLAG_STATE.exclusions.excludedSourceIds = []; // Fresh audit resets per-source exclusions
+    PLAG_STATE.exclusions.excludedSourceIds = [];
+    PLAG_STATE.activeMatchFilter = "all";
 
-    // Read channel & depth settings from UI
     PLAG_STATE.scanDepth = document.getElementById("plag-scan-depth")?.value || "standard";
     PLAG_STATE.channels.scholarly = document.getElementById("plag-chk-scholarly")?.checked !== false;
     PLAG_STATE.channels.localCorpus = document.getElementById("plag-chk-local")?.checked !== false;
@@ -404,8 +420,8 @@ References
     PLAG_STATE.channels.neuralAI = document.getElementById("plag-chk-neural")?.checked !== false;
 
     try {
-      // Stage 1: Parse document & structural sections
-      _setProgressUI(true, 1, 10, "Parsing manuscript structure, sections, sentences & chemical formulas…");
+      // Stage 1: Parse manuscript with iThenticate Front-Matter & Back-Matter Auto-Exclusion
+      _setProgressUI(true, 1, 10, "Parsing body sections and auto-excluding front-matter (authors, affiliations, emails) & back-matter…");
       const docName = PLAG_STATE.targetDoc?.name || "Pasted Manuscript";
       const manuscript = PlagiarismDocParser.parseManuscriptStructure(rawText, docName);
       PLAG_STATE.manuscript = manuscript;
@@ -415,11 +431,9 @@ References
         throw new Error("Could not extract enough auditable words from the manuscript.");
       }
 
-      // Assemble multi-channel candidate corpus
       const corpusDocs = [];
-      let sweepMeta = { depth: PLAG_STATE.scanDepth, queriesRun: 0, totalQueries: 0, candidatesFound: 0, fullTextFetched: 0, providerStats: {} };
+      let sweepMeta = { depth: PLAG_STATE.scanDepth, queriesRun: 0, totalQueries: 0, candidatesFound: 0, discardedOffDomain: 0, fullTextFetched: 0, providerStats: {} };
 
-      // Channel B: Local Uploaded Reference Corpus
       if (PLAG_STATE.channels.localCorpus && PLAG_STATE.localCorpus.length) {
         PLAG_STATE.localCorpus.forEach((doc, idx) => {
           corpusDocs.push({
@@ -437,33 +451,30 @@ References
         });
       }
 
-      // Channel B2: Personal Saved Library ("My Library" / App DB)
       if (PLAG_STATE.channels.personalLibrary && global.PlagiarismCorpusScanner) {
-        const libDocs = PlagiarismCorpusScanner.loadPersonalLibraryCorpus();
+        const libDocs = PlagiarismCorpusScanner.loadPersonalLibraryCorpus(manuscript);
         libDocs.forEach(d => corpusDocs.push(d));
       }
 
-      // Kick off Built-In ONNX Neural AI warm-up in parallel while Scholarly APIs sweep!
+      // Warm up Built-In ONNX AI in parallel ONLY if AI Paraphrase Advisory channel is enabled
       if (PLAG_STATE.channels.neuralAI && PLAG_STATE.aiStatus.status !== "ready") {
         _ensureWorker().postMessage({ type: "PRELOAD_AI", modelId: PLAG_STATE.aiStatus.modelId });
       }
 
-      // Stage 4: Live Multi-API Scholarly Literature Sweep
       if (PLAG_STATE.channels.scholarly && global.PlagiarismCorpusScanner) {
-        _setProgressUI(true, 4, 28, `Sweeping OpenAlex, Crossref & Europe PMC (${PLAG_STATE.scanDepth} mode)…`);
+        _setProgressUI(true, 4, 28, `Sweeping domain-routed scholarly APIs (${PLAG_STATE.scanDepth} mode)…`);
         const sweepRes = await PlagiarismCorpusScanner.sweepScholarlyLiterature(manuscript, {
           depth: PLAG_STATE.scanDepth,
           signal: PLAG_STATE.abortCtrl ? PLAG_STATE.abortCtrl.signal : null,
           onProgress: (p) => {
-            const pct = 28 + Math.round((p.completed / Math.max(1, p.total)) * 26);
-            _setProgressUI(true, 4, pct, `Sweeping Scholarly APIs (${p.completed}/${p.total} chunks · ${p.candidatesFound} candidates · ${p.sectionLabel})`);
+            const pct = 28 + Math.round((p.completed / Math.max(1, p.total)) * 24);
+            _setProgressUI(true, 4, pct, `Sweeping APIs (${p.completed}/${p.total} chunks · ${p.candidatesFound} domain-relevant · ${p.discardedOffDomain || 0} off-topic rejected)`);
           }
         });
         sweepRes.docs.forEach(d => corpusDocs.push(d));
         sweepMeta = sweepRes.meta;
       }
 
-      // Dispatch off-main-thread 3-Layer Hybrid Pipeline to Web Worker!
       const worker = _ensureWorker();
       worker.postMessage({
         type: "RUN_AUDIT",
@@ -501,21 +512,14 @@ References
     }
     PLAG_STATE.localCorpus.forEach(d => docs.push({ name: d.name, text: d.text }));
     if (docs.length < 2) {
-      _toast("Upload at least 2 documents in Local Reference Corpus (or 1 target + 2 local files) to generate an N×N matrix.", "warn");
+      _toast("Upload at least 2 documents in Local Reference Corpus to generate an N×N matrix.", "warn");
       return;
     }
     const runId = ++PLAG_STATE.runSeq;
     PLAG_STATE.running = true;
     PLAG_STATE.selectedMatrixPair = null;
-    _setProgressUI(true, 5, 45, `Computing ${docs.length}×${docs.length} All-vs-All Cross-Plagiarism Matrix with Built-In AI…`);
-    const worker = _ensureWorker();
-    worker.postMessage({
-      type: "RUN_MATRIX",
-      runId,
-      docs,
-      modelId: PLAG_STATE.aiStatus.modelId,
-      enableNeuralAI: document.getElementById("plag-chk-neural")?.checked !== false
-    });
+    _setProgressUI(true, 5, 45, `Computing ${docs.length}×${docs.length} Turnitin Contiguous-Phrase Matrix…`);
+    _ensureWorker().postMessage({ type: "RUN_MATRIX", runId, docs });
   }
 
   // ---------- 6. Instant Live Exclusion Recalculation (< 15ms, Zero Re-Scan!) ----------
@@ -531,6 +535,10 @@ References
     }
   }
 
+  function togglePlagSemanticAdvisoryOverlay() {
+    updatePlagExclusion("showSemanticAdvisory", !PLAG_STATE.exclusions.showSemanticAdvisory);
+  }
+
   function togglePlagExcludeSource(sourceId) {
     const arr = PLAG_STATE.exclusions.excludedSourceIds || [];
     const idx = arr.indexOf(sourceId);
@@ -543,10 +551,7 @@ References
   }
 
   function switchPlagInspectorTab(tabKey) {
-    PLAG_STATE.activeInspectorTab = tabKey || "sources";
-    document.querySelectorAll(".plag-insp-tab").forEach(b => {
-      b.classList.toggle("active", b.dataset.ptab === PLAG_STATE.activeInspectorTab);
-    });
+    PLAG_STATE.activeInspectorTab = (tabKey === "exclusions" ? "settings" : tabKey) || "sources";
     renderPlagInspectorPanel();
   }
 
@@ -556,7 +561,7 @@ References
     renderPlagManuscriptViewer();
   }
 
-  // ---------- 7. Render Executive Summary + Split-Pane Audit Workspace ----------
+  // ---------- 7. Render Executive Scorecard, Span-Level Viewer & 4-Tab Inspector ----------
 
   function renderPlagAuditWorkspace() {
     const emptyEl = document.getElementById("plag-results-empty");
@@ -579,22 +584,25 @@ References
     if (!host) return;
     const r = PLAG_STATE.report;
     if (!r) {
-      host.innerHTML = `<div style="font-size:13px; color:var(--text-secondary);">Batch Matrix mode active (${PLAG_STATE.matrix?.docNames?.length || 0} documents compared). Run a full manuscript audit to populate the Turnitin similarity gauge.</div>`;
+      host.innerHTML = `<div style="font-size:13px; color:var(--text-secondary);">Batch Matrix mode active (${PLAG_STATE.matrix?.docNames?.length || 0} documents compared).</div>`;
       return;
     }
 
     const sim = Number(r.overallSimilarityPct || 0);
     const gaugeColor = sim < 15 ? "#15803d" : (sim <= 25 ? "#d97706" : "#dc2626");
-    const riskLabel = sim < 15 ? "Low Risk · Publication-Safe" : (sim <= 25 ? "Moderate Overlap · Review Flagged Passages" : "High Overlap · Revision Required");
+    const riskLabel = sim < 15 ? "Low Overlap · Turnitin-Safe" : (sim <= 25 ? "Moderate Overlap · Review Flagged Phrases" : "High Overlap · Revision Required");
     const circ = 2 * Math.PI * 34;
     const dashOffset = circ * (1 - Math.min(100, sim) / 100);
     const bd = r.breakdown || {};
     const meta = r.scanMeta || {};
+    const advList = r.semanticAdvisories || [];
+    const showAdv = Boolean(r.exclusions?.showSemanticAdvisory);
 
     const provBadges = Object.entries(meta.providerStats || {}).map(([k, st]) => {
-      const label = k === "openalex" ? "OpenAlex" : (k === "crossref" ? "Crossref" : "Europe PMC");
+      if (st.skipped) return `<span class="plag-prov-mini is-muted" title="Skipped automatically for non-biomedical manuscript">Europe PMC: skipped (non-biomed)</span>`;
+      const label = k === "openalex" ? "OpenAlex" : (k === "crossref" ? "Crossref" : (k === "arxiv" ? "arXiv" : "Europe PMC"));
       const cls = st.ok > 0 ? "is-ok" : (st.throttled ? "is-warn" : "is-muted");
-      return `<span class="plag-prov-mini ${cls}">${label}: ${st.ok > 0 ? `${st.ok} ok` : (st.throttled ? "429 fallback" : "0")}</span>`;
+      return `<span class="plag-prov-mini ${cls}">${label}: ${st.ok > 0 ? `${st.ok} ok` : (st.throttled ? "429" : "0")}</span>`;
     }).join("");
 
     host.innerHTML = `
@@ -607,22 +615,22 @@ References
             <text x="42" y="46" text-anchor="middle" font-size="16" font-weight="900" fill="${gaugeColor}">${sim.toFixed(1)}%</text>
           </svg>
           <div>
-            <div style="font-size:11.5px; font-weight:700; color:var(--text-muted);">Overall Similarity Index</div>
+            <div style="font-size:11.5px; font-weight:700; color:var(--text-muted);">Turnitin Similarity Index</div>
             <div style="font-size:13.5px; font-weight:800; color:${gaugeColor}; margin-top:2px;">${riskLabel}</div>
-            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Non-overlapping unique matched words</div>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Verified contiguous lexical spans only</div>
           </div>
         </div>
 
         <div class="plag-exec-kpis">
           <div class="plag-kpi-tile">
-            <span>Words Audited</span>
+            <span>Body Words Audited</span>
             <strong>${r.auditableWords.toLocaleString()}</strong>
-            <small>${r.excludedWords.toLocaleString()} excluded by rules</small>
+            <small>${r.excludedWords.toLocaleString()} metadata/excl. words</small>
           </div>
           <div class="plag-kpi-tile">
-            <span>Unique Sources</span>
+            <span>Matched Sources</span>
             <strong>${r.uniqueSourcesCount}</strong>
-            <small>${meta.totalCandidatesScanned || 0} candidates scanned</small>
+            <small>${meta.totalCandidatesScanned || 0} domain-verified docs${meta.discardedOffDomain ? ` (${meta.discardedOffDomain} off-topic filtered)` : ""}</small>
           </div>
           <div class="plag-kpi-tile">
             <span>Highest Source</span>
@@ -630,9 +638,9 @@ References
             <small>Single primary paper/file</small>
           </div>
           <div class="plag-kpi-tile">
-            <span>Built-In AI Engine</span>
-            <strong style="font-size:14px; color:#6d28d9;">${(meta.aiBackend || "WASM").toUpperCase()}</strong>
-            <small>${_esc((meta.aiModelId || "all-MiniLM-L6-v2").split("/").pop())}</small>
+            <span>AI Paraphrase Advisory</span>
+            <strong style="font-size:15px; color:#6d28d9;">${advList.length} ${advList.length === 1 ? "passage" : "passages"}</strong>
+            <small>Separate from % · ${_esc((meta.aiBackend || "WASM").toUpperCase())}</small>
           </div>
         </div>
       </div>
@@ -640,25 +648,56 @@ References
       <div class="plag-dist-bar-wrap">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
           <div class="plag-dist-legend">
-            <button type="button" class="plag-lg-btn ${PLAG_STATE.activeMatchFilter === "all" ? "active" : ""}" onclick="setPlagMatchFilter('all')">All (${sim.toFixed(1)}%)</button>
+            <button type="button" class="plag-lg-btn ${PLAG_STATE.activeMatchFilter === "all" ? "active" : ""}" onclick="setPlagMatchFilter('all')">All Lexical (${sim.toFixed(1)}%)</button>
             <button type="button" class="plag-lg-btn is-verb ${PLAG_STATE.activeMatchFilter === "verbatim" ? "active" : ""}" onclick="setPlagMatchFilter('verbatim')"><i></i> Verbatim ${bd.verbatimPct || 0}%</button>
-            <button type="button" class="plag-lg-btn is-mos ${PLAG_STATE.activeMatchFilter === "mosaic" ? "active" : ""}" onclick="setPlagMatchFilter('mosaic')"><i></i> Mosaic ${bd.mosaicPct || 0}%</button>
-            <button type="button" class="plag-lg-btn is-sem ${PLAG_STATE.activeMatchFilter === "semantic" ? "active" : ""}" onclick="setPlagMatchFilter('semantic')"><i></i> AI Semantic ${bd.semanticPct || 0}%</button>
+            <button type="button" class="plag-lg-btn is-mos ${PLAG_STATE.activeMatchFilter === "mosaic" ? "active" : ""}" onclick="setPlagMatchFilter('mosaic')"><i></i> Strict Mosaic ${bd.mosaicPct || 0}%</button>
             <button type="button" class="plag-lg-btn is-self ${PLAG_STATE.activeMatchFilter === "self" ? "active" : ""}" onclick="setPlagMatchFilter('self')"><i></i> Self-Overlap ${bd.selfPct || 0}%</button>
+            <button type="button" class="plag-lg-btn is-sem ${showAdv ? "active" : ""}" onclick="togglePlagSemanticAdvisoryOverlay()"
+              title="Opt-in secondary AI Paraphrase Advisory (calibrated ≥ ${Number(r.exclusions?.semanticThreshold || 0.86).toFixed(2)} + z-score; NEVER inflates Turnitin %)">
+              <i></i> AI Advisory (${advList.length}): ${showAdv ? "ON" : "OFF"}
+            </button>
           </div>
           <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
             ${provBadges}
-            ${meta.fullTextFetched ? `<span class="plag-prov-mini is-ok">OA Full-Text: ${meta.fullTextFetched}</span>` : ""}
+            ${meta.discardedOffDomain ? `<span class="plag-prov-mini is-ok">Off-domain filtered: ${meta.discardedOffDomain}</span>` : ""}
           </div>
         </div>
         <div class="plag-dist-track">
-          <div class="plag-dist-seg is-verb" style="width:${Math.min(100, bd.verbatimPct || 0)}%;" title="Verbatim Copy: ${bd.verbatimPct || 0}%"></div>
-          <div class="plag-dist-seg is-mos" style="width:${Math.min(100, bd.mosaicPct || 0)}%;" title="Mosaic / Patchwriting: ${bd.mosaicPct || 0}%"></div>
-          <div class="plag-dist-seg is-sem" style="width:${Math.min(100, bd.semanticPct || 0)}%;" title="AI Semantic Paraphrase: ${bd.semanticPct || 0}%"></div>
+          <div class="plag-dist-seg is-verb" style="width:${Math.min(100, bd.verbatimPct || 0)}%;" title="Verbatim Contiguous Phrases: ${bd.verbatimPct || 0}%"></div>
+          <div class="plag-dist-seg is-mos" style="width:${Math.min(100, bd.mosaicPct || 0)}%;" title="Strict Local Mosaic: ${bd.mosaicPct || 0}%"></div>
           <div class="plag-dist-seg is-self" style="width:${Math.min(100, bd.selfPct || 0)}%;" title="Internal Self-Overlap: ${bd.selfPct || 0}%"></div>
         </div>
       </div>
     `;
+  }
+
+  function _renderSentenceWithSpans(sent, spans, advisory, filterCls, showAdvisory) {
+    const txt = sent.text;
+    const filteredSpans = (spans || []).filter(sp => filterCls === "all" || sp.matchClass === filterCls);
+
+    if (filteredSpans.length > 0) {
+      let html = "";
+      let cursor = 0;
+      for (const sp of filteredSpans) {
+        const a = Math.max(cursor, sp.charStart || 0);
+        const b = Math.min(txt.length, sp.charEnd || txt.length);
+        if (a > cursor) html += `<span class="plag-sent-plain">${_esc(txt.slice(cursor, a))}</span>`;
+        if (b > a) {
+          const selCls = PLAG_STATE.selectedSpanId === sp.spanId ? "is-selected" : "";
+          html += `<mark class="plag-hl is-${_esc(sp.matchClass)} ${selCls}" id="plag-span-${sp.spanId}" onclick="openPlagSpanDiff('${sp.spanId}')" title="Click for side-by-side phrase diff ([${sp.sourceRank}] ${_esc(sp.matchClass)} · ${sp.audMatchedCount}w · ${_esc(sp.sourceTitle)})"><sup class="plag-hl-num">[${sp.sourceRank}]</sup>${_esc(txt.slice(a, b))}</mark>`;
+          cursor = b;
+        }
+      }
+      if (cursor < txt.length) html += `<span class="plag-sent-plain">${_esc(txt.slice(cursor))}</span>`;
+      return `<span id="plag-sent-${sent.id}">${html}</span>`;
+    }
+
+    if (showAdvisory && advisory && (filterCls === "all" || filterCls === "advisory")) {
+      const selCls = PLAG_STATE.selectedSpanId === advisory.spanId ? "is-selected" : "";
+      return `<span id="plag-sent-${sent.id}"><mark class="plag-hl is-semantic ${selCls}" id="plag-span-${advisory.spanId}" onclick="openPlagSpanDiff('${advisory.spanId}')" title="AI Paraphrase Advisory (not counted in Turnitin % · cosine ${advisory.semanticScore} · z=+${advisory.zScore}σ)"><sup class="plag-hl-num">[AI]</sup>${_esc(txt)}</mark></span>`;
+    }
+
+    return `<span class="plag-sent-plain" id="plag-sent-${sent.id}">${_esc(txt)}</span>`;
   }
 
   function renderPlagManuscriptViewer() {
@@ -667,31 +706,37 @@ References
     const ms = PLAG_STATE.manuscript;
     const r = PLAG_STATE.report;
     if (!ms || !r) {
-      host.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted); font-size:13px;">Run a manuscript audit to inspect color-coded inline source attributions.</div>`;
+      host.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted); font-size:13px;">Run a manuscript audit to inspect span-highlighted source attributions.</div>`;
       return;
     }
 
     const filterCls = PLAG_STATE.activeMatchFilter;
     const ex = r.exclusions || {};
+    const showAdv = Boolean(ex.showSemanticAdvisory);
 
     host.innerHTML = ms.paragraphs.map(p => {
       if (p.isHeading) {
         return `<div class="plag-ms-heading"><span class="plag-sec-tag">${_esc(p.sectionLabel)}</span> ${_esc(p.text)}</div>`;
       }
-      const isExcludedRefBlock = ex.excludeReferences && p.isReference;
+      const isExcludedFront = ex.excludeFrontMatter && p.isFrontMatter;
+      const isExcludedBack = ex.excludeBackMatter && p.isBackMatter;
+      const isExcludedRef = ex.excludeReferences && p.isReference;
+      const isExcludedMeta = isExcludedFront || isExcludedBack || isExcludedRef;
+
       const sentsHtml = (p.sentenceIndices || []).map(si => {
         const s = ms.sentences[si];
         if (!s) return "";
-        const m = r.sentenceMatches?.[si];
-        const showHit = m && (filterCls === "all" || m.matchClass === filterCls);
-        if (!showHit) {
-          return `<span class="plag-sent-plain ${isExcludedRefBlock ? "is-excluded" : ""}" id="plag-sent-${si}">${_esc(s.text)}</span> `;
+        if (isExcludedMeta) {
+          return `<span class="plag-sent-plain" id="plag-sent-${si}">${_esc(s.text)}</span>`;
         }
-        const cls = `is-${m.matchClass}`;
-        const activeCls = PLAG_STATE.selectedSentenceIdx === si ? "is-selected" : "";
-        return `<mark class="plag-hl ${cls} ${activeCls}" id="plag-sent-${si}" onclick="openPlagPassageDiff(${si})" title="Click to inspect side-by-side diff (${_esc(m.matchClass)} · ${_esc(m.sourceTitle)})"><sup class="plag-hl-num">[${m.sourceRank}]</sup>${_esc(s.text)}</mark> `;
-      }).join("");
-      return `<p class="plag-ms-para ${isExcludedRefBlock ? "is-ref-muted" : ""}">${sentsHtml || _esc(p.text)}</p>`;
+        return _renderSentenceWithSpans(s, r.spansBySentence?.[si], r.advisoryBySentence?.[si], filterCls, showAdv);
+      }).join(" ");
+
+      const metaTag = isExcludedFront
+        ? `<span class="plag-auto-excl-tag">Auto-excluded · Front-Matter</span> `
+        : (isExcludedBack ? `<span class="plag-auto-excl-tag">Auto-excluded · Back-Matter</span> ` : "");
+
+      return `<p class="plag-ms-para ${isExcludedMeta ? "is-ref-muted" : ""}">${metaTag}${sentsHtml || _esc(p.text)}</p>`;
     }).join("");
   }
 
@@ -704,42 +749,69 @@ References
     });
 
     if (tab === "sources") {
-      const sources = PLAG_STATE.report?.rankedSources || [];
+      const r = PLAG_STATE.report;
+      const sources = r?.rankedSources || [];
+      const advList = r?.semanticAdvisories || [];
+      const droppedSmall = r?.droppedSmallSourcesCount || 0;
+
+      let html = "";
       if (!sources.length) {
-        body.innerHTML = `<div class="plag-insp-empty">No overlapping sources detected above current thresholds. Try relaxing exclusions or running a Deep Sweep.</div>`;
-        return;
-      }
-      body.innerHTML = sources.map(src => {
-        const firstSent = src.sentenceIndices?.[0];
-        return `
-          <div class="plag-src-item ${src.excluded ? "is-excluded" : ""}">
-            <div class="plag-src-top">
-              <div style="display:flex; align-items:flex-start; gap:8px; min-width:0; flex:1; cursor:pointer;" onclick="${firstSent !== undefined ? `jumpToPlagSentence(${firstSent})` : ""}">
-                <span class="plag-src-rank is-${_esc(src.topClass)}">${src.excluded ? "—" : `[${src.rank}]`}</span>
-                <div style="min-width:0; flex:1;">
-                  <div class="plag-src-title">${_esc(src.title)}</div>
-                  <div class="plag-src-meta">
-                    <span class="plag-chan-badge">${_esc(src.channel)}</span>
-                    ${src.year ? `<span>${_esc(src.year)}</span>` : ""}
-                    <span>${src.matchCount} passage${src.matchCount === 1 ? "" : "s"}</span>
+        html += `<div class="plag-insp-empty">✅ <strong>Zero verified lexical matches</strong> above the active Turnitin threshold (${r?.exclusions?.minMatchWords || 7}-word contiguous chains).${droppedSmall ? `<div style="font-size:11.5px; margin-top:5px;">(${droppedSmall} trivial source${droppedSmall === 1 ? "" : "s"} &lt; 1% &amp; &lt; 15w excluded by Turnitin rule)</div>` : ""}</div>`;
+      } else {
+        html += sources.map(src => {
+          const firstSent = src.sentenceIndices?.[0];
+          const firstSpan = firstSent !== undefined ? r.spansBySentence?.[firstSent]?.find(sp => sp.sourceId === src.sourceId) : null;
+          return `
+            <div class="plag-src-item ${src.excluded ? "is-excluded" : ""}">
+              <div class="plag-src-top">
+                <div style="display:flex; align-items:flex-start; gap:8px; min-width:0; flex:1; cursor:pointer;" onclick="${firstSpan ? `jumpToPlagSpan('${firstSpan.spanId}')` : ""}">
+                  <span class="plag-src-rank is-${_esc(src.topClass)}">${src.excluded ? "—" : `[${src.rank}]`}</span>
+                  <div style="min-width:0; flex:1;">
+                    <div class="plag-src-title">${_esc(src.title)}</div>
+                    <div class="plag-src-meta">
+                      <span class="plag-chan-badge">${_esc(src.channel)}</span>
+                      ${src.year ? `<span>${_esc(src.year)}</span>` : ""}
+                      <span>${src.matchCount} phrase${src.matchCount === 1 ? "" : "s"} · ${src.matchedWords}w</span>
+                    </div>
                   </div>
                 </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div class="plag-src-pct">${src.excluded ? "Excl." : `${src.similarityPct.toFixed(1)}%`}</div>
+                  <button type="button" class="plag-excl-btn" onclick="togglePlagExcludeSource('${_esc(src.sourceId)}')">
+                    ${src.excluded ? "👁 Include" : "🚫 Exclude"}
+                  </button>
+                </div>
               </div>
-              <div style="text-align:right; flex-shrink:0;">
-                <div class="plag-src-pct">${src.excluded ? "Excl." : `${src.similarityPct.toFixed(1)}%`}</div>
-                <button type="button" class="plag-excl-btn" onclick="togglePlagExcludeSource('${_esc(src.sourceId)}')"
-                  title="${src.excluded ? "Re-include this source in similarity calculation" : "Exclude this source (e.g. own preprint) and recalculate live"}">
-                  ${src.excluded ? "👁 Include" : "🚫 Exclude"}
-                </button>
+              <div class="plag-src-links">
+                ${src.doi ? `<a href="https://doi.org/${_esc(src.doi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : (src.url ? `<a href="${_esc(src.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : "")}
+                ${src.localDocIndex !== null ? `<button type="button" class="castep-link-btn" style="font-size:11px;" onclick="openLocalMatchInCompareTab(${src.localDocIndex})">↔️ Open in Compare 2 Files</button>` : ""}
               </div>
             </div>
-            <div class="plag-src-links">
-              ${src.doi ? `<a href="https://doi.org/${_esc(src.doi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : (src.url ? `<a href="${_esc(src.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : "")}
-              ${src.localDocIndex !== null ? `<button type="button" class="castep-link-btn" style="font-size:11px;" onclick="openLocalMatchInCompareTab(${src.localDocIndex})">↔️ Open in Compare 2 Files</button>` : ""}
+          `;
+        }).join("");
+      }
+
+      if (advList.length > 0) {
+        html += `
+          <div style="margin-top:8px; padding-top:10px; border-top:1px dashed var(--border-color);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:12px; color:#6d28d9;">🧠 AI Paraphrase Advisory (${advList.length} · Excluded from %)</strong>
+              <button type="button" class="plag-excl-btn" onclick="togglePlagSemanticAdvisoryOverlay()">${r.exclusions?.showSemanticAdvisory ? "Hide Overlay" : "Show Overlay"}</button>
             </div>
+            ${advList.slice(0, 6).map(a => `
+              <div class="plag-src-item" style="border-color:#ddd6fe; background:#faf5ff; cursor:pointer; margin-bottom:6px;" onclick="openPlagSpanDiff('${a.spanId}')">
+                <div style="display:flex; justify-content:space-between; gap:6px;">
+                  <strong style="font-size:12px; color:#581c87;">${_esc(a.sourceTitle)}</strong>
+                  <span style="font-size:11px; font-weight:800; color:#6d28d9; flex-shrink:0;">cos ${a.semanticScore.toFixed(2)} (+${a.zScore}σ)</span>
+                </div>
+                <div style="font-size:11px; color:#64748b; margin-top:2px;">${a.sharedRareCount} shared rare domain terms · click to inspect</div>
+              </div>
+            `).join("")}
           </div>
         `;
-      }).join("");
+      }
+
+      body.innerHTML = html;
       return;
     }
 
@@ -750,7 +822,7 @@ References
         return;
       }
       body.innerHTML = `
-        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Shows concentration of non-overlapping matched words in each detected manuscript section.</div>
+        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Shows concentration of verified lexical matched words across audited body sections.</div>
         <div style="display:flex; flex-direction:column; gap:10px;">
           ${secs.map(s => {
             const col = s.similarityPct < 15 ? "#16a34a" : (s.similarityPct <= 25 ? "#d97706" : "#dc2626");
@@ -758,10 +830,10 @@ References
               <div class="plag-sec-bar-item">
                 <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;">
                   <strong style="color:var(--text-main);">${_esc(s.label)}</strong>
-                  <span style="font-weight:800; color:${col};">${s.similarityPct.toFixed(1)}% <small style="font-weight:500; color:var(--text-muted);">(${s.matchedWords}/${s.auditableWords}w · ${s.flaggedSentences} hits)</small></span>
+                  <span style="font-weight:800; color:${col};">${s.similarityPct.toFixed(1)}% <small style="font-weight:500; color:var(--text-muted);">(${s.matchedWords}/${s.auditableWords}w · ${s.flaggedSpans ?? 0} spans)</small></span>
                 </div>
                 <div style="height:9px; background:#f1ebe0; border-radius:999px; overflow:hidden;">
-                  <div style="height:100%; width:${Math.min(100, s.similarityPct)}%; background:${col}; border-radius:999px; transition:width 0.25s ease;"></div>
+                  <div style="height:100%; width:${Math.min(100, s.similarityPct)}%; background:${col}; border-radius:999px;"></div>
                 </div>
               </div>
             `;
@@ -778,23 +850,15 @@ References
           <div class="plag-insp-empty">
             <div style="font-size:24px; margin-bottom:6px;">🧮</div>
             <strong>All-vs-All (N×N) Cross-Plagiarism Matrix</strong>
-            <p style="font-size:12px; color:var(--text-secondary); margin:6px 0 10px;">Upload 2 or more files in the Local Reference Corpus section above, then click <strong>📊 Run N×N Batch Matrix</strong> to visualize pairwise overlap across all documents.</p>
+            <p style="font-size:12px; color:var(--text-secondary); margin:6px 0 10px;">Upload 2 or more files in Local Reference Corpus, then click <strong>📊 Run N×N Batch Matrix</strong>.</p>
             <button type="button" class="btn btn-primary btn-sm" onclick="runPlagiarismBatchMatrix()">📊 Compute N×N Matrix Now</button>
           </div>
         `;
         return;
       }
 
-      const N = mat.docNames.length;
       const short = (n, i) => `D${i + 1}: ${n.length > 14 ? n.slice(0, 12) + "…" : n}`;
-      const cellBg = (pct, diag) => {
-        if (diag) return "#f1ebe0";
-        if (pct >= 45) return "#fecaca";
-        if (pct >= 20) return "#fed7aa";
-        if (pct >= 8) return "#fef3c7";
-        return "#ecfdf5";
-      };
-
+      const cellBg = (pct, diag) => diag ? "#f1ebe0" : (pct >= 45 ? "#fecaca" : (pct >= 20 ? "#fed7aa" : (pct >= 8 ? "#fef3c7" : "#ecfdf5")));
       const hdr = `<tr><th style="min-width:90px;">Doc A \\ Doc B</th>${mat.docNames.map((n, i) => `<th title="${_esc(n)}">D${i + 1}</th>`).join("")}</tr>`;
       const rows = mat.docNames.map((nA, i) => `
         <tr>
@@ -803,12 +867,12 @@ References
             const c = mat.cells[i][j] || { similarityPct: 0 };
             const diag = i === j;
             const sel = PLAG_STATE.selectedMatrixPair && PLAG_STATE.selectedMatrixPair.a === i && PLAG_STATE.selectedMatrixPair.b === j;
-            return `<td class="plag-mat-cell ${diag ? "is-diag" : ""} ${sel ? "is-selected" : ""}" style="background:${cellBg(c.similarityPct, diag)};" ${diag ? "" : `onclick="selectPlagMatrixCell(${i}, ${j})"`} title="${_esc(nA)} vs ${_esc(mat.docNames[j])}: ${c.similarityPct}%">${diag ? "—" : `${c.similarityPct}%`}</td>`;
+            return `<td class="plag-mat-cell ${diag ? "is-diag" : ""} ${sel ? "is-selected" : ""}" style="background:${cellBg(c.similarityPct, diag)};" ${diag ? "" : `onclick="selectPlagMatrixCell(${i}, ${j})"`}>${diag ? "—" : `${c.similarityPct}%`}</td>`;
           }).join("")}
         </tr>
       `).join("");
 
-      let pairHtml = `<div style="font-size:12px; color:var(--text-muted); margin-top:10px;">Click any off-diagonal heatmap cell to inspect shared passages &amp; open the pair in Compare 2 Files.</div>`;
+      let pairHtml = `<div style="font-size:12px; color:var(--text-muted); margin-top:10px;">Click any off-diagonal cell to inspect shared contiguous phrases.</div>`;
       if (PLAG_STATE.selectedMatrixPair) {
         const { a, b } = PLAG_STATE.selectedMatrixPair;
         const cell = mat.cells[a]?.[b];
@@ -818,7 +882,7 @@ References
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
                 <div>
                   <strong style="font-size:12.5px; color:var(--primary-deep);">D${a + 1} (${_esc(mat.docNames[a])}) ↔ D${b + 1} (${_esc(mat.docNames[b])})</strong>
-                  <div style="font-size:11.5px; color:var(--text-secondary);">Pairwise Similarity: <strong>${cell.similarityPct}%</strong> · Verbatim: ${cell.verbatimPct}% · AI Semantic Hits: ${cell.semanticCount}</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary);">Pairwise Phrase Overlap: <strong>${cell.similarityPct}%</strong> · Verbatim: ${cell.verbatimPct}%</div>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm" onclick="openMatrixPairInCompareTab(${a}, ${b})">↔️ Open in Compare 2 Files</button>
               </div>
@@ -827,135 +891,150 @@ References
                   <div style="background:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px 10px; font-size:12px;">
                     <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px;">
                       <span class="plag-cls-pill is-${_esc(sp.matchClass)}">${_esc(sp.matchClass)}</span>
-                      <span>Lexical ${sp.lexicalPct}%</span>
-                      ${sp.semanticScore ? `<span>AI Cosine ${sp.semanticScore.toFixed(2)}</span>` : ""}
+                      <span>${sp.longestRun || 0}-word chain · ${sp.lexicalPct}% local align</span>
                     </div>
                     <div><strong>D${a + 1}:</strong> ${_esc(sp.textA)}</div>
                     <div style="margin-top:3px; color:#475569;"><strong>D${b + 1}:</strong> ${_esc(sp.textB)}</div>
                   </div>
-                `).join("") : `<div style="font-size:12px; color:var(--text-muted);">No high-overlap sentences shared between this pair.</div>`}
+                `).join("") : `<div style="font-size:12px; color:var(--text-muted);">No contiguous phrase chains (&ge; 7 words) shared between this pair.</div>`}
               </div>
             </div>
           `;
         }
       }
 
-      body.innerHTML = `
-        <div style="overflow-x:auto;">
-          <table class="plag-mat-table"><thead>${hdr}</thead><tbody>${rows}</tbody></table>
-        </div>
-        ${pairHtml}
-      `;
+      body.innerHTML = `<div style="overflow-x:auto;"><table class="plag-mat-table"><thead>${hdr}</thead><tbody>${rows}</tbody></table></div>${pairHtml}`;
       return;
     }
 
-    // Tab 4: Live Exclusions & Built-In AI Settings
+    // Tab 4: iThenticate / Turnitin Live Exclusions & Calibrated AI Advisory Settings
     const ex = PLAG_STATE.exclusions;
+    const minSem = _defaultThresholdForModel(PLAG_STATE.aiStatus.modelId) - 0.04;
     body.innerHTML = `
       <div class="plag-excl-panel">
-        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">All exclusion switches recalculate your Turnitin similarity index <strong>instantaneously without re-scanning</strong>.</div>
+        <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">All Turnitin/iThenticate exclusion rules recalculate <strong>instantaneously without re-scanning</strong>.</div>
+        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeFrontMatter ? "checked" : ""} onchange="updatePlagExclusion('excludeFrontMatter', this.checked)" /> Exclude Front-Matter (Authors, Affiliations, Emails, Title, Keywords)</label>
+        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeBackMatter ? "checked" : ""} onchange="updatePlagExclusion('excludeBackMatter', this.checked)" /> Exclude Back-Matter (Acknowledgements, Funding, Contributions, Competing Interests)</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeReferences ? "checked" : ""} onchange="updatePlagExclusion('excludeReferences', this.checked)" /> Exclude Bibliography / References section</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeQuotes ? "checked" : ""} onchange="updatePlagExclusion('excludeQuotes', this.checked)" /> Exclude Direct Quoted Material ("..." / “...”)</label>
-        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeFormulas ? "checked" : ""} onchange="updatePlagExclusion('excludeFormulas', this.checked)" /> Exclude Equations, LaTeX Math &amp; Chemical Formulas</label>
+        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeFormulas ? "checked" : ""} onchange="updatePlagExclusion('excludeFormulas', this.checked)" /> Exclude Equations, Units &amp; Chemical Formulas</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeMethodsBoilerplate ? "checked" : ""} onchange="updatePlagExclusion('excludeMethodsBoilerplate', this.checked)" /> Exclude Standard DFT / Methods Boilerplate Phrases</label>
 
         <div class="plag-excl-row">
-          <label>Exclude small matches fewer than:</label>
-          <select class="form-input" style="width:110px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('minMatchWords', Number(this.value))">
-            ${[5, 7, 10, 14].map(n => `<option value="${n}" ${ex.minMatchWords === n ? "selected" : ""}>${n} words</option>`).join("")}
+          <label>Exclude contiguous phrase chains &lt;:</label>
+          <select class="form-input" style="width:165px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('minMatchWords', Number(this.value))">
+            ${[5, 7, 9, 11, 13, 15].map(n => `<option value="${n}" ${ex.minMatchWords === n ? "selected" : ""}>${n} words${n === 7 ? " (Turnitin)" : ""}</option>`).join("")}
           </select>
         </div>
 
         <div class="plag-excl-row">
-          <label>Exclude trivial sources below:</label>
-          <select class="form-input" style="width:110px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('minSourcePct', Number(this.value))">
-            <option value="0" ${ex.minSourcePct === 0 ? "selected" : ""}>0% (Show all)</option>
-            <option value="1" ${ex.minSourcePct === 1 ? "selected" : ""}>&lt; 1%</option>
-            <option value="2" ${ex.minSourcePct === 2 ? "selected" : ""}>&lt; 2%</option>
+          <label>Exclude small sources:</label>
+          <select class="form-input" style="width:165px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('smallSourceMode', this.value)">
+            <option value="turnitin" ${ex.smallSourceMode === "turnitin" ? "selected" : ""}>&lt; 1% &amp; &lt; 15w (Turnitin)</option>
+            <option value="1pct" ${ex.smallSourceMode === "1pct" ? "selected" : ""}>&lt; 1% of body words</option>
+            <option value="2pct" ${ex.smallSourceMode === "2pct" ? "selected" : ""}>&lt; 2% of body words</option>
+            <option value="none" ${ex.smallSourceMode === "none" ? "selected" : ""}>Off (Show all sources)</option>
           </select>
         </div>
 
         <div class="plag-excl-slider-box">
-          <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
-            <span>Built-In AI Semantic Sensitivity</span>
+          <label class="plag-excl-chk" style="margin-bottom:7px; color:#581c87;">
+            <input type="checkbox" ${ex.showSemanticAdvisory ? "checked" : ""} onchange="updatePlagExclusion('showSemanticAdvisory', this.checked)" />
+            Show Optional AI Paraphrase Advisory Overlay (never added to Turnitin %)
+          </label>
+          <div style="display:flex; justify-content:space-between; font-size:11.8px; font-weight:700;">
+            <span>AI Advisory Calibrated Floor (${_esc(PLAG_STATE.aiStatus.modelId.split("/").pop())})</span>
             <span id="plag-sem-thr-val" style="color:#6d28d9;">${Number(ex.semanticThreshold).toFixed(2)}</span>
           </div>
-          <input type="range" min="0.70" max="0.90" step="0.01" value="${ex.semanticThreshold}" style="width:100%; accent-color:#7c3aed;"
+          <input type="range" min="${minSem.toFixed(2)}" max="0.96" step="0.01" value="${Math.max(minSem, ex.semanticThreshold)}" style="width:100%; accent-color:#7c3aed;"
             oninput="updatePlagExclusion('semanticThreshold', Number(this.value))" />
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-muted);">
-            <span>Strict (0.72)</span><span>Balanced (0.76)</span><span>Conservative (0.86)</span>
+            <span>Strict (${minSem.toFixed(2)})</span><span>Default (${_defaultThresholdForModel(PLAG_STATE.aiStatus.modelId).toFixed(2)})</span><span>Ultra-Strict (0.95)</span>
           </div>
         </div>
 
-        <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);">
+        <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border-color);">
           <label style="display:block; font-size:12px; font-weight:700; margin-bottom:5px;">Built-In Browser Neural Model (ONNX / Cached)</label>
           <select id="plag-model-select-tab" class="form-input" style="width:100%; font-size:12px;" onchange="setPlagNeuralModel(this.value)">
-            <option value="Xenova/all-MiniLM-L6-v2" ${PLAG_STATE.aiStatus.modelId === "Xenova/all-MiniLM-L6-v2" ? "selected" : ""}>Xenova/all-MiniLM-L6-v2 (~23 MB · Fast Default)</option>
-            <option value="Xenova/bge-small-en-v1.5" ${PLAG_STATE.aiStatus.modelId === "Xenova/bge-small-en-v1.5" ? "selected" : ""}>Xenova/bge-small-en-v1.5 (~33 MB · High-Precision Academic)</option>
+            <option value="Xenova/all-MiniLM-L6-v2" ${PLAG_STATE.aiStatus.modelId === "Xenova/all-MiniLM-L6-v2" ? "selected" : ""}>Xenova/all-MiniLM-L6-v2 (~23 MB · Calibrated ≥ 0.86)</option>
+            <option value="Xenova/bge-small-en-v1.5" ${PLAG_STATE.aiStatus.modelId === "Xenova/bge-small-en-v1.5" ? "selected" : ""}>Xenova/bge-small-en-v1.5 (~33 MB · Calibrated ≥ 0.90 + z-score)</option>
           </select>
         </div>
       </div>
     `;
   }
 
-  // ---------- 8. Side-by-Side Alignment Diff Drawer & Suite Cross-Links ----------
+  // ---------- 8. Span-Level Side-by-Side Alignment Diff Drawer ----------
 
-  function jumpToPlagSentence(sentIdx) {
-    const el = document.getElementById(`plag-sent-${sentIdx}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      openPlagPassageDiff(sentIdx);
-    }
+  function jumpToPlagSpan(spanId) {
+    const el = document.getElementById(`plag-span-${spanId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    openPlagSpanDiff(spanId);
   }
 
-  function openPlagPassageDiff(sentIdx) {
+  function openPlagSpanDiff(spanId) {
     const ms = PLAG_STATE.manuscript;
-    const m = PLAG_STATE.report?.sentenceMatches?.[sentIdx];
-    const sent = ms?.sentences?.[sentIdx];
+    const sp = PLAG_STATE.report?.spansById?.[spanId];
+    const sent = sp ? ms?.sentences?.[sp.sentenceIdx] : null;
     const drawer = document.getElementById("plag-diff-drawer");
     const body = document.getElementById("plag-diff-drawer-body");
-    if (!m || !sent || !drawer || !body) return;
+    if (!sp || !sent || !drawer || !body) return;
 
-    PLAG_STATE.selectedSentenceIdx = sentIdx;
+    PLAG_STATE.selectedSpanId = spanId;
     renderPlagManuscriptViewer();
 
-    // Build word-level highlighted HTML for Manuscript side & Source side from LCS diffOps
-    const ops = m.diffOps || [];
+    const ops = sp.diffOps || [];
     const msDiffHtml = ops.length
       ? ops.filter(o => o.op !== "del").map(o => o.op === "eq" ? `<span class="plag-w-eq">${_esc(o.word)}</span>` : `<span class="plag-w-ins">${_esc(o.word)}</span>`).join(" ")
-      : _esc(sent.text);
+      : _esc(sp.matchedPhraseText || sent.text);
     const srcDiffHtml = ops.length
       ? ops.filter(o => o.op !== "ins").map(o => o.op === "eq" ? `<span class="plag-w-eq">${_esc(o.word)}</span>` : `<span class="plag-w-del">${_esc(o.word)}</span>`).join(" ")
-      : _esc(m.sourcePassage);
+      : _esc(sp.sourcePassage);
+
+    const secSources = (sp.secondarySources || []).length ? `
+      <div style="background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:9px 12px; font-size:12px;">
+        <strong>Secondary Overlapping Sources (${sp.secondarySources.length} — not double-counted in %):</strong>
+        <ul style="margin:5px 0 0 18px; padding:0; color:var(--text-secondary);">
+          ${sp.secondarySources.map(s => `<li>${_esc(s.title)} (${_esc(s.channel)} · ${s.matchedWords}w)${s.doi ? ` · <a href="https://doi.org/${_esc(s.doi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : ""}</li>`).join("")}
+        </ul>
+      </div>
+    ` : "";
 
     body.innerHTML = `
       <div class="plag-diff-meta-card">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
           <div>
-            <span class="plag-cls-pill is-${_esc(m.matchClass)}">[${m.sourceRank}] ${_esc(m.matchClass.toUpperCase())}</span>
-            <span class="plag-chan-badge" style="margin-left:5px;">${_esc(m.sourceChannel)}</span>
-            <h4 style="margin:6px 0 3px; font-size:15px; color:var(--text-main);">${_esc(m.sourceTitle)}</h4>
+            <span class="plag-cls-pill is-${_esc(sp.matchClass)}">[${sp.sourceRank}] ${_esc(sp.isAdvisory ? "AI PARAPHRASE ADVISORY (EXCLUDED FROM %)" : sp.matchClass.toUpperCase())}</span>
+            <span class="plag-chan-badge" style="margin-left:5px;">${_esc(sp.sourceChannel)}</span>
+            <h4 style="margin:6px 0 3px; font-size:15px; color:var(--text-main);">${_esc(sp.sourceTitle)}</h4>
             <div style="font-size:12px; color:var(--text-secondary);">
-              ${_esc(m.sourceAuthors || "")}${m.sourceVenue ? ` · <em>${_esc(m.sourceVenue)}</em>` : ""}${m.sourceYear ? ` (${_esc(m.sourceYear)})` : ""}
+              ${_esc(sp.sourceAuthors || "")}${sp.sourceVenue ? ` · <em>${_esc(sp.sourceVenue)}</em>` : ""}${sp.sourceYear ? ` (${_esc(sp.sourceYear)})` : ""}
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            ${m.sourceDoi ? `<a class="btn btn-outline btn-sm" href="https://doi.org/${_esc(m.sourceDoi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : (m.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${_esc(m.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>` : "")}
-            <button type="button" class="btn btn-outline btn-sm" onclick="togglePlagExcludeSource('${_esc(m.sourceId)}'); closePlagDiffDrawer();">🚫 Exclude Source</button>
+            ${sp.sourceDoi ? `<a class="btn btn-outline btn-sm" href="https://doi.org/${_esc(sp.sourceDoi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : (sp.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${_esc(sp.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>` : "")}
+            <button type="button" class="btn btn-outline btn-sm" onclick="togglePlagExcludeSource('${_esc(sp.sourceId)}'); closePlagDiffDrawer();">🚫 Exclude Source</button>
           </div>
         </div>
 
         <div class="plag-diff-metrics">
-          <div><span>Lexical Overlap</span><strong>${m.lexicalPct}%</strong></div>
-          <div><span>Verbatim Chain</span><strong>${m.longestRun} words</strong></div>
-          <div><span>Built-In AI Cosine</span><strong style="color:#6d28d9;">${m.semanticScore ? m.semanticScore.toFixed(3) : "—"}</strong></div>
-          <div><span>Section</span><strong>${_esc(sent.sectionLabel)}</strong></div>
+          ${sp.isAdvisory ? `
+            <div><span>Calibrated AI Cosine</span><strong style="color:#6d28d9;">${sp.semanticScore.toFixed(3)}</strong></div>
+            <div><span>Z-Score vs Baseline</span><strong style="color:#6d28d9;">+${sp.zScore}σ</strong></div>
+            <div><span>Rare Terms Shared</span><strong>${sp.sharedRareCount} terms</strong></div>
+            <div><span>Section</span><strong>${_esc(sent.sectionLabel)}</strong></div>
+          ` : `
+            <div><span>Matched Phrase Words</span><strong>${sp.audMatchedCount} words</strong></div>
+            <div><span>Contiguous Chain</span><strong>${sp.longestRun} words</strong></div>
+            <div><span>Local Alignment</span><strong>${sp.localAlignmentPct}%</strong></div>
+            <div><span>Section</span><strong>${_esc(sent.sectionLabel)}</strong></div>
+          `}
         </div>
       </div>
 
       <div class="plag-diff-cols">
         <div class="plag-diff-box">
-          <div class="plag-diff-box-hd">📝 Your Manuscript Passage</div>
+          <div class="plag-diff-box-hd">📝 Exact Matched Phrase in Manuscript</div>
           <div class="plag-diff-prose">${msDiffHtml}</div>
         </div>
         <div class="plag-diff-box">
@@ -964,15 +1043,17 @@ References
         </div>
       </div>
 
+      ${secSources}
+
       <div class="plag-guidance-box">
         <div style="font-weight:800; font-size:12.8px; color:var(--primary-deep); margin-bottom:4px;">💡 Explainable Originality Guidance</div>
-        <div style="font-size:12.5px; color:var(--text-main); margin-bottom:5px;"><strong>Why flagged:</strong> ${_esc(m.guidance?.reason || "")}</div>
-        <div style="font-size:12.5px; color:var(--text-secondary);"><strong>Suggested action:</strong> ${_esc(m.guidance?.tip || "")}</div>
+        <div style="font-size:12.5px; color:var(--text-main); margin-bottom:5px;"><strong>Why flagged:</strong> ${_esc(sp.guidance?.reason || "")}</div>
+        <div style="font-size:12.5px; color:var(--text-secondary);"><strong>Suggested action:</strong> ${_esc(sp.guidance?.tip || "")}</div>
       </div>
 
-      ${m.localDocIndex !== null ? `
+      ${sp.localDocIndex !== null ? `
         <div style="display:flex; justify-content:flex-end;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="closePlagDiffDrawer(); openLocalMatchInCompareTab(${m.localDocIndex});">
+          <button type="button" class="btn btn-primary btn-sm" onclick="closePlagDiffDrawer(); openLocalMatchInCompareTab(${sp.localDocIndex});">
             ↔️ Open Full Pair in Compare 2 Word / PDF Files
           </button>
         </div>
@@ -1011,9 +1092,7 @@ References
     if (taB) taB.value = textB || "";
     if (tA) tA.textContent = `Document A: ${nameA}`;
     if (tB) tB.textContent = `Document B: ${nameB}`;
-    if (typeof runDocumentComparison === "function") {
-      setTimeout(() => runDocumentComparison(), 150);
-    }
+    if (typeof runDocumentComparison === "function") setTimeout(() => runDocumentComparison(), 150);
   }
 
   function openLocalMatchInCompareTab(localIdx) {
@@ -1040,18 +1119,10 @@ References
       _toast("Run a plagiarism audit first before exporting.", "warn");
       return;
     }
-    if (fmt === "print") {
-      PlagiarismReportExporter.exportHtmlReport(PLAG_STATE.manuscript, PLAG_STATE.report, { openPrint: true });
-    } else if (fmt === "html") {
-      PlagiarismReportExporter.exportHtmlReport(PLAG_STATE.manuscript, PLAG_STATE.report, { openPrint: false });
-      _toast("📄 Downloaded standalone HTML Originality Report!", "success");
-    } else if (fmt === "json") {
-      PlagiarismReportExporter.exportJsonSnapshot(PLAG_STATE.manuscript, PLAG_STATE.report, PLAG_STATE.matrix);
-      _toast("💾 Saved reloadable JSON audit snapshot!", "success");
-    } else if (fmt === "csv") {
-      PlagiarismReportExporter.exportCsvReport(PLAG_STATE.manuscript, PLAG_STATE.report);
-      _toast("📊 Exported matched passages & sources CSV!", "success");
-    }
+    if (fmt === "print") PlagiarismReportExporter.exportHtmlReport(PLAG_STATE.manuscript, PLAG_STATE.report, { openPrint: true });
+    else if (fmt === "html") { PlagiarismReportExporter.exportHtmlReport(PLAG_STATE.manuscript, PLAG_STATE.report, { openPrint: false }); _toast("📄 Downloaded standalone HTML Originality Report!", "success"); }
+    else if (fmt === "json") { PlagiarismReportExporter.exportJsonSnapshot(PLAG_STATE.manuscript, PLAG_STATE.report, PLAG_STATE.matrix); _toast("💾 Saved reloadable JSON audit snapshot!", "success"); }
+    else if (fmt === "csv") { PlagiarismReportExporter.exportCsvReport(PLAG_STATE.manuscript, PLAG_STATE.report); _toast("📊 Exported matched phrase spans CSV!", "success"); }
   }
 
   async function importPlagJsonSnapshot(e) {
@@ -1063,63 +1134,87 @@ References
       PLAG_STATE.manuscript = parsed.manuscript;
       PLAG_STATE.report = parsed.report;
       PLAG_STATE.matrix = parsed.matrix || null;
-      PLAG_STATE.targetDoc = { name: parsed.manuscript.docName, format: "json", sizeBytes: file.size, text: parsed.manuscript.fullText };
       const ta = document.getElementById("plag-text-input");
       if (ta) ta.value = parsed.manuscript.fullText || "";
-      _updateTargetFileBadge();
       renderPlagAuditWorkspace();
-      _toast(`📂 Reloaded audit snapshot: ${parsed.manuscript.docName} (${parsed.report.overallSimilarityPct}% similarity).`, "success");
+      _toast(`📂 Restored audit snapshot (${parsed.manuscript.docName}).`, "success");
     } catch (err) {
-      _toast(`Invalid snapshot JSON: ${err.message}`, "error");
+      _toast(`Failed to import snapshot: ${err.message}`, "error");
     } finally {
       if (e?.target) e.target.value = "";
     }
   }
 
+  function clearPlagiarismWorkspaceV2() {
+    const ta = document.getElementById("plag-text-input");
+    if (ta) ta.value = "";
+    PLAG_STATE.targetDoc = null;
+    PLAG_STATE.manuscript = null;
+    PLAG_STATE.report = null;
+    PLAG_STATE.matrix = null;
+    PLAG_STATE.selectedSpanId = null;
+    PLAG_STATE.selectedMatrixPair = null;
+    _updateTargetFileBadge();
+    renderPlagAuditWorkspace();
+  }
+
+  // ---------- 10. Drag-and-Drop Wiring & Init ----------
+
   function initPlagiarismStudioV2() {
     if (PLAG_STATE.initialized) return;
     PLAG_STATE.initialized = true;
-    const zone = document.getElementById("plag-drop-zone");
-    if (zone) {
-      zone.addEventListener("dragover", e => { e.preventDefault(); zone.classList.add("drag-over"); });
-      zone.addEventListener("dragleave", () => zone.classList.remove("drag-over"));
-      zone.addEventListener("drop", e => {
+
+    const dropTarget = document.getElementById("plag-drop-zone");
+    if (dropTarget) {
+      dropTarget.addEventListener("dragover", (e) => { e.preventDefault(); dropTarget.classList.add("drag-over"); });
+      dropTarget.addEventListener("dragleave", () => dropTarget.classList.remove("drag-over"));
+      dropTarget.addEventListener("drop", (e) => {
         e.preventDefault();
-        zone.classList.remove("drag-over");
-        if (e.dataTransfer?.files?.length) handlePlagTargetFileUpload({ target: { files: e.dataTransfer.files } });
+        dropTarget.classList.remove("drag-over");
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handlePlagTargetFileUpload({ target: { files: [f] } });
       });
     }
-    const locZone = document.getElementById("plag-local-drop-zone");
-    if (locZone) {
-      locZone.addEventListener("dragover", e => { e.preventDefault(); locZone.classList.add("drag-over"); });
-      locZone.addEventListener("dragleave", () => locZone.classList.remove("drag-over"));
-      locZone.addEventListener("drop", e => {
+
+    const dropCorpus = document.getElementById("plag-corpus-drop-zone");
+    if (dropCorpus) {
+      dropCorpus.addEventListener("dragover", (e) => { e.preventDefault(); dropCorpus.classList.add("drag-over"); });
+      dropCorpus.addEventListener("dragleave", () => dropCorpus.classList.remove("drag-over"));
+      dropCorpus.addEventListener("drop", (e) => {
         e.preventDefault();
-        locZone.classList.remove("drag-over");
-        if (e.dataTransfer?.files?.length) handlePlagLocalCorpusUpload({ target: { files: e.dataTransfer.files } });
+        dropCorpus.classList.remove("drag-over");
+        const files = e.dataTransfer?.files;
+        if (files && files.length) handlePlagCorpusFilesUpload({ target: { files } });
       });
     }
+
+    const ta = document.getElementById("plag-text-input");
+    if (ta) ta.addEventListener("input", _updateTargetFileBadge);
+
     renderLocalCorpusChips();
-    _updateAiPill({});
+    _updateTargetFileBadge();
   }
 
-  // Expose globals
+  // Global window bindings
+  global.initPlagiarismStudioV2 = initPlagiarismStudioV2;
   global.preloadBuiltInPlagAI = preloadBuiltInPlagAI;
   global.setPlagNeuralModel = setPlagNeuralModel;
-  global.cancelPlagiarismAudit = cancelPlagiarismAudit;
   global.handlePlagTargetFileUpload = handlePlagTargetFileUpload;
-  global.handlePlagLocalCorpusUpload = handlePlagLocalCorpusUpload;
+  global.handlePlagCorpusFilesUpload = handlePlagCorpusFilesUpload;
   global.removeLocalCorpusDoc = removeLocalCorpusDoc;
   global.clearLocalCorpusDocs = clearLocalCorpusDocs;
   global.loadScientificPlagDemo = loadScientificPlagDemo;
   global.runPlagiarismAuditV2 = runPlagiarismAuditV2;
+  global.cancelPlagiarismAudit = cancelPlagiarismAudit;
   global.runPlagiarismBatchMatrix = runPlagiarismBatchMatrix;
   global.updatePlagExclusion = updatePlagExclusion;
+  global.togglePlagSemanticAdvisoryOverlay = togglePlagSemanticAdvisoryOverlay;
   global.togglePlagExcludeSource = togglePlagExcludeSource;
   global.switchPlagInspectorTab = switchPlagInspectorTab;
   global.setPlagMatchFilter = setPlagMatchFilter;
-  global.jumpToPlagSentence = jumpToPlagSentence;
-  global.openPlagPassageDiff = openPlagPassageDiff;
+  global.jumpToPlagSpan = jumpToPlagSpan;
+  global.openPlagSpanDiff = openPlagSpanDiff;
+  global.openPlagPassageDiff = openPlagSpanDiff; // Backward-compat alias
   global.closePlagDiffDrawer = closePlagDiffDrawer;
   global.selectPlagMatrixCell = selectPlagMatrixCell;
   global.sendManuscriptToJournalFinder = sendManuscriptToJournalFinder;
@@ -1127,11 +1222,12 @@ References
   global.openMatrixPairInCompareTab = openMatrixPairInCompareTab;
   global.exportPlagReportAction = exportPlagReportAction;
   global.importPlagJsonSnapshot = importPlagJsonSnapshot;
-  global.initPlagiarismStudioV2 = initPlagiarismStudioV2;
+  global.clearPlagiarismWorkspaceV2 = clearPlagiarismWorkspaceV2;
+  global.loadSampleManuscriptText = loadScientificPlagDemo;
+  global.runPlagiarismCheck = runPlagiarismAuditV2;
+  global.clearPlagiarismInputs = clearPlagiarismWorkspaceV2;
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initPlagiarismStudioV2, { once: true });
-  } else {
-    setTimeout(initPlagiarismStudioV2, 60);
-  }
-})(typeof window !== "undefined" ? window : globalThis);
+  document.addEventListener("DOMContentLoaded", () => {
+    setTimeout(initPlagiarismStudioV2, 120);
+  });
+})(window);

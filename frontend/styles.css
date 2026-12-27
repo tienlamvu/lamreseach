@@ -186,7 +186,7 @@ sup { top: -0.42em; }
   color: #f8fafc;
   position: sticky;
   top: 0;
-  z-index: 200;
+  z-index: 1200;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
 }
 
@@ -17760,12 +17760,12 @@ textarea.dft-ed-code-surface::placeholder {
    ============================================================================ */
 .top-app-header {
   overflow: visible !important;
-  z-index: 400;
+  z-index: 1200;
 }
 .header-nav-wrapper {
   position: relative;
   overflow: visible !important;
-  z-index: 400;
+  z-index: 1200;
 }
 #main-horizontal-nav.horizontal-tabs {
   overflow: visible !important;
@@ -17822,8 +17822,8 @@ textarea.dft-ed-code-surface::placeholder {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(6px);
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  transform: translateY(4px);
+  transition: opacity 0.08s ease, transform 0.08s ease, visibility 0.08s ease;
 }
 /* Invisible hover bridge so moving mouse downward from nav button into menu never drops hover */
 .nav-dropdown-menu::before {
@@ -33576,7 +33576,22 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
 
 /* Split-Pane Manuscript Viewer + Tabbed Inspector */
 #plag-audit-workspace {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
   scroll-margin-top: 132px;
+}
+.plag-auto-excl-tag {
+  display: inline-block;
+  font-size: 9.8px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+  margin-right: 4px;
+  vertical-align: 1px;
 }
 .plag-split-pane {
   display: grid;

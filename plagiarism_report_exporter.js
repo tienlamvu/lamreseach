@@ -1,9 +1,9 @@
 // ============================================================================
-// Plagiarism Engine — Turnitin / iThenticate-Style Audit Report Exporter (v369)
+// Plagiarism Engine — Turnitin / iThenticate-Style Audit Report Exporter (v371)
 // Generates:
-//   1. Standalone Publication-Grade HTML / Print-to-PDF Originality Report
+//   1. Standalone Publication-Grade HTML / Print-to-PDF Originality Report (Span-Level)
 //   2. Reloadable Full JSON Audit Snapshot (.json)
-//   3. Structured CSV Matched Passages & Sources Table (.csv)
+//   3. Structured CSV Matched Phrase Spans & Sources Table (.csv)
 // ============================================================================
 
 (function (global) {
@@ -30,18 +30,38 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  function _renderSpanHighlightedSentence(sentText, spans, classColors) {
+    if (!spans || !spans.length) return `<span>${_esc(sentText)}</span>`;
+    let out = "";
+    let cursor = 0;
+    for (const sp of spans) {
+      const a = Math.max(cursor, sp.charStart || 0);
+      const b = Math.min(sentText.length, sp.charEnd || sentText.length);
+      if (a > cursor) out += `<span>${_esc(sentText.slice(cursor, a))}</span>`;
+      if (b > a) {
+        const cc = classColors[sp.matchClass] || classColors.mosaic;
+        out += `<mark style="background:${cc.bg}; color:${cc.text}; border-bottom:2px solid ${cc.border}; padding:1px 3px; border-radius:3px;"><strong>[${sp.sourceRank}]</strong> ${_esc(sentText.slice(a, b))}</mark>`;
+        cursor = b;
+      }
+    }
+    if (cursor < sentText.length) out += `<span>${_esc(sentText.slice(cursor))}</span>`;
+    return out;
+  }
+
   function buildStandaloneHtmlReport(manuscript, report) {
     const dateStr = new Date().toLocaleString();
     const sim = Number(report.overallSimilarityPct || 0);
     const gaugeColor = sim < 15 ? "#15803d" : (sim <= 25 ? "#b45309" : "#b91c1c");
     const ex = report.exclusions || {};
     const activeExcl = [
+      ex.excludeFrontMatter ? "Front-Matter (Authors/Affiliations/Emails)" : null,
+      ex.excludeBackMatter ? "Back-Matter (Ack/Funding)" : null,
       ex.excludeReferences ? "References" : null,
       ex.excludeQuotes ? "Direct Quotes" : null,
       ex.excludeFormulas ? "Formulas & Math" : null,
       ex.excludeMethodsBoilerplate ? "Methods Boilerplate" : null,
-      ex.minMatchWords ? `Matches < ${ex.minMatchWords} words` : null,
-      ex.minSourcePct > 0 ? `Sources < ${ex.minSourcePct}%` : null
+      ex.minMatchWords ? `Contiguous phrases < ${ex.minMatchWords} words` : null,
+      ex.smallSourceMode === "turnitin" ? "Sources < 1% & < 15w" : (ex.smallSourceMode === "1pct" ? "Sources < 1%" : (ex.smallSourceMode === "2pct" ? "Sources < 2%" : null))
     ].filter(Boolean).join(" · ") || "None";
 
     const sectionRows = (report.sectionBreakdown || []).map(sec => `
@@ -49,7 +69,7 @@
         <td><strong>${_esc(sec.label)}</strong></td>
         <td style="text-align:right;">${sec.auditableWords}</td>
         <td style="text-align:right;">${sec.matchedWords}</td>
-        <td style="text-align:right;">${sec.flaggedSentences}</td>
+        <td style="text-align:right;">${sec.flaggedSpans ?? sec.flaggedSentences ?? 0}</td>
         <td style="width:180px;">
           <div style="background:#f1ebe0; height:10px; border-radius:999px; overflow:hidden;">
             <div style="height:100%; width:${Math.min(100, sec.similarityPct)}%; background:${sec.similarityPct < 15 ? "#16a34a" : (sec.similarityPct <= 25 ? "#d97706" : "#dc2626")};"></div>
@@ -61,24 +81,20 @@
 
     const classColors = {
       verbatim: { bg: "#fee2e2", border: "#dc2626", text: "#7f1d1d", lbl: "Verbatim" },
-      mosaic: { bg: "#ffedd5", border: "#ea580c", text: "#7c2d12", lbl: "Mosaic" },
-      semantic: { bg: "#f3e8ff", border: "#9333ea", text: "#581c87", lbl: "AI Semantic" },
+      mosaic: { bg: "#ffedd5", border: "#ea580c", text: "#7c2d12", lbl: "Strict Mosaic" },
       self: { bg: "#ccfbf1", border: "#0d9488", text: "#115e59", lbl: "Self-Overlap" }
     };
 
     const annotatedHtml = (manuscript.paragraphs || []).map(p => {
-      if (p.isHeading) {
-        return `<h3 class="ms-sec-h">${_esc(p.text)}</h3>`;
-      }
+      if (p.isHeading) return `<h3 class="ms-sec-h">${_esc(p.text)}</h3>`;
+      const isExclBlock = (ex.excludeFrontMatter && p.isFrontMatter) || (ex.excludeBackMatter && p.isBackMatter) || (ex.excludeReferences && p.isReference);
       const sentsHtml = (p.sentenceIndices || []).map(si => {
         const s = manuscript.sentences[si];
         if (!s) return "";
-        const m = report.sentenceMatches?.[si];
-        if (!m) return `<span>${_esc(s.text)}</span> `;
-        const cc = classColors[m.matchClass] || classColors.mosaic;
-        return `<mark style="background:${cc.bg}; color:${cc.text}; border-bottom:2px solid ${cc.border}; padding:1px 3px; border-radius:3px;"><strong>[${m.sourceRank}]</strong> ${_esc(s.text)}</mark> `;
-      }).join("");
-      return `<p class="ms-p">${sentsHtml || _esc(p.text)}</p>`;
+        const spans = report.spansBySentence?.[si] || [];
+        return _renderSpanHighlightedSentence(s.text, spans, classColors);
+      }).join(" ");
+      return `<p class="ms-p ${isExclBlock ? "ms-muted" : ""}">${sentsHtml || _esc(p.text)}</p>`;
     }).join("\n");
 
     const sourceRows = (report.rankedSources || []).filter(s => !s.excluded).map(s => {
@@ -101,93 +117,82 @@
       `;
     }).join("");
 
-    const bd = report.breakdown || {};
-    const meta = report.scanMeta || {};
+    const advCount = (report.semanticAdvisories || []).length;
 
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>Originality &amp; Plagiarism Audit Report — ${_esc(manuscript.docName)}</title>
+<title>Originality Report — ${_esc(manuscript.docName)}</title>
 <style>
-  body { font-family: "Segoe UI", Inter, -apple-system, sans-serif; color: #1e293b; background: #faf6f0; margin: 0; padding: 24px; line-height: 1.6; }
-  .sheet { max-width: 980px; margin: 0 auto; background: #ffffff; border: 1px solid #e5dccf; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
-  .hero { background: linear-gradient(135deg, #3b2314 0%, #7c3512 100%); color: #fff; padding: 24px 28px; display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; }
-  .hero h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
-  .hero-sub { font-size: 12px; color: #f3e2cf; margin-top: 5px; }
-  .gauge { background: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.35); border-radius: 12px; padding: 10px 18px; text-align: center; min-width: 120px; }
-  .gauge-num { font-size: 32px; font-weight: 900; line-height: 1.1; }
-  .gauge-lbl { font-size: 11px; opacity: 0.9; text-transform: uppercase; letter-spacing: 0.04em; }
-  .sec { padding: 20px 28px; border-bottom: 1px solid #ede5d8; }
-  .sec h2 { margin: 0 0 12px; font-size: 15px; color: #7c3512; border-left: 4px solid #b45309; padding-left: 10px; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .kpi { background: #fbf8f3; border: 1px solid #e7dfd2; border-radius: 8px; padding: 10px 12px; }
-  .kpi span { display: block; font-size: 11px; color: #64748b; }
-  .kpi strong { font-size: 18px; color: #0f172a; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th, td { padding: 8px 10px; border-bottom: 1px solid #e7dfd2; text-align: left; vertical-align: top; }
-  th { background: #f8f3eb; color: #475569; font-weight: 700; font-size: 11.5px; }
-  .ms-sec-h { font-size: 14.5px; color: #7c3512; margin: 16px 0 6px; font-weight: 800; }
-  .ms-p { margin: 0 0 10px; font-size: 13px; text-align: justify; }
-  .legend-row { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-bottom: 12px; }
-  .lg { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
-  .lg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-  @media print { body { background: #fff; padding: 0; } .sheet { border: none; box-shadow: none; } }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; background: #fbf8f3; margin: 0; padding: 28px; line-height: 1.6; }
+  .sheet { max-width: 1020px; margin: 0 auto; background: #fff; border: 1px solid #e7dfd1; border-radius: 12px; padding: 30px 36px; box-shadow: 0 8px 30px rgba(45,25,10,0.06); }
+  .hdr { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #9a4412; padding-bottom: 16px; margin-bottom: 22px; gap: 16px; }
+  .hdr h1 { margin: 0; font-size: 21px; color: #7c2d12; }
+  .hdr .sub { font-size: 12.5px; color: #64748b; margin-top: 4px; }
+  .score-pill { text-align: center; border: 2px solid ${gaugeColor}; border-radius: 12px; padding: 10px 20px; background: #fffdf9; min-width: 135px; }
+  .score-pill .val { font-size: 32px; font-weight: 900; color: ${gaugeColor}; line-height: 1.05; }
+  .score-pill .lbl { font-size: 11px; font-weight: 700; color: #64748b; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+  .kpi { background: #fbf8f3; border: 1px solid #e7dfd1; border-radius: 8px; padding: 10px 12px; }
+  .kpi .k { font-size: 11px; color: #64748b; }
+  .kpi .v { font-size: 17px; font-weight: 800; color: #1e293b; margin-top: 2px; }
+  h2 { font-size: 15px; color: #7c2d12; margin: 24px 0 10px; border-left: 4px solid #b45309; padding-left: 9px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  th, td { border: 1px solid #e7dfd1; padding: 8px 10px; text-align: left; }
+  th { background: #fbf8f3; font-weight: 700; color: #475569; }
+  .ms-box { border: 1px solid #e7dfd1; border-radius: 10px; padding: 18px 22px; background: #fffdf9; font-size: 13.5px; line-height: 1.75; }
+  .ms-sec-h { font-size: 14.5px; color: #7c2d12; margin: 16px 0 6px; }
+  .ms-p { margin: 0 0 10px; text-align: justify; }
+  .ms-muted { opacity: 0.52; font-size: 12px; }
+  .excl-bar { font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 12px; margin-bottom: 16px; }
+  .print-btn { background: #9a4412; color: #fff; border: none; border-radius: 7px; padding: 8px 14px; font-weight: 700; cursor: pointer; font-size: 12.5px; }
+  @media print { body { background: #fff; padding: 0; } .sheet { border: none; box-shadow: none; padding: 0; } .no-print { display: none !important; } }
 </style>
 </head>
 <body>
 <div class="sheet">
-  <div class="hero">
+  <div class="hdr">
     <div>
-      <h1>Research Integrity &amp; Originality Audit Report</h1>
-      <div class="hero-sub">
-        <strong>Manuscript:</strong> ${_esc(manuscript.docName)} &nbsp;·&nbsp; <strong>Audit Date:</strong> ${_esc(dateStr)}<br/>
-        <strong>Scan Depth:</strong> ${_esc(meta.depth || "Standard")} &nbsp;·&nbsp; <strong>Built-In On-Device AI:</strong> ${_esc(meta.aiModelId || "all-MiniLM-L6-v2")} (${_esc((meta.aiBackend || "wasm").toUpperCase())})<br/>
-        <strong>Active Exclusions:</strong> ${_esc(activeExcl)}
+      <h1>Turnitin / iThenticate-Standard Originality Report</h1>
+      <div class="sub"><strong>Document:</strong> ${_esc(manuscript.docName)} · <strong>Audited:</strong> ${_esc(dateStr)}</div>
+      <div class="sub"><strong>Scoring Standard:</strong> Verified Contiguous Phrase Chains Only (Verbatim + Strict Mosaic) · <strong>AI Paraphrase Advisory (Separate):</strong> ${advCount} passage(s)</div>
+    </div>
+    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+      <div class="score-pill">
+        <div class="val">${sim.toFixed(1)}%</div>
+        <div class="lbl">Turnitin Similarity Index</div>
       </div>
-    </div>
-    <div class="gauge" style="background:${gaugeColor}; border-color:rgba(255,255,255,0.5);">
-      <div class="gauge-num">${sim.toFixed(1)}%</div>
-      <div class="gauge-lbl">Overall Similarity</div>
+      <button class="print-btn no-print" onclick="window.print()">Print / Save as PDF</button>
     </div>
   </div>
 
-  <div class="sec">
-    <h2>Executive Similarity Summary (Non-Overlapping Turnitin Standard)</h2>
-    <div class="kpi-grid">
-      <div class="kpi"><span>Auditable Words</span><strong>${report.auditableWords.toLocaleString()}</strong></div>
-      <div class="kpi"><span>Unique Matched Words</span><strong>${report.uniqueMatchedWords.toLocaleString()}</strong></div>
-      <div class="kpi"><span>Unique Sources Matched</span><strong>${report.uniqueSourcesCount}</strong></div>
-      <div class="kpi"><span>Highest Single Source</span><strong>${report.highestSingleSourcePct.toFixed(1)}%</strong></div>
-    </div>
-    <div class="legend-row">
-      <span class="lg"><i style="background:#dc2626;"></i> Verbatim Copy: ${bd.verbatimPct || 0}%</span>
-      <span class="lg"><i style="background:#ea580c;"></i> Mosaic / Patchwriting: ${bd.mosaicPct || 0}%</span>
-      <span class="lg"><i style="background:#9333ea;"></i> Built-In AI Semantic Paraphrase: ${bd.semanticPct || 0}%</span>
-      <span class="lg"><i style="background:#0d9488;"></i> Internal Self-Overlap: ${bd.selfPct || 0}%</span>
-    </div>
+  <div class="kpi-row">
+    <div class="kpi"><div class="k">Body Words Audited</div><div class="v">${report.auditableWords.toLocaleString()}</div></div>
+    <div class="kpi"><div class="k">Unique Matched Words</div><div class="v">${report.uniqueMatchedWords.toLocaleString()}</div></div>
+    <div class="kpi"><div class="k">Matched Sources</div><div class="v">${report.uniqueSourcesCount}</div></div>
+    <div class="kpi"><div class="k">Highest Single Source</div><div class="v">${report.highestSingleSourcePct.toFixed(1)}%</div></div>
   </div>
 
-  <div class="sec">
-    <h2>Section-by-Section Similarity Breakdown</h2>
-    <table>
-      <thead><tr><th>Section</th><th style="text-align:right;">Auditable Words</th><th style="text-align:right;">Matched Words</th><th style="text-align:right;">Flagged Sentences</th><th>Overlap Bar</th><th style="text-align:right;">Similarity</th></tr></thead>
-      <tbody>${sectionRows || `<tr><td colspan="6" style="text-align:center; color:#64748b;">No auditable sections.</td></tr>`}</tbody>
-    </table>
+  <div class="excl-bar">
+    <strong>Active iThenticate Exclusions:</strong> ${_esc(activeExcl)} &nbsp;|&nbsp;
+    <strong>Lexical Breakdown:</strong> Verbatim ${report.breakdown?.verbatimPct || 0}% · Strict Mosaic ${report.breakdown?.mosaicPct || 0}% · Self-Overlap ${report.breakdown?.selfPct || 0}%
   </div>
 
-  <div class="sec">
-    <h2>Annotated Manuscript (Color-Coded Inline Attributions)</h2>
-    ${annotatedHtml}
-  </div>
+  <h2>1. Section-by-Section Similarity Breakdown</h2>
+  <table>
+    <thead><tr><th>Manuscript Section</th><th style="text-align:right;">Audited Words</th><th style="text-align:right;">Matched Words</th><th style="text-align:right;">Flagged Spans</th><th>Distribution</th><th style="text-align:right;">Similarity</th></tr></thead>
+    <tbody>${sectionRows || `<tr><td colspan="6" style="text-align:center; color:#64748b;">No auditable body sections detected.</td></tr>`}</tbody>
+  </table>
 
-  <div class="sec" style="border-bottom:none;">
-    <h2>Matched Sources Appendix (${(report.rankedSources || []).filter(s => !s.excluded).length} Sources)</h2>
-    <table>
-      <thead><tr><th style="text-align:center;">#</th><th>Source &amp; Bibliographic Reference</th><th>Channel</th><th>Primary Match</th><th style="text-align:right;">Passages</th><th style="text-align:right;">Share</th></tr></thead>
-      <tbody>${sourceRows || `<tr><td colspan="6" style="text-align:center; color:#64748b;">No overlapping sources matched above threshold.</td></tr>`}</tbody>
-    </table>
-  </div>
+  <h2>2. Span-Highlighted Annotated Manuscript</h2>
+  <div class="ms-box">${annotatedHtml}</div>
+
+  <h2>3. Matched Sources Appendix (${(report.rankedSources || []).filter(s => !s.excluded).length} Sources)</h2>
+  <table>
+    <thead><tr><th style="text-align:center;">Rank</th><th>Source Title, Authors &amp; DOI</th><th>Channel</th><th>Type</th><th style="text-align:right;">Spans</th><th style="text-align:right;">Overlap</th></tr></thead>
+    <tbody>${sourceRows || `<tr><td colspan="6" style="text-align:center; color:#64748b;">No verified lexical matches above active thresholds.</td></tr>`}</tbody>
+  </table>
 </div>
 </body>
 </html>`;
@@ -196,58 +201,51 @@
   function exportHtmlReport(manuscript, report, { openPrint = false } = {}) {
     const html = buildStandaloneHtmlReport(manuscript, report);
     if (openPrint) {
-      const w = window.open("", "_blank");
-      if (w) {
-        w.document.open();
-        w.document.write(html);
-        w.document.close();
-        setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350);
-        return true;
+      const win = window.open("", "_blank");
+      if (win) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        return;
       }
     }
-    const stamp = new Date().toISOString().slice(0, 10);
-    const safeName = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
-    _download(`Originality_Audit_${safeName}_${stamp}.html`, html, "text/html;charset=utf-8");
-    return true;
+    const slug = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40);
+    _download(`Originality_Report_${slug}_${new Date().toISOString().slice(0, 10)}.html`, html, "text/html;charset=utf-8");
   }
 
   function exportJsonSnapshot(manuscript, report, matrix = null) {
-    const payload = {
-      schemaVersion: "matsci_plag_audit_v369",
-      exportedAt: new Date().toISOString(),
-      manuscript,
-      report,
-      matrix
-    };
-    const stamp = new Date().toISOString().slice(0, 10);
-    const safeName = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
-    _download(`Originality_Snapshot_${safeName}_${stamp}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+    const payload = { version: "v371", exportedAt: new Date().toISOString(), manuscript, report, matrix };
+    const slug = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40);
+    _download(`Plagiarism_Audit_${slug}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
   }
 
   function exportCsvReport(manuscript, report) {
-    const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const header = ["Source Rank", "Match Type", "Section", "Lexical %", "AI Semantic Cosine", "Manuscript Passage", "Matched Source Passage", "Source Title", "Authors", "Year", "DOI / URL", "Channel"].map(cell).join(",");
-    const rows = [];
-    Object.entries(report.sentenceMatches || {}).forEach(([sIdx, m]) => {
-      const s = manuscript.sentences[Number(sIdx)];
+    const rows = [[
+      "Source Rank", "Match Type", "Section", "Matched Words", "Contiguous Run",
+      "Local Alignment (%)", "Source Title", "Channel", "Year", "DOI / URL",
+      "Exact Matched Phrase", "Matched Source Passage"
+    ]];
+    const spans = Object.values(report.spansById || {}).filter(sp => !sp.isAdvisory);
+    for (const sp of spans) {
+      const s = manuscript.sentences[sp.sentenceIdx];
       rows.push([
-        `[${m.sourceRank}]`,
-        m.matchClass,
+        `[${sp.sourceRank}]`,
+        sp.matchClass,
         s?.sectionLabel || "",
-        `${m.lexicalPct}%`,
-        m.semanticScore ?? "",
-        s?.text || "",
-        m.sourcePassage || "",
-        m.sourceTitle || "",
-        m.sourceAuthors || "",
-        m.sourceYear || "",
-        m.sourceDoi ? `https://doi.org/${m.sourceDoi}` : (m.sourceUrl || ""),
-        m.sourceChannel || ""
-      ].map(cell).join(","));
-    });
-    const stamp = new Date().toISOString().slice(0, 10);
-    const safeName = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
-    _download(`Originality_Matches_${safeName}_${stamp}.csv`, "\uFEFF" + [header, ...rows].join("\r\n"), "text/csv;charset=utf-8");
+        sp.audMatchedCount || 0,
+        sp.longestRun || 0,
+        sp.localAlignmentPct || 0,
+        sp.sourceTitle || "",
+        sp.sourceChannel || "",
+        sp.sourceYear || "",
+        sp.sourceDoi ? `https://doi.org/${sp.sourceDoi}` : (sp.sourceUrl || ""),
+        sp.matchedPhraseText || "",
+        sp.sourcePassage || ""
+      ]);
+    }
+    const csv = "\uFEFF" + rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const slug = String(manuscript.docName || "manuscript").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40);
+    _download(`Plagiarism_Matched_Spans_${slug}_${new Date().toISOString().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
   }
 
   global.PlagiarismReportExporter = {
@@ -256,4 +254,4 @@
     exportJsonSnapshot,
     exportCsvReport
   };
-})(typeof window !== "undefined" ? window : globalThis);
+})(window);

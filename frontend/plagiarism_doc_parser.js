@@ -1,26 +1,28 @@
 // ============================================================================
-// Plagiarism Engine — Multi-Format Scientific Document Parser & Sectionizer (v369)
-// Supports: .docx (mammoth.js), .pdf (pdf.js with 2-column reading-order + header/footer strip),
-//           .tex (LaTeX-aware), .md, .txt, and pasted rich text.
-// Features: Scientific-abbreviation-aware sentence splitter, automatic manuscript
-//           section classification, and smart academic exclusion token tagging.
+// Plagiarism Engine — Multi-Format Scientific Document Parser (v371)
+// iThenticate / Turnitin-Standard Front-Matter & Back-Matter Auto-Exclusion
+//
+// Supports: .docx (Mammoth), .pdf (pdf.js multi-column), .tex, .md, .txt, pasted text
+// Auto-tags every paragraph & token with:
+//   isFrontMatter (Title, Authors, Affiliations, Departments, Universities, Emails, Keywords)
+//   isBackMatter  (Acknowledgements, Funding, Author Contributions, Competing Interests, Data Avail.)
+//   isReference   (Bibliography / References section & citation entries)
+//   isQuoted, isFormula, isMethodsBoilerplate, isCaptionLabel
 // ============================================================================
 
 (function (global) {
   "use strict";
 
-  const PDFJS_WORKER_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-  function _ensurePdfWorker() {
-    if (global.pdfjsLib && global.pdfjsLib.GlobalWorkerOptions && !global.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      global.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
-    }
-  }
-
-  // ---------- 1. Multi-Column PDF Text Extractor with Header/Footer Stripping ----------
+  // ---------- 1. PDF Multi-Column Reading-Order Extractor ----------
 
   async function _extractPdfStructuredText(arrayBuffer) {
-    _ensurePdfWorker();
+    if (!global.pdfjsLib) {
+      throw new Error("PDF.js library not loaded.");
+    }
+    if (global.pdfjsLib.GlobalWorkerOptions && !global.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      global.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
     const pdf = await global.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
     const rawPages = [];
 
@@ -30,120 +32,108 @@
       const pageW = vp.width || 612;
       const pageH = vp.height || 792;
       const tc = await page.getTextContent();
-
       const items = (tc.items || [])
         .map(it => {
           const str = String(it.str || "");
           if (!str.trim()) return null;
-          const tr = it.transform || [1, 0, 0, 1, 0, 0];
-          const x = tr[4] || 0;
-          const y = tr[5] || 0;
-          const h = Math.abs(tr[3] || it.height || 10);
-          const w = it.width || (str.length * h * 0.45);
-          return { str, x, y, w, h, hasEOL: Boolean(it.hasEOL) };
+          const x = it.transform ? it.transform[4] : 0;
+          const y = it.transform ? it.transform[5] : 0;
+          const w = it.width || (str.length * 4.5);
+          const h = Math.abs(it.transform ? it.transform[3] : (it.height || 10)) || 10;
+          return { str, x, y, w, h, xEnd: x + w };
         })
         .filter(Boolean);
 
       if (!items.length) {
-        rawPages.push({ pageNum: p, lines: [], header: "", footer: "" });
+        rawPages.push({ pageNum: p, paras: [] });
         continue;
       }
 
-      // Detect top/bottom margin lines (running headers, footers, page numbers)
-      const bodyItems = [];
-      let headerCand = "";
-      let footerCand = "";
-      for (const it of items) {
-        const yFrac = it.y / pageH;
-        if (yFrac > 0.935) {
-          headerCand += (headerCand ? " " : "") + it.str.trim();
-          continue;
-        }
-        if (yFrac < 0.065) {
-          footerCand += (footerCand ? " " : "") + it.str.trim();
-          continue;
-        }
-        bodyItems.push(it);
-      }
-
-      // Detect true 2-column layout by checking horizontal center gutter emptiness
       const midX = pageW * 0.5;
-      const gutterMin = pageW * 0.455;
-      const gutterMax = pageW * 0.545;
-      let leftOnly = 0, rightOnly = 0, crossing = 0;
-      for (const it of bodyItems) {
-        if (it.x + it.w < gutterMin) leftOnly++;
-        else if (it.x > gutterMax) rightOnly++;
-        else if (it.x < gutterMin && it.x + it.w > gutterMax) crossing++;
-      }
-      const isTwoCol = leftOnly >= 12 && rightOnly >= 12 && crossing < Math.min(leftOnly, rightOnly) * 0.28;
+      const leftOnly = items.filter(it => it.xEnd < midX + 8);
+      const rightOnly = items.filter(it => it.x > midX - 8);
+      const spanning = items.filter(it => it.x < midX - 18 && it.xEnd > midX + 18);
+      const isTwoColumn =
+        leftOnly.length >= 12 &&
+        rightOnly.length >= 12 &&
+        spanning.length < Math.min(leftOnly.length, rightOnly.length) * 0.45;
 
       const buildLines = (subset) => {
         if (!subset.length) return [];
-        subset.sort((a, b) => {
-          const dy = b.y - a.y;
-          if (Math.abs(dy) > Math.max(3.5, Math.min(a.h, b.h) * 0.45)) return dy;
-          return a.x - b.x;
-        });
+        const sorted = [...subset].sort((a, b) => (b.y - a.y) || (a.x - b.x));
         const lines = [];
-        let cur = null;
-        for (const it of subset) {
-          if (!cur || Math.abs(cur.y - it.y) > Math.max(4.0, Math.min(cur.h, it.h) * 0.5)) {
-            if (cur) lines.push(cur);
-            cur = { y: it.y, h: it.h, xMin: it.x, text: it.str.trim() };
+        for (const it of sorted) {
+          let ln = lines.find(l => Math.abs(l.y - it.y) <= Math.max(3.5, Math.min(it.h, l.h) * 0.55));
+          if (!ln) {
+            ln = { y: it.y, h: it.h, items: [it] };
+            lines.push(ln);
           } else {
-            cur.text += (cur.text.endsWith("-") ? "" : " ") + it.str.trim();
+            ln.items.push(it);
           }
         }
-        if (cur) lines.push(cur);
-        return lines;
+        lines.sort((a, b) => b.y - a.y);
+        return lines.map(ln => {
+          ln.items.sort((a, b) => a.x - b.x);
+          let text = "";
+          let prevEnd = null;
+          for (const it of ln.items) {
+            if (prevEnd !== null && it.x - prevEnd > 1.8 && !text.endsWith(" ")) text += " ";
+            text += it.str;
+            prevEnd = it.xEnd;
+          }
+          return { y: ln.y, h: ln.h, text: text.replace(/\s+/g, " ").trim() };
+        }).filter(l => l.text.length > 0);
       };
 
       let orderedLines = [];
-      if (isTwoCol) {
-        // Split top spanning title/abstract block (above first column split) from 2-column body
-        const fullWidthItems = bodyItems.filter(it => it.x < gutterMin && it.x + it.w > gutterMax);
-        const topCutY = fullWidthItems.length
-          ? Math.min(...fullWidthItems.filter(it => it.y > pageH * 0.55).map(it => it.y), pageH)
-          : pageH + 1;
-        const topBlock = bodyItems.filter(it => it.y >= topCutY - 2);
-        const colLeft = bodyItems.filter(it => it.y < topCutY - 2 && (it.x + it.w * 0.5) < midX);
-        const colRight = bodyItems.filter(it => it.y < topCutY - 2 && (it.x + it.w * 0.5) >= midX);
-        orderedLines = [...buildLines(topBlock), ...buildLines(colLeft), ...buildLines(colRight)];
+      if (isTwoColumn) {
+        const topY = pageH * 0.72;
+        const topSpan = items.filter(it => it.y >= topY && it.x < midX - 10 && it.xEnd > midX + 10);
+        const topSpanMinY = topSpan.length ? Math.min(...topSpan.map(it => it.y)) - 4 : pageH + 10;
+        const headerBand = items.filter(it => it.y >= topSpanMinY);
+        const bodyItems = items.filter(it => it.y < topSpanMinY);
+        const leftBody = bodyItems.filter(it => (it.x + it.xEnd) * 0.5 < midX);
+        const rightBody = bodyItems.filter(it => (it.x + it.xEnd) * 0.5 >= midX);
+        orderedLines = [...buildLines(headerBand), ...buildLines(leftBody), ...buildLines(rightBody)];
       } else {
-        orderedLines = buildLines(bodyItems);
+        orderedLines = buildLines(items);
       }
 
-      // Join lines into paragraphs using vertical gap detection & hyphen repair
+      const filtered = orderedLines.filter((ln, idx) => {
+        const nearEdge = ln.y > pageH * 0.93 || ln.y < pageH * 0.065;
+        if (nearEdge && /^\s*(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*$/i.test(ln.text)) return false;
+        if (idx === 0 && nearEdge && ln.text.length < 95 && /preprint|manuscript|submitted|journal|doi:|copyright|©/i.test(ln.text)) return false;
+        return true;
+      });
+
       const paras = [];
       let curPara = "";
       let prevY = null;
       let prevH = 10;
-      for (const ln of orderedLines) {
-        const txt = ln.text.replace(/\s+/g, " ").trim();
-        if (!txt) continue;
-        // Drop standalone page numbers
-        if (/^(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?$/i.test(txt)) continue;
-        const gap = prevY !== null ? (prevY - ln.y) : 0;
-        const isHeading = _detectSectionHeading(txt) !== null;
-        if (curPara && (gap > prevH * 1.65 || gap < -prevH * 3 || isHeading)) {
+      for (const ln of filtered) {
+        const yGap = prevY !== null ? (prevY - ln.y) : 0;
+        const startsNew =
+          prevY === null ||
+          yGap < -30 ||
+          yGap > Math.max(15, prevH * 1.72) ||
+          _detectSectionHeading(ln.text) !== null ||
+          _looksLikeFrontMatterLine(ln.text);
+        if (startsNew && curPara.trim()) {
           paras.push(curPara.trim());
-          curPara = txt;
-        } else if (!curPara) {
-          curPara = txt;
-        } else if (curPara.endsWith("-") && /^[a-z]/.test(txt)) {
-          curPara = curPara.slice(0, -1) + txt;
+          curPara = "";
+        }
+        if (curPara.endsWith("-") && /^[a-z]/.test(ln.text)) {
+          curPara = curPara.slice(0, -1) + ln.text;
         } else {
-          curPara += " " + txt;
+          curPara += (curPara ? " " : "") + ln.text;
         }
         prevY = ln.y;
         prevH = ln.h || 10;
       }
       if (curPara.trim()) paras.push(curPara.trim());
-      rawPages.push({ pageNum: p, paras, header: headerCand, footer: footerCand });
+      rawPages.push({ pageNum: p, paras });
     }
 
-    // Strip repeating headers/footers that appeared on >= 40% of pages
     const lineFreq = new Map();
     for (const pg of rawPages) {
       for (const pr of (pg.paras || [])) {
@@ -165,11 +155,10 @@
     return allParas.join("\n\n");
   }
 
-  // ---------- 2. LaTeX (.tex) Scientific Extractor ----------
+  // ---------- 2. LaTeX (.tex) & Markdown (.md) Extractors ----------
 
   function _extractLatexText(rawTex) {
     let s = String(rawTex || "");
-    // Extract title/abstract before stripping preamble
     const titleM = s.match(/\\title(?:\[[^\]]*\])?\{([\s\S]*?)\}/);
     const titleStr = titleM ? titleM[1].replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, " ").replace(/[{}]/g, "").replace(/\s+/g, " ").trim() : "";
 
@@ -178,23 +167,16 @@
     const endDoc = s.indexOf("\\end{document}");
     if (endDoc >= 0) s = s.slice(0, endDoc);
 
-    // Strip LaTeX comments (unescaped %)
     s = s.replace(/(^|[^\\])%[^\r\n]*/g, "$1");
-
-    // Convert section headers to clean heading lines
     s = s.replace(/\\(?:section|subsection|subsubsection)\*?\{([^}]*)\}/g, "\n\n$1\n\n");
     s = s.replace(/\\begin\{abstract\}/g, "\n\nAbstract\n\n");
     s = s.replace(/\\end\{abstract\}/g, "\n\n");
     s = s.replace(/\\begin\{thebibliography\}[\s\S]*?\\end\{thebibliography\}/g, (m) => "\n\nReferences\n\n" + m.replace(/\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g, "\n"));
-
-    // Preserve display math & inline math as recognizable $...$ markers so exclusion toggle works cleanly!
     s = s.replace(/\\begin\{(?:equation|align|eqnarray|gather)\*?\}[\s\S]*?\\end\{(?:equation|align|eqnarray|gather)\*?\}/g, (m) => {
       const inner = m.replace(/\\(?:begin|end)\{[^}]*\}/g, "").replace(/\s+/g, " ").trim();
       return ` $$${inner}$$ `;
     });
     s = s.replace(/\\\[([\s\S]*?)\\\]/g, (_, inner) => ` $$${inner.replace(/\s+/g, " ").trim()}$$ `);
-
-    // Replace citations with standard bracketed placeholder
     s = s.replace(/\\cite[a-z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}/g, " [$1]");
     s = s.replace(/\\(?:ref|eqref|autoref)\{([^}]*)\}/g, " ($1)");
     s = s.replace(/\\label\{[^}]*\}/g, "");
@@ -211,11 +193,9 @@
     return s.replace(/\n{3,}/g, "\n\n").trim();
   }
 
-  // ---------- 3. Markdown (.md) Extractor ----------
-
   function _extractMarkdownText(rawMd) {
     let s = String(rawMd || "");
-    s = s.replace(/^---[\s\S]*?---\s*/m, ""); // Strip YAML frontmatter
+    s = s.replace(/^---[\s\S]*?---\s*/m, "");
     s = s.replace(/```[\s\S]*?```/g, "\n");
     s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, "");
     s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
@@ -223,8 +203,6 @@
     s = s.replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1");
     return s.replace(/\n{3,}/g, "\n\n").trim();
   }
-
-  // ---------- 4. Unified File Ingestion ----------
 
   async function extractDocumentFromFile(file) {
     if (!file) return { name: "Manuscript", text: "", format: "txt", sizeBytes: 0 };
@@ -261,11 +239,82 @@
     };
   }
 
+  // ---------- 3. iThenticate Front-Matter & Back-Matter Detectors ----------
+
+  const SECTION_DEFS = [
+    { key: "abstract", label: "Abstract", re: /^(?:[0-9IVX.]+\s*)?(?:abstract|summary|graphical\s+abstract)\b/i },
+    { key: "introduction", label: "Introduction", re: /^(?:[0-9IVX.]+\s*)?(?:introduction|background|overview)\b/i },
+    { key: "methods", label: "Methods & Computational Details", re: /^(?:[0-9IVX.]+\s*)?(?:methods?|methodology|computational\s+(?:details?|methods?|methodology|models?|setup|approach)|experimental(?:\s+(?:section|details?|methods?|procedures?))?|materials?\s+and\s+methods?|theoretical\s+(?:methods?|framework|details?)|simulation\s+details?)\b/i },
+    { key: "results", label: "Results & Discussion", re: /^(?:[0-9IVX.]+\s*)?(?:results?(?:\s+and\s+discussion)?|discussion|findings|analysis(?:\s+and\s+discussion)?)\b/i },
+    { key: "conclusion", label: "Conclusion", re: /^(?:[0-9IVX.]+\s*)?(?:conclusions?|concluding\s+remarks?|summary\s+and\s+(?:outlook|conclusions?))\b/i },
+    { key: "backmatter", label: "Acknowledgements & Back-Matter", re: /^(?:[0-9IVX.]+\s*)?(?:acknowledg(?:e)?ments?|funding|financial\s+support|author\s+contributions?|credit\s+authorship|competing\s+interests?|declaration\s+of\s+competing\s+interest|conflicts?\s+of\s+interest|data\s+availability|code\s+availability|supporting\s+information|supplementary\s+(?:information|materials?)|ethics\s+statement|notes)\b/i },
+    { key: "references", label: "References", re: /^(?:[0-9IVX.]+\s*)?(?:references|bibliography|works\s+cited|literature\s+cited)\b/i }
+  ];
+
+  function _detectSectionHeading(line) {
+    const t = String(line || "").trim().replace(/^#+\s*/, "").replace(/[:.\s]+$/, "");
+    if (!t || t.length > 90) return null;
+    for (const def of SECTION_DEFS) {
+      if (def.re.test(t) && t.split(/\s+/).length <= 9) return def;
+    }
+    return null;
+  }
+
+  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+  const AFFIL_INST_RE = /\b(?:Department\s+of|School\s+of|College\s+of|Faculty\s+of|Institute\s+of|Center\s+for|Centre\s+for|Facility\s+Center|Laboratory\s+of|Key\s+Laboratory|National\s+Laboratory|Division\s+of|Academy\s+of|University|Universit[éä]|Polytechnic|Research\s+Center|Research\s+Institute|Tech(?:nology)?\s+Institute|KAIST|SKKU|MIT|CNRS|ETH\s+Zurich)\b/i;
+  const COUNTRY_CITY_RE = /\b(?:Republic\s+of\s+Korea|South\s+Korea|Korea|United\s+States|USA|U\.S\.A\.|United\s+Kingdom|UK|China|P\.?\s*R\.?\s*China|Japan|Germany|France|Switzerland|Singapore|Australia|Canada|India|Italy|Spain|Netherlands|Sweden|Taiwan|Vietnam|Suwon|Seoul|Beijing|Shanghai|Tokyo|Cambridge|Stanford|Berkeley|Boston|London|Zurich)\b/i;
+  const CORRESPONDENCE_RE = /^(?:[*†‡§#]\s*)?(?:correspond(?:ence|ing\s+author)|e-?mail|contact|present\s+address|current\s+address|orcid)\b/i;
+  const KEYWORDS_LINE_RE = /^(?:key\s*words?|index\s+terms?|highlights?|running\s+title|short\s+title|pacs|subject\s+areas?)\s*[:—-]/i;
+  const AUTHOR_SUPERSCRIPT_RE = /(?:[A-Z][a-z]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-z]+(?:[-'][A-Z][a-z]+)?)\s*(?:\d+(?:[,;\s]*\d+)*[*†‡§]?|[*†‡§])/;
+  const CAPTION_LABEL_RE = /^(?:Fig(?:ure)?\.?|Table|Scheme|Chart|Supplementary\s+(?:Fig(?:ure)?|Table))\s*[S]?\d+[a-z]?(?:\s*[:.\-–—]|$)/i;
+
+  function _looksLikeAffiliationOrEmail(line) {
+    const t = String(line || "").trim();
+    if (!t || t.length > 360) return false;
+    if (EMAIL_RE.test(t) && t.length < 220) return true;
+    if (CORRESPONDENCE_RE.test(t)) return true;
+    if (KEYWORDS_LINE_RE.test(t)) return true;
+    // Affiliations like "1Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea"
+    const hasInst = AFFIL_INST_RE.test(t);
+    const hasGeo = COUNTRY_CITY_RE.test(t) || /\b\d{5}(?:-\d{4})?\b/.test(t);
+    if (hasInst && (hasGeo || /^\s*[\d*†‡a-f]\s*[A-Z]/.test(t) || t.length < 180)) return true;
+    return false;
+  }
+
+  function _looksLikeAuthorList(line, seenBodySection) {
+    if (seenBodySection) return false;
+    const t = String(line || "").trim();
+    if (!t || t.length > 260) return false;
+    if (/[.!?]\s+[A-Z][a-z]{3,}/.test(t)) return false; // Prose sentence
+    // Authors with superscript digits / asterisks like "Vu Tien Lam1, Seong Chu Lim1,3,4*"
+    if (AUTHOR_SUPERSCRIPT_RE.test(t) && !/\b(?:is|are|was|were|have|has|show|demonstrate|reveal|study|propose)\b/i.test(t)) {
+      return true;
+    }
+    // Plain comma-separated short name list before Abstract (e.g., "Vu Tien Lam, Seong Chu Lim")
+    if (!/[.!?]$/.test(t) && /,/.test(t) && t.split(/\s+/).length <= 24) {
+      const parts = t.split(/,|and\b/i).map(x => x.trim()).filter(Boolean);
+      if (parts.length >= 2 && parts.every(p => /^[A-Z][A-Za-z.\-'\s\d*†‡§]{1,38}$/.test(p) && p.split(/\s+/).length <= 5)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function _looksLikeFrontMatterLine(line) {
+    return _looksLikeAffiliationOrEmail(line) || _looksLikeAuthorList(line, false);
+  }
+
+  function _looksLikeReferenceEntry(text) {
+    const t = String(text || "").trim();
+    if (/^\[\d{1,3}\]\s+/.test(t) || /^\d{1,3}\.\s+[A-Z][a-z]+,?\s+[A-Z]\./.test(t)) return true;
+    if (/\b(?:doi:|https?:\/\/doi\.org\/10\.|arXiv:\d{4}\.)/i.test(t) && t.length < 480) return true;
+    if (/\(\d{4}\)\.?\s+/.test(t) && /\b(?:Phys\.|Rev\.|Lett\.|Nat\.|Commun\.|Appl\.|Chem\.|Mater\.|ACS|IEEE|Sci\.|J\.)\b/.test(t) && t.length < 420) return true;
+    return false;
+  }
+
   function normalizeRawManuscriptText(raw) {
     let s = String(raw || "").replace(/\r\n?/g, "\n");
-    // Repair soft-hyphen line breaks
     s = s.replace(/([a-z])-\n([a-z])/g, "$1$2");
-    // Preserve paragraph breaks while collapsing stray single newlines inside long prose
     const blocks = s.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
     const out = [];
     for (const blk of blocks) {
@@ -273,10 +322,13 @@
       if (lines.length === 1) {
         out.push(lines[0]);
       } else {
-        // Check if block has heading lines followed by body text
         let acc = "";
         for (const ln of lines) {
-          if (_detectSectionHeading(ln) !== null && ln.length < 90) {
+          const isStandalone =
+            (_detectSectionHeading(ln) !== null && ln.length < 95) ||
+            _looksLikeFrontMatterLine(ln) ||
+            (CAPTION_LABEL_RE.test(ln) && ln.length < 70);
+          if (isStandalone) {
             if (acc) { out.push(acc.trim()); acc = ""; }
             out.push(ln);
           } else {
@@ -289,36 +341,7 @@
     return out.join("\n\n");
   }
 
-  // ---------- 5. Structural Section Classifier ----------
-
-  const SECTION_DEFS = [
-    { key: "abstract", label: "Abstract", re: /^(?:[0-9IVX.]+\s*)?(?:abstract|summary|graphical\s+abstract)\b/i },
-    { key: "introduction", label: "Introduction", re: /^(?:[0-9IVX.]+\s*)?(?:introduction|background|overview)\b/i },
-    { key: "methods", label: "Methods & Computational Details", re: /^(?:[0-9IVX.]+\s*)?(?:methods?|methodology|computational\s+(?:details?|methods?|methodology|models?|setup|approach)|experimental(?:\s+(?:section|details?|methods?|procedures?))?|materials?\s+and\s+methods?|theoretical\s+(?:methods?|framework|details?)|simulation\s+details?)\b/i },
-    { key: "results", label: "Results & Discussion", re: /^(?:[0-9IVX.]+\s*)?(?:results?(?:\s+and\s+discussion)?|discussion|findings|analysis(?:\s+and\s+discussion)?)\b/i },
-    { key: "conclusion", label: "Conclusion", re: /^(?:[0-9IVX.]+\s*)?(?:conclusions?|concluding\s+remarks?|summary\s+and\s+(?:outlook|conclusions?))\b/i },
-    { key: "acknowledgements", label: "Acknowledgements", re: /^(?:[0-9IVX.]+\s*)?(?:acknowledg(?:e)?ments?|funding|author\s+contributions?|competing\s+interests?|data\s+availability|conflict\s+of\s+interest)\b/i },
-    { key: "references", label: "References", re: /^(?:[0-9IVX.]+\s*)?(?:references|bibliography|works\s+cited|literature\s+cited)\b/i }
-  ];
-
-  function _detectSectionHeading(line) {
-    const t = String(line || "").trim().replace(/^#+\s*/, "").replace(/[:.\s]+$/, "");
-    if (!t || t.length > 85) return null;
-    for (const def of SECTION_DEFS) {
-      if (def.re.test(t) && t.split(/\s+/).length <= 8) return def;
-    }
-    return null;
-  }
-
-  function _looksLikeReferenceEntry(text) {
-    const t = String(text || "").trim();
-    if (/^\[\d{1,3}\]\s+/.test(t) || /^\d{1,3}\.\s+[A-Z][a-z]+,?\s+[A-Z]\./.test(t)) return true;
-    if (/\b(?:doi:|https?:\/\/doi\.org\/10\.|arXiv:\d{4}\.)/i.test(t) && t.length < 480) return true;
-    if (/\(\d{4}\)\.?\s+/.test(t) && /\b(?:Phys\.|Rev\.|Lett\.|Nat\.|Commun\.|Appl\.|Chem\.|Mater\.|ACS|IEEE|Sci\.|J\.)\b/.test(t) && t.length < 420) return true;
-    return false;
-  }
-
-  // ---------- 6. Scientific-Abbreviation-Aware Sentence Boundary Detector ----------
+  // ---------- 4. Scientific-Abbreviation-Aware Sentence Splitter ----------
 
   const SCI_ABBR_RE = /\b(Fig|Figs|Eq|Eqs|Ref|Refs|Tab|Sec|Ch|Vol|No|pp|al|et\s+al|e\.g|i\.e|vs|cf|ca|approx|Dr|Prof|Mr|Mrs|Ms|St|Jr|Sr|Inc|Ltd|Corp|Dept|Univ|Inst|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Phys|Rev|Lett|Chem|Mater|Appl|Sci|Nat|Commun|Comput|Struct|Surf|Solid|State|J)\./gi;
 
@@ -326,16 +349,14 @@
     const raw = String(text || "").trim();
     if (!raw) return [];
 
-    // Protect abbreviations, initials (A. B.), decimals (0.5), URLs/DOIs (10.1038/...)
     const DOT_PLACEHOLDER = "\uE005";
     let masked = raw
-      .replace(/(https?:\/\/\S+|10\.\d{4,9}\/\S+)/gi, m => m.replace(/\./g, DOT_PLACEHOLDER))
+      .replace(/(https?:\/\/\S+|10\.\d{4,9}\/\S+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)/gi, m => m.replace(/\./g, DOT_PLACEHOLDER))
       .replace(/(\d)\.(\d)/g, `$1${DOT_PLACEHOLDER}$2`)
       .replace(/\b([A-Z])\.(?=\s*[A-Z]\.|\s+[A-Z][a-z])/g, `$1${DOT_PLACEHOLDER}`)
       .replace(SCI_ABBR_RE, m => m.replace(/\./g, DOT_PLACEHOLDER))
       .replace(/\b([a-z])\.([a-z])\./gi, `$1${DOT_PLACEHOLDER}$2${DOT_PLACEHOLDER}`);
 
-    // Split on sentence-ending punctuation followed by whitespace + capital / quote / number / Greek
     const parts = [];
     let start = 0;
     const endRe = /([.!?]+)(?=\s+(?:["'“‘(\[]?[A-Z0-9\u0370-\u03FF])|\s*$)/g;
@@ -354,9 +375,9 @@
     return parts.length ? parts : [{ text: raw, startOffset: 0, endOffset: raw.length }];
   }
 
-  // ---------- 7. Academic Smart Exclusion Detectors (Quotes, Math/Formulas, Methods Boilerplate) ----------
+  // ---------- 5. Academic Smart Exclusion Detectors ----------
 
-  const FORMULA_RE = /(?:\$\$[\s\S]*?\$\$|\$[^$]{1,120}\$|\b(?:[A-Z][a-z]?(?:\d+(?:\.\d+)?|[xyδ])?){2,}\b(?=\s|$|[,.;:)\]])|\b(?:P[1-6][a-z0-9-]*|R3m|Fm-3m|Pm-3m|I4\/mmm|Pnma|C2\/m|P6_3\/mmc)\b|\b\d+(?:\.\d+)?\s*(?:eV|meV|Å|nm|µm|GPa|MPa|K|THz|cm-1|cm\^-1|pC\/m|µC\/cm2|V\/Å|MV\/cm|µB|Ry|Ha)\b)/g;
+  const FORMULA_RE = /(?:\$\$[\s\S]*?\$\$|\$[^$]{1,120}\$|\b(?:[A-Z][a-z]?(?:\d+(?:\.\d+)?|[xyδ])?){2,}\b(?=\s|$|[,.;:)\]])|\b(?:P[1-6][a-z0-9-]*|R3m|Fm-3m|Pm-3m|I4\/mmm|Pnma|C2\/m|P6_3\/mmc)\b|[A-Za-z0-9]+\s*[≈=~±<>≥≤]\s*[±+-]?\d+(?:\.\d+)?\s*(?:eV|meV|Å|nm|µm|GPa|MPa|K|THz|cm-1|cm\^-1|pC\/m|µC\/cm2|V\/Å|V\/nm|MV\/cm|µB|Ry|Ha)?|\b\d+(?:\.\d+)?\s*(?:eV|meV|Å|nm|µm|GPa|MPa|K|THz|cm-1|cm\^-1|pC\/m|µC\/cm2|V\/Å|V\/nm|MV\/cm|µB|Ry|Ha)\b)/g;
 
   const METHODS_BOILERPLATE_PATTERNS = [
     /\b(?:first-principles|ab\s+initio)\s+calculations?\s+(?:were|are)\s+(?:performed|carried\s+out|conducted)\s+(?:within|using|based\s+on)\s+(?:the\s+)?density\s+functional\s+theory\b/i,
@@ -391,7 +412,13 @@
     return ranges;
   }
 
-  function tokenizeWithMetadata(text, { isReference = false, isMethodsBoilerplate = false } = {}) {
+  function tokenizeWithMetadata(text, flags = {}) {
+    const {
+      isFrontMatter = false,
+      isBackMatter = false,
+      isReference = false,
+      isMethodsBoilerplate = false
+    } = flags;
     const quoteRanges = _findRanges(text, /"[^"]{4,600}"|“[^”]{4,600}”/g);
     const formulaRanges = _findRanges(text, FORMULA_RE);
     const inAny = (idx, ranges) => ranges.some(([a, b]) => idx >= a && idx < b);
@@ -416,6 +443,8 @@
         norm,
         start,
         end,
+        isFrontMatter: Boolean(isFrontMatter),
+        isBackMatter: Boolean(isBackMatter),
         isReference: Boolean(isReference),
         isQuoted,
         isFormula,
@@ -425,23 +454,24 @@
     return tokens;
   }
 
-  // ---------- 8. Full Structured Manuscript Segmentation ----------
+  // ---------- 6. Full Structured Manuscript Segmentation (iThenticate Standard) ----------
 
   function parseManuscriptStructure(rawText, docName = "Manuscript") {
     const cleanText = normalizeRawManuscriptText(rawText);
     const rawParas = cleanText.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean);
 
-    let currentSec = { key: "body", label: "Main Text" };
+    let currentSec = { key: "frontmatter", label: "Front-Matter" };
+    let seenBodySection = false;
+    let titleText = "";
     const paragraphs = [];
     const sentences = [];
     let globalWordIdx = 0;
 
     rawParas.forEach((pText, pIdx) => {
-      // Check if first short block is the Title
       const heading = _detectSectionHeading(pText);
       if (heading) {
         currentSec = heading;
-        // Handle inline "Abstract: The discovery..." where heading + prose share one paragraph
+        if (heading.key !== "backmatter" && heading.key !== "references") seenBodySection = true;
         const stripped = pText.replace(heading.re, "").replace(/^[:.\-–—\s]+/, "").trim();
         if (stripped.length < 25) {
           paragraphs.push({
@@ -450,35 +480,69 @@
             sectionKey: currentSec.key,
             sectionLabel: currentSec.label,
             isHeading: true,
+            isFrontMatter: false,
+            isBackMatter: currentSec.key === "backmatter",
             isReference: currentSec.key === "references",
             sentenceIndices: []
           });
           return;
         }
         pText = stripped;
-      } else if (pIdx === 0 && pText.length < 240 && !/[.!?]\s+[A-Z]/.test(pText)) {
+      } else if (pIdx === 0 && pText.length < 260 && !/[.!?]\s+[A-Z]/.test(pText)) {
+        titleText = pText;
         paragraphs.push({
           index: pIdx,
           text: pText,
           sectionKey: "title",
           sectionLabel: "Title",
           isHeading: true,
+          isFrontMatter: true,
+          isBackMatter: false,
           isReference: false,
           sentenceIndices: []
         });
         return;
       }
 
-      // Auto-detect references tail even without explicit "References" heading
+      // Auto-detect iThenticate Front-Matter (authors, SKKU/university affiliations, correspondence emails, keywords)
+      const isAffilOrEmail = _looksLikeAffiliationOrEmail(pText);
+      const isAuthors = _looksLikeAuthorList(pText, seenBodySection);
+      const isShortFigTableLabel = CAPTION_LABEL_RE.test(pText) && pText.split(/\s+/).length <= 12;
+      const isFront = (!seenBodySection && pIdx <= 10 && (isAffilOrEmail || isAuthors || KEYWORDS_LINE_RE.test(pText))) ||
+        isAffilOrEmail || isShortFigTableLabel;
+
       const looksRef = currentSec.key === "references" || (pIdx > rawParas.length * 0.55 && _looksLikeReferenceEntry(pText));
-      const secKey = looksRef ? "references" : (currentSec.key === "body" && pIdx <= 2 ? "abstract" : currentSec.key);
-      const secLabel = looksRef ? "References" : (secKey === "abstract" ? "Abstract" : currentSec.label);
+      const isBack = !looksRef && currentSec.key === "backmatter";
+
+      let secKey = currentSec.key;
+      let secLabel = currentSec.label;
+      if (isFront && !looksRef && !isBack) {
+        secKey = "frontmatter";
+        secLabel = isAuthors ? "Authors" : (EMAIL_RE.test(pText) || CORRESPONDENCE_RE.test(pText) ? "Correspondence" : (KEYWORDS_LINE_RE.test(pText) ? "Keywords" : "Affiliation / Metadata"));
+      } else if (looksRef) {
+        secKey = "references";
+        secLabel = "References";
+      } else if (isBack) {
+        secKey = "backmatter";
+        secLabel = "Acknowledgements & Back-Matter";
+      } else if (currentSec.key === "frontmatter") {
+        // First genuine body prose paragraph without explicit heading -> transition to Main Text / Abstract
+        seenBodySection = true;
+        secKey = pIdx <= 6 ? "abstract" : "body";
+        secLabel = secKey === "abstract" ? "Abstract" : "Main Text";
+        currentSec = { key: "body", label: "Main Text" };
+      }
 
       const sentChunks = splitScientificSentences(pText);
       const sentIdxs = [];
       for (const sc of sentChunks) {
-        const isBoiler = isMethodsBoilerplateSentence(sc.text, secKey);
-        const tokens = tokenizeWithMetadata(sc.text, { isReference: looksRef, isMethodsBoilerplate: isBoiler });
+        const isBoiler = !isFront && !isBack && !looksRef && isMethodsBoilerplateSentence(sc.text, secKey);
+        const tokens = tokenizeWithMetadata(sc.text, {
+          isFrontMatter: isFront,
+          isBackMatter: isBack,
+          isReference: looksRef,
+          isMethodsBoilerplate: isBoiler
+        });
         if (!tokens.length) continue;
         const wordStart = globalWordIdx;
         tokens.forEach((tk, ti) => { tk.globalIdx = globalWordIdx + ti; });
@@ -491,6 +555,8 @@
           sectionKey: secKey,
           sectionLabel: secLabel,
           text: sc.text,
+          isFrontMatter: isFront,
+          isBackMatter: isBack,
           isReference: looksRef,
           isMethodsBoilerplate: isBoiler,
           wordStart,
@@ -507,12 +573,13 @@
         sectionKey: secKey,
         sectionLabel: secLabel,
         isHeading: false,
+        isFrontMatter: isFront,
+        isBackMatter: isBack,
         isReference: looksRef,
         sentenceIndices: sentIdxs
       });
     });
 
-    // Collect ordered unique sections for reporting
     const secOrder = [];
     const seenSec = new Set();
     for (const s of sentences) {
@@ -524,6 +591,7 @@
 
     return {
       docName,
+      title: titleText,
       fullText: cleanText,
       paragraphs,
       sentences,
