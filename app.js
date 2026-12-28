@@ -2821,9 +2821,89 @@ async function pullCloudDatabaseInstant(silent = true) {
       );
     }
 
+    // Always reconcile News / Magazine & Tombstones from live GitHub API independently of localMasterUpdatedMs
+    // (fixes Pin/Unpin reverting when another tab/workspace updated matsci_static_db_v4.master_updated_at!)
+    if (!STATE.masterData) STATE.masterData = {};
+    if (typeof mergeIncomingDeletedNewsArticles === "function" && (cloudDb.deleted_news_articles || cloudDb.deleted_news_articles_map)) {
+      mergeIncomingDeletedNewsArticles(cloudDb.deleted_news_articles, cloudDb.deleted_news_articles_map);
+    }
+    if (typeof mergeIncomingDeletedSpecialIssues === "function" && (cloudDb.deleted_news_special_issues || cloudDb.deleted_news_special_issues_map)) {
+      mergeIncomingDeletedSpecialIssues(cloudDb.deleted_news_special_issues, cloudDb.deleted_news_special_issues_map);
+    }
+    if (typeof mergeIncomingDeletedRegularIssues === "function" && (cloudDb.deleted_news_regular_issues || cloudDb.deleted_news_regular_issues_map)) {
+      mergeIncomingDeletedRegularIssues(cloudDb.deleted_news_regular_issues, cloudDb.deleted_news_regular_issues_map);
+    }
+    let newsPulledUpdated = false;
+    if (Array.isArray(cloudDb.news_articles)) {
+      const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
+      const cleanCloudNews = cloudDb.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
+      const hasNewerUnsyncedLocalNews = Boolean(
+        isStrictAdminNow &&
+        STATE._newsDirtyMs &&
+        (!cloudExportedMs || isNaN(cloudExportedMs) || cloudExportedMs < STATE._newsDirtyMs)
+      );
+      let nextNewsList = cleanCloudNews;
+      if (isStrictAdminNow && typeof mergeNewsArticlesByTimestamp === "function") {
+        const curLocal = Array.isArray(STATE.newsArticles) && STATE.newsArticles.length > 0
+          ? STATE.newsArticles
+          : (Array.isArray(STATE.masterData.news_articles) ? STATE.masterData.news_articles : []);
+        nextNewsList = hasNewerUnsyncedLocalNews
+          ? mergeNewsArticlesByTimestamp(curLocal, cleanCloudNews, delNewsMap, { preferLocalOnTie: true, isNewsMutation: true })
+          : cleanCloudNews;
+        if (typeof _newsPinOverrideApply === "function") {
+          nextNewsList = _newsPinOverrideApply(nextNewsList, { retireMatched: !hasNewerUnsyncedLocalNews });
+        }
+      }
+      STATE.masterData.news_articles = nextNewsList;
+      if (cloudExportedMs && !isNaN(cloudExportedMs)) {
+        STATE.masterData._exported_at_ms = cloudExportedMs;
+        STATE._remoteNewsExportedMs = cloudExportedMs;
+      }
+      window._SEED_NEWS_ARTICLES = nextNewsList;
+      STATE.newsArticles = nextNewsList;
+      if (!hasNewerUnsyncedLocalNews) {
+        STATE._newsDirtyMs = 0;
+        STATE._newsMemoryAuthoritative = false;
+        try {
+          localStorage.setItem("matsci_news_articles_v1", JSON.stringify(nextNewsList));
+          localStorage.setItem("matsci_news_articles_ts_v1", String(cloudExportedMs || Date.now()));
+        } catch (e) {
+          try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
+          try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
+          STATE._newsMemoryAuthoritative = true;
+        }
+        if (typeof _newsIdbSaveArticles === "function") {
+          _newsIdbSaveArticles(nextNewsList, cloudExportedMs || Date.now(), { synced: true });
+        }
+      }
+      newsPulledUpdated = true;
+    }
+    if (Array.isArray(cloudDb.news_special_issues)) {
+      const delSiMap = typeof getDeletedSpecialIssuesMap === "function" ? getDeletedSpecialIssuesMap() : {};
+      const cleanCloudSI = cloudDb.news_special_issues.filter(s => s && s.id && !delSiMap[String(s.id)]);
+      STATE.masterData.news_special_issues = cleanCloudSI;
+      window._SEED_NEWS_SPECIAL_ISSUES = cleanCloudSI;
+      STATE.newsSpecialIssues = cleanCloudSI;
+      try { localStorage.setItem("matsci_news_special_issues_v1", JSON.stringify(cleanCloudSI)); } catch (e) {}
+    }
+    if (Array.isArray(cloudDb.news_regular_issues)) {
+      const delRiMap = typeof getDeletedRegularIssuesMap === "function" ? getDeletedRegularIssuesMap() : {};
+      const cleanCloudRI = cloudDb.news_regular_issues.filter(r => r && r.id && !delRiMap[String(r.id)]);
+      STATE.masterData.news_regular_issues = cleanCloudRI;
+      window._SEED_NEWS_REGULAR_ISSUES = cleanCloudRI;
+      STATE.newsRegularIssues = cleanCloudRI;
+      try { localStorage.setItem("matsci_news_regular_issues_v1", JSON.stringify(cleanCloudRI)); } catch (e) {}
+    }
+    if (cloudDb.news_settings && typeof cloudDb.news_settings === "object") {
+      STATE.masterData.news_settings = cloudDb.news_settings;
+      try { localStorage.setItem("matsci_news_settings_v1", JSON.stringify({ ...DEFAULT_NEWS_SETTINGS, ...cloudDb.news_settings })); } catch (e) {}
+    }
+
     const localPapersCount = (STATE.masterData && Array.isArray(STATE.masterData.papers)) ? STATE.masterData.papers.length : 0;
     const cloudPapersCount = Array.isArray(cloudDb.papers) ? cloudDb.papers.length : 0;
+    let masterWorkspacePulled = false;
     if (!isStrictAdminNow || (!isNaN(cloudExportedMs) && cloudExportedMs >= localMasterUpdatedMs) || (localPapersCount === 0 && cloudPapersCount > 0)) {
+      masterWorkspacePulled = true;
       if (Array.isArray(cloudDb.papers)) STATE.masterData.papers = cloudDb.papers.filter(p => !isPaperTombstoned(p.id, p.doi));
       if (Array.isArray(cloudDb.ref_collections)) STATE.masterData.ref_collections = cloudDb.ref_collections;
       if (Array.isArray(cloudDb.ref_groups)) STATE.masterData.ref_groups = cloudDb.ref_groups;
@@ -2848,72 +2928,6 @@ async function pullCloudDatabaseInstant(silent = true) {
         try { localStorage.setItem("dft_theory_lectures_v5", JSON.stringify(upgCloudLecs)); } catch (e) {}
         if (typeof initDashboardDftCard === "function") initDashboardDftCard();
         if (typeof renderDftTheoryTab === "function") renderDftTheoryTab(null, true);
-      }
-      // Always merge incoming news/issue tombstones first so deletions propagate cleanly across all tabs & Incognito
-      if (typeof mergeIncomingDeletedNewsArticles === "function" && (cloudDb.deleted_news_articles || cloudDb.deleted_news_articles_map)) {
-        mergeIncomingDeletedNewsArticles(cloudDb.deleted_news_articles, cloudDb.deleted_news_articles_map);
-      }
-      if (typeof mergeIncomingDeletedSpecialIssues === "function" && (cloudDb.deleted_news_special_issues || cloudDb.deleted_news_special_issues_map)) {
-        mergeIncomingDeletedSpecialIssues(cloudDb.deleted_news_special_issues, cloudDb.deleted_news_special_issues_map);
-      }
-      if (typeof mergeIncomingDeletedRegularIssues === "function" && (cloudDb.deleted_news_regular_issues || cloudDb.deleted_news_regular_issues_map)) {
-        mergeIncomingDeletedRegularIssues(cloudDb.deleted_news_regular_issues, cloudDb.deleted_news_regular_issues_map);
-      }
-      if (Array.isArray(cloudDb.news_articles)) {
-        const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
-        const cleanCloudNews = cloudDb.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
-        const hasNewerLocalNewsEdit = Boolean(
-          isStrictAdminNow &&
-          STATE._newsDirtyMs &&
-          (!cloudExportedMs || isNaN(cloudExportedMs) || cloudExportedMs < STATE._newsDirtyMs)
-        );
-        if (!hasNewerLocalNewsEdit) {
-          STATE.masterData.news_articles = cleanCloudNews;
-          if (cloudExportedMs && !isNaN(cloudExportedMs)) {
-            STATE.masterData._exported_at_ms = cloudExportedMs;
-          }
-          window._SEED_NEWS_ARTICLES = cleanCloudNews;
-          STATE.newsArticles = cleanCloudNews;
-          STATE._newsMemoryAuthoritative = false;
-          try {
-            localStorage.setItem("matsci_news_articles_v1", JSON.stringify(cleanCloudNews));
-            localStorage.setItem("matsci_news_articles_ts_v1", String(cloudExportedMs || Date.now()));
-          } catch (e) {
-            // QuotaExceededError safeguard: drop stale cache so loadNewsArticles() NEVER reverts to older snapshot!
-            try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
-            try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
-            STATE._newsMemoryAuthoritative = true;
-          }
-          if (typeof _newsIdbSaveArticles === "function") {
-            _newsIdbSaveArticles(cleanCloudNews, cloudExportedMs || Date.now());
-          }
-        }
-      }
-      if (Array.isArray(cloudDb.news_special_issues)) {
-        const delSiMap = typeof getDeletedSpecialIssuesMap === "function" ? getDeletedSpecialIssuesMap() : {};
-        const cleanCloudSI = cloudDb.news_special_issues.filter(s => s && s.id && !delSiMap[String(s.id)]);
-        STATE.masterData.news_special_issues = cleanCloudSI;
-        window._SEED_NEWS_SPECIAL_ISSUES = cleanCloudSI;
-        STATE.newsSpecialIssues = cleanCloudSI;
-        try {
-          localStorage.setItem("matsci_news_special_issues_v1", JSON.stringify(cleanCloudSI));
-        } catch (e) {}
-      }
-      if (Array.isArray(cloudDb.news_regular_issues)) {
-        const delRiMap = typeof getDeletedRegularIssuesMap === "function" ? getDeletedRegularIssuesMap() : {};
-        const cleanCloudRI = cloudDb.news_regular_issues.filter(r => r && r.id && !delRiMap[String(r.id)]);
-        STATE.masterData.news_regular_issues = cleanCloudRI;
-        window._SEED_NEWS_REGULAR_ISSUES = cleanCloudRI;
-        STATE.newsRegularIssues = cleanCloudRI;
-        try {
-          localStorage.setItem("matsci_news_regular_issues_v1", JSON.stringify(cleanCloudRI));
-        } catch (e) {}
-      }
-      if (cloudDb.news_settings && typeof cloudDb.news_settings === "object") {
-        STATE.masterData.news_settings = cloudDb.news_settings;
-        try {
-          localStorage.setItem("matsci_news_settings_v1", JSON.stringify({ ...DEFAULT_NEWS_SETTINGS, ...cloudDb.news_settings }));
-        } catch (e) {}
       }
       applyActiveWorkspaceData();
       refreshAllWorkspaceViews();
@@ -2964,6 +2978,10 @@ async function pullCloudDatabaseInstant(silent = true) {
         STATE.masterData.profile = cloudDb.profile;
         STATE.profile = cloudDb.profile;
       }
+    }
+    if (newsPulledUpdated && !masterWorkspacePulled) {
+      if (typeof renderNewsTab === "function") renderNewsTab({ skipViewsFetch: true });
+      if (typeof syncCurrentJournalPinButtons === "function") syncCurrentJournalPinButtons();
     }
 
     // Reconcile canonical global Structure IDs & apply workspace BEFORE persisting locally (never clobber pulled cloud data!)
@@ -3020,9 +3038,10 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
   }
   if (_CLOUD_SYNC_IN_FLIGHT) {
     const prev = _CLOUD_SYNC_PENDING;
-    const nextIsNews = Boolean((prev && prev.opts && prev.opts.isNewsMutation) || (opts && opts.isNewsMutation) || /(Story|Issue|Magazine|News|Category|Cover|Pin|Unpin|Draft|Publish)/i.test(String(reason || "")));
+    const incomingIsNews = Boolean((opts && opts.isNewsMutation) || /(Story|Issue|Magazine|News|Category|Cover|Pin|Unpin|Draft|Publish)/i.test(String(reason || "")));
+    const nextIsNews = Boolean((prev && prev.opts && prev.opts.isNewsMutation) || incomingIsNews);
     _CLOUD_SYNC_PENDING = {
-      reason: nextIsNews && (!prev || !(prev.opts && prev.opts.isNewsMutation)) ? reason : (prev ? prev.reason : reason),
+      reason: incomingIsNews ? reason : (prev ? prev.reason : reason),
       silent: Boolean(silent && (!prev || prev.silent)),
       opts: { ...(prev ? prev.opts : {}), ...(opts || {}), isNewsMutation: nextIsNews }
     };
@@ -3240,7 +3259,7 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     const isNewsMutationReason = Boolean(
       (opts && opts.isNewsMutation) ||
       /(Story|Issue|Magazine|News|Category|Cover|Pin|Unpin|Draft|Publish)/i.test(String(reason || "")) ||
-      (isStrictAdmin && _syncNewsDirtyAtStart > (_LAST_CLOUD_SYNC_OK_MS || 0))
+      (isStrictAdmin && Math.max(_syncNewsDirtyAtStart, Number(STATE._newsDirtyMs || 0)) > (_LAST_CLOUD_SYNC_OK_MS || 0))
     );
     const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
     const delSiMap = typeof getDeletedSpecialIssuesMap === "function" ? getDeletedSpecialIssuesMap() : {};
@@ -3272,20 +3291,17 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       const localArts = (Number(STATE._newsDirtyMs || 0) > _syncNewsDirtyAtStart && Array.isArray(STATE.newsArticles))
         ? STATE.newsArticles
         : (_localNewsSnapshotAtStart.length > 0 ? _localNewsSnapshotAtStart : liveLocalArts);
-      const artMap = new Map();
-      if (isNewsMutationReason) {
-        const localHasPinned = localArts.some(a => a && a.is_featured);
-        remoteArts.forEach(a => {
-          if (a && a.id) {
-            artMap.set(String(a.id), localHasPinned ? { ...a, is_featured: false } : { ...a });
-          }
+      if (typeof mergeNewsArticlesByTimestamp === "function") {
+        safeNewsArticles = mergeNewsArticlesByTimestamp(localArts, remoteArts, delNewsMap, {
+          preferLocalOnTie: isNewsMutationReason,
+          isNewsMutation: isNewsMutationReason
         });
-        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
       } else {
-        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
+        const artMap = new Map();
         remoteArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
+        localArts.forEach(a => { if (a && a.id) artMap.set(String(a.id), { ...a }); });
+        safeNewsArticles = Array.from(artMap.values()).filter(a => a && a.id && !delNewsMap[String(a.id)]);
       }
-      safeNewsArticles = Array.from(artMap.values()).filter(a => a && a.id && !delNewsMap[String(a.id)]);
 
       const remoteSIs = (remoteDb && Array.isArray(remoteDb.news_special_issues)) ? remoteDb.news_special_issues : [];
       const localSIs = typeof loadNewsSpecialIssues === "function" ? loadNewsSpecialIssues() : [];
@@ -3439,42 +3455,58 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       throw new Error(`GitHub Cloud Sync HTTP ${putRes.status}`);
     }
 
+    const exportObjMs = new Date(exportObj.exported_at).getTime() || Date.now();
     _LAST_CLOUD_SYNC_OK_MS = Date.now();
-    if (isStrictAdmin && (!STATE._newsDirtyMs || STATE._newsDirtyMs <= _syncNewsDirtyAtStart)) {
+    if (isStrictAdmin && (!STATE._newsDirtyMs || STATE._newsDirtyMs <= Math.max(_syncNewsDirtyAtStart, exportObjMs))) {
       STATE.newsArticles = safeNewsArticles;
       if (!STATE.masterData) STATE.masterData = {};
       STATE.masterData.news_articles = safeNewsArticles;
+      STATE.masterData._exported_at_ms = exportObjMs;
+      STATE._remoteNewsExportedMs = exportObjMs;
       window._SEED_NEWS_ARTICLES = safeNewsArticles;
+      STATE._newsDirtyMs = 0;
       if (typeof _newsIdbSaveArticles === "function") {
-        _newsIdbSaveArticles(safeNewsArticles, _LAST_CLOUD_SYNC_OK_MS);
+        // Save with exact exportObjMs & synced:true (NEVER future Date.now() which falsely looks newer than cloud!)
+        _newsIdbSaveArticles(safeNewsArticles, exportObjMs, { synced: true });
+      }
+      if (typeof _newsPinOverrideApply === "function") {
+        _newsPinOverrideApply(safeNewsArticles, { retireMatched: true });
       }
     }
     if (typeof touchLocalNewsMasterTimestamp === "function") {
       touchLocalNewsMasterTimestamp(exportObj.exported_at);
     }
 
-    // 5. Also PUT to root data.json in background
-    fetch(`https://api.github.com/repos/${repo}/contents/data.json?ref=main&_t=${Date.now()}`, {
-      headers: {
-        "Authorization": `token ${token}`,
-        "Accept": "application/vnd.github.v3+json"
-      },
-      cache: "no-store"
-    }).then(r => r.ok ? r.json() : null).then(rootMeta => {
-      return fetch(`https://api.github.com/repos/${repo}/contents/data.json`, {
-        method: "PUT",
-        headers: {
-          "Authorization": `token ${token}`,
-          "Accept": "application/vnd.github.v3+json",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message: `Live Cloud Sync root data.json (${reason})`,
-          content: base64Content,
-          sha: (rootMeta && rootMeta.sha) || undefined
-        })
-      });
-    }).catch(() => {});
+    // 5. Also PUT to root data.json sequentially with 409 retry so root data.json & frontend/data.json NEVER diverge!
+    try {
+      const putRootOnce = async (isRetry = false) => {
+        const rGet = await fetch(`https://api.github.com/repos/${repo}/contents/data.json?ref=main&_t=${Date.now()}`, {
+          headers: {
+            "Authorization": `token ${token}`,
+            "Accept": "application/vnd.github.v3+json"
+          },
+          cache: "no-store"
+        });
+        const rootMeta = rGet.ok ? await rGet.json() : null;
+        return fetch(`https://api.github.com/repos/${repo}/contents/data.json`, {
+          method: "PUT",
+          headers: {
+            "Authorization": `token ${token}`,
+            "Accept": "application/vnd.github.v3+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: `Live Cloud Sync root data.json (${reason}${isRetry ? " - Retry 409" : ""})`,
+            content: base64Content,
+            sha: (rootMeta && rootMeta.sha) || undefined
+          })
+        });
+      };
+      const rootPutRes = await putRootOnce(false);
+      if (!rootPutRes.ok && rootPutRes.status === 409) {
+        await putRootOnce(true);
+      }
+    } catch (_) {}
 
     updateHeaderUsersCountBadge();
     renderDashboardAdminUsersSummary();
@@ -18194,6 +18226,10 @@ async function loadAllData() {
       ensureUserGroupsInitialized();
     }
 
+    const localRemoteExportMs = (remoteDataLocal && remoteDataLocal.exported_at) ? new Date(remoteDataLocal.exported_at).getTime() : 0;
+    const localRemoteNews = (remoteDataLocal && Array.isArray(remoteDataLocal.news_articles))
+      ? (typeof _newsPinOverrideApply === "function" ? _newsPinOverrideApply(remoteDataLocal.news_articles) : remoteDataLocal.news_articles)
+      : undefined;
     STATE.masterData = {
       papers: Array.isArray(papersRes) ? papersRes : [],
       ref_collections: (remoteDataLocal && Array.isArray(remoteDataLocal.ref_collections)) ? remoteDataLocal.ref_collections : [],
@@ -18202,8 +18238,17 @@ async function loadAllData() {
       mendeley_cloud_vault: (remoteDataLocal && remoteDataLocal.mendeley_cloud_vault) ? remoteDataLocal.mendeley_cloud_vault : null,
       structures: Array.isArray(structsRes) ? structsRes : [],
       schedule: Array.isArray(schedRes) ? schedRes : [],
-      profile: profRes || {}
+      profile: profRes || {},
+      ...(localRemoteNews ? { news_articles: localRemoteNews } : {}),
+      ...(remoteDataLocal && Array.isArray(remoteDataLocal.news_special_issues) ? { news_special_issues: remoteDataLocal.news_special_issues } : {}),
+      ...(remoteDataLocal && Array.isArray(remoteDataLocal.news_regular_issues) ? { news_regular_issues: remoteDataLocal.news_regular_issues } : {}),
+      ...(remoteDataLocal && remoteDataLocal.news_settings ? { news_settings: remoteDataLocal.news_settings } : {}),
+      ...(localRemoteExportMs && !isNaN(localRemoteExportMs) ? { _exported_at_ms: localRemoteExportMs } : {})
     };
+    if (localRemoteNews) {
+      window._SEED_NEWS_ARTICLES = localRemoteNews;
+      if (localRemoteExportMs && !isNaN(localRemoteExportMs)) STATE._remoteNewsExportedMs = localRemoteExportMs;
+    }
     STATE.papers = STATE.masterData.papers;
     STATE.structures = STATE.masterData.structures;
     STATE.schedule = STATE.masterData.schedule;
@@ -18295,11 +18340,16 @@ async function loadStaticFallbackData() {
         }
         if (!STATE.masterData) STATE.masterData = {};
         const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
-        const cleanRemoteNews = remoteData.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
+        let cleanRemoteNews = remoteData.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
         const remoteExportMs = remoteData.exported_at ? new Date(remoteData.exported_at).getTime() : 0;
+        const isStrictAdminInit = typeof isStrictAdminSession === "function" && isStrictAdminSession();
+        if (isStrictAdminInit && typeof _newsPinOverrideApply === "function") {
+          cleanRemoteNews = _newsPinOverrideApply(cleanRemoteNews, { retireMatched: false });
+        }
         STATE.masterData.news_articles = cleanRemoteNews;
         if (remoteExportMs && !isNaN(remoteExportMs)) {
           STATE.masterData._exported_at_ms = remoteExportMs;
+          STATE._remoteNewsExportedMs = remoteExportMs;
         }
         window._SEED_NEWS_ARTICLES = cleanRemoteNews;
         if (!localStorage.getItem("matsci_news_articles_v1")) {
@@ -18311,19 +18361,34 @@ async function loadStaticFallbackData() {
             try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
           }
         }
-        if (typeof _newsIdbLoadArticles === "function" && typeof isStrictAdminSession === "function" && isStrictAdminSession()) {
+        if (typeof _newsIdbLoadArticles === "function" && isStrictAdminInit) {
           _newsIdbLoadArticles().then(rec => {
             if (!rec || !Array.isArray(rec.articles) || !rec.articles.length) return;
             const idbMs = Number(rec.updatedAtMs || 0);
-            if (idbMs > Math.max(remoteExportMs || 0, Number(STATE._newsDirtyMs || 0))) {
+            const curExportMs = Math.max(remoteExportMs || 0, Number(STATE._remoteNewsExportedMs || 0));
+            if (idbMs > Math.max(curExportMs, Number(STATE._newsDirtyMs || 0))) {
               const delNow = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
-              const cleanIdb = rec.articles.filter(a => a && a.id && !delNow[String(a.id)]);
-              STATE.newsArticles = cleanIdb;
-              STATE.masterData.news_articles = cleanIdb;
-              window._SEED_NEWS_ARTICLES = cleanIdb;
+              const baseRemote = Array.isArray(STATE.masterData && STATE.masterData.news_articles) ? STATE.masterData.news_articles : cleanRemoteNews;
+              let mergedIdb = typeof mergeNewsArticlesByTimestamp === "function"
+                ? mergeNewsArticlesByTimestamp(rec.articles, baseRemote, delNow, { preferLocalOnTie: true, isNewsMutation: rec.synced === false })
+                : rec.articles.filter(a => a && a.id && !delNow[String(a.id)]);
+              if (typeof _newsPinOverrideApply === "function") {
+                mergedIdb = _newsPinOverrideApply(mergedIdb, { retireMatched: false });
+              }
+              STATE.newsArticles = mergedIdb;
+              STATE.masterData.news_articles = mergedIdb;
+              window._SEED_NEWS_ARTICLES = mergedIdb;
               STATE._newsMemoryAuthoritative = true;
-              STATE._newsDirtyMs = idbMs;
+              // CRITICAL: Only mark _newsDirtyMs when IDB holds genuinely UNSYNCED edits (rec.synced === false)!
+              // Already-synced IDB mirrors (synced: true) must NEVER block live GitHub API pullCloudDatabaseInstant()!
+              if (rec.synced === false) {
+                STATE._newsDirtyMs = idbMs;
+                if (typeof syncDatabaseToCloudInstant === "function") {
+                  setTimeout(() => syncDatabaseToCloudInstant("Sync Pending News Update", true, { isNewsMutation: true }), 900);
+                }
+              }
               if (typeof renderNewsTab === "function") renderNewsTab({ skipViewsFetch: true });
+              if (typeof syncCurrentJournalPinButtons === "function") syncCurrentJournalPinButtons();
             }
           }).catch(() => {});
         }
@@ -19031,6 +19096,7 @@ async function loadStaticFallbackData() {
     const prevRefGrps = (STATE.masterData && Array.isArray(STATE.masterData.ref_groups)) ? STATE.masterData.ref_groups : (Array.isArray(STATE.refGroups) ? STATE.refGroups : []);
     const prevMendDis = (STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : []);
     const prevLabLog = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
+    const prevExportedAtMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
     STATE.masterData = {
       papers: JSON.parse(JSON.stringify(STATE.papers || [])),
       ref_collections: prevRefCols,
@@ -19045,7 +19111,8 @@ async function loadStaticFallbackData() {
       news_special_issues: prevNewsSpecialIssues,
       news_regular_issues: prevNewsRegularIssues,
       news_settings: prevNewsSettings,
-      dft_lectures: prevDftLectures
+      dft_lectures: prevDftLectures,
+      ...(prevExportedAtMs > 0 ? { _exported_at_ms: prevExportedAtMs } : {})
     };
   } else {
     STATE.masterData.profile = STATE.profile || STATE.masterData.profile || {};
@@ -19157,6 +19224,7 @@ function saveStaticDb(options = {}) {
     const prevDftAttempts2 = (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : [];
     const prevMendVault2 = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
     const prevLabLog2 = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
+    const prevExportedAtMs2 = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
@@ -19172,7 +19240,8 @@ function saveStaticDb(options = {}) {
       news_regular_issues: prevNewsRi2,
       news_settings: prevNewsSet2,
       dft_lectures: prevDft2,
-      dft_quiz_attempts: prevDftAttempts2
+      dft_quiz_attempts: prevDftAttempts2,
+      ...(prevExportedAtMs2 > 0 ? { _exported_at_ms: prevExportedAtMs2 } : {})
     };
 
     // Sync any Admin edits/deletions to user-owned structures/papers cleanly back to their user workspace
@@ -34067,6 +34136,147 @@ const DEFAULT_SEED_NEWS_ARTICLES = [
 ];
 window.DEFAULT_SEED_NEWS_ARTICLES = DEFAULT_SEED_NEWS_ARTICLES;
 
+// --- Lightweight Fast Pin/Unpin Override Cache (~150 bytes, immune to 5MB localStorage QuotaExceededError) ---
+// Protects fresh Admin Pin/Unpin edits against stale GitHub Pages CDN data.json during reload,
+// and retires automatically as soon as cloud data.json catches up (article.updated_at_ms >= override.updated_at_ms).
+const NEWS_PIN_OVERRIDE_KEY = "matsci_news_pin_override_v1";
+
+function _newsPinOverrideLoad() {
+  try {
+    const raw = localStorage.getItem(NEWS_PIN_OVERRIDE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    const clean = {};
+    Object.entries(parsed).forEach(([id, entry]) => {
+      if (entry && typeof entry === "object" && Number(entry.updated_at_ms || 0) >= cutoff) {
+        clean[String(id)] = {
+          is_featured: Boolean(entry.is_featured),
+          updated_at_ms: Number(entry.updated_at_ms)
+        };
+      }
+    });
+    return clean;
+  } catch (_) {
+    return {};
+  }
+}
+
+function _newsPinOverrideSave(updatesMap) {
+  if (!updatesMap || typeof updatesMap !== "object") return;
+  try {
+    const cur = _newsPinOverrideLoad();
+    Object.entries(updatesMap).forEach(([id, entry]) => {
+      if (!entry || typeof entry !== "object") return;
+      const sid = String(id);
+      const ts = Number(entry.updated_at_ms || Date.now());
+      if (!cur[sid] || ts >= Number(cur[sid].updated_at_ms || 0)) {
+        cur[sid] = { is_featured: Boolean(entry.is_featured), updated_at_ms: ts };
+      }
+    });
+    localStorage.setItem(NEWS_PIN_OVERRIDE_KEY, JSON.stringify(cur));
+  } catch (_) {}
+}
+
+function _newsPinOverrideApply(articles, opts = {}) {
+  if (!Array.isArray(articles)) return articles;
+  const overrides = _newsPinOverrideLoad();
+  const keys = Object.keys(overrides);
+  if (!keys.length) return articles;
+  const retireMatched = Boolean(opts && opts.retireMatched);
+  let dirtyStore = false;
+  const result = articles.map(a => {
+    if (!a || !a.id) return a;
+    const sid = String(a.id);
+    const ov = overrides[sid];
+    if (!ov) return a;
+    const artTs = Number(a.updated_at_ms || 0);
+    if (ov.updated_at_ms > artTs) {
+      return { ...a, is_featured: ov.is_featured, updated_at_ms: ov.updated_at_ms };
+    }
+    if (retireMatched && artTs >= ov.updated_at_ms) {
+      delete overrides[sid];
+      dirtyStore = true;
+    }
+    return a;
+  });
+  if (dirtyStore) {
+    try {
+      if (Object.keys(overrides).length === 0) localStorage.removeItem(NEWS_PIN_OVERRIDE_KEY);
+      else localStorage.setItem(NEWS_PIN_OVERRIDE_KEY, JSON.stringify(overrides));
+    } catch (_) {}
+  }
+  return result;
+}
+
+// Canonical Per-Article Conflict-Free Merge by updated_at_ms (enforces Single-Cover Invariant & Unpin Safety)
+function mergeNewsArticlesByTimestamp(localArts, remoteArts, delNewsMap = {}, opts = {}) {
+  const preferLocalOnTie = Boolean(opts && opts.preferLocalOnTie);
+  const isNewsMutation = Boolean(opts && opts.isNewsMutation);
+  const del = delNewsMap && typeof delNewsMap === "object" ? delNewsMap : {};
+  const localMap = new Map();
+  const remoteMap = new Map();
+  let maxLocalTs = 0;
+  let localHasPinned = false;
+
+  (Array.isArray(localArts) ? localArts : []).forEach(a => {
+    if (!a || !a.id) return;
+    const sid = String(a.id);
+    if (del[sid]) return;
+    localMap.set(sid, a);
+    const ts = Number(a.updated_at_ms || 0);
+    if (ts > maxLocalTs) maxLocalTs = ts;
+    if (a.is_featured) localHasPinned = true;
+  });
+  (Array.isArray(remoteArts) ? remoteArts : []).forEach(a => {
+    if (!a || !a.id) return;
+    const sid = String(a.id);
+    if (del[sid]) return;
+    remoteMap.set(sid, a);
+  });
+
+  const allIds = new Set([...remoteMap.keys(), ...localMap.keys()]);
+  const merged = [];
+  allIds.forEach(sid => {
+    const loc = localMap.get(sid);
+    const rem = remoteMap.get(sid);
+    if (loc && !rem) {
+      merged.push({ ...loc });
+    } else if (rem && !loc) {
+      const copy = { ...rem };
+      // If local explicitly mutated News and has a newer pin or unpin, never let an older remote-only pin survive
+      if (isNewsMutation && copy.is_featured && (localHasPinned || maxLocalTs >= Number(copy.updated_at_ms || 0))) {
+        copy.is_featured = false;
+      }
+      merged.push(copy);
+    } else if (loc && rem) {
+      const lTs = Number(loc.updated_at_ms || 0);
+      const rTs = Number(rem.updated_at_ms || 0);
+      if (lTs > rTs) {
+        merged.push({ ...loc });
+      } else if (rTs > lTs) {
+        merged.push({ ...rem });
+      } else {
+        merged.push(preferLocalOnTie ? { ...loc } : { ...rem });
+      }
+    }
+  });
+
+  // Enforce Single-Cover-Story invariant: at most 1 article can be pinned (the one with newest updated_at_ms!)
+  const pinnedList = merged.filter(a => a && a.is_featured);
+  if (pinnedList.length > 1) {
+    pinnedList.sort((a, b) => Number(b.updated_at_ms || 0) - Number(a.updated_at_ms || 0));
+    const winnerId = String(pinnedList[0].id);
+    merged.forEach(a => {
+      if (a && a.is_featured && String(a.id) !== winnerId) {
+        a.is_featured = false;
+      }
+    });
+  }
+  return merged;
+}
+
 // --- IndexedDB Large-Payload Mirror for News Articles (immune to 5MB localStorage QuotaExceededError) ---
 const NEWS_IDB_NAME = "matsci_news_idb_v1";
 const NEWS_IDB_STORE = "kv";
@@ -34095,8 +34305,9 @@ function _newsIdbOpen() {
   return _newsIdbPromise;
 }
 
-function _newsIdbSaveArticles(articles, updatedAtMs = Date.now()) {
+function _newsIdbSaveArticles(articles, updatedAtMs = Date.now(), opts = {}) {
   if (!Array.isArray(articles)) return;
+  const syncedFlag = opts && typeof opts.synced === "boolean" ? opts.synced : false;
   _newsIdbOpen().then((db) => {
     if (!db) return;
     try {
@@ -34104,7 +34315,8 @@ function _newsIdbSaveArticles(articles, updatedAtMs = Date.now()) {
       tx.objectStore(NEWS_IDB_STORE).put({
         key: "articles_v1",
         articles,
-        updatedAtMs: Number(updatedAtMs) || Date.now()
+        updatedAtMs: Number(updatedAtMs) || Date.now(),
+        synced: syncedFlag
       });
     } catch (_) {}
   }).catch(() => {});
@@ -34217,8 +34429,8 @@ function loadNewsArticles() {
   // - Visitors / Incognito / Non-Admins: once live cloud remote data is loaded, ignore stale browser localStorage completely!
   let localNewsTs = 0;
   try { localNewsTs = Number(localStorage.getItem("matsci_news_articles_ts_v1") || 0); } catch (e) {}
-  const remoteExportedMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || 0);
-  const localIsFresherThanRemote = !hasAuthoritativeRemoteNews || (localNewsTs > 0 && localNewsTs > remoteExportedMs);
+  const remoteExportedMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
+  const localIsFresherThanRemote = !hasAuthoritativeRemoteNews || (localNewsTs > 0 && remoteExportedMs > 0 && localNewsTs > remoteExportedMs);
 
   if (isAdmin) {
     applyRemote();
@@ -34236,7 +34448,10 @@ function loadNewsArticles() {
     applyRemote();
   }
 
-  const merged = Array.from(articlesMap.values()).filter(a => a && a.id && !deletedMap[String(a.id)]);
+  let merged = Array.from(articlesMap.values()).filter(a => a && a.id && !deletedMap[String(a.id)]);
+  if (isAdmin && typeof _newsPinOverrideApply === "function") {
+    merged = _newsPinOverrideApply(merged, { retireMatched: false });
+  }
   STATE.newsArticles = merged;
   try {
     localStorage.setItem("matsci_news_articles_v1", JSON.stringify(merged));
@@ -34274,7 +34489,7 @@ function persistNewsArticles(nextArticles = null) {
     try { localStorage.removeItem("matsci_news_articles_v1"); } catch (_) {}
     try { localStorage.removeItem("matsci_news_articles_ts_v1"); } catch (_) {}
   }
-  _newsIdbSaveArticles(list, nowMs);
+  _newsIdbSaveArticles(list, nowMs, { synced: false });
   touchLocalNewsMasterTimestamp();
 }
 
@@ -35098,16 +35313,22 @@ function toggleNewsArticleFeatured(articleId, evt = null) {
   if (!item) return;
   const nextVal = !Boolean(item.is_featured);
   const nowMs = Date.now();
+  const pinUpdates = {};
   if (nextVal) {
     articles.forEach(a => {
       if (a.is_featured) {
         a.is_featured = false;
         a.updated_at_ms = nowMs;
+        pinUpdates[String(a.id)] = { is_featured: false, updated_at_ms: nowMs };
       }
     });
   }
   item.is_featured = nextVal;
   item.updated_at_ms = nowMs;
+  pinUpdates[String(item.id)] = { is_featured: nextVal, updated_at_ms: nowMs };
+  if (typeof _newsPinOverrideSave === "function") {
+    _newsPinOverrideSave(pinUpdates);
+  }
   persistNewsArticles(articles);
   if (typeof syncDatabaseToCloudInstant === "function") {
     syncDatabaseToCloudInstant(nextVal ? "Pin Cover Story" : "Unpin Cover Story", false, { isNewsMutation: true });
@@ -38646,13 +38867,19 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
     articleObj.abstract = abstractRawVal;
   }
 
+  const pinUpdatesModal = {};
   if (isFeatured) {
     articles.forEach(a => {
       if (String(a.id) !== String(articleId) && a.is_featured) {
         a.is_featured = false;
         a.updated_at_ms = nowMs;
+        pinUpdatesModal[String(a.id)] = { is_featured: false, updated_at_ms: nowMs };
       }
     });
+  }
+  pinUpdatesModal[String(articleId)] = { is_featured: Boolean(isFeatured), updated_at_ms: nowMs };
+  if (typeof _newsPinOverrideSave === "function") {
+    _newsPinOverrideSave(pinUpdatesModal);
   }
   const idx = articles.findIndex(a => String(a.id) === String(articleId));
   if (idx !== -1) {
