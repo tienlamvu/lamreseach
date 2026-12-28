@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=377"
-    onerror="this.href='/static/styles.css?v=377'" />
+  <link rel="stylesheet" href="styles.css?v=378"
+    onerror="this.href='/static/styles.css?v=378'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11751,17 +11751,23 @@
                 </div>
               </div>
 
-              <!-- Live Granularity & Ignore Controls Bar -->
+              <!-- Live Granularity & Ignore Controls Bar (2 balanced, zero-shift rows) -->
               <div class="cmp-controls-bar">
-                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                  <span style="font-size:11.6px; font-weight:700; color:var(--text-secondary);">Granularity:</span>
-                  <div class="jf-view-toggle" role="group" aria-label="Diff Granularity">
-                    <button type="button" class="jf-vt-btn active" data-diffgran="word" onclick="DiffStudio.setGranularity('word')">Word</button>
-                    <button type="button" class="jf-vt-btn" data-diffgran="sentence" onclick="DiffStudio.setGranularity('sentence')">Sentence</button>
-                    <button type="button" class="jf-vt-btn" data-diffgran="char" onclick="DiffStudio.setGranularity('char')">Character</button>
+                <div class="cmp-controls-row-top">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:11.8px; font-weight:700; color:var(--text-secondary);">Granularity:</span>
+                    <div class="jf-view-toggle" role="group" aria-label="Diff Granularity">
+                      <button type="button" class="jf-vt-btn active" data-diffgran="word" onclick="DiffStudio.setGranularity('word')">Word</button>
+                      <button type="button" class="jf-vt-btn" data-diffgran="sentence" onclick="DiffStudio.setGranularity('sentence')">Sentence</button>
+                      <button type="button" class="jf-vt-btn" data-diffgran="char" onclick="DiffStudio.setGranularity('char')">Character</button>
+                    </div>
                   </div>
+                  <button type="button" class="btn btn-primary cmp-run-btn" id="btn-run-diff" onclick="DiffStudio.runComparison()">
+                    ⚡ Compare Documents &amp; Track Changes
+                  </button>
                 </div>
-                <div class="cmp-ignore-checks">
+                <div class="cmp-controls-row-options">
+                  <span style="font-size:11.4px; font-weight:700; color:var(--text-muted); margin-right:2px;">Options:</span>
                   <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('detectMoves', this.checked)" /> Moved-block detection</label>
                   <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignoreWhitespace', this.checked)" /> Ignore whitespace</label>
                   <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignorePdfHeaders', this.checked)" /> Ignore PDF headers/pages</label>
@@ -11770,35 +11776,36 @@
                   <label><input type="checkbox" onchange="DiffStudio.toggleOption('ignoreReferences', this.checked)" /> Ignore References</label>
                   <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignoreLatexComments', this.checked)" /> Ignore LaTeX comments</label>
                 </div>
-                <button type="button" class="btn btn-primary" id="btn-run-diff" onclick="DiffStudio.runComparison()" style="font-weight:700; padding:7px 16px;">
-                  ⚡ Compare Documents &amp; Generate Track Changes
-                </button>
               </div>
             </div>
 
             <!-- Diff Results Workspace (Executive Scorecard + View Switcher + Diff Viewport + Right Inspector) -->
             <div id="diff-results-card" class="card" style="display:none;">
-              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-                <div>
-                  <div class="card-title" id="diff-heading-title">Manuscript Track Changes &amp; Structural Audit</div>
-                  <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;" id="diff-heading-sub"></div>
+              <div class="cmp-results-header">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:9px;">
+                  <div>
+                    <div class="card-title" id="diff-heading-title">Manuscript Track Changes &amp; Structural Audit</div>
+                    <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;" id="diff-heading-sub"></div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="DiffStudio.copyReviewerChangelog()">📋 Copy Reviewer Changelog</button>
                 </div>
-                <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+                <div class="cmp-results-toolbar">
                   <div class="jf-view-toggle" role="group" aria-label="Track Changes View Mode">
                     <button type="button" class="jf-vt-btn active" data-cmpview="split" onclick="DiffStudio.setViewMode('split')">↔️ Side-by-Side</button>
                     <button type="button" class="jf-vt-btn" data-cmpview="inline" onclick="DiffStudio.setViewMode('inline')">📝 Inline (All Markup)</button>
                     <button type="button" class="jf-vt-btn" data-cmpview="simple" onclick="DiffStudio.setViewMode('simple')">✨ Simple Markup</button>
                   </div>
-                  <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.6px; font-weight:600; color:var(--text-secondary); cursor:pointer;">
-                    <input type="checkbox" id="cmp-chk-collapse" style="accent-color:var(--primary);" onchange="DiffStudio.toggleCollapseUnchanged(this.checked)" />
-                    Collapse unchanged
-                  </label>
-                  <div class="cmp-nav-group" title="Jump between changes (Shortcuts: J = Next, K = Prev)">
-                    <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="DiffStudio.navigateChange(-1)">↑ Prev</button>
-                    <span id="cmp-nav-counter" class="cmp-nav-counter">0 / 0</span>
-                    <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="DiffStudio.navigateChange(1)">↓ Next</button>
+                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.6px; font-weight:600; color:var(--text-secondary); cursor:pointer;">
+                      <input type="checkbox" id="cmp-chk-collapse" style="accent-color:var(--primary);" onchange="DiffStudio.toggleCollapseUnchanged(this.checked)" />
+                      Collapse unchanged
+                    </label>
+                    <div class="cmp-nav-group" title="Jump between changes (Shortcuts: J = Next, K = Prev)">
+                      <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;" onclick="DiffStudio.navigateChange(-1)">↑ Prev</button>
+                      <span id="cmp-nav-counter" class="cmp-nav-counter">0 / 0</span>
+                      <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;" onclick="DiffStudio.navigateChange(1)">↓ Next</button>
+                    </div>
                   </div>
-                  <button type="button" class="btn btn-primary btn-sm" onclick="DiffStudio.copyReviewerChangelog()">📋 Copy Changelog</button>
                 </div>
               </div>
 
@@ -16388,8 +16395,8 @@
     onerror="this.src='/static/journal_finder_studio.js?v=375'"></script>
   <script src="diff_doc_extractor.js?v=377"
     onerror="this.src='/static/diff_doc_extractor.js?v=377'"></script>
-  <script src="diff_studio.js?v=377"
-    onerror="this.src='/static/diff_studio.js?v=377'"></script>
+  <script src="diff_studio.js?v=378"
+    onerror="this.src='/static/diff_studio.js?v=378'"></script>
   <script src="calendar_utils.js?v=359"
     onerror="this.src='/static/calendar_utils.js?v=359'"></script>
   <script src="calendar_categories.js?v=359"

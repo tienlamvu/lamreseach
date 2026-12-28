@@ -91,8 +91,8 @@
     if (btn) {
       btn.disabled = isRunning;
       btn.innerHTML = isRunning
-        ? "⏳ Aligning &amp; Diffing in Web Worker…"
-        : "⚡ Compare Documents &amp; Generate Track Changes";
+        ? "⏳ Comparing in Web Worker…"
+        : "⚡ Compare Documents &amp; Track Changes";
     }
     if (pill) {
       pill.className = `plag-ai-pill ${isRunning ? "is-loading" : "is-ready"}`;
