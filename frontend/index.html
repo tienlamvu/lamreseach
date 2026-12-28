@@ -5470,27 +5470,48 @@
                     </select>
                   </span>
 
-                  <span id="castep-aimd-vdos-unit-wrap" class="castep-ctrl-pill" style="display:none;">
-                    <label class="castep-field-lbl" for="castep-aimd-vdos-unit">VDOS X:</label>
-                    <select id="castep-aimd-vdos-unit" class="castep-input" style="font-weight:700; max-width:86px;"
+                  <span id="castep-aimd-lag-wrap" class="castep-ctrl-pill" style="display:none;"
+                    title="Maximum lag fraction of production trajectory for MSD(τ) and VACF(τ)">
+                    <label class="castep-field-lbl" for="castep-aimd-maxlag">τ<sub>max</sub>:</label>
+                    <select id="castep-aimd-maxlag" class="castep-input" style="font-weight:700; max-width:64px;"
                       onchange="updateCastepAimdOptionsFromUI()">
+                      <option value="0.25">25%</option>
+                      <option value="0.35" selected>35%</option>
+                      <option value="0.45">45%</option>
+                    </select>
+                  </span>
+
+                  <span id="castep-aimd-vdos-unit-wrap" class="castep-ctrl-pill" style="display:none;">
+                    <select id="castep-aimd-vdos-unit" class="castep-input" style="font-weight:700; max-width:66px;"
+                      onchange="updateCastepAimdOptionsFromUI()" title="VDOS X-axis unit">
                       <option value="cm1" selected>cm⁻¹</option>
                       <option value="thz">THz</option>
+                    </select>
+                    <span class="castep-pill-sep"></span>
+                    <label class="castep-field-lbl" for="castep-aimd-vdos-wmax">ω<sub>max</sub>:</label>
+                    <select id="castep-aimd-vdos-wmax" class="castep-input" style="font-weight:700; max-width:70px;"
+                      onchange="updateCastepAimdOptionsFromUI()">
+                      <option value="800">800</option>
+                      <option value="1200" selected>1200</option>
+                      <option value="1600">1600</option>
+                      <option value="2000">2000</option>
                     </select>
                   </span>
 
                   <span class="castep-ctrl-pill">
-                    <label class="castep-field-lbl" for="castep-aimd-ma" title="Running average window (MD steps)">Avg:</label>
-                    <select id="castep-aimd-ma" class="castep-input" style="max-width:68px;"
-                      onchange="updateCastepAimdOptionsFromUI()">
-                      <option value="11">11</option>
-                      <option value="25" selected>25</option>
-                      <option value="51">51</option>
-                      <option value="81">81</option>
-                    </select>
-                    <span class="castep-pill-sep"></span>
+                    <span id="castep-aimd-ma-inline" style="display:inline-flex; align-items:center; gap:5px;">
+                      <label class="castep-field-lbl" for="castep-aimd-ma" title="Running average window (MD steps)">Avg:</label>
+                      <select id="castep-aimd-ma" class="castep-input" style="max-width:62px;"
+                        onchange="updateCastepAimdOptionsFromUI()">
+                        <option value="11">11</option>
+                        <option value="25" selected>25</option>
+                        <option value="51">51</option>
+                        <option value="81">81</option>
+                      </select>
+                      <span class="castep-pill-sep"></span>
+                    </span>
                     <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#334155; cursor:pointer; margin:0;"
-                      title="Subtract center-of-mass drift when computing RMSD, MSD &amp; VDOS">
+                      title="Subtract center-of-mass drift and per-timestep COM velocity when computing RMSD, MSD &amp; VDOS">
                       <input type="checkbox" id="castep-aimd-com" checked onchange="updateCastepAimdOptionsFromUI()" />
                       COM-free
                     </label>
@@ -5576,6 +5597,7 @@
                           <th>Mass (amu)</th>
                           <th>Mean RMSD (Å)</th>
                           <th>Max RMSD (Å)</th>
+                          <th>MSD Plateau (Å²)</th>
                           <th>Lindemann Index δ<sub>L</sub></th>
                           <th>Mean |F| (eV/Å)</th>
                           <th>Primary Bond (Mean ± σ)</th>
@@ -16147,8 +16169,8 @@
     onerror="this.src='/static/castep_tree_explorer.js?v=356'"></script>
   <script src="vesta_strain_builder.js?v=354"
     onerror="this.src='/static/vesta_strain_builder.js?v=354'"></script>
-  <script src="castep_aimd.js?v=364"
-    onerror="this.src='/static/castep_aimd.js?v=364'"></script>
+  <script src="castep_aimd.js?v=374"
+    onerror="this.src='/static/castep_aimd.js?v=374'"></script>
   <script src="castep_phonon.js?v=364"
     onerror="this.src='/static/castep_phonon.js?v=364'"></script>
   <script src="post_data.js?v=364"

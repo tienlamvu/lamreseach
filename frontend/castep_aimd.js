@@ -62,8 +62,12 @@
     tEqPs: 0.50,              // Equilibration burn-in cutoff (ps)
     tEqAutoSetForKey: "",     // Avoid overwriting user's manual t_eq edit
     maWindow: 25,             // Running average window (steps)
-    removeCom: true,          // Subtract COM drift for structural/VDOS metrics
+    removeCom: true,          // Subtract COM drift & per-timestep COM velocity for MSD/VACF/VDOS
     vdosUnit: "cm1",          // "cm1" | "thz"
+    maxLagFrac: 0.35,         // Default ~1/3 of production trajectory (0.8–1.2 ps on 2.7 ps run)
+    maxLagPs: null,           // Optional explicit lag override in ps
+    wavenumberMax: 1200,      // Configurable VDOS upper wavenumber bound (cm^-1)
+    vdosWindow: "half_hann",  // "half_hann" | "gaussian"
     stepTableFilter: "all",   // "all" | "prod"
     stepTableLimit: 120,
     hoverInfo: null
@@ -90,6 +94,69 @@
   function _getCanvasDpr(w, h) {
     if (typeof window.getCastepCanvasDpr === "function") return window.getCastepCanvasDpr(w, h);
     return Math.min(3, Math.max(1.5, window.devicePixelRatio || 2));
+  }
+
+  // Exact in-place Radix-2 Cooley-Tukey FFT (O(N log N)) for multi-origin MSD, VACF & zero-padded VDOS
+  function _nextPow2(n) {
+    let p = 1;
+    while (p < n) p <<= 1;
+    return p;
+  }
+
+  function _fftRadix2(re, im, inverse = false) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let tr = re[i]; re[i] = re[j]; re[j] = tr;
+        let ti = im[i]; im[i] = im[j]; im[j] = ti;
+      }
+    }
+    const sign = inverse ? 1 : -1;
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (sign * 2 * Math.PI) / len;
+      const wLenR = Math.cos(ang);
+      const wLenI = Math.sin(ang);
+      const half = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let wR = 1, wI = 0;
+        for (let j = 0; j < half; j++) {
+          const uR = re[i + j], uI = im[i + j];
+          const vR = re[i + j + half] * wR - im[i + j + half] * wI;
+          const vI = re[i + j + half] * wI + im[i + j + half] * wR;
+          re[i + j] = uR + vR;
+          im[i + j] = uI + vI;
+          re[i + j + half] = uR - vR;
+          im[i + j + half] = uI - vI;
+          const nwR = wR * wLenR - wI * wLenI;
+          wI = wR * wLenI + wI * wLenR;
+          wR = nwR;
+        }
+      }
+    }
+    if (inverse) {
+      const invN = 1 / n;
+      for (let i = 0; i < n; i++) { re[i] *= invN; im[i] *= invN; }
+    }
+  }
+
+  // Exact unnormalized lag autocorrelation sum S(lag) = sum_{t=0}^{N-1-lag} x[t] * x[t+lag] via FFT
+  function _fftAutoCorrSums(series, maxLag, nFft, reBuf, imBuf) {
+    const N = series.length;
+    reBuf.fill(0);
+    imBuf.fill(0);
+    for (let i = 0; i < N; i++) reBuf[i] = series[i];
+    _fftRadix2(reBuf, imBuf, false);
+    for (let i = 0; i < nFft; i++) {
+      reBuf[i] = reBuf[i] * reBuf[i] + imBuf[i] * imBuf[i];
+      imBuf[i] = 0;
+    }
+    _fftRadix2(reBuf, imBuf, true);
+    const out = new Float64Array(maxLag + 1);
+    for (let lag = 0; lag <= maxLag; lag++) out[lag] = reBuf[lag];
+    return out;
   }
 
   // Lanczos approximation for ln(Gamma(z)) for exact canonical chi^2(N_DOF) PDF
@@ -1176,7 +1243,7 @@
         speciesIdx[a.el].push(idx);
       });
 
-      // 1) Unwrap positions across PBC & optionally remove COM drift
+      // 1) Unwrap positions consistently across PBC & remove mass-weighted COM drift
       const M = structFrames.length;
       const posUnwrapped = new Array(M);
       const comPos = new Array(M);
@@ -1186,9 +1253,10 @@
         const hInv = lat ? inv3x3(lat) : hInv0;
         const arr = new Array(nAtoms);
         for (let a = 0; a < nAtoms; a++) {
-          if (t === 0 || !at[a]._wrapped) {
+          if (t === 0 || !lat || !hInv) {
             arr[a] = [at[a].x, at[a].y, at[a].z];
           } else {
+            // Safe PBC unwrapping for both wrapped (.castep) and potentially wrapped (.md) frames
             const prev = posUnwrapped[t - 1][a];
             const [dx, dy, dz] = minImageDelta(at[a].x - prev[0], at[a].y - prev[1], at[a].z - prev[2], lat, hInv);
             arr[a] = [prev[0] + dx, prev[1] + dy, prev[2] + dz];
@@ -1210,7 +1278,7 @@
         comPos[M - 1][2] - comPos[0][2]
       );
 
-      // Apply COM subtraction if enabled
+      // Apply mass-weighted COM position subtraction consistently prior to RMSD & MSD(tau)
       const posCorr = posUnwrapped.map((arr, t) => {
         const dcx = removeCom ? (comPos[t][0] - comPos[0][0]) : 0;
         const dcy = removeCom ? (comPos[t][1] - comPos[0][1]) : 0;
@@ -1246,54 +1314,74 @@
         }
       }
 
-      // 3) Time-origin averaged MSD(tau) & Self-Diffusion D (cm^2/s) on production frames
+      // 3) Exact FFT All-Origin MSD(tau) & Self-Diffusion D (cm^2/s) on production frames
+      //    Extended tau_max = ~1/3 of production trajectory (default maxLagFrac = 0.35 -> ~0.95-1.0 ps on 2.7 ps run)
       const pStartS = Math.min(Math.max(0, prodStart), Math.max(0, M - 8));
       const pLen = M - pStartS;
-      const maxLag = Math.max(4, Math.min(120, Math.floor(pLen * 0.5)));
-      const msdLagPs = [];
-      const msdTotal = [];
+      const cfgLagFrac = Number.isFinite(opts.maxLagFrac) ? opts.maxLagFrac : (AIMD_STATE.maxLagFrac || 0.35);
+      const cfgLagPs = Number.isFinite(opts.maxLagPs) ? opts.maxLagPs : AIMD_STATE.maxLagPs;
+      const desiredLag = (Number.isFinite(cfgLagPs) && cfgLagPs > 0)
+        ? Math.round(cfgLagPs / Math.max(1e-6, dtPs))
+        : Math.round(pLen * Math.min(0.50, Math.max(0.10, cfgLagFrac)));
+      const maxLag = Math.max(4, Math.min(Math.floor(pLen * 0.50), desiredLag));
+
+      const msdLagPs = Array.from({ length: maxLag + 1 }, (_, k) => k * dtPs);
+      const msdTotal = new Array(maxLag + 1).fill(0);
       const msdBySpecies = {};
-      speciesOrder.forEach(sp => { msdBySpecies[sp] = []; });
+      speciesOrder.forEach(sp => { msdBySpecies[sp] = new Array(maxLag + 1).fill(0); });
 
-      for (let lag = 0; lag <= maxLag; lag++) {
-        msdLagPs.push(lag * dtPs);
-        if (lag === 0) {
-          msdTotal.push(0);
-          speciesOrder.forEach(sp => msdBySpecies[sp].push(0));
-          continue;
-        }
-        const nOrig = pLen - lag;
-        const stride = nOrig > 80 ? Math.floor(nOrig / 80) : 1;
-        let totAcc = 0, cnt = 0;
-        const spAcc = {};
-        speciesOrder.forEach(sp => { spAcc[sp] = 0; });
+      // Calandrini (2011) exact O(N log N) multi-origin MSD identity over ALL origins t0 in [pStartS, M-1-lag]
+      const nFftPos = _nextPow2(2 * pLen);
+      const reBufP = new Float64Array(nFftPos);
+      const imBufP = new Float64Array(nFftPos);
+      const rxArr = new Float64Array(pLen);
+      const ryArr = new Float64Array(pLen);
+      const rzArr = new Float64Array(pLen);
+      const dSqArr = new Float64Array(pLen);
 
-        for (let t0 = pStartS; t0 < M - lag; t0 += stride) {
-          const t1 = t0 + lag;
-          let sAll = 0;
-          for (let a = 0; a < nAtoms; a++) {
-            const dx = posCorr[t1][a][0] - posCorr[t0][a][0];
-            const dy = posCorr[t1][a][1] - posCorr[t0][a][1];
-            const dz = posCorr[t1][a][2] - posCorr[t0][a][2];
-            sAll += dx * dx + dy * dy + dz * dz;
-          }
-          totAcc += sAll / nAtoms;
-          for (const sp of speciesOrder) {
-            const idxs = speciesIdx[sp];
-            let sSp = 0;
-            for (const a of idxs) {
-              const dx = posCorr[t1][a][0] - posCorr[t0][a][0];
-              const dy = posCorr[t1][a][1] - posCorr[t0][a][1];
-              const dz = posCorr[t1][a][2] - posCorr[t0][a][2];
-              sSp += dx * dx + dy * dy + dz * dz;
-            }
-            spAcc[sp] += sSp / idxs.length;
-          }
-          cnt++;
+      for (let a = 0; a < nAtoms; a++) {
+        let mx = 0, my = 0, mz = 0;
+        for (let k = 0; k < pLen; k++) {
+          const p = posCorr[pStartS + k][a];
+          mx += p[0]; my += p[1]; mz += p[2];
         }
-        msdTotal.push(cnt ? totAcc / cnt : 0);
-        speciesOrder.forEach(sp => msdBySpecies[sp].push(cnt ? spAcc[sp] / cnt : 0));
+        mx /= pLen; my /= pLen; mz /= pLen;
+        let Q = 0;
+        for (let k = 0; k < pLen; k++) {
+          const p = posCorr[pStartS + k][a];
+          const x = p[0] - mx, y = p[1] - my, z = p[2] - mz;
+          rxArr[k] = x; ryArr[k] = y; rzArr[k] = z;
+          const d2 = x * x + y * y + z * z;
+          dSqArr[k] = d2;
+          Q += 2 * d2;
+        }
+        const sx2 = _fftAutoCorrSums(rxArr, maxLag, nFftPos, reBufP, imBufP);
+        const sy2 = _fftAutoCorrSums(ryArr, maxLag, nFftPos, reBufP, imBufP);
+        const sz2 = _fftAutoCorrSums(rzArr, maxLag, nFftPos, reBufP, imBufP);
+        const spName = f0.atoms[a].el;
+        const spArr = msdBySpecies[spName];
+        const spN = speciesIdx[spName].length;
+
+        let s1 = Q;
+        for (let lag = 1; lag <= maxLag; lag++) {
+          s1 -= (dSqArr[lag - 1] + dSqArr[pLen - lag]);
+          const s2 = sx2[lag] + sy2[lag] + sz2[lag];
+          const msdAtom = Math.max(0, (s1 - 2 * s2) / (pLen - lag));
+          msdTotal[lag] += msdAtom / nAtoms;
+          spArr[lag] += msdAtom / spN;
+        }
       }
+
+      // Mean MSD plateau values over the second half of [0, tau_max]
+      const platLo = Math.max(1, Math.floor(maxLag * 0.5));
+      const meanSlice = (arr) => {
+        let s = 0, c = 0;
+        for (let k = platLo; k <= maxLag; k++) { s += arr[k]; c++; }
+        return c ? s / c : 0;
+      };
+      const msdPlateauTotal = meanSlice(msdTotal);
+      const msdPlateauBySpecies = {};
+      speciesOrder.forEach(sp => { msdPlateauBySpecies[sp] = meanSlice(msdBySpecies[sp]); });
 
       // Einstein diffusion coefficient D = slope / 6 in A^2/ps -> * 1e-4 cm^2/s
       const fitLo = Math.max(1, Math.floor(maxLag * 0.25));
@@ -1571,13 +1659,19 @@
         rdf = { rGrid, gTotal, partials, firstPeakR, firstPeakVal };
       }
 
-      // 7) Velocity Autocorrelation Function (VACF) -> Vibrational DOS (VDOS)
+      // 7) Per-Timestep COM-Corrected VACF (Exact FFT Multi-Origin) -> Zero-Padded VDOS
       let vdos = null;
+      let maxResidualVcom = 0;
       if (pLen >= 24) {
         const hasExactV = structFrames[pStartS].atoms.every(a => Number.isFinite(a.vx));
-        const velArr = [];
-        for (let t = pStartS; t < M; t++) {
-          const vStep = new Array(nAtoms);
+        const nV = M - pStartS;
+        // Flat typed velocity arrays per atom [a][axis] of length nV for cache-friendly FFT correlation
+        const velX = Array.from({ length: nAtoms }, () => new Float64Array(nV));
+        const velY = Array.from({ length: nAtoms }, () => new Float64Array(nV));
+        const velZ = Array.from({ length: nAtoms }, () => new Float64Array(nV));
+
+        for (let k = 0; k < nV; k++) {
+          const t = pStartS + k;
           let vcx = 0, vcy = 0, vcz = 0;
           for (let a = 0; a < nAtoms; a++) {
             let vx, vy, vz;
@@ -1586,90 +1680,171 @@
               vy = structFrames[t].atoms[a].vy;
               vz = structFrames[t].atoms[a].vz;
             } else {
+              // Central finite differences on unwrapped PBC coordinates (one-sided only at trajectory endpoints)
               const tPrev = Math.max(0, t - 1);
               const tNext = Math.min(M - 1, t + 1);
               const dT = Math.max(1e-6, (tNext - tPrev) * dtPs);
-              vx = (posCorr[tNext][a][0] - posCorr[tPrev][a][0]) / dT;
-              vy = (posCorr[tNext][a][1] - posCorr[tPrev][a][1]) / dT;
-              vz = (posCorr[tNext][a][2] - posCorr[tPrev][a][2]) / dT;
+              vx = (posUnwrapped[tNext][a][0] - posUnwrapped[tPrev][a][0]) / dT;
+              vy = (posUnwrapped[tNext][a][1] - posUnwrapped[tPrev][a][1]) / dT;
+              vz = (posUnwrapped[tNext][a][2] - posUnwrapped[tPrev][a][2]) / dT;
             }
-            vStep[a] = [vx, vy, vz];
+            velX[a][k] = vx;
+            velY[a][k] = vy;
+            velZ[a][k] = vz;
             vcx += atomMasses[a] * vx;
             vcy += atomMasses[a] * vy;
             vcz += atomMasses[a] * vz;
           }
+          // Mandatory per-timestep mass-weighted COM velocity subtraction when removeCom is enabled
           if (removeCom) {
             vcx /= totalMass; vcy /= totalMass; vcz /= totalMass;
+            let rcx = 0, rcy = 0, rcz = 0;
             for (let a = 0; a < nAtoms; a++) {
-              vStep[a][0] -= vcx; vStep[a][1] -= vcy; vStep[a][2] -= vcz;
+              velX[a][k] -= vcx;
+              velY[a][k] -= vcy;
+              velZ[a][k] -= vcz;
+              rcx += atomMasses[a] * velX[a][k];
+              rcy += atomMasses[a] * velY[a][k];
+              rcz += atomMasses[a] * velZ[a][k];
             }
+            const resMag = Math.hypot(rcx / totalMass, rcy / totalMass, rcz / totalMass);
+            if (resMag > maxResidualVcom) maxResidualVcom = resMag;
+          } else {
+            const resMag = Math.hypot(vcx / totalMass, vcy / totalMass, vcz / totalMass);
+            if (resMag > maxResidualVcom) maxResidualVcom = resMag;
           }
-          velArr.push(vStep);
         }
 
-        const nV = velArr.length;
-        const maxLagV = Math.min(180, Math.floor(nV * 0.48));
-        const vacfTotal = new Array(maxLagV + 1).fill(0);
+        // Extend VACF max lag consistently with MSD (~1/3 of production window, e.g., 0.8-1.2 ps on 2.7 ps)
+        const maxLagV = Math.max(8, Math.min(Math.floor(nV * 0.50), desiredLag));
+        const vacfTotal = new Float64Array(maxLagV + 1);
         const vacfSpecies = {};
-        speciesOrder.forEach(sp => { vacfSpecies[sp] = new Array(maxLagV + 1).fill(0); });
+        speciesOrder.forEach(sp => { vacfSpecies[sp] = new Float64Array(maxLagV + 1); });
 
-        for (let lag = 0; lag <= maxLagV; lag++) {
-          const nOrig = nV - lag;
-          let accTot = 0;
-          const accSp = {};
-          speciesOrder.forEach(sp => { accSp[sp] = 0; });
-          for (let t0 = 0; t0 < nOrig; t0++) {
-            const v0 = velArr[t0], v1 = velArr[t0 + lag];
-            for (let a = 0; a < nAtoms; a++) {
-              const dot = v0[a][0] * v1[a][0] + v0[a][1] * v1[a][1] + v0[a][2] * v1[a][2];
-              const mDot = atomMasses[a] * dot;
-              accTot += mDot;
-              accSp[f0.atoms[a].el] += mDot;
-            }
+        const nFftV = _nextPow2(2 * nV);
+        const reBufV = new Float64Array(nFftV);
+        const imBufV = new Float64Array(nFftV);
+
+        for (let a = 0; a < nAtoms; a++) {
+          const m = atomMasses[a];
+          const spArr = vacfSpecies[f0.atoms[a].el];
+          const cx = _fftAutoCorrSums(velX[a], maxLagV, nFftV, reBufV, imBufV);
+          const cy = _fftAutoCorrSums(velY[a], maxLagV, nFftV, reBufV, imBufV);
+          const cz = _fftAutoCorrSums(velZ[a], maxLagV, nFftV, reBufV, imBufV);
+          for (let lag = 0; lag <= maxLagV; lag++) {
+            const val = (m * (cx[lag] + cy[lag] + cz[lag])) / (nV - lag);
+            vacfTotal[lag] += val;
+            spArr[lag] += val;
           }
-          vacfTotal[lag] = accTot / nOrig;
-          speciesOrder.forEach(sp => { vacfSpecies[sp][lag] = accSp[sp] / nOrig; });
         }
 
         const c0 = vacfTotal[0] > 1e-18 ? vacfTotal[0] : 1;
-        const vacfNorm = vacfTotal.map(v => v / c0);
+        const vacfNorm = Array.from(vacfTotal, v => v / c0);
+        const tauMaxVacfPs = maxLagV * dtPs;
 
-        // Cosine-tapered Fourier Cosine Transform -> VDOS(f) in THz & cm^-1
-        const fNyqThz = 0.5 / dtPs; // e.g., dt = 0.01 ps -> 50 THz = 1667.8 cm^-1
-        const fMaxThz = Math.min(fNyqThz * 0.96, 36.0); // up to 36 THz (~1200 cm^-1) or Nyquist
-        const nFreq = 260;
-        const freqThz = Array.from({ length: nFreq }, (_, k) => (k / (nFreq - 1)) * fMaxThz);
-        const freqCm1 = freqThz.map(f => f * THZ_TO_CM1);
+        // Gentle tapering window W(tau): half-Hann cos^2(pi*tau/(2*tau_max)) or mild Gaussian (sigma_t = 0.45*tau_max)
+        const winMode = opts.vdosWindow || AIMD_STATE.vdosWindow || "half_hann";
+        const winWeights = new Float64Array(maxLagV + 1);
+        winWeights[0] = 1.0;
+        for (let lag = 1; lag <= maxLagV; lag++) {
+          const frac = lag / maxLagV;
+          if (winMode === "gaussian") {
+            const u = frac / 0.45;
+            winWeights[lag] = Math.exp(-0.5 * u * u);
+          } else {
+            const c = Math.cos(0.5 * Math.PI * frac);
+            winWeights[lag] = c * c;
+          }
+        }
 
-        const transformVacf = (vacfArr, normScale) => {
-          const spec = new Array(nFreq);
-          for (let k = 0; k < nFreq; k++) {
-            const omega = 2 * Math.PI * freqThz[k]; // rad/ps
-            let sum = 0.5 * (vacfArr[0] / normScale);
-            for (let lag = 1; lag <= maxLagV; lag++) {
-              const win = Math.cos((Math.PI * lag) / (2 * maxLagV));
-              const w2 = win * win;
-              sum += (vacfArr[lag] / normScale) * w2 * Math.cos(omega * lag * dtPs);
-            }
-            spec[k] = Math.max(0, sum * dtPs * 2);
+        // 4x to 8x Zero-Padded Real Fourier Cosine Transform via FFT (smooth interpolation, zero over-broadening!)
+        const nPad = _nextPow2(Math.max(6 * (maxLagV + 1), 2048));
+        const dfThz = 1.0 / (nPad * dtPs); // THz per FFT bin
+        const fNyqThz = 0.5 / dtPs;
+        const wMaxCfgCm1 = Number(opts.wavenumberMax || AIMD_STATE.wavenumberMax || 1200);
+        const fMaxThz = Math.min(fNyqThz * 0.98, Math.max(wMaxCfgCm1 / THZ_TO_CM1, 36.0) * 1.05);
+        const nBins = Math.min(Math.floor(nPad / 2), Math.max(16, Math.ceil(fMaxThz / dfThz) + 1));
+
+        const freqThz = new Array(nBins);
+        const freqCm1 = new Array(nBins);
+        for (let k = 0; k < nBins; k++) {
+          freqThz[k] = k * dfThz;
+          freqCm1[k] = freqThz[k] * THZ_TO_CM1;
+        }
+
+        const rePad = new Float64Array(nPad);
+        const imPad = new Float64Array(nPad);
+        const cosineTransformZeroPadded = (vacfArr) => {
+          rePad.fill(0);
+          imPad.fill(0);
+          const v0 = vacfArr[0] / c0;
+          rePad[0] = v0;
+          for (let lag = 1; lag <= maxLagV; lag++) {
+            rePad[lag] = (vacfArr[lag] / c0) * winWeights[lag];
+          }
+          _fftRadix2(rePad, imPad, false);
+          const spec = new Array(nBins);
+          for (let k = 0; k < nBins; k++) {
+            // Exact trapezoidal cosine integral: 2 * dt * [0.5*v0 + sum_{l=1..L} v[l]*W[l]*cos(2*pi*k*l/nPad)]
+            const val = dtPs * (2 * rePad[k] - v0);
+            spec[k] = Math.max(0, val);
           }
           return spec;
         };
 
-        const rawTotSpec = transformVacf(vacfTotal, c0);
-        const maxSpec = Math.max(...rawTotSpec, 1e-12);
+        // Compute per-element partials first and sum cleanly to Total VDOS so sum_alpha g_alpha(w) === g_total(w)
+        const rawPartials = speciesOrder.map(sp => ({ label: sp, raw: cosineTransformZeroPadded(vacfSpecies[sp]) }));
+        const rawTotSpec = new Array(nBins).fill(0);
+        for (let k = 0; k < nBins; k++) {
+          let sumP = 0;
+          for (const rp of rawPartials) sumP += rp.raw[k];
+          rawTotSpec[k] = sumP;
+        }
+
+        // Normalize all curves by max(g_total(omega)) over [0, wMaxCfgCm1] so Total VDOS peak equals exactly 1.0
+        let maxSpec = 1e-12;
+        for (let k = 0; k < nBins; k++) {
+          if (freqCm1[k] <= wMaxCfgCm1 + 1e-6 && rawTotSpec[k] > maxSpec) maxSpec = rawTotSpec[k];
+        }
         const vdosTotal = rawTotSpec.map(v => v / maxSpec);
-        const vdosPartials = speciesOrder.map(sp => {
-          const spSpec = transformVacf(vacfSpecies[sp], c0);
-          return { label: sp, values: spSpec.map(v => v / maxSpec) };
-        });
+        const vdosPartials = rawPartials.map(rp => ({
+          label: rp.label,
+          values: rp.raw.map(v => v / maxSpec)
+        }));
+
+        // Locate dominant Total VDOS peaks (local maxima with height >= 0.15 and wavenumber >= 25 cm^-1)
+        const localPeaks = [];
+        for (let k = 2; k < nBins - 2; k++) {
+          if (freqCm1[k] < 25 || freqCm1[k] > wMaxCfgCm1) continue;
+          const v = vdosTotal[k];
+          if (v >= 0.15 && v >= vdosTotal[k - 1] && v >= vdosTotal[k + 1] && v > vdosTotal[k - 2] && v > vdosTotal[k + 2]) {
+            localPeaks.push({ cm1: freqCm1[k], thz: freqThz[k], val: v });
+          }
+        }
+        localPeaks.sort((a, b) => b.val - a.val);
+        const dominantPeaksCm1 = [];
+        for (const pk of localPeaks) {
+          if (dominantPeaksCm1.every(prev => Math.abs(prev - pk.cm1) >= 28)) {
+            dominantPeaksCm1.push(Number(pk.cm1.toFixed(1)));
+            if (dominantPeaksCm1.length >= 5) break;
+          }
+        }
 
         let peakIdx = 0, peakV = -1;
-        for (let k = 2; k < nFreq; k++) {
-          if (vdosTotal[k] > peakV) { peakV = vdosTotal[k]; peakIdx = k; }
+        for (let k = 2; k < nBins; k++) {
+          if (freqCm1[k] <= wMaxCfgCm1 && vdosTotal[k] > peakV) { peakV = vdosTotal[k]; peakIdx = k; }
         }
+        // Effective spectral resolution Delta_nu_tilde ~= 1 / (2 * c * tau_max) = 16.6782 / tau_max(ps) cm^-1
+        const spectralResCm1 = tauMaxVacfPs > 1e-6 ? (16.67820476 / tauMaxVacfPs) : NaN;
+
         vdos = {
           hasExactVelocities: hasExactV,
+          windowType: winMode,
+          zeroPadFactor: Number((nPad / Math.max(1, maxLagV + 1)).toFixed(1)),
+          tauMaxPs: tauMaxVacfPs,
+          spectralResCm1,
+          vdosZeroNorm: vdosTotal[0],
+          dominantPeaksCm1,
           fNyqThz,
           fNyqCm1: fNyqThz * THZ_TO_CM1,
           freqThz,
@@ -1683,12 +1858,11 @@
         };
       }
 
-      // 8) Per-species summary rows
+      // 8) Per-species summary rows (now including exact Mean MSD Plateau over [0.5*tau_max, tau_max])
       const speciesSummary = speciesOrder.map(sp => {
         const idxs = speciesIdx[sp];
         const prodRmsd = rmsdBySpecies[sp].slice(pStartS);
         const rStats = calcSeriesStats(rmsdTimes.slice(pStartS), prodRmsd);
-        // Per-species mean force magnitude over production frames
         let fSum = 0, fCnt = 0;
         for (let t = pStartS; t < M; t++) {
           for (const a of idxs) {
@@ -1706,6 +1880,7 @@
           massAmu: getSpeciesMass(sp, meta.masses),
           meanRmsdA: rStats.mean,
           maxRmsdA: rStats.max,
+          msdPlateauA2: msdPlateauBySpecies[sp] || 0,
           lindemann: lindemannBySpecies[sp],
           meanForceEvA: fCnt ? fSum / fCnt : NaN,
           primaryBondLabel: primaryBond ? primaryBond.label : "—",
@@ -1713,6 +1888,37 @@
           primaryBondStd: primaryBond ? primaryBond.std : NaN
         };
       });
+
+      const prodDurationPs = Math.max(0, (pLen - 1) * dtPs);
+      const tauMaxMsdPs = maxLag * dtPs;
+      const diagnostics = {
+        prodDurationPs,
+        dtFs: dtPs * 1000,
+        tauMaxMsdPs,
+        tauMaxVacfPs: vdos ? vdos.tauMaxPs : tauMaxMsdPs,
+        spectralResCm1: vdos ? vdos.spectralResCm1 : NaN,
+        maxResidualVcom,
+        vdosZeroNorm: vdos ? vdos.vdosZeroNorm : NaN,
+        dominantPeaksCm1: vdos ? vdos.dominantPeaksCm1 : [],
+        msdPlateauTotal,
+        msdPlateauBySpecies,
+        zeroPadFactor: vdos ? vdos.zeroPadFactor : 0,
+        windowType: vdos ? vdos.windowType : "half_hann"
+      };
+
+      // Concise Verification Diagnostics Console Output
+      try {
+        const platStr = [
+          `Total=${msdPlateauTotal.toFixed(4)}`,
+          ...speciesOrder.map(sp => `${sp}=${(msdPlateauBySpecies[sp] || 0).toFixed(4)}`)
+        ].join(", ");
+        console.info(
+          `[CASTEP AIMD Diagnostics] Prod=${prodDurationPs.toFixed(3)} ps | dt=${(dtPs * 1000).toFixed(2)} fs | ` +
+          `tau_max=${diagnostics.tauMaxVacfPs.toFixed(3)} ps | d_nu~=${Number.isFinite(diagnostics.spectralResCm1) ? diagnostics.spectralResCm1.toFixed(1) : "—"} cm^-1 | ` +
+          `max|v_COM|=${maxResidualVcom.toExponential(2)} A/ps | g(0)=${Number.isFinite(diagnostics.vdosZeroNorm) ? diagnostics.vdosZeroNorm.toFixed(4) : "—"} | ` +
+          `VDOS peaks=[${diagnostics.dominantPeaksCm1.join(", ")}] cm^-1 | MSD plateau (A^2): ${platStr}`
+        );
+      } catch (_) {}
 
       const prodRmsdTotStats = calcSeriesStats(rmsdTimes.slice(pStartS), rmsdTotal.slice(pStartS));
       structural = {
@@ -1726,6 +1932,8 @@
         msdLagPs,
         msdTotal,
         msdBySpecies,
+        msdPlateauTotal,
+        msdPlateauBySpecies,
         diffusionCm2s,
         lindemannGlobal,
         lindemannBySpecies,
@@ -1733,6 +1941,7 @@
         maxBondStrainPct,
         rdf,
         vdos,
+        diagnostics,
         speciesSummary
       };
     }
@@ -2417,7 +2626,7 @@
       return;
     }
 
-    const viewKey = `aimd_${view}_${AIMD_STATE.energyMode}_${AIMD_STATE.vdosUnit}`;
+    const viewKey = `aimd_${view}_${AIMD_STATE.energyMode}_${AIMD_STATE.vdosUnit}_${AIMD_STATE.wavenumberMax}_${AIMD_STATE.maxLagFrac}`;
     const vpPanels = [];
     const subRects = [];
     const gapX = 12, gapY = 10, outerPad = 7;
@@ -2972,14 +3181,16 @@
         }));
       }
 
-      // (b) Vibrational Density of States VDOS(omega) from VACF FFT
+      // (b) Vibrational Density of States VDOS(omega) from COM-Corrected VACF Zero-Padded FFT
       {
         const box = getCellBox(1, 0);
         const pbox = getPlotBox(box, 64);
         const vdos = analysis.structural?.vdos || null;
         const useCm1 = (AIMD_STATE.vdosUnit || "cm1") === "cm1";
-        const freqArr = vdos ? (useCm1 ? vdos.freqCm1 : vdos.freqThz) : [0, 600];
-        const baseX = vdos ? [0, Math.min(useCm1 ? 800 : 24, freqArr[freqArr.length - 1])] : [0, 800];
+        const wMaxCm1 = Number(AIMD_STATE.wavenumberMax || 1200);
+        const xMaxLimit = useCm1 ? wMaxCm1 : (wMaxCm1 / THZ_TO_CM1);
+        const freqArr = vdos ? (useCm1 ? vdos.freqCm1 : vdos.freqThz) : [0, xMaxLimit];
+        const baseX = vdos ? [0, Math.min(xMaxLimit, freqArr[freqArr.length - 1])] : [0, xMaxLimit];
         const baseY = [0, 1.15];
         const rng = applyVp("dyn_vdos", baseX, baseY);
         const { sx, sy, finishFrame } = drawPanelAxesAndTitle(ctx, box, {
@@ -3224,6 +3435,20 @@
           addRow("Cell Volume V", sf.vol, sp.vol, 3, "Å³",
             `${sp.vol.slopePerPs.toFixed(3)} Å³/ps`, `Fluctuation ΔV/V = ${((sp.vol.std / Math.max(1e-6, sp.vol.mean)) * 100).toFixed(2)}%`);
         }
+        const diag = a.structural?.diagnostics;
+        if (diag) {
+          const peaksTxt = diag.dominantPeaksCm1.length ? `${diag.dominantPeaksCm1.join(", ")} cm⁻¹` : "—";
+          rows.push(`
+            <tr style="background:#f8fafc;">
+              <td><strong>MSD / VACF / VDOS Verification</strong></td>
+              <td>Prod: ${diag.prodDurationPs.toFixed(3)} ps (Δt = ${diag.dtFs.toFixed(2)} fs)</td>
+              <td><strong>τ<sub>max</sub> = ${diag.tauMaxVacfPs.toFixed(3)} ps</strong> (Δν̃ ≈ ${Number.isFinite(diag.spectralResCm1) ? diag.spectralResCm1.toFixed(1) : "—"} cm⁻¹)</td>
+              <td>max|v<sub>COM</sub>| = ${diag.maxResidualVcom.toExponential(1)} Å/ps · g(0) = ${Number.isFinite(diag.vdosZeroNorm) ? diag.vdosZeroNorm.toFixed(4) : "—"}</td>
+              <td>Total MSD plateau: ${diag.msdPlateauTotal.toFixed(4)} Å²</td>
+              <td>Dominant VDOS peaks: <strong>${_esc(peaksTxt)}</strong> (${diag.zeroPadFactor}× zero-pad, ${diag.windowType === "gaussian" ? "Gaussian σ=0.45τ" : "half-Hann"})</td>
+            </tr>
+          `);
+        }
         thermoBody.innerHTML = rows.join("");
       }
     }
@@ -3245,6 +3470,7 @@
             <td>${r.massAmu.toFixed(3)}</td>
             <td>${r.meanRmsdA.toFixed(4)}</td>
             <td>${r.maxRmsdA.toFixed(4)}</td>
+            <td><strong>${Number.isFinite(r.msdPlateauA2) ? r.msdPlateauA2.toFixed(4) : "—"}</strong></td>
             <td><strong>${r.lindemann.toFixed(4)}</strong> (${stabTxt})</td>
             <td>${Number.isFinite(r.meanForceEvA) ? r.meanForceEvA.toFixed(4) : "—"}</td>
             <td>${bondTxt}</td>
@@ -3318,9 +3544,19 @@
 
     const vdosPill = document.getElementById("castep-aimd-vdos-unit-wrap");
     if (vdosPill) vdosPill.style.display = AIMD_STATE.activeView === "dynamics" ? "inline-flex" : "none";
+    const vdosWmaxEl = document.getElementById("castep-aimd-vdos-wmax");
+    if (vdosWmaxEl) vdosWmaxEl.value = String(AIMD_STATE.wavenumberMax || 1200);
+
+    const lagPill = document.getElementById("castep-aimd-lag-wrap");
+    if (lagPill) lagPill.style.display = (AIMD_STATE.activeView === "structure" || AIMD_STATE.activeView === "dynamics") ? "inline-flex" : "none";
+    const lagEl = document.getElementById("castep-aimd-maxlag");
+    if (lagEl) lagEl.value = String(AIMD_STATE.maxLagFrac || 0.35);
 
     const eModeWrap = document.getElementById("castep-aimd-emode-wrap");
     if (eModeWrap) eModeWrap.style.display = AIMD_STATE.activeView === "overview" ? "inline-flex" : "none";
+
+    const maInline = document.getElementById("castep-aimd-ma-inline");
+    if (maInline) maInline.style.display = AIMD_STATE.activeView === "dynamics" ? "none" : "inline-flex";
 
     const statusBadge = document.getElementById("castep-aimd-source-pill");
     if (statusBadge) {
@@ -3355,7 +3591,11 @@
     const analysis = computeCastepAimdAnalysis(ds, {
       tEqPs: AIMD_STATE.tEqPs,
       maWindow: AIMD_STATE.maWindow,
-      removeCom: AIMD_STATE.removeCom
+      removeCom: AIMD_STATE.removeCom,
+      maxLagFrac: AIMD_STATE.maxLagFrac,
+      maxLagPs: AIMD_STATE.maxLagPs,
+      wavenumberMax: AIMD_STATE.wavenumberMax,
+      vdosWindow: AIMD_STATE.vdosWindow
     });
     AIMD_STATE.lastAnalysis = analysis;
 
@@ -3390,11 +3630,18 @@
     const maEl = document.getElementById("castep-aimd-ma");
     const comEl = document.getElementById("castep-aimd-com");
     const vuEl = document.getElementById("castep-aimd-vdos-unit");
+    const wmaxEl = document.getElementById("castep-aimd-vdos-wmax");
+    const lagEl = document.getElementById("castep-aimd-maxlag");
     if (eqEl && Number.isFinite(parseFloat(eqEl.value))) AIMD_STATE.tEqPs = Math.max(0, parseFloat(eqEl.value));
     if (emEl) AIMD_STATE.energyMode = emEl.value;
     if (maEl && Number.isFinite(parseInt(maEl.value, 10))) AIMD_STATE.maWindow = Math.max(3, parseInt(maEl.value, 10));
     if (comEl) AIMD_STATE.removeCom = !!comEl.checked;
     if (vuEl) AIMD_STATE.vdosUnit = vuEl.value;
+    if (wmaxEl && Number.isFinite(parseFloat(wmaxEl.value))) AIMD_STATE.wavenumberMax = parseFloat(wmaxEl.value);
+    if (lagEl && Number.isFinite(parseFloat(lagEl.value))) {
+      AIMD_STATE.maxLagFrac = parseFloat(lagEl.value);
+      AIMD_STATE.maxLagPs = null;
+    }
     renderCastepAimdPane();
   };
 
