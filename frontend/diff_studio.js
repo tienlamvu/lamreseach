@@ -26,8 +26,11 @@
     syncScroll: true,
     activeChangeIdx: -1,          // 0-based index into resultA.changesIndex
     expandedSimpleRowIds: new Set(),
+    cleanViewRowIds: new Set(),   // Per-row toggle: clean uninterrupted Original/Revised vs Inline Word Diff
     options: {
       granularity: "word",        // "word" | "sentence" | "char"
+      pairingMode: "balanced",    // "strict" | "balanced" | "deep"
+      manualPairs: [],            // Array<{ idA, idB }> user-forced "Compare as Same Paragraph" overrides
       ignoreWhitespace: true,
       ignorePdfHeaders: true,
       ignoreCase: false,
@@ -55,7 +58,7 @@
 
   function _ensureWorker() {
     if (DIFF_STATE.worker) return DIFF_STATE.worker;
-    const w = new Worker("diff_engine_worker.js?v=377");
+    const w = new Worker("diff_engine_worker.js?v=379");
     w.onmessage = (ev) => {
       const msg = ev.data || {};
       if (msg.type === "DIFF_MODE_A_RESULT") {
@@ -64,6 +67,7 @@
         DIFF_STATE.resultA = msg.result;
         DIFF_STATE.activeChangeIdx = msg.result?.changesIndex?.length ? 0 : -1;
         DIFF_STATE.expandedSimpleRowIds.clear();
+        DIFF_STATE.cleanViewRowIds.clear();
         _setRunningUI(false);
         renderModeAResults();
         return;
@@ -161,8 +165,9 @@
     if (!file) return;
     const s = side.toUpperCase();
     try {
-      _toast(`Extracting structured sections & tables from ${file.name}…`, "info");
+      _toast(`Extracting structured sections, math & tables from ${file.name}…`, "info");
       const structured = await DiffDocExtractor.extractFileStructured(file);
+      DIFF_STATE.options.manualPairs = [];
       if (s === "A") {
         DIFF_STATE.docA = structured;
         DIFF_STATE.rawTextA = structured.plainText;
@@ -226,11 +231,13 @@
         <span class="cmp-meta-chip">${doc.paragraphCount} paragraphs</span>
         <span class="cmp-meta-chip">${doc.tableCount} table${doc.tableCount === 1 ? "" : "s"}</span>
         ${doc.pageCount ? `<span class="cmp-meta-chip">${doc.pageCount} pages</span>` : ""}
+        ${doc.mathRunsRecovered > 0 ? `<span class="cmp-meta-chip is-math">∑ ${doc.mathRunsRecovered} math expr</span>` : ""}
       `;
     }
   }
 
   function swapDocumentsAB() {
+    DIFF_STATE.options.manualPairs = [];
     const tmpDoc = DIFF_STATE.docA;
     const tmpRaw = DIFF_STATE.rawTextA;
     DIFF_STATE.docA = DIFF_STATE.docB;
@@ -249,6 +256,7 @@
   }
 
   function clearDiffDocuments() {
+    DIFF_STATE.options.manualPairs = [];
     DIFF_STATE.docA = null;
     DIFF_STATE.docB = null;
     DIFF_STATE.rawTextA = "";
@@ -269,6 +277,7 @@
   function loadSampleDiffPreset(presetId = 1) {
     initDiffStudio();
     switchCompareWorkspaceMode("modeA");
+    DIFF_STATE.options.manualPairs = [];
     let rawA = "", rawB = "", nameA = "", nameB = "", fmtA = "md", fmtB = "md";
 
     if (presetId === 2) {
@@ -412,6 +421,33 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
       b.classList.toggle("active", b.dataset.diffgran === DIFF_STATE.options.granularity);
     });
     if (DIFF_STATE.docA && DIFF_STATE.docB) runModeAComparison();
+  }
+
+  function setPairingMode(mode) {
+    DIFF_STATE.options.pairingMode = mode || "balanced";
+    document.querySelectorAll("[data-cmppair]").forEach(b => {
+      b.classList.toggle("active", b.dataset.cmppair === DIFF_STATE.options.pairingMode);
+    });
+    if (DIFF_STATE.docA && DIFF_STATE.docB) runModeAComparison();
+  }
+
+  function manualPairBlocks(idA, idB) {
+    if (!idA || !idB) return;
+    DIFF_STATE.options.manualPairs = (DIFF_STATE.options.manualPairs || []).filter(p => p.idA !== idA && p.idB !== idB);
+    DIFF_STATE.options.manualPairs.push({ idA, idB });
+    _toast("⇄ Paired paragraphs — computing intra-paragraph Track Changes…", "info");
+    runModeAComparison();
+  }
+
+  function removeManualPair(idA, idB) {
+    DIFF_STATE.options.manualPairs = (DIFF_STATE.options.manualPairs || []).filter(p => !(p.idA === idA && p.idB === idB));
+    runModeAComparison();
+  }
+
+  function toggleRowCleanView(rowId) {
+    if (DIFF_STATE.cleanViewRowIds.has(rowId)) DIFF_STATE.cleanViewRowIds.delete(rowId);
+    else DIFF_STATE.cleanViewRowIds.add(rowId);
+    renderModeAViewBody();
   }
 
   function toggleDiffOption(optKey, checked) {
@@ -615,10 +651,35 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
       : "";
 
     if (DIFF_STATE.viewMode === "split") {
-      const rowsHtml = visibleRows.map(r => {
+      const rowsHtml = visibleRows.map((r, vIdx) => {
         const isHead = r.blockType === "heading";
         const rowCls = `cmp-split-row is-${r.status} ${isHead ? "is-heading" : ""}`;
+        const isClean = DIFF_STATE.cleanViewRowIds.has(r.rowId);
         let leftInner = "", rightInner = "";
+
+        // Detect adjacent unmatched delete <-> insert pair to offer "⇄ Compare as Same Paragraph"
+        const nextRow = visibleRows[vIdx + 1];
+        const prevRow = visibleRows[vIdx - 1];
+        let manualPairBtn = "";
+        if (r.status === "delete" && r.blockIdA && !r.isTable && nextRow && nextRow.status === "insert" && nextRow.blockIdB && !nextRow.isTable) {
+          manualPairBtn = `<button type="button" class="cmp-pair-btn" onclick="DiffStudio.manualPairBlocks('${_esc(r.blockIdA)}','${_esc(nextRow.blockIdB)}')" title="Pair this deleted paragraph with the adjacent inserted paragraph for word-level Track Changes">⇄ Compare as Same Paragraph</button>`;
+        } else if (r.status === "insert" && r.blockIdB && !r.isTable && nextRow && nextRow.status === "delete" && nextRow.blockIdA && !nextRow.isTable && !(prevRow && prevRow.status === "delete")) {
+          manualPairBtn = `<button type="button" class="cmp-pair-btn" onclick="DiffStudio.manualPairBlocks('${_esc(nextRow.blockIdA)}','${_esc(r.blockIdB)}')" title="Pair this inserted paragraph with the adjacent deleted paragraph for word-level Track Changes">⇄ Compare as Same Paragraph</button>`;
+        }
+
+        let rowBadgeHtml = "";
+        if (r.status === "replace" && !r.isTable) {
+          const retLbl = r.rowKind === "split"
+            ? `Split 1→2 · ${r.retentionPct}% retained`
+            : (r.rowKind === "merge"
+              ? `Merged 2→1 · ${r.retentionPct}% retained`
+              : (r.isHeavilyRevised ? `Heavily revised · ${r.retentionPct}% retained` : `Modified · ${r.retentionPct}% retained`));
+          rowBadgeHtml = `
+            <span class="cmp-ret-badge ${r.isHeavilyRevised ? "is-heavy" : ""}">${_esc(retLbl)}</span>
+            <button type="button" class="cmp-row-toggle-btn" onclick="DiffStudio.toggleRowCleanView('${r.rowId}')">${isClean ? "📝 Word Diff" : "👁️ Clean View"}</button>
+            ${r.manualPaired ? `<button type="button" class="cmp-row-toggle-btn" onclick="DiffStudio.removeManualPair('${_esc(r.blockIdA)}','${_esc(r.blockIdB)}')">✕ Unpair</button>` : ""}
+          `;
+        }
 
         if (r.isTable) {
           leftInner = r.textA ? _renderTableDiffHtml(r.tableDiff, r.tableIndex, "left") : `<div class="cmp-placeholder">Table added in Revised Draft</div>`;
@@ -647,13 +708,13 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
           `;
         } else if (r.status === "delete") {
           leftInner = `<del class="cmp-del">${_esc(r.textA)}</del>`;
-          rightInner = `<div class="cmp-placeholder">Deleted paragraph</div>`;
+          rightInner = `<div class="cmp-placeholder"><span>Deleted paragraph</span>${manualPairBtn}</div>`;
         } else if (r.status === "insert") {
-          leftInner = `<div class="cmp-placeholder">Inserted paragraph</div>`;
+          leftInner = `<div class="cmp-placeholder"><span>Inserted paragraph</span>${manualPairBtn}</div>`;
           rightInner = `<ins class="cmp-ins">${_esc(r.textB)}</ins>`;
         } else if (r.status === "replace") {
-          leftInner = _renderOpsHtml(r.ops, "leftOnly");
-          rightInner = _renderOpsHtml(r.ops, "rightOnly");
+          leftInner = isClean ? _esc(r.textA) : _renderOpsHtml(r.ops, "leftOnly");
+          rightInner = isClean ? _esc(r.textB) : _renderOpsHtml(r.ops, "rightOnly");
         } else {
           leftInner = _esc(r.textA);
           rightInner = _esc(r.textB);
@@ -662,11 +723,17 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
         return `
           <div class="${rowCls}" data-rowid="${r.rowId}">
             <div class="cmp-split-col is-left">
-              <div class="cmp-row-tag">${_esc(r.sectionLabel)}</div>
+              <div class="cmp-row-tag-bar">
+                <span class="cmp-row-tag">${_esc(r.sectionLabel)}</span>
+                ${rowBadgeHtml}
+              </div>
               <div class="cmp-row-text">${leftInner}</div>
             </div>
             <div class="cmp-split-col is-right">
-              <div class="cmp-row-tag">${_esc(r.sectionLabel)}</div>
+              <div class="cmp-row-tag-bar">
+                <span class="cmp-row-tag">${_esc(r.sectionLabel)}</span>
+                ${r.status === "replace" && !r.isTable ? `<span style="font-size:10.3px; color:var(--text-muted);">${isClean ? "Clean revised text" : `+${r.wordsAdded}/−${r.wordsDeleted}w`}</span>` : ""}
+              </div>
               <div class="cmp-row-text">${rightInner}</div>
             </div>
           </div>
@@ -685,9 +752,10 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
     }
 
     if (DIFF_STATE.viewMode === "inline") {
-      const blocksHtml = visibleRows.map(r => {
+      const blocksHtml = visibleRows.map((r, vIdx) => {
         const isHead = r.blockType === "heading";
         const barCls = r.status === "equal" ? "bar-none" : (r.status.startsWith("moved") ? "bar-move" : (r.status === "delete" ? "bar-del" : (r.status === "insert" ? "bar-ins" : "bar-mod")));
+        const nextRow = visibleRows[vIdx + 1];
         let body = "";
         if (r.isTable) {
           body = _renderTableDiffHtml(r.tableDiff, r.tableIndex, "inline");
@@ -712,7 +780,10 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
             <div class="cmp-moved-ins">${_renderOpsHtml(r.ops, "inline")}</div>
           `;
         } else {
-          body = _renderOpsHtml(r.ops, "inline");
+          const pairInlineBtn = (r.status === "delete" && r.blockIdA && nextRow && nextRow.status === "insert" && nextRow.blockIdB && !nextRow.isTable)
+            ? `<div style="margin-bottom:4px;"><button type="button" class="cmp-pair-btn" onclick="DiffStudio.manualPairBlocks('${_esc(r.blockIdA)}','${_esc(nextRow.blockIdB)}')">⇄ Compare with Next Paragraph</button></div>`
+            : "";
+          body = pairInlineBtn + _renderOpsHtml(r.ops, "inline");
         }
 
         return `
@@ -955,6 +1026,10 @@ Our relativistic first-principles and AIMD calculations establish an all-electri
     clearDocuments: clearDiffDocuments,
     loadSample: loadSampleDiffPreset,
     setGranularity: setDiffGranularity,
+    setPairingMode,
+    manualPairBlocks,
+    removeManualPair,
+    toggleRowCleanView,
     toggleOption: toggleDiffOption,
     runComparison: runModeAComparison,
     setViewMode: setModeAView,

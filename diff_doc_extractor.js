@@ -1,9 +1,15 @@
 // ============================================================================
-// Pro Compare 2 Files Studio — Multi-Format Scientific Document Extractor (v377)
-// Supports: .docx (Mammoth HTML + tables + styling), .pdf (pdf.js multi-column,
-//   hyphenation repair, running header/footer tagging, page numbers),
-//   .tex (LaTeX preserving math, \cite, \ref, tabular tables, optional comments),
-//   .md (headings, pipe tables, lists), .html, .csv/.tsv (tables), .txt & paste
+// Pro Compare 2 Files Studio — Multi-Format Scientific Document Extractor (v379)
+// Supports:
+//   - .docx: Direct OOXML (word/document.xml via JSZip) preserving headings,
+//            paragraphs, lists, styling cues, structured <w:tbl> tables,
+//            Word Equations (<m:oMath> / <m:oMathPara>) & <w:sym> / Symbol-font
+//            Greek/math glyphs (Γ, K, −K, E_z, Ω_z, α, β, ±, ≈, Å²) in exact position!
+//            (Falls back seamlessly to Mammoth HTML if JSZip unavailable)
+//   - .pdf:  pdf.js multi-column reading order, hyphenation repair, running
+//            header/footer/page-number tagging & page/line metadata
+//   - .tex:  LaTeX preserving $...$ math, \cite, \ref, \begin{tabular}, comments
+//   - .md / .html / .csv / .tsv / .txt & pasted text
 // 100% Client-Side · Feeds both Mode A (Track Changes) & Mode B (Rebuttal Audit)
 // ============================================================================
 
@@ -21,8 +27,70 @@
     { key: "references", label: "References", re: /^(?:[0-9IVX.]+\s*)?(?:references|bibliography|works\s+cited|literature\s+cited)\b/i }
   ];
 
+  // Legacy Word "Symbol" font / <w:sym w:font="Symbol"> glyph mapping (supports both 0x00..0xFF and Word PUA 0xF000..0xF0FF)
+  const SYMBOL_FONT_MAP = {
+    0x41: "Α", 0x42: "Β", 0x43: "Χ", 0x44: "Δ", 0x45: "Ε", 0x46: "Φ", 0x47: "Γ",
+    0x48: "Η", 0x49: "Ι", 0x4A: "ϑ", 0x4B: "Κ", 0x4C: "Λ", 0x4D: "Μ", 0x4E: "Ν",
+    0x4F: "Ο", 0x50: "Π", 0x51: "Θ", 0x52: "Ρ", 0x53: "Σ", 0x54: "Τ", 0x55: "Υ",
+    0x56: "ς", 0x57: "Ω", 0x58: "Ξ", 0x59: "Ψ", 0x5A: "Ζ",
+    0x61: "α", 0x62: "β", 0x63: "χ", 0x64: "δ", 0x65: "ε", 0x66: "φ", 0x67: "γ",
+    0x68: "η", 0x69: "ι", 0x6A: "ϕ", 0x6B: "κ", 0x6C: "λ", 0x6D: "μ", 0x6E: "ν",
+    0x6F: "ο", 0x70: "π", 0x71: "θ", 0x72: "ρ", 0x73: "σ", 0x74: "τ", 0x75: "υ",
+    0x76: "ϖ", 0x77: "ω", 0x78: "ξ", 0x79: "ψ", 0x7A: "ζ",
+    0x2D: "−", 0x7E: "~", 0xA2: "′", 0xA3: "≤", 0xA5: "∞", 0xAB: "↔", 0xAC: "←",
+    0xAD: "↑", 0xAE: "→", 0xAF: "↓", 0xB0: "°", 0xB1: "±", 0xB2: "″", 0xB3: "≥",
+    0xB4: "×", 0xB5: "∝", 0xB6: "∂", 0xB7: "•", 0xB8: "÷", 0xB9: "≠", 0xBA: "≡",
+    0xBB: "≈", 0xBC: "…", 0xC5: "⊗", 0xC6: "⊕", 0xD1: "∇", 0xD6: "√", 0xD7: "⋅",
+    0xE1: "⟨", 0xF1: "⟩"
+  };
+
+  const SUPER_DIGITS = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "−": "⁻" };
+
+  // Normalize Mathematical Alphanumeric Unicode (U+1D400-U+1D7FF: e.g. 𝐾 -> K, 𝐸 -> E, 𝑧 -> z, 𝛤 -> Γ, 𝛺 -> Ω) to crisp standard Unicode
+  function _normalizeMathUnicode(str) {
+    let out = "";
+    for (const ch of String(str || "")) {
+      const cp = ch.codePointAt(0);
+      if (cp === 0x210E) { out += "h"; continue; } // Planck constant italic h
+      if (cp === 0x210F) { out += "ℏ"; continue; }
+      if (cp === 0x212B) { out += "Å"; continue; } // Angstrom sign -> standard Å
+      if (cp === 0x2212) { out += "−"; continue; } // Standard Unicode minus
+      // Latin Math Bold / Italic / Bold-Italic / Sans / Monospace ranges
+      if (cp >= 0x1D400 && cp <= 0x1D6A3) {
+        const offset = (cp - 0x1D400) % 52;
+        if (offset < 26) { out += String.fromCharCode(0x41 + offset); continue; }
+        out += String.fromCharCode(0x61 + (offset - 26));
+        continue;
+      }
+      // Greek Math Bold (1D6A8..1D6E1), Italic (1D6E2..1D71B), Bold-Italic (1D71C..1D755), Sans-Bold (1D756..1D78F)
+      if (cp >= 0x1D6A8 && cp <= 0x1D7C9) {
+        const block = (cp - 0x1D6A8) % 58;
+        if (block < 25) {
+          // Α..Ω (skipping reserved 0x03A2)
+          const gcp = 0x0391 + (block >= 17 ? block + 1 : block);
+          out += String.fromCharCode(gcp);
+          continue;
+        }
+        if (block === 25) { out += "∇"; continue; }
+        if (block >= 26 && block <= 50) {
+          out += String.fromCharCode(0x03B1 + (block - 26));
+          continue;
+        }
+        const extras = { 51: "∂", 52: "ε", 53: "ϑ", 54: "ϰ", 55: "ϕ", 56: "ϱ", 57: "ϖ" };
+        if (extras[block]) { out += extras[block]; continue; }
+      }
+      // Math Bold / Double-Struck / Sans / Mono digits (1D7CE..1D7FF)
+      if (cp >= 0x1D7CE && cp <= 0x1D7FF) {
+        out += String((cp - 0x1D7CE) % 10);
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
   function _cleanLigatures(s) {
-    return String(s || "")
+    return _normalizeMathUnicode(String(s || ""))
       .replace(/\uFB00/g, "ff")
       .replace(/\uFB01/g, "fi")
       .replace(/\uFB02/g, "fl")
@@ -30,6 +98,18 @@
       .replace(/\uFB04/g, "ffl")
       .replace(/\uFB05|\uFB06/g, "st")
       .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "");
+  }
+
+  function _decodeSymbolFontChar(hexOrChar, fontName) {
+    const lowFont = String(fontName || "").toLowerCase();
+    let code = typeof hexOrChar === "number" ? hexOrChar : parseInt(String(hexOrChar || ""), 16);
+    if (!Number.isFinite(code)) return "";
+    if (code >= 0xF000 && code <= 0xF0FF) code -= 0xF000;
+    if (lowFont.includes("symbol") || !lowFont) {
+      if (SYMBOL_FONT_MAP[code]) return SYMBOL_FONT_MAP[code];
+    }
+    if (code >= 0x20 && code <= 0xFFFF) return String.fromCharCode(code);
+    return "";
   }
 
   function _detectSectionHeading(line) {
@@ -44,7 +124,6 @@
         return { key: def.key, label: def.label, headingText: cleaned };
       }
     }
-    // Numbered scientific subsection e.g. "3.2 Valley Hall Transport" or "2.1 Computational Setup"
     if (/^(?:\d+(?:\.\d+)*|[IVX]+)\.\s+[A-Z][A-Za-z0-9\s,&–\-()/:]{2,75}$/.test(cleaned) && !/[.!?]$/.test(raw)) {
       return { key: null, label: cleaned, headingText: cleaned, isSubheading: true };
     }
@@ -56,11 +135,330 @@
     return t ? t.split(/\s+/).length : 0;
   }
 
-  // ---------- 1. DOCX Extractor (Mammoth HTML preserving headings, tables & styling cues) ----------
+  // ---------- 1. Direct OOXML (.docx) Extractor with Full <m:oMath> & <w:sym> Recovery ----------
+
+  function _localName(node) {
+    return node ? (node.localName || (node.nodeName || "").split(":").pop()) : "";
+  }
+
+  function _childByLocal(parent, name) {
+    if (!parent || !parent.childNodes) return null;
+    for (const ch of parent.childNodes) {
+      if (ch.nodeType === 1 && _localName(ch) === name) return ch;
+    }
+    return null;
+  }
+
+  function _childrenByLocal(parent, name) {
+    const out = [];
+    if (!parent || !parent.childNodes) return out;
+    for (const ch of parent.childNodes) {
+      if (ch.nodeType === 1 && _localName(ch) === name) out.push(ch);
+    }
+    return out;
+  }
+
+  function _attrVal(el, attrName) {
+    if (!el || !el.attributes) return "";
+    for (const a of el.attributes) {
+      if (a.localName === attrName || a.name === attrName || a.name.endsWith(":" + attrName)) {
+        return a.value || "";
+      }
+    }
+    return "";
+  }
+
+  function _formatSuperscript(base, sup) {
+    const s = sup.trim();
+    if (!s) return base;
+    if (/^[+-−]?\d+$/.test(s) && s.length <= 2) {
+      const mapped = Array.from(s).map(c => SUPER_DIGITS[c] || c).join("");
+      return `${base}${mapped}`;
+    }
+    if (s === "'" || s === "′" || s === "*") return `${base}${s}`;
+    return `${base}^${s.length > 1 ? "(" + s + ")" : s}`;
+  }
+
+  function _formatSubscript(base, sub) {
+    const s = sub.trim();
+    if (!s) return base;
+    // Keep clean scientific notation: E_z, Ω_z, k_B, E_F, ΔG_H
+    return `${base}_${s}`;
+  }
+
+  function _extractOmmlNode(node) {
+    if (!node) return "";
+    if (node.nodeType === 3) return "";
+    if (node.nodeType !== 1) return "";
+    const ln = _localName(node);
+
+    // Skip formatting properties blocks
+    if (ln.endsWith("Pr")) return "";
+
+    if (ln === "t") {
+      return _cleanLigatures(node.textContent || "");
+    }
+    if (ln === "r") {
+      let s = "";
+      for (const ch of node.childNodes) {
+        if (ch.nodeType === 1) {
+          const cln = _localName(ch);
+          if (cln === "t") s += _cleanLigatures(ch.textContent || "");
+          else if (cln === "sym") s += _decodeSymbolFontChar(_attrVal(ch, "char"), _attrVal(ch, "font"));
+        }
+      }
+      return s;
+    }
+    if (ln === "sSub") {
+      const base = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      const sub = _extractOmmlNode(_childByLocal(node, "sub")).trim();
+      return _formatSubscript(base, sub);
+    }
+    if (ln === "sSup") {
+      const base = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      const sup = _extractOmmlNode(_childByLocal(node, "sup")).trim();
+      return _formatSuperscript(base, sup);
+    }
+    if (ln === "sSubSup") {
+      const base = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      const sub = _extractOmmlNode(_childByLocal(node, "sub")).trim();
+      const sup = _extractOmmlNode(_childByLocal(node, "sup")).trim();
+      return _formatSuperscript(_formatSubscript(base, sub), sup);
+    }
+    if (ln === "f") {
+      const num = _extractOmmlNode(_childByLocal(node, "num")).trim();
+      const den = _extractOmmlNode(_childByLocal(node, "den")).trim();
+      return `${num}/${den}`;
+    }
+    if (ln === "rad") {
+      const deg = _extractOmmlNode(_childByLocal(node, "deg")).trim();
+      const e = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      return deg ? `${deg}√(${e})` : `√(${e})`;
+    }
+    if (ln === "d") {
+      const dPr = _childByLocal(node, "dPr");
+      const begChr = _attrVal(_childByLocal(dPr, "begChr"), "val") || "(";
+      const endChr = _attrVal(_childByLocal(dPr, "endChr"), "val") || ")";
+      const sepChr = _attrVal(_childByLocal(dPr, "sepChr"), "val") || ",";
+      const parts = _childrenByLocal(node, "e").map(e => _extractOmmlNode(e).trim());
+      return `${begChr}${parts.join(sepChr + " ")}${endChr}`;
+    }
+    if (ln === "nary") {
+      const nPr = _childByLocal(node, "naryPr");
+      const chr = _attrVal(_childByLocal(nPr, "chr"), "val") || "∫";
+      const sub = _extractOmmlNode(_childByLocal(node, "sub")).trim();
+      const sup = _extractOmmlNode(_childByLocal(node, "sup")).trim();
+      const e = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      return `${chr}${sub ? "_" + sub : ""}${sup ? "^" + sup : ""} ${e}`.trim();
+    }
+    if (ln === "acc") {
+      const aPr = _childByLocal(node, "accPr");
+      const chr = _attrVal(_childByLocal(aPr, "chr"), "val");
+      const e = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      if (chr === "\u0304" || chr === "\u00AF" || chr === "¯") return `${e}\u0304`;
+      if (chr === "\u0302" || chr === "^") return `${e}\u0302`;
+      if (chr === "\u20D7" || chr === "→") return `${e}\u20D7`;
+      return e;
+    }
+    if (ln === "bar") {
+      const e = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      return `${e}\u0304`;
+    }
+    if (ln === "func") {
+      const fn = _extractOmmlNode(_childByLocal(node, "fName")).trim();
+      const e = _extractOmmlNode(_childByLocal(node, "e")).trim();
+      return `${fn}(${e})`;
+    }
+    if (ln === "m") {
+      const rows = _childrenByLocal(node, "mr").map(mr =>
+        _childrenByLocal(mr, "e").map(c => _extractOmmlNode(c).trim()).join(", ")
+      );
+      return `[${rows.join("; ")}]`;
+    }
+
+    // Default container recursion (oMath, oMathPara, e, box, groupChr, etc.)
+    let acc = "";
+    for (const ch of node.childNodes) {
+      if (ch.nodeType === 1) acc += _extractOmmlNode(ch);
+    }
+    return acc;
+  }
+
+  function _appendWithSmartSpace(buf, chunk, isMath) {
+    if (!chunk) return buf;
+    if (!buf) return chunk;
+    if (isMath) {
+      const prevCh = buf[buf.length - 1];
+      const nextCh = chunk[0];
+      const needSpace = /[A-Za-z0-9\u0370-\u03FF)\]]/.test(prevCh) && /[A-Za-z0-9\u0370-\u03FF(±≈−+]/.test(nextCh);
+      return buf + (needSpace ? " " : "") + chunk;
+    }
+    return buf + chunk;
+  }
+
+  function _extractWordParagraph(pEl) {
+    const pPr = _childByLocal(pEl, "pPr");
+    const pStyle = _attrVal(_childByLocal(pPr, "pStyle"), "val");
+    const isList = Boolean(_childByLocal(pPr, "numPr"));
+    const outlineLvl = _childByLocal(pPr, "outlineLvl");
+    const isHeadingStyle = /^(?:Heading|Title|Subtitle|Section)/i.test(pStyle) || Boolean(outlineLvl);
+    const indEl = _childByLocal(pPr, "ind");
+    const leftInd = parseInt(_attrVal(indEl, "left") || "0", 10);
+    const isBlockquote = /quote/i.test(pStyle) || leftInd >= 560;
+
+    let text = "";
+    let prevWasMath = false;
+    const styledSpans = [];
+    let mathCount = 0;
+
+    const walkRunContainer = (container) => {
+      for (const ch of container.childNodes) {
+        if (ch.nodeType !== 1) continue;
+        const ln = _localName(ch);
+        // Skip deleted Word revisions so we extract the document's clean current state
+        if (ln === "pPr" || ln === "del" || ln === "moveFrom" || ln === "proofErr" || ln === "bookmarkStart" || ln === "bookmarkEnd" || ln === "commentRangeStart" || ln === "commentRangeEnd") {
+          continue;
+        }
+        if (ln === "oMath" || ln === "oMathPara") {
+          const mathTxt = _extractOmmlNode(ch).replace(/\s+/g, " ").trim();
+          if (mathTxt) {
+            mathCount++;
+            text = _appendWithSmartSpace(text, mathTxt, true);
+            prevWasMath = true;
+          }
+          continue;
+        }
+        if (ln === "r") {
+          const rPr = _childByLocal(ch, "rPr");
+          const rFonts = _childByLocal(rPr, "rFonts");
+          const asciiFont = (_attrVal(rFonts, "ascii") || _attrVal(rFonts, "hAnsi") || "").toLowerCase();
+          const isSymbolFont = asciiFont === "symbol";
+          const vertAlign = _attrVal(_childByLocal(rPr, "vertAlign"), "val");
+          const isItalic = Boolean(_childByLocal(rPr, "i"));
+          const isBold = Boolean(_childByLocal(rPr, "b"));
+          const colorVal = _attrVal(_childByLocal(rPr, "color"), "val");
+
+          let runTxt = "";
+          for (const rc of ch.childNodes) {
+            if (rc.nodeType !== 1) continue;
+            const rln = _localName(rc);
+            if (rln === "t") {
+              const rawT = rc.textContent || "";
+              if (isSymbolFont) {
+                for (const sc of rawT) runTxt += _decodeSymbolFontChar(sc.charCodeAt(0), "Symbol") || sc;
+              } else {
+                runTxt += _cleanLigatures(rawT);
+              }
+            } else if (rln === "sym") {
+              runTxt += _decodeSymbolFontChar(_attrVal(rc, "char"), _attrVal(rc, "font"));
+            } else if (rln === "tab" || rln === "br" || rln === "cr") {
+              runTxt += " ";
+            } else if (rln === "noBreakHyphen") {
+              runTxt += "-";
+            }
+          }
+
+          if (runTxt) {
+            if (vertAlign === "superscript" && /^[+-−]?\d+$/.test(runTxt.trim()) && runTxt.trim().length <= 2) {
+              runTxt = Array.from(runTxt.trim()).map(c => SUPER_DIGITS[c] || c).join("");
+            }
+            if (prevWasMath && /^[A-Za-z0-9\u0370-\u03FF]/.test(runTxt) && text && !/\s$/.test(text)) {
+              text += " ";
+            }
+            text += runTxt;
+            prevWasMath = false;
+
+            const trimmedR = runTxt.trim();
+            if (trimmedR.length >= 16 && (isItalic || (colorVal && colorVal !== "auto" && colorVal !== "000000"))) {
+              styledSpans.push({ tag: isItalic ? "em" : "color", color: colorVal || "", text: trimmedR });
+            } else if (trimmedR.length >= 24 && isBold) {
+              styledSpans.push({ tag: "strong", text: trimmedR });
+            }
+          }
+          continue;
+        }
+        // Recurse into <w:hyperlink>, <w:ins>, <w:smartTag>, <w:sdt>, <w:sdtContent>, <w:moveTo>
+        if (ln === "hyperlink" || ln === "ins" || ln === "smartTag" || ln === "sdt" || ln === "sdtContent" || ln === "moveTo") {
+          walkRunContainer(ch);
+        }
+      }
+    };
+
+    walkRunContainer(pEl);
+    text = text.replace(/\s+/g, " ").trim();
+    return { text, isHeadingStyle, isList, isBlockquote, styledSpans: styledSpans.slice(0, 12), mathCount };
+  }
+
+  async function _extractDocxDirectOoxml(arrayBuffer, fileName) {
+    const zip = await global.JSZip.loadAsync(arrayBuffer);
+    const docFile = zip.file("word/document.xml");
+    if (!docFile) throw new Error("word/document.xml not found inside .docx archive.");
+    const xmlStr = await docFile.async("string");
+    const xmlDoc = new DOMParser().parseFromString(xmlStr, "application/xml");
+    const body = xmlDoc.getElementsByTagNameNS("*", "body")[0] || xmlDoc.getElementsByTagName("w:body")[0];
+    if (!body) throw new Error("No <w:body> found in word/document.xml.");
+
+    const rawBlocks = [];
+    let totalMathRuns = 0;
+
+    const walkBody = (container) => {
+      for (const el of container.childNodes) {
+        if (el.nodeType !== 1) continue;
+        const ln = _localName(el);
+        if (ln === "p") {
+          const p = _extractWordParagraph(el);
+          totalMathRuns += p.mathCount;
+          if (!p.text) continue;
+          rawBlocks.push({
+            type: p.isHeadingStyle ? "heading" : (p.isList ? "list" : "paragraph"),
+            text: p.text,
+            isBlockquote: p.isBlockquote,
+            styledSpans: p.styledSpans
+          });
+        } else if (ln === "tbl") {
+          const rows = [];
+          for (const tr of _childrenByLocal(el, "tr")) {
+            const cells = [];
+            for (const tc of _childrenByLocal(tr, "tc")) {
+              const pParts = [];
+              for (const tp of _childrenByLocal(tc, "p")) {
+                const pr = _extractWordParagraph(tp);
+                totalMathRuns += pr.mathCount;
+                if (pr.text) pParts.push(pr.text);
+              }
+              cells.push(pParts.join(" ").trim());
+            }
+            if (cells.some(c => c.length > 0)) rows.push(cells);
+          }
+          if (rows.length) {
+            rawBlocks.push({ type: "table", text: rows.map(r => r.join(" | ")).join("\n"), tableRows: rows });
+          }
+        } else if (ln === "sdt") {
+          const content = _childByLocal(el, "sdtContent");
+          if (content) walkBody(content);
+        }
+      }
+    };
+
+    walkBody(body);
+    return _finalizeStructuredBlocks(rawBlocks, { fileName, format: "docx", mathRunsRecovered: totalMathRuns });
+  }
 
   async function _extractDocxStructured(arrayBuffer, fileName) {
+    // Primary: Direct OOXML parser via JSZip (preserves <m:oMath> equations, <w:sym>, Symbol font, tables & quotes!)
+    if (global.JSZip) {
+      try {
+        const directDoc = await _extractDocxDirectOoxml(arrayBuffer, fileName);
+        if (directDoc && directDoc.blocks && directDoc.blocks.length > 0) {
+          return directDoc;
+        }
+      } catch (err) {
+        console.warn("[DiffDocExtractor] Direct OOXML parser failed, falling back to Mammoth:", err);
+      }
+    }
+
     if (!global.mammoth) {
-      throw new Error("Mammoth.js (.docx) parser is not loaded.");
+      throw new Error("Neither JSZip nor Mammoth.js (.docx) parser is available.");
     }
     let html = "";
     try {
@@ -84,8 +482,7 @@
             Array.from(tr.querySelectorAll("th, td")).map(td => _cleanLigatures(td.textContent || "").replace(/\s+/g, " ").trim())
           ).filter(r => r.some(c => c.length > 0));
           if (rows.length) {
-            const flatText = rows.map(r => r.join(" | ")).join("\n");
-            rawBlocks.push({ type: "table", text: flatText, tableRows: rows });
+            rawBlocks.push({ type: "table", text: rows.map(r => r.join(" | ")).join("\n"), tableRows: rows });
           }
         } else if (/^H[1-6]$/.test(tag)) {
           const txt = _cleanLigatures(el.textContent || "").replace(/\s+/g, " ").trim();
@@ -133,9 +530,7 @@
     if (!el || !el.querySelectorAll) return spans;
     el.querySelectorAll("em, i, strong, b, u, blockquote").forEach(child => {
       const t = (child.textContent || "").replace(/\s+/g, " ").trim();
-      if (t.length >= 16) {
-        spans.push({ tag: child.tagName.toLowerCase(), text: t });
-      }
+      if (t.length >= 16) spans.push({ tag: child.tagName.toLowerCase(), text: t });
     });
     return spans.slice(0, 12);
   }
@@ -251,11 +646,7 @@
 
         const yGap = prevY !== null ? (prevY - ln.y) : 0;
         const isSecHead = _detectSectionHeading(ln.text) !== null;
-        const startsNew =
-          prevY === null ||
-          yGap < -30 ||
-          yGap > Math.max(15, prevH * 1.72) ||
-          isSecHead;
+        const startsNew = prevY === null || yGap < -30 || yGap > Math.max(15, prevH * 1.72) || isSecHead;
 
         if (startsNew && curPara.trim()) {
           entries.push({ text: curPara.trim(), pageNum: p, lineStart: paraStartLine, lineEnd: lineCounter - 1, isHeaderFooter: false });
@@ -263,7 +654,6 @@
         }
         if (!curPara) paraStartLine = lineCounter;
 
-        // Repair line-wrap hyphenation: "elec-\ntronic" -> "electronic"
         if (curPara.endsWith("-") && /^[a-z]/.test(ln.text)) {
           curPara = curPara.slice(0, -1) + ln.text;
         } else {
@@ -285,7 +675,6 @@
       rawPages.push({ pageNum: p, entries });
     }
 
-    // Tag repeating running headers/footers across pages (so Live Ignore toggle can hide/show them!)
     const freq = new Map();
     for (const pg of rawPages) {
       for (const e of pg.entries) {
@@ -315,7 +704,7 @@
     return _finalizeStructuredBlocks(rawBlocks, { fileName, format: "pdf", pageCount: pdf.numPages });
   }
 
-  // ---------- 3. LaTeX (.tex) Extractor (Preserves $...$ math, \cite, \ref, tables & optional comments) ----------
+  // ---------- 3. LaTeX (.tex) Extractor ----------
 
   function _parseLatexTabular(tabularInner) {
     const cleaned = tabularInner
@@ -341,7 +730,6 @@
     const endDoc = s.indexOf("\\end{document}");
     if (endDoc >= 0) s = s.slice(0, endDoc);
 
-    // Extract tabular tables into placeholders before normalizing prose
     const tables = [];
     s = s.replace(/\\begin\{tabular\*?\}(?:\{[^}]*\})*([\s\S]*?)\\end\{tabular\*?\}/g, (_, inner) => {
       const rows = _parseLatexTabular(inner);
@@ -353,7 +741,6 @@
       return "\n";
     });
 
-    // Preserve comment lines with a special marker so the "Ignore LaTeX Comments" toggle can include/strip them!
     s = s.replace(/(^|\r?\n)([ \t]*%[^\r\n]*)/g, "$1\n__LATEX_COMMENT__$2\n");
     s = s.replace(/([^\\\n])%[^\r\n]*/g, "$1");
 
@@ -376,7 +763,6 @@
     s = s.replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/g, "");
     s = s.replace(/\\label\{[^}]*\}/g, "");
     s = s.replace(/\\item\b/g, "\n• ");
-    // Strip remaining formatting macros while preserving \cite{...} and math $...$
     s = s.replace(/\\(?!cite\{)[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, " ");
     s = s.replace(/~/g, " ");
 
@@ -400,7 +786,6 @@
         rawBlocks.push({ type: "paragraph", text: t.replace(/^__LATEX_COMMENT__/, "").trim(), isLatexComment: true });
         continue;
       }
-      // Split inline comments out cleanly if present
       const cleaned = t.replace(/__LATEX_COMMENT__[^\n]*/g, "").replace(/\s+/g, " ").trim();
       if (cleaned) rawBlocks.push({ type: "paragraph", text: cleaned });
     }
@@ -408,7 +793,7 @@
     return _finalizeStructuredBlocks(rawBlocks, { fileName, format: "tex" });
   }
 
-  // ---------- 4. CSV / TSV Table Extractor ----------
+  // ---------- 4. CSV / TSV / HTML / Markdown / Plain Text ----------
 
   function _parseDelimited(rawText, delim) {
     const rows = [];
@@ -435,8 +820,6 @@
     return rows;
   }
 
-  // ---------- 5. Markdown / Plain-Text / HTML Structured Builder ----------
-
   function _extractHtmlStructured(rawHtml, fileName) {
     const doc = new DOMParser().parseFromString(rawHtml, "text/html");
     doc.querySelectorAll("script, style, noscript").forEach(n => n.remove());
@@ -446,14 +829,14 @@
         const tag = el.tagName.toUpperCase();
         if (tag === "TABLE") {
           const rows = Array.from(el.querySelectorAll("tr")).map(tr =>
-            Array.from(tr.querySelectorAll("th,td")).map(c => (c.textContent || "").replace(/\s+/g, " ").trim())
+            Array.from(tr.querySelectorAll("th,td")).map(c => _cleanLigatures(c.textContent || "").replace(/\s+/g, " ").trim())
           ).filter(r => r.some(Boolean));
           if (rows.length) rawBlocks.push({ type: "table", text: rows.map(r => r.join(" | ")).join("\n"), tableRows: rows });
         } else if (/^H[1-6]$/.test(tag)) {
-          const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+          const t = _cleanLigatures(el.textContent || "").replace(/\s+/g, " ").trim();
           if (t) rawBlocks.push({ type: "heading", level: parseInt(tag[1], 10), text: t });
         } else if (tag === "P" || tag === "LI" || tag === "BLOCKQUOTE") {
-          const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+          const t = _cleanLigatures(el.textContent || "").replace(/\s+/g, " ").trim();
           if (t) rawBlocks.push({ type: tag === "LI" ? "list" : "paragraph", text: t, isBlockquote: tag === "BLOCKQUOTE", styledSpans: _extractStyledSpans(el) });
         } else if (el.children && el.children.length) {
           walk(el);
@@ -480,7 +863,6 @@
       return _finalizeStructuredBlocks(blocks, { fileName, format });
     }
 
-    // Parse Markdown / plain-text including pipe tables (| Col A | Col B |) and headings
     const lines = cleaned.split("\n");
     const rawBlocks = [];
     let i = 0;
@@ -490,7 +872,6 @@
       const trimmed = line.trim();
       if (!trimmed) { i++; continue; }
 
-      // Markdown / ASCII pipe table detection
       if (trimmed.includes("|") && (trimmed.startsWith("|") || trimmed.split("|").length >= 3)) {
         const tblLines = [];
         while (i < lines.length && lines[i].trim().includes("|")) {
@@ -499,7 +880,7 @@
         }
         const rows = [];
         for (const tl of tblLines) {
-          if (/^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(tl)) continue; // separator row |---|---|
+          if (/^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(tl)) continue;
           const cells = tl.replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
           if (cells.some(Boolean)) rows.push(cells);
         }
@@ -512,7 +893,6 @@
         }
       }
 
-      // Markdown # heading
       const mdH = trimmed.match(/^(#{1,6})\s+(.+)$/);
       if (mdH) {
         rawBlocks.push({ type: "heading", level: mdH[1].length, text: mdH[2].trim() });
@@ -520,21 +900,18 @@
         continue;
       }
 
-      // Explicit single-line scientific section heading
       if (_detectSectionHeading(trimmed)) {
         rawBlocks.push({ type: "heading", level: 2, text: trimmed });
         i++;
         continue;
       }
 
-      // List item
       if (/^(?:[-*•]\s+|\[\d{1,3}\]\s+|\d{1,3}\.\s+)/.test(trimmed)) {
         rawBlocks.push({ type: "list", text: trimmed });
         i++;
         continue;
       }
 
-      // Paragraph accumulation until blank line, heading, or table
       const pLines = [trimmed];
       i++;
       while (i < lines.length) {
@@ -542,7 +919,6 @@
         if (!nxt) { i++; break; }
         if (/^#{1,6}\s+/.test(nxt) || _detectSectionHeading(nxt) || (nxt.includes("|") && nxt.startsWith("|"))) break;
         if (/^(?:[-*•]\s+|\[\d{1,3}\]\s+)/.test(nxt)) break;
-        // Repair line-wrap hyphenation
         const prev = pLines[pLines.length - 1];
         if (prev.endsWith("-") && /^[a-z]/.test(nxt)) {
           pLines[pLines.length - 1] = prev.slice(0, -1) + nxt;
@@ -558,7 +934,7 @@
     return _finalizeStructuredBlocks(rawBlocks, { fileName, format });
   }
 
-  // ---------- 6. Finalize Section Assignment & Metadata ----------
+  // ---------- 5. Finalize Section Assignment & Metadata ----------
 
   function _finalizeStructuredBlocks(rawBlocks, meta = {}) {
     let curSecKey = "front";
@@ -633,6 +1009,7 @@
       format: meta.format || "txt",
       sizeBytes: meta.sizeBytes || plainText.length,
       pageCount: meta.pageCount || null,
+      mathRunsRecovered: meta.mathRunsRecovered || 0,
       wordCount: totalWords,
       blockCount: blocks.length,
       paragraphCount,
@@ -642,8 +1019,6 @@
       plainText
     };
   }
-
-  // ---------- 7. Public File Ingestion Entry Point ----------
 
   async function extractFileStructured(file) {
     if (!file) throw new Error("No file selected.");
@@ -678,6 +1053,7 @@
   global.DiffDocExtractor = {
     extractFileStructured,
     buildStructuredDocumentFromText,
-    detectSectionHeading: _detectSectionHeading
+    detectSectionHeading: _detectSectionHeading,
+    normalizeMathUnicode: _normalizeMathUnicode
   };
 })(typeof window !== "undefined" ? window : globalThis);

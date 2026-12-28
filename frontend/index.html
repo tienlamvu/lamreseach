@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=378"
-    onerror="this.href='/static/styles.css?v=378'" />
+  <link rel="stylesheet" href="styles.css?v=379"
+    onerror="this.href='/static/styles.css?v=379'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11754,12 +11754,22 @@
               <!-- Live Granularity & Ignore Controls Bar (2 balanced, zero-shift rows) -->
               <div class="cmp-controls-bar">
                 <div class="cmp-controls-row-top">
-                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span style="font-size:11.8px; font-weight:700; color:var(--text-secondary);">Granularity:</span>
-                    <div class="jf-view-toggle" role="group" aria-label="Diff Granularity">
-                      <button type="button" class="jf-vt-btn active" data-diffgran="word" onclick="DiffStudio.setGranularity('word')">Word</button>
-                      <button type="button" class="jf-vt-btn" data-diffgran="sentence" onclick="DiffStudio.setGranularity('sentence')">Sentence</button>
-                      <button type="button" class="jf-vt-btn" data-diffgran="char" onclick="DiffStudio.setGranularity('char')">Character</button>
+                  <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:7px;">
+                      <span style="font-size:11.8px; font-weight:700; color:var(--text-secondary);">Granularity:</span>
+                      <div class="jf-view-toggle" role="group" aria-label="Diff Granularity">
+                        <button type="button" class="jf-vt-btn active" data-diffgran="word" onclick="DiffStudio.setGranularity('word')">Word</button>
+                        <button type="button" class="jf-vt-btn" data-diffgran="sentence" onclick="DiffStudio.setGranularity('sentence')">Sentence</button>
+                        <button type="button" class="jf-vt-btn" data-diffgran="char" onclick="DiffStudio.setGranularity('char')">Character</button>
+                      </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:7px;" title="Controls how aggressively heavily rewritten paragraphs are paired onto the same comparison row">
+                      <span style="font-size:11.8px; font-weight:700; color:var(--text-secondary);">Paragraph Pairing:</span>
+                      <div class="jf-view-toggle" role="group" aria-label="Paragraph Pairing Sensitivity">
+                        <button type="button" class="jf-vt-btn" data-cmppair="strict" onclick="DiffStudio.setPairingMode('strict')">Strict</button>
+                        <button type="button" class="jf-vt-btn active" data-cmppair="balanced" onclick="DiffStudio.setPairingMode('balanced')">Balanced</button>
+                        <button type="button" class="jf-vt-btn" data-cmppair="deep" onclick="DiffStudio.setPairingMode('deep')">Deep / Rewrite</button>
+                      </div>
                     </div>
                   </div>
                   <button type="button" class="btn btn-primary cmp-run-btn" id="btn-run-diff" onclick="DiffStudio.runComparison()">
@@ -16393,10 +16403,10 @@
     onerror="this.src='/static/journal_cover_letter_studio.js?v=376'"></script>
   <script src="journal_finder_studio.js?v=375"
     onerror="this.src='/static/journal_finder_studio.js?v=375'"></script>
-  <script src="diff_doc_extractor.js?v=377"
-    onerror="this.src='/static/diff_doc_extractor.js?v=377'"></script>
-  <script src="diff_studio.js?v=378"
-    onerror="this.src='/static/diff_studio.js?v=378'"></script>
+  <script src="diff_doc_extractor.js?v=379"
+    onerror="this.src='/static/diff_doc_extractor.js?v=379'"></script>
+  <script src="diff_studio.js?v=379"
+    onerror="this.src='/static/diff_studio.js?v=379'"></script>
   <script src="calendar_utils.js?v=359"
     onerror="this.src='/static/calendar_utils.js?v=359'"></script>
   <script src="calendar_categories.js?v=359"
