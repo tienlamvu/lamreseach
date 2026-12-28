@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=385"
-    onerror="this.href='/static/styles.css?v=385'" />
+  <link rel="stylesheet" href="styles.css?v=386"
+    onerror="this.href='/static/styles.css?v=386'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -804,7 +804,7 @@
                   materials, semiconductor breakthroughs, and research reflections.</p>
               </div>
               <div class="news-header-actions mag-masthead-actions">
-                <div class="mag-view-switcher admin-only strict-admin-only" id="news-view-switcher"
+                <div class="mag-view-switcher" id="news-view-switcher"
                   style="display:none;" role="tablist" aria-label="Editorial View Mode">
                   <button type="button" id="news-view-btn-magazine" class="mag-view-btn active"
                     onclick="setNewsViewMode('magazine')">📰 Blog</button>
@@ -812,13 +812,13 @@
                     onclick="setNewsViewMode('desk')">🗂️ Editorial Desk</button>
                 </div>
                 <button type="button" id="news-special-issues-btn"
-                  class="btn btn-outline btn-sm admin-only strict-admin-only" style="display:none;"
+                  class="btn btn-outline btn-sm" style="display:none;"
                   onclick="openSpecialIssuesModal(false, null, 'settings')"
                   title="Configure Blog Masthead &amp; Auto-Numbering Settings">
                   ⚙️ Blog Settings
                 </button>
                 <button type="button" id="news-import-word-btn"
-                  class="btn btn-outline btn-sm admin-only strict-admin-only" style="display:none;"
+                  class="btn btn-outline btn-sm" style="display:none;"
                   onclick="triggerWordImport()"
                   title="Import &amp; auto-detect content, formulas, tables, figures from Word (.docx)">
                   📥 Import .docx
@@ -827,7 +827,7 @@
                   accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   style="display:none;" onchange="handleWordFileInput(event)">
                 <button type="button" id="news-new-article-btn"
-                  class="btn btn-primary btn-sm admin-only strict-admin-only" style="display:none;"
+                  class="btn btn-primary btn-sm" style="display:none;"
                   onclick="openNewsEditorModal()"
                   title="Compose &amp; publish a new story, news dispatch, or scientific article">
                   ✍️ + New Story
@@ -861,7 +861,7 @@
                   id="news-count-ann">0</span>)</button>
             </div>
             <div class="mag-control-right">
-              <select id="news-status-filter" class="mag-mini-select admin-only strict-admin-only" style="display:none;"
+              <select id="news-status-filter" class="mag-mini-select" style="display:none;"
                 onchange="handleNewsStatusFilter(this.value)" title="Filter by editorial status">
                 <option value="all">All Status</option>
                 <option value="published">🚀 Published</option>
@@ -1319,6 +1319,14 @@
             <button class="btn btn-outline btn-sm" onclick="openAuthModal('register')">✨ Register</button>
             <button class="btn btn-primary btn-sm" onclick="openAuthModal('signin')">👤 Sign In</button>
           </div>
+        </div>
+
+        <!-- RBAC Read-Only Calendar Notice (shown for Guest / Read-Only roles) -->
+        <div id="cal-rbac-readonly-banner" class="public-mode-banner" style="display:none; margin-bottom:10px;">
+          <div>
+            👁️ <strong>Read-Only Calendar Access (<span id="cal-rbac-readonly-role">Guest</span>):</strong> Your assigned lab role allows viewing schedules, while adding/editing events and Google Calendar sync are restricted.
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openUserAccountModal('permissions')">🛡️ View My Permissions</button>
         </div>
 
         <!-- Modern Pro Research Calendar Header Bar (Two-Way Google Calendar Sync) -->
@@ -10623,6 +10631,7 @@
             </div>
 
             <div id="wr-lib-list-host" class="wr-lib-list-host"></div>
+            <div id="wr-group-review-host" style="margin-top:16px;"></div>
           </div>
 
           <!-- VIEW 2: 16:9 SKKU DOES SLIDE STUDIO EDITOR (OPENED WHEN CLICKING A REPORT) -->
@@ -13486,84 +13495,131 @@
   </div>
 
   <!-- ==================================================================== -->
-  <!-- MODAL: PERSONAL USER ACCOUNT SETTINGS & GOOGLE ACCOUNT LINKING       -->
+  <!-- MODAL: PERSONAL USER ACCOUNT, ROLE, PERMISSIONS & GOOGLE LINKING     -->
   <!-- ==================================================================== -->
   <div id="user-account-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:560px;">
-      <div class="card-header">
-        <div>
-          <div class="card-title">👤 My Personal Account &amp; Google Linking</div>
-          <div style="font-size:12px; color:var(--text-muted);">Manage your researcher profile, Google Calendar link,
-            and workspace settings</div>
-        </div>
-        <button class="btn btn-outline btn-sm" onclick="closeModal('user-account-modal')">✕ Close</button>
-      </div>
-
-      <div class="form-grid" style="margin-bottom:14px;">
-        <div class="form-group">
-          <label>Full Name</label>
-          <input type="text" id="ua-name-input" />
-        </div>
-        <div class="form-group">
-          <label>Account Email (Primary ID)</label>
-          <input type="email" id="ua-email-input" disabled style="background:#f1f5f9; color:#64748b;" />
-        </div>
-        <div class="form-group">
-          <label>Affiliation / Laboratory</label>
-          <input type="text" id="ua-affiliation-input" />
-        </div>
-        <div class="form-group">
-          <label>Academic Role</label>
-          <input type="text" id="ua-role-input" />
-        </div>
-        <div class="form-group full">
-          <label>New Password (leave blank to keep current password)</label>
-          <input type="password" id="ua-new-password-input"
-            placeholder="Enter new password if you wish to change it..." />
-        </div>
-      </div>
-
-      <!-- Google Account Linking Box -->
-      <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:14px; margin-bottom:16px;">
-        <div
-          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-          <div style="font-weight:700; font-size:13.5px; color:#1e3a8a; display:flex; align-items:center; gap:6px;">
-            🌐 Google Account Linkage &amp; Calendar Sync
+    <div class="modal-box uam-pro-box" style="max-width:740px; width:96%;">
+      <!-- Identity Header -->
+      <div class="uam-pro-header">
+        <div class="uam-pro-identity">
+          <div id="ua-avatar-box" class="uam-pro-avatar">U</div>
+          <div style="min-width:0;">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              <span id="ua-header-name" class="uam-pro-name">Researcher</span>
+              <span id="ua-role-badge" class="badge badge-teal" style="font-size:11px;">PhD Student</span>
+              <span id="ua-status-badge" class="badge badge-green" style="font-size:10.5px;">Active</span>
+            </div>
+            <div class="uam-pro-sub">
+              <code id="ua-header-email" style="font-size:11.8px;">user@skku.edu</code>
+              <span class="uam-dot">&middot;</span>
+              <span id="ua-provider-badge" style="font-size:11.5px; color:var(--text-secondary);">Verified Account</span>
+            </div>
           </div>
-          <span id="ua-google-status-badge" class="badge badge-blue">Linked</span>
         </div>
-        <div style="font-size:12px; color:#1e40af; margin-bottom:10px;">
-          Link your Google / Gmail address so you can sign in with 1-click Google authentication and synchronize your
-          personal Calendar events.
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('user-account-modal')">✕ Close</button>
+      </div>
+
+      <!-- 3-Tab Switcher -->
+      <div class="uam-pro-tabs" id="ua-tabs-bar" role="tablist">
+        <button type="button" class="uam-pro-tab active" data-ua-tab="profile" onclick="switchUserAccountTab('profile')">👤 Profile &amp; Workspace</button>
+        <button type="button" class="uam-pro-tab" data-ua-tab="permissions" onclick="switchUserAccountTab('permissions')">🛡️ My Role &amp; Permissions</button>
+        <button type="button" class="uam-pro-tab" data-ua-tab="sync" onclick="switchUserAccountTab('sync')">🔗 Google Sync &amp; Activity</button>
+      </div>
+
+      <!-- Scrollable Tab Body -->
+      <div class="uam-pro-body">
+        <!-- PANE 1: PROFILE & WORKSPACE -->
+        <div id="ua-pane-profile" class="uam-pro-pane active">
+          <div id="ua-force-pw-alert" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:12px; font-weight:600;">
+            🔑 Your Lab Administrator has requested that you update your account password below.
+          </div>
+
+          <!-- Governance & Lab Context Grid -->
+          <div id="ua-governance-grid" class="uam-gov-grid"></div>
+
+          <!-- Workspace Metrics & Storage Quota -->
+          <div id="ua-storage-card" class="uam-storage-card"></div>
+
+          <!-- Editable Personal Details -->
+          <div class="uam-section-title">✏️ Edit Personal Profile &amp; Security</div>
+          <div class="form-grid" style="gap:10px; margin-bottom:6px;">
+            <div class="form-group" style="margin:0;">
+              <label>Full Name</label>
+              <input type="text" id="ua-name-input" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>Account Email (Primary ID)</label>
+              <input type="email" id="ua-email-input" disabled style="background:var(--bg-subtle); color:var(--text-muted);" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>Affiliation / Laboratory</label>
+              <input type="text" id="ua-affiliation-input" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>Academic Role <span style="font-weight:400; font-size:11px; color:var(--text-muted);">(Assigned by Admin)</span></label>
+              <input type="text" id="ua-role-input" readonly style="background:var(--bg-subtle); color:var(--text-secondary); cursor:default;" title="Academic lab roles &amp; permissions are assigned by the Lab Administrator" />
+            </div>
+            <div class="form-group full" style="margin:0;">
+              <label>New Password <span style="font-weight:400; font-size:11px; color:var(--text-muted);">(leave blank to keep current password)</span></label>
+              <input type="password" id="ua-new-password-input"
+                placeholder="Enter new password if you wish to change it..." />
+            </div>
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <input type="email" id="ua-google-email-input" placeholder="your.google.account@gmail.com"
-            style="flex:1; min-width:200px; padding:8px 12px; border:1px solid #93c5fd; border-radius:8px; font-size:13px; background:#fff;" />
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveUserGoogleLink()">🔗 Link / Update Google
-            Account</button>
+
+        <!-- PANE 2: MY ROLE & PERMISSIONS -->
+        <div id="ua-pane-permissions" class="uam-pro-pane">
+          <div id="ua-permissions-summary-host"></div>
+          <div id="ua-permissions-shortcuts-host" class="uam-shortcuts-row"></div>
+          <div class="uam-section-title" style="margin-top:10px;">🛡️ Active Module Permissions (Role → Group → Override)</div>
+          <div id="ua-permissions-matrix-host" class="uam-perms-grid"></div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-top:10px; padding:8px 10px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px;">
+            ℹ️ Your module access is inherited automatically from your <strong>Academic Role</strong>, assigned <strong>Research Group(s)</strong>, and any custom Administrator overrides. Contact your PI or Lab Administrator if you need additional tool permissions.
+          </div>
+        </div>
+
+        <!-- PANE 3: GOOGLE SYNC & ACTIVITY -->
+        <div id="ua-pane-sync" class="uam-pro-pane">
+          <!-- Google Account Linking Box -->
+          <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:13px 14px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:7px;">
+              <div style="font-weight:700; font-size:13.2px; color:#1e3a8a; display:flex; align-items:center; gap:6px;">
+                🌐 Google Account Linkage &amp; Calendar Sync
+              </div>
+              <span id="ua-google-status-badge" class="badge badge-blue">Linked</span>
+            </div>
+            <div style="font-size:12px; color:#1e40af; margin-bottom:9px;">
+              Link your Google / Gmail address for 1-click Google Sign-In and personal Research Calendar synchronization.
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input type="email" id="ua-google-email-input" placeholder="your.google.account@gmail.com"
+                style="flex:1; min-width:200px; padding:7px 11px; border:1px solid #93c5fd; border-radius:8px; font-size:13px; background:#fff;" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="saveUserGoogleLink()">🔗 Link / Update Google</button>
+            </div>
+          </div>
+
+          <!-- Workspace Quick Actions -->
+          <div style="background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:10px; padding:12px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <div style="font-weight:700; font-size:12.8px; color:var(--text-main);">📚 Import Starter Reference &amp; Structure Templates</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Copy sample papers &amp; CIF crystal structures from the public library into your personal workspace</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="importPublicStarterDataToUser()">📥 Import Sample Library</button>
+          </div>
+
+          <!-- Account Activity Timeline -->
+          <div class="uam-section-title">🕒 Recent Account Activity (KST)</div>
+          <div id="ua-activity-log-list" class="uam-activity-list"></div>
         </div>
       </div>
 
-      <!-- Workspace Quick Actions -->
-      <div
-        style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div>
-          <div style="font-weight:700; font-size:13px; color:#0f172a;">📚 Import Starter Reference &amp; Structure
-            Templates</div>
-          <div style="font-size:11.5px; color:#64748b;">Copy sample papers &amp; CIF crystal structures from the public
-            library into your personal workspace</div>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="importPublicStarterDataToUser()">📥 Import Sample
-          Library</button>
-      </div>
-
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <!-- Footer -->
+      <div class="uam-pro-footer">
         <button type="button" class="btn btn-danger btn-sm"
           onclick="closeModal('user-account-modal'); signOutUser();">🚪 Log Out</button>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-outline" onclick="closeModal('user-account-modal')">Cancel</button>
-          <button type="button" class="btn btn-primary" onclick="saveUserAccountSettings()">💾 Save Account
-            Settings</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('user-account-modal')">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveUserAccountSettings()">💾 Save Profile Settings</button>
         </div>
       </div>
     </div>
@@ -16655,11 +16711,11 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=381"
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
-  <script src="weekly_report_studio.js?v=381"
-    onerror="this.src='/static/weekly_report_studio.js?v=381'"></script>
-  <script src="app.js?v=385" onerror="this.src='/static/app.js?v=385'"></script>
-  <script src="user_rbac_engine.js?v=385" onerror="this.src='/static/user_rbac_engine.js?v=385'"></script>
-  <script src="user_manager_pro.js?v=385" onerror="this.src='/static/user_manager_pro.js?v=385'"></script>
+  <script src="weekly_report_studio.js?v=386"
+    onerror="this.src='/static/weekly_report_studio.js?v=386'"></script>
+  <script src="app.js?v=386" onerror="this.src='/static/app.js?v=386'"></script>
+  <script src="user_rbac_engine.js?v=386" onerror="this.src='/static/user_rbac_engine.js?v=386'"></script>
+  <script src="user_manager_pro.js?v=386" onerror="this.src='/static/user_manager_pro.js?v=386'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"
@@ -16682,8 +16738,8 @@
     onerror="this.src='/static/calendar_categories.js?v=359'"></script>
   <script src="calendar_gcal_sync.js?v=359"
     onerror="this.src='/static/calendar_gcal_sync.js?v=359'"></script>
-  <script src="calendar_pro_ui.js?v=359"
-    onerror="this.src='/static/calendar_pro_ui.js?v=359'"></script>
+  <script src="calendar_pro_ui.js?v=386"
+    onerror="this.src='/static/calendar_pro_ui.js?v=386'"></script>
   <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
@@ -16826,6 +16882,11 @@
       <div class="news-editor-modal-body" style="overflow-y:auto; flex:1; padding-right:6px;">
         <input type="hidden" id="news-edit-article-id" value="">
 
+        <!-- Draft Submission Role Info Banner (shown for Draft-only lab roles such as PhD Student / Postdoc) -->
+        <div id="news-editor-draft-mode-banner" style="display:none; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; border-radius:8px; padding:9px 12px; margin-bottom:10px; font-size:12.2px; line-height:1.45;">
+          📝 <strong>Draft Submission Mode (<span id="news-editor-draft-role-label">PhD Student</span>):</strong> Your story will be saved as a <strong>Draft</strong> and sent to the PI / Editorial Desk for review before publishing live on Lam's Blog.
+        </div>
+
         <!-- 1-Click Editorial Starter Templates Bar -->
         <div class="mag-template-bar">
           <span class="mag-template-label">⚡ Quick Templates:</span>
@@ -16860,7 +16921,7 @@
               </select>
             </div>
           </div>
-          <div class="mag-numbering-toggles-row">
+          <div class="mag-numbering-toggles-row" id="news-edit-publisher-toggles-row">
             <label class="mag-check-pill">
               <input type="checkbox" id="news-edit-featured">
               <span>★ Pin as Front-Page Cover Story</span>
@@ -17271,7 +17332,7 @@
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button type="button" class="btn btn-outline" onclick="previewCurrentEditorArticle()">👁️ Preview
             Layout</button>
-          <button type="button" class="btn btn-outline" onclick="saveNewsArticleFromEditor('Draft')">💾 Save
+          <button type="button" id="news-editor-save-draft-btn" class="btn btn-outline" onclick="saveNewsArticleFromEditor('Draft')">💾 Save
             Draft</button>
           <button type="button" id="news-editor-publish-btn" class="btn btn-primary" onclick="saveNewsArticleFromEditor(null)">🚀 Publish
             Story</button>

@@ -2394,6 +2394,7 @@ function wrRenderLibraryHome() {
         </div>
       </div>
     `;
+    wrRenderGroupOversightPanel();
     return;
   }
 
@@ -2446,6 +2447,7 @@ function wrRenderLibraryHome() {
         }).join("")}
       </div>
     `;
+    wrRenderGroupOversightPanel();
     return;
   }
 
@@ -2498,8 +2500,102 @@ function wrRenderLibraryHome() {
       }).join("")}
     </div>
   `;
+  wrRenderGroupOversightPanel();
 }
 window.wrRenderLibraryHome = wrRenderLibraryHome;
+
+function wrRenderGroupOversightPanel() {
+  const host = document.getElementById("wr-group-review-host");
+  if (!host) return;
+  const rbac = window.UserRbacEngine;
+  if (!rbac || typeof rbac.getReportsPermissionLevel !== "function") {
+    host.innerHTML = "";
+    return;
+  }
+  const lv = rbac.getReportsPermissionLevel();
+  if (lv !== "review_group" && lv !== "assign_tasks") {
+    host.innerHTML = "";
+    return;
+  }
+  const ctx = rbac.getActiveEffectivePermissions();
+  const activeEm = String(ctx.email || "").trim().toLowerCase();
+  const allUsers = Object.values((window.STATE && window.STATE.usersRegistry) || {});
+  const allGroups = Object.values((window.STATE && window.STATE.userGroups) || {});
+
+  // Scope members: Super Admin / PI sees all group members & advisees; Postdoc sees members of their shared groups & mentees
+  let scopedMembers = [];
+  if (ctx.isAdmin || (ctx.role && ctx.role.id === "pi_advisor")) {
+    scopedMembers = allUsers.filter(u => u && String(u.email || "").toLowerCase() !== activeEm);
+  } else {
+    const myGroupEmails = new Set();
+    allGroups.forEach(g => {
+      const mems = (g && Array.isArray(g.members)) ? g.members.map(m => String(m || "").toLowerCase()) : [];
+      if (mems.includes(activeEm) || String(g?.leadEmail || "").toLowerCase() === activeEm) {
+        mems.forEach(m => myGroupEmails.add(m));
+      }
+    });
+    scopedMembers = allUsers.filter(u => {
+      if (!u) return false;
+      const em = String(u.email || "").toLowerCase();
+      if (em === activeEm) return false;
+      return myGroupEmails.has(em) || String(u.mentorEmail || "").toLowerCase() === activeEm;
+    });
+  }
+
+  if (scopedMembers.length === 0) {
+    host.innerHTML = "";
+    return;
+  }
+
+  const rowsHtml = scopedMembers.map(u => {
+    const grps = typeof getGroupsForUserEmail === "function" ? getGroupsForUserEmail(u.email) : [];
+    const role = rbac.resolveUserRole(u);
+    const cmp = rbac.computeUserQuickCompliance(u, grps);
+    const expCnt = ((u.workspace && Array.isArray(u.workspace.expReportRows)) ? u.workspace.expReportRows.length : 0);
+    const litCnt = ((u.workspace && Array.isArray(u.workspace.litReportRows)) ? u.workspace.litReportRows.length : 0);
+    const badgeCls = cmp.status === "Submitted" ? "badge-green" : (cmp.status === "Excused" ? "badge-blue" : "badge-amber");
+    return `
+      <tr>
+        <td><strong>${_wrEsc(u.name || u.email)}</strong><div style="font-size:11px; color:var(--text-muted);">${_wrEsc(u.email)}</div></td>
+        <td><span class="badge badge-${_wrEsc(role.color || "slate")}" style="font-size:10.5px;">${_wrEsc(role.shortLabel || role.label)}</span></td>
+        <td>${grps.map(g => `<span class="badge badge-slate" style="font-size:10px; margin-right:3px;">${_wrEsc(g.name)}</span>`).join("") || "—"}</td>
+        <td><span class="badge ${badgeCls}" style="font-size:10.5px;">${_wrEsc(cmp.label)}</span></td>
+        <td style="font-size:12px; color:var(--text-secondary);">${expCnt} exp · ${litCnt} lit rows</td>
+      </tr>
+    `;
+  }).join("");
+
+  const roleLbl = ctx.role ? ctx.role.label : "Reviewer";
+  host.innerHTML = `
+    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; padding:14px 16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <div style="font-weight:800; font-size:14px; color:var(--text-main);">
+            👥 Lab Group &amp; Advisee Weekly Report Oversight
+            <span class="badge badge-blue" style="font-size:10.5px; margin-left:6px;">${_wrEsc(roleLbl)} · ${lv === "assign_tasks" ? "Review &amp; Assign" : "Review Group"}</span>
+          </div>
+          <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;">Live ISO-week (KST) weekly report submission status for your assigned lab group members and advisees.</div>
+        </div>
+        ${ctx.isAdmin ? `<button type="button" class="btn btn-outline btn-xs" onclick="openAdminUsersModal()">👥 Open Full User Manager →</button>` : ""}
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="width:100%; font-size:12.5px;">
+          <thead>
+            <tr>
+              <th>Researcher</th>
+              <th>Role</th>
+              <th>Groups</th>
+              <th>This Week (KST)</th>
+              <th>Report Rows</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+window.wrRenderGroupOversightPanel = wrRenderGroupOversightPanel;
 
 // ----------------------------------------------------------------------------
 // Smart Automatic Layout & Free-Canvas Sizing Engine (Shared 1:1 HTML <-> PPTX)
@@ -6206,6 +6302,11 @@ async function _wrEnsureExportLibs() {
 }
 
 async function wrExportPptx() {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canExportData === "function" && !window.UserRbacEngine.canExportData()) {
+    const rLbl = window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+    if (typeof showToast === "function") showToast(`🔒 PowerPoint (.pptx) export is restricted for your role (${rLbl}).`, "warn");
+    return;
+  }
   const btn = document.getElementById("export-pptx-btn");
   const prevLabel = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.innerHTML = "⏳ Generating SKKU .pptx..."; }

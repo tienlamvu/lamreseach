@@ -36390,6 +36390,227 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   background: var(--bg-subtle);
   font-size: 11.4px;
 }
+
+/* =========================================================================
+   Live Runtime RBAC UI States & Personal User Account Hub (v386)
+   ========================================================================= */
+.rbac-nav-locked {
+  opacity: 0.56;
+  position: relative;
+}
+.rbac-nav-locked::after {
+  content: "🔒";
+  font-size: 11px;
+  margin-left: auto;
+  padding-left: 6px;
+  opacity: 0.85;
+}
+body.rbac-calendar-readonly #tab-calendar .owner-only-btn,
+body.rbac-calendar-readonly #tab-calendar .admin-only,
+body.rbac-calendar-readonly #tab-calendar #btn-sync-google-cal {
+  display: none !important;
+}
+
+.uam-pro-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  padding: 18px 20px 16px;
+}
+.uam-pro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.uam-pro-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.uam-pro-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary) 0%, #d97706 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 2px solid var(--primary-tint);
+}
+.uam-pro-name {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+.uam-pro-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  color: var(--text-muted);
+}
+.uam-dot {
+  color: var(--text-muted);
+}
+.uam-pro-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+.uam-pro-tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.uam-pro-tab:hover {
+  border-color: var(--primary);
+  color: var(--text-main);
+}
+.uam-pro-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+.uam-pro-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 2px 6px;
+}
+.uam-pro-pane {
+  display: none;
+}
+.uam-pro-pane.active {
+  display: block;
+}
+.uam-gov-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 12px;
+}
+@media (max-width: 620px) {
+  .uam-gov-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.uam-gov-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  padding: 9px 11px;
+}
+.uam-gov-lbl {
+  font-size: 10.6px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+.uam-gov-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-top: 3px;
+}
+.uam-gov-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+.uam-storage-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.uam-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.6px;
+  color: var(--text-secondary);
+}
+.uam-section-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 4px 0 8px;
+}
+.uam-shortcuts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.uam-shortcuts-row .btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+.uam-perms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+@media (max-width: 620px) {
+  .uam-perms-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.uam-perm-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+.uam-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.uam-act-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+}
+.uam-pro-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
 .aum-agm-kpis-strip {
   display: flex !important;
   flex-direction: row !important;

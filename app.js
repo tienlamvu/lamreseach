@@ -1062,6 +1062,17 @@ document.addEventListener("keydown", (ev) => {
 });
 
 function switchTab(tabId, btnEl, opts = {}) {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canAccessTab === "function" && !window.UserRbacEngine.canAccessTab(tabId)) {
+    const reason = window.UserRbacEngine.getTabRestrictionReason(tabId) || "This module is restricted for your current academic role.";
+    if (typeof showToast === "function") showToast(`🔒 ${reason}`, "warn");
+    const hasActivePane = Boolean(document.querySelector(".tab-pane.active"));
+    if (!hasActivePane && tabId !== "dashboard") {
+      tabId = "dashboard";
+      btnEl = document.querySelector('#main-horizontal-nav [data-tab="dashboard"]');
+    } else {
+      return;
+    }
+  }
   document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
   document.querySelectorAll(".nav-btn, .nav-drop-item, .nav-drop-subtrigger").forEach(b => b.classList.remove("active"));
 
@@ -2837,13 +2848,14 @@ async function pullCloudDatabaseInstant(silent = true) {
     if (Array.isArray(cloudDb.news_articles)) {
       const delNewsMap = typeof getDeletedNewsArticlesMap === "function" ? getDeletedNewsArticlesMap() : {};
       const cleanCloudNews = cloudDb.news_articles.filter(a => a && a.id && !delNewsMap[String(a.id)]);
+      const canContributeNewsPull = isStrictAdminNow || (window.UserRbacEngine && typeof window.UserRbacEngine.canDraftNews === "function" && window.UserRbacEngine.canDraftNews());
       const hasNewerUnsyncedLocalNews = Boolean(
-        isStrictAdminNow &&
+        canContributeNewsPull &&
         STATE._newsDirtyMs &&
         (!cloudExportedMs || isNaN(cloudExportedMs) || cloudExportedMs < STATE._newsDirtyMs)
       );
       let nextNewsList = cleanCloudNews;
-      if (isStrictAdminNow && typeof mergeNewsArticlesByTimestamp === "function") {
+      if (canContributeNewsPull && typeof mergeNewsArticlesByTimestamp === "function") {
         const curLocal = Array.isArray(STATE.newsArticles) && STATE.newsArticles.length > 0
           ? STATE.newsArticles
           : (Array.isArray(STATE.masterData.news_articles) ? STATE.masterData.news_articles : []);
@@ -3282,14 +3294,53 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
     let safeDelSiMap = { ...delSiMap };
     let safeDelRiMap = { ...delRiMap };
 
-    if (!isStrictAdmin && remoteDb) {
-      safeNewsArticles = Array.isArray(remoteDb.news_articles) ? remoteDb.news_articles : [];
+    const activeEdLvSync = (window.UserRbacEngine && typeof window.UserRbacEngine.getEditorialPermissionLevel === "function")
+      ? window.UserRbacEngine.getEditorialPermissionLevel()
+      : (isStrictAdmin ? "publish" : "none");
+    const canPublishNewsSync = isStrictAdmin || activeEdLvSync === "publish";
+    const isDraftContributorSync = !canPublishNewsSync && activeEdLvSync === "draft" && isNewsMutationReason;
+
+    if (!canPublishNewsSync && remoteDb) {
+      safeNewsArticles = Array.isArray(remoteDb.news_articles) ? remoteDb.news_articles.map(a => ({ ...a })) : [];
       safeNewsSpecialIssues = Array.isArray(remoteDb.news_special_issues) ? remoteDb.news_special_issues : [];
       safeNewsRegularIssues = Array.isArray(remoteDb.news_regular_issues) ? remoteDb.news_regular_issues : [];
       safeNewsSettings = remoteDb.news_settings || (typeof loadNewsSettings === "function" ? loadNewsSettings() : undefined);
-      safeDelNewsMap = (remoteDb.deleted_news_articles_map && typeof remoteDb.deleted_news_articles_map === "object") ? remoteDb.deleted_news_articles_map : safeDelNewsMap;
+      safeDelNewsMap = (remoteDb.deleted_news_articles_map && typeof remoteDb.deleted_news_articles_map === "object") ? { ...remoteDb.deleted_news_articles_map } : safeDelNewsMap;
       safeDelSiMap = (remoteDb.deleted_news_special_issues_map && typeof remoteDb.deleted_news_special_issues_map === "object") ? remoteDb.deleted_news_special_issues_map : safeDelSiMap;
       safeDelRiMap = (remoteDb.deleted_news_regular_issues_map && typeof remoteDb.deleted_news_regular_issues_map === "object") ? remoteDb.deleted_news_regular_issues_map : safeDelRiMap;
+
+      // Zero-Trust Draft Contributor Merge (e.g. PhD Student / Postdoc):
+      // Preserve ALL remote Admin/other stories intact, and ONLY upsert/delete drafts owned by this user!
+      if (isDraftContributorSync) {
+        const activeEmSync = normalizeEmail(STATE.auth && STATE.auth.email);
+        const localArtsDraft = Array.isArray(STATE.newsArticles) && STATE.newsArticles.length > 0
+          ? STATE.newsArticles
+          : _localNewsSnapshotAtStart;
+        if (activeEmSync && Array.isArray(localArtsDraft)) {
+          const mergedMap = new Map();
+          safeNewsArticles.forEach(a => { if (a && a.id) mergedMap.set(String(a.id), a); });
+          // Remove own drafts explicitly tombstoned by this user
+          Object.entries(delNewsMap || {}).forEach(([aid, ts]) => {
+            const existing = mergedMap.get(String(aid));
+            if (existing && normalizeEmail(existing.submitted_by_email) === activeEmSync && String(existing.status || "").toLowerCase() === "draft") {
+              mergedMap.delete(String(aid));
+              safeDelNewsMap[String(aid)] = Math.max(Number(safeDelNewsMap[String(aid)] || 0), Number(ts) || Date.now());
+            }
+          });
+          // Upsert own drafts (strictly forced to Draft & unfeatured!)
+          localArtsDraft.forEach(a => {
+            if (!a || !a.id) return;
+            if (normalizeEmail(a.submitted_by_email) !== activeEmSync) return;
+            if (String(a.status || "").toLowerCase() !== "draft") return;
+            if (delNewsMap && delNewsMap[String(a.id)]) return;
+            const existing = mergedMap.get(String(a.id));
+            // Never overwrite an article that an Admin/PI already published remotely
+            if (existing && String(existing.status || "").toLowerCase() === "published") return;
+            mergedMap.set(String(a.id), { ...a, status: "Draft", is_featured: false });
+          });
+          safeNewsArticles = Array.from(mergedMap.values());
+        }
+      }
     } else {
       const remoteArts = (remoteDb && Array.isArray(remoteDb.news_articles)) ? remoteDb.news_articles : [];
       const liveLocalArts = Array.isArray(STATE.newsArticles) && STATE.newsArticles.length > 0
@@ -4686,19 +4737,46 @@ function renderWorkspaceBanner() {
       return;
     }
     const u = (STATE.usersRegistry && STATE.usersRegistry[normEmail]) || STATE.auth;
+    const rbacCtx = (window.UserRbacEngine && typeof window.UserRbacEngine.getActiveEffectivePermissions === "function")
+      ? window.UserRbacEngine.getActiveEffectivePermissions()
+      : null;
+    const roleObj = rbacCtx && rbacCtx.role ? rbacCtx.role : null;
+    const roleBadgeHtml = roleObj
+      ? `<span class="badge badge-${escapeHtml(roleObj.color || "blue")}" style="margin-left:5px; font-size:10.8px;">${escapeHtml(roleObj.label)}</span>`
+      : "";
+    const edLv = rbacCtx ? String(rbacCtx.effective.editorial_desk || "none") : "none";
+    const calLv = rbacCtx ? String(rbacCtx.effective.calendar_sync || "write") : "write";
+    const repLv = rbacCtx ? String(rbacCtx.effective.reports_quizzes || "own") : "own";
+    const canExp = rbacCtx ? Boolean(rbacCtx.effective.data_export) : true;
+    const capHints = [];
+    if (edLv === "publish") capHints.push("Editorial Desk Publish");
+    else if (edLv === "draft") capHints.push("Blog Draft Submissions");
+    if (calLv === "write") capHints.push("Calendar & Sync");
+    else if (calLv === "read") capHints.push("Calendar (Read-Only)");
+    if (repLv === "assign_tasks") capHints.push("Weekly Reports & Group Oversight");
+    else if (repLv === "review_group") capHints.push("Weekly Reports & Group Review");
+    else if (repLv === "own") capHints.push("Weekly Reports");
+    if (!canExp) capHints.push("Export Disabled");
+
+    const quickEdBtn = edLv === "draft"
+      ? `<button class="btn btn-primary btn-sm" onclick="switchTabByName('news'); setTimeout(() => openNewsEditorModal(), 80);" style="font-size:11.5px; padding:3px 9px;">✍️ Submit Blog Draft</button>`
+      : (edLv === "publish"
+          ? `<button class="btn btn-primary btn-sm" onclick="switchTabByName('news'); setTimeout(() => setNewsViewMode('desk'), 80);" style="font-size:11.5px; padding:3px 9px;">🗂️ Editorial Desk</button>`
+          : "");
     const googleBadge = u.googleLinked
-      ? `<span class="badge badge-blue" style="margin-left:6px;">🌐 Google Linked (${escapeHtml(u.googleEmail || u.email)})</span>`
-      : `<button class="btn btn-outline btn-sm" style="margin-left:6px; padding:2px 8px; font-size:11px;" onclick="openUserAccountModal()">🔗 Link Google Account</button>`;
+      ? `<span class="badge badge-blue" style="margin-left:5px;">🌐 Google Linked</span>`
+      : `<button class="btn btn-outline btn-sm" style="margin-left:5px; padding:2px 8px; font-size:11px;" onclick="openUserAccountModal('sync')">🔗 Link Google</button>`;
     banner.className = "workspace-context-banner no-print";
     banner.style.display = "flex";
     banner.innerHTML = `
       <div style="flex:1; min-width:280px;">
-        🧑‍🔬 <strong>Personal Research Workspace Active:</strong> Signed in as <strong>${escapeHtml(u.name || STATE.auth.name)}</strong> (<code>${escapeHtml(u.email)}</code>). You can add your own Calendar Events, Reference Papers, Crystal Structures (*.cif), and Weekly Reports. ${googleBadge}
+        🧑‍🔬 <strong>Researcher Workspace:</strong> <strong>${escapeHtml(u.name || STATE.auth.name)}</strong> ${roleBadgeHtml} ${googleBadge}
+        ${capHints.length ? `<span style="font-size:12px; color:#475569; margin-left:6px;">· ${escapeHtml(capHints.join(" · "))}</span>` : ""}
       </div>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <span style="font-size:11.5px; color:#475569;">🔒 <em>Academic CV is read-only (exclusive to Administrator)</em></span>
-        <button class="btn btn-outline btn-sm" onclick="openUserAccountModal()" style="font-size:11.5px; padding:3px 9px;">⚙️ Account Settings</button>
-        <button type="button" onclick="dismissWorkspaceBanner()" style="background:transparent; border:1px solid #cbd5e1; border-radius:6px; color:#64748b; font-size:13px; font-weight:700; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; margin-left:4px; line-height:1;" title="Dismiss this banner">✕</button>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        ${quickEdBtn}
+        <button class="btn btn-outline btn-sm" onclick="openUserAccountModal()" style="font-size:11.5px; padding:3px 9px;">👤 My Profile &amp; Permissions</button>
+        <button type="button" onclick="dismissWorkspaceBanner()" style="background:transparent; border:1px solid #cbd5e1; border-radius:6px; color:#64748b; font-size:13px; font-weight:700; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; margin-left:2px; line-height:1;" title="Dismiss this banner">✕</button>
       </div>
     `;
     return;
@@ -4806,13 +4884,19 @@ function renderAuthHeader() {
       ? `<div class="google-mini-avatar" style="background:#2563eb; overflow:hidden; padding:0;"><img src="${escapeHtml(STATE.auth.picture)}" alt="" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; border-radius:50%;" /></div>`
       : `<div class="google-mini-avatar" style="background:#2563eb;">${escapeHtml(initial)}</div>`;
     const gTag = STATE.auth.googleLinked ? `<span title="Authenticated & Synced via Google OAuth 2.0 (${escapeHtml(STATE.auth.googleEmail || STATE.auth.email)})" style="color:#fde047;">🌐</span>` : "";
+    const rbacRoleNow = (window.UserRbacEngine && typeof window.UserRbacEngine.getActiveEffectivePermissions === "function")
+      ? window.UserRbacEngine.getActiveEffectivePermissions().role
+      : null;
+    const roleChipHdr = rbacRoleNow
+      ? `<span class="hdr-role-chip" style="background:rgba(251,191,36,0.18); color:#fde68a; border:1px solid rgba(251,191,36,0.38); border-radius:999px; padding:1px 7px; font-size:10.5px; font-weight:700; margin-left:4px;">${escapeHtml(rbacRoleNow.shortLabel || rbacRoleNow.label)}</span>`
+      : "";
     if (badge) {
-      badge.innerHTML = `<span style="color:#2563eb; font-weight:700;">● Personal Account (${escapeHtml(STATE.auth.email)})</span>`;
+      badge.innerHTML = `<span style="color:#2563eb; font-weight:700;">● ${escapeHtml(rbacRoleNow ? rbacRoleNow.label : "Personal Account")} (${escapeHtml(STATE.auth.email)})</span>`;
     }
     bar.innerHTML = `
-      <div class="user-pill" onclick="openUserAccountModal()" title="Click to manage your personal account & Google linking">
+      <div class="user-pill" onclick="openUserAccountModal()" title="Click to inspect your Researcher Profile, Role, Permissions &amp; Google Sync">
         ${avatarHtml}
-        <span>👤 <strong>${escapeHtml(STATE.auth.name)}</strong> (<code>${escapeHtml(STATE.auth.email)}</code>) ${gTag}</span>
+        <span>👤 <strong>${escapeHtml(STATE.auth.name)}</strong>${roleChipHdr} ${gTag}</span>
       </div>
       <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.08); color:#e2e8f0; border-color:#475569; padding:4px 10px; font-size:12px;" onclick="openUserAccountModal()">⚙️ My Account</button>
       <button class="btn btn-outline btn-sm btn-logout" style="background:#1e293b; color:#fca5a5; border-color:#334155; padding:4px 10px; font-size:12px;" onclick="signOutUser()" title="Log out">Log out</button>
@@ -4840,6 +4924,9 @@ function renderAuthHeader() {
         Sign in with Google
       </button>
     `;
+  }
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.applyActiveRbacToDom === "function") {
+    window.UserRbacEngine.applyActiveRbacToDom();
   }
 }
 
@@ -6865,6 +6952,13 @@ function completeOwnerLogin(email, name, picture) {
 }
 
 function completePersonalUserLogin(userObj, loginMethod = "Account") {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.checkLoginAllowed === "function") {
+    const chk = window.UserRbacEngine.checkLoginAllowed(userObj);
+    if (!chk.allowed) {
+      showToast(`🔒 ${chk.message || "Your account is currently not permitted to sign in."}`, "error");
+      return;
+    }
+  }
   const nowStr = getGmt9NowStr();
   const normEmail = normalizeEmail(userObj.email);
   removeDeletedUserTombstone(normEmail);
@@ -6983,6 +7077,9 @@ function refreshAllWorkspaceViews() {
   if (typeof renderMonthlyCalendar === "function") renderMonthlyCalendar();
   if (typeof renderProfile === "function") renderProfile(STATE.profile);
   if (typeof renderAcademicCvSheet === "function") renderAcademicCvSheet(STATE.profile);
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.applyActiveRbacToDom === "function") {
+    window.UserRbacEngine.applyActiveRbacToDom();
+  }
   if (typeof renderNewsTab === "function") renderNewsTab();
   if (typeof window.onDftAuthStateChanged === "function") {
     window.onDftAuthStateChanged();
@@ -6998,10 +7095,36 @@ function refreshAllWorkspaceViews() {
 }
 
 // ============================================================================
-// Personal User Account Settings & Google Account Linking Modal
+// Personal User Account, Role, Permissions & Google Linking Hub (v386)
 // ============================================================================
 
-function openUserAccountModal() {
+function switchUserAccountTab(tabName = "profile") {
+  const valid = ["profile", "permissions", "sync"].includes(tabName) ? tabName : "profile";
+  document.querySelectorAll("#ua-tabs-bar .uam-pro-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-ua-tab") === valid);
+  });
+  ["profile", "permissions", "sync"].forEach(k => {
+    const pane = document.getElementById(`ua-pane-${k}`);
+    if (pane) pane.classList.toggle("active", k === valid);
+  });
+}
+window.switchUserAccountTab = switchUserAccountTab;
+
+function _formatUaPermValueBadge(item, val) {
+  if (item.type === "bool") {
+    return val
+      ? `<span class="badge badge-green" style="font-size:10.5px;">✓ Enabled</span>`
+      : `<span class="badge badge-slate" style="font-size:10.5px; opacity:0.8;">✕ Restricted</span>`;
+  }
+  const opt = (item.options || []).find(o => o.value === val);
+  const lbl = opt ? opt.label : String(val || "None");
+  if (val === "none") return `<span class="badge badge-slate" style="font-size:10.5px; opacity:0.8;">✕ ${escapeHtml(lbl)}</span>`;
+  if (val === "publish" || val === "assign_tasks" || val === "write") return `<span class="badge badge-green" style="font-size:10.5px;">✓ ${escapeHtml(lbl)}</span>`;
+  if (val === "draft" || val === "review_group") return `<span class="badge badge-amber" style="font-size:10.5px;">★ ${escapeHtml(lbl)}</span>`;
+  return `<span class="badge badge-blue" style="font-size:10.5px;">● ${escapeHtml(lbl)}</span>`;
+}
+
+function openUserAccountModal(initialTab = "profile") {
   if (!STATE.auth || !STATE.auth.isLoggedIn) {
     if (typeof openAuthModal === "function") openAuthModal("signin");
     return;
@@ -7013,7 +7136,6 @@ function openUserAccountModal() {
   const email = normalizeEmail(STATE.auth.email);
   if (!email) return;
 
-  // Ensure active email is never marked as deleted
   removeDeletedUserTombstone(email);
 
   if (!STATE.usersRegistry || typeof STATE.usersRegistry !== "object") {
@@ -7027,7 +7149,7 @@ function openUserAccountModal() {
       email: email,
       name: STATE.auth.name || "Researcher",
       affiliation: STATE.auth.affiliation || "Sungkyunkwan University (SKKU)",
-      academicRole: STATE.auth.academicRole || "Researcher",
+      academicRole: STATE.auth.academicRole || "PhD Student",
       status: "Active",
       emailVerified: true,
       authProvider: STATE.auth.googleLinked ? "Email + Google Linked" : "Verified Email",
@@ -7059,21 +7181,195 @@ function openUserAccountModal() {
     persistUsersRegistryLocal();
   }
 
+  const rbac = window.UserRbacEngine;
+  const groups = typeof getGroupsForUserEmail === "function" ? getGroupsForUserEmail(email) : [];
+  const ev = rbac ? rbac.evaluateUserPermissions(u, groups) : null;
+  const roleObj = ev ? ev.role : { label: u.academicRole || "Researcher", color: "teal", rank: 50, description: "" };
+  const eff = ev ? ev.effective : {};
+  const stInfo = rbac ? rbac.getEffectiveAccountStatus(u) : { label: u.status || "Active", color: "green", detail: "" };
+  const sp = rbac ? rbac.computeStorageProfile(u, groups) : { usedKB: 0, quotaKB: 512, pct: 0, level: "ok" };
+  const cmp = rbac ? rbac.computeUserQuickCompliance(u, groups) : { status: "Pending", label: "Pending" };
+
+  // 1) Header Identity
+  const avatarBox = document.getElementById("ua-avatar-box");
+  if (avatarBox) {
+    const pic = u.picture || STATE.auth.picture || "";
+    const initChar = (u.name || STATE.auth.name || email || "U").trim().charAt(0).toUpperCase();
+    avatarBox.innerHTML = pic
+      ? `<img src="${escapeHtml(pic)}" alt="" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; border-radius:50%;" />`
+      : escapeHtml(initChar);
+  }
+  const hName = document.getElementById("ua-header-name");
+  if (hName) hName.textContent = u.name || STATE.auth.name || "Researcher";
+  const hEmail = document.getElementById("ua-header-email");
+  if (hEmail) hEmail.textContent = u.email || email;
+  const rBadge = document.getElementById("ua-role-badge");
+  if (rBadge) {
+    rBadge.className = `badge badge-${roleObj.color || "teal"}`;
+    rBadge.textContent = roleObj.label;
+  }
+  const sBadge = document.getElementById("ua-status-badge");
+  if (sBadge) {
+    sBadge.className = `badge badge-${stInfo.color || "green"}`;
+    sBadge.textContent = stInfo.label + (u.expiresAt ? ` · Exp ${u.expiresAt}` : "");
+  }
+  const pBadge = document.getElementById("ua-provider-badge");
+  if (pBadge) {
+    pBadge.textContent = u.authProvider || (u.googleLinked ? "Google OAuth 2.0" : "Verified Email");
+  }
+
+  // Force password change alert
+  const fpwAlert = document.getElementById("ua-force-pw-alert");
+  if (fpwAlert) fpwAlert.style.display = u.forcePasswordChange ? "block" : "none";
+
+  // 2) Governance Summary Grid
+  const govHost = document.getElementById("ua-governance-grid");
+  if (govHost) {
+    const mentorEm = normalizeEmail(u.mentorEmail || "");
+    let mentorDisplay = "Not Assigned";
+    if (mentorEm) {
+      if (mentorEm === OWNER_GOOGLE_EMAIL) {
+        mentorDisplay = `${(STATE.profile && STATE.profile.full_name) || "Vu Tien Lam"} (PI)`;
+      } else if (STATE.usersRegistry[mentorEm]) {
+        mentorDisplay = STATE.usersRegistry[mentorEm].name || mentorEm;
+      } else {
+        mentorDisplay = mentorEm;
+      }
+    }
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const groupsHtml = groups.length > 0
+      ? groups.map(g => {
+          const cfg = g.groupReportConfig;
+          const sched = cfg && cfg.enabled !== false
+            ? ` · ${dayNames[Number(cfg.deadlineDay) || 5]} ${cfg.deadlineTimeKst || "17:00"}`
+            : "";
+          return `<span class="badge badge-amber" style="font-size:10.5px; margin:1px 3px 1px 0;">🏷️ ${escapeHtml(g.name)}${escapeHtml(sched)}</span>`;
+        }).join("")
+      : `<span style="color:var(--text-muted); font-size:11.8px;">No group assigned</span>`;
+    const cmpCls = cmp.status === "Submitted" ? "badge-green" : (cmp.status === "Excused" ? "badge-blue" : "badge-amber");
+
+    govHost.innerHTML = `
+      <div class="uam-gov-card">
+        <div class="uam-gov-lbl">Assigned Lab Role</div>
+        <div style="margin-top:3px;"><span class="badge badge-${escapeHtml(roleObj.color || "teal")}" style="font-size:11px;">${escapeHtml(roleObj.label)}</span></div>
+        <div class="uam-gov-sub">${escapeHtml(roleObj.description || "Standard researcher workspace access.")}</div>
+      </div>
+      <div class="uam-gov-card">
+        <div class="uam-gov-lbl">Supervisor / Lab Mentor</div>
+        <div class="uam-gov-val">${escapeHtml(mentorDisplay)}</div>
+        <div class="uam-gov-sub">${mentorEm ? `<code>${escapeHtml(mentorEm)}</code>` : "Assigned via Lab Admin"}</div>
+      </div>
+      <div class="uam-gov-card">
+        <div class="uam-gov-lbl">Research Groups &amp; Deadlines</div>
+        <div style="margin-top:3px; display:flex; flex-wrap:wrap; gap:3px;">${groupsHtml}</div>
+      </div>
+      <div class="uam-gov-card">
+        <div class="uam-gov-lbl">Weekly Report &amp; Account Dates</div>
+        <div style="margin-top:3px;"><span class="badge ${cmpCls}" style="font-size:10.8px;">📋 ${escapeHtml(cmp.label)}</span></div>
+        <div class="uam-gov-sub">Joined: ${escapeHtml((u.registeredAt || "—").slice(0, 10))} · Last login: ${escapeHtml((u.lastLoginAt || "—").slice(0, 16))}</div>
+      </div>
+    `;
+  }
+
+  // 3) Workspace Metrics & Storage Quota Card
+  const storageHost = document.getElementById("ua-storage-card");
+  if (storageHost) {
+    const ws = u.workspace || {};
+    const pCnt = Array.isArray(ws.papers) ? ws.papers.length : 0;
+    const sCnt = Array.isArray(ws.structures) ? ws.structures.length : 0;
+    const eCnt = Array.isArray(ws.schedule) ? ws.schedule.length : 0;
+    const rCnt = (Array.isArray(ws.expReportRows) ? ws.expReportRows.length : 0) + (Array.isArray(ws.litReportRows) ? ws.litReportRows.length : 0);
+    const quizAttempts = (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts))
+      ? STATE.masterData.dft_quiz_attempts.filter(a => normalizeEmail(a.email) === email).length
+      : 0;
+    const myDraftsCnt = (typeof loadNewsArticles === "function" ? loadNewsArticles() : [])
+      .filter(a => normalizeEmail(a.submitted_by_email) === email).length;
+    const barColor = sp.level === "crit" ? "#dc2626" : (sp.level === "warn" ? "#d97706" : "#16a34a");
+    storageHost.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:7px;">
+        <span style="font-weight:700; font-size:12.5px; color:var(--text-main);">💾 Personal Workspace &amp; Storage Quota</span>
+        <span style="font-size:11.8px; font-weight:700; color:${barColor};">${sp.usedKB.toFixed(1)} KB / ${sp.quotaKB} KB (${sp.pct.toFixed(1)}%)</span>
+      </div>
+      <div style="height:6px; background:var(--border-color); border-radius:999px; overflow:hidden; margin-bottom:9px;">
+        <div style="height:100%; width:${Math.min(100, Math.max(2, sp.pct))}%; background:${barColor}; border-radius:999px;"></div>
+      </div>
+      <div class="uam-metrics-strip">
+        <span>📚 <strong>${pCnt}</strong> Papers</span>
+        <span>💎 <strong>${sCnt}</strong> Structures</span>
+        <span>📅 <strong>${eCnt}</strong> Events</span>
+        <span>📽️ <strong>${rCnt}</strong> Report Rows</span>
+        <span>🎓 <strong>${quizAttempts}</strong> Quizzes</span>
+        ${(eff.editorial_desk === "draft" || eff.editorial_desk === "publish" || myDraftsCnt > 0) ? `<span>📝 <strong>${myDraftsCnt}</strong> Blog Submissions</span>` : ""}
+      </div>
+    `;
+  }
+
+  // 4) Editable Form Fields
   const nameInp = document.getElementById("ua-name-input");
   if (nameInp) nameInp.value = u.name || STATE.auth.name || "";
-
   const emailInp = document.getElementById("ua-email-input");
   if (emailInp) emailInp.value = u.email || email;
-
   const affInp = document.getElementById("ua-affiliation-input");
   if (affInp) affInp.value = u.affiliation || STATE.auth.affiliation || "";
-
   const roleInp = document.getElementById("ua-role-input");
-  if (roleInp) roleInp.value = u.academicRole || STATE.auth.academicRole || "Researcher";
-
+  if (roleInp) roleInp.value = roleObj.label || u.academicRole || "Researcher";
   const passInp = document.getElementById("ua-new-password-input");
   if (passInp) passInp.value = "";
 
+  // 5) Tab 2: Live Permissions Matrix + Dynamic Quick Shortcuts
+  const permSumHost = document.getElementById("ua-permissions-summary-host");
+  const permShortHost = document.getElementById("ua-permissions-shortcuts-host");
+  const permMatHost = document.getElementById("ua-permissions-matrix-host");
+  if (rbac && ev && permSumHost && permMatHost) {
+    permSumHost.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 12px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:9px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <strong style="font-size:13.2px; color:var(--text-main);">Role Template:</strong>
+            <span class="badge badge-${escapeHtml(roleObj.color || "teal")}">${escapeHtml(roleObj.label)}</span>
+            ${ev.overrideCount > 0 ? `<span class="badge badge-amber" style="font-size:10.5px;">${ev.overrideCount} Admin Override${ev.overrideCount === 1 ? "" : "s"}</span>` : ""}
+          </div>
+          <div style="font-size:11.6px; color:var(--text-secondary); margin-top:3px;">${escapeHtml(roleObj.description || "")}</div>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-muted); text-align:right;">
+          Quota: <strong>${sp.quotaKB} KB</strong>
+        </div>
+      </div>
+    `;
+    if (permShortHost) {
+      const shortcuts = [];
+      if (eff.editorial_desk === "draft") {
+        shortcuts.push(`<button type="button" class="btn btn-primary btn-xs" onclick="closeModal('user-account-modal'); switchTabByName('news'); setTimeout(() => openNewsEditorModal(), 80);">✍️ Submit Blog Draft →</button>`);
+        shortcuts.push(`<button type="button" class="btn btn-outline btn-xs" onclick="closeModal('user-account-modal'); switchTabByName('news'); setTimeout(() => setNewsViewMode('desk'), 80);">📝 View My Drafts</button>`);
+      } else if (eff.editorial_desk === "publish") {
+        shortcuts.push(`<button type="button" class="btn btn-primary btn-xs" onclick="closeModal('user-account-modal'); switchTabByName('news'); setTimeout(() => setNewsViewMode('desk'), 80);">🗂️ Open Editorial Desk →</button>`);
+      }
+      if (eff.reports_quizzes && eff.reports_quizzes !== "none") {
+        shortcuts.push(`<button type="button" class="btn btn-outline btn-xs" onclick="closeModal('user-account-modal'); switchTabByName('weekly-report');">📽️ Weekly Reports →</button>`);
+      }
+      if (eff.calendar_sync && eff.calendar_sync !== "none") {
+        shortcuts.push(`<button type="button" class="btn btn-outline btn-xs" onclick="closeModal('user-account-modal'); switchTabByName('calendar');">📅 Research Calendar →</button>`);
+      }
+      permShortHost.innerHTML = shortcuts.join("");
+      permShortHost.style.display = shortcuts.length ? "flex" : "none";
+    }
+    permMatHost.innerHTML = rbac.PERMISSION_GROUPS.flatMap(g => g.items).map(item => {
+      const val = eff[item.key];
+      const src = ev.sources && ev.sources[item.key];
+      const srcLabel = src ? (src.origin === "user" ? "Custom Override" : (src.origin === "group" ? `Group: ${src.source}` : "Role Default")) : "Role Default";
+      return `
+        <div class="uam-perm-item">
+          <div style="min-width:0;">
+            <div style="font-size:12px; font-weight:600; color:var(--text-main);">${escapeHtml(item.label)}</div>
+            <div style="font-size:10.3px; color:var(--text-muted); margin-top:1px;">${escapeHtml(srcLabel)}</div>
+          </div>
+          <div style="flex-shrink:0;">${_formatUaPermValueBadge(item, val)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // 6) Tab 3: Google Sync & Recent Activity Log
   const gEmailInp = document.getElementById("ua-google-email-input");
   if (gEmailInp) gEmailInp.value = u.googleEmail || (u.googleLinked ? (u.email || email) : "");
 
@@ -7088,10 +7384,26 @@ function openUserAccountModal() {
     }
   }
 
-  const modal = document.getElementById("user-account-modal");
-  if (modal) {
-    modal.classList.add("open");
+  const actHost = document.getElementById("ua-activity-log-list");
+  if (actHost) {
+    const logs = Array.isArray(u.activityLog) ? u.activityLog.slice(0, 15) : [];
+    actHost.innerHTML = logs.length > 0
+      ? logs.map(entry => `
+          <div class="uam-act-row">
+            <span class="badge badge-slate" style="font-size:10px; flex-shrink:0;">${escapeHtml(entry.category || "System")}</span>
+            <div style="flex:1; min-width:0;">
+              <strong style="font-size:12px; color:var(--text-main);">${escapeHtml(entry.action || "Activity")}</strong>
+              ${entry.detail ? `<span style="font-size:11.5px; color:var(--text-secondary);"> — ${escapeHtml(entry.detail)}</span>` : ""}
+            </div>
+            <span style="font-size:10.8px; color:var(--text-muted); white-space:nowrap;">${escapeHtml((entry.timestamp || "").slice(0, 16))}</span>
+          </div>
+        `).join("")
+      : `<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:12px;">No activity recorded yet.</div>`;
   }
+
+  switchUserAccountTab(initialTab);
+  const modal = document.getElementById("user-account-modal");
+  if (modal) modal.classList.add("open");
 }
 
 async function saveUserAccountSettings() {
@@ -7110,7 +7422,6 @@ async function saveUserAccountSettings() {
 
   const newName = (document.getElementById("ua-name-input")?.value || "").trim();
   const newAff = (document.getElementById("ua-affiliation-input")?.value || "").trim();
-  const newRole = (document.getElementById("ua-role-input")?.value || "").trim();
   const newPass = (document.getElementById("ua-new-password-input")?.value || "").trim();
 
   if (!newName) {
@@ -7120,18 +7431,18 @@ async function saveUserAccountSettings() {
 
   u.name = newName;
   u.affiliation = newAff;
-  u.academicRole = newRole;
+  // Note: Academic Role & RBAC permissions are governed by Lab Admin (never overwritten by user self-edit)
   if (newPass) {
     u.passwordPlainHint = newPass;
     u.passwordHash = await hashPasswordSha256(newPass);
+    u.forcePasswordChange = false;
   }
 
   STATE.auth.name = newName;
   STATE.auth.affiliation = newAff;
-  STATE.auth.academicRole = newRole;
   localStorage.setItem("matsci_admin_session_v4", JSON.stringify(STATE.auth));
 
-  recordUserActivity("Account", "Updated Profile Settings", `Name: ${newName}, Affiliation: ${newAff}`);
+  recordUserActivity("Account", "Updated Profile Settings", `Name: ${newName}, Affiliation: ${newAff}${newPass ? ", Password updated" : ""}`);
   persistUsersRegistryLocal();
   saveStaticDb();
   renderAuthHeader();
@@ -10891,6 +11202,13 @@ function formatGcalIsoToKstParts(rawIso, fallbackTime = "09:00") {
 
 async function syncWithGoogleCalendarApi(options = {}) {
   const { silent = false } = (typeof options === "object" && options) ? options : {};
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canWriteCalendar === "function" && !window.UserRbacEngine.canWriteCalendar()) {
+    if (!silent) {
+      const rLbl = window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+      showToast(`👁️ Google Calendar write/sync is disabled for your current role (${rLbl}).`, "warn");
+    }
+    return;
+  }
   if (!STATE.auth || !STATE.auth.isLoggedIn) {
     if (!silent) {
       showToast("Please sign in with your Google account first to sync your Google Calendar.", "info");
@@ -16976,6 +17294,11 @@ function downloadCurrentPoscar() {
 }
 
 function downloadCifByObject(s) {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canExportData === "function" && !window.UserRbacEngine.canExportData()) {
+    const rLbl = window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+    showToast(`🔒 CIF file export is restricted for your current role (${rLbl}).`, "warn");
+    return;
+  }
   if (!s) return;
   const formula = s.chemical_formula || s.formula || "Crystal";
   const sid = s.structural_id || _formatStructuralIdNum(s.id || 1);
@@ -17966,6 +18289,11 @@ function syncEventToParticipantsWorkspaces(eventObj, options = {}) {
 
 function openScheduleModal(itemId = null, prefillDate = null, prefillStartTime = null, prefillEndTime = null) {
   if (!requireAdminAuth()) return;
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canWriteCalendar === "function" && !window.UserRbacEngine.canWriteCalendar()) {
+    const rLbl = window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+    showToast(`👁️ Research Calendar is Read-Only for your role (${rLbl}).`, "warn");
+    return;
+  }
   const modal = document.getElementById("schedule-modal");
   const catMgrBox = document.getElementById("sm-cat-manager-box");
   if (catMgrBox) catMgrBox.style.display = "none";
@@ -18158,6 +18486,10 @@ async function saveScheduleFromModal() {
 }
 async function cycleScheduleStatus(id) {
   if (!requireAdminAuth()) return;
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canWriteCalendar === "function" && !window.UserRbacEngine.canWriteCalendar()) {
+    showToast("👁️ Research Calendar is Read-Only for your current role.", "warn");
+    return;
+  }
   const s = STATE.schedule.find(x => x.id === id);
   if (!s) return;
   if ((s._sharedFromAdmin || s._isParticipantSync) && !isStrictAdminSession()) {
@@ -18186,6 +18518,10 @@ async function cycleScheduleStatus(id) {
 
 async function deleteScheduleItem(id) {
   if (!requireAdminAuth()) return;
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canWriteCalendar === "function" && !window.UserRbacEngine.canWriteCalendar()) {
+    showToast("👁️ Research Calendar is Read-Only for your current role.", "warn");
+    return;
+  }
   const s = STATE.schedule.find(x => x.id === id);
   if (s && (s._sharedFromAdmin || s._isParticipantSync) && !isStrictAdminSession()) {
     showToast("This is a synced/shared calendar event (Read-Only).", "info");
@@ -34603,9 +34939,35 @@ function matchesNewsCategoryFilter(category, filterKey) {
   return c.includes(k);
 }
 
+function _newsEdLevel() {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.getEditorialPermissionLevel === "function") {
+    return window.UserRbacEngine.getEditorialPermissionLevel();
+  }
+  return (typeof isStrictAdminSession === "function" && isStrictAdminSession()) ? "publish" : "none";
+}
+function _newsCanPublish() {
+  return _newsEdLevel() === "publish";
+}
+function _newsCanDraft() {
+  const lv = _newsEdLevel();
+  return lv === "draft" || lv === "publish";
+}
+function _newsCanEditArticle(article) {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canEditNewsArticle === "function") {
+    return window.UserRbacEngine.canEditNewsArticle(article);
+  }
+  return typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+}
+function _newsCanDeleteArticle(article) {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.canDeleteNewsArticle === "function") {
+    return window.UserRbacEngine.canDeleteNewsArticle(article);
+  }
+  return typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+}
+
 function setNewsViewMode(mode) {
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  NEWS_STATE.viewMode = (mode === "desk" && isAdmin) ? "desk" : "magazine";
+  const canDesk = _newsCanDraft();
+  NEWS_STATE.viewMode = (mode === "desk" && canDesk) ? "desk" : "magazine";
   const btnMag = document.getElementById("news-view-btn-magazine");
   const btnDesk = document.getElementById("news-view-btn-desk");
   if (btnMag) btnMag.classList.toggle("active", NEWS_STATE.viewMode === "magazine");
@@ -34674,33 +35036,56 @@ function renderNewsTab(renderOpts = {}) {
     fetchNewsViewsCloud(false);
   }
 
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  const showAdminEl = (id, displayVal = "inline-flex") => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = isAdmin ? displayVal : "none";
-  };
-  showAdminEl("news-new-article-btn", "inline-flex");
-  showAdminEl("news-import-word-btn", "inline-flex");
-  showAdminEl("news-special-issues-btn", "inline-flex");
-  showAdminEl("news-view-switcher", "inline-flex");
-  showAdminEl("news-status-filter", "inline-block");
+  const isStrictAdm = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+  const edLevel = _newsEdLevel();
+  const canPublish = edLevel === "publish";
+  const isDraftOnly = edLevel === "draft";
+  const canDraft = canPublish || isDraftOnly;
+  const activeEm = normalizeEmail(STATE.auth && STATE.auth.email);
 
-  if (!isAdmin && NEWS_STATE.viewMode === "desk") {
+  const setElVis = (id, show, displayVal = "inline-flex") => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show ? displayVal : "none";
+  };
+  setElVis("news-new-article-btn", canDraft, "inline-flex");
+  setElVis("news-import-word-btn", canDraft, "inline-flex");
+  setElVis("news-special-issues-btn", canPublish, "inline-flex");
+  setElVis("news-view-switcher", canDraft, "inline-flex");
+  setElVis("news-status-filter", canDraft, "inline-block");
+
+  const allArticles = loadNewsArticles();
+  const myDraftCount = isDraftOnly && activeEm
+    ? allArticles.filter(a => String(a.status || "").toLowerCase() === "draft" && normalizeEmail(a.submitted_by_email) === activeEm).length
+    : 0;
+  const newStoryBtn = document.getElementById("news-new-article-btn");
+  if (newStoryBtn) {
+    newStoryBtn.textContent = isDraftOnly ? "✍️ + Submit Draft" : "✍️ + New Story";
+    newStoryBtn.title = isDraftOnly
+      ? "Compose & submit a blog draft for PI / Editorial Desk approval"
+      : "Compose & publish a new story, news dispatch, or scientific article";
+  }
+
+  if (!canDraft && NEWS_STATE.viewMode === "desk") {
     NEWS_STATE.viewMode = "magazine";
   }
   const btnMag = document.getElementById("news-view-btn-magazine");
   const btnDesk = document.getElementById("news-view-btn-desk");
   if (btnMag) btnMag.classList.toggle("active", NEWS_STATE.viewMode === "magazine");
-  if (btnDesk) btnDesk.classList.toggle("active", NEWS_STATE.viewMode === "desk");
+  if (btnDesk) {
+    btnDesk.classList.toggle("active", NEWS_STATE.viewMode === "desk");
+    btnDesk.textContent = isDraftOnly ? `📝 My Drafts${myDraftCount > 0 ? ` (${myDraftCount})` : ""}` : "🗂️ Editorial Desk";
+  }
 
   const settings = loadNewsSettings();
   const regularIssues = loadNewsRegularIssues();
   const specialIssues = loadNewsSpecialIssues();
-  const allArticles = loadNewsArticles();
 
-  const visiblePool = isAdmin
+  const visiblePool = canPublish
     ? allArticles
-    : allArticles.filter(a => String(a.status || "").toLowerCase() === "published");
+    : (isDraftOnly && activeEm
+        ? allArticles.filter(a => String(a.status || "").toLowerCase() === "published" || (String(a.status || "").toLowerCase() === "draft" && normalizeEmail(a.submitted_by_email) === activeEm))
+        : allArticles.filter(a => String(a.status || "").toLowerCase() === "published"));
+  const isAdmin = canPublish;
 
   // Compute contiguous publication index over the active visible pool (zero gaps!)
   const pubIndex = buildNewsPublicationIndex(visiblePool, specialIssues, settings, regularIssues);
@@ -34781,7 +35166,7 @@ function renderNewsTab(renderOpts = {}) {
   if (NEWS_STATE.currentCategory && NEWS_STATE.currentCategory !== "all") {
     filtered = filtered.filter(a => matchesNewsCategoryFilter(a.category, NEWS_STATE.currentCategory));
   }
-  if (isAdmin && NEWS_STATE.statusFilter && NEWS_STATE.statusFilter !== "all") {
+  if (canDraft && NEWS_STATE.statusFilter && NEWS_STATE.statusFilter !== "all") {
     if (NEWS_STATE.statusFilter === "published") {
       filtered = filtered.filter(a => String(a.status || "").toLowerCase() === "published");
     } else if (NEWS_STATE.statusFilter === "draft") {
@@ -34832,8 +35217,8 @@ function renderNewsTab(renderOpts = {}) {
     activeFilterBar.innerHTML = "";
   }
 
-  // Admin Editorial Desk Mode
-  if (isAdmin && NEWS_STATE.viewMode === "desk") {
+  // Editorial Desk / My Drafts Mode
+  if (canDraft && NEWS_STATE.viewMode === "desk") {
     container.style.display = "none";
     if (emptyState) emptyState.style.display = "none";
     if (deskContainer) {
@@ -35048,13 +35433,18 @@ function renderNewsTab(renderOpts = {}) {
                   🔗 Share
                 </button>
               </div>
-              ${isAdmin ? `
+              ${canPublish ? `
                 <div class="news-card-admin-actions">
                   <button type="button" class="news-action-icon-btn ${featuredLead.is_featured ? "is-pinned" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(featuredLead.id)}', event)" title="${featuredLead.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${featuredLead.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e; font-weight:700;" : ""}">${featuredLead.is_featured ? "★ Pinned" : "☆ Pin"}</button>
                   <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(featuredLead.id)}')" title="Edit story">✏️ Edit</button>
                   <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(featuredLead.id)}')" title="Delete story">🗑️</button>
                 </div>
-              ` : ""}
+              ` : (_newsCanEditArticle(featuredLead) ? `
+                <div class="news-card-admin-actions">
+                  <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(featuredLead.id)}')" title="Edit your draft">✏️ Edit Draft</button>
+                  <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(featuredLead.id)}')" title="Delete your draft">🗑️</button>
+                </div>
+              ` : "")}
             </div>
           </div>
         </article>
@@ -35120,21 +35510,30 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
     const meta = idx.get(String(article.id));
     const badgeClass = getCategoryBadgeClass(article.category);
     const isDraft = String(article.status || "").toLowerCase() === "draft";
+    const activeEmCard = normalizeEmail(STATE.auth && STATE.auth.email);
+    const isMySubmittedDraft = isDraft && activeEmCard && normalizeEmail(article.submitted_by_email) === activeEmCard;
     const statusBadge = isDraft
-      ? `<span class="news-card-status-badge status-badge-draft">Draft</span>`
+      ? `<span class="news-card-status-badge status-badge-draft">${isMySubmittedDraft ? "📝 My Draft · Pending Review" : (article.submitted_by_name ? `📨 Draft by ${escapeHtml(article.submitted_by_name)}` : "Draft")}</span>`
       : `<span class="news-card-status-badge status-badge-published">Published</span>`;
 
     const citationPill = meta
       ? `<span class="mag-blog-citation-note">${escapeHtml(meta.blogCitationLine)}</span>`
       : `<span class="mag-blog-citation-note">Lam's Blog 1, Blog number: 1</span>`;
 
+    const canEditThisCard = _newsCanEditArticle(article);
     const adminActionsHtml = isAdmin ? `
       <div class="news-card-admin-actions" style="margin-left:auto;">
+        ${isDraft ? `<button type="button" class="news-action-icon-btn" style="background:#ecfdf5; border-color:#86efac; color:#166534; font-weight:700;" onclick="event.stopPropagation(); toggleNewsArticleStatus('${escapeHtml(article.id)}')" title="Approve and publish this draft live">🚀 Publish</button>` : ""}
         <button type="button" class="news-action-icon-btn ${article.is_featured ? "is-pinned" : ""}" onclick="toggleNewsArticleFeatured('${escapeHtml(article.id)}', event)" title="${article.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${article.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e; font-weight:700;" : ""}">${article.is_featured ? "★ Pinned" : "☆ Pin"}</button>
         <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit post">✏️ Edit</button>
         <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete post">🗑️ Delete</button>
       </div>
-    ` : "";
+    ` : (canEditThisCard ? `
+      <div class="news-card-admin-actions" style="margin-left:auto;">
+        <button type="button" class="news-action-icon-btn" onclick="event.stopPropagation(); openNewsEditorModal('${escapeHtml(article.id)}')" title="Edit your draft">✏️ Edit Draft</button>
+        <button type="button" class="news-action-icon-btn btn-delete-article" onclick="event.stopPropagation(); deleteNewsArticle('${escapeHtml(article.id)}')" title="Delete your draft">🗑️ Delete</button>
+      </div>
+    ` : "");
 
     const thumbnailHtml = article.cover_image ? `
       <div class="news-vol-thumb-wrap" onclick="openNewsJournalModal('${escapeHtml(article.id)}')">
@@ -35183,10 +35582,82 @@ function renderVolumeArticlesHtml(articles, isAdmin, pubIndex = null) {
   }).join("");
 }
 
-// --- Admin Editorial Desk Dashboard (V189 — npj Continuous Numbering, No Issues) ---
+// --- Editorial Desk / My Drafts Dashboard (Role-Aware: Publish vs Draft Contributor) ---
 function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues, regularIssues, settings) {
   const desk = document.getElementById("news-editorial-desk-container");
   if (!desk) return;
+
+  const canPublish = _newsCanPublish();
+  const activeEm = normalizeEmail(STATE.auth && STATE.auth.email);
+
+  if (!canPublish) {
+    // Draft Contributor View (e.g. PhD Student / Postdoc with editorial_desk === "draft")
+    const myItems = allArticles.filter(a => activeEm && normalizeEmail(a.submitted_by_email) === activeEm);
+    const myDrafts = myItems.filter(a => String(a.status || "").toLowerCase() === "draft");
+    const myPublished = myItems.filter(a => String(a.status || "").toLowerCase() === "published");
+    const liveTotal = allArticles.filter(a => String(a.status || "").toLowerCase() === "published").length;
+    const roleLbl = window.UserRbacEngine ? (window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Contributor") : "Contributor";
+
+    const myRowsHtml = myItems.length > 0 ? myItems.map(a => {
+      const m = pubIndex.get(String(a.id));
+      const isPub = String(a.status || "").toLowerCase() === "published";
+      return `
+        <tr>
+          <td style="min-width:250px;">
+            <div class="mag-desk-headline" onclick="openNewsJournalModal('${escapeHtml(a.id)}')">${renderScientificTitleHtml(a.title)}</div>
+            <div style="font-size:11px; color:#786354; margin-top:3px;">${escapeHtml(a.category || "News")} ${m && isPub ? `· ${escapeHtml(m.blogCitationLine)}` : ""}</div>
+          </td>
+          <td style="white-space:nowrap;">
+            <span class="mag-desk-status-toggle ${isPub ? "is-pub" : "is-draft"}" style="cursor:default;">
+              ${isPub ? "🚀 Published Live" : "⏳ Pending Review (Draft)"}
+            </span>
+          </td>
+          <td style="white-space:nowrap; font-size:12px; color:#554433;">${escapeHtml(a.published_date || "—")}</td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex; gap:5px;">
+              <button type="button" class="news-action-icon-btn" onclick="openNewsJournalModal('${escapeHtml(a.id)}')" title="Preview / Read">👁️ Preview</button>
+              ${!isPub ? `<button type="button" class="news-action-icon-btn" onclick="openNewsEditorModal('${escapeHtml(a.id)}')" title="Edit Draft">✏️ Edit</button>` : ""}
+              ${!isPub ? `<button type="button" class="news-action-icon-btn btn-delete-article" onclick="deleteNewsArticle('${escapeHtml(a.id)}')" title="Delete Draft">🗑️</button>` : ""}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("") : `<tr><td colspan="4" style="text-align:center; padding:32px; color:#8c786a;">You haven't submitted any blog drafts yet. Click <strong>✍️ + Submit Draft</strong> above to compose a story or research highlight for PI / Editorial review!</td></tr>`;
+
+    desk.innerHTML = `
+      <div class="mag-desk-kpis">
+        <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#b45309;">${myDrafts.length}</div><div class="mag-desk-kpi-lbl">My Pending Drafts</div></div>
+        <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val" style="color:#166534;">${myPublished.length}</div><div class="mag-desk-kpi-lbl">Published by Me</div></div>
+        <div class="mag-desk-kpi-card"><div class="mag-desk-kpi-val">${liveTotal}</div><div class="mag-desk-kpi-lbl">Total Live Posts</div></div>
+      </div>
+
+      <div class="mag-desk-toolbar">
+        <div>
+          <div style="font-weight:800; font-size:14px; color:#2b1f17;">📝 My Blog Draft Submissions <span class="badge badge-amber" style="font-size:10.5px; margin-left:6px;">${escapeHtml(roleLbl)} · Draft Access</span></div>
+          <div style="font-size:11.8px; color:#786354; margin-top:2px;">Drafts you submit are synced to the PI / Editorial Desk for approval and publishing.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="triggerWordImport()">📥 Import .docx</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="openNewsEditorModal()">✍️ + Submit Draft</button>
+        </div>
+      </div>
+
+      <div class="mag-desk-table-wrap">
+        <table class="mag-desk-table">
+          <thead>
+            <tr>
+              <th>Headline &amp; Category</th>
+              <th>Review Status</th>
+              <th>Date</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>${myRowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
 
   const total = allArticles.length;
   const pubCount = allArticles.filter(a => String(a.status || "").toLowerCase() === "published").length;
@@ -35216,6 +35687,7 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px;">
             <span style="font-size:11px; color:#786354;">${(a.story_format === "journal" || (!a.story_format && /research article|computational|methodology/i.test(String(a.category || "")))) ? "📄 Article" : "📰 Blog"}</span>
             ${a.source_name ? `<span style="font-size:11px; color:#1d4ed8; font-weight:600;">${escapeHtml(a.source_name)}</span>` : ""}
+            ${a.submitted_by_name ? `<span class="badge badge-amber" style="font-size:10px; padding:1px 6px;">📨 Submitted by ${escapeHtml(a.submitted_by_name)}${a.submitted_by_role ? ` (${escapeHtml(a.submitted_by_role)})` : ""}</span>` : ""}
           </div>
         </td>
         <td>
@@ -35224,8 +35696,8 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
           </select>
         </td>
         <td style="white-space:nowrap;">
-          <button type="button" class="mag-desk-status-toggle ${isPub ? "is-pub" : "is-draft"}" onclick="toggleNewsArticleStatus('${escapeHtml(a.id)}')" title="Click to toggle Published / Draft">
-            ${isPub ? "🚀 Published" : "📝 Draft"}
+          <button type="button" class="mag-desk-status-toggle ${isPub ? "is-pub" : "is-draft"}" onclick="toggleNewsArticleStatus('${escapeHtml(a.id)}')" title="${isPub ? "Click to move to Draft" : "Click to Approve & Publish live"}">
+            ${isPub ? "🚀 Published" : "📝 Draft · Approve"}
           </button>
         </td>
         <td style="text-align:center;">
@@ -35288,7 +35760,7 @@ function renderNewsEditorialDesk(filtered, allArticles, pubIndex, specialIssues,
 }
 
 function quickAssignArticleCategory(articleId, nextCategory) {
-  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  if (!_newsCanPublish()) return;
   const articles = loadNewsArticles();
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
@@ -35304,7 +35776,7 @@ function quickAssignArticleCategory(articleId, nextCategory) {
 
 // --- Editorial Desk 1-Click Actions ---
 function toggleNewsArticleStatus(articleId) {
-  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  if (!_newsCanPublish()) return;
   const articles = loadNewsArticles();
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
@@ -35322,8 +35794,8 @@ function syncCurrentJournalPinButtons(articleId = null) {
   const activeId = articleId || (typeof NEWS_STATE !== "undefined" ? NEWS_STATE.currentJournalArticleId : null);
   const topBtn = document.getElementById("news-full-admin-pin-btn");
   const sideBtn = document.getElementById("news-sidebar-admin-pin-btn");
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  if (!isAdmin || !activeId || String(activeId) === "preview_temp") {
+  const canPub = _newsCanPublish();
+  if (!canPub || !activeId || String(activeId) === "preview_temp") {
     if (topBtn) topBtn.style.display = "none";
     if (sideBtn) sideBtn.style.display = "none";
     return;
@@ -35354,7 +35826,7 @@ function toggleNewsArticleFeatured(articleId, evt = null) {
     evt.stopPropagation();
     evt.preventDefault();
   }
-  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  if (!_newsCanPublish()) return;
   const articles = loadNewsArticles();
   const item = articles.find(a => String(a.id) === String(articleId));
   if (!item) return;
@@ -35431,7 +35903,7 @@ function cutNewRegularIssueAndRefresh(year) {
 }
 
 function duplicateNewsArticle(articleId) {
-  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) return;
+  if (!_newsCanPublish()) return;
   const articles = loadNewsArticles();
   const src = articles.find(a => String(a.id) === String(articleId));
   if (!src) return;
@@ -35458,8 +35930,8 @@ function duplicateNewsArticle(articleId) {
 
 // --- Blog & Auto-Numbering Settings Modal Controller (V189) ---
 function openSpecialIssuesModal(returnToEditor = false, editSiId = null, defaultTab = "settings") {
-  if (!(typeof isStrictAdminSession === "function" && isStrictAdminSession())) {
-    showToast("Admin session required to configure blog settings.", "warn");
+  if (!_newsCanPublish()) {
+    showToast("Editorial Publish permission required to configure blog settings.", "warn");
     return;
   }
   NEWS_STATE.returnToEditorAfterSi = Boolean(returnToEditor);
@@ -36627,9 +37099,8 @@ async function handleWordFileInput(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
 
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  if (!isAdmin) {
-    showToast("Admin session required to import Word manuscripts.", "warn");
+  if (!_newsCanDraft()) {
+    showToast("Editorial Draft or Publish permission required to import Word manuscripts.", "warn");
     return;
   }
 
@@ -37338,7 +37809,9 @@ function openNewsJournalModal(articleId, opts = {}) {
     } catch (e) {}
   }
 
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+  const canPublishReader = _newsCanPublish();
+  const canEditReader = _newsCanEditArticle(article);
+  const isAdmin = canPublishReader;
   const categoryName = (article.category || "Research Article");
   const doiStr = article.doi || `10.skku.matsci/news.${article.id}`;
   const keywordsList = (article.keywords || "").split(",").map(k => k.trim()).filter(Boolean);
@@ -37778,14 +38251,14 @@ function openNewsJournalModal(articleId, opts = {}) {
                 <button type="button" class="btn-nature-action" onclick="copyNewsShareLink('${escapeHtml(article.id)}')" title="Copy Direct Link">
                   🔗 Copy Link
                 </button>
-                ${isAdmin && String(article.id) !== "preview_temp" ? `
+                ${canPublishReader && String(article.id) !== "preview_temp" ? `
                   <button type="button" id="news-sidebar-admin-pin-btn" class="btn-nature-action" onclick="toggleCurrentJournalArticleFeatured()" title="${article.is_featured ? "Unpin from Front-Page Cover Story" : "Pin as Front-Page Cover Story"}" style="${article.is_featured ? "background:#fef3c7; border-color:#f59e0b; color:#92400e;" : ""}">
                     ${article.is_featured ? "★ Unpin from Cover" : "☆ Pin as Cover Story"}
                   </button>
                 ` : ""}
-                ${isAdmin ? `
-                  <button type="button" class="btn-nature-action btn-nature-admin-edit" onclick="editCurrentJournalArticle()" title="Edit in Composer">
-                    ✏️ Edit Post
+                ${canEditReader ? `
+                  <button type="button" class="btn-nature-action btn-nature-admin-edit" onclick="editCurrentJournalArticle()" title="${canPublishReader ? "Edit in Composer" : "Edit your draft"}">
+                    ${canPublishReader ? "✏️ Edit Post" : "✏️ Edit My Draft"}
                   </button>
                 ` : ""}
                 <button type="button" class="btn-nature-action btn-nature-all-articles" onclick="closeNewsFullArticleView()">
@@ -37846,7 +38319,10 @@ function openNewsJournalModal(articleId, opts = {}) {
   // 1. Populate primary full-page container
   if (fullPaperBody) fullPaperBody.innerHTML = fullPaperHtml;
   if (breadcrumb) breadcrumb.textContent = `${blogCitationLine} — ${stripScientificTitleToPlainText(article.title)}`;
-  if (fullEditBtn) fullEditBtn.style.display = isAdmin ? "inline-flex" : "none";
+  if (fullEditBtn) {
+    fullEditBtn.style.display = canEditReader ? "inline-flex" : "none";
+    fullEditBtn.textContent = canPublishReader ? "✏️ Edit Article" : "✏️ Edit Draft";
+  }
   if (typeof syncCurrentJournalPinButtons === "function") {
     syncCurrentJournalPinButtons(article.id);
   }
@@ -37865,7 +38341,7 @@ function openNewsJournalModal(articleId, opts = {}) {
   const modalBody = document.getElementById("journal-paper-body");
   if (modalBody) modalBody.innerHTML = fullPaperHtml;
   const editBtn = document.getElementById("journal-admin-edit-btn");
-  if (editBtn) editBtn.style.display = isAdmin ? "inline-flex" : "none";
+  if (editBtn) editBtn.style.display = canEditReader ? "inline-flex" : "none";
 }
 
 function closeNewsFullArticleView() {
@@ -38576,16 +39052,26 @@ function applyNewsStoryTemplate(tplKey) {
   showToast(`⚡ Applied "${t.category}" editorial template.`, "info");
 }
 
-// --- Admin WYSIWYG Rich Text Editor Modal ---
+// --- Role-Aware WYSIWYG Rich Text Editor Modal (Publishers + Draft Contributors) ---
 function openNewsEditorModal(articleId = null) {
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  if (!isAdmin) {
-    showToast("Admin session required to publish or edit articles.", "warn");
+  const edLevel = _newsEdLevel();
+  const canPublish = edLevel === "publish";
+  const isDraftOnly = edLevel === "draft";
+  if (!canPublish && !isDraftOnly) {
+    showToast("Editorial Desk permission (Draft or Publish) is required to compose blog stories.", "warn");
     return;
   }
 
   const modal = document.getElementById("news-editor-modal");
   if (!modal) return;
+
+  if (articleId) {
+    const preCheck = loadNewsArticles().find(a => String(a.id) === String(articleId));
+    if (preCheck && !_newsCanEditArticle(preCheck)) {
+      showToast("🔒 Your role only allows editing your own unpublished drafts.", "warn");
+      return;
+    }
+  }
 
   NEWS_STATE.coverBase64 = null;
   NEWS_STATE.figBase64 = null;
@@ -38750,12 +39236,45 @@ function openNewsEditorModal(articleId = null) {
     updateNewsCoverPreview("");
     if (typeof updateAbstractLivePreview === "function") updateAbstractLivePreview();
 
-    NEWS_STATE.editorAffiliationsData = [];
+    NEWS_STATE.editorAffiliationsData = isDraftOnly && (STATE.auth && STATE.auth.affiliation)
+      ? [{ id: 1, text: STATE.auth.affiliation }]
+      : [];
     NEWS_STATE.editorAuthorsData = [
-      { name: "", is_corresponding: false, email: "", affiliations: [] }
+      {
+        name: isDraftOnly ? (STATE.auth?.name || "") : "",
+        is_corresponding: Boolean(isDraftOnly && STATE.auth?.email),
+        email: isDraftOnly ? (STATE.auth?.email || "") : "",
+        affiliations: isDraftOnly && STATE.auth?.affiliation ? [1] : []
+      }
     ];
+    if (isDraftOnly && modalTitle) modalTitle.textContent = "📝 Compose Blog Draft (For PI / Editorial Review)";
+    if (isDraftOnly && statusInput) statusInput.value = "Draft";
     renderAffiliationsEditor();
   }
+
+  // Configure Draft-Only vs Full Publisher Controls
+  const draftBanner = document.getElementById("news-editor-draft-mode-banner");
+  const draftRoleSpan = document.getElementById("news-editor-draft-role-label");
+  const pubTogglesRow = document.getElementById("news-edit-publisher-toggles-row");
+  const saveDraftSecBtn = document.getElementById("news-editor-save-draft-btn");
+  if (draftBanner) draftBanner.style.display = isDraftOnly ? "block" : "none";
+  if (draftRoleSpan && isDraftOnly) {
+    const rLbl = window.UserRbacEngine ? (window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Contributor") : "Contributor";
+    draftRoleSpan.textContent = rLbl;
+  }
+  if (statusInput) {
+    if (isDraftOnly) {
+      statusInput.value = "Draft";
+      statusInput.disabled = true;
+      statusInput.title = "Draft Contributors submit drafts for PI / Editorial Desk approval";
+    } else {
+      statusInput.disabled = false;
+      statusInput.title = "";
+    }
+  }
+  if (pubTogglesRow) pubTogglesRow.style.display = canPublish ? "" : "none";
+  if (saveDraftSecBtn) saveDraftSecBtn.style.display = isDraftOnly ? "none" : "";
+  if (isDraftOnly && featuredCb) featuredCb.checked = false;
 
   if (typeof updateTitleLivePreview === "function") updateTitleLivePreview();
   if (typeof updateSubtitleLivePreview === "function") updateSubtitleLivePreview();
@@ -38772,6 +39291,11 @@ function syncNewsEditorPrimaryBtnLabel() {
   const btn = document.getElementById("news-editor-publish-btn");
   if (!btn) return;
   const existingId = (document.getElementById("news-edit-article-id")?.value || "").trim();
+  const isDraftOnly = _newsEdLevel() === "draft";
+  if (isDraftOnly) {
+    btn.textContent = existingId ? "💾 Update Draft Submission" : "📨 Submit Draft for Review";
+    return;
+  }
   const statusVal = (document.getElementById("news-edit-status")?.value || "Published").trim();
   if (existingId) {
     btn.textContent = statusVal === "Draft" ? "💾 Save Draft Changes" : "✅ Save Changes";
@@ -38786,9 +39310,11 @@ function confirmCloseNewsEditor() {
 }
 
 function saveNewsArticleFromEditor(desiredStatus = null) {
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  if (!isAdmin) {
-    showToast("Admin session required to publish articles.", "error");
+  const edLevel = _newsEdLevel();
+  const canPublish = edLevel === "publish";
+  const isDraftOnly = edLevel === "draft";
+  if (!canPublish && !isDraftOnly) {
+    showToast("Editorial Draft or Publish permission is required.", "error");
     return;
   }
 
@@ -38833,15 +39359,17 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
     return;
   }
 
-  const finalStatus = desiredStatus
-    ? String(desiredStatus)
-    : ((statusInput && statusInput.value) ? statusInput.value : "Published");
+  const finalStatus = isDraftOnly
+    ? "Draft"
+    : (desiredStatus
+        ? String(desiredStatus)
+        : ((statusInput && statusInput.value) ? statusInput.value : "Published"));
 
   const existingId = idInput && idInput.value ? idInput.value.trim() : null;
   const articleId = existingId || `news_${Date.now()}`;
   const finalCover = NEWS_STATE.coverBase64 || (coverUrlInput && coverUrlInput.value || "").trim();
-  const manualOn = Boolean(manualToggle && manualToggle.checked);
-  const isFeatured = Boolean(featuredCb && featuredCb.checked);
+  const manualOn = canPublish ? Boolean(manualToggle && manualToggle.checked) : false;
+  const isFeatured = canPublish ? Boolean(featuredCb && featuredCb.checked) : false;
   const parsedIssueSel = parseEditorIssueSelection(siSelect ? siSelect.value : "");
   const catValSave = catInput ? catInput.value : "Science & Tech News";
   const fmtValSave = fmtInput ? fmtInput.value : "magazine";
@@ -38905,8 +39433,23 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
     show_corresponding: showCorrCb ? Boolean(showCorrCb.checked) : false,
     views: (prevSavedArt && Number.isFinite(Number(prevSavedArt.views))) ? Number(prevSavedArt.views) : undefined,
     updated_at_ms: nowMs,
-    content_html: normalizedHtml
+    content_html: normalizedHtml,
+    ...(isDraftOnly ? {
+      submitted_by_email: normalizeEmail(prevSavedArt?.submitted_by_email || STATE.auth?.email || ""),
+      submitted_by_name: prevSavedArt?.submitted_by_name || STATE.auth?.name || "Researcher",
+      submitted_by_role: prevSavedArt?.submitted_by_role || (window.UserRbacEngine ? (window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "") : ""),
+      submitted_at_ms: prevSavedArt?.submitted_at_ms || nowMs
+    } : (prevSavedArt && prevSavedArt.submitted_by_email ? {
+      submitted_by_email: prevSavedArt.submitted_by_email,
+      submitted_by_name: prevSavedArt.submitted_by_name || "",
+      submitted_by_role: prevSavedArt.submitted_by_role || "",
+      submitted_at_ms: prevSavedArt.submitted_at_ms || nowMs
+    } : {}))
   };
+  if (isDraftOnly && prevSavedArt && !_newsCanEditArticle(prevSavedArt)) {
+    showToast("🔒 You can only update your own unpublished drafts.", "error");
+    return;
+  }
   if (articleObj.views === undefined) delete articleObj.views;
   if (!isPaperSave && showAbstractSave === false && abstractRawVal) {
     // Keep saved optional abstract text ONLY when unchecked intentionally if user wants to re-enable later:
@@ -38956,6 +39499,9 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
 
   renderNewsTab({ skipViewsFetch: true });
 
+  if (isDraftOnly && typeof recordUserActivity === "function") {
+    recordUserActivity("Editorial", existingId ? "Updated Blog Draft" : "Submitted Blog Draft", title);
+  }
   if (finalStatus === "Published") {
     const badgeTxt = savedMeta ? ` (${savedMeta.blogCitationLine})` : "";
     const verb = existingId ? "✅ Updated" : "🚀 Published";
@@ -38964,7 +39510,12 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
       openNewsJournalModal(articleId, { skipViewCount: true });
     }
   } else {
-    showToast(`💾 Story "${title.slice(0, 35)}${title.length > 35 ? "..." : ""}" saved as Draft!`, "info");
+    showToast(
+      isDraftOnly
+        ? `📨 Draft "${title.slice(0, 35)}${title.length > 35 ? "..." : ""}" submitted for PI / Editorial review!`
+        : `💾 Story "${title.slice(0, 35)}${title.length > 35 ? "..." : ""}" saved as Draft!`,
+      isDraftOnly ? "success" : "info"
+    );
     if (typeof closeNewsFullArticleView === "function") {
       closeNewsFullArticleView();
     }
@@ -38972,15 +39523,14 @@ function saveNewsArticleFromEditor(desiredStatus = null) {
 }
 
 async function deleteNewsArticle(articleId) {
-  const isAdmin = typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
-  if (!isAdmin) {
-    showToast("Admin session required to delete articles.", "error");
-    return;
-  }
-
   const articles = loadNewsArticles();
   const article = articles.find(a => String(a.id) === String(articleId));
   if (!article) return;
+
+  if (!_newsCanDeleteArticle(article)) {
+    showToast("🔒 You do not have permission to delete this article.", "error");
+    return;
+  }
 
   const ok = await confirmAction(
     `Are you sure you want to permanently delete this publication?`,

@@ -1482,6 +1482,7 @@
     AUM_PRO_STATE.editingCustomRoleId = saved.id;
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
+    if (rbac && typeof rbac.applyActiveRbacToDom === "function") rbac.applyActiveRbacToDom();
     _toast(`🛡️ Saved "${saved.label}" — inherited by ${affectedMembers} member${affectedMembers === 1 ? "" : "s"}! Click ☁️ Sync to publish.`, "success");
   }
 

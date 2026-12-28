@@ -1562,6 +1562,10 @@
 
   async function calProDeleteEvent(eventId) {
     if (typeof global.requireAdminAuth === "function" && !global.requireAdminAuth()) return;
+    if (global.UserRbacEngine && typeof global.UserRbacEngine.canWriteCalendar === "function" && !global.UserRbacEngine.canWriteCalendar()) {
+      if (typeof global.showToast === "function") global.showToast("👁️ Research Calendar is Read-Only for your current role.", "warn");
+      return;
+    }
     const ev = (global.STATE?.schedule || []).find(x => Number(x.id) === Number(eventId));
     if (!ev || !_canEditEvent(ev)) return;
     const ok = typeof global.confirmAction === "function"
@@ -1836,6 +1840,11 @@
 
   function openProEventModal(itemId = null, prefill = {}) {
     if (typeof global.requireAdminAuth === "function" && !global.requireAdminAuth()) return;
+    if (global.UserRbacEngine && typeof global.UserRbacEngine.canWriteCalendar === "function" && !global.UserRbacEngine.canWriteCalendar()) {
+      const rLbl = global.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+      if (typeof global.showToast === "function") global.showToast(`👁️ Research Calendar is Read-Only for your role (${rLbl}).`, "warn");
+      return;
+    }
     closeCalPopovers();
     const modal = document.getElementById("schedule-modal");
     if (!modal) return;
@@ -1937,6 +1946,10 @@
 
   async function saveProEventFromModal() {
     if (typeof global.requireAdminAuth === "function" && !global.requireAdminAuth()) return;
+    if (global.UserRbacEngine && typeof global.UserRbacEngine.canWriteCalendar === "function" && !global.UserRbacEngine.canWriteCalendar()) {
+      if (typeof global.showToast === "function") global.showToast("👁️ Research Calendar is Read-Only for your current role.", "warn");
+      return;
+    }
     // Commit any typed tag or checklist item left in input box
     addModalTagFromInput();
     addModalChecklistItem();
@@ -2234,6 +2247,11 @@
   // ---------- Export (.ics / .csv) & Import (.ics) ----------
 
   function calProExportIcs() {
+    if (global.UserRbacEngine && typeof global.UserRbacEngine.canExportData === "function" && !global.UserRbacEngine.canExportData()) {
+      const rLbl = global.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+      if (typeof global.showToast === "function") global.showToast(`🔒 Calendar .ics export is restricted for your role (${rLbl}).`, "warn");
+      return;
+    }
     const evs = getFilteredProEvents();
     if (!evs.length) {
       if (typeof global.showToast === "function") global.showToast("No events to export.", "warn");
@@ -2246,6 +2264,11 @@
   global.calProExportIcs = calProExportIcs;
 
   function calProExportCsv() {
+    if (global.UserRbacEngine && typeof global.UserRbacEngine.canExportData === "function" && !global.UserRbacEngine.canExportData()) {
+      const rLbl = global.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
+      if (typeof global.showToast === "function") global.showToast(`🔒 Calendar .csv export is restricted for your role (${rLbl}).`, "warn");
+      return;
+    }
     const evs = getFilteredProEvents();
     if (!evs.length) {
       if (typeof global.showToast === "function") global.showToast("No events to export.", "warn");
@@ -2322,7 +2345,15 @@
     global.saveScheduleFromModal = saveProEventFromModal;
     global.deleteScheduleItem = calProDeleteEvent;
     global.exportScheduleToIcs = calProExportIcs;
-    global.syncWithGoogleCalendarApi = (opts) => _G() ? _G().syncAll(opts || {}) : Promise.resolve();
+    global.syncWithGoogleCalendarApi = (opts) => {
+      if (global.UserRbacEngine && typeof global.UserRbacEngine.canWriteCalendar === "function" && !global.UserRbacEngine.canWriteCalendar()) {
+        if (!(opts && opts.silent) && typeof global.showToast === "function") {
+          global.showToast("👁️ Google Calendar sync is disabled for your current read-only role.", "warn");
+        }
+        return Promise.resolve();
+      }
+      return _G() ? _G().syncAll(opts || {}) : Promise.resolve();
+    };
     global.parseIcsContentAndMerge = (txt, opts) => _G() ? _G().importIcsTextIntoState(txt, opts || {}) : { imported: 0, updated: 0, total: 0 };
     global.updateCalendarActiveAccountDisplay = renderSyncHeaderStatus;
 

@@ -903,12 +903,234 @@
     return rec;
   }
 
+  // ---------- 10. Live Runtime RBAC Enforcement for Active Session (v386) ----------
+  const TAB_PERMISSION_MAP = {
+    xrd: { key: "computation_xrd", label: "Powder XRD Simulator" },
+    castep: { key: "computation_castan", label: "CastAn (CASTEP Analysis)" },
+    "post-data": { key: "computation_castan", label: "Field / Param Post-Processing" },
+    mae: { key: "computation_castan", label: "Magnetic Anisotropy Energy" },
+    structures: { key: "computation_structures", label: "Crystal Structures Library" },
+    toolkit: { key: "theory_periodic", label: "Periodic Table & Scientific Calculator" },
+    scholar: { key: "theory_scholar", label: "Scholar Search Engine" },
+    manuscript: { key: "writing_suite", label: "Journal Finder, Plagiarism & Compare 2 Files" },
+    calendar: { key: "calendar_sync", label: "Research Calendar & Sync", nonNone: true },
+    "weekly-report": { key: "reports_quizzes", label: "Weekly Reports Studio", nonNone: true }
+  };
+
+  function _normEm(em) {
+    if (typeof global.normalizeEmail === "function") return global.normalizeEmail(em);
+    return String(em || "").trim().toLowerCase();
+  }
+
+  function _isStrictAdminNow() {
+    if (typeof global.isStrictAdminSession === "function") return global.isStrictAdminSession();
+    const st = global.STATE;
+    const owner = typeof global.OWNER_GOOGLE_EMAIL === "string" ? global.OWNER_GOOGLE_EMAIL.toLowerCase() : "lamvt.skku@gmail.com";
+    return Boolean(st && st.auth && st.auth.isAdmin && _normEm(st.auth.email) === owner && !st.adminPreviewUserEmail);
+  }
+
+  function _getUserGroupsFor(email) {
+    const norm = _normEm(email);
+    if (!norm) return [];
+    if (typeof global.getGroupsForUserEmail === "function") {
+      try { return global.getGroupsForUserEmail(norm) || []; } catch (_) {}
+    }
+    const grps = (global.STATE && global.STATE.userGroups) || {};
+    return Object.values(grps).filter(g => g && Array.isArray(g.members) && g.members.some(m => _normEm(m) === norm));
+  }
+
+  function getActiveUserRecord() {
+    const st = global.STATE;
+    if (!st || !st.auth || !st.auth.isLoggedIn) return null;
+    if (st.auth.isAdmin && !st.adminPreviewUserEmail) return null;
+    const targetEm = _normEm(st.auth.isAdmin ? st.adminPreviewUserEmail : st.auth.email);
+    if (!targetEm) return null;
+    if (st.usersRegistry && st.usersRegistry[targetEm]) return st.usersRegistry[targetEm];
+    return {
+      email: targetEm,
+      name: st.auth.name || "Researcher",
+      affiliation: st.auth.affiliation || "",
+      academicRole: st.auth.academicRole || "PhD Student",
+      status: "Active",
+      googleLinked: Boolean(st.auth.googleLinked),
+      googleEmail: st.auth.googleEmail || ""
+    };
+  }
+
+  function getActiveEffectivePermissions() {
+    const allRoles = getAllRoles();
+    if (_isStrictAdminNow()) {
+      const sa = allRoles.super_admin || BUILTIN_ROLES.super_admin;
+      return {
+        isAdmin: true,
+        isVisitor: false,
+        email: _normEm(global.STATE?.auth?.email || "lamvt.skku@gmail.com"),
+        user: null,
+        groups: [],
+        role: sa,
+        effective: { ...sa.permissions },
+        sources: {},
+        overrideCount: 0
+      };
+    }
+    const st = global.STATE;
+    if (!st || !st.auth || !st.auth.isLoggedIn) {
+      return {
+        isAdmin: false,
+        isVisitor: true,
+        email: "",
+        user: null,
+        groups: [],
+        role: null,
+        effective: {
+          computation_xrd: true,
+          computation_castan: true,
+          computation_structures: true,
+          theory_periodic: true,
+          theory_scholar: true,
+          writing_suite: true,
+          editorial_desk: "none",
+          calendar_sync: "read",
+          reports_quizzes: "none",
+          data_export: true,
+          data_global_sync: false
+        },
+        sources: {},
+        overrideCount: 0
+      };
+    }
+    const u = getActiveUserRecord();
+    const groups = u ? _getUserGroupsFor(u.email) : [];
+    const ev = evaluateUserPermissions(u, groups);
+    return {
+      isAdmin: false,
+      isVisitor: false,
+      email: _normEm(u ? u.email : st.auth.email),
+      user: u,
+      groups,
+      ...ev
+    };
+  }
+
+  function getEditorialPermissionLevel() {
+    const ctx = getActiveEffectivePermissions();
+    if (ctx.isAdmin) return "publish";
+    if (ctx.isVisitor) return "none";
+    const v = String(ctx.effective.editorial_desk || "none").toLowerCase();
+    if (v === "publish" || v === "draft") return v;
+    return "none";
+  }
+
+  function canPublishNews() {
+    return getEditorialPermissionLevel() === "publish";
+  }
+
+  function canDraftNews() {
+    const lv = getEditorialPermissionLevel();
+    return lv === "draft" || lv === "publish";
+  }
+
+  function canEditNewsArticle(article) {
+    if (canPublishNews()) return true;
+    if (!article) return canDraftNews();
+    if (getEditorialPermissionLevel() !== "draft") return false;
+    const activeEm = _normEm(getActiveEffectivePermissions().email);
+    const subEm = _normEm(article.submitted_by_email);
+    const isDraftStatus = String(article.status || "").toLowerCase() === "draft";
+    return Boolean(activeEm && subEm && activeEm === subEm && isDraftStatus);
+  }
+
+  function canDeleteNewsArticle(article) {
+    return canEditNewsArticle(article);
+  }
+
+  function canAccessTab(tabId) {
+    const rule = TAB_PERMISSION_MAP[tabId];
+    if (!rule) return true;
+    const ctx = getActiveEffectivePermissions();
+    if (ctx.isAdmin) return true;
+    if (ctx.isVisitor) {
+      // Visitors keep normal public browsing (except weekly-report which is already login-gated)
+      return tabId !== "weekly-report";
+    }
+    const val = ctx.effective[rule.key];
+    return rule.nonNone ? (String(val || "none") !== "none") : Boolean(val);
+  }
+
+  function getTabRestrictionReason(tabId) {
+    const rule = TAB_PERMISSION_MAP[tabId];
+    if (!rule) return "";
+    const ctx = getActiveEffectivePermissions();
+    const roleLbl = ctx.role ? ctx.role.label : "Current Account";
+    return `${rule.label} is not enabled for your current role (${roleLbl}). Check My Account → My Role & Permissions or contact your PI/Admin.`;
+  }
+
+  function canWriteCalendar() {
+    const ctx = getActiveEffectivePermissions();
+    if (ctx.isAdmin) return true;
+    if (ctx.isVisitor) return false;
+    return String(ctx.effective.calendar_sync || "none") === "write";
+  }
+
+  function canExportData() {
+    const ctx = getActiveEffectivePermissions();
+    if (ctx.isAdmin || ctx.isVisitor) return true;
+    return Boolean(ctx.effective.data_export);
+  }
+
+  function getReportsPermissionLevel() {
+    const ctx = getActiveEffectivePermissions();
+    if (ctx.isAdmin) return "assign_tasks";
+    if (ctx.isVisitor) return "none";
+    return String(ctx.effective.reports_quizzes || "own");
+  }
+
+  function applyActiveRbacToDom() {
+    if (typeof document === "undefined" || !document.body) return;
+    const ctx = getActiveEffectivePermissions();
+    const edLv = getEditorialPermissionLevel();
+    const isLoggedInUser = !ctx.isAdmin && !ctx.isVisitor;
+
+    document.body.classList.toggle("rbac-editorial-publish", edLv === "publish");
+    document.body.classList.toggle("rbac-editorial-draft", edLv === "draft");
+    document.body.classList.toggle("rbac-calendar-readonly", isLoggedInUser && String(ctx.effective.calendar_sync || "none") === "read");
+    document.body.classList.toggle("rbac-no-export", isLoggedInUser && !ctx.effective.data_export);
+
+    // Annotate nav links in desktop & mobile navigation with lock state when restricted for logged-in user
+    document.querySelectorAll('#main-horizontal-nav [data-tab], .mobile-nav-strip [data-tab]').forEach(el => {
+      const tid = el.getAttribute("data-tab");
+      if (!tid) return;
+      const allowed = canAccessTab(tid);
+      const shouldLock = isLoggedInUser && !allowed;
+      el.classList.toggle("rbac-nav-locked", shouldLock);
+      if (shouldLock) {
+        el.setAttribute("data-rbac-locked", "1");
+        el.setAttribute("title", `🔒 ${getTabRestrictionReason(tid)}`);
+      } else {
+        el.removeAttribute("data-rbac-locked");
+        if (el.getAttribute("title") && el.getAttribute("title").startsWith("🔒 ")) {
+          el.removeAttribute("title");
+        }
+      }
+    });
+
+    // Update Calendar read-only banner for Guest / read-only calendar roles
+    const calRoBanner = document.getElementById("cal-rbac-readonly-banner");
+    if (calRoBanner) {
+      const showRo = isLoggedInUser && String(ctx.effective.calendar_sync || "none") === "read";
+      calRoBanner.style.display = showRo ? "flex" : "none";
+      const roleSpan = document.getElementById("cal-rbac-readonly-role");
+      if (roleSpan && ctx.role) roleSpan.textContent = ctx.role.label;
+    }
+  }
+
   global.UserRbacEngine = {
     PERMISSION_GROUPS,
     ALL_PERMISSION_KEYS,
     BUILTIN_ROLES,
     ROLE_ORDER,
     DEFAULT_STORAGE_QUOTA_KB,
+    TAB_PERMISSION_MAP,
     loadCustomRoles,
     saveCustomRoles,
     getAllRoles,
@@ -919,6 +1141,19 @@
     inferRoleIdFromLegacy,
     resolveUserRole,
     evaluateUserPermissions,
+    getActiveUserRecord,
+    getActiveEffectivePermissions,
+    getEditorialPermissionLevel,
+    canPublishNews,
+    canDraftNews,
+    canEditNewsArticle,
+    canDeleteNewsArticle,
+    canAccessTab,
+    getTabRestrictionReason,
+    canWriteCalendar,
+    canExportData,
+    getReportsPermissionLevel,
+    applyActiveRbacToDom,
     getKstTodayIsoSafe,
     isUserOnLeaveToday,
     getEffectiveAccountStatus,
