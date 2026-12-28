@@ -34676,13 +34676,341 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.14);
 }
-.jf-kpi-strip .kpi-label {
+.jf-kpi-strip .kpi-label,
+#manuscript-finder-panel .kpi-label,
+#manuscript-finder-panel th {
   text-transform: none !important;
   letter-spacing: 0 !important;
   font-weight: 700;
 }
+
+/* ============================================================================
+   Pro AI Journal Finder — v375 Dual-Mode Matcher, Full-Manuscript Audit & Pro .docx Cover Letter Studio
+   ============================================================================ */
+.jf-dual-tier-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.jf-dual-tier-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  background: #ffffff;
+  border: 1.5px solid var(--border-color);
+  border-radius: 11px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+.jf-dual-tier-btn:hover {
+  border-color: var(--primary);
+  background: #fffdf8;
+}
+.jf-dual-tier-btn.active {
+  background: linear-gradient(135deg, #fffaf0 0%, #fef3dc 100%);
+  border-color: var(--primary-deep);
+  box-shadow: 0 3px 10px rgba(124, 45, 18, 0.11);
+}
+.jf-dual-tier-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #f5efe6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.jf-dual-tier-btn.active .jf-dual-tier-icon {
+  background: var(--primary-deep);
+  color: #ffffff;
+}
+.jf-dual-tier-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.jf-dual-tier-copy strong {
+  font-size: 13.4px;
+  color: var(--text-main);
+  font-weight: 800;
+}
+.jf-dual-tier-btn.active .jf-dual-tier-copy strong {
+  color: var(--primary-deep);
+}
+.jf-dual-tier-copy small {
+  font-size: 11.4px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.jf-dual-tier-badge {
+  font-size: 10.6px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1ebe0;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.jf-dual-tier-badge.is-pro {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+.jf-dual-tier-btn.active .jf-dual-tier-badge {
+  background: var(--primary-deep);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* Mode 2 Full-Manuscript Upload Hero & Audit Dashboard */
+.jf-full-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  background: linear-gradient(135deg, #fffdf9 0%, #fbf5ea 100%);
+  border: 2px dashed #c7a982;
+  border-radius: 11px;
+  cursor: pointer;
+  flex-wrap: wrap;
+  transition: all 0.16s ease;
+}
+.jf-full-dropzone:hover,
+.jf-full-dropzone.drag-over {
+  border-color: var(--primary-deep);
+  background: #fffbeb;
+}
+.jf-full-audit-card {
+  background: #fffdf9;
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  padding: 13px 15px;
+}
+.jf-audit-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.jf-audit-kpi {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.jf-audit-kpi span {
+  display: block;
+  font-size: 10.8px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.jf-audit-kpi strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-top: 2px;
+}
+.jf-audit-kpi small {
+  display: block;
+  font-size: 10.6px;
+  color: var(--text-secondary);
+}
+.jf-audit-grid-2 {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 12px;
+  margin-top: 10px;
+}
+.jf-audit-box {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.jf-audit-box-title {
+  font-size: 11.8px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  margin-bottom: 6px;
+}
+.jf-audit-sec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.3px;
+  margin-bottom: 4px;
+}
+.jf-audit-sec-row span { min-width: 92px; color: var(--text-secondary); font-weight: 600; }
+.jf-audit-sec-track { flex: 1; height: 6px; background: #efe8dc; border-radius: 999px; overflow: hidden; }
+.jf-audit-sec-fill { height: 100%; background: var(--primary); border-radius: 999px; }
+.jf-audit-sec-row strong { min-width: 54px; text-align: right; color: var(--text-main); }
+
+/* Compliance, Predictive Fit & Submission Guidelines Badges */
+.jf-compliance-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.9px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-color);
+}
+.jf-compliance-pill.is-pass { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.jf-compliance-pill.is-warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.jf-compliance-pill.is-fail { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.jf-odds-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.8px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+.jf-guidelines-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--primary-border);
+  background: #fffdf9;
+  color: var(--primary-deep) !important;
+  font-size: 11.4px;
+  font-weight: 700;
+  text-decoration: none !important;
+  white-space: nowrap;
+  transition: all 0.13s ease;
+}
+.jf-guidelines-link:hover {
+  background: #fef3c7;
+  border-color: var(--primary);
+}
+.jf-sec-fit-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: #f8f5ef;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  font-size: 11.2px;
+}
+
+/* Pro Cover Letter Studio (Side-by-Side Structured Editor + Live A4 Preview) */
+.jf-cl-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #fbf8f3;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  margin-bottom: 10px;
+}
+.jf-cl-lbl {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+.jf-cl-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+.jf-cl-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.jf-cl-sec {
+  background: #fffdf9;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.jf-cl-sec-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--primary-deep);
+  margin-bottom: 7px;
+}
+.jf-cl-preview-col {
+  position: sticky;
+  top: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #f3ede2;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px;
+}
+.jf-a4-sheet {
+  background: #ffffff;
+  border: 1px solid #d8cfc0;
+  border-radius: 4px;
+  padding: 24px 28px;
+  box-shadow: 0 4px 16px rgba(30, 20, 10, 0.08);
+  color: #1e293b;
+}
+.jf-a4-letterhead {
+  border-bottom: 2px solid #b45309;
+  padding-bottom: 7px;
+}
+.jf-a4-p {
+  font-size: 11.8px;
+  line-height: 1.56;
+  margin: 0 0 8px;
+}
+.jf-a4-just { text-align: justify; }
+.jf-a4-ul {
+  margin: 3px 0 9px 18px;
+  padding: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.jf-a4-ul li { margin-bottom: 3px; }
+.jf-a4-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.6px;
+  margin-bottom: 9px;
+}
+.jf-a4-table th, .jf-a4-table td {
+  border: 1px solid #cbd5e1;
+  padding: 4px 6px;
+  text-align: left;
+}
+.jf-a4-table th {
+  background: #fbf8f3;
+  color: #7c2d12;
+  font-weight: 700;
+}
+
 @media (max-width: 1024px) {
-  .jf-roadmap-cols, .jf-quick-cat-grid, .jf-cover-grid, .jf-weights-box {
+  .jf-roadmap-cols, .jf-quick-cat-grid, .jf-cover-grid, .jf-weights-box,
+  .jf-dual-tier-bar, .jf-audit-grid-2, .jf-cl-split {
     grid-template-columns: 1fr;
   }
 }

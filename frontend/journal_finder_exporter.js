@@ -189,21 +189,24 @@
   function exportEnrichedCsv(journals = []) {
     const headers = [
       "Rank", "Journal Name", "Publisher", "Overall Match (%)",
-      "Semantic AI (%)", "Live Literature (%)", "Style Fit (%)", "Scope Fit (%)",
+      "Semantic AI (%)", "Live Literature (%)", "Bibliographic Fit (%)", "Style Fit (%)", "Scope Fit (%)",
       "Clarivate IF (JCR 2024)", "5-Year IF", "JCR Quartile", "CAS Tier", "CAS Top",
       "CiteScore", "SJR", "h5-Index", "Acceptance Rate (%)", "First Decision (Days)",
       "Acceptance (Days)", "OA Model", "Mandatory APC (USD)", "Pure Theory Policy",
-      "Abstract Limit (Words)", "Abstract Format", "Live Similar Papers", "Desk-Reject Risk", "URL"
+      "Abstract Limit (Words)", "Manuscript Word Limit", "Max Figures", "Format Compliance",
+      "Live Similar Papers", "Cited in Refs", "Desk-Reject Risk", "Submission Guidelines URL", "Homepage URL"
     ];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = journals.map((j, idx) => [
-      idx + 1, q(j.name), q(j.publisher), j.match,
-      j.subScores?.semantic ?? "", j.subScores?.liveLit ?? "", j.subScores?.styleFit ?? "", j.subScores?.scopeFit ?? "",
+      idx + 1, q(j.name), q(j.publisher), j.match ?? "",
+      j.subScores?.semantic ?? "", j.subScores?.liveLit ?? "", j.subScores?.biblio ?? "", j.subScores?.styleFit ?? "", j.subScores?.scopeFit ?? "",
       j.impactFactor, j.fiveYearIF, q(j.quartile), `Tier ${j.casTier}`, j.casTop ? "Yes" : "No",
       j.citeScore, j.sjr, j.h5Index, j.acceptanceRate, j.firstDecisionDays,
       j.acceptanceDays, q(j.oaType), j.apcUsd || 0, q(j.theoryPolicy),
-      j.abstractWordLimit, q(j.abstractFormat), j.liveMatchCount || 0,
-      q(`${j.deskRejectRisk} (${j.deskRejectPercent}%)`), q(j.url)
+      j.abstractWordLimit, j.manuscriptWordLimit || "", j.maxFigures || "", q(j.compliance?.label || "—"),
+      j.liveMatchCount || 0, j.citedInRefsCount || 0,
+      q(`${j.deskRejectRisk || "MODERATE"} (${j.deskRejectPercent || j.deskRejectBase || 40}%)`),
+      q(j.submissionGuidelinesUrl || j.url), q(j.homepageUrl || j.url)
     ]);
     const csv = "\uFEFF" + [headers.join(","), ...rows.map(r => r.join(","))].join("\r\n");
     _download(`Pro_Journal_Recommendations_${new Date().toISOString().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
