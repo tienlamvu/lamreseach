@@ -250,9 +250,9 @@
       if (fullAudit.correspondingEmail) CL_STATE.email = fullAudit.correspondingEmail;
       if (fullAudit.authorsText) {
         CL_STATE.authorsList = fullAudit.authorsText
-          .replace(/(?<=[A-Za-z])[\d,\s*†‡§]+(?=[,;\s]|$)/g, "")
+          .replace(/\d+\s*,\s*(?=\d)/g, "")
           .replace(/[\d*†‡§]+/g, "")
-          .replace(/\s*,\s*,+/g, ", ")
+          .replace(/\s*,\s*/g, ", ")
           .replace(/[,;\s]+$/g, "")
           .replace(/\s+/g, " ")
           .trim();
@@ -326,7 +326,17 @@
   }
 
   function updateField(field, value) {
+    const prev = CL_STATE[field];
     CL_STATE[field] = value;
+    if ((field === "manuscriptTitle" || field === "manuscriptType") && prev && prev !== value && CL_STATE.openingPitch) {
+      if (field === "manuscriptTitle" && CL_STATE.openingPitch.includes(`"${prev}"`)) {
+        CL_STATE.openingPitch = CL_STATE.openingPitch.replace(`"${prev}"`, `"${value}"`);
+      } else if (field === "manuscriptType" && CL_STATE.openingPitch.includes(prev)) {
+        CL_STATE.openingPitch = CL_STATE.openingPitch.replace(prev, value);
+      }
+      const ta = document.getElementById("jf-cl-opening-ta");
+      if (ta) ta.value = CL_STATE.openingPitch;
+    }
     renderLivePreviewOnly();
   }
 
@@ -403,9 +413,6 @@
     lines.push(`Editor-in-Chief, ${j?.name || "Target Journal"}`);
     if (j?.publisher) lines.push(j.publisher);
     lines.push("");
-    lines.push(`Re: Submission of ${CL_STATE.manuscriptType} — "${CL_STATE.manuscriptTitle}"`);
-    if (CL_STATE.manuscriptStatsLine) lines.push(`Manuscript Overview: ${CL_STATE.manuscriptStatsLine}`);
-    lines.push("");
     lines.push(CL_STATE.salutation);
     lines.push("");
     lines.push(CL_STATE.openingPitch);
@@ -466,14 +473,9 @@
 
         <div style="text-align:right; font-size:11.8px; color:#334155; margin:12px 0 10px;">${_esc(CL_STATE.dateStr)}</div>
 
-        <div style="font-size:12px; color:#1e293b; margin-bottom:10px; line-height:1.45;">
+        <div style="font-size:12px; color:#1e293b; margin-bottom:12px; line-height:1.45;">
           <strong>Editor-in-Chief and Editorial Board</strong><br/>
           <em>${_esc(j?.name || "Target Journal")}</em>${j?.publisher ? ` (${_esc(j.publisher)})` : ""}
-        </div>
-
-        <div style="font-size:12.2px; font-weight:700; color:#0f172a; margin-bottom:10px; padding:6px 9px; background:#fbf8f3; border-left:3px solid #9a4412;">
-          Re: Submission of ${_esc(CL_STATE.manuscriptType)} — “${_esc(CL_STATE.manuscriptTitle)}”
-          ${CL_STATE.manuscriptStatsLine ? `<div style="font-size:10.8px; font-weight:500; color:#64748b; margin-top:2px;">${_esc(CL_STATE.manuscriptStatsLine)}</div>` : ""}
         </div>
 
         <p class="jf-a4-p">${_esc(CL_STATE.salutation)}</p>
@@ -636,7 +638,7 @@
               <div><label class="jf-cl-lbl">Manuscript Title</label><input type="text" class="jf-field-input" value="${_esc(CL_STATE.manuscriptTitle)}" oninput="JournalCoverLetterStudio.updateField('manuscriptTitle', this.value)" /></div>
               <div><label class="jf-cl-lbl">Manuscript Type</label><input type="text" class="jf-field-input" value="${_esc(CL_STATE.manuscriptType)}" oninput="JournalCoverLetterStudio.updateField('manuscriptType', this.value)" /></div>
             </div>
-            <div style="margin-bottom:7px;"><label class="jf-cl-lbl">Opening &amp; Core Finding Paragraph</label><textarea rows="3" class="jf-field-input" oninput="JournalCoverLetterStudio.updateField('openingPitch', this.value)">${_esc(CL_STATE.openingPitch)}</textarea></div>
+            <div style="margin-bottom:7px;"><label class="jf-cl-lbl">Opening &amp; Core Finding Paragraph</label><textarea id="jf-cl-opening-ta" rows="3" class="jf-field-input" oninput="JournalCoverLetterStudio.updateField('openingPitch', this.value)">${_esc(CL_STATE.openingPitch)}</textarea></div>
           </div>
 
           <!-- 3. Key Scientific Highlights -->
@@ -785,7 +787,7 @@
         children: [run("Editor-in-Chief and Editorial Board", { bold: true, size: 22 })]
       }),
       new D.Paragraph({
-        spacing: { after: 180 },
+        spacing: { after: 200 },
         children: [
           run(j?.name || "Target Journal", { italics: true, size: 22 }),
           run(j?.publisher ? ` (${j.publisher})` : "", { size: 22, color: "475569" })
@@ -793,26 +795,7 @@
       })
     );
 
-    // 4. Subject / Reference Line
-    children.push(
-      new D.Paragraph({
-        spacing: { after: CL_STATE.manuscriptStatsLine ? 60 : 180 },
-        children: [
-          run(`Re: Submission of ${CL_STATE.manuscriptType} — `, { bold: true, size: 22, color: "0F172A" }),
-          run(`“${CL_STATE.manuscriptTitle}”`, { bold: true, size: 22, color: "7C2D12" })
-        ]
-      })
-    );
-    if (CL_STATE.manuscriptStatsLine) {
-      children.push(
-        new D.Paragraph({
-          spacing: { after: 180 },
-          children: [run(`Manuscript Details: ${CL_STATE.manuscriptStatsLine}`, { italics: true, size: 19, color: "64748B" })]
-        })
-      );
-    }
-
-    // 5. Salutation & Opening Pitch
+    // 4. Salutation & Opening Pitch
     children.push(
       new D.Paragraph({ spacing: { after: 140 }, children: [run(CL_STATE.salutation)] }),
       new D.Paragraph({ alignment: D.AlignmentType.JUSTIFIED, spacing: bodySpacing, children: [run(CL_STATE.openingPitch)] })
