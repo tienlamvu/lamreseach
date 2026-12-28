@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=371"
-    onerror="this.href='/static/styles.css?v=371'" />
+  <link rel="stylesheet" href="styles.css?v=373"
+    onerror="this.href='/static/styles.css?v=373'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10823,344 +10823,510 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 1: PRO AI JOURNAL FINDER (Built-In Browser AI + Live OpenAlex Evidence + Rhetoric Audit, v370) -->
+        <!-- SUB-TAB 1: PRO AI JOURNAL FINDER STUDIO (3-Mode Flexible Workspace: Matcher + 553 Explorer + Roadmap + Cover Letter, v373) -->
         <div id="manuscript-finder-panel">
-          <!-- Built-In Browser AI Status & Manuscript Ingestion Bar -->
+          <!-- Built-In Browser AI Status & 3-Mode Workspace Switcher Bar -->
           <div class="card jf-ai-topbar">
             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span id="jf-ai-status-pill" class="plag-ai-pill is-idle">
-                  <span class="plag-ai-dot"></span>
-                  <span>Built-In Neural AI: Ready (On-Device WebGPU / WASM)</span>
-                </span>
-                <span class="plag-privacy-badge">🔒 100% On-Device Browser AI · Zero External LLM Keys</span>
+              <div class="jf-mode-switcher" role="tablist" aria-label="Journal Finder Modes">
+                <button type="button" class="jf-ws-tab active" data-jfmode="matcher" onclick="switchJournalFinderMode('matcher')">
+                  🎯 AI Manuscript Matcher
+                </button>
+                <button type="button" class="jf-ws-tab" data-jfmode="explorer" onclick="switchJournalFinderMode('explorer')">
+                  🗂️ 553-Journal Explorer
+                </button>
+                <button type="button" class="jf-ws-tab" data-jfmode="shortlist" onclick="switchJournalFinderMode('shortlist')">
+                  ⭐ My Shortlist &amp; Roadmap <span id="jf-shortlist-tab-badge" class="jf-tab-count">0</span>
+                </button>
               </div>
               <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                <select id="jf-model-select" class="form-input" style="font-size:12px; padding:5px 8px; width:auto;"
+                <span id="jf-ai-status-pill" class="plag-ai-pill is-idle" title="100% On-Device Browser AI — Zero External LLM Keys">
+                  <span class="plag-ai-dot"></span>
+                  <span>Built-In Neural AI: Ready (WebGPU / WASM)</span>
+                </span>
+                <select id="jf-model-select" class="form-input" style="font-size:11.8px; padding:4px 8px; width:auto;"
                   onchange="setJournalFinderModel(this.value)" title="Select Built-In On-Device Neural Embedding Model">
-                  <option value="Xenova/all-MiniLM-L6-v2">Neural AI: all-MiniLM-L6-v2 (~23 MB · Fast)</option>
-                  <option value="Xenova/bge-small-en-v1.5">Neural AI: bge-small-en-v1.5 (~33 MB · Academic)</option>
+                  <option value="Xenova/all-MiniLM-L6-v2">all-MiniLM-L6-v2 (~23 MB · Fast)</option>
+                  <option value="Xenova/bge-small-en-v1.5">bge-small-en-v1.5 (~33 MB · Academic)</option>
                 </select>
-                <button type="button" class="btn btn-outline btn-sm" onclick="preloadJournalFinderAI()">⚡ Preload AI</button>
-                <input type="file" id="jf-doc-file-input" accept=".docx,.pdf,.tex,.md,.txt" style="display:none;"
-                  onchange="handleJournalFinderFileUpload(event)" />
-                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('jf-doc-file-input').click()"
-                  title="Auto-extract Title, Abstract, Keywords & Cited Journal Distribution from .docx, .pdf, .tex, .md, or .txt">
-                  📄 Upload Manuscript (.docx/.pdf/.tex)
-                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="preloadJournalFinderAI()" title="Pre-download ONNX model into browser cache">⚡ Preload AI</button>
               </div>
             </div>
             <div id="jf-live-status-strip" class="jf-status-strip" style="display:none;"></div>
           </div>
 
-          <div class="grid-2" style="align-items:start;">
-            <!-- Left: Manuscript Details & Multi-Filter Form -->
-            <div class="card">
-              <div class="card-header">
+          <!-- ==================== MODE 1: AI MANUSCRIPT MATCHER ==================== -->
+          <div id="jf-mode-matcher">
+            <div class="grid-2" style="align-items:start;">
+              <!-- Left: Flexible Manuscript Ingestion, Article Type, Goal Presets & Collapsible Filters -->
+              <div class="card">
+                <div class="card-header" style="margin-bottom:10px;">
+                  <div>
+                    <div class="card-title">📝 Manuscript Input &amp; Strategy Goal</div>
+                    <div id="jf-catalog-count-label" style="font-size:11.8px; color:var(--text-muted); margin-top:2px;">
+                      553 verified STEM journals · 100% on-device AI + live OpenAlex &amp; Crossref evidence
+                    </div>
+                  </div>
+                  <div class="ms-sample-toolbar">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(1)" title="2D materials &amp; DFT electrocatalysis">📑 2D/DFT</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(2)" title="Perovskite oxide defects &amp; ferroelectrics">📑 Perovskite</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(3)" title="Solid-state garnet battery electrolyte (LLZO)">🔋 LLZO</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(4)" title="Breakthrough Nature/Science multidisciplinary scope">🌟 Flagship</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="importFromPlagiarismTab()" title="Pull text &amp; references from Plagiarism Check tab">📋 From Plag</button>
+                  </div>
+                </div>
+
+                <!-- Compact Drag-and-Drop Upload Strip -->
+                <div id="jf-drop-zone" class="jf-drop-strip" onclick="document.getElementById('jf-doc-file-input').click()" role="button" tabindex="0">
+                  <input type="file" id="jf-doc-file-input" accept=".docx,.pdf,.tex,.md,.txt" style="display:none;" onchange="handleJournalFinderFileUpload(event)" />
+                  <span style="font-size:16px;">📄</span>
+                  <div style="flex:1; min-width:0;">
+                    <div id="jf-drop-label" style="font-size:12.2px; font-weight:700; color:var(--text-main);">Drop manuscript (.docx, .pdf, .tex, .md) or click to auto-extract Title, Abstract &amp; Refs</div>
+                  </div>
+                  <span class="btn btn-outline btn-sm" style="pointer-events:none; font-size:11px; padding:3px 9px;">Browse File</span>
+                </div>
+
+                <!-- Article Type Pill Selector -->
+                <div style="margin-bottom:10px;">
+                  <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:5px;">Manuscript Type</div>
+                  <div class="jf-pill-group" id="jf-article-type-group">
+                    <button type="button" class="jf-pill-opt active" data-atype="research" onclick="setJournalArticleType('research')">🔬 Research Article</button>
+                    <button type="button" class="jf-pill-opt" data-atype="letter" onclick="setJournalArticleType('letter')">⚡ Rapid Letter / Comm.</button>
+                    <button type="button" class="jf-pill-opt" data-atype="review" onclick="setJournalArticleType('review')">📚 Review / Perspective</button>
+                    <button type="button" class="jf-pill-opt" data-atype="methods" onclick="setJournalArticleType('methods')">💻 Methods / Software</button>
+                  </div>
+                </div>
+
+                <div style="margin-bottom:9px;">
+                  <label style="font-size:12px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">
+                    Manuscript Title <span style="font-weight:500; color:var(--text-muted);">(or enter Keywords below for quick topic discovery)</span>
+                  </label>
+                  <input type="text" id="finder-title-input"
+                    placeholder="e.g. Electrically tunable Stoner magnetism and valley Hall transport in Janus MoSSe"
+                    style="width:100%; padding:8px 11px; border-radius:8px; border:1px solid var(--border-color); font-size:13px; font-family:inherit; box-sizing:border-box;" />
+                </div>
+
+                <div style="margin-bottom:9px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:8px; flex-wrap:wrap;">
+                    <label style="font-size:12px; font-weight:700; color:var(--text-secondary);">
+                      Manuscript Abstract <span style="font-weight:500; color:var(--text-muted);">(recommended for full rhetoric &amp; neural audit)</span>
+                    </label>
+                    <div id="finder-word-count-badge" style="font-size:11.3px; color:var(--text-muted);">
+                      <span>0 words (120–250 words recommended)</span>
+                    </div>
+                  </div>
+                  <textarea id="finder-abstract-input" rows="5" oninput="updateAbstractWordCount()"
+                    placeholder="Paste your abstract here for full 5-move rhetoric audit, phrasing score, and Built-In Neural AI semantic matching — or leave blank to match by Title + Keywords alone..."
+                    style="width:100%; padding:8px 11px; border-radius:8px; border:1px solid var(--border-color); font-size:12.6px; font-family:inherit; box-sizing:border-box; line-height:1.52;"></textarea>
+                </div>
+
+                <div style="margin-bottom:9px;">
+                  <label style="font-size:11.8px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">
+                    Keywords <span style="font-weight:500; color:var(--text-muted);">(optional — sharpens live OpenAlex &amp; scope matching)</span>
+                  </label>
+                  <input type="text" id="finder-keywords-input"
+                    placeholder="e.g. Janus MoSSe, Berry curvature, Rashba splitting, DFT, spintronics"
+                    style="width:100%; padding:7px 10px; border-radius:7px; border:1px solid var(--border-color); font-size:12.2px; font-family:inherit; box-sizing:border-box;" />
+                </div>
+
+                <!-- 1-Click Submission Strategy Goal Presets (Instant Re-Ranking!) -->
+                <div style="margin-bottom:10px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                    <span style="font-size:11.5px; font-weight:700; color:var(--text-secondary);">Submission Goal Preset <span style="font-weight:500; color:var(--text-muted);">(re-ranks live)</span></span>
+                    <button type="button" class="castep-link-btn" style="font-size:11px;" onclick="toggleJournalWeightSliders()">🎚️ Tune Weights</button>
+                  </div>
+                  <div class="jf-pill-group" id="jf-goal-preset-group">
+                    <button type="button" class="jf-pill-opt active" data-jgoal="balanced" onclick="setJournalGoalPreset('balanced')">🎯 Balanced</button>
+                    <button type="button" class="jf-pill-opt" data-jgoal="impact" onclick="setJournalGoalPreset('impact')">🚀 Max Impact / CAS Top</button>
+                    <button type="button" class="jf-pill-opt" data-jgoal="fast" onclick="setJournalGoalPreset('fast')">⚡ Fast Decision</button>
+                    <button type="button" class="jf-pill-opt" data-jgoal="zero_apc" onclick="setJournalGoalPreset('zero_apc')">💰 $0 Mandatory APC</button>
+                    <button type="button" class="jf-pill-opt" data-jgoal="theory" onclick="setJournalGoalPreset('theory')">💻 Pure Theory / DFT</button>
+                  </div>
+                  <div id="jf-weights-drawer" class="jf-weights-box" style="display:none;">
+                    <div class="jf-weight-row">
+                      <span>Topic &amp; AI Fit</span>
+                      <input type="range" id="jf-w-topic" min="10" max="100" value="65" oninput="updateJournalCustomWeights()" />
+                      <strong id="jf-w-topic-val">65</strong>
+                    </div>
+                    <div class="jf-weight-row">
+                      <span>Impact Factor / CAS</span>
+                      <input type="range" id="jf-w-impact" min="0" max="100" value="15" oninput="updateJournalCustomWeights()" />
+                      <strong id="jf-w-impact-val">15</strong>
+                    </div>
+                    <div class="jf-weight-row">
+                      <span>Review Speed</span>
+                      <input type="range" id="jf-w-speed" min="0" max="100" value="10" oninput="updateJournalCustomWeights()" />
+                      <strong id="jf-w-speed-val">10</strong>
+                    </div>
+                    <div class="jf-weight-row">
+                      <span>Acceptance Odds</span>
+                      <input type="range" id="jf-w-accept" min="0" max="100" value="10" oninput="updateJournalCustomWeights()" />
+                      <strong id="jf-w-accept-val">10</strong>
+                    </div>
+                    <div class="jf-weight-row">
+                      <span>Zero-APC Priority</span>
+                      <input type="range" id="jf-w-apc" min="0" max="100" value="0" oninput="updateJournalCustomWeights()" />
+                      <strong id="jf-w-apc-val">0</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <details id="jf-refs-details" class="jf-refs-details">
+                  <summary>📚 Optional Reference List <span style="font-weight:500; color:var(--text-muted);">(boosts journals you cite)</span></summary>
+                  <textarea id="finder-refs-input" rows="3"
+                    placeholder="Paste your References section (or drop a .docx/.pdf/.tex manuscript above) to boost journals you actively cite..."
+                    style="width:100%; margin-top:7px; padding:8px 10px; border-radius:7px; border:1px solid var(--border-color); font-size:11.8px; font-family:inherit; box-sizing:border-box; line-height:1.45;"></textarea>
+                </details>
+
+                <!-- Collapsible Advanced Scope, Budget & Metric Filters -->
+                <details id="jf-adv-filters-details" class="jf-filters-accordion">
+                  <summary>
+                    <span>⚙️ Advanced Scope, Metric &amp; APC Filters</span>
+                    <span id="jf-adv-filter-count" class="jf-tab-count">0 active</span>
+                  </summary>
+                  <div class="jf-filters-box" style="margin-top:9px; margin-bottom:0;">
+                    <div style="display:flex; justify-content:flex-end; margin-bottom:7px;">
+                      <button type="button" class="btn btn-outline btn-sm" onclick="resetJournalFilters()" style="padding:2px 9px; font-size:11.2px;">Reset Filters</button>
+                    </div>
+                    <div class="jf-filter-grid-2">
+                      <div>
+                        <label>Field of study</label>
+                        <select id="finder-filter-discipline" onchange="applyJournalFilters()">
+                          <option value="ALL">All Fields of Study</option>
+                          <option value="energy-storage">🔋 Energy Storage, Batteries &amp; Solid Electrolytes</option>
+                          <option value="2d-nano">🔬 2D Materials &amp; Nanotechnology</option>
+                          <option value="physics-condmat">💻 Condensed Matter Physics, DFT &amp; Software</option>
+                          <option value="catalysis-chem">⚡ Heterogeneous Catalysis &amp; Chemical Sciences</option>
+                          <option value="perovskite-oxides">💎 Perovskites, Ferroelectrics &amp; Functional Oxides</option>
+                          <option value="multidisciplinary">🌐 Multidisciplinary Sciences (Nature, Science, PNAS)</option>
+                          <option value="biomedical-robotics">🧬 Bio-Interfaces, Sensors &amp; Soft Robotics</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Publisher portfolio</label>
+                        <select id="finder-filter-publisher" onchange="applyJournalFilters()">
+                          <option value="ALL">All Publishers (553 Verified Journals)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="jf-filter-grid-4">
+                      <div>
+                        <label>JCR quartile</label>
+                        <select id="finder-filter-quartile" onchange="applyJournalFilters()">
+                          <option value="ALL">Any Quartile</option>
+                          <option value="Q1">Q1 Only</option>
+                          <option value="Q2">Q2</option>
+                          <option value="Q3">Q3</option>
+                          <option value="Q4">Q4</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>CAS partition</label>
+                        <select id="finder-filter-cas" onchange="applyJournalFilters()">
+                          <option value="ALL">Any CAS Tier</option>
+                          <option value="TOP">★ CAS Top Journals</option>
+                          <option value="1">CAS Tier 1</option>
+                          <option value="2">CAS Tier 2</option>
+                          <option value="3">CAS Tier 3</option>
+                          <option value="4">CAS Tier 4</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Publishing model</label>
+                        <select id="finder-filter-oa" onchange="applyJournalFilters()">
+                          <option value="ALL">All Models</option>
+                          <option value="Hybrid">Hybrid (No Mandatory APC)</option>
+                          <option value="Gold OA">Gold Open Access</option>
+                          <option value="Diamond OA">Diamond OA ($0 APC)</option>
+                          <option value="NO_APC">No Mandatory APC ($0)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Max APC budget</label>
+                        <select id="finder-filter-max-apc" onchange="applyJournalFilters()">
+                          <option value="ALL">Any APC Budget</option>
+                          <option value="0">$0 Mandatory Only</option>
+                          <option value="2500">≤ $2,500</option>
+                          <option value="4000">≤ $4,000</option>
+                          <option value="6000">≤ $6,000</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="jf-filter-grid-4">
+                      <div>
+                        <label>Max 1st decision</label>
+                        <select id="finder-filter-speed" onchange="applyJournalFilters()">
+                          <option value="0">Any Speed</option>
+                          <option value="18">⚡ Ultra-Fast (≤ 18d)</option>
+                          <option value="22">Fast (≤ 22d)</option>
+                          <option value="28">Standard (≤ 28d)</option>
+                          <option value="35">≤ 35 days</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Minimum IF</label>
+                        <select id="finder-filter-min-if" onchange="applyJournalFilters()">
+                          <option value="0">Any Min IF</option>
+                          <option value="3">IF ≥ 3.0</option>
+                          <option value="5">IF ≥ 5.0</option>
+                          <option value="10">IF ≥ 10.0</option>
+                          <option value="20">IF ≥ 20.0</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Maximum IF</label>
+                        <select id="finder-filter-max-if" onchange="applyJournalFilters()">
+                          <option value="0">No Upper Cap</option>
+                          <option value="5">IF ≤ 5.0</option>
+                          <option value="10">IF ≤ 10.0</option>
+                          <option value="20">IF ≤ 20.0</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label>Minimum CiteScore</label>
+                        <select id="finder-filter-min-cs" onchange="applyJournalFilters()">
+                          <option value="0">Any CiteScore</option>
+                          <option value="5">CiteScore ≥ 5</option>
+                          <option value="10">CiteScore ≥ 10</option>
+                          <option value="20">CiteScore ≥ 20</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="jf-filter-toggles">
+                      <label>
+                        <input type="checkbox" id="finder-filter-theory-friendly" onchange="applyJournalFilters()" />
+                        <span>Pure-theory / DFT friendly only</span>
+                      </label>
+                      <label>
+                        <input type="checkbox" id="finder-hide-low-matches" checked onchange="applyJournalFilters()" />
+                        <span>Strict scope filter (hide poor matches &amp; extreme desk-reject risks)</span>
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="clearJournalFinderInputs()">🔄 Clear</button>
+                  <button type="button" class="btn btn-primary" id="btn-run-finder" onclick="runJournalFinderAnalysis()"
+                    style="display:inline-flex; align-items:center; gap:8px; padding:8px 20px; font-weight:700;">
+                    <span>⚡ Analyze &amp; Match 553 Journals</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Right: Dynamic Portfolio Overview (Before Run) / AI Submission Strategy Dashboard (After Run) -->
+              <div class="card" id="finder-summary-card">
+                <div class="card-header">
+                  <div class="card-title">📊 AI Analysis &amp; Submission Strategy Overview</div>
+                  <div id="finder-results-count" style="font-size:12px; font-weight:700; color:var(--primary);"></div>
+                </div>
+
+                <!-- Rich Interactive Initial Dashboard (Zero Wasted Space!) -->
+                <div id="finder-status-initial">
+                  <div style="font-size:12.6px; color:var(--text-secondary); line-height:1.55; margin-bottom:12px;">
+                    Paste a <strong>Title + Abstract</strong>, enter <strong>Keywords</strong> for quick scoping, drop a <strong>.docx / .pdf / .tex</strong> manuscript, or jump directly into any curated subset of our <strong>553 verified STEM journals</strong> below:
+                  </div>
+                  <div id="jf-portfolio-quick-grid" class="jf-quick-cat-grid"></div>
+                  <div id="jf-initial-shortlist-preview" style="margin-top:12px;"></div>
+                  <div class="jf-workflow-tips">
+                    <div><strong>💡 Flexible Workflows:</strong></div>
+                    <ul>
+                      <li><strong>No abstract yet?</strong> Enter Title or Keywords + choose a Goal Preset to preview journals immediately.</li>
+                      <li><strong>Need to look up a journal?</strong> Open <strong>🗂️ 553-Journal Explorer</strong> to search IF, CAS Tier, APC, review speed &amp; transfer cascades.</li>
+                      <li><strong>Planning Plan A → B → C?</strong> Click <strong>⭐ Save</strong> on any journal to build a persistent Submission Roadmap &amp; draft tailored <strong>✉️ Cover Letters</strong>.</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div id="finder-analysis-result" style="display:none;">
+                  <div style="margin-bottom:11px; padding:10px 13px; background:#fbf8f3; border-radius:8px; border:1px solid var(--border-color);">
+                    <div style="font-size:11.6px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+                      Detected subject areas, method modality &amp; cited venues
+                    </div>
+                    <div id="finder-extracted-tags" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+                  </div>
+
+                  <div class="finder-kpi-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap:8px; margin-bottom:11px;">
+                    <div class="kpi-card" style="padding:8px 10px; text-align:center;">
+                      <div class="kpi-label">Top Match</div>
+                      <div class="kpi-value" id="finder-kpi-top-match" style="color:#15803d; font-size:18px;">--%</div>
+                    </div>
+                    <div class="kpi-card" style="padding:8px 10px; text-align:center;">
+                      <div class="kpi-label">Highest IF</div>
+                      <div class="kpi-value" id="finder-kpi-max-if" style="color:var(--primary); font-size:18px;">--</div>
+                    </div>
+                    <div class="kpi-card" style="padding:8px 10px; text-align:center;">
+                      <div class="kpi-label">Fastest 1st Dec.</div>
+                      <div class="kpi-value" id="finder-kpi-fast-speed" style="color:#2563eb; font-size:18px;">--</div>
+                    </div>
+                    <div class="kpi-card" style="padding:8px 10px; text-align:center;">
+                      <div class="kpi-label">Strong Matches</div>
+                      <div class="kpi-value" id="finder-kpi-count" style="color:#7c3aed; font-size:18px;">--</div>
+                    </div>
+                  </div>
+
+                  <div id="finder-ai-editorial-note" class="jf-editorial-summary-box"></div>
+
+                  <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:11px;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="autoPopulateRoadmapFromMatches()">🗺️ Build Plan A→B→C Roadmap</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="openJournalCoverLetterModal()">✉️ Draft Cover Letter</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalStrategyDossier('print')">🖨️ Print / PDF Dossier</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dedicated Deep Abstract Rhetoric, Phrasing & Editorial-Style Audit Panel (Collapsible for clean navigation) -->
+            <div class="card" id="jf-rhetoric-panel" style="margin-top:14px; display:none;">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <div>
-                  <div class="card-title">📝 Manuscript Title, Abstract &amp; Scope Filters</div>
-                  <div id="jf-catalog-count-label" style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                    550+ verified STEM journals across Nature Portfolio, AAAS, Cell Press, Wiley, ACS, RSC, APS, Elsevier, AIP, IOP, IEEE &amp; Diamond OA
+                  <div class="card-title" style="font-size:15.5px;">🖋️ Abstract Rhetoric, Phrasing &amp; Editorial-Style Audit</div>
+                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                    Dissects sentence-by-sentence rhetorical moves, claim calibration, quantitative evidence, theory-only risk, and house-style alignment. Click highlighted phrases for targeted rewrite advice.
                   </div>
                 </div>
-                <div class="ms-sample-toolbar">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(1)"
-                    title="2D materials &amp; DFT electrocatalysis">
-                    📑 2D/DFT
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(2)"
-                    title="Perovskite oxide defects &amp; ferroelectrics">
-                    📑 Perovskite
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(3)"
-                    title="Solid-state garnet battery electrolyte (LLZO)">
-                    🔋 LLZO
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="loadSampleJournalAbstract(4)"
-                    title="Breakthrough Nature/Science multidisciplinary scope">
-                    🌟 Flagship
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="importFromPlagiarismTab()"
-                    title="Pull text &amp; references from Plagiarism Check tab">
-                    📋 From Plag
-                  </button>
+                <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm" id="jf-toggle-rhet-btn" onclick="toggleJournalRhetoricCollapse()">▾ Collapse</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="exportJournalStrategyDossier('print')">🖨️ Print / PDF Dossier</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalStrategyDossier('html')">📄 Export HTML</button>
                 </div>
               </div>
-
-              <div style="margin-bottom:10px;">
-                <label style="font-size:12.5px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">
-                  Manuscript Title <span style="color:#dc2626;">*</span>
-                </label>
-                <input type="text" id="finder-title-input"
-                  placeholder="e.g. First-principles study of 2D MoS2/WS2 van der Waals heterostructures for electrocatalytic hydrogen evolution"
-                  style="width:100%; padding:8px 11px; border-radius:8px; border:1px solid var(--border-color); font-size:13px; font-family:inherit; box-sizing:border-box;" />
-              </div>
-
-              <div style="margin-bottom:10px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:8px; flex-wrap:wrap;">
-                  <label style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">
-                    Manuscript Abstract <span style="color:#dc2626;">*</span>
-                  </label>
-                  <div id="finder-word-count-badge" style="font-size:11.5px; color:var(--text-muted);">
-                    <span>0 words (120–250 words recommended)</span>
-                  </div>
-                </div>
-                <textarea id="finder-abstract-input" rows="7" oninput="updateAbstractWordCount()"
-                  placeholder="Paste your complete abstract here. Our Built-In Neural AI, Abstract Rhetoric Analyzer, and live OpenAlex sweeper evaluate rhetorical moves, phrasing quality, quantitative density, theory/experiment balance, and verifiable recent literature fit..."
-                  style="width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border-color); font-size:12.8px; font-family:inherit; box-sizing:border-box; line-height:1.55;"></textarea>
-              </div>
-
-              <div style="margin-bottom:10px;">
-                <label style="font-size:12px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">
-                  Keywords <span style="font-weight:500; color:var(--text-muted);">(optional — sharpens OpenAlex live evidence queries)</span>
-                </label>
-                <input type="text" id="finder-keywords-input"
-                  placeholder="e.g. Janus MoSSe, Berry curvature, Rashba splitting, DFT, spintronics"
-                  style="width:100%; padding:7px 10px; border-radius:7px; border:1px solid var(--border-color); font-size:12.3px; font-family:inherit; box-sizing:border-box;" />
-              </div>
-
-              <details id="jf-refs-details" class="jf-refs-details">
-                <summary>📚 Optional Reference List <span style="font-weight:500; color:var(--text-muted);">(extracts cited-journal distribution automatically)</span></summary>
-                <textarea id="finder-refs-input" rows="3"
-                  placeholder="Paste your References section (or upload a .docx / .pdf / .tex file above) to boost journals you actively cite..."
-                  style="width:100%; margin-top:7px; padding:8px 10px; border-radius:7px; border:1px solid var(--border-color); font-size:11.8px; font-family:inherit; box-sizing:border-box; line-height:1.45;"></textarea>
-              </details>
-
-              <!-- Comprehensive Scope, Metric & Logistics Filters (Sentence Case) -->
-              <div class="jf-filters-box">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:9px;">
-                  <div style="font-size:12.5px; font-weight:800; color:var(--primary-deep);">
-                    ⚙️ Publisher, Metric &amp; Scope Filters
-                  </div>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="resetJournalFilters()"
-                    style="padding:2px 9px; font-size:11.2px;">
-                    Reset Filters
-                  </button>
-                </div>
-
-                <div class="jf-filter-grid-2">
-                  <div>
-                    <label>Field of study</label>
-                    <select id="finder-filter-discipline" onchange="applyJournalFilters()">
-                      <option value="ALL">All Fields of Study</option>
-                      <option value="energy-storage">🔋 Energy Storage, Batteries &amp; Solid Electrolytes</option>
-                      <option value="2d-nano">🔬 2D Materials &amp; Nanotechnology</option>
-                      <option value="physics-condmat">💻 Condensed Matter Physics, DFT &amp; Software</option>
-                      <option value="catalysis-chem">⚡ Heterogeneous Catalysis &amp; Chemical Sciences</option>
-                      <option value="perovskite-oxides">💎 Perovskites, Ferroelectrics &amp; Functional Oxides</option>
-                      <option value="multidisciplinary">🌐 Multidisciplinary Sciences (Nature, Science, PNAS)</option>
-                      <option value="biomedical-robotics">🧬 Bio-Interfaces, Sensors &amp; Soft Robotics</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Publisher portfolio</label>
-                    <select id="finder-filter-publisher" onchange="applyJournalFilters()">
-                      <option value="ALL">All Publishers (550+ Verified Journals)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="jf-filter-grid-4">
-                  <div>
-                    <label>JCR quartile</label>
-                    <select id="finder-filter-quartile" onchange="applyJournalFilters()">
-                      <option value="ALL">Any Quartile</option>
-                      <option value="Q1">Q1 Only</option>
-                      <option value="Q2">Q2</option>
-                      <option value="Q3">Q3</option>
-                      <option value="Q4">Q4</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>CAS partition</label>
-                    <select id="finder-filter-cas" onchange="applyJournalFilters()">
-                      <option value="ALL">Any CAS Tier</option>
-                      <option value="TOP">★ CAS Top Journals</option>
-                      <option value="1">CAS Tier 1</option>
-                      <option value="2">CAS Tier 2</option>
-                      <option value="3">CAS Tier 3</option>
-                      <option value="4">CAS Tier 4</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Publishing model</label>
-                    <select id="finder-filter-oa" onchange="applyJournalFilters()">
-                      <option value="ALL">All Models</option>
-                      <option value="Hybrid">Hybrid (No Mandatory APC)</option>
-                      <option value="Gold OA">Gold Open Access</option>
-                      <option value="Diamond OA">Diamond OA ($0 APC)</option>
-                      <option value="NO_APC">No Mandatory APC ($0)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Max 1st decision</label>
-                    <select id="finder-filter-speed" onchange="applyJournalFilters()">
-                      <option value="0">Any Speed</option>
-                      <option value="18">⚡ Ultra-Fast (≤ 18d)</option>
-                      <option value="22">Fast (≤ 22d)</option>
-                      <option value="28">Standard (≤ 28d)</option>
-                      <option value="35">≤ 35 days</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="jf-filter-grid-3">
-                  <div>
-                    <label>Minimum IF</label>
-                    <select id="finder-filter-min-if" onchange="applyJournalFilters()">
-                      <option value="0">Any Min IF</option>
-                      <option value="3">IF ≥ 3.0</option>
-                      <option value="5">IF ≥ 5.0</option>
-                      <option value="10">IF ≥ 10.0</option>
-                      <option value="20">IF ≥ 20.0</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Maximum IF</label>
-                    <select id="finder-filter-max-if" onchange="applyJournalFilters()">
-                      <option value="0">No Upper Cap</option>
-                      <option value="5">IF ≤ 5.0</option>
-                      <option value="10">IF ≤ 10.0</option>
-                      <option value="20">IF ≤ 20.0</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Minimum CiteScore</label>
-                    <select id="finder-filter-min-cs" onchange="applyJournalFilters()">
-                      <option value="0">Any CiteScore</option>
-                      <option value="5">CiteScore ≥ 5</option>
-                      <option value="10">CiteScore ≥ 10</option>
-                      <option value="20">CiteScore ≥ 20</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="jf-filter-toggles">
-                  <label>
-                    <input type="checkbox" id="finder-filter-theory-friendly" onchange="applyJournalFilters()" />
-                    <span>Pure-theory / DFT friendly only</span>
-                  </label>
-                  <label>
-                    <input type="checkbox" id="finder-hide-low-matches" checked onchange="applyJournalFilters()" />
-                    <span>Strict scope filter (hide poor matches &amp; extreme desk-reject risks)</span>
-                  </label>
-                </div>
-              </div>
-
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-sm" onclick="clearJournalFinderInputs()">
-                  🔄 Clear
-                </button>
-                <button type="button" class="btn btn-primary" id="btn-run-finder" onclick="runJournalFinderAnalysis()"
-                  style="display:inline-flex; align-items:center; gap:8px; padding:8px 20px; font-weight:700;">
-                  <span>⚡ Analyze Abstract &amp; Match Journals</span>
-                </button>
-              </div>
+              <div id="jf-rhetoric-body"></div>
             </div>
 
-            <!-- Right: AI Analysis, Concept Alignment & Live Overview Card -->
-            <div class="card" id="finder-summary-card">
-              <div class="card-header">
-                <div class="card-title">📊 AI Analysis &amp; Submission Strategy Overview</div>
-                <div id="finder-results-count" style="font-size:12px; font-weight:700; color:var(--primary);"></div>
-              </div>
-
-              <div id="finder-status-initial" style="padding:32px 18px; text-align:center; color:var(--text-muted);">
-                <div style="font-size:42px; margin-bottom:10px;">🎯</div>
-                <div style="font-weight:700; font-size:15px; color:var(--text-main); margin-bottom:6px;">Ready for Built-In AI Semantic &amp; Rhetoric Analysis</div>
-                <div style="font-size:12.6px; line-height:1.6; max-width:430px; margin:0 auto; color:var(--text-secondary);">
-                  Enter your manuscript title and abstract on the left, upload a <strong>.docx / .pdf / .tex</strong> manuscript, or try a built-in sample:
-                  <strong>2D/DFT</strong>, <strong>Perovskite</strong>, <strong>LLZO</strong>, or <strong>Flagship</strong>.
-                  The engine runs on-device neural matching across 550+ journals, audits your abstract's rhetorical moves, and retrieves verifiable recent papers from OpenAlex.
+            <!-- Bottom: Strategic Tier Tabs, In-Results Search, Card/Table Switcher & Ranked Recommendations -->
+            <div class="card" id="finder-results-container" style="margin-top:14px; display:none;">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <div class="card-title" style="font-size:16px;">📚 Recommended Target Journals &amp; Live Publication Evidence</div>
+                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                    Click any journal for its Full Dossier, save to your Plan A/B/C Roadmap, pin 2–6 to compare charts, or generate a tailored Cover Letter.
+                  </div>
+                </div>
+                <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
+                  <input type="text" id="jf-results-quick-search" class="form-input" placeholder="🔍 Filter results…"
+                    oninput="applyJournalFilters()" style="width:165px; font-size:12px; padding:5px 9px;" />
+                  <select id="finder-sort-by" onchange="sortAndRenderJournalResults()" class="form-input" style="font-size:12px; padding:5px 10px; width:auto;">
+                    <option value="RELEVANCE">🎯 Weighted Match Score</option>
+                    <option value="IF_DESC">📈 Impact Factor (High to Low)</option>
+                    <option value="SPEED">⚡ First Decision Speed (Fastest)</option>
+                    <option value="ACCEPTANCE">✅ Acceptance Rate (Highest)</option>
+                    <option value="STYLE_FIT">🖋️ Abstract Style Fit (Highest)</option>
+                    <option value="LIVE_EVIDENCE">⚡ Live Recent Papers (Most)</option>
+                    <option value="APC_ASC">💰 Lowest Mandatory APC</option>
+                  </select>
+                  <div class="jf-view-toggle" role="group" aria-label="Result view mode">
+                    <button type="button" class="jf-vt-btn active" data-jfview="cards" onclick="setJournalResultsView('cards')" title="Detailed Cards">🗂️ Cards</button>
+                    <button type="button" class="jf-vt-btn" data-jfview="table" onclick="setJournalResultsView('table')" title="Compact Table">📋 Table</button>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalStrategyDossier('csv')">📥 CSV</button>
                 </div>
               </div>
 
-              <div id="finder-analysis-result" style="display:none;">
-                <div style="margin-bottom:12px; padding:10px 13px; background:#fbf8f3; border-radius:8px; border:1px solid var(--border-color);">
-                  <div style="font-size:11.8px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-                    Detected subject areas, method modality &amp; cited venues
-                  </div>
-                  <div id="finder-extracted-tags" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
-                </div>
-
-                <div class="finder-kpi-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap:8px; margin-bottom:12px;">
-                  <div class="kpi-card" style="padding:8px 10px; text-align:center;">
-                    <div class="kpi-label">Top Match</div>
-                    <div class="kpi-value" id="finder-kpi-top-match" style="color:#15803d; font-size:18px;">--%</div>
-                  </div>
-                  <div class="kpi-card" style="padding:8px 10px; text-align:center;">
-                    <div class="kpi-label">Highest IF</div>
-                    <div class="kpi-value" id="finder-kpi-max-if" style="color:var(--primary); font-size:18px;">--</div>
-                  </div>
-                  <div class="kpi-card" style="padding:8px 10px; text-align:center;">
-                    <div class="kpi-label">Fastest 1st Dec.</div>
-                    <div class="kpi-value" id="finder-kpi-fast-speed" style="color:#2563eb; font-size:18px;">--</div>
-                  </div>
-                  <div class="kpi-card" style="padding:8px 10px; text-align:center;">
-                    <div class="kpi-label">Strong Matches</div>
-                    <div class="kpi-value" id="finder-kpi-count" style="color:#7c3aed; font-size:18px;">--</div>
-                  </div>
-                </div>
-
-                <div id="finder-ai-editorial-note" class="jf-editorial-summary-box"></div>
+              <!-- Strategic Submission Roadmap Tier Tabs -->
+              <div class="jf-tier-tabs" role="tablist">
+                <button type="button" class="jf-tier-tab active" data-jtier="all" onclick="setJournalTierTab('all')">All Matches</button>
+                <button type="button" class="jf-tier-tab" data-jtier="flagship" onclick="setJournalTierTab('flagship')">🌟 Flagship / Reach</button>
+                <button type="button" class="jf-tier-tab" data-jtier="sweetspot" onclick="setJournalTierTab('sweetspot')">🎯 Optimal Target (Sweet Spot)</button>
+                <button type="button" class="jf-tier-tab" data-jtier="fast" onclick="setJournalTierTab('fast')">⚡ Fast Review (≤ 22d)</button>
+                <button type="button" class="jf-tier-tab" data-jtier="specialist" onclick="setJournalTierTab('specialist')">💻 Specialist / Computational</button>
+                <button type="button" class="jf-tier-tab" data-jtier="zero_apc" onclick="setJournalTierTab('zero_apc')">💰 $0 Mandatory APC</button>
               </div>
+
+              <!-- Active Filters Chips Bar -->
+              <div id="finder-active-filters-bar" class="jf-active-filters-bar"></div>
+
+              <!-- Results Cards / Compact Table List -->
+              <div id="finder-journal-cards-list" style="padding:12px 0 4px; display:flex; flex-direction:column; gap:12px;"></div>
             </div>
           </div>
 
-          <!-- Dedicated Deep Abstract Rhetoric, Phrasing & Editorial-Style Audit Panel -->
-          <div class="card" id="jf-rhetoric-panel" style="margin-top:14px; display:none;">
-            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-              <div>
-                <div class="card-title" style="font-size:15.5px;">🖋️ Abstract Rhetoric, Phrasing &amp; Editorial-Style Audit</div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                  Dissects sentence-by-sentence rhetorical moves, claim calibration, quantitative evidence, theory-only risk, and house-style alignment. Click highlighted phrases for targeted rewrite advice.
+          <!-- ==================== MODE 2: 553-JOURNAL DIRECTORY EXPLORER ==================== -->
+          <div id="jf-mode-explorer" style="display:none;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <div class="card-title" style="font-size:16px;">🗂️ Verified 553-Journal Directory &amp; Instant Filter Explorer</div>
+                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                    Search and compare all 553 STEM journals directly by title, publisher, IF, CAS Tier, APC budget, review speed, or scope — no abstract required.
+                  </div>
+                </div>
+                <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
+                  <div class="jf-view-toggle">
+                    <button type="button" class="jf-vt-btn active" data-expview="table" onclick="setJournalExplorerView('table')">📋 Table</button>
+                    <button type="button" class="jf-vt-btn" data-expview="cards" onclick="setJournalExplorerView('cards')">🗂️ Cards</button>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalExplorerCsv()">📥 Export Filtered CSV</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="resetJournalExplorerFilters()">🔄 Reset</button>
                 </div>
               </div>
-              <div style="display:flex; gap:7px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="exportJournalStrategyDossier('print')">🖨️ Print / PDF Dossier</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalStrategyDossier('html')">📄 Export HTML Dossier</button>
-              </div>
-            </div>
-            <div id="jf-rhetoric-body"></div>
-          </div>
 
-          <!-- Bottom: Strategic Tier Tabs & Ranked Journal Recommendations List -->
-          <div class="card" id="finder-results-container" style="margin-top:14px; display:none;">
-            <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-              <div>
-                <div class="card-title" style="font-size:16px;">📚 Recommended Target Journals &amp; Live Publication Evidence</div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                  Scored by Built-In Neural AI semantic match, live OpenAlex recent papers, abstract style fit, and editorial scope compatibility. Pin 2–6 journals to compare metrics &amp; charts.
-                </div>
-              </div>
-              <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
-                <label for="finder-sort-by" style="font-size:12px; font-weight:700; color:var(--text-secondary);">Sort by:</label>
-                <select id="finder-sort-by" onchange="sortAndRenderJournalResults()" class="form-input" style="font-size:12px; padding:5px 10px; width:auto;">
-                  <option value="RELEVANCE">🎯 Overall Match Score</option>
-                  <option value="IF_DESC">📈 Impact Factor (High to Low)</option>
-                  <option value="SPEED">⚡ First Decision Speed (Fastest)</option>
-                  <option value="ACCEPTANCE">✅ Acceptance Rate (Highest)</option>
-                  <option value="STYLE_FIT">🖋️ Abstract Style Fit (Highest)</option>
-                  <option value="LIVE_EVIDENCE">⚡ Live Recent Papers (Most)</option>
+              <!-- Search & Multi-Facet Controls -->
+              <div class="jf-explorer-bar">
+                <input type="text" id="jf-exp-search" class="form-input" placeholder="🔍 Search 553 journals by name, publisher, keyword (e.g. Nature, PRB, MoS2, battery, ferroelectric, Diamond OA)…"
+                  oninput="renderJournalExplorer()" style="flex:1; min-width:240px; font-size:13px; padding:8px 12px;" />
+                <select id="jf-exp-disc" class="form-input" onchange="renderJournalExplorer()" style="width:auto; font-size:12.2px;">
+                  <option value="ALL">All Disciplines</option>
+                  <option value="energy-storage">🔋 Energy &amp; Batteries</option>
+                  <option value="2d-nano">🔬 2D Materials &amp; Nano</option>
+                  <option value="physics-condmat">💻 Cond. Matter &amp; DFT</option>
+                  <option value="catalysis-chem">⚡ Catalysis &amp; Chemistry</option>
+                  <option value="perovskite-oxides">💎 Perovskites &amp; Oxides</option>
+                  <option value="multidisciplinary">🌐 Multidisciplinary</option>
+                  <option value="biomedical-robotics">🧬 Bio &amp; Robotics</option>
                 </select>
-                <button type="button" class="btn btn-outline btn-sm" onclick="exportJournalStrategyDossier('csv')">📥 Export CSV</button>
+                <select id="jf-exp-pub" class="form-input" onchange="renderJournalExplorer()" style="width:auto; font-size:12.2px;">
+                  <option value="ALL">All Publishers</option>
+                </select>
+                <select id="jf-exp-sort" class="form-input" onchange="renderJournalExplorer()" style="width:auto; font-size:12.2px;">
+                  <option value="IF_DESC">📈 Impact Factor (High→Low)</option>
+                  <option value="CS_DESC">📊 CiteScore (High→Low)</option>
+                  <option value="SPEED_ASC">⚡ Fastest 1st Decision</option>
+                  <option value="ACC_DESC">✅ Highest Acceptance %</option>
+                  <option value="APC_ASC">💰 Lowest APC</option>
+                  <option value="NAME_ASC">🔤 Journal Name (A→Z)</option>
+                </select>
               </div>
+
+              <!-- Quick Facet Toggle Chips -->
+              <div class="jf-facet-row" id="jf-exp-facets">
+                <button type="button" class="jf-facet-chip" data-facet="q1" onclick="toggleJournalExplorerFacet('q1')">Q1 Only</button>
+                <button type="button" class="jf-facet-chip" data-facet="casTop" onclick="toggleJournalExplorerFacet('casTop')">★ CAS Top</button>
+                <button type="button" class="jf-facet-chip" data-facet="diamond" onclick="toggleJournalExplorerFacet('diamond')">💎 Diamond OA ($0)</button>
+                <button type="button" class="jf-facet-chip" data-facet="zeroApc" onclick="toggleJournalExplorerFacet('zeroApc')">💰 $0 Mandatory APC</button>
+                <button type="button" class="jf-facet-chip" data-facet="fast" onclick="toggleJournalExplorerFacet('fast')">⚡ Fast (≤ 21d)</button>
+                <button type="button" class="jf-facet-chip" data-facet="theoryCore" onclick="toggleJournalExplorerFacet('theoryCore')">💻 Pure-Theory Core</button>
+                <button type="button" class="jf-facet-chip" data-facet="reviews" onclick="toggleJournalExplorerFacet('reviews')">📚 Review Journals</button>
+                <button type="button" class="jf-facet-chip" data-facet="letters" onclick="toggleJournalExplorerFacet('letters')">⚡ Letters / Comm.</button>
+                <button type="button" class="jf-facet-chip" data-facet="hasCascade" onclick="toggleJournalExplorerFacet('hasCascade')">🔀 Has Transfer Cascade</button>
+              </div>
+
+              <div id="jf-exp-summary" style="font-size:12px; color:var(--text-secondary); padding:8px 0; border-bottom:1px dashed var(--border-color); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;"></div>
+              <div id="jf-exp-results" style="margin-top:10px;"></div>
             </div>
+          </div>
 
-            <!-- Strategic Submission Roadmap Tier Tabs -->
-            <div class="jf-tier-tabs" role="tablist">
-              <button type="button" class="jf-tier-tab active" data-jtier="all" onclick="setJournalTierTab('all')">All Matches</button>
-              <button type="button" class="jf-tier-tab" data-jtier="flagship" onclick="setJournalTierTab('flagship')">🌟 Flagship / Reach</button>
-              <button type="button" class="jf-tier-tab" data-jtier="sweetspot" onclick="setJournalTierTab('sweetspot')">🎯 Optimal Target (Sweet Spot)</button>
-              <button type="button" class="jf-tier-tab" data-jtier="fast" onclick="setJournalTierTab('fast')">⚡ Fast Review (≤ 22d)</button>
-              <button type="button" class="jf-tier-tab" data-jtier="specialist" onclick="setJournalTierTab('specialist')">💻 Specialist / Computational</button>
+          <!-- ==================== MODE 3: PERSISTENT SHORTLIST & PLAN A/B/C ROADMAP ==================== -->
+          <div id="jf-mode-shortlist" style="display:none;">
+            <div class="card">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <div class="card-title" style="font-size:16px;">⭐ My Shortlist &amp; Submission Roadmap (Plan A → B → C)</div>
+                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+                    Saved persistently in your browser. Organize target tiers, track submission status, visualize publisher transfer cascades, and draft tailored cover letters.
+                  </div>
+                </div>
+                <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="compareShortlistedJournals()">⚖️ Compare Shortlist</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="exportShortlistCsv()">📥 Export Roadmap CSV</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="clearJournalShortlist()">🗑️ Clear All</button>
+                </div>
+              </div>
+              <div id="jf-shortlist-body"></div>
             </div>
-
-            <!-- Active Filters Chips Bar -->
-            <div id="finder-active-filters-bar" class="jf-active-filters-bar"></div>
-
-            <!-- Results Cards List -->
-            <div id="finder-journal-cards-list" style="padding:12px 0 4px; display:flex; flex-direction:column; gap:12px;"></div>
           </div>
 
           <!-- Sticky Bottom Comparison Tray (2–6 Pinned Journals) -->
@@ -11177,6 +11343,32 @@
                 </div>
               </div>
               <div id="jf-compare-modal-body" class="scholar-drawer-body"></div>
+            </div>
+          </div>
+
+          <!-- Full Journal Dossier Detail Drawer (Closes ONLY via X Close per v343) -->
+          <div id="jf-detail-modal" class="modal-backdrop scholar-drawer-backdrop">
+            <div class="scholar-drawer-panel" style="width:min(820px, 96vw);">
+              <div class="scholar-drawer-header">
+                <div class="card-title" id="jf-detail-modal-title" style="font-size:15.5px;">🔍 Journal Editorial Dossier</div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="closeJournalDetailModal()">✕ Close</button>
+                </div>
+              </div>
+              <div id="jf-detail-modal-body" class="scholar-drawer-body"></div>
+            </div>
+          </div>
+
+          <!-- Tailored Cover Letter & Submission Readiness Modal (Closes ONLY via X Close per v343) -->
+          <div id="jf-cover-modal" class="modal-backdrop scholar-drawer-backdrop">
+            <div class="scholar-drawer-panel" style="width:min(880px, 96vw);">
+              <div class="scholar-drawer-header">
+                <div class="card-title" style="font-size:15.5px;">✉️ Tailored Cover Letter &amp; Submission Readiness Studio</div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="closeJournalCoverLetterModal()">✕ Close</button>
+                </div>
+              </div>
+              <div id="jf-cover-modal-body" class="scholar-drawer-body"></div>
             </div>
           </div>
         </div>
@@ -16014,8 +16206,8 @@
     onerror="this.src='/static/journal_live_evidence.js?v=370'"></script>
   <script src="journal_finder_exporter.js?v=370"
     onerror="this.src='/static/journal_finder_exporter.js?v=370'"></script>
-  <script src="journal_finder_studio.js?v=370"
-    onerror="this.src='/static/journal_finder_studio.js?v=370'"></script>
+  <script src="journal_finder_studio.js?v=373"
+    onerror="this.src='/static/journal_finder_studio.js?v=373'"></script>
   <script src="calendar_utils.js?v=359"
     onerror="this.src='/static/calendar_utils.js?v=359'"></script>
   <script src="calendar_categories.js?v=359"

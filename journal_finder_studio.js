@@ -1,22 +1,68 @@
 // ============================================================================
-// Pro AI Journal Finder Studio — Interactive Orchestrator, Rhetoric Audit,
-// Live Evidence Cards, Comparison Matrix, SVG Radar & Decision Scatter (v370)
-// 100% Built-In On-Site Browser AI (ONNX Web Worker) + OpenAlex/Crossref Evidence
-// Preserves Warm Editorial Academic Amber Theme & Zero-Backdrop-Close Modals
+// Pro AI Journal Finder Studio — Flexible 3-Mode Publishing Workbench (v373)
+//   Mode 1: AI Manuscript Matcher (Drag/Drop + Article Type + Goal Presets +
+//           Custom Weight Sliders + 5-Move Rhetoric Audit + Cards/Table View)
+//   Mode 2: 553-Journal Directory Explorer (Instant Search + 9 Facets + Table/Cards)
+//   Mode 3: Persistent Shortlist & Plan A/B/C Submission Roadmap (localStorage)
+//   Drawers: Full Journal Dossier (Emphasis + Cascade + On-Demand Live Papers)
+//            & Tailored Cover Letter + Submission Readiness Studio
+// 100% Built-In On-Device Browser AI (ONNX Web Worker) · Zero External LLM Keys
 // ============================================================================
 
 (function (global) {
   "use strict";
 
+  const SHORTLIST_STORAGE_KEY = "jf_shortlist_roadmap_v373";
+
+  const GOAL_PRESETS = {
+    balanced: { label: "Balanced", weights: { topic: 65, impact: 15, speed: 10, accept: 10, apc: 0 } },
+    impact:   { label: "Max Impact / CAS Top", weights: { topic: 45, impact: 45, speed: 5, accept: 5, apc: 0 } },
+    fast:     { label: "Fast Decision", weights: { topic: 45, impact: 10, speed: 35, accept: 10, apc: 0 } },
+    zero_apc: { label: "$0 Mandatory APC", weights: { topic: 50, impact: 15, speed: 10, accept: 5, apc: 20 } },
+    theory:   { label: "Pure Theory / DFT", weights: { topic: 60, impact: 15, speed: 10, accept: 15, apc: 0 } }
+  };
+
+  const ROADMAP_STATUSES = [
+    "Shortlisted",
+    "Formatting Manuscript",
+    "Drafting Cover Letter",
+    "Submitted",
+    "Under Review",
+    "Revision",
+    "Accepted"
+  ];
+
+  function _loadShortlist() {
+    try {
+      const raw = localStorage.getItem(SHORTLIST_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function _saveShortlist(list) {
+    try {
+      localStorage.setItem(SHORTLIST_STORAGE_KEY, JSON.stringify(list || []));
+    } catch (_) {}
+  }
+
   const FINDER_STATE = {
     worker: null,
     aiStatus: {
-      status: "idle", // "idle" | "loading" | "ready" | "fallback"
+      status: "idle",
       modelId: "Xenova/all-MiniLM-L6-v2",
       backend: "not_loaded",
       progress: 0,
-      message: "Built-In Neural AI: Ready (On-Device WebGPU / WASM)"
+      message: "Built-In Neural AI: Ready (WebGPU / WASM)"
     },
+    activeWorkspaceMode: "matcher", // "matcher" | "explorer" | "shortlist"
+    articleType: "research",        // "research" | "letter" | "review" | "methods"
+    goalPreset: "balanced",         // "balanced" | "impact" | "fast" | "zero_apc" | "theory" | "custom"
+    weights: { topic: 65, impact: 15, speed: 10, accept: 10, apc: 0 },
+    resultsViewMode: "cards",       // "cards" | "table"
+    rhetoricCollapsed: false,
     runSeq: 0,
     abortCtrl: null,
     analyzing: false,
@@ -32,14 +78,30 @@
     detectedConcepts: [],
     allScoredJournals: [],
     filteredJournals: [],
-    activeTierTab: "all", // "all" | "flagship" | "sweetspot" | "fast" | "specialist"
+    activeTierTab: "all", // "all" | "flagship" | "sweetspot" | "fast" | "specialist" | "zero_apc"
     activeTailorFamily: "nature_science",
     selectedAnnotationId: null,
     expandedEvidenceIds: new Set(),
     pinnedJournalIds: [], // 2–6 journals pinned for comparison
     compareSortCol: "match",
     compareSortDir: "desc",
-    scatterXAxis: "firstDecisionDays", // "firstDecisionDays" | "acceptanceRate"
+    scatterXAxis: "firstDecisionDays",
+    // Mode 2: Explorer state
+    explorerViewMode: "table", // "table" | "cards"
+    explorerFacets: new Set(),
+    explorerLimit: 50,
+    explorerFiltered: [],
+    // Mode 3: Persistent Shortlist & Roadmap
+    shortlist: _loadShortlist(),
+    // Detail Drawer + On-Demand Live Papers
+    detailJournalId: null,
+    detailPapersCache: {},
+    // Cover Letter Studio
+    coverJournalId: null,
+    coverTone: "flagship",
+    coverAuthor: "Vu Tien Lam",
+    coverAffil: "Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea",
+    coverEmail: "lamvt.skku@gmail.com",
     initialized: false
   };
   global.FINDER_STATE = FINDER_STATE;
@@ -60,6 +122,35 @@
 
   function _getCatalog() {
     return global.JOURNALS_CATALOG || global.JOURNAL_DATABASE || [];
+  }
+
+  function _findJournalById(id) {
+    const scored = FINDER_STATE.allScoredJournals.find(j => j.id === id);
+    if (scored) return scored;
+    return _getCatalog().find(j => j.id === id) || null;
+  }
+
+  function _findJournalByName(name) {
+    const n = String(name || "").trim().toLowerCase();
+    if (!n) return null;
+    const pool = FINDER_STATE.allScoredJournals.length ? FINDER_STATE.allScoredJournals : _getCatalog();
+    return pool.find(j => j.name.toLowerCase() === n) ||
+      pool.find(j => j.name.toLowerCase().includes(n) || n.includes(j.name.toLowerCase())) ||
+      null;
+  }
+
+  function _isReviewJournal(j) {
+    return /\b(reviews?|accounts of|progress in|current opinion|annual review)\b/i.test(j.name) &&
+      !/\b(physical review|national science review|nanotechnology reviews)\b/i.test(j.name);
+  }
+
+  function _isLetterJournal(j) {
+    return /\b(letters?|communications?|express|rapid|horizons)\b/i.test(j.name) || j.firstDecisionDays <= 19;
+  }
+
+  function _isMethodsJournal(j) {
+    return j.styleFamily === "computational_methods" ||
+      /\b(computational|software|methods|informatics|machine learning|theory|simulation|modelling|modeling)\b/i.test(`${j.name} ${j.scope}`);
   }
 
   // ---------- 1. Built-In Browser ONNX Web Worker ----------
@@ -137,12 +228,14 @@
     const ev = FINDER_STATE.liveEvidence;
     const ai = FINDER_STATE.aiStatus;
     const nNeural = Object.keys(FINDER_STATE.neuralScoresById || {}).length;
+    const presetLbl = GOAL_PRESETS[FINDER_STATE.goalPreset]?.label || "Custom Weights";
     const parts = [
       `Catalog: ${_getCatalog().length} verified journals`,
-      `Built-In AI: ${(ai.backend || "ready").toUpperCase()}${nNeural ? ` (${nNeural} profiles scored)` : ""}`
+      `Goal: ${presetLbl}`,
+      `Built-In AI: ${(ai.backend || "ready").toUpperCase()}${nNeural ? ` (${nNeural} scored)` : ""}`
     ];
     if (ev) {
-      parts.push(`Live OpenAlex/Crossref: ${ev.totalWorksFetched} recent papers (${ev.matchedCatalogJournals} matched journals)`);
+      parts.push(`Live Literature: ${ev.totalWorksFetched} papers (${ev.matchedCatalogJournals} matched journals)`);
     }
     if (FINDER_STATE.citedDistribution?.totalMatchedCitations) {
       parts.push(`Cited refs matched: ${FINDER_STATE.citedDistribution.totalMatchedCitations}`);
@@ -150,27 +243,129 @@
     _setStatusStrip(parts.join(" · "), "ready");
   }
 
-  // ---------- 2. Dynamic Publisher Dropdown & Init ----------
+  // ---------- 2. Initialization, Workspace Mode Switcher & Initial Dashboard ----------
 
   function initJournalFinderStudio() {
     if (FINDER_STATE.initialized) return;
     FINDER_STATE.initialized = true;
 
     const cat = _getCatalog();
+    const counts = {};
+    cat.forEach(j => { counts[j.publisher] = (counts[j.publisher] || 0) + 1; });
+    const sortedPubs = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const pubOpts = `<option value="ALL">All Publishers (${cat.length} Verified Journals)</option>` +
+      sortedPubs.map(([p, c]) => `<option value="${_esc(p)}">${_esc(p)} (${c})</option>`).join("");
+
     const pubSel = document.getElementById("finder-filter-publisher");
-    if (pubSel && cat.length) {
-      const counts = {};
-      cat.forEach(j => { counts[j.publisher] = (counts[j.publisher] || 0) + 1; });
-      const sortedPubs = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      pubSel.innerHTML = `<option value="ALL">All Publishers (${cat.length} Verified Journals)</option>` +
+    if (pubSel && cat.length) pubSel.innerHTML = pubOpts;
+    const expPubSel = document.getElementById("jf-exp-pub");
+    if (expPubSel && cat.length) {
+      expPubSel.innerHTML = `<option value="ALL">All Publishers (${sortedPubs.length})</option>` +
         sortedPubs.map(([p, c]) => `<option value="${_esc(p)}">${_esc(p)} (${c})</option>`).join("");
     }
 
     const subtitleEl = document.getElementById("jf-catalog-count-label");
     if (subtitleEl) {
-      subtitleEl.textContent = `${cat.length} verified STEM journals across Nature Portfolio, AAAS, Cell Press, Wiley, ACS, RSC, APS, Elsevier, AIP, IOP, IEEE & Diamond OA`;
+      subtitleEl.textContent = `${cat.length} verified STEM journals · 100% on-device AI + live OpenAlex & Crossref evidence`;
     }
+
+    // Drag & Drop support on the manuscript drop strip
+    const dz = document.getElementById("jf-drop-zone");
+    if (dz) {
+      dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
+      dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+      dz.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dz.classList.remove("drag-over");
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handleJournalFinderFileUpload({ target: { files: [f] } });
+      });
+    }
+
+    _updateShortlistBadge();
+    _renderInitialPortfolioDashboard();
     updateAbstractWordCountPro();
+    _renderCompareTray();
+  }
+
+  function switchJournalFinderMode(mode) {
+    initJournalFinderStudio();
+    FINDER_STATE.activeWorkspaceMode = mode || "matcher";
+    document.querySelectorAll(".jf-ws-tab").forEach(b => {
+      b.classList.toggle("active", b.dataset.jfmode === FINDER_STATE.activeWorkspaceMode);
+    });
+    const mEl = document.getElementById("jf-mode-matcher");
+    const eEl = document.getElementById("jf-mode-explorer");
+    const sEl = document.getElementById("jf-mode-shortlist");
+    if (mEl) mEl.style.display = mode === "matcher" ? "block" : "none";
+    if (eEl) eEl.style.display = mode === "explorer" ? "block" : "none";
+    if (sEl) sEl.style.display = mode === "shortlist" ? "block" : "none";
+
+    if (mode === "explorer") renderJournalExplorer();
+    else if (mode === "shortlist") renderShortlistWorkspace();
+  }
+
+  function jumpToExplorerWithFacet(facetKey) {
+    FINDER_STATE.explorerFacets.clear();
+    if (facetKey) FINDER_STATE.explorerFacets.add(facetKey);
+    FINDER_STATE.explorerLimit = 50;
+    const sEl = document.getElementById("jf-exp-search");
+    if (sEl) sEl.value = "";
+    const dEl = document.getElementById("jf-exp-disc");
+    if (dEl) dEl.value = "ALL";
+    const pEl = document.getElementById("jf-exp-pub");
+    if (pEl) pEl.value = "ALL";
+    switchJournalFinderMode("explorer");
+  }
+
+  function _renderInitialPortfolioDashboard() {
+    const grid = document.getElementById("jf-portfolio-quick-grid");
+    const cat = _getCatalog();
+    if (grid && cat.length) {
+      const q1Cnt = cat.filter(j => j.quartile === "Q1").length;
+      const casTopCnt = cat.filter(j => j.casTop).length;
+      const zeroApcCnt = cat.filter(j => (j.apcUsd || 0) === 0).length;
+      const fastCnt = cat.filter(j => j.firstDecisionDays <= 21).length;
+      const theoryCnt = cat.filter(j => j.theoryPolicy === "Yes — Core").length;
+      const diamCnt = cat.filter(j => j.oaType === "Diamond OA").length;
+      const tiles = [
+        { facet: "q1", count: q1Cnt, title: "Q1 Verified", sub: "Clarivate JCR 2024" },
+        { facet: "casTop", count: casTopCnt, title: "★ CAS Top", sub: "Tier 1 Elite Venues" },
+        { facet: "zeroApc", count: zeroApcCnt, title: "$0 Mandatory APC", sub: "Hybrid & Diamond OA" },
+        { facet: "fast", count: fastCnt, title: "Fast (≤ 21 days)", sub: "Rapid 1st decision" },
+        { facet: "theoryCore", count: theoryCnt, title: "Pure-Theory Core", sub: "DFT / Simulation home" },
+        { facet: "diamond", count: diamCnt, title: "Diamond OA", sub: "100% Free to publish" }
+      ];
+      grid.innerHTML = tiles.map(t => `
+        <button type="button" class="jf-quick-cat-btn" onclick="jumpToExplorerWithFacet('${t.facet}')" title="Open 553-Journal Explorer filtered to ${t.title}">
+          <strong>${t.count}</strong>
+          <span>${t.title}</span>
+          <small>${t.sub}</small>
+        </button>
+      `).join("");
+    }
+
+    const slPrev = document.getElementById("jf-initial-shortlist-preview");
+    if (slPrev) {
+      const sl = FINDER_STATE.shortlist || [];
+      if (!sl.length) {
+        slPrev.innerHTML = "";
+      } else {
+        const names = sl.slice(0, 4).map(it => {
+          const j = _findJournalById(it.id);
+          return j ? `<button type="button" class="jf-cascade-btn" onclick="openJournalDetailModal('${_esc(j.id)}')">Plan ${_esc(it.tier)}: ${_esc(j.name)}</button>` : "";
+        }).filter(Boolean).join(" ");
+        slPrev.innerHTML = `
+          <div style="padding:9px 11px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; font-size:11.8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="color:#92400e;">⭐ Your Saved Shortlist (${sl.length})</strong>
+              <button type="button" class="castep-link-btn" style="font-size:11.2px;" onclick="switchJournalFinderMode('shortlist')">Open Roadmap →</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:5px;">${names}</div>
+          </div>
+        `;
+      }
+    }
   }
 
   function updateAbstractWordCountPro() {
@@ -179,17 +374,97 @@
     if (!absEl || !badge) return;
     const words = absEl.value.trim().split(/\s+/).filter(Boolean).length;
     if (words === 0) {
-      badge.innerHTML = `<span style="color:var(--text-muted);">0 words (120–250 words recommended)</span>`;
+      badge.innerHTML = `<span style="color:var(--text-muted);">0 words (or match by Title + Keywords)</span>`;
     } else if (words < 70) {
-      badge.innerHTML = `<span style="color:#b45309; font-weight:700;">${words} words · Brief (expand for accurate flagship scoring)</span>`;
+      badge.innerHTML = `<span style="color:#b45309; font-weight:700;">${words} words · Brief (expand for full rhetoric audit)</span>`;
     } else if (words <= 260) {
       badge.innerHTML = `<span style="color:#15803d; font-weight:700;">${words} words · Optimal abstract length</span>`;
     } else {
-      badge.innerHTML = `<span style="color:#c2410c; font-weight:700;">${words} words · Above Nature/Science 150-word limit</span>`;
+      badge.innerHTML = `<span style="color:#c2410c; font-weight:700;">${words} words · Above Nature/Science 150w limit</span>`;
     }
   }
 
-  // ---------- 3. Manuscript File Upload & Reference List Extraction ----------
+  // ---------- 3. Article Type, Goal Presets & Live Weight Sliders ----------
+
+  function setJournalArticleType(atype) {
+    FINDER_STATE.articleType = atype || "research";
+    document.querySelectorAll("#jf-article-type-group .jf-pill-opt").forEach(b => {
+      b.classList.toggle("active", b.dataset.atype === FINDER_STATE.articleType);
+    });
+    if (FINDER_STATE.allScoredJournals.length) {
+      _recomputeAllJournalScores();
+      renderJournalFinderOutputs();
+    }
+  }
+
+  function setJournalGoalPreset(presetKey) {
+    const p = GOAL_PRESETS[presetKey] || GOAL_PRESETS.balanced;
+    FINDER_STATE.goalPreset = presetKey;
+    FINDER_STATE.weights = { ...p.weights };
+    document.querySelectorAll("#jf-goal-preset-group .jf-pill-opt").forEach(b => {
+      b.classList.toggle("active", b.dataset.jgoal === presetKey);
+    });
+    _syncWeightSlidersDOM();
+
+    // Smart filter synergy for zero_apc & theory presets without locking the user in
+    const tf = document.getElementById("finder-filter-theory-friendly");
+    if (tf && presetKey === "theory") tf.checked = true;
+    else if (tf && presetKey !== "theory" && presetKey !== "custom") tf.checked = false;
+
+    if (FINDER_STATE.allScoredJournals.length) {
+      _recomputeAllJournalScores();
+      renderJournalFinderOutputs();
+      _updateDoneStatusStrip();
+    }
+  }
+
+  function toggleJournalWeightSliders() {
+    const box = document.getElementById("jf-weights-drawer");
+    if (!box) return;
+    box.style.display = box.style.display === "none" ? "grid" : "none";
+  }
+
+  function _syncWeightSlidersDOM() {
+    const w = FINDER_STATE.weights;
+    const set = (k, v) => {
+      const inp = document.getElementById(`jf-w-${k}`);
+      const lbl = document.getElementById(`jf-w-${k}-val`);
+      if (inp) inp.value = String(v);
+      if (lbl) lbl.textContent = String(v);
+    };
+    set("topic", w.topic); set("impact", w.impact); set("speed", w.speed); set("accept", w.accept); set("apc", w.apc);
+  }
+
+  function updateJournalCustomWeights() {
+    const g = (k) => Number(document.getElementById(`jf-w-${k}`)?.value || 0);
+    FINDER_STATE.goalPreset = "custom";
+    FINDER_STATE.weights = { topic: g("topic"), impact: g("impact"), speed: g("speed"), accept: g("accept"), apc: g("apc") };
+    _syncWeightSlidersDOM();
+    document.querySelectorAll("#jf-goal-preset-group .jf-pill-opt").forEach(b => b.classList.remove("active"));
+    if (FINDER_STATE.allScoredJournals.length) {
+      _recomputeAllJournalScores();
+      renderJournalFinderOutputs();
+      _updateDoneStatusStrip();
+    }
+  }
+
+  function toggleJournalRhetoricCollapse() {
+    FINDER_STATE.rhetoricCollapsed = !FINDER_STATE.rhetoricCollapsed;
+    const body = document.getElementById("jf-rhetoric-body");
+    const btn = document.getElementById("jf-toggle-rhet-btn");
+    if (body) body.style.display = FINDER_STATE.rhetoricCollapsed ? "none" : "block";
+    if (btn) btn.textContent = FINDER_STATE.rhetoricCollapsed ? "▸ Expand Audit" : "▾ Collapse";
+  }
+
+  function setJournalResultsView(viewMode) {
+    FINDER_STATE.resultsViewMode = viewMode === "table" ? "table" : "cards";
+    document.querySelectorAll("[data-jfview]").forEach(b => {
+      b.classList.toggle("active", b.dataset.jfview === FINDER_STATE.resultsViewMode);
+    });
+    sortAndRenderJournalResultsPro();
+  }
+
+  // ---------- 4. Manuscript File Upload, Samples & Plagiarism Import ----------
 
   async function handleJournalFinderFileUpload(e) {
     const file = e?.target?.files?.[0];
@@ -201,6 +476,7 @@
       const aEl = document.getElementById("finder-abstract-input");
       const kEl = document.getElementById("finder-keywords-input");
       const rEl = document.getElementById("finder-refs-input");
+      const dLbl = document.getElementById("jf-drop-label");
       if (tEl && parsed.title) tEl.value = parsed.title;
       if (aEl && parsed.abstract) aEl.value = parsed.abstract;
       if (kEl && parsed.keywords) kEl.value = parsed.keywords;
@@ -209,6 +485,7 @@
         const det = document.getElementById("jf-refs-details");
         if (det) det.open = true;
       }
+      if (dLbl) dLbl.textContent = `Loaded: ${parsed.fileName} (${parsed.totalWords.toLocaleString()} words extracted)`;
       FINDER_STATE.uploadedFileName = parsed.fileName;
       updateAbstractWordCountPro();
       _toast(`✅ Extracted ${parsed.fileName} (${parsed.totalWords.toLocaleString()} words). Running full analysis…`, "success");
@@ -220,9 +497,8 @@
     }
   }
 
-  // ---------- 4. Sample Loaders & Plagiarism Import ----------
-
   function loadSampleJournalAbstractPro(sampleId) {
+    switchJournalFinderMode("matcher");
     const tEl = document.getElementById("finder-title-input");
     const aEl = document.getElementById("finder-abstract-input");
     const kEl = document.getElementById("finder-keywords-input");
@@ -256,6 +532,7 @@
   }
 
   function importFromPlagiarismTabPro() {
+    switchJournalFinderMode("matcher");
     const tEl = document.getElementById("finder-title-input");
     const aEl = document.getElementById("finder-abstract-input");
     const rEl = document.getElementById("finder-refs-input");
@@ -286,12 +563,15 @@
   }
 
   function clearJournalFinderInputsPro() {
-    ["finder-title-input", "finder-abstract-input", "finder-keywords-input", "finder-refs-input"].forEach(id => {
+    ["finder-title-input", "finder-abstract-input", "finder-keywords-input", "finder-refs-input", "jf-results-quick-search"].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
+    const dLbl = document.getElementById("jf-drop-label");
+    if (dLbl) dLbl.textContent = "Drop manuscript (.docx, .pdf, .tex, .md) or click to auto-extract Title, Abstract & Refs";
     FINDER_STATE.title = "";
     FINDER_STATE.abstract = "";
+    FINDER_STATE.keywords = "";
     FINDER_STATE.rhetoric = null;
     FINDER_STATE.liveEvidence = null;
     FINDER_STATE.neuralScoresById = {};
@@ -310,15 +590,16 @@
     if (listWrap) listWrap.style.display = "none";
     if (rhetWrap) rhetWrap.style.display = "none";
     if (statusEl) statusEl.style.display = "none";
+    _renderInitialPortfolioDashboard();
     updateAbstractWordCountPro();
   }
 
-  // ---------- 5. Multi-Factor Scoring Engine (Built-In AI + OpenAlex + Rhetoric + Scope) ----------
+  // ---------- 5. Multi-Factor Scoring Engine (AI + OpenAlex + Rhetoric + Goal Weights + Article Type) ----------
 
   const CONCEPT_DEFS = [
     { id: "2d-nano", name: "2D Materials & Nanotech", icon: "🔬", re: /\b(2d|two-dimensional|tmd|tmds|mos2|ws2|wse2|mose2|monolayer|bilayer|heterostructure|heterobilayer|janus|mosse|mxene|graphene|van der waals|cvd|nanosheet)\b/i },
     { id: "energy-storage", name: "Solid Electrolytes & Batteries", icon: "🔋", re: /\b(solid electrolyte|battery|batteries|garnet|llzo|llzto|lithium metal|dendrite|all-solid-state|anode|cathode|ionic conductivity|supercapacitor|critical current density)\b/i },
-    { id: "physics-condmat", name: "Condensed Matter Physics & DFT", icon: "💻", re: /\b(dft|density functional theory|first-principles|vasp|castep|band structure|topological|ferromagnet|curie|quantum anomalous hall|chern|spin-orbit|rashba|berry curvature|valley|spintronics|superconduct)\b/i },
+    { id: "physics-condmat", name: "Condensed Matter Physics & DFT", icon: "💻", re: /\b(dft|density functional theory|first-principles|vasp|castep|band structure|topological|ferromagnet|curie|quantum anomalous hall|chern|spin-orbit|rashba|berry curvature|valley|spintronics|superconduct|stoner)\b/i },
     { id: "catalysis-chem", name: "Electrocatalysis & Chemistry", icon: "⚡", re: /\b(electrocataly|photocataly|her|oer|water splitting|hydrogen evolution|overpotential|co2rr|tafel|active site|catalysis|gibbs free energy|adsorption)\b/i },
     { id: "perovskite-oxides", name: "Perovskites & Ferroelectrics", icon: "💎", re: /\b(perovskite|ferroelectric|piezoelectric|dielectric|titanate|bnt|bi0\.5na0\.5tio3|domain wall|polarization switching|coercive field|ceramic|oxide)\b/i },
     { id: "software-ai", name: "Scientific Software & Materials AI", icon: "🤖", re: /\b(open-source|software|workflow|high-throughput|machine learning|interatomic potential|graph neural network|materials informatics|algorithm|database)\b/i }
@@ -346,14 +627,17 @@
     const liveEv = FINDER_STATE.liveEvidence;
     const citedDist = FINDER_STATE.citedDistribution;
     const neuralMap = FINDER_STATE.neuralScoresById || {};
+    const atype = FINDER_STATE.articleType || "research";
+    const wCfg = FINDER_STATE.weights || GOAL_PRESETS.balanced.weights;
+    const wSum = Math.max(1, wCfg.topic + wCfg.impact + wCfg.speed + wCfg.accept + wCfg.apc);
 
     const combined = `${title} ${keywords} ${abstract}`.toLowerCase();
-    const titleLower = title.toLowerCase();
+    const titleLower = `${title} ${keywords}`.toLowerCase();
+    const hasAbstract = abstract.trim().split(/\s+/).filter(Boolean).length >= 20;
     const wordCount = rhetoric?.wordCount || abstract.split(/\s+/).filter(Boolean).length;
-    const isTooShort = wordCount < 35;
-    const isBrief = wordCount < 70;
+    const isTooShort = hasAbstract && wordCount < 35;
+    const isBrief = hasAbstract && wordCount < 70;
 
-    // Detected disciplines
     const activeDiscs = new Set();
     const concepts = [];
     for (const c of CONCEPT_DEFS) {
@@ -364,10 +648,10 @@
     }
     FINDER_STATE.detectedConcepts = concepts;
 
-    const isPureTheory = Boolean(rhetoric?.isPureTheory);
+    const isPureTheory = Boolean(rhetoric?.isPureTheory) || (FINDER_STATE.goalPreset === "theory");
     const hasExp = Boolean(rhetoric?.expSignals?.length >= 1);
     const hasBreakthrough = /\b(room-temperature|quantum anomalous hall|chern insulator|dissipationless|paradigm|transformative|record|commercialization|grand challenge|self-healing)\b/i.test(combined);
-    const qualifiesUltra = !isTooShort && wordCount >= 80 && hasBreakthrough && hasExp && (rhetoric?.quantTokens?.length >= 2);
+    const qualifiesUltra = hasAbstract && !isTooShort && wordCount >= 80 && hasBreakthrough && hasExp && (rhetoric?.quantTokens?.length >= 2);
 
     const maxLiveCount = liveEv
       ? Math.max(1, ...Object.values(liveEv.byJournalId || {}).map(v => v.count || 0))
@@ -392,24 +676,34 @@
       else if (jDisc === "multidisciplinary") discAlign = 24;
       else discAlign = 8;
 
-      const kwAlign = Math.min(44, matchedKeywords.length * 6.5 + titleKeywords.length * 4.5);
+      const kwAlign = Math.min(44, matchedKeywords.length * 6.5 + titleKeywords.length * 5.0);
       const citedCnt = citedDist?.countsByJournalId?.[j.id] || 0;
       const citeBonus = Math.min(14, citedCnt * 5);
 
       let scopeFit = Math.min(98, Math.round(discAlign + kwAlign + citeBonus));
-      if (isTooShort) scopeFit = Math.round(scopeFit * 0.4);
-      else if (isBrief) scopeFit = Math.round(scopeFit * 0.72);
+      if (isTooShort) scopeFit = Math.round(scopeFit * 0.55);
+      else if (isBrief) scopeFit = Math.round(scopeFit * 0.80);
 
-      // Review-only journal guard for original research manuscripts
-      const isReviewJournal = /\b(reviews?|accounts of|progress in|current opinion)\b/i.test(j.name) && !/\b(physical review|national science review|nanotechnology reviews)\b/i.test(j.name);
-      const isReviewMs = /\b(review|comprehensive review|perspective|roadmap|survey of recent|overview of recent)\b/i.test(`${title} ${abstract.slice(0, 260)}`);
+      // Article-Type Steering (Research / Review / Rapid Letter / Methods)
+      const isRevJ = _isReviewJournal(j);
+      const isLetJ = _isLetterJournal(j);
+      const isMethJ = _isMethodsJournal(j);
+      const isReviewMs = atype === "review" || /\b(review|comprehensive review|perspective|roadmap|survey of recent|overview of recent)\b/i.test(`${title} ${abstract.slice(0, 260)}`);
       let reviewOnlyMismatch = false;
-      if (isReviewJournal && !isReviewMs) {
+
+      if (atype === "review") {
+        if (isRevJ) scopeFit = Math.min(98, scopeFit + 18);
+        else scopeFit = Math.max(15, scopeFit - 10);
+      } else if (isRevJ && !isReviewMs) {
         scopeFit = Math.max(12, scopeFit - 32);
         reviewOnlyMismatch = true;
+      } else if (atype === "letter" && isLetJ) {
+        scopeFit = Math.min(98, scopeFit + 10);
+      } else if (atype === "methods" && isMethJ) {
+        scopeFit = Math.min(98, scopeFit + 14);
       }
 
-      // Theory-only compatibility penalty on scopeFit
+      // Theory-only compatibility
       let theoryWarning = "";
       if (reviewOnlyMismatch) {
         theoryWarning = "Review-only journal — original research articles are desk-rejected unless submitted as a comprehensive review.";
@@ -420,7 +714,7 @@
         scopeFit = Math.max(20, scopeFit - 12);
         theoryWarning = "Accepts theory only with exceptional novelty & explicit experimental testability.";
       } else if (isPureTheory && j.theoryPolicy === "Yes — Core") {
-        scopeFit = Math.min(98, scopeFit + 5);
+        scopeFit = Math.min(98, scopeFit + 6);
       }
 
       // 2) Built-In Neural AI Semantic Topic Score (0–100)
@@ -436,71 +730,75 @@
       } else if (citedCnt > 0) {
         liveLitScore = Math.min(82, 42 + citedCnt * 12);
       } else {
-        // Neutral baseline derived from discipline fit so unscanned/niche journals aren't crushed when API returns 50 works
         liveLitScore = Math.min(58, Math.round(scopeFit * 0.55));
       }
 
       // 4) Abstract Style & Phrasing Fit (0–100)
-      const styleFit = global.AbstractRhetoricAnalyzer
+      const styleFit = (hasAbstract && global.AbstractRhetoricAnalyzer && rhetoric)
         ? AbstractRhetoricAnalyzer.computeJournalStyleFit(rhetoric, j)
-        : 70;
+        : Math.min(88, Math.max(45, Math.round(scopeFit * 0.9)));
 
-      // Composite Weighted Match Score (Transparent 4-factor fusion!)
+      // Base Topical-Editorial Fit (0–100)
       const hasLiveSignal = liveMatchCount > 0 || citedCnt > 0;
-      let rawMatch = hasLiveSignal
+      let baseTopicMatch = hasLiveSignal
         ? (0.36 * semanticTopic + 0.24 * liveLitScore + 0.18 * styleFit + 0.22 * scopeFit)
         : (0.44 * semanticTopic + 0.10 * liveLitScore + 0.20 * styleFit + 0.26 * scopeFit);
 
-      // Editorial Tier Gatekeepers & Desk-Rejection Risk Calibration
+      // Editorial Tier Gatekeepers & Desk-Rejection Calibration
       const tier = j.editorialTier || "COMMUNITY_CORE";
       let deskRejectRisk = "MODERATE";
       let deskRejectPercent = j.deskRejectBase || 40;
       let rationale = "";
 
       if (reviewOnlyMismatch) {
-        rawMatch = Math.min(42, rawMatch * 0.56);
+        baseTopicMatch = Math.min(42, baseTopicMatch * 0.56);
         deskRejectRisk = "HIGH";
         deskRejectPercent = 92;
         rationale = theoryWarning;
+      } else if (atype === "review" && isRevJ) {
+        baseTopicMatch = Math.min(96, baseTopicMatch * 1.08);
+        deskRejectRisk = "MODERATE";
+        deskRejectPercent = 52;
+        rationale = `Premier Review Venue: Strong topical alignment for a comprehensive review/perspective in ${j.name}.`;
       } else if (tier === "FLAGSHIP_ULTRA") {
         if (!qualifiesUltra) {
-          rawMatch = Math.min(34, rawMatch * 0.42);
+          baseTopicMatch = Math.min(34, baseTopicMatch * 0.44);
           deskRejectRisk = "EXTREME";
           deskRejectPercent = 96;
           rationale = isPureTheory
             ? `Extreme Desk-Rejection Risk (96%): ${j.name} demands cross-disciplinary paradigm shifts backed by definitive experimental proof.`
             : `Extreme Desk-Rejection Risk (96%): ${j.name} screens out >90% of submissions lacking transformative cross-disciplinary breakthroughs.`;
         } else {
-          rawMatch = Math.min(92, rawMatch * 1.06);
+          baseTopicMatch = Math.min(93, baseTopicMatch * 1.06);
           deskRejectRisk = "HIGH";
           deskRejectPercent = 82;
           rationale = `Strong Conceptual Breakthrough Signal: Broad significance, quantitative milestones, and theory-experiment synergy align with ${j.name}'s editorial bar.`;
         }
       } else if (tier === "PREMIER_DISCIPLINE") {
         if (isTooShort || (isPureTheory && j.theoryPolicy === "Requires Experimental Validation")) {
-          rawMatch = Math.min(44, rawMatch * 0.62);
+          baseTopicMatch = Math.min(44, baseTopicMatch * 0.62);
           deskRejectRisk = "HIGH";
           deskRejectPercent = 84;
           rationale = theoryWarning || `High Desk-Reject Risk: ${j.name} requires comprehensive experimental depth and quantitative benchmarking.`;
         } else if (scopeFit >= 56 && semanticTopic >= 55) {
-          rawMatch = Math.min(95, rawMatch * 1.04);
+          baseTopicMatch = Math.min(95, baseTopicMatch * 1.04);
           deskRejectRisk = isPureTheory ? "MODERATE" : "LOW";
           deskRejectPercent = isPureTheory ? 48 : 26;
           rationale = `Elite Discipline Match: High alignment across ${matchedKeywords.slice(0, 3).join(", ") || j.discipline}${liveMatchCount ? ` (${liveMatchCount} similar recent papers published here)` : ""}.`;
         } else {
-          rawMatch *= 0.78;
+          baseTopicMatch *= 0.78;
           deskRejectRisk = "MODERATE";
           deskRejectPercent = 62;
           rationale = `Premier journal; topical focus partially overlaps ${j.name}'s core aims.`;
         }
       } else if (tier === "SPECIALIZED_HIGH") {
         if (scopeFit >= 52) {
-          rawMatch = Math.min(96, rawMatch * 1.05);
+          baseTopicMatch = Math.min(96, baseTopicMatch * 1.05);
           deskRejectRisk = (isPureTheory && j.theoryPolicy === "Requires Experimental Validation") ? "HIGH" : "LOW";
           deskRejectPercent = deskRejectRisk === "HIGH" ? 72 : 18;
           rationale = theoryWarning || `Optimal Sweet-Spot Fit: Strong topical and rhetorical fit for ${j.name}${liveMatchCount ? ` — confirmed by ${liveMatchCount} recent matching papers` : ""}${citedCnt ? ` & ${citedCnt} citation(s) in your references` : ""}.`;
         } else {
-          rawMatch *= 0.80;
+          baseTopicMatch *= 0.80;
           deskRejectRisk = "MODERATE";
           deskRejectPercent = 48;
           rationale = `Secondary thematic relevance within ${j.publisher}'s portfolio.`;
@@ -511,24 +809,40 @@
           deskRejectPercent = 16;
           rationale = `Reliable Methodological Home: ${j.name} welcomes rigorous ${isPureTheory ? "first-principles / computational" : "experimental & analytical"} studies with low desk-rejection risk.`;
         } else {
-          rawMatch *= 0.80;
+          baseTopicMatch *= 0.80;
           deskRejectRisk = "MODERATE";
           deskRejectPercent = 42;
           rationale = `Standard disciplinary coverage in ${j.publisher}.`;
         }
       }
 
-      const matchPct = Math.min(97, Math.max(8, Math.round(rawMatch)));
+      // User-Tunable Goal Priority Blending (instant live re-ranking!)
+      const impactScore = Math.min(100, Math.round((Math.log1p(j.impactFactor) / Math.log1p(40)) * 88 + (j.casTop ? 12 : 0)));
+      const speedScore = Math.max(10, Math.min(100, Math.round(((48 - j.firstDecisionDays) / 36) * 100)));
+      const acceptScore = Math.max(12, Math.min(100, Math.round((j.acceptanceRate / 48) * 100)));
+      const apcScore = (j.apcUsd || 0) === 0 ? 100 : (j.apcUsd <= 2500 ? 60 : (j.apcUsd <= 4000 ? 35 : 10));
 
-      // Strategic Tier classification for tabs
+      // Keep topic floor dominant so off-topic journals never jump to #1 just because they're fast/high-IF
+      const blended = (
+        wCfg.topic * baseTopicMatch +
+        wCfg.impact * (impactScore * (baseTopicMatch / 85)) +
+        wCfg.speed * (speedScore * (baseTopicMatch / 82)) +
+        wCfg.accept * (acceptScore * (baseTopicMatch / 82)) +
+        wCfg.apc * (apcScore * (baseTopicMatch / 80))
+      ) / wSum;
+
+      const matchPct = Math.min(98, Math.max(8, Math.round(blended)));
+
       const isFlagship = tier === "FLAGSHIP_ULTRA" || tier === "PREMIER_DISCIPLINE" || j.impactFactor >= 14;
       const isFast = j.firstDecisionDays <= 22;
-      const isSpecialist = j.styleFamily === "computational_methods" || j.styleFamily === "aps_physics" || j.theoryPolicy === "Yes — Core" && j.discipline !== "multidisciplinary";
-      const isSweetSpot = matchPct >= 58 && deskRejectRisk !== "EXTREME" && deskRejectRisk !== "HIGH" && j.quartile === "Q1";
+      const isSpecialist = j.styleFamily === "computational_methods" || j.styleFamily === "aps_physics" || (j.theoryPolicy === "Yes — Core" && j.discipline !== "multidisciplinary");
+      const isSweetSpot = matchPct >= 56 && deskRejectRisk !== "EXTREME" && deskRejectRisk !== "HIGH" && j.quartile === "Q1";
+      const isZeroApc = (j.apcUsd || 0) === 0;
 
       return {
         ...j,
         match: matchPct,
+        baseTopicMatch: Math.round(baseTopicMatch),
         subScores: {
           semantic: semanticTopic,
           liveLit: liveLitScore,
@@ -545,7 +859,7 @@
         deskRejectPercent,
         theoryWarning,
         rationale,
-        tierFlags: { flagship: isFlagship, sweetspot: isSweetSpot, fast: isFast, specialist: isSpecialist }
+        tierFlags: { flagship: isFlagship, sweetspot: isSweetSpot, fast: isFast, specialist: isSpecialist, zero_apc: isZeroApc }
       };
     });
 
@@ -555,13 +869,15 @@
 
   async function runJournalFinderAnalysisPro() {
     initJournalFinderStudio();
+    switchJournalFinderMode("matcher");
     const title = (document.getElementById("finder-title-input")?.value || "").trim();
     const abstract = (document.getElementById("finder-abstract-input")?.value || "").trim();
     const keywords = (document.getElementById("finder-keywords-input")?.value || "").trim();
     const refs = (document.getElementById("finder-refs-input")?.value || "").trim();
 
-    if (!title || !abstract) {
-      _toast("Please enter both Manuscript Title and Abstract (or upload a .docx/.pdf/.tex file or pick a sample).", "warn");
+    // Flexible input: allow Title + Abstract OR Title/Keywords-only quick topic scoping!
+    if (!title && !abstract && !keywords) {
+      _toast("Enter a Title, Abstract, or Keywords — or drop a .docx/.pdf/.tex file or pick a built-in sample.", "warn");
       return;
     }
 
@@ -571,7 +887,7 @@
     const runId = ++FINDER_STATE.runSeq;
     FINDER_STATE.abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     FINDER_STATE.analyzing = true;
-    FINDER_STATE.title = title;
+    FINDER_STATE.title = title || keywords;
     FINDER_STATE.abstract = abstract;
     FINDER_STATE.keywords = keywords;
     FINDER_STATE.referencesText = refs;
@@ -579,21 +895,20 @@
     FINDER_STATE.neuralScoresById = {};
     FINDER_STATE.selectedAnnotationId = null;
 
-    // 1) Instant Deep Abstract Rhetoric & Style Audit (0ms deterministic)
-    FINDER_STATE.rhetoric = AbstractRhetoricAnalyzer.analyzeAbstractRhetoric(title, abstract);
+    const hasAbs = abstract.split(/\s+/).filter(Boolean).length >= 20;
+    FINDER_STATE.rhetoric = hasAbs
+      ? AbstractRhetoricAnalyzer.analyzeAbstractRhetoric(FINDER_STATE.title, abstract)
+      : null;
     if (FINDER_STATE.rhetoric?.bestNaturalFamily?.key) {
       FINDER_STATE.activeTailorFamily = FINDER_STATE.rhetoric.bestNaturalFamily.key;
     }
 
-    // 2) Cited Journal Distribution from Reference List (if provided)
     FINDER_STATE.citedDistribution = JournalLiveEvidenceService.analyzeCitedJournals(refs, _getCatalog());
 
-    // 3) Instant Baseline Score & Render so the UI responds immediately!
     _recomputeAllJournalScores();
     renderJournalFinderOutputs();
     _setStatusStrip("Running Built-In Neural AI semantic matching & querying live OpenAlex / Crossref evidence…", "loading");
 
-    // 4) Select top 135 candidate journals for fast Built-In ONNX Neural Semantic scoring (~3s WASM, <0.8s WebGPU)
     const preRanked = [...FINDER_STATE.allScoredJournals]
       .sort((a, b) => b.subScores.scopeFit - a.subScores.scopeFit || b.impactFactor - a.impactFactor)
       .slice(0, 135)
@@ -602,18 +917,17 @@
         profileText: `${j.name} (${j.publisher}, ${j.discipline}). ${j.scope} Keywords: ${(j.keywords || []).join(", ")}.`
       }));
 
-    // Launch Built-In ONNX Neural Worker AND Live OpenAlex/Crossref Evidence IN PARALLEL!
     const worker = _ensureWorker();
     worker.postMessage({
       type: "SCORE_JOURNALS",
       runId,
       modelId: FINDER_STATE.aiStatus.modelId,
-      manuscriptText: `${title}. ${keywords ? keywords + ". " : ""}${abstract}`,
+      manuscriptText: `${FINDER_STATE.title}. ${keywords ? keywords + ". " : ""}${abstract}`,
       candidates: preRanked
     });
 
     try {
-      const ev = await JournalLiveEvidenceService.fetchLiveJournalEvidence(title, abstract, {
+      const ev = await JournalLiveEvidenceService.fetchLiveJournalEvidence(FINDER_STATE.title, abstract || keywords, {
         keywords,
         signal: FINDER_STATE.abortCtrl ? FINDER_STATE.abortCtrl.signal : null,
         catalog: _getCatalog()
@@ -655,7 +969,9 @@
     if (tagsEl) {
       const concepts = FINDER_STATE.detectedConcepts || [];
       const cited = FINDER_STATE.citedDistribution?.topCited || [];
-      let html = concepts.length
+      const typeNames = { research: "🔬 Research Article", letter: "⚡ Rapid Letter", review: "📚 Review / Perspective", methods: "💻 Methods / Software" };
+      let html = `<span class="jf-mode-pill" style="background:#fdf4e3; color:var(--primary-deep); border:1px solid var(--primary-border);">${typeNames[FINDER_STATE.articleType] || "🔬 Research"}</span>`;
+      html += concepts.length
         ? concepts.map(c => `<span class="journal-tag-chip matched">${c.icon} ${_esc(c.name)}</span>`).join("")
         : `<span class="journal-tag-chip">General Materials Science &amp; Physics</span>`;
       if (FINDER_STATE.rhetoric?.isPureTheory) {
@@ -690,10 +1006,10 @@
       const ev = FINDER_STATE.liveEvidence;
       const liveTop = ev?.topLiveVenues?.slice(0, 3).map(v => `<em>${_esc(v.venue)}</em> (${v.count})`).join(", ");
       noteEl.innerHTML = `
-        <div style="margin-bottom:4px;"><strong>Editorial Strategy Summary:</strong> Top semantic + scope match is <strong>${_esc(top1.name)}</strong> (${_esc(top1.publisher)}, IF ${top1.impactFactor}, <strong>${top1.match}%</strong>, Desk Risk: ${top1.deskRejectRisk}), followed by <strong>${_esc(top2.name)}</strong> (${top2.match}%).</div>
+        <div style="margin-bottom:4px;"><strong>Editorial Strategy Summary:</strong> Top match under <strong>${_esc(GOAL_PRESETS[FINDER_STATE.goalPreset]?.label || "Custom")}</strong> goal is <strong>${_esc(top1.name)}</strong> (${_esc(top1.publisher)}, IF ${top1.impactFactor}, <strong>${top1.match}%</strong>, Desk Risk: ${top1.deskRejectRisk}), followed by <strong>${_esc(top2.name)}</strong> (${top2.match}%).</div>
         <div style="font-size:11.8px; color:var(--text-secondary);">
-          <strong>Current Abstract Style Fit:</strong> Best naturally aligned with <strong>${_esc(r?.bestNaturalFamily?.name || "")}</strong> (${r?.bestNaturalFamily?.fitScore || 0}%) · ${r?.isPureTheory ? "Pure-theory manuscript detected — experiment-only flagships are automatically flagged." : "Includes experimental validation signals."}
-          ${liveTop ? `<br/><strong>Live OpenAlex Venues Publishing Similar Recent Papers:</strong> ${liveTop}.` : ""}
+          ${r ? `<strong>Abstract Style Fit:</strong> Best naturally aligned with <strong>${_esc(r.bestNaturalFamily?.name || "")}</strong> (${r.bestNaturalFamily?.fitScore || 0}%) · ${r.isPureTheory ? "Pure-theory manuscript detected — experiment-only flagships are automatically flagged." : "Includes experimental validation signals."}` : `<strong>Quick Topic-Only Mode:</strong> Paste a full abstract on the left anytime to unlock 5-Move Rhetoric & Phrasing Diagnostics.`}
+          ${liveTop ? `<br/><strong>Live Venues Publishing Similar Recent Papers:</strong> ${liveTop}.` : ""}
         </div>
       `;
     }
@@ -704,16 +1020,22 @@
   function renderAbstractRhetoricPanel() {
     const host = document.getElementById("jf-rhetoric-body");
     const r = FINDER_STATE.rhetoric;
-    if (!host || !r) return;
+    if (!host) return;
+    if (!r) {
+      host.innerHTML = `
+        <div style="padding:14px; background:#fbf8f3; border:1px dashed var(--border-color); border-radius:9px; font-size:12.4px; color:var(--text-secondary);">
+          💡 <strong>Quick Topic Mode Active:</strong> You matched using Title / Keywords alone. Paste your draft abstract (at least 20 words) and click <strong>Analyze</strong> to unlock sentence-by-sentence Rhetorical Move Anatomy, 6-Dimension Editorial Phrasing Audit, and House-Style Tailoring Blueprints.
+        </div>
+      `;
+      return;
+    }
 
     const MOVE_META = AbstractRhetoricAnalyzer.MOVE_META;
     const guide = AbstractRhetoricAnalyzer.getTailoringGuide(r, FINDER_STATE.activeTailorFamily);
 
-    // Build interactive annotated abstract with move tags & clickable phrasing highlights
     const anns = r.inlineAnnotations || [];
     const annotatedAbstractHtml = r.sentences.map(s => {
       const mm = s.moveMeta;
-      // Highlight any inline annotations inside this sentence
       const sAnns = anns.filter(a => a.sentenceIdx === s.index);
       let innerHtml = _esc(s.text);
       if (sAnns.length) {
@@ -738,7 +1060,6 @@
       `;
     }).join(" ");
 
-    // Selected inline annotation popover
     const activeAnn = anns.find(a => a.id === FINDER_STATE.selectedAnnotationId) || anns[0] || null;
     const annPopoverHtml = activeAnn ? `
       <div class="jf-ann-popover">
@@ -755,7 +1076,6 @@
       </div>
     `;
 
-    // Move Balance Bar
     const moveKeys = ["context", "gap", "approach", "results", "impact"];
     const balanceSegs = moveKeys.map(k => {
       const pct = r.movePcts[k] || 0;
@@ -774,7 +1094,6 @@
       </div>
     `).join("");
 
-    // 6-Dimension Diagnostics
     const dimsHtml = (r.dimensions || []).map(d => {
       const col = d.score >= 78 ? "#15803d" : (d.score >= 58 ? "#d97706" : "#dc2626");
       return `
@@ -791,7 +1110,6 @@
       `;
     }).join("");
 
-    // Writing Style Fit across all 6 journal families
     const familyFitBarsHtml = (r.rankedFamilies || []).map(f => {
       const col = f.fitScore >= 80 ? "#15803d" : (f.fitScore >= 65 ? "#b45309" : "#94a3b8");
       const active = FINDER_STATE.activeTailorFamily === f.key ? "is-active" : "";
@@ -803,7 +1121,6 @@
       `;
     }).join("");
 
-    // Interactive House-Style Tailoring Blueprint
     const familyOpts = Object.values(AbstractRhetoricAnalyzer.STYLE_FAMILIES).map(f =>
       `<option value="${f.key}" ${FINDER_STATE.activeTailorFamily === f.key ? "selected" : ""}>${_esc(f.name)} (Current Fit: ${r.familyFits[f.key]}%)</option>`
     ).join("");
@@ -892,6 +1209,7 @@
       </div>
       ${blueprintHtml}
     `;
+    host.style.display = FINDER_STATE.rhetoricCollapsed ? "none" : "block";
   }
 
   function selectJournalPhraseAnnotation(annId) {
@@ -904,7 +1222,7 @@
     renderAbstractRhetoricPanel();
   }
 
-  // ---------- 8. Strategic Tier Tabs, Multi-Filters & Journal Cards ----------
+  // ---------- 8. Strategic Tier Tabs, Multi-Filters, Detailed Cards & Compact Table ----------
 
   function setJournalTierTab(tabKey) {
     FINDER_STATE.activeTierTab = tabKey || "all";
@@ -923,36 +1241,48 @@
     const quartile = val("finder-filter-quartile", "ALL");
     const casTier = val("finder-filter-cas", "ALL");
     const oa = val("finder-filter-oa", "ALL");
+    const maxApcRaw = val("finder-filter-max-apc", "ALL");
     const minIf = parseFloat(val("finder-filter-min-if", "0")) || 0;
     const maxIf = parseFloat(val("finder-filter-max-if", "0")) || 0;
     const minCs = parseFloat(val("finder-filter-min-cs", "0")) || 0;
     const maxDays = parseFloat(val("finder-filter-speed", "0")) || 0;
     const theoryOnly = chk("finder-filter-theory-friendly", false);
     const hideLow = chk("finder-hide-low-matches", true);
+    const quickQ = (document.getElementById("jf-results-quick-search")?.value || "").trim().toLowerCase();
+
+    // Update active advanced filter count pill on collapsible summary
+    let advCount = 0;
+    if (disc !== "ALL") advCount++;
+    if (pub !== "ALL") advCount++;
+    if (quartile !== "ALL") advCount++;
+    if (casTier !== "ALL") advCount++;
+    if (oa !== "ALL") advCount++;
+    if (maxApcRaw !== "ALL") advCount++;
+    if (minIf > 0) advCount++;
+    if (maxIf > 0) advCount++;
+    if (minCs > 0) advCount++;
+    if (maxDays > 0) advCount++;
+    if (theoryOnly) advCount++;
+    const advBadge = document.getElementById("jf-adv-filter-count");
+    if (advBadge) advBadge.textContent = `${advCount} active`;
 
     let list = [...(FINDER_STATE.allScoredJournals || [])];
 
-    // Strategic Tier Tab
     const tierTab = FINDER_STATE.activeTierTab;
     if (tierTab === "flagship") list = list.filter(j => j.tierFlags.flagship);
     else if (tierTab === "sweetspot") list = list.filter(j => j.tierFlags.sweetspot);
     else if (tierTab === "fast") list = list.filter(j => j.tierFlags.fast);
     else if (tierTab === "specialist") list = list.filter(j => j.tierFlags.specialist);
+    else if (tierTab === "zero_apc") list = list.filter(j => j.tierFlags.zero_apc);
 
     if (hideLow) {
       const top = list.length ? Math.max(...list.map(j => j.match)) : 0;
       const thr = top >= 55 ? 42 : Math.max(20, top - 16);
       list = list.filter(j => j.match >= thr && j.deskRejectRisk !== "EXTREME");
     }
-    if (disc !== "ALL") {
-      list = list.filter(j => j.discipline === disc || (j.secondaryDisciplines || []).includes(disc));
-    }
-    if (pub !== "ALL") {
-      list = list.filter(j => j.publisher === pub);
-    }
-    if (quartile !== "ALL") {
-      list = list.filter(j => j.quartile === quartile);
-    }
+    if (disc !== "ALL") list = list.filter(j => j.discipline === disc || (j.secondaryDisciplines || []).includes(disc));
+    if (pub !== "ALL") list = list.filter(j => j.publisher === pub);
+    if (quartile !== "ALL") list = list.filter(j => j.quartile === quartile);
     if (casTier !== "ALL") {
       if (casTier === "TOP") list = list.filter(j => j.casTop);
       else list = list.filter(j => String(j.casTier) === casTier);
@@ -961,27 +1291,37 @@
       if (oa === "NO_APC") list = list.filter(j => (j.apcUsd || 0) === 0);
       else list = list.filter(j => (j.oaType || "").toLowerCase() === oa.toLowerCase());
     }
+    if (maxApcRaw !== "ALL") {
+      const cap = Number(maxApcRaw);
+      list = list.filter(j => (j.apcUsd || 0) <= cap);
+    }
     if (minIf > 0) list = list.filter(j => j.impactFactor >= minIf);
     if (maxIf > 0) list = list.filter(j => j.impactFactor <= maxIf);
     if (minCs > 0) list = list.filter(j => j.citeScore >= minCs);
     if (maxDays > 0) list = list.filter(j => j.firstDecisionDays <= maxDays);
     if (theoryOnly) list = list.filter(j => j.theoryPolicy === "Yes — Core" || j.theoryPolicy === "Yes — High Bar");
+    if (quickQ) {
+      list = list.filter(j => `${j.name} ${j.publisher} ${j.scope} ${(j.keywords || []).join(" ")}`.toLowerCase().includes(quickQ));
+    }
 
-    // Update active filter badges
     const bar = document.getElementById("finder-active-filters-bar");
     if (bar) {
       const chips = [];
+      if (FINDER_STATE.goalPreset !== "balanced") chips.push(`Goal: ${GOAL_PRESETS[FINDER_STATE.goalPreset]?.label || "Custom"}`);
+      if (FINDER_STATE.articleType !== "research") chips.push(`Type: ${FINDER_STATE.articleType}`);
       if (tierTab !== "all") chips.push(`Tier: ${tierTab}`);
       if (disc !== "ALL") chips.push(`Field: ${disc}`);
       if (pub !== "ALL") chips.push(pub);
       if (quartile !== "ALL") chips.push(quartile);
       if (casTier !== "ALL") chips.push(casTier === "TOP" ? "CAS Top" : `CAS Tier ${casTier}`);
       if (oa !== "ALL") chips.push(oa === "NO_APC" ? "No Mandatory APC" : oa);
+      if (maxApcRaw !== "ALL") chips.push(maxApcRaw === "0" ? "$0 APC" : `APC ≤ $${Number(maxApcRaw).toLocaleString()}`);
       if (minIf > 0) chips.push(`IF ≥ ${minIf}`);
       if (maxIf > 0) chips.push(`IF ≤ ${maxIf}`);
       if (minCs > 0) chips.push(`CiteScore ≥ ${minCs}`);
       if (maxDays > 0) chips.push(`Decision ≤ ${maxDays}d`);
       if (theoryOnly) chips.push("Pure-Theory Friendly");
+      if (quickQ) chips.push(`Search: "${quickQ}"`);
       bar.innerHTML = `<span style="font-weight:700; color:var(--text-secondary);">Active filters:</span> ` +
         (chips.length ? chips.map(c => `<span class="badge" style="background:#fdf4e3; color:var(--primary-deep); border:1px solid var(--primary-border);">${_esc(c)}</span>`).join("") : `<span class="badge" style="background:#f1f5f9; color:#475569;">All ${_getCatalog().length} Verified Journals</span>`);
     }
@@ -1001,6 +1341,7 @@
     else if (sortBy === "ACCEPTANCE") list.sort((a, b) => b.acceptanceRate - a.acceptanceRate || b.match - a.match);
     else if (sortBy === "STYLE_FIT") list.sort((a, b) => b.subScores.styleFit - a.subScores.styleFit || b.match - a.match);
     else if (sortBy === "LIVE_EVIDENCE") list.sort((a, b) => (b.liveMatchCount || 0) - (a.liveMatchCount || 0) || b.match - a.match);
+    else if (sortBy === "APC_ASC") list.sort((a, b) => (a.apcUsd || 0) - (b.apcUsd || 0) || b.match - a.match);
 
     FINDER_STATE.filteredJournals = list;
     global.currentJournalFiltered = list;
@@ -1016,17 +1357,78 @@
         <div style="text-align:center; padding:34px 16px; background:#fffdf9; border:1px solid var(--border-color); border-radius:10px; color:var(--text-secondary);">
           <div style="font-size:32px; margin-bottom:8px;">🔍</div>
           <div style="font-weight:700; font-size:14.5px; color:var(--text-main);">No journals match the active filter combination</div>
-          <div style="font-size:12.3px; margin:5px auto 12px; max-width:440px;">Try switching the tier tab back to <strong>All Matches</strong> or resetting one of the metric filters.</div>
+          <div style="font-size:12.3px; margin:5px auto 12px; max-width:440px;">Try switching the tier tab back to <strong>All Matches</strong> or resetting one of the filters.</div>
           <button type="button" class="btn btn-outline btn-sm" onclick="resetJournalFilters()">Reset All Filters</button>
         </div>
       `;
       return;
     }
 
-    // Render top 45 cleanly for instant responsiveness (with "Show all" if > 45)
-    const displayList = list.slice(0, 45);
-    host.innerHTML = displayList.map((j, idx) => _renderJournalCard(j, idx)).join("") +
-      (list.length > 45 ? `<div style="text-align:center; font-size:12px; color:var(--text-muted); padding:6px;">Showing top 45 ranked journals (${list.length} total match filters · export CSV for the complete table).</div>` : "");
+    const displayList = list.slice(0, 50);
+    if (FINDER_STATE.resultsViewMode === "table") {
+      host.innerHTML = _renderMatcherCompactTable(displayList) +
+        (list.length > 50 ? `<div style="text-align:center; font-size:12px; color:var(--text-muted); padding:6px;">Showing top 50 ranked journals (${list.length} total match filters · export CSV for the full table).</div>` : "");
+    } else {
+      host.innerHTML = displayList.map((j, idx) => _renderJournalCard(j, idx)).join("") +
+        (list.length > 50 ? `<div style="text-align:center; font-size:12px; color:var(--text-muted); padding:6px;">Showing top 50 ranked journals (${list.length} total match filters · export CSV for the complete table).</div>` : "");
+    }
+  }
+
+  function _isShortlisted(journalId) {
+    return (FINDER_STATE.shortlist || []).some(it => it.id === journalId);
+  }
+
+  function _renderMatcherCompactTable(journals) {
+    return `
+      <div style="overflow-x:auto;">
+        <table class="jf-data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Journal &amp; Publisher</th>
+              <th>Match</th>
+              <th>IF (5Y)</th>
+              <th>JCR / CAS</th>
+              <th>1st Dec.</th>
+              <th>Accept</th>
+              <th>OA / APC</th>
+              <th>Pure Theory</th>
+              <th>Desk Risk</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${journals.map((j, idx) => {
+              const isPinned = FINDER_STATE.pinnedJournalIds.includes(j.id);
+              const isSaved = _isShortlisted(j.id);
+              const riskCls = j.deskRejectRisk === "LOW" ? "is-low" : (j.deskRejectRisk === "MODERATE" ? "is-mod" : "is-high");
+              return `
+                <tr>
+                  <td style="font-weight:700; color:var(--text-muted);">${idx + 1}</td>
+                  <td>
+                    <button type="button" class="castep-link-btn" style="font-weight:800; font-size:12.6px; text-align:left; color:var(--text-main);" onclick="openJournalDetailModal('${_esc(j.id)}')">${_esc(j.name)}</button>
+                    <div style="font-size:11px; color:var(--text-muted);">${_esc(j.publisher)} ${j.liveMatchCount ? `· ⚡ ${j.liveMatchCount} live` : ""}</div>
+                  </td>
+                  <td><strong style="color:${j.match >= 80 ? "#15803d" : (j.match >= 62 ? "#2563eb" : "#b45309")};">${j.match}%</strong></td>
+                  <td><strong>${j.impactFactor}</strong> <span style="font-size:10.5px; color:var(--text-muted);">(${j.fiveYearIF})</span></td>
+                  <td>${_esc(j.quartile)} · T${j.casTier}${j.casTop ? "★" : ""}</td>
+                  <td>${j.firstDecisionDays}d</td>
+                  <td>${j.acceptanceRate}%</td>
+                  <td>${_esc(j.oaType)}<div style="font-size:10.5px; color:var(--text-muted);">${j.apcUsd ? `$${j.apcUsd.toLocaleString()}` : "$0 req."}</div></td>
+                  <td style="font-size:11px;">${_esc(j.theoryPolicy)}</td>
+                  <td><span class="jf-risk-pill ${riskCls}">${j.deskRejectRisk}</span></td>
+                  <td style="text-align:right; white-space:nowrap;">
+                    <button type="button" class="btn btn-sm ${isSaved ? "btn-primary" : "btn-outline"}" style="padding:2px 7px; font-size:11px;" onclick="toggleShortlistJournal('${_esc(j.id)}')" title="Save to My Shortlist & Roadmap">${isSaved ? "★" : "☆"}</button>
+                    <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" style="padding:2px 7px; font-size:11px;" onclick="togglePinJournalCompare('${_esc(j.id)}')" title="Pin to Compare">${isPinned ? "✓" : "⚖️"}</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px;" onclick="openJournalCoverLetterModal('${_esc(j.id)}')" title="Draft Cover Letter">✉️</button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
   }
 
   function _renderJournalCard(j, idx) {
@@ -1034,6 +1436,7 @@
     const scoreCls = j.match >= 80 ? "score-high" : (j.match >= 62 ? "score-medium" : (j.match >= 45 ? "score-fair" : "score-poor"));
     const riskCls = j.deskRejectRisk === "LOW" ? "is-low" : (j.deskRejectRisk === "MODERATE" ? "is-mod" : "is-high");
     const isPinned = FINDER_STATE.pinnedJournalIds.includes(j.id);
+    const isSaved = _isShortlisted(j.id);
     const evOpen = FINDER_STATE.expandedEvidenceIds.has(j.id);
     const sub = j.subScores || {};
 
@@ -1049,7 +1452,7 @@
     `;
 
     const cascadeHtml = (j.transferCascade || []).length
-      ? `<div class="jf-cascade-line"><strong>Transfer cascade:</strong> ${j.transferCascade.map(c => `<span>${_esc(c)}</span>`).join(" → ")}</div>`
+      ? `<div class="jf-cascade-line"><strong>Transfer cascade:</strong> ${j.transferCascade.map(c => `<button type="button" class="jf-cascade-btn" onclick="openJournalDetailByName('${_esc(c).replace(/'/g, "\\'")}')">${_esc(c)}</button>`).join(" → ")}</div>`
       : "";
 
     const evPapersHtml = (j.liveEvidencePapers || []).length
@@ -1064,7 +1467,7 @@
             <span class="jf-ev-prov">${_esc(p.provider)}</span>
           </div>
         `).join("")
-      : `<div style="font-size:12px; color:var(--text-muted); padding:6px 2px;">No direct papers from this journal appeared in the top 50 OpenAlex/Crossref sweep window for your query — verify via <a href="https://openalex.org/works?search=${encodeURIComponent(FINDER_STATE.title.slice(0, 80))}" target="_blank" rel="noopener noreferrer">OpenAlex ↗</a>.</div>`;
+      : `<div style="font-size:12px; color:var(--text-muted); padding:6px 2px;">No direct papers from this journal appeared in the top 50 OpenAlex/Crossref sweep window — click <strong>🔍 Details</strong> to query live recent papers directly for ${_esc(j.name)}.</div>`;
 
     return `
       <div class="journal-card jf-pro-card">
@@ -1072,7 +1475,8 @@
           <div style="flex:1; min-width:290px;">
             <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
               <span style="font-size:12.5px; font-weight:800; color:var(--text-muted);">#${idx + 1}</span>
-              <a href="${_esc(j.url)}" target="_blank" rel="noopener noreferrer" style="font-size:16px; font-weight:800; color:var(--text-main); text-decoration:none;">${_esc(j.name)} ↗</a>
+              <button type="button" class="castep-link-btn" style="font-size:16px; font-weight:800; color:var(--text-main); text-align:left;" onclick="openJournalDetailModal('${_esc(j.id)}')" title="Open full editorial dossier">${_esc(j.name)}</button>
+              <a href="${_esc(j.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12px; color:var(--primary); text-decoration:none;" title="Open official journal homepage">↗</a>
               <span class="${_esc(j.publisherClass || "pub-badge-springer")}">${_esc(j.publisher)}</span>
               <span class="jf-meta-pill is-q">${_esc(j.quartile)} · CAS Tier ${j.casTier}${j.casTop ? " ★ Top" : ""}</span>
               <span class="jf-meta-pill ${j.oaType === "Diamond OA" ? "is-diamond" : ""}">${_esc(j.oaType)}${j.apcUsd ? ` · $${j.apcUsd.toLocaleString()}` : " · $0 mandatory"}</span>
@@ -1083,21 +1487,31 @@
             <div style="font-size:12.4px; color:var(--text-secondary); margin-top:5px; line-height:1.45;">${_esc(j.scope)}</div>
           </div>
 
-          <div style="display:flex; align-items:flex-start; gap:10px;">
-            <div style="text-align:right; min-width:112px;">
+          <div style="display:flex; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+            <div style="text-align:right; min-width:108px;">
               <div class="journal-match-score ${scoreCls}">${j.match}% Match</div>
               <div style="width:100%; height:5px; background:#efe8dc; border-radius:999px; overflow:hidden; margin-top:5px;">
                 <div style="width:${j.match}%; height:100%; background:${scoreColor};"></div>
               </div>
-              <div style="font-size:10.5px; font-weight:700; color:${scoreColor}; margin-top:3px;">${j.neuralCosine ? `AI Cosine ${j.neuralCosine.toFixed(2)}` : "4-Factor Score"}</div>
+              <div style="font-size:10.5px; font-weight:700; color:${scoreColor}; margin-top:3px;">${j.neuralCosine ? `AI Cosine ${j.neuralCosine.toFixed(2)}` : "Weighted Score"}</div>
             </div>
-            <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" onclick="togglePinJournalCompare('${_esc(j.id)}')" title="Pin 2–6 journals for side-by-side comparison & charts">
-              ${isPinned ? "✓ Pinned" : "+ Compare"}
-            </button>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <div style="display:flex; gap:5px;">
+                <button type="button" class="btn btn-sm ${isSaved ? "btn-primary" : "btn-outline"}" onclick="toggleShortlistJournal('${_esc(j.id)}')" title="Save to persistent Plan A/B/C Shortlist">
+                  ${isSaved ? "★ Saved" : "☆ Save"}
+                </button>
+                <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" onclick="togglePinJournalCompare('${_esc(j.id)}')" title="Pin 2–6 journals for side-by-side comparison & charts">
+                  ${isPinned ? "✓ Pinned" : "+ Compare"}
+                </button>
+              </div>
+              <div style="display:flex; gap:5px;">
+                <button type="button" class="btn btn-outline btn-sm" style="flex:1;" onclick="openJournalDetailModal('${_esc(j.id)}')">🔍 Details</button>
+                <button type="button" class="btn btn-outline btn-sm" style="flex:1;" onclick="openJournalCoverLetterModal('${_esc(j.id)}')">✉️ Letter</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- 4 Visible Explainable Sub-Scores -->
         <div class="jf-subscores-grid">
           ${subBar("Semantic Topic (Built-In AI)", sub.semantic || 0, "#7c3aed")}
           ${subBar("Live Literature Overlap", sub.liveLit || 0, "#0284c7")}
@@ -1105,7 +1519,6 @@
           ${subBar("Scope & Methodology Fit", sub.scopeFit || 0, "#15803d")}
         </div>
 
-        <!-- Complete Verified Metrics Grid -->
         <div class="jf-metrics-pro-grid">
           <div><span>Clarivate IF (${_esc(j.jifYear || "JCR 2024")})</span><strong style="color:var(--primary-deep);">${j.impactFactor}</strong><small>5-Yr IF: ${j.fiveYearIF}</small></div>
           <div><span>CiteScore / SJR</span><strong>${j.citeScore}</strong><small>SJR ${j.sjr} · h5: ${j.h5Index}</small></div>
@@ -1151,11 +1564,13 @@
       "finder-filter-quartile": "ALL",
       "finder-filter-cas": "ALL",
       "finder-filter-oa": "ALL",
+      "finder-filter-max-apc": "ALL",
       "finder-filter-min-if": "0",
       "finder-filter-max-if": "0",
       "finder-filter-min-cs": "0",
       "finder-filter-speed": "0",
-      "finder-sort-by": "RELEVANCE"
+      "finder-sort-by": "RELEVANCE",
+      "jf-results-quick-search": ""
     };
     for (const [id, v] of Object.entries(defaults)) {
       const el = document.getElementById(id);
@@ -1168,7 +1583,748 @@
     applyJournalFiltersPro();
   }
 
-  // ---------- 9. Side-by-Side Comparison Tray + Modal (Sortable Table + SVG Radar + Scatter Plot) ----------
+  // ---------- 9. MODE 2: 553-Journal Directory & Instant Filter Explorer ----------
+
+  function setJournalExplorerView(mode) {
+    FINDER_STATE.explorerViewMode = mode === "cards" ? "cards" : "table";
+    document.querySelectorAll("[data-expview]").forEach(b => {
+      b.classList.toggle("active", b.dataset.expview === FINDER_STATE.explorerViewMode);
+    });
+    renderJournalExplorer();
+  }
+
+  function toggleJournalExplorerFacet(facetKey) {
+    if (FINDER_STATE.explorerFacets.has(facetKey)) FINDER_STATE.explorerFacets.delete(facetKey);
+    else FINDER_STATE.explorerFacets.add(facetKey);
+    FINDER_STATE.explorerLimit = 50;
+    renderJournalExplorer();
+  }
+
+  function resetJournalExplorerFilters() {
+    FINDER_STATE.explorerFacets.clear();
+    FINDER_STATE.explorerLimit = 50;
+    ["jf-exp-search"].forEach(id => { const e = document.getElementById(id); if (e) e.value = ""; });
+    ["jf-exp-disc", "jf-exp-pub"].forEach(id => { const e = document.getElementById(id); if (e) e.value = "ALL"; });
+    const s = document.getElementById("jf-exp-sort");
+    if (s) s.value = "IF_DESC";
+    renderJournalExplorer();
+  }
+
+  function loadMoreExplorerJournals() {
+    FINDER_STATE.explorerLimit += 60;
+    renderJournalExplorer();
+  }
+
+  function renderJournalExplorer() {
+    initJournalFinderStudio();
+    document.querySelectorAll("#jf-exp-facets .jf-facet-chip").forEach(b => {
+      b.classList.toggle("active", FINDER_STATE.explorerFacets.has(b.dataset.facet));
+    });
+
+    const q = (document.getElementById("jf-exp-search")?.value || "").trim().toLowerCase();
+    const disc = document.getElementById("jf-exp-disc")?.value || "ALL";
+    const pub = document.getElementById("jf-exp-pub")?.value || "ALL";
+    const sortBy = document.getElementById("jf-exp-sort")?.value || "IF_DESC";
+    const f = FINDER_STATE.explorerFacets;
+
+    const scoredById = new Map((FINDER_STATE.allScoredJournals || []).map(j => [j.id, j]));
+    let list = _getCatalog().map(j => scoredById.get(j.id) || j);
+
+    if (q) {
+      const terms = q.split(/\s+/).filter(Boolean);
+      list = list.filter(j => {
+        const hay = `${j.name} ${j.publisher} ${j.discipline} ${j.scope} ${(j.keywords || []).join(" ")} ${j.oaType} ${j.quartile}`.toLowerCase();
+        return terms.every(t => hay.includes(t));
+      });
+    }
+    if (disc !== "ALL") list = list.filter(j => j.discipline === disc || (j.secondaryDisciplines || []).includes(disc));
+    if (pub !== "ALL") list = list.filter(j => j.publisher === pub);
+    if (f.has("q1")) list = list.filter(j => j.quartile === "Q1");
+    if (f.has("casTop")) list = list.filter(j => j.casTop);
+    if (f.has("diamond")) list = list.filter(j => j.oaType === "Diamond OA");
+    if (f.has("zeroApc")) list = list.filter(j => (j.apcUsd || 0) === 0);
+    if (f.has("fast")) list = list.filter(j => j.firstDecisionDays <= 21);
+    if (f.has("theoryCore")) list = list.filter(j => j.theoryPolicy === "Yes — Core");
+    if (f.has("reviews")) list = list.filter(j => _isReviewJournal(j));
+    if (f.has("letters")) list = list.filter(j => _isLetterJournal(j));
+    if (f.has("hasCascade")) list = list.filter(j => (j.transferCascade || []).length > 0);
+
+    if (sortBy === "IF_DESC") list.sort((a, b) => b.impactFactor - a.impactFactor);
+    else if (sortBy === "CS_DESC") list.sort((a, b) => b.citeScore - a.citeScore);
+    else if (sortBy === "SPEED_ASC") list.sort((a, b) => a.firstDecisionDays - b.firstDecisionDays || b.impactFactor - a.impactFactor);
+    else if (sortBy === "ACC_DESC") list.sort((a, b) => b.acceptanceRate - a.acceptanceRate || b.impactFactor - a.impactFactor);
+    else if (sortBy === "APC_ASC") list.sort((a, b) => (a.apcUsd || 0) - (b.apcUsd || 0) || b.impactFactor - a.impactFactor);
+    else if (sortBy === "NAME_ASC") list.sort((a, b) => a.name.localeCompare(b.name));
+
+    FINDER_STATE.explorerFiltered = list;
+
+    const sumEl = document.getElementById("jf-exp-summary");
+    if (sumEl) {
+      sumEl.innerHTML = `
+        <span>Showing <strong>${Math.min(list.length, FINDER_STATE.explorerLimit)}</strong> of <strong>${list.length}</strong> matching journals (Catalog: ${_getCatalog().length} verified)</span>
+        <span style="font-size:11.4px; color:var(--text-muted);">Click any journal title for its full Editorial Dossier, Emphasis Profile &amp; On-Demand Recent Papers</span>
+      `;
+    }
+
+    const host = document.getElementById("jf-exp-results");
+    if (!host) return;
+    if (!list.length) {
+      host.innerHTML = `<div style="text-align:center; padding:32px; color:var(--text-secondary);">No journals match your Explorer query. <button type="button" class="btn btn-outline btn-sm" onclick="resetJournalExplorerFilters()">Reset Explorer</button></div>`;
+      return;
+    }
+
+    const slice = list.slice(0, FINDER_STATE.explorerLimit);
+    let bodyHtml = "";
+    if (FINDER_STATE.explorerViewMode === "table") {
+      bodyHtml = `
+        <div style="overflow-x:auto;">
+          <table class="jf-data-table">
+            <thead>
+              <tr>
+                <th>Journal &amp; Scope</th>
+                <th>Publisher</th>
+                <th>IF (5Y)</th>
+                <th>CiteScore</th>
+                <th>JCR / CAS</th>
+                <th>1st Dec.</th>
+                <th>Accept</th>
+                <th>OA / APC</th>
+                <th>Pure Theory</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${slice.map(j => {
+                const isPinned = FINDER_STATE.pinnedJournalIds.includes(j.id);
+                const isSaved = _isShortlisted(j.id);
+                return `
+                  <tr>
+                    <td style="width:270px; max-width:270px;">
+                      <button type="button" class="castep-link-btn" style="font-weight:800; font-size:12.4px; color:var(--text-main); text-align:left;" onclick="openJournalDetailModal('${_esc(j.id)}')">${_esc(j.name)}</button>
+                      ${j.match ? `<span class="badge" style="margin-left:5px; background:#ecfdf5; color:#047857; font-size:10px;">${j.match}%</span>` : ""}
+                      <div style="max-width:255px; font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${_esc(j.scope)}">${_esc(j.scope)}</div>
+                    </td>
+                    <td><span class="${_esc(j.publisherClass || "pub-badge-springer")}">${_esc(j.publisher)}</span></td>
+                    <td><strong style="color:var(--primary-deep);">${j.impactFactor}</strong><div style="font-size:10.3px; color:var(--text-muted);">5Y: ${j.fiveYearIF}</div></td>
+                    <td>${j.citeScore}<div style="font-size:10.3px; color:var(--text-muted);">SJR ${j.sjr}</div></td>
+                    <td>${_esc(j.quartile)} · T${j.casTier}${j.casTop ? "★" : ""}</td>
+                    <td><strong style="color:#1d4ed8;">${j.firstDecisionDays}d</strong></td>
+                    <td><strong style="color:#15803d;">${j.acceptanceRate}%</strong></td>
+                    <td>${_esc(j.oaType)}<div style="font-size:10.3px; color:var(--text-muted);">${j.apcUsd ? `$${j.apcUsd.toLocaleString()}` : "$0 req."}</div></td>
+                    <td style="font-size:11px;">${_esc(j.theoryPolicy)}</td>
+                    <td style="text-align:right; white-space:nowrap;">
+                      <button type="button" class="btn btn-sm ${isSaved ? "btn-primary" : "btn-outline"}" style="padding:2px 7px; font-size:11px;" onclick="toggleShortlistJournal('${_esc(j.id)}')" title="Save to Roadmap">${isSaved ? "★" : "☆"}</button>
+                      <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" style="padding:2px 7px; font-size:11px;" onclick="togglePinJournalCompare('${_esc(j.id)}')" title="Compare">${isPinned ? "✓" : "⚖️"}</button>
+                      <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px;" onclick="openJournalCoverLetterModal('${_esc(j.id)}')" title="Cover Letter">✉️</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:11px;">
+          ${slice.map(j => {
+            const isPinned = FINDER_STATE.pinnedJournalIds.includes(j.id);
+            const isSaved = _isShortlisted(j.id);
+            return `
+              <div class="jf-pro-card" style="display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+                  <div>
+                    <button type="button" class="castep-link-btn" style="font-size:14.5px; font-weight:800; color:var(--text-main); text-align:left;" onclick="openJournalDetailModal('${_esc(j.id)}')">${_esc(j.name)}</button>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
+                      <span class="${_esc(j.publisherClass || "pub-badge-springer")}">${_esc(j.publisher)}</span>
+                      <span class="jf-meta-pill is-q">${_esc(j.quartile)} · CAS T${j.casTier}${j.casTop ? "★" : ""}</span>
+                      <span class="jf-meta-pill">${_esc(j.oaType)}${j.apcUsd ? ` · $${j.apcUsd.toLocaleString()}` : " · $0"}</span>
+                    </div>
+                  </div>
+                  <div style="text-align:right; flex-shrink:0;">
+                    <div style="font-size:16px; font-weight:900; color:var(--primary-deep);">IF ${j.impactFactor}</div>
+                    <div style="font-size:10.5px; color:var(--text-muted);">${j.firstDecisionDays}d · ${j.acceptanceRate}% acc</div>
+                  </div>
+                </div>
+                <div style="font-size:12px; color:var(--text-secondary); line-height:1.45;">${_esc(j.scope)}</div>
+                <div style="display:flex; gap:6px; justify-content:space-between; align-items:center; margin-top:auto; padding-top:6px; border-top:1px dashed var(--border-color);">
+                  <span style="font-size:11px; color:var(--text-muted);">Theory: <strong>${_esc(j.theoryPolicy)}</strong></span>
+                  <div style="display:flex; gap:5px;">
+                    <button type="button" class="btn btn-sm ${isSaved ? "btn-primary" : "btn-outline"}" onclick="toggleShortlistJournal('${_esc(j.id)}')">${isSaved ? "★ Saved" : "☆ Save"}</button>
+                    <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" onclick="togglePinJournalCompare('${_esc(j.id)}')">${isPinned ? "✓" : "+ Compare"}</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="openJournalDetailModal('${_esc(j.id)}')">🔍</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    const moreHtml = list.length > FINDER_STATE.explorerLimit
+      ? `<div style="text-align:center; margin-top:12px;"><button type="button" class="btn btn-outline btn-sm" onclick="loadMoreExplorerJournals()">Load More (${list.length - FINDER_STATE.explorerLimit} remaining)</button></div>`
+      : "";
+    host.innerHTML = bodyHtml + moreHtml;
+  }
+
+  function exportJournalExplorerCsv() {
+    const list = FINDER_STATE.explorerFiltered.length ? FINDER_STATE.explorerFiltered : _getCatalog();
+    JournalFinderExporter.exportEnrichedCsv(list);
+    _toast(`📊 Exported ${list.length} Explorer journals to CSV!`, "success");
+  }
+
+  // ---------- 10. MODE 3: Persistent Shortlist & Plan A/B/C Submission Roadmap ----------
+
+  function _updateShortlistBadge() {
+    const badge = document.getElementById("jf-shortlist-tab-badge");
+    if (badge) badge.textContent = String((FINDER_STATE.shortlist || []).length);
+  }
+
+  function toggleShortlistJournal(journalId, preferredTier = null) {
+    const idx = FINDER_STATE.shortlist.findIndex(it => it.id === journalId);
+    const j = _findJournalById(journalId);
+    if (!j) return;
+    if (idx >= 0) {
+      FINDER_STATE.shortlist.splice(idx, 1);
+      _toast(`Removed ${j.name} from Shortlist.`, "info");
+    } else {
+      const autoTier = preferredTier || (j.impactFactor >= 14 || j.editorialTier === "FLAGSHIP_ULTRA" ? "A" : (j.firstDecisionDays <= 21 || j.acceptanceRate >= 32 ? "C" : "B"));
+      FINDER_STATE.shortlist.push({
+        id: j.id,
+        tier: autoTier,
+        status: "Shortlisted",
+        note: "",
+        addedAt: new Date().toISOString()
+      });
+      _toast(`⭐ Saved ${j.name} to Plan ${autoTier} Roadmap!`, "success");
+    }
+    _saveShortlist(FINDER_STATE.shortlist);
+    _updateShortlistBadge();
+    _renderInitialPortfolioDashboard();
+    if (FINDER_STATE.activeWorkspaceMode === "shortlist") renderShortlistWorkspace();
+    else if (FINDER_STATE.activeWorkspaceMode === "explorer") renderJournalExplorer();
+    else if (FINDER_STATE.filteredJournals.length) sortAndRenderJournalResultsPro();
+  }
+
+  function updateShortlistItem(journalId, field, value) {
+    const item = FINDER_STATE.shortlist.find(it => it.id === journalId);
+    if (!item) return;
+    item[field] = value;
+    _saveShortlist(FINDER_STATE.shortlist);
+    if (field === "tier") renderShortlistWorkspace();
+  }
+
+  function clearJournalShortlist() {
+    if (!FINDER_STATE.shortlist.length) return;
+    FINDER_STATE.shortlist = [];
+    _saveShortlist([]);
+    _updateShortlistBadge();
+    _renderInitialPortfolioDashboard();
+    renderShortlistWorkspace();
+    _toast("Cleared Shortlist & Roadmap.", "info");
+  }
+
+  function autoPopulateRoadmapFromMatches() {
+    const list = FINDER_STATE.filteredJournals.length ? FINDER_STATE.filteredJournals : FINDER_STATE.allScoredJournals;
+    if (!list.length) {
+      _toast("Run an analysis first to auto-build a Plan A → B → C Roadmap.", "warn");
+      return;
+    }
+    const sorted = [...list].sort((a, b) => b.match - a.match || b.impactFactor - a.impactFactor);
+    const planA = sorted.find(j => j.tierFlags?.flagship && j.deskRejectRisk !== "EXTREME") || sorted[0];
+    const planB = sorted.find(j => j.id !== planA?.id && j.tierFlags?.sweetspot) || sorted[1];
+    const planC = sorted.find(j => j.id !== planA?.id && j.id !== planB?.id && (j.firstDecisionDays <= 22 || j.acceptanceRate >= 28)) || sorted[2];
+
+    const addIfMissing = (j, tier) => {
+      if (!j) return;
+      const ex = FINDER_STATE.shortlist.find(it => it.id === j.id);
+      if (ex) ex.tier = tier;
+      else FINDER_STATE.shortlist.push({ id: j.id, tier, status: "Shortlisted", note: `Auto-selected (${j.match}% match)`, addedAt: new Date().toISOString() });
+    };
+    addIfMissing(planA, "A");
+    addIfMissing(planB, "B");
+    addIfMissing(planC, "C");
+    _saveShortlist(FINDER_STATE.shortlist);
+    _updateShortlistBadge();
+    switchJournalFinderMode("shortlist");
+    _toast("🗺️ Built Plan A → B → C Submission Roadmap from your top AI matches!", "success");
+  }
+
+  function compareShortlistedJournals() {
+    const ids = FINDER_STATE.shortlist.slice(0, 6).map(it => it.id);
+    if (ids.length < 2) {
+      _toast("Save at least 2 journals in your Shortlist to compare them side-by-side.", "warn");
+      return;
+    }
+    FINDER_STATE.pinnedJournalIds = ids;
+    _renderCompareTray();
+    openJournalCompareModal();
+  }
+
+  function exportShortlistCsv() {
+    const objs = FINDER_STATE.shortlist.map(it => _findJournalById(it.id)).filter(Boolean);
+    if (!objs.length) {
+      _toast("Your shortlist is empty.", "warn");
+      return;
+    }
+    JournalFinderExporter.exportEnrichedCsv(objs);
+    _toast(`📥 Exported ${objs.length} shortlisted journals to CSV!`, "success");
+  }
+
+  function renderShortlistWorkspace() {
+    const host = document.getElementById("jf-shortlist-body");
+    if (!host) return;
+    const sl = FINDER_STATE.shortlist || [];
+    if (!sl.length) {
+      host.innerHTML = `
+        <div style="text-align:center; padding:42px 20px; color:var(--text-secondary);">
+          <div style="font-size:38px; margin-bottom:10px;">🗺️</div>
+          <div style="font-weight:800; font-size:15px; color:var(--text-main); margin-bottom:6px;">Your Submission Roadmap Is Empty</div>
+          <div style="font-size:12.5px; max-width:460px; margin:0 auto 14px; line-height:1.55;">
+            Save target journals from <strong>🎯 AI Manuscript Matcher</strong> or <strong>🗂️ 553-Journal Explorer</strong> using the <strong>☆ Save</strong> button to build a persistent <strong>Plan A → Plan B → Plan C</strong> submission pipeline.
+          </div>
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="switchJournalFinderMode('matcher')">🎯 Go to AI Matcher</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchJournalFinderMode('explorer')">🗂️ Browse 553 Journals</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const hydrated = sl.map(it => ({ item: it, j: _findJournalById(it.id) })).filter(x => x.j);
+    const avgDays = Math.round(hydrated.reduce((s, x) => s + x.j.firstDecisionDays, 0) / Math.max(1, hydrated.length));
+    const maxIf = Math.max(...hydrated.map(x => x.j.impactFactor));
+    const zeroApcCnt = hydrated.filter(x => (x.j.apcUsd || 0) === 0).length;
+
+    const kpiStrip = `
+      <div class="jf-kpi-strip" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:9px; margin-top:8px;">
+        <div class="kpi-card" style="padding:9px 12px;"><div class="kpi-label">Shortlisted Venues</div><div class="kpi-value" style="font-size:19px;">${hydrated.length}</div></div>
+        <div class="kpi-card" style="padding:9px 12px;"><div class="kpi-label">Peak Target IF</div><div class="kpi-value" style="font-size:19px; color:var(--primary-deep);">${maxIf.toFixed(1)}</div></div>
+        <div class="kpi-card" style="padding:9px 12px;"><div class="kpi-label">Avg 1st Decision</div><div class="kpi-value" style="font-size:19px; color:#1d4ed8;">${avgDays}d</div></div>
+        <div class="kpi-card" style="padding:9px 12px;"><div class="kpi-label">$0 Mandatory APC</div><div class="kpi-value" style="font-size:19px; color:#15803d;">${zeroApcCnt}/${hydrated.length}</div></div>
+      </div>
+    `;
+
+    const colDefs = [
+      { key: "A", title: "🌟 Plan A · Flagship / First Choice", color: "#9a4412" },
+      { key: "B", title: "🎯 Plan B · Optimal Sweet Spot", color: "#1d4ed8" },
+      { key: "C", title: "⚡ Plan C · Fast / Safe Backup", color: "#15803d" }
+    ];
+
+    const colsHtml = colDefs.map(col => {
+      const items = hydrated.filter(x => (x.item.tier || "B") === col.key);
+      return `
+        <div class="jf-roadmap-col">
+          <div class="jf-roadmap-col-hd" style="color:${col.color}; border-bottom-color:${col.color}40;">
+            <span>${col.title}</span>
+            <span class="jf-tab-count">${items.length}</span>
+          </div>
+          ${items.length ? items.map(({ item, j }) => `
+            <div class="jf-roadmap-item">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+                <div>
+                  <button type="button" class="castep-link-btn" style="font-weight:800; font-size:13.2px; color:var(--text-main); text-align:left;" onclick="openJournalDetailModal('${_esc(j.id)}')">${_esc(j.name)}</button>
+                  <div style="font-size:11px; color:var(--text-muted);">${_esc(j.publisher)} · IF <strong>${j.impactFactor}</strong> · ${j.firstDecisionDays}d · ${j.apcUsd ? `$${j.apcUsd.toLocaleString()}` : "$0 req."}</div>
+                </div>
+                <button type="button" class="plag-excl-btn" style="font-size:10.5px; padding:2px 6px;" onclick="toggleShortlistJournal('${_esc(j.id)}')" title="Remove">✕</button>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <select class="jf-field-input" style="font-size:11.4px; padding:4px 7px; width:auto;" onchange="updateShortlistItem('${_esc(j.id)}', 'tier', this.value)">
+                  <option value="A" ${item.tier === "A" ? "selected" : ""}>Plan A</option>
+                  <option value="B" ${item.tier === "B" ? "selected" : ""}>Plan B</option>
+                  <option value="C" ${item.tier === "C" ? "selected" : ""}>Plan C</option>
+                </select>
+                <select class="jf-field-input" style="font-size:11.4px; padding:4px 7px; flex:1;" onchange="updateShortlistItem('${_esc(j.id)}', 'status', this.value)">
+                  ${ROADMAP_STATUSES.map(st => `<option value="${st}" ${item.status === st ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+              </div>
+              <input type="text" class="jf-field-input" value="${_esc(item.note || "")}" placeholder="Notes (e.g. target editor, deadline, word limit…)"
+                style="font-size:11.5px; padding:5px 8px;" onchange="updateShortlistItem('${_esc(j.id)}', 'note', this.value)" />
+              ${(j.transferCascade || []).length ? `<div style="font-size:10.8px; color:var(--text-secondary);">🔀 Cascade: ${j.transferCascade.slice(0, 3).map(c => `<button type="button" class="castep-link-btn" style="font-size:10.8px;" onclick="openJournalDetailByName('${_esc(c).replace(/'/g, "\\'")}')">${_esc(c)}</button>`).join(" → ")}</div>` : ""}
+              <div style="display:flex; gap:5px; padding-top:4px; border-top:1px dashed var(--border-color);">
+                <button type="button" class="btn btn-outline btn-sm" style="flex:1; font-size:11px; padding:3px 6px;" onclick="openJournalCoverLetterModal('${_esc(j.id)}')">✉️ Cover Letter</button>
+                <button type="button" class="btn btn-outline btn-sm" style="flex:1; font-size:11px; padding:3px 6px;" onclick="openJournalDetailModal('${_esc(j.id)}')">🔍 Dossier</button>
+              </div>
+            </div>
+          `).join("") : `<div style="font-size:11.8px; color:var(--text-muted); padding:14px 6px; text-align:center;">No journals assigned to Plan ${col.key} yet.</div>`}
+        </div>
+      `;
+    }).join("");
+
+    host.innerHTML = `${kpiStrip}<div class="jf-roadmap-cols">${colsHtml}</div>`;
+  }
+
+  // ---------- 11. Full Journal Dossier Detail Drawer (with On-Demand Live OpenAlex Papers) ----------
+
+  function openJournalDetailByName(name) {
+    const j = _findJournalByName(name);
+    if (!j) {
+      _toast(`"${name}" is not in the curated 553-journal catalog.`, "info");
+      return;
+    }
+    openJournalDetailModal(j.id);
+  }
+
+  function openJournalDetailModal(journalId) {
+    const j = _findJournalById(journalId);
+    if (!j) return;
+    FINDER_STATE.detailJournalId = j.id;
+    const modal = document.getElementById("jf-detail-modal");
+    const titleEl = document.getElementById("jf-detail-modal-title");
+    if (titleEl) titleEl.textContent = `🔍 ${j.name} — Editorial Dossier`;
+    _renderJournalDetailBody(j);
+    modal?.classList.add("open");
+  }
+
+  function closeJournalDetailModal() {
+    document.getElementById("jf-detail-modal")?.classList.remove("open");
+  }
+
+  function _renderJournalDetailBody(j) {
+    const body = document.getElementById("jf-detail-modal-body");
+    if (!body) return;
+    const isSaved = _isShortlisted(j.id);
+    const isPinned = FINDER_STATE.pinnedJournalIds.includes(j.id);
+    const curAbsWords = (document.getElementById("finder-abstract-input")?.value || "").trim().split(/\s+/).filter(Boolean).length;
+    const limitW = j.abstractWordLimit || 250;
+    const withinLimit = curAbsWords === 0 || curAbsWords <= limitW;
+    const emp = j.editorialEmphasis || { novelty: 70, physics: 70, application: 70, methodology: 70 };
+    const cachedPapers = FINDER_STATE.detailPapersCache[j.id] || j.liveEvidencePapers || null;
+
+    const empBar = (label, val, col) => `
+      <div class="jf-emphasis-bar">
+        <div style="display:flex; justify-content:space-between; font-size:11.6px; margin-bottom:4px;">
+          <span style="font-weight:700; color:var(--text-main);">${label}</span>
+          <strong style="color:${col};">${val}/100</strong>
+        </div>
+        <div style="height:6px; background:#efe8dc; border-radius:999px; overflow:hidden;">
+          <div style="height:100%; width:${val}%; background:${col}; border-radius:999px;"></div>
+        </div>
+      </div>
+    `;
+
+    const cascadeBlock = (j.transferCascade || []).length
+      ? `
+        <div style="margin-bottom:14px;">
+          <div style="font-size:12.5px; font-weight:800; color:var(--primary-deep); margin-bottom:6px;">🔀 Publisher Manuscript Transfer Cascade</div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:10px 12px; background:#fbf8f3; border:1px solid var(--border-color); border-radius:8px;">
+            <span style="font-weight:800; color:var(--text-main); font-size:12px;">${_esc(j.name)}</span>
+            ${j.transferCascade.map(c => `→ <button type="button" class="jf-cascade-btn" onclick="openJournalDetailByName('${_esc(c).replace(/'/g, "\\'")}')">${_esc(c)}</button>`).join(" ")}
+          </div>
+        </div>
+      ` : "";
+
+    let papersHtml = "";
+    if (Array.isArray(cachedPapers) && cachedPapers.length) {
+      papersHtml = cachedPapers.map(p => `
+        <div class="jf-ev-paper">
+          <div>
+            <a href="${_esc(p.url)}" target="_blank" rel="noopener noreferrer" style="font-weight:700; color:var(--primary-deep); text-decoration:none;">${_esc(p.title)} ↗</a>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${_esc(p.authors)} · <strong>${_esc(p.year)}</strong> · ${p.citations || 0} citations${p.doi ? ` · DOI: ${_esc(p.doi)}` : ""}</div>
+          </div>
+          <span class="jf-ev-prov">${_esc(p.provider || "Crossref/OA")}</span>
+        </div>
+      `).join("");
+    } else if (cachedPapers && cachedPapers.loading) {
+      papersHtml = `<div style="font-size:12px; color:#5b21b6; padding:10px;">⏳ Querying live recent papers published in ${_esc(j.name)}…</div>`;
+    } else {
+      papersHtml = `<div style="font-size:12px; color:var(--text-muted); padding:6px 0;">Click <strong>⚡ Fetch Live Recent Papers</strong> to inspect recently published articles in <strong>${_esc(j.name)}</strong>${FINDER_STATE.title ? " related to your manuscript topic" : ""}.</div>`;
+    }
+
+    body.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:5px;">
+            <span class="${_esc(j.publisherClass || "pub-badge-springer")}">${_esc(j.publisher)}</span>
+            <span class="jf-meta-pill is-q">${_esc(j.quartile)} · CAS Tier ${j.casTier}${j.casTop ? " ★ Top" : ""}</span>
+            <span class="jf-meta-pill ${j.oaType === "Diamond OA" ? "is-diamond" : ""}">${_esc(j.oaType)} · ${j.apcUsd ? `$${j.apcUsd.toLocaleString()} APC` : "$0 Mandatory APC"}</span>
+            ${j.match ? `<span class="badge" style="background:#ecfdf5; color:#047857; font-weight:800;">${j.match}% Match</span>` : ""}
+          </div>
+          <div style="font-size:13px; color:var(--text-secondary); line-height:1.5;">${_esc(j.scope)}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm ${isSaved ? "btn-primary" : "btn-outline"}" onclick="toggleShortlistJournal('${_esc(j.id)}'); _refreshDetailIfOpen('${_esc(j.id)}')">${isSaved ? "★ In Shortlist" : "☆ Save to Roadmap"}</button>
+          <button type="button" class="btn btn-sm ${isPinned ? "btn-primary" : "btn-outline"}" onclick="togglePinJournalCompare('${_esc(j.id)}'); _refreshDetailIfOpen('${_esc(j.id)}')">${isPinned ? "✓ Pinned" : "+ Compare"}</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="closeJournalDetailModal(); openJournalCoverLetterModal('${_esc(j.id)}')">✉️ Draft Cover Letter</button>
+          <a href="${_esc(j.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">🌐 Homepage ↗</a>
+        </div>
+      </div>
+
+      <div class="jf-metrics-pro-grid" style="margin-bottom:14px;">
+        <div><span>Clarivate IF (${_esc(j.jifYear || "JCR 2024")})</span><strong style="color:var(--primary-deep);">${j.impactFactor}</strong><small>5-Year IF: ${j.fiveYearIF}</small></div>
+        <div><span>CiteScore / SJR</span><strong>${j.citeScore}</strong><small>SJR ${j.sjr} · h5-index: ${j.h5Index}</small></div>
+        <div><span>1st Decision / Accept</span><strong style="color:#1d4ed8;">${j.firstDecisionDays}d</strong><small>Total Accept ~${j.acceptanceDays}d</small></div>
+        <div><span>Acceptance Rate</span><strong style="color:#15803d;">${j.acceptanceRate}%</strong><small>Base Desk Risk: ${j.deskRejectBase || 40}%</small></div>
+        <div><span>Pure Theory / DFT Policy</span><strong style="font-size:12px;">${_esc(j.theoryPolicy)}</strong><small>Format: ${_esc(j.abstractFormat)}</small></div>
+        <div><span>Abstract Word Limit</span><strong style="color:${withinLimit ? "#15803d" : "#c2410c"};">${limitW} words</strong><small>${curAbsWords > 0 ? (withinLimit ? `✓ Yours: ${curAbsWords}w` : `⚠ Trim ${curAbsWords - limitW}w`) : "No draft loaded"}</small></div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="font-size:12.5px; font-weight:800; color:var(--primary-deep); margin-bottom:7px;">🧭 Editorial Emphasis Profile</div>
+        <div class="jf-emphasis-grid">
+          ${empBar("Conceptual Novelty", emp.novelty, "#9a4412")}
+          ${empBar("Fundamental Physics / Mechanism", emp.physics, "#2563eb")}
+          ${empBar("Technological Application", emp.application, "#15803d")}
+          ${empBar("Methodology & Rigor", emp.methodology, "#7c3aed")}
+        </div>
+      </div>
+
+      ${cascadeBlock}
+
+      <div style="margin-bottom:14px;">
+        <div style="font-size:12.5px; font-weight:800; color:var(--primary-deep); margin-bottom:6px;">🏷️ Indexed Scope Keywords</div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px;">
+          ${(j.keywords || []).map(k => `<span class="journal-tag-chip">${_esc(k)}</span>`).join("")}
+        </div>
+      </div>
+
+      <div style="padding:11px 13px; background:#fbf8f3; border:1px solid var(--border-color); border-radius:9px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <strong style="font-size:12.5px; color:var(--primary-deep);">⚡ Live Recent Papers in ${_esc(j.name)}</strong>
+          <button type="button" class="btn btn-outline btn-sm" onclick="fetchOnDemandJournalPapers('${_esc(j.id)}')">⚡ Fetch Live Recent Papers</button>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:7px;">${papersHtml}</div>
+      </div>
+    `;
+  }
+
+  function _refreshDetailIfOpen(journalId) {
+    const modal = document.getElementById("jf-detail-modal");
+    if (modal?.classList.contains("open") && FINDER_STATE.detailJournalId === journalId) {
+      const j = _findJournalById(journalId);
+      if (j) _renderJournalDetailBody(j);
+    }
+  }
+
+  async function fetchOnDemandJournalPapers(journalId) {
+    const j = _findJournalById(journalId);
+    if (!j) return;
+    FINDER_STATE.detailPapersCache[journalId] = { loading: true };
+    _renderJournalDetailBody(j);
+    try {
+      const topicQ = (FINDER_STATE.title || FINDER_STATE.keywords || "").replace(/[^\w\s-]/g, " ").trim().split(/\s+/).slice(0, 6).join(" ");
+      const crParams = new URLSearchParams({
+        "query.container-title": j.name,
+        rows: "6",
+        sort: "published",
+        order: "desc",
+        mailto: "lamvt.skku@gmail.com"
+      });
+      if (topicQ) crParams.set("query.bibliographic", topicQ);
+      const resp = await fetch(`https://api.crossref.org/works?${crParams.toString()}`);
+      const data = await resp.json();
+      const items = (data?.message?.items || []).map(it => ({
+        title: (it.title || ["Untitled"])[0],
+        authors: (it.author || []).slice(0, 3).map(a => [a.given, a.family].filter(Boolean).join(" ")).filter(Boolean).join(", ") || "Authors",
+        year: String(it.issued?.["date-parts"]?.[0]?.[0] || ""),
+        citations: it["is-referenced-by-count"] || 0,
+        doi: it.DOI || "",
+        url: it.DOI ? `https://doi.org/${it.DOI}` : (it.URL || j.url),
+        provider: "Crossref Live"
+      }));
+      FINDER_STATE.detailPapersCache[journalId] = items;
+    } catch (err) {
+      FINDER_STATE.detailPapersCache[journalId] = [];
+      _toast(`Could not load live papers: ${err.message}`, "warn");
+    }
+    _renderJournalDetailBody(j);
+  }
+
+  // ---------- 12. Tailored Cover Letter & Submission Readiness Studio ----------
+
+  function openJournalCoverLetterModal(journalId = null) {
+    const fallbackJ = FINDER_STATE.filteredJournals[0] || FINDER_STATE.allScoredJournals[0] || _getCatalog()[0];
+    const j = journalId ? _findJournalById(journalId) : fallbackJ;
+    if (!j) return;
+    FINDER_STATE.coverJournalId = j.id;
+    _renderCoverLetterModalBody(j);
+    document.getElementById("jf-cover-modal")?.classList.add("open");
+  }
+
+  function closeJournalCoverLetterModal() {
+    document.getElementById("jf-cover-modal")?.classList.remove("open");
+  }
+
+  function _composeCoverLetterText(j, tone, author, affil, email) {
+    const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+    const msTitle = (document.getElementById("finder-title-input")?.value || FINDER_STATE.title || "[Manuscript Title]").trim();
+    const absTxt = (document.getElementById("finder-abstract-input")?.value || FINDER_STATE.abstract || "").trim();
+    const typeMap = { research: "Original Research Article", letter: "Rapid Communication / Letter", review: "Review Article", methods: "Methods & Computational Article" };
+    const msType = typeMap[FINDER_STATE.articleType] || "Original Research Article";
+
+    // Pull real Results & Impact sentences from Rhetoric Analyzer when available
+    const r = FINDER_STATE.rhetoric;
+    const resSent = r?.sentences?.find(s => s.move === "results")?.text || "";
+    const impSent = r?.sentences?.find(s => s.move === "impact")?.text || "";
+    const gapSent = r?.sentences?.find(s => s.move === "gap")?.text || "";
+
+    let pitchPara = "";
+    if (resSent) {
+      pitchPara = `${gapSent ? gapSent + " " : ""}In this work, ${resSent.charAt(0).toLowerCase() + resSent.slice(1)}${impSent ? " " + impSent : ""}`;
+    } else if (absTxt) {
+      pitchPara = absTxt.split(/(?<=[.!?])\s+/).slice(0, 3).join(" ");
+    } else {
+      pitchPara = "In this manuscript, we present original quantitative insights and mechanistic findings that advance the fundamental understanding and practical design of next-generation functional materials.";
+    }
+
+    let fitPara = "";
+    if (tone === "flagship") {
+      fitPara = `Given the broad interdisciplinary significance, conceptual novelty, and quantitative rigor of these findings, we believe this work aligns closely with the flagship readership and editorial mission of ${j.name} (${j.publisher}), which focuses on ${j.scope.charAt(0).toLowerCase() + j.scope.slice(1)}`;
+    } else if (tone === "theory") {
+      fitPara = `Through rigorous first-principles calculations and mechanistic modeling, this study establishes clear predictive principles and experimentally testable signatures that fit directly within the scope of ${j.name} (${j.publisher}): ${j.scope}`;
+    } else {
+      fitPara = `Because our results address core challenges within ${j.name}'s focus area (${j.scope.replace(/\.$/, "")}), we anticipate strong interest from the journal's broad materials and physics readership.`;
+    }
+
+    return `${today}
+
+Dear Editor-in-Chief and Editorial Board of ${j.name},
+
+We are pleased to submit our ${msType} entitled:
+"${msTitle}"
+for consideration for publication in ${j.name}.
+
+${pitchPara}
+
+${fitPara}
+
+We confirm that this manuscript is original, has not been published previously, and is not under consideration for publication elsewhere. All authors have reviewed and approved the final version of the manuscript and declare no competing financial or non-financial interests.
+
+Thank you very much for your time and consideration. We look forward to your editorial evaluation.
+
+Sincerely,
+
+${author}
+${affil}
+Email: ${email}`;
+  }
+
+  function _renderCoverLetterModalBody(j) {
+    const body = document.getElementById("jf-cover-modal-body");
+    if (!body) return;
+
+    const topChoices = [
+      ...(FINDER_STATE.shortlist || []).map(it => _findJournalById(it.id)).filter(Boolean),
+      ...(FINDER_STATE.filteredJournals || []).slice(0, 15)
+    ];
+    const seen = new Set();
+    const opts = [];
+    if (j) { seen.add(j.id); opts.push(j); }
+    for (const c of topChoices) { if (!seen.has(c.id)) { seen.add(c.id); opts.push(c); } }
+
+    const letterText = _composeCoverLetterText(j, FINDER_STATE.coverTone, FINDER_STATE.coverAuthor, FINDER_STATE.coverAffil, FINDER_STATE.coverEmail);
+    const curAbsWords = (document.getElementById("finder-abstract-input")?.value || "").trim().split(/\s+/).filter(Boolean).length;
+    const withinLimit = curAbsWords === 0 || curAbsWords <= (j.abstractWordLimit || 250);
+    const theoryRisk = Boolean(FINDER_STATE.rhetoric?.isPureTheory && j.theoryPolicy === "Requires Experimental Validation");
+
+    body.innerHTML = `
+      <div class="jf-cover-grid">
+        <div>
+          <label style="font-size:11.5px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">Target Journal</label>
+          <select class="jf-field-input" onchange="changeCoverLetterJournal(this.value)">
+            ${opts.map(o => `<option value="${_esc(o.id)}" ${o.id === j.id ? "selected" : ""}>${_esc(o.name)} (${_esc(o.publisher)} · IF ${o.impactFactor})</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11.5px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">Editorial Tone</label>
+          <select class="jf-field-input" onchange="changeCoverLetterTone(this.value)">
+            <option value="flagship" ${FINDER_STATE.coverTone === "flagship" ? "selected" : ""}>🌟 Flagship Breakthrough Pitch</option>
+            <option value="technical" ${FINDER_STATE.coverTone === "technical" ? "selected" : ""}>🔬 Concise Technical Pitch</option>
+            <option value="theory" ${FINDER_STATE.coverTone === "theory" ? "selected" : ""}>💻 Theory / DFT Predictive Focus</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11.5px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">Corresponding Author</label>
+          <input type="text" id="jf-cover-author" class="jf-field-input" value="${_esc(FINDER_STATE.coverAuthor)}" oninput="updateCoverAuthorField('coverAuthor', this.value)" />
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:2fr 1fr; gap:9px; margin-bottom:10px;">
+        <input type="text" id="jf-cover-affil" class="jf-field-input" value="${_esc(FINDER_STATE.coverAffil)}" placeholder="Institution / Department" oninput="updateCoverAuthorField('coverAffil', this.value)" />
+        <input type="text" id="jf-cover-email" class="jf-field-input" value="${_esc(FINDER_STATE.coverEmail)}" placeholder="Email" oninput="updateCoverAuthorField('coverEmail', this.value)" />
+      </div>
+
+      <!-- Pre-Submission Readiness Strip -->
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; padding:8px 10px; background:#fbf8f3; border:1px solid var(--border-color); border-radius:8px; font-size:11.4px;">
+        <span class="jf-meta-pill ${withinLimit ? "is-diamond" : ""}" style="${withinLimit ? "" : "background:#fef2f2; color:#b91c1c; border-color:#fecaca;"}">
+          ${withinLimit ? `✅ Abstract Limit: ${curAbsWords || "—"}/${j.abstractWordLimit}w (${j.abstractFormat})` : `⚠️ Trim Abstract: ${curAbsWords}/${j.abstractWordLimit}w`}
+        </span>
+        <span class="jf-meta-pill ${theoryRisk ? "" : "is-q"}" style="${theoryRisk ? "background:#fef2f2; color:#b91c1c; border-color:#fecaca;" : ""}">
+          ${theoryRisk ? "🚨 Pure-Theory Risk: Journal expects experiment" : `✓ Theory Policy: ${j.theoryPolicy}`}
+        </span>
+        <span class="jf-meta-pill">💰 ${j.oaType} · ${j.apcUsd ? `$${j.apcUsd.toLocaleString()} APC` : "$0 mandatory"}</span>
+        <span class="jf-meta-pill">⏱️ ~${j.firstDecisionDays}d to 1st decision</span>
+      </div>
+
+      <textarea id="jf-cover-textarea" class="jf-cover-textarea">${_esc(letterText)}</textarea>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
+        <span style="font-size:11.5px; color:var(--text-muted);">100% client-side draft — edit freely before submission.</span>
+        <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyCoverLetterText()">📋 Copy Text</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="downloadCoverLetter('txt')">⬇️ Download .txt</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="downloadCoverLetter('doc')">📄 Download Word (.doc)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function changeCoverLetterJournal(jId) {
+    const j = _findJournalById(jId);
+    if (!j) return;
+    FINDER_STATE.coverJournalId = j.id;
+    _renderCoverLetterModalBody(j);
+  }
+
+  function changeCoverLetterTone(tone) {
+    FINDER_STATE.coverTone = tone || "flagship";
+    const j = _findJournalById(FINDER_STATE.coverJournalId);
+    if (j) _renderCoverLetterModalBody(j);
+  }
+
+  function updateCoverAuthorField(key, val) {
+    FINDER_STATE[key] = val;
+    const j = _findJournalById(FINDER_STATE.coverJournalId);
+    const ta = document.getElementById("jf-cover-textarea");
+    if (j && ta) {
+      ta.value = _composeCoverLetterText(j, FINDER_STATE.coverTone, FINDER_STATE.coverAuthor, FINDER_STATE.coverAffil, FINDER_STATE.coverEmail);
+    }
+  }
+
+  function copyCoverLetterText() {
+    const ta = document.getElementById("jf-cover-textarea");
+    if (!ta) return;
+    navigator.clipboard?.writeText(ta.value).then(() => _toast("📋 Cover letter copied to clipboard!", "success")).catch(() => {
+      ta.select();
+      document.execCommand("copy");
+      _toast("📋 Cover letter copied!", "success");
+    });
+  }
+
+  function downloadCoverLetter(ext = "txt") {
+    const ta = document.getElementById("jf-cover-textarea");
+    const j = _findJournalById(FINDER_STATE.coverJournalId);
+    if (!ta) return;
+    const safeName = (j?.name || "Journal").replace(/[^a-z0-9]+/gi, "_");
+    let blob;
+    if (ext === "doc") {
+      const html = `<html><head><meta charset="utf-8"></head><body style="font-family:Georgia,serif; font-size:12pt; line-height:1.6; margin:1in;">${_esc(ta.value).replace(/\n/g, "<br/>")}</body></html>`;
+      blob = new Blob([html], { type: "application/msword" });
+    } else {
+      blob = new Blob([ta.value], { type: "text/plain;charset=utf-8" });
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Cover_Letter_${safeName}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    _toast(`📄 Downloaded Cover_Letter_${safeName}.${ext}!`, "success");
+  }
+
+  // ---------- 13. Side-by-Side Comparison Tray + Modal (Sortable Table + SVG Radar + Scatter Plot) ----------
 
   function togglePinJournalCompare(journalId) {
     const arr = FINDER_STATE.pinnedJournalIds;
@@ -1182,19 +2338,29 @@
       }
       arr.push(journalId);
     }
-    sortAndRenderJournalResultsPro();
+    if (FINDER_STATE.activeWorkspaceMode === "explorer") renderJournalExplorer();
+    else if (FINDER_STATE.filteredJournals.length) sortAndRenderJournalResultsPro();
     _renderCompareTray();
   }
 
   function clearPinnedJournals() {
     FINDER_STATE.pinnedJournalIds = [];
-    sortAndRenderJournalResultsPro();
+    if (FINDER_STATE.activeWorkspaceMode === "explorer") renderJournalExplorer();
+    else if (FINDER_STATE.filteredJournals.length) sortAndRenderJournalResultsPro();
     _renderCompareTray();
   }
 
   function _getPinnedJournalObjects() {
-    const byId = new Map((FINDER_STATE.allScoredJournals || []).map(j => [j.id, j]));
-    return FINDER_STATE.pinnedJournalIds.map(id => byId.get(id)).filter(Boolean);
+    return FINDER_STATE.pinnedJournalIds.map(id => {
+      const j = _findJournalById(id);
+      if (!j) return null;
+      return {
+        ...j,
+        match: j.match ?? 70,
+        subScores: j.subScores || { styleFit: 70 },
+        deskRejectRisk: j.deskRejectRisk || (j.deskRejectBase >= 65 ? "HIGH" : (j.deskRejectBase >= 40 ? "MODERATE" : "LOW"))
+      };
+    }).filter(Boolean);
   }
 
   function _renderCompareTray() {
@@ -1211,7 +2377,7 @@
         <strong style="font-size:12.5px; color:var(--primary-deep);">📊 Compare Tray (${pinned.length}/6):</strong>
         ${pinned.map(j => `
           <span class="jf-pin-chip">
-            ${_esc(j.name)} <small>(${j.match}%)</small>
+            ${_esc(j.name)} <small>(IF ${j.impactFactor})</small>
             <button type="button" onclick="togglePinJournalCompare('${_esc(j.id)}')">✕</button>
           </span>
         `).join("")}
@@ -1271,7 +2437,6 @@
     };
     const sorted = [...pinned].sort((a, b) => (getVal(a, col) - getVal(b, col)) * dir);
 
-    // Best-in-row highlights
     const maxMatch = Math.max(...sorted.map(j => j.match));
     const maxIf = Math.max(...sorted.map(j => j.impactFactor));
     const maxCs = Math.max(...sorted.map(j => j.citeScore));
@@ -1327,9 +2492,7 @@
       </div>
     `;
 
-    // Pure SVG Multi-Metric Radar Chart
     const radarSvg = _buildRadarChartSvg(sorted);
-    // Pure SVG Strategic Decision Scatter Plot
     const scatterSvg = _buildDecisionScatterSvg(sorted, FINDER_STATE.scatterXAxis);
 
     body.innerHTML = `
@@ -1460,16 +2623,18 @@
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; max-height:290px; display:block;">${grid}${axesLines}${bubbles}</svg>`;
   }
 
-  // ---------- 10. Export Strategy Dossier & CSV Actions ----------
+  // ---------- 14. Export Strategy Dossier & CSV Actions ----------
 
   function exportJournalStrategyDossier(mode = "print") {
-    if (!FINDER_STATE.rhetoric || !FINDER_STATE.allScoredJournals.length) {
+    if (!FINDER_STATE.allScoredJournals.length) {
       _toast("Run a journal analysis first before exporting your strategy dossier.", "warn");
       return;
     }
     const pinned = _getPinnedJournalObjects();
     const targetList = pinned.length >= 2 ? pinned : FINDER_STATE.filteredJournals.slice(0, 12);
-    const guide = AbstractRhetoricAnalyzer.getTailoringGuide(FINDER_STATE.rhetoric, FINDER_STATE.activeTailorFamily);
+    const guide = FINDER_STATE.rhetoric
+      ? AbstractRhetoricAnalyzer.getTailoringGuide(FINDER_STATE.rhetoric, FINDER_STATE.activeTailorFamily)
+      : null;
 
     if (mode === "csv") {
       JournalFinderExporter.exportEnrichedCsv(FINDER_STATE.filteredJournals);
@@ -1490,10 +2655,18 @@
     if (mode === "html") _toast("📄 Downloaded Submission Strategy Dossier (.html)!", "success");
   }
 
-  // ---------- Global Window Bindings (Overrides Legacy app.js Hooks Cleanly) ----------
+  // ---------- Global Window Bindings ----------
   global.initJournalFinderStudio = initJournalFinderStudio;
+  global.switchJournalFinderMode = switchJournalFinderMode;
+  global.jumpToExplorerWithFacet = jumpToExplorerWithFacet;
   global.preloadJournalFinderAI = preloadJournalFinderAI;
   global.setJournalFinderModel = setJournalFinderModel;
+  global.setJournalArticleType = setJournalArticleType;
+  global.setJournalGoalPreset = setJournalGoalPreset;
+  global.toggleJournalWeightSliders = toggleJournalWeightSliders;
+  global.updateJournalCustomWeights = updateJournalCustomWeights;
+  global.toggleJournalRhetoricCollapse = toggleJournalRhetoricCollapse;
+  global.setJournalResultsView = setJournalResultsView;
   global.handleJournalFinderFileUpload = handleJournalFinderFileUpload;
   global.updateAbstractWordCount = updateAbstractWordCountPro;
   global.loadSampleJournalAbstract = loadSampleJournalAbstractPro;
@@ -1516,6 +2689,34 @@
   global.closeJournalCompareModal = closeJournalCompareModal;
   global.sortJournalCompareTable = sortJournalCompareTable;
   global.setJournalScatterXAxis = setJournalScatterXAxis;
+  // Explorer bindings
+  global.renderJournalExplorer = renderJournalExplorer;
+  global.setJournalExplorerView = setJournalExplorerView;
+  global.toggleJournalExplorerFacet = toggleJournalExplorerFacet;
+  global.resetJournalExplorerFilters = resetJournalExplorerFilters;
+  global.loadMoreExplorerJournals = loadMoreExplorerJournals;
+  global.exportJournalExplorerCsv = exportJournalExplorerCsv;
+  // Shortlist & Roadmap bindings
+  global.toggleShortlistJournal = toggleShortlistJournal;
+  global.updateShortlistItem = updateShortlistItem;
+  global.clearJournalShortlist = clearJournalShortlist;
+  global.autoPopulateRoadmapFromMatches = autoPopulateRoadmapFromMatches;
+  global.compareShortlistedJournals = compareShortlistedJournals;
+  global.exportShortlistCsv = exportShortlistCsv;
+  global.renderShortlistWorkspace = renderShortlistWorkspace;
+  // Detail Dossier & Cover Letter bindings
+  global.openJournalDetailModal = openJournalDetailModal;
+  global.openJournalDetailByName = openJournalDetailByName;
+  global.closeJournalDetailModal = closeJournalDetailModal;
+  global._refreshDetailIfOpen = _refreshDetailIfOpen;
+  global.fetchOnDemandJournalPapers = fetchOnDemandJournalPapers;
+  global.openJournalCoverLetterModal = openJournalCoverLetterModal;
+  global.closeJournalCoverLetterModal = closeJournalCoverLetterModal;
+  global.changeCoverLetterJournal = changeCoverLetterJournal;
+  global.changeCoverLetterTone = changeCoverLetterTone;
+  global.updateCoverAuthorField = updateCoverAuthorField;
+  global.copyCoverLetterText = copyCoverLetterText;
+  global.downloadCoverLetter = downloadCoverLetter;
 
   document.addEventListener("DOMContentLoaded", () => {
     setTimeout(initJournalFinderStudio, 100);
