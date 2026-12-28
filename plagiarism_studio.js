@@ -39,7 +39,7 @@
       excludeFormulas: true,
       excludeMethodsBoilerplate: false,
       minMatchWords: 7,
-      smallSourceMode: "turnitin", // "turnitin" (<1% & <15w) | "none" | "1pct" | "2pct"
+      smallSourceMode: "none",     // Default OFF (Turnitin standard: show all verified matches >= N words); optional "turnitin" | "1pct" | "2pct"
       showSemanticAdvisory: false, // Decoupled from Turnitin Overall Similarity %!
       semanticThreshold: 0.86,     // Auto-calibrates to 0.90 for bge-small-en-v1.5!
       excludedSourceIds: []
@@ -79,7 +79,7 @@
 
   function _ensureWorker() {
     if (PLAG_STATE.worker) return PLAG_STATE.worker;
-    const w = new Worker("plagiarism_worker.js?v=372", { type: "module" });
+    const w = new Worker("plagiarism_worker.js?v=382", { type: "module" });
     w.onmessage = _handleWorkerMessage;
     w.onerror = (err) => {
       console.error("[PlagiarismWorker]", err);
@@ -503,6 +503,7 @@ References
       PLAG_STATE.running = false;
       _setProgressUI(false);
       if (err && err.name === "AbortError") return;
+      console.error("[PlagiarismAuditV2]", err);
       _toast(`Audit failed: ${err.message}`, "error");
     }
   }
@@ -700,9 +701,105 @@ References
           <div class="plag-dist-seg is-mos" style="width:${Math.min(100, bd.mosaicPct || 0)}%;" title="Strict Local Mosaic: ${bd.mosaicPct || 0}%"></div>
           <div class="plag-dist-seg is-self" style="width:${Math.min(100, bd.selfPct || 0)}%;" title="Internal Self-Overlap: ${bd.selfPct || 0}%"></div>
         </div>
+        ${_renderPlagHiddenMatchesHint(r)}
+        ${_renderPlagTelemetryFunnel(r, sim === 0)}
         ${publishedBannerHtml}
       </div>
     `;
+  }
+
+  function _renderPlagHiddenMatchesHint(r) {
+    const tf = r?.telemetryFunnel || {};
+    const hiddenTotal = (tf.filteredByExclusions || 0) + (tf.filteredBySmallSource || 0);
+    if (!((tf.rawLexicalHits || 0) > 0 && (tf.finalReportedSpans || 0) === 0)) return "";
+    const reasons = [];
+    if (tf.filteredBySmallSource > 0) reasons.push(`${tf.filteredBySmallSource} hidden by small-source rule (${tf.droppedSmallSourcesCount || 0} sources)`);
+    if (tf.filteredByExclusions > 0) reasons.push(`${tf.filteredByExclusions} filtered by quote/formula/metadata exclusions`);
+    if (tf.filteredByMinWords > 0) reasons.push(`${tf.filteredByMinWords} shorter than ${r.exclusions?.minMatchWords || 7} words`);
+    const pctTxt = tf.hiddenPotentialPct > 0 ? ` (~${tf.hiddenPotentialPct.toFixed(1)}%)` : "";
+    return `
+      <div class="plag-hidden-hint-banner" id="plag-hidden-hint-banner">
+        <div class="plag-hidden-hint-text">
+          <strong>⚠️ ${tf.rawLexicalHits} raw lexical hit${tf.rawLexicalHits === 1 ? "" : "s"}${pctTxt} filtered out by active rules</strong>
+          <span>${reasons.join(" · ") || "Check exclusion rules or reduce minimum phrase length."}</span>
+        </div>
+        <div class="plag-hidden-hint-actions">
+          ${hiddenTotal > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="revealHiddenPlagMatches()">Show Hidden Matches</button>` : ""}
+          <button type="button" class="btn btn-outline btn-sm" onclick="switchPlagInspectorTab('settings')">Inspect Exclusions</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function _renderPlagTelemetryFunnel(r, defaultOpen = false) {
+    const tf = r?.telemetryFunnel || {};
+    const eb = r?.exclusionBreakdown || {};
+    const minW = r?.exclusions?.minMatchWords || 7;
+    const totalFiltered = (tf.filteredByMinWords || 0) + (tf.filteredByExclusions || 0) + (tf.filteredBySmallSource || 0);
+    return `
+      <details class="plag-funnel-details" id="plag-telemetry-funnel" ${defaultOpen ? "open" : ""}>
+        <summary class="plag-funnel-summary">
+          <span class="plag-funnel-title">📊 Scan Telemetry &amp; Match Funnel</span>
+          <span class="plag-funnel-pills">
+            <span>Docs: <strong>${tf.candidatesFetched || 0}</strong> (${tf.candidatesWithSubstantiveText || 0} substantive · avg ${tf.avgWordsPerDoc || 0}w${tf.medianWordsPerDoc ? ` / med ${tf.medianWordsPerDoc}w` : ""})</span>
+            <span>Full-Text OA: <strong>${tf.fullTextOaCount || 0}</strong></span>
+            <span>Lexical Hits: <strong>${tf.rawLexicalHits || 0}</strong> → Reported: <strong>${tf.finalReportedSpans || 0}</strong></span>
+          </span>
+        </summary>
+        <div class="plag-funnel-body">
+          <div class="plag-funnel-grid">
+            <div class="plag-funnel-step">
+              <span>Candidates Fetched</span>
+              <strong>${tf.candidatesFetched || 0}</strong>
+              <small>${tf.candidatesWithSubstantiveText || 0} with ≥40w text</small>
+            </div>
+            <div class="plag-funnel-step">
+              <span>Avg / Median Text</span>
+              <strong>${tf.avgWordsPerDoc || 0}w / ${tf.medianWordsPerDoc || 0}w</strong>
+              <small>Full-Text OA: ${tf.fullTextOaCount || 0}</small>
+            </div>
+            <div class="plag-funnel-step">
+              <span>Raw Lexical Hits</span>
+              <strong>${tf.rawLexicalHits || 0}</strong>
+              <small>3-gram &amp; Mosaic anchors</small>
+            </div>
+            <div class="plag-funnel-step">
+              <span>Filtered Out</span>
+              <strong>${totalFiltered}</strong>
+              <small>&lt;${minW}w: ${tf.filteredByMinWords || 0} · Excl: ${tf.filteredByExclusions || 0} · Small: ${tf.filteredBySmallSource || 0}</small>
+            </div>
+            <div class="plag-funnel-step is-final">
+              <span>Final Reported</span>
+              <strong>${tf.finalReportedSpans || 0}</strong>
+              <small>${r.uniqueSourcesCount || 0} source${r.uniqueSourcesCount === 1 ? "" : "s"} · ${Number(r.overallSimilarityPct || 0).toFixed(1)}%</small>
+            </div>
+          </div>
+          <div class="plag-funnel-excl-strip">
+            <strong>Excluded Words Breakdown (${(r.excludedWords || 0).toLocaleString()}w):</strong>
+            <span>Front-Matter: ${(eb.frontMatter || 0).toLocaleString()}w</span>
+            <span>Back-Matter: ${(eb.backMatter || 0).toLocaleString()}w</span>
+            <span>References: ${(eb.references || 0).toLocaleString()}w</span>
+            <span>Quotes: ${(eb.quotes || 0).toLocaleString()}w</span>
+            <span>Equations: ${(eb.formulas || 0).toLocaleString()}w</span>
+            <span>Methods: ${(eb.boilerplate || 0).toLocaleString()}w</span>
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
+  function revealHiddenPlagMatches() {
+    if (PLAG_STATE.exclusions.smallSourceMode !== "none") {
+      PLAG_STATE.exclusions.smallSourceMode = "none";
+    } else if (PLAG_STATE.exclusions.excludeQuotes) {
+      PLAG_STATE.exclusions.excludeQuotes = false;
+    } else if (PLAG_STATE.exclusions.excludeMethodsBoilerplate) {
+      PLAG_STATE.exclusions.excludeMethodsBoilerplate = false;
+    }
+    PLAG_STATE.activeInspectorTab = "settings";
+    if (PLAG_STATE.worker && PLAG_STATE.report) {
+      PLAG_STATE.worker.postMessage({ type: "RECOMPUTE", exclusions: { ...PLAG_STATE.exclusions } });
+    }
   }
 
   function _renderSentenceWithSpans(sent, spans, advisory, filterCls, showAdvisory) {
@@ -790,7 +887,8 @@ References
 
       let html = "";
       if (!sources.length) {
-        html += `<div class="plag-insp-empty">✅ <strong>Zero verified lexical matches</strong> above the active Turnitin threshold (${r?.exclusions?.minMatchWords || 7}-word contiguous chains).${droppedSmall ? `<div style="font-size:11.5px; margin-top:5px;">(${droppedSmall} trivial source${droppedSmall === 1 ? "" : "s"} &lt; 1% &amp; &lt; 15w excluded by Turnitin rule)</div>` : ""}</div>`;
+        const tf = r?.telemetryFunnel || {};
+        html += `<div class="plag-insp-empty">✅ <strong>Zero verified lexical matches</strong> above the active Turnitin threshold (${r?.exclusions?.minMatchWords || 7}-word contiguous chains).${droppedSmall ? `<div style="font-size:11.5px; margin-top:6px;">(${droppedSmall} source${droppedSmall === 1 ? "" : "s"} hidden by small-source rule — <button type="button" class="castep-link-btn" onclick="revealHiddenPlagMatches()">Show all sources</button>)</div>` : ((tf.rawLexicalHits || 0) > 0 ? `<div style="font-size:11.5px; margin-top:6px;">(${tf.rawLexicalHits} raw lexical hit${tf.rawLexicalHits === 1 ? "" : "s"} filtered — <button type="button" class="castep-link-btn" onclick="switchPlagInspectorTab('settings')">Inspect Exclusions</button>)</div>` : "")}</div>`;
       } else {
         html += sources.map(src => {
           const firstSent = src.sentenceIndices?.[0];
@@ -952,25 +1050,40 @@ References
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeBackMatter ? "checked" : ""} onchange="updatePlagExclusion('excludeBackMatter', this.checked)" /> Exclude Back-Matter (Acknowledgements, Funding, Contributions, Competing Interests)</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeReferences ? "checked" : ""} onchange="updatePlagExclusion('excludeReferences', this.checked)" /> Exclude Bibliography / References section</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeQuotes ? "checked" : ""} onchange="updatePlagExclusion('excludeQuotes', this.checked)" /> Exclude Direct Quoted Material ("..." / “...”)</label>
-        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeFormulas ? "checked" : ""} onchange="updatePlagExclusion('excludeFormulas', this.checked)" /> Exclude Equations, Units &amp; Chemical Formulas</label>
+        <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeFormulas ? "checked" : ""} onchange="updatePlagExclusion('excludeFormulas', this.checked)" /> Exclude Display Equations &amp; Math Expressions (keeps prose &amp; chemical names auditable)</label>
         <label class="plag-excl-chk"><input type="checkbox" ${ex.excludeMethodsBoilerplate ? "checked" : ""} onchange="updatePlagExclusion('excludeMethodsBoilerplate', this.checked)" /> Exclude Standard DFT / Methods Boilerplate Phrases</label>
 
         <div class="plag-excl-row">
           <label>Exclude contiguous phrase chains &lt;:</label>
-          <select class="form-input" style="width:165px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('minMatchWords', Number(this.value))">
-            ${[5, 7, 9, 11, 13, 15].map(n => `<option value="${n}" ${ex.minMatchWords === n ? "selected" : ""}>${n} words${n === 7 ? " (Turnitin)" : ""}</option>`).join("")}
+          <select class="form-input" style="width:190px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('minMatchWords', Number(this.value))">
+            ${[5, 7, 9, 11, 13, 15].map(n => `<option value="${n}" ${ex.minMatchWords === n ? "selected" : ""}>${n} words${n === 7 ? " (Default)" : ""}</option>`).join("")}
           </select>
         </div>
 
         <div class="plag-excl-row">
           <label>Exclude small sources:</label>
-          <select class="form-input" style="width:165px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('smallSourceMode', this.value)">
-            <option value="turnitin" ${ex.smallSourceMode === "turnitin" ? "selected" : ""}>&lt; 1% &amp; &lt; 15w (Turnitin)</option>
+          <select class="form-input" style="width:190px; font-size:12px; padding:4px 6px;" onchange="updatePlagExclusion('smallSourceMode', this.value)">
+            <option value="none" ${ex.smallSourceMode === "none" ? "selected" : ""}>Off (Show all ≥ ${ex.minMatchWords}w)</option>
+            <option value="turnitin" ${ex.smallSourceMode === "turnitin" ? "selected" : ""}>&lt; 1% &amp; &lt; 15w (Strict)</option>
             <option value="1pct" ${ex.smallSourceMode === "1pct" ? "selected" : ""}>&lt; 1% of body words</option>
             <option value="2pct" ${ex.smallSourceMode === "2pct" ? "selected" : ""}>&lt; 2% of body words</option>
-            <option value="none" ${ex.smallSourceMode === "none" ? "selected" : ""}>Off (Show all sources)</option>
           </select>
         </div>
+
+        ${PLAG_STATE.report?.telemetryFunnel ? (() => {
+          const tf = PLAG_STATE.report.telemetryFunnel;
+          const eb = PLAG_STATE.report.exclusionBreakdown || {};
+          return `
+            <div class="plag-insp-funnel-card">
+              <div style="font-size:11.8px; font-weight:800; color:var(--primary-hover); margin-bottom:5px;">📊 Live Match Funnel &amp; Word Audit</div>
+              <div style="font-size:11.4px; color:var(--text-secondary); line-height:1.5;">
+                <div><strong>Corpus:</strong> ${tf.candidatesFetched || 0} fetched · <strong>${tf.candidatesWithSubstantiveText || 0}</strong> substantive (avg ${tf.avgWordsPerDoc || 0}w · med ${tf.medianWordsPerDoc || 0}w) · Full-Text OA: <strong>${tf.fullTextOaCount || 0}</strong></div>
+                <div><strong>Lexical Funnel:</strong> ${tf.rawLexicalHits || 0} raw hits → −${tf.filteredByMinWords || 0} (&lt;${ex.minMatchWords}w) · −${tf.filteredByExclusions || 0} (excl.) · −${tf.filteredBySmallSource || 0} (small src) → <strong>${tf.finalReportedSpans || 0} reported</strong></div>
+                <div><strong>Excluded Words:</strong> Front ${eb.frontMatter || 0}w · Back ${eb.backMatter || 0}w · Refs ${eb.references || 0}w · Quotes ${eb.quotes || 0}w · Eq ${eb.formulas || 0}w · Methods ${eb.boilerplate || 0}w</div>
+              </div>
+            </div>
+          `;
+        })() : ""}
 
         <div class="plag-excl-slider-box">
           <label class="plag-excl-chk" style="margin-bottom:7px; color:#581c87;">
@@ -1005,6 +1118,15 @@ References
     const el = document.getElementById(`plag-span-${spanId}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
     openPlagSpanDiff(spanId);
+  }
+
+  function jumpToPlagSentence(sentIdx) {
+    closePlagDiffDrawer();
+    const el = document.getElementById(`plag-sent-${sentIdx}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("plag-origin-pulse");
+    setTimeout(() => el.classList.remove("plag-origin-pulse"), 2400);
   }
 
   function openPlagSpanDiff(spanId) {
@@ -1047,6 +1169,7 @@ References
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${sp.matchClass === "self" && Number.isInteger(sp.selfOriginSentIdx) ? `<button type="button" class="btn btn-primary btn-sm" onclick="jumpToPlagSentence(${sp.selfOriginSentIdx})">↗ Jump to Origin (${_esc(sp.selfOriginSection || "Earlier Section")})</button>` : ""}
             ${sp.sourceDoi ? `<a class="btn btn-outline btn-sm" href="https://doi.org/${_esc(sp.sourceDoi)}" target="_blank" rel="noopener noreferrer">DOI ↗</a>` : (sp.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${_esc(sp.sourceUrl)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>` : "")}
             <button type="button" class="btn btn-outline btn-sm" onclick="togglePlagExcludeSource('${_esc(sp.sourceId)}'); closePlagDiffDrawer();">🚫 Exclude Source</button>
           </div>
@@ -1248,6 +1371,8 @@ References
   global.switchPlagInspectorTab = switchPlagInspectorTab;
   global.setPlagMatchFilter = setPlagMatchFilter;
   global.jumpToPlagSpan = jumpToPlagSpan;
+  global.jumpToPlagSentence = jumpToPlagSentence;
+  global.revealHiddenPlagMatches = revealHiddenPlagMatches;
   global.openPlagSpanDiff = openPlagSpanDiff;
   global.openPlagPassageDiff = openPlagSpanDiff; // Backward-compat alias
   global.closePlagDiffDrawer = closePlagDiffDrawer;

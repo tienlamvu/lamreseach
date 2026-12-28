@@ -193,17 +193,36 @@ function _fnv1a(str) {
   return h >>> 0;
 }
 
+const GREEK_ASCII_MAP = {
+  "α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "epsilon", "ζ": "zeta",
+  "η": "eta", "θ": "theta", "κ": "kappa", "λ": "lambda", "μ": "mu", "ν": "nu",
+  "ξ": "xi", "π": "pi", "ρ": "rho", "σ": "sigma", "τ": "tau", "φ": "phi",
+  "χ": "chi", "ψ": "psi", "ω": "omega", "Γ": "gamma", "Δ": "delta", "Θ": "theta",
+  "Λ": "lambda", "Ξ": "xi", "Π": "pi", "Σ": "sigma", "Φ": "phi", "Ψ": "psi", "Ω": "omega"
+};
+
+function _normalizeSciToken(raw) {
+  let s = String(raw || "").normalize("NFKC");
+  s = s.replace(/[α-ωΑ-Ω]/g, ch => GREEK_ASCII_MAP[ch] || ch);
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function _normTokensFromText(text) {
+  // Identical citation-blind & hyphen-split tokenizer to PlagiarismDocParser:
+  // Strips inline citations ([1], [12-15], [12, 14], (Ref. 4), (12)) and splits
+  // hyphenated compounds ("two-dimensional" -> ["two", "dimensional"]) cleanly.
   const cleaned = String(text || "")
     .replace(/\uFB00/g, "ff").replace(/\uFB01/g, "fi").replace(/\uFB02/g, "fl")
     .replace(/\uFB03/g, "ffi").replace(/\uFB04/g, "ffl").replace(/[\u00AD\u200B-\u200D\uFEFF]/g, "")
-    .replace(/\[\s*\d+(?:\s*[-–,;\s]\s*\d+)*\s*\]/g, " ");
+    .replace(/\[\s*\d+(?:\s*[-–—,;\s]\s*\d+)*\s*\]/g, " ")
+    .replace(/\(\s*(?:Refs?\.?\s*)?\d+(?:\s*[-–—,;\s]\s*\d+)*\s*\)/g, " ")
+    .replace(/\[\s*[A-Z][A-Za-z-]+(?:\s+et\s+al\.?)?,?\s*\d{4}[a-z]?(?:\s*;\s*[A-Z][A-Za-z-]+(?:\s+et\s+al\.?)?,?\s*\d{4}[a-z]?)*\s*\]/g, " ");
   const out = [];
-  const re = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF]+(?:['’-][A-Za-z0-9\u00C0-\u024F]+)*/g;
+  const re = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF]+(?:['’][A-Za-z0-9\u00C0-\u024F]+)*/g;
   let m;
   while ((m = re.exec(cleaned)) !== null) {
     const raw = m[0];
-    const norm = raw.normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const norm = _normalizeSciToken(raw);
     if (norm) out.push({ raw, norm, start: m.index, end: m.index + raw.length });
   }
   return out;
@@ -225,17 +244,17 @@ function extractRareContentWords(norms) {
 
 /**
  * Find ALL strict contiguous Verbatim chains (length >= 5) AND Strict Local Contiguous
- * Patchwriting/Mosaic windows (gap <= 2 words, >= 8 matched words, >= 4 content words,
- * >= 4 contiguous exact anchor run, local alignment >= 70%) between target sentence and source sentence.
+ * Patchwriting/Mosaic windows (gap <= 2 words, >= 7 matched words, >= 3 content words,
+ * >= 3 contiguous anchor run, local alignment >= 65%) between target sentence and source sentence.
  *
  * Returns array of exact span matches (NEVER whole-sentence fallback!).
  */
 function findStrictContiguousSpans(tNorms, sNorms, tRaws, sRaws) {
-  const n = Math.min(tNorms.length, 160);
-  const m = Math.min(sNorms.length, 160);
+  const n = Math.min(tNorms.length, 180);
+  const m = Math.min(sNorms.length, 180);
   if (n < 5 || m < 5) return [];
 
-  // 1) Find maximal exact contiguous runs >= 4 words
+  // 1) Find maximal exact contiguous runs >= 3 words (enables >= 3-word Mosaic anchors!)
   const sPosMap = new Map();
   for (let j = 0; j < m; j++) {
     let arr = sPosMap.get(sNorms[j]);
@@ -249,11 +268,10 @@ function findStrictContiguousSpans(tNorms, sNorms, tRaws, sRaws) {
     const posList = sPosMap.get(tNorms[i]);
     if (!posList) continue;
     for (const j of posList) {
-      const diagKey = `${i - j}`;
       if (i > 0 && j > 0 && tNorms[i - 1] === sNorms[j - 1]) continue; // Not maximal start
       let run = 0;
       while (i + run < n && j + run < m && tNorms[i + run] === sNorms[j + run]) run++;
-      if (run >= 4) {
+      if (run >= 3) {
         const key = `${i}:${j}:${run}`;
         if (!seenDiag.has(key)) {
           seenDiag.add(key);
@@ -381,10 +399,12 @@ function findStrictContiguousSpans(tNorms, sNorms, tRaws, sRaws) {
       return ops;
     };
 
-    // Rule A: Pure Verbatim (unbroken contiguous exact phrase >= 5 words; live-filtered by minMatchWords default 7!)
-    //         OR near-100% verbatim copy (localDensity >= 0.95 and unbroken run >= 7)
-    const isPureExact = (matchedCount === tSpanLen && matchedCount === sSpanLen && maxRun >= 5 && contentMatched >= 2);
-    if (isPureExact || (localDensity >= 0.95 && maxRun >= 7 && contentMatched >= 3)) {
+    // Rule A: Pure Verbatim (unbroken contiguous exact phrase >= 5 words, live-filtered by minMatchWords default 7!)
+    //         Allow function words inside contiguous span while requiring >= 3 content words (or >= 2 if len < 7)
+    //         so pure boilerplate like "it is well known that in the" is NOT flagged!
+    const reqContentVerb = maxRun >= 7 ? 3 : 2;
+    const isPureExact = (matchedCount === tSpanLen && matchedCount === sSpanLen && maxRun >= 5 && contentMatched >= reqContentVerb);
+    if (isPureExact || (localDensity >= 0.94 && maxRun >= 7 && contentMatched >= 3)) {
       results.push({
         matchClass: "verbatim",
         spanStartTok: tStart,
@@ -398,9 +418,9 @@ function findStrictContiguousSpans(tNorms, sNorms, tRaws, sRaws) {
         localAlignmentPct: Math.round(localDensity * 100),
         diffOps: buildSpanDiff(tStart, tEnd, sStart, sEnd, win)
       });
-    } else if (matchedCount >= 8 && contentMatched >= 4 && maxRun >= 4 && localDensity >= 0.70) {
-      // Rule B: Strict Mosaic / Patchwriting!
-      // (>= 8 matched words, >= 4 content words, >= 4 contiguous anchor run, max gap <= 2, >= 70% local alignment)
+    } else if (matchedCount >= 7 && contentMatched >= 3 && maxRun >= 3 && localDensity >= 0.65) {
+      // Rule B: Calibrated Strict Mosaic / Patchwriting!
+      // (>= 7 matched words, >= 3 content words, >= 3 contiguous anchor run, max gap <= 2 words, >= 65% density)
       results.push({
         matchClass: "mosaic",
         spanStartTok: tStart,
@@ -426,7 +446,7 @@ function findStrictContiguousSpans(tNorms, sNorms, tRaws, sRaws) {
         runPairs.push([ti, si]);
         if (tNorms[ti].length >= 3 && !STOPWORDS.has(tNorms[ti])) runContent++;
       }
-      if (runContent >= 2) {
+      if (runContent >= (maxRun >= 7 ? 3 : 2)) {
         results.push({
           matchClass: "verbatim",
           spanStartTok: bestRunTStart,
@@ -483,7 +503,7 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
     excludeFormulas = true,
     excludeMethodsBoilerplate = false,
     minMatchWords = 7,
-    smallSourceMode = "turnitin", // "turnitin" (<1% or <15w) | "none" | "1pct" | "2pct"
+    smallSourceMode = "none", // Default OFF ("none") — true Turnitin standard shows all sources >= minMatchWords!
     showSemanticAdvisory = false,
     semanticThreshold = null,
     excludedSourceIds = []
@@ -495,21 +515,29 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
   const modelDefaultSem = getModelDefaultThreshold(activeModelId);
   const effSemThreshold = Math.max(modelDefaultSem - 0.04, Number(semanticThreshold ?? modelDefaultSem));
 
-  // 1) Auditable Body-Word Mask (strictly excludes Front-Matter, Back-Matter, References, Quotes, Formulas!)
+  // 1) Auditable Body-Word Mask + Exact Exclusion Telemetry Breakdown
   const totalWords = manuscript.totalWords || 0;
   const auditableMask = new Uint8Array(totalWords);
   let auditableWordCount = 0;
+  const exclusionBreakdown = {
+    frontMatter: 0,
+    backMatter: 0,
+    references: 0,
+    quotes: 0,
+    formulas: 0,
+    boilerplate: 0
+  };
 
   for (let si = 0; si < manuscript.sentences.length; si++) {
     const s = manuscript.sentences[si];
     for (const tk of s.tokens) {
       let skip = false;
-      if (excludeFrontMatter && (tk.isFrontMatter || s.isFrontMatter)) skip = true;
-      else if (excludeBackMatter && (tk.isBackMatter || s.isBackMatter)) skip = true;
-      else if (excludeReferences && (tk.isReference || s.isReference)) skip = true;
-      else if (excludeQuotes && tk.isQuoted) skip = true;
-      else if (excludeFormulas && tk.isFormula) skip = true;
-      else if (excludeMethodsBoilerplate && (tk.isMethodsBoilerplate || s.isMethodsBoilerplate)) skip = true;
+      if (excludeFrontMatter && (tk.isFrontMatter || s.isFrontMatter)) { skip = true; exclusionBreakdown.frontMatter++; }
+      else if (excludeBackMatter && (tk.isBackMatter || s.isBackMatter)) { skip = true; exclusionBreakdown.backMatter++; }
+      else if (excludeReferences && (tk.isReference || s.isReference)) { skip = true; exclusionBreakdown.references++; }
+      else if (excludeQuotes && tk.isQuoted) { skip = true; exclusionBreakdown.quotes++; }
+      else if (excludeFormulas && tk.isFormula) { skip = true; exclusionBreakdown.formulas++; }
+      else if (excludeMethodsBoilerplate && (tk.isMethodsBoilerplate || s.isMethodsBoilerplate)) { skip = true; exclusionBreakdown.boilerplate++; }
       if (!skip) {
         auditableMask[tk.globalIdx] = 1;
         auditableWordCount++;
@@ -518,34 +546,53 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
   }
 
   // 2) Filter verified lexical contiguous span candidates against live exclusions & minMatchWords
+  //    AND track exact Scan Telemetry Funnel counters!
   const effMinWords = Math.max(5, Math.min(15, Number(minMatchWords) || 7));
   const validSpans = [];
+  let rawLexicalHits = 0;
+  let filteredByMinWords = 0;
+  let filteredByExclusions = 0;
+  const hiddenWordSet = new Set();
 
   for (const m of (lexicalCandidates || [])) {
-    if (excludedSet.has(m.sourceId)) continue;
+    rawLexicalHits++;
     const sent = manuscript.sentences[m.sentenceIdx];
     if (!sent) continue;
 
-    // Collect auditable global indices ONLY inside this exact contiguous matched span
+    if (excludedSet.has(m.sourceId)) {
+      filteredByExclusions++;
+      continue;
+    }
+
+    const rawMatchedGlobals = [];
     const audMatchedGlobal = [];
     const audSpanLocal = [];
     for (const localIdx of (m.matchedTargetIdx || [])) {
       const tk = sent.tokens[localIdx];
-      if (tk && auditableMask[tk.globalIdx]) {
+      if (!tk) continue;
+      rawMatchedGlobals.push(tk.globalIdx);
+      if (auditableMask[tk.globalIdx]) {
         audMatchedGlobal.push(tk.globalIdx);
         audSpanLocal.push(localIdx);
       }
     }
 
-    // Strict Turnitin minimum contiguous phrase length check!
-    const requiredWords = m.matchClass === "mosaic"
-      ? Math.max(8, effMinWords)
-      : (m.matchClass === "self" ? Math.max(8, effMinWords) : effMinWords);
+    const requiredWords = effMinWords; // Uniform >= minMatchWords (default 7) across Verbatim, Mosaic & Self-Overlap!
 
-    if (audMatchedGlobal.length < requiredWords) continue;
-    if (m.matchClass === "verbatim" && (m.longestRun || 0) < effMinWords) continue;
+    if (audMatchedGlobal.length < requiredWords) {
+      if (rawMatchedGlobals.length >= requiredWords) {
+        filteredByExclusions++;
+        rawMatchedGlobals.forEach(gi => hiddenWordSet.add(gi));
+      } else {
+        filteredByMinWords++;
+      }
+      continue;
+    }
+    if (m.matchClass === "verbatim" && (m.longestRun || 0) < effMinWords) {
+      filteredByMinWords++;
+      continue;
+    }
 
-    // Determine exact auditable character range inside sent.text for span-level highlighting!
     const firstTok = sent.tokens[Math.min(...audSpanLocal)];
     const lastTok = sent.tokens[Math.max(...audSpanLocal)];
     if (!firstTok || !lastTok) continue;
@@ -560,8 +607,7 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
     });
   }
 
-  // 3) Turnitin Primary Source Assignment (non-overlapping spans; longest / highest priority source wins,
-  //    secondary overlapping sources retained cleanly in `secondarySources`!)
+  // 3) Turnitin Primary Source Assignment (non-overlapping spans; longest / highest priority source wins)
   const classPriority = { verbatim: 3, mosaic: 2, self: 1 };
   validSpans.sort((a, b) => {
     const dp = (classPriority[b.matchClass] || 0) - (classPriority[a.matchClass] || 0);
@@ -570,7 +616,7 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
     return (b.longestRun || 0) - (a.longestRun || 0);
   });
 
-  // First pass: check small-source exclusion (< 1% or < 15 words Turnitin Standard!)
+  // Optional opt-in small-source exclusion (OFF by default; NEVER hides exact published matches OR internal Self-Overlap!)
   const tentativeSourceWords = new Map();
   for (const sp of validSpans) {
     let wSet = tentativeSourceWords.get(sp.sourceId);
@@ -579,9 +625,10 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
   }
 
   const droppedSmallSources = new Set();
+  let filteredBySmallSourceSpans = 0;
   if (smallSourceMode !== "none" && auditableWordCount > 0) {
     tentativeSourceWords.forEach((wSet, srcId) => {
-      // Never silently hide an exact published match (e.g. paywalled paper where only abstract matched!)
+      if (srcId === "__SELF_INTERNAL__") return; // NEVER suppress Internal Self-Overlap via small-source %!
       if (sourceRegistry[srcId]?.exactPublishedMatch) return;
       const pct = (wSet.size / auditableWordCount) * 100;
       const wordFloor = auditableWordCount >= 1200 ? 15 : Math.min(15, Math.max(effMinWords, Math.round(auditableWordCount * 0.015)));
@@ -596,9 +643,14 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
   const claimedGlobalWords = new Uint8Array(totalWords);
   const primarySpansBySentence = new Map();
   const finalSourceStats = new Map();
+  let finalReportedSpans = 0;
 
   for (const sp of validSpans) {
-    if (droppedSmallSources.has(sp.sourceId)) continue;
+    if (droppedSmallSources.has(sp.sourceId)) {
+      filteredBySmallSourceSpans++;
+      sp.audMatchedGlobal.forEach(gi => hiddenWordSet.add(gi));
+      continue;
+    }
 
     // Check how many words in this span are already claimed by a higher-priority/longer span
     let overlapCount = 0;
@@ -637,6 +689,7 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
     let arr = primarySpansBySentence.get(sp.sentenceIdx);
     if (!arr) { arr = []; primarySpansBySentence.set(sp.sentenceIdx, arr); }
     arr.push(sp);
+    finalReportedSpans++;
 
     const st = finalSourceStats.get(sp.sourceId) || {
       sourceId: sp.sourceId,
@@ -814,6 +867,21 @@ function computeTurnitinReport(snapshot, exclusions = {}) {
     advisoryBySentence,
     sectionBreakdown,
     droppedSmallSourcesCount: droppedSmallSources.size,
+    exclusionBreakdown,
+    telemetryFunnel: {
+      candidatesFetched: scanMeta.totalCandidatesScanned || Object.keys(sourceRegistry).filter(k => k !== "__SELF_INTERNAL__").length,
+      candidatesWithSubstantiveText: scanMeta.candidatesWithSubstantiveText || 0,
+      avgWordsPerDoc: scanMeta.avgWordsPerDoc || 0,
+      medianWordsPerDoc: scanMeta.medianWordsPerDoc || 0,
+      fullTextOaCount: scanMeta.fullTextFetched || 0,
+      rawLexicalHits,
+      filteredByMinWords,
+      filteredByExclusions,
+      filteredBySmallSource: filteredBySmallSourceSpans,
+      droppedSmallSourcesCount: droppedSmallSources.size,
+      finalReportedSpans,
+      hiddenPotentialPct: Number(((hiddenWordSet.size / Math.max(1, denom)) * 100).toFixed(1))
+    },
     exclusions: {
       excludeFrontMatter,
       excludeBackMatter,
@@ -848,8 +916,8 @@ async function runFullPlagiarismPipeline(payload) {
     checkAbort();
   }
 
-  // Stage 3: Build inverted 4-gram anchor index over ALL manuscript sentences (for exact contiguous span discovery)
-  self.postMessage({ type: "PROGRESS", runId, stage: 3, pct: 46, label: "Indexing contiguous 4-gram & 7-gram phrase anchors across manuscript…" });
+  // Stage 3: Build inverted 3-gram anchor index over ALL manuscript sentences (for Verbatim, Strict Mosaic & Self-Overlap)
+  self.postMessage({ type: "PROGRESS", runId, stage: 3, pct: 46, label: "Indexing contiguous 3-gram & 7-gram phrase anchors across manuscript…" });
   const targetSentences = manuscript.sentences || [];
   const targetNormsList = targetSentences.map(s => s.tokens.map(t => t.norm));
   const targetRawsList = targetSentences.map(s => s.tokens.map(t => t.raw));
@@ -866,26 +934,38 @@ async function runFullPlagiarismPipeline(payload) {
     Array.from(bodyRareFreq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 75).map(x => x[0])
   );
 
-  // Inverted index of 4-word shingles (guarantees 100% recall for every >=5 verbatim chain AND every >=4-anchor mosaic window!)
-  const target4GramIndex = new Map();
+  // Inverted index of 3-word non-stopword shingles (guarantees 100% recall for every >=5 Verbatim chain
+  // AND every >=3-word-anchor Strict Mosaic patchwriting window!)
+  const target3GramIndex = new Map();
   for (let si = 0; si < targetNormsList.length; si++) {
     const norms = targetNormsList[si];
     if (norms.length < 5) continue;
-    for (let i = 0; i + 4 <= norms.length; i++) {
-      const h4 = _fnv1a(norms.slice(i, i + 4).join(" "));
-      let arr = target4GramIndex.get(h4);
-      if (!arr) { arr = []; target4GramIndex.set(h4, arr); }
+    for (let i = 0; i + 3 <= norms.length; i++) {
+      const w0 = norms[i], w1 = norms[i + 1], w2 = norms[i + 2];
+      if (STOPWORDS.has(w0) && STOPWORDS.has(w1) && STOPWORDS.has(w2)) continue;
+      const h3 = _fnv1a(`${w0} ${w1} ${w2}`);
+      let arr = target3GramIndex.get(h3);
+      if (!arr) { arr = []; target3GramIndex.set(h3, arr); }
       if (arr[arr.length - 1] !== si) arr.push(si);
     }
   }
 
-  // Prepare candidate source sentences & metadata registry
+  // Prepare candidate source sentences, substantive-text telemetry & metadata registry
   const sourceRegistry = {};
   const sourceDomainOverlap = new Map();
   const candSentRecords = [];
+  let candidatesWithSubstantiveText = 0;
+  let totalSubstantiveWords = 0;
+  const substantiveWordCounts = [];
 
   for (const doc of corpusDocs) {
     if (!doc || !doc.id || !doc.text) continue;
+    const docWordCount = doc.text.trim().split(/\s+/).filter(Boolean).length;
+    if (docWordCount >= 40) {
+      candidatesWithSubstantiveText++;
+      totalSubstantiveWords += docWordCount;
+      substantiveWordCounts.push(docWordCount);
+    }
     sourceRegistry[doc.id] = {
       id: doc.id,
       title: doc.title || "Untitled Source",
@@ -899,7 +979,8 @@ async function runFullPlagiarismPipeline(payload) {
       fullTextFetched: Boolean(doc.fullTextFetched),
       fullTextSource: doc.fullTextSource || "",
       exactPublishedMatch: Boolean(doc.exactPublishedMatch),
-      paywallAbstractOnly: Boolean(doc.paywallAbstractOnly)
+      paywallAbstractOnly: Boolean(doc.paywallAbstractOnly),
+      docWordCount
     };
 
     // Measure document-level rare domain term overlap for AI Semantic Domain Gate
@@ -909,7 +990,7 @@ async function runFullPlagiarismPipeline(payload) {
     sourceDomainOverlap.set(doc.id, docSharedRare);
 
     const sents = splitCandidateSentences(doc.text);
-    const maxSents = (doc.fullTextFetched || doc.channel === "Local Corpus") ? 520 : 120;
+    const maxSents = (doc.fullTextFetched || doc.channel === "Local Corpus") ? 560 : 140;
     for (const st of sents.slice(0, maxSents)) {
       const toks = _normTokensFromText(st);
       if (toks.length < 5) continue;
@@ -925,6 +1006,13 @@ async function runFullPlagiarismPipeline(payload) {
     }
   }
 
+  scanMeta.candidatesWithSubstantiveText = candidatesWithSubstantiveText;
+  scanMeta.avgWordsPerDoc = candidatesWithSubstantiveText > 0
+    ? Math.round(totalSubstantiveWords / candidatesWithSubstantiveText) : 0;
+  substantiveWordCounts.sort((a, b) => a - b);
+  scanMeta.medianWordsPerDoc = substantiveWordCounts.length > 0
+    ? substantiveWordCounts[Math.floor(substantiveWordCounts.length / 2)] : 0;
+
   checkAbort();
 
   // Stage 4/5: Exact Contiguous Phrase-Chain & Strict Mosaic Alignment (Layer 1 + Layer 2)
@@ -937,9 +1025,11 @@ async function runFullPlagiarismPipeline(payload) {
     const rec = candSentRecords[ci];
     const norms = rec.norms;
     const hitTargets = new Set();
-    for (let i = 0; i + 4 <= norms.length; i++) {
-      const h4 = _fnv1a(norms.slice(i, i + 4).join(" "));
-      const hits = target4GramIndex.get(h4);
+    for (let i = 0; i + 3 <= norms.length; i++) {
+      const w0 = norms[i], w1 = norms[i + 1], w2 = norms[i + 2];
+      if (STOPWORDS.has(w0) && STOPWORDS.has(w1) && STOPWORDS.has(w2)) continue;
+      const h3 = _fnv1a(`${w0} ${w1} ${w2}`);
+      const hits = target3GramIndex.get(h3);
       if (hits) for (const si of hits) hitTargets.add(si);
     }
     if (!hitTargets.size) continue;
@@ -965,7 +1055,7 @@ async function runFullPlagiarismPipeline(payload) {
     }
   }
 
-  // Channel 3: Internal Self-Duplication Audit (strict contiguous >= 8-word phrase chains across distinct sections!)
+  // Channel 3: Internal Self-Duplication Audit (uses 3-gram index across non-adjacent paragraphs / distinct sections!)
   if (enableSelfAudit && targetSentences.length >= 2) {
     const SELF_SRC_ID = "__SELF_INTERNAL__";
     sourceRegistry[SELF_SRC_ID] = {
@@ -979,19 +1069,36 @@ async function runFullPlagiarismPipeline(payload) {
       channel: "Self-Match",
       localDocIndex: null
     };
+    const selfPairsChecked = new Set();
     for (let i = 0; i < targetSentences.length; i++) {
       const siObj = targetSentences[i];
-      if (siObj.isFrontMatter || siObj.isBackMatter || siObj.isReference || siObj.wordCount < 8) continue;
-      for (let j = i + 1; j < targetSentences.length; j++) {
+      if (siObj.isFrontMatter || siObj.isBackMatter || siObj.isReference || siObj.wordCount < 7) continue;
+      const normsI = targetNormsList[i];
+      const hitJs = new Set();
+      for (let k = 0; k + 3 <= normsI.length; k++) {
+        const w0 = normsI[k], w1 = normsI[k + 1], w2 = normsI[k + 2];
+        if (STOPWORDS.has(w0) && STOPWORDS.has(w1) && STOPWORDS.has(w2)) continue;
+        const hits = target3GramIndex.get(_fnv1a(`${w0} ${w1} ${w2}`));
+        if (hits) for (const j of hits) if (j > i) hitJs.add(j);
+      }
+      for (const j of hitJs) {
         const sjObj = targetSentences[j];
-        if (sjObj.isFrontMatter || sjObj.isBackMatter || sjObj.isReference || sjObj.wordCount < 8) continue;
-        // Require at least 1 shared 5-gram before full alignment
+        if (!sjObj || sjObj.isFrontMatter || sjObj.isBackMatter || sjObj.isReference || sjObj.wordCount < 7) continue;
+        // Require non-adjacent paragraphs (distinct sections OR separated by >= 2 paragraphs)
+        if (sjObj.paraIdx === siObj.paraIdx) continue;
+        if (sjObj.sectionKey === siObj.sectionKey && Math.abs(sjObj.paraIdx - siObj.paraIdx) < 2) continue;
+        const pk = `${i}:${j}`;
+        if (selfPairsChecked.has(pk)) continue;
+        selfPairsChecked.add(pk);
+
         const spans = findStrictContiguousSpans(targetNormsList[j], targetNormsList[i], targetRawsList[j], targetRawsList[i]);
         for (const sp of spans) {
-          if (sp.longestRun >= 8 || (sp.matchedCount >= 10 && sp.localAlignmentPct >= 82)) {
+          if (sp.longestRun >= 5 || (sp.matchedCount >= 7 && sp.contentMatched >= 3 && sp.localAlignmentPct >= 65)) {
             const guidance = buildOriginalityGuidance("self", sp, `Section: ${siObj.sectionLabel}`);
             lexicalCandidates.push({
               sentenceIdx: j,
+              selfOriginSentIdx: i,
+              selfOriginSection: siObj.sectionLabel,
               sourceId: SELF_SRC_ID,
               ...sp,
               matchClass: "self",

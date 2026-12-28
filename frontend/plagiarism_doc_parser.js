@@ -426,9 +426,41 @@
     return parts.length ? parts : [{ text: raw, startOffset: 0, endOffset: raw.length }];
   }
 
-  // ---------- 5. Academic Smart Exclusion Detectors ----------
+  // ---------- 5. Academic Smart Exclusion Detectors (v382 Surgical Scope) ----------
+  // Only masks true standalone display equations ($$...$$) or explicit inline LaTeX math ($...$);
+  // NEVER deletes regular body prose, chemical material names (MoSSe), units (1.0 V/A), or
+  // physics acronyms (DFT, SOC, VBM, CBM, NFE, TMD) so Turnitin recall stays intact!
+  const FORMULA_RE = /(?:\$\$[\s\S]*?\$\$|\$[^$\n]{1,140}\$)/g;
 
-  const FORMULA_RE = /(?:\$\$[\s\S]*?\$\$|\$[^$]{1,120}\$|\b(?:[A-Z][a-z]?(?:\d+(?:\.\d+)?|[xyδ])?){2,}\b(?=\s|$|[,.;:)\]])|\b(?:P[1-6][a-z0-9-]*|R3m|Fm-3m|Pm-3m|I4\/mmm|Pnma|C2\/m|P6_3\/mmc)\b|[A-Za-z0-9]+\s*[≈=~±<>≥≤]\s*[±+-]?\d+(?:\.\d+)?\s*(?:eV|meV|Å|nm|µm|GPa|MPa|K|THz|cm-1|cm\^-1|pC\/m|µC\/cm2|V\/Å|V\/nm|MV\/cm|µB|Ry|Ha)?|\b\d+(?:\.\d+)?\s*(?:eV|meV|Å|nm|µm|GPa|MPa|K|THz|cm-1|cm\^-1|pC\/m|µC\/cm2|V\/Å|V\/nm|MV\/cm|µB|Ry|Ha)\b)/g;
+  // Inline numeric/author-year citation markers skipped during token-stream matching
+  // so a citation like "[15]" or "[12–14]" mid-sentence NEVER breaks a contiguous 7-word chain!
+  const INLINE_CITATION_RE = /(?:\[\s*\d+(?:\s*[-–—,;\s]\s*\d+)*\s*\]|\(\s*(?:Refs?\.?\s*)?\d+(?:\s*[-–—,;\s]\s*\d+)*\s*\)|\[\s*[A-Z][A-Za-z-]+(?:\s+et\s+al\.?)?,?\s*\d{4}[a-z]?(?:\s*;\s*[A-Z][A-Za-z-]+(?:\s+et\s+al\.?)?,?\s*\d{4}[a-z]?)*\s*\])/g;
+
+  const GREEK_ASCII_MAP = {
+    "α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "epsilon", "ζ": "zeta",
+    "η": "eta", "θ": "theta", "κ": "kappa", "λ": "lambda", "μ": "mu", "ν": "nu",
+    "ξ": "xi", "π": "pi", "ρ": "rho", "σ": "sigma", "τ": "tau", "φ": "phi",
+    "χ": "chi", "ψ": "psi", "ω": "omega", "Γ": "gamma", "Δ": "delta", "Θ": "theta",
+    "Λ": "lambda", "Ξ": "xi", "Π": "pi", "Σ": "sigma", "Φ": "phi", "Ψ": "psi", "Ω": "omega"
+  };
+
+  function _normalizeScientificWord(raw) {
+    let s = String(raw || "").normalize("NFKC");
+    s = s.replace(/[α-ωΑ-Ω]/g, ch => GREEK_ASCII_MAP[ch] || ch);
+    return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
+  function _isStandaloneDisplayEquationLine(text) {
+    const t = String(text || "").trim();
+    if (!t) return false;
+    if (/^\$\$[\s\S]*\$\$$/.test(t)) return true;
+    // Pure equation line: contains math operator (=, ≈, ∑, ∫, ∂, ±) and fewer than 4 normal alphabetic prose words
+    if (/[=≈∑∫∂∇≤≥]/.test(t)) {
+      const proseWords = (t.match(/\b[A-Za-z]{3,}\b/g) || []).filter(w => !/^(?:sin|cos|tan|exp|log|max|min|lim|mod|det|Tr|Re|Im|eV|meV|GPa|THz)$/i.test(w));
+      if (proseWords.length < 4 && t.length < 180) return true;
+    }
+    return false;
+  }
 
   const METHODS_BOILERPLATE_PATTERNS = [
     /\b(?:first-principles|ab\s+initio)\s+calculations?\s+(?:were|are)\s+(?:performed|carried\s+out|conducted)\s+(?:within|using|based\s+on)\s+(?:the\s+)?density\s+functional\s+theory\b/i,
@@ -470,25 +502,27 @@
       isReference = false,
       isMethodsBoilerplate = false
     } = flags;
+    const isStandaloneEq = !isFrontMatter && !isBackMatter && !isReference && _isStandaloneDisplayEquationLine(text);
     const quoteRanges = _findRanges(text, /"[^"]{4,600}"|“[^”]{4,600}”/g);
     const formulaRanges = _findRanges(text, FORMULA_RE);
+    const citationRanges = (!isReference && !isFrontMatter) ? _findRanges(text, INLINE_CITATION_RE) : [];
     const inAny = (idx, ranges) => ranges.some(([a, b]) => idx >= a && idx < b);
 
     const tokens = [];
-    const wordRe = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF]+(?:['’-][A-Za-z0-9\u00C0-\u024F]+)*/g;
+    // Citation-blind & hyphen-normalized scientific tokenizer:
+    // Splits hyphenated compounds ("two-dimensional" -> ["two", "dimensional"], "first-principles" -> ["first", "principles"])
+    // while preserving exact original character offsets [start, end] for span-level highlighting!
+    const wordRe = /[A-Za-z0-9\u00C0-\u024F\u0370-\u03FF]+(?:['’][A-Za-z0-9\u00C0-\u024F]+)*/g;
     let m;
     while ((m = wordRe.exec(text)) !== null) {
-      const raw = m[0];
-      const norm = raw
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
-      if (!norm) continue;
       const start = m.index;
+      if (citationRanges.length && inAny(start, citationRanges)) continue; // Skip inline citation markers!
+      const raw = m[0];
+      const norm = _normalizeScientificWord(raw);
+      if (!norm) continue;
       const end = start + raw.length;
       const isQuoted = inAny(start, quoteRanges);
-      const isFormula = inAny(start, formulaRanges) || (/^[A-Z][a-z]?\d+(?:\.\d+)?$/.test(raw));
+      const isFormula = isStandaloneEq || inAny(start, formulaRanges);
       tokens.push({
         raw,
         norm,
@@ -563,7 +597,8 @@
         isAffilOrEmail || isShortFigTableLabel;
 
       const looksRef = currentSec.key === "references" || (pIdx > rawParas.length * 0.55 && _looksLikeReferenceEntry(pText));
-      const isBack = !looksRef && currentSec.key === "backmatter";
+      const isInlineBack = !looksRef && /^(?:[0-9IVX.]+\s*)?(?:acknowledg(?:e)?ments?|funding|financial\s+support|author\s+contributions?|competing\s+interests?|declaration\s+of\s+competing\s+interest|conflicts?\s+of\s+interest|data\s+availability|code\s+availability)\b/i.test(pText);
+      const isBack = !looksRef && (currentSec.key === "backmatter" || isInlineBack);
 
       let secKey = currentSec.key;
       let secLabel = currentSec.label;

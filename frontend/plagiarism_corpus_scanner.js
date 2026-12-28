@@ -15,6 +15,7 @@
 
   const OA_BASE = "https://api.openalex.org";
   const CR_BASE = "https://api.crossref.org";
+  const DATACITE_BASE = "https://api.datacite.org/dois";
   const EPMC_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest";
   const UNPAYWALL_BASE = "https://api.unpaywall.org/v2";
   const DEFAULT_MAILTO = "lamvt.skku@gmail.com";
@@ -37,7 +38,15 @@
     "behavior", "value", "values", "range", "region", "point", "points", "level", "levels",
     "order", "number", "data", "case", "cases", "type", "types", "form", "rate", "process", "factor",
     "china", "korea", "university", "department", "center", "institute", "research", "science",
-    "republic", "journal", "review", "article", "author", "authors", "corresponding", "email"
+    "republic", "journal", "review", "article", "author", "authors", "corresponding", "email",
+    "remarkably", "substantially", "significantly", "distinctively", "notably", "pronounced",
+    "highly", "readily", "clearly", "strongly", "directly", "effectively", "specifically",
+    "particularly", "relatively", "generally", "typically", "commonly", "widely", "recently",
+    "currently", "previously", "finally", "respectively", "consequently", "additionally",
+    "experimentally", "theoretically", "computationally", "achieved", "achieve", "demonstrated",
+    "reported", "confirmed", "revealed", "explored", "examined", "discussed", "propose",
+    "suggests", "suggest", "indicates", "indicate", "exhibits", "exhibit", "possesses", "possess",
+    "enables", "enable", "allows", "allow", "leads", "causes", "remains", "becomes", "appears"
   ]);
 
   const BIOMED_RE = /\b(?:patients?|clinical|cohort|hospital|healthcare|disease|diseases|tumor|cancer|carcinoma|protein|proteins|genome|genomic|transcriptome|cell\s+lines?|therapeutic|therapy|diagnosis|epidemiolog|adolescents?|pediatric|surgery|biomarkers?|in\s+vivo|in\s+vitro|mice|murine|pathology|immunology|pharmacy|drug\s+delivery|oncology|cardiovascular|neurological|medical\s+care)\b/gi;
@@ -50,10 +59,16 @@
   }
 
   function _cleanText(raw) {
+    let s = String(raw || "")
+      .replace(/<jats:title[^>]*>\s*abstract\s*<\/jats:title>/gi, " ")
+      .replace(/<\/?(?:jats:)?(?:sub|sup|italic|bold|em|strong|i|b)\b[^>]*>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/\s+/g, " ").trim();
     if (global.ScholarService && typeof global.ScholarService.sanitizeScholarText === "function") {
-      return global.ScholarService.sanitizeScholarText(raw, { stripLeadingAbstract: true });
+      s = global.ScholarService.sanitizeScholarText(s, { stripLeadingAbstract: true });
     }
-    return String(raw || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return s;
   }
 
   function _cleanDoi(raw) {
@@ -134,32 +149,47 @@
     const rareTerms = new Set(
       Array.from(termFreq.entries())
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 65)
+        .slice(0, 100)
         .map(x => x[0])
     );
+
+    // Lightweight 4-word non-generic shingle set over body sentences so ANY candidate paper
+    // that shares a real 4-word phrase with the manuscript is NEVER falsely discarded as off-domain!
+    const manuscriptShingles = new Set();
+    for (const s of bodySents) {
+      const ns = (s.tokens || []).map(t => t.norm).filter(w => w.length >= 2);
+      for (let i = 0; i + 4 <= ns.length; i++) {
+        let nonGen = 0;
+        for (let k = 0; k < 4; k++) if (!GENERIC_ACADEMIC.has(ns[i + k]) && ns[i + k].length >= 4) nonGen++;
+        if (nonGen >= 2) manuscriptShingles.add(`${ns[i]} ${ns[i + 1]} ${ns[i + 2]} ${ns[i + 3]}`);
+      }
+    }
 
     const topBigrams = Array.from(bigramFreq.values())
       .sort((a, b) => b.score - a.score)
       .slice(0, 12)
       .map(x => x.display);
 
-    return { rareTerms, formulaTerms, topBigrams, termFreq };
+    return { rareTerms, formulaTerms, topBigrams, termFreq, manuscriptShingles };
   }
 
   function extractSweepQueries(manuscript, depth = "standard") {
-    const targetQueries = depth === "standard" ? 8 : (depth === "deep" ? 14 : 18);
-    const bodySents = (manuscript.sentences || []).filter(s => !s.isFrontMatter && !s.isBackMatter && !s.isReference && s.wordCount >= 8);
+    const targetQueries = depth === "standard" ? 10 : (depth === "deep" ? 16 : 22);
+    const bodySents = (manuscript.sentences || []).filter(s => !s.isFrontMatter && !s.isBackMatter && !s.isReference && s.wordCount >= 7);
     if (!bodySents.length && !manuscript.title) return [];
 
     const profile = extractManuscriptDomainProfile(manuscript);
     const queries = [];
     const seenQ = new Set();
-    const pushQ = (qStr, sectionLabel, kind) => {
-      const clean = String(qStr || "").replace(/[{}[\]"'<>]/g, " ").replace(/\s+/g, " ").trim();
+    const pushQ = (qStr, sectionLabel, kind, arxivQ = "") => {
+      const clean = String(qStr || "")
+        .replace(/\[\s*\d+(?:\s*[-–—,;\s]\s*\d+)*\s*\]/g, " ")
+        .replace(/[{}[\]"'<>]/g, " ")
+        .replace(/\s+/g, " ").trim();
       const key = clean.toLowerCase();
       if (clean.split(/\s+/).length < 2 || seenQ.has(key)) return;
       seenQ.add(key);
-      queries.push({ query: clean, sectionLabel, kind });
+      queries.push({ query: clean, sectionLabel, kind, arxivQ: arxivQ || clean });
     };
 
     // 1) Exact Manuscript Title (highest recall for matching/related papers!)
@@ -167,15 +197,17 @@
       pushQ(manuscript.title.slice(0, 140), "Title", "title");
     }
 
-    // 2) Top domain technical bigrams combined (e.g. "Janus MoSSe Stoner magnetism valley Hall")
-    if (profile.topBigrams.length >= 2) {
-      pushQ(profile.topBigrams.slice(0, 3).join(" "), "Domain Keyphrases", "keyphrases");
+    // 2) Top domain technical bigrams (1 compact query in standard, 2 in deep/ultradeep —
+    //    reserves maximum query budget for body-section sentences!)
+    if (profile.topBigrams.length >= 1) {
+      pushQ(profile.topBigrams.slice(0, 2).join(" "), "Domain Keyphrases", "keyphrases", profile.topBigrams[0]);
     }
-    if (profile.topBigrams.length >= 5) {
-      pushQ(profile.topBigrams.slice(2, 5).join(" "), "Domain Keyphrases", "keyphrases");
+    if (depth !== "standard" && profile.topBigrams.length >= 4) {
+      pushQ(profile.topBigrams.slice(2, 4).join(" "), "Domain Keyphrases", "keyphrases", profile.topBigrams.slice(2, 3).join(" "));
     }
 
-    // 3) Section-stratified high-IDF technical phrase windows (6-8 words containing rare terms!)
+    // 3) Section-stratified patchwriting-resilient keyword queries across EVERY body section
+    //    (Abstract, Introduction, Methods, Results, Discussion, Conclusion)!
     const bySection = new Map();
     for (const s of bodySents) {
       const arr = bySection.get(s.sectionKey) || [];
@@ -185,44 +217,63 @@
 
     const scoreSentence = (s) => {
       let sc = 0;
-      let rareHits = 0;
+      const uniqContent = new Set();
       for (const tk of s.tokens) {
         if (tk.isQuoted || tk.isFrontMatter || tk.isBackMatter) continue;
-        if (profile.formulaTerms.has(tk.norm)) { sc += 4.0; rareHits++; }
-        else if (profile.rareTerms.has(tk.norm)) { sc += 2.0; rareHits++; }
+        const n = tk.norm;
+        if (!n || n.length < 3 || GENERIC_ACADEMIC.has(n) || /^\d+$/.test(n) || uniqContent.has(n)) continue;
+        uniqContent.add(n);
+        if (profile.formulaTerms.has(n)) sc += 3.2;
+        else if (n.length >= 8) sc += 2.2; // High-IDF long technical words (e.g., electromechanical, polarizations, ferromagnetism)
+        else if (profile.rareTerms.has(n)) sc += 1.6;
+        else if (n.length >= 5) sc += 1.2;
       }
-      return rareHits >= 2 ? sc / Math.sqrt(Math.max(4, s.tokens.length)) : 0;
+      // Favor substantive sentences with >= 3 unique technical content words (do NOT penalize longer copied passages!)
+      return uniqContent.size >= 3 ? sc : 0;
     };
 
     const secKeys = Array.from(bySection.keys());
-    const perSecQuota = Math.max(1, Math.ceil((targetQueries - queries.length) / Math.max(1, secKeys.length)));
+    const perSecQuota = Math.max(2, Math.ceil((targetQueries - queries.length) / Math.max(1, secKeys.length)));
 
-    for (const secKey of secKeys) {
-      const list = bySection.get(secKey);
-      const ranked = list.map(s => ({ s, sc: scoreSentence(s) })).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc);
-      for (const item of ranked.slice(0, perSecQuota + 1)) {
+    // Round-robin across ALL sections so late sections (Results / Discussion / Conclusion) get full coverage!
+    const rankedBySec = secKeys.map(k => ({
+      key: k,
+      list: bySection.get(k).map(s => ({ s, sc: scoreSentence(s) })).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc),
+      cursor: 0
+    }));
+
+    for (let round = 0; round < perSecQuota + 2 && queries.length < targetQueries; round++) {
+      let progressed = false;
+      for (const sec of rankedBySec) {
         if (queries.length >= targetQueries) break;
+        if (sec.cursor >= sec.list.length) continue;
+        const item = sec.list[sec.cursor++];
+        progressed = true;
         const s = item.s;
-        const raws = s.tokens.map(t => t.raw);
-        const winLen = Math.min(8, raws.length);
-        let bestWin = "";
-        let bestSc = -1;
-        for (let i = 0; i + winLen <= raws.length; i += 2) {
-          let ws = 0;
-          for (let j = i; j < i + winLen; j++) {
-            const norm = s.tokens[j].norm;
-            if (profile.formulaTerms.has(norm)) ws += 3.5;
-            else if (profile.rareTerms.has(norm)) ws += 1.6;
-          }
-          if (ws > bestSc) {
-            bestSc = ws;
-            bestWin = raws.slice(i, i + winLen).join(" ");
-          }
+        // Build a patchwriting-resilient 4–5 highest-IDF technical content-word query
+        // (strips stopwords & replaceable adverbs; prefers long/unique technical terms + formulas!)
+        const seenW = new Set();
+        const scoredToks = [];
+        for (const tk of s.tokens) {
+          if (tk.isQuoted || tk.isFrontMatter || tk.isBackMatter) continue;
+          const n = tk.norm;
+          if (!n || n.length < 3 || GENERIC_ACADEMIC.has(n) || /^\d+$/.test(n) || seenW.has(n)) continue;
+          seenW.add(n);
+          let wScore = 1.0;
+          if (profile.formulaTerms.has(n)) wScore = 4.5;
+          else if (n.length >= 9) wScore = 3.2;
+          else if (profile.rareTerms.has(n)) wScore = 2.2;
+          else if (n.length >= 6) wScore = 2.0;
+          scoredToks.push({ raw: tk.raw, score: wScore });
         }
-        if (bestWin && bestSc >= 3.0) {
-          pushQ(bestWin, s.sectionLabel, "shingle");
+        scoredToks.sort((a, b) => b.score - a.score);
+        const coreQ = scoredToks.slice(0, 5).map(x => x.raw).join(" ");
+        const compactArxQ = scoredToks.slice(0, 4).map(x => x.raw).join(" ");
+        if (coreQ && scoredToks.length >= 3) {
+          pushQ(coreQ, s.sectionLabel, "shingle", compactArxQ || coreQ);
         }
       }
+      if (!progressed) break;
     }
 
     return queries.slice(0, targetQueries);
@@ -234,6 +285,24 @@
     if (!candDoc || !candDoc.text) return false;
     // Always keep user-uploaded local reference files!
     if (candDoc.channel === "Local Corpus") return true;
+
+    // 1) Never reject a candidate that shares an actual 4-word lexical shingle with the manuscript!
+    if (domainProfile.manuscriptShingles && domainProfile.manuscriptShingles.size > 0) {
+      const cWords = String(candDoc.text || "").slice(0, 4000)
+        .replace(/[\u2010-\u2015-]/g, " ")
+        .toLowerCase()
+        .match(/[a-z0-9]{2,}/g) || [];
+      let shHits = 0;
+      for (let i = 0; i + 4 <= cWords.length; i++) {
+        if (domainProfile.manuscriptShingles.has(`${cWords[i]} ${cWords[i + 1]} ${cWords[i + 2]} ${cWords[i + 3]}`)) {
+          shHits++;
+        }
+      }
+      if (shHits > 0) {
+        candDoc.shingleHitCount = Math.max(candDoc.shingleHitCount || 0, shHits);
+        return true;
+      }
+    }
 
     const headText = `${candDoc.title || ""} ${candDoc.text.slice(0, 1800)}`;
     const toks = headText.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
@@ -252,12 +321,12 @@
     // Also compute rare-term Jaccard on title+abstract
     let union = domainProfile.rareTerms.size + candSet.size - sharedRare;
     const jac = union > 0 ? sharedRare / union : 0;
-    return sharedRare >= 2 && jac >= 0.045;
+    return sharedRare >= 2 && jac >= 0.04;
   }
 
   // ---------- 3. Throttled Resilient Fetch Helpers ----------
 
-  async function _safeFetchJson(url, { timeoutMs = 10500, signal = null, retries = 1 } = {}) {
+  async function _safeFetchJson(url, { timeoutMs = 7000, signal = null, retries = 1 } = {}) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -274,12 +343,15 @@
         return await resp.json();
       } catch (err) {
         if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
-        if (attempt < retries && err.status !== 401 && err.status !== 403) {
-          const waitMs = err.status === 429 ? (1250 + Math.random() * 450) : (550 + Math.random() * 350);
-          await new Promise(r => setTimeout(r, waitMs));
+        // Convert per-request timeout AbortError into a normal Error so it NEVER triggers user-cancel abort!
+        const isTimeout = Boolean(err && err.name === "AbortError");
+        const normErr = isTimeout ? new Error("Request timeout") : err;
+        // Never waste another 7s retrying a timed-out or daily-budget-429 endpoint
+        if (!isTimeout && attempt < retries && normErr.status !== 401 && normErr.status !== 403 && normErr.status !== 429) {
+          await new Promise(r => setTimeout(r, 450 + Math.random() * 250));
           continue;
         }
-        throw err;
+        throw normErr;
       } finally {
         if (timer) clearTimeout(timer);
         if (signal) signal.removeEventListener("abort", onExtAbort);
@@ -288,7 +360,7 @@
     return null;
   }
 
-  async function _safeFetchText(url, { timeoutMs = 11000, signal = null } = {}) {
+  async function _safeFetchText(url, { timeoutMs = 7500, signal = null } = {}) {
     if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -306,7 +378,7 @@
     }
   }
 
-  async function _safeFetchArrayBuffer(url, { timeoutMs = 12000, signal = null } = {}) {
+  async function _safeFetchArrayBuffer(url, { timeoutMs = 8500, signal = null } = {}) {
     if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -427,18 +499,18 @@
     const queries = extractSweepQueries(manuscript, depth);
     const { mailto, openAlexApiKey } = _getSettings();
 
-    const maxCandidates = depth === "standard" ? 70 : (depth === "deep" ? 155 : 220);
-    const rowsPerQuery = depth === "standard" ? 10 : 15;
-    const maxFullTextDocs = depth === "standard" ? 6 : (depth === "deep" ? 10 : 14);
+    const maxCandidates = depth === "standard" ? 160 : (depth === "deep" ? 280 : 420);
+    const rowsPerQuery = depth === "standard" ? 10 : (depth === "deep" ? 14 : 16);
+    const maxFullTextDocs = depth === "standard" ? 8 : (depth === "deep" ? 16 : 26);
 
     const msTitle = String(manuscript.title || "").trim();
     const embeddedDoi = _cleanDoi(manuscript.embeddedDoi || "");
     const embeddedArxiv = String(manuscript.embeddedArxivId || "").trim();
 
     const providerStats = {
-      openalex: { ok: 0, fail: 0, throttled: false },
+      openalex: { ok: 0, fail: 0, throttled: false, streak429: 0 },
       crossref: { ok: 0, fail: 0, throttled: false },
-      arxiv: { ok: 0, fail: 0, throttled: false },
+      arxiv: { ok: 0, fail: 0, throttled: false, streak429: 0 },
       europepmc: { ok: 0, fail: 0, throttled: false, skipped: false, mode: isBiomed ? "full" : "targeted_oa" },
       unpaywall: { ok: 0, fail: 0 }
     };
@@ -472,6 +544,8 @@
       const key = doiKey || titleKey;
       const existing = candMap.get(key) || (doiKey && candMap.get(titleKey));
       if (existing) {
+        existing.queryHits = (existing.queryHits || 1) + 1;
+        existing.shingleHitCount = Math.max(existing.shingleHitCount || 0, doc.shingleHitCount || 0);
         if (doc.text.length > existing.text.length) existing.text = doc.text;
         if (!existing.doi && doc.doi) existing.doi = doc.doi;
         if (!existing.pmcid && doc.pmcid) existing.pmcid = doc.pmcid;
@@ -482,6 +556,7 @@
         if (doc.exactPublishedMatch) existing.exactPublishedMatch = true;
         existing.titleMatchJaccard = Math.max(existing.titleMatchJaccard || 0, doc.titleMatchJaccard || 0);
       } else {
+        doc.queryHits = 1;
         candMap.set(key, doc);
       }
     };
@@ -620,6 +695,49 @@
           }).catch(() => {})
       );
 
+      // 1d. DataCite arXiv Exact Title Lookup (ZERO API key, dynamic CORS, never blocked by OpenAlex 429!)
+      if (!isBiomed) {
+        const dcTitleP = new URLSearchParams({
+          query: cleanTitleQ,
+          prefix: "10.48550",
+          "page[size]": "5"
+        });
+        exactTasks.push(
+          _safeFetchJson(`${DATACITE_BASE}?${dcTitleP.toString()}`, { timeoutMs: 9500, signal, retries: 1 })
+            .then(data => {
+              providerStats.arxiv.ok++;
+              for (const item of (data?.data || [])) {
+                const a = item?.attributes || {};
+                const title = _cleanText((a.titles || [])[0]?.title || "");
+                const descObj = (a.descriptions || []).find(d => String(d.descriptionType || "").toLowerCase() === "abstract") || (a.descriptions || [])[0];
+                const abs = _cleanText(descObj?.description || "");
+                const doi = _cleanDoi(a.doi || "");
+                const arxId = _extractArxivId(`${doi} ${a.url || ""}`);
+                if (!title || abs.length < 40) continue;
+                const authors = (a.creators || []).slice(0, 4)
+                  .map(c => [c.givenName, c.familyName].filter(Boolean).join(" ") || c.name)
+                  .filter(Boolean).join(", ");
+                addCandidate({
+                  id: arxId ? `ARX_${arxId.replace(/[^a-zA-Z0-9]/g, "_")}` : `ARX_${doi.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48)}`,
+                  title,
+                  authors,
+                  year: a.publicationYear ? String(a.publicationYear) : "",
+                  venue: arxId ? `arXiv:${arxId}` : "arXiv Preprint",
+                  doi,
+                  arxivId: arxId,
+                  isOa: true,
+                  url: arxId ? `https://arxiv.org/abs/${arxId}` : (a.url || (doi ? `https://doi.org/${doi}` : "")),
+                  channel: "arXiv",
+                  text: `${title}. ${abs}`.trim()
+                });
+              }
+            }).catch(e => {
+              if (signal && signal.aborted) throw e;
+              providerStats.arxiv.fail++;
+            })
+        );
+      }
+
       // 1c. OpenAlex Exact Title Search (when available)
       if (!providerStats.openalex.throttled) {
         const oaTitleP = new URLSearchParams({ filter: `title.search:${cleanTitleQ}`, "per-page": "5", mailto });
@@ -628,6 +746,7 @@
           _safeFetchJson(`${OA_BASE}/works?${oaTitleP.toString()}`, { timeoutMs: 9000, signal, retries: 0 })
             .then(data => {
               providerStats.openalex.ok++;
+              providerStats.openalex.streak429 = 0;
               for (const w of (data?.results || [])) {
                 const abs = _reconstructOaAbstract(w.abstract_inverted_index);
                 const title = _cleanText(w.display_name || w.title || "");
@@ -652,9 +771,9 @@
                 });
               }
             }).catch(e => {
-              if (e.name === "AbortError") throw e;
+              if (signal && signal.aborted) throw e;
               providerStats.openalex.fail++;
-              if (e.status === 429 || e.status === 401 || e.status === 403) providerStats.openalex.throttled = true;
+              if (e.status === 401 || e.status === 403) providerStats.openalex.throttled = true;
             })
         );
       }
@@ -676,29 +795,40 @@
 
     let completed = 0;
 
-    for (let qi = 0; qi < queries.length; qi++) {
+    const runSingleQuery = async (qi) => {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
-      if (candMap.size >= maxCandidates) break;
-
       const qItem = queries[qi];
       const qStr = qItem.query;
       const tasks = [];
 
-      // 1) OpenAlex (Primary across Physics, Materials, Chemistry, Engineering, CS & Life Sciences)
+      // 1) OpenAlex (Primary across ALL disciplines — REQUIRE has_abstract:true so we get substantive text,
+      //    NOT empty title-only shells! Also extract arXiv ID / PMCID / OA PDF URL from every work's locations!)
       if (!providerStats.openalex.throttled) {
-        const oaP = new URLSearchParams({ search: qStr, "per-page": String(rowsPerQuery), filter: "is_paratext:false", mailto });
+        const oaP = new URLSearchParams({
+          search: qStr,
+          "per-page": String(rowsPerQuery),
+          filter: "is_paratext:false,has_abstract:true",
+          mailto
+        });
         if (openAlexApiKey) oaP.set("api_key", openAlexApiKey);
         tasks.push(
-          _safeFetchJson(`${OA_BASE}/works?${oaP.toString()}`, { timeoutMs: 9500, signal, retries: 1 })
+          _safeFetchJson(`${OA_BASE}/works?${oaP.toString()}`, { timeoutMs: 7000, signal, retries: 0 })
             .then(data => {
               providerStats.openalex.ok++;
+              providerStats.openalex.streak429 = 0;
               for (const w of (data?.results || [])) {
                 const abs = _reconstructOaAbstract(w.abstract_inverted_index);
                 const title = _cleanText(w.display_name || w.title || "");
                 const doi = _cleanDoi(w.doi || w.ids?.doi || "");
-                if (!title) continue;
+                if (!title || abs.length < 40) continue;
                 const rawVenue = _cleanText(w.primary_location?.source?.display_name || "");
                 const cleanVenue = rawVenue.replace(/^(.+?)\.?\s*\/\s*\1\.?$/i, "$1").trim();
+                const allLocUrls = [
+                  w.best_oa_location?.pdf_url || "",
+                  w.best_oa_location?.landing_page_url || "",
+                  w.open_access?.oa_url || "",
+                  ...(w.locations || []).map(l => `${l.landing_page_url || ""} ${l.pdf_url || ""}`)
+                ].join(" ");
                 addCandidate({
                   id: doi ? `OA_${doi.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48)}` : `OA_${String(w.id || "").split("/").pop()}`,
                   title,
@@ -706,6 +836,9 @@
                   year: w.publication_year ? String(w.publication_year) : "",
                   venue: cleanVenue,
                   doi,
+                  pmcid: _extractPmcId(`${w.ids?.pmcid || ""} ${allLocUrls}`),
+                  arxivId: _extractArxivId(`${doi} ${allLocUrls}`),
+                  isOa: Boolean(w.open_access?.is_oa),
                   url: doi ? `https://doi.org/${doi}` : (w.primary_location?.landing_page_url || w.id || ""),
                   channel: "OpenAlex",
                   text: `${title}. ${abs}`.trim()
@@ -713,64 +846,77 @@
               }
             })
             .catch(e => {
-              if (e.name === "AbortError") throw e;
+              if (signal && signal.aborted) throw e;
               providerStats.openalex.fail++;
               if (e.status === 429 || e.status === 401 || e.status === 403) providerStats.openalex.throttled = true;
             })
         );
       }
 
-      // 2) arXiv Preprints (staggered on even queries qi=0,2,4 to avoid OpenAlex burst 429s!)
-      if (!providerStats.openalex.throttled && !providerStats.arxiv.throttled && !isBiomed && (qi === 0 || qi === 2 || qi === 4)) {
-        const arxP = new URLSearchParams({
-          search: qStr,
-          "per-page": "10",
-          filter: "locations.source.id:S4306400194",
-          mailto
+      // 2) arXiv Preprints via DataCite arXiv REST API (prefix=10.48550 — dynamic CORS, ZERO API key,
+      //    100% full abstracts, completely independent of OpenAlex daily IP quota!)
+      //    Feeds real arxivId directly into Stage 2.5 Full-Text arXiv HTML5 & arXiv PDF (ACAO=*)!
+      const maxArxQueries = depth === "standard" ? 5 : (depth === "deep" ? 9 : 13);
+      if (!providerStats.arxiv.throttled && !isBiomed && qi < maxArxQueries * 2 && (qi % 2 === 0 || providerStats.openalex.throttled)) {
+        const dcQuery = (qItem.arxivQ || qStr).replace(/[:()[\]"']/g, " ").replace(/\s+/g, " ").trim();
+        const dcP = new URLSearchParams({
+          query: dcQuery,
+          prefix: "10.48550",
+          "page[size]": String(Math.min(20, rowsPerQuery + 4))
         });
-        if (openAlexApiKey) arxP.set("api_key", openAlexApiKey);
         tasks.push(
-          new Promise(r => setTimeout(r, 180)).then(() =>
-            _safeFetchJson(`${OA_BASE}/works?${arxP.toString()}`, { timeoutMs: 9500, signal, retries: 1 })
-          )
+          _safeFetchJson(`${DATACITE_BASE}?${dcP.toString()}`, { timeoutMs: 14500, signal, retries: 0 })
             .then(data => {
               providerStats.arxiv.ok++;
-              for (const w of (data?.results || [])) {
-                const abs = _reconstructOaAbstract(w.abstract_inverted_index);
-                const title = _cleanText(w.display_name || w.title || "");
-                const doi = _cleanDoi(w.doi || w.ids?.doi || "");
-                if (!title) continue;
+              providerStats.arxiv.streak429 = 0;
+              for (const item of (data?.data || [])) {
+                const a = item?.attributes || {};
+                const title = _cleanText((a.titles || [])[0]?.title || "");
+                const descObj = (a.descriptions || []).find(d => String(d.descriptionType || "").toLowerCase() === "abstract") || (a.descriptions || [])[0];
+                const abs = _cleanText(descObj?.description || "");
+                const doi = _cleanDoi(a.doi || "");
+                const arxId = _extractArxivId(`${doi} ${a.url || ""}`);
+                if (!title || abs.length < 40) continue;
+                const authors = (a.creators || []).slice(0, 4)
+                  .map(c => [c.givenName, c.familyName].filter(Boolean).join(" ") || c.name)
+                  .filter(Boolean).join(", ");
                 addCandidate({
-                  id: doi ? `ARX_${doi.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48)}` : `ARX_${String(w.id || "").split("/").pop()}`,
+                  id: arxId ? `ARX_${arxId.replace(/[^a-zA-Z0-9]/g, "_")}` : `ARX_${doi.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48)}`,
                   title,
-                  authors: (w.authorships || []).slice(0, 4).map(a => a.author?.display_name).filter(Boolean).join(", "),
-                  year: w.publication_year ? String(w.publication_year) : "",
-                  venue: "arXiv Preprint",
+                  authors,
+                  year: a.publicationYear ? String(a.publicationYear) : "",
+                  venue: arxId ? `arXiv:${arxId}` : "arXiv Preprint",
                   doi,
-                  url: doi ? `https://doi.org/${doi}` : (w.primary_location?.landing_page_url || w.id || ""),
+                  arxivId: arxId,
+                  isOa: true,
+                  url: arxId ? `https://arxiv.org/abs/${arxId}` : (a.url || (doi ? `https://doi.org/${doi}` : "")),
                   channel: "arXiv",
                   text: `${title}. ${abs}`.trim()
                 });
               }
             })
             .catch(e => {
-              if (e.name === "AbortError") throw e;
+              if (signal && signal.aborted) throw e;
               providerStats.arxiv.fail++;
-              if (e.status === 429 || e.status === 401 || e.status === 403) providerStats.arxiv.throttled = true;
+              if (e.status === 429) {
+                providerStats.arxiv.streak429 = (providerStats.arxiv.streak429 || 0) + 1;
+                if (providerStats.arxiv.streak429 >= 3) providerStats.arxiv.throttled = true;
+              }
             })
         );
       }
 
       // 3) Crossref (Peer-reviewed APS, Nature, Wiley, Elsevier, ACS, RSC, IOP, AIP with verified JATS abstracts!)
-      if (!providerStats.crossref.throttled && (qi % 2 === 0 || providerStats.openalex.throttled)) {
+      const runCr = depth === "ultradeep" ? true : (qi % 2 === 0 || providerStats.openalex.throttled);
+      if (!providerStats.crossref.throttled && runCr) {
         const crP = new URLSearchParams({
           query: qStr,
           filter: "has-abstract:true",
-          rows: String(Math.min(12, rowsPerQuery)),
+          rows: String(providerStats.openalex.throttled ? 18 : Math.min(14, rowsPerQuery)),
           mailto
         });
         tasks.push(
-          _safeFetchJson(`${CR_BASE}/works?${crP.toString()}`, { timeoutMs: 10000, signal, retries: 1 })
+          _safeFetchJson(`${CR_BASE}/works?${crP.toString()}`, { timeoutMs: 7500, signal, retries: 0 })
             .then(data => {
               providerStats.crossref.ok++;
               for (const it of (data?.message?.items || [])) {
@@ -778,7 +924,7 @@
                 const title = _cleanText((it.title || [])[0] || "");
                 const abs = _cleanText(it.abstract || "");
                 const doi = _cleanDoi(it.DOI || "");
-                if (!title || /\.s\d{3}$/i.test(doi)) continue;
+                if (!title || abs.length < 40 || /\.s\d{3}$/i.test(doi)) continue;
                 const dp = it["published-online"]?.["date-parts"]?.[0] || it.issued?.["date-parts"]?.[0] || [];
                 const authors = (it.author || []).slice(0, 4).map(a => [a.given, a.family].filter(Boolean).join(" ") || a.name).filter(Boolean).join(", ");
                 addCandidate({
@@ -795,7 +941,7 @@
               }
             })
             .catch(e => {
-              if (e.name === "AbortError") throw e;
+              if (signal && signal.aborted) throw e;
               providerStats.crossref.fail++;
               if (e.status === 429) providerStats.crossref.throttled = true;
             })
@@ -805,7 +951,6 @@
       // 4) Europe PMC:
       //    - Biomedical manuscripts: full multi-query search
       //    - Physics / Materials / STEM manuscripts: targeted Open-Access quoted-keyphrase search on qi=0,1
-      //      (unlocks ACS Nano, Small, Nature Comm, Sci Rep, MDPI full-text XML while isRelevantCandidate blocks 100% off-domain medical hits!)
       const runEpmcTargeted = !isBiomed && qi < 2 && domainProfile.topBigrams.length > 0;
       if (!providerStats.europepmc.throttled && (isBiomed || runEpmcTargeted)) {
         const epmcQueryStr = isBiomed
@@ -818,7 +963,7 @@
           pageSize: String(isBiomed ? rowsPerQuery : 8)
         });
         tasks.push(
-          _safeFetchJson(`${EPMC_BASE}/search?${epmcP.toString()}`, { timeoutMs: 10000, signal, retries: 1 })
+          _safeFetchJson(`${EPMC_BASE}/search?${epmcP.toString()}`, { timeoutMs: 7000, signal, retries: 0 })
             .then(data => {
               providerStats.europepmc.ok++;
               for (const it of (data?.resultList?.result || [])) {
@@ -843,7 +988,7 @@
               }
             })
             .catch(e => {
-              if (e.name === "AbortError") throw e;
+              if (signal && signal.aborted) throw e;
               providerStats.europepmc.fail++;
               if (e.status === 429) providerStats.europepmc.throttled = true;
             })
@@ -862,9 +1007,15 @@
           providerStats
         });
       }
-      if (qi < queries.length - 1) {
-        await new Promise(r => setTimeout(r, 200));
-      }
+    };
+
+    // Execute section sweep in parallel pairs (2x-4x faster while staying polite on all APIs!)
+    for (let qi = 0; qi < queries.length; qi += 2) {
+      if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+      const batch = [runSingleQuery(qi)];
+      if (qi + 1 < queries.length) batch.push(new Promise(r => setTimeout(r, 150)).then(() => runSingleQuery(qi + 1)));
+      await Promise.all(batch);
+      if (qi + 2 < queries.length) await new Promise(r => setTimeout(r, 160));
     }
 
     // =========================================================================
@@ -877,7 +1028,7 @@
     let fullTextFetched = 0;
     const fullTextSources = [];
     const scoredCands = Array.from(candMap.values()).map(c => {
-      let prio = (c.exactPublishedMatch ? 1000 : 0) + (c.titleMatchJaccard || 0) * 180;
+      let prio = (c.exactPublishedMatch ? 1000 : 0) + (c.shingleHitCount || 0) * 140 + (c.queryHits || 1) * 20 + (c.titleMatchJaccard || 0) * 180;
       if (c.pmcid && c.isOa) prio += 35;
       if (c.arxivId) prio += 35;
       if (c.doi) prio += 12;
@@ -1001,13 +1152,19 @@
       }
     };
 
-    // Run Full-Text Escalation with concurrency 3 so it finishes in ~1.5-3.5s!
-    for (let i = 0; i < ftTargets.length; i += 3) {
-      await Promise.all(ftTargets.slice(i, i + 3).map(escalateOne));
+    // Run Full-Text Escalation with concurrency 5 (PMC XML, arXiv HTML5 & arXiv PDF via pdf.js!)
+    for (let i = 0; i < ftTargets.length; i += 5) {
+      await Promise.all(ftTargets.slice(i, i + 5).map(escalateOne));
     }
 
     const finalDocs = Array.from(candMap.values())
-      .sort((a, b) => ((b.exactPublishedMatch ? 1 : 0) - (a.exactPublishedMatch ? 1 : 0)) || ((b.fullTextFetched ? 1 : 0) - (a.fullTextFetched ? 1 : 0)))
+      .sort((a, b) =>
+        ((b.exactPublishedMatch ? 1 : 0) - (a.exactPublishedMatch ? 1 : 0)) ||
+        ((b.shingleHitCount || 0) - (a.shingleHitCount || 0)) ||
+        ((b.fullTextFetched ? 1 : 0) - (a.fullTextFetched ? 1 : 0)) ||
+        ((b.queryHits || 1) - (a.queryHits || 1)) ||
+        ((b.text?.length || 0) - (a.text?.length || 0))
+      )
       .slice(0, maxCandidates);
 
     const exactPublishedMatches = finalDocs
@@ -1050,7 +1207,14 @@
 
     const maybeAdd = (doc) => {
       if (seen.has(doc.id)) return;
-      if (domainProfile && !isRelevantCandidate(doc, domainProfile)) return;
+      // For user's personal saved library, keep any paper sharing >= 1 rare/formula term (higher recall than open web!)
+      if (domainProfile) {
+        const lower = `${doc.title || ""} ${(doc.text || "").slice(0, 2400)}`.toLowerCase();
+        let hits = 0;
+        domainProfile.formulaTerms.forEach(f => { if (lower.includes(f)) hits += 2; });
+        domainProfile.rareTerms.forEach(t => { if (hits < 2 && lower.includes(t)) hits++; });
+        if (hits < 1) return;
+      }
       seen.add(doc.id);
       out.push(doc);
     };
@@ -1075,7 +1239,7 @@
 
     const appPapers = (global.STATE && Array.isArray(global.STATE.papers)) ? global.STATE.papers : [];
     for (const p of appPapers) {
-      const text = `${p.title || ""}. ${p.abstract || ""} ${p.notes || ""} ${p.summary || ""}`.trim();
+      const text = `${p.title || ""}. ${p.abstract || ""} ${p.abstract_text || ""} ${p.notes || ""} ${p.summary || ""} ${p.full_text || ""}`.trim();
       if (text.length < 35) continue;
       maybeAdd({
         id: `DBP_${p.id || out.length}`,
