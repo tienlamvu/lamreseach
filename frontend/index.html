@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=375"
-    onerror="this.href='/static/styles.css?v=375'" />
+  <link rel="stylesheet" href="styles.css?v=377"
+    onerror="this.href='/static/styles.css?v=377'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11676,112 +11676,206 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 2: TWO-DOCUMENT WORD / PDF COMPARISON (TRACK CHANGES & DIFF) -->
+        <!-- SUB-TAB 3: PRO COMPARE 2 FILES STUDIO (Mode A Track Changes + Mode B Peer-Review Rebuttal Audit, v377 Phase 1) -->
         <div id="manuscript-diff-panel" style="display:none;">
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">⚖️ Compare Two Word (.docx) or PDF Manuscripts</div>
-              <button class="btn btn-outline btn-sm" onclick="loadSampleDiffFiles()">Load Sample Revisions</button>
-            </div>
-
-            <div class="grid-2">
-              <!-- Document A Drop Zone -->
-              <div class="cif-drop-zone" id="diff-drop-a" onclick="document.getElementById('diff-file-a').click()">
-                <input type="file" id="diff-file-a" accept=".docx,.pdf,.txt" style="display:none;"
-                  onchange="handleDiffFileInput('A', event)" />
-                <div style="font-size:28px; margin-bottom:4px;">📄</div>
-                <div style="font-weight:700; font-size:13.5px;" id="diff-title-a">Document A: Original Draft (Upload
-                  .docx/.pdf)</div>
-                <div style="font-size:11.5px; color:var(--text-muted);" id="diff-sub-a">Click to select original version
-                </div>
+          <!-- Top Mode Switcher & Web Worker Status Bar -->
+          <div class="card cmp-topbar">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div class="jf-mode-switcher" role="tablist" aria-label="Document Comparison Modes">
+                <button type="button" class="jf-ws-tab cmp-mode-btn active" data-cmpmode="modeA" onclick="DiffStudio.switchMode('modeA')">
+                  📝 Mode A: Manuscript Track Changes
+                </button>
+                <button type="button" class="jf-ws-tab cmp-mode-btn" data-cmpmode="modeB" onclick="DiffStudio.switchMode('modeB')">
+                  🔎 Mode B: Peer-Review Rebuttal Audit <span class="jf-tab-count">Phase 2</span>
+                </button>
               </div>
-
-              <!-- Document B Drop Zone -->
-              <div class="cif-drop-zone" id="diff-drop-b" onclick="document.getElementById('diff-file-b').click()">
-                <input type="file" id="diff-file-b" accept=".docx,.pdf,.txt" style="display:none;"
-                  onchange="handleDiffFileInput('B', event)" />
-                <div style="font-size:28px; margin-bottom:4px;">📝</div>
-                <div style="font-weight:700; font-size:13.5px;" id="diff-title-b">Document B: Revised Draft (Upload
-                  .docx/.pdf)</div>
-                <div style="font-size:11.5px; color:var(--text-muted);" id="diff-sub-b">Click to select revised version
-                </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span id="diff-worker-status-pill" class="plag-ai-pill is-ready" title="100% Client-Side Web Worker — Zero External LLM Keys">
+                  <span class="plag-ai-dot"></span>
+                  <span>Diff Engine Worker: Ready (100% Client-Side)</span>
+                </span>
               </div>
-            </div>
-
-            <!-- Optional Text Inputs for quick comparison -->
-            <div class="grid-2" style="margin-top:12px;">
-              <div>
-                <label style="font-size:12px; font-weight:700; color:var(--text-muted);">Or Paste Document A
-                  Text:</label>
-                <textarea id="diff-text-a" rows="4" placeholder="Paste original text here..."
-                  style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-color); font-size:12.5px;"></textarea>
-              </div>
-              <div>
-                <label style="font-size:12px; font-weight:700; color:var(--text-muted);">Or Paste Document B
-                  Text:</label>
-                <textarea id="diff-text-b" rows="4" placeholder="Paste revised text here..."
-                  style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border-color); font-size:12.5px;"></textarea>
-              </div>
-            </div>
-
-            <div style="margin-top:14px; display:flex; justify-content:flex-end;">
-              <button class="btn btn-teal" id="btn-run-diff" onclick="runDocumentComparison()">
-                ⚡ Compare Documents &amp; Generate Track Changes
-              </button>
             </div>
           </div>
 
-          <!-- Diff Results Deck -->
-          <div id="diff-results-card" class="card" style="display:none;">
-            <div class="card-header">
-              <div>
-                <div class="card-title" id="diff-heading-title">Comparison Results &amp; Track Changes</div>
-                <div style="font-size:12px; color:var(--text-muted);" id="diff-heading-sub"></div>
+          <!-- ==================== MODE A: MANUSCRIPT TRACK CHANGES ==================== -->
+          <div id="cmp-mode-a-workspace">
+            <div class="card">
+              <div class="card-header" style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <div class="card-title">⚖️ Multi-Format Manuscript Comparison (Track Changes &amp; Numerical Audit)</div>
+                  <div style="font-size:11.9px; color:var(--text-muted); margin-top:2px;">
+                    Compare <strong>.docx</strong>, <strong>.pdf</strong>, <strong>.tex</strong>, <strong>.md</strong>, <strong>.txt</strong>, <strong>.html</strong>, or <strong>.csv/.tsv</strong> — including seamless cross-format diffs (e.g., <code>.docx</code> vs. <code>.pdf</code> or <code>.tex</code> vs. <code>.docx</code>).
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="DiffStudio.loadSample(1)" title="Janus MoSSe revision with moved paragraph, 160→185 meV numerical edits, citations &amp; table changes">🧪 Sample: Scientific Revision</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="DiffStudio.loadSample(2)" title="Cross-format LaTeX (.tex) vs Markdown (.md) perovskite revision">📄 Sample: LaTeX vs. Markdown</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="DiffStudio.swapDocuments()" title="Swap Original Draft (A) and Revised Draft (B)">⇄ Swap A ↔ B</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="DiffStudio.clearDocuments()">🔄 Clear</button>
+                </div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="btn btn-outline btn-sm active" id="btn-view-inline"
-                  onclick="setDiffViewMode('inline')">📝 Track Changes (Inline)</button>
-                <button class="btn btn-outline btn-sm" id="btn-view-side" onclick="setDiffViewMode('side')">↔️
-                  Side-by-Side View</button>
-                <button class="btn btn-teal btn-sm" onclick="copyDiffSummary()">📋 Copy Summary for Reviewers</button>
+
+              <!-- Dual Multi-Format Upload Zones -->
+              <div class="grid-2">
+                <div>
+                  <div class="cmp-drop-zone" id="diff-drop-a" onclick="document.getElementById('diff-file-a').click()" role="button" tabindex="0">
+                    <input type="file" id="diff-file-a" accept=".docx,.pdf,.tex,.latex,.md,.markdown,.txt,.html,.htm,.csv,.tsv" style="display:none;" onchange="DiffStudio.handleFileUpload('A', event)" />
+                    <div style="font-size:24px; line-height:1;">📄</div>
+                    <div style="flex:1; min-width:0;">
+                      <div style="font-weight:800; font-size:13px; color:var(--text-main);" id="diff-title-a">Document A: Original Draft</div>
+                      <div style="font-size:11.3px; color:var(--text-muted); margin-top:2px;" id="diff-sub-a">Drop .docx, .pdf, .tex, .md, .txt, .html, .csv/.tsv — or click to browse</div>
+                    </div>
+                    <span class="btn btn-outline btn-sm" style="pointer-events:none; font-size:11px;">Browse</span>
+                  </div>
+                  <div id="diff-meta-a" class="cmp-meta-strip"></div>
+                  <textarea id="diff-text-a" rows="4" oninput="DiffStudio.onTextareaInput('A')"
+                    placeholder="Or paste Original Draft text / LaTeX / Markdown table directly here…"
+                    class="jf-field-input" style="margin-top:6px; line-height:1.48; font-size:12.2px;"></textarea>
+                </div>
+
+                <div>
+                  <div class="cmp-drop-zone" id="diff-drop-b" onclick="document.getElementById('diff-file-b').click()" role="button" tabindex="0">
+                    <input type="file" id="diff-file-b" accept=".docx,.pdf,.tex,.latex,.md,.markdown,.txt,.html,.htm,.csv,.tsv" style="display:none;" onchange="DiffStudio.handleFileUpload('B', event)" />
+                    <div style="font-size:24px; line-height:1;">📝</div>
+                    <div style="flex:1; min-width:0;">
+                      <div style="font-weight:800; font-size:13px; color:var(--text-main);" id="diff-title-b">Document B: Revised Draft</div>
+                      <div style="font-size:11.3px; color:var(--text-muted); margin-top:2px;" id="diff-sub-b">Drop .docx, .pdf, .tex, .md, .txt, .html, .csv/.tsv — or click to browse</div>
+                    </div>
+                    <span class="btn btn-outline btn-sm" style="pointer-events:none; font-size:11px;">Browse</span>
+                  </div>
+                  <div id="diff-meta-b" class="cmp-meta-strip"></div>
+                  <textarea id="diff-text-b" rows="4" oninput="DiffStudio.onTextareaInput('B')"
+                    placeholder="Or paste Revised Draft text / LaTeX / Markdown table directly here…"
+                    class="jf-field-input" style="margin-top:6px; line-height:1.48; font-size:12.2px;"></textarea>
+                </div>
+              </div>
+
+              <!-- Live Granularity & Ignore Controls Bar -->
+              <div class="cmp-controls-bar">
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                  <span style="font-size:11.6px; font-weight:700; color:var(--text-secondary);">Granularity:</span>
+                  <div class="jf-view-toggle" role="group" aria-label="Diff Granularity">
+                    <button type="button" class="jf-vt-btn active" data-diffgran="word" onclick="DiffStudio.setGranularity('word')">Word</button>
+                    <button type="button" class="jf-vt-btn" data-diffgran="sentence" onclick="DiffStudio.setGranularity('sentence')">Sentence</button>
+                    <button type="button" class="jf-vt-btn" data-diffgran="char" onclick="DiffStudio.setGranularity('char')">Character</button>
+                  </div>
+                </div>
+                <div class="cmp-ignore-checks">
+                  <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('detectMoves', this.checked)" /> Moved-block detection</label>
+                  <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignoreWhitespace', this.checked)" /> Ignore whitespace</label>
+                  <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignorePdfHeaders', this.checked)" /> Ignore PDF headers/pages</label>
+                  <label><input type="checkbox" onchange="DiffStudio.toggleOption('ignoreCase', this.checked)" /> Ignore case</label>
+                  <label><input type="checkbox" onchange="DiffStudio.toggleOption('ignorePunctuation', this.checked)" /> Ignore punctuation</label>
+                  <label><input type="checkbox" onchange="DiffStudio.toggleOption('ignoreReferences', this.checked)" /> Ignore References</label>
+                  <label><input type="checkbox" checked onchange="DiffStudio.toggleOption('ignoreLatexComments', this.checked)" /> Ignore LaTeX comments</label>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-run-diff" onclick="DiffStudio.runComparison()" style="font-weight:700; padding:7px 16px;">
+                  ⚡ Compare Documents &amp; Generate Track Changes
+                </button>
               </div>
             </div>
 
-            <!-- Comparison Scorecard -->
-            <div
-              style="display:grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap:10px; margin-bottom:14px;">
-              <div class="kpi-card" style="padding:10px 12px;">
-                <div class="kpi-label">Similarity Index</div>
-                <div class="kpi-value" id="diff-kpi-sim" style="color:#2563eb;">0%</div>
-                <div class="kpi-sub">Lexical match</div>
+            <!-- Diff Results Workspace (Executive Scorecard + View Switcher + Diff Viewport + Right Inspector) -->
+            <div id="diff-results-card" class="card" style="display:none;">
+              <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <div>
+                  <div class="card-title" id="diff-heading-title">Manuscript Track Changes &amp; Structural Audit</div>
+                  <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;" id="diff-heading-sub"></div>
+                </div>
+                <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+                  <div class="jf-view-toggle" role="group" aria-label="Track Changes View Mode">
+                    <button type="button" class="jf-vt-btn active" data-cmpview="split" onclick="DiffStudio.setViewMode('split')">↔️ Side-by-Side</button>
+                    <button type="button" class="jf-vt-btn" data-cmpview="inline" onclick="DiffStudio.setViewMode('inline')">📝 Inline (All Markup)</button>
+                    <button type="button" class="jf-vt-btn" data-cmpview="simple" onclick="DiffStudio.setViewMode('simple')">✨ Simple Markup</button>
+                  </div>
+                  <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.6px; font-weight:600; color:var(--text-secondary); cursor:pointer;">
+                    <input type="checkbox" id="cmp-chk-collapse" style="accent-color:var(--primary);" onchange="DiffStudio.toggleCollapseUnchanged(this.checked)" />
+                    Collapse unchanged
+                  </label>
+                  <div class="cmp-nav-group" title="Jump between changes (Shortcuts: J = Next, K = Prev)">
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="DiffStudio.navigateChange(-1)">↑ Prev</button>
+                    <span id="cmp-nav-counter" class="cmp-nav-counter">0 / 0</span>
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="DiffStudio.navigateChange(1)">↓ Next</button>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="DiffStudio.copyReviewerChangelog()">📋 Copy Changelog</button>
+                </div>
               </div>
-              <div class="kpi-card" style="padding:10px 12px;">
-                <div class="kpi-label">Words Added</div>
-                <div class="kpi-value" id="diff-kpi-added" style="color:#16a34a;">0</div>
-                <div class="kpi-sub">New content</div>
+
+              <!-- Executive Revision Scorecard (Normal/Sentence Case Labels) -->
+              <div class="cmp-kpi-grid">
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Similarity</div>
+                  <div class="kpi-value" id="diff-kpi-sim" style="color:#1d4ed8;">0%</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Net Word Delta</div>
+                  <div class="kpi-value" id="diff-kpi-net" style="color:var(--primary-deep);">0</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Words Added</div>
+                  <div class="kpi-value" id="diff-kpi-added" style="color:#15803d;">+0</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Words Deleted</div>
+                  <div class="kpi-value" id="diff-kpi-deleted" style="color:#dc2626;">−0</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Modified Blocks</div>
+                  <div class="kpi-value" id="diff-kpi-modified" style="color:#b45309;">0</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Moved Blocks</div>
+                  <div class="kpi-value" id="diff-kpi-moved" style="color:#7c3aed;">0</div>
+                </div>
+                <div class="kpi-card cmp-kpi-box">
+                  <div class="kpi-label">Numerical &amp; Table Edits</div>
+                  <div class="kpi-value" id="diff-kpi-num-tbl" style="color:#0f766e;">0</div>
+                </div>
               </div>
-              <div class="kpi-card" style="padding:10px 12px;">
-                <div class="kpi-label">Words Deleted</div>
-                <div class="kpi-value" id="diff-kpi-deleted" style="color:#dc2626;">0</div>
-                <div class="kpi-sub">Removed content</div>
-              </div>
-              <div class="kpi-card" style="padding:10px 12px;">
-                <div class="kpi-label">Paragraphs Changed</div>
-                <div class="kpi-value" id="diff-kpi-modified" style="color:#d97706;">0</div>
-                <div class="kpi-sub">Modified / added</div>
+
+              <!-- Split Workspace: Left Diff Viewport + Right-Hand Inspector -->
+              <div class="cmp-workspace-split">
+                <div id="cmp-main-diff-viewport" class="cmp-diff-viewport"></div>
+
+                <aside class="cmp-inspector-pane">
+                  <div class="cmp-insp-tabs" role="tablist">
+                    <button type="button" class="cmp-insp-tab active" data-insptab="changes" onclick="DiffStudio.setInspectorTab('changes')">
+                      Changes <span id="cmp-insp-cnt-changes" class="jf-tab-count">0</span>
+                    </button>
+                    <button type="button" class="cmp-insp-tab" data-insptab="numbers" onclick="DiffStudio.setInspectorTab('numbers')">
+                      Data &amp; Numbers <span id="cmp-insp-cnt-numbers" class="jf-tab-count">0</span>
+                    </button>
+                    <button type="button" class="cmp-insp-tab" data-insptab="summary" onclick="DiffStudio.setInspectorTab('summary')">
+                      Summary
+                    </button>
+                  </div>
+                  <div id="cmp-inspector-body" class="cmp-insp-body"></div>
+                </aside>
               </div>
             </div>
+          </div>
 
-            <!-- View 1: Track Changes Inline View -->
-            <div id="diff-view-inline-container" style="display:block;">
-              <div id="diff-inline-content"
-                style="background:#fff; border:1px solid var(--border-color); border-radius:8px; padding:16px; font-size:13.5px; line-height:1.65; white-space:pre-wrap;">
+          <!-- ==================== MODE B: PEER-REVIEW REBUTTAL AUDIT (PHASE 2 SLOT) ==================== -->
+          <div id="cmp-mode-b-workspace" style="display:none;">
+            <div class="card" style="padding:26px 24px;">
+              <div style="display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap;">
+                <div style="font-size:34px; line-height:1;">🔎</div>
+                <div style="flex:1; min-width:260px;">
+                  <div style="font-size:16px; font-weight:800; color:var(--primary-deep); margin-bottom:5px;">
+                    Mode B: Peer-Review Rebuttal Audit (Response Letter vs. Revised Manuscript) — Ready for Phase 2
+                  </div>
+                  <div style="font-size:12.8px; color:var(--text-secondary); line-height:1.58; margin-bottom:10px;">
+                    Phase 1 (Multi-Format Extraction + Mode A Structural Track Changes, Moved-Block Detection, Numerical/Table Audit, and Split/Inline/Simple Views) is live above for your verification. Upon confirmation, Phase 2 activates:
+                  </div>
+                  <ul style="margin:0 0 12px 18px; font-size:12.4px; color:var(--text-main); line-height:1.6;">
+                    <li><strong>100% Verbatim Quote-to-Manuscript Verification:</strong> Auto-parses Reviewer Comments &amp; quoted revisions (<code>Verified ✓</code>, <code>Mismatch ⚠</code> with inline word diff + <em>Copy Exact Manuscript Text</em>, <code>Missing ✕</code>).</li>
+                    <li><strong>Cross-Reference &amp; Quantitative Consistency Audit:</strong> Verifies Section, Page/Line, Figure, Table, Equation, Reference pointers, and catches numerical drift (e.g., <code>165 meV</code> vs. <code>160 meV</code>).</li>
+                    <li><strong>Unquoted Promise Locator + Mode A Interactive Merge &amp; Native Word Track Changes (<code>.docx</code>) Export:</strong> Accept/Reject controls, optional Built-In AI Substantive vs. Cosmetic classifier, and native OOXML Track Changes / HTML / CSV reports.</li>
+                  </ul>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="DiffStudio.switchMode('modeA')">← Return to Mode A Track Changes</button>
+                </div>
               </div>
-            </div>
-
-            <!-- View 2: Side-by-Side View -->
-            <div id="diff-view-side-container" style="display:none;">
-              <div id="diff-side-by-side-content"></div>
             </div>
           </div>
         </div>
@@ -16292,6 +16386,10 @@
     onerror="this.src='/static/journal_cover_letter_studio.js?v=376'"></script>
   <script src="journal_finder_studio.js?v=375"
     onerror="this.src='/static/journal_finder_studio.js?v=375'"></script>
+  <script src="diff_doc_extractor.js?v=377"
+    onerror="this.src='/static/diff_doc_extractor.js?v=377'"></script>
+  <script src="diff_studio.js?v=377"
+    onerror="this.src='/static/diff_studio.js?v=377'"></script>
   <script src="calendar_utils.js?v=359"
     onerror="this.src='/static/calendar_utils.js?v=359'"></script>
   <script src="calendar_categories.js?v=359"
