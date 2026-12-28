@@ -90,7 +90,7 @@ const DASH_SECTION_META = {
   hero:           { icon: "🌟", label: "Portal Hero & Website Introduction", desc: "Mission banner, focus chips, quick-launch actions & animated 2D lattice visual" },
   announcement:   { icon: "📌", label: "Pinned Spotlight / Lab Announcement", desc: "Highlight featured publications, lab news, or important platform notices" },
   kpis:           { icon: "📊", label: "Key Research Metrics (KPI Strip)", desc: "Interactive clickable counters for papers, structures, schedule & citations" },
-  ecosystem:      { icon: "🧭", label: "Website Ecosystem & Interactive Studios", desc: "Complete directory of CastAn, 6 Post-Data Studios, XRD, MAE, DFT Course & Tools" },
+  ecosystem:      { icon: "🧭", label: "Website Ecosystem & Interactive Studios", desc: "Complete directory of CastAn, 7 Post-Data Studios, XRD, MAE, DFT Course & Tools" },
   analytics:      { icon: "📈", label: "Live Scientific Analytics & Charts", desc: "Real-time bandgap/DFT structure statistics and annual publication output" },
   admin_users:    { icon: "👥", label: "Registered Users & Groups (Admin Only)", desc: "Visible strictly to Admin — manage personal accounts, groups & cloud sync" },
   dft_course:     { icon: "🎓", label: "12-Module DFT Theory Curriculum", desc: "Direct quick-jump pills for all weekly first-principles lectures & quizzes" },
@@ -112,7 +112,7 @@ const DASH_DEFAULT_HEADINGS = {
 };
 
 const DASH_DEFAULT_QUICK_BUTTONS = [
-  { label: "📐 6 Post-Data Studios", target: "post-data" },
+  { label: "📐 7 Post-Data Studios", target: "post-data" },
   { label: "🎓 DFT Course (12)", target: "dft-theory" },
   { label: "📜 Academic CV", target: "cv" }
 ];
@@ -140,7 +140,7 @@ const DASH_DEFAULT_ECOSYSTEM_CARDS = [
     cat: "computation",
     icon: "📐",
     iconBg: "#eef2ff",
-    badge: "6 Live Studios",
+    badge: "7 Live Studios",
     title: "Field & Param Post-Processing",
     desc: "Multi-folder electric-field, strain & defect sweeps with automatic curve fitting, branch unwrapping, and OriginPro/Excel export.",
     action: "Open Post-Data →",
@@ -242,7 +242,7 @@ const DASH_DEFAULT_UI = {
   heroEyebrow: "COMPUTATIONAL MATERIALS SCIENCE PORTAL • SUNGKYUNKWAN UNIVERSITY",
   heroLiveText: "",
   heroTitle: "Computational Materials Database & First-Principles Analytics Studio",
-  heroDesc: "An integrated scientific research portal uniting first-principles DFT analysis (CastAn for CASTEP/VASP), six field-dependent Post-Data Studios (distances, Rashba & Berry curvature Ωz, spin-valley, ferroelectric polarization, optics & defect formation energy), powder XRD & MAE simulators, an interactive 12-module DFT curriculum, and a curated materials & literature archive.",
+  heroDesc: "An integrated scientific research portal uniting first-principles DFT analysis (CastAn for CASTEP/VASP), seven field- and strain-dependent Post-Data Studios (distances, Rashba & Berry curvature Ωz, spin-valley, ferroelectric polarization, optics, defect formation energy & strain engineering), powder XRD & MAE simulators, an interactive 12-module DFT curriculum, and a curated materials & literature archive.",
   heroTags: [
     "2D Janus Semiconductors",
     "Spin-Valleytronics & Berry Ωz",
@@ -258,7 +258,7 @@ const DASH_DEFAULT_UI = {
   heroQuickButtons: JSON.parse(JSON.stringify(DASH_DEFAULT_QUICK_BUTTONS)),
   announcementEnabled: true,
   announcementBadge: "Featured Research",
-  announcementTitle: "Explore Our 6 Field-Dependent Post-Data Studios & Latest Nature Communications (2026) Work",
+  announcementTitle: "Explore Our 7 Post-Data Studios & Latest Nature Communications (2026) Work",
   announcementBody: "Analyze CASTEP/VASP outputs directly in your browser—from Berry-phase ferroelectric switching, Rashba/valley Berry curvature Ωz, optical anisotropy & defect formation energies to powder XRD and VCMA magnetic anisotropy.",
   announcementCtaLabel: "Open Post-Data Studios →",
   announcementCtaTarget: "post-data",
@@ -779,7 +779,7 @@ function _dashRenderHero(cfg, dash, prof) {
   const nStruct = (dash?.stats?.total_structures ?? window.STATE?.structures?.length) || 0;
   if (liveTxt) {
     const customLive = String(cfg.heroLiveText || "").trim();
-    liveTxt.textContent = customLive || `CastAn • 6 Studios • ${nLec} Lectures • ${nStruct} CIFs`;
+    liveTxt.textContent = customLive || `CastAn • 7 Studios • ${nLec} Lectures • ${nStruct} CIFs`;
   }
 
   if (tagsEl) {

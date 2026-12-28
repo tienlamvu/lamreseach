@@ -35699,3 +35699,153 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   margin-left: 5px;
 }
 
+/* ============================================================================
+   v381 Full-Site Unified Typography, Layout & Warm Academic Amber Harmonization
+   ============================================================================ */
+
+/* 1. Consistent Normal/Title Casing across Workspace Cards, KPIs, Sidebars & Tables
+      (Preserves accurate Greek symbols like θ, φ, Ω_z, ε_r and eliminates visual clutter) */
+.kpi-label,
+.castep-kpi-label,
+.castep-elec-card-title,
+.pd-side-hd,
+.tr-kpi-hd,
+.sv-kpi-lbl,
+.rm-nav-section-hd,
+.dft-obj-title,
+.dft-sections-title,
+.dft-syllabus-title,
+.mag-dispatches-heading,
+.aum-kpi-label,
+.aum-quiz-table th,
+.admin-kpi-label {
+  text-transform: none !important;
+  letter-spacing: 0.01em !important;
+}
+
+.kpi-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.pd-side-hd {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-main);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.pd-side-mini-btn {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  line-height: 1.2;
+}
+
+.pd-action-btn {
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 2. Post-Data & MAE Sub-Tab Bar Clean Breathing Room (zero pill overlap on Ω_z / ε_r) */
+.pd-subtab-btn {
+  gap: 5px !important;
+  padding: 5px 8px !important;
+  font-size: 11.4px !important;
+}
+.pd-subtab-btn span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pd-subtab-btn sub {
+  margin-left: 1px;
+  margin-right: 1px;
+}
+
+/* 3. CastAn VESTA 3D Builder Top Toolbar — Warm Amber Harmonization & Compact Single-Row Fit */
+.vesta-top-toolbar {
+  background: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-subtle) 100%) !important;
+  border-bottom: 1px solid var(--border-color) !important;
+  gap: 3px !important;
+  padding: 5px 8px !important;
+}
+.vesta-top-toolbar .vesta-tb-group {
+  gap: 2px !important;
+}
+.vesta-top-toolbar .vesta-tb-sep {
+  margin: 0 2px !important;
+  background: var(--border-strong) !important;
+}
+.vesta-top-toolbar .vesta-tb-input {
+  width: 36px !important;
+  padding: 0 3px !important;
+  font-size: 11px !important;
+  border-color: var(--border-color) !important;
+}
+.vesta-top-toolbar .vesta-ax-btn,
+.vesta-top-toolbar .vesta-icon-btn {
+  border-color: var(--border-color);
+  background: #ffffff;
+  color: var(--text-main);
+  padding: 0 4.5px !important;
+  font-size: 10.6px !important;
+  white-space: nowrap;
+}
+.vesta-top-toolbar .vesta-ax-btn:hover,
+.vesta-top-toolbar .vesta-icon-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  color: var(--primary-hover);
+}
+
+/* 4. AI Journal Finder — Balanced 2x2 Manuscript Type Grid (eliminates orphan 4th pill) */
+#jf-article-type-group.jf-pill-group {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+#jf-article-type-group .jf-pill-opt {
+  justify-content: center;
+  text-align: center;
+  width: 100%;
+  padding: 5px 8px;
+}
+
+/* 5. Warm Academic Amber Sandstone Harmonization (replace stark cold slate seams) */
+.rm-sidebar {
+  background: var(--bg-subtle) !important;
+  border-right-color: var(--border-color) !important;
+}
+.pd-data-table thead,
+#tab-xrd .pd-data-table thead,
+#tab-mae .pd-data-table thead,
+#tab-post-data .pd-data-table thead {
+  background: var(--bg-subtle) !important;
+}
+.pd-data-table th {
+  color: var(--text-main) !important;
+  border-bottom: 1.5px solid var(--border-strong) !important;
+}
+.pd-data-table td {
+  border-bottom-color: var(--border-color) !important;
+}
+.pd-data-table tbody tr:hover {
+  background: var(--bg-subtle) !important;
+}
+.xrd-dropzone {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border-strong) !important;
+}
+.castep-kpi-card {
+  border-color: var(--border-color) !important;
+  background: var(--bg-card) !important;
+}
+.pd-plot-readout-bar {
+  background: var(--bg-subtle) !important;
+  border-color: var(--border-color) !important;
+  color: var(--text-secondary) !important;
+}
+
+

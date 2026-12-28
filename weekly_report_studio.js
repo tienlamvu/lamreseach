@@ -6024,6 +6024,7 @@ window.wrAutoFormatAllSlides = wrAutoFormatAllSlides;
 function wrAutoFillFromDb(silent = false) {
   if (!WR_STUDIO.deck) wrLoadDeck();
   const d = WR_STUDIO.deck;
+  if (!d) return;
   const today = _wrTodayDotDate();
   d.presenter = _wrDefaultPresenter();
   d.reportDate = today;

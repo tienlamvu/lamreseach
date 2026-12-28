@@ -4039,19 +4039,30 @@ function renderStrainCanvas(targetCanvas = null, scaleOverride = null) {
   const activeCase = S.cases[S.activeCaseIdx] || cases[0] || null;
 
   if (!cases.length) {
-    ctx.fillStyle = "#475569";
-    ctx.font = "700 15px 'Inter', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("📏 CASTEP Strain Engineering Studio — Upload strain folders or click '🧪 Load Demo'", W / 2, H / 2 - 14);
-    ctx.font = "500 12.5px 'Inter', sans-serif";
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("Supports Biaxial, Uniaxial-X/Y, Shear, Vertical & Hydrostatic Strain (*.castep, *.bands, *.ome_bin, *.cell, *.xcd)", W / 2, H / 2 + 14);
+    if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") {
+      syncCanvasEmptyOverlay(canvas, {
+        icon: "📏",
+        title: "CASTEP Strain Engineering Multi-Property Studio",
+        subtitle: "Upload strained CASTEP folders or click Load Demo to analyze biaxial, uniaxial, shear, vertical, and hydrostatic strain effects on E_g, energy, splitting, optics, and atomic shifts.",
+        minHeight: 380
+      });
+    } else {
+      ctx.fillStyle = "#2a1f18";
+      ctx.font = "700 15px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("CASTEP Strain Engineering Studio — Upload strain folders or click Load Demo", W / 2, H / 2 - 14, Math.max(200, W - 40));
+      ctx.font = "500 12.5px Inter, sans-serif";
+      ctx.fillStyle = "#5c493c";
+      ctx.fillText("Supports Biaxial, Uniaxial-X/Y, Shear, Vertical & Hydrostatic Strain (*.castep, *.bands, *.ome_bin, *.cell, *.xcd)", W / 2, H / 2 + 14, Math.max(200, W - 40));
+    }
     S.panelGeoms = [];
     canvas._vpPanels = [];
     canvas._subPanelRects = [];
     _stnSyncZoomButtonState();
     return;
+  } else if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") {
+    syncCanvasEmptyOverlay(canvas, null);
   }
 
   // Crisp 2x2 publication grid geometry

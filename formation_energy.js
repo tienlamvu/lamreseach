@@ -1660,12 +1660,23 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
   if (!active.length) {
     canvas._vpPanels = [];
     canvas._fePlotMeta = null;
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 13.5px ${st.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Upload Pristine & Defect/Field CASTEP folders — or click ✨ Demo — to plot Formation Energy.", cssW / 2, cssH / 2);
+    if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") {
+      syncCanvasEmptyOverlay(canvas, {
+        icon: "🧪",
+        title: "Formation Energy & Chemical Potential Studio",
+        subtitle: "Upload pristine & defect/field CASTEP folders, or click Demo to analyze E_f(μ_X), rich/poor stability, and defect concentrations.",
+        minHeight: 360
+      });
+    } else {
+      ctx.fillStyle = "#5c493c";
+      ctx.font = `600 13.5px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Upload Pristine & Defect/Field CASTEP folders — or click Demo — to plot Formation Energy.", cssW / 2, cssH / 2, Math.max(200, cssW - 40));
+    }
     return;
+  } else if (!targetCanvas && typeof syncCanvasEmptyOverlay === "function") {
+    syncCanvasEmptyOverlay(canvas, null);
   }
 
   canvas._logicalW = cssW;

@@ -4845,13 +4845,17 @@ function renderCastep3DScene() {
     if (legendEl) legendEl.innerHTML = "";
     const hudEl = document.getElementById("castep-3d-selection-hud");
     if (hudEl) hudEl.textContent = "No Structure Loaded • Click 📂 Mount Local Folder or 📥 Import Files above";
-    ctx.fillStyle = isWhite ? "#334155" : "#cbd5e1";
-    ctx.font = "700 15px Inter, sans-serif";
+    ctx.fillStyle = isWhite ? "#2a1f18" : "#cbd5e1";
+    ctx.font = "700 15px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("No Crystal Structure Loaded", width / 2, height / 2 - 14);
-    ctx.fillStyle = isWhite ? "#64748b" : "#94a3b8";
-    ctx.font = "12.5px Inter, sans-serif";
-    ctx.fillText("Click '📂 Mount Local Folder' or '📥 Import CASTEP / Structure Files' above to inspect real structures and outputs.", width / 2, height / 2 + 12);
+    ctx.textBaseline = "middle";
+    ctx.fillText("No Crystal Structure Loaded", width / 2, height / 2 - 18);
+    ctx.fillStyle = isWhite ? "#5c493c" : "#94a3b8";
+    ctx.font = "12px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+    const subLines = width < 640
+      ? ["Click '📂 Mount Local Folder' or '📥 Import Files' above", "to inspect crystal structures and CASTEP outputs."]
+      : ["Click '📂 Mount Local Folder' or '📥 Import CASTEP / Structure Files' above to inspect structures and outputs."];
+    subLines.forEach((ln, idx) => ctx.fillText(ln, width / 2, height / 2 + 8 + idx * 18, Math.max(180, width - 48)));
     ctx.restore();
     return;
   }
