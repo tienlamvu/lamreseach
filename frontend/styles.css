@@ -35548,3 +35548,154 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   .cmp-split-header, .cmp-split-row { grid-template-columns: 1fr; }
   .cmp-split-col.is-left { border-right: none; border-bottom: 1px dashed var(--border-color); }
 }
+
+/* ============================================================================
+   v380 Publication-Grade Powder XRD Suite — Phase 1 Typography & Controls
+   ============================================================================ */
+#tab-xrd .pd-side-hd,
+#tab-xrd .tr-kpi-hd,
+#tab-xrd .pd-data-table th,
+#tab-xrd table th {
+  text-transform: none !important;
+  letter-spacing: 0.01em !important;
+}
+#tab-xrd .pd-side-hd {
+  font-size: 12px;
+  font-weight: 800;
+}
+#tab-xrd .tr-kpi-hd {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.xrd-worker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+}
+.xrd-worker-pill.is-ready {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+.xrd-worker-pill.is-busy {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.xrd-worker-cancel-btn {
+  border: 1px solid #f59e0b;
+  background: #ffffff;
+  color: #b45309;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.xrd-worker-cancel-btn:hover {
+  background: #fef3c7;
+}
+.xrd-cond-row {
+  padding: 6px 7px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 7px;
+  background: #fafaf9;
+}
+.xrd-mini-chips {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 4px;
+}
+.xrd-mini-chips button {
+  border: 1px solid #d6d3d1;
+  background: #ffffff;
+  color: #44403c;
+  font-size: 9.8px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 0 5px;
+  cursor: pointer;
+}
+.xrd-mini-chips button:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.xrd-subsec-divider {
+  margin-top: 3px;
+  border-top: 1px dashed #cbd5e1;
+  padding-top: 6px;
+}
+.xrd-slab-banner {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  font-size: 10.8px;
+  line-height: 1.35;
+}
+.xrd-recip-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border: 1px solid #e7e5e4;
+  border-radius: 8px;
+  background: #faf8f5;
+  font-size: 11.5px;
+}
+.xrd-recip-grp {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.xrd-recip-grp label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #44403c;
+  font-weight: 600;
+}
+.xrd-recip-lbl {
+  font-weight: 800;
+  color: #1e293b;
+}
+.xrd-site-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.xrd-site-summary::-webkit-details-marker {
+  display: none;
+}
+.xrd-site-caret {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--primary);
+  transition: transform 0.15s ease;
+}
+#xrd-site-editor-details[open] .xrd-site-caret {
+  transform: rotate(90deg);
+}
+.xrd-ext-rule {
+  font-size: 10.5px;
+  color: #64748b;
+  margin-left: 5px;
+}
+
