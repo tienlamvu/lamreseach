@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=382"
-    onerror="this.href='/static/styles.css?v=382'" />
+  <link rel="stylesheet" href="styles.css?v=384"
+    onerror="this.href='/static/styles.css?v=384'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13580,9 +13580,10 @@
           <div class="aum-title-row">
             <span class="aum-title">👥 User Accounts &amp; Workspace Manager</span>
             <span id="aum-header-summary-pill" class="aum-summary-pill">0 users</span>
+            <span id="aum-unsynced-pill" class="aum-unsynced-pill" style="display:none;">● 0 unsynced</span>
           </div>
           <div class="aum-subtitle">
-            Manage researcher accounts, permissions, groups &amp; passwords — and inspect, export, or moderate every user's workspace content.
+            Academic lab RBAC hierarchy, module permissions, mentor pairing, group governance &amp; workspace oversight.
           </div>
         </div>
         <div class="aum-header-actions">
@@ -13591,44 +13592,47 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="exportAdminUsersStatsCsv()" title="Export all users &amp; workspace statistics as CSV">📥 CSV</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="openAdminEmailRelayModal()" title="Configure Email Verification &amp; OTP Relay">📧 Email Relay</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)" title="Pull latest cloud users &amp; workspaces">🔄 Refresh</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="syncOrExportDataJson()" title="Sync all changes to GitHub data.json">☁️ Sync</button>
+          <button type="button" id="aum-sync-btn" class="btn btn-outline btn-sm" onclick="syncOrExportDataJson()" title="Sync all changes to GitHub data.json">☁️ Sync</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('admin-users-modal')" aria-label="Close modal">✕</button>
         </div>
       </div>
 
-      <!-- Compact Unified KPI Strip + Quick Group Pills -->
+      <!-- Compact Unified KPI Strip + Quick Group Pills + Multi-Facet Filter Bar -->
       <div class="aum-top-strip">
         <div id="admin-users-kpi-bar" class="aum-kpi-row"></div>
         <div id="admin-users-groups-bar" class="aum-groups-strip"></div>
+        <div id="aum-pro-filter-bar" class="aum-pro-filter-bar"></div>
       </div>
 
       <!-- Optional Multi-Select Bulk Action Bar (auto-shown when ≥1 user checked) -->
       <div id="admin-users-bulk-bar" class="aum-bulk-bar" style="display:none;"></div>
 
+      <!-- Full Directory Sortable Table View (Phase 1 Dual Layout) -->
+      <div id="aum-table-view-container" class="aum-table-view-wrap" style="display:none;"></div>
+
       <!-- Main 2-Column Split Workspace -->
-      <div class="aum-split">
+      <div id="aum-split-container" class="aum-split">
         <!-- Left Sidebar: Search, Filter, Sort & Scannable Directory -->
         <aside class="aum-sidebar">
           <div class="aum-sidebar-controls">
             <div class="aum-search-wrap">
               <span class="aum-search-ico" aria-hidden="true">🔍</span>
               <input type="text" id="admin-user-search-input" class="aum-search-input"
-                placeholder="Search name, email, role, group..." oninput="renderAdminUsersDirectory()" />
+                placeholder="Search name, email, role, mentor, group..." oninput="renderAdminUsersDirectory()" />
             </div>
             <div class="aum-filter-row">
-              <select id="admin-user-status-filter" class="aum-select" onchange="renderAdminUsersDirectory()" title="Filter by account status or login provider">
+              <select id="admin-user-status-filter" class="aum-select" onchange="setAumFilter('status', this.value)" title="Filter by account status" style="display:none;" aria-hidden="true">
                 <option value="ALL">All Statuses</option>
-                <option value="ACTIVE">🟢 Active</option>
-                <option value="SUSPENDED">🔴 Suspended</option>
-                <option value="GOOGLE">🌐 Google Linked</option>
-                <option value="EMAIL">📧 Email Only</option>
-                <option value="HAS_DATA">📦 Has Content</option>
+                <option value="Active">🟢 Active</option>
+                <option value="Suspended">🔴 Suspended</option>
               </select>
               <select id="admin-user-sort-select" class="aum-select" onchange="renderAdminUsersDirectory()" title="Sort user directory">
-                <option value="recent">Recent Activity</option>
-                <option value="content">Most Content</option>
-                <option value="name">Name (A–Z)</option>
-                <option value="newest">Newest Joined</option>
+                <option value="recent">Sort: Recent Activity</option>
+                <option value="role">Sort: Academic Role Rank</option>
+                <option value="storage">Sort: Storage Used</option>
+                <option value="content">Sort: Most Content</option>
+                <option value="name">Sort: Name (A–Z)</option>
+                <option value="newest">Sort: Newest Joined</option>
               </select>
               <select id="admin-user-group-filter" onchange="renderAdminUsersDirectory()" style="display:none;" aria-hidden="true">
                 <option value="ALL">All User Groups</option>
@@ -13688,8 +13692,31 @@
           <input type="text" id="aeu-affiliation" placeholder="e.g. Sungkyunkwan University (SKKU) — Energy Science" />
         </div>
         <div class="form-group">
-          <label>Academic Role / Position</label>
-          <input type="text" id="aeu-role" placeholder="e.g. Postdoctoral Researcher, Ph.D. Candidate" />
+          <label>Academic Lab Role *</label>
+          <select id="aeu-role-select"></select>
+          <input type="hidden" id="aeu-role" />
+        </div>
+        <div class="form-group">
+          <label>Supervisor / Mentor</label>
+          <select id="aeu-mentor-select"><option value="">— None —</option></select>
+        </div>
+        <div class="form-group">
+          <label>Account Lifecycle Status</label>
+          <select id="aeu-status">
+            <option value="Active">🟢 Active (Full Workspace Access)</option>
+            <option value="Pending Approval">🟡 Pending Approval</option>
+            <option value="On Leave">🔵 On Leave / Excused</option>
+            <option value="Suspended">🔴 Suspended (Login Disabled)</option>
+            <option value="Archived">📦 Archived</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Account Expiry Date (Optional, KST)</label>
+          <input type="date" id="aeu-expires-at" title="Ideal for Undergrad Interns or Visiting Guests" />
+        </div>
+        <div class="form-group">
+          <label>Storage Quota (KB)</label>
+          <input type="number" id="aeu-storage-quota" min="64" max="20480" step="64" value="512" />
         </div>
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:4px;">
@@ -13699,12 +13726,11 @@
           <input type="email" id="aeu-google-email" placeholder="Linked Google Email (e.g. user@gmail.com)"
             style="margin-top:6px;" />
         </div>
-        <div class="form-group">
-          <label>Account Status &amp; Auth Label</label>
-          <select id="aeu-status">
-            <option value="Active">🟢 Active Account (Full Workspace Access)</option>
-            <option value="Suspended">🔴 Suspended (Login Disabled)</option>
-          </select>
+        <div class="form-group full" style="margin-top:-4px;">
+          <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; font-size:12px; color:var(--text-secondary);">
+            <input type="checkbox" id="aeu-force-pw-change" style="width:14px; height:14px; accent-color:var(--primary);" />
+            🔐 Force password change on next sign-in (recommended when issuing a temporary password)
+          </label>
         </div>
 
         <!-- User Groups Assignment Section -->
@@ -13844,6 +13870,61 @@
                 placeholder="e.g. PhD & Postdoc members working on Solid-State Electrolytes & DFT modeling" />
             </div>
 
+            <div class="form-group">
+              <label>Group Lead / PI</label>
+              <select id="agm-lead-email"><option value="">— No Designated Lead —</option></select>
+            </div>
+            <div class="form-group">
+              <label>Default Member Role</label>
+              <select id="agm-default-role"></select>
+            </div>
+            <div class="form-group full" style="display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:10px;">
+              <label style="margin:0;">Default Member Storage Quota (KB)</label>
+              <input type="number" id="agm-default-quota" min="64" max="20480" step="64" value="1024" style="width:120px;" title="Default member storage quota (KB)" />
+            </div>
+
+            <div id="agm-group-kpis-strip" class="aum-agm-kpis-strip form-group full"></div>
+
+            <!-- Per-Group Weekly Report Schedule Rules (KST / GMT+9) -->
+            <div class="form-group full aum-agm-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:7px;">
+                <strong style="font-size:12.2px; color:var(--primary-hover);">📋 Group Weekly Report Schedule (KST / GMT+9)</strong>
+                <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.8px; cursor:pointer;">
+                  <input type="checkbox" id="agm-wr-enabled" checked style="accent-color:var(--primary);" /> Enable Weekly Reporting
+                </label>
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:8px;">
+                <div>
+                  <label style="font-size:11px; color:var(--text-secondary);">Deadline Day</label>
+                  <select id="agm-wr-day" class="aum-select" style="width:100%;">
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5" selected>Friday</option>
+                    <option value="6">Saturday</option>
+                    <option value="7">Sunday</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:11px; color:var(--text-secondary);">Deadline Time (KST)</label>
+                  <input type="time" id="agm-wr-time" class="aum-select" value="17:00" style="width:100%;" />
+                </div>
+                <div>
+                  <label style="font-size:11px; color:var(--text-secondary);">Reminder Lead (Hours)</label>
+                  <input type="number" id="agm-wr-lead-hours" class="aum-select" min="1" max="120" value="24" style="width:100%;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Group Permission Template (Inherited by All Members) -->
+            <div class="form-group full">
+              <details class="aum-agm-perms-details">
+                <summary>🔐 Group Permission Template (Inherited by Group Members — Optional Overrides)</summary>
+                <div id="agm-group-perms-grid" class="aum-agm-perms-grid"></div>
+              </details>
+            </div>
+
             <div class="form-group full">
               <div
                 style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
@@ -13882,6 +13963,24 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL: CUSTOM ACADEMIC LAB ROLE CREATOR (RBAC PHASE 1)               -->
+  <!-- ==================================================================== -->
+  <div id="aum-custom-roles-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:920px; width:96%;">
+      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:12px;">
+        <div>
+          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Academic Lab Roles &amp; Permission Templates</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+            Inspect built-in research lab ranks or create custom roles with tailored module permissions and default storage quotas.
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
+      </div>
+      <div id="aum-custom-roles-body"></div>
     </div>
   </div>
 
@@ -16558,7 +16657,9 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=381"
     onerror="this.src='/static/weekly_report_studio.js?v=381'"></script>
-  <script src="app.js?v=383" onerror="this.src='/static/app.js?v=383'"></script>
+  <script src="app.js?v=384" onerror="this.src='/static/app.js?v=384'"></script>
+  <script src="user_rbac_engine.js?v=384" onerror="this.src='/static/user_rbac_engine.js?v=384'"></script>
+  <script src="user_manager_pro.js?v=384" onerror="this.src='/static/user_manager_pro.js?v=384'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"

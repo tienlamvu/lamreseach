@@ -2898,6 +2898,14 @@ async function pullCloudDatabaseInstant(silent = true) {
       STATE.masterData.news_settings = cloudDb.news_settings;
       try { localStorage.setItem("matsci_news_settings_v1", JSON.stringify({ ...DEFAULT_NEWS_SETTINGS, ...cloudDb.news_settings })); } catch (e) {}
     }
+    if (cloudDb.custom_roles && typeof cloudDb.custom_roles === "object") {
+      STATE.masterData.custom_roles = { ...(STATE.masterData.custom_roles || {}), ...cloudDb.custom_roles };
+      if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(STATE.masterData.custom_roles);
+    }
+    if (Array.isArray(cloudDb.admin_audit_log)) {
+      STATE.masterData.admin_audit_log = cloudDb.admin_audit_log;
+      try { localStorage.setItem("matsci_admin_audit_log_v1", JSON.stringify(cloudDb.admin_audit_log.slice(0, 300))); } catch (_) {}
+    }
 
     const localPapersCount = (STATE.masterData && Array.isArray(STATE.masterData.papers)) ? STATE.masterData.papers.length : 0;
     const cloudPapersCount = Array.isArray(cloudDb.papers) ? cloudDb.papers.length : 0;
@@ -3407,7 +3415,9 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
         STATE.masterData && STATE.masterData.dft_quiz_attempts,
         mergeIncomingDeletedDftQuizMap(remoteDb && remoteDb.deleted_dft_quiz_attempts_map, remoteDb && remoteDb.deleted_dft_quiz_attempts)
       ),
-      deleted_dft_quiz_attempts_map: getDeletedDftQuizMap()
+      deleted_dft_quiz_attempts_map: getDeletedDftQuizMap(),
+      custom_roles: (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : ((STATE.masterData && STATE.masterData.custom_roles) || {})),
+      admin_audit_log: (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : ((STATE.masterData && STATE.masterData.admin_audit_log) || []))
     };
 
     const base64Content = encodeUtf8Base64(JSON.stringify(exportObj, null, 2));
@@ -3457,6 +3467,9 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
 
     const exportObjMs = new Date(exportObj.exported_at).getTime() || Date.now();
     _LAST_CLOUD_SYNC_OK_MS = Date.now();
+    if (window.UserRbacEngine && typeof window.UserRbacEngine.clearUnsynced === "function") {
+      window.UserRbacEngine.clearUnsynced();
+    }
     if (isStrictAdmin && (!STATE._newsDirtyMs || STATE._newsDirtyMs <= Math.max(_syncNewsDirtyAtStart, exportObjMs))) {
       STATE.newsArticles = safeNewsArticles;
       if (!STATE.masterData) STATE.masterData = {};
@@ -5291,7 +5304,13 @@ async function submitStandardSignIn() {
     showErr(`No account found for "${escapeHtml(email)}". Click <strong>Create Account</strong> or <strong>Sign in with Google</strong> above!`);
     return;
   }
-  if (userObj.status === "Suspended") {
+  if (window.UserRbacEngine && typeof window.UserRbacEngine.checkLoginAllowed === "function") {
+    const chk = window.UserRbacEngine.checkLoginAllowed(userObj);
+    if (!chk.allowed) {
+      showErr(escapeHtml(chk.message));
+      return;
+    }
+  } else if (userObj.status === "Suspended") {
     showErr("This account has been suspended by the Administrator. Please contact lamvt.skku@gmail.com.");
     return;
   }
@@ -6681,7 +6700,13 @@ window.receiveGoogleOAuth2PopupResult = async function (payload) {
   const nowStr = getGmt9NowStr();
 
   if (existingUser) {
-    if (existingUser.status === "Suspended") {
+    if (window.UserRbacEngine && typeof window.UserRbacEngine.checkLoginAllowed === "function") {
+      const chkG = window.UserRbacEngine.checkLoginAllowed(existingUser);
+      if (!chkG.allowed) {
+        showToast(chkG.message, "warn");
+        return;
+      }
+    } else if (existingUser.status === "Suspended") {
       showToast("This account has been suspended by the Administrator.", "warn");
       return;
     }
@@ -18416,6 +18441,15 @@ async function loadStaticFallbackData() {
           mergeIncomingNewsSettings(remoteData.news_settings);
         }
       }
+      if (remoteData && remoteData.custom_roles && typeof remoteData.custom_roles === "object") {
+        if (!STATE.masterData) STATE.masterData = {};
+        STATE.masterData.custom_roles = remoteData.custom_roles;
+        if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(remoteData.custom_roles);
+      }
+      if (remoteData && Array.isArray(remoteData.admin_audit_log)) {
+        if (!STATE.masterData) STATE.masterData = {};
+        STATE.masterData.admin_audit_log = remoteData.admin_audit_log;
+      }
       if (remoteData && (remoteData.deleted_dft_quiz_attempts_map || remoteData.deleted_dft_quiz_attempts)) {
         mergeIncomingDeletedDftQuizMap(remoteData.deleted_dft_quiz_attempts_map, remoteData.deleted_dft_quiz_attempts);
       }
@@ -19535,7 +19569,9 @@ async function commitDataJsonToGitHub(options = {}) {
       news_settings: typeof loadNewsSettings === "function" ? loadNewsSettings() : undefined,
       dft_lectures: (Array.isArray(STATE.dftLectures) && STATE.dftLectures.length > 0) ? STATE.dftLectures : ((STATE.masterData && STATE.masterData.dft_lectures) || []),
       dft_quiz_attempts: (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : [],
-      deleted_dft_quiz_attempts_map: getDeletedDftQuizMap()
+      deleted_dft_quiz_attempts_map: getDeletedDftQuizMap(),
+      custom_roles: (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : ((STATE.masterData && STATE.masterData.custom_roles) || {})),
+      admin_audit_log: (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : ((STATE.masterData && STATE.masterData.admin_audit_log) || []))
     };
 
     const contentUtf8 = JSON.stringify(exportObj, null, 2);

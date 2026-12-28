@@ -1,0 +1,868 @@
+// ============================================================================
+// Academic Lab RBAC Engine, Module Permissions Matrix, Lifecycle & Safety Guardrails
+// Module: user_rbac_engine.js (v384 — Phase 1 Pro User Accounts & Workspace Manager)
+// 100% Backward-Compatible with existing data.json users_registry & user_groups.
+// All date/deadline calculations strictly use KST (Asia/Seoul, GMT+9).
+// ============================================================================
+
+(function (global) {
+  "use strict";
+
+  const CUSTOM_ROLES_LS_KEY = "matsci_custom_roles_v1";
+  const AUDIT_LOG_LS_KEY = "matsci_admin_audit_log_v1";
+  const DEFAULT_STORAGE_QUOTA_KB = 512;
+
+  // ---------- 1. Granular Per-Module Permissions Schema ----------
+  const PERMISSION_GROUPS = [
+    {
+      groupId: "computation",
+      label: "Computation Tools",
+      icon: "⚛️",
+      items: [
+        { key: "computation_xrd", label: "Powder XRD Simulator", type: "bool", desc: "Simulate & export XRD / SAED diffraction patterns" },
+        { key: "computation_castan", label: "CastAn & Post-Data Analysis", type: "bool", desc: "CASTEP bands, DOS, optics, Rashba, Berry, strain & polarization" },
+        { key: "computation_structures", label: "CIF / 3D Structure Library", type: "bool", desc: "Inspect, strain-build & store crystal structures" }
+      ]
+    },
+    {
+      groupId: "theory",
+      label: "Theory & Tools",
+      icon: "🔬",
+      items: [
+        { key: "theory_periodic", label: "Periodic Table & Scientific Calculator", type: "bool", desc: "118-element reference, DFT unit & stoichiometry calculators" },
+        { key: "theory_scholar", label: "Scholar Search Engine", type: "bool", desc: "Live literature discovery via OpenAlex, Crossref & arXiv" }
+      ]
+    },
+    {
+      groupId: "writing",
+      label: "Research & Writing",
+      icon: "✍️",
+      items: [
+        { key: "writing_suite", label: "Journal Finder, Plagiarism & Compare 2 Files", type: "bool", desc: "AI Journal Matcher, originality audit & manuscript diff" },
+        {
+          key: "editorial_desk",
+          label: "Editorial Desk / Lam's Blog",
+          type: "enum",
+          options: [
+            { value: "none", label: "None" },
+            { value: "draft", label: "Draft Only" },
+            { value: "publish", label: "Full Publish" }
+          ],
+          desc: "Access to News / Editorial Desk writing and publishing"
+        }
+      ]
+    },
+    {
+      groupId: "collab",
+      label: "Calendar, Weekly Reports & Quizzes",
+      icon: "📅",
+      items: [
+        {
+          key: "calendar_sync",
+          label: "Research Calendar & Sync",
+          type: "enum",
+          options: [
+            { value: "none", label: "None" },
+            { value: "read", label: "Read Only" },
+            { value: "write", label: "Read & Write" }
+          ],
+          desc: "Personal & shared lab calendar schedule access"
+        },
+        {
+          key: "reports_quizzes",
+          label: "Weekly Reports & DFT Quizzes",
+          type: "enum",
+          options: [
+            { value: "own", label: "Submit Own" },
+            { value: "review_group", label: "Review Group" },
+            { value: "assign_tasks", label: "Review & Assign Tasks" }
+          ],
+          desc: "Submit weekly reports/quizzes, review mentees, or dispatch tasks"
+        }
+      ]
+    },
+    {
+      groupId: "data",
+      label: "Data Governance & Export Rights",
+      icon: "🛡️",
+      items: [
+        { key: "data_export", label: "Allow Export (CSV / JSON / CIF / PPTX)", type: "bool", desc: "Download personal datasets, figures & reports" },
+        { key: "data_global_sync", label: "Allow Global data.json Sync", type: "bool", desc: "Push platform-wide master data.json updates to GitHub" }
+      ]
+    }
+  ];
+
+  const ALL_PERMISSION_KEYS = PERMISSION_GROUPS.flatMap(g => g.items.map(i => i.key));
+
+  // ---------- 2. 8 Built-In Academic Lab Role Presets ----------
+  const BUILTIN_ROLES = {
+    super_admin: {
+      id: "super_admin",
+      label: "Super Admin",
+      shortLabel: "Super Admin",
+      rank: 100,
+      color: "rose",
+      isSystem: true,
+      isAdminRole: true,
+      description: "Full platform governance, user/group administration, data.json sync, audit logs, and system configuration.",
+      defaultQuotaKB: 4096,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: true,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "publish",
+        calendar_sync: "write",
+        reports_quizzes: "assign_tasks",
+        data_export: true,
+        data_global_sync: true
+      }
+    },
+    pi_advisor: {
+      id: "pi_advisor",
+      label: "PI / Lab Advisor",
+      shortLabel: "PI / Advisor",
+      rank: 90,
+      color: "amber",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Full visibility across assigned groups & advisees: report review, CIF/paper inspection, task & quiz assignment, reminder dispatch.",
+      defaultQuotaKB: 2048,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: true,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "publish",
+        calendar_sync: "write",
+        reports_quizzes: "assign_tasks",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    postdoc: {
+      id: "postdoc",
+      label: "Postdoc",
+      shortLabel: "Postdoc",
+      rank: 75,
+      color: "blue",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Full computational & writing suite, Editorial Desk draft/review rights, and mentoring access for assigned PhD/M.S./Undergrad members.",
+      defaultQuotaKB: 1024,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: true,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "draft",
+        calendar_sync: "write",
+        reports_quizzes: "review_group",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    phd_student: {
+      id: "phd_student",
+      label: "PhD Student",
+      shortLabel: "PhD Student",
+      rank: 60,
+      color: "teal",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Full Computation (XRD, CastAn, Structures), Theory & Tools, Research & Writing, Calendar, Weekly Reports & optional Editorial drafts.",
+      defaultQuotaKB: 1024,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: true,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "draft",
+        calendar_sync: "write",
+        reports_quizzes: "own",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    ms_student: {
+      id: "ms_student",
+      label: "M.S. Student",
+      shortLabel: "M.S. Student",
+      rank: 50,
+      color: "green",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Core Computation, Theory & Tools, Weekly Reports, DFT Quizzes, Calendar, and standard Research & Writing tools.",
+      defaultQuotaKB: 512,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: true,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "none",
+        calendar_sync: "write",
+        reports_quizzes: "own",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    undergrad_intern: {
+      id: "undergrad_intern",
+      label: "Undergrad Intern",
+      shortLabel: "Undergrad Intern",
+      rank: 35,
+      color: "amber",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Guided research access: DFT training quizzes, basic computation/theory tools, personal calendar & weekly reports, paired with a mentor.",
+      defaultQuotaKB: 256,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: false,
+        computation_structures: true,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: false,
+        editorial_desk: "none",
+        calendar_sync: "write",
+        reports_quizzes: "own",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    editorial_manager: {
+      id: "editorial_manager",
+      label: "Editorial Manager",
+      shortLabel: "Editorial Mgr",
+      rank: 65,
+      color: "purple",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Elevated access to Editorial Desk / Lam's Blog publishing and manuscript research & writing tools.",
+      defaultQuotaKB: 768,
+      permissions: {
+        computation_xrd: false,
+        computation_castan: false,
+        computation_structures: false,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: true,
+        editorial_desk: "publish",
+        calendar_sync: "write",
+        reports_quizzes: "own",
+        data_export: true,
+        data_global_sync: false
+      }
+    },
+    guest: {
+      id: "guest",
+      label: "Guest / Visiting Collaborator",
+      shortLabel: "Guest",
+      rank: 15,
+      color: "slate",
+      isSystem: true,
+      isAdminRole: false,
+      description: "Time-limited, read-only or strictly scoped tool access (supports automatic account expiration date).",
+      defaultQuotaKB: 128,
+      permissions: {
+        computation_xrd: true,
+        computation_castan: false,
+        computation_structures: false,
+        theory_periodic: true,
+        theory_scholar: true,
+        writing_suite: false,
+        editorial_desk: "none",
+        calendar_sync: "read",
+        reports_quizzes: "own",
+        data_export: false,
+        data_global_sync: false
+      }
+    }
+  };
+
+  const ROLE_ORDER = [
+    "super_admin",
+    "pi_advisor",
+    "postdoc",
+    "phd_student",
+    "ms_student",
+    "undergrad_intern",
+    "editorial_manager",
+    "guest"
+  ];
+
+  // ---------- 3. Custom Roles Store (Backward-Compatible in data.json) ----------
+  function loadCustomRoles() {
+    const out = {};
+    try {
+      const raw = localStorage.getItem(CUSTOM_ROLES_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") Object.assign(out, parsed);
+      }
+    } catch (_) {}
+    if (global.STATE && global.STATE.masterData && global.STATE.masterData.custom_roles && typeof global.STATE.masterData.custom_roles === "object") {
+      Object.assign(out, global.STATE.masterData.custom_roles);
+    }
+    return out;
+  }
+
+  function saveCustomRoles(rolesObj) {
+    const clean = (rolesObj && typeof rolesObj === "object") ? rolesObj : {};
+    if (global.STATE) {
+      if (!global.STATE.masterData) global.STATE.masterData = {};
+      global.STATE.masterData.custom_roles = clean;
+    }
+    try { localStorage.setItem(CUSTOM_ROLES_LS_KEY, JSON.stringify(clean)); } catch (_) {}
+    return clean;
+  }
+
+  function getAllRoles() {
+    const custom = loadCustomRoles();
+    const map = {};
+    ROLE_ORDER.forEach(id => { map[id] = BUILTIN_ROLES[id]; });
+    Object.entries(custom).forEach(([id, r]) => {
+      if (!r || !r.label) return;
+      map[id] = {
+        id,
+        label: String(r.label),
+        shortLabel: String(r.shortLabel || r.label).slice(0, 20),
+        rank: Number(r.rank || 45),
+        color: r.color || "slate",
+        isSystem: false,
+        isAdminRole: Boolean(r.isAdminRole),
+        description: String(r.description || "Custom academic role"),
+        defaultQuotaKB: Math.max(64, Number(r.defaultQuotaKB || DEFAULT_STORAGE_QUOTA_KB)),
+        permissions: { ...BUILTIN_ROLES.ms_student.permissions, ...(r.permissions || {}) }
+      };
+    });
+    return map;
+  }
+
+  function getRolesList() {
+    const all = getAllRoles();
+    const builtins = ROLE_ORDER.map(id => all[id]).filter(Boolean);
+    const customs = Object.values(all).filter(r => !r.isSystem).sort((a, b) => b.rank - a.rank || a.label.localeCompare(b.label));
+    return [...builtins, ...customs];
+  }
+
+  function createOrUpdateCustomRole(roleDef) {
+    const label = String(roleDef?.label || "").trim();
+    if (!label) throw new Error("Role name is required.");
+    const custom = loadCustomRoles();
+    let id = String(roleDef?.id || "").trim();
+    if (!id || BUILTIN_ROLES[id]) {
+      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 22) || "role";
+      id = `custom_${slug}_${Date.now().toString(36).slice(-3)}`;
+    }
+    custom[id] = {
+      id,
+      label,
+      shortLabel: String(roleDef?.shortLabel || label).slice(0, 20),
+      rank: Number(roleDef?.rank || 45),
+      color: roleDef?.color || "blue",
+      isSystem: false,
+      isAdminRole: false,
+      description: String(roleDef?.description || "").trim() || `Custom lab role (${label})`,
+      defaultQuotaKB: Math.max(64, Number(roleDef?.defaultQuotaKB || DEFAULT_STORAGE_QUOTA_KB)),
+      permissions: { ...BUILTIN_ROLES.ms_student.permissions, ...(roleDef?.permissions || {}) },
+      updatedAtMs: Date.now()
+    };
+    saveCustomRoles(custom);
+    markUnsynced(`Saved custom role "${label}"`);
+    appendAdminAuditLog({ category: "RBAC", action: "Saved Custom Role", detail: `Configured custom role "${label}" (${id}).` });
+    return custom[id];
+  }
+
+  function deleteCustomRole(roleId) {
+    if (!roleId || BUILTIN_ROLES[roleId]) return false;
+    const custom = loadCustomRoles();
+    if (!custom[roleId]) return false;
+    const label = custom[roleId].label;
+    delete custom[roleId];
+    saveCustomRoles(custom);
+    // Safely fall back any users assigned to this deleted custom role to PhD/M.S. Student
+    Object.values((global.STATE && global.STATE.usersRegistry) || {}).forEach(u => {
+      if (u && u.roleId === roleId) {
+        u.roleId = "ms_student";
+        u.academicRole = BUILTIN_ROLES.ms_student.label;
+        u.updatedAtMs = Date.now();
+      }
+    });
+    markUnsynced(`Deleted custom role "${label}"`);
+    appendAdminAuditLog({ category: "RBAC", action: "Deleted Custom Role", detail: `Deleted custom role "${label}" (${roleId}).` });
+    return true;
+  }
+
+  // ---------- 4. Backward-Compatible Role Inference ----------
+  function inferRoleIdFromLegacy(academicRoleStr, email = "") {
+    const normEm = String(email || "").trim().toLowerCase();
+    const ownerEm = typeof global.OWNER_GOOGLE_EMAIL === "string" ? global.OWNER_GOOGLE_EMAIL.toLowerCase() : "lamvt.skku@gmail.com";
+    if (normEm && normEm === ownerEm) return "super_admin";
+    const s = String(academicRoleStr || "").trim().toLowerCase();
+    if (!s) return "phd_student";
+    if (/super\s*admin|administrator|owner/i.test(s)) return "super_admin";
+    if (/\bpi\b|advisor|professor|faculty|principal\s+investigator/i.test(s)) return "pi_advisor";
+    if (/postdoc|post-doc|research\s+professor/i.test(s)) return "postdoc";
+    if (/editorial|editor|blog\s+manager/i.test(s)) return "editorial_manager";
+    if (/undergrad|intern\b|b\.?s\.?\s+student|bachelor/i.test(s)) return "undergrad_intern";
+    if (/m\.?s\.?|master/i.test(s)) return "ms_student";
+    if (/guest|visiting|collaborator|external/i.test(s)) return "guest";
+    if (/ph\.?d|doctoral|researcher/i.test(s)) return "phd_student";
+    if (/student/i.test(s)) return "ms_student";
+    return "phd_student";
+  }
+
+  function resolveUserRole(user) {
+    const all = getAllRoles();
+    if (!user) return BUILTIN_ROLES.guest;
+    if (user.roleId && all[user.roleId]) return all[user.roleId];
+    // Exact label match against all roles (builtin + custom)
+    const lblLower = String(user.academicRole || "").trim().toLowerCase();
+    if (lblLower) {
+      const byLabel = Object.values(all).find(r => r.label.toLowerCase() === lblLower || r.shortLabel.toLowerCase() === lblLower);
+      if (byLabel) return byLabel;
+    }
+    const inferred = inferRoleIdFromLegacy(user.academicRole, user.email);
+    return all[inferred] || BUILTIN_ROLES.phd_student;
+  }
+
+  // ---------- 5. 3-Tier Permissions Evaluator (Role -> Group -> User Override) ----------
+  function evaluateUserPermissions(user, userGroupsList = null) {
+    const role = resolveUserRole(user);
+    const groups = Array.isArray(userGroupsList)
+      ? userGroupsList
+      : (typeof global.getGroupsForUserEmail === "function" && user?.email ? global.getGroupsForUserEmail(user.email) : []);
+
+    const effective = {};
+    const inherited = {};
+    const sources = {}; // { [key]: { origin: "role" | "group" | "user", label: string } }
+    const userOverrides = (user && user.permissions && typeof user.permissions === "object") ? user.permissions : {};
+
+    // Tier 1: Role defaults
+    ALL_PERMISSION_KEYS.forEach(k => {
+      const baseVal = role.permissions ? role.permissions[k] : false;
+      effective[k] = baseVal;
+      inherited[k] = baseVal;
+      sources[k] = { origin: "role", label: `Role: ${role.shortLabel}` };
+    });
+
+    // Tier 2: Group permission template inheritance (if any assigned group defines defaultPermissions)
+    // For multi-group users, apply groups deterministically (most permissive for booleans / higher tier for enums)
+    const enumRank = {
+      editorial_desk: { none: 0, draft: 1, publish: 2 },
+      calendar_sync: { none: 0, read: 1, write: 2 },
+      reports_quizzes: { own: 0, review_group: 1, assign_tasks: 2 }
+    };
+
+    groups.forEach(g => {
+      if (!g || !g.defaultPermissions || typeof g.defaultPermissions !== "object") return;
+      ALL_PERMISSION_KEYS.forEach(k => {
+        if (g.defaultPermissions[k] === undefined || g.defaultPermissions[k] === null || g.defaultPermissions[k] === "__inherit__") return;
+        const gVal = g.defaultPermissions[k];
+        if (sources[k].origin === "group") {
+          // Multi-group union: take higher privilege
+          if (typeof gVal === "boolean") {
+            if (gVal && !effective[k]) {
+              effective[k] = true;
+              inherited[k] = true;
+              sources[k] = { origin: "group", label: `Group: ${g.name}`, groupId: g.id };
+            }
+          } else if (enumRank[k]) {
+            if ((enumRank[k][gVal] || 0) > (enumRank[k][effective[k]] || 0)) {
+              effective[k] = gVal;
+              inherited[k] = gVal;
+              sources[k] = { origin: "group", label: `Group: ${g.name}`, groupId: g.id };
+            }
+          }
+        } else {
+          effective[k] = gVal;
+          inherited[k] = gVal;
+          sources[k] = { origin: "group", label: `Group: ${g.name}`, groupId: g.id };
+        }
+      });
+    });
+
+    // Tier 3: Explicit User-Level Custom Overrides
+    let overrideCount = 0;
+    ALL_PERMISSION_KEYS.forEach(k => {
+      if (Object.prototype.hasOwnProperty.call(userOverrides, k) && userOverrides[k] !== undefined && userOverrides[k] !== null) {
+        effective[k] = userOverrides[k];
+        sources[k] = { origin: "user", label: "Custom Override" };
+        overrideCount++;
+      }
+    });
+
+    return { role, effective, inherited, sources, overrideCount };
+  }
+
+  // ---------- 6. KST (GMT+9) Account Lifecycle & Expiry Evaluator ----------
+  function getKstTodayIsoSafe() {
+    if (typeof global.getKstTodayIso === "function") return global.getKstTodayIso();
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    } catch (_) {
+      return new Date().toISOString().split("T")[0];
+    }
+  }
+
+  function isUserOnLeaveToday(user, todayIso = null) {
+    const today = todayIso || getKstTodayIsoSafe();
+    if (!user) return false;
+    if (user.status === "On Leave") return true;
+    const ranges = Array.isArray(user.leaveRanges) ? user.leaveRanges : [];
+    return ranges.some(r => r && r.start && r.end && today >= r.start && today <= r.end);
+  }
+
+  function getEffectiveAccountStatus(user) {
+    if (!user) return { code: "Active", label: "Active", badgeClass: "badge-green", dotClass: "active", canLogin: true };
+    const raw = String(user.status || "Active").trim();
+    const today = getKstTodayIsoSafe();
+
+    if (raw === "Archived") {
+      return { code: "Archived", label: "Archived", badgeClass: "badge-slate", dotClass: "archived", canLogin: false };
+    }
+    if (raw === "Suspended") {
+      return { code: "Suspended", label: "Suspended", badgeClass: "badge-rose", dotClass: "suspended", canLogin: false };
+    }
+    if (raw === "Pending Approval" || raw === "Pending") {
+      return { code: "Pending Approval", label: "Pending Approval", badgeClass: "badge-amber", dotClass: "pending", canLogin: false };
+    }
+    if (user.expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(String(user.expiresAt).trim()) && String(user.expiresAt).trim() < today) {
+      return { code: "Expired", label: "Expired", badgeClass: "badge-rose", dotClass: "expired", canLogin: false };
+    }
+    if (raw === "Expired") {
+      return { code: "Expired", label: "Expired", badgeClass: "badge-rose", dotClass: "expired", canLogin: false };
+    }
+    if (isUserOnLeaveToday(user, today)) {
+      return { code: "On Leave", label: "On Leave", badgeClass: "badge-blue", dotClass: "leave", canLogin: true };
+    }
+    return { code: "Active", label: "Active", badgeClass: "badge-green", dotClass: "active", canLogin: true };
+  }
+
+  function checkLoginAllowed(user) {
+    const st = getEffectiveAccountStatus(user);
+    if (st.canLogin) return { allowed: true, status: st };
+    const owner = typeof global.OWNER_GOOGLE_EMAIL === "string" ? global.OWNER_GOOGLE_EMAIL : "lamvt.skku@gmail.com";
+    if (st.code === "Suspended") {
+      const reason = user?.suspendedReason ? ` Reason: ${user.suspendedReason}` : "";
+      return { allowed: false, status: st, message: `This account has been suspended by the Administrator.${reason} Please contact ${owner}.` };
+    }
+    if (st.code === "Expired") {
+      return { allowed: false, status: st, message: `This account expired on ${user?.expiresAt || "a past date"} (KST). Please contact ${owner} to renew access.` };
+    }
+    if (st.code === "Pending Approval") {
+      return { allowed: false, status: st, message: `Your account is pending Administrator approval. Please contact ${owner}.` };
+    }
+    if (st.code === "Archived") {
+      return { allowed: false, status: st, message: `This account has been archived by the Administrator. Please contact ${owner} to restore access.` };
+    }
+    return { allowed: false, status: st, message: `Account access is currently disabled (${st.label}). Contact ${owner}.` };
+  }
+
+  // ---------- 7. Admin Self-Lockout & Last-Admin Safety Guardrails ----------
+  function checkAdminSafetyGuardrail(targetEmails, action = "modify") {
+    const list = (Array.isArray(targetEmails) ? targetEmails : [targetEmails])
+      .map(e => String(e || "").trim().toLowerCase())
+      .filter(Boolean);
+    const ownerEmail = (typeof global.OWNER_GOOGLE_EMAIL === "string" ? global.OWNER_GOOGLE_EMAIL : "lamvt.skku@gmail.com").toLowerCase();
+    const activeAuthEmail = String((global.STATE && global.STATE.auth && global.STATE.auth.email) || "").trim().toLowerCase();
+
+    for (const em of list) {
+      if (em === ownerEmail || (activeAuthEmail && em === activeAuthEmail)) {
+        return {
+          allowed: false,
+          reason: `Safety Guardrail: Cannot ${action} the active Administrator account (${em}).`
+        };
+      }
+    }
+
+    // Also guard against removing/demoting/suspending the last remaining active Super Admin in registry (if elevated admins exist)
+    const destructiveActions = new Set(["delete", "suspend", "archive", "demote", "expire"]);
+    if (destructiveActions.has(action)) {
+      const reg = (global.STATE && global.STATE.usersRegistry) || {};
+      const activeSuperAdmins = Object.values(reg).filter(u => {
+        if (!u || !u.email) return false;
+        const r = resolveUserRole(u);
+        const st = getEffectiveAccountStatus(u);
+        return r.id === "super_admin" && st.canLogin;
+      });
+      // If active session is NOT the hardcoded ownerEmail, ensure at least 1 active super_admin survives
+      if (activeAuthEmail && activeAuthEmail !== ownerEmail && activeSuperAdmins.length > 0) {
+        const remaining = activeSuperAdmins.filter(u => !list.includes(String(u.email).trim().toLowerCase()));
+        if (remaining.length === 0) {
+          return {
+            allowed: false,
+            reason: `Safety Guardrail: Cannot ${action} the last remaining active Super Admin account.`
+          };
+        }
+      }
+    }
+
+    return { allowed: true, reason: "" };
+  }
+
+  // ---------- 8. Storage Quota & Quick Weekly Report Compliance (KST GMT+9) ----------
+  function getEffectiveStorageQuotaKB(user, userGroupsList = null) {
+    if (user && Number(user.storageQuotaKB) > 0) return Number(user.storageQuotaKB);
+    const groups = Array.isArray(userGroupsList)
+      ? userGroupsList
+      : (typeof global.getGroupsForUserEmail === "function" && user?.email ? global.getGroupsForUserEmail(user.email) : []);
+    let maxGroupQuota = 0;
+    groups.forEach(g => {
+      if (g && Number(g.defaultStorageQuotaKB) > maxGroupQuota) maxGroupQuota = Number(g.defaultStorageQuotaKB);
+    });
+    if (maxGroupQuota > 0) return maxGroupQuota;
+    const role = resolveUserRole(user);
+    return Number(role.defaultQuotaKB || DEFAULT_STORAGE_QUOTA_KB);
+  }
+
+  function computeStorageProfile(user, userGroupsList = null) {
+    const ws = (user && user.workspace && typeof user.workspace === "object") ? user.workspace : {};
+    const byteLen = (obj) => {
+      if (!obj) return 0;
+      try { return new Blob([JSON.stringify(obj)]).size; } catch (_) {
+        try { return JSON.stringify(obj).length; } catch (__) { return 0; }
+      }
+    };
+    const breakdown = {
+      calendar: byteLen(ws.schedule),
+      papers: byteLen(ws.papers),
+      cifs: byteLen(ws.structures),
+      reports: byteLen(ws.expReportRows) + byteLen(ws.litReportRows) + byteLen(ws.weeklyReports) + byteLen(ws.weeklyReportDeck),
+      quizzes: byteLen(ws.dft_quiz_attempts),
+      tasks: byteLen(ws.tasks),
+      logs: byteLen(user?.activityLog)
+    };
+    const totalBytes = Math.max(byteLen(ws) + breakdown.logs, Object.values(breakdown).reduce((a, b) => a + b, 0));
+    const usedKB = totalBytes / 1024;
+    const quotaKB = getEffectiveStorageQuotaKB(user, userGroupsList);
+    const pct = Math.min(100, Math.round((usedKB / Math.max(1, quotaKB)) * 100));
+    const label = totalBytes >= 1048576
+      ? `${(totalBytes / 1048576).toFixed(2)} MB`
+      : `${Math.max(0.1, usedKB).toFixed(1)} KB`;
+    return { totalBytes, usedKB, quotaKB, pct, label, breakdown };
+  }
+
+  // Computes current KST week Monday 00:00 -> Sunday 23:59 boundaries & quick compliance status
+  function getKstWeekBounds(dateObj = new Date()) {
+    const kstIso = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(dateObj);
+    const [y, m, d] = kstIso.split("-").map(Number);
+    const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+    const diffToMon = utcDay === 0 ? -6 : (1 - utcDay);
+    const mon = new Date(Date.UTC(y, m - 1, d + diffToMon));
+    const sun = new Date(Date.UTC(y, m - 1, d + diffToMon + 6));
+    const fmt = dt => `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+    return { todayIso: kstIso, mondayIso: fmt(mon), sundayIso: fmt(sun), dayOfWeek: utcDay };
+  }
+
+  function computeUserQuickCompliance(user, userGroupsList = null) {
+    const groups = Array.isArray(userGroupsList)
+      ? userGroupsList
+      : (typeof global.getGroupsForUserEmail === "function" && user?.email ? global.getGroupsForUserEmail(user.email) : []);
+    const { todayIso, mondayIso, sundayIso, dayOfWeek } = getKstWeekBounds();
+
+    if (isUserOnLeaveToday(user, todayIso)) {
+      return { status: "Excused", label: "Excused", badgeClass: "badge-blue", rowsThisWeek: 0, totalRows: 0 };
+    }
+
+    // Check if any group has weekly reporting enabled (default true for groups with enabled !== false if user belongs to a lab group)
+    const activeRuleGroup = groups.find(g => g && g.groupReportConfig && g.groupReportConfig.enabled) || groups[0] || null;
+    const rule = (activeRuleGroup && activeRuleGroup.groupReportConfig) || { enabled: true, deadlineDay: 5, deadlineTimeKst: "17:00", leadHours: 24, minRows: 1 };
+    if (activeRuleGroup && activeRuleGroup.groupReportConfig && activeRuleGroup.groupReportConfig.enabled === false) {
+      return { status: "Exempt", label: "No Schedule", badgeClass: "badge-slate", rowsThisWeek: 0, totalRows: 0 };
+    }
+
+    const ws = (user && user.workspace && typeof user.workspace === "object") ? user.workspace : {};
+    const expRows = Array.isArray(ws.expReportRows) ? ws.expReportRows : [];
+    const litRows = Array.isArray(ws.litReportRows) ? ws.litReportRows : [];
+    const savedDecks = Array.isArray(ws.weeklyReports) ? ws.weeklyReports : [];
+    const totalRows = expRows.length + litRows.length;
+
+    const extractRowIso = (row) => {
+      if (!row || typeof row !== "object") return "";
+      const candidates = [row.date, row.updatedAt, row.updated_at, row.createdAt, row.created_at, row.submittedAt, row.weekDate];
+      for (const c of candidates) {
+        if (!c) continue;
+        const m = String(c).match(/(\d{4}-\d{2}-\d{2})/);
+        if (m) return m[1];
+      }
+      if (row.updatedAtMs) {
+        try {
+          return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Number(row.updatedAtMs)));
+        } catch (_) {}
+      }
+      return "";
+    };
+
+    let rowsThisWeek = 0;
+    [...expRows, ...litRows].forEach(r => {
+      const iso = extractRowIso(r);
+      if (iso && iso >= mondayIso && iso <= sundayIso) rowsThisWeek++;
+    });
+    savedDecks.forEach(d => {
+      const iso = extractRowIso(d);
+      if (iso && iso >= mondayIso && iso <= sundayIso) rowsThisWeek++;
+    });
+
+    // Also inspect user's activityLog for weekly report updates during the current KST week
+    const logs = Array.isArray(user?.activityLog) ? user.activityLog : [];
+    const loggedReportThisWeek = logs.some(l => {
+      if (!l) return false;
+      const cat = `${l.category || ""} ${l.action || ""}`.toLowerCase();
+      if (!/(report|weekly|slide|deck)/i.test(cat)) return false;
+      const iso = extractRowIso({ date: l.timestamp, updatedAtMs: l.timestampMs });
+      return Boolean(iso && iso >= mondayIso && iso <= sundayIso);
+    });
+
+    if (rowsThisWeek === 0 && loggedReportThisWeek) {
+      rowsThisWeek = Math.max(1, totalRows);
+    }
+
+    const minRows = Math.max(1, Number(rule.minRows || 1));
+    if (rowsThisWeek >= minRows) {
+      return { status: "Submitted", label: "Submitted ✓", badgeClass: "badge-green", rowsThisWeek, totalRows };
+    }
+
+    // Compare current KST day/time against group's deadlineDay (1=Mon..7=Sun) & deadlineTimeKst
+    const curDow1to7 = dayOfWeek === 0 ? 7 : dayOfWeek;
+    const deadlineDow = Number(rule.deadlineDay || 5); // Default Friday
+    const [dlH, dlM] = String(rule.deadlineTimeKst || "17:00").split(":").map(n => parseInt(n, 10) || 0);
+    const curMins = typeof global.getKstCurrentMinutes === "function" ? global.getKstCurrentMinutes() : 12 * 60;
+    const dlMins = dlH * 60 + dlM;
+    const hoursUntilDeadline = ((deadlineDow - curDow1to7) * 24) + ((dlMins - curMins) / 60);
+
+    if (hoursUntilDeadline < 0) {
+      return { status: "Overdue", label: "Overdue ⚠", badgeClass: "badge-rose", rowsThisWeek, totalRows, hoursUntilDeadline };
+    }
+    if (hoursUntilDeadline <= Number(rule.leadHours || 24)) {
+      return { status: "Due Soon", label: "Due Soon ⏳", badgeClass: "badge-amber", rowsThisWeek, totalRows, hoursUntilDeadline };
+    }
+    return { status: "Missing", label: "Pending", badgeClass: "badge-slate", rowsThisWeek, totalRows, hoursUntilDeadline };
+  }
+
+  // ---------- 9. Unsynced Changes Tracker & Admin Governance Audit Log ----------
+  const _unsyncedChanges = [];
+
+  function markUnsynced(label = "Admin update") {
+    _unsyncedChanges.push({ label: String(label), atMs: Date.now() });
+    _updateUnsyncedUiBadge();
+  }
+
+  function clearUnsynced() {
+    _unsyncedChanges.length = 0;
+    _updateUnsyncedUiBadge();
+  }
+
+  function getUnsyncedState() {
+    return {
+      count: _unsyncedChanges.length,
+      items: [..._unsyncedChanges]
+    };
+  }
+
+  function _updateUnsyncedUiBadge() {
+    const syncBtn = document.getElementById("aum-sync-btn");
+    const pill = document.getElementById("aum-unsynced-pill");
+    const cnt = _unsyncedChanges.length;
+    if (syncBtn) {
+      syncBtn.innerHTML = cnt > 0 ? `☁️ Sync <span class="aum-sync-count">${cnt}</span>` : "☁️ Sync";
+      syncBtn.classList.toggle("is-dirty", cnt > 0);
+      syncBtn.title = cnt > 0
+        ? `${cnt} unsynced change${cnt === 1 ? "" : "s"} — Click to sync data.json to GitHub Cloud`
+        : "Sync all changes to GitHub data.json";
+    }
+    if (pill) {
+      if (cnt > 0) {
+        pill.style.display = "inline-flex";
+        pill.textContent = `● ${cnt} unsynced change${cnt === 1 ? "" : "s"}`;
+      } else {
+        pill.style.display = "none";
+      }
+    }
+  }
+
+  function loadAdminAuditLog() {
+    let list = [];
+    if (global.STATE && global.STATE.masterData && Array.isArray(global.STATE.masterData.admin_audit_log)) {
+      list = [...global.STATE.masterData.admin_audit_log];
+    } else {
+      try {
+        const raw = localStorage.getItem(AUDIT_LOG_LS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) list = parsed;
+        }
+      } catch (_) {}
+    }
+    return list;
+  }
+
+  function appendAdminAuditLog(entry) {
+    const nowStr = typeof global.getGmt9NowStr === "function" ? global.getGmt9NowStr() : new Date().toISOString();
+    const actor = (global.STATE && global.STATE.auth && global.STATE.auth.email) || "lamvt.skku@gmail.com";
+    const rec = {
+      id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowStr,
+      timestampMs: Date.now(),
+      actor,
+      category: String(entry?.category || "Governance"),
+      action: String(entry?.action || "Admin Action"),
+      target: String(entry?.target || ""),
+      detail: String(entry?.detail || "")
+    };
+    const list = loadAdminAuditLog();
+    list.unshift(rec);
+    const trimmed = list.slice(0, 300);
+    if (global.STATE) {
+      if (!global.STATE.masterData) global.STATE.masterData = {};
+      global.STATE.masterData.admin_audit_log = trimmed;
+    }
+    try { localStorage.setItem(AUDIT_LOG_LS_KEY, JSON.stringify(trimmed)); } catch (_) {}
+    return rec;
+  }
+
+  global.UserRbacEngine = {
+    PERMISSION_GROUPS,
+    ALL_PERMISSION_KEYS,
+    BUILTIN_ROLES,
+    ROLE_ORDER,
+    DEFAULT_STORAGE_QUOTA_KB,
+    loadCustomRoles,
+    saveCustomRoles,
+    getAllRoles,
+    getRolesList,
+    createOrUpdateCustomRole,
+    deleteCustomRole,
+    inferRoleIdFromLegacy,
+    resolveUserRole,
+    evaluateUserPermissions,
+    getKstTodayIsoSafe,
+    isUserOnLeaveToday,
+    getEffectiveAccountStatus,
+    checkLoginAllowed,
+    checkAdminSafetyGuardrail,
+    getEffectiveStorageQuotaKB,
+    computeStorageProfile,
+    getKstWeekBounds,
+    computeUserQuickCompliance,
+    markUnsynced,
+    clearUnsynced,
+    getUnsyncedState,
+    updateUnsyncedUiBadge: _updateUnsyncedUiBadge,
+    loadAdminAuditLog,
+    appendAdminAuditLog
+  };
+})(typeof window !== "undefined" ? window : globalThis);

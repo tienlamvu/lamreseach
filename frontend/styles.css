@@ -35994,4 +35994,443 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   transition: background 0.35s ease;
 }
 
+/* ============================================================================
+   v384 Pro User Accounts & Workspace Manager — Phase 1 (RBAC, Dual View, Bulk)
+   ============================================================================ */
+.aum-unsynced-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  white-space: nowrap;
+}
+#aum-sync-btn.is-dirty {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #92400e;
+  font-weight: 700;
+}
+.aum-sync-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #b45309;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  margin-left: 3px;
+}
+.aum-kpi-chip.is-active-kpi {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.12);
+}
+.aum-view-toggle {
+  display: inline-flex;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.aum-view-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.2px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.aum-view-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+.aum-pro-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.aum-facet-sel {
+  width: auto !important;
+  min-width: 118px;
+  max-width: 175px;
+  padding: 4px 8px !important;
+  font-size: 11.5px !important;
+  height: 28px;
+}
+.aum-table-search-inline {
+  margin-left: auto;
+}
+.aum-col-picker-pop {
+  position: absolute;
+  right: 0;
+  top: 32px;
+  z-index: 40;
+  width: 185px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 9px 10px;
+  box-shadow: 0 10px 26px rgba(28, 22, 16, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.aum-col-chk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.aum-bulk-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aum-bulk-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--primary-border);
+  border-radius: 7px;
+}
+.aum-table-view-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-card);
+  padding: 10px 16px 14px;
+}
+.aum-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+.aum-dir-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: var(--bg-card);
+}
+.aum-dir-table th {
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-weight: 700;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1.5px solid var(--border-strong);
+  white-space: nowrap;
+  font-size: 11.4px;
+}
+.aum-th-sort {
+  cursor: pointer;
+  user-select: none;
+}
+.aum-th-sort:hover {
+  color: var(--primary-hover);
+  background: var(--primary-tint);
+}
+.aum-dir-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: middle;
+}
+.aum-dir-table .badge {
+  white-space: nowrap !important;
+}
+#admin-user-sort-select {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.aum-tabs {
+  gap: 4px !important;
+}
+.aum-tab-btn {
+  padding: 5px 8px !important;
+  font-size: 11.4px !important;
+  gap: 4px !important;
+}
+.aum-dir-table tbody tr:hover {
+  background: var(--bg-subtle);
+}
+.aum-dir-table tbody tr.is-restricted-row {
+  background: #fef2f2;
+}
+.aum-quota-track {
+  width: 100%;
+  height: 5px;
+  background: #ede5d8;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 3px;
+}
+.aum-quota-track.inline {
+  display: inline-block;
+  width: 58px;
+  margin-top: 0;
+  vertical-align: middle;
+}
+.aum-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+.aum-status-dot.leave {
+  background: #2563eb;
+}
+.aum-status-dot.pending {
+  background: #d97706;
+}
+.aum-status-dot.expired,
+.aum-status-dot.archived {
+  background: #64748b;
+}
+.aum-pro-meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-color);
+  font-size: 11.4px;
+  color: var(--text-secondary);
+}
+.aum-rbac-header-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 11px 13px;
+  margin-bottom: 12px;
+}
+.aum-rbac-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 1040px) {
+  .aum-rbac-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.aum-rbac-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.aum-rbac-field label {
+  font-size: 10.8px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.aum-rbac-role-summary {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.6px;
+  color: var(--text-secondary);
+}
+.aum-perm-matrix-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aum-perm-section {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-card);
+}
+.aum-perm-sec-hd {
+  padding: 7px 12px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12.2px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+.aum-perm-rows {
+  display: flex;
+  flex-direction: column;
+}
+.aum-perm-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.aum-perm-row:last-child {
+  border-bottom: none;
+}
+.aum-perm-row.has-override {
+  background: #fffbeb;
+}
+.aum-perm-info {
+  min-width: 0;
+  flex: 1;
+}
+.aum-perm-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12.4px;
+  color: var(--text-main);
+}
+.aum-perm-desc {
+  font-size: 11.2px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.aum-perm-origin {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+}
+.aum-perm-origin.is-role {
+  background: #f1ebe0;
+  color: #57534e;
+}
+.aum-perm-origin.is-group {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.aum-perm-origin.is-override {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+.aum-perm-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.aum-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.6px;
+  font-weight: 700;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.aum-switch input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+}
+.aum-roles-grid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 14px;
+}
+@media (max-width: 800px) {
+  .aum-roles-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.aum-role-list-card {
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  cursor: pointer;
+}
+.aum-role-list-card.active {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+}
+.aum-acr-perms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.aum-acr-perm-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  font-size: 11.4px;
+}
+.aum-agm-kpis-strip {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 11.6px;
+  color: var(--text-secondary);
+}
+.aum-agm-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+.aum-agm-perms-details {
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--bg-card);
+  padding: 7px 11px;
+}
+.aum-agm-perms-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary-hover);
+}
+.aum-agm-perms-grid {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.aum-agm-perm-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.4px;
+  padding: 4px 7px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+}
+
 
