@@ -36363,10 +36363,16 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
   border-radius: 8px;
   background: var(--bg-subtle);
   cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.aum-role-list-card:hover {
+  border-color: var(--primary);
+  background: var(--bg-card);
 }
 .aum-role-list-card.active {
   border-color: var(--primary);
   background: var(--primary-tint);
+  box-shadow: 0 0 0 1px var(--primary);
 }
 .aum-acr-perms-grid {
   display: grid;

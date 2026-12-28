@@ -1279,9 +1279,16 @@
 
   // ---------- 7. Custom Role Creator Modal (#aum-custom-roles-modal) ----------
 
-  function openAumCustomRolesModal() {
+  function openAumCustomRolesModal(initialRoleId = null) {
     if (!requireStrictAdminAuth()) return;
-    AUM_PRO_STATE.editingCustomRoleId = null;
+    const rbac = _rbac();
+    const all = rbac ? rbac.getAllRoles() : {};
+    if (initialRoleId && all[initialRoleId]) {
+      AUM_PRO_STATE.editingCustomRoleId = initialRoleId;
+    } else if (!AUM_PRO_STATE.editingCustomRoleId || !all[AUM_PRO_STATE.editingCustomRoleId]) {
+      // Default to selecting "phd_student" so user sees clickable editable role templates immediately
+      AUM_PRO_STATE.editingCustomRoleId = all.phd_student ? "phd_student" : (Object.keys(all)[0] || null);
+    }
     renderAumCustomRolesModal();
     document.getElementById("aum-custom-roles-modal")?.classList.add("open");
   }
@@ -1291,9 +1298,20 @@
     const rbac = _rbac();
     if (!body || !rbac) return;
     const roles = rbac.getRolesList();
+    const roleMemberCounts = {};
+    Object.values((global.STATE && global.STATE.usersRegistry) || {}).forEach(u => {
+      if (!u) return;
+      const rid = rbac.resolveUserRole(u).id;
+      roleMemberCounts[rid] = (roleMemberCounts[rid] || 0) + 1;
+    });
     const editRole = AUM_PRO_STATE.editingCustomRoleId ? rbac.getAllRoles()[AUM_PRO_STATE.editingCustomRoleId] : null;
     const perms = editRole ? editRole.permissions : { ...rbac.BUILTIN_ROLES.ms_student.permissions };
+    const isSuperAdmin = Boolean(editRole && editRole.id === "super_admin");
+    const isBuiltIn = Boolean(editRole && editRole.isSystem);
+    const isCreatingNew = !editRole;
+    const editMemberCount = editRole ? (roleMemberCounts[editRole.id] || 0) : 0;
 
+    const prevListScroll = document.getElementById("aum-roles-scroll-list")?.scrollTop || 0;
     body.innerHTML = `
       <div class="aum-roles-grid">
         <div class="aum-roles-list-col">
@@ -1301,24 +1319,39 @@
             <strong style="font-size:12.5px;">Lab Role Hierarchy (${roles.length})</strong>
             <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="AUM_PRO_STATE.editingCustomRoleId=null; renderAumCustomRolesModal();">+ New Role</button>
           </div>
-          <div style="display:flex; flex-direction:column; gap:6px; max-height:430px; overflow-y:auto;">
-            ${roles.map(r => `
-              <div class="aum-role-list-card ${AUM_PRO_STATE.editingCustomRoleId === r.id ? "active" : ""}" onclick="${r.isSystem ? "" : `AUM_PRO_STATE.editingCustomRoleId='${_esc(r.id)}'; renderAumCustomRolesModal();`}">
+          <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">Click any role below to inspect &amp; customize its default permissions:</div>
+          <div id="aum-roles-scroll-list" style="display:flex; flex-direction:column; gap:6px; max-height:430px; overflow-y:auto; padding-right:2px;">
+            ${roles.map(r => {
+              const cnt = roleMemberCounts[r.id] || 0;
+              return `
+              <div class="aum-role-list-card ${AUM_PRO_STATE.editingCustomRoleId === r.id ? "active" : ""}" onclick="AUM_PRO_STATE.editingCustomRoleId='${_esc(r.id)}'; renderAumCustomRolesModal();">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                   <span class="badge badge-${_esc(r.color)}" style="font-size:10.8px;">${_esc(r.label)}</span>
-                  <span style="font-size:10.5px; color:var(--text-muted);">${r.isSystem ? "Built-in" : "Custom"} · ${r.defaultQuotaKB} KB</span>
+                  <span style="font-size:10.5px; color:var(--text-muted); white-space:nowrap;">
+                    ${r.isSystem ? (r.isCustomized ? `<strong style="color:var(--primary-hover);">Customized</strong>` : "Built-in") : "Custom"} · ${r.defaultQuotaKB} KB
+                  </span>
                 </div>
                 <div style="font-size:11.2px; color:var(--text-secondary); margin-top:4px; line-height:1.35;">${_esc(r.description)}</div>
+                ${cnt > 0 ? `<div style="font-size:10.5px; color:var(--primary-hover); font-weight:600; margin-top:4px;">👥 ${cnt} assigned member${cnt === 1 ? "" : "s"}</div>` : ""}
               </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
         </div>
         <div class="aum-roles-form-col">
-          <h4 style="margin:0 0 10px; font-size:14px; color:var(--text-main);">${editRole ? `✏️ Edit Custom Role — ${_esc(editRole.label)}` : "➕ Create Custom Academic Role"}</h4>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <h4 style="margin:0; font-size:14.2px; color:var(--text-main);">
+              ${isCreatingNew ? "➕ Create Custom Academic Role" : `✏️ Edit Role Template — ${_esc(editRole.label)}`}
+            </h4>
+            <div style="display:flex; align-items:center; gap:6px;">
+              ${!isCreatingNew ? `<span class="badge badge-blue" style="font-size:10.5px;">👥 ${editMemberCount} member${editMemberCount === 1 ? "" : "s"}</span>` : ""}
+              ${isBuiltIn ? `<span class="badge ${editRole.isCustomized ? "badge-amber" : "badge-slate"}" style="font-size:10.5px;">${editRole.isCustomized ? "Built-in · Customized" : "Built-in Preset (Editable)"}</span>` : ""}
+            </div>
+          </div>
           <div class="form-grid" style="gap:9px;">
             <div class="form-group" style="margin:0;">
               <label>Role Name *</label>
-              <input type="text" id="acr-label" value="${_esc(editRole?.label || "")}" placeholder="e.g. Visiting PhD / Lab Technician" />
+              <input type="text" id="acr-label" value="${_esc(editRole?.label || "")}" ${isSuperAdmin ? "readonly title='Super Admin label is locked for safety'" : ""} placeholder="e.g. Visiting PhD / Lab Technician" />
             </div>
             <div class="form-group" style="margin:0;">
               <label>Badge Color</label>
@@ -1333,42 +1366,88 @@
               <input type="number" id="acr-quota" min="64" max="20480" step="64" value="${editRole?.defaultQuotaKB || 512}" />
             </div>
             <div class="form-group" style="margin:0;">
-              <label>Hierarchy Rank (1–95)</label>
-              <input type="number" id="acr-rank" min="1" max="95" value="${editRole?.rank || 45}" />
+              <label>Hierarchy Rank (1–${isSuperAdmin ? "100" : "95"})</label>
+              <input type="number" id="acr-rank" min="1" max="${isSuperAdmin ? "100" : "95"}" value="${editRole?.rank || 45}" ${isSuperAdmin ? "disabled" : ""} />
             </div>
             <div class="form-group full" style="margin:0;">
               <label>Description</label>
               <input type="text" id="acr-desc" value="${_esc(editRole?.description || "")}" placeholder="Short summary of responsibilities and default tool access..." />
             </div>
           </div>
-          <div style="margin-top:10px; font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:6px;">Default Module Permissions</div>
-          <div class="aum-acr-perms-grid">
-            ${rbac.PERMISSION_GROUPS.flatMap(g => g.items).map(item => `
-              <div class="aum-acr-perm-item">
-                <span>${_esc(item.label)}</span>
-                ${item.type === "bool"
-                  ? `<input type="checkbox" data-acr-perm="${item.key}" ${perms[item.key] ? "checked" : ""} />`
-                  : `<select data-acr-perm="${item.key}" class="aum-select" style="width:128px; font-size:11px;">
-                      ${item.options.map(o => `<option value="${_esc(o.value)}" ${perms[item.key] === o.value ? "selected" : ""}>${_esc(o.label)}</option>`).join("")}
-                    </select>`
-                }
-              </div>
-            `).join("")}
+          <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+            <span style="font-size:12px; font-weight:700; color:var(--text-main);">Default Module Permissions (Inherited by all members with this role)</span>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);">
-            ${editRole ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteAumCustomRole('${_esc(editRole.id)}')">🗑️ Delete Role</button>` : `<span></span>`}
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveAumCustomRoleFromModal()">💾 Save Custom Role</button>
+          ${isSuperAdmin ? `<div style="font-size:11.2px; color:#92400e; background:#fffbeb; border:1px solid #fcd34d; border-radius:7px; padding:6px 9px; margin-bottom:7px;">🛡️ Super Admin always retains Data Export &amp; Global <code>data.json</code> Sync rights to prevent accidental self-lockout.</div>` : ""}
+          <div class="aum-acr-perms-grid">
+            ${rbac.PERMISSION_GROUPS.flatMap(g => g.items).map(item => {
+              const lockCore = isSuperAdmin && (item.key === "data_export" || item.key === "data_global_sync");
+              return `
+                <div class="aum-acr-perm-item">
+                  <span>${_esc(item.label)}</span>
+                  ${item.type === "bool"
+                    ? `<input type="checkbox" data-acr-perm="${item.key}" ${perms[item.key] ? "checked" : ""} ${lockCore ? "disabled title='Locked ON for Super Admin'" : ""} />`
+                    : `<select data-acr-perm="${item.key}" class="aum-select" style="width:128px; font-size:11px;">
+                        ${item.options.map(o => `<option value="${_esc(o.value)}" ${perms[item.key] === o.value ? "selected" : ""}>${_esc(o.label)}</option>`).join("")}
+                      </select>`
+                  }
+                </div>
+              `;
+            }).join("")}
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color); flex-wrap:wrap; gap:8px;">
+            ${isBuiltIn
+              ? (editRole.isCustomized
+                  ? `<button type="button" class="btn btn-outline btn-sm" onclick="resetAumBuiltInRole('${_esc(editRole.id)}')">↺ Reset to Built-in Default</button>`
+                  : `<span style="font-size:11.2px; color:var(--text-muted);">Edit any permission above and click Save to customize this built-in role.</span>`)
+              : (editRole
+                  ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteAumCustomRole('${_esc(editRole.id)}')">🗑️ Delete Role</button>`
+                  : `<span></span>`)
+            }
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAumCustomRoleFromModal()">
+              ${isCreatingNew ? "💾 Create Custom Role" : (isBuiltIn ? "💾 Save Role Changes" : "💾 Save Custom Role")}
+            </button>
           </div>
         </div>
       </div>
     `;
+    const listEl = document.getElementById("aum-roles-scroll-list");
+    if (listEl) {
+      if (prevListScroll > 0) listEl.scrollTop = prevListScroll;
+      const activeCard = listEl.querySelector(".aum-role-list-card.active");
+      if (activeCard && typeof activeCard.scrollIntoView === "function") {
+        activeCard.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+
+  function resetAumBuiltInRole(roleId) {
+    const rbac = _rbac();
+    if (!rbac) return;
+    if (!confirm("Restore this built-in academic role to its factory default permissions and storage quota?")) return;
+    rbac.resetBuiltInRoleToDefault(roleId);
+    const restored = rbac.getAllRoles()[roleId];
+    if (restored && global.STATE && global.STATE.usersRegistry) {
+      let touched = false;
+      Object.values(global.STATE.usersRegistry).forEach(u => {
+        if (u && u.roleId === roleId && u.academicRole !== restored.label) {
+          u.academicRole = restored.label;
+          u.updatedAtMs = Date.now();
+          touched = true;
+        }
+      });
+      if (touched && typeof global.persistUsersRegistryLocal === "function") global.persistUsersRegistryLocal();
+    }
+    if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+    renderAumCustomRolesModal();
+    renderAdminUsersDirectoryPro();
+    _toast("↺ Restored built-in role to default permissions.", "info");
   }
 
   function saveAumCustomRoleFromModal() {
     const rbac = _rbac();
     if (!rbac) return;
     const label = (document.getElementById("acr-label")?.value || "").trim();
-    if (!label) { _toast("Please enter a Custom Role Name.", "warn"); return; }
+    if (!label) { _toast("Please enter a Role Name.", "warn"); return; }
     const perms = {};
     document.querySelectorAll("[data-acr-perm]").forEach(el => {
       const k = el.dataset.acrPerm;
@@ -1383,10 +1462,27 @@
       description: document.getElementById("acr-desc")?.value || "",
       permissions: perms
     });
+    let affectedMembers = 0;
+    if (global.STATE && global.STATE.usersRegistry) {
+      let labelSynced = false;
+      Object.values(global.STATE.usersRegistry).forEach(u => {
+        if (!u) return;
+        if (rbac.resolveUserRole(u).id === saved.id) {
+          affectedMembers++;
+          if (u.roleId === saved.id && u.academicRole !== saved.label) {
+            u.academicRole = saved.label;
+            u.updatedAtMs = Date.now();
+            labelSynced = true;
+          }
+        }
+      });
+      if (labelSynced && typeof global.persistUsersRegistryLocal === "function") global.persistUsersRegistryLocal();
+    }
+    if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
     AUM_PRO_STATE.editingCustomRoleId = saved.id;
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
-    _toast(`🛡️ Saved custom role "${saved.label}".`, "success");
+    _toast(`🛡️ Saved "${saved.label}" — inherited by ${affectedMembers} member${affectedMembers === 1 ? "" : "s"}! Click ☁️ Sync to publish.`, "success");
   }
 
   function deleteAumCustomRole(roleId) {
@@ -1394,6 +1490,8 @@
     if (!rbac) return;
     if (!confirm("Delete this custom role? Any assigned members will fall back to M.S. Student.")) return;
     rbac.deleteCustomRole(roleId);
+    if (typeof global.persistUsersRegistryLocal === "function") global.persistUsersRegistryLocal();
+    if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
     AUM_PRO_STATE.editingCustomRoleId = null;
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
@@ -1647,6 +1745,7 @@
   global.openAumCustomRolesModal = openAumCustomRolesModal;
   global.renderAumCustomRolesModal = renderAumCustomRolesModal;
   global.saveAumCustomRoleFromModal = saveAumCustomRoleFromModal;
+  global.resetAumBuiltInRole = resetAumBuiltInRole;
   global.deleteAumCustomRole = deleteAumCustomRole;
   global.aumUpdateGroupDraftPerm = aumUpdateGroupDraftPerm;
 

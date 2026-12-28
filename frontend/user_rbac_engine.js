@@ -330,9 +330,37 @@
   function getAllRoles() {
     const custom = loadCustomRoles();
     const map = {};
-    ROLE_ORDER.forEach(id => { map[id] = BUILTIN_ROLES[id]; });
+    // 1) Built-in roles (with optional Admin-saved customizations merged cleanly on top!)
+    ROLE_ORDER.forEach(id => {
+      const base = BUILTIN_ROLES[id];
+      const ov = custom[id];
+      if (ov && typeof ov === "object") {
+        const mergedPerms = { ...base.permissions, ...(ov.permissions || {}) };
+        // Safety guardrail: Super Admin always retains core export & global sync governance rights
+        if (id === "super_admin") {
+          mergedPerms.data_export = true;
+          mergedPerms.data_global_sync = true;
+        }
+        map[id] = {
+          ...base,
+          label: String(ov.label || base.label),
+          shortLabel: String(ov.shortLabel || ov.label || base.shortLabel).slice(0, 20),
+          rank: id === "super_admin" ? 100 : Number(ov.rank || base.rank),
+          color: ov.color || base.color,
+          isSystem: true,
+          isCustomized: true,
+          isAdminRole: base.isAdminRole,
+          description: String(ov.description !== undefined ? ov.description : base.description),
+          defaultQuotaKB: Math.max(64, Number(ov.defaultQuotaKB || base.defaultQuotaKB)),
+          permissions: mergedPerms
+        };
+      } else {
+        map[id] = { ...base, isCustomized: false, permissions: { ...base.permissions } };
+      }
+    });
+    // 2) Pure custom roles created by Admin
     Object.entries(custom).forEach(([id, r]) => {
-      if (!r || !r.label) return;
+      if (BUILTIN_ROLES[id] || !r || !r.label) return;
       map[id] = {
         id,
         label: String(r.label),
@@ -340,6 +368,7 @@
         rank: Number(r.rank || 45),
         color: r.color || "slate",
         isSystem: false,
+        isCustomized: false,
         isAdminRole: Boolean(r.isAdminRole),
         description: String(r.description || "Custom academic role"),
         defaultQuotaKB: Math.max(64, Number(r.defaultQuotaKB || DEFAULT_STORAGE_QUOTA_KB)),
@@ -361,7 +390,35 @@
     if (!label) throw new Error("Role name is required.");
     const custom = loadCustomRoles();
     let id = String(roleDef?.id || "").trim();
-    if (!id || BUILTIN_ROLES[id]) {
+    const isBuiltIn = Boolean(id && BUILTIN_ROLES[id]);
+
+    if (isBuiltIn) {
+      const base = BUILTIN_ROLES[id];
+      const nextPerms = { ...base.permissions, ...(roleDef?.permissions || {}) };
+      if (id === "super_admin") {
+        nextPerms.data_export = true;
+        nextPerms.data_global_sync = true;
+      }
+      custom[id] = {
+        id,
+        label: id === "super_admin" ? base.label : (label || base.label),
+        shortLabel: id === "super_admin" ? base.shortLabel : String(roleDef?.shortLabel || label || base.shortLabel).slice(0, 20),
+        rank: id === "super_admin" ? 100 : Number(roleDef?.rank || base.rank),
+        color: roleDef?.color || base.color,
+        isSystem: true,
+        isAdminRole: base.isAdminRole,
+        description: String(roleDef?.description || "").trim() || base.description,
+        defaultQuotaKB: Math.max(64, Number(roleDef?.defaultQuotaKB || base.defaultQuotaKB)),
+        permissions: nextPerms,
+        updatedAtMs: Date.now()
+      };
+      saveCustomRoles(custom);
+      markUnsynced(`Updated built-in role "${custom[id].label}"`);
+      appendAdminAuditLog({ category: "RBAC", action: "Customized Role Template", detail: `Updated permissions & defaults for "${custom[id].label}" (${id}).` });
+      return getAllRoles()[id];
+    }
+
+    if (!id) {
       const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 22) || "role";
       id = `custom_${slug}_${Date.now().toString(36).slice(-3)}`;
     }
@@ -381,7 +438,19 @@
     saveCustomRoles(custom);
     markUnsynced(`Saved custom role "${label}"`);
     appendAdminAuditLog({ category: "RBAC", action: "Saved Custom Role", detail: `Configured custom role "${label}" (${id}).` });
-    return custom[id];
+    return getAllRoles()[id];
+  }
+
+  function resetBuiltInRoleToDefault(roleId) {
+    if (!roleId || !BUILTIN_ROLES[roleId]) return false;
+    const custom = loadCustomRoles();
+    if (!custom[roleId]) return false;
+    const lbl = BUILTIN_ROLES[roleId].label;
+    delete custom[roleId];
+    saveCustomRoles(custom);
+    markUnsynced(`Reset role "${lbl}" to built-in default`);
+    appendAdminAuditLog({ category: "RBAC", action: "Reset Built-In Role", detail: `Restored "${lbl}" (${roleId}) to factory permission defaults.` });
+    return true;
   }
 
   function deleteCustomRole(roleId) {
@@ -845,6 +914,7 @@
     getAllRoles,
     getRolesList,
     createOrUpdateCustomRole,
+    resetBuiltInRoleToDefault,
     deleteCustomRole,
     inferRoleIdFromLegacy,
     resolveUserRole,

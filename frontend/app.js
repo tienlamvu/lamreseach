@@ -2898,8 +2898,9 @@ async function pullCloudDatabaseInstant(silent = true) {
       STATE.masterData.news_settings = cloudDb.news_settings;
       try { localStorage.setItem("matsci_news_settings_v1", JSON.stringify({ ...DEFAULT_NEWS_SETTINGS, ...cloudDb.news_settings })); } catch (e) {}
     }
-    if (cloudDb.custom_roles && typeof cloudDb.custom_roles === "object") {
-      STATE.masterData.custom_roles = { ...(STATE.masterData.custom_roles || {}), ...cloudDb.custom_roles };
+    const hasUnsyncedRbacLocal = Boolean(window.UserRbacEngine && window.UserRbacEngine.getUnsyncedState && window.UserRbacEngine.getUnsyncedState().count > 0);
+    if (!hasUnsyncedRbacLocal && cloudDb.custom_roles && typeof cloudDb.custom_roles === "object") {
+      STATE.masterData.custom_roles = { ...cloudDb.custom_roles };
       if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(STATE.masterData.custom_roles);
     }
     if (Array.isArray(cloudDb.admin_audit_log)) {
@@ -18268,6 +18269,8 @@ async function loadAllData() {
       ...(remoteDataLocal && Array.isArray(remoteDataLocal.news_special_issues) ? { news_special_issues: remoteDataLocal.news_special_issues } : {}),
       ...(remoteDataLocal && Array.isArray(remoteDataLocal.news_regular_issues) ? { news_regular_issues: remoteDataLocal.news_regular_issues } : {}),
       ...(remoteDataLocal && remoteDataLocal.news_settings ? { news_settings: remoteDataLocal.news_settings } : {}),
+      ...(remoteDataLocal && remoteDataLocal.custom_roles ? { custom_roles: remoteDataLocal.custom_roles } : (window.UserRbacEngine ? { custom_roles: window.UserRbacEngine.loadCustomRoles() } : {})),
+      ...(remoteDataLocal && Array.isArray(remoteDataLocal.admin_audit_log) ? { admin_audit_log: remoteDataLocal.admin_audit_log } : {}),
       ...(localRemoteExportMs && !isNaN(localRemoteExportMs) ? { _exported_at_ms: localRemoteExportMs } : {})
     };
     if (localRemoteNews) {
@@ -19131,6 +19134,8 @@ async function loadStaticFallbackData() {
     const prevMendDis = (STATE.masterData && Array.isArray(STATE.masterData.mendeley_dismissed)) ? STATE.masterData.mendeley_dismissed : (Array.isArray(STATE.mendeleyDismissed) ? STATE.mendeleyDismissed : []);
     const prevLabLog = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     const prevExportedAtMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
+    const prevCustomRoles = (STATE.masterData && STATE.masterData.custom_roles) || (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : {});
+    const prevAuditLog = (STATE.masterData && Array.isArray(STATE.masterData.admin_audit_log)) ? STATE.masterData.admin_audit_log : (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : []);
     STATE.masterData = {
       papers: JSON.parse(JSON.stringify(STATE.papers || [])),
       ref_collections: prevRefCols,
@@ -19146,6 +19151,8 @@ async function loadStaticFallbackData() {
       news_regular_issues: prevNewsRegularIssues,
       news_settings: prevNewsSettings,
       dft_lectures: prevDftLectures,
+      custom_roles: prevCustomRoles,
+      admin_audit_log: prevAuditLog,
       ...(prevExportedAtMs > 0 ? { _exported_at_ms: prevExportedAtMs } : {})
     };
   } else {
@@ -19259,6 +19266,8 @@ function saveStaticDb(options = {}) {
     const prevMendVault2 = (STATE.masterData && STATE.masterData.mendeley_cloud_vault) || null;
     const prevLabLog2 = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     const prevExportedAtMs2 = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
+    const prevCustomRoles2 = (STATE.masterData && STATE.masterData.custom_roles) || (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : {});
+    const prevAuditLog2 = (STATE.masterData && Array.isArray(STATE.masterData.admin_audit_log)) ? STATE.masterData.admin_audit_log : (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : []);
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
       ref_collections: Array.isArray(STATE.refCollections) ? STATE.refCollections : ((STATE.masterData && STATE.masterData.ref_collections) || []),
@@ -19275,6 +19284,8 @@ function saveStaticDb(options = {}) {
       news_settings: prevNewsSet2,
       dft_lectures: prevDft2,
       dft_quiz_attempts: prevDftAttempts2,
+      custom_roles: prevCustomRoles2,
+      admin_audit_log: prevAuditLog2,
       ...(prevExportedAtMs2 > 0 ? { _exported_at_ms: prevExportedAtMs2 } : {})
     };
 
