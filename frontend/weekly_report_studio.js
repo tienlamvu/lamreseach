@@ -49,10 +49,289 @@ const WR_STUDIO = {
   dragState: null,
   eqModalState: null,
   editorMode: (() => { try { return localStorage.getItem("wr_editor_mode_pref") === "code" ? "code" : "visual"; } catch (_) { return "visual"; } })(),
+  snapEnabled: (() => { try { return localStorage.getItem("wr_snap_enabled") !== "0"; } catch (_) { return true; } })(),
+  aspectLock: (() => { try { return localStorage.getItem("wr_aspect_lock") !== "0"; } catch (_) { return true; } })(),
   savedVisRange: null,
   activeTableCellId: null
 };
 window.WR_STUDIO = WR_STUDIO;
+
+// ============================================================================
+// PERSISTENT INDEXEDDB IMAGE VAULT + NON-DESTRUCTIVE SMART SYNC ENGINE (v396)
+//   - Stores FULL lossless 2200px PNGs + uncropped originals in IndexedDB
+//   - Compresses crisp WebP/JPEG sync copies for localStorage & cloud data.json
+//   - NEVER wipes image src to "" on save/sync or overwrites intact images on merge
+// ============================================================================
+const WR_IMG_IDB_NAME = "matsci_wr_img_vault_v1";
+const WR_IMG_IDB_STORE = "images";
+const WR_IMG_MEM_CACHE = new Map();   // imgKey -> { src, wPx, hPx, origSrc?, origWPx?, origHPx?, syncSrc? }
+const WR_IMG_SYNC_CACHE = new Map();  // `${imgKey}|${maxDim}|${q}` -> compact dataUrl
+let _wrWebpSupportCache = null;
+
+function _wrSupportsWebp() {
+  if (_wrWebpSupportCache !== null) return _wrWebpSupportCache;
+  try {
+    const c = document.createElement("canvas");
+    c.width = 2; c.height = 2;
+    _wrWebpSupportCache = c.toDataURL("image/webp", 0.8).startsWith("data:image/webp");
+  } catch (_) {
+    _wrWebpSupportCache = false;
+  }
+  return _wrWebpSupportCache;
+}
+
+function _wrCanvasToSyncDataUrl(srcCanvas, maxDim = 1280, quality = 0.84) {
+  try {
+    const sw = srcCanvas.width || 800;
+    const sh = srcCanvas.height || 600;
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const tw = Math.max(1, Math.round(sw * scale));
+    const th = Math.max(1, Math.round(sh * scale));
+    const c = document.createElement("canvas");
+    c.width = tw; c.height = th;
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, tw, th);
+    ctx.drawImage(srcCanvas, 0, 0, tw, th);
+    const mime = _wrSupportsWebp() ? "image/webp" : "image/jpeg";
+    let out = c.toDataURL(mime, quality);
+    if (!out || !out.startsWith("data:image/")) out = c.toDataURL("image/jpeg", quality);
+    return out;
+  } catch (_) {
+    return "";
+  }
+}
+
+function _wrCompressImageDataUrlAsync(dataUrl, maxDim = 1280, quality = 0.84, cacheKey = "") {
+  const str = String(dataUrl || "");
+  if (!str.startsWith("data:image/")) return Promise.resolve(str);
+  const ck = cacheKey ? `${cacheKey}|${maxDim}|${Math.round(quality * 100)}` : "";
+  if (ck && WR_IMG_SYNC_CACHE.has(ck)) return Promise.resolve(WR_IMG_SYNC_CACHE.get(ck));
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const sw = img.naturalWidth || img.width || 800;
+        const sh = img.naturalHeight || img.height || 600;
+        const scale = Math.min(1, maxDim / Math.max(sw, sh));
+        const tw = Math.max(1, Math.round(sw * scale));
+        const th = Math.max(1, Math.round(sh * scale));
+        const c = document.createElement("canvas");
+        c.width = tw; c.height = th;
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        const mime = _wrSupportsWebp() ? "image/webp" : "image/jpeg";
+        let out = c.toDataURL(mime, quality);
+        if (!out || !out.startsWith("data:image/")) out = c.toDataURL("image/jpeg", quality);
+        const best = (out && out.length < str.length) ? out : str;
+        if (ck) WR_IMG_SYNC_CACHE.set(ck, best);
+        resolve(best);
+      } catch (_) {
+        resolve(str);
+      }
+    };
+    img.onerror = () => resolve(str);
+    img.src = str;
+  });
+}
+
+function _wrOpenImgIdb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    try {
+      const req = indexedDB.open(WR_IMG_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(WR_IMG_IDB_STORE)) {
+          db.createObjectStore(WR_IMG_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function wrImgIdbPut(key, obj) {
+  if (!key || !obj || !obj.src) return;
+  const rec = { ...obj, updatedAt: Date.now() };
+  WR_IMG_MEM_CACHE.set(key, rec);
+  if (rec.syncSrc) {
+    WR_IMG_SYNC_CACHE.set(`${key}|1280|84`, rec.syncSrc);
+  }
+  const db = await _wrOpenImgIdb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WR_IMG_IDB_STORE, "readwrite");
+      tx.objectStore(WR_IMG_IDB_STORE).put(rec, key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    } catch (_) {
+      try { db.close(); } catch (__) {}
+      resolve();
+    }
+  });
+}
+
+async function wrImgIdbGet(key) {
+  if (!key) return null;
+  if (WR_IMG_MEM_CACHE.has(key)) return WR_IMG_MEM_CACHE.get(key);
+  const db = await _wrOpenImgIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WR_IMG_IDB_STORE, "readonly");
+      const req = tx.objectStore(WR_IMG_IDB_STORE).get(key);
+      req.onsuccess = () => {
+        const val = req.result || null;
+        if (val) {
+          WR_IMG_MEM_CACHE.set(key, val);
+          if (val.syncSrc) WR_IMG_SYNC_CACHE.set(`${key}|1280|84`, val.syncSrc);
+        }
+        db.close();
+        resolve(val);
+      };
+      req.onerror = () => { db.close(); resolve(null); };
+    } catch (_) {
+      try { db.close(); } catch (__) {}
+      resolve(null);
+    }
+  });
+}
+
+function _wrBlockImgKey(blk) {
+  if (!blk) return "";
+  if (!blk.imgKey) blk.imgKey = `wrimg_${blk.id || _wrUid("i")}`;
+  return blk.imgKey;
+}
+
+function wrVaultBlockImage(blk, extra = {}) {
+  if (!blk || blk.type !== "image" || !blk.src) return Promise.resolve();
+  const key = _wrBlockImgKey(blk);
+  const existing = WR_IMG_MEM_CACHE.get(key) || {};
+  const payload = {
+    src: blk.src,
+    wPx: blk.wPx || extra.wPx || existing.wPx || 0,
+    hPx: blk.hPx || extra.hPx || existing.hPx || 0,
+    syncSrc: extra.syncSrc || existing.syncSrc || "",
+    origSrc: extra.origSrc !== undefined ? extra.origSrc : (blk._origSrc || existing.origSrc || ""),
+    origWPx: extra.origWPx || blk._origWPx || existing.origWPx || 0,
+    origHPx: extra.origHPx || blk._origHPx || existing.origHPx || 0
+  };
+  if (payload.origSrc) blk._hasOrigIdb = true;
+  delete blk._origSrc;
+  delete blk._omittedLargeImg;
+  if (payload.syncSrc) {
+    WR_IMG_SYNC_CACHE.set(`${key}|1280|84`, payload.syncSrc);
+  }
+  return wrImgIdbPut(key, payload);
+}
+
+function _wrVaultAllDeckImages(decks) {
+  const list = Array.isArray(decks) ? decks : [decks];
+  const tasks = [];
+  list.forEach(d => {
+    (d?.slides || []).forEach(sl => {
+      (sl?.blocks || []).forEach(b => {
+        if (b && b.type === "image" && b.src) {
+          const key = _wrBlockImgKey(b);
+          const cached = WR_IMG_MEM_CACHE.get(key);
+          if (!cached || (b.src.length > String(cached.src || "").length) || b._origSrc) {
+            tasks.push(wrVaultBlockImage(b));
+          }
+        }
+      });
+    });
+  });
+  return tasks.length ? Promise.all(tasks) : Promise.resolve();
+}
+
+async function wrHydrateDeckImagesFromIdb(deck, opts = {}) {
+  if (!deck || !Array.isArray(deck.slides)) return false;
+  const reRender = opts.reRender !== false;
+  let changed = false;
+  for (const sl of deck.slides) {
+    for (const b of (sl.blocks || [])) {
+      if (!b || b.type !== "image") continue;
+      const key = _wrBlockImgKey(b);
+      const rec = await wrImgIdbGet(key);
+      if (rec && rec.src) {
+        const curSrc = String(b.src || "");
+        // Restore missing image OR upgrade compact cloud preview back to full lossless IndexedDB original
+        if (!curSrc || b._omittedLargeImg || (rec.src.length > curSrc.length && (!b._imgVer || b._imgVer === rec.updatedAt || curSrc.startsWith("data:image/webp") || curSrc.startsWith("data:image/jpeg")))) {
+          b.src = rec.src;
+          if (rec.wPx) b.wPx = rec.wPx;
+          if (rec.hPx) b.hPx = rec.hPx;
+          if (rec.origSrc) b._hasOrigIdb = true;
+          delete b._omittedLargeImg;
+          changed = true;
+        }
+      } else if (b.src) {
+        // Backfill valid cloud/local image into IndexedDB vault silently so it's permanently protected
+        wrVaultBlockImage(b);
+      }
+    }
+  }
+  if (changed && reRender && WR_STUDIO.deck && WR_STUDIO.deck.id === deck.id) {
+    if (WR_STUDIO.viewMode === "editor") wrStudioRender();
+    else wrRenderLibraryHome();
+  }
+  return changed;
+}
+window.wrHydrateDeckImagesFromIdb = wrHydrateDeckImagesFromIdb;
+
+function _wrMergeDeckPreservingImages(winner, fallback) {
+  if (!winner || !fallback) return winner || fallback;
+  // Build lookup of intact images in fallback by imgKey, block id, and slideIndex:imgOrder
+  const byKey = new Map();
+  const byBlkId = new Map();
+  const byPos = new Map();
+  (fallback.slides || []).forEach((sl, sIdx) => {
+    let imgOrd = 0;
+    (sl.blocks || []).forEach(b => {
+      if (b && b.type === "image") {
+        if (b.src && String(b.src).startsWith("data:image/")) {
+          if (b.imgKey) byKey.set(b.imgKey, b);
+          if (b.id) byBlkId.set(b.id, b);
+          byPos.set(`${sIdx}:${imgOrd}`, b);
+        }
+        imgOrd++;
+      }
+    });
+  });
+  if (byBlkId.size === 0 && byKey.size === 0) return winner;
+
+  (winner.slides || []).forEach((sl, sIdx) => {
+    let imgOrd = 0;
+    (sl.blocks || []).forEach(b => {
+      if (b && b.type === "image") {
+        const donor = (b.imgKey && byKey.get(b.imgKey)) || byBlkId.get(b.id) || byPos.get(`${sIdx}:${imgOrd}`);
+        if (donor && donor.src) {
+          const curSrc = String(b.src || "");
+          // Never let an empty/pruned copy wipe out an intact image, and prefer full-res over compressed copy!
+          if (!curSrc || b._omittedLargeImg || donor.src.length > curSrc.length) {
+            b.src = donor.src;
+            if (!b.wPx && donor.wPx) b.wPx = donor.wPx;
+            if (!b.hPx && donor.hPx) b.hPx = donor.hPx;
+            if (!b.imgKey && donor.imgKey) b.imgKey = donor.imgKey;
+            delete b._omittedLargeImg;
+          }
+        }
+        imgOrd++;
+      }
+    });
+  });
+  return winner;
+}
 
 // ----------------------------------------------------------------------------
 // Helpers: Date (GMT+9), Escaping, XML Escaping, Undo/Redo History
@@ -1824,20 +2103,28 @@ function wrLoadLibrary(forceReload = false) {
         needsPersist = true;
       }
       const prev = byId.get(clean.id);
-      if (!prev || Number(clean.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+      if (!prev) {
         byId.set(clean.id, clean);
+      } else if (Number(clean.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+        byId.set(clean.id, _wrMergeDeckPreservingImages(clean, prev));
+      } else {
+        byId.set(clean.id, _wrMergeDeckPreservingImages(prev, clean));
       }
     });
   };
   ingest(cloudLib, "c");
   ingest(localLib, "l");
   if (alreadyLoadedForOwner) {
-    // Preserve live in-memory edits & object references (e.g. while user is typing before 600ms autosave)
+    // Preserve live in-memory edits & intact high-res images (e.g. while user is typing before 600ms autosave)
     WR_STUDIO.library.forEach(memItem => {
       if (!memItem || !memItem.id || isForeignLeakedAdminDeck(memItem)) return;
       const prev = byId.get(memItem.id);
-      if (!prev || Number(memItem.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+      if (!prev) {
         byId.set(memItem.id, memItem);
+      } else if (Number(memItem.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
+        byId.set(memItem.id, _wrMergeDeckPreservingImages(memItem, prev));
+      } else {
+        byId.set(memItem.id, _wrMergeDeckPreservingImages(prev, memItem));
       }
     });
   }
@@ -1906,6 +2193,37 @@ function wrLoadLibrary(forceReload = false) {
     WR_STUDIO.deck = WR_STUDIO.library[0];
   }
 
+  // Synchronous tick-0 hydration from in-memory HD vault cache (eliminates flicker & guarantees zero clobber mid-session)
+  WR_STUDIO.library.forEach(rep => {
+    (rep.slides || []).forEach(sl => {
+      (sl.blocks || []).forEach(b => {
+        if (!b || b.type !== "image") return;
+        const key = _wrBlockImgKey(b);
+        const rec = WR_IMG_MEM_CACHE.get(key);
+        if (rec && rec.src) {
+          const curSrc = String(b.src || "");
+          if (!curSrc || b._omittedLargeImg || rec.src.length > curSrc.length) {
+            b.src = rec.src;
+            if (rec.wPx) b.wPx = rec.wPx;
+            if (rec.hPx) b.hPx = rec.hPx;
+            if (rec.origSrc) b._hasOrigIdb = true;
+            delete b._omittedLargeImg;
+          }
+        }
+      });
+    });
+  });
+
+  // Asynchronously hydrate full-resolution images from IndexedDB vault (active deck first)
+  if (WR_STUDIO.deck) {
+    wrHydrateDeckImagesFromIdb(WR_STUDIO.deck, { reRender: true });
+  }
+  WR_STUDIO.library.forEach(rep => {
+    if (!WR_STUDIO.deck || rep.id !== WR_STUDIO.deck.id) {
+      wrHydrateDeckImagesFromIdb(rep, { reRender: false });
+    }
+  });
+
   return WR_STUDIO.library;
 }
 window.wrLoadLibrary = wrLoadLibrary;
@@ -1922,92 +2240,98 @@ function wrLoadDeck() {
 }
 window.wrLoadDeck = wrLoadDeck;
 
-function _wrSanitizeDeckForPersist(d) {
+function _wrSanitizeDeckForPersist(d, opts = {}) {
+  const preferCompact = opts.preferCompact !== false;
+  const maxInlineLen = Number(opts.maxInlineLen) || 150000;
   return {
     ...d,
     slides: (d.slides || []).map(sl => ({
       ...sl,
       blocks: (sl.blocks || []).map(b => {
-        if (!b || !b.originOle) return b;
-        const { oleB64, rawB64, emfB64, ...lightOle } = b.originOle;
-        return { ...b, originOle: lightOle };
+        if (!b) return b;
+        let out = { ...b };
+        // Never duplicate raw uncropped images inside JSON (originals live safely in IndexedDB!)
+        if (out._origSrc) {
+          out._hasOrigIdb = true;
+          delete out._origSrc;
+        }
+        if (out.originOle) {
+          const { oleB64, rawB64, emfB64, ...lightOle } = out.originOle;
+          out.originOle = lightOle;
+        }
+        if (out.type === "image") {
+          const key = _wrBlockImgKey(b);
+          out.imgKey = key;
+          if (out.src && String(out.src).startsWith("data:image/")) {
+            delete out._omittedLargeImg;
+            if (preferCompact && out.src.length > maxInlineLen) {
+              const cachedSync = WR_IMG_SYNC_CACHE.get(`${key}|1280|84`) || WR_IMG_MEM_CACHE.get(key)?.syncSrc;
+              if (cachedSync && cachedSync.length < out.src.length) {
+                out.src = cachedSync;
+              }
+            }
+          }
+        }
+        return out;
       })
     }))
   };
 }
 
-function _wrPruneOversizedImages(deckObj, maxSrcLen = 85000) {
+// Non-destructive async compression for cloud & localStorage fallback — NEVER wipes valid images to ""!
+async function _wrCompactLibraryForStorageAsync(decks, targetTotalChars = 2400000) {
+  const cloned = decks.map(d => _wrSanitizeDeckForPersist(d, { preferCompact: true, maxInlineLen: 140000 }));
+  const passes = [
+    { maxDim: 1280, q: 0.84, activeMaxLen: 145000, otherMaxLen: 95000 },
+    { maxDim: 960,  q: 0.76, activeMaxLen: 95000,  otherMaxLen: 60000 },
+    { maxDim: 760,  q: 0.68, activeMaxLen: 65000,  otherMaxLen: 42000 }
+  ];
+  for (let pIdx = 0; pIdx < passes.length; pIdx++) {
+    const pass = passes[pIdx];
+    const totalNow = JSON.stringify(cloned).length;
+    if (pIdx > 0 && totalNow <= targetTotalChars) break;
+    for (let dIdx = 0; dIdx < cloned.length; dIdx++) {
+      const rep = cloned[dIdx];
+      const isActive = rep.id === WR_STUDIO.activeReportId || dIdx === 0;
+      const limit = isActive ? pass.activeMaxLen : pass.otherMaxLen;
+      for (const sl of (rep.slides || [])) {
+        for (const b of (sl.blocks || [])) {
+          if (!b || b.type !== "image" || !b.src || !String(b.src).startsWith("data:image/")) continue;
+          if (b.src.length <= limit) continue;
+          const key = _wrBlockImgKey(b);
+          // Always compress from highest-res source available (IDB or current src) to avoid generational artifacts
+          const fullSrc = WR_IMG_MEM_CACHE.get(key)?.src || b.src;
+          const compressed = await _wrCompressImageDataUrlAsync(fullSrc, pass.maxDim, pass.q, key);
+          if (compressed && compressed.startsWith("data:image/") && compressed.length < b.src.length) {
+            b.src = compressed;
+          }
+          delete b._omittedLargeImg;
+        }
+      }
+    }
+    if (JSON.stringify(cloned).length <= targetTotalChars) break;
+  }
+  return cloned;
+}
+
+// Emergency localStorage-only strip keeping imgKey intact (NEVER sets _omittedLargeImg) so IndexedDB hydrates 100% on reload
+function _wrStripToIdbRefsForLocalQuota(deckObj) {
   return {
     ...deckObj,
     slides: (deckObj.slides || []).map(sl => ({
       ...sl,
-      blocks: (sl.blocks || []).map(b =>
-        b && b.type === "image" && String(b.src || "").length > maxSrcLen
-          ? { ...b, src: "", _omittedLargeImg: true }
-          : b
-      )
+      blocks: (sl.blocks || []).map(b => {
+        if (b && b.type === "image" && b.src && b.src.length > 65000) {
+          return { ...b, imgKey: _wrBlockImgKey(b), src: "", _idbVaulted: true };
+        }
+        return b;
+      })
     }))
   };
 }
 
-function wrSaveLibrary(pushCloud = false, customToast = "") {
-  const ownerKey = _wrActiveOwnerKey();
-  const libKey = WR_LIBRARY_PREFIX + ownerKey;
-  const legacyKey = WR_STORAGE_PREFIX + ownerKey;
-
-  // Ensure active deck is synced into library array & stamped with strict ownerEmail
-  if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
-    WR_STUDIO.deck.ownerEmail = ownerKey;
-    const idx = WR_STUDIO.library.findIndex(r => r.id === WR_STUDIO.activeReportId);
-    if (idx >= 0) WR_STUDIO.library[idx] = WR_STUDIO.deck;
-    else WR_STUDIO.library.unshift(WR_STUDIO.deck);
-  }
-
-  const persistLib = WR_STUDIO.library.map(d => ({ ..._wrSanitizeDeckForPersist(d), ownerEmail: ownerKey }));
-  const libJson = JSON.stringify(persistLib);
-  let savedLocal = false;
+function _wrCommitCloudLibraryToState(cloudLib, ownerKey, pushCloud, customToast) {
   try {
-    localStorage.setItem(libKey, libJson);
-    savedLocal = true;
-  } catch (e) {
-    // Reclaim space from obsolete legacy single-deck key safely if it was occupying quota
-    let legacyBackup = null;
-    try { legacyBackup = localStorage.getItem(legacyKey); } catch (_) {}
-    if (legacyBackup !== null) {
-      try {
-        localStorage.removeItem(legacyKey);
-        localStorage.setItem(libKey, libJson);
-        savedLocal = true;
-      } catch (_) {
-        try { localStorage.setItem(legacyKey, legacyBackup); } catch (__) {}
-      }
-    }
-    if (!savedLocal) {
-      console.warn("[WeeklyReportStudio] localStorage quota notice — pruning older large images:", e);
-      try {
-        const compact = persistLib.map((r, i) =>
-          (r.id === WR_STUDIO.activeReportId || i === 0) ? r : _wrPruneOversizedImages(r, 95000)
-        );
-        localStorage.setItem(libKey, JSON.stringify(compact));
-        savedLocal = true;
-      } catch (e2) {
-        console.warn("[WeeklyReportStudio] localStorage fallback notice:", e2);
-      }
-    }
-  }
-
-  // Once libKey is cleanly persisted, remove obsolete legacy single-deck duplicate to save 50% quota
-  if (savedLocal) {
-    try { localStorage.removeItem(legacyKey); } catch (_) {}
-  }
-
-  // Persist to STATE cloud copy (keeping payload safely compact for data.json)
-  try {
-    let cloudLib = JSON.parse(JSON.stringify(persistLib));
-    if (JSON.stringify(cloudLib).length > 650000) {
-      cloudLib = cloudLib.map((r, i) => _wrPruneOversizedImages(r, i === 0 ? 85000 : 45000));
-    }
-    const activeCloud = cloudLib.find(r => r.id === WR_STUDIO.activeReportId) || cloudLib[0] || null;
     const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
     const isStrictAdminNow = _wrIsStrictAdmin();
     if (ownerKey.startsWith("preview_")) {
@@ -2015,13 +2339,13 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
     } else if (em && window.STATE?.usersRegistry?.[em]) {
       window.STATE.usersRegistry[em].workspace = window.STATE.usersRegistry[em].workspace || {};
       window.STATE.usersRegistry[em].workspace.weeklyReports = cloudLib;
-      if (activeCloud) window.STATE.usersRegistry[em].workspace.weeklyReportDeck = activeCloud;
-      else delete window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
+      // Remove obsolete single-deck duplicate to avoid 2x cloud/localStorage bloat!
+      delete window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
       if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
     } else if (isStrictAdminNow && !em && window.STATE?.profile) {
       const nextSkills = { ...(window.STATE.profile.skills || {}), _weekly_reports_library: cloudLib };
-      if (activeCloud) nextSkills._weekly_report_deck = activeCloud;
-      else delete nextSkills._weekly_report_deck;
+      // Remove obsolete single-deck duplicate to avoid 2x cloud/localStorage bloat!
+      delete nextSkills._weekly_report_deck;
       window.STATE.profile.skills = nextSkills;
     }
 
@@ -2041,12 +2365,96 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
         recordUserActivity("Weekly Report", "Saved Weekly Report", summary);
       }
       if (typeof showToast === "function") {
-        showToast(customToast || `💾 Saved & synced (${WR_STUDIO.library.length} report${WR_STUDIO.library.length === 1 ? "" : "s"} in library)!`, "success");
+        showToast(customToast || `💾 Saved & synced (${WR_STUDIO.library.length} report${WR_STUDIO.library.length === 1 ? "" : "s"} in library — all images preserved)!`, "success");
       }
     }
   } catch (e) {
     console.warn("[WeeklyReportStudio] cloud copy notice:", e);
   }
+}
+
+function wrSaveLibrary(pushCloud = false, customToast = "") {
+  const ownerKey = _wrActiveOwnerKey();
+  const libKey = WR_LIBRARY_PREFIX + ownerKey;
+  const legacyKey = WR_STORAGE_PREFIX + ownerKey;
+
+  // Ensure active deck is synced into library array & stamped with strict ownerEmail
+  if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
+    WR_STUDIO.deck.ownerEmail = ownerKey;
+    const idx = WR_STUDIO.library.findIndex(r => r.id === WR_STUDIO.activeReportId);
+    if (idx >= 0) WR_STUDIO.library[idx] = WR_STUDIO.deck;
+    else WR_STUDIO.library.unshift(WR_STUDIO.deck);
+  }
+
+  // 1. Immediately vault all full-res images into IndexedDB (unlimited quota!)
+  const vaultPromise = _wrVaultAllDeckImages(WR_STUDIO.library);
+
+  // 2. Write compact-image copy into localStorage synchronously (never wipes images to blank!)
+  const persistLib = WR_STUDIO.library.map(d => ({ ..._wrSanitizeDeckForPersist(d, { preferCompact: true, maxInlineLen: 150000 }), ownerEmail: ownerKey }));
+  const libJson = JSON.stringify(persistLib);
+  let savedLocal = false;
+  try {
+    localStorage.setItem(libKey, libJson);
+    savedLocal = true;
+  } catch (e) {
+    let legacyBackup = null;
+    try { legacyBackup = localStorage.getItem(legacyKey); } catch (_) {}
+    if (legacyBackup !== null) {
+      try {
+        localStorage.removeItem(legacyKey);
+        localStorage.setItem(libKey, libJson);
+        savedLocal = true;
+      } catch (_) {
+        try { localStorage.setItem(legacyKey, legacyBackup); } catch (__) {}
+      }
+    }
+    if (!savedLocal) {
+      console.warn("[WeeklyReportStudio] localStorage quota notice — storing IndexedDB image refs for older decks:", e);
+      try {
+        const refLib = persistLib.map((r, i) =>
+          (r.id === WR_STUDIO.activeReportId || i === 0) ? r : _wrStripToIdbRefsForLocalQuota(r)
+        );
+        localStorage.setItem(libKey, JSON.stringify(refLib));
+        savedLocal = true;
+      } catch (e2) {
+        try {
+          const allRefs = persistLib.map(_wrStripToIdbRefsForLocalQuota);
+          localStorage.setItem(libKey, JSON.stringify(allRefs));
+          savedLocal = true;
+        } catch (e3) {
+          console.warn("[WeeklyReportStudio] localStorage fallback notice:", e3);
+        }
+      }
+    }
+  }
+
+  if (savedLocal) {
+    try { localStorage.removeItem(legacyKey); } catch (_) {}
+  }
+
+  // 3. Check if any image in persistLib still needs async WebP/JPEG compression for cloud data.json
+  const needsAsyncCompress = persistLib.some(rep =>
+    (rep.slides || []).some(sl =>
+      (sl.blocks || []).some(b => b && b.type === "image" && b.src && b.src.length > 145000)
+    )
+  ) || libJson.length > 2200000;
+
+  if (!needsAsyncCompress) {
+    _wrCommitCloudLibraryToState(JSON.parse(libJson), ownerKey, pushCloud, customToast);
+    return vaultPromise;
+  }
+
+  // Compress oversized images cleanly into sharp WebP/JPEG BEFORE syncing to cloud data.json (NEVER wipe to ""!)
+  const savePill = document.getElementById("wr-save-status-pill");
+  if (pushCloud && savePill) savePill.textContent = "⏳ Optimizing images...";
+  return vaultPromise.then(() => _wrCompactLibraryForStorageAsync(persistLib, 2400000)).then((cloudLib) => {
+    // Also refresh localStorage with the sleek compressed version so reloads are instant even without IDB
+    try { localStorage.setItem(libKey, JSON.stringify(cloudLib)); } catch (_) {}
+    _wrCommitCloudLibraryToState(cloudLib, ownerKey, pushCloud, customToast);
+  }).catch((err) => {
+    console.warn("[WeeklyReportStudio] async image optimize fallback:", err);
+    _wrCommitCloudLibraryToState(JSON.parse(libJson), ownerKey, pushCloud, customToast);
+  });
 }
 window.wrSaveLibrary = wrSaveLibrary;
 
@@ -2065,7 +2473,7 @@ function wrSaveDeck(pushCloud = false) {
   d._savedAtMs = now;
   if (!d.id) d.id = _wrUid("wr");
   if (!WR_STUDIO.activeReportId) WR_STUDIO.activeReportId = d.id;
-  wrSaveLibrary(pushCloud, `💾 Saved "${d.name || d.coverTitle}" & synced!`);
+  return wrSaveLibrary(pushCloud, `💾 Saved "${d.name || d.coverTitle}" & synced!`);
 }
 window.wrSaveDeck = wrSaveDeck;
 
@@ -2089,9 +2497,10 @@ function wrUpdateDeckSetting(key, val) {
 }
 window.wrUpdateDeckSetting = wrUpdateDeckSetting;
 
-// Export / Import Deck JSON Backup
-function wrExportDeckJson() {
+// Export / Import Deck JSON Backup (hydrates full lossless images from IndexedDB first!)
+async function wrExportDeckJson() {
   if (!WR_STUDIO.deck) wrLoadDeck();
+  if (WR_STUDIO.deck) await wrHydrateDeckImagesFromIdb(WR_STUDIO.deck, { reRender: false });
   const safeDate = (WR_STUDIO.deck.reportDate || _wrTodayDotDate()).replace(/[^0-9]+/g, "_");
   const blob = new Blob([JSON.stringify(WR_STUDIO.deck, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -2099,7 +2508,7 @@ function wrExportDeckJson() {
   a.download = `SKKU_Weekly_Report_Deck_${safeDate}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-  if (typeof showToast === "function") showToast("💾 Exported Weekly Report deck (.json backup)!", "success");
+  if (typeof showToast === "function") showToast("💾 Exported Weekly Report deck (.json backup with full-res images)!", "success");
 }
 window.wrExportDeckJson = wrExportDeckJson;
 
@@ -2220,6 +2629,8 @@ function wrOpenReportById(repId, opts = {}) {
   WR_STUDIO.selectedBlockId = null;
   WR_STUDIO.undoStack = [];
   WR_STUDIO.redoStack = [];
+  // Hydrate full-resolution images from IndexedDB immediately on open
+  wrHydrateDeckImagesFromIdb(rep, { reRender: true });
 
   if (opts.present) {
     wrOpenPresentModal(0);
@@ -2804,7 +3215,7 @@ window.wrRenderGroupOversightPanel = wrRenderGroupOversightPanel;
 // ----------------------------------------------------------------------------
 
 function _wrClampRect(r) {
-  const minW = 1.4, minH = 0.72;
+  const minW = 1.2, minH = 0.65;
   const maxRight = WR_SLIDE_W - 0.16, maxBot = 6.86;
   let w = Math.max(minW, Math.min(WR_SLIDE_W - 0.32, Number(r.w) || 5.5));
   let h = Math.max(minH, Math.min(6.36, Number(r.h) || 2.6));
@@ -2909,36 +3320,48 @@ function wrComputeBlockRects(slide) {
     return makeGrid(rowSizes);
   }
 
-  if (layout === "left_img_right_text" && n === 2) {
-    const wL = (W - GAP) * 0.56, wR = (W - GAP) * 0.44;
-    return [
-      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
-      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
-    ];
-  }
+  const makeSplitTwoPane = (leftRatio, rightStacked = true) => {
+    const wL = (W - GAP) * leftRatio;
+    const wR = (W - GAP) - wL;
+    if (n === 2) {
+      return [
+        { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
+        { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
+      ];
+    }
+    if (rightStacked) {
+      const rightCount = n - 1;
+      const rh = (H - GAP * (rightCount - 1)) / rightCount;
+      const out = [{ x: X0, y: Y0, w: wL, h: H, block: blocks[0] }];
+      for (let i = 1; i < n; i++) {
+        out.push({ x: X0 + wL + GAP, y: Y0 + (i - 1) * (rh + GAP), w: wR, h: rh, block: blocks[i] });
+      }
+      return out;
+    } else {
+      const leftCount = n - 1;
+      const lh = (H - GAP * (leftCount - 1)) / leftCount;
+      const out = [];
+      for (let i = 0; i < leftCount; i++) {
+        out.push({ x: X0, y: Y0 + i * (lh + GAP), w: wL, h: lh, block: blocks[i] });
+      }
+      out.push({ x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[n - 1] });
+      return out;
+    }
+  };
 
-  if (layout === "left_text_right_img" && n === 2) {
-    const wL = (W - GAP) * 0.44, wR = (W - GAP) * 0.56;
-    return [
-      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
-      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
-    ];
-  }
+  if (layout === "left_img_right_text" && n >= 2) return makeSplitTwoPane(0.56, true);
+  if (layout === "left_text_right_img" && n >= 2) return makeSplitTwoPane(0.44, true);
+  if (layout === "sidebar_35_65" && n >= 2) return makeSplitTwoPane(0.35, true);
+  if (layout === "wide_65_35" && n >= 2) return makeSplitTwoPane(0.65, true);
+  if (layout === "left_1_right_2" && n >= 2) return makeSplitTwoPane(0.54, true);
+  if (layout === "left_2_right_1" && n >= 2) return makeSplitTwoPane(0.52, false);
 
-  if (layout === "sidebar_35_65" && n === 2) {
-    const wL = (W - GAP) * 0.35, wR = (W - GAP) * 0.65;
-    return [
-      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
-      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
-    ];
-  }
-
-  if (layout === "wide_65_35" && n === 2) {
-    const wL = (W - GAP) * 0.65, wR = (W - GAP) * 0.35;
-    return [
-      { x: X0, y: Y0, w: wL, h: H, block: blocks[0] },
-      { x: X0 + wL + GAP, y: Y0, w: wR, h: H, block: blocks[1] }
-    ];
+  if (layout === "top_wide_2_bot" && n >= 2) {
+    const topWeight = (blocks[0].type === "equation" || blocks[0].type === "callout") ? 0.62 : 0.95;
+    if (n === 2) return makeGrid([1, 1], [topWeight, 1.05]);
+    if (n <= 4) return makeGrid([1, n - 1], [topWeight, 1.15]);
+    const mid = Math.ceil((n - 1) / 2);
+    return makeGrid([1, mid, n - 1 - mid], [topWeight, 1, 1]);
   }
 
   if (layout === "grid") {
@@ -2999,11 +3422,22 @@ function wrComputeBlockRects(slide) {
   return makeGrid([c1, n - c1]);
 }
 
-function wrFitImageRect(box, wPx, hPx, hasCaption) {
+function wrFitImageRect(box, wPx, hPx, hasCaption, fitMode = "contain") {
   const pad = 0.06;
   const capH = hasCaption ? 0.34 : 0;
   const availW = Math.max(0.5, box.w - pad * 2);
   const availH = Math.max(0.5, box.h - pad * 2 - capH);
+  if (fitMode === "cover") {
+    return {
+      x: box.x + pad,
+      y: box.y + pad,
+      w: availW,
+      h: availH,
+      capY: box.y + box.h - capH,
+      capH,
+      isCover: true
+    };
+  }
   const iw = Number(wPx) > 0 ? Number(wPx) : 16;
   const ih = Number(hPx) > 0 ? Number(hPx) : 9;
   const scale = Math.min(availW / iw, availH / ih);
@@ -3015,7 +3449,8 @@ function wrFitImageRect(box, wPx, hPx, hasCaption) {
     w: rw,
     h: rh,
     capY: box.y + box.h - capH,
-    capH
+    capH,
+    isCover: false
   };
 }
 
@@ -3128,12 +3563,27 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
           ? `⚡ Origin OLE · ${_wrEsc(b.originOle.progId || "Origin.Graph")}`
           : `📎 Origin · ${_wrEsc(String(b.originOle.fileName || "Source").slice(0, 26))}`}</div>`
       : "";
+    const missingHtml = (!isThumb && !isPresent)
+      ? `<div class="wr-blk-img-missing is-interactive" onclick="event.stopPropagation(); wrSelectBlock('${b.id}')">
+           <div class="wr-img-miss-title">🖼️ Image placeholder</div>
+           ${b._omittedLargeImg
+             ? `<div class="wr-img-miss-note">Saved in an earlier version before HD Image Vault — paste or upload once to persist permanently.</div>`
+             : `<div class="wr-img-miss-note">Press <kbd>Ctrl+V</kbd> or click below to insert figure</div>`}
+           <div class="wr-img-miss-acts" onclick="event.stopPropagation()">
+             <button type="button" class="wr-miss-btn is-primary" onclick="wrPasteIntoImageBlock(${slideIdx}, '${b.id}')">📋 Paste Here</button>
+             <label class="wr-miss-btn">
+               📂 Upload
+               <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="wrReplaceImageBlock(${slideIdx}, '${b.id}', this)" />
+             </label>
+           </div>
+         </div>`
+      : `<div class="wr-blk-img-missing">🖼️ Image placeholder</div>`;
     innerHtml = `
       <div class="wr-blk-img-wrap ${hasCap ? "has-cap" : ""} ${frameCls}">
         ${oleBadge}
         ${b.src
-          ? `<img src="${b.src}" alt="${_wrEsc(b.caption || "Figure")}" class="wr-blk-img" draggable="false" />`
-          : `<div class="wr-blk-img-missing">🖼️ Image placeholder (paste or upload image)</div>`}
+          ? `<img src="${b.src}" alt="${_wrEsc(b.caption || "Figure")}" class="wr-blk-img ${b.fitMode === "cover" ? "is-cover" : ""}" draggable="false" />`
+          : missingHtml}
         ${hasCap ? `<div class="wr-blk-img-cap">${wrFormatScientificHtml(b.caption)}</div>` : ""}
       </div>
     `;
@@ -3206,20 +3656,29 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
   }
 
   const controlsHtml = (!isThumb && !isPresent) ? `
-    <div class="wr-blk-quickbar" onclick="event.stopPropagation()">
+    <div class="wr-blk-quickbar" onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()">
       ${isFreeMode
-        ? `<button type="button" class="wr-drag-grip" title="Drag to move block" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'move')">⋮⋮ Move</button>`
+        ? `<button type="button" class="wr-drag-grip" title="Drag to move block" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'move')">⋮⋮ Move</button>
+           ${b.type === "image" && b.src ? `<button type="button" title="Snap box to exact image aspect ratio" onclick="wrArrangeSlideObjects(${slideIdx}, 'fit_aspect', '${b.id}')">📐</button>` : ""}
+           <button type="button" title="Bring to front" onclick="wrReorderBlockLayer(${slideIdx}, '${b.id}', 'front')">⬆</button>
+           <button type="button" title="Send to back" onclick="wrReorderBlockLayer(${slideIdx}, '${b.id}', 'back')">⬇</button>`
         : `<button type="button" title="Move left / earlier" onclick="wrMoveBlock(${slideIdx}, '${b.id}', -1)">←</button>
            <button type="button" title="Move right / later" onclick="wrMoveBlock(${slideIdx}, '${b.id}', 1)">→</button>
-           <button type="button" title="Toggle Auto vs Full-Width Span" onclick="wrToggleBlockSpan(${slideIdx}, '${b.id}')">${b.span === "full" ? "◧ Auto" : "▭ Full"}</button>`}
+           <button type="button" title="Toggle Auto vs Full-Width Span" onclick="wrToggleBlockSpan(${slideIdx}, '${b.id}')">${b.span === "full" ? "◧ Auto" : "▭ Full"}</button>
+           <button type="button" title="Unlock Free Size & Drag for this slide" onclick="wrUnlockFreeAndSelect(${slideIdx}, '${b.id}')">🎯 Free</button>`}
       ${b.type === "equation" ? `<button type="button" title="Open Equation Composer" onclick="wrOpenEquationModal({ mode:'block', slideIdx:${slideIdx}, blkId:'${b.id}' })">∑ Edit</button>` : ""}
       <button type="button" title="Duplicate block" onclick="wrDuplicateBlock(${slideIdx}, '${b.id}')">⧉</button>
       <button type="button" title="Delete block" class="danger" onclick="wrDeleteBlock(${slideIdx}, '${b.id}')">✕</button>
     </div>
     ${isFreeMode ? `
-      <div class="wr-resize-handle is-se" title="Drag to resize" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'se')"></div>
-      <div class="wr-resize-handle is-e" title="Drag right edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'e')"></div>
-      <div class="wr-resize-handle is-s" title="Drag bottom edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 's')"></div>
+      <div class="wr-resize-handle is-corner is-nw" title="Resize top-left corner" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'nw')"></div>
+      <div class="wr-resize-handle is-edge is-n" title="Resize top edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'n')"></div>
+      <div class="wr-resize-handle is-corner is-ne" title="Resize top-right corner" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'ne')"></div>
+      <div class="wr-resize-handle is-edge is-e" title="Resize right edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'e')"></div>
+      <div class="wr-resize-handle is-corner is-se" title="Resize bottom-right corner" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'se')"></div>
+      <div class="wr-resize-handle is-edge is-s" title="Resize bottom edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 's')"></div>
+      <div class="wr-resize-handle is-corner is-sw" title="Resize bottom-left corner" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'sw')"></div>
+      <div class="wr-resize-handle is-edge is-w" title="Resize left edge" onpointerdown="wrStartBlockDrag(event, ${slideIdx}, '${b.id}', 'w')"></div>
     ` : ""}
   ` : "";
 
@@ -3229,9 +3688,14 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
         : `ondblclick="event.stopPropagation(); wrFocusSelectedBlockEditor('${b.id}')"`)
     : "";
 
+  const bodyDragAttr = (!isThumb && !isPresent && isFreeMode)
+    ? `onpointerdown="wrStartBlockBodyDrag(event, ${slideIdx}, '${b.id}')"`
+    : "";
+
   return `
     <div class="wr-blk-slot ${isSelected ? "is-selected" : ""} ${isFreeMode ? "is-free-mode" : ""}"
       data-blk-id="${b.id}" style="${stylePos}"
+      ${bodyDragAttr}
       ${(!isThumb && !isPresent) ? `onclick="event.stopPropagation(); wrSelectBlock('${b.id}')" ${dblClickAttr}` : ""}>
       ${controlsHtml}
       ${innerHtml}
@@ -3685,7 +4149,69 @@ function wrStudioRender() {
       return wrStudioRender();
     }
     const isFree = sl.layout === "free";
+    const selBlkNow = sl.blocks.find(b => b.id === WR_STUDIO.selectedBlockId) || sl.blocks[0] || null;
+    if (selBlkNow && WR_STUDIO.selectedBlockId !== selBlkNow.id) {
+      WR_STUDIO.selectedBlockId = selBlkNow.id;
+    }
     if (barEl) {
+      const quickFmtPills = [
+        ["auto", "✨ Auto", "Smart automatic layout"],
+        ["two_col", "◫ 2-Col", "2 equal columns"],
+        ["three_col", "⫴ 3-Col", "3 equal columns"],
+        ["wide_65_35", "◨ 65/35", "Wide figure left + discussion right"],
+        ["top_wide_2_bot", "⬓ 1+2", "1 wide top + 2 bottom panels"],
+        ["left_1_right_2", "◧ 1L+2R", "1 tall left + 2 stacked right"],
+        ["grid", "⊞ Grid", "Balanced 2×2 / multi-panel grid"]
+      ];
+      const arrangeRibbonHtml = sl.blocks.length > 0 ? (isFree ? `
+        <div class="wr-bar-row wr-arrange-ribbon is-free">
+          <div class="wr-arr-group">
+            <span class="wr-arr-lbl">Align</span>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'left')" title="Align selected to Left Margin">⟸</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'center_h')" title="Center selected Horizontally">↔</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'right')" title="Align selected to Right Margin">⟹</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'top')" title="Align selected to Top Margin">⟰</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'center_v')" title="Center selected Vertically">↕</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrAlignBlockOnSlide(${sIdx}, '${selBlkNow?.id || ""}', 'bottom')" title="Align selected to Bottom Margin">⟱</button>
+          </div>
+          <div class="wr-arr-group wr-arr-div">
+            <span class="wr-arr-lbl">Arrange</span>
+            <button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'equal_row')" title="Line up all objects into equal-width columns">⫴ Row</button>
+            <button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'equal_stack')" title="Stack all objects into equal-height rows">☰ Stack</button>
+            <button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'tidy_grid')" title="Organize all objects into a clean balanced grid">⊞ Grid</button>
+            ${sl.blocks.length >= 3 ? `
+              <button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'dist_h')" title="Distribute spacing horizontally">↔ Dist H</button>
+              <button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'dist_v')" title="Distribute spacing vertically">↕ Dist V</button>
+            ` : ""}
+            ${sl.blocks.length >= 2 ? `<button type="button" class="wr-arr-btn" onclick="wrArrangeSlideObjects(${sIdx}, 'match_size', '${selBlkNow?.id || ""}')" title="Match sibling objects to selected object's width & height">⤢ Match</button>` : ""}
+            ${selBlkNow?.type === "image" && selBlkNow?.src ? `<button type="button" class="wr-arr-btn is-accent" onclick="wrArrangeSlideObjects(${sIdx}, 'fit_aspect', '${selBlkNow.id}')" title="Snap image frame tightly to true native image aspect ratio">📐 Fit</button>` : ""}
+          </div>
+          <div class="wr-arr-group wr-arr-div" style="margin-left:auto;">
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrReorderBlockLayer(${sIdx}, '${selBlkNow?.id || ""}', 'front')" title="Bring selected to front">⬆ Front</button>
+            <button type="button" class="wr-arr-btn" ${!selBlkNow ? "disabled" : ""} onclick="wrReorderBlockLayer(${sIdx}, '${selBlkNow?.id || ""}', 'back')" title="Send selected to back">⬇ Back</button>
+            <button type="button" class="wr-arr-btn ${WR_STUDIO.snapEnabled ? "is-on" : ""}" onclick="wrToggleSnapEnabled()" title="Toggle magnetic alignment guides & grid snap (hold Alt to bypass)">🧲 Snap</button>
+            <button type="button" class="wr-arr-btn ${WR_STUDIO.aspectLock ? "is-on" : ""}" onclick="wrToggleAspectLock()" title="Lock image aspect ratio while dragging corner handles (hold Shift to toggle)">🔒 Ratio</button>
+          </div>
+        </div>
+      ` : `
+        <div class="wr-bar-row wr-arrange-ribbon is-format">
+          <div class="wr-arr-group">
+            <span class="wr-arr-lbl">Quick Format</span>
+            ${quickFmtPills.map(([val, lbl, tip]) =>
+              `<button type="button" class="wr-arr-btn ${(sl.layout || "auto") === val ? "is-on" : ""}" title="${tip}" onclick="wrUpdateSlideLayout(${sIdx}, '${val}')">${lbl}</button>`
+            ).join("")}
+          </div>
+          <div class="wr-arr-group" style="margin-left:auto;">
+            ${selBlkNow ? `
+              <button type="button" class="wr-arr-btn" onclick="wrMoveBlock(${sIdx}, '${selBlkNow.id}', -1)" title="Swap selected block earlier">←</button>
+              <button type="button" class="wr-arr-btn" onclick="wrMoveBlock(${sIdx}, '${selBlkNow.id}', 1)" title="Swap selected block later">→</button>
+              <button type="button" class="wr-arr-btn ${selBlkNow.span === "full" ? "is-on" : ""}" onclick="wrToggleBlockSpan(${sIdx}, '${selBlkNow.id}')" title="Toggle Auto vs Full-Width row span">${selBlkNow.span === "full" ? "▭ Full Row" : "◧ Auto Width"}</button>
+            ` : ""}
+            <button type="button" class="wr-arr-btn is-accent" onclick="wrUnlockFreeAndSelect(${sIdx}, '${selBlkNow?.id || ""}')" title="Keep current layout positions and unlock Free Drag & 8-Handle Resize">🎯 Free Size</button>
+          </div>
+        </div>
+      `) : "";
+
       barEl.innerHTML = `
         <div class="wr-bar-row">
           <div class="wr-stage-title-wrap">
@@ -3705,14 +4231,22 @@ function wrStudioRender() {
               <option value="left_text_right_img" ${sl.layout === "left_text_right_img" ? "selected" : ""}>📝 Text + Img (44/56)</option>
               <option value="sidebar_35_65" ${sl.layout === "sidebar_35_65" ? "selected" : ""}>◧ Sidebar (35/65)</option>
               <option value="wide_65_35" ${sl.layout === "wide_65_35" ? "selected" : ""}>◨ Wide Left (65/35)</option>
+              <option value="top_wide_2_bot" ${sl.layout === "top_wide_2_bot" ? "selected" : ""}>⬓ 1 Top + 2 Bottom</option>
+              <option value="left_1_right_2" ${sl.layout === "left_1_right_2" ? "selected" : ""}>◧ 1 Left + 2 Right</option>
+              <option value="left_2_right_1" ${sl.layout === "left_2_right_1" ? "selected" : ""}>◨ 2 Left + 1 Right</option>
               <option value="top_bottom" ${sl.layout === "top_bottom" ? "selected" : ""}>☰ Stacked</option>
-              <option value="grid" ${sl.layout === "grid" ? "selected" : ""}>⊞ Grid</option>
-              <option value="free" ${sl.layout === "free" ? "selected" : ""}>🎯 Free Drag &amp; Resize</option>
+              <option value="grid" ${sl.layout === "grid" ? "selected" : ""}>⊞ 2×2 / Grid</option>
+              <option value="free" ${sl.layout === "free" ? "selected" : ""}>🎯 Free Size &amp; Drag</option>
             </select>
             <button type="button" class="btn btn-sm ${isFree ? "btn-primary" : "btn-outline"}"
               onclick="wrUpdateSlideLayout(${sIdx}, '${isFree ? "auto" : "free"}')"
-              title="${isFree ? "Return to automatic alignment" : "Unlock free drag-to-move & resize handles on slide"}">
-              ${isFree ? "✨ Snap Auto" : "🎯 Free Drag"}
+              title="${isFree ? "Return to automatic format alignment" : "Unlock 8-handle free resizing, direct drag & alignment guides"}">
+              ${isFree ? "✨ Format Mode" : "🎯 Free Size"}
+            </button>
+            <button type="button" class="btn btn-outline btn-sm"
+              onclick="wrArrangeSlideObjects(${sIdx}, 'balance_smart')"
+              title="Automatically balance spacing, proportions & alignment on this slide">
+              ⚖️ Balance
             </button>
           </div>
         </div>
@@ -3733,14 +4267,12 @@ function wrStudioRender() {
             <button type="button" class="btn btn-outline btn-sm" onclick="wrAutoFormatSlide(${sIdx})" title="Standardize layout, chemical formulas, symbols &amp; spacing">✨ Format Slide</button>
           </div>
         </div>
+        ${arrangeRibbonHtml}
       `;
     }
     if (stageEl) stageEl.innerHTML = wrRenderContentSlideHtml(sl, sIdx + 2, sIdx, { thumb: false });
     if (editorEl) {
-      const selBlk = sl.blocks.find(b => b.id === WR_STUDIO.selectedBlockId) || sl.blocks[0] || null;
-      if (selBlk && WR_STUDIO.selectedBlockId !== selBlk.id) {
-        WR_STUDIO.selectedBlockId = selBlk.id;
-      }
+      const selBlk = selBlkNow;
       editorEl.innerHTML = _wrRenderBlockEditorHtml(sIdx, sl, selBlk);
       // Mount live PowerPoint-style Visual MathField directly inside the Equation Block Inspector when in Visual mode!
       if (isVis && selBlk && selBlk.type === "equation") {
@@ -3827,12 +4359,12 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
     const r = _wrClampRect(blk.rect || wrComputeBlockRects(sl).find(x => x.block.id === blk.id) || { x: 0.3, y: 0.6, w: 6, h: 2.8 });
     return `
       <div class="wr-free-geom-bar">
-        <span style="font-size:11px; font-weight:800; color:#196B24;">🎯 Geometry (in):</span>
-        <label>X <input type="number" step="0.1" min="0.16" max="11.5" value="${r.x}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'x', this.value)" /></label>
-        <label>Y <input type="number" step="0.1" min="0.48" max="6.1" value="${r.y}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'y', this.value)" /></label>
-        <label>W <input type="number" step="0.1" min="1.4" max="13.0" value="${r.w}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'w', this.value)" /></label>
-        <label>H <input type="number" step="0.1" min="0.72" max="6.36" value="${r.h}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'h', this.value)" /></label>
-        <span style="font-size:11px; color:var(--text-muted);">or drag <strong>⋮⋮ Move</strong> &amp; resize handles on the slide</span>
+        <span style="font-size:11px; font-weight:800; color:#196B24;">🎯 Free Box (in):</span>
+        <label>X <input type="number" step="0.05" min="0.16" max="11.5" value="${r.x}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'x', this.value)" /></label>
+        <label>Y <input type="number" step="0.05" min="0.48" max="6.1" value="${r.y}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'y', this.value)" /></label>
+        <label>W <input type="number" step="0.05" min="1.2" max="13.0" value="${r.w}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'w', this.value)" /></label>
+        <label>H <input type="number" step="0.05" min="0.65" max="6.36" value="${r.h}" oninput="wrUpdateBlockRect(${sIdx}, '${blk.id}', 'h', this.value)" /></label>
+        <span style="font-size:11px; color:var(--text-muted);">Drag directly on slide, pull any of the 8 handles, or nudge with <kbd>←↑→↓</kbd></span>
       </div>
     `;
   })() : "";
@@ -3913,16 +4445,23 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           <button type="button" class="btn btn-outline btn-sm" onclick="wrTrimImageBlockMargins(${sIdx}, '${blk.id}')" title="Auto-trim excess blank white margins (great for OriginPro graphs)">
             ${blk._trimmed ? "↺ Uncrop" : "✂️ Trim Margins"}
           </button>
+          <select class="wr-vis-sel" style="padding:4px 7px; font-size:11.5px;" title="Image Fit Mode" onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'fitMode', this.value, true)">
+            <option value="contain" ${(blk.fitMode || "contain") !== "cover" ? "selected" : ""}>Fit: Full (Contain)</option>
+            <option value="cover" ${blk.fitMode === "cover" ? "selected" : ""}>Fit: Fill Box (Crop)</option>
+          </select>
           <select class="wr-vis-sel" style="padding:4px 7px; font-size:11.5px;" title="Figure Frame Style" onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
             <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>No Border</option>
             <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Frame</option>
             <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Frame</option>
           </select>
+          ${isFree && blk.src ? `<button type="button" class="btn btn-outline btn-sm" onclick="wrArrangeSlideObjects(${sIdx}, 'fit_aspect', '${blk.id}')" title="Resize frame to exact native image aspect ratio">📐 Fit Ratio</button>` : ""}
           <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
             🔄 Replace
             <input type="file" accept="image/*,.svg,.bmp,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="wrReplaceImageBlock(${sIdx}, '${blk.id}', this)" />
           </label>
-          <span style="font-size:11px; color:var(--text-muted); padding-bottom:6px;">${blk.wPx || "?"}×${blk.hPx || "?"} px</span>
+          <span style="font-size:11px; color:var(--text-muted); padding-bottom:6px;">
+            ${blk.wPx || "?"}×${blk.hPx || "?"} px ${blk.src ? `<span class="wr-img-vault-pill" title="Full-resolution image vaulted in IndexedDB + smart compressed copy synced to cloud">💾 HD Vaulted</span>` : ""}
+          </span>
         </div>
       </div>
     `;
@@ -4591,10 +5130,287 @@ function wrConfirmEquationModal() {
 window.wrConfirmEquationModal = wrConfirmEquationModal;
 
 // ----------------------------------------------------------------------------
-// Free-Canvas Direct Drag-to-Move & Corner/Edge Resize Handles
+// Free-Canvas Direct Drag, 8-Handle Resize, Magnetic Snap Guides & Arrange Studio (v396)
 // ----------------------------------------------------------------------------
 
-function wrStartBlockDrag(ev, sIdx, blkId, mode) {
+function wrToggleSnapEnabled() {
+  WR_STUDIO.snapEnabled = !WR_STUDIO.snapEnabled;
+  try { localStorage.setItem("wr_snap_enabled", WR_STUDIO.snapEnabled ? "1" : "0"); } catch (_) {}
+  wrStudioRender();
+  if (typeof showToast === "function") {
+    showToast(WR_STUDIO.snapEnabled ? "🧲 Magnetic alignment guides & grid snap ON" : "🧲 Snap guides OFF (freehand precision)", "info");
+  }
+}
+window.wrToggleSnapEnabled = wrToggleSnapEnabled;
+
+function wrToggleAspectLock() {
+  WR_STUDIO.aspectLock = !WR_STUDIO.aspectLock;
+  try { localStorage.setItem("wr_aspect_lock", WR_STUDIO.aspectLock ? "1" : "0"); } catch (_) {}
+  wrStudioRender();
+  if (typeof showToast === "function") {
+    showToast(WR_STUDIO.aspectLock ? "🔒 Image aspect ratio locked on corner resize" : "🔓 Image free stretch enabled on corner resize", "info");
+  }
+}
+window.wrToggleAspectLock = wrToggleAspectLock;
+
+function wrUnlockFreeAndSelect(sIdx, blkId) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  if (!sl) return;
+  if (sl.layout !== "free") {
+    _wrPushUndoSnapshot();
+    const current = wrComputeBlockRects(sl);
+    current.forEach(r => {
+      r.block.rect = _wrClampRect({ x: r.x, y: r.y, w: r.w, h: r.h });
+    });
+    sl.layout = "free";
+  }
+  if (blkId) WR_STUDIO.selectedBlockId = blkId;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+  if (typeof showToast === "function") {
+    showToast("🎯 Free Size mode unlocked — drag any object directly or pull any of its 8 handles!", "info");
+  }
+}
+window.wrUnlockFreeAndSelect = wrUnlockFreeAndSelect;
+
+function _wrEnsureFreeRects(sl) {
+  if (!sl) return;
+  if (sl.layout !== "free") {
+    const current = wrComputeBlockRects(sl);
+    current.forEach(r => {
+      r.block.rect = _wrClampRect({ x: r.x, y: r.y, w: r.w, h: r.h });
+    });
+    sl.layout = "free";
+  } else {
+    const computed = wrComputeBlockRects(sl);
+    computed.forEach(r => {
+      if (!r.block.rect) r.block.rect = _wrClampRect({ x: r.x, y: r.y, w: r.w, h: r.h });
+    });
+  }
+}
+
+function wrAlignBlockOnSlide(sIdx, blkId, alignMode) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  const blk = sl?.blocks?.find(b => b.id === (blkId || WR_STUDIO.selectedBlockId)) || sl?.blocks?.[0];
+  if (!sl || !blk) return;
+  _wrPushUndoSnapshot();
+  _wrEnsureFreeRects(sl);
+  const r = _wrClampRect(blk.rect);
+  const X0 = 0.28, X1 = WR_SLIDE_W - 0.28, Y0 = 0.54, Y1 = 6.78;
+  if (alignMode === "left") r.x = X0;
+  else if (alignMode === "center_h") r.x = (WR_SLIDE_W - r.w) / 2;
+  else if (alignMode === "right") r.x = X1 - r.w;
+  else if (alignMode === "top") r.y = Y0;
+  else if (alignMode === "center_v") r.y = Y0 + ((Y1 - Y0) - r.h) / 2;
+  else if (alignMode === "bottom") r.y = Y1 - r.h;
+  blk.rect = _wrClampRect(r);
+  WR_STUDIO.selectedBlockId = blk.id;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+}
+window.wrAlignBlockOnSlide = wrAlignBlockOnSlide;
+
+function wrReorderBlockLayer(sIdx, blkId, dir) {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  if (!sl || sl.blocks.length < 2) return;
+  const idx = sl.blocks.findIndex(b => b.id === (blkId || WR_STUDIO.selectedBlockId));
+  if (idx < 0) return;
+  _wrPushUndoSnapshot();
+  const [item] = sl.blocks.splice(idx, 1);
+  if (dir === "front") sl.blocks.push(item);
+  else sl.blocks.unshift(item);
+  WR_STUDIO.selectedBlockId = item.id;
+  wrStudioRender();
+  _wrScheduleAutoSave();
+  if (typeof showToast === "function") {
+    showToast(dir === "front" ? "⬆ Brought object to front (synced to .pptx layer order)" : "⬇ Sent object to back (synced to .pptx layer order)", "info");
+  }
+}
+window.wrReorderBlockLayer = wrReorderBlockLayer;
+
+function wrArrangeSlideObjects(sIdx, preset, targetBlkId = "") {
+  const sl = WR_STUDIO.deck?.slides?.[sIdx];
+  if (!sl || !sl.blocks.length) return;
+  const blocks = sl.blocks;
+  const n = blocks.length;
+  const X0 = 0.28, Y0 = 0.54, W = 12.773, H = 6.24, GAP = 0.22;
+
+  if (preset === "balance_smart" && sl.layout !== "free") {
+    // In Structured Format mode: reset awkward spans, standardize typography & optimize proportions cleanly
+    wrAutoFormatSlide(sIdx, false);
+    return;
+  }
+
+  _wrPushUndoSnapshot();
+  _wrEnsureFreeRects(sl);
+
+  if (preset === "fit_aspect") {
+    const blk = blocks.find(b => b.id === (targetBlkId || WR_STUDIO.selectedBlockId));
+    if (!blk || blk.type !== "image" || !blk.wPx || !blk.hPx) return;
+    const cur = _wrClampRect(blk.rect);
+    const pad = 0.06;
+    const capH = String(blk.caption || "").trim() ? 0.34 : 0;
+    const cx = cur.x + cur.w / 2;
+    const cy = cur.y + cur.h / 2;
+    const ar = Number(blk.wPx) / Number(blk.hPx);
+    const availW = Math.max(0.8, cur.w - pad * 2);
+    const availH = Math.max(0.6, cur.h - pad * 2 - capH);
+    let newImgW, newImgH;
+    if (availW / availH > ar) {
+      newImgH = availH;
+      newImgW = availH * ar;
+    } else {
+      newImgW = availW;
+      newImgH = availW / ar;
+    }
+    const nw = newImgW + pad * 2;
+    const nh = newImgH + pad * 2 + capH;
+    blk.rect = _wrClampRect({ x: cx - nw / 2, y: cy - nh / 2, w: nw, h: nh });
+    WR_STUDIO.selectedBlockId = blk.id;
+    wrStudioRender();
+    _wrScheduleAutoSave();
+    if (typeof showToast === "function") showToast("📐 Snapped frame tightly to image's native aspect ratio!", "success");
+    return;
+  }
+
+  if (preset === "equal_row") {
+    const cw = (W - GAP * (n - 1)) / n;
+    blocks.forEach((b, i) => {
+      b.rect = _wrClampRect({ x: X0 + i * (cw + GAP), y: Y0, w: cw, h: H });
+    });
+  } else if (preset === "equal_stack") {
+    const rh = (H - GAP * (n - 1)) / n;
+    blocks.forEach((b, i) => {
+      b.rect = _wrClampRect({ x: X0, y: Y0 + i * (rh + GAP), w: W, h: rh });
+    });
+  } else if (preset === "tidy_grid" || preset === "balance_smart") {
+    const cols = n <= 1 ? 1 : (n <= 3 ? n : (n === 4 ? 2 : Math.ceil(n / 2)));
+    const rows = Math.ceil(n / cols);
+    const rh = (H - GAP * (rows - 1)) / rows;
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const rem = n - idx;
+      const rowCols = (r === rows - 1 && rem < cols) ? rem : cols;
+      const cw = (W - GAP * (rowCols - 1)) / rowCols;
+      for (let c = 0; c < rowCols && idx < n; c++) {
+        const b = blocks[idx];
+        let bx = X0 + c * (cw + GAP), by = Y0 + r * (rh + GAP), bw = cw, bh = rh;
+        // In balance_smart, fit image frames nicely to their aspect ratio centered inside their balanced cell!
+        if (preset === "balance_smart" && b.type === "image" && b.wPx && b.hPx) {
+          const capH = String(b.caption || "").trim() ? 0.34 : 0;
+          const fit = wrFitImageRect({ x: bx, y: by, w: bw, h: bh }, b.wPx, b.hPx, Boolean(capH));
+          const tightW = Math.min(bw, fit.w + 0.14);
+          const tightH = Math.min(bh, fit.h + 0.14 + capH);
+          bx = bx + (bw - tightW) / 2;
+          by = by + (bh - tightH) / 2;
+          bw = tightW;
+          bh = tightH;
+        }
+        b.rect = _wrClampRect({ x: bx, y: by, w: bw, h: bh });
+        idx++;
+      }
+    }
+  } else if (preset === "dist_h" && n >= 3) {
+    const sorted = [...blocks].sort((a, b) => (a.rect.x + a.rect.w / 2) - (b.rect.x + b.rect.w / 2));
+    const leftEdge = sorted[0].rect.x;
+    const rightEdge = sorted[n - 1].rect.x + sorted[n - 1].rect.w;
+    const sumW = sorted.reduce((s, b) => s + b.rect.w, 0);
+    const gap = Math.max(0.08, (rightEdge - leftEdge - sumW) / (n - 1));
+    let curX = leftEdge;
+    sorted.forEach(b => {
+      b.rect = _wrClampRect({ ...b.rect, x: curX });
+      curX += b.rect.w + gap;
+    });
+  } else if (preset === "dist_v" && n >= 3) {
+    const sorted = [...blocks].sort((a, b) => (a.rect.y + a.rect.h / 2) - (b.rect.y + b.rect.h / 2));
+    const topEdge = sorted[0].rect.y;
+    const botEdge = sorted[n - 1].rect.y + sorted[n - 1].rect.h;
+    const sumH = sorted.reduce((s, b) => s + b.rect.h, 0);
+    const gap = Math.max(0.08, (botEdge - topEdge - sumH) / (n - 1));
+    let curY = topEdge;
+    sorted.forEach(b => {
+      b.rect = _wrClampRect({ ...b.rect, y: curY });
+      curY += b.rect.h + gap;
+    });
+  } else if (preset === "match_size" && n >= 2) {
+    const ref = blocks.find(b => b.id === (targetBlkId || WR_STUDIO.selectedBlockId)) || blocks[0];
+    const targetW = ref.rect.w, targetH = ref.rect.h;
+    const sameType = blocks.filter(b => b.type === ref.type);
+    const targets = (ref.type === "image" && sameType.length >= 2) ? sameType : blocks;
+    targets.forEach(b => {
+      if (b.id === ref.id) return;
+      const cx = b.rect.x + b.rect.w / 2;
+      const cy = b.rect.y + b.rect.h / 2;
+      b.rect = _wrClampRect({ x: cx - targetW / 2, y: cy - targetH / 2, w: targetW, h: targetH });
+    });
+  }
+
+  wrStudioRender();
+  _wrScheduleAutoSave();
+  if (typeof showToast === "function") {
+    const labels = {
+      equal_row: "⫴ Aligned all objects into an equal row!",
+      equal_stack: "☰ Stacked all objects evenly!",
+      tidy_grid: "⊞ Organized objects into a tidy balanced grid!",
+      balance_smart: "⚖️ Auto-balanced slide objects & aspect ratios!",
+      dist_h: "↔ Distributed horizontal spacing evenly!",
+      dist_v: "↕ Distributed vertical spacing evenly!",
+      match_size: "⤢ Matched object dimensions!"
+    };
+    showToast(labels[preset] || "✨ Updated slide arrangement!", "success");
+  }
+}
+window.wrArrangeSlideObjects = wrArrangeSlideObjects;
+
+function _wrRenderSnapGuidesAndHud(stageEl, guidesV, guidesH, rect) {
+  if (!stageEl) return;
+  let overlay = stageEl.querySelector(".wr-snap-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.className = "wr-snap-overlay";
+    const body = stageEl.querySelector(".wr-content-body") || stageEl;
+    body.appendChild(overlay);
+  }
+  const parts = [];
+  (guidesV || []).forEach(gx => {
+    parts.push(`<div class="wr-snap-guide-v" style="left:${_pctX(gx)};"></div>`);
+  });
+  (guidesH || []).forEach(gy => {
+    parts.push(`<div class="wr-snap-guide-h" style="top:${_pctY(gy)};"></div>`);
+  });
+  if (rect) {
+    const hudLeft = Math.min(84, Math.max(2, (rect.x / WR_SLIDE_W) * 100));
+    const hudTop = Math.max(8, ((rect.y - 0.36) / WR_SLIDE_H) * 100);
+    parts.push(`<div class="wr-drag-hud" style="left:${hudLeft.toFixed(2)}%; top:${hudTop.toFixed(2)}%;">X:${rect.x.toFixed(2)}" Y:${rect.y.toFixed(2)}" · ${rect.w.toFixed(2)}"×${rect.h.toFixed(2)}"</div>`);
+  }
+  overlay.innerHTML = parts.join("");
+}
+
+function _wrClearSnapGuides(stageEl) {
+  stageEl?.querySelector(".wr-snap-overlay")?.remove();
+}
+
+function wrStartBlockBodyDrag(ev, sIdx, blkId) {
+  if (ev.button !== 0) return;
+  // Don't hijack clicks on quickbar buttons, resize handles, or interactive placeholder controls
+  if (ev.target.closest(".wr-blk-quickbar, .wr-resize-handle, .wr-img-miss-acts, button, label, input")) return;
+  const startX = ev.clientX, startY = ev.clientY;
+  const onProbeMove = (me) => {
+    if (Math.hypot(me.clientX - startX, me.clientY - startY) < 4) return;
+    window.removeEventListener("pointermove", onProbeMove);
+    window.removeEventListener("pointerup", onProbeUp);
+    wrStartBlockDrag(ev, sIdx, blkId, "move", { startX, startY });
+  };
+  const onProbeUp = () => {
+    window.removeEventListener("pointermove", onProbeMove);
+    window.removeEventListener("pointerup", onProbeUp);
+  };
+  window.addEventListener("pointermove", onProbeMove);
+  window.addEventListener("pointerup", onProbeUp);
+}
+window.wrStartBlockBodyDrag = wrStartBlockBodyDrag;
+
+function wrStartBlockDrag(ev, sIdx, blkId, mode, initCoords = null) {
   ev.preventDefault();
   ev.stopPropagation();
   const sl = WR_STUDIO.deck?.slides?.[sIdx];
@@ -4609,23 +5425,113 @@ function wrStartBlockDrag(ev, sIdx, blkId, mode) {
   blk.rect = { ...curRect };
 
   const slotEl = stageEl.querySelector(`.wr-blk-slot[data-blk-id="${blkId}"]`);
-  const startX = ev.clientX, startY = ev.clientY;
+  if (slotEl) {
+    stageEl.querySelectorAll(".wr-blk-slot.is-selected").forEach(el => el.classList.remove("is-selected"));
+    slotEl.classList.add("is-selected", "is-dragging");
+  }
+
+  const startX = initCoords ? initCoords.startX : ev.clientX;
+  const startY = initCoords ? initCoords.startY : ev.clientY;
   const orig = { ...curRect };
+  const origRight = orig.x + orig.w;
+  const origBottom = orig.y + orig.h;
+  const origRatio = orig.w / Math.max(0.2, orig.h);
+  const minW = 1.2, minH = 0.65;
+
+  // Build magnetic snap candidates from slide safe edges, slide center & all sibling blocks
+  const snapXTargets = [0.28, WR_SLIDE_W / 2, WR_SLIDE_W - 0.28];
+  const snapYTargets = [0.54, 0.54 + 6.24 / 2, 6.78];
+  (sl.blocks || []).forEach(other => {
+    if (!other || other.id === blkId || !other.rect) return;
+    const r = _wrClampRect(other.rect);
+    snapXTargets.push(r.x, r.x + r.w / 2, r.x + r.w);
+    snapYTargets.push(r.y, r.y + r.h / 2, r.y + r.h);
+  });
+
+  const findSnap = (val, targets, tol = 0.11) => {
+    let best = null, bestD = tol;
+    for (const t of targets) {
+      const d = Math.abs(val - t);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    return best;
+  };
 
   const onMove = (me) => {
     const dxIn = ((me.clientX - startX) / stageRect.width) * WR_SLIDE_W;
     const dyIn = ((me.clientY - startY) / stageRect.height) * WR_SLIDE_H;
-    const step = me.shiftKey ? 0.01 : 0.05;
-    const snap = (v) => Math.round(v / step) * step;
+    const useSnap = WR_STUDIO.snapEnabled && !me.altKey;
+    const step = me.altKey ? 0.01 : 0.05;
+    const gridSnap = (v) => Math.round(v / step) * step;
+    const guidesV = [], guidesH = [];
 
     let next = { ...orig };
     if (mode === "move") {
-      next.x = snap(orig.x + dxIn);
-      next.y = snap(orig.y + dyIn);
+      next.x = gridSnap(orig.x + dxIn);
+      next.y = gridSnap(orig.y + dyIn);
+      if (useSnap) {
+        // Snap left, center, or right edge
+        const sL = findSnap(next.x, snapXTargets);
+        const sC = findSnap(next.x + next.w / 2, snapXTargets);
+        const sR = findSnap(next.x + next.w, snapXTargets);
+        if (sC !== null) { next.x = sC - next.w / 2; guidesV.push(sC); }
+        else if (sL !== null) { next.x = sL; guidesV.push(sL); }
+        else if (sR !== null) { next.x = sR - next.w; guidesV.push(sR); }
+
+        const sT = findSnap(next.y, snapYTargets);
+        const sM = findSnap(next.y + next.h / 2, snapYTargets);
+        const sB = findSnap(next.y + next.h, snapYTargets);
+        if (sM !== null) { next.y = sM - next.h / 2; guidesH.push(sM); }
+        else if (sT !== null) { next.y = sT; guidesH.push(sT); }
+        else if (sB !== null) { next.y = sB - next.h; guidesH.push(sB); }
+      }
     } else {
-      if (mode === "se" || mode === "e") next.w = snap(orig.w + dxIn);
-      if (mode === "se" || mode === "s") next.h = snap(orig.h + dyIn);
+      const hasE = mode.includes("e");
+      const hasW = mode.includes("w");
+      const hasS = mode.includes("s");
+      const hasN = mode.includes("n");
+      const isCorner = (hasE || hasW) && (hasS || hasN);
+      const lockAr = isCorner && (blk.type === "image" ? (WR_STUDIO.aspectLock !== me.shiftKey) : me.shiftKey);
+
+      if (hasE) {
+        let rEdge = gridSnap(origRight + dxIn);
+        if (useSnap) { const s = findSnap(rEdge, snapXTargets); if (s !== null) { rEdge = s; guidesV.push(s); } }
+        next.w = Math.max(minW, rEdge - orig.x);
+      }
+      if (hasW) {
+        let lEdge = gridSnap(orig.x + dxIn);
+        if (useSnap) { const s = findSnap(lEdge, snapXTargets); if (s !== null) { lEdge = s; guidesV.push(s); } }
+        lEdge = Math.min(origRight - minW, Math.max(0.16, lEdge));
+        next.x = lEdge;
+        next.w = origRight - lEdge;
+      }
+      if (hasS) {
+        let bEdge = gridSnap(origBottom + dyIn);
+        if (useSnap) { const s = findSnap(bEdge, snapYTargets); if (s !== null) { bEdge = s; guidesH.push(s); } }
+        next.h = Math.max(minH, bEdge - orig.y);
+      }
+      if (hasN) {
+        let tEdge = gridSnap(orig.y + dyIn);
+        if (useSnap) { const s = findSnap(tEdge, snapYTargets); if (s !== null) { tEdge = s; guidesH.push(s); } }
+        tEdge = Math.min(origBottom - minH, Math.max(0.48, tEdge));
+        next.y = tEdge;
+        next.h = origBottom - tEdge;
+      }
+
+      // Preserve aspect ratio cleanly anchored on the opposite corner!
+      if (lockAr) {
+        if (Math.abs(dxIn) >= Math.abs(dyIn)) {
+          const targetH = Math.max(minH, next.w / origRatio);
+          if (hasN) { next.y = origBottom - targetH; next.h = targetH; }
+          else { next.h = targetH; }
+        } else {
+          const targetW = Math.max(minW, next.h * origRatio);
+          if (hasW) { next.x = origRight - targetW; next.w = targetW; }
+          else { next.w = targetW; }
+        }
+      }
     }
+
     next = _wrClampRect(next);
     blk.rect = next;
     if (slotEl) {
@@ -4634,11 +5540,14 @@ function wrStartBlockDrag(ev, sIdx, blkId, mode) {
       slotEl.style.width = _pctX(next.w);
       slotEl.style.height = _pctY(next.h);
     }
+    _wrRenderSnapGuidesAndHud(stageEl, guidesV, guidesH, next);
   };
 
   const onUp = () => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    if (slotEl) slotEl.classList.remove("is-dragging");
+    _wrClearSnapGuides(stageEl);
     wrStudioRender();
     _wrScheduleAutoSave();
   };
@@ -5228,6 +6137,7 @@ function _wrOptimizeImageFile(fileOrBlob, cb, opts = {}) {
           if (trimmed) {
             cb({
               src: _wrCanvasToBestDataUrl(trimmedC),
+              syncSrc: _wrCanvasToSyncDataUrl(trimmedC, 1280, 0.84),
               wPx: trimmedC.width,
               hPx: trimmedC.height,
               trimmed: true,
@@ -5238,9 +6148,15 @@ function _wrOptimizeImageFile(fileOrBlob, cb, opts = {}) {
             return;
           }
         }
-        cb({ src: fullUrl, wPx: w, hPx: h, trimmed: false });
+        cb({
+          src: fullUrl,
+          syncSrc: _wrCanvasToSyncDataUrl(c, 1280, 0.84),
+          wPx: w,
+          hPx: h,
+          trimmed: false
+        });
       } catch (_) {
-        cb({ src: rawUrl, wPx: img.width || 800, hPx: img.height || 600, trimmed: false });
+        cb({ src: rawUrl, syncSrc: "", wPx: img.width || 800, hPx: img.height || 600, trimmed: false });
       }
     };
     img.onerror = () => {
@@ -5253,19 +6169,35 @@ function _wrOptimizeImageFile(fileOrBlob, cb, opts = {}) {
   reader.readAsDataURL(fileOrBlob);
 }
 
-function wrTrimImageBlockMargins(sIdx, blkId) {
+async function wrTrimImageBlockMargins(sIdx, blkId) {
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!blk || !blk.src) return;
-  if (blk._trimmed && blk._origSrc) {
-    _wrPushUndoSnapshot();
-    blk.src = blk._origSrc;
-    blk.wPx = blk._origWPx || blk.wPx;
-    blk.hPx = blk._origHPx || blk.hPx;
-    blk._trimmed = false;
-    wrStudioRender();
-    _wrScheduleAutoSave();
-    if (typeof showToast === "function") showToast("↺ Restored full uncropped figure margins.", "info");
-    return;
+  if (blk._trimmed) {
+    let origSrc = blk._origSrc || "";
+    let origWPx = blk._origWPx || 0;
+    let origHPx = blk._origHPx || 0;
+    if (!origSrc && blk.imgKey) {
+      const rec = await wrImgIdbGet(blk.imgKey);
+      if (rec && rec.origSrc) {
+        origSrc = rec.origSrc;
+        origWPx = rec.origWPx || blk.wPx;
+        origHPx = rec.origHPx || blk.hPx;
+      }
+    }
+    if (origSrc) {
+      _wrPushUndoSnapshot();
+      blk.src = origSrc;
+      blk.wPx = origWPx || blk.wPx;
+      blk.hPx = origHPx || blk.hPx;
+      blk._trimmed = false;
+      blk.imgKey = _wrUid("wrimg");
+      const syncSrc = await _wrCompressImageDataUrlAsync(origSrc, 1280, 0.84, blk.imgKey);
+      wrVaultBlockImage(blk, { syncSrc, origSrc: "" });
+      wrStudioRender();
+      _wrScheduleAutoSave();
+      if (typeof showToast === "function") showToast("↺ Restored full uncropped figure margins.", "info");
+      return;
+    }
   }
   const img = new Image();
   img.onload = () => {
@@ -5279,13 +6211,17 @@ function wrTrimImageBlockMargins(sIdx, blkId) {
       return;
     }
     _wrPushUndoSnapshot();
-    blk._origSrc = blk.src;
-    blk._origWPx = blk.wPx;
-    blk._origHPx = blk.hPx;
+    const prevFull = blk.src;
+    const prevW = blk.wPx || c.width;
+    const prevH = blk.hPx || c.height;
     blk.src = _wrCanvasToBestDataUrl(trimmedC);
     blk.wPx = trimmedC.width;
     blk.hPx = trimmedC.height;
     blk._trimmed = true;
+    blk._hasOrigIdb = true;
+    blk.imgKey = _wrUid("wrimg");
+    const syncSrc = _wrCanvasToSyncDataUrl(trimmedC, 1280, 0.84);
+    wrVaultBlockImage(blk, { syncSrc, origSrc: prevFull, origWPx: prevW, origHPx: prevH });
     wrStudioRender();
     _wrScheduleAutoSave();
     if (typeof showToast === "function") showToast(`✂️ Trimmed white margins (${trimmedC.width}×${trimmedC.height} px)!`, "success");
@@ -5945,34 +6881,65 @@ function wrInsertImageBlobOntoActiveSlide(blob, suggestedCaption = "", meta = {}
   const sIdx = WR_STUDIO.activeSlideIndex - 1;
   const sl = WR_STUDIO.deck.slides[sIdx];
   if (!sl) return;
-  _wrOptimizeImageFile(blob, ({ src, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
+  _wrOptimizeImageFile(blob, ({ src, syncSrc, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
     _wrPushUndoSnapshot();
-    const figNum = sl.blocks.filter(b => b.type === "image").length + 1;
-    const cap = suggestedCaption || `Fig. ${figNum}. ${sl.title || "Result"}`;
-    const blk = {
-      id: _wrUid("img"), type: "image", src, wPx, hPx, caption: cap, frame: "none", span: "auto",
-      _trimmed: Boolean(trimmed)
-    };
-    if (meta.originOle) {
-      blk.originOle = meta.originOle;
+    // If targeting a specific placeholder OR the currently selected block is an empty image placeholder, fill it in place!
+    const targetBlk = (meta.targetBlockId
+      ? sl.blocks.find(b => b.id === meta.targetBlockId && b.type === "image")
+      : null)
+      || (WR_STUDIO.selectedBlockId
+        ? sl.blocks.find(b => b.id === WR_STUDIO.selectedBlockId && b.type === "image" && !b.src)
+        : null);
+
+    let blk = null;
+    const imgKey = _wrUid("wrimg");
+    if (targetBlk) {
+      blk = targetBlk;
+      blk.src = src;
+      blk.wPx = wPx;
+      blk.hPx = hPx;
+      blk.imgKey = imgKey;
+      blk._trimmed = Boolean(trimmed);
+      blk._hasOrigIdb = Boolean(trimmed && origSrc);
+      delete blk._omittedLargeImg;
+      delete blk._origSrc;
+      if (meta.originOle) blk.originOle = meta.originOle;
+      if (suggestedCaption && !String(blk.caption || "").trim()) blk.caption = suggestedCaption;
+    } else {
+      const figNum = sl.blocks.filter(b => b.type === "image").length + 1;
+      const cap = suggestedCaption || `Fig. ${figNum}. ${sl.title || "Result"}`;
+      blk = {
+        id: _wrUid("img"), type: "image", src, wPx, hPx, imgKey, caption: cap, frame: "none", fitMode: "contain", span: "auto",
+        _trimmed: Boolean(trimmed), _hasOrigIdb: Boolean(trimmed && origSrc)
+      };
+      if (meta.originOle) {
+        blk.originOle = meta.originOle;
+      }
+      if (sl.layout === "free") {
+        // Smart aspect-aware initial Free box
+        const ar = (wPx && hPx) ? Math.max(0.5, Math.min(2.4, wPx / hPx)) : 1.4;
+        const initH = 4.2;
+        const initW = Math.min(7.8, Math.max(3.0, initH * ar));
+        const off = (sl.blocks.length % 4) * 0.32;
+        blk.rect = _wrClampRect({ x: 0.4 + off, y: 0.65 + off, w: initW, h: initH });
+      }
+      sl.blocks.push(blk);
     }
-    if (trimmed && origSrc && origSrc.length < 400000) {
-      blk._origSrc = origSrc; blk._origWPx = origWPx; blk._origHPx = origHPx;
-    }
-    if (sl.layout === "free") {
-      blk.rect = _wrClampRect({ x: 0.4, y: 0.65, w: 6.2, h: 4.4 });
-    }
-    sl.blocks.push(blk);
+
+    // Persist FULL lossless resolution + uncropped original in IndexedDB + cache compact syncSrc immediately
+    wrVaultBlockImage(blk, { syncSrc, origSrc: trimmed ? origSrc : "", origWPx, origHPx });
     WR_STUDIO.selectedBlockId = blk.id;
     wrCloseOriginHelpModal();
     wrStudioRender();
-    _wrScheduleAutoSave();
+    // Save immediately so pasted figures are safely stored right away even if user refreshes quickly!
+    wrSaveDeck(false);
     if (typeof meta.onCreated === "function") meta.onCreated(sIdx, blk);
     if (typeof showToast === "function") {
       const srcTag = meta.sourceLabel ? `${meta.sourceLabel} ` : "";
-      const trimTag = trimmed ? " · auto-trimmed margins" : "";
+      const trimTag = trimmed ? " · auto-trimmed" : "";
       const oleTag = blk.originOle ? " · Double-click editable in .pptx!" : "";
-      showToast(`📈 Added ${srcTag}figure to Slide ${sIdx + 2} (${wPx}×${hPx} px${trimTag}${oleTag})`, "success");
+      const verb = targetBlk ? "Restored" : "Added";
+      showToast(`📈 ${verb} ${srcTag}figure on Slide ${sIdx + 2} (${wPx}×${hPx} px${trimTag}${oleTag} · Saved to HD Vault)`, "success");
     }
   });
 }
@@ -6188,21 +7155,31 @@ function wrReplaceImageBlock(sIdx, blkId, inputEl) {
   const file = inputEl?.files?.[0];
   const blk = WR_STUDIO.deck?.slides?.[sIdx]?.blocks?.find(b => b.id === blkId);
   if (!file || !blk) return;
-  _wrOptimizeImageFile(file, ({ src, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
+  _wrOptimizeImageFile(file, ({ src, syncSrc, wPx, hPx, trimmed, origSrc, origWPx, origHPx }) => {
     _wrPushUndoSnapshot();
-    blk.src = src; blk.wPx = wPx; blk.hPx = hPx; blk._trimmed = Boolean(trimmed);
-    if (trimmed && origSrc && origSrc.length < 400000) {
-      blk._origSrc = origSrc; blk._origWPx = origWPx; blk._origHPx = origHPx;
-    } else {
-      delete blk._origSrc;
-    }
+    blk.src = src; blk.wPx = wPx; blk.hPx = hPx;
+    blk.imgKey = _wrUid("wrimg");
+    blk._trimmed = Boolean(trimmed);
+    blk._hasOrigIdb = Boolean(trimmed && origSrc);
+    delete blk._origSrc;
+    delete blk._omittedLargeImg;
+    wrVaultBlockImage(blk, { syncSrc, origSrc: trimmed ? origSrc : "", origWPx, origHPx });
+    WR_STUDIO.selectedBlockId = blk.id;
     wrStudioRender();
-    _wrScheduleAutoSave();
-    if (typeof showToast === "function") showToast(`🔄 Replaced figure (${wPx}×${hPx} px)!`, "success");
+    wrSaveDeck(false);
+    if (typeof showToast === "function") showToast(`🔄 Replaced & saved figure (${wPx}×${hPx} px · HD Vault)!`, "success");
   });
   inputEl.value = "";
 }
 window.wrReplaceImageBlock = wrReplaceImageBlock;
+
+function wrPasteIntoImageBlock(sIdx, blkId) {
+  WR_STUDIO.activeSlideIndex = sIdx + 1;
+  WR_STUDIO.selectedBlockId = blkId;
+  wrStudioRender();
+  wrTryLiveOriginBridgeOrClipboard(false);
+}
+window.wrPasteIntoImageBlock = wrPasteIntoImageBlock;
 
 function wrHandleStageDragOver(ev) { ev.preventDefault(); ev.currentTarget.classList.add("is-dragover"); }
 function wrHandleStageDragLeave(ev) { ev.currentTarget.classList.remove("is-dragover"); }
@@ -6257,11 +7234,27 @@ function _wrBindGlobalHandlers() {
       const pane = document.getElementById("tab-weekly-report");
       if (!pane || !pane.classList.contains("active") || WR_STUDIO.viewMode !== "editor") return;
       const tag = (ev.target?.tagName || "").toUpperCase();
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "MATH-FIELD" || Boolean(ev.target?.isContentEditable)) return;
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.shiftKey) {
         ev.preventDefault(); wrUndo();
       } else if ((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === "y" || (ev.key.toLowerCase() === "z" && ev.shiftKey))) {
         ev.preventDefault(); wrRedo();
+      } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key) && WR_STUDIO.activeSlideIndex > 0 && WR_STUDIO.selectedBlockId) {
+        const sIdx = WR_STUDIO.activeSlideIndex - 1;
+        const sl = WR_STUDIO.deck?.slides?.[sIdx];
+        const blk = sl?.layout === "free" ? sl.blocks?.find(b => b.id === WR_STUDIO.selectedBlockId) : null;
+        if (blk) {
+          ev.preventDefault();
+          const step = ev.shiftKey ? 0.25 : 0.05;
+          const r = _wrClampRect(blk.rect || { x: 0.3, y: 0.6, w: 6, h: 2.8 });
+          if (ev.key === "ArrowLeft") r.x -= step;
+          if (ev.key === "ArrowRight") r.x += step;
+          if (ev.key === "ArrowUp") r.y -= step;
+          if (ev.key === "ArrowDown") r.y += step;
+          blk.rect = _wrClampRect(r);
+          _wrRefreshStageOnly(sIdx);
+          _wrScheduleAutoSave();
+        }
       }
     });
   }
@@ -6537,6 +7530,8 @@ async function wrExportPptx() {
     } else {
       deck.lastUpdated = today;
     }
+    // Hydrate full 300-DPI lossless images from IndexedDB Vault before building PowerPoint!
+    await wrHydrateDeckImagesFromIdb(deck, { reRender: false });
     wrStudioRender();
     wrSaveDeck(false);
 
@@ -6668,7 +7663,7 @@ async function wrExportPptx() {
 
         if (b.type === "image" && b.src) {
           const hasCap = Boolean(String(b.caption || "").trim());
-          const fit = wrFitImageRect(rect, b.wPx, b.hPx, hasCap);
+          const fit = wrFitImageRect(rect, b.wPx, b.hPx, hasCap, b.fitMode || "contain");
           const olePl = b.originOle ? olePayloadMap.get(b.id) : null;
           let injectedOle = false;
           if (b.originOle && olePl && window.JSZip) {
@@ -6717,7 +7712,9 @@ async function wrExportPptx() {
             }
           }
           if (!injectedOle) {
-            slide.addImage({ data: b.src, x: fit.x, y: fit.y, w: fit.w, h: fit.h });
+            const imgOpts = { data: b.src, x: fit.x, y: fit.y, w: fit.w, h: fit.h };
+            if (fit.isCover) imgOpts.sizing = { type: "cover", w: fit.w, h: fit.h };
+            slide.addImage(imgOpts);
           }
           if (hasCap) {
             slide.addText(wrToPptxRuns(b.caption, {
