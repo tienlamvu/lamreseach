@@ -19,6 +19,7 @@
   let _worker = null;
   let _workerFailed = false;
   let _reqId = 0;
+  let _auxReqId = 0;
   let _debounceTimer = null;
 
   const STATE = {
@@ -26,7 +27,7 @@
     sidebarMode: "models", // models | pert
     modelId: "tmd_3band",
     customModel: null,
-    customCutoff: 2.8,
+    customCutoff: 3.1,
     params: {},
     pert: {
       spinful: false,
@@ -70,6 +71,27 @@
     dosBroaden: "gaussian",
     dosTargetNe: null,
     dosShowPdos: true,
+
+    // Phase 2A: Topology, Berry Curvature & Hall Transport
+    topo: null,
+    topoBusy: false,
+    topoOpts: { nOcc: null, nk: 24, eta: 0.015, nMap: 34, rightMode: "hall", showSpinMap: false, asinhScale: true },
+
+    // Phase 2B: Nanoribbons, Slabs & Edge States
+    ribbon: null,
+    ribbonBusy: false,
+    ribbonOpts: { edgeType: "zigzag", width: 18, nk: 60, vTop: 0.0, vBot: 0.0 },
+
+    // Phase 3A: Optical Conductivity & Valley Circular Dichroism
+    optics: null,
+    opticsBusy: false,
+    opticsOpts: { mode: "linear", nk: 24, gamma: 0.055, wMax: 5.5, nMap: 32 },
+
+    // Phase 3B: DFT-to-TB Parameter Fitting
+    fitRef: null,      // { source, label, kDist, ksFrac, refBands: [{tbBandIdx, energies}] }
+    fitResult: null,   // { initialRmseMeV, finalRmseMeV, energyShift, evalCount, fittedParams, history, fittedBands }
+    fitBusy: false,
+    fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, selectedKeys: {} },
 
     // UI state
     formatOpen: false,
@@ -185,7 +207,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=406");
+      _worker = new Worker("tb_worker.js?v=408");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -205,6 +227,39 @@
 
   function handleWorkerMessage(ev) {
     const msg = ev.data || {};
+    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit";
+    if (isAux) {
+      if (msg.id !== _auxReqId) return;
+      STATE.lastElapsedMs = msg.elapsedMs || 0;
+      if (msg.type === "solve_topology") STATE.topoBusy = false;
+      if (msg.type === "solve_ribbon") STATE.ribbonBusy = false;
+      if (msg.type === "solve_optics") STATE.opticsBusy = false;
+      if (msg.type === "run_fit") STATE.fitBusy = false;
+      if (!msg.ok) {
+        STATE.lastError = msg.error || "Solver error";
+        notify(`Tight-Binding solver notice: ${STATE.lastError}`, "error");
+        updateTelemetryAndViews();
+        return;
+      }
+      STATE.lastError = null;
+      if (msg.type === "solve_topology") {
+        STATE.topo = msg.result;
+        if (STATE.activeSubTab === "topology") drawTopologyCanvases();
+      } else if (msg.type === "solve_ribbon") {
+        STATE.ribbon = msg.result;
+        if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
+      } else if (msg.type === "solve_optics") {
+        STATE.optics = msg.result;
+        if (STATE.activeSubTab === "optics") drawOpticsCanvases();
+      } else if (msg.type === "run_fit") {
+        STATE.fitResult = msg.result;
+        if (STATE.activeSubTab === "fit") drawFitCanvases();
+        notify(`🎯 Fit converged: RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals).`, "success");
+      }
+      renderKpis();
+      return;
+    }
+
     if (msg.id !== _reqId) return;
     STATE.lastElapsedMs = msg.elapsedMs || 0;
     if (!msg.ok) {
@@ -230,6 +285,9 @@
     }
     syncAutoDefaultsAfterSolve();
     updateTelemetryAndViews();
+    if (STATE.activeSubTab === "topology") solveTopology();
+    else if (STATE.activeSubTab === "ribbon") solveRibbon();
+    else if (STATE.activeSubTab === "optics") solveOptics();
   }
 
   function syncAutoDefaultsAfterSolve() {
@@ -262,7 +320,9 @@
       }
     };
     if (STATE.modelId === "custom_crystal" && STATE.customModel) {
-      return Object.assign({}, STATE.customModel.spec, extra);
+      const merged = Object.assign({}, STATE.customModel.spec, extra);
+      if (STATE.customModel.kind === "wannier90") merged.gauge = "lattice";
+      return merged;
     }
     const model = M.getModelById(STATE.modelId);
     const spec = model.build(STATE.params, extra);
@@ -276,21 +336,32 @@
     STATE.pickedPoint = null;
     STATE.surfContourE = null;
     STATE.dosTargetNe = null;
+    STATE.topo = null;
+    STATE.topoOpts.nOcc = null;
+    STATE.ribbon = null;
+    STATE.optics = null;
+    STATE.fitRef = null;
+    STATE.fitResult = null;
+    STATE.fitOpts.selectedKeys = {};
 
     if (modelId === "custom_crystal" && customObj) {
       STATE.modelId = "custom_crystal";
       STATE.customModel = customObj;
+      if (customObj.cutoff) STATE.customCutoff = customObj.cutoff;
       STATE.params = {};
       STATE.kPath = customObj.kPath.map(p => ({ label: p.label, k: [...p.k] }));
-      STATE.pert.spinful = false;
+      STATE.pert.spinful = Boolean(customObj.spec.spinful);
+      STATE.pert.gauge = customObj.kind === "wannier90" ? "lattice" : "atomic";
       STATE.bandColorMode = "orbital";
       STATE.surfBandIdx = Math.max(0, (customObj.spec.defaultFilling || 1) - 1);
-      STATE.inspectKFrac = [...STATE.kPath[0].k];
+      const kTick = STATE.kPath.find(t => t.label === "K") || STATE.kPath[0];
+      STATE.inspectKFrac = [...kTick.k];
     } else {
       const m = M.getModelById(modelId);
       STATE.modelId = m.id;
       STATE.params = M.getDefaultParamValues(m);
       STATE.kPath = m.defaultKPath.map(p => ({ label: p.label, k: [...p.k] }));
+      STATE.pert.gauge = "atomic";
       STATE.pert.strain = { exx: 0, eyy: 0, ezz: 0, exy: 0 };
       STATE.pert.lambdaSoc = 0;
       STATE.pert.rashba = 0;
@@ -312,6 +383,197 @@
     renderSidebarDynamic();
     renderSubTabStage();
     scheduleSolve({ immediate: true, includeAll: true });
+  }
+
+  // ---- Auxiliary Phase 2 & Phase 3 Web Worker Dispatchers ----
+  function solveTopology() {
+    const spec = buildActiveSpec();
+    const topoOpts = {
+      nOcc: STATE.topoOpts.nOcc,
+      nk: STATE.topoOpts.nk,
+      eta: STATE.topoOpts.eta,
+      nMap: STATE.topoOpts.nMap,
+      kPath: STATE.kPath
+    };
+    STATE.topoBusy = true;
+    const stEl = document.getElementById("tb-topo-status");
+    if (stEl) stEl.textContent = "Computing Fukui–Hatsugai–Suzuki Chern & Berry curvature...";
+    const id = ++_auxReqId;
+    const w = ensureWorker();
+    if (w) {
+      w.postMessage({ id, type: "solve_topology", spec, topoOpts });
+    } else {
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          STATE.topo = global.TB_PHYSICS.computeTopology(spec, topoOpts);
+          STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
+          STATE.topoBusy = false;
+          if (STATE.activeSubTab === "topology") drawTopologyCanvases();
+          renderKpis();
+        } catch (err) { STATE.topoBusy = false; STATE.lastError = err.message; renderKpis(); }
+      }, 10);
+    }
+  }
+
+  function solveRibbon(pickOverride = null) {
+    const spec = buildActiveSpec();
+    const ribbonOpts = Object.assign({}, STATE.ribbonOpts, pickOverride || {});
+    STATE.ribbonBusy = true;
+    const stEl = document.getElementById("tb-rib-status");
+    if (stEl) stEl.textContent = "Diagonalizing open-boundary nanoribbon / slab...";
+    const id = ++_auxReqId;
+    const w = ensureWorker();
+    if (w) {
+      w.postMessage({ id, type: "solve_ribbon", spec, ribbonOpts });
+    } else {
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          STATE.ribbon = global.TB_PHYSICS.computeRibbon(spec, ribbonOpts);
+          STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
+          STATE.ribbonBusy = false;
+          if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
+          renderKpis();
+        } catch (err) { STATE.ribbonBusy = false; STATE.lastError = err.message; renderKpis(); }
+      }, 10);
+    }
+  }
+
+  function solveOptics() {
+    const spec = buildActiveSpec();
+    const opticsOpts = {
+      nk: STATE.opticsOpts.nk,
+      gamma: STATE.opticsOpts.gamma,
+      wMax: STATE.opticsOpts.wMax,
+      nMap: STATE.opticsOpts.nMap,
+      eFermi: STATE.dos ? STATE.dos.eFermi : 0.0
+    };
+    STATE.opticsBusy = true;
+    const stEl = document.getElementById("tb-opt-status");
+    if (stEl) stEl.textContent = "Integrating Kubo–Greenwood optical conductivity & circular dichroism...";
+    const id = ++_auxReqId;
+    const w = ensureWorker();
+    if (w) {
+      w.postMessage({ id, type: "solve_optics", spec, opticsOpts });
+    } else {
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          STATE.optics = global.TB_PHYSICS.computeOptics(spec, opticsOpts);
+          STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
+          STATE.opticsBusy = false;
+          if (STATE.activeSubTab === "optics") drawOpticsCanvases();
+          renderKpis();
+        } catch (err) { STATE.opticsBusy = false; STATE.lastError = err.message; renderKpis(); }
+      }, 10);
+    }
+  }
+
+  function getFittableParamSpecs() {
+    if (STATE.modelId === "custom_crystal" && STATE.customModel && STATE.customModel.struct) {
+      const list = [{ key: "skScale", label: "Global SK Hopping Scale (×)", val: STATE.customModel.skScale || 1.0, min: 0.35, max: 2.2 }];
+      (STATE.customModel.speciesList || []).forEach(sp => {
+        list.push({
+          key: `onsite_${sp}`,
+          label: `On-site shift Δε(${sp}) (eV)`,
+          val: Number(STATE.customModel.onsiteShift?.[sp]) || 0,
+          min: -4.0,
+          max: 4.0
+        });
+      });
+      return list;
+    }
+    const m = global.TB_MODELS.getModelById(STATE.modelId);
+    return (m.params || []).filter(p => p.type !== "select").map(p => ({
+      key: p.key, label: p.label, val: Number(STATE.params[p.key] ?? p.val), min: p.min, max: p.max
+    }));
+  }
+
+  function runDftFitJob() {
+    if (!STATE.fitRef || !STATE.fitRef.refBands?.length) {
+      notify("Load reference DFT bands first (Synthetic ±20% Benchmark, VaspAn, CastAn, or EIGENVAL/.bands/CSV).", "warning");
+      return;
+    }
+    const allSpecs = getFittableParamSpecs();
+    const fitParams = allSpecs.filter(p => STATE.fitOpts.selectedKeys[p.key] !== false);
+    if (!fitParams.length) {
+      notify("Select at least 1 parameter checkbox to optimize.", "warning");
+      return;
+    }
+    const extraPert = {
+      gauge: STATE.pert.gauge,
+      scalingLaw: STATE.pert.scalingLaw,
+      scalingParams: { eta: STATE.pert.scalingEta },
+      strain: { ...STATE.pert.strain },
+      perturbations: {
+        spinful: Boolean(STATE.pert.spinful),
+        lambdaSoc: Number(STATE.pert.lambdaSoc) || 0,
+        rashba: Number(STATE.pert.rashba) || 0,
+        magX: Number(STATE.pert.magX) || 0,
+        magY: Number(STATE.pert.magY) || 0,
+        magZ: Number(STATE.pert.magZ) || 0,
+        afm: Boolean(STATE.pert.afm),
+        efield: [0, 0, Number(STATE.pert.efieldZ) || 0],
+        bzTesla: Number(STATE.pert.bzTesla) || 0
+      }
+    };
+    const fitOpts = {
+      modelId: STATE.modelId,
+      baseParams: { ...STATE.params },
+      extraPert,
+      customModel: STATE.modelId === "custom_crystal" && STATE.customModel ? {
+        struct: STATE.customModel.struct,
+        cutoff: STATE.customModel.cutoff,
+        basisMode: STATE.customModel.basisMode,
+        speciesBasis: STATE.customModel.speciesBasis,
+        onsiteShift: STATE.customModel.onsiteShift,
+        skScale: STATE.customModel.skScale
+      } : null,
+      fitParams,
+      refKsFrac: STATE.fitRef.ksFrac,
+      refBands: STATE.fitRef.refBands,
+      autoShift: STATE.fitOpts.autoShift,
+      eMin: STATE.fitOpts.eMin,
+      eMax: STATE.fitOpts.eMax,
+      maxIter: STATE.fitOpts.maxIter
+    };
+
+    STATE.fitBusy = true;
+    const stEl = document.getElementById("tb-fit-status");
+    if (stEl) stEl.textContent = `Running Nelder–Mead + Pattern Polish (${fitParams.length} params, ${fitOpts.maxIter} iters)...`;
+    const id = ++_auxReqId;
+    const w = ensureWorker();
+    if (w) {
+      w.postMessage({ id, type: "run_fit", fitOpts, kPath: STATE.kPath, nPerSeg: STATE.nPerSeg });
+    } else {
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          const buildSpecFn = (candMap) => {
+            if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
+              const skScale = candMap.skScale != null ? candMap.skScale : (STATE.customModel.skScale || 1.0);
+              const onsiteShift = Object.assign({}, STATE.customModel.onsiteShift || {});
+              Object.keys(candMap).forEach(k => { if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k]; });
+              const built = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
+                cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+                speciesBasis: STATE.customModel.speciesBasis, onsiteShift, skScale
+              });
+              return Object.assign({}, built.spec, extraPert);
+            }
+            const m = global.TB_MODELS.getModelById(STATE.modelId);
+            return m.build(Object.assign({}, STATE.params, candMap), extraPert);
+          };
+          const res = global.TB_PHYSICS.runParameterFit(buildSpecFn, fitOpts);
+          const fittedBands = global.TB_PHYSICS.computeBandPath(buildSpecFn(res.fittedParams), STATE.kPath, STATE.nPerSeg);
+          STATE.fitResult = { ...res, fittedBands };
+          STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
+          STATE.fitBusy = false;
+          if (STATE.activeSubTab === "fit") drawFitCanvases();
+          renderKpis();
+        } catch (err) { STATE.fitBusy = false; STATE.lastError = err.message; renderKpis(); }
+      }, 15);
+    }
   }
 
   // ---- Trigger Worker / Main-Thread Solve ----
@@ -484,10 +746,84 @@
     ];
   }
 
-  // ---- Client-Side POSCAR / CIF Parser ----
+  // ---- Universal Structure Parser (POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ) ----
   function parseStructureText(filename, text) {
-    if ((filename || "").toLowerCase().endsWith(".cif") || text.includes("_cell_length_a")) return parseBasicCIF(filename, text);
+    const low = (filename || "").toLowerCase();
+    if (low.endsWith(".cell") || /%block\s+lattice_/i.test(text)) return parseBasicCastepCell(filename, text);
+    if (low.endsWith(".xyz") && !text.includes("_cell_length_a")) return parseBasicXYZ(filename, text);
+    if (low.endsWith(".cif") || text.includes("_cell_length_a")) return parseBasicCIF(filename, text);
     return parseBasicPOSCAR(filename, text);
+  }
+
+  function parseBasicCastepCell(filename, text) {
+    const getBlock = (name) => {
+      const m = text.match(new RegExp(`%block\\s+${name}([\\s\\S]*?)%endblock\\s+${name}`, "i"));
+      return m ? m[1].replace(/\r/g, "").split("\n").map(l => l.replace(/[!#].*$/, "").trim()).filter(Boolean) : null;
+    };
+    let lattice = null;
+    const bCart = getBlock("lattice_cart");
+    if (bCart) {
+      const rows = bCart.filter(l => /^[+-]?\d/.test(l)).slice(0, 3).map(l => l.split(/\s+/).slice(0, 3).map(parseFloat));
+      if (rows.length === 3) lattice = rows;
+    }
+    if (!lattice) {
+      const bAbc = getBlock("lattice_abc");
+      if (bAbc) {
+        const nums = bAbc.filter(l => /^[+-]?\d/.test(l)).join(" ").split(/\s+/).map(parseFloat);
+        if (nums.length >= 6) {
+          const [a, b, c, al, be, ga] = nums;
+          const ar = al * Math.PI / 180, br = be * Math.PI / 180, gr = ga * Math.PI / 180;
+          const bx = b * Math.cos(gr), by = b * Math.sin(gr);
+          const cx = c * Math.cos(br), cy = c * (Math.cos(ar) - Math.cos(br) * Math.cos(gr)) / (Math.sin(gr) || 1);
+          const cz = Math.sqrt(Math.max(0.01, c * c - cx * cx - cy * cy));
+          lattice = [[a, 0, 0], [bx, by, 0], [cx, cy, cz]];
+        }
+      }
+    }
+    if (!lattice) throw new Error("No LATTICE_CART or LATTICE_ABC block found in CASTEP .cell file.");
+    const atoms = [];
+    const bFrac = getBlock("positions_frac");
+    if (bFrac) {
+      bFrac.forEach(l => {
+        const p = l.split(/\s+/);
+        if (p.length >= 4 && /^[A-Za-z]/.test(p[0])) atoms.push({ el: p[0].replace(/[^A-Za-z]/g, "").slice(0, 2), frac: [parseFloat(p[1]) || 0, parseFloat(p[2]) || 0, parseFloat(p[3]) || 0] });
+      });
+    } else {
+      const bAbs = getBlock("positions_abs");
+      if (!bAbs) throw new Error("No POSITIONS_FRAC or POSITIONS_ABS block found in .cell file.");
+      const B = global.TB_PHYSICS.reciprocalLattice(lattice);
+      const inv2Pi = 1 / (2 * Math.PI);
+      bAbs.forEach(l => {
+        const p = l.split(/\s+/);
+        if (p.length >= 4 && /^[A-Za-z]/.test(p[0])) {
+          const r = [parseFloat(p[1]) || 0, parseFloat(p[2]) || 0, parseFloat(p[3]) || 0];
+          atoms.push({ el: p[0].replace(/[^A-Za-z]/g, "").slice(0, 2), frac: [0, 1, 2].map(i => global.TB_PHYSICS.vDot(r, B[i]) * inv2Pi) });
+        }
+      });
+    }
+    if (!atoms.length) throw new Error("No atomic coordinates parsed from CASTEP .cell.");
+    return { comment: (filename || "CASTEP").replace(/\.cell$/i, ""), lattice, atoms };
+  }
+
+  function parseBasicXYZ(filename, text) {
+    const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+    const n = parseInt(lines[0], 10);
+    if (!Number.isFinite(n) || n < 1 || lines.length < n + 2) throw new Error("Invalid .xyz file.");
+    const coords = [];
+    for (let i = 2; i < Math.min(lines.length, n + 2); i++) {
+      const p = lines[i].split(/\s+/);
+      if (p.length >= 4) coords.push({ el: p[0].replace(/[^A-Za-z]/g, "").slice(0, 2) || "X", r: [parseFloat(p[1]) || 0, parseFloat(p[2]) || 0, parseFloat(p[3]) || 0] });
+    }
+    const xs = coords.map(c => c.r[0]), ys = coords.map(c => c.r[1]), zs = coords.map(c => c.r[2]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), z0 = Math.min(...zs);
+    const Lx = Math.max(4.0, (Math.max(...xs) - x0) + 3.0);
+    const Ly = Math.max(4.0, (Math.max(...ys) - y0) + 3.0);
+    const Lz = Math.max(14.0, (Math.max(...zs) - z0) + 10.0);
+    return {
+      comment: lines[1] || filename.replace(/\.xyz$/i, ""),
+      lattice: [[Lx, 0, 0], [0, Ly, 0], [0, 0, Lz]],
+      atoms: coords.map(c => ({ el: c.el, frac: [(c.r[0] - x0 + 1.5) / Lx, (c.r[1] - y0 + 1.5) / Ly, (c.r[2] - z0 + 5.0) / Lz] }))
+    };
   }
 
   function parseBasicPOSCAR(filename, text) {
@@ -565,24 +901,24 @@
             </h2>
             <span id="tb-status-pill" class="castep-live-pill" style="background:#f1f5f9; color:#334155; border-color:#cbd5e1;">
               <span class="castep-pulse-dot" style="background:#0f766e;"></span>
-              <span id="tb-status-pill-txt">Phase 1 • Web Worker Ready</span>
+              <span id="tb-status-pill-txt">All 7 Tabs Live • Web Worker Ready</span>
             </span>
           </div>
           <p style="margin:4px 0 0 0; font-size:12.5px; color:#475569;">
-            100% client-side <code>Float64Array</code> Web Worker Bloch Hamiltonian solver with exact Slater–Koster
-            <code>s/p/d/s*</code> integrals, non-orthogonal overlap <code>S(k)</code>, atomic &amp; Rashba SOC, mechanical strain scaling,
-            interactive Box-Zoom &amp; 600 DPI publication exports.
+            100% client-side <code>Float64Array</code> Web Worker Bloch Hamiltonian solver — Universal Harrison Slater–Koster for any crystal,
+            Wannier90 <code>*_hr.dat</code>, Berry Curvature &amp; Chern number, Nanoribbon edge states, Kubo–Greenwood Optics &amp; DFT-to-TB fitting.
           </p>
         </div>
 
         <div class="castep-header-actions">
-          <input type="file" id="tb-file-struct" accept=".cif,.vasp,.poscar,.contcar,.txt,*" style="display:none" />
+          <input type="file" id="tb-file-struct" accept=".cif,.vasp,.poscar,.contcar,.cell,.xyz,.dat,.txt,*" style="display:none" />
           <input type="file" id="tb-file-json" accept=".json" style="display:none" />
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Build custom Slater-Koster TB model from Crystal Structures Library">💎 From Library</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import POSCAR, CONTCAR, or CIF to auto-generate neighbor shells">📂 Import POSCAR / CIF</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-json" title="Import saved Tight-Binding Model JSON">📥 Import JSON</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-json" title="Save current model & parameters as JSON">💾 Export JSON</button>
-          <button type="button" class="btn btn-primary btn-sm castep-action-btn" id="tb-btn-export-py" title="Export standalone NumPy + Matplotlib Python script">🐍 Export Python (.py)</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Build universal TB model from Crystal Library, VaspAn, CastAn, or Scratch Template">💎 Any Crystal / Template</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ, or Wannier90 *_hr.dat">📂 Import Crystal / *_hr.dat</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-json" title="Import saved Tight-Binding Model JSON">📥 JSON</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-json" title="Save current model & parameters as JSON">💾 JSON</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-w90" title="Export active Tight-Binding model in standard Wannier90 (*_hr.dat) format">📄 *_hr.dat</button>
+          <button type="button" class="btn btn-primary btn-sm castep-action-btn" id="tb-btn-export-py" title="Export standalone NumPy + Matplotlib Python script">🐍 Python (.py)</button>
         </div>
 
         <div id="tb-lib-picker-bar" class="tb-lib-bar" style="display:none;"></div>
@@ -701,18 +1037,18 @@
 
         <!-- RIGHT MAIN STAGE (Identical to CastAn & VaspAn) -->
         <div class="castep-main-stage">
-          <!-- Balanced 2-Row 4+4 Stage Tabs Bar -->
+          <!-- Balanced 2-Row 4+4 Stage Tabs Bar (All 7 Analysis Tabs + Plot Format Live!) -->
           <div class="castep-stage-tabs castep-stage-tabs-2row" id="tb-subtabs">
             <div class="castep-stage-tabs-row">
               <button type="button" class="castep-stage-tab" data-subtab="builder">🏗️ Model &amp; Lattice</button>
               <button type="button" class="castep-stage-tab active" data-subtab="bands">📈 Band Structure &amp; m*</button>
               <button type="button" class="castep-stage-tab" data-subtab="surf_dos">🗺️ 2D/3D BZ &amp; DOS</button>
-              <button type="button" class="castep-stage-tab" data-subtab="topology">🌀 Topology &amp; Berry <span class="tb-phase-tag">P2</span></button>
+              <button type="button" class="castep-stage-tab" data-subtab="topology">🌀 Topology &amp; Berry</button>
             </div>
             <div class="castep-stage-tabs-row">
-              <button type="button" class="castep-stage-tab" data-subtab="ribbon">📏 Nanoribbons &amp; Edge <span class="tb-phase-tag">P2</span></button>
-              <button type="button" class="castep-stage-tab" data-subtab="optics">🌈 Optical &amp; CD <span class="tb-phase-tag">P3</span></button>
-              <button type="button" class="castep-stage-tab" data-subtab="fit">🎯 DFT-to-TB Fitting <span class="tb-phase-tag">P3</span></button>
+              <button type="button" class="castep-stage-tab" data-subtab="ribbon">📏 Nanoribbons &amp; Edge</button>
+              <button type="button" class="castep-stage-tab" data-subtab="optics">🌈 Optical &amp; CD</button>
+              <button type="button" class="castep-stage-tab" data-subtab="fit">🎯 DFT-to-TB Fitting</button>
               <button type="button" id="tb-plot-style-toggle-btn" class="castep-stage-tab castep-stage-tab-fmt">🎨 Plot Format</button>
             </div>
           </div>
@@ -852,16 +1188,7 @@
     document.getElementById("tb-sb-tab-pert")?.addEventListener("click", () => switchSidebarMode("pert"));
 
     document.querySelectorAll("#tb-subtabs .castep-stage-tab[data-subtab]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        STATE.activeSubTab = btn.dataset.subtab;
-        document.querySelectorAll("#tb-subtabs .castep-stage-tab[data-subtab]").forEach(b => b.classList.toggle("active", b === btn));
-        renderSubTabStage();
-        if (STATE.activeSubTab === "surf_dos" && (!STATE.surface || !STATE.dos)) {
-          scheduleSolve({ immediate: true, includeAll: true });
-        } else {
-          redrawActiveCanvases();
-        }
-      });
+      btn.addEventListener("click", () => switchSubTab(btn.dataset.subtab));
     });
 
     document.getElementById("tb-plot-style-toggle-btn")?.addEventListener("click", () => togglePlotStyleBar());
@@ -920,14 +1247,24 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const struct = parseStructureText(f.name, String(reader.result || ""));
-          const built = global.TB_MODELS.buildCustomModelFromStructure(struct, { cutoff: STATE.customCutoff });
-          built.struct = struct;
+          const rawTxt = String(reader.result || "");
+          const lowName = f.name.toLowerCase();
+          if (lowName.endsWith("_hr.dat") || lowName.endsWith(".dat") && /wannier/i.test(rawTxt.slice(0, 200))) {
+            const w90 = global.TB_MODELS.parseWannier90HR(f.name, rawTxt);
+            selectModel("custom_crystal", w90);
+            switchSubTab("bands");
+            notify(`Loaded Wannier90 Hamiltonian ${f.name} (${w90.numWann} Wannier functions, ${w90.nrpts} R-points).`, "success");
+            return;
+          }
+          const struct = parseStructureText(f.name, rawTxt);
+          const smartCut = global.TB_MODELS.guessSmartCutoff(struct);
+          STATE.customCutoff = smartCut;
+          const built = global.TB_MODELS.buildCustomModelFromStructure(struct, { cutoff: smartCut, basisMode: "auto" });
           selectModel("custom_crystal", built);
           switchSubTab("builder");
-          notify(`Built custom Slater–Koster TB model from ${f.name} (${built.spec.sites.length} sites, ${built.spec.hoppings.length} bonds).`, "success");
+          notify(`Built Universal SK TB model from ${f.name} (${built.spec.sites.length} sites, ${built.spec.hoppings.length} bonds, cutoff ${smartCut} Å).`, "success");
         } catch (err) {
-          notify(`Structure parse error: ${err.message}`, "error");
+          notify(`Import error: ${err.message}`, "error");
         }
       };
       reader.readAsText(f);
@@ -974,6 +1311,13 @@
       notify("💾 Exported Tight-Binding model JSON.", "success");
     });
 
+    document.getElementById("tb-btn-export-w90")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const hr = global.TB_MODELS.generateWannier90HR(getActiveModelTitle(), STATE.compiled);
+      global.TB_PLOTS.downloadBlob(hr, `${STATE.modelId}_hr.dat`, "text/plain;charset=utf-8");
+      notify(`📄 Exported standard Wannier90 file (${STATE.modelId}_hr.dat).`, "success");
+    });
+
     document.getElementById("tb-btn-export-py")?.addEventListener("click", () => {
       if (!STATE.compiled) return;
       const py = global.TB_MODELS.generatePythonScript(getActiveModelTitle(), STATE.compiled, STATE.kPath);
@@ -989,51 +1333,82 @@
     if (!STATE.libPickerOpen) { bar.style.display = "none"; return; }
 
     const structs = [];
+    // 1. Live active VaspAn crystal structure
+    if (global.VASPAN_STUDIO?.state?.struct?.atoms?.length) {
+      const vs = global.VASPAN_STUDIO.state.struct;
+      structs.push({
+        id: "vaspan_active",
+        name: `⚡ Active VaspAn Structure: ${vs.comment || vs.formula || "VASP"} (${vs.atoms.length} atoms)`,
+        structObj: { comment: vs.comment || vs.formula || "VaspAn Crystal", lattice: vs.lattice.map(r => [...r]), atoms: vs.atoms.map(a => ({ el: a.el || a.element, frac: [...a.frac] })) }
+      });
+    }
+    // 2. Live active CastAn crystal structure
+    const cJob = global.CASTEP_STUDIO_STATE?.activeJob;
+    if (cJob?.structure?.atoms?.length && cJob.structure.lattice) {
+      const cs = cJob.structure;
+      structs.push({
+        id: "castep_active",
+        name: `📊 Active CastAn Structure: ${cJob.name || cs.formula || "CASTEP"} (${cs.atoms.length} atoms)`,
+        structObj: { comment: cJob.name || cs.formula || "CastAn Crystal", lattice: cs.lattice.map(r => [...r]), atoms: cs.atoms.map(a => ({ el: a.el || a.element || a.species, frac: [...a.frac] })) }
+      });
+    }
+    // 3. Site Crystal Structures Library
     if (Array.isArray(global.appData?.structures)) {
       global.appData.structures.forEach((s, i) => {
-        if (s && (s.cif || s.poscar || s.content)) structs.push({ id: `app_${i}`, name: s.name || s.formula || `Structure ${i + 1}`, raw: s.cif || s.poscar || s.content, fmt: s.cif ? "cif" : "poscar" });
+        if (s && (s.cif || s.poscar || s.content)) structs.push({ id: `app_${i}`, name: `💎 Library: ${s.name || s.formula || `Structure ${i + 1}`}`, raw: s.cif || s.poscar || s.content, fmt: s.cif ? "cif" : "poscar" });
       });
     }
+    // 4. Built-in VASP Demo Crystals
     if (Array.isArray(global.VASPAN_DEMOS)) {
       global.VASPAN_DEMOS.forEach((d, i) => {
-        if (d.poscar) structs.push({ id: `vasp_${i}`, name: `VASP Demo: ${d.title || d.name}`, raw: d.poscar, fmt: "poscar" });
+        if (d.poscar) structs.push({ id: `vasp_${i}`, name: `⚛️ VASP Demo: ${d.title || d.name}`, raw: d.poscar, fmt: "poscar" });
       });
     }
-    if (!structs.length) {
-      structs.push({
-        id: "builtin_mos2", name: "Built-in Monolayer MoS2 (2H, 3 atoms)", fmt: "poscar",
-        raw: "MoS2 2H Monolayer\n1.0\n3.190 0.0 0.0\n-1.595 2.7626 0.0\n0.0 0.0 18.0\nMo S\n1 2\nDirect\n0.333333 0.666667 0.500000\n0.666667 0.333333 0.412500\n0.666667 0.333333 0.587500\n"
-      });
-    }
+    // 5. Starter Scratch Templates (always available for designing any material from zero!)
+    [
+      { key: "hex2d", label: "🧪 Scratch Template: 2D Janus MoSSe (Hexagonal)" },
+      { key: "square2d", label: "🧪 Scratch Template: 2D Square CuO₂ Layer" },
+      { key: "cubic3d", label: "🧪 Scratch Template: 3D Perovskite TiO₃" },
+      { key: "chain1d", label: "🧪 Scratch Template: 1D Atomic Chain (C–N)" }
+    ].forEach(t => structs.push({ id: `tpl_${t.key}`, name: t.label, structObj: global.TB_MODELS.makeScratchCrystal(t.key) }));
 
     bar.style.display = "flex";
     bar.innerHTML = `
-      <span style="font-size:12px;font-weight:700;color:#334155;">💎 Crystal Library → Custom Slater–Koster TB:</span>
-      <select class="castep-input" id="tb-lib-select" style="max-width:320px;">
+      <span style="font-size:12px;font-weight:700;color:#334155;">💎 Build Universal Tight-Binding Model for Any Material:</span>
+      <select class="castep-input" id="tb-lib-select" style="max-width:340px;">
         ${structs.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join("")}
       </select>
-      <label style="font-size:11.5px;color:#475569;font-weight:600;">Cutoff (Å):
-        <input type="number" id="tb-lib-cutoff" value="${STATE.customCutoff}" min="1.2" max="6.0" step="0.1" class="castep-input-sm" style="width:62px;" />
+      <label style="font-size:11.5px;color:#475569;font-weight:600;">Basis:
+        <select id="tb-lib-basis" class="castep-input" style="width:auto;padding:2px 6px;font-size:11.5px;">
+          <option value="auto" selected>Auto Harrison (Smart)</option>
+          <option value="minimal">Minimal (Fast)</option>
+          <option value="sp3">sp³ (4-orb)</option>
+          <option value="d5_p">5d + p</option>
+          <option value="spd">Full spd</option>
+        </select>
       </label>
-      <button type="button" class="btn btn-primary btn-sm" id="tb-lib-build-btn">Build Custom SK</button>
+      <button type="button" class="btn btn-primary btn-sm" id="tb-lib-build-btn">⚡ Build Universal TB</button>
       <button type="button" class="btn btn-outline btn-sm" id="tb-lib-close-btn">✕ Close</button>
     `;
     document.getElementById("tb-lib-close-btn")?.addEventListener("click", () => { STATE.libPickerOpen = false; bar.style.display = "none"; });
     document.getElementById("tb-lib-build-btn")?.addEventListener("click", () => {
       const idx = parseInt(document.getElementById("tb-lib-select").value, 10) || 0;
-      STATE.customCutoff = parseFloat(document.getElementById("tb-lib-cutoff").value) || 2.8;
+      const basisMode = document.getElementById("tb-lib-basis").value || "auto";
       const chosen = structs[idx];
       try {
-        const parsed = parseStructureText(chosen.fmt === "cif" ? "lib.cif" : "POSCAR", chosen.raw);
-        parsed.comment = chosen.name;
-        const built = global.TB_MODELS.buildCustomModelFromStructure(parsed, { cutoff: STATE.customCutoff });
-        built.struct = parsed;
+        const parsed = chosen.structObj
+          ? chosen.structObj
+          : parseStructureText(chosen.fmt === "cif" ? "lib.cif" : "POSCAR", chosen.raw);
+        if (!parsed.comment) parsed.comment = chosen.name;
+        const smartCut = global.TB_MODELS.guessSmartCutoff(parsed);
+        STATE.customCutoff = smartCut;
+        const built = global.TB_MODELS.buildCustomModelFromStructure(parsed, { cutoff: smartCut, basisMode });
         selectModel("custom_crystal", built);
         STATE.libPickerOpen = false;
         bar.style.display = "none";
-        notify(`Loaded ${chosen.name} into Custom SK Builder (${built.spec.hoppings.length} neighbor bonds).`, "success");
+        notify(`Built Universal Harrison SK model for ${parsed.comment} (${built.spec.sites.length} atoms, ${built.spec.hoppings.length} bonds, cutoff ${smartCut} Å).`, "success");
       } catch (err) {
-        notify(`Library load failed: ${err.message}`, "error");
+        notify(`Crystal build failed: ${err.message}`, "error");
       }
     });
   }
@@ -1114,25 +1489,107 @@
     setSl("tb-rng-exy", "tb-val-exy", STATE.pert.strain.exy, `${STATE.pert.strain.exy.toFixed(1)}%`);
 
     if (STATE.modelId === "custom_crystal" && STATE.customModel) {
+      const cm = STATE.customModel;
       presetHost.innerHTML = "";
+      if (cm.kind === "wannier90") {
+        paramHost.innerHTML = `
+          <div style="font-size:11.5px;color:#334155;line-height:1.5;">
+            <div><strong>Wannier90 Hamiltonian</strong></div>
+            <div>Orbitals: <code>num_wann = ${cm.numWann}</code> · <code>nrpts = ${cm.nrpts}</code></div>
+            <div>Terms kept: <code>${cm.spec.hoppings.length}</code> · Gauge: <code>Lattice exp(i k·R)</code></div>
+          </div>
+        `;
+        refCard.innerHTML = `<div class="tb-ref-box"><div class="tb-formula-line">Wannier90 Ab-Initio TB</div><div style="font-size:11px;color:#475569;">${esc(cm.header || cm.name)}</div></div>`;
+        return;
+      }
+
+      const basisOpts = ["s", "pz", "p", "sp3", "d3", "d5", "spd"];
+      const speciesControls = (cm.speciesList || []).map(sp => {
+        const curB = cm.speciesBasis?.[sp] || "p";
+        const curShift = Number(cm.onsiteShift?.[sp]) || 0;
+        return `
+          <div class="tb-param-row" style="padding-top:4px;border-top:1px dashed #e7ded4;">
+            <div class="tb-param-top">
+              <span><strong>${esc(sp)}</strong> basis &amp; Δε (eV)</span>
+              <span class="tb-param-val" id="tb-cust-shv-${esc(sp)}">${curShift >= 0 ? "+" : ""}${curShift.toFixed(2)}</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select class="castep-input tb-cust-sp-basis" data-sp="${esc(sp)}" style="width:72px;padding:2px 4px;font-size:11px;">
+                ${basisOpts.map(b => `<option value="${b}" ${curB === b ? "selected" : ""}>${b}</option>`).join("")}
+              </select>
+              <input type="range" class="tb-range tb-cust-sp-shift" data-sp="${esc(sp)}" min="-4.0" max="4.0" step="0.05" value="${curShift}" />
+            </div>
+          </div>
+        `;
+      }).join("");
+
       paramHost.innerHTML = `
         <div class="tb-param-row">
-          <div class="tb-param-top"><span>Neighbor cutoff radius (Å)</span><span class="tb-param-val" id="tb-cust-cut-val">${STATE.customCutoff.toFixed(2)} Å</span></div>
-          <input type="range" class="tb-range" id="tb-cust-cut-rng" min="1.3" max="5.0" step="0.1" value="${STATE.customCutoff}" />
+          <div class="tb-param-top"><span>Global Basis Preset</span></div>
+          <select class="castep-input" id="tb-cust-bmode" style="font-size:11.5px;">
+            <option value="auto" ${cm.basisMode === "auto" ? "selected" : ""}>Auto Harrison (Smart)</option>
+            <option value="minimal" ${cm.basisMode === "minimal" ? "selected" : ""}>Minimal (Fast)</option>
+            <option value="sp3" ${cm.basisMode === "sp3" ? "selected" : ""}>sp³ (4-orbital)</option>
+            <option value="d5_p" ${cm.basisMode === "d5_p" ? "selected" : ""}>5d (TM) + p</option>
+            <option value="spd" ${cm.basisMode === "spd" ? "selected" : ""}>Full spd</option>
+          </select>
         </div>
+        <div class="tb-param-row">
+          <div class="tb-param-top"><span>Neighbor cutoff radius (Å)</span><span class="tb-param-val" id="tb-cust-cut-val">${STATE.customCutoff.toFixed(2)} Å</span></div>
+          <input type="range" class="tb-range" id="tb-cust-cut-rng" min="1.3" max="6.0" step="0.1" value="${STATE.customCutoff}" />
+        </div>
+        <div class="tb-param-row">
+          <div class="tb-param-top"><span>Harrison SK Hopping Scale (×)</span><span class="tb-param-val" id="tb-cust-sk-val">${(cm.skScale || 1.0).toFixed(2)}×</span></div>
+          <input type="range" class="tb-range" id="tb-cust-sk-rng" min="0.4" max="2.0" step="0.02" value="${cm.skScale || 1.0}" />
+        </div>
+        ${speciesControls}
       `;
+
+      const rebuildCustom = (overrideOpts = {}, refreshSb = false) => {
+        if (!cm.struct) return;
+        const rebuilt = M.buildCustomModelFromStructure(cm.struct, {
+          cutoff: STATE.customCutoff,
+          basisMode: cm.basisMode,
+          speciesBasis: overrideOpts.clearSpeciesBasis ? {} : cm.speciesBasis,
+          onsiteShift: cm.onsiteShift,
+          skScale: cm.skScale
+        });
+        STATE.customModel = rebuilt;
+        if (refreshSb) renderSidebarDynamic();
+        scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
+        if (STATE.activeSubTab === "builder") renderBuilderTables();
+      };
+
+      document.getElementById("tb-cust-bmode")?.addEventListener("change", (e) => {
+        cm.basisMode = e.target.value;
+        rebuildCustom({ clearSpeciesBasis: true }, true);
+      });
       document.getElementById("tb-cust-cut-rng")?.addEventListener("input", (e) => {
         STATE.customCutoff = parseFloat(e.target.value);
         document.getElementById("tb-cust-cut-val").textContent = `${STATE.customCutoff.toFixed(2)} Å`;
-        if (STATE.customModel.struct) {
-          const rebuilt = M.buildCustomModelFromStructure(STATE.customModel.struct, { cutoff: STATE.customCutoff });
-          rebuilt.struct = STATE.customModel.struct;
-          STATE.customModel = rebuilt;
-          scheduleSolve({ includeAll: true });
-          if (STATE.activeSubTab === "builder") renderBuilderTables();
-        }
+        rebuildCustom();
       });
-      refCard.innerHTML = `<div class="tb-ref-box"><div class="tb-formula-line">Custom Slater–Koster Crystal</div><div>${esc(STATE.customModel.name)} (${STATE.customModel.spec.sites.length} sites, ${STATE.customModel.spec.hoppings.length} bonds)</div></div>`;
+      document.getElementById("tb-cust-sk-rng")?.addEventListener("input", (e) => {
+        cm.skScale = parseFloat(e.target.value);
+        document.getElementById("tb-cust-sk-val").textContent = `${cm.skScale.toFixed(2)}×`;
+        rebuildCustom();
+      });
+      paramHost.querySelectorAll(".tb-cust-sp-basis").forEach(sel => {
+        sel.addEventListener("change", () => {
+          cm.speciesBasis[sel.dataset.sp] = sel.value;
+          rebuildCustom();
+        });
+      });
+      paramHost.querySelectorAll(".tb-cust-sp-shift").forEach(rng => {
+        rng.addEventListener("input", () => {
+          const sp = rng.dataset.sp, v = parseFloat(rng.value);
+          cm.onsiteShift[sp] = v;
+          const lbl = document.getElementById(`tb-cust-shv-${sp}`);
+          if (lbl) lbl.textContent = `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
+          rebuildCustom();
+        });
+      });
+      refCard.innerHTML = `<div class="tb-ref-box"><div class="tb-formula-line">Universal Harrison Slater–Koster</div><div>${esc(cm.name)} · ${cm.spec.sites.length} atoms · ${cm.spec.hoppings.length} neighbor bonds (${cm.dim}D)</div><div style="font-size:10.5px;color:#64748b;margin-top:4px;">Tip: Edit atoms in Tab 1 or fit SK scale &amp; on-site shifts to DFT bands in Tab 7.</div></div>`;
       return;
     }
 
@@ -1268,38 +1725,17 @@
     `;
   }
 
-  // ---- Render Active Stage Pane ----
+  // ---- Render Active Stage Pane (All 7 Tabs Live!) ----
   function renderSubTabStage() {
     const stage = document.getElementById("tb-stage-body");
     if (!stage) return;
     if (STATE.activeSubTab === "builder") renderBuilderTab(stage);
     else if (STATE.activeSubTab === "bands") renderBandsTab(stage);
     else if (STATE.activeSubTab === "surf_dos") renderSurfDosTab(stage);
-    else if (STATE.activeSubTab === "topology") {
-      stage.innerHTML = `<div class="tb-phase-preview">
-        <h3>🌀 Topology, Berry Curvature &amp; Chern Number (Scheduled for Phase 2)</h3>
-        <p>Will compute gauge-invariant Berry curvature Ω<sub>n</sub>(k) via Kubo velocity formula &amp; Fukui–Hatsugai–Suzuki plaquette integration, quantized Chern number C (Haldane C = ±1), Anomalous Hall σ<sub>xy</sub>(E<sub>F</sub>), and Spin/Valley Hall conductivity + Wannier90 (*_hr.dat) importer.</p>
-        <div class="tb-phase-list"><span class="tb-phase-chip">Fukui–Hatsugai–Suzuki Chern C</span><span class="tb-phase-chip">Kubo Ω<sub>n</sub>(k) 2D Map</span><span class="tb-phase-chip">Hall σ<sub>xy</sub>(E<sub>F</sub>)</span><span class="tb-phase-chip">Wannier90 (*_hr.dat)</span></div>
-      </div>`;
-    } else if (STATE.activeSubTab === "ribbon") {
-      stage.innerHTML = `<div class="tb-phase-preview">
-        <h3>📏 Nanoribbons, Slabs &amp; Topological Edge States (Scheduled for Phase 2)</h3>
-        <p>Will build open-boundary finite-width nanoribbons (N = 4–40 unit cells) for Zigzag/Armchair graphene, SSH zero modes, Haldane chiral edge modes, and Kane–Mele helical edge states with edge-localization fat-band coloring and real-space |ψ<sub>n</sub>(y)|² profiles.</p>
-        <div class="tb-phase-list"><span class="tb-phase-chip">Zigzag &amp; Armchair Ribbons</span><span class="tb-phase-chip">Edge-Localization Coloring</span><span class="tb-phase-chip">SSH Zero Modes</span><span class="tb-phase-chip">Chiral &amp; Helical Edge Modes</span></div>
-      </div>`;
-    } else if (STATE.activeSubTab === "optics") {
-      stage.innerHTML = `<div class="tb-phase-preview">
-        <h3>🌈 Optical Conductivity &amp; Valley Circular Dichroism (Scheduled for Phase 3)</h3>
-        <p>Will evaluate Kubo–Greenwood interband conductivity Re σ<sub>xx</sub>(ω), dielectric ε<sub>2</sub>(ω), absorption α(ω), and k-resolved valley circular dichroism η(k) across the 1st BZ for monolayer &amp; Janus TMDs.</p>
-        <div class="tb-phase-list"><span class="tb-phase-chip">Kubo–Greenwood σ(ω)</span><span class="tb-phase-chip">Valley Circular Dichroism η(k)</span><span class="tb-phase-chip">Joint DOS</span></div>
-      </div>`;
-    } else if (STATE.activeSubTab === "fit") {
-      stage.innerHTML = `<div class="tb-phase-preview">
-        <h3>🎯 DFT-to-TB Parameter Fitting Workbench (Scheduled for Phase 3)</h3>
-        <p>Will import reference DFT bands directly from CastAn (CASTEP .bands), VaspAn (VASP EIGENVAL), or CSV, overlay DFT vs TB live, and optimize Slater–Koster integrals &amp; SOC in the Web Worker with Nelder–Mead / Powell RMS minimization.</p>
-        <div class="tb-phase-list"><span class="tb-phase-chip">CastAn &amp; VaspAn Band Bridge</span><span class="tb-phase-chip">Nelder–Mead / Powell Fit</span><span class="tb-phase-chip">Export wannier90_hr.dat</span></div>
-      </div>`;
-    }
+    else if (STATE.activeSubTab === "topology") renderTopologyTab(stage);
+    else if (STATE.activeSubTab === "ribbon") renderRibbonTab(stage);
+    else if (STATE.activeSubTab === "optics") renderOpticsTab(stage);
+    else if (STATE.activeSubTab === "fit") renderFitTab(stage);
   }
 
   // ---- TAB 1: Model & Lattice Builder ----
@@ -1378,7 +1814,15 @@
       </div>
       <div class="vaspan-plot-grid-2" style="padding-top:0;">
         <div class="vaspan-plot-card">
-          <div class="vp-card-bar"><span class="vp-card-title">Atomic Sites &amp; Orbital Basis (eV)</span></div>
+          <div class="vp-card-bar">
+            <span class="vp-card-title">Atomic Sites &amp; Orbital Basis (eV)</span>
+            <div class="vp-card-tools">
+              ${STATE.modelId === "custom_crystal" && STATE.customModel?.struct
+                ? `<button type="button" class="vp-mini-btn" id="tb-site-add-btn" title="Add an atom to custom crystal">＋ Atom</button>
+                   <button type="button" class="vp-mini-btn vp-mini-accent" id="tb-site-apply-btn" title="Rebuild Harrison SK Hamiltonian from edited atoms">✓ Apply</button>`
+                : `<button type="button" class="vp-mini-btn vp-mini-accent" id="tb-convert-custom-btn" title="Convert active model into an editable Universal SK crystal (add/substitute any element)">🧪 Customize Crystal</button>`}
+            </div>
+          </div>
           <div class="tb-table-scroll" id="tb-sites-table-box"></div>
         </div>
         <div class="vaspan-plot-card">
@@ -1445,6 +1889,20 @@
       });
     });
     document.getElementById("tb-hk-eval")?.addEventListener("click", () => evalFromInputs(true));
+
+    document.getElementById("tb-convert-custom-btn")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const struct = {
+        comment: `${getActiveModelTitle()} (Editable)`,
+        lattice: STATE.compiled.A.map(v => [...v]),
+        atoms: STATE.compiled.sites.map(s => ({ el: s.species, frac: [...s.frac] }))
+      };
+      const smartCut = global.TB_MODELS.guessSmartCutoff(struct);
+      STATE.customCutoff = smartCut;
+      const built = global.TB_MODELS.buildCustomModelFromStructure(struct, { cutoff: smartCut, basisMode: "auto" });
+      selectModel("custom_crystal", built);
+      notify("🧪 Converted to Editable Universal SK Crystal — modify elements, coordinates, orbitals or cutoff freely!", "success");
+    });
 
     // Ensure H(k) reflects current inspectKFrac immediately on entering Tab 1
     solveInspectMatrixOnly();
@@ -1522,12 +1980,84 @@
     const hBox = document.getElementById("tb-hops-table-box");
     if (!sBox || !hBox || !STATE.compiled) return;
     const comp = STATE.compiled;
-    let sHtml = `<table class="vaspan-data-table"><thead><tr><th>#</th><th>Site / Species</th><th>Fractional (x, y, z)</th><th>Orbitals &amp; ε₀ (eV)</th></tr></thead><tbody>`;
-    comp.sites.forEach((s, i) => {
-      const orbs = comp.orbitals.filter(o => o.siteIdx === i);
-      sHtml += `<tr><td>${i + 1}</td><td><strong>${esc(s.label)}</strong> (${esc(s.species)})</td><td class="tb-mono">(${s.frac.map(v => v.toFixed(3)).join(", ")})</td><td class="tb-mono">${orbs.map(o => `${fmtOrbHtml(o.orb)}:${o.onsite.toFixed(2)}`).join(", ")}</td></tr>`;
-    });
-    sBox.innerHTML = sHtml + `</tbody></table>`;
+    const isEditable = STATE.modelId === "custom_crystal" && Boolean(STATE.customModel?.struct);
+
+    if (isEditable) {
+      const atoms = STATE.customModel.struct.atoms;
+      let sHtml = `<table class="vaspan-data-table tb-kpath-table"><thead><tr><th>#</th><th>El</th><th>x</th><th>y</th><th>z</th><th>Orbitals &amp; ε₀</th><th>Del</th></tr></thead><tbody>`;
+      atoms.forEach((at, i) => {
+        const orbs = comp.orbitals.filter(o => o.siteIdx === i);
+        sHtml += `<tr data-atom-row="${i}">
+          <td>${i + 1}</td>
+          <td><input type="text" class="castep-input-sm tb-mono tb-at-el" value="${esc(at.el)}" style="width:42px;text-align:center;" /></td>
+          <td><input type="text" class="castep-input-sm tb-mono tb-at-x" value="${fmt(at.frac[0], 3)}" style="width:54px;" /></td>
+          <td><input type="text" class="castep-input-sm tb-mono tb-at-y" value="${fmt(at.frac[1], 3)}" style="width:54px;" /></td>
+          <td><input type="text" class="castep-input-sm tb-mono tb-at-z" value="${fmt(at.frac[2], 3)}" style="width:54px;" /></td>
+          <td class="tb-mono" style="font-size:10.5px;">${orbs.map(o => `${fmtOrbHtml(o.orb)}:${o.onsite.toFixed(1)}`).join(", ")}</td>
+          <td style="text-align:center;"><button type="button" class="vp-mini-btn tb-at-del" data-idx="${i}" ${atoms.length <= 1 ? "disabled" : ""}>✕</button></td>
+        </tr>`;
+      });
+      sBox.innerHTML = sHtml + `</tbody></table>`;
+
+      const commitEditedAtoms = () => {
+        const nextAtoms = [];
+        sBox.querySelectorAll("tr[data-atom-row]").forEach(tr => {
+          const el = (tr.querySelector(".tb-at-el")?.value || "X").replace(/[^A-Za-z]/g, "").slice(0, 2) || "C";
+          const x = parseKCoord(tr.querySelector(".tb-at-x")?.value);
+          const y = parseKCoord(tr.querySelector(".tb-at-y")?.value);
+          const z = parseKCoord(tr.querySelector(".tb-at-z")?.value);
+          nextAtoms.push({ el: el[0].toUpperCase() + el.slice(1).toLowerCase(), frac: [x, y, z] });
+        });
+        if (!nextAtoms.length) return;
+        const cm = STATE.customModel;
+        cm.struct = { ...cm.struct, atoms: nextAtoms };
+        const rebuilt = global.TB_MODELS.buildCustomModelFromStructure(cm.struct, {
+          cutoff: STATE.customCutoff, basisMode: cm.basisMode, speciesBasis: cm.speciesBasis, onsiteShift: cm.onsiteShift, skScale: cm.skScale
+        });
+        STATE.customModel = rebuilt;
+        renderSidebarDynamic();
+        scheduleSolve({ immediate: true, includeAll: true });
+        renderBuilderTables();
+        notify(`✓ Updated custom crystal (${nextAtoms.length} atoms, ${rebuilt.spec.hoppings.length} neighbor bonds).`, "success");
+      };
+
+      const addBtn = document.getElementById("tb-site-add-btn");
+      if (addBtn) addBtn.onclick = () => {
+        const cm = STATE.customModel;
+        const last = cm.struct.atoms[cm.struct.atoms.length - 1] || { el: "C", frac: [0, 0, 0.5] };
+        cm.struct.atoms.push({ el: last.el, frac: [(last.frac[0] + 0.333) % 1, (last.frac[1] + 0.333) % 1, last.frac[2]] });
+        const rebuilt = global.TB_MODELS.buildCustomModelFromStructure(cm.struct, {
+          cutoff: STATE.customCutoff, basisMode: cm.basisMode, speciesBasis: cm.speciesBasis, onsiteShift: cm.onsiteShift, skScale: cm.skScale
+        });
+        STATE.customModel = rebuilt;
+        renderSidebarDynamic();
+        scheduleSolve({ immediate: true, includeAll: true });
+        renderBuilderTables();
+      };
+      const appBtn = document.getElementById("tb-site-apply-btn");
+      if (appBtn) appBtn.onclick = commitEditedAtoms;
+      sBox.querySelectorAll(".tb-at-del").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.idx, 10);
+          const cm = STATE.customModel;
+          if (cm.struct.atoms.length <= 1) return;
+          cm.struct.atoms.splice(idx, 1);
+          STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(cm.struct, {
+            cutoff: STATE.customCutoff, basisMode: cm.basisMode, speciesBasis: cm.speciesBasis, onsiteShift: cm.onsiteShift, skScale: cm.skScale
+          });
+          renderSidebarDynamic();
+          scheduleSolve({ immediate: true, includeAll: true });
+          renderBuilderTables();
+        });
+      });
+    } else {
+      let sHtml = `<table class="vaspan-data-table"><thead><tr><th>#</th><th>Site / Species</th><th>Fractional (x, y, z)</th><th>Orbitals &amp; ε₀ (eV)</th></tr></thead><tbody>`;
+      comp.sites.forEach((s, i) => {
+        const orbs = comp.orbitals.filter(o => o.siteIdx === i);
+        sHtml += `<tr><td>${i + 1}</td><td><strong>${esc(s.label)}</strong> (${esc(s.species)})</td><td class="tb-mono">(${s.frac.map(v => v.toFixed(3)).join(", ")})</td><td class="tb-mono">${orbs.map(o => `${fmtOrbHtml(o.orb)}:${o.onsite.toFixed(2)}`).join(", ")}</td></tr>`;
+      });
+      sBox.innerHTML = sHtml + `</tbody></table>`;
+    }
 
     const rows = [];
     for (let i = 0; i < comp.M && rows.length < 40; i++) {
@@ -2034,6 +2564,636 @@
     } else if (STATE.activeSubTab === "surf_dos") {
       drawSurfCanvas();
       drawDosCanvas();
+    } else if (STATE.activeSubTab === "topology") {
+      drawTopologyCanvases();
+    } else if (STATE.activeSubTab === "ribbon") {
+      drawRibbonCanvases();
+    } else if (STATE.activeSubTab === "optics") {
+      drawOpticsCanvases();
+    } else if (STATE.activeSubTab === "fit") {
+      drawFitCanvases();
+    }
+  }
+
+  // ==========================================================================
+  // TAB 4: Topology, Berry Curvature, Chern Number, AHC & Spin/Valley Hall
+  // ==========================================================================
+  function renderTopologyTab(stage) {
+    const N = STATE.compiled?.N || 2;
+    const curOcc = STATE.topoOpts.nOcc != null ? Math.min(N - 1, Math.max(1, STATE.topoOpts.nOcc)) : Math.max(1, Math.min(N - 1, STATE.compiled?.defaultFilling || 1));
+    STATE.topoOpts.nOcc = curOcc;
+    const occOpts = Array.from({ length: Math.max(1, N - 1) }, (_, i) => `<option value="${i + 1}" ${curOcc === i + 1 ? "selected" : ""}>${i + 1} / ${N} bands</option>`).join("");
+
+    const mapCard = buildPlotCard(
+      "tb-canvas-berry-map",
+      `(a) 2D BZ ${STATE.topoOpts.showSpinMap ? "Spin Berry Curvature Ω^{s}(k)" : "Berry Curvature Ω(k)"}`,
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <label class="castep-chk-lbl" style="font-size:11px;"><input type="checkbox" id="tb-topo-asinh" ${STATE.topoOpts.asinhScale ? "checked" : ""} /> Asinh Contrast</label>
+        <label class="castep-chk-lbl" style="font-size:11px;display:${STATE.compiled?.spinful ? "inline-flex" : "none"};"><input type="checkbox" id="tb-topo-spinmap" ${STATE.topoOpts.showSpinMap ? "checked" : ""} /> Spin Berry Ω<sup>s</sup></label>
+        <span id="tb-topo-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+      </div>`,
+      `<div class="tb-readout-strip"><span>Red = +Ω(k) · Blue = −Ω(k) · Dashed = 1st BZ • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
+    );
+
+    const hallCard = buildPlotCard(
+      "tb-canvas-hall",
+      STATE.topoOpts.rightMode === "hall" ? "(b) Intrinsic Hall Conductivity σ_{xy}(E_{F})" : "(b) 1D Berry Curvature Ω(k) Along k-Path",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <button type="button" class="vaspan-subtab-btn ${STATE.topoOpts.rightMode === "hall" ? "active" : ""}" id="tb-topo-mode-hall" style="padding:3px 8px;font-size:11px;">Hall σ<sub>xy</sub>(E<sub>F</sub>)</button>
+        <button type="button" class="vaspan-subtab-btn ${STATE.topoOpts.rightMode === "path" ? "active" : ""}" id="tb-topo-mode-path" style="padding:3px 8px;font-size:11px;">1D Ω(k) Path</button>
+        <span id="tb-topo-chern-bands" class="tb-mono" style="margin-left:auto;font-size:10.8px;color:#475569;"></span>
+      </div>`,
+      `<div class="tb-readout-strip" id="tb-topo-readout"><span>Kubo analytical velocity + Fukui–Hatsugai–Suzuki plaquette Chern invariant</span></div>`
+    );
+
+    stage.innerHTML = `
+      <div class="vaspan-metric-strip" id="tb-topo-metric-strip"></div>
+      <div class="tb-pane-controls">
+        <div class="tb-ctrl-group">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            Occupied N<sub>occ</sub>:
+            <select class="castep-input" id="tb-topo-nocc" style="width:auto;padding:2px 6px;font-size:11.5px;">${occOpts}</select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            FHS Grid:
+            <select class="castep-input" id="tb-topo-nk" style="width:auto;padding:2px 6px;font-size:11.5px;">
+              <option value="16" ${STATE.topoOpts.nk === 16 ? "selected" : ""}>16×16 (Fast)</option>
+              <option value="24" ${STATE.topoOpts.nk === 24 ? "selected" : ""}>24×24 (Balanced)</option>
+              <option value="36" ${STATE.topoOpts.nk === 36 ? "selected" : ""}>36×36 (High)</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            η (eV):
+            <input type="number" id="tb-topo-eta" class="castep-input-sm tb-mono" min="0.002" max="0.1" step="0.005" value="${STATE.topoOpts.eta}" style="width:58px;" />
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="tb-topo-recompute">↻ Compute</button>
+        </div>
+        <div class="tb-ctrl-group">
+          <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-berry-map','tb-canvas-hall'], 'TB_${esc(STATE.modelId)}_Topology')">📋 Copy Pair HD</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-berry-map'); TB_PLOTS.resetZoom('tb-canvas-hall');">↺ Reset Both Zooms</button>
+        </div>
+      </div>
+      <div class="vaspan-plot-grid-2">
+        ${mapCard}
+        ${hallCard}
+      </div>
+    `;
+
+    document.getElementById("tb-topo-nocc")?.addEventListener("change", e => { STATE.topoOpts.nOcc = parseInt(e.target.value, 10) || 1; solveTopology(); });
+    document.getElementById("tb-topo-nk")?.addEventListener("change", e => { STATE.topoOpts.nk = parseInt(e.target.value, 10) || 24; solveTopology(); });
+    document.getElementById("tb-topo-eta")?.addEventListener("change", e => { STATE.topoOpts.eta = Math.max(0.002, parseFloat(e.target.value) || 0.015); solveTopology(); });
+    document.getElementById("tb-topo-recompute")?.addEventListener("click", () => solveTopology());
+    document.getElementById("tb-topo-asinh")?.addEventListener("change", e => { STATE.topoOpts.asinhScale = e.target.checked; drawTopologyCanvases(); });
+    document.getElementById("tb-topo-spinmap")?.addEventListener("change", e => { STATE.topoOpts.showSpinMap = e.target.checked; renderTopologyTab(stage); drawTopologyCanvases(); });
+    document.getElementById("tb-topo-mode-hall")?.addEventListener("click", () => { STATE.topoOpts.rightMode = "hall"; renderTopologyTab(stage); drawTopologyCanvases(); });
+    document.getElementById("tb-topo-mode-path")?.addEventListener("click", () => { STATE.topoOpts.rightMode = "path"; renderTopologyTab(stage); drawTopologyCanvases(); });
+
+    if (!STATE.topo) solveTopology();
+    else drawTopologyCanvases();
+  }
+
+  function drawTopologyCanvases() {
+    const t = STATE.topo;
+    const stEl = document.getElementById("tb-topo-status");
+    if (stEl) stEl.textContent = STATE.topoBusy ? "Computing..." : (t ? `Done (${t.nk}×${t.nk} FHS)` : "");
+    if (!t) return;
+    const strip = document.getElementById("tb-topo-metric-strip");
+    if (strip) {
+      const cInt = Math.round(t.chernTotal);
+      const isTopo = Math.abs(t.chernTotal) > 0.5;
+      strip.innerHTML = `
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Chern Number C (FHS)</div><div class="vaspan-metric-val" style="color:${isTopo ? "#0f766e" : "#334155"};">${t.chernTotal >= 0 ? "+" : ""}${t.chernTotal.toFixed(3)} ${isTopo ? `(C=${cInt})` : "(Trivial)"}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Kubo Integral C<sub>Kubo</sub></div><div class="vaspan-metric-val">${t.chernKubo >= 0 ? "+" : ""}${t.chernKubo.toFixed(3)}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley Flux C<sub>K</sub> / C<sub>K'</sub></div><div class="vaspan-metric-val">${t.valleyChernPos >= 0 ? "+" : ""}${t.valleyChernPos.toFixed(2)} / ${t.valleyChernNeg >= 0 ? "+" : ""}${t.valleyChernNeg.toFixed(2)}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak |Ω|<sub>max</sub></div><div class="vaspan-metric-val">${t.omAbsMax.toFixed(2)} Å<sup>2</sup></div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Occupied Manifold</div><div class="vaspan-metric-val">${t.nOcc} band${t.nOcc > 1 ? "s" : ""}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Spin Hall σ<sub>xy</sub><sup>s</sup></div><div class="vaspan-metric-val">${t.spinful ? "Active (e/4π)" : "Spinless"}</div></div>
+      `;
+    }
+    const cbEl = document.getElementById("tb-topo-chern-bands");
+    if (cbEl && t.chernPerBand) {
+      cbEl.innerHTML = `C<sub>n</sub> = [${t.chernPerBand.slice(0, 6).map(v => Math.abs(v) < 0.01 ? "0" : v.toFixed(1)).join(", ")}]`;
+    }
+    if (document.getElementById("tb-canvas-berry-map")) {
+      global.TB_PLOTS.renderBerryMap2D("tb-canvas-berry-map", t, {
+        showSpin: STATE.topoOpts.showSpinMap,
+        asinhScale: STATE.topoOpts.asinhScale
+      });
+    }
+    if (document.getElementById("tb-canvas-hall")) {
+      global.TB_PLOTS.renderHallOrBerryPathPlot("tb-canvas-hall", t, {
+        mode: STATE.topoOpts.rightMode,
+        eFermi: STATE.dos?.eFermi
+      });
+    }
+  }
+
+  // ==========================================================================
+  // TAB 5: Nanoribbons, Slabs & Open-Boundary Topological Edge States
+  // ==========================================================================
+  function renderRibbonTab(stage) {
+    const dim = STATE.compiled?.dim || 2;
+    const N = STATE.compiled?.N || 2;
+    const maxSafeW = Math.max(6, Math.min(40, Math.floor(84 / Math.max(1, N))));
+    if (STATE.ribbonOpts.width > maxSafeW) STATE.ribbonOpts.width = maxSafeW;
+
+    const ribCard = buildPlotCard(
+      "tb-canvas-ribbon",
+      dim === 1 ? `(a) 1D Open-Boundary Chain Spectrum (W = ${STATE.ribbonOpts.width})` : `(a) ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} Nanoribbon Bands (W = ${STATE.ribbonOpts.width})`,
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <span>Red = ${dim === 1 ? "Left End" : "Top Edge"} · Blue = ${dim === 1 ? "Right End" : "Bottom Edge"} · Gray = Bulk</span>
+        <span id="tb-rib-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+      </div>`,
+      `<div class="tb-readout-strip"><span><strong>Click any edge state</strong> to inspect |ψ(y)|² • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
+    );
+
+    const profCard = buildPlotCard(
+      "tb-canvas-edge-prof",
+      "(b) Real-Space Edge Localization |ψ(y)|^{2}",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <span id="tb-rib-state-info" class="tb-mono" style="font-size:11px;color:#334155;">Auto-highlighted strongest mid-gap edge mode</span>
+      </div>`,
+      `<div class="tb-readout-strip"><span>Blue bars = Bottom/Left edge cells · Red bars = Top/Right edge cells</span></div>`
+    );
+
+    stage.innerHTML = `
+      <div class="vaspan-metric-strip" id="tb-rib-metric-strip"></div>
+      <div class="tb-pane-controls">
+        <div class="tb-ctrl-group">
+          ${dim >= 2 ? `
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "zigzag" ? "active" : ""}" id="tb-rib-zz">Zigzag Edge</button>
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "armchair" ? "active" : ""}" id="tb-rib-ac">Armchair Edge</button>
+          ` : `<span style="font-size:12px;font-weight:700;color:#0f766e;">1D Finite Open-Boundary Chain</span>`}
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#475569;">
+            Width W=<strong class="tb-mono" id="tb-rib-wval">${STATE.ribbonOpts.width}</strong>:
+            <input type="range" class="tb-range" id="tb-rib-wrng" style="width:92px;" min="6" max="${maxSafeW}" step="1" value="${STATE.ribbonOpts.width}" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            V<sub>top</sub>:
+            <input type="number" id="tb-rib-vtop" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vTop}" style="width:52px;" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            V<sub>bot</sub>:
+            <input type="number" id="tb-rib-vbot" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vBot}" style="width:52px;" />
+          </label>
+        </div>
+        <div class="tb-ctrl-group">
+          <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-ribbon','tb-canvas-edge-prof'], 'TB_${esc(STATE.modelId)}_Ribbon')">📋 Copy Pair HD</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-ribbon'); TB_PLOTS.resetZoom('tb-canvas-edge-prof');">↺ Reset Both Zooms</button>
+        </div>
+      </div>
+      <div class="vaspan-plot-grid-2">
+        ${ribCard}
+        ${profCard}
+      </div>
+    `;
+
+    document.getElementById("tb-rib-zz")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "zigzag"; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-ac")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "armchair"; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-wrng")?.addEventListener("input", e => {
+      STATE.ribbonOpts.width = parseInt(e.target.value, 10) || 14;
+      document.getElementById("tb-rib-wval").textContent = String(STATE.ribbonOpts.width);
+    });
+    document.getElementById("tb-rib-wrng")?.addEventListener("change", () => solveRibbon());
+    document.getElementById("tb-rib-vtop")?.addEventListener("change", e => { STATE.ribbonOpts.vTop = parseFloat(e.target.value) || 0; solveRibbon(); });
+    document.getElementById("tb-rib-vbot")?.addEventListener("change", e => { STATE.ribbonOpts.vBot = parseFloat(e.target.value) || 0; solveRibbon(); });
+
+    if (!STATE.ribbon) solveRibbon();
+    else drawRibbonCanvases();
+  }
+
+  function pickRibbonStateAt(xv, yv) {
+    const r = STATE.ribbon;
+    if (!r) return;
+    if (r.dim === 1) {
+      const idx = Math.max(0, Math.min(r.nBands - 1, Math.round(xv) - 1));
+      r.highlightIdx = idx;
+      r.highlightProfile = r.profiles[idx];
+      r.highlightEnergy = r.evals[idx];
+      r.highlightEdgeWeight = r.edgeTotal[idx];
+      drawRibbonCanvases();
+      return;
+    }
+    let bestIk = 0, bestDk = Infinity;
+    for (let ik = 0; ik < r.nk; ik++) {
+      const d = Math.abs(r.kArr[ik] - xv);
+      if (d < bestDk) { bestDk = d; bestIk = ik; }
+    }
+    let bestB = 0, bestDe = Infinity;
+    for (let b = 0; b < r.nBands; b++) {
+      const d = Math.abs(r.bands[b][bestIk] - yv);
+      if (d < bestDe) { bestDe = d; bestB = b; }
+    }
+    solveRibbon({ pickKPar: r.kArr[bestIk], pickBand: bestB });
+  }
+
+  function drawRibbonCanvases() {
+    const r = STATE.ribbon;
+    const stEl = document.getElementById("tb-rib-status");
+    if (stEl) stEl.textContent = STATE.ribbonBusy ? "Diagonalizing..." : (r ? `${r.nBands}×${r.nBands} ribbon` : "");
+    if (!r) return;
+
+    const strip = document.getElementById("tb-rib-metric-strip");
+    const hlE = r.dim === 1 ? r.highlightEnergy : r.highlight?.E;
+    const hlW = r.dim === 1 ? r.highlightEdgeWeight : r.highlight?.edgeW;
+    if (strip) {
+      strip.innerHTML = `
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Geometry</div><div class="vaspan-metric-val">${r.dim === 1 ? "1D Open Chain" : (r.edgeType === "armchair" ? "Armchair Ribbon" : "Zigzag Ribbon")}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Width W</div><div class="vaspan-metric-val">${r.width} unit cells</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Ribbon Basis</div><div class="vaspan-metric-val">${r.nBands} states</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Selected State E</div><div class="vaspan-metric-val">${fmt(hlE, 4)} eV</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Edge Weight</div><div class="vaspan-metric-val" style="color:${(hlW || 0) > 0.5 ? "#dc2626" : "#334155"};">${((hlW || 0) * 100).toFixed(1)}%</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">${r.dim === 1 ? "Edge Modes (>55%)" : "Edge Potential"}</div><div class="vaspan-metric-val">${r.dim === 1 ? `${r.nEdgeStates} state${r.nEdgeStates !== 1 ? "s" : ""}` : `${STATE.ribbonOpts.vTop.toFixed(1)} / ${STATE.ribbonOpts.vBot.toFixed(1)} eV`}</div></div>
+      `;
+    }
+    const infoEl = document.getElementById("tb-rib-state-info");
+    if (infoEl) {
+      infoEl.textContent = r.dim === 1
+        ? `State #${r.highlightIdx + 1}: E = ${fmt(hlE, 4)} eV · Edge weight = ${((hlW || 0) * 100).toFixed(1)}%`
+        : `Band ${r.highlight.band + 1} at k∥a = ${fmt(r.highlight.kPar, 2)} rad · E = ${fmt(hlE, 4)} eV · Edge = ${((hlW || 0) * 100).toFixed(1)}%`;
+    }
+    if (document.getElementById("tb-canvas-ribbon")) {
+      global.TB_PLOTS.renderRibbonPlot("tb-canvas-ribbon", r, { eFermi: STATE.dos?.eFermi, onPickState: pickRibbonStateAt });
+    }
+    if (document.getElementById("tb-canvas-edge-prof")) {
+      global.TB_PLOTS.renderEdgeProfilePlot("tb-canvas-edge-prof", r, {});
+    }
+  }
+
+  // ==========================================================================
+  // TAB 6: Kubo-Greenwood Optical Conductivity & Valley Circular Dichroism
+  // ==========================================================================
+  function renderOpticsTab(stage) {
+    const specCard = buildPlotCard(
+      "tb-canvas-optics",
+      "(a) Kubo–Greenwood Interband Optical Conductivity",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "linear" ? "active" : ""}" id="tb-opt-lin" style="padding:3px 7px;font-size:11px;">Re σ<sub>xx</sub>/σ<sub>yy</sub></button>
+        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "circular" ? "active" : ""}" id="tb-opt-circ" style="padding:3px 7px;font-size:11px;">σ<sub>+</sub> / σ<sub>−</sub></button>
+        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "jdos" ? "active" : ""}" id="tb-opt-jdos" style="padding:3px 7px;font-size:11px;">JDOS</button>
+        <span id="tb-opt-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+      </div>`,
+      `<div class="tb-readout-strip"><span>Normalized to universal 2D optical conductivity σ<sub>0</sub> = e²/4ħ (Graphene = 1.0)</span></div>`
+    );
+
+    const cdCard = buildPlotCard(
+      "tb-canvas-cd-map",
+      "(b) 2D BZ Valley Circular Dichroism η(k)",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <span>η(k) = (|P<sub>+</sub>|² − |P<sub>−</sub>|²) / (|P<sub>+</sub>|² + |P<sub>−</sub>|²) · Red = +100% σ<sub>+</sub>, Blue = −100% σ<sub>−</sub></span>
+      </div>`,
+      `<div class="tb-readout-strip" id="tb-opt-cd-readout"><span>Valley-selective optical selection rule across 1st Brillouin Zone</span></div>`
+    );
+
+    stage.innerHTML = `
+      <div class="vaspan-metric-strip" id="tb-opt-metric-strip"></div>
+      <div class="tb-pane-controls">
+        <div class="tb-ctrl-group">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            ω<sub>max</sub> (eV):
+            <input type="number" id="tb-opt-wmax" class="castep-input-sm tb-mono" min="1.5" max="12" step="0.5" value="${STATE.opticsOpts.wMax}" style="width:56px;" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            γ (eV):
+            <input type="number" id="tb-opt-gamma" class="castep-input-sm tb-mono" min="0.015" max="0.25" step="0.01" value="${STATE.opticsOpts.gamma}" style="width:58px;" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+            k-Mesh:
+            <select class="castep-input" id="tb-opt-nk" style="width:auto;padding:2px 6px;font-size:11.5px;">
+              <option value="16" ${STATE.opticsOpts.nk === 16 ? "selected" : ""}>16×16</option>
+              <option value="24" ${STATE.opticsOpts.nk === 24 ? "selected" : ""}>24×24</option>
+              <option value="34" ${STATE.opticsOpts.nk === 34 ? "selected" : ""}>34×34 (Fine)</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="tb-opt-recompute">↻ Compute</button>
+        </div>
+        <div class="tb-ctrl-group">
+          <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-optics','tb-canvas-cd-map'], 'TB_${esc(STATE.modelId)}_Optics')">📋 Copy Pair HD</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-optics'); TB_PLOTS.resetZoom('tb-canvas-cd-map');">↺ Reset Both Zooms</button>
+        </div>
+      </div>
+      <div class="vaspan-plot-grid-2">
+        ${specCard}
+        ${cdCard}
+      </div>
+    `;
+
+    document.getElementById("tb-opt-lin")?.addEventListener("click", () => { STATE.opticsOpts.mode = "linear"; renderOpticsTab(stage); drawOpticsCanvases(); });
+    document.getElementById("tb-opt-circ")?.addEventListener("click", () => { STATE.opticsOpts.mode = "circular"; renderOpticsTab(stage); drawOpticsCanvases(); });
+    document.getElementById("tb-opt-jdos")?.addEventListener("click", () => { STATE.opticsOpts.mode = "jdos"; renderOpticsTab(stage); drawOpticsCanvases(); });
+    document.getElementById("tb-opt-wmax")?.addEventListener("change", e => { STATE.opticsOpts.wMax = Math.max(1.5, parseFloat(e.target.value) || 5.5); solveOptics(); });
+    document.getElementById("tb-opt-gamma")?.addEventListener("change", e => { STATE.opticsOpts.gamma = Math.max(0.015, parseFloat(e.target.value) || 0.055); solveOptics(); });
+    document.getElementById("tb-opt-nk")?.addEventListener("change", e => { STATE.opticsOpts.nk = parseInt(e.target.value, 10) || 24; solveOptics(); });
+    document.getElementById("tb-opt-recompute")?.addEventListener("click", () => solveOptics());
+
+    if (!STATE.optics) solveOptics();
+    else drawOpticsCanvases();
+  }
+
+  function drawOpticsCanvases() {
+    const o = STATE.optics;
+    const stEl = document.getElementById("tb-opt-status");
+    if (stEl) stEl.textContent = STATE.opticsBusy ? "Integrating..." : (o ? `${o.nk}×${o.nk} BZ` : "");
+    if (!o) return;
+    const strip = document.getElementById("tb-opt-metric-strip");
+    if (strip) {
+      strip.innerHTML = `
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak Re σ<sub>xx</sub></div><div class="vaspan-metric-val">${o.peakSig.toFixed(2)} σ<sub>0</sub></div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak Energy ħω</div><div class="vaspan-metric-val">${o.peakW.toFixed(2)} eV</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley CD η(K)</div><div class="vaspan-metric-val" style="color:#dc2626;">${(o.etaK * 100 >= 0 ? "+" : "") + (o.etaK * 100).toFixed(1)}%</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley CD η(K')</div><div class="vaspan-metric-val" style="color:#1d4ed8;">${(o.etaKp * 100 >= 0 ? "+" : "") + (o.etaKp * 100).toFixed(1)}%</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Broadening γ</div><div class="vaspan-metric-val">${(o.gamma * 1000).toFixed(0)} meV</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Fermi Level E<sub>F</sub></div><div class="vaspan-metric-val">${fmt(o.eFermi, 3)} eV</div></div>
+      `;
+    }
+    if (document.getElementById("tb-canvas-optics")) {
+      global.TB_PLOTS.renderOpticsSpectraPlot("tb-canvas-optics", o, { mode: STATE.opticsOpts.mode });
+    }
+    if (document.getElementById("tb-canvas-cd-map")) {
+      global.TB_PLOTS.renderCircularDichroismMap("tb-canvas-cd-map", o, {});
+    }
+  }
+
+  // ==========================================================================
+  // TAB 7: DFT-to-TB Parameter Fitting Workbench (Nelder-Mead in Web Worker)
+  // ==========================================================================
+  function resampleBandRows(srcRows, targetLen) {
+    return srcRows.map(row => {
+      if (!row || !row.length) return new Array(targetLen).fill(0);
+      if (row.length === targetLen) return [...row];
+      const out = new Array(targetLen);
+      for (let i = 0; i < targetLen; i++) {
+        const u = (i * (row.length - 1)) / Math.max(1, targetLen - 1);
+        const i0 = Math.floor(u), i1 = Math.min(row.length - 1, i0 + 1), frac = u - i0;
+        out[i] = row[i0] * (1 - frac) + row[i1] * frac;
+      }
+      return out;
+    });
+  }
+
+  function loadSyntheticBenchmarkFit() {
+    if (!STATE.bands) return;
+    // Snapshot current model bands as exact DFT target, then perturb fittable parameters by ±18–20%!
+    const targetBands = STATE.bands.bands.map((arr, bIdx) => ({ tbBandIdx: bIdx, energies: [...arr] }));
+    STATE.fitRef = {
+      source: "synthetic",
+      label: `Ground-Truth ${getActiveModelTitle()} (Active Params Perturbed ±20%)`,
+      kDist: [...STATE.bands.kDist],
+      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
+      refBands: targetBands
+    };
+    const specs = getFittableParamSpecs();
+    specs.forEach((p, idx) => {
+      if (p.key === "a" || p.key === "b") return; // Keep fixed crystal lattice constants unchanged during Hamiltonian fitting
+      const sign = idx % 2 === 0 ? 1 : -1;
+      const span = Math.max(0.2, p.max - p.min);
+      const pertVal = Math.abs(p.val) > 0.12 ? p.val * (1 + sign * 0.20) : (p.val + sign * 0.08 * span);
+      const clamped = Number(Math.max(p.min, Math.min(p.max, pertVal)).toFixed(4));
+      if (STATE.modelId === "custom_crystal" && STATE.customModel) {
+        if (p.key === "skScale") STATE.customModel.skScale = clamped;
+        else if (p.key.startsWith("onsite_")) STATE.customModel.onsiteShift[p.key.slice(7)] = clamped;
+      } else {
+        STATE.params[p.key] = clamped;
+      }
+    });
+    if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
+      STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
+        cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+        speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift, skScale: STATE.customModel.skScale
+      });
+    }
+    STATE.fitResult = null;
+    renderSidebarDynamic();
+    scheduleSolve({ immediate: true });
+    renderFitTab(document.getElementById("tb-stage-body"));
+    notify("⚡ Loaded ±20% perturbed benchmark — click 'Run Web Worker Fit' to recover ground truth (< 5 meV).", "info");
+  }
+
+  function pullExternalDftBands(source) {
+    if (!STATE.bands) return;
+    let rawBands = null, label = "";
+    if (source === "vaspan") {
+      const vb = global.VASPAN_STUDIO?.state?.parsed?.bands;
+      if (!vb || !vb.bandsUp?.length) {
+        notify("No active DFT bands found in VaspAn yet — open VaspAn (or load a VASP Demo) first.", "warning");
+        return;
+      }
+      rawBands = vb.bandsUp;
+      label = `VaspAn DFT Bands (${global.VASPAN_STUDIO.state.struct?.formula || "VASP"}, ${vb.nb} bands)`;
+    } else if (source === "castep") {
+      const cb = global.CASTEP_STUDIO_STATE?.activeJob?.bands;
+      const arr = cb?.bandsUp || cb?.bands || cb?.eigenvalues;
+      if (!arr || !arr.length) {
+        notify("No active DFT bands found in CastAn yet — load a CASTEP project with .bands first.", "warning");
+        return;
+      }
+      rawBands = arr;
+      label = `CastAn DFT Bands (${global.CASTEP_STUDIO_STATE.activeJob?.name || "CASTEP"})`;
+    }
+    if (!rawBands) return;
+    const tbN = STATE.bands.nBands;
+    // Select tbN bands closest to E = 0 (Fermi level)
+    const ranked = rawBands.map((row, idx) => ({ idx, row, dist0: Math.abs(row.reduce((a, b) => a + b, 0) / Math.max(1, row.length)) }))
+      .sort((a, b) => a.dist0 - b.dist0)
+      .slice(0, tbN)
+      .sort((a, b) => a.idx - b.idx);
+    const resampled = resampleBandRows(ranked.map(r => r.row), STATE.bands.nk);
+    STATE.fitRef = {
+      source, label,
+      kDist: [...STATE.bands.kDist],
+      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
+      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }))
+    };
+    STATE.fitResult = null;
+    renderFitTab(document.getElementById("tb-stage-body"));
+    notify(`Imported ${resampled.length} DFT bands from ${source === "vaspan" ? "VaspAn" : "CastAn"}!`, "success");
+  }
+
+  function parseUploadedDftBands(filename, text) {
+    if (!STATE.bands) return;
+    const lines = String(text || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+    const rows = [];
+    // Support simple CSV / TSV / whitespace columns (k, E1, E2, ...)
+    lines.forEach(l => {
+      if (/^[#%]/.test(l)) return;
+      const nums = l.split(/[\s,;]+/).map(parseFloat).filter(Number.isFinite);
+      if (nums.length >= 2) rows.push(nums);
+    });
+    if (rows.length < 4) throw new Error("Could not parse numeric band columns from file.");
+    const nCols = Math.min(...rows.map(r => r.length));
+    // Column 0 is k-distance, columns 1..nCols-1 are band energies
+    const nB = Math.min(STATE.bands.nBands, nCols - 1);
+    const bandArrays = Array.from({ length: nB }, (_, b) => rows.map(r => r[b + 1]));
+    const resampled = resampleBandRows(bandArrays, STATE.bands.nk);
+    STATE.fitRef = {
+      source: "upload",
+      label: `Uploaded ${filename} (${nB} bands × ${rows.length} k-pts)`,
+      kDist: [...STATE.bands.kDist],
+      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
+      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }))
+    };
+    STATE.fitResult = null;
+    renderFitTab(document.getElementById("tb-stage-body"));
+    notify(`Loaded ${nB} reference DFT bands from ${filename}.`, "success");
+  }
+
+  function renderFitTab(stage) {
+    const specs = getFittableParamSpecs();
+    specs.forEach(p => {
+      if (STATE.fitOpts.selectedKeys[p.key] === undefined) {
+        STATE.fitOpts.selectedKeys[p.key] = !(p.key === "a" || p.key === "b");
+      }
+    });
+    const fRes = STATE.fitResult;
+
+    const paramRowsHtml = specs.length ? specs.map(p => {
+      const checked = STATE.fitOpts.selectedKeys[p.key] !== false;
+      const fitted = fRes?.fittedParams?.[p.key];
+      return `
+        <tr>
+          <td style="text-align:center;"><input type="checkbox" class="tb-fit-chk" data-fkey="${esc(p.key)}" ${checked ? "checked" : ""} /></td>
+          <td>${fmtMathHtml(p.label)}</td>
+          <td class="tb-mono" style="text-align:right;">${p.val.toFixed(4)}</td>
+          <td class="tb-mono" style="text-align:right;color:#64748b;">[${p.min}, ${p.max}]</td>
+          <td class="tb-mono" style="text-align:right;font-weight:700;color:#0f766e;">${fitted != null ? fitted.toFixed(4) : "—"}</td>
+        </tr>
+      `;
+    }).join("") : `<tr><td colspan="5" style="text-align:center;color:#64748b;">No tunable scalar parameters for this Wannier90 file.</td></tr>`;
+
+    const overlayCard = buildPlotCard(
+      "tb-canvas-fit-overlay",
+      "(a) DFT Reference (Dashed) vs Tight-Binding Fit (Solid)",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${fmtMathHtml(STATE.fitRef.label)}` : "No reference loaded — click Synthetic Benchmark, Pull VaspAn/CastAn, or Upload CSV"}</span>
+        <span id="tb-fit-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:700;"></span>
+      </div>`,
+      `<div class="tb-readout-strip"><span>Shaded amber band = prioritized fitting window [E<sub>min</sub>, E<sub>max</sub>] • Drag Box-Zoom • Right-click Copy</span></div>`
+    );
+
+    const convCard = buildPlotCard(
+      "tb-canvas-fit-conv",
+      "(b) Nelder–Mead Optimizer Convergence (RMSE, meV)",
+      "tb-canvas tb-canvas-sq",
+      `<div class="tb-card-slider-row">
+        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evaluations` : "Multi-pass Nelder–Mead Simplex + Coordinate Polish in Web Worker"}</span>
+      </div>`,
+      `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE across fitted bands</span></div>`
+    );
+
+    stage.innerHTML = `
+      <div class="tb-pane-controls">
+        <div class="tb-ctrl-group">
+          <input type="file" id="tb-fit-file" accept=".csv,.tsv,.dat,.txt,*" style="display:none;" />
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-synth">⚡ Synthetic ±20% Benchmark</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-vasp">⚡ Pull VaspAn Bands</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-castep">📊 Pull CastAn Bands</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-upload">📂 Upload CSV / .dat</button>
+        </div>
+        <div class="tb-ctrl-group">
+          <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
+          <label style="font-size:11.5px;font-weight:600;color:#475569;">Win:
+            <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:52px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:52px;" /> eV
+          </label>
+          <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
+            <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:56px;" />
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="tb-fit-run">🚀 Run Web Worker Fit</button>
+          <button type="button" class="btn btn-teal btn-sm" id="tb-fit-apply" ${fRes ? "" : "disabled"}>✓ Apply Fitted Params</button>
+        </div>
+      </div>
+
+      <div class="tb-fit-param-wrap">
+        <table class="vaspan-data-table tb-kpath-table">
+          <thead><tr><th style="width:36px;">Fit</th><th>Parameter</th><th style="text-align:right;">Current</th><th style="text-align:right;">Bounds</th><th style="text-align:right;">Fitted Result</th></tr></thead>
+          <tbody>${paramRowsHtml}</tbody>
+        </table>
+      </div>
+
+      <div class="vaspan-plot-grid-2">
+        ${overlayCard}
+        ${convCard}
+      </div>
+    `;
+
+    document.getElementById("tb-fit-synth")?.addEventListener("click", loadSyntheticBenchmarkFit);
+    document.getElementById("tb-fit-vasp")?.addEventListener("click", () => pullExternalDftBands("vaspan"));
+    document.getElementById("tb-fit-castep")?.addEventListener("click", () => pullExternalDftBands("castep"));
+    document.getElementById("tb-fit-upload")?.addEventListener("click", () => document.getElementById("tb-fit-file")?.click());
+    document.getElementById("tb-fit-file")?.addEventListener("change", (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try { parseUploadedDftBands(f.name, String(rd.result || "")); }
+        catch (err) { notify(`Band upload error: ${err.message}`, "error"); }
+      };
+      rd.readAsText(f);
+      ev.target.value = "";
+    });
+    stage.querySelectorAll(".tb-fit-chk").forEach(chk => {
+      chk.addEventListener("change", () => { STATE.fitOpts.selectedKeys[chk.dataset.fkey] = chk.checked; });
+    });
+    document.getElementById("tb-fit-autoshift")?.addEventListener("change", e => { STATE.fitOpts.autoShift = e.target.checked; });
+    document.getElementById("tb-fit-emin")?.addEventListener("change", e => { STATE.fitOpts.eMin = parseFloat(e.target.value) || -3; drawFitCanvases(); });
+    document.getElementById("tb-fit-emax")?.addEventListener("change", e => { STATE.fitOpts.eMax = parseFloat(e.target.value) || 3.5; drawFitCanvases(); });
+    document.getElementById("tb-fit-iter")?.addEventListener("change", e => { STATE.fitOpts.maxIter = Math.max(40, Math.min(500, parseInt(e.target.value, 10) || 180)); });
+    document.getElementById("tb-fit-run")?.addEventListener("click", runDftFitJob);
+    document.getElementById("tb-fit-apply")?.addEventListener("click", () => {
+      if (!STATE.fitResult?.fittedParams) return;
+      const fp = STATE.fitResult.fittedParams;
+      if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
+        if (fp.skScale != null) STATE.customModel.skScale = fp.skScale;
+        Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) STATE.customModel.onsiteShift[k.slice(7)] = fp[k]; });
+        STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
+          cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+          speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift, skScale: STATE.customModel.skScale
+        });
+      } else {
+        Object.assign(STATE.params, fp);
+      }
+      renderSidebarDynamic();
+      scheduleSolve({ immediate: true, includeAll: true });
+      renderFitTab(stage);
+      notify("✓ Applied fitted Tight-Binding parameters across all tabs!", "success");
+    });
+
+    drawFitCanvases();
+  }
+
+  function drawFitCanvases() {
+    const fRes = STATE.fitResult;
+    const tbBands = fRes?.fittedBands || STATE.bands;
+    const stEl = document.getElementById("tb-fit-status");
+    if (stEl) stEl.textContent = STATE.fitBusy ? "Optimizing..." : (fRes ? `RMSE = ${fRes.finalRmseMeV.toFixed(2)} meV` : "");
+    // Update fitted column values without wiping table scroll
+    if (fRes && document.getElementById("tb-fit-apply")) {
+      document.getElementById("tb-fit-apply").disabled = false;
+      const rows = document.querySelectorAll(".tb-fit-param-wrap tbody tr");
+      const specs = getFittableParamSpecs();
+      rows.forEach((tr, i) => {
+        const sp = specs[i];
+        if (sp && fRes.fittedParams[sp.key] != null) {
+          const td = tr.children[4];
+          if (td) td.textContent = fRes.fittedParams[sp.key].toFixed(4);
+        }
+      });
+    }
+    if (document.getElementById("tb-canvas-fit-overlay") && tbBands) {
+      global.TB_PLOTS.renderFitOverlayPlot("tb-canvas-fit-overlay", tbBands, STATE.fitRef, {
+        energyShift: fRes?.energyShift || 0,
+        eMin: STATE.fitOpts.eMin,
+        eMax: STATE.fitOpts.eMax
+      });
+    }
+    if (document.getElementById("tb-canvas-fit-conv")) {
+      global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", fRes, {});
     }
   }
 
@@ -2047,6 +3207,9 @@
     document.querySelectorAll("#tb-subtabs .castep-stage-tab[data-subtab]").forEach(b => b.classList.toggle("active", b.dataset.subtab === sub));
     renderSubTabStage();
     if (sub === "surf_dos" && (!STATE.surface || !STATE.dos)) scheduleSolve({ immediate: true, includeAll: true });
+    else if (sub === "topology" && !STATE.topo) solveTopology();
+    else if (sub === "ribbon" && !STATE.ribbon) solveRibbon();
+    else if (sub === "optics" && !STATE.optics) solveOptics();
     else redrawActiveCanvases();
   }
 

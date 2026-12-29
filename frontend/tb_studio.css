@@ -442,6 +442,16 @@
   margin-top: 8px;
 }
 
+/* Tab 7 DFT-to-TB Parameter Fitting Table */
+.tb-fit-param-wrap {
+  margin: 0 12px 10px;
+  max-height: 185px;
+  overflow: auto;
+  border: 1px solid #e4d8c8;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
 /* Responsive Breakpoints (matching CastAn / VaspAn mobile parity) */
 @media (max-width: 1080px) {
   #tab-tight-binding .castep-studio-workbench {

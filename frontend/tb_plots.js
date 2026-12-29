@@ -2060,6 +2060,906 @@
     _toast(`📄 Exported CSV (${exp.rows.length} rows).`, "success");
   }
 
+  // ==========================================================================
+  // 6. PHASE 2 & 3 Interactive Zoomable Plotters (Tabs 4, 5, 6 & 7)
+  // ==========================================================================
+  function edgeColorCss(signedVal, totalVal) {
+    const t = Math.max(0, Math.min(1, Number(totalVal) || 0));
+    const s = Math.max(-1, Math.min(1, Number(signedVal) || 0));
+    if (t < 0.16) return "rgba(100,116,139,0.52)";
+    if (s >= 0) {
+      const a = Math.min(1, s * 1.15);
+      return `rgb(${Math.round(115 + a * 105)},${Math.round(125 - a * 87)},${Math.round(140 - a * 102)})`; // Red = Top / Left edge
+    }
+    const a = Math.min(1, -s * 1.15);
+    return `rgb(${Math.round(115 - a * 86)},${Math.round(125 - a * 47)},${Math.round(140 + a * 76)})`; // Blue = Bottom / Right edge
+  }
+
+  // ---- 6A. Tab 4 Left: 2D BZ Berry Curvature / Spin Berry Heatmap ----
+  function renderBerryMap2D(canvasId, topoData, opts = {}) {
+    if (!topoData || !topoData.mapOmega) return;
+    attachInteractiveControls(canvasId);
+    const useSpin = Boolean(opts.showSpin && topoData.mapSpinOmega);
+    const arr = useSpin ? topoData.mapSpinOmega : topoData.mapOmega;
+    const n = topoData.nMap;
+    const kMax = topoData.kMax;
+    const title = opts.title || (useSpin ? "2D BZ Spin Berry Curvature Ω^{s}(k)" : "2D BZ Berry Curvature Ω(k)");
+    PLOT_META.set(canvasId, { title: title.replace(/[_{}]/g, ""), filename: useSpin ? "TB_SpinBerry_2D" : "TB_BerryCurvature_2D" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+
+    const rows = [];
+    let absMax = 1e-4;
+    for (let i = 0; i < arr.length; i++) if (Math.abs(arr[i]) > absMax) absMax = Math.abs(arr[i]);
+    for (let iy = 0; iy < n; iy++) {
+      const ky = -kMax + (2 * kMax * iy) / (n - 1);
+      for (let ix = 0; ix < n; ix++) {
+        const kx = -kMax + (2 * kMax * ix) / (n - 1);
+        rows.push([kx, ky, arr[iy * n + ix]]);
+      }
+    }
+    EXPORT_DATA.set(canvasId, { headers: ["kx_invA", "ky_invA", useSpin ? "SpinOmega_A2" : "Omega_A2"], rows });
+
+    const useAsinh = opts.asinhScale !== false;
+    const scaleVal = (v) => {
+      if (!useAsinh) return 0.5 + 0.5 * Math.max(-1, Math.min(1, v / absMax));
+      const s0 = Math.max(0.2, absMax * 0.08);
+      const norm = Math.asinh(v / s0) / Math.max(1e-6, Math.asinh(absMax / s0));
+      return 0.5 + 0.5 * Math.max(-1, Math.min(1, norm));
+    };
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+
+      const padL = 56, padR = 72, padT = 34, padB = 42;
+      const availW = Math.max(100, w - padL - padR), availH = Math.max(100, h - padT - padB);
+      const side = Math.min(availW, availH);
+      const ox = padL + (availW - side) * 0.5, oy = padT + (availH - side) * 0.5;
+
+      const sampleAt = (kx, ky) => {
+        const fx = (kx + kMax) / (2 * kMax), fy = (ky + kMax) / (2 * kMax);
+        if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+        return arr[Math.round(fy * (n - 1)) * n + Math.round(fx * (n - 1))];
+      };
+
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - kMax) > 1e-6) {
+        vb = { xMin: -kMax, xMax: kMax, yMin: -kMax, yMax: kMax, baseXMin: -kMax, baseXMax: kMax, baseYMin: -kMax, baseYMax: kMax, padL: ox, padT: oy, plotW: side, plotH: side, userZoomed: false, xShort: "kx", yShort: "ky", sampleAt };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = ox; vb.padT = oy; vb.plotW = side; vb.plotH = side; vb.sampleAt = sampleAt;
+      }
+      const mapX = kx => ox + ((kx - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * side;
+      const mapY = ky => oy + ((vb.yMax - ky) / Math.max(1e-9, vb.yMax - vb.yMin)) * side;
+
+      const off = document.createElement("canvas");
+      off.width = n; off.height = n;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(n, n);
+      for (let iy = 0; iy < n; iy++) {
+        for (let ix = 0; ix < n; ix++) {
+          const [r, g, b] = sampleColormap("coolwarm", scaleVal(arr[iy * n + ix]));
+          const dst = ((n - 1 - iy) * n + ix) * 4;
+          img.data[dst] = r; img.data[dst + 1] = g; img.data[dst + 2] = b; img.data[dst + 3] = 255;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(ox, oy, side, side); ctx.clip();
+      ctx.drawImage(off, mapX(-kMax), mapY(kMax), mapX(kMax) - mapX(-kMax), mapY(-kMax) - mapY(kMax));
+
+      if (topoData.bzPoly && topoData.bzPoly.length >= 3) {
+        ctx.strokeStyle = "rgba(15,23,42,0.82)"; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        topoData.bzPoly.forEach(([kx, ky], i) => { if (i === 0) ctx.moveTo(mapX(kx), mapY(ky)); else ctx.lineTo(mapX(kx), mapY(ky)); });
+        ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(ox, oy, side, side);
+      ctx.fillStyle = PLOT_STYLE.ink;
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 5).forEach(v => {
+        const px = mapX(v); if (px < ox - 1 || px > ox + side + 1) return;
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(fmtNum(v, 1), px, oy + side + 6);
+      });
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(v => {
+        const py = mapY(v); if (py < oy - 1 || py > oy + side + 1) return;
+        ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
+      });
+      drawRichText(ctx, title, ox + side * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, "k_{x} (Å^{-1})", ox + side * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(14, oy + side * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "k_{y} (Å^{-1})", 0, 0, { font: axF, align: "center", baseline: "top" }); ctx.restore();
+
+      // Diverging Colorbar
+      const cbx = ox + side + 14, cbw = 13;
+      for (let py = 0; py < side; py++) {
+        const [r, g, b] = sampleColormap("coolwarm", 1 - py / Math.max(1, side - 1));
+        ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(cbx, oy + py, cbw, 1.5);
+      }
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = 1; ctx.strokeRect(cbx, oy, cbw, side);
+      ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(`+${fmtNum(absMax, absMax >= 10 ? 1 : 2)}`, cbx + cbw + 4, oy + 4);
+      ctx.fillText("0", cbx + cbw + 4, oy + side * 0.5);
+      ctx.fillText(`−${fmtNum(absMax, absMax >= 10 ? 1 : 2)}`, cbx + cbw + 4, oy + side - 4);
+      drawRichText(ctx, useSpin ? "Ω^{s} (Å^{2})" : "Ω (Å^{2})", cbx + cbw * 0.5, oy - 11, { font: `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`, align: "center", baseline: "middle" });
+      drawZoomIndicator(ctx, ox, oy, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6B. Tab 4 Right: Anomalous/Spin Hall sigma_xy(E_F) OR 1D Berry Curvature Path ----
+  function renderHallOrBerryPathPlot(canvasId, topoData, opts = {}) {
+    if (!topoData) return;
+    attachInteractiveControls(canvasId);
+    const mode = opts.mode || "hall"; // hall | path
+    const isHall = mode === "hall";
+    const title = opts.title || (isHall ? "Intrinsic Hall Conductivity σ_{xy}(E_{F})" : "Berry Curvature Ω(k) Along k-Path");
+    PLOT_META.set(canvasId, { title: title.replace(/[_{}]/g, ""), filename: isHall ? "TB_Hall_Conductivity" : "TB_Berry_Path" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+
+    const xs = isHall ? topoData.efGrid : topoData.pathS;
+    const ys1 = isHall ? topoData.ahc : topoData.pathOmega;
+    const ys2 = isHall ? topoData.shc : (topoData.spinful ? topoData.pathSpinOmega : null);
+    if (!xs || !xs.length) return;
+
+    EXPORT_DATA.set(canvasId, {
+      headers: isHall ? (ys2 ? ["EF_eV", "sigma_xy_e2h", "sigma_xy_spin_e4pi"] : ["EF_eV", "sigma_xy_e2h"]) : (ys2 ? ["k_dist_invA", "Omega_A2", "SpinOmega_A2"] : ["k_dist_invA", "Omega_A2"]),
+      rows: xs.map((x, i) => ys2 ? [x, ys1[i], ys2[i]] : [x, ys1[i]])
+    });
+
+    const xMinFull = xs[0], xMaxFull = xs[xs.length - 1] || 1;
+    let yMinFull = 0, yMaxFull = 0;
+    ys1.forEach(v => { if (v < yMinFull) yMinFull = v; if (v > yMaxFull) yMaxFull = v; });
+    if (ys2) ys2.forEach(v => { if (v < yMinFull) yMinFull = v; if (v > yMaxFull) yMaxFull = v; });
+    const ySpan = Math.max(isHall ? 2.2 : 1.0, yMaxFull - yMinFull);
+    yMinFull -= 0.14 * ySpan; yMaxFull += 0.14 * ySpan;
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+
+      const padL = 62, padR = 20, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xMaxFull) > 1e-5 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
+        vb = { xMin: xMinFull, xMax: xMaxFull, yMin: yMinFull, yMax: yMaxFull, baseXMin: xMinFull, baseXMax: xMaxFull, baseYMin: yMinFull, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: isHall ? "E_F" : "k", yShort: isHall ? "σ_xy" : "Ω" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.yMin, vb.yMax, 6).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.fillText(fmtNum(yv, Math.abs(vb.yMax - vb.yMin) < 4 ? 2 : 1), padL - 7, py);
+      });
+      if (isHall) {
+        niceTicks(vb.xMin, vb.xMax, 6).forEach(xv => {
+          const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+          drawGridLine(ctx, px, padT, px, padT + plotH);
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top";
+          ctx.fillText(fmtNum(xv, 1), px, padT + plotH + 6);
+        });
+      } else {
+        (topoData.pathTicks || []).forEach(tk => {
+          const px = mapX(tk.s); if (px < padL - 1 || px > padL + plotW + 1) return;
+          ctx.save(); ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 0.9; ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke(); ctx.restore();
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+          ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(tk.label, px, padT + plotH + 6);
+        });
+      }
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      // Zero reference line
+      const y0 = mapY(0);
+      ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(padL, y0); ctx.lineTo(padL + plotW, y0); ctx.stroke(); ctx.setLineDash([]);
+
+      // Quantized integer lines for Hall mode (±1 e^2/h)
+      if (isHall) {
+        [-1, 1].forEach(q => {
+          const pq = mapY(q);
+          if (pq >= padT && pq <= padT + plotH) {
+            ctx.strokeStyle = "rgba(180,83,9,0.28)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(padL, pq); ctx.lineTo(padL + plotW, pq); ctx.stroke(); ctx.setLineDash([]);
+          }
+        });
+        if (opts.eFermi != null && Number.isFinite(opts.eFermi)) {
+          const fx = mapX(opts.eFermi);
+          ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.4; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + plotH); ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+
+      // Primary curve (AHC or Berry Path)
+      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = PLOT_STYLE.lineW + 0.3;
+      ctx.beginPath();
+      for (let i = 0; i < xs.length; i++) {
+        const px = mapX(xs[i]), py = mapY(ys1[i]);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Secondary curve (Spin Hall or Spin Berry)
+      if (ys2) {
+        ctx.strokeStyle = "#c2410c"; ctx.lineWidth = PLOT_STYLE.lineW;
+        ctx.beginPath();
+        for (let i = 0; i < xs.length; i++) {
+          const px = mapX(xs[i]), py = mapY(ys2[i]);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+
+      if (isLegendVisible(canvasId)) {
+        const items = isHall
+          ? (ys2 ? [{ lbl: "σ_{xy} (e^{2}/h)", col: "#0f766e" }, { lbl: "σ_{xy}^{s} (e/4π)", col: "#c2410c" }] : [{ lbl: "σ_{xy} (e^{2}/h)", col: "#0f766e" }])
+          : (ys2 ? [{ lbl: "Ω(k)", col: "#0f766e" }, { lbl: "Ω^{s}(k)", col: "#c2410c" }] : [{ lbl: "Ω_{occ}(k)", col: "#0f766e" }]);
+        const lFont = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        let tw = 12;
+        items.forEach(it => { it.w = measureRichText(ctx, it.lbl, lFont) + 22; tw += it.w; });
+        const lx = padL + plotW - tw - 6, ly = padT + 6;
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.roundRect(lx, ly, tw, 22, 4); ctx.fill(); ctx.stroke();
+        let cx = lx + 8;
+        items.forEach(it => {
+          ctx.fillStyle = it.col; ctx.fillRect(cx, ly + 9.5, 10, 3);
+          ctx.fillStyle = PLOT_STYLE.ink; drawRichText(ctx, it.lbl, cx + 13, ly + 11, { font: lFont, align: "left", baseline: "middle" });
+          cx += it.w;
+        });
+      }
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      if (isHall) drawRichText(ctx, "Fermi Energy E_{F} (eV)", padL + plotW * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2);
+      drawRichText(ctx, isHall ? "Hall Conductivity (e^{2}/h)" : "Berry Curvature Ω(k) (Å^{2})", 0, 0, { font: axF, align: "center", baseline: "top" });
+      ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6C. Tab 5 Left: Nanoribbon Band Structure / 1D Open-Chain Spectrum (Edge-Localized Colors!) ----
+  function renderRibbonPlot(canvasId, ribData, opts = {}) {
+    if (!ribData) return;
+    attachInteractiveControls(canvasId);
+    const is1D = ribData.dim === 1;
+    const title = opts.title || (is1D ? `1D Open-Boundary Chain (W = ${ribData.width} cells)` : `${ribData.edgeType === "armchair" ? "Armchair" : "Zigzag"} Nanoribbon (W = ${ribData.width} cells)`);
+    PLOT_META.set(canvasId, { title, filename: is1D ? "TB_1D_OpenChain_Edge" : `TB_Nanoribbon_${ribData.edgeType}` });
+    ORBIT_HANDLERS.delete(canvasId);
+    if (typeof opts.onPickState === "function") CLICK_CALLBACKS.set(canvasId, opts.onPickState);
+    else CLICK_CALLBACKS.delete(canvasId);
+
+    if (is1D) {
+      EXPORT_DATA.set(canvasId, {
+        headers: ["State_Index", "Energy_eV", "EdgeWeight_Total", "EdgeWeight_Signed"],
+        rows: ribData.evals.map((E, i) => [i + 1, E, ribData.edgeTotal[i], ribData.edgeSigned[i]])
+      });
+    } else {
+      const hdr = ["k_par_rad"].concat(Array.from({ length: ribData.nBands }, (_, b) => `E_b${b + 1}`));
+      const rows = ribData.kArr.map((k, ik) => [k].concat(ribData.bands.map(br => br[ik])));
+      EXPORT_DATA.set(canvasId, { headers: hdr, rows });
+    }
+
+    const xMinFull = is1D ? 0 : -Math.PI, xMaxFull = is1D ? ribData.nBands + 1 : Math.PI;
+    const eSpan = Math.max(0.5, ribData.eMax - ribData.eMin);
+    const yMinFull = ribData.eMin - 0.10 * eSpan, yMaxFull = ribData.eMax + 0.10 * eSpan;
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+
+      const padL = 58, padR = 64, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xMaxFull) > 1e-5 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
+        vb = { xMin: xMinFull, xMax: xMaxFull, yMin: yMinFull, yMax: yMaxFull, baseXMin: xMinFull, baseXMax: xMaxFull, baseYMin: yMinFull, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: is1D ? "n" : "k∥", yShort: "E" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.yMin, vb.yMax, 6).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.fillText(fmtNum(yv, 1), padL - 7, py);
+      });
+      if (is1D) {
+        niceTicks(vb.xMin, vb.xMax, 6).forEach(xv => {
+          const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top";
+          ctx.fillText(String(Math.round(xv)), px, padT + plotH + 6);
+        });
+      } else {
+        [[-Math.PI, "−π"], [-Math.PI / 2, "−π/2"], [0, "0"], [Math.PI / 2, "π/2"], [Math.PI, "π"]].forEach(([xv, lbl]) => {
+          const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+          drawGridLine(ctx, px, padT, px, padT + plotH);
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top";
+          ctx.fillText(lbl, px, padT + plotH + 6);
+        });
+      }
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      const eF = opts.eFermi != null ? opts.eFermi : (is1D ? ribData.midE : 0);
+      if (PLOT_STYLE.showFermi && Number.isFinite(eF)) {
+        const fy = mapY(eF);
+        ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.25; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, fy); ctx.lineTo(padL + plotW, fy); ctx.stroke(); ctx.setLineDash([]);
+      }
+
+      if (is1D) {
+        ribData.evals.forEach((E, i) => {
+          const px = mapX(i + 1), py = mapY(E);
+          const isEdge = ribData.edgeTotal[i] > 0.5;
+          ctx.fillStyle = edgeColorCss(ribData.edgeSigned[i], ribData.edgeTotal[i]);
+          ctx.beginPath(); ctx.arc(px, py, isEdge ? 5.2 : 3.3, 0, Math.PI * 2); ctx.fill();
+          if (i === ribData.highlightIdx) {
+            ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 2.0; ctx.beginPath(); ctx.arc(px, py, 8.0, 0, Math.PI * 2); ctx.stroke();
+          }
+        });
+      } else {
+        // Draw bulk bands first, then edge-localized segments on top so chiral/helical/flat edge modes shine clearly!
+        for (let pass = 0; pass < 2; pass++) {
+          for (let b = 0; b < ribData.nBands; b++) {
+            const Eb = ribData.bands[b], es = ribData.edgeSigned[b], et = ribData.edgeTotal[b];
+            for (let ik = 0; ik < ribData.nk - 1; ik++) {
+              const wTot = 0.5 * (et[ik] + et[ik + 1]);
+              const isEdge = wTot >= 0.34;
+              if ((pass === 0 && isEdge) || (pass === 1 && !isEdge)) continue;
+              ctx.strokeStyle = edgeColorCss(0.5 * (es[ik] + es[ik + 1]), wTot);
+              ctx.lineWidth = isEdge ? (PLOT_STYLE.lineW + 0.9) : 1.05;
+              ctx.beginPath();
+              ctx.moveTo(mapX(ribData.kArr[ik]), mapY(Eb[ik]));
+              ctx.lineTo(mapX(ribData.kArr[ik + 1]), mapY(Eb[ik + 1]));
+              ctx.stroke();
+            }
+          }
+        }
+        if (ribData.highlight) {
+          const hx = mapX(ribData.highlight.kPar), hy = mapY(ribData.highlight.E);
+          ctx.fillStyle = "#7c3aed"; ctx.beginPath(); ctx.arc(hx, hy, 5.0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.6; ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+
+      // Edge localization colorbar (Red = Top/Left, Gray = Bulk, Blue = Bottom/Right)
+      const cbx = padL + plotW + 12, cbw = 12;
+      for (let py = 0; py < plotH; py++) {
+        const s = 1 - (2 * py) / Math.max(1, plotH - 1);
+        ctx.fillStyle = edgeColorCss(s, Math.abs(s));
+        ctx.fillRect(cbx, padT + py, cbw, 1.5);
+      }
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = 1; ctx.strokeRect(cbx, padT, cbw, plotH);
+      ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(is1D ? "Left" : "Top", cbx + cbw + 4, padT + 5);
+      ctx.fillText("Bulk", cbx + cbw + 4, padT + plotH * 0.5);
+      ctx.fillText(is1D ? "Right" : "Bot", cbx + cbw + 4, padT + plotH - 5);
+
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, is1D ? "Eigenstate Index n" : "Ribbon Momentum k_{∥} a", padL + plotW * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "Energy (eV)", 0, 0, { font: axF, align: "center", baseline: "top" }); ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6D. Tab 5 Right: Spatial Edge-State Wavefunction |psi(y)|^2 Profile ----
+  function renderEdgeProfilePlot(canvasId, ribData, opts = {}) {
+    if (!ribData) return;
+    attachInteractiveControls(canvasId);
+    const prof = ribData.dim === 1 ? ribData.highlightProfile : ribData.highlight?.profile;
+    const E = ribData.dim === 1 ? ribData.highlightEnergy : ribData.highlight?.E;
+    const edgeW = ribData.dim === 1 ? ribData.highlightEdgeWeight : ribData.highlight?.edgeW;
+    if (!prof || !prof.length) return;
+    const W = prof.length;
+    const title = opts.title || `Real-Space State Profile |ψ(y)|^{2} (E = ${fmtNum(E, 3)} eV)`;
+    PLOT_META.set(canvasId, { title: "Edge State Spatial Profile", filename: "TB_EdgeState_Profile" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+    EXPORT_DATA.set(canvasId, { headers: ["Cell_y", "Probability_psi2"], rows: prof.map((p, i) => [i + 1, p]) });
+
+    const yMaxFull = Math.max(0.15, Math.max(...prof) * 1.18);
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+      const padL = 58, padR = 18, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - (W + 0.6)) > 1e-4 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
+        vb = { xMin: 0.4, xMax: W + 0.6, yMin: 0, yMax: yMaxFull, baseXMin: 0.4, baseXMax: W + 0.6, baseYMin: 0, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "y", yShort: "|ψ|²" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(yv, 2), padL - 7, py);
+      });
+      niceTicks(1, W, 6).forEach(xv => {
+        const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(String(Math.round(xv)), px, padT + plotH + 6);
+      });
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      const edgeSpan = Math.max(1, Math.min(2, Math.floor(W * 0.16) || 1));
+      const barW = Math.max(3, (plotW / (vb.xMax - vb.xMin)) * 0.72);
+      for (let i = 0; i < W; i++) {
+        const px = mapX(i + 1), py = mapY(prof[i]), py0 = mapY(0);
+        const col = i < edgeSpan ? "#1d4ed8" : (i >= W - edgeSpan ? "#dc2626" : "#64748b");
+        ctx.fillStyle = col; ctx.globalAlpha = 0.78;
+        ctx.fillRect(px - barW * 0.5, py, barW, py0 - py);
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(px - barW * 0.5, py, barW, py0 - py);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+      // Edge localization badge
+      const badgeTxt = `Edge localization: ${((edgeW || 0) * 100).toFixed(1)}%`;
+      ctx.fillStyle = "rgba(255,251,235,0.95)"; ctx.strokeStyle = "#d97706"; ctx.lineWidth = 1;
+      const bw = ctx.measureText(badgeTxt).width + 18;
+      ctx.beginPath(); ctx.roundRect(padL + plotW - bw - 8, padT + 7, bw, 20, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#92400e"; ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(badgeTxt, padL + plotW - bw * 0.5 - 8, padT + 17);
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, ribData.dim === 1 ? "Unit Cell Position x (1 → W)" : "Transverse Unit Cell y (Bot → Top)", padL + plotW * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "Probability |ψ(y)|^{2}", 0, 0, { font: axF, align: "center", baseline: "top" }); ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6E. Tab 6 Left: Optical Conductivity Re sigma(w) & Circular Polarization ----
+  function renderOpticsSpectraPlot(canvasId, optData, opts = {}) {
+    if (!optData || !optData.wGrid) return;
+    attachInteractiveControls(canvasId);
+    const mode = opts.mode || "linear"; // linear (xx/yy) | circular (sigma+/sigma-) | jdos
+    const title = opts.title || (mode === "circular" ? "Circular Optical Absorption σ_{+}(ω) vs σ_{−}(ω)" : mode === "jdos" ? "Joint Density of States JDOS(ω)" : "Optical Conductivity Re σ_{xx}(ω) & Re σ_{yy}(ω)");
+    PLOT_META.set(canvasId, { title: title.replace(/[_{}]/g, ""), filename: `TB_Optics_${mode}` });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+    EXPORT_DATA.set(canvasId, {
+      headers: ["PhotonEnergy_eV", "Re_sigma_xx", "Re_sigma_yy", "sigma_plus", "sigma_minus", "JDOS"],
+      rows: optData.wGrid.map((w, i) => [w, optData.sigXX[i], optData.sigYY[i], optData.sigPlus[i], optData.sigMinus[i], optData.jdos[i]])
+    });
+
+    const xs = optData.wGrid;
+    const curves = mode === "circular"
+      ? [{ y: optData.sigPlus, lbl: "σ_{+}(ω) (RCP)", col: "#dc2626", dash: [] }, { y: optData.sigMinus, lbl: "σ_{−}(ω) (LCP)", col: "#1d4ed8", dash: [5, 3] }]
+      : mode === "jdos"
+        ? [{ y: optData.jdos, lbl: "JDOS(ω)", col: "#7c3aed", dash: [] }]
+        : [{ y: optData.sigXX, lbl: "Re σ_{xx}(ω)", col: "#0f766e", dash: [] }, { y: optData.sigYY, lbl: "Re σ_{yy}(ω)", col: "#c2410c", dash: [5, 3] }];
+    let yMaxFull = 0.2;
+    curves.forEach(c => c.y.forEach(v => { if (v > yMaxFull) yMaxFull = v; }));
+    yMaxFull *= 1.16;
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+      const padL = 62, padR = 20, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xs[xs.length - 1]) > 1e-4 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
+        vb = { xMin: xs[0], xMax: xs[xs.length - 1], yMin: 0, yMax: yMaxFull, baseXMin: xs[0], baseXMax: xs[xs.length - 1], baseYMin: 0, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "ħω", yShort: "σ" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 6).forEach(xv => {
+        const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+        drawGridLine(ctx, px, padT, px, padT + plotH);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(fmtNum(xv, 1), px, padT + plotH + 6);
+      });
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(yv, 2), padL - 7, py);
+      });
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      curves.forEach((c, ci) => {
+        if (ci === 0) {
+          ctx.beginPath();
+          ctx.moveTo(mapX(xs[0]), mapY(0));
+          for (let i = 0; i < xs.length; i++) ctx.lineTo(mapX(xs[i]), mapY(c.y[i]));
+          ctx.lineTo(mapX(xs[xs.length - 1]), mapY(0));
+          ctx.closePath();
+          ctx.fillStyle = mode === "jdos" ? "rgba(124,58,237,0.12)" : "rgba(15,118,110,0.12)";
+          ctx.fill();
+        }
+        ctx.strokeStyle = c.col; ctx.lineWidth = PLOT_STYLE.lineW + 0.2; ctx.setLineDash(c.dash);
+        ctx.beginPath();
+        for (let i = 0; i < xs.length; i++) {
+          const px = mapX(xs[i]), py = mapY(c.y[i]);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke(); ctx.setLineDash([]);
+      });
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+      if (isLegendVisible(canvasId)) {
+        const lFont = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        let tw = 12;
+        curves.forEach(c => { c.w = measureRichText(ctx, c.lbl, lFont) + 22; tw += c.w; });
+        const lx = padL + plotW - tw - 6, ly = padT + 6;
+        ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.roundRect(lx, ly, tw, 22, 4); ctx.fill(); ctx.stroke();
+        let cx = lx + 8;
+        curves.forEach(c => {
+          ctx.fillStyle = c.col; ctx.fillRect(cx, ly + 9.5, 10, 3);
+          ctx.fillStyle = PLOT_STYLE.ink; drawRichText(ctx, c.lbl, cx + 13, ly + 11, { font: lFont, align: "left", baseline: "middle" });
+          cx += c.w;
+        });
+      }
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, "Photon Energy ħω (eV)", padL + plotW * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2);
+      drawRichText(ctx, mode === "jdos" ? "JDOS (states / eV)" : "Conductivity (e^{2} / 4ħ)", 0, 0, { font: axF, align: "center", baseline: "top" });
+      ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6F. Tab 6 Right: 2D BZ Valley Circular Dichroism Map eta(k) in [-1, +1] ----
+  function renderCircularDichroismMap(canvasId, optData, opts = {}) {
+    if (!optData || !optData.cdMap) return;
+    attachInteractiveControls(canvasId);
+    const n = optData.nMap, kMax = optData.kMax, arr = optData.cdMap;
+    const title = opts.title || "k-Resolved Valley Circular Dichroism η(k)";
+    PLOT_META.set(canvasId, { title: "Valley Circular Dichroism Map", filename: "TB_Valley_CD_Map" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+
+    const rows = [];
+    for (let iy = 0; iy < n; iy++) {
+      const ky = -kMax + (2 * kMax * iy) / (n - 1);
+      for (let ix = 0; ix < n; ix++) {
+        const kx = -kMax + (2 * kMax * ix) / (n - 1);
+        rows.push([kx, ky, arr[iy * n + ix]]);
+      }
+    }
+    EXPORT_DATA.set(canvasId, { headers: ["kx_invA", "ky_invA", "CircularDichroism_eta"], rows });
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+      const padL = 56, padR = 72, padT = 34, padB = 42;
+      const availW = Math.max(100, w - padL - padR), availH = Math.max(100, h - padT - padB);
+      const side = Math.min(availW, availH);
+      const ox = padL + (availW - side) * 0.5, oy = padT + (availH - side) * 0.5;
+      const sampleAt = (kx, ky) => {
+        const fx = (kx + kMax) / (2 * kMax), fy = (ky + kMax) / (2 * kMax);
+        if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+        return arr[Math.round(fy * (n - 1)) * n + Math.round(fx * (n - 1))];
+      };
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - kMax) > 1e-6) {
+        vb = { xMin: -kMax, xMax: kMax, yMin: -kMax, yMax: kMax, baseXMin: -kMax, baseXMax: kMax, baseYMin: -kMax, baseYMax: kMax, padL: ox, padT: oy, plotW: side, plotH: side, userZoomed: false, xShort: "kx", yShort: "ky", sampleAt };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = ox; vb.padT = oy; vb.plotW = side; vb.plotH = side; vb.sampleAt = sampleAt;
+      }
+      const mapX = kx => ox + ((kx - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * side;
+      const mapY = ky => oy + ((vb.yMax - ky) / Math.max(1e-9, vb.yMax - vb.yMin)) * side;
+
+      const off = document.createElement("canvas");
+      off.width = n; off.height = n;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(n, n);
+      for (let iy = 0; iy < n; iy++) {
+        for (let ix = 0; ix < n; ix++) {
+          const [r, g, b] = sampleColormap("coolwarm", 0.5 + 0.5 * Math.max(-1, Math.min(1, arr[iy * n + ix])));
+          const dst = ((n - 1 - iy) * n + ix) * 4;
+          img.data[dst] = r; img.data[dst + 1] = g; img.data[dst + 2] = b; img.data[dst + 3] = 255;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(ox, oy, side, side); ctx.clip();
+      ctx.drawImage(off, mapX(-kMax), mapY(kMax), mapX(kMax) - mapX(-kMax), mapY(-kMax) - mapY(kMax));
+      if (optData.bzPoly && optData.bzPoly.length >= 3) {
+        ctx.strokeStyle = "rgba(15,23,42,0.85)"; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        optData.bzPoly.forEach(([kx, ky], i) => { if (i === 0) ctx.moveTo(mapX(kx), mapY(ky)); else ctx.lineTo(mapX(kx), mapY(ky)); });
+        ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(ox, oy, side, side);
+      ctx.fillStyle = PLOT_STYLE.ink;
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 5).forEach(v => {
+        const px = mapX(v); if (px < ox - 1 || px > ox + side + 1) return;
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(fmtNum(v, 1), px, oy + side + 6);
+      });
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(v => {
+        const py = mapY(v); if (py < oy - 1 || py > oy + side + 1) return;
+        ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
+      });
+      drawRichText(ctx, title, ox + side * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, "k_{x} (Å^{-1})", ox + side * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(14, oy + side * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "k_{y} (Å^{-1})", 0, 0, { font: axF, align: "center", baseline: "top" }); ctx.restore();
+
+      const cbx = ox + side + 14, cbw = 13;
+      for (let py = 0; py < side; py++) {
+        const [r, g, b] = sampleColormap("coolwarm", 1 - py / Math.max(1, side - 1));
+        ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(cbx, oy + py, cbw, 1.5);
+      }
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = 1; ctx.strokeRect(cbx, oy, cbw, side);
+      ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText("+1 (σ₊)", cbx + cbw + 4, oy + 4);
+      ctx.fillText("0", cbx + cbw + 4, oy + side * 0.5);
+      ctx.fillText("−1 (σ₋)", cbx + cbw + 4, oy + side - 4);
+      drawRichText(ctx, "η(k)", cbx + cbw * 0.5, oy - 11, { font: `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`, align: "center", baseline: "middle" });
+      drawZoomIndicator(ctx, ox, oy, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6G. Tab 7 Left: Reference DFT (Dashed) vs Fitted TB (Solid) Overlay ----
+  function renderFitOverlayPlot(canvasId, tbBands, refData, opts = {}) {
+    if (!tbBands) return;
+    attachInteractiveControls(canvasId);
+    const title = opts.title || "DFT Reference (Dashed) vs Tight-Binding Fit (Solid)";
+    PLOT_META.set(canvasId, { title, filename: "TB_DFT_Fit_Overlay" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+
+    const kDist = tbBands.kDist;
+    const shift = Number(opts.energyShift) || 0;
+    const hdr = ["k_dist"].concat(tbBands.bands.map((_, i) => `TB_b${i + 1}`));
+    if (refData && refData.refBands) refData.refBands.forEach((rb, i) => hdr.push(`DFT_b${i + 1}`));
+    const rows = kDist.map((s, ik) => {
+      const r = [s].concat(tbBands.bands.map(br => br[ik] + shift));
+      if (refData && refData.refBands) refData.refBands.forEach(rb => r.push(rb.energies[ik] ?? ""));
+      return r;
+    });
+    EXPORT_DATA.set(canvasId, { headers: hdr, rows });
+
+    const xMinFull = kDist[0], xMaxFull = kDist[kDist.length - 1] || 1;
+    let yMinFull = tbBands.summary.eMin + shift, yMaxFull = tbBands.summary.eMax + shift;
+    if (refData && refData.refBands) {
+      refData.refBands.forEach(rb => rb.energies.forEach(e => { if (e < yMinFull) yMinFull = e; if (e > yMaxFull) yMaxFull = e; }));
+    }
+    const ySpan = Math.max(0.5, yMaxFull - yMinFull);
+    yMinFull -= 0.12 * ySpan; yMaxFull += 0.12 * ySpan;
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+      const padL = 58, padR = 18, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xMaxFull) > 1e-5 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
+        vb = { xMin: xMinFull, xMax: xMaxFull, yMin: yMinFull, yMax: yMaxFull, baseXMin: xMinFull, baseXMax: xMaxFull, baseYMin: yMinFull, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "k", yShort: "E" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.yMin, vb.yMax, 6).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(yv, 1), padL - 7, py);
+      });
+      tbBands.ticks.forEach(tk => {
+        const px = mapX(tk.s); if (px < padL - 1 || px > padL + plotW + 1) return;
+        ctx.save(); ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 0.9; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke(); ctx.restore();
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(tk.label, px, padT + plotH + 6);
+      });
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      // Shaded fit energy window [eMin, eMax]
+      if (opts.eMin != null && opts.eMax != null) {
+        const wy1 = mapY(opts.eMax), wy2 = mapY(opts.eMin);
+        ctx.fillStyle = "rgba(251, 191, 36, 0.09)";
+        ctx.fillRect(padL, Math.min(wy1, wy2), plotW, Math.abs(wy2 - wy1));
+      }
+      // TB bands (Solid Teal)
+      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = PLOT_STYLE.lineW + 0.1;
+      tbBands.bands.forEach(Eb => {
+        ctx.beginPath();
+        for (let ik = 0; ik < kDist.length; ik++) {
+          const px = mapX(kDist[ik]), py = mapY(Eb[ik] + shift);
+          if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      });
+      // Reference DFT bands (Dashed Amber/Orange) — mapped onto same fractional k-path x-axis (kDist)!
+      if (refData && refData.refBands) {
+        ctx.strokeStyle = "#c2410c"; ctx.lineWidth = PLOT_STYLE.lineW + 0.2; ctx.setLineDash([6, 4]);
+        refData.refBands.forEach(rb => {
+          ctx.beginPath();
+          const nk = Math.min(kDist.length, rb.energies.length);
+          for (let ik = 0; ik < nk; ik++) {
+            const px = mapX(kDist[ik]), py = mapY(rb.energies[ik]);
+            if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+      if (isLegendVisible(canvasId)) {
+        const lx = padL + plotW - 210, ly = padT + 6;
+        ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.roundRect(lx, ly, 204, 22, 4); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(lx + 8, ly + 11); ctx.lineTo(lx + 24, ly + 11); ctx.stroke();
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText("TB Fit", lx + 28, ly + 11);
+        ctx.strokeStyle = "#c2410c"; ctx.lineWidth = 2.2; ctx.setLineDash([5, 3]); ctx.beginPath(); ctx.moveTo(lx + 82, ly + 11); ctx.lineTo(lx + 100, ly + 11); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillText("DFT Ref", lx + 105, ly + 11);
+      }
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2);
+      drawRichText(ctx, "Energy (eV)", 0, 0, { font: `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ---- 6H. Tab 7 Right: Nelder-Mead RMSE Convergence Curve (meV) ----
+  function renderFitConvergencePlot(canvasId, fitResult, opts = {}) {
+    attachInteractiveControls(canvasId);
+    const hist = fitResult?.history || [];
+    const title = opts.title || "Optimizer Convergence — RMSE (meV)";
+    PLOT_META.set(canvasId, { title, filename: "TB_Fit_RMSE_Convergence" });
+    ORBIT_HANDLERS.delete(canvasId);
+    CLICK_CALLBACKS.delete(canvasId);
+    EXPORT_DATA.set(canvasId, { headers: ["Iteration", "RMSE_meV"], rows: hist.map(h => [h.iter, h.rmseMeV]) });
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
+      if (!hist.length) {
+        ctx.fillStyle = "#64748b"; ctx.font = "600 13px Inter, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("Load DFT reference bands & click 'Run Web Worker Fit' to optimize parameters", w * 0.5, h * 0.5);
+        ctx.restore(); return;
+      }
+      const padL = 62, padR = 20, padT = 34, padB = 42;
+      const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
+      const xMaxFull = Math.max(10, hist[hist.length - 1].iter);
+      const yMaxFull = Math.max(5, Math.max(...hist.map(p => p.rmseMeV)) * 1.15);
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xMaxFull) > 1e-4 || Math.abs(vb.baseYMax - yMaxFull) > 1e-3) {
+        vb = { xMin: 0, xMax: xMaxFull, yMin: 0, yMax: yMaxFull, baseXMin: 0, baseXMax: xMaxFull, baseYMin: 0, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "Iter", yShort: "RMSE" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+      const mapX = v => padL + ((v - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = v => padT + ((vb.yMax - v) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 5).forEach(xv => {
+        const px = mapX(xv); if (px < padL - 1 || px > padL + plotW + 1) return;
+        drawGridLine(ctx, px, padT, px, padT + plotH);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(String(Math.round(xv)), px, padT + plotH + 6);
+      });
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(yv => {
+        const py = mapY(yv); if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(yv, 1), padL - 7, py);
+      });
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(mapX(hist[0].iter), mapY(0));
+      hist.forEach(p => ctx.lineTo(mapX(p.iter), mapY(p.rmseMeV)));
+      ctx.lineTo(mapX(hist[hist.length - 1].iter), mapY(0));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(180,83,9,0.12)"; ctx.fill();
+      ctx.strokeStyle = "#b45309"; ctx.lineWidth = PLOT_STYLE.lineW + 0.3;
+      ctx.beginPath();
+      hist.forEach((p, i) => { const px = mapX(p.iter), py = mapY(p.rmseMeV); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
+      const badge = `RMSE: ${fmtNum(fitResult.initialRmseMeV, 1)} → ${fmtNum(fitResult.finalRmseMeV, 2)} meV`;
+      ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+      const bw = ctx.measureText(badge).width + 18;
+      ctx.fillStyle = "rgba(240,253,250,0.96)"; ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(padL + plotW - bw - 8, padT + 7, bw, 22, 4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#0f766e"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(badge, padL + plotW - bw * 0.5 - 8, padT + 18);
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const axF = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, "Simplex Iteration", padL + plotW * 0.5, h - 4, { font: axF, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(15, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "Band RMSE (meV)", 0, 0, { font: axF, align: "center", baseline: "top" }); ctx.restore();
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
   global.TB_PLOTS = {
     PLOT_STYLE,
     PRESETS,
@@ -2080,6 +2980,14 @@
     renderBandPlot,
     render2DSurface,
     renderDosPlot,
+    renderBerryMap2D,
+    renderHallOrBerryPathPlot,
+    renderRibbonPlot,
+    renderEdgeProfilePlot,
+    renderOpticsSpectraPlot,
+    renderCircularDichroismMap,
+    renderFitOverlayPlot,
+    renderFitConvergencePlot,
     copyCanvasHD,
     copyCanvasPairHD,
     copyPlotDataTSV,

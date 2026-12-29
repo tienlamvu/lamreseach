@@ -1,14 +1,15 @@
 // ============================================================================
-// Tight-Binding Suite — Dedicated Client-Side Physics Web Worker (v403)
+// Tight-Binding Suite — Dedicated Client-Side Physics Web Worker (v408)
 // Offloads all Float64Array diagonalization, 2D BZ surfaces, DOS meshes,
-// Berry curvature (Phase 2), and DFT-to-TB fitting (Phase 3) off the UI thread.
+// Topology / Berry Curvature / Chern / Hall, Nanoribbons & Edge States,
+// Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=406");
+importScripts("tb_physics_core.js?v=408", "tb_models.js?v=408");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
-  const { id, type, spec, kPath, nPerSeg, surfaceOpts, dosOpts, kf } = msg;
+  const { id, type, spec, kPath, nPerSeg, surfaceOpts, dosOpts, kf, topoOpts, ribbonOpts, opticsOpts, fitOpts } = msg;
   const t0 = performance.now();
   try {
     let result;
@@ -26,6 +27,40 @@ self.onmessage = function (ev) {
       result = self.TB_PHYSICS.computeDOS(spec, dosOpts || {});
     } else if (type === "inspect_hk") {
       result = self.TB_PHYSICS.inspectMatrixAtK(spec, kf || [0, 0, 0]);
+    } else if (type === "solve_topology") {
+      result = self.TB_PHYSICS.computeTopology(spec, topoOpts || {});
+    } else if (type === "solve_ribbon") {
+      result = self.TB_PHYSICS.computeRibbon(spec, ribbonOpts || {});
+    } else if (type === "solve_optics") {
+      result = self.TB_PHYSICS.computeOptics(spec, opticsOpts || {});
+    } else if (type === "run_fit") {
+      const { modelId, baseParams, extraPert, customModel, fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter } = fitOpts || {};
+      const buildSpecFn = (candMap) => {
+        if (modelId === "custom_crystal" && customModel && customModel.struct) {
+          const skScale = candMap.skScale != null ? candMap.skScale : (customModel.skScale || 1.0);
+          const onsiteShift = Object.assign({}, customModel.onsiteShift || {});
+          Object.keys(candMap).forEach(k => {
+            if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k];
+          });
+          const built = self.TB_MODELS.buildCustomModelFromStructure(customModel.struct, {
+            cutoff: customModel.cutoff,
+            basisMode: customModel.basisMode,
+            speciesBasis: customModel.speciesBasis,
+            onsiteShift,
+            skScale
+          });
+          return Object.assign({}, built.spec, extraPert || {});
+        }
+        const m = self.TB_MODELS.getModelById(modelId);
+        const merged = Object.assign({}, baseParams || {}, candMap);
+        return m.build(merged, extraPert || {});
+      };
+      const fitRes = self.TB_PHYSICS.runParameterFit(buildSpecFn, {
+        fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter
+      });
+      const fittedSpec = buildSpecFn(fitRes.fittedParams);
+      const fittedBands = self.TB_PHYSICS.computeBandPath(fittedSpec, kPath, nPerSeg || 48);
+      result = { ...fitRes, fittedBands };
     } else {
       throw new Error(`Unknown TB worker job type: ${type}`);
     }
