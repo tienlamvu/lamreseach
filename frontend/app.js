@@ -116,6 +116,10 @@ const TAB_TITLES = {
     "Magnetic Anisotropy Energy (MAE) & VCMA Analyzer",
     "Compute magnetocrystalline & dipolar shape anisotropy, polar/azimuthal energy surfaces, VCMA coefficients & Bruno SOC orbital moments"
   ],
+  "vaspan": [
+    "VaspAn — VASP DFT Input Studio, 3D Structure Engineer & Post-Processing",
+    "Interactive 3D crystal builder, reactive 4-file INCAR / POSCAR / KPOINTS / POTCAR generator, pre-flight linter & VASP analysis suite"
+  ],
   "weekly-report": [
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
@@ -283,7 +287,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -293,10 +297,11 @@ const TAB_META = {
   "literature": ["📚", "References"],
   "calendar": ["📅", "Calendar & GCal"],
   "structures": ["💎", "Crystal Structures"],
-  "castep": ["📊", "Data Analysis"],
+  "castep": ["📊", "CastAn"],
   "post-data": ["📐", "Post-Data Processing"],
   "xrd": ["📡", "X-ray diffraction"],
   "mae": ["🧲", "Magnetic Anisotropy Energy"],
+  "vaspan": ["⚡", "VaspAn (VASP Suite)"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
@@ -349,6 +354,7 @@ const TAB_GROUP_MAP = {
   "post-data": "computation",
   "xrd": "computation",
   "mae": "computation",
+  "vaspan": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "scholar": "research",
@@ -366,6 +372,7 @@ const TAB_URL_SLUGS = {
   "post-data": "computation/post-data-processing",
   "xrd": "computation/other-tools/x-ray-diffraction",
   "mae": "computation/other-tools/magnetic-anisotropy-energy",
+  "vaspan": "computation/vaspan",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "scholar": "research/scholar",
@@ -518,6 +525,11 @@ const TAB_SLUG_TO_ID = (() => {
     "magnetic-anisotropy": "mae",
     "magnetic-anisotropy-energy": "mae",
     "other-tools/magnetic-anisotropy-energy": "mae",
+    "vaspan": "vaspan",
+    "vasp": "vaspan",
+    "computation/vasp": "vaspan",
+    "computation/vasp/vaspan": "vaspan",
+    "computation/vaspan": "vaspan",
     "computation/other-tools/magnetic-anisotropy-energy": "mae",
     "computation/mae": "mae",
     "report": "weekly-report",
@@ -637,8 +649,11 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "literature": "References",
     "calendar": "Calendar",
     "structures": "Crystal Structures",
-    "castep": "Data Analysis",
+    "castep": "CastAn",
     "post-data": "Post-Data Processing",
+    "xrd": "X-ray Diffraction",
+    "mae": "Magnetic Anisotropy Energy",
+    "vaspan": "VaspAn — VASP Suite",
     "weekly-report": "Weekly Report",
     "manuscript": "Journal & Plagiarism",
     "toolkit": "Periodic Table & Toolkit",
@@ -999,7 +1014,12 @@ function closeAllNavDropdowns() {
 }
 window.closeAllNavDropdowns = closeAllNavDropdowns;
 
-function toggleNavSubmenu(triggerBtn, evt) {
+function toggleNavSubmenu(triggerBtn, evt, desktopDefaultTab = null) {
+  // On desktop (>= 901px), clicking a parent submenu like "VASP ▸" can open its default tool directly (VaspAn)
+  // while hover reveals the extensible submenu; on mobile/touch (<= 900px), clicking expands the accordion cleanly.
+  if (desktopDefaultTab && window.innerWidth > 900) {
+    return handleNavTabClick(evt, desktopDefaultTab, triggerBtn);
+  }
   if (evt) {
     evt.preventDefault();
     evt.stopPropagation();
@@ -1160,6 +1180,8 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof initXrdSimulatorTab === "function") initXrdSimulatorTab();
   } else if (tabId === "mae") {
     if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
+  } else if (tabId === "vaspan") {
+    if (typeof initVaspAnTab === "function") initVaspAnTab();
   } else if (tabId === "toolkit") {
     if (typeof syncLegacyElementsGlobals === "function") syncLegacyElementsGlobals();
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();

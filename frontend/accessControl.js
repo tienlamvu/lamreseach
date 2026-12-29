@@ -33,6 +33,7 @@
     // Computation, Theory, Writing, Editorial, Calendar, Reports, Export & Global Sync (strictly OFF by default for Public)
     computation_xrd: false,
     computation_castan: false,
+    computation_vaspan: false,
     computation_structures: false,
     theory_periodic: false,
     theory_scholar: false,
@@ -60,8 +61,9 @@
     { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", group: "Theory & Reference", type: "bool" },
     { key: "public_literature", tabIds: ["literature"], label: "References Library", group: "Theory & Reference", type: "bool" },
     { key: "computation_structures", tabIds: ["structures"], label: "Crystal Structures (CIF/3D)", group: "Computation", type: "bool" },
-    { key: "computation_castan", tabIds: ["castep", "post-data", "mae"], label: "CastAn, Post-Data & MAE", group: "Computation", type: "bool" },
-    { key: "computation_xrd", tabIds: ["xrd"], label: "Powder XRD Simulator", group: "Computation", type: "bool" },
+    { key: "computation_castan", tabIds: ["castep", "post-data", "mae"], label: "CASTEP: CastAn, Post-Data & MAE", group: "Computation", type: "bool" },
+    { key: "computation_xrd", tabIds: ["xrd"], label: "CASTEP: Powder XRD Simulator", group: "Computation", type: "bool" },
+    { key: "computation_vaspan", tabIds: ["vaspan"], label: "VASP: VaspAn Input & Analysis Suite", group: "Computation", type: "bool" },
     { key: "theory_periodic", tabIds: ["toolkit"], label: "Periodic Table & Calculator", group: "Theory & Tools", type: "bool" },
     { key: "theory_scholar", tabIds: ["scholar"], label: "Scholar Search Engine", group: "Research & Writing", type: "bool" },
     { key: "writing_suite", tabIds: ["manuscript"], label: "Journal Finder, Plagiarism & Diff", group: "Research & Writing", type: "bool" },
@@ -123,6 +125,7 @@
     "post-data": { permKey: "computation_castan", label: "Field & Parameter Post-Processing", desc: "Electric-field sweeps, strain sweeps, Rashba, Berry curvature, CI-NEB, and polarization analysis." },
     mae: { permKey: "computation_castan", label: "Magnetic Anisotropy Energy (MAE) Analyzer", desc: "Polar & azimuthal MAE curves, VCMA electric-field sweeps, and Bruno SOC analysis." },
     xrd: { permKey: "computation_xrd", label: "Powder XRD & Diffraction Simulator", desc: "Bragg reflection simulation, phase matching, and crystallographic peak indexing." },
+    vaspan: { permKey: "computation_vaspan", label: "VaspAn (VASP DFT Input & Analysis Suite)", desc: "Interactive 3D structure engineer, reactive 4-file VASP Input Studio (INCAR, POSCAR, KPOINTS, POTCAR), pre-flight linter, and post-processing suite." },
     toolkit: { permKey: "theory_periodic", label: "Periodic Table & Scientific Calculator", desc: "Full 118-element scientific reference, DFT unit converters, and stoichiometry calculators." },
     scholar: { permKey: "theory_scholar", label: "Scholar Search Engine", desc: "Live scientific paper, scientist, topic, and journal discovery via OpenAlex & Crossref." },
     manuscript: { permKey: "writing_suite", label: "AI Journal Finder, Plagiarism Check & Compare 2 Files", desc: "Manuscript submission matcher, originality audit engine, and side-by-side document diff." },
@@ -1061,9 +1064,25 @@
           el.removeAttribute("title");
         }
       });
-      // Always keep nested submenus & top-level dropdowns visible so the navbar never looks truncated!
+      // For signed-in non-admin roles, automatically hide a parent submenu (e.g. CASTEP ▸ or VASP ▸)
+      // when ALL of its child tools are restricted for that role; keep Public navigation full & crisp
+      // so visitors always see the full menu bar and reach the Sign-In Required gate on click.
+      const isSignedInRestrictedMode = Boolean(ctx.isLoggedIn && !ctx.isAdmin && ctx.tier !== "public");
       nav.querySelectorAll(".nav-submenu-wrap").forEach(sm => {
-        sm.style.display = "";
+        if (!isSignedInRestrictedMode) {
+          sm.style.display = "";
+          sm.querySelectorAll(".nav-sub-divider").forEach(d => { d.style.display = ""; });
+          return;
+        }
+        const childLinks = Array.from(sm.querySelectorAll("[data-tab]"));
+        const anyAllowed = childLinks.some(el => canAccessModule(el.getAttribute("data-tab"), ctx));
+        sm.style.display = anyAllowed ? "" : "none";
+        // Also hide the "Other tools" section divider inside CASTEP if neither XRD nor MAE is permitted
+        const otherDiv = sm.querySelector(".nav-sub-divider[data-section='castep-other']");
+        if (otherDiv) {
+          const otherAllowed = canAccessModule("xrd", ctx) || canAccessModule("mae", ctx);
+          otherDiv.style.display = otherAllowed ? "" : "none";
+        }
       });
       nav.querySelectorAll(".nav-dropdown").forEach(dd => {
         dd.style.display = "";

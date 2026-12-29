@@ -5,8 +5,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=391"
-    onerror="this.href='/static/styles.css?v=391'" />
+  <link rel="stylesheet" href="styles.css?v=393"
+    onerror="this.href='/static/styles.css?v=393'" />
+  <link rel="stylesheet" href="vaspan.css?v=393"
+    onerror="this.href='/static/vaspan.css?v=393'" />
   <link rel="stylesheet" href="mobile-responsive.css?v=392"
     onerror="this.href='/static/mobile-responsive.css?v=392'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
@@ -185,12 +187,17 @@
         <select id="mobile-tab-select" class="mobile-tab-native-select" onchange="switchTab(this.value)"
           aria-label="Select Navigation Tab">
           <option value="dashboard">📊 Dashboard</option>
-          <optgroup label="🔬 Computation">
-            <option value="structures">💎 Crystal Structures (*.cif)</option>
+          <optgroup label="🔬 Computation — Structures">
+            <option value="structures">💎 Crystal Structures (*.cif / POSCAR)</option>
+          </optgroup>
+          <optgroup label="🧪 CASTEP Suite">
             <option value="castep">📊 CastAn</option>
-            <option value="post-data">📐 Field &amp; Param Post-Processing</option>
+            <option value="post-data">📐 Field / Param Post-Processing</option>
             <option value="xrd">📡 X-ray diffraction</option>
             <option value="mae">🧲 Magnetic Anisotropy Energy</option>
+          </optgroup>
+          <optgroup label="⚛️ VASP Suite">
+            <option value="vaspan">⚡ VaspAn (VASP Input &amp; Analysis)</option>
           </optgroup>
           <optgroup label="🎓 Theory &amp; Tools">
             <option value="dft-theory">🎓 DFT Theory</option>
@@ -243,32 +250,38 @@
                 <span class="nav-drop-desc">3D CIF / POSCAR Library &amp; Viewer</span>
               </span>
             </a>
-            <a class="nav-drop-item" role="menuitem" data-tab="castep" href="?tab=computation/data-analysis"
-              onclick="return handleNavTabClick(event, 'castep', this)">
-              <span class="nav-drop-icon">📊</span>
-              <span class="nav-drop-text">
-                <span class="nav-drop-title">CastAn</span>
-                <span class="nav-drop-desc">CASTEP Analysis program</span>
-              </span>
-            </a>
-            <a class="nav-drop-item" role="menuitem" data-tab="post-data" href="?tab=computation/post-data-processing"
-              onclick="return handleNavTabClick(event, 'post-data', this)">
-              <span class="nav-drop-icon">📐</span>
-              <span class="nav-drop-text">
-                <span class="nav-drop-title">Field / Param Post-Processing</span>
-                <span class="nav-drop-desc">Field- &amp; Time-Dependent Structure, Rashba, Berry &amp; Spin-Valley</span>
-              </span>
-            </a>
-            <div class="nav-submenu-wrap" role="none">
+
+            <!-- CASTEP Suite Flyout (No 3-level hover flyouts: Other tools grouped cleanly below divider) -->
+            <div class="nav-submenu-wrap" data-submenu="castep" role="none">
               <button type="button" class="nav-drop-item nav-drop-subtrigger" role="menuitem" aria-haspopup="true"
                 aria-expanded="false" onclick="return toggleNavSubmenu(this, event)">
-                <span class="nav-drop-icon">🛠️</span>
+                <span class="nav-drop-icon">🧪</span>
                 <span class="nav-drop-text">
-                  <span class="nav-drop-title">Other tools <span class="nav-sub-caret" aria-hidden="true">▸</span></span>
-                  <span class="nav-drop-desc">Crystal Characterization &amp; Diffraction Simulators</span>
+                  <span class="nav-drop-title">CASTEP <span class="nav-sub-caret" aria-hidden="true">▸</span></span>
+                  <span class="nav-drop-desc">CASTEP DFT &amp; Characterization Suite</span>
                 </span>
               </button>
               <div class="nav-submenu-panel" role="menu">
+                <a class="nav-drop-item" role="menuitem" data-tab="castep" href="?tab=computation/data-analysis"
+                  onclick="return handleNavTabClick(event, 'castep', this)">
+                  <span class="nav-drop-icon">📊</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">CastAn</span>
+                    <span class="nav-drop-desc">CASTEP Analysis program</span>
+                  </span>
+                </a>
+                <a class="nav-drop-item" role="menuitem" data-tab="post-data" href="?tab=computation/post-data-processing"
+                  onclick="return handleNavTabClick(event, 'post-data', this)">
+                  <span class="nav-drop-icon">📐</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">Field / Param Post-Processing</span>
+                    <span class="nav-drop-desc">Field- &amp; Time-Dependent Structure, Rashba, Berry &amp; Spin-Valley</span>
+                  </span>
+                </a>
+                <div class="nav-sub-divider" data-section="castep-other" role="separator">
+                  <span class="nav-sub-divider-title">Other tools</span>
+                  <span class="nav-sub-divider-sub">Crystal Characterization &amp; Diffraction Simulators</span>
+                </div>
                 <a class="nav-drop-item" role="menuitem" data-tab="xrd"
                   href="?tab=computation/other-tools/x-ray-diffraction"
                   onclick="return handleNavTabClick(event, 'xrd', this)">
@@ -285,6 +298,28 @@
                   <span class="nav-drop-text">
                     <span class="nav-drop-title">Magnetic Anisotropy Energy</span>
                     <span class="nav-drop-desc">Polar &amp; Azimuthal MAE, VCMA E-Field Sweep &amp; Bruno SOC</span>
+                  </span>
+                </a>
+              </div>
+            </div>
+
+            <!-- Extensible VASP Suite Flyout (Clicking VASP on desktop opens VaspAn directly while showing submenu) -->
+            <div class="nav-submenu-wrap" data-submenu="vasp" role="none">
+              <button type="button" class="nav-drop-item nav-drop-subtrigger" role="menuitem" aria-haspopup="true"
+                aria-expanded="false" onclick="return toggleNavSubmenu(this, event, 'vaspan')">
+                <span class="nav-drop-icon">⚛️</span>
+                <span class="nav-drop-text">
+                  <span class="nav-drop-title">VASP <span class="nav-sub-caret" aria-hidden="true">▸</span></span>
+                  <span class="nav-drop-desc">VASP DFT Input &amp; Analysis Suite</span>
+                </span>
+              </button>
+              <div class="nav-submenu-panel" role="menu">
+                <a class="nav-drop-item" role="menuitem" data-tab="vaspan" href="?tab=computation/vaspan"
+                  onclick="return handleNavTabClick(event, 'vaspan', this)">
+                  <span class="nav-drop-icon">⚡</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">VaspAn</span>
+                    <span class="nav-drop-desc">VASP 4-File Input Studio, Structure Workbench &amp; Post-Processing</span>
                   </span>
                 </a>
               </div>
@@ -10592,6 +10627,13 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- TAB: VASPAN — VASP DFT INPUT STUDIO & ANALYSIS SUITE (v393)      -->
+      <!-- ================================================================ -->
+      <section id="tab-vaspan" class="tab-pane">
+        <div id="vaspan-app-root"></div>
+      </section>
+
+      <!-- ================================================================ -->
       <!-- TAB 5: WEEKLY REPORT & POWERPOINT (.PPTX) EXPORT                 -->
       <!-- ================================================================ -->
       <!-- ================================================================ -->
@@ -16724,6 +16766,14 @@
     onerror="this.src='/static/xrd_simulator.js?v=380'"></script>
   <script src="mae_analyzer.js?v=364"
     onerror="this.src='/static/mae_analyzer.js?v=364'"></script>
+  <script src="vaspan_paw_data.js?v=393"
+    onerror="this.src='/static/vaspan_paw_data.js?v=393'"></script>
+  <script src="vaspan_structure.js?v=393"
+    onerror="this.src='/static/vaspan_structure.js?v=393'"></script>
+  <script src="vaspan_viewer3d.js?v=393"
+    onerror="this.src='/static/vaspan_viewer3d.js?v=393'"></script>
+  <script src="vaspan_input_studio.js?v=393"
+    onerror="this.src='/static/vaspan_input_studio.js?v=393'"></script>
   <script src="calc_suite.js?v=357"
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"
@@ -16748,9 +16798,9 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=388"
     onerror="this.src='/static/weekly_report_studio.js?v=388'"></script>
-  <script src="app.js?v=391" onerror="this.src='/static/app.js?v=391'"></script>
-  <script src="user_rbac_engine.js?v=391" onerror="this.src='/static/user_rbac_engine.js?v=391'"></script>
-  <script src="accessControl.js?v=391" onerror="this.src='/static/accessControl.js?v=391'"></script>
+  <script src="app.js?v=393" onerror="this.src='/static/app.js?v=393'"></script>
+  <script src="user_rbac_engine.js?v=393" onerror="this.src='/static/user_rbac_engine.js?v=393'"></script>
+  <script src="accessControl.js?v=393" onerror="this.src='/static/accessControl.js?v=393'"></script>
   <script src="user_manager_pro.js?v=391" onerror="this.src='/static/user_manager_pro.js?v=391'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>

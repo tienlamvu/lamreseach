@@ -24332,13 +24332,34 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   position: absolute;
   left: calc(100% + 5px);
   top: -6px;
-  min-width: 282px;
+  min-width: 296px;
   padding: 6px;
   border-radius: 12px;
   background: #ffffff;
   border: 1px solid var(--border-color);
   box-shadow: 0 12px 30px rgba(42, 31, 24, 0.14);
   z-index: 1200;
+}
+.nav-sub-divider {
+  margin: 6px 6px 4px;
+  padding: 7px 6px 3px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  pointer-events: none;
+}
+.nav-sub-divider-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary-deep);
+  letter-spacing: 0.01em;
+}
+.nav-sub-divider-sub {
+  font-size: 10.2px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.25;
 }
 .nav-submenu-panel::before {
   content: "";
