@@ -17,13 +17,100 @@
   const BRIDGE_URL_KEY = "vaspan_term_bridge_url_v1";
   const BRIDGE_TOK_KEY = "vaspan_term_bridge_tok_v1";
   const FONT_SZ_KEY = "vaspan_term_font_px_v1";
+  const PREFS_KEY = "vaspan_term_prefs_v1";
   const MAX_LINES = 700;
 
+  const TERM_THEMES = {
+    midnight: {
+      name: "Midnight Slate", kind: "dark",
+      bg: "#0b1120", bgElev: "#111827", bgSide: "#0f172a", bgDeep: "#020617", bgHover: "#1e293b",
+      fg: "#e2e8f0", fgStrong: "#f8fafc", fgMuted: "#94a3b8", border: "#1e293b", borderSub: "#334155",
+      prompt: "#34d399", dir: "#60a5fa", vasp: "#4ade80", accent: "#0f766e", accentHi: "#14b8a6",
+      cyan: "#38bdf8", amber: "#fbbf24", red: "#f87171"
+    },
+    tokyo: {
+      name: "Tokyo Night", kind: "dark",
+      bg: "#1a1b26", bgElev: "#16161e", bgSide: "#1f2335", bgDeep: "#13141c", bgHover: "#292e42",
+      fg: "#c0caf5", fgStrong: "#e0e8ff", fgMuted: "#7982a9", border: "#292e42", borderSub: "#3b4261",
+      prompt: "#9ece6a", dir: "#7aa2f7", vasp: "#73daca", accent: "#3d59a1", accentHi: "#7aa2f7",
+      cyan: "#7dcfff", amber: "#e0af68", red: "#f7768e"
+    },
+    dracula: {
+      name: "Dracula Pro", kind: "dark",
+      bg: "#1e1f29", bgElev: "#21222c", bgSide: "#252734", bgDeep: "#171820", bgHover: "#343746",
+      fg: "#f8f8f2", fgStrong: "#ffffff", fgMuted: "#959ec2", border: "#343746", borderSub: "#44475a",
+      prompt: "#50fa7b", dir: "#8be9fd", vasp: "#bd93f9", accent: "#6272a4", accentHi: "#bd93f9",
+      cyan: "#8be9fd", amber: "#f1fa8c", red: "#ff5555"
+    },
+    monokai: {
+      name: "Monokai Pro", kind: "dark",
+      bg: "#22221e", bgElev: "#1d1d19", bgSide: "#272722", bgDeep: "#171714", bgHover: "#383830",
+      fg: "#f8f8f2", fgStrong: "#ffffff", fgMuted: "#a59f85", border: "#383830", borderSub: "#49483e",
+      prompt: "#a6e22e", dir: "#66d9ef", vasp: "#fd971f", accent: "#75715e", accentHi: "#a6e22e",
+      cyan: "#66d9ef", amber: "#e6db74", red: "#f92672"
+    },
+    nord: {
+      name: "Nord Frost", kind: "dark",
+      bg: "#242933", bgElev: "#2e3440", bgSide: "#292f3b", bgDeep: "#1d222b", bgHover: "#3b4252",
+      fg: "#e5e9f0", fgStrong: "#eceff4", fgMuted: "#9aa5ba", border: "#3b4252", borderSub: "#4c566a",
+      prompt: "#a3be8c", dir: "#88c0d0", vasp: "#8fbcbb", accent: "#5e81ac", accentHi: "#88c0d0",
+      cyan: "#88c0d0", amber: "#ebcb8b", red: "#bf616a"
+    },
+    solarized: {
+      name: "Solarized Dark", kind: "dark",
+      bg: "#002b36", bgElev: "#073642", bgSide: "#04303b", bgDeep: "#00212b", bgHover: "#0e4756",
+      fg: "#93a1a1", fgStrong: "#eee8d5", fgMuted: "#657b83", border: "#0b4150", borderSub: "#175464",
+      prompt: "#859900", dir: "#268bd2", vasp: "#2aa198", accent: "#2aa198", accentHi: "#35bdb2",
+      cyan: "#2aa198", amber: "#b58900", red: "#dc322f"
+    },
+    matrix: {
+      name: "Phosphor Matrix", kind: "dark",
+      bg: "#050b07", bgElev: "#09130c", bgSide: "#07100a", bgDeep: "#020603", bgHover: "#102417",
+      fg: "#bbf7d0", fgStrong: "#dcfce7", fgMuted: "#4ade80", border: "#14331f", borderSub: "#1e4d2f",
+      prompt: "#22c55e", dir: "#4ade80", vasp: "#86efac", accent: "#15803d", accentHi: "#22c55e",
+      cyan: "#34d399", amber: "#bef264", red: "#f87171"
+    },
+    paper: {
+      name: "Academic Light", kind: "light",
+      bg: "#faf8f5", bgElev: "#f1ece4", bgSide: "#f5f0e8", bgDeep: "#ffffff", bgHover: "#e7dfd3",
+      fg: "#1e293b", fgStrong: "#0f172a", fgMuted: "#64748b", border: "#ddd3c5", borderSub: "#c9bba7",
+      prompt: "#0f766e", dir: "#1d4ed8", vasp: "#15803d", accent: "#0f766e", accentHi: "#0d9488",
+      cyan: "#0369a1", amber: "#b45309", red: "#b91c1c"
+    }
+  };
+
+  const TERM_FONTS = [
+    { id: "consolas", label: "Consolas (Windows Classic)", css: 'Consolas, "Courier New", monospace' },
+    { id: "cascadia", label: "Cascadia Code / Mono", css: '"Cascadia Code", "Cascadia Mono", Consolas, monospace' },
+    { id: "jetbrains", label: "JetBrains Mono", css: '"JetBrains Mono", "Fira Code", Consolas, monospace' },
+    { id: "fira", label: "Fira Code", css: '"Fira Code", Consolas, monospace' },
+    { id: "source", label: "Source Code Pro / Menlo", css: '"Source Code Pro", Menlo, Monaco, Consolas, monospace' },
+    { id: "ubuntu", label: "Ubuntu Mono / DejaVu", css: '"Ubuntu Mono", "DejaVu Sans Mono", Consolas, monospace' },
+    { id: "courier", label: "Courier New (Classic)", css: '"Courier New", Courier, monospace' }
+  ];
+
+  const DEFAULT_PREFS = {
+    theme: "midnight",
+    customColors: {}, // { bg, fg, prompt, dir, vasp }
+    fontId: "consolas",
+    fontSizePx: 12.5,
+    fontWeight: 400,
+    lineHeight: 1.52,
+    letterSpacing: "0em",
+    wordWrap: true,
+    showQuickCmds: true,
+    showTimestamps: false,
+    showFileSizes: true,
+    promptStyle: "compact", // compact | full | minimal
+    lsLayout: "grid", // grid | list
+    caretStyle: "bar" // bar | block | underline
+  };
+
   const ALL_BUILTINS = [
-    "help", "clear", "cls", "pwd", "ls", "ll", "dir", "cd", "tree", "find",
+    "help", "clear", "cls", "pwd", "ls", "ll", "l", "la", "dir", "cd", "tree", "find",
     "cat", "head", "tail", "wc", "grep", "stat", "edit",
     "mkdir", "touch", "cp", "mv", "rm", "echo",
-    "mount", "roots", "drives", "bridge", "history", "vasp", "open", "fullscreen"
+    "mount", "roots", "drives", "bridge", "history", "vasp", "open", "fullscreen", "settings"
   ];
   const VASP_SUBCMDS = ["load", "save", "status", "summary", "grep-e", "forces", "mag", "check", "export", "help"];
 
@@ -49,6 +136,8 @@
     chipsOpen: true,
     fontSizePx: 12.5,
     filterQuery: "",
+    settingsOpen: false,
+    prefs: { ...DEFAULT_PREFS, customColors: {} },
 
     // Runtime & Incremental Output Buffer
     running: false,
@@ -69,9 +158,24 @@
     if (u && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(u.trim())) STATE.bridgeUrl = u.trim();
     const t = sessionStorage.getItem(BRIDGE_TOK_KEY);
     if (t) STATE.bridgeToken = t;
-    const fz = parseFloat(localStorage.getItem(FONT_SZ_KEY));
-    if (Number.isFinite(fz) && fz >= 10.5 && fz <= 18) STATE.fontSizePx = fz;
+    const savedPrefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+    if (savedPrefs && typeof savedPrefs === "object") {
+      STATE.prefs = { ...DEFAULT_PREFS, ...savedPrefs, customColors: { ...(savedPrefs.customColors || {}) } };
+      if (!TERM_THEMES[STATE.prefs.theme]) STATE.prefs.theme = "midnight";
+      STATE.fontSizePx = Math.max(10.5, Math.min(20, Number(STATE.prefs.fontSizePx) || 12.5));
+    } else {
+      const fz = parseFloat(localStorage.getItem(FONT_SZ_KEY));
+      if (Number.isFinite(fz) && fz >= 10.5 && fz <= 20) { STATE.fontSizePx = fz; STATE.prefs.fontSizePx = fz; }
+    }
   } catch (_) {}
+
+  function savePrefs() {
+    try {
+      STATE.prefs.fontSizePx = STATE.fontSizePx;
+      localStorage.setItem(PREFS_KEY, JSON.stringify(STATE.prefs));
+      localStorage.setItem(FONT_SZ_KEY, String(STATE.fontSizePx));
+    } catch (_) {}
+  }
 
   function _esc(s) {
     return String(s ?? "")
@@ -266,14 +370,17 @@
   }
 
   function getPromptLabel(compact = true) {
+    const pStyle = STATE.prefs?.promptStyle || "compact";
+    if (pStyle === "minimal") return (STATE.mode === "bridge" && STATE.bridgeInfo?.os === "nt") ? "PS>" : "$";
+    const useCompact = compact && pStyle !== "full";
     if (STATE.mode === "bridge" && STATE.bridgeConnected) {
       const cwd = STATE.bridgeCwd || STATE.bridgeInfo?.cwd || "~";
-      const shown = compact ? compactPathForPrompt(cwd, 32) : cwd;
+      const shown = useCompact ? compactPathForPrompt(cwd, 32) : cwd;
       const isWin = STATE.bridgeInfo?.os === "nt";
       return isWin ? `PS ${shown}>` : `${STATE.bridgeInfo?.user || "user"}:${shown}$`;
     }
     const pwd = getFsaPwdString();
-    const shown = compact ? compactPathForPrompt(pwd, 32) : pwd;
+    const shown = useCompact ? compactPathForPrompt(pwd, 32) : pwd;
     return `vaspan:${shown}$`;
   }
 
@@ -811,6 +918,9 @@
     } else if (cmd === "fullscreen" || cmd === "fs") {
       toggleFullscreen();
       return "";
+    } else if (cmd === "settings" || cmd === "theme") {
+      openSettingsModal();
+      return "";
     } else if (cmd === "pwd") {
       outText = getFsaPwdString();
     } else if (cmd === "history") {
@@ -844,8 +954,8 @@
           ? `🟢 Native OS Bridge reachable at ${STATE.bridgeUrl} (${st.system} / ${st.shell}). Connected: ${STATE.bridgeConnected ? "YES" : "NO"}`
           : `⚪ Native OS Bridge offline at ${STATE.bridgeUrl}. Launch start_vaspan_terminal_bridge.bat or click '⬇️ Download Bridge'.`;
       }
-    } else if (cmd === "ls" || cmd === "ll" || cmd === "dir") {
-      const longFmt = cmd === "ll" || args.some(a => /^-[a-z]*l/i.test(a));
+    } else if (cmd === "ls" || cmd === "ll" || cmd === "l" || cmd === "la" || cmd === "dir") {
+      const longFmt = cmd === "ll" || cmd === "la" || args.some(a => /^-[a-z]*l/i.test(a));
       const pathArgs = args.filter(a => !a.startsWith("-"));
       const pathArg = pathArgs.join(" ");
       const parts = pathArg ? normalizePosixPath(STATE.fsaPath, pathArg) : STATE.fsaPath;
@@ -860,15 +970,15 @@
         });
         outText = rows.join("\n");
       } else if (!hasPipeAfter && !redirFile) {
-        // Crisp aligned multi-column grid with clickable folder/file pills (zero mid-name line breaks!)
         if (!dirs.length && !files.length) {
           printText("(empty directory)", "vt-c-dim");
         } else {
+          const listCls = STATE.prefs?.lsLayout === "list" ? "vt-ls-grid is-list" : "vt-ls-grid";
           const itemsHtml = [
             ...dirs.map(d => `<button type="button" class="vt-ls-item vt-ls-dir" onclick="VASPAN_TERMINAL.navFsaSub('${_escJs(d.name)}')" title="cd ${_esc(d.name)}">${_esc(d.name)}/</button>`),
             ...files.map(f => `<button type="button" class="vt-ls-item ${f.isVasp ? "vt-ls-vasp" : ""}" onclick="VASPAN_TERMINAL.openFileInEditor('${_escJs(f.name)}')" title="Open ${_esc(f.name)}">${_esc(f.name)}</button>`)
           ].join("");
-          appendOutputHtml(`<div class="vt-ls-grid">${itemsHtml}</div>`);
+          appendOutputHtml(`<div class="${listCls}">${itemsHtml}</div>`);
         }
         return "";
       } else {
@@ -1101,7 +1211,10 @@
     });
 
     const promptStr = getPromptLabel(true);
-    appendOutputHtml(`<span class="vt-prompt-echo">${_esc(promptStr)}</span> <span class="vt-cmd-echo">${_esc(line)}</span>`);
+    const tsHtml = STATE.prefs?.showTimestamps
+      ? `<span class="vt-c-dim">[${new Date().toTimeString().slice(0, 8)}]</span> `
+      : "";
+    appendOutputHtml(`${tsHtml}<span class="vt-prompt-echo">${_esc(promptStr)}</span> <span class="vt-cmd-echo">${_esc(line)}</span>`);
 
     STATE.running = true;
     syncTerminalChrome();
@@ -1115,6 +1228,8 @@
           clearOutputDom();
         } else if (first === "fullscreen" || first === "fs") {
           toggleFullscreen();
+        } else if (first === "settings" || first === "theme") {
+          openSettingsModal();
         } else if (first === "help" && toks.length === 1) {
           printText(await execSingleFsaSegment("help"));
         } else if (first === "vasp") {
@@ -1323,18 +1438,283 @@
   }
 
   function adjustFontSize(delta) {
-    STATE.fontSizePx = Math.max(10.5, Math.min(18, Number((STATE.fontSizePx + delta).toFixed(1))));
-    try { localStorage.setItem(FONT_SZ_KEY, String(STATE.fontSizePx)); } catch (_) {}
+    STATE.fontSizePx = Math.max(10.5, Math.min(20, Number((STATE.fontSizePx + delta).toFixed(1))));
+    STATE.prefs.fontSizePx = STATE.fontSizePx;
+    savePrefs();
     applyDynamicLayoutVars();
+    if (STATE.settingsOpen) renderSettingsModalBody();
+  }
+
+  function getResolvedThemeColors() {
+    const base = TERM_THEMES[STATE.prefs.theme] || TERM_THEMES.midnight;
+    const ov = STATE.prefs.customColors || {};
+    return {
+      ...base,
+      bg: ov.bg || base.bg,
+      fg: ov.fg || base.fg,
+      prompt: ov.prompt || base.prompt,
+      dir: ov.dir || base.dir,
+      vasp: ov.vasp || base.vasp
+    };
   }
 
   function applyDynamicLayoutVars() {
-    const shell = document.getElementById("vaspan-term-shell");
-    if (!shell) return;
-    shell.style.setProperty("--vt-font-px", `${STATE.fontSizePx}px`);
-    shell.style.setProperty("--vt-sb-w", `${STATE.sidebarWidth}px`);
+    const t = getResolvedThemeColors();
+    const fontObj = TERM_FONTS.find(f => f.id === STATE.prefs.fontId) || TERM_FONTS[0];
+    const targets = [
+      document.getElementById("vaspan-term-shell"),
+      document.querySelector("#vaspan-bottom-pane-terminal .vt-mini-wrap")
+    ].filter(Boolean);
+
+    targets.forEach(el => {
+      el.classList.toggle("vt-is-light", t.kind === "light");
+      el.style.setProperty("--vt-bg", t.bg);
+      el.style.setProperty("--vt-bg-elev", t.bgElev);
+      el.style.setProperty("--vt-bg-side", t.bgSide);
+      el.style.setProperty("--vt-bg-deep", t.bgDeep);
+      el.style.setProperty("--vt-bg-hover", t.bgHover);
+      el.style.setProperty("--vt-fg", t.fg);
+      el.style.setProperty("--vt-fg-strong", t.fgStrong);
+      el.style.setProperty("--vt-fg-muted", t.fgMuted);
+      el.style.setProperty("--vt-border", t.border);
+      el.style.setProperty("--vt-border-sub", t.borderSub);
+      el.style.setProperty("--vt-prompt", t.prompt);
+      el.style.setProperty("--vt-dir", t.dir);
+      el.style.setProperty("--vt-vasp", t.vasp);
+      el.style.setProperty("--vt-accent", t.accent);
+      el.style.setProperty("--vt-accent-hi", t.accentHi);
+      el.style.setProperty("--vt-cyan", t.cyan);
+      el.style.setProperty("--vt-amber", t.amber);
+      el.style.setProperty("--vt-red", t.red);
+      el.style.setProperty("--vt-font-family", fontObj.css);
+      el.style.setProperty("--vt-font-px", `${STATE.fontSizePx}px`);
+      el.style.setProperty("--vt-font-weight", String(STATE.prefs.fontWeight || 400));
+      el.style.setProperty("--vt-line-height", String(STATE.prefs.lineHeight || 1.52));
+      el.style.setProperty("--vt-letter-spacing", STATE.prefs.letterSpacing || "0em");
+      el.style.setProperty("--vt-sb-w", `${STATE.sidebarWidth}px`);
+    });
+
     const body = document.getElementById("vaspan-term-split-body");
     if (body) body.classList.toggle("sb-collapsed", !STATE.sidebarOpen);
+
+    const outFull = document.getElementById("vaspan-term-output-full");
+    if (outFull) outFull.classList.toggle("is-nowrap", !STATE.prefs.wordWrap);
+    const outMini = document.getElementById("vaspan-term-output-mini");
+    if (outMini) outMini.classList.toggle("is-nowrap", !STATE.prefs.wordWrap);
+
+    const chips = document.querySelector("#vaspan-term-shell .vt-chips-strip");
+    if (chips) chips.style.display = STATE.prefs.showQuickCmds ? "flex" : "none";
+
+    const inpFull = document.getElementById("vaspan-term-input-full");
+    if (inpFull) {
+      inpFull.classList.toggle("vt-caret-block", STATE.prefs.caretStyle === "block");
+      inpFull.classList.toggle("vt-caret-under", STATE.prefs.caretStyle === "underline");
+    }
+
+    const fbSettings = document.getElementById("vaspan-term-input-settings-btn");
+    if (fbSettings) fbSettings.style.display = STATE.sidebarOpen ? "none" : "inline-flex";
+
+    const footerDot = document.getElementById("vaspan-term-theme-dot");
+    const footerName = document.getElementById("vaspan-term-theme-lbl");
+    if (footerDot) footerDot.style.background = t.prompt;
+    if (footerName) footerName.textContent = t.name;
+
+    // Live-sync prompt display & ls grid layout class
+    const promptCompact = getPromptLabel(true);
+    ["vaspan-term-prompt-full", "vaspan-term-prompt-mini"].forEach(id => {
+      const pEl = document.getElementById(id);
+      if (pEl) pEl.textContent = promptCompact;
+    });
+    document.querySelectorAll("#vaspan-term-output-full .vt-ls-grid").forEach(g => {
+      g.classList.toggle("is-list", STATE.prefs.lsLayout === "list");
+    });
+  }
+
+  // ---- Bottom-Left Display & Theme Settings Modal (Closes ONLY via ✕ Close!) ----
+  function openSettingsModal() {
+    STATE.settingsOpen = true;
+    const ov = document.getElementById("vaspan-term-settings-modal");
+    if (ov) ov.style.display = "flex";
+    renderSettingsModalBody();
+  }
+
+  function closeSettingsModal() {
+    STATE.settingsOpen = false;
+    const ov = document.getElementById("vaspan-term-settings-modal");
+    if (ov) ov.style.display = "none";
+  }
+
+  function setPref(key, val) {
+    if (key === "fontSizePx") {
+      STATE.fontSizePx = Math.max(10.5, Math.min(20, Number(val) || 12.5));
+      STATE.prefs.fontSizePx = STATE.fontSizePx;
+    } else if (key === "theme") {
+      if (TERM_THEMES[val]) {
+        STATE.prefs.theme = val;
+        STATE.prefs.customColors = {};
+      }
+    } else if (key === "sidebarOpen") {
+      STATE.sidebarOpen = !!val;
+    } else {
+      STATE.prefs[key] = val;
+    }
+    savePrefs();
+    applyDynamicLayoutVars();
+    if (key === "showFileSizes") onFilterInput(STATE.filterQuery);
+    if (key === "sidebarOpen") syncTerminalChrome();
+    renderSettingsModalBody();
+  }
+
+  function setCustomColor(slot, hex) {
+    if (!STATE.prefs.customColors) STATE.prefs.customColors = {};
+    STATE.prefs.customColors[slot] = hex;
+    savePrefs();
+    applyDynamicLayoutVars();
+    renderSettingsModalBody();
+  }
+
+  function resetThemeColors() {
+    STATE.prefs.customColors = {};
+    savePrefs();
+    applyDynamicLayoutVars();
+    renderSettingsModalBody();
+  }
+
+  function resetAllPrefs() {
+    STATE.prefs = { ...DEFAULT_PREFS, customColors: {} };
+    STATE.fontSizePx = DEFAULT_PREFS.fontSizePx;
+    STATE.sidebarOpen = true;
+    savePrefs();
+    applyDynamicLayoutVars();
+    syncTerminalChrome();
+    onFilterInput(STATE.filterQuery);
+    renderSettingsModalBody();
+    _toast("↺ Reset Terminal display settings to defaults.", "info");
+  }
+
+  function renderSettingsModalBody() {
+    const body = document.getElementById("vaspan-term-settings-body");
+    if (!body || !STATE.settingsOpen) return;
+    const p = STATE.prefs;
+    const t = getResolvedThemeColors();
+    const fontObj = TERM_FONTS.find(f => f.id === p.fontId) || TERM_FONTS[0];
+
+    const themeCards = Object.entries(TERM_THEMES).map(([id, th]) => {
+      const act = p.theme === id ? "active" : "";
+      return `<button type="button" class="vt-theme-card ${act}" onclick="VASPAN_TERMINAL.setPref('theme', '${id}')">
+        <div class="vt-theme-swatches" style="background:${th.bg};border-color:${th.borderSub};">
+          <span style="background:${th.prompt};"></span>
+          <span style="background:${th.dir};"></span>
+          <span style="background:${th.vasp};"></span>
+          <span style="background:${th.fg};"></span>
+        </div>
+        <span class="vt-theme-name">${_esc(th.name)}</span>
+      </button>`;
+    }).join("");
+
+    body.innerHTML = `
+      <!-- Live Mini Preview -->
+      <div class="vt-preview-box" style="background:${t.bg};color:${t.fg};border-color:${t.borderSub};font-family:${fontObj.css};font-size:${STATE.fontSizePx}px;font-weight:${p.fontWeight};line-height:${p.lineHeight};letter-spacing:${p.letterSpacing};">
+        <div>${p.showTimestamps ? `<span style="color:${t.fgMuted};">[16:08:24]</span> ` : ""}<span style="color:${t.prompt};font-weight:700;">${_esc(getPromptLabel(true))}</span> <span style="color:${t.fgStrong};font-weight:600;">ls &amp;&amp; vasp status</span></div>
+        <div><span style="color:${t.dir};font-weight:700;">MoSi2N2P2_pristine/</span>&nbsp;&nbsp;&nbsp;<span style="color:${t.vasp};">POSCAR</span>&nbsp;&nbsp;&nbsp;<span style="color:${t.vasp};">INCAR</span>&nbsp;&nbsp;&nbsp;<span>OUTCAR</span></div>
+        <div style="color:${t.cyan};">✓ MoSi2N2P2 (7 atoms) · ENCUT=520 eV · E0 = -64.8322 eV</div>
+      </div>
+
+      <!-- Section 1: Color Themes -->
+      <div class="vt-set-sec">
+        <div class="vt-set-head">
+          <span>🎨 Color Theme</span>
+          <button type="button" class="vt-set-link" onclick="VASPAN_TERMINAL.resetThemeColors()">↺ Reset Custom Colors</button>
+        </div>
+        <div class="vt-theme-grid">${themeCards}</div>
+        <div class="vt-color-grid">
+          <label class="vt-color-item"><span>Background</span><input type="color" value="${t.bg}" oninput="VASPAN_TERMINAL.setCustomColor('bg', this.value)"/></label>
+          <label class="vt-color-item"><span>Text</span><input type="color" value="${t.fg}" oninput="VASPAN_TERMINAL.setCustomColor('fg', this.value)"/></label>
+          <label class="vt-color-item"><span>Prompt</span><input type="color" value="${t.prompt}" oninput="VASPAN_TERMINAL.setCustomColor('prompt', this.value)"/></label>
+          <label class="vt-color-item"><span>Folders</span><input type="color" value="${t.dir}" oninput="VASPAN_TERMINAL.setCustomColor('dir', this.value)"/></label>
+          <label class="vt-color-item"><span>VASP Files</span><input type="color" value="${t.vasp}" oninput="VASPAN_TERMINAL.setCustomColor('vasp', this.value)"/></label>
+        </div>
+      </div>
+
+      <!-- Section 2: Typography -->
+      <div class="vt-set-sec">
+        <div class="vt-set-head"><span>🔤 Typography &amp; Readability</span></div>
+        <div class="vt-pref-grid">
+          <label class="vt-pref-field">
+            <span>Font Family</span>
+            <select onchange="VASPAN_TERMINAL.setPref('fontId', this.value)">
+              ${TERM_FONTS.map(f => `<option value="${f.id}" ${p.fontId === f.id ? "selected" : ""}>${_esc(f.label)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="vt-pref-field">
+            <span>Font Size: <strong>${STATE.fontSizePx.toFixed(1)} px</strong></span>
+            <input type="range" min="10.5" max="20" step="0.5" value="${STATE.fontSizePx}" oninput="VASPAN_TERMINAL.setPref('fontSizePx', Number(this.value))" />
+          </label>
+          <label class="vt-pref-field">
+            <span>Font Weight</span>
+            <select onchange="VASPAN_TERMINAL.setPref('fontWeight', Number(this.value))">
+              <option value="400" ${p.fontWeight === 400 ? "selected" : ""}>Regular (400)</option>
+              <option value="500" ${p.fontWeight === 500 ? "selected" : ""}>Medium (500)</option>
+              <option value="600" ${p.fontWeight === 600 ? "selected" : ""}>Semi-Bold (600)</option>
+            </select>
+          </label>
+          <label class="vt-pref-field">
+            <span>Line Height</span>
+            <select onchange="VASPAN_TERMINAL.setPref('lineHeight', Number(this.value))">
+              <option value="1.28" ${p.lineHeight <= 1.32 ? "selected" : ""}>Compact (1.28)</option>
+              <option value="1.52" ${p.lineHeight > 1.32 && p.lineHeight <= 1.58 ? "selected" : ""}>Balanced (1.52)</option>
+              <option value="1.70" ${p.lineHeight > 1.58 && p.lineHeight <= 1.78 ? "selected" : ""}>Relaxed (1.70)</option>
+              <option value="1.90" ${p.lineHeight > 1.78 ? "selected" : ""}>Wide (1.90)</option>
+            </select>
+          </label>
+          <label class="vt-pref-field">
+            <span>Letter Spacing</span>
+            <select onchange="VASPAN_TERMINAL.setPref('letterSpacing', this.value)">
+              <option value="-0.02em" ${p.letterSpacing === "-0.02em" ? "selected" : ""}>Tight (-0.02em)</option>
+              <option value="0em" ${p.letterSpacing === "0em" ? "selected" : ""}>Normal (0em)</option>
+              <option value="0.03em" ${p.letterSpacing === "0.03em" ? "selected" : ""}>Wide (+0.03em)</option>
+            </select>
+          </label>
+          <label class="vt-pref-field">
+            <span>Prompt Format</span>
+            <select onchange="VASPAN_TERMINAL.setPref('promptStyle', this.value)">
+              <option value="compact" ${p.promptStyle === "compact" ? "selected" : ""}>Compact (…/Folder)</option>
+              <option value="full" ${p.promptStyle === "full" ? "selected" : ""}>Full Path</option>
+              <option value="minimal" ${p.promptStyle === "minimal" ? "selected" : ""}>Minimal ($)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Section 3: Layout & Display Options -->
+      <div class="vt-set-sec">
+        <div class="vt-set-head"><span>🧩 Layout &amp; Behavior</span></div>
+        <div class="vt-pref-grid">
+          <label class="vt-pref-field">
+            <span>ls Output Style</span>
+            <select onchange="VASPAN_TERMINAL.setPref('lsLayout', this.value)">
+              <option value="grid" ${p.lsLayout === "grid" ? "selected" : ""}>Multi-Column Grid</option>
+              <option value="list" ${p.lsLayout === "list" ? "selected" : ""}>Single Column List</option>
+            </select>
+          </label>
+          <label class="vt-pref-field">
+            <span>Input Highlight Style</span>
+            <select onchange="VASPAN_TERMINAL.setPref('caretStyle', this.value)">
+              <option value="bar" ${p.caretStyle === "bar" ? "selected" : ""}>Standard Bar (|)</option>
+              <option value="block" ${p.caretStyle === "block" ? "selected" : ""}>Accent Glow</option>
+              <option value="underline" ${p.caretStyle === "underline" ? "selected" : ""}>Bottom Underline (_)</option>
+            </select>
+          </label>
+        </div>
+        <div class="vt-toggle-grid">
+          <label class="vt-chk"><input type="checkbox" ${p.wordWrap ? "checked" : ""} onchange="VASPAN_TERMINAL.setPref('wordWrap', this.checked)"/> Wrap long output lines</label>
+          <label class="vt-chk"><input type="checkbox" ${p.showQuickCmds ? "checked" : ""} onchange="VASPAN_TERMINAL.setPref('showQuickCmds', this.checked)"/> Show Quick Commands bar</label>
+          <label class="vt-chk"><input type="checkbox" ${STATE.sidebarOpen ? "checked" : ""} onchange="VASPAN_TERMINAL.setPref('sidebarOpen', this.checked)"/> Show File Explorer sidebar</label>
+          <label class="vt-chk"><input type="checkbox" ${p.showFileSizes ? "checked" : ""} onchange="VASPAN_TERMINAL.setPref('showFileSizes', this.checked)"/> Show file sizes in sidebar</label>
+          <label class="vt-chk"><input type="checkbox" ${p.showTimestamps ? "checked" : ""} onchange="VASPAN_TERMINAL.setPref('showTimestamps', this.checked)"/> Show timestamps on commands</label>
+        </div>
+      </div>
+    `;
   }
 
   function startSplitterDrag(ev) {
@@ -1362,11 +1742,11 @@
     navigator.clipboard?.writeText(p).then(() => _toast(`📋 Copied path: ${p}`, "success")).catch(() => {});
   }
 
-  // Global keyboard handler for Esc / F11 while in fullscreen terminal
+  // Global keyboard handler for Esc / F11 while in fullscreen terminal (Esc respects open modal!)
   if (!global._VASPAN_TERM_KEYS_BOUND) {
     global._VASPAN_TERM_KEYS_BOUND = true;
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && STATE.fullscreen) {
+      if (ev.key === "Escape" && STATE.fullscreen && !STATE.settingsOpen) {
         ev.preventDefault();
         setFullscreen(false);
       } else if (ev.key === "F11" && global.VASPAN_APP?.state?.activeStagePane === "terminal") {
@@ -1493,7 +1873,7 @@
       const ep = _escJs(f.name);
       html += `<div class="vt-fi-row ${f.isVasp ? "vt-fi-vasp" : ""}" onclick="VASPAN_TERMINAL.openFileInEditor('${ep}')" title="Open / Edit ${_esc(f.name)}">
         <span>${f.isVasp ? "🧪" : "📄"}</span><span class="vt-fi-name">${_esc(f.name)}</span>
-        ${f.size != null ? `<span class="vt-fi-size">${_fmtSize(f.size)}</span>` : ""}
+        ${(STATE.prefs?.showFileSizes !== false && f.size != null) ? `<span class="vt-fi-size">${_fmtSize(f.size)}</span>` : ""}
       </div>`;
     }
     if (fDirs.length + fFiles.length > maxShow) {
@@ -1708,6 +2088,12 @@
               </div>
             </div>
             <div id="vaspan-term-file-list" class="vt-fi-list"></div>
+            <div class="vt-fi-footer">
+              <button type="button" id="vaspan-term-settings-btn" class="vt-settings-btn" onclick="VASPAN_TERMINAL.openSettingsModal()" title="Customize Terminal Theme, Colors, Font &amp; Display">
+                <span>⚙️ Display &amp; Theme</span>
+                <span class="vt-theme-badge"><span id="vaspan-term-theme-dot" class="vt-theme-dot"></span><span id="vaspan-term-theme-lbl">Midnight Slate</span></span>
+              </button>
+            </div>
           </div>
 
           <div class="vt-splitter" onpointerdown="VASPAN_TERMINAL.startSplitterDrag(event)" title="Drag to resize File Explorer"></div>
@@ -1726,12 +2112,33 @@
 
             <div id="vaspan-term-output-full" class="vt-output" onclick="if(!window.getSelection()?.toString())document.getElementById('vaspan-term-input-full')?.focus()"></div>
             <div class="vt-input-row">
+              <button type="button" id="vaspan-term-input-settings-btn" class="vt-input-gear-btn" style="display:none;" onclick="VASPAN_TERMINAL.openSettingsModal()" title="Terminal Display &amp; Theme Settings">⚙️</button>
               <span id="vaspan-term-prompt-full" class="vt-prompt">vaspan:~/active-workspace$</span>
               <input type="text" id="vaspan-term-input-full" class="vt-cmd-input" autocomplete="off" spellcheck="false"
                 placeholder="Type command (ls, cd Folder Name, cat INCAR, grep TOTEN OUTCAR, vasp load, help) — Tab autocompletes · Alt+Enter Fullscreen"
                 onkeydown="VASPAN_TERMINAL.onInputKeyDown(event, 'vaspan-term-input-full')" />
               <button type="button" class="vt-run-btn" onclick="VASPAN_TERMINAL.executeLine(document.getElementById('vaspan-term-input-full').value, 'vaspan-term-input-full')">↵ Run</button>
             </div>
+          </div>
+        </div>
+
+        <!-- Display & Theme Settings Modal (Inside #vaspan-term-shell; closes ONLY via ✕ Close!) -->
+        <div id="vaspan-term-settings-modal" class="vt-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="Terminal Display &amp; Theme Settings">
+          <div class="vt-modal-card">
+            <div class="vt-modal-head">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:16px;">⚙️</span>
+                <div>
+                  <div class="vt-modal-title">Terminal Display &amp; Appearance</div>
+                  <div class="vt-modal-sub">Customize color themes, custom colors, typography, prompt &amp; layout (auto-saved)</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.resetAllPrefs()" title="Reset all Terminal settings to defaults">↺ Defaults</button>
+                <button type="button" id="vaspan-term-settings-close-btn" class="vt-act-btn vt-act-danger" onclick="VASPAN_TERMINAL.closeSettingsModal()">✕ Close</button>
+              </div>
+            </div>
+            <div id="vaspan-term-settings-body" class="vt-modal-body"></div>
           </div>
         </div>
       </div>
@@ -1776,7 +2183,7 @@
       miniMount.innerHTML = buildMiniTerminalHtml();
     }
     if (!STATE.lines.length) {
-      appendOutputHtml(`<span class="vt-c-teal" style="font-weight:700;">⚡ VaspAn Interactive Terminal v401</span> <span class="vt-c-dim">— Smooth Fullscreen Folder Shell &amp; Native OS Bridge</span>`);
+      appendOutputHtml(`<span class="vt-c-teal" style="font-weight:700;">⚡ VaspAn Interactive Terminal v402</span> <span class="vt-c-dim">— Smooth Fullscreen Folder Shell &amp; Native OS Bridge</span>`);
       appendOutputHtml(`<span class="vt-c-dim">Type </span><span class="vt-c-amber">help</span><span class="vt-c-dim">, click </span><span class="vt-c-cyan">⛶ Fullscreen</span><span class="vt-c-dim"> (or </span><span class="vt-c-amber">Alt+Enter</span><span class="vt-c-dim">), </span><span class="vt-c-amber">mount</span><span class="vt-c-dim"> a PC folder, or switch to </span><span class="vt-c-cyan">🖥️ OS Shell</span><span class="vt-c-dim">.</span>`);
     }
     ensureOutputSynced("both");
@@ -1801,6 +2208,12 @@
     copyCurrentPath,
     onFilterInput,
     ensureOutputSynced,
+    openSettingsModal,
+    closeSettingsModal,
+    setPref,
+    setCustomColor,
+    resetThemeColors,
+    resetAllPrefs,
     setMode: async (m) => {
       STATE.mode = m === "bridge" ? "bridge" : "fsa";
       if (STATE.mode === "bridge" && !STATE.bridgeConnected) {
