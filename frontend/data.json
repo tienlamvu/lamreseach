@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T00:33:09.600Z",
+  "exported_at": "2026-12-29T00:35:00.173Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -11630,8 +11630,8 @@
       ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-23 15:42:21",
-      "lastUpdatedAt": "2026-12-29 09:33:00",
-      "updatedAtMs": 1798504380781,
+      "lastUpdatedAt": "2026-12-29 09:33:33",
+      "updatedAtMs": 1798504413102,
       "workspace": {
         "schedule": [
           {
@@ -13500,6 +13500,48 @@
       },
       "activityLog": [
         {
+          "timestamp": "2026-12-29 09:33:33",
+          "timestampMs": 1798504413102,
+          "category": "Governance",
+          "action": "Updated Module Permission",
+          "detail": "Set theory_periodic = true for lamvt@g.skku.edu."
+        },
+        {
+          "timestamp": "2026-12-29 09:33:31",
+          "timestampMs": 1798504411086,
+          "category": "Governance",
+          "action": "Updated Module Permission",
+          "detail": "Set theory_periodic = false for lamvt@g.skku.edu."
+        },
+        {
+          "timestamp": "2026-12-29 09:33:29",
+          "timestampMs": 1798504409254,
+          "category": "Governance",
+          "action": "Updated Module Permission",
+          "detail": "Set theory_scholar = true for lamvt@g.skku.edu."
+        },
+        {
+          "timestamp": "2026-12-29 09:33:28",
+          "timestampMs": 1798504408286,
+          "category": "Governance",
+          "action": "Updated Module Permission",
+          "detail": "Set theory_scholar = false for lamvt@g.skku.edu."
+        },
+        {
+          "timestamp": "2026-12-29 09:33:27",
+          "timestampMs": 1798504407149,
+          "category": "Governance",
+          "action": "Reset Module Permission",
+          "detail": "Reset theory_scholar to Role/Group default for lamvt@g.skku.edu."
+        },
+        {
+          "timestamp": "2026-12-29 09:33:22",
+          "timestampMs": 1798504402982,
+          "category": "Governance",
+          "action": "Updated Module Permission",
+          "detail": "Set theory_scholar = false for lamvt@g.skku.edu."
+        },
+        {
           "timestamp": "2026-12-29 09:33:00",
           "timestampMs": 1798504380781,
           "category": "Security",
@@ -13580,7 +13622,8 @@
       "picture": "https://lh3.googleusercontent.com/a-/ALV-UjWfCrDHs4n9Kb7caW6UYicgFvH0StGzFZZYSw1oYaWh1f0IAf4tVdps_ua6MbAhMB3rycWmsOX4QoBZp0B9Wvt8Ccq934H2jKw2vX7ZksP3pLsUuvjrODEseFacYvp72a5_D8Wy6Je89egO6g9friOjz6NkJCesYWn_tXIU2r6-TJdyTKu5Mr9XwHXvOjEwTAY-JyscnUthDND00lLkvPzJEuGufqdKNVbFKG8cK48r-0roiC9UBUlMPUN2AhSBjqnahwm_6uZmnn7sqMfX1AhGlkxl2yqYGYvxcbiy7qrnj45H4Y9HGvyKL3x1iP1bzuAXwC_O7VpSZlM1YGozyvWQb7G9fo1p6AIETNWhDvipMyzpDwsV6AgLJ5Z7ERIAr4zIDuOLEchltWpQuyzhcXADK5kvn0Z2jZz9-RpPgW8SiY5Qo0Ponluraa2eJRSU81RaJRhDH3eeAgqS7E_EMUgDLz2Qi7s2ehojVj1iI-dTsIfXcAF3e_9L6eIHl4tzxXnG8J-I5Oa4OhBiOMigZgla7Y5283Yi0BVZegCLoy-hShG7muBtQ1iQ1Fd-N1GkE_3vVWkhAoDs8rdLtAA4HrYDB0tC_dlfLAfPYpmSTPkWlIwIi-msMa0cJHEG0wtQui7BuJLWAI9USJZ7VZj3KguVs2gWhFOV8CCsAEvx6mO3z7cW46togAsjJlzSt8e6xar6cybdstvqe8pTDptjW1GVXzDO7jvwlDoVFgpSy2a6epKDBSZdCur3IxkBeceMreLR6svUaJ_kYnon05zWZUtRQG8ATEhUxOXjKU-MeMZ-riMCR4Go9HP5kj84DBeaq0rhsnRExdyboEB67izpvWA2hRF7cym1eOFSJNiyFI2ol34hIwrLFFY2rmXeOGL5vW1INSs9UfZ6mzsGVC4y8xBbRmhBqWN53h34cCEd7SvGKBJzQDaX07mnJ2fVeF0jlhx30UuvthUiUs7cN8uX0WDTwxijPqMgAjJp1AXDba1jYz-YnHzSD4kyrMciiUQPIossh4UKcAKo8y9HP78mUmBuzuukKWng9FaPf2n3uBEDtJyIcCWNYoaFkckpJppAwutXXu_iGotCWdR9cC6PG_TNAOI=s96-c",
       "emailVerified": true,
       "verifiedAt": "2026-12-02 14:00:02",
-      "passwordlessGoogle": true
+      "passwordlessGoogle": true,
+      "permissions": {}
     },
     "researcher@skku.edu": {
       "email": "researcher@skku.edu",
@@ -17603,5 +17646,66 @@
     "dftq_1797424115125_4blss": 1797659358933
   },
   "custom_roles": {},
-  "admin_audit_log": []
+  "admin_audit_log": [
+    {
+      "id": "aud_1798504413128_v3zq",
+      "timestamp": "2026-12-29 09:33:33",
+      "timestampMs": 1798504413128,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Updated Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Set theory_periodic = true for lamvt@g.skku.edu."
+    },
+    {
+      "id": "aud_1798504411113_pyca",
+      "timestamp": "2026-12-29 09:33:31",
+      "timestampMs": 1798504411113,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Updated Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Set theory_periodic = false for lamvt@g.skku.edu."
+    },
+    {
+      "id": "aud_1798504409280_cm2o",
+      "timestamp": "2026-12-29 09:33:29",
+      "timestampMs": 1798504409280,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Updated Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Set theory_scholar = true for lamvt@g.skku.edu."
+    },
+    {
+      "id": "aud_1798504408312_vg78",
+      "timestamp": "2026-12-29 09:33:28",
+      "timestampMs": 1798504408312,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Updated Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Set theory_scholar = false for lamvt@g.skku.edu."
+    },
+    {
+      "id": "aud_1798504407175_pqn7",
+      "timestamp": "2026-12-29 09:33:27",
+      "timestampMs": 1798504407175,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Reset Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Reset theory_scholar to Role/Group default for lamvt@g.skku.edu."
+    },
+    {
+      "id": "aud_1798504403007_h8gi",
+      "timestamp": "2026-12-29 09:33:23",
+      "timestampMs": 1798504403007,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Updated Module Permission",
+      "target": "lamvt@g.skku.edu",
+      "detail": "Set theory_scholar = false for lamvt@g.skku.edu."
+    }
+  ]
 }
