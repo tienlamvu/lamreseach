@@ -120,6 +120,10 @@ const TAB_TITLES = {
     "VaspAn — VASP DFT Input Studio, 3D Structure Engineer & Post-Processing",
     "Interactive 3D crystal builder, reactive 4-file INCAR / POSCAR / KPOINTS / POTCAR generator, pre-flight linter & VASP analysis suite"
   ],
+  "tight-binding": [
+    "Tight-Binding Suite — LCAO, Slater–Koster & Electronic Topology",
+    "Client-side Web Worker Bloch Hamiltonian solver for 12 curated models, custom crystal SK builders, spin-valley fat-bands, 2D/3D BZ dispersion & DOS"
+  ],
   "weekly-report": [
     "Weekly Group Meeting Report & PowerPoint (.pptx) Generator",
     "Compile weekly simulation achievements, DFT calculations & literature review into a 16:9 slide deck"
@@ -287,7 +291,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "tight-binding", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -302,6 +306,7 @@ const TAB_META = {
   "xrd": ["📡", "X-ray diffraction"],
   "mae": ["🧲", "Magnetic Anisotropy Energy"],
   "vaspan": ["⚡", "VaspAn (VASP Suite)"],
+  "tight-binding": ["🕸️", "Tight-Binding"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
@@ -355,6 +360,7 @@ const TAB_GROUP_MAP = {
   "xrd": "computation",
   "mae": "computation",
   "vaspan": "computation",
+  "tight-binding": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "scholar": "research",
@@ -373,6 +379,7 @@ const TAB_URL_SLUGS = {
   "xrd": "computation/other-tools/x-ray-diffraction",
   "mae": "computation/other-tools/magnetic-anisotropy-energy",
   "vaspan": "computation/vaspan",
+  "tight-binding": "computation/tight-binding",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "scholar": "research/scholar",
@@ -530,6 +537,12 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/vasp": "vaspan",
     "computation/vasp/vaspan": "vaspan",
     "computation/vaspan": "vaspan",
+    "tight-binding": "tight-binding",
+    "tightbinding": "tight-binding",
+    "tb": "tight-binding",
+    "lcao": "tight-binding",
+    "computation/tight-binding": "tight-binding",
+    "computation/tb": "tight-binding",
     "computation/other-tools/magnetic-anisotropy-energy": "mae",
     "computation/mae": "mae",
     "report": "weekly-report",
@@ -654,6 +667,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "xrd": "X-ray Diffraction",
     "mae": "Magnetic Anisotropy Energy",
     "vaspan": "VaspAn — VASP Suite",
+    "tight-binding": "Tight-Binding Suite",
     "weekly-report": "Weekly Report",
     "manuscript": "Journal & Plagiarism",
     "toolkit": "Periodic Table & Toolkit",
@@ -1182,6 +1196,8 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
   } else if (tabId === "vaspan") {
     if (typeof initVaspAnTab === "function") initVaspAnTab();
+  } else if (tabId === "tight-binding") {
+    if (typeof initTightBindingTab === "function") initTightBindingTab();
   } else if (tabId === "toolkit") {
     if (typeof syncLegacyElementsGlobals === "function") syncLegacyElementsGlobals();
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
