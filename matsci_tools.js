@@ -721,7 +721,11 @@ function getCastepCanvasDpr(cssW = 900, cssH = 540, is3D = false) {
     return Math.min(safeCap, Number(window._castepRenderDprOverride));
   }
   const sysDpr = window.devicePixelRatio || 1;
-  if (is3D) return Math.min(safeCap, Math.max(2, sysDpr));
+  if (is3D) {
+    const safe3D = Math.max(2, Math.floor(4096 / maxDim));
+    const target3D = sysDpr <= 1.05 ? 3.0 : (sysDpr < 1.85 ? sysDpr * 2 : Math.max(3.0, sysDpr));
+    return Math.min(safe3D, Number(target3D.toFixed(3)));
+  }
   // GPU-aligned integer supersampling: 2x physical pixels on 1.0x–1.75x displays (lossless 2x2 downsample,
   // zero fractional 3x->1x text aliasing!), and native 1:1 physical pixels on >=2x Retina/4K displays!
   const targetDpr = sysDpr < 1.85 ? (sysDpr * 2) : sysDpr;
@@ -4470,26 +4474,30 @@ function drawVestaAxisTriad(ctx, width, height, vecs, R, isWhite) {
 const _VESTA_SPHERE_SPRITE_CACHE = new Map();
 
 function getCachedSphereSprite(colorHex, isFixed) {
-  const key = `v124_${colorHex}_${isFixed ? 1 : 0}`;
+  const key = `v399_${colorHex}_${isFixed ? 1 : 0}`;
   if (_VESTA_SPHERE_SPRITE_CACHE.has(key)) return _VESTA_SPHERE_SPRITE_CACHE.get(key);
-  const sz = 96;
+  const sz = 256; // Ultra-fine 256x256 glossy Phong sphere (exact 128/112 == 48/42 ratio)
   const off = document.createElement("canvas");
   off.width = sz;
   off.height = sz;
   const octx = off.getContext("2d");
-  const r = 42;
-  const cx = 48, cy = 48;
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  const r = 112;
+  const cx = 128, cy = 128;
 
   // Materials Studio / crystallographic glossy Phong sphere shading
-  const lightCol = typeof lightenColor === "function" ? lightenColor(colorHex, 0.44) : colorHex;
-  const midDark  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.24) : colorHex;
-  const deepDark = typeof darkenColor === "function" ? darkenColor(colorHex, 0.48) : "#0f172a";
+  const peakCol  = typeof lightenColor === "function" ? lightenColor(colorHex, 0.62) : "#ffffff";
+  const lightCol = typeof lightenColor === "function" ? lightenColor(colorHex, 0.42) : colorHex;
+  const midDark  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.22) : colorHex;
+  const deepDark = typeof darkenColor === "function" ? darkenColor(colorHex, 0.46) : "#0f172a";
 
-  const grad = octx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.05, cx, cy, r);
+  const grad = octx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.03, cx, cy, r);
   grad.addColorStop(0.00, "#ffffff");
-  grad.addColorStop(0.16, lightCol);
+  grad.addColorStop(0.11, peakCol);
+  grad.addColorStop(0.24, lightCol);
   grad.addColorStop(0.56, colorHex);
-  grad.addColorStop(0.86, midDark);
+  grad.addColorStop(0.84, midDark);
   grad.addColorStop(1.00, deepDark);
 
   octx.beginPath();
@@ -4498,20 +4506,20 @@ function getCachedSphereSprite(colorHex, isFixed) {
   octx.fill();
 
   // Subtle rim reflection on lower-right hemisphere for depth readability
-  const rimGrad = octx.createRadialGradient(cx + r * 0.32, cy + r * 0.36, r * 0.1, cx, cy, r);
-  rimGrad.addColorStop(0.0, "rgba(255, 255, 255, 0.14)");
-  rimGrad.addColorStop(0.55, "rgba(255, 255, 255, 0.0)");
+  const rimGrad = octx.createRadialGradient(cx + r * 0.34, cy + r * 0.36, r * 0.08, cx, cy, r);
+  rimGrad.addColorStop(0.0, "rgba(255, 255, 255, 0.16)");
+  rimGrad.addColorStop(0.52, "rgba(255, 255, 255, 0.0)");
   rimGrad.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
   octx.beginPath();
   octx.arc(cx, cy, r, 0, Math.PI * 2);
   octx.fillStyle = rimGrad;
   octx.fill();
 
-  // Crisp subtle contour outline so spheres remain distinct against white or dark backgrounds
+  // Ultra-clean contour outline scaled to 256x256
   octx.beginPath();
   octx.arc(cx, cy, r, 0, Math.PI * 2);
-  octx.lineWidth = isFixed ? 4.4 : 1.9;
-  octx.strokeStyle = isFixed ? "#ea580c" : "rgba(15, 23, 42, 0.48)";
+  octx.lineWidth = isFixed ? 11.6 : 4.2;
+  octx.strokeStyle = isFixed ? "#ea580c" : "rgba(15, 23, 42, 0.42)";
   octx.stroke();
 
   _VESTA_SPHERE_SPRITE_CACHE.set(key, off);
@@ -4528,10 +4536,11 @@ function drawShadedHalfBondCylinder(ctx, x1, y1, x2, y2, halfWidth, colorHex, is
   const nx = -uy, ny = ux;
   const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
 
-  // Perpendicular 3D cylindrical Phong lighting gradient across the stick diameter
-  const lightBand = typeof lightenColor === "function" ? lightenColor(colorHex, 0.52) : "#ffffff";
-  const darkEdge  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.38) : "#1e293b";
-  const deepEdge  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.52) : "#0f172a";
+  // Smooth 6-stop perpendicular 3D cylindrical Phong lighting gradient
+  const lightBand = typeof lightenColor === "function" ? lightenColor(colorHex, 0.54) : "#ffffff";
+  const softLit   = typeof lightenColor === "function" ? lightenColor(colorHex, 0.24) : colorHex;
+  const darkEdge  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.34) : "#1e293b";
+  const deepEdge  = typeof darkenColor === "function" ? darkenColor(colorHex, 0.50) : "#0f172a";
 
   // Align specular highlight consistently toward upper-left light vector (-0.707, -0.707)
   const flip = (nx * -0.707 + ny * -0.707) < 0 ? -1 : 1;
@@ -4542,9 +4551,10 @@ function drawShadedHalfBondCylinder(ctx, x1, y1, x2, y2, halfWidth, colorHex, is
     mx - gnx * halfWidth, my - gny * halfWidth
   );
   grad.addColorStop(0.00, darkEdge);
-  grad.addColorStop(0.26, lightBand);
+  grad.addColorStop(0.14, softLit);
+  grad.addColorStop(0.27, lightBand);
   grad.addColorStop(0.54, colorHex);
-  grad.addColorStop(0.86, darkEdge);
+  grad.addColorStop(0.84, darkEdge);
   grad.addColorStop(1.00, deepEdge);
 
   // Slight 0.6px overlap at bond midpoint prevents hairline seam between half-cylinders
@@ -4567,14 +4577,14 @@ function drawShadedHalfBondCylinder(ctx, x1, y1, x2, y2, halfWidth, colorHex, is
     ctx.fill();
   }
 
-  // Subtle side-edge contour strokes (left and right silhouette of cylinder only — no line across midpoint seam!)
+  // Fine anti-aliased cylinder silhouette strokes
   ctx.beginPath();
   ctx.moveTo(x1 - nx * halfWidth, y1 - ny * halfWidth);
   ctx.lineTo(ex - nx * halfWidth, ey - ny * halfWidth);
   ctx.moveTo(x1 + nx * halfWidth, y1 + ny * halfWidth);
   ctx.lineTo(ex + nx * halfWidth, ey + ny * halfWidth);
-  ctx.strokeStyle = isWhite ? "rgba(15, 23, 42, 0.34)" : "rgba(0, 0, 0, 0.55)";
-  ctx.lineWidth = 0.75;
+  ctx.strokeStyle = isWhite ? "rgba(15, 23, 42, 0.28)" : "rgba(0, 0, 0, 0.48)";
+  ctx.lineWidth = 0.62;
   ctx.stroke();
 }
 

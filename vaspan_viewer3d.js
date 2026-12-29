@@ -216,58 +216,73 @@
     return rgbToHex(r * f, g * f, b * f);
   }
 
-  // ---- Exact CastAn 96x96 Pre-Cached Glossy Phong Sphere Sprites ----
+  // ---- Ultra-Fine 256x256 Pre-Cached Glossy Phong Sphere Sprites + Vector Fallback ----
   const _SPHERE_CACHE = new Map();
 
+  function paintGlossySphereVector(ctx, cx, cy, r, colorHex, isFixed) {
+    const peakCol  = lightenHex(colorHex, 0.62);
+    const lightCol = lightenHex(colorHex, 0.42);
+    const midDark  = darkenHex(colorHex, 0.22);
+    const deepDark = darkenHex(colorHex, 0.46);
+
+    const grad = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.03, cx, cy, r);
+    grad.addColorStop(0.00, "#ffffff");
+    grad.addColorStop(0.11, peakCol);
+    grad.addColorStop(0.24, lightCol);
+    grad.addColorStop(0.56, colorHex);
+    grad.addColorStop(0.84, midDark);
+    grad.addColorStop(1.00, deepDark);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Subtle ambient rim reflection on lower-right hemisphere
+    const rimGrad = ctx.createRadialGradient(cx + r * 0.34, cy + r * 0.36, r * 0.08, cx, cy, r);
+    rimGrad.addColorStop(0.00, "rgba(255, 255, 255, 0.16)");
+    rimGrad.addColorStop(0.52, "rgba(255, 255, 255, 0.0)");
+    rimGrad.addColorStop(1.00, "rgba(0, 0, 0, 0.0)");
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = rimGrad;
+    ctx.fill();
+
+    // Ultra-clean smooth contour outline (proportional to sphere radius)
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = isFixed ? Math.max(2.0, r * 0.105) : Math.max(0.75, r * 0.038);
+    ctx.strokeStyle = isFixed ? "#ea580c" : "rgba(15, 23, 42, 0.42)";
+    ctx.stroke();
+  }
+
   function getCachedSphereSprite(colorHex, isFixed) {
-    const key = `va398_${colorHex}_${isFixed ? 1 : 0}`;
+    const key = `va399_${colorHex}_${isFixed ? 1 : 0}`;
     if (_SPHERE_CACHE.has(key)) return _SPHERE_CACHE.get(key);
-    const sz = 96;
+    const sz = 256; // 7.1x more pixels than 96x96; exact 128/112 == 48/42 ratio!
     const off = document.createElement("canvas");
     off.width = sz;
     off.height = sz;
     const octx = off.getContext("2d");
-    const r = 42;
-    const cx = 48, cy = 48;
-
-    const lightCol = lightenHex(colorHex, 0.44);
-    const midDark  = darkenHex(colorHex, 0.24);
-    const deepDark = darkenHex(colorHex, 0.48);
-
-    const grad = octx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.05, cx, cy, r);
-    grad.addColorStop(0.00, "#ffffff");
-    grad.addColorStop(0.16, lightCol);
-    grad.addColorStop(0.56, colorHex);
-    grad.addColorStop(0.86, midDark);
-    grad.addColorStop(1.00, deepDark);
-
-    octx.beginPath();
-    octx.arc(cx, cy, r, 0, Math.PI * 2);
-    octx.fillStyle = grad;
-    octx.fill();
-
-    // Subtle rim reflection on lower-right hemisphere
-    const rimGrad = octx.createRadialGradient(cx + r * 0.32, cy + r * 0.36, r * 0.1, cx, cy, r);
-    rimGrad.addColorStop(0.0, "rgba(255, 255, 255, 0.14)");
-    rimGrad.addColorStop(0.55, "rgba(255, 255, 255, 0.0)");
-    rimGrad.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
-    octx.beginPath();
-    octx.arc(cx, cy, r, 0, Math.PI * 2);
-    octx.fillStyle = rimGrad;
-    octx.fill();
-
-    // Crisp dark contour outline (or bright orange contour for frozen Selective Dynamics atoms)
-    octx.beginPath();
-    octx.arc(cx, cy, r, 0, Math.PI * 2);
-    octx.lineWidth = isFixed ? 4.4 : 1.9;
-    octx.strokeStyle = isFixed ? "#ea580c" : "rgba(15, 23, 42, 0.48)";
-    octx.stroke();
-
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = "high";
+    paintGlossySphereVector(octx, 128, 128, 112, colorHex, isFixed);
     _SPHERE_CACHE.set(key, off);
     return off;
   }
 
-  // ---- Exact CastAn 3D Cylindrical Phong-Shaded Half-Bond ----
+  function drawCrispAtomSphere(ctx, sx, sy, radius, colorHex, isFixed, dpr = 2) {
+    // At deep zoom or 4x HD export (physical radius > 105px), draw infinite-resolution vector directly!
+    if (radius * dpr > 105) {
+      paintGlossySphereVector(ctx, sx, sy, radius, colorHex, isFixed);
+      return;
+    }
+    const sprite = getCachedSphereSprite(colorHex, isFixed);
+    const drawR = radius * (128 / 112);
+    ctx.drawImage(sprite, sx - drawR, sy - drawR, drawR * 2, drawR * 2);
+  }
+
+  // ---- Smooth 6-Stop 3D Cylindrical Phong-Shaded Half-Bond ----
   function drawShadedHalfBondCylinder(ctx, x1, y1, x2, y2, halfWidth, colorHex, isWhite, roundCapAtStart = false) {
     const dx = x2 - x1;
     const dy = y2 - y1;
@@ -278,9 +293,10 @@
     const nx = -uy, ny = ux;
     const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
 
-    const lightBand = lightenHex(colorHex, 0.52);
-    const darkEdge  = darkenHex(colorHex, 0.38);
-    const deepEdge  = darkenHex(colorHex, 0.52);
+    const lightBand = lightenHex(colorHex, 0.54);
+    const softLit   = lightenHex(colorHex, 0.24);
+    const darkEdge  = darkenHex(colorHex, 0.34);
+    const deepEdge  = darkenHex(colorHex, 0.50);
 
     // Align specular highlight consistently toward upper-left light vector (-0.707, -0.707)
     const flip = (nx * -0.707 + ny * -0.707) < 0 ? -1 : 1;
@@ -291,9 +307,10 @@
       mx - gnx * halfWidth, my - gny * halfWidth
     );
     grad.addColorStop(0.00, darkEdge);
-    grad.addColorStop(0.26, lightBand);
+    grad.addColorStop(0.14, softLit);
+    grad.addColorStop(0.27, lightBand);
     grad.addColorStop(0.54, colorHex);
-    grad.addColorStop(0.86, darkEdge);
+    grad.addColorStop(0.84, darkEdge);
     grad.addColorStop(1.00, deepEdge);
 
     // 0.55px midpoint overlap avoids hairline seam between half-cylinders
@@ -316,15 +333,27 @@
       ctx.fill();
     }
 
-    // Subtle side-edge cylinder silhouette strokes
+    // Fine anti-aliased cylinder silhouette strokes
     ctx.beginPath();
     ctx.moveTo(x1 - nx * halfWidth, y1 - ny * halfWidth);
     ctx.lineTo(ex - nx * halfWidth, ey - ny * halfWidth);
     ctx.moveTo(x1 + nx * halfWidth, y1 + ny * halfWidth);
     ctx.lineTo(ex + nx * halfWidth, ey + ny * halfWidth);
-    ctx.strokeStyle = isWhite ? "rgba(15, 23, 42, 0.34)" : "rgba(0, 0, 0, 0.55)";
-    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = isWhite ? "rgba(15, 23, 42, 0.28)" : "rgba(0, 0, 0, 0.48)";
+    ctx.lineWidth = 0.62;
     ctx.stroke();
+  }
+
+  // Integer-aligned supersampled HiDPI DPR for ultra-smooth 3D crystal anti-aliasing on all monitors
+  function getCrisp3DDpr(cssW, cssH) {
+    const sysDpr = window.devicePixelRatio || 1;
+    const maxDim = Math.max(1, cssW || 720, cssH || 445);
+    const safeCap = Math.max(2, Math.floor(4096 / maxDim));
+    let target;
+    if (sysDpr <= 1.05) target = 3.0;           // 3x3 exact integer SSAA on 1.0x displays (9x pixels)
+    else if (sysDpr < 1.85) target = sysDpr * 2; // 2x2 physical-aligned SSAA (2.5x on 1.25x, 3.0x on 1.5x)
+    else target = Math.max(3.0, sysDpr);         // >=3x ultra-crisp on 2x+ Retina/4K
+    return Math.min(safeCap, Number(target.toFixed(3)));
   }
 
   // ---- Exact CastAn 3D Cylindrical VESTA Axis Triad ----
@@ -794,6 +823,8 @@
     function renderToContext(ctx, width, height, dpr) {
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
@@ -1116,10 +1147,8 @@
             ctx.stroke();
           }
 
-          // Exact CastAn Pre-Cached 96x96 Glossy Phong Sphere Sprite!
-          const sprite = getCachedSphereSprite(a.color, state.showSelDyn && a.fixed);
-          const drawR = a.radius * (48 / 42);
-          ctx.drawImage(sprite, a.sx - drawR, a.sy - drawR, drawR * 2, drawR * 2);
+          // Ultra-Fine 256x256 Glossy Phong Sphere (or direct vector at high zoom/4x HD)
+          drawCrispAtomSphere(ctx, a.sx, a.sy, a.radius, a.color, state.showSelDyn && a.fixed, dpr);
 
           // Magnetic Spin Arrow (exact CastAn styling)
           if (state.showSpins && Math.abs(a.mag) >= 0.04) {
@@ -1250,7 +1279,7 @@
       const parent = canvasEl.parentElement;
       const cssW = Math.max(240, Math.round(parent?.clientWidth || canvasEl.clientWidth || 720));
       const cssH = Math.max(240, Math.round(parent?.clientHeight || canvasEl.clientHeight || 445));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const dpr = getCrisp3DDpr(cssW, cssH);
       const pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
       if (canvasEl.width !== pw || canvasEl.height !== ph) {
         canvasEl.width = pw;
@@ -1407,7 +1436,7 @@
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { state._fitScaleKey = ""; scheduleRender(); }) : null;
     if (ro && canvasEl.parentElement) ro.observe(canvasEl.parentElement);
 
-    function renderHDBlob(scale = 3) {
+    function renderHDBlob(scale = 4) {
       return new Promise(resolve => {
         const parent = canvasEl.parentElement;
         const w = Math.max(720, Math.round(parent?.clientWidth || canvasEl.clientWidth || 900));

@@ -2448,19 +2448,19 @@
       document.querySelectorAll(`#${pfx}-ticks .vesta-tick-btn`).forEach(b => b.classList.toggle("active", Math.abs(parseFloat(b.dataset.val) - v) < 0.03));
     },
     copy3DHD: async () => {
-      const blob = await STATE.viewer?.renderHDBlob(3);
+      const blob = await STATE.viewer?.renderHDBlob(4);
       if (!blob) return;
       try {
         if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          toast("📋 Copied High-Res 3D Structure to clipboard!", "success");
+          toast("📋 Copied Ultra-HD 4× 3D Structure to clipboard!", "success");
           return;
         }
       } catch (_) {}
       global.VASPAN_PLOTS.downloadBlob(blob, "VaspAn_3D_Structure.png");
     },
     export3DPNG: async () => {
-      const blob = await STATE.viewer?.renderHDBlob(3);
+      const blob = await STATE.viewer?.renderHDBlob(4);
       if (blob) global.VASPAN_PLOTS.downloadBlob(blob, `VaspAn_3D_${STATE.dataset?.formula || "Crystal"}.png`);
     },
     undo: () => {
