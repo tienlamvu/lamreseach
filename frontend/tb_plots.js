@@ -1,26 +1,29 @@
 // ============================================================================
-// Tight-Binding Suite — Publication-Grade Interactive Canvas & SVG Plot Engine
-// Module: tb_plots.js (v403, Phase 1)
+// Tight-Binding Suite — Unified CastAn/VaspAn-Parity Plot, Zoom & Copy Engine
+// Module: tb_plots.js (v404)
 //
-// Renderers:
-//  1. renderLattice3D  — Interactive 3D Real-Space Lattice + Hopping Bonds +
-//                        Unit Cell + Toggleable Reciprocal 1st Brillouin Zone
-//  2. renderBandPlot   — Band Structure (Standard / Orbital Fat / Sublattice /
-//                        Spin <Sx,Sy,Sz> diverging colormap) + Band+DOS Split +
-//                        VBM/CBM Gap Arrow + Clickable Effective Mass Parabola
-//  3. render2DSurface  — 2D BZ Heatmap + Wigner-Seitz 1st BZ Polygon + Marching
-//                        Squares Fermi Contours + Spin-Texture Quiver + 3D Mesh
-//  4. renderDosPlot    — Total DOS + Orbital PDOS + E_F + van Hove Peaks
-//  5. Full Export Engine: Copy Full HD PNG, Export 300/600 DPI PNG, True Vector
-//                        SVG (Band & DOS), and Origin-ready CSV/DAT
+// Full CastAn/VaspAn Interactive Parity on EVERY Tight-Binding Plot Canvas:
+//   • Left-click drag (2D plots): Rubber-Band Box-Zoom with live coordinate badge
+//     (On Band Structure: short click <5px snaps & fits parabolic Effective Mass m*)
+//   • Ctrl + Mouse Wheel: Smooth cursor-anchored exponential zoom (never hijacks page scroll)
+//   • Middle-click drag OR Shift + Left-drag: Smooth 60fps 2D Pan
+//   • Double-click: Instant Reset Zoom to 100%
+//   • Hover live coordinate readout + Zoomed badge + Per-card ＋ / － / ↺ / 🏷️ / 📋 HD / 📊 Data
+//   • Universal Right-Click Context Menu on EVERY canvas:
+//       Copy Full Image (300–600 DPI PNG), Copy Numerical Data (TSV — Origin/Excel),
+//       Save High-Res PNG, Save Vector SVG, Export CSV, Zoom In/Out/Reset,
+//       Show/Hide Legend, Plot Format & DPI Quality...
+//   • Copy Combined Pair HD (composite 2D BZ + DOS publication figure to clipboard)
+//   • 4 Publication Presets matching CastAn & VaspAn: Journal (TNR), Nature/ACS,
+//     Presentation, and Origin Grid.
 // ============================================================================
 
 (function (global) {
   "use strict";
 
   const ORB_PALETTE = [
-    "#c2410c", "#0f766e", "#1d4ed8", "#7c3aed", "#b45309",
-    "#0e7490", "#be123c", "#4d7c0f", "#4338ca", "#0369a1"
+    "#b45309", "#0f766e", "#1d4ed8", "#7c3aed", "#dc2626",
+    "#0284c7", "#15803d", "#c2410c", "#4338ca", "#0369a1"
   ];
 
   const CPK_COLORS = {
@@ -30,44 +33,77 @@
     As: "#6366f1", Fe: "#c2410c", Co: "#1d4ed8", Ni: "#15803d", X: "#64748b"
   };
 
-  const DEFAULT_FORMAT = {
-    fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-    fontSize: 12,
-    titleSize: 13,
-    lineWidth: 2.1,
-    axisWidth: 1.2,
-    showGrid: true,
-    showLegend: true,
-    showFermi: true,
-    showGapBadge: true,
+  // Identical Publication Plot Style Schema to CastAn & VaspAn
+  const PLOT_STYLE = {
+    font: '"Times New Roman", Times, Georgia, serif',
+    titleSize: 14,
+    axisSize: 13,
+    tickSize: 12,
+    legendSize: 11,
+    dpiScale: 4,      // 3 = 300 DPI, 4 = 400 DPI, 6 = 600 DPI
+    boldAxes: true,
+    borderW: 1.8,
+    lineW: 1.9,
+    tickDir: "in",    // in | out | none
+    grid: "subtle",   // off | subtle | normal
+    ink: "#000000",
     bgColor: "#ffffff",
     bandColor: "#0f766e",
-    efColor: "#c2410c",
-    colormap: "viridis"
+    efColor: "#b45309",
+    colormap: "viridis",
+    showFermi: true,
+    showGapBadge: true
   };
 
-  // ---- Colormaps (0..1 -> [r,g,b]) ----
-  const CMAP_STOPS = {
-    viridis: [
-      [0.00, 68, 1, 84], [0.25, 59, 82, 139], [0.50, 33, 145, 140],
-      [0.75, 94, 201, 98], [1.00, 253, 231, 37]
-    ],
-    plasma: [
-      [0.00, 13, 8, 135], [0.25, 126, 3, 168], [0.50, 204, 71, 120],
-      [0.75, 248, 149, 64], [1.00, 240, 249, 33]
-    ],
-    inferno: [
-      [0.00, 0, 0, 4], [0.25, 87, 16, 110], [0.50, 188, 55, 84],
-      [0.75, 249, 142, 9], [1.00, 252, 255, 164]
-    ],
-    coolwarm: [
-      [0.00, 37, 99, 235], [0.25, 147, 197, 253], [0.50, 241, 245, 249],
-      [0.75, 252, 165, 165], [1.00, 194, 41, 12]
-    ],
-    amber: [
-      [0.00, 30, 41, 59], [0.33, 15, 118, 110], [0.66, 217, 119, 6], [1.00, 254, 243, 199]
-    ]
+  const PRESETS = {
+    journal_tnr:  { font: '"Times New Roman", Times, Georgia, serif', titleSize: 14, axisSize: 13, tickSize: 12, legendSize: 11, dpiScale: 4, boldAxes: true, borderW: 1.8, lineW: 1.9, tickDir: "in",  grid: "off",    ink: "#000000" },
+    acs_arial:    { font: "Arial, Helvetica, sans-serif",              titleSize: 13, axisSize: 12, tickSize: 11, legendSize: 10.5, dpiScale: 6, boldAxes: true, borderW: 1.6, lineW: 1.8, tickDir: "in",  grid: "off",    ink: "#000000" },
+    presentation: { font: 'Calibri, "Segoe UI", sans-serif',           titleSize: 16, axisSize: 14, tickSize: 13, legendSize: 12, dpiScale: 4, boldAxes: true, borderW: 2.2, lineW: 2.4, tickDir: "out", grid: "subtle", ink: "#1e293b" },
+    origin_grid:  { font: "Arial, Helvetica, sans-serif",              titleSize: 14, axisSize: 13, tickSize: 12, legendSize: 11, dpiScale: 4, boldAxes: true, borderW: 1.8, lineW: 2.0, tickDir: "in",  grid: "normal", ink: "#000000" }
   };
+
+  // Per-Canvas Registries (exact VASPAN_PLOTS pattern)
+  const LEGEND_VIS = new Map();
+  const VIEW_BOUNDS = new Map();
+  const RENDERERS = new Map();
+  const EXPORT_DATA = new Map();
+  const PLOT_META = new Map();
+  const HOVER_STATE = new Map();
+  const CLICK_CALLBACKS = new Map();
+  const ORBIT_HANDLERS = new Map();
+  const VECTOR_SVG_GEN = new Map();
+
+  // ---- Colormaps ----
+  const CMAP_STOPS = {
+    viridis:  [[0, 68, 1, 84], [0.25, 59, 82, 139], [0.5, 33, 145, 140], [0.75, 94, 201, 98], [1, 253, 231, 37]],
+    plasma:   [[0, 13, 8, 135], [0.25, 126, 3, 168], [0.5, 204, 71, 120], [0.75, 248, 149, 64], [1, 240, 249, 33]],
+    inferno:  [[0, 0, 0, 4], [0.25, 87, 16, 110], [0.5, 188, 55, 84], [0.75, 249, 142, 9], [1, 252, 255, 164]],
+    coolwarm: [[0, 37, 99, 235], [0.25, 147, 197, 253], [0.5, 241, 245, 249], [0.75, 252, 165, 165], [1, 194, 41, 12]],
+    amber:    [[0, 30, 41, 59], [0.33, 15, 118, 110], [0.66, 217, 119, 6], [1, 254, 243, 199]]
+  };
+
+  function _esc(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function _toast(msg, type = "info") {
+    if (typeof global.showToast === "function") { global.showToast(msg, type); return; }
+    const el = document.getElementById("tb-status-msg");
+    if (el) { el.textContent = msg; setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 3000); }
+  }
+
+  function _fmtCoord(v) {
+    if (!Number.isFinite(v)) return "0";
+    if (Math.abs(v) < 1e-9) return "0";
+    if (Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2) return v.toExponential(2);
+    return Number(v.toFixed(3)).toString();
+  }
+
+  function fmtNum(v, dec = 2) {
+    if (!Number.isFinite(v)) return "—";
+    if (Math.abs(v) < 1e-10) return (0).toFixed(dec);
+    return Number(v).toFixed(dec);
+  }
 
   function sampleColormap(name, t) {
     const stops = CMAP_STOPS[name] || CMAP_STOPS.viridis;
@@ -87,20 +123,12 @@
   }
 
   function spinColorCss(sVal) {
-    // Diverging Red (+1) — Neutral Slate (0) — Blue (-1)
     const s = Math.max(-1, Math.min(1, Number(sVal) || 0));
     if (s >= 0) {
-      const r = Math.round(148 + s * (205 - 148));
-      const g = Math.round(163 + s * (42 - 163));
-      const b = Math.round(184 + s * (28 - 184));
-      return `rgb(${r},${g},${b})`;
-    } else {
-      const u = -s;
-      const r = Math.round(148 + u * (29 - 148));
-      const g = Math.round(163 + u * (78 - 163));
-      const b = Math.round(184 + u * (216 - 184));
-      return `rgb(${r},${g},${b})`;
+      return `rgb(${Math.round(148 + s * 57)},${Math.round(163 - s * 121)},${Math.round(184 - s * 156)})`;
     }
+    const u = -s;
+    return `rgb(${Math.round(148 - u * 119)},${Math.round(163 - u * 85)},${Math.round(184 + u * 32)})`;
   }
 
   function niceTicks(minV, maxV, maxTicks = 6) {
@@ -118,1056 +146,1369 @@
     return ticks;
   }
 
-  function fmtNum(v, dec = 2) {
-    if (!Number.isFinite(v)) return "—";
-    if (Math.abs(v) < 1e-10) return (0).toFixed(dec);
-    return Number(v).toFixed(dec);
-  }
-
-  function prepareCanvas(canvas, cssW, cssH, scaleOverride) {
-    const dpr = scaleOverride || Math.max(2, Math.min(3, window.devicePixelRatio || 2));
-    const w = Math.max(120, Math.round(cssW || canvas.clientWidth || 640));
-    const h = Math.max(120, Math.round(cssH || canvas.clientHeight || 400));
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    return { ctx, w, h, dpr };
-  }
-
-  // ---- 3D Rotation Helpers ----
   function rot3D(pt, yaw, pitch) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const x1 = pt[0] * cy - pt[1] * sy;
     const y1 = pt[0] * sy + pt[1] * cy;
     const z1 = pt[2];
-    const y2 = y1 * cp - z1 * sp;
-    const z2 = y1 * sp + z1 * cp;
-    return [x1, y2, z2];
+    return [x1, y1 * cp - z1 * sp, y1 * sp + z1 * cp];
   }
 
-  // ==========================================================================
-  // 1. 3D Real-Space Lattice & Hopping Bonds + 1st Brillouin Zone Viewer
-  // ==========================================================================
-  function renderLattice3D(canvas, compiled, viewState, opts = {}) {
-    if (!canvas || !compiled) return;
-    const fmt = Object.assign({}, DEFAULT_FORMAT, opts.format || {});
-    const { ctx, w, h } = prepareCanvas(canvas, opts.w, opts.h, opts.scaleOverride);
-    const mode = viewState.mode || "real"; // "real" | "bz"
-    const yaw = viewState.yaw ?? 0.52;
-    const pitch = viewState.pitch ?? 0.68;
-    const zoom = viewState.zoom ?? 1.0;
+  // ---- Legend, Presets & Redraw Management ----
+  function isLegendVisible(canvasId) {
+    return LEGEND_VIS.has(canvasId) ? LEGEND_VIS.get(canvasId) : true;
+  }
 
-    // Background
-    ctx.fillStyle = fmt.bgColor;
-    ctx.fillRect(0, 0, w, h);
+  function toggleLegend(canvasId) {
+    const next = !isLegendVisible(canvasId);
+    LEGEND_VIS.set(canvasId, next);
+    document.querySelectorAll(`[data-tb-legend="${canvasId}"]`).forEach(b => b.classList.toggle("is-on", next));
+    redrawCanvas(canvasId);
+    return next;
+  }
 
-    if (mode === "bz") {
-      renderBrillouinZone3D(ctx, w, h, compiled, viewState, opts, fmt);
-      return;
+  function applyPreset(key) {
+    const p = PRESETS[key];
+    if (!p) return;
+    Object.assign(PLOT_STYLE, p);
+    redrawAll();
+  }
+
+  function redrawCanvas(canvasId) {
+    const fn = RENDERERS.get(canvasId);
+    const cv = document.getElementById(canvasId);
+    if (!fn || !cv) return;
+    const rect = cv.getBoundingClientRect();
+    const w = Math.max(260, Math.round(rect.width || cv.clientWidth || 640));
+    const h = Math.max(200, Math.round(rect.height || cv.clientHeight || 380));
+    const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 2));
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
     }
+    const ctx = cv.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    fn(ctx, w, h, dpr, false);
+    updateZoomPill(canvasId);
+  }
 
-    const P = global.TB_PHYSICS;
-    const A = compiled.A;
-    const dim = compiled.dim;
-    const nx = dim >= 1 ? (dim === 3 ? 2 : 3) : 1;
-    const ny = dim >= 2 ? (dim === 3 ? 2 : 3) : 1;
-    const nz = dim === 3 ? 2 : 1;
-
-    // Generate supercell atoms for crystal context
-    const atoms = [];
-    const atomLookup = new Map();
-    const ox = (nx - 1) / 2, oy = (ny - 1) / 2, oz = (nz - 1) / 2;
-    for (let ix = 0; ix < nx; ix++) {
-      for (let iy = 0; iy < ny; iy++) {
-        for (let iz = 0; iz < nz; iz++) {
-          const R = P.fracToCart(A, [ix - ox, iy - oy, iz - oz]);
-          compiled.sites.forEach((s, si) => {
-            const pos = [R[0] + s.pos[0], R[1] + s.pos[1], R[2] + s.pos[2]];
-            const inHome = (ix === Math.floor(nx / 2) && iy === Math.floor(ny / 2) && iz === Math.floor(nz / 2));
-            const item = { pos, species: s.species, label: s.label, sub: s.sublattice, inHome, si, cell: [ix, iy, iz] };
-            atoms.push(item);
-            atomLookup.set(`${ix}_${iy}_${iz}_${si}`, item);
-          });
-        }
-      }
-    }
-
-    // Center coordinates
-    let cx = 0, cy = 0, cz = 0;
-    atoms.forEach(a => { cx += a.pos[0]; cy += a.pos[1]; cz += a.pos[2]; });
-    if (atoms.length) { cx /= atoms.length; cy /= atoms.length; cz /= atoms.length; }
-
-    let maxR = 1.5;
-    atoms.forEach(a => {
-      const r = Math.hypot(a.pos[0] - cx, a.pos[1] - cy, a.pos[2] - cz);
-      if (r > maxR) maxR = r;
+  function redrawAll() {
+    RENDERERS.forEach((_, id) => {
+      const cv = document.getElementById(id);
+      if (cv && cv.offsetParent !== null) redrawCanvas(id);
     });
-    const baseScale = (Math.min(w, h) * 0.36 / maxR) * zoom;
-    const proj = (pt) => {
-      const r = rot3D([pt[0] - cx, pt[1] - cy, pt[2] - cz], yaw, pitch);
-      return { x: w * 0.5 + r[0] * baseScale, y: h * 0.52 - r[2] * baseScale, depth: r[1] };
+  }
+
+  function updateZoomPill(canvasId) {
+    const vb = VIEW_BOUNDS.get(canvasId);
+    const pill = document.getElementById(`${canvasId}-zoom-badge`);
+    if (!pill) return;
+    const orb = ORBIT_HANDLERS.get(canvasId);
+    const zoomed = Boolean((vb && vb.userZoomed) || (orb && orb.isZoomed && orb.isZoomed()));
+    pill.style.display = zoomed ? "inline-flex" : "none";
+  }
+
+  // ---- Universal Right-Click Context Menu (exact CastAn / VaspAn parity) ----
+  let _activeCtxMenu = null;
+  function hideContextMenu() {
+    if (_activeCtxMenu) _activeCtxMenu.style.display = "none";
+  }
+
+  function showContextMenu(canvasId, clientX, clientY) {
+    const meta = PLOT_META.get(canvasId) || { title: "Tight-Binding Figure", filename: "TB_Figure" };
+    const dpi = Math.round((PLOT_STYLE.dpiScale || 4) * 100);
+    const legOn = isLegendVisible(canvasId);
+    const vb = VIEW_BOUNDS.get(canvasId);
+    const isZoomed = Boolean(vb && vb.userZoomed);
+
+    if (!_activeCtxMenu) {
+      const m = document.createElement("div");
+      m.id = "tb-plot-ctx-menu";
+      m.className = "vaspan-plot-ctx-menu";
+      document.body.appendChild(m);
+      document.addEventListener("click", hideContextMenu);
+      document.addEventListener("keydown", ev => { if (ev.key === "Escape") hideContextMenu(); });
+      window.addEventListener("scroll", hideContextMenu, true);
+      _activeCtxMenu = m;
+    }
+
+    const safeId = _esc(canvasId);
+    const safeTitle = _esc(meta.title).replace(/'/g, "\\'");
+    const safeFile = _esc(meta.filename).replace(/'/g, "\\'");
+
+    _activeCtxMenu.innerHTML = `
+      <div class="vp-ctx-hdr">${_esc(meta.title)} • ${dpi} DPI</div>
+      <button type="button" class="vp-ctx-btn vp-ctx-accent" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.copyCanvasHD('${safeId}', '${safeTitle}')">📋 Copy Full Image (${dpi} DPI PNG)</button>
+      <button type="button" class="vp-ctx-btn vp-ctx-accent" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.copyPlotDataTSV('${safeId}')">📊 Copy Numerical Data (TSV — Origin/Excel)</button>
+      <div class="vp-ctx-sep"></div>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.exportCanvasPNG('${safeId}', '${safeFile}.png')">💾 Save High-Res PNG (${dpi} DPI)</button>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.exportCanvasSVG('${safeId}', '${safeFile}.svg')">📐 Save Vector SVG</button>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.exportPlotCSV('${safeId}', '${safeFile}.csv')">📄 Export Data CSV</button>
+      <div class="vp-ctx-sep"></div>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.zoomByFactor('${safeId}', 0.72)">🔍 Zoom In (+35%)</button>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.zoomByFactor('${safeId}', 1.38)">🔎 Zoom Out (−35%)</button>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.resetZoom('${safeId}')">↺ Reset Zoom${isZoomed ? " (Active)" : " (100%)"}</button>
+      <div class="vp-ctx-sep"></div>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); TB_PLOTS.toggleLegend('${safeId}')">🏷️ ${legOn ? "Hide Plot Legend" : "Show Plot Legend"}</button>
+      <button type="button" class="vp-ctx-btn" onclick="TB_PLOTS.hideContextMenu(); if(window.TB_STUDIO) TB_STUDIO.togglePlotStyleBar(true)">🎨 Plot Format &amp; DPI Quality...</button>
+    `;
+
+    _activeCtxMenu.style.display = "block";
+    const mw = _activeCtxMenu.offsetWidth || 275;
+    const mh = _activeCtxMenu.offsetHeight || 295;
+    _activeCtxMenu.style.left = `${Math.min(window.innerWidth - mw - 10, Math.max(8, clientX))}px`;
+    _activeCtxMenu.style.top = `${Math.min(window.innerHeight - mh - 10, Math.max(8, clientY))}px`;
+  }
+
+  // ---- Universal Interactive Viewport Engine (Box-Zoom, Ctrl+Wheel, Pan, DblClick Reset, Context Menu, 3D Orbit) ----
+  function attachInteractiveControls(canvasId) {
+    const cv = document.getElementById(canvasId);
+    if (!cv || cv.dataset.tbInteractBound) return;
+    cv.dataset.tbInteractBound = "1";
+    cv.title = "Drag to Box-Zoom • Ctrl+Wheel to Zoom • Shift+Drag or Middle-Drag to Pan • Double-click to Reset • Right-click to Copy Image / TSV Data";
+
+    let drag = null;
+    let marqueeEl = null;
+    let badgeEl = null;
+    let rafId = 0;
+
+    const scheduleRedraw = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => { rafId = 0; redrawCanvas(canvasId); });
     };
 
-    // Draw unit cell wireframe (home cell)
-    const homeOrigin = P.fracToCart(A, [Math.floor(nx / 2) - ox, Math.floor(ny / 2) - oy, Math.floor(nz / 2) - oz]);
-    const cellCorners = [];
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
-      const v = P.fracToCart(A, [i, j, dim === 3 ? k : 0]);
-      cellCorners.push(proj([homeOrigin[0] + v[0], homeOrigin[1] + v[1], homeOrigin[2] + v[2]]));
-    }
-    const edges = dim === 1 ? [[0, 4]]
-      : dim === 2 ? [[0, 4], [4, 6], [6, 2], [2, 0]]
-      : [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
-    ctx.save();
-    ctx.strokeStyle = "rgba(180, 83, 9, 0.45)";
-    ctx.lineWidth = 1.3;
-    ctx.setLineDash([4, 3]);
-    edges.forEach(([u, v]) => {
-      ctx.beginPath();
-      ctx.moveTo(cellCorners[u].x, cellCorners[u].y);
-      ctx.lineTo(cellCorners[v].x, cellCorners[v].y);
-      ctx.stroke();
+    const cleanupDrag = () => {
+      if (marqueeEl) { marqueeEl.remove(); marqueeEl = null; }
+      if (badgeEl) { badgeEl.remove(); badgeEl = null; }
+      document.body.style.userSelect = "";
+      const orb = ORBIT_HANDLERS.get(canvasId);
+      cv.style.cursor = (orb && orb.is3D()) ? "grab" : "crosshair";
+      drag = null;
+    };
+
+    cv.addEventListener("contextmenu", ev => {
+      ev.preventDefault();
+      showContextMenu(canvasId, ev.clientX, ev.clientY);
     });
-    ctx.restore();
 
-    // Collect unique hopping bonds from compiled terms (color by shell length!)
-    const bondMap = new Map();
-    const distSet = [];
-    for (let i = 0; i < compiled.M; i++) {
-      const a = compiled.tA[i], b = compiled.tB[i];
-      if (a >= compiled.nOrb || b >= compiled.nOrb) continue;
-      const dx = compiled.tDx[i], dy = compiled.tDy[i], dz = compiled.tDz[i];
-      const d = Math.hypot(dx, dy, dz);
-      if (d < 1e-4) continue;
-      const mag = Math.hypot(compiled.tRe[i], compiled.tIm[i]);
-      if (mag < 1e-6) continue;
-      const siA = compiled.orbitals[a].siteIdx;
-      const siB = compiled.orbitals[b].siteIdx;
-      const key = `${siA}_${siB}_${dx.toFixed(3)}_${dy.toFixed(3)}_${dz.toFixed(3)}`;
-      if (!bondMap.has(key) || mag > bondMap.get(key).mag) {
-        bondMap.set(key, { siA, siB, dx, dy, dz, d, mag, hasIm: Math.abs(compiled.tIm[i]) > 1e-5 });
+    cv.addEventListener("auxclick", ev => {
+      if (ev.button === 1) ev.preventDefault();
+    });
+
+    // 1. Ctrl + Wheel on 2D XY/Heatmap plots (never hijacks normal page scroll!), direct Wheel on 3D Orbit views
+    cv.addEventListener("wheel", ev => {
+      const orb = ORBIT_HANDLERS.get(canvasId);
+      if (orb && orb.is3D()) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        orb.zoom(ev.deltaY > 0 ? 1.12 : 0.89);
+        scheduleRedraw();
+        return;
       }
-      if (!distSet.some(x => Math.abs(x - d) < 0.08)) distSet.push(d);
-    }
-    distSet.sort((u, v) => u - v);
+      const vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || vb.disableZoom) return;
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      ev.stopPropagation();
 
-    // Build painter's list of bonds & atoms
-    const drawList = [];
-    const shellColors = ["#0f766e", "#c2410c", "#6366f1", "#a16207"];
-    const bonds = Array.from(bondMap.values());
+      const rect = cv.getBoundingClientRect();
+      const mx = ev.clientX - rect.left;
+      const my = ev.clientY - rect.top;
+      const fx = Math.max(0, Math.min(1, (mx - vb.padL) / Math.max(1, vb.plotW)));
+      const fy = Math.max(0, Math.min(1, 1 - (my - vb.padT) / Math.max(1, vb.plotH)));
+      const dy = Math.max(-180, Math.min(180, ev.deltaY));
+      const scale = Math.exp(dy * 0.0022);
 
-    // Render bonds across all displayed cells
-    for (let ix = 0; ix < nx; ix++) {
-      for (let iy = 0; iy < ny; iy++) {
-        for (let iz = 0; iz < nz; iz++) {
-          const inHome = (ix === Math.floor(nx / 2) && iy === Math.floor(ny / 2) && iz === Math.floor(nz / 2));
-          bonds.forEach(bd => {
-            const shellIdx = distSet.findIndex(x => Math.abs(x - bd.d) < 0.08);
-            if (shellIdx > 1 && !inHome) return; // keep NNN clean on home cell
-            const atomA = atomLookup.get(`${ix}_${iy}_${iz}_${bd.siA}`);
-            if (!atomA) return;
-            const pA = atomA.pos;
-            const pB = [pA[0] + bd.dx, pA[1] + bd.dy, pA[2] + bd.dz];
-            // Check pB lies near our displayed cluster
-            if (Math.hypot(pB[0] - cx, pB[1] - cy, pB[2] - cz) > maxR * 1.38) return;
-            const qA = proj(pA), qB = proj(pB);
-            drawList.push({
-              kind: "bond",
-              depth: 0.5 * (qA.depth + qB.depth),
-              qA, qB,
-              color: shellColors[Math.min(shellIdx, shellColors.length - 1)],
-              width: shellIdx === 0 ? (inHome ? 2.6 : 1.7) : 1.4,
-              dashed: shellIdx > 0 || bd.hasIm,
-              alpha: inHome ? 0.92 : 0.45
-            });
-          });
+      const oldSX = vb.xMax - vb.xMin;
+      const oldSY = vb.yMax - vb.yMin;
+      const baseSX = Math.max(1e-9, vb.baseXMax - vb.baseXMin);
+      const baseSY = Math.max(1e-9, vb.baseYMax - vb.baseYMin);
+      const newSX = Math.max(baseSX * 0.005, Math.min(baseSX * 10, oldSX * scale));
+      const newSY = Math.max(baseSY * 0.005, Math.min(baseSY * 10, oldSY * scale));
+      const ancX = vb.xMin + fx * oldSX;
+      const ancY = vb.yMin + fy * oldSY;
+      vb.xMin = ancX - fx * newSX; vb.xMax = vb.xMin + newSX;
+      vb.yMin = ancY - fy * newSY; vb.yMax = vb.yMin + newSY;
+      vb.userZoomed = true;
+      scheduleRedraw();
+    }, { passive: false });
+
+    // 2. Mousedown: 3D Orbit OR 2D Pan (Middle / Shift+Left) OR 2D Rubber-Band Box-Zoom (Left)
+    cv.addEventListener("mousedown", ev => {
+      if (ev.button !== 0 && ev.button !== 1) return;
+      if (ev.button === 0 && (ev.ctrlKey || ev.altKey || ev.metaKey)) return;
+
+      const orb = ORBIT_HANDLERS.get(canvasId);
+      if (orb && orb.is3D()) {
+        ev.preventDefault();
+        cv.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
+        drag = { mode: "orbit", pan: ev.button === 1 || ev.shiftKey, lastX: ev.clientX, lastY: ev.clientY };
+        return;
+      }
+
+      const vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || vb.disableZoom) return;
+      const rect = cv.getBoundingClientRect();
+      const mx = ev.clientX - rect.left;
+      const my = ev.clientY - rect.top;
+      const inBox = mx >= vb.padL - 8 && mx <= vb.padL + vb.plotW + 8 && my >= vb.padT - 8 && my <= vb.padT + vb.plotH + 8;
+      if (!inBox) return;
+
+      if (ev.button === 1 || (ev.button === 0 && ev.shiftKey)) {
+        ev.preventDefault();
+        cv.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
+        drag = {
+          mode: "pan",
+          startX: ev.clientX, startY: ev.clientY,
+          xMin: vb.xMin, xMax: vb.xMax, yMin: vb.yMin, yMax: vb.yMax
+        };
+      } else if (ev.button === 0) {
+        drag = {
+          mode: "box",
+          active: false,
+          startX: ev.clientX, startY: ev.clientY,
+          curX: ev.clientX, curY: ev.clientY,
+          localX: mx, localY: my,
+          boxLeft: rect.left + vb.padL,
+          boxTop: rect.top + vb.padT,
+          boxW: vb.plotW,
+          boxH: vb.plotH,
+          xMin: vb.xMin, xMax: vb.xMax, yMin: vb.yMin, yMax: vb.yMax
+        };
+      }
+    });
+
+    // Hover coordinate readout
+    cv.addEventListener("mousemove", ev => {
+      if (drag) return;
+      const orb = ORBIT_HANDLERS.get(canvasId);
+      if (orb && orb.is3D()) return;
+      const vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || vb.disableZoom) return;
+      const rect = cv.getBoundingClientRect();
+      const mx = ev.clientX - rect.left;
+      const my = ev.clientY - rect.top;
+      const readEl = document.getElementById(`${canvasId}-coord-readout`);
+      if (mx >= vb.padL && mx <= vb.padL + vb.plotW && my >= vb.padT && my <= vb.padT + vb.plotH) {
+        const fx = (mx - vb.padL) / Math.max(1, vb.plotW);
+        const fy = 1 - (my - vb.padT) / Math.max(1, vb.plotH);
+        const xv = vb.xMin + fx * (vb.xMax - vb.xMin);
+        const yv = vb.yMin + fy * (vb.yMax - vb.yMin);
+        HOVER_STATE.set(canvasId, { x: xv, y: yv, px: mx, py: my });
+        if (readEl) {
+          const xl = vb.xShort || "x", yl = vb.yShort || "y";
+          let extra = "";
+          if (typeof vb.sampleAt === "function") {
+            const zVal = vb.sampleAt(xv, yv);
+            if (zVal != null && Number.isFinite(zVal)) extra = `  E: ${_fmtCoord(zVal)} eV`;
+          }
+          readEl.textContent = `${xl}: ${_fmtCoord(xv)}  ${yl}: ${_fmtCoord(yv)}${extra}`;
         }
-      }
-    }
-
-    atoms.forEach(at => {
-      const q = proj(at.pos);
-      drawList.push({
-        kind: "atom",
-        depth: q.depth,
-        q,
-        color: CPK_COLORS[at.species] || ORB_PALETTE[at.si % ORB_PALETTE.length],
-        r: (at.inHome ? 11.5 : 8.5) * Math.max(0.75, Math.min(1.4, zoom)),
-        label: at.inHome ? at.label : "",
-        inHome: at.inHome
-      });
-    });
-
-    // Sort back-to-front (smaller depth first)
-    drawList.sort((a, b) => a.depth - b.depth);
-
-    drawList.forEach(item => {
-      if (item.kind === "bond") {
-        ctx.save();
-        ctx.globalAlpha = item.alpha;
-        ctx.strokeStyle = item.color;
-        ctx.lineWidth = item.width;
-        if (item.dashed) ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(item.qA.x, item.qA.y);
-        ctx.lineTo(item.qB.x, item.qB.y);
-        ctx.stroke();
-        ctx.restore();
       } else {
-        const { x, y } = item.q;
-        const r = item.r;
-        const grad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, r * 0.12, x, y, r);
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.35, item.color);
-        grad.addColorStop(1, "#0f172a");
-        ctx.save();
-        ctx.globalAlpha = item.inHome ? 1.0 : 0.72;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = item.inHome ? "#1e293b" : "rgba(30,41,59,0.45)";
-        ctx.lineWidth = item.inHome ? 1.2 : 0.8;
-        ctx.stroke();
-        if (item.label) {
-          ctx.fillStyle = "#1e293b";
-          ctx.font = `600 10.5px ${fmt.fontFamily}`;
-          ctx.textAlign = "center";
-          ctx.fillText(item.label, x, y - r - 4);
-        }
-        ctx.restore();
+        HOVER_STATE.delete(canvasId);
+        if (readEl) readEl.textContent = "";
       }
     });
 
-    // Lattice basis vectors mini-compass (bottom-left)
-    const compassO = [38, h - 34];
-    const axisColors = ["#dc2626", "#16a34a", "#2563eb"];
-    const axisLabels = ["a₁", "a₂", "a₃"];
-    for (let ax = 0; ax < Math.min(3, dim === 1 ? 1 : 3); ax++) {
-      const v = A[ax];
-      const len = Math.hypot(v[0], v[1], v[2]) || 1;
-      const rv = rot3D([v[0] / len, v[1] / len, v[2] / len], yaw, pitch);
-      const ex = compassO[0] + rv[0] * 24;
-      const ey = compassO[1] - rv[2] * 24;
-      ctx.strokeStyle = axisColors[ax];
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(compassO[0], compassO[1]);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-      ctx.fillStyle = axisColors[ax];
-      ctx.font = `700 10px ${fmt.fontFamily}`;
-      ctx.textAlign = "center";
-      ctx.fillText(axisLabels[ax], ex + (ex - compassO[0]) * 0.35, ey + (ey - compassO[1]) * 0.35 + 3);
-    }
+    cv.addEventListener("mouseleave", () => {
+      HOVER_STATE.delete(canvasId);
+      const readEl = document.getElementById(`${canvasId}-coord-readout`);
+      if (readEl) readEl.textContent = "";
+    });
 
-    // Legend badge top-left
-    ctx.fillStyle = "rgba(255,252,247,0.9)";
-    ctx.strokeStyle = "#e7dfd3";
-    ctx.lineWidth = 1;
-    const legH = 22;
-    ctx.beginPath();
-    ctx.roundRect(10, 10, Math.min(w - 20, 275), legH, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 11px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.fillText(`Real-space lattice (${dim}D) • ${compiled.sites.length} site${compiled.sites.length > 1 ? "s" : ""} • ${distSet.length} shell${distSet.length !== 1 ? "s" : ""}`, 18, 25);
+    window.addEventListener("mousemove", ev => {
+      if (!drag) return;
+      if (drag.mode === "orbit") {
+        const orb = ORBIT_HANDLERS.get(canvasId);
+        if (!orb) return cleanupDrag();
+        const dx = ev.clientX - drag.lastX, dy = ev.clientY - drag.lastY;
+        drag.lastX = ev.clientX; drag.lastY = ev.clientY;
+        if (drag.pan && orb.pan) orb.pan(dx, dy);
+        else orb.orbit(dx, dy);
+        scheduleRedraw();
+        return;
+      }
+
+      const vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb) return cleanupDrag();
+
+      if (drag.mode === "pan") {
+        const dx = ev.clientX - drag.startX;
+        const dy = ev.clientY - drag.startY;
+        const sx = drag.xMax - drag.xMin;
+        const sy = drag.yMax - drag.yMin;
+        vb.xMin = drag.xMin - (dx / Math.max(1, vb.plotW)) * sx;
+        vb.xMax = vb.xMin + sx;
+        vb.yMin = drag.yMin + (dy / Math.max(1, vb.plotH)) * sy;
+        vb.yMax = vb.yMin + sy;
+        vb.userZoomed = true;
+        scheduleRedraw();
+        return;
+      }
+
+      if (drag.mode === "box") {
+        if (!drag.active && Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 5) return;
+        if (!drag.active) {
+          drag.active = true;
+          document.body.style.userSelect = "none";
+          marqueeEl = document.createElement("div");
+          marqueeEl.className = "pv-box-marquee";
+          document.body.appendChild(marqueeEl);
+          badgeEl = document.createElement("div");
+          badgeEl.className = "pv-box-badge";
+          document.body.appendChild(badgeEl);
+        }
+        const cx = Math.max(drag.boxLeft, Math.min(drag.boxLeft + drag.boxW, ev.clientX));
+        const cy = Math.max(drag.boxTop, Math.min(drag.boxTop + drag.boxH, ev.clientY));
+        drag.curX = cx; drag.curY = cy;
+        const left = Math.min(drag.startX, cx), right = Math.max(drag.startX, cx);
+        const top = Math.min(drag.startY, cy), bottom = Math.max(drag.startY, cy);
+        marqueeEl.style.left = `${left}px`;
+        marqueeEl.style.top = `${top}px`;
+        marqueeEl.style.width = `${Math.max(1, right - left)}px`;
+        marqueeEl.style.height = `${Math.max(1, bottom - top)}px`;
+
+        const fxA = (left - drag.boxLeft) / Math.max(1, drag.boxW);
+        const fxB = (right - drag.boxLeft) / Math.max(1, drag.boxW);
+        const fyA = 1 - (bottom - drag.boxTop) / Math.max(1, drag.boxH);
+        const fyB = 1 - (top - drag.boxTop) / Math.max(1, drag.boxH);
+        const xvA = drag.xMin + fxA * (drag.xMax - drag.xMin);
+        const xvB = drag.xMin + fxB * (drag.xMax - drag.xMin);
+        const yvA = drag.yMin + fyA * (drag.yMax - drag.yMin);
+        const yvB = drag.yMin + fyB * (drag.yMax - drag.yMin);
+        badgeEl.textContent = `X: ${_fmtCoord(xvA)} … ${_fmtCoord(xvB)}  |  Y: ${_fmtCoord(yvA)} … ${_fmtCoord(yvB)}`;
+        badgeEl.style.left = `${Math.max(8, Math.min(window.innerWidth - 270, right + 8))}px`;
+        badgeEl.style.top = `${Math.max(8, top - 26)}px`;
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!drag) return;
+      if (drag.mode === "box") {
+        if (drag.active) {
+          const vb = VIEW_BOUNDS.get(canvasId);
+          const left = Math.min(drag.startX, drag.curX), right = Math.max(drag.startX, drag.curX);
+          const top = Math.min(drag.startY, drag.curY), bottom = Math.max(drag.startY, drag.curY);
+          if (vb && (right - left) >= 8 && (bottom - top) >= 8) {
+            const fxA = Math.max(0, Math.min(1, (left - drag.boxLeft) / Math.max(1, drag.boxW)));
+            const fxB = Math.max(0, Math.min(1, (right - drag.boxLeft) / Math.max(1, drag.boxW)));
+            const fyA = Math.max(0, Math.min(1, 1 - (bottom - drag.boxTop) / Math.max(1, drag.boxH)));
+            const fyB = Math.max(0, Math.min(1, 1 - (top - drag.boxTop) / Math.max(1, drag.boxH)));
+            const sx = drag.xMax - drag.xMin, sy = drag.yMax - drag.yMin;
+            vb.xMin = drag.xMin + fxA * sx;
+            vb.xMax = drag.xMin + fxB * sx;
+            vb.yMin = drag.yMin + fyA * sy;
+            vb.yMax = drag.yMin + fyB * sy;
+            vb.userZoomed = true;
+            scheduleRedraw();
+          }
+        } else {
+          // Short click (<5px movement) -> delegate to click handler (e.g. Band Effective Mass pick!)
+          const cb = CLICK_CALLBACKS.get(canvasId);
+          const vb = VIEW_BOUNDS.get(canvasId);
+          if (cb && vb) {
+            const xv = vb.xMin + ((drag.localX - vb.padL) / Math.max(1, vb.plotW)) * (vb.xMax - vb.xMin);
+            const yv = vb.yMax - ((drag.localY - vb.padT) / Math.max(1, vb.plotH)) * (vb.yMax - vb.yMin);
+            cb(xv, yv);
+          }
+        }
+      }
+      cleanupDrag();
+    });
+
+    window.addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && drag) cleanupDrag();
+    });
+
+    // 3. Double-Click: Instant Reset Zoom to 100%
+    cv.addEventListener("dblclick", () => {
+      try { window.getSelection?.()?.removeAllRanges?.(); } catch (_) {}
+      const had = resetZoom(canvasId);
+      if (had) _toast("↺ Reset plot zoom to 100%.", "info");
+    });
   }
 
-  function renderBrillouinZone3D(ctx, w, h, compiled, viewState, opts, fmt) {
+  function zoomByFactor(canvasId, factor) {
+    const orb = ORBIT_HANDLERS.get(canvasId);
+    if (orb && orb.is3D()) {
+      orb.zoom(factor);
+      redrawCanvas(canvasId);
+      return;
+    }
+    const vb = VIEW_BOUNDS.get(canvasId);
+    if (!vb || vb.disableZoom) return;
+    const cx = 0.5 * (vb.xMin + vb.xMax);
+    const cy = 0.5 * (vb.yMin + vb.yMax);
+    const baseSX = Math.max(1e-9, vb.baseXMax - vb.baseXMin);
+    const baseSY = Math.max(1e-9, vb.baseYMax - vb.baseYMin);
+    const newSX = Math.max(baseSX * 0.01, Math.min(baseSX * 8, (vb.xMax - vb.xMin) * factor));
+    const newSY = Math.max(baseSY * 0.01, Math.min(baseSY * 8, (vb.yMax - vb.yMin) * factor));
+    vb.xMin = cx - 0.5 * newSX; vb.xMax = cx + 0.5 * newSX;
+    vb.yMin = cy - 0.5 * newSY; vb.yMax = cy + 0.5 * newSY;
+    vb.userZoomed = true;
+    redrawCanvas(canvasId);
+  }
+
+  function resetZoom(canvasId) {
+    const orb = ORBIT_HANDLERS.get(canvasId);
+    if (orb && orb.is3D()) {
+      orb.reset();
+      redrawCanvas(canvasId);
+      return true;
+    }
+    const vb = VIEW_BOUNDS.get(canvasId);
+    if (!vb) return false;
+    const wasZoomed = Boolean(vb.userZoomed);
+    vb.userZoomed = false;
+    vb.xMin = vb.baseXMin; vb.xMax = vb.baseXMax;
+    vb.yMin = vb.baseYMin; vb.yMax = vb.baseYMax;
+    redrawCanvas(canvasId);
+    return wasZoomed;
+  }
+
+  function resetAllZooms() {
+    VIEW_BOUNDS.forEach(vb => {
+      vb.userZoomed = false;
+      vb.xMin = vb.baseXMin; vb.xMax = vb.baseXMax;
+      vb.yMin = vb.baseYMin; vb.yMax = vb.baseYMax;
+    });
+  }
+
+  // ---- Helper: Draw Axis Tick Marks (Inward / Outward / None) ----
+  function drawTickMark(ctx, x1, y1, x2, y2) {
+    ctx.strokeStyle = PLOT_STYLE.ink;
+    ctx.lineWidth = Math.max(1, PLOT_STYLE.borderW * 0.72);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+
+  function drawGridLine(ctx, x1, y1, x2, y2) {
+    if (PLOT_STYLE.grid === "off") return;
+    ctx.strokeStyle = PLOT_STYLE.grid === "normal" ? "#cbd5e1" : "#eef2f6";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+
+  function drawZoomIndicator(ctx, padL, padT, isExport, vb) {
+    if (isExport || !vb || !vb.userZoomed) return;
+    ctx.save();
+    const txt = "🔍 Zoomed (Dbl-Click Reset)";
+    ctx.font = "700 10px Inter, sans-serif";
+    const tw = ctx.measureText(txt).width;
+    ctx.fillStyle = "rgba(255, 253, 249, 0.92)";
+    ctx.strokeStyle = "#fdba74";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.roundRect(padL + 5, padT + 4, tw + 10, 17, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#9a3412";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(txt, padL + 10, padT + 12.5);
+    ctx.restore();
+  }
+
+  // ==========================================================================
+  // 1. 3D Real-Space Lattice & Hopping Bonds + Zoomable 1st Brillouin Zone
+  // ==========================================================================
+  function renderLattice3D(canvasId, compiled, viewState, opts = {}) {
+    if (!compiled) return;
+    attachInteractiveControls(canvasId);
+    const mode = viewState.mode || "real";
+    const title = mode === "bz" ? `1st Brillouin Zone (${compiled.dim}D)` : `Real-Space Lattice & Hoppings (${compiled.dim}D)`;
+    PLOT_META.set(canvasId, { title, filename: mode === "bz" ? "TB_Brillouin_Zone" : "TB_RealSpace_Lattice" });
+
+    // Bind Export TSV Data (Atomic Sites + Reciprocal Vectors)
+    const expRows = compiled.sites.map((s, i) => [i + 1, s.label, s.species, s.frac[0], s.frac[1], s.frac[2], s.pos[0], s.pos[1], s.pos[2]]);
+    EXPORT_DATA.set(canvasId, { headers: ["Site", "Label", "Species", "Frac_a", "Frac_b", "Frac_c", "Cart_x_A", "Cart_y_A", "Cart_z_A"], rows: expRows });
+
+    // Register 3D orbit handler (active when mode === "real")
+    ORBIT_HANDLERS.set(canvasId, {
+      is3D: () => (viewState.mode || "real") === "real",
+      isZoomed: () => Math.abs((viewState.zoom ?? 1.0) - 1.0) > 0.03 || Math.abs(viewState.panX || 0) > 2 || Math.abs(viewState.panY || 0) > 2,
+      orbit: (dx, dy) => {
+        viewState.yaw = (viewState.yaw ?? 0.54) + dx * 0.01;
+        viewState.pitch = Math.max(-1.45, Math.min(1.45, (viewState.pitch ?? 0.68) + dy * 0.01));
+      },
+      pan: (dx, dy) => {
+        viewState.panX = (viewState.panX || 0) + dx;
+        viewState.panY = (viewState.panY || 0) + dy;
+      },
+      zoom: (factor) => {
+        // factor < 1 means zoom in -> increase viewState.zoom
+        const inv = factor < 1 ? (1 / factor) : (1 / factor);
+        viewState.zoom = Math.max(0.4, Math.min(3.5, (viewState.zoom ?? 1.0) * inv));
+      },
+      reset: () => {
+        viewState.yaw = 0.54; viewState.pitch = 0.68; viewState.zoom = 1.0; viewState.panX = 0; viewState.panY = 0;
+      }
+    });
+
+    const cv = document.getElementById(canvasId);
+    if (cv) cv.style.cursor = mode === "real" ? "grab" : "crosshair";
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor;
+      ctx.fillRect(0, 0, w, h);
+
+      if ((viewState.mode || "real") === "bz") {
+        drawBrillouinZone2D(canvasId, ctx, w, h, compiled, opts, isExport);
+        ctx.restore();
+        return;
+      }
+
+      const P = global.TB_PHYSICS;
+      const A = compiled.A;
+      const dim = compiled.dim;
+      const yaw = viewState.yaw ?? 0.54;
+      const pitch = viewState.pitch ?? 0.68;
+      const zoom = viewState.zoom ?? 1.0;
+      const panX = viewState.panX || 0;
+      const panY = viewState.panY || 0;
+
+      const nx = dim >= 1 ? (dim === 3 ? 2 : 3) : 1;
+      const ny = dim >= 2 ? (dim === 3 ? 2 : 3) : 1;
+      const nz = dim === 3 ? 2 : 1;
+
+      const atoms = [];
+      const atomLookup = new Map();
+      const ox = (nx - 1) / 2, oy = (ny - 1) / 2, oz = (nz - 1) / 2;
+      for (let ix = 0; ix < nx; ix++) {
+        for (let iy = 0; iy < ny; iy++) {
+          for (let iz = 0; iz < nz; iz++) {
+            const R = P.fracToCart(A, [ix - ox, iy - oy, iz - oz]);
+            compiled.sites.forEach((s, si) => {
+              const pos = [R[0] + s.pos[0], R[1] + s.pos[1], R[2] + s.pos[2]];
+              const inHome = (ix === Math.floor(nx / 2) && iy === Math.floor(ny / 2) && iz === Math.floor(nz / 2));
+              const item = { pos, species: s.species, label: s.label, inHome, si };
+              atoms.push(item);
+              atomLookup.set(`${ix}_${iy}_${iz}_${si}`, item);
+            });
+          }
+        }
+      }
+
+      let cx = 0, cy = 0, cz = 0;
+      atoms.forEach(a => { cx += a.pos[0]; cy += a.pos[1]; cz += a.pos[2]; });
+      if (atoms.length) { cx /= atoms.length; cy /= atoms.length; cz /= atoms.length; }
+      let maxR = 1.5;
+      atoms.forEach(a => { maxR = Math.max(maxR, Math.hypot(a.pos[0] - cx, a.pos[1] - cy, a.pos[2] - cz)); });
+      const baseScale = (Math.min(w, h) * 0.36 / maxR) * zoom;
+      const proj = (pt) => {
+        const r = rot3D([pt[0] - cx, pt[1] - cy, pt[2] - cz], yaw, pitch);
+        return { x: w * 0.5 + panX + r[0] * baseScale, y: h * 0.52 + panY - r[2] * baseScale, depth: r[1] };
+      };
+
+      // Unit cell wireframe
+      const homeOrigin = P.fracToCart(A, [Math.floor(nx / 2) - ox, Math.floor(ny / 2) - oy, Math.floor(nz / 2) - oz]);
+      const cellCorners = [];
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
+        const v = P.fracToCart(A, [i, j, dim === 3 ? k : 0]);
+        cellCorners.push(proj([homeOrigin[0] + v[0], homeOrigin[1] + v[1], homeOrigin[2] + v[2]]));
+      }
+      const edges = dim === 1 ? [[0, 4]]
+        : dim === 2 ? [[0, 4], [4, 6], [6, 2], [2, 0]]
+        : [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
+      ctx.save();
+      ctx.strokeStyle = "rgba(180, 83, 9, 0.5)";
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 3]);
+      edges.forEach(([u, v]) => {
+        ctx.beginPath(); ctx.moveTo(cellCorners[u].x, cellCorners[u].y); ctx.lineTo(cellCorners[v].x, cellCorners[v].y); ctx.stroke();
+      });
+      ctx.restore();
+
+      const bondMap = new Map();
+      const distSet = [];
+      for (let i = 0; i < compiled.M; i++) {
+        const a = compiled.tA[i], b = compiled.tB[i];
+        if (a >= compiled.nOrb || b >= compiled.nOrb) continue;
+        const dx = compiled.tDx[i], dy = compiled.tDy[i], dz = compiled.tDz[i];
+        const d = Math.hypot(dx, dy, dz);
+        const mag = Math.hypot(compiled.tRe[i], compiled.tIm[i]);
+        if (d < 1e-4 || mag < 1e-6) continue;
+        const siA = compiled.orbitals[a].siteIdx, siB = compiled.orbitals[b].siteIdx;
+        const key = `${siA}_${siB}_${dx.toFixed(3)}_${dy.toFixed(3)}_${dz.toFixed(3)}`;
+        if (!bondMap.has(key) || mag > bondMap.get(key).mag) {
+          bondMap.set(key, { siA, siB, dx, dy, dz, d, mag, hasIm: Math.abs(compiled.tIm[i]) > 1e-5 });
+        }
+        if (!distSet.some(x => Math.abs(x - d) < 0.08)) distSet.push(d);
+      }
+      distSet.sort((u, v) => u - v);
+
+      const drawList = [];
+      const shellColors = ["#0f766e", "#c2410c", "#6366f1", "#a16207"];
+      const bonds = Array.from(bondMap.values());
+      for (let ix = 0; ix < nx; ix++) {
+        for (let iy = 0; iy < ny; iy++) {
+          for (let iz = 0; iz < nz; iz++) {
+            const inHome = (ix === Math.floor(nx / 2) && iy === Math.floor(ny / 2) && iz === Math.floor(nz / 2));
+            bonds.forEach(bd => {
+              const shellIdx = distSet.findIndex(x => Math.abs(x - bd.d) < 0.08);
+              if (shellIdx > 1 && !inHome) return;
+              const atomA = atomLookup.get(`${ix}_${iy}_${iz}_${bd.siA}`);
+              if (!atomA) return;
+              const pA = atomA.pos, pB = [pA[0] + bd.dx, pA[1] + bd.dy, pA[2] + bd.dz];
+              if (Math.hypot(pB[0] - cx, pB[1] - cy, pB[2] - cz) > maxR * 1.38) return;
+              const qA = proj(pA), qB = proj(pB);
+              drawList.push({
+                kind: "bond", depth: 0.5 * (qA.depth + qB.depth), qA, qB,
+                color: shellColors[Math.min(shellIdx, shellColors.length - 1)],
+                width: shellIdx === 0 ? (inHome ? 2.5 : 1.7) : 1.4,
+                dashed: shellIdx > 0 || bd.hasIm, alpha: inHome ? 0.92 : 0.45
+              });
+            });
+          }
+        }
+      }
+      atoms.forEach(at => {
+        const q = proj(at.pos);
+        drawList.push({
+          kind: "atom", depth: q.depth, q,
+          color: CPK_COLORS[at.species] || ORB_PALETTE[at.si % ORB_PALETTE.length],
+          r: (at.inHome ? 11.5 : 8.5) * Math.max(0.7, Math.min(1.5, zoom)),
+          label: at.inHome ? at.label : "", inHome: at.inHome
+        });
+      });
+      drawList.sort((a, b) => a.depth - b.depth);
+
+      drawList.forEach(item => {
+        if (item.kind === "bond") {
+          ctx.save();
+          ctx.globalAlpha = item.alpha;
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.width;
+          if (item.dashed) ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.moveTo(item.qA.x, item.qA.y); ctx.lineTo(item.qB.x, item.qB.y); ctx.stroke();
+          ctx.restore();
+        } else {
+          const { x, y } = item.q;
+          const r = item.r;
+          const grad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, r * 0.12, x, y, r);
+          grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.35, item.color); grad.addColorStop(1, "#0f172a");
+          ctx.save();
+          ctx.globalAlpha = item.inHome ? 1.0 : 0.72;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+          ctx.strokeStyle = item.inHome ? "#1e293b" : "rgba(30,41,59,0.45)";
+          ctx.lineWidth = item.inHome ? 1.2 : 0.8; ctx.stroke();
+          if (item.label) {
+            ctx.fillStyle = "#0f172a"; ctx.font = `700 10.5px ${PLOT_STYLE.font}`;
+            ctx.textAlign = "center"; ctx.fillText(item.label, x, y - r - 4);
+          }
+          ctx.restore();
+        }
+      });
+
+      // Basis compass bottom-left
+      const compassO = [38, h - 34];
+      const axisColors = ["#dc2626", "#16a34a", "#2563eb"];
+      const axisLabels = ["a₁", "a₂", "a₃"];
+      for (let ax = 0; ax < Math.min(3, dim === 1 ? 1 : 3); ax++) {
+        const v = A[ax], len = Math.hypot(v[0], v[1], v[2]) || 1;
+        const rv = rot3D([v[0] / len, v[1] / len, v[2] / len], yaw, pitch);
+        const ex = compassO[0] + rv[0] * 24, ey = compassO[1] - rv[2] * 24;
+        ctx.strokeStyle = axisColors[ax]; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(compassO[0], compassO[1]); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.fillStyle = axisColors[ax]; ctx.font = `700 10.5px ${PLOT_STYLE.font}`; ctx.textAlign = "center";
+        ctx.fillText(axisLabels[ax], ex + (ex - compassO[0]) * 0.35, ey + (ey - compassO[1]) * 0.35 + 3);
+      }
+
+      if (isLegendVisible(canvasId)) {
+        ctx.fillStyle = "rgba(255,253,249,0.92)"; ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(10, 10, Math.min(w - 20, 290), 22, 5); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#334155"; ctx.font = `600 11px Inter, sans-serif`; ctx.textAlign = "left";
+        ctx.fillText(`Real-space (${dim}D) • ${compiled.sites.length} site${compiled.sites.length > 1 ? "s" : ""} • ${distSet.length} shell${distSet.length !== 1 ? "s" : ""}`, 18, 25);
+      }
+      ctx.restore();
+    };
+
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  function drawBrillouinZone2D(canvasId, ctx, w, h, compiled, opts, isExport) {
     const P = global.TB_PHYSICS;
     const B = compiled.B;
     const kPath = opts.kPath || [];
     const dim = compiled.dim;
-    const poly = dim >= 2 ? P.compute2DBzPolygon(B) : [[-0.5 * B[0][0], -0.15], [0.5 * B[0][0], -0.15], [0.5 * B[0][0], 0.15], [-0.5 * B[0][0], 0.15]];
+    const poly = dim >= 2 ? P.compute2DBzPolygon(B) : [[-0.5 * B[0][0], -0.2], [0.5 * B[0][0], -0.2], [0.5 * B[0][0], 0.2], [-0.5 * B[0][0], 0.2]];
 
-    let maxK = 0.5;
+    let maxK = 0.6;
     poly.forEach(([x, y]) => { maxK = Math.max(maxK, Math.hypot(x, y)); });
-    kPath.forEach(pt => {
-      const kc = P.kFracToCart(B, pt.k);
-      maxK = Math.max(maxK, Math.hypot(kc[0], kc[1]));
-    });
-    const zoom = viewState.zoom ?? 1.0;
-    const sc = (Math.min(w, h) * 0.35 / maxK) * zoom;
-    const toPx = (kx, ky) => [w * 0.5 + kx * sc, h * 0.52 - ky * sc];
+    kPath.forEach(pt => { const kc = P.kFracToCart(B, pt.k); maxK = Math.max(maxK, Math.hypot(kc[0], kc[1])); });
+    maxK *= 1.22;
 
-    // Axes kx, ky
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(20, h * 0.52); ctx.lineTo(w - 20, h * 0.52);
-    ctx.moveTo(w * 0.5, 24); ctx.lineTo(w * 0.5, h - 24);
-    ctx.stroke();
+    const padL = 56, padR = 20, padT = 32, padB = 42;
+    const availW = Math.max(100, w - padL - padR), availH = Math.max(100, h - padT - padB);
+    const side = Math.min(availW, availH);
+    const ox = padL + (availW - side) * 0.5;
+    const oy = padT + (availH - side) * 0.5;
 
-    // Draw 1st BZ polygon
-    if (poly.length >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      poly.forEach(([kx, ky], i) => {
-        const [px, py] = toPx(kx, ky);
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fillStyle = "rgba(15, 118, 110, 0.08)";
-      ctx.fill();
-      ctx.strokeStyle = "#0f766e";
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-      ctx.restore();
+    let vb = VIEW_BOUNDS.get(canvasId);
+    if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - maxK) > 1e-6) {
+      vb = { xMin: -maxK, xMax: maxK, yMin: -maxK, yMax: maxK, baseXMin: -maxK, baseXMax: maxK, baseYMin: -maxK, baseYMax: maxK, padL: ox, padT: oy, plotW: side, plotH: side, userZoomed: false, xShort: "kx", yShort: "ky" };
+      VIEW_BOUNDS.set(canvasId, vb);
+    } else {
+      vb.padL = ox; vb.padT = oy; vb.plotW = side; vb.plotH = side;
     }
 
-    // Draw b1, b2 reciprocal vectors (scaled 0.45 for clean visual)
-    const drawRecipVec = (vec, color, label) => {
-      if (Math.hypot(vec[0], vec[1]) < 1e-6) return;
-      const [x0, y0] = toPx(0, 0);
-      const [x1, y1] = toPx(vec[0] * 0.5, vec[1] * 0.5);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = color;
-      ctx.font = `700 11px ${fmt.fontFamily}`;
-      ctx.fillText(label, x1 + 6, y1 - 4);
-    };
-    drawRecipVec(B[0], "#b45309", "b₁/2");
-    if (dim >= 2) drawRecipVec(B[1], "#7c3aed", "b₂/2");
+    const mapX = kx => ox + ((kx - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * side;
+    const mapY = ky => oy + ((vb.yMax - ky) / Math.max(1e-9, vb.yMax - vb.yMin)) * side;
 
-    // Draw active high-symmetry k-path
+    ctx.save();
+    ctx.beginPath(); ctx.rect(ox, oy, side, side); ctx.clip();
+
+    // Grid & origin axes
+    niceTicks(vb.xMin, vb.xMax, 5).forEach(v => drawGridLine(ctx, mapX(v), oy, mapX(v), oy + side));
+    niceTicks(vb.yMin, vb.yMax, 5).forEach(v => drawGridLine(ctx, ox, mapY(v), ox + side, mapY(v)));
+    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(ox, mapY(0)); ctx.lineTo(ox + side, mapY(0)); ctx.moveTo(mapX(0), oy); ctx.lineTo(mapX(0), oy + side); ctx.stroke();
+
+    // 1st BZ polygon
+    if (poly.length >= 3) {
+      ctx.beginPath();
+      poly.forEach(([kx, ky], i) => { if (i === 0) ctx.moveTo(mapX(kx), mapY(ky)); else ctx.lineTo(mapX(kx), mapY(ky)); });
+      ctx.closePath();
+      ctx.fillStyle = "rgba(15, 118, 110, 0.09)"; ctx.fill();
+      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 2.0; ctx.stroke();
+    }
+
+    // b1, b2 vectors
+    const drawRecip = (vec, col, lbl) => {
+      if (Math.hypot(vec[0], vec[1]) < 1e-6) return;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(mapX(0), mapY(0)); ctx.lineTo(mapX(vec[0] * 0.5), mapY(vec[1] * 0.5)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.font = `700 11px ${PLOT_STYLE.font}`;
+      ctx.fillText(lbl, mapX(vec[0] * 0.5) + 5, mapY(vec[1] * 0.5) - 4);
+    };
+    drawRecip(B[0], "#b45309", "b₁/2");
+    if (dim >= 2) drawRecip(B[1], "#7c3aed", "b₂/2");
+
+    // High-symmetry k-path
     if (kPath.length >= 2) {
-      ctx.save();
-      ctx.strokeStyle = "#c2410c";
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "#c2410c"; ctx.lineWidth = 2.4;
       ctx.beginPath();
       kPath.forEach((pt, idx) => {
         const kc = P.kFracToCart(B, pt.k);
-        const [px, py] = toPx(kc[0], kc[1]);
-        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        if (idx === 0) ctx.moveTo(mapX(kc[0]), mapY(kc[1])); else ctx.lineTo(mapX(kc[0]), mapY(kc[1]));
       });
       ctx.stroke();
-
-      // High-symmetry nodes
       const drawn = new Set();
-      kPath.forEach((pt) => {
+      kPath.forEach(pt => {
         const kc = P.kFracToCart(B, pt.k);
-        const [px, py] = toPx(kc[0], kc[1]);
-        ctx.beginPath();
-        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#c2410c";
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        const key = `${pt.label}_${Math.round(px)}_${Math.round(py)}`;
-        if (!drawn.has(key)) {
-          drawn.add(key);
-          ctx.fillStyle = "#0f172a";
-          ctx.font = `700 11.5px ${fmt.fontFamily}`;
-          ctx.fillText(pt.label, px + 7, py - 7);
+        const px = mapX(kc[0]), py = mapY(kc[1]);
+        ctx.beginPath(); ctx.arc(px, py, 4.4, 0, Math.PI * 2);
+        ctx.fillStyle = "#c2410c"; ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.3; ctx.stroke();
+        const k = `${pt.label}_${Math.round(px)}_${Math.round(py)}`;
+        if (!drawn.has(k)) {
+          drawn.add(k);
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 11.5px ${PLOT_STYLE.font}`;
+          ctx.fillText(pt.label, px + 7, py - 6);
         }
       });
-      ctx.restore();
     }
+    ctx.restore();
 
-    // Header badge
-    ctx.fillStyle = "rgba(255,252,247,0.92)";
-    ctx.strokeStyle = "#e7dfd3";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(10, 10, Math.min(w - 20, 290), 22, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 11px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.fillText(`1st Brillouin Zone (${dim}D) • Active k-path: ${kPath.map(p => p.label).join("–")}`, 18, 25);
+    ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW;
+    ctx.strokeRect(ox, oy, side, side);
+
+    ctx.fillStyle = PLOT_STYLE.ink;
+    ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+    niceTicks(vb.xMin, vb.xMax, 5).forEach(v => {
+      const px = mapX(v);
+      if (px < ox - 1 || px > ox + side + 1) return;
+      ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(fmtNum(v, 1), px, oy + side + 6);
+    });
+    niceTicks(vb.yMin, vb.yMax, 5).forEach(v => {
+      const py = mapY(v);
+      if (py < oy - 1 || py > oy + side + 1) return;
+      ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
+    });
+    ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(`1st Brillouin Zone (${dim}D) • ${kPath.map(p => p.label).join("–")}`, ox + side * 0.5, 8);
+    ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("k_x (Å⁻¹)", ox + side * 0.5, h - 4);
+    ctx.save(); ctx.translate(14, oy + side * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText("k_y (Å⁻¹)", 0, 0); ctx.restore();
+    drawZoomIndicator(ctx, ox, oy, isExport, vb);
   }
 
   // ==========================================================================
-  // 2. Band Structure Plotter (Standard / Fat-Band / Spin + Band+DOS + m*)
+  // 2. Band Structure Plotter (Full Box-Zoom, Pan, Click m*, Band+DOS Split)
   // ==========================================================================
-  function renderBandPlot(canvas, bandData, dosData, opts = {}) {
-    if (!canvas || !bandData) return null;
-    const fmt = Object.assign({}, DEFAULT_FORMAT, opts.format || {});
-    const { ctx, w, h } = prepareCanvas(canvas, opts.w, opts.h, opts.scaleOverride);
+  function renderBandPlot(canvasId, bandData, dosData, opts = {}) {
+    if (!bandData) return;
+    attachInteractiveControls(canvasId);
+    const title = opts.title || "Electronic Band Structure";
+    PLOT_META.set(canvasId, { title, filename: opts.filename || "TB_Band_Structure" });
 
-    const colorMode = opts.colorMode || "standard"; // standard | orbital | sublattice | spinZ | spinX | spinY
+    // Bind TSV/CSV export table
+    const headers = ["k_dist_invA", "kx_invA", "ky_invA", "kz_invA"];
+    for (let b = 0; b < bandData.nBands; b++) headers.push(`E_band${b + 1}_eV`);
+    if (bandData.spinful) for (let b = 0; b < bandData.nBands; b++) headers.push(`Sz_band${b + 1}`);
+    const rows = [];
+    for (let ik = 0; ik < bandData.nk; ik++) {
+      const r = [bandData.kDist[ik], bandData.ksCart[ik][0], bandData.ksCart[ik][1], bandData.ksCart[ik][2]];
+      for (let b = 0; b < bandData.nBands; b++) r.push(bandData.bands[b][ik]);
+      if (bandData.spinful) for (let b = 0; b < bandData.nBands; b++) r.push(bandData.spinZ[b][ik]);
+      rows.push(r);
+    }
+    EXPORT_DATA.set(canvasId, { headers, rows });
+
+    // Register Band click callback for Effective Mass m*/m0 fitting
+    if (typeof opts.onPickBandPoint === "function") {
+      CLICK_CALLBACKS.set(canvasId, opts.onPickBandPoint);
+    }
+    ORBIT_HANDLERS.delete(canvasId);
+
+    // True vector SVG generator
+    VECTOR_SVG_GEN.set(canvasId, () => generateBandSVG(bandData, { title, eFermi: opts.eFermi, canvasId }));
+
+    const colorMode = opts.colorMode || "standard";
     const selectedOrb = opts.selectedOrb || (bandData.orbNames[0] || "all");
     const splitDos = Boolean(opts.splitDos && dosData);
     const eFermi = opts.eFermi != null ? opts.eFermi : (dosData ? dosData.eFermi : 0);
     const showSpinBar = colorMode.startsWith("spin") && bandData.spinful;
 
-    // Margins
-    const padL = 58;
-    const padT = 34;
-    const padB = 40;
-    const spinBarW = showSpinBar ? 54 : 0;
-    const dosPanelW = splitDos ? Math.max(120, Math.round((w - padL - 20 - spinBarW) * 0.25)) : 0;
-    const dosGap = splitDos ? 14 : 0;
-    const padR = 18 + spinBarW + dosPanelW + dosGap;
-    const plotW = Math.max(120, w - padL - padR);
-    const plotH = Math.max(100, h - padT - padB);
-
-    // Axis bounds (supports zoom/pan via opts.view)
     const kMinFull = bandData.kDist[0];
     const kMaxFull = bandData.kDist[bandData.nk - 1] || 1;
     const eSpan = Math.max(0.5, bandData.summary.eMax - bandData.summary.eMin);
     const eMinFull = bandData.summary.eMin - 0.12 * eSpan;
     const eMaxFull = bandData.summary.eMax + 0.12 * eSpan;
 
-    const view = opts.view || {};
-    const xMin = view.xMin != null ? view.xMin : kMinFull;
-    const xMax = view.xMax != null ? view.xMax : kMaxFull;
-    const yMin = view.yMin != null ? view.yMin : eMinFull;
-    const yMax = view.yMax != null ? view.yMax : eMaxFull;
-
-    const mapX = (s) => padL + ((s - xMin) / Math.max(1e-9, xMax - xMin)) * plotW;
-    const mapY = (e) => padT + ((yMax - e) / Math.max(1e-9, yMax - yMin)) * plotH;
-
-    // Background
-    ctx.fillStyle = fmt.bgColor;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle plot box background
-    ctx.fillStyle = "#fffdfa";
-    ctx.fillRect(padL, padT, plotW, plotH);
-
-    // Horizontal grid & Y ticks
-    const yTicks = niceTicks(yMin, yMax, 6);
-    ctx.save();
-    ctx.font = `${fmt.fontSize - 1}px ${fmt.fontFamily}`;
-    yTicks.forEach(yv => {
-      const py = mapY(yv);
-      if (py < padT - 1 || py > padT + plotH + 1) return;
-      if (fmt.showGrid) {
-        ctx.strokeStyle = "#f1ebe1";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(padL, py); ctx.lineTo(padL + plotW, py);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = "#475569";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(padL - 4, py); ctx.lineTo(padL, py);
-      ctx.stroke();
-      ctx.fillStyle = "#334155";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText(fmtNum(yv, Math.abs(yMax - yMin) < 2 ? 2 : 1), padL - 7, py);
-    });
-
-    // High-symmetry vertical lines & X ticks
-    bandData.ticks.forEach(tk => {
-      const px = mapX(tk.s);
-      if (px < padL - 1 || px > padL + plotW + 1) return;
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#0f172a";
-      ctx.font = `600 ${fmt.fontSize}px ${fmt.fontFamily}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText(tk.label, px, padT + plotH + 7);
-    });
-    ctx.restore();
-
-    // Clip to plot box for bands, Fermi line, gap arrow, and effective mass parabola
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(padL, padT, plotW, plotH);
-    ctx.clip();
-
-    // Fermi Level dashed horizontal line
-    if (fmt.showFermi && Number.isFinite(eFermi)) {
-      const fy = mapY(eFermi);
-      ctx.strokeStyle = fmt.efColor;
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(padL, fy); ctx.lineTo(padL + plotW, fy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = fmt.efColor;
-      ctx.font = `600 10.5px ${fmt.fontFamily}`;
-      ctx.textAlign = "right";
-      ctx.fillText(`E_F = ${fmtNum(eFermi, 2)} eV`, padL + plotW - 6, fy - 6);
-    }
-
-    // Draw Bands
-    const nBands = bandData.nBands;
-    const nk = bandData.nk;
-    const kDist = bandData.kDist;
-    const spinArr = colorMode === "spinX" ? bandData.spinX : colorMode === "spinY" ? bandData.spinY : bandData.spinZ;
-
-    for (let b = 0; b < nBands; b++) {
-      const Eb = bandData.bands[b];
-      if (colorMode === "standard" || (colorMode.startsWith("spin") && !bandData.spinful)) {
-        ctx.strokeStyle = fmt.bandColor;
-        ctx.lineWidth = fmt.lineWidth;
-        ctx.beginPath();
-        for (let ik = 0; ik < nk; ik++) {
-          const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
-          if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-      } else if (colorMode.startsWith("spin") && bandData.spinful) {
-        // Segment-by-segment diverging Red (+1) — Gray (0) — Blue (-1)
-        ctx.lineCap = "round";
-        ctx.lineWidth = fmt.lineWidth + 0.5;
-        for (let ik = 0; ik < nk - 1; ik++) {
-          const sMid = 0.5 * (spinArr[b][ik] + spinArr[b][ik + 1]);
-          ctx.strokeStyle = spinColorCss(sMid);
-          ctx.beginPath();
-          ctx.moveTo(mapX(kDist[ik]), mapY(Eb[ik]));
-          ctx.lineTo(mapX(kDist[ik + 1]), mapY(Eb[ik + 1]));
-          ctx.stroke();
-        }
-      } else if (colorMode === "orbital" || colorMode === "sublattice") {
-        // Thin base skeleton + fat-band ribbons colored by dominant or selected character
-        ctx.strokeStyle = "rgba(100,116,139,0.35)";
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        for (let ik = 0; ik < nk; ik++) {
-          const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
-          if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-
-        const names = colorMode === "orbital" ? bandData.orbNames : bandData.subNames;
-        const dict = colorMode === "orbital" ? bandData.orbWeights : bandData.subWeights;
-        const useAll = (colorMode === "sublattice" || selectedOrb === "all");
-
-        if (useAll) {
-          // Multi-character colored fat-band dots by dominant component
-          for (let ik = 0; ik < nk; ik++) {
-            let bestIdx = 0, bestW = -1;
-            for (let oi = 0; oi < names.length; oi++) {
-              const wVal = dict[names[oi]][b][ik];
-              if (wVal > bestW) { bestW = wVal; bestIdx = oi; }
-            }
-            const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
-            const rad = 1.2 + bestW * 3.1;
-            ctx.fillStyle = ORB_PALETTE[bestIdx % ORB_PALETTE.length];
-            ctx.beginPath();
-            ctx.arc(px, py, rad, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else {
-          // Single orbital weight highlighted cleanly
-          const wArr = dict[selectedOrb]?.[b];
-          const cIdx = Math.max(0, names.indexOf(selectedOrb));
-          const col = ORB_PALETTE[cIdx % ORB_PALETTE.length];
-          if (wArr) {
-            ctx.fillStyle = col;
-            for (let ik = 0; ik < nk; ik++) {
-              const wVal = wArr[ik];
-              if (wVal < 0.03) continue;
-              const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
-              ctx.globalAlpha = 0.25 + 0.75 * wVal;
-              ctx.beginPath();
-              ctx.arc(px, py, 1.0 + wVal * 4.0, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            ctx.globalAlpha = 1.0;
-          }
-        }
-      }
-    }
-
-    // VBM -> CBM Band Gap Arrow & Marker
-    const sm = bandData.summary;
-    if (fmt.showGapBadge && sm.gap > 0.015 && sm.vbm && sm.cbm) {
-      const vx = mapX(sm.vbm.s), vy = mapY(sm.vbm.E);
-      const cxp = mapX(sm.cbm.s), cyp = mapY(sm.cbm.E);
+    const drawFn = (ctx, w, h, dpr, isExport) => {
       ctx.save();
-      ctx.strokeStyle = "#b45309";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([3, 2]);
-      ctx.beginPath();
-      ctx.moveTo(vx, vy); ctx.lineTo(cxp, cyp);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // Endpoints
-      ctx.fillStyle = "#b45309";
-      [[vx, vy], [cxp, cyp]].forEach(([px, py]) => {
-        ctx.beginPath(); ctx.arc(px, py, 3.8, 0, Math.PI * 2); ctx.fill();
-      });
-      // Gap callout
-      const mx = 0.5 * (vx + cxp) + 8;
-      const my = 0.5 * (vy + cyp);
-      const label = `${sm.isDirect ? "Direct" : "Indirect"} E_g = ${fmtNum(sm.gap, 3)} eV`;
-      ctx.font = `700 10.5px ${fmt.fontFamily}`;
-      const tw = ctx.measureText(label).width;
-      const bx = Math.min(padL + plotW - tw - 14, Math.max(padL + 6, mx));
-      ctx.fillStyle = "rgba(255, 251, 235, 0.94)";
-      ctx.strokeStyle = "#d97706";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx - 5, my - 10, tw + 10, 19, 4);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#92400e";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, bx, my);
-      ctx.restore();
-    }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor;
+      ctx.fillRect(0, 0, w, h);
 
-    // Clicked point Effective Mass quadratic parabola overlay!
-    if (opts.pickedPoint) {
-      const pk = opts.pickedPoint;
-      const px = mapX(pk.s), py = mapY(pk.E);
-      // Draw local parabolic fit E(k) = E0 + dE*(k-k0) + 0.5*d2E*(k-k0)^2
-      if (Number.isFinite(pk.d2E)) {
-        const dkSpan = (xMax - xMin) * 0.09;
+      const padL = 62, padT = 34, padB = 42;
+      const spinBarW = showSpinBar ? 54 : 0;
+      const dosPanelW = splitDos ? Math.max(115, Math.round((w - padL - 22 - spinBarW) * 0.25)) : 0;
+      const dosGap = splitDos ? 14 : 0;
+      const padR = 20 + spinBarW + dosPanelW + dosGap;
+      const plotW = Math.max(120, w - padL - padR);
+      const plotH = Math.max(100, h - padT - padB);
+
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - kMaxFull) > 1e-6 || Math.abs(vb.baseYMin - eMinFull) > 1e-6 || Math.abs(vb.baseYMax - eMaxFull) > 1e-6) {
+        vb = { xMin: kMinFull, xMax: kMaxFull, yMin: eMinFull, yMax: eMaxFull, baseXMin: kMinFull, baseXMax: kMaxFull, baseYMin: eMinFull, baseYMax: eMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "k", yShort: "E" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
+      }
+
+      const mapX = s => padL + ((s - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = e => padT + ((vb.yMax - e) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      const tickLen = PLOT_STYLE.tickDir === "none" ? 0 : (PLOT_STYLE.tickDir === "in" ? 5 : -5);
+
+      // Y ticks & horizontal grid
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.yMin, vb.yMax, 6).forEach(yv => {
+        const py = mapY(yv);
+        if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        if (tickLen !== 0) {
+          drawTickMark(ctx, padL, py, padL + tickLen, py);
+          drawTickMark(ctx, padL + plotW, py, padL + plotW - tickLen, py);
+        }
+        ctx.fillStyle = PLOT_STYLE.ink;
+        ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.fillText(fmtNum(yv, Math.abs(vb.yMax - vb.yMin) < 2 ? 2 : 1), padL - 7, py);
+      });
+
+      // High-symmetry vertical lines & X ticks
+      bandData.ticks.forEach(tk => {
+        const px = mapX(tk.s);
+        if (px < padL - 1 || px > padL + plotW + 1) return;
         ctx.save();
-        ctx.strokeStyle = "#7c3aed";
-        ctx.lineWidth = 2.0;
-        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 0.95; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = PLOT_STYLE.ink;
+        ctx.font = `700 ${PLOT_STYLE.tickSize}px ${PLOT_STYLE.font}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText(tk.label, px, padT + plotH + 7);
+      });
+
+      // Clip interior
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
+
+      if (PLOT_STYLE.showFermi && Number.isFinite(eFermi)) {
+        const fy = mapY(eFermi);
+        ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, fy); ctx.lineTo(padL + plotW, fy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = PLOT_STYLE.efColor; ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        ctx.textAlign = "right"; ctx.fillText(`E_F = ${fmtNum(eFermi, 2)} eV`, padL + plotW - 6, fy - 6);
+      }
+
+      const nBands = bandData.nBands, nk = bandData.nk, kDist = bandData.kDist;
+      const spinArr = colorMode === "spinX" ? bandData.spinX : colorMode === "spinY" ? bandData.spinY : bandData.spinZ;
+
+      for (let b = 0; b < nBands; b++) {
+        const Eb = bandData.bands[b];
+        if (colorMode === "standard" || (colorMode.startsWith("spin") && !bandData.spinful)) {
+          ctx.strokeStyle = PLOT_STYLE.bandColor; ctx.lineWidth = PLOT_STYLE.lineW;
+          ctx.beginPath();
+          for (let ik = 0; ik < nk; ik++) {
+            const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
+            if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        } else if (colorMode.startsWith("spin") && bandData.spinful) {
+          ctx.lineCap = "round"; ctx.lineWidth = PLOT_STYLE.lineW + 0.45;
+          for (let ik = 0; ik < nk - 1; ik++) {
+            ctx.strokeStyle = spinColorCss(0.5 * (spinArr[b][ik] + spinArr[b][ik + 1]));
+            ctx.beginPath();
+            ctx.moveTo(mapX(kDist[ik]), mapY(Eb[ik]));
+            ctx.lineTo(mapX(kDist[ik + 1]), mapY(Eb[ik + 1]));
+            ctx.stroke();
+          }
+        } else if (colorMode === "orbital" || colorMode === "sublattice") {
+          ctx.strokeStyle = "rgba(100,116,139,0.35)"; ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          for (let ik = 0; ik < nk; ik++) {
+            const px = mapX(kDist[ik]), py = mapY(Eb[ik]);
+            if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          const names = colorMode === "orbital" ? bandData.orbNames : bandData.subNames;
+          const dict = colorMode === "orbital" ? bandData.orbWeights : bandData.subWeights;
+          const useAll = (colorMode === "sublattice" || selectedOrb === "all");
+          if (useAll) {
+            for (let ik = 0; ik < nk; ik++) {
+              let bestIdx = 0, bestW = -1;
+              for (let oi = 0; oi < names.length; oi++) {
+                const wv = dict[names[oi]][b][ik];
+                if (wv > bestW) { bestW = wv; bestIdx = oi; }
+              }
+              ctx.fillStyle = ORB_PALETTE[bestIdx % ORB_PALETTE.length];
+              ctx.beginPath(); ctx.arc(mapX(kDist[ik]), mapY(Eb[ik]), 1.15 + bestW * 2.9, 0, Math.PI * 2); ctx.fill();
+            }
+          } else {
+            const wArr = dict[selectedOrb]?.[b];
+            const col = ORB_PALETTE[Math.max(0, names.indexOf(selectedOrb)) % ORB_PALETTE.length];
+            if (wArr) {
+              ctx.fillStyle = col;
+              for (let ik = 0; ik < nk; ik++) {
+                const wv = wArr[ik];
+                if (wv < 0.03) continue;
+                ctx.globalAlpha = 0.25 + 0.75 * wv;
+                ctx.beginPath(); ctx.arc(mapX(kDist[ik]), mapY(Eb[ik]), 1.0 + wv * 3.8, 0, Math.PI * 2); ctx.fill();
+              }
+              ctx.globalAlpha = 1.0;
+            }
+          }
+        }
+      }
+
+      // VBM -> CBM Gap annotation
+      const sm = bandData.summary;
+      if (PLOT_STYLE.showGapBadge && sm.gap > 0.015 && sm.vbm && sm.cbm) {
+        const vx = mapX(sm.vbm.s), vy = mapY(sm.vbm.E);
+        const cxp = mapX(sm.cbm.s), cyp = mapY(sm.cbm.E);
+        ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(cxp, cyp); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#b45309";
+        [[vx, vy], [cxp, cyp]].forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill(); });
+        const label = `${sm.isDirect ? "Direct" : "Indirect"} E_g = ${fmtNum(sm.gap, 3)} eV`;
+        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        const tw = ctx.measureText(label).width;
+        const bx = Math.min(padL + plotW - tw - 14, Math.max(padL + 8, 0.5 * (vx + cxp) + 8));
+        const my = 0.5 * (vy + cyp);
+        ctx.fillStyle = "rgba(255,251,235,0.94)"; ctx.strokeStyle = "#d97706"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(bx - 5, my - 10, tw + 10, 19, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#92400e"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(label, bx, my);
+      }
+
+      // Clicked Effective Mass parabola overlay
+      if (opts.pickedPoint) {
+        const pk = opts.pickedPoint;
+        if (Number.isFinite(pk.d2E)) {
+          const dkSpan = (vb.xMax - vb.xMin) * 0.09;
+          ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 2.0; ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          for (let step = -16; step <= 16; step++) {
+            const ds = (step / 16) * dkSpan;
+            const eFit = pk.E + (pk.dE || 0) * ds + 0.5 * pk.d2E * ds * ds;
+            const fx = mapX(pk.s + ds), fy = mapY(eFit);
+            if (step === -16) ctx.moveTo(fx, fy); else ctx.lineTo(fx, fy);
+          }
+          ctx.stroke(); ctx.setLineDash([]);
+        }
+        ctx.beginPath(); ctx.arc(mapX(pk.s), mapY(pk.E), 5.2, 0, Math.PI * 2);
+        ctx.fillStyle = "#7c3aed"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      ctx.restore(); // end clip
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW;
+      ctx.strokeRect(padL, padT, plotW, plotH);
+
+      // Title & Axis Labels
+      ctx.fillStyle = PLOT_STYLE.ink;
+      ctx.font = `700 ${PLOT_STYLE.titleSize}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.fillText(title, padL + plotW * 0.5, 8);
+
+      ctx.save();
+      ctx.translate(16, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2);
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.fillText("Energy (eV)", 0, 0);
+      ctx.restore();
+
+      // Legend for Orbital / Sublattice Fat-Bands
+      if (isLegendVisible(canvasId) && (colorMode === "orbital" || colorMode === "sublattice")) {
+        const names = colorMode === "orbital" ? bandData.orbNames : bandData.subNames;
+        const items = (colorMode === "orbital" && selectedOrb !== "all") ? [selectedOrb] : names.slice(0, 6);
+        const itemW = 66;
+        const legW = Math.min(plotW - 12, items.length * itemW + 14);
+        const lx = padL + plotW - legW - 6, ly = padT + 6;
+        ctx.save();
+        ctx.fillStyle = "rgba(255,255,255,0.93)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(lx, ly, legW, 22, 4); ctx.fill(); ctx.stroke();
+        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`; ctx.textBaseline = "middle";
+        items.forEach((nm, idx) => {
+          const cIdx = names.indexOf(nm), ix = lx + 10 + idx * itemW;
+          if (ix > lx + legW - 22) return;
+          ctx.fillStyle = ORB_PALETTE[cIdx % ORB_PALETTE.length];
+          ctx.beginPath(); ctx.arc(ix + 3, ly + 11, 3.6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "left"; ctx.fillText(nm, ix + 10, ly + 11);
+        });
+        ctx.restore();
+      }
+
+      // Spin Colorbar
+      if (showSpinBar) {
+        const bx = padL + plotW + (splitDos ? dosGap + dosPanelW : 0) + 12, bw = 12;
+        for (let py = 0; py < plotH; py++) {
+          ctx.fillStyle = spinColorCss(1 - (2 * py) / Math.max(1, plotH - 1));
+          ctx.fillRect(bx, padT + py, bw, 1.5);
+        }
+        ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = 1; ctx.strokeRect(bx, padT, bw, plotH);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText("+1", bx + bw + 4, padT + 4);
+        ctx.fillText("0", bx + bw + 4, padT + plotH * 0.5);
+        ctx.fillText("−1", bx + bw + 4, padT + plotH - 4);
+        ctx.textAlign = "center";
+        ctx.fillText(colorMode === "spinX" ? "⟨Sx⟩" : colorMode === "spinY" ? "⟨Sy⟩" : "⟨Sz⟩", bx + bw * 0.5, padT - 10);
+      }
+
+      // Side-by-Side Aligned DOS Panel
+      if (splitDos && dosData) {
+        const dx0 = padL + plotW + dosGap;
+        let maxD = 0.1;
+        for (let i = 0; i < dosData.gridE.length; i++) {
+          if (dosData.gridE[i] >= vb.yMin && dosData.gridE[i] <= vb.yMax && dosData.totalDos[i] > maxD) maxD = dosData.totalDos[i];
+        }
+        maxD *= 1.12;
+        const mapDosX = d => dx0 + (d / maxD) * dosPanelW;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(dx0, padT, dosPanelW, plotH); ctx.clip();
         ctx.beginPath();
-        for (let step = -16; step <= 16; step++) {
-          const ds = (step / 16) * dkSpan;
-          const eFit = pk.E + (pk.dE || 0) * ds + 0.5 * pk.d2E * ds * ds;
-          const fx = mapX(pk.s + ds), fy = mapY(eFit);
-          if (step === -16) ctx.moveTo(fx, fy); else ctx.lineTo(fx, fy);
+        ctx.moveTo(dx0, mapY(dosData.gridE[0]));
+        for (let i = 0; i < dosData.gridE.length; i++) ctx.lineTo(mapDosX(dosData.totalDos[i]), mapY(dosData.gridE[i]));
+        ctx.lineTo(dx0, mapY(dosData.gridE[dosData.gridE.length - 1]));
+        ctx.closePath();
+        ctx.fillStyle = "rgba(15, 118, 110, 0.14)"; ctx.fill();
+        ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1.6; ctx.stroke();
+
+        dosData.orbNames.slice(0, 5).forEach((nm, oi) => {
+          const arr = dosData.pdos[nm];
+          ctx.strokeStyle = ORB_PALETTE[oi % ORB_PALETTE.length]; ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          for (let i = 0; i < dosData.gridE.length; i++) {
+            const px = mapDosX(arr[i]), py = mapY(dosData.gridE[i]);
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        });
+        if (PLOT_STYLE.showFermi && Number.isFinite(eFermi)) {
+          const fy = mapY(eFermi);
+          ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.2; ctx.setLineDash([5, 3]);
+          ctx.beginPath(); ctx.moveTo(dx0, fy); ctx.lineTo(dx0 + dosPanelW, fy); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+        ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW;
+        ctx.strokeRect(dx0, padT, dosPanelW, plotH);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText("DOS / PDOS", dx0 + dosPanelW * 0.5, padT + plotH + 7);
+      }
+
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
+  }
+
+  // ==========================================================================
+  // 3. 2D BZ Heatmap (Zoomable & Pannable!) + Contours + Spin Texture + 3D Mesh
+  // ==========================================================================
+  function render2DSurface(canvasId, surfData, view3D, opts = {}) {
+    if (!surfData) return;
+    attachInteractiveControls(canvasId);
+    const mode = opts.mode || "2d";
+    const title = opts.title || `${mode === "3d" ? "3D Dispersion Surface" : "2D BZ Dispersion"} — Band ${surfData.bandIdx + 1}`;
+    PLOT_META.set(canvasId, { title, filename: `TB_BZ_Band${surfData.bandIdx + 1}_${mode}` });
+
+    // Bind 2D grid TSV data
+    const n = surfData.nGrid;
+    const headers = surfData.spinful ? ["kx_invA", "ky_invA", "E_eV", "Sx", "Sy", "Sz"] : ["kx_invA", "ky_invA", "E_eV"];
+    const rows = [];
+    for (let iy = 0; iy < n; iy++) {
+      const ky = -surfData.kyMax + (2 * surfData.kyMax * iy) / (n - 1);
+      for (let ix = 0; ix < n; ix++) {
+        const kx = -surfData.kxMax + (2 * surfData.kxMax * ix) / (n - 1);
+        const idx = iy * n + ix;
+        rows.push(surfData.spinful ? [kx, ky, surfData.energies[idx], surfData.sx[idx], surfData.sy[idx], surfData.sz[idx]] : [kx, ky, surfData.energies[idx]]);
+      }
+    }
+    EXPORT_DATA.set(canvasId, { headers, rows });
+
+    // Register 3D orbit handler when mode === "3d"
+    ORBIT_HANDLERS.set(canvasId, {
+      is3D: () => (opts.mode || "2d") === "3d",
+      isZoomed: () => Math.abs((view3D.zoom ?? 1.0) - 1.0) > 0.03,
+      orbit: (dx, dy) => {
+        view3D.yaw = (view3D.yaw ?? 0.65) + dx * 0.01;
+        view3D.pitch = Math.max(0.1, Math.min(1.45, (view3D.pitch ?? 0.62) + dy * 0.01));
+      },
+      pan: (dx, dy) => {
+        view3D.panX = (view3D.panX || 0) + dx;
+        view3D.panY = (view3D.panY || 0) + dy;
+      },
+      zoom: (factor) => {
+        view3D.zoom = Math.max(0.5, Math.min(3.0, (view3D.zoom ?? 1.0) * (1 / factor)));
+      },
+      reset: () => {
+        view3D.yaw = 0.65; view3D.pitch = 0.62; view3D.zoom = 1.0; view3D.panX = 0; view3D.panY = 0;
+      }
+    });
+    const cv = document.getElementById(canvasId);
+    if (cv) cv.style.cursor = mode === "3d" ? "grab" : "crosshair";
+
+    const cmap = opts.colormap || PLOT_STYLE.colormap || "viridis";
+
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor;
+      ctx.fillRect(0, 0, w, h);
+
+      if (mode === "3d") {
+        draw3DSurfaceMesh(ctx, w, h, surfData, view3D, title, cmap);
+        ctx.restore();
+        return;
+      }
+
+      const padL = 56, padR = 72, padT = 34, padB = 42;
+      const availW = Math.max(110, w - padL - padR), availH = Math.max(110, h - padT - padB);
+      const aspect = surfData.kxMax / Math.max(1e-6, surfData.kyMax);
+      let plotW = availW, plotH = availH;
+      if (availW / availH > aspect) plotW = availH * aspect; else plotH = availW / aspect;
+      const ox = padL + (availW - plotW) * 0.5;
+      const oy = padT + (availH - plotH) * 0.5;
+
+      const sampleAt = (kx, ky) => {
+        const fx = (kx + surfData.kxMax) / (2 * surfData.kxMax);
+        const fy = (ky + surfData.kyMax) / (2 * surfData.kyMax);
+        if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+        const ix = Math.max(0, Math.min(n - 1, Math.round(fx * (n - 1))));
+        const iy = Math.max(0, Math.min(n - 1, Math.round(fy * (n - 1))));
+        return surfData.energies[iy * n + ix];
+      };
+
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - surfData.kxMax) > 1e-6 || Math.abs(vb.baseYMax - surfData.kyMax) > 1e-6) {
+        vb = {
+          xMin: -surfData.kxMax, xMax: surfData.kxMax, yMin: -surfData.kyMax, yMax: surfData.kyMax,
+          baseXMin: -surfData.kxMax, baseXMax: surfData.kxMax, baseYMin: -surfData.kyMax, baseYMax: surfData.kyMax,
+          padL: ox, padT: oy, plotW, plotH, userZoomed: false, xShort: "kx", yShort: "ky", sampleAt
+        };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = ox; vb.padT = oy; vb.plotW = plotW; vb.plotH = plotH; vb.sampleAt = sampleAt;
+      }
+
+      const mapKx = kx => ox + ((kx - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapKy = ky => oy + ((vb.yMax - ky) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+
+      const eMin = surfData.eMin, eMax = surfData.eMax, eSpan = Math.max(1e-6, eMax - eMin);
+
+      // Build full heatmap offscreen image and draw mapped to current zoomed viewport!
+      const off = document.createElement("canvas");
+      off.width = n; off.height = n;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(n, n);
+      const d = img.data;
+      for (let iy = 0; iy < n; iy++) {
+        for (let ix = 0; ix < n; ix++) {
+          const [r, g, b] = sampleColormap(cmap, (surfData.energies[iy * n + ix] - eMin) / eSpan);
+          const dst = ((n - 1 - iy) * n + ix) * 4;
+          d[dst] = r; d[dst + 1] = g; d[dst + 2] = b; d[dst + 3] = 255;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(ox, oy, plotW, plotH); ctx.clip();
+
+      const dx0 = mapKx(-surfData.kxMax), dx1 = mapKx(surfData.kxMax);
+      const dy0 = mapKy(surfData.kyMax), dy1 = mapKy(-surfData.kyMax);
+      ctx.drawImage(off, dx0, dy0, dx1 - dx0, dy1 - dy0);
+
+      const drawContour = (level, strokeStyle, lineWidth, dashed = false) => {
+        ctx.save();
+        ctx.strokeStyle = strokeStyle; ctx.lineWidth = lineWidth;
+        if (dashed) ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        for (let iy = 0; iy < n - 1; iy++) {
+          const ky0 = -surfData.kyMax + (2 * surfData.kyMax * iy) / (n - 1);
+          const ky1 = -surfData.kyMax + (2 * surfData.kyMax * (iy + 1)) / (n - 1);
+          for (let ix = 0; ix < n - 1; ix++) {
+            const kx0 = -surfData.kxMax + (2 * surfData.kxMax * ix) / (n - 1);
+            const kx1 = -surfData.kxMax + (2 * surfData.kxMax * (ix + 1)) / (n - 1);
+            const v00 = surfData.energies[iy * n + ix] - level;
+            const v10 = surfData.energies[iy * n + ix + 1] - level;
+            const v11 = surfData.energies[(iy + 1) * n + ix + 1] - level;
+            const v01 = surfData.energies[(iy + 1) * n + ix] - level;
+            const pts = [];
+            const interp = (a, b, va, vb2) => a + (b - a) * (va / (va - vb2));
+            if ((v00 < 0) !== (v10 < 0)) pts.push([interp(kx0, kx1, v00, v10), ky0]);
+            if ((v10 < 0) !== (v11 < 0)) pts.push([kx1, interp(ky0, ky1, v10, v11)]);
+            if ((v11 < 0) !== (v01 < 0)) pts.push([interp(kx1, kx0, v11, v01), ky1]);
+            if ((v01 < 0) !== (v00 < 0)) pts.push([kx0, interp(ky1, ky0, v01, v00)]);
+            if (pts.length >= 2) { ctx.moveTo(mapKx(pts[0][0]), mapKy(pts[0][1])); ctx.lineTo(mapKx(pts[1][0]), mapKy(pts[1][1])); }
+            if (pts.length === 4) { ctx.moveTo(mapKx(pts[2][0]), mapKy(pts[2][1])); ctx.lineTo(mapKx(pts[3][0]), mapKy(pts[3][1])); }
+          }
         }
         ctx.stroke();
         ctx.restore();
+      };
+
+      if (opts.showContours !== false) {
+        for (let li = 1; li < 7; li++) drawContour(eMin + (eSpan * li) / 7, "rgba(255,255,255,0.34)", 0.9);
       }
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#7c3aed";
-      ctx.fill();
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Hover crosshair
-    if (opts.hover && opts.hover.s != null) {
-      const hx = mapX(opts.hover.s), hy = mapY(opts.hover.E);
-      ctx.save();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.3)";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH);
-      ctx.moveTo(padL, hy); ctx.lineTo(padL + plotW, hy);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.restore(); // end clip
-
-    // Plot outer frame
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = fmt.axisWidth;
-    ctx.strokeRect(padL, padT, plotW, plotH);
-
-    // Title & Axis Label
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 ${fmt.titleSize}px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(opts.title || "Electronic Band Structure", padL, 17);
-
-    ctx.save();
-    ctx.translate(16, padT + plotH * 0.5);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 ${fmt.fontSize}px ${fmt.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText("Energy (eV)", 0, 0);
-    ctx.restore();
-
-    // Legend for Orbital / Sublattice Fat-Bands (top-right inside plot)
-    if (fmt.showLegend && (colorMode === "orbital" || colorMode === "sublattice")) {
-      const names = colorMode === "orbital" ? bandData.orbNames : bandData.subNames;
-      const items = (colorMode === "orbital" && selectedOrb !== "all") ? [selectedOrb] : names.slice(0, 6);
-      const itemW = 68;
-      const legW = Math.min(plotW - 12, items.length * itemW + 14);
-      const lx = padL + plotW - legW - 6;
-      const ly = padT + 6;
-      ctx.save();
-      ctx.fillStyle = "rgba(255,252,247,0.92)";
-      ctx.strokeStyle = "#e2d9cb";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(lx, ly, legW, 22, 5);
-      ctx.fill(); ctx.stroke();
-      ctx.font = `600 10.5px ${fmt.fontFamily}`;
-      ctx.textBaseline = "middle";
-      items.forEach((nm, idx) => {
-        const cIdx = names.indexOf(nm);
-        const ix = lx + 10 + idx * itemW;
-        if (ix > lx + legW - 24) return;
-        ctx.fillStyle = ORB_PALETTE[cIdx % ORB_PALETTE.length];
-        ctx.beginPath(); ctx.arc(ix + 3, ly + 11, 3.8, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#1e293b";
-        ctx.textAlign = "left";
-        ctx.fillText(nm, ix + 10, ly + 11);
-      });
-      ctx.restore();
-    }
-
-    // Spin Polarization Colorbar (Right of band plot, or right of split DOS)
-    if (showSpinBar) {
-      const bx = padL + plotW + (splitDos ? dosGap + dosPanelW : 0) + 12;
-      const bw = 12;
-      for (let py = 0; py < plotH; py++) {
-        const sVal = 1 - (2 * py) / Math.max(1, plotH - 1);
-        ctx.fillStyle = spinColorCss(sVal);
-        ctx.fillRect(bx, padT + py, bw, 1.5);
+      if (opts.contourEnergy != null && Number.isFinite(opts.contourEnergy)) {
+        drawContour(opts.contourEnergy, "#fef08a", 2.4);
+        drawContour(opts.contourEnergy, "#c2410c", 1.15, true);
       }
-      ctx.strokeStyle = "#475569";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, padT, bw, plotH);
-      ctx.fillStyle = "#334155";
-      ctx.font = `600 10px ${fmt.fontFamily}`;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText("+1", bx + bw + 4, padT + 4);
-      ctx.fillText("0", bx + bw + 4, padT + plotH * 0.5);
-      ctx.fillText("−1", bx + bw + 4, padT + plotH - 4);
-      ctx.textAlign = "center";
-      const sLbl = colorMode === "spinX" ? "⟨Sx⟩" : colorMode === "spinY" ? "⟨Sy⟩" : "⟨Sz⟩";
-      ctx.fillText(sLbl, bx + bw * 0.5, padT - 10);
-    }
 
-    // Optional Aligned Side-by-Side DOS/PDOS Panel!
-    if (splitDos && dosData) {
-      const dx0 = padL + plotW + dosGap;
-      ctx.fillStyle = "#fffdfa";
-      ctx.fillRect(dx0, padT, dosPanelW, plotH);
-
-      let maxD = 0.1;
-      for (let i = 0; i < dosData.gridE.length; i++) {
-        if (dosData.gridE[i] >= yMin && dosData.gridE[i] <= yMax) {
-          if (dosData.totalDos[i] > maxD) maxD = dosData.totalDos[i];
-        }
-      }
-      maxD *= 1.12;
-      const mapDosX = (d) => dx0 + (d / maxD) * dosPanelW;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(dx0, padT, dosPanelW, plotH);
-      ctx.clip();
-
-      // Total DOS filled silhouette
-      ctx.beginPath();
-      ctx.moveTo(dx0, mapY(dosData.gridE[0]));
-      for (let i = 0; i < dosData.gridE.length; i++) {
-        ctx.lineTo(mapDosX(dosData.totalDos[i]), mapY(dosData.gridE[i]));
-      }
-      ctx.lineTo(dx0, mapY(dosData.gridE[dosData.gridE.length - 1]));
-      ctx.closePath();
-      ctx.fillStyle = "rgba(15, 118, 110, 0.14)";
-      ctx.fill();
-      ctx.strokeStyle = "#0f766e";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      // Orbital PDOS lines
-      dosData.orbNames.slice(0, 5).forEach((nm, oi) => {
-        const arr = dosData.pdos[nm];
-        ctx.strokeStyle = ORB_PALETTE[oi % ORB_PALETTE.length];
-        ctx.lineWidth = 1.25;
+      if (surfData.bzPoly && surfData.bzPoly.length >= 3) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 1.9; ctx.setLineDash([5, 3]);
         ctx.beginPath();
-        for (let i = 0; i < dosData.gridE.length; i++) {
-          const px = mapDosX(arr[i]), py = mapY(dosData.gridE[i]);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-      });
+        surfData.bzPoly.forEach(([kx, ky], idx) => { if (idx === 0) ctx.moveTo(mapKx(kx), mapKy(ky)); else ctx.lineTo(mapKx(kx), mapKy(ky)); });
+        ctx.closePath(); ctx.stroke();
+        ctx.restore();
+      }
 
-      if (fmt.showFermi && Number.isFinite(eFermi)) {
-        const fy = mapY(eFermi);
-        ctx.strokeStyle = fmt.efColor;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath(); ctx.moveTo(dx0, fy); ctx.lineTo(dx0 + dosPanelW, fy); ctx.stroke();
-        ctx.setLineDash([]);
+      if (opts.showSpinTexture && surfData.spinful) {
+        const stride = Math.max(2, Math.floor(n / 13));
+        const arrowMax = Math.min(plotW, plotH) / 16;
+        for (let iy = Math.floor(stride / 2); iy < n; iy += stride) {
+          const ky = -surfData.kyMax + (2 * surfData.kyMax * iy) / (n - 1);
+          for (let ix = Math.floor(stride / 2); ix < n; ix += stride) {
+            const kx = -surfData.kxMax + (2 * surfData.kxMax * ix) / (n - 1);
+            const idx = iy * n + ix;
+            const sx = surfData.sx[idx], sy = surfData.sy[idx], sz = surfData.sz[idx];
+            const px = mapKx(kx), py = mapKy(ky), mag = Math.hypot(sx, sy), col = spinColorCss(sz);
+            if (mag > 0.04) {
+              const dx = (sx / Math.max(mag, 0.5)) * arrowMax, dy = -(sy / Math.max(mag, 0.5)) * arrowMax;
+              ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + dx, py + dy); ctx.stroke();
+              ctx.strokeStyle = col; ctx.lineWidth = 1.45; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + dx, py + dy); ctx.stroke();
+              const ang = Math.atan2(dy, dx);
+              ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px + dx, py + dy);
+              ctx.lineTo(px + dx - 5 * Math.cos(ang - 0.5), py + dy - 5 * Math.sin(ang - 0.5));
+              ctx.lineTo(px + dx - 5 * Math.cos(ang + 0.5), py + dy - 5 * Math.sin(ang + 0.5));
+              ctx.closePath(); ctx.fill();
+            } else {
+              ctx.fillStyle = col; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.1;
+              ctx.beginPath(); ctx.arc(px, py, 3.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            }
+          }
+        }
       }
       ctx.restore();
 
-      ctx.strokeStyle = "#334155";
-      ctx.lineWidth = fmt.axisWidth;
-      ctx.strokeRect(dx0, padT, dosPanelW, plotH);
-      ctx.fillStyle = "#334155";
-      ctx.font = `600 11px ${fmt.fontFamily}`;
-      ctx.textAlign = "center";
-      ctx.fillText("DOS / PDOS", dx0 + dosPanelW * 0.5, padT + plotH + 16);
-    }
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW;
+      ctx.strokeRect(ox, oy, plotW, plotH);
 
-    return { padL, padT, plotW, plotH, xMin, xMax, yMin, yMax, kMinFull, kMaxFull, eMinFull, eMaxFull };
-  }
+      ctx.fillStyle = PLOT_STYLE.ink;
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 5).forEach(v => {
+        const px = mapKx(v);
+        if (px < ox - 1 || px > ox + plotW + 1) return;
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(fmtNum(v, 1), px, oy + plotH + 6);
+      });
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(v => {
+        const py = mapKy(v);
+        if (py < oy - 1 || py > oy + plotH + 1) return;
+        ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
+      });
 
-  // ==========================================================================
-  // 3. 2D BZ Heatmap + Fermi Contours + Spin Texture + Interactive 3D Surface
-  // ==========================================================================
-  function render2DSurface(canvas, surfData, opts = {}) {
-    if (!canvas || !surfData) return null;
-    const fmt = Object.assign({}, DEFAULT_FORMAT, opts.format || {});
-    const { ctx, w, h } = prepareCanvas(canvas, opts.w, opts.h, opts.scaleOverride);
-    const mode = opts.mode || "2d"; // "2d" | "3d"
-    const cmap = opts.colormap || fmt.colormap || "viridis";
+      ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(title, ox + plotW * 0.5, 8);
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("k_x (Å⁻¹)", ox + plotW * 0.5, h - 4);
+      ctx.save(); ctx.translate(14, oy + plotH * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText("k_y (Å⁻¹)", 0, 0); ctx.restore();
 
-    ctx.fillStyle = fmt.bgColor;
-    ctx.fillRect(0, 0, w, h);
-
-    if (mode === "3d") {
-      return render3DSurfaceMesh(ctx, w, h, surfData, opts, fmt, cmap);
-    }
-
-    const padL = 56, padR = 72, padT = 34, padB = 42;
-    const availW = Math.max(120, w - padL - padR);
-    const availH = Math.max(120, h - padT - padB);
-    const aspect = surfData.kxMax / Math.max(1e-6, surfData.kyMax);
-    let plotW = availW, plotH = availH;
-    if (availW / availH > aspect) plotW = availH * aspect;
-    else plotH = availW / aspect;
-    const ox = padL + (availW - plotW) * 0.5;
-    const oy = padT + (availH - plotH) * 0.5;
-
-    const n = surfData.nGrid;
-    const eMin = surfData.eMin;
-    const eMax = surfData.eMax;
-    const eSpan = Math.max(1e-6, eMax - eMin);
-
-    // Draw smooth heatmap via offscreen image bitmap scaled with bilinear interpolation
-    const off = document.createElement("canvas");
-    off.width = n;
-    off.height = n;
-    const octx = off.getContext("2d");
-    const img = octx.createImageData(n, n);
-    const d = img.data;
-    for (let iy = 0; iy < n; iy++) {
-      for (let ix = 0; ix < n; ix++) {
-        const E = surfData.energies[iy * n + ix];
-        const t = (E - eMin) / eSpan;
-        const [r, g, b] = sampleColormap(cmap, t);
-        // Flip Y so ky increases upward
-        const dst = ((n - 1 - iy) * n + ix) * 4;
-        d[dst] = r; d[dst + 1] = g; d[dst + 2] = b; d[dst + 3] = 255;
+      // Colorbar
+      const cbx = ox + plotW + 14, cbw = 13;
+      for (let py = 0; py < plotH; py++) {
+        const [r, g, b] = sampleColormap(cmap, 1 - py / Math.max(1, plotH - 1));
+        ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(cbx, oy + py, cbw, 1.5);
       }
-    }
-    octx.putImageData(img, 0, 0);
-    ctx.drawImage(off, ox, oy, plotW, plotH);
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = 1; ctx.strokeRect(cbx, oy, cbw, plotH);
+      ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 2}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText(fmtNum(eMax, 2), cbx + cbw + 5, oy + 4);
+      ctx.fillText(fmtNum(0.5 * (eMin + eMax), 2), cbx + cbw + 5, oy + plotH * 0.5);
+      ctx.fillText(fmtNum(eMin, 2), cbx + cbw + 5, oy + plotH - 4);
+      ctx.textAlign = "center"; ctx.fillText("E (eV)", cbx + cbw * 0.5, oy - 10);
 
-    const mapKx = (kx) => ox + ((kx + surfData.kxMax) / (2 * surfData.kxMax)) * plotW;
-    const mapKy = (ky) => oy + ((surfData.kyMax - ky) / (2 * surfData.kyMax)) * plotH;
-
-    // Clip overlays to heatmap box
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(ox, oy, plotW, plotH);
-    ctx.clip();
-
-    // Marching Squares: Constant-Energy Contours + Highlighted Fermi Contour (E_F)
-    const drawContour = (level, strokeStyle, lineWidth, dashed = false) => {
-      ctx.save();
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = lineWidth;
-      if (dashed) ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      for (let iy = 0; iy < n - 1; iy++) {
-        const ky0 = -surfData.kyMax + (2 * surfData.kyMax * iy) / (n - 1);
-        const ky1 = -surfData.kyMax + (2 * surfData.kyMax * (iy + 1)) / (n - 1);
-        for (let ix = 0; ix < n - 1; ix++) {
-          const kx0 = -surfData.kxMax + (2 * surfData.kxMax * ix) / (n - 1);
-          const kx1 = -surfData.kxMax + (2 * surfData.kxMax * (ix + 1)) / (n - 1);
-          const v00 = surfData.energies[iy * n + ix] - level;
-          const v10 = surfData.energies[iy * n + ix + 1] - level;
-          const v11 = surfData.energies[(iy + 1) * n + ix + 1] - level;
-          const v01 = surfData.energies[(iy + 1) * n + ix] - level;
-          const pts = [];
-          const interp = (a, b, va, vb) => a + (b - a) * (va / (va - vb));
-          if ((v00 < 0) !== (v10 < 0)) pts.push([interp(kx0, kx1, v00, v10), ky0]);
-          if ((v10 < 0) !== (v11 < 0)) pts.push([kx1, interp(ky0, ky1, v10, v11)]);
-          if ((v11 < 0) !== (v01 < 0)) pts.push([interp(kx1, kx0, v11, v01), ky1]);
-          if ((v01 < 0) !== (v00 < 0)) pts.push([kx0, interp(ky1, ky0, v01, v00)]);
-          if (pts.length >= 2) {
-            ctx.moveTo(mapKx(pts[0][0]), mapKy(pts[0][1]));
-            ctx.lineTo(mapKx(pts[1][0]), mapKy(pts[1][1]));
-          }
-          if (pts.length === 4) {
-            ctx.moveTo(mapKx(pts[2][0]), mapKy(pts[2][1]));
-            ctx.lineTo(mapKx(pts[3][0]), mapKy(pts[3][1]));
-          }
-        }
-      }
-      ctx.stroke();
+      drawZoomIndicator(ctx, ox, oy, isExport, vb);
       ctx.restore();
     };
 
-    if (opts.showContours !== false) {
-      const nLev = 7;
-      for (let li = 1; li < nLev; li++) {
-        drawContour(eMin + (eSpan * li) / nLev, "rgba(255,255,255,0.34)", 0.9);
-      }
-    }
-    if (opts.contourEnergy != null && Number.isFinite(opts.contourEnergy)) {
-      drawContour(opts.contourEnergy, "#fef08a", 2.4);
-      drawContour(opts.contourEnergy, "#c2410c", 1.15, true);
-    }
-
-    // Wigner-Seitz 1st Brillouin Zone Polygon Outline
-    if (surfData.bzPoly && surfData.bzPoly.length >= 3) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
-      ctx.lineWidth = 2.0;
-      ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      surfData.bzPoly.forEach(([kx, ky], idx) => {
-        const px = mapKx(kx), py = mapKy(ky);
-        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Spin-Texture Quiver Arrows (<Sx, Sy> vectors colored by <Sz>)
-    if (opts.showSpinTexture && surfData.spinful) {
-      const stride = Math.max(2, Math.floor(n / 13));
-      const arrowMax = Math.min(plotW, plotH) / 16;
-      ctx.save();
-      for (let iy = Math.floor(stride / 2); iy < n; iy += stride) {
-        const ky = -surfData.kyMax + (2 * surfData.kyMax * iy) / (n - 1);
-        for (let ix = Math.floor(stride / 2); ix < n; ix += stride) {
-          const kx = -surfData.kxMax + (2 * surfData.kxMax * ix) / (n - 1);
-          const idx = iy * n + ix;
-          const sx = surfData.sx[idx], sy = surfData.sy[idx], sz = surfData.sz[idx];
-          const px = mapKx(kx), py = mapKy(ky);
-          const mag = Math.hypot(sx, sy);
-          const col = spinColorCss(sz);
-          if (mag > 0.04) {
-            const dx = (sx / Math.max(mag, 0.5)) * arrowMax;
-            const dy = -(sy / Math.max(mag, 0.5)) * arrowMax;
-            ctx.strokeStyle = "#ffffff";
-            ctx.lineWidth = 2.6;
-            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + dx, py + dy); ctx.stroke();
-            ctx.strokeStyle = col;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + dx, py + dy); ctx.stroke();
-            // Arrowhead
-            const ang = Math.atan2(dy, dx);
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.moveTo(px + dx, py + dy);
-            ctx.lineTo(px + dx - 5 * Math.cos(ang - 0.5), py + dy - 5 * Math.sin(ang - 0.5));
-            ctx.lineTo(px + dx - 5 * Math.cos(ang + 0.5), py + dy - 5 * Math.sin(ang + 0.5));
-            ctx.closePath();
-            ctx.fill();
-          } else {
-            // Pure out-of-plane Sz dot (+ red circle, - blue circle)
-            ctx.fillStyle = col;
-            ctx.strokeStyle = "#ffffff";
-            ctx.lineWidth = 1.1;
-            ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-          }
-        }
-      }
-      ctx.restore();
-    }
-
-    ctx.restore(); // end heatmap clip
-
-    // Frame + Axes
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = fmt.axisWidth;
-    ctx.strokeRect(ox, oy, plotW, plotH);
-
-    // Kx / Ky ticks
-    ctx.fillStyle = "#334155";
-    ctx.font = `${fmt.fontSize - 1}px ${fmt.fontFamily}`;
-    niceTicks(-surfData.kxMax, surfData.kxMax, 5).forEach(v => {
-      const px = mapKx(v);
-      ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.fillText(fmtNum(v, 1), px, oy + plotH + 6);
-    });
-    niceTicks(-surfData.kyMax, surfData.kyMax, 5).forEach(v => {
-      const py = mapKy(v);
-      ctx.textAlign = "right"; ctx.textBaseline = "middle";
-      ctx.fillText(fmtNum(v, 1), ox - 6, py);
-    });
-    ctx.font = `600 ${fmt.fontSize - 1}px ${fmt.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText("k_x (Å⁻¹)", ox + plotW * 0.5, oy + plotH + 24);
-    ctx.save();
-    ctx.translate(15, oy + plotH * 0.5);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText("k_y (Å⁻¹)", 0, 0);
-    ctx.restore();
-
-    // Title
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 ${fmt.titleSize}px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(opts.title || `2D BZ Dispersion — Band ${surfData.bandIdx + 1}`, ox, 17);
-
-    // Colorbar on right
-    const cbx = ox + plotW + 14;
-    const cbw = 13;
-    for (let py = 0; py < plotH; py++) {
-      const t = 1 - py / Math.max(1, plotH - 1);
-      const [r, g, b] = sampleColormap(cmap, t);
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(cbx, oy + py, cbw, 1.5);
-    }
-    ctx.strokeStyle = "#475569";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(cbx, oy, cbw, plotH);
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 10px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(`${fmtNum(eMax, 2)}`, cbx + cbw + 5, oy + 4);
-    ctx.fillText(`${fmtNum(0.5 * (eMin + eMax), 2)}`, cbx + cbw + 5, oy + plotH * 0.5);
-    ctx.fillText(`${fmtNum(eMin, 2)}`, cbx + cbw + 5, oy + plotH - 4);
-    ctx.textAlign = "center";
-    ctx.fillText("E (eV)", cbx + cbw * 0.5, oy - 10);
-
-    return { ox, oy, plotW, plotH, kxMax: surfData.kxMax, kyMax: surfData.kyMax };
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
   }
 
-  function render3DSurfaceMesh(ctx, w, h, surfData, opts, fmt, cmap) {
-    const yaw = opts.yaw ?? 0.65;
-    const pitch = opts.pitch ?? 0.62;
-    const n = surfData.nGrid;
-    const stride = n > 36 ? 2 : 1;
-    const eMin = surfData.eMin, eMax = surfData.eMax;
-    const eSpan = Math.max(1e-6, eMax - eMin);
-    const scale = Math.min(w, h) * 0.34;
-
+  function draw3DSurfaceMesh(ctx, w, h, surfData, view3D, title, cmap) {
+    const yaw = view3D.yaw ?? 0.65, pitch = view3D.pitch ?? 0.62, zoom = view3D.zoom ?? 1.0;
+    const panX = view3D.panX || 0, panY = view3D.panY || 0;
+    const n = surfData.nGrid, stride = n > 36 ? 2 : 1;
+    const eMin = surfData.eMin, eMax = surfData.eMax, eSpan = Math.max(1e-6, eMax - eMin);
+    const scale = Math.min(w, h) * 0.34 * zoom;
     const proj = (nx, ny, nz) => {
       const r = rot3D([nx, ny, nz], yaw, pitch);
-      return { x: w * 0.48 + r[0] * scale, y: h * 0.54 - r[2] * scale, depth: r[1] };
+      return { x: w * 0.49 + panX + r[0] * scale, y: h * 0.54 + panY - r[2] * scale, depth: r[1] };
     };
-
     const quads = [];
     for (let iy = 0; iy < n - stride; iy += stride) {
-      const fy0 = (2 * iy) / (n - 1) - 1;
-      const fy1 = (2 * (iy + stride)) / (n - 1) - 1;
+      const fy0 = (2 * iy) / (n - 1) - 1, fy1 = (2 * (iy + stride)) / (n - 1) - 1;
       for (let ix = 0; ix < n - stride; ix += stride) {
-        const fx0 = (2 * ix) / (n - 1) - 1;
-        const fx1 = (2 * (ix + stride)) / (n - 1) - 1;
+        const fx0 = (2 * ix) / (n - 1) - 1, fx1 = (2 * (ix + stride)) / (n - 1) - 1;
         const t00 = (surfData.energies[iy * n + ix] - eMin) / eSpan;
         const t10 = (surfData.energies[iy * n + ix + stride] - eMin) / eSpan;
         const t11 = (surfData.energies[(iy + stride) * n + ix + stride] - eMin) / eSpan;
@@ -1176,339 +1517,428 @@
         const p10 = proj(fx1, fy0, (t10 - 0.5) * 1.15);
         const p11 = proj(fx1, fy1, (t11 - 0.5) * 1.15);
         const p01 = proj(fx0, fy1, (t01 - 0.5) * 1.15);
-        const tAvg = 0.25 * (t00 + t10 + t11 + t01);
-        quads.push({
-          pts: [p00, p10, p11, p01],
-          depth: 0.25 * (p00.depth + p10.depth + p11.depth + p01.depth),
-          t: tAvg
-        });
+        quads.push({ pts: [p00, p10, p11, p01], depth: 0.25 * (p00.depth + p10.depth + p11.depth + p01.depth), t: 0.25 * (t00 + t10 + t11 + t01) });
       }
     }
     quads.sort((a, b) => a.depth - b.depth);
-
     quads.forEach(q => {
       const [r, g, b] = sampleColormap(cmap, q.t);
       ctx.beginPath();
-      ctx.moveTo(q.pts[0].x, q.pts[0].y);
-      ctx.lineTo(q.pts[1].x, q.pts[1].y);
-      ctx.lineTo(q.pts[2].x, q.pts[2].y);
-      ctx.lineTo(q.pts[3].x, q.pts[3].y);
+      ctx.moveTo(q.pts[0].x, q.pts[0].y); ctx.lineTo(q.pts[1].x, q.pts[1].y);
+      ctx.lineTo(q.pts[2].x, q.pts[2].y); ctx.lineTo(q.pts[3].x, q.pts[3].y);
       ctx.closePath();
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.22)";
-      ctx.lineWidth = 0.55;
-      ctx.stroke();
+      ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fill();
+      ctx.strokeStyle = "rgba(15,23,42,0.2)"; ctx.lineWidth = 0.55; ctx.stroke();
     });
-
-    // Title & drag hint
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 ${fmt.titleSize}px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.fillText(opts.title || `3D Dispersion Surface — Band ${surfData.bandIdx + 1}`, 16, 22);
-    ctx.fillStyle = "#64748b";
-    ctx.font = `500 11px ${fmt.fontFamily}`;
-    ctx.fillText("Drag to orbit 3D surface • Energy range: " + fmtNum(eMin, 2) + " to " + fmtNum(eMax, 2) + " eV", 16, h - 14);
-    return { mode: "3d" };
+    ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
+    ctx.textAlign = "center"; ctx.fillText(title, w * 0.5, 20);
+    ctx.fillStyle = "#64748b"; ctx.font = "600 11px Inter, sans-serif";
+    ctx.fillText(`Drag to orbit • Scroll to zoom • E ∈ [${fmtNum(eMin, 2)}, ${fmtNum(eMax, 2)}] eV`, w * 0.5, h - 10);
   }
 
   // ==========================================================================
-  // 4. Total & Projected DOS (PDOS) Plotter
+  // 4. Total & Orbital PDOS Plotter (Full Box-Zoom, Pan, Copy HD & TSV, SVG)
   // ==========================================================================
-  function renderDosPlot(canvas, dosData, opts = {}) {
-    if (!canvas || !dosData) return null;
-    const fmt = Object.assign({}, DEFAULT_FORMAT, opts.format || {});
-    const { ctx, w, h } = prepareCanvas(canvas, opts.w, opts.h, opts.scaleOverride);
+  function renderDosPlot(canvasId, dosData, opts = {}) {
+    if (!dosData) return;
+    attachInteractiveControls(canvasId);
+    const title = opts.title || "Density of States (DOS & Orbital PDOS)";
+    PLOT_META.set(canvasId, { title, filename: opts.filename || "TB_DOS_PDOS" });
 
-    const padL = 56, padR = 18, padT = 34, padB = 42;
-    const plotW = Math.max(120, w - padL - padR);
-    const plotH = Math.max(100, h - padT - padB);
+    const headers = ["Energy_eV", "Total_DOS"].concat(dosData.orbNames.map(nm => `PDOS_${nm}`));
+    const rows = dosData.gridE.map((e, i) => [e, dosData.totalDos[i], ...dosData.orbNames.map(nm => dosData.pdos[nm][i])]);
+    EXPORT_DATA.set(canvasId, { headers, rows });
+    ORBIT_HANDLERS.delete(canvasId);
+    VECTOR_SVG_GEN.set(canvasId, () => generateDosSVG(dosData, { title, eFermi: opts.eFermi ?? dosData.eFermi, canvasId }));
 
-    const gridE = dosData.gridE;
-    const totalDos = dosData.totalDos;
+    const gridE = dosData.gridE, totalDos = dosData.totalDos;
     const xMinFull = gridE[0], xMaxFull = gridE[gridE.length - 1];
     let yMaxFull = 0.1;
     for (let i = 0; i < totalDos.length; i++) if (totalDos[i] > yMaxFull) yMaxFull = totalDos[i];
-    yMaxFull *= 1.15;
+    yMaxFull *= 1.16;
 
-    const view = opts.view || {};
-    const xMin = view.xMin != null ? view.xMin : xMinFull;
-    const xMax = view.xMax != null ? view.xMax : xMaxFull;
-    const yMin = 0;
-    const yMax = view.yMax != null ? view.yMax : yMaxFull;
+    const drawFn = (ctx, w, h, dpr, isExport) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = PLOT_STYLE.bgColor;
+      ctx.fillRect(0, 0, w, h);
 
-    const mapX = (e) => padL + ((e - xMin) / Math.max(1e-9, xMax - xMin)) * plotW;
-    const mapY = (d) => padT + ((yMax - d) / Math.max(1e-9, yMax - yMin)) * plotH;
+      const padL = 58, padR = 18, padT = 34, padB = 42;
+      const plotW = Math.max(110, w - padL - padR), plotH = Math.max(100, h - padT - padB);
 
-    ctx.fillStyle = fmt.bgColor;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#fffdfa";
-    ctx.fillRect(padL, padT, plotW, plotH);
-
-    // Grid & ticks
-    ctx.font = `${fmt.fontSize - 1}px ${fmt.fontFamily}`;
-    niceTicks(xMin, xMax, 6).forEach(xv => {
-      const px = mapX(xv);
-      if (px < padL || px > padL + plotW) return;
-      if (fmt.showGrid) {
-        ctx.strokeStyle = "#f1ebe1";
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke();
+      let vb = VIEW_BOUNDS.get(canvasId);
+      if (!vb || !vb.userZoomed || Math.abs(vb.baseXMin - xMinFull) > 1e-6 || Math.abs(vb.baseXMax - xMaxFull) > 1e-6 || Math.abs(vb.baseYMax - yMaxFull) > 1e-6) {
+        vb = { xMin: xMinFull, xMax: xMaxFull, yMin: 0, yMax: yMaxFull, baseXMin: xMinFull, baseXMax: xMaxFull, baseYMin: 0, baseYMax: yMaxFull, padL, padT, plotW, plotH, userZoomed: false, xShort: "E", yShort: "DOS" };
+        VIEW_BOUNDS.set(canvasId, vb);
+      } else {
+        vb.padL = padL; vb.padT = padT; vb.plotW = plotW; vb.plotH = plotH;
       }
-      ctx.fillStyle = "#334155";
-      ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.fillText(fmtNum(xv, 1), px, padT + plotH + 6);
-    });
-    niceTicks(0, yMax, 5).forEach(yv => {
-      const py = mapY(yv);
-      if (py < padT || py > padT + plotH) return;
-      if (fmt.showGrid) {
-        ctx.strokeStyle = "#f1ebe1";
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + plotW, py); ctx.stroke();
-      }
-      ctx.fillStyle = "#334155";
-      ctx.textAlign = "right"; ctx.textBaseline = "middle";
-      ctx.fillText(fmtNum(yv, 2), padL - 7, py);
-    });
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(padL, padT, plotW, plotH);
-    ctx.clip();
+      const mapX = e => padL + ((e - vb.xMin) / Math.max(1e-9, vb.xMax - vb.xMin)) * plotW;
+      const mapY = d => padT + ((vb.yMax - d) / Math.max(1e-9, vb.yMax - vb.yMin)) * plotH;
+      const tickLen = PLOT_STYLE.tickDir === "none" ? 0 : (PLOT_STYLE.tickDir === "in" ? 5 : -5);
 
-    // Total DOS area
-    ctx.beginPath();
-    ctx.moveTo(mapX(gridE[0]), mapY(0));
-    for (let i = 0; i < gridE.length; i++) ctx.lineTo(mapX(gridE[i]), mapY(totalDos[i]));
-    ctx.lineTo(mapX(gridE[gridE.length - 1]), mapY(0));
-    ctx.closePath();
-    ctx.fillStyle = "rgba(15, 118, 110, 0.14)";
-    ctx.fill();
-    ctx.strokeStyle = "#0f766e";
-    ctx.lineWidth = fmt.lineWidth;
-    ctx.stroke();
-
-    // PDOS curves
-    if (opts.showPdos !== false) {
-      dosData.orbNames.forEach((nm, oi) => {
-        const arr = dosData.pdos[nm];
-        ctx.strokeStyle = ORB_PALETTE[oi % ORB_PALETTE.length];
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < gridE.length; i++) {
-          const px = mapX(gridE[i]), py = mapY(arr[i]);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
+      niceTicks(vb.xMin, vb.xMax, 6).forEach(xv => {
+        const px = mapX(xv);
+        if (px < padL - 1 || px > padL + plotW + 1) return;
+        drawGridLine(ctx, px, padT, px, padT + plotH);
+        if (tickLen !== 0) drawTickMark(ctx, px, padT + plotH, px, padT + plotH - tickLen);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText(fmtNum(xv, 1), px, padT + plotH + 6);
       });
-    }
+      niceTicks(vb.yMin, vb.yMax, 5).forEach(yv => {
+        const py = mapY(yv);
+        if (py < padT - 1 || py > padT + plotH + 1) return;
+        drawGridLine(ctx, padL, py, padL + plotW, py);
+        if (tickLen !== 0) drawTickMark(ctx, padL, py, padL + tickLen, py);
+        ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.fillText(fmtNum(yv, 2), padL - 7, py);
+      });
 
-    // van Hove Singularity Peak Markers (top 3)
-    (dosData.vhsPeaks || []).slice(0, 3).forEach(pk => {
-      const px = mapX(pk.E), py = mapY(pk.dos);
-      if (px < padL + 4 || px > padL + plotW - 4) return;
-      ctx.fillStyle = "#b45309";
-      ctx.beginPath(); ctx.arc(px, py, 3.4, 0, Math.PI * 2); ctx.fill();
-    });
+      ctx.save();
+      ctx.beginPath(); ctx.rect(padL, padT, plotW, plotH); ctx.clip();
 
-    // Fermi Energy vertical dashed line
-    const eFermi = opts.eFermi != null ? opts.eFermi : dosData.eFermi;
-    if (fmt.showFermi && Number.isFinite(eFermi)) {
-      const fx = mapX(eFermi);
-      ctx.strokeStyle = fmt.efColor;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + plotH); ctx.stroke();
-      ctx.setLineDash([]);
-      const efLabel = `E_F = ${fmtNum(eFermi, 2)} eV`;
-      ctx.font = `700 10.5px ${fmt.fontFamily}`;
-      const efW = ctx.measureText(efLabel).width;
-      const onLeft = fx > padL + plotW * 0.62;
-      const bx = onLeft ? Math.max(padL + 4, fx - efW - 14) : Math.min(padL + plotW - efW - 14, fx + 6);
-      const by = padT + 31;
-      ctx.fillStyle = "rgba(255, 251, 235, 0.92)";
-      ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.roundRect(bx, by - 9, efW + 10, 18, 4);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = fmt.efColor;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(efLabel, bx + 5, by);
-    }
-    ctx.restore();
+      ctx.moveTo(mapX(gridE[0]), mapY(0));
+      for (let i = 0; i < gridE.length; i++) ctx.lineTo(mapX(gridE[i]), mapY(totalDos[i]));
+      ctx.lineTo(mapX(gridE[gridE.length - 1]), mapY(0));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(15, 118, 110, 0.14)"; ctx.fill();
+      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = PLOT_STYLE.lineW; ctx.stroke();
 
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = fmt.axisWidth;
-    ctx.strokeRect(padL, padT, plotW, plotH);
-
-    // Legend (clean pill in top-right, never overlaps E_F pill below)
-    if (fmt.showLegend) {
-      const entries = [{ label: "Total", color: "#0f766e" }].concat(
-        dosData.orbNames.slice(0, 5).map((nm, i) => ({ label: nm, color: ORB_PALETTE[i % ORB_PALETTE.length] }))
-      );
-      ctx.font = `600 10px ${fmt.fontFamily}`;
-      let totalW = 10;
-      const widths = entries.map(e => ctx.measureText(e.label).width + 18);
-      const kept = [];
-      for (let i = 0; i < entries.length; i++) {
-        if (totalW + widths[i] <= plotW - 14) {
-          kept.push({ entry: entries[i], w: widths[i] });
-          totalW += widths[i];
-        }
-      }
-      if (kept.length) {
-        const lx = padL + plotW - totalW - 6;
-        const ly = padT + 5;
-        ctx.fillStyle = "rgba(255, 252, 247, 0.94)";
-        ctx.strokeStyle = "#e2d9cb";
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.roundRect(lx, ly, totalW, 19, 4);
-        ctx.fill(); ctx.stroke();
-        let cx = lx + 6;
-        kept.forEach(({ entry, w }) => {
-          ctx.fillStyle = entry.color;
-          ctx.fillRect(cx, ly + 8, 8, 3);
-          ctx.fillStyle = "#1e293b";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(entry.label, cx + 11, ly + 9.5);
-          cx += w;
+      if (opts.showPdos !== false) {
+        dosData.orbNames.forEach((nm, oi) => {
+          const arr = dosData.pdos[nm];
+          ctx.strokeStyle = ORB_PALETTE[oi % ORB_PALETTE.length]; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (let i = 0; i < gridE.length; i++) {
+            const px = mapX(gridE[i]), py = mapY(arr[i]);
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
         });
       }
-    }
 
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 ${fmt.titleSize}px ${fmt.fontFamily}`;
-    ctx.textAlign = "left";
-    ctx.fillText(opts.title || "Density of States (DOS & Orbital PDOS)", padL, 17);
-    ctx.fillStyle = "#334155";
-    ctx.font = `600 ${fmt.fontSize - 1}px ${fmt.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.fillText("Energy (eV)", padL + plotW * 0.5, padT + plotH + 25);
-    ctx.save();
-    ctx.translate(15, padT + plotH * 0.5);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText("DOS (states / eV)", 0, 0);
-    ctx.restore();
+      (dosData.vhsPeaks || []).slice(0, 3).forEach(pk => {
+        const px = mapX(pk.E), py = mapY(pk.dos);
+        if (px >= padL + 3 && px <= padL + plotW - 3) {
+          ctx.fillStyle = "#b45309"; ctx.beginPath(); ctx.arc(px, py, 3.3, 0, Math.PI * 2); ctx.fill();
+        }
+      });
 
-    return { padL, padT, plotW, plotH, xMin, xMax, yMin, yMax, xMinFull, xMaxFull, yMaxFull };
+      const eFermi = opts.eFermi != null ? opts.eFermi : dosData.eFermi;
+      if (PLOT_STYLE.showFermi && Number.isFinite(eFermi)) {
+        const fx = mapX(eFermi);
+        ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+        const efLabel = `E_F = ${fmtNum(eFermi, 2)} eV`;
+        ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        const efW = ctx.measureText(efLabel).width;
+        const onLeft = fx > padL + plotW * 0.62;
+        const bx = onLeft ? Math.max(padL + 4, fx - efW - 14) : Math.min(padL + plotW - efW - 14, fx + 6);
+        const by = padT + 31;
+        ctx.fillStyle = "rgba(255,251,235,0.93)"; ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.roundRect(bx, by - 9, efW + 10, 18, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = PLOT_STYLE.efColor; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(efLabel, bx + 5, by);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW;
+      ctx.strokeRect(padL, padT, plotW, plotH);
+
+      if (isLegendVisible(canvasId)) {
+        const entries = [{ label: "Total", color: "#0f766e" }].concat(
+          dosData.orbNames.slice(0, 5).map((nm, i) => ({ label: nm, color: ORB_PALETTE[i % ORB_PALETTE.length] }))
+        );
+        ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        let totalW = 10;
+        const kept = [];
+        for (let i = 0; i < entries.length; i++) {
+          const ew = ctx.measureText(entries[i].label).width + 18;
+          if (totalW + ew <= plotW - 14) { kept.push({ entry: entries[i], w: ew }); totalW += ew; }
+        }
+        if (kept.length) {
+          const lx = padL + plotW - totalW - 6, ly = padT + 5;
+          ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.roundRect(lx, ly, totalW, 19, 4); ctx.fill(); ctx.stroke();
+          let cx = lx + 6;
+          kept.forEach(({ entry, w: ew }) => {
+            ctx.fillStyle = entry.color; ctx.fillRect(cx, ly + 8, 8, 3);
+            ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+            ctx.fillText(entry.label, cx + 11, ly + 9.5);
+            cx += ew;
+          });
+        }
+      }
+
+      ctx.fillStyle = PLOT_STYLE.ink;
+      ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(title, padL + plotW * 0.5, 8);
+      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("Energy (eV)", padL + plotW * 0.5, h - 4);
+      ctx.save(); ctx.translate(14, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText("DOS (states / eV)", 0, 0); ctx.restore();
+
+      drawZoomIndicator(ctx, padL, padT, isExport, vb);
+      ctx.restore();
+    };
+
+    RENDERERS.set(canvasId, drawFn);
+    redrawCanvas(canvasId);
   }
 
   // ==========================================================================
-  // 5. True Vector SVG, High-DPI PNG (300/600 DPI), Clipboard & CSV Exports
+  // 5. True Vector SVG, High-DPI Copy HD, Copy Pair HD, TSV (Origin/Excel) & CSV
   // ==========================================================================
   function generateBandSVG(bandData, opts = {}) {
-    const fmt = Object.assign({}, DEFAULT_FORMAT, opts.format || {});
-    const w = 780, h = 480;
-    const padL = 64, padR = 26, padT = 38, padB = 46;
+    const vb = opts.canvasId ? VIEW_BOUNDS.get(opts.canvasId) : null;
+    const w = 780, h = 480, padL = 64, padR = 26, padT = 38, padB = 46;
     const plotW = w - padL - padR, plotH = h - padT - padB;
-    const xMin = bandData.kDist[0], xMax = bandData.kDist[bandData.nk - 1] || 1;
+    const xMin = vb ? vb.xMin : bandData.kDist[0];
+    const xMax = vb ? vb.xMax : (bandData.kDist[bandData.nk - 1] || 1);
     const eSpan = Math.max(0.5, bandData.summary.eMax - bandData.summary.eMin);
-    const yMin = bandData.summary.eMin - 0.12 * eSpan;
-    const yMax = bandData.summary.eMax + 0.12 * eSpan;
+    const yMin = vb ? vb.yMin : (bandData.summary.eMin - 0.12 * eSpan);
+    const yMax = vb ? vb.yMax : (bandData.summary.eMax + 0.12 * eSpan);
     const mx = s => (padL + ((s - xMin) / Math.max(1e-9, xMax - xMin)) * plotW).toFixed(2);
     const my = e => (padT + ((yMax - e) / Math.max(1e-9, yMax - yMin)) * plotH).toFixed(2);
-
+    const clipId = "tbBandClip";
     const out = [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="background:${fmt.bgColor};font-family:Arial,Helvetica,sans-serif">`,
-      `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fffdfa" stroke="#334155" stroke-width="1.3"/>`,
-      `<text x="${padL}" y="22" font-size="14" font-weight="700" fill="#0f172a">${opts.title || "Tight-Binding Band Structure"}</text>`,
-      `<text x="18" y="${padT + plotH * 0.5}" font-size="12" font-weight="600" fill="#334155" text-anchor="middle" transform="rotate(-90 18 ${padT + plotH * 0.5})">Energy (eV)</text>`
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="background:#ffffff;font-family:${PLOT_STYLE.font}">`,
+      `<defs><clipPath id="${clipId}"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+      `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#ffffff" stroke="${PLOT_STYLE.ink}" stroke-width="${PLOT_STYLE.borderW}"/>`,
+      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${_esc(opts.title || "Electronic Band Structure")}</text>`,
+      `<text x="18" y="${padT + plotH * 0.5}" font-size="${PLOT_STYLE.axisSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle" transform="rotate(-90 18 ${padT + plotH * 0.5})">Energy (eV)</text>`
     ];
     niceTicks(yMin, yMax, 6).forEach(yv => {
       const py = my(yv);
-      out.push(`<line x1="${padL}" y1="${py}" x2="${padL + plotW}" y2="${py}" stroke="#efe9df" stroke-width="1"/>`);
-      out.push(`<text x="${padL - 8}" y="${Number(py) + 4}" font-size="11" fill="#334155" text-anchor="end">${fmtNum(yv, 2)}</text>`);
+      out.push(`<line x1="${padL}" y1="${py}" x2="${padL + plotW}" y2="${py}" stroke="#eef2f6" stroke-width="0.9"/>`);
+      out.push(`<text x="${padL - 8}" y="${Number(py) + 4}" font-size="${PLOT_STYLE.tickSize}" fill="${PLOT_STYLE.ink}" text-anchor="end">${fmtNum(yv, 2)}</text>`);
     });
     bandData.ticks.forEach(tk => {
-      const px = mx(tk.s);
-      out.push(`<line x1="${px}" y1="${padT}" x2="${px}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-dasharray="4,3" stroke-width="1"/>`);
-      out.push(`<text x="${px}" y="${padT + plotH + 18}" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">${tk.label}</text>`);
+      const px = Number(mx(tk.s));
+      if (px < padL - 1 || px > padL + plotW + 1) return;
+      out.push(`<line x1="${px}" y1="${padT}" x2="${px}" y2="${padT + plotH}" stroke="#94a3b8" stroke-dasharray="4,3" stroke-width="1"/>`);
+      out.push(`<text x="${px}" y="${padT + plotH + 18}" font-size="${PLOT_STYLE.tickSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${_esc(tk.label)}</text>`);
     });
-    if (opts.eFermi != null) {
+    out.push(`<g clip-path="url(#${clipId})">`);
+    if (PLOT_STYLE.showFermi && opts.eFermi != null) {
       const fy = my(opts.eFermi);
-      out.push(`<line x1="${padL}" y1="${fy}" x2="${padL + plotW}" y2="${fy}" stroke="${fmt.efColor}" stroke-dasharray="6,4" stroke-width="1.3"/>`);
+      out.push(`<line x1="${padL}" y1="${fy}" x2="${padL + plotW}" y2="${fy}" stroke="${PLOT_STYLE.efColor}" stroke-dasharray="6,4" stroke-width="1.3"/>`);
     }
     for (let b = 0; b < bandData.nBands; b++) {
       const pts = bandData.kDist.map((s, ik) => `${mx(s)},${my(bandData.bands[b][ik])}`).join(" ");
-      out.push(`<polyline fill="none" stroke="${fmt.bandColor}" stroke-width="${fmt.lineWidth}" points="${pts}"/>`);
+      out.push(`<polyline fill="none" stroke="${PLOT_STYLE.bandColor}" stroke-width="${PLOT_STYLE.lineW}" points="${pts}"/>`);
     }
-    out.push(`</svg>`);
+    out.push(`</g></svg>`);
+    return out.join("\n");
+  }
+
+  function generateDosSVG(dosData, opts = {}) {
+    const vb = opts.canvasId ? VIEW_BOUNDS.get(opts.canvasId) : null;
+    const w = 720, h = 440, padL = 62, padR = 22, padT = 36, padB = 46;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    const xMin = vb ? vb.xMin : dosData.gridE[0];
+    const xMax = vb ? vb.xMax : dosData.gridE[dosData.gridE.length - 1];
+    let yMaxDef = 0.1;
+    for (let i = 0; i < dosData.totalDos.length; i++) if (dosData.totalDos[i] > yMaxDef) yMaxDef = dosData.totalDos[i];
+    const yMin = vb ? vb.yMin : 0, yMax = vb ? vb.yMax : yMaxDef * 1.15;
+    const mx = e => (padL + ((e - xMin) / Math.max(1e-9, xMax - xMin)) * plotW).toFixed(2);
+    const my = d => (padT + ((yMax - d) / Math.max(1e-9, yMax - yMin)) * plotH).toFixed(2);
+    const pts = dosData.gridE.map((e, i) => `${mx(e)},${my(dosData.totalDos[i])}`).join(" ");
+    const out = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="background:#ffffff;font-family:${PLOT_STYLE.font}">`,
+      `<defs><clipPath id="tbDosClip"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+      `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#ffffff" stroke="${PLOT_STYLE.ink}" stroke-width="${PLOT_STYLE.borderW}"/>`,
+      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${_esc(opts.title || "Density of States")}</text>`,
+      `<g clip-path="url(#tbDosClip)">`,
+      `<polyline fill="none" stroke="#0f766e" stroke-width="${PLOT_STYLE.lineW}" points="${pts}"/>`
+    ];
+    dosData.orbNames.forEach((nm, oi) => {
+      const p2 = dosData.gridE.map((e, i) => `${mx(e)},${my(dosData.pdos[nm][i])}`).join(" ");
+      out.push(`<polyline fill="none" stroke="${ORB_PALETTE[oi % ORB_PALETTE.length]}" stroke-width="1.4" points="${p2}"/>`);
+    });
+    if (PLOT_STYLE.showFermi && opts.eFermi != null) {
+      const fx = mx(opts.eFermi);
+      out.push(`<line x1="${fx}" y1="${padT}" x2="${fx}" y2="${padT + plotH}" stroke="${PLOT_STYLE.efColor}" stroke-dasharray="5,4" stroke-width="1.4"/>`);
+    }
+    out.push(`</g></svg>`);
     return out.join("\n");
   }
 
   function downloadBlob(content, filename, mime) {
-    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime || "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
   }
 
-  function exportBandCSV(bandData, filename) {
-    const hdr = ["k_dist_invA", "kx_invA", "ky_invA", "kz_invA"];
-    for (let b = 0; b < bandData.nBands; b++) hdr.push(`E_band${b + 1}_eV`);
-    if (bandData.spinful) {
-      for (let b = 0; b < bandData.nBands; b++) hdr.push(`Sz_band${b + 1}`);
-    }
-    const rows = [hdr.join(",")];
-    for (let ik = 0; ik < bandData.nk; ik++) {
-      const row = [
-        bandData.kDist[ik].toFixed(6),
-        bandData.ksCart[ik][0].toFixed(6),
-        bandData.ksCart[ik][1].toFixed(6),
-        bandData.ksCart[ik][2].toFixed(6)
-      ];
-      for (let b = 0; b < bandData.nBands; b++) row.push(bandData.bands[b][ik].toFixed(6));
-      if (bandData.spinful) {
-        for (let b = 0; b < bandData.nBands; b++) row.push(bandData.spinZ[b][ik].toFixed(5));
-      }
-      rows.push(row.join(","));
-    }
-    downloadBlob(rows.join("\n"), filename || "tb_bands.csv", "text/csv;charset=utf-8");
+  async function copyCanvasHD(canvasId, label = "Tight-Binding Figure") {
+    const fn = RENDERERS.get(canvasId);
+    const cv = document.getElementById(canvasId);
+    if (!fn || !cv) return false;
+    const rect = cv.getBoundingClientRect();
+    const w = Math.max(640, Math.round(rect.width || 760));
+    const h = Math.max(360, Math.round(rect.height || 420));
+    const scale = Math.max(2, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
+    const off = document.createElement("canvas");
+    off.width = w * scale; off.height = h * scale;
+    fn(off.getContext("2d"), w, h, scale, true);
+    return new Promise(resolve => {
+      off.toBlob(async blob => {
+        if (!blob) return resolve(false);
+        try {
+          if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            _toast(`📋 Copied ${label} (${scale * 100} DPI PNG) to clipboard!`, "success");
+            return resolve(true);
+          }
+        } catch (_) {}
+        downloadBlob(blob, `${label.replace(/[^A-Za-z0-9_-]/g, "_")}_${scale * 100}dpi.png`, "image/png");
+        _toast(`💾 Saved ${label} (${scale * 100} DPI PNG — clipboard unavailable).`, "info");
+        resolve(true);
+      }, "image/png");
+    });
   }
 
-  function exportDosCSV(dosData, filename) {
-    const hdr = ["Energy_eV", "Total_DOS"].concat(dosData.orbNames.map(n => `PDOS_${n}`));
-    const rows = [hdr.join(",")];
-    for (let i = 0; i < dosData.gridE.length; i++) {
-      const row = [dosData.gridE[i].toFixed(6), dosData.totalDos[i].toFixed(6)];
-      dosData.orbNames.forEach(n => row.push(dosData.pdos[n][i].toFixed(6)));
-      rows.push(row.join(","));
-    }
-    downloadBlob(rows.join("\n"), filename || "tb_dos_pdos.csv", "text/csv;charset=utf-8");
+  async function copyCanvasPairHD(canvasIds, label = "Tight-Binding Combined Figure") {
+    const valid = (canvasIds || []).filter(id => RENDERERS.has(id) && document.getElementById(id));
+    if (!valid.length) return false;
+    if (valid.length === 1) return copyCanvasHD(valid[0], label);
+    const scale = Math.max(2, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
+    const gap = 16;
+    const dims = valid.map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return { id, w: Math.max(460, Math.round(r.width || 560)), h: Math.max(340, Math.round(r.height || 390)) };
+    });
+    const cols = valid.length >= 4 ? 2 : valid.length;
+    const rows = Math.ceil(valid.length / cols);
+    const cellW = Math.max(...dims.map(d => d.w));
+    const cellH = Math.max(...dims.map(d => d.h));
+    const off = document.createElement("canvas");
+    off.width = (cols * cellW + (cols - 1) * gap) * scale;
+    off.height = (rows * cellH + (rows - 1) * gap) * scale;
+    const octx = off.getContext("2d");
+    octx.fillStyle = "#ffffff"; octx.fillRect(0, 0, off.width, off.height);
+    dims.forEach((d, idx) => {
+      const c = idx % cols, r = Math.floor(idx / cols);
+      const sub = document.createElement("canvas");
+      sub.width = cellW * scale; sub.height = cellH * scale;
+      RENDERERS.get(d.id)(sub.getContext("2d"), cellW, cellH, scale, true);
+      octx.drawImage(sub, c * (cellW + gap) * scale, r * (cellH + gap) * scale);
+    });
+    return new Promise(resolve => {
+      off.toBlob(async blob => {
+        if (!blob) return resolve(false);
+        try {
+          if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            _toast(`📋 Copied Combined ${label} (${scale * 100} DPI) to clipboard!`, "success");
+            return resolve(true);
+          }
+        } catch (_) {}
+        downloadBlob(blob, `${label.replace(/[^A-Za-z0-9_-]/g, "_")}.png`, "image/png");
+        resolve(true);
+      }, "image/png");
+    });
   }
 
-  async function copyCanvasHD(canvas) {
-    if (!canvas) return false;
+  async function copyPlotDataTSV(canvasId) {
+    const exp = EXPORT_DATA.get(canvasId);
+    if (!exp || !exp.rows || !exp.rows.length) {
+      _toast("No numerical table available for this plot.", "warning");
+      return false;
+    }
+    const lines = [exp.headers.join("\t")];
+    exp.rows.forEach(r => lines.push(r.map(v => (typeof v === "number" ? v.toFixed(6) : String(v ?? ""))).join("\t")));
+    const tsv = lines.join("\n") + "\n";
     try {
-      const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
-      if (navigator.clipboard && window.ClipboardItem && blob) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        return true;
-      }
-    } catch (_) {}
-    return false;
+      await navigator.clipboard.writeText(tsv);
+      _toast(`📊 Copied ${exp.rows.length} rows (TSV) — paste directly into Origin / Excel!`, "success");
+      return true;
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = tsv; ta.style.position = "fixed"; ta.style.left = "-9999px";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); _toast(`📊 Copied ${exp.rows.length} rows (TSV) to clipboard!`, "success"); } catch (_e) {}
+      ta.remove();
+      return true;
+    }
+  }
+
+  function exportCanvasPNG(canvasId, filename = "TB_Figure.png") {
+    const fn = RENDERERS.get(canvasId);
+    const cv = document.getElementById(canvasId);
+    if (!fn || !cv) return;
+    const rect = cv.getBoundingClientRect();
+    const w = Math.max(720, Math.round(rect.width || 780));
+    const h = Math.max(400, Math.round(rect.height || 440));
+    const scale = Math.max(3, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
+    const off = document.createElement("canvas");
+    off.width = w * scale; off.height = h * scale;
+    fn(off.getContext("2d"), w, h, scale, true);
+    off.toBlob(blob => { if (blob) downloadBlob(blob, filename, "image/png"); }, "image/png");
+    _toast(`💾 Exported ${filename} (${scale * 100} DPI).`, "success");
+  }
+
+  function exportCanvasSVG(canvasId, filename = "TB_Figure.svg") {
+    const gen = VECTOR_SVG_GEN.get(canvasId);
+    if (gen) {
+      downloadBlob(gen(), filename, "image/svg+xml;charset=utf-8");
+      _toast(`📐 Exported true vector SVG (${filename}).`, "success");
+      return;
+    }
+    const cv = document.getElementById(canvasId);
+    if (!cv) return;
+    const w = cv.clientWidth || 720, h = cv.clientHeight || 400;
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">\n  <rect width="100%" height="100%" fill="#ffffff"/>\n  <image href="${cv.toDataURL("image/png")}" width="${w}" height="${h}"/>\n</svg>`;
+    downloadBlob(svg, filename, "image/svg+xml;charset=utf-8");
+    _toast(`📐 Exported SVG (${filename}).`, "success");
+  }
+
+  function exportPlotCSV(canvasId, filename = "TB_Data.csv") {
+    const exp = EXPORT_DATA.get(canvasId);
+    if (!exp || !exp.rows || !exp.rows.length) {
+      _toast("No numeric table bound to this chart yet.", "warning");
+      return;
+    }
+    const lines = [exp.headers.join(",")];
+    exp.rows.forEach(r => lines.push(r.map(v => (typeof v === "number" ? v.toFixed(6) : String(v ?? ""))).join(",")));
+    downloadBlob(lines.join("\n") + "\n", filename, "text/csv;charset=utf-8");
+    _toast(`📄 Exported CSV (${exp.rows.length} rows).`, "success");
   }
 
   global.TB_PLOTS = {
-    DEFAULT_FORMAT,
+    PLOT_STYLE,
+    PRESETS,
     ORB_PALETTE,
+    VIEW_BOUNDS,
+    EXPORT_DATA,
+    isLegendVisible,
+    toggleLegend,
+    applyPreset,
+    redrawCanvas,
+    redrawAll,
+    zoomByFactor,
+    resetZoom,
+    resetAllZooms,
+    showContextMenu,
+    hideContextMenu,
     renderLattice3D,
     renderBandPlot,
     render2DSurface,
     renderDosPlot,
-    generateBandSVG,
-    downloadBlob,
-    exportBandCSV,
-    exportDosCSV,
-    copyCanvasHD
+    copyCanvasHD,
+    copyCanvasPairHD,
+    copyPlotDataTSV,
+    exportCanvasPNG,
+    exportCanvasSVG,
+    exportPlotCSV,
+    downloadBlob
   };
 })(typeof window !== "undefined" ? window : globalThis);
