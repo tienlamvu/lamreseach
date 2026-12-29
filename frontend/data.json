@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T01:07:54.523Z",
+  "exported_at": "2026-12-29T01:08:07.963Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8715,15 +8715,15 @@
       "emailVerified": true,
       "verifiedAt": "2026-11-16 11:31",
       "passwordlessGoogle": false,
-      "authProvider": "Email + Google Linked",
+      "authProvider": "Google OAuth 2.0",
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-29 09:45:05",
-      "lastUpdatedAt": "2026-12-29 10:07:52",
-      "updatedAtMs": 1798506472360,
+      "lastLoginAt": "2026-12-29 10:08:05",
+      "lastUpdatedAt": "2026-12-29 10:08:07",
+      "updatedAtMs": 1798506487645,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -10923,6 +10923,12 @@
       },
       "activityLog": [
         {
+          "timestamp": "2026-12-29 10:08:05",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt.sep@gmail.com)"
+        },
+        {
           "timestamp": "2026-12-29 10:07:52",
           "category": "Profile",
           "action": "Profile & Groups Updated by Administrator",
@@ -11047,7 +11053,12 @@
       "groups": [
         "grp_dft_team_gun1"
       ],
-      "picture": "https://lh3.googleusercontent.com/a/ACg8ocJ5aVyRlpWSljVC2OJusM1rb39s2jSKUTJqGBroVnc79VyzoEsF=s96-c"
+      "picture": "https://lh3.googleusercontent.com/a/ACg8ocJ5aVyRlpWSljVC2OJusM1rb39s2jSKUTJqGBroVnc79VyzoEsF=s96-c",
+      "roleId": "guest",
+      "mentorEmail": "",
+      "expiresAt": "",
+      "storageQuotaKB": 1024,
+      "forcePasswordChange": false
     },
     "tlamvux@gmail.com": {
       "email": "tlamvux@gmail.com",
