@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T00:35:00.173Z",
+  "exported_at": "2026-12-29T00:40:50.904Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -11053,9 +11053,9 @@
       "passwordPlainHint": "••••••••",
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
-      "lastLoginAt": "2026-12-22 21:36:17",
-      "lastUpdatedAt": "2026-12-22 21:39:13",
-      "updatedAtMs": 1797943153059,
+      "lastLoginAt": "2026-12-29 09:40:48",
+      "lastUpdatedAt": "2026-12-29 09:40:50",
+      "updatedAtMs": 1798504850538,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -11573,6 +11573,12 @@
         }
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-29 09:40:48",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (tlamvux@gmail.com)"
+        },
         {
           "timestamp": "2026-12-22 21:36:17",
           "category": "Session",
@@ -17646,6 +17652,31 @@
     "dftq_1797424115125_4blss": 1797659358933
   },
   "custom_roles": {},
+  "access_policy": {
+    "version": 1,
+    "defaultNewUserRoleId": "guest",
+    "defaultNewUserStatus": "Active",
+    "publicPermissions": {
+      "public_dashboard": true,
+      "public_news": true,
+      "public_cv": true,
+      "public_dft_theory": false,
+      "public_literature": false,
+      "computation_xrd": false,
+      "computation_castan": false,
+      "computation_structures": false,
+      "theory_periodic": false,
+      "theory_scholar": false,
+      "writing_suite": false,
+      "editorial_desk": "none",
+      "calendar_sync": "none",
+      "reports_quizzes": "none",
+      "data_export": false,
+      "data_global_sync": false
+    },
+    "updatedAtMs": 0
+  },
+  "role_upgrade_requests": [],
   "admin_audit_log": [
     {
       "id": "aud_1798504413128_v3zq",
