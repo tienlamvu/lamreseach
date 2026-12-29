@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T12:00:18.026Z",
+  "exported_at": "2026-12-29T12:32:18.401Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -3896,14 +3896,14 @@
   "mendeley_cloud_vault": {
     "v": 2,
     "alg": "AES-256-GCM",
-    "salt": "uoAtw0TmPwN2tC/nDXhLBw==",
-    "iv": "1gKhdIMzWvs8TBWb",
-    "ct": "scWgs6nNNLuJQHGzOqZAbJimqQ7AY+kyWRmwCo1ysfCttVhjfMiTSgBep3io38a8p/gaPt117zsoi00e89dgHgq6kkiv1Bn22XiRHx3Sf9cabBR0MuP10Dkcm+xfCWlt1zSNAFqbcEquwxSXpzVOZ/soIqQ8Yuc/dUgM8vSEHjRi0fZihyhjboM3jP4a8A+/3RSjrXFcabcvylEDJDc3cEHAM8wg53R8nJiCYmvDpFTODAup9CFthdcPBt5WIIC7qUSZjhf6opaZ+BsO3u8/RypDiIL0z109XkfJtMEDbGW93T7wc6DyaRQxNj/Jh7YkMKZN24rCTpxpW4m/qSlzpgctRuVXDD5h/4fm7npTKFTCjBeGedQFFDOwZxGLXbxaiydrPgVhOhr6saoFkumS3PidAMgPX+vI070sstvUEuIxP07PcRWTMpR8Uw2zx3bTEQyzatO2oPsVBXgkCW1jISFEViVb4RoloKAshGB+1tfuI0RR0ll+OQYxRxCo2riv5LygMkkVswBSnRNCq4cYGc3hmRd1M8wGzJBEyKSEu6a6e41t1TzJCltr3rL0HfDSs9G1spr8HmhvulVMNf5gAmJpMnliMMBzd2o+6IqkyvJNWqUzm1OQ1H/rlDMt8W6Xe9NhoujSq4+asllltRXRAs9g0gM2sNdDr2iQ3Hl3bY/vVZK+f+8e9q9LFp//iIZLsS1i2g/M5zEMcyw2XSQPyR1FKCUI8432K7dPPpukiFQPu6iUOa7cMBH1JILPydlLKNJ14B+Y3cVbr/TL0HAp7WrtCxV2tukrf3pXOdSAZI+9YoIJrWM+SBFhl85Gu+vXYUjj/PcudUgoxb0via/+8mXXpM+JRnQ/VWqzPJDJQn890bb6VfmQJOoI/4DYZC5qoSBmdRoqggJwKlyud9QPAFR0mp5BzDF1z8lnXzzRMv3X5+5eaPj9x56hyut6Yg==",
+    "salt": "4i4GjGouB3l/jbaAMZ2yFg==",
+    "iv": "1JRkB03lvhYsML8+",
+    "ct": "gXg/cY2k5yO/wmshhJ8d1/3ff8HrmceulPQ5TxxeUw0LAmYeF9BHm1uWEssRtwSfiO+Yg4OGhPSnodec5REKX9AvkblDqTXkbt/X6KDwxl3cihs8EcaQhnuZ8ijCg2DqxHZ8PtvujVLM9MmnY4+Sg/eSUrQmuXYpWfWKpB0rjvwXKyQSWjL5OrjgFHBA84dkguzrie4IZnkzJPd8FzFK3j5sLzTdH6yg4y2bQGqmpsoaQd9t/cXsOO8Jb6GwASK59hnGsZuj7PFpYKtV5Sbu86k9/gEbOthQ8XGmv6ln7rUvLQ/ciLgIzwlw0XZOUIygwR1jzr9joIXzu2R7hONdsWhjgYiyOc6BKT5wi/slUoPIcFK/RoWBnVbduOBvaf4CH+WQc9A+6DozVINUW4LmxIUILvbkbNpGy+LOMtbKoNJwZEbcHlk/Ozd/aquiYDIkRslpRaUHanbOcIujvOeBqgZGo3f5MuSdGhUAC7sw9T0FCIP6vkHDpnL3ZjqADYMJgfI2/9COQUdOuP7SluFj8mR2KD4f+mSxre6E5wybgskvyxrpNba1h8NPZCLvNxrTY1gWHbr7KAj8AywzHkehnGnCGare0sAciPzvFXgKC8Dtb5MRS4UAucnEd6geOfBifi6WV0518pHZh6gXHYfMEdFWrMyOoSknibkwxTAOycLDmywiKg6XMrEdUoLR3U3tsL3EFsa+j4VtYabHyuLow+dE6G1vYPMii9INkgDfobGP3rNfDSyD3vqDzkqfOzNuSukjLWjtZpfhmMQJ8cEaqp3LD+6/ihW5PK2ik8BNXJE0PJd05GZszGZ6HZxDl3B9tXtGlYh763wHlLDeLZoYb/B4TXRMBqYgQTvVZkorSn29hBtPXiXaLYlMiiqYqlzxow44htjcIuRBjVorZ6WtNULdg6n6LzqQECBxMesEbnR8bcIeqdn5ePCbEs0kfg==",
     "connected": true,
     "disconnected": false,
     "two_way_sync": true,
     "last_sync": "2026-12-29T12:00:14.733Z",
-    "updated_at_ms": 1798545614733
+    "updated_at_ms": 1798547536307
   },
   "structures": [
     {
@@ -8678,8 +8678,8 @@
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-11-18 21:42",
-      "lastUpdatedAt": "2026-12-29 21:00:06",
-      "updatedAtMs": 1798545606972,
+      "lastUpdatedAt": "2026-12-29 21:32:14",
+      "updatedAtMs": 1798547534618,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -10918,8 +10918,8 @@
       "passwordHash": "d2fb761fdc23a442de155300e60284390cb87b20b815d03786da83b76d145932",
       "registeredAt": "2026-11-17 00:09",
       "lastLoginAt": "2026-11-17 00:09",
-      "lastUpdatedAt": "2026-12-29 21:00:06",
-      "updatedAtMs": 1798545606972,
+      "lastUpdatedAt": "2026-12-29 21:32:14",
+      "updatedAtMs": 1798547534619,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -14410,36 +14410,36 @@
     "news_1798505045034"
   ],
   "deleted_news_articles_map": {
-    "news_1795065759528": 1798545606974,
-    "news_1795065626633": 1798545606974,
-    "news_1795064184580": 1798545606974,
-    "news_20261119_001": 1798545606974,
-    "news_1795071397513": 1798545606974,
-    "news_1795072095532": 1798545606974,
-    "news_1795135260574": 1798545606974,
-    "news_1795135298222": 1798545606974,
-    "news_1795135330461": 1798545606974,
-    "news_1795135354485": 1798545606974,
-    "news_1795135680362": 1798545606974,
-    "news_1795077188150": 1798545606974,
-    "news_1795149607560": 1798545606974,
-    "news_20240905_001": 1798545606974,
-    "news_20251015_001": 1798545606974,
-    "news_1795850357516": 1798545606974,
-    "news_1795184933021": 1798545606974,
-    "news_20261118_003": 1798545606974,
-    "news_20261115_002": 1798545606974,
-    "news_1795918510173": 1798545606974,
-    "news_1796451530013": 1798545606975,
-    "news_1797560290591": 1798545606975,
-    "news_1798505045034": 1798545606975
+    "news_1795065759528": 1798547534621,
+    "news_1795065626633": 1798547534621,
+    "news_1795064184580": 1798547534621,
+    "news_20261119_001": 1798547534621,
+    "news_1795071397513": 1798547534621,
+    "news_1795072095532": 1798547534621,
+    "news_1795135260574": 1798547534621,
+    "news_1795135298222": 1798547534621,
+    "news_1795135330461": 1798547534621,
+    "news_1795135354485": 1798547534621,
+    "news_1795135680362": 1798547534621,
+    "news_1795077188150": 1798547534621,
+    "news_1795149607560": 1798547534621,
+    "news_20240905_001": 1798547534621,
+    "news_20251015_001": 1798547534621,
+    "news_1795850357516": 1798547534621,
+    "news_1795184933021": 1798547534621,
+    "news_20261118_003": 1798547534621,
+    "news_20261115_002": 1798547534621,
+    "news_1795918510173": 1798547534621,
+    "news_1796451530013": 1798547534621,
+    "news_1797560290591": 1798547534621,
+    "news_1798505045034": 1798547534621
   },
   "news_special_issues": [],
   "deleted_news_special_issues": [
     "si_1795850581075"
   ],
   "deleted_news_special_issues_map": {
-    "si_1795850581075": 1798545606975
+    "si_1795850581075": 1798547534621
   },
   "news_regular_issues": [
     {
@@ -14464,8 +14464,8 @@
     "ri_2026_1795851986937"
   ],
   "deleted_news_regular_issues_map": {
-    "ri_2026_1795851985745_1": 1798545606975,
-    "ri_2026_1795851986937": 1798545606975
+    "ri_2026_1795851985745_1": 1798547534621,
+    "ri_2026_1795851986937": 1798547534621
   },
   "news_settings": {
     "magazine_name": "Lam's Blog",
