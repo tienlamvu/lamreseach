@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T00:55:10.369Z",
+  "exported_at": "2026-12-29T01:07:54.523Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8710,20 +8710,20 @@
       "email": "lamvt.sep@gmail.com",
       "name": "Vu Tien Lam",
       "affiliation": "Independent Researcher",
-      "academicRole": "Researcher",
+      "academicRole": "Guest / Visiting Collaborator",
       "status": "Active",
       "emailVerified": true,
       "verifiedAt": "2026-11-16 11:31",
       "passwordlessGoogle": false,
-      "authProvider": "Google OAuth 2.0",
+      "authProvider": "Email + Google Linked",
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
       "lastLoginAt": "2026-12-29 09:45:05",
-      "lastUpdatedAt": "2026-12-29 09:45:08",
-      "updatedAtMs": 1798505108573,
+      "lastUpdatedAt": "2026-12-29 10:07:52",
+      "updatedAtMs": 1798506472360,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -10922,6 +10922,12 @@
         }
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-29 10:07:52",
+          "category": "Profile",
+          "action": "Profile & Groups Updated by Administrator",
+          "detail": "Updated profile (Independent Researcher — Guest / Visiting Collaborator) and group assignments."
+        },
         {
           "timestamp": "2026-12-29 09:45:05",
           "category": "Session",
