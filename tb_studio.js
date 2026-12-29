@@ -210,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=412");
+      _worker = new Worker("tb_worker.js?v=413");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -323,6 +323,10 @@
         magY: Number(STATE.pert.magY) || 0,
         magZ: Number(STATE.pert.magZ) || 0,
         afm: Boolean(STATE.pert.afm),
+        Ex: 0,
+        Ey: 0,
+        Ez: Number(STATE.pert.efieldZ) || 0,
+        Bz: Number(STATE.pert.bzTesla) || 0,
         efield: [0, 0, Number(STATE.pert.efieldZ) || 0],
         bzTesla: Number(STATE.pert.bzTesla) || 0
       }
@@ -564,6 +568,10 @@
         magY: Number(STATE.pert.magY) || 0,
         magZ: Number(STATE.pert.magZ) || 0,
         afm: Boolean(STATE.pert.afm),
+        Ex: 0,
+        Ey: 0,
+        Ez: Number(STATE.pert.efieldZ) || 0,
+        Bz: Number(STATE.pert.bzTesla) || 0,
         efield: [0, 0, Number(STATE.pert.efieldZ) || 0],
         bzTesla: Number(STATE.pert.bzTesla) || 0
       }
@@ -1039,9 +1047,9 @@
                 <div>
                   <label class="castep-field-lbl" style="display:block;margin-bottom:2px;">Strain scaling</label>
                   <select class="castep-input" id="tb-sel-scaling">
-                    <option value="harrison">Harrison (r₀/r)^η</option>
+                    <option value="harrison">Harrison (Auto η)</option>
                     <option value="exponential">Exponential</option>
-                    <option value="gaussian_power">Gaussian–Power</option>
+                    <option value="gaussian_power">Gauss–Power</option>
                     <option value="gsp">GSP Scaling</option>
                     <option value="none">No scaling</option>
                   </select>
@@ -1052,6 +1060,20 @@
                     <option value="atomic">Atomic (R+Δτ)</option>
                     <option value="lattice">Lattice (R)</option>
                   </select>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;">
+                <label class="castep-chk-lbl" style="font-size:11px;">
+                  <input type="checkbox" id="tb-chk-biaxial" />
+                  Biaxial (ε<sub>xx</sub>=ε<sub>yy</sub>)
+                </label>
+                <div style="display:flex;gap:3px;align-items:center;">
+                  <button type="button" class="vp-mini-btn tb-strain-qbtn" data-st="-4">-4%</button>
+                  <button type="button" class="vp-mini-btn tb-strain-qbtn" data-st="-2">-2%</button>
+                  <button type="button" class="vp-mini-btn tb-strain-qbtn" data-st="0">0%</button>
+                  <button type="button" class="vp-mini-btn tb-strain-qbtn" data-st="2">+2%</button>
+                  <button type="button" class="vp-mini-btn tb-strain-qbtn" data-st="4">+4%</button>
                 </div>
               </div>
 
@@ -1277,20 +1299,75 @@
       notify("↺ Parameters reset to benchmark defaults.", "info");
     });
 
+    const invalidateFrozenFitOverlay = () => {
+      if (STATE.fitResult) {
+        STATE.fitResult.fittedBands = null;
+        STATE.fitResult.fittedOnRefKs = null;
+      }
+    };
     const bindPert = (id, handler) => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.addEventListener("input", () => {
+      const onMut = () => {
         handler(el);
+        invalidateFrozenFitOverlay();
         scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
-      });
+      };
+      el.addEventListener("input", onMut);
+      if (el.tagName === "SELECT" || el.type === "checkbox") el.addEventListener("change", onMut);
     };
     bindPert("tb-chk-spinful", el => { STATE.pert.spinful = el.checked; });
     bindPert("tb-sel-scaling", el => { STATE.pert.scalingLaw = el.value; });
     bindPert("tb-sel-gauge", el => { STATE.pert.gauge = el.value; });
-    bindPert("tb-rng-exx", el => { STATE.pert.strain.exx = parseFloat(el.value); document.getElementById("tb-val-exx").textContent = `${STATE.pert.strain.exx.toFixed(1)}%`; });
-    bindPert("tb-rng-eyy", el => { STATE.pert.strain.eyy = parseFloat(el.value); document.getElementById("tb-val-eyy").textContent = `${STATE.pert.strain.eyy.toFixed(1)}%`; });
+    bindPert("tb-rng-exx", el => {
+      STATE.pert.strain.exx = parseFloat(el.value);
+      document.getElementById("tb-val-exx").textContent = `${STATE.pert.strain.exx.toFixed(1)}%`;
+      if (document.getElementById("tb-chk-biaxial")?.checked) {
+        STATE.pert.strain.eyy = STATE.pert.strain.exx;
+        const ry = document.getElementById("tb-rng-eyy");
+        if (ry) ry.value = String(STATE.pert.strain.eyy);
+        document.getElementById("tb-val-eyy").textContent = `${STATE.pert.strain.eyy.toFixed(1)}%`;
+      }
+    });
+    bindPert("tb-rng-eyy", el => {
+      STATE.pert.strain.eyy = parseFloat(el.value);
+      document.getElementById("tb-val-eyy").textContent = `${STATE.pert.strain.eyy.toFixed(1)}%`;
+      if (document.getElementById("tb-chk-biaxial")?.checked) {
+        STATE.pert.strain.exx = STATE.pert.strain.eyy;
+        const rx = document.getElementById("tb-rng-exx");
+        if (rx) rx.value = String(STATE.pert.strain.exx);
+        document.getElementById("tb-val-exx").textContent = `${STATE.pert.strain.exx.toFixed(1)}%`;
+      }
+    });
     bindPert("tb-rng-exy", el => { STATE.pert.strain.exy = parseFloat(el.value); document.getElementById("tb-val-exy").textContent = `${STATE.pert.strain.exy.toFixed(1)}%`; });
+    document.getElementById("tb-chk-biaxial")?.addEventListener("change", (e) => {
+      if (e.target.checked && STATE.pert.strain.eyy !== STATE.pert.strain.exx) {
+        STATE.pert.strain.eyy = STATE.pert.strain.exx;
+        const ry = document.getElementById("tb-rng-eyy");
+        if (ry) ry.value = String(STATE.pert.strain.eyy);
+        document.getElementById("tb-val-eyy").textContent = `${STATE.pert.strain.eyy.toFixed(1)}%`;
+        invalidateFrozenFitOverlay();
+        scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
+      }
+    });
+    document.querySelectorAll(".tb-strain-qbtn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const v = parseFloat(btn.dataset.st) || 0;
+        const isBiax = document.getElementById("tb-chk-biaxial")?.checked || v === 0;
+        STATE.pert.strain.exx = v;
+        if (isBiax) STATE.pert.strain.eyy = v;
+        if (v === 0) STATE.pert.strain.exy = 0;
+        const rx = document.getElementById("tb-rng-exx"), ry = document.getElementById("tb-rng-eyy"), rxy = document.getElementById("tb-rng-exy");
+        if (rx) rx.value = String(STATE.pert.strain.exx);
+        if (ry) ry.value = String(STATE.pert.strain.eyy);
+        if (rxy) rxy.value = String(STATE.pert.strain.exy);
+        document.getElementById("tb-val-exx").textContent = `${STATE.pert.strain.exx.toFixed(1)}%`;
+        document.getElementById("tb-val-eyy").textContent = `${STATE.pert.strain.eyy.toFixed(1)}%`;
+        document.getElementById("tb-val-exy").textContent = `${STATE.pert.strain.exy.toFixed(1)}%`;
+        invalidateFrozenFitOverlay();
+        scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
+      });
+    });
     bindPert("tb-rng-soc", el => {
       STATE.pert.lambdaSoc = parseFloat(el.value);
       if (STATE.pert.lambdaSoc > 0) { STATE.pert.spinful = true; document.getElementById("tb-chk-spinful").checked = true; }
@@ -1786,6 +1863,7 @@
         STATE.params[k] = v;
         const lbl = document.getElementById(`tb-pval-${k}`);
         if (lbl) lbl.textContent = v.toFixed(dec);
+        if (STATE.fitResult) { STATE.fitResult.fittedBands = null; STATE.fitResult.fittedOnRefKs = null; }
         scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
       });
     });
@@ -4087,9 +4165,9 @@
 
   function drawFitCanvases() {
     const fRes = STATE.fitResult;
+    const isLivePerturbed = Boolean(fRes && !fRes.fittedOnRefKs && !fRes.fittedBands);
     const tbBands = fRes?.fittedBands || STATE.bands;
     const stEl = document.getElementById("tb-fit-status");
-    if (stEl) stEl.textContent = STATE.fitBusy ? "Optimizing..." : (fRes ? `RMSE = ${fRes.finalRmseMeV.toFixed(2)} meV` : "");
     // Update fitted column values without wiping table scroll
     if (fRes && document.getElementById("tb-fit-apply")) {
       document.getElementById("tb-fit-apply").disabled = false;
@@ -4107,11 +4185,25 @@
         sumStrip.innerHTML = `<span>RMSE: <strong>${fRes.initialRmseMeV.toFixed(1)} → ${fRes.finalRmseMeV.toFixed(2)} meV</strong> · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals</span>`;
       }
     }
+    let liveRmseMeV = null;
     if (document.getElementById("tb-canvas-fit-overlay") && tbBands) {
       let tbOnRefKs = fRes?.fittedOnRefKs || null;
       if (!tbOnRefKs && STATE.fitRef?.exactKsFrac && STATE.fitRef.ksFrac?.length && STATE.compiled) {
         try {
           tbOnRefKs = global.TB_PHYSICS.evalBandEnergiesAtFracKs(buildActiveSpec(), STATE.fitRef.ksFrac).map(a => Array.from(a));
+          // Compute live RMSE against reference DFT bands using active shift!
+          const shiftUse = fRes?.energyShift || 0;
+          let sse = 0, cnt = 0;
+          (STATE.fitRef.refBands || []).forEach(rb => {
+            const br = tbOnRefKs[rb.tbBandIdx];
+            if (!br) return;
+            const n = Math.min(br.length, rb.energies.length);
+            for (let ik = 0; ik < n; ik++) {
+              const d = (br[ik] + shiftUse) - rb.energies[ik];
+              if (Number.isFinite(d)) { sse += d * d; cnt++; }
+            }
+          });
+          if (cnt > 0) liveRmseMeV = Math.sqrt(sse / cnt) * 1000;
         } catch (_) {}
       }
       global.TB_PLOTS.renderFitOverlayPlot("tb-canvas-fit-overlay", tbBands, STATE.fitRef, {
@@ -4120,6 +4212,12 @@
         eMax: STATE.fitOpts.eMax,
         tbOnRefKs
       });
+    }
+    if (stEl) {
+      if (STATE.fitBusy) stEl.textContent = "Optimizing...";
+      else if (isLivePerturbed && liveRmseMeV != null) stEl.textContent = `Live RMSE = ${liveRmseMeV.toFixed(1)} meV`;
+      else if (fRes) stEl.textContent = `RMSE = ${fRes.finalRmseMeV.toFixed(2)} meV`;
+      else stEl.textContent = "";
     }
     if (document.getElementById("tb-canvas-fit-conv")) {
       global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", fRes, {});

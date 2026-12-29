@@ -96,8 +96,19 @@
     ];
   }
 
+  function isDOrbital(orb) {
+    return orb === "dz2" || orb === "dxy" || orb === "dyz" || orb === "dzx" || orb === "dx2-y2";
+  }
+
+  function getHarrisonEta(orbA, orbB) {
+    const dA = isDOrbital(orbA), dB = isDOrbital(orbB);
+    if (dA && dB) return 5.0; // Harrison V_dd ~ r^-5
+    if (dA || dB) return 3.5; // Harrison V_pd, V_sd ~ r^-3.5
+    return 2.0;               // Harrison V_pp, V_sp, V_ss ~ r^-2
+  }
+
   // ---- Distance Scaling Laws for Hoppings under Strain ----
-  function evalDistanceScale(r, r0, law, params) {
+  function evalDistanceScale(r, r0, law, params, orbA, orbB) {
     if (!r0 || r0 < 1e-8 || !r || Math.abs(r - r0) < 1e-9) return 1.0;
     const p = params || {};
     if (law === "none") return 1.0;
@@ -115,8 +126,8 @@
       const rc = Number.isFinite(p.rc) && p.rc > 0 ? p.rc : r0 * 1.45;
       return Math.pow(r0 / r, nc) * Math.exp(nc * (-Math.pow(r / rc, ncp) + Math.pow(r0 / rc, ncp)));
     }
-    // Default: Harrison scaling V(r) = V(r0) * (r0 / r)^eta
-    const eta = Number.isFinite(p.eta) ? p.eta : 2.0;
+    // Default: Orbital-dependent Harrison scaling V(r) = V(r0) * (r0 / r)^eta (dd:5, pd:3.5, pp/sp/ss:2)
+    const eta = (orbA && orbB) ? getHarrisonEta(orbA, orbB) : (Number.isFinite(p.eta) ? p.eta : 2.0);
     return Math.pow(r0 / r, eta);
   }
 
@@ -767,10 +778,10 @@
     let cx = 0, cy = 0, cz = 0;
     sites.forEach(s => { cx += s.pos[0]; cy += s.pos[1]; cz += s.pos[2]; });
     if (sites.length) { cx /= sites.length; cy /= sites.length; cz /= sites.length; }
-    const Ex = Number(pert.Ex) || 0;
-    const Ey = Number(pert.Ey) || 0;
-    const Ez = Number(pert.Ez) || 0;
-    const Bz = Number(pert.Bz) || 0; // Tesla -> Peierls flux factor (e / hbar) in A^-2 = 1.519267e-4 * Bz[T]
+    const Ex = Number(pert.Ex ?? pert.efield?.[0]) || 0;
+    const Ey = Number(pert.Ey ?? pert.efield?.[1]) || 0;
+    const Ez = Number(pert.Ez ?? pert.efield?.[2]) || 0;
+    const Bz = Number(pert.Bz ?? pert.bzTesla) || 0; // Tesla -> Peierls flux factor (e / hbar) in A^-2 = 1.519267e-4 * Bz[T]
     const peierlsPref = 1.51926745e-4 * Bz;
 
     // Collect spin-resolved (or spinless) real-space terms:
@@ -833,14 +844,13 @@
         const r0 = vNorm(d0), r = vNorm(d);
         if (r < 1e-8) continue;
         const l = d[0] / r, m = d[1] / r, n = d[2] / r;
-        const scale = evalDistanceScale(r, r0, scalingLaw, scalingParams);
         const skP = h.skParams || {};
         const ovP = h.ovParams || null;
-
         const orbsA = siteOrbGroups[h.siteA];
         const orbsB = siteOrbGroups[h.siteB];
         for (let ia = 0; ia < orbsA.length; ia++) {
           for (let ib = 0; ib < orbsB.length; ib++) {
+            const scale = evalDistanceScale(r, r0, scalingLaw, scalingParams, orbsA[ia].orb, orbsB[ib].orb);
             const val = slaterKosterElement(orbsA[ia].orb, orbsB[ib].orb, l, m, n, skP) * scale;
             const sVal = (hasOverlap && ovP) ? slaterKosterElement(orbsA[ia].orb, orbsB[ib].orb, l, m, n, ovP) * scale : 0;
             if (Math.abs(val) < 1e-13 && Math.abs(sVal) < 1e-13) continue;
@@ -865,7 +875,7 @@
         const d0 = vSub(vAdd(R0, ob.pos0), oa.pos0);
         const d = vSub(vAdd(R, ob.pos), oa.pos);
         const r0 = vNorm(d0), r = vNorm(d);
-        const scale = (r0 > 1e-8 && h.scaleWithStrain !== false) ? evalDistanceScale(r, r0, scalingLaw, scalingParams) : 1.0;
+        const scale = (r0 > 1e-8 && h.scaleWithStrain !== false) ? evalDistanceScale(r, r0, scalingLaw, scalingParams, oa.orb, ob.orb) : 1.0;
         const tre = (Number(h.re) || 0) * scale;
         const tim = (Number(h.im) || 0) * scale;
         const sre = (hasOverlap ? (Number(h.sRe) || 0) : 0) * scale;
@@ -905,10 +915,10 @@
       }
 
       // Rashba SOC: H_R = i * alpha_R * sum_<ij> (sigma x d_hat_ij)_z = i * alpha_R * (sigma_x * d_y - sigma_y * d_x)
-      // Matrix in spin space:
-      //   up-dn: i*alpha*(d_y - (-i)*d_x) = alpha*(-d_x + i*d_y)
-      //   dn-up: i*alpha*(d_y - (+i)*d_x) = alpha*(+d_x + i*d_y)
-      const alphaR = Number(pert.rashba) || 0;
+      // Also includes field-induced Stark-Rashba coupling (alpha_E = 0.035 * Ez) for 2D planar layers!
+      const zSpread = sites.reduce((acc, s) => Math.max(acc, Math.abs(s.pos[2] - cz)), 0);
+      const starkRashba = (dim === 2 && zSpread < 0.15 && Math.abs(Ez) > 1e-6) ? (0.035 * Ez) : 0;
+      const alphaR = (Number(pert.rashba) || 0) + starkRashba;
       if (Math.abs(alphaR) > 1e-12 && Array.isArray(spec.rashbaBonds) && spec.rashbaBonds.length) {
         spec.rashbaBonds.forEach(rb => {
           const R = fracToCart(A, rb.R || [0, 0, 0]);
