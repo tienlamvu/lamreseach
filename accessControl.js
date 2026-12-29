@@ -1033,30 +1033,18 @@
       adminControlsWrap.style.display = (canManageUsers || canSyncGlobal) ? "flex" : "none";
     }
 
-    // 2) Desktop Navbar: Keep ALL 6 top-level menus & dropdown items visible for clean layout,
-    // marking unpermitted tools with a subtle lock indicator (clicking them opens the Sign-In / Role Access Gate!)
+    // 2) Desktop Navbar: Keep ALL 6 top-level menus & dropdown items visible at full contrast
+    // with no dimming or padlock icons (clicking an unpermitted tool opens the Sign-In / Role Access Gate!)
     const nav = document.getElementById("main-horizontal-nav");
     if (nav) {
-      const isPublicTier = !ctx.isLoggedIn || ctx.tier === "public";
-      const roleLbl = ctx.role ? ctx.role.label : "Current Role";
       nav.querySelectorAll("[data-tab]").forEach(el => {
         const tid = el.getAttribute("data-tab");
         if (!tid) return;
-        const allowed = canAccessModule(tid, ctx);
-        el.classList.remove("rbac-hidden-nav");
+        el.classList.remove("rbac-hidden-nav", "rbac-nav-locked");
         el.style.display = "";
-        el.classList.toggle("rbac-nav-locked", !allowed);
-        if (!allowed) {
-          const modLabel = (TAB_TO_MODULE[tid] && TAB_TO_MODULE[tid].label) || tid;
-          el.setAttribute("data-rbac-locked", "1");
-          el.setAttribute("title", isPublicTier
-            ? `🔒 Sign in required to access ${modLabel}`
-            : `🔒 Restricted for ${roleLbl} — click to request upgrade`);
-        } else {
-          el.removeAttribute("data-rbac-locked");
-          if (el.getAttribute("title") && el.getAttribute("title").startsWith("🔒 ")) {
-            el.removeAttribute("title");
-          }
+        el.removeAttribute("data-rbac-locked");
+        if (el.getAttribute("title") && el.getAttribute("title").startsWith("🔒 ")) {
+          el.removeAttribute("title");
         }
       });
       // Always keep nested submenus & top-level dropdowns visible so the navbar never looks truncated!
@@ -1068,16 +1056,15 @@
       });
     }
 
-    // 3) Mobile Select Dropdown: keep all options selectable (annotated with 🔒 when restricted so choosing opens Access Gate)
+    // 3) Mobile Select Dropdown: keep all options clean and selectable without 🔒 prefixes
+    // (selecting an unpermitted tab still opens the Sign-In / Role Access Gate)
     const mobSel = document.getElementById("mobile-tab-select");
     if (mobSel) {
       mobSel.querySelectorAll("option[value]").forEach(opt => {
-        const tid = opt.value;
-        const allowed = canAccessModule(tid, ctx);
         if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.replace(/^🔒\s*/, "");
         opt.hidden = false;
         opt.disabled = false;
-        opt.textContent = allowed ? opt.dataset.baseLabel : `🔒 ${opt.dataset.baseLabel}`;
+        opt.textContent = opt.dataset.baseLabel;
       });
       mobSel.querySelectorAll("optgroup").forEach(og => {
         og.hidden = false;

@@ -36392,19 +36392,10 @@ body:not(.is-admin) .cv-top-banner-card .cv-banner-actions {
 }
 
 /* =========================================================================
-   Live Runtime RBAC UI States & Personal User Account Hub (v386)
+   Live Runtime RBAC UI States & Personal User Account Hub (v390)
+   Note: Menu items stay clear at full opacity without padlock icons;
+   access control is strictly enforced on click via #rbac-access-gate-pane.
    ========================================================================= */
-.rbac-nav-locked {
-  opacity: 0.56;
-  position: relative;
-}
-.rbac-nav-locked::after {
-  content: "🔒";
-  font-size: 11px;
-  margin-left: auto;
-  padding-left: 6px;
-  opacity: 0.85;
-}
 body.rbac-calendar-readonly #tab-calendar .owner-only-btn,
 body.rbac-calendar-readonly #tab-calendar .admin-only,
 body.rbac-calendar-readonly #tab-calendar #btn-sync-google-cal {
