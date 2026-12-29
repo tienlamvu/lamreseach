@@ -1580,51 +1580,205 @@ function wrParseScientificRuns(text) {
   return runs;
 }
 
-// Segment string into: math ($...$ / $$...$$), bold (**...**), italic (*...*), and plain scientific text
+// Segment string into: math ($...$ / $$...$$), color ({c:#HEX}...{/c}), highlight (==...==),
+// bold (**...**), underline (__...__), strike (~~...~~), italic (*...*), and plain scientific text.
+// Uses math-placeholder shielding so formatting like {c:#B91C1C}$E_g$ eV{/c} or **$E_a$** works seamlessly!
 function wrParseRichSegments(text) {
   const src = String(text ?? "");
   if (!src) return [];
+  const mathSlots = [];
+  const masked = src.replace(/\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$]*[^\s$])?)\$/g, (_, disp, inl) => {
+    const idx = mathSlots.length;
+    mathSlots.push({ tex: String(disp !== undefined ? disp : inl).trim(), display: disp !== undefined });
+    return `\uE000M${idx}\uE001`;
+  });
+
   const segs = [];
-  // Step 1: Split out $$...$$ and $...$ math FIRST so '*' inside $m^*$ never conflicts with markdown!
-  const mathRe = /\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$]*[^\s$])?)\$/g;
-  let last = 0, m;
-  const pushPlainWithMd = (chunk) => {
-    if (!chunk) return;
-    const mdRe = /\*\*([^*]+)\*\*|\*([^*\n]+)\*/g;
-    let ml = 0, mm;
-    while ((mm = mdRe.exec(chunk)) !== null) {
-      if (mm.index > ml) segs.push({ kind: "text", text: chunk.slice(ml, mm.index) });
-      if (mm[1] !== undefined) segs.push({ kind: "text", text: mm[1], bold: true });
-      else if (mm[2] !== undefined) segs.push({ kind: "text", text: mm[2], italic: true });
-      ml = mdRe.lastIndex;
+  const emitLeaf = (leaf, style) => {
+    if (!leaf) return;
+    const tokRe = /\uE000M(\d+)\uE001/g;
+    let last = 0, m;
+    while ((m = tokRe.exec(leaf)) !== null) {
+      if (m.index > last) segs.push({ kind: "text", text: leaf.slice(last, m.index), ...style });
+      const slot = mathSlots[Number(m[1])];
+      if (slot) segs.push({ kind: "math", tex: slot.tex, display: slot.display, ...style });
+      last = tokRe.lastIndex;
     }
-    if (ml < chunk.length) segs.push({ kind: "text", text: chunk.slice(ml) });
+    if (last < leaf.length) segs.push({ kind: "text", text: leaf.slice(last), ...style });
   };
-  while ((m = mathRe.exec(src)) !== null) {
-    if (m.index > last) pushPlainWithMd(src.slice(last, m.index));
-    if (m[1] !== undefined) segs.push({ kind: "math", tex: m[1].trim(), display: true });
-    else if (m[2] !== undefined) segs.push({ kind: "math", tex: m[2].trim(), display: false });
-    last = mathRe.lastIndex;
-  }
-  if (last < src.length) pushPlainWithMd(src.slice(last));
+
+  const parseInline = (chunk, style) => {
+    if (!chunk) return;
+    const tokenRe = /\{c:(#[0-9a-fA-F]{3,6})\}([\s\S]*?)\{\/c\}|==([^=\n]+)==|\*\*([^*]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|\*([^*\n]+)\*/g;
+    let ml = 0, mm;
+    while ((mm = tokenRe.exec(chunk)) !== null) {
+      if (mm.index > ml) emitLeaf(chunk.slice(ml, mm.index), style);
+      if (mm[1] !== undefined) parseInline(mm[2], { ...style, color: mm[1] });
+      else if (mm[3] !== undefined) parseInline(mm[3], { ...style, highlight: true });
+      else if (mm[4] !== undefined) parseInline(mm[4], { ...style, bold: true });
+      else if (mm[5] !== undefined) parseInline(mm[5], { ...style, underline: true });
+      else if (mm[6] !== undefined) parseInline(mm[6], { ...style, strike: true });
+      else if (mm[7] !== undefined) parseInline(mm[7], { ...style, italic: true });
+      ml = tokenRe.lastIndex;
+    }
+    if (ml < chunk.length) emitLeaf(chunk.slice(ml), style);
+  };
+
+  parseInline(masked, {});
   return segs;
 }
 
 function wrFormatScientificHtml(text) {
   return wrParseRichSegments(text).map(seg => {
+    let html;
     if (seg.kind === "math") {
-      return `<span class="wr-inline-math ${seg.display ? "is-disp" : ""}">${wrRenderLatexHtml(seg.tex, seg.display)}</span>`;
+      html = `<span class="wr-inline-math ${seg.display ? "is-disp" : ""}">${wrRenderLatexHtml(seg.tex, seg.display)}</span>`;
+    } else {
+      html = wrParseScientificRuns(seg.text).map(r => {
+        const safe = _wrEsc(r.text);
+        if (r.style === "sub") return `<sub>${safe}</sub>`;
+        if (r.style === "sup") return `<sup>${safe}</sup>`;
+        return safe;
+      }).join("");
     }
-    let html = wrParseScientificRuns(seg.text).map(r => {
-      const safe = _wrEsc(r.text);
-      if (r.style === "sub") return `<sub>${safe}</sub>`;
-      if (r.style === "sup") return `<sup>${safe}</sup>`;
-      return safe;
-    }).join("");
     if (seg.bold) html = `<strong>${html}</strong>`;
     if (seg.italic) html = `<em>${html}</em>`;
+    if (seg.underline) html = `<u>${html}</u>`;
+    if (seg.strike) html = `<s>${html}</s>`;
+    if (seg.highlight) html = `<mark class="wr-hl">${html}</mark>`;
+    if (seg.color) html = `<span style="color:${_wrEsc(seg.color)};">${html}</span>`;
     return html;
   }).join("");
+}
+
+// Parse multiline text/bullets into structured paragraphs, bullets, numbered lists, checklists & nested indents
+function _wrAlphaLabel(n) {
+  let s = "", v = Math.max(1, n);
+  while (v > 0) { v--; s = String.fromCharCode(97 + (v % 26)) + s; v = Math.floor(v / 26); }
+  return `${s}.`;
+}
+
+function _wrRomanLower(n) {
+  const map = [[10,"x"],[9,"ix"],[5,"v"],[4,"iv"],[1,"i"]];
+  let v = Math.max(1, n), out = "";
+  for (const [k, sym] of map) { while (v >= k) { out += sym; v -= k; } }
+  return `${out}.`;
+}
+
+function wrParseStructuredLines(lines, defaultListStyle = "none") {
+  const numCounters = [0, 0, 0, 0];
+  const parsed = [];
+  (lines || []).forEach(rawLine => {
+    const raw = String(rawLine ?? "");
+    const leadMatch = raw.match(/^([ \t]+)/);
+    const leadStr = leadMatch ? leadMatch[1].replace(/\t/g, "  ") : "";
+    const indent = Math.min(3, Math.floor(leadStr.length / 2));
+    const trimmed = raw.trim();
+
+    if (!trimmed) {
+      numCounters.fill(0);
+      parsed.push({ kind: "blank", indent: 0, text: "", marker: "" });
+      return;
+    }
+
+    let kind = "plain";
+    let text = trimmed;
+    let marker = "";
+    let m;
+
+    if ((m = trimmed.match(/^\[(x|X| )\]\s+(.*)$/))) {
+      kind = m[1].toLowerCase() === "x" ? "check_done" : "check_todo";
+      text = m[2];
+      marker = kind === "check_done" ? "☑" : "☐";
+      numCounters.fill(0);
+    } else if ((m = trimmed.match(/^(\d+)[.)]\s+(.*)$/))) {
+      kind = "number";
+      text = m[2];
+      numCounters[indent] = (numCounters[indent] || 0) + 1;
+      for (let k = indent + 1; k < numCounters.length; k++) numCounters[k] = 0;
+      const idx = numCounters[indent];
+      marker = indent === 0 ? `${idx}.` : (indent === 1 ? _wrAlphaLabel(idx) : _wrRomanLower(idx));
+    } else if ((m = trimmed.match(/^(?:[-*•▪–]|◦)\s+(.*)$/))) {
+      kind = "bullet";
+      text = m[1];
+      marker = indent === 0 ? "▪" : (indent === 1 ? "–" : "◦");
+      numCounters.fill(0);
+    } else if (defaultListStyle && defaultListStyle !== "none") {
+      if (defaultListStyle === "number" || defaultListStyle === "alpha") {
+        kind = "number";
+        numCounters[indent] = (numCounters[indent] || 0) + 1;
+        for (let k = indent + 1; k < numCounters.length; k++) numCounters[k] = 0;
+        const idx = numCounters[indent];
+        if (defaultListStyle === "alpha") {
+          marker = indent === 0 ? _wrAlphaLabel(idx) : _wrRomanLower(idx);
+        } else {
+          marker = indent === 0 ? `${idx}.` : (indent === 1 ? _wrAlphaLabel(idx) : _wrRomanLower(idx));
+        }
+      } else if (defaultListStyle === "check") {
+        kind = "check_done";
+        marker = "✓";
+        numCounters.fill(0);
+      } else if (defaultListStyle === "disc") {
+        kind = "bullet";
+        marker = indent === 0 ? "•" : (indent === 1 ? "◦" : "–");
+        numCounters.fill(0);
+      } else {
+        kind = "bullet";
+        marker = indent === 0 ? "▪" : (indent === 1 ? "–" : "◦");
+        numCounters.fill(0);
+      }
+    } else {
+      numCounters.fill(0);
+    }
+
+    parsed.push({ kind, indent, text, marker });
+  });
+  return parsed;
+}
+
+function wrRenderRichLinesHtml(lines, opts = {}) {
+  const defaultListStyle = opts.listStyle || "none";
+  const parsed = wrParseStructuredLines(lines, defaultListStyle);
+  return parsed.map(it => {
+    if (it.kind === "blank") return `<div class="wr-rich-p is-blank">&nbsp;</div>`;
+    const indStyle = it.indent > 0 ? ` style="--wr-ind:${it.indent};"` : "";
+    if (it.kind === "plain") {
+      return `<div class="wr-rich-p${it.indent > 0 ? " is-indented" : ""}"${indStyle}>${wrFormatScientificHtml(it.text)}</div>`;
+    }
+    const mkCls = it.kind === "number" ? "is-num" : (it.kind === "check_done" ? "is-chk-done" : (it.kind === "check_todo" ? "is-chk-todo" : "is-bul"));
+    return `
+      <div class="wr-rich-li lvl-${it.indent}"${indStyle}>
+        <span class="wr-rich-marker ${mkCls}">${_wrEsc(it.marker)}</span>
+        <span class="wr-rich-content">${wrFormatScientificHtml(it.text)}</span>
+      </div>
+    `;
+  }).join("");
+}
+
+function wrBuildStructuredPptxRuns(lines, baseOpts = {}, eqCtx = null, defaultListStyle = "none") {
+  const parsed = wrParseStructuredLines(lines, defaultListStyle);
+  const runs = [];
+  parsed.forEach((it, idx) => {
+    const isLast = idx === parsed.length - 1;
+    if (it.kind === "blank") {
+      runs.push({ text: " ", options: { ...baseOpts, breakLine: !isLast } });
+      return;
+    }
+    const padStr = it.indent > 0 ? "    ".repeat(it.indent) : "";
+    if (it.kind !== "plain") {
+      const mkColor = it.kind === "check_todo" ? "64748B" : "196B24";
+      runs.push({
+        text: `${padStr}${it.marker}  `,
+        options: { ...baseOpts, color: mkColor, bold: true }
+      });
+    } else if (padStr) {
+      runs.push({ text: padStr, options: { ...baseOpts } });
+    }
+    const lineRuns = wrToPptxRuns(it.text, baseOpts, eqCtx);
+    if (!isLast && lineRuns.length) lineRuns[lineRuns.length - 1].options.breakLine = true;
+    runs.push(...lineRuns);
+  });
+  return runs;
 }
 
 // Convert AST into formatted PptxGenJS runs with real subscript/superscript (for HD-PNG / Google Slides inline fallback!)
@@ -1699,23 +1853,30 @@ function wrToPptxRuns(text, baseOpts = {}, eqCtx = null) {
   const out = [];
   segs.forEach(seg => {
     if (seg.kind === "math") {
+      const mathColor = seg.color ? String(seg.color).replace(/^#/, "").toUpperCase() : (baseOpts.color || "111827");
+      const mathOpts = { ...baseOpts, fontFace: "Cambria Math", color: mathColor };
+      if (seg.highlight) mathOpts.highlight = "FEF08A";
       if (eqCtx && eqCtx.mode === "omml") {
         const tok = eqCtx.register(seg.tex, {
           isDisplay: false,
           fontSizePt: baseOpts.fontSize || 14,
-          color: baseOpts.color || "111827"
+          color: mathColor
         });
-        out.push({ text: tok, options: { ...baseOpts, fontFace: "Cambria Math" } });
+        out.push({ text: tok, options: mathOpts });
       } else {
         // Formatted Cambria Math runs with real PowerPoint subscript/superscript for HD-PNG / Google Slides mode
-        const fmtRuns = wrAstToPptxFormattedRuns(wrParseLatexToAst(seg.tex), baseOpts);
+        const fmtRuns = wrAstToPptxFormattedRuns(wrParseLatexToAst(seg.tex), mathOpts);
         if (fmtRuns.length) out.push(...fmtRuns);
-        else out.push({ text: seg.tex, options: { ...baseOpts, fontFace: "Cambria Math" } });
+        else out.push({ text: seg.tex, options: mathOpts });
       }
     } else {
       const runBase = { ...baseOpts };
       if (seg.bold) runBase.bold = true;
       if (seg.italic) runBase.italic = true;
+      if (seg.underline) runBase.underline = { style: "sng" };
+      if (seg.strike) runBase.strike = "sngStrike";
+      if (seg.highlight) runBase.highlight = "FEF08A";
+      if (seg.color) runBase.color = String(seg.color).replace(/^#/, "").toUpperCase();
       wrParseScientificRuns(seg.text).forEach(r => {
         const opts = { ...runBase };
         if (r.style === "sub") opts.subscript = true;
@@ -3608,25 +3769,30 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
   } else if (b.type === "text") {
     const pt = wrAutoBulletFontPt(b, rect);
     const align = b.align || "left";
+    const lh = Number(b.lineSpacing) || 1.38;
+    const vaCls = b.valign === "middle" ? "va-middle" : (b.valign === "bottom" ? "va-bottom" : "va-top");
     const lines = String(b.body || "").split(/\r?\n/);
     innerHtml = `
-      <div class="wr-blk-text-box wr-blk-rich-text ${frameCls}" style="--wr-pt:${pt}; text-align:${align};">
+      <div class="wr-blk-text-box wr-blk-rich-text ${vaCls} ${frameCls}" style="--wr-pt:${pt}; --wr-lh:${lh}; text-align:${align};">
         ${b.heading ? `<div class="wr-blk-heading">${wrFormatScientificHtml(b.heading)}</div>` : ""}
-        <div class="wr-blk-paragraphs">
-          ${lines.map(l => l.trim() ? `<p>${wrFormatScientificHtml(l)}</p>` : `<p class="is-blank">&nbsp;</p>`).join("")}
+        <div class="wr-blk-paragraphs wr-rich-lines">
+          ${wrRenderRichLinesHtml(lines, { listStyle: "none" })}
         </div>
       </div>
     `;
   } else if (b.type === "bullets") {
     const pt = wrAutoBulletFontPt(b, rect);
     const align = b.align || "left";
+    const lh = Number(b.lineSpacing) || 1.38;
+    const vaCls = b.valign === "middle" ? "va-middle" : (b.valign === "bottom" ? "va-bottom" : "va-top");
     const items = Array.isArray(b.items) ? b.items : [];
+    const listStyle = b.listStyle || "square";
     innerHtml = `
-      <div class="wr-blk-text-box ${frameCls}" style="--wr-pt:${pt}; text-align:${align};">
+      <div class="wr-blk-text-box ${vaCls} ${frameCls}" style="--wr-pt:${pt}; --wr-lh:${lh}; text-align:${align};">
         ${b.heading ? `<div class="wr-blk-heading">${wrFormatScientificHtml(b.heading)}</div>` : ""}
-        <ul class="wr-blk-bullets">
-          ${items.map(it => `<li>${wrFormatScientificHtml(it)}</li>`).join("")}
-        </ul>
+        <div class="wr-blk-bullets-list wr-rich-lines">
+          ${wrRenderRichLinesHtml(items, { listStyle })}
+        </div>
       </div>
     `;
   } else if (b.type === "table") {
@@ -3647,10 +3813,13 @@ function wrRenderContentBlockHtml(rect, slideIdx, isFreeMode, opts = {}) {
   } else if (b.type === "callout") {
     const acc = b.accent || "green";
     const pt = Number(b.fontSize) > 0 ? Number(b.fontSize) : 13;
+    const lh = Number(b.lineSpacing) || 1.38;
+    const vaCls = b.valign === "middle" ? "va-middle" : (b.valign === "bottom" ? "va-bottom" : "va-top");
+    const lines = String(b.body || "").split(/\r?\n/);
     innerHtml = `
-      <div class="wr-blk-callout acc-${acc}" style="--wr-call-pt:${pt}; text-align:${b.align || "left"};">
+      <div class="wr-blk-callout acc-${acc} ${vaCls}" style="--wr-call-pt:${pt}; --wr-lh:${lh}; text-align:${b.align || "left"};">
         ${b.heading ? `<div class="wr-blk-callout-hdr">${wrFormatScientificHtml(b.heading)}</div>` : ""}
-        <div class="wr-blk-callout-body">${String(b.body || "").split(/\r?\n/).map(l => `<div>${wrFormatScientificHtml(l)}</div>`).join("")}</div>
+        <div class="wr-blk-callout-body wr-rich-lines">${wrRenderRichLinesHtml(lines, { listStyle: "none" })}</div>
       </div>
     `;
   }
@@ -3829,37 +3998,67 @@ function _wrMakeVisMathChipHtml(tex) {
   return `<span class="wr-vis-math" contenteditable="false" data-tex="${_wrEsc(clean)}" title="Click to edit formula visually">${wrRenderLatexHtml(clean, false)}</span>`;
 }
 
+function _wrCssColorToHex(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toUpperCase();
+  }
+  const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (m) {
+    const h = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0");
+    return `#${h(m[1])}${h(m[2])}${h(m[3])}`.toUpperCase();
+  }
+  return "";
+}
+
 function _wrMarkupLineToVisualHtml(line) {
   const src = String(line ?? "");
   if (!src) return "";
   return wrParseRichSegments(src).map(seg => {
-    if (seg.kind === "math") return _wrMakeVisMathChipHtml(seg.tex);
-    // Distinguish explicit _{...}/^{...} from auto-detected chemical formula subscripts so Code stays clean!
-    const raw = seg.text;
-    const tokenRe = /_\{([^}]+)\}|\^\{([^}]+)\}|_([A-Za-z0-9+\-]+)|\^([0-9+\-]+)|(\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b)/g;
-    let out = "", last = 0, m;
-    while ((m = tokenRe.exec(raw)) !== null) {
-      if (m.index > last) out += _wrEsc(raw.slice(last, m.index));
-      if (m[1] !== undefined) out += `<sub>${_wrEsc(m[1])}</sub>`;
-      else if (m[2] !== undefined) out += `<sup>${_wrEsc(m[2])}</sup>`;
-      else if (m[3] !== undefined) out += `<sub>${_wrEsc(m[3])}</sub>`;
-      else if (m[4] !== undefined) out += `<sup>${_wrEsc(m[4])}</sup>`;
-      else if (m[5] !== undefined) {
-        const tok = m[5];
-        const isCode = /^(HSE06|PBE0|SCAN|GGA|LDA|VASP|CASTEP|DFT|SOC|XRD|MAE|DOS|PDOS|AIMD|KST|GMT|SKKU|DOES|D2|D3|D4|L\d+|CD\d+|P\d[a-z0-9]*|SG\d+|2D|3D|1H|1T|2H)$/i.test(tok);
-        if (!isCode && /[A-Z][a-z]?\d/.test(tok)) {
-          out += tok.replace(/([A-Za-z]+)|(\d+)/g, (_, a, d) => a ? _wrEsc(a) : `<sub data-auto="1">${_wrEsc(d)}</sub>`);
-        } else {
-          out += _wrEsc(tok);
+    let out = "";
+    if (seg.kind === "math") {
+      out = _wrMakeVisMathChipHtml(seg.tex);
+    } else {
+      // Distinguish explicit _{...}/^{...} from auto-detected chemical formula subscripts so Code stays clean!
+      const raw = seg.text;
+      const tokenRe = /_\{([^}]+)\}|\^\{([^}]+)\}|_([A-Za-z0-9+\-]+)|\^([0-9+\-]+)|(\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+(?:[A-Z][a-z]?\d*)*\b)/g;
+      let last = 0, m;
+      while ((m = tokenRe.exec(raw)) !== null) {
+        if (m.index > last) out += _wrEsc(raw.slice(last, m.index));
+        if (m[1] !== undefined) out += `<sub>${_wrEsc(m[1])}</sub>`;
+        else if (m[2] !== undefined) out += `<sup>${_wrEsc(m[2])}</sup>`;
+        else if (m[3] !== undefined) out += `<sub>${_wrEsc(m[3])}</sub>`;
+        else if (m[4] !== undefined) out += `<sup>${_wrEsc(m[4])}</sup>`;
+        else if (m[5] !== undefined) {
+          const tok = m[5];
+          const isCode = /^(HSE06|PBE0|SCAN|GGA|LDA|VASP|CASTEP|DFT|SOC|XRD|MAE|DOS|PDOS|AIMD|KST|GMT|SKKU|DOES|D2|D3|D4|L\d+|CD\d+|P\d[a-z0-9]*|SG\d+|2D|3D|1H|1T|2H)$/i.test(tok);
+          if (!isCode && /[A-Z][a-z]?\d/.test(tok)) {
+            out += tok.replace(/([A-Za-z]+)|(\d+)/g, (_, a, d) => a ? _wrEsc(a) : `<sub data-auto="1">${_wrEsc(d)}</sub>`);
+          } else {
+            out += _wrEsc(tok);
+          }
         }
+        last = tokenRe.lastIndex;
       }
-      last = tokenRe.lastIndex;
+      if (last < raw.length) out += _wrEsc(raw.slice(last));
     }
-    if (last < raw.length) out += _wrEsc(raw.slice(last));
     if (seg.bold) out = `<strong>${out}</strong>`;
     if (seg.italic) out = `<em>${out}</em>`;
+    if (seg.underline) out = `<u>${out}</u>`;
+    if (seg.strike) out = `<s>${out}</s>`;
+    if (seg.highlight) out = `<mark class="wr-hl">${out}</mark>`;
+    if (seg.color) out = `<span style="color:${_wrEsc(seg.color)};">${out}</span>`;
     return out;
   }).join("");
+}
+
+function _wrLineKindAttr(trimmedLine) {
+  if (/^\[(x|X| )\]\s+/.test(trimmedLine)) return ' data-line-kind="check"';
+  if (/^\d+[.)]\s+/.test(trimmedLine)) return ' data-line-kind="number"';
+  if (/^(?:[-*•▪–]|◦)\s+/.test(trimmedLine)) return ' data-line-kind="bullet"';
+  return "";
 }
 
 function wrMarkupToVisualEditorHtml(text, isMultiline = true) {
@@ -3867,12 +4066,22 @@ function wrMarkupToVisualEditorHtml(text, isMultiline = true) {
   if (!isMultiline) return _wrMarkupLineToVisualHtml(s);
   const lines = s.split(/\r?\n/);
   if (!lines.length || (lines.length === 1 && !lines[0])) return "";
-  return lines.map(l => `<div>${_wrMarkupLineToVisualHtml(l) || "<br>"}</div>`).join("");
+  return lines.map(l => {
+    const leadMatch = l.match(/^([ \t]+)/);
+    const leadStr = leadMatch ? leadMatch[1].replace(/\t/g, "  ") : "";
+    const indent = Math.min(3, Math.floor(leadStr.length / 2));
+    const body = l.slice(leadMatch ? leadMatch[0].length : 0);
+    const indAttr = indent > 0 ? ` data-indent="${indent}"` : "";
+    const kindAttr = _wrLineKindAttr(body);
+    return `<div${indAttr}${kindAttr}>${_wrMarkupLineToVisualHtml(body) || "<br>"}</div>`;
+  }).join("");
 }
 
-// Serialize PowerPoint-style Visual contenteditable DOM back to exact lossless markup ($...$, **...**, *...*, _{}, ^{})
+// Serialize PowerPoint-style Visual contenteditable DOM back to exact lossless markup
 function wrSerializeVisualEditor(el, isMultiline = true) {
   if (!el) return "";
+  const DEFAULT_COLORS = new Set(["#111827", "#000000", "#1F2937", "#231914"]);
+
   const walkInline = (node) => {
     if (!node) return "";
     if (node.nodeType === 3) {
@@ -3885,15 +4094,36 @@ function wrSerializeVisualEditor(el, isMultiline = true) {
     }
     const tag = node.tagName.toUpperCase();
     if (tag === "BR") return isMultiline ? "\n" : " ";
-    const inner = Array.from(node.childNodes).map(walkInline).join("");
-    if (tag === "STRONG" || tag === "B") return inner.trim() ? `**${inner}**` : inner;
-    if (tag === "EM" || tag === "I") return inner.trim() ? `*${inner}*` : inner;
+    let res = Array.from(node.childNodes).map(walkInline).join("");
     if (tag === "SUB") {
-      if (node.dataset?.auto === "1") return inner;
-      return inner ? `_{${inner}}` : "";
+      if (node.dataset?.auto === "1") return res;
+      return res ? `_{${res}}` : "";
     }
-    if (tag === "SUP") return inner ? `^{${inner}}` : "";
-    return inner;
+    if (tag === "SUP") return res ? `^{${res}}` : "";
+
+    const st = node.style || {};
+    const dec = String(st.textDecoration || st.textDecorationLine || "").toLowerCase();
+    if (tag === "STRONG" || tag === "B" || st.fontWeight === "bold" || Number(st.fontWeight) >= 600) {
+      if (res.trim()) res = `**${res}**`;
+    }
+    if (tag === "EM" || tag === "I" || st.fontStyle === "italic") {
+      if (res.trim()) res = `*${res}*`;
+    }
+    if (tag === "U" || dec.includes("underline")) {
+      if (res.trim()) res = `__${res}__`;
+    }
+    if (tag === "S" || tag === "STRIKE" || tag === "DEL" || dec.includes("line-through")) {
+      if (res.trim()) res = `~~${res}~~`;
+    }
+    if (tag === "MARK" || (st.backgroundColor && !/transparent|rgba\(0,\s*0,\s*0,\s*0\)/i.test(st.backgroundColor))) {
+      if (res.trim()) res = `==${res}==`;
+    }
+    const rawCol = tag === "FONT" ? node.getAttribute("color") : st.color;
+    const hexCol = _wrCssColorToHex(rawCol);
+    if (hexCol && !DEFAULT_COLORS.has(hexCol) && res.trim()) {
+      res = `{c:${hexCol}}${res}{/c}`;
+    }
+    return res;
   };
 
   if (!isMultiline) {
@@ -3911,8 +4141,10 @@ function wrSerializeVisualEditor(el, isMultiline = true) {
       const onlyBr = child.childNodes.length === 1 && child.firstChild.tagName === "BR";
       if (onlyBr) lines.push("");
       else {
+        const indent = Math.max(0, Math.min(3, Number(child.dataset?.indent || 0)));
+        const prefix = indent > 0 ? "  ".repeat(indent) : "";
         const lineStr = Array.from(child.childNodes).map(walkInline).join("").replace(/\n+$/, "");
-        lines.push(lineStr);
+        lines.push(prefix + lineStr);
       }
     } else if (child.nodeType === 1 && child.tagName.toUpperCase() === "BR") {
       flushBuf();
@@ -3946,9 +4178,278 @@ function wrSaveVisualRange(elId) {
 }
 window.wrSaveVisualRange = wrSaveVisualRange;
 
-function wrVisualFormatCmd(elId, cmd, arg = "") {
+function _wrCloseFmtPopovers() {
+  document.querySelectorAll(".wr-fmt-pop.open").forEach(p => p.classList.remove("open"));
+}
+
+function wrToggleFmtPopover(ev, popId) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const pop = document.getElementById(popId);
+  if (!pop) return;
+  const wasOpen = pop.classList.contains("open");
+  _wrCloseFmtPopovers();
+  if (!wasOpen) pop.classList.add("open");
+}
+window.wrToggleFmtPopover = wrToggleFmtPopover;
+
+document.addEventListener("click", (ev) => {
+  if (!ev.target?.closest?.(".wr-fmt-pop-wrap")) _wrCloseFmtPopovers();
+});
+
+// Transform a batch of markup lines for bullet / numbered / checklist / indent / outdent cleanly
+function _wrTransformLinesMarkup(lines, cmd) {
+  const stripPrefix = (s) => s.replace(/^(?:\[(?:x|X| )\]\s+|\d+[.)]\s+|(?:[-*•▪–]|◦)\s+)/, "");
+  const splitIndent = (s) => {
+    const m = String(s || "").match(/^([ \t]*)/);
+    const sp = (m ? m[1] : "").replace(/\t/g, "  ");
+    const indent = Math.min(3, Math.floor(sp.length / 2));
+    return { indent, rest: String(s || "").slice(m ? m[0].length : 0) };
+  };
+
+  if (cmd === "indent") {
+    return lines.map(l => {
+      const { indent, rest } = splitIndent(l);
+      return "  ".repeat(Math.min(3, indent + 1)) + rest;
+    });
+  }
+  if (cmd === "outdent") {
+    return lines.map(l => {
+      const { indent, rest } = splitIndent(l);
+      return "  ".repeat(Math.max(0, indent - 1)) + rest;
+    });
+  }
+
+  const nonEmpty = lines.filter(l => l.trim().length > 0);
+  if (cmd === "bullet") {
+    const allBullet = nonEmpty.length > 0 && nonEmpty.every(l => /^(?:[-*•▪–]|◦)\s+/.test(l.trim()));
+    return lines.map(l => {
+      const { indent, rest } = splitIndent(l);
+      const pad = "  ".repeat(indent);
+      if (!rest.trim() && lines.length > 1) return l;
+      return pad + (allBullet ? stripPrefix(rest) : `- ${stripPrefix(rest)}`);
+    });
+  }
+  if (cmd === "number") {
+    const allNum = nonEmpty.length > 0 && nonEmpty.every(l => /^\d+[.)]\s+/.test(l.trim()));
+    let n = 1;
+    return lines.map(l => {
+      const { indent, rest } = splitIndent(l);
+      const pad = "  ".repeat(indent);
+      if (!rest.trim() && lines.length > 1) return l;
+      if (allNum) return pad + stripPrefix(rest);
+      return `${pad}${n++}. ${stripPrefix(rest)}`;
+    });
+  }
+  if (cmd === "check") {
+    const allUnchecked = nonEmpty.length > 0 && nonEmpty.every(l => /^\[ \]\s+/.test(l.trim()));
+    const allChecked = nonEmpty.length > 0 && nonEmpty.every(l => /^\[[xX]\]\s+/.test(l.trim()));
+    return lines.map(l => {
+      const { indent, rest } = splitIndent(l);
+      const pad = "  ".repeat(indent);
+      if (!rest.trim() && lines.length > 1) return l;
+      if (allUnchecked) return `${pad}[x] ${stripPrefix(rest)}`;
+      if (allChecked) return `${pad}${stripPrefix(rest)}`;
+      return `${pad}[ ] ${stripPrefix(rest)}`;
+    });
+  }
+  return lines;
+}
+
+function _wrApplyLineCmdToVisualEditor(el, cmd) {
+  // Normalize bare top-level text nodes into <div> line wrappers so every line can be targeted cleanly
+  if (el.childNodes.length === 0) {
+    const d = document.createElement("div");
+    d.innerHTML = "<br>";
+    el.appendChild(d);
+  } else {
+    const hasNonDiv = Array.from(el.childNodes).some(n => !(n.nodeType === 1 && n.tagName === "DIV"));
+    if (hasNonDiv) {
+      const curMarkup = wrSerializeVisualEditor(el, true);
+      el.innerHTML = wrMarkupToVisualEditorHtml(curMarkup, true) || "<div><br></div>";
+    }
+  }
+
+  const divs = Array.from(el.children).filter(c => c.tagName === "DIV");
+  if (!divs.length) return;
+
+  const sel = window.getSelection();
+  let targetIndices = [];
+  if (sel && sel.rangeCount > 0) {
+    const rng = sel.getRangeAt(0);
+    if (el.contains(rng.commonAncestorContainer)) {
+      divs.forEach((d, idx) => {
+        if (rng.intersectsNode ? rng.intersectsNode(d) : (d.contains(rng.startContainer) || d.contains(rng.endContainer))) {
+          targetIndices.push(idx);
+        }
+      });
+    }
+  }
+  if (!targetIndices.length) targetIndices = [divs.length - 1];
+
+  const curLines = divs.map(d => {
+    const indent = Math.max(0, Math.min(3, Number(d.dataset?.indent || 0)));
+    const tmp = document.createElement("div");
+    tmp.appendChild(d.cloneNode(true));
+    const txt = wrSerializeVisualEditor(tmp, true);
+    return txt || (indent > 0 ? "  ".repeat(indent) : "");
+  });
+
+  const subLines = targetIndices.map(i => curLines[i]);
+  const nextSub = _wrTransformLinesMarkup(subLines, cmd);
+  targetIndices.forEach((lineIdx, k) => { curLines[lineIdx] = nextSub[k]; });
+
+  // Auto-renumber contiguous numbered list lines so numbers always stay 1, 2, 3...
+  let seqNum = 0;
+  for (let i = 0; i < curLines.length; i++) {
+    const m = curLines[i].match(/^([ \t]*)(\d+)([.)]\s+)(.*)$/);
+    if (m && m[1].length === 0) {
+      seqNum++;
+      curLines[i] = `${seqNum}. ${m[4]}`;
+    } else if (!m) {
+      seqNum = 0;
+    }
+  }
+
+  el.innerHTML = wrMarkupToVisualEditorHtml(curLines.join("\n"), true);
+  // Restore caret cleanly at the end of the last modified line
+  const lastIdx = targetIndices[targetIndices.length - 1];
+  const focusDiv = el.children[Math.min(lastIdx, el.children.length - 1)];
+  if (focusDiv && sel) {
+    const r = document.createRange();
+    r.selectNodeContents(focusDiv);
+    r.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  wrSaveVisualRange(el.id);
+}
+
+function _wrApplyLineCmdToTextarea(el, cmd) {
+  const val = String(el.value || "");
+  const s = el.selectionStart ?? val.length;
+  const e = el.selectionEnd ?? val.length;
+  const lineStart = val.lastIndexOf("\n", Math.max(0, s - 1)) + 1;
+  let lineEnd = val.indexOf("\n", e);
+  if (lineEnd < 0) lineEnd = val.length;
+  const blockStr = val.slice(lineStart, lineEnd);
+  const nextLines = _wrTransformLinesMarkup(blockStr.split("\n"), cmd);
+  const replaced = nextLines.join("\n");
+  el.value = val.slice(0, lineStart) + replaced + val.slice(lineEnd);
+  el.focus();
+  el.setSelectionRange(lineStart, lineStart + replaced.length);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function wrHandleRichEditorKeydown(ev, elId) {
   const el = document.getElementById(elId);
   if (!el) return;
+  if (ev.key === "Tab") {
+    ev.preventDefault();
+    wrVisualFormatCmd(elId, ev.shiftKey ? "outdent" : "indent");
+    return;
+  }
+  // Keyboard shortcuts in Code mode (<textarea>)
+  if (!el.isContentEditable && (ev.ctrlKey || ev.metaKey)) {
+    const k = ev.key.toLowerCase();
+    if (k === "b") { ev.preventDefault(); wrVisualFormatCmd(elId, "bold"); return; }
+    if (k === "i") { ev.preventDefault(); wrVisualFormatCmd(elId, "italic"); return; }
+    if (k === "u") { ev.preventDefault(); wrVisualFormatCmd(elId, "underline"); return; }
+  }
+  // Smart auto-continue list/numbering on Enter in Code mode or Visual mode!
+  if (ev.key === "Enter" && !ev.shiftKey) {
+    if (!el.isContentEditable) {
+      const val = String(el.value || "");
+      const pos = el.selectionStart ?? val.length;
+      if (pos === (el.selectionEnd ?? val.length)) {
+        const lineStart = val.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+        const curLine = val.slice(lineStart, pos);
+        const mNum = curLine.match(/^([ \t]*)(\d+)([.)]\s+)(.*)$/);
+        const mBul = curLine.match(/^([ \t]*)([-*•▪]\s+)(.*)$/);
+        const mChk = curLine.match(/^([ \t]*)(\[(?:x|X| )\]\s+)(.*)$/);
+        if (mNum || mBul || mChk) {
+          ev.preventDefault();
+          const isEmptyItem = (mNum && !mNum[4].trim()) || (mBul && !mBul[3].trim()) || (mChk && !mChk[3].trim());
+          if (isEmptyItem) {
+            // Exit list cleanly when pressing Enter on an empty bullet/number
+            el.value = val.slice(0, lineStart) + val.slice(pos);
+            el.setSelectionRange(lineStart, lineStart);
+          } else {
+            const nextPref = mNum ? `${mNum[1]}${Number(mNum[2]) + 1}. ` : (mBul ? `${mBul[1]}${mBul[2]}` : `${mChk[1]}[ ] `);
+            const ins = `\n${nextPref}`;
+            el.value = val.slice(0, pos) + ins + val.slice(pos);
+            el.setSelectionRange(pos + ins.length, pos + ins.length);
+          }
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    } else {
+      // Visual contenteditable auto-continue for `- `, `1. `, `[ ] `
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
+        const rng = sel.getRangeAt(0);
+        let curDiv = rng.startContainer.nodeType === 1 ? rng.startContainer : rng.startContainer.parentElement;
+        while (curDiv && curDiv.parentElement !== el) curDiv = curDiv.parentElement;
+        if (curDiv && curDiv.tagName === "DIV") {
+          const lineTxt = (curDiv.textContent || "").replace(/\u00A0/g, " ");
+          const mNum = lineTxt.match(/^(\d+)([.)]\s+)(.*)$/);
+          const mBul = lineTxt.match(/^([-*•▪]\s+)(.*)$/);
+          const mChk = lineTxt.match(/^(\[(?:x|X| )\]\s+)(.*)$/);
+          if (mNum || mBul || mChk) {
+            const isEmptyItem = (mNum && !mNum[3].trim()) || (mBul && !mBul[2].trim()) || (mChk && !mChk[2].trim());
+            const atEnd = rng.endOffset >= (rng.endContainer.nodeType === 3 ? rng.endContainer.nodeValue.length : rng.endContainer.childNodes.length);
+            if (isEmptyItem) {
+              ev.preventDefault();
+              curDiv.innerHTML = "<br>";
+              delete curDiv.dataset.lineKind;
+              const r = document.createRange();
+              r.setStart(curDiv, 0); r.collapse(true);
+              sel.removeAllRanges(); sel.addRange(r);
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+            } else if (atEnd) {
+              ev.preventDefault();
+              const nextPref = mNum ? `${Number(mNum[1]) + 1}. ` : (mBul ? mBul[1] : "[ ] ");
+              const nd = document.createElement("div");
+              if (curDiv.dataset.indent) nd.dataset.indent = curDiv.dataset.indent;
+              nd.dataset.lineKind = mNum ? "number" : (mBul ? "bullet" : "check");
+              nd.textContent = nextPref;
+              curDiv.after(nd);
+              const r = document.createRange();
+              r.selectNodeContents(nd); r.collapse(false);
+              sel.removeAllRanges(); sel.addRange(r);
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+          }
+        }
+      }
+    }
+  }
+}
+window.wrHandleRichEditorKeydown = wrHandleRichEditorKeydown;
+
+function wrVisualFormatCmd(elId, cmd, arg = "") {
+  _wrCloseFmtPopovers();
+  const el = document.getElementById(elId);
+  if (!el) return;
+
+  // Line-level list, numbering, checklist & indentation commands
+  if (["bullet", "number", "check", "indent", "outdent"].includes(cmd)) {
+    if (el.isContentEditable) {
+      el.focus();
+      if (WR_STUDIO.savedVisRange && WR_STUDIO.savedVisRange.elId === elId) {
+        try {
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(WR_STUDIO.savedVisRange.range);
+        } catch (_) {}
+      }
+      _wrApplyLineCmdToVisualEditor(el, cmd);
+    } else {
+      _wrApplyLineCmdToTextarea(el, cmd);
+    }
+    return;
+  }
+
   if (el.isContentEditable) {
     el.focus();
     if (WR_STUDIO.savedVisRange && WR_STUDIO.savedVisRange.elId === elId) {
@@ -3960,15 +4461,73 @@ function wrVisualFormatCmd(elId, cmd, arg = "") {
     }
     if (cmd === "bold") document.execCommand("bold");
     else if (cmd === "italic") document.execCommand("italic");
+    else if (cmd === "underline") document.execCommand("underline");
+    else if (cmd === "strike") document.execCommand("strikeThrough");
     else if (cmd === "sub") document.execCommand("subscript");
     else if (cmd === "sup") document.execCommand("superscript");
     else if (cmd === "insert") document.execCommand("insertText", false, arg);
+    else if (cmd === "highlight") {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const rng = sel.getRangeAt(0);
+        const existingMark = (rng.commonAncestorContainer.nodeType === 1
+          ? rng.commonAncestorContainer
+          : rng.commonAncestorContainer.parentElement)?.closest?.("mark");
+        if (existingMark && el.contains(existingMark)) {
+          const parent = existingMark.parentNode;
+          while (existingMark.firstChild) parent.insertBefore(existingMark.firstChild, existingMark);
+          parent.removeChild(existingMark);
+        } else {
+          const mark = document.createElement("mark");
+          mark.className = "wr-hl";
+          try {
+            rng.surroundContents(mark);
+          } catch (_) {
+            const frag = rng.extractContents();
+            mark.appendChild(frag);
+            rng.insertNode(mark);
+          }
+        }
+      }
+    } else if (cmd === "color") {
+      try { document.execCommand("styleWithCSS", false, true); } catch (_) {}
+      document.execCommand("foreColor", false, arg || "#111827");
+    } else if (cmd === "clear") {
+      document.execCommand("removeFormat");
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const rng = sel.getRangeAt(0);
+        const container = rng.commonAncestorContainer.nodeType === 1 ? rng.commonAncestorContainer : rng.commonAncestorContainer.parentElement;
+        const mark = container?.closest?.("mark");
+        if (mark && el.contains(mark)) {
+          const p = mark.parentNode;
+          while (mark.firstChild) p.insertBefore(mark.firstChild, mark);
+          p.removeChild(mark);
+        }
+      }
+    }
     el.dispatchEvent(new Event("input", { bubbles: true }));
     wrSaveVisualRange(elId);
   } else {
     if (cmd === "bold") wrWrapSelection(elId, "**", "**");
     else if (cmd === "italic") wrWrapSelection(elId, "*", "*");
-    else if (cmd === "sub") wrWrapSelection(elId, "_{", "}");
+    else if (cmd === "underline") wrWrapSelection(elId, "__", "__");
+    else if (cmd === "strike") wrWrapSelection(elId, "~~", "~~");
+    else if (cmd === "highlight") wrWrapSelection(elId, "==", "==");
+    else if (cmd === "color") {
+      if (arg) wrWrapSelection(elId, `{c:${arg}}`, "{/c}");
+    } else if (cmd === "clear") {
+      const s = el.selectionStart ?? 0, e = el.selectionEnd ?? el.value.length;
+      if (e > s) {
+        const cleaned = el.value.slice(s, e)
+          .replace(/\{c:#[0-9a-fA-F]{3,6}\}([\s\S]*?)\{\/c\}/g, "$1")
+          .replace(/(\*\*|__|~~|==|\*)([^*\n]+?)\1/g, "$2");
+        el.value = el.value.slice(0, s) + cleaned + el.value.slice(e);
+        el.focus();
+        el.setSelectionRange(s, s + cleaned.length);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } else if (cmd === "sub") wrWrapSelection(elId, "_{", "}");
     else if (cmd === "sup") wrWrapSelection(elId, "^{", "}");
     else if (cmd === "insert") wrInsertAtCursor(elId, arg);
   }
@@ -4287,22 +4846,91 @@ function wrStudioRender() {
 }
 window.wrStudioRender = wrStudioRender;
 
-function _wrInlineFormatToolbar(targetId) {
+const WR_TEXT_COLORS = [
+  ["#111827", "Default Dark"],
+  ["#196B24", "SKKU Green"],
+  ["#B91C1C", "Crimson Red"],
+  ["#1D4ED8", "Academic Blue"],
+  ["#B45309", "Warm Amber"],
+  ["#6D28D9", "Royal Violet"],
+  ["#4B5563", "Slate Gray"]
+];
+
+const WR_EXTRA_SYMBOLS = [
+  "α", "β", "γ", "δ", "ε", "θ", "λ", "µ", "π", "ρ", "σ", "τ", "φ", "ψ", "ω",
+  "Γ", "Φ", "Ψ", "ℏ", "∇", "∂", "∞", "↔", "⇒", "≠", "∝", "⊥", "∥", "·", "Å²", "Å³", "°C"
+];
+
+function _wrAlignSvg(kind) {
+  if (kind === "left") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><line x1="2" y1="6.8" x2="10" y2="6.8"/><line x1="2" y1="10.1" x2="13" y2="10.1"/><line x1="2" y1="13.4" x2="8.5" y2="13.4"/></svg>`;
+  if (kind === "center") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><line x1="4" y1="6.8" x2="12" y2="6.8"/><line x1="2.5" y1="10.1" x2="13.5" y2="10.1"/><line x1="4.8" y1="13.4" x2="11.2" y2="13.4"/></svg>`;
+  if (kind === "right") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><line x1="6" y1="6.8" x2="14" y2="6.8"/><line x1="3" y1="10.1" x2="14" y2="10.1"/><line x1="7.5" y1="13.4" x2="14" y2="13.4"/></svg>`;
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><line x1="2" y1="6.8" x2="14" y2="6.8"/><line x1="2" y1="10.1" x2="14" y2="10.1"/><line x1="2" y1="13.4" x2="14" y2="13.4"/></svg>`;
+}
+
+function _wrListSvg(kind) {
+  if (kind === "bullet") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="2.8" cy="4" r="1.2" fill="currentColor" stroke="none"/><line x1="6" y1="4" x2="14" y2="4"/><circle cx="2.8" cy="8.2" r="1.2" fill="currentColor" stroke="none"/><line x1="6" y1="8.2" x2="14" y2="8.2"/><circle cx="2.8" cy="12.4" r="1.2" fill="currentColor" stroke="none"/><line x1="6" y1="12.4" x2="14" y2="12.4"/></svg>`;
+  if (kind === "number") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><text x="1" y="5.5" font-size="5.3" font-weight="700" fill="currentColor" stroke="none" font-family="Arial">1.</text><line x1="6.5" y1="4" x2="14.2" y2="4"/><text x="1" y="9.8" font-size="5.3" font-weight="700" fill="currentColor" stroke="none" font-family="Arial">2.</text><line x1="6.5" y1="8.2" x2="14.2" y2="8.2"/><text x="1" y="14" font-size="5.3" font-weight="700" fill="currentColor" stroke="none" font-family="Arial">3.</text><line x1="6.5" y1="12.4" x2="14.2" y2="12.4"/></svg>`;
+  if (kind === "check") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="1.8,4.2 3.1,5.5 5.2,3"/><line x1="7.2" y1="4.2" x2="14.2" y2="4.2"/><rect x="1.8" y="9.2" width="3.4" height="3.4" rx="0.6"/><line x1="7.2" y1="11" x2="14.2" y2="11"/></svg>`;
+  if (kind === "indent") return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><polyline points="2.2,6.4 4.5,8.2 2.2,10"/><line x1="6.8" y1="6.8" x2="14" y2="6.8"/><line x1="6.8" y1="10" x2="14" y2="10"/><line x1="2" y1="13.2" x2="14" y2="13.2"/></svg>`;
+  return `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="3.5" x2="14" y2="3.5"/><polyline points="4.5,6.4 2.2,8.2 4.5,10"/><line x1="6.8" y1="6.8" x2="14" y2="6.8"/><line x1="6.8" y1="10" x2="14" y2="10"/><line x1="2" y1="13.2" x2="14" y2="13.2"/></svg>`;
+}
+
+function _wrInlineFormatToolbar(targetId, opts = {}) {
+  const showLists = opts.lists !== false;
+  const colPopId = `wr-col-pop-${targetId}`;
+  const symPopId = `wr-sym-pop-${targetId}`;
   return `
     <div class="wr-inline-fmt-bar">
       <button type="button" class="wr-mini-math-btn" onmousedown="wrSaveVisualRange('${targetId}')" onclick="wrOpenEquationModal({ mode:'inline', targetId:'${targetId}' })" title="Insert inline math equation visually">∑ Formula</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'bold')" title="Bold"><strong>B</strong></button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'italic')" title="Italic"><em>I</em></button>
+      <span class="wr-fmt-sep"></span>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'bold')" title="Bold (Ctrl+B)"><strong>B</strong></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'italic')" title="Italic (Ctrl+I)"><em>I</em></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'underline')" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'strike')" title="Strikethrough"><s>S</s></button>
       <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'sub')" title="Subscript">x<sub>i</sub></button>
       <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'sup')" title="Superscript">x<sup>2</sup></button>
+      <button type="button" class="wr-fmt-chip wr-fmt-hl-btn" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'highlight')" title="Highlight selected text">A</button>
+      <div class="wr-fmt-pop-wrap">
+        <button type="button" class="wr-fmt-chip wr-fmt-color-btn" onmousedown="wrSaveVisualRange('${targetId}'); wrToggleFmtPopover(event, '${colPopId}')" title="Text Color"><span class="wr-col-a">A</span><span class="wr-col-bar"></span></button>
+        <div id="${colPopId}" class="wr-fmt-pop wr-col-pop">
+          <div class="wr-fmt-pop-hdr">Text Color</div>
+          <div class="wr-col-swatches">
+            ${WR_TEXT_COLORS.map(([hex, lbl]) =>
+              `<button type="button" class="wr-col-swatch" title="${lbl}" style="background:${hex};" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'color', '${hex}')"></button>`
+            ).join("")}
+          </div>
+        </div>
+      </div>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'clear')" title="Clear text formatting">T<sub>×</sub></button>
+      ${showLists ? `
+        <span class="wr-fmt-sep"></span>
+        <button type="button" class="wr-fmt-chip wr-fmt-ico" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'bullet')" title="Bullet List (toggle - items)">${_wrListSvg("bullet")}</button>
+        <button type="button" class="wr-fmt-chip wr-fmt-ico" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'number')" title="Numbered List (1. 2. 3.)">${_wrListSvg("number")}</button>
+        <button type="button" class="wr-fmt-chip wr-fmt-ico" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'check')" title="Checklist (☐ / ☑)">${_wrListSvg("check")}</button>
+        <button type="button" class="wr-fmt-chip wr-fmt-ico" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'outdent')" title="Decrease Indent (Shift+Tab)">${_wrListSvg("outdent")}</button>
+        <button type="button" class="wr-fmt-chip wr-fmt-ico" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'indent')" title="Increase Indent / Sub-item (Tab)">${_wrListSvg("indent")}</button>
+      ` : ""}
       <span class="wr-fmt-sep"></span>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', ' → ')">→</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Å')">Å</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '±')">±</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≤')">≤</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≥')">≥</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Δ')">Δ</button>
-      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Ω')">Ω</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', ' → ')" title="Arrow">→</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Å')" title="Angstrom">Å</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '±')" title="Plus-minus">±</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≤')" title="Less or equal">≤</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≥')" title="Greater or equal">≥</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '≈')" title="Approximately">≈</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Δ')" title="Delta">Δ</button>
+      <button type="button" class="wr-fmt-chip" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', 'Ω')" title="Omega">Ω</button>
+      <div class="wr-fmt-pop-wrap">
+        <button type="button" class="wr-fmt-chip" onmousedown="wrSaveVisualRange('${targetId}'); wrToggleFmtPopover(event, '${symPopId}')" title="More Scientific & Greek Symbols">α▾</button>
+        <div id="${symPopId}" class="wr-fmt-pop wr-sym-pop">
+          <div class="wr-fmt-pop-hdr">Scientific &amp; Greek Symbols</div>
+          <div class="wr-sym-grid">
+            ${WR_EXTRA_SYMBOLS.map(sym =>
+              `<button type="button" class="wr-sym-key" onmousedown="event.preventDefault(); wrVisualFormatCmd('${targetId}', 'insert', '${sym}')">${sym}</button>`
+            ).join("")}
+          </div>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -4369,6 +4997,11 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
     `;
   })() : "";
 
+  const curAlign = blk.align || (blk.type === "equation" ? "center" : "left");
+  const curValign = blk.valign || "top";
+  const curLineSp = Number(blk.lineSpacing) || 1.38;
+  const isTextLike = blk.type === "text" || blk.type === "bullets" || blk.type === "callout";
+
   const styleSubbar = blk.type !== "image" ? `
     <div class="wr-editor-subbar">
       <div class="wr-style-strip">
@@ -4380,12 +5013,41 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           </select>
         </label>
         ${blk.type !== "table" ? `
-          <label class="wr-mini-field">
-            <span>Align</span>
-            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', this.value, true)">
-              <option value="left" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "left" ? "selected" : ""}>Left</option>
-              <option value="center" ${(blk.align || (blk.type === "equation" ? "center" : "left")) === "center" ? "selected" : ""}>Center</option>
-              <option value="right" ${blk.align === "right" ? "selected" : ""}>Right</option>
+          <div class="wr-align-seg" role="group" aria-label="Text Alignment" title="Horizontal Text Alignment">
+            <button type="button" class="${curAlign === "left" ? "active" : ""}" onclick="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', 'left', true)" title="Align Left">${_wrAlignSvg("left")}</button>
+            <button type="button" class="${curAlign === "center" ? "active" : ""}" onclick="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', 'center', true)" title="Align Center">${_wrAlignSvg("center")}</button>
+            <button type="button" class="${curAlign === "right" ? "active" : ""}" onclick="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', 'right', true)" title="Align Right">${_wrAlignSvg("right")}</button>
+            ${isTextLike ? `<button type="button" class="${curAlign === "justify" ? "active" : ""}" onclick="wrUpdateBlockField(${sIdx}, '${blk.id}', 'align', 'justify', true)" title="Justify (Căn đều 2 bên)">${_wrAlignSvg("justify")}</button>` : ""}
+          </div>
+        ` : ""}
+        ${isTextLike ? `
+          <label class="wr-mini-field" title="Vertical Alignment inside Box">
+            <span>Align V</span>
+            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'valign', this.value, true)">
+              <option value="top" ${curValign === "top" ? "selected" : ""}>Top</option>
+              <option value="middle" ${curValign === "middle" ? "selected" : ""}>Middle</option>
+              <option value="bottom" ${curValign === "bottom" ? "selected" : ""}>Bottom</option>
+            </select>
+          </label>
+          <label class="wr-mini-field" title="Line Spacing (Giãn dòng)">
+            <span>↕</span>
+            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'lineSpacing', Number(this.value) || 1.38, true)">
+              <option value="1.15" ${Math.abs(curLineSp - 1.15) < 0.04 ? "selected" : ""}>1.15×</option>
+              <option value="1.38" ${Math.abs(curLineSp - 1.38) < 0.05 ? "selected" : ""}>1.38×</option>
+              <option value="1.58" ${Math.abs(curLineSp - 1.58) < 0.05 ? "selected" : ""}>1.58×</option>
+              <option value="1.8" ${curLineSp >= 1.7 ? "selected" : ""}>1.80×</option>
+            </select>
+          </label>
+        ` : ""}
+        ${blk.type === "bullets" ? `
+          <label class="wr-mini-field" title="Default List Marker Style">
+            <span>List</span>
+            <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'listStyle', this.value, true)">
+              <option value="square" ${(blk.listStyle || "square") === "square" ? "selected" : ""}>▪ Square</option>
+              <option value="disc" ${blk.listStyle === "disc" ? "selected" : ""}>• Bullet</option>
+              <option value="number" ${blk.listStyle === "number" ? "selected" : ""}>1. Num</option>
+              <option value="alpha" ${blk.listStyle === "alpha" ? "selected" : ""}>a. Alpha</option>
+              <option value="check" ${blk.listStyle === "check" ? "selected" : ""}>✓ Check</option>
             </select>
           </label>
         ` : ""}
@@ -4393,9 +5055,9 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           <label class="wr-mini-field">
             <span>Frame</span>
             <select onchange="wrUpdateBlockField(${sIdx}, '${blk.id}', 'frame', this.value, true)">
-              <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>Clean Borderless</option>
+              <option value="none" ${(blk.frame || "none") === "none" ? "selected" : ""}>Borderless</option>
               <option value="soft" ${blk.frame === "soft" ? "selected" : ""}>Subtle Card</option>
-              <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Green Frame</option>
+              <option value="green" ${blk.frame === "green" ? "selected" : ""}>SKKU Green</option>
             </select>
           </label>
         ` : ""}
@@ -4556,22 +5218,24 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           placeholder="e.g. Methodology Overview" />
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Rich Text ${isVis ? "(Visual PowerPoint mode — click any formula chip to edit)" : "(Code — **bold**, *italic* &amp; $...$)"}</label>
-          ${_wrInlineFormatToolbar(taId)}
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+          <label style="margin:0;">Rich Text ${isVis ? "(Visual — Tab to indent, click formulas to edit)" : "(Code — **bold**, __underline__, ==mark==, - list, 1. num, $...$)"}</label>
         </div>
+        ${_wrInlineFormatToolbar(taId, { lists: true })}
         ${isVis
-          ? `<div id="${taId}" class="wr-vis-rte is-multiline" contenteditable="true"
-               data-placeholder="Write paragraphs or annotations — click ∑ Formula to insert native PowerPoint math..."
+          ? `<div id="${taId}" class="wr-vis-rte is-multiline" style="margin-top:6px;" contenteditable="true"
+               data-placeholder="Write paragraphs, bullet lists, or numbered steps — click ∑ Formula to insert native PowerPoint math..."
+               onkeydown="wrHandleRichEditorKeydown(event, '${taId}')"
                onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
                onclick="wrHandleVisualEditorClick(event, '${taId}')"
                oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml(blk.body || "", true)}</div>`
-          : `<textarea id="${taId}" rows="4" class="wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
-               placeholder="Write concise paragraphs. Use $E_g = 0.62\\text{ eV}$ for native PowerPoint inline math.">${_wrEsc(blk.body || "")}</textarea>`}
+          : `<textarea id="${taId}" rows="5" class="wr-expandable-ta" style="margin-top:6px;" onkeydown="wrHandleRichEditorKeydown(event, '${taId}')" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+               placeholder="Write concise paragraphs, - bullet items, or 1. numbered steps. Use $E_g = 0.62\\text{ eV}$ for native PowerPoint math.">${_wrEsc(blk.body || "")}</textarea>`}
       </div>
     `;
   } else if (blk.type === "bullets") {
     const taId = isVis ? `wr-bul-vis-${blk.id}` : `wr-bul-ta-${blk.id}`;
+    const lsCls = `ls-${blk.listStyle || "square"}`;
     bodyHtml = `
       <div class="form-group" style="margin-bottom:8px;">
         <label>Block Heading (Optional)</label>
@@ -4579,17 +5243,18 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
           placeholder="e.g. Key Simulation Parameters" />
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Bullet Points ${isVis ? "(Visual — press Enter for new bullet, click formulas to edit)" : "(Code — one bullet per line)"}</label>
-          ${_wrInlineFormatToolbar(taId)}
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+          <label style="margin:0;">List Items ${isVis ? "(Visual — Enter for new item, Tab to sub-indent, click formulas to edit)" : "(Code — one item per line, 2 spaces to sub-indent)"}</label>
         </div>
+        ${_wrInlineFormatToolbar(taId, { lists: true })}
         ${isVis
-          ? `<div id="${taId}" class="wr-vis-rte is-bullets" contenteditable="true"
-               data-placeholder="Press Enter to add bullet points..."
+          ? `<div id="${taId}" class="wr-vis-rte is-bullets ${lsCls}" style="margin-top:6px;" contenteditable="true"
+               data-placeholder="Press Enter to add items, Tab to create sub-items..."
+               onkeydown="wrHandleRichEditorKeydown(event, '${taId}')"
                onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
                onclick="wrHandleVisualEditorClick(event, '${taId}')"
                oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml((blk.items || []).join("\n"), true)}</div>`
-          : `<textarea id="${taId}" rows="4" class="wr-expandable-ta" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
+          : `<textarea id="${taId}" rows="5" class="wr-expandable-ta" style="margin-top:6px;" onkeydown="wrHandleRichEditorKeydown(event, '${taId}')" oninput="wrUpdateBulletsItems(${sIdx}, '${blk.id}', this.value)"
                placeholder="4×4×1 Janus MoSi2N2P2 supercell with 20 Å vacuum">${_wrEsc((blk.items || []).join("\n"))}</textarea>`}
       </div>
     `;
@@ -4612,17 +5277,18 @@ function _wrRenderBlockEditorHtml(sIdx, sl, blk) {
         </div>
       </div>
       <div class="form-group" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-          <label style="margin:0;">Highlight Content ${isVis ? "(Visual — click formulas to edit)" : "(Code — **bold** &amp; $...$)"}</label>
-          ${_wrInlineFormatToolbar(taId)}
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+          <label style="margin:0;">Highlight Content ${isVis ? "(Visual — supports lists, numbering, colors &amp; formulas)" : "(Code — **bold**, - list, 1. num &amp; $...$)"}</label>
         </div>
+        ${_wrInlineFormatToolbar(taId, { lists: true })}
         ${isVis
-          ? `<div id="${taId}" class="wr-vis-rte is-multiline" contenteditable="true"
+          ? `<div id="${taId}" class="wr-vis-rte is-multiline" style="margin-top:6px;" contenteditable="true"
                data-placeholder="Summarize key conclusion or next-week plan..."
+               onkeydown="wrHandleRichEditorKeydown(event, '${taId}')"
                onkeyup="wrSaveVisualRange('${taId}')" onmouseup="wrSaveVisualRange('${taId}')"
                onclick="wrHandleVisualEditorClick(event, '${taId}')"
                oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', wrSerializeVisualEditor(this, true))">${wrMarkupToVisualEditorHtml(blk.body || "", true)}</div>`
-          : `<textarea id="${taId}" rows="3" class="wr-expandable-ta" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
+          : `<textarea id="${taId}" rows="4" class="wr-expandable-ta" style="margin-top:6px;" onkeydown="wrHandleRichEditorKeydown(event, '${taId}')" oninput="wrUpdateBlockField(${sIdx}, '${blk.id}', 'body', this.value)"
                placeholder="Summarize key conclusion or next-week plan...">${_wrEsc(blk.body || "")}</textarea>`}
       </div>
     `;
@@ -7276,9 +7942,18 @@ function wrAutoFormatSlide(sIdx, silent = false) {
     if (b.caption) b.caption = wrStandardizeScientificText(b.caption);
     if (b.legend) b.legend = wrStandardizeScientificText(b.legend);
     if (b.type === "bullets" && Array.isArray(b.items)) {
-      b.items = b.items.map(it => wrStandardizeScientificText(it.replace(/^[•▪\-*]\s*/, ""))).filter(Boolean);
+      b.items = b.items.map(it => {
+        const lead = String(it || "").match(/^( +)/)?.[1] || "";
+        return lead + wrStandardizeScientificText(String(it || "").slice(lead.length));
+      }).filter(x => x.trim().length > 0);
     } else if ((b.type === "callout" || b.type === "text") && b.body) {
-      b.body = String(b.body).split(/\r?\n/).map(l => wrStandardizeScientificText(l)).filter(Boolean).join("\n");
+      b.body = String(b.body).split(/\r?\n/).map(l => {
+        if (!l.trim()) return "";
+        const lead = l.match(/^( +)/)?.[1] || "";
+        const rest = l.slice(lead.length);
+        const pref = rest.match(/^(\[(?:x|X| )\]\s+|\d+[.)]\s+|[-*•▪–]\s+)/)?.[1] || "";
+        return lead + pref + wrStandardizeScientificText(rest.slice(pref.length));
+      }).join("\n");
     } else if (b.type === "table") {
       b.headers = (b.headers || []).map(h => wrStandardizeScientificText(h));
       b.rows = (b.rows || []).map(r => (Array.isArray(r) ? r : []).map(c => wrStandardizeScientificText(c)));
@@ -7800,53 +8475,47 @@ async function wrExportPptx() {
         } else if (b.type === "text") {
           const pt = wrAutoBulletFontPt(b, rect);
           const pad = (b.frame && b.frame !== "none") ? 0.14 : 0.04;
+          const lhMult = Math.max(1.0, Math.min(2.0, (Number(b.lineSpacing) || 1.35) * 0.88));
+          const alignPpt = b.align || "left";
+          const valignPpt = b.valign || "top";
           let curY = rect.y + pad;
           let availH = Math.max(0.4, rect.h - pad * 2);
           if (b.heading) {
             slide.addText(wrToPptxRuns(b.heading, {
               fontFace: "Arial", fontSize: Math.min(18, pt + 2), bold: true, color: "196B24"
-            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.36, align: b.align || "left", valign: "middle", margin: 0 });
+            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.36, align: alignPpt === "justify" ? "left" : alignPpt, valign: "middle", margin: 0 });
             curY += 0.38;
             availH = Math.max(0.4, rect.y + rect.h - curY - pad);
           }
           const lines = String(b.body || "").split(/\r?\n/);
-          const runs = [];
-          lines.forEach((l, li) => {
-            const lr = wrToPptxRuns(l || " ", { fontFace: "Arial", fontSize: pt, color: "111827" }, eqCtx);
-            if (li < lines.length - 1) lr[lr.length - 1].options.breakLine = true;
-            runs.push(...lr);
-          });
+          const runs = wrBuildStructuredPptxRuns(lines, { fontFace: "Arial", fontSize: pt, color: "111827" }, eqCtx, "none");
           if (runs.length) {
             slide.addText(runs, {
               x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: availH,
-              align: b.align || "left", valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.2
+              align: alignPpt, valign: valignPpt, paraSpaceAfter: 6, lineSpacingMultiple: lhMult
             });
           }
         } else if (b.type === "bullets") {
           const pt = wrAutoBulletFontPt(b, rect);
           const pad = (b.frame && b.frame !== "none") ? 0.14 : 0.04;
+          const lhMult = Math.max(1.0, Math.min(2.0, (Number(b.lineSpacing) || 1.35) * 0.88));
+          const alignPpt = b.align || "left";
+          const valignPpt = b.valign || "top";
           let curY = rect.y + pad;
           let availH = Math.max(0.4, rect.h - pad * 2);
           if (b.heading) {
             slide.addText(wrToPptxRuns(b.heading, {
               fontFace: "Arial", fontSize: Math.min(18, pt + 2), bold: true, color: "196B24"
-            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.38, align: b.align || "left", valign: "middle", margin: 2 });
+            }, eqCtx), { x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: 0.38, align: alignPpt === "justify" ? "left" : alignPpt, valign: "middle", margin: 2 });
             curY += 0.40;
             availH = Math.max(0.5, rect.y + rect.h - curY - pad);
           }
           const items = Array.isArray(b.items) ? b.items : [];
           if (items.length) {
-            const runs = [];
-            items.forEach((it, idx) => {
-              const base = { fontFace: "Arial", fontSize: pt, color: "111827" };
-              runs.push({ text: "▪  ", options: { ...base, color: "196B24", bold: true } });
-              const lineRuns = wrToPptxRuns(it, base, eqCtx);
-              if (idx < items.length - 1) lineRuns[lineRuns.length - 1].options.breakLine = true;
-              runs.push(...lineRuns);
-            });
+            const runs = wrBuildStructuredPptxRuns(items, { fontFace: "Arial", fontSize: pt, color: "111827" }, eqCtx, b.listStyle || "square");
             slide.addText(runs, {
               x: rect.x + pad, y: curY, w: rect.w - pad * 2, h: availH,
-              align: b.align || "left", valign: "top", paraSpaceAfter: 6, lineSpacingMultiple: 1.18
+              align: alignPpt, valign: valignPpt, paraSpaceAfter: 6, lineSpacingMultiple: lhMult
             });
           }
         } else if (b.type === "table") {
@@ -7902,15 +8571,13 @@ async function wrExportPptx() {
           }
           const lines = String(b.body || "").split(/\r?\n/).filter(Boolean);
           if (lines.length) {
-            const runs = [];
-            lines.forEach((l, li) => {
-              const r = wrToPptxRuns(l, { fontFace: "Arial", fontSize: pt, color: "1F2937" }, eqCtx);
-              if (li < lines.length - 1) r[r.length - 1].options.breakLine = true;
-              runs.push(...r);
-            });
+            const lhMult = Math.max(1.0, Math.min(2.0, (Number(b.lineSpacing) || 1.35) * 0.88));
+            const alignPpt = b.align || "left";
+            const valignPpt = b.valign || "top";
+            const runs = wrBuildStructuredPptxRuns(lines, { fontFace: "Arial", fontSize: pt, color: "1F2937" }, eqCtx, "none");
             slide.addText(runs, {
               x: rect.x + 0.18, y: cy, w: rect.w - 0.36, h: Math.max(0.4, rect.y + rect.h - cy - 0.12),
-              align: b.align || "left", valign: "top", paraSpaceAfter: 4, lineSpacingMultiple: 1.18
+              align: alignPpt, valign: valignPpt, paraSpaceAfter: 4, lineSpacingMultiple: lhMult
             });
           }
         }
