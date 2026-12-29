@@ -444,12 +444,20 @@
 
 /* Tab 7 DFT-to-TB Parameter Fitting Table & Clean 2-Row Toolbar */
 .tb-fit-param-wrap {
-  margin: 0 12px 10px;
-  max-height: 170px;
-  overflow: auto;
+  margin: 0 12px 12px;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  overflow-x: auto !important;
   border: 1px solid #e4d8c8;
   border-radius: 8px;
   background: #ffffff;
+}
+
+.tb-fit-param-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f8fafc;
 }
 
 .tb-fit-toolbar {

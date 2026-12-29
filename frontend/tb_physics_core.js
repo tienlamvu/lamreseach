@@ -2282,7 +2282,7 @@
   }
 
   function runParameterFit(buildSpecFn, opts = {}) {
-    // opts: { fitParams: [{key, val, min, max}], refKsFrac, refBands (array of [bandIdx, E[]]), autoShift, eMin, eMax, maxIter }
+    // opts: { fitParams: [{key, val, min, max}], refKsFrac, refBands: [{tbBandIdx, energies, weight}], autoShift, eMin, eMax, maxIter }
     const fitParams = opts.fitParams || [];
     const refKsFrac = opts.refKsFrac || [];
     const refBands = opts.refBands || [];
@@ -2295,37 +2295,62 @@
       throw new Error("Fitting requires at least 1 selected parameter and reference DFT bands.");
     }
 
+    // Smart k-point subsampling for fast optimization when DFT k-path is dense (>44 k-pts),
+    // always preserving endpoints + high-symmetry path corners!
+    const nkFull = refKsFrac.length;
+    let subIdx = [];
+    if (nkFull <= 44) {
+      for (let i = 0; i < nkFull; i++) subIdx.push(i);
+    } else {
+      const keep = new Set([0, nkFull - 1]);
+      for (let i = 1; i < nkFull - 1; i++) {
+        const d1x = refKsFrac[i][0] - refKsFrac[i - 1][0], d1y = refKsFrac[i][1] - refKsFrac[i - 1][1], d1z = (refKsFrac[i][2] || 0) - (refKsFrac[i - 1][2] || 0);
+        const d2x = refKsFrac[i + 1][0] - refKsFrac[i][0], d2y = refKsFrac[i + 1][1] - refKsFrac[i][1], d2z = (refKsFrac[i + 1][2] || 0) - (refKsFrac[i][2] || 0);
+        const n1 = Math.hypot(d1x, d1y, d1z), n2 = Math.hypot(d2x, d2y, d2z);
+        if (n1 > 1e-6 && n2 > 1e-6 && (d1x * d2x + d1y * d2y + d1z * d2z) / (n1 * n2) < 0.96) keep.add(i);
+      }
+      const stride = Math.max(2, Math.floor(nkFull / 34));
+      for (let i = 0; i < nkFull; i += stride) keep.add(i);
+      subIdx = Array.from(keep).sort((a, b) => a - b);
+    }
+    const subKs = subIdx.map(i => refKsFrac[i]);
+    const subRefBands = refBands.map(rb => ({
+      tbBandIdx: rb.tbBandIdx,
+      weight: rb.weight != null ? Number(rb.weight) : 1.0,
+      energies: subIdx.map(i => rb.energies[i])
+    }));
+
     const clampVec = (x) => x.map((v, i) => Math.max(fitParams[i].min, Math.min(fitParams[i].max, v)));
     let evalCount = 0;
 
-    const evaluateObjective = (xRaw) => {
+    const evalAgainst = (xRaw, ksUse, bandsUse, countIt = true) => {
       const x = clampVec(xRaw);
       const paramMap = {};
       for (let i = 0; i < dim; i++) paramMap[fitParams[i].key] = x[i];
-      evalCount++;
+      if (countIt) evalCount++;
       let tbBands;
       try {
         const spec = buildSpecFn(paramMap);
-        tbBands = evalBandEnergiesAtFracKs(spec, refKsFrac);
+        tbBands = evalBandEnergiesAtFracKs(spec, ksUse);
       } catch (_) {
         return { rmse: 1e6, shift: 0 };
       }
 
-      // Compute optimal constant Fermi/energy shift if autoShift is enabled
       let sumW = 0, sumDiff = 0;
       const samples = [];
-      for (let ri = 0; ri < refBands.length; ri++) {
-        const rb = refBands[ri];
+      for (let ri = 0; ri < bandsUse.length; ri++) {
+        const rb = bandsUse[ri];
         const bIdx = rb.tbBandIdx;
         if (bIdx < 0 || bIdx >= tbBands.length) continue;
         const tbRow = tbBands[bIdx];
         const refRow = rb.energies;
+        const bW = rb.weight != null ? Number(rb.weight) : 1.0;
         const nk = Math.min(tbRow.length, refRow.length);
         for (let ik = 0; ik < nk; ik++) {
           const er = refRow[ik], et = tbRow[ik];
           if (!Number.isFinite(er) || !Number.isFinite(et)) continue;
           const inWin = er >= eMin && er <= eMax;
-          const w = inWin ? 3.0 : 0.6;
+          const w = bW * (inWin ? 3.0 : 0.6);
           samples.push(er, et, w);
           sumW += w;
           sumDiff += w * (er - et);
@@ -2341,103 +2366,227 @@
       return { rmse: Math.sqrt(mse / sumW), shift };
     };
 
+    const evaluateObjective = (xRaw) => evalAgainst(xRaw, subKs, subRefBands, true);
+
     const x0 = fitParams.map(p => Number(p.val));
+    const initEvalFull = evalAgainst(x0, refKsFrac, refBands, false);
     const initEval = evaluateObjective(x0);
-    const history = [{ iter: 0, rmseMeV: Number((initEval.rmse * 1000).toFixed(3)) }];
+    const history = [{ iter: 0, rmseMeV: Number((initEvalFull.rmse * 1000).toFixed(3)) }];
 
-    // Build initial Nelder-Mead simplex with adaptive step sizes (15% of span)
-    let simplex = [{ x: [...x0], f: initEval.rmse, shift: initEval.shift }];
-    for (let i = 0; i < dim; i++) {
-      const span = Math.max(0.1, fitParams[i].max - fitParams[i].min);
-      const step = Math.max(0.05 * span, Math.abs(x0[i]) * 0.14);
-      const xi = [...x0];
-      xi[i] = x0[i] + step <= fitParams[i].max ? x0[i] + step : x0[i] - step;
-      const ev = evaluateObjective(xi);
-      simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
-    }
+    let finalBest;
+    if (dim > 8) {
+      // High-Dimensional Powell Conjugate-Direction + Golden-Section Line Search
+      // Ideal for 10-21 parameter Liu 2013 TNN / multi-channel SK Hamiltonians!
+      let curX = [...x0];
+      let curF = initEval.rmse;
+      let curShift = initEval.shift;
+      const spans = fitParams.map(p => Math.max(0.1, p.max - p.min));
+      const invPhi = 0.6180339887498949;
+      let stepCounter = 0;
 
-    const runNelderMead = (nSteps, iterOffset) => {
-      for (let it = 1; it <= nSteps; it++) {
-        simplex.sort((a, b) => a.f - b.f);
-        if (it % 2 === 0 || it === nSteps) {
-          history.push({ iter: iterOffset + it, rmseMeV: Number((simplex[0].f * 1000).toFixed(3)) });
+      const lineSearchDir = (baseX, dir, baseF, baseShift, initStep) => {
+        // Compute safe alpha bounds [loA, hiA] keeping baseX + a*dir inside parameter box
+        let loA = -initStep * 4.0, hiA = initStep * 4.0;
+        for (let j = 0; j < dim; j++) {
+          const dj = dir[j];
+          if (Math.abs(dj) < 1e-12) continue;
+          const a1 = (fitParams[j].min - baseX[j]) / dj;
+          const a2 = (fitParams[j].max - baseX[j]) / dj;
+          const mn = Math.min(a1, a2), mx = Math.max(a1, a2);
+          if (mn > loA) loA = mn;
+          if (mx < hiA) hiA = mx;
         }
-        if (simplex[0].f < 1e-6) break;
+        if (hiA - loA < 1e-9) return { x: baseX, f: baseF, shift: baseShift, moved: false };
 
-        // Centroid of best dim vertices
-        const c = new Array(dim).fill(0);
-        for (let i = 0; i < dim; i++) for (let j = 0; j < dim; j++) c[j] += simplex[i].x[j] / dim;
+        const evalA = (a) => {
+          const cand = new Array(dim);
+          for (let j = 0; j < dim; j++) cand[j] = Math.max(fitParams[j].min, Math.min(fitParams[j].max, baseX[j] + a * dir[j]));
+          return { a, cand, ev: evaluateObjective(cand) };
+        };
 
-        const worst = simplex[dim];
-        // Reflection
-        const xr = clampVec(c.map((cj, j) => cj + 1.0 * (cj - worst.x[j])));
-        const evR = evaluateObjective(xr);
-        if (evR.rmse < simplex[0].f) {
-          // Expansion
-          const xe = clampVec(c.map((cj, j) => cj + 2.0 * (xr[j] - cj)));
-          const evE = evaluateObjective(xe);
-          simplex[dim] = evE.rmse < evR.rmse ? { x: xe, f: evE.rmse, shift: evE.shift } : { x: xr, f: evR.rmse, shift: evR.shift };
-        } else if (evR.rmse < simplex[dim - 1].f) {
-          simplex[dim] = { x: xr, f: evR.rmse, shift: evR.shift };
-        } else {
-          // Contraction (outside or inside)
-          const xc = evR.rmse < worst.f
-            ? clampVec(c.map((cj, j) => cj + 0.5 * (xr[j] - cj)))
-            : clampVec(c.map((cj, j) => cj + 0.5 * (worst.x[j] - cj)));
-          const evC = evaluateObjective(xc);
-          if (evC.rmse < Math.min(evR.rmse, worst.f)) {
-            simplex[dim] = { x: xc, f: evC.rmse, shift: evC.shift };
+        // Probe +/- initStep to bracket downhill direction
+        let bA = 0, bX = baseX, bF = baseF, bSh = baseShift;
+        const pPlus = evalA(Math.min(hiA, initStep));
+        const pMinus = evalA(Math.max(loA, -initStep));
+        let lo, hi;
+        if (pPlus.ev.rmse < bF && pPlus.ev.rmse <= pMinus.ev.rmse) {
+          bA = pPlus.a; bX = pPlus.cand; bF = pPlus.ev.rmse; bSh = pPlus.ev.shift;
+          // Expand downhill up to 3x
+          const p2 = evalA(Math.min(hiA, initStep * 2.6));
+          if (p2.ev.rmse < bF) {
+            lo = pPlus.a; hi = Math.min(hiA, initStep * 4.0);
+            bA = p2.a; bX = p2.cand; bF = p2.ev.rmse; bSh = p2.ev.shift;
           } else {
-            // Shrink toward best
-            const bestX = simplex[0].x;
-            for (let i = 1; i <= dim; i++) {
-              const xs = clampVec(bestX.map((bj, j) => bj + 0.5 * (simplex[i].x[j] - bj)));
-              const evS = evaluateObjective(xs);
-              simplex[i] = { x: xs, f: evS.rmse, shift: evS.shift };
+            lo = 0; hi = p2.a;
+          }
+        } else if (pMinus.ev.rmse < bF) {
+          bA = pMinus.a; bX = pMinus.cand; bF = pMinus.ev.rmse; bSh = pMinus.ev.shift;
+          const m2 = evalA(Math.max(loA, -initStep * 2.6));
+          if (m2.ev.rmse < bF) {
+            lo = Math.max(loA, -initStep * 4.0); hi = pMinus.a;
+            bA = m2.a; bX = m2.cand; bF = m2.ev.rmse; bSh = m2.ev.shift;
+          } else {
+            lo = m2.a; hi = 0;
+          }
+        } else {
+          lo = pMinus.a; hi = pPlus.a;
+        }
+
+        // 5 iterations of Golden-Section refinement within [lo, hi]
+        let c = hi - invPhi * (hi - lo);
+        let d = lo + invPhi * (hi - lo);
+        let fc = evalA(c);
+        let fd = evalA(d);
+        if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
+        if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
+        for (let g = 0; g < 5; g++) {
+          if (fc.ev.rmse < fd.ev.rmse) {
+            hi = d; d = c; fd = fc;
+            c = hi - invPhi * (hi - lo);
+            fc = evalA(c);
+            if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
+          } else {
+            lo = c; c = d; fc = fd;
+            d = lo + invPhi * (hi - lo);
+            fd = evalA(d);
+            if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
+          }
+        }
+        return { x: bX, f: bF, shift: bSh, moved: Math.abs(bA) > 1e-9 };
+      };
+
+      const nPasses = Math.max(6, Math.min(10, Math.round(maxIter / 24)));
+      const passSteps = [0.18, 0.12, 0.075, 0.045, 0.026, 0.015, 0.009, 0.005, 0.003, 0.002];
+      const conjDirs = [];
+
+      for (let pass = 0; pass < nPasses && curF > 1e-4; pass++) {
+        const startX = [...curX];
+        const fStart = curF;
+        const frac = passSteps[Math.min(pass, passSteps.length - 1)];
+
+        // 1. Coordinate line searches
+        for (let i = 0; i < dim; i++) {
+          const dir = new Array(dim).fill(0);
+          dir[i] = spans[i];
+          const res = lineSearchDir(curX, dir, curF, curShift, frac);
+          curX = res.x; curF = res.f; curShift = res.shift;
+          stepCounter++;
+          if (i % 4 === 3 || i === dim - 1) {
+            history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
+          }
+        }
+
+        // 2. Powell conjugate direction search along net pass displacement + previous conjugate directions
+        const netDir = curX.map((v, j) => v - startX[j]);
+        const netNorm = Math.hypot(...netDir);
+        if (netNorm > 1e-6) {
+          const resC = lineSearchDir(curX, netDir, curF, curShift, 0.9);
+          curX = resC.x; curF = resC.f; curShift = resC.shift;
+          conjDirs.push(netDir);
+          if (conjDirs.length > 6) conjDirs.shift();
+          stepCounter++;
+          history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
+        }
+        for (let cd = conjDirs.length - 2; cd >= 0; cd--) {
+          const resPrev = lineSearchDir(curX, conjDirs[cd], curF, curShift, 0.55);
+          curX = resPrev.x; curF = resPrev.f; curShift = resPrev.shift;
+        }
+        if (pass >= 4 && fStart - curF < 1.5e-4) break;
+      }
+
+      const fullEv = evalAgainst(curX, refKsFrac, refBands, false);
+      finalBest = { x: curX, f: fullEv.rmse, shift: fullEv.shift };
+      history.push({ iter: stepCounter + 1, rmseMeV: Number((fullEv.rmse * 1000).toFixed(3)) });
+    } else {
+      // Build initial Nelder-Mead simplex with adaptive step sizes (15% of span)
+      let simplex = [{ x: [...x0], f: initEval.rmse, shift: initEval.shift }];
+      for (let i = 0; i < dim; i++) {
+        const span = Math.max(0.1, fitParams[i].max - fitParams[i].min);
+        const step = Math.max(0.05 * span, Math.abs(x0[i]) * 0.14);
+        const xi = [...x0];
+        xi[i] = x0[i] + step <= fitParams[i].max ? x0[i] + step : x0[i] - step;
+        const ev = evaluateObjective(xi);
+        simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
+      }
+
+      const runNelderMead = (nSteps, iterOffset) => {
+        for (let it = 1; it <= nSteps; it++) {
+          simplex.sort((a, b) => a.f - b.f);
+          if (it % 2 === 0 || it === nSteps) {
+            history.push({ iter: iterOffset + it, rmseMeV: Number((simplex[0].f * 1000).toFixed(3)) });
+          }
+          if (simplex[0].f < 1e-6) break;
+
+          const c = new Array(dim).fill(0);
+          for (let i = 0; i < dim; i++) for (let j = 0; j < dim; j++) c[j] += simplex[i].x[j] / dim;
+
+          const worst = simplex[dim];
+          const xr = clampVec(c.map((cj, j) => cj + 1.0 * (cj - worst.x[j])));
+          const evR = evaluateObjective(xr);
+          if (evR.rmse < simplex[0].f) {
+            const xe = clampVec(c.map((cj, j) => cj + 2.0 * (xr[j] - cj)));
+            const evE = evaluateObjective(xe);
+            simplex[dim] = evE.rmse < evR.rmse ? { x: xe, f: evE.rmse, shift: evE.shift } : { x: xr, f: evR.rmse, shift: evR.shift };
+          } else if (evR.rmse < simplex[dim - 1].f) {
+            simplex[dim] = { x: xr, f: evR.rmse, shift: evR.shift };
+          } else {
+            const xc = evR.rmse < worst.f
+              ? clampVec(c.map((cj, j) => cj + 0.5 * (xr[j] - cj)))
+              : clampVec(c.map((cj, j) => cj + 0.5 * (worst.x[j] - cj)));
+            const evC = evaluateObjective(xc);
+            if (evC.rmse < Math.min(evR.rmse, worst.f)) {
+              simplex[dim] = { x: xc, f: evC.rmse, shift: evC.shift };
+            } else {
+              const bestX = simplex[0].x;
+              for (let i = 1; i <= dim; i++) {
+                const xs = clampVec(bestX.map((bj, j) => bj + 0.5 * (simplex[i].x[j] - bj)));
+                const evS = evaluateObjective(xs);
+                simplex[i] = { x: xs, f: evS.rmse, shift: evS.shift };
+              }
+            }
+          }
+        }
+        simplex.sort((a, b) => a.f - b.f);
+      };
+
+      const nm1 = Math.floor(maxIter * 0.65);
+      runNelderMead(nm1, 0);
+
+      let best = { x: [...simplex[0].x], f: simplex[0].f, shift: simplex[0].shift };
+      for (let pass = 0; pass < 4 && best.f > 1e-5; pass++) {
+        const scale = Math.pow(0.32, pass + 1);
+        for (let i = 0; i < dim; i++) {
+          const delta = Math.max(1e-4, (fitParams[i].max - fitParams[i].min) * 0.08 * scale);
+          for (const sgn of [1, -1]) {
+            const cand = [...best.x];
+            cand[i] = Math.max(fitParams[i].min, Math.min(fitParams[i].max, cand[i] + sgn * delta));
+            const ev = evaluateObjective(cand);
+            if (ev.rmse < best.f) {
+              best = { x: cand, f: ev.rmse, shift: ev.shift };
             }
           }
         }
       }
-      simplex.sort((a, b) => a.f - b.f);
-    };
-
-    const nm1 = Math.floor(maxIter * 0.65);
-    runNelderMead(nm1, 0);
-
-    // Coordinate Pattern Polish + Mini-Restart Nelder-Mead for tight sub-meV precision!
-    let best = { x: [...simplex[0].x], f: simplex[0].f, shift: simplex[0].shift };
-    for (let pass = 0; pass < 4 && best.f > 1e-5; pass++) {
-      const scale = Math.pow(0.32, pass + 1);
+      simplex = [{ x: [...best.x], f: best.f, shift: best.shift }];
       for (let i = 0; i < dim; i++) {
-        const delta = Math.max(1e-4, (fitParams[i].max - fitParams[i].min) * 0.08 * scale);
-        for (const sgn of [1, -1]) {
-          const cand = [...best.x];
-          cand[i] = Math.max(fitParams[i].min, Math.min(fitParams[i].max, cand[i] + sgn * delta));
-          const ev = evaluateObjective(cand);
-          if (ev.rmse < best.f) {
-            best = { x: cand, f: ev.rmse, shift: ev.shift };
-          }
-        }
+        const step = Math.max(1e-3, (fitParams[i].max - fitParams[i].min) * 0.03);
+        const xi = [...best.x];
+        xi[i] = best.x[i] + step <= fitParams[i].max ? best.x[i] + step : best.x[i] - step;
+        const ev = evaluateObjective(xi);
+        simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
       }
+      runNelderMead(maxIter - nm1, nm1);
+      const rawBest = simplex[0].f < best.f ? simplex[0] : best;
+      const fullEv = evalAgainst(rawBest.x, refKsFrac, refBands, false);
+      finalBest = { x: rawBest.x, f: fullEv.rmse, shift: fullEv.shift };
+      history.push({ iter: maxIter, rmseMeV: Number((fullEv.rmse * 1000).toFixed(3)) });
     }
-    // Second focused Nelder-Mead pass around polished point
-    simplex = [{ x: [...best.x], f: best.f, shift: best.shift }];
-    for (let i = 0; i < dim; i++) {
-      const step = Math.max(1e-3, (fitParams[i].max - fitParams[i].min) * 0.03);
-      const xi = [...best.x];
-      xi[i] = best.x[i] + step <= fitParams[i].max ? best.x[i] + step : best.x[i] - step;
-      const ev = evaluateObjective(xi);
-      simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
-    }
-    runNelderMead(maxIter - nm1, nm1);
-    const finalBest = simplex[0].f < best.f ? simplex[0] : best;
-    history.push({ iter: maxIter, rmseMeV: Number((finalBest.f * 1000).toFixed(3)) });
 
     const fittedParams = {};
     for (let i = 0; i < dim; i++) fittedParams[fitParams[i].key] = Number(finalBest.x[i].toFixed(5));
 
     return {
-      initialRmseMeV: Number((initEval.rmse * 1000).toFixed(3)),
+      initialRmseMeV: Number((initEvalFull.rmse * 1000).toFixed(3)),
       finalRmseMeV: Number((finalBest.f * 1000).toFixed(3)),
       energyShift: Number(finalBest.shift.toFixed(5)),
       evalCount,

@@ -29,6 +29,40 @@
     WSe2:  { label: "WSe₂ (GGA)",  a: 3.325, eps1: 0.943, eps2: 2.179, t0: -0.207, t1: 0.457, t2: 0.486, t11: 0.263, t12: 0.329, t22: 0.034, lambdaSoc: 0.228 }
   };
 
+  // Liu et al. PRB 88, 085433 (2013) Table III (GGA TNN 3-Band d-Orbital Parameters: NN + NNN + TNN)
+  const TMD_TNN_PRESETS = {
+    MoS2:  { eps1: 0.683, eps2: 1.707, t0: -0.146, t1: -0.114, t2: 0.506, t11: 0.085, t12: 0.162, t22: 0.073, r0: 0.060, r1: -0.236, r2: 0.067, r11: 0.016, r22: 0.087, u0: -0.038, u1: 0.046, u2: 0.001, u11: 0.266, u12: -0.176, u22: -0.150, lambdaSoc: 0.073 },
+    WS2:   { eps1: 0.717, eps2: 1.916, t0: -0.152, t1: -0.097, t2: 0.590, t11: 0.047, t12: 0.178, t22: 0.016, r0: 0.069, r1: -0.261, r2: 0.107, r11: -0.003, r22: 0.109, u0: -0.054, u1: 0.045, u2: 0.002, u11: 0.325, u12: -0.206, u22: -0.163, lambdaSoc: 0.211 },
+    MoSe2: { eps1: 0.684, eps2: 1.546, t0: -0.146, t1: -0.130, t2: 0.432, t11: 0.144, t12: 0.117, t22: 0.075, r0: 0.039, r1: -0.209, r2: 0.069, r11: 0.052, r22: 0.060, u0: -0.042, u1: 0.036, u2: 0.008, u11: 0.272, u12: -0.172, u22: -0.150, lambdaSoc: 0.091 },
+    WSe2:  { eps1: 0.728, eps2: 1.655, t0: -0.146, t1: -0.124, t2: 0.507, t11: 0.117, t12: 0.127, t22: 0.015, r0: 0.036, r1: -0.234, r2: 0.107, r11: 0.044, r22: 0.075, u0: -0.061, u1: 0.032, u2: 0.007, u11: 0.329, u12: -0.202, u22: -0.164, lambdaSoc: 0.228 }
+  };
+
+  function makeHexLattice120(a, c = 18.0) {
+    return [
+      [a, 0, 0],
+      [-0.5 * a, 0.5 * Math.sqrt(3) * a, 0],
+      [0, 0, c]
+    ];
+  }
+
+  function mat3Mul(A, B) {
+    const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        C[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
+      }
+    }
+    return C;
+  }
+
+  function mat3T(A) {
+    return [
+      [A[0][0], A[1][0], A[2][0]],
+      [A[0][1], A[1][1], A[2][1]],
+      [A[0][2], A[1][2], A[2][2]]
+    ];
+  }
+
   const ZB_PRESETS = {
     Si: {
       label: "Bulk Silicon (Fd-3m)", a: 5.431,
@@ -269,13 +303,11 @@
         { key: "s0",    label: "Overlap integral s₀",    min: 0.0,  max: 0.25, step: 0.01, val: 0.0 }
       ],
       build(p, extra) {
-        const A = makeHexLattice(p.a, 16.0);
-        // Atom A at (0,0), Atom B at (1/3, 1/3). 3 NN A->B vectors: R=(0,0), (-1,0), (0,-1).
-        // Check: tau_B - tau_A = (1/3)a1 + (1/3)a2 = (a/2, a/(2*sqrt(3))) -> |d| = a/sqrt(3)!
-        // For R=(-1,0): (-2/3)a1 + (1/3)a2 = (-a/2, a/(2*sqrt(3))) -> |d| = a/sqrt(3)!
-        // For R=(0,-1): (1/3)a1 - (2/3)a2 = (0, -a/sqrt(3)) -> |d| = a/sqrt(3)!
+        const is120 = Number(p.hexAngle) === 120;
+        const A = is120 ? makeHexLattice120(p.a, 16.0) : makeHexLattice(p.a, 16.0);
+        const fracB = is120 ? [1 / 3, 2 / 3, 0] : [1 / 3, 1 / 3, 0];
         const nnR = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
-        const nnnR = [[1, 0, 0], [0, 1, 0], [1, -1, 0]];
+        const nnnR = is120 ? [[1, 0, 0], [0, 1, 0], [1, 1, 0]] : [[1, 0, 0], [0, 1, 0], [1, -1, 0]];
         const hoppings = nnR.map(R => ({ a: 0, b: 1, R, re: p.t1, im: 0, sRe: p.s0, sIm: 0, addHermitian: true }));
         if (Math.abs(p.t2) > 1e-9) {
           nnnR.forEach(R => {
@@ -289,7 +321,7 @@
           nonOrthogonal: Math.abs(p.s0) > 1e-6,
           sites: [
             { species: p.delta > 0.3 ? "B" : "C", label: "A", sublattice: "A", frac: [0, 0, 0], orbitals: [{ orb: "pz", onsite: p.delta }] },
-            { species: p.delta > 0.3 ? "N" : "C", label: "B", sublattice: "B", frac: [1 / 3, 1 / 3, 0], orbitals: [{ orb: "pz", onsite: -p.delta }] }
+            { species: p.delta > 0.3 ? "N" : "C", label: "B", sublattice: "B", frac: fracB, orbitals: [{ orb: "pz", onsite: -p.delta }] }
           ],
           hoppings,
           rashbaBonds: nnR.map(R => ({ siteA: 0, siteB: 1, R, addHermitian: true })),
@@ -371,67 +403,87 @@
         if (m) paramObj.lambdaSoc = m.lambdaSoc;
       },
       build(p, extra) {
-        const m = TMD_PRESETS[p.material] || TMD_PRESETS.MoS2;
-        const sc = p.tScale || 1.0;
-        const t0 = m.t0 * sc, t1 = m.t1 * sc, t2 = m.t2 * sc;
-        const t11 = m.t11 * sc, t12 = m.t12 * sc, t22 = m.t22 * sc;
-        const r3 = Math.sqrt(3);
-        const A = makeHexLattice(m.a, 18.0);
+        const matKey = p.material || "MoS2";
+        const useTnn = Boolean(p.useTnn);
+        const m = useTnn ? (TMD_TNN_PRESETS[matKey] || TMD_TNN_PRESETS.MoS2) : (TMD_PRESETS[matKey] || TMD_PRESETS.MoS2);
+        const baseA = (TMD_PRESETS[matKey] || TMD_PRESETS.MoS2).a;
+        const aLat = Number(p.a) > 1.5 ? Number(p.a) : baseA;
+        const is120 = Number(p.hexAngle) === 120;
+        const sc = p.tScale != null ? Number(p.tScale) : 1.0;
 
-        // Exact real-space 3x3 hopping matrices reproducing Liu et al. PRB 88, 085433 (2013) Eq. (5)-(10)
-        // Basis order: 0 = dz2, 1 = dxy, 2 = dx2-y2
-        // R1 = (1,0,0), R2 = (0,1,0), R3 = (-1,1,0)
+        const pick = (key, defVal, scaleIt = true) => {
+          if (p[key] != null && Number.isFinite(Number(p[key]))) return Number(p[key]) * (scaleIt ? sc : 1.0);
+          return (defVal || 0) * (scaleIt ? sc : 1.0);
+        };
+
+        const eps1 = pick("eps1", m.eps1, false);
+        const eps2 = pick("eps2", m.eps2, false);
+        const t0 = pick("t0", m.t0), t1 = pick("t1", m.t1), t2 = pick("t2", m.t2);
+        const t11 = pick("t11", m.t11), t12 = pick("t12", m.t12), t22 = pick("t22", m.t22);
+        const r0 = pick("r0", m.r0 || 0), r1 = pick("r1", m.r1 || 0), r2 = pick("r2", m.r2 || 0), r11 = pick("r11", m.r11 || 0), r22 = pick("r22", m.r22 || 0);
+        const u0 = pick("u0", m.u0 || 0), u1 = pick("u1", m.u1 || 0), u2 = pick("u2", m.u2 || 0), u11 = pick("u11", m.u11 || 0), u12 = pick("u12", m.u12 || 0), u22 = pick("u22", m.u22 || 0);
+
+        const s3 = Math.sqrt(3);
+        const A = is120 ? makeHexLattice120(aLat, 18.0) : makeHexLattice(aLat, 18.0);
+
+        // Exact C3 (+120 deg) representation on (dz2, dxy, dx2-y2): reproduces Liu 2013 Eq.(5)-(16) to 1e-16!
+        const D3 = [
+          [1, 0, 0],
+          [0, -0.5, -0.5 * s3],
+          [0,  0.5 * s3, -0.5]
+        ];
+        const D3T = mat3T(D3);
+        const D3_2 = mat3Mul(D3, D3);
+        const D3_2T = mat3T(D3_2);
+
+        // 3 C3-related lattice vectors for NN (+0,+120,+240 deg), NNN (+90,+210,+330 deg), and TNN (2*NN)
+        const NN_R  = is120 ? [[1, 1, 0], [-1, 0, 0], [0, -1, 0]]  : [[1, 0, 0], [-1, 1, 0], [0, -1, 0]];
+        const NNN_R = is120 ? [[-1, 1, 0], [-1, -2, 0], [2, 1, 0]] : [[-1, 2, 0], [-1, -1, 0], [2, -1, 0]];
+        const TNN_R = is120 ? [[2, 2, 0], [-2, 0, 0], [0, -2, 0]]  : [[2, 0, 0], [-2, 2, 0], [0, -2, 0]];
+
         const hoppings = [];
-        const addMat = (R, M3) => {
+        const addMatPair = (R, M3) => {
+          const mR = [-R[0], -R[1], -R[2]];
           for (let i = 0; i < 3; i++) {
             for (let j = 0; j < 3; j++) {
-              if (Math.abs(M3[i][j]) > 1e-12) {
-                hoppings.push({ a: i, b: j, R, re: M3[i][j], im: 0 });
+              const v = M3[i][j];
+              if (Math.abs(v) > 1e-12) {
+                hoppings.push({ a: i, b: j, R, re: v, im: 0 });
+                hoppings.push({ a: j, b: i, R: mR, re: v, im: 0 });
               }
             }
           }
         };
-        const T_pR1 = [
+        const addC3Shell = (Rlist, E1) => {
+          const E2 = mat3Mul(mat3Mul(D3, E1), D3T);
+          const E3 = mat3Mul(mat3Mul(D3_2, E1), D3_2T);
+          addMatPair(Rlist[0], E1);
+          addMatPair(Rlist[1], E2);
+          addMatPair(Rlist[2], E3);
+        };
+
+        // 1st-NN shell
+        addC3Shell(NN_R, [
           [t0,   t1,   t2],
           [-t1,  t11,  t12],
           [t2,   -t12, t22]
-        ];
-        const T_mR1 = [
-          [t0,   -t1,  t2],
-          [t1,   t11,  -t12],
-          [t2,   t12,  t22]
-        ];
-        const h11b = 0.25 * (t11 + 3 * t22);
-        const h22b = 0.25 * (3 * t11 + t22);
-        const d12 = 0.25 * r3 * (t22 - t11);
-
-        const T_pR2 = [
-          [t0,                      0.5 * t1 + 0.5 * r3 * t2,  -0.5 * t2 + 0.5 * r3 * t1],
-          [-0.5 * t1 + 0.5 * r3 * t2, h11b,                    -t12 - d12],
-          [-0.5 * t2 - 0.5 * r3 * t1, t12 - d12,               h22b]
-        ];
-        const T_mR2 = [
-          [t0,                      -0.5 * t1 + 0.5 * r3 * t2, -0.5 * t2 - 0.5 * r3 * t1],
-          [0.5 * t1 + 0.5 * r3 * t2,  h11b,                     t12 - d12],
-          [-0.5 * t2 + 0.5 * r3 * t1, -t12 - d12,               h22b]
-        ];
-        const T_pR3 = [
-          [t0,                      -0.5 * t1 - 0.5 * r3 * t2, -0.5 * t2 + 0.5 * r3 * t1],
-          [0.5 * t1 - 0.5 * r3 * t2,  h11b,                     t12 + d12],
-          [-0.5 * t2 - 0.5 * r3 * t1, -t12 + d12,               h22b]
-        ];
-        const T_mR3 = [
-          [t0,                      0.5 * t1 - 0.5 * r3 * t2,  -0.5 * t2 - 0.5 * r3 * t1],
-          [-0.5 * t1 - 0.5 * r3 * t2, h11b,                    -t12 + d12],
-          [-0.5 * t2 + 0.5 * r3 * t1, t12 + d12,                h22b]
-        ];
-
-        addMat([1, 0, 0], T_pR1);
-        addMat([-1, 0, 0], T_mR1);
-        addMat([0, 1, 0], T_pR2);
-        addMat([0, -1, 0], T_mR2);
-        addMat([-1, 1, 0], T_pR3);
-        addMat([1, -1, 0], T_mR3);
+        ]);
+        // 2nd-NN shell (active in TNN mode or when any r-parameter is non-zero)
+        if (Math.abs(r0) + Math.abs(r1) + Math.abs(r2) + Math.abs(r11) + Math.abs(r22) > 1e-12) {
+          addC3Shell(NNN_R, [
+            [r0, 0,   r1],
+            [0,  r11, 0],
+            [r2, 0,   r22]
+          ]);
+        }
+        // 3rd-NN shell (active in TNN mode or when any u-parameter is non-zero)
+        if (Math.abs(u0) + Math.abs(u1) + Math.abs(u2) + Math.abs(u11) + Math.abs(u12) + Math.abs(u22) > 1e-12) {
+          addC3Shell(TNN_R, [
+            [u0,   u1,   u2],
+            [-u1,  u11,  u12],
+            [u2,   -u12, u22]
+          ]);
+        }
 
         const basePert = (extra && extra.perturbations) || {};
         return {
@@ -439,29 +491,25 @@
           spinful: true,
           lattice: A,
           sites: [{
-            species: p.material.startsWith("W") ? "W" : "Mo",
+            species: matKey.startsWith("W") ? "W" : "Mo",
             label: "M",
             sublattice: "M",
             frac: [0, 0, 0],
             orbitals: [
-              { orb: "dz2",    onsite: m.eps1 },
-              { orb: "dxy",    onsite: m.eps2 },
-              { orb: "dx2-y2", onsite: m.eps2 }
+              { orb: "dz2",    onsite: eps1 },
+              { orb: "dxy",    onsite: eps2 },
+              { orb: "dx2-y2", onsite: eps2 }
             ]
           }],
           hoppings,
-          rashbaBonds: [
-            { siteA: 0, siteB: 0, R: [1, 0, 0], addHermitian: true },
-            { siteA: 0, siteB: 0, R: [0, 1, 0], addHermitian: true },
-            { siteA: 0, siteB: 0, R: [-1, 1, 0], addHermitian: true }
-          ],
-          defaultFilling: 2, // 2 spin-polarized valence electrons occupy 2 lowest bands (1 spinless band) -> direct gap between bands 2 & 3!
+          rashbaBonds: NN_R.map(R => ({ siteA: 0, siteB: 0, R, addHermitian: true })),
+          defaultFilling: 2,
           ...extra,
           perturbations: {
             ...basePert,
-            lambdaSoc: (p.lambdaSoc || 0) + (basePert.lambdaSoc || 0),
-            rashba: (p.rashba || 0) + (basePert.rashba || 0),
-            magZ: (p.magZ || 0) + (basePert.magZ || 0)
+            lambdaSoc: (Number(p.lambdaSoc) || 0) + (basePert.lambdaSoc || 0),
+            rashba: (Number(p.rashba) || 0) + (basePert.rashba || 0),
+            magZ: (Number(p.magZ) || 0) + (basePert.magZ || 0)
           }
         };
       }
@@ -960,8 +1008,10 @@
     const chalcList = species.filter(s => CHALC_SET.has(s));
     const pnictList = species.filter(s => PNICT_SET.has(s));
     const maxSoc = Math.max(...species.map(s => getAtomicTB(s).soc), 0);
-    const hasHeavySOC = maxSoc >= 0.07;
+    const hasDftSoc = Boolean(dftMeta.hasSOC);
+    const hasHeavySOC = maxSoc >= 0.07 || hasDftSoc;
     const hasMagnetic = species.some(s => MAG_SET.has(s)) || Boolean(dftMeta.isSpinPolarized);
+    const hexAngle = isHex ? (gamDeg > 90 ? 120 : 60) : 90;
 
     // Identify crystal family & best TB strategies
     let family = "UNIVERSAL_CRYSTAL";
@@ -979,26 +1029,31 @@
         family = "2H_TMD";
         familyLabel = `2H-${tmList[0]}${chalcList[0]}₂ Monolayer TMD`;
         recommendedPresetKey = `${tmList[0]}${chalcList[0]}2`;
-        availableMethods.unshift({ id: "effective_tmd", label: `3-Band d-Orbital + SOC (${tmList[0]} d)` });
+        recommendedMethod = "effective_tmd";
+        availableMethods.unshift({ id: "effective_tmd", label: `3-Band ${tmList[0]}-d + SOC (TNN Frontier Fit)` });
       } else {
         family = "JANUS_TMD";
         familyLabel = `2D Janus ${formulaReduced} Monolayer (Broken Mirror)`;
         recommendedPresetKey = tmList[0] === "W" ? "WS2" : "MoS2";
-        availableMethods.push({ id: "effective_tmd", label: `Effective 3-Band d + SOC + Rashba` });
+        recommendedMethod = "effective_tmd";
+        availableMethods.unshift({ id: "effective_tmd", label: `3-Band ${tmList[0]}-d + SOC + Rashba (TNN Frontier)` });
       }
     } else if (dim === 2 && isHex && atoms.length >= 6 && atoms.length <= 8 && tmList.length === 1 && (species.includes("Si") || species.includes("Ge")) && pnictList.length >= 1) {
       family = "MA2Z4";
       familyLabel = isJanus ? `2D Janus Septuple-Layer ${formulaFull}` : `2D Septuple-Layer MA₂Z₄ (${formulaFull})`;
       recommendedPresetKey = tmList[0] === "W" ? "WS2" : "MoS2";
-      availableMethods.push({ id: "effective_tmd", label: `Effective 3-Band ${tmList[0]}-d + SOC` });
+      recommendedMethod = dftMeta.hasBands ? "effective_tmd" : "universal_sk";
+      availableMethods.unshift({ id: "effective_tmd", label: `3-Band ${tmList[0]}-d + SOC + Rashba (TNN Frontier)` });
     } else if (dim === 2 && isHex && atoms.length === 2 && (formulaFull === "C2" || formulaFull === "BN" || formulaFull === "Si2" || formulaFull === "Ge2")) {
       family = "HONEYCOMB_2D";
       familyLabel = formulaFull === "C2" ? "2D Graphene Honeycomb" : formulaFull === "BN" ? "2D Hexagonal BN" : `2D Buckled ${formulaFull}`;
+      recommendedMethod = "effective_honeycomb";
       availableMethods.unshift({ id: "effective_honeycomb", label: "Honeycomb pz Dirac/Gapped TB" });
     } else if (dim === 3 && atoms.length <= 8 && (formulaReduced === "Si" || formulaReduced === "Ge" || formulaReduced === "GaAs" || formulaReduced === "AsGa")) {
       family = "ZINCBLENDE_DIAMOND_3D";
       familyLabel = `3D Tetrahedral ${formulaReduced} Semiconductor`;
-      availableMethods.push({ id: "effective_zb", label: "10-Band Vogl sp³s* Zincblende" });
+      recommendedMethod = "effective_zb";
+      availableMethods.unshift({ id: "effective_zb", label: "10-Band Vogl sp³s* Zincblende" });
     } else if (dim === 3 && species.includes("O") && tmList.length >= 1 && atoms.length >= 4 && atoms.length <= 10) {
       family = "PEROVSKITE_3D";
       familyLabel = `3D Transition-Metal Oxide (${formulaFull})`;
@@ -1013,13 +1068,14 @@
       dim === 2 ? `${vacuumA.toFixed(1)} Å vac` : `a=${aLen.toFixed(2)} Å`
     ];
     if (isJanus) tags.push("Janus / Rashba");
-    if (hasHeavySOC) tags.push(`SOC λ≈${maxSoc.toFixed(2)} eV`);
+    if (hasDftSoc) tags.push("SOC Enabled (DFT)");
+    else if (hasHeavySOC) tags.push(`SOC λ≈${maxSoc.toFixed(2)} eV`);
     if (hasMagnetic) tags.push("Spin-Polarized");
 
     return {
       formulaFull, formulaReduced, species, counts,
-      dim, bravais, aLen, bLen, cLen, gamDeg, vacuumA,
-      isHex, isJanus, hasHeavySOC, hasMagnetic, maxSoc,
+      dim, bravais, aLen, bLen, cLen, gamDeg, hexAngle, vacuumA,
+      isHex, isJanus, hasHeavySOC, hasDftSoc, hasMagnetic, maxSoc,
       family, familyLabel, tags,
       recommendedMethod, recommendedBasis, recommendedPresetKey,
       availableMethods, kPath
@@ -1030,25 +1086,39 @@
     const P = global.TB_PHYSICS;
     if (!struct?.lattice || !struct?.atoms?.length) return 3.2;
     const A = struct.lattice;
-    let minD = Infinity;
-    const n = Math.min(struct.atoms.length, 20);
+    const n = Math.min(struct.atoms.length, 24);
+    const pos = [];
+    const rCovs = [];
     for (let i = 0; i < n; i++) {
-      const pi = P.fracToCart(A, struct.atoms[i].frac);
-      for (let j = i; j < n; j++) {
-        const pj = P.fracToCart(A, struct.atoms[j].frac);
+      pos.push(P.fracToCart(A, struct.atoms[i].frac));
+      rCovs.push(getAtomicTB(struct.atoms[i].el || struct.atoms[i].element).rCov || 1.2);
+    }
+    // Compute max covalent-bond distance actually realized in the crystal so heavy-atom bonds (e.g. Mo-P 2.42 A)
+    // are NEVER severed by a shorter light-atom bond (e.g. Si-N 1.76 A)!
+    let maxCovBond = 0;
+    let maxAtomMinD = 0;
+    for (let i = 0; i < n; i++) {
+      let atomMinD = Infinity;
+      for (let j = 0; j < n; j++) {
+        const covLim = 1.28 * (rCovs[i] + rCovs[j]);
         for (let rx = -1; rx <= 1; rx++) {
           for (let ry = -1; ry <= 1; ry++) {
             for (let rz = -1; rz <= 1; rz++) {
               if (i === j && rx === 0 && ry === 0 && rz === 0) continue;
-              const d = P.vNorm(P.vSub(P.vAdd(P.fracToCart(A, [rx, ry, rz]), pj), pi));
-              if (d > 0.65 && d < minD) minD = d;
+              const d = P.vNorm(P.vSub(P.vAdd(P.fracToCart(A, [rx, ry, rz]), pos[j]), pos[i]));
+              if (d > 0.60) {
+                if (d < atomMinD) atomMinD = d;
+                if (d <= covLim && d > maxCovBond) maxCovBond = d;
+              }
             }
           }
         }
       }
+      if (Number.isFinite(atomMinD) && atomMinD < 5.2 && atomMinD > maxAtomMinD) maxAtomMinD = atomMinD;
     }
-    if (!Number.isFinite(minD) || minD > 5.5) return 3.2;
-    return Number(Math.max(1.5, Math.min(5.2, minD * 1.24)).toFixed(2));
+    const rawCut = Math.max(maxCovBond * 1.08, maxAtomMinD * 1.15);
+    if (!Number.isFinite(rawCut) || rawCut < 1.2) return 3.2;
+    return Number(Math.max(1.5, Math.min(5.2, rawCut)).toFixed(2));
   }
 
   function detectDimAndKPath(A, atoms) {
@@ -1177,7 +1247,9 @@
       });
     }
 
-    // Auto-detect neighbor shells within cutoff using Harrison distance-scaled Slater-Koster parameters
+    // Auto-detect neighbor shells within cutoff using covalent-radius-aware screening + Harrison SK
+    const smartCut = guessSmartCutoff(struct);
+    const useCovFilter = cutoff <= smartCut + 0.14;
     const hoppings = [];
     const rashbaBonds = [];
     const rMaxY = dim >= 2 ? 1 : 0;
@@ -1186,8 +1258,11 @@
 
     for (let i = 0; i < sites.length; i++) {
       const pi = P.fracToCart(A, sites[i].frac);
+      const rCovI = getAtomicTB(sites[i].species).rCov || 1.2;
       for (let j = i; j < sites.length; j++) {
         const pj = P.fracToCart(A, sites[j].frac);
+        const rCovJ = getAtomicTB(sites[j].species).rCov || 1.2;
+        const covLim = 1.28 * (rCovI + rCovJ);
         for (let rx = -1; rx <= 1; rx++) {
           for (let ry = -rMaxY; ry <= rMaxY; ry++) {
             for (let rz = -rMaxZ; rz <= rMaxZ; rz++) {
@@ -1196,7 +1271,8 @@
               const Rcart = P.fracToCart(A, [rx, ry, rz]);
               const d = P.vSub(P.vAdd(Rcart, pj), pi);
               const dist = P.vNorm(d);
-              if (dist > 0.55 && dist <= cutoff) {
+              const withinShell = dist > 0.55 && dist <= cutoff && (!useCovFilter || dist <= covLim);
+              if (withinShell) {
                 const key = `${i}_${j}_${rx}_${ry}_${rz}`;
                 if (seen.has(key)) continue;
                 seen.add(key);
@@ -1512,6 +1588,7 @@
   global.TB_MODELS = {
     MODELS,
     TMD_PRESETS,
+    TMD_TNN_PRESETS,
     ZB_PRESETS,
     KPATHS,
     ATOMIC_TB_DB,

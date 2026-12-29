@@ -2788,19 +2788,37 @@
 
     const xMinFull = kDist[0], xMaxFull = kDist[kDist.length - 1] || 1;
     let yMinFull = Infinity, yMaxFull = -Infinity;
-    tbRows.forEach(br => br.forEach(e => { const v = e + shift; if (v < yMinFull) yMinFull = v; if (v > yMaxFull) yMaxFull = v; }));
-    if (refData && refData.refBands) {
-      refData.refBands.forEach(rb => rb.energies.forEach(e => { if (e < yMinFull) yMinFull = e; if (e > yMaxFull) yMaxFull = e; }));
+    const fittedIdxSet = new Set();
+    if (refData && refData.refBands && refData.refBands.length) {
+      refData.refBands.forEach(rb => {
+        fittedIdxSet.add(rb.tbBandIdx);
+        rb.energies.forEach(e => { if (Number.isFinite(e)) { if (e < yMinFull) yMinFull = e; if (e > yMaxFull) yMaxFull = e; } });
+      });
+      // Include matched TB bands only when they are within a reasonable +/-2.5 eV margin of DFT so huge un-fitted bands don't squash DFT
+      const refLo = yMinFull, refHi = yMaxFull;
+      refData.refBands.forEach(rb => {
+        const br = tbRows[rb.tbBandIdx];
+        if (!br) return;
+        br.forEach(e => {
+          const v = e + shift;
+          if (Number.isFinite(v) && v >= refLo - 2.2 && v <= refHi + 2.2) {
+            if (v < yMinFull) yMinFull = v;
+            if (v > yMaxFull) yMaxFull = v;
+          }
+        });
+      });
+    } else {
+      tbRows.forEach(br => br.forEach(e => { const v = e + shift; if (v < yMinFull) yMinFull = v; if (v > yMaxFull) yMaxFull = v; }));
     }
     if (!Number.isFinite(yMinFull)) { yMinFull = -4; yMaxFull = 4; }
-    const ySpan = Math.max(0.5, yMaxFull - yMinFull);
-    yMinFull -= 0.12 * ySpan; yMaxFull += 0.12 * ySpan;
+    const ySpan = Math.max(0.6, yMaxFull - yMinFull);
+    yMinFull -= 0.16 * ySpan; yMaxFull += 0.16 * ySpan;
 
     const drawFn = (ctx, w, h, dpr, isExport) => {
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
-      const padL = 58, padR = 18, padT = 34, padB = 42;
+      const padL = 58, padR = 20, padT = 34, padB = 42;
       const plotW = Math.max(100, w - padL - padR), plotH = Math.max(100, h - padT - padB);
       let vb = VIEW_BOUNDS.get(canvasId);
       if (!vb || !vb.userZoomed || Math.abs(vb.baseXMax - xMaxFull) > 1e-5 || Math.abs(vb.baseYMax - yMaxFull) > 1e-4) {
@@ -2824,7 +2842,9 @@
         ctx.save(); ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 0.9; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke(); ctx.restore();
         ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
-        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(tk.label, px, padT + plotH + 6);
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        const clampedX = Math.max(padL + 6, Math.min(padL + plotW - 6, px));
+        ctx.fillText(tk.label, clampedX, padT + plotH + 6);
       });
 
       ctx.save();
@@ -2835,9 +2855,17 @@
         ctx.fillStyle = "rgba(251, 191, 36, 0.09)";
         ctx.fillRect(padL, Math.min(wy1, wy2), plotW, Math.abs(wy2 - wy1));
       }
-      // TB bands (Solid Teal)
-      ctx.strokeStyle = "#0f766e"; ctx.lineWidth = PLOT_STYLE.lineW + 0.1;
-      tbRows.forEach(Eb => {
+      // Subtle E_F = 0 eV guide
+      if (vb.yMin < 0 && vb.yMax > 0) {
+        const py0 = mapY(0);
+        ctx.save(); ctx.strokeStyle = "rgba(180,83,9,0.45)"; ctx.lineWidth = 1.0; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(padL, py0); ctx.lineTo(padL + plotW, py0); ctx.stroke(); ctx.restore();
+      }
+      // TB bands: draw non-target spectator bands subtly first, then matched target TB bands boldly
+      tbRows.forEach((Eb, bIdx) => {
+        const isTarget = !fittedIdxSet.size || fittedIdxSet.has(bIdx);
+        ctx.strokeStyle = isTarget ? "#0f766e" : "rgba(15, 118, 110, 0.24)";
+        ctx.lineWidth = isTarget ? (PLOT_STYLE.lineW + 0.15) : Math.max(1.0, PLOT_STYLE.lineW - 0.6);
         ctx.beginPath();
         const nk = Math.min(kDist.length, Eb.length);
         for (let ik = 0; ik < nk; ik++) {

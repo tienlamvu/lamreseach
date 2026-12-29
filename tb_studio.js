@@ -91,7 +91,7 @@
     fitRef: null,      // { source, label, kDist, ksFrac, refBands: [{tbBandIdx, energies}] }
     fitResult: null,   // { initialRmseMeV, finalRmseMeV, energyShift, evalCount, fittedParams, history, fittedBands }
     fitBusy: false,
-    fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, selectedKeys: {} },
+    fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, bandScope: "frontier", selectedKeys: {} },
 
     // Recognized Uploaded CASTEP/VASP Crystal & Multi-Method Context
     uploadedCrystal: null, // { struct, recognition, dftKind, folderName, activeMethod, hasDftBands }
@@ -210,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=410");
+      _worker = new Worker("tb_worker.js?v=411");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -256,8 +256,13 @@
         if (STATE.activeSubTab === "optics") drawOpticsCanvases();
       } else if (msg.type === "run_fit") {
         STATE.fitResult = msg.result;
+        const shouldAutoApply = Boolean(STATE._autoApplyNextFit && msg.result.finalRmseMeV < msg.result.initialRmseMeV);
+        STATE._autoApplyNextFit = false;
+        if (shouldAutoApply) {
+          applyFittedParamsToActiveModel(false);
+        }
         if (STATE.activeSubTab === "fit") drawFitCanvases();
-        notify(`🎯 Fit converged: RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals).`, "success");
+        notify(`🎯 Fit converged: RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals)${shouldAutoApply ? " — applied to all tabs!" : "."}`, "success");
       }
       renderKpis();
       return;
@@ -500,6 +505,34 @@
         });
       });
       return list;
+    }
+    if (STATE.modelId === "tmd_3band" && STATE.params.useTnn) {
+      const mat = STATE.params.material || "MoS2";
+      const d = global.TB_MODELS.TMD_TNN_PRESETS?.[mat] || global.TB_MODELS.TMD_TNN_PRESETS?.MoS2 || {};
+      const g = (k) => Number(STATE.params[k] ?? d[k] ?? 0);
+      return [
+        { key: "eps1",      label: "On-site ε₁ (d_z²) (eV)",         val: g("eps1"),      min: -4.0,  max: 4.0 },
+        { key: "eps2",      label: "On-site ε₂ (d_xy/x²−y²) (eV)",   val: g("eps2"),      min: -4.0,  max: 5.0 },
+        { key: "t0",        label: "NN t₀ (d_z²–d_z²) (eV)",         val: g("t0"),        min: -1.2,  max: 1.2 },
+        { key: "t1",        label: "NN t₁ (d_z²–d_xy) (eV)",         val: g("t1"),        min: -1.2,  max: 1.2 },
+        { key: "t2",        label: "NN t₂ (d_z²–d_x²−y²) (eV)",      val: g("t2"),        min: -1.2,  max: 1.2 },
+        { key: "t11",       label: "NN t₁₁ (d_xy–d_xy) (eV)",        val: g("t11"),       min: -1.2,  max: 1.2 },
+        { key: "t12",       label: "NN t₁₂ (d_xy–d_x²−y²) (eV)",     val: g("t12"),       min: -1.2,  max: 1.2 },
+        { key: "t22",       label: "NN t₂₂ (d_x²−y²–d_x²−y²) (eV)",  val: g("t22"),       min: -1.2,  max: 1.2 },
+        { key: "r0",        label: "2nd-NN r₀ (eV)",                 val: g("r0"),        min: -0.6,  max: 0.6 },
+        { key: "r1",        label: "2nd-NN r₁ (eV)",                 val: g("r1"),        min: -0.6,  max: 0.6 },
+        { key: "r2",        label: "2nd-NN r₂ (eV)",                 val: g("r2"),        min: -0.6,  max: 0.6 },
+        { key: "r11",       label: "2nd-NN r₁₁ (eV)",                val: g("r11"),       min: -0.6,  max: 0.6 },
+        { key: "r22",       label: "2nd-NN r₂₂ (eV)",                val: g("r22"),       min: -0.6,  max: 0.6 },
+        { key: "u0",        label: "3rd-NN u₀ (eV)",                 val: g("u0"),        min: -0.6,  max: 0.6 },
+        { key: "u1",        label: "3rd-NN u₁ (eV)",                 val: g("u1"),        min: -0.6,  max: 0.6 },
+        { key: "u2",        label: "3rd-NN u₂ (eV)",                 val: g("u2"),        min: -0.6,  max: 0.6 },
+        { key: "u11",       label: "3rd-NN u₁₁ (eV)",                val: g("u11"),       min: -0.6,  max: 0.6 },
+        { key: "u12",       label: "3rd-NN u₁₂ (eV)",                val: g("u12"),       min: -0.6,  max: 0.6 },
+        { key: "u22",       label: "3rd-NN u₂₂ (eV)",                val: g("u22"),       min: -0.6,  max: 0.6 },
+        { key: "lambdaSoc", label: "Atomic SOC λ_SO (eV)",           val: g("lambdaSoc"), min: 0.0,   max: 0.40 },
+        { key: "rashba",    label: "Janus Rashba α_R (eV)",          val: g("rashba"),    min: 0.0,   max: 0.25 }
+      ];
     }
     const m = global.TB_MODELS.getModelById(STATE.modelId);
     return (m.params || []).filter(p => p.type !== "select").map(p => ({
@@ -1486,6 +1519,12 @@
 
   function getActiveModelTitle() {
     if (STATE.modelId === "custom_crystal" && STATE.customModel) return STATE.customModel.name;
+    const uc = STATE.uploadedCrystal;
+    if (uc?.recognition?.formulaFull) {
+      if (STATE.modelId === "tmd_3band") return `${uc.recognition.formulaFull} — 3-Band d + SOC${STATE.params.useTnn ? " (TNN)" : ""}`;
+      if (STATE.modelId === "graphene_pz") return `${uc.recognition.formulaFull} — Honeycomb pz TB`;
+      if (STATE.modelId === "silicon_sp3s") return `${uc.recognition.formulaFull} — 10-Band sp³s* TB`;
+    }
     return global.TB_MODELS.getModelById(STATE.modelId).name;
   }
 
@@ -1706,10 +1745,9 @@
     presetHost.querySelectorAll("[data-tmd]").forEach(btn => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tmd;
-        STATE.params.material = key;
-        if (M.TMD_PRESETS[key]) STATE.params.lambdaSoc = M.TMD_PRESETS[key].lambdaSoc;
+        STATE.params = { material: key, lambdaSoc: M.TMD_PRESETS[key]?.lambdaSoc || 0.073, rashba: 0, magZ: 0, tScale: 1.0 };
         renderSidebarDynamic();
-        scheduleSolve({ immediate: true, includeAll: true });
+        scheduleSolve({ immediate: true });
       });
     });
     presetHost.querySelectorAll("[data-zb]").forEach(btn => {
@@ -3118,13 +3156,14 @@
     const HA_EV = 27.211386245988;
     const toNum = s => parseFloat(String(s).trim().replace(/d([+-]?\d+)/gi, "e$1"));
     const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
-    let nk = 0, ns = 1, neig = 0, efHa = 0;
+    let nk = 0, ns = 1, neig = 0, nelec = 0, efHa = 0;
     const vecsBohr = [];
     let i = 0;
     while (i < lines.length) {
       const l = lines[i].trim();
       if (l.startsWith("Number of k-points")) nk = parseInt(l.split(/\s+/).pop(), 10) || 0;
       else if (l.startsWith("Number of spin components")) ns = parseInt(l.split(/\s+/).pop(), 10) || 1;
+      else if (l.startsWith("Number of electrons")) nelec = parseFloat(l.split(/\s+/).pop()) || 0;
       else if (l.startsWith("Number of eigenvalues")) neig = parseInt(l.split(/\s+/).slice(3)[0], 10) || 0;
       else if (l.startsWith("Fermi energ")) {
         const nums = l.split(/\s+/).map(toNum).filter(Number.isFinite);
@@ -3162,15 +3201,22 @@
       } else i++;
     }
     const valid = kpts.filter(Boolean);
-    return valid.length ? { nk: valid.length, ns, neig, ef_ev: efHa * HA_EV, vecs_bohr: vecsBohr, kpoints: valid } : null;
+    return valid.length ? { nk: valid.length, ns, neig, nelec, ef_ev: efHa * HA_EV, vecs_bohr: vecsBohr, kpoints: valid } : null;
   }
 
-  function guessSymLabelForFracK(kf) {
-    const [x, y, z] = kf.map(v => Number(v) || 0);
-    const near = (a, b, tol = 0.015) => Math.abs(a - b) < tol;
+  function guessSymLabelForFracK(kf, isEndpoint = false) {
+    // Wrap fractional coords modulo 1 into (-0.5, 0.5] so equivalent BZ images like (0.667, -0.333) map cleanly to K' (-1/3, -1/3)!
+    const wrap = (v) => {
+      let r = (Number(v) || 0) - Math.round(Number(v) || 0);
+      if (Math.abs(r + 0.5) < 0.025) r = 0.5;
+      return r;
+    };
+    const x = wrap(kf[0]), y = wrap(kf[1]), z = wrap(kf[2]);
+    const tol = isEndpoint ? 0.028 : 0.016;
+    const near = (a, b) => Math.abs(a - b) < tol;
     if (near(x, 0) && near(y, 0) && near(z, 0)) return "Γ";
     if (near(x, 0.5) && near(y, 0) && near(z, 0)) return "M";
-    if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "Y";
+    if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "M";
     if (near(x, 0.5) && near(y, 0.5) && near(z, 0)) return "M";
     if ((near(x, 1 / 3) && near(y, 1 / 3)) || (near(x, 1 / 3) && near(y, -1 / 3))) return "K";
     if ((near(x, -1 / 3) && near(y, -1 / 3)) || (near(x, -1 / 3) && near(y, 1 / 3))) return "K'";
@@ -3189,7 +3235,7 @@
     }
     const ticks = [];
     if (ksFrac.length >= 2) {
-      ticks.push({ s: 0, label: guessSymLabelForFracK(ksFrac[0]), k: [...ksFrac[0]] });
+      ticks.push({ s: 0, label: guessSymLabelForFracK(ksFrac[0], true), k: [...ksFrac[0]] });
       for (let i = 1; i < ksFrac.length - 1; i++) {
         const d1 = P.vSub(kCarts[i], kCarts[i - 1]);
         const d2 = P.vSub(kCarts[i + 1], kCarts[i]);
@@ -3197,35 +3243,108 @@
         if (n1 > 1e-6 && n2 > 1e-6) {
           const cosAng = P.vDot(d1, d2) / (n1 * n2);
           if (cosAng < 0.96) {
-            ticks.push({ s: kDist[i], label: guessSymLabelForFracK(ksFrac[i]), k: [...ksFrac[i]] });
+            ticks.push({ s: kDist[i], label: guessSymLabelForFracK(ksFrac[i], false), k: [...ksFrac[i]] });
           }
         }
       }
-      ticks.push({ s: kDist[kDist.length - 1], label: guessSymLabelForFracK(ksFrac[ksFrac.length - 1]), k: [...ksFrac[ksFrac.length - 1]] });
+      ticks.push({ s: kDist[kDist.length - 1], label: guessSymLabelForFracK(ksFrac[ksFrac.length - 1], true), k: [...ksFrac[ksFrac.length - 1]] });
     }
     return { kDist, ticks };
   }
 
-  function selectBandsNearFermi(rawBands, tbN, spinfulInterleave = null) {
-    // rawBands: number[][] (nBands x nk), already referenced to E_F = 0 eV!
-    let pool = rawBands.filter(r => Array.isArray(r) && r.length >= 2);
-    if (spinfulInterleave && spinfulInterleave.length) {
-      pool = pool.concat(spinfulInterleave.filter(r => Array.isArray(r) && r.length >= 2));
+  // Band-Gap-Anchored (VBM/CBM) DFT-to-TB Band Alignment!
+  // Pairs DFT VBM -> TB nOccTB-1 and DFT CBM -> TB nOccTB so occupied/unoccupied manifolds NEVER misalign!
+  function alignDftToTbBands(rawSpin0, rawSpin1, compiled, scope = "frontier", nelec = 0) {
+    let pool = (rawSpin0 || []).filter(r => Array.isArray(r) && r.length >= 2);
+    if (compiled?.spinful && rawSpin1 && rawSpin1.length) {
+      pool = pool.concat(rawSpin1.filter(r => Array.isArray(r) && r.length >= 2));
+      pool.sort((a, b) => (a.reduce((s, v) => s + v, 0) / a.length) - (b.reduce((s, v) => s + v, 0) / b.length));
     }
-    const ranked = pool.map((row, idx) => {
-      // Score closeness to Fermi level (0 eV): prioritize bands that cross or bracket E = 0!
-      let minAbs = Infinity, meanAbs = 0;
+    if (!pool.length) return { refBands: [], vbmIdx: 0, cbmIdx: 0, dftGapEv: 0, winMin: -3, winMax: 3.5 };
+
+    const stats = pool.map(row => {
+      let mn = Infinity, mx = -Infinity, sum = 0;
       for (let i = 0; i < row.length; i++) {
-        const a = Math.abs(row[i]);
-        if (a < minAbs) minAbs = a;
-        meanAbs += a;
+        const v = row[i];
+        if (v < mn) mn = v;
+        if (v > mx) mx = v;
+        sum += v;
       }
-      meanAbs /= row.length;
-      return { idx, row, score: minAbs * 0.65 + meanAbs * 0.35, mean: row.reduce((a, b) => a + b, 0) / row.length };
+      return { min: mn, max: mx, mean: sum / row.length };
     });
-    ranked.sort((a, b) => a.score - b.score);
-    const chosen = ranked.slice(0, Math.min(tbN, ranked.length)).sort((a, b) => a.mean - b.mean);
-    return chosen.map(c => c.row);
+
+    // 1. Detect exact DFT VBM / CBM straddling E_F = 0 eV
+    let vbmIdx = -1, bestGap = -1;
+    for (let b = 0; b < stats.length - 1; b++) {
+      if (stats[b].max <= 0.25 && stats[b + 1].min >= -0.25) {
+        const g = stats[b + 1].min - stats[b].max;
+        if (g > bestGap) { bestGap = g; vbmIdx = b; }
+      }
+    }
+    if (vbmIdx < 0) {
+      // Metallic / zero-gap fallback (e.g. Graphene Dirac cone at E=0)
+      if (nelec > 0 && nelec < pool.length && Math.abs(nelec - Math.round(nelec)) < 0.05) {
+        vbmIdx = Math.max(0, Math.min(pool.length - 2, Math.round(nelec) - 1));
+      } else {
+        vbmIdx = stats.findIndex(s => s.mean > 0) - 1;
+        if (vbmIdx < 0) vbmIdx = Math.max(0, Math.floor(pool.length / 2) - 1);
+      }
+      bestGap = Math.max(0, (stats[vbmIdx + 1]?.min ?? 0) - (stats[vbmIdx]?.max ?? 0));
+    }
+    const cbmIdx = Math.min(pool.length - 1, vbmIdx + 1);
+
+    // 2. Pair around TB Fermi filling nOccTB
+    const tbN = compiled?.N || 6;
+    const nOccTB = Math.max(1, Math.min(tbN - 1, compiled?.defaultFilling || Math.floor(tbN / 2)));
+    const nUnoccTB = Math.max(1, tbN - nOccTB);
+    const spinMul = compiled?.spinful ? 2 : 1;
+
+    let wantV, wantC;
+    if (scope === "frontier") {
+      wantV = tbN <= 4 ? nOccTB : Math.min(nOccTB, spinMul === 2 ? 2 : 2);
+      wantC = tbN <= 4 ? nUnoccTB : Math.min(nUnoccTB, spinMul === 2 ? 2 : 2);
+    } else if (scope === "neargap") {
+      wantV = Math.min(nOccTB, spinMul === 2 ? 2 : 3);
+      wantC = Math.min(nUnoccTB, spinMul === 2 ? 4 : 3);
+    } else {
+      wantV = nOccTB;
+      wantC = nUnoccTB;
+    }
+
+    const pairs = [];
+    const nVal = Math.min(wantV, nOccTB, vbmIdx + 1);
+    for (let k = 0; k < nVal; k++) {
+      const dIdx = vbmIdx - k;
+      const tIdx = nOccTB - 1 - k;
+      pairs.push({ tbBandIdx: tIdx, dftBandIdx: dIdx, weight: k < spinMul ? 2.0 : 1.0, energies: pool[dIdx] });
+    }
+    const nCond = Math.min(wantC, nUnoccTB, pool.length - cbmIdx);
+    for (let k = 0; k < nCond; k++) {
+      const dIdx = cbmIdx + k;
+      const tIdx = nOccTB + k;
+      pairs.push({ tbBandIdx: tIdx, dftBandIdx: dIdx, weight: k < spinMul ? 2.0 : 1.0, energies: pool[dIdx] });
+    }
+    pairs.sort((a, b) => a.tbBandIdx - b.tbBandIdx);
+
+    let loE = Infinity, hiE = -Infinity;
+    pairs.forEach(p => p.energies.forEach(e => { if (e < loE) loE = e; if (e > hiE) hiE = e; }));
+    const winMin = Number.isFinite(loE) ? Number((loE - 0.35).toFixed(1)) : -3.0;
+    const winMax = Number.isFinite(hiE) ? Number((hiE + 0.35).toFixed(1)) : 3.5;
+
+    return { refBands: pairs, vbmIdx, cbmIdx, dftGapEv: Math.max(0, bestGap), winMin, winMax, totalDftBands: pool.length };
+  }
+
+  function realignFitRefBands(fitRefObj = STATE.fitRef) {
+    if (!fitRefObj || !fitRefObj._rawBandsSpin0?.length) return;
+    const comp = STATE.compiled || (() => { try { return global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) { return null; } })();
+    const aligned = alignDftToTbBands(fitRefObj._rawBandsSpin0, fitRefObj._rawBandsSpin1, comp, STATE.fitOpts.bandScope || "frontier", fitRefObj._nelec || 0);
+    fitRefObj.refBands = aligned.refBands;
+    fitRefObj.dftGapEv = aligned.dftGapEv;
+    const baseLbl = fitRefObj._baseLabel || fitRefObj.label.replace(/\s*\([^)]*bands[^)]*\)\s*$/, "");
+    fitRefObj._baseLabel = baseLbl;
+    fitRefObj.label = `${baseLbl} (${aligned.refBands.length}/${aligned.totalDftBands} bands × ${fitRefObj.ksFrac?.length || 0} k-pts${aligned.dftGapEv > 0.05 ? ` · DFT Eg=${aligned.dftGapEv.toFixed(2)} eV` : ""})`;
+    STATE.fitOpts.eMin = aligned.winMin;
+    STATE.fitOpts.eMax = aligned.winMax;
   }
 
   function buildFitRefFromCastepBandsObj(bObj, label, latticeAng = null, extraMeta = {}) {
@@ -3243,20 +3362,22 @@
     const BOHR_ANG = 0.529177210903;
     const lat = latticeAng || (bObj.vecs_bohr?.length === 3 ? bObj.vecs_bohr.map(v => v.map(x => x * BOHR_ANG)) : null);
     const { kDist, ticks } = buildKDistAndTicksFromFracKs(ksFrac, lat);
-    const tbN = STATE.compiled?.N || STATE.bands?.nBands || 6;
-    const selected = selectBandsNearFermi(bandsSpin0, tbN, STATE.compiled?.spinful ? bandsSpin1 : null);
-    return {
+    const refObj = {
       source: extraMeta.source || "castep",
-      label: `${label} (${selected.length}/${nb0} bands × ${nk} k-pts)`,
+      _baseLabel: label,
+      label,
       exactKsFrac: true,
       kDist,
       ticks,
       ksFrac,
+      _nelec: bObj.nelec || 0,
       _rawBandsSpin0: bandsSpin0,
       _rawBandsSpin1: bandsSpin1,
-      refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      refBands: [],
       folderStruct: extraMeta.folderStruct || null
     };
+    realignFitRefBands(refObj);
+    return refObj;
   }
 
   function buildFitRefFromXcdObj(xcdObj, label, extraMeta = {}) {
@@ -3269,26 +3390,27 @@
       });
     });
     if (!rawRows.length) return null;
-    const tbN = STATE.compiled?.N || STATE.bands.nBands;
-    const selected = selectBandsNearFermi(rawRows, tbN);
-    const resampled = resampleBandRows(selected, targetNk);
-    return {
+    const resampledAll = resampleBandRows(rawRows, targetNk);
+    const refObj = {
       source: extraMeta.source || "castep_xcd",
-      label: `${label} (${resampled.length} XCD curves)`,
+      _baseLabel: label,
+      label,
       exactKsFrac: false,
       kDist: [...STATE.bands.kDist],
       ticks: STATE.bands.ticks,
       ksFrac: STATE.bands.ksFrac.map(k => [...k]),
-      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      _rawBandsSpin0: resampledAll,
+      _rawBandsSpin1: null,
+      refBands: [],
       folderStruct: extraMeta.folderStruct || null
     };
+    realignFitRefBands(refObj);
+    return refObj;
   }
 
   function buildFitRefFromVaspEigenval(vb, label, latticeAng = null, extraMeta = {}) {
     if (!vb || !Array.isArray(vb.bandsUp) || !vb.bandsUp.length) return null;
-    const tbN = STATE.compiled?.N || STATE.bands?.nBands || 6;
-    const selected = selectBandsNearFermi(vb.bandsUp, tbN, STATE.compiled?.spinful ? vb.bandsDn : null);
-    const hasKs = Array.isArray(vb.kpts) && vb.kpts.length === (selected[0]?.length || 0);
+    const hasKs = Array.isArray(vb.kpts) && vb.kpts.length === (vb.bandsUp[0]?.length || 0);
     if (hasKs) {
       const ksFrac = vb.kpts.map(k => [k[0] || 0, k[1] || 0, k[2] || 0]);
       const built = buildKDistAndTicksFromFracKs(ksFrac, latticeAng);
@@ -3296,28 +3418,36 @@
         ? vb.ticks.map(t => ({ s: t.x != null ? t.x : (t.s || 0), label: t.label }))
         : built.ticks;
       const kDist = (Array.isArray(vb.kDist) && vb.kDist.length === ksFrac.length) ? vb.kDist : built.kDist;
-      return {
+      const refObj = {
         source: extraMeta.source || "vaspan",
-        label: `${label} (${selected.length}/${vb.nb || vb.bandsUp.length} bands × ${ksFrac.length} k-pts)`,
+        _baseLabel: label,
+        label,
         exactKsFrac: true,
         kDist, ticks, ksFrac,
         _rawBandsSpin0: vb.bandsUp,
         _rawBandsSpin1: vb.bandsDn,
-        refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+        refBands: [],
         folderStruct: extraMeta.folderStruct || null
       };
+      realignFitRefBands(refObj);
+      return refObj;
     }
-    const resampled = resampleBandRows(selected, STATE.bands.nk);
-    return {
+    const resampledAll = resampleBandRows(vb.bandsUp, STATE.bands.nk);
+    const refObj = {
       source: extraMeta.source || "vaspan",
-      label: `${label} (${resampled.length} bands)`,
+      _baseLabel: label,
+      label,
       exactKsFrac: false,
       kDist: [...STATE.bands.kDist],
       ticks: STATE.bands.ticks,
       ksFrac: STATE.bands.ksFrac.map(k => [...k]),
-      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      _rawBandsSpin0: resampledAll,
+      _rawBandsSpin1: vb.bandsDn ? resampleBandRows(vb.bandsDn, STATE.bands.nk) : null,
+      refBands: [],
       folderStruct: extraMeta.folderStruct || null
     };
+    realignFitRefBands(refObj);
+    return refObj;
   }
 
   function parseVaspEigenvalFallback(text, kpointsText = "", efermi = 0, lattice = null) {
@@ -3429,16 +3559,39 @@
 
     if (methodId === "effective_tmd") {
       selectModel("tmd_3band", null, { skipSolve: true });
-      if (r.recommendedPresetKey && M.TMD_PRESETS[r.recommendedPresetKey]) {
-        STATE.params.material = r.recommendedPresetKey;
-        STATE.params.lambdaSoc = M.TMD_PRESETS[r.recommendedPresetKey].lambdaSoc;
+      const matKey = (r.recommendedPresetKey && M.TMD_TNN_PRESETS?.[r.recommendedPresetKey]) ? r.recommendedPresetKey : "MoS2";
+      const tnnDef = M.TMD_TNN_PRESETS?.[matKey] || M.TMD_PRESETS?.[matKey] || {};
+      STATE.params.material = matKey;
+      STATE.params.a = Number(r.aLen.toFixed(4));
+      STATE.params.hexAngle = r.hexAngle || 60;
+      STATE.params.useTnn = true;
+      Object.assign(STATE.params, tnnDef);
+      STATE.params.rashba = r.isJanus ? 0.025 : 0.0;
+      STATE.params.magZ = r.hasMagnetic ? 0.05 : 0.0;
+      if (r.hexAngle === 120) {
+        STATE.kPath = [
+          { label: "M",  k: [0.5, 0, 0] },
+          { label: "K",  k: [1 / 3, 1 / 3, 0] },
+          { label: "Γ",  k: [0, 0, 0] },
+          { label: "K'", k: [-1 / 3, -1 / 3, 0] },
+          { label: "M",  k: [0.5, 0, 0] }
+        ];
+        STATE.inspectKFrac = [1 / 3, 1 / 3, 0];
       }
-      if (r.isJanus) STATE.params.rashba = 0.035;
-      if (r.hasMagnetic) STATE.params.magZ = 0.05;
     } else if (methodId === "effective_honeycomb") {
       selectModel("graphene_pz", null, { skipSolve: true });
-      STATE.params.a = Number(r.aLen.toFixed(3));
+      STATE.params.a = Number(r.aLen.toFixed(4));
+      STATE.params.hexAngle = r.hexAngle || 60;
       if (r.formulaFull === "BN") STATE.params.delta = 2.20;
+      if (r.hexAngle === 120) {
+        STATE.kPath = [
+          { label: "Γ",  k: [0, 0, 0] },
+          { label: "M",  k: [0.5, 0, 0] },
+          { label: "K",  k: [1 / 3, 1 / 3, 0] },
+          { label: "Γ",  k: [0, 0, 0] }
+        ];
+        STATE.inspectKFrac = [1 / 3, 1 / 3, 0];
+      }
     } else if (methodId === "effective_zb") {
       selectModel("silicon_sp3s", null, { skipSolve: true });
       STATE.params.crystal = r.species.includes("Ga") ? "GaAs" : "Si";
@@ -3453,29 +3606,34 @@
         recognition: r
       });
       selectModel("custom_crystal", built, { skipSolve: true });
+      if (r.hasDftSoc) {
+        STATE.pert.spinful = true;
+        STATE.pert.lambdaSoc = Number(Math.min(0.25, r.maxSoc || 0.08).toFixed(3));
+        if (r.isJanus) STATE.pert.rashba = 0.025;
+      }
     }
 
-    // Preserve DFT reference bands & adopt exact DFT k-path ticks if available
+    try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
+
+    // Preserve DFT reference bands, adopt exact DFT k-path ticks, and align VBM/CBM to new TB basis!
     if (savedFitRef) {
       STATE.fitRef = savedFitRef;
       STATE.fitResult = null;
       if (savedFitRef.ticks?.length >= 2 && savedFitRef.ticks.every(t => Array.isArray(t.k))) {
         STATE.kPath = savedFitRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
       }
-      // Re-select reference bands matching the newly activated TB basis dimension N
-      if (savedFitRef._rawBandsSpin0?.length) {
-        const tbN = STATE.compiled?.N || (STATE.modelId === "custom_crystal" ? STATE.customModel.spec.sites.reduce((a, s) => a + s.orbitals.length, 0) : 6);
-        const sel = selectBandsNearFermi(savedFitRef._rawBandsSpin0, tbN, STATE.pert.spinful ? savedFitRef._rawBandsSpin1 : null);
-        STATE.fitRef.refBands = sel.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }));
-      }
+      realignFitRefBands(STATE.fitRef);
     }
 
-    try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
     renderSidebarDynamic();
     renderKpis();
     renderRecognizedBanner();
     switchSubTab(keepTab);
     scheduleSolve({ immediate: true });
+    if (opts.autoRunFit && STATE.fitRef?.refBands?.length && keepTab === "fit") {
+      STATE._autoApplyNextFit = true;
+      setTimeout(() => runDftFitJob(), 90);
+    }
   }
 
   function activateRecognizedCrystal(struct, opts = {}) {
@@ -3493,7 +3651,8 @@
     applyRecognizedTbMethod(chosenMethod, {
       fitRef: opts.fitRef || null,
       basisMode: opts.basisMode,
-      targetTab: opts.targetTab || (opts.fitRef ? "fit" : "bands")
+      targetTab: opts.targetTab || (opts.fitRef ? "fit" : "bands"),
+      autoRunFit: Boolean(opts.autoRunFit)
     });
     notify(`🔬 Recognized ${recognition.familyLabel} (${recognition.tags.join(" · ")}) — TB model ready across all 7 tabs!`, "success");
   }
@@ -3545,7 +3704,9 @@
         }
       }
 
-      // 2. Detect DFT Band Structure (CASTEP *_BandStr.bands / *.bands / *Band*.xcd OR VASP EIGENVAL)
+      // 2. Detect DFT Settings (.param / INCAR for SOC & spin polarization) + DFT Bands
+      const paramFile = findFile(n => n.endsWith("_bandstr.param")) || findFile(n => n.endsWith(".param"));
+      const incarFile = findFile(n => n === "incar" || n.endsWith(".incar"));
       const bandStrFile = findFile(n => n.endsWith("_bandstr.bands")) || findFile(n => n.endsWith(".bands") && !n.endsWith("_dos.bands") && !n.endsWith("_optics.bands"));
       const dosBandsFile = findFile(n => n.endsWith("_dos.bands") || n.endsWith(".bands"));
       const bandXcdFile = findFile(n => n.endsWith(".xcd") && /band/i.test(n));
@@ -3554,8 +3715,20 @@
       const doscarFile = findFile(n => n === "doscar");
       const outcarFile = findFile(n => n === "outcar");
 
-      const dftKind = eigenvalFile || (structFile && /poscar|contcar|vasp/i.test(structFile.name)) ? "VASP" : "CASTEP";
+      const dftKind = eigenvalFile || incarFile || (structFile && /poscar|contcar|vasp/i.test(structFile.name)) ? "VASP" : "CASTEP";
       let isSpinPolarized = false;
+      let hasSOC = false;
+      if (paramFile) {
+        const pt = await paramFile.text();
+        if (/spin_orbit_coupling\s*[:=]\s*true/i.test(pt) || /spin_treatment\s*[:=]\s*vector/i.test(pt)) hasSOC = true;
+        if (/spin_polarized\s*[:=]\s*true/i.test(pt)) isSpinPolarized = true;
+      }
+      if (incarFile) {
+        const it = await incarFile.text();
+        if (/^\s*LSORBIT\s*=\s*\.?T/im.test(it)) hasSOC = true;
+        if (/^\s*ISPIN\s*=\s*2\b/im.test(it)) isSpinPolarized = true;
+      }
+
       let fitRef = null;
 
       if (bandStrFile || dosBandsFile) {
@@ -3592,14 +3765,15 @@
         return;
       }
 
-      // 3. Auto-Recognize Uploaded Crystal & Apply Optimal TB Model Across ALL 7 Tabs!
+      // 3. Auto-Recognize Uploaded Crystal, Apply Optimal TB Model & Auto-Run DFT Fit!
       if (folderStruct) {
         activateRecognizedCrystal(folderStruct, {
           dftKind,
           folderName,
-          dftMeta: { isSpinPolarized, dftKind, folderName },
+          dftMeta: { hasSOC, isSpinPolarized, hasBands: Boolean(fitRef), dftKind, folderName },
           fitRef,
-          targetTab: targetMode === "fit" || fitRef ? "fit" : "bands"
+          targetTab: targetMode === "fit" || fitRef ? "fit" : "bands",
+          autoRunFit: Boolean(fitRef)
         });
       } else if (fitRef) {
         STATE.fitRef = fitRef;
@@ -3770,7 +3944,7 @@
       "(b) RMSE Convergence (meV)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : "Nelder–Mead Simplex + Coordinate Polish (Web Worker)"}</span>
+        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : (specs.length > 8 ? "Powell Conjugate-Direction + Line Search (Web Worker)" : "Nelder–Mead Simplex + Coordinate Polish (Web Worker)")}</span>
       </div>`,
       `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE across fitted bands</span></div>`
     );
@@ -3792,9 +3966,16 @@
         </div>
         <div class="tb-fit-toolbar-row">
           <div class="tb-ctrl-group">
+            <label style="font-size:11.5px;font-weight:600;color:#475569;">Bands:
+              <select id="tb-fit-scope" class="castep-input" style="width:auto;padding:2px 6px;font-size:11.5px;">
+                <option value="frontier" ${(STATE.fitOpts.bandScope || "frontier") === "frontier" ? "selected" : ""}>Frontier (VBM+CBM)</option>
+                <option value="neargap" ${STATE.fitOpts.bandScope === "neargap" ? "selected" : ""}>Near-Gap (6 Bands)</option>
+                <option value="all" ${STATE.fitOpts.bandScope === "all" ? "selected" : ""}>All TB Bands</option>
+              </select>
+            </label>
             <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Window:
-              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:52px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:52px;" /> eV
+              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:60px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:60px;" /> eV
             </label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
               <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:54px;" />
@@ -3807,16 +3988,16 @@
         </div>
       </div>
 
-      <div class="tb-fit-param-wrap">
-        <table class="vaspan-data-table tb-kpath-table">
-          <thead><tr><th style="width:36px;">Fit</th><th>Parameter</th><th style="text-align:right;">Current</th><th style="text-align:right;">Bounds</th><th style="text-align:right;">Fitted Result</th></tr></thead>
-          <tbody>${paramRowsHtml}</tbody>
-        </table>
-      </div>
-
       <div class="vaspan-plot-grid-2">
         ${overlayCard}
         ${convCard}
+      </div>
+
+      <div class="tb-fit-param-wrap">
+        <table class="vaspan-data-table tb-kpath-table">
+          <thead><tr><th style="width:36px;">Fit</th><th>Parameter (${specs.length})</th><th style="text-align:right;">Current</th><th style="text-align:right;">Bounds</th><th style="text-align:right;">Fitted Result</th></tr></thead>
+          <tbody>${paramRowsHtml}</tbody>
+        </table>
       </div>
     `;
 
@@ -3852,37 +4033,56 @@
     stage.querySelectorAll(".tb-fit-chk").forEach(chk => {
       chk.addEventListener("change", () => { STATE.fitOpts.selectedKeys[chk.dataset.fkey] = chk.checked; });
     });
+    document.getElementById("tb-fit-scope")?.addEventListener("change", e => {
+      STATE.fitOpts.bandScope = e.target.value || "frontier";
+      if (STATE.fitRef?._rawBandsSpin0?.length) {
+        realignFitRefBands(STATE.fitRef);
+        STATE.fitResult = null;
+        renderFitTab(stage);
+      }
+    });
     document.getElementById("tb-fit-autoshift")?.addEventListener("change", e => { STATE.fitOpts.autoShift = e.target.checked; });
     document.getElementById("tb-fit-emin")?.addEventListener("change", e => { STATE.fitOpts.eMin = parseFloat(e.target.value) || -3; drawFitCanvases(); });
     document.getElementById("tb-fit-emax")?.addEventListener("change", e => { STATE.fitOpts.eMax = parseFloat(e.target.value) || 3.5; drawFitCanvases(); });
     document.getElementById("tb-fit-iter")?.addEventListener("change", e => { STATE.fitOpts.maxIter = Math.max(40, Math.min(500, parseInt(e.target.value, 10) || 180)); });
     document.getElementById("tb-fit-run")?.addEventListener("click", runDftFitJob);
     document.getElementById("tb-fit-apply")?.addEventListener("click", () => {
-      if (!STATE.fitResult?.fittedParams) return;
-      const fp = STATE.fitResult.fittedParams;
-      if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
-        if (fp.skScale != null) STATE.customModel.skScale = fp.skScale;
-        const cs = Object.assign({ pp: 1, pd: 1, dd: 1 }, STATE.customModel.channelScales || {});
-        if (fp.ppScale != null) cs.pp = fp.ppScale;
-        if (fp.pdScale != null) cs.pd = fp.pdScale;
-        if (fp.ddScale != null) cs.dd = fp.ddScale;
-        STATE.customModel.channelScales = cs;
-        Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) STATE.customModel.onsiteShift[k.slice(7)] = fp[k]; });
-        STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
-          cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
-          speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
-          skScale: STATE.customModel.skScale, channelScales: cs, recognition: STATE.customModel.recognition
-        });
-      } else {
-        Object.assign(STATE.params, fp);
-      }
-      renderSidebarDynamic();
-      scheduleSolve({ immediate: true, includeAll: true });
-      renderFitTab(stage);
-      notify("✓ Applied fitted Tight-Binding parameters across all tabs!", "success");
+      applyFittedParamsToActiveModel(true);
     });
 
     drawFitCanvases();
+  }
+
+  function applyFittedParamsToActiveModel(showNotice = true) {
+    if (!STATE.fitResult?.fittedParams) return;
+    const fp = STATE.fitResult.fittedParams;
+    if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
+      if (fp.skScale != null) STATE.customModel.skScale = fp.skScale;
+      const cs = Object.assign({ pp: 1, pd: 1, dd: 1 }, STATE.customModel.channelScales || {});
+      if (fp.ppScale != null) cs.pp = fp.ppScale;
+      if (fp.pdScale != null) cs.pd = fp.pdScale;
+      if (fp.ddScale != null) cs.dd = fp.ddScale;
+      STATE.customModel.channelScales = cs;
+      Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) STATE.customModel.onsiteShift[k.slice(7)] = fp[k]; });
+      STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
+        cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+        speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
+        skScale: STATE.customModel.skScale, channelScales: cs, recognition: STATE.customModel.recognition
+      });
+    } else {
+      Object.assign(STATE.params, fp);
+    }
+    renderSidebarDynamic();
+    scheduleSolve({ immediate: true });
+    if (STATE.activeSubTab === "fit") {
+      const rows = document.querySelectorAll(".tb-fit-param-wrap tbody tr");
+      const specs = getFittableParamSpecs();
+      rows.forEach((tr, i) => {
+        const sp = specs[i];
+        if (sp && fp[sp.key] != null && tr.children[2]) tr.children[2].textContent = Number(fp[sp.key]).toFixed(4);
+      });
+    }
+    if (showNotice) notify("✓ Applied fitted Tight-Binding parameters across all tabs!", "success");
   }
 
   function drawFitCanvases() {
