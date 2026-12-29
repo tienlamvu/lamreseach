@@ -60,7 +60,10 @@ self.onmessage = function (ev) {
       });
       const fittedSpec = buildSpecFn(fitRes.fittedParams);
       const fittedBands = self.TB_PHYSICS.computeBandPath(fittedSpec, kPath, nPerSeg || 48);
-      result = { ...fitRes, fittedBands };
+      const fittedOnRefKs = Array.isArray(refKsFrac) && refKsFrac.length
+        ? self.TB_PHYSICS.evalBandEnergiesAtFracKs(fittedSpec, refKsFrac).map(a => Array.from(a))
+        : null;
+      result = { ...fitRes, fittedBands, fittedOnRefKs };
     } else {
       throw new Error(`Unknown TB worker job type: ${type}`);
     }

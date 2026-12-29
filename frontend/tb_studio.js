@@ -207,7 +207,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=408");
+      _worker = new Worker("tb_worker.js?v=409");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -912,9 +912,11 @@
 
         <div class="castep-header-actions">
           <input type="file" id="tb-file-struct" accept=".cif,.vasp,.poscar,.contcar,.cell,.xyz,.dat,.txt,*" style="display:none" />
+          <input type="file" id="tb-folder-dft" webkitdirectory directory multiple style="display:none" />
           <input type="file" id="tb-file-json" accept=".json" style="display:none" />
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Build universal TB model from Crystal Library, VaspAn, CastAn, or Scratch Template">💎 Any Crystal / Template</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ, or Wannier90 *_hr.dat">📂 Import Crystal / *_hr.dat</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Build universal TB model from Crystal Library, Active VaspAn, Active CastAn, or Scratch Template">💎 Any Crystal / Template</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-folder" title="Manually pick a CASTEP or VASP calculation folder (imports crystal + DFT bands automatically)">📁 Import CASTEP / VASP Folder</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ, or Wannier90 *_hr.dat">📂 Crystal / *_hr.dat</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-json" title="Import saved Tight-Binding Model JSON">📥 JSON</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-json" title="Save current model & parameters as JSON">💾 JSON</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-w90" title="Export active Tight-Binding model in standard Wannier90 (*_hr.dat) format">📄 *_hr.dat</button>
@@ -1238,6 +1240,17 @@
     bindPert("tb-rng-bz", el => { STATE.pert.bzTesla = parseFloat(el.value); document.getElementById("tb-val-bz").textContent = String(STATE.pert.bzTesla); });
 
     document.getElementById("tb-btn-from-lib")?.addEventListener("click", toggleCrystalLibraryPicker);
+    document.getElementById("tb-btn-import-folder")?.addEventListener("click", () => {
+      const inp = document.getElementById("tb-folder-dft");
+      if (inp) { inp.dataset.targetMode = "full"; inp.click(); }
+    });
+    document.getElementById("tb-folder-dft")?.addEventListener("change", async (ev) => {
+      const files = Array.from(ev.target.files || []);
+      const mode = ev.target.dataset.targetMode || "full";
+      ev.target.value = "";
+      if (!files.length) return;
+      await importDftCalculationFolder(files, mode);
+    });
     document.getElementById("tb-btn-import-struct")?.addEventListener("click", () => document.getElementById("tb-file-struct")?.click());
     document.getElementById("tb-btn-import-json")?.addEventListener("click", () => document.getElementById("tb-file-json")?.click());
 
@@ -1342,14 +1355,15 @@
         structObj: { comment: vs.comment || vs.formula || "VaspAn Crystal", lattice: vs.lattice.map(r => [...r]), atoms: vs.atoms.map(a => ({ el: a.el || a.element, frac: [...a.frac] })) }
       });
     }
-    // 2. Live active CastAn crystal structure
-    const cJob = global.CASTEP_STUDIO_STATE?.activeJob;
-    if (cJob?.structure?.atoms?.length && cJob.structure.lattice) {
-      const cs = cJob.structure;
+    // 2. Live active CastAn crystal structure (exact CASTEP_STUDIO_STATE.structure & active job schema!)
+    const csState = global.CASTEP_STUDIO_STATE;
+    const cJob = getActiveCastepJob();
+    const cStruct = extractCastepStructureObj(csState, cJob);
+    if (cStruct && cStruct.atoms.length) {
       structs.push({
         id: "castep_active",
-        name: `📊 Active CastAn Structure: ${cJob.name || cs.formula || "CASTEP"} (${cs.atoms.length} atoms)`,
-        structObj: { comment: cJob.name || cs.formula || "CastAn Crystal", lattice: cs.lattice.map(r => [...r]), atoms: cs.atoms.map(a => ({ el: a.el || a.element || a.species, frac: [...a.frac] })) }
+        name: `📊 Active CastAn Structure: ${cStruct.comment || "CASTEP"} (${cStruct.atoms.length} atoms)`,
+        structObj: cStruct
       });
     }
     // 3. Site Crystal Structures Library
@@ -2975,66 +2989,520 @@
     notify("⚡ Loaded ±20% perturbed benchmark — click 'Run Web Worker Fit' to recover ground truth (< 5 meV).", "info");
   }
 
-  function pullExternalDftBands(source) {
-    if (!STATE.bands) return;
-    let rawBands = null, label = "";
-    if (source === "vaspan") {
-      const vb = global.VASPAN_STUDIO?.state?.parsed?.bands;
-      if (!vb || !vb.bandsUp?.length) {
-        notify("No active DFT bands found in VaspAn yet — open VaspAn (or load a VASP Demo) first.", "warning");
-        return;
-      }
-      rawBands = vb.bandsUp;
-      label = `VaspAn DFT Bands (${global.VASPAN_STUDIO.state.struct?.formula || "VASP"}, ${vb.nb} bands)`;
-    } else if (source === "castep") {
-      const cb = global.CASTEP_STUDIO_STATE?.activeJob?.bands;
-      const arr = cb?.bandsUp || cb?.bands || cb?.eigenvalues;
-      if (!arr || !arr.length) {
-        notify("No active DFT bands found in CastAn yet — load a CASTEP project with .bands first.", "warning");
-        return;
-      }
-      rawBands = arr;
-      label = `CastAn DFT Bands (${global.CASTEP_STUDIO_STATE.activeJob?.name || "CASTEP"})`;
+  // ==========================================================================
+  // CASTEP & VASP Live Bridge + Manual Folder Importer (Crystal + DFT Bands)
+  // ==========================================================================
+  function getActiveCastepJob() {
+    const cs = global.CASTEP_STUDIO_STATE;
+    if (!cs) return null;
+    const jobs = Array.isArray(cs.jobs) ? cs.jobs : [];
+    const byId = cs.activeJobId ? jobs.find(j => j.id === cs.activeJobId) : null;
+    if (byId) return byId;
+    return jobs.find(j => j.bandstr_bands || j.band_xcd || j.dos_bands) || jobs[0] || null;
+  }
+
+  function extractCastepStructureObj(cs, job) {
+    // 1. Live CASTEP_STUDIO_STATE.structure (vectors: 3x3 Å, atoms: [{element, x, y, z}])
+    const st = cs?.structure;
+    if (st && Array.isArray(st.vectors) && st.vectors.length === 3 && Array.isArray(st.atoms) && st.atoms.length) {
+      return {
+        comment: job?.title || job?.material || st.formula || st.name || "CASTEP Structure",
+        lattice: st.vectors.map(r => [Number(r[0]) || 0, Number(r[1]) || 0, Number(r[2]) || 0]),
+        atoms: st.atoms.map(a => ({
+          el: String(a.element || a.el || a.species || "X").replace(/[^A-Za-z]/g, "").slice(0, 2) || "X",
+          frac: Array.isArray(a.frac)
+            ? [Number(a.frac[0]) || 0, Number(a.frac[1]) || 0, Number(a.frac[2]) || 0]
+            : [Number(a.x) || 0, Number(a.y) || 0, Number(a.z) || 0]
+        }))
+      };
     }
-    if (!rawBands) return;
-    const tbN = STATE.bands.nBands;
-    // Select tbN bands closest to E = 0 (Fermi level)
-    const ranked = rawBands.map((row, idx) => ({ idx, row, dist0: Math.abs(row.reduce((a, b) => a + b, 0) / Math.max(1, row.length)) }))
-      .sort((a, b) => a.dist0 - b.dist0)
-      .slice(0, tbN)
-      .sort((a, b) => a.idx - b.idx);
-    const resampled = resampleBandRows(ranked.map(r => r.row), STATE.bands.nk);
-    STATE.fitRef = {
-      source, label,
-      kDist: [...STATE.bands.kDist],
-      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
-      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }))
+    // 2. Fallback: raw .cell text or .xsd text attached to active CastAn job
+    const cellTxt = job?.bandstr_cell_text || job?.cell_text;
+    if (cellTxt) {
+      try { return parseBasicCastepCell(job?.title || "castep.cell", cellTxt); } catch (_) {}
+    }
+    if (job?.xsd_text && typeof global.parseMaterialsStudioXsd === "function") {
+      try {
+        const x = global.parseMaterialsStudioXsd(job.xsd_text, job?.title || "CASTEP");
+        if (x?.vectors?.length === 3 && x?.atoms?.length) {
+          return {
+            comment: job?.title || x.formula || "CASTEP XSD",
+            lattice: x.vectors.map(r => [...r]),
+            atoms: x.atoms.map(a => ({ el: a.element || "X", frac: [a.x || 0, a.y || 0, a.z || 0] }))
+          };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function parseCastepBandsFallback(text) {
+    if (typeof global.parseCastepBandsTextClient === "function") {
+      const p = global.parseCastepBandsTextClient(text);
+      if (p && p.kpoints?.length) return p;
+    }
+    const HA_EV = 27.211386245988;
+    const toNum = s => parseFloat(String(s).trim().replace(/d([+-]?\d+)/gi, "e$1"));
+    const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    let nk = 0, ns = 1, neig = 0, efHa = 0;
+    const vecsBohr = [];
+    let i = 0;
+    while (i < lines.length) {
+      const l = lines[i].trim();
+      if (l.startsWith("Number of k-points")) nk = parseInt(l.split(/\s+/).pop(), 10) || 0;
+      else if (l.startsWith("Number of spin components")) ns = parseInt(l.split(/\s+/).pop(), 10) || 1;
+      else if (l.startsWith("Number of eigenvalues")) neig = parseInt(l.split(/\s+/).slice(3)[0], 10) || 0;
+      else if (l.startsWith("Fermi energ")) {
+        const nums = l.split(/\s+/).map(toNum).filter(Number.isFinite);
+        if (nums.length) efHa = nums.reduce((a, b) => a + b, 0) / nums.length;
+      } else if (l.startsWith("Unit cell vectors")) {
+        for (let k = 1; k <= 3 && i + k < lines.length; k++) {
+          const vp = lines[i + k].trim().split(/\s+/).map(toNum).filter(Number.isFinite);
+          if (vp.length >= 3) vecsBohr.push([vp[0], vp[1], vp[2]]);
+        }
+        i += 4; break;
+      }
+      i++;
+    }
+    const kpts = new Array(Math.max(1, nk)).fill(null);
+    while (i < lines.length) {
+      const l = lines[i].trim();
+      if (l.startsWith("K-point")) {
+        const p = l.split(/\s+/);
+        const kidx = (parseInt(p[1], 10) || 1) - 1;
+        const kf = [toNum(p[2]) || 0, toNum(p[3]) || 0, toNum(p[4]) || 0];
+        i++;
+        const spins = [];
+        for (let s = 0; s < ns; s++) {
+          if (i < lines.length && lines[i].trim().startsWith("Spin component")) i++;
+          const evs = [];
+          while (evs.length < neig && i < lines.length) {
+            const sl = lines[i].trim();
+            if (sl.startsWith("K-point") || sl.startsWith("Spin component")) break;
+            if (sl) { const v = toNum(sl); if (Number.isFinite(v)) evs.push((v - efHa) * HA_EV); }
+            i++;
+          }
+          spins.push(evs);
+        }
+        if (kidx >= 0 && kidx < kpts.length) kpts[kidx] = { k: kf, w: 1, e: spins };
+      } else i++;
+    }
+    const valid = kpts.filter(Boolean);
+    return valid.length ? { nk: valid.length, ns, neig, ef_ev: efHa * HA_EV, vecs_bohr: vecsBohr, kpoints: valid } : null;
+  }
+
+  function guessSymLabelForFracK(kf) {
+    const [x, y, z] = kf.map(v => Number(v) || 0);
+    const near = (a, b, tol = 0.015) => Math.abs(a - b) < tol;
+    if (near(x, 0) && near(y, 0) && near(z, 0)) return "Γ";
+    if (near(x, 0.5) && near(y, 0) && near(z, 0)) return "M";
+    if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "Y";
+    if (near(x, 0.5) && near(y, 0.5) && near(z, 0)) return "M";
+    if ((near(x, 1 / 3) && near(y, 1 / 3)) || (near(x, 1 / 3) && near(y, -1 / 3))) return "K";
+    if ((near(x, -1 / 3) && near(y, -1 / 3)) || (near(x, -1 / 3) && near(y, 1 / 3))) return "K'";
+    if (near(x, 0.5) && near(y, 0.5) && near(z, 0.5)) return "L";
+    if (near(x, 0) && near(y, 0) && near(z, 0.5)) return "A";
+    return `(${x.toFixed(2)},${y.toFixed(2)})`;
+  }
+
+  function buildKDistAndTicksFromFracKs(ksFrac, latticeAng = null) {
+    const P = global.TB_PHYSICS;
+    const B = latticeAng ? P.reciprocalLattice(latticeAng) : (STATE.compiled ? STATE.compiled.B : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+    const kDist = [0];
+    const kCarts = ksFrac.map(kf => P.kFracToCart(B, kf));
+    for (let i = 1; i < kCarts.length; i++) {
+      kDist.push(kDist[i - 1] + P.vNorm(P.vSub(kCarts[i], kCarts[i - 1])));
+    }
+    const ticks = [];
+    if (ksFrac.length >= 2) {
+      ticks.push({ s: 0, label: guessSymLabelForFracK(ksFrac[0]), k: [...ksFrac[0]] });
+      for (let i = 1; i < ksFrac.length - 1; i++) {
+        const d1 = P.vSub(kCarts[i], kCarts[i - 1]);
+        const d2 = P.vSub(kCarts[i + 1], kCarts[i]);
+        const n1 = P.vNorm(d1), n2 = P.vNorm(d2);
+        if (n1 > 1e-6 && n2 > 1e-6) {
+          const cosAng = P.vDot(d1, d2) / (n1 * n2);
+          if (cosAng < 0.96) {
+            ticks.push({ s: kDist[i], label: guessSymLabelForFracK(ksFrac[i]), k: [...ksFrac[i]] });
+          }
+        }
+      }
+      ticks.push({ s: kDist[kDist.length - 1], label: guessSymLabelForFracK(ksFrac[ksFrac.length - 1]), k: [...ksFrac[ksFrac.length - 1]] });
+    }
+    return { kDist, ticks };
+  }
+
+  function selectBandsNearFermi(rawBands, tbN, spinfulInterleave = null) {
+    // rawBands: number[][] (nBands x nk), already referenced to E_F = 0 eV!
+    let pool = rawBands.filter(r => Array.isArray(r) && r.length >= 2);
+    if (spinfulInterleave && spinfulInterleave.length) {
+      pool = pool.concat(spinfulInterleave.filter(r => Array.isArray(r) && r.length >= 2));
+    }
+    const ranked = pool.map((row, idx) => {
+      // Score closeness to Fermi level (0 eV): prioritize bands that cross or bracket E = 0!
+      let minAbs = Infinity, meanAbs = 0;
+      for (let i = 0; i < row.length; i++) {
+        const a = Math.abs(row[i]);
+        if (a < minAbs) minAbs = a;
+        meanAbs += a;
+      }
+      meanAbs /= row.length;
+      return { idx, row, score: minAbs * 0.65 + meanAbs * 0.35, mean: row.reduce((a, b) => a + b, 0) / row.length };
+    });
+    ranked.sort((a, b) => a.score - b.score);
+    const chosen = ranked.slice(0, Math.min(tbN, ranked.length)).sort((a, b) => a.mean - b.mean);
+    return chosen.map(c => c.row);
+  }
+
+  function buildFitRefFromCastepBandsObj(bObj, label, latticeAng = null, extraMeta = {}) {
+    if (!bObj || !Array.isArray(bObj.kpoints) || bObj.kpoints.length < 2) return null;
+    const nk = bObj.kpoints.length;
+    const ksFrac = bObj.kpoints.map(kp => [kp.k?.[0] || 0, kp.k?.[1] || 0, kp.k?.[2] || 0]);
+    const nb0 = (bObj.kpoints[0]?.e?.[0] || []).length;
+    if (!nb0) return null;
+    const bandsSpin0 = Array.from({ length: nb0 }, (_, b) => bObj.kpoints.map(kp => kp.e[0][b]));
+    let bandsSpin1 = null;
+    if ((bObj.ns || 1) >= 2 && bObj.kpoints[0]?.e?.[1]?.length) {
+      const nb1 = bObj.kpoints[0].e[1].length;
+      bandsSpin1 = Array.from({ length: nb1 }, (_, b) => bObj.kpoints.map(kp => kp.e[1][b]));
+    }
+    const BOHR_ANG = 0.529177210903;
+    const lat = latticeAng || (bObj.vecs_bohr?.length === 3 ? bObj.vecs_bohr.map(v => v.map(x => x * BOHR_ANG)) : null);
+    const { kDist, ticks } = buildKDistAndTicksFromFracKs(ksFrac, lat);
+    const tbN = STATE.compiled?.N || STATE.bands?.nBands || 6;
+    const selected = selectBandsNearFermi(bandsSpin0, tbN, STATE.compiled?.spinful ? bandsSpin1 : null);
+    return {
+      source: extraMeta.source || "castep",
+      label: `${label} (${selected.length}/${nb0} bands × ${nk} k-pts)`,
+      exactKsFrac: true,
+      kDist,
+      ticks,
+      ksFrac,
+      refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      folderStruct: extraMeta.folderStruct || null
     };
-    STATE.fitResult = null;
-    renderFitTab(document.getElementById("tb-stage-body"));
-    notify(`Imported ${resampled.length} DFT bands from ${source === "vaspan" ? "VaspAn" : "CastAn"}!`, "success");
+  }
+
+  function buildFitRefFromXcdObj(xcdObj, label, extraMeta = {}) {
+    if (!xcdObj || !Array.isArray(xcdObj.series) || !xcdObj.series.length || !STATE.bands) return null;
+    const targetNk = STATE.bands.nk;
+    const rawRows = [];
+    xcdObj.series.forEach(ser => {
+      (ser.segments || []).forEach(seg => {
+        if (seg.length >= 4) rawRows.push(seg.map(pt => pt[1]));
+      });
+    });
+    if (!rawRows.length) return null;
+    const tbN = STATE.compiled?.N || STATE.bands.nBands;
+    const selected = selectBandsNearFermi(rawRows, tbN);
+    const resampled = resampleBandRows(selected, targetNk);
+    return {
+      source: extraMeta.source || "castep_xcd",
+      label: `${label} (${resampled.length} XCD curves)`,
+      exactKsFrac: false,
+      kDist: [...STATE.bands.kDist],
+      ticks: STATE.bands.ticks,
+      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
+      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      folderStruct: extraMeta.folderStruct || null
+    };
+  }
+
+  function buildFitRefFromVaspEigenval(vb, label, latticeAng = null, extraMeta = {}) {
+    if (!vb || !Array.isArray(vb.bandsUp) || !vb.bandsUp.length) return null;
+    const tbN = STATE.compiled?.N || STATE.bands?.nBands || 6;
+    const selected = selectBandsNearFermi(vb.bandsUp, tbN, STATE.compiled?.spinful ? vb.bandsDn : null);
+    const hasKs = Array.isArray(vb.kpts) && vb.kpts.length === (selected[0]?.length || 0);
+    if (hasKs) {
+      const ksFrac = vb.kpts.map(k => [k[0] || 0, k[1] || 0, k[2] || 0]);
+      const built = buildKDistAndTicksFromFracKs(ksFrac, latticeAng);
+      const ticks = (Array.isArray(vb.ticks) && vb.ticks.length >= 2)
+        ? vb.ticks.map(t => ({ s: t.x != null ? t.x : (t.s || 0), label: t.label }))
+        : built.ticks;
+      const kDist = (Array.isArray(vb.kDist) && vb.kDist.length === ksFrac.length) ? vb.kDist : built.kDist;
+      return {
+        source: extraMeta.source || "vaspan",
+        label: `${label} (${selected.length}/${vb.nb || vb.bandsUp.length} bands × ${ksFrac.length} k-pts)`,
+        exactKsFrac: true,
+        kDist, ticks, ksFrac,
+        refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+        folderStruct: extraMeta.folderStruct || null
+      };
+    }
+    const resampled = resampleBandRows(selected, STATE.bands.nk);
+    return {
+      source: extraMeta.source || "vaspan",
+      label: `${label} (${resampled.length} bands)`,
+      exactKsFrac: false,
+      kDist: [...STATE.bands.kDist],
+      ticks: STATE.bands.ticks,
+      ksFrac: STATE.bands.ksFrac.map(k => [...k]),
+      refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
+      folderStruct: extraMeta.folderStruct || null
+    };
+  }
+
+  function parseVaspEigenvalFallback(text, kpointsText = "", efermi = 0, lattice = null) {
+    if (global.VASPAN_PARSERS?.parseVaspEigenval) {
+      const p = global.VASPAN_PARSERS.parseVaspEigenval(text, kpointsText, efermi, lattice);
+      if (p && p.bandsUp?.length) return p;
+    }
+    const lines = String(text || "").split(/\r?\n/);
+    if (lines.length < 8) return null;
+    const head1 = lines[0].trim().split(/\s+/).map(Number);
+    const ispin = head1[3] === 2 ? 2 : 1;
+    const head5 = lines[5].trim().split(/\s+/).map(Number);
+    const nk = head5[1] || 0, nb = head5[2] || 0;
+    if (!nk || !nb) return null;
+    const kpts = [];
+    const bandsUp = Array.from({ length: nb }, () => []);
+    const bandsDn = ispin === 2 ? Array.from({ length: nb }, () => []) : null;
+    let idx = 6;
+    for (let ik = 0; ik < nk && idx < lines.length; ik++) {
+      while (idx < lines.length && !lines[idx].trim()) idx++;
+      if (idx >= lines.length) break;
+      const kp = lines[idx++].trim().split(/\s+/).map(parseFloat);
+      kpts.push([kp[0] || 0, kp[1] || 0, kp[2] || 0]);
+      for (let ib = 0; ib < nb && idx < lines.length; ib++) {
+        const bp = lines[idx++].trim().split(/\s+/).map(parseFloat);
+        bandsUp[ib].push((bp[1] || 0) - efermi);
+        if (ispin === 2) bandsDn[ib].push((bp[2] || 0) - efermi);
+      }
+    }
+    return { ispin, nk: kpts.length, nb, efermi, kpts, bandsUp, bandsDn };
+  }
+
+  async function importDftCalculationFolder(files, targetMode = "full") {
+    try {
+      const firstPath = files[0]?.webkitRelativePath || files[0]?.name || "DFT_Folder";
+      const folderName = firstPath.includes("/") ? firstPath.split("/")[0] : firstPath.replace(/\.[^.]+$/, "");
+
+      // Categorize files cleanly (prefer shallowest path depth for main calculation files)
+      const byDepth = [...files].sort((a, b) => {
+        const da = (a.webkitRelativePath || a.name).split("/").length;
+        const db = (b.webkitRelativePath || b.name).split("/").length;
+        return da - db;
+      });
+      const findFile = (pred) => byDepth.find(f => pred(f.name.toLowerCase(), (f.webkitRelativePath || f.name).toLowerCase()));
+
+      // Check Wannier90 *_hr.dat first if full import
+      const hrFile = findFile(n => n.endsWith("_hr.dat"));
+      if (hrFile && targetMode === "full") {
+        const w90 = global.TB_MODELS.parseWannier90HR(hrFile.name, await hrFile.text());
+        selectModel("custom_crystal", w90);
+        switchSubTab("bands");
+        notify(`📁 Loaded Wannier90 folder "${folderName}" (${hrFile.name}: ${w90.numWann} orbitals, ${w90.nrpts} R-pts).`, "success");
+        return;
+      }
+
+      // 1. Detect Crystal Structure (CONTCAR -> POSCAR -> *_BandStr.cell -> *.cell -> *.cif -> *.xsd)
+      const structFile =
+        findFile(n => n === "contcar" || n.endsWith(".contcar")) ||
+        findFile(n => n === "poscar" || n.endsWith(".poscar") || n.endsWith(".vasp")) ||
+        findFile(n => n.endsWith("_bandstr.cell")) ||
+        findFile(n => n.endsWith(".cell")) ||
+        findFile(n => n.endsWith(".cif")) ||
+        findFile(n => n.endsWith(".xsd"));
+
+      let folderStruct = null;
+      if (structFile) {
+        const txt = await structFile.text();
+        if (structFile.name.toLowerCase().endsWith(".xsd") && typeof global.parseMaterialsStudioXsd === "function") {
+          const x = global.parseMaterialsStudioXsd(txt, folderName);
+          if (x?.vectors?.length === 3 && x?.atoms?.length) {
+            folderStruct = { comment: folderName, lattice: x.vectors.map(r => [...r]), atoms: x.atoms.map(a => ({ el: a.element || "X", frac: [a.x || 0, a.y || 0, a.z || 0] })) };
+          }
+        } else {
+          folderStruct = parseStructureText(structFile.name, txt);
+          if (!folderStruct.comment || folderStruct.comment === "CASTEP") folderStruct.comment = folderName;
+        }
+      }
+
+      // 2. Detect DFT Band Structure (CASTEP *_BandStr.bands / *.bands / *Band*.xcd OR VASP EIGENVAL)
+      const bandStrFile = findFile(n => n.endsWith("_bandstr.bands")) || findFile(n => n.endsWith(".bands") && !n.endsWith("_dos.bands") && !n.endsWith("_optics.bands"));
+      const dosBandsFile = findFile(n => n.endsWith("_dos.bands") || n.endsWith(".bands"));
+      const bandXcdFile = findFile(n => n.endsWith(".xcd") && /band/i.test(n));
+      const eigenvalFile = findFile(n => n === "eigenval" || n.endsWith(".eigenval"));
+      const kpointsFile = findFile(n => n === "kpoints");
+      const doscarFile = findFile(n => n === "doscar");
+      const outcarFile = findFile(n => n === "outcar");
+
+      let dftKind = eigenvalFile || (structFile && /poscar|contcar|vasp/i.test(structFile.name)) ? "VASP" : "CASTEP";
+      let builtCustom = null;
+      if (folderStruct && targetMode === "full") {
+        const smartCut = global.TB_MODELS.guessSmartCutoff(folderStruct);
+        STATE.customCutoff = smartCut;
+        builtCustom = global.TB_MODELS.buildCustomModelFromStructure(folderStruct, { cutoff: smartCut, basisMode: "auto" });
+        selectModel("custom_crystal", builtCustom);
+      }
+
+      let fitRef = null;
+      if (bandStrFile || dosBandsFile) {
+        const bf = bandStrFile || dosBandsFile;
+        const bObj = parseCastepBandsFallback(await bf.text());
+        if (bObj) {
+          fitRef = buildFitRefFromCastepBandsObj(bObj, `${dftKind}: ${folderName} (${bf.name})`, folderStruct?.lattice || null, { source: "castep_folder", folderStruct });
+        }
+      } else if (bandXcdFile && typeof global.parseCastepXcdXmlClient === "function") {
+        const xObj = global.parseCastepXcdXmlClient(await bandXcdFile.text(), true);
+        if (xObj) fitRef = buildFitRefFromXcdObj(xObj, `${dftKind}: ${folderName} (${bandXcdFile.name})`, { source: "castep_folder", folderStruct });
+      } else if (eigenvalFile) {
+        let efermi = 0;
+        if (doscarFile) {
+          const dLines = (await doscarFile.text()).split(/\r?\n/);
+          const ef = parseFloat((dLines[5] || "").trim().split(/\s+/)[3]);
+          if (Number.isFinite(ef)) efermi = ef;
+        } else if (outcarFile) {
+          const ot = await outcarFile.text();
+          const ms = [...ot.matchAll(/E-fermi\s*:\s*([+-]?\d+\.?\d*)/gi)];
+          if (ms.length) efermi = parseFloat(ms[ms.length - 1][1]) || 0;
+        }
+        const kpTxt = kpointsFile ? await kpointsFile.text() : "";
+        const vb = parseVaspEigenvalFallback(await eigenvalFile.text(), kpTxt, efermi, folderStruct?.lattice || null);
+        if (vb) fitRef = buildFitRefFromVaspEigenval(vb, `VASP: ${folderName} (EIGENVAL)`, folderStruct?.lattice || null, { source: "vasp_folder", folderStruct });
+      }
+
+      if (!builtCustom && !fitRef) {
+        notify(`No readable CASTEP (.cell/.bands/.xcd) or VASP (POSCAR/CONTCAR/EIGENVAL) files found in "${folderName}".`, "warning");
+        return;
+      }
+
+      if (fitRef) {
+        STATE.fitRef = fitRef;
+        STATE.fitResult = null;
+        // If we built a brand-new custom crystal from this folder AND got exact DFT high-symmetry ticks, adopt that k-path!
+        if (builtCustom && fitRef.ticks?.length >= 2 && fitRef.ticks.every(t => Array.isArray(t.k))) {
+          STATE.kPath = fitRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
+          scheduleSolve({ immediate: true, includeAll: true });
+        }
+      }
+
+      if (targetMode === "fit" || (fitRef && !builtCustom)) {
+        switchSubTab("fit");
+        notify(`📁 Imported ${fitRef.label} into DFT-to-TB Fitting! Click 'Run Web Worker Fit' to optimize.`, "success");
+      } else if (builtCustom && fitRef) {
+        switchSubTab("fit");
+        notify(`📁 Imported ${dftKind} folder "${folderName}": ${folderStruct.atoms.length} atoms (Universal SK TB) + ${fitRef.refBands.length} DFT bands ready for fitting!`, "success");
+      } else if (builtCustom) {
+        switchSubTab("builder");
+        notify(`📁 Built Universal SK TB model from ${dftKind} folder "${folderName}" (${folderStruct.atoms.length} atoms, ${builtCustom.spec.hoppings.length} bonds).`, "success");
+      }
+    } catch (err) {
+      notify(`Folder import error: ${err.message}`, "error");
+    }
+  }
+
+  async function pullExternalDftBands(source) {
+    if (!STATE.bands) return;
+    if (source === "vaspan") {
+      const vState = global.VASPAN_STUDIO?.state;
+      const ds = vState?.dataset;
+      const vb = ds?.band || ds?.bands || vState?.parsed?.bands;
+      if (!vb || !vb.bandsUp?.length) {
+        notify("No active DFT bands found in VaspAn yet — open VaspAn (or load a VASP project/demo with EIGENVAL), or use '📁 Import CASTEP / VASP Folder'.", "warning");
+        return;
+      }
+      const stSrc = vState.struct || ds?.struct;
+      const vStruct = stSrc?.atoms?.length ? { comment: ds?.name || stSrc.comment || ds?.formula || "VASP", lattice: stSrc.lattice.map(r => [...r]), atoms: stSrc.atoms.map(a => ({ el: a.el || a.element, frac: [...a.frac] })) } : null;
+      const fitRef = buildFitRefFromVaspEigenval(vb, `VaspAn: ${ds?.formula || ds?.name || stSrc?.comment || "VASP"}`, vStruct?.lattice || null, { source: "vaspan", folderStruct: vStruct });
+      if (!fitRef) { notify("Could not extract VaspAn bands.", "warning"); return; }
+      STATE.fitRef = fitRef;
+      STATE.fitResult = null;
+      renderFitTab(document.getElementById("tb-stage-body"));
+      notify(`⚡ Pulled ${fitRef.label} from VaspAn!`, "success");
+      return;
+    }
+
+    if (source === "castep") {
+      const cs = global.CASTEP_STUDIO_STATE;
+      let job = getActiveCastepJob();
+      // Auto-hydrate local mounted CASTEP folder if .bands/.xcd wasn't parsed yet (e.g. CastAn stayed on 3D View)
+      if (job && !job.bandstr_bands && !job.band_xcd && !job.dos_bands && job._fileMap && typeof global.hydrateCastepJobFromFileMap === "function") {
+        try { await global.hydrateCastepJobFromFileMap(job, { fastFirst: false }); } catch (_) {}
+      }
+      // If active CastAn job is a GeomOpt without bands, check if another CastAn job in the same mounted workspace has BandStr!
+      if (job && !job.bandstr_bands && !job.band_xcd && !job.dos_bands && Array.isArray(cs?.jobs)) {
+        const alt = cs.jobs.find(j => j.id !== job.id && (j.bandstr_bands || j.band_xcd || j.dos_bands || j.has_band_dos));
+        if (alt) {
+          if (!alt.bandstr_bands && !alt.band_xcd && !alt.dos_bands && alt._fileMap && typeof global.hydrateCastepJobFromFileMap === "function") {
+            try { await global.hydrateCastepJobFromFileMap(alt, { fastFirst: false }); } catch (_) {}
+          }
+          if (alt.bandstr_bands || alt.band_xcd || alt.dos_bands) job = alt;
+        }
+      }
+      const cStruct = extractCastepStructureObj(cs, job);
+      let fitRef = null;
+      const jobTitle = job?.title || job?.material || cs?.structure?.formula || "CastAn";
+      if (job?.bandstr_bands?.kpoints?.length) {
+        fitRef = buildFitRefFromCastepBandsObj(job.bandstr_bands, `CastAn: ${jobTitle}`, cStruct?.lattice || null, { source: "castep", folderStruct: cStruct });
+      } else if (job?.band_xcd?.series?.length) {
+        fitRef = buildFitRefFromXcdObj(job.band_xcd, `CastAn: ${jobTitle}`, { source: "castep_xcd", folderStruct: cStruct });
+      } else if (job?.dos_bands?.kpoints?.length) {
+        fitRef = buildFitRefFromCastepBandsObj(job.dos_bands, `CastAn DOS.bands: ${jobTitle}`, cStruct?.lattice || null, { source: "castep_dos", folderStruct: cStruct });
+      }
+      if (!fitRef) {
+        notify("No *_BandStr.bands or Band Structure .xcd found in the active CastAn job — click '📁 Import CASTEP / VASP Folder' to pick your CASTEP/VASP Energy/BandStr folder directly!", "warning");
+        return;
+      }
+      STATE.fitRef = fitRef;
+      STATE.fitResult = null;
+      renderFitTab(document.getElementById("tb-stage-body"));
+      notify(`📊 Pulled ${fitRef.label} directly from CastAn!`, "success");
+    }
   }
 
   function parseUploadedDftBands(filename, text) {
     if (!STATE.bands) return;
+    const low = (filename || "").toLowerCase();
+    // 1. CASTEP .bands direct upload
+    if (low.endsWith(".bands") || /Number of k-points/i.test(text.slice(0, 400))) {
+      const bObj = parseCastepBandsFallback(text);
+      if (!bObj) throw new Error("Failed to parse CASTEP .bands file.");
+      const fitRef = buildFitRefFromCastepBandsObj(bObj, `CASTEP: ${filename}`);
+      STATE.fitRef = fitRef; STATE.fitResult = null;
+      renderFitTab(document.getElementById("tb-stage-body"));
+      notify(`Loaded ${fitRef.label}!`, "success");
+      return;
+    }
+    // 2. Materials Studio .xcd direct upload
+    if (low.endsWith(".xcd") && typeof global.parseCastepXcdXmlClient === "function") {
+      const xObj = global.parseCastepXcdXmlClient(text, true);
+      if (!xObj) throw new Error("Failed to parse Materials Studio .xcd file.");
+      const fitRef = buildFitRefFromXcdObj(xObj, `CASTEP XCD: ${filename}`);
+      STATE.fitRef = fitRef; STATE.fitResult = null;
+      renderFitTab(document.getElementById("tb-stage-body"));
+      notify(`Loaded ${fitRef.label}!`, "success");
+      return;
+    }
+    // 3. VASP EIGENVAL direct upload
+    if (low === "eigenval" || low.endsWith(".eigenval") || (text.split(/\r?\n/).length > 8 && /^\s*\d+\s+\d+\s+\d+\s+[12]\s*$/.test(text.split(/\r?\n/)[0]))) {
+      const vb = parseVaspEigenvalFallback(text, "", 0, STATE.compiled?.A || null);
+      if (!vb) throw new Error("Failed to parse VASP EIGENVAL file.");
+      const fitRef = buildFitRefFromVaspEigenval(vb, `VASP: ${filename}`);
+      STATE.fitRef = fitRef; STATE.fitResult = null;
+      renderFitTab(document.getElementById("tb-stage-body"));
+      notify(`Loaded ${fitRef.label}!`, "success");
+      return;
+    }
+    // 4. Generic CSV / TSV / .dat table (col 0 = k-dist, cols 1.. = band energies in eV)
     const lines = String(text || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
     const rows = [];
-    // Support simple CSV / TSV / whitespace columns (k, E1, E2, ...)
     lines.forEach(l => {
       if (/^[#%]/.test(l)) return;
       const nums = l.split(/[\s,;]+/).map(parseFloat).filter(Number.isFinite);
       if (nums.length >= 2) rows.push(nums);
     });
-    if (rows.length < 4) throw new Error("Could not parse numeric band columns from file.");
+    if (rows.length < 4) throw new Error("Could not parse numeric band columns (supported: CASTEP .bands, .xcd, VASP EIGENVAL, CSV/DAT).");
     const nCols = Math.min(...rows.map(r => r.length));
-    // Column 0 is k-distance, columns 1..nCols-1 are band energies
     const nB = Math.min(STATE.bands.nBands, nCols - 1);
     const bandArrays = Array.from({ length: nB }, (_, b) => rows.map(r => r[b + 1]));
     const resampled = resampleBandRows(bandArrays, STATE.bands.nk);
     STATE.fitRef = {
       source: "upload",
       label: `Uploaded ${filename} (${nB} bands × ${rows.length} k-pts)`,
+      exactKsFrac: false,
       kDist: [...STATE.bands.kDist],
+      ticks: STATE.bands.ticks,
       ksFrac: STATE.bands.ksFrac.map(k => [...k]),
       refBands: resampled.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }))
     };
@@ -3071,7 +3539,7 @@
       "(a) DFT Reference (Dashed) vs Tight-Binding Fit (Solid)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${fmtMathHtml(STATE.fitRef.label)}` : "No reference loaded — click Synthetic Benchmark, Pull VaspAn/CastAn, or Upload CSV"}</span>
+        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${STATE.fitRef.source === "synthetic" ? fmtMathHtml(STATE.fitRef.label) : esc(STATE.fitRef.label)}` : "No reference loaded — click Pull CastAn/VaspAn, Import CASTEP/VASP Folder, or Upload .bands/EIGENVAL/CSV"}</span>
         <span id="tb-fit-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:700;"></span>
       </div>`,
       `<div class="tb-readout-strip"><span>Shaded amber band = prioritized fitting window [E<sub>min</sub>, E<sub>max</sub>] • Drag Box-Zoom • Right-click Copy</span></div>`
@@ -3090,11 +3558,15 @@
     stage.innerHTML = `
       <div class="tb-pane-controls">
         <div class="tb-ctrl-group">
-          <input type="file" id="tb-fit-file" accept=".csv,.tsv,.dat,.txt,*" style="display:none;" />
+          <input type="file" id="tb-fit-file" accept=".bands,.xcd,.csv,.tsv,.dat,.txt,*" style="display:none;" />
           <button type="button" class="btn btn-outline btn-sm" id="tb-fit-synth">⚡ Synthetic ±20% Benchmark</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-vasp">⚡ Pull VaspAn Bands</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-castep">📊 Pull CastAn Bands</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-upload">📂 Upload CSV / .dat</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-castep" title="Pull active DFT band structure directly from CastAn">📊 Pull CastAn Bands</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-vasp" title="Pull active DFT band structure directly from VaspAn">⚡ Pull VaspAn Bands</button>
+          <button type="button" class="btn btn-primary btn-sm" id="tb-fit-folder" title="Select a CASTEP or VASP calculation folder directly from your PC">📁 Import CASTEP / VASP Folder</button>
+          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-upload" title="Upload CASTEP .bands, .xcd, VASP EIGENVAL, or CSV/DAT">📂 Upload .bands / EIGENVAL / CSV</button>
+          ${STATE.fitRef?.folderStruct && STATE.modelId !== "custom_crystal"
+            ? `<button type="button" class="btn btn-teal btn-sm" id="tb-fit-use-struct" title="Build Universal Harrison SK model from the imported CASTEP/VASP folder crystal">🧪 Use Folder Crystal as TB Model</button>`
+            : ""}
         </div>
         <div class="tb-ctrl-group">
           <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
@@ -3125,6 +3597,26 @@
     document.getElementById("tb-fit-synth")?.addEventListener("click", loadSyntheticBenchmarkFit);
     document.getElementById("tb-fit-vasp")?.addEventListener("click", () => pullExternalDftBands("vaspan"));
     document.getElementById("tb-fit-castep")?.addEventListener("click", () => pullExternalDftBands("castep"));
+    document.getElementById("tb-fit-folder")?.addEventListener("click", () => {
+      const inp = document.getElementById("tb-folder-dft");
+      if (inp) { inp.dataset.targetMode = "fit"; inp.click(); }
+    });
+    document.getElementById("tb-fit-use-struct")?.addEventListener("click", () => {
+      const fs = STATE.fitRef?.folderStruct;
+      if (!fs) return;
+      const savedRef = STATE.fitRef;
+      const smartCut = global.TB_MODELS.guessSmartCutoff(fs);
+      STATE.customCutoff = smartCut;
+      const built = global.TB_MODELS.buildCustomModelFromStructure(fs, { cutoff: smartCut, basisMode: "auto" });
+      selectModel("custom_crystal", built);
+      STATE.fitRef = savedRef;
+      if (savedRef.ticks?.length >= 2 && savedRef.ticks.every(t => Array.isArray(t.k))) {
+        STATE.kPath = savedRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
+      }
+      switchSubTab("fit");
+      scheduleSolve({ immediate: true, includeAll: true });
+      notify(`🧪 Switched TB model to Universal SK crystal "${fs.comment}" (${fs.atoms.length} atoms) with DFT bands attached!`, "success");
+    });
     document.getElementById("tb-fit-upload")?.addEventListener("click", () => document.getElementById("tb-fit-file")?.click());
     document.getElementById("tb-fit-file")?.addEventListener("change", (ev) => {
       const f = ev.target.files?.[0];
@@ -3186,10 +3678,17 @@
       });
     }
     if (document.getElementById("tb-canvas-fit-overlay") && tbBands) {
+      let tbOnRefKs = fRes?.fittedOnRefKs || null;
+      if (!tbOnRefKs && STATE.fitRef?.exactKsFrac && STATE.fitRef.ksFrac?.length && STATE.compiled) {
+        try {
+          tbOnRefKs = global.TB_PHYSICS.evalBandEnergiesAtFracKs(buildActiveSpec(), STATE.fitRef.ksFrac).map(a => Array.from(a));
+        } catch (_) {}
+      }
       global.TB_PLOTS.renderFitOverlayPlot("tb-canvas-fit-overlay", tbBands, STATE.fitRef, {
         energyShift: fRes?.energyShift || 0,
         eMin: STATE.fitOpts.eMin,
-        eMax: STATE.fitOpts.eMax
+        eMax: STATE.fitOpts.eMax,
+        tbOnRefKs
       });
     }
     if (document.getElementById("tb-canvas-fit-conv")) {
@@ -3236,7 +3735,9 @@
     switchSidebarMode,
     togglePlotStyleBar,
     applyPlotPreset,
-    updatePlotStyle
+    updatePlotStyle,
+    importDftCalculationFolder,
+    pullExternalDftBands
   };
   global.initTightBindingTab = initTightBindingTab;
 })(typeof window !== "undefined" ? window : globalThis);

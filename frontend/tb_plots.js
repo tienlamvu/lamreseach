@@ -2772,22 +2772,27 @@
     ORBIT_HANDLERS.delete(canvasId);
     CLICK_CALLBACKS.delete(canvasId);
 
-    const kDist = tbBands.kDist;
+    const useExactRefAxis = Boolean(refData && refData.exactKsFrac && Array.isArray(refData.kDist) && refData.kDist.length >= 2 && Array.isArray(opts.tbOnRefKs) && opts.tbOnRefKs.length);
+    const kDist = useExactRefAxis ? refData.kDist : tbBands.kDist;
+    const tbRows = useExactRefAxis ? opts.tbOnRefKs : tbBands.bands;
+    const ticks = (useExactRefAxis && Array.isArray(refData.ticks) && refData.ticks.length >= 2) ? refData.ticks : tbBands.ticks;
     const shift = Number(opts.energyShift) || 0;
-    const hdr = ["k_dist"].concat(tbBands.bands.map((_, i) => `TB_b${i + 1}`));
+    const hdr = ["k_dist"].concat(tbRows.map((_, i) => `TB_b${i + 1}`));
     if (refData && refData.refBands) refData.refBands.forEach((rb, i) => hdr.push(`DFT_b${i + 1}`));
     const rows = kDist.map((s, ik) => {
-      const r = [s].concat(tbBands.bands.map(br => br[ik] + shift));
+      const r = [s].concat(tbRows.map(br => (br[ik] ?? 0) + shift));
       if (refData && refData.refBands) refData.refBands.forEach(rb => r.push(rb.energies[ik] ?? ""));
       return r;
     });
     EXPORT_DATA.set(canvasId, { headers: hdr, rows });
 
     const xMinFull = kDist[0], xMaxFull = kDist[kDist.length - 1] || 1;
-    let yMinFull = tbBands.summary.eMin + shift, yMaxFull = tbBands.summary.eMax + shift;
+    let yMinFull = Infinity, yMaxFull = -Infinity;
+    tbRows.forEach(br => br.forEach(e => { const v = e + shift; if (v < yMinFull) yMinFull = v; if (v > yMaxFull) yMaxFull = v; }));
     if (refData && refData.refBands) {
       refData.refBands.forEach(rb => rb.energies.forEach(e => { if (e < yMinFull) yMinFull = e; if (e > yMaxFull) yMaxFull = e; }));
     }
+    if (!Number.isFinite(yMinFull)) { yMinFull = -4; yMaxFull = 4; }
     const ySpan = Math.max(0.5, yMaxFull - yMinFull);
     yMinFull -= 0.12 * ySpan; yMaxFull += 0.12 * ySpan;
 
@@ -2813,8 +2818,9 @@
         drawGridLine(ctx, padL, py, padL + plotW, py);
         ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(yv, 1), padL - 7, py);
       });
-      tbBands.ticks.forEach(tk => {
-        const px = mapX(tk.s); if (px < padL - 1 || px > padL + plotW + 1) return;
+      ticks.forEach(tk => {
+        const sx = tk.s != null ? tk.s : (tk.x != null ? tk.x : 0);
+        const px = mapX(sx); if (px < padL - 1 || px > padL + plotW + 1) return;
         ctx.save(); ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 0.9; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke(); ctx.restore();
         ctx.fillStyle = PLOT_STYLE.ink; ctx.font = `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`;
@@ -2831,9 +2837,10 @@
       }
       // TB bands (Solid Teal)
       ctx.strokeStyle = "#0f766e"; ctx.lineWidth = PLOT_STYLE.lineW + 0.1;
-      tbBands.bands.forEach(Eb => {
+      tbRows.forEach(Eb => {
         ctx.beginPath();
-        for (let ik = 0; ik < kDist.length; ik++) {
+        const nk = Math.min(kDist.length, Eb.length);
+        for (let ik = 0; ik < nk; ik++) {
           const px = mapX(kDist[ik]), py = mapY(Eb[ik] + shift);
           if (ik === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         }
