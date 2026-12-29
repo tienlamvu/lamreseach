@@ -864,7 +864,7 @@
     return ATOMIC_TB_DB[norm] || { Z: 14, rCov: 1.25, es: -11.0, ep: -5.5, ed: -7.0, rd: 0.9, soc: 0.05, zVal: 4, def: "p" };
   }
 
-  function computeHarrisonSK(elA, elB, dist, skScale = 1.0, skOverrides = null) {
+  function computeHarrisonSK(elA, elB, dist, skScale = 1.0, skOverrides = null, channelScales = null) {
     const A = getAtomicTB(elA), B = getAtomicTB(elB);
     const d = Math.max(0.85, Number(dist) || 2.5);
     const h2m = 7.619964; // hbar^2 / m_0 in eV * A^2
@@ -873,23 +873,27 @@
     const invD35A = h2m * Math.pow(rdA, 1.5) / Math.pow(d, 3.5);
     const invD35B = h2m * Math.pow(rdB, 1.5) / Math.pow(d, 3.5);
     const invD5 = h2m * Math.pow(rdA * rdB, 1.5) / Math.pow(d, 5.0);
+    const cs = channelScales || {};
+    const ppS = Number.isFinite(cs.pp) ? cs.pp : 1.0;
+    const pdS = Number.isFinite(cs.pd) ? cs.pd : 1.0;
+    const ddS = Number.isFinite(cs.dd) ? cs.dd : 1.0;
     // Clamp magnitudes gently for very short bonds so arbitrary unrelaxed inputs never blow up
     const cap = (v, lim = 6.5) => Math.max(-lim, Math.min(lim, v * skScale));
     const sk = {
-      Vss_s: cap(-1.40 * invD2),
-      Vsp_s: cap(+1.84 * invD2),
-      Vps_s: cap(+1.84 * invD2),
-      Vpp_s: cap(+3.24 * invD2),
-      Vpp_p: cap(-0.81 * invD2),
-      Vsd_s: cap(-3.16 * invD35B),
-      Vds_s: cap(-3.16 * invD35A),
-      Vpd_s: cap(-2.95 * invD35B),
-      Vpd_p: cap(+1.36 * invD35B),
-      Vdp_s: cap(-2.95 * invD35A),
-      Vdp_p: cap(+1.36 * invD35A),
-      Vdd_s: cap(-16.2 * invD5, 4.0),
-      Vdd_p: cap(+8.75 * invD5, 3.0),
-      Vdd_d: cap(-1.62 * invD5, 1.8)
+      Vss_s: cap(-1.40 * invD2 * ppS),
+      Vsp_s: cap(+1.84 * invD2 * ppS),
+      Vps_s: cap(+1.84 * invD2 * ppS),
+      Vpp_s: cap(+3.24 * invD2 * ppS),
+      Vpp_p: cap(-0.81 * invD2 * ppS),
+      Vsd_s: cap(-3.16 * invD35B * pdS),
+      Vds_s: cap(-3.16 * invD35A * pdS),
+      Vpd_s: cap(-2.95 * invD35B * pdS),
+      Vpd_p: cap(+1.36 * invD35B * pdS),
+      Vdp_s: cap(-2.95 * invD35A * pdS),
+      Vdp_p: cap(+1.36 * invD35A * pdS),
+      Vdd_s: cap(-16.2 * invD5 * ddS, 4.5),
+      Vdd_p: cap(+8.75 * invD5 * ddS, 3.5),
+      Vdd_d: cap(-1.62 * invD5 * ddS, 2.0)
     };
     if (skOverrides && typeof skOverrides === "object") {
       Object.keys(skOverrides).forEach(k => {
@@ -897,6 +901,129 @@
       });
     }
     return sk;
+  }
+
+  // ---- Intelligent Crystal Fingerprint & Material Family Classifier ----
+  function classifyCrystalStructure(struct, dftMeta = {}) {
+    const P = global.TB_PHYSICS;
+    const A = struct.lattice;
+    const atoms = struct.atoms || [];
+    const counts = {};
+    atoms.forEach(a => {
+      const el = String(a.el || a.element || "X").replace(/[^A-Za-z]/g, "");
+      const sym = el ? el[0].toUpperCase() + el.slice(1).toLowerCase() : "X";
+      counts[sym] = (counts[sym] || 0) + 1;
+    });
+    const CHEM_RANK = (sym) => {
+      if (["F","Cl","Br","I","At"].includes(sym)) return 500 + getAtomicTB(sym).Z;
+      if (["O","S","Se","Te","Po"].includes(sym)) return 400 + getAtomicTB(sym).Z;
+      if (["N","P","As","Sb","Bi"].includes(sym)) return 300 + getAtomicTB(sym).Z;
+      if (["B","Al","Ga","In","Tl","C","Si","Ge","Sn","Pb"].includes(sym)) return 200 + getAtomicTB(sym).Z;
+      return 100 + getAtomicTB(sym).Z;
+    };
+    const species = Object.keys(counts).sort((a, b) => CHEM_RANK(a) - CHEM_RANK(b));
+    const gcd = (x, y) => (y === 0 ? x : gcd(y, x % y));
+    const allCounts = Object.values(counts);
+    const g = allCounts.reduce((acc, v) => gcd(acc, v), allCounts[0] || 1) || 1;
+    const formulaFull = species.map(s => `${s}${counts[s] > 1 ? counts[s] : ""}`).join("");
+    const formulaReduced = species.map(s => `${s}${counts[s] / g > 1 ? counts[s] / g : ""}`).join("");
+
+    const aLen = P.vNorm(A[0]), bLen = P.vNorm(A[1]), cLen = P.vNorm(A[2]);
+    const cosGam = P.vDot(A[0], A[1]) / ((aLen * bLen) || 1);
+    const gamDeg = Math.acos(Math.max(-1, Math.min(1, cosGam))) * 180 / Math.PI;
+    const { dim, kPath } = detectDimAndKPath(A, atoms);
+
+    // Vacuum thickness & Janus mirror-symmetry check along z for 2D materials
+    let zMin = Infinity, zMax = -Infinity, topEl = "", botEl = "";
+    atoms.forEach(a => {
+      const fz = ((a.frac?.[2] ?? 0) % 1 + 1) % 1;
+      const zCart = fz * cLen;
+      if (zCart < zMin) { zMin = zCart; botEl = a.el || ""; }
+      if (zCart > zMax) { zMax = zCart; topEl = a.el || ""; }
+    });
+    const vacuumA = dim === 2 ? Math.max(0, cLen - (zMax - zMin)) : 0;
+    const isJanus = dim === 2 && atoms.length >= 3 && topEl && botEl && topEl !== botEl && (zMax - zMin) > 1.2;
+
+    const isHex = Math.abs(aLen - bLen) / Math.max(aLen, bLen, 1e-6) < 0.08 && (Math.abs(gamDeg - 60) < 6 || Math.abs(gamDeg - 120) < 6);
+    const isSquare = Math.abs(aLen - bLen) / Math.max(aLen, bLen, 1e-6) < 0.06 && Math.abs(gamDeg - 90) < 5;
+    const bravais = dim === 1 ? "1D Chain"
+      : isHex ? `Hexagonal (${Math.round(gamDeg)}°)`
+      : isSquare ? (dim === 3 && Math.abs(aLen - cLen) / Math.max(aLen, 1e-6) < 0.06 ? "Cubic" : "Square / Tetragonal")
+      : Math.abs(gamDeg - 90) < 5 ? "Orthorhombic / Rectangular" : "Oblique / Triclinic";
+
+    const TM_SET = new Set(["Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Y","Zr","Nb","Mo","Ru","Rh","Pd","Hf","Ta","W","Re","Ir","Pt"]);
+    const CHALC_SET = new Set(["S","Se","Te"]);
+    const PNICT_SET = new Set(["N","P","As","Sb","Bi"]);
+    const MAG_SET = new Set(["Fe","Co","Ni","Mn","Cr","V"]);
+
+    const tmList = species.filter(s => TM_SET.has(s));
+    const chalcList = species.filter(s => CHALC_SET.has(s));
+    const pnictList = species.filter(s => PNICT_SET.has(s));
+    const maxSoc = Math.max(...species.map(s => getAtomicTB(s).soc), 0);
+    const hasHeavySOC = maxSoc >= 0.07;
+    const hasMagnetic = species.some(s => MAG_SET.has(s)) || Boolean(dftMeta.isSpinPolarized);
+
+    // Identify crystal family & best TB strategies
+    let family = "UNIVERSAL_CRYSTAL";
+    let familyLabel = `${dim}D ${bravais} Crystal`;
+    let recommendedMethod = "universal_sk";
+    let recommendedBasis = "auto";
+    let recommendedPresetKey = null;
+    const availableMethods = [
+      { id: "universal_sk", label: "Universal Harrison SK (Full Crystal)" },
+      { id: "frontier_sk",  label: "Frontier Minimal SK (Fast Near-EF)" }
+    ];
+
+    if (dim === 2 && isHex && atoms.length === 3 && tmList.length === 1 && chalcList.length >= 1) {
+      if (chalcList.length === 1 && ["Mo","W"].includes(tmList[0]) && ["S","Se"].includes(chalcList[0])) {
+        family = "2H_TMD";
+        familyLabel = `2H-${tmList[0]}${chalcList[0]}₂ Monolayer TMD`;
+        recommendedPresetKey = `${tmList[0]}${chalcList[0]}2`;
+        availableMethods.unshift({ id: "effective_tmd", label: `3-Band d-Orbital + SOC (${tmList[0]} d)` });
+      } else {
+        family = "JANUS_TMD";
+        familyLabel = `2D Janus ${formulaReduced} Monolayer (Broken Mirror)`;
+        recommendedPresetKey = tmList[0] === "W" ? "WS2" : "MoS2";
+        availableMethods.push({ id: "effective_tmd", label: `Effective 3-Band d + SOC + Rashba` });
+      }
+    } else if (dim === 2 && isHex && atoms.length >= 6 && atoms.length <= 8 && tmList.length === 1 && (species.includes("Si") || species.includes("Ge")) && pnictList.length >= 1) {
+      family = "MA2Z4";
+      familyLabel = isJanus ? `2D Janus Septuple-Layer ${formulaFull}` : `2D Septuple-Layer MA₂Z₄ (${formulaFull})`;
+      recommendedPresetKey = tmList[0] === "W" ? "WS2" : "MoS2";
+      availableMethods.push({ id: "effective_tmd", label: `Effective 3-Band ${tmList[0]}-d + SOC` });
+    } else if (dim === 2 && isHex && atoms.length === 2 && (formulaFull === "C2" || formulaFull === "BN" || formulaFull === "Si2" || formulaFull === "Ge2")) {
+      family = "HONEYCOMB_2D";
+      familyLabel = formulaFull === "C2" ? "2D Graphene Honeycomb" : formulaFull === "BN" ? "2D Hexagonal BN" : `2D Buckled ${formulaFull}`;
+      availableMethods.unshift({ id: "effective_honeycomb", label: "Honeycomb pz Dirac/Gapped TB" });
+    } else if (dim === 3 && atoms.length <= 8 && (formulaReduced === "Si" || formulaReduced === "Ge" || formulaReduced === "GaAs" || formulaReduced === "AsGa")) {
+      family = "ZINCBLENDE_DIAMOND_3D";
+      familyLabel = `3D Tetrahedral ${formulaReduced} Semiconductor`;
+      availableMethods.push({ id: "effective_zb", label: "10-Band Vogl sp³s* Zincblende" });
+    } else if (dim === 3 && species.includes("O") && tmList.length >= 1 && atoms.length >= 4 && atoms.length <= 10) {
+      family = "PEROVSKITE_3D";
+      familyLabel = `3D Transition-Metal Oxide (${formulaFull})`;
+    } else if (dim === 2 && hasMagnetic) {
+      family = "MAGNETIC_2D";
+      familyLabel = `2D Magnetic ${formulaFull} Layer`;
+    }
+
+    const tags = [
+      `${dim}D ${bravais}`,
+      `${atoms.length} atoms`,
+      dim === 2 ? `${vacuumA.toFixed(1)} Å vac` : `a=${aLen.toFixed(2)} Å`
+    ];
+    if (isJanus) tags.push("Janus / Rashba");
+    if (hasHeavySOC) tags.push(`SOC λ≈${maxSoc.toFixed(2)} eV`);
+    if (hasMagnetic) tags.push("Spin-Polarized");
+
+    return {
+      formulaFull, formulaReduced, species, counts,
+      dim, bravais, aLen, bLen, cLen, gamDeg, vacuumA,
+      isHex, isJanus, hasHeavySOC, hasMagnetic, maxSoc,
+      family, familyLabel, tags,
+      recommendedMethod, recommendedBasis, recommendedPresetKey,
+      availableMethods, kPath
+    };
   }
 
   function guessSmartCutoff(struct) {
@@ -988,7 +1115,9 @@
     const speciesBasis = opts.speciesBasis || {}; // { Mo: "d3", S: "p", ... }
     const onsiteShift = opts.onsiteShift || {};   // { Mo: 0.0, S: 0.0, ... }
     const skScale = Number.isFinite(opts.skScale) ? Number(opts.skScale) : 1.0;
+    const channelScales = opts.channelScales || { pp: 1.0, pd: 1.0, dd: 1.0 };
     const skOverrides = opts.skOverrides || null;
+    const recognition = opts.recognition || classifyCrystalStructure(struct, opts.dftMeta || {});
 
     const { dim, kPath } = detectDimAndKPath(A, struct.atoms);
 
@@ -1071,7 +1200,7 @@
                 const key = `${i}_${j}_${rx}_${ry}_${rz}`;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const skParams = computeHarrisonSK(sites[i].species, sites[j].species, dist, skScale, skOverrides);
+                const skParams = computeHarrisonSK(sites[i].species, sites[j].species, dist, skScale, skOverrides, channelScales);
                 hoppings.push({
                   slaterKoster: true,
                   siteA: i, siteB: j, R: [rx, ry, rz],
@@ -1090,10 +1219,15 @@
     }
 
     const totalOrbs = sites.reduce((acc, s) => acc + s.orbitals.length, 0);
+    const rawLabel = (struct.comment || "").trim();
+    const displayName = !rawLabel ? (recognition.formulaFull || "Custom Crystal")
+      : rawLabel.toLowerCase().includes((recognition.formulaFull || "").toLowerCase()) ? rawLabel
+      : `${rawLabel} (${recognition.formulaFull})`;
     return {
       id: "custom_crystal",
       kind: "slater_koster",
-      name: `${struct.comment || struct.formula || "Custom Crystal"} (Universal SK)`,
+      tbMethod: opts.tbMethod || (basisMode === "minimal" ? "frontier_sk" : "universal_sk"),
+      name: displayName,
       dim,
       kPath,
       cutoff,
@@ -1102,6 +1236,8 @@
       speciesBasis: { ...resolvedBasis },
       onsiteShift: Object.fromEntries(uniqueSpecies.map(sp => [sp, Number(onsiteShift[sp]) || 0])),
       skScale,
+      channelScales: { pp: Number(channelScales.pp ?? 1), pd: Number(channelScales.pd ?? 1), dd: Number(channelScales.dd ?? 1) },
+      recognition,
       struct,
       spec: {
         dim,
@@ -1382,6 +1518,7 @@
     BASIS_PRESETS,
     getAtomicTB,
     computeHarrisonSK,
+    classifyCrystalStructure,
     guessSmartCutoff,
     detectDimAndKPath,
     getModelById,

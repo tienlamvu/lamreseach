@@ -5,7 +5,7 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=408", "tb_models.js?v=408");
+importScripts("tb_physics_core.js?v=410", "tb_models.js?v=410");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
@@ -38,6 +38,10 @@ self.onmessage = function (ev) {
       const buildSpecFn = (candMap) => {
         if (modelId === "custom_crystal" && customModel && customModel.struct) {
           const skScale = candMap.skScale != null ? candMap.skScale : (customModel.skScale || 1.0);
+          const channelScales = Object.assign({ pp: 1, pd: 1, dd: 1 }, customModel.channelScales || {});
+          if (candMap.ppScale != null) channelScales.pp = candMap.ppScale;
+          if (candMap.pdScale != null) channelScales.pd = candMap.pdScale;
+          if (candMap.ddScale != null) channelScales.dd = candMap.ddScale;
           const onsiteShift = Object.assign({}, customModel.onsiteShift || {});
           Object.keys(candMap).forEach(k => {
             if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k];
@@ -47,7 +51,8 @@ self.onmessage = function (ev) {
             basisMode: customModel.basisMode,
             speciesBasis: customModel.speciesBasis,
             onsiteShift,
-            skScale
+            skScale,
+            channelScales
           });
           return Object.assign({}, built.spec, extraPert || {});
         }

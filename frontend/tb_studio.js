@@ -93,6 +93,9 @@
     fitBusy: false,
     fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, selectedKeys: {} },
 
+    // Recognized Uploaded CASTEP/VASP Crystal & Multi-Method Context
+    uploadedCrystal: null, // { struct, recognition, dftKind, folderName, activeMethod, hasDftBands }
+
     // UI state
     formatOpen: false,
     kPathEditorOpen: false,
@@ -207,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=409");
+      _worker = new Worker("tb_worker.js?v=410");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -330,12 +333,15 @@
     return spec;
   }
 
-  function selectModel(modelId, customObj = null) {
+  function selectModel(modelId, customObj = null, opts = {}) {
     const M = global.TB_MODELS;
     if (global.TB_PLOTS) global.TB_PLOTS.resetAllZooms();
     STATE.pickedPoint = null;
     STATE.surfContourE = null;
     STATE.dosTargetNe = null;
+    STATE.bands = null;
+    STATE.surface = null;
+    STATE.dos = null;
     STATE.topo = null;
     STATE.topoOpts.nOcc = null;
     STATE.ribbon = null;
@@ -343,6 +349,15 @@
     STATE.fitRef = null;
     STATE.fitResult = null;
     STATE.fitOpts.selectedKeys = {};
+    STATE.pert.strain = { exx: 0, eyy: 0, ezz: 0, exy: 0 };
+    STATE.pert.lambdaSoc = 0;
+    STATE.pert.rashba = 0;
+    STATE.pert.magX = 0;
+    STATE.pert.magY = 0;
+    STATE.pert.magZ = 0;
+    STATE.pert.afm = false;
+    STATE.pert.efieldZ = 0;
+    STATE.pert.bzTesla = 0;
 
     if (modelId === "custom_crystal" && customObj) {
       STATE.modelId = "custom_crystal";
@@ -362,15 +377,6 @@
       STATE.params = M.getDefaultParamValues(m);
       STATE.kPath = m.defaultKPath.map(p => ({ label: p.label, k: [...p.k] }));
       STATE.pert.gauge = "atomic";
-      STATE.pert.strain = { exx: 0, eyy: 0, ezz: 0, exy: 0 };
-      STATE.pert.lambdaSoc = 0;
-      STATE.pert.rashba = 0;
-      STATE.pert.magX = 0;
-      STATE.pert.magY = 0;
-      STATE.pert.magZ = 0;
-      STATE.pert.afm = false;
-      STATE.pert.efieldZ = 0;
-      STATE.pert.bzTesla = 0;
       const probeSpec = m.build(STATE.params, {});
       STATE.pert.spinful = Boolean(probeSpec.spinful);
       STATE.bandColorMode = probeSpec.spinful ? "spinZ" : (m.id === "graphene_sp3" || m.id === "silicon_sp3s" ? "orbital" : "standard");
@@ -380,9 +386,13 @@
       STATE.inspectKFrac = [...kTick.k];
     }
 
-    renderSidebarDynamic();
-    renderSubTabStage();
-    scheduleSolve({ immediate: true, includeAll: true });
+    try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
+    if (!opts.skipSolve) {
+      renderSidebarDynamic();
+      renderKpis();
+      renderSubTabStage();
+      scheduleSolve({ immediate: true });
+    }
   }
 
   // ---- Auxiliary Phase 2 & Phase 3 Web Worker Dispatchers ----
@@ -472,12 +482,19 @@
 
   function getFittableParamSpecs() {
     if (STATE.modelId === "custom_crystal" && STATE.customModel && STATE.customModel.struct) {
-      const list = [{ key: "skScale", label: "Global SK Hopping Scale (×)", val: STATE.customModel.skScale || 1.0, min: 0.35, max: 2.2 }];
-      (STATE.customModel.speciesList || []).forEach(sp => {
+      const cm = STATE.customModel;
+      const cs = cm.channelScales || { pp: 1.0, pd: 1.0, dd: 1.0 };
+      const list = [{ key: "skScale", label: "Global SK Scale (×)", val: cm.skScale || 1.0, min: 0.35, max: 2.4 }];
+      const hasD = (cm.speciesList || []).some(sp => ["d3", "d5", "spd"].includes(cm.speciesBasis?.[sp]));
+      const hasP = (cm.speciesList || []).some(sp => ["pz", "p", "sp3", "spd"].includes(cm.speciesBasis?.[sp]));
+      if (hasP) list.push({ key: "ppScale", label: "p–p / s–p Hopping Scale (×)", val: cs.pp ?? 1.0, min: 0.3, max: 2.5 });
+      if (hasD && hasP) list.push({ key: "pdScale", label: "p–d Hybridization Scale (×)", val: cs.pd ?? 1.0, min: 0.3, max: 2.5 });
+      if (hasD) list.push({ key: "ddScale", label: "d–d Hopping Scale (×)", val: cs.dd ?? 1.0, min: 0.3, max: 2.5 });
+      (cm.speciesList || []).forEach(sp => {
         list.push({
           key: `onsite_${sp}`,
           label: `On-site shift Δε(${sp}) (eV)`,
-          val: Number(STATE.customModel.onsiteShift?.[sp]) || 0,
+          val: Number(cm.onsiteShift?.[sp]) || 0,
           min: -4.0,
           max: 4.0
         });
@@ -528,7 +545,8 @@
         basisMode: STATE.customModel.basisMode,
         speciesBasis: STATE.customModel.speciesBasis,
         onsiteShift: STATE.customModel.onsiteShift,
-        skScale: STATE.customModel.skScale
+        skScale: STATE.customModel.skScale,
+        channelScales: STATE.customModel.channelScales || { pp: 1, pd: 1, dd: 1 }
       } : null,
       fitParams,
       refKsFrac: STATE.fitRef.ksFrac,
@@ -553,11 +571,15 @@
           const buildSpecFn = (candMap) => {
             if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
               const skScale = candMap.skScale != null ? candMap.skScale : (STATE.customModel.skScale || 1.0);
+              const channelScales = Object.assign({ pp: 1.0, pd: 1.0, dd: 1.0 }, STATE.customModel.channelScales || {});
+              if (candMap.ppScale != null) channelScales.pp = candMap.ppScale;
+              if (candMap.pdScale != null) channelScales.pd = candMap.pdScale;
+              if (candMap.ddScale != null) channelScales.dd = candMap.ddScale;
               const onsiteShift = Object.assign({}, STATE.customModel.onsiteShift || {});
               Object.keys(candMap).forEach(k => { if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k]; });
               const built = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
                 cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
-                speciesBasis: STATE.customModel.speciesBasis, onsiteShift, skScale
+                speciesBasis: STATE.customModel.speciesBasis, onsiteShift, skScale, channelScales
               });
               return Object.assign({}, built.spec, extraPert);
             }
@@ -565,8 +587,13 @@
             return m.build(Object.assign({}, STATE.params, candMap), extraPert);
           };
           const res = global.TB_PHYSICS.runParameterFit(buildSpecFn, fitOpts);
-          const fittedBands = global.TB_PHYSICS.computeBandPath(buildSpecFn(res.fittedParams), STATE.kPath, STATE.nPerSeg);
-          STATE.fitResult = { ...res, fittedBands };
+          const fittedSpec = buildSpecFn(res.fittedParams);
+          const fittedBands = global.TB_PHYSICS.computeBandPath(fittedSpec, STATE.kPath, STATE.nPerSeg);
+          let fittedOnRefKs = null;
+          if (Array.isArray(fitOpts.refKsFrac) && fitOpts.refKsFrac.length) {
+            fittedOnRefKs = global.TB_PHYSICS.evalBandEnergiesAtFracKs(fittedSpec, fitOpts.refKsFrac).map(a => Array.from(a));
+          }
+          STATE.fitResult = { ...res, fittedBands, fittedOnRefKs };
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
           STATE.fitBusy = false;
           if (STATE.activeSubTab === "fit") drawFitCanvases();
@@ -588,11 +615,14 @@
         return;
       }
 
-      const wantSurface = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos" || !STATE.surface);
-      const wantDos = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos" || STATE.splitDos || !STATE.dos);
-      const surfaceOpts = wantSurface ? { nGrid: STATE.surfNGrid, bandIdx: STATE.surfBandIdx } : null;
+      const wantSurface = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos");
+      const wantDos = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos" || (STATE.activeSubTab === "bands" && STATE.splitDos) || !STATE.dos);
+      const surfaceOpts = wantSurface ? { nGrid: STATE.compiled.N >= 16 ? Math.min(26, STATE.surfNGrid) : STATE.surfNGrid, bandIdx: STATE.surfBandIdx } : null;
+      const dosMeshEff = STATE.compiled.dim === 1 ? 180
+        : STATE.compiled.dim === 3 ? Math.min(14, STATE.dosMesh)
+        : (STATE.compiled.N >= 16 ? Math.min(18, STATE.dosMesh) : STATE.dosMesh);
       const dosOpts = wantDos ? {
-        mesh: STATE.compiled.dim === 1 ? 180 : STATE.compiled.dim === 3 ? Math.min(14, STATE.dosMesh) : STATE.dosMesh,
+        mesh: dosMeshEff,
         sigma: STATE.dosSigma,
         broadening: STATE.dosBroaden,
         targetElectrons: STATE.dosTargetNe
@@ -911,16 +941,21 @@
         </div>
 
         <div class="castep-header-actions">
-          <input type="file" id="tb-file-struct" accept=".cif,.vasp,.poscar,.contcar,.cell,.xyz,.dat,.txt,*" style="display:none" />
+          <input type="file" id="tb-file-struct" accept=".cif,.vasp,.poscar,.contcar,.cell,.xyz,.dat,.json,.txt,*" style="display:none" />
           <input type="file" id="tb-folder-dft" webkitdirectory directory multiple style="display:none" />
           <input type="file" id="tb-file-json" accept=".json" style="display:none" />
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Build universal TB model from Crystal Library, Active VaspAn, Active CastAn, or Scratch Template">💎 Any Crystal / Template</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-folder" title="Manually pick a CASTEP or VASP calculation folder (imports crystal + DFT bands automatically)">📁 Import CASTEP / VASP Folder</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ, or Wannier90 *_hr.dat">📂 Crystal / *_hr.dat</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-json" title="Import saved Tight-Binding Model JSON">📥 JSON</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-json" title="Save current model & parameters as JSON">💾 JSON</button>
-          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-w90" title="Export active Tight-Binding model in standard Wannier90 (*_hr.dat) format">📄 *_hr.dat</button>
-          <button type="button" class="btn btn-primary btn-sm castep-action-btn" id="tb-btn-export-py" title="Export standalone NumPy + Matplotlib Python script">🐍 Python (.py)</button>
+          <button type="button" class="btn btn-primary btn-sm castep-action-btn" id="tb-btn-import-folder" title="Upload a CASTEP or VASP calculation folder — auto-recognizes crystal, builds TB model & loads DFT bands across all 7 tabs">📁 Import CASTEP / VASP Folder</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-from-lib" title="Pull active CastAn / VaspAn crystal, Crystal Library, or Scratch Template">💎 Library &amp; Active DFT</button>
+          <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-import-struct" title="Import single POSCAR, CONTCAR, CIF, CASTEP .cell, XYZ, Wannier90 *_hr.dat, or Model JSON">📂 Crystal / *_hr.dat</button>
+          <div class="tb-export-wrap">
+            <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-menu" aria-haspopup="true" aria-expanded="false">💾 Export ▾</button>
+            <div class="tb-export-menu" id="tb-export-menu">
+              <button type="button" class="tb-export-item" id="tb-btn-export-w90">📄 Export Wannier90 (*_hr.dat)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-py">🐍 Export Python Script (.py)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-json">💾 Save TB Model (.json)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-import-json">📥 Load Saved Model (.json)</button>
+            </div>
+          </div>
         </div>
 
         <div id="tb-lib-picker-bar" class="tb-lib-bar" style="display:none;"></div>
@@ -928,6 +963,9 @@
 
       <!-- 4 KPI Telemetry Cards (Identical to CastAn & VaspAn) -->
       <div class="castep-kpi-grid" id="tb-kpi-grid"></div>
+
+      <!-- Smart Auto-Recognized DFT Material Banner (Visible when a CASTEP/VASP/Custom Crystal is Active) -->
+      <div id="tb-recognized-banner" style="display:none;"></div>
 
       <!-- Main Full-Page 2-Column Workbench (Identical to CastAn & VaspAn) -->
       <div class="castep-studio-workbench">
@@ -1252,7 +1290,22 @@
       await importDftCalculationFolder(files, mode);
     });
     document.getElementById("tb-btn-import-struct")?.addEventListener("click", () => document.getElementById("tb-file-struct")?.click());
-    document.getElementById("tb-btn-import-json")?.addEventListener("click", () => document.getElementById("tb-file-json")?.click());
+    const expBtn = document.getElementById("tb-btn-export-menu");
+    const expMenu = document.getElementById("tb-export-menu");
+    if (expBtn && expMenu) {
+      expBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const open = !expMenu.classList.contains("open");
+        expMenu.classList.toggle("open", open);
+        expBtn.setAttribute("aria-expanded", String(open));
+      });
+      document.addEventListener("click", () => {
+        expMenu.classList.remove("open");
+        expBtn.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    document.getElementById("tb-btn-import-json")?.addEventListener("click", () => { expMenu?.classList.remove("open"); document.getElementById("tb-file-json")?.click(); });
 
     document.getElementById("tb-file-struct")?.addEventListener("change", (ev) => {
       const f = ev.target.files?.[0];
@@ -1269,13 +1322,16 @@
             notify(`Loaded Wannier90 Hamiltonian ${f.name} (${w90.numWann} Wannier functions, ${w90.nrpts} R-points).`, "success");
             return;
           }
+          if (lowName.endsWith(".json")) {
+            const parsed = JSON.parse(rawTxt);
+            if (parsed.spec && parsed.spec.lattice && parsed.spec.sites) {
+              selectModel("custom_crystal", { id: "custom_crystal", name: parsed.name || f.name.replace(/\.json$/i, ""), dim: parsed.spec.dim || 2, kPath: parsed.kPath || global.TB_MODELS.KPATHS.hex2d_valley, spec: parsed.spec });
+              notify(`Imported Tight-Binding JSON: ${f.name}`, "success");
+              return;
+            }
+          }
           const struct = parseStructureText(f.name, rawTxt);
-          const smartCut = global.TB_MODELS.guessSmartCutoff(struct);
-          STATE.customCutoff = smartCut;
-          const built = global.TB_MODELS.buildCustomModelFromStructure(struct, { cutoff: smartCut, basisMode: "auto" });
-          selectModel("custom_crystal", built);
-          switchSubTab("builder");
-          notify(`Built Universal SK TB model from ${f.name} (${built.spec.sites.length} sites, ${built.spec.hoppings.length} bonds, cutoff ${smartCut} Å).`, "success");
+          activateRecognizedCrystal(struct, { dftKind: lowName.endsWith(".cell") ? "CASTEP" : "Crystal", folderName: f.name.replace(/\.[^.]+$/, ""), targetTab: "builder" });
         } catch (err) {
           notify(`Import error: ${err.message}`, "error");
         }
@@ -1414,13 +1470,14 @@
           ? chosen.structObj
           : parseStructureText(chosen.fmt === "cif" ? "lib.cif" : "POSCAR", chosen.raw);
         if (!parsed.comment) parsed.comment = chosen.name;
-        const smartCut = global.TB_MODELS.guessSmartCutoff(parsed);
-        STATE.customCutoff = smartCut;
-        const built = global.TB_MODELS.buildCustomModelFromStructure(parsed, { cutoff: smartCut, basisMode });
-        selectModel("custom_crystal", built);
+        activateRecognizedCrystal(parsed, {
+          dftKind: chosen.id === "castep_active" ? "CastAn" : chosen.id === "vaspan_active" ? "VaspAn" : "Library",
+          folderName: parsed.comment,
+          basisMode,
+          targetTab: "bands"
+        });
         STATE.libPickerOpen = false;
         bar.style.display = "none";
-        notify(`Built Universal Harrison SK model for ${parsed.comment} (${built.spec.sites.length} atoms, ${built.spec.hoppings.length} bonds, cutoff ${smartCut} Å).`, "success");
       } catch (err) {
         notify(`Crystal build failed: ${err.message}`, "error");
       }
@@ -1473,8 +1530,15 @@
     host.querySelectorAll(".vaspan-run-card").forEach(card => {
       card.addEventListener("click", () => {
         const mid = card.dataset.mid;
-        if (mid === "custom_crystal" && STATE.customModel) selectModel("custom_crystal", STATE.customModel);
-        else selectModel(mid);
+        if (mid === "custom_crystal" && STATE.customModel) {
+          selectModel("custom_crystal", STATE.customModel);
+        } else {
+          if (STATE.uploadedCrystal) {
+            STATE.uploadedCrystal = null;
+            renderRecognizedBanner();
+          }
+          selectModel(mid);
+        }
       });
     });
     const actEl = host.querySelector(".vaspan-run-card.active");
@@ -1501,6 +1565,13 @@
     setSl("tb-rng-exx", "tb-val-exx", STATE.pert.strain.exx, `${STATE.pert.strain.exx.toFixed(1)}%`);
     setSl("tb-rng-eyy", "tb-val-eyy", STATE.pert.strain.eyy, `${STATE.pert.strain.eyy.toFixed(1)}%`);
     setSl("tb-rng-exy", "tb-val-exy", STATE.pert.strain.exy, `${STATE.pert.strain.exy.toFixed(1)}%`);
+    setSl("tb-rng-soc", "tb-val-soc", STATE.pert.lambdaSoc, STATE.pert.lambdaSoc.toFixed(2));
+    setSl("tb-rng-rashba", "tb-val-rashba", STATE.pert.rashba, STATE.pert.rashba.toFixed(2));
+    setSl("tb-rng-mz", "tb-val-mz", STATE.pert.magZ, STATE.pert.magZ.toFixed(2));
+    setSl("tb-rng-ez", "tb-val-ez", STATE.pert.efieldZ, STATE.pert.efieldZ.toFixed(2));
+    setSl("tb-rng-bz", "tb-val-bz", STATE.pert.bzTesla, String(STATE.pert.bzTesla));
+    const chkAfm = document.getElementById("tb-chk-afm");
+    if (chkAfm) chkAfm.checked = Boolean(STATE.pert.afm);
 
     if (STATE.modelId === "custom_crystal" && STATE.customModel) {
       const cm = STATE.customModel;
@@ -1566,7 +1637,10 @@
           basisMode: cm.basisMode,
           speciesBasis: overrideOpts.clearSpeciesBasis ? {} : cm.speciesBasis,
           onsiteShift: cm.onsiteShift,
-          skScale: cm.skScale
+          skScale: cm.skScale,
+          channelScales: cm.channelScales,
+          tbMethod: cm.tbMethod,
+          recognition: cm.recognition
         });
         STATE.customModel = rebuilt;
         if (refreshSb) renderSidebarDynamic();
@@ -1718,7 +1792,7 @@
     host.innerHTML = `
       <div class="castep-kpi-card">
         <div class="castep-kpi-label">🕸️ Active Tight-Binding Model</div>
-        <div class="castep-kpi-val">${fmtMathHtml(getActiveModelTitle())}</div>
+        <div class="castep-kpi-val">${STATE.modelId === "custom_crystal" ? esc(getActiveModelTitle()) : fmtMathHtml(getActiveModelTitle())}</div>
         <div class="castep-kpi-sub">${comp ? `${comp.dim}D · ${comp.N}×${comp.N} ${comp.spinful ? "Spinful" : "Spinless"} · ${comp.hasOverlap ? "Non-orthogonal S(k)" : "Orthogonal"}` : "Compiling..."}</div>
       </div>
       <div class="castep-kpi-card">
@@ -1790,7 +1864,7 @@
 
     const latCard = buildPlotCard(
       "tb-canvas-lattice",
-      STATE.latView.mode === "bz" ? "1st Brillouin Zone & k-Path" : "3D Real-Space Lattice & Hopping Bonds",
+      STATE.latView.mode === "bz" ? "1st BZ & k-Path" : "3D Lattice & Bonds",
       "tb-canvas tb-canvas-sm",
       `<div style="display:flex;gap:5px;margin-bottom:6px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="vaspan-subtab-btn ${STATE.latView.mode === "real" ? "active" : ""}" id="tb-lat-mode-real">Lattice &amp; Bonds</button>
@@ -2600,7 +2674,7 @@
 
     const mapCard = buildPlotCard(
       "tb-canvas-berry-map",
-      `(a) 2D BZ ${STATE.topoOpts.showSpinMap ? "Spin Berry Curvature Ω^{s}(k)" : "Berry Curvature Ω(k)"}`,
+      `(a) 2D ${STATE.topoOpts.showSpinMap ? "Spin Berry Ω^{s}(k)" : "Berry Curvature Ω(k)"}`,
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <label class="castep-chk-lbl" style="font-size:11px;"><input type="checkbox" id="tb-topo-asinh" ${STATE.topoOpts.asinhScale ? "checked" : ""} /> Asinh Contrast</label>
@@ -2612,7 +2686,7 @@
 
     const hallCard = buildPlotCard(
       "tb-canvas-hall",
-      STATE.topoOpts.rightMode === "hall" ? "(b) Intrinsic Hall Conductivity σ_{xy}(E_{F})" : "(b) 1D Berry Curvature Ω(k) Along k-Path",
+      STATE.topoOpts.rightMode === "hall" ? "(b) Hall σ_{xy}(E_{F})" : "(b) 1D Berry Ω(k) Path",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <button type="button" class="vaspan-subtab-btn ${STATE.topoOpts.rightMode === "hall" ? "active" : ""}" id="tb-topo-mode-hall" style="padding:3px 8px;font-size:11px;">Hall σ<sub>xy</sub>(E<sub>F</sub>)</button>
@@ -2715,7 +2789,7 @@
 
     const ribCard = buildPlotCard(
       "tb-canvas-ribbon",
-      dim === 1 ? `(a) 1D Open-Boundary Chain Spectrum (W = ${STATE.ribbonOpts.width})` : `(a) ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} Nanoribbon Bands (W = ${STATE.ribbonOpts.width})`,
+      dim === 1 ? `(a) 1D Chain (W=${STATE.ribbonOpts.width})` : `(a) ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} Ribbon (W=${STATE.ribbonOpts.width})`,
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <span>Red = ${dim === 1 ? "Left End" : "Top Edge"} · Blue = ${dim === 1 ? "Right End" : "Bottom Edge"} · Gray = Bulk</span>
@@ -2726,7 +2800,7 @@
 
     const profCard = buildPlotCard(
       "tb-canvas-edge-prof",
-      "(b) Real-Space Edge Localization |ψ(y)|^{2}",
+      "(b) Edge Profile |ψ(y)|^{2}",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <span id="tb-rib-state-info" class="tb-mono" style="font-size:11px;color:#334155;">Auto-highlighted strongest mid-gap edge mode</span>
@@ -2844,7 +2918,7 @@
   function renderOpticsTab(stage) {
     const specCard = buildPlotCard(
       "tb-canvas-optics",
-      "(a) Kubo–Greenwood Interband Optical Conductivity",
+      "(a) Optical Conductivity σ(ω)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "linear" ? "active" : ""}" id="tb-opt-lin" style="padding:3px 7px;font-size:11px;">Re σ<sub>xx</sub>/σ<sub>yy</sub></button>
@@ -2857,7 +2931,7 @@
 
     const cdCard = buildPlotCard(
       "tb-canvas-cd-map",
-      "(b) 2D BZ Valley Circular Dichroism η(k)",
+      "(b) Valley CD Map η(k)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
         <span>η(k) = (|P<sub>+</sub>|² − |P<sub>−</sub>|²) / (|P<sub>+</sub>|² + |P<sub>−</sub>|²) · Red = +100% σ<sub>+</sub>, Blue = −100% σ<sub>−</sub></span>
@@ -3178,6 +3252,8 @@
       kDist,
       ticks,
       ksFrac,
+      _rawBandsSpin0: bandsSpin0,
+      _rawBandsSpin1: bandsSpin1,
       refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
       folderStruct: extraMeta.folderStruct || null
     };
@@ -3225,6 +3301,8 @@
         label: `${label} (${selected.length}/${vb.nb || vb.bandsUp.length} bands × ${ksFrac.length} k-pts)`,
         exactKsFrac: true,
         kDist, ticks, ksFrac,
+        _rawBandsSpin0: vb.bandsUp,
+        _rawBandsSpin1: vb.bandsDn,
         refBands: selected.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies })),
         folderStruct: extraMeta.folderStruct || null
       };
@@ -3272,12 +3350,159 @@
     return { ispin, nk: kpts.length, nb, efermi, kpts, bandsUp, bandsDn };
   }
 
+  // ==========================================================================
+  // Auto-Recognition & Multi-Method TB Synthesis for Any Uploaded Crystal
+  // ==========================================================================
+  function renderRecognizedBanner() {
+    const host = document.getElementById("tb-recognized-banner");
+    if (!host) return;
+    const uc = STATE.uploadedCrystal;
+    if (!uc || !uc.recognition) {
+      host.style.display = "none";
+      host.innerHTML = "";
+      return;
+    }
+    const r = uc.recognition;
+    const methodOpts = (r.availableMethods || []).map(m =>
+      `<option value="${esc(m.id)}" ${uc.activeMethod === m.id ? "selected" : ""}>${esc(m.label)}</option>`
+    ).join("");
+    const chipsHtml = (r.tags || []).map(t => `<span class="tb-recog-chip">${esc(t)}</span>`).join("") +
+      (STATE.fitRef ? `<span class="tb-recog-chip tb-recog-chip-accent">📊 DFT Bands Loaded</span>` : "");
+
+    host.style.display = "block";
+    host.innerHTML = `
+      <div class="tb-recog-banner">
+        <div class="tb-recog-main">
+          <span class="tb-recog-title">🔬 Recognized (${esc(uc.dftKind || "DFT")}): ${fmtMathHtml(r.familyLabel)}</span>
+          ${chipsHtml}
+        </div>
+        <div class="tb-recog-actions">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:#334155;">
+            TB Method:
+            <select id="tb-recog-method-sel" class="castep-input" style="width:auto;padding:2px 7px;font-size:11.5px;">${methodOpts}</select>
+          </label>
+          ${r.hasHeavySOC && !STATE.pert.spinful
+            ? `<button type="button" class="btn btn-outline btn-sm" id="tb-recog-enable-soc" title="Enable spinful atomic SOC (and Janus Rashba if applicable)">⚡ Enable SOC</button>`
+            : ""}
+          ${STATE.fitRef && STATE.activeSubTab !== "fit"
+            ? `<button type="button" class="btn btn-primary btn-sm" id="tb-recog-goto-fit">🎯 Fit to DFT</button>`
+            : ""}
+          <button type="button" class="vp-mini-btn" id="tb-recog-dismiss" title="Dismiss banner">✕</button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("tb-recog-method-sel")?.addEventListener("change", (e) => {
+      applyRecognizedTbMethod(e.target.value);
+    });
+    document.getElementById("tb-recog-enable-soc")?.addEventListener("click", () => {
+      STATE.pert.spinful = true;
+      STATE.pert.lambdaSoc = Number(Math.min(0.35, r.maxSoc || 0.08).toFixed(3));
+      if (r.isJanus) STATE.pert.rashba = 0.04;
+      const chk = document.getElementById("tb-chk-spinful");
+      if (chk) chk.checked = true;
+      const sl = document.getElementById("tb-rng-soc");
+      if (sl) { sl.value = String(STATE.pert.lambdaSoc); document.getElementById("tb-val-soc").textContent = STATE.pert.lambdaSoc.toFixed(2); }
+      if (r.isJanus) {
+        const rs = document.getElementById("tb-rng-rashba");
+        if (rs) { rs.value = "0.04"; document.getElementById("tb-val-rashba").textContent = "0.04"; }
+      }
+      renderRecognizedBanner();
+      scheduleSolve({ immediate: true, includeAll: true });
+      notify(`⚡ Enabled spinful SOC (λSO = ${STATE.pert.lambdaSoc} eV${r.isJanus ? ", Janus αR = 0.04 eV" : ""}) for ${r.formulaFull}!`, "success");
+    });
+    document.getElementById("tb-recog-goto-fit")?.addEventListener("click", () => switchSubTab("fit"));
+    document.getElementById("tb-recog-dismiss")?.addEventListener("click", () => {
+      STATE.uploadedCrystal = null;
+      renderRecognizedBanner();
+    });
+  }
+
+  function applyRecognizedTbMethod(methodId, opts = {}) {
+    const uc = STATE.uploadedCrystal;
+    if (!uc || !uc.struct) return;
+    const M = global.TB_MODELS;
+    const r = uc.recognition;
+    const savedFitRef = opts.fitRef !== undefined ? opts.fitRef : STATE.fitRef;
+    const keepTab = opts.targetTab || STATE.activeSubTab;
+    uc.activeMethod = methodId;
+
+    if (methodId === "effective_tmd") {
+      selectModel("tmd_3band", null, { skipSolve: true });
+      if (r.recommendedPresetKey && M.TMD_PRESETS[r.recommendedPresetKey]) {
+        STATE.params.material = r.recommendedPresetKey;
+        STATE.params.lambdaSoc = M.TMD_PRESETS[r.recommendedPresetKey].lambdaSoc;
+      }
+      if (r.isJanus) STATE.params.rashba = 0.035;
+      if (r.hasMagnetic) STATE.params.magZ = 0.05;
+    } else if (methodId === "effective_honeycomb") {
+      selectModel("graphene_pz", null, { skipSolve: true });
+      STATE.params.a = Number(r.aLen.toFixed(3));
+      if (r.formulaFull === "BN") STATE.params.delta = 2.20;
+    } else if (methodId === "effective_zb") {
+      selectModel("silicon_sp3s", null, { skipSolve: true });
+      STATE.params.crystal = r.species.includes("Ga") ? "GaAs" : "Si";
+    } else {
+      const smartCut = opts.cutoff || M.guessSmartCutoff(uc.struct);
+      STATE.customCutoff = smartCut;
+      const basisMode = opts.basisMode || (methodId === "frontier_sk" ? "minimal" : "auto");
+      const built = M.buildCustomModelFromStructure(uc.struct, {
+        cutoff: smartCut,
+        basisMode,
+        tbMethod: methodId,
+        recognition: r
+      });
+      selectModel("custom_crystal", built, { skipSolve: true });
+    }
+
+    // Preserve DFT reference bands & adopt exact DFT k-path ticks if available
+    if (savedFitRef) {
+      STATE.fitRef = savedFitRef;
+      STATE.fitResult = null;
+      if (savedFitRef.ticks?.length >= 2 && savedFitRef.ticks.every(t => Array.isArray(t.k))) {
+        STATE.kPath = savedFitRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
+      }
+      // Re-select reference bands matching the newly activated TB basis dimension N
+      if (savedFitRef._rawBandsSpin0?.length) {
+        const tbN = STATE.compiled?.N || (STATE.modelId === "custom_crystal" ? STATE.customModel.spec.sites.reduce((a, s) => a + s.orbitals.length, 0) : 6);
+        const sel = selectBandsNearFermi(savedFitRef._rawBandsSpin0, tbN, STATE.pert.spinful ? savedFitRef._rawBandsSpin1 : null);
+        STATE.fitRef.refBands = sel.map((energies, bIdx) => ({ tbBandIdx: bIdx, energies }));
+      }
+    }
+
+    try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
+    renderSidebarDynamic();
+    renderKpis();
+    renderRecognizedBanner();
+    switchSubTab(keepTab);
+    scheduleSolve({ immediate: true });
+  }
+
+  function activateRecognizedCrystal(struct, opts = {}) {
+    const M = global.TB_MODELS;
+    const recognition = M.classifyCrystalStructure(struct, opts.dftMeta || {});
+    const chosenMethod = opts.method || recognition.recommendedMethod || "universal_sk";
+    STATE.uploadedCrystal = {
+      struct,
+      recognition,
+      dftKind: opts.dftKind || "DFT",
+      folderName: opts.folderName || struct.comment || recognition.formulaFull,
+      activeMethod: chosenMethod,
+      hasDftBands: Boolean(opts.fitRef)
+    };
+    applyRecognizedTbMethod(chosenMethod, {
+      fitRef: opts.fitRef || null,
+      basisMode: opts.basisMode,
+      targetTab: opts.targetTab || (opts.fitRef ? "fit" : "bands")
+    });
+    notify(`🔬 Recognized ${recognition.familyLabel} (${recognition.tags.join(" · ")}) — TB model ready across all 7 tabs!`, "success");
+  }
+
   async function importDftCalculationFolder(files, targetMode = "full") {
     try {
       const firstPath = files[0]?.webkitRelativePath || files[0]?.name || "DFT_Folder";
       const folderName = firstPath.includes("/") ? firstPath.split("/")[0] : firstPath.replace(/\.[^.]+$/, "");
 
-      // Categorize files cleanly (prefer shallowest path depth for main calculation files)
       const byDepth = [...files].sort((a, b) => {
         const da = (a.webkitRelativePath || a.name).split("/").length;
         const db = (b.webkitRelativePath || b.name).split("/").length;
@@ -3285,10 +3510,12 @@
       });
       const findFile = (pred) => byDepth.find(f => pred(f.name.toLowerCase(), (f.webkitRelativePath || f.name).toLowerCase()));
 
-      // Check Wannier90 *_hr.dat first if full import
+      // 0. Check Wannier90 *_hr.dat directly
       const hrFile = findFile(n => n.endsWith("_hr.dat"));
-      if (hrFile && targetMode === "full") {
+      if (hrFile) {
         const w90 = global.TB_MODELS.parseWannier90HR(hrFile.name, await hrFile.text());
+        STATE.uploadedCrystal = null;
+        renderRecognizedBanner();
         selectModel("custom_crystal", w90);
         switchSubTab("bands");
         notify(`📁 Loaded Wannier90 folder "${folderName}" (${hrFile.name}: ${w90.numWann} orbitals, ${w90.nrpts} R-pts).`, "success");
@@ -3327,20 +3554,15 @@
       const doscarFile = findFile(n => n === "doscar");
       const outcarFile = findFile(n => n === "outcar");
 
-      let dftKind = eigenvalFile || (structFile && /poscar|contcar|vasp/i.test(structFile.name)) ? "VASP" : "CASTEP";
-      let builtCustom = null;
-      if (folderStruct && targetMode === "full") {
-        const smartCut = global.TB_MODELS.guessSmartCutoff(folderStruct);
-        STATE.customCutoff = smartCut;
-        builtCustom = global.TB_MODELS.buildCustomModelFromStructure(folderStruct, { cutoff: smartCut, basisMode: "auto" });
-        selectModel("custom_crystal", builtCustom);
-      }
-
+      const dftKind = eigenvalFile || (structFile && /poscar|contcar|vasp/i.test(structFile.name)) ? "VASP" : "CASTEP";
+      let isSpinPolarized = false;
       let fitRef = null;
+
       if (bandStrFile || dosBandsFile) {
         const bf = bandStrFile || dosBandsFile;
         const bObj = parseCastepBandsFallback(await bf.text());
         if (bObj) {
+          if ((bObj.ns || 1) >= 2) isSpinPolarized = true;
           fitRef = buildFitRefFromCastepBandsObj(bObj, `${dftKind}: ${folderName} (${bf.name})`, folderStruct?.lattice || null, { source: "castep_folder", folderStruct });
         }
       } else if (bandXcdFile && typeof global.parseCastepXcdXmlClient === "function") {
@@ -3359,33 +3581,31 @@
         }
         const kpTxt = kpointsFile ? await kpointsFile.text() : "";
         const vb = parseVaspEigenvalFallback(await eigenvalFile.text(), kpTxt, efermi, folderStruct?.lattice || null);
-        if (vb) fitRef = buildFitRefFromVaspEigenval(vb, `VASP: ${folderName} (EIGENVAL)`, folderStruct?.lattice || null, { source: "vasp_folder", folderStruct });
+        if (vb) {
+          if (vb.ispin === 2) isSpinPolarized = true;
+          fitRef = buildFitRefFromVaspEigenval(vb, `VASP: ${folderName} (EIGENVAL)`, folderStruct?.lattice || null, { source: "vasp_folder", folderStruct });
+        }
       }
 
-      if (!builtCustom && !fitRef) {
+      if (!folderStruct && !fitRef) {
         notify(`No readable CASTEP (.cell/.bands/.xcd) or VASP (POSCAR/CONTCAR/EIGENVAL) files found in "${folderName}".`, "warning");
         return;
       }
 
-      if (fitRef) {
+      // 3. Auto-Recognize Uploaded Crystal & Apply Optimal TB Model Across ALL 7 Tabs!
+      if (folderStruct) {
+        activateRecognizedCrystal(folderStruct, {
+          dftKind,
+          folderName,
+          dftMeta: { isSpinPolarized, dftKind, folderName },
+          fitRef,
+          targetTab: targetMode === "fit" || fitRef ? "fit" : "bands"
+        });
+      } else if (fitRef) {
         STATE.fitRef = fitRef;
         STATE.fitResult = null;
-        // If we built a brand-new custom crystal from this folder AND got exact DFT high-symmetry ticks, adopt that k-path!
-        if (builtCustom && fitRef.ticks?.length >= 2 && fitRef.ticks.every(t => Array.isArray(t.k))) {
-          STATE.kPath = fitRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
-          scheduleSolve({ immediate: true, includeAll: true });
-        }
-      }
-
-      if (targetMode === "fit" || (fitRef && !builtCustom)) {
         switchSubTab("fit");
-        notify(`📁 Imported ${fitRef.label} into DFT-to-TB Fitting! Click 'Run Web Worker Fit' to optimize.`, "success");
-      } else if (builtCustom && fitRef) {
-        switchSubTab("fit");
-        notify(`📁 Imported ${dftKind} folder "${folderName}": ${folderStruct.atoms.length} atoms (Universal SK TB) + ${fitRef.refBands.length} DFT bands ready for fitting!`, "success");
-      } else if (builtCustom) {
-        switchSubTab("builder");
-        notify(`📁 Built Universal SK TB model from ${dftKind} folder "${folderName}" (${folderStruct.atoms.length} atoms, ${builtCustom.spec.hoppings.length} bonds).`, "success");
+        notify(`📁 Imported ${fitRef.label} into DFT-to-TB Fitting!`, "success");
       }
     } catch (err) {
       notify(`Folder import error: ${err.message}`, "error");
@@ -3536,48 +3756,54 @@
 
     const overlayCard = buildPlotCard(
       "tb-canvas-fit-overlay",
-      "(a) DFT Reference (Dashed) vs Tight-Binding Fit (Solid)",
+      "(a) DFT vs TB Overlay",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${STATE.fitRef.source === "synthetic" ? fmtMathHtml(STATE.fitRef.label) : esc(STATE.fitRef.label)}` : "No reference loaded — click Pull CastAn/VaspAn, Import CASTEP/VASP Folder, or Upload .bands/EIGENVAL/CSV"}</span>
+        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${STATE.fitRef.source === "synthetic" ? fmtMathHtml(STATE.fitRef.label) : esc(STATE.fitRef.label)}` : "Import CASTEP/VASP folder, pull CastAn/VaspAn, or run ±20% test"}</span>
         <span id="tb-fit-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:700;"></span>
       </div>`,
-      `<div class="tb-readout-strip"><span>Shaded amber band = prioritized fitting window [E<sub>min</sub>, E<sub>max</sub>] • Drag Box-Zoom • Right-click Copy</span></div>`
+      `<div class="tb-readout-strip"><span>Shaded amber window = weighted energy region [E<sub>min</sub>, E<sub>max</sub>] • Box-Zoom • Right-click Copy</span></div>`
     );
 
     const convCard = buildPlotCard(
       "tb-canvas-fit-conv",
-      "(b) Nelder–Mead Optimizer Convergence (RMSE, meV)",
+      "(b) RMSE Convergence (meV)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evaluations` : "Multi-pass Nelder–Mead Simplex + Coordinate Polish in Web Worker"}</span>
+        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : "Nelder–Mead Simplex + Coordinate Polish (Web Worker)"}</span>
       </div>`,
       `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE across fitted bands</span></div>`
     );
 
     stage.innerHTML = `
-      <div class="tb-pane-controls">
-        <div class="tb-ctrl-group">
-          <input type="file" id="tb-fit-file" accept=".bands,.xcd,.csv,.tsv,.dat,.txt,*" style="display:none;" />
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-synth">⚡ Synthetic ±20% Benchmark</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-castep" title="Pull active DFT band structure directly from CastAn">📊 Pull CastAn Bands</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-vasp" title="Pull active DFT band structure directly from VaspAn">⚡ Pull VaspAn Bands</button>
-          <button type="button" class="btn btn-primary btn-sm" id="tb-fit-folder" title="Select a CASTEP or VASP calculation folder directly from your PC">📁 Import CASTEP / VASP Folder</button>
-          <button type="button" class="btn btn-outline btn-sm" id="tb-fit-upload" title="Upload CASTEP .bands, .xcd, VASP EIGENVAL, or CSV/DAT">📂 Upload .bands / EIGENVAL / CSV</button>
-          ${STATE.fitRef?.folderStruct && STATE.modelId !== "custom_crystal"
-            ? `<button type="button" class="btn btn-teal btn-sm" id="tb-fit-use-struct" title="Build Universal Harrison SK model from the imported CASTEP/VASP folder crystal">🧪 Use Folder Crystal as TB Model</button>`
+      <div class="tb-fit-toolbar">
+        <div class="tb-fit-toolbar-row">
+          <div class="tb-ctrl-group">
+            <input type="file" id="tb-fit-file" accept=".bands,.xcd,.csv,.tsv,.dat,.txt,*" style="display:none;" />
+            <button type="button" class="btn btn-primary btn-sm" id="tb-fit-folder" title="Select a CASTEP or VASP folder — auto-recognizes crystal, builds TB model & loads DFT bands">📁 CASTEP / VASP Folder</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tb-fit-castep" title="Pull active crystal & DFT bands from CastAn">📊 Pull CastAn</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tb-fit-vasp" title="Pull active crystal & DFT bands from VaspAn">⚡ Pull VaspAn</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tb-fit-upload" title="Upload CASTEP .bands, .xcd, VASP EIGENVAL, or CSV/DAT">📂 Band File</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tb-fit-synth" title="Perturb active model by ±20% to verify optimizer convergence">🧪 ±20% Test</button>
+          </div>
+          ${STATE.fitRef?.folderStruct && STATE.uploadedCrystal?.struct !== STATE.fitRef.folderStruct
+            ? `<button type="button" class="btn btn-teal btn-sm" id="tb-fit-use-struct">🔬 Auto-Build TB from DFT Crystal</button>`
             : ""}
         </div>
-        <div class="tb-ctrl-group">
-          <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
-          <label style="font-size:11.5px;font-weight:600;color:#475569;">Win:
-            <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:52px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:52px;" /> eV
-          </label>
-          <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
-            <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:56px;" />
-          </label>
-          <button type="button" class="btn btn-primary btn-sm" id="tb-fit-run">🚀 Run Web Worker Fit</button>
-          <button type="button" class="btn btn-teal btn-sm" id="tb-fit-apply" ${fRes ? "" : "disabled"}>✓ Apply Fitted Params</button>
+        <div class="tb-fit-toolbar-row">
+          <div class="tb-ctrl-group">
+            <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
+            <label style="font-size:11.5px;font-weight:600;color:#475569;">Window:
+              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:52px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:52px;" /> eV
+            </label>
+            <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
+              <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:54px;" />
+            </label>
+          </div>
+          <div class="tb-ctrl-group">
+            <button type="button" class="btn btn-primary btn-sm" id="tb-fit-run">🚀 Run Fit</button>
+            <button type="button" class="btn btn-teal btn-sm" id="tb-fit-apply" ${fRes ? "" : "disabled"}>✓ Apply Fit</button>
+          </div>
         </div>
       </div>
 
@@ -3604,18 +3830,12 @@
     document.getElementById("tb-fit-use-struct")?.addEventListener("click", () => {
       const fs = STATE.fitRef?.folderStruct;
       if (!fs) return;
-      const savedRef = STATE.fitRef;
-      const smartCut = global.TB_MODELS.guessSmartCutoff(fs);
-      STATE.customCutoff = smartCut;
-      const built = global.TB_MODELS.buildCustomModelFromStructure(fs, { cutoff: smartCut, basisMode: "auto" });
-      selectModel("custom_crystal", built);
-      STATE.fitRef = savedRef;
-      if (savedRef.ticks?.length >= 2 && savedRef.ticks.every(t => Array.isArray(t.k))) {
-        STATE.kPath = savedRef.ticks.map(t => ({ label: t.label, k: [...t.k] }));
-      }
-      switchSubTab("fit");
-      scheduleSolve({ immediate: true, includeAll: true });
-      notify(`🧪 Switched TB model to Universal SK crystal "${fs.comment}" (${fs.atoms.length} atoms) with DFT bands attached!`, "success");
+      activateRecognizedCrystal(fs, {
+        dftKind: STATE.fitRef.source?.includes("vasp") ? "VaspAn" : "CastAn",
+        folderName: fs.comment,
+        fitRef: STATE.fitRef,
+        targetTab: "fit"
+      });
     });
     document.getElementById("tb-fit-upload")?.addEventListener("click", () => document.getElementById("tb-fit-file")?.click());
     document.getElementById("tb-fit-file")?.addEventListener("change", (ev) => {
@@ -3642,10 +3862,16 @@
       const fp = STATE.fitResult.fittedParams;
       if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
         if (fp.skScale != null) STATE.customModel.skScale = fp.skScale;
+        const cs = Object.assign({ pp: 1, pd: 1, dd: 1 }, STATE.customModel.channelScales || {});
+        if (fp.ppScale != null) cs.pp = fp.ppScale;
+        if (fp.pdScale != null) cs.pd = fp.pdScale;
+        if (fp.ddScale != null) cs.dd = fp.ddScale;
+        STATE.customModel.channelScales = cs;
         Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) STATE.customModel.onsiteShift[k.slice(7)] = fp[k]; });
         STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
           cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
-          speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift, skScale: STATE.customModel.skScale
+          speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
+          skScale: STATE.customModel.skScale, channelScales: cs, recognition: STATE.customModel.recognition
         });
       } else {
         Object.assign(STATE.params, fp);
@@ -3676,6 +3902,10 @@
           if (td) td.textContent = fRes.fittedParams[sp.key].toFixed(4);
         }
       });
+      const sumStrip = document.getElementById("tb-fit-summary-strip");
+      if (sumStrip) {
+        sumStrip.innerHTML = `<span>RMSE: <strong>${fRes.initialRmseMeV.toFixed(1)} → ${fRes.finalRmseMeV.toFixed(2)} meV</strong> · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals</span>`;
+      }
     }
     if (document.getElementById("tb-canvas-fit-overlay") && tbBands) {
       let tbOnRefKs = fRes?.fittedOnRefKs || null;
@@ -3704,6 +3934,7 @@
   function switchSubTab(sub) {
     STATE.activeSubTab = sub;
     document.querySelectorAll("#tb-subtabs .castep-stage-tab[data-subtab]").forEach(b => b.classList.toggle("active", b.dataset.subtab === sub));
+    if (STATE.uploadedCrystal) renderRecognizedBanner();
     renderSubTabStage();
     if (sub === "surf_dos" && (!STATE.surface || !STATE.dos)) scheduleSolve({ immediate: true, includeAll: true });
     else if (sub === "topology" && !STATE.topo) solveTopology();
@@ -3737,7 +3968,9 @@
     applyPlotPreset,
     updatePlotStyle,
     importDftCalculationFolder,
-    pullExternalDftBands
+    pullExternalDftBands,
+    activateRecognizedCrystal,
+    applyRecognizedTbMethod
   };
   global.initTightBindingTab = initTightBindingTab;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -2901,9 +2901,18 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
       if (!hist.length) {
-        ctx.fillStyle = "#64748b"; ctx.font = "600 13px Inter, sans-serif";
+        const bw = Math.min(w - 36, 330), bh = 88;
+        const bx = (w - bw) * 0.5, by = (h - bh) * 0.5;
+        ctx.fillStyle = "#faf8f4"; ctx.strokeStyle = "#d6c8b6"; ctx.lineWidth = 1.2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.fill(); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#334155"; ctx.font = "700 12.5px Inter, sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("Load DFT reference bands & click 'Run Web Worker Fit' to optimize parameters", w * 0.5, h * 0.5);
+        ctx.fillText("Ready for DFT-to-TB Optimization", w * 0.5, by + 26);
+        ctx.fillStyle = "#64748b"; ctx.font = "500 11.5px Inter, sans-serif";
+        ctx.fillText("1. Import a CASTEP / VASP folder or pull CastAn / VaspAn", w * 0.5, by + 48);
+        ctx.fillText("2. Click 'Run Fit' to optimize parameters in Web Worker", w * 0.5, by + 66);
         ctx.restore(); return;
       }
       const padL = 62, padR = 20, padT = 34, padB = 42;

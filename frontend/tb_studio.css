@@ -442,14 +442,146 @@
   margin-top: 8px;
 }
 
-/* Tab 7 DFT-to-TB Parameter Fitting Table */
+/* Tab 7 DFT-to-TB Parameter Fitting Table & Clean 2-Row Toolbar */
 .tb-fit-param-wrap {
   margin: 0 12px 10px;
-  max-height: 185px;
+  max-height: 170px;
   overflow: auto;
   border: 1px solid #e4d8c8;
   border-radius: 8px;
   background: #ffffff;
+}
+
+.tb-fit-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color, #e4d8c8);
+  background: #fdfbf7;
+}
+
+.tb-fit-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Recognized DFT Crystal Smart Banner */
+.tb-recog-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, #fffdf8 0%, #f7f2e8 100%);
+  border: 1px solid #d9c5a9;
+  border-left: 4px solid #b45309;
+  border-radius: 9px;
+}
+
+.tb-recog-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tb-recog-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.tb-recog-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2d5c3;
+  font-size: 10.8px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.tb-recog-chip-accent {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.tb-recog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Compact Header Export Menu Popover */
+.tb-export-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tb-export-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 210px;
+  background: #ffffff;
+  border: 1px solid #dcd0be;
+  border-radius: 9px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  padding: 5px;
+  z-index: 90;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tb-export-menu.open {
+  display: flex;
+}
+
+.tb-export-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.tb-export-item:hover {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* Prevent awkward ellipsis on plot card titles inside TB Studio */
+#tab-tight-binding .vp-card-title {
+  font-size: 12.2px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#tab-tight-binding .castep-studio-header {
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+
+#tab-tight-binding .castep-kpi-grid {
+  margin-bottom: 10px;
 }
 
 /* Responsive Breakpoints (matching CastAn / VaspAn mobile parity) */
