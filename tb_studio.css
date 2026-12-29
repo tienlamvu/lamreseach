@@ -389,6 +389,59 @@
   flex-wrap: wrap;
 }
 
+/* Active Quick k-Point & Preset Chips (Tab 1 H(k) + Tab 2 k-Path Editor) */
+#tab-tight-binding .tb-hk-chip.active,
+#tab-tight-binding .tb-kp-preset-btn.active,
+#tab-tight-binding #tb-kpath-edit-toggle.active {
+  background: #b45309 !important;
+  border-color: #92400e !important;
+  color: #ffffff !important;
+}
+
+/* Interactive k-Path Coordinates Editor Panel (Tab 2) */
+.tb-kpath-editor {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  background: #fffdf9;
+  border: 1px solid #e4d8c8;
+  border-radius: 9px;
+}
+
+.tb-kpath-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.tb-kpath-editor-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.tb-kpath-table {
+  margin: 0;
+  width: 100%;
+}
+
+.tb-kpath-table th,
+.tb-kpath-table td {
+  padding: 4px 6px !important;
+  vertical-align: middle;
+}
+
+.tb-kpath-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
 /* Responsive Breakpoints (matching CastAn / VaspAn mobile parity) */
 @media (max-width: 1080px) {
   #tab-tight-binding .castep-studio-workbench {

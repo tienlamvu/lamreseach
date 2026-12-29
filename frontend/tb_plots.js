@@ -760,6 +760,15 @@
       }
     });
 
+    // Register click handler for 1st BZ k-point picking (when mode === "bz")
+    if (typeof opts.onPickBZPoint === "function") {
+      CLICK_CALLBACKS.set(canvasId, (kx, ky) => {
+        if ((viewState.mode || "real") === "bz") opts.onPickBZPoint(kx, ky);
+      });
+    } else {
+      CLICK_CALLBACKS.delete(canvasId);
+    }
+
     const cv = document.getElementById(canvasId);
     if (cv) cv.style.cursor = mode === "real" ? "grab" : "crosshair";
 
@@ -1026,6 +1035,21 @@
           ctx.fillText(pt.label, px + 7, py - 6);
         }
       });
+    }
+
+    // Highlight active inspected k-point from Live H(k) Inspector!
+    if (Array.isArray(opts.inspectKFrac)) {
+      const ikc = P.kFracToCart(B, opts.inspectKFrac);
+      const ipx = mapX(ikc[0]), ipy = mapY(ikc[1]);
+      ctx.save();
+      ctx.strokeStyle = "#7c3aed"; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(ipx, ipy, 8.0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#7c3aed";
+      ctx.beginPath(); ctx.arc(ipx, ipy, 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = "#6d28d9";
+      drawRichText(ctx, "k_{insp}", ipx + 10, ipy + 10, { font: `700 10.5px ${PLOT_STYLE.font}`, align: "left", baseline: "middle" });
+      ctx.restore();
     }
     ctx.restore();
 

@@ -73,6 +73,7 @@
 
     // UI state
     formatOpen: false,
+    kPathEditorOpen: false,
     searchQuery: "",
     libPickerOpen: false,
 
@@ -362,41 +363,125 @@
     else _debounceTimer = setTimeout(run, 18);
   }
 
+  function parseKCoord(raw) {
+    const s = String(raw ?? "").trim().replace(/−/g, "-").replace(/,/g, ".");
+    if (!s) return 0;
+    const fracMatch = s.match(/^([+-]?\d*\.?\d+)\s*\/\s*([+-]?\d*\.?\d+)$/);
+    if (fracMatch) {
+      const num = parseFloat(fracMatch[1]), den = parseFloat(fracMatch[2]);
+      if (Number.isFinite(num) && Number.isFinite(den) && Math.abs(den) > 1e-12) return num / den;
+    }
+    const v = parseFloat(s);
+    return Number.isFinite(v) ? v : 0;
+  }
+
   function solveInspectMatrixOnly() {
-    const spec = buildActiveSpec();
-    const reqId = ++_reqId;
-    const w = ensureWorker();
-    if (w) {
-      w.postMessage({ id: reqId, type: "inspect_hk", spec, kf: STATE.inspectKFrac });
-    } else {
-      STATE.hk = global.TB_PHYSICS.inspectMatrixAtK(spec, STATE.inspectKFrac);
+    // Synchronous single-k evaluation (<0.2ms): zero worker race condition, 100% instant!
+    try {
+      const spec = buildActiveSpec();
+      STATE.hk = global.TB_PHYSICS.inspectMatrixAtK(spec, [...STATE.inspectKFrac]);
       renderHkMatrixTable();
+      if (STATE.activeSubTab === "builder" && STATE.latView.mode === "bz") drawLatticeCanvas();
+    } catch (err) {
+      STATE.lastError = err.message || String(err);
+      renderKpis();
     }
   }
 
-  // ---- K-Path Text Parser ----
+  // ---- K-Path Text Parser (preserves -X, -K, K', and custom (k1,k2,k3) coords!) ----
   function parseKPathString(text) {
     const dict = {
       "G": [0, 0, 0], "Γ": [0, 0, 0], "GAMMA": [0, 0, 0],
-      "X": [0.5, 0, 0], "-X": [-0.5, 0, 0], "Y": [0, 0.5, 0], "M": [0.5, 0, 0],
-      "K": [1 / 3, -1 / 3, 0], "K'": [-1 / 3, 1 / 3, 0], "-K": [-1 / 3, 1 / 3, 0],
-      "W": [0.5, 0.25, 0.75], "L": [0.5, 0.5, 0.5]
+      "X": [0.5, 0, 0], "-X": [-0.5, 0, 0], "X'": [-0.5, 0, 0],
+      "Y": [0, 0.5, 0], "-Y": [0, -0.5, 0],
+      "M": [0.5, 0, 0], "-M": [-0.5, 0, 0],
+      "K": [1 / 3, -1 / 3, 0], "K'": [-1 / 3, 1 / 3, 0], "-K": [-1 / 3, 1 / 3, 0], "K′": [-1 / 3, 1 / 3, 0],
+      "W": [0.5, 0.25, 0.75], "L": [0.5, 0.5, 0.5], "U": [0.625, 0.25, 0.625], "Z": [0, 0, 0.5], "A": [0, 0, 0.5], "H": [1 / 3, -1 / 3, 0.5]
     };
     if (STATE.compiled && Math.abs(STATE.compiled.B[0][1]) < 1e-6 && Math.abs(STATE.compiled.B[1][0]) < 1e-6) {
       dict["M"] = [0.5, 0.5, 0];
+      dict["-M"] = [-0.5, -0.5, 0];
     }
     if (STATE.compiled && STATE.compiled.dim === 3) {
       dict["X"] = [0.5, 0, 0.5];
+      dict["-X"] = [-0.5, 0, -0.5];
       dict["K"] = [0.375, 0.375, 0.75];
+      dict["-K"] = [-0.375, -0.375, -0.75];
     }
-    const tokens = String(text || "").split(/[-–—>,\s]+/).map(t => t.trim()).filter(Boolean);
+
+    // Paren-aware tokenizer: preserves leading "-" in "-X"/"-K" AND spaces/commas inside "(1/3, -1/3, 0)"
+    const norm = String(text || "")
+      .replace(/−/g, "-")
+      .replace(/->|→|–|—|;/g, " | ")
+      .trim();
+    const parts = [];
+    let cur = "", depth = 0;
+    for (let i = 0; i < norm.length; i++) {
+      const ch = norm[i];
+      if (ch === "(") { depth++; cur += ch; continue; }
+      if (ch === ")") { depth = Math.max(0, depth - 1); cur += ch; continue; }
+      if (depth === 0 && (ch === "|" || ch === "," || /\s/.test(ch))) {
+        if (cur) { parts.push(cur); cur = ""; }
+        continue;
+      }
+      if (depth === 0 && ch === "-" && cur.length > 0 && /[A-Za-zΓ0-9'′)]/.test(cur[cur.length - 1])) {
+        parts.push(cur);
+        cur = "";
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur) parts.push(cur);
+
     const pts = [];
-    tokens.forEach(tok => {
-      const up = tok.toUpperCase();
-      if (dict[tok]) pts.push({ label: tok === "G" || up === "GAMMA" ? "Γ" : tok, k: [...dict[tok]] });
-      else if (dict[up]) pts.push({ label: up === "G" || up === "GAMMA" ? "Γ" : tok, k: [...dict[up]] });
+    parts.forEach(tok => {
+      const t = tok.trim();
+      if (!t) return;
+      // Custom coordinate syntax: Label(k1,k2,k3) or (k1,k2,k3)
+      const cm = t.match(/^([A-Za-zΓ0-9'′+-]*)\(([^)]+)\)$/);
+      if (cm) {
+        const coords = cm[2].split(/[,;\s]+/).filter(Boolean).map(parseKCoord);
+        if (coords.length >= 2) {
+          pts.push({ label: cm[1] || `k${pts.length + 1}`, k: [coords[0] || 0, coords[1] || 0, coords[2] || 0] });
+          return;
+        }
+      }
+      const up = t.toUpperCase();
+      if (dict[t]) pts.push({ label: (up === "G" || up === "GAMMA") ? "Γ" : t, k: [...dict[t]] });
+      else if (dict[up]) pts.push({ label: (up === "G" || up === "GAMMA") ? "Γ" : up, k: [...dict[up]] });
     });
     return pts.length >= 2 ? pts : null;
+  }
+
+  function getCanonicalKPathPresets() {
+    const dim = STATE.compiled?.dim || 2;
+    if (dim === 1) {
+      return [
+        { label: "-X–Γ–X", path: "-X-Γ-X" },
+        { label: "Γ–X", path: "Γ-X" }
+      ];
+    }
+    if (dim === 3) {
+      return [
+        { label: "Γ–X–W–K–Γ–L", path: "Γ-X-W-K-Γ-L" },
+        { label: "L–Γ–X–W–K", path: "L-Γ-X-W-K" },
+        { label: "L–Γ–X", path: "L-Γ-X" }
+      ];
+    }
+    const isRect = STATE.compiled && Math.abs(STATE.compiled.B[0][1]) < 1e-6 && Math.abs(STATE.compiled.B[1][0]) < 1e-6;
+    if (isRect) {
+      return [
+        { label: "Γ–X–M–Y–Γ", path: "Γ-X-M-Y-Γ" },
+        { label: "Γ–X–M–Γ", path: "Γ-X-M-Γ" },
+        { label: "-X–Γ–X", path: "-X-Γ-X" }
+      ];
+    }
+    return [
+      { label: "K'–Γ–M–K–Γ", path: "K'-Γ-M-K-Γ" },
+      { label: "Γ–M–K–Γ", path: "Γ-M-K-Γ" },
+      { label: "Γ–K–M–Γ", path: "Γ-K-M-Γ" },
+      { label: "K'–Γ–K", path: "K'-Γ-K" }
+    ];
   }
 
   // ---- Client-Side POSCAR / CIF Parser ----
@@ -1218,11 +1303,40 @@
   }
 
   // ---- TAB 1: Model & Lattice Builder ----
+  function getUniqueInspectPresets() {
+    const seen = new Set();
+    const out = [];
+    STATE.kPath.forEach(pt => {
+      const key = `${pt.label}_${pt.k.map(v => Number(v).toFixed(3)).join(",")}`;
+      if (!seen.has(key)) { seen.add(key); out.push(pt); }
+    });
+    return out;
+  }
+
+  function syncHkPresetSelectFromCoords() {
+    const sel = document.getElementById("tb-hk-preset");
+    if (!sel) return;
+    const presets = getUniqueInspectPresets();
+    const idx = presets.findIndex(pt =>
+      Math.hypot(pt.k[0] - STATE.inspectKFrac[0], pt.k[1] - STATE.inspectKFrac[1], pt.k[2] - STATE.inspectKFrac[2]) < 1.5e-3
+    );
+    sel.value = idx >= 0 ? String(idx) : "custom";
+    document.querySelectorAll(".tb-hk-chip").forEach(btn => {
+      btn.classList.toggle("active", idx >= 0 && Number(btn.dataset.pidx) === idx);
+    });
+  }
+
   function renderBuilderTab(stage) {
-    const selIdx = Math.max(0, STATE.kPath.findIndex(pt =>
-      Math.hypot(pt.k[0] - STATE.inspectKFrac[0], pt.k[1] - STATE.inspectKFrac[1], pt.k[2] - STATE.inspectKFrac[2]) < 1e-3
-    ));
-    const kTickOptions = STATE.kPath.map((pt, i) => `<option value="${i}" ${i === selIdx ? "selected" : ""}>${esc(pt.label)} (${pt.k.map(v => fmt(v, 2)).join(", ")})</option>`).join("");
+    const presets = getUniqueInspectPresets();
+    const selIdx = presets.findIndex(pt =>
+      Math.hypot(pt.k[0] - STATE.inspectKFrac[0], pt.k[1] - STATE.inspectKFrac[1], pt.k[2] - STATE.inspectKFrac[2]) < 1.5e-3
+    );
+    const kTickOptions =
+      presets.map((pt, i) => `<option value="${i}" ${i === selIdx ? "selected" : ""}>${esc(pt.label)} (${pt.k.map(v => fmt(v, 2)).join(", ")})</option>`).join("") +
+      `<option value="custom" ${selIdx < 0 ? "selected" : ""}>Custom k-point</option>`;
+    const quickChips = presets.map((pt, i) =>
+      `<button type="button" class="castep-preset-chip tb-hk-chip ${i === selIdx ? "active" : ""}" data-pidx="${i}" title="Inspect H(k) at ${esc(pt.label)} (${pt.k.map(v => fmt(v, 3)).join(", ")})">${esc(pt.label)}</button>`
+    ).join("");
 
     const latCard = buildPlotCard(
       "tb-canvas-lattice",
@@ -1233,7 +1347,7 @@
         <button type="button" class="vaspan-subtab-btn ${STATE.latView.mode === "bz" ? "active" : ""}" id="tb-lat-mode-bz">1st Brillouin Zone</button>
         <span class="tb-mono" id="tb-lat-metrics" style="margin-left:auto;font-size:11px;color:#64748b;"></span>
       </div>`,
-      `<div class="tb-readout-strip"><span>${STATE.latView.mode === "bz" ? "Drag Box-Zoom • Ctrl+Wheel Zoom • Shift+Drag Pan • Dbl-Click Reset • Right-click Copy" : "Drag to orbit 3D • Shift+Drag Pan • Scroll / ＋－ Zoom • Right-click Copy HD"}</span></div>`
+      `<div class="tb-readout-strip"><span>${STATE.latView.mode === "bz" ? "<strong>Click BZ</strong> to evaluate H(k) • Drag Box-Zoom • Ctrl+Wheel Zoom • Right-click Copy" : "Drag to orbit 3D • Shift+Drag Pan • Scroll / ＋－ Zoom • Right-click Copy HD"}</span></div>`
     );
 
     stage.innerHTML = `
@@ -1246,15 +1360,20 @@
               <select class="castep-input" id="tb-hk-preset" style="width:auto;padding:2px 6px;font-size:11.5px;">${kTickOptions}</select>
             </div>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;margin:4px 0 8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:5px;align-items:center;margin:4px 0 6px;flex-wrap:wrap;">
             <span style="font-size:11.5px;font-weight:700;color:#475569;">Fractional k =</span>
-            <input type="number" step="0.05" id="tb-hk-k1" class="castep-input-sm" style="width:66px;" value="${fmt(STATE.inspectKFrac[0], 3)}" />
-            <input type="number" step="0.05" id="tb-hk-k2" class="castep-input-sm" style="width:66px;" value="${fmt(STATE.inspectKFrac[1], 3)}" />
-            <input type="number" step="0.05" id="tb-hk-k3" class="castep-input-sm" style="width:66px;" value="${fmt(STATE.inspectKFrac[2], 3)}" />
+            <input type="text" inputmode="decimal" id="tb-hk-k1" class="castep-input-sm tb-mono" style="width:76px;" value="${fmt(STATE.inspectKFrac[0], 4)}" title="Fractional k₁ (accepts decimals like 0.3333 or fractions like 1/3)" />
+            <input type="text" inputmode="decimal" id="tb-hk-k2" class="castep-input-sm tb-mono" style="width:76px;" value="${fmt(STATE.inspectKFrac[1], 4)}" title="Fractional k₂ (accepts decimals or fractions like -1/3)" />
+            <input type="text" inputmode="decimal" id="tb-hk-k3" class="castep-input-sm tb-mono" style="width:68px;" value="${fmt(STATE.inspectKFrac[2], 4)}" title="Fractional k₃ (accepts decimals or fractions)" />
             <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px;font-size:11.5px;" id="tb-hk-eval">Evaluate H(k)</button>
           </div>
+          <div style="display:flex;gap:4px;align-items:center;margin-bottom:7px;flex-wrap:wrap;">
+            <span style="font-size:10.8px;font-weight:700;color:#64748b;">Quick k-point:</span>
+            ${quickChips}
+            <span style="font-size:10.5px;color:#64748b;margin-left:auto;">Supports decimals &amp; fractions (e.g. <code>1/3</code>)</span>
+          </div>
           <div class="tb-matrix-scroll" id="tb-hk-matrix-box"></div>
-          <div class="tb-readout-strip" id="tb-hk-eigs-box"></div>
+          <div class="tb-readout-strip" id="tb-hk-eigs-box" style="flex-direction:column;align-items:flex-start;gap:3px;"></div>
         </div>
       </div>
       <div class="vaspan-plot-grid-2" style="padding-top:0;">
@@ -1279,32 +1398,85 @@
       renderBuilderTab(stage);
       drawLatticeCanvas();
     });
-    document.getElementById("tb-hk-preset")?.addEventListener("change", (e) => {
-      const pt = STATE.kPath[parseInt(e.target.value, 10) || 0];
+
+    const applyPresetIndex = (idx) => {
+      const pt = presets[idx];
       if (!pt) return;
       STATE.inspectKFrac = [...pt.k];
-      document.getElementById("tb-hk-k1").value = fmt(pt.k[0], 3);
-      document.getElementById("tb-hk-k2").value = fmt(pt.k[1], 3);
-      document.getElementById("tb-hk-k3").value = fmt(pt.k[2], 3);
+      document.getElementById("tb-hk-k1").value = fmt(pt.k[0], 4);
+      document.getElementById("tb-hk-k2").value = fmt(pt.k[1], 4);
+      document.getElementById("tb-hk-k3").value = fmt(pt.k[2], 4);
+      syncHkPresetSelectFromCoords();
       solveInspectMatrixOnly();
+    };
+
+    document.getElementById("tb-hk-preset")?.addEventListener("change", (e) => {
+      if (e.target.value === "custom") return;
+      applyPresetIndex(parseInt(e.target.value, 10) || 0);
     });
-    document.getElementById("tb-hk-eval")?.addEventListener("click", () => {
-      STATE.inspectKFrac = [
-        parseFloat(document.getElementById("tb-hk-k1").value) || 0,
-        parseFloat(document.getElementById("tb-hk-k2").value) || 0,
-        parseFloat(document.getElementById("tb-hk-k3").value) || 0
-      ];
-      solveInspectMatrixOnly();
+    stage.querySelectorAll(".tb-hk-chip").forEach(btn => {
+      btn.addEventListener("click", () => applyPresetIndex(parseInt(btn.dataset.pidx, 10) || 0));
     });
 
+    let hkInputTimer = null;
+    const evalFromInputs = (normalizeText = false) => {
+      const k1 = parseKCoord(document.getElementById("tb-hk-k1")?.value);
+      const k2 = parseKCoord(document.getElementById("tb-hk-k2")?.value);
+      const k3 = parseKCoord(document.getElementById("tb-hk-k3")?.value);
+      STATE.inspectKFrac = [k1, k2, k3];
+      if (normalizeText) {
+        document.getElementById("tb-hk-k1").value = fmt(k1, 4);
+        document.getElementById("tb-hk-k2").value = fmt(k2, 4);
+        document.getElementById("tb-hk-k3").value = fmt(k3, 4);
+      }
+      syncHkPresetSelectFromCoords();
+      solveInspectMatrixOnly();
+    };
+
+    ["tb-hk-k1", "tb-hk-k2", "tb-hk-k3"].forEach(id => {
+      const inp = document.getElementById(id);
+      if (!inp) return;
+      inp.addEventListener("input", () => {
+        if (hkInputTimer) clearTimeout(hkInputTimer);
+        hkInputTimer = setTimeout(() => evalFromInputs(false), 90);
+      });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); evalFromInputs(true); }
+      });
+    });
+    document.getElementById("tb-hk-eval")?.addEventListener("click", () => evalFromInputs(true));
+
+    // Ensure H(k) reflects current inspectKFrac immediately on entering Tab 1
+    solveInspectMatrixOnly();
     drawLatticeCanvas();
-    renderHkMatrixTable();
     renderBuilderTables();
+  }
+
+  function pickBZPointCart(kx, ky) {
+    if (!STATE.compiled) return;
+    // Convert Cartesian (kx, ky, 0) -> Fractional k_f = k_cart . a_i / (2*pi)
+    const A = STATE.compiled.A;
+    const twoPi = 2 * Math.PI;
+    const f1 = (kx * A[0][0] + ky * A[0][1]) / twoPi;
+    const f2 = STATE.compiled.dim >= 2 ? (kx * A[1][0] + ky * A[1][1]) / twoPi : 0;
+    STATE.inspectKFrac = [f1, f2, 0];
+    const i1 = document.getElementById("tb-hk-k1");
+    const i2 = document.getElementById("tb-hk-k2");
+    const i3 = document.getElementById("tb-hk-k3");
+    if (i1) i1.value = fmt(f1, 4);
+    if (i2) i2.value = fmt(f2, 4);
+    if (i3) i3.value = fmt(0, 4);
+    syncHkPresetSelectFromCoords();
+    solveInspectMatrixOnly();
   }
 
   function drawLatticeCanvas() {
     if (!STATE.compiled || !document.getElementById("tb-canvas-lattice")) return;
-    global.TB_PLOTS.renderLattice3D("tb-canvas-lattice", STATE.compiled, STATE.latView, { kPath: STATE.kPath });
+    global.TB_PLOTS.renderLattice3D("tb-canvas-lattice", STATE.compiled, STATE.latView, {
+      kPath: STATE.kPath,
+      inspectKFrac: STATE.inspectKFrac,
+      onPickBZPoint: pickBZPointCart
+    });
     const met = document.getElementById("tb-lat-metrics");
     if (met) {
       const P = global.TB_PHYSICS;
@@ -1335,7 +1507,14 @@
     }
     html += `</tbody></table>`;
     box.innerHTML = html;
-    if (eigsBox) eigsBox.innerHTML = `<span><strong>Eigenvalues E<sub>n</sub>(k) (eV):</strong></span><span class="tb-mono">${hk.evals.map(v => v.toFixed(4)).join(",  ")}</span>`;
+    if (eigsBox) {
+      const kfStr = (hk.kf || STATE.inspectKFrac).map(v => Number(v).toFixed(4)).join(", ");
+      const kcStr = (hk.kc || [0, 0, 0]).map(v => Number(v).toFixed(3)).join(", ");
+      eigsBox.innerHTML = `
+        <div style="font-size:11px;color:#475569;"><strong>Evaluated at k<sub>frac</sub></strong> = <span class="tb-mono">(${kfStr})</span> &nbsp;·&nbsp; <strong>k<sub>cart</sub></strong> = <span class="tb-mono">(${kcStr}) Å<sup>−1</sup></span></div>
+        <div><strong>Eigenvalues E<sub>n</sub>(k) (eV):</strong> <span class="tb-mono">${hk.evals.map(v => v.toFixed(4)).join(",  ")}</span></div>
+      `;
+    }
   }
 
   function renderBuilderTables() {
@@ -1366,6 +1545,136 @@
   }
 
   // ---- TAB 2: Band Structure, Fat-Bands & Effective Mass ----
+  function renderKPathEditorBody() {
+    const box = document.getElementById("tb-kpath-editor");
+    if (!box) return;
+    box.style.display = STATE.kPathEditorOpen ? "block" : "none";
+    if (!STATE.kPathEditorOpen) return;
+
+    const presets = getCanonicalKPathPresets();
+    const curStr = STATE.kPath.map(p => p.label).join("-");
+    const presetHtml = presets.map(pr =>
+      `<button type="button" class="castep-preset-chip tb-kp-preset-btn ${curStr === pr.path ? "active" : ""}" data-kppath="${esc(pr.path)}">${esc(pr.label)}</button>`
+    ).join("");
+
+    const rowsHtml = STATE.kPath.map((pt, idx) => `
+      <tr data-kp-row="${idx}">
+        <td style="text-align:center;color:#64748b;font-weight:700;">${idx + 1}</td>
+        <td><input type="text" class="castep-input-sm tb-mono tb-kp-lbl" value="${esc(pt.label)}" style="width:62px;text-align:center;" /></td>
+        <td><input type="text" inputmode="decimal" class="castep-input-sm tb-mono tb-kp-k1" value="${fmt(pt.k[0], 4)}" style="width:76px;" /></td>
+        <td><input type="text" inputmode="decimal" class="castep-input-sm tb-mono tb-kp-k2" value="${fmt(pt.k[1], 4)}" style="width:76px;" /></td>
+        <td><input type="text" inputmode="decimal" class="castep-input-sm tb-mono tb-kp-k3" value="${fmt(pt.k[2], 4)}" style="width:68px;" /></td>
+        <td style="text-align:center;white-space:nowrap;">
+          <button type="button" class="vp-mini-btn tb-kp-del" data-idx="${idx}" title="Remove k-point" ${STATE.kPath.length <= 2 ? "disabled" : ""}>✕</button>
+        </td>
+      </tr>
+    `).join("");
+
+    box.innerHTML = `
+      <div class="tb-kpath-editor-head">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:12px;color:#0f172a;">✏️ Interactive k-Path Coordinates (Fractional b<sub>1</sub>, b<sub>2</sub>, b<sub>3</sub>)</strong>
+          <span style="font-size:11px;color:#64748b;">Accepts decimals or exact fractions (e.g. <code>1/3</code>, <code>-1/3</code>, <code>3/8</code>)</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <span style="font-size:11px;font-weight:700;color:#64748b;">Presets:</span>
+          ${presetHtml}
+        </div>
+      </div>
+      <div class="tb-kpath-editor-table-wrap">
+        <table class="vaspan-data-table tb-kpath-table">
+          <thead>
+            <tr><th style="width:34px;">#</th><th style="width:78px;">Label</th><th>k<sub>1</sub> (b<sub>1</sub>)</th><th>k<sub>2</sub> (b<sub>2</sub>)</th><th>k<sub>3</sub> (b<sub>3</sub>)</th><th style="width:46px;">Del</th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div class="tb-kpath-editor-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="tb-kp-add-row">＋ Add k-Point</button>
+        <button type="button" class="btn btn-outline btn-sm" id="tb-kp-reset-def">↺ Default Path</button>
+        <span style="margin-left:auto;font-size:11px;color:#64748b;">Updates Band Structure, 1st BZ path &amp; Live H(k) presets</span>
+        <button type="button" class="btn btn-primary btn-sm" id="tb-kp-save-apply">✓ Apply k-Path</button>
+      </div>
+    `;
+
+    const collectTablePoints = () => {
+      const out = [];
+      box.querySelectorAll("tr[data-kp-row]").forEach((tr, i) => {
+        const lbl = (tr.querySelector(".tb-kp-lbl")?.value || "").trim() || `k${i + 1}`;
+        const k1 = parseKCoord(tr.querySelector(".tb-kp-k1")?.value);
+        const k2 = parseKCoord(tr.querySelector(".tb-kp-k2")?.value);
+        const k3 = parseKCoord(tr.querySelector(".tb-kp-k3")?.value);
+        out.push({ label: lbl, k: [k1, k2, k3] });
+      });
+      return out;
+    };
+
+    const commitKPath = (pts, msg) => {
+      if (!pts || pts.length < 2) {
+        notify("k-path requires at least 2 k-points.", "warning");
+        return;
+      }
+      STATE.kPath = pts;
+      STATE.pickedPoint = null;
+      const kInp = document.getElementById("tb-kpath-input");
+      if (kInp) kInp.value = STATE.kPath.map(p => p.label).join("-");
+      global.TB_PLOTS.resetZoom("tb-canvas-bands");
+      renderKPathEditorBody();
+      scheduleSolve({ immediate: true });
+      if (msg) notify(msg, "success");
+    };
+
+    box.querySelectorAll(".tb-kp-preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const pts = parseKPathString(btn.dataset.kppath);
+        if (pts) commitKPath(pts, `Applied k-path: ${pts.map(p => p.label).join("–")}`);
+      });
+    });
+
+    box.querySelectorAll(".tb-kp-del").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.idx, 10);
+        const pts = collectTablePoints();
+        if (pts.length <= 2) return;
+        pts.splice(idx, 1);
+        STATE.kPath = pts;
+        renderKPathEditorBody();
+      });
+    });
+
+    document.getElementById("tb-kp-add-row")?.addEventListener("click", () => {
+      const pts = collectTablePoints();
+      const last = pts[pts.length - 1] || { k: [0, 0, 0] };
+      pts.push({ label: `P${pts.length + 1}`, k: [last.k[0] * 0.5, last.k[1] * 0.5, last.k[2] * 0.5] });
+      STATE.kPath = pts;
+      renderKPathEditorBody();
+    });
+
+    document.getElementById("tb-kp-reset-def")?.addEventListener("click", () => {
+      const M = global.TB_MODELS;
+      let defPath;
+      if (STATE.modelId === "custom_crystal" && STATE.customModel) defPath = STATE.customModel.kPath;
+      else if (STATE.modelId === "kagome_lieb" && STATE.params.latticeType === "lieb") defPath = M.KPATHS.rect2d;
+      else defPath = M.getModelById(STATE.modelId).defaultKPath;
+      commitKPath(defPath.map(p => ({ label: p.label, k: [...p.k] })), "↺ Restored canonical high-symmetry k-path.");
+    });
+
+    document.getElementById("tb-kp-save-apply")?.addEventListener("click", () => {
+      const pts = collectTablePoints();
+      commitKPath(pts, `Applied custom k-path (${pts.map(p => p.label).join("–")}).`);
+    });
+
+    box.querySelectorAll("input").forEach(inp => {
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          const pts = collectTablePoints();
+          commitKPath(pts, `Applied custom k-path (${pts.map(p => p.label).join("–")}).`);
+        }
+      });
+    });
+  }
+
   function renderBandsTab(stage) {
     const kStr = STATE.kPath.map(p => p.label).join("-");
     const orbOpts = (STATE.bands?.orbNames || []).map(nm => `<option value="${esc(nm)}" ${STATE.selectedOrb === nm ? "selected" : ""}>Orbital: ${esc(nm)}</option>`).join("");
@@ -1403,13 +1712,21 @@
           </label>
         </div>
         <div class="tb-ctrl-group">
-          <input type="text" class="castep-input" id="tb-kpath-input" value="${esc(kStr)}" style="width:136px;font-size:12px;" title="High-symmetry k-path (e.g. K'-Γ-M-K-Γ)" />
+          <input type="text" class="castep-input tb-mono" id="tb-kpath-input" value="${esc(kStr)}" style="width:138px;font-size:12px;" title="High-symmetry k-path (e.g. K'-Γ-M-K-Γ, -X-Γ-X, or Γ->(0.25,0.25,0)->K) — press Enter to apply" />
           <button type="button" class="btn btn-outline btn-sm" id="tb-kpath-apply">Apply k-path</button>
+          <button type="button" class="btn btn-outline btn-sm ${STATE.kPathEditorOpen ? "active" : ""}" id="tb-kpath-edit-toggle" title="Open interactive table to edit exact k-point fractional coordinates">✏️ Edit k-Points</button>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#475569;font-weight:600;" title="Number of k-points sampled per path segment (16–120)">
+            Pts/seg:
+            <input type="number" id="tb-kpath-nseg" class="castep-input-sm tb-mono" min="16" max="120" step="4" value="${STATE.nPerSeg}" style="width:52px;" />
+          </label>
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportCanvasPNG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.png')">🖼️ PNG</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportCanvasSVG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.svg')">📐 SVG</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportPlotCSV('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.csv')">📄 CSV</button>
         </div>
       </div>
+
+      <!-- Collapsible Interactive k-Path Coordinates Editor -->
+      <div id="tb-kpath-editor" class="tb-kpath-editor" style="display:${STATE.kPathEditorOpen ? "block" : "none"};"></div>
 
       <div class="vaspan-plot-grid-1">
         ${bandCard}
@@ -1431,15 +1748,38 @@
       if (STATE.splitDos && !STATE.dos) scheduleSolve({ immediate: true, includeAll: true });
       else drawBandCanvas();
     });
-    document.getElementById("tb-kpath-apply")?.addEventListener("click", () => {
-      const pts = parseKPathString(document.getElementById("tb-kpath-input").value);
-      if (!pts) { notify("Invalid k-path. Try e.g. K'-Γ-M-K-Γ or Γ-X-M-Y-Γ.", "warning"); return; }
+
+    const applyKPathFromText = () => {
+      const pts = parseKPathString(document.getElementById("tb-kpath-input")?.value);
+      if (!pts) { notify("Invalid k-path. Try e.g. K'-Γ-M-K-Γ, -X-Γ-X, or Γ->(0.25,0.25,0)->K.", "warning"); return; }
       STATE.kPath = pts;
       STATE.pickedPoint = null;
+      const kInp = document.getElementById("tb-kpath-input");
+      if (kInp) kInp.value = STATE.kPath.map(p => p.label).join("-");
       global.TB_PLOTS.resetZoom("tb-canvas-bands");
+      if (STATE.kPathEditorOpen) renderKPathEditorBody();
+      scheduleSolve({ immediate: true });
+      notify(`Applied k-path: ${pts.map(p => p.label).join("–")}`, "success");
+    };
+
+    document.getElementById("tb-kpath-apply")?.addEventListener("click", applyKPathFromText);
+    document.getElementById("tb-kpath-input")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); applyKPathFromText(); }
+    });
+    document.getElementById("tb-kpath-edit-toggle")?.addEventListener("click", (e) => {
+      STATE.kPathEditorOpen = !STATE.kPathEditorOpen;
+      e.currentTarget.classList.toggle("active", STATE.kPathEditorOpen);
+      renderKPathEditorBody();
+    });
+    document.getElementById("tb-kpath-nseg")?.addEventListener("change", (e) => {
+      const val = Math.max(16, Math.min(120, parseInt(e.target.value, 10) || 52));
+      STATE.nPerSeg = val;
+      e.target.value = String(val);
+      STATE.pickedPoint = null;
       scheduleSolve({ immediate: true });
     });
 
+    if (STATE.kPathEditorOpen) renderKPathEditorBody();
     drawBandCanvas();
   }
 
@@ -1555,7 +1895,23 @@
     stage.innerHTML = `
       <div class="tb-pane-controls">
         <div class="tb-ctrl-group">
-          <span style="font-size:12px;font-weight:700;color:#334155;">🗺️ Brillouin Zone Dispersion, Fermi Contours &amp; Orbital PDOS</span>
+          <span style="font-size:12px;font-weight:700;color:#334155;">🗺️ BZ Dispersion &amp; PDOS</span>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#475569;font-weight:600;">
+            BZ Grid:
+            <select class="castep-input" id="tb-surf-ngrid" style="width:auto;padding:2px 6px;font-size:11.5px;">
+              <option value="28" ${STATE.surfNGrid === 28 ? "selected" : ""}>28×28 (Fast)</option>
+              <option value="42" ${STATE.surfNGrid === 42 ? "selected" : ""}>42×42 (Balanced)</option>
+              <option value="60" ${STATE.surfNGrid === 60 ? "selected" : ""}>60×60 (Fine)</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#475569;font-weight:600;">
+            DOS k-Mesh:
+            <select class="castep-input" id="tb-dos-kmesh" style="width:auto;padding:2px 6px;font-size:11.5px;">
+              <option value="20" ${STATE.dosMesh === 20 ? "selected" : ""}>20×20</option>
+              <option value="34" ${STATE.dosMesh === 34 ? "selected" : ""}>34×34</option>
+              <option value="48" ${STATE.dosMesh === 48 ? "selected" : ""}>48×48 (Dense)</option>
+            </select>
+          </label>
         </div>
         <div class="tb-ctrl-group">
           <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-surf','tb-canvas-dos'], 'TB_${esc(STATE.modelId)}_BZ_DOS')">📋 Copy Pair HD</button>
@@ -1570,6 +1926,15 @@
         ${dosCard}
       </div>
     `;
+
+    document.getElementById("tb-surf-ngrid")?.addEventListener("change", (e) => {
+      STATE.surfNGrid = parseInt(e.target.value, 10) || 42;
+      scheduleSolve({ immediate: true, includeAll: true });
+    });
+    document.getElementById("tb-dos-kmesh")?.addEventListener("change", (e) => {
+      STATE.dosMesh = parseInt(e.target.value, 10) || 34;
+      scheduleSolve({ immediate: true, includeAll: true });
+    });
 
     document.getElementById("tb-surf-2d")?.addEventListener("click", () => { STATE.surfMode = "2d"; renderSurfDosTab(stage); });
     document.getElementById("tb-surf-3d")?.addEventListener("click", () => { STATE.surfMode = "3d"; renderSurfDosTab(stage); });
@@ -1594,7 +1959,8 @@
     });
     document.getElementById("tb-dos-ne-rng")?.addEventListener("input", (e) => {
       STATE.dosTargetNe = parseFloat(e.target.value);
-      document.getElementById("tb-dos-ne-val").textContent = `${STATE.dosTargetNe.toFixed(1)}/${maxNe}`;
+      const curMaxNe = STATE.dos?.maxElectrons || maxNe;
+      document.getElementById("tb-dos-ne-val").textContent = `${STATE.dosTargetNe.toFixed(1)}/${curMaxNe}`;
       scheduleSolve({ includeAll: true });
     });
 
@@ -1604,6 +1970,16 @@
 
   function drawSurfCanvas() {
     if (!STATE.surface || !document.getElementById("tb-canvas-surf")) return;
+    const bandSel = document.getElementById("tb-surf-band");
+    const nBands = STATE.bands?.nBands || Math.max(1, STATE.surface.bandIdx + 1);
+    if (bandSel) {
+      if (bandSel.options.length !== nBands) {
+        bandSel.innerHTML = Array.from({ length: nBands }, (_, i) => `<option value="${i}">Band ${i + 1}</option>`).join("");
+      }
+      bandSel.value = String(STATE.surface.bandIdx);
+    }
+    const surfCardTitle = document.getElementById("tb-canvas-surf")?.closest(".vaspan-plot-card")?.querySelector(".vp-card-title");
+    if (surfCardTitle) surfCardTitle.textContent = `(a) 2D/3D BZ (Band ${STATE.surface.bandIdx + 1})`;
     const rng = document.getElementById("tb-surf-erng");
     if (rng) {
       rng.min = STATE.surface.eMin.toFixed(3);
@@ -1626,6 +2002,15 @@
 
   function drawDosCanvas() {
     if (!STATE.dos || !document.getElementById("tb-canvas-dos")) return;
+    const neRng = document.getElementById("tb-dos-ne-rng");
+    const neVal = document.getElementById("tb-dos-ne-val");
+    const maxNe = STATE.dos.maxElectrons || 2;
+    const curNe = STATE.dosTargetNe != null ? Math.min(maxNe - 0.1, STATE.dosTargetNe) : (STATE.dos.targetNe ?? maxNe / 2);
+    if (neRng) {
+      neRng.max = String(Math.max(0.5, maxNe - 0.1));
+      neRng.value = String(curNe);
+    }
+    if (neVal) neVal.textContent = `${Number(curNe).toFixed(1)}/${maxNe}`;
     global.TB_PLOTS.renderDosPlot("tb-canvas-dos", STATE.dos, {
       showPdos: STATE.dosShowPdos,
       eFermi: STATE.dos.eFermi,
