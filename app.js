@@ -4975,7 +4975,6 @@ function renderAuthHeader() {
         ${avatarHtml}
         <span>👤 <strong>${escapeHtml(STATE.auth.name)}</strong>${roleChipHdr} ${gTag}</span>
       </div>
-      <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.08); color:#e2e8f0; border-color:#475569; padding:4px 10px; font-size:12px;" onclick="openUserAccountModal()">⚙️ My Account</button>
       <button class="btn btn-outline btn-sm btn-logout" style="background:#1e293b; color:#fca5a5; border-color:#334155; padding:4px 10px; font-size:12px;" onclick="signOutUser()" title="Log out">Log out</button>
     `;
   } else {

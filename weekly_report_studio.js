@@ -1565,7 +1565,49 @@ const WR_EQ_SYMBOL_KEYS = [
 // Default SKKU DOES 4-Slide Starter Deck & Storage Persistence
 // ----------------------------------------------------------------------------
 
+function _wrIsStrictAdmin() {
+  if (window.AccessControl && typeof window.AccessControl.getEffectiveAccessContext === "function") {
+    const ctx = window.AccessControl.getEffectiveAccessContext();
+    return Boolean(ctx.isAdmin && !ctx.isPreviewingRole && !ctx.isLiveView);
+  }
+  return typeof isStrictAdminSession === "function" ? isStrictAdminSession() : false;
+}
+
+function _wrAdminOwnerEmailKey() {
+  const ownerEm = typeof OWNER_GOOGLE_EMAIL === "string" ? OWNER_GOOGLE_EMAIL : "lamvt.skku@gmail.com";
+  return String(ownerEm).toLowerCase().replace(/[^a-z0-9@._-]/g, "_");
+}
+
+function _wrCollectAdminDeckIds() {
+  const ids = new Set();
+  const addFrom = (arr) => {
+    if (!Array.isArray(arr)) return;
+    arr.forEach(item => {
+      if (item && item.id) ids.add(String(item.id));
+    });
+  };
+  addFrom(window.STATE?.profile?.skills?._weekly_reports_library);
+  addFrom(window.STATE?.masterData?.profile?.skills?._weekly_reports_library);
+  const legAdmin = window.STATE?.profile?.skills?._weekly_report_deck;
+  if (legAdmin && legAdmin.id) ids.add(String(legAdmin.id));
+  const legMaster = window.STATE?.masterData?.profile?.skills?._weekly_report_deck;
+  if (legMaster && legMaster.id) ids.add(String(legMaster.id));
+  try {
+    const rawAdm = localStorage.getItem(WR_LIBRARY_PREFIX + _wrAdminOwnerEmailKey());
+    if (rawAdm) addFrom(JSON.parse(rawAdm));
+  } catch (_) {}
+  try {
+    const rawAdm2 = localStorage.getItem(WR_LIBRARY_PREFIX + "admin");
+    if (rawAdm2) addFrom(JSON.parse(rawAdm2));
+  } catch (_) {}
+  return ids;
+}
+
 function _wrActiveOwnerKey() {
+  if (window.AccessControl && typeof window.AccessControl.getPreviewRoleId === "function") {
+    const prevRole = window.AccessControl.getPreviewRoleId();
+    if (prevRole) return `preview_${String(prevRole).toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
+  }
   const em = (typeof getActivePersonalWorkspaceEmail === "function" && getActivePersonalWorkspaceEmail())
     || window.STATE?.auth?.email
     || "admin";
@@ -1575,6 +1617,9 @@ function _wrActiveOwnerKey() {
 function _wrDefaultPresenter() {
   const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
   if (em && window.STATE?.usersRegistry?.[em]?.name) return window.STATE.usersRegistry[em].name;
+  if (window.STATE?.auth?.isLoggedIn && !window.STATE?.auth?.isAdmin && window.STATE?.auth?.name) {
+    return window.STATE.auth.name;
+  }
   return window.STATE?.profile?.full_name || "Vu Tien Lam";
 }
 
@@ -1615,7 +1660,8 @@ function wrCreateDefaultDeck(overrides = {}) {
     lastUpdated: today,
     coverTopics: Array.isArray(overrides.coverTopics) && overrides.coverTopics.length
       ? overrides.coverTopics
-      : ["Janus MoSi2N2P2 monolayer with self-defects."],
+      : [_wrIsStrictAdmin() ? "Janus MoSi2N2P2 monolayer with self-defects." : "Research progress & key results this week."],
+    ownerEmail: overrides.ownerEmail || _wrActiveOwnerKey(),
     autoSyncCoverOutline: true,
     slides: [
       { id: _wrUid("s"), title: "Simulation models", layout: "auto", notes: "", blocks: [] },
@@ -1700,34 +1746,79 @@ function wrLoadLibrary(forceReload = false) {
   const libKey = WR_LIBRARY_PREFIX + ownerKey;
   const legacyKey = WR_STORAGE_PREFIX + ownerKey;
   const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
+  const isStrictAdmin = _wrIsStrictAdmin();
+  const isPreviewRole = ownerKey.startsWith("preview_");
+  const isPersonalUser = !isStrictAdmin || Boolean(em);
+  const adminDeckIds = (isPersonalUser && !isPreviewRole && ownerKey !== _wrAdminOwnerEmailKey())
+    ? _wrCollectAdminDeckIds()
+    : new Set();
+  const adminOwnerKey = _wrAdminOwnerEmailKey();
+
+  const isForeignLeakedAdminDeck = (item) => {
+    if (!isPersonalUser || ownerKey === adminOwnerKey) return false;
+    if (!item || typeof item !== "object") return true;
+    const itemOwner = String(item.ownerEmail || "").trim().toLowerCase();
+    if (itemOwner && itemOwner !== ownerKey) return true;
+    // Scrub decks that leaked from Admin's profile.skills._weekly_reports_library in pre-v388 sessions!
+    if (!itemOwner && item.id && adminDeckIds.has(String(item.id))) return true;
+    if (!itemOwner && String(item.id || "").startsWith("wr_legacy_admin")) return true;
+    return false;
+  };
 
   let localLib = [];
+  let scrubbedLeakedLocal = false;
   try {
     const raw = localStorage.getItem(libKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) localLib = parsed;
+      if (Array.isArray(parsed)) {
+        localLib = parsed.filter(item => {
+          if (isForeignLeakedAdminDeck(item)) {
+            scrubbedLeakedLocal = true;
+            return false;
+          }
+          return true;
+        });
+      }
     }
   } catch (_) {}
 
   let cloudLib = [];
-  if (em && Array.isArray(window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReports)) {
-    cloudLib = window.STATE.usersRegistry[em].workspace.weeklyReports;
+  let scrubbedLeakedCloud = false;
+  if (isPreviewRole) {
+    cloudLib = [];
+  } else if (isPersonalUser) {
+    // STRICT ISOLATION: A personal user NEVER falls back to Admin's STATE.profile.skills._weekly_reports_library!
+    const rawUserLib = (em && Array.isArray(window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReports))
+      ? window.STATE.usersRegistry[em].workspace.weeklyReports
+      : [];
+    cloudLib = rawUserLib.filter(item => {
+      if (isForeignLeakedAdminDeck(item)) {
+        scrubbedLeakedCloud = true;
+        return false;
+      }
+      return true;
+    });
+    if (scrubbedLeakedCloud && em && window.STATE?.usersRegistry?.[em]?.workspace) {
+      window.STATE.usersRegistry[em].workspace.weeklyReports = cloudLib;
+    }
   } else if (Array.isArray(window.STATE?.profile?.skills?._weekly_reports_library)) {
     cloudLib = window.STATE.profile.skills._weekly_reports_library;
   }
 
   // Merge cloud + local + live in-memory library cleanly by deterministic ID (never clobber unsaved edits or regenerate IDs!)
   const byId = new Map();
-  let needsPersist = false;
+  let needsPersist = scrubbedLeakedLocal || scrubbedLeakedCloud;
   const ingest = (arr, sourceTag) => {
     (arr || []).forEach((item, idx) => {
       if (!item || typeof item !== "object") return;
+      if (isForeignLeakedAdminDeck(item)) return;
       const hadId = Boolean(item.id && String(item.id).trim());
       const fallbackId = hadId
         ? null
         : `wr_${sourceTag}_${idx}_${Number(item.createdAtMs || item.updatedAtMs || item._savedAtMs || 0).toString(36)}`;
       const clean = _wrSanitizeDeck(item, fallbackId);
+      if (!clean.ownerEmail) clean.ownerEmail = ownerKey;
       if (!hadId) {
         item.id = clean.id;
         needsPersist = true;
@@ -1743,7 +1834,7 @@ function wrLoadLibrary(forceReload = false) {
   if (alreadyLoadedForOwner) {
     // Preserve live in-memory edits & object references (e.g. while user is typing before 600ms autosave)
     WR_STUDIO.library.forEach(memItem => {
-      if (!memItem || !memItem.id) return;
+      if (!memItem || !memItem.id || isForeignLeakedAdminDeck(memItem)) return;
       const prev = byId.get(memItem.id);
       if (!prev || Number(memItem.updatedAtMs || 0) >= Number(prev.updatedAtMs || 0)) {
         byId.set(memItem.id, memItem);
@@ -1752,15 +1843,19 @@ function wrLoadLibrary(forceReload = false) {
   }
 
   // Automatic 1-time migration from legacy single-deck storage (v340–v345) if library is empty
-  if (byId.size === 0) {
+  if (byId.size === 0 && !isPreviewRole) {
     let legacyLocal = null;
     try {
       const raw = localStorage.getItem(legacyKey);
-      if (raw) legacyLocal = JSON.parse(raw);
+      if (raw) {
+        const parsedLeg = JSON.parse(raw);
+        if (!isForeignLeakedAdminDeck(parsedLeg)) legacyLocal = parsedLeg;
+      }
     } catch (_) {}
     let legacyCloud = null;
-    if (em && window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReportDeck) {
-      legacyCloud = window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
+    if (isPersonalUser) {
+      const rawUserLeg = (em && window.STATE?.usersRegistry?.[em]?.workspace?.weeklyReportDeck) || null;
+      if (rawUserLeg && !isForeignLeakedAdminDeck(rawUserLeg)) legacyCloud = rawUserLeg;
     } else if (window.STATE?.profile?.skills?._weekly_report_deck) {
       legacyCloud = window.STATE.profile.skills._weekly_report_deck;
     }
@@ -1768,9 +1863,8 @@ function wrLoadLibrary(forceReload = false) {
       ? (Number(legacyLocal._savedAtMs || 0) >= Number(legacyCloud._savedAtMs || 0) ? legacyLocal : legacyCloud)
       : (legacyLocal || legacyCloud);
     if (chosenLegacy && typeof chosenLegacy === "object") {
-      // Deterministic legacy ID so repeated loads NEVER mismatch before save!
       const detId = _wrSafeReportId(chosenLegacy.id, _wrDeterministicLegacyId(ownerKey, chosenLegacy));
-      const migrated = _wrSanitizeDeck({ ...chosenLegacy, id: detId }, detId);
+      const migrated = _wrSanitizeDeck({ ...chosenLegacy, id: detId, ownerEmail: ownerKey }, detId);
       chosenLegacy.id = migrated.id;
       byId.set(migrated.id, migrated);
       needsPersist = true;
@@ -1782,10 +1876,14 @@ function wrLoadLibrary(forceReload = false) {
     return Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0);
   });
 
-  // Immediately persist migrated/repaired IDs to localStorage & workspace mirror so first-visit clicks always match!
-  if (needsPersist && WR_STUDIO.library.length > 0) {
+  // Persist cleaned/migrated per-user library back to localStorage so leaked Admin decks never reappear!
+  if (needsPersist) {
     try {
-      localStorage.setItem(libKey, JSON.stringify(WR_STUDIO.library.map(_wrSanitizeDeckForPersist)));
+      if (WR_STUDIO.library.length > 0) {
+        localStorage.setItem(libKey, JSON.stringify(WR_STUDIO.library.map(_wrSanitizeDeckForPersist)));
+      } else if (scrubbedLeakedLocal) {
+        localStorage.removeItem(libKey);
+      }
     } catch (_) {}
   }
 
@@ -1857,14 +1955,15 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
   const libKey = WR_LIBRARY_PREFIX + ownerKey;
   const legacyKey = WR_STORAGE_PREFIX + ownerKey;
 
-  // Ensure active deck is synced into library array
+  // Ensure active deck is synced into library array & stamped with strict ownerEmail
   if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
+    WR_STUDIO.deck.ownerEmail = ownerKey;
     const idx = WR_STUDIO.library.findIndex(r => r.id === WR_STUDIO.activeReportId);
     if (idx >= 0) WR_STUDIO.library[idx] = WR_STUDIO.deck;
     else WR_STUDIO.library.unshift(WR_STUDIO.deck);
   }
 
-  const persistLib = WR_STUDIO.library.map(_wrSanitizeDeckForPersist);
+  const persistLib = WR_STUDIO.library.map(d => ({ ..._wrSanitizeDeckForPersist(d), ownerEmail: ownerKey }));
   const libJson = JSON.stringify(persistLib);
   let savedLocal = false;
   try {
@@ -1910,12 +2009,16 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
     }
     const activeCloud = cloudLib.find(r => r.id === WR_STUDIO.activeReportId) || cloudLib[0] || null;
     const em = typeof getActivePersonalWorkspaceEmail === "function" ? getActivePersonalWorkspaceEmail() : null;
-    if (em && window.STATE?.usersRegistry?.[em]) {
+    const isStrictAdminNow = _wrIsStrictAdmin();
+    if (ownerKey.startsWith("preview_")) {
+      // Preview mode never mutates production cloud data
+    } else if (em && window.STATE?.usersRegistry?.[em]) {
       window.STATE.usersRegistry[em].workspace = window.STATE.usersRegistry[em].workspace || {};
       window.STATE.usersRegistry[em].workspace.weeklyReports = cloudLib;
       if (activeCloud) window.STATE.usersRegistry[em].workspace.weeklyReportDeck = activeCloud;
       else delete window.STATE.usersRegistry[em].workspace.weeklyReportDeck;
-    } else if (window.STATE?.profile) {
+      if (typeof persistUsersRegistryLocal === "function") persistUsersRegistryLocal();
+    } else if (isStrictAdminNow && !em && window.STATE?.profile) {
       const nextSkills = { ...(window.STATE.profile.skills || {}), _weekly_reports_library: cloudLib };
       if (activeCloud) nextSkills._weekly_report_deck = activeCloud;
       else delete nextSkills._weekly_report_deck;
@@ -2095,6 +2198,8 @@ function wrUpdateActiveReportName(val) {
 window.wrUpdateActiveReportName = wrUpdateActiveReportName;
 
 function wrOpenReportById(repId, opts = {}) {
+  WR_STUDIO._presentOverrideDeck = null;
+  WR_STUDIO._presentOverrideOwner = "";
   const ownerKey = _wrActiveOwnerKey();
   if (WR_STUDIO.loadedOwnerKey !== ownerKey || !WR_STUDIO.library.length) {
     wrLoadLibrary();
@@ -2504,92 +2609,189 @@ function wrRenderLibraryHome() {
 }
 window.wrRenderLibraryHome = wrRenderLibraryHome;
 
+let _wrAdminMemberFilter = "ALL";
+
+function _wrCollectMemberSavedDecks(userObj, adminDeckIds) {
+  if (!userObj || !userObj.workspace) return [];
+  const normEm = String(userObj.email || "").trim().toLowerCase();
+  const out = [];
+  const seen = new Set();
+  const pushIfOwn = (raw) => {
+    if (!raw || typeof raw !== "object") return;
+    const itemOwner = String(raw.ownerEmail || "").trim().toLowerCase();
+    if (itemOwner && itemOwner !== normEm) return;
+    if (!itemOwner && raw.id && adminDeckIds.has(String(raw.id))) return;
+    if (!itemOwner && String(raw.id || "").startsWith("wr_legacy_admin")) return;
+    const clean = _wrSanitizeDeck(raw, raw.id || `wr_u_${normEm.slice(0, 8)}_${out.length}`);
+    if (seen.has(clean.id)) return;
+    seen.add(clean.id);
+    out.push(clean);
+  };
+  if (Array.isArray(userObj.workspace.weeklyReports)) {
+    userObj.workspace.weeklyReports.forEach(pushIfOwn);
+  }
+  if (userObj.workspace.weeklyReportDeck && out.length === 0) {
+    pushIfOwn(userObj.workspace.weeklyReportDeck);
+  }
+  return out.sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
+}
+
+function wrSetAdminMemberReportsFilter(emailVal) {
+  _wrAdminMemberFilter = emailVal || "ALL";
+  wrRenderGroupOversightPanel();
+}
+window.wrSetAdminMemberReportsFilter = wrSetAdminMemberReportsFilter;
+
+function wrAdminPreviewMemberReport(userEmail, repId) {
+  if (!_wrIsStrictAdmin()) return;
+  const norm = String(userEmail || "").trim().toLowerCase();
+  const u = window.STATE?.usersRegistry?.[norm];
+  if (!u) return;
+  const decks = _wrCollectMemberSavedDecks(u, _wrCollectAdminDeckIds());
+  const target = decks.find(d => String(d.id) === String(repId));
+  if (!target) {
+    if (typeof showToast === "function") showToast("Member report not found.", "warn");
+    return;
+  }
+  WR_STUDIO._presentOverrideDeck = target;
+  WR_STUDIO._presentOverrideOwner = `${u.name || norm}`;
+  wrOpenPresentModal(0);
+}
+window.wrAdminPreviewMemberReport = wrAdminPreviewMemberReport;
+
+async function wrAdminExportMemberReportPptx(userEmail, repId) {
+  if (!_wrIsStrictAdmin()) return;
+  const norm = String(userEmail || "").trim().toLowerCase();
+  const u = window.STATE?.usersRegistry?.[norm];
+  if (!u) return;
+  const decks = _wrCollectMemberSavedDecks(u, _wrCollectAdminDeckIds());
+  const target = decks.find(d => String(d.id) === String(repId));
+  if (!target) return;
+  const prevDeck = WR_STUDIO.deck;
+  const prevId = WR_STUDIO.activeReportId;
+  WR_STUDIO.deck = target;
+  WR_STUDIO.activeReportId = target.id;
+  try {
+    await wrExportPptx();
+  } finally {
+    WR_STUDIO.deck = prevDeck;
+    WR_STUDIO.activeReportId = prevId;
+  }
+}
+window.wrAdminExportMemberReportPptx = wrAdminExportMemberReportPptx;
+
 function wrRenderGroupOversightPanel() {
   const host = document.getElementById("wr-group-review-host");
   if (!host) return;
+  // STRICT PRIVACY RULE: Only Administrator can see other users' Weekly Reports!
+  // Every personal user strictly sees ONLY their own Weekly Reports.
+  if (!_wrIsStrictAdmin()) {
+    host.innerHTML = "";
+    return;
+  }
+
   const rbac = window.UserRbacEngine;
-  if (!rbac || typeof rbac.getReportsPermissionLevel !== "function") {
-    host.innerHTML = "";
-    return;
-  }
-  const lv = rbac.getReportsPermissionLevel();
-  if (lv !== "review_group" && lv !== "assign_tasks") {
-    host.innerHTML = "";
-    return;
-  }
-  const ctx = rbac.getActiveEffectivePermissions();
-  const activeEm = String(ctx.email || "").trim().toLowerCase();
-  const allUsers = Object.values((window.STATE && window.STATE.usersRegistry) || {});
-  const allGroups = Object.values((window.STATE && window.STATE.userGroups) || {});
+  const adminEm = _wrAdminOwnerEmailKey();
+  const adminDeckIds = _wrCollectAdminDeckIds();
+  const allMembers = Object.values((window.STATE && window.STATE.usersRegistry) || {})
+    .filter(u => u && String(u.email || "").trim().toLowerCase() !== adminEm)
+    .sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
 
-  // Scope members: Super Admin / PI sees all group members & advisees; Postdoc sees members of their shared groups & mentees
-  let scopedMembers = [];
-  if (ctx.isAdmin || (ctx.role && ctx.role.id === "pi_advisor")) {
-    scopedMembers = allUsers.filter(u => u && String(u.email || "").toLowerCase() !== activeEm);
-  } else {
-    const myGroupEmails = new Set();
-    allGroups.forEach(g => {
-      const mems = (g && Array.isArray(g.members)) ? g.members.map(m => String(m || "").toLowerCase()) : [];
-      if (mems.includes(activeEm) || String(g?.leadEmail || "").toLowerCase() === activeEm) {
-        mems.forEach(m => myGroupEmails.add(m));
-      }
+  if (allMembers.length === 0) {
+    host.innerHTML = "";
+    return;
+  }
+
+  const memberBundles = allMembers.map(u => {
+    const norm = String(u.email || "").trim().toLowerCase();
+    const grps = typeof getGroupsForUserEmail === "function" ? getGroupsForUserEmail(norm) : [];
+    const role = rbac ? rbac.resolveUserRole(u) : { label: u.academicRole || "Member", shortLabel: u.academicRole || "Member", color: "slate" };
+    const cmp = rbac ? rbac.computeUserQuickCompliance(u, grps) : { status: "Pending", label: "Pending" };
+    const decks = _wrCollectMemberSavedDecks(u, adminDeckIds);
+    return { u, norm, grps, role, cmp, decks };
+  });
+
+  const totalMemberDecks = memberBundles.reduce((sum, b) => sum + b.decks.length, 0);
+  const filteredBundles = _wrAdminMemberFilter === "ALL"
+    ? memberBundles
+    : memberBundles.filter(b => b.norm === _wrAdminMemberFilter);
+
+  const deckRows = [];
+  filteredBundles.forEach(b => {
+    b.decks.forEach(rep => {
+      const st = _wrComputeReportStats(rep);
+      const topic = (wrGetCoverContentItems(rep)[0]?.text || rep.coverTopics?.[0] || "Weekly Report Presentation");
+      deckRows.push(`
+        <tr>
+          <td>
+            <div style="font-weight:700; color:var(--text-main);">${_wrEsc(rep.name || rep.coverTitle)}</div>
+            <div style="font-size:11.2px; color:var(--text-muted); margin-top:2px;">${wrFormatScientificHtml(topic)}</div>
+          </td>
+          <td>
+            <strong>${_wrEsc(b.u.name || b.norm)}</strong>
+            <div style="font-size:11px; color:var(--text-muted);">${_wrEsc(b.norm)}</div>
+          </td>
+          <td><span class="badge badge-${_wrEsc(b.role.color || "slate")}" style="font-size:10.5px;">${_wrEsc(b.role.shortLabel || b.role.label)}</span></td>
+          <td style="white-space:nowrap; font-size:12px;">📅 ${_wrEsc(rep.reportDate)} · 📑 ${st.slideCount} slides</td>
+          <td style="white-space:nowrap; font-size:11.5px; color:var(--text-secondary);">${_wrFormatKstTimestamp(rep.updatedAtMs)}</td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex; gap:5px; align-items:center;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="wrAdminPreviewMemberReport('${_wrEsc(b.norm)}', '${_wrEsc(rep.id)}')" title="Read member's 16:9 presentation slides">👁️ Read</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="wrAdminExportMemberReportPptx('${_wrEsc(b.norm)}', '${_wrEsc(rep.id)}')" title="Export member's report to .pptx">📥 .pptx</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="openAdminUsersModal('${_wrEsc(b.norm)}')" title="Inspect user account">👤</button>
+            </div>
+          </td>
+        </tr>
+      `);
     });
-    scopedMembers = allUsers.filter(u => {
-      if (!u) return false;
-      const em = String(u.email || "").toLowerCase();
-      if (em === activeEm) return false;
-      return myGroupEmails.has(em) || String(u.mentorEmail || "").toLowerCase() === activeEm;
-    });
-  }
+  });
 
-  if (scopedMembers.length === 0) {
-    host.innerHTML = "";
-    return;
-  }
-
-  const rowsHtml = scopedMembers.map(u => {
-    const grps = typeof getGroupsForUserEmail === "function" ? getGroupsForUserEmail(u.email) : [];
-    const role = rbac.resolveUserRole(u);
-    const cmp = rbac.computeUserQuickCompliance(u, grps);
-    const expCnt = ((u.workspace && Array.isArray(u.workspace.expReportRows)) ? u.workspace.expReportRows.length : 0);
-    const litCnt = ((u.workspace && Array.isArray(u.workspace.litReportRows)) ? u.workspace.litReportRows.length : 0);
-    const badgeCls = cmp.status === "Submitted" ? "badge-green" : (cmp.status === "Excused" ? "badge-blue" : "badge-amber");
-    return `
-      <tr>
-        <td><strong>${_wrEsc(u.name || u.email)}</strong><div style="font-size:11px; color:var(--text-muted);">${_wrEsc(u.email)}</div></td>
-        <td><span class="badge badge-${_wrEsc(role.color || "slate")}" style="font-size:10.5px;">${_wrEsc(role.shortLabel || role.label)}</span></td>
-        <td>${grps.map(g => `<span class="badge badge-slate" style="font-size:10px; margin-right:3px;">${_wrEsc(g.name)}</span>`).join("") || "—"}</td>
-        <td><span class="badge ${badgeCls}" style="font-size:10.5px;">${_wrEsc(cmp.label)}</span></td>
-        <td style="font-size:12px; color:var(--text-secondary);">${expCnt} exp · ${litCnt} lit rows</td>
-      </tr>
-    `;
+  const nameFreq = {};
+  memberBundles.forEach(b => {
+    const nm = String(b.u.name || b.norm).trim();
+    nameFreq[nm] = (nameFreq[nm] || 0) + 1;
+  });
+  const memberSummaryPills = memberBundles.map(b => {
+    const active = _wrAdminMemberFilter === b.norm;
+    const nm = String(b.u.name || b.norm).trim();
+    const labelTxt = nameFreq[nm] > 1 ? `${nm} (${b.norm.split("@")[0]})` : nm;
+    return `<button type="button" class="btn ${active ? "btn-primary" : "btn-outline"} btn-xs" style="font-size:11px;" title="${_wrEsc(b.norm)}" onclick="wrSetAdminMemberReportsFilter('${_wrEsc(b.norm)}')">${_wrEsc(labelTxt)} (${b.decks.length})</button>`;
   }).join("");
 
-  const roleLbl = ctx.role ? ctx.role.label : "Reviewer";
   host.innerHTML = `
     <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:12px; padding:14px 16px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <div>
-          <div style="font-weight:800; font-size:14px; color:var(--text-main);">
-            👥 Lab Group &amp; Advisee Weekly Report Oversight
-            <span class="badge badge-blue" style="font-size:10.5px; margin-left:6px;">${_wrEsc(roleLbl)} · ${lv === "assign_tasks" ? "Review &amp; Assign" : "Review Group"}</span>
+          <div style="font-weight:800; font-size:14.2px; color:var(--text-main);">
+            👥 All Lab Members' Weekly Reports
+            <span class="badge badge-rose" style="font-size:10.5px; margin-left:6px;">🔒 Admin Exclusive</span>
+            <span class="badge badge-amber" style="font-size:10.5px; margin-left:4px;">${totalMemberDecks} saved deck${totalMemberDecks === 1 ? "" : "s"} · ${allMembers.length} member${allMembers.length === 1 ? "" : "s"}</span>
           </div>
-          <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;">Live ISO-week (KST) weekly report submission status for your assigned lab group members and advisees.</div>
+          <div style="font-size:11.8px; color:var(--text-muted); margin-top:2px;">Each user sees strictly their own Weekly Reports. As Administrator, you can view and export presentations across all accounts here.</div>
         </div>
-        ${ctx.isAdmin ? `<button type="button" class="btn btn-outline btn-xs" onclick="openAdminUsersModal()">👥 Open Full User Manager →</button>` : ""}
+        <button type="button" class="btn btn-outline btn-xs" onclick="openAdminUsersModal()">👥 Open User Manager →</button>
       </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+        <button type="button" class="btn ${_wrAdminMemberFilter === "ALL" ? "btn-primary" : "btn-outline"} btn-xs" style="font-size:11px;" onclick="wrSetAdminMemberReportsFilter('ALL')">All Members (${totalMemberDecks})</button>
+        ${memberSummaryPills}
+      </div>
+
       <div style="overflow-x:auto;">
-        <table class="data-table" style="width:100%; font-size:12.5px;">
+        <table class="data-table" style="width:100%; font-size:12.4px;">
           <thead>
             <tr>
-              <th>Researcher</th>
+              <th>Weekly Report</th>
+              <th>Author</th>
               <th>Role</th>
-              <th>Groups</th>
-              <th>This Week (KST)</th>
-              <th>Report Rows</th>
+              <th>Date &amp; Slides</th>
+              <th>Updated (KST)</th>
+              <th>Actions</th>
             </tr>
           </thead>
-          <tbody>${rowsHtml}</tbody>
+          <tbody>
+            ${deckRows.length > 0 ? deckRows.join("") : `<tr><td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">No saved Weekly Report slide decks from ${_wrAdminMemberFilter === "ALL" ? "lab members" : "this member"} yet. When users create and save Weekly Reports in their accounts, they will appear here automatically.</td></tr>`}
+          </tbody>
         </table>
       </div>
     </div>
@@ -6039,7 +6241,7 @@ function _wrBindGlobalHandlers() {
       if (presentModal && presentModal.classList.contains("open")) {
         if (ev.key === "ArrowRight" || ev.key === "PageDown" || ev.key === " ") { ev.preventDefault(); wrStepPresentSlide(1); }
         else if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); wrStepPresentSlide(-1); }
-        else if (ev.key === "Escape") presentModal.classList.remove("open");
+        else if (ev.key === "Escape") wrClosePresentModal();
         return;
       }
       const metaModal = document.getElementById("wr-report-meta-modal");
@@ -6231,24 +6433,36 @@ window.wrResetToTemplate = wrResetToTemplate;
 // Full-Screen 16:9 Presentation Preview / Reader Modal
 // ----------------------------------------------------------------------------
 
+function wrClosePresentModal() {
+  document.getElementById("wr-present-modal")?.classList.remove("open");
+  WR_STUDIO._presentOverrideDeck = null;
+  WR_STUDIO._presentOverrideOwner = "";
+}
+window.wrClosePresentModal = wrClosePresentModal;
+
 function wrOpenPresentModal(startIdx = null) {
-  if (!WR_STUDIO.deck) wrLoadDeck();
-  if (!WR_STUDIO.deck) return;
-  WR_STUDIO.presentIndex = startIdx !== null ? startIdx : WR_STUDIO.activeSlideIndex;
+  const deck = WR_STUDIO._presentOverrideDeck || WR_STUDIO.deck || wrLoadDeck();
+  if (!deck) return;
+  const isMemberPreview = Boolean(WR_STUDIO._presentOverrideDeck);
+  WR_STUDIO.presentIndex = startIdx !== null ? startIdx : (isMemberPreview ? 0 : WR_STUDIO.activeSlideIndex);
   const modal = document.getElementById("wr-present-modal");
   if (!modal) return;
   const titleEl = document.getElementById("wr-present-title");
-  if (titleEl) titleEl.textContent = `📽️ ${WR_STUDIO.deck.name || WR_STUDIO.deck.coverTitle || "Weekly Report"} — 16:9 Reader`;
+  if (titleEl) {
+    const ownerTag = isMemberPreview && WR_STUDIO._presentOverrideOwner ? ` (${WR_STUDIO._presentOverrideOwner})` : "";
+    titleEl.textContent = `📽️ ${deck.name || deck.coverTitle || "Weekly Report"}${ownerTag} — 16:9 Reader`;
+  }
   const editBtn = document.getElementById("wr-present-edit-btn");
-  if (editBtn) editBtn.style.display = WR_STUDIO.viewMode === "editor" ? "none" : "";
+  if (editBtn) editBtn.style.display = (isMemberPreview || WR_STUDIO.viewMode === "editor") ? "none" : "";
   _wrRenderPresentSlide();
   modal.classList.add("open");
 }
 window.wrOpenPresentModal = wrOpenPresentModal;
 
 function wrStepPresentSlide(delta) {
-  if (!WR_STUDIO.deck) return;
-  const total = WR_STUDIO.deck.slides.length + 1;
+  const deck = WR_STUDIO._presentOverrideDeck || WR_STUDIO.deck;
+  if (!deck) return;
+  const total = deck.slides.length + 1;
   WR_STUDIO.presentIndex = Math.max(0, Math.min(total - 1, WR_STUDIO.presentIndex + delta));
   _wrRenderPresentSlide();
 }
@@ -6257,7 +6471,7 @@ window.wrStepPresentSlide = wrStepPresentSlide;
 function _wrRenderPresentSlide() {
   const host = document.getElementById("wr-present-stage");
   const ind = document.getElementById("wr-present-counter");
-  const deck = WR_STUDIO.deck;
+  const deck = WR_STUDIO._presentOverrideDeck || WR_STUDIO.deck;
   if (!host || !deck) return;
   const idx = WR_STUDIO.presentIndex;
   const total = deck.slides.length + 1;
