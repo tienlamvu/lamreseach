@@ -194,6 +194,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   await loadAllData();
   if (window.AccessControl && typeof window.AccessControl.applyAccessControlToUi === "function") {
     window.AccessControl.applyAccessControlToUi();
+    if (typeof window.AccessControl.reconcileActiveRouteWithPolicy === "function") {
+      window.AccessControl.reconcileActiveRouteWithPolicy();
+    }
   }
   if (typeof initPeriodicStudio === "function") initPeriodicStudio();
   await autofillReportFromDatabase(true);
@@ -2937,12 +2940,19 @@ async function pullCloudDatabaseInstant(silent = true) {
     }
     const hasUnsyncedRbacLocal = Boolean(window.UserRbacEngine && window.UserRbacEngine.getUnsyncedState && window.UserRbacEngine.getUnsyncedState().count > 0);
     if (!hasUnsyncedRbacLocal && cloudDb.custom_roles && typeof cloudDb.custom_roles === "object") {
-      STATE.masterData.custom_roles = { ...cloudDb.custom_roles };
-      if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(STATE.masterData.custom_roles);
+      if (window.UserRbacEngine && typeof window.UserRbacEngine.mergeIncomingCustomRoles === "function") {
+        STATE.masterData.custom_roles = window.UserRbacEngine.mergeIncomingCustomRoles(cloudDb.custom_roles, { onlyIfNewer: true });
+      } else {
+        STATE.masterData.custom_roles = { ...cloudDb.custom_roles };
+        if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(STATE.masterData.custom_roles);
+      }
     }
     if (!hasUnsyncedRbacLocal && cloudDb.access_policy && typeof cloudDb.access_policy === "object") {
-      STATE.masterData.access_policy = cloudDb.access_policy;
-      if (window.AccessControl) window.AccessControl.saveAccessPolicy(cloudDb.access_policy, { silent: true, preserveTimestamp: true });
+      if (window.AccessControl) {
+        STATE.masterData.access_policy = window.AccessControl.saveAccessPolicy(cloudDb.access_policy, { silent: true, preserveTimestamp: true, onlyIfNewer: true });
+      } else {
+        STATE.masterData.access_policy = cloudDb.access_policy;
+      }
     }
     if (Array.isArray(cloudDb.role_upgrade_requests)) {
       if (window.AccessControl) {
@@ -3057,6 +3067,12 @@ async function pullCloudDatabaseInstant(silent = true) {
     applyActiveWorkspaceData();
     saveStaticDb({ skipCloudPush: true, preserveMasterTimestamp: !isStrictAdminNow, cloudMasterTimestamp: cloudDb.exported_at || null });
     refreshAllWorkspaceViews();
+    if (window.AccessControl) {
+      window.AccessControl.applyAccessControlToUi();
+      if (typeof window.AccessControl.reconcileActiveRouteWithPolicy === "function") {
+        window.AccessControl.reconcileActiveRouteWithPolicy();
+      }
+    }
 
     const adminModal = document.getElementById("admin-users-modal");
     if (adminModal && adminModal.classList.contains("open")) {
@@ -3066,7 +3082,7 @@ async function pullCloudDatabaseInstant(silent = true) {
     if (!silent) {
       const count = Object.keys(STATE.usersRegistry || {}).length;
       const gCount = Object.keys(STATE.userGroups || {}).length;
-      showToast(`🔄 Synced live cloud database! (${count} users, ${gCount} groups)`, "success");
+      showToast(`🔄 Refreshed live cloud database! (${count} users, ${gCount} groups)`, "success");
     }
     if (!window._CLOUD_VIEWS_PULLED_ONCE && typeof fetchNewsViewsCloud === "function") {
       window._CLOUD_VIEWS_PULLED_ONCE = true;
@@ -18986,15 +19002,23 @@ async function loadStaticFallbackData() {
           mergeIncomingNewsSettings(remoteData.news_settings);
         }
       }
-      if (remoteData && remoteData.custom_roles && typeof remoteData.custom_roles === "object") {
+      const hasUnsyncedRbacBoot = Boolean(window.UserRbacEngine && window.UserRbacEngine.getUnsyncedState && window.UserRbacEngine.getUnsyncedState().count > 0);
+      if (!hasUnsyncedRbacBoot && remoteData && remoteData.custom_roles && typeof remoteData.custom_roles === "object") {
         if (!STATE.masterData) STATE.masterData = {};
-        STATE.masterData.custom_roles = remoteData.custom_roles;
-        if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(remoteData.custom_roles);
+        if (window.UserRbacEngine && typeof window.UserRbacEngine.mergeIncomingCustomRoles === "function") {
+          STATE.masterData.custom_roles = window.UserRbacEngine.mergeIncomingCustomRoles(remoteData.custom_roles, { onlyIfNewer: true });
+        } else {
+          STATE.masterData.custom_roles = remoteData.custom_roles;
+          if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(remoteData.custom_roles);
+        }
       }
-      if (remoteData && remoteData.access_policy && typeof remoteData.access_policy === "object") {
+      if (!hasUnsyncedRbacBoot && remoteData && remoteData.access_policy && typeof remoteData.access_policy === "object") {
         if (!STATE.masterData) STATE.masterData = {};
-        STATE.masterData.access_policy = remoteData.access_policy;
-        if (window.AccessControl) window.AccessControl.saveAccessPolicy(remoteData.access_policy, { silent: true, preserveTimestamp: true });
+        if (window.AccessControl) {
+          STATE.masterData.access_policy = window.AccessControl.saveAccessPolicy(remoteData.access_policy, { silent: true, preserveTimestamp: true, onlyIfNewer: true });
+        } else {
+          STATE.masterData.access_policy = remoteData.access_policy;
+        }
       }
       if (remoteData && Array.isArray(remoteData.role_upgrade_requests)) {
         if (!STATE.masterData) STATE.masterData = {};

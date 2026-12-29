@@ -36643,6 +36643,11 @@ body.rbac-calendar-readonly #tab-calendar #btn-sync-google-cal {
   margin-bottom: 12px;
   font-size: 12.6px;
 }
+body.rbac-preview-active .tab-pane .admin-only,
+body.rbac-preview-active .tab-pane .strict-admin-only,
+body.rbac-preview-active .tab-pane .owner-only-btn {
+  display: none !important;
+}
 .rbac-status-notice-banner {
   display: flex;
   align-items: center;

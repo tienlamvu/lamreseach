@@ -57,8 +57,8 @@
     { key: "public_dashboard", tabIds: ["dashboard"], label: "Dashboard Overview", group: "Public & Core", type: "bool", signedInDefault: true },
     { key: "public_news", tabIds: ["news"], label: "Lam's Blog (Read-Only)", group: "Public & Core", type: "bool", signedInDefault: true },
     { key: "public_cv", tabIds: ["cv"], label: "Academic CV (Public)", group: "Public & Core", type: "bool", signedInDefault: true },
-    { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", group: "Theory & Reference", type: "bool", signedInDefault: true },
-    { key: "public_literature", tabIds: ["literature"], label: "References Library", group: "Theory & Reference", type: "bool", signedInDefault: true },
+    { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", group: "Theory & Reference", type: "bool" },
+    { key: "public_literature", tabIds: ["literature"], label: "References Library", group: "Theory & Reference", type: "bool" },
     { key: "computation_structures", tabIds: ["structures"], label: "Crystal Structures (CIF/3D)", group: "Computation", type: "bool" },
     { key: "computation_castan", tabIds: ["castep", "post-data", "mae"], label: "CastAn, Post-Data & MAE", group: "Computation", type: "bool" },
     { key: "computation_xrd", tabIds: ["xrd"], label: "Powder XRD Simulator", group: "Computation", type: "bool" },
@@ -215,16 +215,27 @@
 
   function saveAccessPolicy(nextPolicy, opts = {}) {
     const cur = loadAccessPolicy();
+    const curTs = Number(cur.updatedAtMs || 0);
+    const incomingTs = Number((nextPolicy && nextPolicy.updatedAtMs) || 0);
+    // CRITICAL CDN GUARD: When ingesting remote data.json (onlyIfNewer), NEVER allow a stale
+    // GitHub Pages CDN snapshot to clobber a newer local or live-GitHub-API access policy!
+    if (opts.onlyIfNewer && curTs > 0 && incomingTs < curTs) {
+      if (global.STATE) {
+        if (!global.STATE.masterData) global.STATE.masterData = {};
+        global.STATE.masterData.access_policy = cur;
+      }
+      return cur;
+    }
     const merged = {
       ...cur,
       ...(nextPolicy && typeof nextPolicy === "object" ? nextPolicy : {}),
       defaultNewUserRoleId: "guest",
       publicPermissions: {
         ...DEFAULT_PUBLIC_PERMISSIONS,
-        ...(cur.publicPermissions || {}),
+        ...(opts.onlyIfNewer ? {} : (cur.publicPermissions || {})),
         ...((nextPolicy && nextPolicy.publicPermissions) || {})
       },
-      updatedAtMs: opts.preserveTimestamp && nextPolicy?.updatedAtMs ? Number(nextPolicy.updatedAtMs) : Date.now()
+      updatedAtMs: opts.preserveTimestamp && incomingTs ? incomingTs : Date.now()
     };
     merged.publicPermissions.editorial_desk = "none";
     merged.publicPermissions.reports_quizzes = "none";
@@ -444,6 +455,9 @@
     if (typeof global.renderNewsTab === "function") global.renderNewsTab({ skipViewsFetch: true });
     if (typeof global.renderAuthHeader === "function") global.renderAuthHeader();
     if (typeof global.renderWorkspaceBanner === "function") global.renderWorkspaceBanner();
+    if (typeof global.renderDftTheoryTab === "function" && document.getElementById("tab-dft-theory")?.classList.contains("active")) {
+      global.renderDftTheoryTab(undefined, true);
+    }
 
     // If the currently active tab is restricted under the previewed role, render the Access Gate immediately!
     const activePane = document.querySelector(".tab-pane.active");
@@ -1084,6 +1098,28 @@
     _renderAdminPreviewControls(ctx);
   }
 
+  function reconcileActiveRouteWithPolicy() {
+    const gate = document.getElementById("rbac-access-gate-pane");
+    if (gate && gate.classList.contains("active")) {
+      const blockedTab = String(gate.dataset.blockedTab || "").trim();
+      if (blockedTab && canAccessModule(blockedTab)) {
+        hideAccessGate();
+        if (typeof global.switchTab === "function") {
+          global.switchTab(blockedTab, null, { skipUrlSync: true });
+        }
+        return true;
+      }
+      return false;
+    }
+    const activePane = document.querySelector(".tab-pane.active");
+    const curTabId = activePane ? activePane.id.replace("tab-", "") : "";
+    if (curTabId && curTabId !== "rbac-access-gate" && !canAccessModule(curTabId)) {
+      renderAccessGateForTab(curTabId);
+      return true;
+    }
+    return false;
+  }
+
   // ---------- 9. Public API ----------
   global.AccessControl = {
     DEFAULT_PUBLIC_PERMISSIONS,
@@ -1110,6 +1146,7 @@
     hideAccessGate,
     submitGateUpgradeRequest,
     goToPublicHome,
-    applyAccessControlToUi
+    applyAccessControlToUi,
+    reconcileActiveRouteWithPolicy
   };
 })(typeof window !== "undefined" ? window : globalThis);

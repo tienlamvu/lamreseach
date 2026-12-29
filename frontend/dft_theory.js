@@ -3022,6 +3022,10 @@
   window.saveDftTheoryLectures = saveDftTheoryLectures;
 
   function isAdminAuthorized() {
+    if (typeof window !== "undefined" && window.AccessControl && typeof window.AccessControl.getEffectiveAccessContext === "function") {
+      const ctx = window.AccessControl.getEffectiveAccessContext();
+      if (ctx.isPreviewingRole || ctx.isLiveView) return Boolean(ctx.isAdmin);
+    }
     if (typeof isStrictAdminSession === "function") {
       return isStrictAdminSession();
     }
@@ -3155,6 +3159,9 @@
         switchTabByName("dft-theory", { skipUrlSync: true });
       } else if (typeof switchTab === "function") {
         switchTab("dft-theory", null, { skipUrlSync: true });
+      }
+      if (window.AccessControl && !window.AccessControl.canAccessModule("dft-theory")) {
+        return true;
       }
       renderDftTheoryTab(info.lecId, true);
     }
@@ -3424,6 +3431,9 @@
       switchTabByName("dft-theory");
     } else if (typeof switchTab === "function") {
       switchTab("dft-theory");
+    }
+    if (window.AccessControl && !window.AccessControl.canAccessModule("dft-theory")) {
+      return;
     }
     renderDftTheoryTab(chosenId, true);
   }
@@ -4831,6 +4841,21 @@
   }
 
   function getDftQuizUserInfo() {
+    if (typeof window !== "undefined" && window.AccessControl && typeof window.AccessControl.getEffectiveAccessContext === "function") {
+      const ctx = window.AccessControl.getEffectiveAccessContext();
+      if (ctx.isPreviewingRole) {
+        if (!ctx.isLoggedIn || ctx.tier === "public") {
+          return { isLoggedIn: false, isAdmin: false, email: "", name: "", role: "Visitor" };
+        }
+        return {
+          isLoggedIn: true,
+          isAdmin: Boolean(ctx.isAdmin),
+          email: ctx.email || "",
+          name: (ctx.user && ctx.user.name) || (ctx.role && ctx.role.label) || "Preview User",
+          role: ctx.isAdmin ? "Admin" : ((ctx.role && ctx.role.label) || "User")
+        };
+      }
+    }
     if (typeof STATE === "undefined" || !STATE.auth || !STATE.auth.isLoggedIn) {
       return { isLoggedIn: false, isAdmin: false, email: "", name: "", role: "Visitor" };
     }

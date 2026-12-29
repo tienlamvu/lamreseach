@@ -29,6 +29,7 @@
       label: "Theory & Tools",
       icon: "🔬",
       items: [
+        { key: "public_dft_theory", label: "DFT Theory Lectures", type: "bool", desc: "Read first-principles DFT lectures & curriculum" },
         { key: "theory_periodic", label: "Periodic Table & Scientific Calculator", type: "bool", desc: "118-element reference, DFT unit & stoichiometry calculators" },
         { key: "theory_scholar", label: "Scholar Search Engine", type: "bool", desc: "Live literature discovery via OpenAlex, Crossref & arXiv" }
       ]
@@ -38,6 +39,7 @@
       label: "Research & Writing",
       icon: "✍️",
       items: [
+        { key: "public_literature", label: "References Library", type: "bool", desc: "Browse & organize DOI literature and citation collections" },
         { key: "writing_suite", label: "Journal Finder, Plagiarism & Compare 2 Files", type: "bool", desc: "AI Journal Matcher, originality audit & manuscript diff" },
         {
           key: "editorial_desk",
@@ -107,6 +109,8 @@
       description: "Full platform governance, user/group administration, data.json sync, audit logs, and system configuration.",
       defaultQuotaKB: 4096,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: true,
         computation_structures: true,
@@ -131,6 +135,8 @@
       description: "Full visibility across assigned groups & advisees: report review, CIF/paper inspection, task & quiz assignment, reminder dispatch.",
       defaultQuotaKB: 2048,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: true,
         computation_structures: true,
@@ -155,6 +161,8 @@
       description: "Full computational & writing suite, Editorial Desk draft/review rights, and mentoring access for assigned PhD/M.S./Undergrad members.",
       defaultQuotaKB: 1024,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: true,
         computation_structures: true,
@@ -179,6 +187,8 @@
       description: "Full Computation (XRD, CastAn, Structures), Theory & Tools, Research & Writing, Calendar, Weekly Reports & optional Editorial drafts.",
       defaultQuotaKB: 1024,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: true,
         computation_structures: true,
@@ -203,6 +213,8 @@
       description: "Core Computation, Theory & Tools, Weekly Reports, DFT Quizzes, Calendar, and standard Research & Writing tools.",
       defaultQuotaKB: 512,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: true,
         computation_structures: true,
@@ -227,6 +239,8 @@
       description: "Guided research access: DFT training quizzes, basic computation/theory tools, personal calendar & weekly reports, paired with a mentor.",
       defaultQuotaKB: 256,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: true,
         computation_castan: false,
         computation_structures: true,
@@ -251,6 +265,8 @@
       description: "Elevated access to Editorial Desk / Lam's Blog publishing and manuscript research & writing tools.",
       defaultQuotaKB: 768,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: false,
         computation_castan: false,
         computation_structures: false,
@@ -272,9 +288,11 @@
       color: "slate",
       isSystem: true,
       isAdminRole: false,
-      description: "Default least-privilege tier for new sign-ins: Public showcase + Periodic Table & Calculator, Scholar Search, and Read-Only Calendar.",
+      description: "Default least-privilege tier for new sign-ins: Public showcase + DFT Theory, References, Periodic Table & Calculator, Scholar Search, and Read-Only Calendar.",
       defaultQuotaKB: 128,
       permissions: {
+        public_dft_theory: true,
+        public_literature: true,
         computation_xrd: false,
         computation_castan: false,
         computation_structures: false,
@@ -325,6 +343,20 @@
     }
     try { localStorage.setItem(CUSTOM_ROLES_LS_KEY, JSON.stringify(clean)); } catch (_) {}
     return clean;
+  }
+
+  function mergeIncomingCustomRoles(remoteRoles, opts = {}) {
+    if (!remoteRoles || typeof remoteRoles !== "object") return loadCustomRoles();
+    const cur = loadCustomRoles();
+    const merged = opts.onlyIfNewer ? { ...cur } : {};
+    Object.entries(remoteRoles).forEach(([id, r]) => {
+      if (!r || typeof r !== "object") return;
+      if (opts.onlyIfNewer && cur[id] && Number(cur[id].updatedAtMs || 0) > Number(r.updatedAtMs || 0)) {
+        return; // Preserve newer local/live edit over stale CDN data.json
+      }
+      merged[id] = r;
+    });
+    return saveCustomRoles(merged);
   }
 
   function getAllRoles() {
@@ -910,6 +942,8 @@
     "post-data": { key: "computation_castan", label: "Field / Param Post-Processing" },
     mae: { key: "computation_castan", label: "Magnetic Anisotropy Energy" },
     structures: { key: "computation_structures", label: "Crystal Structures Library" },
+    "dft-theory": { key: "public_dft_theory", label: "DFT Theory Lectures" },
+    literature: { key: "public_literature", label: "References Library" },
     toolkit: { key: "theory_periodic", label: "Periodic Table & Scientific Calculator" },
     scholar: { key: "theory_scholar", label: "Scholar Search Engine" },
     manuscript: { key: "writing_suite", label: "Journal Finder, Plagiarism & Compare 2 Files" },
@@ -1114,6 +1148,7 @@
     TAB_PERMISSION_MAP,
     loadCustomRoles,
     saveCustomRoles,
+    mergeIncomingCustomRoles,
     getAllRoles,
     getRolesList,
     createOrUpdateCustomRole,

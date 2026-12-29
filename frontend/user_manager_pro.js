@@ -1346,6 +1346,71 @@
     document.getElementById("aum-custom-roles-modal")?.classList.add("open");
   }
 
+  let _policyCloudSyncTimer = null;
+  let _policyCloudSyncState = "idle"; // "idle" | "pending" | "syncing" | "synced" | "error"
+
+  function _updatePolicySyncStatusPill() {
+    const el = document.getElementById("aum-mx-sync-pill");
+    if (!el) return;
+    if (_policyCloudSyncState === "pending" || _policyCloudSyncState === "syncing") {
+      el.textContent = "⏳ Auto-syncing policy to GitHub Cloud...";
+      el.style.color = "#b45309";
+      el.style.background = "#fffbeb";
+      el.style.borderColor = "#fcd34d";
+    } else if (_policyCloudSyncState === "synced") {
+      el.textContent = "✅ Policy live on GitHub Cloud";
+      el.style.color = "#15803d";
+      el.style.background = "#f0fdf4";
+      el.style.borderColor = "#86efac";
+    } else if (_policyCloudSyncState === "error") {
+      el.textContent = "⚠️ Local saved — click Sync Policy Now";
+      el.style.color = "#b91c1c";
+      el.style.background = "#fef2f2";
+      el.style.borderColor = "#fecaca";
+    } else {
+      el.textContent = "☁️ Auto-sync enabled (live across all visitors)";
+      el.style.color = "var(--text-muted)";
+      el.style.background = "var(--bg-subtle)";
+      el.style.borderColor = "var(--border-color)";
+    }
+  }
+
+  function _schedulePolicyCloudSync(reason = "Update Access Policy", immediate = false) {
+    if (_policyCloudSyncTimer) {
+      clearTimeout(_policyCloudSyncTimer);
+      _policyCloudSyncTimer = null;
+    }
+    _policyCloudSyncState = "pending";
+    _updatePolicySyncStatusPill();
+    const runPush = async () => {
+      _policyCloudSyncTimer = null;
+      if (typeof global.syncDatabaseToCloudInstant !== "function") return;
+      _policyCloudSyncState = "syncing";
+      _updatePolicySyncStatusPill();
+      try {
+        const ok = await global.syncDatabaseToCloudInstant(reason, true);
+        _policyCloudSyncState = ok ? "synced" : "error";
+        _updatePolicySyncStatusPill();
+        if (ok) {
+          renderAdminUsersDirectoryPro();
+          if (immediate) _toast("☁️ Access policy & roles synced live to GitHub Cloud!", "success");
+        }
+      } catch (_) {
+        _policyCloudSyncState = "error";
+        _updatePolicySyncStatusPill();
+      }
+    };
+    if (immediate) {
+      runPush();
+    } else {
+      _policyCloudSyncTimer = setTimeout(runPush, 650);
+    }
+  }
+
+  function aumSyncPolicyNow() {
+    _schedulePolicyCloudSync("Admin Manual Sync Access Policy & Roles", true);
+  }
+
   function aumMatrixToggleCell(roleId, permKey, rawVal, permType) {
     const ac = global.AccessControl;
     const rbac = _rbac();
@@ -1356,16 +1421,18 @@
       const cur = ac.loadAccessPolicy();
       const nextPub = { ...cur.publicPermissions, [permKey]: val };
       ac.saveAccessPolicy({ publicPermissions: nextPub }, { reason: `Public policy: ${permKey} → ${val}` });
+      if (typeof ac.reconcileActiveRouteWithPolicy === "function") ac.reconcileActiveRouteWithPolicy();
       renderAumCustomRolesModal();
-      _toast(`🌐 Updated Public (Not Signed In) access for "${permKey}".`, "success");
+      _schedulePolicyCloudSync(`Public policy: ${permKey} → ${val}`);
+      _toast(`🌐 Updated Public (Not Signed In) → ${permKey} = ${val}. Auto-syncing to cloud...`, "success");
       return;
     }
 
     if (!rbac) return;
     const role = rbac.getAllRoles()[roleId];
     if (!role) return;
-    if (roleId === "super_admin" && (permKey === "data_export" || permKey === "data_global_sync")) {
-      _toast("🛡️ Super Admin always retains Data Export & Global data.json Sync.", "warn");
+    if (roleId === "super_admin" && (permKey === "data_export" || permKey === "data_global_sync" || permKey === "public_dft_theory" || permKey === "public_literature")) {
+      _toast("🛡️ Super Admin always retains core platform & governance permissions.", "warn");
       renderAumCustomRolesModal();
       return;
     }
@@ -1382,9 +1449,11 @@
     });
     if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
     if (ac && typeof ac.applyAccessControlToUi === "function") ac.applyAccessControlToUi();
+    if (ac && typeof ac.reconcileActiveRouteWithPolicy === "function") ac.reconcileActiveRouteWithPolicy();
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
-    _toast(`🛡️ Updated "${role.label}" → ${permKey} = ${val}.`, "success");
+    _schedulePolicyCloudSync(`Role policy: ${role.label} → ${permKey} = ${val}`);
+    _toast(`🛡️ Updated "${role.label}" → ${permKey} = ${val}. Auto-syncing to cloud...`, "success");
   }
 
   function aumSetNewUserDefaultStatus(statusVal) {
@@ -1393,7 +1462,8 @@
     const clean = statusVal === "Pending Approval" ? "Pending Approval" : "Active";
     ac.saveAccessPolicy({ defaultNewUserStatus: clean }, { reason: `New sign-in default Guest status → ${clean}` });
     renderAumCustomRolesModal();
-    _toast(`Updated new user default onboarding: Guest (${clean}).`, "success");
+    _schedulePolicyCloudSync(`New sign-in default Guest status → ${clean}`);
+    _toast(`Updated new user default onboarding: Guest (${clean}). Auto-syncing to cloud...`, "success");
   }
 
   function aumResetPublicAccessPolicy() {
@@ -1402,7 +1472,8 @@
     if (!confirm("Reset Public (Not Signed In) access policy to safe factory defaults (Lam's Blog, Academic CV & Dashboard Overview only)?")) return;
     ac.resetPublicAccessPolicyToDefault();
     renderAumCustomRolesModal();
-    _toast("↺ Restored Public (Not Signed In) Access Policy to defaults.", "info");
+    _schedulePolicyCloudSync("Reset Public Access Policy to defaults");
+    _toast("↺ Restored Public (Not Signed In) Access Policy to defaults. Syncing to cloud...", "info");
   }
 
   function _renderAumAccessPolicyMatrixHtml(rbac, roles) {
@@ -1443,7 +1514,7 @@
         return `<td style="text-align:center;"><span style="font-size:11px; color:#15803d; font-weight:700;" title="Always available for signed-in accounts">✓</span></td>`;
       }
       const cur = roleObj.permissions ? roleObj.permissions[mod.key] : false;
-      const lockedCore = isSA && (mod.key === "data_export" || mod.key === "data_global_sync");
+      const lockedCore = isSA && (mod.key === "data_export" || mod.key === "data_global_sync" || mod.key === "public_dft_theory" || mod.key === "public_literature");
       if (mod.type === "bool") {
         return `<td style="text-align:center;"><input type="checkbox" ${cur ? "checked" : ""} ${lockedCore ? "disabled title='Locked ON for Super Admin'" : ""} onchange="aumMatrixToggleCell('${_esc(roleId)}','${mod.key}',this.checked,'bool')" aria-label="${_esc(roleObj.label)} ${mod.label}" /></td>`;
       }
@@ -1483,10 +1554,11 @@
             </select>
           </label>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
           <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('aum-custom-roles-modal'); closeModal('admin-users-modal', {force:true}); AccessControl.setPreviewRole('public');">🌐 Preview As Public</button>
           <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('aum-custom-roles-modal'); closeModal('admin-users-modal', {force:true}); AccessControl.setPreviewRole('guest');">🎭 Preview As Guest</button>
           <button type="button" class="btn btn-outline btn-xs" onclick="aumResetPublicAccessPolicy()">↺ Reset Public Defaults</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="aumSyncPolicyNow()">☁️ Sync Policy Now</button>
         </div>
       </div>
 
@@ -1510,9 +1582,9 @@
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-      <div style="font-size:11.4px; color:var(--text-muted); margin-top:8px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-        <span>💡 Click any checkbox or dropdown to update permissions immediately. Click a role column header to edit its quota, description, or reset to built-in defaults.</span>
-        <span>Don't forget to click <strong>☁️ Sync</strong> in User Manager to publish policy edits to <code>data.json</code>.</span>
+      <div style="font-size:11.4px; color:var(--text-muted); margin-top:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span>💡 Click any checkbox or dropdown to update permissions immediately — changes auto-sync to <code>data.json</code> across all visitors &amp; devices.</span>
+        <span id="aum-mx-sync-pill" style="font-size:11px; font-weight:600; padding:3px 9px; border-radius:999px; border:1px solid var(--border-color); background:var(--bg-subtle);">☁️ Auto-sync enabled (live across all visitors)</span>
       </div>
     `;
   }
@@ -1533,6 +1605,7 @@
 
     if (activeTab === "matrix") {
       body.innerHTML = switcherHtml + _renderAumAccessPolicyMatrixHtml(rbac, roles);
+      _updatePolicySyncStatusPill();
       return;
     }
 
@@ -1678,7 +1751,8 @@
     if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
-    _toast("↺ Restored built-in role to default permissions.", "info");
+    _schedulePolicyCloudSync(`Restored built-in role (${roleId})`);
+    _toast("↺ Restored built-in role to default permissions. Auto-syncing to cloud...", "info");
   }
 
   function saveAumCustomRoleFromModal() {
@@ -1721,7 +1795,8 @@
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
     if (rbac && typeof rbac.applyActiveRbacToDom === "function") rbac.applyActiveRbacToDom();
-    _toast(`🛡️ Saved "${saved.label}" — inherited by ${affectedMembers} member${affectedMembers === 1 ? "" : "s"}! Click ☁️ Sync to publish.`, "success");
+    _schedulePolicyCloudSync(`Saved role "${saved.label}"`);
+    _toast(`🛡️ Saved "${saved.label}" — inherited by ${affectedMembers} member${affectedMembers === 1 ? "" : "s"}. Auto-syncing to cloud...`, "success");
   }
 
   function deleteAumCustomRole(roleId) {
@@ -1734,7 +1809,8 @@
     AUM_PRO_STATE.editingCustomRoleId = null;
     renderAumCustomRolesModal();
     renderAdminUsersDirectoryPro();
-    _toast("🗑️ Custom role deleted.", "info");
+    _schedulePolicyCloudSync(`Deleted custom role (${roleId})`);
+    _toast("🗑️ Custom role deleted. Auto-syncing to cloud...", "info");
   }
 
   // ---------- 8. Upgraded Edit User Modal & Multi-Group Manager Hooks ----------
@@ -1984,6 +2060,7 @@
   global.openAumCustomRolesModal = openAumCustomRolesModal;
   global.setAumRolesModalTab = setAumRolesModalTab;
   global.aumMatrixToggleCell = aumMatrixToggleCell;
+  global.aumSyncPolicyNow = aumSyncPolicyNow;
   global.aumSetNewUserDefaultStatus = aumSetNewUserDefaultStatus;
   global.aumResetPublicAccessPolicy = aumResetPublicAccessPolicy;
   global.renderAumCustomRolesModal = renderAumCustomRolesModal;
