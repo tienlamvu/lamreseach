@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T06:08:53.315Z",
+  "exported_at": "2026-12-29T06:14:00.471Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8652,6 +8652,37 @@
       "googleCalendarName": "",
       "googleCalendarColor": "",
       "googleHtmlLink": ""
+    },
+    {
+      "title": "New Year's Day (Copy)",
+      "event_type": "Google Calendar Sync",
+      "instrument_or_location": "Holidays in South Korea",
+      "start_date": "2027-01-01",
+      "end_date": "2027-01-01",
+      "start_time": "",
+      "end_time": "",
+      "syncedWithGoogle": false,
+      "googleEventId": "",
+      "googleCalendarName": "Holidays in South Korea",
+      "priority": "Medium",
+      "status": "Planned",
+      "description": "Public holiday",
+      "visibility": "Private",
+      "allowed_users": [],
+      "in_weekly_report": 0,
+      "id": 1798524842376,
+      "all_day": true,
+      "tags": [],
+      "checklist": [],
+      "collaborators": [],
+      "meeting_link": "",
+      "rrule": "",
+      "reminder_minutes": 30,
+      "send_updates": false,
+      "attach_google_meet": false,
+      "googleCalendarId": "primary",
+      "googleCalendarColor": "",
+      "googleHtmlLink": ""
     }
   ],
   "event_categories": [
@@ -13250,20 +13281,20 @@
       "description": "User group created by Administrator",
       "members": [
         "tlamvux@gmail.com",
-        "lamvt.sep@gmail.com",
-        "lamvt@g.skku.edu"
+        "lamvt@g.skku.edu",
+        "lamvt.sep@gmail.com"
       ],
       "updatedAtMs": 1794998976113
     }
   },
   "deleted_users": [
-    "test.researcher@skku.edu",
-    "aaa@gmail.com",
     "jhpark.matsci@skku.edu",
-    "temp.delete.test@gmail.com",
     "minseo.kim@gmail.com",
     "ssk@gmail.com",
     "las@gmail.com",
+    "test.researcher@skku.edu",
+    "aaa@gmail.com",
+    "temp.delete.test@gmail.com",
     "test.relay.otp@skku.edu",
     "linh@gmail.com",
     "a@gmail.com",
@@ -13272,13 +13303,13 @@
     "researcher.kim@skku.edu"
   ],
   "deleted_users_map": {
-    "test.researcher@skku.edu": 1795047536565,
-    "aaa@gmail.com": 1795047536565,
     "jhpark.matsci@skku.edu": 1795047536565,
-    "temp.delete.test@gmail.com": 1795047536565,
     "minseo.kim@gmail.com": 1795047536565,
     "ssk@gmail.com": 1795047536565,
     "las@gmail.com": 1795047536565,
+    "test.researcher@skku.edu": 1795047536565,
+    "aaa@gmail.com": 1795047536565,
+    "temp.delete.test@gmail.com": 1795047536565,
     "test.relay.otp@skku.edu": 1795047536565,
     "linh@gmail.com": 1795047536565,
     "a@gmail.com": 1795047536565,
