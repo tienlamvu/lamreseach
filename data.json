@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T02:16:59.958Z",
+  "exported_at": "2026-12-29T04:28:46.740Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -17702,6 +17702,7 @@
       "public_literature": true,
       "computation_xrd": false,
       "computation_castan": false,
+      "computation_vaspan": false,
       "computation_structures": false,
       "theory_periodic": true,
       "theory_scholar": false,
