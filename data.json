@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T06:14:00.471Z",
+  "exported_at": "2026-12-29T06:14:09.090Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8652,37 +8652,6 @@
       "googleCalendarName": "",
       "googleCalendarColor": "",
       "googleHtmlLink": ""
-    },
-    {
-      "title": "New Year's Day (Copy)",
-      "event_type": "Google Calendar Sync",
-      "instrument_or_location": "Holidays in South Korea",
-      "start_date": "2027-01-01",
-      "end_date": "2027-01-01",
-      "start_time": "",
-      "end_time": "",
-      "syncedWithGoogle": false,
-      "googleEventId": "",
-      "googleCalendarName": "Holidays in South Korea",
-      "priority": "Medium",
-      "status": "Planned",
-      "description": "Public holiday",
-      "visibility": "Private",
-      "allowed_users": [],
-      "in_weekly_report": 0,
-      "id": 1798524842376,
-      "all_day": true,
-      "tags": [],
-      "checklist": [],
-      "collaborators": [],
-      "meeting_link": "",
-      "rrule": "",
-      "reminder_minutes": 30,
-      "send_updates": false,
-      "attach_google_meet": false,
-      "googleCalendarId": "primary",
-      "googleCalendarColor": "",
-      "googleHtmlLink": ""
     }
   ],
   "event_categories": [
@@ -13440,8 +13409,12 @@
     "10.1103/physrevb.104.035409": 1796177186611,
     "10.1103/physrevb.105.195410": 1796177186610
   },
-  "deleted_schedule": [],
-  "deleted_schedule_map": {},
+  "deleted_schedule": [
+    "1798524842376"
+  ],
+  "deleted_schedule_map": {
+    "1798524842376": 1798524843890
+  },
   "lab_logbook": {
     "days": {},
     "tasks": [],
