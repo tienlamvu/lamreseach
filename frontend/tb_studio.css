@@ -45,11 +45,30 @@
   text-overflow: ellipsis;
 }
 
+/* Never clip sidebar sections (Models + Hamiltonian Parameters + Reference Card) */
+#tab-tight-binding .castep-jobs-sidebar {
+  position: static !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  display: flex;
+  flex-direction: column;
+}
+
+#tab-tight-binding .castep-sidebar-head {
+  border-radius: 13px 13px 0 0;
+}
+
+#tab-tight-binding .castep-jobs-sidebar > :last-child {
+  border-radius: 0 0 13px 13px;
+}
+
 /* Sidebar Model Cards & Parameter Dock (mirrors VaspAn .vaspan-run-card) */
 .tb-sb-scroll {
   padding: 10px 12px;
-  max-height: 290px;
+  max-height: 245px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .tb-sb-group-hdr {

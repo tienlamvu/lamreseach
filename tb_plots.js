@@ -880,16 +880,16 @@
     }
 
     // b1, b2 vectors
-    const drawRecip = (vec, col, lbl) => {
+    const drawRecip = (vec, col, lbl, oxLbl, oyLbl) => {
       if (Math.hypot(vec[0], vec[1]) < 1e-6) return;
       ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(mapX(0), mapY(0)); ctx.lineTo(mapX(vec[0] * 0.5), mapY(vec[1] * 0.5)); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = col; ctx.font = `700 11px ${PLOT_STYLE.font}`;
-      ctx.fillText(lbl, mapX(vec[0] * 0.5) + 5, mapY(vec[1] * 0.5) - 4);
+      ctx.fillStyle = col; ctx.font = `700 10.5px ${PLOT_STYLE.font}`;
+      ctx.fillText(lbl, mapX(vec[0] * 0.36) + oxLbl, mapY(vec[1] * 0.36) + oyLbl);
     };
-    drawRecip(B[0], "#b45309", "b₁/2");
-    if (dim >= 2) drawRecip(B[1], "#7c3aed", "b₂/2");
+    drawRecip(B[0], "#b45309", "b₁/2", 4, 13);
+    if (dim >= 2) drawRecip(B[1], "#7c3aed", "b₂/2", 6, -4);
 
     // High-symmetry k-path
     if (kPath.length >= 2) {
@@ -1049,8 +1049,16 @@
         ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]);
         ctx.beginPath(); ctx.moveTo(padL, fy); ctx.lineTo(padL + plotW, fy); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = PLOT_STYLE.efColor; ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
-        ctx.textAlign = "right"; ctx.fillText(`E_F = ${fmtNum(eFermi, 2)} eV`, padL + plotW - 6, fy - 6);
+        const efTxt = `E_F = ${fmtNum(eFermi, 2)} eV`;
+        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        const tw = ctx.measureText(efTxt).width;
+        const bx = padL + plotW - tw - 12;
+        const by = Math.max(padT + 12, fy - 11);
+        ctx.fillStyle = "rgba(255, 253, 249, 0.90)";
+        ctx.fillRect(bx - 3, by - 7, tw + 6, 14);
+        ctx.fillStyle = PLOT_STYLE.efColor;
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(efTxt, bx, by);
       }
 
       const nBands = bandData.nBands, nk = bandData.nk, kDist = bandData.kDist;

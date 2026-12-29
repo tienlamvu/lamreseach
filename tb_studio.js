@@ -468,9 +468,9 @@
         <!-- LEFT SIDEBAR: Model Library + Live Hamiltonian Parameters + Perturbations -->
         <aside class="castep-jobs-sidebar">
           <div class="castep-sidebar-head">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span style="font-weight:800; font-size:13.5px; color:#0f172a;">🕸️ Tight-Binding Models</span>
-              <span class="badge badge-blue" id="tb-basis-badge">12 models</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">
+              <span style="font-weight:800; font-size:13px; color:#0f172a; white-space:nowrap;">🕸️ TB Model Library</span>
+              <span class="badge badge-blue" id="tb-basis-badge" style="white-space:nowrap;flex-shrink:0;">12 models</span>
             </div>
             <div class="castep-sb-mode-tabs" role="tablist">
               <button type="button" id="tb-sb-tab-models" class="castep-sb-mode-btn active" role="tab">
@@ -1503,8 +1503,8 @@
       </div>
     `;
 
-    const surfCard = buildPlotCard("tb-canvas-surf", `(a) 2D/3D BZ Dispersion — Band ${STATE.surfBandIdx + 1}`, "tb-canvas tb-canvas-sq", surfTop, `<div class="tb-readout-strip"><span>White dashed = 1st BZ • Yellow/orange = E<sub>iso</sub> contour • Drag Box-Zoom / Right-click Copy</span></div>`);
-    const dosCard = buildPlotCard("tb-canvas-dos", "(b) Total & Orbital Projected DOS", "tb-canvas tb-canvas-sq", dosTop, `<div class="tb-readout-strip" id="tb-dos-vhs-strip"></div>`);
+    const surfCard = buildPlotCard("tb-canvas-surf", `(a) 2D/3D BZ (Band ${STATE.surfBandIdx + 1})`, "tb-canvas tb-canvas-sq", surfTop, `<div class="tb-readout-strip"><span>White dashed = 1st BZ • Yellow/orange = E<sub>iso</sub> contour • Drag Box-Zoom / Right-click Copy</span></div>`);
+    const dosCard = buildPlotCard("tb-canvas-dos", "(b) DOS & Orbital PDOS", "tb-canvas tb-canvas-sq", dosTop, `<div class="tb-readout-strip" id="tb-dos-vhs-strip"></div>`);
 
     stage.innerHTML = `
       <div class="tb-pane-controls">
