@@ -181,12 +181,20 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (typeof initPeriodicStudio === "function") initPeriodicStudio();
 
   // Apply initial tab immediately from URL (?tab=..., ?structure=..., ?lecture=..., ?article=...) to prevent flash
+  if (window.AccessControl && typeof window.AccessControl.applyAccessControlToUi === "function") {
+    window.AccessControl.applyAccessControlToUi();
+  }
   const earlyRouteTab = resolveInitialTabFromUrl();
   if (earlyRouteTab && earlyRouteTab !== "dashboard") {
     switchTab(earlyRouteTab, null, { skipUrlSync: true });
+  } else if (!earlyRouteTab && window.AccessControl && !window.AccessControl.canAccessModule("dashboard")) {
+    switchTab(window.AccessControl.getDefaultPublicLandingTab(), null, { skipUrlSync: true });
   }
 
   await loadAllData();
+  if (window.AccessControl && typeof window.AccessControl.applyAccessControlToUi === "function") {
+    window.AccessControl.applyAccessControlToUi();
+  }
   if (typeof initPeriodicStudio === "function") initPeriodicStudio();
   await autofillReportFromDatabase(true);
 
@@ -948,15 +956,23 @@ function handleAppRouteFromUrl(opts = {}) {
     return true;
   }
 
-  // 5) Bare root URL -> default to Dashboard (on popstate, switch back to Dashboard)
+  // 5) Bare root URL -> default to permitted landing tab (on popstate, switch back to allowed home)
   if (isPop) {
-    switchTab("dashboard", null, { skipUrlSync: true });
-    updatePageDocumentTitle("dashboard");
+    const homeTab = window.AccessControl ? window.AccessControl.getDefaultPublicLandingTab() : "dashboard";
+    switchTab(homeTab, null, { skipUrlSync: true });
+    updatePageDocumentTitle(homeTab);
   } else {
     const initialActive = document.querySelector(".tab-pane.active");
     const initialTabId = initialActive ? initialActive.id.replace("tab-", "") : "dashboard";
-    updateMobileNavPill(initialTabId);
-    updatePageDocumentTitle(initialTabId);
+    if (window.AccessControl && !window.AccessControl.canAccessModule(initialTabId)) {
+      const safeHome = window.AccessControl.getDefaultPublicLandingTab();
+      switchTab(safeHome, null, { skipUrlSync: true });
+      updateMobileNavPill(safeHome);
+      updatePageDocumentTitle(safeHome);
+    } else {
+      updateMobileNavPill(initialTabId);
+      updatePageDocumentTitle(initialTabId);
+    }
   }
   return false;
 }
@@ -1062,7 +1078,16 @@ document.addEventListener("keydown", (ev) => {
 });
 
 function switchTab(tabId, btnEl, opts = {}) {
-  if (window.UserRbacEngine && typeof window.UserRbacEngine.canAccessTab === "function" && !window.UserRbacEngine.canAccessTab(tabId)) {
+  if (window.AccessControl && typeof window.AccessControl.canAccessModule === "function") {
+    if (!window.AccessControl.canAccessModule(tabId)) {
+      window.AccessControl.renderAccessGateForTab(tabId);
+      if (!opts.skipUrlSync) {
+        syncUrlWithTab(tabId, { replace: Boolean(opts.replaceUrl), postDataSub: opts.postDataSub });
+      }
+      return;
+    }
+    window.AccessControl.hideAccessGate();
+  } else if (window.UserRbacEngine && typeof window.UserRbacEngine.canAccessTab === "function" && !window.UserRbacEngine.canAccessTab(tabId)) {
     const reason = window.UserRbacEngine.getTabRestrictionReason(tabId) || "This module is restricted for your current academic role.";
     if (typeof showToast === "function") showToast(`🔒 ${reason}`, "warn");
     const hasActivePane = Boolean(document.querySelector(".tab-pane.active"));
@@ -2915,6 +2940,26 @@ async function pullCloudDatabaseInstant(silent = true) {
       STATE.masterData.custom_roles = { ...cloudDb.custom_roles };
       if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(STATE.masterData.custom_roles);
     }
+    if (!hasUnsyncedRbacLocal && cloudDb.access_policy && typeof cloudDb.access_policy === "object") {
+      STATE.masterData.access_policy = cloudDb.access_policy;
+      if (window.AccessControl) window.AccessControl.saveAccessPolicy(cloudDb.access_policy, { silent: true, preserveTimestamp: true });
+    }
+    if (Array.isArray(cloudDb.role_upgrade_requests)) {
+      if (window.AccessControl) {
+        const localReqs = window.AccessControl.loadRoleUpgradeRequests();
+        const byId = new Map();
+        [...localReqs, ...cloudDb.role_upgrade_requests].forEach(r => {
+          if (!r || !r.id) return;
+          const prev = byId.get(String(r.id));
+          if (!prev || Number(r.updatedAtMs || r.createdAtMs || 0) >= Number(prev.updatedAtMs || prev.createdAtMs || 0)) {
+            byId.set(String(r.id), { ...r });
+          }
+        });
+        window.AccessControl.saveRoleUpgradeRequests(Array.from(byId.values()));
+      } else {
+        STATE.masterData.role_upgrade_requests = cloudDb.role_upgrade_requests;
+      }
+    }
     if (Array.isArray(cloudDb.admin_audit_log)) {
       STATE.masterData.admin_audit_log = cloudDb.admin_audit_log;
       try { localStorage.setItem("matsci_admin_audit_log_v1", JSON.stringify(cloudDb.admin_audit_log.slice(0, 300))); } catch (_) {}
@@ -3469,6 +3514,22 @@ async function syncDatabaseToCloudInstant(reason = "Cloud Sync", silent = true, 
       ),
       deleted_dft_quiz_attempts_map: getDeletedDftQuizMap(),
       custom_roles: (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : ((STATE.masterData && STATE.masterData.custom_roles) || {})),
+      access_policy: isStrictAdmin
+        ? (window.AccessControl ? window.AccessControl.loadAccessPolicy() : ((STATE.masterData && STATE.masterData.access_policy) || {}))
+        : ((remoteDb && remoteDb.access_policy) || (window.AccessControl ? window.AccessControl.loadAccessPolicy() : {})),
+      role_upgrade_requests: (() => {
+        const localR = window.AccessControl ? window.AccessControl.loadRoleUpgradeRequests() : ((STATE.masterData && Array.isArray(STATE.masterData.role_upgrade_requests)) ? STATE.masterData.role_upgrade_requests : []);
+        const remoteR = (remoteDb && Array.isArray(remoteDb.role_upgrade_requests)) ? remoteDb.role_upgrade_requests : [];
+        const byId = new Map();
+        [...remoteR, ...localR].forEach(r => {
+          if (!r || !r.id) return;
+          const prev = byId.get(String(r.id));
+          if (!prev || Number(r.updatedAtMs || r.createdAtMs || 0) >= Number(prev.updatedAtMs || prev.createdAtMs || 0)) {
+            byId.set(String(r.id), { ...r });
+          }
+        });
+        return Array.from(byId.values()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)).slice(0, 150);
+      })(),
       admin_audit_log: (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : ((STATE.masterData && STATE.masterData.admin_audit_log) || []))
     };
 
@@ -4876,6 +4937,22 @@ function renderAuthHeader() {
       </div>
       <button class="btn btn-outline btn-sm btn-logout" style="background:#1e293b; color:#fca5a5; border-color:#334155; padding:4px 10px; font-size:12px;" onclick="signOutAdmin()" title="Log out to Public Viewer Mode">Log out</button>
     `;
+    if (window.AccessControl && window.AccessControl.getPreviewRoleId() === "public") {
+      bar.innerHTML = `
+        <button class="btn btn-primary btn-sm" style="padding:6px 13px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('signin')">
+          🔑 Sign In
+        </button>
+        <button class="google-header-signin-btn" onclick="startGoogleOAuth2SignIn()" title="Sign in with your Google Account (OAuth 2.0)">
+          <svg width="16" height="16" viewBox="0 0 48 48">
+            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+          </svg>
+          Sign in with Google
+        </button>
+      `;
+    }
   } else if (STATE.auth.isLoggedIn) {
     document.body.classList.add("is-logged-in", "is-user");
     document.body.classList.remove("is-admin", "visitor-mode");
@@ -5755,12 +5832,20 @@ async function finalizeVerifiedUserRegistration(pending, verificationMethod = "E
 
   removeDeletedUserTombstone(email);
 
+  // Strict Tier-2 Least-Privilege Onboarding: ALL newly registered accounts default to Guest!
+  const defaultNewStatus = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserStatus === "function")
+    ? window.AccessControl.getDefaultNewUserStatus()
+    : "Active";
+  const intendedRoleNote = (academicRole && !/guest|researcher/i.test(academicRole)) ? academicRole : "";
+
   const newUser = {
     email,
     name,
     affiliation,
-    academicRole,
-    status: "Active",
+    roleId: "guest",
+    academicRole: "Guest / Visiting Collaborator",
+    requestedRoleNote: intendedRoleNote,
+    status: defaultNewStatus,
     emailVerified: true,
     verifiedAt: nowStr,
     authProvider: linkGoogle ? "Verified Email + Google Linked" : "Verified Email & Password",
@@ -5784,8 +5869,8 @@ async function finalizeVerifiedUserRegistration(pending, verificationMethod = "E
       {
         timestamp: nowStr,
         category: "Account",
-        action: `Registered & Verified Email (${verificationMethod})`,
-        detail: `${name} (${affiliation}) verified email ${email}${linkGoogle ? " and linked Google Sign-In" : ""}.`
+        action: `Registered as Guest (${verificationMethod})`,
+        detail: `${name} (${affiliation}) verified email ${email} with default Guest role (${defaultNewStatus}).${intendedRoleNote ? ` Intended role note: ${intendedRoleNote}.` : ""}`
       }
     ]
   };
@@ -5798,8 +5883,13 @@ async function finalizeVerifiedUserRegistration(pending, verificationMethod = "E
 
   closeEmailDispatchDrawer();
   persistUsersRegistryLocal();
-  completePersonalUserLogin(newUser, verificationMethod);
-  showToast(`✅ Email "${email}" verified! Welcome to your personal research workspace, ${name}.`, "success");
+  if (defaultNewStatus === "Pending Approval") {
+    closeModal("login-modal");
+    showToast(`⏳ Account created for "${email}" (Guest · Pending Approval). Your Lab Administrator will review and activate your account.`, "info");
+  } else {
+    completePersonalUserLogin(newUser, verificationMethod);
+    showToast(`✅ Email "${email}" verified! Signed in with default Guest role — request a Lab Role upgrade anytime from My Account.`, "success");
+  }
   await syncDatabaseToCloudInstant(`Verified User Registration (${email})`, true);
 }
 
@@ -6836,13 +6926,19 @@ window.receiveGoogleOAuth2PopupResult = async function (payload) {
 
   removeDeletedUserTombstone(email);
 
+  // Strict Tier-2 Least-Privilege Onboarding: brand-new Google OAuth users always start as Guest!
+  const defaultNewGoogleStatus = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserStatus === "function")
+    ? window.AccessControl.getDefaultNewUserStatus()
+    : "Active";
+
   const newGoogleUser = {
     email,
     name: fullName,
     picture,
-    affiliation: "Google OAuth Verified Researcher",
-    academicRole: "Researcher",
-    status: "Active",
+    affiliation: "Visiting / External Researcher",
+    roleId: "guest",
+    academicRole: "Guest / Visiting Collaborator",
+    status: defaultNewGoogleStatus,
     emailVerified: true,
     verifiedAt: nowStr,
     passwordlessGoogle: !password,
@@ -6890,8 +6986,13 @@ window.receiveGoogleOAuth2PopupResult = async function (payload) {
 
   STATE.usersRegistry[email] = newGoogleUser;
   persistUsersRegistryLocal();
-  completePersonalUserLogin(newGoogleUser, "Google OAuth 2.0");
-  showToast(`✅ Signed in with Google as ${fullName} (${email})!`, "success");
+  if (defaultNewGoogleStatus === "Pending Approval") {
+    closeModal("login-modal");
+    showToast(`⏳ Google account registered for ${fullName} (${email}) as Guest (Pending Approval). Your Lab Administrator will activate it shortly.`, "info");
+  } else {
+    completePersonalUserLogin(newGoogleUser, "Google OAuth 2.0");
+    showToast(`✅ Signed in with Google as ${fullName} (${email}) — default Guest access active!`, "success");
+  }
   await syncDatabaseToCloudInstant(`Google OAuth 2.0 Registration (${email})`, true);
 };
 
@@ -6933,6 +7034,16 @@ function completeOwnerLogin(email, name, picture) {
 
   applyActiveWorkspaceData();
   refreshAllWorkspaceViews();
+  if (window.AccessControl) {
+    window.AccessControl.clearPreviewRoleSilent();
+    window.AccessControl.applyAccessControlToUi();
+    const gateEl = document.getElementById("rbac-access-gate-pane");
+    const blockedTab = gateEl && gateEl.classList.contains("active") ? gateEl.dataset.blockedTab : "";
+    if (blockedTab) {
+      window.AccessControl.hideAccessGate();
+      switchTab(blockedTab, null, { skipUrlSync: true });
+    }
+  }
   showToast(`🔓 Welcome back, Administrator ${name || "Vu Tien Lam"} (${OWNER_GOOGLE_EMAIL})! Full system & CV management unlocked.`, "success");
   const localCid = (localStorage.getItem("matsci_google_oauth_client_id") || "").trim();
   const profileCid = (STATE.profile && STATE.profile.google_client_id ? STATE.profile.google_client_id : "").trim();
@@ -7009,17 +7120,35 @@ function completePersonalUserLogin(userObj, loginMethod = "Account") {
   saveStaticDb({ skipCloudPush: true });
   refreshAllWorkspaceViews();
   autofillReportFromDatabase(true);
+  if (window.AccessControl) {
+    window.AccessControl.applyAccessControlToUi();
+    // If user signed in from a Sign-In Required access gate, immediately re-check that blocked tab!
+    const gateEl = document.getElementById("rbac-access-gate-pane");
+    const blockedTab = gateEl && gateEl.classList.contains("active") ? gateEl.dataset.blockedTab : "";
+    if (blockedTab) {
+      if (window.AccessControl.canAccessModule(blockedTab)) {
+        window.AccessControl.hideAccessGate();
+        switchTab(blockedTab, null, { skipUrlSync: true });
+      } else {
+        window.AccessControl.renderAccessGateForTab(blockedTab);
+      }
+    }
+  }
   pullCloudDatabaseInstant(true).then(() => {
     syncDatabaseToCloudInstant("Personal User Login", true);
   });
 
-  showToast(`🎉 Welcome, ${userObj.name}! Your personal research workspace is now active.`, "success");
+  const signedInRoleLbl = (window.UserRbacEngine && window.UserRbacEngine.resolveUserRole(userObj)?.label) || userObj.academicRole || "Guest";
+  showToast(`🎉 Welcome, ${userObj.name} (${signedInRoleLbl})! Your workspace is now active.`, "success");
 }
 
 function signOutUser() {
   localStorage.removeItem("matsci_admin_session_v4");
   clearGoogleOAuthTokenSession();
   STATE.adminPreviewUserEmail = null;
+  if (window.AccessControl && typeof window.AccessControl.clearPreviewRoleSilent === "function") {
+    window.AccessControl.clearPreviewRoleSilent();
+  }
   STATE.auth = {
     ...STATE.auth,
     isLoggedIn: false,
@@ -7036,6 +7165,24 @@ function signOutUser() {
     googleTokenExpiresAt: 0,
     googleTokenScope: ""
   };
+  // Session Hygiene: Purge temporary personal workspace arrays from memory & close privileged modals
+  STATE.papers = [];
+  STATE.structures = [];
+  STATE.schedule = [];
+  STATE.expReportRows = [];
+  STATE.litReportRows = [];
+  if (typeof WR_STUDIO !== "undefined" && WR_STUDIO) {
+    WR_STUDIO.library = [];
+    WR_STUDIO.deck = null;
+    WR_STUDIO.activeReportId = null;
+    WR_STUDIO.loadedOwnerKey = null;
+    WR_STUDIO.viewMode = "home";
+  }
+  ["admin-users-modal", "user-account-modal", "schedule-modal", "news-editor-modal", "aum-custom-roles-modal", "admin-groups-modal"].forEach(mid => {
+    const m = document.getElementById(mid);
+    if (m) m.classList.remove("open");
+  });
+
   document.body.classList.remove("is-admin", "is-logged-in", "is-user");
   document.body.classList.add("visitor-mode");
   renderAuthHeader();
@@ -7043,7 +7190,20 @@ function signOutUser() {
   applyActiveWorkspaceData();
   if (typeof rmOnAuthStateChanged === "function") rmOnAuthStateChanged();
   refreshAllWorkspaceViews();
-  showToast("Logged out. Your Mendeley connection remains safely saved in your account.");
+
+  // Enforce Public (Not Signed In) tier immediately & redirect cleanly off any restricted tab!
+  if (window.AccessControl) {
+    window.AccessControl.applyAccessControlToUi();
+    const activePane = document.querySelector(".tab-pane.active");
+    const curTabId = activePane ? activePane.id.replace("tab-", "") : "";
+    const gateActive = document.getElementById("rbac-access-gate-pane")?.classList.contains("active");
+    if (gateActive || (curTabId && !window.AccessControl.canAccessModule(curTabId))) {
+      window.AccessControl.hideAccessGate();
+      const pubLanding = window.AccessControl.getDefaultPublicLandingTab();
+      switchTab(pubLanding, null, { replaceUrl: true });
+    }
+  }
+  showToast("Logged out. Returned cleanly to Public Viewer Mode.");
 }
 
 function signOutAdmin() {
@@ -7367,6 +7527,38 @@ function openUserAccountModal(initialTab = "profile") {
         </div>
       `;
     }).join("");
+
+    // Render 1-Click Role Upgrade Request widget (especially helpful for Guest / Intern / M.S. accounts)
+    const upgHost = document.getElementById("ua-upgrade-request-host");
+    if (upgHost && window.AccessControl && roleObj.id !== "super_admin" && roleObj.id !== "pi_advisor") {
+      const pendingReq = window.AccessControl.loadRoleUpgradeRequests().find(r => normalizeEmail(r.email) === email && r.status === "Pending");
+      const upgradeOptions = rbac.getRolesList().filter(r => r.id !== "super_admin" && r.id !== roleObj.id && r.rank > roleObj.rank);
+      if (pendingReq) {
+        upgHost.innerHTML = `
+          <div class="rbac-gate-pending-box" style="margin:0;">
+            ⏳ <strong>Role Upgrade Request Pending:</strong> Requested <strong>${escapeHtml(pendingReq.requestedRoleLabel)}</strong> (${escapeHtml((pendingReq.createdAt || "").slice(0, 16))}). Your Lab Administrator has been notified.
+          </div>
+        `;
+      } else if (upgradeOptions.length > 0) {
+        upgHost.innerHTML = `
+          <div style="background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:9px; padding:10px 12px;">
+            <div style="font-size:12.2px; font-weight:700; color:var(--text-main); margin-bottom:6px;">📨 Need Additional Lab Tools? Request Role Upgrade</div>
+            <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+              <select id="ua-upg-role-select" class="aum-select" style="flex:1; min-width:165px;">
+                ${upgradeOptions.map(r => `<option value="${escapeHtml(r.id)}" ${r.id === "phd_student" ? "selected" : ""}>Request: ${escapeHtml(r.label)}</option>`).join("")}
+              </select>
+              <input type="text" id="ua-upg-note-input" placeholder="Short reason (e.g. SKKU lab member, project)..."
+                style="flex:2; min-width:180px; padding:6px 10px; border:1px solid var(--border-color); border-radius:7px; font-size:12px;" />
+              <button type="button" class="btn btn-primary btn-xs" onclick="submitUserModalRoleUpgradeRequest()">📨 Submit Request</button>
+            </div>
+          </div>
+        `;
+      } else {
+        upgHost.innerHTML = "";
+      }
+    } else if (upgHost) {
+      upgHost.innerHTML = "";
+    }
   }
 
   // 6) Tab 3: Google Sync & Recent Activity Log
@@ -7405,6 +7597,18 @@ function openUserAccountModal(initialTab = "profile") {
   const modal = document.getElementById("user-account-modal");
   if (modal) modal.classList.add("open");
 }
+
+function submitUserModalRoleUpgradeRequest() {
+  if (!window.AccessControl) return;
+  const rSel = document.getElementById("ua-upg-role-select");
+  const nEl = document.getElementById("ua-upg-note-input");
+  const targetRole = rSel ? rSel.value : "phd_student";
+  const note = nEl ? nEl.value : "";
+  window.AccessControl.submitRoleUpgradeRequest(targetRole, note, "account_modal").then(() => {
+    openUserAccountModal("permissions");
+  });
+}
+window.submitUserModalRoleUpgradeRequest = submitUserModalRoleUpgradeRequest;
 
 async function saveUserAccountSettings() {
   if (!STATE.auth || !STATE.auth.isLoggedIn || STATE.auth.isAdmin) return;
@@ -10040,19 +10244,37 @@ function startAdminUserPreview(email) {
   const u = STATE.usersRegistry[norm];
   if (!u) return;
 
+  if (window.AccessControl) window.AccessControl.clearPreviewRoleSilent();
   STATE.adminPreviewUserEmail = norm;
   applyActiveWorkspaceData();
   refreshAllWorkspaceViews();
   autofillReportFromDatabase(true);
   closeModal("admin-users-modal");
-  showToast(`👁️ Now inspecting ${u.name}'s live workspace (${u.email}). Click "Return to Administrator Master Workspace" in the top banner when finished.`, "info");
+  if (window.AccessControl) {
+    window.AccessControl.applyAccessControlToUi();
+    const activePane = document.querySelector(".tab-pane.active");
+    const curTab = activePane ? activePane.id.replace("tab-", "") : "";
+    if (curTab && !window.AccessControl.canAccessModule(curTab)) {
+      window.AccessControl.renderAccessGateForTab(curTab);
+    }
+  }
+  const uRoleLbl = window.UserRbacEngine ? window.UserRbacEngine.resolveUserRole(u).label : (u.academicRole || "Guest");
+  showToast(`👁️ Live View active for ${u.name} (${uRoleLbl}). Click "Return to Administrator Master Workspace" in the top banner when finished.`, "info");
 }
 
 function exitAdminUserPreview() {
   STATE.adminPreviewUserEmail = null;
+  if (window.AccessControl) window.AccessControl.clearPreviewRoleSilent();
   applyActiveWorkspaceData();
   refreshAllWorkspaceViews();
   autofillReportFromDatabase(true);
+  if (window.AccessControl) {
+    window.AccessControl.applyAccessControlToUi();
+    const gateEl = document.getElementById("rbac-access-gate-pane");
+    const blockedTab = gateEl && gateEl.classList.contains("active") ? gateEl.dataset.blockedTab : "";
+    window.AccessControl.hideAccessGate();
+    if (blockedTab) switchTab(blockedTab, null, { skipUrlSync: true });
+  }
   showToast("Returned to Administrator Master Workspace.", "success");
 }
 
@@ -18785,6 +19007,16 @@ async function loadStaticFallbackData() {
         STATE.masterData.custom_roles = remoteData.custom_roles;
         if (window.UserRbacEngine) window.UserRbacEngine.saveCustomRoles(remoteData.custom_roles);
       }
+      if (remoteData && remoteData.access_policy && typeof remoteData.access_policy === "object") {
+        if (!STATE.masterData) STATE.masterData = {};
+        STATE.masterData.access_policy = remoteData.access_policy;
+        if (window.AccessControl) window.AccessControl.saveAccessPolicy(remoteData.access_policy, { silent: true, preserveTimestamp: true });
+      }
+      if (remoteData && Array.isArray(remoteData.role_upgrade_requests)) {
+        if (!STATE.masterData) STATE.masterData = {};
+        STATE.masterData.role_upgrade_requests = remoteData.role_upgrade_requests;
+        if (window.AccessControl) window.AccessControl.saveRoleUpgradeRequests(remoteData.role_upgrade_requests);
+      }
       if (remoteData && Array.isArray(remoteData.admin_audit_log)) {
         if (!STATE.masterData) STATE.masterData = {};
         STATE.masterData.admin_audit_log = remoteData.admin_audit_log;
@@ -19471,6 +19703,8 @@ async function loadStaticFallbackData() {
     const prevLabLog = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     const prevExportedAtMs = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
     const prevCustomRoles = (STATE.masterData && STATE.masterData.custom_roles) || (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : {});
+    const prevAccessPolicy = (STATE.masterData && STATE.masterData.access_policy) || (window.AccessControl ? window.AccessControl.loadAccessPolicy() : undefined);
+    const prevUpgradeReqs = (STATE.masterData && Array.isArray(STATE.masterData.role_upgrade_requests)) ? STATE.masterData.role_upgrade_requests : (window.AccessControl ? window.AccessControl.loadRoleUpgradeRequests() : []);
     const prevAuditLog = (STATE.masterData && Array.isArray(STATE.masterData.admin_audit_log)) ? STATE.masterData.admin_audit_log : (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : []);
     STATE.masterData = {
       papers: JSON.parse(JSON.stringify(STATE.papers || [])),
@@ -19488,6 +19722,8 @@ async function loadStaticFallbackData() {
       news_settings: prevNewsSettings,
       dft_lectures: prevDftLectures,
       custom_roles: prevCustomRoles,
+      ...(prevAccessPolicy ? { access_policy: prevAccessPolicy } : {}),
+      role_upgrade_requests: prevUpgradeReqs,
       admin_audit_log: prevAuditLog,
       ...(prevExportedAtMs > 0 ? { _exported_at_ms: prevExportedAtMs } : {})
     };
@@ -19603,6 +19839,8 @@ function saveStaticDb(options = {}) {
     const prevLabLog2 = (STATE.masterData && STATE.masterData.lab_logbook) || STATE.labLogbook || { days: {}, tasks: [], calcs: [] };
     const prevExportedAtMs2 = Number((STATE.masterData && STATE.masterData._exported_at_ms) || STATE._remoteNewsExportedMs || 0);
     const prevCustomRoles2 = (STATE.masterData && STATE.masterData.custom_roles) || (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : {});
+    const prevAccessPolicy2 = (STATE.masterData && STATE.masterData.access_policy) || (window.AccessControl ? window.AccessControl.loadAccessPolicy() : undefined);
+    const prevUpgradeReqs2 = (STATE.masterData && Array.isArray(STATE.masterData.role_upgrade_requests)) ? STATE.masterData.role_upgrade_requests : (window.AccessControl ? window.AccessControl.loadRoleUpgradeRequests() : []);
     const prevAuditLog2 = (STATE.masterData && Array.isArray(STATE.masterData.admin_audit_log)) ? STATE.masterData.admin_audit_log : (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : []);
     STATE.masterData = {
       papers: (STATE.papers || []).filter(p => !p._fromUserEmail),
@@ -19621,6 +19859,8 @@ function saveStaticDb(options = {}) {
       dft_lectures: prevDft2,
       dft_quiz_attempts: prevDftAttempts2,
       custom_roles: prevCustomRoles2,
+      ...(prevAccessPolicy2 ? { access_policy: prevAccessPolicy2 } : {}),
+      role_upgrade_requests: prevUpgradeReqs2,
       admin_audit_log: prevAuditLog2,
       ...(prevExportedAtMs2 > 0 ? { _exported_at_ms: prevExportedAtMs2 } : {})
     };
@@ -19918,6 +20158,22 @@ async function commitDataJsonToGitHub(options = {}) {
       dft_quiz_attempts: (STATE.masterData && Array.isArray(STATE.masterData.dft_quiz_attempts)) ? STATE.masterData.dft_quiz_attempts : [],
       deleted_dft_quiz_attempts_map: getDeletedDftQuizMap(),
       custom_roles: (window.UserRbacEngine ? window.UserRbacEngine.loadCustomRoles() : ((STATE.masterData && STATE.masterData.custom_roles) || {})),
+      access_policy: isStrictAdmin
+        ? (window.AccessControl ? window.AccessControl.loadAccessPolicy() : ((STATE.masterData && STATE.masterData.access_policy) || {}))
+        : ((remoteDb && remoteDb.access_policy) || (window.AccessControl ? window.AccessControl.loadAccessPolicy() : {})),
+      role_upgrade_requests: (() => {
+        const localR = window.AccessControl ? window.AccessControl.loadRoleUpgradeRequests() : ((STATE.masterData && Array.isArray(STATE.masterData.role_upgrade_requests)) ? STATE.masterData.role_upgrade_requests : []);
+        const remoteR = (remoteDb && Array.isArray(remoteDb.role_upgrade_requests)) ? remoteDb.role_upgrade_requests : [];
+        const byId = new Map();
+        [...remoteR, ...localR].forEach(r => {
+          if (!r || !r.id) return;
+          const prev = byId.get(String(r.id));
+          if (!prev || Number(r.updatedAtMs || r.createdAtMs || 0) >= Number(prev.updatedAtMs || prev.createdAtMs || 0)) {
+            byId.set(String(r.id), { ...r });
+          }
+        });
+        return Array.from(byId.values()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)).slice(0, 150);
+      })(),
       admin_audit_log: (window.UserRbacEngine ? window.UserRbacEngine.loadAdminAuditLog() : ((STATE.masterData && STATE.masterData.admin_audit_log) || []))
     };
 
@@ -29280,6 +29536,10 @@ function escapeRegExp(string) {
 
 // Sub-Tab Switcher
 function switchManuscriptSubTab(tab) {
+  if (window.AccessControl && !window.AccessControl.canAccessModule(`manuscript.${tab}`)) {
+    window.AccessControl.renderAccessGateForTab("manuscript");
+    return;
+  }
   const finderPanel = document.getElementById("manuscript-finder-panel");
   const plagPanel = document.getElementById("manuscript-plag-panel");
   const diffPanel = document.getElementById("manuscript-diff-panel");

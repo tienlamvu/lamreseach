@@ -272,10 +272,10 @@
       color: "slate",
       isSystem: true,
       isAdminRole: false,
-      description: "Time-limited, read-only or strictly scoped tool access (supports automatic account expiration date).",
+      description: "Default least-privilege tier for new sign-ins: Public showcase + Periodic Table & Calculator, Scholar Search, and Read-Only Calendar.",
       defaultQuotaKB: 128,
       permissions: {
-        computation_xrd: true,
+        computation_xrd: false,
         computation_castan: false,
         computation_structures: false,
         theory_periodic: true,
@@ -958,6 +958,13 @@
   }
 
   function getActiveEffectivePermissions() {
+    if (global.AccessControl && typeof global.AccessControl.getEffectiveAccessContext === "function") {
+      const ac = global.AccessControl.getEffectiveAccessContext();
+      return {
+        ...ac,
+        isVisitor: !ac.isLoggedIn || ac.tier === "public"
+      };
+    }
     const allRoles = getAllRoles();
     if (_isStrictAdminNow()) {
       const sa = allRoles.super_admin || BUILTIN_ROLES.super_admin;
@@ -983,16 +990,16 @@
         groups: [],
         role: null,
         effective: {
-          computation_xrd: true,
-          computation_castan: true,
-          computation_structures: true,
-          theory_periodic: true,
-          theory_scholar: true,
-          writing_suite: true,
+          computation_xrd: false,
+          computation_castan: false,
+          computation_structures: false,
+          theory_periodic: false,
+          theory_scholar: false,
+          writing_suite: false,
           editorial_desk: "none",
-          calendar_sync: "read",
+          calendar_sync: "none",
           reports_quizzes: "none",
-          data_export: true,
+          data_export: false,
           data_global_sync: false
         },
         sources: {},
@@ -1014,8 +1021,8 @@
 
   function getEditorialPermissionLevel() {
     const ctx = getActiveEffectivePermissions();
-    if (ctx.isAdmin) return "publish";
-    if (ctx.isVisitor) return "none";
+    if (ctx.isAdmin && !ctx.isPreviewingRole && !ctx.isLiveView) return "publish";
+    if (ctx.isVisitor || ctx.tier === "public") return "none";
     const v = String(ctx.effective.editorial_desk || "none").toLowerCase();
     if (v === "publish" || v === "draft") return v;
     return "none";
@@ -1045,27 +1052,30 @@
   }
 
   function canAccessTab(tabId) {
+    if (global.AccessControl && typeof global.AccessControl.canAccessModule === "function") {
+      return global.AccessControl.canAccessModule(tabId);
+    }
     const rule = TAB_PERMISSION_MAP[tabId];
     if (!rule) return true;
     const ctx = getActiveEffectivePermissions();
     if (ctx.isAdmin) return true;
-    if (ctx.isVisitor) {
-      // Visitors keep normal public browsing (except weekly-report which is already login-gated)
-      return tabId !== "weekly-report";
-    }
+    if (ctx.isVisitor) return false;
     const val = ctx.effective[rule.key];
     return rule.nonNone ? (String(val || "none") !== "none") : Boolean(val);
   }
 
   function getTabRestrictionReason(tabId) {
-    const rule = TAB_PERMISSION_MAP[tabId];
-    if (!rule) return "";
+    const meta = (global.AccessControl && global.AccessControl.TAB_TO_MODULE && global.AccessControl.TAB_TO_MODULE[tabId]) || TAB_PERMISSION_MAP[tabId];
+    if (!meta) return "";
     const ctx = getActiveEffectivePermissions();
-    const roleLbl = ctx.role ? ctx.role.label : "Current Account";
-    return `${rule.label} is not enabled for your current role (${roleLbl}). Check My Account → My Role & Permissions or contact your PI/Admin.`;
+    const roleLbl = ctx.role ? ctx.role.label : "Public (Not Signed In)";
+    return `${meta.label} is restricted for ${roleLbl}.`;
   }
 
   function canWriteCalendar() {
+    if (global.AccessControl && typeof global.AccessControl.canPerformAction === "function") {
+      return global.AccessControl.canPerformAction("calendar.write");
+    }
     const ctx = getActiveEffectivePermissions();
     if (ctx.isAdmin) return true;
     if (ctx.isVisitor) return false;
@@ -1073,54 +1083,25 @@
   }
 
   function canExportData() {
+    if (global.AccessControl && typeof global.AccessControl.canPerformAction === "function") {
+      return global.AccessControl.canPerformAction("data.export");
+    }
     const ctx = getActiveEffectivePermissions();
-    if (ctx.isAdmin || ctx.isVisitor) return true;
+    if (ctx.isAdmin) return true;
     return Boolean(ctx.effective.data_export);
   }
 
   function getReportsPermissionLevel() {
     const ctx = getActiveEffectivePermissions();
-    if (ctx.isAdmin) return "assign_tasks";
-    if (ctx.isVisitor) return "none";
+    if (ctx.isAdmin && !ctx.isPreviewingRole && !ctx.isLiveView) return "assign_tasks";
+    if (ctx.isVisitor || ctx.tier === "public") return "none";
     return String(ctx.effective.reports_quizzes || "own");
   }
 
   function applyActiveRbacToDom() {
-    if (typeof document === "undefined" || !document.body) return;
-    const ctx = getActiveEffectivePermissions();
-    const edLv = getEditorialPermissionLevel();
-    const isLoggedInUser = !ctx.isAdmin && !ctx.isVisitor;
-
-    document.body.classList.toggle("rbac-editorial-publish", edLv === "publish");
-    document.body.classList.toggle("rbac-editorial-draft", edLv === "draft");
-    document.body.classList.toggle("rbac-calendar-readonly", isLoggedInUser && String(ctx.effective.calendar_sync || "none") === "read");
-    document.body.classList.toggle("rbac-no-export", isLoggedInUser && !ctx.effective.data_export);
-
-    // Annotate nav links in desktop & mobile navigation with lock state when restricted for logged-in user
-    document.querySelectorAll('#main-horizontal-nav [data-tab], .mobile-nav-strip [data-tab]').forEach(el => {
-      const tid = el.getAttribute("data-tab");
-      if (!tid) return;
-      const allowed = canAccessTab(tid);
-      const shouldLock = isLoggedInUser && !allowed;
-      el.classList.toggle("rbac-nav-locked", shouldLock);
-      if (shouldLock) {
-        el.setAttribute("data-rbac-locked", "1");
-        el.setAttribute("title", `🔒 ${getTabRestrictionReason(tid)}`);
-      } else {
-        el.removeAttribute("data-rbac-locked");
-        if (el.getAttribute("title") && el.getAttribute("title").startsWith("🔒 ")) {
-          el.removeAttribute("title");
-        }
-      }
-    });
-
-    // Update Calendar read-only banner for Guest / read-only calendar roles
-    const calRoBanner = document.getElementById("cal-rbac-readonly-banner");
-    if (calRoBanner) {
-      const showRo = isLoggedInUser && String(ctx.effective.calendar_sync || "none") === "read";
-      calRoBanner.style.display = showRo ? "flex" : "none";
-      const roleSpan = document.getElementById("cal-rbac-readonly-role");
-      if (roleSpan && ctx.role) roleSpan.textContent = ctx.role.label;
+    if (global.AccessControl && typeof global.AccessControl.applyAccessControlToUi === "function") {
+      global.AccessControl.applyAccessControlToUi();
+      return;
     }
   }
 

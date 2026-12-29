@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=386"
-    onerror="this.href='/static/styles.css?v=386'" />
+  <link rel="stylesheet" href="styles.css?v=387"
+    onerror="this.href='/static/styles.css?v=387'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -142,6 +142,15 @@
       </script>
 
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
+        <!-- Admin "Preview As Role" Switcher (Strictly Visible to Real Admin Only) -->
+        <div id="header-admin-preview-wrap" class="header-admin-preview-wrap" style="display:none; align-items:center;">
+          <select id="header-admin-preview-select" class="header-preview-select"
+            onchange="if(window.AccessControl) AccessControl.setPreviewRole(this.value)"
+            title="Preview the entire website as Public (Not Signed In), Guest, or any Academic Lab Role">
+            <option value="normal">👁️ Preview: Admin (Normal)</option>
+          </select>
+        </div>
+
         <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
         <div class="quick-doi-bar strict-admin-only header-admin-controls" style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap;">
           <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
@@ -400,8 +409,17 @@
         </div>
       </div>
 
+      <!-- Admin "Preview As Role" Banner -->
+      <div id="rbac-preview-role-banner" class="rbac-preview-role-banner no-print" style="display:none;"></div>
+
+      <!-- Account Status Restriction Notice Banner (Suspended / Expired / Pending) -->
+      <div id="rbac-status-notice-banner" class="rbac-status-notice-banner no-print" style="display:none;"></div>
+
       <!-- Active Personal Workspace / Admin Preview Context Banner -->
       <div id="workspace-context-banner" class="workspace-context-banner no-print" style="display:none;"></div>
+
+      <!-- Branded Access Gate Pane (Shown on Direct Deep-Links / Restricted Routes Without Flashing Protected Content) -->
+      <section id="rbac-access-gate-pane" class="rbac-access-gate-pane" style="display:none;" aria-live="polite"></section>
 
       <!-- ================================================================ -->
       <!-- TAB 1: DASHBOARD OVERVIEW (v330 — Scientific Research Portal)    -->
@@ -13573,6 +13591,7 @@
           <div id="ua-permissions-shortcuts-host" class="uam-shortcuts-row"></div>
           <div class="uam-section-title" style="margin-top:10px;">🛡️ Active Module Permissions (Role → Group → Override)</div>
           <div id="ua-permissions-matrix-host" class="uam-perms-grid"></div>
+          <div id="ua-upgrade-request-host" style="margin-top:10px;"></div>
           <div style="font-size:11.5px; color:var(--text-muted); margin-top:10px; padding:8px 10px; background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:8px;">
             ℹ️ Your module access is inherited automatically from your <strong>Academic Role</strong>, assigned <strong>Research Group(s)</strong>, and any custom Administrator overrides. Contact your PI or Lab Administrator if you need additional tool permissions.
           </div>
@@ -13658,6 +13677,7 @@
         <div id="admin-users-kpi-bar" class="aum-kpi-row"></div>
         <div id="admin-users-groups-bar" class="aum-groups-strip"></div>
         <div id="aum-pro-filter-bar" class="aum-pro-filter-bar"></div>
+        <div id="aum-upgrade-requests-bar" class="aum-upgrade-inbox-bar" style="display:none;"></div>
       </div>
 
       <!-- Optional Multi-Select Bulk Action Bar (auto-shown when ≥1 user checked) -->
@@ -14026,15 +14046,15 @@
   <!-- MODAL: CUSTOM ACADEMIC LAB ROLE CREATOR (RBAC PHASE 1)               -->
   <!-- ==================================================================== -->
   <div id="aum-custom-roles-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:920px; width:96%;">
-      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:12px;">
-        <div>
-          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Academic Lab Roles &amp; Permission Templates</div>
+    <div class="modal-box" style="max-width:1120px; width:97%;">
+      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:12px; flex-wrap:nowrap; align-items:flex-start; gap:12px;">
+        <div style="min-width:0; flex:1;">
+          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Roles &amp; Access Policy Matrix</div>
           <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-            Click any built-in or custom academic lab role to edit its default module permissions &amp; storage quota, or create a new custom role.
+            Configure exact module access for <strong>Public (Not Signed In)</strong>, default <strong>Guest</strong> sign-ins, and all Academic Lab Roles — changes apply live across navigation, routes &amp; Preview As Role.
           </div>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
+        <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
       </div>
       <div id="aum-custom-roles-body"></div>
     </div>
@@ -16711,11 +16731,12 @@
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=381"
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
-  <script src="weekly_report_studio.js?v=386"
-    onerror="this.src='/static/weekly_report_studio.js?v=386'"></script>
-  <script src="app.js?v=386" onerror="this.src='/static/app.js?v=386'"></script>
-  <script src="user_rbac_engine.js?v=386" onerror="this.src='/static/user_rbac_engine.js?v=386'"></script>
-  <script src="user_manager_pro.js?v=386" onerror="this.src='/static/user_manager_pro.js?v=386'"></script>
+  <script src="weekly_report_studio.js?v=387"
+    onerror="this.src='/static/weekly_report_studio.js?v=387'"></script>
+  <script src="app.js?v=387" onerror="this.src='/static/app.js?v=387'"></script>
+  <script src="user_rbac_engine.js?v=387" onerror="this.src='/static/user_rbac_engine.js?v=387'"></script>
+  <script src="accessControl.js?v=387" onerror="this.src='/static/accessControl.js?v=387'"></script>
+  <script src="user_manager_pro.js?v=387" onerror="this.src='/static/user_manager_pro.js?v=387'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"

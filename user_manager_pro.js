@@ -39,6 +39,7 @@
       kpiFocus: "ALL" // "ALL" | "EVENTS" | "PAPERS_CIFS" | "REPORTS_QUIZZES"
     },
     editingCustomRoleId: null,
+    rolesModalTab: "matrix", // "matrix" (Public + All Roles Access Policy) | "templates" (Role Inspector & Custom Creator)
     groupDraftPermissions: {}
   };
   global.AUM_PRO_STATE = AUM_PRO_STATE;
@@ -221,7 +222,48 @@
     });
 
     if (headerPill) {
-      headerPill.textContent = `${allUsers.length} account${allUsers.length === 1 ? "" : "s"} · ${activeCnt} active · ${allGroups.length} group${allGroups.length === 1 ? "" : "s"}`;
+      const pendReqsCount = (global.AccessControl && typeof global.AccessControl.loadRoleUpgradeRequests === "function")
+        ? global.AccessControl.loadRoleUpgradeRequests().filter(r => r.status === "Pending").length
+        : 0;
+      headerPill.textContent = `${allUsers.length} account${allUsers.length === 1 ? "" : "s"} · ${activeCnt} active · ${allGroups.length} group${allGroups.length === 1 ? "" : "s"}${pendReqsCount > 0 ? ` · 🔔 ${pendReqsCount} upgrade req` : ""}`;
+    }
+
+    // Pending Role Upgrade Requests Inbox Banner
+    const upgBar = document.getElementById("aum-upgrade-requests-bar");
+    if (upgBar) {
+      const pendingReqs = (global.AccessControl && typeof global.AccessControl.loadRoleUpgradeRequests === "function")
+        ? global.AccessControl.loadRoleUpgradeRequests().filter(r => r.status === "Pending")
+        : [];
+      if (pendingReqs.length === 0) {
+        upgBar.style.display = "none";
+        upgBar.innerHTML = "";
+      } else {
+        upgBar.style.display = "flex";
+        upgBar.innerHTML = `
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; width:100%; justify-content:space-between;">
+            <strong style="font-size:12.2px; color:#92400e;">🔔 ${pendingReqs.length} Pending Role Upgrade Request${pendingReqs.length === 1 ? "" : "s"}</strong>
+            <span style="font-size:11.2px; color:#78350f;">Approve to upgrade Guest/member role immediately and sync to data.json</span>
+          </div>
+          <div class="aum-upgrade-req-list">
+            ${pendingReqs.map(req => `
+              <div class="aum-upgrade-req-row">
+                <div style="min-width:0; flex:1;">
+                  <strong style="font-size:12.2px; color:var(--text-main);">${_esc(req.name)}</strong>
+                  <code style="font-size:11px; margin-left:4px;">${_esc(req.email)}</code>
+                  <span class="badge badge-slate" style="font-size:10px; margin-left:5px;">${_esc(req.currentRoleLabel || "Guest")}</span>
+                  <span style="font-size:11px; color:var(--text-muted); margin:0 3px;">→</span>
+                  <span class="badge badge-amber" style="font-size:10.5px;">${_esc(req.requestedRoleLabel)}</span>
+                  ${req.note ? `<div style="font-size:11.2px; color:var(--text-secondary); margin-top:2px;">“${_esc(req.note)}”</div>` : ""}
+                </div>
+                <div style="display:flex; gap:5px; flex-shrink:0;">
+                  <button type="button" class="btn btn-primary btn-xs" onclick="AccessControl.resolveRoleUpgradeRequest('${_esc(req.id)}', 'Approved')">✅ Approve</button>
+                  <button type="button" class="btn btn-outline btn-xs" onclick="AccessControl.resolveRoleUpgradeRequest('${_esc(req.id)}', 'Dismissed')">✕ Dismiss</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }
     }
     rbac.updateUnsyncedUiBadge();
 
@@ -1277,20 +1319,202 @@
     await syncDatabaseToCloudInstant(`Bulk deleted ${selected.length} user accounts`, false);
   }
 
-  // ---------- 7. Custom Role Creator Modal (#aum-custom-roles-modal) ----------
+  // ---------- 7. Roles & Access Policy Matrix Modal (#aum-custom-roles-modal) ----------
 
-  function openAumCustomRolesModal(initialRoleId = null) {
+  function setAumRolesModalTab(tab) {
+    AUM_PRO_STATE.rolesModalTab = tab === "templates" ? "templates" : "matrix";
+    renderAumCustomRolesModal();
+  }
+
+  function openAumCustomRolesModal(initialRoleId = null, initialTab = null) {
     if (!requireStrictAdminAuth()) return;
     const rbac = _rbac();
     const all = rbac ? rbac.getAllRoles() : {};
+    if (initialTab === "matrix" || initialTab === "templates") {
+      AUM_PRO_STATE.rolesModalTab = initialTab;
+    } else if (initialRoleId) {
+      AUM_PRO_STATE.rolesModalTab = "templates";
+    } else if (!AUM_PRO_STATE.rolesModalTab) {
+      AUM_PRO_STATE.rolesModalTab = "matrix";
+    }
     if (initialRoleId && all[initialRoleId]) {
       AUM_PRO_STATE.editingCustomRoleId = initialRoleId;
     } else if (!AUM_PRO_STATE.editingCustomRoleId || !all[AUM_PRO_STATE.editingCustomRoleId]) {
-      // Default to selecting "phd_student" so user sees clickable editable role templates immediately
       AUM_PRO_STATE.editingCustomRoleId = all.phd_student ? "phd_student" : (Object.keys(all)[0] || null);
     }
     renderAumCustomRolesModal();
     document.getElementById("aum-custom-roles-modal")?.classList.add("open");
+  }
+
+  function aumMatrixToggleCell(roleId, permKey, rawVal, permType) {
+    const ac = global.AccessControl;
+    const rbac = _rbac();
+    const val = permType === "bool" ? Boolean(rawVal) : String(rawVal);
+
+    if (roleId === "public") {
+      if (!ac) return;
+      const cur = ac.loadAccessPolicy();
+      const nextPub = { ...cur.publicPermissions, [permKey]: val };
+      ac.saveAccessPolicy({ publicPermissions: nextPub }, { reason: `Public policy: ${permKey} → ${val}` });
+      renderAumCustomRolesModal();
+      _toast(`🌐 Updated Public (Not Signed In) access for "${permKey}".`, "success");
+      return;
+    }
+
+    if (!rbac) return;
+    const role = rbac.getAllRoles()[roleId];
+    if (!role) return;
+    if (roleId === "super_admin" && (permKey === "data_export" || permKey === "data_global_sync")) {
+      _toast("🛡️ Super Admin always retains Data Export & Global data.json Sync.", "warn");
+      renderAumCustomRolesModal();
+      return;
+    }
+    const nextPerms = { ...role.permissions, [permKey]: val };
+    rbac.createOrUpdateCustomRole({
+      id: role.id,
+      label: role.label,
+      shortLabel: role.shortLabel,
+      rank: role.rank,
+      color: role.color,
+      defaultQuotaKB: role.defaultQuotaKB,
+      description: role.description,
+      permissions: nextPerms
+    });
+    if (typeof global.saveStaticDb === "function") global.saveStaticDb({ skipCloudPush: true, skipUserWorkspaceSync: true });
+    if (ac && typeof ac.applyAccessControlToUi === "function") ac.applyAccessControlToUi();
+    renderAumCustomRolesModal();
+    renderAdminUsersDirectoryPro();
+    _toast(`🛡️ Updated "${role.label}" → ${permKey} = ${val}.`, "success");
+  }
+
+  function aumSetNewUserDefaultStatus(statusVal) {
+    const ac = global.AccessControl;
+    if (!ac) return;
+    const clean = statusVal === "Pending Approval" ? "Pending Approval" : "Active";
+    ac.saveAccessPolicy({ defaultNewUserStatus: clean }, { reason: `New sign-in default Guest status → ${clean}` });
+    renderAumCustomRolesModal();
+    _toast(`Updated new user default onboarding: Guest (${clean}).`, "success");
+  }
+
+  function aumResetPublicAccessPolicy() {
+    const ac = global.AccessControl;
+    if (!ac) return;
+    if (!confirm("Reset Public (Not Signed In) access policy to safe factory defaults (Lam's Blog, Academic CV & Dashboard Overview only)?")) return;
+    ac.resetPublicAccessPolicyToDefault();
+    renderAumCustomRolesModal();
+    _toast("↺ Restored Public (Not Signed In) Access Policy to defaults.", "info");
+  }
+
+  function _renderAumAccessPolicyMatrixHtml(rbac, roles) {
+    const ac = global.AccessControl;
+    const policy = ac ? ac.loadAccessPolicy() : { defaultNewUserStatus: "Active", publicPermissions: {} };
+    const pubPerms = policy.publicPermissions || {};
+    const catalog = ac ? ac.MODULE_CATALOG : [];
+
+    // Order columns: Public (Not Signed In) leftmost, then Guest -> Undergrad -> M.S. -> PhD -> Postdoc -> Editorial -> PI -> Super Admin (+ custom roles)
+    const orderedRoles = [
+      ...roles.filter(r => r.id === "guest"),
+      ...roles.filter(r => r.id !== "guest" && r.id !== "super_admin").sort((a, b) => a.rank - b.rank),
+      ...roles.filter(r => r.id === "super_admin")
+    ];
+
+    const renderMatrixCell = (roleId, mod) => {
+      const isPub = roleId === "public";
+      if (isPub) {
+        if (mod.publicLocked !== undefined) {
+          return `<td class="aum-mx-col-pub" style="text-align:center;"><span style="font-size:10.5px; color:var(--text-muted);" title="Locked for unauthenticated visitors">🔒 Off</span></td>`;
+        }
+        const cur = pubPerms[mod.key];
+        if (mod.type === "bool") {
+          return `<td class="aum-mx-col-pub" style="text-align:center;"><input type="checkbox" ${cur ? "checked" : ""} onchange="aumMatrixToggleCell('public','${mod.key}',this.checked,'bool')" aria-label="Public ${mod.label}" /></td>`;
+        }
+        const opts = mod.publicOptions || mod.options || [];
+        return `<td class="aum-mx-col-pub" style="text-align:center;">
+          <select class="aum-mx-sel" onchange="aumMatrixToggleCell('public','${mod.key}',this.value,'enum')">
+            ${opts.map(o => `<option value="${_esc(o.value)}" ${String(cur || "none") === o.value ? "selected" : ""}>${_esc(o.label)}</option>`).join("")}
+          </select>
+        </td>`;
+      }
+
+      const roleObj = orderedRoles.find(r => r.id === roleId);
+      if (!roleObj) return `<td>—</td>`;
+      const isSA = roleId === "super_admin";
+      if (mod.signedInDefault) {
+        return `<td style="text-align:center;"><span style="font-size:11px; color:#15803d; font-weight:700;" title="Always available for signed-in accounts">✓</span></td>`;
+      }
+      const cur = roleObj.permissions ? roleObj.permissions[mod.key] : false;
+      const lockedCore = isSA && (mod.key === "data_export" || mod.key === "data_global_sync");
+      if (mod.type === "bool") {
+        return `<td style="text-align:center;"><input type="checkbox" ${cur ? "checked" : ""} ${lockedCore ? "disabled title='Locked ON for Super Admin'" : ""} onchange="aumMatrixToggleCell('${_esc(roleId)}','${mod.key}',this.checked,'bool')" aria-label="${_esc(roleObj.label)} ${mod.label}" /></td>`;
+      }
+      return `<td style="text-align:center;">
+        <select class="aum-mx-sel" onchange="aumMatrixToggleCell('${_esc(roleId)}','${mod.key}',this.value,'enum')">
+          ${(mod.options || []).map(o => `<option value="${_esc(o.value)}" ${String(cur || "none") === o.value ? "selected" : ""}>${_esc(o.label)}</option>`).join("")}
+        </select>
+      </td>`;
+    };
+
+    let lastGrp = "";
+    const rowsHtml = catalog.map(mod => {
+      let grpRow = "";
+      if (mod.group !== lastGrp) {
+        lastGrp = mod.group;
+        grpRow = `<tr class="aum-mx-grp-row"><td colspan="${orderedRoles.length + 2}">${_esc(mod.group)}</td></tr>`;
+      }
+      return `${grpRow}<tr>
+        <td class="aum-mx-mod-col">
+          <div style="font-weight:700; font-size:12px; color:var(--text-main);">${_esc(mod.label)}</div>
+        </td>
+        ${renderMatrixCell("public", mod)}
+        ${orderedRoles.map(r => renderMatrixCell(r.id, mod)).join("")}
+      </tr>`;
+    }).join("");
+
+    return `
+      <div class="aum-mx-toolbar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:12px; font-weight:700; color:var(--text-main);">🔐 Default New Sign-In:</span>
+          <span class="badge badge-slate" style="font-size:11px;">Guest / Visiting Collaborator</span>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.8px; color:var(--text-secondary);">
+            <span>Initial Status:</span>
+            <select class="aum-select" style="width:auto; min-width:205px; font-size:11.5px;" onchange="aumSetNewUserDefaultStatus(this.value)">
+              <option value="Active" ${policy.defaultNewUserStatus !== "Pending Approval" ? "selected" : ""}>🟢 Active (Immediate Guest)</option>
+              <option value="Pending Approval" ${policy.defaultNewUserStatus === "Pending Approval" ? "selected" : ""}>⏳ Pending Approval</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('aum-custom-roles-modal'); closeModal('admin-users-modal', {force:true}); AccessControl.setPreviewRole('public');">🌐 Preview As Public</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('aum-custom-roles-modal'); closeModal('admin-users-modal', {force:true}); AccessControl.setPreviewRole('guest');">🎭 Preview As Guest</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="aumResetPublicAccessPolicy()">↺ Reset Public Defaults</button>
+        </div>
+      </div>
+
+      <div class="aum-matrix-table-wrap">
+        <table class="aum-matrix-table">
+          <thead>
+            <tr>
+              <th class="aum-mx-mod-col">Module / Capability</th>
+              <th class="aum-mx-col-pub" style="text-align:center;">
+                <div style="font-weight:800; color:#92400e;">🌐 Public</div>
+                <div style="font-size:9.8px; font-weight:500; color:#78350f;">Not Signed In</div>
+              </th>
+              ${orderedRoles.map(r => `
+                <th style="text-align:center; cursor:pointer;" onclick="AUM_PRO_STATE.editingCustomRoleId='${_esc(r.id)}'; setAumRolesModalTab('templates');" title="Click to inspect &amp; edit ${_esc(r.label)} template details">
+                  <span class="badge badge-${_esc(r.color)}" style="font-size:10px;">${_esc(r.shortLabel || r.label)}</span>
+                  ${r.id === "guest" ? `<div style="font-size:9.5px; color:var(--text-muted); margin-top:2px;">Default Sign-In</div>` : ""}
+                </th>
+              `).join("")}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div style="font-size:11.4px; color:var(--text-muted); margin-top:8px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <span>💡 Click any checkbox or dropdown to update permissions immediately. Click a role column header to edit its quota, description, or reset to built-in defaults.</span>
+        <span>Don't forget to click <strong>☁️ Sync</strong> in User Manager to publish policy edits to <code>data.json</code>.</span>
+      </div>
+    `;
   }
 
   function renderAumCustomRolesModal() {
@@ -1298,6 +1522,20 @@
     const rbac = _rbac();
     if (!body || !rbac) return;
     const roles = rbac.getRolesList();
+    const activeTab = AUM_PRO_STATE.rolesModalTab === "templates" ? "templates" : "matrix";
+
+    const switcherHtml = `
+      <div class="uam-pro-tabs" style="padding-top:0; margin-bottom:12px;">
+        <button type="button" class="uam-pro-tab ${activeTab === "matrix" ? "active" : ""}" onclick="setAumRolesModalTab('matrix')">📊 Access Policy Matrix (Public + All Roles)</button>
+        <button type="button" class="uam-pro-tab ${activeTab === "templates" ? "active" : ""}" onclick="setAumRolesModalTab('templates')">✏️ Role Templates &amp; Custom Roles (${roles.length})</button>
+      </div>
+    `;
+
+    if (activeTab === "matrix") {
+      body.innerHTML = switcherHtml + _renderAumAccessPolicyMatrixHtml(rbac, roles);
+      return;
+    }
+
     const roleMemberCounts = {};
     Object.values((global.STATE && global.STATE.usersRegistry) || {}).forEach(u => {
       if (!u) return;
@@ -1312,7 +1550,7 @@
     const editMemberCount = editRole ? (roleMemberCounts[editRole.id] || 0) : 0;
 
     const prevListScroll = document.getElementById("aum-roles-scroll-list")?.scrollTop || 0;
-    body.innerHTML = `
+    body.innerHTML = switcherHtml + `
       <div class="aum-roles-grid">
         <div class="aum-roles-list-col">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -1744,6 +1982,10 @@
   global.adminBulkSafeDelete = adminBulkSafeDelete;
 
   global.openAumCustomRolesModal = openAumCustomRolesModal;
+  global.setAumRolesModalTab = setAumRolesModalTab;
+  global.aumMatrixToggleCell = aumMatrixToggleCell;
+  global.aumSetNewUserDefaultStatus = aumSetNewUserDefaultStatus;
+  global.aumResetPublicAccessPolicy = aumResetPublicAccessPolicy;
   global.renderAumCustomRolesModal = renderAumCustomRolesModal;
   global.saveAumCustomRoleFromModal = saveAumCustomRoleFromModal;
   global.resetAumBuiltInRole = resetAumBuiltInRole;
