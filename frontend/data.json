@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T13:17:15.647Z",
+  "exported_at": "2026-12-29T13:17:26.881Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -553,8 +553,8 @@
           "name": "Weekly Report — 2026.12.26 (Copy)",
           "pinned": false,
           "createdAtMs": 1798550235144,
-          "updatedAtMs": 1798550235144,
-          "_savedAtMs": 1798550235144,
+          "updatedAtMs": 1798550238041,
+          "_savedAtMs": 1798550238041,
           "template": "skku_does",
           "eqExportMode": "omml",
           "presenter": "Vu Tien Lam",
@@ -641,13 +641,13 @@
               ]
             },
             {
-              "id": "s_my4hqiuv_g2ld",
-              "title": "Formation Energies & Results",
+              "id": "s_my8qdg05_zwg9",
+              "title": "Formation Energies & Results (Copy)",
               "layout": "auto",
               "notes": "Lam",
               "blocks": [
                 {
-                  "id": "eq_my4hqiuv_aisc",
+                  "id": "b_my8qdg05_tadw",
                   "type": "equation",
                   "heading": "Defect Formation Energy",
                   "tex": "E_{f}[X^{q}]=E_{\\mathrm{tot}}[X^{q}]-E_{\\mathrm{tot}}[\\mathrm{bulk}]-\\sum_{i}n_{i}\\mu_{i}+q(E_{\\mathrm{VBM}}+E_{F})+\\frac{E_{\\mathrm{corr}}}{}",
@@ -658,7 +658,7 @@
                   "span": "auto"
                 },
                 {
-                  "id": "b_my4hqiuv_svaf",
+                  "id": "b_my8qdg05_guna",
                   "type": "bullets",
                   "heading": "Literature Benchmarking & References",
                   "items": [
