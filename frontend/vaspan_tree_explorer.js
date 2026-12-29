@@ -290,6 +290,9 @@
       node.expanded = true;
     }
     renderTree();
+    if (global.VASPAN_TERMINAL && typeof global.VASPAN_TERMINAL.onTreeFolderActivated === "function") {
+      global.VASPAN_TERMINAL.onTreeFolderActivated(node.id, node.relPath);
+    }
     const files = await readFolderFiles(node);
     if (global.VASPAN_APP && typeof global.VASPAN_APP.loadFolderFilesIntoWorkbench === "function") {
       global.VASPAN_APP.loadFolderFilesIntoWorkbench({

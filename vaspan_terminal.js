@@ -1,0 +1,1601 @@
+// ============================================================================
+// VaspAn — Dual-Mode Interactive Local Folder & Native OS Terminal (v400)
+//   Mode 1: 📁 Folder Shell (100% Client-Side File System Access API + Virtual Active Workspace)
+//           Works immediately on GitHub Pages with ZERO setup:
+//           ls, ll, cd, pwd, tree, find, cat, head, tail, wc, grep, stat, edit,
+//           mkdir, touch, cp, mv, rm, echo > / >>, pipes (|), &&, ;, Tab autocomplete,
+//           + native VASP commands: vasp load, vasp save, vasp status, vasp grep-e,
+//           vasp forces, vasp mag, vasp check, vasp export.
+//   Mode 2: 🖥️ Native OS Shell Bridge (http://127.0.0.1:8766 via vaspan_terminal_bridge.py)
+//           Full access to all drives (C:\, D:\, E:\, /) & real PowerShell/CMD/Bash,
+//           Python, VASPKIT, Phonopy, Bader, SSH/SCP, with 1-click Load/Save into VaspAn.
+// ============================================================================
+
+(function (global) {
+  "use strict";
+
+  const HIST_KEY = "vaspan_term_history_v1";
+  const BRIDGE_URL_KEY = "vaspan_term_bridge_url_v1";
+  const BRIDGE_TOK_KEY = "vaspan_term_bridge_tok_v1";
+
+  const ALL_BUILTINS = [
+    "help", "clear", "cls", "pwd", "ls", "ll", "dir", "cd", "tree", "find",
+    "cat", "head", "tail", "wc", "grep", "stat", "edit",
+    "mkdir", "touch", "cp", "mv", "rm", "echo",
+    "mount", "roots", "drives", "bridge", "history", "vasp", "open"
+  ];
+  const VASP_SUBCMDS = ["load", "save", "status", "summary", "grep-e", "forces", "mag", "check", "export", "help"];
+
+  const STATE = {
+    mode: "fsa", // "fsa" (Browser Folder Shell) | "bridge" (Native OS Shell)
+    // Browser FSA current working path: { rootId, pathParts: [] } or null (virtual active workspace)
+    fsaRootId: null,
+    fsaPath: [],
+    fsaEntriesCache: { dirs: [], files: [] },
+
+    // Native OS Bridge state
+    bridgeUrl: "http://127.0.0.1:8766",
+    bridgeToken: "",
+    bridgeConnected: false,
+    bridgeInfo: null, // { user, hostname, os, system, shell, cwd, drives }
+    bridgeShell: "auto", // auto | powershell | cmd | bash
+    bridgeCwd: "",
+    bridgeListing: { cwd: "", parent: "", drives: [], dirs: [], files: [] },
+    bridgePanelOpen: false,
+
+    // Runtime & UI state
+    running: false,
+    lines: [], // [{ html }]
+    history: [],
+    histCursor: -1,
+    editor: { open: false, name: "", path: "", content: "", source: "fsa", readOnly: false }
+  };
+
+  // Load persisted history & bridge settings safely
+  try {
+    const h = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
+    if (Array.isArray(h)) STATE.history = h.slice(-200);
+    const u = localStorage.getItem(BRIDGE_URL_KEY);
+    if (u && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(u.trim())) STATE.bridgeUrl = u.trim();
+    const t = sessionStorage.getItem(BRIDGE_TOK_KEY);
+    if (t) STATE.bridgeToken = t;
+  } catch (_) {}
+
+  function _esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function _fmtSize(n) {
+    const v = Number(n) || 0;
+    if (v < 1024) return `${v} B`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${(v / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function _toast(msg, type = "info") {
+    if (typeof global.showToast === "function") global.showToast(msg, type);
+  }
+
+  // ---- ANSI Escape Color Renderer ----
+  const ANSI_COLORS = {
+    30: "#475569", 31: "#f87171", 32: "#4ade80", 33: "#facc15",
+    34: "#60a5fa", 35: "#c084fc", 36: "#22d3ee", 37: "#e2e8f0",
+    90: "#94a3b8", 91: "#fca5a5", 92: "#86efac", 93: "#fde047",
+    94: "#93c5fd", 95: "#d8b4fe", 96: "#67e8f9", 97: "#ffffff"
+  };
+
+  function ansiToHtml(text) {
+    const raw = String(text ?? "");
+    // Strip OSC / non-SGR control codes cleanly
+    const cleaned = raw.replace(/\x1b\][^\x07]*\x07/g, "").replace(/\r\n/g, "\n").replace(/\r/g, "");
+    const parts = cleaned.split(/(\x1b\[[0-9;]*m)/);
+    let fg = null, bold = false;
+    let out = "";
+    for (const part of parts) {
+      const m = part.match(/^\x1b\[([0-9;]*)m$/);
+      if (m) {
+        const codes = (m[1] || "0").split(";").map(c => parseInt(c, 10) || 0);
+        for (const c of codes) {
+          if (c === 0) { fg = null; bold = false; }
+          else if (c === 1) bold = true;
+          else if (c === 22) bold = false;
+          else if (c === 39) fg = null;
+          else if (ANSI_COLORS[c]) fg = ANSI_COLORS[c];
+        }
+      } else if (part) {
+        const esc = _esc(part);
+        if (fg || bold) {
+          const st = `${fg ? `color:${fg};` : ""}${bold ? "font-weight:700;" : ""}`;
+          out += `<span style="${st}">${esc}</span>`;
+        } else {
+          out += esc;
+        }
+      }
+    }
+    return out;
+  }
+
+  function appendOutputHtml(html) {
+    STATE.lines.push({ html });
+    if (STATE.lines.length > 700) STATE.lines.splice(0, STATE.lines.length - 700);
+    renderOutputContainers();
+  }
+
+  function printText(text, cls = "") {
+    const body = ansiToHtml(text);
+    appendOutputHtml(cls ? `<span class="${cls}">${body}</span>` : body);
+  }
+
+  function printInfo(text) { printText(text, "vt-c-cyan"); }
+  function printOk(text) { printText(text, "vt-c-green"); }
+  function printWarn(text) { printText(text, "vt-c-amber"); }
+  function printErr(text) { printText(text, "vt-c-red"); }
+
+  function renderOutputContainers() {
+    const html = STATE.lines.map(l => `<div class="vt-line">${l.html}</div>`).join("");
+    ["vaspan-term-output-full", "vaspan-term-output-mini"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = html;
+      el.scrollTop = el.scrollHeight;
+    });
+  }
+
+  // ---- Prompt & Path Helpers ----
+  function getPromptLabel() {
+    if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+      const u = STATE.bridgeInfo?.user || "user";
+      const h = STATE.bridgeInfo?.hostname || "local";
+      const cwd = STATE.bridgeCwd || STATE.bridgeInfo?.cwd || "~";
+      const isWin = STATE.bridgeInfo?.os === "nt";
+      return isWin ? `PS ${cwd}>` : `${u}@${h}:${cwd}$`;
+    }
+    const pwd = getFsaPwdString();
+    return `vaspan:${pwd}$`;
+  }
+
+  function getFsaRootNode() {
+    const roots = global.VASPAN_TREE?.STATE?.roots || [];
+    if (!roots.length) return null;
+    if (STATE.fsaRootId) {
+      const found = roots.find(r => r.id === STATE.fsaRootId);
+      if (found) return found;
+    }
+    STATE.fsaRootId = roots[0].id;
+    STATE.fsaPath = [];
+    return roots[0];
+  }
+
+  function getFsaPwdString() {
+    const root = getFsaRootNode();
+    if (!root) return "~/active-workspace";
+    return "/" + [root.name, ...STATE.fsaPath].join("/");
+  }
+
+  // Resolve a FileSystemDirectoryHandle (or fallback tree node) for [root, ...pathParts]
+  async function resolveFsaDir(pathParts = STATE.fsaPath) {
+    const root = getFsaRootNode();
+    if (!root) return { kind: "virtual", name: "active-workspace", pathParts: [] };
+
+    if (root.sourceType === "fsa" && root.dirHandle) {
+      if (root.needsPermission && typeof root.dirHandle.requestPermission === "function") {
+        const perm = await root.dirHandle.requestPermission({ mode: "readwrite" }).catch(() => root.dirHandle.requestPermission({ mode: "read" }));
+        if (perm === "granted") root.needsPermission = false;
+        else throw new Error("Permission needed on mounted root. Click 'Reconnect' in the sidebar or re-mount folder.");
+      }
+      let h = root.dirHandle;
+      for (const seg of pathParts) {
+        h = await h.getDirectoryHandle(seg);
+      }
+      return { kind: "fsa", handle: h, root, pathParts: [...pathParts] };
+    }
+
+    // Fallback webkitdirectory virtual tree node
+    let cur = root;
+    for (const seg of pathParts) {
+      const nxt = (cur.subfolders || []).find(s => s.name === seg);
+      if (!nxt) throw new Error(`No such directory: ${seg}`);
+      cur = nxt;
+    }
+    return { kind: "fallback", node: cur, root, pathParts: [...pathParts] };
+  }
+
+  function normalizePosixPath(baseParts, rawArg) {
+    const arg = String(rawArg || "").trim().replace(/\\/g, "/");
+    if (!arg || arg === ".") return [...baseParts];
+    if (arg === "~" || arg === "/") return [];
+    const segs = arg.startsWith("/") ? arg.slice(1).split("/") : [...baseParts, ...arg.split("/")];
+    const root = getFsaRootNode();
+    // If absolute path starts with mounted root name, strip leading root name cleanly
+    if (arg.startsWith("/") && root && segs[0] === root.name) segs.shift();
+    const out = [];
+    for (const s of segs) {
+      if (!s || s === ".") continue;
+      if (s === "..") out.pop();
+      else out.push(s);
+    }
+    return out;
+  }
+
+  function getVirtualActiveFilesMap() {
+    const map = {};
+    const app = global.VASPAN_APP;
+    if (app && typeof app.getGeneratedFileMap === "function") {
+      Object.assign(map, app.getGeneratedFileMap());
+    }
+    const rawFiles = app?.state?.dataset?.files || {};
+    Object.entries(rawFiles).forEach(([k, v]) => {
+      if (typeof v === "string") map[k] = v;
+    });
+    return map;
+  }
+
+  async function listFsaDir(pathParts = STATE.fsaPath) {
+    const target = await resolveFsaDir(pathParts);
+    const dirs = [], files = [];
+    if (target.kind === "virtual") {
+      const vmap = getVirtualActiveFilesMap();
+      Object.entries(vmap).forEach(([name, text]) => {
+        files.push({ name, size: new Blob([text]).size, mtime: Date.now(), isVasp: true, virtualText: text });
+      });
+    } else if (target.kind === "fsa") {
+      for await (const [name, handle] of target.handle.entries()) {
+        if (handle.kind === "directory") {
+          dirs.push({ name, handle });
+        } else {
+          let size = 0, mtime = 0;
+          try { const f = await handle.getFile(); size = f.size; mtime = f.lastModified; } catch (_) {}
+          files.push({ name, handle, size, mtime, isVasp: global.VASPAN_TREE ? _isVaspNameLocal(name) : true });
+        }
+      }
+    } else if (target.kind === "fallback") {
+      (target.node.subfolders || []).forEach(sf => dirs.push({ name: sf.name, node: sf }));
+      (target.node.files || []).forEach(f => files.push({
+        name: f.name, fileObj: f.fileObj, size: f.size || (f.fileObj?.size || 0),
+        mtime: f.fileObj?.lastModified || 0, isVasp: _isVaspNameLocal(f.name)
+      }));
+    }
+    dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    if (pathParts === STATE.fsaPath) STATE.fsaEntriesCache = { dirs, files };
+    return { target, dirs, files };
+  }
+
+  function _isVaspNameLocal(fname) {
+    const low = String(fname || "").toLowerCase();
+    return /^(poscar|contcar|incar|kpoints|potcar|oszicar|outcar|eigenval|procar|doscar|locpot|chgcar|parchg|elfcar|xdatcar|vasprun|acf\.dat|total_dos\.dat|submit\.sh|run\.sh)/i.test(low)
+      || /\.(vasp|cif|cell|xsd|xyz|xml|yaml|sh|slurm|pbs|dat|csv|txt|json)$/i.test(low);
+  }
+
+  async function readFsaFileText(argPath, maxBytes = 4 * 1024 * 1024) {
+    const parts = normalizePosixPath(STATE.fsaPath, argPath);
+    if (!parts.length) throw new Error("Path is a directory.");
+    const fname = parts.pop();
+    const { target, files } = await listFsaDir(parts);
+    const entry = files.find(f => f.name === fname) || files.find(f => f.name.toLowerCase() === fname.toLowerCase());
+    if (!entry) throw new Error(`No such file: ${argPath}`);
+    if (target.kind === "virtual") return { name: entry.name, text: entry.virtualText || "", size: entry.size };
+    const fObj = entry.fileObj || (entry.handle ? await entry.handle.getFile() : null);
+    if (!fObj) throw new Error(`Cannot open file: ${argPath}`);
+    if (fObj.size > maxBytes) {
+      const sliceText = await fObj.slice(0, maxBytes).text();
+      return { name: entry.name, text: sliceText, size: fObj.size, truncated: true };
+    }
+    return { name: entry.name, text: await fObj.text(), size: fObj.size, truncated: false };
+  }
+
+  async function writeFsaFileText(argPath, content, append = false) {
+    const parts = normalizePosixPath(STATE.fsaPath, argPath);
+    if (!parts.length) throw new Error("Invalid file name.");
+    const fname = parts.pop();
+    const target = await resolveFsaDir(parts);
+    if (target.kind !== "fsa") {
+      throw new Error("Write requires a mounted local folder (click '📂 Mount Folder' in Chrome/Edge) or Native OS Bridge.");
+    }
+    if (typeof target.handle.requestPermission === "function") {
+      const perm = await target.handle.requestPermission({ mode: "readwrite" });
+      if (perm !== "granted") throw new Error("Write permission denied by browser.");
+    }
+    let finalText = String(content ?? "");
+    if (append) {
+      try {
+        const oldH = await target.handle.getFileHandle(fname);
+        const oldTxt = await (await oldH.getFile()).text();
+        finalText = oldTxt + (oldTxt && !oldTxt.endsWith("\n") ? "\n" : "") + finalText;
+      } catch (_) {}
+    }
+    const fh = await target.handle.getFileHandle(fname, { create: true });
+    const wr = await fh.createWritable();
+    await wr.write(finalText);
+    await wr.close();
+    await global.VASPAN_TREE?.refreshActiveRoots();
+    return fname;
+  }
+
+  // ---- Command Tokenizer (handles quotes, pipes, redirection) ----
+  function tokenize(str) {
+    const tokens = [];
+    let cur = "", quote = null;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        else if (ch === "\\" && quote === '"' && i + 1 < str.length) cur += str[++i];
+        else cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/.test(ch)) {
+        if (cur) { tokens.push(cur); cur = ""; }
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) tokens.push(cur);
+    return tokens;
+  }
+
+  function splitChainedCommands(line) {
+    // Split on top-level `;` or `&&` outside quotes
+    const out = [];
+    let cur = "", quote = null;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+        cur += ch;
+      } else if (ch === ";") {
+        if (cur.trim()) out.push({ cmd: cur.trim(), op: ";" });
+        cur = "";
+      } else if (ch === "&" && line[i + 1] === "&") {
+        if (cur.trim()) out.push({ cmd: cur.trim(), op: "&&" });
+        cur = "";
+        i++;
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur.trim()) out.push({ cmd: cur.trim(), op: "" });
+    return out;
+  }
+
+  function splitPipes(cmd) {
+    const segs = [];
+    let cur = "", quote = null;
+    for (let i = 0; i < cmd.length; i++) {
+      const ch = cmd[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        cur += ch;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+        cur += ch;
+      } else if (ch === "|") {
+        segs.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur.trim()) segs.push(cur.trim());
+    return segs;
+  }
+
+  // ---- Native OS Bridge Client ----
+  async function bridgeFetch(endpoint, opts = {}) {
+    const url = `${STATE.bridgeUrl.replace(/\/+$/, "")}${endpoint}`;
+    const headers = { "Content-Type": "application/json" };
+    if (STATE.bridgeToken) headers["X-VaspAn-Token"] = STATE.bridgeToken;
+    const resp = await fetch(url, {
+      method: opts.method || "POST",
+      headers,
+      body: opts.method === "GET" ? undefined : JSON.stringify(opts.body || {})
+    });
+    const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || `Bridge HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  async function probeBridgeStatus(silent = true) {
+    try {
+      const data = await bridgeFetch("/status", { method: "GET" });
+      if (!silent) printInfo(`Bridge reachable at ${STATE.bridgeUrl} (${data.system} / ${data.shell}).`);
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function connectBridge(urlOverride, tokenOverride) {
+    if (urlOverride != null) STATE.bridgeUrl = String(urlOverride).trim() || "http://127.0.0.1:8766";
+    if (tokenOverride != null) STATE.bridgeToken = String(tokenOverride).trim();
+    const urlIn = document.getElementById("vaspan-bridge-url-in");
+    const tokIn = document.getElementById("vaspan-bridge-tok-in");
+    if (urlIn && urlOverride == null) STATE.bridgeUrl = urlIn.value.trim() || STATE.bridgeUrl;
+    if (tokIn && tokenOverride == null) STATE.bridgeToken = tokIn.value.trim();
+
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(STATE.bridgeUrl)) {
+      printErr("Security policy: Bridge URL must be localhost (http://127.0.0.1:8766).");
+      _toast("Bridge URL must be http://127.0.0.1:<port>", "error");
+      return false;
+    }
+    try {
+      localStorage.setItem(BRIDGE_URL_KEY, STATE.bridgeUrl);
+      if (STATE.bridgeToken) sessionStorage.setItem(BRIDGE_TOK_KEY, STATE.bridgeToken);
+    } catch (_) {}
+
+    try {
+      const info = await bridgeFetch("/auth", { body: {} });
+      STATE.bridgeConnected = true;
+      STATE.bridgeInfo = info;
+      STATE.bridgeCwd = info.cwd;
+      STATE.mode = "bridge";
+      STATE.bridgePanelOpen = false;
+      printOk(`✓ Connected to Native OS Bridge (${info.user}@${info.hostname} · ${info.system} ${info.shell})`);
+      printInfo(`  Working Directory: ${info.cwd}  |  Drives: ${(info.drives || []).join(" ")}`);
+      _toast(`Connected to Native OS Terminal (${info.cwd})`, "success");
+      await refreshFileInspector();
+      syncTerminalChrome();
+      return true;
+    } catch (e) {
+      STATE.bridgeConnected = false;
+      printErr(`Bridge connection failed: ${e.message}`);
+      printWarn("  → Start local bridge on your PC with: python vaspan_terminal_bridge.py (or double-click start_vaspan_terminal_bridge.bat)");
+      printWarn("  → Paste the printed Pairing Token (VA-XXXX-XXXX) into the Token field and click Connect.");
+      STATE.bridgePanelOpen = true;
+      syncTerminalChrome();
+      return false;
+    }
+  }
+
+  function disconnectBridge() {
+    STATE.bridgeConnected = false;
+    STATE.mode = "fsa";
+    printWarn("Disconnected from Native OS Bridge. Switched back to Browser Folder Shell.");
+    syncTerminalChrome();
+    refreshFileInspector();
+  }
+
+  async function killBridgeProcess() {
+    if (!STATE.bridgeConnected) return;
+    try {
+      const res = await bridgeFetch("/kill", { body: {} });
+      if (res.killed) printWarn("^C Process terminated.");
+    } catch (e) {
+      printErr(`Kill error: ${e.message}`);
+    }
+  }
+
+  // ---- VASP-Specific Built-in Actions (work in BOTH Folder Shell & Native OS Bridge!) ----
+  async function loadCurrentDirIntoVaspAn(targetArg = "") {
+    const app = global.VASPAN_APP;
+    if (!app) { printErr("VaspAn workbench not initialized."); return; }
+
+    if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+      printInfo(`⏳ Scanning VASP files from OS directory ${targetArg || STATE.bridgeCwd}...`);
+      const res = await bridgeFetch("/load-vasp", { body: { path: targetArg || STATE.bridgeCwd } });
+      if (!res.files || !res.files.length) {
+        printWarn(`No VASP files found in ${res.relPath}`);
+        return;
+      }
+      app.loadFolderFilesIntoWorkbench({
+        folderId: `os_${Date.now().toString(36)}`,
+        folderName: res.folderName,
+        relPath: res.relPath,
+        dirHandle: null,
+        files: res.files
+      });
+      printOk(`✓ Loaded ${res.files.length} VASP file(s) from ${res.relPath} into VaspAn 3D Viewer & Analyzers!`);
+      printText(`  Files: ${res.files.map(f => f.name).join(", ")}`, "vt-c-dim");
+      return;
+    }
+
+    const parts = targetArg ? normalizePosixPath(STATE.fsaPath, targetArg) : STATE.fsaPath;
+    const { target, files } = await listFsaDir(parts);
+    if (target.kind === "virtual") {
+      printInfo("Active VaspAn workspace is already loaded. Mount a real folder (`mount`) to load from disk.");
+      return;
+    }
+    const loaded = [];
+    for (const f of files) {
+      if (!f.isVasp) continue;
+      if (/^(wavecar|chg)$/i.test(f.name) || f.size > 48 * 1024 * 1024) continue;
+      try {
+        const fObj = f.fileObj || (f.handle ? await f.handle.getFile() : null);
+        if (!fObj) continue;
+        loaded.push({ name: f.name, text: await fObj.text(), size: fObj.size });
+      } catch (_) {}
+    }
+    if (!loaded.length) {
+      printWarn(`No readable VASP files found in /${[target.root.name, ...parts].join("/")}`);
+      return;
+    }
+    const folderName = parts.length ? parts[parts.length - 1] : target.root.name;
+    const relPath = [target.root.name, ...parts].join("/");
+    app.loadFolderFilesIntoWorkbench({
+      folderId: `term_${Date.now().toString(36)}`,
+      folderName,
+      relPath,
+      dirHandle: target.handle || null,
+      files: loaded
+    });
+    printOk(`✓ Loaded ${loaded.length} VASP file(s) from /${relPath} into VaspAn!`);
+    printText(`  Files: ${loaded.map(f => f.name).join(", ")}`, "vt-c-dim");
+  }
+
+  async function saveVaspInputsToCurrentDir() {
+    const app = global.VASPAN_APP;
+    if (!app || typeof app.getGeneratedFileMap !== "function") {
+      printErr("VaspAn Input Generator unavailable.");
+      return;
+    }
+    const fileMap = app.getGeneratedFileMap();
+    if (!Object.keys(fileMap).length) {
+      printWarn("No active structure to export.");
+      return;
+    }
+    if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+      const res = await bridgeFetch("/write-files", { body: { path: STATE.bridgeCwd, files: fileMap } });
+      printOk(`✓ Wrote ${res.written.length} VASP file(s) to ${res.path}: ${res.written.join(", ")}`);
+      _toast(`Saved ${res.written.join(", ")} to ${res.path}`, "success");
+      await refreshFileInspector();
+      return;
+    }
+    const target = await resolveFsaDir(STATE.fsaPath);
+    if (target.kind !== "fsa") {
+      printWarn("No writable folder mounted. Click '📂 Mount Folder' (Chrome/Edge) or connect Native OS Bridge.");
+      return;
+    }
+    if (typeof target.handle.requestPermission === "function") {
+      const perm = await target.handle.requestPermission({ mode: "readwrite" });
+      if (perm !== "granted") { printErr("Browser denied write permission."); return; }
+    }
+    const written = [];
+    for (const [fname, content] of Object.entries(fileMap)) {
+      const fh = await target.handle.getFileHandle(fname, { create: true });
+      const wr = await fh.createWritable();
+      await wr.write(content);
+      await wr.close();
+      written.push(fname);
+    }
+    printOk(`✓ Wrote ${written.length} VASP file(s) to ${getFsaPwdString()}: ${written.join(", ")}`);
+    _toast(`Saved ${written.join(", ")} to ${getFsaPwdString()}`, "success");
+    await global.VASPAN_TREE?.refreshActiveRoots();
+    await refreshFileInspector();
+  }
+
+  async function readFileFromActiveMode(fname) {
+    if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+      const res = await bridgeFetch("/read-file", { body: { path: fname } });
+      return { name: res.name, path: res.path, text: res.text, size: res.size, truncated: res.truncated };
+    }
+    const res = await readFsaFileText(fname);
+    return { name: res.name, path: fname, text: res.text, size: res.size, truncated: res.truncated };
+  }
+
+  async function runVaspSubcommand(sub, restArgs) {
+    const P = global.VASPAN_PARSERS;
+    const S = global.VASPAN_STRUCT;
+    const app = global.VASPAN_APP;
+    const s = (sub || "status").toLowerCase();
+
+    if (s === "load" || s === "open") {
+      await loadCurrentDirIntoVaspAn(restArgs[0] || "");
+      return "";
+    }
+    if (s === "save") {
+      await saveVaspInputsToCurrentDir();
+      return "";
+    }
+    if (s === "export") {
+      app?.exportZipPack();
+      return "Triggered VASP Input Pack (.zip) export.";
+    }
+    if (s === "check") {
+      const issues = app?.runLinter ? app.runLinter() : [];
+      if (!issues.length) return "✓ Pre-flight VASP Physics Linter: 0 issues detected (ready for HPC!).";
+      return issues.map(it => `[${it.sev.toUpperCase()}] ${it.title}: ${it.msg}`).join("\n");
+    }
+    if (s === "grep-e" || s === "energy") {
+      try {
+        const osz = await readFileFromActiveMode("OSZICAR").catch(() => null);
+        if (osz) {
+          const lines = osz.text.split(/\r?\n/).filter(l => /F=|E0=|DAV:|RMM:/i.test(l));
+          return lines.slice(-25).join("\n") || "(no energy steps found in OSZICAR)";
+        }
+        const out = await readFileFromActiveMode("OUTCAR");
+        const lines = out.text.split(/\r?\n/).filter(l => /free  energy   TOTEN|energy\(sigma->0\)/i.test(l));
+        return lines.slice(-20).join("\n") || "(no TOTEN entries found in OUTCAR)";
+      } catch (e) {
+        return `No OSZICAR/OUTCAR in current folder (${e.message}).`;
+      }
+    }
+    if (s === "forces") {
+      try {
+        const out = await readFileFromActiveMode("OUTCAR");
+        const idx = out.text.lastIndexOf("TOTAL-FORCE");
+        if (idx < 0) return "No TOTAL-FORCE block found in OUTCAR.";
+        return out.text.slice(idx).split(/\r?\n/).slice(0, 35).join("\n");
+      } catch (e) {
+        return `Cannot read OUTCAR: ${e.message}`;
+      }
+    }
+    if (s === "mag") {
+      try {
+        const out = await readFileFromActiveMode("OUTCAR");
+        const idx = out.text.lastIndexOf("magnetization (x)");
+        if (idx < 0) return "No magnetization block found in OUTCAR.";
+        return out.text.slice(idx).split(/\r?\n/).slice(0, 35).join("\n");
+      } catch (e) {
+        return `Cannot read OUTCAR: ${e.message}`;
+      }
+    }
+    if (s === "status" || s === "summary") {
+      const lines = [];
+      const dirLabel = STATE.mode === "bridge" && STATE.bridgeConnected ? STATE.bridgeCwd : getFsaPwdString();
+      lines.push(`=== VASP Folder Summary: ${dirLabel} ===`);
+      const pos = await readFileFromActiveMode("CONTCAR").catch(() => readFileFromActiveMode("POSCAR").catch(() => null));
+      if (pos && S) {
+        try {
+          const st = S.parseAnyStructure(pos.text, pos.name);
+          const sp = S.getSpeciesSummary(st);
+          const ana = S.analyzeStructure(st);
+          lines.push(`  Structure (${pos.name}): ${sp.formula} (${st.atoms.length} atoms) · ${ana.crystalSystem}`);
+          lines.push(`  Lattice : a=${ana.params.a.toFixed(4)}  b=${ana.params.b.toFixed(4)}  c=${ana.params.c.toFixed(4)} Å  (α=${ana.params.alpha.toFixed(1)}°, β=${ana.params.beta.toFixed(1)}°, γ=${ana.params.gamma.toFixed(1)}°)  Vol=${ana.volume.toFixed(2)} Å³`);
+        } catch (_) {}
+      } else {
+        lines.push("  Structure: (no POSCAR/CONTCAR in cwd)");
+      }
+      const inc = await readFileFromActiveMode("INCAR").catch(() => null);
+      if (inc) {
+        const tags = inc.text.split(/\r?\n/)
+          .map(l => l.split(/[#;!]/)[0].trim())
+          .filter(l => /^(ENCUT|PREC|ALGO|EDIFF|EDIFFG|ISPIN|LSORBIT|ISIF|IBRION|NSW|IVDW|ISMEAR|SIGMA|LHFCALC|LDAU)\s*=/i.test(l));
+        lines.push(`  INCAR   : ${tags.slice(0, 10).join("  |  ") || "(present)"}`);
+      }
+      const kpt = await readFileFromActiveMode("KPOINTS").catch(() => null);
+      if (kpt) {
+        const kl = kpt.text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        lines.push(`  KPOINTS : ${kl.slice(0, 4).join(" / ")}`);
+      }
+      const osz = await readFileFromActiveMode("OSZICAR").catch(() => null);
+      if (osz && P) {
+        const parsed = P.parseVaspOszicar(osz.text);
+        if (parsed) {
+          lines.push(`  OSZICAR : ${parsed.ionicSteps.length} ionic step(s), ${parsed.scfSteps.length} SCF steps · Final E0 = ${parsed.finalE0 != null ? parsed.finalE0.toFixed(6) + " eV" : "—"}${parsed.finalMag != null ? ` · mag = ${parsed.finalMag.toFixed(3)} μB` : ""}`);
+        }
+      }
+      const out = await readFileFromActiveMode("OUTCAR").catch(() => null);
+      if (out && P) {
+        const parsed = P.parseVaspOutcar(out.text);
+        if (parsed) {
+          const maxF = parsed.maxForces?.length ? parsed.maxForces[parsed.maxForces.length - 1] : null;
+          lines.push(`  OUTCAR  : E-fermi = ${parsed.efermi != null ? parsed.efermi.toFixed(4) + " eV" : "—"} · Max |F| = ${maxF != null ? maxF.toFixed(4) + " eV/Å" : "—"} · Spin=${parsed.isSpin ? "ISPIN=2" : "1"}${parsed.isSoc ? " + SOC" : ""}`);
+        }
+      }
+      return lines.join("\n");
+    }
+    return [
+      "VaspAn Native VASP Commands:",
+      "  vasp status         — Inspect POSCAR/CONTCAR, INCAR, KPOINTS, OSZICAR & OUTCAR in cwd",
+      "  vasp load [dir]     — Load VASP files from cwd (or subdir) into 3D Viewer & all analyzers",
+      "  vasp save           — Write current Input Studio INCAR/POSCAR/KPOINTS/submit.sh into cwd",
+      "  vasp grep-e         — Print recent E0 / TOTEN energies from OSZICAR / OUTCAR",
+      "  vasp forces         — Print last TOTAL-FORCE table from OUTCAR",
+      "  vasp mag            — Print last magnetization table from OUTCAR",
+      "  vasp check          — Run VaspAn physics pre-flight linter",
+      "  vasp export         — Download full VASP Input Pack (.zip)"
+    ].join("\n");
+  }
+
+  // ---- Browser Folder Shell Command Evaluator (Mode 1) ----
+  async function execSingleFsaSegment(segStr, stdinText = null) {
+    // Handle output redirection (`>` / `>>`)
+    let redirFile = null, redirAppend = false;
+    let cleanSeg = segStr;
+    const redirM = segStr.match(/^(.*?)\s*(>>?)\s*("[^"]+"|'[^']+'|\S+)\s*$/);
+    if (redirM && !redirM[1].includes("http")) {
+      cleanSeg = redirM[1].trim();
+      redirAppend = redirM[2] === ">>";
+      redirFile = redirM[3].replace(/^["']|["']$/g, "");
+    }
+
+    const toks = tokenize(cleanSeg);
+    if (!toks.length) return "";
+    const cmd = toks[0].toLowerCase();
+    const args = toks.slice(1);
+    let outText = "";
+
+    if (cmd === "help") {
+      outText = [
+        "VaspAn Terminal — Quick Command Reference",
+        "─────────────────────────────────────────────────────────────────────",
+        "Navigation & Files (Browser Folder Shell + Native OS Bridge):",
+        "  pwd                 Print current working directory",
+        "  ls [-l] [dir]       List folders & files (aliases: ll, dir)",
+        "  cd <dir|..|/|~>     Change directory",
+        "  tree [depth]        Display folder hierarchy tree",
+        "  find [pattern]      Recursively search files matching pattern",
+        "  cat <file>          Print entire file contents",
+        "  head [-n N] <file>  Print first N lines (default 20)",
+        "  tail [-n N] <file>  Print last N lines (default 20)",
+        "  grep [-i] [-n] <pat> [file|*]   Search text pattern in files or pipe",
+        "  wc [-l] <file>      Count lines, words, bytes",
+        "  stat <file>         Show file size & modification time",
+        "  edit <file>         Open file in built-in Terminal Code Editor",
+        "  mkdir <dir>         Create directory (real disk write via FSA)",
+        "  touch <file>        Create empty file",
+        "  cp <src> <dst>      Copy file",
+        "  mv <src> <dst>      Rename or move file",
+        "  rm [-r] <target>    Remove file or directory",
+        "  echo <text> > file  Write or append (>>) text to file",
+        "  clear / cls         Clear terminal screen (Ctrl+L)",
+        "  history             Show command history (↑ / ↓ arrows)",
+        "",
+        "VASP Workbench & Local Machine Integration:",
+        "  mount               Mount a local folder from your PC (File System Access API)",
+        "  roots               List mounted workspace roots (cd root-index to switch)",
+        "  vasp status         Summarize POSCAR/INCAR/KPOINTS/OSZICAR/OUTCAR in cwd",
+        "  vasp load [dir]     Load cwd (or subdir) directly into VaspAn 3D & Plots",
+        "  vasp save           Save generated INCAR/POSCAR/KPOINTS/submit.sh to cwd",
+        "  vasp grep-e | forces | mag | check | export",
+        "  bridge status|connect|download  Connect full Windows/Linux OS shell (127.0.0.1:8766)",
+        "",
+        "Pipes & Chaining:  cat OUTCAR | grep TOTEN | tail -n 10   |   mkdir run1 && cd run1 && vasp save"
+      ].join("\n");
+    } else if (cmd === "clear" || cmd === "cls") {
+      STATE.lines = [];
+      renderOutputContainers();
+      return "";
+    } else if (cmd === "pwd") {
+      outText = getFsaPwdString();
+    } else if (cmd === "history") {
+      outText = STATE.history.map((h, i) => `${String(i + 1).padStart(4)}  ${h}`).join("\n");
+    } else if (cmd === "mount") {
+      if (global.VASPAN_TREE) {
+        await global.VASPAN_TREE.mountRootFolder();
+        const roots = global.VASPAN_TREE.STATE.roots;
+        if (roots.length) {
+          STATE.fsaRootId = roots[roots.length - 1].id;
+          STATE.fsaPath = [];
+          await refreshFileInspector();
+          outText = `✓ Mounted local root: ${getFsaPwdString()}`;
+        }
+      }
+    } else if (cmd === "roots" || cmd === "drives") {
+      const roots = global.VASPAN_TREE?.STATE?.roots || [];
+      if (!roots.length) {
+        outText = "No local roots mounted yet (using ~/active-workspace). Type 'mount' or click '📂 Mount Folder'.";
+      } else {
+        outText = roots.map((r, i) => `${r.id === STATE.fsaRootId ? "*" : " "} [${i}] /${r.name}  (${r.sourceType === "fsa" ? "read/write" : "read-only"})`).join("\n");
+      }
+    } else if (cmd === "bridge") {
+      const sub = (args[0] || "status").toLowerCase();
+      if (sub === "download") {
+        downloadBridgeBundle();
+        outText = "Downloaded vaspan_terminal_bridge.py & start_vaspan_terminal_bridge.bat.";
+      } else if (sub === "connect") {
+        await connectBridge(args[2] || null, args[1] || null);
+      } else {
+        const st = await probeBridgeStatus(true);
+        outText = st
+          ? `🟢 Native OS Bridge reachable at ${STATE.bridgeUrl} (${st.system} / ${st.shell}). Connected: ${STATE.bridgeConnected ? "YES" : "NO (enter token to connect)"}`
+          : `⚪ Native OS Bridge offline at ${STATE.bridgeUrl}. Run 'python vaspan_terminal_bridge.py' or click '⬇️ Download Bridge'.`;
+      }
+    } else if (cmd === "ls" || cmd === "ll" || cmd === "dir") {
+      const longFmt = cmd === "ll" || args.some(a => /^-[a-z]*l/i.test(a));
+      const pathArg = args.find(a => !a.startsWith("-")) || "";
+      const parts = pathArg ? normalizePosixPath(STATE.fsaPath, pathArg) : STATE.fsaPath;
+      const { dirs, files } = await listFsaDir(parts);
+      if (longFmt) {
+        const rows = [];
+        rows.push(`total ${dirs.length + files.length}  (${dirs.length} dirs, ${files.length} files)`);
+        dirs.forEach(d => rows.push(`drwxr-xr-x   <DIR>          \x1b[1;34m${d.name}/\x1b[0m`));
+        files.forEach(f => {
+          const dt = f.mtime ? new Date(f.mtime).toISOString().slice(0, 16).replace("T", " ") : "---- -- -- --:--";
+          const col = f.isVasp ? "\x1b[32m" : "\x1b[37m";
+          rows.push(`-rw-r--r--  ${_fmtSize(f.size).padStart(9)}  ${dt}  ${col}${f.name}\x1b[0m`);
+        });
+        outText = rows.join("\n");
+      } else {
+        const items = [
+          ...dirs.map(d => `\x1b[1;34m${d.name}/\x1b[0m`),
+          ...files.map(f => f.isVasp ? `\x1b[32m${f.name}\x1b[0m` : f.name)
+        ];
+        outText = items.join("   ") || "(empty directory)";
+      }
+    } else if (cmd === "cd") {
+      const arg = args[0] || "~";
+      // Allow switching mounted roots by `[index]` or `/RootName`
+      const roots = global.VASPAN_TREE?.STATE?.roots || [];
+      if (/^\d+$/.test(arg) && roots[parseInt(arg, 10)]) {
+        STATE.fsaRootId = roots[parseInt(arg, 10)].id;
+        STATE.fsaPath = [];
+      } else if (arg.startsWith("/") && roots.length) {
+        const firstSeg = arg.slice(1).split("/")[0];
+        const matchRoot = roots.find(r => r.name.toLowerCase() === firstSeg.toLowerCase());
+        if (matchRoot) {
+          STATE.fsaRootId = matchRoot.id;
+          const rest = arg.slice(1).split("/").slice(1).filter(Boolean);
+          await resolveFsaDir(rest);
+          STATE.fsaPath = rest;
+        } else {
+          const nxt = normalizePosixPath(STATE.fsaPath, arg);
+          await resolveFsaDir(nxt);
+          STATE.fsaPath = nxt;
+        }
+      } else {
+        const nxt = normalizePosixPath(STATE.fsaPath, arg);
+        await resolveFsaDir(nxt);
+        STATE.fsaPath = nxt;
+      }
+      await refreshFileInspector();
+      syncTerminalChrome();
+    } else if (cmd === "tree") {
+      const maxD = Math.max(1, Math.min(5, parseInt(args[0], 10) || 2));
+      const lines = [getFsaPwdString()];
+      let count = 0;
+      async function walk(parts, prefix, depth) {
+        if (depth > maxD || count > 180) return;
+        const { dirs, files } = await listFsaDir(parts);
+        const all = [...dirs.map(d => ({ ...d, isDir: true })), ...files.map(f => ({ ...f, isDir: false }))];
+        for (let i = 0; i < all.length && count <= 180; i++) {
+          const it = all[i];
+          const last = i === all.length - 1;
+          const conn = last ? "└── " : "├── ";
+          count++;
+          if (it.isDir) {
+            lines.push(`${prefix}${conn}\x1b[1;34m${it.name}/\x1b[0m`);
+            await walk([...parts, it.name], prefix + (last ? "    " : "│   "), depth + 1);
+          } else {
+            lines.push(`${prefix}${conn}${it.isVasp ? `\x1b[32m${it.name}\x1b[0m` : it.name}`);
+          }
+        }
+      }
+      await walk(STATE.fsaPath, "", 1);
+      if (count > 180) lines.push("... (truncated at 180 entries)");
+      outText = lines.join("\n");
+    } else if (cmd === "find") {
+      const pat = (args[0] || "").toLowerCase().replace(/\*/g, "");
+      const matches = [];
+      async function search(parts, depth) {
+        if (depth > 5 || matches.length >= 120) return;
+        const { dirs, files } = await listFsaDir(parts);
+        const relBase = parts.slice(STATE.fsaPath.length).join("/");
+        for (const f of files) {
+          const rel = relBase ? `${relBase}/${f.name}` : f.name;
+          if (!pat || f.name.toLowerCase().includes(pat)) matches.push("./" + rel);
+        }
+        for (const d of dirs) {
+          const rel = relBase ? `${relBase}/${d.name}` : d.name;
+          if (!pat || d.name.toLowerCase().includes(pat)) matches.push("./" + rel + "/");
+          await search([...parts, d.name], depth + 1);
+        }
+      }
+      await search(STATE.fsaPath, 0);
+      outText = matches.join("\n") || `(no matches for '${args[0] || "*"}')`;
+    } else if (cmd === "cat") {
+      if (stdinText != null && !args.length) outText = stdinText;
+      else if (!args.length) throw new Error("Usage: cat <file>");
+      else {
+        const chunks = [];
+        for (const a of args) {
+          const r = await readFsaFileText(a);
+          chunks.push(r.text + (r.truncated ? "\n... [truncated at 4 MB]" : ""));
+        }
+        outText = chunks.join("\n");
+      }
+    } else if (cmd === "head" || cmd === "tail") {
+      let n = 20;
+      const filesArgs = [];
+      for (let i = 0; i < args.length; i++) {
+        if ((args[i] === "-n" || args[i] === "-c") && args[i + 1]) { n = Math.max(1, parseInt(args[++i], 10) || 20); }
+        else if (/^-\d+$/.test(args[i])) { n = Math.max(1, parseInt(args[i].slice(1), 10) || 20); }
+        else filesArgs.push(args[i]);
+      }
+      const txt = filesArgs.length ? (await readFsaFileText(filesArgs[0])).text : (stdinText ?? "");
+      const arr = txt.split(/\r?\n/);
+      outText = (cmd === "head" ? arr.slice(0, n) : arr.slice(-n)).join("\n");
+    } else if (cmd === "wc") {
+      const onlyLines = args.includes("-l");
+      const targetArg = args.find(a => !a.startsWith("-"));
+      const txt = targetArg ? (await readFsaFileText(targetArg)).text : (stdinText ?? "");
+      const linesN = txt ? txt.split(/\r?\n/).length : 0;
+      const wordsN = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+      const bytesN = new Blob([txt]).size;
+      outText = onlyLines ? `${linesN}${targetArg ? " " + targetArg : ""}` : `${linesN} lines  ${wordsN} words  ${bytesN} bytes${targetArg ? "  " + targetArg : ""}`;
+    } else if (cmd === "grep") {
+      const ignoreCase = args.some(a => /^-[a-z]*i/i.test(a));
+      const showNums = args.some(a => /^-[a-z]*n/i.test(a));
+      const pos = args.filter(a => !a.startsWith("-"));
+      if (!pos.length) throw new Error("Usage: grep [-i] [-n] <pattern> [file|*]");
+      const re = new RegExp(pos[0], ignoreCase ? "i" : "");
+      const fileTargets = pos.slice(1);
+      if (!fileTargets.length && stdinText != null) {
+        outText = stdinText.split(/\r?\n/)
+          .map((ln, idx) => ({ ln, idx: idx + 1 }))
+          .filter(x => re.test(x.ln))
+          .slice(0, 200)
+          .map(x => (showNums ? `\x1b[33m${x.idx}:\x1b[0m` : "") + x.ln)
+          .join("\n");
+      } else {
+        let targets = fileTargets;
+        if (!targets.length || targets.includes("*")) {
+          const { files } = await listFsaDir(STATE.fsaPath);
+          targets = files.filter(f => f.size < 8 * 1024 * 1024).map(f => f.name);
+        }
+        const hits = [];
+        for (const fn of targets) {
+          try {
+            const r = await readFsaFileText(fn, 8 * 1024 * 1024);
+            const lines = r.text.split(/\r?\n/);
+            lines.forEach((ln, idx) => {
+              if (hits.length < 220 && re.test(ln)) {
+                const pfx = targets.length > 1 ? `\x1b[35m${r.name}\x1b[0m:` : "";
+                const num = showNums ? `\x1b[33m${idx + 1}\x1b[0m:` : "";
+                hits.push(`${pfx}${num}${ln}`);
+              }
+            });
+          } catch (_) {}
+        }
+        outText = hits.join("\n") || `(no matches for /${pos[0]}/)`;
+      }
+    } else if (cmd === "stat") {
+      if (!args[0]) throw new Error("Usage: stat <file>");
+      const r = await readFsaFileText(args[0], 1024);
+      outText = `File: ${r.name}\nSize: ${_fmtSize(r.size)} (${r.size} bytes)\nPath: ${getFsaPwdString()}/${r.name}`;
+    } else if (cmd === "edit") {
+      if (!args[0]) throw new Error("Usage: edit <file>");
+      await openFileInEditor(args[0]);
+      return "";
+    } else if (cmd === "echo") {
+      outText = args.join(" ");
+    } else if (cmd === "mkdir") {
+      if (!args[0]) throw new Error("Usage: mkdir <dirname>");
+      const parts = normalizePosixPath(STATE.fsaPath, args[0]);
+      const newName = parts.pop();
+      const target = await resolveFsaDir(parts);
+      if (target.kind !== "fsa") throw new Error("mkdir requires a mounted local folder (Chrome/Edge) or Native OS Bridge.");
+      await target.handle.getDirectoryHandle(newName, { create: true });
+      await global.VASPAN_TREE?.refreshActiveRoots();
+      await refreshFileInspector();
+      outText = `✓ Created directory: ${newName}/`;
+    } else if (cmd === "touch") {
+      if (!args[0]) throw new Error("Usage: touch <filename>");
+      await writeFsaFileText(args[0], "", true);
+      await refreshFileInspector();
+      outText = `✓ Touched file: ${args[0]}`;
+    } else if (cmd === "cp") {
+      if (args.length < 2) throw new Error("Usage: cp <src> <dst>");
+      const src = await readFsaFileText(args[0], 32 * 1024 * 1024);
+      await writeFsaFileText(args[1], src.text, false);
+      await refreshFileInspector();
+      outText = `✓ Copied ${args[0]} → ${args[1]}`;
+    } else if (cmd === "mv") {
+      if (args.length < 2) throw new Error("Usage: mv <src> <dst>");
+      const src = await readFsaFileText(args[0], 32 * 1024 * 1024);
+      await writeFsaFileText(args[1], src.text, false);
+      const sp = normalizePosixPath(STATE.fsaPath, args[0]);
+      const oldName = sp.pop();
+      const t = await resolveFsaDir(sp);
+      if (t.kind === "fsa") await t.handle.removeEntry(oldName);
+      await global.VASPAN_TREE?.refreshActiveRoots();
+      await refreshFileInspector();
+      outText = `✓ Moved ${args[0]} → ${args[1]}`;
+    } else if (cmd === "rm") {
+      const rec = args.some(a => /^-[a-z]*r/i.test(a));
+      const targets = args.filter(a => !a.startsWith("-"));
+      if (!targets.length) throw new Error("Usage: rm [-r] <file|dir>");
+      for (const tArg of targets) {
+        const parts = normalizePosixPath(STATE.fsaPath, tArg);
+        const name = parts.pop();
+        const dir = await resolveFsaDir(parts);
+        if (dir.kind !== "fsa") throw new Error("rm requires a mounted local folder (Chrome/Edge) or Native OS Bridge.");
+        await dir.handle.removeEntry(name, { recursive: rec });
+      }
+      await global.VASPAN_TREE?.refreshActiveRoots();
+      await refreshFileInspector();
+      outText = `✓ Removed ${targets.join(", ")}`;
+    } else if (cmd === "vasp") {
+      outText = await runVaspSubcommand(args[0], args.slice(1));
+    } else if (cmd === "open") {
+      await loadCurrentDirIntoVaspAn(args[0] || "");
+      return "";
+    } else {
+      throw new Error(`Command not found in Browser Folder Shell: '${cmd}'. Type 'help' or switch to '🖥️ Native OS Bridge' to run full PowerShell/Bash/Python/VASPKIT commands.`);
+    }
+
+    if (redirFile) {
+      await writeFsaFileText(redirFile, outText, redirAppend);
+      await refreshFileInspector();
+      return `✓ ${redirAppend ? "Appended" : "Wrote"} output to ${redirFile}`;
+    }
+    return outText;
+  }
+
+  // ---- Master Command Execution Entry Point ----
+  async function executeLine(rawLine, sourceInputId = null) {
+    const line = String(rawLine ?? "").trim();
+    if (!line) return;
+
+    // Record history
+    if (!STATE.history.length || STATE.history[STATE.history.length - 1] !== line) {
+      STATE.history.push(line);
+      if (STATE.history.length > 200) STATE.history.shift();
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(STATE.history)); } catch (_) {}
+    }
+    STATE.histCursor = STATE.history.length;
+
+    // Clear input boxes
+    ["vaspan-term-input-full", "vaspan-term-input-mini"].forEach(id => {
+      const inp = document.getElementById(id);
+      if (inp) inp.value = "";
+    });
+
+    const promptStr = getPromptLabel();
+    appendOutputHtml(`<span class="vt-prompt-echo">${_esc(promptStr)}</span> <span class="vt-cmd-echo">${_esc(line)}</span>`);
+
+    STATE.running = true;
+    syncTerminalChrome();
+
+    try {
+      // Intercept VaspAn native helper commands even in Native OS Bridge mode!
+      const toks = tokenize(line);
+      const first = (toks[0] || "").toLowerCase();
+
+      if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+        if (first === "clear" || first === "cls") {
+          STATE.lines = [];
+          renderOutputContainers();
+        } else if (first === "help" && toks.length === 1) {
+          printText(await execSingleFsaSegment("help"));
+        } else if (first === "vasp") {
+          const out = await runVaspSubcommand(toks[1], toks.slice(2));
+          if (out) printText(out);
+        } else if (first === "edit" && toks[1]) {
+          await openFileInEditor(toks[1]);
+        } else if (first === "bridge") {
+          const out = await execSingleFsaSegment(line);
+          if (out) printText(out);
+        } else {
+          // Real OS shell command via Python bridge!
+          const res = await bridgeFetch("/exec", {
+            body: { cmd: line, cwd: STATE.bridgeCwd, shell: STATE.bridgeShell, timeoutSec: 90 }
+          });
+          if (res.cwd) STATE.bridgeCwd = res.cwd;
+          if (res.stdout) printText(res.stdout.replace(/\n$/, ""));
+          if (res.stderr) printErr(res.stderr.replace(/\n$/, ""));
+          if (res.exitCode && res.exitCode !== 0 && !res.stderr) {
+            printWarn(`[Exit code ${res.exitCode}]`);
+          }
+          await refreshFileInspector();
+        }
+      } else {
+        // Browser Folder Shell (with &&, ;, and | pipe support!)
+        const chain = splitChainedCommands(line);
+        for (const item of chain) {
+          const pipeSegs = splitPipes(item.cmd);
+          let piped = null;
+          for (const seg of pipeSegs) {
+            piped = await execSingleFsaSegment(seg, piped);
+          }
+          if (piped) printText(piped);
+        }
+      }
+    } catch (e) {
+      printErr(`Error: ${e.message || String(e)}`);
+    } finally {
+      STATE.running = false;
+      syncTerminalChrome();
+      if (sourceInputId) document.getElementById(sourceInputId)?.focus();
+    }
+  }
+
+  // ---- Smart Tab Autocomplete ----
+  async function handleTabComplete(inputEl) {
+    if (!inputEl) return;
+    const val = inputEl.value;
+    const caret = inputEl.selectionStart ?? val.length;
+    const before = val.slice(0, caret);
+    const after = val.slice(caret);
+    const parts = before.split(/\s+/);
+    const curTok = parts[parts.length - 1] || "";
+
+    let candidates = [];
+    if (parts.length <= 1) {
+      candidates = ALL_BUILTINS.filter(c => c.startsWith(curTok.toLowerCase()));
+    } else if (parts[0].toLowerCase() === "vasp" && parts.length === 2) {
+      candidates = VASP_SUBCMDS.filter(c => c.startsWith(curTok.toLowerCase()));
+    } else {
+      // Complete directory / file names in current directory
+      let dirs = [], files = [];
+      if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+        dirs = (STATE.bridgeListing.dirs || []).map(d => d.name + (STATE.bridgeInfo?.os === "nt" ? "\\" : "/"));
+        files = (STATE.bridgeListing.files || []).map(f => f.name);
+      } else {
+        if (!STATE.fsaEntriesCache.dirs.length && !STATE.fsaEntriesCache.files.length) {
+          await listFsaDir(STATE.fsaPath).catch(() => {});
+        }
+        dirs = (STATE.fsaEntriesCache.dirs || []).map(d => d.name + "/");
+        files = (STATE.fsaEntriesCache.files || []).map(f => f.name);
+      }
+      const low = curTok.toLowerCase();
+      candidates = [...dirs, ...files].filter(n => n.toLowerCase().startsWith(low));
+    }
+
+    if (candidates.length === 1) {
+      const replacement = candidates[0].includes(" ") ? `"${candidates[0]}"` : candidates[0];
+      const newBefore = before.slice(0, before.length - curTok.length) + replacement;
+      inputEl.value = newBefore + after;
+      inputEl.setSelectionRange(newBefore.length, newBefore.length);
+    } else if (candidates.length > 1) {
+      // Longest common prefix
+      let lcp = candidates[0];
+      for (const c of candidates.slice(1)) {
+        let i = 0;
+        while (i < lcp.length && i < c.length && lcp[i].toLowerCase() === c[i].toLowerCase()) i++;
+        lcp = lcp.slice(0, i);
+      }
+      if (lcp.length > curTok.length) {
+        const newBefore = before.slice(0, before.length - curTok.length) + lcp;
+        inputEl.value = newBefore + after;
+        inputEl.setSelectionRange(newBefore.length, newBefore.length);
+      } else {
+        printInfo(candidates.slice(0, 24).join("   ") + (candidates.length > 24 ? "  ..." : ""));
+      }
+    }
+  }
+
+  function onInputKeyDown(ev, inputId) {
+    const inp = ev.target;
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      executeLine(inp.value, inputId);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (!STATE.history.length) return;
+      STATE.histCursor = Math.max(0, STATE.histCursor - 1);
+      inp.value = STATE.history[STATE.histCursor] || "";
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      if (!STATE.history.length) return;
+      STATE.histCursor = Math.min(STATE.history.length, STATE.histCursor + 1);
+      inp.value = STATE.history[STATE.histCursor] || "";
+    } else if (ev.key === "Tab") {
+      ev.preventDefault();
+      handleTabComplete(inp);
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "l") {
+      ev.preventDefault();
+      STATE.lines = [];
+      renderOutputContainers();
+    } else if (ev.ctrlKey && ev.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
+      ev.preventDefault();
+      if (STATE.running && STATE.mode === "bridge" && STATE.bridgeConnected) {
+        killBridgeProcess();
+      } else {
+        appendOutputHtml(`<span class="vt-prompt-echo">${_esc(getPromptLabel())}</span> <span class="vt-c-dim">${_esc(inp.value)}^C</span>`);
+        inp.value = "";
+      }
+    }
+  }
+
+  // ---- Inline File Viewer & Editor ----
+  async function openFileInEditor(fname) {
+    try {
+      const res = await readFileFromActiveMode(fname);
+      const isReadOnly = (STATE.mode === "fsa" && (!getFsaRootNode() || getFsaRootNode().sourceType !== "fsa")) || !!res.truncated;
+      STATE.editor = {
+        open: true,
+        name: res.name,
+        path: res.path || fname,
+        content: res.text,
+        source: STATE.mode,
+        readOnly: isReadOnly
+      };
+      renderEditorDrawer();
+      printInfo(`📝 Opened ${res.name} (${_fmtSize(res.size)}) in Terminal Editor${isReadOnly ? " [read-only]" : ""}.`);
+    } catch (e) {
+      printErr(`Cannot open '${fname}': ${e.message}`);
+    }
+  }
+
+  async function saveEditorToDisk() {
+    const ta = document.getElementById("vaspan-term-editor-ta");
+    if (!ta || !STATE.editor.open) return;
+    const text = ta.value;
+    try {
+      if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+        await bridgeFetch("/write-files", { body: { path: STATE.bridgeCwd, files: { [STATE.editor.name]: text } } });
+        printOk(`✓ Saved ${STATE.editor.name} to ${STATE.bridgeCwd}`);
+        _toast(`Saved ${STATE.editor.name} to disk`, "success");
+      } else {
+        await writeFsaFileText(STATE.editor.name, text, false);
+        printOk(`✓ Saved ${STATE.editor.name} to ${getFsaPwdString()}`);
+        _toast(`Saved ${STATE.editor.name} to mounted folder`, "success");
+      }
+      STATE.editor.content = text;
+      await refreshFileInspector();
+    } catch (e) {
+      printErr(`Save failed: ${e.message}`);
+      _toast(e.message, "error");
+    }
+  }
+
+  function closeEditor() {
+    STATE.editor.open = false;
+    renderEditorDrawer();
+  }
+
+  function renderEditorDrawer() {
+    const wrap = document.getElementById("vaspan-term-editor-wrap");
+    if (!wrap) return;
+    if (!STATE.editor.open) { wrap.style.display = "none"; return; }
+    wrap.style.display = "flex";
+    const title = document.getElementById("vaspan-term-editor-title");
+    const ta = document.getElementById("vaspan-term-editor-ta");
+    const saveBtn = document.getElementById("vaspan-term-editor-save");
+    if (title) title.textContent = `📝 ${STATE.editor.name}${STATE.editor.readOnly ? " (Read-Only Preview)" : ""}`;
+    if (ta) { ta.value = STATE.editor.content; ta.readOnly = !!STATE.editor.readOnly; }
+    if (saveBtn) saveBtn.style.display = STATE.editor.readOnly ? "none" : "inline-flex";
+  }
+
+  // ---- Left File & Drive Inspector inside Full-Stage Terminal ----
+  async function refreshFileInspector() {
+    const drivesEl = document.getElementById("vaspan-term-drives");
+    const pathEl = document.getElementById("vaspan-term-cwd-bar");
+    const listEl = document.getElementById("vaspan-term-file-list");
+    if (!listEl) return;
+
+    if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+      try {
+        const res = await bridgeFetch("/ls", { body: { path: STATE.bridgeCwd, setCwd: true } });
+        STATE.bridgeCwd = res.cwd;
+        STATE.bridgeListing = res;
+        if (drivesEl) {
+          drivesEl.innerHTML = (res.drives || []).map(d =>
+            `<button type="button" class="vt-drive-chip ${res.cwd.toUpperCase().startsWith(d.toUpperCase()) ? "active" : ""}" onclick="VASPAN_TERMINAL.navBridgePath('${_esc(d.replace(/\\/g, "\\\\"))}')">💾 ${_esc(d)}</button>`
+          ).join("");
+        }
+        if (pathEl) pathEl.textContent = res.cwd;
+        let html = "";
+        if (res.parent) {
+          html += `<div class="vt-fi-row vt-fi-dir" onclick="VASPAN_TERMINAL.navBridgePath('${_esc(res.parent.replace(/\\/g, "\\\\"))}')"><span>⬆️</span><span class="vt-fi-name">.. (Parent Directory)</span></div>`;
+        }
+        (res.dirs || []).forEach(d => {
+          const ep = _esc(d.path.replace(/\\/g, "\\\\"));
+          html += `<div class="vt-fi-row vt-fi-dir" onclick="VASPAN_TERMINAL.navBridgePath('${ep}')" title="${_esc(d.path)}">
+            <span>📁</span><span class="vt-fi-name">${_esc(d.name)}</span>
+            <button type="button" class="vt-fi-act" onclick="event.stopPropagation(); VASPAN_TERMINAL.loadDirIntoVaspAn('${ep}')" title="Load folder into VaspAn 3D & Plots">⚡</button>
+          </div>`;
+        });
+        (res.files || []).forEach(f => {
+          const ep = _esc(f.name.replace(/\\/g, "\\\\"));
+          html += `<div class="vt-fi-row ${f.isVasp ? "vt-fi-vasp" : ""}" onclick="VASPAN_TERMINAL.openFileInEditor('${ep}')" title="Inspect/Edit ${_esc(f.name)}">
+            <span>${f.isVasp ? "🧪" : "📄"}</span><span class="vt-fi-name">${_esc(f.name)}</span>
+            <span class="vt-fi-size">${_fmtSize(f.size)}</span>
+          </div>`;
+        });
+        listEl.innerHTML = html || `<div class="vt-fi-empty">(empty directory)</div>`;
+      } catch (e) {
+        listEl.innerHTML = `<div class="vt-fi-empty">Cannot list directory: ${_esc(e.message)}</div>`;
+      }
+      syncTerminalChrome();
+      return;
+    }
+
+    // Browser Folder Shell (FSA / Virtual Active Workspace)
+    const roots = global.VASPAN_TREE?.STATE?.roots || [];
+    if (drivesEl) {
+      if (!roots.length) {
+        drivesEl.innerHTML = `<span class="vt-drive-chip active">✨ Active Demo</span><button type="button" class="vt-drive-chip" onclick="VASPAN_TERMINAL.runQuickCmd('mount')">+ Mount Local Folder</button>`;
+      } else {
+        drivesEl.innerHTML = roots.map(r =>
+          `<button type="button" class="vt-drive-chip ${r.id === STATE.fsaRootId ? "active" : ""}" onclick="VASPAN_TERMINAL.selectFsaRoot('${_esc(r.id)}')">📂 ${_esc(r.name)}</button>`
+        ).join("") + `<button type="button" class="vt-drive-chip" onclick="VASPAN_TERMINAL.runQuickCmd('mount')">+ Mount</button>`;
+      }
+    }
+    if (pathEl) pathEl.textContent = getFsaPwdString();
+
+    try {
+      const { target, dirs, files } = await listFsaDir(STATE.fsaPath);
+      let html = "";
+      if (STATE.fsaPath.length > 0) {
+        html += `<div class="vt-fi-row vt-fi-dir" onclick="VASPAN_TERMINAL.navFsaUp()"><span>⬆️</span><span class="vt-fi-name">.. (Parent Directory)</span></div>`;
+      }
+      dirs.forEach(d => {
+        const en = _esc(d.name);
+        html += `<div class="vt-fi-row vt-fi-dir" onclick="VASPAN_TERMINAL.navFsaSub('${en}')">
+          <span>📁</span><span class="vt-fi-name">${en}</span>
+          <button type="button" class="vt-fi-act" onclick="event.stopPropagation(); VASPAN_TERMINAL.loadDirIntoVaspAn('${en}')" title="Load folder into VaspAn 3D & Plots">⚡</button>
+        </div>`;
+      });
+      files.forEach(f => {
+        const en = _esc(f.name);
+        html += `<div class="vt-fi-row ${f.isVasp ? "vt-fi-vasp" : ""}" onclick="VASPAN_TERMINAL.openFileInEditor('${en}')" title="Inspect/Edit ${en}">
+          <span>${f.isVasp ? "🧪" : "📄"}</span><span class="vt-fi-name">${en}</span>
+          <span class="vt-fi-size">${_fmtSize(f.size)}</span>
+        </div>`;
+      });
+      if (target.kind === "virtual") {
+        html += `<div class="vt-fi-hint">Showing active VaspAn files. Click <strong>+ Mount Local Folder</strong> for direct read/write access on your PC, or switch to <strong>🖥️ Native OS Bridge</strong> for full PowerShell/Bash access.</div>`;
+      }
+      listEl.innerHTML = html || `<div class="vt-fi-empty">(empty directory)</div>`;
+    } catch (e) {
+      listEl.innerHTML = `<div class="vt-fi-empty">${_esc(e.message)}</div>`;
+    }
+    syncTerminalChrome();
+  }
+
+  // ---- Bridge Setup Download Helper ----
+  async function downloadBridgeBundle() {
+    const dl = (text, fname) => {
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      if (global.VASPAN_PLOTS?.downloadBlob) global.VASPAN_PLOTS.downloadBlob(blob, fname);
+      else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = fname; a.click();
+      }
+    };
+    try {
+      const pyResp = await fetch("vaspan_terminal_bridge.py?v=400");
+      if (pyResp.ok) dl(await pyResp.text(), "vaspan_terminal_bridge.py");
+      else _toast("Fetch vaspan_terminal_bridge.py from repository root.", "warning");
+    } catch (_) {}
+    const bat = "@echo off\r\ntitle VaspAn Native OS Terminal Bridge (127.0.0.1:8766)\r\ncd /d \"%~dp0\"\r\npython vaspan_terminal_bridge.py\r\npause\r\n";
+    dl(bat, "start_vaspan_terminal_bridge.bat");
+    _toast("⬇️ Downloaded vaspan_terminal_bridge.py & start_vaspan_terminal_bridge.bat!", "success");
+  }
+
+  function syncTerminalChrome() {
+    const promptText = getPromptLabel();
+    ["vaspan-term-prompt-full", "vaspan-term-prompt-mini"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = promptText;
+    });
+    const modeFsaBtn = document.getElementById("vaspan-term-mode-fsa");
+    const modeBrBtn = document.getElementById("vaspan-term-mode-bridge");
+    if (modeFsaBtn) modeFsaBtn.classList.toggle("active", STATE.mode === "fsa");
+    if (modeBrBtn) modeBrBtn.classList.toggle("active", STATE.mode === "bridge");
+
+    const badge = document.getElementById("vaspan-term-status-badge");
+    if (badge) {
+      if (STATE.mode === "bridge" && STATE.bridgeConnected) {
+        badge.className = "vt-status-pill is-live";
+        badge.textContent = `🟢 Native OS (${STATE.bridgeInfo?.shell || "Shell"})`;
+      } else if (STATE.mode === "bridge") {
+        badge.className = "vt-status-pill is-warn";
+        badge.textContent = "⚪ Bridge Disconnected";
+      } else if (getFsaRootNode()) {
+        badge.className = "vt-status-pill is-live";
+        badge.textContent = `🟢 Mounted Folder (${getFsaRootNode().name})`;
+      } else {
+        badge.className = "vt-status-pill";
+        badge.textContent = "✨ Virtual VASP Workspace";
+      }
+    }
+
+    const brPanel = document.getElementById("vaspan-term-bridge-bar");
+    if (brPanel) brPanel.style.display = (STATE.mode === "bridge" && (!STATE.bridgeConnected || STATE.bridgePanelOpen)) ? "flex" : "none";
+
+    const shellSel = document.getElementById("vaspan-term-shell-sel");
+    if (shellSel) shellSel.style.display = (STATE.mode === "bridge" && STATE.bridgeConnected) ? "inline-block" : "none";
+
+    const stopBtn = document.getElementById("vaspan-term-stop-btn");
+    if (stopBtn) stopBtn.style.display = STATE.running ? "inline-flex" : "none";
+
+    const discBtn = document.getElementById("vaspan-term-disc-btn");
+    if (discBtn) discBtn.style.display = (STATE.mode === "bridge" && STATE.bridgeConnected) ? "inline-flex" : "none";
+  }
+
+  // ---- Build HTML for Full-Stage Terminal Pane & Docked Mini-Terminal ----
+  function buildFullTerminalHtml() {
+    return `
+      <div class="vt-shell-wrap">
+        <!-- Top Terminal Mode & Actions Bar -->
+        <div class="vt-topbar">
+          <div class="vt-mode-group">
+            <button type="button" id="vaspan-term-mode-fsa" class="vt-mode-btn active" onclick="VASPAN_TERMINAL.setMode('fsa')" title="Operate directly on browser-mounted PC folders (zero setup)">📁 Folder Shell</button>
+            <button type="button" id="vaspan-term-mode-bridge" class="vt-mode-btn" onclick="VASPAN_TERMINAL.setMode('bridge')" title="Connect full native Windows/Linux PowerShell/Bash via local Python bridge">🖥️ Native OS Shell</button>
+          </div>
+          <span id="vaspan-term-status-badge" class="vt-status-pill">✨ Virtual VASP Workspace</span>
+          <select id="vaspan-term-shell-sel" class="vt-shell-select" style="display:none;" onchange="VASPAN_TERMINAL.setBridgeShell(this.value)" title="Select OS Shell">
+            <option value="auto">Auto Shell</option>
+            <option value="powershell">PowerShell</option>
+            <option value="cmd">CMD</option>
+            <option value="bash">Bash</option>
+          </select>
+          <div class="vt-top-actions">
+            <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.runQuickCmd('mount')" title="Mount a real folder from your PC">📂 Mount</button>
+            <button type="button" class="vt-act-btn vt-act-teal" onclick="VASPAN_TERMINAL.loadDirIntoVaspAn('')" title="Load active terminal folder into VaspAn 3D Viewer &amp; all analyzers">⚡ Load CWD</button>
+            <button type="button" class="vt-act-btn vt-act-amber" onclick="VASPAN_TERMINAL.runQuickCmd('vasp save')" title="Save generated INCAR/POSCAR/KPOINTS/submit.sh into active terminal directory">💾 Save CWD</button>
+            <button type="button" id="vaspan-term-stop-btn" class="vt-act-btn vt-act-danger" style="display:none;" onclick="VASPAN_TERMINAL.stopCommand()">⏹ Stop</button>
+            <button type="button" id="vaspan-term-disc-btn" class="vt-act-btn" style="display:none;" onclick="VASPAN_TERMINAL.disconnectBridge()" title="Disconnect Native OS Bridge">🔌 Disc.</button>
+            <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.clearScreen()" title="Clear terminal (Ctrl+L)">🧹 Clear</button>
+            <button type="button" class="vt-act-btn" onclick="VASPAN_APP.switchStagePane('builder')" title="Return to 3D Structure View">🧱 3D View</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Native OS Bridge Pairing Bar -->
+        <div id="vaspan-term-bridge-bar" class="vt-bridge-bar" style="display:none;">
+          <div class="vt-bridge-row">
+            <span style="font-weight:700;color:#fde68a;font-size:12px;">🖥️ Local OS Shell Bridge:</span>
+            <input type="text" id="vaspan-bridge-url-in" class="vt-bridge-in" style="width:178px;" value="${_esc(STATE.bridgeUrl)}" placeholder="http://127.0.0.1:8766" />
+            <input type="text" id="vaspan-bridge-tok-in" class="vt-bridge-in" style="width:146px;" value="${_esc(STATE.bridgeToken)}" placeholder="Pairing Token VA-XXXX" onkeydown="if(event.key==='Enter')VASPAN_TERMINAL.connectBridge()" />
+            <button type="button" class="vt-act-btn vt-act-teal" onclick="VASPAN_TERMINAL.connectBridge()">🔌 Connect</button>
+            <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.downloadBridgeBundle()" title="Download vaspan_terminal_bridge.py & start_vaspan_terminal_bridge.bat">⬇️ Download Bridge (.py / .bat)</button>
+          </div>
+          <div class="vt-bridge-hint">
+            Run <code>start_vaspan_terminal_bridge.bat</code> (or <code>python vaspan_terminal_bridge.py</code>) on your computer, copy the printed <code>VA-XXXX-XXXX</code> token above, and click <strong>Connect</strong> to unlock full PowerShell/CMD/Bash, all drives (<code>C:\</code>, <code>D:\</code>, <code>E:\</code>), Python, VASPKIT, Phonopy, and SSH.
+          </div>
+        </div>
+
+        <!-- Quick VASP Command Macro Chips -->
+        <div class="vt-chips-bar">
+          <span class="vt-chips-lbl">Quick Cmds:</span>
+          ${[
+            ["ls -la", "ls -la"],
+            ["vasp status", "vasp status"],
+            ["vasp load", "vasp load"],
+            ["vasp save", "vasp save"],
+            ["cat INCAR", "cat INCAR"],
+            ["cat POSCAR", "cat POSCAR"],
+            ["vasp grep-e", "vasp grep-e"],
+            ["vasp forces", "vasp forces"],
+            ["vasp check", "vasp check"],
+            ["tree 2", "tree 2"],
+            ["help", "help"]
+          ].map(([lbl, c]) => `<button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('${_esc(c)}')">${_esc(lbl)}</button>`).join("")}
+        </div>
+
+        <!-- Split Workspace: Left File/Drive Inspector + Right Terminal & Inline Editor -->
+        <div class="vt-split-body">
+          <div class="vt-file-inspector">
+            <div class="vt-fi-head">
+              <div id="vaspan-term-drives" class="vt-drives-row"></div>
+              <div class="vt-cwd-strip">
+                <span id="vaspan-term-cwd-bar" class="vt-cwd-text" title="Current working directory">~/active-workspace</span>
+                <button type="button" class="vt-fi-mini-btn" onclick="VASPAN_TERMINAL.refreshFileInspector()" title="Refresh directory listing">↻</button>
+              </div>
+            </div>
+            <div id="vaspan-term-file-list" class="vt-fi-list"></div>
+          </div>
+
+          <div class="vt-console-col">
+            <!-- Inline File Editor Drawer (hidden until 'edit <file>' or file click) -->
+            <div id="vaspan-term-editor-wrap" class="vt-editor-drawer" style="display:none;">
+              <div class="vt-editor-bar">
+                <strong id="vaspan-term-editor-title">📝 File Editor</strong>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" id="vaspan-term-editor-save" class="vt-act-btn vt-act-teal" onclick="VASPAN_TERMINAL.saveEditorToDisk()">💾 Save to Disk</button>
+                  <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.closeEditor()">✕ Close</button>
+                </div>
+              </div>
+              <textarea id="vaspan-term-editor-ta" class="vt-editor-ta" spellcheck="false"></textarea>
+            </div>
+
+            <!-- Interactive Terminal Output & Input -->
+            <div id="vaspan-term-output-full" class="vt-output" onclick="if(!window.getSelection()?.toString())document.getElementById('vaspan-term-input-full')?.focus()"></div>
+            <div class="vt-input-row">
+              <span id="vaspan-term-prompt-full" class="vt-prompt">vaspan:~/active-workspace$</span>
+              <input type="text" id="vaspan-term-input-full" class="vt-cmd-input" autocomplete="off" spellcheck="false"
+                placeholder="Type a command (ls, cd, cat INCAR, grep TOTEN OUTCAR, vasp status, vasp load, help) — Tab autocompletes..."
+                onkeydown="VASPAN_TERMINAL.onInputKeyDown(event, 'vaspan-term-input-full')" />
+              <button type="button" class="vt-run-btn" onclick="VASPAN_TERMINAL.executeLine(document.getElementById('vaspan-term-input-full').value, 'vaspan-term-input-full')">↵ Run</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildMiniTerminalHtml() {
+    return `
+      <div class="vt-mini-wrap">
+        <div class="vt-mini-bar">
+          <span style="font-weight:700;color:#e2e8f0;font-size:11px;">💻 Terminal</span>
+          <button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('ls -la')">ls</button>
+          <button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('vasp status')">status</button>
+          <button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('vasp load')">⚡ load</button>
+          <button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('vasp save')">💾 save</button>
+          <button type="button" class="vt-chip" onclick="VASPAN_TERMINAL.runQuickCmd('help')">help</button>
+          <button type="button" class="vt-chip vt-chip-expand" style="margin-left:auto;" onclick="VASPAN_APP.switchStagePane('terminal')">⤢ Full Terminal &amp; OS Bridge</button>
+        </div>
+        <div id="vaspan-term-output-mini" class="vt-output vt-output-mini" onclick="if(!window.getSelection()?.toString())document.getElementById('vaspan-term-input-mini')?.focus()"></div>
+        <div class="vt-input-row vt-input-row-mini">
+          <span id="vaspan-term-prompt-mini" class="vt-prompt">vaspan:~/active-workspace$</span>
+          <input type="text" id="vaspan-term-input-mini" class="vt-cmd-input" autocomplete="off" spellcheck="false"
+            placeholder="ls, cd, cat INCAR, vasp load, help..."
+            onkeydown="VASPAN_TERMINAL.onInputKeyDown(event, 'vaspan-term-input-mini')" />
+        </div>
+      </div>
+    `;
+  }
+
+  function init() {
+    const fullMount = document.getElementById("vaspan-pane-terminal");
+    if (fullMount && !fullMount.dataset.vtReady) {
+      fullMount.dataset.vtReady = "1";
+      fullMount.innerHTML = buildFullTerminalHtml();
+    }
+    const miniMount = document.getElementById("vaspan-bottom-pane-terminal");
+    if (miniMount && !miniMount.dataset.vtReady) {
+      miniMount.dataset.vtReady = "1";
+      miniMount.innerHTML = buildMiniTerminalHtml();
+    }
+    if (!STATE.lines.length) {
+      appendOutputHtml(`<span class="vt-c-teal" style="font-weight:700;">⚡ VaspAn Interactive Terminal v400</span> <span class="vt-c-dim">— Dual-Mode Local Folder Shell &amp; Native OS Bridge</span>`);
+      appendOutputHtml(`<span class="vt-c-dim">Type </span><span class="vt-c-amber">help</span><span class="vt-c-dim"> for commands, </span><span class="vt-c-amber">mount</span><span class="vt-c-dim"> to access a PC folder directly, or switch to </span><span class="vt-c-cyan">🖥️ Native OS Shell</span><span class="vt-c-dim"> for full PowerShell/Bash/Python/VASPKIT access.</span>`);
+    }
+    renderOutputContainers();
+    syncTerminalChrome();
+    refreshFileInspector();
+  }
+
+  // ---- Public API ----
+  global.VASPAN_TERMINAL = {
+    STATE,
+    init,
+    executeLine,
+    onInputKeyDown,
+    runQuickCmd: (cmd) => executeLine(cmd),
+    clearScreen: () => { STATE.lines = []; renderOutputContainers(); },
+    setMode: async (m) => {
+      STATE.mode = m === "bridge" ? "bridge" : "fsa";
+      if (STATE.mode === "bridge" && !STATE.bridgeConnected) {
+        STATE.bridgePanelOpen = true;
+        const st = await probeBridgeStatus(true);
+        if (st && STATE.bridgeToken) await connectBridge(STATE.bridgeUrl, STATE.bridgeToken);
+      }
+      syncTerminalChrome();
+      await refreshFileInspector();
+    },
+    setBridgeShell: (sh) => { STATE.bridgeShell = sh || "auto"; },
+    connectBridge,
+    disconnectBridge,
+    stopCommand: killBridgeProcess,
+    downloadBridgeBundle,
+    refreshFileInspector,
+    openFileInEditor,
+    saveEditorToDisk,
+    closeEditor,
+    loadDirIntoVaspAn: (p) => loadCurrentDirIntoVaspAn(p),
+    selectFsaRoot: async (rootId) => {
+      STATE.fsaRootId = rootId;
+      STATE.fsaPath = [];
+      await refreshFileInspector();
+      printInfo(`Switched mounted root → ${getFsaPwdString()}`);
+    },
+    navFsaSub: async (sub) => {
+      STATE.fsaPath = [...STATE.fsaPath, sub];
+      await refreshFileInspector();
+    },
+    navFsaUp: async () => {
+      if (STATE.fsaPath.length) STATE.fsaPath.pop();
+      await refreshFileInspector();
+    },
+    navBridgePath: async (fullPath) => {
+      STATE.bridgeCwd = fullPath;
+      await refreshFileInspector();
+    },
+    onTreeFolderActivated: (rootId, relPath) => {
+      if (!rootId) return;
+      const roots = global.VASPAN_TREE?.STATE?.roots || [];
+      const segs = String(relPath || "").split("/").filter(Boolean);
+      const matchRoot = roots.find(r => r.id === rootId || r.name === segs[0]);
+      if (matchRoot) {
+        STATE.fsaRootId = matchRoot.id;
+        STATE.fsaPath = segs[0] === matchRoot.name ? segs.slice(1) : [];
+        if (STATE.mode === "fsa") refreshFileInspector();
+      }
+    }
+  };
+})(typeof window !== "undefined" ? window : globalThis);

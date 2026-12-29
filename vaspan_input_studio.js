@@ -1169,12 +1169,19 @@
     STATE.activeStagePane = paneId;
     document.querySelectorAll("#tab-vaspan .castep-stage-tab[data-vpane]").forEach(b => b.classList.toggle("active", b.dataset.vpane === paneId));
     document.querySelectorAll("#tab-vaspan .castep-stage-pane").forEach(p => p.classList.toggle("active", p.id === `vaspan-pane-${paneId}`));
+    document.getElementById("vaspan-header-term-btn")?.classList.toggle("is-active", paneId === "terminal");
     if (paneId === "builder") {
       if (STATE.viewer) setTimeout(() => STATE.viewer.render(), 20);
     } else if (paneId === "input") {
       renderInputControls();
       renderLinterBox();
       renderCodePreview();
+    } else if (paneId === "terminal") {
+      if (global.VASPAN_TERMINAL) {
+        global.VASPAN_TERMINAL.init();
+        global.VASPAN_TERMINAL.refreshFileInspector();
+        setTimeout(() => document.getElementById("vaspan-term-input-full")?.focus(), 40);
+      }
     } else if (global.VASPAN_ANALYSIS) {
       requestAnimationFrame(() => global.VASPAN_ANALYSIS.renderActivePane(paneId, STATE));
     }
@@ -1193,6 +1200,10 @@
     document.querySelectorAll("#tab-vaspan .vesta-btab[data-vbpane]").forEach(b => b.classList.toggle("active", b.dataset.vbpane === bpane));
     document.querySelectorAll("#tab-vaspan .vesta-bottom-pane").forEach(p => p.classList.toggle("active", p.id === `vaspan-bottom-pane-${bpane}`));
     if (bpane === "coords") renderCoordinatesTable();
+    if (bpane === "terminal" && global.VASPAN_TERMINAL) {
+      global.VASPAN_TERMINAL.init();
+      setTimeout(() => document.getElementById("vaspan-term-input-mini")?.focus(), 30);
+    }
   }
 
   // ---------- Exports (.zip Pack, Strain Series .zip, Save to Folder, XRD Bridge, Crystal Library) ----------
@@ -1422,6 +1433,7 @@
           <input type="file" id="vaspan-tree-fallback-input" webkitdirectory directory multiple style="display:none;" onchange="VASPAN_TREE.handleFallbackFolderInput(event)" />
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="VASPAN_APP.switchSidebarMode('tree'); VASPAN_TREE.mountRootFolder()" title="Mount a local VASP workspace directory with direct read &amp; write access">📂 Mount Folder</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="VASPAN_TREE.refreshActiveRoots()" title="Refresh mounted VASP folders from disk">🔄 Refresh</button>
+          <button type="button" id="vaspan-header-term-btn" class="btn btn-sm castep-action-btn vaspan-term-hdr-btn" onclick="VASPAN_APP.toggleTerminalPane()" title="Open Interactive Local Folder &amp; Native OS Terminal">💻 Terminal</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="document.getElementById('vaspan-file-upload-input').click()" title="Import POSCAR, CONTCAR, OUTCAR, OSZICAR, EIGENVAL, PROCAR, DOSCAR, LOCPOT, CHGCAR, XDATCAR, CIF">📥 Import Files</button>
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="VASPAN_APP.loadDemo('janus_mosse_2d')" title="Load full built-in VASP Demo dataset">✨ Load Demo</button>
           <button type="button" class="btn btn-teal btn-sm castep-action-btn" onclick="VASPAN_APP.saveToLibrary()" title="Add current 3D structure to Crystal Structures Library">💎 + Library</button>
@@ -1997,10 +2009,12 @@
                       <button type="button" class="castep-dl-pill" onclick="VASPAN_APP.downloadStructureFormat('xyz')">⬇ .xyz</button>
                     </div>
                   </div>
+                  <div id="vaspan-bottom-pane-terminal" class="vesta-bottom-pane" style="padding:0;"></div>
                   <div class="vesta-bottom-tabstrip">
                     <button type="button" class="vesta-btab active" data-vbpane="output" onclick="VASPAN_APP.switchVestaBottom('output')">Output</button>
                     <button type="button" class="vesta-btab" data-vbpane="coords" onclick="VASPAN_APP.switchVestaBottom('coords')">Summary &amp; Coordinates</button>
                     <button type="button" class="vesta-btab" data-vbpane="export" onclick="VASPAN_APP.switchVestaBottom('export')">Save &amp; Export Files</button>
+                    <button type="button" class="vesta-btab" data-vbpane="terminal" onclick="VASPAN_APP.switchVestaBottom('terminal')">💻 Terminal</button>
                     <span id="vaspan-status-summary-line" style="margin-left:auto;font-size:11px;color:#475569;font-family:monospace;padding-right:8px;"></span>
                   </div>
                 </div>
@@ -2339,6 +2353,9 @@
               </div>
             </div>
           </div>
+
+          <!-- PANE 12: DUAL-MODE INTERACTIVE LOCAL FOLDER & NATIVE OS TERMINAL -->
+          <div id="vaspan-pane-terminal" class="castep-stage-pane" style="padding:0;"></div>
         </div>
       </div>
     `;
@@ -2353,6 +2370,18 @@
     handleChdiffPartUpload,
     switchSidebarMode,
     switchStagePane,
+    toggleTerminalPane: () => switchStagePane(STATE.activeStagePane === "terminal" ? "builder" : "terminal"),
+    getGeneratedFileMap: () => {
+      const S = global.VASPAN_STRUCT;
+      if (!STATE.struct || !S) return {};
+      return {
+        POSCAR: S.exportPoscar(STATE.struct),
+        INCAR: generateIncar(),
+        KPOINTS: generateKpoints(),
+        "make_potcar.sh": generatePotcarScript(),
+        "submit.sh": generateSubmitScript()
+      };
+    },
     switchVestaDock,
     switchVestaBottom,
     updateStrainDockUI,
@@ -2781,9 +2810,11 @@
       if (global.VASPAN_TREE) global.VASPAN_TREE.restoreSavedRoots();
       loadDemo("janus_mosse_2d");
       loadStrainSeriesDemo();
+      if (global.VASPAN_TERMINAL) global.VASPAN_TERMINAL.init();
     } else {
       setTimeout(() => {
         if (STATE.activeStagePane === "builder" && STATE.viewer) STATE.viewer.render();
+        else if (STATE.activeStagePane === "terminal" && global.VASPAN_TERMINAL) global.VASPAN_TERMINAL.refreshFileInspector();
         else if (global.VASPAN_ANALYSIS) global.VASPAN_ANALYSIS.renderActivePane(STATE.activeStagePane, STATE);
       }, 30);
     }
