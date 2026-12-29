@@ -7,6 +7,8 @@
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
   <link rel="stylesheet" href="styles.css?v=391"
     onerror="this.href='/static/styles.css?v=391'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=392"
+    onerror="this.href='/static/mobile-responsive.css?v=392'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -9601,6 +9603,12 @@
             title="Copy direct URL to X-ray diffraction simulator">🔗 Copy Tool Link</button>
         </div>
 
+        <button type="button" id="mob-xrd-params-toggle" class="mob-drawer-toggle-btn" style="display:none;" aria-expanded="false"
+          onclick="var sb=document.querySelector('#tab-xrd .pd-left-sidebar'); if(sb){ var o=sb.classList.toggle('mob-drawer-open'); this.setAttribute('aria-expanded', o?'true':'false'); var c=this.querySelector('.mob-dt-chev'); if(c) c.textContent=o?'▴ Hide':'▾ Show'; }">
+          <span>📡 XRD Structure &amp; Parameters</span>
+          <span class="mob-dt-chev">▾ Show</span>
+        </button>
+
         <div class="pd-workspace-grid">
           <!-- LEFT CONTROL SIDEBAR -->
           <aside class="pd-left-sidebar">
@@ -12799,6 +12807,13 @@
           </div>
           <div id="scholar-alerts-list" style="display:flex; flex-direction:column; gap:7px;"></div>
         </div>
+
+        <!-- Mobile-only Collapsible Filter Drawer Trigger (hidden on Desktop >= 769px) -->
+        <button type="button" id="mob-scholar-filters-toggle" class="mob-drawer-toggle-btn" style="display:none;" aria-expanded="false"
+          onclick="var sb=document.querySelector('#tab-scholar .scholar-filter-sidebar'); if(sb){ var o=sb.classList.toggle('mob-drawer-open'); this.setAttribute('aria-expanded', o?'true':'false'); var c=this.querySelector('.mob-dt-chev'); if(c) c.textContent=o?'▴ Hide':'▾ Show'; }">
+          <span>🎛️ Sort &amp; Filter Results</span>
+          <span class="mob-dt-chev">▾ Show</span>
+        </button>
 
         <!-- 2-Column Google Scholar Layout: Filters Sidebar + Results Stream -->
         <div class="scholar-workbench">
