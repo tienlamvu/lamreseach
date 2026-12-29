@@ -4,7 +4,7 @@
 // Berry curvature (Phase 2), and DFT-to-TB fitting (Phase 3) off the UI thread.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=403");
+importScripts("tb_physics_core.js?v=406");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};

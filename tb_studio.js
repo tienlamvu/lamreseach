@@ -101,6 +101,49 @@
     return Number(v).toFixed(d);
   }
 
+  // ---- Universal Scientific Math & Subscript/Superscript HTML Formatter ----
+  function fmtOrbHtml(orb) {
+    const map = {
+      s: "s", "s*": "s<sup>*</sup>",
+      px: "p<sub>x</sub>", py: "p<sub>y</sub>", pz: "p<sub>z</sub>",
+      dxy: "d<sub>xy</sub>", dyz: "d<sub>yz</sub>", dzx: "d<sub>zx</sub>",
+      "dx2-y2": "d<sub>x²−y²</sub>", dz2: "d<sub>z²</sub>"
+    };
+    return map[String(orb || "").trim()] || esc(orb);
+  }
+
+  function fmtMathHtml(raw) {
+    let s = esc(raw);
+    // Angle-bracket spin notations like <S_z>
+    s = s.replace(/&lt;S_([xyz])&gt;/g, "⟨S<sub>$1</sub>⟩");
+    s = s.replace(/⟨S([xyz])⟩/g, "⟨S<sub>$1</sub>⟩");
+    // Braced ^{...} and _{...}
+    s = s.replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>");
+    s = s.replace(/_\{([^}]+)\}/g, "<sub>$1</sub>");
+    // Explicit orbital codes (standalone or after colon, e.g. M:dz2↑ or M:dx2-y2↓)
+    s = s.replace(/(^|[\s:(,])dx2-y2(?=$|[\s),:;↑↓])/g, "$1d<sub>x²−y²</sub>");
+    s = s.replace(/(^|[\s:(,])dz2(?=$|[\s),:;↑↓])/g, "$1d<sub>z²</sub>");
+    s = s.replace(/(^|[\s:(,])d(xy|yz|zx)(?=$|[\s),:;↑↓])/g, "$1d<sub>$2</sub>");
+    s = s.replace(/(^|[\s:(,])p([xyz])(?=$|[\s),:;↑↓])/g, "$1p<sub>$2</sub>");
+    // Standard physics symbols with underscores (e.g. λ_SO, α_R, M_z, ε_s, V_ssσ, E_g, E_F, ΔE_SO, c†_i, n_A, t_ab, Ω_n, σ_xy)
+    s = s.replace(/c†_([A-Za-z0-9]+)/g, "c<sup>†</sup><sub>$1</sub>");
+    s = s.replace(/([A-Za-zα-ωΑ-ΩΔεγλσΩτν])_([A-Za-z0-9α-ωΑ-Ω±−]+)/g, "$1<sub>$2</sub>");
+    // Superscripts like s*, m*, m_e*, m_h*
+    s = s.replace(/\bm<sub>([eh])<\/sub>\*/g, "m<sub>$1</sub><sup>*</sup>");
+    s = s.replace(/\bm\*/g, "m<sup>*</sup>");
+    s = s.replace(/\bs\*/g, "s<sup>*</sup>");
+    return s;
+  }
+
+  function renderLatexFormulaHtml(model) {
+    if (model && model.formulaLatex && global.katex && typeof global.katex.renderToString === "function") {
+      try {
+        return `<div class="tb-katex-formula">${global.katex.renderToString(model.formulaLatex, { displayMode: false, throwOnError: false })}</div>`;
+      } catch (_) {}
+    }
+    return `<div class="tb-formula-line">${fmtMathHtml(model?.formula || "")}</div>`;
+  }
+
   function notify(msg, type = "info") {
     if (typeof global.showToast === "function") {
       global.showToast(msg, type);
@@ -112,12 +155,12 @@
 
   // ---- CastAn / VaspAn Identical Plot Card Helper (with Zoom, Legend, Copy HD & Copy TSV Data) ----
   function buildPlotCard(cid, label, canvasCls = "tb-canvas", extraTop = "", extraBottom = "") {
-    const safeTitle = esc(label).replace(/'/g, "");
+    const safeTitle = esc(label.replace(/[_{}]/g, "")).replace(/'/g, "");
     const legOn = global.TB_PLOTS ? global.TB_PLOTS.isLegendVisible(cid) : true;
     return `
       <div class="vaspan-plot-card">
         <div class="vp-card-bar">
-          <span class="vp-card-title">${esc(label)}</span>
+          <span class="vp-card-title">${fmtMathHtml(label)}</span>
           <span id="${cid}-coord-readout" class="vp-coord-readout"></span>
           <span id="${cid}-zoom-badge" class="vp-zoom-badge" style="display:none;">Zoomed</span>
           <div class="vp-card-tools">
@@ -141,7 +184,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=403");
+      _worker = new Worker("tb_worker.js?v=406");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -944,9 +987,9 @@
       arr.forEach(m => {
         html += `<div class="vaspan-run-card ${STATE.modelId === m.id ? "active" : ""}" data-mid="${esc(m.id)}">
           <div class="vaspan-run-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span>${esc(m.shortName)}</span><span class="tb-dim-pill">${m.dim}D</span>
+            <span>${fmtMathHtml(m.shortName)}</span><span class="tb-dim-pill">${m.dim}D</span>
           </div>
-          <div class="vaspan-run-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;">${esc(m.formula)}</div>
+          <div class="vaspan-run-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;">${fmtMathHtml(m.formula)}</div>
         </div>`;
       });
     });
@@ -1012,40 +1055,43 @@
     let presetHtml = "";
     if (model.id === "tmd_3band") {
       Object.entries(M.TMD_PRESETS).forEach(([k, v]) => {
-        const act = Math.abs(STATE.params.lambdaSoc - v.lambdaSoc) < 0.002;
+        const act = (STATE.params.material || "MoS2") === k;
         presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 8px;width:auto;" data-tmd="${k}">${esc(v.label.split(" ")[0])}</button>`;
       });
     } else if (model.id === "silicon_sp3s") {
+      const curZb = STATE.params.crystal || "Si";
       presetHtml = `
-        <button type="button" class="vaspan-preset-btn ${STATE.params.material === "Si" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-zb="Si">Bulk Si</button>
-        <button type="button" class="vaspan-preset-btn ${STATE.params.material === "GaAs" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-zb="GaAs">Bulk GaAs</button>
+        <button type="button" class="vaspan-preset-btn ${curZb === "Si" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-zb="Si">Bulk Si</button>
+        <button type="button" class="vaspan-preset-btn ${curZb === "GaAs" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-zb="GaAs">Bulk GaAs</button>
       `;
     } else if (model.id === "kagome_lieb") {
+      const curKl = STATE.params.latticeType || "kagome";
       presetHtml = `
-        <button type="button" class="vaspan-preset-btn ${STATE.params.geom === "kagome" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-kl="kagome">Kagome</button>
-        <button type="button" class="vaspan-preset-btn ${STATE.params.geom === "lieb" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-kl="lieb">Lieb</button>
+        <button type="button" class="vaspan-preset-btn ${curKl === "kagome" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-kl="kagome">Kagome</button>
+        <button type="button" class="vaspan-preset-btn ${curKl === "lieb" ? "active" : ""}" style="padding:4px 8px;width:auto;" data-kl="lieb">Lieb</button>
       `;
     }
     presetHost.innerHTML = presetHtml;
 
     presetHost.querySelectorAll("[data-tmd]").forEach(btn => {
       btn.addEventListener("click", () => {
-        Object.assign(STATE.params, M.TMD_PRESETS[btn.dataset.tmd]);
+        const key = btn.dataset.tmd;
+        STATE.params.material = key;
+        if (M.TMD_PRESETS[key]) STATE.params.lambdaSoc = M.TMD_PRESETS[key].lambdaSoc;
         renderSidebarDynamic();
         scheduleSolve({ immediate: true, includeAll: true });
       });
     });
     presetHost.querySelectorAll("[data-zb]").forEach(btn => {
       btn.addEventListener("click", () => {
-        STATE.params.material = btn.dataset.zb;
-        STATE.params.a = M.ZB_PRESETS[btn.dataset.zb].a;
+        STATE.params.crystal = btn.dataset.zb;
         renderSidebarDynamic();
         scheduleSolve({ immediate: true, includeAll: true });
       });
     });
     presetHost.querySelectorAll("[data-kl]").forEach(btn => {
       btn.addEventListener("click", () => {
-        STATE.params.geom = btn.dataset.kl;
+        STATE.params.latticeType = btn.dataset.kl;
         STATE.kPath = (btn.dataset.kl === "lieb" ? M.KPATHS.rect2d : M.KPATHS.hex2d_valley).map(p => ({ label: p.label, k: [...p.k] }));
         renderSidebarDynamic();
         scheduleSolve({ immediate: true, includeAll: true });
@@ -1058,7 +1104,7 @@
       return `
         <div class="tb-param-row">
           <div class="tb-param-top">
-            <span>${esc(p.label)}</span>
+            <span>${fmtMathHtml(p.label)}</span>
             <span class="tb-param-val" id="tb-pval-${esc(p.key)}">${Number(val).toFixed(dec)}</span>
           </div>
           <input type="range" class="tb-range" data-pkey="${esc(p.key)}" data-dec="${dec}" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}" />
@@ -1078,9 +1124,9 @@
 
     refCard.innerHTML = `
       <div class="tb-ref-box">
-        <div class="tb-formula-line">${esc(model.formula)}</div>
-        <div style="margin-bottom:4px;">${esc(model.description)}</div>
-        <div style="font-size:10.8px;color:#64748b;"><strong>Ref:</strong> ${esc(model.reference)}</div>
+        ${renderLatexFormulaHtml(model)}
+        <div style="margin:6px 0 4px;">${fmtMathHtml(model.description)}</div>
+        <div style="font-size:10.8px;color:#64748b;"><strong>Ref:</strong> ${fmtMathHtml(model.reference)}</div>
       </div>
     `;
   }
@@ -1099,24 +1145,24 @@
       : `${fmt(sm.gap, 3)} eV (${sm.isDirect ? "Direct" : "Indirect"})`;
     const bwText = sm ? `Total span ${fmt(sm.totalSpan, 3)} eV · Band 1 BW ${fmt(sm.bandwidth0, 3)} eV` : "—";
 
-    let svMain = "—", svSub = "Click any band curve for m*/m₀";
+    let svMain = "—", svSub = "Click any band curve for m<sup>*</sup>/m<sub>0</sub>";
     if (sm) {
       if (sm.spinSplitK != null && sm.spinSplitK > 1e-4) {
-        svMain = `ΔE_SO(K) = ${(sm.spinSplitK * 1000).toFixed(1)} meV`;
-        svSub = `⟨Sz⟩(K)=${fmt(sm.spinSzK, 2)} · ⟨Sz⟩(K')=${fmt(sm.spinSzKp, 2)}`;
+        svMain = `ΔE<sub>SO</sub>(K) = ${(sm.spinSplitK * 1000).toFixed(1)} meV`;
+        svSub = `⟨S<sub>z</sub>⟩(K)=${fmt(sm.spinSzK, 2)} · ⟨S<sub>z</sub>⟩(K')=${fmt(sm.spinSzKp, 2)}`;
       } else if (sm.cbmMass != null || sm.vbmMass != null) {
-        svMain = `m*_e=${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} · m*_h=${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m₀`;
+        svMain = `m<sub>e</sub><sup>*</sup>=${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} · m<sub>h</sub><sup>*</sup>=${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m<sub>0</sub>`;
         svSub = "Parabolic band-edge mass fit";
       } else {
-        svMain = `E_F = ${d ? fmt(d.eFermi, 3) + " eV" : "—"}`;
-        svSub = `${b.orbNames.join(", ")} orbital basis`;
+        svMain = `E<sub>F</sub> = ${d ? fmt(d.eFermi, 3) + " eV" : "—"}`;
+        svSub = `${b.orbNames.map(fmtOrbHtml).join(", ")} orbital basis`;
       }
     }
 
     host.innerHTML = `
       <div class="castep-kpi-card">
         <div class="castep-kpi-label">🕸️ Active Tight-Binding Model</div>
-        <div class="castep-kpi-val">${esc(getActiveModelTitle())}</div>
+        <div class="castep-kpi-val">${fmtMathHtml(getActiveModelTitle())}</div>
         <div class="castep-kpi-sub">${comp ? `${comp.dim}D · ${comp.N}×${comp.N} ${comp.spinful ? "Spinful" : "Spinless"} · ${comp.hasOverlap ? "Non-orthogonal S(k)" : "Orthogonal"}` : "Compiling..."}</div>
       </div>
       <div class="castep-kpi-card">
@@ -1126,8 +1172,8 @@
       </div>
       <div class="castep-kpi-card">
         <div class="castep-kpi-label">🧲 Spin-Valley &amp; Effective Mass</div>
-        <div class="castep-kpi-val">${esc(svMain)}</div>
-        <div class="castep-kpi-sub">${esc(svSub)}</div>
+        <div class="castep-kpi-val">${svMain}</div>
+        <div class="castep-kpi-sub">${svSub}</div>
       </div>
       <div class="castep-kpi-card">
         <div class="castep-kpi-label">🚀 Web Worker Telemetry</div>
@@ -1148,7 +1194,7 @@
       stage.innerHTML = `<div class="tb-phase-preview">
         <h3>🌀 Topology, Berry Curvature &amp; Chern Number (Scheduled for Phase 2)</h3>
         <p>Will compute gauge-invariant Berry curvature Ω<sub>n</sub>(k) via Kubo velocity formula &amp; Fukui–Hatsugai–Suzuki plaquette integration, quantized Chern number C (Haldane C = ±1), Anomalous Hall σ<sub>xy</sub>(E<sub>F</sub>), and Spin/Valley Hall conductivity + Wannier90 (*_hr.dat) importer.</p>
-        <div class="tb-phase-list"><span class="tb-phase-chip">Fukui–Hatsugai–Suzuki Chern C</span><span class="tb-phase-chip">Kubo Ω_n(k) 2D Map</span><span class="tb-phase-chip">Hall σ_xy(E_F)</span><span class="tb-phase-chip">Wannier90 (*_hr.dat)</span></div>
+        <div class="tb-phase-list"><span class="tb-phase-chip">Fukui–Hatsugai–Suzuki Chern C</span><span class="tb-phase-chip">Kubo Ω<sub>n</sub>(k) 2D Map</span><span class="tb-phase-chip">Hall σ<sub>xy</sub>(E<sub>F</sub>)</span><span class="tb-phase-chip">Wannier90 (*_hr.dat)</span></div>
       </div>`;
     } else if (STATE.activeSubTab === "ribbon") {
       stage.innerHTML = `<div class="tb-phase-preview">
@@ -1278,9 +1324,9 @@
       if (aRe === 0) return `${aIm >= 0 ? "" : "−"}${Math.abs(aIm).toFixed(3)}i`;
       return `${aRe.toFixed(2)}${aIm >= 0 ? "+" : "−"}${Math.abs(aIm).toFixed(2)}i`;
     };
-    let html = `<table class="tb-matrix-table"><thead><tr><th>H(k)</th>${hk.labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>`;
+    let html = `<table class="tb-matrix-table"><thead><tr><th>H(k)</th>${hk.labels.map(l => `<th>${fmtMathHtml(l)}</th>`).join("")}</tr></thead><tbody>`;
     for (let i = 0; i < N; i++) {
-      html += `<tr><th>${esc(hk.labels[i])}</th>`;
+      html += `<tr><th>${fmtMathHtml(hk.labels[i])}</th>`;
       for (let j = 0; j < N; j++) {
         const re = hk.Hre[i * N + j], im = hk.Him[i * N + j];
         html += `<td class="${Math.hypot(re, im) > 1e-4 ? "tb-mat-nz" : ""}">${fmtC(re, im)}</td>`;
@@ -1300,7 +1346,7 @@
     let sHtml = `<table class="vaspan-data-table"><thead><tr><th>#</th><th>Site / Species</th><th>Fractional (x, y, z)</th><th>Orbitals &amp; ε₀ (eV)</th></tr></thead><tbody>`;
     comp.sites.forEach((s, i) => {
       const orbs = comp.orbitals.filter(o => o.siteIdx === i);
-      sHtml += `<tr><td>${i + 1}</td><td><strong>${esc(s.label)}</strong> (${esc(s.species)})</td><td class="tb-mono">(${s.frac.map(v => v.toFixed(3)).join(", ")})</td><td class="tb-mono">${orbs.map(o => `${o.orb}:${o.onsite.toFixed(2)}`).join(", ")}</td></tr>`;
+      sHtml += `<tr><td>${i + 1}</td><td><strong>${esc(s.label)}</strong> (${esc(s.species)})</td><td class="tb-mono">(${s.frac.map(v => v.toFixed(3)).join(", ")})</td><td class="tb-mono">${orbs.map(o => `${fmtOrbHtml(o.orb)}:${o.onsite.toFixed(2)}`).join(", ")}</td></tr>`;
     });
     sBox.innerHTML = sHtml + `</tbody></table>`;
 
@@ -1310,12 +1356,12 @@
       if (d < 1e-4 || mag < 1e-5 || comp.tA[i] >= comp.nOrb || comp.tB[i] >= comp.nOrb) continue;
       const oa = comp.orbitals[comp.tA[i]], ob = comp.orbitals[comp.tB[i]];
       rows.push({
-        pair: `${oa.sublattice}:${oa.orb} → ${ob.sublattice}:${ob.orb}`, d: d.toFixed(3),
+        pair: `${esc(oa.sublattice)}:${fmtOrbHtml(oa.orb)} → ${esc(ob.sublattice)}:${fmtOrbHtml(ob.orb)}`, d: d.toFixed(3),
         t: `${comp.tRe[i].toFixed(3)}${Math.abs(comp.tIm[i]) > 1e-4 ? (comp.tIm[i] >= 0 ? "+" : "−") + Math.abs(comp.tIm[i]).toFixed(3) + "i" : ""}`
       });
     }
-    hBox.innerHTML = `<table class="vaspan-data-table"><thead><tr><th>Hopping Channel</th><th>|d| (Å)</th><th>t_ab (eV)</th></tr></thead><tbody>` +
-      (rows.length ? rows.map(r => `<tr><td class="tb-mono">${esc(r.pair)}</td><td class="tb-mono">${r.d}</td><td class="tb-mono">${r.t}</td></tr>`).join("") : `<tr><td colspan="3">No inter-site hoppings.</td></tr>`) +
+    hBox.innerHTML = `<table class="vaspan-data-table"><thead><tr><th>Hopping Channel</th><th>|d| (Å)</th><th>t<sub>ab</sub> (eV)</th></tr></thead><tbody>` +
+      (rows.length ? rows.map(r => `<tr><td class="tb-mono">${r.pair}</td><td class="tb-mono">${r.d}</td><td class="tb-mono">${r.t}</td></tr>`).join("") : `<tr><td colspan="3">No inter-site hoppings.</td></tr>`) +
       `</tbody></table>`;
   }
 
@@ -1432,7 +1478,7 @@
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Band Gap E<sub>g</sub></div><div class="vaspan-metric-val">${sm.gap < 0.005 ? "0.000 eV (Metallic)" : `${fmt(sm.gap, 3)} eV (${sm.isDirect ? "Direct" : "Indirect"})`}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Energy Window</div><div class="vaspan-metric-val">[${fmt(sm.eMin, 2)}, ${fmt(sm.eMax, 2)}] eV</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Band 1 Width</div><div class="vaspan-metric-val">${fmt(sm.bandwidth0, 3)} eV</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Effective Mass m<sub>e</sub>* / m<sub>h</sub>*</div><div class="vaspan-metric-val">${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} / ${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m₀</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Effective Mass m<sub>e</sub><sup>*</sup> / m<sub>h</sub><sup>*</sup></div><div class="vaspan-metric-val">${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} / ${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m<sub>0</sub></div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">VBM SOC Split ΔE<sub>SO</sub></div><div class="vaspan-metric-val">${sm.spinSplitK != null ? `${(sm.spinSplitK * 1000).toFixed(1)} meV` : "—"}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Fermi Level E<sub>F</sub></div><div class="vaspan-metric-val">${STATE.dos ? fmt(STATE.dos.eFermi, 3) + " eV" : "—"}</div></div>
       `;
@@ -1461,12 +1507,12 @@
         const p = STATE.pickedPoint;
         rd.innerHTML = `
           <span><strong>Picked Band ${p.band + 1}</strong> at k<sub>frac</sub>=(${p.kf.map(v => v.toFixed(2)).join(", ")})</span>
-          <span class="tb-mono">E = ${fmt(p.E, 4)} eV · m*/m₀ = <strong>${p.mEff != null ? fmt(p.mEff, 3) : "linear"}</strong> · |v<sub>g</sub>| = ${(p.vgMs / 1e5).toFixed(2)}×10⁵ m/s${p.sz != null ? ` · ⟨Sz⟩ = ${fmt(p.sz, 3)}` : ""}</span>
+          <span class="tb-mono">E = ${fmt(p.E, 4)} eV · m<sup>*</sup>/m<sub>0</sub> = <strong>${p.mEff != null ? fmt(p.mEff, 3) : "linear"}</strong> · |v<sub>g</sub>| = ${(p.vgMs / 1e5).toFixed(2)}×10<sup>5</sup> m/s${p.sz != null ? ` · ⟨S<sub>z</sub>⟩ = ${fmt(p.sz, 3)}` : ""}</span>
         `;
       } else {
         rd.innerHTML = `
-          <span><strong>Drag Box-Zoom</strong> · Ctrl+Wheel Zoom · Shift+Drag Pan · Double-Click Reset · <strong>Click band</strong> for m*/m₀ · <strong>Right-Click</strong> to Copy HD / TSV</span>
-          <span class="tb-mono">Gap = ${fmt(sm.gap, 3)} eV</span>
+          <span><strong>Drag Box-Zoom</strong> · Ctrl+Wheel Zoom · Shift+Drag Pan · Double-Click Reset · <strong>Click band</strong> for m<sup>*</sup>/m<sub>0</sub> · <strong>Right-Click</strong> to Copy HD / TSV</span>
+          <span class="tb-mono">E<sub>g</sub> = ${fmt(sm.gap, 3)} eV</span>
         `;
       }
     }

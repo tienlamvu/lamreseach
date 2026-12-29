@@ -155,6 +155,118 @@
     return [x1, y1 * cp - z1 * sp, y1 * sp + z1 * cp];
   }
 
+  // ---- Rich Scientific Text Renderer for Canvas & Vector SVG (Real Subscripts/Superscripts) ----
+  const ORB_RICH_MAP = {
+    s: "s", "s*": "s^{*}",
+    px: "p_{x}", py: "p_{y}", pz: "p_{z}",
+    dxy: "d_{xy}", dyz: "d_{yz}", dzx: "d_{zx}",
+    "dx2-y2": "d_{x²−y²}", dz2: "d_{z²}"
+  };
+
+  function formatOrbitalRich(orb) {
+    return ORB_RICH_MAP[String(orb || "").trim()] || String(orb || "");
+  }
+
+  function parseRichTokens(raw) {
+    const s = String(raw ?? "");
+    const out = [];
+    let buf = "";
+    const flush = () => { if (buf) { out.push({ t: "n", v: buf }); buf = ""; } };
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if ((ch === "_" || ch === "^") && i + 1 < s.length) {
+        flush();
+        const kind = ch === "_" ? "sub" : "sup";
+        if (s[i + 1] === "{") {
+          const end = s.indexOf("}", i + 2);
+          if (end > i + 1) {
+            out.push({ t: kind, v: s.slice(i + 2, end) });
+            i = end;
+            continue;
+          }
+        }
+        // Single-char or short identifier subscript/superscript (e.g. E_g, E_F, k_x, S_z, b_1)
+        let j = i + 1;
+        while (j < s.length && /[A-Za-z0-9α-ωΑ-Ω±−*†']/.test(s[j]) && (j - i) <= 3) j++;
+        if (j > i + 1) {
+          out.push({ t: kind, v: s.slice(i + 1, j) });
+          i = j - 1;
+          continue;
+        }
+      }
+      buf += ch;
+    }
+    flush();
+    return out;
+  }
+
+  function _parseFontSpec(fontStr) {
+    const m = String(fontStr || "700 12px serif").match(/^(.*?)\s*(\d+(?:\.\d+)?)px\s+(.+)$/);
+    if (!m) return { prefix: "700", size: 12, family: PLOT_STYLE.font };
+    return { prefix: m[1].trim(), size: parseFloat(m[2]) || 12, family: m[3].trim() };
+  }
+
+  function measureRichText(ctx, text, fontStr) {
+    const f = _parseFontSpec(fontStr || ctx.font);
+    const baseFont = `${f.prefix ? f.prefix + " " : ""}${f.size}px ${f.family}`;
+    const subFont = `${f.prefix ? f.prefix + " " : ""}${(f.size * 0.72).toFixed(2)}px ${f.family}`;
+    const prev = ctx.font;
+    let total = 0;
+    parseRichTokens(text).forEach(tok => {
+      ctx.font = tok.t === "n" ? baseFont : subFont;
+      total += ctx.measureText(tok.v).width;
+    });
+    ctx.font = prev;
+    return total;
+  }
+
+  function drawRichText(ctx, text, x, y, opts = {}) {
+    const f = _parseFontSpec(opts.font || ctx.font);
+    const baseFont = `${f.prefix ? f.prefix + " " : ""}${f.size}px ${f.family}`;
+    const subFont = `${f.prefix ? f.prefix + " " : ""}${(f.size * 0.72).toFixed(2)}px ${f.family}`;
+    const align = opts.align || ctx.textAlign || "left";
+    const baseline = opts.baseline || ctx.textBaseline || "middle";
+    const tokens = parseRichTokens(text);
+
+    ctx.save();
+    let totalW = 0;
+    tokens.forEach(tok => {
+      ctx.font = tok.t === "n" ? baseFont : subFont;
+      tok.w = ctx.measureText(tok.v).width;
+      totalW += tok.w;
+    });
+
+    let curX = x;
+    if (align === "center") curX = x - totalW * 0.5;
+    else if (align === "right") curX = x - totalW;
+
+    let baseY = y;
+    if (baseline === "top") baseY = y + f.size * 0.52;
+    else if (baseline === "bottom") baseY = y - f.size * 0.45;
+    else if (baseline === "alphabetic") baseY = y - f.size * 0.30;
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    tokens.forEach(tok => {
+      ctx.font = tok.t === "n" ? baseFont : subFont;
+      const dy = tok.t === "sub" ? f.size * 0.27 : (tok.t === "sup" ? -f.size * 0.32 : 0);
+      ctx.fillText(tok.v, curX, baseY + dy);
+      curX += tok.w;
+    });
+    ctx.restore();
+    return totalW;
+  }
+
+  function richTextToSvgTspans(text, baseSize) {
+    const subSz = (baseSize * 0.72).toFixed(1);
+    return parseRichTokens(text).map(tok => {
+      const v = _esc(tok.v);
+      if (tok.t === "sub") return `<tspan dy="${(baseSize * 0.25).toFixed(1)}" font-size="${subSz}">${v}</tspan><tspan dy="${(-baseSize * 0.25).toFixed(1)}" font-size="${baseSize}">&#8203;</tspan>`;
+      if (tok.t === "sup") return `<tspan dy="${(-baseSize * 0.32).toFixed(1)}" font-size="${subSz}">${v}</tspan><tspan dy="${(baseSize * 0.32).toFixed(1)}" font-size="${baseSize}">&#8203;</tspan>`;
+      return v;
+    }).join("");
+  }
+
   // ---- Legend, Presets & Redraw Management ----
   function isLegendVisible(canvasId) {
     return LEGEND_VIS.has(canvasId) ? LEGEND_VIS.get(canvasId) : true;
@@ -885,11 +997,11 @@
       ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(mapX(0), mapY(0)); ctx.lineTo(mapX(vec[0] * 0.5), mapY(vec[1] * 0.5)); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = col; ctx.font = `700 10.5px ${PLOT_STYLE.font}`;
-      ctx.fillText(lbl, mapX(vec[0] * 0.36) + oxLbl, mapY(vec[1] * 0.36) + oyLbl);
+      ctx.fillStyle = col;
+      drawRichText(ctx, lbl, mapX(vec[0] * 0.36) + oxLbl, mapY(vec[1] * 0.36) + oyLbl, { font: `700 10.5px ${PLOT_STYLE.font}`, align: "left", baseline: "middle" });
     };
-    drawRecip(B[0], "#b45309", "b₁/2", 4, 13);
-    if (dim >= 2) drawRecip(B[1], "#7c3aed", "b₂/2", 6, -4);
+    drawRecip(B[0], "#b45309", "b_{1}/2", 4, 13);
+    if (dim >= 2) drawRecip(B[1], "#7c3aed", "b_{2}/2", 6, -4);
 
     // High-symmetry k-path
     if (kPath.length >= 2) {
@@ -932,12 +1044,11 @@
       if (py < oy - 1 || py > oy + side + 1) return;
       ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
     });
-    ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
-    ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText(`1st Brillouin Zone (${dim}D) • ${kPath.map(p => p.label).join("–")}`, ox + side * 0.5, 8);
-    ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
-    ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("k_x (Å⁻¹)", ox + side * 0.5, h - 4);
-    ctx.save(); ctx.translate(14, oy + side * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText("k_y (Å⁻¹)", 0, 0); ctx.restore();
+    ctx.fillStyle = PLOT_STYLE.ink;
+    drawRichText(ctx, `1st Brillouin Zone (${dim}D) • ${kPath.map(p => p.label).join("–")}`, ox + side * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+    const axFont = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+    drawRichText(ctx, "k_{x} (Å^{-1})", ox + side * 0.5, h - 4, { font: axFont, align: "center", baseline: "bottom" });
+    ctx.save(); ctx.translate(14, oy + side * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "k_{y} (Å^{-1})", 0, 0, { font: axFont, align: "center", baseline: "top" }); ctx.restore();
     drawZoomIndicator(ctx, ox, oy, isExport, vb);
   }
 
@@ -1049,16 +1160,15 @@
         ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.3; ctx.setLineDash([6, 4]);
         ctx.beginPath(); ctx.moveTo(padL, fy); ctx.lineTo(padL + plotW, fy); ctx.stroke();
         ctx.setLineDash([]);
-        const efTxt = `E_F = ${fmtNum(eFermi, 2)} eV`;
-        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
-        const tw = ctx.measureText(efTxt).width;
+        const efTxt = `E_{F} = ${fmtNum(eFermi, 2)} eV`;
+        const efFont = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        const tw = measureRichText(ctx, efTxt, efFont);
         const bx = padL + plotW - tw - 12;
         const by = Math.max(padT + 12, fy - 11);
-        ctx.fillStyle = "rgba(255, 253, 249, 0.90)";
-        ctx.fillRect(bx - 3, by - 7, tw + 6, 14);
+        ctx.fillStyle = "rgba(255, 253, 249, 0.92)";
+        ctx.fillRect(bx - 4, by - 8, tw + 8, 16);
         ctx.fillStyle = PLOT_STYLE.efColor;
-        ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        ctx.fillText(efTxt, bx, by);
+        drawRichText(ctx, efTxt, bx, by, { font: efFont, align: "left", baseline: "middle" });
       }
 
       const nBands = bandData.nBands, nk = bandData.nk, kDist = bandData.kDist;
@@ -1132,15 +1242,19 @@
         ctx.setLineDash([]);
         ctx.fillStyle = "#b45309";
         [[vx, vy], [cxp, cyp]].forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill(); });
-        const label = `${sm.isDirect ? "Direct" : "Indirect"} E_g = ${fmtNum(sm.gap, 3)} eV`;
-        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
-        const tw = ctx.measureText(label).width;
-        const bx = Math.min(padL + plotW - tw - 14, Math.max(padL + 8, 0.5 * (vx + cxp) + 8));
+        const label = `${sm.isDirect ? "Direct" : "Indirect"} E_{g} = ${fmtNum(sm.gap, 3)} eV`;
+        const gFont = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        const tw = measureRichText(ctx, label, gFont);
+        const midX = 0.5 * (vx + cxp);
+        const placeLeft = midX > padL + plotW * 0.56;
+        const bx = placeLeft
+          ? Math.max(padL + 8, midX - tw - 14)
+          : Math.min(padL + plotW - tw - 14, Math.max(padL + 8, midX + 8));
         const my = 0.5 * (vy + cyp);
-        ctx.fillStyle = "rgba(255,251,235,0.94)"; ctx.strokeStyle = "#d97706"; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.roundRect(bx - 5, my - 10, tw + 10, 19, 4); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#92400e"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        ctx.fillText(label, bx, my);
+        ctx.fillStyle = "rgba(255,251,235,0.95)"; ctx.strokeStyle = "#d97706"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(bx - 5, my - 10, tw + 10, 20, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#92400e";
+        drawRichText(ctx, label, bx, my, { font: gFont, align: "left", baseline: "middle" });
       }
 
       // Clicked Effective Mass parabola overlay
@@ -1168,9 +1282,7 @@
 
       // Title & Axis Labels
       ctx.fillStyle = PLOT_STYLE.ink;
-      ctx.font = `700 ${PLOT_STYLE.titleSize}px ${PLOT_STYLE.font}`;
-      ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.fillText(title, padL + plotW * 0.5, 8);
+      drawRichText(ctx, title, padL + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
 
       ctx.save();
       ctx.translate(16, padT + plotH * 0.5); ctx.rotate(-Math.PI / 2);
@@ -1183,19 +1295,23 @@
       if (isLegendVisible(canvasId) && (colorMode === "orbital" || colorMode === "sublattice")) {
         const names = colorMode === "orbital" ? bandData.orbNames : bandData.subNames;
         const items = (colorMode === "orbital" && selectedOrb !== "all") ? [selectedOrb] : names.slice(0, 6);
-        const itemW = 66;
-        const legW = Math.min(plotW - 12, items.length * itemW + 14);
-        const lx = padL + plotW - legW - 6, ly = padT + 6;
+        const lFont = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
+        const richItems = items.map(nm => ({ nm, rich: colorMode === "orbital" ? formatOrbitalRich(nm) : nm }));
+        const widths = richItems.map(it => measureRichText(ctx, it.rich, lFont) + 20);
+        const totalLegW = Math.min(plotW - 12, widths.reduce((a, b) => a + b, 10));
+        const lx = padL + plotW - totalLegW - 6, ly = padT + 6;
         ctx.save();
-        ctx.fillStyle = "rgba(255,255,255,0.93)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.roundRect(lx, ly, legW, 22, 4); ctx.fill(); ctx.stroke();
-        ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`; ctx.textBaseline = "middle";
-        items.forEach((nm, idx) => {
-          const cIdx = names.indexOf(nm), ix = lx + 10 + idx * itemW;
-          if (ix > lx + legW - 22) return;
+        ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(lx, ly, totalLegW, 22, 4); ctx.fill(); ctx.stroke();
+        let cx = lx + 8;
+        richItems.forEach((it, idx) => {
+          if (cx + widths[idx] > lx + totalLegW + 2) return;
+          const cIdx = names.indexOf(it.nm);
           ctx.fillStyle = ORB_PALETTE[cIdx % ORB_PALETTE.length];
-          ctx.beginPath(); ctx.arc(ix + 3, ly + 11, 3.6, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "left"; ctx.fillText(nm, ix + 10, ly + 11);
+          ctx.beginPath(); ctx.arc(cx + 3, ly + 11, 3.6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = PLOT_STYLE.ink;
+          drawRichText(ctx, it.rich, cx + 10, ly + 11, { font: lFont, align: "left", baseline: "middle" });
+          cx += widths[idx];
         });
         ctx.restore();
       }
@@ -1213,8 +1329,8 @@
         ctx.fillText("+1", bx + bw + 4, padT + 4);
         ctx.fillText("0", bx + bw + 4, padT + plotH * 0.5);
         ctx.fillText("−1", bx + bw + 4, padT + plotH - 4);
-        ctx.textAlign = "center";
-        ctx.fillText(colorMode === "spinX" ? "⟨Sx⟩" : colorMode === "spinY" ? "⟨Sy⟩" : "⟨Sz⟩", bx + bw * 0.5, padT - 10);
+        const sRich = colorMode === "spinX" ? "⟨S_{x}⟩" : colorMode === "spinY" ? "⟨S_{y}⟩" : "⟨S_{z}⟩";
+        drawRichText(ctx, sRich, bx + bw * 0.5, padT - 11, { font: `700 ${PLOT_STYLE.tickSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "middle" });
       }
 
       // Side-by-Side Aligned DOS Panel
@@ -1474,11 +1590,10 @@
         ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText(fmtNum(v, 1), ox - 6, py);
       });
 
-      ctx.font = `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`;
-      ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(title, ox + plotW * 0.5, 8);
-      ctx.font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
-      ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("k_x (Å⁻¹)", ox + plotW * 0.5, h - 4);
-      ctx.save(); ctx.translate(14, oy + plotH * 0.5); ctx.rotate(-Math.PI / 2); ctx.fillText("k_y (Å⁻¹)", 0, 0); ctx.restore();
+      drawRichText(ctx, title, ox + plotW * 0.5, 8, { font: `700 ${PLOT_STYLE.titleSize - 1}px ${PLOT_STYLE.font}`, align: "center", baseline: "top" });
+      const ax2Font = `${PLOT_STYLE.boldAxes ? "700" : "400"} ${PLOT_STYLE.axisSize - 1}px ${PLOT_STYLE.font}`;
+      drawRichText(ctx, "k_{x} (Å^{-1})", ox + plotW * 0.5, h - 4, { font: ax2Font, align: "center", baseline: "bottom" });
+      ctx.save(); ctx.translate(14, oy + plotH * 0.5); ctx.rotate(-Math.PI / 2); drawRichText(ctx, "k_{y} (Å^{-1})", 0, 0, { font: ax2Font, align: "center", baseline: "top" }); ctx.restore();
 
       // Colorbar
       const cbx = ox + plotW + 14, cbw = 13;
@@ -1641,16 +1756,16 @@
         ctx.strokeStyle = PLOT_STYLE.efColor; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + plotH); ctx.stroke();
         ctx.setLineDash([]);
-        const efLabel = `E_F = ${fmtNum(eFermi, 2)} eV`;
-        ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
-        const efW = ctx.measureText(efLabel).width;
+        const efLabel = `E_{F} = ${fmtNum(eFermi, 2)} eV`;
+        const efFont = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        const efW = measureRichText(ctx, efLabel, efFont);
         const onLeft = fx > padL + plotW * 0.62;
         const bx = onLeft ? Math.max(padL + 4, fx - efW - 14) : Math.min(padL + plotW - efW - 14, fx + 6);
         const by = padT + 31;
-        ctx.fillStyle = "rgba(255,251,235,0.93)"; ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 0.9;
-        ctx.beginPath(); ctx.roundRect(bx, by - 9, efW + 10, 18, 4); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = PLOT_STYLE.efColor; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-        ctx.fillText(efLabel, bx + 5, by);
+        ctx.fillStyle = "rgba(255,251,235,0.94)"; ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.roundRect(bx, by - 9, efW + 10, 19, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = PLOT_STYLE.efColor;
+        drawRichText(ctx, efLabel, bx + 5, by, { font: efFont, align: "left", baseline: "middle" });
       }
       ctx.restore();
 
@@ -1659,24 +1774,24 @@
 
       if (isLegendVisible(canvasId)) {
         const entries = [{ label: "Total", color: "#0f766e" }].concat(
-          dosData.orbNames.slice(0, 5).map((nm, i) => ({ label: nm, color: ORB_PALETTE[i % ORB_PALETTE.length] }))
+          dosData.orbNames.slice(0, 5).map((nm, i) => ({ label: formatOrbitalRich(nm), color: ORB_PALETTE[i % ORB_PALETTE.length] }))
         );
-        ctx.font = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
+        const lFont = `700 ${PLOT_STYLE.legendSize - 0.5}px ${PLOT_STYLE.font}`;
         let totalW = 10;
         const kept = [];
         for (let i = 0; i < entries.length; i++) {
-          const ew = ctx.measureText(entries[i].label).width + 18;
+          const ew = measureRichText(ctx, entries[i].label, lFont) + 18;
           if (totalW + ew <= plotW - 14) { kept.push({ entry: entries[i], w: ew }); totalW += ew; }
         }
         if (kept.length) {
           const lx = padL + plotW - totalW - 6, ly = padT + 5;
-          ctx.fillStyle = "rgba(255,255,255,0.94)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
-          ctx.beginPath(); ctx.roundRect(lx, ly, totalW, 19, 4); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.roundRect(lx, ly, totalW, 20, 4); ctx.fill(); ctx.stroke();
           let cx = lx + 6;
           kept.forEach(({ entry, w: ew }) => {
-            ctx.fillStyle = entry.color; ctx.fillRect(cx, ly + 8, 8, 3);
-            ctx.fillStyle = PLOT_STYLE.ink; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-            ctx.fillText(entry.label, cx + 11, ly + 9.5);
+            ctx.fillStyle = entry.color; ctx.fillRect(cx, ly + 8.5, 8, 3);
+            ctx.fillStyle = PLOT_STYLE.ink;
+            drawRichText(ctx, entry.label, cx + 11, ly + 10, { font: lFont, align: "left", baseline: "middle" });
             cx += ew;
           });
         }
@@ -1717,7 +1832,7 @@
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="background:#ffffff;font-family:${PLOT_STYLE.font}">`,
       `<defs><clipPath id="${clipId}"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
       `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#ffffff" stroke="${PLOT_STYLE.ink}" stroke-width="${PLOT_STYLE.borderW}"/>`,
-      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${_esc(opts.title || "Electronic Band Structure")}</text>`,
+      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${richTextToSvgTspans(opts.title || "Electronic Band Structure", PLOT_STYLE.titleSize)}</text>`,
       `<text x="18" y="${padT + plotH * 0.5}" font-size="${PLOT_STYLE.axisSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle" transform="rotate(-90 18 ${padT + plotH * 0.5})">Energy (eV)</text>`
     ];
     niceTicks(yMin, yMax, 6).forEach(yv => {
@@ -1761,7 +1876,7 @@
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="background:#ffffff;font-family:${PLOT_STYLE.font}">`,
       `<defs><clipPath id="tbDosClip"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
       `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#ffffff" stroke="${PLOT_STYLE.ink}" stroke-width="${PLOT_STYLE.borderW}"/>`,
-      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${_esc(opts.title || "Density of States")}</text>`,
+      `<text x="${padL + plotW * 0.5}" y="22" font-size="${PLOT_STYLE.titleSize}" font-weight="700" fill="${PLOT_STYLE.ink}" text-anchor="middle">${richTextToSvgTspans(opts.title || "Density of States", PLOT_STYLE.titleSize)}</text>`,
       `<g clip-path="url(#tbDosClip)">`,
       `<polyline fill="none" stroke="#0f766e" stroke-width="${PLOT_STYLE.lineW}" points="${pts}"/>`
     ];

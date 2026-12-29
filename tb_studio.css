@@ -181,6 +181,23 @@
   word-break: break-word;
 }
 
+.tb-katex-formula {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 7px;
+  margin-bottom: 4px;
+  background: #ffffff;
+  border: 1px solid #e7ded4;
+  border-radius: 6px;
+  color: #0f766e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tb-katex-formula .katex {
+  font-size: 0.96em;
+}
+
 /* Stage Tab Phase Badges inside .castep-stage-tabs-2row */
 .tb-phase-tag {
   font-size: 9.5px;

@@ -1177,8 +1177,16 @@
       let maxV = -Infinity, maxVi = 0;
       let minC = Infinity, minCi = 0;
       for (let ik = 0; ik < nk; ik++) {
-        if (bands[nOcc - 1][ik] > maxV) { maxV = bands[nOcc - 1][ik]; maxVi = ik; }
-        if (bands[nOcc][ik] < minC) { minC = bands[nOcc][ik]; minCi = ik; }
+        const ev = bands[nOcc - 1][ik];
+        const ec = bands[nOcc][ik];
+        const isInterior = ik > 0 && ik < nk - 1;
+        // Prefer interior extrema when tied with boundary endpoints (e.g. K vs K' at ik=0)
+        if (ev > maxV + 1e-6 || (Math.abs(ev - maxV) <= 1e-6 && isInterior && (maxVi === 0 || maxVi === nk - 1))) {
+          maxV = ev; maxVi = ik;
+        }
+        if (ec < minC - 1e-6 || (Math.abs(ec - minC) <= 1e-6 && isInterior && (minCi === 0 || minCi === nk - 1))) {
+          minC = ec; minCi = ik;
+        }
       }
       vbm = { E: maxV, ik: maxVi, s: kDist[maxVi], band: nOcc - 1 };
       cbm = { E: minC, ik: minCi, s: kDist[minCi], band: nOcc };
@@ -1209,16 +1217,26 @@
       return hi - lo;
     });
 
-    // Helper: effective mass m*/m0 around VBM/CBM if parabolic
+    // Helper: effective mass m*/m0 around VBM/CBM if parabolic (supports interior & symmetric endpoints)
     function fitMassAt(bandIdx, ik) {
-      if (bandIdx < 0 || bandIdx >= N || ik <= 0 || ik >= nk - 1) return null;
-      const ds1 = kDist[ik] - kDist[ik - 1];
-      const ds2 = kDist[ik + 1] - kDist[ik];
-      if (ds1 < 1e-6 || ds2 < 1e-6) return null;
-      const e0 = bands[bandIdx][ik - 1], e1 = bands[bandIdx][ik], e2 = bands[bandIdx][ik + 1];
-      // General 3-point second derivative d^2E/dk^2
-      const d2 = 2 * ((e2 - e1) / ds2 - (e1 - e0) / ds1) / (ds1 + ds2);
-      if (Math.abs(d2) < 1e-5) return null;
+      if (bandIdx < 0 || bandIdx >= N || ik < 0 || ik >= nk || nk < 3) return null;
+      let d2 = 0;
+      if (ik > 0 && ik < nk - 1) {
+        const ds1 = kDist[ik] - kDist[ik - 1];
+        const ds2 = kDist[ik + 1] - kDist[ik];
+        if (ds1 < 1e-6 || ds2 < 1e-6) return null;
+        const e0 = bands[bandIdx][ik - 1], e1 = bands[bandIdx][ik], e2 = bands[bandIdx][ik + 1];
+        d2 = 2 * ((e2 - e1) / ds2 - (e1 - e0) / ds1) / (ds1 + ds2);
+      } else if (ik === 0) {
+        const ds = kDist[1] - kDist[0];
+        if (ds < 1e-6) return null;
+        d2 = 2 * (bands[bandIdx][1] - bands[bandIdx][0]) / (ds * ds);
+      } else {
+        const ds = kDist[nk - 1] - kDist[nk - 2];
+        if (ds < 1e-6) return null;
+        d2 = 2 * (bands[bandIdx][nk - 2] - bands[bandIdx][nk - 1]) / (ds * ds);
+      }
+      if (!Number.isFinite(d2) || Math.abs(d2) < 1e-4) return null;
       return HBAR_EV_A_OVER_M0 / d2;
     }
 
