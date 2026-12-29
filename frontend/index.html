@@ -9,8 +9,8 @@
     onerror="this.href='/static/styles.css?v=397'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
-  <link rel="stylesheet" href="tb_studio.css?v=413"
-    onerror="this.href='/static/tb_studio.css?v=413'" />
+  <link rel="stylesheet" href="tb_studio.css?v=414"
+    onerror="this.href='/static/tb_studio.css?v=414'" />
   <link rel="stylesheet" href="mobile-responsive.css?v=392"
     onerror="this.href='/static/mobile-responsive.css?v=392'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
@@ -11839,7 +11839,7 @@
                   </div>
                   <div id="plag-local-drop-zone" class="plag-local-drop-area">
                     <input type="file" id="plag-local-files-input" multiple accept=".docx,.pdf,.tex,.latex,.md,.markdown,.txt"
-                      style="display:none;" onchange="handlePlagLocalCorpusUpload(event)" />
+                      style="display:none;" onchange="handlePlagCorpusFilesUpload(event)" />
                     <div id="plag-local-corpus-list" class="plag-corpus-chips-wrap"></div>
                   </div>
                 </div>
@@ -12555,10 +12555,10 @@
                   <option value="0.55941">Ag Kα (0.55941 Å)</option>
                 </select>
               </div>
-              <div class="form-group"><label>Wavelength λ (Å)</label><input type="number" id="xrd-lambda" value="1.54056" step="0.0001" oninput="updateBragg('twotheta')" /></div>
+              <div class="form-group"><label>Wavelength λ (Å)</label><input type="number" id="bragg-xrd-lambda" value="1.54056" step="0.0001" oninput="updateBragg('twotheta')" /></div>
               <div class="form-group"><label>Diffraction angle 2θ (°)</label><input type="number" id="xrd-twotheta" value="30.8" step="0.1" min="0.5" max="179" oninput="updateBragg('twotheta')" /></div>
               <div class="form-group"><label>Interplanar spacing <i>d</i> (Å)</label><input type="number" id="xrd-d" value="2.899" step="0.001" oninput="updateBragg('d')" /></div>
-              <div class="form-group"><label>Peak FWHM β (° 2θ)</label><input type="number" id="xrd-fwhm" value="0.22" step="0.01" min="0.01" oninput="updateBragg('twotheta')" /></div>
+              <div class="form-group"><label>Peak FWHM β (° 2θ)</label><input type="number" id="bragg-xrd-fwhm" value="0.22" step="0.01" min="0.01" oninput="updateBragg('twotheta')" /></div>
               <div class="form-group"><label>Shape factor <i>K</i></label><input type="number" id="xrd-k" value="0.90" step="0.01" oninput="updateBragg('twotheta')" /></div>
             </div>
             <div id="xrd-results-banner" class="calc-info-strip" style="margin-top:8px;"></div>
@@ -13488,7 +13488,7 @@
             <div style="flex:1;">
               <strong>Recommended Secure Login:</strong> Use <strong>Sign in with Google</strong> (OAuth 2.0). It is
               completely passwordless and never requires reset codes or passwords!
-              <div style="margin-top:3px;"><a href="javascript:void(0)" onclick="triggerGoogleOAuthPopup()"
+              <div style="margin-top:3px;"><a href="javascript:void(0)" onclick="startGoogleOAuth2SignIn()"
                   style="color:#15803d; font-weight:700; text-decoration:underline;">Click to Sign in with Google
                   &rarr;</a></div>
             </div>
@@ -13573,7 +13573,7 @@
             Didn't receive email? <a
               href="mailto:lamvt.skku@gmail.com?subject=MatSci%20Nexus%20Password%20Reset%20Assistance"
               style="color:var(--link-color); font-weight:600;">Contact Administrator for Manual Reset</a> or <a
-              href="javascript:void(0)" onclick="triggerGoogleOAuthPopup()" style="color:#16a34a; font-weight:600;">Sign
+              href="javascript:void(0)" onclick="startGoogleOAuth2SignIn()" style="color:#16a34a; font-weight:600;">Sign
               in with Google</a>.
           </div>
         </div>
@@ -16806,14 +16806,14 @@
     onerror="this.src='/static/vaspan_analysis_ui.js?v=395'"></script>
   <script src="vaspan_input_studio.js?v=400"
     onerror="this.src='/static/vaspan_input_studio.js?v=400'"></script>
-  <script src="tb_physics_core.js?v=413"
-    onerror="this.src='/static/tb_physics_core.js?v=413'"></script>
-  <script src="tb_models.js?v=413"
-    onerror="this.src='/static/tb_models.js?v=413'"></script>
-  <script src="tb_plots.js?v=413"
-    onerror="this.src='/static/tb_plots.js?v=413'"></script>
-  <script src="tb_studio.js?v=413"
-    onerror="this.src='/static/tb_studio.js?v=413'"></script>
+  <script src="tb_physics_core.js?v=414"
+    onerror="this.src='/static/tb_physics_core.js?v=414'"></script>
+  <script src="tb_models.js?v=414"
+    onerror="this.src='/static/tb_models.js?v=414'"></script>
+  <script src="tb_plots.js?v=414"
+    onerror="this.src='/static/tb_plots.js?v=414'"></script>
+  <script src="tb_studio.js?v=414"
+    onerror="this.src='/static/tb_studio.js?v=414'"></script>
   <script src="calc_suite.js?v=357"
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"
@@ -16828,17 +16828,17 @@
     onerror="this.src='/static/plagiarism_corpus_scanner.js?v=382'"></script>
   <script src="plagiarism_report_exporter.js?v=382"
     onerror="this.src='/static/plagiarism_report_exporter.js?v=382'"></script>
-  <script src="plagiarism_studio.js?v=382"
-    onerror="this.src='/static/plagiarism_studio.js?v=382'"></script>
-  <script src="dft_theory.js?v=391"
-    onerror="this.src='/static/dft_theory.js?v=391'"></script>
+  <script src="plagiarism_studio.js?v=414"
+    onerror="this.src='/static/plagiarism_studio.js?v=414'"></script>
+  <script src="dft_theory.js?v=414"
+    onerror="this.src='/static/dft_theory.js?v=414'"></script>
   <script src="cv_studio.js?v=335"
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
   <script src="dashboard_studio.js?v=381"
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=403" onerror="this.src='/static/app.js?v=403'"></script>
+  <script src="app.js?v=414" onerror="this.src='/static/app.js?v=414'"></script>
   <script src="user_rbac_engine.js?v=403" onerror="this.src='/static/user_rbac_engine.js?v=403'"></script>
   <script src="accessControl.js?v=403" onerror="this.src='/static/accessControl.js?v=403'"></script>
   <script src="user_manager_pro.js?v=391" onerror="this.src='/static/user_manager_pro.js?v=391'"></script>

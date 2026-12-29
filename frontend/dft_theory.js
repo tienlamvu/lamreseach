@@ -3151,7 +3151,7 @@
     const alreadySame = Boolean(
       dftPane && dftPane.classList.contains("active") &&
       _activeLectureId === info.lecId &&
-      document.getElementById("dft-theory-root")?.children.length > 0
+      (document.getElementById("dft-theory-lecture-stage") || document.getElementById("dft-theory-root"))?.children.length > 0
     );
     _activeLectureId = info.lecId;
     if (!alreadySame) {

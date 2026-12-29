@@ -23362,17 +23362,19 @@ function updateEnergyConverter(sourceField) {
 
 function handleXrdSourceChange() {
   const val = document.getElementById("xrd-source").value;
-  document.getElementById("xrd-lambda").value = val;
+  const lamEl = document.getElementById("bragg-xrd-lambda") || document.getElementById("xrd-lambda");
+  if (lamEl) lamEl.value = val;
   updateBragg("twotheta");
 }
 
 function updateBragg(mode) {
-  const lambdaEl = document.getElementById("xrd-lambda");
+  const lambdaEl = document.getElementById("bragg-xrd-lambda") || document.getElementById("xrd-lambda");
   if (!lambdaEl) return;
   const lambda = parseFloat(lambdaEl.value) || 1.54056;
   let twoTheta = parseFloat(document.getElementById("xrd-twotheta").value) || 30.0;
   let dSpacing = parseFloat(document.getElementById("xrd-d").value) || 2.9;
-  const fwhmDeg = parseFloat(document.getElementById("xrd-fwhm").value) || 0.22;
+  const fwhmEl = document.getElementById("bragg-xrd-fwhm") || document.getElementById("xrd-fwhm");
+  const fwhmDeg = parseFloat(fwhmEl?.value) || 0.22;
   const kFactor = parseFloat(document.getElementById("xrd-k").value) || 0.90;
 
   if (mode === "twotheta") {

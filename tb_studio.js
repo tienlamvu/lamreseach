@@ -210,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=413");
+      _worker = new Worker("tb_worker.js?v=414");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -1278,6 +1278,79 @@
     global.TB_PLOTS.redrawAll();
   }
 
+  function importTightBindingJson(filename, parsed) {
+    if (!parsed || typeof parsed !== "object") throw new Error("Empty Tight-Binding JSON.");
+    const M = global.TB_MODELS;
+    // 1. Built-in / parameterized model JSON (including fitted 3-band TNN, Graphene, Silicon, Haldane, etc.)
+    if (parsed.modelId && parsed.modelId !== "custom_crystal" && parsed.params && M.MODELS.some(m => m.id === parsed.modelId)) {
+      selectModel(parsed.modelId, null, { skipSolve: true });
+      Object.assign(STATE.params, parsed.params);
+      if (parsed.pert && typeof parsed.pert === "object") {
+        const prevStrain = STATE.pert.strain;
+        Object.assign(STATE.pert, parsed.pert);
+        STATE.pert.strain = Object.assign({ exx: 0, eyy: 0, ezz: 0, exy: 0 }, prevStrain, parsed.pert.strain || {});
+      }
+      if (Array.isArray(parsed.kPath) && parsed.kPath.length >= 2) {
+        STATE.kPath = parsed.kPath.map(p => ({ label: p.label, k: [...p.k] }));
+        const kTick = STATE.kPath.find(t => t.label === "K") || STATE.kPath[0];
+        if (kTick) STATE.inspectKFrac = [...kTick.k];
+      }
+      if (parsed.uploadedCrystal && parsed.uploadedCrystal.struct && parsed.uploadedCrystal.recognition) {
+        STATE.uploadedCrystal = parsed.uploadedCrystal;
+      } else {
+        STATE.uploadedCrystal = null;
+      }
+      try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
+      renderSidebarDynamic();
+      renderRecognizedBanner();
+      renderKpis();
+      renderSubTabStage();
+      scheduleSolve({ immediate: true, includeAll: true });
+      notify(`✓ Restored ${getActiveModelTitle()} from ${filename}`, "success");
+      return;
+    }
+    // 2. Saved Universal Harrison SK custom crystal JSON with full struct metadata
+    if (parsed.customModel && parsed.customModel.struct && parsed.customModel.struct.lattice && parsed.customModel.struct.atoms) {
+      const cm = parsed.customModel;
+      const rebuilt = M.buildCustomModelFromStructure(cm.struct, {
+        cutoff: cm.cutoff, basisMode: cm.basisMode, speciesBasis: cm.speciesBasis,
+        onsiteShift: cm.onsiteShift, skScale: cm.skScale, channelScales: cm.channelScales,
+        tbMethod: cm.tbMethod, recognition: cm.recognition
+      });
+      selectModel("custom_crystal", rebuilt, { skipSolve: true });
+      if (parsed.pert && typeof parsed.pert === "object") {
+        Object.assign(STATE.pert, parsed.pert);
+        STATE.pert.strain = Object.assign({ exx: 0, eyy: 0, ezz: 0, exy: 0 }, parsed.pert.strain || {});
+      }
+      if (Array.isArray(parsed.kPath) && parsed.kPath.length >= 2) {
+        STATE.kPath = parsed.kPath.map(p => ({ label: p.label, k: [...p.k] }));
+      }
+      STATE.uploadedCrystal = parsed.uploadedCrystal || null;
+      try { STATE.compiled = global.TB_PHYSICS.compileModel(buildActiveSpec()); } catch (_) {}
+      renderSidebarDynamic();
+      renderRecognizedBanner();
+      renderKpis();
+      renderSubTabStage();
+      scheduleSolve({ immediate: true, includeAll: true });
+      notify(`✓ Restored Custom SK Crystal (${rebuilt.name}) from ${filename}`, "success");
+      return;
+    }
+    // 3. Raw spec Tight-Binding JSON (e.g. Wannier90 or external TB spec)
+    if (parsed.spec && parsed.spec.lattice && parsed.spec.sites) {
+      STATE.uploadedCrystal = null;
+      renderRecognizedBanner();
+      selectModel("custom_crystal", {
+        id: "custom_crystal", kind: "wannier90", numWann: parsed.spec.sites.reduce((a, s) => a + (s.orbitals?.length || 1), 0),
+        nrpts: (parsed.spec.hoppings || []).length,
+        name: parsed.name || filename.replace(/\.json$/i, ""),
+        dim: parsed.spec.dim || 2, kPath: parsed.kPath || M.KPATHS.hex2d_valley, spec: parsed.spec
+      });
+      notify(`✓ Imported Tight-Binding JSON: ${filename}`, "success");
+      return;
+    }
+    throw new Error("Unrecognized Tight-Binding JSON schema.");
+  }
+
   function bindGlobalShellEvents() {
     document.getElementById("tb-sb-tab-models")?.addEventListener("click", () => switchSidebarMode("models"));
     document.getElementById("tb-sb-tab-pert")?.addEventListener("click", () => switchSidebarMode("pert"));
@@ -1427,18 +1500,16 @@
           const lowName = f.name.toLowerCase();
           if (lowName.endsWith("_hr.dat") || lowName.endsWith(".dat") && /wannier/i.test(rawTxt.slice(0, 200))) {
             const w90 = global.TB_MODELS.parseWannier90HR(f.name, rawTxt);
+            STATE.uploadedCrystal = null;
+            renderRecognizedBanner();
             selectModel("custom_crystal", w90);
             switchSubTab("bands");
             notify(`Loaded Wannier90 Hamiltonian ${f.name} (${w90.numWann} Wannier functions, ${w90.nrpts} R-points).`, "success");
             return;
           }
           if (lowName.endsWith(".json")) {
-            const parsed = JSON.parse(rawTxt);
-            if (parsed.spec && parsed.spec.lattice && parsed.spec.sites) {
-              selectModel("custom_crystal", { id: "custom_crystal", name: parsed.name || f.name.replace(/\.json$/i, ""), dim: parsed.spec.dim || 2, kPath: parsed.kPath || global.TB_MODELS.KPATHS.hex2d_valley, spec: parsed.spec });
-              notify(`Imported Tight-Binding JSON: ${f.name}`, "success");
-              return;
-            }
+            importTightBindingJson(f.name, JSON.parse(rawTxt));
+            return;
           }
           const struct = parseStructureText(f.name, rawTxt);
           activateRecognizedCrystal(struct, { dftKind: lowName.endsWith(".cell") ? "CASTEP" : "Crystal", folderName: f.name.replace(/\.[^.]+$/, ""), targetTab: "builder" });
@@ -1456,23 +1527,7 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result || "{}"));
-          if (parsed.spec && parsed.spec.lattice && parsed.spec.sites) {
-            selectModel("custom_crystal", {
-              id: "custom_crystal", name: parsed.name || f.name.replace(/\.json$/i, ""),
-              dim: parsed.spec.dim || 2, kPath: parsed.kPath || global.TB_MODELS.KPATHS.hex2d_valley, spec: parsed.spec
-            });
-            notify(`Imported Tight-Binding JSON: ${f.name}`, "success");
-          } else if (parsed.modelId && parsed.params) {
-            selectModel(parsed.modelId);
-            Object.assign(STATE.params, parsed.params);
-            if (parsed.pert) Object.assign(STATE.pert, parsed.pert);
-            renderSidebarDynamic();
-            scheduleSolve({ immediate: true, includeAll: true });
-            notify(`Restored model preset from ${f.name}`, "success");
-          } else {
-            throw new Error("Unrecognized Tight-Binding JSON schema.");
-          }
+          importTightBindingJson(f.name, JSON.parse(String(reader.result || "{}")));
         } catch (err) {
           notify(`JSON import error: ${err.message}`, "error");
         }
@@ -1484,7 +1539,19 @@
     document.getElementById("tb-btn-export-json")?.addEventListener("click", () => {
       const payload = {
         schema: "lamresearch-tb-model-v1", modelId: STATE.modelId, name: getActiveModelTitle(),
-        params: STATE.params, pert: STATE.pert, kPath: STATE.kPath, spec: buildActiveSpec()
+        params: STATE.params, pert: STATE.pert, kPath: STATE.kPath,
+        customModel: STATE.modelId === "custom_crystal" && STATE.customModel?.struct ? {
+          struct: STATE.customModel.struct, cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+          speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
+          skScale: STATE.customModel.skScale, channelScales: STATE.customModel.channelScales,
+          tbMethod: STATE.customModel.tbMethod, recognition: STATE.customModel.recognition
+        } : null,
+        uploadedCrystal: STATE.uploadedCrystal ? {
+          struct: STATE.uploadedCrystal.struct, recognition: STATE.uploadedCrystal.recognition,
+          dftKind: STATE.uploadedCrystal.dftKind, folderName: STATE.uploadedCrystal.folderName,
+          activeMethod: STATE.uploadedCrystal.activeMethod
+        } : null,
+        spec: buildActiveSpec()
       };
       global.TB_PLOTS.downloadBlob(JSON.stringify(payload, null, 2), `tb_${STATE.modelId}.json`, "application/json");
       notify("💾 Exported Tight-Binding model JSON.", "success");
@@ -1673,6 +1740,10 @@
 
     const chkSpin = document.getElementById("tb-chk-spinful");
     if (chkSpin) chkSpin.checked = Boolean(STATE.pert.spinful);
+    const selScale = document.getElementById("tb-sel-scaling");
+    if (selScale && STATE.pert.scalingLaw) selScale.value = STATE.pert.scalingLaw;
+    const selGauge = document.getElementById("tb-sel-gauge");
+    if (selGauge && STATE.pert.gauge) selGauge.value = STATE.pert.gauge;
     const setSl = (rId, vId, val, txt) => {
       const r = document.getElementById(rId), v = document.getElementById(vId);
       if (r) r.value = String(val);
@@ -4268,7 +4339,8 @@
     importDftCalculationFolder,
     pullExternalDftBands,
     activateRecognizedCrystal,
-    applyRecognizedTbMethod
+    applyRecognizedTbMethod,
+    importTightBindingJson
   };
   global.initTightBindingTab = initTightBindingTab;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -88,8 +88,8 @@
 
   function _toast(msg, type = "info") {
     if (typeof global.showToast === "function") { global.showToast(msg, type); return; }
-    const el = document.getElementById("tb-status-msg");
-    if (el) { el.textContent = msg; setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 3000); }
+    const el = document.getElementById("tb-status-pill-txt") || document.getElementById("tb-status-msg");
+    if (el) { el.textContent = msg; setTimeout(() => { if (el.textContent === msg) el.textContent = "All 7 Tabs Live • Web Worker Ready"; }, 3000); }
   }
 
   function _fmtCoord(v) {

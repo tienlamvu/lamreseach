@@ -300,8 +300,8 @@
   }
 
   function renderLocalCorpusChips() {
-    const host = document.getElementById("plag-local-corpus-chips");
-    const cnt = document.getElementById("plag-local-count");
+    const host = document.getElementById("plag-local-corpus-list") || document.getElementById("plag-local-corpus-chips");
+    const cnt = document.getElementById("plag-local-corpus-count") || document.getElementById("plag-local-count");
     const matBtn = document.getElementById("btn-run-plag-matrix");
     if (cnt) cnt.textContent = String(PLAG_STATE.localCorpus.length);
     const totalBatchDocs = PLAG_STATE.localCorpus.length + ((document.getElementById("plag-text-input")?.value || "").trim().length > 40 ? 1 : 0);
@@ -1334,7 +1334,7 @@ References
       });
     }
 
-    const dropCorpus = document.getElementById("plag-corpus-drop-zone");
+    const dropCorpus = document.getElementById("plag-local-drop-zone") || document.getElementById("plag-corpus-drop-zone");
     if (dropCorpus) {
       dropCorpus.addEventListener("dragover", (e) => { e.preventDefault(); dropCorpus.classList.add("drag-over"); });
       dropCorpus.addEventListener("dragleave", () => dropCorpus.classList.remove("drag-over"));
@@ -1359,6 +1359,7 @@ References
   global.setPlagNeuralModel = setPlagNeuralModel;
   global.handlePlagTargetFileUpload = handlePlagTargetFileUpload;
   global.handlePlagCorpusFilesUpload = handlePlagCorpusFilesUpload;
+  global.handlePlagLocalCorpusUpload = handlePlagCorpusFilesUpload;
   global.removeLocalCorpusDoc = removeLocalCorpusDoc;
   global.clearLocalCorpusDocs = clearLocalCorpusDocs;
   global.loadScientificPlagDemo = loadScientificPlagDemo;
