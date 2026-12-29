@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T01:09:17.234Z",
+  "exported_at": "2026-12-29T01:11:30.037Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -17698,7 +17698,7 @@
       "public_dashboard": true,
       "public_news": true,
       "public_cv": true,
-      "public_dft_theory": false,
+      "public_dft_theory": true,
       "public_literature": false,
       "computation_xrd": false,
       "computation_castan": false,
@@ -17712,7 +17712,7 @@
       "data_export": false,
       "data_global_sync": false
     },
-    "updatedAtMs": 1798505069692
+    "updatedAtMs": 1798506630431
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
