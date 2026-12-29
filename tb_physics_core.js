@@ -2236,9 +2236,11 @@
       }
     }
 
-    // Direct K vs K' circular dichroism readout for hexagonal / valley materials
-    const kcK = kFracToCart(B, [1 / 3, -1 / 3, 0]);
-    const kcKp = kFracToCart(B, [-1 / 3, 1 / 3, 0]);
+    // Direct K vs K' circular dichroism readout for both 60-deg (1/3,-1/3) and 120-deg (1/3,1/3) hexagonal lattices!
+    const a1Norm = vNorm(compiled.A[0]) || 1, a2Norm = vNorm(compiled.A[1]) || 1;
+    const is120Hex = (vDot(compiled.A[0], compiled.A[1]) / (a1Norm * a2Norm)) < -0.15;
+    const kcK = kFracToCart(B, is120Hex ? [1 / 3, 1 / 3, 0] : [1 / 3, -1 / 3, 0]);
+    const kcKp = kFracToCart(B, is120Hex ? [-1 / 3, -1 / 3, 0] : [-1 / 3, 1 / 3, 0]);
     const etaK = cdEvalAtK(kcK[0], kcK[1]);
     const etaKp = cdEvalAtK(kcKp[0], kcKp[1]);
 

@@ -5,7 +5,7 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=411", "tb_models.js?v=411");
+importScripts("tb_physics_core.js?v=412", "tb_models.js?v=412");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};

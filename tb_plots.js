@@ -1925,16 +1925,25 @@
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
   }
 
+  function getExactExportSize(cv, fallbackW = 640, fallbackH = 385) {
+    const rect = cv ? cv.getBoundingClientRect() : null;
+    const rawW = (rect && rect.width > 10) ? rect.width : (cv?.clientWidth || fallbackW);
+    const rawH = (rect && rect.height > 10) ? rect.height : (cv?.clientHeight || fallbackH);
+    const w = Math.max(240, Math.round(rawW));
+    const h = Math.max(180, Math.round(rawH));
+    // Preserve exact on-screen aspect ratio (never independently clamp width vs height!)
+    return { w, h, ratio: w / h };
+  }
+
   async function copyCanvasHD(canvasId, label = "Tight-Binding Figure") {
     const fn = RENDERERS.get(canvasId);
     const cv = document.getElementById(canvasId);
     if (!fn || !cv) return false;
-    const rect = cv.getBoundingClientRect();
-    const w = Math.max(640, Math.round(rect.width || 760));
-    const h = Math.max(360, Math.round(rect.height || 420));
+    const { w, h, ratio } = getExactExportSize(cv, 640, 385);
     const scale = Math.max(2, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
     const off = document.createElement("canvas");
-    off.width = w * scale; off.height = h * scale;
+    off.width = Math.round(w * scale); off.height = Math.round(h * scale);
+    if (global.TB_PLOTS) global.TB_PLOTS._lastExportDims = { canvasId, w, h, pxW: off.width, pxH: off.height, ratio, pxRatio: off.width / off.height };
     fn(off.getContext("2d"), w, h, scale, true);
     return new Promise(resolve => {
       off.toBlob(async blob => {
@@ -1942,12 +1951,12 @@
         try {
           if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
             await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-            _toast(`📋 Copied ${label} (${scale * 100} DPI PNG) to clipboard!`, "success");
+            _toast(`📋 Copied ${label} (${off.width}×${off.height}, ${scale * 100} DPI PNG) to clipboard!`, "success");
             return resolve(true);
           }
         } catch (_) {}
         downloadBlob(blob, `${label.replace(/[^A-Za-z0-9_-]/g, "_")}_${scale * 100}dpi.png`, "image/png");
-        _toast(`💾 Saved ${label} (${scale * 100} DPI PNG — clipboard unavailable).`, "info");
+        _toast(`💾 Saved ${label} (${off.width}×${off.height}, ${scale * 100} DPI PNG).`, "info");
         resolve(true);
       }, "image/png");
     });
@@ -1960,24 +1969,36 @@
     const scale = Math.max(2, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
     const gap = 16;
     const dims = valid.map(id => {
-      const r = document.getElementById(id).getBoundingClientRect();
-      return { id, w: Math.max(460, Math.round(r.width || 560)), h: Math.max(340, Math.round(r.height || 390)) };
+      const { w, h } = getExactExportSize(document.getElementById(id), 480, 385);
+      return { id, w, h };
     });
     const cols = valid.length >= 4 ? 2 : valid.length;
     const rows = Math.ceil(valid.length / cols);
-    const cellW = Math.max(...dims.map(d => d.w));
-    const cellH = Math.max(...dims.map(d => d.h));
+    const colWidths = new Array(cols).fill(0);
+    const rowHeights = new Array(rows).fill(0);
+    dims.forEach((d, idx) => {
+      const c = idx % cols, r = Math.floor(idx / cols);
+      if (d.w > colWidths[c]) colWidths[c] = d.w;
+      if (d.h > rowHeights[r]) rowHeights[r] = d.h;
+    });
+    const totalW = colWidths.reduce((a, b) => a + b, 0) + (cols - 1) * gap;
+    const totalH = rowHeights.reduce((a, b) => a + b, 0) + (rows - 1) * gap;
     const off = document.createElement("canvas");
-    off.width = (cols * cellW + (cols - 1) * gap) * scale;
-    off.height = (rows * cellH + (rows - 1) * gap) * scale;
+    off.width = Math.round(totalW * scale);
+    off.height = Math.round(totalH * scale);
+    if (global.TB_PLOTS) global.TB_PLOTS._lastExportDims = { canvasId: valid.join("+"), w: totalW, h: totalH, pxW: off.width, pxH: off.height, ratio: totalW / totalH, pxRatio: off.width / off.height, panels: dims };
     const octx = off.getContext("2d");
     octx.fillStyle = "#ffffff"; octx.fillRect(0, 0, off.width, off.height);
     dims.forEach((d, idx) => {
       const c = idx % cols, r = Math.floor(idx / cols);
+      let ox = 0; for (let cc = 0; cc < c; cc++) ox += colWidths[cc] + gap;
+      let oy = 0; for (let rr = 0; rr < r; rr++) oy += rowHeights[rr] + gap;
+      const dx = Math.round((colWidths[c] - d.w) * 0.5);
+      const dy = Math.round((rowHeights[r] - d.h) * 0.5);
       const sub = document.createElement("canvas");
-      sub.width = cellW * scale; sub.height = cellH * scale;
-      RENDERERS.get(d.id)(sub.getContext("2d"), cellW, cellH, scale, true);
-      octx.drawImage(sub, c * (cellW + gap) * scale, r * (cellH + gap) * scale);
+      sub.width = Math.round(d.w * scale); sub.height = Math.round(d.h * scale);
+      RENDERERS.get(d.id)(sub.getContext("2d"), d.w, d.h, scale, true);
+      octx.drawImage(sub, (ox + dx) * scale, (oy + dy) * scale);
     });
     return new Promise(resolve => {
       off.toBlob(async blob => {
@@ -1985,7 +2006,7 @@
         try {
           if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
             await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-            _toast(`📋 Copied Combined ${label} (${scale * 100} DPI) to clipboard!`, "success");
+            _toast(`📋 Copied Combined ${label} (${off.width}×${off.height}, ${scale * 100} DPI) to clipboard!`, "success");
             return resolve(true);
           }
         } catch (_) {}
@@ -2022,15 +2043,14 @@
     const fn = RENDERERS.get(canvasId);
     const cv = document.getElementById(canvasId);
     if (!fn || !cv) return;
-    const rect = cv.getBoundingClientRect();
-    const w = Math.max(720, Math.round(rect.width || 780));
-    const h = Math.max(400, Math.round(rect.height || 440));
+    const { w, h, ratio } = getExactExportSize(cv, 640, 385);
     const scale = Math.max(3, Math.min(6, Number(PLOT_STYLE.dpiScale) || 4));
     const off = document.createElement("canvas");
-    off.width = w * scale; off.height = h * scale;
+    off.width = Math.round(w * scale); off.height = Math.round(h * scale);
+    if (global.TB_PLOTS) global.TB_PLOTS._lastExportDims = { canvasId, w, h, pxW: off.width, pxH: off.height, ratio, pxRatio: off.width / off.height };
     fn(off.getContext("2d"), w, h, scale, true);
     off.toBlob(blob => { if (blob) downloadBlob(blob, filename, "image/png"); }, "image/png");
-    _toast(`💾 Exported ${filename} (${scale * 100} DPI).`, "success");
+    _toast(`💾 Exported ${filename} (${off.width}×${off.height}, ${scale * 100} DPI).`, "success");
   }
 
   function exportCanvasSVG(canvasId, filename = "TB_Figure.svg") {

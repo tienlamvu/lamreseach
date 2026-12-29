@@ -210,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=411");
+      _worker = new Worker("tb_worker.js?v=412");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -2972,7 +2972,7 @@
       "(b) Valley CD Map η(k)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span>η(k) = (|P<sub>+</sub>|² − |P<sub>−</sub>|²) / (|P<sub>+</sub>|² + |P<sub>−</sub>|²) · Red = +100% σ<sub>+</sub>, Blue = −100% σ<sub>−</sub></span>
+        <span title="η(k) = (|P+|² − |P−|²) / (|P+|² + |P−|²) · Red = +100% σ+, Blue = −100% σ−">η(k) = (|P<sub>+</sub>|² − |P<sub>−</sub>|²) / (|P<sub>+</sub>|² + |P<sub>−</sub>|²) · Red = +100% σ<sub>+</sub>, Blue = −100% σ<sub>−</sub></span>
       </div>`,
       `<div class="tb-readout-strip" id="tb-opt-cd-readout"><span>Valley-selective optical selection rule across 1st Brillouin Zone</span></div>`
     );
@@ -3933,8 +3933,8 @@
       "(a) DFT vs TB Overlay",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span style="font-size:11.5px;color:#334155;">${STATE.fitRef ? `<strong>Ref:</strong> ${STATE.fitRef.source === "synthetic" ? fmtMathHtml(STATE.fitRef.label) : esc(STATE.fitRef.label)}` : "Import CASTEP/VASP folder, pull CastAn/VaspAn, or run ±20% test"}</span>
-        <span id="tb-fit-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:700;"></span>
+        <span style="font-size:11.5px;color:#334155;" title="${esc(STATE.fitRef?.label || "Import CASTEP/VASP folder, pull CastAn/VaspAn, or run ±20% test")}">${STATE.fitRef ? `<strong>Ref:</strong> ${STATE.fitRef.source === "synthetic" ? fmtMathHtml(STATE.fitRef.label) : esc(STATE.fitRef.label)}` : "Import CASTEP/VASP folder, pull CastAn/VaspAn, or run ±20% test"}</span>
+        <span id="tb-fit-status" style="margin-left:auto;flex-shrink:0;font-size:11px;color:#0f766e;font-weight:700;"></span>
       </div>`,
       `<div class="tb-readout-strip"><span>Shaded amber window = weighted energy region [E<sub>min</sub>, E<sub>max</sub>] • Box-Zoom • Right-click Copy</span></div>`
     );

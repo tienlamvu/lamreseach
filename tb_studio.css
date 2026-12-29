@@ -377,16 +377,56 @@
   color: #334155;
 }
 
-/* Compact Slider Row inside Plot Cards */
+/* Compact Slider Row inside Plot Cards — Fixed height in 2-col grids so side-by-side canvases align pixel-perfect */
 .tb-card-slider-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 4px 7px;
+  gap: 7px;
+  padding: 4px 4px 6px;
   font-size: 11.5px;
   font-weight: 600;
   color: #334155;
   flex-wrap: wrap;
+  box-sizing: border-box;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 {
+  align-items: stretch;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 > .vaspan-plot-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .vp-card-bar {
+  min-height: 36px;
+  flex-shrink: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-readout-strip {
+  margin-top: auto;
+  min-height: 34px;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 /* Active Quick k-Point & Preset Chips (Tab 1 H(k) + Tab 2 k-Path Editor) */
@@ -623,6 +663,12 @@
     height: 290px;
   }
   #tab-tight-binding .vp-card-bar {
+    flex-wrap: wrap;
+  }
+  #tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row {
+    height: auto;
+    min-height: 34px;
+    max-height: none;
     flex-wrap: wrap;
   }
 }
