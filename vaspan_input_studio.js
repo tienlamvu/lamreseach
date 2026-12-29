@@ -481,6 +481,12 @@
     commitStructure(ds.struct, `✨ Loaded VASP Demo: ${ds.name} (${ds.struct.atoms.length} atoms, E0=${ds.convergence.finalE0.toFixed(4)} eV)`, { fit: true, skipUndo: true });
     updateStatusPill(`Demo Loaded • ${ds.name}`, "#0f766e");
     updateTrajectoryScrubber();
+    if (ds.mae) {
+      const m1 = document.getElementById("vaspan-mae-e001"), m2 = document.getElementById("vaspan-mae-e100"), m3 = document.getElementById("vaspan-mae-nmag");
+      if (m1) m1.value = ds.mae.e001.toFixed(6);
+      if (m2) m2.value = ds.mae.e100.toFixed(6);
+      if (m3) m3.value = String(ds.mae.nMagAtoms || 1);
+    }
     renderRunsSidebar();
     if (STATE.activeStagePane !== "builder" && STATE.activeStagePane !== "input" && global.VASPAN_ANALYSIS) {
       global.VASPAN_ANALYSIS.renderActivePane(STATE.activeStagePane, STATE);
@@ -524,7 +530,12 @@
     }
     const dos = byLow["doscar"] ? P.parseVaspDoscar(byLow["doscar"].text, struct) : null;
     const locpot = byLow["locpot"] ? P.parseVaspGridFile(byLow["locpot"].text, "LOCPOT", efermi) : null;
+    const bader = byLow["acf.dat"] ? P.parseVaspBaderAcf(byLow["acf.dat"].text, struct, STATE.config.xcFamily) : null;
     const chgdiff = (byLow["chgcar"] || byLow["parchg"]) ? P.parseVaspGridFile((byLow["chgcar"] || byLow["parchg"]).text, "CHGCAR", 0) : null;
+    const elf = byLow["elfcar"] ? P.parseVaspGridFile(byLow["elfcar"].text, "ELFCAR", 0) : null;
+    const phonon = byLow["total_dos.dat"]
+      ? P.parsePhonopyDos(byLow["total_dos.dat"].text)
+      : (byLow["outcar"] ? P.parseVaspPhononOutcar(byLow["outcar"].text) : null);
     const aimd = byLow["xdatcar"] ? P.parseVaspXdatcar(byLow["xdatcar"].text, STATE.config.POTIM || 1.0) : null;
     const optics = vr?.optics || out?.optics || null;
 
@@ -551,7 +562,14 @@
       dos,
       optics,
       locpot,
+      bader,
       chgdiff,
+      elf,
+      phonon,
+      eos: STATE.dataset?.eos || null,
+      neb: STATE.dataset?.neb || null,
+      mae: { e001: convergence.finalE0 ?? 0, e100: convergence.finalE0 ?? 0, nMagAtoms: 1 },
+      catalysis: P.buildCatalysisFreeEnergy("oer", 0, 298.15),
       aimd,
       files: rawFiles
     };
@@ -589,8 +607,9 @@
     if (focusFile) {
       const fl = focusFile.toLowerCase();
       if (/^(eigenval|procar|doscar)/.test(fl)) switchStagePane("electronic");
-      else if (/^(locpot)/.test(fl)) switchStagePane("potential");
-      else if (/^(chgcar|parchg)/.test(fl)) switchStagePane("chdiff");
+      else if (/^(locpot|acf\.dat)/.test(fl)) switchStagePane("potential");
+      else if (/^(chgcar|parchg|elfcar)/.test(fl)) switchStagePane("chdiff");
+      else if (/^(total_dos\.dat|band\.yaml|thermal_properties\.yaml)/.test(fl)) switchStagePane("phonon");
       else if (/^(xdatcar)/.test(fl)) switchStagePane("aimd");
       else if (/^(oszicar)/.test(fl)) switchStagePane("convergence");
       else if (/^(incar|kpoints|potcar|outcar|submit)/.test(fl)) {
@@ -1311,11 +1330,11 @@
       mag: eps > 2.5 ? 0.32 * (eps - 2.5) : 0.0,
       phi: basePhi - 0.065 * eps
     }));
-    global.VASPAN_ANALYSIS.renderMultiRunPane(STATE);
+    if (STATE.activeStagePane === "convergence" && global.VASPAN_ANALYSIS) global.VASPAN_ANALYSIS.renderConvEosPane(STATE);
     toast("✨ Populated 5-point Biaxial Strain Series (-4% to +4%)!", "success");
   }
 
-  // ---------- Build Complete CastAn-Matched Shell HTML ----------
+  // ---------- Build Complete CastAn-Matched VASP-Native Shell HTML ----------
   function buildWorkbenchHtml() {
     const plotExportMenu = (cid, fname) => `
       <details class="castep-export-menu">
@@ -1326,6 +1345,24 @@
           <button type="button" onclick="VASPAN_PLOTS.exportPlotCSV('${cid}', '${fname}.csv')"><span>📄 Data CSV</span></button>
         </div>
       </details>`;
+
+    const plotCard = (cid, label, extraCls = "", extraBody = "", cardId = "") => `
+      <div class="vaspan-plot-card"${cardId ? ` id="${cardId}"` : ""}>
+        <div class="vp-card-bar">
+          <span class="vp-card-title">${label}</span>
+          <span id="${cid}-coord-readout" class="vp-coord-readout"></span>
+          <span id="${cid}-zoom-badge" class="vp-zoom-badge" style="display:none;">Zoomed</span>
+          <div class="vp-card-tools">
+            <button type="button" class="vp-mini-btn" onclick="VASPAN_PLOTS.zoomByFactor('${cid}', 0.72)" title="Zoom In (or Drag Box / Ctrl+Wheel)">＋</button>
+            <button type="button" class="vp-mini-btn" onclick="VASPAN_PLOTS.zoomByFactor('${cid}', 1.38)" title="Zoom Out">－</button>
+            <button type="button" class="vp-mini-btn" onclick="VASPAN_PLOTS.resetZoom('${cid}')" title="Reset Zoom (or Double-click)">↺</button>
+            <button type="button" class="vp-mini-btn vp-mini-accent" onclick="VASPAN_PLOTS.copyCanvasHD('${cid}', '${label.replace(/'/g, "")}')" title="Copy High-DPI Image (400–600 DPI PNG)">📋 HD</button>
+            <button type="button" class="vp-mini-btn" onclick="VASPAN_PLOTS.copyPlotDataTSV('${cid}')" title="Copy Numerical Data (TSV — paste into Origin / Excel)">📊 Data</button>
+          </div>
+        </div>
+        <canvas id="${cid}" class="vaspan-plot-canvas ${extraCls}"></canvas>
+        ${extraBody}
+      </div>`;
 
     return `
       <!-- Top CastAn-Matched Studio Header -->
@@ -1342,10 +1379,11 @@
             </span>
           </div>
           <p style="margin:4px 0 0 0; font-size:12.5px; color:#475569;">
-            Full-page local VASP workbench with VESTA-grade 3D builder, reactive 4-file Input Studio
-            (<code>INCAR</code>, <code>POSCAR</code>, <code>KPOINTS</code>, <code>POTCAR</code>), and publication analyzers for
+            Full-page VASP workbench: VESTA-grade 3D builder, reactive 4-file Input Studio
+            (<code>INCAR</code>, <code>POSCAR</code>, <code>KPOINTS</code>, <code>POTCAR</code>), and native VASP analyzers for
             <code>OSZICAR</code>, <code>OUTCAR</code>, <code>EIGENVAL</code>, <code>PROCAR</code>, <code>DOSCAR</code>,
-            <code>vasprun.xml</code>, <code>LOCPOT</code>, <code>CHGCAR</code>, and <code>XDATCAR</code>.
+            <code>vasprun.xml</code>, <code>LOCPOT</code>, <code>ACF.dat</code>, <code>CHGCAR</code>, <code>ELFCAR</code>,
+            Phonopy/DFPT, <code>XDATCAR</code>, and VTST CI-NEB.
           </p>
         </div>
         <div class="castep-header-actions">
@@ -1417,22 +1455,22 @@
 
         <!-- RIGHT MAIN STAGE -->
         <div class="castep-main-stage">
-          <!-- Balanced 2-Row 6+6 Stage Tabs (Identical Aesthetic to CastAn!) -->
+          <!-- Balanced 2-Row 6+6 Authentic VASP-Native Stage Tabs -->
           <div class="castep-stage-tabs castep-stage-tabs-2row">
             <div class="castep-stage-tabs-row">
               <button type="button" class="castep-stage-tab active" data-vpane="builder" onclick="VASPAN_APP.switchStagePane('builder')">🧱 3D View</button>
+              <button type="button" class="castep-stage-tab" data-vpane="convergence" onclick="VASPAN_APP.switchStagePane('convergence')">📉 Conv. &amp; EOS</button>
               <button type="button" class="castep-stage-tab" data-vpane="electronic" onclick="VASPAN_APP.switchStagePane('electronic')">📈 Band &amp; PDOS</button>
-              <button type="button" class="castep-stage-tab" data-vpane="transport" onclick="VASPAN_APP.switchStagePane('transport')">🚀 m* &amp; Spin/Valley</button>
               <button type="button" class="castep-stage-tab" data-vpane="optics" onclick="VASPAN_APP.switchStagePane('optics')">🌈 Optical</button>
-              <button type="button" class="castep-stage-tab" data-vpane="aimd" onclick="VASPAN_APP.switchStagePane('aimd')">🔥 AIMD</button>
-              <button type="button" class="castep-stage-tab" data-vpane="magelastic" onclick="VASPAN_APP.switchStagePane('magelastic')">🧲 Mag &amp; Elastic</button>
+              <button type="button" class="castep-stage-tab" data-vpane="potential" onclick="VASPAN_APP.switchStagePane('potential')">⚡ Potential &amp; Bader</button>
+              <button type="button" class="castep-stage-tab" data-vpane="chdiff" onclick="VASPAN_APP.switchStagePane('chdiff')">🔋 Charge &amp; ELF</button>
             </div>
             <div class="castep-stage-tabs-row">
-              <button type="button" class="castep-stage-tab" data-vpane="potential" onclick="VASPAN_APP.switchStagePane('potential')">⚡ Potential &amp; Polar.</button>
-              <button type="button" class="castep-stage-tab" data-vpane="chdiff" onclick="VASPAN_APP.switchStagePane('chdiff')">🔋 Charge Diff</button>
-              <button type="button" class="castep-stage-tab" data-vpane="convergence" onclick="VASPAN_APP.switchStagePane('convergence')">📉 Conv.</button>
+              <button type="button" class="castep-stage-tab" data-vpane="phonon" onclick="VASPAN_APP.switchStagePane('phonon')">🎵 Phonon &amp; Thermo</button>
+              <button type="button" class="castep-stage-tab" data-vpane="aimd" onclick="VASPAN_APP.switchStagePane('aimd')">🔥 AIMD</button>
+              <button type="button" class="castep-stage-tab" data-vpane="magelastic" onclick="VASPAN_APP.switchStagePane('magelastic')">🧲 Mag, MAE &amp; Elastic</button>
+              <button type="button" class="castep-stage-tab" data-vpane="neb" onclick="VASPAN_APP.switchStagePane('neb')">⛰️ NEB &amp; Catalysis</button>
               <button type="button" class="castep-stage-tab" data-vpane="input" onclick="VASPAN_APP.switchStagePane('input')">⚙️ Input &amp; Files</button>
-              <button type="button" class="castep-stage-tab" data-vpane="multirun" onclick="VASPAN_APP.switchStagePane('multirun')">📊 Multi-Run</button>
               <button type="button" id="vaspan-plot-style-toggle-btn" class="castep-stage-tab castep-stage-tab-fmt" onclick="VASPAN_APP.togglePlotStyleBar()">🎨 Plot Format</button>
             </div>
           </div>
@@ -1939,7 +1977,64 @@
             </div>
           </div>
 
-          <!-- PANE 2: BAND STRUCTURE & DOS / PDOS -->
+          <!-- PANE 2: CONV. & EOS (SCF/Ionic + Birch–Murnaghan EOS + Multi-Run Series) -->
+          <div id="vaspan-pane-convergence" class="castep-stage-pane">
+            <div id="vaspan-conv-summary" class="vaspan-metric-strip"></div>
+            <div class="castep-plot-toolbar castep-plot-dock">
+              <div class="castep-tb-row">
+                <span class="castep-ctrl-pill">
+                  <label class="castep-field-lbl">View:</label>
+                  <select id="vaspan-conv-mode" class="castep-input" style="font-weight:700;" onchange="VASPAN_APP.refreshActivePlot()">
+                    <option value="conv" selected>📉 SCF &amp; Ionic Convergence</option>
+                    <option value="eos">📐 Birch–Murnaghan EOS E(V)</option>
+                    <option value="multirun">📊 Multi-Run Series Comparator</option>
+                  </select>
+                </span>
+                <div class="castep-tb-actions">
+                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-scf-canvas" onclick="['vaspan-scf-canvas','vaspan-ionic-canvas','vaspan-eos-canvas','vaspan-multirun-canvas'].forEach(c=>VASPAN_PLOTS.toggleLegend(c))">🏷️ Legend</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-scf-canvas','vaspan-ionic-canvas','vaspan-eos-canvas','vaspan-multirun-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_APP.copyConvActiveHD()">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_APP.copyConvActiveData()">📋 Copy Data</button>
+                  ${plotExportMenu("vaspan-ionic-canvas", "VASP_Convergence")}
+                </div>
+              </div>
+            </div>
+            <div id="vaspan-conv-sub-conv" class="vaspan-plot-grid-2">
+              ${plotCard("vaspan-scf-canvas", "(a) SCF Convergence")}
+              ${plotCard("vaspan-ionic-canvas", "(b) Ionic Relaxation & Max Force")}
+            </div>
+            <div id="vaspan-conv-sub-eos" class="vaspan-plot-grid-banddos" style="display:none;">
+              ${plotCard("vaspan-eos-canvas", "Birch–Murnaghan 3rd-Order EOS E(V)")}
+              <div class="vaspan-plot-card" style="overflow:auto;">
+                <div class="vp-card-bar"><span class="vp-card-title">📐 Editable VASP E(V) Points (Live Fit)</span></div>
+                <table class="vaspan-data-table">
+                  <thead><tr><th>#</th><th>Volume (Å³)</th><th>Energy E₀ (eV)</th><th>ΔV/V₀</th><th>ΔE (meV)</th></tr></thead>
+                  <tbody id="vaspan-eos-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="vaspan-conv-sub-mr" class="vaspan-plot-grid-2" style="display:none;">
+              <div class="vaspan-plot-card" style="overflow:auto;">
+                <div class="vp-card-bar">
+                  <span class="vp-card-title">📊 Multi-Run Series Table</span>
+                  <div class="vp-card-tools">
+                    <select id="vaspan-mr-prop" class="castep-input-sm" onchange="VASPAN_APP.refreshActivePlot()">
+                      <option value="gap" selected>Band Gap E_g</option><option value="energy">Rel. Energy ΔE</option><option value="mag">Magnetism µ_B</option><option value="phi">Work Func. Φ</option>
+                    </select>
+                    <button type="button" class="vp-mini-btn vp-mini-accent" onclick="VASPAN_APP.loadStrainSeriesDemo()">✨ Demo</button>
+                    <button type="button" class="vp-mini-btn" onclick="VASPAN_APP.clearMultiRuns()">🗑️</button>
+                  </div>
+                </div>
+                <table class="vaspan-data-table">
+                  <thead><tr><th>#</th><th>Run / Folder</th><th>Param</th><th>E₀ (eV)</th><th>ΔE</th><th>E_g</th><th>M</th><th>Φ</th></tr></thead>
+                  <tbody id="vaspan-mr-tbody"></tbody>
+                </table>
+              </div>
+              ${plotCard("vaspan-multirun-canvas", "Multi-Run Trend")}
+            </div>
+          </div>
+
+          <!-- PANE 3: BAND STRUCTURE, PROCAR FAT-BANDS & DOS / PDOS -->
           <div id="vaspan-pane-electronic" class="castep-stage-pane">
             <div id="vaspan-elec-summary" class="vaspan-metric-strip"></div>
             <div class="castep-plot-toolbar castep-plot-dock">
@@ -1954,7 +2049,7 @@
                   <input id="vaspan-elec-emin" type="number" step="0.5" value="-4" class="castep-input-sm" style="width:48px;" oninput="VASPAN_APP.refreshActivePlot()"/>
                   <span>to</span>
                   <input id="vaspan-elec-emax" type="number" step="0.5" value="4" class="castep-input-sm" style="width:48px;" oninput="VASPAN_APP.refreshActivePlot()"/>
-                  <label class="castep-field-lbl">Fat-Band:</label>
+                  <label class="castep-field-lbl">PROCAR:</label>
                   <select id="vaspan-elec-fat" class="castep-input" onchange="VASPAN_APP.refreshActivePlot()">
                     <option value="d" selected>d-orbital</option><option value="p">p-orbital</option><option value="s">s-orbital</option><option value="none">Off</option>
                   </select>
@@ -1965,39 +2060,16 @@
                 </span>
                 <div class="castep-tb-actions">
                   <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-band-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-band-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-dos-canvas')">🏷️ Legend</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoom('vaspan-band-canvas'); VASPAN_PLOTS.resetZoom('vaspan-dos-canvas')">↺ Reset</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-band-canvas', 'VASP_Band_Structure')">📋 Copy HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-band-canvas','vaspan-dos-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-band-canvas','vaspan-dos-canvas'], 'VASP_Band_PDOS')">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.copyPlotDataTSV('vaspan-band-canvas')">📋 Copy Data</button>
                   ${plotExportMenu("vaspan-band-canvas", "VASP_Band_Structure")}
                 </div>
               </div>
             </div>
             <div id="vaspan-elec-grid" class="vaspan-plot-grid-banddos">
-              <div id="vaspan-band-card" class="vaspan-plot-card"><canvas id="vaspan-band-canvas" class="vaspan-plot-canvas tall"></canvas></div>
-              <div id="vaspan-dos-card" class="vaspan-plot-card"><canvas id="vaspan-dos-canvas" class="vaspan-plot-canvas tall"></canvas></div>
-            </div>
-          </div>
-
-          <!-- PANE 3: EFFECTIVE MASS m*, SOC/VALLEY & STONER -->
-          <div id="vaspan-pane-transport" class="castep-stage-pane">
-            <div id="vaspan-transport-summary" class="vaspan-metric-strip"></div>
-            <div class="castep-plot-toolbar castep-plot-dock">
-              <div class="castep-tb-row">
-                <span class="castep-ctrl-pill">
-                  <strong style="font-size:12px;">🚀 Parabolic Effective Mass &amp; Stoner Criterion</strong>
-                  <span class="castep-pill-sep"></span>
-                  <label class="castep-field-lbl">Stoner Parameter I (eV):</label>
-                  <input id="vaspan-stoner-I" type="number" step="0.05" min="0.2" max="2.5" value="0.92" class="castep-input-sm" style="width:58px;" oninput="VASPAN_APP.refreshActivePlot()"/>
-                </span>
-                <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-meff-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-meff-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-stoner-canvas')">🏷️ Legend</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-meff-canvas', 'VASP_Effective_Mass')">📋 Copy HD</button>
-                  ${plotExportMenu("vaspan-meff-canvas", "VASP_Effective_Mass")}
-                </div>
-              </div>
-            </div>
-            <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card"><canvas id="vaspan-meff-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-stoner-canvas" class="vaspan-plot-canvas"></canvas></div>
+              ${plotCard("vaspan-band-canvas", "Band Structure (EIGENVAL / PROCAR)", "tall", "", "vaspan-band-card")}
+              ${plotCard("vaspan-dos-canvas", "Total & Projected DOS (DOSCAR)", "tall", "", "vaspan-dos-card")}
             </div>
           </div>
 
@@ -2016,100 +2088,47 @@
                 </span>
                 <div class="castep-tb-actions">
                   <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-opt-diel-canvas" onclick="['vaspan-opt-diel-canvas','vaspan-opt-abs-canvas','vaspan-opt-nk-canvas','vaspan-opt-re-canvas'].forEach(c=>VASPAN_PLOTS.toggleLegend(c))">🏷️ Legend</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-opt-abs-canvas', 'VASP_Optical_Absorption')">📋 Copy HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-opt-diel-canvas','vaspan-opt-abs-canvas','vaspan-opt-nk-canvas','vaspan-opt-re-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-opt-diel-canvas','vaspan-opt-abs-canvas','vaspan-opt-nk-canvas','vaspan-opt-re-canvas'], 'VASP_Optical_4Panel')">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.copyPlotDataTSV('vaspan-opt-abs-canvas')">📋 Copy Data</button>
                   ${plotExportMenu("vaspan-opt-abs-canvas", "VASP_Optical_Absorption")}
                 </div>
               </div>
             </div>
             <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card"><canvas id="vaspan-opt-diel-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-opt-abs-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-opt-nk-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-opt-re-canvas" class="vaspan-plot-canvas"></canvas></div>
+              ${plotCard("vaspan-opt-diel-canvas", "(a) Dielectric ε₁ & ε₂")}
+              ${plotCard("vaspan-opt-abs-canvas", "(b) Absorption α(ω)")}
+              ${plotCard("vaspan-opt-nk-canvas", "(c) Refractive n & κ")}
+              ${plotCard("vaspan-opt-re-canvas", "(d) Reflectivity R & EELS")}
             </div>
           </div>
 
-          <!-- PANE 5: AIMD TRAJECTORY -->
-          <div id="vaspan-pane-aimd" class="castep-stage-pane">
-            <div id="vaspan-aimd-summary" class="vaspan-metric-strip"></div>
-            <div class="castep-plot-toolbar castep-plot-dock">
-              <div class="castep-tb-row">
-                <span class="castep-ctrl-pill"><strong style="font-size:12px;">🔥 VASP AIMD (XDATCAR / OSZICAR): T(t), MSD, RDF g(r) &amp; COM-Subtracted VDOS</strong></span>
-                <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="VASPAN_APP.switchStagePane('builder'); VASPAN_APP.toggleTrajPlayback()">▶️ Animate in 3D View</button>
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-aimd-te-canvas" onclick="['vaspan-aimd-te-canvas','vaspan-aimd-msd-canvas','vaspan-aimd-rdf-canvas','vaspan-aimd-vdos-canvas'].forEach(c=>VASPAN_PLOTS.toggleLegend(c))">🏷️ Legend</button>
-                  ${plotExportMenu("vaspan-aimd-vdos-canvas", "VASP_AIMD_VDOS")}
-                </div>
-              </div>
-            </div>
-            <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card"><canvas id="vaspan-aimd-te-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-aimd-msd-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-aimd-rdf-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-aimd-vdos-canvas" class="vaspan-plot-canvas"></canvas></div>
-            </div>
-          </div>
-
-          <!-- PANE 6: MAGNETISM & ELASTIC Cij -->
-          <div id="vaspan-pane-magelastic" class="castep-stage-pane">
-            <div id="vaspan-magel-summary" class="vaspan-metric-strip"></div>
-            <div class="castep-plot-toolbar castep-plot-dock">
-              <div class="castep-tb-row">
-                <span class="castep-ctrl-pill"><strong style="font-size:12px;">🧲 OUTCAR Site Magnetism &amp; 6×6 Elastic Stiffness Tensor Cᵢⱼ (Born Stability + VRH)</strong></span>
-                <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-mag-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-mag-canvas')">🏷️ Legend</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-elastic-canvas', 'VASP_Elastic_Cij')">📋 Copy Cᵢⱼ HD</button>
-                  ${plotExportMenu("vaspan-elastic-canvas", "VASP_Elastic_Cij")}
-                </div>
-              </div>
-            </div>
-            <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card">
-                <canvas id="vaspan-mag-canvas" class="vaspan-plot-canvas"></canvas>
-                <div style="max-height:170px;overflow:auto;margin-top:8px;">
-                  <table class="vaspan-data-table"><thead><tr><th>Ion</th><th>Elem</th><th>s</th><th>p</th><th>d</th><th>Total</th></tr></thead><tbody id="vaspan-mag-tbody"></tbody></table>
-                </div>
-              </div>
-              <div class="vaspan-plot-card">
-                <canvas id="vaspan-elastic-canvas" class="vaspan-plot-canvas"></canvas>
-                <div style="margin-top:8px;"><div style="font-size:11.5px;font-weight:800;color:#1e293b;margin-bottom:5px;">Born Mechanical Stability Criteria</div><div id="vaspan-born-list"></div></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- PANE 7: ELECTROSTATIC POTENTIAL (LOCPOT) & BERRY POLARIZATION -->
+          <!-- PANE 5: ELECTROSTATIC POTENTIAL (LOCPOT), BADER CHARGE (ACF.dat) & BERRY POLARIZATION -->
           <div id="vaspan-pane-potential" class="castep-stage-pane">
             <div id="vaspan-pot-summary" class="vaspan-metric-strip"></div>
             <div class="castep-plot-toolbar castep-plot-dock">
               <div class="castep-tb-row">
+                <input type="file" id="vaspan-bader-in" accept=".dat,.txt" style="display:none;" onchange="VASPAN_APP.handleBaderUpload(event)"/>
                 <span class="castep-ctrl-pill">
-                  <strong style="font-size:12px;">⚡ LOCPOT Planar Potential V(z), Work Function Φ &amp; Berry Polarization</strong>
-                  <span class="castep-pill-sep"></span>
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-bader-in').click()">📂 Load ACF.dat (Bader)</button>
                   <label class="castep-chk-lbl"><input id="vaspan-locpot-macro" type="checkbox" checked onchange="VASPAN_APP.refreshActivePlot()"/> Macroscopic Avg</label>
                 </span>
                 <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-locpot-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-locpot-canvas')">🏷️ Legend</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-locpot-canvas', 'VASP_LOCPOT_WorkFunction')">📋 Copy HD</button>
+                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-locpot-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-locpot-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-bader-canvas')">🏷️ Legend</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-locpot-canvas','vaspan-bader-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-locpot-canvas','vaspan-bader-canvas'], 'VASP_LOCPOT_Bader')">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.copyPlotDataTSV('vaspan-bader-canvas')">📋 Copy Bader TSV</button>
                   ${plotExportMenu("vaspan-locpot-canvas", "VASP_LOCPOT")}
                 </div>
               </div>
             </div>
-            <div class="vaspan-plot-grid-banddos">
-              <div class="vaspan-plot-card"><canvas id="vaspan-locpot-canvas" class="vaspan-plot-canvas tall"></canvas></div>
-              <div class="vaspan-plot-card">
-                <div class="vaspan-plot-card-head"><span class="vaspan-plot-card-title">🧭 Berry-Phase Polarization Tensor (LCALCPOL)</span></div>
-                <table class="vaspan-data-table">
-                  <thead><tr><th>Component</th><th>x</th><th>y</th><th>z</th></tr></thead>
-                  <tbody id="vaspan-pol-table-body"></tbody>
-                </table>
-                <div style="margin-top:10px;font-size:11.5px;color:#475569;line-height:1.5;">
-                  Computes Vacuum levels E<sub>vac</sub> on both faces of 2D slabs to resolve asymmetric Janus dipole offsets ΔΦ = Φ<sub>top</sub> − Φ<sub>bot</sub> and intrinsic electric fields E<sub>in</sub> = |ΔΦ| / d<sub>slab</sub>, alongside Berry-phase dipoles parsed from <code>OUTCAR</code>.
-                </div>
-              </div>
+            <div class="vaspan-plot-grid-2">
+              ${plotCard("vaspan-locpot-canvas", "(a) LOCPOT Planar Potential V(z) & Work Function")}
+              ${plotCard("vaspan-bader-canvas", "(b) Henkelman Bader Charge Transfer Δq (ACF.dat)", "", `<div style="max-height:175px;overflow:auto;margin-top:8px;"><table class="vaspan-data-table"><thead><tr><th>Ion</th><th>Elem</th><th>ZVAL</th><th>Bader q</th><th>Δq (e⁻)</th><th>Ox.</th><th>Vol (Å³)</th></tr></thead><tbody id="vaspan-bader-tbody"></tbody></table></div>`)}
             </div>
           </div>
 
-          <!-- PANE 8: CHARGE DENSITY DIFFERENCE Δρ (3-FILE CHGCAR) -->
+          <!-- PANE 6: CHARGE DENSITY DIFFERENCE Δρ (3-FILE CHGCAR) & ELFCAR -->
           <div id="vaspan-pane-chdiff" class="castep-stage-pane">
             <div id="vaspan-chdiff-summary" class="vaspan-metric-strip"></div>
             <div class="castep-plot-toolbar castep-plot-dock">
@@ -2117,54 +2136,146 @@
                 <input type="file" id="vaspan-chg-ab-in" style="display:none;" onchange="VASPAN_APP.handleChdiffPartUpload('ab', event)"/>
                 <input type="file" id="vaspan-chg-a-in" style="display:none;" onchange="VASPAN_APP.handleChdiffPartUpload('a', event)"/>
                 <input type="file" id="vaspan-chg-b-in" style="display:none;" onchange="VASPAN_APP.handleChdiffPartUpload('b', event)"/>
+                <input type="file" id="vaspan-elf-in" style="display:none;" onchange="VASPAN_APP.handleElfUpload(event)"/>
                 <span class="castep-ctrl-pill">
-                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-ab-in').click()">📂 CHGCAR (AB)</button>
-                  <span id="vaspan-chdiff-lbl-ab" style="font-size:10.5px;color:#64748b;">Demo</span>
-                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-a-in').click()">− CHGCAR (A)</button>
-                  <span id="vaspan-chdiff-lbl-a" style="font-size:10.5px;color:#64748b;">opt</span>
-                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-b-in').click()">− CHGCAR (B)</button>
-                  <span id="vaspan-chdiff-lbl-b" style="font-size:10.5px;color:#64748b;">opt</span>
+                  <select id="vaspan-vol-mode" class="castep-input" style="font-weight:700;" onchange="VASPAN_APP.refreshActivePlot()">
+                    <option value="chdiff" selected>🔋 Charge Diff Δρ (CHGCAR)</option>
+                    <option value="elf">🧪 Bonding ELF (ELFCAR)</option>
+                  </select>
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-ab-in').click()">📂 AB</button>
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-a-in').click()">− A</button>
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-chg-b-in').click()">− B</button>
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-elf-in').click()">📂 ELFCAR</button>
                 </span>
                 <span class="castep-ctrl-pill">
                   <label class="castep-field-lbl">Plane:</label>
                   <select id="vaspan-chdiff-plane" class="castep-input" onchange="VASPAN_APP.refreshActivePlot()"><option value="XZ" selected>XZ</option><option value="YZ">YZ</option><option value="XY">XY</option></select>
                   <label class="castep-field-lbl">Pos:</label>
-                  <input id="vaspan-chdiff-slice-pct" type="range" min="0" max="100" value="50" style="width:74px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                  <input id="vaspan-chdiff-slice-pct" type="range" min="0" max="100" value="50" style="width:68px;" oninput="VASPAN_APP.refreshActivePlot()"/>
                   <span id="vaspan-chdiff-slice-lbl" style="font-size:11px;font-weight:700;min-width:34px;display:inline-block;">50%</span>
                 </span>
                 <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="VASPAN_APP.pushChdiffTo3D()">🧊 View 3D Clouds</button>
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-chdiff-1d-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-chdiff-1d-canvas')">🏷️ Legend</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="VASPAN_APP.pushChdiffTo3D()">🧊 3D Clouds</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-chdiff-1d-canvas','vaspan-chdiff-2d-canvas'])">↺ Reset</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-chdiff-1d-canvas','vaspan-chdiff-2d-canvas'], 'VASP_Charge_ELF')">📋 Copy Full HD</button>
                   ${plotExportMenu("vaspan-chdiff-1d-canvas", "VASP_ChargeDiff_1D")}
                 </div>
               </div>
             </div>
             <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card"><canvas id="vaspan-chdiff-1d-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-chdiff-2d-canvas" class="vaspan-plot-canvas"></canvas></div>
+              ${plotCard("vaspan-chdiff-1d-canvas", "(a) 1D Planar Profile")}
+              ${plotCard("vaspan-chdiff-2d-canvas", "(b) 2D Volumetric Slice (Zoomable)")}
             </div>
           </div>
 
-          <!-- PANE 9: SCF & IONIC CONVERGENCE -->
-          <div id="vaspan-pane-convergence" class="castep-stage-pane">
-            <div id="vaspan-conv-summary" class="vaspan-metric-strip"></div>
+          <!-- PANE 7: PHONON DISPERSION, PHONON DOS & HARMONIC THERMODYNAMICS -->
+          <div id="vaspan-pane-phonon" class="castep-stage-pane">
+            <div id="vaspan-phonon-summary" class="vaspan-metric-strip"></div>
             <div class="castep-plot-toolbar castep-plot-dock">
               <div class="castep-tb-row">
-                <span class="castep-ctrl-pill"><strong style="font-size:12px;">📉 OSZICAR / OUTCAR Electronic SCF &amp; Ionic Relaxation Convergence</strong></span>
+                <input type="file" id="vaspan-phonon-in" style="display:none;" onchange="VASPAN_APP.handlePhononUpload(event)"/>
+                <span class="castep-ctrl-pill">
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-phonon-in').click()">📂 Load OUTCAR / Phonopy total_dos.dat</button>
+                  <span style="font-size:11.5px;color:#475569;">DFPT / Finite-Diff Vibrations, ZPE &amp; T·S (for ΔG)</span>
+                </span>
                 <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-scf-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-scf-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-ionic-canvas')">🏷️ Legend</button>
-                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasHD('vaspan-ionic-canvas', 'VASP_Ionic_Convergence')">📋 Copy HD</button>
-                  ${plotExportMenu("vaspan-ionic-canvas", "VASP_Ionic_Convergence")}
+                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-phonon-disp-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-phonon-disp-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-phonon-thermo-canvas')">🏷️ Legend</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-phonon-disp-canvas','vaspan-phonon-thermo-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-phonon-disp-canvas','vaspan-phonon-thermo-canvas'], 'VASP_Phonon_Thermo')">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.copyPlotDataTSV('vaspan-phonon-thermo-canvas')">📋 Copy Thermo TSV</button>
+                  ${plotExportMenu("vaspan-phonon-disp-canvas", "VASP_Phonon_Dispersion")}
                 </div>
               </div>
             </div>
             <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card"><canvas id="vaspan-scf-canvas" class="vaspan-plot-canvas"></canvas></div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-ionic-canvas" class="vaspan-plot-canvas"></canvas></div>
+              ${plotCard("vaspan-phonon-disp-canvas", "(a) Phonon Dispersion / DOS")}
+              ${plotCard("vaspan-phonon-thermo-canvas", "(b) Harmonic Thermodynamics F(T), S(T), C_V(T)")}
             </div>
           </div>
 
-          <!-- PANE 10: REACTIVE 4-FILE VASP INPUT STUDIO & RAW FILES -->
+          <!-- PANE 8: AIMD TRAJECTORY -->
+          <div id="vaspan-pane-aimd" class="castep-stage-pane">
+            <div id="vaspan-aimd-summary" class="vaspan-metric-strip"></div>
+            <div class="castep-plot-toolbar castep-plot-dock">
+              <div class="castep-tb-row">
+                <span class="castep-ctrl-pill"><strong style="font-size:12px;">🔥 VASP AIMD (XDATCAR / OSZICAR): T(t), MSD &amp; Diffusion D, RDF g(r) &amp; VDOS</strong></span>
+                <div class="castep-tb-actions">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="VASPAN_APP.switchStagePane('builder'); VASPAN_APP.toggleTrajPlayback()">▶️ Animate 3D</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-aimd-te-canvas','vaspan-aimd-msd-canvas','vaspan-aimd-rdf-canvas','vaspan-aimd-vdos-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-aimd-te-canvas','vaspan-aimd-msd-canvas','vaspan-aimd-rdf-canvas','vaspan-aimd-vdos-canvas'], 'VASP_AIMD_4Panel')">📋 Copy Full HD</button>
+                  ${plotExportMenu("vaspan-aimd-vdos-canvas", "VASP_AIMD_VDOS")}
+                </div>
+              </div>
+            </div>
+            <div class="vaspan-plot-grid-2">
+              ${plotCard("vaspan-aimd-te-canvas", "(a) Temperature T(t)")}
+              ${plotCard("vaspan-aimd-msd-canvas", "(b) Mean Squared Displacement MSD(t)")}
+              ${plotCard("vaspan-aimd-rdf-canvas", "(c) Radial Distribution g(r)")}
+              ${plotCard("vaspan-aimd-vdos-canvas", "(d) COM-Subtracted VDOS(ω)")}
+            </div>
+          </div>
+
+          <!-- PANE 9: MAGNETISM, SOC MAE & ELASTIC TENSOR Cij -->
+          <div id="vaspan-pane-magelastic" class="castep-stage-pane">
+            <div id="vaspan-magel-summary" class="vaspan-metric-strip"></div>
+            <div class="castep-plot-toolbar castep-plot-dock">
+              <div class="castep-tb-row">
+                <span class="castep-ctrl-pill">
+                  <strong style="font-size:11.5px;">SOC MAE:</strong>
+                  <label class="castep-field-lbl">E[001]:</label><input id="vaspan-mae-e001" type="number" step="0.0001" value="-21.4826" class="castep-input-sm" style="width:76px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                  <label class="castep-field-lbl">E[100]:</label><input id="vaspan-mae-e100" type="number" step="0.0001" value="-21.4825" class="castep-input-sm" style="width:76px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                  <label class="castep-field-lbl">N<sub>mag</sub>:</label><input id="vaspan-mae-nmag" type="number" min="1" value="1" class="castep-input-sm" style="width:40px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                </span>
+                <div class="castep-tb-actions">
+                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-mag-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-mag-canvas')">🏷️ Legend</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoom('vaspan-mag-canvas')">↺ Reset</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-mag-canvas','vaspan-elastic-canvas'], 'VASP_Mag_Elastic')">📋 Copy Full HD</button>
+                  ${plotExportMenu("vaspan-elastic-canvas", "VASP_Elastic_Cij")}
+                </div>
+              </div>
+            </div>
+            <div class="vaspan-plot-grid-2">
+              ${plotCard("vaspan-mag-canvas", "(a) Site-Resolved Magnetic Moments", "", `<div style="max-height:165px;overflow:auto;margin-top:8px;"><table class="vaspan-data-table"><thead><tr><th>Ion</th><th>Elem</th><th>s</th><th>p</th><th>d</th><th>Total</th></tr></thead><tbody id="vaspan-mag-tbody"></tbody></table></div>`)}
+              ${plotCard("vaspan-elastic-canvas", "(b) Elastic Tensor Cᵢⱼ (GPa)", "", `<div style="margin-top:8px;"><div style="font-size:11.5px;font-weight:800;color:#1e293b;margin-bottom:5px;">Born Mechanical Stability Criteria</div><div id="vaspan-born-list"></div></div>`)}
+            </div>
+          </div>
+
+          <!-- PANE 10: VTST CI-NEB DIFFUSION BARRIER & CATALYSIS ΔG DIAGRAM -->
+          <div id="vaspan-pane-neb" class="castep-stage-pane">
+            <div id="vaspan-neb-summary" class="vaspan-metric-strip"></div>
+            <div class="castep-plot-toolbar castep-plot-dock">
+              <div class="castep-tb-row">
+                <input type="file" id="vaspan-neb-in" multiple style="display:none;" onchange="VASPAN_APP.handleNebUpload(event)"/>
+                <span class="castep-ctrl-pill">
+                  <button type="button" class="castep-preset-chip" onclick="document.getElementById('vaspan-neb-in').click()">📂 Load NEB OUTCARs (00..0N)</button>
+                  <span class="castep-pill-sep"></span>
+                  <label class="castep-field-lbl">Catalysis:</label>
+                  <select id="vaspan-cat-pathway" class="castep-input" onchange="VASPAN_APP.refreshActivePlot()">
+                    <option value="oer" selected>OER (4e⁻)</option>
+                    <option value="her">HER (2e⁻)</option>
+                    <option value="orr">ORR (4e⁻)</option>
+                  </select>
+                  <label class="castep-field-lbl">U (V):</label>
+                  <input id="vaspan-cat-U" type="number" step="0.1" min="0" max="2.5" value="0.0" class="castep-input-sm" style="width:52px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                  <label class="castep-field-lbl">T (K):</label>
+                  <input id="vaspan-cat-T" type="number" step="25" min="100" max="800" value="298.15" class="castep-input-sm" style="width:62px;" oninput="VASPAN_APP.refreshActivePlot()"/>
+                </span>
+                <div class="castep-tb-actions">
+                  <button type="button" class="btn btn-outline btn-sm vaspan-legend-btn is-on" data-vaspan-legend="vaspan-neb-canvas" onclick="VASPAN_PLOTS.toggleLegend('vaspan-neb-canvas'); VASPAN_PLOTS.toggleLegend('vaspan-cat-canvas')">🏷️ Legend</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.resetZoomMany(['vaspan-neb-canvas','vaspan-cat-canvas'])">↺ Reset Zoom</button>
+                  <button type="button" class="btn btn-teal btn-sm" onclick="VASPAN_PLOTS.copyCanvasPairHD(['vaspan-neb-canvas','vaspan-cat-canvas'], 'VASP_NEB_Catalysis')">📋 Copy Full HD</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_PLOTS.copyPlotDataTSV('vaspan-neb-canvas')">📋 Copy NEB TSV</button>
+                  ${plotExportMenu("vaspan-neb-canvas", "VASP_CINEB_MEP")}
+                </div>
+              </div>
+            </div>
+            <div class="vaspan-plot-grid-2">
+              ${plotCard("vaspan-neb-canvas", "(a) VTST CI-NEB Activation Barrier")}
+              ${plotCard("vaspan-cat-canvas", "(b) Catalysis Gibbs Free Energy ΔG")}
+            </div>
+          </div>
+
+          <!-- PANE 11: REACTIVE 4-FILE VASP INPUT STUDIO & RAW FILES -->
           <div id="vaspan-pane-input" class="castep-stage-pane">
             <div class="vaspan-input-layout">
               <div>
@@ -2195,39 +2306,6 @@
                 </div>
                 <pre id="vaspan-code-pre" class="vaspan-code-pre"></pre>
               </div>
-            </div>
-          </div>
-
-          <!-- PANE 11: MULTI-RUN SERIES COMPARATOR -->
-          <div id="vaspan-pane-multirun" class="castep-stage-pane">
-            <div class="castep-plot-toolbar castep-plot-dock">
-              <div class="castep-tb-row">
-                <span class="castep-ctrl-pill">
-                  <strong style="font-size:12px;">📊 Multi-Run Series Comparator</strong>
-                  <span class="castep-pill-sep"></span>
-                  <label class="castep-field-lbl">Plot Property:</label>
-                  <select id="vaspan-mr-prop" class="castep-input" onchange="VASPAN_APP.refreshActivePlot()">
-                    <option value="gap" selected>Band Gap E_g (eV)</option>
-                    <option value="energy">Relative Energy ΔE (meV)</option>
-                    <option value="mag">Total Magnetism (µ_B)</option>
-                    <option value="phi">Work Function Φ (eV)</option>
-                  </select>
-                </span>
-                <div class="castep-tb-actions">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="VASPAN_APP.loadStrainSeriesDemo()">✨ Load Strain Series Demo</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="VASPAN_APP.clearMultiRuns()">🗑️ Clear</button>
-                  ${plotExportMenu("vaspan-multirun-canvas", "VASP_MultiRun_Series")}
-                </div>
-              </div>
-            </div>
-            <div class="vaspan-plot-grid-2">
-              <div class="vaspan-plot-card" style="overflow:auto;">
-                <table class="vaspan-data-table">
-                  <thead><tr><th>#</th><th>Run / Folder</th><th>Param</th><th>E<sub>0</sub> (eV)</th><th>ΔE (meV)</th><th>E<sub>g</sub></th><th>M<sub>tot</sub></th><th>Φ</th></tr></thead>
-                  <tbody id="vaspan-mr-tbody"></tbody>
-                </table>
-              </div>
-              <div class="vaspan-plot-card"><canvas id="vaspan-multirun-canvas" class="vaspan-plot-canvas"></canvas></div>
             </div>
           </div>
         </div>
@@ -2561,9 +2639,79 @@
       try { await navigator.clipboard.writeText(getActiveCodeText()); toast(`📋 Copied ${STATE.activeCodeTab}!`, "success"); } catch (_) {}
     },
     updateMultiRunParam: (idx, val) => {
-      if (STATE.multiRuns[idx]) { STATE.multiRuns[idx].paramVal = parseFloat(val) || 0; global.VASPAN_ANALYSIS.renderMultiRunPane(STATE); }
+      if (STATE.multiRuns[idx]) { STATE.multiRuns[idx].paramVal = parseFloat(val) || 0; global.VASPAN_ANALYSIS.renderConvEosPane(STATE); }
     },
-    clearMultiRuns: () => { STATE.multiRuns = []; global.VASPAN_ANALYSIS.renderMultiRunPane(STATE); }
+    clearMultiRuns: () => { STATE.multiRuns = []; global.VASPAN_ANALYSIS.renderConvEosPane(STATE); },
+    copyConvActiveHD: () => {
+      const m = document.getElementById("vaspan-conv-mode")?.value || "conv";
+      if (m === "eos") global.VASPAN_PLOTS.copyCanvasHD("vaspan-eos-canvas", "VASP_Birch_Murnaghan_EOS");
+      else if (m === "multirun") global.VASPAN_PLOTS.copyCanvasHD("vaspan-multirun-canvas", "VASP_MultiRun_Series");
+      else global.VASPAN_PLOTS.copyCanvasPairHD(["vaspan-scf-canvas", "vaspan-ionic-canvas"], "VASP_SCF_Ionic_Convergence");
+    },
+    copyConvActiveData: () => {
+      const m = document.getElementById("vaspan-conv-mode")?.value || "conv";
+      global.VASPAN_PLOTS.copyPlotDataTSV(m === "eos" ? "vaspan-eos-canvas" : (m === "multirun" ? "vaspan-multirun-canvas" : "vaspan-ionic-canvas"));
+    },
+    updateEosPoint: (idx, field, val) => {
+      const pts = STATE.dataset?.eos?.points;
+      if (!pts || !pts[idx]) return;
+      pts[idx][field] = parseFloat(val) || pts[idx][field];
+      const fit = global.VASPAN_PARSERS.fitBirchMurnaghanEOS(pts);
+      if (fit) { STATE.dataset.eos = fit; global.VASPAN_ANALYSIS.renderConvEosPane(STATE); }
+    },
+    handleBaderUpload: async (ev) => {
+      const f = ev?.target?.files?.[0];
+      if (!f) return;
+      const bader = global.VASPAN_PARSERS.parseVaspBaderAcf(await f.text(), STATE.struct, STATE.config.xcFamily);
+      if (!bader) { toast("Could not parse Bader ACF.dat file.", "error"); return; }
+      STATE.dataset.bader = bader;
+      global.VASPAN_ANALYSIS.renderPotentialBaderPane(STATE);
+      toast(`✅ Parsed Bader charges for ${bader.atoms.length} atoms (${f.name})!`, "success");
+      ev.target.value = "";
+    },
+    handleElfUpload: async (ev) => {
+      const f = ev?.target?.files?.[0];
+      if (!f) return;
+      const elf = global.VASPAN_PARSERS.parseVaspGridFile(await f.text(), "ELFCAR", 0);
+      if (!elf) { toast("Could not parse VASP ELFCAR 3D grid.", "error"); return; }
+      STATE.dataset.elf = elf;
+      const sel = document.getElementById("vaspan-vol-mode"); if (sel) sel.value = "elf";
+      global.VASPAN_ANALYSIS.renderChdiffElfPane(STATE);
+      toast(`✅ Loaded ELFCAR (${elf.ngx}×${elf.ngy}×${elf.ngz})!`, "success");
+      ev.target.value = "";
+    },
+    handlePhononUpload: async (ev) => {
+      const f = ev?.target?.files?.[0];
+      if (!f) return;
+      const txt = await f.text();
+      const ph = f.name.toLowerCase().includes("dos") ? global.VASPAN_PARSERS.parsePhonopyDos(txt) : global.VASPAN_PARSERS.parseVaspPhononOutcar(txt);
+      if (!ph) { toast("No VASP vibrational frequencies or Phonopy DOS found in file.", "error"); return; }
+      STATE.dataset.phonon = ph;
+      global.VASPAN_ANALYSIS.renderPhononThermoPane(STATE);
+      toast(`🎵 Parsed phonon frequencies & thermodynamics from ${f.name}!`, "success");
+      ev.target.value = "";
+    },
+    handleNebUpload: async (ev) => {
+      const list = Array.from(ev?.target?.files || []);
+      if (list.length < 3) { toast("Select at least 3 NEB image OUTCAR/OSZICAR files (e.g. 00..0N).", "warning"); return; }
+      list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const imgs = [];
+      for (let i = 0; i < list.length; i++) {
+        const txt = await list[i].text();
+        const out = global.VASPAN_PARSERS.parseVaspOutcar(txt);
+        const osz = global.VASPAN_PARSERS.parseVaspOszicar(txt);
+        const E = out?.ionicEnergies?.length ? out.ionicEnergies[out.ionicEnergies.length - 1] : osz?.finalE0;
+        if (E != null && Number.isFinite(E)) {
+          imgs.push({ label: list[i].name.replace(/\.[^.]+$/, ""), coord: i / (list.length - 1), E, force: out?.maxForces?.[out.maxForces.length - 1] || 0 });
+        }
+      }
+      const neb = global.VASPAN_PARSERS.analyzeNebImages(imgs);
+      if (!neb) { toast("Could not extract final energies from the selected NEB files.", "error"); return; }
+      STATE.dataset.neb = neb;
+      global.VASPAN_ANALYSIS.renderNebCatalysisPane(STATE);
+      toast(`⛰️ Computed CI-NEB barrier Ea = ${neb.forwardEa.toFixed(3)} eV across ${imgs.length} images!`, "success");
+      ev.target.value = "";
+    }
   };
 
   function initVaspAnTab() {

@@ -21,9 +21,11 @@
   const VASP_NAMES = new Set([
     "poscar", "contcar", "incar", "kpoints", "potcar", "oszicar", "outcar",
     "eigenval", "procar", "doscar", "vasprun.xml", "locpot", "chgcar",
-    "chg", "parchg", "elfcar", "xdatcar", "ibzkpt", "pcdat", "report", "submit.sh", "run.sh"
+    "chg", "parchg", "elfcar", "xdatcar", "ibzkpt", "pcdat", "report",
+    "acf.dat", "bcf.dat", "avf.dat", "total_dos.dat", "band.yaml", "thermal_properties.yaml",
+    "submit.sh", "run.sh"
   ]);
-  const VASP_EXT_RE = /\.(vasp|cif|cell|xsd|xyz|xml|sh|slurm|pbs|dat|csv|txt|json)$/i;
+  const VASP_EXT_RE = /\.(vasp|cif|cell|xsd|xyz|xml|yaml|sh|slurm|pbs|dat|csv|txt|json)$/i;
 
   const STATE = {
     roots: [],

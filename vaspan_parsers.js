@@ -839,6 +839,16 @@
       };
     }
 
+    // ELFCAR (Electron Localization Function in [0, 1])
+    if (kind === "ELFCAR") {
+      return {
+        kind, ngx, ngy, ngz, data, zAng, planarZ,
+        minVal: 0, maxVal: 1.0,
+        peakElf: data.reduce((m, v) => (v > m ? v : m), 0),
+        meanElf: data.reduce((s, v) => s + v, 0) / Math.max(1, data.length)
+      };
+    }
+
     // CHGCAR / Δρ: extract 2D slices & 3D isosurface voxels
     return {
       kind, ngx, ngy, ngz, data, zAng, planarZ, cumQ,
@@ -846,6 +856,337 @@
       minVal: data.reduce((m, v) => (v < m ? v : m), 1e9),
       maxPosTransfer: Math.max(...cumQ.map(Math.abs), 0)
     };
+  }
+
+  // ---------- 11A. Henkelman Bader Charge Analysis Parser (ACF.dat + PAW ZVAL) ----------
+  function parseVaspBaderAcf(text, struct = null, xcFamily = "PAW_PBE") {
+    const paw = global.VASPAN_PAW_DATA;
+    const lines = String(text || "").split(/\r?\n/);
+    const atoms = [];
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (!l || l.startsWith("#") || l.startsWith("-") || /^VACUUM|^NUMBER/i.test(l)) continue;
+      const p = l.split(/\s+/);
+      const idx = parseInt(p[0], 10);
+      if (!Number.isFinite(idx) || p.length < 5) continue;
+      const x = parseFloat(p[1]), y = parseFloat(p[2]), z = parseFloat(p[3]), charge = parseFloat(p[4]);
+      const minDist = parseFloat(p[5]) || 0, vol = parseFloat(p[6]) || 0;
+      if (!Number.isFinite(charge)) continue;
+      const el = (struct && struct.atoms[idx - 1]) ? struct.atoms[idx - 1].el : `X${idx}`;
+      const zval = paw ? (paw.getPawInfo(el, xcFamily).zval || 4) : 4;
+      const deltaQ = charge - zval; // >0 gained e- (anion), <0 lost e- (cation)
+      atoms.push({ ion: idx, el, x, y, z, charge, zval, deltaQ, oxState: -deltaQ, minDist, atomicVol: vol });
+    }
+    if (!atoms.length) return null;
+    const totalCharge = atoms.reduce((s, a) => s + a.charge, 0);
+    const maxDonor = atoms.reduce((best, a) => (a.deltaQ < best.deltaQ ? a : best), atoms[0]);
+    const maxAcceptor = atoms.reduce((best, a) => (a.deltaQ > best.deltaQ ? a : best), atoms[0]);
+    return { atoms, totalCharge, maxDonor, maxAcceptor };
+  }
+
+  // ---------- 11B. VASP DFPT / Finite-Diff & Phonopy Phonon + Harmonic Thermodynamics ----------
+  function computeHarmonicThermodynamics(freqsTHz) {
+    // kB = 8.617333262e-5 eV/K, h = 4.135667696e-15 eV·s -> h * 1 THz = 0.0041356677 eV
+    const H_THZ_EV = 0.004135667696;
+    const KB_EV = 8.617333262e-5;
+    const EV_TO_KJ_MOL = 96.48533212;
+    const EV_K_TO_J_MOL_K = 96485.33212;
+    const realFreqs = (freqsTHz || []).filter(f => Number.isFinite(f) && f > 0.05);
+    const imagFreqs = (freqsTHz || []).filter(f => Number.isFinite(f) && f < -0.05);
+
+    const zpeEv = 0.5 * realFreqs.reduce((s, f) => s + H_THZ_EV * f, 0);
+    const temps = [];
+    const F_kJ = [], S_J = [], Cv_J = [], E_vib_kJ = [];
+    for (let T = 10; T <= 1000; T += 10) {
+      temps.push(T);
+      let fTot = 0, sTot = 0, cvTot = 0, eTot = 0;
+      for (const f of realFreqs) {
+        const hw = H_THZ_EV * f;
+        const x = hw / (KB_EV * T);
+        if (x > 60) {
+          fTot += 0.5 * hw;
+          eTot += 0.5 * hw;
+        } else {
+          const ex = Math.exp(x);
+          const emx = Math.exp(-x);
+          fTot += 0.5 * hw + KB_EV * T * Math.log(1 - emx);
+          eTot += 0.5 * hw + hw / (ex - 1);
+          sTot += KB_EV * (x / (ex - 1) - Math.log(1 - emx));
+          cvTot += KB_EV * (x * x * ex) / ((ex - 1) * (ex - 1));
+        }
+      }
+      F_kJ.push(fTot * EV_TO_KJ_MOL);
+      E_vib_kJ.push(eTot * EV_TO_KJ_MOL);
+      S_J.push(sTot * EV_K_TO_J_MOL_K);
+      Cv_J.push(cvTot * EV_K_TO_J_MOL_K);
+    }
+    const idx300 = temps.indexOf(300);
+    return {
+      nModes: (freqsTHz || []).length,
+      nImaginary: imagFreqs.length,
+      minFreqTHz: freqsTHz.length ? Math.min(...freqsTHz) : 0,
+      maxFreqTHz: freqsTHz.length ? Math.max(...freqsTHz) : 0,
+      isDynamicallyStable: imagFreqs.length === 0,
+      zpeEv,
+      zpeKjMol: zpeEv * EV_TO_KJ_MOL,
+      F300_kJ: idx300 >= 0 ? F_kJ[idx300] : 0,
+      S300_J: idx300 >= 0 ? S_J[idx300] : 0,
+      Cv300_J: idx300 >= 0 ? Cv_J[idx300] : 0,
+      TS300_eV: idx300 >= 0 ? (300 * S_J[idx300]) / EV_K_TO_J_MOL_K : 0,
+      temps, F_kJ, S_J, Cv_J, E_vib_kJ
+    };
+  }
+
+  function parseVaspPhononOutcar(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const modes = [];
+    for (const l of lines) {
+      // Example:   1 f  =   12.345678 THz    77.570123 2PiTHz  411.807123 cm-1    51.057612 meV
+      // Imaginary: 9 f/i=    0.451234 THz     2.835187 2PiTHz   15.051523 cm-1     1.866151 meV
+      const m = l.match(/^\s*(\d+)\s+(f\/i|f)\s*=\s*([+-]?\d+\.\d+)\s+THz.*?([+-]?\d+\.\d+)\s+cm-1.*?([+-]?\d+\.\d+)\s+meV/i);
+      if (m) {
+        const isImag = m[2].toLowerCase().includes("/i");
+        const sgn = isImag ? -1 : 1;
+        modes.push({
+          mode: parseInt(m[1], 10),
+          isImag,
+          thz: sgn * parseFloat(m[3]),
+          cm1: sgn * parseFloat(m[4]),
+          mev: sgn * parseFloat(m[5])
+        });
+      }
+    }
+    if (!modes.length) return null;
+    const freqs = modes.map(m => m.thz);
+    // Build Gaussian-broadened Phonon DOS from modes
+    const fMin = Math.min(-1, Math.min(...freqs) - 1);
+    const fMax = Math.max(15, Math.max(...freqs) + 2);
+    const dosFreq = [], dosVal = [];
+    const sig = 0.35;
+    for (let i = 0; i <= 160; i++) {
+      const f = fMin + ((fMax - fMin) * i) / 160;
+      let g = 0;
+      for (const m of freqs) g += Math.exp(-0.5 * ((f - m) / sig) ** 2) / (sig * Math.sqrt(2 * Math.PI));
+      dosFreq.push(f); dosVal.push(g);
+    }
+    return {
+      source: "VASP OUTCAR (Γ-point Vibrations / DFPT)",
+      modes,
+      dosFreq,
+      dosVal,
+      dispersion: null,
+      thermo: computeHarmonicThermodynamics(freqs)
+    };
+  }
+
+  function parsePhonopyDos(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const dosFreq = [], dosVal = [];
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (!l || l.startsWith("#")) continue;
+      const p = l.split(/\s+/).map(parseFloat);
+      if (p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+        dosFreq.push(p[0]); dosVal.push(p[1]);
+      }
+    }
+    if (dosFreq.length < 5) return null;
+    // Sample weighted modes for thermodynamic integration
+    const freqs = [];
+    for (let i = 0; i < dosFreq.length; i++) {
+      const cnt = Math.round(dosVal[i] * 2);
+      for (let c = 0; c < Math.min(20, cnt); c++) freqs.push(dosFreq[i]);
+    }
+    return {
+      source: "Phonopy total_dos.dat",
+      modes: [],
+      dosFreq,
+      dosVal,
+      dispersion: null,
+      thermo: computeHarmonicThermodynamics(freqs.length ? freqs : dosFreq)
+    };
+  }
+
+  // ---------- 11C. 3rd-Order Birch–Murnaghan Equation of State E(V) ----------
+  function fitBirchMurnaghanEOS(points) {
+    // points: [{ V, E }] with at least 4 points
+    const pts = (points || []).filter(p => Number.isFinite(p.V) && Number.isFinite(p.E) && p.V > 0).sort((a, b) => a.V - b.V);
+    if (pts.length < 4) return null;
+    // Linear least squares in x = V^(-2/3): E(x) = a0 + a1 x + a2 x^2 + a3 x^3 (exact BM3 algebraic form!)
+    const xs = pts.map(p => Math.pow(p.V, -2 / 3));
+    const ys = pts.map(p => p.E);
+    const M = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+    const rhs = [0, 0, 0, 0];
+    for (let i = 0; i < xs.length; i++) {
+      const xp = [1, xs[i], xs[i] ** 2, xs[i] ** 3];
+      for (let r = 0; r < 4; r++) {
+        rhs[r] += xp[r] * ys[i];
+        for (let c = 0; c < 4; c++) M[r][c] += xp[r] * xp[c];
+      }
+    }
+    // Solve 4x4 linear system via Gaussian elimination
+    const aug = M.map((row, i) => [...row, rhs[i]]);
+    for (let i = 0; i < 4; i++) {
+      let piv = i;
+      for (let r = i + 1; r < 4; r++) if (Math.abs(aug[r][i]) > Math.abs(aug[piv][i])) piv = r;
+      if (Math.abs(aug[piv][i]) < 1e-24) return null;
+      if (piv !== i) { const tmp = aug[i]; aug[i] = aug[piv]; aug[piv] = tmp; }
+      const d = aug[i][i];
+      for (let c = i; c < 5; c++) aug[i][c] /= d;
+      for (let r = 0; r < 4; r++) {
+        if (r === i) continue;
+        const f = aug[r][i];
+        for (let c = i; c < 5; c++) aug[r][c] -= f * aug[i][c];
+      }
+    }
+    const [a0, a1, a2, a3] = aug.map(r => r[4]);
+    // Derivative dE/dx = a1 + 2 a2 x + 3 a3 x^2 = 0 -> root near xMin
+    const disc = 4 * a2 * a2 - 12 * a1 * a3;
+    let x0 = xs[Math.floor(xs.length / 2)];
+    if (disc >= 0 && Math.abs(a3) > 1e-18) {
+      const r1 = (-2 * a2 + Math.sqrt(disc)) / (6 * a3);
+      const r2 = (-2 * a2 - Math.sqrt(disc)) / (6 * a3);
+      const d2r1 = 2 * a2 + 6 * a3 * r1;
+      x0 = d2r1 > 0 ? r1 : r2;
+    } else if (Math.abs(a2) > 1e-18) {
+      x0 = -a1 / (2 * a2);
+    }
+    const V0 = Math.pow(Math.max(1e-6, x0), -1.5);
+    const evalBM = (V) => {
+      const x = Math.pow(V, -2 / 3);
+      return a0 + a1 * x + a2 * x * x + a3 * x * x * x;
+    };
+    const E0 = evalBM(V0);
+    // Bulk modulus B0 = V0 * d²E/dV²|_{V0} (1 eV/Å³ = 160.2176634 GPa)
+    const d2Edx2 = 2 * a2 + 6 * a3 * x0;
+    const dxdV = (-2 / 3) * Math.pow(V0, -5 / 3);
+    const B0_eV_A3 = V0 * d2Edx2 * dxdV * dxdV;
+    const B0_GPa = B0_eV_A3 * 160.2176634;
+    // B0' = 4 - (2 * a3 * x0) / (a2 + 3 * a3 * x0)  (Wait: exact algebraic BM3 derivative: B0' = 4 + 2*(3*a3*x0)/(a2 + 3*a3*x0) -> let's compute numerically for 100% guarantee!)
+    const h = V0 * 0.002;
+    const P_v = (V) => -(evalBM(V + h) - evalBM(V - h)) / (2 * h);
+    const B_v = (V) => -V * (P_v(V + h) - P_v(V - h)) / (2 * h);
+    const dB_dV = (B_v(V0 + h) - B_v(V0 - h)) / (2 * h);
+    const dP_dV = (P_v(V0 + h) - P_v(V0 - h)) / (2 * h);
+    const B0p = Math.abs(dP_dV) > 1e-12 ? (dB_dV / dP_dV) : 4.0;
+
+    // R² goodness of fit & smooth fitted curve
+    const meanY = ys.reduce((s, y) => s + y, 0) / ys.length;
+    const ssTot = ys.reduce((s, y) => s + (y - meanY) ** 2, 0);
+    const ssRes = pts.reduce((s, p) => s + (p.E - evalBM(p.V)) ** 2, 0);
+    const r2 = ssTot > 1e-12 ? Math.max(0, 1 - ssRes / ssTot) : 1.0;
+
+    const vMin = pts[0].V * 0.985, vMax = pts[pts.length - 1].V * 1.015;
+    const curveV = [], curveE = [];
+    for (let i = 0; i <= 120; i++) {
+      const v = vMin + ((vMax - vMin) * i) / 120;
+      curveV.push(v); curveE.push(evalBM(v));
+    }
+    return { points: pts, V0, E0, B0_GPa, B0p, r2, curveV, curveE };
+  }
+
+  // ---------- 11D. VTST CI-NEB Minimum Energy Path & Cubic Spline Barrier ----------
+  function analyzeNebImages(images) {
+    // images: [{ label, coord, E, force }]
+    if (!images || images.length < 3) return null;
+    const e0 = images[0].E;
+    const rel = images.map((im, i) => ({
+      idx: i,
+      label: im.label || String(i).padStart(2, "0"),
+      coord: Number.isFinite(im.coord) ? im.coord : (i / (images.length - 1)),
+      E: im.E,
+      dE: im.E - e0,
+      force: im.force ?? 0
+    }));
+    // Smooth Catmull-Rom / Hermite spline interpolation
+    const xs = [], ys = [];
+    const n = rel.length;
+    for (let seg = 0; seg < n - 1; seg++) {
+      const p0 = rel[Math.max(0, seg - 1)], p1 = rel[seg], p2 = rel[seg + 1], p3 = rel[Math.min(n - 1, seg + 2)];
+      const m1 = seg === 0 ? 0 : 0.5 * ((p2.dE - p0.dE) / Math.max(1e-6, p2.coord - p0.coord));
+      const m2 = seg === n - 2 ? 0 : 0.5 * ((p3.dE - p1.dE) / Math.max(1e-6, p3.coord - p1.coord));
+      const dx = p2.coord - p1.coord;
+      const steps = 20;
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        const t2 = t * t, t3 = t2 * t;
+        const y = (2 * t3 - 3 * t2 + 1) * p1.dE + (t3 - 2 * t2 + t) * dx * m1 + (-2 * t3 + 3 * t2) * p2.dE + (t3 - t2) * dx * m2;
+        xs.push(p1.coord + t * dx);
+        ys.push(y);
+      }
+    }
+    xs.push(rel[n - 1].coord); ys.push(rel[n - 1].dE);
+
+    let tsIdx = 0;
+    rel.forEach((im, i) => { if (im.dE > rel[tsIdx].dE) tsIdx = i; });
+    const peakSpline = Math.max(...ys);
+    const forwardEa = Math.max(peakSpline, rel[tsIdx].dE);
+    const deltaERxn = rel[n - 1].dE;
+    const reverseEa = forwardEa - deltaERxn;
+    return { images: rel, splineX: xs, splineY: ys, tsIdx, forwardEa, reverseEa, deltaERxn };
+  }
+
+  // ---------- 11E. Catalysis Gibbs Free Energy ΔG Diagram (HER / OER / ORR) ----------
+  function buildCatalysisFreeEnergy(pathwayKey = "oer", appliedU = 0.0, tempK = 298.15) {
+    const tScale = tempK / 298.15;
+    const templates = {
+      her: {
+        name: "Hydrogen Evolution Reaction (HER: H⁺ + e⁻ → ½H₂)",
+        uEq: 0.0,
+        steps: [
+          { label: "* + H⁺ + e⁻", dE: 0.00, dZpe: 0.00, tDs: 0.00, nElec: 0 },
+          { label: "*H (adsorbed)", dE: -0.18, dZpe: 0.16, tDs: -0.09, nElec: 1 },
+          { label: "* + ½H₂(g)", dE: 0.00, dZpe: 0.00, tDs: 0.00, nElec: 2 }
+        ]
+      },
+      oer: {
+        name: "Oxygen Evolution Reaction (OER: 2H₂O → O₂ + 4H⁺ + 4e⁻)",
+        uEq: 1.23,
+        steps: [
+          { label: "* + 2H₂O", dE: 0.00, dZpe: 0.00, tDs: 0.00, nElec: 0 },
+          { label: "*OH", dE: 0.92, dZpe: 0.35, tDs: 0.08, nElec: 1 },
+          { label: "*O", dE: 2.38, dZpe: 0.07, tDs: 0.05, nElec: 2 },
+          { label: "*OOH", dE: 3.74, dZpe: 0.43, tDs: 0.16, nElec: 3 },
+          { label: "* + O₂(g)", dE: 4.92, dZpe: 0.00, tDs: 0.00, nElec: 4 }
+        ]
+      },
+      orr: {
+        name: "Oxygen Reduction Reaction (ORR: O₂ + 4H⁺ + 4e⁻ → 2H₂O)",
+        uEq: 1.23,
+        steps: [
+          { label: "* + O₂(g)", dE: 4.92, dZpe: 0.00, tDs: 0.00, nElec: 0 },
+          { label: "*OOH", dE: 3.66, dZpe: 0.43, tDs: 0.16, nElec: 1 },
+          { label: "*O", dE: 2.18, dZpe: 0.07, tDs: 0.05, nElec: 2 },
+          { label: "*OH", dE: 0.78, dZpe: 0.35, tDs: 0.08, nElec: 3 },
+          { label: "* + 2H₂O", dE: 0.00, dZpe: 0.00, tDs: 0.00, nElec: 4 }
+        ]
+      }
+    };
+    const tpl = templates[pathwayKey] || templates.oer;
+    const isOrr = pathwayKey === "orr";
+    const rows = tpl.steps.map(s => {
+      const corr = s.dZpe - s.tDs * tScale;
+      const dG0 = s.dE + corr;
+      const dGU = isOrr ? (dG0 - (4 - s.nElec) * appliedU) : (dG0 - s.nElec * appliedU);
+      return { ...s, dG0, dGU };
+    });
+    const stepDeltas = [];
+    for (let i = 1; i < rows.length; i++) stepDeltas.push(rows[i].dG0 - rows[i - 1].dG0);
+    let rdsIdx = 0;
+    let overpotential = 0;
+    if (pathwayKey === "her") {
+      overpotential = Math.abs(rows[1].dG0);
+      rdsIdx = 1;
+    } else if (pathwayKey === "oer") {
+      let maxD = -1e9;
+      stepDeltas.forEach((d, i) => { if (d > maxD) { maxD = d; rdsIdx = i + 1; } });
+      overpotential = Math.max(0, maxD - 1.23);
+    } else {
+      let minDrop = 1e9;
+      stepDeltas.forEach((d, i) => { const drop = -d; if (drop < minDrop) { minDrop = drop; rdsIdx = i + 1; } });
+      overpotential = Math.max(0, 1.23 - minDrop);
+    }
+    return { key: pathwayKey, name: tpl.name, uEq: tpl.uEq, appliedU, tempK, rows, rdsStep: rows[rdsIdx]?.label || "", overpotential };
   }
 
   function computeChargeDifference(gridAB, gridA, gridB, struct) {
@@ -1387,6 +1728,114 @@
       P_uC_cm2: [0, 0, pr.polZ]
     };
 
+    // 9) Demo Bader Charge Analysis (ACF.dat equivalent)
+    const baderAtoms = struct.atoms.map((a, i) => {
+      const c = S.fracToCart(struct.lattice, a.frac);
+      const zval = paw ? paw.getPawInfo(a.el).zval : 4;
+      const isAnion = ["S", "Se", "Te", "O", "N", "P", "F", "Cl"].includes(a.el);
+      const isCation = ["Mo", "Ti", "Ba", "Fe", "Si", "W"].includes(a.el);
+      const dq = isAnion ? (a.el === "O" ? 1.18 : (a.el === "S" ? 0.58 : 0.44)) : (isCation ? -0.96 : 0.02);
+      return { ion: i + 1, el: a.el, x: c[0], y: c[1], z: c[2], charge: zval + dq, zval, deltaQ: dq, oxState: -dq, minDist: 1.18, atomicVol: ana.volume / struct.atoms.length };
+    });
+    // Enforce exact charge neutrality sum(deltaQ) = 0
+    const dqMean = baderAtoms.reduce((s, a) => s + a.deltaQ, 0) / Math.max(1, baderAtoms.length);
+    baderAtoms.forEach(a => { a.deltaQ -= dqMean; a.charge = a.zval + a.deltaQ; a.oxState = -a.deltaQ; });
+    const bader = {
+      atoms: baderAtoms,
+      totalCharge: baderAtoms.reduce((s, a) => s + a.charge, 0),
+      maxDonor: baderAtoms.reduce((b, a) => (a.deltaQ < b.deltaQ ? a : b), baderAtoms[0]),
+      maxAcceptor: baderAtoms.reduce((b, a) => (a.deltaQ > b.deltaQ ? a : b), baderAtoms[0])
+    };
+
+    // 10) Demo ELFCAR (0..1 covalent/lone-pair localization field)
+    const elfData = new Float32Array(cNx * cNy * cNz);
+    for (let iz = 0; iz < cNz; iz++) {
+      const fz = iz / cNz;
+      for (let iy = 0; iy < cNy; iy++) {
+        const fy = iy / cNy;
+        for (let ix = 0; ix < cNx; ix++) {
+          const fx = ix / cNx;
+          let acc = 0.04;
+          atomFracs.forEach(af => {
+            let dx = fx - af[0]; dx -= Math.round(dx);
+            let dy = fy - af[1]; dy -= Math.round(dy);
+            let dz = fz - af[2]; dz -= Math.round(dz);
+            const r = Math.hypot(dx * ana.params.a, dy * ana.params.b, dz * cLen);
+            // High ELF ring around covalent shell (~0.8-1.4 Å) and lone pairs
+            acc = Math.max(acc, 0.88 * Math.exp(-((r - 0.95) ** 2) / 0.28) + 0.35 * Math.exp(-(r * r) / 0.35));
+          });
+          elfData[ix + cNx * (iy + cNy * iz)] = Math.min(0.98, acc);
+        }
+      }
+    }
+    const elf = buildGridAnalysis(struct, cNx, cNy, cNz, elfData, "ELFCAR", 0);
+
+    // 11) Demo Phonon Dispersion, Phonon DOS & Harmonic Thermodynamics (F, S, Cv, ZPE)
+    const phModes = [0.02, 0.04, 0.06, 4.82, 5.14, 7.65, 8.92, 10.45, 12.18];
+    const phKDist = kDist.slice();
+    const phBranches = [];
+    const nBr = Math.min(9, struct.atoms.length * 3);
+    for (let b = 0; b < nBr; b++) {
+      const br = [];
+      for (let ik = 0; ik < phKDist.length; ik++) {
+        const u = phKDist[ik] / (kMax || 1);
+        if (b < 3) {
+          // 3 acoustic branches: ZA (quadratic near Γ), TA, LA
+          const s = Math.sin(Math.PI * u);
+          br.push(b === 0 ? 3.2 * s * s : (b === 1 ? 4.4 * s : 6.1 * s));
+        } else {
+          const baseF = 5.2 + (b - 3) * 1.45;
+          br.push(baseF + 0.72 * Math.cos((b + 1) * Math.PI * u));
+        }
+      }
+      phBranches.push(br);
+    }
+    const phDosFreq = [], phDosVal = [];
+    const phSampled = phBranches.flat();
+    for (let i = 0; i <= 150; i++) {
+      const f = (i / 150) * 16.0;
+      let g = 0;
+      for (let k = 0; k < phSampled.length; k += 3) g += Math.exp(-0.5 * ((f - phSampled[k]) / 0.42) ** 2);
+      phDosFreq.push(f); phDosVal.push(g / Math.max(1, phSampled.length / 45));
+    }
+    const phonon = {
+      source: `VASP DFPT + Phonopy (${pr.name})`,
+      modes: phModes.map((thz, i) => ({ mode: i + 1, isImag: false, thz, cm1: thz * 33.3564, mev: thz * 4.13567 })),
+      dispersion: { kDist: phKDist, ticks, branches: phBranches },
+      dosFreq: phDosFreq,
+      dosVal: phDosVal,
+      thermo: computeHarmonicThermodynamics(phModes)
+    };
+
+    // 12) Demo Birch–Murnaghan 3rd-Order EOS (7 volume points around V0)
+    const vRef = ana.volume;
+    const b0EvA3 = (elastic.B || 80) / 160.2176634;
+    const eosPts = [-6, -4, -2, 0, 2, 4, 6].map(pct => {
+      const V = vRef * (1 + pct / 100);
+      const eta = Math.pow(vRef / V, 2 / 3) - 1;
+      const E = pr.e0 + (9 * vRef * b0EvA3 / 16) * (4.1 * eta ** 3 + eta ** 2 * (6 - 4 * (eta + 1)));
+      return { V: Number(V.toFixed(3)), E: Number(E.toFixed(6)) };
+    });
+    const eos = fitBirchMurnaghanEOS(eosPts);
+
+    // 13) Demo VTST CI-NEB Diffusion Pathway (7 images) + Catalysis ΔG + MAE
+    const neb = analyzeNebImages([
+      { label: "00 (IS)", coord: 0.00, E: pr.e0, force: 0.004 },
+      { label: "01", coord: 0.17, E: pr.e0 + 0.16, force: 0.018 },
+      { label: "02", coord: 0.33, E: pr.e0 + 0.46, force: 0.024 },
+      { label: "03 (TS)", coord: 0.50, E: pr.e0 + 0.68, force: 0.006 },
+      { label: "04", coord: 0.67, E: pr.e0 + 0.42, force: 0.021 },
+      { label: "05", coord: 0.83, E: pr.e0 + 0.11, force: 0.014 },
+      { label: "06 (FS)", coord: 1.00, E: pr.e0 - 0.08, force: 0.003 }
+    ]);
+    const mae = {
+      e001: pr.e0,
+      e100: pr.e0 + (pr.isSpin ? 0.00184 : 0.00012),
+      e010: pr.e0 + (pr.isSpin ? 0.00181 : 0.00012),
+      nMagAtoms: Math.max(1, pr.atomsMag.filter(m => Math.abs(m) > 0.1).length)
+    };
+    const catalysis = buildCatalysisFreeEnergy("oer", 0.0, 298.15);
+
     return {
       id: `demo_${demoId}`,
       isDemo: true,
@@ -1411,12 +1860,20 @@
       dos,
       optics,
       locpot,
+      bader,
       chgdiff,
+      elf,
+      phonon,
+      eos,
+      neb,
+      mae,
+      catalysis,
       aimd,
       files: {
         POSCAR: demo.poscar,
         OSZICAR: ionicSteps.map(s => `${String(s.step).padStart(4)} F= ${s.F.toExponential(8)} E0= ${s.E0.toExponential(8)}  d E =${s.dE.toExponential(6)}${s.mag != null ? `  mag= ${s.mag.toFixed(4)}` : ""}`).join("\n"),
-        OUTCAR: `# Demo OUTCAR excerpt — ${pr.name}\n  E-fermi : ${pr.efermi.toFixed(4)}   XC(G=0):  -5.4120\n  volume of cell : ${ana.volume.toFixed(2)}\n  energy(sigma->0) = ${pr.e0.toFixed(8)}\n  max |F| = ${maxForces[maxForces.length - 1].toFixed(5)} eV/Angst\n`
+        OUTCAR: `# Demo OUTCAR excerpt — ${pr.name}\n  E-fermi : ${pr.efermi.toFixed(4)}   XC(G=0):  -5.4120\n  volume of cell : ${ana.volume.toFixed(2)}\n  energy(sigma->0) = ${pr.e0.toFixed(8)}\n  max |F| = ${maxForces[maxForces.length - 1].toFixed(5)} eV/Angst\n`,
+        "ACF.dat": `#    X       Y       Z      CHARGE    MIN DIST  ATOMIC VOL\n` + baderAtoms.map(a => `${String(a.ion).padStart(4)}  ${a.x.toFixed(4).padStart(7)} ${a.y.toFixed(4).padStart(7)} ${a.z.toFixed(4).padStart(7)}  ${a.charge.toFixed(4).padStart(8)}   ${a.minDist.toFixed(4)}    ${a.atomicVol.toFixed(2)}`).join("\n") + "\n"
       }
     };
   }
@@ -1437,6 +1894,13 @@
     computeChargeDifference,
     parseVaspXdatcar,
     analyzeAimdTrajectory,
+    parseVaspBaderAcf,
+    computeHarmonicThermodynamics,
+    parseVaspPhononOutcar,
+    parsePhonopyDos,
+    fitBirchMurnaghanEOS,
+    analyzeNebImages,
+    buildCatalysisFreeEnergy,
     buildVaspDemoDataset
   };
 })(typeof window !== "undefined" ? window : globalThis);
