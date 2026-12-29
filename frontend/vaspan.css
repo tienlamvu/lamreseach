@@ -1,368 +1,218 @@
 /* ============================================================================
-   VaspAn — VASP DFT Input Studio, 3D Structure Workbench & Post-Processing
-   Warm Ivory / Terracotta Academic Editorial Styling (v393)
-   Clean normal/sentence-case labels, responsive desktop & mobile parity.
+   VaspAn — CastAn-Matched VASP DFT Workbench Styles (v394)
+   Reuses CastAn .castep-* and .vesta-* design system for 100% visual unity,
+   plus scoped VaspAn layout, Input Studio, Pre-Flight Linter, and Plot panels.
    ============================================================================ */
 
-.vaspan-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Top Header & Action Strip */
-.vaspan-hero-bar {
-  background: linear-gradient(135deg, #fffdf9 0%, #faf3e8 100%);
-  border: 1px solid var(--border-color);
-  border-top: 3px solid var(--primary);
-  border-radius: 12px;
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.vaspan-hero-brand {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+#tab-vaspan {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
   min-width: 0;
-}
-.vaspan-hero-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.vaspan-hero-title {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--text-main);
-  margin: 0;
-}
-.vaspan-phase-pill {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--primary-deep);
-  background: var(--primary-tint);
-  border: 1px solid var(--primary-border);
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-.vaspan-hero-sub {
-  font-size: 12.2px;
-  color: var(--text-muted);
-}
-.vaspan-hero-actions {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
+  box-sizing: border-box !important;
 }
 
-/* Top 8-Tab Sub-Navigation Strip */
-.vaspan-subtabs-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  padding: 6px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 11px;
+#tab-vaspan fieldset legend {
+  white-space: normal !important;
+  max-width: 100% !important;
+  line-height: 1.25 !important;
 }
-.vaspan-subtab-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
+
+/* Warm terracotta VASP studio badge */
+.vaspan-badge-logo {
+  background: linear-gradient(135deg, #9a3412, #c2410c) !important;
+  color: #ffffff !important;
+}
+
+/* Tree dot indicator for folders containing VASP files */
+.vaspan-tree-vasp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97706;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+/* Runs & Demos Sidebar Cards */
+.vaspan-run-card {
+  border: 1px solid #e7ded4;
   border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12.2px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.14s ease;
-}
-.vaspan-subtab-btn:hover {
-  background: var(--bg-subtle);
-  color: var(--text-main);
-}
-.vaspan-subtab-btn.active {
-  background: var(--primary);
-  color: #ffffff;
-  border-color: var(--primary);
-  box-shadow: 0 2px 6px rgba(180, 83, 9, 0.22);
-}
-.vaspan-subtab-tag {
-  font-size: 9.8px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(120, 90, 62, 0.12);
-  color: var(--text-muted);
-}
-.vaspan-subtab-btn.active .vaspan-subtab-tag {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-}
-
-/* Main Workspace Shell: Collapsible Project Sidebar + Active Tab Stage */
-.vaspan-body-grid {
-  display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-.vaspan-body-grid.sidebar-collapsed {
-  grid-template-columns: minmax(0, 1fr);
-}
-.vaspan-body-grid.sidebar-collapsed .vaspan-project-sidebar {
-  display: none;
-}
-
-.vaspan-project-sidebar {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  position: sticky;
-  top: 12px;
-  min-width: 0;
-  overflow: hidden;
-}
-.vaspan-project-sidebar .btn {
-  max-width: 100%;
-  white-space: normal;
-  line-height: 1.3;
-  height: auto;
-  min-height: 32px;
-  word-break: break-word;
-}
-.vaspan-sb-section {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border-color);
-}
-.vaspan-sb-section:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-.vaspan-sb-heading {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-main);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.vaspan-dropzone {
-  border: 1.5px dashed var(--border-strong);
-  border-radius: 9px;
-  background: var(--bg-subtle);
-  padding: 11px 10px;
-  text-align: center;
+  background: #ffffff;
+  padding: 8px 10px;
+  margin-bottom: 6px;
   cursor: pointer;
   transition: border-color 0.14s, background 0.14s;
 }
-.vaspan-dropzone:hover,
-.vaspan-dropzone.dragover {
-  border-color: var(--primary);
+.vaspan-run-card:hover {
+  border-color: #c2410c;
   background: #fffbeb;
 }
-.vaspan-drop-title {
+.vaspan-run-card.active {
+  border-color: #9a3412;
+  background: #fff7ed;
+  box-shadow: inset 3px 0 0 #9a3412;
+}
+.vaspan-run-title {
   font-size: 12px;
   font-weight: 700;
-  color: var(--text-main);
+  color: #0f172a;
+  line-height: 1.3;
+  word-break: break-word;
 }
-.vaspan-drop-sub {
-  font-size: 10.6px;
-  color: var(--text-muted);
+.vaspan-run-meta {
+  font-size: 10.8px;
+  color: #64748b;
   margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.vaspan-stage {
+/* Compact 2-Column Plot & Analysis Grids */
+.vaspan-plot-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px;
+}
+.vaspan-plot-grid-banddos {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+}
+.vaspan-plot-grid-1 {
+  padding: 10px;
+}
+
+.vaspan-plot-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-width: 0;
 }
-
-/* Part 1: 3D Crystal Viewer + Structure Engineer Split Card */
-.vaspan-struct-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  gap: 14px;
-  align-items: start;
-}
-.vaspan-panel-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 14px;
-  min-width: 0;
-}
-.vaspan-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-color);
-}
-.vaspan-panel-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-main);
-  margin: 0;
-}
-.vaspan-viewer-toolbar {
+.vaspan-plot-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  margin-bottom: 6px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
 }
-.vaspan-btn-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 2px;
-}
-.vaspan-seg-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11.4px;
-  font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.vaspan-seg-btn.active {
-  background: var(--primary);
-  color: #ffffff;
-}
-.vaspan-canvas-wrap {
-  position: relative;
-  width: 100%;
-  height: 360px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  overflow: hidden;
-  background: #fdfbf7;
-}
-.vaspan-canvas-wrap canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  cursor: grab;
-  touch-action: none;
-}
-.vaspan-canvas-wrap canvas:active {
-  cursor: grabbing;
-}
-.vaspan-canvas-hint {
-  position: absolute;
-  bottom: 8px;
-  right: 10px;
-  font-size: 10.5px;
-  color: var(--text-muted);
-  background: rgba(255, 253, 249, 0.88);
-  border: 1px solid var(--border-color);
-  padding: 2px 7px;
-  border-radius: 6px;
-  pointer-events: none;
-}
-
-/* Crystallography KPI Strip */
-.vaspan-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-}
-.vaspan-kpi-box {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 7px 9px;
-  min-width: 0;
-}
-.vaspan-kpi-lbl {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.vaspan-kpi-val {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text-main);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Atom Click Inspector */
-.vaspan-atom-insp {
-  margin-top: 10px;
-  background: #fffbeb;
-  border: 1px solid #fcd34d;
-  border-radius: 9px;
-  padding: 9px 11px;
+.vaspan-plot-card-title {
   font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.vaspan-plot-canvas {
+  width: 100%;
+  height: 330px;
+  display: block;
+  border-radius: 4px;
+  cursor: crosshair;
+}
+.vaspan-plot-canvas.tall {
+  height: 410px;
 }
 
-/* Structure Engineering Sub-Tabs */
-.vaspan-eng-tabs {
+/* Metric Summary Strip (matches CastAn electronic strip) */
+.vaspan-metric-strip {
   display: flex;
-  gap: 4px;
   flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #fdfbf7;
+  border-bottom: 1px solid #e7ded4;
+}
+.vaspan-metric-pill {
+  background: #ffffff;
+  border: 1px solid #e7ded4;
+  border-radius: 7px;
+  padding: 5px 10px;
+  min-width: 112px;
+  flex: 1 1 120px;
+}
+.vaspan-metric-lbl {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+.vaspan-metric-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-top: 1px;
+}
+
+/* Input Studio Pane inside VaspAn */
+.vaspan-input-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 12px;
+  padding: 10px;
+  align-items: start;
+}
+.vaspan-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 5px;
   margin-bottom: 10px;
 }
-.vaspan-eng-tab {
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-size: 11.4px;
-  font-weight: 600;
-  padding: 5px 9px;
+.vaspan-preset-btn {
+  padding: 6px 8px;
   border-radius: 7px;
+  border: 1px solid #e2d8ce;
+  background: #fffdf9;
+  color: #292524;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  line-height: 1.25;
+}
+.vaspan-preset-btn:hover {
+  border-color: #c2410c;
+  background: #fff7ed;
+}
+.vaspan-preset-btn.active {
+  background: #9a3412;
+  color: #ffffff;
+  border-color: #9a3412;
+}
+
+.vaspan-subtab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e7ded4;
+}
+.vaspan-subtab-btn {
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid #e2d8ce;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
   cursor: pointer;
 }
-.vaspan-eng-tab.active {
-  background: var(--primary-deep);
-  border-color: var(--primary-deep);
+.vaspan-subtab-btn.active {
+  background: #9a3412;
   color: #ffffff;
+  border-color: #9a3412;
 }
-.vaspan-field-grid-2 {
+
+.vaspan-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.vaspan-field-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .vaspan-field {
@@ -372,282 +222,181 @@
   min-width: 0;
 }
 .vaspan-field label {
-  font-size: 11.2px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
 }
 .vaspan-field input,
 .vaspan-field select {
   width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  font-size: 12.5px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: #ffffff;
-  color: var(--text-main);
-}
-.vaspan-chk-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-main);
-  cursor: pointer;
-}
-
-/* Part 2: Reactive 4-File Input Studio Split Pane */
-.vaspan-input-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-  gap: 14px;
-  align-items: start;
-}
-
-/* Workflow Task Preset Chips */
-.vaspan-preset-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.vaspan-preset-chip {
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 5px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-.vaspan-preset-chip:hover {
-  border-color: var(--primary);
-  background: #fffbeb;
-}
-.vaspan-preset-chip.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #ffffff;
-}
-
-/* Settings Category Tabs */
-.vaspan-cat-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding-bottom: 8px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--border-color);
-}
-.vaspan-cat-btn {
-  border: 1px solid var(--border-color);
   background: #ffffff;
-  color: var(--text-secondary);
-  font-size: 11.6px;
-  font-weight: 600;
-  padding: 5px 10px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.vaspan-cat-btn.active {
-  background: var(--primary-tint);
-  border-color: var(--primary);
-  color: var(--primary-deep);
-}
-
-/* PAW Species Table */
-.vaspan-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.vaspan-mini-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11.8px;
-}
-.vaspan-mini-table th,
-.vaspan-mini-table td {
-  padding: 6px 7px;
-  border-bottom: 1px solid var(--border-color);
-  text-align: left;
-  white-space: nowrap;
-}
-.vaspan-mini-table th {
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-weight: 700;
+  color: #0f172a;
 }
 
 /* Pre-Flight VASP Physics Linter */
 .vaspan-linter-box {
-  border-radius: 10px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-}
-.vaspan-linter-box.is-clean {
-  background: #f0fdf4;
-  border-color: #86efac;
-}
-.vaspan-linter-box.has-warn {
-  background: #fffbeb;
-  border-color: #fcd34d;
-}
-.vaspan-linter-box.has-error {
-  background: #fef2f2;
-  border-color: #fca5a5;
+  margin-top: 10px;
+  border: 1px solid #e7ded4;
+  border-radius: 8px;
+  background: #fcfaf7;
+  padding: 8px 10px;
 }
 .vaspan-lint-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 6px;
   margin-top: 6px;
-  font-size: 11.8px;
+  font-size: 11.5px;
+  line-height: 1.4;
 }
-.vaspan-lint-msg {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.38;
+.vaspan-lint-item.error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+.vaspan-lint-item.warn {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+.vaspan-lint-item.ok {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
 }
 
-/* Syntax-Highlighted Line-Numbered Live Code Preview */
+/* Syntax-Highlighted Line-Numbered VASP Code Preview */
 .vaspan-code-shell {
-  border: 1px solid #3c2f26;
-  border-radius: 10px;
+  border: 1px solid #d6cdc2;
+  border-radius: 9px;
   overflow: hidden;
-  background: #1c1714;
-  color: #f5efe6;
+  background: #1e2430;
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
 }
 .vaspan-code-tabs {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   flex-wrap: wrap;
-  padding: 6px 8px;
-  background: #28201b;
-  border-bottom: 1px solid #3c2f26;
-}
-.vaspan-file-tabs {
-  display: flex;
   gap: 4px;
-  flex-wrap: wrap;
+  padding: 6px 8px;
+  background: #141923;
+  border-bottom: 1px solid #2d3748;
+  align-items: center;
 }
-.vaspan-file-tab {
+.vaspan-code-tab {
+  padding: 4px 9px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
-  color: #d6c5b3;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.8px;
-  font-weight: 600;
-  padding: 5px 10px;
-  border-radius: 6px;
   cursor: pointer;
 }
-.vaspan-file-tab:hover {
-  background: rgba(255, 255, 255, 0.07);
-}
-.vaspan-file-tab.active {
-  background: var(--primary);
+.vaspan-code-tab.active {
+  background: #9a3412;
   color: #ffffff;
 }
-.vaspan-code-viewport {
-  max-height: 520px;
-  overflow: auto;
-  padding: 10px 0;
+.vaspan-code-pre {
+  margin: 0;
+  padding: 10px 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.5;
-}
-.vaspan-code-line {
-  display: flex;
-  padding: 0 12px 0 0;
+  max-height: 460px;
+  overflow: auto;
   white-space: pre;
+  color: #e2e8f0;
 }
-.vaspan-code-line:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-.vaspan-ln {
-  width: 40px;
-  flex-shrink: 0;
-  text-align: right;
-  padding-right: 12px;
-  color: #7c6b5c;
+.vaspan-code-ln {
+  display: inline-block;
+  width: 30px;
+  color: #64748b;
   user-select: none;
+  text-align: right;
+  margin-right: 10px;
 }
-.vaspan-tok-comment { color: #8c7a6b; font-style: italic; }
-.vaspan-tok-key { color: #fbbf24; font-weight: 600; }
-.vaspan-tok-bool { color: #34d399; font-weight: 700; }
-.vaspan-tok-num { color: #93c5fd; }
-.vaspan-tok-sym { color: #f472b6; font-weight: 700; }
+.vaspan-tok-key { color: #fbbf24; font-weight: 700; }
+.vaspan-tok-num { color: #7dd3fc; }
+.vaspan-tok-bool { color: #86efac; font-weight: 700; }
+.vaspan-tok-cmt { color: #94a3b8; font-style: italic; }
 
-/* Phase 2 / 3 Preview Cards inside Tabs 2-8 */
-.vaspan-roadmap-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 24px 20px;
-  text-align: center;
+/* Tables in Analysis Panes */
+.vaspan-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.vaspan-data-table th,
+.vaspan-data-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  white-space: nowrap;
+}
+.vaspan-data-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 700;
 }
 
-/* Mobile Responsive Parity (<= 768px) */
-@media (max-width: 1024px) {
-  .vaspan-body-grid,
-  .vaspan-struct-grid,
-  .vaspan-input-split {
-    grid-template-columns: 1fr;
+/* Born Check List */
+.vaspan-born-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  font-size: 11.5px;
+  margin-bottom: 5px;
+}
+.vaspan-born-item.pass {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+.vaspan-born-item.fail {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* Legend toggle active indicator */
+.vaspan-legend-btn.is-on {
+  background: #fff7ed !important;
+  border-color: #c2410c !important;
+  color: #9a3412 !important;
+  font-weight: 700;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1080px) {
+  .vaspan-input-layout,
+  .vaspan-plot-grid-2,
+  .vaspan-plot-grid-banddos {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .vaspan-project-sidebar {
-    position: static;
-  }
 }
-
 @media (max-width: 768px) {
-  .vaspan-hero-bar {
-    padding: 12px;
+  .vaspan-form-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .vaspan-hero-actions {
-    width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
+  .vaspan-plot-canvas {
+    height: 270px;
   }
-  .vaspan-hero-actions > button {
-    width: 100%;
-    min-width: 0;
-    justify-content: center;
-    min-height: 38px;
-    padding: 6px 8px;
-    font-size: 11px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .vaspan-hero-actions > .btn-primary {
-    grid-column: 1 / -1;
-    min-height: 42px;
-    font-size: 12.2px;
-  }
-  .vaspan-kpi-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .vaspan-field-grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .vaspan-canvas-wrap {
-    height: 300px;
-  }
-  .vaspan-code-viewport {
-    max-height: 380px;
+  .vaspan-plot-canvas.tall {
+    height: 310px;
   }
 }

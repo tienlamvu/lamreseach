@@ -1,444 +1,855 @@
 // ============================================================================
-// VaspAn Interactive 3D Crystal Viewer & Inspector (v393)
-// HiDPI Shaded 3D Canvas Engine: Ball-and-Stick, Polyhedral, Space-Filling,
-// Unit Cell Wireframe, Lattice Axes (a,b,c), Ortho/Perspective, Presets,
-// Selective Dynamics Frozen Rings, 3D Magnetic Arrows & Atom Click Picker.
+// VaspAn — CastAn / VESTA-Grade Interactive 3D Crystal Workbench Engine (v394)
+// Exact feature parity with CastAn 3D View + VASP-native superpowers:
+//   • Axis projections (a, b, c, a*, b*, c*, iso), step rotate/pan/zoom, fit
+//   • Tools: Rotate, Marquee Box Select, Pan, Zoom, Distance, Angle, Adsorb, Delete
+//   • Styles: Ball-and-stick, Stick, Space-filling (CPK), Polyhedral, Wireframe
+//   • Boundary modes (Complete / In-Cell / Raw) & fractional range [min..max]
+//   • Overlays: Bonds, Unit Cell Box, Labels, Adsorption Sites, Force Vectors,
+//     Magnetic Spin Arrows (MAGMOM/OUTCAR), Selective Dynamics Rings,
+//     3D Volumetric Δρ Electron Clouds & 2D Slice (CHGCAR)
+//   • High-DPI Copy HD Image & PNG export
 // ============================================================================
 
 (function (global) {
   "use strict";
 
-  class VaspAnCrystalViewer3D {
-    constructor(canvasEl, onSelectAtom) {
-      this.canvas = canvasEl;
-      this.onSelectAtom = onSelectAtom || (() => {});
-      this.struct = null;
-      this.selectedIdx = -1;
-      this.mode = "ball_stick"; // "ball_stick" | "polyhedral" | "space_fill"
-      this.projection = "ortho"; // "ortho" | "persp"
-      this.showCell = true;
-      this.showAxes = true;
-      this.showLabels = true;
-      this.showMagArrows = true;
-      this.tileXY = 1; // 1 = 1x1x1 visual, 2 = 2x2x1 visual tiling
-      this.rotX = -0.35;
-      this.rotY = 0.55;
-      this.zoom = 1.0;
-      this.panX = 0;
-      this.panY = 0;
-      this.magMoments = null; // optional array of [mx, my, mz] or scalar mz per atom
-      this._hitSpheres = [];
-      this._dragging = false;
-      this._panMode = false;
-      this._moved = false;
-      this._lastX = 0;
-      this._lastY = 0;
-      this._bindEvents();
+  function mat3Mul(A, B) {
+    const out = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++)
+        out[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
+    return out;
+  }
+
+  function mat3Vec(M, v) {
+    return [
+      M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2],
+      M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2],
+      M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2]
+    ];
+  }
+
+  function rotAxis(axis, rad) {
+    const c = Math.cos(rad), s = Math.sin(rad), t = 1 - c;
+    const len = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+    const x = axis[0] / len, y = axis[1] / len, z = axis[2] / len;
+    return [
+      [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+      [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+      [t * x * z - s * y, t * y * z + s * x, t * z * z + c]
+    ];
+  }
+
+  function hexToRgb(hex) {
+    const h = String(hex || "#94a3b8").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16) || 0x94a3b8;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function shadeHex(hex, f) {
+    const [r, g, b] = hexToRgb(hex);
+    const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+    return `rgb(${cl(r * f)},${cl(g * f)},${cl(b * f)})`;
+  }
+
+  function brightenHex(hex, a) {
+    const [r, g, b] = hexToRgb(hex);
+    const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+    return `rgb(${cl(r + (255 - r) * a)},${cl(g + (255 - g) * a)},${cl(b + (255 - b) * a)})`;
+  }
+
+  function createViewer3D(canvasEl, callbacks = {}) {
+    const state = {
+      struct: null,
+      rot: mat3Mul(rotAxis([1, 0, 0], -0.45), rotAxis([0, 1, 0], 0.58)),
+      zoom: 1.0,
+      panX: 0,
+      panY: 0,
+      tool: "rotate", // rotate | select | pan | zoom | distance | angle | adsorb | delete
+      style: "ball-stick", // ball-stick | stick | space-fill | polyhedral | wireframe
+      projection: "ortho", // ortho | persp
+      bgTheme: "white", // white | dark
+      showModels: true,
+      boundaryMode: "complete", // complete | in-cell | asymmetric
+      boundary: { xmin: 0, xmax: 1, ymin: 0, ymax: 1, zmin: 0, zmax: 1 },
+      showBonds: true,
+      showBox: true,
+      showLabels: false,
+      showAdsorptionSites: false,
+      showForces: false,
+      showSpins: false,
+      showSelDyn: true,
+      showChdiffIso: false,
+      showChdiffSlice: false,
+      chdiffIso: 0.018,
+      chdiffStyle: "mesh", // mesh | shaded | clouds
+      atomScale: 1.0,
+      bondScale: 0.5,
+      bondFactor: 1.15,
+      bondColorMode: "bicolor", // bicolor | uniform
+      customColors: {},
+      customRadii: {},
+      hiddenElements: {},
+      selectedIndices: new Set(),
+      hoverAtomIdx: -1,
+      magmoms: [],
+      forces: [],
+      adsorptionSites: [],
+      chgdiff: null,
+      measurements: [], // { type: 'distance'|'angle', atoms: [i,j] or [i,j,k], valText }
+      measurePick: [],
+      drag: null,
+      marquee: null,
+      projectedAtoms: [],
+      rafId: 0
+    };
+
+    const S = global.VASPAN_STRUCT;
+    const paw = global.VASPAN_PAW_DATA;
+
+    function getElColor(el) {
+      if (state.customColors[el]) return state.customColors[el];
+      return paw ? paw.getPawInfo(el).color : "#64748b";
     }
 
-    _bindEvents() {
-      if (!this.canvas) return;
-      const c = this.canvas;
-      c.addEventListener("contextmenu", e => e.preventDefault());
-      c.addEventListener("pointerdown", e => {
-        this._dragging = true;
-        this._panMode = (e.button === 2 || e.shiftKey);
-        this._moved = false;
-        this._lastX = e.clientX;
-        this._lastY = e.clientY;
-        try { c.setPointerCapture(e.pointerId); } catch (_) {}
-      });
-      c.addEventListener("pointermove", e => {
-        if (!this._dragging) return;
-        const dx = e.clientX - this._lastX;
-        const dy = e.clientY - this._lastY;
-        if (Math.abs(dx) + Math.abs(dy) > 2) this._moved = true;
-        this._lastX = e.clientX;
-        this._lastY = e.clientY;
-        if (this._panMode) {
-          this.panX += dx;
-          this.panY += dy;
-        } else {
-          this.rotY += dx * 0.0085;
-          this.rotX += dy * 0.0085;
-        }
-        this.render();
-      });
-      c.addEventListener("pointerup", e => {
-        const wasClick = this._dragging && !this._moved;
-        this._dragging = false;
-        if (wasClick) {
-          const rect = c.getBoundingClientRect();
-          this._pickAtom(e.clientX - rect.left, e.clientY - rect.top);
-        }
-      });
-      c.addEventListener("wheel", e => {
-        e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.1 : 0.91;
-        this.zoom = Math.max(0.35, Math.min(4.5, this.zoom * factor));
-        this.render();
-      }, { passive: false });
+    function getElRadius(el) {
+      const base = paw ? paw.getPawInfo(el).covR : 1.25;
+      const mult = state.customRadii[el] != null ? state.customRadii[el] : 1.0;
+      return base * mult;
     }
 
-    setStructure(struct, magMoments = null) {
-      this.struct = struct;
-      this.magMoments = magMoments;
-      if (this.selectedIdx >= (struct?.atoms?.length || 0)) this.selectedIdx = -1;
-      this.render();
-    }
-
-    setCameraPreset(preset) {
-      this.panX = 0;
-      this.panY = 0;
-      if (preset === "a") { this.rotX = 0; this.rotY = -Math.PI / 2; }
-      else if (preset === "b") { this.rotX = 0; this.rotY = 0; }
-      else if (preset === "c") { this.rotX = -Math.PI / 2; this.rotY = 0; }
-      else { this.rotX = -0.35; this.rotY = 0.55; } // iso
-      this.zoom = 1.0;
-      this.render();
-    }
-
-    _pickAtom(mx, my) {
-      // Hit test front-to-back (last drawn = closest)
-      for (let i = this._hitSpheres.length - 1; i >= 0; i--) {
-        const h = this._hitSpheres[i];
-        const dx = mx - h.sx, dy = my - h.sy;
-        if (dx * dx + dy * dy <= (h.sr + 4) * (h.sr + 4)) {
-          this.selectedIdx = h.atomIdx;
-          this.render();
-          this.onSelectAtom(h.atomIdx);
-          return;
-        }
+    function setStructure(struct, opts = {}) {
+      state.struct = struct;
+      if (opts.magmoms) state.magmoms = opts.magmoms;
+      if (opts.forces) state.forces = opts.forces;
+      if (opts.chgdiff !== undefined) state.chgdiff = opts.chgdiff;
+      if (opts.adsorptionSites) state.adsorptionSites = opts.adsorptionSites;
+      if (opts.resetSelection) {
+        state.selectedIndices.clear();
+        state.measurePick = [];
       }
-      this.selectedIdx = -1;
-      this.render();
-      this.onSelectAtom(-1);
+      if (opts.fit) fitToScreen();
+      else scheduleRender();
     }
 
-    _shadeColor(hex, factor) {
-      const m = /^#?([0-9a-f]{6})$/i.exec(hex || "#94a3b8");
-      if (!m) return hex || "#94a3b8";
-      const n = parseInt(m[1], 16);
-      const r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * factor)));
-      const g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * factor)));
-      const b = Math.min(255, Math.max(0, Math.round((n & 255) * factor)));
-      return `rgb(${r},${g},${b})`;
+    function setOption(key, val) {
+      state[key] = val;
+      scheduleRender();
     }
 
-    render() {
-      const canvas = this.canvas;
-      if (!canvas || !this.struct) return;
-      const S = global.VASPAN_STRUCT;
-      const PAW = global.VASPAN_PAW_DATA;
-      if (!S || !PAW) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const width = Math.max(260, Math.round(rect.width || 520));
-      const height = Math.max(280, Math.round(rect.height || 380));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-        canvas.width = Math.round(width * dpr);
-        canvas.height = Math.round(height * dpr);
-      }
-
-      const ctx = canvas.getContext("2d");
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // Warm ivory editorial studio canvas background
-      const bg = ctx.createLinearGradient(0, 0, 0, height);
-      bg.addColorStop(0, "#fdfbf7");
-      bg.addColorStop(1, "#f6efe4");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, width, height);
-
-      const L = this.struct.lattice;
-      const tXY = this.tileXY || 1;
-      const center = [
-        (L[0][0] * tXY + L[1][0] * tXY + L[2][0]) * 0.5,
-        (L[0][1] * tXY + L[1][1] * tXY + L[2][1]) * 0.5,
-        (L[0][2] * tXY + L[1][2] * tXY + L[2][2]) * 0.5
-      ];
-
-      // Build display atoms (1x1x1 or 2x2x1 visual tiling)
-      const dispAtoms = [];
-      this.struct.atoms.forEach((at, idx) => {
-        const info = PAW.getPawInfo(at.el);
-        for (let ia = 0; ia < tXY; ia++) {
-          for (let ib = 0; ib < tXY; ib++) {
-            const f = [S.wrapFrac(at.frac[0]) + ia, S.wrapFrac(at.frac[1]) + ib, S.wrapFrac(at.frac[2])];
-            const cart = S.fracToCart(L, f);
-            const isPrimary = (ia === 0 && ib === 0);
-            const isFrozen = Boolean(this.struct.selectiveDynamics && Array.isArray(at.sd) && (!at.sd[0] || !at.sd[1] || !at.sd[2]));
-            dispAtoms.push({
-              atomIdx: idx,
-              el: at.el,
-              cart,
-              covR: info.covR,
-              vdwR: info.vdwR,
-              color: info.color,
-              isPrimary,
-              isFrozen,
-              mag: this.magMoments ? this.magMoments[idx] : null
-            });
-          }
-        }
-      });
-
-      // Compute bounding radius for clean auto-fit scale
-      let maxR = 2.5;
-      const corners = [
-        [0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]
-      ].map(f => S.fracToCart(L, [f[0]*tXY, f[1]*tXY, f[2]]));
-      corners.forEach(p => {
-        const d = S.vNorm(S.vSub(p, center));
-        if (d > maxR) maxR = d;
-      });
-      dispAtoms.forEach(a => {
-        const d = S.vNorm(S.vSub(a.cart, center));
-        if (d > maxR) maxR = d;
-      });
-
-      const baseScale = (Math.min(width, height) * 0.42 / maxR) * this.zoom;
-      const cosY = Math.cos(this.rotY), sinY = Math.sin(this.rotY);
-      const cosX = Math.cos(this.rotX), sinX = Math.sin(this.rotX);
-      const camDist = maxR * 4.2;
-
-      const project = (pt) => {
-        const x0 = pt[0] - center[0];
-        const y0 = pt[1] - center[1];
-        const z0 = pt[2] - center[2];
-        // Rotate around Y then X
-        const x1 = x0 * cosY + z0 * sinY;
-        const z1 = -x0 * sinY + z0 * cosY;
-        const y2 = y0 * cosX - z1 * sinX;
-        const z2 = y0 * sinX + z1 * cosX;
-        const pFactor = this.projection === "persp" ? (camDist / Math.max(1.0, camDist - z2)) : 1.0;
-        return {
-          sx: width * 0.5 + this.panX + x1 * baseScale * pFactor,
-          sy: height * 0.5 + this.panY - y2 * baseScale * pFactor,
-          z: z2,
-          scale: baseScale * pFactor
-        };
+    function setBoundaryRange(xmin, xmax, ymin, ymax, zmin, zmax) {
+      state.boundary = {
+        xmin: Number(xmin) || 0, xmax: Number(xmax) || 1,
+        ymin: Number(ymin) || 0, ymax: Number(ymax) || 1,
+        zmin: Number(zmin) || 0, zmax: Number(zmax) || 1
       };
+      scheduleRender();
+    }
 
-      // 1) Unit cell wireframe (primary 1x1x1 cell highlighted + optional tiled border)
-      if (this.showCell) {
-        const cellPts = [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]].map(f => project(S.fracToCart(L, f)));
-        const edges = [[0,1],[0,2],[0,3],[1,4],[1,5],[2,4],[2,6],[3,5],[3,6],[4,7],[5,7],[6,7]];
-        ctx.save();
-        ctx.strokeStyle = "rgba(120, 90, 62, 0.42)";
-        ctx.lineWidth = 1.25;
-        edges.forEach(([i, j]) => {
-          ctx.beginPath();
-          ctx.moveTo(cellPts[i].sx, cellPts[i].sy);
-          ctx.lineTo(cellPts[j].sx, cellPts[j].sy);
-          ctx.stroke();
-        });
-        ctx.restore();
-      }
+    function setViewPreset(view) {
+      const L = state.struct ? state.struct.lattice : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      const norm = v => { const n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const makeLook = (viewDir, upHint) => {
+        const z = norm(viewDir);
+        let x = cross(upHint, z);
+        if (Math.hypot(x[0], x[1], x[2]) < 1e-4) x = cross([0, 1, 0], z);
+        if (Math.hypot(x[0], x[1], x[2]) < 1e-4) x = cross([1, 0, 0], z);
+        x = norm(x);
+        const y = norm(cross(z, x));
+        return [x, y, z];
+      };
+      const b1 = cross(L[1], L[2]), b2 = cross(L[2], L[0]), b3 = cross(L[0], L[1]);
+      if (view === "a") state.rot = makeLook(L[0], L[2]);
+      else if (view === "b") state.rot = makeLook(L[1], L[2]);
+      else if (view === "c") state.rot = makeLook(L[2], L[1]);
+      else if (view === "a_star") state.rot = makeLook(b1, L[2]);
+      else if (view === "b_star") state.rot = makeLook(b2, L[2]);
+      else if (view === "c_star") state.rot = makeLook(b3, L[1]);
+      else state.rot = mat3Mul(rotAxis([1, 0, 0], -0.45), rotAxis([0, 1, 0], 0.58));
+      state.panX = 0;
+      state.panY = 0;
+      scheduleRender();
+    }
 
-      // 2) Bonds (and coordination polyhedra if mode === "polyhedral")
-      const drawList = [];
-      const atomProj = dispAtoms.map(a => project(a.cart));
+    function stepRotate(dir, deg = 45) {
+      const rad = (Number(deg) || 45) * Math.PI / 180;
+      let R;
+      if (dir === "up") R = rotAxis([1, 0, 0], -rad);
+      else if (dir === "down") R = rotAxis([1, 0, 0], rad);
+      else if (dir === "left") R = rotAxis([0, 1, 0], -rad);
+      else if (dir === "right") R = rotAxis([0, 1, 0], rad);
+      else if (dir === "ccw") R = rotAxis([0, 0, 1], rad);
+      else R = rotAxis([0, 0, 1], -rad);
+      state.rot = mat3Mul(R, state.rot);
+      scheduleRender();
+    }
 
-      if (this.mode !== "space_fill") {
-        const adj = dispAtoms.map(() => []);
-        for (let i = 0; i < dispAtoms.length; i++) {
-          for (let j = i + 1; j < dispAtoms.length; j++) {
-            const a = dispAtoms[i], b = dispAtoms[j];
-            const dist = S.vNorm(S.vSub(a.cart, b.cart));
-            const maxBond = (a.covR + b.covR) * 1.24;
-            if (dist > 0.4 && dist <= maxBond) {
-              adj[i].push(j);
-              adj[j].push(i);
-              drawList.push({
-                type: "bond",
-                z: (atomProj[i].z + atomProj[j].z) * 0.5,
-                i, j
+    function stepPan(dx, dy, px = 15) {
+      const step = Number(px) || 15;
+      state.panX += dx * step;
+      state.panY += dy * step;
+      scheduleRender();
+    }
+
+    function stepZoom(dir, pct = 15) {
+      const f = 1 + (Number(pct) || 15) / 100;
+      state.zoom = Math.max(0.25, Math.min(8.0, state.zoom * (dir > 0 ? f : 1 / f)));
+      scheduleRender();
+    }
+
+    function fitToScreen() {
+      state.zoom = 1.0;
+      state.panX = 0;
+      state.panY = 0;
+      scheduleRender();
+    }
+
+    function clearSelectionAndMeasurements() {
+      state.selectedIndices.clear();
+      state.measurements = [];
+      state.measurePick = [];
+      if (callbacks.onSelectionChange) callbacks.onSelectionChange([]);
+      scheduleRender();
+    }
+
+    function buildDisplayAtoms() {
+      const st = state.struct;
+      if (!st || !st.atoms.length) return { atoms: [], center: [0, 0, 0], radius: 5 };
+      const L = st.lattice;
+      const b = state.boundary;
+      const eps = state.boundaryMode === "complete" ? 0.045 : (state.boundaryMode === "in-cell" ? 0.001 : -1);
+      const iMin = Math.floor(b.xmin) - 1, iMax = Math.ceil(b.xmax) + 1;
+      const jMin = Math.floor(b.ymin) - 1, jMax = Math.ceil(b.ymax) + 1;
+      const kMin = Math.floor(b.zmin) - 1, kMax = Math.ceil(b.zmax) + 1;
+
+      const out = [];
+      for (let idx = 0; idx < st.atoms.length; idx++) {
+        const at = st.atoms[idx];
+        if (state.hiddenElements[at.el]) continue;
+        const baseF = state.boundaryMode === "asymmetric" ? at.frac : [S.wrapFrac(at.frac[0]), S.wrapFrac(at.frac[1]), S.wrapFrac(at.frac[2])];
+        if (state.boundaryMode === "asymmetric") {
+          const cart = S.fracToCart(L, baseF);
+          out.push({ origIdx: idx, el: at.el, frac: baseF, cart, sd: at.sd || [true, true, true], mag: state.magmoms[idx] ?? at.mag ?? 0, force: state.forces[idx] || null, isPrimary: true });
+          continue;
+        }
+        for (let da = iMin; da <= iMax; da++) {
+          const fx = baseF[0] + da;
+          if (fx < b.xmin - eps || fx > b.xmax + eps) continue;
+          for (let db = jMin; db <= jMax; db++) {
+            const fy = baseF[1] + db;
+            if (fy < b.ymin - eps || fy > b.ymax + eps) continue;
+            for (let dc = kMin; dc <= kMax; dc++) {
+              const fz = baseF[2] + dc;
+              if (fz < b.zmin - eps || fz > b.zmax + eps) continue;
+              const cart = S.fracToCart(L, [fx, fy, fz]);
+              out.push({
+                origIdx: idx, el: at.el, frac: [fx, fy, fz], cart,
+                sd: at.sd || [true, true, true],
+                mag: state.magmoms[idx] ?? at.mag ?? 0,
+                force: state.forces[idx] || null,
+                isPrimary: (da === 0 && db === 0 && dc === 0)
               });
             }
           }
         }
+      }
 
-        if (this.mode === "polyhedral") {
-          // Render coordination polyhedra faces around atoms with >= 4 neighbors (cations/transition metals)
-          for (let i = 0; i < dispAtoms.length; i++) {
-            const nbrs = adj[i];
-            if (nbrs.length < 4 || nbrs.length > 8) continue;
-            const col = dispAtoms[i].color;
-            // Draw convex triangular facets between neighbor triplets on outer hull
-            for (let a = 0; a < nbrs.length; a++) {
-              for (let b = a + 1; b < nbrs.length; b++) {
-                for (let c = b + 1; c < nbrs.length; c++) {
-                  const pa = dispAtoms[nbrs[a]].cart;
-                  const pb = dispAtoms[nbrs[b]].cart;
-                  const pc = dispAtoms[nbrs[c]].cart;
-                  const nrm = S.vCross(S.vSub(pb, pa), S.vSub(pc, pa));
-                  if (S.vNorm(nrm) < 1e-4) continue;
-                  // Check all other neighbors lie on same side as center atom i
-                  const dCenter = S.vDot(nrm, S.vSub(dispAtoms[i].cart, pa));
-                  let hullFace = true;
-                  for (let k = 0; k < nbrs.length; k++) {
-                    if (k === a || k === b || k === c) continue;
-                    const dk = S.vDot(nrm, S.vSub(dispAtoms[nbrs[k]].cart, pa));
-                    if (dCenter * dk < -1e-4) { hullFace = false; break; }
+      // Compute center from visible unit cell + atoms
+      const cellMid = S.fracToCart(L, [(b.xmin + b.xmax) * 0.5, (b.ymin + b.ymax) * 0.5, (b.zmin + b.zmax) * 0.5]);
+      let cx = cellMid[0], cy = cellMid[1], cz = cellMid[2];
+      if (out.length) {
+        let sx = 0, sy = 0, sz = 0;
+        out.forEach(a => { sx += a.cart[0]; sy += a.cart[1]; sz += a.cart[2]; });
+        cx = 0.5 * cellMid[0] + 0.5 * (sx / out.length);
+        cy = 0.5 * cellMid[1] + 0.5 * (sy / out.length);
+        cz = 0.5 * cellMid[2] + 0.5 * (sz / out.length);
+      }
+      let maxR = 2.5;
+      for (const da of [b.xmin, b.xmax]) for (const db of [b.ymin, b.ymax]) for (const dc of [b.zmin, b.zmax]) {
+        const c = S.fracToCart(L, [da, db, dc]);
+        maxR = Math.max(maxR, Math.hypot(c[0] - cx, c[1] - cy, c[2] - cz));
+      }
+      out.forEach(a => { maxR = Math.max(maxR, Math.hypot(a.cart[0] - cx, a.cart[1] - cy, a.cart[2] - cz) + 1.2); });
+      return { atoms: out, center: [cx, cy, cz], radius: maxR };
+    }
+
+    function renderToContext(ctx, cssW, cssH, dpr) {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const isDark = state.bgTheme === "dark";
+      ctx.fillStyle = isDark ? "#0f172a" : "#ffffff";
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      if (!state.struct || !state.struct.atoms.length) {
+        ctx.fillStyle = isDark ? "#94a3b8" : "#475569";
+        ctx.font = "700 15px 'Inter', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("No Crystal Structure Loaded", cssW / 2, cssH / 2 - 8);
+        ctx.font = "12px 'Inter', sans-serif";
+        ctx.fillText("Mount a VASP folder, drop POSCAR/CONTCAR/CIF, or choose a Demo Project", cssW / 2, cssH / 2 + 14);
+        ctx.restore();
+        return;
+      }
+
+      const { atoms, center, radius } = buildDisplayAtoms();
+      const scaleBase = (Math.min(cssW, cssH) * 0.42 / Math.max(1.5, radius)) * state.zoom;
+      const cx0 = cssW * 0.5 + state.panX;
+      const cy0 = cssH * 0.5 + state.panY;
+      const fov = Math.max(20, radius * 3.8);
+
+      const project = (pt) => {
+        const rel = [pt[0] - center[0], pt[1] - center[1], pt[2] - center[2]];
+        const r = mat3Vec(state.rot, rel);
+        const persp = state.projection === "persp" ? (fov / Math.max(3, fov - r[2])) : 1.0;
+        return { x: cx0 + r[0] * scaleBase * persp, y: cy0 - r[1] * scaleBase * persp, z: r[2], s: scaleBase * persp };
+      };
+
+      const L = state.struct.lattice;
+      const drawList = [];
+
+      // 1) Unit cell box wireframe
+      if (state.showBox) {
+        const corners = [
+          [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1],
+          [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]
+        ].map(f => project(S.fracToCart(L, f)));
+        const edges = [
+          [0, 1, "#dc2626", 1.7], [0, 2, "#16a34a", 1.7], [0, 3, "#2563eb", 1.7],
+          [1, 4, null, 1.15], [1, 5, null, 1.15], [2, 4, null, 1.15],
+          [2, 6, null, 1.15], [3, 5, null, 1.15], [3, 6, null, 1.15],
+          [4, 7, null, 1.15], [5, 7, null, 1.15], [6, 7, null, 1.15]
+        ];
+        edges.forEach(([i, j, col, lw]) => {
+          drawList.push({
+            z: (corners[i].z + corners[j].z) * 0.5 - 0.12,
+            draw: () => {
+              ctx.beginPath();
+              ctx.moveTo(corners[i].x, corners[i].y);
+              ctx.lineTo(corners[j].x, corners[j].y);
+              ctx.strokeStyle = col || (isDark ? "rgba(148,163,184,0.55)" : "rgba(51,65,85,0.55)");
+              ctx.lineWidth = lw;
+              ctx.stroke();
+            }
+          });
+        });
+      }
+
+      // 2) 2D Volumetric Slice in Cell (CHGCAR)
+      if (state.showChdiffSlice && state.chgdiff && state.chgdiff.data) {
+        const g = state.chgdiff;
+        const iy = Math.floor(g.ngy * 0.5);
+        const isoMax = Math.max(0.005, state.chdiffIso * 2.5);
+        const stepX = Math.max(1, Math.floor(g.ngx / 14));
+        const stepZ = Math.max(1, Math.floor(g.ngz / 20));
+        for (let iz = 0; iz < g.ngz - stepZ; iz += stepZ) {
+          for (let ix = 0; ix < g.ngx - stepX; ix += stepX) {
+            const v = g.data[ix + g.ngx * (iy + g.ngy * iz)];
+            const t = Math.max(-1, Math.min(1, v / isoMax));
+            if (Math.abs(t) < 0.08) continue;
+            const p0 = project(S.fracToCart(L, [ix / g.ngx, 0.5, iz / g.ngz]));
+            const p1 = project(S.fracToCart(L, [(ix + stepX) / g.ngx, 0.5, iz / g.ngz]));
+            const p2 = project(S.fracToCart(L, [(ix + stepX) / g.ngx, 0.5, (iz + stepZ) / g.ngz]));
+            const p3 = project(S.fracToCart(L, [ix / g.ngx, 0.5, (iz + stepZ) / g.ngz]));
+            const col = t > 0 ? `rgba(245,158,11,${(Math.abs(t) * 0.45).toFixed(2)})` : `rgba(14,165,233,${(Math.abs(t) * 0.45).toFixed(2)})`;
+            drawList.push({
+              z: (p0.z + p1.z + p2.z + p3.z) * 0.25 - 0.05,
+              draw: () => {
+                ctx.beginPath();
+                ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y);
+                ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+              }
+            });
+          }
+        }
+      }
+
+      // 3) 3D Volumetric Δρ Electron Clouds (CHGCAR Isosurface)
+      if (state.showChdiffIso && state.chgdiff && state.chgdiff.data) {
+        const g = state.chgdiff;
+        const iso = Math.max(0.0005, Number(state.chdiffIso) || 0.018);
+        const sx = Math.max(1, Math.floor(g.ngx / 14));
+        const sy = Math.max(1, Math.floor(g.ngy / 14));
+        const sz = Math.max(1, Math.floor(g.ngz / 20));
+        for (let iz = 0; iz < g.ngz; iz += sz) {
+          for (let iy = 0; iy < g.ngy; iy += sy) {
+            for (let ix = 0; ix < g.ngx; ix += sx) {
+              const v = g.data[ix + g.ngx * (iy + g.ngy * iz)];
+              if (Math.abs(v) < iso) continue;
+              const p = project(S.fracToCart(L, [ix / g.ngx, iy / g.ngy, iz / g.ngz]));
+              const rad = Math.max(3, Math.min(18, 0.28 * p.s * (state.chdiffStyle === "clouds" ? 1.45 : 1.05)));
+              const pos = v > 0;
+              drawList.push({
+                z: p.z,
+                draw: () => {
+                  const grad = ctx.createRadialGradient(p.x - rad * 0.25, p.y - rad * 0.25, rad * 0.1, p.x, p.y, rad);
+                  if (pos) {
+                    grad.addColorStop(0, "rgba(254,240,138,0.68)");
+                    grad.addColorStop(0.6, "rgba(245,158,11,0.34)");
+                    grad.addColorStop(1, "rgba(217,119,6,0.02)");
+                  } else {
+                    grad.addColorStop(0, "rgba(186,230,253,0.68)");
+                    grad.addColorStop(0.6, "rgba(14,165,233,0.34)");
+                    grad.addColorStop(1, "rgba(3,105,161,0.02)");
                   }
-                  if (hullFace) {
-                    const za = atomProj[nbrs[a]].z, zb = atomProj[nbrs[b]].z, zc = atomProj[nbrs[c]].z;
-                    drawList.push({
-                      type: "face",
-                      z: (za + zb + zc) / 3 - 0.05,
-                      pts: [atomProj[nbrs[a]], atomProj[nbrs[b]], atomProj[nbrs[c]]],
-                      color: col
-                    });
+                  ctx.beginPath();
+                  ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+                  ctx.fillStyle = grad;
+                  ctx.fill();
+                  if (state.chdiffStyle === "mesh") {
+                    ctx.strokeStyle = pos ? "rgba(180,83,9,0.22)" : "rgba(2,132,199,0.22)";
+                    ctx.lineWidth = 0.7;
+                    ctx.stroke();
                   }
+                }
+              });
+            }
+          }
+        }
+      }
+
+      // 4) Atoms & Bonds
+      const proj = atoms.map(a => ({ ...a, p: project(a.cart), color: getElColor(a.el), covR: getElRadius(a.el) }));
+      state.projectedAtoms = [];
+
+      if (state.showModels) {
+        const adj = Array.from({ length: proj.length }, () => []);
+        if ((state.showBonds || state.style === "polyhedral" || state.style === "wireframe" || state.style === "stick") && state.style !== "space-fill") {
+          for (let i = 0; i < proj.length; i++) {
+            for (let j = i + 1; j < proj.length; j++) {
+              const d = Math.hypot(proj[i].cart[0] - proj[j].cart[0], proj[i].cart[1] - proj[j].cart[1], proj[i].cart[2] - proj[j].cart[2]);
+              const maxD = (proj[i].covR + proj[j].covR) * state.bondFactor;
+              if (d > 0.35 && d <= maxD) {
+                adj[i].push(j); adj[j].push(i);
+                const pa = proj[i].p, pb = proj[j].p;
+                const mx = (pa.x + pb.x) * 0.5, my = (pa.y + pb.y) * 0.5;
+                const baseW = state.style === "wireframe" ? 1.5 : (state.style === "stick" ? 0.24 : 0.16) * ((pa.s + pb.s) * 0.5) * Math.max(0.2, state.bondScale * 1.4);
+                const lw = Math.max(1.2, Math.min(14, baseW));
+                drawList.push({
+                  z: (pa.z + pb.z) * 0.5,
+                  draw: () => {
+                    ctx.lineCap = "round";
+                    if (state.bondColorMode === "uniform") {
+                      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+                      ctx.strokeStyle = isDark ? "#cbd5e1" : "#94a3b8"; ctx.lineWidth = lw; ctx.stroke();
+                    } else {
+                      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(mx, my);
+                      ctx.strokeStyle = shadeHex(proj[i].color, 0.85); ctx.lineWidth = lw; ctx.stroke();
+                      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(pb.x, pb.y);
+                      ctx.strokeStyle = shadeHex(proj[j].color, 0.85); ctx.lineWidth = lw; ctx.stroke();
+                    }
+                  }
+                });
+              }
+            }
+          }
+        }
+
+        // Coordination polyhedra faces
+        if (state.style === "polyhedral") {
+          for (let i = 0; i < proj.length; i++) {
+            const nbs = adj[i];
+            if (nbs.length < 3 || nbs.length > 8) continue;
+            const [r, g, b] = hexToRgb(proj[i].color);
+            for (let a = 0; a < nbs.length; a++) {
+              for (let bIdx = a + 1; bIdx < nbs.length; bIdx++) {
+                for (let c = bIdx + 1; c < nbs.length; c++) {
+                  const p1 = proj[nbs[a]].p, p2 = proj[nbs[bIdx]].p, p3 = proj[nbs[c]].p;
+                  drawList.push({
+                    z: (p1.z + p2.z + p3.z) / 3 - 0.08,
+                    draw: () => {
+                      ctx.beginPath();
+                      ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y);
+                      ctx.closePath();
+                      ctx.fillStyle = `rgba(${r},${g},${b},0.20)`;
+                      ctx.fill();
+                      ctx.strokeStyle = `rgba(${r},${g},${b},0.48)`;
+                      ctx.lineWidth = 0.85;
+                      ctx.stroke();
+                    }
+                  });
                 }
               }
             }
           }
         }
+
+        // Spheres + Selective Dynamics + Force Vectors + Magnetic Spin Arrows
+        proj.forEach((a) => {
+          const rMult = state.style === "space-fill" ? 0.82 : (state.style === "stick" ? 0.17 : (state.style === "wireframe" ? 0.11 : 0.34 * state.atomScale));
+          const rad = Math.max(3.5, Math.min(48, a.covR * rMult * a.p.s));
+          const isSel = state.selectedIndices.has(a.origIdx);
+          const isHov = state.hoverAtomIdx === a.origIdx;
+          const isFrozen = state.struct.selectiveDynamics && a.sd && (!a.sd[0] || !a.sd[1] || !a.sd[2]);
+
+          state.projectedAtoms.push({ origIdx: a.origIdx, x: a.p.x, y: a.p.y, z: a.p.z, r: Math.max(rad, 8), el: a.el });
+
+          drawList.push({
+            z: a.p.z + 0.05,
+            draw: () => {
+              // Sphere with crisp VESTA specular gradient
+              const grad = ctx.createRadialGradient(a.p.x - rad * 0.32, a.p.y - rad * 0.32, rad * 0.08, a.p.x, a.p.y, rad);
+              grad.addColorStop(0, brightenHex(a.color, 0.68));
+              grad.addColorStop(0.55, a.color);
+              grad.addColorStop(1, shadeHex(a.color, 0.45));
+              ctx.beginPath();
+              ctx.arc(a.p.x, a.p.y, rad, 0, Math.PI * 2);
+              ctx.fillStyle = grad;
+              ctx.fill();
+              ctx.strokeStyle = isSel ? "#d97706" : (isHov ? "#2563eb" : shadeHex(a.color, 0.32));
+              ctx.lineWidth = isSel ? 2.8 : (isHov ? 2.0 : 0.9);
+              ctx.stroke();
+
+              // Frozen Selective Dynamics dashed halo
+              if (state.showSelDyn && isFrozen) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(a.p.x, a.p.y, rad + 3.5, 0, Math.PI * 2);
+                ctx.setLineDash([3, 2]);
+                ctx.strokeStyle = "#dc2626";
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+                ctx.restore();
+              }
+
+              // Atom label
+              if (state.showLabels && rad > 6) {
+                ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+                ctx.font = `700 ${Math.max(10, Math.min(13, Math.round(rad * 0.68)))}px 'Inter', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(`${a.el}${a.origIdx + 1}`, a.p.x, a.p.y);
+              }
+
+              // Magnetic Spin Arrow (↑/↓ from MAGMOM / OUTCAR)
+              if (state.showSpins && Math.abs(a.mag) > 0.05) {
+                const dir = a.mag >= 0 ? 1 : -1;
+                const len = Math.min(2.6, 0.9 + Math.abs(a.mag) * 0.45);
+                const tip = project([a.cart[0], a.cart[1], a.cart[2] + dir * len]);
+                const tail = project([a.cart[0], a.cart[1], a.cart[2] - dir * len * 0.35]);
+                const col = dir > 0 ? "#dc2626" : "#2563eb";
+                drawArrow2D(ctx, tail.x, tail.y, tip.x, tip.y, col, 2.4);
+              }
+
+              // Atomic Force Vector (from OUTCAR)
+              if (state.showForces && a.force && a.force.fmag > 0.0005) {
+                const sc = Math.min(3.0, 0.7 / Math.max(0.02, a.force.fmag)) * 2.4;
+                const tip = project([a.cart[0] + a.force.fx * sc, a.cart[1] + a.force.fy * sc, a.cart[2] + a.force.fz * sc]);
+                drawArrow2D(ctx, a.p.x, a.p.y, tip.x, tip.y, "#059669", 2.1);
+              }
+            }
+          });
+        });
       }
 
-      // 3) Atoms & Optional Magnetic Moment Arrows
-      dispAtoms.forEach((a, i) => {
-        const p = atomProj[i];
-        const rAng = this.mode === "space_fill" ? a.vdwR * 0.78 : (this.mode === "polyhedral" ? a.covR * 0.30 : a.covR * 0.42);
-        const sr = Math.max(4.5, Math.min(44, rAng * p.scale));
-        drawList.push({ type: "atom", z: p.z, i, sr, p, a });
-      });
-
-      drawList.sort((x, y) => x.z - y.z);
-      this._hitSpheres = [];
-
-      drawList.forEach(item => {
-        if (item.type === "face") {
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
-          ctx.lineTo(item.pts[1].sx, item.pts[1].sy);
-          ctx.lineTo(item.pts[2].sx, item.pts[2].sy);
-          ctx.closePath();
-          ctx.fillStyle = item.color;
-          ctx.globalAlpha = 0.24;
-          ctx.fill();
-          ctx.globalAlpha = 0.55;
-          ctx.strokeStyle = this._shadeColor(item.color, 0.7);
-          ctx.lineWidth = 1.0;
-          ctx.stroke();
-          ctx.restore();
-        } else if (item.type === "bond") {
-          const p1 = atomProj[item.i], p2 = atomProj[item.j];
-          const midX = (p1.sx + p2.sx) * 0.5, midY = (p1.sy + p2.sy) * 0.5;
-          const bw = Math.max(2.0, Math.min(5.5, p1.scale * 0.085));
-          ctx.lineCap = "round";
-          ctx.lineWidth = bw;
-          ctx.strokeStyle = this._shadeColor(dispAtoms[item.i].color, 0.85);
-          ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(midX, midY); ctx.stroke();
-          ctx.strokeStyle = this._shadeColor(dispAtoms[item.j].color, 0.85);
-          ctx.beginPath(); ctx.moveTo(midX, midY); ctx.lineTo(p2.sx, p2.sy); ctx.stroke();
-        } else if (item.type === "atom") {
-          const { p, sr, a } = item;
-          const isSel = a.atomIdx === this.selectedIdx;
-          // Shaded radial 3D sphere
-          const grad = ctx.createRadialGradient(p.sx - sr * 0.32, p.sy - sr * 0.34, sr * 0.08, p.sx, p.sy, sr);
-          grad.addColorStop(0, this._shadeColor(a.color, 1.42));
-          grad.addColorStop(0.55, a.color);
-          grad.addColorStop(1, this._shadeColor(a.color, 0.52));
-          ctx.save();
-          if (!a.isPrimary) ctx.globalAlpha = 0.82;
-          ctx.beginPath();
-          ctx.arc(p.sx, p.sy, sr, 0, Math.PI * 2);
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.strokeStyle = isSel ? "#b45309" : "rgba(30, 20, 12, 0.32)";
-          ctx.lineWidth = isSel ? 3.0 : 1.0;
-          ctx.stroke();
-
-          if (isSel) {
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, sr + 4.5, 0, Math.PI * 2);
-            ctx.strokeStyle = "#f59e0b";
-            ctx.lineWidth = 2.0;
-            ctx.stroke();
-          }
-
-          // Selective dynamics frozen ring
-          if (a.isFrozen) {
-            ctx.beginPath();
-            ctx.setLineDash([3, 2]);
-            ctx.arc(p.sx, p.sy, sr + 3, 0, Math.PI * 2);
-            ctx.strokeStyle = "#2563eb";
-            ctx.lineWidth = 1.6;
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-
-          // Atom symbol label
-          if (this.showLabels && sr >= 9) {
-            ctx.fillStyle = "#1c1917";
-            ctx.font = `700 ${Math.max(9.5, Math.min(13, sr * 0.72))}px Inter, sans-serif`;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(a.el, p.sx, p.sy + 0.5);
-          }
-
-          // 3D Magnetic Moment Arrow (if non-zero)
-          if (this.showMagArrows && a.mag) {
-            const mv = Array.isArray(a.mag) ? a.mag : [0, 0, Number(a.mag) || 0];
-            const mNorm = S.vNorm(mv);
-            if (mNorm > 0.15) {
-              const dir = S.vScale(mv, (Math.min(2.0, 0.7 + mNorm * 0.25)) / mNorm);
-              const tip = project(S.vAdd(a.cart, dir));
-              const tail = project(S.vSub(a.cart, S.vScale(dir, 0.55)));
-              ctx.strokeStyle = mv[2] >= 0 ? "#dc2626" : "#2563eb";
-              ctx.fillStyle = ctx.strokeStyle;
-              ctx.lineWidth = 2.4;
-              ctx.beginPath();
-              ctx.moveTo(tail.sx, tail.sy);
-              ctx.lineTo(tip.sx, tip.sy);
-              ctx.stroke();
-              const ang = Math.atan2(tip.sy - tail.sy, tip.sx - tail.sx);
-              const hl = 8;
-              ctx.beginPath();
-              ctx.moveTo(tip.sx, tip.sy);
-              ctx.lineTo(tip.sx - hl * Math.cos(ang - 0.45), tip.sy - hl * Math.sin(ang - 0.45));
-              ctx.lineTo(tip.sx - hl * Math.cos(ang + 0.45), tip.sy - hl * Math.sin(ang + 0.45));
-              ctx.closePath();
-              ctx.fill();
+      // 5) Adsorption Candidate Sites Overlay
+      if (state.showAdsorptionSites && state.adsorptionSites.length) {
+        state.adsorptionSites.forEach(site => {
+          const baseXY = S.fracToCart(L, [site.u, site.v, 0]);
+          const pt = project([baseXY[0], baseXY[1], site.zRef + 1.65]);
+          drawList.push({
+            z: pt.z + 0.2,
+            draw: () => {
+              ctx.save();
+              ctx.translate(pt.x, pt.y);
+              ctx.rotate(Math.PI / 4);
+              ctx.fillStyle = "rgba(14,165,233,0.85)";
+              ctx.strokeStyle = "#0369a1";
+              ctx.lineWidth = 1.3;
+              ctx.fillRect(-5, -5, 10, 10);
+              ctx.strokeRect(-5, -5, 10, 10);
+              ctx.restore();
             }
+          });
+        });
+      }
+
+      drawList.sort((a, b) => a.z - b.z);
+      drawList.forEach(item => item.draw());
+
+      // 6) Distance & Angle Measurements Overlay
+      const primaryByOrig = new Map();
+      proj.forEach(a => { if (a.isPrimary || !primaryByOrig.has(a.origIdx)) primaryByOrig.set(a.origIdx, a); });
+      state.measurements.forEach(m => {
+        if (m.type === "distance" && m.atoms.length === 2) {
+          const a1 = primaryByOrig.get(m.atoms[0]), a2 = primaryByOrig.get(m.atoms[1]);
+          if (a1 && a2) {
+            ctx.save();
+            ctx.beginPath(); ctx.setLineDash([5, 3]);
+            ctx.moveTo(a1.p.x, a1.p.y); ctx.lineTo(a2.p.x, a2.p.y);
+            ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 2.1; ctx.stroke();
+            ctx.setLineDash([]);
+            const mx = (a1.p.x + a2.p.x) * 0.5, my = (a1.p.y + a2.p.y) * 0.5;
+            drawPillLabel(ctx, mx, my - 10, m.valText, "#1e3a8a");
+            ctx.restore();
           }
-          ctx.restore();
-          this._hitSpheres.push({ sx: p.sx, sy: p.sy, sr, atomIdx: a.atomIdx });
+        } else if (m.type === "angle" && m.atoms.length === 3) {
+          const a1 = primaryByOrig.get(m.atoms[0]), a2 = primaryByOrig.get(m.atoms[1]), a3 = primaryByOrig.get(m.atoms[2]);
+          if (a1 && a2 && a3) {
+            ctx.save();
+            ctx.beginPath(); ctx.setLineDash([4, 3]);
+            ctx.moveTo(a1.p.x, a1.p.y); ctx.lineTo(a2.p.x, a2.p.y); ctx.lineTo(a3.p.x, a3.p.y);
+            ctx.strokeStyle = "#9333ea"; ctx.lineWidth = 2.0; ctx.stroke();
+            ctx.setLineDash([]);
+            drawPillLabel(ctx, a2.p.x, a2.p.y - 18, m.valText, "#6b21a8");
+            ctx.restore();
+          }
         }
       });
 
-      // 4) Bottom-left Crystallographic Triad (a, b, c)
-      if (this.showAxes) {
-        const ox = 46, oy = height - 42, axLen = 28;
-        const unitVecs = L.map(v => S.vScale(v, 1 / (S.vNorm(v) || 1)));
-        const cols = ["#dc2626", "#16a34a", "#2563eb"];
-        const lbls = ["a", "b", "c"];
-        unitVecs.forEach((u, k) => {
-          const x1 = u[0] * cosY + u[2] * sinY;
-          const z1 = -u[0] * sinY + u[2] * cosY;
-          const y2 = u[1] * cosX - z1 * sinX;
-          const ex = ox + x1 * axLen;
-          const ey = oy - y2 * axLen;
-          ctx.strokeStyle = cols[k];
-          ctx.fillStyle = cols[k];
-          ctx.lineWidth = 2.2;
-          ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ex, ey); ctx.stroke();
-          ctx.font = "800 11.5px Inter, sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(lbls[k], ox + x1 * (axLen + 10), oy - y2 * (axLen + 10));
-        });
+      // 7) Crystallographic Axis Triad (a, b, c) bottom-left
+      const triX = 46, triY = cssH - 46, triLen = 30;
+      const axes = [
+        { v: L[0], lbl: "a", col: "#dc2626" },
+        { v: L[1], lbl: "b", col: "#16a34a" },
+        { v: L[2], lbl: "c", col: "#2563eb" }
+      ];
+      axes.forEach(ax => {
+        const n = S.vNorm(ax.v) || 1;
+        const rv = mat3Vec(state.rot, [ax.v[0] / n, ax.v[1] / n, ax.v[2] / n]);
+        const ex = triX + rv[0] * triLen, ey = triY - rv[1] * triLen;
+        drawArrow2D(ctx, triX, triY, ex, ey, ax.col, 1.9);
+        ctx.fillStyle = ax.col;
+        ctx.font = "800 11.5px 'Inter', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(ax.lbl, ex + rv[0] * 10, ey - rv[1] * 10);
+      });
+
+      // 8) Box-Select Marquee Rectangle
+      if (state.marquee) {
+        const { x0, y0, x1, y1 } = state.marquee;
+        ctx.save();
+        ctx.fillStyle = "rgba(37,99,235,0.12)";
+        ctx.strokeStyle = "#1d4ed8";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+        ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+        ctx.restore();
       }
 
       ctx.restore();
     }
+
+    function drawArrow2D(ctx, x1, y1, x2, y2, col, lw) {
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const hl = 7;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - hl * Math.cos(ang - 0.42), y2 - hl * Math.sin(ang - 0.42));
+      ctx.lineTo(x2 - hl * Math.cos(ang + 0.42), y2 - hl * Math.sin(ang + 0.42));
+      ctx.closePath();
+      ctx.fillStyle = col; ctx.fill();
+    }
+
+    function drawPillLabel(ctx, x, y, text, color) {
+      ctx.font = "700 11px 'Inter', sans-serif";
+      const tw = ctx.measureText(text).width + 12;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x - tw / 2, y - 9, tw, 18, 5);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(text, x, y);
+    }
+
+    function render() {
+      state.rafId = 0;
+      if (!canvasEl) return;
+      const rect = canvasEl.getBoundingClientRect();
+      const cssW = Math.max(320, Math.round(rect.width || 720));
+      const cssH = Math.max(380, Math.round(rect.height || 520));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvasEl.width !== cssW * dpr || canvasEl.height !== cssH * dpr) {
+        canvasEl.width = cssW * dpr;
+        canvasEl.height = cssH * dpr;
+      }
+      renderToContext(canvasEl.getContext("2d"), cssW, cssH, dpr);
+    }
+
+    function scheduleRender() {
+      if (!state.rafId) state.rafId = requestAnimationFrame(render);
+    }
+
+    function hitTestAtom(mx, my) {
+      let best = null, bestZ = -1e9;
+      for (const a of state.projectedAtoms) {
+        const d = Math.hypot(mx - a.x, my - a.y);
+        if (d <= a.r + 3 && a.z > bestZ) { bestZ = a.z; best = a; }
+      }
+      return best;
+    }
+
+    function handleAtomClick(origIdx, shiftKey) {
+      if (!state.struct || origIdx < 0) return;
+      if (state.tool === "delete") {
+        if (callbacks.onDeleteAtom) callbacks.onDeleteAtom(origIdx);
+        return;
+      }
+      if (state.tool === "adsorb") {
+        if (callbacks.onAdsorbAboveAtom) callbacks.onAdsorbAboveAtom(origIdx);
+        return;
+      }
+      if (state.tool === "distance") {
+        state.measurePick.push(origIdx);
+        state.selectedIndices.add(origIdx);
+        if (state.measurePick.length >= 2) {
+          const [i, j] = state.measurePick.slice(-2);
+          if (i !== j) {
+            const c1 = S.fracToCart(state.struct.lattice, state.struct.atoms[i].frac);
+            const c2 = S.fracToCart(state.struct.lattice, state.struct.atoms[j].frac);
+            const d = S.vNorm(S.vSub(c1, c2));
+            const lbl = `${state.struct.atoms[i].el}${i + 1}–${state.struct.atoms[j].el}${j + 1}: ${d.toFixed(4)} Å`;
+            state.measurements.push({ type: "distance", atoms: [i, j], valText: `${d.toFixed(3)} Å` });
+            if (callbacks.onLog) callbacks.onLog(`📏 Distance ${lbl}`);
+          }
+          state.measurePick = [];
+        }
+        scheduleRender();
+        return;
+      }
+      if (state.tool === "angle") {
+        state.measurePick.push(origIdx);
+        state.selectedIndices.add(origIdx);
+        if (state.measurePick.length >= 3) {
+          const [i, j, k] = state.measurePick.slice(-3);
+          const ci = S.fracToCart(state.struct.lattice, state.struct.atoms[i].frac);
+          const cj = S.fracToCart(state.struct.lattice, state.struct.atoms[j].frac);
+          const ck = S.fracToCart(state.struct.lattice, state.struct.atoms[k].frac);
+          const v1 = S.vSub(ci, cj), v2 = S.vSub(ck, cj);
+          const cosT = Math.max(-1, Math.min(1, S.vDot(v1, v2) / ((S.vNorm(v1) * S.vNorm(v2)) || 1)));
+          const deg = Math.acos(cosT) * (180 / Math.PI);
+          const lbl = `${state.struct.atoms[i].el}${i + 1}–${state.struct.atoms[j].el}${j + 1}–${state.struct.atoms[k].el}${k + 1}: ${deg.toFixed(2)}°`;
+          state.measurements.push({ type: "angle", atoms: [i, j, k], valText: `${deg.toFixed(2)}°` });
+          if (callbacks.onLog) callbacks.onLog(`📐 Angle ${lbl}`);
+          state.measurePick = [];
+        }
+        scheduleRender();
+        return;
+      }
+      // Standard selection
+      if (shiftKey) {
+        if (state.selectedIndices.has(origIdx)) state.selectedIndices.delete(origIdx);
+        else state.selectedIndices.add(origIdx);
+      } else {
+        state.selectedIndices.clear();
+        state.selectedIndices.add(origIdx);
+      }
+      if (callbacks.onSelectionChange) callbacks.onSelectionChange(Array.from(state.selectedIndices));
+      scheduleRender();
+    }
+
+    // Bind pointer events
+    canvasEl.addEventListener("contextmenu", e => e.preventDefault());
+    canvasEl.addEventListener("pointerdown", e => {
+      const rect = canvasEl.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      canvasEl.setPointerCapture(e.pointerId);
+      const isPan = e.button === 2 || state.tool === "pan" || (e.shiftKey && state.tool === "rotate");
+      state.drag = { x, y, sx: x, sy: y, moved: false, mode: isPan ? "pan" : state.tool, shift: e.shiftKey };
+      if (state.tool === "select") state.marquee = { x0: x, y0: y, x1: x, y1: y };
+    });
+
+    canvasEl.addEventListener("pointermove", e => {
+      const rect = canvasEl.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      if (!state.drag) {
+        const hit = hitTestAtom(x, y);
+        const hIdx = hit ? hit.origIdx : -1;
+        if (hIdx !== state.hoverAtomIdx) {
+          state.hoverAtomIdx = hIdx;
+          canvasEl.style.cursor = hIdx >= 0 ? "pointer" : (state.tool === "pan" ? "grab" : "crosshair");
+          scheduleRender();
+        }
+        return;
+      }
+      const dx = x - state.drag.x, dy = y - state.drag.y;
+      if (Math.hypot(x - state.drag.sx, y - state.drag.sy) > 4) state.drag.moved = true;
+      state.drag.x = x; state.drag.y = y;
+
+      if (state.drag.mode === "pan") {
+        state.panX += dx; state.panY += dy;
+      } else if (state.drag.mode === "zoom") {
+        state.zoom = Math.max(0.25, Math.min(8.0, state.zoom * (1 - dy * 0.008)));
+      } else if (state.drag.mode === "select") {
+        state.marquee = { x0: state.drag.sx, y0: state.drag.sy, x1: x, y1: y };
+      } else {
+        const rY = rotAxis([0, 1, 0], dx * 0.011);
+        const rX = rotAxis([1, 0, 0], dy * 0.011);
+        state.rot = mat3Mul(rX, mat3Mul(rY, state.rot));
+      }
+      scheduleRender();
+    });
+
+    canvasEl.addEventListener("pointerup", e => {
+      if (!state.drag) return;
+      const rect = canvasEl.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      if (state.marquee && state.drag.moved) {
+        const minX = Math.min(state.marquee.x0, state.marquee.x1), maxX = Math.max(state.marquee.x0, state.marquee.x1);
+        const minY = Math.min(state.marquee.y0, state.marquee.y1), maxY = Math.max(state.marquee.y0, state.marquee.y1);
+        if (!state.drag.shift) state.selectedIndices.clear();
+        state.projectedAtoms.forEach(a => {
+          if (a.x >= minX && a.x <= maxX && a.y >= minY && a.y <= maxY) state.selectedIndices.add(a.origIdx);
+        });
+        if (callbacks.onSelectionChange) callbacks.onSelectionChange(Array.from(state.selectedIndices));
+      } else if (!state.drag.moved) {
+        const hit = hitTestAtom(x, y);
+        if (hit) handleAtomClick(hit.origIdx, e.shiftKey);
+        else if (!e.shiftKey && state.tool === "rotate") {
+          state.selectedIndices.clear();
+          if (callbacks.onSelectionChange) callbacks.onSelectionChange([]);
+        }
+      }
+      state.drag = null;
+      state.marquee = null;
+      scheduleRender();
+    });
+
+    canvasEl.addEventListener("wheel", e => {
+      e.preventDefault();
+      state.zoom = Math.max(0.25, Math.min(8.0, state.zoom * (e.deltaY > 0 ? 0.9 : 1.11)));
+      scheduleRender();
+    }, { passive: false });
+
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => scheduleRender()) : null;
+    if (ro) ro.observe(canvasEl);
+
+    function renderHDBlob(scale = 3) {
+      return new Promise(resolve => {
+        const rect = canvasEl.getBoundingClientRect();
+        const w = Math.max(720, Math.round(rect.width || 900));
+        const h = Math.max(460, Math.round(rect.height || 540));
+        const off = document.createElement("canvas");
+        off.width = w * scale; off.height = h * scale;
+        renderToContext(off.getContext("2d"), w, h, scale);
+        off.toBlob(blob => resolve(blob), "image/png");
+      });
+    }
+
+    return {
+      state,
+      setStructure,
+      setOption,
+      setBoundaryRange,
+      setViewPreset,
+      stepRotate,
+      stepPan,
+      stepZoom,
+      fitToScreen,
+      clearSelectionAndMeasurements,
+      render: scheduleRender,
+      renderHDBlob,
+      destroy: () => { if (ro) ro.disconnect(); if (state.rafId) cancelAnimationFrame(state.rafId); }
+    };
   }
 
-  global.VaspAnCrystalViewer3D = VaspAnCrystalViewer3D;
+  global.VASPAN_VIEWER3D = { createViewer3D };
 })(typeof window !== "undefined" ? window : globalThis);

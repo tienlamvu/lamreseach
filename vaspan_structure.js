@@ -218,7 +218,11 @@
     return {
       ...params,
       ...sp,
+      params,
+      species: sp,
+      is2D: is2DSlab,
       is2DSlab,
+      vacuumAng: vacuumA,
       vacuumA,
       slabThicknessA,
       gapStart,
@@ -229,7 +233,10 @@
   }
 
   // Standard High-Symmetry Band Paths by Crystal System
-  function getDefaultHighSymPath(analysis) {
+  function getDefaultHighSymPath(analysisOrStruct) {
+    const analysis = (analysisOrStruct && analysisOrStruct.lattice && !analysisOrStruct.crystalSystem)
+      ? analyzeStructure(analysisOrStruct)
+      : (analysisOrStruct || {});
     const sys = analysis.crystalSystem || "";
     if (sys.includes("Hexagonal (2D)")) {
       return {
@@ -816,13 +823,448 @@
     return lines.join("\n") + "\n";
   }
 
+  // ---------- 6. VESTA / CastAn-Parity Builders: Slab Cutter, Adsorption, Janus, Full 7-Mode Strain & Extra Exporters ----------
+  const ADSORBATE_MOLECULES = {
+    H2:  [{ el: "H", dx: 0, dy: 0, dz: 0 }, { el: "H", dx: 0, dy: 0, dz: 0.74 }],
+    O2:  [{ el: "O", dx: 0, dy: 0, dz: 0 }, { el: "O", dx: 0, dy: 0, dz: 1.21 }],
+    H2O: [{ el: "O", dx: 0, dy: 0, dz: 0 }, { el: "H", dx: 0.76, dy: 0, dz: 0.59 }, { el: "H", dx: -0.76, dy: 0, dz: 0.59 }],
+    OH:  [{ el: "O", dx: 0, dy: 0, dz: 0 }, { el: "H", dx: 0, dy: 0, dz: 0.97 }],
+    OOH: [{ el: "O", dx: 0, dy: 0, dz: 0 }, { el: "O", dx: 0.65, dy: 0, dz: 1.28 }, { el: "H", dx: 1.38, dy: 0, dz: 1.65 }],
+    CO:  [{ el: "C", dx: 0, dy: 0, dz: 0 }, { el: "O", dx: 0, dy: 0, dz: 1.13 }],
+    CO2: [{ el: "C", dx: 0, dy: 0, dz: 0 }, { el: "O", dx: 0, dy: 0, dz: 1.16 }, { el: "O", dx: 0, dy: 0, dz: -1.16 }],
+    NH3: [{ el: "N", dx: 0, dy: 0, dz: 0 }, { el: "H", dx: 0.94, dy: 0, dz: 0.38 }, { el: "H", dx: -0.47, dy: 0.81, dz: 0.38 }, { el: "H", dx: -0.47, dy: -0.81, dz: 0.38 }],
+    N2:  [{ el: "N", dx: 0, dy: 0, dz: 0 }, { el: "N", dx: 0, dy: 0, dz: 1.10 }],
+    NO:  [{ el: "N", dx: 0, dy: 0, dz: 0 }, { el: "O", dx: 0, dy: 0, dz: 1.15 }]
+  };
+
+  const STRAIN_MODES_META = {
+    biaxial: {
+      key: "biaxial", label: "Biaxial In-Plane (εxx = εyy)", shortTag: "biaxial",
+      formula: "F = diag(1+ε, 1+ε, 1)  ·  a′ = a(1+ε), b′ = b(1+ε)",
+      desc: "Uniform isotropic in-plane tension/compression along x & y (2D monolayers & epitaxial films). Vacuum c stays unchanged.",
+      hasPoisson: false, hasZMode: false, hasShearKind: false, isCustom: false
+    },
+    uniaxial_x: {
+      key: "uniaxial_x", label: "Uniaxial-X / Zigzag (εxx)", shortTag: "uniaxial_x",
+      formula: "F = diag(1+ε, 1−ν·ε, 1)  ·  stretched along x (a-axis)",
+      desc: "Stretches/compresses strictly along Cartesian x (zigzag). Set Poisson ν = 0 for fixed transverse length or ν ≈ 0.25 for pre-relaxed guess.",
+      hasPoisson: true, hasZMode: false, hasShearKind: false, isCustom: false
+    },
+    uniaxial_y: {
+      key: "uniaxial_y", label: "Uniaxial-Y / Armchair (εyy)", shortTag: "uniaxial_y",
+      formula: "F = diag(1−ν·ε, 1+ε, 1)  ·  stretched along y (armchair)",
+      desc: "Stretches/compresses strictly along Cartesian y (armchair, orthogonal to a). Ideal for anisotropic modulus Y_y & Poisson ν_yx.",
+      hasPoisson: true, hasZMode: false, hasShearKind: false, isCustom: false
+    },
+    uniaxial_z: {
+      key: "uniaxial_z", label: "Out-of-Plane / Vertical (εzz)", shortTag: "vertical_z",
+      formula: "F = diag(1, 1, 1+ε)  ·  out-of-plane c / slab z-strain",
+      desc: "Compresses or expands along Cartesian z. Scale cell c for 3D bulk / vdW stacks, or slab atomic z keeping vacuum fixed.",
+      hasPoisson: false, hasZMode: true, hasShearKind: false, isCustom: false
+    },
+    shear_xy: {
+      key: "shear_xy", label: "In-Plane Shear (γxy)", shortTag: "shear_xy",
+      formula: "F_xy = F_yx = γ/2 (pure) or F_xy = γ (simple)  ·  C₆₆",
+      desc: "Applies in-plane angular shear distortion γ_xy preserving area to first order (2D shear modulus C₆₆ & piezoelectric shear).",
+      hasPoisson: false, hasZMode: false, hasShearKind: true, isCustom: false
+    },
+    hydrostatic: {
+      key: "hydrostatic", label: "Hydrostatic / Volumetric (εV)", shortTag: "hydrostatic",
+      formula: "F = (1+ε_V)^(1/3)·I  ·  V′ = V₀(1+ε_V)",
+      desc: "Isotropic 3D uniform dilation/compression scaling a, b, c identically by (1 + ΔV/V₀)^(1/3) for Birch–Murnaghan EOS & B₀.",
+      hasPoisson: false, hasZMode: false, hasShearKind: false, isCustom: false
+    },
+    custom: {
+      key: "custom", label: "Custom 3×3 Voigt Strain Tensor", shortTag: "custom",
+      formula: "F = I + ε  (symmetric Voigt: εxx, εyy, εzz, γxy, γxz, γyz)",
+      desc: "Full 6-component symmetric strain tensor for arbitrary anisotropic, triaxial, or combined biaxial + shear deformations.",
+      hasPoisson: false, hasZMode: false, hasShearKind: false, isCustom: true
+    }
+  };
+
+  function applyFullStrainTensor(struct, opts = {}) {
+    const s = cloneStruct(struct);
+    const mode = opts.mode || "biaxial";
+    const eps = (Number(opts.epsPct) || 0) / 100;
+    const nu = Number(opts.poissonGuess) || 0;
+    const zMode = opts.zMode || "cell_c";
+    const shearKind = opts.shearKind || "pure";
+
+    let F = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    if (mode === "biaxial") {
+      F = [[1 + eps, 0, 0], [0, 1 + eps, 0], [0, 0, 1]];
+    } else if (mode === "uniaxial_x") {
+      F = [[1 + eps, 0, 0], [0, 1 - nu * eps, 0], [0, 0, 1]];
+    } else if (mode === "uniaxial_y") {
+      F = [[1 - nu * eps, 0, 0], [0, 1 + eps, 0], [0, 0, 1]];
+    } else if (mode === "uniaxial_z") {
+      if (zMode === "slab_atoms") {
+        // Keep lattice c unchanged, scale atomic Cartesian z around slab COM
+        const carts = s.atoms.map(a => fracToCart(s.lattice, a.frac));
+        const zAvg = carts.reduce((acc, c) => acc + c[2], 0) / Math.max(1, carts.length);
+        s.atoms = s.atoms.map((a, idx) => {
+          const c = carts[idx];
+          const nc = [c[0], c[1], zAvg + (c[2] - zAvg) * (1 + eps)];
+          return { ...a, frac: cartToFrac(s.lattice, nc) };
+        });
+        s.comment = `${(s.comment || "Structure").split("|")[0].trim()} | vertical_z slab ${(eps * 100).toFixed(1)}%`;
+        return normalizeStructure(s);
+      }
+      F = [[1, 0, 0], [0, 1, 0], [0, 0, 1 + eps]];
+    } else if (mode === "shear_xy") {
+      if (shearKind === "simple") {
+        F = [[1, eps, 0], [0, 1, 0], [0, 0, 1]];
+      } else {
+        F = [[1, eps * 0.5, 0], [eps * 0.5, 1, 0], [0, 0, 1]];
+      }
+    } else if (mode === "hydrostatic") {
+      const sc = Math.cbrt(Math.max(0.2, 1 + eps));
+      F = [[sc, 0, 0], [0, sc, 0], [0, 0, sc]];
+    } else if (mode === "custom") {
+      const ct = opts.customTensor || {};
+      const exx = (Number(ct.exx) || 0) / 100;
+      const eyy = (Number(ct.eyy) || 0) / 100;
+      const ezz = (Number(ct.ezz) || 0) / 100;
+      const gxy = (Number(ct.gxy) || 0) / 100;
+      const gxz = (Number(ct.gxz) || 0) / 100;
+      const gyz = (Number(ct.gyz) || 0) / 100;
+      F = [
+        [1 + exx, gxy * 0.5, gxz * 0.5],
+        [gxy * 0.5, 1 + eyy, gyz * 0.5],
+        [gxz * 0.5, gyz * 0.5, 1 + ezz]
+      ];
+    }
+
+    s.lattice = s.lattice.map(v => [
+      F[0][0] * v[0] + F[0][1] * v[1] + F[0][2] * v[2],
+      F[1][0] * v[0] + F[1][1] * v[1] + F[1][2] * v[2],
+      F[2][0] * v[0] + F[2][1] * v[1] + F[2][2] * v[2]
+    ]);
+    const tag = mode === "custom" ? "custom-voigt" : `${mode} ${(eps * 100 >= 0 ? "+" : "")}${(eps * 100).toFixed(1)}%`;
+    s.comment = `${(s.comment || "Structure").split("|")[0].trim()} | ${tag}`;
+    return normalizeStructure(s);
+  }
+
+  function renderStrainSchematicSvg(mode, epsPct) {
+    const e = Math.max(-15, Math.min(15, Number(epsPct) || 0));
+    const vis = (e === 0 ? 12 : Math.sign(e) * Math.max(6, Math.min(18, Math.abs(e) * 2.2)));
+    const cx = 118, cy = 57, hw = 42, hh = 26;
+    let pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+    let arrows = "";
+    const col = e < 0 ? "#2563eb" : "#b45309";
+    if (mode === "biaxial" || mode === "hydrostatic") {
+      const s = 1 + vis / 65;
+      pts = pts.map(([x, y]) => [x * s, y * s]);
+      arrows = `<path d="M${cx - hw - 18},${cy} L${cx - hw - 4},${cy} M${cx + hw + 4},${cy} L${cx + hw + 18},${cy} M${cx},${cy - hh - 16} L${cx},${cy - hh - 4} M${cx},${cy + hh + 4} L${cx},${cy + hh + 16}" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`;
+    } else if (mode === "uniaxial_x") {
+      const sx = 1 + vis / 55, sy = 1 - vis / 180;
+      pts = pts.map(([x, y]) => [x * sx, y * sy]);
+      arrows = `<path d="M${cx - hw - 22},${cy} L${cx - hw - 5},${cy} M${cx + hw + 5},${cy} L${cx + hw + 22},${cy}" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`;
+    } else if (mode === "uniaxial_y" || mode === "uniaxial_z") {
+      const sx = 1 - vis / 180, sy = 1 + vis / 55;
+      pts = pts.map(([x, y]) => [x * sx, y * sy]);
+      arrows = `<path d="M${cx},${cy - hh - 18} L${cx},${cy - hh - 4} M${cx},${cy + hh + 4} L${cx},${cy + hh + 18}" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`;
+    } else if (mode === "shear_xy") {
+      const sh = vis / 48;
+      pts = pts.map(([x, y]) => [x - y * sh, y]);
+      arrows = `<path d="M${cx - 24},${cy - hh - 10} L${cx + 24},${cy - hh - 10} M${cx + 24},${cy + hh + 10} L${cx - 24},${cy + hh + 10}" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`;
+    } else {
+      const s = 1 + vis / 70, sh = vis / 75;
+      pts = pts.map(([x, y]) => [x * s - y * sh, y * (1 + vis / 95)]);
+    }
+    const poly = pts.map(([x, y]) => `${(cx + x).toFixed(1)},${(cy + y).toFixed(1)}`).join(" ");
+    const refPoly = `${cx - hw},${cy - hh} ${cx + hw},${cy - hh} ${cx + hw},${cy + hh} ${cx - hw},${cy + hh}`;
+    const lbl = mode === "uniaxial_z" ? "z (c)" : "y (b)";
+    return `<rect x="1" y="1" width="234" height="112" rx="6" fill="#fcfaf7" stroke="#e7ded4"/>
+      <polygon points="${refPoly}" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
+      <polygon points="${poly}" fill="rgba(180,83,9,0.12)" stroke="${col}" stroke-width="2"/>
+      ${arrows}
+      <text x="12" y="17" font-size="9.5" fill="#64748b" font-family="sans-serif">Dashed: 0% pristine</text>
+      <text x="164" y="17" font-size="9.5" font-weight="700" fill="${col}" font-family="sans-serif">ε = ${(e >= 0 ? "+" : "")}${e.toFixed(1)}%</text>
+      <text x="210" y="${cy + 3}" font-size="9.5" font-weight="700" fill="#475569">x (a)</text>
+      <text x="${cx + 5}" y="29" font-size="9.5" font-weight="700" fill="#475569">${lbl}</text>`;
+  }
+
+  function updateLatticeParams(struct, params) {
+    const s = cloneStruct(struct);
+    const cur = latticeToCellParams(s.lattice);
+    const a = Math.max(0.5, Number(params.a) || cur.a);
+    const b = Math.max(0.5, Number(params.b) || cur.b);
+    const c = Math.max(0.5, Number(params.c) || cur.c);
+    const alpha = Math.max(15, Math.min(165, Number(params.alpha) || cur.alpha));
+    const beta = Math.max(15, Math.min(165, Number(params.beta) || cur.beta));
+    const gamma = Math.max(15, Math.min(165, Number(params.gamma) || cur.gamma));
+    s.lattice = cellParamsToLattice(a, b, c, alpha, beta, gamma);
+    return normalizeStructure(s);
+  }
+
+  function cutSurfaceSlab(struct, h, k, l, layers = 1) {
+    const H = Math.round(Number(h) || 0), K = Math.round(Number(k) || 0), L = Math.round(Number(l) || 0);
+    const nLay = Math.max(1, Math.min(10, Math.round(Number(layers) || 1)));
+    if (H === 0 && K === 0 && L === 0) return cloneStruct(struct);
+    // Clean orthogonal/Miller basis construction for common planes + general plane
+    const s0 = normalizeStructure(struct);
+    const [a1, a2, a3] = s0.lattice;
+    let uVec, vVec, wVec;
+    if (H === 0 && K === 0) {
+      uVec = a1; vVec = a2; wVec = vScale(a3, nLay);
+    } else if (K === 0 && L === 0) {
+      uVec = a2; vVec = a3; wVec = vScale(a1, nLay);
+    } else if (H === 0 && L === 0) {
+      uVec = a3; vVec = a1; wVec = vScale(a2, nLay);
+    } else if (H === 1 && K === 1 && L === 0) {
+      uVec = vSub(a1, a2); vVec = a3; wVec = vScale(vAdd(a1, a2), nLay);
+    } else if (H === 1 && K === 1 && L === 1) {
+      uVec = vSub(a1, a2); vVec = vSub(a2, a3); wVec = vScale(vAdd(vAdd(a1, a2), a3), nLay);
+    } else {
+      // General normal vector via reciprocal lattice G = h b1 + k b2 + l b3
+      const vol = Math.abs(vDot(a1, vCross(a2, a3))) || 1;
+      const b1 = vScale(vCross(a2, a3), 1 / vol);
+      const b2 = vScale(vCross(a3, a1), 1 / vol);
+      const b3 = vScale(vCross(a1, a2), 1 / vol);
+      const normal = vAdd(vAdd(vScale(b1, H), vScale(b2, K)), vScale(b3, L));
+      const nHat = vScale(normal, 1 / (vNorm(normal) || 1));
+      const trial = Math.abs(vDot(a1, nHat)) < 0.9 ? a1 : a2;
+      const e1 = vSub(trial, vScale(nHat, vDot(trial, nHat)));
+      uVec = vScale(e1, vNorm(a1) / (vNorm(e1) || 1));
+      const e2 = vCross(nHat, uVec);
+      vVec = vScale(e2, vNorm(a2) / (vNorm(e2) || 1));
+      const dHkl = 1 / (vNorm(normal) || 0.25);
+      wVec = vScale(nHat, Math.max(2.5, dHkl) * nLay);
+    }
+    // Rotate frame so uVec lies along +x, vVec in xy-plane, wVec along +z
+    const ex = vScale(uVec, 1 / (vNorm(uVec) || 1));
+    const ezRaw = vCross(uVec, vVec);
+    const ez = vScale(ezRaw, (vDot(ezRaw, wVec) < 0 ? -1 : 1) / (vNorm(ezRaw) || 1));
+    const ey = vCross(ez, ex);
+    const toNew = (vec) => [vDot(vec, ex), vDot(vec, ey), vDot(vec, ez)];
+    const newLat = [toNew(uVec), toNew(vVec), toNew(wVec)];
+    if (newLat[2][2] < 0) newLat[2] = vScale(newLat[2], -1);
+
+    const atoms = [];
+    const seen = [];
+    const rng = Math.min(3, nLay + 1);
+    for (let ia = -rng; ia <= rng; ia++) {
+      for (let ib = -rng; ib <= rng; ib++) {
+        for (let ic = -rng; ic <= rng; ic++) {
+          for (const at of s0.atoms) {
+            const cart = fracToCart(s0.lattice, [at.frac[0] + ia, at.frac[1] + ib, at.frac[2] + ic]);
+            const rot = toNew(cart);
+            const f = cartToFrac(newLat, rot);
+            if (f[0] >= -1e-4 && f[0] < 1 - 1e-4 && f[1] >= -1e-4 && f[1] < 1 - 1e-4 && f[2] >= -1e-4 && f[2] < 1 - 1e-4) {
+              const wf = [wrapFrac(f[0]), wrapFrac(f[1]), wrapFrac(f[2])];
+              const dup = seen.some(p => {
+                let d0 = Math.abs(p[0] - wf[0]); if (d0 > 0.5) d0 = 1 - d0;
+                let d1 = Math.abs(p[1] - wf[1]); if (d1 > 0.5) d1 = 1 - d1;
+                let d2 = Math.abs(p[2] - wf[2]); if (d2 > 0.5) d2 = 1 - d2;
+                return d0 * d0 + d1 * d1 + d2 * d2 < 1e-4;
+              });
+              if (!dup) {
+                seen.push(wf);
+                atoms.push({ el: at.el, frac: wf, sd: [true, true, true], mag: at.mag || 0 });
+              }
+            }
+          }
+        }
+      }
+    }
+    const out = {
+      ...cloneStruct(s0),
+      comment: `${(s0.comment || "Slab").split("|")[0].trim()} | (${H}${K}${L}) ${nLay}L`,
+      lattice: newLat,
+      atoms: atoms.length ? atoms : cloneStruct(s0).atoms
+    };
+    return normalizeStructure(out);
+  }
+
+  function detectAdsorptionSites(struct, siteType = "top", side = "top") {
+    const s = normalizeStructure(struct);
+    if (!s.atoms.length) return [];
+    const carts = s.atoms.map((a, idx) => ({ idx, el: a.el, frac: a.frac, cart: fracToCart(s.lattice, a.frac) }));
+    const zVals = carts.map(c => c.cart[2]);
+    const zExt = side === "bottom" ? Math.min(...zVals) : Math.max(...zVals);
+    const surf = carts.filter(c => Math.abs(c.cart[2] - zExt) <= 1.35);
+    const sites = [];
+    const addUnique = (label, u, v, zRef, kind) => {
+      const wu = wrapFrac(u), wv = wrapFrac(v);
+      const dup = sites.some(p => {
+        let du = Math.abs(p.u - wu); if (du > 0.5) du = 1 - du;
+        let dv = Math.abs(p.v - wv); if (dv > 0.5) dv = 1 - dv;
+        return du * du + dv * dv < 0.002;
+      });
+      if (!dup) sites.push({ id: `${kind}_${sites.length + 1}`, label, u: wu, v: wv, zRef, kind });
+    };
+
+    if (siteType === "top") {
+      surf.forEach(a => addUnique(`Top-${a.el}${a.idx + 1} (${a.frac[0].toFixed(2)}, ${a.frac[1].toFixed(2)})`, a.frac[0], a.frac[1], a.cart[2], "top"));
+    } else if (siteType === "bridge") {
+      for (let i = 0; i < surf.length; i++) {
+        for (let j = i + 1; j < surf.length; j++) {
+          for (let da = -1; da <= 1; da++) {
+            for (let db = -1; db <= 1; db++) {
+              const df = [surf[j].frac[0] + da - surf[i].frac[0], surf[j].frac[1] + db - surf[i].frac[1], 0];
+              const d = vNorm(fracToCart(s.lattice, df));
+              if (d > 1.2 && d < 4.3) {
+                const mu = surf[i].frac[0] + df[0] * 0.5, mv = surf[i].frac[1] + df[1] * 0.5;
+                addUnique(`Bridge ${surf[i].el}${surf[i].idx + 1}-${surf[j].el}${surf[j].idx + 1} (${wrapFrac(mu).toFixed(2)}, ${wrapFrac(mv).toFixed(2)})`, mu, mv, (surf[i].cart[2] + surf[j].cart[2]) * 0.5, "bridge");
+              }
+            }
+          }
+        }
+      }
+      if (!sites.length && surf.length) {
+        addUnique(`Bridge-a (${wrapFrac(surf[0].frac[0] + 0.5).toFixed(2)}, ${surf[0].frac[1].toFixed(2)})`, surf[0].frac[0] + 0.5, surf[0].frac[1], surf[0].cart[2], "bridge");
+      }
+    } else if (siteType === "hollow3") {
+      // Include PBC image points of surface atoms for single-atom surface cells
+      const pts = [];
+      surf.forEach(a => {
+        for (let da = 0; da <= 1; da++) for (let db = 0; db <= 1; db++) {
+          pts.push({ el: a.el, u: a.frac[0] + da, v: a.frac[1] + db, cart: fracToCart(s.lattice, [a.frac[0] + da, a.frac[1] + db, a.frac[2]]), z: a.cart[2] });
+        }
+      });
+      for (let i = 0; i < pts.length && sites.length < 16; i++) {
+        for (let j = i + 1; j < pts.length && sites.length < 16; j++) {
+          const d12 = vNorm(vSub(pts[i].cart, pts[j].cart));
+          if (d12 < 1.2 || d12 > 4.2) continue;
+          for (let k = j + 1; k < pts.length && sites.length < 16; k++) {
+            const d13 = vNorm(vSub(pts[i].cart, pts[k].cart));
+            const d23 = vNorm(vSub(pts[j].cart, pts[k].cart));
+            if (d13 >= 1.2 && d13 <= 4.2 && d23 >= 1.2 && d23 <= 4.2) {
+              const mu = (pts[i].u + pts[j].u + pts[k].u) / 3;
+              const mv = (pts[i].v + pts[j].v + pts[k].v) / 3;
+              const mz = (pts[i].z + pts[j].z + pts[k].z) / 3;
+              addUnique(`Hollow-3 (${wrapFrac(mu).toFixed(2)}, ${wrapFrac(mv).toFixed(2)})`, mu, mv, mz, "hollow3");
+            }
+          }
+        }
+      }
+      if (!sites.length && surf.length) {
+        addUnique(`Hollow-3A (0.33, 0.67)`, 1 / 3, 2 / 3, zExt, "hollow3");
+        addUnique(`Hollow-3B (0.67, 0.33)`, 2 / 3, 1 / 3, zExt, "hollow3");
+      }
+    } else if (siteType === "hollow4") {
+      addUnique(`Hollow-4 (0.50, 0.50)`, 0.5, 0.5, zExt, "hollow4");
+      if (surf.length) {
+        addUnique(`Hollow-4B (${wrapFrac(surf[0].frac[0] + 0.5).toFixed(2)}, ${wrapFrac(surf[0].frac[1] + 0.5).toFixed(2)})`, surf[0].frac[0] + 0.5, surf[0].frac[1] + 0.5, zExt, "hollow4");
+      }
+    } else {
+      addUnique(`Custom (0.33, 0.67)`, 1 / 3, 2 / 3, zExt, "custom");
+    }
+    return sites.slice(0, 24);
+  }
+
+  function placeAdsorbate(struct, speciesKey, u, v, heightAng = 1.8, side = "top", orient = "vertical", customW = null) {
+    const s = cloneStruct(struct);
+    const L = s.lattice;
+    const carts = s.atoms.map(a => fracToCart(L, a.frac));
+    const zVals = carts.map(c => c[2]);
+    const zSurf = zVals.length ? (side === "bottom" ? Math.min(...zVals) : Math.max(...zVals)) : 0;
+    const sign = side === "bottom" ? -1 : 1;
+    const baseXY = fracToCart(L, [Number(u) || 0, Number(v) || 0, customW != null ? Number(customW) : 0]);
+    const baseZ = customW != null ? baseXY[2] : (zSurf + sign * Math.max(0.5, Number(heightAng) || 1.8));
+    const baseCart = [baseXY[0], baseXY[1], baseZ];
+
+    const mol = ADSORBATE_MOLECULES[speciesKey];
+    const pieces = mol
+      ? mol.map(p => orient === "horizontal"
+          ? { el: p.el, dx: p.dz, dy: p.dx, dz: p.dy }
+          : { el: p.el, dx: p.dx, dy: p.dy, dz: p.dz * sign })
+      : [{ el: cleanElementSymbol(speciesKey || "H"), dx: 0, dy: 0, dz: 0 }];
+
+    pieces.forEach(p => {
+      const c = [baseCart[0] + p.dx, baseCart[1] + p.dy, baseCart[2] + p.dz];
+      const f = cartToFrac(L, c);
+      s.atoms.push({ el: p.el, frac: [wrapFrac(f[0]), wrapFrac(f[1]), wrapFrac(f[2])], sd: [true, true, true], mag: 0 });
+    });
+    return normalizeStructure(s);
+  }
+
+  function applyJanusLayerSubstitution(struct, side = "top", fromEl = "S", toEl = "Se") {
+    const s = cloneStruct(struct);
+    const fSym = cleanElementSymbol(fromEl), tSym = cleanElementSymbol(toEl);
+    const matches = s.atoms.map((a, idx) => ({ idx, el: a.el, z: fracToCart(s.lattice, a.frac)[2] })).filter(x => x.el === fSym);
+    if (!matches.length) return normalizeStructure(s);
+    const zRef = side === "bottom" ? Math.min(...matches.map(m => m.z)) : Math.max(...matches.map(m => m.z));
+    let count = 0;
+    matches.forEach(m => {
+      if (Math.abs(m.z - zRef) <= 0.65) {
+        s.atoms[m.idx].el = tSym;
+        count++;
+      }
+    });
+    if (count > 0) s.comment = `${(s.comment || "Structure").split("|")[0].trim()} | Janus ${side} ${fSym}→${tSym}`;
+    return normalizeStructure(s);
+  }
+
+  function wrapAllAtoms(struct) {
+    const s = cloneStruct(struct);
+    s.atoms.forEach(a => { a.frac = [wrapFrac(a.frac[0]), wrapFrac(a.frac[1]), wrapFrac(a.frac[2])]; });
+    return normalizeStructure(s);
+  }
+
+  function sortAtoms(struct, by = "z") {
+    const s = cloneStruct(struct);
+    if (by === "z") {
+      s.atoms.sort((a, b) => fracToCart(s.lattice, a.frac)[2] - fracToCart(s.lattice, b.frac)[2]);
+      return s;
+    }
+    return normalizeStructure(s);
+  }
+
+  function exportCastepCell(struct) {
+    const s = normalizeStructure(struct);
+    const lines = ["%BLOCK LATTICE_CART", "ang"];
+    s.lattice.forEach(v => lines.push(`  ${v[0].toFixed(10).padStart(16)} ${v[1].toFixed(10).padStart(16)} ${v[2].toFixed(10).padStart(16)}`));
+    lines.push("%ENDBLOCK LATTICE_CART", "", "%BLOCK POSITIONS_FRAC");
+    s.atoms.forEach(a => lines.push(`  ${a.el.padEnd(3)} ${wrapFrac(a.frac[0]).toFixed(10).padStart(15)} ${wrapFrac(a.frac[1]).toFixed(10).padStart(15)} ${wrapFrac(a.frac[2]).toFixed(10).padStart(15)}`));
+    lines.push("%ENDBLOCK POSITIONS_FRAC", "", "FIX_ALL_CELL : true", "KPOINTS_MP_SPACING : 0.03");
+    return lines.join("\n") + "\n";
+  }
+
+  function exportXyz(struct) {
+    const s = normalizeStructure(struct);
+    const lines = [String(s.atoms.length), s.comment || getSpeciesSummary(s).formula];
+    s.atoms.forEach(a => {
+      const c = fracToCart(s.lattice, a.frac);
+      lines.push(`${a.el.padEnd(3)} ${c[0].toFixed(8).padStart(14)} ${c[1].toFixed(8).padStart(14)} ${c[2].toFixed(8).padStart(14)}`);
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  function exportXsd(struct) {
+    const s = normalizeStructure(struct);
+    const [a, b, c] = s.lattice;
+    const atomTags = s.atoms.map((at, i) =>
+      `        <Atom3d ID="${10 + i}" Name="${at.el}${i + 1}" Components="${at.el}" XYZ="${wrapFrac(at.frac[0]).toFixed(8)},${wrapFrac(at.frac[1]).toFixed(8)},${wrapFrac(at.frac[2]).toFixed(8)}"/>`
+    ).join("\n");
+    return `<?xml version="1.0" encoding="latin1"?>
+<XSD Version="20.1" WrittenBy="VaspAn">
+  <AtomisticTreeRoot ID="1" NumProperties="0">
+    <SymmetrySystem ID="2" Name="${(s.comment || "VaspAn").replace(/[<>&"]/g, "")}">
+      <MappingSet ID="3">
+        <MappingFamily ID="4">
+          <IdentityMapping ID="5" Element="1,0,0,0,0,1,0,0,0,0,1,0">
+            <SpaceGroup ID="6" Name="P1" AVector="${a[0].toFixed(8)},${a[1].toFixed(8)},${a[2].toFixed(8)}" BVector="${b[0].toFixed(8)},${b[1].toFixed(8)},${b[2].toFixed(8)}" CVector="${c[0].toFixed(8)},${c[1].toFixed(8)},${c[2].toFixed(8)}"/>
+${atomTags}
+          </IdentityMapping>
+        </MappingFamily>
+      </MappingSet>
+    </SymmetrySystem>
+  </AtomisticTreeRoot>
+</XSD>\n`;
+  }
+
   global.VASPAN_STRUCT = {
     vNorm, vDot, vCross, vScale, vAdd, vSub,
     fracToCart, cartToFrac, cellParamsToLattice, latticeToCellParams, wrapFrac, cleanElementSymbol,
     getSpeciesSummary, normalizeStructure, analyzeStructure, getDefaultHighSymPath,
     parsePoscar, parseCif, parseCastepCell, parseXsd, parseXyz, parseAnyStructure,
     cloneStruct, buildSupercell, applyVacuumAndCenter, swapLatticeAxes, applyStrain,
+    applyFullStrainTensor, renderStrainSchematicSvg, STRAIN_MODES_META, ADSORBATE_MOLECULES,
+    updateLatticeParams, cutSurfaceSlab, detectAdsorptionSites, placeAdsorbate,
+    applyJanusLayerSubstitution, wrapAllAtoms, sortAtoms,
     deleteAtomAt, substituteAtomAt, addAdatom, batchSelectiveDynamics, computeAtomNeighbors,
-    exportPoscar, exportCif
+    exportPoscar, exportCif, exportCastepCell, exportXsd, exportXyz
   };
 })(typeof window !== "undefined" ? window : globalThis);
