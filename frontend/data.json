@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T00:32:59.512Z",
+  "exported_at": "2026-12-29T00:33:09.600Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -11630,8 +11630,8 @@
       ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-23 15:42:21",
-      "lastUpdatedAt": "2026-12-29 09:32:59",
-      "updatedAtMs": 1798504379125,
+      "lastUpdatedAt": "2026-12-29 09:33:00",
+      "updatedAtMs": 1798504380781,
       "workspace": {
         "schedule": [
           {
@@ -13499,6 +13499,20 @@
         "dft_quiz_attempts": []
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-29 09:33:00",
+          "timestampMs": 1798504380781,
+          "category": "Security",
+          "action": "Account Active by Administrator",
+          "detail": "Administrator changed account status for lamvt@g.skku.edu to Active."
+        },
+        {
+          "timestamp": "2026-12-29 09:32:59",
+          "timestampMs": 1798504379917,
+          "category": "Security",
+          "action": "Account Suspended by Administrator",
+          "detail": "Administrator changed account status for lamvt@g.skku.edu to Suspended."
+        },
         {
           "timestamp": "2026-12-29 09:32:59",
           "timestampMs": 1798504379125,
