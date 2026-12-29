@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T00:44:33.326Z",
+  "exported_at": "2026-12-29T00:45:08.942Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -8708,22 +8708,22 @@
   "users_registry": {
     "lamvt.sep@gmail.com": {
       "email": "lamvt.sep@gmail.com",
-      "name": "Tien Lam",
+      "name": "Vu Tien Lam",
       "affiliation": "Independent Researcher",
       "academicRole": "Researcher",
       "status": "Active",
       "emailVerified": true,
       "verifiedAt": "2026-11-16 11:31",
       "passwordlessGoogle": false,
-      "authProvider": "Verified Email + Google Linked",
+      "authProvider": "Google OAuth 2.0",
       "googleLinked": true,
       "googleEmail": "lamvt.sep@gmail.com",
       "passwordPlainHint": "••••••••",
       "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "registeredAt": "2026-11-16 11:31",
-      "lastLoginAt": "2026-12-22 09:19:34",
-      "lastUpdatedAt": "2026-12-22 09:19:37",
-      "updatedAtMs": 1797898777002,
+      "lastLoginAt": "2026-12-29 09:45:05",
+      "lastUpdatedAt": "2026-12-29 09:45:08",
+      "updatedAtMs": 1798505108573,
       "workspace": {
         "papers": [],
         "structures": [],
@@ -10922,6 +10922,12 @@
         }
       },
       "activityLog": [
+        {
+          "timestamp": "2026-12-29 09:45:05",
+          "category": "Session",
+          "action": "Signed In (Google OAuth 2.0)",
+          "detail": "Authenticated as Vu Tien Lam (lamvt.sep@gmail.com)"
+        },
         {
           "timestamp": "2026-12-22 09:19:34",
           "category": "Session",
