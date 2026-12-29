@@ -426,40 +426,70 @@
 
   function update3DLegendAndHud() {
     const S = global.VASPAN_STRUCT;
+    const V3 = global.VASPAN_VIEWER3D;
     const paw = global.VASPAN_PAW_DATA;
     if (!STATE.struct || !S) return;
     const sp = S.getSpeciesSummary(STATE.struct);
     const ana = S.analyzeStructure(STATE.struct);
+    const vSt = STATE.viewer?.state;
+    const isWhite = !vSt || vSt.bgTheme !== "dark";
 
     const docLbl = document.getElementById("vaspan-active-doc-label");
     if (docLbl) docLbl.textContent = `📄 ${sp.formula} (${STATE.struct.atoms.length} atoms)`;
 
     const leg = document.getElementById("vaspan-3d-legend");
     if (leg) {
+      leg.style.background = isWhite ? "rgba(255, 255, 255, 0.92)" : "rgba(15, 23, 42, 0.86)";
+      leg.style.borderColor = isWhite ? "#cbd5e1" : "#334155";
+      leg.style.color = isWhite ? "#0f172a" : "#f8fafc";
       leg.innerHTML = sp.order.map(el => {
-        const col = STATE.viewer?.state.customColors[el] || (paw ? paw.getPawInfo(el).color : "#64748b");
-        return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-size:11px;font-weight:700;"><span style="width:10px;height:10px;border-radius:50%;background:${col};border:1px solid rgba(0,0,0,0.25);display:inline-block;"></span>${el} (${sp.counts[el]})</span>`;
+        const col = vSt?.customColors?.[el] || (V3 ? V3.getVestaColor(el) : (paw ? paw.getPawInfo(el).color : "#64748b"));
+        return `<span style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:${isWhite ? "#1e293b" : "#f8fafc"};"><span style="width:11px;height:11px;border-radius:50%;background:${col};border:1px solid rgba(15,23,42,0.35);display:inline-block;"></span>${_esc(el)}</span>`;
       }).join("");
     }
 
     const hud = document.getElementById("vaspan-3d-selection-hud");
     if (hud) {
-      const sel = STATE.viewer ? Array.from(STATE.viewer.state.selectedIndices) : [];
-      if (sel.length === 1) {
+      hud.style.background = isWhite ? "rgba(255, 255, 255, 0.90)" : "rgba(15, 23, 42, 0.86)";
+      hud.style.borderColor = isWhite ? "#cbd5e1" : "#334155";
+      hud.style.color = isWhite ? "#334155" : "#e2e8f0";
+      const tool = vSt?.tool || "rotate";
+      const sel = vSt ? Array.from(vSt.selectedIndices) : [];
+      const stats = vSt?.lastStats || {};
+      const atomsN = stats.atomsCount || STATE.struct.atoms.length;
+      const bondsN = stats.bondsCount || 0;
+
+      if (tool === "distance") {
+        const n = (vSt.measurePick || []).length;
+        hud.innerHTML = `📏 <strong>Distance Tool:</strong> ${n === 0 ? "Click 1st atom" : "Click 2nd atom"} (${(vSt.measurements || []).filter(m => m.type === "distance").length} measured)`;
+      } else if (tool === "angle") {
+        const n = (vSt.measurePick || []).length;
+        hud.innerHTML = `📐 <strong>Bond Angle Tool:</strong> ${n === 0 ? "Click 1st atom" : (n === 1 ? "Click vertex (2nd) atom" : "Click 3rd atom")} (${(vSt.measurements || []).filter(m => m.type === "angle").length} measured)`;
+      } else if (tool === "adsorb") {
+        const adsSp = document.getElementById("vaspan-ads-species")?.value || "H";
+        hud.innerHTML = `🎯 <strong>Click-to-Adsorb:</strong> Click surface atom to place <strong>${_esc(adsSp)}</strong>`;
+      } else if (tool === "delete") {
+        hud.innerHTML = `🗑️ <strong>Click-to-Delete:</strong> Click any atom to create a vacancy defect`;
+      } else if (sel.length === 1) {
         const a = STATE.struct.atoms[sel[0]];
         const c = S.fracToCart(STATE.struct.lattice, a.frac);
-        const nbs = S.computeAtomNeighbors(STATE.struct, sel[0], 1.25);
-        const nbTxt = nbs.bonds.length ? ` • Nearest: ${nbs.bonds[0].el}${nbs.bonds[0].toIdx + 1} (${nbs.bonds[0].dist.toFixed(3)} Å)` : "";
-        hud.textContent = `Selected: ${a.el}${sel[0] + 1} | Frac (${a.frac.map(v => v.toFixed(3)).join(", ")}) | Cart (${c.map(v => v.toFixed(2)).join(", ")}) Å${nbTxt}`;
-      } else if (sel.length > 1) {
-        hud.textContent = `Selected ${sel.length} atoms: ${sel.slice(0, 8).map(i => `${STATE.struct.atoms[i]?.el}${i + 1}`).join(", ")}${sel.length > 8 ? "…" : ""}`;
+        hud.innerHTML = `Selected <strong>#${sel[0] + 1} ${_esc(a.el)}${sel[0] + 1}</strong> (${a.frac.map(v => v.toFixed(4)).join(", ")}) • (${c.map(v => v.toFixed(2)).join(", ")} Å)`;
+      } else if (sel.length === 2) {
+        const a1 = STATE.struct.atoms[sel[0]], a2 = STATE.struct.atoms[sel[1]];
+        const c1 = S.fracToCart(STATE.struct.lattice, a1.frac), c2 = S.fracToCart(STATE.struct.lattice, a2.frac);
+        const dist = S.vNorm(S.vSub(c1, c2));
+        hud.innerHTML = `<strong>${_esc(a1.el)}${sel[0] + 1} – ${_esc(a2.el)}${sel[1] + 1}</strong> • Distance d = <strong>${dist.toFixed(4)} Å</strong>`;
+      } else if (sel.length > 2) {
+        hud.innerHTML = `Selected <strong>${sel.length}</strong> atoms: ${sel.slice(0, 6).map(i => `${_esc(STATE.struct.atoms[i]?.el)}${i + 1}`).join(", ")}${sel.length > 6 ? "…" : ""}`;
+      } else if (tool === "select") {
+        hud.innerHTML = `⬚ <strong>Box Select:</strong> Drag box to multi-select • Shift+Click to add`;
       } else {
-        hud.textContent = `${sp.formula} • a=${ana.params.a.toFixed(3)}, b=${ana.params.b.toFixed(3)}, c=${ana.params.c.toFixed(3)} Å (${ana.params.alpha.toFixed(1)}°, ${ana.params.beta.toFixed(1)}°, ${ana.params.gamma.toFixed(1)}°) • Vol=${ana.volume.toFixed(1)} Å³`;
+        hud.innerHTML = `View: <strong>${_esc(vSt?.currentAxisPreset || "a")}</strong> • <strong>${atomsN}</strong> atoms, <strong>${bondsN}</strong> bonds`;
       }
     }
 
     const statLine = document.getElementById("vaspan-status-summary-line");
-    if (statLine) statLine.textContent = `${sp.formula} | ${STATE.struct.atoms.length} atoms | ${ana.crystalSystem} | V=${ana.volume.toFixed(1)} Å³`;
+    if (statLine) statLine.textContent = `${sp.formula} | ${STATE.struct.atoms.length} atoms | ${ana.crystalSystem} | a=${ana.params.a.toFixed(3)}, c=${ana.params.c.toFixed(3)} Å | V=${ana.volume.toFixed(1)} Å³`;
   }
 
   // ---------- Load Demo Project OR Real Local Folder / Files ----------
@@ -762,12 +792,13 @@
   function renderObjectsDock() {
     const el = document.getElementById("vaspan-objects-elements-list");
     const S = global.VASPAN_STRUCT;
+    const V3 = global.VASPAN_VIEWER3D;
     const paw = global.VASPAN_PAW_DATA;
     if (!el || !STATE.struct || !S) return;
     const sp = S.getSpeciesSummary(STATE.struct);
     el.innerHTML = sp.order.map(sym => {
-      const info = paw ? paw.getPawInfo(sym, STATE.config.xcFamily) : { color: "#64748b", covR: 1.2 };
-      const col = STATE.viewer?.state.customColors[sym] || info.color;
+      const defCol = V3 ? V3.getVestaColor(sym) : (paw ? paw.getPawInfo(sym, STATE.config.xcFamily).color : "#64748b");
+      const col = STATE.viewer?.state.customColors[sym] || defCol;
       const hidden = !!STATE.viewer?.state.hiddenElements[sym];
       const rScale = STATE.viewer?.state.customRadii[sym] ?? 1.0;
       return `<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;">
@@ -1648,20 +1679,20 @@
                       </div>
                       <input type="range" id="vaspan-atom-scale-slider" class="vesta-slider-range" min="0.25" max="1.75" step="0.05" value="1.00" oninput="VASPAN_APP.setSliderProp('atomScale', this.value)"/>
                       <div class="vesta-slider-ticks" id="vaspan-atom-scale-ticks">
-                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75].map(v => `<button type="button" class="vesta-tick-btn ${v === 1.0 ? "active" : ""}" data-val="${v}" onclick="VASPAN_APP.setSliderProp('atomScale', ${v})">${v === 0.25 ? ".25" : (v === 0.75 ? ".75" : v.toFixed(v % 1 === 0 ? 1 : 2).replace(/0$/, ""))}</button>`).join("")}
+                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75].map(v => `<button type="button" class="vesta-tick-btn ${v === 1.0 ? "active" : ""}" data-val="${v}" onclick="VASPAN_APP.setSliderProp('atomScale', ${v})">${v === 0.25 ? ".25" : (v === 0.75 ? ".75" : (v % 1 === 0 ? v.toFixed(1) : String(v)))}</button>`).join("")}
                       </div>
                     </div>
                     <div class="vesta-slider-block">
                       <div class="vesta-slider-head">
                         <span>Stick width:</span>
                         <div class="vesta-slider-num-wrap">
-                          <input type="number" id="vaspan-bond-scale-num" class="vesta-slider-num" value="0.50" min="0.20" max="2.00" step="0.05" oninput="VASPAN_APP.setSliderProp('bondScale', this.value)"/>
+                          <input type="number" id="vaspan-bond-scale-num" class="vesta-slider-num" value="1.00" min="0.20" max="2.00" step="0.05" oninput="VASPAN_APP.setSliderProp('bondScale', this.value)"/>
                           <span class="vesta-slider-unit">×</span>
                         </div>
                       </div>
-                      <input type="range" id="vaspan-bond-scale-slider" class="vesta-slider-range" min="0.25" max="1.75" step="0.05" value="0.50" oninput="VASPAN_APP.setSliderProp('bondScale', this.value)"/>
+                      <input type="range" id="vaspan-bond-scale-slider" class="vesta-slider-range" min="0.25" max="1.75" step="0.05" value="1.00" oninput="VASPAN_APP.setSliderProp('bondScale', this.value)"/>
                       <div class="vesta-slider-ticks" id="vaspan-bond-scale-ticks">
-                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75].map(v => `<button type="button" class="vesta-tick-btn ${v === 0.5 ? "active" : ""}" data-val="${v}" onclick="VASPAN_APP.setSliderProp('bondScale', ${v})">${v === 0.25 ? ".25" : (v === 0.75 ? ".75" : v.toFixed(v % 1 === 0 ? 1 : 2).replace(/0$/, ""))}</button>`).join("")}
+                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75].map(v => `<button type="button" class="vesta-tick-btn ${v === 1.0 ? "active" : ""}" data-val="${v}" onclick="VASPAN_APP.setSliderProp('bondScale', ${v})">${v === 0.25 ? ".25" : (v === 0.75 ? ".75" : (v % 1 === 0 ? v.toFixed(1) : String(v)))}</button>`).join("")}
                       </div>
                     </div>
                     <div class="vesta-prop-row"><span>Bond cutoff:</span><input type="number" class="vesta-dock-input" value="1.15" step="0.02" min="0.8" max="1.6" onchange="VASPAN_APP.set3DOpt('bondFactor', Number(this.value))"/></div>
@@ -2399,12 +2430,17 @@
       const names = { rotate: "Rotate", select: "Box Select", pan: "Pan", zoom: "Zoom", distance: "Measure Distance (Click 2 atoms)", angle: "Measure Angle (Click 3 atoms)", adsorb: "Click-to-Adsorb", delete: "Click-to-Delete" };
       const b = document.getElementById("vaspan-active-tool-badge");
       if (b) b.textContent = `Tool: ${names[tool] || tool}`;
+      update3DLegendAndHud();
     },
     clear3DMeasures: () => { STATE.viewer?.clearSelectionAndMeasurements(); update3DLegendAndHud(); },
-    set3DOpt: (k, v) => STATE.viewer?.setOption(k, v),
+    set3DOpt: (k, v) => {
+      STATE.viewer?.setOption(k, v);
+      if (k === "bgTheme" || k === "boundaryMode" || k === "showBonds" || k === "style") update3DLegendAndHud();
+    },
     setSliderProp: (key, val) => {
       const v = Math.max(0.2, Math.min(2.0, parseFloat(val) || 1.0));
       STATE.viewer?.setOption(key, v);
+      try { localStorage.setItem(key === "atomScale" ? "vaspan_3d_atom_scale" : "vaspan_3d_bond_scale", v.toFixed(2)); } catch (_) {}
       const pfx = key === "atomScale" ? "vaspan-atom-scale" : "vaspan-bond-scale";
       const n = document.getElementById(`${pfx}-num`), s = document.getElementById(`${pfx}-slider`);
       if (n) n.value = v.toFixed(2);
@@ -2723,6 +2759,7 @@
       const cv = document.getElementById("vaspan-3d-canvas");
       STATE.viewer = global.VASPAN_VIEWER3D.createViewer3D(cv, {
         onSelectionChange: () => { update3DLegendAndHud(); renderCoordinatesTable(); },
+        onStatsUpdate: () => { update3DLegendAndHud(); },
         onDeleteAtom: (idx) => APP.deleteAtom(idx),
         onAdsorbAboveAtom: (idx) => {
           const a = STATE.struct?.atoms[idx];
@@ -2734,6 +2771,13 @@
         },
         onLog: (m) => appendLog(m)
       });
+      // Restore saved Ball radius & Stick width scales (exact CastAn behavior)
+      try {
+        const sa = parseFloat(localStorage.getItem("vaspan_3d_atom_scale"));
+        if (Number.isFinite(sa) && sa >= 0.2 && sa <= 2.0) APP.setSliderProp("atomScale", sa);
+        const sb = parseFloat(localStorage.getItem("vaspan_3d_bond_scale"));
+        if (Number.isFinite(sb) && sb >= 0.2 && sb <= 2.0) APP.setSliderProp("bondScale", sb);
+      } catch (_) {}
       if (global.VASPAN_TREE) global.VASPAN_TREE.restoreSavedRoots();
       loadDemo("janus_mosse_2d");
       loadStrainSeriesDemo();
