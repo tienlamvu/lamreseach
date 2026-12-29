@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-29T01:53:57.537Z",
+  "exported_at": "2026-12-29T02:15:15.300Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -11672,8 +11672,8 @@
       ],
       "registeredAt": "2026-12-02 14:00:02",
       "lastLoginAt": "2026-12-23 15:42:21",
-      "lastUpdatedAt": "2026-12-29 09:33:33",
-      "updatedAtMs": 1798504413102,
+      "lastUpdatedAt": "2026-12-29 11:15:14",
+      "updatedAtMs": 1798510514743,
       "workspace": {
         "schedule": [
           {
@@ -11790,7 +11790,7 @@
             "volume": 947.16,
             "natoms": 30,
             "dft_code": "CASTEP",
-            "dft_functional": "Perdew Burke Ernzerhof",
+            "dft_functional": "PBE",
             "cutoff_energy": 700,
             "kpoints": "6×6×1",
             "bandgap_ev": 0,
@@ -12187,7 +12187,7 @@
             "volume": 947.16,
             "natoms": 28,
             "dft_code": "CASTEP",
-            "dft_functional": "Perdew Burke Ernzerhof",
+            "dft_functional": "PBE",
             "cutoff_energy": 700,
             "kpoints": "6×6×1",
             "bandgap_ev": 0,
