@@ -1033,41 +1033,54 @@
       adminControlsWrap.style.display = (canManageUsers || canSyncGlobal) ? "flex" : "none";
     }
 
-    // 2) Desktop Navbar: HIDE every unpermitted tab/dropdown-item & auto-hide empty dropdowns!
+    // 2) Desktop Navbar: Keep ALL 6 top-level menus & dropdown items visible for clean layout,
+    // marking unpermitted tools with a subtle lock indicator (clicking them opens the Sign-In / Role Access Gate!)
     const nav = document.getElementById("main-horizontal-nav");
     if (nav) {
+      const isPublicTier = !ctx.isLoggedIn || ctx.tier === "public";
+      const roleLbl = ctx.role ? ctx.role.label : "Current Role";
       nav.querySelectorAll("[data-tab]").forEach(el => {
         const tid = el.getAttribute("data-tab");
         if (!tid) return;
         const allowed = canAccessModule(tid, ctx);
-        el.classList.remove("rbac-nav-locked");
-        el.classList.toggle("rbac-hidden-nav", !allowed);
-        el.style.display = allowed ? "" : "none";
+        el.classList.remove("rbac-hidden-nav");
+        el.style.display = "";
+        el.classList.toggle("rbac-nav-locked", !allowed);
+        if (!allowed) {
+          const modLabel = (TAB_TO_MODULE[tid] && TAB_TO_MODULE[tid].label) || tid;
+          el.setAttribute("data-rbac-locked", "1");
+          el.setAttribute("title", isPublicTier
+            ? `🔒 Sign in required to access ${modLabel}`
+            : `🔒 Restricted for ${roleLbl} — click to request upgrade`);
+        } else {
+          el.removeAttribute("data-rbac-locked");
+          if (el.getAttribute("title") && el.getAttribute("title").startsWith("🔒 ")) {
+            el.removeAttribute("title");
+          }
+        }
       });
-      // Hide nested submenus (e.g. "Other tools") if all their child links are hidden
+      // Always keep nested submenus & top-level dropdowns visible so the navbar never looks truncated!
       nav.querySelectorAll(".nav-submenu-wrap").forEach(sm => {
-        const anyVisible = Array.from(sm.querySelectorAll("[data-tab]")).some(el => !el.classList.contains("rbac-hidden-nav"));
-        sm.style.display = anyVisible ? "" : "none";
+        sm.style.display = "";
       });
-      // Hide top-level dropdowns (e.g. Computation, Theory & Tools, Research & Writing, News & Schedule) if ALL child tabs are hidden
       nav.querySelectorAll(".nav-dropdown").forEach(dd => {
-        const anyVisible = Array.from(dd.querySelectorAll("[data-tab]")).some(el => !el.classList.contains("rbac-hidden-nav"));
-        dd.style.display = anyVisible ? "" : "none";
+        dd.style.display = "";
       });
     }
 
-    // 3) Mobile Select Dropdown: disable/hide restricted options & empty optgroups
+    // 3) Mobile Select Dropdown: keep all options selectable (annotated with 🔒 when restricted so choosing opens Access Gate)
     const mobSel = document.getElementById("mobile-tab-select");
     if (mobSel) {
       mobSel.querySelectorAll("option[value]").forEach(opt => {
         const tid = opt.value;
         const allowed = canAccessModule(tid, ctx);
-        opt.hidden = !allowed;
-        opt.disabled = !allowed;
+        if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.replace(/^🔒\s*/, "");
+        opt.hidden = false;
+        opt.disabled = false;
+        opt.textContent = allowed ? opt.dataset.baseLabel : `🔒 ${opt.dataset.baseLabel}`;
       });
       mobSel.querySelectorAll("optgroup").forEach(og => {
-        const anyOpt = Array.from(og.querySelectorAll("option")).some(o => !o.hidden);
-        og.hidden = !anyOpt;
+        og.hidden = false;
       });
     }
 
