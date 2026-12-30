@@ -192,19 +192,110 @@
     } catch (_) {}
   }
 
-  // ---------- KaTeX Math Rendering (Display + Inline $...$) ----------
+  // ---------- KaTeX Math Rendering (Smart Multi-Line Wrapping, Zero Horizontal Scrollbars) ----------
+  function _splitTopLevelQquad(tex) {
+    if (!tex || /\\begin\{/.test(tex) || !tex.includes("\\qquad")) return null;
+    let depth = 0;
+    const splits = [];
+    for (let i = 0; i < tex.length; i++) {
+      const ch = tex[i];
+      if (ch === "\\" && i + 1 < tex.length) {
+        if (depth === 0 && tex.startsWith("\\qquad", i)) {
+          splits.push(i);
+          i += 5;
+          continue;
+        }
+        i++;
+        continue;
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") depth = Math.max(0, depth - 1);
+    }
+    if (!splits.length) return null;
+    const parts = [];
+    let prev = 0;
+    splits.forEach(idx => {
+      const left = tex.slice(prev, idx).trim().replace(/,\s*$/, "").trim();
+      if (left) parts.push(left);
+      prev = idx + 6;
+    });
+    const tail = tex.slice(prev).trim().replace(/^,\s*/, "").trim();
+    if (tail) parts.push(tail);
+    return parts.length >= 2 ? `\\begin{gathered} ${parts.join(" \\\\[8pt] ")} \\end{gathered}` : null;
+  }
+
+  function _fitDisplayEquationEl(el) {
+    if (!el || typeof global.katex === "undefined" || typeof global.katex.render !== "function") return;
+    const rawTex = el.getAttribute("data-tex") || "";
+    if (!rawTex) return;
+    el.style.fontSize = "";
+    try {
+      global.katex.render(rawTex, el, { displayMode: true, throwOnError: false, strict: "ignore" });
+    } catch (_) {
+      el.textContent = rawTex;
+      return;
+    }
+
+    const cs = getComputedStyle(el);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const availW = Math.max(180, el.clientWidth - padX - 4);
+    const getInnerW = () => {
+      const khtml = el.querySelector(".katex-html");
+      const base = khtml ? khtml.querySelector(".base") : null;
+      let sumBases = 0;
+      if (khtml) {
+        khtml.querySelectorAll(":scope > .base, :scope > .strut, :scope > .mspace").forEach(node => {
+          sumBases += node.getBoundingClientRect().width;
+        });
+      }
+      return Math.max(el.scrollWidth - padX, khtml ? khtml.scrollWidth : 0, sumBases);
+    };
+
+    // 1) If two equations joined by \qquad overflow container, break cleanly onto centered stacked lines
+    if (getInnerW() > availW) {
+      const stacked = _splitTopLevelQquad(rawTex);
+      if (stacked) {
+        try {
+          global.katex.render(stacked, el, { displayMode: true, throwOnError: false, strict: "ignore" });
+        } catch (_) {}
+      }
+    }
+
+    // 2) If a single wide fraction/line still exceeds container (e.g. narrow screens / mobile), scale cleanly to fit with 0 scrollbar
+    const innerAfter = getInnerW();
+    if (innerAfter > availW && availW > 0) {
+      const ratio = Math.max(0.50, Math.min(0.97, (availW - 4) / innerAfter));
+      el.style.fontSize = `${(ratio * 100).toFixed(1)}%`;
+      // Double-check after font-size update (handles sub-pixel glyph rounding)
+      const secondCheck = getInnerW();
+      if (secondCheck > availW) {
+        const ratio2 = Math.max(0.46, ratio * ((availW - 4) / secondCheck));
+        el.style.fontSize = `${(ratio2 * 100).toFixed(1)}%`;
+      }
+    }
+    el.dataset.katexDone = "1";
+  }
+
+  function _refitAllDisplayEquations() {
+    const reader = document.getElementById("vtut-main-reader");
+    if (!reader || !reader.offsetParent) return;
+    reader.querySelectorAll(".vtut-eq[data-tex]").forEach(el => _fitDisplayEquationEl(el));
+  }
+
+  if (!global.__vtutEqResizeBound) {
+    global.__vtutEqResizeBound = true;
+    let _vtutResizeTmr = null;
+    window.addEventListener("resize", () => {
+      clearTimeout(_vtutResizeTmr);
+      _vtutResizeTmr = setTimeout(_refitAllDisplayEquations, 140);
+    });
+  }
+
   function _renderKatexInContainer(rootEl) {
     if (!rootEl || typeof global.katex === "undefined" || typeof global.katex.render !== "function") return;
-    // 1) Display equations .vtut-eq[data-tex]
+    // 1) Display equations .vtut-eq[data-tex] with smart multi-line wrapping & zero scrollbar fit
     rootEl.querySelectorAll(".vtut-eq[data-tex]").forEach(el => {
-      if (el.dataset.katexDone === "1") return;
-      const tex = el.getAttribute("data-tex") || "";
-      try {
-        global.katex.render(tex, el, { displayMode: true, throwOnError: false, strict: "ignore" });
-        el.dataset.katexDone = "1";
-      } catch (_) {
-        el.textContent = tex;
-      }
+      _fitDisplayEquationEl(el);
     });
     // 2) Inline $...$ math inside prose/lists/benchmarks (skip code/pre/textarea)
     const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
@@ -1135,24 +1226,40 @@ echo "Done — core VASP inputs remain untouched."`;
 
     root.innerHTML = `
       <div class="vtut-shell">
-        <!-- Top Editorial Hub Bar -->
+        <!-- Top Editorial Hub Bar with Official VASP Logo & Attribution -->
         <div class="vtut-topbar">
-          <div class="vtut-tb-brand">
-            <button type="button" class="btn btn-outline btn-xs vtut-mob-sb-btn" onclick="VaspTutorial.toggleMobileSidebar()">☰ Curriculum</button>
-            <div>
-              <div class="vtut-tb-title">📘 VASP Tutorial Hub</div>
-              <div class="vtut-tb-sub">${chapters.length} active chapters (${totalLessons} hands-on lessons) · Official VASP 6.x curriculum &amp; VaspAn studio bridge</div>
+          <div class="vtut-tb-main-row">
+            <div class="vtut-tb-brand">
+              <button type="button" class="btn btn-outline btn-xs vtut-mob-sb-btn" onclick="VaspTutorial.toggleMobileSidebar()">☰ Curriculum</button>
+              <a href="https://vasp.at/tutorials/latest/" target="_blank" rel="noopener" class="vtut-vasp-logo-link" title="Visit Official VASP Tutorials (vasp.at/tutorials/latest)">
+                <img src="vasp_logo.png" onerror="this.onerror=null;this.src='/static/vasp_logo.png'" alt="VASP Official Logo" class="vtut-vasp-logo-img" />
+              </a>
+              <div class="vtut-tb-title-wrap">
+                <div class="vtut-tb-title">
+                  VASP Tutorial Hub
+                  <span class="vtut-tb-badge">Study Companion</span>
+                </div>
+                <div class="vtut-tb-sub">${chapters.length} chapters (${totalLessons} hands-on lessons) · Structured from Official VASP 6.x Tutorials &amp; integrated with VaspAn Studio</div>
+              </div>
+            </div>
+            <div class="vtut-tb-controls">
+              <div class="vtut-search-box">
+                <input type="text" id="vtut-global-search" class="vtut-search-input"
+                  value="${_esc(VT_STATE.searchQuery)}"
+                  placeholder="Search title, material, physics or INCAR tag (e.g. ISMEAR, ML_LMLFF, Ni(111))…"
+                  oninput="VaspTutorial.setSearchQuery(this.value)" />
+                ${VT_STATE.searchQuery ? `<button type="button" class="vtut-search-clr" onclick="VaspTutorial.setSearchQuery('')" aria-label="Clear search">✕</button>` : ""}
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="VaspTutorial.openTagDrawer()">🏷️ Tag Dictionary (${dictCount})</button>
             </div>
           </div>
-          <div class="vtut-tb-controls">
-            <div class="vtut-search-box">
-              <input type="text" id="vtut-global-search" class="vtut-search-input"
-                value="${_esc(VT_STATE.searchQuery)}"
-                placeholder="Search title, material, physics or INCAR tag (e.g. ISMEAR, ML_LMLFF, Ni(111))…"
-                oninput="VaspTutorial.setSearchQuery(this.value)" />
-              ${VT_STATE.searchQuery ? `<button type="button" class="vtut-search-clr" onclick="VaspTutorial.setSearchQuery('')" aria-label="Clear search">✕</button>` : ""}
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" onclick="VaspTutorial.openTagDrawer()">🏷️ Tag Dictionary (${dictCount})</button>
+          <div class="vtut-source-bar">
+            <span class="vtut-source-lbl">Official Source &amp; Credit:</span>
+            <span>Chapters 1–17 are curated for educational study &amp; hands-on practice from the</span>
+            <a href="https://vasp.at/tutorials/latest/" target="_blank" rel="noopener" class="vtut-source-link">Official VASP Tutorials ↗</a>
+            <span>and</span>
+            <a href="https://www.vasp.at/wiki/" target="_blank" rel="noopener" class="vtut-source-link">VASP Wiki ↗</a>
+            <span>(© <a href="https://www.vasp.at/" target="_blank" rel="noopener" class="vtut-source-link">VASP Software GmbH ↗</a> — all official rights &amp; trademarks belong to VASP). Chapter 18 provides original group Applied Lab workflows.</span>
           </div>
         </div>
 

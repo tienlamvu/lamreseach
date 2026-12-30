@@ -494,7 +494,7 @@ grep "f  =" OUTCAR`
           ],
           physicsHtml: `
             <p>For periodic crystals, evaluating $E(V)$ across a grid of fixed volumes (<code>IBRION = -1</code>, <code>NSW = 0</code>) avoids Pulay stress errors that occur when the plane-wave basis size jumps discontinuously during cell relaxation. Fitting the curve to the 3rd-order Birch–Murnaghan equation of state yields $V_0$, bulk modulus $B_0$, and its pressure derivative $B_0'$:</p>
-            <div class="vtut-eq" data-tex="E(V) = E_0 + \\frac{9 V_0 B_0}{16} \\left\\{ \\left[\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}} - 1\\right]^3 B_0' + \\left[\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}} - 1\\right]^2 \\left[6 - 4\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}}\\right] \\right\\}"></div>
+            <div class="vtut-eq" data-tex="\\begin{aligned} E(V) = E_0 + \\frac{9 V_0 B_0}{16} \\Bigg\\{ &\\left[\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}} - 1\\right]^3 B_0' \\\\ &+ \\left[\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}} - 1\\right]^2 \\left[6 - 4\\left(\\frac{V_0}{V}\\right)^{\\frac{2}{3}}\\right] \\Bigg\\} \\end{aligned}"></div>
             <p>Always test both <strong>basis convergence</strong> (<code>ENCUT = 250 → 500 eV</code>) and <strong>Brillouin-zone sampling</strong> ($4\\times 4\\times 4 \\rightarrow 11\\times 11\\times 11$ $\\Gamma$-centered) before extracting elastic or thermodynamic observables.</p>
           `,
           files: {

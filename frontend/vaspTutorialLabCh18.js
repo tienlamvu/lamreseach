@@ -425,7 +425,7 @@ echo "Done! Inspect <Sx, Sy, Sz> spin-projected fat-bands in VaspAn or fit alpha
           ],
           physicsHtml: `
             <p>VASP models an external vertical electric field $E_z$ (<code>EFIELD</code>, in $\\text{eV/Å} \\equiv \\text{V/Å}$) by inserting a periodic triangular <strong>sawtooth potential</strong> $V_{\\text{ext}}(z)$ with a sharp discontinuity positioned in mid-vacuum ($z = 0$ when the slab is centered at <code>DIPOL = 0.5 0.5 0.5</code>). Because the potential drops linearly across the vacuum region, the vacuum sawtooth notch falls below the slab Fermi level whenever the applied field exceeds the critical breakdown threshold:</p>
-            <div class="vtut-eq" data-tex="\\left|e\\,E_z\\right| \\cdot \\frac{L_{\\text{vac}}}{2} \\;\\ge\\; \\Phi_{\\min} - E_{\\text{CBM}} \\quad\\Longrightarrow\\quad \\text{Artificial Vacuum Field Emission (Unphysical!)}"></div>
+            <div class="vtut-eq" data-tex="\\begin{gathered} \\left|e\\,E_z\\right| \\cdot \\frac{L_{\\text{vac}}}{2} \\;\\ge\\; \\Phi_{\\min} - E_{\\text{CBM}} \\\\[5pt] \\Longrightarrow\\quad \\text{Artificial Vacuum Field Emission (Unphysical!)} \\end{gathered}"></div>
             <p><strong>Rule of thumb:</strong> For a typical work function $\\Phi \\approx 5\\,\\text{eV}$ and $L_{\\text{vac}} = 20\\,\\text{Å}$, artificial vacuum electron spill-out begins around $|E_z| \\gtrsim 0.45\\text{–}0.50\\,\\text{V/Å}$! If you need stronger fields ($0.6\\text{–}0.8\\,\\text{V/Å}$), <em>trim</em> $L_{\\text{vac}}$ slightly (e.g., to $15\\,\\text{Å}$) and verify in <code>LOCPOT</code> that the sawtooth minimum stays cleanly above $E_F$ (and zero vacuum NFE states cross $E_F$).</p>
           `,
           files: {
@@ -521,7 +521,7 @@ echo "CRITICAL: Load each ef_*/LOCPOT into VaspAn -> Potential & Polar. to verif
             <p>Electrostatic gating (ion-gel or dual-gate FETs) injects up to $n_{\\text{2D}} \\sim 1\\text{–}5 \\times 10^{14}\\,\\text{cm}^{-2}$ holes or electrons into 2D monolayers without introducing chemical disorder. In VASP, shifting <code>NELECT</code> away from neutral $N_0$ adds a uniform neutralizing jellium background automatically:</p>
             <div class="vtut-eq" data-tex="\\Delta e = n_{\\text{2D}} \\cdot A_{\\text{cell}} \\times 10^{-16}, \\qquad \\text{NELECT} = N_0 \\mp \\Delta e\\;(\\text{hole } -\\; /\\; \\text{electron } +)"></div>
             <p>When Fermi-level doping sweeps through a sharp Van Hove singularity (e.g., flat Mexican-hat valence band edge), the Stoner criterion $I\\,g(E_F) > 1$ triggers spontaneous spin polarization ($M > 0$). For <strong>charged point defects</strong> ($V_{\\text{S}}^{2+}$, antisites) in a supercell, the formation energy as a function of electronic Fermi level $E_F$ obeys the Zhang–Northrup relation:</p>
-            <div class="vtut-eq" data-tex="E_f(X^q, E_F) = E_{\\text{tot}}(X^q) - E_{\\text{tot}}(\\text{pristine}) - \\sum_i n_i \\mu_i + q\\left(E_{\\text{VBM}} + E_F + \\Delta V\\right) + E_{\\text{corr}}^{\\text{FNV}}"></div>
+            <div class="vtut-eq" data-tex="\\begin{aligned} E_f(X^q, E_F) &= E_{\\text{tot}}(X^q) - E_{\\text{tot}}(\\text{pristine}) - \\sum_i n_i \\mu_i \\\\ &\\quad + q\\left(E_{\\text{VBM}} + E_F + \\Delta V\\right) + E_{\\text{corr}}^{\\text{FNV}} \\end{aligned}"></div>
           `,
           files: {
             INCAR: `# Ch.18 Part 4 — Hole-Doped 2D Janus MoSSe (n_2D = 3.0 x 10^14 cm^-2) + Stoner FM Check
