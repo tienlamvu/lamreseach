@@ -2023,14 +2023,15 @@
     document.getElementById("vaspan-term-mode-bridge")?.classList.toggle("active", STATE.mode === "bridge");
 
     const badge = document.getElementById("vaspan-term-status-badge");
+    const isBridgeBarOpen = STATE.mode === "bridge" && (!STATE.bridgeConnected || STATE.bridgePanelOpen);
     if (badge) {
       if (STATE.mode === "bridge" && STATE.bridgeConnected) {
-        badge.className = "vt-status-pill is-live is-clickable";
-        badge.textContent = `🟢 OS (${STATE.bridgeInfo?.shell || "Shell"})`;
-        badge.title = `Connected to ${STATE.bridgeUrl} (${STATE.bridgeInfo?.user || ""}@${STATE.bridgeInfo?.hostname || ""}) — Click for connection details & disconnect options`;
+        badge.className = `vt-status-pill is-live is-clickable${isBridgeBarOpen ? " is-open" : ""}`;
+        badge.textContent = `🟢 OS (${STATE.bridgeInfo?.shell || "Shell"}) ${isBridgeBarOpen ? "▴" : "▾"}`;
+        badge.title = `Connected to ${STATE.bridgeUrl} (${STATE.bridgeInfo?.user || ""}@${STATE.bridgeInfo?.hostname || ""}) — Click to Disconnect or Stop Server`;
       } else if (STATE.mode === "bridge") {
-        badge.className = "vt-status-pill is-warn is-clickable";
-        badge.textContent = "⚪ Offline";
+        badge.className = `vt-status-pill is-warn is-clickable${isBridgeBarOpen ? " is-open" : ""}`;
+        badge.textContent = `⚪ Offline ${isBridgeBarOpen ? "▴" : "▾"}`;
         badge.title = "Native OS Bridge offline — Click to show/hide connection bar";
       } else if (getFsaRootNode()) {
         badge.className = "vt-status-pill is-live";
@@ -2046,7 +2047,7 @@
     const fsBtn = document.getElementById("vaspan-term-fs-btn");
     if (fsBtn) {
       fsBtn.classList.toggle("is-active", STATE.fullscreen);
-      fsBtn.innerHTML = STATE.fullscreen ? "⤡ Exit Fullscreen" : "⛶ Fullscreen";
+      fsBtn.innerHTML = STATE.fullscreen ? "⤡ Exit" : "⛶ Fullscreen";
       fsBtn.title = STATE.fullscreen ? "Exit Fullscreen (Esc / Alt+Enter)" : "Expand Terminal to Full Screen (Alt+Enter / F11)";
     }
     const osFsBtn = document.getElementById("vaspan-term-osfs-btn");
@@ -2055,8 +2056,11 @@
     const sbBtn = document.getElementById("vaspan-term-sb-btn");
     if (sbBtn) sbBtn.classList.toggle("is-active", STATE.sidebarOpen);
 
+    const mountBtn = document.getElementById("vaspan-term-mount-btn");
+    if (mountBtn) mountBtn.style.display = (STATE.mode === "bridge" && STATE.bridgeConnected) ? "none" : "inline-flex";
+
     const brPanel = document.getElementById("vaspan-term-bridge-bar");
-    if (brPanel) brPanel.style.display = (STATE.mode === "bridge" && (!STATE.bridgeConnected || STATE.bridgePanelOpen)) ? "flex" : "none";
+    if (brPanel) brPanel.style.display = isBridgeBarOpen ? "flex" : "none";
     const brConnRow = document.getElementById("vaspan-bridge-connected-row");
     const brOffRow = document.getElementById("vaspan-bridge-offline-row");
     const brHint = document.getElementById("vaspan-bridge-offline-hint");
@@ -2072,8 +2076,6 @@
     if (shellSel) shellSel.style.display = (STATE.mode === "bridge" && STATE.bridgeConnected) ? "inline-block" : "none";
     const stopBtn = document.getElementById("vaspan-term-stop-btn");
     if (stopBtn) stopBtn.style.display = STATE.running ? "inline-flex" : "none";
-    const discBtn = document.getElementById("vaspan-term-disc-btn");
-    if (discBtn) discBtn.style.display = (STATE.mode === "bridge" && STATE.bridgeConnected) ? "inline-flex" : "none";
     const back3d = document.getElementById("vaspan-term-back3d-btn");
     if (back3d) back3d.style.display = STATE.fullscreen ? "none" : "inline-flex";
 
@@ -2084,29 +2086,32 @@
   function buildFullTerminalHtml() {
     return `
       <div id="vaspan-term-shell" class="vt-shell-wrap">
-        <!-- Row 1: Crisp IDE Topbar -->
+        <!-- Row 1: Crisp Unified Single-Row IDE Topbar -->
         <div class="vt-topbar">
-          <div class="vt-mode-group">
-            <button type="button" id="vaspan-term-mode-fsa" class="vt-mode-btn active" onclick="VASPAN_TERMINAL.setMode('fsa')" title="Browser-mounted PC folders (zero setup)">📁 Folder Shell</button>
-            <button type="button" id="vaspan-term-mode-bridge" class="vt-mode-btn" onclick="VASPAN_TERMINAL.setMode('bridge')" title="Full native Windows/Linux PowerShell/Bash via local Python bridge">🖥️ OS Shell</button>
+          <div class="vt-topbar-left">
+            <div class="vt-mode-group">
+              <button type="button" id="vaspan-term-mode-fsa" class="vt-mode-btn active" onclick="VASPAN_TERMINAL.setMode('fsa')" title="Browser-mounted PC folders (zero setup)">📁 Folder</button>
+              <button type="button" id="vaspan-term-mode-bridge" class="vt-mode-btn" onclick="VASPAN_TERMINAL.setMode('bridge')" title="Full native Windows/Linux PowerShell/Bash via local Python bridge">🖥️ OS Shell</button>
+            </div>
+            <button type="button" id="vaspan-term-status-badge" class="vt-status-pill" onclick="VASPAN_TERMINAL.toggleBridgePanel()">✨ Demo</button>
+            <select id="vaspan-term-shell-sel" class="vt-shell-select" style="display:none;" onchange="VASPAN_TERMINAL.setBridgeShell(this.value)" title="Select OS Shell">
+              <option value="auto">Auto</option>
+              <option value="powershell">PowerShell</option>
+              <option value="cmd">CMD</option>
+              <option value="bash">Bash</option>
+            </select>
           </div>
-          <button type="button" id="vaspan-term-status-badge" class="vt-status-pill" onclick="VASPAN_TERMINAL.toggleBridgePanel()">✨ Demo</button>
-          <select id="vaspan-term-shell-sel" class="vt-shell-select" style="display:none;" onchange="VASPAN_TERMINAL.setBridgeShell(this.value)" title="Select OS Shell">
-            <option value="auto">Auto</option>
-            <option value="powershell">PowerShell</option>
-            <option value="cmd">CMD</option>
-            <option value="bash">Bash</option>
-          </select>
-          <button type="button" id="vaspan-term-disc-btn" class="vt-act-btn vt-act-disc" style="display:none;" onclick="VASPAN_TERMINAL.disconnectBridge()" title="Disconnect from Native OS Bridge and return to Folder Shell (or type 'disconnect')">⏏ Disconnect</button>
 
           <div class="vt-top-actions">
-            <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.runQuickCmd('mount')" title="Mount local PC folder">📂 Mount</button>
-            <button type="button" class="vt-act-btn vt-act-teal" onclick="VASPAN_TERMINAL.loadDirIntoVaspAn('')" title="Load active directory into VaspAn 3D Viewer &amp; Plots">⚡ Load CWD</button>
-            <button type="button" class="vt-act-btn vt-act-amber" onclick="VASPAN_TERMINAL.runQuickCmd('vasp save')" title="Save generated VASP files into active directory">💾 Save CWD</button>
-            <span class="vt-tb-sep"></span>
+            <button type="button" id="vaspan-term-mount-btn" class="vt-act-btn" onclick="VASPAN_TERMINAL.runQuickCmd('mount')" title="Mount local PC folder">📂 Mount</button>
+            <button type="button" class="vt-act-btn vt-act-teal" onclick="VASPAN_TERMINAL.loadDirIntoVaspAn('')" title="Load active directory (CWD) into VaspAn 3D Viewer &amp; Plots">⚡ Load</button>
+            <button type="button" class="vt-act-btn vt-act-amber" onclick="VASPAN_TERMINAL.runQuickCmd('vasp save')" title="Save generated VASP files into active directory (CWD)">💾 Save</button>
+            <span class="vt-tb-sep" aria-hidden="true"></span>
             <button type="button" id="vaspan-term-sb-btn" class="vt-act-btn is-active" onclick="VASPAN_TERMINAL.toggleSidebar()" title="Toggle File Explorer sidebar">◧ Files</button>
-            <button type="button" class="vt-act-btn vt-act-icon" onclick="VASPAN_TERMINAL.adjustFontSize(-1)" title="Decrease terminal font size (Ctrl+-)">A−</button>
-            <button type="button" class="vt-act-btn vt-act-icon" onclick="VASPAN_TERMINAL.adjustFontSize(1)" title="Increase terminal font size (Ctrl+=)">A+</button>
+            <div class="vt-btn-group" role="group" aria-label="Font size">
+              <button type="button" class="vt-act-btn vt-act-icon" onclick="VASPAN_TERMINAL.adjustFontSize(-1)" title="Decrease terminal font size (Ctrl+-)">A−</button>
+              <button type="button" class="vt-act-btn vt-act-icon" onclick="VASPAN_TERMINAL.adjustFontSize(1)" title="Increase terminal font size (Ctrl+=)">A+</button>
+            </div>
             <button type="button" id="vaspan-term-stop-btn" class="vt-act-btn vt-act-danger" style="display:none;" onclick="VASPAN_TERMINAL.stopCommand()">⏹ Stop</button>
             <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.clearScreen()" title="Clear terminal (Ctrl+L)">🧹 Clear</button>
             <button type="button" id="vaspan-term-fs-btn" class="vt-act-btn vt-act-fs" onclick="VASPAN_TERMINAL.toggleFullscreen()" title="Expand Terminal to Full Screen (Alt+Enter / F11)">⛶ Fullscreen</button>
@@ -2117,12 +2122,14 @@
 
         <!-- Collapsible Native OS Bridge Bar -->
         <div id="vaspan-term-bridge-bar" class="vt-bridge-bar" style="display:none;">
-          <div id="vaspan-bridge-connected-row" class="vt-bridge-row" style="display:none;">
-            <span style="font-weight:700;color:var(--vt-prompt);font-size:11.5px;white-space:nowrap;">🟢 OS Bridge:</span>
-            <code id="vaspan-bridge-conn-info" style="font-size:11.2px;padding:2px 7px;border-radius:5px;background:var(--vt-bg-deep);border:1px solid var(--vt-border-sub);color:var(--vt-cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:440px;"></code>
-            <button type="button" class="vt-act-btn vt-act-disc" onclick="VASPAN_TERMINAL.disconnectBridge()" title="Disconnect browser from OS Bridge and clear session token">⏏ Disconnect</button>
-            <button type="button" class="vt-act-btn vt-act-danger" onclick="VASPAN_TERMINAL.shutdownBridgeServer()" title="Stop the local Python OS Bridge server process and disconnect">⏻ Stop Server</button>
-            <button type="button" class="vt-act-btn" onclick="VASPAN_TERMINAL.toggleBridgePanel()" style="margin-left:auto;" title="Hide connection details">✕</button>
+          <div id="vaspan-bridge-connected-row" class="vt-bridge-row vt-bridge-conn-row" style="display:none;">
+            <span class="vt-bridge-conn-lbl">🟢 OS Bridge:</span>
+            <code id="vaspan-bridge-conn-info" class="vt-bridge-conn-code"></code>
+            <div class="vt-bridge-conn-acts">
+              <button type="button" id="vaspan-bridge-bar-disc-btn" class="vt-act-btn vt-act-disc" onclick="VASPAN_TERMINAL.disconnectBridge()" title="Disconnect browser from OS Bridge and clear session token">⏏ Disconnect</button>
+              <button type="button" class="vt-act-btn vt-act-danger" onclick="VASPAN_TERMINAL.shutdownBridgeServer()" title="Stop the local Python OS Bridge server process and disconnect">⏻ Stop Server</button>
+              <button type="button" class="vt-act-btn vt-act-icon" onclick="VASPAN_TERMINAL.toggleBridgePanel()" title="Hide connection details">✕</button>
+            </div>
           </div>
           <div id="vaspan-bridge-offline-row" class="vt-bridge-row">
             <span style="font-weight:700;color:#fde68a;font-size:12px;">🖥️ Local OS Shell Bridge:</span>
