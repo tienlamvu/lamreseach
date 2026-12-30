@@ -200,131 +200,202 @@
     return node;
   }
 
+  function _joinRelPath(parentRel, name) {
+    const base = String(parentRel || "").replace(/[\\/]+$/, "");
+    return base ? `${base}/${name}` : name;
+  }
+
+  function _pruneCastepNodeTree(n) {
+    if (!n) return;
+    CASTEP_TREE_STATE.nodesById.delete(n.id);
+    (n.dirs || []).forEach(_pruneCastepNodeTree);
+  }
+
+  function _pruneMissingCastepDirs(prevByName, seenDirNames) {
+    let prunedAny = false;
+    prevByName.forEach((oldChild, oldName) => {
+      if (!seenDirNames.has(oldName)) {
+        _pruneCastepNodeTree(oldChild);
+        prunedAny = true;
+      }
+    });
+    if (prunedAny && CASTEP_TREE_STATE.activeFolderId && !CASTEP_TREE_STATE.nodesById.has(CASTEP_TREE_STATE.activeFolderId)) {
+      CASTEP_TREE_STATE.activeFolderId = null;
+      CASTEP_TREE_STATE.activeFileKey = null;
+    }
+  }
+
   async function ensureCastepTreeNodeLoaded(node, { force = false, interactive = true } = {}) {
     if (!node) return false;
     if (node.loaded && !force) return true;
-    if (node.loading) return false;
-    node.loading = true;
-    renderCastepTreeExplorer();
-
-    try {
-      if (node.source === "fsa" && node.handle) {
-        // Check/request permission if restored from IndexedDB
-        if (typeof node.handle.queryPermission === "function") {
-          let perm = await node.handle.queryPermission({ mode: "read" });
-          if (perm !== "granted") {
-            if (!interactive) {
-              node.needsPermission = true;
-              node.loading = false;
-              renderCastepTreeExplorer();
-              return false;
-            }
-            perm = await node.handle.requestPermission({ mode: "read" });
-            if (perm !== "granted") {
-              node.needsPermission = true;
-              node.loading = false;
-              renderCastepTreeExplorer();
-              if (typeof showToast === "function") showToast(`Permission needed to browse "${node.name}".`, "warn");
-              return false;
-            }
-          }
-          node.needsPermission = false;
-        }
-
-        const prevExpandedByName = new Map();
-        (node.dirs || []).forEach(d => prevExpandedByName.set(d.name, d));
-
-        const childDirs = [];
-        const childFiles = [];
-        for await (const entry of node.handle.values()) {
-          if (entry.kind === "directory") {
-            const low = entry.name.toLowerCase();
-            if (TREE_SKIP_DIRS.has(low) || entry.name.startsWith(".")) continue;
-            const existing = prevExpandedByName.get(entry.name);
-            if (existing && !force) {
-              childDirs.push(existing);
-            } else {
-              const childNode = _createTreeNode({
-                name: entry.name,
-                relPath: `${node.relPath}/${entry.name}`,
-                kind: "dir",
-                source: "fsa",
-                isRoot: false,
-                parentId: node.id,
-                rootId: node.rootId,
-                handle: entry,
-                expanded: existing ? existing.expanded : false
-              });
-              childDirs.push(childNode);
-            }
-          } else if (entry.kind === "file") {
-            childFiles.push({ name: entry.name, handle: entry });
-          }
-        }
-        childDirs.sort((a, b) => _naturalCmp(a.name, b.name));
-        childFiles.sort((a, b) => _naturalCmp(a.name, b.name));
-        node.dirs = childDirs;
-        node.files = childFiles;
-        node.castepFileCount = childFiles.filter(f => _isCastepJobTriggerFile(f.name)).length;
-        node.hasCastepFiles = node.castepFileCount > 0;
-        node.loaded = true;
-        return true;
-      }
-
-      if (node.source === "backend") {
-        const base = node.apiBase || (typeof CASTEP_STUDIO_STATE !== "undefined" && CASTEP_STUDIO_STATE.apiBase) || "";
-        const resp = await fetch(`${base}/api/castep/tree?path=${encodeURIComponent(node.fullPath || "")}&_t=${Date.now()}`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-        const prevExpandedByName = new Map();
-        (node.dirs || []).forEach(d => prevExpandedByName.set(d.name, d));
-
-        const childDirs = (data.dirs || []).map(d => {
-          const existing = prevExpandedByName.get(d.name);
-          if (existing && !force) return existing;
-          return _createTreeNode({
-            name: d.name,
-            relPath: d.path,
-            fullPath: d.path,
-            kind: d.is_drive ? "drive" : "dir",
-            source: "backend",
-            isRoot: false,
-            parentId: node.id,
-            rootId: node.rootId,
-            hasCastepFiles: Boolean(d.has_castep),
-            apiBase: base,
-            expanded: existing ? existing.expanded : false
-          });
-        });
-        const childFiles = (data.files || []).map(f => ({
-          name: f.name,
-          size: f.size || 0,
-          mtime: f.mtime || 0
-        }));
-        node.dirs = childDirs;
-        node.files = childFiles;
-        node.castepFileCount = childFiles.filter(f => _isCastepJobTriggerFile(f.name)).length;
-        node.hasCastepFiles = node.castepFileCount > 0;
-        node.loaded = true;
-        return true;
-      }
-
-      if (node.source === "virtual") {
-        node.loaded = true;
-        return true;
-      }
-
+    if (node.loading && node._loadPromise) {
+      const prevOk = await node._loadPromise;
+      if (!force) return prevOk;
+    } else if (node.loading) {
       return false;
-    } catch (err) {
-      console.warn("[CastepTreeExplorer] load node failed:", err);
-      if (typeof showToast === "function") {
-        showToast(`Could not open "${node.name}": ${err?.message || err}`, "warn");
-      }
-      return false;
-    } finally {
-      node.loading = false;
-      renderCastepTreeExplorer();
     }
+
+    const runLoad = async () => {
+      node.loading = true;
+      renderCastepTreeExplorer();
+
+      try {
+        if (node.source === "fsa" && node.handle) {
+          // Check/request permission if restored from IndexedDB
+          if (typeof node.handle.queryPermission === "function") {
+            let perm = await node.handle.queryPermission({ mode: "read" });
+            if (perm !== "granted") {
+              if (!interactive) {
+                node.needsPermission = true;
+                node.loading = false;
+                renderCastepTreeExplorer();
+                return false;
+              }
+              perm = await node.handle.requestPermission({ mode: "read" });
+              if (perm !== "granted") {
+                node.needsPermission = true;
+                node.loading = false;
+                renderCastepTreeExplorer();
+                if (typeof showToast === "function") showToast(`Permission needed to browse "${node.name}".`, "warn");
+                return false;
+              }
+            }
+            node.needsPermission = false;
+          }
+
+          const prevByName = new Map();
+          (node.dirs || []).forEach(d => prevByName.set(d.name, d));
+          const seenDirNames = new Set();
+
+          const childDirs = [];
+          const childFiles = [];
+          for await (const entry of node.handle.values()) {
+            if (entry.kind === "directory") {
+              const low = entry.name.toLowerCase();
+              if (TREE_SKIP_DIRS.has(low) || entry.name.startsWith(".")) continue;
+              seenDirNames.add(entry.name);
+              const childRel = _joinRelPath(node.relPath, entry.name);
+              const existing = prevByName.get(entry.name);
+              if (existing) {
+                // Always preserve existing node identity, expanded state & loaded subtree in-place
+                existing.handle = entry;
+                existing.relPath = childRel;
+                existing.parentId = node.id;
+                existing.rootId = node.rootId;
+                existing.needsPermission = false;
+                childDirs.push(existing);
+              } else {
+                const childNode = _createTreeNode({
+                  name: entry.name,
+                  relPath: childRel,
+                  kind: "dir",
+                  source: "fsa",
+                  isRoot: false,
+                  parentId: node.id,
+                  rootId: node.rootId,
+                  handle: entry,
+                  expanded: false
+                });
+                childDirs.push(childNode);
+              }
+            } else if (entry.kind === "file") {
+              childFiles.push({ name: entry.name, handle: entry });
+            }
+          }
+          childDirs.sort((a, b) => _naturalCmp(a.name, b.name));
+          childFiles.sort((a, b) => _naturalCmp(a.name, b.name));
+          node.dirs = childDirs;
+          node.files = childFiles;
+          _pruneMissingCastepDirs(prevByName, seenDirNames);
+          node.castepFileCount = childFiles.filter(f => _isCastepJobTriggerFile(f.name)).length;
+          node.hasCastepFiles = node.castepFileCount > 0;
+          node.loaded = true;
+          return true;
+        }
+
+        if (node.source === "backend") {
+          const base = node.apiBase || (typeof CASTEP_STUDIO_STATE !== "undefined" && CASTEP_STUDIO_STATE.apiBase) || "";
+          const resp = await fetch(`${base}/api/castep/tree?path=${encodeURIComponent(node.fullPath || "")}&_t=${Date.now()}`);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const prevByName = new Map();
+          (node.dirs || []).forEach(d => prevByName.set(d.name, d));
+          const seenDirNames = new Set();
+
+          const childDirs = (data.dirs || []).map(d => {
+            seenDirNames.add(d.name);
+            const existing = prevByName.get(d.name);
+            if (existing) {
+              existing.relPath = d.path;
+              existing.fullPath = d.path;
+              existing.parentId = node.id;
+              existing.rootId = node.rootId;
+              existing.apiBase = base;
+              existing.needsPermission = false;
+              if (!existing.loaded) existing.hasCastepFiles = Boolean(d.has_castep);
+              return existing;
+            }
+            return _createTreeNode({
+              name: d.name,
+              relPath: d.path,
+              fullPath: d.path,
+              kind: d.is_drive ? "drive" : "dir",
+              source: "backend",
+              isRoot: false,
+              parentId: node.id,
+              rootId: node.rootId,
+              hasCastepFiles: Boolean(d.has_castep),
+              apiBase: base,
+              expanded: false
+            });
+          });
+          const childFiles = (data.files || []).map(f => ({
+            name: f.name,
+            size: f.size || 0,
+            mtime: f.mtime || 0
+          }));
+          node.dirs = childDirs;
+          node.files = childFiles;
+          _pruneMissingCastepDirs(prevByName, seenDirNames);
+          node.castepFileCount = childFiles.filter(f => _isCastepJobTriggerFile(f.name)).length;
+          node.hasCastepFiles = node.castepFileCount > 0;
+          node.loaded = true;
+          return true;
+        }
+
+        if (node.source === "virtual") {
+          node.loaded = true;
+          return true;
+        }
+
+        return false;
+      } catch (err) {
+        console.warn("[CastepTreeExplorer] load node failed:", err);
+        if (typeof showToast === "function") {
+          showToast(`Could not open "${node.name}": ${err?.message || err}`, "warn");
+        }
+        return false;
+      } finally {
+        node.loading = false;
+        node._loadPromise = null;
+        renderCastepTreeExplorer();
+      }
+    };
+
+    node._loadPromise = runLoad();
+    return node._loadPromise;
+  }
+
+  async function _refreshCastepNodeSubtree(node, { interactive = false } = {}) {
+    if (!node || node.source === "virtual") return false;
+    const ok = await ensureCastepTreeNodeLoaded(node, { force: true, interactive });
+    if (!ok) return false;
+    for (const d of (node.dirs || [])) {
+      if (d.expanded) {
+        await _refreshCastepNodeSubtree(d, { interactive: false });
+      }
+    }
+    return true;
   }
 
   // ---------- Sidebar Mode Switcher ("tree" vs "jobs") ----------
@@ -389,21 +460,26 @@
   }
   window.collapseAllCastepTreeNodes = collapseAllCastepTreeNodes;
 
-  async function refreshActiveCastepTreeRoots() {
-    const targets = CASTEP_TREE_STATE.roots.filter(r => r.loaded && !r.needsPermission);
-    if (!targets.length) {
-      renderCastepTreeExplorer();
-      return;
-    }
-    const refreshExpanded = async (node) => {
-      if (!node || !node.loaded) return;
-      await ensureCastepTreeNodeLoaded(node, { force: true, interactive: false });
-      for (const d of (node.dirs || [])) {
-        if (d.expanded && d.loaded) await refreshExpanded(d);
+  async function refreshActiveCastepTreeRoots({ silent = false } = {}) {
+    if (CASTEP_TREE_STATE._refreshPromise) return CASTEP_TREE_STATE._refreshPromise;
+    const run = async () => {
+      const readyTargets = CASTEP_TREE_STATE.roots.filter(r => r.source !== "virtual" && !r.needsPermission && (r.loaded || r.expanded));
+      const permTargets = (!readyTargets.length && !silent)
+        ? CASTEP_TREE_STATE.roots.filter(r => r.source !== "virtual" && r.needsPermission)
+        : [];
+      const targets = readyTargets.length ? readyTargets : permTargets;
+      if (!targets.length) {
+        renderCastepTreeExplorer();
+        return;
       }
+      for (const r of targets) {
+        await _refreshCastepNodeSubtree(r, { interactive: permTargets.length > 0 });
+      }
+      renderCastepTreeExplorer();
+      if (!silent && typeof showToast === "function") showToast("🔄 Refreshed mounted folder tree from disk!", "success");
     };
-    for (const r of targets) await refreshExpanded(r);
-    if (typeof showToast === "function") showToast("🔄 Refreshed mounted folder tree from disk!", "success");
+    CASTEP_TREE_STATE._refreshPromise = run().finally(() => { CASTEP_TREE_STATE._refreshPromise = null; });
+    return CASTEP_TREE_STATE._refreshPromise;
   }
   window.refreshActiveCastepTreeRoots = refreshActiveCastepTreeRoots;
 
@@ -419,7 +495,7 @@
             r.handle = dirHandle;
             r.needsPermission = false;
             r.expanded = true;
-            await ensureCastepTreeNodeLoaded(r, { force: true, interactive: true });
+            await _refreshCastepNodeSubtree(r, { interactive: true });
             if (opts.switchToTree !== false) switchCastepSidebarMode("tree");
             return r;
           }
@@ -582,7 +658,7 @@
         const existing = CASTEP_TREE_STATE.roots.find(r => r.source === "backend" && r.fullPath === (data.path || ""));
         if (existing) {
           existing.expanded = true;
-          await ensureCastepTreeNodeLoaded(existing, { force: true });
+          await _refreshCastepNodeSubtree(existing, { interactive: false });
           switchCastepSidebarMode("tree");
           return existing;
         }
@@ -798,8 +874,8 @@
     if (evt) { evt.preventDefault(); evt.stopPropagation(); }
     const node = CASTEP_TREE_STATE.nodesById.get(nodeId);
     if (!node) return;
-    await ensureCastepTreeNodeLoaded(node, { force: true, interactive: true });
     node.expanded = true;
+    await _refreshCastepNodeSubtree(node, { interactive: true });
     renderCastepTreeExplorer();
     if (typeof showToast === "function") showToast(`🔄 Refreshed "${node.name}" from disk!`, "success");
   }
@@ -1060,6 +1136,17 @@
         childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch">Loading...</div></div>`;
       } else if (node.needsPermission) {
         childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch" style="cursor:pointer; color:#b45309;" onclick="toggleCastepTreeNode('${node.id}', event)">🔓 Click to grant read access to "${_esc(node.name)}"</div></div>`;
+      } else if (!node.loaded && node.source !== "virtual") {
+        childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch">Loading...</div></div>`;
+        if (!node._autoLoadQueued) {
+          node._autoLoadQueued = true;
+          Promise.resolve().then(() => {
+            node._autoLoadQueued = false;
+            if (node.expanded && !node.loaded && !node.loading && !node.needsPermission) {
+              ensureCastepTreeNodeLoaded(node, { force: false, interactive: false });
+            }
+          });
+        }
       } else {
         const visibleDirs = (node.dirs || []).filter(d => !q || _nodeMatchesSearch(d, q));
         const visibleFiles = (node.files || []).filter(f => {

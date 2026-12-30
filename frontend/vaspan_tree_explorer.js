@@ -207,166 +207,246 @@
     node.hasVaspFiles = node.vaspFileCount > 0;
   }
 
+  function _joinRelPath(parentRel, name) {
+    const base = String(parentRel || "").replace(/[\\/]+$/, "");
+    return base ? `${base}/${name}` : name;
+  }
+
+  function _pruneNodeTree(n) {
+    if (!n) return;
+    STATE.nodesById.delete(n.id);
+    (n.subfolders || []).forEach(_pruneNodeTree);
+  }
+
+  function _pruneMissingSubfolders(prevByName, seenDirNames) {
+    let prunedAny = false;
+    prevByName.forEach((oldChild, oldName) => {
+      if (!seenDirNames.has(oldName)) {
+        _pruneNodeTree(oldChild);
+        prunedAny = true;
+      }
+    });
+    if (prunedAny && STATE.activeFolderId && !STATE.nodesById.has(STATE.activeFolderId)) {
+      STATE.activeFolderId = null;
+      STATE.activeFileKey = null;
+    }
+  }
+
   async function ensureNodeLoaded(node, { force = false, interactive = true } = {}) {
     if (!node) return false;
     if (node.loaded && !force) return true;
-    if (node.loading) return false;
-    node.loading = true;
-    renderTree();
-
-    try {
-      if (node.sourceType === "fsa" && node.dirHandle) {
-        if (typeof node.dirHandle.queryPermission === "function") {
-          let perm = await node.dirHandle.queryPermission({ mode: "read" });
-          if (perm !== "granted") {
-            if (!interactive) {
-              node.needsPermission = true;
-              node.loading = false;
-              renderTree();
-              return false;
-            }
-            perm = await node.dirHandle.requestPermission({ mode: "readwrite" })
-              .catch(() => node.dirHandle.requestPermission({ mode: "read" }));
-            if (perm !== "granted") {
-              node.needsPermission = true;
-              node.loading = false;
-              renderTree();
-              _toast(`Permission needed to browse "${node.name}".`, "warn");
-              return false;
-            }
-          }
-          node.needsPermission = false;
-        }
-
-        const prevByName = new Map();
-        (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
-
-        const dirs = [], files = [];
-        for await (const [name, handle] of node.dirHandle.entries()) {
-          if (handle.kind === "directory") {
-            const low = name.toLowerCase();
-            if (SKIP_DIRS.has(low) || name.startsWith(".")) continue;
-            const existing = prevByName.get(name);
-            if (existing && !force) {
-              dirs.push(existing);
-            } else {
-              dirs.push(_makeNode({
-                name,
-                relPath: `${node.relPath}/${name}`,
-                kind: "dir",
-                sourceType: "fsa",
-                dirHandle: handle,
-                isRoot: false,
-                parentId: node.id,
-                rootId: node.rootId,
-                expanded: existing ? existing.expanded : false
-              }));
-            }
-          } else if (handle.kind === "file") {
-            files.push({ name, handle, size: 0 });
-          }
-        }
-        dirs.sort((a, b) => _natCmp(a.name, b.name));
-        files.sort((a, b) => _natCmp(a.name, b.name));
-        node.subfolders = dirs;
-        node.files = files;
-        _syncVaspCounts(node);
-        node.loaded = true;
-        return true;
-      }
-
-      if (node.sourceType === "bridge") {
-        const bUrl = node.bridgeUrl || (global.VASPAN_TERMINAL?.STATE?.bridgeUrl) || "http://127.0.0.1:8766";
-        const bTok = node.bridgeToken || (global.VASPAN_TERMINAL?.STATE?.bridgeToken) || "";
-        const headers = bTok ? { "X-VaspAn-Token": bTok } : {};
-        const resp = await fetch(`${bUrl}/api/ls?path=${encodeURIComponent(node.fullPath || "")}`, { headers });
-        if (!resp.ok) throw new Error(`Bridge HTTP ${resp.status}`);
-        const data = await resp.json();
-        const prevByName = new Map();
-        (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
-
-        const dirs = [];
-        const files = [];
-        const sep = (data.cwd || node.fullPath || "").includes("\\") ? "\\" : "/";
-        const basePath = String(data.cwd || node.fullPath || "").replace(/[\\/]+$/, "");
-        for (const item of (data.entries || [])) {
-          if (item.is_dir) {
-            if (SKIP_DIRS.has(String(item.name || "").toLowerCase())) continue;
-            const existing = prevByName.get(item.name);
-            if (existing && !force) {
-              dirs.push(existing);
-            } else {
-              const childPath = item.path || `${basePath}${sep}${item.name}`;
-              dirs.push(_makeNode({
-                name: item.name,
-                relPath: childPath,
-                fullPath: childPath,
-                kind: /^[A-Za-z]:\\?$/.test(item.name) ? "drive" : "dir",
-                sourceType: "bridge",
-                isRoot: false,
-                parentId: node.id,
-                rootId: node.rootId,
-                bridgeUrl: bUrl,
-                bridgeToken: bTok,
-                expanded: existing ? existing.expanded : false
-              }));
-            }
-          } else {
-            files.push({ name: item.name, size: item.size || 0, fullPath: item.path || `${basePath}${sep}${item.name}` });
-          }
-        }
-        dirs.sort((a, b) => _natCmp(a.name, b.name));
-        files.sort((a, b) => _natCmp(a.name, b.name));
-        node.subfolders = dirs;
-        node.files = files;
-        _syncVaspCounts(node);
-        node.loaded = true;
-        return true;
-      }
-
-      if (node.sourceType === "backend") {
-        const base = node.apiBase || "";
-        const resp = await fetch(`${base}/api/castep/tree?path=${encodeURIComponent(node.fullPath || "")}&_t=${Date.now()}`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-        const prevByName = new Map();
-        (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
-
-        node.subfolders = (data.dirs || []).map(d => {
-          const existing = prevByName.get(d.name);
-          if (existing && !force) return existing;
-          return _makeNode({
-            name: d.name,
-            relPath: d.path,
-            fullPath: d.path,
-            kind: d.is_drive ? "drive" : "dir",
-            sourceType: "backend",
-            isRoot: false,
-            parentId: node.id,
-            rootId: node.rootId,
-            apiBase: base,
-            expanded: existing ? existing.expanded : false
-          });
-        });
-        node.files = (data.files || []).map(f => ({ name: f.name, size: f.size || 0 }));
-        _syncVaspCounts(node);
-        node.loaded = true;
-        return true;
-      }
-
-      if (node.sourceType === "fallback") {
-        node.loaded = true;
-        return true;
-      }
+    if (node.loading && node._loadPromise) {
+      const prevOk = await node._loadPromise;
+      if (!force) return prevOk;
+    } else if (node.loading) {
       return false;
-    } catch (err) {
-      console.warn("[VaspAnTree] load node failed:", err);
-      _toast(`Could not open "${node.name}": ${err?.message || err}`, "warn");
-      return false;
-    } finally {
-      node.loading = false;
-      renderTree();
     }
+
+    const runLoad = async () => {
+      node.loading = true;
+      renderTree();
+
+      try {
+        if (node.sourceType === "fsa" && node.dirHandle) {
+          if (typeof node.dirHandle.queryPermission === "function") {
+            let perm = await node.dirHandle.queryPermission({ mode: "read" });
+            if (perm !== "granted") {
+              if (!interactive) {
+                node.needsPermission = true;
+                node.loading = false;
+                renderTree();
+                return false;
+              }
+              perm = await node.dirHandle.requestPermission({ mode: "readwrite" })
+                .catch(() => node.dirHandle.requestPermission({ mode: "read" }));
+              if (perm !== "granted") {
+                node.needsPermission = true;
+                node.loading = false;
+                renderTree();
+                _toast(`Permission needed to browse "${node.name}".`, "warn");
+                return false;
+              }
+            }
+            node.needsPermission = false;
+          }
+
+          const prevByName = new Map();
+          (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
+          const seenDirNames = new Set();
+
+          const dirs = [], files = [];
+          for await (const [name, handle] of node.dirHandle.entries()) {
+            if (handle.kind === "directory") {
+              const low = name.toLowerCase();
+              if (SKIP_DIRS.has(low) || name.startsWith(".")) continue;
+              seenDirNames.add(name);
+              const childRel = _joinRelPath(node.relPath, name);
+              const existing = prevByName.get(name);
+              if (existing) {
+                // Always preserve existing node identity, expanded state & loaded subtree in-place
+                existing.dirHandle = handle;
+                existing.relPath = childRel;
+                existing.parentId = node.id;
+                existing.rootId = node.rootId;
+                existing.needsPermission = false;
+                dirs.push(existing);
+              } else {
+                dirs.push(_makeNode({
+                  name,
+                  relPath: childRel,
+                  kind: "dir",
+                  sourceType: "fsa",
+                  dirHandle: handle,
+                  isRoot: false,
+                  parentId: node.id,
+                  rootId: node.rootId,
+                  expanded: false
+                }));
+              }
+            } else if (handle.kind === "file") {
+              files.push({ name, handle, size: 0 });
+            }
+          }
+          dirs.sort((a, b) => _natCmp(a.name, b.name));
+          files.sort((a, b) => _natCmp(a.name, b.name));
+          node.subfolders = dirs;
+          node.files = files;
+          _pruneMissingSubfolders(prevByName, seenDirNames);
+          _syncVaspCounts(node);
+          node.loaded = true;
+          return true;
+        }
+
+        if (node.sourceType === "bridge") {
+          const bUrl = node.bridgeUrl || (global.VASPAN_TERMINAL?.STATE?.bridgeUrl) || "http://127.0.0.1:8766";
+          const bTok = node.bridgeToken || (global.VASPAN_TERMINAL?.STATE?.bridgeToken) || "";
+          const headers = bTok ? { "X-VaspAn-Token": bTok } : {};
+          const resp = await fetch(`${bUrl}/api/ls?path=${encodeURIComponent(node.fullPath || "")}`, { headers });
+          if (!resp.ok) throw new Error(`Bridge HTTP ${resp.status}`);
+          const data = await resp.json();
+          const prevByName = new Map();
+          (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
+          const seenDirNames = new Set();
+
+          const dirs = [];
+          const files = [];
+          const sep = (data.cwd || node.fullPath || "").includes("\\") ? "\\" : "/";
+          const basePath = String(data.cwd || node.fullPath || "").replace(/[\\/]+$/, "");
+          for (const item of (data.entries || [])) {
+            if (item.is_dir) {
+              if (SKIP_DIRS.has(String(item.name || "").toLowerCase())) continue;
+              seenDirNames.add(item.name);
+              const childPath = item.path || `${basePath}${sep}${item.name}`;
+              const existing = prevByName.get(item.name);
+              if (existing) {
+                existing.relPath = childPath;
+                existing.fullPath = childPath;
+                existing.parentId = node.id;
+                existing.rootId = node.rootId;
+                existing.bridgeUrl = bUrl;
+                existing.bridgeToken = bTok;
+                existing.needsPermission = false;
+                dirs.push(existing);
+              } else {
+                dirs.push(_makeNode({
+                  name: item.name,
+                  relPath: childPath,
+                  fullPath: childPath,
+                  kind: /^[A-Za-z]:\\?$/.test(item.name) ? "drive" : "dir",
+                  sourceType: "bridge",
+                  isRoot: false,
+                  parentId: node.id,
+                  rootId: node.rootId,
+                  bridgeUrl: bUrl,
+                  bridgeToken: bTok,
+                  expanded: false
+                }));
+              }
+            } else {
+              files.push({ name: item.name, size: item.size || 0, fullPath: item.path || `${basePath}${sep}${item.name}` });
+            }
+          }
+          dirs.sort((a, b) => _natCmp(a.name, b.name));
+          files.sort((a, b) => _natCmp(a.name, b.name));
+          node.subfolders = dirs;
+          node.files = files;
+          _pruneMissingSubfolders(prevByName, seenDirNames);
+          _syncVaspCounts(node);
+          node.loaded = true;
+          return true;
+        }
+
+        if (node.sourceType === "backend") {
+          const base = node.apiBase || "";
+          const resp = await fetch(`${base}/api/castep/tree?path=${encodeURIComponent(node.fullPath || "")}&_t=${Date.now()}`);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const prevByName = new Map();
+          (node.subfolders || []).forEach(d => prevByName.set(d.name, d));
+          const seenDirNames = new Set();
+
+          node.subfolders = (data.dirs || []).map(d => {
+            seenDirNames.add(d.name);
+            const existing = prevByName.get(d.name);
+            if (existing) {
+              existing.relPath = d.path;
+              existing.fullPath = d.path;
+              existing.parentId = node.id;
+              existing.rootId = node.rootId;
+              existing.apiBase = base;
+              existing.needsPermission = false;
+              return existing;
+            }
+            return _makeNode({
+              name: d.name,
+              relPath: d.path,
+              fullPath: d.path,
+              kind: d.is_drive ? "drive" : "dir",
+              sourceType: "backend",
+              isRoot: false,
+              parentId: node.id,
+              rootId: node.rootId,
+              apiBase: base,
+              expanded: false
+            });
+          });
+          node.files = (data.files || []).map(f => ({ name: f.name, size: f.size || 0 }));
+          _pruneMissingSubfolders(prevByName, seenDirNames);
+          _syncVaspCounts(node);
+          node.loaded = true;
+          return true;
+        }
+
+        if (node.sourceType === "fallback") {
+          node.loaded = true;
+          return true;
+        }
+        return false;
+      } catch (err) {
+        console.warn("[VaspAnTree] load node failed:", err);
+        _toast(`Could not open "${node.name}": ${err?.message || err}`, "warn");
+        return false;
+      } finally {
+        node.loading = false;
+        node._loadPromise = null;
+        renderTree();
+      }
+    };
+
+    node._loadPromise = runLoad();
+    return node._loadPromise;
+  }
+
+  async function _refreshNodeSubtree(node, { interactive = false } = {}) {
+    if (!node || node.sourceType === "fallback") return false;
+    const ok = await ensureNodeLoaded(node, { force: true, interactive });
+    if (!ok) return false;
+    for (const sf of (node.subfolders || [])) {
+      if (sf.expanded) {
+        await _refreshNodeSubtree(sf, { interactive: false });
+      }
+    }
+    return true;
   }
 
   // ---------- Mount Root / Drive / Path Entrypoints ----------
@@ -384,7 +464,7 @@
                 r.dirHandle = dirHandle;
                 r.needsPermission = false;
                 r.expanded = true;
-                await ensureNodeLoaded(r, { force: true, interactive: true });
+                await _refreshNodeSubtree(r, { interactive: true });
                 if (global.VASPAN_APP?.switchSidebarMode) global.VASPAN_APP.switchSidebarMode("tree");
                 _toast(`🌳 Focused mounted folder "${r.name}"`, "info");
                 return r;
@@ -441,7 +521,7 @@
           const existing = STATE.roots.find(r => r.sourceType === "bridge" && r.fullPath === normPath);
           if (existing) {
             existing.expanded = true;
-            await ensureNodeLoaded(existing, { force: true });
+            await _refreshNodeSubtree(existing, { interactive: false });
             if (global.VASPAN_APP?.switchSidebarMode) global.VASPAN_APP.switchSidebarMode("tree");
             return existing;
           }
@@ -477,7 +557,7 @@
         const existing = STATE.roots.find(r => r.sourceType === "backend" && r.fullPath === normPath);
         if (existing) {
           existing.expanded = true;
-          await ensureNodeLoaded(existing, { force: true });
+          await _refreshNodeSubtree(existing, { interactive: false });
           if (global.VASPAN_APP?.switchSidebarMode) global.VASPAN_APP.switchSidebarMode("tree");
           return existing;
         }
@@ -703,7 +783,7 @@
     }
     renderTree();
     if (global.VASPAN_TERMINAL && typeof global.VASPAN_TERMINAL.onTreeFolderActivated === "function") {
-      global.VASPAN_TERMINAL.onTreeFolderActivated(node.id, node.relPath);
+      global.VASPAN_TERMINAL.onTreeFolderActivated(node.rootId || node.id, node.relPath);
     }
     const files = await readFolderFiles(node);
     if (files.length && global.VASPAN_APP && typeof global.VASPAN_APP.loadFolderFilesIntoWorkbench === "function") {
@@ -754,8 +834,8 @@
     if (evt) { evt.preventDefault(); evt.stopPropagation(); }
     const node = STATE.nodesById.get(nodeId);
     if (!node) return;
-    await ensureNodeLoaded(node, { force: true, interactive: true });
     node.expanded = true;
+    await _refreshNodeSubtree(node, { interactive: true });
     renderTree();
     _toast(`🔄 Refreshed "${node.name}" from disk!`, "success");
   }
@@ -807,18 +887,23 @@
     _toast(`Unmounted "${removed.name}" from Explorer Tree.`, "info");
   }
 
-  async function refreshActiveRoots() {
-    const targets = STATE.roots.filter(r => r.loaded && !r.needsPermission);
-    if (!targets.length) { renderTree(); return; }
-    const refreshExpanded = async (node) => {
-      if (!node || !node.loaded) return;
-      await ensureNodeLoaded(node, { force: true, interactive: false });
-      for (const sf of (node.subfolders || [])) {
-        if (sf.expanded && sf.loaded) await refreshExpanded(sf);
+  async function refreshActiveRoots({ silent = false } = {}) {
+    if (STATE._refreshPromise) return STATE._refreshPromise;
+    const run = async () => {
+      const readyTargets = STATE.roots.filter(r => r.sourceType !== "fallback" && !r.needsPermission && (r.loaded || r.expanded));
+      const permTargets = (!readyTargets.length && !silent)
+        ? STATE.roots.filter(r => r.sourceType !== "fallback" && r.needsPermission)
+        : [];
+      const targets = readyTargets.length ? readyTargets : permTargets;
+      if (!targets.length) { renderTree(); return; }
+      for (const r of targets) {
+        await _refreshNodeSubtree(r, { interactive: permTargets.length > 0 });
       }
+      renderTree();
+      if (!silent) _toast("🔄 Refreshed mounted VASP folder tree from disk!", "success");
     };
-    for (const r of targets) await refreshExpanded(r);
-    _toast("🔄 Refreshed mounted VASP folder tree from disk!", "success");
+    STATE._refreshPromise = run().finally(() => { STATE._refreshPromise = null; });
+    return STATE._refreshPromise;
   }
 
   function collapseAll() {
@@ -884,6 +969,17 @@
         childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch">Loading...</div></div>`;
       } else if (node.needsPermission) {
         childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch" style="cursor:pointer; color:#b45309;" onclick="VASPAN_TREE.toggleFolderNode('${_esc(node.id)}', event)">🔓 Click to grant read access to "${_esc(node.name)}"</div></div>`;
+      } else if (!node.loaded && node.sourceType !== "fallback") {
+        childrenHtml = `<div class="castep-tree-children"><div class="castep-tree-empty-branch">Loading...</div></div>`;
+        if (!node._autoLoadQueued) {
+          node._autoLoadQueued = true;
+          Promise.resolve().then(() => {
+            node._autoLoadQueued = false;
+            if (node.expanded && !node.loaded && !node.loading && !node.needsPermission) {
+              ensureNodeLoaded(node, { force: false, interactive: false });
+            }
+          });
+        }
       } else {
         const visibleDirs = (node.subfolders || []).filter(d => !q || _nodeMatchesSearch(d, q));
         const visibleFiles = (node.files || []).filter(f => {

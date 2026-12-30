@@ -215,7 +215,7 @@
     if (STATE._treeRefreshTimer) clearTimeout(STATE._treeRefreshTimer);
     STATE._treeRefreshTimer = setTimeout(() => {
       STATE._treeRefreshTimer = 0;
-      global.VASPAN_TREE?.refreshActiveRoots?.();
+      global.VASPAN_TREE?.refreshActiveRoots?.({ silent: true });
     }, 400);
   }
 
