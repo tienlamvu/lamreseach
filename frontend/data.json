@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-30T00:13:55.682Z",
+  "exported_at": "2026-12-30T00:32:13.472Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -17319,22 +17319,24 @@
   },
   "custom_roles": {},
   "access_policy": {
-    "version": 1,
+    "version": 2,
     "defaultNewUserRoleId": "guest",
     "defaultNewUserStatus": "Active",
     "publicPermissions": {
-      "public_dashboard": true,
-      "public_news": true,
-      "public_cv": true,
-      "public_dft_theory": true,
-      "public_literature": true,
-      "computation_xrd": false,
-      "computation_castan": false,
+      "public_dashboard": false,
+      "public_news": false,
+      "public_cv": false,
+      "computation_structures": true,
+      "computation_castan": true,
+      "computation_postdata": true,
+      "computation_xrd": true,
+      "computation_mae": true,
       "computation_vaspan": false,
       "computation_tb": false,
-      "computation_structures": false,
+      "public_dft_theory": true,
       "theory_periodic": true,
       "theory_scholar": false,
+      "public_literature": true,
       "writing_suite": false,
       "editorial_desk": "none",
       "calendar_sync": "none",
@@ -17342,10 +17344,30 @@
       "data_export": false,
       "data_global_sync": false
     },
-    "updatedAtMs": 1798507652986
+    "updatedAtMs": 1798590732456
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
+    {
+      "id": "aud_1798590732456_xrgm",
+      "timestamp": "2026-12-30 09:32:12",
+      "timestampMs": 1798590732456,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "Access Policy",
+      "action": "Updated Access Policy",
+      "target": "",
+      "detail": "Group toggle (core → OFF) for Public (Not Signed In)"
+    },
+    {
+      "id": "aud_1798590730593_mffb",
+      "timestamp": "2026-12-30 09:32:10",
+      "timestampMs": 1798590730593,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "Access Policy",
+      "action": "Updated Access Policy",
+      "target": "",
+      "detail": "Group toggle (castep → ON) for Public (Not Signed In)"
+    },
     {
       "id": "aud_1798507652986_2hdc",
       "timestamp": "2026-12-29 10:27:32",
