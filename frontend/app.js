@@ -1131,33 +1131,45 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // ============================================================================
-// Unified Studio Fullscreen Controller (CastAn & VaspAn — v422)
+// Unified Studio Fullscreen Controller (CastAn, VaspAn, Post-Data, XRD, MAE — v424)
 // Clean body-class full-viewport layout: zero stacking-context modal traps,
-// instant Sidebar / KPI / Native Monitor toggles, Esc / Shift+F shortcuts,
-// and automatic high-DPI 3D & plot canvas reflow.
+// instant Sidebar / KPI / Native Monitor toggles, 60fps drag-resizable panes,
+// Esc / Shift+F shortcuts, and automatic high-DPI 3D & plot canvas reflow.
 // ============================================================================
 (function initStudioFullscreenController() {
+  const ALL_STUDIOS = ["castep", "vaspan", "post-data", "xrd", "mae"];
+  const PD_LIKE_STUDIOS = new Set(["post-data", "xrd", "mae"]);
+  const STUDIO_TITLES = {
+    castep: "CastAn Workbench",
+    vaspan: "VaspAn Workbench",
+    "post-data": "Post-Processing Studio",
+    xrd: "X-ray Diffraction Simulator",
+    mae: "Magnetic Anisotropy Energy Studio"
+  };
   const FS_SIZES_LS_KEY = "studio_fs_sizes_v1";
   const FS_DEFAULTS = {
     castep: { sidebar: 274, dock: 268, canvasH: null, files: 380 },
-    vaspan: { sidebar: 274, dock: 268, canvasH: null, files: null }
+    vaspan: { sidebar: 274, dock: 268, canvasH: null, files: null },
+    "post-data": { sidebar: 288 },
+    xrd: { sidebar: 288 },
+    mae: { sidebar: 288 }
   };
 
+  function _normSid(studioId) {
+    return ALL_STUDIOS.includes(studioId) ? studioId : "castep";
+  }
+
   function _loadSavedSizes() {
+    const out = {};
+    let parsed = {};
     try {
       const raw = localStorage.getItem(FS_SIZES_LS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          castep: Object.assign({}, FS_DEFAULTS.castep, parsed.castep || {}),
-          vaspan: Object.assign({}, FS_DEFAULTS.vaspan, parsed.vaspan || {})
-        };
-      }
+      if (raw) parsed = JSON.parse(raw) || {};
     } catch (_) {}
-    return {
-      castep: { ...FS_DEFAULTS.castep },
-      vaspan: { ...FS_DEFAULTS.vaspan }
-    };
+    ALL_STUDIOS.forEach((sid) => {
+      out[sid] = Object.assign({}, FS_DEFAULTS[sid], parsed[sid] || {});
+    });
+    return out;
   }
 
   function _saveSizes() {
@@ -1167,7 +1179,7 @@ document.addEventListener("keydown", (ev) => {
   }
 
   const FS_STATE = {
-    activeStudio: null, // "castep" | "vaspan" | null
+    activeStudio: null, // "castep" | "vaspan" | "post-data" | "xrd" | "mae" | null
     sidebarHidden: false,
     kpiShown: false,
     savedScrollY: 0,
@@ -1175,7 +1187,7 @@ document.addEventListener("keydown", (ev) => {
   };
 
   function _applyStudioSizeVars(studioId) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     const root = document.getElementById(`tab-${sid}`);
     if (!root) return;
     const sz = FS_STATE.sizes[sid] || FS_DEFAULTS[sid];
@@ -1184,20 +1196,22 @@ document.addEventListener("keydown", (ev) => {
     } else {
       root.style.removeProperty("--studio-sb-w");
     }
-    if (Number.isFinite(sz.dock) && sz.dock >= 185) {
-      root.style.setProperty("--studio-dock-w", `${Math.round(sz.dock)}px`);
-    } else {
-      root.style.removeProperty("--studio-dock-w");
-    }
-    if (Number.isFinite(sz.canvasH) && sz.canvasH >= 260) {
-      root.style.setProperty("--studio-3d-h", `${Math.round(sz.canvasH)}px`);
-    } else {
-      root.style.removeProperty("--studio-3d-h");
-    }
-    if (Number.isFinite(sz.files) && sz.files >= 250) {
-      root.style.setProperty("--studio-files-w", `${Math.round(sz.files)}px`);
-    } else {
-      root.style.removeProperty("--studio-files-w");
+    if (!PD_LIKE_STUDIOS.has(sid)) {
+      if (Number.isFinite(sz.dock) && sz.dock >= 185) {
+        root.style.setProperty("--studio-dock-w", `${Math.round(sz.dock)}px`);
+      } else {
+        root.style.removeProperty("--studio-dock-w");
+      }
+      if (Number.isFinite(sz.canvasH) && sz.canvasH >= 260) {
+        root.style.setProperty("--studio-3d-h", `${Math.round(sz.canvasH)}px`);
+      } else {
+        root.style.removeProperty("--studio-3d-h");
+      }
+      if (Number.isFinite(sz.files) && sz.files >= 250) {
+        root.style.setProperty("--studio-files-w", `${Math.round(sz.files)}px`);
+      } else {
+        root.style.removeProperty("--studio-files-w");
+      }
     }
   }
 
@@ -1235,13 +1249,13 @@ document.addEventListener("keydown", (ev) => {
       const pill = h.querySelector(".studio-split-pill");
 
       // Measure live starting size directly from target DOM element
-      let startVal = 274;
+      let startVal = PD_LIKE_STUDIOS.has(studioId) ? 288 : 274;
       let minVal = 185;
       let maxVal = 560;
       if (splitKey === "sidebar") {
-        const sb = root.querySelector(".castep-jobs-sidebar");
-        startVal = sb ? sb.getBoundingClientRect().width : 274;
-        minVal = 185;
+        const sb = h.previousElementSibling || root.querySelector(".castep-jobs-sidebar, .pd-left-sidebar");
+        startVal = sb ? sb.getBoundingClientRect().width : startVal;
+        minVal = PD_LIKE_STUDIOS.has(studioId) ? 195 : 185;
         maxVal = Math.max(360, Math.min(620, Math.round(window.innerWidth * 0.46)));
       } else if (splitKey === "dock") {
         const dk = root.querySelector(".vesta-left-dock");
@@ -1322,9 +1336,21 @@ document.addEventListener("keydown", (ev) => {
   }
 
   function _ensureSplitHandles(studioId) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     const root = document.getElementById(`tab-${sid}`);
     if (!root) return;
+
+    if (PD_LIKE_STUDIOS.has(sid)) {
+      // Every .pd-workspace-grid (all 7 sub-panes in post-data, plus xrd & mae) gets a live vertical resize handle
+      root.querySelectorAll(".pd-workspace-grid").forEach((grid) => {
+        const sb = grid.querySelector(":scope > .pd-left-sidebar");
+        if (sb && !grid.querySelector(':scope > .studio-split-handle[data-split="sidebar"]')) {
+          sb.insertAdjacentElement("afterend", _createSplitHandle(sid, "sidebar", "v", "Sidebar"));
+        }
+      });
+      _applyStudioSizeVars(sid);
+      return;
+    }
 
     // 1) Main Workbench: Sidebar <-> Main Stage
     const wb = root.querySelector(".castep-studio-workbench");
@@ -1357,29 +1383,29 @@ document.addEventListener("keydown", (ev) => {
   }
 
   function setSplitSize(studioId, splitKey, pxVal) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     const val = Number(pxVal);
     if (!Number.isFinite(val)) return;
     if (splitKey === "sidebar") FS_STATE.sizes[sid].sidebar = Math.round(Math.max(185, Math.min(620, val)));
-    else if (splitKey === "dock") FS_STATE.sizes[sid].dock = Math.round(Math.max(195, Math.min(480, val)));
-    else if (splitKey === "canvas-h") FS_STATE.sizes[sid].canvasH = Math.round(Math.max(260, Math.min(1200, val)));
-    else if (splitKey === "files") FS_STATE.sizes[sid].files = Math.round(Math.max(260, Math.min(900, val)));
+    else if (splitKey === "dock" && !PD_LIKE_STUDIOS.has(sid)) FS_STATE.sizes[sid].dock = Math.round(Math.max(195, Math.min(480, val)));
+    else if (splitKey === "canvas-h" && !PD_LIKE_STUDIOS.has(sid)) FS_STATE.sizes[sid].canvasH = Math.round(Math.max(260, Math.min(1200, val)));
+    else if (splitKey === "files" && !PD_LIKE_STUDIOS.has(sid)) FS_STATE.sizes[sid].files = Math.round(Math.max(260, Math.min(900, val)));
     _applyStudioSizeVars(sid);
     _saveSizes();
     _reflowActiveStudio(sid);
   }
 
   function resetSplitSize(studioId, splitKey) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     if (!splitKey) {
       FS_STATE.sizes[sid] = { ...FS_DEFAULTS[sid] };
     } else if (splitKey === "sidebar") {
       FS_STATE.sizes[sid].sidebar = FS_DEFAULTS[sid].sidebar;
-    } else if (splitKey === "dock") {
+    } else if (splitKey === "dock" && !PD_LIKE_STUDIOS.has(sid)) {
       FS_STATE.sizes[sid].dock = FS_DEFAULTS[sid].dock;
-    } else if (splitKey === "canvas-h") {
+    } else if (splitKey === "canvas-h" && !PD_LIKE_STUDIOS.has(sid)) {
       FS_STATE.sizes[sid].canvasH = null;
-    } else if (splitKey === "files") {
+    } else if (splitKey === "files" && !PD_LIKE_STUDIOS.has(sid)) {
       FS_STATE.sizes[sid].files = FS_DEFAULTS[sid].files;
     }
     _applyStudioSizeVars(sid);
@@ -1388,7 +1414,7 @@ document.addEventListener("keydown", (ev) => {
   }
 
   function _syncControls() {
-    ["castep", "vaspan"].forEach((sid) => {
+    ALL_STUDIOS.forEach((sid) => {
       const isOn = FS_STATE.activeStudio === sid;
       const fsBtn = document.getElementById(`${sid}-studio-fs-btn`);
       if (fsBtn) {
@@ -1396,12 +1422,12 @@ document.addEventListener("keydown", (ev) => {
         fsBtn.innerHTML = isOn ? "⤡ Exit Fullscreen" : "⛶ Fullscreen";
         fsBtn.title = isOn
           ? "Exit Fullscreen Mode (Esc / Shift+F)"
-          : `Expand ${sid === "castep" ? "CastAn" : "VaspAn"} Workbench to Full Screen (Shift+F)`;
+          : `Expand ${STUDIO_TITLES[sid] || sid} to Full Screen (Shift+F)`;
       }
       const sbBtn = document.getElementById(`${sid}-fs-sb-btn`);
       if (sbBtn) {
         sbBtn.classList.toggle("is-on", !FS_STATE.sidebarHidden);
-        sbBtn.title = FS_STATE.sidebarHidden ? "Show Left Explorer Sidebar" : "Hide Left Explorer Sidebar for 100% Canvas Width";
+        sbBtn.title = FS_STATE.sidebarHidden ? "Show Left Control Sidebar" : "Hide Left Control Sidebar for 100% Canvas Width";
       }
       const kpiBtn = document.getElementById(`${sid}-fs-kpi-btn`);
       if (kpiBtn) {
@@ -1421,6 +1447,9 @@ document.addEventListener("keydown", (ev) => {
     const target = studioId || FS_STATE.activeStudio;
     const doReflow = () => {
       try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+      if (typeof syncIndependentSplitHeights === "function") {
+        try { syncIndependentSplitHeights(); } catch (_) {}
+      }
       if (target === "castep") {
         const pane = (typeof CASTEP_STUDIO_STATE !== "undefined" && CASTEP_STUDIO_STATE.activeStagePane) || "builder";
         try {
@@ -1445,6 +1474,25 @@ document.addEventListener("keydown", (ev) => {
             window.VASPAN_ANALYSIS.renderActivePane(pane, st);
           }
         } catch (_) {}
+      } else if (target === "post-data") {
+        const sub = (typeof TOPO_RASHBA_STATE !== "undefined" && TOPO_RASHBA_STATE.activeSubTab) || "distances";
+        try {
+          if (sub === "rashba" && typeof renderTopoRashbaAll === "function") renderTopoRashbaAll();
+          else if (sub === "valley" && typeof renderSpinValleyCanvas === "function") renderSpinValleyCanvas();
+          else if (sub === "polarization" && typeof renderPolSweepAll === "function") renderPolSweepAll();
+          else if (sub === "optics" && typeof renderOptSweepAll === "function") renderOptSweepAll();
+          else if (sub === "formation" && typeof renderFormationEnergyAll === "function") renderFormationEnergyAll();
+          else if (sub === "strain" && typeof renderStrainCanvas === "function") renderStrainCanvas();
+          else if (typeof renderPostDataTab === "function") renderPostDataTab();
+        } catch (_) {}
+      } else if (target === "xrd") {
+        try {
+          if (typeof renderXrdPlotCanvas === "function") renderXrdPlotCanvas();
+        } catch (_) {}
+      } else if (target === "mae") {
+        try {
+          if (typeof renderMaePlotCanvas === "function") renderMaePlotCanvas();
+        } catch (_) {}
       }
     };
     requestAnimationFrame(() => {
@@ -1454,7 +1502,7 @@ document.addEventListener("keydown", (ev) => {
   }
 
   function enter(studioId) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     const paneEl = document.getElementById(`tab-${sid}`);
     if (paneEl && !paneEl.classList.contains("active") && typeof switchTab === "function") {
       switchTab(sid);
@@ -1465,8 +1513,9 @@ document.addEventListener("keydown", (ev) => {
     FS_STATE.activeStudio = sid;
     _ensureSplitHandles(sid);
     document.body.classList.add("studio-fullscreen-mode");
-    document.body.classList.toggle("studio-fs-castep", sid === "castep");
-    document.body.classList.toggle("studio-fs-vaspan", sid === "vaspan");
+    ALL_STUDIOS.forEach((id) => {
+      document.body.classList.toggle(`studio-fs-${id}`, sid === id);
+    });
     document.body.classList.toggle("studio-fs-no-sidebar", FS_STATE.sidebarHidden);
     document.body.classList.toggle("studio-fs-show-kpi", FS_STATE.kpiShown);
     closeAllNavDropdowns();
@@ -1479,7 +1528,8 @@ document.addEventListener("keydown", (ev) => {
     const prev = FS_STATE.activeStudio;
     if (!prev) return;
     FS_STATE.activeStudio = null;
-    document.body.classList.remove("studio-fullscreen-mode", "studio-fs-castep", "studio-fs-vaspan", "studio-fs-no-sidebar", "studio-fs-show-kpi");
+    document.body.classList.remove("studio-fullscreen-mode", "studio-fs-no-sidebar", "studio-fs-show-kpi");
+    ALL_STUDIOS.forEach((id) => document.body.classList.remove(`studio-fs-${id}`));
     if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
       document.exitFullscreen().catch(() => {});
     }
@@ -1491,7 +1541,7 @@ document.addEventListener("keydown", (ev) => {
   }
 
   function toggle(studioId) {
-    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const sid = _normSid(studioId);
     if (FS_STATE.activeStudio === sid) exit();
     else enter(sid);
   }
@@ -1543,15 +1593,15 @@ document.addEventListener("keydown", (ev) => {
       return;
     }
 
-    // Shift+F quick toggle when actively inside CastAn or VaspAn
+    // Shift+F quick toggle when actively inside any supported Studio tab
     if (ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && (ev.key === "F" || ev.key === "f") && !inEditable) {
       if (document.querySelector(".modal-backdrop.open")) return;
-      if (document.getElementById("tab-castep")?.classList.contains("active")) {
-        ev.preventDefault();
-        toggle("castep");
-      } else if (document.getElementById("tab-vaspan")?.classList.contains("active")) {
-        ev.preventDefault();
-        toggle("vaspan");
+      for (const sid of ALL_STUDIOS) {
+        if (document.getElementById(`tab-${sid}`)?.classList.contains("active")) {
+          ev.preventDefault();
+          toggle(sid);
+          return;
+        }
       }
     }
   });
@@ -1722,9 +1772,10 @@ function switchTab(tabId, btnEl, opts = {}) {
 
 function syncIndependentSplitHeights() {
   const rootStyle = document.documentElement.style;
+  const isFs = document.body.classList.contains("studio-fullscreen-mode");
   const header = document.querySelector(".top-app-header");
-  const hdrH = header ? Math.ceil(header.getBoundingClientRect().height) : 112;
-  rootStyle.setProperty("--app-header-h", `${Math.max(56, hdrH)}px`);
+  const hdrH = isFs ? 0 : (header ? Math.ceil(header.getBoundingClientRect().height) : 112);
+  rootStyle.setProperty("--app-header-h", isFs ? "0px" : `${Math.max(56, hdrH)}px`);
 
   const activePane = document.querySelector(".tab-pane.active");
   const activeId = activePane ? activePane.id : "";
@@ -1746,7 +1797,9 @@ function syncIndependentSplitHeights() {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return null;
     const docTop = rect.top + window.scrollY;
-    const avail = Math.floor(vh - Math.max(hdrH + 8, docTop) - bottomGap);
+    const topFloor = isFs ? 4 : (hdrH + 8);
+    const gap = isFs ? 8 : bottomGap;
+    const avail = Math.floor(vh - Math.max(topFloor, docTop) - gap);
     return Math.max(minH, avail);
   };
 

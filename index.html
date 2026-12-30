@@ -5,14 +5,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=423"
-    onerror="this.href='/static/styles.css?v=423'" />
+  <link rel="stylesheet" href="styles.css?v=424"
+    onerror="this.href='/static/styles.css?v=424'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
     onerror="this.href='/static/tb_studio.css?v=414'" />
-  <link rel="stylesheet" href="mobile-responsive.css?v=423"
-    onerror="this.href='/static/mobile-responsive.css?v=423'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=424"
+    onerror="this.href='/static/mobile-responsive.css?v=424'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -6131,11 +6131,26 @@
               <span>📏 Strain Eng.</span> <span class="pd-subtab-pill">ε/Opt</span>
             </button>
           </div>
-          <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
-            onclick="copyActivePostDataSubTabUrl(this)"
-            title="Copy the permanent direct URL for this Post-Data Processing tool">
-            🔗 Copy URL
-          </button>
+          <div class="pd-subtab-actions">
+            <button type="button" id="pd-copy-subtab-url-btn" class="pd-subtab-url-btn"
+              onclick="copyActivePostDataSubTabUrl(this)"
+              title="Copy the permanent direct URL for this Post-Data Processing tool">
+              🔗 Copy URL
+            </button>
+            <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+            <button type="button" id="post-data-fs-sb-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip is-on"
+              onclick="StudioFullscreen.toggleSidebar()" title="Show or hide Left Control Sidebar">
+              ◧ Sidebar
+            </button>
+            <button type="button" id="post-data-fs-os-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip"
+              onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native browser monitor fullscreen">
+              🖥️
+            </button>
+            <button type="button" id="post-data-studio-fs-btn" class="pd-subtab-url-btn studio-fs-btn"
+              onclick="StudioFullscreen.toggle('post-data')" title="Expand Post-Processing Studio to Full Screen (Shift+F)">
+              ⛶ Fullscreen
+            </button>
+          </div>
         </div>
 
         <!-- ========== SUB-TAB 1: MULTI-STRUCTURE INTERLAYER & BOND DISTANCES ========== -->
@@ -9655,8 +9670,23 @@
               <span class="pd-subtab-pill">R_wp &amp; Diff</span>
             </button>
           </div>
-          <button type="button" class="pd-subtab-url-btn" onclick="copyXrdToolShareUrl(this)"
-            title="Copy direct URL to X-ray diffraction simulator">🔗 Copy Tool Link</button>
+          <div class="pd-subtab-actions">
+            <button type="button" class="pd-subtab-url-btn" onclick="copyXrdToolShareUrl(this)"
+              title="Copy direct URL to X-ray diffraction simulator">🔗 Copy Tool Link</button>
+            <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+            <button type="button" id="xrd-fs-sb-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip is-on"
+              onclick="StudioFullscreen.toggleSidebar()" title="Show or hide Left Control Sidebar">
+              ◧ Sidebar
+            </button>
+            <button type="button" id="xrd-fs-os-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip"
+              onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native browser monitor fullscreen">
+              🖥️
+            </button>
+            <button type="button" id="xrd-studio-fs-btn" class="pd-subtab-url-btn studio-fs-btn"
+              onclick="StudioFullscreen.toggle('xrd')" title="Expand X-ray Diffraction Simulator to Full Screen (Shift+F)">
+              ⛶ Fullscreen
+            </button>
+          </div>
         </div>
 
         <button type="button" id="mob-xrd-params-toggle" class="mob-drawer-toggle-btn" style="display:none;" aria-expanded="false"
@@ -10300,8 +10330,23 @@
               <span class="pd-subtab-pill">E_SOC + E_dip</span>
             </button>
           </div>
-          <button type="button" class="pd-subtab-url-btn" onclick="copyMaeToolShareUrl(this)"
-            title="Copy direct URL to Magnetic Anisotropy Energy Analyzer">🔗 Copy Tool Link</button>
+          <div class="pd-subtab-actions">
+            <button type="button" class="pd-subtab-url-btn" onclick="copyMaeToolShareUrl(this)"
+              title="Copy direct URL to Magnetic Anisotropy Energy Analyzer">🔗 Copy Tool Link</button>
+            <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+            <button type="button" id="mae-fs-sb-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip is-on"
+              onclick="StudioFullscreen.toggleSidebar()" title="Show or hide Left Control Sidebar">
+              ◧ Sidebar
+            </button>
+            <button type="button" id="mae-fs-os-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip"
+              onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native browser monitor fullscreen">
+              🖥️
+            </button>
+            <button type="button" id="mae-studio-fs-btn" class="pd-subtab-url-btn studio-fs-btn"
+              onclick="StudioFullscreen.toggle('mae')" title="Expand Magnetic Anisotropy Energy Studio to Full Screen (Shift+F)">
+              ⛶ Fullscreen
+            </button>
+          </div>
         </div>
 
         <div class="pd-workspace-grid">
@@ -16863,7 +16908,7 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=423" onerror="this.src='/static/app.js?v=423'"></script>
+  <script src="app.js?v=424" onerror="this.src='/static/app.js?v=424'"></script>
   <script src="user_rbac_engine.js?v=419" onerror="this.src='/static/user_rbac_engine.js?v=419'"></script>
   <script src="accessControl.js?v=419" onerror="this.src='/static/accessControl.js?v=419'"></script>
   <script src="user_manager_pro.js?v=416" onerror="this.src='/static/user_manager_pro.js?v=416'"></script>

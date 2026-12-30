@@ -1389,7 +1389,7 @@
     max-width: none !important;
   }
 
-  /* CastAn & VaspAn Studio Fullscreen Mode on Mobile (v422) */
+  /* Unified Studio Fullscreen Mode on Mobile (CastAn, VaspAn, Post-Data, XRD, MAE — v424) */
   body.studio-fullscreen-mode .content-container {
     padding: 6px 8px 14px !important;
   }
@@ -1399,9 +1399,26 @@
     top: 0 !important;
     padding: 8px 10px !important;
   }
+  body.studio-fs-post-data #tab-post-data .pd-subtab-header-row,
+  body.studio-fs-xrd #tab-xrd .pd-subtab-header-row,
+  body.studio-fs-mae #tab-mae .pd-subtab-header-row {
+    position: sticky !important;
+    top: 0 !important;
+    padding: 6px 8px !important;
+    flex-wrap: wrap !important;
+  }
+  .pd-subtab-actions {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+  }
   body.studio-fs-castep #tab-castep .castep-studio-workbench,
-  body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench {
+  body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench,
+  body.studio-fs-post-data #tab-post-data .pd-workspace-grid,
+  body.studio-fs-xrd #tab-xrd .pd-workspace-grid,
+  body.studio-fs-mae #tab-mae .pd-workspace-grid {
     grid-template-columns: minmax(0, 1fr) !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   body.studio-fs-castep #tab-castep .vesta-3d-canvas-wrap,
   body.studio-fs-vaspan #tab-vaspan .vesta-3d-canvas-wrap {
@@ -1409,8 +1426,14 @@
   }
   body.studio-fs-castep #tab-castep .studio-fs-sep,
   body.studio-fs-vaspan #tab-vaspan .studio-fs-sep,
+  body.studio-fs-post-data #tab-post-data .studio-fs-sep,
+  body.studio-fs-xrd #tab-xrd .studio-fs-sep,
+  body.studio-fs-mae #tab-mae .studio-fs-sep,
   body.studio-fs-castep #tab-castep .studio-split-handle,
-  body.studio-fs-vaspan #tab-vaspan .studio-split-handle {
+  body.studio-fs-vaspan #tab-vaspan .studio-split-handle,
+  body.studio-fs-post-data #tab-post-data .studio-split-handle,
+  body.studio-fs-xrd #tab-xrd .studio-split-handle,
+  body.studio-fs-mae #tab-mae .studio-split-handle {
     display: none !important;
   }
   body.studio-fs-castep #tab-castep .vesta-workspace-body,
