@@ -1438,6 +1438,11 @@
           <button type="button" class="btn btn-outline btn-sm castep-action-btn" onclick="VASPAN_APP.loadDemo('janus_mosse_2d')" title="Load full built-in VASP Demo dataset">✨ Load Demo</button>
           <button type="button" class="btn btn-teal btn-sm castep-action-btn" onclick="VASPAN_APP.saveToLibrary()" title="Add current 3D structure to Crystal Structures Library">💎 + Library</button>
           <button type="button" class="btn btn-primary btn-sm castep-action-btn" onclick="VASPAN_APP.exportZipPack()" title="Download complete VASP Input Pack (.zip)">📦 Export Pack (.zip)</button>
+          <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+          <button type="button" id="vaspan-fs-sb-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip is-on" onclick="StudioFullscreen.toggleSidebar()" title="Show or hide the left Folder Tree / Runs sidebar">◧ Sidebar</button>
+          <button type="button" id="vaspan-fs-kpi-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip" onclick="StudioFullscreen.toggleKpi()" title="Show or hide the 4 KPI telemetry cards">📊 KPI</button>
+          <button type="button" id="vaspan-fs-os-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip" onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native browser monitor fullscreen (F11)">🖥️</button>
+          <button type="button" id="vaspan-studio-fs-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-btn" onclick="StudioFullscreen.toggle('vaspan')" title="Expand VaspAn Workbench to Full Screen (Shift+F)">⛶ Fullscreen</button>
         </div>
       </div>
 

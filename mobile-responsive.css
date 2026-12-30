@@ -1389,6 +1389,29 @@
     max-width: none !important;
   }
 
+  /* CastAn & VaspAn Studio Fullscreen Mode on Mobile (v422) */
+  body.studio-fullscreen-mode .content-container {
+    padding: 6px 8px 14px !important;
+  }
+  body.studio-fs-castep #tab-castep .castep-studio-header,
+  body.studio-fs-vaspan #tab-vaspan .castep-studio-header {
+    position: sticky !important;
+    top: 0 !important;
+    padding: 8px 10px !important;
+  }
+  body.studio-fs-castep #tab-castep .castep-studio-workbench,
+  body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  body.studio-fs-castep #tab-castep .vesta-3d-canvas-wrap,
+  body.studio-fs-vaspan #tab-vaspan .vesta-3d-canvas-wrap {
+    height: clamp(320px, 50vh, 480px) !important;
+  }
+  body.studio-fs-castep #tab-castep .studio-fs-sep,
+  body.studio-fs-vaspan #tab-vaspan .studio-fs-sep {
+    display: none !important;
+  }
+
   /* General Table Horizontal Scroll Safety Across All Tabs */
   .table-responsive,
   .data-table-wrap,

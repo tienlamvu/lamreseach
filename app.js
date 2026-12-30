@@ -1130,7 +1130,207 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") closeAllNavDropdowns();
 });
 
+// ============================================================================
+// Unified Studio Fullscreen Controller (CastAn & VaspAn — v422)
+// Clean body-class full-viewport layout: zero stacking-context modal traps,
+// instant Sidebar / KPI / Native Monitor toggles, Esc / Shift+F shortcuts,
+// and automatic high-DPI 3D & plot canvas reflow.
+// ============================================================================
+(function initStudioFullscreenController() {
+  const FS_STATE = {
+    activeStudio: null, // "castep" | "vaspan" | null
+    sidebarHidden: false,
+    kpiShown: false,
+    savedScrollY: 0
+  };
+
+  function _syncControls() {
+    ["castep", "vaspan"].forEach((sid) => {
+      const isOn = FS_STATE.activeStudio === sid;
+      const fsBtn = document.getElementById(`${sid}-studio-fs-btn`);
+      if (fsBtn) {
+        fsBtn.classList.toggle("is-active", isOn);
+        fsBtn.innerHTML = isOn ? "⤡ Exit Fullscreen" : "⛶ Fullscreen";
+        fsBtn.title = isOn
+          ? "Exit Fullscreen Mode (Esc / Shift+F)"
+          : `Expand ${sid === "castep" ? "CastAn" : "VaspAn"} Workbench to Full Screen (Shift+F)`;
+      }
+      const sbBtn = document.getElementById(`${sid}-fs-sb-btn`);
+      if (sbBtn) {
+        sbBtn.classList.toggle("is-on", !FS_STATE.sidebarHidden);
+        sbBtn.title = FS_STATE.sidebarHidden ? "Show Left Explorer Sidebar" : "Hide Left Explorer Sidebar for 100% Canvas Width";
+      }
+      const kpiBtn = document.getElementById(`${sid}-fs-kpi-btn`);
+      if (kpiBtn) {
+        kpiBtn.classList.toggle("is-on", FS_STATE.kpiShown);
+        kpiBtn.title = FS_STATE.kpiShown ? "Hide KPI Telemetry Bar" : "Show KPI Telemetry Bar";
+      }
+      const osBtn = document.getElementById(`${sid}-fs-os-btn`);
+      if (osBtn) {
+        const isNative = Boolean(document.fullscreenElement);
+        osBtn.classList.toggle("is-on", isNative);
+        osBtn.title = isNative ? "Exit Monitor Fullscreen" : "Expand to Full Monitor (Browser Fullscreen)";
+      }
+    });
+  }
+
+  function _reflowActiveStudio(studioId) {
+    const target = studioId || FS_STATE.activeStudio;
+    const doReflow = () => {
+      try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+      if (target === "castep") {
+        const pane = (typeof CASTEP_STUDIO_STATE !== "undefined" && CASTEP_STUDIO_STATE.activeStagePane) || "builder";
+        try {
+          if (pane === "builder" && typeof renderCastep3DScene === "function") renderCastep3DScene();
+          else if (pane === "electronic" && typeof renderCastepElectronicPlots === "function") renderCastepElectronicPlots();
+          else if (pane === "potential" && typeof renderCastepPotentialPane === "function") renderCastepPotentialPane();
+          else if (pane === "optics" && typeof renderCastepOpticalPlots === "function") renderCastepOpticalPlots();
+          else if (pane === "chdiff" && typeof renderCastepChdiffPlots === "function") renderCastepChdiffPlots();
+          else if (pane === "convergence" && typeof renderCastepConvergencePlots === "function") renderCastepConvergencePlots();
+          else if (pane === "transport" && typeof renderCastepTransportPane === "function") renderCastepTransportPane();
+          else if (pane === "stoner" && typeof renderCastepStonerPane === "function") renderCastepStonerPane();
+          else if (pane === "aimd" && typeof renderCastepAimdPane === "function") renderCastepAimdPane();
+          else if (pane === "phonon" && typeof renderCastepPhononPane === "function") renderCastepPhononPane();
+        } catch (_) {}
+      } else if (target === "vaspan" && window.VASPAN_APP) {
+        const st = window.VASPAN_APP.state || {};
+        const pane = st.activeStagePane || "builder";
+        try {
+          if (pane === "builder" && st.viewer && typeof st.viewer.render === "function") {
+            st.viewer.render();
+          } else if (pane !== "input" && pane !== "terminal" && window.VASPAN_ANALYSIS && typeof window.VASPAN_ANALYSIS.renderActivePane === "function") {
+            window.VASPAN_ANALYSIS.renderActivePane(pane, st);
+          }
+        } catch (_) {}
+      }
+    };
+    requestAnimationFrame(() => {
+      doReflow();
+      setTimeout(doReflow, 110);
+    });
+  }
+
+  function enter(studioId) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const paneEl = document.getElementById(`tab-${sid}`);
+    if (paneEl && !paneEl.classList.contains("active") && typeof switchTab === "function") {
+      switchTab(sid);
+    }
+    if (!FS_STATE.activeStudio) {
+      FS_STATE.savedScrollY = window.scrollY || 0;
+    }
+    FS_STATE.activeStudio = sid;
+    document.body.classList.add("studio-fullscreen-mode");
+    document.body.classList.toggle("studio-fs-castep", sid === "castep");
+    document.body.classList.toggle("studio-fs-vaspan", sid === "vaspan");
+    document.body.classList.toggle("studio-fs-no-sidebar", FS_STATE.sidebarHidden);
+    document.body.classList.toggle("studio-fs-show-kpi", FS_STATE.kpiShown);
+    closeAllNavDropdowns();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    _syncControls();
+    _reflowActiveStudio(sid);
+  }
+
+  function exit(opts = {}) {
+    const prev = FS_STATE.activeStudio;
+    if (!prev) return;
+    FS_STATE.activeStudio = null;
+    document.body.classList.remove("studio-fullscreen-mode", "studio-fs-castep", "studio-fs-vaspan", "studio-fs-no-sidebar", "studio-fs-show-kpi");
+    if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      document.exitFullscreen().catch(() => {});
+    }
+    _syncControls();
+    if (!opts.skipScrollRestore) {
+      window.scrollTo({ top: FS_STATE.savedScrollY || 0, behavior: "instant" });
+    }
+    _reflowActiveStudio(prev);
+  }
+
+  function toggle(studioId) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    if (FS_STATE.activeStudio === sid) exit();
+    else enter(sid);
+  }
+
+  function toggleSidebar() {
+    if (!FS_STATE.activeStudio) return;
+    FS_STATE.sidebarHidden = !FS_STATE.sidebarHidden;
+    document.body.classList.toggle("studio-fs-no-sidebar", FS_STATE.sidebarHidden);
+    _syncControls();
+    _reflowActiveStudio(FS_STATE.activeStudio);
+  }
+
+  function toggleKpi() {
+    if (!FS_STATE.activeStudio) return;
+    FS_STATE.kpiShown = !FS_STATE.kpiShown;
+    document.body.classList.toggle("studio-fs-show-kpi", FS_STATE.kpiShown);
+    _syncControls();
+    _reflowActiveStudio(FS_STATE.activeStudio);
+  }
+
+  function toggleNativeFullscreen() {
+    if (!document.fullscreenElement) {
+      const root = document.documentElement;
+      if (root && typeof root.requestFullscreen === "function") {
+        root.requestFullscreen().catch(() => {});
+      }
+    } else if (typeof document.exitFullscreen === "function") {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  document.addEventListener("fullscreenchange", () => {
+    _syncControls();
+    if (FS_STATE.activeStudio) _reflowActiveStudio(FS_STATE.activeStudio);
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+    const inEditable = tag === "input" || tag === "textarea" || tag === "select" || Boolean(ev.target && ev.target.isContentEditable);
+
+    // Esc exits Studio Fullscreen ONLY if no modal or VaspAn Terminal Fullscreen already handled Esc
+    if (ev.key === "Escape" && FS_STATE.activeStudio) {
+      if (ev.defaultPrevented) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
+      if (document.getElementById("vaspan-term-shell")?.classList.contains("is-fullscreen")) return;
+      if (inEditable) return;
+      ev.preventDefault();
+      exit();
+      return;
+    }
+
+    // Shift+F quick toggle when actively inside CastAn or VaspAn
+    if (ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && (ev.key === "F" || ev.key === "f") && !inEditable) {
+      if (document.querySelector(".modal-backdrop.open")) return;
+      if (document.getElementById("tab-castep")?.classList.contains("active")) {
+        ev.preventDefault();
+        toggle("castep");
+      } else if (document.getElementById("tab-vaspan")?.classList.contains("active")) {
+        ev.preventDefault();
+        toggle("vaspan");
+      }
+    }
+  });
+
+  window.StudioFullscreen = {
+    state: FS_STATE,
+    enter,
+    exit,
+    toggle,
+    toggleSidebar,
+    toggleKpi,
+    toggleNativeFullscreen,
+    isActive: (sid) => (sid ? FS_STATE.activeStudio === sid : Boolean(FS_STATE.activeStudio)),
+    getActiveStudio: () => FS_STATE.activeStudio,
+    syncControls: _syncControls,
+    reflowActiveStudio: _reflowActiveStudio
+  };
+})();
+
 function switchTab(tabId, btnEl, opts = {}) {
+  if (window.StudioFullscreen && window.StudioFullscreen.isActive() && tabId !== window.StudioFullscreen.getActiveStudio()) {
+    window.StudioFullscreen.exit({ silent: true, skipScrollRestore: true });
+  }
   if (window.AccessControl && typeof window.AccessControl.canAccessModule === "function") {
     if (!window.AccessControl.canAccessModule(tabId)) {
       window.AccessControl.renderAccessGateForTab(tabId);

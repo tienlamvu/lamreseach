@@ -5,14 +5,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=421"
-    onerror="this.href='/static/styles.css?v=421'" />
+  <link rel="stylesheet" href="styles.css?v=422"
+    onerror="this.href='/static/styles.css?v=422'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
     onerror="this.href='/static/tb_studio.css?v=414'" />
-  <link rel="stylesheet" href="mobile-responsive.css?v=421"
-    onerror="this.href='/static/mobile-responsive.css?v=421'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=422"
+    onerror="this.href='/static/mobile-responsive.css?v=422'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2136,6 +2136,23 @@
               onclick="saveCastepStructureToWorkingFolder()"
               title="Save modified structure and input files directly back to the active calculation directory">
               💾 Save to Folder
+            </button>
+            <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+            <button type="button" id="castep-fs-sb-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip is-on"
+              onclick="StudioFullscreen.toggleSidebar()" title="Show or hide the left Folder Tree / Jobs sidebar">
+              ◧ Sidebar
+            </button>
+            <button type="button" id="castep-fs-kpi-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip"
+              onclick="StudioFullscreen.toggleKpi()" title="Show or hide the 4 KPI telemetry cards">
+              📊 KPI
+            </button>
+            <button type="button" id="castep-fs-os-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip"
+              onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native browser monitor fullscreen (F11)">
+              🖥️
+            </button>
+            <button type="button" id="castep-studio-fs-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-btn"
+              onclick="StudioFullscreen.toggle('castep')" title="Expand CastAn Workbench to Full Screen (Shift+F)">
+              ⛶ Fullscreen
             </button>
           </div>
         </div>
@@ -16802,8 +16819,8 @@
     onerror="this.src='/static/vaspan_plots.js?v=395'"></script>
   <script src="vaspan_analysis_ui.js?v=395"
     onerror="this.src='/static/vaspan_analysis_ui.js?v=395'"></script>
-  <script src="vaspan_input_studio.js?v=419"
-    onerror="this.src='/static/vaspan_input_studio.js?v=419'"></script>
+  <script src="vaspan_input_studio.js?v=422"
+    onerror="this.src='/static/vaspan_input_studio.js?v=422'"></script>
   <script src="vaspTagDictionary.js?v=420"
     onerror="this.src='/static/vaspTagDictionary.js?v=420'"></script>
   <script src="vaspTutorialDataPart1.js?v=421"
@@ -16846,7 +16863,7 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=419" onerror="this.src='/static/app.js?v=419'"></script>
+  <script src="app.js?v=422" onerror="this.src='/static/app.js?v=422'"></script>
   <script src="user_rbac_engine.js?v=419" onerror="this.src='/static/user_rbac_engine.js?v=419'"></script>
   <script src="accessControl.js?v=419" onerror="this.src='/static/accessControl.js?v=419'"></script>
   <script src="user_manager_pro.js?v=416" onerror="this.src='/static/user_manager_pro.js?v=416'"></script>
