@@ -413,6 +413,17 @@ def make_handler(state: BridgeState):
                 elif path == "/kill":
                     killed = state.kill_active()
                     self._send_json(200, {"ok": True, "killed": killed})
+                elif path == "/shutdown":
+                    state.kill_active()
+                    self._send_json(200, {"ok": True, "shuttingDown": True})
+                    def _graceful_stop(srv):
+                        time.sleep(0.15)
+                        print("\n[Stopped] VaspAn Terminal Bridge closed cleanly by VaspAn client.")
+                        try:
+                            srv.shutdown()
+                        except Exception:
+                            pass
+                    threading.Thread(target=_graceful_stop, args=(self.server,), daemon=True).start()
                 elif path == "/read-file":
                     fpath = _resolve_path(state.cwd, body.get("path"))
                     if not os.path.isfile(fpath):
