@@ -37337,172 +37337,314 @@ body.rbac-preview-active .tab-pane .owner-only-btn {
   padding: 7px 10px;
   flex-wrap: wrap;
 }
-.aum-mx-toolbar {
+.aum-roles-modal-box {
+  max-width: 1180px !important;
+  width: 96% !important;
+  padding: 16px 20px !important;
+  max-height: 90vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+#aum-custom-roles-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.aum-roles-modal-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-color);
+}
+.aum-roles-hd-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.aum-roles-hd-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+.aum-roles-seg-tabs {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.aum-roles-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.aum-roles-seg-btn:hover {
+  color: var(--text-main);
+}
+.aum-roles-seg-btn.active {
+  background: #ffffff;
+  color: var(--primary-hover);
+  box-shadow: 0 1px 3px rgba(43, 31, 23, 0.1);
+}
+.aum-roles-hd-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.aum-mx-bar-clean {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
   margin-bottom: 10px;
 }
-.aum-mx-toolbar-pro {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-.aum-mx-tb-row {
+.aum-mx-bar-left,
+.aum-mx-bar-right {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.aum-mx-tb-filter-row {
-  padding-top: 8px;
-  border-top: 1px dashed var(--border-color);
+.aum-mx-search {
+  width: 195px !important;
+  font-size: 11.8px !important;
+  padding: 5px 9px !important;
 }
-.aum-mx-vis-badge {
-  font-size: 10.8px;
+.aum-mx-flt {
+  width: auto !important;
+  font-size: 11.6px !important;
+  padding: 5px 8px !important;
+}
+.aum-mx-bar-lbl {
+  font-size: 11.4px;
   font-weight: 600;
-  color: #92400e;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  padding: 3px 9px;
-  border-radius: 999px;
-  white-space: nowrap;
+  color: var(--text-muted);
 }
 .aum-matrix-table-wrap {
   overflow-x: auto;
-  max-height: 500px;
   overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 220px;
   border: 1px solid var(--border-color);
   border-radius: 10px;
-  background: var(--bg-card);
+  background: #ffffff;
 }
 .aum-matrix-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.8px;
+  font-size: 12.2px;
 }
 .aum-matrix-table th,
 .aum-matrix-table td {
-  padding: 5px 5px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 6px 6px;
+  border-bottom: 1px solid #f1ece4;
   vertical-align: middle;
 }
 .aum-matrix-table thead th {
   position: sticky;
   top: 0;
-  background: var(--bg-subtle);
+  background: #faf8f5;
   z-index: 3;
   white-space: nowrap;
-  padding: 7px 5px;
-  border-bottom: 2px solid var(--border-color);
+  padding: 8px 6px;
+  border-bottom: 1.5px solid var(--border-color);
 }
-.aum-mx-th-meta {
-  font-size: 9.8px;
+.aum-mx-th-title {
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text-main);
+}
+.aum-mx-th-sub {
+  font-size: 10.2px;
   font-weight: 500;
   color: var(--text-muted);
-  margin-top: 2px;
+  margin-top: 1px;
 }
-.aum-mx-dot-custom {
-  color: #d97706;
-  font-size: 10px;
-  margin-left: 2px;
-  vertical-align: middle;
-}
-.aum-mx-col-actions {
+.aum-mx-role-hd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  margin-top: 5px;
-}
-.aum-mx-ico-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 21px;
-  padding: 0;
-  font-size: 11px;
-  border: 1px solid var(--border-color);
-  border-radius: 5px;
-  background: #ffffff;
-  cursor: pointer;
-  transition: background 0.14s, border-color 0.14s;
-}
-.aum-mx-ico-btn:hover {
-  background: #fef3c7;
-  border-color: #f59e0b;
-}
-.aum-mx-act-sel {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 3px;
-  height: 21px;
-  border: 1px solid var(--border-color);
-  border-radius: 5px;
-  background: #ffffff;
-  color: var(--text-secondary);
-  cursor: pointer;
-  width: 60px;
-}
-.aum-mx-sa-tag {
-  display: inline-block;
-  font-size: 9.8px;
+  gap: 5px;
+  font-size: 11.8px;
   font-weight: 700;
-  color: #9f1239;
-  background: #fff1f2;
-  border: 1px solid #fecdd3;
-  border-radius: 999px;
-  padding: 1px 7px;
+  color: var(--text-main);
+  line-height: 1.25;
+}
+.aum-mx-role-hd.is-clickable {
+  cursor: pointer;
+}
+.aum-mx-role-hd.is-clickable:hover {
+  color: var(--primary-hover);
+}
+.aum-mx-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.aum-mx-th-sub-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 10.2px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.aum-mx-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 16px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.13s;
+}
+.aum-mx-more-btn:hover {
+  background: #ede6dc;
+  border-color: var(--border-color);
+  color: var(--text-main);
+}
+.aum-mx-sa-mini {
+  font-size: 10px;
+  color: #be123c;
+}
+.aum-mx-col-popover {
+  position: fixed;
+  z-index: 99999;
+  width: 222px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(31, 23, 18, 0.16);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.aum-mx-pop-hd {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  padding: 4px 8px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aum-mx-pop-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.aum-mx-pop-item:hover {
+  background: #f5efe6;
+}
+.aum-mx-pop-item.is-warn {
+  color: #b45309;
+}
+.aum-mx-pop-sep {
+  height: 1px;
+  background: #f0e9df;
+  margin: 3px 4px;
+}
+.aum-mx-pop-copy {
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.aum-mx-pop-copy label {
+  font-size: 10.8px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.aum-mx-pop-copy select {
+  width: 100%;
+  font-size: 11.4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: #faf8f5;
+  color: var(--text-main);
 }
 .aum-mx-mod-col {
   position: sticky;
   left: 0;
-  background: var(--bg-card);
+  background: #ffffff;
   z-index: 2;
-  min-width: 224px;
-  max-width: 246px;
-  border-right: 1.5px solid var(--border-color);
+  min-width: 248px;
+  max-width: 280px;
+  border-right: 1px solid #ede7de;
+  padding-left: 12px !important;
 }
 .aum-matrix-table thead th.aum-mx-mod-col {
   z-index: 4;
-  background: var(--bg-subtle);
+  background: #faf8f5;
   text-align: left;
+}
+.aum-mx-data-row:hover td:not(.aum-mx-col-pub) {
+  background: #faf7f2;
 }
 .aum-mx-mod-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .aum-mx-mod-name {
-  font-weight: 700;
-  font-size: 11.8px;
+  font-weight: 600;
+  font-size: 12.2px;
   color: var(--text-main);
-  line-height: 1.25;
-}
-.aum-mx-mod-path {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-top: 1px;
-  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .aum-mx-row-quick {
   display: inline-flex;
   gap: 3px;
   flex-shrink: 0;
-  opacity: 0.72;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 0.14s;
 }
-.aum-matrix-table tbody tr:hover .aum-mx-row-quick {
+.aum-mx-data-row:hover .aum-mx-row-quick {
   opacity: 1;
+  pointer-events: auto;
 }
 .aum-mx-mini-btn {
   padding: 1px 6px;
@@ -37510,7 +37652,7 @@ body.rbac-preview-active .tab-pane .owner-only-btn {
   font-weight: 700;
   border: 1px solid var(--border-color);
   border-radius: 5px;
-  background: var(--bg-subtle);
+  background: #ffffff;
   color: var(--text-secondary);
   cursor: pointer;
   line-height: 1.45;
@@ -37522,68 +37664,41 @@ body.rbac-preview-active .tab-pane .owner-only-btn {
   color: #92400e;
 }
 .aum-mx-col-pub {
-  background: #fffbeb !important;
-  border-left: 1.5px solid #fcd34d;
-  border-right: 1.5px solid #fcd34d;
-  min-width: 96px;
+  background: #fffdf5 !important;
+  border-left: 1px solid #f5e6c4;
+  border-right: 1px solid #f5e6c4;
+  min-width: 78px;
 }
 .aum-mx-grp-row td {
-  background: var(--bg-subtle);
-  font-size: 10.8px;
+  background: #f6f2eb;
+  font-size: 11px;
   font-weight: 800;
-  color: var(--primary-hover);
-  letter-spacing: 0.02em;
-  padding: 5px 8px;
-  border-top: 1.5px solid var(--border-color);
+  color: #7c4a1d;
+  padding: 5px 6px;
+  border-top: 1px solid #e7dfd3;
+  border-bottom: 1px solid #e7dfd3;
 }
 .aum-mx-grp-row td.aum-mx-mod-col {
-  background: var(--bg-subtle);
+  background: #f6f2eb;
 }
-.aum-mx-grp-cnt {
-  font-weight: 600;
-  color: var(--text-muted);
-  font-size: 10px;
+.aum-mx-grp-row td.aum-mx-col-pub {
+  background: #fdf6e4 !important;
 }
-.aum-mx-grp-pill {
-  padding: 1px 7px;
-  font-size: 9.8px;
-  font-weight: 700;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
+.aum-mx-grp-cb {
+  width: 14px;
+  height: 14px;
+  accent-color: #b45309;
   cursor: pointer;
-  line-height: 1.5;
-  transition: all 0.13s;
+  opacity: 0.78;
 }
-.aum-mx-grp-pill.is-all {
-  background: #dcfce7;
-  color: #166534;
-  border-color: #86efac;
-}
-.aum-mx-grp-pill.is-part {
-  background: #fef3c7;
-  color: #92400e;
-  border-color: #fcd34d;
-}
-.aum-mx-grp-pill.is-none {
-  background: #f1f5f9;
-  color: #64748b;
-  border-color: #cbd5e1;
-}
-.aum-mx-grp-pill:hover {
-  filter: brightness(0.95);
-  transform: translateY(-0.5px);
-}
-.aum-mx-cell.is-on:not(.aum-mx-col-pub) {
-  background: rgba(22, 163, 74, 0.06);
-}
-.aum-mx-cell.is-off:not(.aum-mx-col-pub) {
-  background: transparent;
+.aum-mx-grp-cb:hover {
+  opacity: 1;
 }
 .aum-mx-check-lbl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 8px;
+  padding: 2px 6px;
   cursor: pointer;
 }
 .aum-mx-check-lbl input[type="checkbox"] {
@@ -37592,45 +37707,73 @@ body.rbac-preview-active .tab-pane .owner-only-btn {
   accent-color: #b45309;
   cursor: pointer;
 }
-.aum-mx-lock-pill {
-  font-size: 10px;
+.aum-mx-dash {
+  color: #cbd5e1;
+  font-size: 12px;
   font-weight: 600;
-  color: #92400e;
-  opacity: 0.72;
 }
-.aum-mx-core-pill {
-  font-size: 10px;
-  font-weight: 700;
+.aum-mx-core-dot {
   color: #15803d;
-  background: #dcfce7;
-  border: 1px solid #86efac;
-  border-radius: 999px;
-  padding: 1px 7px;
+  font-size: 12.5px;
+  font-weight: 800;
 }
 .aum-mx-sel {
-  font-size: 10.6px;
+  font-size: 10.8px;
   font-weight: 600;
-  padding: 3px 5px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
+  padding: 2px 4px;
+  border: 1px solid #e2ddd4;
+  border-radius: 5px;
   background: #ffffff;
   color: var(--text-main);
-  max-width: 106px;
+  max-width: 72px;
   cursor: pointer;
 }
 .aum-mx-sel.is-enum-none {
-  color: var(--text-muted);
-  background: #f8fafc;
+  color: #94a3b8;
+  background: transparent;
+  border-color: transparent;
+}
+.aum-mx-sel.is-enum-none:hover {
+  border-color: #e2ddd4;
+  background: #ffffff;
 }
 .aum-mx-sel.is-enum-mid {
   color: #1d4ed8;
   background: #eff6ff;
-  border-color: #bfdbfe;
+  border-color: #dbeafe;
 }
 .aum-mx-sel.is-enum-high {
   color: #15803d;
   background: #f0fdf4;
-  border-color: #86efac;
+  border-color: #dcfce7;
+}
+.aum-mx-footer-clean {
+  font-size: 11.2px;
+  color: var(--text-muted);
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aum-mx-sync-badge {
+  font-size: 10.8px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+}
+.aum-mx-act-sel {
+  font-size: 10.8px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 .aum-acr-preset-bar {
   margin-top: 10px;

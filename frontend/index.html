@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=415"
-    onerror="this.href='/static/styles.css?v=415'" />
+  <link rel="stylesheet" href="styles.css?v=416"
+    onerror="this.href='/static/styles.css?v=416'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
@@ -14128,15 +14128,16 @@
   <!-- MODAL: CUSTOM ACADEMIC LAB ROLE CREATOR (RBAC PHASE 1)               -->
   <!-- ==================================================================== -->
   <div id="aum-custom-roles-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:1320px; width:97%;">
-      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:10px; flex-wrap:nowrap; align-items:flex-start; gap:12px;">
-        <div style="min-width:0; flex:1;">
-          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Roles &amp; Access Policy Control Center</div>
-          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-            All navigation menus stay visible to every audience. Use this matrix to grant or restrict exact module access for <strong>Public</strong>, <strong>Guest</strong>, and every Academic Lab Role — changes apply live.
-          </div>
+    <div class="modal-box aum-roles-modal-box">
+      <div class="aum-roles-modal-hd">
+        <div class="aum-roles-hd-left">
+          <span class="aum-roles-hd-title">🛡️ Role &amp; Access Control</span>
+          <div id="aum-roles-header-tabs" class="aum-roles-seg-tabs" role="tablist"></div>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
+        <div class="aum-roles-hd-right">
+          <button type="button" class="btn btn-primary btn-xs" onclick="aumSyncPolicyNow()" title="Push policy &amp; role changes live to GitHub data.json">☁️ Sync</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
+        </div>
       </div>
       <div id="aum-custom-roles-body"></div>
     </div>
@@ -16843,8 +16844,8 @@
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
   <script src="app.js?v=415" onerror="this.src='/static/app.js?v=415'"></script>
   <script src="user_rbac_engine.js?v=415" onerror="this.src='/static/user_rbac_engine.js?v=415'"></script>
-  <script src="accessControl.js?v=415" onerror="this.src='/static/accessControl.js?v=415'"></script>
-  <script src="user_manager_pro.js?v=415" onerror="this.src='/static/user_manager_pro.js?v=415'"></script>
+  <script src="accessControl.js?v=416" onerror="this.src='/static/accessControl.js?v=416'"></script>
+  <script src="user_manager_pro.js?v=416" onerror="this.src='/static/user_manager_pro.js?v=416'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"

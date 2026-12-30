@@ -1059,8 +1059,74 @@
     }
   }
 
+  function syncDynamicNavTabsIntoCatalog() {
+    if (typeof document === "undefined") return 0;
+    const nav = document.getElementById("main-horizontal-nav");
+    if (!nav) return 0;
+    const rbac = _rbac();
+    let added = 0;
+    nav.querySelectorAll("[data-tab]").forEach(el => {
+      const tabId = String(el.getAttribute("data-tab") || "").trim();
+      if (!tabId || TAB_TO_MODULE[tabId]) return;
+      const permKey = `tab_${tabId.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`;
+      const titleEl = el.querySelector(".nav-drop-title");
+      const rawTitle = (titleEl ? titleEl.textContent : el.textContent || tabId).replace(/\s+/g, " ").trim();
+      const descEl = el.querySelector(".nav-drop-desc");
+      const rawDesc = descEl ? descEl.textContent.replace(/\s+/g, " ").trim() : `Access to ${rawTitle} module.`;
+      const parentDd = el.closest(".nav-dropdown");
+      const groupKey = parentDd ? String(parentDd.getAttribute("data-group") || "extra") : "extra";
+      const groupMap = {
+        computation: { groupId: "vasp_tb", group: "⚛️ Computation — VASP & Tight-Binding" },
+        "theory-tools": { groupId: "theory", group: "🎓 Theory & Tools" },
+        research: { groupId: "writing", group: "📚 Research & Writing" },
+        updates: { groupId: "collab_gov", group: "🛡️ Editorial, Schedule & Governance" }
+      };
+      const grpInfo = groupMap[groupKey] || { groupId: "extra", group: "✨ Additional Modules" };
+
+      TAB_TO_MODULE[tabId] = { permKey, label: rawTitle, desc: rawDesc };
+      if (!MODULE_CATALOG.some(m => m.key === permKey)) {
+        MODULE_CATALOG.push({
+          key: permKey,
+          tabIds: [tabId],
+          label: rawTitle,
+          menuPath: rawTitle,
+          group: grpInfo.group,
+          groupId: grpInfo.groupId,
+          type: "bool"
+        });
+      }
+      if (!Object.prototype.hasOwnProperty.call(DEFAULT_PUBLIC_PERMISSIONS, permKey)) {
+        DEFAULT_PUBLIC_PERMISSIONS[permKey] = false;
+      }
+      if (rbac) {
+        if (!rbac.ALL_PERMISSION_KEYS.includes(permKey)) {
+          rbac.ALL_PERMISSION_KEYS.push(permKey);
+        }
+        let targetPg = rbac.PERMISSION_GROUPS.find(g => g.groupId === grpInfo.groupId);
+        if (!targetPg) {
+          targetPg = { groupId: grpInfo.groupId, label: grpInfo.group.replace(/^[^\s]+\s*/, ""), icon: "✨", items: [] };
+          rbac.PERMISSION_GROUPS.push(targetPg);
+        }
+        if (!targetPg.items.some(i => i.key === permKey)) {
+          targetPg.items.push({ key: permKey, label: rawTitle, menuPath: rawTitle, type: "bool", desc: rawDesc });
+        }
+        if (rbac.TAB_PERMISSION_MAP && !rbac.TAB_PERMISSION_MAP[tabId]) {
+          rbac.TAB_PERMISSION_MAP[tabId] = { key: permKey, label: rawTitle };
+        }
+        Object.entries(rbac.BUILTIN_ROLES || {}).forEach(([rid, rObj]) => {
+          if (rObj && rObj.permissions && rObj.permissions[permKey] === undefined) {
+            rObj.permissions[permKey] = ["super_admin", "pi_advisor", "postdoc", "phd_student", "ms_student"].includes(rid);
+          }
+        });
+      }
+      added++;
+    });
+    return added;
+  }
+
   function applyAccessControlToUi() {
     if (typeof document === "undefined" || !document.body) return;
+    syncDynamicNavTabsIntoCatalog();
     const ctx = getEffectiveAccessContext();
 
     // Sync body access-tier classes (respecting Preview As Role & Live View!)
@@ -1188,6 +1254,7 @@
     hideAccessGate,
     submitGateUpgradeRequest,
     goToPublicHome,
+    syncDynamicNavTabsIntoCatalog,
     applyAccessControlToUi,
     reconcileActiveRouteWithPolicy
   };
