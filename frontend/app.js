@@ -5050,7 +5050,7 @@ function renderAuthHeader() {
             onclick="toggleHeaderAccountMenu(this, event)"
             title="Admin: ${escapeHtml(adminName)} (${OWNER_GOOGLE_EMAIL})">
             ${adminAvatarSm}
-            <span class="hdr-acct-label">🔒 Admin: <strong>${escapeHtml(adminName)}</strong></span>
+            <span class="hdr-acct-label">🔒 Admin<span class="hdr-acct-admin-name">: <strong>${escapeHtml(adminName)}</strong></span></span>
             ${previewPill}
             <span class="hdr-acct-caret" aria-hidden="true">▾</span>
           </button>
@@ -5154,11 +5154,11 @@ function renderAuthHeader() {
       badge.innerHTML = `<span style="color:#64748b; font-weight:600;">👁️ Public Read-Only Mode</span>`;
     }
     bar.innerHTML = `
-      <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569; padding:6px 12px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('register')">
-        ✨ Register
+      <button class="btn btn-outline btn-sm hdr-auth-btn-reg" style="background:rgba(255,255,255,0.09); color:#fff; border-color:rgba(255,255,255,0.24); padding:6px 12px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('register')">
+        <span class="hdr-btn-ico">✨ </span>Register
       </button>
-      <button class="btn btn-primary btn-sm" style="padding:6px 13px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('signin')">
-        🔑 Sign In
+      <button class="btn btn-primary btn-sm hdr-auth-btn-in" style="padding:6px 13px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('signin')">
+        <span class="hdr-btn-ico">🔑 </span>Sign In
       </button>
     `;
   }
