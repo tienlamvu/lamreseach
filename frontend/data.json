@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-30T11:57:44.528Z",
+  "exported_at": "2026-12-30T13:15:49.929Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -18456,7 +18456,7 @@
       "computation_tb": false,
       "public_dft_theory": true,
       "theory_periodic": true,
-      "extension_pdf": false,
+      "extension_pdf": true,
       "theory_scholar": true,
       "public_literature": false,
       "writing_suite": false,
@@ -18466,10 +18466,20 @@
       "data_export": false,
       "data_global_sync": false
     },
-    "updatedAtMs": 1798605871495
+    "updatedAtMs": 1798636546780
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
+    {
+      "id": "aud_1798636546780_3to9",
+      "timestamp": "2026-12-30 22:15:46",
+      "timestampMs": 1798636546780,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "Access Policy",
+      "action": "Updated Access Policy",
+      "target": "",
+      "detail": "Public policy: extension_pdf → true"
+    },
     {
       "id": "aud_1798605874783_gfb9",
       "timestamp": "2026-12-30 13:44:34",
