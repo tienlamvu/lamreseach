@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-30T04:44:33.928Z",
+  "exported_at": "2026-12-30T04:44:47.000Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -18214,6 +18214,7 @@
         "computation_xrd": true,
         "computation_mae": true,
         "computation_vaspan": true,
+        "computation_vasp_tutorial": true,
         "computation_tb": true,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18224,7 +18225,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837023
+      "updatedAtMs": 1798605874782
     },
     "postdoc": {
       "id": "postdoc",
@@ -18248,6 +18249,7 @@
         "computation_xrd": true,
         "computation_mae": true,
         "computation_vaspan": true,
+        "computation_vasp_tutorial": true,
         "computation_tb": true,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18258,7 +18260,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837024
+      "updatedAtMs": 1798605874782
     },
     "phd_student": {
       "id": "phd_student",
@@ -18282,6 +18284,7 @@
         "computation_xrd": true,
         "computation_mae": true,
         "computation_vaspan": true,
+        "computation_vasp_tutorial": true,
         "computation_tb": true,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18292,7 +18295,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837024
+      "updatedAtMs": 1798605874782
     },
     "ms_student": {
       "id": "ms_student",
@@ -18316,6 +18319,7 @@
         "computation_xrd": true,
         "computation_mae": true,
         "computation_vaspan": true,
+        "computation_vasp_tutorial": true,
         "computation_tb": true,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18326,7 +18330,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837024
+      "updatedAtMs": 1798605874783
     },
     "undergrad_intern": {
       "id": "undergrad_intern",
@@ -18350,6 +18354,7 @@
         "computation_xrd": true,
         "computation_mae": false,
         "computation_vaspan": false,
+        "computation_vasp_tutorial": true,
         "computation_tb": true,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18360,7 +18365,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837024
+      "updatedAtMs": 1798605874783
     },
     "editorial_manager": {
       "id": "editorial_manager",
@@ -18384,6 +18389,7 @@
         "computation_xrd": false,
         "computation_mae": false,
         "computation_vaspan": false,
+        "computation_vasp_tutorial": true,
         "computation_tb": false,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18394,7 +18400,7 @@
         "data_export": true,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837025
+      "updatedAtMs": 1798605874783
     },
     "guest": {
       "id": "guest",
@@ -18418,6 +18424,7 @@
         "computation_xrd": false,
         "computation_mae": false,
         "computation_vaspan": false,
+        "computation_vasp_tutorial": true,
         "computation_tb": false,
         "theory_periodic": true,
         "theory_scholar": true,
@@ -18428,7 +18435,7 @@
         "data_export": false,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798590837025
+      "updatedAtMs": 1798605874783
     }
   },
   "access_policy": {
@@ -18462,6 +18469,76 @@
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
+    {
+      "id": "aud_1798605874783_gfb9",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874783,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"Guest / Visiting Collaborator\" (guest)."
+    },
+    {
+      "id": "aud_1798605874783_l47f",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874783,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"Editorial Manager\" (editorial_manager)."
+    },
+    {
+      "id": "aud_1798605874783_gfxi",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874783,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"Undergrad Intern\" (undergrad_intern)."
+    },
+    {
+      "id": "aud_1798605874783_hcmr",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874783,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"M.S. Student\" (ms_student)."
+    },
+    {
+      "id": "aud_1798605874782_s8ao",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874782,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"PhD Student\" (phd_student)."
+    },
+    {
+      "id": "aud_1798605874782_ailz",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874782,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"Postdoc\" (postdoc)."
+    },
+    {
+      "id": "aud_1798605874782_i8gs",
+      "timestamp": "2026-12-30 13:44:34",
+      "timestampMs": 1798605874782,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"PI / Lab Advisor\" (pi_advisor)."
+    },
     {
       "id": "aud_1798605871496_jk48",
       "timestamp": "2026-12-30 13:44:31",
