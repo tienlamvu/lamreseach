@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-30T00:32:13.472Z",
+  "exported_at": "2026-12-30T00:32:22.678Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -17323,31 +17323,41 @@
     "defaultNewUserRoleId": "guest",
     "defaultNewUserStatus": "Active",
     "publicPermissions": {
-      "public_dashboard": false,
-      "public_news": false,
-      "public_cv": false,
+      "public_dashboard": true,
+      "public_news": true,
+      "public_cv": true,
       "computation_structures": true,
       "computation_castan": true,
       "computation_postdata": true,
       "computation_xrd": true,
       "computation_mae": true,
-      "computation_vaspan": false,
-      "computation_tb": false,
+      "computation_vaspan": true,
+      "computation_tb": true,
       "public_dft_theory": true,
       "theory_periodic": true,
-      "theory_scholar": false,
+      "theory_scholar": true,
       "public_literature": true,
-      "writing_suite": false,
+      "writing_suite": true,
       "editorial_desk": "none",
-      "calendar_sync": "none",
+      "calendar_sync": "read",
       "reports_quizzes": "none",
-      "data_export": false,
+      "data_export": true,
       "data_global_sync": false
     },
-    "updatedAtMs": 1798590732456
+    "updatedAtMs": 1798590736314
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
+    {
+      "id": "aud_1798590736315_nvjt",
+      "timestamp": "2026-12-30 09:32:16",
+      "timestampMs": 1798590736315,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "Access Policy",
+      "action": "Updated Access Policy",
+      "target": "",
+      "detail": "Preset Allow All → Public (Not Signed In)"
+    },
     {
       "id": "aud_1798590732456_xrgm",
       "timestamp": "2026-12-30 09:32:12",
